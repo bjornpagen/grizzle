@@ -109,11 +109,14 @@ type StagedFeature = (typeof stagedTouches)[number]
 const shortFrame = 24
 
 /**
- * A bytes column staged for a COPY (codec/binary.ts measuredArray `staged`, copyRows) holds each value as admitted and
- * refuses, as byteaChanged where its stream reaches it, a value its caller changed since admission, before the stream
- * or between two of its pieces (the socket's drain, when the caller's code runs), its bytes or its buffer detached; and a
+ * A bytes column staged for a COPY (codec/binary.ts measuredArray `staged`, copyRows) holds each value as admitted:
+ * it refuses, as byteaChanged at its stream's first read, a value its caller changed since admission before the stream,
+ * and its stream, written whole at that first read, sends the values as admitted whatever its caller does between two of
+ * its pieces (the socket's drain, when the caller's code runs), its bytes changed or its buffer detached; and a
  * value over a resizable or growable buffer, whose length could change after admission, is refused at admission
- * (scalar/values/bytes.ts checkBytes), so the length a staged row declares is the length its bytes have.
+ * (scalar/values/bytes.ts checkBytes), so the length a staged row declares is the length its bytes have. The law is
+ * that what reaches the server equals the admitted value, held by construction: each value digest-checked as it is
+ * encoded, then owned by the stream; a change its caller makes after that is never sent, so nothing refuses it.
  */
 export const aStagedBytesColumnRefusesAValueItsCallerChangedSinceAdmissionWhereverItsStreamReachesIt =
 	property.exhaust(finite(word(stagedTouches)), {
@@ -144,7 +147,7 @@ export const aStagedBytesColumnRefusesAValueItsCallerChangedSinceAdmissionWherev
 					"Input",
 					Arr.map(arrays, (a) => new AdmittedBytes(a))
 				).staged
-				const rows = copyRows("Input", [{ document: 0, count: arrays.length, columns }])
+				const rows = copyRows("Input", { document: 0, count: arrays.length, columns })
 				assert.ok(rows.ok, "the stage numbers every row")
 				const last = defined(arrays[arrays.length - 1], "the last value")
 				if (feature === "a byte changed before the stream") {
@@ -170,9 +173,9 @@ export const aStagedBytesColumnRefusesAValueItsCallerChangedSinceAdmissionWherev
 				}
 				assert.equal(
 					refusal,
-					feature === "left alone" ? undefined : "byteaChanged",
-					feature === "left alone"
-						? "a stream no caller touched ends whole"
+					feature === "a byte changed before the stream" ? "byteaChanged" : undefined,
+					feature !== "a byte changed before the stream"
+						? "a stream whose values were as admitted at its first read ends whole"
 						: "the stream refuses the changed value as byteaChanged"
 				)
 			}),

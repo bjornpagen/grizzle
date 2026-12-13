@@ -17,9 +17,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { bigint } from "@bjornpagen/testing/values"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
 import { failed } from "#test/support/assert.ts"
 import { offlineFlight } from "#test/support/offline-flight.ts"
@@ -85,8 +83,7 @@ export const theWriteProgramsRelationParametersBindsADescribedMembersRelationPar
 					const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
 					const bound = bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 						members,
-						params,
-						transport: inForce(bindFrame)
+						params
 					})
 					const faulty = Arr.filter(drawnMembers, (m) => m.given.kind !== "facts")
 					if (faulty.length === 0) {

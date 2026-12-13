@@ -6,6 +6,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { RoutineAdvice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
+import type { InputKey } from "#compiler/core/certificate.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { ConnectionLimit } from "#compiler/core/connections.ts"
 import type { DeclaredLanguage } from "#compiler/core/function.ts"
@@ -869,11 +870,13 @@ export interface ColumnArrays extends InputArrays<ArrayColumn> {
 }
 
 /**
- * One array of a write's relation input (ArraysSource `input`) and how its staged read delivers it from the input's
- * stage (write/program/stages.ts), each value as the array's element type, the type its Bind form delivers (StagedRead).
+ * One column of a write's relation input as its staged read delivers it (ArraysSource `input`, write/program/stages.ts):
+ * its definition, whose type is the column's, the field of the input it holds, and how the read delivers it from the
+ * input's stage (StagedRead).
  */
 export interface StagedArray {
-	readonly array: ArrayColumn
+	readonly definition: ColumnDefinition
+	readonly field: string
 	readonly read: StagedRead
 }
 
@@ -891,20 +894,6 @@ export type StagedRead =
 			readonly columns: NonEmptyReadonlyArray<string>
 			readonly type: TypeRef
 	  }
-
-/**
- * How a call delivers its relation inputs (runtime/write/transport.ts transportOf): each by its Bind arrays (`bound`),
- * or each by the stage its rows are copied into before its statements run (`staged`), so each input hole sends that
- * fill (sql/print.ts inputHole). One call takes one transport.
- */
-export type InputTransport = "bound" | "staged"
-
-/** A write's relation input as its Bind arrays deliver it: its arrays, each without its stage column. */
-export const boundArraysOf = (input: InputArrays<StagedArray>): ColumnArrays => ({
-	kind: "columns",
-	columns: mapNonEmpty(input.columns, (c) => c.array),
-	ordinal: input.ordinal
-})
 
 /**
  * A session's COPY stage of a write's relation input, as served: `create`, the text that makes it, run by a session as
@@ -941,7 +930,7 @@ export interface StageKind {
 
 /**
  * A check a stage's COPY admits each row by, each column an index into its copy's columns (StageCopy): a column cast
- * to the domain its Bind array is cast to (`domain`), or the columns of a variant's flattened row built back into the
+ * to the domain a reader of its field checks it by (`domain`), or the columns of a variant's flattened row built back into the
  * variant's type, or its refinement's domain (`row`), which checks it as that cast does.
  */
 export type StageCheck =
@@ -957,7 +946,7 @@ export type StageCheck =
  * ordinal `o` and its columns `c1` to `ck` (sql/print.ts stageOrdinal, stageColumn) by its name in pg_temp, ON COMMIT
  * DELETE ROWS (sql/catalog.ts StageStatement); its columns past the ordinal, each a pg_catalog kind (StageKind), the
  * stage's heading, by which, and its rank among the write's inputs of that heading, the stage is named; and the checks
- * its COPY admits each row by (StageCheck), as a Bind admits each element of its arrays.
+ * its COPY admits each row by (StageCheck).
  */
 export interface StageCopy {
 	readonly stage: string
@@ -980,11 +969,12 @@ export type ArraysSource =
 	| ColumnArrays
 	| {
 			/**
-			 * A write's relation input, each array with the column of the input's stage that holds it, `stage` the stage's
-			 * name in pg_temp (write/program/stages.ts): a call delivers it by its Bind arrays or by its stage (sql/print.ts
-			 * inputHole).
+			 * A write's relation input `input` (core/certificate.ts InputKey), each column with the column of the input's
+			 * stage that holds it, `stage` the stage's name in pg_temp (write/program/stages.ts): every call copies the
+			 * input's rows into its stage before the first statement that reads it (sql/print.ts printStaged).
 			 */
 			readonly kind: "input"
+			readonly input: InputKey
 			readonly stage: string
 			readonly arrays: InputArrays<StagedArray>
 			/** The alias the staged read scans the stage under, inside its planned-apart select (sql/print.ts
@@ -3271,6 +3261,22 @@ export type PlStatement =
 			readonly else: ReadonlyArray<PlStatement>
 	  }
 	| { readonly kind: "assign"; readonly target: string; readonly value: Expr }
+	| {
+			/**
+			 * The rows of `table` that `query` reads, each deleted at its tuple id: a cursor `cursor` over `query` FOR UPDATE OF
+			 * `lockOf` (a read of `table` at its top level, or a fenced LATERAL derived table there whose one FROM item reads
+			 * it, into which PostgreSQL carries the row mark), declared in its block, and `FOR <cursor>_row IN <cursor> LOOP
+			 * DELETE FROM <table> WHERE CURRENT OF <cursor>; END LOOP` (sql/print.ts, its block's one place to spell them). A
+			 * DELETE WHERE CURRENT OF plans one Tid Scan, no choice (PostgreSQL 19 allpaths.c, a CurrentOfExpr's relation
+			 * reads by its tid alone), so the delete reads `table` only at the rows the cursor reached by its keys. Only a
+			 * block's top level holds one; CURRENT OF and FOR UPDATE are spelled nowhere else.
+			 */
+			readonly kind: "deleteEach"
+			readonly cursor: string
+			readonly query: Select
+			readonly lockOf: string
+			readonly table: ObjectName
+	  }
 	| {
 			/** FOR <variables> IN <query> LOOP <body> END LOOP: each row's columns into the variables, in order. */
 			readonly kind: "forQuery"

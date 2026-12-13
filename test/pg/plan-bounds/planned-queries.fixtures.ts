@@ -48,6 +48,7 @@ import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import {
+	type FlightWrite,
 	noImmediate,
 	type NothingRecorded,
 	type WriteImmediate
@@ -498,12 +499,19 @@ interface Measured {
 const explainedId = (
 	admin: PgConnection,
 	sql: string,
-	recorded: NothingRecorded
+	recorded: NothingRecorded,
+	stages: ReadonlyArray<string>
 ): Effect.Effect<string | undefined, SqlError> =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const pinned = yield* admin.pin
 			yield* pinned.queryValues("SET compute_query_id = on", [])
+			for (const create of stages) {
+				yield* Effect.mapError(
+					pinned.pipeline(["BEGIN", ...Str.split(";\n")(create), "COMMIT"]),
+					(refused) => refused.error
+				)
+			}
 			yield* pinned.queryValues("BEGIN", [])
 			if (recorded.kind === "set") {
 				yield* pinned.queryValues(recorded.text, [])
@@ -560,8 +568,25 @@ const ownTexts = (
  * NothingRecorded), its decision's contexts walked as `way` holds them: none of a read's.
  */
 const recordedOf = (loaded: LoadedMember, way: CallStatements): NothingRecorded => {
+	const program = wayProgram(loaded, way)
+	return program === undefined ? { kind: "none" } : program.nothingRecorded
+}
+
+/**
+ * The creation of each stage the write of `way` reads (runtime/write/flight.ts FlightStage `texts`), which a session
+ * makes before its statements name them; none of a read.
+ */
+const stagesOf = (loaded: LoadedMember, way: CallStatements): ReadonlyArray<string> => {
+	const program = wayProgram(loaded, way)
+	return program === undefined
+		? []
+		: Arr.map([...program.stages.values()], (stage) => stage.texts.create)
+}
+
+/** The loaded write of `way`, its contexts walked to its variant (`recordedOf`); none of a read. */
+const wayProgram = (loaded: LoadedMember, way: CallStatements): FlightWrite | undefined => {
 	if (loaded.kind !== "change" || way.call.kind !== "change") {
-		return { kind: "none" }
+		return undefined
 	}
 	let variants = loaded.variants
 	for (const held of way.call.contexts) {
@@ -569,7 +594,7 @@ const recordedOf = (loaded: LoadedMember, way: CallStatements): NothingRecorded 
 			variants.kind === "split" ? (held.holding ? variants.holding : variants.lacking) : variants
 	}
 	return variants.kind === "change"
-		? variants.change.entry.program.nothingRecorded
+		? variants.change.entry.program
 		: assert.fail("a way's contexts walk its member's decision to one variant")
 }
 
@@ -714,7 +739,12 @@ export const measuredWorld = <F extends string>(
 			return yield* Effect.die(file.error)
 		}
 		const frame = {
-			enter: yield* explainedId(substrate.admin, file.value.prologue.enter.sql, { kind: "none" }),
+			enter: yield* explainedId(
+				substrate.admin,
+				file.value.prologue.enter.sql,
+				{ kind: "none" },
+				[]
+			),
 			commit: file.value.session.commit
 		}
 		const enterName = file.value.prologue.enter.name
@@ -834,7 +864,8 @@ export const measuredWorld = <F extends string>(
 									: explainedId(
 											substrate.admin,
 											st.sql,
-											recordedOf(member(loaded, call.program), way)
+											recordedOf(member(loaded, call.program), way),
+											stagesOf(member(loaded, call.program), way)
 										)
 							),
 							(queryIds) => ({ way, queryIds })

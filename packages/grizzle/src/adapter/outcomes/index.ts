@@ -8,6 +8,7 @@ import {
 } from "#adapter/errors/execution.ts"
 import {
 	Deadlock,
+	InputTooLarge,
 	LockTableFull,
 	ParamRejected,
 	type ServerError,
@@ -27,7 +28,13 @@ import type {
 	Witness,
 	WriteStep
 } from "#compiler/plan/change.ts"
-import { encodeFailure, fieldPlace, outcomeKind, sqlstates } from "#compiler/plan/runtime.ts"
+import {
+	derivedMapMaxBytes,
+	encodeFailure,
+	fieldPlace,
+	outcomeKind,
+	sqlstates
+} from "#compiler/plan/runtime.ts"
 
 /**
  * Mapping what a write transaction's statements and its COMMIT reported onto grizzle's outcomes and errors.
@@ -349,10 +356,35 @@ const unseenOccupantRefusal = (
 }
 
 /**
+ * A served write's upkeep's refusal of its change past what one map of a stored relation's rows holds (physical/ddl/
+ * rules.ts derivedCounted, grizzle's own 54Z01), as InputTooLarge `derived` at the call's one document, its DETAIL the
+ * change's measure: the refusal a load's apply makes of the same document (core/wire.ts derivedFit). Undefined for any
+ * other report.
+ */
+const derivedRefusal = (failure: ServerError): InputTooLarge | undefined => {
+	if (failure.sqlstate !== sqlstates.grizzleDerivedBound) {
+		return undefined
+	}
+	const bytes = failure.detail._tag === "Said" ? Number(failure.detail.text) : Number.NaN
+	return new InputTooLarge({
+		bound: {
+			kind: "derived",
+			document: 0,
+			bytes: Number.isSafeInteger(bytes) ? bytes : derivedMapMaxBytes + 1,
+			limit: derivedMapMaxBytes
+		}
+	})
+}
+
+/**
  * A server error's meaning (see the header): an abort first, then the classifier's law outcome, and otherwise an
  * operational failure.
  */
 export const classifyServerError = (failure: ServerError, context: ClassifyContext): Classified => {
+	const derived = derivedRefusal(failure)
+	if (derived !== undefined) {
+		return { kind: "failed", error: new ExecutionFailure({ reason: derived }) }
+	}
 	const transient =
 		deadlockRefusal(failure) ??
 		lockTableRefusal(failure, context.origin) ??

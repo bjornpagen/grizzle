@@ -2,7 +2,6 @@ import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Effect } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import type { InstalledWrite } from "#compiler/core/certificate.ts"
 import type { CompileError, EncodingFailure } from "#compiler/core/errors.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
@@ -10,7 +9,6 @@ import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
 import { type BindResult, bindWrite } from "#compiler/runtime/write/bind.ts"
 import { memberFactsOf } from "#compiler/runtime/write/members.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import type { UnservedMember } from "#compiler/served/unserved.ts"
 import { type ParsedChangeSet, parseChangeSet } from "#compiler/write/changeset/value.ts"
 import type { EntryClaims } from "#compiler/write/frontend/entry.ts"
@@ -119,8 +117,7 @@ export const offlineServedBind = (
 			withinMessage(
 				bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 					members: read,
-					params: {},
-					transport: inForce(bindFrame)
+					params: {}
 				})
 			)
 		)
@@ -139,8 +136,7 @@ export const offlineBind = (
 		return withinMessage(
 			bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 				members,
-				params: {},
-				transport: inForce(bindFrame)
+				params: {}
 			})
 		)
 	})

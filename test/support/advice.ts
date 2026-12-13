@@ -98,14 +98,8 @@ import {
 } from "#compiler/plan/read.ts"
 import type { AnyContext, AnySchema } from "#compiler/public/schema.ts"
 import { assembled } from "#compiler/runtime/write/parted.ts"
-import { printAdvice, printStagedAdvice } from "#compiler/sql/advice.ts"
-import {
-	type EmittedSql,
-	type InputTransport,
-	nameKey,
-	type ObjectName,
-	transitionTables
-} from "#compiler/sql/ast.ts"
+import { printAdvice } from "#compiler/sql/advice.ts"
+import { type EmittedSql, nameKey, type ObjectName, transitionTables } from "#compiler/sql/ast.ts"
 import { type BoundReads, type PlannedStatement, plannedOf } from "#compiler/sql/bind.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import {
@@ -1545,14 +1539,13 @@ export const servedWrite = (
 	role: AnyLoginRole,
 	changes: unknown,
 	label: string,
-	shipped: string,
-	transport: InputTransport
+	shipped: string
 ): Effect.Effect<LawScope, CompileError | RoleSetupError> =>
 	Effect.map(servedEntry(installed, role, changes), ({ context, entry }) => {
 		const write = servableEntry(entry).compiled
 		const texts = [
 			...Arr.map(write.statements, (s): { readonly sql: string; readonly params: number } => {
-				const whole = assembled(s.form.units, transport)
+				const whole = assembled(s.form.units)
 				return { sql: whole.text, params: whole.params.length }
 			}),
 			...Arr.flatMap(write.readBacks, (r) =>
@@ -1574,8 +1567,7 @@ export const servedWrite = (
 			label,
 			plannedPlan(write.plan, context.resolve),
 			first === undefined ? assert.fail(`${label} sends no statement`) : [first, ...rest],
-			shipped,
-			transport
+			shipped
 		)
 	})
 
@@ -1608,15 +1600,14 @@ export const callScope = (
 	label: string,
 	plan: ReadPlan<IndexRef>,
 	statements: Arr.NonEmptyReadonlyArray<ScopeStatement>,
-	shipped: string,
-	transport: InputTransport
+	shipped: string
 ): LawScope => {
 	const facts = planFacts(plan)
-	const staged = transportItems[transport](plan)
+	const staged = stagedItems(plan)
 	return {
 		label,
 		reading: "keyed",
-		advice: transportAdvice[transport](plan),
+		advice: printAdvice(plan),
 		...facts,
 		targets: [...facts.targets, ...Arr.map(staged, (s) => s.target)],
 		levels: [...facts.levels, ...Arr.map(staged, (s) => s.level)],
@@ -1625,32 +1616,20 @@ export const callScope = (
 	}
 }
 
-/** A plan's advice for a call of each transport (sql/advice.ts): its inputs bound, or staged, each stage's read named. */
-const transportAdvice: { readonly [T in InputTransport]: (plan: ReadPlan<IndexRef>) => string } = {
-	bound: printAdvice,
-	staged: printStagedAdvice
-}
-
 /**
- * What a call of each transport names past its plan's items: none where it binds its inputs; where it stages them, each
- * input's stage, read in the level of the input's own alias (sql/advice.ts stagedAtoms, `stage@alias`), that level among
- * the scope's.
+ * What a call names past its plan's items: each input's stage, read in the level of the input's own alias
+ * (sql/advice.ts stagedAtoms, `stage@alias`), that level among the scope's.
  */
-const transportItems: {
-	readonly [T in InputTransport]: (
-		plan: ReadPlan<IndexRef>
-	) => ReadonlyArray<{ readonly target: string; readonly level: string }>
-} = {
-	bound: () => [],
-	staged: (plan) =>
-		Arr.flatMap(plan.levels, (level) =>
-			Arr.flatMap(scannedItems(level), (item) =>
-				item.scan.kind === "input"
-					? [{ target: `${item.scan.stage}@${item.alias}`, level: item.alias }]
-					: []
-			)
+const stagedItems = (
+	plan: ReadPlan<IndexRef>
+): ReadonlyArray<{ readonly target: string; readonly level: string }> =>
+	Arr.flatMap(plan.levels, (level) =>
+		Arr.flatMap(scannedItems(level), (item) =>
+			item.scan.kind === "input"
+				? [{ target: `${item.scan.stage}@${item.alias}`, level: item.alias }]
+				: []
 		)
-}
+	)
 
 /**
  * A page as a served Db of `role` runs it (engine program/workload/reads.ts compiledRead's page): its ordered query compiled

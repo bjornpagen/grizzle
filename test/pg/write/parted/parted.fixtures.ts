@@ -177,7 +177,7 @@ export const wholeChange = (change: LoadedChange): LoadedChange => {
 			return statement
 		}
 		const every = defined(
-			statement.form.sentFor(() => true, "bound"),
+			statement.form.sentFor(() => true),
 			"every unit of the statement"
 		)
 		return { ...statement, form: { ...statement.form, sentFor: () => every } }

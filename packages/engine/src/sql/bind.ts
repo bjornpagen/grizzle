@@ -4767,6 +4767,40 @@ const levelJoins = (
 	return built.member
 }
 
+/**
+ * The alias a deleteEach's cursor locks (sql/ast.ts PlStatement `deleteEach` `lockOf`), as the bound query `query`
+ * names it: the one item of its top level that reads `table`, as itself or through a derived table whose query reads it,
+ * into which PostgreSQL carries the row mark. None, or two, is an internal compiler error.
+ */
+const lockedAlias = (query: Select, table: ObjectName): string => {
+	const body = query.body
+	if (body.kind !== "core") {
+		return defect("a deleteEach's query, a core")
+	}
+	const reads = (source: FromSource): boolean => {
+		if (source.kind === "read" || source.kind === "table" || source.kind === "probe") {
+			return source.table.schema === table.schema && source.table.name === table.name
+		}
+		if (source.kind !== "derived") {
+			return false
+		}
+		let found = false
+		new Transform({
+			...identityHooks,
+			fromSource: (inner) => {
+				found ||= (inner.kind === "read" || inner.kind === "table" || inner.kind === "probe") && inner.table.schema === table.schema && inner.table.name === table.name
+				return inner
+			}
+		}).select(source.query)
+		return found
+	}
+	const [only, ...others] = entriesOf(body.from).filter((e) => reads(e.source))
+	const alias = only === undefined ? undefined : writtenOf(only.source)
+	return alias !== undefined && others.length === 0
+		? alias
+		: defect(`a deleteEach's query reads ${printObjectName(table)} at ${String(others.length + (only === undefined ? 0 : 1))} items of its top level, where its cursor locks one`)
+}
+
 /** A query's ORDER BY, LIMIT and OFFSET, which read its body's FROM. */
 type Tail = Pick<OperandSelect, "orderBy" | "limit" | "offset">
 
@@ -10381,6 +10415,15 @@ class Binder {
 					body: [this.pl(b0), ...bs.map((x) => this.pl(x))]
 				}
 			}
+			case "deleteEach": {
+				const query = s.query
+				const bound = this.#planned(
+					queryParallelism(query),
+					(t) => t.setQuery(query),
+					() => this.setQuery(query, topEnv, { kind: "top" })
+				)
+				return { ...s, query: bound, lockOf: lockedAlias(bound, s.table) }
+			}
 			case "forQuery": {
 				const query = s.query
 				return {
@@ -10734,6 +10777,9 @@ export const plannedOf = (
 					break
 				case "assign":
 					expr(s.value)
+					break
+				case "deleteEach":
+					query(s.query)
 					break
 				case "forQuery":
 					query(s.query)

@@ -38,7 +38,7 @@ import {
 	type WindowSpec,
 	ctesOfWith
 } from "#compiler/sql/ast.ts"
-import { boundArraysOf, functionColumnNames, isSetQuery, presentItems } from "#compiler/sql/ast.ts"
+import { functionColumnNames, isSetQuery, presentItems } from "#compiler/sql/ast.ts"
 import {
 	amongInside,
 	amongArray,
@@ -131,6 +131,7 @@ export const auditRuleReason: {
 	checkWithoutIsTrue: "UnsupportedOperation",
 	domainCheckRefusingNull: "UnsupportedOperation",
 	caseWithoutElse: "UnsupportedOperation",
+	deleteEach: "UnsupportedOperation",
 	identifier: "MalformedDescription",
 	literal: "MalformedDescription",
 	type: "MalformedDescription",
@@ -501,6 +502,8 @@ const bodiesOf = (s: PlStatement): ReadonlyArray<PlBody> => {
 			return [
 				{ body: s.body, rebuild: (at, statement) => ({ ...s, body: s.body.with(at, statement) }) }
 			]
+		case "deleteEach":
+			return []
 		case "forRange":
 		case "whenFound":
 		case "wholeReads":
@@ -1826,6 +1829,29 @@ const requiredBreakTable = breakTable([
 /** The statement breaks of a form only some installations hold, which a Live population may leave unreached. */
 const unrequiredBreakTable = breakTable([
 	{
+		name: "a deleteEach locking an alias its query does not read",
+		rule: "deleteEach",
+		holes: {
+			...noHoles,
+			statement: (s) =>
+				s.kind === "createFunction" &&
+				s.language === "plpgsql" &&
+				Arr.some(s.body.body, (p) => p.kind === "deleteEach")
+					? [
+							{
+								...s,
+								body: {
+									...s.body,
+									body: mapNonEmpty(s.body.body, (p) =>
+										p.kind === "deleteEach" ? { ...p, lockOf: `${p.lockOf}_unread` } : p
+									)
+								}
+							}
+						]
+					: []
+		}
+	},
+	{
 		name: "PERIOD on one side of a foreign key",
 		rule: "columnList",
 		holes: {
@@ -2052,8 +2078,8 @@ const columnOfItem = (item: FromItem): Expr | undefined => {
 				item.alias,
 				item.source.kind === "count"
 					? undefined
-					: (item.source.kind === "input" ? boundArraysOf(item.source.arrays) : item.source)
-							.columns[0].definition.name
+					: (item.source.kind === "input" ? item.source.arrays : item.source).columns[0].definition
+							.name
 			)
 		case "context":
 			return at(item.alias, item.columns[0].column.name)

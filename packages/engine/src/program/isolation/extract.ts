@@ -39,7 +39,7 @@ import {
 	type UnionRows,
 	type WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
-import type { InputField } from "#compiler/core/certificate.ts"
+import { type InputField, inputField } from "#compiler/core/certificate.ts"
 import type { LiteralValue } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
@@ -77,8 +77,7 @@ import {
 	type WindowSpec,
 	type With,
 	countsOf,
-	ctesOfWith,
-	boundArraysOf
+	ctesOfWith
 } from "#compiler/sql/ast.ts"
 import { amongRows, col, derived, eq, simpleSelect, targetAs } from "#compiler/sql/build.ts"
 import { settingCarrier } from "#compiler/sql/carriers.ts"
@@ -1370,16 +1369,20 @@ const ownColumns = (
 	if (source.kind === "arrays") {
 		switch (source.source.kind) {
 			case "columns":
-			case "input":
 				return new Map(
-					(source.source.kind === "input"
-						? boundArraysOf(source.source.arrays)
-						: source.source
-					).columns.flatMap((c): ReadonlyArray<readonly [string, CallBinding]> => {
+					source.source.columns.flatMap((c): ReadonlyArray<readonly [string, CallBinding]> => {
 						const fill = statement.slotOf(c.array.number)
 						return fill.kind === "input" ? [[c.definition.name, fill]] : []
 					})
 				)
+			case "input": {
+				const input = source.source.input
+				return new Map(
+					source.source.arrays.columns.map(
+						(c) => [c.definition.name, inputField(input, c.field)] as const
+					)
+				)
+			}
 			case "setting":
 				return new Map(
 					source.source.columns.flatMap((c): ReadonlyArray<readonly [string, CallBinding]> => {

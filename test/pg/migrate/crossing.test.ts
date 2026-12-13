@@ -17,7 +17,10 @@
  * its name"). A case may instead install fresh through the crossing ("a fresh installation through the crossing"):
  * the cutover's folder generated but never migrated there, this grizzle migrates the whole history, the cutover's folder
  * and the crossing, on an empty database, each folder recorded in the ledger where the folders before it put it
- * (adapter/migrate/apply.ts ledgerPlaces), and its items are written once it stands.
+ * (adapter/migrate/apply.ts ledgerPlaces), and its items are written once it stands. A crossing at the same schema
+ * rewrites no table: an installation at afa4dc6a crossed keeps every table it held, each its own oid, file node, access
+ * method and columns (pg_class, pg_attribute), so the migration drafted from its crossed record recreates, rebuilds and
+ * alters none of them.
  *
  * Oracle: a fresh installation at this grizzle of the same schema and facts (sameCatalog, and the rows of every table
  * of its schemas read as text).
@@ -53,6 +56,8 @@ import {
 	itemsOf,
 	plConstantNames,
 	recordedConstantForms,
+	borrowsPin,
+	borrowsPinText,
 	rowFunctionPin,
 	rowFunctionPinText
 } from "#test/pg/migrate/crossing.fixtures.ts"
@@ -123,11 +128,12 @@ const rowFunctionPinMembers: ReadonlyArray<string> = [
 	"\t}),"
 ]
 
-/** The cutovers a case installs at: 95f9bdfb, the roster's first, and b929db05, whose row functions stand under this
- * grizzle's names, each with its configuration's members and its spelling of the schema. */
+/** The cutovers a case installs at: 95f9bdfb, the roster's first; b929db05, whose row functions stand under this
+ * grizzle's names; and afa4dc6a, whose units state their borrows (crossing.fixtures.ts borrowsPin), each with its configuration's members and its spelling of the schema. */
 const cutovers = [
 	{ pin: cutover, members: cutoverMembers, text: cutoverText },
-	{ pin: rowFunctionPin, members: rowFunctionPinMembers, text: rowFunctionPinText }
+	{ pin: rowFunctionPin, members: rowFunctionPinMembers, text: rowFunctionPinText },
+	{ pin: borrowsPin, members: rowFunctionPinMembers, text: borrowsPinText }
 ] as const
 
 /** An installation drafted at the cutover holding data is carried by generate and migrate to a fresh installation's
@@ -142,7 +148,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 		{
 			needs: { caseSubstrate: Substrate.fresh(baseSubstrate), checkout: Checkout.dir },
 			situations: [...crossingCases, ...crossingPaths, ...constantForms],
-			box: "an installation at 95f9bdfb or at b929db05 holding no item, and one holding items of both kinds of its roster, crossed or installed fresh through the crossing",
+			box: "an installation at 95f9bdfb, b929db05 or afa4dc6a holding no item, and one holding items of both kinds of its roster, crossed or installed fresh through the crossing",
 			check:
 				({ caseSubstrate }, c: Case<CrossingFeature>) =>
 				({
@@ -176,6 +182,16 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 									})
 									return ws
 								})
+							/** Every table the database holds outside PostgreSQL's own schemas, by its qualified name: its oid, file
+							 * node, access method and columns, each a number PostgreSQL gives it anew where a statement recreates or
+							 * rewrites it. */
+							const tablesHeld = Effect.map(
+								substrate.admin.query(
+									"SELECT n.nspname || '.' || c.relname AS name, c.oid::text || ' ' || c.relfilenode::text || ' ' || a.amname || ' ' || (SELECT pg_catalog.string_agg(t.attname || ':' || t.atttypid::pg_catalog.regtype::text, ',' ORDER BY t.attnum) FROM pg_catalog.pg_attribute t WHERE t.attrelid = c.oid AND t.attnum > 0 AND NOT t.attisdropped) AS held FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_am a ON a.oid = c.relam WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%'",
+									[]
+								),
+								(read) => Arr.map(read.rows, (r) => [String(r["name"]), String(r["held"])] as const)
+							)
 							const ran = (root: string, ws: string, command: string, what: string) =>
 								Effect.flatMap(treeBin(root, ws, [command], caFile), (r) =>
 									Effect.sync(() =>
@@ -252,10 +268,14 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							for (const form of recordedConstantForms(cutoverManifest, cutoverSetup)) {
 								c.note(form)
 							}
+							if (at.pin === borrowsPin) {
+								c.note("an installation at afa4dc6a, its unit bulk")
+							}
 							const crossedPlan = yield* planOf(crossed)
 							if (path === "an installation at the cutover crossed") {
 								yield* writeAtCutover(crossedPlan)
 							}
+							const tablesBefore = yield* tablesHeld
 
 							const after = yield* configured(crossed, "repinned")
 							yield* fs.copy(`${before}/migrations`, `${after}/migrations`)
@@ -281,6 +301,17 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							}
 							for (const command of ["check", "migrate", "drift"]) {
 								yield* ran(repoRoot, after, command, "repinned")
+							}
+							if (at.pin === borrowsPin && path === "an installation at the cutover crossed") {
+								const heldAfter = yield* tablesHeld
+								const tablesAfter = new Map(heldAfter)
+								for (const [table, held] of tablesBefore) {
+									assert.equal(
+										tablesAfter.get(table),
+										held,
+										`a crossing at the same schema rewrites no table: ${table} keeps its oid, file node, access method and columns`
+									)
+								}
 							}
 							if (path === "a fresh installation through the crossing") {
 								yield* Effect.flatMap(
@@ -347,6 +378,19 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 					why: "A fresh installation records every folder in the internals schema: the cutover's folder creates its ledger in the root schema, so its first file's rows find no ledger (42P01) and migrate refuses at stage record."
 				},
 				{
+					file: "packages/engine/src/core/crossing.ts",
+					original: "\t\tstep: unchanged\n\t}\n]\n",
+					replacement: "\t\tstep: (record) => unchanged({ ...record, snapshot: {} })\n\t}\n]\n",
+					why: "The crossing from SCHEMA-195's format loses its record on the way: an installation at afa4dc6a holding data is not carried, its generate refusing what the crossing leaves."
+				},
+				{
+					file: "packages/engine/src/core/crossing.ts",
+					original: '\tnode["kind"] !== "recordedConstant" || Object.hasOwn(node, "source")\n',
+					replacement:
+						'\tnode["kind"] !== "recordedConstant" || Object.hasOwn(node, "source") || JSON.stringify(node["header"]).includes(\'"plpgsql"\')\n',
+					why: "A PL/pgSQL constant of an older record is left uncrossed, a recorded constant of no source, so the draft holds it to the target's whole record and refuses b929db05's Heavy row function, which stands under this grizzle's name, as a constant whose name does not digest what it installs."
+				},
+				{
 					file: "packages/engine/src/deploy/snapshot/read.ts",
 					original: '\t\tif (crossing.kind === "none") {',
 					replacement: "\t\tif (true) {",
@@ -370,6 +414,12 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 					replacement:
 						'\tnode["kind"] !== "recordedConstant" || Object.hasOwn(node, "source") || (node["header"] as { returns: { name: string } }).returns.name === "bigint"',
 					why: "A literal pack of the cutover's record is left uncrossed, a recorded constant of no source digest, which this format's record cannot hold."
+				},
+				{
+					file: "packages/engine/src/deploy/diff/diff.ts",
+					original: "\t\treturn !sameRecord(before, o) && !this.compressed(before, o, slot)\n",
+					replacement: "\t\treturn true\n",
+					why: "Every table an object makes and fills of its own read as moved: the migration drafted from the crossed record drops, creates again and refills each, as a recorded member every committed record lacks would, so an installation at afa4dc6a crossed holds new file nodes for tables whose rows and catalog a fresh installation's match."
 				},
 				{
 					file: "packages/engine/src/core/crossing.ts",

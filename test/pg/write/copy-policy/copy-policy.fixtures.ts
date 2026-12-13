@@ -69,6 +69,7 @@ export const showsAt = (name: string) => {
 		Ticket,
 		buyer,
 		editor,
+		seller,
 		login: login(base, "shows", [buyer, editor, seller], {
 			connections: 1000,
 			sla: { millis: 600_000 },

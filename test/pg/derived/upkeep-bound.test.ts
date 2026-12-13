@@ -83,13 +83,6 @@ export const aOneRowWritesJudgeWorkAtCommitIsBoundedByItsDeltaHoweverManyRowsIts
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t\twhere: [eq(col("r1", "ctid"), col(ids, "c1"))],\n',
-				replacement:
-					'\t\t\t\twhere: [eq({ kind: "cast", expr: col("r1", "ctid"), type: types.tid }, col(ids, "c1"))],\n',
-				why: "The removal's condition states no tid the binding reads its target at, the same rows by a cast of its own ctid: SessionLast's upkeep's DELETE reads its table whole, advised a Seq Scan joined to the stale ids, every learner's sessions read at each answer. Moved from import-upkeep, whose founded upkeeps remove nothing since PUBLISHPERF."
-			},
-			{
-				file: "packages/engine/src/physical/ddl/rules.ts",
 				original: `\t\t\t\t\t\t...mapNonEmpty(u.stored.fields, (field, j) =>\n\t\t\t\t\t\t\teq(col(seekAlias, columnOf(field)), col(regionAlias, \`c\${j + 1}\`))\n\t\t\t\t\t\t),\n`,
 				replacement: "",
 				why: "The upkeep's removal reads its stored rows apart from the units the write wrote: every learner's SessionLast rows read at each answer. Moved from import-upkeep, whose founded upkeeps remove nothing since PUBLISHPERF."

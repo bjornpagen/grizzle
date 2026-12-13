@@ -147,6 +147,12 @@ export const sqlstates = {
 	 * fact a world relation cannot hold (outside-world), which a writable entry's precheck raises.
 	 */
 	grizzleConcurrentChange: brand("40Z01"),
+	/**
+	 * grizzle's own: a write whose upkeep changes more of a stored relation than one map of its rows holds (core/wire.ts
+	 * derivedMapMaxBytes), which the judge raises (physical/ddl/rules.ts derivedCounted) and the shell reads as
+	 * InputTooLarge `derived`.
+	 */
+	grizzleDerivedBound: brand("54Z01"),
 	grizzleDeliveredType: brand("21Z01"),
 	grizzleOutsideWorld: brand("42Z01"),
 	/** grizzle's own, of class 23 (integrity constraint violation): an update's fact at a key its relation holds no row

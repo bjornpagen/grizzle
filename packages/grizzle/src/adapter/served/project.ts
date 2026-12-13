@@ -14,7 +14,6 @@ import {
 	projectWrite,
 	type Repeat,
 	repeatOfVariants,
-	type WriteAdvice,
 	type ReadCalled,
 	type ServableVariants,
 	type ServableWrite,
@@ -58,6 +57,7 @@ import {
 	writeReserve
 } from "#compiler/plan/migration.ts"
 import {
+	type Advice,
 	pageKey,
 	type QueryTemplate,
 	readAdvice,
@@ -177,7 +177,7 @@ const readOf = (
 const variantsOf = (
 	variants: ServableVariants<InstalledSource>,
 	resolve: IndexResolver,
-	projected: (compiled: ServableWrite, advice: WriteAdvice) => ServedWrite
+	projected: (compiled: ServableWrite, advice: Advice) => ServedWrite
 ): Result.Result<ServedVariants, UnservedMember | CompileError> =>
 	toResult(
 		variantsTraverse(variants, ({ entry, decoder }) => {
@@ -212,7 +212,7 @@ const memberOf = (
 	footprints: ProgramFootprints,
 	names: SchemaArtifacts["names"],
 	resolve: IndexResolver,
-	projected: (compiled: ServableWrite, advice: WriteAdvice) => ServedWrite
+	projected: (compiled: ServableWrite, advice: Advice) => ServedWrite
 ): Result.Result<ServedMemberForm, UnservedMember | CompileError> => {
 	const { name } = member
 	const liveOf = (called: ReadCalled): ServedReadLive => {
@@ -434,7 +434,7 @@ const roleOf = (
 			prologue: plannedEntry(schema, snapshot.planAdvice),
 			fence: fenceQuery(schema)
 		}
-		const projected = (compiled: ServableWrite, advice: WriteAdvice): ServedWrite =>
+		const projected = (compiled: ServableWrite, advice: Advice): ServedWrite =>
 			projectWrite(
 				compiled,
 				advice,

@@ -7,14 +7,15 @@
  * transaction ended (apply/run.ts hostInputs, runWrite), each in-flight insert of qti-pie pantry's admission held some
  * 15 MiB of rows for under 1 MiB of facts, and sixteen forms admitted at once ran out of a 256 MiB heap.
  *
- * The bound, from first principles: a flight sends its parameters, and holds nothing else of its facts: a binary
- * parameter's bytes as they are, a text parameter's at most two bytes of V8's heap for each of its UTF-8 bytes, so the
- * inputs hold at most twice their parameters' bytes beyond the call's own facts, which its caller holds; the snapshot, a
- * record of each fact and its bytes once, within that (measured 1.38 to 1.77 times the parameters' bytes).
+ * The bound, from first principles: a flight sends its parameters and its stages' COPYs, and holds nothing else of its
+ * facts: a binary parameter's bytes as they are, a text parameter's at most two bytes of V8's heap for each of its UTF-8
+ * bytes, a COPY's rows streamed from the call's own facts as the flight is written, so the inputs hold at most twice the
+ * bytes the flight sends beyond the call's own facts, which its caller holds; the snapshot, a record of each fact and
+ * its bytes once, within that.
  *
  * Property, per case: the served write's call of the case's facts readied in a child, its inputs held by one object,
  * and V8's heap snapshot read for what that object retains, every node the heap's root reaches only through it
- * (encoded-heap.child.ts): within twice the bytes of every parameter its flight sends. What an object retains is a fact
+ * (encoded-heap.child.ts): within twice the bytes its flight sends, every parameter and every COPY's stream. What an object retains is a fact
  * of the heap's graph, so the verdict cannot depend on when a collection ran, what a sweeper has yet to release or what
  * an earlier case left. Oracle: specification, the bound stated above. Kill: the inputs keep a bound write of the call,
  * as the bound write was kept through the flight.
@@ -49,13 +50,13 @@ export const aCallReadiedForItsFlightHoldsItsParametersEncodingOnceAndNoneOfItsB
 					const report = trustedJson<HeapReport>(ran.stdout)
 					assert.ok(
 						report.held <= 2 * report.encoded,
-						`${c.facts} facts of a ${c.body}-byte body: the inputs retain ${report.held} bytes, past twice their parameters' ${report.encoded}`
+						`${c.facts} facts of a ${c.body}-byte body: the inputs retain ${report.held} bytes, past twice the ${report.encoded} its flight sends`
 					)
 				})
 			),
 		oracle: {
 			kind: "specification",
-			name: "the flight's parameters once, at most twice their bytes"
+			name: "the flight's parameters and COPYs once, at most twice their bytes"
 		},
 		kept: [],
 		kills: [

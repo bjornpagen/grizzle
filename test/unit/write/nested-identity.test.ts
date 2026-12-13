@@ -30,10 +30,8 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import type { MemberFacts } from "#compiler/runtime/write/normalize.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -88,11 +86,11 @@ export const aNestedWritesIdentitiesDedupeItsFactsAndRowsByTheirWholeContentRefu
 				const value = ChangeSet.empty(Bodies).insert(Owner, factsOf(box.facts, box.length))
 				const program = programOf(value)
 				const members: MemberFacts = collectInputs(program.binding.groups, parsedOf(value).inputs)
+				const flight = offlineFlight(servableWrite(program), program.frontend.codes)
 				const bound = succeeded(
-					bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
+					bindWrite(flight, {
 						members,
-						params: {},
-						transport: inForce(bindFrame)
+						params: {}
 					})
 				)
 				const keyed = keyedAt(program, box.facts, box.length)
@@ -175,7 +173,7 @@ export const aNestedWritesIdentitiesDedupeItsFactsAndRowsByTheirWholeContentRefu
 					distinct.length,
 					"each distinct Owner is written once"
 				)
-				const written = nestedRowsColumn(bound.sent, "Member", 0)
+				const written = nestedRowsColumn(flight, bound.sent, "Member", 0)
 				assertThat(
 					written,
 					multisetOf<string>(

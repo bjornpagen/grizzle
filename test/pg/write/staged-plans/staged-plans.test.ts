@@ -6,7 +6,7 @@
  *
  * The write is Timeback's metadata write (staged-plans.fixtures.ts), its Change seeded and analyzed. Each case creates
  * the write's stages as a session makes them (each by its own creation text, never analyzed, as a session's stage
- * stands) and reads the write's staged form (test/support/advice.ts servedWrite, `staged`) at each of
+ * stands) and reads the write's statements (test/support/advice.ts servedWrite) at each of
  * `stageSizes`, in increasing or in decreasing order, then rolls back:
  *
  * - **Carried advice:** at each size the plan laws hold over the staged form (advice.ts lawsHold, Laws 1 to 3).
@@ -49,7 +49,7 @@ import { member, withServedDb } from "#test/support/served-db.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { ownerSession, roleSession, Substrate } from "#test/support/substrate/substrate.ts"
 
-/** The sizes every stage is read at: none, one, a few, a size Bind carries, the widest call's. */
+/** The sizes every stage is read at: none, one, a few, a mid-size call's, the widest call's. */
 const stageSizes = [0, 1, 100, 20_000, mostItems] as const
 
 /** The widest stage a small write reads, every stored relation of which it reads by probes. */
@@ -217,8 +217,7 @@ export const aWritesStagesDriveItsStatementsReadOnceAndEveryStoredReadIsAProbe =
 								role,
 								programs.edit,
 								"edit, staged",
-								advice.staged,
-								"staged"
+								advice
 							)
 							assert.ok(stages.size > 0, "the write reads a stage")
 							const sizes = c.order === "ascending" ? stageSizes : Arr.reverse(stageSizes)

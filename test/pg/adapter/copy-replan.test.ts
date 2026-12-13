@@ -79,28 +79,26 @@ const read = preparedStatement(
 /** `n` rows of the stage: each its ordinal, an int4 and a text, as a stage of planned's shape streams them. */
 const rows = (n: number): CopyRows =>
 	succeeded(
-		copyRows("Case", [
-			{
-				document: 0,
-				count: n,
-				columns: [
-					...measuredArray(
-						columnSend(plainType("int4"), kindRosterCodes),
-						"Case",
-						Array.from({ length: n }, (_, i) =>
-							succeeded(parseValue(carrierSpecOf(plainType("int4"), kindRosterCodes), i + 1))
-						)
-					).staged,
-					...measuredArray(
-						columnSend(wildcardText, kindRosterCodes),
-						"Case",
-						Array.from({ length: n }, (_, i) =>
-							succeeded(parseValue(carrierSpecOf(wildcardText, kindRosterCodes), `row ${i + 1}`))
-						)
-					).staged
-				]
-			}
-		])
+		copyRows("Case", {
+			document: 0,
+			count: n,
+			columns: [
+				...measuredArray(
+					columnSend(plainType("int4"), kindRosterCodes),
+					"Case",
+					Array.from({ length: n }, (_, i) =>
+						succeeded(parseValue(carrierSpecOf(plainType("int4"), kindRosterCodes), i + 1))
+					)
+				).staged,
+				...measuredArray(
+					columnSend(wildcardText, kindRosterCodes),
+					"Case",
+					Array.from({ length: n }, (_, i) =>
+						succeeded(parseValue(carrierSpecOf(wildcardText, kindRosterCodes), `row ${i + 1}`))
+					)
+				).staged
+			]
+		})
 	)
 
 /** Calls after the first: how many, and whether one of them rolls back first. */

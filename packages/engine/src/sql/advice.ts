@@ -50,7 +50,7 @@ import type { Advice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import type { InputTransport, ObjectName } from "#compiler/sql/ast.ts"
+import type { ObjectName } from "#compiler/sql/ast.ts"
 import { type IndexRef, onlyIndex, type PlanResolver } from "#compiler/sql/index-ref.ts"
 import type { Alias } from "#compiler/sql/naming.ts"
 import {
@@ -223,7 +223,7 @@ const methodAtoms = (
 /**
  * A staged input's atoms (sql/plan.ts PlanScan `input`): the stage read whole in the level of the input's own name,
  * `SEQ_SCAN(stage@rN)`, and its NO_GATHER where the input's level is planned in parallel mode; none of an item of any
- * other scan, nor of an input its call binds, whose arrays its select list unnests.
+ * other scan.
  */
 const stagedAtoms = (
 	level: PlanLevel<IndexRef>,
@@ -251,22 +251,8 @@ const stageGathers: { readonly [P in Parallelism]: (at: string) => ReadonlyArray
 	serial: () => []
 }
 
-/** The atoms a level's items add under each transport: none of a call that binds its inputs, a staged input's own. */
-const transportAtoms: {
-	readonly [T in InputTransport]: (
-		level: PlanLevel<IndexRef>,
-		scanned: ReadonlyArray<PlanItem<IndexRef>>
-	) => ReadonlyArray<string>
-} = {
-	bound: () => [],
-	staged: (level, scanned) => scanned.flatMap((item) => stagedAtoms(level, item))
-}
-
-/** A level's atoms, in the order the header states, under its call's transport: a staged input's own past them. */
-const levelAtoms = (
-	level: PlanLevel<IndexRef>,
-	transport: InputTransport
-): ReadonlyArray<string> => {
+/** A level's atoms, in the order the header states, a staged input's own past them. */
+const levelAtoms = (level: PlanLevel<IndexRef>): ReadonlyArray<string> => {
 	const scanned = scannedItems(level)
 	const named = (alias: Alias) =>
 		level.name.kind === "top" ? ident(alias) : within(alias, level.name.name)
@@ -278,7 +264,7 @@ const levelAtoms = (
 			: []),
 		...scanned.flatMap((item) => scanAtom(item, at(item))),
 		...scanned.flatMap((item) => noGather(level, item, at(item))),
-		...transportAtoms[transport](level, scanned)
+		...scanned.flatMap((item) => stagedAtoms(level, item))
 	]
 }
 
@@ -292,14 +278,7 @@ export const noAdvice: Advice = mint("")
 
 /** A plan's advice (see the header): `noAdvice` where it holds no level, a statement's that reads no relation. */
 export const printAdvice = (plan: ReadPlan<IndexRef>): Advice =>
-	mint(plan.levels.flatMap((level) => levelAtoms(level, "bound")).join(" "))
-
-/**
- * A plan's advice where its call stages its inputs (`printAdvice`, and each staged input's atoms): the second print of
- * the one plan, so the advice of either transport names exactly what PostgreSQL plans of that transport's text.
- */
-export const printStagedAdvice = (plan: ReadPlan<IndexRef>): Advice =>
-	mint(plan.levels.flatMap((level) => levelAtoms(level, "staged")).join(" "))
+	mint(plan.levels.flatMap(levelAtoms).join(" "))
 
 /**
  * The advice of a transaction that may send the statements of `plans`, every one bound under its one scope (sql/naming.ts
@@ -314,19 +293,6 @@ export const transactionAdvice = (
 	plans: ReadonlyArray<ReadPlan<AccessIndexRequest>>,
 	resolve: PlanResolver
 ): Result.Result<Advice, CompileError> => Result.map(resolvedPlans(plans, resolve), printAdvice)
-
-/**
- * The advice of a write's transaction under each transport its calls take (`transactionAdvice`): the one plan of its
- * statements printed for a call that binds its inputs and for one that stages them (`printStagedAdvice`).
- */
-export const transportAdvice = (
-	plans: ReadonlyArray<ReadPlan<AccessIndexRequest>>,
-	resolve: PlanResolver
-): Result.Result<{ readonly [T in InputTransport]: Advice }, CompileError> =>
-	Result.map(resolvedPlans(plans, resolve), (plan) => ({
-		bound: printAdvice(plan),
-		staged: printStagedAdvice(plan)
-	}))
 
 /** The plans of one transaction joined and resolved (`transactionAdvice`), an unserved read refused as
  * UninstalledIndex. */

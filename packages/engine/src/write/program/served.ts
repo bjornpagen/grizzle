@@ -3,10 +3,11 @@
  * compiled program exactly what an application reads, and `flightOf` loads it as an application of a write compiled in
  * process runs it, so every application runs the served form.
  */
-import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { Advice } from "#compiler/core/advice.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import type { Repeat } from "#compiler/core/effect.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -19,6 +20,7 @@ import type {
 	RelationColumn,
 	ServedSlot,
 	SlotColumn,
+	StageFill,
 	WriteParamSlot
 } from "#compiler/lower/conservative/types.ts"
 import type { HostBinding } from "#compiler/runtime/write/bind.ts"
@@ -31,7 +33,6 @@ import {
 	type ServedPartedForm,
 	type ServedStatement,
 	type ServedWrite,
-	type WriteAdvice,
 	type WriteCounts,
 	type WriteImmediate
 } from "#compiler/runtime/write/flight.ts"
@@ -39,7 +40,7 @@ import { borrowedSettings, sentWhere, type WholeStep } from "#compiler/runtime/w
 import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import type { ServedReadBack } from "#compiler/served/read.ts"
 import { servedReadBacks } from "#compiler/served/spine.ts"
-import { transportAdvice } from "#compiler/sql/advice.ts"
+import { transactionAdvice } from "#compiler/sql/advice.ts"
 import { type Dml, isDml, type LockTable, type StageCopy } from "#compiler/sql/ast.ts"
 import { call, lit, provedSelect, targetAs, types } from "#compiler/sql/build.ts"
 import { stageTexts } from "#compiler/sql/emit.ts"
@@ -53,11 +54,7 @@ import type { CountsHeld } from "#compiler/write/borrow/counts.ts"
 import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import { carrierSettings } from "#compiler/write/carriers/carriers.ts"
 import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
-import type {
-	ArtifactStatement,
-	PlaceholderAt,
-	WriteArtifact
-} from "#compiler/write/program/artifact.ts"
+import type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
 import type { CompiledWrite, HeldCounts, LockProof } from "#compiler/write/program/compile.ts"
 import { decideBinding } from "#compiler/write/program/decide.ts"
 import { type FlightBody, flightBody } from "#compiler/write/program/flight-function.ts"
@@ -110,6 +107,10 @@ const servedWriteSlot = (slot: WriteParamSlot): ServedSlot<WriteParamSlot> => {
 			return Object.freeze({ ...slot, admits: servedDeclared(slot.admits) })
 	}
 }
+
+/** What fills a column of a stage as a served file holds it (ServedSlot): each column of its input its name and type. */
+const servedStageFill = (fill: StageFill): ServedSlot<StageFill> =>
+	Object.freeze({ ...fill, columns: Object.freeze(fill.columns.map(slotColumn)) })
 
 /** A single statement's form as data: its text by its units (write/program/single.ts partedOf), each placeholder's slot
  * as data. */
@@ -201,11 +202,12 @@ export interface ServableWrite {
 	readonly reach: Reach
 	/** Its flight as one function's body (write/program/flight-function.ts): its statements in order, read-backs' aside. */
 	readonly flight: FlightBody
-	/** The stage of each relation input its statements read, each placeholder of it as data (write/program/stages.ts). */
+	/** The stage of each relation input its statements read, what fills each of its columns as data
+	 * (write/program/stages.ts). */
 	readonly stages: ReadonlyArray<{
 		readonly copy: StageCopy
 		readonly input: string
-		readonly fills: NonEmptyReadonlyArray<PlaceholderAt>
+		readonly fills: NonEmptyReadonlyArray<ServedSlot<StageFill>>
 	}>
 }
 
@@ -261,12 +263,6 @@ const nothingRecordedOf = (settings: ReadonlyArray<FlightSetting>): NothingRecor
 /** `compiled` as everything past its compile reads it (ServableWrite). */
 export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 	const { artifact } = compiled
-	/** Each artifact statement's position among the served statements, which hold no read-back's (`servedStatements`). */
-	const servedAt: Array<number | undefined> = []
-	let served = 0
-	for (const s of artifact.statements) {
-		servedAt.push(s.kind === "whole" && s.step.kind === "readBack" ? undefined : served++)
-	}
 	const nothingRecorded = Object.freeze(nothingRecordedOf(flightSettings(artifact)))
 	const reach = new ReachOf()
 	for (const s of artifact.statements) {
@@ -298,15 +294,7 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 				Object.freeze({
 					copy: s.copy,
 					input: s.input,
-					fills: mapNonEmpty(s.fills, (fill) =>
-						Object.freeze({
-							statement: defined(
-								servedAt[fill.statement],
-								"a stage's fill is a placeholder of a statement the write serves"
-							),
-							param: fill.param
-						})
-					)
+					fills: mapNonEmpty(s.fills, servedStageFill)
 				})
 			)
 		)
@@ -322,7 +310,7 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
  */
 export const projectWrite = (
 	compiled: ServableWrite,
-	advice: WriteAdvice,
+	advice: Advice,
 	reserve: number,
 	held: CountsHeld,
 	fence: LockTable
@@ -404,7 +392,7 @@ const countHolds = (counts: WriteCounts): number => {
 export const writeAdvice = (
 	compiled: ServableWrite,
 	resolve: PlanResolver
-): Result.Result<WriteAdvice, CompileError> => transportAdvice([compiled.plan], resolve)
+): Result.Result<Advice, CompileError> => transactionAdvice([compiled.plan], resolve)
 
 /** A write compiled in process as an application runs it: projected at the level it was compiled for, planned under
  * `advice` (`writeAdvice`), and loaded, as a served one is; a write compiled outside the served set, whose borrows no
@@ -414,7 +402,7 @@ export const writeAdvice = (
 export const flightOf = (
 	compiled: ServableWrite,
 	codes: Codebook,
-	advice: WriteAdvice,
+	advice: Advice,
 	fence: LockTable
 ): FlightWrite =>
 	loadWrite(
