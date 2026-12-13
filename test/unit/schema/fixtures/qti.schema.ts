@@ -47,7 +47,11 @@ export const itemsByStandard = Qti.query("itemsByStandard", (q) => {
 })
 
 /** A prompt's text; its trigrams, declared as a set-returning function; the postings and sharded counts they route by. */
-export const Prompt = Qti.relation("Prompt", { id: ItemId, text: g.str.bytes(2000) }, ["id"])
+export const Prompt = Qti.relation(
+	"Prompt",
+	{ id: ItemId, text: g.str.bytes(2000), tokens: g.integral },
+	["id"]
+)
 export const trigrams = Qti.relationFn(
 	"trigrams",
 	{ text: g.str.bytes(2000) },

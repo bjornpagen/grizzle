@@ -133,7 +133,7 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 	}),
 	type: sum({
 		...Object.fromEntries(scalarKinds.map((k) => [k, {}])),
-		numeric: { precision: sum({ any: {}, fixed: { precision: int, scale: int } }) },
+		numeric: { precision: sum({ any: {}, integral: {}, fixed: { precision: int, scale: int } }) },
 		text: {
 			patterns: set(rec({ source: str, flags: set(oneOf(patternFlags)) })),
 			bytes: sum({ unbounded: {}, atMost: { bytes: int } })

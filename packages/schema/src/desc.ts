@@ -141,9 +141,10 @@ export const scalarKinds = [
 ] as const
 export type ScalarKind = (typeof scalarKinds)[number]
 
-/** numeric with no typmod, holding every numeric value, or numeric(precision, scale). */
+/** numeric with no typmod, holding every numeric value; one holding only integers, of any size; or numeric(precision, scale). */
 export type NumericPrecision =
 	| { readonly kind: "any" }
+	| { readonly kind: "integral" }
 	| { readonly kind: "fixed"; readonly precision: number; readonly scale: number }
 
 /**

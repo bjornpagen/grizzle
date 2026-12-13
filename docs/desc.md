@@ -110,7 +110,7 @@ description; relations, queries and update programs share one namespace (a princ
 
 | Node | Arms / members |
 |---|---|
-| `NumericPrecision` | `{kind:"any"}` (no typmod, every numeric value) \| `{kind:"fixed", precision: int, scale: int}` |
+| `NumericPrecision` | `{kind:"any"}` (no typmod, every numeric value) \| `{kind:"integral"}` (no typmod, only integers, of any size: PostgreSQL holds it as `numeric` with a CHECK that its scale is 0, so a fraction is refused, never rounded) \| `{kind:"fixed", precision: int, scale: int}` |
 | `Pattern` | `source: string`, `flags: ("s" \| "u")[]` **set**, holding `u` always (an arkregex pattern's source and flags; the engine refuses a construct PostgreSQL's ARE reads otherwise, naming it, and at run time PostgreSQL's domain CHECK alone checks values) |
 | `ByteBound` | `{kind:"unbounded"}` (its patterns' bound, if any) \| `{kind:"atMost", bytes: int}` |
 | `EnumSubset` | `{kind:"every"}` \| `{kind:"some", values: string[]+ set}` |

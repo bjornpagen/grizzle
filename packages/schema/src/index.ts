@@ -68,7 +68,7 @@ const textual = <K extends D.ScalarKind>(kind: K): Typed<readonly ["prim", K], s
 		literal(() => ({ kind: "typed", type: { kind }, text: value }), [])
 	)
 
-const integral = <K extends D.ScalarKind>(kind: K): Typed<readonly ["prim", K], bigint> =>
+const integerType = <K extends D.ScalarKind>(kind: K): Typed<readonly ["prim", K], bigint> =>
 	scalarType(kind, (value: bigint) =>
 		literal(() => ({ kind: "integer", integer: value.toString() }), [])
 	)
@@ -77,10 +77,10 @@ export const bool: Typed<readonly ["prim", "bool"], boolean> = scalarType(
 	"bool",
 	(value: boolean) => literal(() => ({ kind: "boolean", boolean: value }), [])
 )
-export const int2: Typed<readonly ["prim", "int2"], bigint> = integral("int2")
-export const int4: Typed<readonly ["prim", "int4"], bigint> = integral("int4")
-export const int8: Typed<readonly ["prim", "int8"], bigint> = integral("int8")
-export const natural: Typed<readonly ["prim", "natural"], bigint> = integral("natural")
+export const int2: Typed<readonly ["prim", "int2"], bigint> = integerType("int2")
+export const int4: Typed<readonly ["prim", "int4"], bigint> = integerType("int4")
+export const int8: Typed<readonly ["prim", "int8"], bigint> = integerType("int8")
+export const natural: Typed<readonly ["prim", "natural"], bigint> = integerType("natural")
 export const float4: Typed<readonly ["prim", "float4"], string> = textual("float4")
 export const float8: Typed<readonly ["prim", "float8"], string> = textual("float8")
 export const money: Typed<readonly ["prim", "money"], string> = textual("money")
@@ -105,6 +105,22 @@ const numericType = (precision: D.NumericPrecision): Typed<Numeric, string> => (
 
 /** numeric with no typmod, which holds every numeric value. */
 export const numeric: Typed<Numeric, string> = numericType({ kind: "any" })
+
+/** numeric with no typmod holding only integers, of any size: its literals are bigints, so tsc refuses a fraction. */
+export const integral: Typed<Numeric, bigint> = {
+	ty: ["prim", "numeric"],
+	type: () => ({ kind: "numeric", precision: { kind: "integral" } }),
+	refusals: [],
+	of: (value) =>
+		literal(
+			() => ({
+				kind: "typed",
+				type: { kind: "numeric", precision: { kind: "integral" } },
+				text: value.toString()
+			}),
+			[]
+		)
+}
 
 /** numeric(precision, scale). */
 export const numericOf = (precision: number, scale: number): Typed<Numeric, string> =>
