@@ -16,7 +16,7 @@ export interface AdminHistory {
 	readonly record: Statement
 	/** Sets the installation migrating, in a transaction of its own before a breaking migration's first change. */
 	readonly fence: Statement
-	/** Serves the given contracts (`text[]`) under the detected advice mode (`text`), the migration's last step. */
+	/** Serves the given contracts (`text[]`) under the detected advice mode (`text`), the migration's last statement. */
 	readonly serve: Statement
 }
 

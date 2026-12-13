@@ -114,7 +114,13 @@ export default toolchain({
 		}
 	},
 	exceptions: [
-		{ rule: "ts-only-extensions", files: ["upstream/v8-unicode-end-anchor-astral-class/repro.js"] }
+		{
+			rule: "ts-only-extensions",
+			files: [
+				"upstream/v8-unicode-end-anchor-astral-class/repro.js",
+				"packages/run/test/fixtures/web.schema.g.js"
+			]
+		}
 	],
 	effectFree: ["packages/schema", "packages/text"],
 	packs: { grizzle: true },

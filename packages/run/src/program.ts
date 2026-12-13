@@ -232,7 +232,7 @@ export interface Write<I, O, K extends string, R extends string> {
 }
 
 /** The calls of a write or apply function, keyed by role: a role a program names without a call cannot be written. */
-export type RoleCalls<I, R extends string> = { readonly [Role in R]: Prepared<I> }
+export type RoleCalls<I, R extends string> = { readonly [Name in R]: Prepared<I> }
 
 /** A load: COPY into each staging table, then one call of its apply function (`a_…`), in one transaction. */
 export interface Load<I, O, K extends string, R extends string> {
