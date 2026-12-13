@@ -10,7 +10,7 @@
 #
 # Each tier's unit writes its output to a file of its own, never through the journal, which drops lines under the test
 # servers' logging: ${XDG_STATE_HOME:-~/.local/state}/grizzle-<check>/<key>/<UTC start>/<tier>.log. The check prints the
-# commit it judges first, follows each file, printing every line as it lands after its tier's name, reads each tier's
+# commit it checks first, follows each file, printing every line as it lands after its tier's name, reads each tier's
 # exit from systemd (systemd-run --wait answers its unit's; a oneshot unit, so a tier stopped or killed from outside
 # fails, where a plain service would count a stop's SIGTERM as a clean exit), and ends with each tier's exit, wall time
 # and summary line. It exits 1 when either tier fails. The units are grizzle-<check>-<key>-unit and

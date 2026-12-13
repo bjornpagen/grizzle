@@ -5,7 +5,7 @@
  * Nothing of grizzle means "maybe a value" (AGENTS.md, "No optional"): no field, parameter or record member of a
  * package's source holds an Option, Effect's or any other, at any depth of its type (a field holding an Effect of an
  * Option, a record of Options, a parameter of a callback's Option among them), and no type alias names one, so no
- * member can hold an Option by another name. An absence is a variant whose arms name its states, or the reader reads
+ * member can hold an Option by another name. An absence is a sum type whose arms name its states, or the reader reads
  * the relation that holds the fact. What a function answers stands apart: a lookup's result, an Option its caller
  * consumes at once (a parse, a find), is a return, never a member, and so is a local's.
  *
@@ -50,9 +50,9 @@ const namesOption = (name: ts.EntityName): boolean =>
 	ts.isIdentifier(name) ? name.text === "Option" : name.right.text === "Option"
 
 /** Where a type node stands: in a member, by its description, or in a return or a local, where an Option may stand. */
-type Place = { readonly kind: "member"; readonly what: string } | { readonly kind: "free" }
+type Standing = { readonly kind: "member"; readonly what: string } | { readonly kind: "free" }
 
-const free: Place = { kind: "free" }
+const free: Standing = { kind: "free" }
 
 /** The text a name reads as. */
 const nameText = (name: ts.Node, sourceFile: ts.SourceFile): string =>
@@ -63,10 +63,10 @@ const lineOf = (node: ts.Node, sourceFile: ts.SourceFile): number =>
 	sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
 
 /**
- * The place a node's children stand in: a member's type is a member's place, a function's return type and a variable's
- * annotation are free (optionalMembersIn), and any other node passes its own place on.
+ * The standing a node's children stand in: a member's type is a member's standing, a function's return type and a variable's
+ * annotation are free (optionalMembersIn), and any other node passes its own standing on.
  */
-const membersOf = (node: ts.Node, place: Place, sourceFile: ts.SourceFile): Place => {
+const membersOf = (node: ts.Node, standing: Standing, sourceFile: ts.SourceFile): Standing => {
 	if (ts.isPropertySignatureDeclaration(node) || ts.isPropertyDeclaration(node)) {
 		return { kind: "member", what: `field ${nameText(node.name, sourceFile)}` }
 	}
@@ -79,7 +79,7 @@ const membersOf = (node: ts.Node, place: Place, sourceFile: ts.SourceFile): Plac
 	if (ts.isTypeAliasDeclaration(node)) {
 		return { kind: "member", what: `type alias ${nameText(node.name, sourceFile)}` }
 	}
-	return place
+	return standing
 }
 
 /**
@@ -116,15 +116,15 @@ const isOptionType = (node: ts.Node): boolean =>
 /** The members of `sourceFile` that may be absent, each by its module, its line and what it is. */
 const optionalMembersIn = (file: string, sourceFile: ts.SourceFile): ReadonlyArray<string> => {
 	const found: Array<string> = []
-	const visit = (node: ts.Node, place: Place): void => {
-		if (place.kind === "member" && isOptionType(node)) {
+	const visit = (node: ts.Node, standing: Standing): void => {
+		if (standing.kind === "member" && isOptionType(node)) {
 			found.push(
-				`${file}:${lineOf(node, sourceFile)}: ${place.what} holds an Option, a value that may be absent`
+				`${file}:${lineOf(node, sourceFile)}: ${standing.what} holds an Option, a value that may be absent`
 			)
 		}
-		if (place.kind === "member" && node.kind === ts.SyntaxKind.UndefinedKeyword) {
+		if (standing.kind === "member" && node.kind === ts.SyntaxKind.UndefinedKeyword) {
 			found.push(
-				`${file}:${lineOf(node, sourceFile)}: ${place.what} holds undefined, a value that may be absent`
+				`${file}:${lineOf(node, sourceFile)}: ${standing.what} holds undefined, a value that may be absent`
 			)
 		}
 		for (const what of leftOutOf(node, sourceFile)) {
@@ -132,7 +132,7 @@ const optionalMembersIn = (file: string, sourceFile: ts.SourceFile): ReadonlyArr
 				`${file}:${lineOf(node, sourceFile)}: ${what} is optional (?), a value that may be absent`
 			)
 		}
-		const own = membersOf(node, place, sourceFile)
+		const own = membersOf(node, standing, sourceFile)
 		const returned = ts.isFunctionLike(node) ? node.type : undefined
 		const annotated = ts.isVariableDeclaration(node) ? node.type : undefined
 		node.forEachChild((child) => {

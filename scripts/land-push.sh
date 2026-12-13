@@ -7,7 +7,7 @@
 # next moves faster than one round of checks, so a landing that loses the race lands anyway: when next has moved past
 # the commit's base, land-push rebases the lane's commits onto it in the lane's working tree, checks the rebased tree
 # whole again, and pushes that, round after round until a push lands. A rebase that conflicts stops it: the working tree
-# is left at the lane's commit as it was, the conflicting files are named, and it exits 1. Only a tree every check judged
+# is left at the lane's commit as it was, the conflicting files are named, and it exits 1. Only a tree every check checked
 # is ever pushed.
 set -euo pipefail
 (($# == 1)) || {
@@ -93,14 +93,14 @@ fetched() {
 	done
 }
 # owned: the lane's working tree is the commit's: every tracked file and submodule as <commit> holds them, and no
-# untracked file .gitignore does not name, so every run the lane made of its tree (scripts/gate.sh among them) judged
+# untracked file .gitignore does not name, so every run the lane made of its tree (scripts/gate.sh among them) checked
 # exactly what lands, never an edit or a file beside it that the commit lacks. It holds before a rebase moves the tree,
-# so the rebase carries nothing of the lane's beside the commit, and after, so the checks judge the rebased commit.
+# so the rebase carries nothing of the lane's beside the commit, and after, so the checks check the rebased commit.
 owned() {
 	local untracked
 	untracked=$(git -C "$top" ls-files --others --exclude-standard)
 	if ! git -C "$top" diff --quiet "$sha" -- || [ -n "$untracked" ]; then
-		echo "land-push: the working tree is not $(git rev-parse --short "$sha")'s, so no run of it judged what lands: check out the commit (jj new $(git rev-parse --short "$sha")), then retry" >&2
+		echo "land-push: the working tree is not $(git rev-parse --short "$sha")'s, so no run of it checked what lands: check out the commit (jj new $(git rev-parse --short "$sha")), then retry" >&2
 		exit 1
 	fi
 }
@@ -122,7 +122,7 @@ rebased() {
 		exit 1
 	fi
 	sha=$(git -C "$top" rev-parse HEAD)
-	echo "land-push: $branch moved to $(git rev-parse --short "$tip"): rebased $(git rev-parse --short "$old") onto it as $(git rev-parse --short "$sha"), judging it again" >&2
+	echo "land-push: $branch moved to $(git rev-parse --short "$tip"): rebased $(git rev-parse --short "$old") onto it as $(git rev-parse --short "$sha"), checking it again" >&2
 	paths=$(git config -f "$top/.gitmodules" --get-regexp '\.path$' 2> /dev/null | cut -d ' ' -f 2 || true)
 	# shellcheck disable=SC2086 # paths: each submodule path, one word each
 	if ! git diff --quiet "$old" "$sha" -- pnpm-lock.yaml $paths; then
@@ -138,7 +138,7 @@ rebased() {
 }
 # A rebase can undo a landed change silently: a lane that resolves a conflict by taking its own side, or restores a file
 # from its change as it was before the rebase, puts back what a commit landed since then replaced, and nothing in the
-# diff says so (2026-12-12: COPY-ENGINE's step 2, recovered onto main, undid f1c178e8's catch door in wire/session.ts
+# diff says so (2026-12-12: COPY-ENGINE's step 2, recovered onto main, undid f1c178e8's catch path in wire/session.ts
 # and deleted its tests, and 5c900395's change to share/keys.ts, in eleven files). So an undo is never silent: a commit
 # that undoes a hunk of a commit landed after the change was begun names it, one `Undoes: <commit>` trailer each, and
 # land-push refuses one that does not.
@@ -239,11 +239,11 @@ unreverted() {
 		exit 1
 	fi
 }
-# judged: every commit between each remote's next and sha carries its message, holds no jj conflict side and, touching
+# checked: every commit between each remote's next and sha carries its message, holds no jj conflict side and, touching
 # packages/*/src, names its Neon review; the working tree is the commit's; and every package's typecheck, every
-# package's lint, the dead-code scan, the format check and every repository law (test/unit/dev) pass on it. Every remote's next is an ancestor of sha, so the
-# push is a fast-forward of what was judged.
-judged() {
+# package's lint, the dead-code scan, the format check and every repository property (test/unit/dev) pass on it. Every remote's next is an ancestor of sha, so the
+# push is a fast-forward of what was checked.
+checked() {
 	local remote base commits c message listing n changed touched reviews r
 	for remote in "${remotes[@]}"; do
 		base=$(git rev-parse --verify "refs/remotes/$remote/$branch^{commit}")
@@ -283,10 +283,10 @@ judged() {
 		done
 	done
 	owned
-	# Every package's typecheck, every package's lint, the dead-code scan and the format check judge the tree that lands,
+	# Every package's typecheck, every package's lint, the dead-code scan and the format check hold the tree that lands,
 	# so no lane lands a lint red by running one package's lint alone (2026-12-11: ca8d8066 landed an engine no-shadow red
 	# that root oxlint does not see), nor a type error past a provisional check (2026-12-11: f5278a42 landed three unused
-	# imports the types daemon's /check passed). Turbo's shared cache answers at once for a tree any run already judged,
+	# imports the types daemon's /check passed). Turbo's shared cache answers at once for a tree any run already checked,
 	# and a rebased tree's checks rerun only what next's commits changed: every task's key holds every file its command
 	# reads, the toolchain and the lockfile's tools among them (turbo.json typecheck's description), so a cache hit is the
 	# pass of this tree under these tools.
@@ -295,13 +295,13 @@ judged() {
 		echo "land-push: typecheck, lint, dead-code or format fails on $(git rev-parse --short "$sha"): fix it, then retry" >&2
 		exit 1
 	fi
-	# Every repository law judges the tree that lands: every property of test/unit/dev, the laws the settled decisions
+	# Every repository property holds the tree that lands: every property of test/unit/dev, the rules the settled decisions
 	# hold (no optional member past its bound, no old name, every reference live, the package as a consumer takes it) and
 	# land-push's and gate.sh's own, run by the tree's own runner, which answers a property whose verdict key holds a pass
-	# at once. A law ran only in the full suite until 2026-12-12, so two landings broke the settled no-optional law and
+	# at once. A repository property ran only in the full suite until 2026-12-12, so two landings broke the settled no-optional rule and
 	# landed (06ff8e15; 0824dadf, 336 optional members past the bound of 333). The runner names each failing property.
 	if ! (cd "$top" && node_modules/.bin/toolchain-test run test/unit/dev); then
-		echo "land-push: a repository law (test/unit/dev) fails on $(git rev-parse --short "$sha"), its property named above: fix it, then retry" >&2
+		echo "land-push: a repository property (test/unit/dev) fails on $(git rev-parse --short "$sha"), its property named above: fix it, then retry" >&2
 		exit 1
 	fi
 }
@@ -344,7 +344,7 @@ while :; do
 	if ! git merge-base --is-ancestor "$tip" "$sha"; then
 		rebased
 	fi
-	judged
+	checked
 	pushed
 	if [ "$landed" = 1 ]; then
 		break

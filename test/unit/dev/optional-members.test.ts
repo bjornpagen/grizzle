@@ -1,7 +1,7 @@
 /**
  * No field, parameter, record member or type alias of a package's source states a value that may be absent, in any
  * spelling: an Option, `| undefined`, or a `?` mark (optional-members.fixtures.ts). Nothing of grizzle means "maybe a
- * value" (AGENTS.md, "No optional"). An absence is a variant whose arms name its states, or the reader reads the
+ * value" (AGENTS.md, "No optional"). An absence is a sum type whose arms name its states, or the reader reads the
  * relation that holds the fact; a function's Option result, a lookup its caller consumes at once, and a local's are no
  * member, and stand.
  *
@@ -64,7 +64,7 @@ export const noPackageSourceHoldsAnOptionTypedMember = property.exhaust(sourcePa
 			original: "export type CodePointSet = ReadonlyArray<Interval>",
 			replacement:
 				'export type CodePointSet = ReadonlyArray<Interval>\nexport const presented = (token: import("effect").Option.Option<string>): boolean => token._tag === "Some"',
-			why: "A parameter takes an Option: its caller hands on a maybe instead of the variant of what it holds."
+			why: "A parameter takes an Option: its caller hands on a maybe instead of the sum type of what it holds."
 		}
 	]
 })

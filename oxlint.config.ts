@@ -9,12 +9,13 @@ const { active, lintConfig } = standard(toolchain)
 /**
  * The dictionary doors that mint (@bjornpagen/testing/dictionary's dictionary, which import-doors lets no other module
  * import): each holds the vocabularies of the test module beside it that are the domain itself, never cases a person
- * chose: the packages whose sources the optional-members law reads, and the documents and headings the references law
- * resolves.
+ * chose: the packages whose sources the optional-members property reads, the documents and headings the references property
+ * resolves, and the files, allowances and verbs the retired-names property reads.
  */
 const DICTIONARY_MINTS = [
 	"test/unit/dev/optional-members.dictionary.ts",
-	"test/unit/dev/references.dictionary.ts"
+	"test/unit/dev/references.dictionary.ts",
+	"test/unit/dev/retired-names.dictionary.ts"
 ] as const
 
 /** Every dictionary door, by its path from the repository root. */
@@ -261,7 +262,6 @@ const NAME_MARKERS = [
 	"__key__",
 	"__check",
 	"__ix__",
-	"__law_",
 	"__text_",
 	"__norm__",
 	"__stats__",

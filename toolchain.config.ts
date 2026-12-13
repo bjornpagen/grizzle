@@ -18,7 +18,7 @@ export default toolchain({
 			"eslint/no-dupe-keys": "the compiler owns it (TS1117)",
 			"eslint/no-fallthrough": "the compiler owns it (noFallthroughCasesInSwitch)",
 			"eslint/no-func-assign": "the compiler owns it (TS2630)",
-			"eslint/no-implied-eval": "its type-aware twin typescript/no-implied-eval owns it",
+			"eslint/no-implied-eval": "its type-aware counterpart typescript/no-implied-eval owns it",
 			"eslint/no-import-assign": "the compiler owns it (TS2632, TS2540)",
 			"eslint/no-inner-declarations":
 				"it is an ES5-era rule: a block-level function is legal in a strict module",
@@ -93,12 +93,14 @@ export default toolchain({
 			"unicorn/explicit-length-check": "it is opinion",
 			"unicorn/no-array-for-each": "it misreads Effect's Arr.forEach and only enforces taste",
 			"unicorn/no-instanceof-array": "unicorn/no-instanceof-builtins covers it",
-			"unicorn/no-static-only-class": "its type-aware twin typescript/no-extraneous-class owns it",
-			"unicorn/no-unnecessary-await": "its type-aware twin typescript/await-thenable owns it",
+			"unicorn/no-static-only-class":
+				"its type-aware counterpart typescript/no-extraneous-class owns it",
+			"unicorn/no-unnecessary-await":
+				"its type-aware counterpart typescript/await-thenable owns it",
 			"unicorn/prefer-array-index-of": "it pushes toward indexOf, whose -1 is a sentinel",
 			"unicorn/prefer-date-now": "Effect's globalDate owns it",
 			"unicorn/prefer-string-starts-ends-with":
-				"its type-aware twin typescript/prefer-string-starts-ends-with owns it"
+				"its type-aware counterpart typescript/prefer-string-starts-ends-with owns it"
 		},
 		diagnostics: {
 			apiStabilityLeak: "unstable Effect APIs stay usable, so exposing one is no defect",

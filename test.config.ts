@@ -4,7 +4,7 @@ import { Layer } from "effect"
 /**
  * PLACEHOLDER, which PIN 3's final gate's whole run replaces: the CPU a whole run of grizzle's properties may spend
  * beyond its workers' starts and readyings and its run needs' opens (the runner's report.run, the toolchain's RunBudget
- * `run`): its parent's, and its cases' with their children's and the PostgreSQL backends their sessions were served. A
+ * `run`): its parent's, and its cases' with their children's and the PostgreSQL backends serving their sessions. A
  * run past it fails, naming what it spent: a regression to find, never a number to raise. It is the whole metered
  * budget it was, every readying and open inside it, so the run part it bounds is at most that.
  *
