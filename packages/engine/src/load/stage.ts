@@ -57,6 +57,7 @@ import {
 	type AddedTable,
 	type Cte,
 	type CteBody,
+	ctesOfWith,
 	type Dml,
 	type ArraysSource,
 	type Expr,
@@ -64,6 +65,7 @@ import {
 	type JoinStep,
 	type FromSource,
 	type Insert,
+	isVolatileCall,
 	nameKey,
 	type ObjectName,
 	type OperandSelect,
@@ -104,7 +106,14 @@ import {
 	types,
 	withOf
 } from "#compiler/sql/build.ts"
-import { printObjectName, stageColumn, stageDocument, stageOrdinal } from "#compiler/sql/print.ts"
+import type { NameMap } from "#compiler/sql/naming.ts"
+import {
+	printObjectName,
+	printStatement,
+	stageColumn,
+	stageDocument,
+	stageOrdinal
+} from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 import { withinRow } from "#compiler/write/probe.ts"
@@ -1880,10 +1889,112 @@ export const loadStageOf = (
 	}
 }
 
+/**
+ * A stratum of a load as its flight sends it, whose rows a load never reads (its refusals are recorded and read by its
+ * checks, LoadStatement `refusals`): `writes`, the CTEs its writes run in, every data-modifying one and each CTE one of
+ * them reads, and nothing else, so no outcome or read-back rider stands in it, sent as WITH those SELECT of no rows
+ * (`stratumStatement`), a statement whose writes are its own top level its one CTE, `load_w`; or `effects`, a select
+ * whose own top level calls a VOLATILE function (a carrier's fill, set_config, write/program/slot-carriers.ts), which
+ * it is sent for, whole.
+ */
+export type StratumWrites =
+	| { readonly kind: "writes"; readonly with: WithClause; readonly names: NameMap }
+	| { readonly kind: "effects"; readonly statement: Select; readonly names: NameMap }
+
+/** The statement a load sends for `stratum`: its writes' CTEs, then a select of no rows, no column and no FROM; or its
+ * effects' select. */
+export const stratumStatement = (stratum: StratumWrites): Select =>
+	stratum.kind === "effects"
+		? stratum.statement
+		: { ...select(provedCore("oneRow", [], [], [lit.bool(false)])), with: stratum.with }
+
+/**
+ * The stratum of the load-form statement `ast` (StratumWrites): a select whose own top level calls a VOLATILE function,
+ * its effects, whole; else its writes as CTEs, a top-level write the last of them, and the CTEs they read, through the
+ * CTEs those read. Every other part of it, an outcome's select and its arms and the CTEs only they read, is dropped,
+ * none of them calling a VOLATILE function, the refusal function among them, whose effect a load never drops (an
+ * internal compiler error names one that would).
+ */
+const stratumOf = (ast: Dml, names: NameMap): StratumWrites => {
+	const volatileIn = (visit: (t: Transform) => void): ReadonlyArray<Expr> => {
+		const found: Array<Expr> = []
+		visit(
+			new Transform({
+				...identityHooks,
+				expr: (e) => {
+					if (isVolatileCall(e) || refuses(e)) {
+						found.push(e)
+					}
+					return e
+				}
+			})
+		)
+		return found
+	}
+	if (ast.kind === "select" && volatileIn((t) => t.dml({ ...ast, with: { kind: "none" } })).length > 0) {
+		return { kind: "effects", statement: ast, names }
+	}
+	const written: ReadonlyArray<Cte> =
+		ast.kind === "select"
+			? []
+			: [{ name: "load_w", materialized: "planner", query: { ...ast, with: { kind: "none" } } }]
+	const ctes = [...ctesOfWith(ast.with), ...written]
+	const bodies = new Map(ctes.map((c) => [c.name, c.query] as const))
+	const kept = new Set<string>()
+	const keep = (name: string): void => {
+		const body = bodies.get(name)
+		if (kept.has(name) || body === undefined) {
+			return
+		}
+		kept.add(name)
+		const visit = new Transform({
+			...identityHooks,
+			fromSource: (source) => {
+				if (source.kind === "cte") {
+					keep(source.name)
+				}
+				return source
+			}
+		})
+		if (body.kind === "select") {
+			visit.select(body)
+		} else {
+			visit.cteBody(body)
+		}
+	}
+	for (const c of ctes) {
+		if (c.query.kind !== "select") {
+			keep(c.name)
+		}
+	}
+	const [lost] = ctes.flatMap((c) =>
+		!kept.has(c.name) && c.query.kind === "select"
+			? volatileIn((t) => {
+					if (c.query.kind === "select") {
+						t.select(c.query)
+					}
+				})
+			: []
+	)
+	if (lost !== undefined) {
+		return defect(
+			`a load's stratum drops a CTE no write reads that calls a VOLATILE function, whose effect it would lose: ${exprText(lost)}`
+		)
+	}
+	const [first, ...rest] = ctes.filter((c) => kept.has(c.name))
+	return first === undefined
+		? defect(`a load's stratum neither writes nor has an effect: ${printStatement(ast)}`)
+		: {
+				kind: "writes",
+				with: { kind: "ctes", recursive: ast.with.kind === "ctes" && ast.with.recursive, ctes: [first, ...rest] },
+				names
+			}
+}
+
 /** A load's flight: its per-call statements in the load's form, each with the inserts it holds, and its stages. */
 export interface LoadFlight {
 	readonly statements: ReadonlyArray<{
-		readonly placed: PlacedStatement
+		readonly stratum: StratumWrites
 		readonly inserts: ReadonlyArray<LoadInsert>
 		readonly refusals: LoadStatement["refusals"]
 	}>
@@ -1892,8 +2003,8 @@ export interface LoadFlight {
 
 /**
  * The load's flight of a per-call flight `flight` and its stages `staged` (write/program/stages.ts stagedFlight): each
- * statement of its own in the load's form (`loadStatement`), a read-back dropped (a load answers no read), and each
- * input's load stage.
+ * statement of its own in the load's form (`loadStatement`) as the stratum it sends (`stratumOf`), a read-back dropped
+ * (a load answers no read), and each input's load stage.
  */
 export const loadFlight = (
 	flight: ReadonlyArray<PlacedStatement>,
@@ -1937,7 +2048,7 @@ export const loadFlight = (
 				return statement.kind === "select" ? statement : defect("a select stays a select")
 			}
 		})
-		return [{ placed, inserts, refusals }]
+		return [{ stratum: stratumOf(placed.ast, placed.names), inserts, refusals }]
 	})
 	const byName = new Map([...relations.values()].map((r) => [r.relation, r.fields] as const))
 	return {

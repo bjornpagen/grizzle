@@ -41,7 +41,8 @@ import {
 	loadRefusals,
 	loadRefusalsCheck,
 	lineageAlias,
-	loadRelationOf
+	loadRelationOf,
+	stratumStatement
 } from "#compiler/load/stage.ts"
 import {
 	type Answers,
@@ -539,7 +540,9 @@ const compiledForm = (
 			...bound(checkQuery(g.query), emptyNameMap),
 			answers: g.answers
 		})),
-		strata: flight.statements.map((s) => [staged(s.placed.ast, s.placed.names)] as const),
+		strata: flight.statements.map(
+			(s) => [staged(stratumStatement(s.stratum), s.stratum.names)] as const
+		),
 		refills: refills.flatMap((r) => r.statements.map((s) => bound(s, emptyNameMap))),
 		checks: [
 			...checked.checks,
