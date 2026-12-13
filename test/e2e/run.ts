@@ -686,7 +686,7 @@ const installConsumer = (
 			)}`
 		)
 		yield* Effect.forEach(templates, (t) => copyInto(t, consumer.dir))
-		yield* succeed(run, phase, at(consumer), "pnpm", [phase, "--prefer-offline"])
+		yield* succeed(run, phase, at(consumer), "pnpm", ["install", "--prefer-offline"])
 		return `${named.length} packed packages and ${external.length} registry packages into ${consumer.dir}`
 	})
 

@@ -243,5 +243,5 @@
 		"toolchain.config.ts",
 		"test.config.ts"
 	],
-	"exclude": ["test/e2e/consumer"]
+	"exclude": ["test/e2e/consumer/*/main.ts"]
 }

@@ -7,6 +7,8 @@
 		"scripts/dev/pack-engine.ts",
 		// The e2e harness, which scripts/e2e.sh runs.
 		"test/e2e/run.ts",
+		// The e2e consumers' schema modules and configurations, which the harness copies into a consumer and grizzle loads by path.
+		"test/e2e/consumer/*/*.ts",
 		// The command line's tests run the stand-in engine as a program and the fixture project as a project the command
 		// line loads by path.
 		"test/unit/cli/stand-in-engine.ts",
@@ -34,7 +36,7 @@
 		"upstream/**",
 		"research/**",
 		// The e2e consumer, an application outside grizzle that the e2e harness installs and checks in a directory of its own.
-		"test/e2e/consumer/**",
+		"test/e2e/consumer/*/main.ts",
 		// The packed consumer's run, which imports the generated module it is copied beside (scripts/boundary.ts).
 		"scripts/boundary/consumer.mjs"
 	],

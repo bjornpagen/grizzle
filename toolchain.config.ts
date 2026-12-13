@@ -124,15 +124,9 @@ export default toolchain({
 		{
 			rule: "root-files",
 			files: [
-				"test/e2e/consumer/blueprint/grizzle.config.ts",
 				"test/e2e/consumer/blueprint/main.ts",
-				"test/e2e/consumer/v1/grizzle.config.ts",
 				"test/e2e/consumer/v1/main.ts",
-				"test/e2e/consumer/v1/refused.config.ts",
-				"test/e2e/consumer/v1/shop.schema.ts",
-				"test/e2e/consumer/v1/wide.schema.ts",
-				"test/e2e/consumer/v2/main.ts",
-				"test/e2e/consumer/v2/shop.schema.ts"
+				"test/e2e/consumer/v2/main.ts"
 			]
 		}
 	],

@@ -14,11 +14,14 @@ export const products = Shop.query("products", (q) => {
 })
 
 /** Adds products; a product whose sku is taken is refused by Product's key. */
-export const addProducts = Shop.updateProgram("addProducts", "call", (u) => [
-	u.insert(Product).fromInput("products")
-])
+export const addProducts = Shop.updateProgram(
+	"addProducts",
+	"call",
+	(u) => [u.insert(Product).fromInput("products")],
+	[]
+)
 
-export const Clerk = Shop.principal("clerk", "anonymous", [products], [addProducts], [], [])
+export const Clerk = Shop.principal("clerk", [], [products], [addProducts], [], [])
 export const clerkReadsProducts = Shop.readPolicy(Clerk, Product, ["sku", "name"], g.allTuples)
 export const clerkAddsProducts = Shop.insertPolicy(Clerk, Product, g.allTuples)
 export const Till = Shop.loginRole("till", [Clerk], 10, 1_000)

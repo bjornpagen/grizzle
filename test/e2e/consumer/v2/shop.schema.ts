@@ -35,18 +35,24 @@ export const reviewsOf = Shop.query("reviewsOf", (q) => {
 })
 
 /** Adds products; a product whose sku is taken is refused by Product's key. */
-export const addProducts = Shop.updateProgram("addProducts", "call", (u) => [
-	u.insert(Product).fromInput("products")
-])
+export const addProducts = Shop.updateProgram(
+	"addProducts",
+	"call",
+	(u) => [u.insert(Product).fromInput("products")],
+	[]
+)
 
 /** Adds reviews; a review of no product is refused by reviewedProduct. */
-export const addReviews = Shop.updateProgram("addReviews", "call", (u) => [
-	u.insert(Review).fromInput("reviews")
-])
+export const addReviews = Shop.updateProgram(
+	"addReviews",
+	"call",
+	(u) => [u.insert(Review).fromInput("reviews")],
+	[]
+)
 
 export const Clerk = Shop.principal(
 	"clerk",
-	"anonymous",
+	[],
 	[products, reviewsOf],
 	[addProducts, addReviews],
 	[],
