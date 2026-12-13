@@ -7,7 +7,12 @@ package grizzle-analysis
 depends = grizzle-core
         , grizzle-ir
 sourcedir = "src"
-modules = Grizzle.Analysis.Bounds
+modules = Grizzle.Access.Endpoint
+        , Grizzle.Access.ErrorChannel
+        , Grizzle.Access.Program
+        , Grizzle.Access.ReadWrite
+        , Grizzle.Access.Views
+        , Grizzle.Analysis.Bounds
         , Grizzle.Analysis.Catalogue
         , Grizzle.Analysis.Closure
         , Grizzle.Analysis.Confluence
