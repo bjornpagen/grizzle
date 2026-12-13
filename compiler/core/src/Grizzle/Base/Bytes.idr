@@ -16,60 +16,55 @@ import Grizzle.Base.Prelude
 -- Bytes
 ------------------------------------------------------------------------------
 
-||| A byte string and its length in bytes.
+||| A byte string. Its length is its list's, so no stored count can disagree with the bytes or wrap.
 export
 data Bytes : Type where
-  MkBytes : (len : Bits32) -> (octets : List Bits8) -> Bytes
+  MkBytes : (octets : List Bits8) -> Bytes
 
 export
 emptyBytes : Bytes
-emptyBytes = MkBytes 0 []
+emptyBytes = MkBytes []
 
+||| The length in bytes: one pass, which every reader of the bytes pays anyway.
 export
-byteLen : Bytes -> Bits32
-byteLen (MkBytes n _) = n
+byteLen : Bytes -> Nat
+byteLen (MkBytes xs) = length xs
 
 export
 bytesFromList : List Bits8 -> Bytes
-bytesFromList xs = MkBytes (cast (length xs)) xs
+bytesFromList = MkBytes
 
 export
 bytesToList : Bytes -> List Bits8
-bytesToList (MkBytes _ xs) = xs
+bytesToList (MkBytes xs) = xs
 
 ||| The byte at an offset from the front.
 export
-lookupByte : Bytes -> Bits32 -> Lookup Bits8
-lookupByte (MkBytes n xs) i = if i < n then indexList (cast i) xs else Missing
+lookupByte : Bytes -> Nat -> Lookup Bits8
+lookupByte (MkBytes xs) i = indexList i xs
 
 export
 concatBytes : Bytes -> Bytes -> Bytes
-concatBytes (MkBytes m xs) (MkBytes n ys) = MkBytes (m + n) (xs ++ ys)
+concatBytes (MkBytes xs) (MkBytes ys) = MkBytes (xs ++ ys)
 
 ||| The bytes of each, in order, appended in one pass over the list.
 export
 concatBytesList : List Bytes -> Bytes
-concatBytesList bs = go 0 [] (reverse bs)
+concatBytesList bs = go [] (reverse bs)
   where
-    go : Bits32 -> List Bits8 -> List Bytes -> Bytes
-    go n acc [] = MkBytes n acc
-    go n acc (MkBytes m xs :: rest) = go (n + m) (xs ++ acc) rest
+    go : List Bits8 -> List Bytes -> Bytes
+    go acc [] = MkBytes acc
+    go acc (MkBytes xs :: rest) = go (xs ++ acc) rest
 
-||| The bytes from an offset, at most a count of them.
+||| The bytes from an offset, as many of a count as there are.
 export
-sliceBytes : Bytes -> (start : Bits32) -> (count : Bits32) -> Bytes
-sliceBytes (MkBytes n xs) start count =
-  if start >= n
-    then emptyBytes
-    else
-      let avail = n - start
-          taken = if count <= avail then count else avail
-       in MkBytes taken (take (cast taken) (drop (cast start) xs))
+sliceBytes : Bytes -> (start : Nat) -> (count : Nat) -> Bytes
+sliceBytes (MkBytes xs) start count = MkBytes (take count (drop start xs))
 
 ||| Whether a byte occurs.
 export
 hasByte : Bits8 -> Bytes -> Bool
-hasByte b (MkBytes _ xs) = go xs
+hasByte b (MkBytes xs) = go xs
   where
     go : List Bits8 -> Bool
     go [] = False
@@ -78,7 +73,7 @@ hasByte b (MkBytes _ xs) = go xs
 ||| Unsigned bytewise comparison: the order of C.UTF-8 text.
 export
 compareBytes : Bytes -> Bytes -> Ordering
-compareBytes (MkBytes _ xs) (MkBytes _ ys) = go xs ys
+compareBytes (MkBytes xs) (MkBytes ys) = go xs ys
   where
     go : List Bits8 -> List Bits8 -> Ordering
     go [] [] = EQ
@@ -90,7 +85,7 @@ compareBytes (MkBytes _ xs) (MkBytes _ ys) = go xs ys
 
 export
 Eq Bytes where
-  a == b = if byteLen a == byteLen b then compareBytes a b == EQ else False
+  a == b = compareBytes a b == EQ
 
 export
 Ord Bytes where
@@ -103,19 +98,19 @@ Ord Bytes where
 ||| Bytes being written: appended at the end in O(1) each, read out once.
 export
 data ByteBuilder : Type where
-  MkByteBuilder : (len : Bits32) -> (reversed : List Bits8) -> ByteBuilder
+  MkByteBuilder : (reversed : List Bits8) -> ByteBuilder
 
 export
 newBuilder : ByteBuilder
-newBuilder = MkByteBuilder 0 []
+newBuilder = MkByteBuilder []
 
 export
 pushByte : Bits8 -> ByteBuilder -> ByteBuilder
-pushByte b (MkByteBuilder n rs) = MkByteBuilder (n + 1) (b :: rs)
+pushByte b (MkByteBuilder rs) = MkByteBuilder (b :: rs)
 
 export
 pushBytes : Bytes -> ByteBuilder -> ByteBuilder
-pushBytes (MkBytes m xs) (MkByteBuilder n rs) = MkByteBuilder (n + m) (go xs rs)
+pushBytes (MkBytes xs) (MkByteBuilder rs) = MkByteBuilder (go xs rs)
   where
     go : List Bits8 -> List Bits8 -> List Bits8
     go [] acc = acc
@@ -129,29 +124,26 @@ pushWord32 w b =
 
 export
 builtBytes : ByteBuilder -> Bytes
-builtBytes (MkByteBuilder n rs) = MkBytes n (reverse rs)
+builtBytes (MkByteBuilder rs) = MkBytes (reverse rs)
 
 ------------------------------------------------------------------------------
 -- UTF-8 (RFC 3629)
 ------------------------------------------------------------------------------
 
-||| A code point's UTF-8 bytes, pushed front to back. A surrogate code point (which no Idris string on a conforming
-||| host holds) is written as its three-byte form, which `utf8Decode` refuses: an ill-formed input stays visible.
-pushCodePoint : Bits32 -> ByteBuilder -> ByteBuilder
-pushCodePoint c b =
+||| A character's UTF-8 bytes, pushed front to back. A `Char` is a Unicode scalar value (the host's character
+||| range: no surrogate, nothing past U+10FFFF), so its width is decided by its code point alone.
+pushChar : Char -> ByteBuilder -> ByteBuilder
+pushChar ch b = let c : Bits32 = cast (ord ch) in
   if c < 0x80 then pushByte (cast c) b
   else if c < 0x800 then
     pushByte (cast (0x80 .|. (c .&. 0x3F))) (pushByte (cast (0xC0 .|. shiftR c 6)) b)
   else if c < 0x10000 then
     pushByte (cast (0x80 .|. (c .&. 0x3F)))
       (pushByte (cast (0x80 .|. (shiftR c 6 .&. 0x3F))) (pushByte (cast (0xE0 .|. shiftR c 12)) b))
-  else if c <= 0x10FFFF then
+  else
     pushByte (cast (0x80 .|. (c .&. 0x3F)))
       (pushByte (cast (0x80 .|. (shiftR c 6 .&. 0x3F)))
         (pushByte (cast (0x80 .|. (shiftR c 12 .&. 0x3F))) (pushByte (cast (0xF0 .|. shiftR c 18)) b)))
-  else
-    -- past U+10FFFF: four bytes no decoder accepts (0xFF is never a lead byte)
-    pushByte 0x80 (pushByte 0x80 (pushByte 0x80 (pushByte 0xFF b)))
 
 ||| A string's UTF-8 bytes.
 export
@@ -160,18 +152,18 @@ bytesFromUtf8 s = builtBytes (go (unpack s) newBuilder)
   where
     go : List Char -> ByteBuilder -> ByteBuilder
     go [] b = b
-    go (c :: cs) b = go cs (pushCodePoint (cast (ord c)) b)
+    go (c :: cs) b = go cs (pushChar c b)
 
 ||| The width of a code point's UTF-8 form.
-utf8Width : Bits32 -> Bits32
+utf8Width : Bits32 -> Nat
 utf8Width c = if c < 0x80 then 1 else if c < 0x800 then 2 else if c < 0x10000 then 3 else 4
 
 ||| The number of UTF-8 bytes of a string, without building them.
 export
-utf8Length : String -> Bits32
+utf8Length : String -> Nat
 utf8Length s = go (unpack s) 0
   where
-    go : List Char -> Bits32 -> Bits32
+    go : List Char -> Nat -> Nat
     go [] n = n
     go (c :: cs) n = go cs (n + utf8Width (cast (ord c)))
 
@@ -217,7 +209,7 @@ decodeOne b0 rest =
 public export
 data Utf8Decode : Type where
   Utf8Text : String -> Utf8Decode
-  Utf8Invalid : (offset : Bits32) -> Utf8Decode
+  Utf8Invalid : (offset : Nat) -> Utf8Decode
 
 export
 Eq Utf8Decode where
@@ -228,10 +220,10 @@ Eq Utf8Decode where
 ||| Decode well-formed UTF-8.
 export
 utf8Decode : Bytes -> Utf8Decode
-utf8Decode (MkBytes _ xs) = go (length xs) 0 xs []
+utf8Decode (MkBytes xs) = go (length xs) 0 xs []
   where
     -- fuel: the bytes left bound the iterations, each consuming at least one
-    go : Nat -> Bits32 -> List Bits8 -> List Char -> Utf8Decode
+    go : Nat -> Nat -> List Bits8 -> List Char -> Utf8Decode
     go _ _ [] acc = Utf8Text (pack (reverse acc))
     go Z off (_ :: _) _ = Utf8Invalid off
     go (S fuel) off (b :: bs) acc = case decodeOne b bs of
@@ -266,9 +258,9 @@ data IdentBytes : Type where
 public export
 data IdentFault : Type where
   IdentEmpty : IdentFault
-  IdentTooLong : (bytes : Bits32) -> IdentFault
+  IdentTooLong : (bytes : Nat) -> IdentFault
   IdentHasNul : IdentFault
-  IdentIllFormed : (offset : Bits32) -> IdentFault
+  IdentIllFormed : (offset : Nat) -> IdentFault
 
 public export
 data IdentCheck : Type where

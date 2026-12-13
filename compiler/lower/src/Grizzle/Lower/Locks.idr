@@ -84,7 +84,7 @@ be32 x = bytesFromList
   [ cast (x `div` 16777216), cast ((x `div` 65536) `mod` 256), cast ((x `div` 256) `mod` 256), cast (x `mod` 256) ]
 
 framedBytes : Bytes -> Bytes
-framedBytes b = concatBytes (be32 (byteLen b)) b
+framedBytes b = concatBytes (be32 (cast (byteLen b))) b
 
 -- What a lock group is called in messages, and the frame its tag hashes: its kind, then its name's parts.
 groupFrame : LockGroupRef -> (String, List String)

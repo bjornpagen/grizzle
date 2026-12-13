@@ -234,7 +234,7 @@ digestHex d = pack (concatMap word (digestWords d))
 public export
 data DigestRead : Type where
   DigestOf : Digest -> DigestRead
-  NotDigest : (bytes : Bits32) -> DigestRead
+  NotDigest : (bytes : Nat) -> DigestRead
 
 export
 digestFromBytes : Bytes -> DigestRead

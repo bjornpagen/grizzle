@@ -1022,7 +1022,7 @@ firstCollision _ = Missing
 export
 checkNames : (objs : List Obj) -> NamesCheck objs
 checkNames objs =
-  case findFirst (\o => byteLen (bytesFromUtf8 (identText (spell o))) > pgMaxIdentifierBytes) objs of
+  case findFirst (\o => byteLen (bytesFromUtf8 (identText (spell o))) > cast pgMaxIdentifierBytes) objs of
     Found o => NameTooLong o
     Missing => case findFirst (\o => not (isRoundTrip (leftInverse o))) objs of
       Found o => NameUnreadable o
