@@ -14,6 +14,17 @@ set -euo pipefail
 	echo "usage: scripts/land-push.sh <commit>" >&2
 	exit 2
 }
+# The rules that check a landing are next's, never a lane's older copy: a lane whose workspace predates a new check
+# (2026-12-13: two landings passed without the Idris gate their land-push.sh did not yet hold) runs next's land-push.sh
+# and tree.sh, fetched from origin, in their place. GRIZZLE_LAND_PUSH_SELF marks the copy already running next's.
+if [ "${GRIZZLE_LAND_PUSH_SELF:-}" != next ]; then
+	git fetch -q origin "+refs/heads/next:refs/remotes/origin/next"
+	current=$(mktemp -d)
+	git show refs/remotes/origin/next:scripts/land-push.sh > "$current/land-push.sh"
+	git show refs/remotes/origin/next:scripts/tree.sh > "$current/tree.sh"
+	chmod +x "$current/land-push.sh"
+	GRIZZLE_LAND_PUSH_SELF=next exec "$current/land-push.sh" "$@"
+fi
 # shellcheck source=scripts/tree.sh
 . "$(dirname -- "$0")/tree.sh"
 laneTree land-push.sh

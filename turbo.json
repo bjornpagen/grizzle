@@ -85,7 +85,7 @@
 			"cache": false
 		},
 		"//#idris": {
-			"description": "The Idris gate (compiler/test/build.sh): every package of compiler/ built and installed in dependency order with every module --total, every test package built; the structural rules (no package cycle, 350-line modules, the core/ir freeze) first. land-push runs it, so no landing leaves next uncompilable. Its key is the compiler's sources and its scripts; the pinned Idris 2 lives outside the repository (compiler/test/idris2.sh names it).",
+			"description": "The Idris gate (compiler/test/build.sh): every package of compiler/ built and installed in dependency order with every module --total, every test package built; the structural rule (no package cycle) first. A public signature change lands in the same commit as every dependent adapted, which this whole-tree build proves. land-push runs it, so no landing leaves next uncompilable. Its key is the compiler's sources and its scripts; the pinned Idris 2 lives outside the repository (compiler/test/idris2.sh names it).",
 			"inputs": ["compiler/**", "!compiler/**/build/**"],
 			"outputs": [],
 			"passThroughEnv": ["HOME"]

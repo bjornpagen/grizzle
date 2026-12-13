@@ -1,5 +1,5 @@
 #!/bin/bash
-# grizzle's Idris gate: the structural rules (compiler/test/structure.sh: no package cycle, module size, the freeze),
+# grizzle's Idris gate: the structural rule (compiler/test/structure.sh: no package cycle),
 # then every package of compiler/ built and installed, in dependency order, into a scratch prefix
 # (`idris2 --install`, every manifest stating `opts = "--total"`), then every test package built. Any error, any
 # totality miss, any listed module left unbuilt fails it. land-push runs it on every landing (turbo task //#idris), so
