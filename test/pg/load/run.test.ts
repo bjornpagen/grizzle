@@ -33,7 +33,7 @@ import { openSession } from "#test/support/substrate/session.ts"
 import { cliOver, configName, connectionOf, ownerOn, workspace } from "#test/support/pg/cli/support.ts"
 import { placedIn, prefixBytesOf, walkSpaceOf } from "#test/support/pg/migrate-env/role-space.ts"
 import { loadForm } from "#adapter/load/bind.ts"
-import { loadPlans, type PlanNode, scannedOf, sessional } from "#test/support/load/explain.ts"
+import { loadPlans, perRowSessionReadsOf } from "#test/support/load/explain.ts"
 import { clockOf, tablesOf } from "#test/pg/load/apply.fixtures.ts"
 import { dyingBook, dyingFactsModule } from "#test/pg/load/shelf-dying.facts.ts"
 import { shelfFactsModule, textOfDocument } from "#test/pg/load/shelf.facts.ts"
@@ -611,19 +611,6 @@ const tracked = [
 /** The documents of the full-size apply: editions of every shelved book, one text an edition (textOfEdition). */
 const fullSize = 400
 
-/** Every Nested Loop of a plan whose two sides scan session tables alone: a loop whose cost grows with both. */
-const sessionLoopsOf = (node: PlanNode): ReadonlyArray<string> => [
-	...(node["Node Type"] === "Nested Loop" &&
-	(node.Plans ?? []).length === 2 &&
-	Arr.every(node.Plans ?? [], (side) => {
-		const scanned = scannedOf(side)
-		return scanned.length > 0 && Arr.every(scanned, sessional)
-	})
-		? [Arr.join(Arr.map(node.Plans ?? [], (side) => Arr.join(scannedOf(side), "+")), " x ")]
-		: []),
-	...Arr.flatMap(node.Plans ?? [], sessionLoopsOf)
-]
-
 /**
  * A load whose installation pins no plan advice (ServedLoad `advise` absent, as an installation of a provider without
  * pg_plan_advice runs it) plans each statement once a session, and no plan of it loops over two session tables: Shelf
@@ -691,7 +678,7 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 								const catalogBefore = yield* catalog
 								const second = yield* once(
 									Arr.makeBy(fullSize, (i) =>
-										edition(1 + (i % 4), 1 + Math.floor(i / 4), "edition", textOfEdition(1 + Math.floor(i / 4)))
+										edition(1 + (i % 4), (i % 4 === 0 ? 1 : 0) + Math.floor(i / 4), "edition", textOfEdition(1 + Math.floor(i / 4)))
 									)
 								)
 								const after = yield* planned
@@ -707,7 +694,7 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 							const explainer = yield* s.session({ ...ownerSession(), label: "the explainer" })
 							const plans = yield* loadPlans(explainer, loadForm(load, new Set()).form)
 							const loops = Arr.flatMap(plans, ({ text, plan }) => {
-								const found = sessionLoopsOf(plan)
+								const found = perRowSessionReadsOf(plan)
 								return found.length === 0 ? [] : [`${Arr.join(found, "; ")} in ${Str.slice(0, 200)(text)}`]
 							})
 							assert.deepEqual(
@@ -734,6 +721,12 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 				replacement:
 					"\t\t\t\t\t\t(out) => out.line(`GRANT INSERT, SELECT ON ${addedTable(statement.added)} TO PUBLIC`),\n\t\t\t\t\t\t(out) => out.line(`CREATE INDEX IF NOT EXISTS ${quoteIdent(`${statement.added.name}_i`)} ON ${addedTable(statement.added)} (${quoteIdent(statement.added.document)})`)",
 				why: "A session table with an index has it rebuilt at every COMMIT (heap.c RelationTruncateIndexes, index.c index_update_stats' relcache invalidation), so every cached plan over it is stale and the full-size apply plans again."
+			},
+			{
+				file: "packages/grizzle/src/adapter/load/run.ts",
+				original: "\t\t\t\treturn [{ query: preparedStatement(load.mark, []), step: step.kind, read: unread }]",
+				replacement: "\t\t\t\treturn [oneShot(load.mark.sql)]",
+				why: "The owner's mark sent one-shot, PostgreSQL's unnamed statement, is parsed and planned at every apply: the full-size apply plans it once an apply."
 			}
 		]
 	}

@@ -296,7 +296,17 @@ export interface SessionSpec extends Omit<ParsedConnection, "roles"> {
  */
 export type TxControl =
 	| { readonly kind: "begin"; readonly access: "readOnly" }
-	| { readonly kind: "begin"; readonly access: "readWrite"; readonly snapshot: TransactionSnapshot }
+	| {
+			readonly kind: "begin"
+			readonly access: "readWrite"
+			readonly snapshot: TransactionSnapshot
+			/**
+			 * The session tables the transaction names across all its flights (SessionTable), stated at its BEGIN: the
+			 * session makes each it has not made before the flight that begins the transaction, outside it (makeSession
+			 * `ahead`), so no later flight of the transaction, which runs inside it, names one the session has not made.
+			 */
+			readonly tables: ReadonlyArray<SessionTable>
+	  }
 	| { readonly kind: "end"; readonly end: Transaction["end"] }
 
 /** The value of `control` among `table`'s: its text among a session's control texts, its Query's bytes among theirs. */
@@ -323,22 +333,9 @@ export type WireQuery =
 	| OneShotStatement
 	| CopyStatement
 	| { readonly _tag: "control"; readonly control: TxControl }
-	| MakeTables
 
-/**
- * The session tables a transaction names across all its flights, stated in the flight that begins it (SessionTable):
- * the session makes each it has not made before that flight, outside any transaction (makeSession `ahead`), as it makes
- * the tables a flight's own statements name, so a later flight of the transaction, which runs inside it, names none
- * the session has not made. It sends nothing of its own and answers an empty result.
- */
-export interface MakeTables {
-	readonly _tag: "make"
-	readonly tables: ReadonlyArray<SessionTable>
-}
-
-/** A query of a pipeline written whole in the write it is submitted in: every one but a COPY (copyQueryClass) and a
- * declaration of tables, which sends nothing. */
-type WrittenQuery = Exclude<WireQuery, CopyStatement | MakeTables>
+/** A query of a pipeline written whole in the write it is submitted in: every one but a COPY (copyQueryClass). */
+type WrittenQuery = Exclude<WireQuery, CopyStatement>
 
 /**
  * What the server answered one query: its result; a result whose rows grizzle's SQL cannot deliver (a NULL cell, or a
@@ -1620,16 +1617,13 @@ const tablesOf = (query: WireQuery): ReadonlyArray<SessionTable> => {
 		case "copy":
 			return [[query.step.stage.create]]
 		case "prepared":
-		case "make":
 			return query.tables
-		case "oneShot":
 		case "control":
+			return query.control.kind === "begin" && query.control.access === "readWrite" ? query.control.tables : []
+		case "oneShot":
 			return []
 	}
 }
-
-/** What a declaration of a transaction's tables answers (MakeTables): an empty result, its tables made ahead of it. */
-const madeAnswer: Answer = { _tag: "result", outcome: { command: "", rows: [] } }
 
 /** The intake of a query whose outcome holds its rows: every query's but a served statement's that takes them. */
 export const keptRows: RowIntake = { kind: "kept" }
@@ -1896,9 +1890,6 @@ const makeSession = (
 						}
 						answerAt(index, answer)
 					})
-					return true
-				case "make":
-					answerAt(index, madeAnswer)
 					return true
 				case "copy": {
 					if (index === firstCopy) {

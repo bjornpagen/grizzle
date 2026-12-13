@@ -437,7 +437,7 @@ const sentOf =
 			case "begin":
 				return [
 					{
-						query: beginQuery,
+						query: beginQuery(tablesOf(form)),
 						step: step.kind,
 						read: unread
 					},
@@ -462,7 +462,7 @@ const sentOf =
 				return copy === undefined ? [] : [{ query: copy, step: step.kind, read: unread }]
 			}
 			case "mark":
-				return [oneShot(load.mark)]
+				return [{ query: preparedStatement(load.mark, []), step: step.kind, read: unread }]
 			case "cut":
 				return form.cut.kind === "query" ? [prepared(form.cut, { kind: "cut" })] : []
 			case "guard":
@@ -501,8 +501,8 @@ const sentOf =
 /**
  * Every session table an apply of `form` names, each once (by its CREATE, SessionTable's first command): its stages',
  * its twins', its refusals' and its refills' deltas and staged rows, as its guards, strata, refills, checks, cut and
- * truncate name them. An apply states them in its opening flight (wire/session.ts MakeTables), so its session makes
- * each before the apply's BEGIN, once a session, and no flight of the apply after its first, all inside its
+ * truncate name them. An apply states them at its BEGIN (wire/session.ts TxControl `tables`), so its session makes
+ * each before the apply's first flight, once a session, and no flight of the apply after it, all inside its
  * transaction, names a table its session has not made.
  */
 const tablesOf = (form: ServedLoadForm): ReadonlyArray<SessionTable> =>
@@ -547,11 +547,14 @@ type ClaimsParams = ReturnType<typeof claimsOf>["entered"]
 /** The ROLLBACK that ends an apply a refused statement aborted. */
 const rollbackQuery: WireQuery = { _tag: "control", control: { kind: "end", end: "ROLLBACK" } }
 
-/** A write transaction's BEGIN, at statement snapshots: an apply's, and a refused document's own call's. */
-const beginQuery: WireQuery = {
+/**
+ * A write transaction's BEGIN, at statement snapshots, stating the session tables it names (`tables`): an apply's, every
+ * table of its form (tablesOf), and a refused document's own call's, none but the stages its COPYs name.
+ */
+const beginQuery = (tables: ReadonlyArray<SessionTable>): WireQuery => ({
 	_tag: "control",
-	control: { kind: "begin", access: "readWrite", snapshot: "statement" }
-}
+	control: { kind: "begin", access: "readWrite", snapshot: "statement", tables }
+})
 
 /**
  * Runs `steps` as one flight, and answers the refusals the steps it reads answered (`read: rows`): the least by
@@ -672,12 +675,7 @@ const applyBatch = (
 				? at
 				: defect(`a load's ${what} answered the document ${at}, outside its apply's ${first} to ${past - 1}`)
 		const started = yield* Clock.currentTimeNanos
-		const opened = yield* runFlight(
-			session,
-			[{ query: { _tag: "make", tables: tablesOf(form) }, step: "begin", read: unread }, ...Arr.flatMap(opening(form), send)],
-			applied,
-			ended
-		)
+		const opened = yield* runFlight(session, Arr.flatMap(opening(form), send), applied, ended)
 		if (opened.cut !== undefined && opened.cut <= first) {
 			return defect(`a load's cut answered the apply's first document ${opened.cut}, which no earlier document precedes`)
 		}
@@ -810,7 +808,7 @@ const calledRefusal = (
 		const opened = yield* runFlight(
 			session,
 			[
-				{ query: beginQuery, step: "call", read: unread },
+				{ query: beginQuery([]), step: "call", read: unread },
 				{ query: preparedStatement(call.enter, [textParam(replay.installed.login)]), step: "call", read: unread },
 				{ query: oneShotStatement(call.prologue.seal, []), step: "call", read: { kind: "secret" } }
 			],

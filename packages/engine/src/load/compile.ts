@@ -319,8 +319,8 @@ const checkQuery = (query: OperandSelect): Select =>
  * (physical/ddl/seal.ts foundingTable). No session table is keyed (sql/print.ts printAddedColumns): each is read whole.
  */
 const tableKeys = (b: InstallBuilder): ReadonlyMap<string, IndexRef> =>
-	new Map([
-		...[...b.checked.owned.units.values()].flatMap((unit) => {
+	new Map(
+		[...b.checked.owned.units.values()].flatMap((unit) => {
 			const [first] = unit.members
 			if (!unit.sealed || first === undefined) {
 				return []
@@ -342,7 +342,7 @@ const tableKeys = (b: InstallBuilder): ReadonlyMap<string, IndexRef> =>
 				] as const
 			]
 		})
-	])
+	)
 
 /**
  * Each unit the cut keys a row of `relation` by (`cutOf`), with `relation`'s membership of it: every unit `relation` is a

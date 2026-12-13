@@ -198,7 +198,7 @@ const extraFindings = (
 				schema,
 				loginRules[kind].extra,
 				where(key),
-				`${key}: ${refusalText[loginRules[kind].extra].problem}`
+				`${kind === "load" ? "load" : "login"} ${key}: ${refusalText[loginRules[kind].extra].problem}`
 			)
 	)
 

@@ -131,13 +131,24 @@ export interface ServedLoadForm
  *   classifier (ServedRefusals), which names the law of each refusal a check answers;
  * - `rosters`, `matchers`, `closed`: what each form's write is loaded under, as a served file's (served/forms.ts
  *   ServedFile);
- * - `mark`: the apply's owner-apply marker, a setting local to its transaction, under which the installation's guards,
+ * - `mark`: the apply's owner-apply marker, a setting local to its transaction, named (Prepared) as every statement
+ *   an apply sends that PostgreSQL plans, under which the installation's guards,
  *   captures and judge stand aside for the owner's session (BULK-SET's ruling: a load issues no DDL), every law held by
  *   the load's own checks instead;
  * - `savepoint` and `rollback`: the savepoint a prefix pass rolls back to, and its rollback;
  * - `call`: the replay of a refused document, a transaction of its own after the prefix commits, as the one call the per-call path would make of it (ServedLoadCall), which
  *   names its refusal as that call's.
  */
+/**
+ * A transaction control a load sends (SAVEPOINT, ROLLBACK TO SAVEPOINT, SET CONSTRAINTS): a utility statement,
+ * which PostgreSQL never plans, so it goes one-shot. Minted only by printing a TransactionControl (load/project.ts
+ * `control`), so every statement a load sends per apply that PostgreSQL plans is a Prepared one: no field of a load
+ * file can hold a planned statement one-shot.
+ */
+export type ControlText = EmittedText & { readonly [controlBrand]: true }
+
+declare const controlBrand: unique symbol
+
 export interface ServedLoad {
 	readonly login: string
 	readonly member: string
@@ -155,9 +166,9 @@ export interface ServedLoad {
 	readonly matchers: ServedMatchers
 	readonly closed: ReadonlyMap<string, ClosedRows>
 	readonly variants: Variants<ServedLoadForm>
-	readonly mark: EmittedText
-	readonly savepoint: EmittedText
-	readonly rollback: EmittedText
+	readonly mark: Prepared<EmittedText>
+	readonly savepoint: ControlText
+	readonly rollback: ControlText
 	readonly call: ServedLoadCall
 }
 
@@ -180,5 +191,5 @@ export interface ServedLoadCall {
 	readonly loginRole: string
 	readonly worldRole: string
 	readonly prologue: ServedPrologue
-	readonly immediate: EmittedText
+	readonly immediate: ControlText
 }

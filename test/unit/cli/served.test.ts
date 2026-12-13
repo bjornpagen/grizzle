@@ -174,9 +174,9 @@ export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissi
 			},
 			{
 				file: "packages/grizzle/src/cli/check.ts",
-				original: "\t\t\t\t\tloginFinding(schema, kind, entry, committed[kind], where(kind))",
+				original: "\t\t\t\tfileFinding(schema, entry.login, file, committed[file.kind], where(file.kind))",
 				replacement:
-					'\t\t\t\t\tkind === "served" || kind === "openapi" ? loginFinding(schema, kind, entry, committed[kind], where(kind)) : Effect.succeed([])',
+					'\t\t\t\tfile.kind === "served" || file.kind === "openapi" ? fileFinding(schema, entry.login, file, committed[file.kind], where(file.kind)) : Effect.succeed([])',
 				why: "check holds no file of a login's served module to the one generate writes, so an edited or deleted module, loader or declaration, which serves a file under another login's name or lets a program parse its JSON, passes."
 			},
 			{
