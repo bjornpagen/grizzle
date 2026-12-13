@@ -1,3 +1,4 @@
+import type { WriteServedAs } from "#compiler/load/compile.ts"
 import {
 	type DefectLog,
 	defect,
@@ -74,6 +75,8 @@ interface PreparedEntry<S extends ParamSource> {
 	readonly source: ClockSource
 	readonly schema: SchemaFingerprint
 	readonly names: WriteNames
+	/** Whether its member is served once a call or applied as a load (load/compile.ts WriteServedAs). */
+	readonly servedAs: WriteServedAs
 }
 
 /**
@@ -243,8 +246,8 @@ export const compileParsed = <S extends ParamSource>(
 	clock: ClockBinding,
 	source: ClockSource
 ): Result.Result<ChangeEntry<S>, CompileError> =>
-	Result.flatMap(preparedParsed(artifacts, change, claims, clock, source), (prepared) =>
-		entryOf(prepared, prepared.prepared.compile(locks))
+	Result.flatMap(preparedParsed(artifacts, change, claims, clock, source, "call"), (prepared) =>
+		entryOf(prepared, prepared.prepared.compile(locks, prepared.servedAs))
 	)
 
 /** A parsed ChangeSet prepared against `artifacts` for the contexts `claims` holds a fact of (compileParsed's, before
@@ -254,9 +257,10 @@ const preparedParsed = <S extends ParamSource>(
 	change: ParsedChangeSet,
 	claims: ReadonlySet<string>,
 	clock: ClockBinding,
-	source: ClockSource
+	source: ClockSource,
+	servedAs: WriteServedAs
 ): Result.Result<PreparedEntry<S>, CompileError> =>
-	preparedFrom(artifacts, change, claims, clock, source, (schema, options) =>
+	preparedFrom(artifacts, change, claims, clock, source, servedAs, (schema, options) =>
 		prepareWrite(schema, change.desc, options)
 	)
 
@@ -271,6 +275,7 @@ const preparedFrom = <S extends ParamSource>(
 	claims: ReadonlySet<string>,
 	clock: ClockBinding,
 	source: ClockSource,
+	servedAs: WriteServedAs,
 	prepare: (
 		schema: CheckedSchema,
 		options: PrepareWriteOptions
@@ -289,7 +294,8 @@ const preparedFrom = <S extends ParamSource>(
 			clock,
 			source,
 			schema: artifacts.fingerprint,
-			names: artifacts.names
+			names: artifacts.names,
+			servedAs
 		})
 	)
 }
@@ -307,6 +313,7 @@ const entryOf = <S extends ParamSource>(
 		source: entry.source,
 		schema: entry.schema,
 		names: entry.names,
+		servedAs: entry.servedAs,
 		compiled
 	}))
 
@@ -349,12 +356,13 @@ const preparedVariants = <S extends ParamSource>(
 	if (context === undefined) {
 		const claims = new Set(holding)
 		const { change, clock } = member
+		const servedAs: WriteServedAs = member.desc.kind === "loaded" ? "load" : "call"
 		const entry = once(() =>
 			frontend.kind === "planned"
-				? preparedFrom(artifacts, change, claims, clock, source, (schema, options) =>
+				? preparedFrom(artifacts, change, claims, clock, source, servedAs, (schema, options) =>
 						preparedWrite(schema, frontend.frontend, options)
 					)
-				: preparedParsed(artifacts, change, claims, clock, source)
+				: preparedParsed(artifacts, change, claims, clock, source, servedAs)
 		)
 		return { kind: "change", change: { entry, decoder: member.value.reads } }
 	}
@@ -384,7 +392,7 @@ const variantsCompiled = <S extends ParamSource>(
 	variantsTraverse(variants, (form) =>
 		Result.map(
 			Result.flatMap(form.entry(), (prepared) =>
-				entryOf(prepared, prepared.prepared.compile(locks))
+				entryOf(prepared, prepared.prepared.compile(locks, prepared.servedAs))
 			),
 			(entry): ChangeForm<ChangeEntry<S>> => ({ entry, decoder: form.decoder })
 		)

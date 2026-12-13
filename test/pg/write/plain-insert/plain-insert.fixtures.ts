@@ -24,7 +24,7 @@ const Note = relation("Note", { child: int8, n: int8, v: int8 }, ["child", "n"])
 /** A tag, under no unit: two inserters of one tag race at its key, borrowing nothing there. */
 const Tag = relation("Tag", { name: int8, v: int8 }, ["name"])
 
-const build = (name: string) => schema(name, [Note, Tag], [unit("Child", { child: int8 }, "keyed")])
+const build = (name: string) => schema(name, [Note, Tag], [unit("Child", { child: int8 })])
 
 type Schema = ReturnType<typeof build>
 

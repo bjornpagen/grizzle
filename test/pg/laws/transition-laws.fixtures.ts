@@ -48,7 +48,7 @@ const Transitions = schema(
 	"Transitions",
 	[Sign, Open, Mark],
 	[
-		unit("Learner", { child: int4 }, "keyed"),
+		unit("Learner", { child: int4 }),
 		mutable(Sign),
 		mutable(Mark),
 		empty("SignsKept", exited(Sign)),

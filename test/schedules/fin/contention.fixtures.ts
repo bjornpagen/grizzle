@@ -53,7 +53,7 @@ const Member = relation("Member", { member: int4, g: int4 }, ["member"])
 const contended = (name: string) => {
 	const relations = { Owner, Member }
 	const base = schema(name, Rec.values(relations), [
-		unit("Owner", { id: int4 }, "keyed"),
+		unit("Owner", { id: int4 }),
 		mutable(Owner),
 		counted(on(Member, "g"), fin(Owner, "n"))
 	])

@@ -56,8 +56,8 @@ const shop = () =>
 		[Group, Tag],
 		[
 			counted(on(Tag, "grp"), fin(Group, "size")),
-			unit("Id", { id: int4 }, "keyed"),
-			unit("Grp", { grp: int4 }, "keyed"),
+			unit("Id", { id: int4 }),
+			unit("Grp", { grp: int4 }),
 			mutable(Group),
 			mutable(Tag)
 		]

@@ -37,7 +37,7 @@ export const shadowAt = (name: string) => {
 		[Owner, Member],
 		[
 			counted(on(Member, "o"), fin(Owner, "members")),
-			unit("Owners", { o: int4 }, "keyed"),
+			unit("Owners", { o: int4 }),
 			mutable(Owner)
 		]
 	)

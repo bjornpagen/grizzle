@@ -48,7 +48,7 @@ const bound = 1_000_000
 
 /** The level Fixed stands in, mutable, which states no rule over a query. */
 const baseOf = (name: string) =>
-	schema(name, [Fixed], [key(on(Fixed, "w")), mutable(Fixed), unit("Row", { id: int4 }, "keyed")])
+	schema(name, [Fixed], [key(on(Fixed, "w")), mutable(Fixed), unit("Row", { id: int4 })])
 
 /**
  * Fixed's level (`baseOf`) and a level over it stating a rule over a query of its rows, Bounded, so a write of Fixed is

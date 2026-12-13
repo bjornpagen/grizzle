@@ -75,7 +75,7 @@ const schemaOf = (shape: Shape) =>
 				"probe_ranges",
 				[shiftedW],
 				[
-					unit("U", { s: S }, "keyed"),
+					unit("U", { s: S }),
 					mutable(shiftedW),
 					contained(
 						on(
@@ -103,7 +103,7 @@ const schemaOf = (shape: Shape) =>
 				"probe_ranges",
 				[writtenW],
 				[
-					unit("U", { s: S }, "keyed"),
+					unit("U", { s: S }),
 					mutable(writtenW),
 					contained(
 						on(

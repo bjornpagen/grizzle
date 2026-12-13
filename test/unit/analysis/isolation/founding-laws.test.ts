@@ -96,11 +96,7 @@ const caseGen: Gen<Case> = (s) => ({
 /** The case's schema and its two logins, the publisher's founding and the learner's writes. */
 const boxOf = (c: Case) => {
 	const name = `Founding_${c.target}_${c.containment}_${c.read}`
-	const Base = schema(
-		name,
-		[Test, Member, Delivered, Offered],
-		[unit.sealed("P", { p: int4 }, "keyed")]
-	)
+	const Base = schema(name, [Test, Member, Delivered, Offered], [unit.sealed("P", { p: int4 })])
 	/** The packages whose test ships: a filter of Test under P, stored there. */
 	const Shipped = derived(
 		"Shipped",
@@ -133,7 +129,7 @@ const boxOf = (c: Case) => {
 		[Base],
 		`${name}_1`,
 		[Shipped, Copied, Session, Answer],
-		[unit("L", { l: int4 }, "keyed"), mutable(Answer), ...containment]
+		[unit("L", { l: int4 }), mutable(Answer), ...containment]
 	)
 	/** Each answer of a learner's sitting beside its member's bound, the content read as the case says. */
 	const Timed = derived(

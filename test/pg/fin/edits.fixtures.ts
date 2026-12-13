@@ -57,7 +57,7 @@ export const RangeEdited = schema(
 		),
 		mutable(RangeOwner),
 		mutable(RangeMember),
-		unit("Ranged", { id: int4 }, "keyed")
+		unit("Ranged", { id: int4 })
 	]
 )
 

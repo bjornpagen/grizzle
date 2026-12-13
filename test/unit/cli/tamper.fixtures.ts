@@ -218,7 +218,7 @@ type Named =
 			readonly tag: "TreeRefused"
 			readonly fault: Extract<
 				TreeKind,
-				"notDirectory" | "strayServed" | "strayDocument" | "strayCatalogue" | "unsnapshotted"
+				"notDirectory" | "strayServed" | "strayDocument" | "strayCatalogue" | "strayLoad" | "unsnapshotted"
 			>
 	  }
 	| { readonly tag: "another reason"; readonly reason: CliError["reason"]["_tag"] }
@@ -274,6 +274,7 @@ const strayAt = (fault: TreeRefused["fault"]): Named => {
 		case "strayServed":
 		case "strayDocument":
 		case "strayCatalogue":
+		case "strayLoad":
 		case "unsnapshotted":
 			return { tag: "TreeRefused", fault: fault.kind }
 	}

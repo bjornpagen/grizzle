@@ -127,7 +127,7 @@ export const maxIdentifierBytes = namedatalen - 1
  *   `<schema>__<name>` (a role's schema and policies take its role's), or a name grizzle fixes (`check` for a domain's
  *   CHECK, the per-schema singletons `__ledger` with its key and check, its files `__ledger_files` with their key,
  *   check and foreign key, its head `__ledger_head` with its key, check and foreign key,
- *   `__refuse`, `__borrow`, `__borrow_escalating`, `__borrow_counts`, `__now`, `__now_moved` and
+ *   `__refuse`, `__borrow`, `__borrow_counts`, `__now`, `__now_moved` and
  *   `__snapshot_guard`). The declaration rules make each one-to-one in its
  *   namespace: declared names are compared by their conversions (`DeclaredNamespace`, every namespace of declared
  *   names: the schema's relations, rosters and domains, each relation's or view's columns, each table's row checks,
@@ -2596,18 +2596,6 @@ export const identity = Object.freeze({
 	borrow: (): Identity<"borrow"> =>
 		mint("borrow", [], ["borrow"], "the borrow function", readable("__borrow")),
 	/**
-	 * The function a call that borrows an escalating kind takes its locks by, a kind's own lock in place of its keys past
-	 * the call's budget (write/borrow/function.ts).
-	 */
-	borrowEscalating: (): Identity<"borrowEscalating"> =>
-		mint(
-			"borrowEscalating",
-			[],
-			["borrow", "escalating"],
-			"the escalating borrow function",
-			readable("__borrow_escalating")
-		),
-	/**
 	 * The function a loader's call holds the counts of the tables it writes by under no plan advice, so no VACUUM or
 	 * ANALYZE counts one while the call's rows are its only ones, and none is planned at a count of 0
 	 * (write/borrow/counts.ts).
@@ -3065,3 +3053,11 @@ export const roleIdentity = (
 	name: DeclaredName,
 	loc: SourceLoc
 ): Fitted<"role"> => fitted(roleOf(installation, name), `role name ${JSON.stringify(name)}`, loc)
+
+/**
+ * The transaction-local setting a load's apply states (`SELECT set_config(name, value, true)`), run as the installation's
+ * owner, under which no capture, no guard of a closed relation, no row probe and no judge acts (physical/ddl/definer.ts
+ * ownerApplies): the apply's refills keep every stored relation and its checks hold every law instead. Only the owner's
+ * session can make it hold: a served login setting it is no owner.
+ */
+export const ownerApplySetting = { name: "grizzle.owner_apply", value: "on" } as const

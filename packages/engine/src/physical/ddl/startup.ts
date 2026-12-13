@@ -1,7 +1,8 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Sla } from "#compiler/core/sla.ts"
-import type { OwnerSetting, RoleSetting, SlaSetting } from "#compiler/sql/ast.ts"
-import { printStartupOptions } from "#compiler/sql/print.ts"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import type { OwnerSetting, RoleSetting, SlaSetting, StartupSetting } from "#compiler/sql/ast.ts"
+import { printStartupOptions, storedSettingValue } from "#compiler/sql/print.ts"
 
 /**
  * Generic plans, always: plan_cache_mode at force_generic_plan, under which a session plans each statement it prepares
@@ -84,8 +85,58 @@ const rowSecurityOff = { parameter: "row_security", value: "off" } as const sati
  * none of them; it starts under generic plans (genericPlans), the one setting every session grizzle opens starts under,
  * READ COMMITTED as its default level (readCommittedDefault), and row security off (rowSecurityOff).
  */
-export const ownerStartupOptions: string = printStartupOptions([
+const ownerStartupSettings = [
 	genericPlans,
 	readCommittedDefault,
 	rowSecurityOff
-])
+] as const satisfies NonEmptyReadonlyArray<StartupSetting>
+
+export const ownerStartupOptions: string = printStartupOptions(ownerStartupSettings)
+
+/** A parameter an owner's session starts under that a login's startup leaves unstated (ownerStartupSettings). */
+type OwnerOnly = Exclude<
+	(typeof ownerStartupSettings)[number]["parameter"],
+	(typeof roleDefaultSettings)[number]["parameter"]
+>
+
+/**
+ * The value a login's session holds each parameter its startup leaves to the server and an owner's states
+ * (`OwnerOnly`), which no login role stores: row security PostgreSQL's own, on, so a login's statement meets each
+ * policy and a check's refusal as itself; and READ COMMITTED, the level every BEGIN a login's session sends names
+ * (sql/ast.ts TransactionSnapshot). A setting added to an owner's startup alone is a type error here until it states
+ * the login's value.
+ */
+const loginHolds: { readonly [P in OwnerOnly]: string } = {
+	default_transaction_isolation: "read committed",
+	row_security: "on"
+}
+
+/** A parameter at a value, as `set_config` takes them. */
+export interface SettingValue {
+	readonly parameter: string
+	readonly value: string
+}
+
+/**
+ * Every setting a login's session starts under at another value than an owner's does, at the login's value: each fixed
+ * login default (roleDefaultSettings) but those an owner's startup states alike, then each parameter an owner's startup
+ * alone states (`loginHolds`). An owner's session that sets each local to its transaction runs its statements as a
+ * login's session would (load/project.ts, a load's replay of a refused document as one call), derived from the two
+ * startup lists, so no option either gains can drift between them.
+ */
+export const loginStartupDifference: NonEmptyReadonlyArray<SettingValue> = (() => {
+	const owner = new Map<string, string>(
+		ownerStartupSettings.map((s) => [
+			s.parameter,
+			s.parameter === "row_security" ? s.value : storedSettingValue(s)
+		])
+	)
+	const login = roleDefaultSettings
+		.map((s): SettingValue => ({ parameter: s.parameter, value: storedSettingValue(s) }))
+		.filter((s) => owner.get(s.parameter) !== s.value)
+	const ownerOnly = Object.entries(loginHolds).map(
+		([parameter, value]): SettingValue => ({ parameter, value })
+	)
+	const [first, ...rest] = [...login, ...ownerOnly]
+	return first === undefined ? defect("a login's startup differs from an owner's") : [first, ...rest]
+})()

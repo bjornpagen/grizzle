@@ -35,7 +35,7 @@ const installationOf = (readers: number, grown: boolean): Installation => {
 			["id"]
 		)
 	)
-	const base = schema("Worlds", relations, [unit("Entity", { id: Id }, "keyed")])
+	const base = schema("Worlds", relations, [unit("Entity", { id: Id })])
 	const roles = Arr.map(relations, (r, at) =>
 		role(base, `reader${String(at + 1)}`, { [r.name]: r }, { writes: {}, contexts: [], scope: {} })
 	)

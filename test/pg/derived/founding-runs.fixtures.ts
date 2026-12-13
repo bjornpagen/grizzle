@@ -31,7 +31,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 const foundingRunsAt = (name: string) => {
 	const Item = relation("Item", { doc: int4, at: int4 }, ["doc", "at"])
 	const Rare = relation("Rare", { doc: int4, at: int4 }, ["doc", "at"])
-	const Base = schema(name, [Item, Rare], [unit.sealed("Doc", { doc: int4 }, "keyed")])
+	const Base = schema(name, [Item, Rare], [unit.sealed("Doc", { doc: int4 })])
 	const Joined = derived(
 		"Joined",
 		query(Base).rule((r) => {

@@ -1550,6 +1550,7 @@ class Indexed {
 			case "rollback":
 			case "savepoint":
 			case "rollbackToSavepoint":
+			case "setConstraintsDeferred":
 			case "setConstraintsImmediate":
 			case "fillStored":
 				return

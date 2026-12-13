@@ -26,7 +26,7 @@ export const schemaOf = (name: string) =>
 		name,
 		[Attempt, Graded],
 		[
-			unit("Learner", { child: int4 }, "keyed"),
+			unit("Learner", { child: int4 }),
 			mutable(Attempt),
 			contained(on(Graded, "child", "n"), on(Attempt, "child", "n"))
 		]

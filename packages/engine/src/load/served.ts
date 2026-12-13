@@ -10,6 +10,7 @@
  * @module
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { Advice } from "#compiler/core/advice.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { Prepared } from "#compiler/core/prepared.ts"
@@ -21,7 +22,7 @@ import type { Answers } from "#compiler/load/types.ts"
 import type { ServedWrite } from "#compiler/runtime/write/flight.ts"
 import type { ArrayMember } from "#compiler/runtime/write/members.ts"
 import type { ServedMatchers } from "#compiler/scalar/regex/matcher.ts"
-import type { ServedContext, ServedRefusals } from "#compiler/served/forms.ts"
+import type { ServedContext, ServedPrologue, ServedRefusals } from "#compiler/served/forms.ts"
 import type { Variants } from "#compiler/served/variants.ts"
 import type { EmittedText, StageTexts } from "#compiler/sql/ast.ts"
 import type { ParamValue } from "#compiler/types/core/phantom.ts"
@@ -71,11 +72,16 @@ export interface ServedBorrow {
  *   facts for (served/forms.ts ServedChange `bound`, `members`), which a document is read as a call of it by;
  * - `borrow` (ServedBorrow), the apply's first statement after BEGIN;
  * - `cut`: one query of the opening, over the stages, of each document's keys of every mutable or upkeep unit the load
- *   writes (a sealed one's aside), answering the least document a key of which an earlier document writes too, which
- *   the apply ends before (its documents before it committed, it and those after it its caller's next apply);
- * - `creates`: the session's temporary tables beside the stages, each CREATE ... IF NOT EXISTS, emptied at COMMIT: each
- *   inserted relation's added twin (load/types.ts Twin), the load's refusals and each refill's delta (RefillDelta);
- * - `truncate`: one statement dropping every stage's rows of documents from its one parameter, `$1`, a DocOrdinal, on.
+ *   writes (a sealed one's aside), answering one row, `document`, the least document a key of which an earlier document
+ *   writes too, every stage's rows of it and after it dropped in the same statement, and none where none does, which
+ *   the apply ends before (its documents before it committed, it and those
+ *   after it its caller's next apply); none where the load writes no unit but sealed ones;
+ * - `creates`: the session's temporary tables beside the stages, each CREATE ... IF NOT EXISTS, emptied at COMMIT, as
+ *   its commands, each sent alone, unfenced, once per session before its first BEGIN: each inserted relation's added
+ *   twin (load/types.ts Twin), the load's refusals and each refill's delta (RefillDelta);
+ * - `truncate`: one statement dropping every stage's rows of documents from its one parameter, `$1`, a DocOrdinal, on;
+ * - `advice`: its transaction's plan advice, printed of every statement's plan (sql/advice.ts transactionAdvice), which
+ *   the file's `advise` sets where its installation pins advice.
  *
  * Every statement an apply may send more than once a session is named (Prepared).
  */
@@ -91,9 +97,10 @@ export interface ServedLoadForm
 	readonly bound: ReadonlyMap<string, ParamValue>
 	readonly members: ReadonlyArray<ArrayMember>
 	readonly borrow: ServedBorrow
-	readonly cut: Prepared<EmittedText>
-	readonly creates: ReadonlyArray<EmittedText>
+	readonly cut: { readonly kind: "none" } | { readonly kind: "query"; readonly text: Prepared<EmittedText> }
+	readonly creates: ReadonlyArray<NonEmptyReadonlyArray<EmittedText>>
 	readonly truncate: Prepared<EmittedText>
+	readonly advice: Advice
 }
 
 /**
@@ -104,6 +111,11 @@ export interface ServedLoadForm
  * - `login`, `member`, `fingerprint`, `schema`, `sla`: the login and loaded member it compiles, the snapshot it was
  *   compiled under, which a runner refuses a file of another snapshot by, the PostgreSQL schema of the login's base and
  *   the login's SLA (served/forms.ts ServedFile `sla`), which a runner sizes its applies by;
+ * - `admit`: its transaction's first statement after BEGIN, the snapshot guard's admission of its one parameter, `$1`,
+ *   the file's `fingerprint`, as the owner, refusing the apply as a Db's entry refuses a stale call (deploy/ledger/ledger.ts
+ *   ownerEntry);
+ * - `advise`: under an installation that pins plan advice, the statement setting its one parameter, `$1`, a form's
+ *   `advice`, as the transaction's; none where the installation has no advice to set;
  * - `claims` and `contexts`: the statement entering the apply's claims, as the owner, the claims of a Db transaction's
  *   prologue alone (deploy/ledger/ledger.ts enteredClaims, its parameters `claimSettings` and `claimArrays` its $1 and
  *   $2), and the contexts of the login's one role (ServedContext), whose fields' claims it sets, encoded as a call of the
@@ -111,9 +123,12 @@ export interface ServedLoadForm
  *   classifier (ServedRefusals), which names the law of each refusal a check answers;
  * - `rosters`, `matchers`, `closed`: what each form's write is loaded under, as a served file's (served/forms.ts
  *   ServedFile);
- * - `lift` and `reguard`: the data-step bracket (physical/ddl/immutable.ts dataStepBracket) before the apply's writes and
- *   after them;
- * - `savepoint` and `rollback`: the savepoint a prefix pass rolls back to, and its rollback.
+ * - `mark`: the apply's owner-apply marker, a setting local to its transaction, under which the installation's guards,
+ *   captures and judge stand aside for the owner's session (BULK-SET's ruling: a load issues no DDL), every law held by
+ *   the load's own checks instead;
+ * - `savepoint` and `rollback`: the savepoint a prefix pass rolls back to, and its rollback;
+ * - `call`: the replay of a refused document as the one call the per-call path would make of it (ServedLoadCall), which
+ *   names its refusal as that call's.
  */
 export interface ServedLoad {
 	readonly login: string
@@ -121,6 +136,10 @@ export interface ServedLoad {
 	readonly fingerprint: SchemaFingerprint
 	readonly schema: string
 	readonly sla: Sla
+	readonly admit: Prepared<EmittedText>
+	readonly advise:
+		| { readonly kind: "absent" }
+		| { readonly kind: "pinned"; readonly text: Prepared<EmittedText> }
 	readonly claims: Prepared<EmittedText>
 	readonly contexts: ReadonlyArray<ServedContext>
 	readonly refusals: ServedRefusals
@@ -128,8 +147,35 @@ export interface ServedLoad {
 	readonly matchers: ServedMatchers
 	readonly closed: ReadonlyMap<string, ClosedRows>
 	readonly variants: Variants<ServedLoadForm>
-	readonly lift: ReadonlyArray<EmittedText>
-	readonly reguard: ReadonlyArray<EmittedText>
+	readonly mark: EmittedText
 	readonly savepoint: EmittedText
+	readonly rollback: EmittedText
+	readonly call: ServedLoadCall
+}
+
+/**
+ * The replay of a refused document as one call inside its apply (load/apply.ts `call`), what the login's served session
+ * sends of it, verbatim, the per-call path its oracle: `flush`, SET CONSTRAINTS ALL IMMEDIATE then ALL DEFERRED, so the
+ * apply's own deferred events fire before it and the call's wait for its end; `savepoint`, apart from the apply's; `unmark`,
+ * the owner-apply marker cleared, so the installation's guards, captures and judge act as for a call; `enter`, the login's
+ * role, its one parameter, `$1`, the role its runner names for the login's stem (`loginRole`) in its installation's
+ * role space, as a served session names its role (core/identity.ts roleInSpace), and every startup setting a login's session holds at another value than an owner's
+ * (physical/ddl/startup.ts loginStartupDifference: row security on and its fixed defaults), each local to the
+ * transaction, as the login's session connects, the role one the installation adopts to its owner (compile refuses a
+ * load whose login it does not); `prologue`, the login's served prologue (served/
+ * forms.ts ServedPrologue), whose entry takes the role of the member's world as a call's does, the runner naming it from its stem (`worldRole`) in its role space as a served role's (served/forms.ts ServedRoleForm `installed`); then the
+ * document's own COPYs and statements, its runner's, of the form's served write; `immediate`, SET CONSTRAINTS ALL
+ * IMMEDIATE, the call's deferred judge and probes fired at once; and `rollback`, to the replay's savepoint, which undoes
+ * the role, the marker and every setting `enter` made.
+ */
+export interface ServedLoadCall {
+	readonly flush: NonEmptyReadonlyArray<EmittedText>
+	readonly savepoint: EmittedText
+	readonly unmark: EmittedText
+	readonly enter: Prepared<EmittedText>
+	readonly loginRole: string
+	readonly worldRole: string
+	readonly prologue: ServedPrologue
+	readonly immediate: EmittedText
 	readonly rollback: EmittedText
 }

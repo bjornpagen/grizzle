@@ -14,6 +14,7 @@ import { Refusal } from "#compiler/core/canonical.ts"
 import { type ClockUnit, postgresEpochMicros } from "#compiler/core/clock.ts"
 import type { ConnectionLimit } from "#compiler/core/connections.ts"
 import { resourceBound } from "#compiler/core/errors.ts"
+import { artifactFormat } from "#compiler/core/format-version.ts"
 import {
 	BlockLines,
 	CommentedLines,
@@ -27,8 +28,9 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { indexStorage } from "#compiler/core/opclass.ts"
 import { claimSetting } from "#compiler/core/parameters.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
+import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { transactionTimeoutMillis } from "#compiler/core/sla.ts"
-import { quoteIdent, quoteString } from "#compiler/core/text.ts"
+import { quoteIdent, quoteString, wellFormed } from "#compiler/core/text.ts"
 import { messageMaxBytes } from "#compiler/core/wire.ts"
 import { forEachAggregateCall } from "#compiler/sql/aggregates.ts"
 import {
@@ -116,7 +118,8 @@ import {
 	type SqlStatement,
 	type StageCopy,
 	type StagedArray,
-	loadSavepoint,
+	type AddedTable,
+	savepointNames,
 	type StagedRead,
 	type StageKind,
 	type StageType,
@@ -1564,8 +1567,14 @@ const printBoundArrays = (source: ColumnArrays, alias: string): string => {
 	return `(SELECT ${[...columns, ...ordinal].join(", ")}) AS ${quoteIdent(alias)}`
 }
 
-/** The column of a stage that holds its rows' ordinals (sql/ast.ts Stage). */
+/** The column of a stage that holds its rows' ordinals (sql/ast.ts Stage), from 1 over every row it holds. */
 export const stageOrdinal = "o"
+
+/**
+ * The column of a stage that holds each row's document's ordinal in its load (load/types.ts DocOrdinal): a call is the
+ * load of one document, 0, so a stage is laid out alike whoever fills it, and a load's statements are its call's.
+ */
+export const stageDocument = "load_document"
 
 /** The column of a stage that holds the input's array at `index`, from 0 (sql/ast.ts Stage). */
 export const stageColumn = (index: number): string => `c${index + 1}`
@@ -1599,11 +1608,12 @@ export const printStageHeading = (columns: NonEmptyReadonlyArray<StageKind>): st
 
 /**
  * A stage's columns as its CREATE TABLE lists them (sql/ast.ts StageCopy): its ordinal `o`, int4 as generate_subscripts
- * delivers a Bind input's, then `c1` to `ck`, each of its kind (printStageKind).
+ * delivers a Bind input's, its document's `load_document`, int4, then `c1` to `ck`, each of its kind (printStageKind).
  */
 const printStageColumns = (copy: StageCopy): string =>
 	[
 		`${quoteIdent(stageOrdinal)} ${printCatalogType("integer")}`,
+		`${quoteIdent(stageDocument)} ${printCatalogType("integer")}`,
 		...copy.columns.map((kind, i) => `${quoteIdent(stageColumn(i))} ${printStageKind(kind)}`)
 	].join(", ")
 
@@ -2722,6 +2732,7 @@ const catalogScopes = {
 	signIn: "databaseWide",
 	createStage: "own",
 	copyStage: "own",
+	createAdded: "own",
 	listen: "own",
 	vacuum: "own",
 	databaseStats: "own",
@@ -2748,7 +2759,10 @@ export type OwnCatalogStatement = Exclude<
  * The catalog statements of several commands (ownCommands): DROP OWNED, which ends its roles' holders first, and a
  * stage's creation, the ledger's fence, its table and then its grant (sql/catalog.ts StageStatement).
  */
-type ManyCommands = Extract<CatalogStatement, { readonly kind: "dropOwned" | "createStage" }>
+type ManyCommands = Extract<
+	CatalogStatement,
+	{ readonly kind: "dropOwned" | "createStage" | "createAdded" }
+>
 
 /** A catalog statement that is one command (writeCatalogStatement): every one but those of several (ManyCommands). */
 type OneCommandCatalogStatement = Exclude<CatalogStatement, ManyCommands>
@@ -2774,15 +2788,57 @@ const ownCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<Command
 						),
 					(out) => out.line(`GRANT INSERT, SELECT ON ${stageTable(statement.copy)} TO PUBLIC`)
 				]
-			: [(out) => writeCatalogStatement(out, statement)]
+			: statement.kind === "createAdded"
+				? [
+						(out) =>
+							out.line(
+								`CREATE TEMP TABLE IF NOT EXISTS ${addedTable(statement.added)} (${printAddedColumns(statement.added)}) ON COMMIT DELETE ROWS`
+							),
+						(out) =>
+							out.line(
+								`CREATE INDEX IF NOT EXISTS ${quoteIdent(addedDocumentIndexName(statement.added))} ON ${addedTable(statement.added)} (${quoteIdent(statement.added.document)})`
+							),
+						(out) => out.line(`GRANT INSERT, SELECT ON ${addedTable(statement.added)} TO PUBLIC`)
+					]
+				: [(out) => writeCatalogStatement(out, statement)]
+
+/**
+ * An added table's own object name for `role` (its primary key's constraint, `k`; its document's index, `d`):
+ * `grizzle_<role>_<base32 SHA-256 of the format, the role and the table's name>`, 62 bytes, within PostgreSQL's 63 as
+ * the table's own name is, never a suffix of the table's name, which leaves no byte for one.
+ */
+const addedObjectName = (added: AddedTable, role: "k" | "d"): string =>
+	`grizzle_${role}_${sha256Base32(wellFormed(`${artifactFormat}\n${role}\n${added.name}`))}`
+
+/** The name of an added table's primary key's constraint, which a load's advice names its keyed reads' index by. */
+export const addedKeyName = (added: AddedTable): string => addedObjectName(added, "k")
+
+/** The name of an added table's index on its document's ordinal. */
+const addedDocumentIndexName = (added: AddedTable): string => addedObjectName(added, "d")
+
+/** A load's added table, in the session's own temporary schema (sql/ast.ts AddedTable). */
+const addedTable = (added: AddedTable): string =>
+	printObjectName({ schema: "pg_temp", name: added.name })
+
+/**
+ * An added table's columns (sql/ast.ts AddedTable): its document's ordinal, `load_document`, int4, then each key column
+ * of its kind, then its primary key, the key's columns, named `addedKeyName`.
+ */
+const printAddedColumns = (added: AddedTable): string =>
+	[
+		`${quoteIdent(added.document)} ${printCatalogType("integer")} NOT NULL`,
+		...added.columns.map((c) => `${quoteIdent(c.name)} ${printStageKind(c.kind)}`),
+		`CONSTRAINT ${quoteIdent(addedKeyName(added))} PRIMARY KEY (${printIdentList(added.key)})`
+	].join(", ")
 
 /** A stage's table, in the session's own temporary schema (sql/catalog.ts StageStatement). */
 const stageTable = (copy: StageCopy): string =>
 	printObjectName({ schema: "pg_temp", name: copy.stage })
 
-/** The columns a stage's COPY fills, its ordinal and then each column in order (printStageColumns). */
+/** The columns a stage's COPY fills, its ordinal, its document's and then each column in order (printStageColumns). */
 const stageColumnNames = (copy: StageCopy): ReadonlyArray<string> => [
 	stageOrdinal,
+	stageDocument,
 	...copy.columns.map((_, i) => stageColumn(i))
 ]
 
@@ -3838,9 +3894,11 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		case "rollback":
 			return out.line("ROLLBACK")
 		case "savepoint":
-			return out.line(`SAVEPOINT ${quoteIdent(loadSavepoint)}`)
+			return out.line(`SAVEPOINT ${quoteIdent(savepointNames[statement.name])}`)
 		case "rollbackToSavepoint":
-			return out.line(`ROLLBACK TO SAVEPOINT ${quoteIdent(loadSavepoint)}`)
+			return out.line(`ROLLBACK TO SAVEPOINT ${quoteIdent(savepointNames[statement.name])}`)
+		case "setConstraintsDeferred":
+			return out.line("SET CONSTRAINTS ALL DEFERRED")
 		case "setConstraintsImmediate":
 			return out.line(
 				`SET CONSTRAINTS ${statement.constraints === "all" ? "ALL" : statement.constraints.map(printObjectName).join(", ")} IMMEDIATE`
@@ -3931,6 +3989,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "rollback":
 		case "savepoint":
 		case "rollbackToSavepoint":
+		case "setConstraintsDeferred":
 		case "setConstraintsImmediate":
 		case "fillStored":
 			return own(command)
@@ -4351,7 +4410,7 @@ export const printCatalogCommands = (statement: CatalogStatement): NonEmptyReado
  * session holds the stage granted or not at all.
  */
 export const printStageCreate = (
-	statement: Extract<StageStatement, { readonly kind: "createStage" }>
+	statement: Extract<StageStatement, { readonly kind: "createStage" | "createAdded" }>
 ): string => printCatalogCommands(statement).join(";\n")
 
 /**

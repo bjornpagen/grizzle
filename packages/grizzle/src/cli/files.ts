@@ -33,6 +33,8 @@ import {
 	isEntryOf,
 	laidOut,
 	laidOutFiles,
+	loadDirectory,
+	loadPath,
 	manifestFileName,
 	mcpDirectory,
 	mcpPath,
@@ -153,6 +155,12 @@ export const loginFiles = {
 		extension: ".json",
 		path: mcpPath,
 		stray: "strayCatalogue"
+	},
+	load: {
+		directory: loadDirectory,
+		extension: ".json",
+		path: loadPath,
+		stray: "strayLoad"
 	}
 } as const
 

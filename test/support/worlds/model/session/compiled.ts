@@ -614,6 +614,9 @@ const statementRowSteps = (
 		case "revoke":
 		case "revokeRole":
 		case "rollback":
+		case "savepoint":
+		case "rollbackToSavepoint":
+		case "setConstraintsDeferred":
 		case "setConstraintsImmediate":
 		case "stubConstant":
 			return []

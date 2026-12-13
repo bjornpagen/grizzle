@@ -274,7 +274,7 @@ const attachedOf = (t: number, k: number, a: Attachment): ReadonlyArray<SqlState
 
 /** The statements of the installation `sketch` states: its functions, then each relation's triggers. */
 export const statementsOf = (sketch: Sketch): ReadonlyArray<SqlStatement> => [
-	...Arr.flatMap(sketch.triggers, (b, k) => definerTrigger(triggerName(k), [], blockOf(b))),
+	...Arr.flatMap(sketch.triggers, (b, k) => definerTrigger(triggerName(k), [], blockOf(b), "acts")),
 	...(sketch.routine === undefined ? [] : [routineOf(sketch.routine)]),
 	...Arr.flatMap(sketch.tables, (attachments, t) =>
 		Arr.flatMap(attachments, (a, k) => attachedOf(t, k, a))

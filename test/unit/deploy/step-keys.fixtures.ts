@@ -72,7 +72,7 @@ export const shapeGen: Gen<Shape> = (s) => ({
 
 const S = relation("S", { doc: int4, at: int4, ref: int4, a: int4, b: int4 }, ["doc", "at"])
 const X = relation("X", { doc: int4, at: int4, p: int4 }, ["doc", "at"])
-const units = [unit("Document", { doc: int4 }, "keyed"), mutable(S), mutable(X)] as const
+const units = [unit("Document", { doc: int4 }), mutable(S), mutable(X)] as const
 /** The second version's base: S keyed by (ref, a) and by (ref, b). */
 const base = schema("step_keys", [S, X], [...units, key(on(S, "ref", "a")), key(on(S, "ref", "b"))])
 
@@ -137,7 +137,7 @@ const convertingVersion = (a: typeof int4 | typeof int8, reads: Column): DeployS
 		"step_keys",
 		[S, X],
 		[
-			unit("Document", { doc: int4 }, "keyed"),
+			unit("Document", { doc: int4 }),
 			mutable(X),
 			key(on(S, "ref", "a")),
 			key(on(S, "ref", "b"))
@@ -198,11 +198,11 @@ const Q = relation("Q", { b: int4 }, ["b"])
  */
 export const swappedKeyReads = (): ReadonlyArray<string> => {
 	const { installation, through } = draftedReads(
-		schema("step_keys", [Ra, Q], [unit("Lead", { a: int4 }, "keyed"), mutable(Ra)]),
+		schema("step_keys", [Ra, Q], [unit("Lead", { a: int4 }), mutable(Ra)]),
 		schema(
 			"step_keys",
 			[Rb, Q],
-			[unit("Lead", { b: int4 }, "keyed"), mutable(Rb), contained(on(Q, "b"), on(Rb, "b"))]
+			[unit("Lead", { b: int4 }), mutable(Rb), contained(on(Q, "b"), on(Rb, "b"))]
 		)
 	)
 	const primary = new Set(

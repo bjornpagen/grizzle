@@ -134,6 +134,22 @@ const tablesLogged = everyNode((node) =>
 		: { ...node, persistence: "logged" }
 )
 
+/** Each recorded unit statement states no borrows (ir/desc.ts StatementDesc `unit`): every unit is borrowed one way, its
+ * own lock shared before its keys or exclusive in their place past a call's budget (write/borrow/function.ts), so the
+ * "keyed" or "bulk" a format before it recorded of each unit is dropped. A node of this format, which states none, as it
+ * stands. */
+const unitsBorrowedOneWay = everyNode((node) => {
+	if (
+		node["kind"] !== "unit" ||
+		!Object.hasOwn(node, "borrows") ||
+		!Object.hasOwn(node, "heading")
+	) {
+		return node
+	}
+	const { borrows: _, ...unit } = node
+	return unit
+})
+
 /** Each recorded call of array_agg names it by its own reference (sql/ast.ts ArrayAggregateRef), where its `fn` was the
  * builtin of that name, which the builtin roster no longer holds; every other node, a type's among them, as it stands. */
 const arrayAggregates = everyNode((node) => {
@@ -1879,6 +1895,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane COPY-ENGINE gave a write's plan an input item read through its stage (sql/plan.ts PlanScan `input`, its stage scan's alias), the scan a staged call's advice names, and a stage pg_catalog columns alone (sql/ast.ts StageCopy, StageKind, StageCheck): members only a write program's plans and statements hold, which no installed object records; and lane STAGE-DDL renamed the statement kind revokeConnect to revokeLoginGrants (sql/ast.ts RevokeLoginGrants), a dropped login's every grant on the database revoked right before its drafted DROP ROLE, which moved the record's type and no record: a committed snapshot holds a login's CREATE ROLE, never its drop",
 		step: unchanged
+	},
+	{
+		pin: "17bb173f3ddc9f993420e8ac389f1630e74e9279",
+		from: "14:ba4b9a812d7619ee6027fa6b4f054d3c70463c41659d5330e7973ee3c6915e04",
+		to: "14:5dbac34bf662be049f0723374d1c48448eca4b920eb18990635e8be6d090d62d",
+		change:
+			"lane BULK-F made every borrow one form, each kind's own lock shared before its keys or exclusive in their place past a call's budget, and deleted g.unit's third argument, how a unit's calls borrow it (ir/desc.ts UnitBorrows): each recorded unit statement's borrows is dropped by unitsBorrowedOneWay",
+		step: unitsBorrowedOneWay
 	}
 ]
 

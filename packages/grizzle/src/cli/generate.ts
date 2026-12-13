@@ -113,6 +113,7 @@ import {
 	handleRenames,
 	installationOver,
 	lossText,
+	type InstalledLoad,
 	type MigrationDraft,
 	type MigrationFolder,
 	planMigration,
@@ -364,7 +365,10 @@ interface PlannedLogin {
  */
 export type ServedBasis =
 	| { readonly kind: "noLogin" }
-	| ({ readonly kind: "logins" } & ServedLogins)
+	| ({ readonly kind: "logins" } & ServedLogins & {
+			/** The installation's compile of each loaded member's load (Installation `loads`), which its load file prints. */
+			readonly loads: ReadonlyArray<InstalledLoad>
+	  })
 
 /** Each login's plan: planned before the installation. */
 interface ServedLogins {
@@ -775,7 +779,10 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
 	)
 	return {
 		installation,
-		served: planned === undefined ? { kind: "noLogin" } : { kind: "logins", ...planned.served }
+		served:
+			planned === undefined
+				? { kind: "noLogin" }
+				: { kind: "logins", ...planned.served, loads: installation.loads }
 	}
 })
 
@@ -1130,7 +1137,8 @@ const servedEntries = Effect.fn("eachServedFile")(function* <A, E, R>(
 					planned.artifacts,
 					planned.roles,
 					planned.reads,
-					planned.footprints
+					planned.footprints,
+					Arr.filter(served.loads, (load) => load.login === login.owned.name)
 				)
 			),
 			(refusal) => {
@@ -1247,69 +1255,71 @@ export const servedDeclarationText = (login: string): TextChunks =>
 	)
 
 /**
- * The file of each kind a login's compile gives, of the schema `schema`: its served file's text; the three files of its
- * served module, the module's (servedModuleText), its loader's (servedLoaderText) and its loader's declaration's
- * (servedDeclarationText); its OpenAPI document's; and its MCP catalogue's, of a login served through a door alone.
+ * A file a login's compile gives (entryFiles): its kind (files.ts loginFiles), its key in its kind's directory, the
+ * stem of its name, and its text, as its chunks.
  */
-const loginTexts: {
-	readonly [K in LoginFileKind]: (schema: ConfiguredSchema, entry: ServedEntry) => LoginFile
-} = {
-	served: (_, entry) => textFile(entry.text),
-	module: (schema, entry) => textFile(servedModuleText(entry.login, schema.configModule)),
-	loader: (_, entry) => textFile(servedLoaderText(entry.login)),
-	declaration: (_, entry) => textFile(servedDeclarationText(entry.login)),
-	openapi: (_, entry) => textFile(entry.openapi),
-	mcp: (_, entry) => entry.mcp
+export interface EntryFile {
+	readonly kind: LoginFileKind
+	readonly key: string
+	readonly text: TextChunks
 }
 
-/** The login's file of `kind` its compile gives, of the schema `schema` (loginTexts): its text, or none. */
-export const loginText = (
-	schema: ConfiguredSchema,
-	entry: ServedEntry,
-	kind: LoginFileKind
-): LoginFile => loginTexts[kind](schema, entry)
+/**
+ * The files a login's compile gives, of the schema `schema`: under the login's name, its served file's text, the three
+ * files of its served module, the module's (servedModuleText), its loader's (servedLoaderText) and its loader's
+ * declaration's (servedDeclarationText), its OpenAPI document's, and its MCP catalogue's, of a login served through a
+ * door alone; and the load file of each of its loaded members, under its stem (`<login>.<member>`).
+ */
+export const entryFiles = (schema: ConfiguredSchema, entry: ServedEntry): ReadonlyArray<EntryFile> => {
+	const own = (kind: LoginFileKind, file: LoginFile): ReadonlyArray<EntryFile> =>
+		file.kind === "none" ? [] : [{ kind, key: entry.login, text: file.text }]
+	return [
+		...own("served", textFile(entry.text)),
+		...own("module", textFile(servedModuleText(entry.login, schema.configModule))),
+		...own("loader", textFile(servedLoaderText(entry.login))),
+		...own("declaration", textFile(servedDeclarationText(entry.login))),
+		...own("openapi", textFile(entry.openapi)),
+		...own("mcp", entry.mcp),
+		...Arr.map(entry.loads, (load): EntryFile => ({ kind: "load", key: load.stem, text: load.text }))
+	]
+}
 
 /**
- * What staging one login's files did (stageServed): the login, and of each kind its file staged, its file the one
- * committed (`same`), or no file, a kind its compile gives none of (`none`).
+ * What staging one login's files did (stageServed): the login, and each file its compile gives (EntryFile), staged, or
+ * the one committed (`same`).
  */
 interface LoginStaged {
 	readonly login: string
-	readonly staged: { readonly [K in LoginFileKind]: "staged" | "same" | "none" }
+	readonly files: ReadonlyArray<{
+		readonly kind: LoginFileKind
+		readonly key: string
+		readonly staged: "staged" | "same"
+	}>
 }
 
 /**
- * A sink of the served files (eachServedFile) staging each login's file of each kind (files.ts stageLoginFile) where
- * `committed` holds none of it or the committed one's bytes part from its text, each committed file read a block at a
- * time and held to the text as it is read (adapter/boundary/files.ts matchesFile), never read whole; the login's files,
- * each imported whole by an application, are refused first where one is past generatedFileMaxBytes (files.ts
- * unsplitWithin).
+ * A sink of the served files (eachServedFile) staging each file a login's compile gives (entryFiles, files.ts
+ * stageLoginFile) where `committed` holds none of it or the committed one's bytes part from its text, each committed
+ * file read a block at a time and held to the text as it is read (adapter/boundary/files.ts matchesFile), never read
+ * whole; the login's files, each imported whole by an application or a runner, are refused first where one is past
+ * generatedFileMaxBytes (files.ts unsplitWithin).
  */
 const stageServed =
 	(schema: ConfiguredSchema, staging: Staging, committed: LoginPaths) =>
 	(entry: ServedEntry): Effect.Effect<LoginStaged, CliError, FileSystem.FileSystem | Path.Path> =>
 		Effect.gen(function* () {
+			const files = entryFiles(schema, entry)
 			yield* unsplitWithin(
 				schema.declared,
-				Arr.flatMap(loginFileKinds, (kind) => {
-					const file = loginText(schema, entry, kind)
-					return file.kind === "none"
-						? []
-						: [{ file: loginFiles[kind].path(entry.login), text: file.text }]
-				}),
+				Arr.map(files, (file) => ({ file: loginFiles[file.kind].path(file.key), text: file.text })),
 				generatedFileMaxBytes
 			)
-			const staged = Effect.fn("stagedLoginFile")(function* (kind: LoginFileKind) {
-				const file = loginText(schema, entry, kind)
-				if (file.kind === "none") {
-					return "none" as const
-				}
-				const text = file.text
-				const path = committed[kind].get(entry.login)
+			const staged = Effect.fn("stagedLoginFile")(function* (file: EntryFile) {
+				const path = committed[file.kind].get(file.key)
 				const parting =
 					path === undefined
 						? { kind: "absent" as const }
-						: yield* Effect.mapError(matchesFile(path, text), (cause) =>
+						: yield* Effect.mapError(matchesFile(path, file.text), (cause) =>
 								cliError(
 									new TreeUnread({
 										declared: schema.declared,
@@ -1319,22 +1329,19 @@ const stageServed =
 								)
 							)
 				if (parting.kind === "same") {
-					return "same" as const
+					return { kind: file.kind, key: file.key, staged: "same" as const }
 				}
-				yield* stageLoginFile(schema.declared, kind, staging, entry.login, text)
-				return "staged" as const
+				yield* stageLoginFile(schema.declared, file.kind, staging, file.key, file.text)
+				return { kind: file.kind, key: file.key, staged: "staged" as const }
 			})
-			return {
-				login: entry.login,
-				staged: yield* Effect.all(Rec.map(loginFiles, (_, kind) => staged(kind)))
-			}
+			return { login: entry.login, files: yield* Effect.forEach(files, staged) }
 		})
 
 /**
- * Each login's served file and OpenAPI document of `served`, compiled under the draft (eachServedFile), staged where the
- * directory holding the committed files `committed` does not hold its text (stageServed), and what that does to the
- * directories, by kind (ServedWrites): the files staged, and the file of each login the configuration no longer lists,
- * removed.
+ * Each login's files of `served` (entryFiles), compiled under the draft (eachServedFile), staged where the directory holding the committed files `committed` does
+ * not hold its text (stageServed), and what that does to the directories, by kind (ServedWrites): the files staged, and
+ * each committed file no login's compile gives, of a login the configuration no longer lists or a member it no longer
+ * loads, removed.
  */
 const stagedServed = Effect.fn("stagedServed")(function* (
 	configured: ConfiguredSchema,
@@ -1352,11 +1359,12 @@ const stagedServed = Effect.fn("stagedServed")(function* (
 		phases,
 		stageServed(configured, staging, committed)
 	)
+	const files = Arr.flatMap(staged, (s) => s.files)
 	const writes = (kind: LoginFileKind): LoginWrites => {
-		const held = new Set(Arr.flatMap(staged, (s) => (s.staged[kind] === "none" ? [] : [s.login])))
+		const held = new Set(Arr.flatMap(files, (f) => (f.kind === kind ? [f.key] : [])))
 		return {
-			write: Arr.flatMap(staged, (s) => (s.staged[kind] === "staged" ? [s.login] : [])),
-			remove: Arr.filter(Arr.fromIterable(committed[kind].keys()), (login) => !held.has(login))
+			write: Arr.flatMap(files, (f) => (f.kind === kind && f.staged === "staged" ? [f.key] : [])),
+			remove: Arr.filter(Arr.fromIterable(committed[kind].keys()), (key) => !held.has(key))
 		}
 	}
 	return Rec.map(loginFiles, (_, kind) => writes(kind))

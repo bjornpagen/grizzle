@@ -62,8 +62,8 @@ export const Bodies = schema(
 	[Owner, Member],
 	[
 		ordered(on(Member, "owner", "at"), fin(Owner, "members")),
-		unit("Owner", { id: Id }, "keyed"),
-		unit("Members", { owner: Id }, "keyed"),
+		unit("Owner", { id: Id }),
+		unit("Members", { owner: Id }),
 		mutable(Owner),
 		mutable(Member)
 	]

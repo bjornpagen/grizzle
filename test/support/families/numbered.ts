@@ -62,8 +62,8 @@ export const ownerGen: Gen<Owner> = (source) => ({
  * owner is mutable. */
 const rulesOf = <R>(owner: Owner, family: ReadonlyArray<R>) =>
 	owner.mutability === "closed"
-		? [...family, unit("Key", { k: Key }, "keyed")]
-		: [...family, unit("Key", { k: Key }, "keyed"), mutable(Tags)]
+		? [...family, unit("Key", { k: Key })]
+		: [...family, unit("Key", { k: Key }), mutable(Tags)]
 
 /** The case's schema, named `name`, its write, the next change from the stored one, its tag set, and each of its tags,
  * and its seed, a key's first change stated: its tags copying their set's count where the case's do (`CopyingTag`). */

@@ -6,16 +6,17 @@
  */
 
 /**
- * The member that records a file's format (artifactFormat): a snapshot.json's, a meta.json's, a served file's, and the
- * member of an OpenAPI document's root wire (`x-grizzle-wire`).
+ * The member that records a file's format (artifactFormat): a snapshot.json's, a meta.json's, a served file's, a load
+ * file's, and the member of an OpenAPI document's root wire (`x-grizzle-wire`).
  */
 export const formatKey = "format"
 
 /**
  * The files that record their format: a committed snapshot, by its snapshot.json, a migration folder, by its
- * meta.json, a login's served file, a login's OpenAPI document, by its root wire, and a login's MCP catalogue.
+ * meta.json, a login's served file, a loaded member's load file (load/served.ts ServedLoad), a login's OpenAPI
+ * document, by its root wire, and a login's MCP catalogue.
  */
-export const formattedFiles = ["snapshot", "meta", "served", "openapi", "mcp"] as const
+export const formattedFiles = ["snapshot", "meta", "served", "load", "openapi", "mcp"] as const
 
 /** A file that records its format (formattedFiles). */
 export type FormattedFile = (typeof formattedFiles)[number]
@@ -34,6 +35,12 @@ export const recordedFormat = (value: unknown): RecordedFormat =>
 
 /** How a served file of another format is put right, which a served file out of date shares: write it again. */
 export const servedFileFix = "run grizzle generate, which writes the served file again"
+
+/**
+ * How a load file of another format is put right: write it again. A load file is generate's of the committed snapshot,
+ * as a served file is, and no installation holds one, so its format crosses by being written again and carries nothing.
+ */
+const loadFileFix = "run grizzle generate, which writes the load file again"
 
 /** How an OpenAPI document of another format is put right: write it again, and import the document written. */
 const openApiFix =
@@ -56,7 +63,7 @@ const crossOrRun = `if this grizzle crosses the format it records, run grizzle g
  * document.ts documentWire), and the command line prints (the shell's cli/refusals.ts): a committed snapshot of a
  * format a crossing reads is crossed by `grizzle generate`; a meta.json's format no crossing steps; a format this
  * grizzle neither writes nor crosses is a newer grizzle's or one before the cutover, and only an installation holding
- * no data is purged; a served file and an OpenAPI document are written again.
+ * no data is purged; a served file, a load file and an OpenAPI document are written again.
  */
 export const formatRefusal: {
 	readonly [F in FormattedFile]: Readonly<{ problem: string; fix: string }>
@@ -72,6 +79,10 @@ export const formatRefusal: {
 	served: {
 		problem: "the served file records another format than this grizzle's",
 		fix: servedFileFix
+	},
+	load: {
+		problem: "the load file records another format than this grizzle's",
+		fix: loadFileFix
 	},
 	openapi: {
 		problem: "the OpenAPI document's wire records another format than this grizzle's",

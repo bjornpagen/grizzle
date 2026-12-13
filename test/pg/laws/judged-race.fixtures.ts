@@ -48,7 +48,7 @@ const adoptionShape = (name: string): Shape => {
 		[
 			contained(on(Child, "parent"), on(Parent, "id")),
 			mutable(Parent),
-			unit("P", { id: int4 }, "keyed")
+			unit("P", { id: int4 })
 		]
 	)
 	const adder = role(

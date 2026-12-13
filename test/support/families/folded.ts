@@ -77,9 +77,9 @@ const schemaOf = (name: string) =>
 			ordered(on(Note, "k", "seq", "at"), fin(TagSet, "notes")),
 			ordered(on(Node, "doc", "at"), fin(Doc, "nodes")),
 			counted(on(Attr, "doc", "at"), fin(Node, "attrs")),
-			unit("Key", { k: Key }, "keyed"),
+			unit("Key", { k: Key }),
 			mutable(TagSet),
-			unit("Docs", { id: Key }, "keyed")
+			unit("Docs", { id: Key })
 		]
 	)
 

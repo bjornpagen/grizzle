@@ -1,55 +1,48 @@
 /**
- * The installed borrow functions of a schema (core/identity.ts identity.borrow, identity.borrowEscalating): the two
- * functions every lock a call borrows is taken by, its flight's and its judge's, each called with every lock id a borrow
- * names once, with whether it is borrowed exclusive, ordered by its kind's rank, then its id (write/borrow/statement.ts),
- * which a caller hands its ids in so a function that walks them in that order takes them in it, an order PL/pgSQL's FOR
- * over a query with ORDER BY states (PostgreSQL 19 documentation, "Looping Through Query Results"), and its integer FOR
- * over their subscripts ("FOR (Integer Variant)"), the plain one's walk, whatever the planner does with the statement
- * that calls it.
+ * The installed borrow function of a schema (core/identity.ts identity.borrow): the one function every lock a call
+ * borrows is taken by, its flight's, its judge's and a load apply's, called with every lock id a borrow names once, with
+ * whether it is borrowed exclusive, ordered by its kind's rank, then its id (write/borrow/statement.ts), so its walk
+ * takes them in that order, the one total order (rank, id) every transaction takes its locks in.
  *
- * `<schema>.__borrow(ids bigint[], exclusive boolean[]) RETURNS void`, the plain one, takes each id's lock in its mode:
- * what a call borrowing no unit declared "bulk" runs (write/borrow/statement.ts BorrowCall). Its body is simple
- * expressions alone (`borrowFunctionDdl`), so a call runs no statement through the executor.
+ * `<schema>.__borrow(ids bigint[], exclusive boolean[], reserve bigint) RETURNS void` takes, kind by kind in the order
+ * it is handed them (each kind's ids stand together, one rank each, and a kind's own lock, write/borrow/lock.ts
+ * kindOfId, is the least id of its class):
  *
- * `<schema>.__borrow_escalating(ids bigint[], exclusive boolean[], reserve bigint, bulk bigint[]) RETURNS void`, what a
- * call borrowing a unit declared "bulk" runs, `bulk` the own locks of its kinds that escalate,
- * (statement.ts borrowCall), takes, in that order:
+ * - a kind its transaction holds exclusive already, or handed whole exclusive (an id that is the kind's own lock, a
+ *   load apply's, write/borrow/apply.ts): its own lock exclusive, which covers every id of it, so no key of it is taken;
+ * - a kind its transaction holds shared already, or handed whole shared: its own lock shared, then each key in its
+ *   mode, never escalated, so no lock is taken shared and then exclusive, which two transactions holding it shared would
+ *   deadlock on;
+ * - any other kind: its own lock shared, then each key in its mode, where its keys are at most K; else its own lock
+ *   exclusive alone, which covers every key of it in either mode, so no key of it is taken.
  *
- * - every key of a kind that never escalates, none of `bulk`, each in its mode;
- * - of a kind that escalates, its own lock (write/borrow/lock.ts kindOfId) shared, then each key in its mode, where the
- *   kind's ids are at most K; else its own lock exclusive alone, which covers every key of it in either mode, so no
- *   key of it is taken and none is hashed again.
+ * So every key a call takes stands under its kind's own lock, shared: a load apply that takes the kind exclusive waits
+ * for every call holding a key of it and every call after waits for the apply, and the apply holds the store alone.
+ * K is the transaction's budget split over the kinds that may escalate: max_locks_per_transaction, less the reserve it
+ * is handed (`reserveParam`), the entries of the server's table its transaction may hold beside its borrows, less the
+ * locks the transaction's borrows took so far (runtime/write/steps.ts borrowedSettings `held`), less every key and own
+ * lock of a kind that may not escalate; divided by the kinds that may, less one for each kind's own lock: `(n + 1) ×
+ * kinds <= budget - fixed`. So no transaction holds more than max_locks_per_transaction entries of the lock table,
+ * which holds max_locks_per_transaction × (MaxBackends + max_prepared_transactions) (PostgreSQL 19 lock.c NLOCKENTS):
+ * however many calls run at once, the table never runs out (53200). PostgreSQL's advisory locks have no intent mode, so
+ * a kind's shared lock is what an exclusive one waits for, and a key's lock is what another key's writer waits for.
  *
- * K is the transaction's budget split over the escalating kinds the call borrows: max_locks_per_transaction, less the
- * reserve it is handed (`reserveParam`), the entries of the server's table its transaction may hold beside its
- * borrows, less the locks the transaction's borrows took so far (runtime/write/steps.ts borrowedSettings `held`), less
- * every key of a kind that never escalates; divided by the escalating kinds, less one for each kind's own lock:
- * `(budget - keys) / kinds - 1`. So a call takes at most `budget - keys` locks for its escalating kinds and its keys
- * beside them, and no transaction holds more than max_locks_per_transaction entries of the lock table, which holds
- * max_locks_per_transaction × (MaxBackends + max_prepared_transactions) (PostgreSQL 19 lock.c NLOCKENTS): however many
- * calls run at once, the table never runs out (53200). Where the budget does not hold each escalating kind's own lock
- * and every key of the others, which the installation's least max_locks_per_transaction rules out for every served
- * write, K is negative and every escalating kind is taken exclusive, one lock each. A kind's own lock is the least id of
- * its class, so the walk, by the caller's order with each kind's lock at its first key's place, takes it before its keys,
- * in the one total order of (rank, id) every call takes its locks in; PostgreSQL's advisory locks have no intent mode,
- * so a kind's shared lock is what an exclusive one waits for, and a key's lock is what another key's writer waits for.
+ * It records, local to the transaction, the count its borrows took so far and the kinds' own locks they hold shared and
+ * exclusive (`borrowedSettings` `held`, `sharedKinds`, `exclusiveKinds`), which size the next borrow's budget, keep it
+ * from escalating a kind held shared, and spare it every key of a kind held exclusive: a judge at COMMIT that borrows
+ * keys of a kind its flight escalated takes none of them again. A kind they name is taken again in its mode, a lock
+ * held already adding no entry, so nothing the function reads decides a lock it skips: a setting a caller sets by hand
+ * only moves its own transaction's budget. Every id it is handed stands covered once it returns,
+ * by its own lock at its mode or by its kind's lock exclusive, so the ids the borrow statement records are what a guard
+ * holds the call to (statement.ts buildGuard).
  *
- * A kind whose own lock the transaction's borrows took shared already (runtime/write/steps.ts borrowedSettings
- * `sharedKinds`), its flight's where this is its judge's, never escalates: the call takes its keys, so no lock is taken
- * shared and then exclusive, which two transactions holding it shared would deadlock on. A served write's judge borrows
- * keys its flight took (analysis/isolation/borrows.ts escalableKinds), so those keys add no entry.
- *
- * Nothing it reads decides a lock it skips: each id it is handed is taken or covered by its kind's lock taken now,
- * whatever the transaction holds, a lock it already holds taken again at no new entry. It records, local to the
- * transaction, the count its borrows took so far and the kinds' own locks they took shared (`borrowedSettings` `held`,
- * `sharedKinds`), which size the next borrow's budget and keep it from escalating a kind held shared. Every id it is
- * handed stands covered once it returns, by its own lock at its mode or by its kind's lock exclusive, so the ids the
- * borrow statement records are what a guard holds the call to (statement.ts buildGuard).
- *
- * Every role executes both (physical/ddl/roles.ts); they read and write no table, and a lock they take is the
- * transaction's until it ends.
+ * Its body is simple expressions alone, two walks of its arrays by PL/pgSQL's integer FOR and one of its kinds, so a
+ * call runs no statement through the executor (REL_19_0 src/pl/plpgsql/src/pl_exec.c exec_eval_simple_expr): O(ids)
+ * work and no sort, the arrays arriving in order. Every role executes it (physical/ddl/roles.ts); it reads and writes no
+ * table, and a lock it takes is the transaction's until it ends.
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { borrowedSettings } from "#compiler/runtime/write/steps.ts"
@@ -60,48 +53,25 @@ import type {
 	FunctionName,
 	FunctionParam,
 	PlStatement,
-	Revoke,
-	Select
+	Revoke
 } from "#compiler/sql/ast.ts"
 import {
 	and,
-	arrayInside,
 	arrayOf,
-	asc,
 	binary,
 	call,
 	cast,
-	col,
-	core,
-	countStar,
-	cte,
-	cteRefAs,
-	derived,
-	distinctCore,
 	eq,
 	firstNonNull,
-	grouped,
-	join,
 	le,
 	lit,
-	not,
-	operandSelect,
-	operandUnionAll,
+	ne,
 	or,
-	provedCore,
-	select,
-	target,
-	types,
-	windowOf,
-	withOf
+	types
 } from "#compiler/sql/build.ts"
-import { namedQuery } from "#compiler/sql/naming.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
 import { kindOfId } from "#compiler/write/borrow/lock.ts"
 
 export const borrowFunctionName: string = identifierOf(identity.borrow())
-
-export const escalatingBorrowFunctionName: string = identifierOf(identity.borrowEscalating())
 
 /**
  * The entries of the lock table a transaction holds for itself beside its relations' and its borrows' (see the module's
@@ -133,454 +103,276 @@ const exclusiveParam: FunctionParam = { name: "exclusive", type: arrayType(types
 /**
  * The entries of the lock table the calling transaction holds beside its borrows: a served write's its own, counted
  * from what its transaction reaches (program/planned.ts writeReserve), the judge's the server's own locks of a
- * transaction alone (`transactionLocks`), its served transaction's flight having taken every key it borrows again.
+ * transaction alone (`transactionLocks`), its served transaction's flight having taken every key it borrows again, a
+ * load apply's its program's.
  */
 const reserveParam: FunctionParam = { name: "reserve", type: types.bigint }
-
-/**
- * The own locks (write/borrow/lock.ts kindOfId) of the kinds of the call that may escalate, the units declared "bulk" it
- * borrows (ir/desc.ts UnitBorrows), as its caller's text states them: a served write's its kinds' class fields, the
- * judge's literals. The function's body names no kind, so it is the same text in every installation and every path a
- * migration took to it.
- */
-const bulkParam: FunctionParam = { name: "bulk", type: arrayType(types.bigint) }
-
-/** The variables of the walk: the lock it takes, its mode and its place, and what it took so far, the ids and the modes. */
-const variables = {
-	id: "taken_id",
-	exclusive: "taken_exclusive",
-	ids: "taken_ids",
-	modes: "taken_modes",
-	place: "taken_place"
-} as const
 
 export const borrowFunction = (schema: string): FunctionName => ({
 	schema,
 	name: borrowFunctionName,
-	args: [idsParam.type, exclusiveParam.type]
+	args: [idsParam.type, exclusiveParam.type, reserveParam.type]
 })
 
-export const escalatingBorrowFunction = (schema: string): FunctionName => ({
-	schema,
-	name: escalatingBorrowFunctionName,
-	args: [idsParam.type, exclusiveParam.type, reserveParam.type, bulkParam.type]
-})
+/** The function's variables, each a name of its body's own, and their types. */
+const vars = {
+	/** What a lock's assignment evaluates to, void's text, which nothing reads. */
+	taken: { name: "taken", type: types.text },
+	/** The kind of the id the walk is at. */
+	kind: { name: "kind", type: types.bigint },
+	/** The kinds handed, in order, each once; each one's keys; and how it is handed whole (`whole`'s codes). */
+	kinds: { name: "kinds", type: arrayType(types.bigint) },
+	counts: { name: "counts", type: arrayType(types.integer) },
+	wholes: { name: "wholes", type: arrayType(types.integer) },
+	/** The first walk's kind, its keys so far and how it is handed whole so far. */
+	current: { name: "current_kind", type: types.bigint },
+	keys: { name: "current_keys", type: types.integer },
+	whole: { name: "current_whole", type: types.integer },
+	/** The kinds the transaction held shared and exclusive before this call, and those this call takes. */
+	shared: { name: "shared_kinds", type: arrayType(types.bigint) },
+	owned: { name: "owned_kinds", type: arrayType(types.bigint) },
+	sharedNow: { name: "shared_now", type: arrayType(types.bigint) },
+	ownedNow: { name: "owned_now", type: arrayType(types.bigint) },
+	/** The budget left the kinds that may escalate, and how many they are. */
+	room: { name: "room", type: types.integer },
+	open: { name: "open_kinds", type: types.integer },
+	/** The locks the transaction's borrows held before this call, and those it takes. */
+	held: { name: "held", type: types.integer },
+	took: { name: "took", type: types.integer },
+	/** The second walk's kind's place in `kinds`, and whether it takes that kind's keys. */
+	at: { name: "kind_at", type: types.integer },
+	takesKeys: { name: "takes_keys", type: types.boolean }
+} as const
+
+/** The walks' own variables, each its integer FOR's. */
+const walk = { id: "i", kind: "j" } as const
 
 const v = (name: string): Expr => ({ kind: "plVar", name })
 
-/** The locks the transaction's borrows took so far (borrowedSettings `held`), 0 where none did. */
-const heldSoFar: Expr = cast(
-	firstNonNull([
-		{
-			kind: "nullif",
-			expr: call("current_setting", [lit.text(borrowedSettings.held, types.text), lit.bool(true)]),
-			absent: lit.text("", types.text)
-		},
-		lit.text("0", types.text)
-	]),
-	types.integer
-)
-
-/** The kinds' own locks the transaction's borrows took shared so far (borrowedSettings `sharedKinds`), none where none did. */
-const sharedSoFar: Expr = cast(
-	firstNonNull([
-		{
-			kind: "nullif",
-			expr: call("current_setting", [
-				lit.text(borrowedSettings.sharedKinds, types.text),
-				lit.bool(true)
-			]),
-			absent: lit.text("", types.text)
-		},
-		lit.text("{}", types.text)
-	]),
-	arrayType(types.bigint)
-)
-
-/**
- * The locks a call takes of `ids` (see the module's header), in order, with each one's place, under the names the
- * query's own text holds:
- *
- *   WITH r1 (c1, c2, c3, c4) AS (SELECT ids[u.c3], exclusive[u.c3], u.c3, ids[u.c3] & -281474976710656
- *                                FROM generate_subscripts(ids, 1) AS u (c3)),
- *   r2 (c4, c5, c6, c7) AS (SELECT r1.c4, count(*), min(r1.c3),
- *                                COALESCE(('{...}'::boolean[])[((r1.c4 >> 48) & 65535)::integer + 1], false)
- *                           FROM r1 GROUP BY r1.c4),
- *   r3 (c4, c6, c7, c8) AS (SELECT r2.c4, r2.c6, r2.c7,
- *                                (r2.c5 + 1) * sum(CASE WHEN r2.c7 THEN 1 ELSE 0 END) OVER ()
- *                                  <= <budget> - sum(CASE WHEN r2.c7 THEN 0 ELSE r2.c5 END) OVER ()
- *                           FROM r2)
- *   SELECT DISTINCT r4.c1, r4.c2, r4.c3 FROM (
- *     SELECT r1.c1, r1.c2, r1.c3 FROM r1 JOIN r3 ON r3.c4 = r1.c4 WHERE NOT r3.c7 OR r3.c8
- *     UNION ALL SELECT r3.c4, NOT r3.c8, r3.c6 FROM r3 WHERE r3.c7) AS r4 (c1, c2, c3)
- *   ORDER BY r4.c3, r4.c1
- *
- * `<budget>` max_locks_per_transaction less the reserve and the locks taken so far. A kind's keys `n` fit (`c8`) where
- * `n` is at most K, `(budget - keys) / kinds - 1`, which over integers is `(n + 1) × kinds <= budget - keys`: each
- * kind's sums over every kind (a window of all of r2's rows, its own among them), so nothing divides and no sum is of
- * no row. Each escalating kind's own lock sits at its first key's place, and its id is the least of its class, so it
- * comes before its keys. Its rows are distinct already, each an id once; DISTINCT states it to the SQL audit, over at
- * most the locks it takes.
- */
-const takenQuery = (): Select => {
-	const [requested, kinds, sized, walked, rows] = ["r1", "r2", "r3", "r4", "u"]
-	const [id, mode, place, kind, count, first, escalates, fits] = [
-		"c1",
-		"c2",
-		"c3",
-		"c4",
-		"c5",
-		"c6",
-		"c7",
-		"c8"
-	]
-	/** The parameter `array` at the subscript the walk's row is at. */
-	const at = (array: FunctionParam): Expr => ({
-		kind: "subscript",
-		array: v(array.name),
-		index: col(rows, place)
-	})
-	const requestedCte = cte(
-		requested,
-		namedQuery(
-			operandSelect(
-				core(
-					[
-						target(at(idsParam)),
-						target(at(exclusiveParam)),
-						target(col(rows, place)),
-						target(kindOfId(at(idsParam)))
-					],
-					[
-						{
-							kind: "function",
-							call: call("generate_subscripts", [v(idsParam.name), lit.int(1, types.integer)]),
-							alias: rows,
-							columns: { kind: "named", names: [place], ordinality: false },
-							lateral: false,
-							rows: "operand"
-						}
-					],
-					[]
-				)
-			),
-			[id, mode, place, kind]
-		)
-	)
-	const kindsCte = cte(
-		kinds,
-		namedQuery(
-			operandSelect(
-				grouped(
-					core(
-						[
-							target(col(requested, kind)),
-							target(countStar()),
-							target(call("min", [col(requested, place)])),
-							target(
-								and([
-									{
-										kind: "equalsAny",
-										expr: col(requested, kind),
-										array: v(bulkParam.name),
-										schema: undefined
-									},
-									not({
-										kind: "equalsAny",
-										expr: col(requested, kind),
-										array: sharedSoFar,
-										schema: undefined
-									})
-								])
-							)
-						],
-						[cteRefAs(requested, requested)],
-						[]
-					),
-					[col(requested, kind)]
-				)
-			),
-			[kind, count, first, escalates]
-		)
-	)
-	const budget = binary(
-		"-",
-		binary(
-			"-",
-			cast(
-				call("current_setting", [lit.text("max_locks_per_transaction", types.text)]),
-				types.integer
-			),
-			v(reserveParam.name)
-		),
-		heldSoFar
-	)
-	/** The sum over every kind of `escalating` at a kind that escalates and `other` at one that does not. */
-	const overKinds = (escalating: Expr, other: Expr): Expr => ({
-		...call("sum", [
-			{
-				kind: "case",
-				whens: [{ when: col(kinds, escalates), result: escalating }],
-				else: other
-			}
-		]),
-		over: windowOf([], [])
-	})
-	const sizedCte = cte(
-		sized,
-		namedQuery(
-			operandSelect(
-				core(
-					[
-						target(col(kinds, kind)),
-						target(col(kinds, first)),
-						target(col(kinds, escalates)),
-						target(
-							le(
-								binary(
-									"*",
-									binary("+", col(kinds, count), lit.int(1, types.bigint)),
-									overKinds(lit.int(1, types.bigint), lit.int(0, types.bigint))
-								),
-								binary("-", budget, overKinds(lit.int(0, types.bigint), col(kinds, count)))
-							)
-						)
-					],
-					[cteRefAs(kinds, kinds)],
-					[]
-				)
-			),
-			[kind, first, escalates, fits]
-		)
-	)
-	const keys = core(
-		[target(col(requested, id)), target(col(requested, mode)), target(col(requested, place))],
-		[
-			join(
-				cteRefAs(requested, requested),
-				cteRefAs(sized, sized),
-				eq(col(sized, kind), col(requested, kind))
-			)
-		],
-		[or([not(col(sized, escalates)), col(sized, fits)])]
-	)
-	const kindLocks = core(
-		[target(col(sized, kind)), target(not(col(sized, fits))), target(col(sized, first))],
-		[cteRefAs(sized, sized)],
-		[col(sized, escalates)]
-	)
-	return {
-		...select(
-			distinctCore(
-				[target(col(walked, id)), target(col(walked, mode)), target(col(walked, place))],
-				[
-					derived(
-						namedQuery(operandSelect(operandUnionAll([keys, kindLocks])), [id, mode, place]),
-						walked,
-						false
-					)
-				],
-				[]
-			)
-		),
-		with: withOf([requestedCte, kindsCte, sizedCte]),
-		orderBy: [asc(col(walked, place)), asc(col(walked, id))]
-	}
-}
-
-/**
- * The kinds' own locks the walk took shared, in its order: `SELECT taken_ids[u] FROM generate_subscripts(taken_ids, 1)
- * AS u WHERE NOT taken_modes[u] AND taken_ids[u] = taken_ids[u] & -281474976710656 ORDER BY u`, a kind's own lock the
- * id whose bits below its class field are 0 (write/borrow/lock.ts kindOfId).
- */
-const sharedTaken: Select = (() => {
-	const [walk, place] = ["u", "c1"]
-	const at = (name: string): Expr => ({
-		kind: "subscript",
-		array: v(name),
-		index: col(walk, place)
-	})
-	return {
-		...select(
-			provedCore(
-				"input",
-				[target(at(variables.ids))],
-				[
-					{
-						kind: "function",
-						call: call("generate_subscripts", [v(variables.ids), lit.int(1, types.integer)]),
-						alias: walk,
-						columns: { kind: "named", names: [place], ordinality: false },
-						lateral: false,
-						rows: "operand"
-					}
-				],
-				[not(at(variables.modes)), eq(at(variables.ids), kindOfId(at(variables.ids)))]
-			)
-		),
-		orderBy: [asc(col(walk, place))]
-	}
-})()
-
-/**
- * PERFORM CASE WHEN taken_exclusive THEN pg_advisory_xact_lock(taken_id) ELSE pg_advisory_xact_lock_shared(taken_id)
- * END: the lock in its mode, one query whatever the mode, so every call of the function runs each query of its body,
- * the one statement a call's planned bound counts of it (program/planned.ts).
- */
-const lockTaken: PlStatement = {
-	kind: "perform",
-	query: core(
-		[
-			target({
-				kind: "case",
-				whens: [
-					{
-						when: v(variables.exclusive),
-						result: call("pg_advisory_xact_lock", [v(variables.id)])
-					}
-				],
-				else: call("pg_advisory_xact_lock_shared", [v(variables.id)])
-			})
-		],
-		[],
-		[]
-	)
-}
-
-/** `name := name || value`: an array variable with one more element, which PL/pgSQL appends in place. */
-const appended = (name: string, value: Expr): PlStatement => ({
+const assign = (variable: { readonly name: string }, value: Expr): PlStatement => ({
 	kind: "assign",
-	target: name,
-	value: binary("||", v(name), value)
+	target: variable.name,
+	value
 })
 
-/** set_config(setting, value::text, true): the setting, local to the transaction. */
-const recorded = (setting: string, value: Expr): Expr =>
-	call("set_config", [lit.text(setting, types.text), cast(value, types.text), lit.bool(true)])
+const when = (
+	condition: Expr,
+	body: ReadonlyArray<PlStatement>,
+	otherwise: ReadonlyArray<PlStatement>
+): PlStatement => ({
+	kind: "if",
+	branches: [{ condition, body }],
+	else: otherwise
+})
+
+/** `array[index]`. */
+const at = (array: Expr, index: Expr): Expr => ({ kind: "subscript", array, index })
+
+/** `variable || value`, an array with one more element, which PL/pgSQL appends in place. */
+const appended = (variable: { readonly name: string }, value: Expr): PlStatement =>
+	assign(variable, binary("||", v(variable.name), value))
+
+const int = (n: number): Expr => lit.int(n, types.integer)
+
+/** `value = ANY(array)`. */
+const among = (value: Expr, array: Expr): Expr => ({
+	kind: "equalsAny",
+	expr: value,
+	array,
+	schema: undefined
+})
+
+/** How a kind is handed whole: not at all, shared, or exclusive, an order its strongest request takes the greatest of. */
+const whole = { none: 0, shared: 1, exclusive: 2 } as const
+
+/** The setting `setting` local to the transaction, of type `type`, `absent` where no borrow set it. */
+const setting = (name: string, type: TypeRef, absent: string): Expr =>
+	cast(
+		firstNonNull([
+			{
+				kind: "nullif",
+				expr: call("current_setting", [lit.text(name, types.text), lit.bool(true)]),
+				absent: lit.text("", types.text)
+			},
+			lit.text(absent, types.text)
+		]),
+		type
+	)
+
+/** set_config(setting, value::text, true), the setting local to the transaction, as the void assignment's value. */
+const record = (name: string, value: Expr): PlStatement =>
+	assign(
+		vars.taken,
+		call("set_config", [lit.text(name, types.text), cast(value, types.text), lit.bool(true)])
+	)
+
+/** The lock `id` in the mode `exclusive`, one simple expression whatever the mode, counted among those taken. */
+const lock = (id: Expr, exclusive: Expr): ReadonlyArray<PlStatement> => [
+	assign(
+		vars.taken,
+		cast(
+			{
+				kind: "case",
+				whens: [{ when: exclusive, result: call("pg_advisory_xact_lock", [id]) }],
+				else: call("pg_advisory_xact_lock_shared", [id])
+			},
+			types.text
+		)
+	),
+	assign(vars.took, binary("+", v(vars.took.name), int(1)))
+]
+
+const ids = v(idsParam.name)
+const idAt = at(ids, v(walk.id))
+const exclusiveAt = at(v(exclusiveParam.name), v(walk.id))
+const idCount = call("cardinality", [ids])
+const kindAt = at(v(vars.kinds.name), v(vars.at.name))
+
+/** A walk of the ids, in order: PL/pgSQL's integer FOR over their subscripts, 1 to their cardinality, none where the
+ * borrow finds no key (its arrays empty, cardinality 0), never array_upper's NULL, a bound PL/pgSQL refuses. */
+const eachId = (body: NonEmptyReadonlyArray<PlStatement>): PlStatement => ({
+	kind: "forRange",
+	variable: walk.id,
+	from: lit.int(1, types.integer),
+	to: call("cardinality", [v(idsParam.name)]),
+	body
+})
+
+/** The first walk's kind, its keys and how it is handed whole, appended to the kinds. */
+const flushed: ReadonlyArray<PlStatement> = [
+	appended(vars.kinds, v(vars.current.name)),
+	appended(vars.counts, v(vars.keys.name)),
+	appended(vars.wholes, v(vars.whole.name))
+]
 
 /**
- * The escalating borrow function's DDL: its CREATE FUNCTION, then the REVOKE EXECUTE ... FROM PUBLIC that follows it at
- * once. Its text is the schema's name and nothing of the installation's kinds (`bulkParam`).
+ * The first walk: each kind handed, in order, its keys counted and whether it is handed whole, its strongest mode.
  */
-export const escalatingBorrowFunctionDdl = (schema: string): readonly [CreateFunction, Revoke] => [
-	{
-		kind: "createFunction",
-		advice: noAdvice,
-		language: "plpgsql",
-		runsUnder: "closedPath",
-		name: { schema, name: escalatingBorrowFunctionName },
-		params: [idsParam, exclusiveParam, reserveParam, bulkParam],
-		returns: "void",
-		volatility: "VOLATILE",
-		parallel: "UNSAFE",
-		security: "DEFINER",
-		body: {
-			declare: [
-				{ name: variables.id, type: types.bigint },
-				{ name: variables.exclusive, type: types.boolean },
-				{ name: variables.ids, type: arrayType(types.bigint) },
-				{ name: variables.modes, type: arrayType(types.boolean) },
-				{ name: variables.place, type: types.bigint }
-			],
-			body: [
-				{ kind: "assign", target: variables.ids, value: lit.text("{}", arrayType(types.bigint)) },
+const kindsWalk: PlStatement = eachId([
+	assign(vars.kind, kindOfId(idAt)),
+	when(
+		or([eq(v(walk.id), int(1)), ne(v(vars.kind.name), v(vars.current.name))]),
+		[
+			when(binary(">", v(walk.id), int(1)), flushed, []),
+			assign(vars.current, v(vars.kind.name)),
+			assign(vars.keys, int(0)),
+			assign(vars.whole, int(whole.none))
+		],
+		[]
+	),
+	when(
+		eq(idAt, v(vars.kind.name)),
+		[
+			assign(vars.whole, {
+				kind: "greatest",
+				args: [
+					v(vars.whole.name),
+					{
+						kind: "case",
+						whens: [{ when: exclusiveAt, result: int(whole.exclusive) }],
+						else: int(whole.shared)
+					}
+				]
+			})
+		],
+		[assign(vars.keys, binary("+", v(vars.keys.name), int(1)))]
+	)
+])
+
+const kindJ = at(v(vars.kinds.name), v(walk.kind))
+const wholeJ = at(v(vars.wholes.name), v(walk.kind))
+const countJ = at(v(vars.counts.name), v(walk.kind))
+
+/**
+ * The budget's walk of the kinds: a kind held exclusive or handed whole exclusive takes its own lock alone, a kind held
+ * shared or handed whole shared its own lock and its keys, both out of the room the kinds that may escalate share; every
+ * other kind may escalate. A lock the transaction holds already is counted as taken, though it adds no entry, so the
+ * budget errs toward escalating, never past the table.
+ */
+const budgetWalk: PlStatement = {
+	kind: "forRange",
+	variable: walk.kind,
+	from: int(1),
+	to: call("cardinality", [v(vars.kinds.name)]),
+	body: [
+		{
+			kind: "if",
+			branches: [
 				{
-					kind: "assign",
-					target: variables.modes,
-					value: lit.text("{}", arrayType(types.boolean))
+					condition: or([among(kindJ, v(vars.owned.name)), eq(wholeJ, int(whole.exclusive))]),
+					body: [assign(vars.room, binary("-", v(vars.room.name), int(1)))]
 				},
 				{
-					kind: "forQuery",
-					variables: [variables.id, variables.exclusive, variables.place],
-					query: takenQuery(),
-					body: [
-						lockTaken,
-						appended(variables.ids, v(variables.id)),
-						appended(variables.modes, v(variables.exclusive))
-					]
-				},
-				{
-					kind: "perform",
-					query: core(
-						[
-							target(
-								recorded(
-									borrowedSettings.held,
-									binary("+", heldSoFar, call("cardinality", [v(variables.ids)]))
-								)
-							),
-							target(
-								recorded(
-									borrowedSettings.sharedKinds,
-									binary(
-										"||",
-										sharedSoFar,
-										arrayInside(writtenSublink, () => sharedTaken)
-									)
-								)
-							)
-						],
-						[],
-						[]
-					)
+					condition: or([among(kindJ, v(vars.shared.name)), eq(wholeJ, int(whole.shared))]),
+					body: [assign(vars.room, binary("-", binary("-", v(vars.room.name), countJ), int(1)))]
 				}
-			]
+			],
+			else: [assign(vars.open, binary("+", v(vars.open.name), int(1)))]
 		}
-	},
+	]
+}
+
+/**
+ * The kind the second walk enters: its own lock as its place in the order says, and whether its keys follow. A kind the
+ * transaction's settings say it holds is taken again in that mode, which adds no entry where it is held and takes it
+ * where a setting was set by hand, so nothing the function reads decides a lock it skips.
+ */
+const entered: ReadonlyArray<PlStatement> = [
+	assign(vars.at, binary("+", v(vars.at.name), int(1))),
 	{
-		kind: "revoke",
-		privileges: ["EXECUTE"],
-		on: { kind: "FUNCTION", names: [escalatingBorrowFunction(schema)] },
-		from: [{ kind: "PUBLIC" }]
+		kind: "if",
+		branches: [
+			{
+				condition: or([
+					among(kindAt, v(vars.owned.name)),
+					eq(at(v(vars.wholes.name), v(vars.at.name)), int(whole.exclusive))
+				]),
+				body: [
+					...lock(kindAt, lit.bool(true)),
+					appended(vars.ownedNow, kindAt),
+					assign(vars.takesKeys, lit.bool(false))
+				]
+			},
+			{
+				condition: or([
+					among(kindAt, v(vars.shared.name)),
+					eq(at(v(vars.wholes.name), v(vars.at.name)), int(whole.shared)),
+					le(
+						binary(
+							"*",
+							binary("+", at(v(vars.counts.name), v(vars.at.name)), int(1)),
+							v(vars.open.name)
+						),
+						v(vars.room.name)
+					)
+				]),
+				body: [
+					...lock(kindAt, lit.bool(false)),
+					appended(vars.sharedNow, kindAt),
+					assign(vars.takesKeys, lit.bool(true))
+				]
+			}
+		],
+		else: [
+			...lock(kindAt, lit.bool(true)),
+			appended(vars.ownedNow, kindAt),
+			assign(vars.takesKeys, lit.bool(false))
+		]
 	}
 ]
 
-/** The subscript the plain function's walk is at, its integer FOR's own variable. */
-const at = "at"
+/** The second walk: each kind's own lock as it enters it, then each of its keys it takes, in order. */
+const locksWalk: PlStatement = eachId([
+	assign(vars.kind, kindOfId(idAt)),
+	when(or([eq(v(vars.at.name), int(0)), ne(v(vars.kind.name), kindAt)]), entered, []),
+	when(and([v(vars.takesKeys.name), ne(idAt, v(vars.kind.name))]), lock(idAt, exclusiveAt), [])
+])
 
-/** What each lock of the plain function evaluates to, void, as text: the target of the assignment that takes it (`lockAt`). */
-const taken = "taken"
-
-/** One of the arrays at the walk's subscript. */
-const atWalk = (array: FunctionParam): Expr => ({
-	kind: "subscript",
-	array: v(array.name),
-	index: v(at)
-})
+const emptyIds = lit.text("{}", arrayType(types.bigint))
 
 /**
- * taken := (CASE WHEN exclusive[at] THEN pg_advisory_xact_lock(ids[at]) ELSE pg_advisory_xact_lock_shared(ids[at])
- * END)::text: the id's lock in its mode, one simple expression whatever the mode, which PL/pgSQL evaluates outside the
- * executor (REL_19_0 src/pl/plpgsql/src/pl_exec.c exec_eval_simple_expr), so it runs no statement, where a PERFORM ran
- * the executor per id, and an IF on the mode would test a second expression. Its value is void's text, which nothing
- * reads: PL/pgSQL declares no variable of a pseudo-type.
- */
-const lockAt = (): PlStatement => ({
-	kind: "assign",
-	target: taken,
-	value: cast(
-		{
-			kind: "case",
-			whens: [
-				{
-					when: atWalk(exclusiveParam),
-					result: call("pg_advisory_xact_lock", [atWalk(idsParam)])
-				}
-			],
-			else: call("pg_advisory_xact_lock_shared", [atWalk(idsParam)])
-		},
-		types.text
-	)
-})
-
-/**
- * The plain borrow function's DDL: its CREATE FUNCTION, then the REVOKE EXECUTE ... FROM PUBLIC that follows it at
- * once. It walks its arrays by PL/pgSQL's integer FOR from 1 to the ids' cardinality, which runs its body at each
- * integer of its range in ascending order and at none of an empty one (PostgreSQL 19 documentation, "FOR (Integer
- * Variant)"), the order of the arrays array_agg builds from subscript 1; with the lock's assignment (`lockAt`), its
- * body is simple expressions alone and runs no statement through the executor, where a FOR over generate_subscripts
- * opened a cursor and sorted on every call. Its range ends at cardinality, 0 for the empty arrays a borrow that finds
- * no key hands it (write/borrow/statement.ts rowsArray), never at array_upper, NULL there, a bound PL/pgSQL refuses.
+ * The borrow function's DDL: its CREATE FUNCTION, then the REVOKE EXECUTE ... FROM PUBLIC that follows it at once. Its
+ * text is the schema's name and nothing of the installation's kinds.
  */
 export const borrowFunctionDdl = (schema: string): readonly [CreateFunction, Revoke] => [
 	{
@@ -589,21 +381,57 @@ export const borrowFunctionDdl = (schema: string): readonly [CreateFunction, Rev
 		language: "plpgsql",
 		runsUnder: "closedPath",
 		name: { schema, name: borrowFunctionName },
-		params: [idsParam, exclusiveParam],
+		params: [idsParam, exclusiveParam, reserveParam],
 		returns: "void",
 		volatility: "VOLATILE",
 		parallel: "UNSAFE",
 		security: "DEFINER",
 		body: {
-			declare: [{ name: taken, type: types.text }],
+			declare: Object.values(vars).map(({ name, type }) => ({ name, type })),
 			body: [
-				{
-					kind: "forRange",
-					variable: at,
-					from: lit.int(1, types.integer),
-					to: call("cardinality", [v(idsParam.name)]),
-					body: [lockAt()]
-				}
+				assign(vars.kinds, emptyIds),
+				assign(vars.counts, lit.text("{}", arrayType(types.integer))),
+				assign(vars.wholes, lit.text("{}", arrayType(types.integer))),
+				assign(vars.current, lit.int(0, types.bigint)),
+				assign(vars.keys, int(0)),
+				assign(vars.whole, int(whole.none)),
+				kindsWalk,
+				when(binary(">", idCount, int(0)), flushed, []),
+				assign(vars.held, setting(borrowedSettings.held, types.integer, "0")),
+				assign(vars.shared, setting(borrowedSettings.sharedKinds, arrayType(types.bigint), "{}")),
+				assign(vars.owned, setting(borrowedSettings.exclusiveKinds, arrayType(types.bigint), "{}")),
+				assign(
+					vars.room,
+					binary(
+						"-",
+						binary(
+							"-",
+							cast(
+								call("current_setting", [lit.text("max_locks_per_transaction", types.text)]),
+								types.integer
+							),
+							v(reserveParam.name)
+						),
+						v(vars.held.name)
+					)
+				),
+				assign(vars.open, int(0)),
+				budgetWalk,
+				assign(vars.sharedNow, emptyIds),
+				assign(vars.ownedNow, emptyIds),
+				assign(vars.took, int(0)),
+				assign(vars.at, int(0)),
+				assign(vars.takesKeys, lit.bool(false)),
+				locksWalk,
+				record(borrowedSettings.held, binary("+", v(vars.held.name), v(vars.took.name))),
+				record(
+					borrowedSettings.sharedKinds,
+					binary("||", v(vars.shared.name), v(vars.sharedNow.name))
+				),
+				record(
+					borrowedSettings.exclusiveKinds,
+					binary("||", v(vars.owned.name), v(vars.ownedNow.name))
+				)
 			]
 		}
 	},

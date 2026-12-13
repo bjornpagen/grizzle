@@ -71,7 +71,7 @@ const schemaOf = (c: Case) => {
 		"gaining_stored",
 		[Assignment, Form, Withdrawn, Note, Session],
 		[
-			unit("Learner", { child: int4 }, "keyed"),
+			unit("Learner", { child: int4 }),
 			contained(on(Form, "child", "number"), on(Assignment, "child", "number")),
 			...(c.updated ? [mutable(Form)] : [])
 		]

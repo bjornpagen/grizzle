@@ -539,12 +539,26 @@ const membersRecord = (json: Json): JsonRecord => {
 }
 
 /**
- * The served file's text of `file` (see the header), ending in a newline; refused where a form holds no served value.
- * Its members are walked as one record, each repeated shape written once in its table (servedSharing), and beside them
- * its format, its rosters in their own form (rosterWire) and its table, which a load reads first and by name
- * (servedFile), so the record's `~` lists only the members a load walks to a revived value.
+ * A file of served values (see the header): a login's served file (ServedFile) and a loaded member's load file
+ * (load/served.ts ServedLoad), each written and read by this one codec, under its own format.
  */
-export const servedText = (file: ServedFile): Result.Result<TextChunks, CompileError> =>
+export type RosteredFile = "served" | "load"
+
+/** A file's members beside its rosters' codes, which every file of served values holds (RosteredFile). */
+export interface Rostered {
+	readonly rosters: ReadonlyMap<HeldName, RosterCodes>
+}
+
+/**
+ * The text of `file`, a file of the kind `kind` (see the header), ending in a newline; refused where a form holds no
+ * served value. Its members are walked as one record, each repeated shape written once in its table (servedSharing),
+ * and beside them its format, its rosters in their own form (rosterWire) and its table, which a load reads first and by
+ * name (rosteredFile), so the record's `~` lists only the members a load walks to a revived value.
+ */
+export const rosteredText = (
+	kind: RosteredFile,
+	file: Rostered
+): Result.Result<TextChunks, CompileError> =>
 	Result.flatMap(
 		catchRefusal(() => {
 			const { rosters, ...members } = file
@@ -557,8 +571,8 @@ export const servedText = (file: ServedFile): Result.Result<TextChunks, CompileE
 			)
 			const [membersJson] = written.roots
 			return {
-				...membersRecord(defined(membersJson, "a served file's members")),
-				[formatKey]: formatOf.served,
+				...membersRecord(defined(membersJson, "a file's members")),
+				[formatKey]: formatOf[kind],
 				[rostersKey]: wire,
 				[sharedKey]: written.table.map((entry) => entry.node),
 				[textsKey]: texts.table
@@ -566,6 +580,10 @@ export const servedText = (file: ServedFile): Result.Result<TextChunks, CompileE
 		}),
 		writeArtifactJson
 	)
+
+/** The served file's text of `file` (rosteredText). */
+export const servedText = (file: ServedFile): Result.Result<TextChunks, CompileError> =>
+	rosteredText("served", file)
 
 /**
  * The file's rosters as a load reads them, once (fileRosters): each roster's codes, which ServedFile holds, and its
@@ -576,13 +594,35 @@ interface FileRosters {
 	readonly handles: ReadonlyMap<HeldName, ReadonlyArray<string>>
 }
 
+/** Where a file read back is not the form `what` states (unread), which its reader refuses as its kind's. */
+class Unread {
+	readonly at: Path
+	readonly what: string
+	constructor(at: Path, what: string) {
+		this.at = at
+		this.what = what
+	}
+}
+
 /**
- * A served file read back that is not the form `what` states, which `grizzle generate` writes: refused at `at` inside
- * the file, its rosters, the table entry a form was read in, or none for a form read in its members. A function
- * declaration, so that control flow knows a call never returns.
+ * A file read back that is not the form `what` states, which `grizzle generate` writes: refused at `at` inside the
+ * file, its rosters, the table entry a form was read in, or none for a form read in its members, as the file's kind
+ * (unreadAs). A function declaration, so that control flow knows a call never returns.
  */
 function unread(at: Path, what: string): never {
-	throw new Refusal(malformedArtifact("served", at, what))
+	throw new Unread(at, what)
+}
+
+/** `read`'s value, a form it reads that is not what it states refused as a MalformedArtifact of the file `kind`. */
+const unreadAs = <A>(kind: RosteredFile, read: () => A): A => {
+	try {
+		return read()
+	} catch (cause) {
+		if (cause instanceof Unread) {
+			throw new Refusal(malformedArtifact(kind, cause.at, cause.what))
+		}
+		throw cause
+	}
 }
 
 /** A RosterWire's slot: a live code's handle, or a hole. */
@@ -821,8 +861,26 @@ const revivedOf = <A, E>(result: Result.Result<A, E>, within: Path, text: string
  * needs: a file of another format, or of none, is refused before any member is read, and the module that loads the file
  * types it `unknown` (the served module's loader declaration), so no program takes a member's type from the file.
  */
-export const servedFile = (json: unknown): Result.Result<ServedFile, CompileError> => {
-	const formatted = formattedValue("served", json)
+export const servedFile = (json: unknown): Result.Result<ServedFile, CompileError> =>
+	Result.flatMap(rosteredFile("served", json), (read) =>
+		catchRefusal(() =>
+			unreadAs("served", () => {
+				fileRoles(read["roles"])
+				return trusted<ServedFile>(read)
+			})
+		)
+	)
+
+/**
+ * The members of a file of the kind `kind` (RosteredFile) a file's JSON value holds, with its rosters' codes, trusted
+ * as the file `grizzle generate` wrote (servedFile, whose frame every such file shares): refused as MalformedArtifact of
+ * its kind where its frame or revived forms are none the writer writes, never read in part.
+ */
+export const rosteredFile = (
+	kind: RosteredFile,
+	json: unknown
+): Result.Result<Readonly<Record<string, unknown>> & Rostered, CompileError> => {
+	const formatted = formattedValue(kind, json)
 	if (!formatted.ok) {
 		return formatted
 	}
@@ -836,9 +894,9 @@ export const servedFile = (json: unknown): Result.Result<ServedFile, CompileErro
 	if (!isList(shared)) {
 		return Result.err(
 			malformedArtifact(
-				"served",
+				kind,
 				[sharedKey],
-				"the file's table of shared shapes, a list, which grizzle generate writes in every served file: run grizzle generate"
+				"the file's table of shared shapes, a list, which grizzle generate writes in every such file: run grizzle generate"
 			)
 		)
 	}
@@ -846,26 +904,27 @@ export const servedFile = (json: unknown): Result.Result<ServedFile, CompileErro
 	if ("what" in texts) {
 		return Result.err(
 			malformedArtifact(
-				"served",
+				kind,
 				texts.entry === "use" ? [textsKey] : [textsKey, texts.entry],
-				`${texts.what}, which grizzle generate writes in every served file: run grizzle generate`
+				`${texts.what}, which grizzle generate writes in every such file: run grizzle generate`
 			)
 		)
 	}
-	return catchRefusal(() => {
-		const { codes, handles } = fileRosters(rosters)
-		const table: Array<unknown> = []
-		const reader = new ServedReader(table, handles, texts)
-		for (const [at, entry] of shared.entries()) {
-			table.push(reader.value(entry, [sharedKey, at]))
-		}
-		const read = reader.value(members, [])
-		if (!isPlainRecord(read)) {
-			return unread([], "a served file's members, a record")
-		}
-		fileRoles(read["roles"])
-		return trusted<ServedFile>({ ...read, rosters: codes })
-	})
+	return catchRefusal(() =>
+		unreadAs(kind, () => {
+			const { codes, handles } = fileRosters(rosters)
+			const table: Array<unknown> = []
+			const reader = new ServedReader(table, handles, texts)
+			for (const [at, entry] of shared.entries()) {
+				table.push(reader.value(entry, [sharedKey, at]))
+			}
+			const read = reader.value(members, [])
+			if (!isPlainRecord(read)) {
+				return unread([], "a file's members, a record")
+			}
+			return { ...read, rosters: codes }
+		})
+	)
 }
 
 /**

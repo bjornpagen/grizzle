@@ -224,7 +224,7 @@ const frameEntries = (
 
 /**
  * The reserve of a call of the served write `write` (runtime/write/flight.ts ServedWrite `reserve`): the entries of the
- * server's lock table its transaction may hold at once beside its borrows, which the escalating borrow function keeps
+ * server's lock table its transaction may hold at once beside its borrows, which the borrow function keeps
  * the call's borrows under max_locks_per_transaction less (write/borrow/function.ts): each relation a session's first
  * call locks, its seal's among them, with the indexes it keeps cold (lockedRelations' `cold`, `compiledLocks`), every
  * index of a relation it writes, which an INSERT or an UPDATE opens while it runs though a plain INSERT releases them at

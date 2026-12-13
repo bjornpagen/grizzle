@@ -1824,6 +1824,7 @@ export class Transform {
 			s.kind === "rollback" ||
 			s.kind === "savepoint" ||
 			s.kind === "rollbackToSavepoint" ||
+			s.kind === "setConstraintsDeferred" ||
 			s.kind === "setConstraintsImmediate"
 		) {
 			return s

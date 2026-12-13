@@ -224,7 +224,7 @@ const Stage = relation("Stage", { id: int4, body: bytea }, ["id"])
 export const Edits = schema(
 	"BytesEdits",
 	[Blob, Held, Stage],
-	[mutable(Blob), mutable(Held), unit("Slot", { id: int4 }, "keyed")]
+	[mutable(Blob), mutable(Held), unit("Slot", { id: int4 })]
 )
 
 /** Every row of `target`, with its value. */

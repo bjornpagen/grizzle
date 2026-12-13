@@ -101,7 +101,12 @@ import {
 import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import { datumBound, isFixedWidth, pgDatumBound } from "#compiler/schema/representability.ts"
-import type { ColumnDefinition, CreateIndex, IndexKey as SqlIndexKey } from "#compiler/sql/ast.ts"
+import type {
+	ColumnDefinition,
+	CreateIndex,
+	IndexKey as SqlIndexKey,
+	ObjectName
+} from "#compiler/sql/ast.ts"
 import {
 	columnKey,
 	composite,
@@ -1517,3 +1522,12 @@ const createIndex = (
 		requests: [request]
 	}
 }
+
+/**
+ * The reference a load's plan names a key of a table its apply reads that no index planning plans (load/compile.ts
+ * CompiledLoadForm `unplanned`) by: the B-tree of the table's primary key, created with it under `name`, a table of the
+ * session's or a sealed unit's founding table, storing its key's `columns` in key order and returning them, as every
+ * B-tree does. The engine mints every IndexRef: these are the indexes a load's tables are created with.
+ */
+export const tableKeyRef = (name: ObjectName, columns: NonEmptyReadonlyArray<string>): IndexRef =>
+	indexRef({ name, method: "btree", stores: columns, returns: true })

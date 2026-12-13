@@ -26,7 +26,7 @@ const Note = relation("Note", { child: int8, n: int8, v: int8 }, ["child", "n"])
  * reaches it (analysis/derived/storage.ts copiedRelation, DerivedReaders): the login `serving`'s reader reads it whole
  * (test/support/serving.ts readerLogin), and its upkeep keeps it at the children a write touched. */
 const built = (name: string) => {
-	const base = schema(name, [Note], [unit("Child", { child: int8 }, "keyed")])
+	const base = schema(name, [Note], [unit("Child", { child: int8 })])
 	const Kept = derived(
 		"Kept",
 		query(base).rule((r) => {

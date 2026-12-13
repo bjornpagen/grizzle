@@ -75,7 +75,7 @@ const worldOf = (mutability: Mutability) => {
 			contained(on(Mark, "o", "was"), on(Owner, "o", "tag")),
 			...(mutability === "open"
 				? [
-						unit("Group", { o: int4 }, "keyed"),
+						unit("Group", { o: int4 }),
 						mutable(Owner),
 						mutable(Left),
 						mutable(Right),

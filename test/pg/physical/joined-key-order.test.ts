@@ -91,7 +91,7 @@ const Word = str.regex("^.{1,8}$", "su")
 const semiJoinOver = (form: Extract<Form, { kind: "semi-join" }>, name: string) => {
 	const A = relation("A", { k: int4, x: Word }, ["k", "x"])
 	const B = relation("B", { k: int4, y: Word, b: int4 }, ["k", "y"])
-	const s = schema(name, [A, B], [unit("Ks", { k: int4 }, "keyed"), mutable(A), mutable(B)])
+	const s = schema(name, [A, B], [unit("Ks", { k: int4 }), mutable(A), mutable(B)])
 	const k = param("k", int4)
 	const read =
 		form.bound === "in place"
@@ -129,7 +129,7 @@ const chainOver = (name: string) => {
 	const s = schema(
 		name,
 		[A, B],
-		[unit("Ks", { k: int4 }, "keyed"), unit("Xs", { x: Word }, "keyed"), mutable(A), mutable(B)]
+		[unit("Ks", { k: int4 }), unit("Xs", { x: Word }), mutable(A), mutable(B)]
 	)
 	const read = query(s).rule((r) => {
 		const { x, a } = v(A, "a")

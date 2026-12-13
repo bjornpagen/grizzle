@@ -1,0 +1,683 @@
+/**
+ * A loaded member compiled to its load file (lane BULK-H, load/served.ts ServedLoad): the one assembly of the load's
+ * parts, each its own lane's, into what `grizzle generate` writes and `grizzle check` holds.
+ *
+ * - At the write's compile (write/program/compile.ts), a loaded member's write keeps its flight before its borrows,
+ *   staged and unbound (`WriteLoad`): a load borrows by its own statement (write/borrow/apply.ts) and its statements are
+ *   bound over the installation's catalog with the session's tables of the apply, which only the installation holds.
+ * - In the installation's compile (physical/install/compile.ts installationOfPlan), after its judge and its data-step
+ *   re-check (`compiledLoads`): the flight in the load's form (load/stage.ts loadFlight), each relation it inserts into
+ *   admitting only the rows no native constraint refuses (load/checks.ts loadAdmits); its refills (load/derive.ts
+ *   setRefills); its pre-insert checks and its checks (load/checks.ts loadChecks, load/stage.ts loadRefusalsCheck); and
+ *   the dropping of a refused document's rows (`truncateOf`); each bound as a served statement over the installation's
+ *   catalog and the apply's temporary tables (load/checks.ts temporaryTables), whose reads ask the installation's index
+ *   planning for an index as every served program's do (`loadRequests`), a missed one an internal compiler error. Once
+ *   the indexes are planned, each form's transaction advice is printed of its statements' plans (`advisedLoads`).
+ *
+ * @module
+ */
+import type { OwnedUnit, UnitMember } from "#compiler/schema/own.ts"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { Advice } from "#compiler/core/advice.ts"
+import type { CompileError } from "#compiler/core/errors.ts"
+import { artifactFormat } from "#compiler/core/format-version.ts"
+import type { LoginName, ProgramName } from "#compiler/core/ids.ts"
+import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
+import { sha256Base32 } from "#compiler/core/sha256.ts"
+import { wellFormed } from "#compiler/core/text.ts"
+import type { ProgramDesc } from "#compiler/ir/desc.ts"
+import { loadAdmits, loadChecks, refillAdmits, temporaryTables } from "#compiler/load/checks.ts"
+import { deltaAdded, type DeriveSource, setRefills } from "#compiler/load/derive.ts"
+import {
+	addedTableOf,
+	type LoadRelation,
+	loadFlight,
+	loadRefusals,
+	loadRefusalsCheck,
+	lineageAlias,
+	loadRelationOf
+} from "#compiler/load/stage.ts"
+import {
+	type Answers,
+	type LoadInsert,
+	type LoadStage,
+	type SetRefill,
+	type StageColumn,
+	stageOrdinals,
+	type Twin
+} from "#compiler/load/types.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
+import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import type { InstalledLogin } from "#compiler/physical/ddl/roles.ts"
+import { foundingTableOf } from "#compiler/physical/ddl/seal.ts"
+import { tableKeyRef } from "#compiler/physical/indexes/engine.ts"
+import { transactionAdvice } from "#compiler/sql/advice.ts"
+import {
+	type AddedTable,
+	type Delete,
+	type Dml,
+	type EmittedText,
+	isSetQuery,
+	type NameKey,
+	type ObjectName,
+	type OperandSelect,
+	type Select,
+	type SqlStatement,
+	type StageCopy
+} from "#compiler/sql/ast.ts"
+import type { BindTable, ReadCatalog } from "#compiler/sql/bind.ts"
+import {
+	and,
+	call,
+	col,
+	core,
+	cte,
+	cteRefAs,
+	eq,
+	ge,
+	join,
+	lt,
+	operandSelect,
+	operandUnionAll,
+	param,
+	provedCore,
+	select,
+	targetAs,
+	types,
+	withOf
+} from "#compiler/sql/build.ts"
+import { emitStaged, emitText, type Emitting } from "#compiler/sql/emit.ts"
+import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
+import { AdviceScope, emptyNameMap, type NameMap } from "#compiler/sql/naming.ts"
+import { planRequests, type ReadPlan } from "#compiler/sql/plan.ts"
+import { addedKeyName, printObjectName } from "#compiler/sql/print.ts"
+import { ReachOf } from "#compiler/sql/reach.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import { type Variants, variantsMap, variantsTraverse } from "#compiler/served/variants.ts"
+import { rowUnitLockId } from "#compiler/write/borrow/apply.ts"
+import type { PlacedStatement, StagedInput } from "#compiler/write/program/artifact.ts"
+import type { LockProof } from "#compiler/write/program/compile.ts"
+
+/**
+ * What a compiled write holds of a load (write/program/compile.ts CompiledWrite `load`): `call`, a write served once a
+ * call, which holds none; or `load`, a loaded member's (workload loaded): its flight before its borrows, staged
+ * (write/program/stages.ts stagedFlight), each statement unbound under its own names, and its stages, which the
+ * installation puts in the load's form (`compiledLoads`).
+ */
+export type WriteLoad =
+	| { readonly kind: "call" }
+	| {
+			readonly kind: "load"
+			readonly flight: ReadonlyArray<PlacedStatement>
+			readonly stages: ReadonlyArray<StagedInput>
+	  }
+
+/** Which form a write compiles for: once a call (`call`), or applied as a load besides (`load`, workload loaded). */
+export type WriteServedAs = WriteLoad["kind"]
+
+/** A write served once a call: no load. */
+export const callLoad: WriteLoad = Object.freeze({ kind: "call" })
+
+/**
+ * A loaded member's write for one set of its fill contexts, as the installation compiles its load: its flight's load
+ * (WriteLoad `load`), the relations it writes, by name, and what its flight was proved by, whose units its apply
+ * borrows whole.
+ */
+export interface LoadedWrite {
+	readonly load: Extract<WriteLoad, { readonly kind: "load" }>
+	readonly written: ReadonlyArray<string>
+	readonly locks: LockProof
+}
+
+/**
+ * A loaded member of a login's workload as the installation compiles it (InstallContribution `loads`): its login, its
+ * name and Description, which a request of its statements is asked by (ir/desc.ts programAt), and its write for each set
+ * of its fill contexts, as its per-call variants are (served/variants.ts Variants).
+ */
+export interface LoadProgram {
+	readonly login: LoginName
+	readonly member: ProgramName
+	readonly desc: ProgramDesc
+	readonly variants: Variants<LoadedWrite>
+}
+
+/** A statement of a load bound over the installation: its text, its placeholders' types and its plan. */
+export interface LoadStatementText {
+	readonly text: EmittedText
+	readonly types: PlaceholderTypes
+	readonly plan: ReadPlan<AccessIndexRequest>
+}
+
+/** A check of a load bound over the installation (LoadStatementText), with the layout of the refusals it answers. */
+export interface LoadCheckText extends LoadStatementText {
+	readonly answers: Answers
+}
+
+/**
+ * A loaded member compiled for one set of its fill contexts by the installation: its stages, each by its name and
+ * input with its copy, whose COPY admits every row (load/types.ts LoadStage); the session's tables beside them, each an
+ * added table (sql/ast.ts AddedTable: the twins and the load's refusals), whose CREATE a load file prints under its
+ * login's fence; its statements, bound (LoadStatementText): its pre-insert checks, its strata, one statement each, in its
+ * flight's order, its refills, in upkeep order, its checks, and the dropping of every stage's rows of documents from
+ * `$1` on; and what its flight was proved by, whose units its borrow takes whole.
+ */
+export interface CompiledLoadForm {
+	readonly stages: ReadonlyArray<{
+		readonly stage: string
+		readonly input: string
+		readonly copy: StageCopy
+	}>
+	readonly tables: ReadonlyArray<AddedTable>
+	readonly guards: ReadonlyArray<LoadCheckText>
+	readonly strata: ReadonlyArray<NonEmptyReadonlyArray<LoadStatementText>>
+	readonly refills: ReadonlyArray<LoadStatementText>
+	readonly checks: ReadonlyArray<LoadCheckText>
+	readonly truncate: LoadStatementText
+	/**
+	 * Its cut (load/served.ts ServedLoadForm `cut`): the query answering the least document a key of which, of a unit
+	 * the load writes, an earlier document writes too; none where the load writes no unit but sealed ones.
+	 */
+	readonly cut: { readonly kind: "none" } | { readonly kind: "query"; readonly query: LoadStatementText }
+	readonly locks: LockProof
+	/**
+	 * The relations its statements read that no index planning serves, by the name a request names each by: the apply's
+	 * tables of the session and each sealed unit's founding table (load/checks.ts temporaryTables), each read by the key
+	 * it is created with, its twin's and delta's their relation's, a founding table's its unit's.
+	 */
+	readonly unplanned: ReadonlySet<string>
+	/**
+	 * The key each keyed table of `unplanned` is created with, by the relation a request names it by (physical/indexes
+	 * engine.ts tableKeyRef): each added table's (sql/ast.ts addedKeyName), each sealed unit's founding table's: what a
+	 * load's advice pins a keyed read of one to (`advisedLoads`).
+	 */
+	readonly keys: ReadonlyMap<string, IndexRef>
+	/**
+	 * Each installed relation its statements reach, by its printed name, and whether one writes it (sql/reach.ts): what
+	 * its transaction holds of the server's lock table beside its borrow (`loadReserve`).
+	 */
+	readonly reached: ReadonlyArray<{ readonly relation: string; readonly written: boolean }>
+}
+
+/** A loaded member compiled by the installation (CompiledLoadForm), by its login and name, before its advice. */
+export interface CompiledLoad {
+	readonly login: LoginName
+	/**
+	 * The login's installed role, which a replay of a refused document as one call (ServedLoad `call`) enters as the
+	 * login's session does: the installation adopts it to its owner (sql/ast.ts AdoptRole), so the owner's apply may.
+	 */
+	readonly role: string
+	readonly member: ProgramName
+	readonly desc: ProgramDesc
+	readonly variants: Variants<CompiledLoadForm>
+}
+
+/** A loaded member as the installation holds it: each form with its transaction's advice, printed of its plans. */
+export interface InstalledLoad {
+	readonly login: LoginName
+	readonly role: string
+	readonly member: ProgramName
+	readonly variants: Variants<CompiledLoadForm & { readonly advice: Advice }>
+}
+
+/** The temporary table a refill of the stored relation of table `table` records its net change in (RefillDelta). */
+const deltaTable = (table: ObjectName): ObjectName => ({
+	schema: "pg_temp",
+	name: `grizzle_d_${sha256Base32(wellFormed(`${artifactFormat}\n${printObjectName(table)}`))}`
+})
+
+/**
+ * The statement dropping every row of `stages` of a document from `$1` on (load/apply.ts `truncate`): one DELETE of the
+ * first stage, each other's a data-modifying CTE of it, so a runner sends one statement however many stages it drops.
+ */
+const truncateOf = (stages: NonEmptyReadonlyArray<ObjectName>): Delete => {
+	const alias = "s"
+	const from = (table: ObjectName): Delete => ({
+		kind: "delete",
+		with: { kind: "none" },
+		table,
+		alias,
+		using: [],
+		where: [ge(col(alias, stageOrdinals.document), param(1, types.integer))],
+		returning: []
+	})
+	const [first, ...rest] = stages
+	const ctes = rest.map((table, at) => cte(`d${String(at + 1)}`, from(table)))
+	return {
+		...from(first),
+		with: isNonEmpty(ctes) ? { kind: "ctes", recursive: false, ctes } : { kind: "none" }
+	}
+}
+
+/** `catalog` with the apply's temporary tables `temporary` beside the installation's own. */
+const withTemporary = (
+	catalog: ReadCatalog,
+	temporary: ReadonlyMap<NameKey, BindTable>
+): ReadCatalog => ({
+	...catalog,
+	table: (key) => temporary.get(key) ?? catalog.table(key)
+})
+
+/** A table of the session no key reads (temporaryTables `keyless`), its columns as an added table states them. */
+const keylessOf = (
+	added: AddedTable
+): { readonly table: ObjectName; readonly columns: ReadonlyArray<StageColumn> } => ({
+	table: { schema: "pg_temp", name: added.name },
+	columns: [
+		{ name: added.document, type: types.integer },
+		...added.columns.map(
+			(c): StageColumn => ({
+				name: c.name,
+				type:
+					c.kind.type.kind === "catalog"
+						? c.kind.type.type
+						: defect(`the column ${c.name} of ${added.name}, of a pg_catalog type`)
+			})
+		)
+	]
+})
+
+/**
+ * Each stored relation the apply's inserts into `twins` reach refilled (load/derive.ts setRefills), over the
+ * installation `derive` reads, under `b`'s names, each refilled row its stored table's CHECKs refuse recorded as
+ * refused rather than written (load/checks.ts refillAdmits).
+ */
+const setRefillsOver = (
+	b: InstallBuilder,
+	derive: DeriveSource,
+	twins: ReadonlyMap<string, Twin>
+): ReadonlyArray<SetRefill> =>
+	setRefills(derive, {
+		twins,
+		delta: (relation) => deltaTable(b.names.relation(relation)),
+		admits: (relation) => refillAdmits(b, relation)
+	})
+
+/** A check's query as the statement it is sent as: a query whose body is a set operation's or a core's. */
+const checkQuery = (query: OperandSelect): Select =>
+	isSetQuery(query) ? query : defect("a load's check is a query of a set body")
+
+/**
+ * The key of each table a load reads that no index planning plans but a stage, by the relation its reads name it by
+ * (CompiledLoadForm `keys`): each of `tables`, the session's, by its key's name (sql/ast.ts addedKeyName), and each
+ * sealed unit's founding table of the installation of builder `b`, by its key's (physical/ddl/seal.ts foundingTable).
+ */
+const tableKeys = (b: InstallBuilder, tables: ReadonlyArray<AddedTable>): ReadonlyMap<string, IndexRef> =>
+	new Map([
+		...tables.map(
+			(t) => [t.name, tableKeyRef({ schema: "pg_temp", name: addedKeyName(t) }, t.key)] as const
+		),
+		...[...b.checked.owned.units.values()].flatMap((unit) => {
+			const [first] = unit.members
+			if (!unit.sealed || first === undefined) {
+				return []
+			}
+			const laws = defined(b.model.relations.get(first.relation), `the laws of ${first.relation}`)
+			const founding = foundingTableOf(b.names, unit.name)
+			return [
+				[
+					founding.name,
+					tableKeyRef(
+						{ schema: founding.schema, name: identifierOf(identity.foundingKey(unit.name)) },
+						mapNonEmpty(first.fields, (field) =>
+							defined(
+								laws.relation.fields.find((f) => f.name === field),
+								`the field ${first.relation}.${field} of unit ${unit.name}'s key`
+							).column
+						)
+					)
+				] as const
+			]
+		})
+	])
+
+/**
+ * Each unit the cut keys a row of `relation` by (`cutOf`), with `relation`'s membership of it: every unit `relation` is a
+ * member of but a sealed one, whose keys a load's documents may share; none where its rows are under no such unit, its
+ * documents' rows shared freely (load/stage.ts LoadRelation `cut`).
+ */
+const cutUnits = (
+	b: InstallBuilder,
+	relation: string
+): ReadonlyArray<{ readonly unit: OwnedUnit; readonly member: UnitMember }> =>
+	[...b.checked.owned.units.values()].flatMap((unit) => {
+		const member = unit.members.find((m) => m.relation === relation)
+		return unit.sealed || member === undefined ? [] : [{ unit, member }]
+	})
+
+/**
+ * The cut of a load's inserts `inserts` over the installation of builder `b` (CompiledLoadForm `cut`): for each insert
+ * and each unit its relation is a member of but a sealed one, the lock id (write/borrow/apply.ts rowUnitLockId) of each
+ * row its stage states, by the insert's row lineage (load/types.ts RowLineage), as every borrow of that key names it;
+ * then the least document whose id an earlier document's row names, one hash join of the ids with themselves, and in
+ * the same statement every row of each of `stages` of that document and after it dropped (BULK-SET's ruling (b)), so
+ * no guard or check after it reads a document the apply will not write; it answers that document, `document`, or no
+ * row where none is (HAVING), since no statement grizzle sends answers a null. None where no insert's relation is under
+ * a unit a write borrows by its keys.
+ */
+const cutOf = (
+	b: InstallBuilder,
+	inserts: ReadonlyArray<LoadInsert>,
+	stages: ReadonlyArray<ObjectName>
+): { readonly kind: "none" } | { readonly kind: "query"; readonly query: Select } => {
+	const arms = inserts.flatMap((insert) => {
+		const laws = defined(
+			b.model.relations.get(insert.relation),
+			`the laws of ${insert.relation}, a relation a load inserts into`
+		)
+		const stage = insert.lineage.stage
+		return cutUnits(b, insert.relation).flatMap(({ unit, member }) => {
+			const fields = mapNonEmpty(member.fields, (name) => {
+				const field = defined(
+					laws.relation.fields.find((f) => f.name === name),
+					`the field ${insert.relation}.${name} of unit ${unit.name}'s key`
+				)
+				return {
+					field: name,
+					type: field.type,
+					value: defined(
+						insert.lineage.key.find((k) => k.column === field.column),
+						`the lineage of ${insert.relation}.${name}, a key field of unit ${unit.name}`
+					).value
+				}
+			})
+			const id = rowUnitLockId(
+				b.order,
+				b.names.codes,
+				unit.name,
+				fields,
+				(name) => defined(fields.find((f) => f.field === name), `the key field ${name}`).value
+			)
+			return [
+				core(
+					[
+						targetAs(col(lineageAlias, stageOrdinals.document), "d"),
+						targetAs(id, "id")
+					],
+					[{ kind: "table", table: stage, alias: lineageAlias }],
+					[]
+				)
+			]
+		})
+	})
+	if (!isNonEmpty(arms)) {
+		return { kind: "none" }
+	}
+	const ids = "load_ids"
+	const cut = "load_cut"
+	const least = call("min", [col("later", "d")])
+	const dropped = stages.map((stage, at) =>
+		cte(`load_cut_${String(at + 1)}`, {
+			kind: "delete",
+			with: { kind: "none" },
+			table: stage,
+			alias: "s",
+			using: [cteRefAs(cut, "c")],
+			where: [ge(col("s", stageOrdinals.document), col("c", "document"))],
+			returning: []
+		})
+	)
+	return {
+		kind: "query",
+		query: {
+			...select(
+				provedCore("oneRow", [targetAs(col("c", "document"), "document")], [cteRefAs(cut, "c")], [])
+			),
+			with: withOf([
+				cte(ids, operandSelect(operandUnionAll(arms))),
+				cte(
+					cut,
+					select({
+						...provedCore(
+							"oneRow",
+							[targetAs(least, "document")],
+							[
+								join(
+									cteRefAs(ids, "earlier"),
+									cteRefAs(ids, "later"),
+									and([
+										eq(col("earlier", "id"), col("later", "id")),
+										lt(col("earlier", "d"), col("later", "d"))
+									])
+								)
+							],
+							[]
+						),
+						having: [{ kind: "isNotNull", expr: least }]
+					})
+				),
+				...dropped
+			])
+		}
+	}
+}
+
+/**
+ * One form of a loaded member compiled by the installation of builder `b` over its catalog `catalog` (the module's
+ * doc). A flight whose load inserts into no relation, or stages no input, is no loaded member's: an internal error.
+ */
+const compiledForm = (
+	b: InstallBuilder,
+	derive: DeriveSource,
+	catalog: ReadCatalog,
+	write: LoadedWrite
+): CompiledLoadForm => {
+	/** Each relation the write inserts into, as the load inserts into it, admitting the rows B's checks admit given the
+	 * twins of the load's inserts (load/checks.ts loadAdmits). */
+	const relations = new Map<string, LoadRelation>(
+		write.written.map((name) => {
+			const relation = loadRelationOf(
+				defined(b.model.relations.get(name), `the laws of ${name}, a relation a load writes`),
+				b.names,
+				(column, twins, statement) =>
+					loadAdmits(
+						b,
+						[...twins].map(([inserted, added]) => ({ relation: inserted, added })),
+						name
+					)(column, statement),
+				isNonEmpty(cutUnits(b, name)) ? "separated" : "shared"
+			)
+			return [printObjectName(relation.table), relation] as const
+		})
+	)
+	const flight = loadFlight(write.load.flight, write.load.stages, relations)
+	const stages: NonEmptyReadonlyArray<LoadStage> = isNonEmpty(flight.stages)
+		? flight.stages
+		: defect("a loaded member's flight stages an input")
+	const inserts = flight.statements.flatMap((s) => s.inserts)
+	const twins = new Map(inserts.map((i) => [i.relation, i.added] as const))
+	const insertsOnce: NonEmptyReadonlyArray<LoadInsert> = isNonEmpty(inserts)
+		? inserts
+		: defect("a loaded member's flight inserts into a relation")
+	const refills = setRefillsOver(b, derive, twins)
+	const refilled = refills.map((r) => ({ relation: r.relation, delta: r.delta }))
+	const checked = loadChecks(b, stages, insertsOnce, refilled)
+	const temporary = temporaryTables(catalog, b, stages, insertsOnce, refilled, [
+		keylessOf(loadRefusals)
+	])
+	const binding: Emitting = {
+		kind: "advised",
+		scope: new AdviceScope(),
+		catalog: withTemporary(catalog, temporary)
+	}
+	const reach = new ReachOf()
+	const bound = (statement: SqlStatement, names: NameMap): LoadStatementText => {
+		const emitted = emitText(statement, names, binding)
+		reach.statement(emitted.bound)
+		return { text: emitted.text, types: emitted.types, plan: emitted.plan }
+	}
+	/** A per-call statement of the flight, every input of it read from its stage (sql/emit.ts emitStaged). */
+	const staged = (statement: Dml, names: NameMap): LoadStatementText => {
+		const sent = emitStaged(statement, names, binding)
+		reach.statement(sent.emitted.bound)
+		return { text: sent.text, types: sent.types, plan: sent.emitted.plan }
+	}
+	const tables: ReadonlyArray<AddedTable> = [
+		...[...relations.values()].filter((r) => twins.has(r.relation)).map(addedTableOf),
+		loadRefusals,
+		...refills.map((r) => deltaAdded(derive, r))
+	]
+	const form = {
+		stages: stages.map((s) => ({ stage: s.table.name, input: s.input, copy: s.copy })),
+		tables,
+		guards: checked.guards.map((g) => ({
+			...bound(checkQuery(g.query), emptyNameMap),
+			answers: g.answers
+		})),
+		strata: flight.statements.map((s) => [staged(s.placed.ast, s.placed.names)] as const),
+		refills: refills.map((r) => bound(r.statement, emptyNameMap)),
+		checks: [
+			...checked.checks,
+			...flight.statements.flatMap((s, k) =>
+				s.refusals === "recorded" ? [loadRefusalsCheck(k)] : []
+			)
+		].map((c) => ({
+			...bound(checkQuery(c.query), emptyNameMap),
+			answers: c.answers
+		})),
+		truncate: bound(
+			truncateOf(mapNonEmpty(stages, (s) => s.table)),
+			emptyNameMap
+		),
+		cut: ((cut) =>
+			cut.kind === "none"
+				? cut
+				: { kind: "query" as const, query: bound(cut.query, emptyNameMap) })(cutOf(b, inserts, stages.map((s) => s.table))),
+		locks: write.locks,
+		unplanned: new Set([...temporary.values()].map((table) => table.relation)),
+		keys: tableKeys(b, tables)
+	}
+	const reached = reach.reach()
+	const written = new Set(reached.writes.map((w) => w.relation))
+	return {
+		...form,
+		reached: [...reached.relations]
+			.filter(
+				(relation) =>
+					![...form.stages.map((t) => t.stage), ...form.tables.map((t) => t.name)].some(
+						(name) => printObjectName({ schema: "pg_temp", name }) === relation
+					)
+			)
+			.map((relation) => ({ relation, written: written.has(relation) }))
+	}
+}
+
+/**
+ * Each loaded member of `programs` compiled by the installation of builder `b`, after its judge and its data-step
+ * re-check, over its catalog `catalog` and what its refills read of it (`derive`, load/derive.ts deriveSourceOf) (the
+ * module's doc).
+ */
+export const compiledLoads = (
+	b: InstallBuilder,
+	derive: DeriveSource,
+	catalog: ReadCatalog,
+	logins: ReadonlyArray<InstalledLogin>,
+	programs: ReadonlyArray<LoadProgram>
+): ReadonlyArray<CompiledLoad> =>
+	programs.map((p) => ({
+		login: p.login,
+		role: adoptedRole(b.graph.statements(), logins, p.login),
+		member: p.member,
+		desc: p.desc,
+		variants: variantsMap(p.variants, (write) => compiledForm(b, derive, catalog, write))
+	}))
+
+/**
+ * The installed role of the login `login` among `logins`, proved adopted to the installation's owner by the
+ * installation's `statements` (sql/ast.ts AdoptRole), so the owner's apply may enter it to replay a refused document as
+ * the login's call; an internal error where none adopts it.
+ */
+export const adoptedRole = (
+	statements: ReadonlyArray<SqlStatement>,
+	logins: ReadonlyArray<{ readonly name: string; readonly role: string }>,
+	login: LoginName
+): string => {
+	const role = defined(
+		logins.find((l) => l.name === login),
+		`the installed login ${login}, which a loaded member's workload is of`
+	).role
+	return statements.some((s) => s.kind === "adoptRole" && s.role === role)
+		? role
+		: defect(`the load's owner is no member of login ${role}: no adoptRole`)
+}
+
+/** Every statement of a form, in the order a runner may send them. */
+const formStatements = (form: CompiledLoadForm): ReadonlyArray<LoadStatementText> => [
+	...(form.cut.kind === "query" ? [form.cut.query] : []),
+	...form.guards,
+	...form.strata.flat(),
+	...form.refills,
+	...form.checks,
+	form.truncate
+]
+
+/** Every form of a split tree, holding side first. */
+const variantsList = <C>(variants: Variants<C>): ReadonlyArray<C> =>
+	variants.kind === "change"
+		? [variants.change]
+		: [...variantsList(variants.holding), ...variantsList(variants.lacking)]
+
+/**
+ * The index requests of every read of `load`'s statements over the installation's relations, which the installation
+ * asks an index for as it asks a served program's (ir/desc.ts programAt); a read of the apply's own temporary tables
+ * and each sealed unit's founding table asks none (CompiledLoadForm `unplanned`), each read by the key it is created
+ * with.
+ */
+export const loadRequests = (load: CompiledLoad): ReadonlyArray<AccessIndexRequest> =>
+	variantsList(load.variants).flatMap((form) => {
+		return formStatements(form)
+			.flatMap((s) => planRequests(s.plan))
+			.filter((request) => !form.unplanned.has(request.relation))
+	})
+
+/**
+ * `resolve` with each keyed read of a table of `form` no index planning plans landing on the key it is created with
+ * (CompiledLoadForm `keys`), its search pinned there; a read of such a table no key of it serves, a stage's among
+ * them, an internal error: a load reads a stage whole, the outer side of its joins.
+ */
+const keyedUnder = (form: CompiledLoadForm, resolve: PlanResolver): PlanResolver => ({
+	index: (request, needs) => {
+		if (!form.unplanned.has(request.relation)) {
+			return resolve.index(request, needs)
+		}
+		const key = form.keys.get(request.relation)
+		return key === undefined
+			? defect(`a keyed read of ${request.relation}, a table of a load no key of which serves it`)
+			: { kind: "served", index: key }
+	},
+	pinned: (request, needs) => form.unplanned.has(request.relation) || resolve.pinned(request, needs)
+})
+
+/**
+ * Each of `loads` with each form's transaction advice printed of its statements' plans, every read resolved by the
+ * installation's indexes (`resolve`), refused as UninstalledIndex where none serves a read (sql/advice.ts
+ * transactionAdvice).
+ */
+export const advisedLoads = (
+	loads: ReadonlyArray<CompiledLoad>,
+	resolve: PlanResolver
+): Result.Result<ReadonlyArray<InstalledLoad>, CompileError> =>
+	Result.each(loads, (load) =>
+		Result.map(
+			variantsTraverse(load.variants, (form) =>
+				Result.map(
+					transactionAdvice(
+						formStatements(form).map((s) => s.plan),
+						keyedUnder(form, resolve)
+					),
+					(advice) => ({ ...form, advice })
+				)
+			),
+			(variants): InstalledLoad => ({
+				login: load.login,
+				role: load.role,
+				member: load.member,
+				variants
+			})
+		)
+	)

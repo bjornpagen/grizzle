@@ -29,7 +29,7 @@ import { makeTap, queriesSent } from "#test/support/wire-tap.ts"
 const Note = relation("Note", { id: int4, n: int4 }, ["id"])
 
 /** One mutable relation, put and read by its key. */
-const Notes = schema("deadline", [Note], [mutable(Note), unit("Noted", { id: int4 }, "keyed")])
+const Notes = schema("deadline", [Note], [mutable(Note), unit("Noted", { id: int4 })])
 
 /** The login's two programs: a put of the notes it is given, and a read of one note by its key. */
 const programs = Object.freeze({

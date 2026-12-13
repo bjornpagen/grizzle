@@ -40,7 +40,7 @@ const build = (name: string) => {
 	const stored = schema(
 		name,
 		[Demand, Processed, Evaluation, Feedback],
-		[unit("Learner", { child: int8 }, "keyed")]
+		[unit("Learner", { child: int8 })]
 	)
 	const Pending = derived(
 		"Pending",

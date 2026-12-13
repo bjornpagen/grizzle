@@ -266,7 +266,8 @@ const loginFileFinding = {
 	loader: { missing: "moduleMissing", stale: undefined },
 	declaration: { missing: "moduleMissing", stale: undefined },
 	openapi: { missing: "documentMissing", stale: "documentStale" },
-	mcp: { missing: undefined, stale: undefined }
+	mcp: { missing: undefined, stale: undefined },
+	load: { missing: undefined, stale: undefined }
 } as const satisfies {
 	readonly [K in LoginFileKind]: {
 		readonly [S in LoginFilesState]: keyof typeof refusalText | undefined

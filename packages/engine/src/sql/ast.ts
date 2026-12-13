@@ -966,6 +966,22 @@ export interface StageCopy {
 }
 
 /**
+ * A load's added table of one relation (load/stage.ts, load/types.ts Twin): the temporary table, ON COMMIT DELETE ROWS,
+ * its `name` in pg_temp, that the load's insert into the relation fills with the primary key of each row it inserted,
+ * each key column by its name in the relation's table and its kind, a pg_catalog base as a stage's (StageKind), so a
+ * session holding it holds no installation type, after `load_document`, the least document stating the key; its
+ * primary key the key's columns, and an index on load_document.
+ */
+export interface AddedTable {
+	readonly name: string
+	/** Its leading column's name, each row's document's ordinal: a twin's `load_document`, the refusals' `document`. */
+	readonly document: string
+	readonly columns: NonEmptyReadonlyArray<{ readonly name: string; readonly kind: StageKind }>
+	/** Its primary key's columns, by name, each one of `columns` (or `document`): a twin's its relation's key. */
+	readonly key: NonEmptyReadonlyArray<string>
+}
+
+/**
  * Rows as arrays, one array per column, all of one length, read in lockstep, one row per index: a relation input's,
  * each array a value placeholder its caller binds (`columns`), or, for an input of no column, which PostgreSQL holds as
  * rows of no column, the count of its facts; or the rows a row of the statement carries (`carried`), each array a
@@ -3764,13 +3780,20 @@ export interface EndHolders {
  */
 export type TransactionSnapshot = "statement" | "transaction"
 
-/** The name of the one savepoint grizzle sets (TransactionControl `savepoint`): a load apply's (load/apply.ts). */
-export const loadSavepoint = "grizzle_load"
+/**
+ * The savepoints grizzle sets (TransactionControl `savepoint`), by their names: a load apply's, which its prefix pass
+ * rolls back to, and its replay's of a refused document as one call (load/apply.ts), apart, so neither shadows the other.
+ */
+export const savepointNames = { load: "grizzle_load", call: "grizzle_call" } as const
+
+/** A savepoint grizzle sets (savepointNames): a load apply's, or its per-call replay's of a refused document. */
+export type SavepointName = keyof typeof savepointNames
 
 /**
  * Transaction control: BEGIN, read only or read write, at the level its snapshots name (TransactionSnapshot); COMMIT,
- * ROLLBACK; SAVEPOINT and ROLLBACK TO SAVEPOINT of the one savepoint grizzle sets (loadSavepoint), a load's, which its
- * prefix pass rolls back to (load/apply.ts); and SET CONSTRAINTS IMMEDIATE, of every constraint (`all`) or of the named ones, each by its table's schema
+ * ROLLBACK; SAVEPOINT and ROLLBACK TO SAVEPOINT of a savepoint grizzle sets (SavepointName), a load's or its replay's
+ * (load/apply.ts); SET CONSTRAINTS ALL DEFERRED, which a load's replay sends after flushing the apply's deferred events,
+ * so the replayed call's own wait for its COMMIT as a call's do; and SET CONSTRAINTS IMMEDIATE, of every constraint (`all`) or of the named ones, each by its table's schema
  * and its name, under which each such deferrable constraint's pending checks run at once and every later one at the end
  * of its statement, so no such trigger event waits for the commit.
  */
@@ -3782,8 +3805,9 @@ export type TransactionControl =
 	  }
 	| { readonly kind: "commit" }
 	| { readonly kind: "rollback" }
-	| { readonly kind: "savepoint" }
-	| { readonly kind: "rollbackToSavepoint" }
+	| { readonly kind: "savepoint"; readonly name: SavepointName }
+	| { readonly kind: "rollbackToSavepoint"; readonly name: SavepointName }
+	| { readonly kind: "setConstraintsDeferred" }
 	| {
 			readonly kind: "setConstraintsImmediate"
 			readonly constraints: "all" | NonEmptyReadonlyArray<ObjectName>

@@ -14,7 +14,7 @@ import {
 	type ServedInput,
 	workloadReach
 } from "#adapter/served/login.ts"
-import { type CompiledServed, servedFileOf } from "#adapter/served/project.ts"
+import { type CompiledServed, loadFilesOf, servedFileOf } from "#adapter/served/project.ts"
 import {
 	type BorrowInstallation,
 	type ChangeRefused,
@@ -43,6 +43,8 @@ import {
 	type RoleName
 } from "#compiler/plan/common.ts"
 import {
+	type InstalledLoad,
+	loadText,
 	loginFootprints,
 	type ProgramFootprints,
 	mcpCatalogueText,
@@ -50,6 +52,7 @@ import {
 	type UnservedMember,
 	type WorkloadPlanRefused
 } from "#compiler/plan/migration.ts"
+import { loadStem } from "#compiler/plan/migrate.ts"
 import { type ParsedWorkload, RoleReaders, type RoleReads } from "#compiler/plan/read.ts"
 import {
 	type DecodedSnapshot,
@@ -233,7 +236,22 @@ export interface ServedEntry {
 	readonly openapi: TextChunks
 	/** The login's MCP catalogue's text, of a login served through a door (login.ts LoginSurface), none of any other. */
 	readonly mcp: LoginFile
+	/**
+	 * The load file of each loaded member of the login (engine load/served.ts ServedLoad), by its stem `<login>.<member>`
+	 * (engine load/json.ts loadStem), each text as its chunks.
+	 */
+	readonly loads: ReadonlyArray<{ readonly stem: string; readonly text: TextChunks }>
 }
+
+/**
+ * Where a login's compile takes its loaded members' loads from: `installed`, the installation's compile of each
+ * (engine load/compile.ts InstalledLoad, Installation `loads`), which generate and check hold beside their draft's
+ * snapshot, every one of the login's projected into its load file (adapter/served/project.ts loadFilesOf); or
+ * `snapshot`, a compile from the snapshot alone, which holds no installation and writes no load file.
+ */
+export type LoadsFrom =
+	| { readonly kind: "installed"; readonly loads: ReadonlyArray<InstalledLoad> }
+	| { readonly kind: "snapshot" }
 
 /**
  * A file of a login generate writes (cli/files.ts loginFiles): its text, as its chunks; or none, where the login has
@@ -282,7 +300,10 @@ export const projectedFile = (compiled: CompiledServed): Effect.Effect<ServedFil
  * The served file a login's compile projects (`projectedFile`), with its canonical text, its OpenAPI document's and,
  * for a login served through an MCP door, its catalogue's.
  */
-export const servedEntryOf = Effect.fn("servedEntryOf")(function* (compiled: CompiledServed) {
+export const servedEntryOf = Effect.fn("servedEntryOf")(function* (
+	compiled: CompiledServed,
+	from: LoadsFrom
+) {
 	const file = yield* projectedFile(compiled)
 	const text = yield* Effect.mapError(fromEngine(servedText(file)), atLogin)
 	const openapi = yield* Effect.mapError(fromEngine(openApiText(file)), atLogin)
@@ -293,7 +314,20 @@ export const servedEntryOf = Effect.fn("servedEntryOf")(function* (compiled: Com
 			: yield* fromEngine(mcpCatalogueText(file, surface.mcp)).pipe(
 					Effect.mapBoth({ onSuccess: textFile, onFailure: atLogin })
 				)
-	return { login: compiled.login.name, text, openapi, mcp }
+	const served =
+		from.kind === "snapshot"
+			? []
+			: yield* loadFilesOf(compiled, file, from.loads).pipe(
+					Effect.fromResult,
+					Effect.mapError(projectionRefusal)
+				)
+	const loads = yield* Effect.forEach(served, (load) =>
+		Effect.mapBoth(fromEngine(loadText(load)), {
+			onFailure: atLogin,
+			onSuccess: (chunks) => ({ stem: loadStem(load.login, load.member), text: chunks })
+		})
+	)
+	return { login: compiled.login.name, text, openapi, mcp, loads }
 })
 
 /**
@@ -308,7 +342,8 @@ export const servedEntry = (
 	artifacts: RealityArtifacts<InstalledSource>,
 	changes: ReadonlyMap<string, ServableRole<InstalledSource>>,
 	reads: ReadonlyMap<string, RoleReads>,
-	footprints: ProgramFootprints
+	footprints: ProgramFootprints,
+	installed: ReadonlyArray<InstalledLoad>
 ): Effect.Effect<ServedEntry, ServedRefusal> =>
 	Effect.flatMap(
 		Effect.gen(function* () {
@@ -323,7 +358,7 @@ export const servedEntry = (
 				footprints
 			)
 		}),
-		servedEntryOf
+		(compiled) => servedEntryOf(compiled, { kind: "installed", loads: installed })
 	)
 
 /**
@@ -506,4 +541,6 @@ export const snapshotServedEntry = (
 	login: ServedInput,
 	snapshot: unknown
 ): Effect.Effect<ServedEntry, ServedRefusal> =>
-	Effect.flatMap(snapshotCompiled(login, snapshot, transactionClock), servedEntryOf)
+	Effect.flatMap(snapshotCompiled(login, snapshot, transactionClock), (compiled) =>
+		servedEntryOf(compiled, { kind: "snapshot" })
+	)

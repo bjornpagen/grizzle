@@ -395,8 +395,7 @@ export const unitSealed = (
 		Arr.map(Rec.toEntries(heading), ([field, type]) => ({ field, type })),
 		`the heading of unit ${name}`
 	),
-	sealed,
-	borrows: "keyed"
+	sealed
 })
 
 /** An unsealed unit over a heading of fields in order (`unitSealed`). */

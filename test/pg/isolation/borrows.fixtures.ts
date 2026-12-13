@@ -32,7 +32,8 @@ import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import { cast, lit, provedSelect, targetAs, types } from "#compiler/sql/build.ts"
 import { emitText, costChosen } from "#compiler/sql/emit.ts"
 import { NameSupply } from "#compiler/sql/naming.ts"
-import { type LockKey, lockId, lockKey } from "#compiler/write/borrow/lock.ts"
+import { transactionLocks } from "#compiler/write/borrow/function.ts"
+import { kindLockOf, type LockKey, lockId, lockKey } from "#compiler/write/borrow/lock.ts"
 import { type BorrowArm, borrowQuery, type LockTerms } from "#compiler/write/borrow/statement.ts"
 import { ownStatement } from "#compiler/write/insert/statement.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -557,7 +558,7 @@ const borrowSql = (race: BorrowRace, call: BorrowCall, installedSchema: string):
 		installedSchema,
 		Arr.map(call.borrows, armOf),
 		lockTerms(race),
-		{ kind: "plain" },
+		{ reserve: lit.int(transactionLocks, types.bigint) },
 		supply
 	)
 	return emitText(ast, supply.map(), costChosen).text
@@ -713,23 +714,35 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 				return done(wrongIds)
 			}
 			const calls = Arr.flatMap(race.calls, (call, i) => Arr.map(call.borrows, (b) => ({ i, b })))
-			/** Each lock's rank, its kind's, by its id. */
+			/** Each lock's rank, its kind's, by its id, and each kind's own lock's, by its own id (kindLockOf). */
 			const rankOfId = new Map(
-				Arr.map(calls, ({ b }, at) => [defined(ids[at], "an id"), rankOf(race, b.kind)] as const)
+				Arr.flatMap(calls, ({ b }, at) => {
+					const id = defined(ids[at], "an id")
+					return [
+						[id, rankOf(race, b.kind)],
+						[kindLockOf(id), rankOf(race, b.kind)]
+					] as const
+				})
 			)
 			/** The order a call takes its locks in: by their kinds' ranks, then their ids. */
 			const byRank = Order.combine(
 				Order.mapInput(Order.Number, (l: HeldLock) => defined(rankOfId.get(l.id), "a rank")),
 				byId
 			)
-			/** A call's locks in the order it takes them, each at the strongest mode its borrows name. */
+			/**
+			 * A call's locks in the order it takes them: each kind's own lock shared before its keys
+			 * (write/borrow/function.ts), every call of a race within its budget, then each key at the strongest mode its
+			 * borrows name.
+			 */
 			const locksOf = (i: number): ReadonlyArray<HeldLock> => {
 				const own = new Map<bigint, boolean>()
 				for (const [at, { i: of, b }] of calls.entries()) {
-					if (of === i) {
-						const id = defined(ids[at], "an id")
-						own.set(id, (own.get(id) ?? false) || b.exclusive)
+					if (of !== i) {
+						continue
 					}
+					const id = defined(ids[at], "an id")
+					own.set(id, (own.get(id) ?? false) || b.exclusive)
+					own.set(kindLockOf(id), false)
 				}
 				return Arr.sort(
 					Arr.map([...own], ([id, exclusive]) => ({ id, exclusive })),
@@ -821,7 +834,12 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 				model.set(i, shown)
 				const sharedHeld = (l: HeldLock) =>
 					Arr.some(others, (held) => Arr.some(held.granted, (h) => h.id === l.id && !h.exclusive))
-				if (Arr.some(expected.granted, (l) => !l.exclusive && sharedHeld(l))) {
+				if (
+					Arr.some(
+						expected.granted,
+						(l) => !l.exclusive && l.id !== kindLockOf(l.id) && sharedHeld(l)
+					)
+				) {
 					features.add("a shared borrow beside a shared holder")
 				}
 				const waited = expected.waiting
@@ -829,7 +847,12 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 					if (expected.granted.length > 0) {
 						features.add("a call waiting while it holds the locks below the one it waits on")
 					}
-					if (Arr.some(expected.granted, (l) => rankOfId.get(l.id) === rankOfId.get(waited.id))) {
+					if (
+						Arr.some(
+							expected.granted,
+							(l) => l.id !== kindLockOf(l.id) && rankOfId.get(l.id) === rankOfId.get(waited.id)
+						)
+					) {
 						features.add("a call waiting while it holds a lock of the kind it waits on")
 					}
 					if (waited.exclusive && sharedHeld(waited)) {

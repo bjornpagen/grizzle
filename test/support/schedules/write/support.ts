@@ -105,8 +105,8 @@ const writes = {
 	Zed: "write"
 } as const
 const statements = [
-	unit("Id", { id: int4 }, "keyed"),
-	unit("Room", { room: int4 }, "keyed"),
+	unit("Id", { id: int4 }),
+	unit("Room", { room: int4 }),
 	mutable(Item),
 	mutable(Note),
 	mutable(Code),
@@ -374,7 +374,7 @@ export const servedChanges = (
 			snapshotValue(o.rig.installed.snapshot, o.rig.installed.installation),
 			transactionClock
 		)
-		const entry = yield* servedEntryOf(compiled)
+		const entry = yield* servedEntryOf(compiled, { kind: "snapshot" })
 		const loaded = yield* Effect.fromResult(
 			loadServed(succeeded(servedFile(jsonOf(entry.text)), "the served file"), entry.login, {
 				kind: "stems"
