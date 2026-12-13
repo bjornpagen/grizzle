@@ -20,10 +20,16 @@ import { loadForm } from "#adapter/load/bind.ts"
 import type { ServedLoad } from "#compiler/plan/load.ts"
 import { lawPlans, modelRefusedOf, planGen, relationOfRead } from "#test/pg/load/plans.fixtures.ts"
 import { lineageAt, lineageTemplate } from "#test/pg/load/reference.fixtures.ts"
-import { headSizingOf, shelfAt, shelfTemplate } from "#test/pg/load/shelf.fixtures.ts"
+import {
+	headNeverAnalysed,
+	headPastCrossover,
+	headSizingOf,
+	shelfAt,
+	shelfTemplate
+} from "#test/pg/load/shelf.fixtures.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
-import { deletersOf, loadPlans } from "#test/support/load/explain.ts"
+import { deletersOf, loadPlans, type Store } from "#test/support/load/explain.ts"
 import { deleteTargetReadsOf, type Read, refusedReadsOf } from "#test/support/load/probes.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
 import { ownerSession, Substrate, type SubstrateCase } from "#test/support/substrate/substrate.ts"
@@ -41,6 +47,28 @@ const situations = [
 type Situation = (typeof situations)[number]
 
 const situationGen: Gen<Situation> = element(situations)
+
+/**
+ * The store each situation plans over (explain.ts Store), and why the law holds over it as it is, with advice absent, no
+ * size floor and no exemption. A deleter's DELETE WHERE CURRENT OF plans a Tid Scan at every size: a CurrentOfExpr
+ * gives the planner the TidPath alone (PostgreSQL 19, src/backend/optimizer/path/allpaths.c 839-848,
+ * set_plain_rel_pathlist; src/backend/optimizer/path/tidpath.c 508-533, create_tidscan_paths). Shelf's empty store is
+ * never analysed, its reltuples -1, which PostgreSQL plans as 10 pages (src/backend/access/table/tableam.c 771-774);
+ * its sized store holds twice ceil(10 * random_page_cost) pages, never analysed either. Neither lies in the residue
+ * band of an analysed relation under about 3 pages (docs/limits.md), and no situation of this law draws from it, so a
+ * Seq Scan of a deleter's cursor probe over either is this construction's red, not PostgreSQL's costing. Each store
+ * asserts its premises in the planning transaction (shelf.fixtures.ts headNeverAnalysed, headPastCrossover), so a plan
+ * is never judged over a store its premise does not hold of.
+ */
+const storeOf = (situation: Situation, installed: Installed): Store =>
+	situation === "Shelf's load file over Head sized past the crossover"
+		? {
+				sizing: [headSizingOf(installed)],
+				premises: [headNeverAnalysed(installed), headPastCrossover(installed)]
+			}
+		: situation === "Shelf's load file over an empty store"
+			? { sizing: [], premises: [headNeverAnalysed(installed)] }
+			: { sizing: [], premises: [] }
 
 /** Whether a situation's load file is Shelf's. */
 const shelved = (situation: Situation): boolean =>
@@ -71,9 +99,7 @@ const probedIn = (situation: Situation, side: SubstrateCase<Installed>) =>
 			const plans = yield* loadPlans(
 				explainer,
 				loadForm(load, new Set()).form,
-				situation === "Shelf's load file over Head sized past the crossover"
-					? [headSizingOf(side.value)]
-					: [],
+				storeOf(situation, side.value),
 				deletersOf(side.value.installation)
 			)
 			return {

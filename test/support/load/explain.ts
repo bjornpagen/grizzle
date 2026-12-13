@@ -5,11 +5,10 @@
  * EXPLAIN (GENERIC_PLAN, FORMAT JSON) of each guard, its parameters bound NULL on the extended protocol (a generic plan
  * reads none of them), its json answer parsed by the driver,, stratum, refill and check, the cut and the truncate: each
  * statement's parameters left unbound, as a generic plan leaves them. A load whose installation pins no advice
- * (ServedLoad `advise` absent) plans them so; the caller asserts its law over each tree. `sizing`, the owner's statements
- * that fill the store to the size a case plans at (none for an empty store), runs first in the planning transaction,
- * rolled back with it.
+ * (ServedLoad `advise` absent) plans them so; the caller asserts its law over each tree. `store` states the store a case
+ * plans over (Store), made and held first in the planning transaction, rolled back with it.
  */
-import { defined } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -75,6 +74,22 @@ const nameCharacter = (ch: string): boolean =>
  */
 const commandsOf = (text: string): ReadonlyArray<string> => Str.split(text, ";\n")
 
+/** A fact of a store a law's plans rest on: its name, and the query answering whether it holds (one boolean). */
+export interface Premise {
+	readonly name: string
+	readonly sql: string
+}
+
+/**
+ * The store a case plans over: `sizing`, the owner's statements that fill it to the size the case plans at (none for an
+ * empty store), and `premises`, the facts of it the case's law rests on (Premise), each asserted
+ * after the sizing, so a plan is judged only over the store its law was stated for.
+ */
+export interface Store {
+	readonly sizing: ReadonlyArray<string>
+	readonly premises: ReadonlyArray<Premise>
+}
+
 /** The generic plan of `sql` on `session`, its parameters bound NULL on the extended protocol (`parameters` of them). */
 const explained = (
 	session: RawSession,
@@ -99,7 +114,7 @@ const explained = (
 export const loadPlans = (
 	session: RawSession,
 	form: ServedLoadForm,
-	sizing: ReadonlyArray<string>,
+	store: Store,
 	deleters: ReadonlyArray<Deleter>
 ): Effect.Effect<ReadonlyArray<LoadPlan>, SqlError> =>
 	Effect.gen(function* () {
@@ -116,8 +131,12 @@ export const loadPlans = (
 		}
 		yield* Effect.orDie(session.commit)
 		yield* session.begin
-		for (const statement of sizing) {
+		for (const statement of store.sizing) {
 			yield* session.query(statement, [])
+		}
+		for (const premise of store.premises) {
+			const held = yield* session.values(premise.sql, [])
+			assert.ok(held[0]?.[0] === true, `the plans' premise: ${premise.name}`)
 		}
 		for (const carrier of Arr.dedupe(
 			Arr.flatMap(statements, (statement) => carriersOf(statement.text.sql))

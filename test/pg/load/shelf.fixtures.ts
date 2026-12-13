@@ -67,6 +67,7 @@ import { longestBody, shelvedBooks } from "#test/pg/load/shelf.documents.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { migratedOnceTemplate } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
+import type { Premise } from "#test/support/load/explain.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 
 const Book = relation("Book", { book: int4, ordinal: int4 }, ["book"])
@@ -250,11 +251,18 @@ export const shelvingOf = (installed: Installed): string => {
 }
 
 /**
- * The owner's statement that grows Head's store past PostgreSQL's crossover with advice absent, where a DELETE of its
- * rows by a join would read it whole (~10 * random_page_cost pages, L2's ruling, 13 Dec; item 206): rows of negative
- * books, which no document names, each its own head, added one at a time until the store holds twice that many pages, as its server measures pages
- * (block_size) and prices a random one (random_page_cost). Run in the planning transaction and rolled back with it, so a
- * plan of the load file meets a store of a real installation's size, never analysed, its pages its estimate.
+ * Twice PostgreSQL's crossover with advice absent, in bytes of its relation's file: the pages past which a DELETE of a
+ * stored relation's rows by a join would read it whole (~10 * random_page_cost pages, L2's ruling, 13 Dec; item 206),
+ * as its server measures pages (block_size) and prices a random one (random_page_cost).
+ */
+const pastCrossover =
+	"2 * pg_catalog.ceil(10 * pg_catalog.current_setting('random_page_cost')::float8) * pg_catalog.current_setting('block_size')::int8"
+
+/**
+ * The owner's statement that grows Head's store past the crossover (pastCrossover): rows of negative books, which no
+ * document names, each its own head, added one at a time until its file holds that many bytes. Run in the planning
+ * transaction and rolled back with it, so a plan of the load file meets a store of a real installation's size, never
+ * analysed, its pages its file's.
  */
 export const headSizingOf = (installed: Installed): string => {
 	const names = namesOf(installed)
@@ -265,5 +273,28 @@ export const headSizingOf = (installed: Installed): string => {
 		names.column(s.Head, "n"),
 		names.column(s.Head, "ordinal")
 	]
-	return `DO $sizing$ DECLARE b int4 := 0; BEGIN WHILE pg_catalog.pg_relation_size('${head}'::pg_catalog.regclass) < 2 * pg_catalog.ceil(10 * pg_catalog.current_setting('random_page_cost')::float8) * pg_catalog.current_setting('block_size')::int8 LOOP b := b - 1; INSERT INTO ${head} (${book}, ${n}, ${ordinal}) VALUES (b, 0, b); END LOOP; END $sizing$`
+	return `DO $sizing$ DECLARE b int4 := 0; BEGIN WHILE pg_catalog.pg_relation_size('${head}'::pg_catalog.regclass) < ${pastCrossover} LOOP b := b - 1; INSERT INTO ${head} (${book}, ${n}, ${ordinal}) VALUES (b, 0, b); END LOOP; END $sizing$`
+}
+
+/**
+ * Head's store never analysed: its pg_class.reltuples below zero, which PostgreSQL reads as never vacuumed and so plans
+ * a store of fewer than 10 pages as 10 (PostgreSQL 19, src/backend/access/table/tableam.c 771-774,
+ * table_block_relation_estimate_size), outside the residue band of an analysed relation under about 3 pages
+ * (docs/limits.md).
+ */
+export const headNeverAnalysed = (installed: Installed): Premise => {
+	const head = namesOf(installed).table(shelfAt(installed.declared).Head)
+	return {
+		name: "Head's store is never analysed (reltuples < 0), so PostgreSQL plans it as at least 10 pages",
+		sql: `SELECT c.reltuples < 0 FROM pg_catalog.pg_class AS c WHERE c.oid = '${head}'::pg_catalog.regclass`
+	}
+}
+
+/** Head's store past the crossover (pastCrossover), its file's size, which a never-analysed store is planned by. */
+export const headPastCrossover = (installed: Installed): Premise => {
+	const head = namesOf(installed).table(shelfAt(installed.declared).Head)
+	return {
+		name: "Head's store holds twice ceil(10 * random_page_cost) pages",
+		sql: `SELECT pg_catalog.pg_relation_size('${head}'::pg_catalog.regclass) >= ${pastCrossover}`
+	}
 }
