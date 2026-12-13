@@ -22,7 +22,7 @@ import type { ApplyError } from "#adapter/errors/execution.ts"
 import { apply } from "#adapter/load/run.ts"
 import { Db } from "#adapter/public/db.ts"
 import type { CallError } from "#compiler/live/index.ts"
-import type { ServedLoad } from "#compiler/plan/load.ts"
+import type { Variants } from "#compiler/served/variants.ts"
 import { documentOf, type Lineage, type LineageFault } from "#test/pg/load/reference.documents.ts"
 import { lineageFacts, textOfLineage } from "#test/pg/load/reference.facts.ts"
 import { lineageAt, lineageTemplate } from "#test/pg/load/reference.fixtures.ts"
@@ -30,6 +30,7 @@ import { isRefusal } from "#test/support/calls.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
+import { strataTexts } from "#test/support/load/apply-texts.ts"
 import { loginLoad } from "#test/support/load/open.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
@@ -44,9 +45,7 @@ type Attributed =
 	| "both, the note's CHECK met first"
 
 /** Each compiled form of a load, every variant of it. */
-const formsOf = (
-	variants: ServedLoad["variants"]
-): ReadonlyArray<Extract<ServedLoad["variants"], { readonly kind: "change" }>["change"]> =>
+const formsOf = <C>(variants: Variants<C>): ReadonlyArray<C> =>
 	variants.kind === "change"
 		? [variants.change]
 		: [...formsOf(variants.holding), ...formsOf(variants.lacking)]
@@ -95,14 +94,13 @@ export const aLoadStoresAChildWhoseParentItsOwnStatementInserts = property.exhau
 						const load = Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))
 						const parent = `INSERT INTO ${names.table(at.Parent)}`
 						const child = `INSERT INTO ${names.table(at.Child)}`
-						const merged = Arr.some(formsOf(load.variants), (form) =>
-							Arr.some(form.strata, (stratum) =>
-								Arr.some(
-									stratum,
-									(statement) =>
-										Str.includes(parent)(statement.text.sql) &&
-										Str.includes(child)(statement.text.sql)
-								)
+						const compiled = Option.getOrThrow(
+							Arr.findFirst(installed.installation.loads, (l) => l.member === "load")
+						)
+						const merged = Arr.some(formsOf(compiled.variants), (form) =>
+							Arr.some(
+								strataTexts(form),
+								(statement) => Str.includes(parent)(statement) && Str.includes(child)(statement)
 							)
 						)
 						assert.ok(merged, "the load's flight writes a parent and its child in one statement")
@@ -245,7 +243,6 @@ export const aRefusedDocumentNamesTheLawItsOwnCallRaises = property.exhaust(fini
 				const outcome = yield* Effect.flatMap(bulk, (side) =>
 					Effect.provideService(
 						Effect.gen(function* () {
-							const s = yield* Substrate
 							const at = lineageAt(side.value.declared)
 							const loads = yield* servedLoadsOf(side.value, at.login, at.login.workload)
 							const load = Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))

@@ -15,7 +15,7 @@ import { conversionOf } from "#compiler/core/identity.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { Variants } from "#compiler/served/variants.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
-import { printObjectName } from "#compiler/sql/print.ts"
+import { printObjectName, printStatement } from "#compiler/sql/print.ts"
 import { deletersOf } from "#test/support/load/explain.ts"
 
 /** A derived relation a fixture claims its installation keeps live, and exactly why (core/causes.ts LiveReason). */
@@ -61,8 +61,8 @@ export const claimBreaksOf = (
 		const printed = printObjectName(table)
 		const refilled = (load: Installation["loads"][number]): boolean =>
 			Arr.every(formsOf(load.variants), (form) =>
-				Arr.some(form.refills, (refill) =>
-					Arr.some(refill.statements, (statement) => Str.includes(printed)(statement.text))
+				Arr.some(form.apply.refills, (refill) =>
+					Arr.some(refill.statements, (statement) => Str.includes(printed)(printStatement(statement)))
 				)
 			)
 		return [

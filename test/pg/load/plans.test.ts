@@ -1,8 +1,8 @@
 /**
  * A load's statements read its session tables whole, never once a row of something else: over the generic plan of every
- * guard, stratum, refill and check of a load file (test/support/load/explain.ts loadPlans, its session tables made empty
- * and never analysed as a load's session first plans them, no plan advice, as an installation of a provider without
- * pg_plan_advice runs it), no session table's scan is a probe (test/support/load/probes.ts): on a Nested Loop's inner
+ * statement of a load's installed apply and of each routine it calls (test/support/load/explain.ts loadPlans, its session
+ * tables made empty and never analysed by its open, as a load's session first plans them, each statement planned with no
+ * advice, as an installation of a provider without pg_plan_advice runs it, and under its routine's own), no session table's scan is a probe (test/support/load/probes.ts): on a Nested Loop's inner
  * side, under a SubPlan, or taking a parameter of a row outside it, except under a Hash Join's inner Hash that takes
  * none, built once and kept across rescans. A probe is a document's row reading the apply's set, its cost the set's size
  * again for every row: the O(n²) a set-wise load exists to remove. Held over each load program of the bulk load's test
@@ -123,9 +123,7 @@ const loadOf = (situation: Situation, installed: Installed) =>
 			? shelfAt(installed.declared).login
 			: lineageAt(installed.declared).login
 		const loads = yield* servedLoadsOf(installed, login, login.workload)
-		const served = Option.getOrThrow(Arr.head(loads))
-		const load: ServedLoad = { ...served, advise: { kind: "absent" } }
-		return load
+		return Option.getOrThrow(Arr.head(loads))
 	})
 
 /**
@@ -315,7 +313,7 @@ export const aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow = property
 						const { installed, login } = yield* drawnLoadInstall(schema, ordinarySession)
 						const loads = yield* servedLoadsOf(installed, login, login.workload)
 						const served = Option.getOrThrow(Arr.head(loads))
-						return yield* lawOver({ ...served, advise: { kind: "absent" } }, installed, {
+						return yield* lawOver(served, installed, {
 							sizing: [],
 							premises: [],
 							seeks: "unjudged"
