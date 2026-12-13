@@ -12,3 +12,5 @@ depends = grizzle-core
         , grizzle-lower
 opts = "--total"
 sourcedir = "src"
+modules = Den.Flow
+        , Den.Check
