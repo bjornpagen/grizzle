@@ -59,7 +59,9 @@ record StatementSpelling where
   constructor MkStatementSpelling
   stmtColumn : Nat -> Nat -> SqlExpr NotNull
   stmtParam : String -> ScalarTy -> SqlExpr NotNull
-  stmtClaim : String -> String -> ScalarTy -> SqlExpr NotNull
+  ||| A claim by its claims declaration's and field's names, as the statement reads it (Outcome: the accessor's
+  ||| spelling checks the names as Grizzle.Name's, and reports a name it cannot spell).
+  stmtClaim : String -> String -> ScalarTy -> Outcome (SqlExpr NotNull)
   stmtTransactionTime : SqlExpr NotNull
 
 ||| How a term is spelled: the installation's catalogue half and the statement's half.
@@ -180,7 +182,7 @@ mutual
   exprSql : SqlRender -> Expr ctx tp -> Outcome (SqlExpr NotNull)
   exprSql r (ECol row c) = Done (renderColumn r (rowPos row) (colPos c))
   exprSql r (EParam n t) = Done (stmtParam (statement r) n t)
-  exprSql r (EClaim c f t) = Done (stmtClaim (statement r) c f t)
+  exprSql r (EClaim c f t) = stmtClaim (statement r) c f t
   exprSql r (ELit t v) = sqlLit (sqlNames (catalogue r)) t v
   exprSql r ETransactionTime = Done (stmtTransactionTime (statement r))
   exprSql r (EApply f as) = andThen (argsSql r as) (\xs => case listVect (fnArity f) xs of

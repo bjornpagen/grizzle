@@ -18,6 +18,8 @@ import Grizzle.Logical.Sql
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Scalar.Sql
+import Grizzle.Base.Bytes
+import Grizzle.Encoding.Sha256
 
 %default total
 
@@ -1654,3 +1656,142 @@ baseRender cat names sums =
                     Missing => ""
           ordered = concatMap (argNamed named) (argOrder f) in
       EFnCall (Installed (MkQualIdent (ident schemas layer) (ident fnIdents f))) ordered
+
+------------------------------------------------------------------------------------------------------------------------
+-- A program's digest
+------------------------------------------------------------------------------------------------------------------------
+
+-- Every part of a program's canonical key is a self-delimiting token (its length first) or a fixed tag, so the key
+-- is a prefix code: two programs have one key exactly when they are one IR.
+tk : String -> String
+tk s = show (length s) ++ ":" ++ s
+
+nk : Nat -> String
+nk n = show n ++ ";"
+
+headingKey : Heading -> String
+headingKey h = fastConcat (tk (qualNameKey (relation h)) :: nk (length (attributes h))
+  :: concatMap (\a => [tk (attributeName a), tk (scalarTyKey (attributeTy a))]) (attributes h))
+
+atomKey : Atom renv cenv h -> List String
+atomKey (AtomRel (MkRelRef q hd _)) = ["R", tk (qualNameKey q), tk (headingKey hd)]
+atomKey (AtomLet hd ix) = ["L", nk (letPos ix), tk (headingKey hd)]
+atomKey (AtomRows p hd) = ["W", tk p, tk (headingKey hd)]
+atomKey (AtomValues hd rows) = "V" :: tk (headingKey hd) :: nk (length rows) :: map (tk . literalsKey . litRowLiterals) rows
+atomKey (AtomCall fn hd args) = ["C", tk fn, tk (headingKey hd), tk (namedArgsKey args)]
+
+atomsKey : Atoms renv cenv out -> List String
+atomsKey AtomsNil = ["."]
+atomsKey (AtomsSnoc rest a) = "," :: atomKey a ++ atomsKey rest
+
+anyKey : AnyExpr ctx -> String
+anyKey (MkAnyExpr t e) = tk (scalarTyKey t) ++ tk (exprKey e)
+
+aggTag : AggFn -> String
+aggTag AggCount = "c"
+aggTag AggSum = "s"
+aggTag AggMean = "m"
+aggTag AggMin = "<"
+aggTag AggMax = ">"
+
+groupingKey : Grouping ctx fs -> List String
+groupingKey GroupNil = ["."]
+groupingKey (GroupKey e rest) = "k" :: tk (exprKey e) :: groupingKey rest
+groupingKey (GroupAgg fn a rest) = "a" :: aggTag fn :: anyKey a :: groupingKey rest
+
+dirTag : Logical.Rel.Direction -> String
+dirTag Asc = "+"
+dirTag Desc = "-"
+
+orderKey : OrderBy ctx -> List String
+orderKey (MkOrderBy k ks) = nk (S (length ks)) :: concatMap (\(MkOrderKey a d) => [anyKey a, dirTag d]) (k :: ks)
+
+limitKey : Limit cenv -> List String
+limitKey Unlimited = ["u"]
+limitKey (LimitTo e) = ["t", tk (exprKey e)]
+
+mutual
+  relKey : Rel renv cenv h -> List String
+  relKey (Join hd atoms sel p sb _) =
+    "J" :: tk (headingKey hd) :: atomsKey atoms ++ nk (length sel) :: map (tk . exprKey) sel
+    ++ [tk (projKey p), case sb of { SetHead => "s"; BagHead => "b" }]
+  relKey (GroupBy hd input g _) = "G" :: tk (headingKey hd) :: relKey input ++ groupingKey g
+  relKey (OrderLimit md input o lim _) =
+    "O" :: (case md of { ExactOrder => "e"; NearestFirst => "n" }) :: relKey input ++ orderKey o ++ limitKey lim
+  relKey (FacetUnion a b rest _) = "U" :: nk (length rest) :: relKey a ++ relKey b ++ relsKey rest
+  relKey (Fix base arm _) = "F" :: relKey base ++ relKey arm
+  relKey (Let bound body _) = "T" :: relKey bound ++ relKey body
+  relKey (DJoin _ left right out _) = "D" :: doutKey out ++ relKey left ++ relKey right
+
+  relsKey : List (Rel renv cenv h) -> List String
+  relsKey [] = []
+  relsKey (r :: rs) = relKey r ++ relsKey rs
+
+  doutKey : DOut k cenv l r h -> List String
+  doutKey SemiOut = ["s"]
+  doutKey AntiOut = ["a"]
+  doutKey (InnerOut hd p) = ["i", tk (headingKey hd), tk (projKey p)]
+  doutKey (OneOut hd p) = ["o", tk (headingKey hd), tk (projKey p)]
+
+resultOrderKey : ResultOrder -> List String
+resultOrderKey ByResultKey = ["k"]
+resultOrderKey (ByColumns cs) = "c" :: nk (length cs) :: concatMap (\(p, d) => [nk p, dirTag d]) cs
+
+mutual
+  planKey : NestedPlan renv cenv t -> List String
+  planKey (MkNestedPlan root o kids) = "P" :: relKey root ++ resultOrderKey o ++ kidsKey kids
+
+  kidsKey : Children renv ctx cs -> List String
+  kidsKey NoChildren = ["."]
+  kidsKey (Child n c p ks) = "," :: tk n :: (case c of { One => "1"; Many => "*" }) :: planKey p ++ kidsKey ks
+
+paramKey : ParamSpec -> List String
+paramKey (ScalarParam n t) = ["s", tk n, tk (scalarTyKey t)]
+paramKey (RowsParam n h) = ["r", tk n, tk (headingKey h)]
+
+pageKey : PageSpec -> List String
+pageKey Unpaged = ["u"]
+pageKey (Paged cs f) = "p" :: tk (pageFormText f) :: resultOrderKey (ByColumns cs)
+
+assignmentKey : Assignment ctx fs -> List String
+assignmentKey AssignNil = ["."]
+assignmentKey (AssignFrom e rest) = "f" :: tk (exprKey e) :: assignmentKey rest
+assignmentKey (AssignFilled rest) = "d" :: assignmentKey rest
+assignmentKey (AssignKept rest) = "k" :: assignmentKey rest
+
+opKey : Logical.Write.ChangeOp -> String
+opKey (InsertOp RefuseConflict) = "i"
+opKey (InsertOp FirstWriterWins) = "f"
+opKey PutOp = "p"
+opKey UpdateOp = "u"
+opKey DeleteOp = "d"
+
+changeKey : Change -> List String
+changeKey (MkChange op th tref ih input gs asg) =
+  opKey op :: tk (qualNameKey (relRefName tref)) :: tk (headingKey th) :: tk (headingKey ih) :: relKey input
+  ++ nk (length gs) :: concatMap (\(MkRowPred c ph b) => tk (headingKey c) :: tk (headingKey ph) :: relKey b) gs
+  ++ assignmentKey asg
+
+pathKey : DeclPath -> String
+pathKey (MkDeclPath k q) = nk (cast (declKindIndex k)) ++ tk (qualNameKey q)
+
+readKey : String -> ReadIR -> List String
+readKey tag (MkReadIR p _ card ps _ plan pg) =
+  tag :: pathKey p :: (case card of { One => "1"; Many => "*" }) :: nk (length ps) :: concatMap paramKey ps
+  ++ planKey plan ++ pageKey pg
+
+||| A program's canonical key: its path and its whole IR, a prefix code (equal keys, equal programs).
+export
+programKey : LogicalProgram -> String
+programKey (ReadLogical r) = fastConcat (readKey "r" r)
+programKey (WatchLogical (MkWatchIR r)) = fastConcat (readKey "w" r)
+programKey (WriteLogical (MkWriteIR p _ md ps strata rbs)) = fastConcat
+  ("u" :: pathKey p :: (case md of { CallMode => "c"; LoadMode => "l" }) :: nk (length ps) :: concatMap paramKey ps
+   ++ nk (length strata) :: concatMap (\st => nk (length (stratumChanges st)) :: concatMap changeKey (stratumChanges st)) strata
+   ++ nk (length rbs) :: concatMap (\(MkReadBack n _ plan) => tk n :: planKey plan) rbs)
+
+||| A program's digest: the domain-separated SHA-256 of its canonical key. The access proofs and the lowered
+||| program are indexed by it (taken after optimization, so it names the IR that runs).
+export
+programDigest : LogicalProgram -> Digest
+programDigest p = sha256Domain (digestDomain "grizzle.program.v1" Refl) (bytesFromUtf8 (programKey p))
