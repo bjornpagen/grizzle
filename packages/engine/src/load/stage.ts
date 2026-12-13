@@ -1004,13 +1004,20 @@ const withWitnesses = (
  * (`sameKey`), or a row at a key the store holds otherwise (`conflict`), by the rank literal every arm leads with.
  */
 const keyArm = (arm: OperandSelect): boolean => {
+	const rank = armRank(arm)
+	return rank === refusalRank.sameKey || rank === refusalRank.conflict
+}
+
+/**
+ * The rank the refusal site's arm `arm` leads with (write/refusal.ts refusalRank), none where it states none. An arm of
+ * rank `unique`, a row meeting another unique of its relation than the key, is never recorded: a load's insert admits,
+ * at each such unique, only the least document's row and none the store holds (`admitted`), and the stands check
+ * refuses each row that did not land for its own document, where the arm, crediting the least document whose staged
+ * row states its witness, would name another.
+ */
+const armRank = (arm: OperandSelect): number | "none" => {
 	const rank = arm.body.kind === "core" ? arm.body.targets[0].expr : undefined
-	return (
-		rank?.kind === "literal" &&
-		rank.value.kind === "int" &&
-		(rank.value.value === BigInt(refusalRank.sameKey) ||
-			rank.value.value === BigInt(refusalRank.conflict))
-	)
+	return rank?.kind === "literal" && rank.value.kind === "int" ? Number(rank.value.value) : "none"
 }
 
 /** The prefix of the outputs creditedRows adds to a site's arm, the columns its rows are read from. */
@@ -1413,6 +1420,9 @@ export const loadStatement = (
 				)
 			}
 			const credited = creditedRows(lineage, armRows, detail, c.name)
+			if (armRank(armRows) === refusalRank.unique) {
+				return []
+			}
 			if (keyArm(armRows) && !keyRecorded(c.name, credited.credits)) {
 				return []
 			}
