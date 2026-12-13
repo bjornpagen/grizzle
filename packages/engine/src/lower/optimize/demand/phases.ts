@@ -1,4 +1,5 @@
 import { closedPass } from "#compiler/lower/optimize/closed/index.ts"
+import { distinctPrefixPass } from "#compiler/lower/optimize/dedup/prefix.ts"
 import { type FramePass, sequence } from "#compiler/lower/optimize/demand/frame.ts"
 import { eliminatePass } from "#compiler/lower/optimize/eliminate/index.ts"
 import { existencePass, loneFactorPass } from "#compiler/lower/optimize/existence/index.ts"
@@ -36,6 +37,7 @@ export const semanticSimplification: FramePass = sequence("simplify", semanticSi
 /** The passes of the "relational rewrites", in order. */
 export const relationalRewritePasses: ReadonlyArray<FramePass> = [
 	prunePass,
+	distinctPrefixPass,
 	eliminatePass,
 	closedPass,
 	existencePass,

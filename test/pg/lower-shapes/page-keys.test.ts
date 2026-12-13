@@ -193,6 +193,12 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 	],
 	kills: [
 		{
+			file: "packages/engine/src/lower/optimize/dedup/prefix.ts",
+			original: "\tif (prefixVars.every((v) => determined.has(v.name))) {\n",
+			replacement: "\tif (prefixVars.length < 0) {\n",
+			why: "A region whose only repeats are its operator guard's is split into a grouping of its prefix and its keyed tails: the coach dashboard's joined window, its region the driver's, reads a grouping no driver recognizes and stands as it is, every assignment's status and test read for a window of six."
+		},
+		{
 			file: "packages/engine/src/lower/shapes/page/driver.ts",
 			original: "\t\t[...fixed, ...ends].flatMap(({ column, sides }) =>\n",
 			replacement: "\t\t[].flatMap(({ column, sides }) =>\n",

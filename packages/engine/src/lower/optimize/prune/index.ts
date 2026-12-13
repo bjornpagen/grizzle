@@ -25,7 +25,7 @@ const pruneRule = "prune.heading"
  * The cells pruning leaves as they are: every root (it delivers its heading), every cell on a recursive step, and every
  * cell a step reads (the recursion owns its feedback region). By label, which the demand analysis's nodes share.
  */
-const prunePinned = (cx: RewriteCx): ReadonlySet<NodeId> => {
+export const prunePinned = (cx: RewriteCx): ReadonlySet<NodeId> => {
 	const ed = cx.editor
 	const readers = cx.cells.readers
 	const pinned = new Set<NodeId>()

@@ -2557,6 +2557,43 @@ export const keyedOrder = (
 }
 
 /**
+ * The unions and folds that drive a semi-join (cte-policy semiJoinDriven), through the projections, filters and
+ * regions of one occurrence that read them as they stand (cte-policy renamedSource): the semi-join reads its left side
+ * at their rows' values, so each is read where it stands, once; computed at the key set of its readers' values it would
+ * be computed at its left side's values, every row of the left side read first.
+ */
+const drivers = (nodes: ReadonlyArray<RelNode>): ReadonlySet<RelNode> => {
+	const driving = new Set<RelNode>()
+	const under = (n: RelNode): void => {
+		switch (n.kind) {
+			case "Union":
+			case "Group":
+				driving.add(n)
+				return
+			case "ProjectSet":
+			case "Filter":
+				under(n.input)
+				return
+			case "MatchRegion": {
+				const one = renamedSource(n)
+				if (one !== undefined) {
+					under(one.occurrence.source)
+				}
+				return
+			}
+			default:
+				return
+		}
+	}
+	for (const node of nodes) {
+		if (node.kind === "SemiJoin" && semiJoinDriven(node) !== undefined) {
+			under(node.right)
+		}
+	}
+	return driving
+}
+
+/**
  * The key sets a statement computes its nodes at (KeyAnalysis over the statement's own `nodes`, each of `roots` at the
  * key set it is given): each sub-query it computes once (`once`, its copies, a CTE or a part) at its copies' key set,
  * and each union or fold it lowers in place, uncorrelated, at its own, where its reads key it at a column the
@@ -2645,11 +2682,13 @@ export const keyPlan = (statement: {
 		reads.set(node, (reads.get(node) ?? 0) + 1)
 	}
 	const atRows = readPerRow(statement.nodes, (node) => reads.get(node) ?? 0)
+	const driving = drivers(statement.nodes)
 	const inPlace = statement.nodes.filter(
 		(node) =>
 			!computedOnce.has(node) &&
 			!statement.roots.has(node) &&
 			!atRows(node) &&
+			!driving.has(node) &&
 			(node.kind === "Union" || node.kind === "Group") &&
 			outerOf(node).length === 0
 	)

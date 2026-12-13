@@ -2200,7 +2200,8 @@ export const readsStored = (node: RelNode): boolean =>
  * and the first step's of its chain at those values (chainSteps, fixedVariables), where a stored relation or a source
  * keyPrefixBound proves leads it; a filter's over a region, the first step's of the region's chain at the columns its
  * conjuncts hold at values too (valueEqualities), as a region's own constants; a union's, the loosest of its arms', each
- * arm's rows that bound; through a node that keeps its input's rows, its input's; undefined where no value bounds them.
+ * arm's rows that bound; through a node that keeps its input's rows, its input's, and through a grouping, its input's,
+ * whose rows are its input's grouped, never more of them; undefined where no value bounds them.
  */
 const leadOf = (node: RelNode): Rank | undefined => {
 	if (leadRanks.has(node)) {
@@ -2245,6 +2246,7 @@ const leadOfNode = (node: RelNode): Rank | undefined => {
 		}
 		case "ProjectSet":
 		case "Step":
+		case "Group":
 			return leadOf(node.input)
 		case "SemiJoin":
 			return (
@@ -2262,7 +2264,6 @@ const leadOfNode = (node: RelNode): Rank | undefined => {
 		case "Call":
 		case "Difference":
 		case "Forbid":
-		case "Group":
 		case "Intersect":
 		case "OrderedResult":
 		case "OrderedSetAggregate":
