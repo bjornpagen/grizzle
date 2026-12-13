@@ -309,7 +309,7 @@ export const itemsLive = Object.freeze({
 	roles: Object.freeze(["author"]),
 	snapshot: Object.freeze({
 		statement: Object.freeze({
-			name: "s_utwbwrlso2znbygixgox4y62ezzy2wcqf7sfgpb4fhbun5ttqlqa",
+			name: "s_izjelxo7mxdes4vl6f22eigevcafjjcd6zo2nw4ja7plnb2wxy2q",
 			text: 'SELECT g_0."id", g_0."title" FROM "qti"."Item" AS g_0 ORDER BY g_0."id"',
 			advice: "",
 			params: [],
