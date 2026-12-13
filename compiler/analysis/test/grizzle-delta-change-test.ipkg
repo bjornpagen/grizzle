@@ -1,0 +1,11 @@
+package grizzle-delta-change-test
+
+-- The incremental equation of Analysis.Delta, by exhaustive finite search (lane C-DELTA): each block's delta terms against
+-- the exact change over every pair of states of two keyed binary relations on {0, 1}, with negative controls.
+-- `idris2 --build grizzle-delta-change-test.ipkg && build/exec/grizzle-delta-change-test`.
+depends = grizzle-core, grizzle-ir, grizzle-analysis
+opts = "--total"
+sourcedir = "src"
+main = DeltaChangeTest
+executable = grizzle-delta-change-test
+modules = DeltaChangeTest

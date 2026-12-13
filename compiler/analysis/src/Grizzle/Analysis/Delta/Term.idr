@@ -159,8 +159,8 @@ public export
 data CarrierRule : Type where
   ||| A group (count, an exact sum, a mean of exact values as sum and count): add the delta's weights.
   GroupLinear : CarrierRule
-  ||| An inexact sum or mean (float, unrefined numeric) on input that may lose rows: subtraction does not undo an
-  ||| addition, so the affected group's value is computed again from its input, sought by the group.
+  ||| An inexact sum or mean (float, unrefined numeric): addition depends on its order and subtraction does not undo
+  ||| it, so the affected group's value is computed again from its input, sought by the group.
   RecomputeGroupValue : CarrierRule
   ||| Least or greatest on inserted-only input, a monoid: combine forward.
   MonoidForward : CarrierRule

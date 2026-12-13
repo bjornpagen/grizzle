@@ -105,10 +105,10 @@ nonLinear : NodeId -> Polarity -> Walk -> List NodeRule -> List Gap -> Walk
 nonLinear n p input rule gaps =
   MkWalk [(n, p)] (position n p) (inputBlock n input) (input.rules ++ rule) (input.gaps ++ gaps)
 
-||| A sum's rule: adding is exact on inserted-only input whatever the type; with deletions only an exact sum subtracts.
+||| A sum's rule: an exact sum adds and subtracts its delta; an inexact one (float addition depends on its order, so even
+||| adding inserted rows to a stored sum need not equal summing the group again) recomputes its group.
 additive : Polarity -> Exactness -> CarrierRule
 additive _ Exact = GroupLinear
-additive Inserted Inexact = GroupLinear
 additive _ Inexact = RecomputeGroupValue
 
 carrierRule : Polarity -> Carrier -> CarrierRule
