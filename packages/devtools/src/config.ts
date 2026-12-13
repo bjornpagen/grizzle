@@ -1,11 +1,12 @@
 import { Array as Arr, Record, Schema } from "effect"
 import { WebOptions } from "#style/options.ts"
-import type { BannedPackages, Exceptions } from "#workspace/rules.ts"
+import type { AssertionModules, BannedPackages, Exceptions } from "#workspace/rules.ts"
 
 /**
  * A repository's toolchain: the one value its root `toolchain.config.ts` exports by default, typed here and decoded by
  * every tool that reads it. It holds the repository's own decisions: what it rejects, where a workspace gate rule does
- * not run, which packages use no Effect, and which packs it runs beside the core. Everything else is the shared
+ * not run, which packages use no Effect, which packs it runs beside the core, and which file of a package may write a
+ * type assertion. Everything else is the shared
  * standard: the lint rules' names and exceptions are the repository's oxlint.config.ts's, and a Tailwind app's style
  * names the web pack's.
  */
@@ -62,6 +63,11 @@ export type Toolchain = Readonly<{
 	/** The packages the repository bans beside the standard's, which no manifest, catalog or lockfile importer of it
 	 * may name (the workspace gate's banned-packages) and no file may import, the package or a subpath of it. */
 	bannedPackages: BannedPackages
+	/** The assertion modules: at most one file per workspace package, by repository-relative path, where
+	 * typescript/consistent-type-assertions is lifted; every other file holds it at assertionStyle never, and no block
+	 * of oxlint.config.ts may name it (preset.ts ActiveRules). The workspace gate's assertion-modules rule refuses a path
+	 * that names no file of the repository's own, a file in no workspace package, and a second module in one package. */
+	assertionModules: AssertionModules
 }>
 
 /** A key a toolchain.config.ts may not write: every key no Toolchain holds, such as the `core` and `own` that the

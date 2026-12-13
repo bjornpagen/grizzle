@@ -2,8 +2,9 @@
  * The preset's rule names (src/preset.ts), proven by the compiler: a toolchain rejects only a built-in rule, by its
  * canonical name, that the preset does not name (Rejectable), so a rejection never reaches a rule of the standard by a
  * respelling, a plugin's rule or a rule the preset sets; and a block's rules name each built-in rule by its canonical
- * name and name no rejected rule and no rule the preset builds from lists (ActiveRules), so no block brings a rejected
- * rule back or narrows the lists on its files, by any spelling oxlint reads as the rule.
+ * name and name no rejected rule, no rule the preset builds from lists and not the assertion rule (ActiveRules), so no
+ * block brings a rejected rule back, narrows the lists on its files or lifts the assertion ban beyond the toolchain's
+ * assertion modules, by any spelling oxlint reads as the rule.
  *
  * namesTyped exhausts its box: each rule the preset builds from lists and each rule the program's toolchain rejects
  * under every name oxlint reads as it, other built-in rules respelled, and the names a block may hold, each in an
@@ -23,12 +24,13 @@ import { Array as Arr, Effect } from "effect"
 import { BOX, cells as box, checkedLines, featureOf, refused } from "#preset-types.fixtures.ts"
 
 export const namesTyped = property.exhaustBatched(finite(box), {
-	box: "every rule the preset builds from lists and every rejected rule under every name oxlint reads as it, other built-in rules respelled and the names a block may hold, in a block; and the rules the preset names, plugin rules, respellings and rules a toolchain may reject, rejected",
+	box: "every rule the preset builds from lists and every rejected rule under every name oxlint reads as it, the assertion rule, other built-in rules respelled and the names a block may hold, in a block; and the rules the preset names, plugin rules, respellings and rules a toolchain may reject, rejected",
 	needs: { dir: Scratch.dir, checkout: Checkout.dir },
 	situations: [
 		"a listed rule a block names",
 		"a rejected rule a block names",
 		"a respelled rule a block names",
+		"the assertion rule a block names",
 		"a rule a block may name",
 		"a rule the preset names, rejected",
 		"a plugin rule, rejected",
@@ -78,15 +80,21 @@ export const namesTyped = property.exhaustBatched(finite(box), {
 		},
 		{
 			file: "packages/devtools/src/preset.ts",
-			original: "\tPartial<Record<Rejected | ListedRule, never>>",
-			replacement: "\tPartial<Record<Rejected, never>>",
+			original: "\tPartial<Record<Rejected | ListedRule | typeof ASSERTION_RULE, never>>",
+			replacement: "\tPartial<Record<Rejected | typeof ASSERTION_RULE, never>>",
 			why: "A block may name a listed rule by its canonical name and replace the lists on its files, the shared bans with them; those cells compile and fail."
 		},
 		{
 			file: "packages/devtools/src/preset.ts",
-			original: "\tPartial<Record<Rejected | ListedRule, never>>",
-			replacement: "\tPartial<Record<ListedRule, never>>",
+			original: "\tPartial<Record<Rejected | ListedRule | typeof ASSERTION_RULE, never>>",
+			replacement: "\tPartial<Record<ListedRule | typeof ASSERTION_RULE, never>>",
 			why: "A block may name a rejected rule by its canonical name, which the `off` spread after it overrides unseen, so the block reads as turning the rule on where it stays off; those cells compile and fail."
+		},
+		{
+			file: "packages/devtools/src/preset.ts",
+			original: "\tPartial<Record<Rejected | ListedRule | typeof ASSERTION_RULE, never>>",
+			replacement: "\tPartial<Record<Rejected | ListedRule, never>>",
+			why: "A block may turn typescript/consistent-type-assertions off on any file, so a second assertion module in a package, or a cast anywhere, passes where only the toolchain's declared assertion modules may assert; the assertion rule's cell compiles and fails."
 		},
 		{
 			file: "packages/devtools/src/preset.ts",

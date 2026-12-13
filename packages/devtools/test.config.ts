@@ -87,6 +87,7 @@ export default defineRunner({
 		"src/workspace/test-system.test.ts",
 		"src/workspace/tsgo-components.test.ts",
 		"src/workspace/turbo-key.test.ts",
+		"src/workspace/assertion-modules.test.ts",
 		"src/workspace/vendoring.test.ts"
 	],
 	smallStack: [],

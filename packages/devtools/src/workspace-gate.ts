@@ -10,6 +10,7 @@ import { renderFindings, statusOf } from "#shared/finding.ts"
 import { filesNamed, submodulesUnder, treeFilesUnder } from "#shared/git.ts"
 import { relativeTo, Repository } from "#shared/repository.ts"
 import { runDevtool } from "#shared/run.ts"
+import { assertionModuleFindings } from "#workspace/assertion-modules.ts"
 import { bannedPackageFindings, LOCKFILE, WORKSPACE_MANIFEST } from "#workspace/banned-packages.ts"
 import { catalogAgreementFindings } from "#workspace/catalog-agreement.ts"
 import { configurationsOf, coreLintFindings, judgedConfigurationsOf } from "#workspace/core-lint.ts"
@@ -71,7 +72,9 @@ import { vendoringFindings } from "#workspace/vendoring.ts"
  * records, so no tool runs another commit's files than the repository's, which no exception excuses; and the
  * submodules' key in turbo's hash (workspace/turbo-key.ts): in a repository whose index records a submodule,
  * turbo.json's globalEnv lists TOOLCHAIN_SUBMODULES, which toolchain-turbo sets to the submodules' checkouts and their
- * files' changes, so no task replays a pass another commit of a submodule gave, which no exception excuses. Every oxlint configuration is read once, as oxlint resolves it (core-lint.ts
+ * files' changes, so no task replays a pass another commit of a submodule gave, which no exception excuses; and the
+ * assertion modules (workspace/assertion-modules.ts): each of the toolchain's assertionModules names a file of the
+ * repository's own in a workspace package, and no package holds two, which no exception excuses. Every oxlint configuration is read once, as oxlint resolves it (core-lint.ts
  * judgedConfigurationsOf): the core lint set judges each, the repository's own at any depth and its vendored packages'
  * at any depth beneath them, and the test system's gates and the dead paths read every one of the repository's own, its
  * globs from its directory. The repository's
@@ -224,7 +227,13 @@ const checkRepository = Effect.gen(function* () {
 			...tsgoComponentFindings(components),
 			...coreLintFindings([...lint.own, ...lint.vendored], CORE_RULES),
 			...vendoring,
-			...submoduleFindings(root, submodules)
+			...submoduleFindings(root, submodules),
+			...assertionModuleFindings({
+				root,
+				files,
+				packages: Arr.map(packages, relativeTo(root)),
+				toolchain: { path: CONFIG_FILE, text: toolchainText, modules: config.assertionModules }
+			})
 		]
 	})
 	yield* Console.log(renderFindings({ tool: "workspace-gate", root, findings }))

@@ -1,4 +1,11 @@
-import { boolean, element, type Gen, subset } from "@bjornpagen/testing/gen"
+import {
+	boolean,
+	element,
+	finite,
+	type FiniteSpace,
+	type Gen,
+	subset
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, Record, Schema, String as Str } from "effect"
 import type { DummyRule, DummyRuleMap, OxlintConfig } from "oxlint"
 import { toolchain } from "#config.ts"
@@ -98,6 +105,7 @@ type Case = Readonly<{
 	library: ReadonlyArray<string>
 	readers: ReadonlyArray<string>
 	effectFree: ReadonlyArray<string>
+	assertionModules: ReadonlyArray<string>
 	file: string
 }>
 
@@ -109,6 +117,7 @@ export const cases: Gen<Case> = (source) => ({
 	library: source.draw(subset(DIRECTORIES, { min: 0, max: 2 })),
 	readers: source.draw(subset(FILES, { min: 0, max: 2 })),
 	effectFree: source.draw(boolean) ? source.draw(subset(DIRECTORIES, { min: 1, max: 2 })) : [],
+	assertionModules: source.draw(subset(FILES, { min: 0, max: 2 })),
 	file: source.draw(element(FILES))
 })
 
@@ -127,7 +136,8 @@ export const configOf = (c: Omit<Case, "file">): OxlintConfig =>
 			exceptions: [],
 			effectFree: c.effectFree,
 			packs: {},
-			bannedPackages: []
+			bannedPackages: [],
+			assertionModules: c.assertionModules
 		})
 	).lintConfig({
 		...c.root,
@@ -357,3 +367,54 @@ export const featuresOf = (c: Case): ReadonlyArray<Feature> => {
 			: [])
 	]
 }
+
+/** What the assertion rule holds a file to: lifted, every assertion banned (assertionStyle never, at error), or
+ * anything else, which the contract gives no file. */
+type Assertions = "lifted" | "banned" | "held otherwise"
+
+/** What the assertion property draws (preset.test.ts assertionsLifted): the toolchain's assertion modules, any two
+ * files of the tree or fewer, and one file of it, under a project of no lists. */
+type AssertionCase = Readonly<{ assertionModules: ReadonlyArray<string>; file: string }>
+
+export const assertionCases = finite((source): AssertionCase => ({
+	assertionModules: source.draw(subset(FILES, { min: 0, max: 2 })),
+	file: source.draw(element(FILES))
+})) satisfies FiniteSpace<AssertionCase>
+
+/** What oxlint holds a case's file to by the assertion rule, read from the configuration the preset builds. */
+export const assertionsOf = (c: AssertionCase): Assertions => {
+	const held = heldRulesOf(
+		configOf({
+			root: NO_LISTS,
+			restrictions: [],
+			library: [],
+			readers: [],
+			effectFree: [],
+			assertionModules: c.assertionModules
+		}),
+		c.file
+	)["typescript/consistent-type-assertions"]
+	if (held === "off") {
+		return "lifted"
+	}
+	return canonical(held) === canonical(["error", { assertionStyle: "never" }])
+		? "banned"
+		: "held otherwise"
+}
+
+/** What the contract says: the rule is lifted on an assertion module, and holds every other file at assertionStyle
+ * never. */
+export const expectedAssertionsOf = (c: AssertionCase): Assertions =>
+	Arr.contains(c.assertionModules, c.file) ? "lifted" : "banned"
+
+/** The situations an assertion case reaches. */
+export const assertionFeaturesOf = (
+	c: AssertionCase
+): ReadonlyArray<
+	"a declared module" | "an undeclared file beside a declared module" | "no declared module"
+> =>
+	Arr.contains(c.assertionModules, c.file)
+		? ["a declared module"]
+		: Arr.isReadonlyArrayNonEmpty(c.assertionModules)
+			? ["an undeclared file beside a declared module"]
+			: ["no declared module"]

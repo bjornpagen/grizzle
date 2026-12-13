@@ -2,6 +2,23 @@
 
 Chronological migration notes for repositories pinning `vendor/toolchain` to a newer commit.
 
+## Consumer migration: one declared assertion module per package (2026-12-13)
+
+Bjorn, 2026-12-13: "Allow one declared assertion module per package, named in the lint config." typescript/consistent-type-assertions
+(assertionStyle never) held every file, and a repository lifted it where it chose, by an override block of its
+oxlint.config.ts. Now toolchain.config.ts states `assertionModules`, the files where the rule is lifted, each by its path
+from the root (`[]` for none); the preset lifts the rule on those files and on no other, and no block of oxlint.config.ts
+may name it (ActiveRules: a type error, as a listed or rejected rule is). The workspace gate's assertion-modules rule,
+which no exception excuses, refuses a path that names no file of the repository, a file in no workspace package, and a
+package two or more declared modules lie in (the innermost package holding each).
+
+Before you move `vendor/toolchain` past this section: add `assertionModules: [...]` to toolchain.config.ts, and delete
+every `"typescript/consistent-type-assertions": "off"` from oxlint.config.ts's blocks, naming its file in
+`assertionModules` instead. A package with two such files keeps one: move every assertion of the others into it. A
+block that also lifts another rule (typescript/no-unnecessary-type-parameters) keeps that rule alone. At this section:
+grizzle main lifts it on two files of packages/engine (core/trusted.ts and schema/record.ts), which must become one;
+qti-pie lifts it on one test file.
+
 ## Consumer migration: a member owns its port claim, and moves off a port another listener holds (2026-12-12)
 
 A port claim (`$XDG_STATE_HOME/toolchain-pg/ports/<port>`) held its family's name, and member i took the i-th claimed port

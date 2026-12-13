@@ -10,12 +10,27 @@
  * in the library outside its readers, Math.random's in Effect-free code, and the lists of the last restriction naming
  * the file, whole.
  *
- * Oracle: the specification, the preset's JSDoc for its lists and restrictions, over the environment's exported lists.
+ * assertionsLifted exhausts the toolchain's assertion modules, any two files of the tree or fewer, against each file of
+ * it: the configuration the preset builds lifts typescript/consistent-type-assertions on a declared module, so it may
+ * assert, and holds every other file, one beside a declared module among them, at assertionStyle never, at error.
+ *
+ * Oracle: the specification, the preset's JSDoc for its lists and restrictions, over the environment's exported lists,
+ * and for the toolchain's assertion modules.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { cases, configOf, expectedOf, featuresOf, resolvedOf } from "#preset.fixtures.ts"
+import {
+	assertionCases,
+	assertionFeaturesOf,
+	assertionsOf,
+	cases,
+	configOf,
+	expectedAssertionsOf,
+	expectedOf,
+	featuresOf,
+	resolvedOf
+} from "#preset.fixtures.ts"
 
 /** Hold each case's file to exactly the lists the contract gives it. */
 export const listsHeld = property.explore(cases, {
@@ -65,6 +80,41 @@ export const listsHeld = property.explore(cases, {
 			original: "\t\t\t\tArr.flatMap([{ areas, region: PLAIN }, ...places], (place) =>",
 			replacement: "\t\t\t\tArr.flatMap([{ areas, region: PLAIN }], (place) =>",
 			why: "A restriction over the library drops the environment bans on the files it names, and over Effect-free code Math.random's; the restricted files in the library and in Effect-free code fail."
+		}
+	]
+})
+
+/** Lift the assertion rule on the toolchain's assertion modules and on no other file. */
+export const assertionsLifted = property.exhaust(assertionCases, {
+	box: "the toolchain's assertion modules, any two files of the tree or fewer, against each file of the tree",
+	needs: {},
+	situations: [
+		"a declared module",
+		"an undeclared file beside a declared module",
+		"no declared module"
+	],
+	check: (_resources, c) => (drawn) =>
+		Effect.sync(() => {
+			c.noteAll(assertionFeaturesOf(drawn))
+			assert.equal(assertionsOf(drawn), expectedAssertionsOf(drawn))
+		}),
+	oracle: {
+		kind: "specification",
+		name: "the preset's stated contract for the toolchain's assertion modules"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/devtools/src/preset.ts",
+			original: '\t\t\t\t\t...block(toolchain.assertionModules, { [ASSERTION_RULE]: "off" })\n',
+			replacement: "",
+			why: "No file may assert, the declared modules with the rest, so a package's one door (grizzle's claim.ts rowOf) is refused; the declared cases fail."
+		},
+		{
+			file: "packages/devtools/src/preset.ts",
+			original: '\t\t\t\t\t...block(toolchain.assertionModules, { [ASSERTION_RULE]: "off" })\n',
+			replacement: '\t\t\t\t\t...block(["**"], { [ASSERTION_RULE]: "off" })\n',
+			why: "Every file may assert once any is lifted, as a block lifting the rule by a glob would; the undeclared cases fail."
 		}
 	]
 })

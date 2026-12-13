@@ -22,6 +22,7 @@ type Feature =
 	| "a listed rule a block names"
 	| "a rejected rule a block names"
 	| "a respelled rule a block names"
+	| "the assertion rule a block names"
 	| "a rule a block may name"
 	| "a rule the preset names, rejected"
 	| "a plugin rule, rejected"
@@ -39,6 +40,7 @@ const REFUSED: ReadonlyArray<Feature> = [
 	"a listed rule a block names",
 	"a rejected rule a block names",
 	"a respelled rule a block names",
+	"the assertion rule a block names",
 	"a rule the preset names, rejected",
 	"a plugin rule, rejected",
 	"a respelled rule, rejected"
@@ -94,6 +96,9 @@ const CELLS: Arr.NonEmptyReadonlyArray<Cell> = [
 		"eslint-plugin-react/jsx-key",
 		"jsx-key",
 		"consistent-return"
+	]),
+	...cellsOf("block", "the assertion rule a block names", [
+		"typescript/consistent-type-assertions"
 	]),
 	...cellsOf("block", "a rule a block may name", [
 		"eslint/no-debugger",
@@ -178,7 +183,7 @@ const toolchainOf = (rules: ReadonlyArray<string>): string =>
 	`toolchain({ rejected: { rules: { ${Arr.join(
 		Arr.map(rules, (rule) => `"${rule}": "a reason"`),
 		", "
-	)} }, diagnostics: {} }, exceptions: [], effectFree: [], packs: {}, bannedPackages: [] })`
+	)} }, diagnostics: {} }, exceptions: [], effectFree: [], packs: {}, bannedPackages: [], assertionModules: [] })`
 
 /** One cell's line of the program. */
 const lineOf = (cell: Cell, at: number): string => {

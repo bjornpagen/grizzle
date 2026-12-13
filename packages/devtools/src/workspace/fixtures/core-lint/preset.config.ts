@@ -6,7 +6,8 @@ const { lintConfig } = standard({
 	exceptions: [],
 	effectFree: [],
 	packs: {},
-	bannedPackages: []
+	bannedPackages: [],
+	assertionModules: []
 })
 
 /** A configuration the preset's standard builds, for a repository of the core alone. */

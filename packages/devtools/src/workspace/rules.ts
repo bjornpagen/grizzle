@@ -1,4 +1,4 @@
-import { Schema, String as Str } from "effect"
+import { Array as Arr, Schema, String as Str } from "effect"
 import type { Finding } from "#shared/finding.ts"
 import { isPlainPath } from "#shared/vendored.ts"
 
@@ -62,11 +62,13 @@ type ExemptableWorkspaceRule = (typeof EXEMPTABLE_WORKSPACE_RULES)[number]
  * (workspace/banned-packages.ts), the catalog agreement (workspace/catalog-agreement.ts), the components law
  * (workspace/tsgo-components.ts), the vendoring rule (workspace/vendoring.ts), turbo's one configuration, turbo.json at
  * the root, the file the root-tasks and pass-through rules read (workspace/root-tasks.ts turboConfigFindings), the
- * submodule checkouts (workspace/submodules.ts) and the submodules' key in turbo's hash (workspace/turbo-key.ts). No
- * exception names one, since Exceptions reads EXEMPTABLE_WORKSPACE_RULES alone.
+ * submodule checkouts (workspace/submodules.ts), the submodules' key in turbo's hash (workspace/turbo-key.ts) and the
+ * assertion modules (workspace/assertion-modules.ts), which judge the toolchain's own declarations. No exception names
+ * one, since Exceptions reads EXEMPTABLE_WORKSPACE_RULES alone.
  */
 const MANDATORY_WORKSPACE_RULES = [
 	"dead-paths",
+	"assertion-modules",
 	"core-lint",
 	"banned-packages",
 	"catalog-agreement",
@@ -113,6 +115,28 @@ export const Exceptions = Schema.Array(
 )
 
 export type Exceptions = typeof Exceptions.Type
+
+/** The characters oxlint's override globs read as more than themselves. */
+const GLOB_CHARACTERS: ReadonlyArray<string> = ["*", "?", "[", "]", "{", "}", "(", ")", "!"]
+
+/** A declared module's path, repository-relative and plain, naming one file, as packages/a/src/b.ts: no directory, no
+ * `.`, `..` or empty segment, and no glob character, since the preset hands the path to oxlint as an override's glob,
+ * where `src/[id].ts` would name `src/i.ts` and `src/*.ts` every file; refused when the toolchain is read. */
+const ModulePath = Schema.String.check(
+	Schema.makeFilter(
+		(path: string) =>
+			isPlainPath(path) && !Arr.some(GLOB_CHARACTERS, (character) => Str.includes(character)(path)),
+		{ expected: "a plain repository-relative file with no glob character, as packages/a/src/b.ts" }
+	)
+)
+
+/** The repository's assertion modules: each the one file of its workspace package where a type assertion is written,
+ * typescript/consistent-type-assertions lifted on it alone (preset.ts), and every other file of the repository held
+ * to assertionStyle never. The workspace gate's assertion-modules rule holds each to naming a file of the repository's
+ * own in a workspace package, and each package to one. */
+export const AssertionModules = Schema.Array(ModulePath)
+
+export type AssertionModules = typeof AssertionModules.Type
 
 /** Packages a repository bans beside the standard's (the preset's BANNED_PACKAGES), each by its name on npm and why,
  * which every refusal quotes: a repository adds to the standard's and never lifts one. */

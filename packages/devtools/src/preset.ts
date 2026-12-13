@@ -105,13 +105,17 @@ type CanonicalRules = DummyRuleMap &
 	Readonly<Record<`${AliasPrefix}/${string}`, never>>
 
 /**
- * A block's rules: each built-in rule by its canonical name (CanonicalRules), and none of the repository's rejected rules
- * or of the rules the preset builds from lists. A rejected rule is off in every block; a block that set a listed rule
- * would replace the lists on its files, the shared bans and the repository's own with them, so a block adds to the lists
- * only through a restriction (Project's `restrictions`), which keeps them.
+ * A block's rules: each built-in rule by its canonical name (CanonicalRules), and none of the repository's rejected rules,
+ * of the rules the preset builds from lists, or the assertion rule. A rejected rule is off in every block; a block that
+ * set a listed rule would replace the lists on its files, the shared bans and the repository's own with them, so a block
+ * adds to the lists only through a restriction (Project's `restrictions`), which keeps them; and the assertion rule is
+ * lifted only on the toolchain's assertion modules, one per package, which the workspace gate holds.
  */
 export type ActiveRules<Rejected extends string> = CanonicalRules &
-	Partial<Record<Rejected | ListedRule, never>>
+	Partial<Record<Rejected | ListedRule | typeof ASSERTION_RULE, never>>
+
+/** The rule that bans every type assertion (assertionStyle never), lifted on the toolchain's assertion modules alone. */
+const ASSERTION_RULE = "typescript/consistent-type-assertions"
 
 /** oxlint's built-in plugins, in the order a configuration lists them, each with the part that runs it. */
 const PLUGINS = [
@@ -909,7 +913,8 @@ export type Standard<Rejected extends string, P extends Part> = Readonly<{
 /**
  * The standard for one repository, from its toolchain.config.ts: its rejected rules are off in every block of every
  * configuration it builds, and naming one in a block is a type error; the plugins, generic rules and plugin rules of
- * the core and of each pack it lists are on; its Effect-free directories are held to the Effect-free bans. A toolchain
+ * the core and of each pack it lists are on; its Effect-free directories are held to the Effect-free bans; its assertion
+ * modules, and no other file, may write a type assertion. A toolchain
  * that rejects a name it may not (Rejectable: a respelling, a plugin rule, a rule the standard itself names) is refused
  * by type.
  */
@@ -1100,7 +1105,8 @@ export const standard = <const T extends Toolchain>(
 					...Arr.map(project.overrides, (exception) => ({
 						files: [...exception.files],
 						rules: { ...exception.rules, ...off }
-					}))
+					})),
+					...block(toolchain.assertionModules, { [ASSERTION_RULE]: "off" })
 				]
 			}
 		}
