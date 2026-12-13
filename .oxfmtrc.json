@@ -24,6 +24,7 @@
 		"vendor/**",
 		"compiler/**/test/golden/**",
 		"test/fixtures/e2e-v1/request.json",
-		"test/fixtures/e2e-v1/refused.json"
+		"test/fixtures/e2e-v1/refused.json",
+		"compiler/test/edsl/counterparts/*.desc.json"
 	]
 }
