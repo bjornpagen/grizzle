@@ -46,6 +46,7 @@ type Situation =
 	| "two editions of one book in one load"
 	| "refused by a law no document breaks alone"
 	| "refused by its role's precheck"
+	| "refused by a key an earlier document holds"
 	| "an apply terminated mid-write, then loaded again"
 	| "twice as many documents as the process's processors"
 	| "a child of the ingest killed mid-bind"
@@ -109,6 +110,11 @@ const cases: readonly [RunCase, ...Array<RunCase>] = [
 		situation: "refused by its role's precheck",
 		documents: [edition(1, 0), edition(2, 0), edition(5, 0), edition(3, 0)],
 		refused: Option.some(2)
+	},
+	{
+		situation: "refused by a key an earlier document holds",
+		documents: [edition(1, 0), edition(2, 0, "text restated", 1), edition(3, 0)],
+		refused: Option.some(1)
 	},
 	{
 		situation: "refused by a law no document breaks alone",
@@ -175,7 +181,7 @@ export const aLoadStoresEveryDocumentBeforeItsLeastRefusedOneAndNoneFromIt = pro
 	finite(runCaseGen),
 	{
 		needs: { shelf: Substrate.fresh(shelfTemplate) },
-		box: "each way a load ends, once: every document stored; refused by the host, a guard, a check; the server's cut; a lost apply",
+		box: "each way a load ends, once: every document stored; refused by the host, a guard, a check, a key; the server's cut; a lost apply",
 		situations: [
 			"every document stored",
 			"refused by the host's binding",
@@ -184,6 +190,7 @@ export const aLoadStoresEveryDocumentBeforeItsLeastRefusedOneAndNoneFromIt = pro
 			"two editions of one book in one load",
 			"refused by a law no document breaks alone",
 			"refused by its role's precheck",
+			"refused by a key an earlier document holds",
 			"an apply terminated mid-write, then loaded again",
 			"twice as many documents as the process's processors",
 			"a child of the ingest killed mid-bind"
@@ -262,6 +269,15 @@ export const aLoadStoresEveryDocumentBeforeItsLeastRefusedOneAndNoneFromIt = pro
 											"an unshelved book's edition refused by its entry's precheck, as the served write refuses it"
 										)
 									}
+									if (run.situation === "refused by a key an earlier document holds") {
+										assert.deepEqual(
+											outcome.kind === "refused" && outcome.refusal._tag === "InvariantRejected"
+												? outcome.refusal.witness
+												: undefined,
+											{ kind: "key", relation: "Text", values: { text: 1 } },
+											"a text restated with another body refused by the sealed Texts' key, as its served call is, its replay entered as the login's session is"
+										)
+									}
 									assert.deepEqual(
 										[...stored],
 										[...stated(Arr.take(run.documents, k))],
@@ -285,6 +301,12 @@ export const aLoadStoresEveryDocumentBeforeItsLeastRefusedOneAndNoneFromIt = pro
 				original: "\t\t\t\tresume(new IngestDied({ exit, runs: this.#pending.size }).pipe(Effect.fail))",
 				replacement: "\t\t\t\tvoid resume",
 				why: "A child's exit that fails none of the runs it holds leaves the load waiting on an answer no child sends, for ever; the case's deadline ends it."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/startup.ts",
+				original: "\trow_security: \"on\"",
+				replacement: "\trow_security: \"off\"",
+				why: "The replay ran under the owner's row security off, so a login statement over a table whose policies narrow it failed 42501 where its served call meets the key's 23000; the replay sets each startup setting a login's session holds apart from an owner's (loginStartupDifference)."
 			}
 		]
 	}

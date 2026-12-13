@@ -797,7 +797,7 @@ const calledRefusal = (
 				...before,
 				frameText(call.savepoint),
 				frameText(call.unmark),
-				frameText(call.role),
+				frameText(call.enter),
 				{ query: oneShotStatement(call.prologue.seal, []), step: "call", read: { kind: "secret" } }
 			],
 			applied,
