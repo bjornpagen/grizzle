@@ -4,7 +4,7 @@
  * runner (the adapter's, the proof harness's) sends exactly it, over the compiled Load or the served file's printing of
  * it alike (`Parts`).
  *
- * - `opening`: BEGIN, the borrow, the stages' COPYs, the guards' lift, the cut and the pre-insert checks over the stages,
+ * - `opening`: BEGIN, the borrow, the owner's mark, the stages' COPYs, the cut and the pre-insert checks over the stages,
  *   whose answers its runner reads before any insert, so no native constraint can fire on a document a check refuses: the least
  *   document any answers, where one does, is refused.
  * - `writing(d)`: the stages' rows of documents from d on dropped where a pre-insert check refused d, then a savepoint,
@@ -12,7 +12,7 @@
  * - `prefix(d)`: where a check of `writing` answered d: back to the savepoint, the stages' rows of documents d and after
  *   dropped, the strata and refills again over the documents before d alone, which passed every check against their
  *   prefix already, so none runs again.
- * - `closing`: the guards back and COMMIT.
+ * - `closing`: COMMIT.
  *
  * So an apply is two round trips, a third where a check of its writes refuses a document, its writes run at most twice,
  * the second time over fewer documents, and the documents after a refused one are its caller's next apply.
@@ -41,8 +41,10 @@ export interface Parts<St, Gd, Sr, Rf, Ck> {
  * - `borrow`: the apply's one borrow statement, one lock per unit it writes, taken before any read of the store;
  * - `copy`: COPY of the apply's rows of one input into its stage;
  * - `cut`: the statement that answers the least document writing a key of a mutable or upkeep unit an earlier document
- *   of the apply writes, before which the apply ends (load/types.ts ApplyOutcome `ended`);
- * - `lift` / `reguard`: the data-step bracket's guards lifted and set again (physical/ddl/immutable.ts);
+ *   of the apply writes and deletes every stage's rows of it and after, before which the apply ends (load/types.ts
+ *   ApplyOutcome `ended`);
+ * - `mark`: the transaction-local marker by which the installed captures, guards and judge stand aside for the
+ *   installation owner's apply, so no apply takes a DDL lock a reader of its tables waits on;
  * - `guard`: a pre-insert check over the stages, answering documents;
  * - `savepoint` / `rollback`: the savepoint a prefix pass rolls back to;
  * - `truncate`: every stage's rows of documents from `from` on dropped;
@@ -55,7 +57,7 @@ export type ApplyStep<St, Gd, Sr, Rf, Ck> =
 	| { readonly kind: "begin" }
 	| { readonly kind: "borrow" }
 	| { readonly kind: "copy"; readonly stage: St }
-	| { readonly kind: "lift" }
+	| { readonly kind: "mark" }
 	| { readonly kind: "cut" }
 	| { readonly kind: "guard"; readonly guard: Gd }
 	| { readonly kind: "savepoint" }
@@ -64,7 +66,6 @@ export type ApplyStep<St, Gd, Sr, Rf, Ck> =
 	| { readonly kind: "check"; readonly check: Ck }
 	| { readonly kind: "rollback" }
 	| { readonly kind: "truncate"; readonly from: DocOrdinal }
-	| { readonly kind: "reguard" }
 	| { readonly kind: "commit" }
 
 /** The strata, then the refills in upkeep order: what every pass writes. */
@@ -84,8 +85,8 @@ export const opening = <St, Gd, Sr, Rf, Ck>(
 ): ReadonlyArray<ApplyStep<St, Gd, Sr, Rf, Ck>> => [
 	{ kind: "begin" },
 	{ kind: "borrow" },
+	{ kind: "mark" },
 	...load.stages.map((stage): ApplyStep<St, Gd, Sr, Rf, Ck> => ({ kind: "copy", stage })),
-	{ kind: "lift" },
 	{ kind: "cut" },
 	...load.guards.map((guard): ApplyStep<St, Gd, Sr, Rf, Ck> => ({ kind: "guard", guard }))
 ]
@@ -125,8 +126,7 @@ export const prefix = <St, Gd, Sr, Rf, Ck>(
 	...writes(load)
 ]
 
-/** The close of every apply: the guards back, then COMMIT. */
+/** The close of every apply: COMMIT, which ends the owner's mark with its transaction. */
 export const closing = <St, Gd, Sr, Rf, Ck>(): ReadonlyArray<ApplyStep<St, Gd, Sr, Rf, Ck>> => [
-	{ kind: "reguard" },
 	{ kind: "commit" }
 ]

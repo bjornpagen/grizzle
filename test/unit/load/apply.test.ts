@@ -3,14 +3,14 @@
  * every box of parts (stages, pre-insert checks, strata, refills and checks, each none, one or two) and a refused
  * document,
  *
- * - **the opening** is BEGIN, the borrow, every stage's COPY in order, the guards' lift, the cut, then every pre-insert check in order,
+ * - **the opening** is BEGIN, the borrow, the owner's mark, every stage's COPY in order, the cut, then every pre-insert check in order,
  *   and nothing that writes;
  * - **the writing** over every document is a savepoint, every stratum in order, every refill in order, then every
  *   check in order; over the documents before a refused one, the same after the stages' rows of it and after are
  *   dropped;
  * - **the prefix** after a check refused a document is the rollback to that savepoint, the stages' rows of it and after
  *   dropped, then exactly the writing's writes, and no check, since every document before it passed its checks;
- * - **the close** is the guards back, then COMMIT.
+ * - **the close** is COMMIT.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -71,11 +71,10 @@ const nameOf = (step: ApplyStep<string, string, string, string, string>): string
 			return `truncate ${step.from}`
 		case "begin":
 		case "borrow":
-		case "lift":
+		case "mark":
 		case "cut":
 		case "savepoint":
 		case "rollback":
-		case "reguard":
 		case "commit":
 			return step.kind
 	}
@@ -129,8 +128,8 @@ export const anApplySendsItsPassesInTheOneOrderTheDesignProves = property.exhaus
 			assert.deepEqual(names(opening(parts)), [
 				"begin",
 				"borrow",
+				"mark",
 				...Arr.map(parts.stages, (s) => `copy ${s}`),
-				"lift",
 				"cut",
 				...Arr.map(parts.guards, (g) => `guard ${g}`)
 			])
@@ -147,7 +146,7 @@ export const anApplySendsItsPassesInTheOneOrderTheDesignProves = property.exhaus
 				`truncate ${box.refused}`,
 				...writes
 			])
-			assert.deepEqual(names(closing()), ["reguard", "commit"])
+			assert.deepEqual(names(closing()), ["commit"])
 		}),
 	oracle: {
 		kind: "specification",
