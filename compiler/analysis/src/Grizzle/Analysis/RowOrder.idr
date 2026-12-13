@@ -91,6 +91,19 @@ rowModeOf op = case rowLockOf op of
   NoRowLock => Missing
   TakesRows m _ => Found m
 
+||| An insert waits on its key's index entry (`_bt_check_unique`), whatever lock group its row joins: a group
+||| serializes that wait only if its key leads the relation's key (a declared group); a constraint's key group
+||| does not (two inserts of one key under two foreign keys take two lock ids and still wait on each other).
+keyWaitServes : (insertWait : Bool) -> Serializer -> Bool
+keyWaitServes False _ = True
+keyWaitServes True (ByGroup (Declared _) _ _) = True
+keyWaitServes True (ByGroup (ConstraintKey _) _ _) = False
+keyWaitServes True (ByRelation _) = True
+
+inserts : RowMode -> Bool
+inserts InsertKeyRow = True
+inserts _ = False
+
 ||| Two row-locking classes of one relation whose modes conflict (a class paired with itself is two calls of its
 ||| programs), with the serializers that keep their members from waiting on each other: the relation's lock alone
 ||| where a wait is in a secondary unique index.
@@ -109,7 +122,7 @@ rowLinkOf c d = case (rowModeOf c.sample.op, rowModeOf d.sample.op) of
       let ss = if orB (entersSecondaryUnique c.sample.op) (entersSecondaryUnique d.sample.op)
                  then serializerOfLocks c d (RelationLock c.sample.rel) (RelationLock d.sample.rel)
                  else concatMap (\s => let (tc, td) = serializerTargets s in serializerOfLocks c d tc td)
-                        (neToList (serializersOf c.sample d.sample))
+                        (filter (keyWaitServes (orB (inserts mc) (inserts md))) (neToList (serializersOf c.sample d.sample)))
        in [MkRowLink c.classId d.classId ss]
   _ => []
 

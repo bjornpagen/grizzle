@@ -115,21 +115,30 @@ crossTerms ps atoms =
 
 ||| How a constraint is held against concurrent writes (architecture section 3.2's `ConcurrencyEnforcement`):
 ||| - `ProvedEmpty`: implied by the schema; nothing is checked, nothing can break it.
-||| - `NativePgLocked`: PostgreSQL enforces it with its own locks (a unique index's insert wait, a foreign key's
-|||   `FOR KEY SHARE`, a CHECK on the row's final version), each held by an axiom.
-||| - `IConfluent`: no cross term; its check's reads leave the summary graph, since no interleaving changes the
-|||   check's outcome from the outcome of some serial order.
+||| - `NativePgLocked`: PostgreSQL enforces it by one of its own mechanisms (`NativeMechanism`), held by an axiom.
+||| - `IConfluent`: no cross term, so no interleaving breaks the constraint (Bailis et al.: invariant safety). Its
+|||   check's reads still stay in the summary graph: invariant safety is not serializability, and a check read
+|||   orders schedules like any read.
 ||| - `RowLockEPQ`: a keyed inclusion dependency whose referenced side is deleted or updated concurrently; the
-|||   check's probe of the referenced row becomes `FOR KEY SHARE`, which serializes it against every delete or
-|||   key update of that row (`AxFkImplicitLockMode`'s mode, `AxEpqRecheckQuals` rechecking the probe).
+|||   check's probe of the referenced row becomes a locking read in the mode that blocks every write introducing
+|||   a violation there (`probeMode`), `AxEpqRecheckQuals` rechecking the probe's predicate on the latest version.
 ||| - `LockGroupBarrier`: any other cross term; the check's reads stay in the summary graph as reads, and the
 |||   robustness proof's lock plan serializes the programs that form it.
+||| PostgreSQL's own enforcement of a native constraint: a unique index (an insert waits on a concurrent insert of
+||| its key, `_bt_check_unique`), a foreign key (its RI trigger's probe `FOR KEY SHARE` on the referenced row), or
+||| a CHECK (tuple-local: it reads the row's final version alone).
+public export
+data NativeMechanism : Type where
+  UniqueIndexWait : NativeMechanism
+  ForeignKeyProbe : NativeMechanism
+  TupleCheck : NativeMechanism
+
 public export
 data ConcurrencyEnforcement : Type where
   ProvedEmpty : ConcurrencyEnforcement
-  NativePgLocked : ConcurrencyEnforcement
+  NativePgLocked : (by : NativeMechanism) -> ConcurrencyEnforcement
   IConfluent : ConcurrencyEnforcement
-  RowLockEPQ : (crossTerms : NonEmpty CrossTerm) -> ConcurrencyEnforcement
+  RowLockEPQ : (probe : LockingRead) -> (crossTerms : NonEmpty CrossTerm) -> ConcurrencyEnforcement
   LockGroupBarrier : (crossTerms : NonEmpty CrossTerm) -> ConcurrencyEnforcement
 
 ||| Proof term: the constraint has no cross term in this catalogue. Minted only by `decideConstraint`.
@@ -142,14 +151,14 @@ data IsIConfluent : (cat : Catalogue) -> (c : ConstraintRef) -> Type where
 public export
 data ConstraintHold : Type where
   HeldProved : ConstraintHold
-  HeldNatively : ConstraintHold
-  HeldByRowLock : (crossTerms : NonEmpty CrossTerm) -> ConstraintHold
+  HeldNatively : (by : NativeMechanism) -> ConstraintHold
+  HeldByRowLock : (probe : LockingRead) -> (crossTerms : NonEmpty CrossTerm) -> ConstraintHold
   HeldByLockGroup : (crossTerms : NonEmpty CrossTerm) -> ConstraintHold
 
 heldEnforcement : ConstraintHold -> ConcurrencyEnforcement
 heldEnforcement HeldProved = ProvedEmpty
-heldEnforcement HeldNatively = NativePgLocked
-heldEnforcement (HeldByRowLock ts) = RowLockEPQ ts
+heldEnforcement (HeldNatively m) = NativePgLocked m
+heldEnforcement (HeldByRowLock m ts) = RowLockEPQ m ts
 heldEnforcement (HeldByLockGroup ts) = LockGroupBarrier ts
 
 ||| The decision for one constraint of the catalogue: built only by `decideCoordination`, from the catalogue's own
@@ -169,24 +178,53 @@ decisionEnforcement : ConstraintDecision cat -> ConcurrencyEnforcement
 decisionEnforcement (Decided _ e) = heldEnforcement e
 decisionEnforcement (DecidedConfluent _ _) = IConfluent
 
-||| Whether every cross term of a keyed inclusion dependency pairs its child atom with its parent atom (a child
-||| insert against a parent delete or key update), the shape a row lock on the parent serializes. An aggregate
-||| or a third atom's cross term needs the lock group.
-rowLockServes : CheckShape -> List CrossTerm -> Bool
-rowLockServes Denial _ = False
-rowLockServes (KeyedInclusion child parent) ts = all childParent ts
+||| Whether a row lock on the referenced row serializes a keyed inclusion dependency, and in which mode: every
+||| cross term pairs its child atom with its parent atom (a child insert against a parent delete or update), and
+||| the probe's mode blocks every write that introduces a violation at the parent. `FOR KEY SHARE` blocks a
+||| delete and an update that changes a key column, never an update that changes none (`FOR NO KEY UPDATE`, which
+||| PostgreSQL's lock matrix lets through), so a parent atom such an update introduces at takes `FOR SHARE`. An
+||| aggregate, a third atom's cross term, or a parent index outside the atoms needs the lock group.
+data RowLockFit : Type where
+  RowLockFits : (probe : LockingRead) -> RowLockFit
+  NeedsLockGroup : RowLockFit
+
+rowLockFit : List ProgramFacts -> ConstraintRef -> List Atom -> CheckShape -> List CrossTerm -> RowLockFit
+rowLockFit _ _ _ Denial _ = NeedsLockGroup
+rowLockFit ps c atoms (KeyedInclusion child parent) ts =
+  if all id [not (child == parent), all childParent ts, all keyedProbe (concatMap programAccesses ps)]
+    then case indexList parent atoms of
+      Found atom => RowLockFits (probeMode atom)
+      Missing => NeedsLockGroup
+    else NeedsLockGroup
   where
     childParent : CrossTerm -> Bool
     childParent t =
       orB (andB (t.leftAtom == child) (t.rightAtom == parent)) (andB (t.leftAtom == parent) (t.rightAtom == child))
 
+    -- a probe only a key lookup makes locks one row; a predicate probe needs the lock group
+    keyedProbe : Access -> Bool
+    keyedProbe a = case (a.origin, a.op) of
+      (CheckAccess d ParentProbe, KeySel _) => True
+      (CheckAccess d ParentProbe, _) => not (d == c)
+      _ => True
+
+    keyShareLetsThrough : AccessOp -> Bool
+    keyShareLetsThrough (KeyUpd _ NonKeyColumns _ _) = True
+    keyShareLetsThrough (PredUpd _ NonKeyColumns _ _ _) = True
+    keyShareLetsThrough _ = False
+
+    probeMode : Atom -> LockingRead
+    probeMode atom =
+      if any (\a => andB (introducesAt atom a) (keyShareLetsThrough a.op)) (concatMap programAccesses ps)
+        then ForShare else ForKeyShare
+
 ||| Decide one constraint over the catalogue. O(P x A x S) for P programs of S accesses and A atoms, plus the
 ||| cross terms it reports. Private: `decideCoordination` feeds it the catalogue's own constraints only.
 decideConstraint : (cat : Catalogue) -> ConstraintFacts -> ConstraintDecision cat
 decideConstraint cat (MkConstraintFacts c cls) = case cls of
-  NativeKey => Decided c HeldNatively
-  NativeInclusion => Decided c HeldNatively
-  NativeTuple => Decided c HeldNatively
+  NativeKey => Decided c (HeldNatively UniqueIndexWait)
+  NativeInclusion => Decided c (HeldNatively ForeignKeyProbe)
+  NativeTuple => Decided c (HeldNatively TupleCheck)
   Implied => Decided c HeldProved
   SetWise (MkNonEmpty a as) shape =>
     let atoms = a :: as
@@ -194,8 +232,9 @@ decideConstraint cat (MkConstraintFacts c cls) = case cls of
      in case ts of
           [] => DecidedConfluent c MkIsIConfluent
           (t :: rest) =>
-            if rowLockServes shape ts then Decided c (HeldByRowLock (MkNonEmpty t rest))
-            else Decided c (HeldByLockGroup (MkNonEmpty t rest))
+            case rowLockFit cat.programs c atoms shape ts of
+              RowLockFits m => Decided c (HeldByRowLock m (MkNonEmpty t rest))
+              NeedsLockGroup => Decided c (HeldByLockGroup (MkNonEmpty t rest))
 
 ||| Per (constraint, program): whether the program takes part in a cross term of the constraint, and so needs
 ||| coordination for it (`NeedsCoordination`), or none (`Uncoordinated`).
@@ -214,10 +253,10 @@ export
 coordinationOf : ConstraintDecision cat -> (program : Nat) -> ProgramCoordination
 coordinationOf (DecidedConfluent _ _) _ = Uncoordinated
 coordinationOf (Decided _ e) p = case e of
-  HeldByRowLock ts => inTerms ByRowLock ts
+  HeldByRowLock _ ts => inTerms ByRowLock ts
   HeldByLockGroup ts => inTerms ByLockGroup ts
   HeldProved => Uncoordinated
-  HeldNatively => Uncoordinated
+  HeldNatively _ => Uncoordinated
   where
     inTerms : Coordinates -> NonEmpty CrossTerm -> ProgramCoordination
     inTerms by (MkNonEmpty t ts) =
@@ -242,29 +281,34 @@ export
 enforcementOf : Coordination cat -> ConstraintRef -> Lookup ConcurrencyEnforcement
 enforcementOf (MkCoordination ds) c = mapLookup decisionEnforcement (findFirst (\d => decisionRef d == c) ds)
 
-promote : AccessOp -> AccessOp
-promote (KeySel r) = KeyLock OneRow ForKeyShare r
-promote op = op
+promote : RowOrder -> LockingRead -> AccessOp -> AccessOp
+promote o m (KeySel r) = KeyLock o m r
+promote _ _ op = op
 
-||| What becomes of one access in the summary graph: out of it (a read of a check no interleaving can change,
-||| whose row locks, a foreign key's among them, still count for the row order), promoted to a locking read (the
-||| probe of a `RowLockEPQ` constraint), or in it. A check read naming a constraint the catalogue does not hold
-||| stays in the graph, never out.
+||| What becomes of one access in the summary graph: out of it (a check that reads no other row: one proved
+||| empty, or a CHECK on the row's own version), promoted to a locking read (the probe of a `RowLockEPQ`
+||| constraint), or in it. Every other check read stays in the graph, an I-confluent constraint's and a foreign
+||| key's among them: a read orders schedules whatever the invariant it guards, and RobustRC is serializability.
+||| A check read naming a constraint the catalogue does not hold stays in the graph, never out.
 public export
 data GraphAccess : Type where
   OutOfGraph : Access -> GraphAccess
   InGraph : Access -> GraphAccess
 
+||| `probeRows` is the order the probe's statement takes its rows in: a probe of a batch write locks one referenced
+||| row per row of the batch, in that order.
 export
-graphAccess : Coordination cat -> Access -> GraphAccess
-graphAccess co a = case a.origin of
+graphAccess : Coordination cat -> (probeRows : RowOrder) -> Access -> GraphAccess
+graphAccess co probeRows a = case a.origin of
   ProgramAccess => InGraph a
   CheckAccess c role => case enforcementOf co c of
     Missing => InGraph a
     Found ProvedEmpty => OutOfGraph a
-    Found NativePgLocked => OutOfGraph a
-    Found IConfluent => OutOfGraph a
-    Found (RowLockEPQ _) => case role of
-      ParentProbe => InGraph ({ op := promote a.op } a)
+    Found (NativePgLocked TupleCheck) => OutOfGraph a
+    Found (NativePgLocked UniqueIndexWait) => InGraph a
+    Found (NativePgLocked ForeignKeyProbe) => InGraph a
+    Found IConfluent => InGraph a
+    Found (RowLockEPQ m _) => case role of
+      ParentProbe => InGraph ({ op := promote probeRows m a.op } a)
       ViolationRead => InGraph a
     Found (LockGroupBarrier _) => InGraph a

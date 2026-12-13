@@ -83,6 +83,22 @@ export
 readTypeOf : AccessOp -> Bool
 readTypeOf op = readType (stmtType op)
 
+||| Whether a locking read's mode blocks a write (PostgreSQL's row lock matrix): `FOR KEY SHARE` lets an update
+||| that changes no key column through (`FOR NO KEY UPDATE`); every mode blocks a delete and a key update, and
+||| every other mode blocks every update. Against anything but an update, a locking read keeps its promotion.
+blocks : LockingRead -> AccessOp -> Bool
+blocks ForKeyShare (KeyUpd _ NonKeyColumns _ _) = False
+blocks ForKeyShare (PredUpd _ NonKeyColumns _ _ _) = False
+blocks _ _ = True
+
+||| An access as another access sees it: a locking read is an update of what it reads (PVLDB 2021's read
+||| promotion) only against a write its mode blocks; against one it lets through it is the plain read it is, so
+||| the counterflow edge from it to that write stays in the graph.
+seenBy : AccessOp -> AccessOp -> AccessOp
+seenBy (KeyLock o m r) w = if blocks m w then KeyLock o m r else KeySel r
+seenBy (PredLock o m p) w = if blocks m w then PredLock o m p else PredSel p noAttrs
+seenBy op _ = op
+
 ||| Figure 5's sets; an empty set where the figure has none.
 writeSet : AccessOp -> Attrs
 writeSet (KeySel _) = noAttrs
@@ -236,14 +252,40 @@ record EffectSet where
   snapshotRead : Bool
   effects : List Effect
 
-statementEffects : Coordination cat -> Nat -> Statement -> List Effect
-statementEffects co i s = go 0 (neToList s.accesses)
+||| The order a statement takes its rows in: one row where every access that takes rows takes one, else the
+||| order of its scan (a batch).
+statementRows : Statement -> RowOrder
+statementRows s = if all oneRow (neToList s.accesses) then OneRow else ScanOrder
   where
-    go : Nat -> List Access -> List Effect
-    go _ [] = []
-    go j (a :: as) = case graphAccess co a of
-      InGraph a' => MkEffect i j (statementWrites s) True a' :: go (S j) as
-      OutOfGraph a' => MkEffect i j (statementWrites s) False a' :: go (S j) as
+    oneRow : Access -> Bool
+    oneRow a = case a.op of
+      KeySel _ => True
+      PredSel _ _ => True
+      Ins OneRow _ => True
+      KeyUpd OneRow _ _ _ => True
+      PredUpd OneRow _ _ _ _ => True
+      KeyDel OneRow => True
+      PredDel OneRow _ => True
+      KeyLock OneRow _ _ => True
+      PredLock OneRow _ _ => True
+      _ => False
+
+||| A statement's effects after coordination. Whether the statement writes is read off the accesses as coordinated,
+||| so a check statement whose probe became a locking read counts as writing (it row-locks).
+statementEffects : Coordination cat -> Nat -> Statement -> List Effect
+statementEffects co i s =
+  let coordinated = map (graphAccess co (statementRows s)) (neToList s.accesses)
+      writes = any (\g => opWrites (accessOf g).op) coordinated
+   in go writes 0 coordinated
+  where
+    accessOf : GraphAccess -> Access
+    accessOf (InGraph a) = a
+    accessOf (OutOfGraph a) = a
+
+    go : Bool -> Nat -> List GraphAccess -> List Effect
+    go _ _ [] = []
+    go w j (InGraph a :: as) = MkEffect i j w True a :: go w (S j) as
+    go w j (OutOfGraph a :: as) = MkEffect i j w False a :: go w (S j) as
 
 export
 effectsOf : Coordination cat -> (ix : Nat) -> ProgramFacts -> EffectSet
@@ -426,6 +468,9 @@ record ClassLink where
   constructor MkClassLink
   fromClass : Nat
   toClass : Nat
+  ||| Whether the link's source is a read as its target sees it (`readTypeOf` of `seenBy`): a `FOR KEY SHARE`
+  ||| locking read is one against an update it lets through, an update against every other write.
+  sourceReads : Bool
   linkFlow : LinkFlow
 
 ||| A serializer of two classes by its two locks, where both classes have them among their targets (a class
@@ -442,13 +487,13 @@ serializerAt c d s = let (tc, td) = serializerTargets s in serializerOfLocks c d
 ||| Algorithm 1 between two classes of one relation.
 linksBetween : AccessClass -> AccessClass -> List ClassLink
 linksBetween c d =
-  let a = c.sample.op
-      b = d.sample.op
+  let a = seenBy c.sample.op d.sample.op
+      b = seenBy d.sample.op c.sample.op
       ta = stmtType a
       tb = stmtType b
-      nc = if cellHolds (ncCell ta tb) (ncConds a b) then [MkClassLink c.classId d.classId NonCounterflowLink] else []
+      nc = if cellHolds (ncCell ta tb) (ncConds a b) then [MkClassLink c.classId d.classId (readTypeOf a) NonCounterflowLink] else []
       cf = if cellHolds (cfCell ta tb) (cfConds a b)
-             then [MkClassLink c.classId d.classId (CounterflowLink (concatMap (serializerAt c d) (neToList (serializersOf c.sample d.sample))))]
+             then [MkClassLink c.classId d.classId (readTypeOf a) (CounterflowLink (concatMap (serializerAt c d) (neToList (serializersOf c.sample d.sample))))]
              else []
    in nc ++ cf
 
@@ -497,19 +542,26 @@ classify lps sets = map snd (mapToList (foldl addSet (MkClassing emptyMap emptyM
     addSet : Classing -> EffectSet -> Classing
     addSet st s = foldl (addOne s.snapshotRead (lookupOr 0 (lookupMap s.program lps)) s.program) st s.effects
 
+||| Every program's effects under its catalogue's coordination, numbered from `start` (a second generation's
+||| programs follow the first's).
+export
+effectSetsFrom : Coordination cat -> (start : Nat) -> List ProgramFacts -> List EffectSet
+effectSetsFrom _ _ [] = []
+effectSetsFrom co i (p :: ps) = effectsOf co i p :: effectSetsFrom co (S i) ps
+
+||| The summary graph of programs' effects: their classes, and the links between graphed classes of one relation.
+export
+graphOfEffects : (programCount : Nat) -> TotalMap Nat Nat -> List EffectSet -> SummaryGraph
+graphOfEffects n lps sets =
+  let cls = classify lps sets
+      graphed = foldl (\m, c => if c.graphed then insertWithMap (++) c.sample.rel [c] m else m) emptyMap cls
+      ls = concatMap (\(_, g) => [ l | c <- g, d <- g, l <- linksBetween c d ]) (mapToList graphed)
+   in MkSummaryGraph n lps sets cls ls
+
 ||| The summary graph with every write function locking at its lock point.
 export
 buildSummaryGraph : (cat : Catalogue) -> Coordination cat -> TotalMap Nat Nat -> SummaryGraph
-buildSummaryGraph cat co lps =
-  let sets = indexed 0 cat.programs
-      cls = classify lps sets
-      graphed = foldl (\m, c => if c.graphed then insertWithMap (++) c.sample.rel [c] m else m) emptyMap cls
-      ls = concatMap (\(_, g) => [ l | c <- g, d <- g, l <- linksBetween c d ]) (mapToList graphed)
-   in MkSummaryGraph (length cat.programs) lps sets cls ls
-  where
-    indexed : Nat -> List ProgramFacts -> List EffectSet
-    indexed _ [] = []
-    indexed i (p :: ps) = effectsOf co i p :: indexed (S i) ps
+buildSummaryGraph cat co lps = graphOfEffects (length cat.programs) lps (effectSetsFrom co 0 cat.programs)
 
 ||| A class's lock status at one program: the mode it holds each of the class's targets in (0 none, 1 shared, 2
 ||| exclusive). Members of one class with one status are alike under the held locks.

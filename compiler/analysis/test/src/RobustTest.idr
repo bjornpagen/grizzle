@@ -150,12 +150,21 @@ expectEnforcement name cat c want =
   let co = decideCoordination cat
       got = case enforcementOf co (MkConstraintRef c) of
         Found ProvedEmpty => "proved"
-        Found NativePgLocked => "native"
+        Found (NativePgLocked _) => "native"
         Found IConfluent => "confluent"
-        Found (RowLockEPQ _) => "row lock"
+        Found (RowLockEPQ _ _) => "row lock"
         Found (LockGroupBarrier _) => "barrier"
         Missing => "missing"
    in [MkOutcome (name ++ ": " ++ c ++ " is " ++ want) (got == want) got]
+
+||| The mode a RowLockEPQ constraint's probe takes.
+expectProbe : String -> Catalogue -> String -> String -> List Outcome
+expectProbe name cat c want =
+  let got = case enforcementOf (decideCoordination cat) (MkConstraintRef c) of
+        Found (RowLockEPQ ForKeyShare _) => "for key share"
+        Found (RowLockEPQ ForShare _) => "for share"
+        _ => "no row lock"
+   in [MkOutcome (name ++ ": " ++ c ++ "'s probe is " ++ want) (got == want) got]
 
 -- Cases ---------------------------------------------------------------------------------------------------
 
@@ -190,6 +199,34 @@ inclusion = MkCatalogue
       [stmt (checkRead "fk" ParentProbe (acc "parent" (KeySel key))) []]
   , writer "dropParent" (stmt (acc "parent" (KeyDel OneRow)) [])
       [stmt (checkRead "fk" ViolationRead (acc "child" (PredSel key noAttrs))) []]
+  ]
+  [MkConstraintFacts (MkConstraintRef "fk")
+     (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) key])
+              (KeyedInclusion 0 1))]
+
+||| The inclusion dependency into open parents (the parent atom reads its status too), with a program closing a
+||| parent by an update of no key column. FOR KEY SHARE would let that update through (FOR NO KEY UPDATE), so the
+||| probe takes FOR SHARE.
+inclusionOpen : Catalogue
+inclusionOpen = MkCatalogue
+  [ writer "addChild" (stmt (acc "child" (Ins OneRow KeySlotOnly)) [])
+      [stmt (checkRead "fk" ParentProbe (acc "parent" (KeySel (attrs [0, 1])))) []]
+  , writer "closeParent" (stmt (acc "parent" (KeyUpd OneRow NonKeyColumns noAttrs v)) [])
+      [stmt (checkRead "fk" ViolationRead (acc "child" (PredSel key noAttrs))) []]
+  ]
+  [MkConstraintFacts (MkConstraintRef "fk")
+     (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) (attrs [0, 1])])
+              (KeyedInclusion 0 1))]
+
+||| An invariant-confluent constraint's check read still orders schedules: P1 inserts a parent then sets a flag;
+||| P2 reads the flag, then inserts a child whose check reads the parent. P2 -rw(flag)-> P1 -wr(parent)-> P2 is not
+||| serializable under READ COMMITTED although no interleaving breaks the constraint, so the plan takes locks.
+confluentReadOrders : Catalogue
+confluentReadOrders = MkCatalogue
+  [ writer "addParent" (stmt (acc "parent" (Ins OneRow KeySlotOnly)) [])
+      [stmt (acc "flag" (KeyUpd OneRow NonKeyColumns noAttrs v)) []]
+  , writer "addChild" (stmt (acc "flag" (KeySel v)) [])
+      [stmt (acc "child" (Ins OneRow KeySlotOnly)) [], stmt (checkRead "fk" ParentProbe (acc "parent" (KeySel key))) []]
   ]
   [MkConstraintFacts (MkConstraintRef "fk")
      (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) key])
@@ -381,6 +418,10 @@ cases =
   ++ expectPlan "write skew, no group" writeSkewNoGroup [(0, "relation oncall")]
   ++ expectEnforcement "inclusion" inclusion "fk" "row lock"
   ++ expectPlan "inclusion" inclusion []
+  ++ expectProbe "inclusion" inclusion "fk" "for key share"
+  ++ expectProbe "inclusion into open parents" inclusionOpen "fk" "for share"
+  ++ expectEnforcement "confluent read orders" confluentReadOrders "fk" "confluent"
+  ++ expectUnlockedRefused "confluent read orders" confluentReadOrders
   ++ expectEnforcement "inclusion, insert only" inclusionInsertOnly "fk" "confluent"
   ++ expectPlan "inclusion, insert only" inclusionInsertOnly []
   ++ expectEnforcement "capacity" capacity "cap" "barrier"

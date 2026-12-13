@@ -93,6 +93,8 @@ record SubLink where
   linkFrom : Subclass
   linkTo : Subclass
   counter : Bool
+  ||| Whether the link's source is a read as its target sees it (`ClassLink.sourceReads`).
+  sourceReads : Bool
   ||| A counterflow link's serializers (none for a non-counterflow one).
   subSerializers : List SerializerAt
   fromHub : Nat
@@ -141,18 +143,17 @@ hubGraph h g =
     serializersOfFlow NonCounterflowLink = []
     serializersOfFlow (CounterflowLink ss) = ss
 
-    linkPairs : TotalMap Nat (List Subclass) -> ClassLink -> List (Subclass, Subclass, Bool, List SerializerAt)
+    linkPairs : TotalMap Nat (List Subclass) -> ClassLink -> List (Subclass, Subclass, Bool, Bool, List SerializerAt)
     linkPairs m l =
-      [ (a, b, isCounter l.linkFlow, serializersOfFlow l.linkFlow)
+      [ (a, b, isCounter l.linkFlow, l.sourceReads, serializersOfFlow l.linkFlow)
       | a <- subsOf m l.fromClass, b <- subsOf m l.toClass, survives a b l.linkFlow ]
 
-    addLink : (HubIds, List SubLink) -> (Subclass, Subclass, Bool, List SerializerAt) -> (HubIds, List SubLink)
-    addLink (st, acc) (a, b, f, ss) =
+    addLink : (HubIds, List SubLink) -> (Subclass, Subclass, Bool, Bool, List SerializerAt) -> (HubIds, List SubLink)
+    addLink (st, acc) (a, b, f, srcRead, ss) =
       let (o, st1) = hubId (OutHub a.ofClass.classId a.status f) st
           writerSrc = not a.ofClass.fromRead
-          srcRead = readTypeOf a.ofClass.sample.op
           (i, st2) = hubId (InHub b.ofClass.classId b.status f srcRead writerSrc) st1
-       in (st2, MkSubLink a b f ss o i :: acc)
+       in (st2, MkSubLink a b f srcRead ss o i :: acc)
 
     memberOuts : HubIds -> List SubLink -> List MemberOut
     memberOuts st sls =
@@ -163,7 +164,7 @@ hubGraph h g =
     memberIns st sls =
       let hubs = dedupIns (map (\l => (l.toHub, l)) sls)
        in concatMap (\(hb, l) =>
-            map (\(q, e) => MkMemberIn hb l.counter (readTypeOf l.linkFrom.ofClass.sample.op)
+            map (\(q, e) => MkMemberIn hb l.counter l.sourceReads
                                        (not l.linkFrom.ofClass.fromRead) e.pos e.stmtWrites q) l.linkTo.subMembers) hubs
       where
         dedupIns : List (Nat, SubLink) -> List (Nat, SubLink)
@@ -226,6 +227,10 @@ siteDanger (MkSite cfin ncread nclatest cfout) = case cfout of
       Missing => False
       Found (q, writes) => orB (out < q) (andB (out == q) writes)
 
+||| A counterflow link between two write functions: neither end's class is a single-snapshot read's.
+writerCounterflow : SubLink -> Bool
+writerCounterflow l = all id [l.counter, not l.linkFrom.ofClass.fromRead, not l.linkTo.ofClass.fromRead]
+
 ||| A dangerous closed walk, as what makes it: its component's programs, the program where its dangerous pair
 ||| meets, and every counterflow link between write functions inside the component (the links a lock plan must
 ||| break there).
@@ -259,7 +264,7 @@ dangerousCycles h g =
       linksIn = filter (\l => same compOf l.fromHub l.toHub) hg.subLinks
       sites = foldl (\m, x => update x.outProgram (withOut x) m) (foldl (\m, x => update x.inProgram (withIn x) m) emptyMap insIn) outsIn
       ncComps = foldl (\m, l => if l.counter then m else mark (comp compOf l.fromHub) m) emptyMap linksIn
-      writerLinks = foldl (\m, l => if andB l.counter (not l.linkFrom.ofClass.fromRead)
+      writerLinks = foldl (\m, l => if writerCounterflow l
                                       then insertWithMap (++) (comp compOf l.fromHub) [l] m else m) emptyMap linksIn
    in filterMapLookup (dangerIn compOf sites ncComps writerLinks) (numbered 0 comps)
   where
@@ -314,6 +319,7 @@ record ProgramEdge where
   edgeSrcPos : Nat
   edgeSrcRead : Bool
   edgeSrcWriter : Bool
+  edgeDstWriter : Bool
   edgeDstPos : Nat
   edgeDstWrites : Bool
 
@@ -330,10 +336,18 @@ record CycleState where
   siteComps : TotalMap Nat ()
   writerCfComps : TotalMap Nat ()
 
+||| The state of a graph under held locks, where it has no dangerous cycle: only a graph whose every component
+||| lacks one of an internal non-counterflow edge, a dangerous site and a writers' counterflow edge is a
+||| `CycleState`, so adding edges to it starts from a safe graph.
+public export
+data CycleStateCheck : Type where
+  SafeCycleState : CycleState -> CycleStateCheck
+  HasDangerousCycle : CycleStateCheck
+
 ||| The state of the graph under held locks: the hub graph's components restricted to programs (program
 ||| reachability is the hub graph's), its internal member edges' sites and its components' facts.
 export
-cycleState : Holdings -> SummaryGraph -> CycleState
+cycleState : Holdings -> SummaryGraph -> CycleStateCheck
 cycleState h g =
   let hg = hubGraph h g
       memberEdges = map (\m => (m.outProgram, m.outHub)) hg.outs ++ map (\m => (m.inHub, m.inProgram)) hg.ins
@@ -344,9 +358,10 @@ cycleState h g =
       linksIn = filter (\l => sameIn compOf l.fromHub l.toHub) hg.subLinks
       sites = foldl (\m, x => upd x.outProgram (withOut x) m) (foldl (\m, x => upd x.inProgram (withIn x) m) emptyMap insIn) outsIn
       nc = foldl (\m, l => if l.counter then m else insertMap (compAt compOf l.fromHub) () m) emptyMap linksIn
-      wcf = foldl (\m, l => if andB l.counter (not l.linkFrom.ofClass.fromRead) then insertMap (compAt compOf l.fromHub) () m else m) emptyMap linksIn
+      wcf = foldl (\m, l => if writerCounterflow l then insertMap (compAt compOf l.fromHub) () m else m) emptyMap linksIn
       sc = foldl (\m, (v, st) => if siteDanger st then insertMap (compAt compOf v) () m else m) emptyMap (mapToList sites)
-   in MkCycleState compOf sites nc sc wcf
+   in if any (\(c, _) => andB (memberMap c sc) (memberMap c wcf)) (mapToList nc) then HasDangerousCycle
+      else SafeCycleState (MkCycleState compOf sites nc sc wcf)
   where
     numberComps : Nat -> List (Component Nat) -> TotalMap Nat Nat -> TotalMap Nat Nat
     numberComps _ [] m = m
@@ -393,7 +408,7 @@ addEdges st (e :: rest) =
             st1 = { stateSites := insertMap e.edgeTo siteV sites1
                   , siteComps := if orB (siteDanger siteU) (siteDanger siteV) then insertMap cu () st.siteComps else st.siteComps
                   , ncComps := if e.edgeCounter then st.ncComps else insertMap cu () st.ncComps
-                  , writerCfComps := if andB e.edgeCounter e.edgeSrcWriter then insertMap cu () st.writerCfComps else st.writerCfComps
+                  , writerCfComps := if all id [e.edgeCounter, e.edgeSrcWriter, e.edgeDstWriter] then insertMap cu () st.writerCfComps else st.writerCfComps
                   } st
          in if andB (memberMap cu st1.ncComps) (andB (memberMap cu st1.siteComps) (memberMap cu st1.writerCfComps))
               then MakesDangerous else addEdges st1 rest
