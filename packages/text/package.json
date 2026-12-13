@@ -17,6 +17,7 @@
 		"./codepoints": "./src/codepoints.ts",
 		"./utf8": "./src/utf8.ts",
 		"./decode": "./src/decode.ts",
+		"./json": "./src/json.ts",
 		"./framing": "./src/framing.ts",
 		"./sha256": "./src/sha256.ts",
 		"./package.json": "./package.json"

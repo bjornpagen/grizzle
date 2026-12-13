@@ -66,7 +66,7 @@ const smallStackModules: ReadonlyArray<string> = ["test/unit/text/**/*.test.ts"]
  */
 export default defineRunner({
 	budget: { run: runBudgetMillis, modules: importBudgetModules },
-	include: ["test/**/*.test.ts"],
+	include: ["test/**/*.test.ts", "packages/edge/test/**/*.test.ts"],
 	smallStack: smallStackModules,
 	conditions: [],
 	environment: [],

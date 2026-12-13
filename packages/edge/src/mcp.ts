@@ -1,0 +1,498 @@
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
+import {
+	isObject,
+	type Json,
+	type JsonNumber,
+	type JsonObject,
+	jsonArray,
+	jsonNull,
+	jsonNumber,
+	jsonObject,
+	writeJson
+} from "@bjornpagen/grizzle-text/json"
+import { regex } from "arkregex"
+import { Array as Arr, Effect } from "effect"
+import { requestJson } from "#edge/body.ts"
+import { type CallError, DoorRefused, errorJson, statusOf } from "#edge/errors.ts"
+import type { McpView } from "#edge/generated.ts"
+import { callEndpoint, type ServedDoor } from "#edge/serve.ts"
+
+/** An answer as data: its status, its headers and its JSON body, or none (a 202). */
+export interface Answer {
+	readonly status: number
+	readonly headers: ReadonlyArray<readonly [string, string]>
+	readonly body: { readonly kind: "json"; readonly json: Json } | { readonly kind: "none" }
+}
+
+/** The modern revision a door speaks statelessly (MCP 2026-07-28, basic/versioning). */
+const modernRevision = "2026-07-28"
+
+/**
+ * Every revision a door speaks: 2026-07-28 statelessly, and the 2025 revisions after `initialize`, for plain tool
+ * calls alone, since some Claude connections still open with `initialize` (Claude's connector docs).
+ */
+type Revision = typeof modernRevision | "2025-11-25" | "2025-06-18"
+
+/** The 2025 revisions, newest first, which `initialize` negotiates. */
+const initializedRevisions = ["2025-11-25", "2025-06-18"] as const satisfies ReadonlyArray<Revision>
+
+/** How a revision is spoken: statelessly, every request carrying its metadata, or after an `initialize` handshake. */
+type Era = "stateless" | "initialized"
+
+const eraOf = (revision: Revision): Era => {
+	switch (revision) {
+		case "2026-07-28":
+			return "stateless"
+		case "2025-11-25":
+		case "2025-06-18":
+			return "initialized"
+	}
+}
+
+/**
+ * The revision a request's MCP-Protocol-Version header states: one the door speaks; none stated, which a 2025 client's
+ * `initialize` sends, read as the newest 2025 revision (the handshake negotiates the client's); or another, refused.
+ */
+const revisionOf = (header: string | null): Revision | undefined =>
+	header === null
+		? initializedRevisions[0]
+		: header === modernRevision || header === "2025-11-25" || header === "2025-06-18"
+			? header
+			: undefined
+
+/** The MCP Apps extension's identifier and its views' MIME type (ext-apps specification 2026-01-26). */
+const appsExtension = "io.modelcontextprotocol/ui"
+const appMimeType = "text/html;profile=mcp-app"
+
+/** JSON-RPC and MCP error codes a door answers with (JSON-RPC 2.0; MCP 2026-07-28 schema). */
+const codes = {
+	invalidRequest: -32600,
+	methodNotFound: -32601,
+	invalidParams: -32602,
+	headerMismatch: -32020,
+	unsupportedVersion: -32022
+} as const
+
+/** A JSON-RPC request's id. */
+type Id = string | JsonNumber
+
+/** A JSON-RPC message the door was sent: a request, with its id, or a notification, which has none. */
+type Message =
+	| {
+			readonly kind: "request"
+			readonly id: Id
+			readonly method: string
+			readonly params: JsonObject
+	  }
+	| { readonly kind: "notification"; readonly method: string; readonly params: JsonObject }
+
+/** Which request an error answers: one by its id, or none the door could read. */
+type Answering = { readonly kind: "request"; readonly id: Id } | { readonly kind: "unread" }
+
+const answer = (status: number, value: Json, headers: Answer["headers"]): Answer => ({
+	status,
+	headers,
+	body: { kind: "json", json: value }
+})
+
+const code = (n: number): JsonNumber => jsonNumber(String(n))
+
+const rpcError = (
+	status: number,
+	to: Answering,
+	errorCode: number,
+	message: string,
+	data: JsonObject | null
+): Answer =>
+	answer(
+		status,
+		jsonObject([
+			["jsonrpc", "2.0"],
+			["id", to.kind === "request" ? to.id : jsonNull],
+			[
+				"error",
+				jsonObject([
+					["code", code(errorCode)],
+					["message", message],
+					...(data === null ? [] : [["data", data] as const])
+				])
+			]
+		]),
+		[]
+	)
+
+const rpcResult = (id: Id, result: JsonObject): Answer =>
+	answer(
+		200,
+		jsonObject([
+			["jsonrpc", "2.0"],
+			["id", id],
+			["result", result]
+		]),
+		[]
+	)
+
+/**
+ * An HTTP refusal: its status and its error, with a Bearer challenge on a 401 (RFC 6750 section 3) and `Allow` on a
+ * 405.
+ */
+export const refusalAnswer = (error: DoorRefused | CallError): Answer =>
+	answer(statusOf(error), errorJson(error), challengeOf(error))
+
+const challengeOf = (error: DoorRefused | CallError): Answer["headers"] => {
+	if (error._tag !== "DoorRefused") {
+		return []
+	}
+	switch (error.kind) {
+		case "tokenExpired":
+			return [["www-authenticate", 'Bearer error="invalid_token"']]
+		case "unauthenticated":
+			return [["www-authenticate", "Bearer"]]
+		case "method":
+			return [["allow", "POST"]]
+		case "route":
+		case "origin":
+		case "forbidden":
+		case "inputTooLarge":
+		case "input":
+			return []
+	}
+}
+
+const isId = (id: Json): id is Id =>
+	typeof id === "string" || (typeof id === "object" && id.tag === "JsonNumber")
+
+/** A body's JSON-RPC message, or none. */
+const messageOf = (body: Json): Message | undefined => {
+	if (!isObject(body) || body.members.get("jsonrpc") !== "2.0") {
+		return undefined
+	}
+	const method = body.members.get("method")
+	const params = body.members.get("params") ?? jsonObject([])
+	const id = body.members.get("id")
+	if (typeof method !== "string" || !isObject(params)) {
+		return undefined
+	}
+	if (id === undefined) {
+		return { kind: "notification", method, params }
+	}
+	return isId(id) ? { kind: "request", id, method, params } : undefined
+}
+
+const sentinel = regex("^=\\?base64\\?([A-Za-z0-9+/=]*)\\?=$")
+
+const base64Alphabet = regex("^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$")
+
+/** The bytes a Base64 text spells (RFC 4648 section 4, padded), or none where it is not one. */
+const base64Bytes = (text: string): Uint8Array | undefined =>
+	base64Alphabet.test(text) ? Uint8Array.fromBase64(text) : undefined
+
+/** A header's value with MCP's Base64 sentinel decoded (`=?base64?...?=`, MCP 2026-07-28 streamable-http). */
+const headerValue = (raw: string): string | undefined => {
+	const encoded = sentinel.exec(raw)?.[1]
+	if (encoded === undefined) {
+		return raw
+	}
+	const bytes = base64Bytes(encoded)
+	return bytes === undefined ? undefined : utf8Text(bytes)
+}
+
+/**
+ * The first way a modern request's headers do not mirror its body (MCP 2026-07-28 "Server Validation"):
+ * `MCP-Protocol-Version` against `_meta`'s protocol version, `Mcp-Method` against the method, and `Mcp-Name` (its
+ * Base64 sentinel decoded) against the tool's name or the resource's URI where the method names one; or none.
+ */
+const headerMismatch = (request: Request, message: Message): string | undefined => {
+	const meta = message.params.members.get("_meta") ?? jsonNull
+	if (
+		!isObject(meta) ||
+		meta.members.get("io.modelcontextprotocol/protocolVersion") !== modernRevision
+	) {
+		return "MCP-Protocol-Version does not match _meta's io.modelcontextprotocol/protocolVersion"
+	}
+	if (request.headers.get("mcp-method") !== message.method) {
+		return "Mcp-Method does not match the method"
+	}
+	const nameMember =
+		message.method === "tools/call"
+			? "name"
+			: message.method === "resources/read"
+				? "uri"
+				: undefined
+	if (nameMember === undefined) {
+		return undefined
+	}
+	const header = request.headers.get("mcp-name")
+	const named = message.params.members.get(nameMember)
+	return header !== null && typeof named === "string" && headerValue(header) === named
+		? undefined
+		: "Mcp-Name does not match the body's name or uri"
+}
+
+const strings = (values: ReadonlyArray<string>): Json => jsonArray(values)
+
+const viewMeta = (resourceUri: string, visibility: ReadonlyArray<string>): Json =>
+	jsonObject([
+		[
+			"ui",
+			jsonObject([
+				["resourceUri", resourceUri],
+				["visibility", strings(visibility)]
+			])
+		]
+	])
+
+/** A door's tools as `tools/list` lists them, each with its MCP Apps view where it renders one. */
+const toolList = <S>(door: ServedDoor<S>): Json =>
+	jsonArray(
+		Arr.map(Arr.fromIterable(door.tools.values()), ({ tool, served }) =>
+			jsonObject([
+				["name", tool.name],
+				["description", served.endpoint.description],
+				["inputSchema", served.endpoint.inputSchema],
+				["outputSchema", served.endpoint.outputSchema],
+				...(tool.ui.kind === "view"
+					? [["_meta", viewMeta(tool.ui.resourceUri, tool.ui.visibility)] as const]
+					: [])
+			])
+		)
+	)
+
+const resourceOf = (view: McpView): ReadonlyArray<readonly [string, Json]> => [
+	["uri", view.uri],
+	["name", view.name],
+	["mimeType", appMimeType]
+]
+
+const viewContents = (view: McpView): Json =>
+	jsonArray([
+		jsonObject([
+			...resourceOf(view),
+			["text", view.html],
+			[
+				"_meta",
+				jsonObject([
+					[
+						"ui",
+						jsonObject([
+							[
+								"csp",
+								jsonObject([
+									["connectDomains", strings(view.csp.connectDomains)],
+									["resourceDomains", strings(view.csp.resourceDomains)]
+								])
+							]
+						])
+					]
+				])
+			]
+		])
+	])
+
+const capabilities = (): JsonObject =>
+	jsonObject([
+		["tools", jsonObject([])],
+		["resources", jsonObject([])],
+		["extensions", jsonObject([[appsExtension, jsonObject([])]])]
+	])
+
+const supported = (): Json => strings([modernRevision, ...initializedRevisions])
+
+/**
+ * One request to an MCP door, after its method (POST) and Origin are admitted and its session verified (a 401
+ * otherwise, before the body is read): its body, at most the door's bound, read as one JSON-RPC message and answered
+ * in its revision (Revision): 2026-07-28 statelessly, its headers checked against its body; a 2025 revision as
+ * `initialize` negotiated it, with no session, for plain tool calls. Another revision is refused naming those spoken. A tool's call is its endpoint's call (serve.ts callEndpoint); a call's failure is the
+ * tool's result, `isError` set, its structured content the error; a session's failure is the HTTP 401.
+ */
+export const answerMcp = <S>(
+	door: ServedDoor<S>,
+	payload: JsonObject,
+	request: Request
+): Effect.Effect<Answer, never, S> =>
+	Effect.gen(function* () {
+		const header = request.headers.get("mcp-protocol-version")
+		const body = yield* requestJson(request, door.door.maxRequestBytes)
+		const message = messageOf(body)
+		if (message === undefined) {
+			return rpcError(
+				400,
+				{ kind: "unread" },
+				codes.invalidRequest,
+				"the body is no JSON-RPC 2.0 message",
+				null
+			)
+		}
+		const answering: Answering =
+			message.kind === "request" ? { kind: "request", id: message.id } : { kind: "unread" }
+		const revision = revisionOf(header)
+		if (revision === undefined) {
+			return rpcError(
+				400,
+				answering,
+				codes.unsupportedVersion,
+				"Unsupported protocol version",
+				jsonObject([
+					["supported", supported()],
+					["requested", header ?? jsonNull]
+				])
+			)
+		}
+		const era = eraOf(revision)
+		const mismatch = era === "stateless" ? headerMismatch(request, message) : undefined
+		if (mismatch !== undefined) {
+			return rpcError(400, answering, codes.headerMismatch, `Header mismatch: ${mismatch}`, null)
+		}
+		if (message.kind === "notification") {
+			return { status: 202, headers: [], body: { kind: "none" } } satisfies Answer
+		}
+		return yield* answerRequest(door, payload, era, message)
+	}).pipe(Effect.catch((refused: DoorRefused) => refused.pipe(refusalAnswer, Effect.succeed)))
+
+/** A JSON-RPC request's answer. */
+const answerRequest = <S>(
+	door: ServedDoor<S>,
+	payload: JsonObject,
+	era: Era,
+	message: Extract<Message, { readonly kind: "request" }>
+): Effect.Effect<Answer, never, S> => {
+	const to: Answering = { kind: "request", id: message.id }
+	/** A failure the client caused: 400 when stateless, the HTTP status speaking for it; 200 after initialize. */
+	const clientStatus = era === "stateless" ? 400 : 200
+	const complete = (members: ReadonlyArray<readonly [string, Json]>): Answer =>
+		rpcResult(
+			message.id,
+			jsonObject(era === "stateless" ? [["resultType", "complete"], ...members] : members)
+		)
+	const serverInfo = jsonObject([
+		["name", `grizzle-${door.door.name}`],
+		["version", "2"]
+	])
+	switch (message.method) {
+		case "server/discover":
+			return Effect.succeed(
+				era === "initialized"
+					? rpcError(200, to, codes.methodNotFound, "server/discover is a 2026-07-28 method", null)
+					: complete([
+							["supportedVersions", strings([modernRevision])],
+							["capabilities", capabilities()],
+							["_meta", jsonObject([["io.modelcontextprotocol/serverInfo", serverInfo]])],
+							["instructions", door.door.description]
+						])
+			)
+		case "initialize": {
+			if (era === "stateless") {
+				return Effect.succeed(
+					rpcError(404, to, codes.methodNotFound, "initialize is no 2026-07-28 method", null)
+				)
+			}
+			const asked = message.params.members.get("protocolVersion")
+			const negotiated: Revision = asked === "2025-06-18" ? asked : initializedRevisions[0]
+			return Effect.succeed(
+				complete([
+					["protocolVersion", negotiated],
+					["capabilities", capabilities()],
+					["serverInfo", serverInfo],
+					["instructions", door.door.description]
+				])
+			)
+		}
+		case "ping":
+			return Effect.succeed(complete([]))
+		case "tools/list":
+			return Effect.succeed(complete([["tools", toolList(door)]]))
+		case "resources/list":
+			return Effect.succeed(
+				complete([
+					[
+						"resources",
+						jsonArray(
+							Arr.map(Arr.fromIterable(door.views.values()), (view) => jsonObject(resourceOf(view)))
+						)
+					]
+				])
+			)
+		case "resources/read": {
+			const uri = message.params.members.get("uri")
+			const view = typeof uri === "string" ? door.views.get(uri) : undefined
+			return Effect.succeed(
+				view === undefined
+					? rpcError(
+							clientStatus,
+							to,
+							codes.invalidParams,
+							"no view of the door is at that uri",
+							null
+						)
+					: complete([["contents", viewContents(view)]])
+			)
+		}
+		case "tools/call": {
+			const name = message.params.members.get("name")
+			const tool = typeof name === "string" ? door.tools.get(name) : undefined
+			if (tool === undefined) {
+				return Effect.succeed(
+					rpcError(
+						clientStatus,
+						to,
+						codes.invalidParams,
+						"no tool of the door is of that name",
+						null
+					)
+				)
+			}
+			const args = message.params.members.get("arguments") ?? jsonObject([])
+			return callEndpoint(tool.served, payload, Effect.succeed(args)).pipe(
+				Effect.match({
+					onSuccess: (output) =>
+						complete([
+							[
+								"content",
+								jsonArray([
+									jsonObject([
+										["type", "text"],
+										["text", writeJson(output)]
+									])
+								])
+							],
+							["structuredContent", output],
+							["isError", false]
+						]),
+					onFailure: (error) =>
+						complete([
+							[
+								"content",
+								jsonArray([
+									jsonObject([
+										["type", "text"],
+										["text", error.message]
+									])
+								])
+							],
+							["structuredContent", errorJson(error)],
+							["isError", true]
+						])
+				})
+			)
+		}
+		default:
+			return Effect.succeed(
+				rpcError(
+					era === "stateless" ? 404 : 200,
+					to,
+					codes.methodNotFound,
+					`no method ${message.method}`,
+					null
+				)
+			)
+	}
+}
+
+/** Whether a browser's Origin may reach a door: none stated, or one of the authorized parties. */
+export const originAdmitted = (
+	request: Request,
+	authorizedParties: ReadonlyArray<string>
+): boolean => {
+	const origin = request.headers.get("origin")
+	return origin === null || Arr.contains(authorizedParties, origin)
+}

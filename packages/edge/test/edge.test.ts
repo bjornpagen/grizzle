@@ -1,0 +1,151 @@
+/**
+ * A mounted Worker answers every request as the edge's contract states (docs/edge.md), over a hand-written endpoints
+ * module (qti.endpoints.ts) and a model of the runtime (edge.fixtures.ts modelRuntime), its callers holding Clerk test
+ * tokens: session tokens of Clerk's version 2 payload, signed RS256 by a test instance's 3,072-bit key (as Clerk's newer
+ * instances sign) or the 2,048-bit key it rotated from, both PEM blocks in the Worker's `CLERK_JWT_KEY`, or by a key of
+ * no instance of the application's.
+ *
+ * - The oracle is the contract's table: each case's request, its status and what its JSON body holds (docs/edge.md
+ *   "Statuses" and "MCP"), written by hand per case, sharing no code with the edge.
+ * - The box, exhausted: every request of edge.fixtures.ts requestCases, each against a fresh store holding item i_a.
+ * - Situations: a refusal at the door, a runtime error, a served answer, an MCP exchange.
+ */
+
+import { assert } from "@bjornpagen/testing/assert"
+import { type Reached } from "@bjornpagen/testing/features"
+import { finite, int } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, String as Str } from "effect"
+import {
+	answered,
+	brokenModules,
+	endpoints,
+	mountRefuses,
+	oracleAnswer,
+	oracleCases,
+	requestCases,
+	type Situation
+} from "#edge-test/edge.fixtures.ts"
+
+/** A mounted Worker answers each request with its contract's status and body. */
+export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = property.exhaust(
+	finite((source) => Arr.getUnsafe(requestCases, source.draw(int(0, requestCases.length - 1)))),
+	{
+		needs: {},
+		situations: [
+			"refused at the door",
+			"a runtime error",
+			"a served answer",
+			"an MCP exchange"
+		] satisfies ReadonlyArray<Reached<Situation>>,
+		check: (_, c: Case<Situation>) => (value) =>
+			Effect.gen(function* () {
+				c.note(value.situation)
+				const answer = yield* answered(value)
+				assert.equal(answer.status, value.expected.status, `${value.name}: the status`)
+				assert.ok(
+					value.expected.body(answer.json),
+					`${value.name}: the body holds ${value.expected.holds}`
+				)
+				if (answer.status === 401) {
+					assert.ok(
+						Str.startsWith("Bearer")(answer.headers.get("www-authenticate") ?? ""),
+						`${value.name}: a Bearer challenge`
+					)
+				}
+			}),
+		show: (value) => value.name,
+		oracle: { kind: "specification", name: "docs/edge.md's statuses and MCP answers, per request" },
+		box: "every request of requestCases",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/clerk.ts",
+				original: "if (azp === undefined || !Arr.contains(keys.authorizedParties, azp)) {",
+				replacement: "if (azp === undefined) {",
+				why: "A token minted for another origin passes (Clerk's azp check, the subdomain cookie leaking attack): the case of another origin's token answers 200."
+			},
+			{
+				file: "packages/edge/src/clerk.ts",
+				original: 'if (textClaim(payload, "sts") !== "active") {',
+				replacement: 'if (textClaim(payload, "sts") === "deleted") {',
+				why: "A pending session, which Clerk treats as signed out, is served."
+			},
+			{
+				file: "packages/edge/src/body.ts",
+				original: "if (length > maxBytes) {",
+				replacement: "if (length > maxBytes * 4) {",
+				why: "A body past its endpoint's bound is read whole and answered as the program's input."
+			},
+			{
+				file: "packages/edge/src/clerk.ts",
+				original: 'if (textClaim(payload, "iss") !== keys.issuer) {',
+				replacement: 'if (textClaim(payload, "iss") === "") {',
+				why: "A token of another Clerk instance's issuer is served."
+			},
+			{
+				file: "packages/edge/src/clerk.ts",
+				original:
+					"if (exp - iat > keys.tokenLifetimeSeconds || exp < nbf || iat > nowSeconds + clockSkewSeconds) {",
+				replacement: "if (exp < nbf || iat > nowSeconds + clockSkewSeconds) {",
+				why: "A token whose window passes the instance's token lifetime is served."
+			},
+			{
+				file: "packages/text/src/json.ts",
+				original: "if (frame.members.has(key.value)) {",
+				replacement: "if (frame.members.size < 0) {",
+				why: "A payload or body holding a key twice is read, its last value taken."
+			},
+			{
+				file: "packages/edge/src/errors.ts",
+				original: "\tRefused: 409,",
+				replacement: "\tRefused: 400,",
+				why: "A write its constraint refuses answers as a bad input, which a client would not retry differently."
+			}
+		]
+	}
+)
+
+/** Mounting a module the engine never emits throws, so its Worker never deploys; the fixture module mounts. */
+export const mountingAModuleTheEngineNeverEmitsThrowsSoItsWorkerNeverDeploys = property.exhaust(
+	finite((source) => Arr.getUnsafe(brokenModules, source.draw(int(0, brokenModules.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.sync(() => {
+				assert.ok(mountRefuses(value.module), `${value.name}: mount throws`)
+				assert.ok(!mountRefuses(endpoints), "the fixture module mounts")
+			}),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "serve.ts served: the facts that make a module no engine's"
+		},
+		box: "every one-mutation break of the fixture module in brokenModules",
+		kept: [],
+		kills: []
+	}
+)
+
+/**
+ * The oracle's test host (its own entry, @bjornpagen/grizzle-edge/oracle) takes a request's claims from its
+ * x-oracle-claims header, read strictly, and serves the endpoint over Node; a production host refuses that header
+ * (the case "claims in an x-oracle-claims header, no bearer token" above).
+ */
+export const theOraclesTestHostTakesClaimsFromItsHeaderAlone = property.exhaust(
+	finite((source) => Arr.getUnsafe(oracleCases, source.draw(int(0, oracleCases.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.map(oracleAnswer(value), (status) => {
+				assert.equal(status, value.status, `${value.name}: the status`)
+			}),
+		show: (value) => value.name,
+		oracle: { kind: "specification", name: "oracle.ts: the header's claims, or 401" },
+		box: "every oracle case",
+		kept: [],
+		kills: []
+	}
+)

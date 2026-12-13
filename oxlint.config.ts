@@ -293,12 +293,19 @@ export default defineConfig(
 		unassignedImports: ["@bjornpagen/testing/calls-start"],
 		environment: {
 			/** The runtime's source, which reads no environment: a deployment passes what it needs as configuration. */
-			library: ["packages/run/src"],
+			library: ["packages/run/src", "packages/edge/src"],
 			readers: []
 		},
 		ceremony: ["test/**", "scripts/**", "packages/pg/**"],
 		plugin: {
-			"bearer-owners": { owners: [] },
+			"bearer-owners": {
+				owners: [
+					"packages/edge/src/deploy.ts",
+					"packages/edge/src/mcp.ts",
+					"packages/edge/src/sessions.ts",
+					"packages/edge/test/edge.fixtures.ts"
+				]
+			},
 			"side-effect-free": { modules: [] },
 			"import-doors": {
 				doors: [
@@ -364,7 +371,7 @@ export default defineConfig(
 			},
 			{
 				/** No declaration of the source a consumer compiles is named like a React hook (HOOK_FREE_NAME). */
-				files: ["packages/run/src/**"],
+				files: ["packages/run/src/**", "packages/edge/src/**"],
 				rules: active({
 					"eslint/id-match": [
 						"error",

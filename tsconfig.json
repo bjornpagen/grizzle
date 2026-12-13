@@ -189,10 +189,22 @@
 				"allowedDuplicatedPackages": [],
 				"overrides": [
 					{
-						"include": ["packages/pg/src/foreign-postmasters.ts"],
+						"include": [
+							"packages/pg/src/foreign-postmasters.ts",
+							"packages/edge/src/host.ts",
+							"packages/edge/test/edge.fixtures.ts"
+						],
 						"options": {
 							"diagnosticSeverity": {
 								"strictEffectProvide": "off"
+							}
+						}
+					},
+					{
+						"include": ["packages/edge/src/node.ts"],
+						"options": {
+							"diagnosticSeverity": {
+								"nodeBuiltinImport": "off"
 							}
 						}
 					}

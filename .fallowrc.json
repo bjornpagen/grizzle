@@ -8,7 +8,8 @@
 		"test.config.ts",
 		// The cluster configuration, which the testing library's toolchain-pg reads by its path.
 		"pg.config.ts",
-		"test/**/*.test.ts"
+		"test/**/*.test.ts",
+		"packages/edge/test/**/*.test.ts"
 	],
 	"ignorePatterns": [
 		// The toolchain, another repository's, which its own gate checks.
@@ -26,7 +27,8 @@
 			{ "name": "grizzle-pg", "patterns": ["packages/pg/**"] },
 			{ "name": "run", "patterns": ["packages/run/**"] },
 			{ "name": "schema", "patterns": ["packages/schema/**"] },
-			{ "name": "oracle", "patterns": ["packages/oracle/**"] }
+			{ "name": "oracle", "patterns": ["packages/oracle/**"] },
+			{ "name": "edge", "patterns": ["packages/edge/**"] }
 		],
 		"rules": [
 			{ "from": "grizzle-text", "allow": [] },
@@ -34,7 +36,8 @@
 			{ "from": "run", "allow": ["grizzle-text"] },
 			{ "from": "schema", "allow": ["grizzle-text"] },
 			// The oracle runs each side's grizzle as a child process of the side's own tree, so it imports no zone.
-			{ "from": "oracle", "allow": [] }
+			{ "from": "oracle", "allow": [] },
+			{ "from": "edge", "allow": ["run", "grizzle-text"] }
 		],
 		"coverage": {
 			"requireAllFiles": true,
