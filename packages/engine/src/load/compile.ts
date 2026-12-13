@@ -33,7 +33,13 @@ import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import type { ProgramDesc } from "#compiler/ir/desc.ts"
 import { loadAdmits, loadChecks, refillAdmits, temporaryTables } from "#compiler/load/checks.ts"
-import { deltaAdded, type DeriveSource, setRefills } from "#compiler/load/derive.ts"
+import {
+	deltaAdded,
+	type DeriveSource,
+	refillStatements,
+	setRefills,
+	stagedAdded
+} from "#compiler/load/derive.ts"
 import {
 	addedTableOf,
 	type LoadRelation,
@@ -162,9 +168,10 @@ export interface LoadCheckText extends LoadStatementText {
 /**
  * A loaded member compiled for one set of its fill contexts by the installation: its stages, each by its name and
  * input with its copy, whose COPY admits every row (load/types.ts LoadStage); the session's tables beside them, each an
- * added table (sql/ast.ts AddedTable: the twins and the load's refusals), whose CREATE a load file prints under its
- * login's fence; its statements, bound (LoadStatementText): its pre-insert checks, its strata, one statement each, in its
- * flight's order, its refills, in upkeep order, its checks, and the dropping of every stage's rows of documents from
+ * added table (sql/ast.ts AddedTable: the twins, the load's refusals and each refill's delta and staged rows), whose
+ * commands a load file prints; its statements, bound (LoadStatementText): its pre-insert checks, its strata, one
+ * statement each, in its flight's order, its refills, in upkeep order, each its removal then its addition (load/types.ts
+ * SetRefill), its checks, and the dropping of every stage's rows of documents from
  * `$1` on; and what its flight was proved by, whose units its borrow takes whole.
  */
 export interface CompiledLoadForm {
@@ -231,6 +238,13 @@ const deltaTable = (table: ObjectName): ObjectName => ({
 	name: `grizzle_d_${sha256Base32(wellFormed(`${artifactFormat}\n${printObjectName(table)}`))}`
 })
 
+/** The temporary table a refill of the stored relation of table `table` stages its derived rows in (SetRefill
+ * `staged`), which its removal fills and its addition MERGEs. */
+const stagedTable = (table: ObjectName): ObjectName => ({
+	schema: "pg_temp",
+	name: `grizzle_r_${sha256Base32(wellFormed(`${artifactFormat}\n${printObjectName(table)}`))}`
+})
+
 /**
  * The statement dropping every row of `stages` of a document from `$1` on (load/apply.ts `truncate`): one DELETE of the
  * first stage, each other's a data-modifying CTE of it, so a runner sends one statement however many stages it drops.
@@ -295,6 +309,7 @@ const setRefillsOver = (
 	setRefills(derive, {
 		twins,
 		delta: (relation) => deltaTable(b.names.relation(relation)),
+		staged: (relation) => stagedTable(b.names.relation(relation)),
 		admits: (relation) => refillAdmits(b, relation)
 	})
 
@@ -495,7 +510,11 @@ const compiledForm = (
 		? inserts
 		: defect("a loaded member's flight inserts into a relation")
 	const refills = setRefillsOver(b, derive, twins)
-	const refilled = refills.map((r) => ({ relation: r.relation, delta: r.delta }))
+	const refilled = refills.map((r) => ({
+		relation: r.relation,
+		delta: r.delta,
+		staged: r.staged
+	}))
 	const checked = loadChecks(b, stages, insertsOnce, refilled)
 	const temporary = temporaryTables(catalog, b, stages, insertsOnce, refilled, [
 		keylessOf(loadRefusals)
@@ -520,7 +539,7 @@ const compiledForm = (
 	const tables: ReadonlyArray<AddedTable> = [
 		...[...relations.values()].filter((r) => twins.has(r.relation)).map(addedTableOf),
 		loadRefusals,
-		...refills.map((r) => deltaAdded(derive, r))
+		...refills.flatMap((r) => [deltaAdded(derive, r), stagedAdded(derive, r)])
 	]
 	const form = {
 		stages: stages.map((s) => ({ stage: s.table.name, input: s.input, copy: s.copy })),
@@ -530,7 +549,7 @@ const compiledForm = (
 			answers: g.answers
 		})),
 		strata: flight.statements.map((s) => [staged(s.placed.ast, s.placed.names)] as const),
-		refills: refills.map((r) => bound(r.statement, emptyNameMap)),
+		refills: refills.flatMap((r) => refillStatements(r).map((s) => bound(s, emptyNameMap))),
 		checks: [
 			...checked.checks,
 			...flight.statements.flatMap((s, k) =>

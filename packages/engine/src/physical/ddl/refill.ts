@@ -5,6 +5,7 @@
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	appendNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -14,10 +15,14 @@ import {
 	ctesBefore,
 	type CreateStoredTable,
 	type Cte,
+	type Delete,
 	type Expr,
 	type FromSource,
 	type Merge,
 	type MergeWhen,
+	type ObjectName,
+	type Select,
+	type With,
 	type OperandSelect,
 	type SetOperand,
 	type StoredColumnKey,
@@ -33,11 +38,11 @@ import {
 	derived,
 	eq,
 	imageDiffers,
-	lit,
 	not,
 	notExists,
 	operandSelect,
 	operandUnionAll,
+	provedSelect,
 	simpleSelect,
 	target
 } from "#compiler/sql/build.ts"
@@ -109,15 +114,28 @@ export type Restriction =
 			readonly units: TouchedUnits
 			readonly reads: ReadonlyArray<Cte>
 			readonly admits: (column: (name: string) => Expr) => ReadonlyArray<Expr>
+			readonly staged: ObjectName
 	  }
 
 /**
- * A refill (`refillOf`): its MERGE, and the derived rows it refused (Restriction `keys` `admits`): `none` where it
+ * A refill (`refillOf`): its MERGE; at the keys a load touched, the staging of its derived rows (`staging`: the WITH of
+ * the side CTEs, the derived rows and the touched units, and the query of each derived row's document and columns, which
+ * the removal's statement writes into Restriction `keys` `staged`, the one place the rows are computed, the MERGE and
+ * the refused rows reading the staged table), `none` for a whole refill; the DELETE of the rows it drops before it (Restriction `keys` `dropped`), `none`
+ * where it drops none or refills whole, run first, so a row a dropped one's unique key held is free when the MERGE
+ * writes it (a Latest head moved to a new primary key, qti-pie's LiveEntry), as an upkeep removes before it inserts
+ * (physical/ddl/rules.ts upkeepBlock); and the derived rows it refused (Restriction `keys` `admits`): `none` where it
  * refuses none (a whole refill, or a table of no CHECK), else `rows`, a query over the MERGE's own CTEs, which a
  * statement holding the MERGE's WITH reads, of each refused row's least document then its columns in S's order.
  */
 export interface Refilled {
 	readonly merge: Merge
+	readonly staging:
+		| { readonly kind: "none" }
+		| { readonly kind: "keys"; readonly with: With; readonly rows: Select }
+	readonly dropped:
+		| { readonly kind: "none" }
+		| { readonly kind: "rows"; readonly statement: Delete }
 	readonly refused:
 		| { readonly kind: "none" }
 		| { readonly kind: "rows"; readonly query: OperandSelect }
@@ -148,14 +166,15 @@ export const refillSides = { added: "added", removed: "removed", refused: "refus
  *     WHEN NOT MATCHED BY SOURCE THEN DELETE
  *     WHEN MATCHED AND record_image_ne(ROW(<S's other columns>), ROW(<the definition's>)) THEN UPDATE SET …
  *
- * At the keys a load touched (`keyedSource`), the derived rows tagged held and the dropped ones tagged not, one
- * source, so no clause of NOT MATCHED BY SOURCE reads the table whole:
+ * At the keys a load touched (`keyedSource`): first the DELETE of the rows it drops (Refilled `dropped`), then the
+ * MERGE of the derived rows, each inserted where S holds no row at its key and updated where it holds a different one,
+ * so no clause of NOT MATCHED BY SOURCE reads the target whole and a row a dropped one's unique key held is free when
+ * the MERGE writes it, as an upkeep removes before it inserts:
  *
- *   WITH <derived>, <units> MERGE INTO <S> AS t USING (<held> UNION ALL <dropped>) AS s (c1, …, cn, document, held)
+ *   WITH <derived>, <units> MERGE INTO <S> AS t USING (<held>) AS s (c1, …, cn, document)
  *     ON <the key's columns equal>
- *     WHEN MATCHED AND NOT s.held THEN DELETE
- *     WHEN MATCHED AND s.held AND record_image_ne(…) THEN UPDATE SET …
- *     WHEN NOT MATCHED AND s.held THEN INSERT (<columns>) VALUES (…)
+ *     WHEN MATCHED AND record_image_ne(…) THEN UPDATE SET …
+ *     WHEN NOT MATCHED THEN INSERT (<columns>) VALUES (…)
  *     RETURNING s.document, old.*, new.*
  *
  * The comparison past the key is the binary one, `*<>`'s, which the immutability guard decides a change by: a row is
@@ -188,16 +207,11 @@ export const refillOf = (
 			defined(typeOf.get(column), "a stored column's type")
 		)
 	const merged = source.target
-	const held: ReadonlyArray<Expr> =
-		restriction.kind === "whole" ? [] : [col(source.alias, generatedHeld(columns))]
 	const updating: ReadonlyArray<MergeWhen> = isNonEmpty(rest)
 		? [
 				{
 					match: "MATCHED",
-					condition: [
-						...held,
-						imageDiffers(mapNonEmpty(rest, (c) => [col(merged, c), from(c)] as const))
-					],
+					condition: [imageDiffers(mapNonEmpty(rest, (c) => [col(merged, c), from(c)] as const))],
 					action: {
 						kind: "update",
 						set: assignments(
@@ -211,7 +225,7 @@ export const refillOf = (
 		: []
 	const inserting: MergeWhen = {
 		match: "NOT MATCHED",
-		condition: held,
+		condition: [],
 		action: {
 			kind: "insert",
 			row: mapNonEmpty(columns, (c) => ({ column: c, value: from(c) }))
@@ -224,15 +238,7 @@ export const refillOf = (
 					{ match: "NOT MATCHED BY SOURCE", condition: [], action: { kind: "delete" } },
 					...updating
 				]
-			: [
-					{
-						match: "MATCHED",
-						condition: [not(col(source.alias, generatedHeld(columns)))],
-						action: { kind: "delete" }
-					},
-					...updating,
-					inserting
-				]
+			: appendNonEmpty(updating, inserting)
 	const merge: Merge = {
 		kind: "merge",
 		with: source.with,
@@ -257,7 +263,7 @@ export const refillOf = (
 					: `the stored rows of ${create.name.name} at the keys a load touched`
 		}
 	}
-	return { merge, refused: source.refused }
+	return { merge, staging: source.staging, dropped: source.dropped, refused: source.refused }
 }
 
 /** A target of `expr`, its name derived. */
@@ -266,15 +272,14 @@ const target_ = (expr: Expr): Target => target(expr)
 /** The source's column of a row's least document (Restriction `keys`): past S's columns, c<n+1>. */
 const generatedDocument = (columns: ReadonlyArray<string>): string => `c${columns.length + 1}`
 
-/** The source's column of whether a row is held (Restriction `keys`): past the document's, c<n+2>. */
-const generatedHeld = (columns: ReadonlyArray<string>): string => `c${columns.length + 2}`
-
 /** A MERGE's source (`refillOf`): its WITH, its USING, the alias it reads the source under, and the target's alias. */
 interface Source {
 	readonly with: Merge["with"]
 	readonly using: FromSource
 	readonly alias: string
 	readonly target: string
+	readonly staging: Refilled["staging"]
+	readonly dropped: Refilled["dropped"]
 	readonly refused: Refilled["refused"]
 }
 
@@ -291,6 +296,8 @@ const wholeSource = (
 		using: derived(definition, alias, false),
 		alias,
 		target: `r${lastNumbered(definition) + 2}`,
+		staging: { kind: "none" },
+		dropped: { kind: "none" },
 		refused: { kind: "none" }
 	}
 }
@@ -351,10 +358,7 @@ const keyedSource = (
 	const uName = fresh()
 	const derivedCte: Cte = {
 		name: dName,
-		materialized:
-			dropped.kind === "none" && !isNonEmpty(r.admits((c) => col(dName, c)))
-				? "planner"
-				: "MATERIALIZED",
+		materialized: dropped.kind === "none" ? "planner" : "MATERIALIZED",
 		query: namedQuery(d.query, positional(d.heading.length))
 	}
 	const unitsCte: Cte = {
@@ -376,8 +380,7 @@ const keyedSource = (
 		const u = fresh()
 		const targets: NonEmptyReadonlyArray<Target> = [
 			...mapNonEmpty(columns, (c) => target(columnOf(c))),
-			target(col(u, unitDocument)),
-			target(lit.bool(held))
+			target(col(u, unitDocument))
 		]
 		const reads = [...from, cteRefAs(uName, u)]
 		const conditions = [...where, ...atUnit(u, columnOf)]
@@ -398,23 +401,47 @@ const keyedSource = (
 			)
 		)
 	}
-	const dAlias = fresh()
-	const admitted = r.admits((c) => col(dAlias, at(d, c)))
-	const heldArm = arm([cteRefAs(dName, dAlias)], admitted, (c) => col(dAlias, at(d, c)), true)
-	/** The derived rows a CHECK refuses: each one's unit's least document, then its columns in S's order. */
-	const refused = ((): Refilled["refused"] => {
-		const r1 = fresh()
+	/** The derived rows credited to their units' least documents, which the removal's statement stages
+	 * (Restriction `keys` `staged`): each one's document, then its columns, by S's names. */
+	const stagedRows = ((): Select => {
+		const dAlias = fresh()
 		const u = fresh()
-		const conditions = r.admits((c) => col(r1, at(d, c)))
+		return provedSelect(
+			"keyed",
+			[
+				{ expr: col(u, unitDocument), name: { kind: "as", alias: refillReturning.document } },
+				...columns.map((c) => ({
+					expr: col(dAlias, at(d, c)),
+					name: { kind: "as" as const, alias: c }
+				}))
+			],
+			[cteRefAs(dName, dAlias), cteRefAs(uName, u)],
+			atUnit(u, (c) => col(dAlias, at(d, c)))
+		)
+	})()
+	/** The staged rows (Restriction `keys` `staged`) at alias `t`: the MERGE's and the refused rows' one read of them. */
+	const staged = (t: string): FromSource => ({ kind: "table", table: r.staged, alias: t })
+	const heldArm = ((): SetOperand => {
+		const t = fresh()
+		return core(
+			[...mapNonEmpty(columns, (c) => target(col(t, c))), target(col(t, refillReturning.document))],
+			[staged(t)],
+			r.admits((c) => col(t, c))
+		)
+	})()
+	/** The staged rows a CHECK refuses: each one's document, then its columns in S's order. */
+	const refused = ((): Refilled["refused"] => {
+		const t = fresh()
+		const conditions = r.admits((c) => col(t, c))
 		if (!isNonEmpty(conditions)) {
 			return { kind: "none" }
 		}
 		return {
 			kind: "rows",
 			query: simpleSelect(
-				[target(col(u, unitDocument)), ...columns.map((c) => target(col(r1, at(d, c))))],
-				[cteRefAs(dName, r1), cteRefAs(uName, u)],
-				[...atUnit(u, (c) => col(r1, at(d, c))), not(and(conditions))]
+				[target(col(t, refillReturning.document)), ...columns.map((c) => target(col(t, c)))],
+				[staged(t)],
+				[not(and(conditions))]
 			)
 		}
 	})()
@@ -457,23 +484,72 @@ const keyedSource = (
 	})()
 	const alias = fresh()
 	const using = derived(
-		namedQuery(operandSelect(operandUnionAll([heldArm, ...droppedArms])), [
+		namedQuery(operandSelect(operandUnionAll([heldArm])), [
 			...columns.map(generated),
-			generatedDocument(columns),
-			generatedHeld(columns)
+			generatedDocument(columns)
 		]),
 		alias,
 		false
 	)
+	/**
+	 * The DELETE of the dropped rows, each once by S's key:
+	 *
+	 *   DELETE FROM <S> AS t USING (<dropped>) AS s (c1, …, cn, document) WHERE t.<key> = s.<key>
+	 *     RETURNING s.document, t.*
+	 */
+	const droppedStatement = ((): Refilled["dropped"] => {
+		const [first, ...rest] = droppedArms
+		if (first === undefined) {
+			return { kind: "none" }
+		}
+		const s = fresh()
+		const t = fresh()
+		const typeOf = new Map(create.columns.map((c) => [c.name, c.type] as const))
+		return {
+			kind: "rows",
+			statement: {
+				kind: "delete",
+				with: { kind: "none" },
+				table: create.name,
+				alias: t,
+				using: [
+					derived(
+						namedQuery(operandSelect(operandUnionAll([first, ...rest])), [
+							...columns.map(generated),
+							generatedDocument(columns)
+						]),
+						s,
+						false
+					)
+				],
+				where: keyed.map((c) =>
+					eq(
+						col(t, c),
+						cast(col(s, generated(c)), defined(typeOf.get(c), "a stored column's type"))
+					)
+				),
+				returning: [
+					target(col(s, generatedDocument(columns))),
+					...columns.map((c) => target(col(t, c)))
+				]
+			}
+		}
+	})()
 	return {
-		with: ctesBefore(r.reads, {
-			kind: "ctes",
-			recursive: false,
-			ctes: [derivedCte, unitsCte]
-		}),
+		with: { kind: "none" },
 		using,
 		alias,
 		target: fresh(),
+		staging: {
+			kind: "keys",
+			with: ctesBefore(r.reads, {
+				kind: "ctes",
+				recursive: false,
+				ctes: [derivedCte, unitsCte]
+			}),
+			rows: stagedRows
+		},
+		dropped: droppedStatement,
 		refused
 	}
 }
