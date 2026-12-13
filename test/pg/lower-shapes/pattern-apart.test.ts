@@ -13,8 +13,10 @@
  * matches, each pattern an anchored prefix (pattern-apart.fixtures.ts prefixes): its index scans read at most that many
  * rows, and a sequential scan of it runs at most that many loops, a probe's pages each. Str is read once a distinct
  * path the rows name, its index scans reading at most the strings at those paths, however many rows name each (the
- * held form, lower/conservative/filter heldRead); and every sort reads at most the call's rows or the matches the read
- * delivers, never the pairs of a row and a string at its path.
+ * held form, lower/conservative/filter heldRead), and the strings it holds read once, no CTE scanned again for a row
+ * (qti-pie's Timeback metaDrive read its held strings once a clause row, each read dropping the other path's); and
+ * every sort reads at most the call's rows or the matches the read delivers, never the pairs of a row and a string at
+ * its path.
  *
  * Space: the entries, the paths each holds, the call's rows and their patterns, each pg_class state.
  *

@@ -230,6 +230,11 @@ export const runApart = (
 			Arr.every(sorted, (n) => n.actualRows * n.actualLoops <= bound),
 			`${Formatter.format(c)}: a sort's input is the call's ${String(c.rows.length)} rows (or the ${String(matches)} matches the read delivers), never the pairs of a row and a string at its path\n${read.statement.sql}`
 		)
+		const rescanned = Arr.filter(nodes, (n) => n.nodeType === "CTE Scan" && n.actualLoops > 1)
+		assert.ok(
+			rescanned.length === 0,
+			`${Formatter.format(c)}: ${String(rescanned.length)} CTEs scanned more than once, the held strings read again for each row\n${read.statement.sql}`
+		)
 		if (paths < c.rows.length) {
 			k.note("two rows at one path")
 		}

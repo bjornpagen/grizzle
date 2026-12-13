@@ -35,9 +35,10 @@ import {
 	col,
 	columnDefinition,
 	definedRefAs,
+	core,
 	derived,
-	distinctCore,
-	eq,
+	groupArray,
+	grouped,
 	keyedRead,
 	operandSelect,
 	provedCore,
@@ -159,26 +160,29 @@ const heldSides = (
 }
 
 /**
- * A pattern filter in its held form (heldSides), evaluated once where it stands, read pattern by pattern with its held
- * side derived once at the list's distinct values of the columns they share:
+ * A pattern filter in its held form (heldSides), evaluated once where it stands: its list grouped at the values of the
+ * columns it shares with the held side, each group carrying its list rows as arrays in the order of their patterns, and
+ * the held side derived once at each group's values, its rows carried beside them as arrays too:
  *
  *   WITH h AS MATERIALIZED (
- *     SELECT d.s1, ..., a.x1, ... FROM (SELECT DISTINCT l.s1, ... FROM <list> AS l) AS d,
- *       LATERAL (SELECT array_agg(x.x1), ... FROM (<held at d.s1, ...>) AS x) AS a)
- *   SELECT ... FROM (SELECT ... FROM <list> AS l ORDER BY l.<pattern> OFFSET 0) AS r,
- *     LATERAL (SELECT u.* FROM h, unnest(h.x1, ...) AS u WHERE h.s1 = r.s1 ... OFFSET 0) AS m
+ *     SELECT g.s1, ..., g.l1, ..., a.x1, ... FROM (SELECT l.s1, ..., array_agg(l.c1 ORDER BY l.<pattern>), ...
+ *       FROM <list> AS l GROUP BY l.s1, ...) AS g,
+ *       LATERAL (SELECT array_agg(x.x1), ... FROM (<held at g.s1, ...>) AS x) AS a)
+ *   SELECT ... FROM h, LATERAL (SELECT u.* FROM unnest(h.l1, ...) AS u) AS r, LATERAL (SELECT u.* FROM
+ *     unnest(h.x1, ...) AS u OFFSET 0) AS m
  *   WHERE <predicate>
  *
  * The held side is read once for each distinct shared value of the list, its source's range at that value (an index
- * descent where its key leads with the shared columns), and held as one row a value whose columns are arrays aligned
- * row by row (the carrier form, share/keyed.ts); the list is sorted alone, its rows in the order of their patterns, and
- * each row reads its value's held row, of h's at most d rows, and unnests only its own value's rows, tested there. A
- * LATERAL subquery is a nested loop over the sorted rows, so each pattern's rows are tested together and each pattern
- * compiles once per call whatever PostgreSQL plans; the OFFSET keeps the predicate at the loop, over the rows as they
- * come. Its work: the distinct values' ranges read once, at most d held rows read a list row, and each list row's own
- * held rows tested, never a sort of the joined rows and never a range read again for a second row at its value.
- * qti-pie's Timeback metadata filter of 80 clauses at two paths read MetadataString's range at each clause, 900,391
- * strings, and sorted the 900,391 pairs; held, it reads the two paths' 23,000 strings once and sorts the 80 clauses.
+ * descent where its key leads with the shared columns), and held as one row a value whose columns are arrays aligned row
+ * by row (the carrier form, share/keyed.ts), beside that value's own list rows: each row of h is read once, its list rows
+ * and its held rows unnested from it, never looked up at a list row's values, so h is scanned once whatever the list
+ * holds, where a lookup of h at each list row's values read h again for each list row, a filter dropping every other
+ * value's row (qti-pie's Timeback metaDrive, an OR of two paths' clause rows). Each list row tests its own value's held
+ * rows together, one pattern compiled once for them, and a value's list rows come in the order of their patterns; the
+ * OFFSET keeps the predicate at the loop, over the rows as they come. Its work: the distinct values' ranges read once, h
+ * read once, and each list row's own held rows tested, never a sort of the joined rows and never a range read again for
+ * a second row at its value. qti-pie's Timeback metadata filter of 80 clauses at two paths read MetadataString's range at
+ * each clause, 900,391 strings, and sorted the 900,391 pairs; held, it reads the two paths' 23,000 strings once.
  */
 const heldRead = (
 	node: NodeOf<"Filter">,
@@ -190,6 +194,13 @@ const heldRead = (
 	const origin = { kind: "node", node: node.id } as const
 	const { list, held, shared, columns: heldHeading } = sides
 	const listHeading = cx.narrowing.heading(list.source)
+	const listColumns = mapNonEmpty(
+		defined(
+			isNonEmpty(listHeading) ? listHeading : undefined,
+			"a pattern list's heading, which binds its patterns"
+		),
+		(c) => c
+	)
 	const heldCte = namedAtFirstUse(
 		cx,
 		node,
@@ -198,20 +209,33 @@ const heldRead = (
 		"MATERIALIZED",
 		() => {
 			const rows = cx.source(list.source, env)
-			const valuesAlias = cx.relationAlias(origin)
+			const groupAlias = cx.relationAlias(origin)
 			const values = cx.supply.columns(shared.map(() => origin))
-			const distinct = derived(
+			const listArrays = cx.supply.columns(listColumns.map(() => origin))
+			const byPattern = {
+				kind: "ordered",
+				by: mapNonEmpty(sides.patterns, (c) => asc(columnIn(rows.map, c)))
+			} as const
+			const groups = derived(
 				namedQuery(
-					operandSelect(
-						distinctCore(
-							mapNonEmpty(shared, (s) => target(columnIn(rows.map, s.list))),
-							[rows.item],
-							[]
+					select(
+						grouped(
+							core(
+								[
+									...shared.map((s) => target(columnIn(rows.map, s.list))),
+									...listColumns.map((c) =>
+										target(groupArray(columnIn(rows.map, c.name), byPattern))
+									)
+								],
+								[rows.item],
+								[]
+							),
+							shared.map((s) => columnIn(rows.map, s.list))
 						)
 					),
-					values
+					[...values, ...listArrays]
 				),
-				valuesAlias,
+				groupAlias,
 				false
 			)
 			const at = restrictedEnv(
@@ -222,7 +246,7 @@ const heldRead = (
 						[
 							...shared.map((s, i) => ({
 								column: s.held,
-								value: equalTo(col(valuesAlias, defined(values[i], "a shared value's column")))
+								value: equalTo(col(groupAlias, defined(values[i], "a shared value's column")))
 							})),
 							...held.constants.map((k) => ({
 								column: k.column,
@@ -257,92 +281,74 @@ const heldRead = (
 			return operandSelect(
 				keyedRead(
 					[
-						...values.map((c) => target(col(valuesAlias, c))),
+						...values.map((c) => target(col(groupAlias, c))),
+						...listArrays.map((c) => target(col(groupAlias, c))),
 						...aggregates.map((c) => target(col(aggregatesAlias, c)))
 					],
-					[distinct, carried],
+					[groups, carried],
 					[]
 				)
 			)
 		},
-		[...shared.map((s) => s.held), ...heldHeading.map((c) => `held_${c.name}`)]
-	)
-	const rows = cx.source(list.source, env)
-	const sorted = cx.wrap(
-		{
-			...operandSelect(keyedRead(headingTargets(listHeading, rows.map), [rows.item], [])),
-			orderBy: mapNonEmpty(sides.patterns, (c) => asc(columnIn(rows.map, c))),
-			fence: "barrier"
-		},
-		listHeading,
-		origin
+		[
+			...shared.map((s) => s.held),
+			...listColumns.map((c) => `list_${c.name}`),
+			...heldHeading.map((c) => `held_${c.name}`)
+		]
 	)
 	const heldAlias = cx.relationAlias(origin)
-	const unnestAlias = cx.relationAlias(origin)
 	const cteColumn = (i: number): Expr =>
 		col(heldAlias, defined(heldCte.columns[i], "the held CTE's column"))
-	const unnested = mapNonEmpty(heldHeading, (c, j) => ({
-		definition: columnDefinition(cx.supply.column(origin), cx.baseTypeRef(c.type)),
-		array: cteColumn(shared.length + j)
-	}))
-	const rowsAlias = cx.relationAlias(origin)
-	const rowsColumns = cx.supply.columns(heldHeading.map(() => origin))
-	const heldRows = derived(
-		namedQuery(
-			operandSelect(
-				keyedRead(
-					unnested.map((u) => target(col(unnestAlias, u.definition.name))),
-					[arrays({ kind: "carried", columns: unnested }, unnestAlias)],
-					[]
-				)
-			),
-			rowsColumns
-		),
-		rowsAlias,
-		true
-	)
-	const matchedAlias = cx.relationAlias(origin)
-	const matchedColumns = cx.supply.columns(heldHeading.map(() => origin))
-	const matched = derived(
-		namedQuery(
-			{
-				...operandSelect(
-					keyedRead(
-						rowsColumns.map((c) => target(col(rowsAlias, c))),
-						[definedRefAs(heldCte, heldAlias), heldRows],
-						shared.map((s, i) => eq(cteColumn(i), columnIn(sorted.map, s.list)))
-					)
-				),
-				fence: "barrier"
-			},
-			matchedColumns
-		),
-		matchedAlias,
-		true
-	)
-	const heldMap = namedMap(
-		matchedAlias,
-		heldHeading.map((c, j) => ({
-			name: c.name,
-			column: defined(matchedColumns[j], "a held column")
+	/** The rows of `columns` one row of h carries from its arrays at `first`, read in lockstep as a set of their own. */
+	const unnested = (
+		columns: NonEmptyReadonlyArray<HeadingColumn>,
+		first: number,
+		fenced: boolean
+	) => {
+		const unnestAlias = cx.relationAlias(origin)
+		const carried = mapNonEmpty(columns, (c, j) => ({
+			definition: columnDefinition(cx.supply.column(origin), cx.baseTypeRef(c.type)),
+			array: cteColumn(first + j)
 		}))
-	)
+		const alias = cx.relationAlias(origin)
+		const names = cx.supply.columns(columns.map(() => origin))
+		const read = operandSelect(
+			keyedRead(
+				carried.map((u) => target(col(unnestAlias, u.definition.name))),
+				[arrays({ kind: "carried", columns: carried }, unnestAlias)],
+				[]
+			)
+		)
+		return {
+			item: derived(namedQuery(fenced ? { ...read, fence: "barrier" } : read, names), alias, true),
+			map: namedMap(
+				alias,
+				columns.map((c, j) => ({ name: c.name, column: defined(names[j], "an unnested column") }))
+			)
+		}
+	}
+	const listRows = unnested(listColumns, shared.length, false)
+	const matched = unnested(heldHeading, shared.length + listColumns.length, true)
 	const regionMap = new Map(
 		node.input.heading.flatMap((c): ReadonlyArray<readonly [string, Expr]> => {
 			const fromList = list.bindings.find((b) => b.var.name === c.name)
 			const fromHeld = held.bindings.find((b) => b.var.name === c.name)
 			return fromList !== undefined
-				? [[c.name, columnIn(sorted.map, fromList.column)]]
+				? [[c.name, columnIn(listRows.map, fromList.column)]]
 				: fromHeld !== undefined
-					? [[c.name, columnIn(heldMap, fromHeld.column)]]
+					? [[c.name, columnIn(matched.map, fromHeld.column)]]
 					: []
 		})
 	)
 	const scope = extendEnv(env, [[node.input.id, regionMap]])
 	return withLeading(
-		wholeSelect(cx, node, [sorted.item, matched], headingTargets(node.heading, regionMap), [
-			lowerExpr(cx, node.pred, scope)
-		]),
+		wholeSelect(
+			cx,
+			node,
+			[definedRefAs(heldCte, heldAlias), listRows.item, matched.item],
+			headingTargets(node.heading, regionMap),
+			[lowerExpr(cx, node.pred, scope)]
+		),
 		table.ctes
 	)
 }
