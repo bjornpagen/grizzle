@@ -25,6 +25,7 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
 	appendNonEmpty,
+	extendNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -36,8 +37,17 @@ import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { sessionTypeRef } from "#compiler/ir/physical.ts"
-import type { KeyRead } from "#compiler/load/ingest.ts"
-import { inKeySet, type KeySet } from "#compiler/load/visible.ts"
+import { baseOf } from "#compiler/ir/scalar.ts"
+import type { ColumnRead, KeyRead } from "#compiler/load/ingest.ts"
+import {
+	canonicalKey,
+	inKeySet,
+	type KeyColumn,
+	type KeySet,
+	type KeyValues,
+	keyValues,
+	valueAt
+} from "#compiler/load/visible.ts"
 import type { RelationLaws } from "#compiler/laws/model/uniques.ts"
 import {
 	type RowLineage,
@@ -88,6 +98,7 @@ import {
 	col,
 	and,
 	asc,
+	binary,
 	call,
 	core,
 	cte,
@@ -154,6 +165,8 @@ export interface LoadRelation {
 	readonly relation: string
 	readonly table: ObjectName
 	readonly key: NonEmptyReadonlyArray<LoadKeyColumn>
+	/** Its primary key's columns as a map of a statement keys them (load/visible.ts canonicalKey), in key order. */
+	readonly keyed: NonEmptyReadonlyArray<KeyColumn>
 	readonly admits: (
 		column: (name: string) => Expr,
 		twins: ReadonlyMap<string, Twin>,
@@ -683,7 +696,35 @@ const admitted = (
 	const admissions = r.admits(column, twins, statement)
 	/** The insert's source rows, stated once (a CTE of the insert's query), read by its admission and its founded keys. */
 	const source = `${at}_load_source`
-	const read: FromSource = cteRefAs(source, alias)
+	const least = leastOf(r, lineage, at)
+	/** The key value a row of the insert holds in its relation's key column `name`, read under `of`. */
+	const keyOf = (of: string) => (name: string): Expr =>
+		col(
+			of,
+			defined(outputs[insert.columns.indexOf(name)], `key column ${name} the insert into ${r.relation} writes`)
+		)
+	const within = `${at}_load_within`
+	/**
+	 * The insert's source rows, each beside its key's least row (`leastOf`, the map's value at its key, under
+	 * `leastColumn`), read under `alias`: one lookup a row of the map the statement builds once, a row whose key the map
+	 * lacks none of the source's (every key a row writes is staged), kept under inKeySet so no value read is absent.
+	 */
+	const read: FromSource = {
+		kind: "derived",
+		alias,
+		lateral: false,
+		query: select(
+			provedCore(
+				"keyed",
+				[
+					...outputs.map((name) => target(col(within, name))),
+					targetAs(valueAt(least, keyOf(within)), leastColumn)
+				],
+				[cteRefAs(source, within)],
+				[inKeySet(least, keyOf(within))]
+			)
+		)
+	}
 	const rows = (q: Select): Insert => ({
 		...insert,
 		source: {
@@ -702,7 +743,7 @@ const admitted = (
 	 * reads from its stage, whose credit entry over the whole key ingest counts in its document's mapBytes (load/ingest.ts),
 	 * so the apply's cut bounds the set within creditMapMostBytes too.
 	 */
-	const admits: ReadonlyArray<Expr> = [
+	const admits: Array<Expr> = [
 		...admissions.flatMap((a) => (a.kind === "holds" ? [a.expr] : [])),
 		...admissions.flatMap((a) => {
 			if (a.kind !== "unfounded") {
@@ -721,7 +762,22 @@ const admitted = (
 			return [not(inKeySet(set, (c) => column(defined(byUnit.get(c), "a unit key column of the founded set"))))]
 		})
 	]
-	const joined = leastJoin(read, lineage, column, at)
+	/** The least row's document and ordinal, and whether the row is that row, its every traced column equal. */
+	const leastAt = (i: number): Expr => binary("->", col(alias, leastColumn), lit.int(i, types.integer))
+	const joined = {
+		from: read,
+		document: cast(binary("->>", col(alias, leastColumn), lit.int(0, types.integer)), types.integer),
+		ordinal: cast(binary("->>", col(alias, leastColumn), lit.int(1, types.integer)), types.integer)
+	}
+	admits.push(
+		eq(
+			leastAt(2),
+			call(
+				"jsonb_build_array",
+				[...lineage.key, ...lineage.columns].map((l) => column(l.column))
+			)
+		)
+	)
 	const [firstUnique, ...otherUniques] = r.uniques
 	if (firstUnique === undefined) {
 		return rows(
@@ -824,51 +880,61 @@ export const withStep = (from: FromItem, step: JoinStep): FromItem =>
 		? { ...from, steps: appendNonEmpty(from.steps, step) }
 		: { kind: "joins", first: from, steps: [step] }
 
+/** The column of a source row the least row of its key stands in, a jsonb array (`leastOf`). */
+const leastColumn = "load_least"
+
 /**
- * The insert's rows `read` kept where each is, at its key, the row of the least document its stage states it at
- * (`lineage`, RowLineage): its stage's rows, one a key (DISTINCT ON the key's values, by load_document then ordinal),
- * joined on every column the lineage traces (`column`, an insert's column by name). A member slot's or a stratum's
- * filled rows at one key, two documents' of a sealed unit no cut separates, are so inserted as the serial path founds
- * them, the least document's, and the others never land, which the stands check (load/checks.ts) refuses each its own
- * document for; ON CONFLICT DO NOTHING alone would keep whichever row the plan meets first.
+ * The least rows of the stage `lineage` reads, one a key, the least document's (DISTINCT ON the key's values, by
+ * load_document then ordinal), as a map the insert into `r` builds once (load/visible.ts keyValues, an InitPlan): each
+ * key's text to `[document, ordinal, [traced…]]`, its every column the lineage traces as the row states it. A member
+ * slot's or a stratum's filled rows at one key, two documents' of a sealed unit no cut separates, are so inserted as the
+ * serial path founds them, the least document's, a row kept only where its traced columns equal its key's least row's
+ * (`admitted`), and the others never land, which the stands check (load/checks.ts) refuses each its own document for;
+ * ON CONFLICT DO NOTHING alone would keep whichever row the plan meets first. One lookup a row of a map built once, so
+ * no read of the stage stands beside the insert's rows, which a nested loop would reread once a row.
+ *
+ * Its bytes: an entry is its key's text and `[d, o, [traced…]]`, which ingest counts for each row the stage holds
+ * (load/ingest.ts mapBytesOf over load/stage.ts keyReadsOf, each read's key and image), so the apply's cut bounds it
+ * within creditMapMostBytes as it does the credit maps.
  */
-const leastJoin = (
-	read: FromSource,
-	lineage: RowLineage,
-	column: (name: string) => Expr,
-	at: string
-): { readonly from: FromItem; readonly document: Expr; readonly ordinal: Expr } => {
+const leastOf = (r: LoadRelation, lineage: RowLineage, at: string): KeyValues => {
 	const stage = `${at}_load_staged`
-	const rows = `${at}_load_least`
-	const [first, ...others] = lineage.key
-	const traced = [first, ...others, ...lineage.columns] as const
 	const keyed = mapNonEmpty(lineage.key, (k) => onStage(k.value, stage))
-	const least: OperandSelect = {
-		...select(
-			distinctOnCore(
-				keyed,
-				appendNonEmpty(
-					appendNonEmpty(
-						mapNonEmpty(traced, (l, i) => targetAs(onStage(l.value, stage), `c${String(i)}`)),
-						targetAs(col(stage, stageDocument), "d")
-					),
-					targetAs(col(stage, stageOrdinal), "o")
-				),
-				[stageRead(lineage.stage.name, stage)],
-				[]
+	const traced = [...lineage.key, ...lineage.columns]
+	return keyValues(
+		r.relation,
+		mapNonEmpty(lineage.key, (k) =>
+			defined(
+				r.keyed.find((c) => c.column === k.column),
+				`the key column ${k.column} of ${r.relation}`
 			)
 		),
-		orderBy: [...keyed.map(asc), asc(col(stage, stageDocument)), asc(col(stage, stageOrdinal))]
-	}
-	return {
-		from: join(
-			read,
-			{ kind: "derived", query: least, alias: rows, lateral: false },
-			and(mapNonEmpty(traced, (l, i) => eq(column(l.column), col(rows, `c${String(i)}`))))
-		),
-		document: col(rows, "d"),
-		ordinal: col(rows, "o")
-	}
+		() => ({
+			...select(
+				distinctOnCore(
+					keyed,
+					appendNonEmpty(
+						mapNonEmpty(keyed, (k, i) => targetAs(k, `k${String(i)}`)),
+						targetAs(
+							call("jsonb_build_array", [
+								col(stage, stageDocument),
+								col(stage, stageOrdinal),
+								call(
+									"jsonb_build_array",
+									traced.map((l) => onStage(l.value, stage))
+								)
+							]),
+							"v"
+						)
+					),
+					[stageRead(lineage.stage.name, stage)],
+					[]
+				)
+			),
+			orderBy: [...keyed.map(asc), asc(col(stage, stageDocument)), asc(col(stage, stageOrdinal))]
+		}),
+		types.jsonb
+	)
 }
 
 /**
@@ -995,8 +1061,8 @@ const statedCtes = (statement: Dml): ReadonlyMap<string, CteBody> => {
 
 /**
  * The read of a load's input arrays `source` (sql/ast.ts ArraysSource `input`), aliased `alias`: the input's normal
- * form, the stage `copy` fills in read as a table, one row per fact, the first document's (the least `load_document`,
- * then `o`), every stage column compared, as the host's normalization compares whole facts, fenced apart (OFFSET 0) as
+ * form, the stage `copy` fills in read as a table, one row per fact, every stage column compared (the first document's,
+ * the least `load_document` then `o`, where the read delivers the ordinal; any, alike, where it does not), as the host's normalization compares whole facts, fenced apart (OFFSET 0) as
  * a call's staged read is (sql/print.ts printStaged), each array delivered as that read delivers it (StagedRead), under
  * its name. A session's stage is a table of pg_temp the load reads as any table, so the AST holds no load's form of an
  * input: a statement installed is one of the AST a call's is.
@@ -1030,15 +1096,38 @@ const normalRead = (
 			? []
 			: [targetAs(col(scan, stageOrdinal), source.arrays.ordinal)])
 	] as const
+	/**
+	 * Where the read delivers no ordinal, the first document's row of a fact prints as any other's, so the fact's rows
+	 * are its distinct stage columns, order-free (a hash or a sort, the planner's choice), each delivered from them;
+	 * where it delivers the ordinal, the first document's (DISTINCT ON the fact, by document then ordinal).
+	 */
+	const facts: FromSource =
+		source.arrays.ordinal === undefined
+			? {
+					kind: "derived",
+					alias: scan,
+					lateral: false,
+					query: select(
+						distinctCore(
+							mapNonEmpty(copy.columns, (_, i) => targetAs(col(scan, stageColumn(i)), stageColumn(i))),
+							[stageRead(source.stage, scan)],
+							[]
+						)
+					)
+				}
+			: stageRead(source.stage, scan)
 	return {
 		kind: "derived",
 		alias,
 		lateral: false,
-		query: {
-			...select(distinctOnCore(fact, targets, [stageRead(source.stage, scan)], [])),
-			orderBy: [...fact.map(asc), asc(col(scan, stageDocument)), asc(col(scan, stageOrdinal))],
-			fence: "apart"
-		}
+		query:
+			source.arrays.ordinal === undefined
+				? { ...select(provedCore("keyed", targets, [facts], [])), fence: "apart" }
+				: {
+						...select(distinctOnCore(fact, targets, [facts], [])),
+						orderBy: [...fact.map(asc), asc(col(scan, stageDocument)), asc(col(scan, stageOrdinal))],
+						fence: "apart"
+					}
 	}
 }
 
@@ -1999,28 +2088,34 @@ export const keyReadsOf = (
 			return []
 		}
 		const relation = defined(byName.get(insert.relation), `the relation ${insert.relation} a load inserts into`)
+		/** How a map reads the traced column `name`, its value `expr`: its stage column, a digest's or a fixed type's
+		 * bytes; a key column's type its key's, another's none, so only a stage column or a digest reads it. */
+		const readOf = (name: string, expr: Expr): ColumnRead => {
+			const value = peeled(expr)
+			const column = value.kind === "column" && value.table === lineageAlias ? columns.get(value.column) : undefined
+			if (column !== undefined) {
+				return { kind: "column", column }
+			}
+			if (value.kind === "call" && value.fn.kind === "builtin" && value.fn.name === "sha256") {
+				return { kind: "fixed", bytes: sha256Octets }
+			}
+			const type = relation.key.find((c) => c.column === name)?.kind.type
+			const bytes =
+				type === undefined ? undefined : fixedSizes.get(type.kind === "catalog" ? type.type.name : "vector")
+			return bytes !== undefined
+				? { kind: "fixed", bytes }
+				: defect(
+						`the column ${name} of ${insert.relation}, which a load inserts from stage ${stage.table.name}, is neither a stage column, a digest nor a key column of a fixed size, so no map's bound counts it`
+					)
+		}
 		return [
-			mapNonEmpty(insert.lineage.key, (k): KeyRead[number] => {
-				const value = peeled(k.value)
-				const column =
-					value.kind === "column" && value.table === lineageAlias ? columns.get(value.column) : undefined
-				if (column !== undefined) {
-					return { kind: "column", column }
-				}
-				if (value.kind === "call" && value.fn.kind === "builtin" && value.fn.name === "sha256") {
-					return { kind: "fixed", bytes: sha256Octets }
-				}
-				const type = defined(
-					relation.key.find((c) => c.column === k.column),
-					`the key column ${k.column} of ${insert.relation}`
-				).kind.type
-				const bytes = fixedSizes.get(type.kind === "catalog" ? type.type.name : "vector")
-				return bytes !== undefined
-					? { kind: "fixed", bytes }
-					: defect(
-							`the key column ${k.column} of ${insert.relation}, which a load inserts from stage ${stage.table.name}, is neither a stage column, a digest nor of a fixed size, so no credit map's bound counts it`
-						)
-			})
+			{
+				key: mapNonEmpty(insert.lineage.key, (k) => readOf(k.column, k.value)),
+				image: extendNonEmpty(
+					mapNonEmpty(insert.lineage.key, (k) => readOf(k.column, k.value)),
+					insert.lineage.columns.map((c) => readOf(c.column, c.value))
+				)
+			}
 		]
 	})
 }
@@ -2142,6 +2237,9 @@ export const loadRelationOf = (
 						]
 		),
 		fields: new Set(relation.fields.map((f) => f.name)),
+		keyed: mapNonEmpty(relation.primary.fields, (field) =>
+			canonicalKey(relation.name, field.column, baseOf(field.type).carrier)
+		),
 		key: mapNonEmpty(relation.primary.fields, (field): LoadKeyColumn => {
 			const held = sessionTypeRef(names, field.type)
 			if (held.kind !== "builtin" || held.array) {

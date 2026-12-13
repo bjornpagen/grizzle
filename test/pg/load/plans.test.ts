@@ -273,6 +273,15 @@ export const aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow = property
 					"a drawn G1R13(a, pred(b), c) contained in G1R12(a, b, c), G1R12 inserted by the same statement (D's wave 1 on 9ab71d82): its admit read the insert's CTE by a correlated EXISTS under an OR, a SubPlan scanning it once a staged row, and its store probe compared b in numeric, keyed on (a, c) alone; load/checks.ts visibleTarget now reads the statement's inserted keys as one set built once (load/visible.ts keySet) and generatedOver casts a generation to its column's type",
 				since: "2026-12-13"
 			}
+,
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow:3.1:1.1.0.l2j.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a drawn G0R0(a) loaded alone (B's flag6): its stratum insert joined the least document's row of each key, a DISTINCT ON of the stage, on a nested loop's inner side, rescanned once a source row; load/stage.ts leastOf now reads each key's least row from one map built once (load/visible.ts keyValues), and the source's normal read is its distinct stage columns",
+				since: "2026-12-13"
+			}
 		],
 		kills: [
 			{

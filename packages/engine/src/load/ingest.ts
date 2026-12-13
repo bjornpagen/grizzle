@@ -98,19 +98,26 @@ export const documentCutKeys = (rows: EncodedRows, reads: ReadonlyArray<CutKeyRe
 	return [...keys]
 }
 
+/** The most bytes of an int4 as a jsonb numeric: a 4-byte varlena header, a 2-byte short numeric header and at most
+ * three base-10000 digits of 2 bytes (2147483647), padded to int alignment first by at most 3 (jsonb_util.c
+ * convertJsonbScalar padBufferToInt; numeric.c make_result, NUMERIC_SHORT). */
+const int4Numeric = 4 + 2 + 3 * 2 + 3
+
 /**
- * The most bytes a credit map's entry spends beside its key's columns: its key text's brackets, `[` and `]`, and its
- * value, the key's least document, an int4 made a jsonb numeric: a 4-byte varlena header, a 2-byte short numeric header
- * and at most three base-10000 digits of 2 bytes (2147483647), padded to int alignment first by at most 3.
+ * The most bytes an entry of a map a load's statement builds over a stage's rows spends beside its columns, the
+ * greater of its two maps' (load/visible.ts): a credit map's, its key text's brackets and its value, the key's
+ * document, an int4 numeric (`int4Numeric`); and a least-row map's (load/stage.ts leastOf), its key text's brackets,
+ * the padding before its value, and its value `[d, o, [traced…]]`, an array's 4-byte header and three 4-byte JEntries,
+ * two int4 numerics, the padding before the nested array and its 4-byte header. The least-row map's is the greater.
  *
  * @limitKind derived
  * @owner PostgreSQL 19.0 jsonb's layout
  * @unit bytes
- * @scope one entry of a credit map
- * @derivation 2 brackets + (4 + 2 + 3 × 2) numeric + 3 alignment padding (jsonb_util.c convertJsonbScalar padBufferToInt;
- * numeric.c make_result, NUMERIC_SHORT)
+ * @scope one entry of a map a load's statement builds over a stage's rows
+ * @derivation 2 brackets + 3 padding + (4 + 3 × 4) array + 2 × int4Numeric + 3 padding + 4 nested header, against the
+ * credit entry's 2 + int4Numeric (jsonb_util.c convertJsonbArray, convertJsonbScalar)
  */
-const entryBytes = 2 + 4 + 2 + 3 * 2 + 3
+const entryBytes = 2 + 3 + (4 + 3 * 4) + 2 * int4Numeric + 3 + 4
 
 /**
  * The most bytes a key column spends in its credit map's key text beyond 6 bytes a byte of its stage value: its
@@ -127,30 +134,57 @@ const entryBytes = 2 + 4 + 2 + 3 * 2 + 3
 const columnBytes = 4
 
 /**
- * How one insert's key reads a stage row (KeyRead): each column of the relation's key the insert writes, the stage
- * column it is read from (`column`, its index among the stage's columns), or its fixed bytes, a fixed-size type's or a
- * digest's, which no stage column holds (`fixed`).
+ * The most bytes a column of a least-row map's image (load/stage.ts leastOf) spends beyond 6 bytes a byte of its stage
+ * value: its 4-byte JEntry, at most 3 bytes of alignment padding, and 2 a bytes value's jsonb string spends past 2 a
+ * byte (its `\\x`, an empty one's past its none). A value's jsonb takes at most 6 bytes a byte of its stage value: a
+ * text's raw bytes, an integer's numeric (int2's 10 of 2 bytes, int4's 12 of 4, int8's 16 of 8), a float's shortest
+ * decimal numeric, a time's or a uuid's text, a boolean none.
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0 jsonb's layout (jsonb_util.c convertJsonbArray, convertJsonbScalar)
+ * @unit bytes
+ * @scope one column of one least-row map entry's image
+ * @derivation 4 JEntry + 3 padding + 2 a bytes value's prefix
  */
-export type KeyRead = NonEmptyReadonlyArray<
-	{ readonly kind: "column"; readonly column: number } | { readonly kind: "fixed"; readonly bytes: number }
->
+const imageColumnBytes = 4 + 3 + 2
+
+/** How a map's entry reads one column of a stage row: the stage column it is (`column`, its index among the stage's
+ * columns), or its fixed bytes, a fixed-size type's or a digest's, which no stage column holds (`fixed`). */
+export type ColumnRead =
+	| { readonly kind: "column"; readonly column: number }
+	| { readonly kind: "fixed"; readonly bytes: number }
 
 /**
- * The most bytes the keys of `rows`, a document's rows of one stage, add to their credit maps, each insert's key that
- * reads the stage (`reads`) one entry a row: the entry's own bytes (`entryBytes`) and, each column of the key, 6 bytes a
- * byte of its value and its spelling's own (`columnBytes`). A sum over documents bounds the maps of an apply holding them.
+ * How one insert reads a stage row into the maps its statement builds (KeyRead): its key, each column of the relation's
+ * key it writes (`key`), and its image, each column its row lineage traces (`image`, load/stage.ts leastOf), each a
+ * ColumnRead.
+ */
+export interface KeyRead {
+	readonly key: NonEmptyReadonlyArray<ColumnRead>
+	readonly image: NonEmptyReadonlyArray<ColumnRead>
+}
+
+/**
+ * The most bytes the rows `rows`, a document's rows of one stage, add to any one map their statement builds, each
+ * insert that reads the stage (`reads`) one entry a row: the entry's own bytes (`entryBytes`), each column of its key 6
+ * bytes a byte of its value and its spelling's own (`columnBytes`), and each column of its image 6 bytes a byte and its
+ * own (`imageColumnBytes`), the least-row map's entry, which is greater than the credit map's over the same key. A sum
+ * over documents bounds each map of an apply holding them.
  */
 export const mapBytesOf = (rows: StagedDocument, reads: ReadonlyArray<KeyRead>): number => {
 	let bytes = 0
+	const valueAt = (c: ColumnRead, at: number): number =>
+		c.kind === "fixed"
+			? c.bytes
+			: Math.max(defined(rows.columns[c.column], "a map's stage column").length(at), 0)
 	for (const read of reads) {
 		for (let at = 0; at < rows.count; at += 1) {
 			bytes += entryBytes
-			for (const c of read) {
-				const value =
-					c.kind === "fixed"
-						? c.bytes
-						: Math.max(defined(rows.columns[c.column], "a key's stage column").length(at), 0)
-				bytes += 6 * value + columnBytes
+			for (const c of read.key) {
+				bytes += 6 * valueAt(c, at) + columnBytes
+			}
+			for (const c of read.image) {
+				bytes += 6 * valueAt(c, at) + imageColumnBytes
 			}
 		}
 	}

@@ -1922,18 +1922,21 @@ const admissionsOf = (
 						baseOf(defined(fields.find((x) => x.name === f), `the field ${f} of ${root.relation}`).type).carrier
 					)
 				),
-				twin === undefined
-					? operandSelect(stoodAt)
-					: operandSelect(
-							setOp("EXCEPT", [
-								stoodAt,
-								distinctCore(
-									mapNonEmpty(key, (c, j) => targetAs(col(ours, c), unitKeyColumn(j))),
-									[{ kind: "table", table: twin.table, alias: ours }],
-									[]
+				() =>
+					structuredClone(
+						twin === undefined
+							? operandSelect(stoodAt)
+							: operandSelect(
+									setOp("EXCEPT", [
+										stoodAt,
+										distinctCore(
+											mapNonEmpty(key, (c, j) => targetAs(col(ours, c), unitKeyColumn(j))),
+											[{ kind: "table", table: twin.table, alias: ours }],
+											[]
+										)
+									])
 								)
-							])
-						)
+					)
 			)
 		}
 	}))
@@ -2047,21 +2050,22 @@ const visibleTarget = (
 				).carrier
 			)
 		),
-		simpleSelect(
-			mapNonEmpty(on, (o) =>
-				target(
-					col(
-						inserted,
-						defined(
-							same.returns.get(o.target),
-							`${what}: the column ${o.target} its target's insert ${same.cte} returns`
+		() =>
+			simpleSelect(
+				mapNonEmpty(on, (o) =>
+					target(
+						col(
+							inserted,
+							defined(
+								same.returns.get(o.target),
+								`${what}: the column ${o.target} its target's insert ${same.cte} returns`
+							)
 						)
 					)
-				)
-			),
-			[cteRefAs(same.cte, inserted)],
-			[]
-		)
+				),
+				[cteRefAs(same.cte, inserted)],
+				[]
+			)
 	)
 	return or([
 		stored,
