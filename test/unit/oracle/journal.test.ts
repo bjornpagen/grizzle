@@ -92,8 +92,10 @@ export const theStatementsOfAJournalAreTheStatementsLogged = property.explore(
 		kills: [
 			{
 				file: "packages/oracle/src/explain.ts",
-				original: "\t\t\tout.push(current.value)",
-				replacement: "\t\t\tout.push(Str.slice(0, 20)(current.value))",
+				original:
+					'\t\t\tout.push({ statement: current.value.text, advice: advice.get(current.value.pid) ?? "" })',
+				replacement:
+					'\t\t\tout.push({ statement: Str.slice(0, 20)(current.value.text), advice: "" })',
 				why: "A statement read back is cut to its first twenty characters, so no statement longer than that reads back whole."
 			}
 		]

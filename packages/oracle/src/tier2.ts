@@ -266,6 +266,15 @@ export const plansAsserted = Effect.fn("plansAsserted")(function* (pair: Pair, s
 		pair.run,
 		since
 	)
+	const fs = yield* FileSystem.FileSystem
+	yield* fs.writeFileString(
+		`${pair.run}/plans-candidate.sql`,
+		`${Arr.join(candidate.flagged, "\n\n")}\n`
+	)
+	yield* fs.writeFileString(
+		`${pair.run}/plans-reference.sql`,
+		`${Arr.join(reference.flagged, "\n\n")}\n`
+	)
 	return {
 		differences: candidate.violations,
 		audit: [
