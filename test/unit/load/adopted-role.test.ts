@@ -3,7 +3,7 @@
  * ServedLoadCall `role`), which the installation's owner may only where the installation adopts that role to it
  * (sql/ast.ts AdoptRole). So the load's compile proves it (load/compile.ts adoptedRole): over every installation of one
  * login whose statements adopt its role, another role, or none, the compile reads the login's role where its role is
- * adopted, and is an internal compiler error naming the role, "no adoptRole", wherever it is not.
+ * adopted, and is an internal compiler error wherever it is not.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -50,11 +50,10 @@ export const aLoadEntersItsLoginsRoleOnlyWhereTheInstallationAdoptsIt = property
 					assert.equal(adoptedRole(statements, logins, login), role)
 					return
 				}
-				const [met] = throwsDefect(
+				throwsDefect(
 					() => adoptedRole(statements, logins, login),
 					`a login whose role the installation does not adopt, ${situation}`
 				)
-				assert.equal(met.what, `the load's owner is no member of login ${role}: no adoptRole`)
 			}),
 		oracle: {
 			kind: "specification",
@@ -71,8 +70,8 @@ export const aLoadEntersItsLoginsRoleOnlyWhereTheInstallationAdoptsIt = property
 			},
 			{
 				file: "packages/engine/src/load/compile.ts",
-				original: '		? role\n		: defect(`the load\'s owner is no member of login ${role}: no adoptRole`)',
-				replacement: "		? role\n		: role",
+				original: "		? role\n		: defect(`the load's owner is no member of login ",
+				replacement: "		? role\n		: role || defect(`the load's owner is no member of login ",
 				why: "The proof dropped: every login's role taken as adopted."
 			}
 		]

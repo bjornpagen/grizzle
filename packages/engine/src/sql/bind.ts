@@ -7931,7 +7931,7 @@ class Binder {
 			return c
 		}
 		/** The columns the level reads of `alias`, each once. */
-		const readOf = (alias: string): ReadonlyArray<string> => {
+		const levelReads = (alias: string): ReadonlyArray<string> => {
 			const columns = new Set<string>()
 			new Transform({
 				...identityHooks,
@@ -7949,7 +7949,7 @@ class Binder {
 			fenceable.map((source) => {
 				const held = this.#catalog.table(nameKey(source.table))
 				const key = held === undefined ? [] : (keysOf(held)[0] ?? [])
-				const read = [...new Set([...key, ...readOf(source.alias)])]
+				const read = [...new Set([...key, ...levelReads(source.alias)])]
 				const query = operandSelect(
 					keyedSet(
 						read.map((column) => targetAs(col(source.alias, column), column)),
@@ -8007,7 +8007,7 @@ class Binder {
 			return q
 		}
 		const [only] = body.from
-		if (only === undefined || only.kind !== "table" || !this.#sessionTable(only.table)) {
+		if (only?.kind !== "table" || !this.#sessionTable(only.table)) {
 			return q
 		}
 		const columns = [...defined(this.#catalog.table(nameKey(only.table)), "a session table").columns.keys()]

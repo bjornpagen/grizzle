@@ -257,18 +257,14 @@ export const emitCommands = (
 	catchRefusal(() => mapNonEmpty(printCommands(statement), emitted))
 
 /** A statement bound from a query or a write of rows, as one: binding keeps a statement's kind. */
-const dmlOf = (bound: SqlStatement): Dml => {
-	switch (bound.kind) {
-		case "select":
-		case "insert":
-		case "update":
-		case "delete":
-		case "merge":
-			return bound
-		default:
-			return defect("a staged statement binds as a query or a write of rows")
-	}
-}
+const dmlOf = (bound: SqlStatement): Dml =>
+	bound.kind === "select" ||
+	bound.kind === "insert" ||
+	bound.kind === "update" ||
+	bound.kind === "delete" ||
+	bound.kind === "merge"
+		? bound
+		: defect("a staged statement binds as a query or a write of rows")
 
 /**
  * `statement` emitted (`emitText`) and its text spelled as a call that stages its inputs sends it: each relation input
