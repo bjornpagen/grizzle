@@ -65,14 +65,22 @@ export const aLoadsRefillsLeaveEveryStoredRelationItsDefinitionsRowsAndEachDelta
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/refill.ts",
-				original: "\t\t\t\t\t\t\tunheld((c) => col(e, c))\n",
-				replacement: "",
+				original:
+					"\t\t\t\t\t\t\tprobed(e, (c) => (r.units.columns.includes(c) ? col(g, at(region, c)) : undefined))\n\t\t\t\t\t\t],\n\t\t\t\t\t\t[unheld((c) => col(e, c))],\n",
+				replacement:
+					"\t\t\t\t\t\t\tprobed(e, (c) => (r.units.columns.includes(c) ? col(g, at(region, c)) : undefined))\n\t\t\t\t\t\t],\n\t\t\t\t\t\t[],\n",
 				why: "A refill dropping every stored row of a touched unit, its derived rows' keys among them: each is deleted and inserted again, a net change of nothing recorded twice."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/refill.ts",
-				original: "\t\t\tr.admits((c) => col(t, c))\n",
-				replacement: "\t\t\t[]\n",
+				original: '\t\t\t\t\t\tkind: "doUpdate",\n',
+				replacement: '\t\t\t\t\t\tkind: "doNothing",\n',
+				why: "A refill that inserts at a free key and leaves a held key's row as it stood: a session's last answer never moves."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/refill.ts",
+				original: "\t\t\t\trestriction.admits((c) => col(s, c))\n",
+				replacement: "\t\t\t\t[]\n",
 				why: "A refill that writes a row its table's CHECK refuses: the native CHECK fires inside the apply (23514)."
 			},
 			{

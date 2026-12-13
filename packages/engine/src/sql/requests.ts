@@ -387,7 +387,8 @@ const predicates: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>([
 	"<@",
 	"&<",
 	"&>",
-	"-|-"
+	"-|-",
+	"?"
 ])
 
 /** The arithmetic operators whose value is of its operands' type where both are one integer or float type. */

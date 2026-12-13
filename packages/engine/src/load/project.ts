@@ -227,7 +227,10 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 						const [first, ...rest] = stratum
 						return [statementOf(first), ...rest.map(statementOf)] as const
 					}),
-					refills: form.refills.map(statementOf),
+					refills: form.refills.map((r) => ({
+						statements: [statementOf(r.statements[0]), statementOf(r.statements[1])] as const,
+						measure: statementOf(r.measure)
+					})),
 					checks: form.checks.map((c) => ({ ...statementOf(c), answers: c.answers })),
 					borrow: {
 						text: prepared({ text: emitted.text, types: emitted.types }),

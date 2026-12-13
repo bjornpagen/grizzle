@@ -440,9 +440,21 @@ export const deriveRun = (
 							}
 						}
 						for (const r of refills) {
-							for (const statement of r.statements) {
-								yield* session.query(emitText(statement, emptyNameMap, costChosen).text, [])
-							}
+							const [removal, addition] = r.statements
+							yield* session.query(emitText(removal, emptyNameMap, costChosen).text, [])
+							const text = emitText(addition, emptyNameMap, costChosen).text
+							const plan = yield* session.query(`EXPLAIN (COSTS OFF) ${text}`, [])
+							const lines = Arr.map(plan.rows, (row) => String(row["QUERY PLAN"]))
+							const table = installed.names.relation(r.relation).name
+							assert.ok(
+								Arr.some(lines, (l) => Str.includes("Conflict Arbiter Indexes")(l)) &&
+									!Arr.some(
+										lines,
+										(l) => Str.includes("Scan")(l) && Str.includes(` on ${table}`)(l)
+									),
+								`the refill of ${r.relation} writes its stored table by its arbiter's probe, never a scan of it:\n${Arr.join(lines, "\n")}`
+							)
+							yield* session.query(text, [])
 						}
 						const out = new Map<string, Read>()
 						for (const name of storedNames) {

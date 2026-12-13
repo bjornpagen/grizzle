@@ -46,6 +46,7 @@ import type {
 	Insert,
 	ObjectName,
 	OperandSelect,
+	Select,
 	StageCheck,
 	StageCopy,
 	StagedRead
@@ -204,6 +205,12 @@ export interface SetRefill {
 	readonly statements: readonly [removal: Insert, addition: Insert]
 	readonly delta: RefillDelta
 	readonly staged: RefillDelta
+	/**
+	 * Once both statements have ended, each document's bytes of each side of the refill's change as a map holds them
+	 * (load/visible.ts entryBytes): rows (load_document, load_side, bytes), which the runner decides the apply by,
+	 * fitting, cut again or refusing a document as InputTooLarge `derived` (core/wire.ts derivedFit).
+	 */
+	readonly measure: Select
 }
 
 /**

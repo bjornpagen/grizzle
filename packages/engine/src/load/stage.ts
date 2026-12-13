@@ -61,6 +61,7 @@ import {
 	type ArraysSource,
 	type Expr,
 	type FromItem,
+	type JoinStep,
 	type FromSource,
 	type Insert,
 	nameKey,
@@ -100,7 +101,8 @@ import {
 	select,
 	target,
 	targetAs,
-	types
+	types,
+	withOf
 } from "#compiler/sql/build.ts"
 import { printObjectName, stageColumn, stageDocument, stageOrdinal } from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
@@ -143,7 +145,7 @@ export interface LoadRelation {
 		column: (name: string) => Expr,
 		twins: ReadonlyMap<string, Twin>,
 		statement: StatementInserts
-	) => ReadonlyArray<Expr>
+	) => ReadonlyArray<LoadAdmission>
 	/** The names of the fields it states, which a stage column of its input is one of, or else a law's drawn column. */
 	readonly fields: ReadonlySet<string>
 	/**
@@ -160,6 +162,25 @@ export interface LoadRelation {
 	 */
 	readonly uniques: ReadonlyArray<LoadUnique>
 }
+
+/**
+ * What a load's insert admits a row by (LoadRelation `admits`, load/checks.ts loadAdmits): a predicate over the row
+ * (`holds`, `column` its value of an installed column), such as a reference whose target stands; or the keys a sealed
+ * unit another transaction founded, which the row's unit key (`key`, the installed columns of the row that hold it, in
+ * the unit's order) must not be one of (`unfounded`): `founded` reads them from `candidates`, a query whose columns
+ * `u1` .. `un` are unit keys, as a whole set, the unit's members joined at it and their twins anti-joined, so no
+ * correlated sub-link reads a session table.
+ */
+export type LoadAdmission =
+	| { readonly kind: "holds"; readonly expr: Expr }
+	| {
+			readonly kind: "unfounded"
+			readonly key: NonEmptyReadonlyArray<string>
+			readonly founded: (candidates: OperandSelect) => OperandSelect
+	  }
+
+/** The column of a unit key's `i`th field a founded-keys query reads and answers (LoadAdmission `unfounded`). */
+export const unitKeyColumn = (i: number): string => `u${String(i + 1)}`
 
 /**
  * A unique object of a relation a load inserts into, beyond its key (LoadRelation `uniques`): the installed names of
@@ -646,13 +667,64 @@ const admitted = (
 				`column ${name} the insert into ${r.relation} writes`
 			)
 		)
-	const admits = r.admits(column, twins, statement)
-	const read: FromSource = { kind: "derived", query, alias, lateral: false }
+	const admissions = r.admits(column, twins, statement)
+	/** The insert's source rows, stated once (a CTE of the insert's query), read by its admission and its founded keys. */
+	const source = `${at}_load_source`
+	const read: FromSource = cteRefAs(source, alias)
 	const rows = (q: Select): Insert => ({
 		...insert,
-		source: { kind: "query", query: q }
+		source: {
+			kind: "query",
+			query: {
+				...q,
+				with: withOf([
+					cte(source, query),
+					...unfounded.map(
+						(u): Cte => ({
+							name: u.name,
+							materialized: "MATERIALIZED",
+							query: u.founded(
+								select(
+									distinctCore(
+										mapNonEmpty(u.key, (k, i) => targetAs(column(k), unitKeyColumn(i))),
+										[cteRefAs(source, alias)],
+										[]
+									)
+								)
+							)
+						})
+					)
+				])
+			}
+		}
 	})
-	const joined = leastJoin(read, lineage, column, at)
+	const unfounded = admissions.flatMap((a, i) =>
+		a.kind === "unfounded"
+			? [{ ...a, name: `${at}_load_founded${String(i)}`, alias: `${at}_load_founded${String(i)}_k` }]
+			: []
+	)
+	const admits: ReadonlyArray<Expr> = [
+		...admissions.flatMap((a) => (a.kind === "holds" ? [a.expr] : [])),
+		...unfounded.map((u) => not({ kind: "isNotNull", expr: col(u.alias, unitKeyColumn(0)) }))
+	]
+	const least = leastJoin(read, lineage, column, at)
+	/**
+	 * Each sealed unit's keys another transaction founded among the source's, a MATERIALIZED CTE of the insert's computed
+	 * once (its root's rows less its twin's), anti-joined: none a row's own. Its read is a CTE scan wherever the plan puts
+	 * it, never the twin or the root rescanned per row of the insert.
+	 */
+	const joined = {
+		...least,
+		from: unfounded.reduce<FromItem>(
+			(from, u) =>
+				withStep(from, {
+					kind: "left",
+					source: cteRefAs(u.name, u.alias),
+					on: and(mapNonEmpty(u.key, (k, i) => eq(col(u.alias, unitKeyColumn(i)), column(k))))
+				}),
+			least.from
+		)
+	}
 	const [firstUnique, ...otherUniques] = r.uniques
 	if (firstUnique === undefined) {
 		return rows(
@@ -748,6 +820,12 @@ const admitted = (
 		)
 	)
 }
+
+/** `from` with the join step `step` after its last. */
+export const withStep = (from: FromItem, step: JoinStep): FromItem =>
+	from.kind === "joins"
+		? { ...from, steps: appendNonEmpty(from.steps, step) }
+		: { kind: "joins", first: from, steps: [step] }
 
 /**
  * The insert's rows `read` kept where each is, at its key, the row of the least document its stage states it at

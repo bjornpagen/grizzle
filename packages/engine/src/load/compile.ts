@@ -161,6 +161,15 @@ export interface CutKeyRead {
 	readonly columns: NonEmptyReadonlyArray<number>
 }
 
+/**
+ * A refill of a load bound over the installation (load/types.ts SetRefill): its two statements, its removal then its
+ * addition, and its measure, each document's bytes of each side of its change once both have ended.
+ */
+export interface LoadRefillText {
+	readonly statements: readonly [removal: LoadStatementText, addition: LoadStatementText]
+	readonly measure: LoadStatementText
+}
+
 export interface LoadStatementText {
 	readonly text: EmittedText
 	readonly types: PlaceholderTypes
@@ -179,7 +188,7 @@ export interface LoadCheckText extends LoadStatementText {
  * input with its copy, whose COPY admits every row (load/types.ts LoadStage); the session's tables beside them, each an
  * added table (sql/ast.ts AddedTable: the twins, the load's refusals and each refill's delta and staged rows), whose
  * commands a load file prints; its statements, bound (LoadStatementText): its pre-insert checks, its strata, one
- * statement each, in its flight's order, its refills, in upkeep order, each its removal then its addition (load/types.ts
+ * statement each, in its flight's order, its refills, in upkeep order, each its removal, its addition and its measure (load/types.ts
  * SetRefill `statements`), its checks, and the dropping of every stage's rows of documents from
  * `$1` on; and what its flight was proved by, whose units its borrow takes whole.
  */
@@ -194,7 +203,7 @@ export interface CompiledLoadForm {
 	readonly tables: ReadonlyArray<AddedTable>
 	readonly guards: ReadonlyArray<LoadCheckText>
 	readonly strata: ReadonlyArray<NonEmptyReadonlyArray<LoadStatementText>>
-	readonly refills: ReadonlyArray<LoadStatementText>
+	readonly refills: ReadonlyArray<LoadRefillText>
 	readonly checks: ReadonlyArray<LoadCheckText>
 	readonly truncate: LoadStatementText
 	/**
@@ -650,7 +659,12 @@ const compiledForm = (
 			answers: g.answers
 		})),
 		strata: flight.statements.map((s) => [staged(s.placed.ast, s.placed.names)] as const),
-		refills: refills.flatMap((r) => r.statements.map((s) => bound(s, emptyNameMap))),
+		refills: refills.map(
+			(r): LoadRefillText => ({
+				statements: [bound(r.statements[0], emptyNameMap), bound(r.statements[1], emptyNameMap)],
+				measure: bound(r.measure, emptyNameMap)
+			})
+		),
 		checks: [
 			...checked.checks,
 			...flight.statements.flatMap((s, k) =>
@@ -731,7 +745,7 @@ const formStatements = (form: CompiledLoadForm): ReadonlyArray<LoadStatementText
 	...(form.cut.kind === "query" ? [form.cut.query] : []),
 	...form.guards,
 	...form.strata.flat(),
-	...form.refills,
+	...form.refills.flatMap((r) => [...r.statements, r.measure]),
 	...form.checks,
 	form.truncate
 ]
