@@ -56,3 +56,4 @@ export const serveOracle = <S>(
 		(origin) => ({ http: origin, mcp: `${origin}/mcp` })
 	)
 }
+export { type Kept, kept } from "#edge/kept.ts"
