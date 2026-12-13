@@ -24,6 +24,7 @@ import Grizzle.Analysis.Storage.Decide
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Objects
+import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.Print
 
 %default total
@@ -55,10 +56,32 @@ desc ks =
     ++ relation "Document" ["package", "path", "root"] ["package", "path"]
     ++ "],\"sums\":[],\"updatePrograms\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":3}"
 
-objectsOf : List (String, List String) -> Outcome SchemaObjects
-objectsOf ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
+checkedOf : List (String, List String) -> Outcome CheckedSchema
+checkedOf ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
   NotDecoded u => Internal (MkIce ("the test's compile input does not decode: " ++ printJsonPath u.path ++ " " ++ u.message))
-  Decoded i => andThen (checkSchema i.description) (\s => schemaObjects s (MkIndexPlan []) (MkStoragePlan [] []))
+  Decoded i => checkSchema i.description
+
+objectsOf : List (String, List String) -> Outcome SchemaObjects
+objectsOf ks = andThen (checkedOf ks) (\s => schemaObjects s (MkIndexPlan []) (MkStoragePlan [] []))
+
+-- The name constraintIdent gives a declaration and the name its built object carries, side by side.
+identOf : List (String, List String) -> DeclKind -> String -> Outcome SqlIdent
+identOf ks k n = andThen (checkedOf ks) (\s => constraintIdent s (MkDeclPath k (MkQualName (MkSchemaName "Metis") n)))
+
+sameIdent : Outcome SqlIdent -> Outcome SqlIdent -> Bool
+sameIdent (Done a) (Done b) = a == b
+sameIdent _ _ = False
+
+builtFk : Outcome SchemaObjects -> Outcome SqlIdent
+builtFk (Done os) = case os.foreignKeys of
+  [fk] => Done fk.name
+  _ => Internal (MkIce "not one foreign key")
+builtFk _ = Internal (MkIce "not built")
+
+-- Whether a built table's primary key carries the name.
+builtPk : Outcome SqlIdent -> Outcome SchemaObjects -> Bool
+builtPk (Done n) (Done os) = any (\t => fst t.primaryKey == n) os.tables
+builtPk _ _ = False
 
 keyed : Outcome SchemaObjects
 keyed = objectsOf [("itemModeDocument", ["package", "path"])]
@@ -92,7 +115,15 @@ inclusionChecks =
   , ("two inclusions onto non-key targets are each refused", named [(0, "itemModeDocument"), (1, "itemModePackage")] (refusedAt twoNonKey))
   , ("an inclusion onto a key is one native foreign key", case keyed of
       Done os => length os.foreignKeys == 1
-      _ => False) ]
+      _ => False)
+  , ("constraintIdent names an inclusion onto a key as its built foreign key is named",
+      sameIdent (identOf [("itemModeDocument", ["package", "path"])] DeclConstraint "itemModeDocument") (builtFk keyed))
+  , ("constraintIdent refuses an inclusion onto a non-key target (no PostgreSQL constraint raises it)",
+      case identOf [("itemModeDocument", ["package", "path", "root"])] DeclConstraint "itemModeDocument" of
+        Refused _ => True
+        _ => False)
+  , ("constraintIdent names a relation's primary key as its built table's is named",
+      builtPk (identOf [("itemModeDocument", ["package", "path"])] DeclRelation "Document") keyed) ]
 
 -- The keyed install, then the native key the non-key inclusion would be (PostgreSQL refuses it: 42830).
 export

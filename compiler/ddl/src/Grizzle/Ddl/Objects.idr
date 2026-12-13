@@ -21,6 +21,7 @@ import Grizzle.Analysis.Index
 import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Decide
 import Grizzle.Ddl.Object
+import Grizzle.Ddl.ConstraintName
 
 %default total
 
@@ -143,7 +144,7 @@ domainOf p layer r =
     (andThen (userAt (p ++ [AtKey "name"]) r.name.text) (\u => andThen (resolveBase (p ++ [AtKey "base"]) r.base) (\res =>
      andThen (refinementQual layer r.name.text) (\q =>
       mapOutcome (\cs => MkDomainObj q res.base cs)
-        (traverseO (\(tag, pr) => mapOutcome (\t => MkNamedCheck (spell (Derived CheckName (OnUser u [t]))) pr) (user tag))
+        (traverseO (\(tag, pr) => mapOutcome (\t => MkNamedCheck (domainCheckIdent u t) pr) (user tag))
           res.checks))))))
 
 -- Tables --------------------------------------------------------------------------------------------------------------
@@ -163,8 +164,8 @@ columnOf : Refinements -> UserName -> JsonPath -> BaseAttributeDesc -> Outcome C
 columnOf rs t p a =
   andThen (userAt (p ++ [AtKey "name"]) a.name.text) (\c => andThen (resolve rs (p ++ [AtKey "type"]) a.type) (\res =>
     let col = spell (UserColumn c)
-        nn  = spell (Derived NotNullName (OnUser t [c]))
-        checks = \tagged => traverseO (\(tag, pr) => mapOutcome (\g => ColumnCheck (spell (Derived CheckName (OnUser t [c, g]))) col res.origin pr) (user tag)) tagged in
+        nn  = notNullIdent t c
+        checks = \tagged => traverseO (\(tag, pr) => mapOutcome (\g => ColumnCheck (columnCheckIdent t c g) col res.origin pr) (user tag)) tagged in
     case a.writing of
       WritingCaller          => mapOutcome (MkColumn (StoredColumn col res.base nn Supplied)) (checks res.checks)
       WritingTransactionTime => mapOutcome (MkColumn (StoredColumn col res.base nn Supplied)) (checks res.checks)
@@ -185,17 +186,6 @@ pairsShape (x :: xs) act with ((neLength (MkNonEmpty x xs) <= 32)) proof p
 subsetOf : List String -> List String -> Bool
 subsetOf xs ys = all (\x => elem x ys) xs
 
--- A constraint's node in the description, where its refusal stands.
-constraintPath : CheckedSchema -> DeclPath -> Outcome JsonPath
-constraintPath cs k = case firstFound at (indexed (neToList (checkedDesc cs).schemas)) of
-    Found p => Done p
-    Missing => ice ("a checked constraint not declared: " ++ k.declName.name)
-  where
-    at : (Nat, SchemaDesc) -> Lookup JsonPath
-    at (i, s) = case findFirst (\(_, c) => s.name.text == k.declName.schema.schemaText && c.name.text == k.declName.name) (indexed s.constraints) of
-      Found (j, _) => Found (layerPath i ++ [AtKey "constraints", AtIndex j])
-      Missing      => Missing
-
 -- The relation's declared keys beyond its primary key, and its foreign keys to its parents. A key whose columns hold
 -- the primary key's (or an earlier key's) is implied and emits nothing; a foreign key is named from its inclusion
 -- dependency, so two dependencies over one column list are two constraints.
@@ -209,7 +199,7 @@ constraintsOf cs q t tq pk = go [pk] (relationConstraints cs q)
     go seen (KeyOf _ cols :: rest) =
       if any (\k => subsetOf k cols) seen then go seen rest
       else andThen (traverseO user cols) (\us => andThen (keyShape (map (spell . UserColumn) us)) (\shape =>
-             mapOutcome (\(ks, fs) => (UniqueKey (spell (Derived UniqueName (OnUser t us))) shape :: ks, fs)) (go (cols :: seen) rest)))
+             mapOutcome (\(ks, fs) => (UniqueKey (uniqueIdent t us) shape :: ks, fs)) (go (cols :: seen) rest)))
     go seen (InclusionOut k _ _ :: rest) = case findFirst (\i => i.path == k) (resolvedInclusions cs) of
       Found i => case i.enforcement of
         Immediate => foreignKey seen i rest
@@ -227,7 +217,7 @@ constraintsOf cs q t tq pk = go [pk] (relationConstraints cs q)
       andThen (user i.path.declName.name) (\kn =>
       andThen (pairsShape (map (\(cu, pu) => (spell (UserColumn cu), spell (UserColumn pu))) ups) (onDelete i.action)) (\shape =>
         mapOutcome (\(ks, fs) =>
-          (ks, MkForeignKeyObj (spell (Derived ForeignKeyName (OnUser t [kn]))) tq
+          (ks, MkForeignKeyObj (foreignKeyIdent t kn) tq
                   (spellIn (UserSchema ps) (UserRelation pn)) shape :: fs)) (go seen rest))))))
 
 nonEmptyColumns : List ColumnObj -> Outcome (NonEmpty ColumnObj)
@@ -245,7 +235,7 @@ baseTable cs rs layer p r attrs =
     andThen (nonEmptyColumns (map (.obj) cols)) (\objs =>
     andThen (traverseO (\n => mapOutcome (spell . UserColumn) (user n)) pk) (\pkCols => andThen (keyShape pkCols) (\pkShape =>
     mapOutcome (\(keys, fks) =>
-        (MkTableObj tq Logged objs (spell (Derived PrimaryKeyName (OnUser t [])), pkShape) (keys ++ concatMap (.checks) cols), fks))
+        (MkTableObj tq Logged objs (primaryKeyIdent t, pkShape) (keys ++ concatMap (.checks) cols), fks))
       (constraintsOf cs (MkQualName (MkSchemaName layer) r.name.text) t tq pk)))))))
 
 -- Indexes -------------------------------------------------------------------------------------------------------------
