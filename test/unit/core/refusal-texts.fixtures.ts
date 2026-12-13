@@ -4345,7 +4345,7 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 			}
 		},
 		sentence:
-			"a family's group key is caller fields of its member, which name its owner; M.o is written by drawn"
+			"a family's group key is fields of its member that name its owner: caller fields, or a place where its owner's key field is a place, which the member then takes from its owner's stamp; M.o is written by drawn: declare it a caller field, or a place paired with its owner's place"
 	},
 	{
 		reason: {
