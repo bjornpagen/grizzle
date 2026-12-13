@@ -18,6 +18,8 @@ import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockPlanJson
 import System
 import MigrateProbes
+import InclusionTest
+import Grizzle.Refusal
 
 %default total
 
@@ -91,15 +93,24 @@ checks = case (userName "qti", userName "zeta", userName "alpha", noLocks) of
 
 runChecks : IO ()
 runChecks = do
-  let failed = filter (\c => not (snd c)) checks
-  case failed of
-    [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length checks) ++ ")")
+  let all = checks ++ inclusionChecks
+  case filter (\c => not (snd c)) all of
+    [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length all) ++ ")")
     fs => do
       traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs
+      traverse_ (\e => putStrLn ("  case: " ++ e)) explainCases
       exitFailure
 
-||| `grizzle-ddl-test` runs the checks; `grizzle-ddl-test probes` prints Migrate's PostgreSQL 19 probes (MigrateProbes).
+||| `grizzle-ddl-test` runs the checks; `probes` prints Migrate's PostgreSQL 19 probes (MigrateProbes); `sql` prints the
+||| metis inclusion case's install and its refused native key, for compiler/ddl/test/pg19-inclusion.sh.
 main : IO ()
 main = do
   args <- getArgs
-  if any (== "probes") args then putStrLn probesJson else runChecks
+  case drop 1 args of
+    ["probes"] => putStrLn probesJson
+    ["sql"] => case installSql of
+      Done ss => traverse_ putStrLn ss
+      _ => do
+        putStrLn "FAILED: the keyed install does not build"
+        exitFailure
+    _ => runChecks

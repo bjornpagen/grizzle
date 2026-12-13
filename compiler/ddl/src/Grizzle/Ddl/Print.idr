@@ -177,7 +177,6 @@ printForeignKey fk =
   let (cs, ts, act) = refColumns fk.shape in
   "ALTER TABLE " ++ printQual fk.table ++ " ADD CONSTRAINT " ++ printIdent fk.name ++ " FOREIGN KEY " ++ parens cs
     ++ " REFERENCES " ++ printQual fk.target ++ " " ++ parens ts ++ act
-    ++ (case fk.deferral of { NotDeferrable => ""; InitiallyDeferred => " DEFERRABLE INITIALLY DEFERRED" })
 
 -- Indexes and views -------------------------------------------------------------------------------------------------
 

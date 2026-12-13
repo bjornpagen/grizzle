@@ -110,7 +110,8 @@ public export
 data OnDelete = NoAction | Cascade
 
 -- Foreign keys stand apart from their tables (mutual inclusion dependencies need no order among tables). Columns are
--- paired, so both sides have one length; PostgreSQL 19 refuses a referential action on a PERIOD foreign key.
+-- paired, so both sides have one length; PostgreSQL 19 refuses a referential action on a PERIOD foreign key. Every
+-- one is NOT DEFERRABLE: a native key exists only onto a key target; an inclusion checked at commit is a constraint check.
 public export
 data RefShape : Type where
   PlainRef  : (pairs : NonEmpty (SqlIdent, SqlIdent)) -> (0 fits : (neLength pairs <= 32) = True) -> OnDelete
@@ -119,16 +120,12 @@ data RefShape : Type where
            -> (0 fits : (S (length pairs) <= 32) = True) -> RefShape
 
 public export
-data Deferral = NotDeferrable | InitiallyDeferred
-
-public export
 record ForeignKeyObj where
   constructor MkForeignKeyObj
   name     : SqlIdent
   table    : QualIdent
   target   : QualIdent
   shape    : RefShape
-  deferral : Deferral
 
 -- Indexes: each access method's shape as PostgreSQL 19 admits it (unique, multicolumn and INCLUDE only where the
 -- method supports them; at most 32 columns).

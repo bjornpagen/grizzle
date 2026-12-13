@@ -2,11 +2,10 @@ module Grizzle.Ddl.Objects
 
 -- The schema's DDL objects: a schema per layer, a NOT NULL domain per refinement type (the type of write-function
 -- parameters and composite fields), a heap table per base relation with its primary key, keys, the CHECKs of its
--- columns' types (named from the column and the check, each over the column, so a column or a refinement changes
--- online), a foreign key per inclusion dependency (PostgreSQL checks it), and an index per planned index. What this
--- module does not build yet it refuses at its node (NotImplemented), never emitting a partial object: text patterns,
--- fixed-precision numerics, computed attributes, stored derived relations, sum, enumeration, range, vector and
--- search types, declared functions.
+-- columns' types (named from the column and the check, so a column or a refinement changes online), a native foreign
+-- key per inclusion dependency onto a key, and an index per planned index. What it does not build yet it refuses at
+-- its node (NotImplemented), never a partial object: inclusions onto non-key targets, text patterns, fixed-precision
+-- numerics, computed attributes, stored derived relations, sum, enumeration, range, vector, search types, functions.
 
 import Data.List
 import Data.List.Elem
@@ -172,16 +171,9 @@ columnOf rs t p a =
       WritingComputed _      => notYet (p ++ [AtKey "writing"]) "a computed attribute"
       WritingPosition _      => notYet (p ++ [AtKey "writing"]) "a position attribute"))
 
-keyCols : List String -> Outcome (List SqlIdent)
-keyCols = traverseO (\n => mapOutcome (spell . UserColumn) (user n))
-
--- An inclusion dependency into the relation from a child, and what it does when its referenced row goes.
-inclusionAction : CheckedSchema -> QualName -> DeclPath -> Outcome OnDelete
-inclusionAction cs parent k =
-  case findFirst (\c => case c of { InclusionIn k' _ _ _ => k' == k; _ => False }) (relationConstraints cs parent) of
-    Found (InclusionIn _ _ _ CascadeChildren)  => Done Cascade
-    Found (InclusionIn _ _ _ RestrictChildren) => Done NoAction
-    _ => ice "an inclusion dependency its parent does not list"
+onDelete : InclusionAction -> OnDelete
+onDelete CascadeChildren  = Cascade
+onDelete RestrictChildren = NoAction
 
 pairsShape : List (SqlIdent, SqlIdent) -> OnDelete -> Outcome RefShape
 pairsShape [] _ = ice "a foreign key of no columns"
@@ -193,6 +185,17 @@ pairsShape (x :: xs) act with ((neLength (MkNonEmpty x xs) <= 32)) proof p
 subsetOf : List String -> List String -> Bool
 subsetOf xs ys = all (\x => elem x ys) xs
 
+-- A constraint's node in the description, where its refusal stands.
+constraintPath : CheckedSchema -> DeclPath -> Outcome JsonPath
+constraintPath cs k = case firstFound at (indexed (neToList (checkedDesc cs).schemas)) of
+    Found p => Done p
+    Missing => ice ("a checked constraint not declared: " ++ k.declName.name)
+  where
+    at : (Nat, SchemaDesc) -> Lookup JsonPath
+    at (i, s) = case findFirst (\(_, c) => s.name.text == k.declName.schema.schemaText && c.name.text == k.declName.name) (indexed s.constraints) of
+      Found (j, _) => Found (layerPath i ++ [AtKey "constraints", AtIndex j])
+      Missing      => Missing
+
 -- The relation's declared keys beyond its primary key, and its foreign keys to its parents. A key whose columns hold
 -- the primary key's (or an earlier key's) is implied and emits nothing; a foreign key is named from its inclusion
 -- dependency, so two dependencies over one column list are two constraints.
@@ -200,23 +203,32 @@ constraintsOf : CheckedSchema -> QualName -> UserName -> QualIdent -> List Strin
              -> Outcome (List TableConstraint, List ForeignKeyObj)
 constraintsOf cs q t tq pk = go [pk] (relationConstraints cs q)
   where
+    foreignKey : List (List String) -> ResolvedInclusion -> List SchemaConstraint -> Outcome (List TableConstraint, List ForeignKeyObj)
     go : List (List String) -> List SchemaConstraint -> Outcome (List TableConstraint, List ForeignKeyObj)
     go _ [] = Done ([], [])
     go seen (KeyOf _ cols :: rest) =
       if any (\k => subsetOf k cols) seen then go seen rest
       else andThen (traverseO user cols) (\us => andThen (keyShape (map (spell . UserColumn) us)) (\shape =>
              mapOutcome (\(ks, fs) => (UniqueKey (spell (Derived UniqueName (OnUser t us))) shape :: ks, fs)) (go (cols :: seen) rest)))
-    go seen (InclusionOut k parent pairs :: rest) =
-      andThen (traverseO (\(c, pc) => andThen (user c) (\cu => mapOutcome (\pu => (cu, pu)) (user pc))) pairs) (\ups =>
-      andThen (user parent.schema.schemaText) (\ps => andThen (user parent.name) (\pn =>
-      andThen (user k.declName.name) (\kn => andThen (inclusionAction cs parent k) (\act =>
-      andThen (pairsShape (map (\(cu, pu) => (spell (UserColumn cu), spell (UserColumn pu))) ups) act) (\shape =>
-        mapOutcome (\(ks, fs) =>
-          (ks, MkForeignKeyObj (spell (Derived ForeignKeyName (OnUser t [kn]))) tq
-                  (spellIn (UserSchema ps) (UserRelation pn)) shape NotDeferrable :: fs)) (go seen rest)))))))
+    go seen (InclusionOut k _ _ :: rest) = case findFirst (\i => i.path == k) (resolvedInclusions cs) of
+      Found i => case i.enforcement of
+        Immediate => foreignKey seen i rest
+        -- No native key can reference a non-key target (42830): a constraint check probes an index at commit (not built).
+        AtCommit  => mapOutcome snd (both (andThen (constraintPath cs k) (\p => the (Outcome ()) (notYet p
+                       ("an inclusion dependency onto a non-key target, checked at commit: " ++ k.declName.name)))) (go seen rest))
+      Missing => ice ("an inclusion dependency the checker did not resolve: " ++ k.declName.name)
     go seen (InclusionIn _ _ _ _ :: rest)   = go seen rest
     go seen (DenseSequenceOf _ _ :: rest)    = ice "a dense sequence reached DDL (Check.Schema refuses it)"
     go seen (TupleOf _ :: rest)              = ice "a tuple constraint reached DDL (Check.Schema refuses it)"
+
+    foreignKey seen i rest =
+      andThen (traverseO (\(c, pc) => andThen (user c) (\cu => mapOutcome (\pu => (cu, pu)) (user pc))) (neToList i.columns)) (\ups =>
+      andThen (user i.parent.schema.schemaText) (\ps => andThen (user i.parent.name) (\pn =>
+      andThen (user i.path.declName.name) (\kn =>
+      andThen (pairsShape (map (\(cu, pu) => (spell (UserColumn cu), spell (UserColumn pu))) ups) (onDelete i.action)) (\shape =>
+        mapOutcome (\(ks, fs) =>
+          (ks, MkForeignKeyObj (spell (Derived ForeignKeyName (OnUser t [kn]))) tq
+                  (spellIn (UserSchema ps) (UserRelation pn)) shape :: fs)) (go seen rest))))))
 
 nonEmptyColumns : List ColumnObj -> Outcome (NonEmpty ColumnObj)
 nonEmptyColumns []        = ice "a relation of no attributes"
@@ -231,7 +243,7 @@ baseTable cs rs layer p r attrs =
         pk = map (.text) (neToList r.key) in
     andThen (gather (map (\(i, a) => mapOutcome (\x => [x]) (columnOf rs t (p ++ [AtKey "definition", AtKey "attributes", AtIndex i]) a)) (indexed (neToList attrs)))) (\cols =>
     andThen (nonEmptyColumns (map (.obj) cols)) (\objs =>
-    andThen (keyCols pk) (\pkCols => andThen (keyShape pkCols) (\pkShape =>
+    andThen (traverseO (\n => mapOutcome (spell . UserColumn) (user n)) pk) (\pkCols => andThen (keyShape pkCols) (\pkShape =>
     mapOutcome (\(keys, fks) =>
         (MkTableObj tq Logged objs (spell (Derived PrimaryKeyName (OnUser t [])), pkShape) (keys ++ concatMap (.checks) cols), fks))
       (constraintsOf cs (MkQualName (MkSchemaName layer) r.name.text) t tq pk)))))))

@@ -11,3 +11,4 @@ modules = DdlTest
         , MigrateDemandTest
         , MigrateGateTest
         , MigrateProbes
+        , InclusionTest
