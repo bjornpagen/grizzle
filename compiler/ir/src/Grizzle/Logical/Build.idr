@@ -729,7 +729,7 @@ atomOf env renv _ SourceSelf = case envSelf env of
     RowMissing => ice "a recursion's own rows outside the relation environment"
   Missing => ice "a recursion's own rows outside a recursive relation"
 atomOf env _ cenv (SourceCall fn args) = andThen (fnOf (envCat env) (nameText fn)) (\fd => case fd of
-  MkFn _ params (ReturnsRelation hd) _ _ _ =>
+  MkFn _ params (ReturnsRelation hd _) _ _ _ =>
     andThen (headingOf (envCat env) (MkQualName (MkSchemaName (envLayer env)) (nameText fn)) (neToList hd)) (\h =>
       mapOutcome (\as => MkSomeAtom h (AtomCall (nameText fn) h as)) (namedArgs env cenv params args))
   _ => ice ("function " ++ nameText fn ++ " returns a scalar, read as rows"))

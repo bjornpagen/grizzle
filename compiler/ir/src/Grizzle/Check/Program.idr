@@ -396,6 +396,7 @@ candidate fn args =
     FnPlusMillis => Missing
     FnUtcHour => Missing
     FnFramedSha256 => Missing
+    FnShard => Missing
   where
     arith : ArithOp -> Lookup ScalarTy -> Lookup ScalarFn
     arith op (Found t) = Found (FnArith op t)
