@@ -374,3 +374,23 @@ export const seekBreaksOf = (
 				]
 			: []
 	})
+
+/**
+ * How a statement removes a stored relation's rows other than by its deleter's DELETE WHERE CURRENT OF, each naming the
+ * relation: a MERGE into it with a DELETE action (`text`, the statement's, states one), or a DELETE of it whose target
+ * is read by anything but a Tid Scan (deleteTargetReadsOf). A stored row is removed by its relation's deleter alone
+ * (physical/ddl/tid-delete.ts), each where a cursor over its key stands.
+ */
+export const removalBreaksOf = (plan: Read, text: string): ReadonlyArray<string> => [
+	...Arr.flatMap(nodesOf(plan), (n) => {
+		const target = n["Relation Name"]
+		return n["Node Type"] === "ModifyTable" &&
+			n.Operation === "Merge" &&
+			target !== undefined &&
+			!sessional(target) &&
+			Str.includes(" THEN DELETE")(text)
+			? [`a MERGE removing rows of ${target}`]
+			: []
+	}),
+	...Arr.filter(deleteTargetReadsOf(plan), (read) => !Str.startsWith("Tid Scan of ")(read))
+]

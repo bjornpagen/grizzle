@@ -47,7 +47,7 @@ import { bounded } from "#test/support/deadline.ts"
 import { pgCluster } from "#test/support/env.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import { deletersOf, loadPlans } from "#test/support/load/explain.ts"
+import { loadPlans, routinesOf } from "#test/support/load/explain.ts"
 import { ownerLoad } from "#test/support/load/open.ts"
 import { probesOf } from "#test/support/load/probes.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
@@ -731,7 +731,7 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 								explainer,
 								loadForm(load, new Set()).form,
 								{ sizing: [], premises: [], seeks: "unjudged" },
-								deletersOf(installed.installation)
+								routinesOf(installed.installation)
 							)
 							const loops = Arr.flatMap(plans, ({ text, plan }) => {
 								const found = probesOf(plan)

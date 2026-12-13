@@ -45,12 +45,13 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
-import { deletersOf, loadPlans, type Store, uniqueKeysOf } from "#test/support/load/explain.ts"
+import { loadPlans, routinesOf, type Store, uniqueKeysOf } from "#test/support/load/explain.ts"
 import {
 	cursorBreaksOf,
 	deleteTargetReadsOf,
 	type Read,
 	refusedReadsOf,
+	removalBreaksOf,
 	seekBreaksOf
 } from "#test/support/load/probes.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
@@ -138,7 +139,7 @@ const lawOver = (load: ServedLoad, installed: Installed, store: Store) =>
 			explainer,
 			loadForm(load, new Set()).form,
 			store,
-			deletersOf(installed.installation)
+			routinesOf(installed.installation)
 		)
 		const keys = yield* uniqueKeysOf(explainer)
 		return {
@@ -148,6 +149,9 @@ const lawOver = (load: ServedLoad, installed: Installed, store: Store) =>
 					? []
 					: [`${Arr.join(probes, "; ")} in ${Str.slice(0, 240)(text)}`]
 			}),
+			removals: Arr.flatMap(plans, ({ text, plan }) =>
+				Arr.map(removalBreaksOf(plan, text), (b) => `${b} in ${Str.slice(0, 240)(text)}`)
+			),
 			deletes: Arr.flatMap(plans, ({ plan }) => deleteTargetReadsOf(plan)),
 			seeks: Arr.flatMap(store.seeks === "judged" ? plans : [], ({ text, plan }) =>
 				Arr.map(seekBreaksOf(plan, keys), (b) => `${b} in ${Str.slice(0, 240)(text)}`)
@@ -163,9 +167,9 @@ const lawOver = (load: ServedLoad, installed: Installed, store: Store) =>
 /** The law's verdict over what lawOver found: its DELETEs by tuple id, its cursors' shape, then its reads. */
 const assertLaw = (found: Effect.Success<ReturnType<typeof lawOver>>): void => {
 	assert.deepEqual(
-		Arr.filter(found.deletes, (read) => !Str.startsWith("Tid Scan of ")(read)),
+		found.removals,
 		[],
-		"every DELETE of a stored relation reads its target by tuple id"
+		"every removal of a stored row is its deleter's DELETE WHERE CURRENT OF, its target read by a Tid Scan"
 	)
 	assert.deepEqual(
 		found.cursors,
@@ -218,6 +222,14 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/load/derive.ts",
+				original:
+					'\t\t\t\t\t\t\t{ name: deletedName, materialized: "MATERIALIZED", query: dropped.deleted(goneName) },\n',
+				replacement:
+					'\t\t\t\t\t\t\t{ name: deletedName, materialized: "MATERIALIZED", query: { kind: "merge", with: { kind: "none" }, table: create.name, alias: "r1", using: cteRefAs(goneName, "g"), on: and(mapNonEmpty(columns, (c) => eq(col("r1", c), col("g", c)))), whens: [{ match: "MATCHED", condition: [], action: { kind: "delete" } }], returning: [target(col("r1", columns[0]))], region: { kind: "rows", of: "the dropped rows" } } },\n',
+				why: "A refill that removes Head's dropped rows by a MERGE INTO S USING the dropped rows ON their columns WHEN MATCHED THEN DELETE, in place of its deleter's PERFORM, removes stored rows by a join the planner reads S for, not where a cursor over each key stands."
+			},
 			{
 				file: "test/pg/load/plans.test.ts",
 				original: '\t\t\t\t\tpagePastCrossover(installed)\n\t\t\t\t],\n\t\t\t\tseeks: "unjudged"\n',
