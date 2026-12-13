@@ -14,8 +14,9 @@ export class InputRefused extends Data.TaggedError("InputRefused")<{ readonly fa
 export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {}
 
 /**
- * The call did not reach a COMMIT the server could act on: no connection, a lost connection, a deadline that passed,
- * or a server refusal that is not the program's. Nothing was committed, so a retry is safe.
+ * The call committed nothing: no connection, a connection lost before a write was sent, a deadline that passed (the
+ * server's statement or transaction timeout, 57014, or the client's before sending), or a server error that is not
+ * the program's. A retry is safe.
  */
 export class Unavailable extends Data.TaggedError("Unavailable")<{
 	readonly retry: "safe"
@@ -24,21 +25,29 @@ export class Unavailable extends Data.TaggedError("Unavailable")<{
 }> {}
 
 /** Where an Unavailable call stopped. */
-export type UnavailableStage = "connect" | "handshake" | "deadline" | "connection" | "server"
+export type UnavailableStage = "connect" | "handshake" | "deadline" | "connection" | "server" | "cache"
 
 /**
- * A write's COMMIT was handed to the connection and no answer came (the connection was lost or the deadline passed):
- * its fate is unknown, so it must never be retried blindly.
+ * A write was sent (its statement commits as it ends) or a load's COMMIT was, and no answer came: the connection was
+ * lost, or the deadline passed and no cancellation settled it. Its fate is unknown; never retry it blindly.
  */
 export class CommitUnknown extends Data.TaggedError("CommitUnknown")<{
 	readonly retry: "never"
 	readonly stage: "deadline" | "connection"
 }> {}
 
-/** A write or load was refused for one of its constraints; `witnesses` are the violating rows' keys. */
+/**
+ * What a refusal's witness found: the violating rows' keys, or, for a native constraint read after the rollback, none
+ * left because a concurrent change removed them.
+ */
+export type WitnessOutcome =
+	| { readonly tag: "Confirmed"; readonly keys: ReadonlyArray<string> }
+	| { readonly tag: "ConcurrentChange" }
+
+/** A write or load was refused for one of its constraints; nothing was committed. */
 export class Refused<K extends string> extends Data.TaggedError("Refused")<{
 	readonly constraint: K
-	readonly witnesses: ReadonlyArray<string>
+	readonly witness: WitnessOutcome
 }> {}
 
 /** Every error a read can answer. */

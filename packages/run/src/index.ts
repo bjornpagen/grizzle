@@ -3,3 +3,4 @@
  */
 export type * from "./program.ts"
 export * from "./errors.ts"
+export * as wire from "./wire.ts"
