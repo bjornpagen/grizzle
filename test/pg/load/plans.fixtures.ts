@@ -175,6 +175,26 @@ const runsOf = (plan: Read, k: number): ReadonlyArray<Run> => {
 				: []
 		})
 	)
+	const tidScans = new Set(
+		Arr.flatMap(allOf(plan), (n) => {
+			const [join] = n.Plans ?? []
+			const halves = Str.split(" = ")(join?.["Hash Cond"] ?? "")
+			return n["Node Type"] === "ModifyTable" &&
+				n.Operation === "Delete" &&
+				join?.["Node Type"] === "Hash Join" &&
+				halves.length === 2 &&
+				halves[0] === `(${n.Alias}.ctid`
+				? Arr.filter(
+						join.Plans ?? [],
+						(c) =>
+							c["Parent Relationship"] === "Outer" &&
+							c["Node Type"] === "Seq Scan" &&
+							c["Relation Name"] === n["Relation Name"] &&
+							c.Alias === n.Alias
+					)
+				: []
+		})
+	)
 	const visit = (n: Read, starts: number): ReadonlyArray<Run> => {
 		const relation = n["Relation Name"]
 		const scanning = Str.endsWith(" Scan")(n["Node Type"])
@@ -187,7 +207,10 @@ const runsOf = (plan: Read, k: number): ReadonlyArray<Run> => {
 							relation,
 							session: isSession(relation),
 							whole:
-								n["Node Type"] === "Seq Scan" && !isSession(relation) && n.Schema !== "pg_catalog",
+								n["Node Type"] === "Seq Scan" &&
+								!isSession(relation) &&
+								n.Schema !== "pg_catalog" &&
+								!tidScans.has(n),
 							runs: starts * perValue
 						}
 					]
@@ -259,6 +282,55 @@ const conditionGen =
 		)
 
 /**
+ * A DELETE of a stored relation as `as` over a Hash Join of a Seq Scan of a stored relation against the hashed tids of a
+ * session table as `ids`: its target or another, as `as` or `other`, joined by its tid alone, by another column or by
+ * its tid and another condition.
+ */
+const tidDeleteGen =
+	(relationship: string, as: string, other: string): Gen<Read> =>
+	(t) => {
+		const target = t.draw(element(storedNames))
+		return node(
+			"ModifyTable",
+			{
+				"Parent Relationship": relationship,
+				Operation: "Delete",
+				"Relation Name": target,
+				Alias: as
+			},
+			[
+				node(
+					"Hash Join",
+					{
+						"Parent Relationship": "Outer",
+						"Hash Cond": t.draw(
+							element([
+								`(${as}.ctid = ${other}.c1)`,
+								`(${as}.book = ${other}.c1)`,
+								`((${as}.ctid = ${other}.c1) AND (${as}.c = 1))`
+							] as const)
+						)
+					},
+					[
+						node(
+							"Seq Scan",
+							{
+								"Relation Name": t.draw(element([target, ...storedNames] as const)),
+								Alias: t.draw(element([as, other] as const)),
+								"Parent Relationship": "Outer"
+							},
+							[]
+						),
+						node("Hash", { "Parent Relationship": "Inner" }, [
+							scan(t.draw(element(sessionNames)), other, "Outer", {})
+						])
+					]
+				)
+			]
+		)
+	}
+
+/**
  * A plan drawn from PostgreSQL's alphabet to `depth`: a scan of a session or stored relation, Seq or Index, under its
  * conditions; or a Nested Loop, a Hash Join over a Hash, an Aggregate (plain or hashed), a Materialize, a Subquery Scan
  * or a ModifyTable over children; each node possibly carrying a SubPlan or an InitPlan (a CTE's, read by a CTE Scan of
@@ -302,6 +374,7 @@ export const planGen: Gen<Read> = (s) => {
 					"materialize",
 					"subquery",
 					"modify",
+					"tid delete",
 					"result"
 				] as const)
 			)
@@ -349,7 +422,9 @@ export const planGen: Gen<Read> = (s) => {
 													},
 													[t.draw(planAt(depth - 1, "Outer"))]
 												)
-											: node("Result", { "Parent Relationship": relationship }, [])
+											: kind === "tid delete"
+												? t.draw(tidDeleteGen(relationship, alias(), alias()))
+												: node("Result", { "Parent Relationship": relationship }, [])
 			const attached = t.draw(element(["none", "subplan", "initplan", "cte"] as const))
 			if (attached === "none" || depth < 2) {
 				return base
@@ -568,5 +643,21 @@ export const lawPlans: Arr.NonEmptyReadonlyArray<Read> = [
 	node("Hash Join", { "Hash Cond": "(e.book = s.book)" }, [
 		scan("edition", "e", "Outer", { Filter: "(e.n > $1)" }),
 		node("Hash", { "Parent Relationship": "Inner" }, [scan("grizzle_s_stage", "s", "Outer", {})])
-	])
+	]),
+	...Arr.map(
+		["(r1.ctid = ids.c1)", "(r1.book = ids.c1)", "((r1.ctid = ids.c1) AND (r1.c = 1))"] as const,
+		(cond) =>
+			node("ModifyTable", { Operation: "Delete", "Relation Name": "edition", Alias: "r1" }, [
+				node("Hash Join", { "Parent Relationship": "Outer", "Hash Cond": cond }, [
+					node(
+						"Seq Scan",
+						{ "Relation Name": "edition", Alias: "r1", "Parent Relationship": "Outer" },
+						[]
+					),
+					node("Hash", { "Parent Relationship": "Inner" }, [
+						scan("grizzle_d_delta", "ids", "Outer", {})
+					])
+				])
+			])
+	)
 ]
