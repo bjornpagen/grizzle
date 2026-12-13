@@ -1,8 +1,6 @@
 ||| grizzle-ir's checks: the speller's left inverse over generated objects, the printer's goldens (precedence, quoting,
-||| literals, PL/pgSQL bodies), no isolation but READ COMMITTED in any printed transaction, and the Program JSON
-||| of the web fixture against compiler/ir/test/golden/web.program.json.
-||| Run: `idris2 --build grizzle-ir-test.ipkg && build/exec/grizzle-ir-test` (in compiler/ir/test); with the argument
-||| `write` it writes the golden instead of comparing.
+||| literals, PL/pgSQL bodies), and no isolation but READ COMMITTED in any printed transaction.
+||| Run: `idris2 --build grizzle-ir-test.ipkg && build/exec/grizzle-ir-test` (in compiler/ir/test).
 module IrTest
 
 import Data.List
@@ -21,8 +19,6 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Print
-import Grizzle.Program
-import Grizzle.Emit.Contract
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Sql
 
@@ -203,133 +199,7 @@ congruenceChecks =
   , ("a plain body takes the first tag", dollarTag "BEGIN END" == "$g$") ]
 
 ------------------------------------------------------------------------------------------------------------------------
--- The web fixture
-
-qti : UserName
-qti = user "qti"
-
-table : String -> QualIdent
-table t = spellIn (UserSchema qti) (UserRelation (user t))
-
-domainType : String -> SqlType
-domainType d = TyNamed (table d)
-
-g0 : SqlIdent
-g0 = spell (Alias 0)
-
-c : String -> SqlIdent
-c = spell . UserColumn . user
-
-text : SqlType
-text = TyBuiltin TText
-
-itemCol : String -> SqlExpr NotNull
-itemCol n = ECol g0 (c n)
-
-select : List1 SelectItem -> List FromItem -> WhereClause -> List OrderItem -> LimitClause -> SelectStmt
-select is fr wh os l = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll is fr wh [] NoHaving)) os l NoOffset NoRowLock
-
-item : String -> SelectItem
-item n = SelectExpr (itemCol n) DerivedLabel
-
-noGather : Advice
-noGather = MkAdvice [NoGatherItem (MkAdviceTarget g0 Outermost)]
-
-meta : String -> ProgramMeta
-meta n = MkProgramMeta n (user "author" ::: []) 65536
-
-titles : Stmt
-titles =
-  mkStmt (select (item "title" ::: []) [FromTable (table "Item") g0]
-           (WhereExpr (EBinOp OpEq (itemCol "standard") (ECast (p 0) (domainType "StandardId"))))
-           [MkOrderItem (itemCol "id") SortAsc] NoLimit)
-    noGather [domainType "StandardId"] [MkColumn "title" text]
-
-internal : FixedObj -> QualIdent
-internal f = spellIn (InternalsSchema qti) (Fixed f)
-
-fnIn : ContentKind -> String -> QualIdent
-fnIn k s = spellIn (InternalsSchema qti) (Content k (content k s))
-
-callOf : QualIdent -> List (SqlExpr NotNull) -> List SqlType -> List Column -> Stmt
-callOf f as ps cs =
-  mkStmt (select (SelectStar ::: []) [FromFn False (InstalledRows f) as g0 []] NoWhere [] NoLimit) noAdvice ps cs
-
--- The logical IR digest the test's programs are indexed by (one for all: the test builds no IR).
-testIr : Digest
-testIr = sha256 emptyBytes
-
-align : Program (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) testIr CapWrite
-align =
-  WriteProgram (meta "align")
-    (MkRoleCall (user "author") (callOf (fnIn WriteFn "align") [ECast (p 0) (TyArray (TyNamed (fnIn CompositeType "alignRow")))]
-       [TyArray (TyNamed (fnIn CompositeType "alignRow"))] [MkColumn "item" (domainType "ItemId"), MkColumn "standard" (domainType "StandardId")]) ::: [])
-    [ MkRefusalEntry "23505" (spell (Derived PrimaryKeyName (OnUser (user "Alignment") []))) "Alignment.key" InDetail
-    , MkRefusalEntry "23503" (spell (Derived ForeignKeyName (OnUser (user "Alignment") [user "item"]))) "Alignment.item"
-        (ReadAfter (mkStmt (select (item "item" ::: []) [FromTable (table "Alignment") g0]
-                              (WhereExpr (EBinOp OpEq (itemCol "item") (ECast (p 0) (domainType "ItemId")))) [] NoLimit)
-                      noAdvice [domainType "ItemId"] [MkColumn "item" (domainType "ItemId")])) ]
-
-titlesProgram : Program (MkDeclPath DeclQuery (MkQualName (MkSchemaName "qti") "titles")) testIr CapRead
-titlesProgram = ReadProgram (meta "titles") titles Many
-
-pageOf : WhereClause -> LimitClause -> List SqlType -> Stmt
-pageOf wh l ps =
-  mkStmt (select (item "id" ::: [item "title"]) [FromTable (table "Item") g0] wh [MkOrderItem (itemCol "id") SortAsc] l)
-    noGather ps [MkColumn "id" (domainType "ItemId"), MkColumn "title" text]
-
-itemsPage : Program (MkDeclPath DeclQuery (MkQualName (MkSchemaName "qti") "itemsPage")) testIr CapPage
-itemsPage =
-  PageProgram (meta "itemsPage")
-    (Keyset (pageOf NoWhere (LimitExpr (ECast (p 0) (TyBuiltin TInt8))) [TyBuiltin TInt8])
-            (pageOf (WhereExpr (EBinOp OpGt (itemCol "id") (ECast (p 0) (domainType "ItemId"))))
-                    (LimitExpr (ECast (p 1) (TyBuiltin TInt8))) [domainType "ItemId", TyBuiltin TInt8]))
-
-loadItems : Program (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "loadItems")) testIr CapLoad
-loadItems =
-  LoadProgram (meta "loadItems")
-    (MkStagingTableCopy (fnIn StagingTable "items") ((c "id", text) ::: [(c "title", text), (c "standard", text)]) ::: [])
-    (MkRoleCall (user "author")
-       (mkStmt (select (SelectExpr (EFnCall (Installed (fnIn ApplyFn "items")) []) DerivedLabel ::: []) [] NoWhere [] NoLimit)
-          noAdvice [] [MkColumn (identText (QualIdent.name (fnIn ApplyFn "items"))) (TyBuiltin TInt8)]) ::: [])
-    [MkRefusalEntry "23505" (spell (Derived PrimaryKeyName (OnUser (user "Item") []))) "Item.key" InDetail]
-
-itemsLive : Program (MkDeclPath DeclQuery (MkQualName (MkSchemaName "qti") "itemsLive")) testIr CapWatch
-itemsLive =
-  WatchProgram (meta "itemsLive")
-    (mkStmt (select (item "id" ::: [item "title"]) [FromTable (table "Item") g0] NoWhere [MkOrderItem (itemCol "id") SortAsc] NoLimit)
-      noAdvice [] [MkColumn "id" (domainType "ItemId"), MkColumn "title" text])
-    (MkLiveSpec (table "Item") [0]
-      (mkStmt (select (item "id" ::: [item "title"]) [FromTable (table "Item") g0]
-                 (WhereExpr (EEqAny (itemCol "id") (ECast (p 0) (TyArray (domainType "ItemId")))))
-                 [MkOrderItem (itemCol "id") SortAsc] NoLimit)
-        noAdvice [TyArray (domainType "ItemId")] [MkColumn "id" (domainType "ItemId"), MkColumn "title" text]))
-
-webCase : List VerifyCase
-webCase = case verifyCase titles [LitText "S.1" Refl] of
-  CaseOk vc => [vc]
-  ArgumentsDiffer _ _ => []
-
-webLogin : Login
-webLogin =
-  mkLogin qti
-    (MkLoginDecl (user "web") "f_1" (sha256 (bytesFromUtf8 "web contract")) 2 1 2000 86400000 7368
-      [ MkDomainCheck (spell (Derived CheckName (OnUser (user "ItemId") []))) (spell (UserRelation (user "ItemId")))
-      , MkDomainCheck (spell (Derived CheckName (OnUser (user "StandardId") []))) (spell (UserRelation (user "StandardId"))) ]
-      webCase [user "author"])
-
-webJson : String
-webJson =
-  printJson (moduleJson webLogin
-    [ MkAnyProgram _ testIr CapRead titlesProgram, MkAnyProgram _ testIr CapWrite align
-    , MkAnyProgram _ testIr CapPage itemsPage, MkAnyProgram _ testIr CapLoad loadItems
-    , MkAnyProgram _ testIr CapWatch itemsLive ])
-
-------------------------------------------------------------------------------------------------------------------------
 -- Running
-
-goldenPath : String
-goldenPath = "golden/web.program.json"
 
 report : List (String, Bool) -> IO Nat
 report cs = do
@@ -337,33 +207,16 @@ report cs = do
   traverse_ (\(n, _) => putStrLn ("FAIL " ++ n)) failed
   pure (length failed)
 
-writeGolden : IO ()
-writeGolden = do
-  r <- writeFile goldenPath (webJson ++ "\n")
-  case r of
-    Right () => putStrLn ("wrote " ++ goldenPath)
-    Left e => die (show e)
-
 finish : Nat -> IO ()
 finish Z = putStrLn "grizzle-ir: every check holds"
 finish n = die (show n ++ " checks failed")
-
-goldenCheck : Either FileError String -> IO Nat
-goldenCheck (Right golden) = report [("web.program.json matches the golden", golden == webJson ++ "\n")]
-goldenCheck (Left e) = do
-  putStrLn ("FAIL reading " ++ goldenPath ++ ": " ++ show e)
-  pure 1
 
 runChecks : IO ()
 runChecks = do
   n1 <- report nameChecks
   n2 <- report (map (\(n, got, want) => (n ++ ": " ++ got, got == want)) printerGoldens)
   n3 <- report (isolationChecks ++ adviceChecks ++ congruenceChecks ++ guardChecks)
-  r <- readFile goldenPath
-  n4 <- goldenCheck r
-  finish (n1 + n2 + n3 + n4)
+  finish (n1 + n2 + n3)
 
 main : IO ()
-main = do
-  args <- getArgs
-  if drop 1 args == ["write"] then writeGolden else runChecks
+main = runChecks

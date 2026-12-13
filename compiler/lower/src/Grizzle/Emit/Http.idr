@@ -113,7 +113,7 @@ record Route where
   0 routable : RouteCase (shape program)
 
 ||| The proof index of a route: its program's declaration and IR digest. Erased: the digest is the IR's, which only
-||| types mention (CompiledProgram's `0 irDigest`).
+||| types mention.
 public export
 0 refOf : Route -> ProgramRef
 refOf r = MkProgramRef (programPath (program r)) (programDigest (program r))

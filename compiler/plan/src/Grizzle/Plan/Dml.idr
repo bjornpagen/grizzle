@@ -12,6 +12,11 @@ import Grizzle.Analysis.Index
 import Grizzle.Analysis.Bounds
 import Grizzle.Plan.Node
 import Grizzle.Plan.Project
+import Grizzle.Plan.Entry
+import Grizzle.Refusal
+import Grizzle.Logical.Rel
+import Grizzle.Logical.Write
+import Grizzle.Plan.Rel
 
 %default total
 
@@ -43,9 +48,6 @@ data DmlShape : Type where
 -- ---------------------------------------------------------------------------------------------------------------
 -- Data-changing statements.
 
-public export
-data DmlProjection = DmlProjected SqlStmt Advice | DmlFailed ProjectionFault
-
 ||| The target and fenced source of an UPDATE or DELETE, joined on the key: the WHERE (key equalities, then the
 ||| lowering's guard) and the outermost problem's advice (the source drives, the target is the plain nested loop's inner
 ||| side, sought by its key index).
@@ -67,34 +69,44 @@ keyedJoin targetOcc sourceName keyIndexIdent key guard =
 ||| A data-changing statement fed by a planned query, and its complete advice: an INSERT reads the query directly (its
 ||| advice the query's); an UPDATE or DELETE reads it as the fenced source `(... OFFSET 0) AS q_<sourceName>`, its
 ||| advice under that plan name, beside the outermost join of the source and the target.
+doneWith : SqlStmt -> Advice -> Outcome (SqlStmt, Advice)
+doneWith s a = Done (s, a)
+
 export
-projectDml : DmlShape -> PlanEntry h -> DmlProjection
-projectDml (DmlInsert target occ cols conflict returning) e =
-  case (statementOf NoOffset e, adviceUnder Outermost e) of
-    (Right q, Right items) =>
-      DmlProjected (StmtInsert (MkInsertStmt [] target (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict) returning))
-                   (MkAdvice items)
-    (Left why, _) => DmlFailed why
-    (_, Left why) => DmlFailed why
+projectDml : DmlShape -> PlanEntry ps q ord rk -> Outcome (SqlStmt, Advice)
+projectDml shape entry = projectShape shape (entryChosen entry)
   where
-    conflictOf : InsertConflict -> OnConflict
-    conflictOf RefuseConflict = NoConflict
-    conflictOf (SkipConflict cols') = ConflictNothing (ConflictCols cols')
-projectDml (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) e =
-  case (statementOf OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
-    (Right q, Right items) =>
-      let (wh, outer) = keyedJoin occ srcName keyIdent key guard
-       in DmlProjected (StmtUpdate (MkUpdateStmt [] target (aliasIdent occ) sets
-                                     [FromSubquery False q (fenceIdent srcName)] wh returning))
-                       (MkAdvice (items ++ outer))
-    (Left why, _) => DmlFailed why
-    (_, Left why) => DmlFailed why
-projectDml (DmlDelete target occ _ keyIdent _ key guard srcName returning) e =
-  case (statementOf OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
-    (Right q, Right items) =>
-      let (wh, outer) = keyedJoin occ srcName keyIdent key guard
-       in DmlProjected (StmtDelete (MkDeleteStmt [] target (aliasIdent occ)
-                                     [FromSubquery False q (fenceIdent srcName)] wh returning))
-                       (MkAdvice (items ++ outer))
-    (Left why, _) => DmlFailed why
-    (_, Left why) => DmlFailed why
+    stopped : Stopped -> Outcome (SqlStmt, Advice)
+    stopped (Refusing rs) = Refused rs
+    stopped (Failing ice) = Internal ice
+
+    projectShape : DmlShape -> ChosenPlan h -> Outcome (SqlStmt, Advice)
+    projectShape (DmlInsert target occ cols conflict returning) e =
+      case (statementOf NoOffset e, adviceUnder Outermost e) of
+        (Right q, Right items) =>
+          doneWith (StmtInsert (MkInsertStmt [] target (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict) returning))
+                       (MkAdvice items)
+        (Left why, _) => stopped why
+        (_, Left why) => stopped why
+      where
+        conflictOf : InsertConflict -> OnConflict
+        conflictOf RefuseConflict = NoConflict
+        conflictOf (SkipConflict cols') = ConflictNothing (ConflictCols cols')
+    projectShape (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) e =
+      case (statementOf OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
+        (Right q, Right items) =>
+          let (wh, outer) = keyedJoin occ srcName keyIdent key guard
+           in doneWith (StmtUpdate (MkUpdateStmt [] target (aliasIdent occ) sets
+                                         [FromSubquery False q (fenceIdent srcName)] wh returning))
+                           (MkAdvice (items ++ outer))
+        (Left why, _) => stopped why
+        (_, Left why) => stopped why
+    projectShape (DmlDelete target occ _ keyIdent _ key guard srcName returning) e =
+      case (statementOf OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
+        (Right q, Right items) =>
+          let (wh, outer) = keyedJoin occ srcName keyIdent key guard
+           in doneWith (StmtDelete (MkDeleteStmt [] target (aliasIdent occ)
+                                         [FromSubquery False q (fenceIdent srcName)] wh returning))
+                           (MkAdvice (items ++ outer))
+        (Left why, _) => stopped why
+        (_, Left why) => stopped why

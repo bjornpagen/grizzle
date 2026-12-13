@@ -112,7 +112,7 @@ relReads (ImportView o _ _) = OwnOccurrence o
 ||| a relation's own predicate or a constant. Access.Terms reads this to check a claim binding is evaluated with the
 ||| occurrence it binds.
 export
-conjunctRegions : Problem -> List (Nat, ProblemSpot)
+conjunctRegions : JoinProblem -> List (Nat, ProblemSpot)
 conjunctRegions p =
   map (\k => (k, TopRegion)) (ordinalsOf p.top)
   ++ concatMap (\kf => map (\k => (k, FenceRegion (fst kf))) (ordinalsOf (snd kf).region)) (zip (natsBelow (length p.fences)) p.fences)
@@ -203,7 +203,7 @@ regionFaults fs spot below r sql =
       Missing => []
 
 ||| Every fault of a problem: each region's own, each fence read by exactly one region, plan names distinct, an output.
-problemFaults : Problem -> RegionSql -> List ProblemFault
+problemFaults : JoinProblem -> RegionSql -> List ProblemFault
 problemFaults p sql =
   let fenceFaults = concatMap (\kf => regionFaults p.fences (FenceRegion (fst kf)) (fst kf) (snd kf).region sql)
                               (zip (natsBelow (length p.fences)) p.fences)
@@ -349,7 +349,7 @@ seeksOf top fs =
 
 ||| A problem planned, with the fact that its top region is the problem's.
 public export
-record PlannedProblem (p : Problem) where
+record PlannedProblem (p : JoinProblem) where
   constructor MkPlannedProblem
   planned : ProblemPlan p.top.output
   0 isTop : planned.top.region = p.top
@@ -357,7 +357,7 @@ record PlannedProblem (p : Problem) where
 ||| Plan one problem: its fences in order as frontiers, then its top region's frontier, each top alternative with the
 ||| fence plans it chose.
 export
-planProblem : (p : Problem) -> RegionSql -> Either PlanRefusal (List1 (PlannedProblem p))
+planProblem : (p : JoinProblem) -> RegionSql -> Either PlanRefusal (List1 (PlannedProblem p))
 planProblem p sql =
   case problemFaults p sql of
     (f :: fs) => Left (ProblemMalformed (f ::: fs))
@@ -391,15 +391,15 @@ planProblem p sql =
 ||| at quantity 0, the proof that its rows are a set where its top region's rows are one. The least of the top's
 ||| frontier by the root comparison.
 export
-selectPlan :
-  (p : Problem) -> RegionSql -> (0 d : RowsDistinct p.top.rowsKind) -> Either PlanRefusal (PlanEntry p.top.output)
-selectPlan p sql d =
+chooseStatement :
+  (p : JoinProblem) -> RegionSql -> (0 d : RowsDistinct p.top.rowsKind) -> Either PlanRefusal (ChosenPlan p.top.output)
+chooseStatement p sql d =
   case planProblem p sql of
     Left why => Left why
     Right pps =>
       let pp = leastOf (\x => x.planned.top.cost) pps
           top = pp.planned.top
-       in Right (MkPlanEntry (OneProblem pp.planned) top.rows top.ordering top.cost (seeksOf top pp.planned.fences)
+       in Right (MkChosenPlan (OneProblem pp.planned) top.rows top.ordering top.cost (seeksOf top pp.planned.fences)
                    (rewrite cong (.rowsKind) pp.isTop in d))
 
 ||| One arm of a semijoin's disjoint split, as the region builder states it: its plan name, its problem (whose output is
@@ -408,7 +408,7 @@ public export
 record ArmInput (h : Heading) where
   constructor MkArmInput
   name : Bits32
-  problem : Problem
+  problem : JoinProblem
   0 outIs : problem.top.output = h
   sql : RegionSql
 
@@ -439,7 +439,7 @@ export
 selectArms :
   (h : Heading) -> (arms : List1 (ArmInput h)) -> (order : List (SqlIdent, SortDir)) ->
   (rk : RowsKind) -> (0 d : RowsDistinct rk) ->
-  Either PlanRefusal (PlanEntry h)
+  Either PlanRefusal (ChosenPlan h)
 selectArms h arms order rk d =
   case armFaults of
     (f :: fs) => Left (ProblemMalformed (f ::: fs))
@@ -463,7 +463,7 @@ selectArms h arms order rk d =
                               names = concatMap (\np => fst np :: map (\fp => fp.fence.name) (snd np).fences) (first :: rest)
                            in case filter (\nm => length (filter (== nm) names) > 1) names of
                                 (nm :: _) => Left (ProblemMalformed (PlanNameTwice nm ::: []))
-                                [] => Right (MkPlanEntry (UnionAllArms planned order rk) bound [] (finalCost best)
+                                [] => Right (MkChosenPlan (UnionAllArms planned order rk) bound [] (finalCost best)
                                               (concatMap (\np => seeksOf (snd np).top (snd np).fences) (first :: rest)) d)
   where
     labelsOf : ArmInput h -> List SqlIdent
@@ -514,8 +514,8 @@ data SwitchPoint : Type where
 ||| A statement's plans: one, or a narrow plan for at most `cap` array elements and a wide one past it.
 public export
 data CallPlans : Heading -> Type where
-  OnePlan : PlanEntry h -> CallPlans h
-  NarrowWide : (array : String) -> (cap : Nat) -> (narrow : PlanEntry h) -> (wide : PlanEntry h) -> CallPlans h
+  OnePlan : ChosenPlan h -> CallPlans h
+  NarrowWide : (array : String) -> (cap : Nat) -> (narrow : ChosenPlan h) -> (wide : ChosenPlan h) -> CallPlans h
 
 ||| A bound with array parameter `array`'s length counted as a table's size: the wide plan's view for choosing its
 ||| joins, where the array may be as long as the relation it probes. Never a row bound of the result: the wide entry
@@ -532,11 +532,11 @@ widenRegion : String -> JoinRegion -> JoinRegion
 widenRegion a r =
   MkJoinRegion r.output (\s, q => widen a (r.rowsOf s q)) r.rels r.edges r.locals r.constants r.want r.limit r.rowsKind
 
-widenProblem : String -> Problem -> Problem
-widenProblem a p = MkProblem (widenRegion a p.top) (map (\f => { region := widenRegion a f.region } f) p.fences)
+widenProblem : String -> JoinProblem -> JoinProblem
+widenProblem a p = MkJoinProblem (widenRegion a p.top) (map (\f => { region := widenRegion a f.region } f) p.fences)
 
 ||| An entry's plans' structural codes (each fence's and the top's, with what runs above each).
-codeOf : PlanEntry h -> List Nat
+codeOf : ChosenPlan h -> List Nat
 codeOf e = concatMap (\ap => concatMap regionCode (map (.chosen) (snd ap).fences) ++ regionCode (snd ap).top)
                      (problemsOf e.node)
   where
@@ -550,15 +550,15 @@ codeOf e = concatMap (\ap => concatMap regionCode (map (.chosen) (snd ap).fences
 ||| one it runs at for any length.
 export
 selectCallPlans :
-  (p : Problem) -> RegionSql -> (0 d : RowsDistinct p.top.rowsKind) -> SwitchPoint ->
+  (p : JoinProblem) -> RegionSql -> (0 d : RowsDistinct p.top.rowsKind) -> SwitchPoint ->
   Either PlanRefusal (CallPlans p.top.output)
 selectCallPlans p sql d NoSwitch =
-  map OnePlan (selectPlan p sql d)
+  map OnePlan (chooseStatement p sql d)
 selectCallPlans p sql d (SwitchAt a cap _) =
-  case selectPlan p sql d of
+  case chooseStatement p sql d of
     Left why => Left why
     Right narrow =>
-      case selectPlan (widenProblem a p) sql d of
+      case chooseStatement (widenProblem a p) sql d of
         Left why => Left why
         Right wide =>
           if codeOf narrow == codeOf wide

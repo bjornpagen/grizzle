@@ -1,0 +1,11 @@
+package grizzle-contract-test
+
+-- The login's contract JSON against golden/web.login.json: `idris2 --build grizzle-contract-test.ipkg &&
+-- build/exec/grizzle-contract-test` (run here, in compiler/lower/test); with the argument `write` it rewrites the
+-- golden.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-plan, grizzle-ddl, grizzle-lower
+opts = "--total"
+sourcedir = "src"
+main = ContractTest
+executable = grizzle-contract-test
+modules = ContractTest

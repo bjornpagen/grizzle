@@ -11,6 +11,7 @@ import Grizzle.Sql.Advice
 import Grizzle.Analysis.Bounds
 import Grizzle.Plan.Node
 import Grizzle.Plan.Project
+import Grizzle.Refusal
 
 %default total
 -- ---------------------------------------------------------------------------------------------------------------
@@ -75,7 +76,7 @@ costText c =
     ++ ", heap fetches " ++ show c.heapFetches ++ ", materializations " ++ show c.materializations
 
 export
-planSummary : PlanEntry h -> PlanSummary
+planSummary : ChosenPlan h -> PlanSummary
 planSummary e =
   let lines = concatMap problemLines (problemsOf e.node)
    in MkPlanSummary (growthText e.cost.growth) (costText e.cost) (boundText e.bound) lines

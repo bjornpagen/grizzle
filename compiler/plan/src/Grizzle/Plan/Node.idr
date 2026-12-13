@@ -1,6 +1,6 @@
 ||| The physical plan of one statement: its join problems (regions of at most eight relations, PostgreSQL's collapse
 ||| limits), the fenced sub-problems beside them, each join's method and inner side, each relation's scan, and the
-||| plan's worst-case row bound, delivered order and cost. One `PlanEntry h` is printed twice, as SQL and as complete
+||| plan's worst-case row bound, delivered order and cost. One `ChosenPlan h` is printed twice, as SQL and as complete
 ||| pg_plan_advice (Plan.Project), so the two cannot disagree.
 |||
 ||| Costs are proved worst-case bounds, never estimates: `PlanCost` is lexicographic, its asymptotic class first, so the
@@ -458,8 +458,8 @@ record Fence where
 
 ||| A statement's join problems: the top region and its fences, fence i reading only fences below i.
 public export
-record Problem where
-  constructor MkProblem
+record JoinProblem where
+  constructor MkJoinProblem
   top : JoinRegion
   fences : List Fence
 
@@ -881,8 +881,8 @@ record SeekRef where
 ||| A statement's plan entry: the plan, its worst-case rows, the order it delivers, its cost, its index seeks (each
 ||| scan's `AccessOk` proves it planned) and, at quantity 0, the proof its rows are a set where its region's are.
 public export
-record PlanEntry (h : Heading) where
-  constructor MkPlanEntry
+record ChosenPlan (h : Heading) where
+  constructor MkChosenPlan
   node : PlanNode h
   bound : CardBound
   ordering : List SortKey
@@ -891,7 +891,7 @@ record PlanEntry (h : Heading) where
   0 distinct : RowsDistinct (topRowsKind node)
 
 export
-planBound : PlanEntry h -> CardBound
+planBound : ChosenPlan h -> CardBound
 planBound e = e.bound
 
 ||| Every fence plan of a plan, across its arms.

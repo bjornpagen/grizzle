@@ -9,6 +9,10 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
+import Grizzle.Sql.Prepared
+import Grizzle.Logical.Write
+import Grizzle.Logical.Build
+import Grizzle.Plan.Entry
 import Grizzle.Program
 
 %default total
@@ -112,18 +116,21 @@ jbits32 : Bits32 -> Json
 jbits32 n = JInt (cast n)
 
 export
-statementJson : Stmt -> Json
+statementJson : Prepared -> Json
 statementJson s =
   JObject
-    [ ("name", jstr (identText (stmtName s)))
-    , ("text", jstr (stmtText s))
-    , ("advice", jstr (printAdvice (stmtAdvice s)))
-    , ("params", JArray (map (jstr . wireTypeText) (stmtParams s)))
-    , ("columns", JArray (map (\c => JObject [("name", jstr (name c)), ("type", jstr (wireTypeText (type c)))]) (stmtColumns s)))
+    [ ("name", jstr (identText (preparedName s)))
+    , ("text", jstr s.text)
+    , ("advice", jstr (printAdvice s.advice))
+    , ("params", JArray (map (jstr . wireTypeText) s.params))
+    , ("columns", JArray (map (\c => JObject [("name", jstr (name c)), ("type", jstr (wireTypeText (type c)))]) s.columns))
     ]
 
-prepared : Stmt -> Json
+prepared : Prepared -> Json
 prepared s = JObject [("statement", statementJson s)]
+
+planned : PlannedStmt -> Json
+planned = prepared . plannedPrepared
 
 cardinalityJson : Cardinality -> Json
 cardinalityJson One = jstr "One"
@@ -133,14 +140,14 @@ rolesJson : List1 UserName -> Json
 rolesJson rs = JArray (map (jstr . userNameText) (forget rs))
 
 formJson : PageForm -> Json
-formJson (Keyset f a) = JObject [("tag", jstr "Keyset"), ("first", prepared f), ("after", prepared a)]
+formJson (Keyset f a) = JObject [("tag", jstr "Keyset"), ("first", planned f), ("after", planned a)]
 formJson (Bidirectional f a l b) =
-  JObject [("tag", jstr "Bidirectional"), ("first", prepared f), ("after", prepared a), ("last", prepared l), ("before", prepared b)]
-formJson (Positioned at) = JObject [("tag", jstr "Positioned"), ("at", prepared at)]
+  JObject [("tag", jstr "Bidirectional"), ("first", planned f), ("after", planned a), ("last", planned l), ("before", planned b)]
+formJson (Positioned at) = JObject [("tag", jstr "Positioned"), ("at", planned at)]
 
 violatingJson : Violating -> Json
 violatingJson InDetail = JObject [("tag", jstr "Detail")]
-violatingJson (ReadAfter s) = JObject [("tag", jstr "Read"), ("prepared", prepared s)]
+violatingJson (ReadAfter s) = JObject [("tag", jstr "Read"), ("prepared", planned s)]
 
 refusalJson : RefusalEntry -> Json
 refusalJson r =
@@ -148,8 +155,8 @@ refusalJson r =
     [ ("sqlstate", jstr (sqlstate r)), ("constraint", jstr (identText (constraint r))), ("id", jstr (constraintId r))
     , ("violating", violatingJson (violating r)) ]
 
-callsJson : List1 RoleCall -> Json
-callsJson cs = JObject (map (\c => (userNameText (role c), prepared (call c))) (forget cs))
+callsJson : List1 (RoleCall w) -> Json
+callsJson cs = JObject (map (\c => (userNameText (role c), prepared (callPrepared (call c)))) (forget cs))
 
 stagingTableJson : StagingTableCopy -> Json
 stagingTableJson st =
@@ -164,21 +171,21 @@ qualText (MkQualIdent s n) = identText s ++ "." ++ identText n
 liveJson : LiveSpec -> Json
 liveJson l =
   JObject
-    [ ("relation", jstr (qualText (relation l))), ("key", JArray (map jnat (key l))), ("refresh", prepared (refresh l)) ]
+    [ ("relation", jstr (qualText (relation l))), ("key", JArray (map jnat (key l))), ("refresh", planned (refresh l)) ]
 
 header : String -> ProgramMeta -> List (String, Json)
 header tag m = [("tag", jstr tag), ("name", jstr (name m)), ("roles", rolesJson (roles m))]
 
 ||| A program's JSON (the data half of its export).
 export
-programJson : Program p d c -> Json
-programJson (ReadProgram m s card) = JObject (header "Read" m ++ [("prepared", prepared s), ("cardinality", cardinalityJson card)])
+programJson : Program lp -> Json
+programJson (ReadProgram m s card) = JObject (header "Read" m ++ [("prepared", prepared (stmtPrepared s)), ("cardinality", cardinalityJson card)])
 programJson (PageProgram m f) = JObject (header "Page" m ++ [("form", formJson f)])
 programJson (WriteProgram m cs rs) = JObject (header "Write" m ++ [("calls", callsJson cs), ("refusals", JArray (map refusalJson rs))])
 programJson (LoadProgram m sts cs rs) =
   JObject (header "Load" m ++
     [("stagingTables", JArray (map stagingTableJson (forget sts))), ("calls", callsJson cs), ("refusals", JArray (map refusalJson rs))])
-programJson (WatchProgram m s l) = JObject (header "Watch" m ++ [("snapshot", prepared s), ("live", liveJson l)])
+programJson (WatchProgram m s l) = JObject (header "Watch" m ++ [("snapshot", planned s), ("live", liveJson l)])
 
 caseJson : VerifyCase -> Json
 caseJson c =
@@ -221,9 +228,9 @@ loginJson l =
 ||| A program of any capability, for a module's list.
 public export
 data AnyProgram : Type where
-  MkAnyProgram : (path : DeclPath) -> (0 irDigest : Digest) -> (cap : Cap) -> Program path irDigest cap -> AnyProgram
+  MkAnyProgram : (lp : LogicalProgram) -> Program lp -> AnyProgram
 
 ||| A generated module's data: its login and its programs (the JSON fixture form, packages/run/test/fixtures).
 export
 moduleJson : Login -> List AnyProgram -> Json
-moduleJson l ps = JObject [("login", loginJson l), ("programs", JArray (map (\(MkAnyProgram _ _ _ p) => programJson p) ps))]
+moduleJson l ps = JObject [("login", loginJson l), ("programs", JArray (map (\(MkAnyProgram _ p) => programJson p) ps))]

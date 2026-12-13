@@ -1,4 +1,4 @@
-||| planRel: an optimized logical term's join problem and plan. A match region's atoms become the region's relations
+||| problemOf: an optimized logical term's join problem, indexed by the term. A match region's atoms become the region's relations
 ||| (tables by their planned seeks, relation parameters by `unnest`), its conjuncts local predicates, join edges and
 ||| constant predicates spelled once by Logical.Sql, its order and limit the region's; then selection. This first slice
 ||| plans one match region, optionally ordered and limited; every other form is refused by name.
@@ -14,6 +14,9 @@ import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+import Grizzle.Logical.Write
+import Grizzle.Scalar.Sql
+import Grizzle.Sql.Prepared
 import Grizzle.Logical.Sql
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
@@ -26,10 +29,93 @@ import Grizzle.Plan.Select
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
--- planRel: an optimized Rel's plan (first slice: one match region, its order and limit, over tables and relation
+-- The problem of an optimized Rel (first slice: one match region, its order and limit, over tables and relation
 -- parameters; every other form refused by name).
 
-||| What planRel reads besides the term: the program's declaration path; the demands and their planned seeks
+-- ---------------------------------------------------------------------------------------------------------------
+-- The problem of a term, indexed by it.
+
+||| The order a statement's rows must leave in: none, or the term's own order (exact, or nearest-first).
+public export
+data OrderReq : Heading -> Type where
+  Unordered : OrderReq h
+  OrderedBy : OrderMode -> OrderBy [h] -> OrderReq h
+
+||| The order a term states for its rows.
+public export
+orderReqOf : Rel [] [] h -> OrderReq h
+orderReqOf (OrderLimit mode _ ob _ _) = OrderedBy mode ob
+orderReqOf _ = Unordered
+
+||| The rows kind a match region's head states.
+public export
+kindOf : SetOrBag -> RowsKind
+kindOf SetHead = SetRows
+kindOf BagHead = BagRows
+
+||| Whether a term's rows are a set or a bag: its match region's head, through an order and limit; every other form is a
+||| set (a relation).
+public export
+rowsKindOf : Rel [] [] h -> RowsKind
+rowsKindOf (Join _ _ _ _ sob _) = kindOf sob
+rowsKindOf (OrderLimit _ t _ _ _) = rowsKindOf t
+rowsKindOf _ = SetRows
+
+||| The wire type of each `$n` of a statement over parameters `ps`, in order: a scalar parameter's type, and a relation
+||| parameter as one array per attribute (read back by `unnest`).
+public export
+paramTypesOf : SqlNames -> List ParamSpec -> List SqlType
+paramTypesOf _ [] = []
+paramTypesOf ns (ScalarParam _ t :: ps) = sqlTypeOf ns t :: paramTypesOf ns ps
+paramTypesOf ns (RowsParam _ hd :: ps) = map (\a => TyArray (sqlTypeOf ns a.attributeTy)) hd.attributes ++ paramTypesOf ns ps
+
+||| A statement's join problem, made only by `problemOf` from the term `t` over parameters `ps`: its fenced problems and
+||| its SQL, its output heading the term's, its rows the kind the term states (a set with the proof that they are
+||| distinct), the wire type of each parameter, derived from `ps`, and its result columns, from the heading.
+export
+data Problem : (0 ps : List ParamSpec) -> (0 t : Rel [] [] h) -> (0 ord : OrderReq h) -> (0 rk : RowsKind) -> Type where
+  MkProblem : {0 h : Heading} -> {0 ps : List ParamSpec} -> {0 t : Rel [] [] h} -> {0 ord : OrderReq h} -> {0 rk : RowsKind}
+           -> (paramTypes : List SqlType) -> (columns : List Column) -> (joins : JoinProblem) -> (sql : RegionSql)
+           -> (0 out : joins.top.output = h) -> (0 kind : joins.top.rowsKind = rk) -> (0 distinct : RowsDistinct rk)
+           -> Problem {h} ps t ord rk
+
+export
+problemParamTypes : {0 h : Heading} -> {0 ps : List ParamSpec} -> {0 t : Rel [] [] h} -> {0 ord : OrderReq h}
+  -> {0 rk : RowsKind} -> Problem ps t ord rk -> List SqlType
+problemParamTypes (MkProblem ts _ _ _ _ _ _) = ts
+
+||| The statement's result columns: each output attribute by the label its select list gives it, and its type.
+export
+problemColumns : {0 h : Heading} -> {0 ps : List ParamSpec} -> {0 t : Rel [] [] h} -> {0 ord : OrderReq h}
+  -> {0 rk : RowsKind} -> Problem ps t ord rk -> List Column
+problemColumns (MkProblem _ cs _ _ _ _ _) = cs
+
+export
+problemJoins : {0 h : Heading} -> {0 ps : List ParamSpec} -> {0 t : Rel [] [] h} -> {0 ord : OrderReq h}
+  -> {0 rk : RowsKind} -> Problem ps t ord rk -> JoinProblem
+problemJoins (MkProblem _ _ j _ _ _ _) = j
+
+export
+problemSql : {0 h : Heading} -> {0 ps : List ParamSpec} -> {0 t : Rel [] [] h} -> {0 ord : OrderReq h}
+  -> {0 rk : RowsKind} -> Problem ps t ord rk -> RegionSql
+problemSql (MkProblem _ _ _ sql _ _ _) = sql
+
+export
+0 problemOut : {0 h : Heading} -> {0 ps : List ParamSpec} -> {0 t : Rel [] [] h} -> {0 ord : OrderReq h}
+  -> {0 rk : RowsKind} -> (p : Problem {h} ps t ord rk) -> (problemJoins p).top.output = h
+problemOut (MkProblem _ _ _ _ out _ _) = out
+
+export
+0 problemKind : {0 h : Heading} -> {0 ps : List ParamSpec} -> {0 t : Rel [] [] h} -> {0 ord : OrderReq h}
+  -> {0 rk : RowsKind} -> (p : Problem ps t ord rk) -> (problemJoins p).top.rowsKind = rk
+problemKind (MkProblem _ _ _ _ _ kind _) = kind
+
+export
+0 problemDistinct : {0 h : Heading} -> {0 ps : List ParamSpec} -> {0 t : Rel [] [] h} -> {0 ord : OrderReq h}
+  -> {0 rk : RowsKind} -> Problem ps t ord rk -> RowsDistinct rk
+problemDistinct (MkProblem _ _ _ _ _ _ d) = d
+
+||| What problemOf reads besides the term: the program's declaration path; the demands and their planned seeks
 ||| (Analysis.Index.planIndexes of the program's demandsOfRel); the atoms' sizes (Analysis.Bounds); the lowering's
 ||| renderer for this statement; the spelled name of each index (Ddl's); a relation parameter's column arrays, as the
 ||| lowering spells them for `unnest`; and the first occurrence and plan name number free in the statement.
@@ -44,13 +130,6 @@ record PlanInputs where
   indexIdent : Index -> QualIdent
   rowsArrays : String -> Heading -> List1 (SqlExpr NotNull)
   firstFree : Bits32
-
-||| A planned term: its entry and the next occurrence and plan name number free in the statement.
-public export
-record PlannedRel (h : Heading) where
-  constructor MkPlannedRel
-  entry : PlanEntry h
-  nextFree : Bits32
 
 ||| What one atom of a region reads, for this slice.
 public export
@@ -247,14 +326,38 @@ selectList r n occOf columnsOf hd p = go hd.attributes p
     go (a :: as) (ProjCons e rest) = (catAttribute r.catalogue a.attributeName, termSpell r n occOf columnsOf e) :: go as rest
     go _ _ = []
 
+-- The proof a head's rows are what it states: a bag's may repeat; a set's are distinct by the proof given (its
+-- output's key, Analysis.Closure's UniqueOutput), asked for only for a set.
+distinctOf : (sob : SetOrBag) -> Lazy (Either PlanRefusal DistinctProof) -> Either PlanRefusal (RowsDistinct (kindOf sob))
+distinctOf BagHead _ = Right RowsMayRepeat
+distinctOf SetHead unique = case unique of
+  Left why => Left why
+  Right d => Right (RowsAreDistinct d)
+
+-- One region's problem: partitioned into join problems of at most eight relations (Plan.Enumerate.partitionFences,
+-- its fences named from `next`), its SQL bound to the problems' regions only when printed (Plan.Project), its
+-- parameter types derived from `ps` and its columns from `hd`.
+regionProblem : (names : SqlNames) -> (ps : List ParamSpec) -> (hd : Heading) -> {0 t : Rel [] [] hd}
+             -> {0 ord : OrderReq hd} -> {0 rk : RowsKind} -> (next : Bits32) -> (region : JoinRegion) -> RegionSql
+             -> (0 rout : region.output = hd) -> (0 rkind : region.rowsKind = rk) -> (0 d : RowsDistinct rk)
+             -> Either PlanRefusal (Problem ps t ord rk)
+regionProblem names ps hd next region sqlParts rout rkind d =
+  case partitionFences next region of
+    FenceRefused why => Left (FenceUnbuilt why)
+    Fenced p kind out =>
+      let columns = zipWith (\l, a => MkColumn (identText (fst l)) (sqlTypeOf names a.attributeTy))
+                      sqlParts.select hd.attributes in
+      Right (MkProblem (paramTypesOf names ps) columns p sqlParts (trans out rout) (trans kind rkind) d)
+
 ||| Plan one match region: its atoms (tables and relation parameters), its conjuncts as local predicates, join edges
 ||| (an equality of two atoms' columns a hashable, mergeable key) and constant predicates, its accesses from the planned
 ||| seeks, its row bounds from Analysis.Bounds, then fences and selection.
 planRegionOf :
   {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} ->
-  PlanInputs -> Facts q at -> (hd : Heading) -> Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) ->
-  SetOrBag -> Lookup (OrderBy (hd :: cenv)) -> RowLimit -> Either PlanRefusal (PlannedRel hd)
-planRegionOf inp facts hd atoms sel proj sob order limit =
+  PlanInputs -> (ps : List ParamSpec) -> Facts q at -> (hd : Heading) -> {0 t : Rel [] [] hd} -> {0 ord : OrderReq hd} ->
+  Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) ->
+  (sob : SetOrBag) -> Lookup (OrderBy (hd :: cenv)) -> RowLimit -> Either PlanRefusal (Problem ps t ord (kindOf sob))
+planRegionOf inp ps facts hd atoms sel proj sob order limit =
   let reads = atomReads atoms
       n = length reads
    in     let occOf = \i => inp.firstFree + toB32 i
@@ -271,22 +374,18 @@ planRegionOf inp facts hd atoms sel proj sob order limit =
                     Right want =>
                       let rowsOf = \s, p => boundOf inp.sizes facts (filterMapLookup (atomAt facts) (members s))
                                                (classesOf (classesOfAtoms facts (members p)))
-                          next = inp.firstFree + toB32 n
                           columnsOf = \i => case indexList i rels of
                                                 Found rr => map snd rr.columns
                                                 Missing => []
                           sqlParts = MkRegionSql (map (termSpell inp.render n occOf columnsOf) conjs)
                                        (selectList inp.render n occOf columnsOf hd proj)
-                       in case sob of
-                            BagHead =>
-                              finishRegion (MkJoinRegion hd rowsOf rels edges locals constants want limit BagRows)
-                                sqlParts next RowsMayRepeat
-                            SetHead =>
-                              case uniqueOutput facts (headTerms facts) of
-                                NotUnique _ => Left (FormNotPlanned "a set head without a key of its output (needs DISTINCT)")
-                                IsUnique u =>
-                                  finishRegion (MkJoinRegion hd rowsOf rels edges locals constants want limit SetRows)
-                                    sqlParts next (RowsAreDistinct (MkDistinctProof _ _ _ _ u))
+                       in case distinctOf sob (case uniqueOutput facts (headTerms facts) of
+                                                 NotUnique _ => Left (FormNotPlanned "a set head without a key of its output (needs DISTINCT)")
+                                                 IsUnique u => Right (MkDistinctProof _ _ _ _ u)) of
+                            Left why => Left why
+                            Right d =>
+                              regionProblem (sqlNames inp.render.catalogue) ps hd (inp.firstFree + toB32 n)
+                                (MkJoinRegion hd rowsOf rels edges locals constants want limit (kindOf sob)) sqlParts Refl Refl d
   where
     localOf : Nat -> (Nat, Expr out TyBool) -> List LocalPred
     localOf n (k, c) = case atomsReadBy n (exprMask c) of
@@ -356,50 +455,39 @@ planRegionOf inp facts hd atoms sel proj sob order limit =
                    (MkNonEmpty (MkAccess ValuesScan ValuesOk WholeRows noRels visits []) []))
     relOf _ _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
 
-    ||| Partition the region into join problems of at most eight relations (Plan.Enumerate.partitionFences, its fences
-    ||| named from `next`), then select its plan; the statement's SQL is bound to the problems' regions only when it is
-    ||| printed (Plan.Project), so a predicate partitioning moved into a fence is spelled there.
-    finishRegion : (region : JoinRegion) -> RegionSql -> Bits32 -> (0 d : RowsDistinct region.rowsKind) ->
-                   Either PlanRefusal (PlannedRel region.output)
-    finishRegion region sqlParts next d =
-      case partitionFences next region of
-        FenceRefused why => Left (FenceUnbuilt why)
-        Fenced p kind out =>
-          case selectPlan p sqlParts (replace {p = RowsDistinct} (sym kind) d) of
-            Left why => Left why
-            Right e => Right (MkPlannedRel (replace {p = PlanEntry} out e) (next + toB32 (length p.fences)))
-
-||| The plan of a term whose one region's facts are `facts`: one match region, optionally ordered and limited. Every
+||| The problem of a term whose one region's facts are `facts`: one match region, optionally ordered and limited. Every
 ||| other form (aggregation, recursion, let bindings, dependent joins, unions) is refused by name until the second
 ||| slice.
-planShape :
-  {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} -> PlanInputs -> Facts q at -> Rel renv cenv h ->
-  Either PlanRefusal (PlannedRel h)
-planShape inp facts (Join hd atoms sel proj sob _) = planRegionOf inp facts hd atoms sel proj sob Missing AllRows
-planShape inp facts (OrderLimit ExactOrder (Join hd atoms sel proj sob _) ob lim _) =
+shapeProblem :
+  {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} -> PlanInputs -> (ps : List ParamSpec) -> Facts q at ->
+  (t : Rel [] [] h) -> Either PlanRefusal (Problem ps t (orderReqOf t) (rowsKindOf t))
+shapeProblem inp ps facts (Join hd atoms sel proj sob _) = planRegionOf inp ps facts hd atoms sel proj sob Missing AllRows
+shapeProblem inp ps facts (OrderLimit ExactOrder (Join hd atoms sel proj sob _) ob lim _) =
   case lim of
-    Unlimited => planRegionOf inp facts hd atoms sel proj sob (Found ob) AllRows
+    Unlimited => planRegionOf inp ps facts hd atoms sel proj sob (Found ob) AllRows
     LimitTo e => case spelled (exprSql inp.render e) of
       Left why => Left why
-      Right x => planRegionOf inp facts hd atoms sel proj sob (Found ob) (FirstRows x)
-planShape _ _ (OrderLimit NearestFirst _ _ _ _) = Left (FormNotPlanned "a nearest-first order")
-planShape _ _ (OrderLimit _ _ _ _ _) = Left (FormNotPlanned "an order over a term other than one match region")
-planShape _ _ (GroupBy _ _ _ _) = Left (FormNotPlanned "an aggregation")
-planShape _ _ (FacetUnion _ _ _ _) = Left (FormNotPlanned "a union")
-planShape _ _ (Fix _ _ _) = Left (FormNotPlanned "a recursive rule")
-planShape _ _ (Let _ _ _) = Left (FormNotPlanned "a let binding")
-planShape _ _ (DJoin _ _ _ _ _) = Left (FormNotPlanned "a dependent join")
+      Right x => planRegionOf inp ps facts hd atoms sel proj sob (Found ob) (FirstRows x)
+shapeProblem _ _ _ (OrderLimit NearestFirst _ _ _ _) = Left (FormNotPlanned "a nearest-first order")
+shapeProblem _ _ _ (OrderLimit _ _ _ _ _) = Left (FormNotPlanned "an order over a term other than one match region")
+shapeProblem _ _ _ (GroupBy _ _ _ _) = Left (FormNotPlanned "an aggregation")
+shapeProblem _ _ _ (FacetUnion _ _ _ _) = Left (FormNotPlanned "a union")
+shapeProblem _ _ _ (Fix _ _ _) = Left (FormNotPlanned "a recursive rule")
+shapeProblem _ _ _ (Let _ _ _) = Left (FormNotPlanned "a let binding")
+shapeProblem _ _ _ (DJoin _ _ _ _ _) = Left (FormNotPlanned "a dependent join")
 
-||| The plan of an optimized term, its statement's aliases and plan names numbered from `firstFree`: its regions
-||| (Analysis.Closure.decompose, every token indexed by the term), this slice planning a term of one region.
+||| The join problem of an optimized term over parameters `ps`, its statement's aliases and plan names numbered from
+||| `firstFree`: its regions (Analysis.Closure.decompose, every token indexed by the term), this slice taking a term
+||| of one region. The only maker of a Problem.
 export
-planRel : PlanInputs -> Rel renv cenv h -> Either PlanRefusal (PlannedRel h)
-planRel inp q =
-  case decompose q of
+problemOf : PlanInputs -> (ps : List ParamSpec) -> (t : Rel [] [] h) ->
+            Either PlanRefusal (Problem ps t (orderReqOf t) (rowsKindOf t))
+problemOf inp ps t =
+  case decompose t of
     Refused rs => Left (TermRefused rs)
     Internal ice => Left (TermBroken ice)
     Done rs => case rs.regions of
       [e] => case e.closure of
         EmptyRegion _ => Left RegionUnclosed
-        Consistent facts => planShape inp facts q
+        Consistent facts => shapeProblem inp ps facts t
       _ => Left (FormNotPlanned "a term of more than one region")

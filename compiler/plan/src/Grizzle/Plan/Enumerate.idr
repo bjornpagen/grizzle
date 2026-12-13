@@ -527,7 +527,7 @@ data FenceRefusal = NoAccessInsideFence Nat | ExposedTwice String
 ||| builds the parent over the region's own), or the refusal.
 public export
 data FenceResult : JoinRegion -> Type where
-  Fenced : (p : Problem) -> (0 kind : p.top.rowsKind = r.rowsKind) -> (0 out : p.top.output = r.output) -> FenceResult r
+  Fenced : (p : JoinProblem) -> (0 kind : p.top.rowsKind = r.rowsKind) -> (0 out : p.top.output = r.output) -> FenceResult r
   FenceRefused : FenceRefusal -> FenceResult r
 
 ||| One round's parent region, with the region's rows kind and output heading, and the fences so far.
@@ -750,10 +750,10 @@ partitionFences firstName r0 = rounds (S (regionWidth r0)) r0 []
     carry _ _ (FenceRefused why) = FenceRefused why
 
     rounds : Nat -> (r : JoinRegion) -> List Fence -> FenceResult r
-    rounds Z r fs = Fenced (MkProblem r fs) Refl Refl
+    rounds Z r fs = Fenced (MkJoinProblem r fs) Refl Refl
     rounds (S fuel) r fs =
       if regionWidth r <= joinProblemCap
-        then Fenced (MkProblem r fs) Refl Refl
+        then Fenced (MkJoinProblem r fs) Refl Refl
         else case fenceRound firstName r fs of
                Left why => FenceRefused why
                Right rd => carry rd.kind rd.out (rounds fuel rd.parent rd.fences)

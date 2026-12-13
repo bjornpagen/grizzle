@@ -200,7 +200,7 @@ layProblem po pp b0 = go pp.fences [] b0
 ||| The DAG of a statement's plan: its one problem as the outermost, or each arm's problem under its plan name, then
 ||| their union, the root.
 export
-layout : PlanEntry h -> Either DagRefusal PhysicalDag
+layout : ChosenPlan h -> Either DagRefusal PhysicalDag
 layout e = case e.node of
   OneProblem pp => case layProblem OutermostProblem pp emptyBuilder of
     Left why => Left why

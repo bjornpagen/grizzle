@@ -24,29 +24,36 @@ import Grizzle.Plan.Physical
 
 %default total
 
-||| What can be missing when a plan is printed: each an internal compiler error, the region builder having handed the
-||| planner a region whose ordinals and fences are its own, except a term Logical.Sql refuses to spell
-||| (`TermRefused`, the author's), reported where it is spelled, after partitioning.
+||| Why a plan is not printed: a term Logical.Sql refuses to spell (the author's, reported where it is spelled, after
+||| partitioning), or an internal compiler error (the region builder handed the planner a region whose ordinals and
+||| fences are its own, so a missing fence, predicate, relation, access or column is the compiler's).
 public export
-data ProjectionFault
-  = FenceNotPlanned Nat
-  | PredicateNotWritten Nat
-  | RelationNotInRegion Nat
-  | AccessNotPlanned Nat
-  | ColumnNotExposed Bits32
-  | NoOutputColumns
-  | TermRefused (NonEmpty Refusal)
-  | TermInternal Ice
+data Stopped = Refusing (NonEmpty Refusal) | Failing Ice
 
-public export
-data Projection = Projected SelectStmt Advice | ProjectionFailed ProjectionFault
+fenceNotPlanned : Nat -> Stopped
+fenceNotPlanned k = Failing (MkIce ("Plan.Project: fence " ++ show k ++ " has no plan"))
+
+predicateNotWritten : Nat -> Stopped
+predicateNotWritten k = Failing (MkIce ("Plan.Project: predicate " ++ show k ++ " has no SQL"))
+
+relationNotInRegion : Nat -> Stopped
+relationNotInRegion k = Failing (MkIce ("Plan.Project: relation " ++ show k ++ " is not in its region"))
+
+accessNotPlanned : Nat -> Stopped
+accessNotPlanned k = Failing (MkIce ("Plan.Project: access " ++ show k ++ " was not planned"))
+
+columnNotExposed : Bits32 -> Stopped
+columnNotExposed o = Failing (MkIce ("Plan.Project: a column of occurrence " ++ show o ++ " is not exposed"))
+
+noOutputColumns : Stopped
+noOutputColumns = Failing (MkIce "Plan.Project: a statement with no output column")
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A small result monad over faults.
 
 public export
 Out : Type -> Type
-Out a = Either ProjectionFault a
+Out a = Either Stopped a
 
 traverseOut : (a -> Out b) -> List a -> Out (List b)
 traverseOut _ [] = Right []
@@ -87,7 +94,7 @@ viewPlanName o = spell (SubplanName o)
 fenceAt : List FencePlan -> Nat -> Out FencePlan
 fenceAt fps k = case indexList k fps of
   Found fp => Right fp
-  Missing => Left (FenceNotPlanned k)
+  Missing => Left (fenceNotPlanned k)
 
 columnsAt : JoinRegion -> Nat -> List (Bits32, SqlIdent)
 columnsAt r k = case indexList k r.rels of
@@ -97,7 +104,7 @@ columnsAt r k = case indexList k r.rels of
 relAt : JoinRegion -> Nat -> Out RegionRel
 relAt r k = case indexList k r.rels of
   Found rr => Right rr
-  Missing => Left (RelationNotInRegion k)
+  Missing => Left (relationNotInRegion k)
 
 ||| The alias a region relation is read under: its occurrence's, or its fence's plan name.
 relAlias : List FencePlan -> RegionRel -> Out SqlIdent
@@ -125,7 +132,7 @@ colExpr fps r c =
       FencedRel k => case fenceAt fps k of
         Left why => Left why
         Right fp => case positionOf (c.occurrence, c.col) fp.fence.exposes of
-          Missing => Left (ColumnNotExposed c.occurrence)
+          Missing => Left (columnNotExposed c.occurrence)
           Found n => Right (ECol (fenceIdent fp.fence.name) (spell (FenceColumn (fromInteger (natToInteger n)))))
       TableRel o _ _ => own o rr
       ParamArrays o _ => own o rr
@@ -135,7 +142,7 @@ colExpr fps r c =
     own : Bits32 -> RegionRel -> Out (SqlExpr NotNull)
     own o rr = if andB (o == c.occurrence) (isFound (positionOf (c.occurrence, c.col) rr.columns))
                  then Right (ECol (aliasIdent o) c.col)
-                 else Left (ColumnNotExposed c.occurrence)
+                 else Left (columnNotExposed c.occurrence)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Binding occurrences to the regions that read them.
@@ -144,7 +151,7 @@ colExpr fps r c =
 ||| `q_k.c_n` through the fence exposing it (by name: colExpr); a lateral fence's provider is found in the region
 ||| enclosing the fence (the next of `regions`), which the LATERAL subquery reads by its own alias.
 occurrenceColumn : List FencePlan -> List JoinRegion -> Bits32 -> SqlIdent -> Out (SqlExpr NotNull)
-occurrenceColumn _ [] o _ = Left (ColumnNotExposed o)
+occurrenceColumn _ [] o _ = Left (columnNotExposed o)
 occurrenceColumn fps (r :: outer) o c =
   case holderOf (natsBelow (regionWidth r)) of
     Left why => Left why
@@ -163,7 +170,7 @@ occurrenceColumn fps (r :: outer) o c =
       Right cols => if any (\x => fst x == o) cols then Right (Found k) else holderOf ks
 
 ||| A Spell bound in `regions` (the region applying it first, then those enclosing it): every named column of every
-||| occurrence it reads bound by name first, a column no region exposes refused (ColumnNotExposed), so its column
+||| occurrence it reads bound by name first, a column no region exposes refused (columnNotExposed), so its column
 ||| function answers each read occurrence at each of its heading's positions. It answers nothing else: `reads` is every
 ||| occurrence its term reads with all its columns (Plan.Rel.termSpell, by exprMask), so the term asks for no other.
 spellIn : List FencePlan -> List JoinRegion -> Spell -> Out (SqlExpr NotNull)
@@ -172,8 +179,8 @@ spellIn fps regions sp =
     Left why => Left why
     Right bound => case sp.spelling (cols bound) of
       Done e => Right e
-      Refused rs => Left (TermRefused rs)
-      Internal ice => Left (TermInternal ice)
+      Refused rs => Left (Refusing rs)
+      Internal ice => Left (Failing ice)
   where
     cols : List (Bits32, List (SqlExpr NotNull)) -> Bits32 -> Nat -> SqlExpr NotNull
     cols bound o p = case findFirst (\b => fst b == o) bound of
@@ -201,7 +208,7 @@ whereOf es = WhereExpr (conj es)
 predExpr : List FencePlan -> List JoinRegion -> RegionSql -> Nat -> Out (SqlExpr NotNull)
 predExpr fps regions sql k = case indexList k sql.preds of
   Found sp => spellIn fps regions sp
-  Missing => Left (PredicateNotWritten k)
+  Missing => Left (predicateNotWritten k)
 
 ||| `SELECT 1 FROM <item> WHERE <conjuncts>`: the body of an EXISTS.
 existsBody : FromItem -> List (SqlExpr NotNull) -> SelectStmt
@@ -223,7 +230,7 @@ mutual
           Right (item, ws) =>
             case traverseOut (exposedItem r) (zip (natsBelow (length fp.fence.exposes)) fp.fence.exposes) of
               Left why => Left why
-              Right [] => Left NoOutputColumns
+              Right [] => Left noOutputColumns
               Right (i :: is) =>
                 Right (MkSelectStmt False []
                          (BodySingle (MkSelectCore SelectAll (i ::: is) [item] (whereOf ws) [] NoHaving))
@@ -233,7 +240,7 @@ mutual
       exposedItem r (n, (o, c)) =
         case findFirst (\k => isFound (positionOf (o, c) (columnsAt r k)))
                        (natsBelow (regionWidth r)) of
-          Missing => Left (ColumnNotExposed o)
+          Missing => Left (columnNotExposed o)
           Found k => map (\e => SelectExpr e (Labelled (spell (FenceColumn (fromInteger (natToInteger n))))))
                          (colExpr fps r (MkColRef k o c))
 
@@ -256,7 +263,7 @@ mutual
           Right fp => case fp.fence.kind of
             MaterializedCte => Right (FromCte (fenceIdent fp.fence.name) (fenceIdent fp.fence.name))
             LateralOffsetZero => case fuel of
-              Z => Left (FenceNotPlanned f)
+              Z => Left (fenceNotPlanned f)
               S fuel' => map (\q => FromSubquery True q (fenceIdent fp.fence.name)) (fenceSelect fuel' fps sql (r :: outer) fp)
 
   ||| The FROM item of a join plan of region `r` (inside `outer`) and the conjuncts its WHERE takes: each scanned
@@ -297,7 +304,7 @@ problemStatement pp offset =
         (Right ctes, Right (item, ws), Right order) =>
           case traverseOut (\lc => map (\e => SelectExpr e (Labelled (fst lc))) (spellIn fps [top.region] (snd lc))) sql.select of
             Left why => Left why
-            Right [] => Left NoOutputColumns
+            Right [] => Left noOutputColumns
             Right (i :: is) => Right (MkSelectStmt False ctes
                            (BodySingle (MkSelectCore SelectAll (i ::: is) [item] (whereOf ws) [] NoHaving))
                            order (limitOf top.region.limit) offset NoRowLock)
@@ -326,12 +333,12 @@ armCore (nm, pp) =
   case problemStatement pp OffsetFence of
     Left why => Left why
     Right q => case map (\lc => SelectExpr (ECol (fenceIdent nm) (fst lc)) (Labelled (fst lc))) pp.sql.select of
-      [] => Left NoOutputColumns
+      [] => Left noOutputColumns
       (i :: is) => Right (MkSelectCore SelectAll (i ::: is) [FromSubquery False q (fenceIdent nm)] NoWhere [] NoHaving)
 
 ||| The statement: its one problem's, or the UNION ALL of its arms ordered by the wanted output labels.
 export
-statementOf : OffsetClause -> PlanEntry h -> Out SelectStmt
+statementOf : OffsetClause -> ChosenPlan h -> Out SelectStmt
 statementOf offset e = case e.node of
   OneProblem pp => problemStatement pp offset
   UnionAllArms ((a0) ::: as) order _ =>
@@ -393,7 +400,7 @@ spine tgt (Join _ _ _ o i) =
 nodeItems : JoinRegion -> (Nat -> Out AdviceTarget) -> JoinPlan -> Out (List AdviceItem)
 nodeItems r tgt (Scan k ak) =
   case accessOf r k ak of
-    Missing => Left (AccessNotPlanned k)
+    Missing => Left (accessNotPlanned k)
     Found a => map (\t => scanItem t a.method ++ [NoGatherItem t]) (tgt k)
   where
     scanItem : AdviceTarget -> ScanMethod -> List AdviceItem
@@ -474,7 +481,7 @@ problemAdvice fps po rp =
 ||| A plan's advice items, its outermost problem planned under `outer` (Outermost for a statement of its own, the
 ||| source's plan name when it is an UPDATE's or DELETE's fenced source).
 export
-adviceUnder : PlanOf -> PlanEntry h -> Out (List AdviceItem)
+adviceUnder : PlanOf -> ChosenPlan h -> Out (List AdviceItem)
 adviceUnder outer e =
   case traverseOut problemItems (problemsOf e.node) of
     Right items => Right (concat items)
@@ -492,13 +499,13 @@ adviceUnder outer e =
             (_, Left why) => Left why
 
 export
-adviceOf : PlanEntry h -> Out Advice
+adviceOf : ChosenPlan h -> Out Advice
 adviceOf e = map MkAdvice (adviceUnder Outermost e)
 
-||| The statement and its complete advice, printed from one walk of the entry's join plans.
+||| The statement and its complete advice, printed from one walk of the plan's join plans.
 export
-projectPlan : PlanEntry h -> Projection
-projectPlan e = case (statementOf NoOffset e, adviceOf e) of
-  (Right s, Right a) => Projected s a
-  (Left why, _) => ProjectionFailed why
-  (_, Left why) => ProjectionFailed why
+projectChosen : ChosenPlan h -> Out (SelectStmt, Advice)
+projectChosen e = case (statementOf NoOffset e, adviceOf e) of
+  (Right s, Right a) => Right (s, a)
+  (Left why, _) => Left why
+  (_, Left why) => Left why

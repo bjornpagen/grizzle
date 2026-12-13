@@ -361,11 +361,11 @@ printedChain : Nat -> Either String (Nat, String)
 printedChain n =
   case partitionFences 100 (chainRegion n) of
     FenceRefused _ => Left "refused by the partitioner"
-    Fenced p kind _ => case selectPlan p (chainSql n) (replace {p = RowsDistinct} (sym kind) RowsMayRepeat) of
+    Fenced p kind _ => case chooseStatement p (chainSql n) (replace {p = RowsDistinct} (sym kind) RowsMayRepeat) of
       Left _ => Left "no plan"
-      Right e => case projectPlan e of
-        ProjectionFailed _ => Left "not printed"
-        Projected stmt advice => Right (length p.fences, printSelect stmt ++ "\n" ++ printAdvice advice)
+      Right e => case projectChosen e of
+        Left _ => Left "not printed"
+        Right (stmt, advice) => Right (length p.fences, printSelect stmt ++ "\n" ++ printAdvice advice)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Imports: two export views joined, inner and anti, each read as a fenced subquery under its own alias.
@@ -392,11 +392,11 @@ importsSql = MkRegionSql [equiSpell 0 1] [(spell (FenceColumn 0), MkSpell [(0, [
 
 printedImports : Bool -> Either String String
 printedImports anti =
-  case selectPlan (MkProblem (importsRegion anti) []) importsSql RowsMayRepeat of
+  case chooseStatement (MkJoinProblem (importsRegion anti) []) importsSql RowsMayRepeat of
     Left _ => Left "no plan"
-    Right e => case projectPlan e of
-      ProjectionFailed _ => Left "not printed"
-      Projected stmt advice => Right (printSelect stmt ++ "\n" ++ printAdvice advice)
+    Right e => case projectChosen e of
+      Left _ => Left "not printed"
+      Right (stmt, advice) => Right (printSelect stmt ++ "\n" ++ printAdvice advice)
 
 main : IO ()
 main = do

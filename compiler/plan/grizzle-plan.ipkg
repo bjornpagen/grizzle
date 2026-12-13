@@ -21,7 +21,8 @@ modules = Grizzle.Opt.Rewrite,
           Grizzle.Plan.Enumerate,
           Grizzle.Plan.Physical,
           Grizzle.Plan.Select,
-          Grizzle.Plan.Project,
           Grizzle.Plan.Rel,
-          Grizzle.Plan.Dml,
-          Grizzle.Plan.Summary
+          Grizzle.Plan.Project,
+          Grizzle.Plan.Summary,
+          Grizzle.Plan.Entry,
+          Grizzle.Plan.Dml
