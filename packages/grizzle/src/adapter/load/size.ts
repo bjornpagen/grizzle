@@ -80,8 +80,25 @@ export interface ApplyBudget {
 }
 
 /**
+ * The most bytes one apply carries, whatever its pace: an apply's stages hold its documents' bytes, of which the keys its
+ * checks gather into one jsonb value per statement (engine load/checks.ts, the credit map of the apply's twin keys) are
+ * a part, and a jsonb value holds at most 268,435,455 bytes (PostgreSQL 19 src/include/utils/jsonb.h JENTRY_OFFLENMASK,
+ * 2^28 - 1), so the apply's bytes times the most a byte of a key's text spells in JSON, 6 (`\u00XX`, a control
+ * character's escape), stay within it: 268,435,455 / 6, 44,739,242 bytes. A run of documents is cut there whatever
+ * the SLA carries, so no apply's keys can pass jsonb's bound, however fast its server.
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0 (jsonb's JENTRY_OFFLENMASK) and JSON's escape of a control character
+ * @unit bytes of an apply's documents
+ * @scope one apply (`cut`)
+ * @derivation floor((2^28 - 1) / 6)
+ * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/utils/jsonb.h
+ */
+export const applyMostBytes = Math.floor((2 ** 28 - 1) / 6)
+
+/**
  * The bytes the next apply may carry: none to state where the session is unmeasured (`one`, a single document), else
- * the SLA's share of one pass (`applyPasses`) in milliseconds times the last pace.
+ * the SLA's share of one pass (`applyPasses`) in milliseconds times the last pace, at most `applyMostBytes`.
  */
 export type ApplyBytes =
 	| { readonly kind: "one" }
@@ -94,8 +111,9 @@ export const applyBytes = (budget: ApplyBudget, pace: Pace): ApplyBytes => {
 		case "paced":
 			return {
 				kind: "bytes",
-				bytes: Math.floor(
-					(Number(budget.slaNanos) / nanosPerMilli / applyPasses) * pace.bytesPerMilli
+				bytes: Math.min(
+					applyMostBytes,
+					Math.floor((Number(budget.slaNanos) / nanosPerMilli / applyPasses) * pace.bytesPerMilli)
 				)
 			}
 	}
