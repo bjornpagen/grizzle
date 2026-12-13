@@ -335,7 +335,7 @@ const tamperedFile = (kind: TamperKind, model: Readonly<Model>, r: Workspace) =>
 const refusedWhileTampered = (kind: TamperKind, r: Workspace) =>
 	Effect.gen(function* () {
 		const before = yield* r.applied
-		const migrated = yield* command(r, ["migrate", configName])
+		const migrated = yield* command(r, ["migrate", configName, "--lock-wait", "0"])
 		assert.equal(migrated.code, 1, `migrate with ${kind} tampered: ${migrated.stdout}`)
 		const applied = yield* r.applied
 		assert.deepEqual(applied, before, "nothing ran")
@@ -584,7 +584,7 @@ const runReview = (r: Workspace, before: Model, after: Model) =>
 const runMigrate = (r: Workspace, before: Model, after: Model) =>
 	Effect.gen(function* () {
 		const applied = yield* r.applied
-		const ran = yield* command(r, ["migrate", configName])
+		const ran = yield* command(r, ["migrate", configName, "--lock-wait", "0"])
 		if (filesPass(before) && !same(before.generated, before.config)) {
 			r.c.note("migrate over an ungenerated change")
 		}
@@ -811,7 +811,7 @@ const runWrongPassword = (r: Workspace, model: Model) =>
 		r.c.note("wrong password")
 		const applied = yield* r.applied
 		yield* configureAs(r, model.config, "wrong")
-		const ran = yield* command(r, ["migrate", configName])
+		const ran = yield* command(r, ["migrate", configName, "--lock-wait", "0"])
 		yield* configureAs(r, model.config, "owner")
 		assert.equal(ran.code, 1, ran.stdout)
 		const appliedAfter = yield* r.applied

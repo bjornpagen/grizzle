@@ -416,7 +416,7 @@ export const walkCase = (walk: Walk, c: Case<WalkFeature>) =>
 				}
 				c.noteAll(stepped.notes)
 				assert.equal(generated.code, 0, `${what}: grizzle generate: ${generated.stderr}`)
-				const migrated = yield* cliOver(dir, config, ["migrate", configName])
+				const migrated = yield* cliOver(dir, config, ["migrate", configName, "--lock-wait", "0"])
 				assert.equal(migrated.code, 0, `${what}: grizzle migrate: ${migrated.stderr}`)
 				yield* checked(stepped.model, model, what)
 				model = stepped.model

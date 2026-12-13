@@ -134,7 +134,7 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 				assert.equal(checkExit, 0, "check")
 				if (Option.isSome(intruder)) {
 					c.note(`a role that does not own the schemas refused, run by ${sketch.executor}`)
-					const migrateExit = yield* run(["migrate", configName])
+					const migrateExit = yield* run(["migrate", configName, "--lock-wait", "0"])
 					assert.equal(migrateExit, 1, "migrate as a role that does not own the schemas")
 					if (sketch.executor === "in process") {
 						const config = yield* resolvedConfig(
@@ -160,7 +160,7 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 					}
 					return
 				}
-				const migrateExit = yield* run(["migrate", configName])
+				const migrateExit = yield* run(["migrate", configName, "--lock-wait", "0"])
 				assert.equal(migrateExit, 0, "migrate")
 				const ledgers: Array<LedgerState> = []
 				for (const [i, name] of names.entries()) {
@@ -177,7 +177,7 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 					yield* roundTrip(ws, name, defined(sketch.schemas[i], "the schema's fixture"), i + 1)
 					ledgers.push(state)
 				}
-				const secondMigrateExit = yield* run(["migrate", configName])
+				const secondMigrateExit = yield* run(["migrate", configName, "--lock-wait", "0"])
 				assert.equal(secondMigrateExit, 0, "a second migrate")
 				for (const [i, name] of names.entries()) {
 					const ledger = yield* ledgerOf(name)
