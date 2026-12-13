@@ -352,8 +352,10 @@ roundTrip file text digest t =
 
 refusals : String -> String -> Tally -> Tally
 refusals file text t =
-  let c = \what, code, mutated, tl => check (file ++ ": " ++ what ++ " is refused " ++ describe (decodeText mutated))
-                                             (refusedWith code (decodeText mutated)) tl
+  let c = \what, code, mutated, tl =>
+            -- a mutation the input gives no place to (no span, no export) is not applicable to it
+            if mutated == text then tl
+            else check (file ++ ": " ++ what ++ " is refused " ++ describe (decodeText mutated)) (refusedWith code (decodeText mutated)) tl
       t1 = c "whitespace" NonCanonical (replaceFirst "{" "{ " text) t
       t2 = c "another version" UnknownFormat (replaceFirst "\"version\":2" "\"version\":1" text) t1
       t3 = c "another format" UnknownFormat (replaceFirst "\"format\":\"grizzle.desc\"" "\"format\":\"grizzle.dess\"" text) t2
@@ -368,7 +370,7 @@ refusals file text t =
         Canonical j => printJson (swapExports j)
         NotCanonical _ => text
       d = decodeText swapped
-      t11 = check (file ++ ": a set out of order or holding a duplicate is refused at its first element " ++ describe d)
+      t11 = if swapped == text then t10 else check (file ++ ": a set out of order or holding a duplicate is refused at its first element " ++ describe d)
                   (andB (refusedWith NonCanonical d) (refusedAt [AtKey "emit", AtKey "exports", AtIndex 0] d)) t10
   in t11
 
@@ -438,7 +440,7 @@ text = TypeText [MkPattern "^a+$" (MkPatternFlags False), MkPattern "b" (MkPatte
 types : List TypeDesc
 types =
   map TypeScalar scalarKinds ++
-  [ TypeNumeric PrecisionAny, TypeNumeric (PrecisionFixed (si 12) (si (-2))), text, TypeText [] BytesUnbounded
+  [ TypeNumeric PrecisionAny, TypeNumeric PrecisionIntegral, TypeNumeric (PrecisionFixed (si 12) (si (-2))), text, TypeText [] BytesUnbounded
   , TypeRange (TypeScalar ScalarTimestamp), TypeVector (si 3), TypeSearch SearchSimple, TypeSearch SearchEnglish
   , TypeRefinement (nm "R"), TypeSum (nm "S"), TypeEnum (nm "E") SubsetEvery, TypeEnum (nm "E") (SubsetSome (ne (nm "b") [nm "a"]))
   , TypeSet (nm "E") ]

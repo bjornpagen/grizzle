@@ -203,6 +203,7 @@ numericPrecision h j = do
   k <- kindOf h ms
   case k of
     "any" => Got PrecisionAny
+    "integral" => Got PrecisionIntegral
     "fixed" => [| PrecisionFixed (field ms h "precision" safeInt) (field ms h "scale" safeInt) |]
     _ => unknownKind h k
 

@@ -110,6 +110,8 @@ Ord PrincipalId where
 public export
 data NumericPrecision : Type where
   NumericAny : NumericPrecision
+  ||| Integers of any size: no typmod, scale 0 (a fraction is refused, never rounded).
+  NumericIntegral : NumericPrecision
   NumericFixed : (precision : Bits32) -> (scale : Int32) -> NumericPrecision
 
 ||| The text search configurations a search document is built with.
@@ -165,6 +167,7 @@ data ScalarTy : Type where
 export
 eqNumericPrecision : NumericPrecision -> NumericPrecision -> Bool
 eqNumericPrecision NumericAny NumericAny = True
+eqNumericPrecision NumericIntegral NumericIntegral = True
 eqNumericPrecision (NumericFixed p1 s1) (NumericFixed p2 s2) = andB (p1 == p2) (s1 == s2)
 eqNumericPrecision _ _ = False
 
@@ -255,6 +258,7 @@ scalarTyKey TySha256 = "sha256"
 scalarTyKey TyInet = "inet"
 scalarTyKey TyCidr = "cidr"
 scalarTyKey (TyNumeric NumericAny) = "numeric"
+scalarTyKey (TyNumeric NumericIntegral) = "numeric(integral)"
 scalarTyKey (TyNumeric (NumericFixed p s)) = "numeric(" ++ show p ++ "," ++ show s ++ ")"
 scalarTyKey TyText = "text"
 scalarTyKey (TyRange t) = "range(" ++ scalarTyKey t ++ ")"
@@ -338,6 +342,7 @@ readTy (S f) cs =
         "cidr" => ReadTy TyCidr rest
         "text" => ReadTy TyText rest
         "numeric" => case rest of
+          '(' :: 'i' :: 'n' :: 't' :: 'e' :: 'g' :: 'r' :: 'a' :: 'l' :: ')' :: r1 => ReadTy (TyNumeric NumericIntegral) r1
           '(' :: r1 => case spanNumber r1 of
             (p, ',' :: r2) => case spanNumber r2 of
               (sc, ')' :: r3) => ReadTy (TyNumeric (NumericFixed (cast (numberOf p)) (cast (numberOf sc)))) r3
@@ -389,6 +394,7 @@ data SameNumeric : NumericPrecision -> NumericPrecision -> Type where
 
 sameNumeric : (a, b : NumericPrecision) -> SameNumeric a b
 sameNumeric NumericAny NumericAny = NumericEqual Refl
+sameNumeric NumericIntegral NumericIntegral = NumericEqual Refl
 sameNumeric (NumericFixed p1 s1) (NumericFixed p2 s2) = case decEq p1 p2 of
   No _ => NumericDiffer
   Yes pp => case decEq s1 s2 of
