@@ -1,6 +1,7 @@
 /**
- * What a migration folder is to the snapshots before it, derived at migrate time from its own SQL files, never declared
- * by a person and never recorded in meta.json (CONTRIBUTING.md, the settled decision on format crossings): `compatible`, where every statement of
+ * What a migration folder is to the snapshots before it, derived at migrate time from its own SQL files and what the
+ * catalog holds before it (Catalogued: its internals schema's function names and the triggers that stand, read under the
+ * apply lock, and by `grizzle plan` alike), never declared by a person and never recorded in meta.json (CONTRIBUTING.md, the settled decision on format crossings): `compatible`, where every statement of
  * every file only adds what a statement compiled at an earlier snapshot can neither name nor observe, so a Db compiled at
  * the folder's source runs every statement it holds, with the same answers and refusals, against the catalog the
  * folder leaves; `breaking` otherwise, naming the first statement that is not (FolderStep). The snapshot guard admits a
@@ -27,11 +28,27 @@
  * - `created`: ALTER TABLE of a table the folder creates, every REFERENCES naming one too; CREATE [CONSTRAINT] TRIGGER on
  *   one;
  * - `grantCreated`, `revokeCreated`: GRANT or REVOKE ... ON objects the folder creates, each of them;
- * - `lock`: the transaction-scoped advisory lock every drafted Setup file takes first (lockClass).
+ * - `lock`: the transaction-scoped advisory lock every drafted Setup file takes first (lockClass);
+ * - `functionCreated`: CREATE FUNCTION, no OR REPLACE, in the installation's internals schema, of a name no function of
+ *   that schema holds, any signature, as migrate's locked read of the catalog finds it (Catalogued) or a folder before it
+ *   in the run leaves it: a versioned function (`<stem>_v<n>`, physical/ddl/names.ts), which no statement compiled at an
+ *   earlier snapshot names, so no earlier call resolves to it, an overload among them;
+ * - `repoint`: a trigger moved onto a function the folder creates `functionCreated`, every other part of it equal to the
+ *   trigger that stands (Catalogued, compared as triggerShape reads both): CREATE OR REPLACE TRIGGER, which takes the
+ *   table's SHARE ROW EXCLUSIVE lock (trigger.c CreateTriggerFiringOn); or, a constraint trigger, which PostgreSQL 19
+ *   cannot replace (gram.y, trigger.c), DROP TRIGGER and, the statement right after it in the same transactional file,
+ *   CREATE CONSTRAINT TRIGGER of the same name on the same table, the DROP taking the table's ACCESS EXCLUSIVE lock
+ *   (trigger.c RemoveTriggerById), which also holds the table's readers for the rest of the file's transaction. Either
+ *   lock waits out every transaction that wrote the table, its queued deferred events among them, and is held to the
+ *   folder's commit, so under two-phase locking every writer runs wholly before the folder (every trigger it fires the
+ *   old version's) or wholly after it (every one the new version's): none captures under one version and is judged under
+ *   the other (test/pg/isolation/repoint.test.ts).
  *
- * Breaking, each by its class: `replace`, CREATE OR REPLACE, which may redefine what an earlier statement calls;
- * `uniqueIndex`, a new constraint an earlier write may break; `function`, CREATE FUNCTION or PROCEDURE, or a range type
- * with its constructors, whose new signature may win the overload resolution of an earlier call of its name;
+ * Breaking, each by its class: `replace`, CREATE OR REPLACE, which may redefine what an earlier statement calls, a
+ * function rebodied in place among them, which a transaction that called the old body may call again under the new;
+ * `uniqueIndex`, a new constraint an earlier write may break; `function`, CREATE FUNCTION or PROCEDURE but a
+ * `functionCreated`, or a range type with its constructors, whose new signature may win the overload resolution of an
+ * earlier call of its name;
  * `extension`, an extension no proof reads (provenExtensions); `references`, a reference to a table the
  * folder does not create, whose new RI triggers fire on that table's deletes and updates; `existing`, an ALTER, a
  * trigger, a grant, a revocation or a drop of an object the folder does not create, a role's grant among them, an index's drop and rename among them, since
@@ -40,6 +57,7 @@
  * every other.
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FileMode } from "#compiler/deploy/render/folder.ts"
 import { lex, type Token } from "#compiler/sql/lexer.ts"
 
 /** A compatible statement's class (see the header). */
@@ -54,6 +72,8 @@ export type CompatibleClass =
 	| "grantCreated"
 	| "revokeCreated"
 	| "lock"
+	| "functionCreated"
+	| "repoint"
 
 /** A breaking statement's class (see the header). */
 export type BreakingClass =
@@ -86,9 +106,11 @@ export type FolderStep =
 			readonly class: BreakingClass
 	  }
 
-/** One file of a folder as the recogniser reads it: its name and its statements, as split, filled where they run. */
+/** One file of a folder as the recogniser reads it: its name, how it runs (in one transaction or each statement alone,
+ * deploy/render/folder.ts RecordedStanding), and its statements, as split, filled where they run. */
 export interface StepFile {
 	readonly name: string
+	readonly standing: { readonly mode: FileMode }
 	readonly statements: ReadonlyArray<string>
 }
 
@@ -317,13 +339,373 @@ const extensionClass = (tokens: ReadonlyArray<Token>): StatementClass => {
 		: breaking("extension")
 }
 
-/** A CREATE statement's class (see the header). */
-const createClass = (
+/** A trigger as migrate's locked pre-check reads it from the catalog (CataloguedRead): its table's schema and name, its
+ * name, and its definition as pg_get_triggerdef states it. */
+export interface CataloguedTrigger {
+	readonly schema: string
+	readonly table: string
+	readonly name: string
+	readonly definition: string
+}
+
+/**
+ * What migrate's locked pre-check reads of the catalog under the apply lock before a run's first folder, and `grizzle
+ * plan` reads alike, so both class a run by one reading: the installation's internals schema; the name of every
+ * function and procedure that schema holds, any signature; and every trigger of the database no system made
+ * (pg_trigger NOT tgisinternal).
+ */
+export interface CataloguedRead {
+	readonly internals: string
+	readonly functions: ReadonlyArray<string>
+	readonly triggers: ReadonlyArray<CataloguedTrigger>
+}
+
+/**
+ * A trigger's definition as the recogniser compares two of them (triggerShape): whether it is a constraint trigger; the
+ * key of its table and name (keyOf), and of its function; and its shape, every other part, its events as a set (UPDATE
+ * OF its columns as a set), each token as the scanner reads it, an identifier as PostgreSQL folds it, whether quoted or
+ * not. Two triggers of one shape on one table under one name fire alike but for their functions. pg_get_triggerdef
+ * deparses a WHEN clause in its own spelling, so a trigger with one may compare unequal to its own statement: it then
+ * classes breaking, never compatible wrongly.
+ */
+interface TriggerShape {
+	readonly constraint: boolean
+	readonly key: string
+	readonly function: string
+	readonly shape: string
+}
+
+/** A trigger statement read (triggerShape): its shape, whether it says OR REPLACE; or `unread`, no trigger the
+ * recogniser reads. */
+type ReadTrigger =
+	| { readonly kind: "trigger"; readonly replace: boolean; readonly trigger: TriggerShape }
+	| { readonly kind: "unread" }
+
+/** What the catalog holds as the recogniser reads it (CataloguedRead): the internals schema, its functions' names, and
+ * each trigger's shape by its key. */
+export interface Catalogued {
+	readonly internals: string
+	readonly functions: ReadonlySet<string>
+	readonly triggers: ReadonlyMap<string, TriggerShape>
+}
+
+/** A token as two spellings of one definition both read it: an identifier as PostgreSQL folds it, quoted or not. */
+const tokenImage = (t: Token): string => {
+	switch (t.kind) {
+		case "word":
+			return `i:${folded(t.text)}`
+		case "quotedIdent":
+			return `i:${t.text}`
+		case "string":
+			return `s:${t.prefix ?? ""}:${t.text}`
+		case "dollar":
+			return `d:${t.body}`
+		case "param":
+			return `$${t.index}`
+		case "number":
+			return `n:${t.text}`
+		case "operator":
+			return `o:${t.text}`
+		case "punct":
+			return `p:${t.text}`
+	}
+}
+
+const unreadTrigger: ReadTrigger = { kind: "unread" }
+
+/** The events of a trigger from `at` to its ON: each INSERT, DELETE, TRUNCATE or UPDATE [OF <columns>], joined by OR,
+ * each an image (UPDATE OF its columns sorted), sorted; and the place of its ON; none where another token stands. */
+const triggerEvents = (
 	tokens: ReadonlyArray<Token>,
-	created: ReadonlySet<string>
-): StatementClass => {
+	from: number
+): { readonly events: ReadonlyArray<string>; readonly on: number } | "unread" => {
+	const events: Array<string> = []
+	let i = from
+	for (;;) {
+		const t = tokens[i]
+		if (t?.kind !== "word" || !["INSERT", "DELETE", "TRUNCATE", "UPDATE"].includes(t.upper)) {
+			return "unread"
+		}
+		i += 1
+		if (t.upper === "UPDATE" && isWord(tokens, i, "OF")) {
+			const columns: Array<string> = []
+			i += 1
+			for (;;) {
+				const c = tokens[i]
+				if (c === undefined || (c.kind !== "word" && c.kind !== "quotedIdent")) {
+					return "unread"
+				}
+				columns.push(tokenImage(c))
+				i += 1
+				if (!isPunct(tokens, i, ",")) {
+					break
+				}
+				i += 1
+			}
+			events.push(`UPDATE OF ${JSON.stringify(columns.toSorted())}`)
+		} else {
+			events.push(t.upper)
+		}
+		if (isWord(tokens, i, "ON")) {
+			return { events: events.toSorted(), on: i }
+		}
+		if (!isWord(tokens, i, "OR")) {
+			return "unread"
+		}
+		i += 1
+	}
+}
+
+/**
+ * A CREATE [OR REPLACE] [CONSTRAINT] TRIGGER read whole (ReadTrigger): <name> BEFORE | AFTER | INSTEAD OF <events> ON
+ * <table> <clauses> EXECUTE FUNCTION | PROCEDURE <function>(<arguments>), as a folder's statement and pg_get_triggerdef
+ * both spell one. `table` is its table's name where the caller knows it better than the text (the catalog's, which
+ * pg_get_triggerdef leaves unqualified where the search path finds it).
+ */
+const triggerShape = (
+	tokens: ReadonlyArray<Token>,
+	table: (written: ReadonlyArray<string>) => ReadonlyArray<string>
+): ReadTrigger => {
+	if (!isWord(tokens, 0, "CREATE")) {
+		return unreadTrigger
+	}
+	const afterReplace = past(tokens, 1, ["OR", "REPLACE"])
+	const afterConstraint = past(tokens, afterReplace, ["CONSTRAINT"])
+	if (!isWord(tokens, afterConstraint, "TRIGGER")) {
+		return unreadTrigger
+	}
+	const name = nameAt(tokens, afterConstraint + 1)
+	const [trigger] = name.parts
+	if (name.parts.length !== 1 || trigger === undefined) {
+		return unreadTrigger
+	}
+	const timing = isWord(tokens, name.end, "INSTEAD")
+		? past(tokens, name.end, ["INSTEAD", "OF"])
+		: isWord(tokens, name.end, "BEFORE") || isWord(tokens, name.end, "AFTER")
+			? name.end + 1
+			: name.end
+	if (timing === name.end) {
+		return unreadTrigger
+	}
+	const events = triggerEvents(tokens, timing)
+	if (events === "unread") {
+		return unreadTrigger
+	}
+	const on = nameAt(tokens, events.on + 1)
+	if (on.parts.length === 0) {
+		return unreadTrigger
+	}
+	const execute = tokens.findIndex(
+		(t, i) =>
+			i >= on.end &&
+			t.kind === "word" &&
+			t.upper === "EXECUTE" &&
+			(isWord(tokens, i + 1, "FUNCTION") || isWord(tokens, i + 1, "PROCEDURE"))
+	)
+	if (execute === -1) {
+		return unreadTrigger
+	}
+	const fn = nameAt(tokens, execute + 2)
+	const args = pastParens(tokens, fn.end)
+	if (fn.parts.length === 0 || args === fn.end || args !== tokens.length) {
+		return unreadTrigger
+	}
+	const constraint = afterConstraint !== afterReplace
+	return {
+		kind: "trigger",
+		replace: afterReplace !== 1,
+		trigger: {
+			constraint,
+			key: keyOf([...table(on.parts), trigger]),
+			function: keyOf(fn.parts),
+			shape: JSON.stringify([
+				constraint,
+				tokens.slice(name.end, timing).map(tokenImage),
+				events.events,
+				tokens.slice(on.end, execute).map(tokenImage),
+				tokens.slice(fn.end, args).map(tokenImage)
+			])
+		}
+	}
+}
+
+/** A statement's trigger as the folder writes it (triggerShape), its table as written. */
+const writtenTrigger = (tokens: ReadonlyArray<Token>): ReadTrigger =>
+	triggerShape(tokens, (written) => written)
+
+/** What a database holds before an installation's first folder: no function of its internals schema `internals` and no
+ * trigger. */
+export const nothingCatalogued = (internals: string): Catalogued => ({
+	internals,
+	functions: new Set(),
+	triggers: new Map()
+})
+
+/** What `read` says the catalog holds (Catalogued): a trigger whose definition the recogniser cannot read stands for
+ * nothing a repoint may replace. */
+export const cataloguedOf = (read: CataloguedRead): Catalogued => {
+	const triggers = new Map<string, TriggerShape>()
+	for (const row of read.triggers) {
+		const shape = tokensOf(row.definition)
+		if (shape.kind === "read") {
+			const t = triggerShape(shape.tokens, () => [row.schema, row.table])
+			if (t.kind === "trigger") {
+				triggers.set(t.trigger.key, t.trigger)
+			}
+		}
+	}
+	return { internals: read.internals, functions: new Set(read.functions), triggers }
+}
+
+/** A name a statement names, or none. */
+type Named = { readonly kind: "named"; readonly name: string } | { readonly kind: "none" }
+
+const none: Named = { kind: "none" }
+
+/** The function a CREATE FUNCTION (no OR REPLACE) of the internals schema `internals` creates, by its name. */
+const plainFunction = (tokens: ReadonlyArray<Token>, internals: string): Named => {
+	if (!isWord(tokens, 0, "CREATE") || !isWord(tokens, 1, "FUNCTION")) {
+		return none
+	}
+	const name = nameAt(tokens, 2)
+	const [schema, fn] = name.parts
+	return name.parts.length === 2 && schema === internals && fn !== undefined
+		? { kind: "named", name: fn }
+		: none
+}
+
+/** The trigger a DROP TRIGGER [IF EXISTS] <name> ON <table> drops, by its key (keyOf). */
+const droppedTrigger = (tokens: ReadonlyArray<Token>): Named => {
+	if (!isWord(tokens, 0, "DROP") || !isWord(tokens, 1, "TRIGGER")) {
+		return none
+	}
+	const name = nameAt(tokens, past(tokens, 2, ["IF", "EXISTS"]))
+	const on = past(tokens, name.end, ["ON"])
+	const table = nameAt(tokens, on)
+	const [trigger] = name.parts
+	return name.parts.length === 1 &&
+		trigger !== undefined &&
+		on !== name.end &&
+		table.end === tokens.length
+		? { kind: "named", name: keyOf([...table.parts, trigger]) }
+		: none
+}
+
+/** What a folder's classes read beside its statements: the names it creates, the functions it creates
+ * `functionCreated` by key (keyOf), what stands before it, and its files' statements read. */
+interface FolderContext {
+	readonly created: ReadonlySet<string>
+	readonly fresh: ReadonlySet<string>
+	readonly standing: Catalogued
+}
+
+/** Whether `trigger` moves the trigger that stands under its key onto a function the folder creates `functionCreated`,
+ * every other part of it as that one's. */
+const repoints = (trigger: TriggerShape, context: FolderContext): boolean => {
+	const stands = context.standing.triggers.get(trigger.key)
+	return (
+		stands !== undefined &&
+		stands.constraint === trigger.constraint &&
+		stands.shape === trigger.shape &&
+		context.fresh.has(trigger.function)
+	)
+}
+
+/** Whether the statement at `at` of a file whose statements read `read`, run as `mode`, is half of a constraint
+ * trigger's repoint (see the header): the DROP TRIGGER right before a CREATE CONSTRAINT TRIGGER of its key that
+ * repoints, or that CREATE. */
+const constraintRepoint = (
+	read: ReadonlyArray<Tokens>,
+	at: number,
+	mode: FileMode,
+	context: FolderContext
+): boolean => {
+	if (mode !== "transaction") {
+		return false
+	}
+	const pair = (drop: number): boolean => {
+		const d = read[drop]
+		const c = read[drop + 1]
+		if (d?.kind !== "read" || c?.kind !== "read") {
+			return false
+		}
+		const dropped = droppedTrigger(d.tokens)
+		const made = writtenTrigger(c.tokens)
+		return (
+			dropped.kind === "named" &&
+			made.kind === "trigger" &&
+			!made.replace &&
+			made.trigger.constraint &&
+			made.trigger.key === dropped.name &&
+			repoints(made.trigger, context)
+		)
+	}
+	return pair(at) || pair(at - 1)
+}
+
+/** The functions the files `files` create `functionCreated` (see the header), by key (keyOf): each CREATE FUNCTION of
+ * the internals schema, no OR REPLACE, of a name `standing` does not hold. */
+const freshIn = (files: ReadonlyArray<StepFile>, standing: Catalogued): ReadonlySet<string> => {
+	const fresh = new Set<string>()
+	for (const file of files) {
+		for (const statement of file.statements) {
+			const read = tokensOf(statement)
+			if (read.kind === "read") {
+				const fn = plainFunction(read.tokens, standing.internals)
+				if (fn.kind === "named" && !standing.functions.has(fn.name)) {
+					fresh.add(keyOf([standing.internals, fn.name]))
+				}
+			}
+		}
+	}
+	return fresh
+}
+
+/** What stands once the files `files` ran over `standing`: every function they create in the internals schema, and
+ * each trigger as they leave it, dropped or created. */
+const standingAfter = (files: ReadonlyArray<StepFile>, standing: Catalogued): Catalogued => {
+	const functions = new Set(standing.functions)
+	const triggers = new Map(standing.triggers)
+	for (const file of files) {
+		for (const statement of file.statements) {
+			const read = tokensOf(statement)
+			if (read.kind === "read") {
+				const name = isWord(read.tokens, 0, "CREATE")
+					? nameAt(read.tokens, past(read.tokens, 1, ["OR", "REPLACE"]) + 1)
+					: { parts: [] }
+				const [schema, fn] = name.parts
+				if (
+					isWord(read.tokens, past(read.tokens, 1, ["OR", "REPLACE"]), "FUNCTION") &&
+					name.parts.length === 2 &&
+					schema === standing.internals &&
+					fn !== undefined
+				) {
+					functions.add(fn)
+				}
+				const dropped = droppedTrigger(read.tokens)
+				if (dropped.kind === "named") {
+					triggers.delete(dropped.name)
+				}
+				const made = writtenTrigger(read.tokens)
+				if (made.kind === "trigger") {
+					triggers.set(made.trigger.key, made.trigger)
+				}
+			}
+		}
+	}
+	return { internals: standing.internals, functions, triggers }
+}
+
+/** A CREATE statement's class (see the header). */
+const createClass = (tokens: ReadonlyArray<Token>, context: FolderContext): StatementClass => {
+	const { created } = context
 	if (isWord(tokens, 1, "OR")) {
-		return breaking("replace")
+		const replaced = writtenTrigger(tokens)
+		return replaced.kind === "trigger" &&
+			!replaced.trigger.constraint &&
+			repoints(replaced.trigger, context)
+			? compatible("repoint")
+			: breaking("replace")
 	}
 	if (isWord(tokens, 1, "UNIQUE")) {
 		return breaking("uniqueIndex")
@@ -337,7 +719,13 @@ const createClass = (
 	if (isWord(tokens, 1, "STATISTICS")) {
 		return compatible("statistics")
 	}
-	if (isWord(tokens, 1, "FUNCTION") || isWord(tokens, 1, "PROCEDURE")) {
+	if (isWord(tokens, 1, "FUNCTION")) {
+		const fn = plainFunction(tokens, context.standing.internals)
+		return fn.kind === "named" && context.fresh.has(keyOf([context.standing.internals, fn.name]))
+			? compatible("functionCreated")
+			: breaking("function")
+	}
+	if (isWord(tokens, 1, "PROCEDURE")) {
 		return breaking("function")
 	}
 	if (isWord(tokens, 1, "TYPE") && holdsWord(tokens, 2, ["RANGE"])) {
@@ -417,7 +805,8 @@ const privilegeClass = (
 	}
 }
 
-/** A DROP's class: compatible only where it drops, if it exists, one index the folder creates, its rebuild. */
+/** A DROP's class: compatible only where it drops, if it exists, one index the folder creates, its rebuild. (A DROP
+ * TRIGGER that is half of a repoint is classed before, statementClass.) */
 const dropClass = (tokens: ReadonlyArray<Token>, created: ReadonlySet<string>): StatementClass => {
 	if (!isWord(tokens, 1, "INDEX")) {
 		return breaking("existing")
@@ -488,20 +877,30 @@ const dataWords: ReadonlyArray<string> = [
 	"PERFORM"
 ]
 
-/** One statement's class (see the header), under the names the whole folder creates. */
-const statementClass = (statement: string, created: ReadonlySet<string>): StatementClass => {
-	const read = tokensOf(statement)
-	if (read.kind === "unread") {
+/** The class of the statement at `at` of a file whose statements read `read`, run as `mode` (see the header), under
+ * what the whole folder creates and what stands before it. */
+const statementClass = (
+	read: ReadonlyArray<Tokens>,
+	at: number,
+	mode: FileMode,
+	context: FolderContext
+): StatementClass => {
+	const statement = read[at]
+	if (statement === undefined || statement.kind === "unread") {
 		return breaking("unread")
 	}
-	const { tokens } = read
+	const { created } = context
+	const { tokens } = statement
 	const first = tokens[0]
 	if (first?.kind !== "word") {
 		return breaking("other")
 	}
+	if (constraintRepoint(read, at, mode, context)) {
+		return compatible("repoint")
+	}
 	switch (first.upper) {
 		case "CREATE":
-			return createClass(tokens, created)
+			return createClass(tokens, context)
 		case "COMMENT":
 			return compatible("comment")
 		case "GRANT":
@@ -546,12 +945,17 @@ export const createsTable = (
 ): boolean => createdIn(files).has(keyOf([schema, name]))
 
 /** A folder's step (FolderStep): compatible where every statement of its files is, else breaking at the first that is
- * not, read under the names the whole folder creates. */
-export const folderStep = (files: ReadonlyArray<StepFile>): FolderStep => {
-	const created = createdIn(files)
+ * not, read under the names the whole folder creates and what stands before it, `standing`. */
+const folderStepOver = (files: ReadonlyArray<StepFile>, standing: Catalogued): FolderStep => {
+	const context: FolderContext = {
+		created: createdIn(files),
+		fresh: freshIn(files, standing),
+		standing
+	}
 	for (const file of files) {
-		for (const [index, statement] of file.statements.entries()) {
-			const c = statementClass(statement, created)
+		const read = file.statements.map(tokensOf)
+		for (const index of read.keys()) {
+			const c = statementClass(read, index, file.standing.mode, context)
 			if (c.kind === "breaking") {
 				return { kind: "breaking", file: file.name, statement: index + 1, class: c.class }
 			}
@@ -570,10 +974,45 @@ export const folderStepText = (step: FolderStep): string => {
 	}
 }
 
-/** A folder of a run as the verdict reads it: its name and its files (StepFile). */
+/** A folder of a run as the verdict reads it: its name, its files (StepFile), and how many of them, from its first, a
+ * failed apply completed before the run resumes it (0 for a folder no apply started). */
 export interface RunFolder {
 	readonly name: string
 	readonly files: ReadonlyArray<StepFile>
+	readonly completed: number
+}
+
+/**
+ * Each folder's step (FolderStep) of a run of `folders` in order, over what the catalog held when the run's pre-check
+ * read it, `standing`: each folder read over what stands before it, what the folders before it in the run leave; and a
+ * resumed folder over what stood before its first file, the functions its completed files created not standing then,
+ * since each was created where none of its name stood (functionCreated), so it classes as it did when it started.
+ */
+export const folderSteps = (
+	folders: ReadonlyArray<RunFolder>,
+	standing: Catalogued
+): ReadonlyArray<FolderStep> => {
+	const steps: Array<FolderStep> = []
+	let before = standing
+	for (const folder of folders) {
+		const own = new Set<string>()
+		for (const file of folder.files.slice(0, folder.completed)) {
+			for (const statement of file.statements) {
+				const read = tokensOf(statement)
+				const fn = read.kind === "read" ? plainFunction(read.tokens, before.internals) : none
+				if (fn.kind === "named") {
+					own.add(fn.name)
+				}
+			}
+		}
+		const atStart: Catalogued = {
+			...before,
+			functions: new Set([...before.functions].filter((f) => !own.has(f)))
+		}
+		steps.push(folderStepOver(folder.files, atStart))
+		before = standingAfter(folder.files, atStart)
+	}
+	return steps
 }
 
 /** What the folders an apply runs are to the snapshot the database is at: compatible, every folder compatible
@@ -604,12 +1043,17 @@ export type RunVerdict =
 			readonly step: RunStep
 	  }
 
-/** The step of the folders `folders` run in order (RunStep): breaking at the first breaking one's first breaking
- * statement, else compatible. */
-export const runStep = (folders: ReadonlyArray<RunFolder>): RunStep => {
-	for (const folder of folders) {
-		const step = folderStep(folder.files)
-		if (step.kind === "breaking") {
+/** One folder's step (FolderStep) over what the catalog holds before it, `catalogued`, no file of it completed. */
+export const folderStep = (files: ReadonlyArray<StepFile>, catalogued: Catalogued): FolderStep =>
+	folderStepOver(files, catalogued)
+
+/** The step of the folders `folders` run in order over `standing` (RunStep, folderSteps): breaking at the first
+ * breaking one's first breaking statement, else compatible. */
+export const runStep = (folders: ReadonlyArray<RunFolder>, standing: Catalogued): RunStep => {
+	const steps = folderSteps(folders, standing)
+	for (const [i, folder] of folders.entries()) {
+		const step = steps[i]
+		if (step?.kind === "breaking") {
 			return { ...step, folder: folder.name }
 		}
 	}

@@ -13,7 +13,12 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, String as Str } from "effect"
-import { type RunVerdict, runStep, runVerdictText } from "#compiler/deploy/ledger/compat.ts"
+import {
+	nothingCatalogued,
+	type RunVerdict,
+	runStep,
+	runVerdictText
+} from "#compiler/deploy/ledger/compat.ts"
 
 type Feature = "nothing to apply" | "compatible folders" | "a breaking folder"
 
@@ -29,22 +34,25 @@ const caseGen: Gen<VerdictCase> = (s) => ({
 
 const compatibleFile = {
 	name: "02-indexes.sql",
+	standing: { mode: "transaction" },
 	statements: ['CREATE INDEX "ix" ON "s"."t" (a)']
 } as const
 const breakingFile = {
 	name: "03-structure.sql",
+	standing: { mode: "transaction" },
 	statements: ['ALTER TABLE "s"."t" ADD COLUMN b int4']
 } as const
 
 const judge = (c: VerdictCase, note: (f: Feature) => void): void => {
 	const folders = Array.from({ length: c.folders }, (_, i) => ({
 		name: `${i + 2}_step`,
+		completed: 0,
 		files: i === c.breakingAt ? [compatibleFile, breakingFile] : [compatibleFile]
 	}))
 	const verdict: RunVerdict =
 		c.folders === 0
 			? { kind: "none", at: "aa" }
-			: { kind: "folders", count: c.folders, from: "aa", to: "bb", step: runStep(folders) }
+			: { kind: "folders", count: c.folders, from: "aa", to: "bb", step: runStep(folders, nothingCatalogued("s")) }
 	const line = runVerdictText("Shop", verdict)
 	assert.ok(!Str.includes("\n")(line) && line.length > 0, "one line")
 	const breaks = c.folders > 0 && c.breakingAt >= 0 && c.breakingAt < c.folders

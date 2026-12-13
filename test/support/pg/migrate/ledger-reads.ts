@@ -15,9 +15,9 @@ import { identifierOf, identity, internalsSchema } from "#compiler/core/identity
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { folderStep } from "#compiler/deploy/ledger/compat.ts"
+import { folderSteps, nothingCatalogued } from "#compiler/deploy/ledger/compat.ts"
 import type { LedgerFileRow, LedgerFolderRow, LedgerState } from "#compiler/deploy/ledger/ledger.ts"
-import { splitStatements } from "#compiler/deploy/render/markers.ts"
+import { isNoTransaction, splitStatements } from "#compiler/deploy/render/markers.ts"
 import {
 	ledgerFilesTableName,
 	ledgerTableName,
@@ -102,28 +102,31 @@ type GuardState =
 
 /**
  * The ledger's run the rule states (deploy/ledger/ledger.ts runTable), read off the ledger `ledger` and the folders that
- * wrote it, `folders`, each classed from its files (deploy/ledger/compat.ts folderStep), as a model apart from the
+ * wrote it, `folders`, of the installation whose root is `schema`, each classed from its files over what the folders
+ * before it leave standing from an empty database (deploy/ledger/compat.ts folderSteps), as a model apart from the
  * runner's SQL: each folder in its order, the one left partial last, adds the target of the complete folder before it
  * where it is compatible, and empties the run where it is breaking, so the run is the targets of the contiguous run of
  * compatible folders that ends at the latest folder, before it.
  */
 export const runOf = (
+	schema: string,
 	ledger: LedgerState,
 	folders: ReadonlyArray<FolderTexts>
 ): ReadonlyArray<string> => {
-	const stepOf = (name: string) =>
-		folderStep(
-			Arr.map(
-				Option.getOrThrowWith(
-					Arr.findFirst(folders, (f) => f.name === name),
-					() => new Error(`the folder ${name}`)
-				).files,
-				(f) => ({
-					name: f.name,
-					statements: splitStatements(new ChunkView(f.text))
-				})
-			)
-		)
+	const steps = folderSteps(
+		Arr.map(folders, (folder) => ({
+			name: folder.name,
+			completed: 0,
+			files: Arr.map(folder.files, (f) => ({
+				name: f.name,
+				standing: { mode: isNoTransaction(new ChunkView(f.text)) ? "apart" : "transaction" },
+				statements: splitStatements(new ChunkView(f.text))
+			}))
+		})),
+		nothingCatalogued(internalsSchema(schema))
+	)
+	const byName = new Map(Arr.zip(Arr.map(folders, (f) => f.name), steps))
+	const stepOf = (name: string) => defined(byName.get(name), `the folder ${name}`)
 	const ran = [...ledger.complete, ...(ledger.kind === "partial" ? [ledger.partial] : [])]
 	const start: { readonly run: ReadonlyArray<string>; readonly before: Option.Option<string> } = {
 		run: [],

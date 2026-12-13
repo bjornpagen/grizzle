@@ -1373,7 +1373,7 @@ const customApplied = (
 			w.schema,
 			{ kind: unfinished ? "migrating" : "at", latest: ended.snapshot.fingerprint },
 			another,
-			runOf(ledger, target.folders)
+			runOf(w.schema, ledger, target.folders)
 		)
 		const gapless = Arr.every(c.ordinals, (n, i) => n === i + 1)
 		if (gapless && !stops) {
@@ -1559,7 +1559,7 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 						{ kind: "complete", latest },
 						"the ledger records the target complete"
 					)
-					yield* expectGuard(schema, { kind: "at", latest }, another, runOf(ledger, target.folders))
+					yield* expectGuard(schema, { kind: "at", latest }, another, runOf(schema, ledger, target.folders))
 				})
 			/** Migration `j` applied in order, the directory holding each folder of `held` as it holds it. */
 			const migrated = (j: number, held: ReadonlyArray<FolderTexts>) =>
@@ -1640,7 +1640,7 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 				schema,
 				{ kind: state.kind === "partial" ? "migrating" : "at", latest: before.latest },
 				another,
-				runOf(after, stopping.folders)
+				runOf(schema, after, stopping.folders)
 			)
 			if (state.kind === "partial") {
 				notes.note("the partial folder missing refused")

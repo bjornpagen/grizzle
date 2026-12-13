@@ -1,8 +1,9 @@
 /**
- * A migration folder's step, derived from its own SQL files (deploy/ledger/compat.ts folderStep), with no database: a
- * base folder that creates a table and builds an index concurrently, and one statement of the box at its first place,
- * its last, or in a file of its own, its words in either case and its names quoted, unquoted or unquoted upper case,
- * which PostgreSQL folds alike.
+ * A migration folder's step, derived from its own SQL files and what a catalog holds before it (deploy/ledger/compat.ts
+ * folderStep), with no database: a base folder that creates a function, a table and an index it builds concurrently, over
+ * a catalog of two functions and two triggers, and one statement of the box, or a pair, at its first place, its last,
+ * or in a file of its own, transactional or of statements apart, its words in either case and its names quoted,
+ * unquoted or unquoted upper case, which PostgreSQL folds alike.
  *
  * The oracle is the specification: each shape's class as compat.ts's header states it, so the folder is compatible
  * where the statement is, and breaking at the statement, its file, its place and its class where it is not.
@@ -32,8 +33,8 @@ export const aFolderIsCompatibleExactlyWhereEveryStatementIs = property.exhaust(
 	kills: [
 		{
 			file: "packages/engine/src/deploy/ledger/compat.ts",
-			original: '\tif (isWord(tokens, 1, "OR")) {\n\t\treturn breaking("replace")\n',
-			replacement: '\tif (isWord(tokens, 1, "OR")) {\n\t\treturn compatible("create")\n',
+			original: '\t\t\t? compatible("repoint")\n\t\t\t: breaking("replace")\n',
+			replacement: '\t\t\t? compatible("repoint")\n\t\t\t: compatible("create")\n',
 			why: "CREATE OR REPLACE is compatible: a folder that redefines a function an earlier snapshot calls keeps its Dbs admitted."
 		},
 		{
@@ -48,6 +49,30 @@ export const aFolderIsCompatibleExactlyWhereEveryStatementIs = property.exhaust(
 				'\tif (!isWord(tokens, ifExists - 1, "EXISTS")) {\n\t\treturn breaking("existing")\n\t}\n',
 			replacement: "",
 			why: "A DROP INDEX without IF EXISTS of an index the folder creates is a rebuild, where the index stood before the folder."
+		},
+		{
+			file: "packages/engine/src/deploy/ledger/compat.ts",
+			original: "\t\tstands.shape === trigger.shape &&\n",
+			replacement: "",
+			why: "A repoint that also changes the trigger's events is compatible: an earlier snapshot's writes fire a trigger they never fired, or miss one."
+		},
+		{
+			file: "packages/engine/src/deploy/ledger/compat.ts",
+			original: "\t\tcontext.fresh.has(trigger.function)\n",
+			replacement: "\t\ttrue\n",
+			why: "A trigger moved onto a function that stood before the folder is compatible: a function an earlier statement called, or one rebodied in place."
+		},
+		{
+			file: "packages/engine/src/deploy/ledger/compat.ts",
+			original: '\tif (mode !== "transaction") {\n\t\treturn false\n\t}\n',
+			replacement: "",
+			why: "A constraint trigger's DROP and CREATE in a file of statements apart is compatible: between them a writer commits judged by no trigger."
+		},
+		{
+			file: "packages/engine/src/deploy/ledger/compat.ts",
+			original: "\t\t\t\tif (fn.kind === \"named\" && !standing.functions.has(fn.name)) {\n",
+			replacement: "\t\t\t\tif (fn.kind === \"named\") {\n",
+			why: "A CREATE FUNCTION of a name that stands is compatible: its new signature may win an earlier call's overload resolution."
 		}
 	]
 })

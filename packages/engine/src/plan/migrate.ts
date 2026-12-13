@@ -75,11 +75,16 @@ export { noDeclarations, renameOf } from "#compiler/deploy/diff/plan.ts"
 export {
 	createsTable,
 	type FolderStep,
-	folderStep,
+	folderSteps,
 	folderStepText,
 	type RunVerdict,
 	runStep,
 	runVerdictText,
+	type Catalogued,
+	type CataloguedRead,
+	type CataloguedTrigger,
+	type RunFolder,
+	cataloguedOf,
 	type StepFile
 } from "#compiler/deploy/ledger/compat.ts"
 export { decideFolder } from "#compiler/deploy/ledger/decide.ts"

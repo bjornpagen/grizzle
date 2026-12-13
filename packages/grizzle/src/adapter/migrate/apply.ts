@@ -162,8 +162,12 @@ import {
 	emitCatalog,
 	immutableTriggerName,
 	folderLawsOf,
+	type Catalogued,
+	type CataloguedTrigger,
+	cataloguedOf,
 	type FolderStep,
-	folderStep,
+	folderSteps,
+	type RunFolder,
 	type RunVerdict,
 	runStep,
 	ledgerRunTableName,
@@ -420,6 +424,92 @@ const schemaOwner: CatalogQuery<string> = {
 	row: roleName
 }
 
+/** The name of every function and procedure of the schema $1, any signature (deploy/ledger/compat.ts CataloguedRead
+ * `functions`): what a `functionCreated` statement's name must not be. */
+const internalsFunctions: CatalogQuery<string> = (() => {
+	const f = C.from("pg_proc", "f")
+	const n = C.from("pg_namespace", "n")
+	return {
+		sql: emitCatalog(
+			C.query(
+				[C.asText(f.col("proname"))],
+				[f.item, n.item],
+				[C.eq(f.col("pronamespace"), n.col("oid")), C.eq(n.col("nspname"), C.param(1, "text"))]
+			)
+		),
+		what: "a function's name",
+		row: ([name]) => name
+	}
+})()
+
+/**
+ * Every trigger no system made (NOT tgisinternal) on a table of the schemas $1, an installation's levels and its
+ * internals schema, with its table's schema and name and its definition as pg_get_triggerdef states it
+ * (deploy/ledger/compat.ts CataloguedRead `triggers`): what a `repoint` statement's trigger must equal but for its
+ * function. The schemas' tables are read by their namespaces and each one's triggers by its oid, never a scan of
+ * pg_trigger.
+ */
+const installationTriggers: CatalogQuery<CataloguedTrigger> = (() => {
+	const g = C.from("pg_trigger", "g")
+	const c = C.namespaceMembers("pg_class", "c")
+	const n = C.from("pg_namespace", "n")
+	return {
+		sql: emitCatalog(
+			C.withCtes(
+				[C.namespaceMemberCte(C.namespacesNamed(C.arrayParam(1, "text")))],
+				C.query(
+					[
+						C.asText(n.col("nspname")),
+						C.asText(c.col("relname")),
+						C.asText(g.col("tgname")),
+						C.asText(C.catalogCall("pg_get_triggerdef", [g.col("oid")]))
+					],
+					[
+						C.inNamespace(
+							C.join(c.item, g.item, C.eq(g.col("tgrelid"), c.col("oid"))),
+							n,
+							c.col("relnamespace")
+						)
+					],
+					[C.not(g.col("tgisinternal"))]
+				)
+			)
+		),
+		what: "a trigger and its definition",
+		row: ([schema, table, name, definition]) =>
+			schema === undefined || table === undefined || name === undefined || definition === undefined
+				? undefined
+				: { schema, table, name, definition }
+	}
+})()
+
+/** The schemas a target's triggers stand in: its levels' and its internals schema. */
+const triggerSchemas = (checked: Checked): ReadonlyArray<string> => [
+	...Arr.map(checked.snapshot.levels, (l) => l.schema),
+	internalsSchema(checked.schema)
+]
+
+/** The reads of what a target's catalog holds that its folders' steps read (Catalogued), in this order. */
+const cataloguedReads = (checked: Checked): readonly [BatchStatement, BatchStatement] => [
+	oneShotStatement(internalsFunctions.sql, [textParam(internalsSchema(checked.schema))]),
+	oneShotStatement(installationTriggers.sql, [textArrayParam(triggerSchemas(checked))])
+]
+
+/** What a target's catalog holds (Catalogued) from the answers of its cataloguedReads. */
+const cataloguedFrom = (
+	checked: Checked,
+	functions: ApartAnswer,
+	triggers: ApartAnswer
+): Result.Result<Catalogued, MigrateError<ApplyReason>> =>
+	apartRows(internalsFunctions, functions).pipe(
+		Result.flatMap((names) =>
+			Result.map(apartRows(installationTriggers, triggers), (rows) =>
+				cataloguedOf({ internals: internalsSchema(checked.schema), functions: names, triggers: rows })
+			)
+		),
+		Result.mapError((failure) => stopped(new LedgerUnread({ schema: checked.schema, failure })))
+	)
+
 /**
  * The tables of the schemas $2 that carry an immutability guard of $1 (physical/ddl/immutable.ts
  * immutableTriggerName), each as `<schema>.<table>`: the tables a no-transaction custom
@@ -492,6 +582,9 @@ interface Planned {
 	readonly ledger: LedgerTable
 	/** Whether the ledger's run existed when the apply read it (Standing `run`). */
 	readonly run: "absent" | "present"
+	/** What its catalog held when the apply read it, under its apply lock, which its folders' steps read (Standing
+	 * `catalogued`). */
+	readonly catalogued: Catalogued
 	/**
 	 * The proofs it held when the apply read them, under its apply lock, by object (admission/drift.ts heldProofs): none
 	 * where its proofs' table is absent, before its first migration, or empty, after a migration whose drift check never
@@ -577,7 +670,7 @@ const checkTargets = (
  * counted from the schema's first answer, every schema sending each. A ledger's rows and whether the proofs hold one are
  * read in the step after, where each table exists (standingReads).
  */
-const schemaReadOrder = ["owner", "ledger", "proofs", "run"] as const
+const schemaReadOrder = ["owner", "ledger", "proofs", "run", "functions", "triggers"] as const
 type SchemaRead = (typeof schemaReadOrder)[number]
 
 /** The statements of a schema's survey reads, in schemaReadOrder. */
@@ -587,7 +680,8 @@ const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
 		oneShotStatement(schemaOwner.sql, [textParam(schema)]),
 		ledgerExistsRead(schema),
 		proofsExistRead(schema),
-		runExistsRead(schema)
+		runExistsRead(schema),
+		...cataloguedReads(checked)
 	]
 }
 
@@ -678,6 +772,8 @@ interface Standing {
 	readonly ledger: LedgerTable
 	readonly proofs: "absent" | "present"
 	readonly run: "absent" | "present"
+	/** Its internals schema's functions and its triggers, which its folders' steps read (deploy/ledger/compat.ts). */
+	readonly catalogued: Catalogued
 }
 
 /**
@@ -710,7 +806,12 @@ const surveySchema = (
 			Result.mapError((failure) => stopped(new LedgerUnread({ schema, failure })))
 		)
 		const run = yield* Result.mapError(runPresence(schema, readAnswer(answers, at, "run")), stopped)
-		return { ledger, proofs, run }
+		const catalogued = yield* cataloguedFrom(
+			checked,
+			readAnswer(answers, at, "functions"),
+			readAnswer(answers, at, "triggers")
+		)
+		return { ledger, proofs, run, catalogued }
 	})
 
 /**
@@ -743,6 +844,7 @@ const planSchema = (
 	checked: Checked,
 	read: LedgerRead,
 	run: "absent" | "present",
+	catalogued: Catalogued,
 	proofs: ReadonlyMap<string, ProofRow>,
 	replay: number
 ): Result.Result<Planned, MigrateError<ApplyReason>> =>
@@ -751,6 +853,7 @@ const planSchema = (
 		plan,
 		ledger: read.kind,
 		run,
+		catalogued,
 		proofs,
 		replay
 	}))
@@ -867,6 +970,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 				c,
 				read,
 				standing.run,
+				standing.catalogued,
 				proofs,
 				replayLocks(c.snapshot, (ident) => replayed.has(ident))
 			)
@@ -1519,6 +1623,14 @@ const recordAlone = (
 	)
 }
 
+/** A run's folder as its step reads it (deploy/ledger/compat.ts RunFolder): its files, and how many of them a failed
+ * apply completed before this run resumes it. */
+const runFolder = (r: ApplyPlan["runs"][number]): RunFolder => ({
+	name: r.folder.name,
+	files: r.folder.files,
+	completed: r.folder.files.length - runFiles(r).length
+})
+
 /** Runs a schema's plan. */
 const runPlan = Effect.fn("runPlan")(function* (
 	session: MigrationSession,
@@ -1530,10 +1642,8 @@ const runPlan = Effect.fn("runPlan")(function* (
 	let ledger = planned.ledger
 	/** The ledger's run stands once a folder that creates it ran (RunRow). */
 	let runStands = planned.run === "present"
-	const steps: Array<FolderStep> = []
-	for (const r of plan.runs) {
-		const step = folderStep(r.folder.files)
-		steps.push(step)
+	const steps = folderSteps(Arr.map(plan.runs, runFolder), planned.catalogued)
+	for (const [r, step] of Arr.zip(plan.runs, steps)) {
 		const run: RunRow = runStands ? { kind: "kept", step } : { kind: "unmade" }
 		runStands = runStands || createsTable(r.folder.files, internalsSchema(plan.schema), ledgerRunTableName)
 		if (r.folder.files.length === 0) {
@@ -1930,7 +2040,7 @@ const applyChecked = Effect.fn("applyChecked")(function* (
  * One schema's apply as `grizzle plan` and `grizzle migrate` state it before any statement runs (RunVerdict), from its
  * plan: nothing to apply where no folder runs, the database at the snapshot by the ledger's own check (planApply refuses
  * a chain that does not end at it); else the folders that run, from the database's latest target to the snapshot's,
- * each classed whole from its files, a resumed one's among them (deploy/ledger/compat.ts runStep).
+ * each classed whole from its files and what its catalog holds (cataloguedReads), a resumed one's among them, as migrate classes them under its lock (deploy/ledger/compat.ts runStep).
  */
 export interface SchemaVerdict {
 	readonly schemaName: string
@@ -1939,7 +2049,7 @@ export interface SchemaVerdict {
 }
 
 /** The verdict of `checked`'s plan `plan` (SchemaVerdict). */
-const verdictOf = (checked: Checked, plan: ApplyPlan): SchemaVerdict => {
+const verdictOf = (checked: Checked, plan: ApplyPlan, catalogued: Catalogued): SchemaVerdict => {
 	const runs = plan.runs
 	return {
 		schemaName: levelsRoot(checked.snapshot.levels).name,
@@ -1950,7 +2060,7 @@ const verdictOf = (checked: Checked, plan: ApplyPlan): SchemaVerdict => {
 					count: runs.length,
 					from: plan.before.latest,
 					to: plan.after,
-					step: runStep(Arr.map(runs, (r) => ({ name: r.folder.name, files: r.folder.files })))
+					step: runStep(Arr.map(runs, runFolder), catalogued)
 				}
 			: { kind: "none", at: plan.after }
 	}
@@ -1968,7 +2078,14 @@ const planChecked = Effect.fn("planChecked")(function* (
 	for (const c of checked) {
 		const state = yield* readLedger(session, c.schema, c.statements)
 		const plan = yield* Effect.fromResult(planApply(c, state))
-		verdicts.push(verdictOf(c, plan))
+		const [functions, triggers] = cataloguedReads(c)
+		const read = yield* Effect.mapError(session.apart([functions, triggers]), (failure) =>
+			stopped(new LedgerUnread({ schema: c.schema, failure }))
+		)
+		const catalogued = yield* Effect.fromResult(
+			cataloguedFrom(c, sentAnswer(read, 0), sentAnswer(read, 1))
+		)
+		verdicts.push(verdictOf(c, plan, catalogued))
 	}
 	return verdicts
 })
