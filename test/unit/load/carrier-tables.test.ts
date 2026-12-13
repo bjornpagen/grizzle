@@ -146,8 +146,8 @@ export const aLoadsCarriersAreSessionTables = property.exhaust(
 			{
 				file: "packages/engine/src/load/compile.ts",
 				original:
-					"\tconst read = <S extends Dml>(statement: S): S => carriersReadIn(carriers, statement)\n",
-				replacement: "\tconst read = <S extends Dml>(statement: S): S => statement\n",
+					"generatedNames(carriersReadIn(carriers, statement))",
+				replacement: "generatedNames(statement)",
 				why: "A stratum reads its carrier from a setting no statement of the load sets any longer (current_setting of an unset parameter), so the apply fails."
 			}
 		]

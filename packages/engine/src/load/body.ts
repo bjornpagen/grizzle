@@ -90,7 +90,7 @@ const variable = (name: string): Expr => ({ kind: "plVar", name })
 
 const emptyRefusals: Expr = cast(lit.text("[]", types.text), types.jsonb)
 
-const assign = (target: string, value: Expr): PlStatement => ({ kind: "assign", target, value })
+const assign = (to: string, value: Expr): PlStatement => ({ kind: "assign", target: to, value })
 
 /** A data-modifying statement of the writes, run for its effect. */
 const modify = (statement: StratumWrite): PlStatement => ({ kind: "modify", statement })
@@ -112,7 +112,8 @@ const documentColumn: (typeof refusalColumns)[Answers][0] = "document"
 
 /**
  * Every refusal `reads` answer, each read looped over row by row, keeping the least refused document's alone: a row of an
- * earlier document than `at` makes it `at` and its refusals the row alone; a row of `at` itself is added to them. `at`
+ * earlier document than `at` makes it `at` and its refusals the row alone; a row of `at` itself is added to them, each
+ * read's refusals each once (load/compile.ts checkQuery). `at`
  * starts at the first document the apply does not write (the input's count, or the cut's document), so a refusal is
  * of a document the apply writes, and the least one's refusals are what the apply answers.
  */

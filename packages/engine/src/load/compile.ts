@@ -29,6 +29,7 @@ import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import type { ProgramDesc } from "#compiler/ir/desc.ts"
 import type { ApplyParts } from "#compiler/load/body.ts"
+import { generatedNames } from "#compiler/load/names.ts"
 import { loadAdmits, loadChecks, refillAdmits, temporaryTables } from "#compiler/load/checks.ts"
 import { deltaAdded, type DeriveSource, setRefills, stagedAdded } from "#compiler/load/derive.ts"
 import type { KeyRead } from "#compiler/load/ingest.ts"
@@ -44,8 +45,10 @@ import {
 	stratumStatement
 } from "#compiler/load/stage.ts"
 import {
+	type Answers,
 	type LoadInsert,
 	type LoadStage,
+	refusalColumns,
 	type SetRefill,
 	type StageColumn,
 	stageOrdinals,
@@ -84,6 +87,8 @@ import {
 	core,
 	cte,
 	cteRefAs,
+	derived,
+	distinctCore,
 	eq,
 	ge,
 	join,
@@ -423,9 +428,24 @@ const setRefillsOver = (
 		admits: (relation) => refillAdmits(b, relation)
 	})
 
-/** A check's query as the statement it is sent as: a query whose body is a set operation's or a core's. */
-const checkQuery = (query: OperandSelect): Select =>
-	isSetQuery(query) ? query : defect("a load's check is a query of a set body")
+/**
+ * A check's refusals as the statement its apply loops over (load/body.ts gathered): the query itself where its rows
+ * are a set, else each refusal once (SELECT DISTINCT of its layout's columns over it), so a refusal two of its rows
+ * answer is answered once.
+ */
+const checkQuery = (answers: Answers, query: OperandSelect): Select => {
+	if (isSetQuery(query)) {
+		return query
+	}
+	const read = new NameSupply(freshNames).relation(internal("a check's refusals"))
+	return select(
+		distinctCore(
+			mapNonEmpty(refusalColumns[answers], (c) => targetAs(col(read, c), c)),
+			[derived(query, read, false)],
+			[]
+		)
+	)
+}
 
 /**
  * The key of each keyed table a load reads that no index planning plans, by the relation its reads name it by
@@ -716,8 +736,9 @@ const compiledForm = (
 		loadRefusals,
 		...refills.flatMap((r) => [deltaAdded(derive, r), stagedAdded(derive, r)])
 	]
-	/** A statement of the apply, each carrier it reads read from the session's table of it. */
-	const read = <S extends Dml>(statement: S): S => carriersReadIn(carriers, statement)
+	/** A statement of the apply, each carrier it reads read from the session's table of it, every nested name of it
+	 * generated (load/names.ts). */
+	const read = <S extends Dml>(statement: S): S => generatedNames(carriersReadIn(carriers, statement))
 	const cut = cutOf(
 		b,
 		inserts,
@@ -730,13 +751,13 @@ const compiledForm = (
 	const stageTables = mapNonEmpty(stages, (s) => s.table)
 	const apply: CompiledApply = {
 		cut: cut.kind === "none" ? cut : { kind: "query", query: read(cut.query) },
-		guards: checked.guards.map((g) => ({ answers: g.answers, query: read(checkQuery(g.query)) })),
+		guards: checked.guards.map((g) => ({ answers: g.answers, query: read(checkQuery(g.answers, g.query)) })),
 		strata: flight.statements.map((s) => read(stratumStatement(s.stratum))),
 		refills: refills.map((r) => ({
 			statements: [read(r.statements[0]), read(r.statements[1])] as const,
 			measure: read(r.measure)
 		})),
-		checks: checks.map((c) => ({ answers: c.answers, query: read(checkQuery(c.query)) })),
+		checks: checks.map((c) => ({ answers: c.answers, query: read(checkQuery(c.answers, c.query)) })),
 		truncate: (document) => truncateOf(stageTables, document)
 	}
 	const reach = new ReachOf()
