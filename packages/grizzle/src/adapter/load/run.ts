@@ -1,6 +1,6 @@
 /**
  * The runner of a load (engine load/types.ts, load/body.ts): a login's load session (LoadSession, minted only by
- * `openLoad`, one session of the login a Db config names) and `apply`, which carries a loaded member's documents into
+ * `openLoadSession`, one session of the login a Db config names) and `apply`, which carries a loaded member's documents into
  * the store in applies, each one transaction of one flight: the documents' COPYs and one call of the variant's
  * installed apply (physical/ddl/load-apply.ts), a SECURITY DEFINER function of the installation's apply role, which
  * holds every statement of the apply, sent over Session.send.
@@ -139,7 +139,7 @@ import {
 } from "#compiler/plan/runtime.ts"
 
 /**
- * A login's load session (`openLoad`): one session of the login, outside its Db pool, sealed once, its applies entered
+ * A login's load session (`openLoadSession`): one session of the login, outside its Db pool, sealed once, its applies entered
  * as the login's Db enters, its world role and claims (wire/batch.ts prologueOf). Every statement of an apply runs inside
  * the variant's installed apply, a SECURITY DEFINER function of the installation's apply role (physical/ddl/load-apply.ts),
  * which alone sets the apply's mark: what the login sends is its entry, its documents' rows as COPY data into tables the
@@ -201,15 +201,15 @@ export interface LoadMachine {
 	readonly execArgv: ReadonlyArray<string>
 }
 
-/** The one minting of a LoadSession, `openLoad`'s. */
+/** The one minting of a LoadSession, `openLoadSession`'s. */
 const loadSession = Brand.nominal<LoadSession>()
 
-/** Each LoadSession's state, by the handle `openLoad` minted. */
+/** Each LoadSession's state, by the handle `openLoadSession` minted. */
 const states = new WeakMap<LoadSession, LoadState>()
 
-/** The state of a LoadSession `openLoad` opened. */
+/** The state of a LoadSession `openLoadSession` opened. */
 const stateOf = (handle: LoadSession): LoadState =>
-	defined(states.get(handle), "a LoadSession openLoad opened")
+	defined(states.get(handle), "a LoadSession openLoadSession opened")
 
 /**
  * Why a load stopped with an apply in flight: `failed`, the server refused a statement of it (`step`, the pass step it
@@ -825,7 +825,7 @@ interface Measured {
  * (the session's secret, which every apply's entry enters its claims under), the server's max_locks_per_transaction,
  * read once, and the machine its ingest runs on (`machine`).
  */
-export const openLoad = <L extends AnyLogin>(
+export const openLoadSession = <L extends AnyLogin>(
 	config: DbConfigShape<L>,
 	machine: LoadMachine
 ): Effect.Effect<

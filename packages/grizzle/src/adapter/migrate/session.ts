@@ -264,9 +264,8 @@ export const openMigrationSession = (
 	)
 
 /**
- * The migration identity's wire session, closed with the scope: what a migration's session (openMigrationSession) and a
- * load's (adapter/load/run.ts openLoad) run on. A connection failure is a MigrateError whose reason, ConnectRefused,
- * carries the connection attempt's refusal.
+ * The migration identity's wire session, closed with the scope: what a migration's session (openMigrationSession) runs
+ * on. A connection failure is a MigrateError whose reason, ConnectRefused, carries the connection attempt's refusal.
  */
 export const connectMigration = (
 	spec: MigrationConnection
