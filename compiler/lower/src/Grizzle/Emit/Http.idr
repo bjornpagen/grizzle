@@ -49,7 +49,7 @@ mutual
   jsonSchema (Scalar WInt8)      = intSchema (-9223372036854775808) 9223372036854775807
   jsonSchema (Scalar WFloat4)    = obj [("type", JString "number")]
   jsonSchema (Scalar WFloat8)    = obj [("type", JString "number")]
-  jsonSchema (Scalar WNumeric)   = obj [("type", JString "number")]
+  jsonSchema (Scalar (WNumeric _)) = obj [("type", JString "number")]
   jsonSchema (Scalar WTimestamp) = obj [("type", JString "string"), ("description", JString "YYYY-MM-DD HH:MM:SS.ffffff, UTC")]
   jsonSchema (Scalar WDate)      = obj [("type", JString "string"), ("format", JString "date")]
   jsonSchema (Scalar WUuid)      = obj [("type", JString "string"), ("format", JString "uuid")]
