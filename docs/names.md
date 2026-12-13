@@ -70,6 +70,7 @@ introduces it.
 | role; scope; contexts; writable entries | **policy** (an authorization view per relation and operation) over **claims** | group role, login role, claim parameters | Rizvi et al. SIGMOD 2004 |
 | step (a den flow's) | **task** (a den flow's piece of work, its input and output typed) | its tuples in the flow's relations | — (plain; workflow systems' word) |
 | scope (a den flow's) | **task group** (it starts tasks and is finished when all its children are) | its tuples in the flow's relations | — (plain; workflow systems' word) |
+| `topLevel` (a claims source) | **payload** (a verified token's whole payload) | the JWT payload | RFC 7519 |
 | login | — | **login role** | PostgreSQL docs §21.1 |
 | ChangeSet; strata | **update program**; **strata** | write function; statement order | AHV ch. 15, 22 |
 | fragment; level | **schema module**; **schema layer** | schema library; a PostgreSQL schema | Pierce 2002 (modules) |

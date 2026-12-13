@@ -224,6 +224,7 @@ interface Allowance {
 	readonly why: string
 }
 
+const gitToplevel = "git's --show-toplevel flag (the checkout's root), never a claims source"
 const unitWord =
 	"a UTF-16 code unit, a systemd unit or the unit test tier (test/unit), never a lock group"
 const gitTree = "git's tree, a checkout's working tree or a build's tree, never a hierarchy"
@@ -402,6 +403,7 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "scripts/land-push.sh", phrase: "step", why: stepWord },
 	{ file: "scripts/land-push.sh", phrase: "tree", why: gitTree },
 	{ file: "scripts/land-push.sh", phrase: "unit", why: unitWord },
+	{ file: "scripts/land-push.sh", phrase: "toplevel", why: gitToplevel },
 	{ file: "scripts/pg/build.sh", phrase: "records", why: recordsWord },
 	{ file: "scripts/pg/build.sh", phrase: "stage", why: mesonStage },
 	{ file: "scripts/pg/build.sh", phrase: "tree", why: gitTree },
@@ -409,6 +411,7 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "scripts/tiers.sh", phrase: "unit", why: unitWord },
 	{ file: "scripts/tree.sh", phrase: "tree", why: gitTree },
 	{ file: "scripts/tree.sh", phrase: "unit", why: unitWord },
+	{ file: "scripts/tree.sh", phrase: "toplevel", why: gitToplevel },
 	{ file: "test.config.ts", phrase: "evidence", why: evidenceTag },
 	{ file: "test.config.ts", phrase: "scope", why: scopeWord },
 	{ file: "test.config.ts", phrase: "tree", why: gitTree },

@@ -33,7 +33,7 @@ standard error (`GZ0920`) and exits 70. The command line starts the engine with 
 | Node | Members |
 |---|---|
 | `Request` | `format: "grizzle.engine.request"`, `version: 1`, `request: Generate` |
-| `Generate` | `kind: "generate"`, `installations: Installation[]+` **seq**, ascending by `input.desc.root`, each root once |
+| `Generate` | `kind: "generate"`, `installations: Installation[]+` **seq**, ascending by `input.description.root`, each root once |
 | `Installation` | `input: CompileInput` (docs/desc.md section 1), `history: History` |
 | `History` | `{kind:"fresh"}` (no folder `migrations/<root>/` yet) \| `{kind:"installed", snapshot}` (`snapshot` the JSON value of `migrations/<root>/snapshot.json`, the engine's own format) |
 
