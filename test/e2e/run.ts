@@ -9,7 +9,9 @@
  * refusal, applies the migration to a fresh PostgreSQL 19 database, type-checks the consumer's import of the generated
  * module, and runs a read, a write, the read again and a write its key refuses. Then, over that populated installation,
  * it moves the schema to version 2 (test/e2e/consumer/v2), generates and migrates again, and holds that every row
- * survived and both versions' programs answer.
+ * survived and both versions' programs answer. A second consumer, Blueprint Builder's (test/e2e/consumer/blueprint over
+ * test/fixtures/consumers/blueprint/standards.schema.ts, the schema its consumer owner restated), installs into a
+ * database of its own, loads and cuts over a release, and reads currentRelease as a builder of attested claims.
  *
  * Every phase is distinct. A phase runs when every phase it needs passed. Otherwise it is "not reached", naming the
  * failed phase it needed. A phase that runs either passes or fails with its exact error (its command's own output),
@@ -73,7 +75,16 @@ const phaseNames = [
 	"v2-read",
 	"v2-write",
 	"v2-read-changed",
-	"v2-write-refused"
+	"v2-write-refused",
+	"blueprint-install",
+	"blueprint-generate",
+	"blueprint-generated-pair",
+	"blueprint-migration-written",
+	"blueprint-database",
+	"blueprint-migrate",
+	"blueprint-typecheck",
+	"blueprint-populate",
+	"blueprint-read"
 ] as const
 
 type PhaseName = (typeof phaseNames)[number]
@@ -87,7 +98,9 @@ const setupPhases: ReadonlyArray<PhaseName> = [
 	"engine-pack",
 	"pack",
 	"install",
-	"database"
+	"database",
+	"blueprint-install",
+	"blueprint-database"
 ]
 
 /** A phase's verdict: passed with what it observed, failed with its exact error, or never run for a failed need. */
@@ -96,14 +109,20 @@ type Outcome =
 	| { readonly tag: "Failed"; readonly detail: string }
 	| { readonly tag: "NotReached"; readonly need: PhaseName }
 
-/** Where a run works: the repository it checks, its run directory and the database it owns. */
+/** One consumer application of a run: its directory, outside the repository, and the database it installs into. */
+interface Consumer {
+	readonly dir: string
+	readonly database: string
+}
+
+/** Where a run works: the repository it checks, its run directory and its two consumers. */
 interface Run {
 	readonly repo: string
 	readonly dir: string
 	readonly packs: string
-	readonly consumer: string
+	readonly shop: Consumer
+	readonly blueprint: Consumer
 	readonly logs: string
-	readonly database: string
 	readonly socket: string
 	readonly superuser: string
 	readonly path: string
@@ -133,13 +152,13 @@ const oneLine = (text: string): string =>
 /** The version scripts/pack.ts stamps on every @bjornpagen/* package the run packs: a prerelease no registry holds. */
 const packVersion = "0.0.0-e2e"
 
-/** The child's environment: the run's PATH and HOME and the database it owns, and nothing of the repository's. */
-const envOf = (run: Run): Readonly<Record<string, string>> => ({
+/** The child's environment: the run's PATH and HOME and the database `database`, and nothing of the repository's. */
+const envOf = (run: Run, database: string): Readonly<Record<string, string>> => ({
 	PATH: run.path,
 	HOME: run.home,
 	PGHOST: run.socket,
 	PGPORT: "5432",
-	PGDATABASE: run.database,
+	PGDATABASE: database,
 	PGUSER: run.superuser
 })
 
@@ -147,10 +166,15 @@ const envOf = (run: Run): Readonly<Record<string, string>> => ({
  * Where a command runs: in the repository, with this process's environment (the engine's build and the packer are
  * the repository's own tools), or in a directory of the consumer's side, with the consumer's environment alone.
  */
-type Where = { readonly side: "repository" } | { readonly side: "consumer"; readonly dir: string }
+type Where =
+	| { readonly side: "repository" }
+	| { readonly side: "consumer"; readonly dir: string; readonly database: string }
 
 const repository: Where = { side: "repository" }
-const inDir = (dir: string): Where => ({ side: "consumer", dir })
+/** A directory of the run's own (its packs, the run directory), against the server's maintenance database. */
+const inDir = (dir: string): Where => ({ side: "consumer", dir, database: "postgres" })
+/** A consumer's directory, against its database. */
+const at = (consumer: Consumer): Where => ({ side: "consumer", ...consumer })
 
 /** Runs `command` where `where` says, appending its output to the phase's log. */
 const exec = (
@@ -167,7 +191,7 @@ const exec = (
 			const cwd = where.side === "repository" ? run.repo : where.dir
 			const handle = yield* ChildProcess.make(command, args, {
 				cwd,
-				env: envOf(run),
+				env: envOf(run, where.side === "repository" ? "postgres" : where.database),
 				extendEnv: where.side === "repository",
 				stdin: "ignore"
 			}).pipe(
@@ -214,14 +238,21 @@ const succeed = (
 			)
 	)
 
-/** A query's text answered by the run's database as its superuser, one value a line. */
+/** A query's text answered by a consumer's database as its superuser, one value a line. */
 const sql = (
 	run: Run,
 	phase: PhaseName,
+	consumer: Consumer,
 	query: string
 ): Effect.Effect<string, DevtoolFailure, Services> =>
 	Effect.map(
-		succeed(run, phase, inDir(run.dir), "psql", ["-AtqX", "-v", "ON_ERROR_STOP=1", "-c", query]),
+		succeed(run, phase, { side: "consumer", dir: run.dir, database: consumer.database }, "psql", [
+			"-AtqX",
+			"-v",
+			"ON_ERROR_STOP=1",
+			"-c",
+			query
+		]),
 		(ran) => Str.trimEnd(ran.stdout)
 	)
 
@@ -317,7 +348,7 @@ const consumerCommand = (
 	phase: PhaseName,
 	args: ReadonlyArray<string>
 ): Effect.Effect<Ran, DevtoolFailure, Services> =>
-	succeed(run, phase, inDir(run.consumer), "node", ["main.ts", ...args])
+	succeed(run, phase, at(run.shop), "node", ["main.ts", ...args])
 
 /** Rows by their text, so two reads compare as sets and their order as a claim of its own. */
 const rowText = (row: { readonly sku: string; readonly name: string }): string =>
@@ -381,6 +412,8 @@ const more = [
 	{ sku: "sku-002", name: "Desk" },
 	{ sku: "sku-003", name: "Chair" }
 ] as const
+/** The Learning Commons release the Blueprint consumer loads and cuts over to. */
+const release = "v1.17.0"
 const firstReview = { sku: "sku-002", author: "ada", body: "sturdy" } as const
 
 /** Copies every file of `from` into `to`, replacing what is there. */
@@ -496,12 +529,14 @@ const newMigrations = (
 const generatedPair = (
 	run: Run,
 	phase: PhaseName,
+	consumer: Consumer,
+	module: string,
 	names: ReadonlyArray<string>
 ): Effect.Effect<string, DevtoolFailure, Services> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const size = (file: string): Effect.Effect<string, DevtoolFailure> =>
-			fs.readFileString(`${run.consumer}/${file}`).pipe(
+			fs.readFileString(`${consumer.dir}/${file}`).pipe(
 				Effect.mapError(() => DevtoolFailure.make({ detail: `generate wrote no ${file}` })),
 				Effect.filterOrElse(
 					(text) => Str.trim(text) !== "",
@@ -509,12 +544,12 @@ const generatedPair = (
 				),
 				Effect.map((text) => `${file} (${text.length} B)`)
 			)
-		const js = yield* size("shop.schema.g.js")
-		const dts = yield* size("shop.schema.g.d.ts")
-		const ran = yield* succeed(run, phase, inDir(run.consumer), "node", [
+		const js = yield* size(`${module}.schema.g.js`)
+		const dts = yield* size(`${module}.schema.g.d.ts`)
+		const ran = yield* succeed(run, phase, at(consumer), "node", [
 			"--input-type=module",
 			"-e",
-			'const m = await import("./shop.schema.g.js"); process.stdout.write(JSON.stringify(Object.keys(m)))'
+			`const m = await import("./${module}.schema.g.js"); process.stdout.write(JSON.stringify(Object.keys(m)))`
 		])
 		const exported = yield* jsonOf(ran.stdout, "the generated module's export names")
 		const keys = yield* arrayOf(exported, "the generated module's export names", (k) =>
@@ -532,12 +567,14 @@ const generatedPair = (
 const tableOf = (
 	run: Run,
 	phase: PhaseName,
+	consumer: Consumer,
 	name: string
 ): Effect.Effect<string, DevtoolFailure, Services> =>
 	Effect.gen(function* () {
 		const found = yield* sql(
 			run,
 			phase,
+			consumer,
 			`select quote_ident(n.nspname) || '.' || quote_ident(c.relname) from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relname = '${name}' and c.relkind in ('r', 'p')`
 		)
 		const lines = Arr.filter(Str.split("\n")(found), (l) => l !== "")
@@ -546,6 +583,7 @@ const tableOf = (
 			const all = yield* sql(
 				run,
 				phase,
+				consumer,
 				"select coalesce(string_agg(n.nspname || '.' || c.relname, ', ' order by 1), 'none') from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('r', 'p') and n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg_toast%'"
 			)
 			return yield* fail(
@@ -564,8 +602,112 @@ const rowsOf = (
 	sql(
 		run,
 		phase,
+		run.shop,
 		`select coalesce(string_agg(row_to_json(t)::text, E'\\n' order by row_to_json(t)::text collate "C"), '') from ${table} t`
 	)
+
+/**
+ * Installs a consumer as a customer would: the run's packs and the registry packages it imports, by their versions in
+ * the repository, into a fresh directory whose pnpm-workspace.yaml maps every packed name to its tarball, with the
+ * consumer's files copied in from `templates`, each a directory of files.
+ */
+const installConsumer = (
+	run: Run,
+	phase: PhaseName,
+	consumer: Consumer,
+	templates: ReadonlyArray<string>
+): Effect.Effect<string, DevtoolFailure, Services> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const packed = yield* fs
+			.readDirectory(run.packs)
+			.pipe(Effect.mapError((e) => DevtoolFailure.make({ detail: e.message })))
+		const tarballs = Arr.filter(packed, (f) => Str.endsWith(".tgz")(f))
+		const named = yield* Effect.forEach(tarballs, (t) =>
+			Effect.gen(function* () {
+				const ran = yield* succeed(run, phase, inDir(run.packs), "tar", [
+					"-xzOf",
+					`${run.packs}/${t}`,
+					"package/package.json"
+				])
+				const pkg = yield* jsonOf(ran.stdout, `${t}'s package.json`)
+				const name = stringMember(pkg, "name")
+				return name === undefined
+					? yield* fail(`${t}'s package.json names no package`)
+					: ([name, `file:${run.packs}/${t}`] as const)
+			})
+		)
+		const version = (pkg: string) =>
+			Effect.gen(function* () {
+				const text = yield* fs
+					.readFileString(`${run.repo}/node_modules/${pkg}/package.json`)
+					.pipe(Effect.mapError((e) => DevtoolFailure.make({ detail: e.message })))
+				const manifest = yield* jsonOf(text, `${pkg}'s package.json`)
+				const installed = stringMember(manifest, "version")
+				return installed === undefined
+					? yield* fail(`${pkg} has no version in the repository`)
+					: ([pkg, installed] as const)
+			})
+		const external = yield* Effect.forEach(
+			["arkregex", "effect", "pg", "@types/node", "@types/pg", "typescript"],
+			version
+		)
+		const wanted = ["@bjornpagen/grizzle", "@bjornpagen/grizzle-schema"]
+		const missing = Arr.filter(wanted, (w) => !Arr.some(named, ([n]) => n === w))
+		if (Arr.isArrayNonEmpty(missing)) {
+			return yield* fail(`the packs hold no ${Arr.join(missing, ", ")}`)
+		}
+		const dependencies: ReadonlyArray<readonly [string, Json]> = [
+			...Arr.filter(named, ([n]) => Arr.some(wanted, (w) => w === n)),
+			...external
+		]
+		yield* fs
+			.makeDirectory(consumer.dir, { recursive: true })
+			.pipe(Effect.mapError((e) => DevtoolFailure.make({ detail: e.message })))
+		const write = (file: string, text: string) =>
+			fs
+				.writeFileString(`${consumer.dir}/${file}`, text)
+				.pipe(Effect.mapError((e) => DevtoolFailure.make({ detail: e.message })))
+		const manifest = writeJson(
+			jsonObject([
+				["name", "e2e-consumer"],
+				["private", true],
+				["type", "module"],
+				["dependencies", jsonObject(dependencies)]
+			])
+		)
+		yield* write("package.json", `${manifest}\n`)
+		yield* write("tsconfig.json", `${consumerTsconfig}\n`)
+		yield* write(
+			"pnpm-workspace.yaml",
+			`overrides:\n${Arr.join(
+				Arr.map(named, ([n, f]) => `  "${n}": "${f}"\n`),
+				""
+			)}`
+		)
+		yield* Effect.forEach(templates, (t) => copyInto(t, consumer.dir))
+		yield* succeed(run, phase, at(consumer), "pnpm", [phase, "--prefer-offline"])
+		return `${named.length} packed packages and ${external.length} registry packages into ${consumer.dir}`
+	})
+
+/** A fresh database for a consumer on the shared PostgreSQL 19: dropped if there, then made again. */
+const freshDatabase = (
+	run: Run,
+	phase: PhaseName,
+	consumer: Consumer
+): Effect.Effect<string, DevtoolFailure, Services> =>
+	Effect.gen(function* () {
+		yield* succeed(run, phase, inDir(run.dir), "dropdb", [
+			"--if-exists",
+			"--force",
+			consumer.database
+		])
+		yield* succeed(run, phase, inDir(run.dir), "createdb", [consumer.database])
+		const version = yield* sql(run, phase, consumer, "show server_version_num")
+		return Str.startsWith("19")(version)
+			? `fresh database ${consumer.database} on PostgreSQL ${version}`
+			: yield* fail(`the server is PostgreSQL ${version}, not 19`)
+	})
 
 /** Each phase's needs and its body, which answers what it observed. */
 interface Phase {
@@ -580,24 +722,27 @@ const phasesOf = (run: Run, target: string): Readonly<Record<PhaseName, Phase>> 
 		populated: string
 		productsBefore: ReadonlyArray<Product>
 	} = { migrationsV1: [], populated: "", productsBefore: [] }
-	const grizzle = `${run.consumer}/node_modules/.bin/grizzle`
-	const tsc = `${run.consumer}/node_modules/.bin/tsc`
 	const consumerTemplates = `${run.repo}/test/e2e/consumer`
-	const migrations = `${run.consumer}/migrations`
-	const generate = (phase: PhaseName) =>
+	const migrations = `${run.shop.dir}/migrations`
+	const grizzleOf = (consumer: Consumer): string => `${consumer.dir}/node_modules/.bin/grizzle`
+	const generate = (phase: PhaseName, consumer: Consumer) =>
 		Effect.map(
-			succeed(run, phase, inDir(run.consumer), grizzle, ["generate", "grizzle.config.ts"]),
+			succeed(run, phase, at(consumer), grizzleOf(consumer), ["generate", "grizzle.config.ts"]),
 			(ran) =>
 				`grizzle generate grizzle.config.ts: ${oneLine(`${ran.stderr}\n${ran.stdout}`) || "done"}`
 		)
-	const migrate = (phase: PhaseName) =>
+	const grizzle = grizzleOf(run.shop)
+	const migrate = (phase: PhaseName, consumer: Consumer) =>
 		Effect.map(
-			succeed(run, phase, inDir(run.consumer), grizzle, ["migrate", "grizzle.config.ts"]),
+			succeed(run, phase, at(consumer), grizzleOf(consumer), ["migrate", "grizzle.config.ts"]),
 			(ran) => `grizzle migrate grizzle.config.ts: ${oneLine(ran.stdout) || "done"}`
 		)
-	const typecheck = (phase: PhaseName) =>
+	const typecheck = (phase: PhaseName, consumer: Consumer) =>
 		Effect.as(
-			succeed(run, phase, inDir(run.consumer), tsc, ["-p", "tsconfig.json"]),
+			succeed(run, phase, at(consumer), `${consumer.dir}/node_modules/.bin/tsc`, [
+				"-p",
+				"tsconfig.json"
+			]),
 			"main.ts and the generated pair type-check as an external consumer (skipLibCheck off)"
 		)
 	const refused = (
@@ -668,83 +813,12 @@ const phasesOf = (run: Run, target: string): Readonly<Record<PhaseName, Phase>> 
 		},
 		install: {
 			needs: ["pack"],
-			body: Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem
-				const packed = yield* fs
-					.readDirectory(run.packs)
-					.pipe(Effect.mapError((e) => DevtoolFailure.make({ detail: e.message })))
-				const tarballs = Arr.filter(packed, (f) => Str.endsWith(".tgz")(f))
-				const named = yield* Effect.forEach(tarballs, (t) =>
-					Effect.gen(function* () {
-						const ran = yield* succeed(run, "install", inDir(run.packs), "tar", [
-							"-xzOf",
-							`${run.packs}/${t}`,
-							"package/package.json"
-						])
-						const pkg = yield* jsonOf(ran.stdout, `${t}'s package.json`)
-						const name = stringMember(pkg, "name")
-						return name === undefined
-							? yield* fail(`${t}'s package.json names no package`)
-							: ([name, `file:${run.packs}/${t}`] as const)
-					})
-				)
-				const version = (pkg: string) =>
-					Effect.gen(function* () {
-						const text = yield* fs
-							.readFileString(`${run.repo}/node_modules/${pkg}/package.json`)
-							.pipe(Effect.mapError((e) => DevtoolFailure.make({ detail: e.message })))
-						const manifest = yield* jsonOf(text, `${pkg}'s package.json`)
-						const installed = stringMember(manifest, "version")
-						return installed === undefined
-							? yield* fail(`${pkg} has no version in the repository`)
-							: ([pkg, installed] as const)
-					})
-				const external = yield* Effect.forEach(
-					["effect", "pg", "@types/node", "@types/pg", "typescript"],
-					version
-				)
-				const wanted = ["@bjornpagen/grizzle", "@bjornpagen/grizzle-schema"]
-				const missing = Arr.filter(wanted, (w) => !Arr.some(named, ([n]) => n === w))
-				if (Arr.isArrayNonEmpty(missing)) {
-					return yield* fail(`the packs hold no ${Arr.join(missing, ", ")}`)
-				}
-				const dependencies: ReadonlyArray<readonly [string, Json]> = [
-					...Arr.filter(named, ([n]) => Arr.some(wanted, (w) => w === n)),
-					...external
-				]
-				yield* fs
-					.makeDirectory(run.consumer, { recursive: true })
-					.pipe(Effect.mapError((e) => DevtoolFailure.make({ detail: e.message })))
-				const write = (file: string, text: string) =>
-					fs
-						.writeFileString(`${run.consumer}/${file}`, text)
-						.pipe(Effect.mapError((e) => DevtoolFailure.make({ detail: e.message })))
-				const manifest = writeJson(
-					jsonObject([
-						["name", "e2e-consumer"],
-						["private", true],
-						["type", "module"],
-						["dependencies", jsonObject(dependencies)]
-					])
-				)
-				yield* write("package.json", `${manifest}\n`)
-				yield* write("tsconfig.json", `${consumerTsconfig}\n`)
-				yield* write(
-					"pnpm-workspace.yaml",
-					`overrides:\n${Arr.join(
-						Arr.map(named, ([n, f]) => `  "${n}": "${f}"\n`),
-						""
-					)}`
-				)
-				yield* copyInto(`${consumerTemplates}/v1`, run.consumer)
-				yield* succeed(run, "install", inDir(run.consumer), "pnpm", ["install", "--prefer-offline"])
-				return `${named.length} packed packages and ${external.length} registry packages into ${run.consumer}`
-			})
+			body: installConsumer(run, "install", run.shop, [`${consumerTemplates}/v1`])
 		},
 		cli: {
 			needs: ["install"],
 			body: Effect.gen(function* () {
-				const ran = yield* succeed(run, "cli", inDir(run.consumer), grizzle, ["--help"])
+				const ran = yield* succeed(run, "cli", at(run.shop), grizzle, ["--help"])
 				return Str.includes("grizzle generate")(ran.stdout)
 					? "grizzle --help answers its usage"
 					: yield* fail(`grizzle --help printed no usage: ${oneLine(ran.stdout)}`)
@@ -753,7 +827,7 @@ const phasesOf = (run: Run, target: string): Readonly<Record<PhaseName, Phase>> 
 		"compile-refusal": {
 			needs: ["cli"],
 			body: Effect.gen(function* () {
-				const ran = yield* exec(run, "compile-refusal", inDir(run.consumer), grizzle, [
+				const ran = yield* exec(run, "compile-refusal", at(run.shop), grizzle, [
 					"generate",
 					"refused.config.ts"
 				])
@@ -773,17 +847,22 @@ const phasesOf = (run: Run, target: string): Readonly<Record<PhaseName, Phase>> 
 			needs: ["cli"],
 			body: Effect.gen(function* () {
 				state.migrationsV1 = []
-				return yield* generate("generate")
+				return yield* generate("generate", run.shop)
 			})
 		},
 		"generated-pair": {
 			needs: ["generate"],
-			body: generatedPair(run, "generated-pair", ["products", "addProducts", "clerk", "till"])
+			body: generatedPair(run, "generated-pair", run.shop, "shop", [
+				"products",
+				"addProducts",
+				"clerk",
+				"till"
+			])
 		},
 		check: {
 			needs: ["generated-pair"],
 			body: Effect.as(
-				succeed(run, "check", inDir(run.consumer), grizzle, ["check", "grizzle.config.ts"]),
+				succeed(run, "check", at(run.shop), grizzle, ["check", "grizzle.config.ts"]),
 				"grizzle check finds every generated file current"
 			)
 		},
@@ -796,27 +875,16 @@ const phasesOf = (run: Run, target: string): Readonly<Record<PhaseName, Phase>> 
 				return detail
 			})
 		},
-		database: {
-			needs: [],
-			body: Effect.gen(function* () {
-				yield* succeed(run, "database", inDir(run.dir), "dropdb", [
-					"--if-exists",
-					"--force",
-					run.database
-				])
-				yield* succeed(run, "database", inDir(run.dir), "createdb", [run.database])
-				const version = yield* sql(run, "database", "show server_version_num")
-				return Str.startsWith("19")(version)
-					? `fresh database ${run.database} on PostgreSQL ${version}`
-					: yield* fail(`the server is PostgreSQL ${version}, not 19`)
-			})
-		},
-		migrate: { needs: ["migration-written", "database"], body: migrate("migrate") },
+		database: { needs: [], body: freshDatabase(run, "database", run.shop) },
+		migrate: { needs: ["migration-written", "database"], body: migrate("migrate", run.shop) },
 		installed: {
 			needs: ["migrate"],
-			body: Effect.map(tableOf(run, "installed", "Product"), (t) => `Product installed as ${t}`)
+			body: Effect.map(
+				tableOf(run, "installed", run.shop, "Product"),
+				(t) => `Product installed as ${t}`
+			)
 		},
-		typecheck: { needs: ["generated-pair"], body: typecheck("typecheck") },
+		typecheck: { needs: ["generated-pair"], body: typecheck("typecheck", run.shop) },
 		read: {
 			needs: ["typecheck", "installed"],
 			body: Effect.gen(function* () {
@@ -856,7 +924,7 @@ const phasesOf = (run: Run, target: string): Readonly<Record<PhaseName, Phase>> 
 				yield* Effect.forEach(more, (p) =>
 					consumerCommand(run, "populate", ["write", p.sku, p.name])
 				)
-				const table = yield* tableOf(run, "populate", "Product")
+				const table = yield* tableOf(run, "populate", run.shop, "Product")
 				state.populated = yield* rowsOf(run, "populate", table)
 				state.productsBefore = yield* readProducts(run, "populate")
 				const lines = Arr.filter(Str.split("\n")(state.populated), (l) => l !== "")
@@ -870,9 +938,9 @@ const phasesOf = (run: Run, target: string): Readonly<Record<PhaseName, Phase>> 
 		"v2-generate": {
 			needs: ["populate"],
 			body: Effect.gen(function* () {
-				yield* copyInto(`${consumerTemplates}/v2`, run.consumer)
-				yield* generate("v2-generate")
-				return yield* generatedPair(run, "v2-generate", [
+				yield* copyInto(`${consumerTemplates}/v2`, run.shop.dir)
+				yield* generate("v2-generate", run.shop)
+				return yield* generatedPair(run, "v2-generate", run.shop, "shop", [
 					"products",
 					"addProducts",
 					"reviewsOf",
@@ -886,13 +954,13 @@ const phasesOf = (run: Run, target: string): Readonly<Record<PhaseName, Phase>> 
 			needs: ["v2-generate"],
 			body: Effect.flatMap(filesOf(migrations), (after) => newMigrations(state.migrationsV1, after))
 		},
-		"v2-migrate": { needs: ["v2-migration-written"], body: migrate("v2-migrate") },
+		"v2-migrate": { needs: ["v2-migration-written"], body: migrate("v2-migrate", run.shop) },
 		"data-kept": {
 			needs: ["v2-migrate"],
 			body: Effect.gen(function* () {
-				const table = yield* tableOf(run, "data-kept", "Product")
+				const table = yield* tableOf(run, "data-kept", run.shop, "Product")
 				const after = yield* rowsOf(run, "data-kept", table)
-				yield* tableOf(run, "data-kept", "Review")
+				yield* tableOf(run, "data-kept", run.shop, "Review")
 				return after === state.populated
 					? "every Product row is byte-identical after the version 2 migration; Review installed"
 					: yield* fail(
@@ -900,7 +968,7 @@ const phasesOf = (run: Run, target: string): Readonly<Record<PhaseName, Phase>> 
 						)
 			})
 		},
-		"v2-typecheck": { needs: ["v2-generate"], body: typecheck("v2-typecheck") },
+		"v2-typecheck": { needs: ["v2-generate"], body: typecheck("v2-typecheck", run.shop) },
 		"v2-read": {
 			needs: ["v2-typecheck", "data-kept"],
 			body: Effect.gen(function* () {
@@ -944,6 +1012,102 @@ const phasesOf = (run: Run, target: string): Readonly<Record<PhaseName, Phase>> 
 		"v2-write-refused": {
 			needs: ["v2-read-changed"],
 			body: refused("v2-write-refused", "orphan", ["sku-999"], "reviewedProduct")
+		},
+		"blueprint-install": {
+			needs: ["pack"],
+			body: installConsumer(run, "blueprint-install", run.blueprint, [
+				`${consumerTemplates}/blueprint`,
+				`${run.repo}/test/fixtures/consumers/blueprint`
+			])
+		},
+		"blueprint-generate": {
+			needs: ["blueprint-install"],
+			body: generate("blueprint-generate", run.blueprint)
+		},
+		"blueprint-generated-pair": {
+			needs: ["blueprint-generate"],
+			body: generatedPair(run, "blueprint-generated-pair", run.blueprint, "standards", [
+				"currentRelease",
+				"loadRelease",
+				"cutOver",
+				"builder",
+				"releaseAdmin",
+				"blueprint_app",
+				"standards_admin"
+			])
+		},
+		"blueprint-migration-written": {
+			needs: ["blueprint-generate"],
+			body: Effect.flatMap(filesOf(`${run.blueprint.dir}/migrations`), (after) =>
+				newMigrations([], after)
+			)
+		},
+		"blueprint-database": {
+			needs: [],
+			body: freshDatabase(run, "blueprint-database", run.blueprint)
+		},
+		"blueprint-migrate": {
+			needs: ["blueprint-migration-written", "blueprint-database"],
+			body: migrate("blueprint-migrate", run.blueprint)
+		},
+		"blueprint-typecheck": {
+			needs: ["blueprint-generated-pair"],
+			body: typecheck("blueprint-typecheck", run.blueprint)
+		},
+		"blueprint-populate": {
+			needs: ["blueprint-typecheck", "blueprint-migrate"],
+			body: Effect.gen(function* () {
+				const blueprint = (args: ReadonlyArray<string>) =>
+					succeed(run, "blueprint-populate", at(run.blueprint), "node", ["main.ts", ...args])
+				yield* blueprint(["load", release])
+				const loaded = yield* tableOf(run, "blueprint-populate", run.blueprint, "ReleaseLoaded")
+				yield* sql(
+					run,
+					"blueprint-populate",
+					run.blueprint,
+					`insert into ${loaded} (graph, at, release) values ('learningCommons', now(), '${release}')`
+				)
+				yield* blueprint(["cutOver", release])
+				const activation = yield* tableOf(
+					run,
+					"blueprint-populate",
+					run.blueprint,
+					"ReleaseActivation"
+				)
+				const rows = yield* sql(
+					run,
+					"blueprint-populate",
+					run.blueprint,
+					`select count(*) from ${activation} a join ${loaded} l on a.loaded = l.at and a.release = l.release`
+				)
+				return rows === "1"
+					? `loadRelease ${release} as releaseAdmin, ReleaseLoaded by the bootstrap superuser (the schema declares no program writing it), cutOver ${release}: one activation of the load's at`
+					: yield* fail(`${rows} activations name the load's at, not one`)
+			})
+		},
+		"blueprint-read": {
+			needs: ["blueprint-populate"],
+			body: Effect.gen(function* () {
+				const ran = yield* succeed(run, "blueprint-read", at(run.blueprint), "node", [
+					"main.ts",
+					"current"
+				])
+				const answer = yield* answerOf(ran, "current")
+				const rows = yield* arrayOf(answer, "currentRelease's rows", (row) => {
+					const at = stringMember(row, "at")
+					const named = stringMember(row, "release")
+					return at === undefined || named === undefined ? undefined : { at, release: named }
+				})
+				const [only, ...rest] = rows
+				return only !== undefined && !Arr.isArrayNonEmpty(rest) && only.release === release
+					? `currentRelease as builder (sub user_x, attested role editor) answers exactly ${release} at ${only.at}`
+					: yield* fail(
+							`currentRelease answered ${rows.length} rows (${Arr.join(
+								Arr.map(rows, (r) => `${r.release} at ${r.at}`),
+								"; "
+							)}), not exactly ${release}`
+						)
+			})
 		}
 	}
 }
@@ -979,9 +1143,12 @@ const main = Effect.gen(function* () {
 		repo,
 		dir,
 		packs: `${dir}/packs`,
-		consumer: `${dir}/consumer`,
+		shop: { dir: `${dir}/consumer`, database: `grizzle_e2e_${path.basename(dir)}` },
+		blueprint: {
+			dir: `${dir}/consumer-blueprint`,
+			database: `grizzle_e2e_blueprint_${path.basename(dir)}`
+		},
 		logs: `${dir}/logs`,
-		database: `grizzle_e2e_${path.basename(dir)}`,
 		socket: `${runtime}/postgresql`,
 		superuser: yield* Config.String("USER"),
 		path: yield* Config.String("PATH"),
