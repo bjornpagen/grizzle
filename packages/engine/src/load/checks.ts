@@ -89,6 +89,7 @@ import {
 } from "#compiler/physical/ddl/rules.ts"
 import type { SealedUnit, UnitMember } from "#compiler/schema/own.ts"
 import {
+	type ColumnDef,
 	type CreateDomain,
 	type CreateRowType,
 	type CreateTable,
@@ -757,6 +758,8 @@ const stageCheck = (
 /** The installed table of each relation and the types of the installation, as the checks over stages read them. */
 interface Installed {
 	readonly tables: ReadonlyMap<NameKey, CreateTable>
+	/** A table's columns, created with it or added after (a law's column, a generated predecessor among them). */
+	readonly columns: (table: ObjectName) => ReadonlyArray<ColumnDef>
 	/** The declared type of a table's column, created with it or added after (a law's column); none of no column. */
 	readonly columnType: (table: ObjectName, column: string) => TypeRef | undefined
 	readonly constraints: (table: ObjectName) => ReadonlyArray<TableConstraint>
@@ -798,13 +801,14 @@ const installedOf = (b: LoadSource): Installed => {
 		),
 		(a) => a.table
 	)
+	const columns = (table: ObjectName): ReadonlyArray<ColumnDef> => [
+		...(tables.get(nameKey(table))?.columns ?? []),
+		...(addedColumns.get(nameKey(table)) ?? []).map((a) => a.column)
+	]
 	return {
 		tables,
-		columnType: (table, column) =>
-			[
-				...(tables.get(nameKey(table))?.columns ?? []),
-				...(addedColumns.get(nameKey(table)) ?? []).map((a) => a.column)
-			].find((c) => c.name === column)?.type,
+		columns,
+		columnType: (table, column) => columns(table).find((c) => c.name === column)?.type,
 		constraints: (table) => [
 			...(tables.get(nameKey(table))?.secondary ?? []),
 			...(added.get(nameKey(table)) ?? []).map((a) => a.constraint)
@@ -981,6 +985,9 @@ const stagedColumnOf = (b: LoadSource, relation: string, of: StageField): string
 interface Staged {
 	readonly value: (column: string) => Expr | undefined
 	readonly over: (e: Expr) => Expr | undefined
+	/** A column's value, a partial generation's guarded by its guard (`Guarded`); none where `value` is none and no
+	 * guard makes it one. */
+	readonly guarded: (column: string) => Guarded | undefined
 }
 
 const stagedColumns = (
@@ -1009,33 +1016,82 @@ const stagedColumns = (
 				: []
 		)
 	])
-	const value = (column: string): Expr | undefined => {
-		const held = staged.get(column)
-		if (held !== undefined) {
-			return held
+	return generatedOver(installed.columns(table.table), (column) => staged.get(column))
+}
+
+/**
+ * A column's value over a row: `expr` where every one of `when` holds, NULL elsewhere (a partial generation's, `CASE
+ * WHEN <when> THEN <expr> END`, generated over generated in turn); `when` empty of a value that is never NULL.
+ */
+interface Guarded {
+	readonly when: ReadonlyArray<Expr>
+	readonly expr: Expr
+}
+
+/**
+ * The values of a table's columns `columns` over the values `held` gives: a held column's, and a generated column's
+ * generation over them, generated over generated in turn, as PostgreSQL computes it at the row's insert, a partial
+ * one's guarded by its generation's guard (`Guarded`); none of a column neither held nor generated over held ones. The
+ * one reading of a generated column a load makes of a row it has not inserted: a stage's (`stagedColumns`, its values
+ * never NULL, so a guarded one is none of them) or an insert's admitted row (`loadAdmits`), whose insert writes no
+ * generated column, so a check reading one reads its generation.
+ */
+const generatedOver = (
+	columns: ReadonlyArray<ColumnDef>,
+	held: (column: string) => Expr | undefined
+): Staged => {
+	const guarded = (column: string): Guarded | undefined => {
+		const own = held(column)
+		if (own !== undefined) {
+			return { when: [], expr: own }
 		}
-		const def = table.columns.find((c) => c.name === column)
-		return def?.generated.kind === "stored" ? over(def.generated.expr) : undefined
+		const generation = columns.find((c) => c.name === column)?.generated
+		switch (generation?.kind) {
+			case undefined:
+			case "plain":
+				return undefined
+			case "stored":
+				return read(generation.expr)
+			case "partial": {
+				const when = read(generation.when)
+				const expr = read(generation.expr)
+				return when === undefined || expr === undefined
+					? undefined
+					: { when: [...when.when, when.expr, ...expr.when], expr: expr.expr }
+			}
+		}
 	}
-	const over = (e: Expr): Expr | undefined => {
+	/** `e`, an expression over the table's own columns, over their values, guarded by each guarded one's guard. */
+	const read = (e: Expr): Guarded | undefined => {
 		const unheld: Array<string> = []
-		const read = new Transform({
+		const when: Array<Expr> = []
+		const expr = new Transform({
 			...identityHooks,
 			expr: (x) => {
 				if (x.kind !== "column" || x.table !== undefined) {
 					return x
 				}
-				const v = value(x.column)
+				const v = guarded(x.column)
 				if (v === undefined) {
 					unheld.push(x.column)
 					return x
 				}
-				return v
+				for (const w of v.when) {
+					when.push(w)
+				}
+				return v.expr
 			}
 		}).expr(e)
-		return unheld.length === 0 ? read : undefined
+		return unheld.length === 0 ? { when, expr } : undefined
 	}
-	return { value, over }
+	/** A value never NULL: none of a guarded one. */
+	const total = (v: Guarded | undefined): Expr | undefined =>
+		v?.when.length === 0 ? v.expr : undefined
+	return {
+		guarded,
+		value: (column) => total(guarded(column)),
+		over: (e) => total(read(e))
+	}
 }
 
 /**
@@ -1391,17 +1447,25 @@ const standsChecks = (
 			}
 			const unheld: Array<string> = []
 			a.admits((c) => {
-				const v = staged.value(c)
+				const v = staged.guarded(c)
 				if (v === undefined) {
 					unheld.push(c)
-					return lit.bool(true)
+					return { when: [], expr: lit.bool(true) }
 				}
 				return v
 			})
 			return unheld.length === 0
 				? [
 						{
-							when: () => not(a.admits(value)),
+							when: () =>
+								not(
+									a.admits((c) =>
+										defined(
+											staged.guarded(c),
+											`the column ${c} of ${relation}, which a stage of its rows holds`
+										)
+									)
+								),
 							state: sqlstates.foreignKeyViolation,
 							owner: table.name,
 							constraint: a.constraint
@@ -1789,16 +1853,21 @@ const admissionsOf = (
 					{
 						kind: "holds",
 						constraint: c.name,
-						admits: (column: (name: string) => Expr) =>
-							visibleTarget(
+						admits: (column: (name: string) => Guarded) => {
+							const values = c.columns.map((k) => column(k.column))
+							const stands = visibleTarget(
 								statement,
 								c.references,
 								`the reference ${c.name} of ${relation}`,
-								c.columns.map((k, i) => ({
+								values.map((v, i) => ({
 									target: defined(c.referencedColumns[i], "a referenced column").column,
-									value: column(k.column)
+									value: v.expr
 								}))
 							)
+							/** MATCH SIMPLE: a row one of whose referencing columns is NULL, its guard failing, holds. */
+							const [g0, ...gs] = values.flatMap((v) => v.when)
+							return g0 === undefined ? stands : or([not(and([g0, ...gs])), stands])
+						}
 					}
 				]
 			: []
@@ -1853,7 +1922,7 @@ const admissionsOf = (
  * the row (`holds`), or a sealed unit's keys another transaction founded (`unfounded`, load/stage.ts LoadAdmission).
  */
 type Admitting = { readonly constraint: string } & (
-	| { readonly kind: "holds"; readonly admits: (column: (name: string) => Expr) => Expr }
+	| { readonly kind: "holds"; readonly admits: (column: (name: string) => Guarded) => Expr }
 	| {
 			readonly kind: "unfounded"
 			readonly key: NonEmptyReadonlyArray<string>
@@ -1875,13 +1944,29 @@ export const loadAdmits =
 		inserted: ReadonlyArray<Pick<LoadInsert, "relation" | "added">>,
 		relation: string
 	) =>
-	(column: (name: string) => Expr, statement: StatementInserts): ReadonlyArray<LoadAdmission> =>
-		admissionsOf(b, installedOf(b), twinsOf(inserted), relation, statement).map(
+	(column: (name: string) => Expr, statement: StatementInserts): ReadonlyArray<LoadAdmission> => {
+		const installed = installedOf(b)
+		const columns = installed.columns(b.names.relation(relation))
+		/** The admitted row's columns: a written one's value, a generated one's generation over them. */
+		const generated = generatedOver(columns, (name) =>
+			isGenerated(columns, name) ? undefined : column(name)
+		)
+		const row = (name: string): Guarded =>
+			defined(
+				generated.guarded(name),
+				`column ${name} of ${relation}, generated over the columns its insert writes`
+			)
+		return admissionsOf(b, installed, twinsOf(inserted), relation, statement).map(
 			(a): LoadAdmission =>
 				a.kind === "holds"
-					? { kind: "holds", expr: a.admits(column) }
+					? { kind: "holds", expr: a.admits(row) }
 					: { kind: "unfounded", key: a.key, founded: a.founded }
 		)
+	}
+
+/** Whether the column `name` of `columns` is a generated column, total or partial, which no insert writes. */
+const isGenerated = (columns: ReadonlyArray<ColumnDef>, name: string): boolean =>
+	columns.some((c) => c.name === name && c.generated.kind !== "plain")
 
 /**
  * Whether the row a reference names (`on`, each referenced column of `table` beside the referring row's value) stands
