@@ -179,7 +179,13 @@ export interface Checked {
 	readonly int8: (value: bigint, path: ReadonlyArray<string>) => bigint
 	readonly float4: (value: number, path: ReadonlyArray<string>) => number
 	readonly float8: (value: number, path: ReadonlyArray<string>) => number
-	readonly numeric: (value: string, path: ReadonlyArray<string>) => string
+	readonly numeric: (
+		value: string,
+		precision: number,
+		scale: number,
+		path: ReadonlyArray<string>
+	) => string
+	readonly numericAny: (value: string, path: ReadonlyArray<string>) => string
 	readonly bool: (value: boolean, path: ReadonlyArray<string>) => boolean
 	readonly date: (value: number, path: ReadonlyArray<string>) => number
 	readonly timestamp: (value: bigint, path: ReadonlyArray<string>) => bigint
@@ -197,6 +203,50 @@ const integerIn =
 	(low: number, high: number, what: string) =>
 	(value: number, path: ReadonlyArray<string>): number =>
 		Number.isInteger(value) && value >= low && value <= high ? value : refuse(path, what)
+
+/** `digits` past its leading zeros. */
+const withoutLeadingZeros = (digits: string): string => {
+	let first = 0
+	while (first < digits.length && digits[first] === "0") {
+		first++
+	}
+	return Str.slice(first)(digits)
+}
+
+/**
+ * Whether a finite decimal fits numeric(p,s) exactly, as PostgreSQL 19 stores it without rounding: its value is an
+ * integer N times 10^-s with N of at most p digits. Under s >= 0 the text holds at most s fraction digits (trailing zeros
+ * count: a value is refused, never rounded to fit); under s < 0 it holds none and its integer part ends in -s zeros.
+ */
+const fitsNumeric = (value: string, precision: number, scale: number): boolean => {
+	const unsigned = Str.startsWith("-")(value) ? Str.slice(1)(value) : value
+	const [whole, fraction] = Option.match(Str.indexOf(".")(unsigned), {
+		onNone: () => [unsigned, ""],
+		onSome: (point) => [Str.slice(0, point)(unsigned), Str.slice(point + 1)(unsigned)]
+	})
+	const significant = withoutLeadingZeros(whole + fraction)
+	if (scale >= 0) {
+		return (
+			fraction.length <= scale &&
+			(significant.length === 0 || significant.length + scale - fraction.length <= precision)
+		)
+	}
+	const integer = withoutLeadingZeros(whole)
+	return (
+		fraction.length === 0 &&
+		(integer.length === 0 ||
+			(Str.endsWith(Str.repeat(-scale)("0"))(integer) && integer.length + scale <= precision))
+	)
+}
+
+/** `value` when it is a finite decimal's text, else refused at `path`. */
+const finiteDecimal = (value: string, path: ReadonlyArray<string>): string => {
+	try {
+		return wire.numeric(value)
+	} catch {
+		return refuse(path, "a finite decimal")
+	}
+}
 
 /** The scalar checks under one budget of input bytes: every byte a value binds counts against it. */
 export const checkedWithin = (budget: { spent: number; readonly max: number }): Checked => {
@@ -228,14 +278,11 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 			value < -(2n ** 63n) || value >= 2n ** 63n ? refuse(path, "an int8") : spend(value, 8, path),
 		float4: (value, path) => spend(value, 4, path),
 		float8: (value, path) => spend(value, 8, path),
-		numeric: (value, path) => {
-			try {
-				wire.numeric(value)
-			} catch {
-				refuse(path, "a finite decimal")
-			}
-			return sized(value, path)
-		},
+		numeric: (value, precision, scale, path) =>
+			fitsNumeric(finiteDecimal(value, path), precision, scale)
+				? sized(value, path)
+				: refuse(path, `a numeric(${precision},${scale})`),
+		numericAny: (value, path) => sized(finiteDecimal(value, path), path),
 		bool: (value, path) => spend(value, 1, path),
 		date: (value, path) =>
 			spend(integerIn(-2_147_483_648, 2_147_483_647, "a day count")(value, path), 4, path),
@@ -264,7 +311,13 @@ export interface Check {
 	readonly int8: (value: bigint, path: ReadonlyArray<string>) => string
 	readonly float4: (value: number, path: ReadonlyArray<string>) => string
 	readonly float8: (value: number, path: ReadonlyArray<string>) => string
-	readonly numeric: (value: string, path: ReadonlyArray<string>) => string
+	readonly numeric: (
+		value: string,
+		precision: number,
+		scale: number,
+		path: ReadonlyArray<string>
+	) => string
+	readonly numericAny: (value: string, path: ReadonlyArray<string>) => string
 	readonly bool: (value: boolean, path: ReadonlyArray<string>) => string
 	readonly date: (value: number, path: ReadonlyArray<string>) => string
 	readonly timestamp: (value: bigint, path: ReadonlyArray<string>) => string
@@ -359,6 +412,7 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 		float4: (value, path) => keyPart.float4(v.float4(value, path)),
 		float8: (value, path) => keyPart.float8(v.float8(value, path)),
 		numeric: v.numeric,
+		numericAny: v.numericAny,
 		bool: (value, path) => keyPart.bool(v.bool(value, path)),
 		date: (value, path) => keyPart.date(v.date(value, path)),
 		timestamp: (value, path) => keyPart.timestamp(v.timestamp(value, path)),
@@ -442,7 +496,13 @@ export interface CopyCheck {
 	readonly int8: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
 	readonly float4: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly float8: (value: number, path: ReadonlyArray<string>) => Uint8Array
-	readonly numeric: (value: string, path: ReadonlyArray<string>) => Uint8Array
+	readonly numeric: (
+		value: string,
+		precision: number,
+		scale: number,
+		path: ReadonlyArray<string>
+	) => Uint8Array
+	readonly numericAny: (value: string, path: ReadonlyArray<string>) => Uint8Array
 	readonly bool: (value: boolean, path: ReadonlyArray<string>) => Uint8Array
 	readonly date: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly timestamp: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
@@ -461,7 +521,9 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 		int8: (value, path) => wire.writeInt8(v.int8(value, path)),
 		float4: (value, path) => wire.writeFloat4(v.float4(value, path)),
 		float8: (value, path) => wire.writeFloat8(v.float8(value, path)),
-		numeric: (value, path) => wire.writeNumeric(v.numeric(value, path)),
+		numeric: (value, precision, scale, path) =>
+			wire.writeNumeric(v.numeric(value, precision, scale, path)),
+		numericAny: (value, path) => wire.writeNumeric(v.numericAny(value, path)),
 		bool: (value, path) => wire.writeBool(v.bool(value, path)),
 		date: (value, path) => wire.writeDate(v.date(value, path)),
 		timestamp: (value, path) => wire.writeTimestamp(v.timestamp(value, path)),

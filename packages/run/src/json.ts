@@ -35,7 +35,8 @@ export interface JsonCheck {
 	readonly int8: (json: Json, path: Path) => bigint
 	readonly float4: (json: Json, path: Path) => number
 	readonly float8: (json: Json, path: Path) => number
-	readonly numeric: (json: Json, path: Path) => string
+	readonly numeric: (json: Json, precision: number, scale: number, path: Path) => string
+	readonly numericAny: (json: Json, path: Path) => string
 	readonly bool: (json: Json, path: Path) => boolean
 	readonly date: (json: Json, path: Path) => number
 	readonly timestamp: (json: Json, path: Path) => bigint
@@ -108,7 +109,9 @@ const readerOf = (v: Checked): JsonCheck => {
 		},
 		float4: (json, path) => v.float4(Number(numberText(json, path)), path),
 		float8: (json, path) => v.float8(Number(numberText(json, path)), path),
-		numeric: (json, path) => v.numeric(numberText(json, path), path),
+		numeric: (json, precision, scale, path) =>
+			v.numeric(numberText(json, path), precision, scale, path),
+		numericAny: (json, path) => v.numericAny(numberText(json, path), path),
 		bool: (json, path) =>
 			v.bool(typeof json === "boolean" ? json : refuse(path, "a boolean"), path),
 		date: (json, path) => {
