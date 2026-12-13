@@ -281,6 +281,16 @@ const allowances: ReadonlyArray<Allowance> = [
 	},
 	{ file: "test/unit/oracle/compare.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/journal.test.ts", phrase: "drawn", why: drawnCase },
+	{
+		file: "packages/oracle/src/matrix/den.ts",
+		phrase: "fragment",
+		why: "a requirement's caller cites den's own file at the revision traced (den@5ca065c:packages/den/src/lower/fragment.ts)"
+	},
+	{
+		file: "packages/oracle/src/matrix/den.ts",
+		phrase: "step",
+		why: "a requirement's caller cites den's own declaration at the revision traced (den@5ca065c print.ts spawnedStepsOf)"
+	},
 	{ file: "packages/oracle/src/import/desc.ts", phrase: "attachment", why: v1Desc },
 	{ file: "packages/oracle/src/import/desc.ts", phrase: "borrow", why: v1Desc },
 	{ file: "packages/oracle/src/import/desc.ts", phrase: "closed relation", why: v1Desc },
