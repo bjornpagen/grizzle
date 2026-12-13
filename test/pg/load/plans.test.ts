@@ -264,7 +264,16 @@ export const aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow = property
 			kind: "specification",
 			name: "EXPLAIN (GENERIC_PLAN, FORMAT JSON) of a drawn schema's load file's statements over its session tables"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow:3.0:1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a drawn G1R13(a, pred(b), c) contained in G1R12(a, b, c), G1R12 inserted by the same statement (D's wave 1 on 9ab71d82): its admit read the insert's CTE by a correlated EXISTS under an OR, a SubPlan scanning it once a staged row, and its store probe compared b in numeric, keyed on (a, c) alone; load/checks.ts visibleTarget now reads the statement's inserted keys as one set built once (load/visible.ts keySet) and generatedOver casts a generation to its column's type",
+				since: "2026-12-13"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/load/compile.ts",
