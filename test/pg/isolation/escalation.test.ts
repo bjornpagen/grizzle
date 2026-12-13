@@ -92,40 +92,42 @@ export const aCallHoldsAtMostItsBudgetOfTheLockTableEscalatingTheFewestKindsLarg
 		kills: [
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
-				original: "\t\t\t\tcondition: among(kindAt, v(vars.owned.name)),\n",
-				replacement: "\t\t\t\tcondition: lit.bool(false),\n",
+				original: "\t\t[not(col(q.decided, c.owned)), not(col(q.decided, c.escalated))]\n",
+				replacement: "\t\t[not(col(q.decided, c.escalated))]\n",
 				why: "A later borrow takes the keys of a kind its transaction escalated: a judge at COMMIT holds a lock table entry for each key its flight's kind lock covered already, and may escalate its other kinds for the room they take."
 			},
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
-				original: "\tnot(among(kindJ, v(vars.shared.name))),\n",
-				replacement: "",
+				original:
+					"\t\t\t\t\t\t\ttarget(or([among(kindRef, sharedSoFar), among(kindRef, ownedSoFar)])),\n",
+				replacement: "\t\t\t\t\t\t\ttarget(among(kindRef, ownedSoFar)),\n",
 				why: "A later borrow escalates a kind its flight took shared: two transactions holding it shared each wait for the other's shared lock to take it exclusive, a deadlock the lock order never forbids."
 			},
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
-				original: "\t\t\t\t\t...lock(kindLockKey(kindAt, schema), lit.bool(false)),\n",
-				replacement: "",
+				original: "\t\t[cteRefAs(q.decided, q.decided)],\n\t\t[]\n\t)\n",
+				replacement:
+					"\t\t[cteRefAs(q.decided, q.decided)],\n\t\t[or([col(q.decided, c.owned), col(q.decided, c.escalated)])]\n\t)\n",
 				why: "A call takes its keys with no lock of their kind: a call that escalates the kind runs beside a call writing one of its keys, its exclusive lock covering keys another call holds."
 			},
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
-				original: "\t\telse: [\n\t\t\t...lock(kindLockKey(kindAt, schema), lit.bool(true)),\n",
-				replacement: "\t\telse: [\n\t\t\t...lock(kindLockKey(kindAt, schema), lit.bool(false)),\n",
+				original: "\t\t\ttarget(or([col(q.decided, c.owned), col(q.decided, c.escalated)])),\n",
+				replacement: "\t\t\ttarget(col(q.decided, c.owned)),\n",
 				why: "A call past its budget takes its kind's lock shared in place of its keys: a small writer of one of them takes the kind's lock shared too and writes beside it."
 			},
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
-				original: "\t\twhen(v(vars.takesKeys.name), lock([idAt], exclusiveAt), [])",
-				replacement: "\t\twhen(lit.bool(true), lock([idAt], exclusiveAt), [])",
-				why: "A call takes every key of a kind past its budget beside its kind's lock: a bulk call holds a lock for each of its thousands of keys, and two of them exhaust the server's lock table (53200)."
+				original: "\t\t[not(col(q.decided, c.owned)), not(col(q.decided, c.escalated))]\n",
+				replacement: "\t\t[not(col(q.decided, c.owned))]\n",
+				why: "A call takes every key of an escalated kind beside its kind's lock: a bulk call holds a lock for each of its thousands of keys, and two of them exhaust the server's lock table (53200)."
 			},
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
 				original:
-					'\t\t\t\trecord(borrowedSettings.held, binary("+", v(vars.held.name), v(vars.took.name))),',
-				replacement: "\t\t\t\trecord(borrowedSettings.held, v(vars.held.name)),",
-				why: "A borrow records no locks held: the transaction's next borrow, its judge's, sizes its budget as though the flight held none, and the two pass max_locks_per_transaction together."
+					'\t\t\ttarget(recorded(borrowedSettings.held, binary("+", heldSoFar, col(q.borrow, c.count)))),\n',
+				replacement: "\t\t\ttarget(recorded(borrowedSettings.held, heldSoFar)),\n",
+				why: "A borrow records no locks held: the transaction's next borrow, its judge's, sizes its room as though the flight held none, and the two pass max_locks_per_transaction together."
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/locks.ts",
@@ -137,16 +139,18 @@ export const aCallHoldsAtMostItsBudgetOfTheLockTableEscalatingTheFewestKindsLarg
 			},
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
-				original: '\t\t\t\t\t\t\tand([openJ, binary(">", countJ, v(vars.bestKeys.name))]),\n',
-				replacement: "\t\t\t\t\t\t\tand([openJ, eq(v(vars.best.name), int(0))]),\n",
-				why: "The fill escalates the first open kind in the order, not the one of the most keys: a call whose second kind holds most of its keys escalates the first, a smaller one, and then the second too, two kinds exclusive where one would fit the rest."
+				original:
+					"\t\tover: windowOf([open], [asc(col(q.kinds, c.keys)), desc(col(q.kinds, c.first))])\n",
+				replacement:
+					"\t\tover: windowOf([open], [desc(col(q.kinds, c.keys)), desc(col(q.kinds, c.first))])\n",
+				why: "The fill keeps the largest kinds and escalates the smallest: a call whose second kind holds most of its keys escalates the first, a smaller one, and then the second too, two kinds exclusive where one would fit the rest."
 			},
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
 				original:
-					'\t\t\telse: [assign(vars.need, binary("+", binary("+", v(vars.need.name), countJ), int(1)))]\n',
-				replacement: '\t\t\telse: [assign(vars.need, binary("+", v(vars.need.name), countJ))]\n',
-				why: "The fill counts each kind's keys without its own lock: a call of exactly the room's keys takes them all beside the kinds' locks, past max_locks_per_transaction by one entry a kind."
+					'\t\t\t\t\t\ttarget(and([open, not(le(binary("+", keptUpTo, openKinds), room))]))\n',
+				replacement: "\t\t\t\t\t\ttarget(and([open, not(le(keptUpTo, room))]))\n",
+				why: "The fill counts the kinds' keys without their own locks: a call of exactly the room's keys takes them all beside the kinds' locks, past max_locks_per_transaction by one entry a kind."
 			}
 		]
 	})

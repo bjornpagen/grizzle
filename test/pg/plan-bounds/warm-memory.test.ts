@@ -33,6 +33,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
+import { borrowFunctionDdl } from "#compiler/write/borrow/function.ts"
 import { warmedMemory, widestPlan } from "#test/pg/plan-bounds/warm-memory.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
@@ -65,11 +66,11 @@ const planContexts = [
 /** How many of each of `planContexts` the case's warmed session holds, at the commit that stated it. */
 const held: { readonly [N in (typeof planContexts)[number]]: number } = {
 	CachedExpression: 1,
-	CachedPlan: 223,
-	CachedPlanQuery: 223,
-	CachedPlanSource: 223,
-	"PL/pgSQL function": 26,
-	"SPI Plan": 207
+	CachedPlan: 234,
+	CachedPlanQuery: 234,
+	CachedPlanSource: 234,
+	"PL/pgSQL function": 27,
+	"SPI Plan": 217
 }
 
 const widest: Gen<"widest"> = (source) => source.draw(element(["widest"] as const))
@@ -100,6 +101,19 @@ export const aWarmedSessionHoldsNoMoreThanItsBound = property.exhaust(finite(wid
 				assert.ok(
 					total <= target,
 					`a warmed session holds ${String(total)} bytes, past the target of ${String(target)}: ${shares}`
+				)
+				/** The statements the borrow function's body runs, each one plan a session holds of it, derived from its body. */
+				const [borrowFunction] = borrowFunctionDdl("s")
+				const borrowBody = borrowFunction.body
+				const borrowStatements = "declare" in borrowBody ? borrowBody.body.length : 1
+				const borrowHeld = Arr.reduce(
+					Arr.filter(contexts, (c) => c.name === "borrow statements"),
+					0,
+					(n, c) => n + c.contexts
+				)
+				assert.ok(
+					borrowHeld <= borrowStatements,
+					`a warmed session holds ${String(borrowHeld)} plans of the borrow function, past the ${String(borrowStatements)} statements of its body: a borrow plans its decision as one statement over its kinds, never a plan for each step of it`
 				)
 				assert.deepEqual(
 					measured,

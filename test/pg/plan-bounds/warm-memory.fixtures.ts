@@ -1,11 +1,12 @@
-/**
- * What warm-memory.test.ts reads: the memory one session of a case's login holds once each of its calls ran on it once
- * (warmedMemory), at the case planned-queries.fixtures.ts's box holds widest (widestPlan).
- */
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, type Scope } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+/**
+ * What warm-memory.test.ts reads: the memory one session of a case's login holds once each of its calls ran on it once
+ * (warmedMemory), at the case planned-queries.fixtures.ts's box holds widest (widestPlan).
+ */
+import { borrowedSettings } from "#compiler/runtime/write/steps.ts"
 import {
 	builtPlan,
 	callsOf,
@@ -71,6 +72,13 @@ const passingContexts = [
  * by name, every one outside the subtrees `passingContexts` roots: the plans, the compiled PL/pgSQL bodies and the
  * catalog caches the session keeps for its life, the probe's own body and plan among them, the same at every case.
  */
+/**
+ * The row the probe adds beside its contexts by name: the statements of the installed borrow function a warmed session
+ * holds planned, each a CachedPlanSource whose text is the borrow's own (its walk of the ids and its record of the
+ * locks it took, borrowedSettings `held`).
+ */
+export const borrowStatementsName = "'borrow statements'"
+
 export const warmedMemory = (
 	s: PlanSketch
 ): Effect.Effect<ReadonlyArray<HeldMemory>, CompileError | SqlError, Substrate | Scope.Scope> =>
@@ -101,7 +109,7 @@ export const warmedMemory = (
 			`CREATE FUNCTION public.warm_memory_probe() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$ BEGIN INSERT INTO public.warm_memory SELECT c.name, count(*), sum(c.total_bytes), sum(c.used_bytes) FROM (WITH m AS MATERIALIZED (SELECT * FROM pg_catalog.pg_backend_memory_contexts) SELECT m.name, m.total_bytes, m.used_bytes FROM m WHERE NOT (m.path && ARRAY(SELECT p.path[p.level] FROM m AS p WHERE p.name = ANY (ARRAY[${Arr.join(
 				Arr.map(passingContexts, (n) => `'${n}'`),
 				", "
-			)}])))) AS c GROUP BY c.name; RETURN NULL; END $$`,
+			)}])))) AS c GROUP BY c.name UNION ALL SELECT ${borrowStatementsName}, count(*), 0, 0 FROM pg_catalog.pg_backend_memory_contexts AS m WHERE m.name = 'CachedPlanSource' AND pg_catalog.strpos(m.ident, 'generate_subscripts') > 0 AND pg_catalog.strpos(m.ident, '${borrowedSettings.held}') > 0; RETURN NULL; END $$`,
 			[]
 		)
 		yield* owner.query(

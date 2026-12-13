@@ -5,7 +5,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { keyPrefix } from "#compiler/core/certificate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { borrowFunctionName } from "#compiler/write/borrow/function.ts"
+import { borrowFunctionDdl, borrowFunctionName } from "#compiler/write/borrow/function.ts"
 import { world } from "#test/pg/isolation/borrows.fixtures.ts"
 import { pgCluster } from "#test/support/env.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
@@ -93,13 +93,17 @@ const okRows = (outcome: ScheduleOutcome, what: string) =>
 		? Effect.succeed(outcome.rows)
 		: Effect.die(new Error(`${what}: ${Formatter.format(outcome)}`))
 
+/** The statements the borrow function's body runs, each once a call: derived from its body, never stated. */
+const bodyStatements = ((body) => ("declare" in body ? body.body.length : 1))(
+	borrowFunctionDdl("s")[0].body
+)
+
 /**
  * Runs `call` on `installed`: a session of the installation's role, connected after the counting settings, calls the
  * borrow function in a transaction, then reads what it holds and what ran in the call, counted from after its BEGIN,
  * whose entry into the role runs statements of its own. Its problems: the advisory locks it holds other than each of
- * the call's kinds' own locks shared and each of its ids at its mode (none at empty arrays), and any statement
- * executed below the top level,
- * which a body of no query never executes.
+ * the call's kinds' own locks shared and each of its ids at its mode (none at empty arrays), and statements executed
+ * below the top level other than its body's own, each once (`bodyStatements`).
  */
 export const runFunctionCall = (
 	installed: Installed,
@@ -162,10 +166,10 @@ export const runFunctionCall = (
 					: [
 							`it holds ${Arr.join(held, ", ") || "nothing"}, where it holds ${Arr.join(expected, ", ") || "nothing"}`
 						]),
-				...(after === before
+				...(Number(after) - Number(before) === bodyStatements
 					? []
 					: [
-							`statements below the top level ran ${Number(after) - Number(before)} times, where a body of simple expressions runs none`
+							`statements below the top level ran ${Number(after) - Number(before)} times, where its body runs its ${String(bodyStatements)} statements once each`
 						])
 			]
 			return problems

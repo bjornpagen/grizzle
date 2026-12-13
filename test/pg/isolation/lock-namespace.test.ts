@@ -71,8 +71,9 @@ export const aBulkCallOfOneInstallationNeverHoldsUpAnotherInstallationOfTheDatab
 			},
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
-				original: "\t\telse: [\n\t\t\t...lock(kindLockKey(kindAt, schema), lit.bool(true)),\n",
-				replacement: "\t\telse: [\n\t\t\t...lock([kindAt], lit.bool(true)),\n",
+				original:
+					"\t\t\t\t\t\t\t\t\t\t\t\tresult: inMode(kindLockKey(id, schema), col(q.ordered, c.mode))\n",
+				replacement: "\t\t\t\t\t\t\t\t\t\t\t\tresult: inMode([id], col(q.ordered, c.mode))\n",
 				why: "A kind's own lock is its class field's id again: every installation of the database numbering the kind alike takes one lock, and a bulk call of one holds up every writer of the other."
 			}
 		]

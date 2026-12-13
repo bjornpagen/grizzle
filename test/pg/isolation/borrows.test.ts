@@ -155,9 +155,9 @@ export const aCallTakesItsLocksOrderedByRankThenIdEachOnceAtTheStrongestModeItBo
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
 				original:
-					'\t\t\t\twhens: [{ when: exclusive, result: call("pg_advisory_xact_lock", key) }],',
+					'\twhens: [{ when: exclusive, result: call("pg_advisory_xact_lock", key) }],',
 				replacement:
-					'\t\t\t\twhens: [{ when: exclusive, result: call("pg_advisory_xact_lock_shared", key) }],',
+					'\twhens: [{ when: exclusive, result: call("pg_advisory_xact_lock_shared", key) }],',
 				why: "The borrow function takes an exclusive borrow's lock shared: two calls that borrow one unit exclusively hold it at once."
 			}
 		]

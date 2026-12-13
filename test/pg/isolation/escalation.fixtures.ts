@@ -92,23 +92,35 @@ const escalatingCount: Gen<number> = weighted([
 ])
 
 export const escalationCases: Gen<EscalationCase> = (s) => {
-	const budget = s.draw(
+	/** A drawn call, or one whose second kind is the larger and alone past the budget beside the first's one key:
+	 * keys 1 and 3 need 1 + 3 + 2 locks, past a budget of 5, and escalating the second leaves 1 + 2. */
+	const secondLarger = s.draw(
 		weighted([
-			[1, element([0, 1, 2, 4] as const)],
-			[3, element([9, 16, 25, 40] as const)]
+			[6, element([false] as const)],
+			[1, element([true] as const)]
 		])
 	)
-	const plainCount = s.draw(element([0, 1, 3] as const))
+	const budget = secondLarger
+		? 5
+		: s.draw(
+				weighted([
+					[1, element([0, 1, 2, 4] as const)],
+					[3, element([9, 16, 25, 40] as const)]
+				])
+			)
+	const plainCount = secondLarger ? 3 : s.draw(element([0, 1, 3] as const))
 	/** The keys either side of the bound bulkKeys states for the drawn budget beside the other kind's keys and lock. */
 	const bound = budget - plainCount - (plainCount > 0 ? 1 : 0) - 1
 	const escalating = s.draw(
 		modesGen(
-			bound >= 1
-				? weighted([
-						[4, escalatingCount],
-						[2, element([bound, bound + 1] as const)]
-					])
-				: escalatingCount
+			secondLarger
+				? element([1] as const)
+				: bound >= 1
+					? weighted([
+							[4, escalatingCount],
+							[2, element([bound, bound + 1] as const)]
+						])
+					: escalatingCount
 		)
 	)
 	const plain = s.draw(
