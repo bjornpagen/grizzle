@@ -32,7 +32,6 @@ import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { messageMaxBytes } from "#compiler/core/wire.ts"
 import { forEachAggregateCall } from "#compiler/sql/aggregates.ts"
 import {
-	isOwnerSetting,
 	type AlterDomainAction,
 	type AlterRoleAction,
 	type AlterTableAction,
@@ -766,7 +765,7 @@ export const printStartupOptions = (settings: NonEmptyReadonlyArray<StartupSetti
 	settings
 		.map(
 			(s) =>
-				`-c ${optionArgument(`${s.parameter}=${isOwnerSetting(s) ? s.value : storedSettingValue(s)}`)}`
+				`-c ${optionArgument(`${s.parameter}=${s.parameter === "row_security" ? s.value : storedSettingValue(s)}`)}`
 		)
 		.join(" ")
 
@@ -2260,6 +2259,14 @@ export const printCut = (
 	arms: arms.map((core) => cutAt(markedText((out) => coreClauses(out, core, "SELECT", "named"))))
 })
 
+/**
+ * The access method every CREATE TABLE grizzle prints states, whatever default the database, a role or a session
+ * states: heap. A stored relation's deleter (physical/ddl/tid-delete.ts) deletes WHERE CURRENT OF its cursor, which
+ * assumes a heap table, and no table grizzle creates is of another method. Every table grizzle creates is
+ * unpartitioned: no CREATE TABLE it builds holds a partition clause (sql/ast.ts CreateTable, CreateStoredTable).
+ */
+const heapAccess = "USING heap"
+
 /** The word CREATE TABLE prints a table's persistence by (sql/ast.ts TablePersistence), none for a logged table. */
 const persistenceWords: { readonly [P in TablePersistence]: string } = {
 	logged: "",
@@ -2783,7 +2790,7 @@ const ownCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<Command
 					(out) => writeCommand(out, statement.fence),
 					(out) =>
 						out.line(
-							`CREATE TEMP TABLE IF NOT EXISTS ${stageTable(statement.copy)} (${printStageColumns(statement.copy)}) ON COMMIT DELETE ROWS`
+							`CREATE TEMP TABLE IF NOT EXISTS ${stageTable(statement.copy)} (${printStageColumns(statement.copy)}) ${heapAccess} ON COMMIT DELETE ROWS`
 						),
 					(out) => out.line(`GRANT INSERT, SELECT ON ${stageTable(statement.copy)} TO PUBLIC`)
 				]
@@ -2791,7 +2798,7 @@ const ownCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<Command
 				? [
 						(out) =>
 							out.line(
-								`CREATE TEMP TABLE IF NOT EXISTS ${addedTable(statement.added)} (${printAddedColumns(statement.added)}) ON COMMIT DELETE ROWS`
+								`CREATE TEMP TABLE IF NOT EXISTS ${addedTable(statement.added)} (${printAddedColumns(statement.added)}) ${heapAccess} ON COMMIT DELETE ROWS`
 							),
 						(out) => out.line(`GRANT INSERT, SELECT ON ${addedTable(statement.added)} TO PUBLIC`)
 					]
@@ -3011,7 +3018,9 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 		case "assign":
 			return out.line(`${quoteIdent(statement.target)} := ${exprText(statement.value)};`)
 		case "deleteEach":
-			out.line(`FOR ${quoteIdent(deleteEachRow(statement))} IN ${quoteIdent(statement.cursor)} LOOP`)
+			out.line(
+				`FOR ${quoteIdent(deleteEachRow(statement))} IN ${quoteIdent(statement.cursor)} LOOP`
+			)
 			out
 				.nested()
 				.line(
@@ -3079,7 +3088,9 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 const plStatements = (out: Lines, statements: ReadonlyArray<PlStatement>): void => {
 	for (const statement of statements) {
 		if (statement.kind === "deleteEach") {
-			defect("a deleteEach nested in a PL/pgSQL statement's body, where its block declares no cursor of it")
+			defect(
+				"a deleteEach nested in a PL/pgSQL statement's body, where its block declares no cursor of it"
+			)
 		}
 		plStatement(out, statement)
 	}
@@ -3660,7 +3671,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 				...statement.columns.map(printColumnDef),
 				...tableConstraints(statement).map(printConstraint)
 			])
-			return out.line(")")
+			return out.line(`) ${heapAccess}`)
 		case "alterTable": {
 			const head = `ALTER TABLE ${printObjectName(statement.table)}`
 			if (statement.actions.length === 1) {
@@ -3729,7 +3740,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		case "storedTableShape":
 			out.line(`CREATE TABLE ${printObjectName(statement.name)} (`)
 			listed(out.nested(), statement.columns.map(storedColumnText))
-			return out.line(")")
+			return out.line(`) ${heapAccess}`)
 		case "createView":
 			out.line(
 				`CREATE VIEW ${printObjectName(statement.name)} (${printIdentList(statement.columns)})${statement.barrier ? " WITH (security_barrier)" : ""} AS`
@@ -3826,7 +3837,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		}
 		case "createJudgeMarker":
 			return out.line(
-				`CREATE UNLOGGED TABLE ${printObjectName(statement.table)} (${quoteIdent(judgeMarkerColumn)} pg_catalog.uuid NOT NULL) WITH (vacuum_truncate = false)`
+				`CREATE UNLOGGED TABLE ${printObjectName(statement.table)} (${quoteIdent(judgeMarkerColumn)} pg_catalog.uuid NOT NULL) ${heapAccess} WITH (vacuum_truncate = false)`
 			)
 		case "createTransitionTrigger": {
 			out.line(`CREATE TRIGGER ${quoteIdent(statement.name)}`)
@@ -3861,7 +3872,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		case "createSecret": {
 			const draw = `${inCatalog("uuid_send")}(${inCatalog("gen_random_uuid")}())`
 			return out.line(
-				`CREATE TABLE ${printObjectName(statement.table)} (${quoteIdent(secretColumn)}) AS SELECT ${inCatalog("sha256")}(${draw} || ${draw})`
+				`CREATE TABLE ${printObjectName(statement.table)} (${quoteIdent(secretColumn)}) ${heapAccess} AS SELECT ${inCatalog("sha256")}(${draw} || ${draw})`
 			)
 		}
 		case "guardBracket":
@@ -4372,7 +4383,7 @@ const writeCatalogStatement = (out: Lines, statement: OneCommandCatalogStatement
 			return out.line(`DROP DATABASE ${quoteIdent(statement.name)}`)
 		case "createSignInCarrier":
 			return out.line(
-				`CREATE TABLE ${printObjectName(signInCarrier)} (${signInColumns.map((c) => `${quoteIdent(c)} "pg_catalog"."text"`).join(", ")}) ON COMMIT DROP`
+				`CREATE TABLE ${printObjectName(signInCarrier)} (${signInColumns.map((c) => `${quoteIdent(c)} "pg_catalog"."text"`).join(", ")}) ${heapAccess} ON COMMIT DROP`
 			)
 		case "copySignIns":
 			return out.line(

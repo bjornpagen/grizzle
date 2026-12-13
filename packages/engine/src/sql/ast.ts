@@ -3057,18 +3057,14 @@ export type SlaSetting = {
 export type RoleSetting = TextSetting | SlaSetting | { readonly parameter: "search_path" }
 
 /**
- * A setting an owner's session alone starts under, which no snapshot's record holds (physical/ddl/startup.ts
- * ownerStartupOptions): row security off, and heap as the access method of every table it creates. It stays out of
- * RoleSetting, which the record's role statements are of, so stating it changes no record's shape
- * (core/format-version.ts recordShapes).
+ * A setting an owner's session alone starts under, which no snapshot's record holds: row security off
+ * (physical/ddl/startup.ts ownerStartupOptions). It stays out of RoleSetting, which the record's role statements are of,
+ * so stating it changes no record's shape (core/format-version.ts recordShapes).
  */
-export type OwnerSetting =
-	| { readonly parameter: "row_security"; readonly value: "off" }
-	| { readonly parameter: "default_table_access_method"; readonly value: "heap" }
-
-/** Whether a startup setting is an owner's (OwnerSetting), printed as it is rather than as a stored login default. */
-export const isOwnerSetting = (setting: StartupSetting): setting is OwnerSetting =>
-	setting.parameter === "row_security" || setting.parameter === "default_table_access_method"
+export interface OwnerSetting {
+	readonly parameter: "row_security"
+	readonly value: "off"
+}
 
 /**
  * A setting a session's startup packet states (sql/print.ts printStartupOptions): a fixed login default, or an

@@ -59,8 +59,8 @@ export const aMigrationStopsAtAForcedTablesReadAndReadsAnUnforcedOneWhole = prop
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/startup.ts",
-				original: "\treadCommittedDefault,\n\trowSecurityOff,\n\theapTables\n] as const",
-				replacement: "\treadCommittedDefault,\n\theapTables\n] as const",
+				original: "\treadCommittedDefault,\n\trowSecurityOff\n] as const",
+				replacement: "\treadCommittedDefault\n] as const",
 				why: "The identity's sessions run with row security on: over a forced Note its check reads the rows the writer's policy leaves it, none, or fails casting a claim it never set, so a law over rows that break it is installed or the migration fails with the wrong refusal."
 			}
 		]
