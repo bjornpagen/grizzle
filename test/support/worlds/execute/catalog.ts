@@ -3,7 +3,12 @@ import { mismatchFact } from "#adapter/admission/drift.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import { applyOnSession, driftOnSession } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
-import { committedInput, type FolderTexts, folderSource } from "#adapter/migrate/input.ts"
+import {
+	type CommittedTarget,
+	committedInput,
+	type FolderTexts,
+	folderSource
+} from "#adapter/migrate/input.ts"
 import {
 	type MigrationSession,
 	type InstallationSignIns,
@@ -173,6 +178,7 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "FileCommitRefused":
 			return Option.some(reason.folder)
 		case "LedgerUnlocked":
+		case "LockWaitExpired":
 		case "AdviceRefused":
 		case "RecordFailed":
 		case "FileCommitLost":
@@ -316,7 +322,10 @@ export const runFolders = (
 	snapshot: DeploySnapshot,
 	folders: ReadonlyArray<FolderTexts>,
 	end: RunEnd,
-	command: typeof applyOnSession | typeof driftOnSession
+	command: (
+		session: MigrationSession,
+		targets: ReadonlyArray<CommittedTarget>
+	) => ReturnType<typeof applyOnSession> | ReturnType<typeof driftOnSession>
 ): Effect.Effect<RunOutcome> =>
 	Effect.scoped(
 		Effect.gen(function* () {

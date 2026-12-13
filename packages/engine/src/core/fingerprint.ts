@@ -335,6 +335,7 @@ export type DigestDomain =
 	| "approximate source"
 	| "read-back"
 	| "evaluation"
+	| "lock-protocol"
 	| ConstantDomain
 
 /**
@@ -371,6 +372,7 @@ export const ownedDigest = (
 /** Each domain's text, proved well-formed once, as the module loads: TypeScript holds a domain as a literal. */
 export const digestDomains: { readonly [D in DigestDomain]: WellFormedText } = {
 	"empty-snapshot": wellFormed("empty-snapshot"),
+	"lock-protocol": wellFormed("lock-protocol"),
 	"regex-language": wellFormed("regex-language"),
 	"printed-definition": wellFormed("printed-definition"),
 	"drift-proof": wellFormed("drift-proof"),

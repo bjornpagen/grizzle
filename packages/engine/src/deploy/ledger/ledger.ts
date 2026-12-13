@@ -8,7 +8,7 @@ import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import { movedClockSetting } from "#compiler/core/clock.ts"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
-import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
+import { type Identity, identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -69,6 +69,7 @@ import type {
 	ManifestAlterTable,
 	Revoke
 } from "#compiler/sql/ast.ts"
+import { lex, type Token } from "#compiler/sql/lexer.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 
 import {
@@ -1416,3 +1417,53 @@ export const ledgerState = (
 		}
 		return { kind: "complete", latest: complete.at(-1)?.target ?? empty, complete }
 	})
+
+/**
+ * Whether a file's statements `statements`, as its text splits them, move the ledger of the installation rooted at
+ * `root` out of the root schema into its internals schema (core/identity.ts internalsSchema): the first file of the
+ * folder that carries an installation laid out before the internals schema across (deploy/diff/relocate.ts), the one
+ * folder the apply runs against a ledger standing in the root schema itself (adapter/migrate/apply.ts LedgerAt
+ * `rooted`). A statement is compared by the tokens PostgreSQL's scanner reads in it (sql/lexer.ts lex), a closing
+ * semicolon aside, so its whitespace and comments never decide.
+ */
+export const movesRootedLedger = (root: string, statements: ReadonlyArray<string>): boolean => {
+	const moved = normalized(
+		emitted({
+			kind: "setSchema",
+			object: "TABLE",
+			name: { schema: root, name: ledgerTableName },
+			to: internalsSchema(root)
+		}).text
+	)
+	return statements.some((s) => normalized(s) === moved)
+}
+
+/**
+ * A statement's tokens as PostgreSQL's scanner reads them (sql/lexer.ts lex), each by its kind and its text, a word by
+ * the case PostgreSQL folds it to, and a closing semicolon dropped; a text the scanner refuses is never the move.
+ */
+const normalized = (text: string): string => {
+	const { tokens, error } = lex(text)
+	const last = tokens.at(-1)
+	const body = last?.kind === "punct" && last.text === ";" ? tokens.slice(0, -1) : tokens
+	return error === undefined ? JSON.stringify(body.map(tokenKey)) : `refused ${text}`
+}
+
+/** A token by what PostgreSQL reads it as: its kind and its text, a word's case folded, its place in the text aside. */
+const tokenKey = (t: Token): string => {
+	switch (t.kind) {
+		case "word":
+			return `word ${t.upper}`
+		case "dollar":
+			return `dollar ${t.tag} ${t.body}`
+		case "param":
+			return `param ${t.index}`
+		case "string":
+			return `string ${t.prefix ?? ""} ${t.text}`
+		case "quotedIdent":
+		case "number":
+		case "operator":
+		case "punct":
+			return `${t.kind} ${t.text}`
+	}
+}

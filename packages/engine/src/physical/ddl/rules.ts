@@ -4152,6 +4152,7 @@ export const addRules = (
 								of: (alias) =>
 									lockId(
 										lockTerms(j.lock, "prefix"),
+										b.schema,
 										j.lock.unit,
 										mapNonEmpty(j.fields, (field) => {
 											const f = defined(

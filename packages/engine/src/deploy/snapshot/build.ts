@@ -653,6 +653,7 @@ const keyIndexOf = (
 		case "refusalFunction":
 		case "borrowFunction":
 		case "clockNow":
+		case "lockProtocol":
 		case "clockMoved":
 		case "head":
 		case "headStamp":

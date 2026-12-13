@@ -16,7 +16,12 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, int, weighted } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect, Option, Result, String as Str } from "effect"
-import { maxIdentifierBytes, identifierOf, identity } from "#compiler/core/identity.ts"
+import {
+	identifierOf,
+	identity,
+	maxIdentifierBytes,
+	schemaNameMaxBytes
+} from "#compiler/core/identity.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import {
 	allocatingPid,
@@ -97,7 +102,7 @@ export const substrateNamesAllocateExactlyTheNamesTheWordRuleAndTheByteLimitAdmi
 						const bytes = Buffer.byteLength(
 							`gz_${label.text}_${process.pid}_${allocation}_0000000000`
 						)
-						const fits = bytes <= maxIdentifierBytes
+						const fits = bytes <= schemaNameMaxBytes
 						const made = Result.try(() => uniqueSchemaName(label.text, allocation))
 						assert.equal(Result.isSuccess(made), Option.isNone(label.fault) && fits, label.text)
 						if (Result.isFailure(made)) {

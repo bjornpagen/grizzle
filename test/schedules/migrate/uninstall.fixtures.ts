@@ -9,7 +9,7 @@ import type { MigrateError } from "#adapter/migrate/errors.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { installationRoles, uninstallOnSession } from "#adapter/migrate/uninstall.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
@@ -18,6 +18,7 @@ import { Id } from "#test/support/ids.ts"
 import { generatedDraft, noPlaceholders } from "#test/support/install-migrate.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import {
 	migrationConnection,
 	openMigrator,
@@ -234,7 +235,7 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 		const raced = yield* race(
 			sessions,
 			{
-				migrate: (s) => applyOnSession(s, [target]),
+				migrate: (s) => applyOnSession(s, [target], noLockWait),
 				uninstall: (s) => uninstallOnSession(s, [installed])
 			},
 			decisions
@@ -272,7 +273,7 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 		const roles = yield* installationRoles({ connection, targets: [installed] })
 		const [standing] = yield* substrate.admin.queryValues(
 			"SELECT count(*)::int4 FROM pg_catalog.pg_namespace WHERE nspname = ANY($1::text[])",
-			[[root, identifierOf(identity.wholeSchema(root))]]
+			[[root, internalsSchema(root), identifierOf(identity.wholeSchema(root))]]
 		)
 		const schemas = Number(defined(standing, "the installation's schemas")[0])
 		if (expected === "gone") {
@@ -354,7 +355,7 @@ export const uninstallFirstStepLost = (way: LostFeature) =>
 		const installed: MigrationTarget = parsedTarget(texts)
 		const owner = yield* ambientOwner(ordinarySession, [root])
 		const migrator = yield* openMigrator(substrate, owner.credentials)
-		yield* applyOnSession(migrator, [target]).pipe(Effect.scoped, Effect.orDie)
+		yield* applyOnSession(migrator, [target], noLockWait).pipe(Effect.scoped, Effect.orDie)
 		const session = yield* openMigrator(substrate, owner.credentials)
 		const lost: MigrationSession = {
 			...session,

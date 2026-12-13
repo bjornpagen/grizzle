@@ -2298,6 +2298,7 @@ class StatementAuditor {
 			case "alterDefaultPrivileges":
 			case "createExtension":
 			case "lockTable":
+			case "setSchema":
 			case "comment":
 				this.withoutParams(() => {
 					this.ddl(statement)
@@ -2842,6 +2843,10 @@ class StatementAuditor {
 				for (const [i, t] of statement.tables.entries()) {
 					this.objectName(t, "table", i)
 				}
+				return
+			case "setSchema":
+				this.objectName(statement.name, "moved object", "name")
+				this.ident(statement.to, "schema", "to")
 				return
 		}
 	}
@@ -3979,6 +3984,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "fillStored":
 		case "createSchema":
 		case "rename":
+		case "setSchema":
 		case "replaceConstant":
 		case "renameColumn":
 		case "renameConstraint":

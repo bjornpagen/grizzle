@@ -60,6 +60,7 @@ import { addFunctions } from "#compiler/physical/ddl/functions.ts"
 import { addImmutableGuards, addTruncateGuards } from "#compiler/physical/ddl/immutable.ts"
 import { addLibrary } from "#compiler/physical/ddl/library.ts"
 import { addLiveSource } from "#compiler/physical/ddl/live.ts"
+import { addLockProtocol } from "#compiler/physical/ddl/lock-protocol.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import { addDataStepRecheck, type InstalledRecheck } from "#compiler/physical/ddl/recheck.ts"
 import { addWorlds, type InstalledLogin } from "#compiler/physical/ddl/roles.ts"
@@ -546,6 +547,7 @@ export const installationOfPlan = (
 		]
 		const declared = addFunctions(b)
 		const { keyIndexes, tables } = addTables(b)
+		addLockProtocol(b)
 		const clock = addClock(b)
 		const stamps = addStamps(b, clock)
 		addClockGuards(b, clock)

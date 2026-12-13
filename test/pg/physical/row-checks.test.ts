@@ -80,12 +80,14 @@ export const aWriteCallsNoSqlFunctionPerRow = property.explore(rowCaseGen, {
 								label: "row_checks",
 								ambient: ordinarySession
 							})
-							const calls = Effect.map(owner.values(callsSql, [installed.schema]), (rows) =>
-								Arr.map(rows, (row) => ({
-									name: String(row[0]),
-									language: String(row[1]),
-									calls: BigInt(String(row[2]))
-								}))
+							const calls = Effect.map(
+								owner.values(callsSql, [installed.installation.names.schema]),
+								(rows) =>
+									Arr.map(rows, (row) => ({
+										name: String(row[0]),
+										language: String(row[1]),
+										calls: BigInt(String(row[2]))
+									}))
 							)
 							yield* owner.query("BEGIN", [])
 							yield* owner.query("SET LOCAL track_functions = 'all'", [])

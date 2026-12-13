@@ -11,7 +11,7 @@ import { readLedger } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -54,7 +54,8 @@ export const guardCall = (schema: string, fingerprint: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const admin = yield* (yield* Substrate).admin.pin
-			const qualified = (name: string) => `${quoteIdent(schema)}.${quoteIdent(name)}`
+			const qualified = (name: string) =>
+				`${quoteIdent(internalsSchema(schema))}.${quoteIdent(name)}`
 			const fetched = Arr.map(
 				guardRelations,
 				(_, i) =>
@@ -280,12 +281,13 @@ const strictLedgerRows = (schema: string) =>
 		const substrate = yield* Substrate
 		const present = yield* substrate.admin.queryValues(
 			"SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname = $1::text AND tablename = $2::text",
-			[schema, ledgerTableName]
+			[internalsSchema(schema), ledgerTableName]
 		)
 		if (present.length === 0) {
 			return { folders: [], files: [] } satisfies LedgerRows
 		}
-		const table = (name: string): string => `${quoteIdent(schema)}.${quoteIdent(name)}`
+		const table = (name: string): string =>
+			`${quoteIdent(internalsSchema(schema))}.${quoteIdent(name)}`
 		const folderColumns = ["folder", "source", "target", "files", "meta", "started"]
 		const folderRows = yield* substrate.admin.queryValues(
 			`SELECT "folder"::text, pg_catalog.encode("source", 'hex'), pg_catalog.encode("target", 'hex'), "files"::text, pg_catalog.encode("meta", 'hex'), "started"::text FROM ${table(ledgerTableName)} AS r ORDER BY r."folder"`,

@@ -1879,6 +1879,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane COPY-ENGINE gave a write's plan an input item read through its stage (sql/plan.ts PlanScan `input`, its stage scan's alias), the scan a staged call's advice names, and a stage pg_catalog columns alone (sql/ast.ts StageCopy, StageKind, StageCheck): members only a write program's plans and statements hold, which no installed object records; and lane STAGE-DDL renamed the statement kind revokeConnect to revokeLoginGrants (sql/ast.ts RevokeLoginGrants), a dropped login's every grant on the database revoked right before its drafted DROP ROLE, which moved the record's type and no record: a committed snapshot holds a login's CREATE ROLE, never its drop",
 		step: unchanged
+	},
+	{
+		pin: "17bb173f3ddc9f993420e8ac389f1630e74e9279",
+		from: "14:ba4b9a812d7619ee6027fa6b4f054d3c70463c41659d5330e7973ee3c6915e04",
+		to: "14:2508bc41174c31eba782a32eb8010959068fd8166d7d53bc94c65bf7e5225d86",
+		change:
+			"lane SCHEMA-195 gave every installation its internals schema, `__grizzle_<root>` (core/identity.ts identity.internals), holding everything grizzle makes for it that PostgreSQL does not bind to a declared table, a statement that moves an object there (sql/ast.ts SetSchema), the lock protocol's function (physical/ddl/lock-protocol.ts, PhysicalKind `lockProtocol`, its CreateFunction form): kinds no committed record holds, so the record is unchanged; the draft from it moves each object the record holds in the root's or a level's schema that the target places in the internals schema (deploy/diff/relocate.ts), and migrate reads the ledger where that record's installation holds it, in the root schema itself, once, for the folder that moves it (adapter/migrate/apply.ts LedgerAt `rooted`)",
+		step: unchanged
 	}
 ]
 

@@ -148,12 +148,20 @@ export const writeTreeConfig = (
  * the checkout a process runs in, which this repository's toolchain settled, and a configuration's directories are its
  * file's. The member's CA is named by `caFile` for the spec's reads.
  */
+/**
+ * The lock wait this grizzle's `grizzle migrate` is given (cli/args.ts, `--lock-wait`): none, as every test's run holds no
+ * stray session over the installation's tables (test/support/migrate/lock-wait.ts); a tree of an earlier pin, whose
+ * migrate takes no such flag, is given nothing.
+ */
+const lockWaitOf = (root: string, argv: ReadonlyArray<string>): ReadonlyArray<string> =>
+	root === repoRoot && argv[0] === "migrate" ? ["--lock-wait", "0"] : []
+
 export const treeBin = (
 	root: string,
 	dir: string,
 	argv: ReadonlyArray<string>,
 	caFile: string
 ): Effect.Effect<BinRun, PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner> =>
-	binOf(root, repoRoot, [...argv, `${dir}/${configName}`], [], {
+	binOf(root, repoRoot, [...argv, `${dir}/${configName}`, ...lockWaitOf(root, argv)], [], {
 		[harnessCaVariable]: caFile
 	})

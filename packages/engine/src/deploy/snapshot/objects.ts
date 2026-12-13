@@ -153,6 +153,7 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			readonly create: SqlFunction
 	  }
 	| { readonly kind: "clockNow"; readonly object: O; readonly create: InlinedFunction }
+	| { readonly kind: "lockProtocol"; readonly object: O; readonly create: InlinedFunction }
 	| { readonly kind: "role"; readonly object: O; readonly create: CreateRole }
 	| { readonly kind: "membership"; readonly object: O; readonly grant: GrantRole }
 	| { readonly kind: "privileges"; readonly object: O; readonly grantee: string }
@@ -435,6 +436,7 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				? { kind: o.kind, object: o, create: s }
 				: malformed("a CREATE FUNCTION ... LANGUAGE sql SECURITY DEFINER")
 		case "clockNow":
+		case "lockProtocol":
 			return s?.kind === "createFunction" && s.security === "INVOKER"
 				? { kind: o.kind, object: o, create: s }
 				: malformed("a CREATE FUNCTION ... LANGUAGE sql SECURITY INVOKER")
@@ -651,6 +653,7 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "refusalFunction":
 		case "borrowFunction":
 		case "clockNow":
+		case "lockProtocol":
 		case "clockMoved":
 		case "headStamp":
 		case "snapshotGuard":
@@ -781,6 +784,7 @@ export const builtOver = <O extends AnyObject>(
 		case "refusalFunction":
 		case "borrowFunction":
 		case "clockNow":
+		case "lockProtocol":
 		case "clockMoved":
 		case "snapshotGuard":
 		case "sessionFunction":
@@ -897,6 +901,7 @@ const objectParts = <O extends AnyObject>(
 		case "refusalFunction":
 		case "borrowFunction":
 		case "clockNow":
+		case "lockProtocol":
 		case "clockMoved":
 		case "snapshotGuard":
 		case "sessionFunction":

@@ -5,6 +5,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Order, String as Str } from "effect"
 import {
 	maxIdentifierBytes,
+	schemaNameMaxBytes,
 	conversionOf,
 	nameFaultText,
 	parseDeclaredName,
@@ -70,26 +71,33 @@ const reservedWords = [
 ] as const
 
 /**
- * A name of `segments` words `Segment` and a seven-letter `tail`: seven segments convert to the limit's bytes, eight past
- * it, as the name's feature, computed from its conversion's bytes (longFeature), says.
+ * A name of `segments` words `Segment` and a seven-letter `tail`: seven segments convert to an identifier's limit, eight
+ * past it, as the name's feature, computed from its conversion's bytes under the limit of what it names (longFeature),
+ * says.
  */
 const longName = (segments: number, tail: string): string =>
 	`${Str.repeat(segments)("Segment")}${tail}`
+
+/**
+ * A name whose conversion is exactly schemaNameMaxBytes, the longest a schema takes: as many words `Segment` as leave
+ * room for a last word of two letters or more, then that word, `initial` and `x`s to the limit.
+ */
+const schemaLongName = (initial: string): string => {
+	const segments = Math.floor((schemaNameMaxBytes - 2) / "segment_".length)
+	const last = schemaNameMaxBytes - segments * "segment_".length
+	return `${Str.repeat(segments)("Segment")}${initial}${Str.repeat(last - 1)("x")}`
+}
 
 /** A candidate before its feature is known: a long name's is its conversion's byte count's (longFeature). */
 type Candidate = DeclaredName | { readonly declared: string; readonly feature: "long" }
 
 /**
- * A long name's feature, read off its conversion's bytes: at the limit when they are maxIdentifierBytes, past it when
- * they are more, and plain when they are fewer.
+ * A long name's feature under `limit`, the bytes what it names holds, read off its conversion's bytes: at the limit when
+ * they are `limit`, past it when they are more, and plain when they are fewer.
  */
-const longFeature = (declared: string): IdentifierFeature => {
+const longFeature = (declared: string, limit: number): IdentifierFeature => {
 	const bytes = utf8Length(conversionOf(declared))
-	return bytes === maxIdentifierBytes
-		? "long, at the limit"
-		: bytes > maxIdentifierBytes
-			? "long, past the limit"
-			: "plain"
+	return bytes === limit ? "long, at the limit" : bytes > limit ? "long, past the limit" : "plain"
 }
 
 /** A catalog name spelled as a declared name: each `_`-separated segment capitalized, `int4range` as `Int4range`. */
@@ -159,7 +167,11 @@ const candidates: ReadonlyArray<Candidate> = [
 			declared,
 			feature: "plain"
 		})
-	)
+	),
+	...Arr.map(["C", "F", "U", "J"], (initial): Candidate => ({
+		declared: schemaLongName(initial),
+		feature: "long"
+	}))
 ]
 
 export interface Admitted extends DeclaredName {
@@ -172,11 +184,15 @@ interface RefusedName extends DeclaredName {
 	readonly reason: string
 }
 
+/** A candidate as a name under `limit`: a long one's feature that limit's (longFeature). */
+const featuredUnder = (c: Candidate, limit: number): DeclaredName =>
+	c.feature === "long" ? { declared: c.declared, feature: longFeature(c.declared, limit) } : c
+
 const classified: ReadonlyArray<{
 	readonly candidate: DeclaredName
 	readonly parsed: ReturnType<typeof parseDeclaredName>
 }> = Arr.map(candidates, (c) => ({
-	candidate: c.feature === "long" ? { declared: c.declared, feature: longFeature(c.declared) } : c,
+	candidate: featuredUnder(c, maxIdentifierBytes),
 	parsed: parseDeclaredName(c.declared)
 }))
 
@@ -289,12 +305,18 @@ export const dictionaryNameGenOtherThan = (excluded: ReadonlySet<string>): Gen<A
 	nameGenOtherThan(admittedNames, excluded)
 
 /**
- * The admitted names a schema may take: every admitted name but those whose conversion is pg or starts with pg_, either
- * of which leads its roles with pg_, which PostgreSQL reserves for its own schemas and roles (core/identity.ts
- * parseSchemaName).
+ * The admitted names a schema may take: every candidate the schema rule admits (core/identity.ts parseSchemaName), so
+ * none whose conversion is pg or starts with pg_ or grizzle_, and none past schemaNameMaxBytes, the bytes a schema
+ * whose internals schema, `grizzle_<schema>`, fits takes; a long one's feature under that limit, so a schema name at
+ * the limit is one of schemaNameMaxBytes.
  */
 export const admittedSchemaNames: Arr.NonEmptyReadonlyArray<Admitted> = nonEmpty(
-	Arr.filter(admittedNames, (n) => parseSchemaName(n.declared).ok),
+	Arr.flatMap(candidates, (c) => {
+		const parsed = parseSchemaName(c.declared)
+		return parsed.ok
+			? [{ ...featuredUnder(c, schemaNameMaxBytes), converted: conversionOf(parsed.value) }]
+			: []
+	}),
 	"an admitted schema name"
 )
 

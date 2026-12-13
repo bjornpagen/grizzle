@@ -31,6 +31,7 @@ import {
 	type CommandName,
 	configSettings,
 	generateFlags,
+	lockWaitFlag,
 	type MigrationNameRefused
 } from "#cli/errors.ts"
 import type { LoadedConfig } from "#cli/installations.ts"
@@ -82,9 +83,16 @@ type GrammarMode =
  */
 type GrammarLine =
 	| {
-			readonly command: PlainCommand
+			readonly command: Exclude<PlainCommand, "migrate">
 			readonly config: string
 			readonly schema: Option.Option<string>
+	  }
+	| {
+			/** migrate, and its required `--lock-wait`, whole seconds. */
+			readonly command: "migrate"
+			readonly config: string
+			readonly schema: Option.Option<string>
+			readonly lockWait: number
 	  }
 	| {
 			readonly command: DraftingCommand
@@ -100,9 +108,12 @@ const isDraftingLine = (
 
 /** One argument of a line, or one flag with its value: what a shuffle moves whole and a fault is injected between. */
 interface Unit {
-	readonly role: "config" | "custom" | "name" | "schema"
+	readonly role: "config" | "custom" | "name" | "schema" | typeof lockWaitFlag
 	readonly tokens: ReadonlyArray<string>
 }
+
+/** The roles of the valued flags a line draws: generate's `--name`, `--schema`, and migrate's `--lock-wait`. */
+type ValuedRole = "name" | "schema" | typeof lockWaitFlag
 
 /** A line, and its units in the order drawn after the command. */
 interface Spelled {
@@ -194,14 +205,26 @@ const malformedGen: Gen<string> = (source) => {
 	)
 }
 
-/** A plain command's line: its configuration file, and a drawn `--schema` where the command takes one. */
+/**
+ * The seconds a drawn `--lock-wait` gives: none, and a whole number of seconds up to an hour, which the parser reads as
+ * given, never bounding it.
+ */
+const lockWaitGen: Gen<number> = weighted([
+	[1, constant(0)],
+	[4, int(1, 3600)]
+])
+
+/** A plain command's line: its configuration file, a drawn `--schema` where the command takes one, and migrate's
+ * `--lock-wait`. */
 const plainLineGen =
 	(command: PlainCommand): Gen<GrammarLine> =>
-	(source) => ({
-		command,
-		config: source.draw(configGen),
-		schema: takesSchema(command) ? source.draw(option(valueGen)) : Option.none()
-	})
+	(source) => {
+		const config = source.draw(configGen)
+		const schema = takesSchema(command) ? source.draw(option(valueGen)) : Option.none<string>()
+		return command === "migrate"
+			? { command, config, schema, lockWait: source.draw(lockWaitGen) }
+			: { command, config, schema }
+	}
 
 const lineGen: Gen<GrammarLine> = oneOf<GrammarLine>([
 	(source) => source.draw(plainLineGen(source.draw(element(plainCommands)))),
@@ -220,7 +243,7 @@ const lineGen: Gen<GrammarLine> = oneOf<GrammarLine>([
 
 /** A valued flag's unit, spelled `--flag value` or `--flag=value`. */
 const valuedGen =
-	(role: "name" | "schema", value: string): Gen<Unit> =>
+	(role: ValuedRole, value: string): Gen<Unit> =>
 	(source) => ({
 		role,
 		tokens: source.draw(boolean) ? [`--${role}=${value}`] : [`--${role}`, value]
@@ -228,7 +251,7 @@ const valuedGen =
 
 /** The unit of a valued flag a line gives, none when it gives none. */
 const flagOf =
-	(role: "name" | "schema", value: Option.Option<string>): Gen<ReadonlyArray<Unit>> =>
+	(role: ValuedRole, value: Option.Option<string>): Gen<ReadonlyArray<Unit>> =>
 	(source) =>
 		Option.match(value, {
 			onNone: () => [],
@@ -241,7 +264,13 @@ const unitsOf =
 	(source) => {
 		const config: Unit = { role: "config", tokens: [line.config] }
 		if (!isDraftingLine(line)) {
-			return [config, ...source.draw(flagOf("schema", line.schema))]
+			return [
+				config,
+				...source.draw(flagOf("schema", line.schema)),
+				...(line.command === "migrate"
+					? [source.draw(valuedGen(lockWaitFlag, String(line.lockWait)))]
+					: [])
+			]
 		}
 		const custom: ReadonlyArray<Unit> =
 			line.mode.kind === "custom" ? [{ role: "custom", tokens: ["--custom"] }] : []
@@ -289,6 +318,17 @@ const choiceOf = (schema: Option.Option<string>): SchemaChoice =>
 /** What the parser must read a line of the grammar as. */
 export const meaningOf = (line: GrammarLine): CommandLine => {
 	if (!isDraftingLine(line)) {
+		if (line.command === "migrate") {
+			return {
+				kind: "deploy",
+				config: line.config,
+				command: {
+					kind: "migrate",
+					schema: choiceOf(line.schema),
+					lockWait: { millis: line.lockWait * 1000 }
+				}
+			}
+		}
 		return takesSchema(line.command)
 			? {
 					kind: "deploy",
@@ -342,7 +382,10 @@ export const grammarFeatures = [
 
 export const grammarNotes = (s: Spelled): ReadonlyArray<GrammarFeature> => {
 	const line = s.line
-	const flags = Arr.filter(s.units, (u) => u.role === "name" || u.role === "schema")
+	const flags = Arr.filter(
+		s.units,
+		(u) => u.role === "name" || u.role === "schema" || u.role === lockWaitFlag
+	)
 	return Arr.flatMap(
 		[
 			...Arr.map(plainCommands, (c) => [c, line.command === c] as const),
@@ -376,6 +419,8 @@ export const faultKinds = [
 	"repeatedFlag",
 	"flagWithoutValue",
 	"unnamedCustom",
+	"noLockWait",
+	"badLockWait",
 	"MigrationNameRefused"
 ] as const satisfies ReadonlyArray<FaultKind>
 
@@ -408,19 +453,24 @@ const draftingNames: ReadonlyArray<string> = draftingCommands
 
 /**
  * The options the usage gives each command (usage.ts helpText), as a refusal of another option names them: generate's
- * flags for the drafting commands, `--phases` alone for check, and `--schema` alone for the rest.
+ * flags for the drafting commands, `--phases` alone for check, `--schema` and `--lock-wait` for migrate, and `--schema`
+ * alone for the rest.
  */
 export const optionsTaken = (command: string): ReadonlyArray<string> =>
 	Arr.contains(draftingNames, command)
 		? Arr.map(flagNames, (f) => `--${f}`)
 		: command === "check"
 			? ["--phases"]
-			: ["--schema"]
+			: command === "migrate"
+				? ["--schema", `--${lockWaitFlag}`]
+				: ["--schema"]
 
 /** Whether `token` is an option some command takes: a flag, a valued or repeated flag with its value, or the help. */
 const knownOption = (token: string): boolean =>
 	token === "--help" ||
 	token === "-h" ||
+	token === `--${lockWaitFlag}` ||
+	Str.startsWith(`--${lockWaitFlag}=`)(token) ||
 	Arr.some(
 		flagNames,
 		(f) =>
@@ -497,7 +547,7 @@ const unknownCommandGen: Gen<string> = map(
 
 /** A valued flag's unit with a drawn value, either spelling. */
 const valuedUnit =
-	(role: "name" | "schema"): Gen<Unit> =>
+	(role: ValuedRole): Gen<Unit> =>
 	(source) =>
 		source.draw(valuedGen(role, source.draw(valueGen)))
 
@@ -507,7 +557,7 @@ const valuedUnit =
  * `-`, which the name's own grammar refuses (MigrationNameRefused), never as no value.
  */
 const valuedFaults = (
-	role: "name" | "schema",
+	role: ValuedRole,
 	units: ReadonlyArray<Unit>,
 	fault: (kind: FaultKind) => (edited: ReadonlyArray<Unit>) => Fault
 ): ReadonlyArray<Gen<Fault>> => {
@@ -546,6 +596,27 @@ const valuedFaults = (
 	]
 }
 
+/** Values of `--lock-wait` that are no whole number of seconds, none starting with `-`, which reads as no value. */
+const badLockWaits = ["1.5", "x", "2s", "1e3", "+3", "\u0663", " 2"] as const
+
+/** migrate's line `units` with its `--lock-wait` left out (noLockWait), or given a value of no whole number of seconds
+ * (badLockWait). */
+const lockWaitFaultOf =
+	(kind: "noLockWait" | "badLockWait", units: ReadonlyArray<Unit>): Gen<Fault> =>
+	(source) => {
+		const rest = Arr.filter(units, (u) => u.role !== lockWaitFlag)
+		const edited =
+			kind === "noLockWait"
+				? rest
+				: source.draw(
+						insertedGen(
+							rest,
+							source.draw(valuedGen(lockWaitFlag, source.draw(element(badLockWaits))))
+						)
+					)
+		return { argv: argvOf("migrate", edited), kind }
+	}
+
 const faultsOf = (s: Spelled): Gen<Fault> => {
 	const { line, units } = s
 	const command = line.command
@@ -571,19 +642,31 @@ const faultsOf = (s: Spelled): Gen<Fault> => {
 		}
 	]
 	if (!isDrafting(command)) {
-		/** generate's flags the command does not take: every one for check, `--custom` and `--name` for the rest. */
+		/** The flags the command does not take: generate's, every one for check and `--custom` and `--name` for the
+		 * rest, and `--lock-wait` for every command but migrate. */
 		const untaken: ReadonlyArray<Gen<Unit>> = [
 			constant({ role: "custom", tokens: ["--custom"] }),
 			valuedUnit("name"),
-			...(takesSchema(command) ? [] : [valuedUnit("schema")])
+			...(takesSchema(command) ? [] : [valuedUnit("schema")]),
+			...(command === "migrate" ? [] : [valuedUnit(lockWaitFlag)])
 		]
+		/** migrate's own faults: no `--lock-wait`, one of no whole number of seconds, and the valued flag's. */
+		const lockWaitFaults: ReadonlyArray<Gen<Fault>> =
+			command === "migrate"
+				? [
+						lockWaitFaultOf("noLockWait", units),
+						lockWaitFaultOf("badLockWait", units),
+						...valuedFaults(lockWaitFlag, units, fault)
+					]
+				: []
 		return oneOf<Fault>([
 			...common,
 			(source) =>
 				fault("unknownOption")(
 					source.draw(insertedGen(units, source.draw(oneOf(nonEmpty(untaken, "an untaken flag")))))
 				),
-			...(takesSchema(command) ? valuedFaults("schema", units, fault) : [])
+			...(takesSchema(command) ? valuedFaults("schema", units, fault) : []),
+			...lockWaitFaults
 		])
 	}
 	const custom: Unit = { role: "custom", tokens: ["--custom"] }
@@ -1460,4 +1543,20 @@ export const loadingSpace = aimed(loadingGen, {
 })
 
 /** A fault injected into a drawn line of the grammar. */
-export const faultGen: Gen<Fault> = (source) => source.draw(faultsOf(source.draw(spelledGen)))
+/**
+ * A fault injected into a line of the grammar, and for a witness while one of migrate's own is pending, that fault on a
+ * migrate line: migrate is one plain command of nine, and half the lines are generate's, so a floor of seventy-five
+ * cases meets one of its two faults about once.
+ */
+export const faultGen: Steered<Fault, FaultKind> = steeredAtList(
+	(source) => source.draw(faultsOf(source.draw(spelledGen))),
+	Arr.map(
+		["noLockWait", "badLockWait"] as const,
+		(kind) =>
+			[
+				kind,
+				(source) =>
+					source.draw(lockWaitFaultOf(kind, source.draw(spelledOf(plainLineGen("migrate"))).units))
+			] as const
+	)
+)

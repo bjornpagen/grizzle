@@ -33,10 +33,11 @@ import type { DriftMismatch } from "#adapter/admission/drift.ts"
 import { applyLockKey } from "#adapter/migrate/apply-lock.ts"
 import type { AppliedEdit, MigrateError } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
 import { sha256ChunksHex } from "#compiler/core/sha256.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import { type AbandonedSchema, draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import type { LedgerState } from "#compiler/deploy/ledger/ledger.ts"
 import { folderName, metaFileName } from "#compiler/deploy/render/folder.ts"
@@ -61,6 +62,7 @@ import {
 	parsedMigrationName,
 	parsedOrdinal
 } from "#test/support/migrate/kit.ts"
+import type { PgConnection } from "#test/support/pg.ts"
 import {
 	containedFieldDraw,
 	declarationsAlong,
@@ -1173,14 +1175,14 @@ const restatable = (catalog: Catalog): ReadonlyArray<Restated & { readonly kind:
 	)
 ]
 
-/** `r` dropped and added again as `definition`, in `schema`. */
-const restatedAs = (schema: string, r: Restated, definition: string): string => {
-	const alter = `ALTER ${r.on} ${quoteIdent(schema)}.${quoteIdent(r.object)}`
+/** `r` dropped and added again as `definition`, on its object in the schema `schemaOf` places it in. */
+const restatedAs = (schemaOf: SchemaOf, r: Restated, definition: string): string => {
+	const alter = `ALTER ${r.on} ${quoteIdent(schemaOf(r.object))}.${quoteIdent(r.object)}`
 	return `${alter} DROP CONSTRAINT ${quoteIdent(r.name)};\n${alter} ADD CONSTRAINT ${quoteIdent(r.name)} ${definition};`
 }
 
 /**
- * The statements the hand edit `edit` appends, in `schema`, over the objects `catalog` holds, the snapshot's state at
+ * The statements the hand edit `edit` appends, each object in the schema `schemaOf` places it in, over the objects `catalog` holds, the snapshot's state at
  * the walk's end: an index on a picked table's picked column; a picked privilege a role of the installation holds on a
  * table, or EXECUTE on a function, revoked; a picked btree index no constraint backs, not unique and total, rebuilt
  * under its name over a picked column of its table more; a picked CHECK, a table's or a domain's, added again with its
@@ -1189,20 +1191,21 @@ const restatedAs = (schema: string, r: Restated, definition: string): string => 
  */
 const handEditText = (
 	edit: Exclude<HandEdit, { readonly kind: "none" }>,
-	schema: string,
+	schemaOf: SchemaOf,
 	catalog: Catalog
 ): string => {
-	const qualified = (name: string) => `${quoteIdent(schema)}.${quoteIdent(name)}`
+	/** `name` in the schema that holds the relation `of`: a relation's own, or an index's beside its table. */
+	const qualified = (name: string, of: string) => `${quoteIdent(schemaOf(of))}.${quoteIdent(name)}`
 	const roles = new Set(Arr.map(catalog.roles, (r) => r.name))
 	const table = nth(catalog.tables, edit.object, "a table")
-	const on = `${qualified(table.name)} (${quoteIdent(nth(table.columns, edit.part, `a column of ${table.name}`).name)})`
+	const on = `${qualified(table.name, table.name)} (${quoteIdent(nth(table.columns, edit.part, `a column of ${table.name}`).name)})`
 	switch (edit.kind) {
 		case "a comment":
 			return "-- reviewed"
 		case "a statement with no effect":
 			return "SELECT 1;"
 		case "a scratch index built and dropped":
-			return `CREATE INDEX "scratch" ON ${on};\nDROP INDEX ${qualified("scratch")};`
+			return `CREATE INDEX "scratch" ON ${on};\nDROP INDEX ${qualified("scratch", table.name)};`
 		case "an extra index":
 			return `CREATE INDEX "extra" ON ${on};`
 		case "a grant narrowed": {
@@ -1213,7 +1216,7 @@ const handEditText = (
 				edit.object,
 				"a privilege a role holds on a table"
 			)
-			return `REVOKE ${g.privilege} ON TABLE ${qualified(g.table)} FROM ${quoteIdent(g.grantee)};`
+			return `REVOKE ${g.privilege} ON TABLE ${qualified(g.table, g.table)} FROM ${quoteIdent(g.grantee)};`
 		}
 		case "an EXECUTE grant deleted": {
 			const g = nth(
@@ -1249,7 +1252,7 @@ const handEditText = (
 				...widened.i.columns,
 				nth(widened.extra, edit.part, "a column outside it").name
 			]
-			return `DROP INDEX ${qualified(widened.i.name)};\nCREATE INDEX ${quoteIdent(widened.i.name)} ON ${qualified(widened.i.table)} (${Arr.join(Arr.map(columns, quoteIdent), ", ")});`
+			return `DROP INDEX ${qualified(widened.i.name, widened.i.name)};\nCREATE INDEX ${quoteIdent(widened.i.name)} ON ${qualified(widened.i.table, widened.i.table)} (${Arr.join(Arr.map(columns, quoteIdent), ", ")});`
 		}
 		case "a CHECK rewritten": {
 			const r = nth(
@@ -1257,11 +1260,11 @@ const handEditText = (
 				edit.object,
 				"a validated CHECK"
 			)
-			return restatedAs(schema, r, `CHECK (${Str.slice("CHECK ".length)(r.definition)} AND true)`)
+			return restatedAs(schemaOf, r, `CHECK (${Str.slice("CHECK ".length)(r.definition)} AND true)`)
 		}
 		case "a constraint left NOT VALID": {
 			const r = nth(restatable(catalog), edit.object, "a validated CHECK or foreign key")
-			return restatedAs(schema, r, `${r.definition} NOT VALID`)
+			return restatedAs(schemaOf, r, `${r.definition} NOT VALID`)
 		}
 	}
 }
@@ -1270,7 +1273,7 @@ const handEditText = (
 const handEdited = (
 	files: Arr.NonEmptyReadonlyArray<FolderTexts["files"][number]>,
 	edit: HandEdit,
-	schema: string,
+	schemaOf: SchemaOf,
 	catalog: Catalog
 ): FolderTexts["files"] => {
 	if (edit.kind === "none") {
@@ -1279,10 +1282,32 @@ const handEdited = (
 	const at = edit.file % files.length
 	return Arr.map(files, (f, i) =>
 		i === at
-			? { ...f, text: chunked(`${joined(f.text)}\n${handEditText(edit, schema, catalog)}\n`) }
+			? { ...f, text: chunked(`${joined(f.text)}\n${handEditText(edit, schemaOf, catalog)}\n`) }
 			: f
 	)
 }
+
+/** The schema a relation or domain of an installation stands in, by its name. */
+type SchemaOf = (name: string) => string
+
+/**
+ * Where each relation and domain of the installation rooted at `schema` stands, as the cluster's superuser reads the
+ * root's relations: a relation the root holds in the root, anything else in its internals schema (core/identity.ts
+ * internalsSchema), which holds every domain and every table no client binds.
+ */
+const schemaOfIn = (admin: PgConnection, schema: string) =>
+	Effect.map(
+		admin.queryValues(
+			"SELECT c.relname::text FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname = $1::text",
+			[schema]
+		),
+		(rows): SchemaOf => {
+			const rooted = new Set(
+				Arr.map(trusted<ReadonlyArray<ReadonlyArray<string>>>(rows), (r) => String(r[0]))
+			)
+			return (name) => (rooted.has(name) ? schema : internalsSchema(schema))
+		}
+	)
 
 /** A file's name of `ordinal`, as a reviewer adds one: `NN-step.sql`. */
 const stepName = (ordinal: number): string => `${Str.padStart(2, "0")(String(ordinal))}-step.sql`
@@ -1314,8 +1339,10 @@ const customApplied = (
 			})
 		)
 		/** The installation's catalog at the walk's end, the snapshot's state, whose objects the hand edit picks from. */
-		const installed = yield* readCatalog((yield* Substrate).admin, [w.schema])
+		const admin = (yield* Substrate).admin
+		const installed = yield* readCatalog(admin, [w.schema])
 		assertVariant(installed, "kind", "present", "the walk's installation")
+		const schemaOf = yield* schemaOfIn(admin, w.schema)
 		const folder: FolderTexts = {
 			name: custom.name,
 			metaText: custom.metaText,
@@ -1325,7 +1352,7 @@ const customApplied = (
 					text: chunked(stops && n === last ? `${failingStatement};\n` : "SELECT 1;\n")
 				})),
 				c.edit,
-				w.schema,
+				schemaOf,
 				installed.catalog
 			)
 		}

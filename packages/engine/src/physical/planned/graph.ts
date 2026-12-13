@@ -1544,6 +1544,7 @@ class Indexed {
 			case "alterDefaultPrivileges":
 			case "createExtension":
 			case "lockTable":
+			case "setSchema":
 			case "comment":
 			case "begin":
 			case "commit":

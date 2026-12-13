@@ -1,5 +1,10 @@
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { admittedIdentifier, identifierOf, identity } from "#compiler/core/identity.ts"
+import {
+	admittedIdentifier,
+	identifierOf,
+	identity,
+	internalsSchema
+} from "#compiler/core/identity.ts"
 import type {
 	ColumnIdent,
 	ConstraintName,
@@ -306,6 +311,10 @@ export interface Catalog {
 	readonly levels: ReadonlyArray<string>
 	readonly owner: string
 	readonly schemaGrants: ReadonlyArray<CatalogGrant>
+	/** The installation's internals schema, `grizzle_<root>`, which holds what no client table binds. */
+	readonly internals: string
+	/** The grants on the internals schema, none where it is absent. */
+	readonly internalsGrants: ReadonlyArray<CatalogGrant>
 	readonly tables: ReadonlyArray<CatalogTable>
 	readonly indexes: ReadonlyArray<CatalogIndex>
 	/** The pg_enum rows of the schema's types: none, since a roster is a smallint domain and no enum is installed. */
@@ -374,7 +383,7 @@ const callsOf = (classid: string, objid: string) =>
 	`(SELECT COALESCE(json_agg(DISTINCT dp.proname::text), '[]'::json) FROM pg_catalog.pg_depend dd JOIN pg_catalog.pg_proc dp ON dp.oid = dd.refobjid JOIN pg_catalog.pg_namespace dn ON dn.oid = dp.pronamespace WHERE dd.classid = ${classid} AND dd.objid = ${objid} AND dd.refclassid = 'pg_catalog.pg_proc'::regclass AND dd.objid <> dd.refobjid AND dn.nspname = ANY($1::text[]))`
 
 /**
- * The queries of one installation's level schemas, `$1` (text[], its root's first). The naming door mints every login,
+ * The queries of one installation's schemas, `$1` (text[], its root's first, its internals schema last). The naming door mints every login,
  * role and role schema of a level under it, `<level>__<name>` (core/identity.ts), and no converted declared name holds
  * `__`, so a level's name and `__` is the prefix the installation's own roles and role schemas start with, and no other
  * installation's.
@@ -669,10 +678,13 @@ export const readCatalogWith = <E>(
 ): Effect.Effect<InstalledCatalog, E> =>
 	Effect.gen(function* () {
 		const schema = schemas[0]
-		/** A query over the level schemas, $1; and one over them and their schemas of whole views, $2. */
-		const read = documentText(run, [schemas])
+		/** The level schemas, the root's first, then the installation's internals schema, `grizzle_<root>`, which holds
+		 * every object grizzle makes that no client table binds: its functions, domains, types and bookkeeping tables. */
+		const installed = [...schemas, internalsSchema(schema)]
+		/** A query over the installation's schemas, $1; and one over them and the levels' schemas of whole views, $2. */
+		const read = documentText(run, [installed])
 		const readWithWholes = documentText(run, [
-			schemas,
+			installed,
 			Arr.map(schemas, (s) => identifierOf(identity.wholeSchema(admittedIdentifier<"schema">(s))))
 		])
 		const headText = yield* read(queries.schema)
@@ -680,6 +692,9 @@ export const readCatalogWith = <E>(
 		if (head.kind === "absent") {
 			return { kind: "absent", schema }
 		}
+		const internals = internalsSchema(schema)
+		const internalsText = yield* documentText(run, [[internals]])(queries.schema)
+		const internalsHead = trustedJson<SchemaHead>(internalsText)
 		const texts = yield* Effect.all({
 			tables: read(queries.tables),
 			indexes: read(queries.indexes),
@@ -691,7 +706,7 @@ export const readCatalogWith = <E>(
 			statistics: read(queries.statistics),
 			policies: read(queries.policies),
 			roles: documentText(run, [
-				schemas,
+				installed,
 				Arr.map(
 					[
 						identity.functionOwner(admittedIdentifier<"schema">(schema)),
@@ -714,6 +729,8 @@ export const readCatalogWith = <E>(
 				levels: schemas,
 				owner: head.owner,
 				schemaGrants: head.grants,
+				internals,
+				internalsGrants: internalsHead.kind === "present" ? internalsHead.grants : [],
 				tables: Arr.map(trustedJson<ReadonlyArray<TableDocument>>(texts.tables), tableOf),
 				indexes: Arr.map(
 					trustedJson<ReadonlyArray<Document<CatalogIndex>>>(texts.indexes),

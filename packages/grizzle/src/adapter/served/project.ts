@@ -554,6 +554,7 @@ const liveReadsOf = (roles: ReadonlyArray<ServedRoleForm>): ReadonlyArray<LiveRe
 const loginLive = (
 	reads: ReadonlyArray<LiveRead>,
 	root: Identifier<"schema">,
+	internals: Identifier<"schema">,
 	source: ServedSnapshot["derived"]["live"]
 ): Result.Result<ServedLive, UnsourcedLogin | RefusedProgram> => {
 	const [first] = reads
@@ -574,7 +575,7 @@ const loginLive = (
 			)
 		}
 	}
-	return Result.succeed(servedLiveOf(root, source))
+	return Result.succeed(servedLiveOf(root, internals, source))
 }
 
 /**
@@ -609,7 +610,7 @@ export const servedFileOf = (
 			...Arr.map(rest, (layered) => roleOf(layered, compiled.footprints, snapshot))
 		])
 		const used = servedRosters(roles)
-		const live = yield* loginLive(liveReadsOf(roles), root, snapshot.derived.live)
+		const live = yield* loginLive(liveReadsOf(roles), root, schema, snapshot.derived.live)
 		return {
 			login: login.name,
 			fingerprint: snapshot.fingerprint,

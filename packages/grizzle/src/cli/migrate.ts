@@ -2,6 +2,7 @@ import { Array as Arr, Console, Effect, type FileSystem, Path, Result } from "ef
 import {
 	applyMigrations,
 	checkDriftOf,
+	type LockWait,
 	planMigrations,
 	type SchemaApplyReport,
 	type SchemaVerdict
@@ -210,12 +211,12 @@ const checkedMigration = Effect.fn("checkedMigration")(function* (
  * session opens it prints each schema's verdict line, as `grizzle plan` does (planMigrations), so the line stands
  * before any statement runs. The runner applies exactly the texts checkedMigration read.
  */
-const appliedMigration = (checked: CheckedMigration) =>
+const appliedMigration = (checked: CheckedMigration, lockWait: LockWait) =>
 	Effect.gen(function* () {
 		const input = { connection: checked.connection, targets: checked.targets }
 		const verdicts = yield* planMigrations(input)
 		yield* Effect.forEach(renderVerdicts(verdicts), (line) => Console.log(line), { discard: true })
-		return yield* applyMigrations(input)
+		return yield* applyMigrations(input, lockWait)
 	})
 
 /**
@@ -249,12 +250,16 @@ const anyBreaking = (verdicts: ReadonlyArray<SchemaVerdict>): boolean =>
  */
 export const migrate = (
 	deployment: Deployment,
-	schema: string
+	schema: string,
+	lockWait: LockWait
 ): Effect.Effect<
 	ReadonlyArray<SchemaApplyReport>,
 	DeploymentError<ApplyReason>,
 	FileSystem.FileSystem | Path.Path
-> => Effect.flatMap(checkedMigration(deployment, schema), appliedMigration)
+> =>
+	Effect.flatMap(checkedMigration(deployment, schema), (checked) =>
+		appliedMigration(checked, lockWait)
+	)
 
 /** A schema whose catalog matched its snapshot. */
 export interface DriftReport {
@@ -462,7 +467,7 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 		case "migrate": {
 			const checked = yield* Effect.forEach(schemas, (schema) => checkedMigration(config, schema))
 			const applied = yield* Effect.forEach(checked, (c) =>
-				Effect.catchTag(appliedMigration(c), "MigrateError", (error) =>
+				Effect.catchTag(appliedMigration(c, command.lockWait), "MigrateError", (error) =>
 					refused(new MigrateStopped({ error }))
 				)
 			)

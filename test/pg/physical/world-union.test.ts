@@ -85,7 +85,7 @@ export const aUnionEntryReadAtItsKeyReadsEachArmsTableAtTheKey = property.exhaus
 						[]
 					)
 					yield* connection.query(
-						sealedEntrySql(installed.schema, { Session: { sub: signedIn } }),
+						sealedEntrySql(installed.installation.names.schema, { Session: { sub: signedIn } }),
 						[]
 					)
 					const read = yield* servedRead(

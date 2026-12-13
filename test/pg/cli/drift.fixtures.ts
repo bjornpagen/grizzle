@@ -3,6 +3,7 @@
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { array, constant, type Gen, weighted, type Steered } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
+import { internalsSchema } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { pickFrom, pickGen, pickOf } from "#test/support/pick.ts"
@@ -203,7 +204,7 @@ export const changeOf = (kind: Planted, [first, second, third]: Picks, n: DriftN
 			case "a function's volatility": {
 				const rows = yield* admin.queryValues(
 					"SELECT p.oid::regprocedure::text, p.proname::text, p.provolatile::text FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS s ON s.oid = p.pronamespace WHERE s.nspname = ANY ($1::text[]) AND p.prokind = 'f' AND p.provolatile <> 'i' ORDER BY 2, 1",
-					[[...n.viewSchemas, n.schema]]
+					[[...n.viewSchemas, n.schema, internalsSchema(n.schema)]]
 				)
 				const row = picked(rows, first, "a function a world reads")
 				const signature = column(row, 0)

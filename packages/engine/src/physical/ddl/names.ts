@@ -63,14 +63,18 @@ export interface InstallNames extends PhysicalNames {
 	 */
 	readonly claims: VerifiedReading
 	/**
-	 * The identity of the root's PostgreSQL schema, which holds what is the installation's own, every level's alike:
-	 * its migrations ledger, its refusal, isolation and snapshot functions, its constants, its domain and text domains
-	 * and its rules' functions.
+	 * The identity of the installation's internals schema, `__grizzle_<root>` (identity.internals), which holds what is
+	 * the installation's own, every level's alike: its migrations ledger, its refusal, isolation and snapshot functions,
+	 * its constants, its domain and text domains and its rules' functions. No declared object stands in it, and no other
+	 * installation's.
 	 */
 	readonly installation: Identity<"schema">
-	/** The root's PostgreSQL schema, the installation's identifier. */
+	/** The installation's internals schema, the installation's identifier. */
 	readonly schema: Identifier<"schema">
-	/** The root's schema as the schema of the types it holds, the domain and text domains. */
+	/** The root level's PostgreSQL schema, what a snapshot names its installation by (deploy/snapshot/types.ts
+	 * SnapshotRoot) and the internals schema is named after. */
+	readonly root: Identifier<"schema">
+	/** The internals schema as the schema of the types it holds, the domain and text domains. */
 	readonly types: TypeSchema
 	/**
 	 * The identity of each level's PostgreSQL schema, root first, as Owned.levels lists the levels: a level's schema
@@ -81,7 +85,10 @@ export interface InstallNames extends PhysicalNames {
 	readonly levelSchemas: LevelSchemas
 	/** The index among `levels` of the level that declares a relation, a roster among them. */
 	readonly levelIndexOf: (relation: string) => number
-	/** The identity of the PostgreSQL schema of the level that declares a relation, a roster among them. */
+	/**
+	 * The identity of the PostgreSQL schema a relation's table stands in: the level's that declares it, a roster among
+	 * them; a canonical relation's, whose table grizzle names, the internals schema.
+	 */
 	readonly levelOf: (relation: string) => Identity<"schema">
 	/** The table of a head, by its name (ir/instant.ts HeadName), in the schema its identities place it in
 	 * (headIdentities, physical/ddl/stamps.ts). */
@@ -648,10 +655,9 @@ const levelCodes = (codes: Codebook, owned: Owned): Codebook => {
 
 /**
  * The identities a head's objects are named by (physical/ddl/stamps.ts), by its name (ir/instant.ts HeadName): its
- * table's, its table's primary key's and its stamp function's, and the relation whose level's schema they stand in. A
- * unit's scope is named by its unit, in the root's schema, as a sealed unit's founding is (physical/ddl/seal.ts), since
- * every level over the unit stamps it alike; a place, and a clock no unit holds, by its relation and field, in that
- * relation's level's schema.
+ * table's, its table's primary key's and its stamp function's, each in the installation's internals schema, as a sealed
+ * unit's founding is (physical/ddl/seal.ts): a unit's scope by its unit, since every level over the unit stamps it
+ * alike; a place, and a clock no unit holds, by its relation and field.
  */
 export const headIdentities = (
 	named: HeadName
@@ -659,31 +665,22 @@ export const headIdentities = (
 	readonly table: Identity<"head" | "unitHead">
 	readonly key: Identity<"headKey" | "unitHeadKey">
 	readonly stamp: Identity<"stamp" | "unitStamp">
-	/** The level whose schema holds its objects: its relation's, or the root's for a unit's head. */
-	readonly level: HeadLevel
 } => {
 	switch (named.kind) {
 		case "field":
 			return {
 				table: identity.head(named.relation, named.field),
 				key: identity.headKey(named.relation, named.field),
-				stamp: identity.stamp(named.relation, named.field),
-				level: { kind: "relation", relation: named.relation }
+				stamp: identity.stamp(named.relation, named.field)
 			}
 		case "unit":
 			return {
 				table: identity.unitHead(named.unit),
 				key: identity.unitHeadKey(named.unit),
-				stamp: identity.unitStamp(named.unit),
-				level: { kind: "root" }
+				stamp: identity.unitStamp(named.unit)
 			}
 	}
 }
-
-/** The level a head's objects stand in (headIdentities): its relation's, or the root's. */
-export type HeadLevel =
-	| { readonly kind: "relation"; readonly relation: string }
-	| { readonly kind: "root" }
 
 /** The installed names of one schema, gathered under the PostgreSQL schema the installation targets, so the installer,
  * the grants and the query lowerings (`PhysicalNames`) address one set of objects. Every name is minted at the naming
@@ -704,17 +701,19 @@ export type HeadLevel =
 export const installNames = (input: NamesInput): InstallNames => {
 	const { owned, levels } = input
 	const codes = levelCodes(input.codes, owned)
-	const installation = levels[0]
+	const root = levels[0]
+	const installation = identity.internals(root)
 	const schema = identifierOf(installation)
 	const types = installationTypes(installation)
 	const levelSchemas = levelSchemasOf(owned, levels)
 	const levelIndexOf = (relation: string): number =>
 		installedLevel(owned, input.canonical, relation)
+	/** The schema `relation`'s table and every part PostgreSQL binds to it stand in: a canonical relation's, whose table
+	 * grizzle names (a derived relation's store), the internals schema; an owned one's, its level's. */
 	const levelOf = (relation: string): Identity<"schema"> =>
-		installedAt(levels, levelIndexOf(relation))
-	/** The schema a head's objects stand in (headIdentities): its relation's level's, or the root's. */
-	const headSchema = (level: HeadLevel): string =>
-		identifierOf(level.kind === "root" ? installation : levelOf(level.relation))
+		installableOf(owned, input.canonical, relation).kind === "canonical"
+			? installation
+			: installedAt(levels, levelIndexOf(relation))
 	/**
 	 * Each declared domain, minted once from its definition's digest: an inner domain's is read while an outer one's
 	 * is spelled.
@@ -756,13 +755,14 @@ export const installNames = (input: NamesInput): InstallNames => {
 	const names: InstallNames = {
 		installation,
 		schema,
+		root: identifierOf(root),
 		types,
 		levels,
 		levelSchemas,
 		levelIndexOf,
 		levelOf,
 		vectorSchema: vectorTypes(input.vectorSchema),
-		installed: new Set(levels.map(identifierOf)),
+		installed: new Set([schema, ...levels.map(identifierOf)]),
 		refusal: refusalRef(schema),
 		claims: { kind: "verified", reader: claimsReaderRef(schema) },
 		declaredFunction: (name) => {
@@ -804,7 +804,7 @@ export const installNames = (input: NamesInput): InstallNames => {
 			name: identifierOf(identity.variantDomain(variant))
 		}),
 		bitsDomain: (roster) => ({
-			schema: installationTypes(levelOf(roster)),
+			schema: types,
 			name: identifierOf(bitsNamed(roster))
 		}),
 		rosterNames: (roster) => ({
@@ -843,11 +843,11 @@ export const installNames = (input: NamesInput): InstallNames => {
 		],
 		head: (head) => {
 			const named = headIdentities(head)
-			return { schema: headSchema(named.level), name: identifierOf(named.table) }
+			return { schema, name: identifierOf(named.table) }
 		},
 		stamp: (head) => {
 			const named = headIdentities(head)
-			return { schema: headSchema(named.level), name: identifierOf(named.stamp) }
+			return { schema, name: identifierOf(named.stamp) }
 		},
 		primaryKey: (relation) => {
 			const r = relationOf(owned, relation)

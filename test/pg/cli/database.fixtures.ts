@@ -8,6 +8,7 @@ import { Array as Arr, Effect, Option, Redacted, Result, String as Str } from "e
 import { ChildProcess } from "effect/process"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { pgPin } from "#test/support/env.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import {
 	cli,
 	commandConnections,
@@ -176,7 +177,7 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 			{ database: templateName, outcome: "stood" },
 			"and then takes it as it stands"
 		)
-		yield* Effect.orDie(gDeploy.migrate(into(templateName), schema))
+		yield* Effect.orDie(gDeploy.migrate(into(templateName), schema, noLockWait))
 		const roles = yield* Effect.orDie(gDeploy.roles(into(templateName), schema))
 		assert.ok(roles.length > 0, "the installation has roles")
 		yield* Effect.orDie(
@@ -239,7 +240,7 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 		 */
 		const orphanedInto = into(orphanedName)
 		yield* Effect.orDie(gDeploy.ensureDatabase(orphanedInto, maintenance))
-		yield* Effect.orDie(gDeploy.migrate(orphanedInto, schema))
+		yield* Effect.orDie(gDeploy.migrate(orphanedInto, schema, noLockWait))
 		const installed = yield* Effect.orDie(gDeploy.roles(orphanedInto, schema))
 		yield* substrate.superuser(`DROP DATABASE ${quoteIdent(orphanedName)} WITH (FORCE)`)
 		const orphans = yield* substrate.admin.queryValues(
@@ -252,7 +253,7 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 			"the dropped database leaves its installation's roles standing"
 		)
 		yield* Effect.orDie(gDeploy.ensureDatabase(orphanedInto, maintenance))
-		const adopted = yield* Effect.result(gDeploy.migrate(orphanedInto, schema))
+		const adopted = yield* Effect.result(gDeploy.migrate(orphanedInto, schema, noLockWait))
 		assert.ok(
 			Result.isSuccess(adopted),
 			`migrate installs again over the roles a dropped database left: ${Result.isFailure(adopted) ? adopted.failure.message : ""}`

@@ -18,6 +18,7 @@ import { framedNow } from "#test/support/deadline.ts"
 import { fenceSql, prologueIn } from "#test/support/flight/model.ts"
 import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import {
 	kept,
 	openMigrator,
@@ -146,9 +147,11 @@ export const runCase = (x: AdviceCase) =>
 				yield* leave
 				const m = yield* openMigrator(s, s.owner)
 				const applied = yield* Effect.result(
-					applyOnSession(m, [
-						committedOf({ snapshot: drafted.snapshot, folders: [reviewedSource(drafted, kept)] })
-					])
+					applyOnSession(
+						m,
+						[committedOf({ snapshot: drafted.snapshot, folders: [reviewedSource(drafted, kept)] })],
+						noLockWait
+					)
 				)
 				const schemas = yield* s.admin.queryValues(
 					"SELECT count(*)::text FROM pg_catalog.pg_namespace WHERE nspname = $1",

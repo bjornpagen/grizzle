@@ -29,6 +29,7 @@ import {
 	type ServeArgument
 } from "#test/pg/migrate/old-colour-serves.child.ts"
 import { repoRoot } from "#test/support/files.ts"
+import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import { configName, workspace } from "#test/support/pg/cli/support.ts"
 import { treeAt, treeWorkspace } from "#test/support/pg/migrate/previous.ts"
 import { hardenedNode, run } from "#test/support/process.ts"
@@ -339,7 +340,7 @@ export const walk = (c: OldColourCase, note: (feature: OldColourFeature) => void
 		const draftedTexts = yield* Effect.forEach(drafted, (f) => folderTexts(fresh.dir, name, f))
 		const shapes = Arr.map(Arr.flatMap(Arr.flatten(draftedTexts), splitStatements), shapeOf)
 		const extensionsBefore = yield* extensions
-		const migrated = yield* cli(fresh, name, ["migrate"], env)
+		const migrated = yield* cli(fresh, name, ["migrate", ...noLockWaitArgs("migrate")], env)
 		const extensionsAfter = yield* extensions
 		const run = yield* runTargets(name)
 		const ix = yield* indexes(name)

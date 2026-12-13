@@ -1921,7 +1921,7 @@ const addRole = (
 		grant(["USAGE"], {
 			kind: "SCHEMA",
 			names: extendNonEmpty<string>(
-				[identifierOf(b.names.levels[0]), ...levels.slice(1).map(identifierOf)],
+				[b.schema, identifierOf(b.names.levels[0]), ...levels.slice(1).map(identifierOf)],
 				[...viewSchemas.keys()]
 			)
 		})

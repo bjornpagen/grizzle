@@ -70,7 +70,7 @@ export const aWorldViewReadAtItsKeyReadsTheBodysTableAtTheKeyPastTheBodysWith = 
 						[]
 					)
 					yield* connection.query(
-						sealedEntrySql(installed.schema, {
+						sealedEntrySql(installed.installation.names.schema, {
 							Session: { sub: signedIn, barred: String(barred) }
 						}),
 						[]

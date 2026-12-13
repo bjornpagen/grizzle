@@ -22,6 +22,7 @@ import {
 	type Select,
 	type SelectCore,
 	type SetOperand,
+	type SetSchema,
 	sourceQualifier,
 	type SqlStatement,
 	judgeMarkerColumn,
@@ -428,7 +429,7 @@ const columnsOf = (e: Expr): ReadonlyArray<string> => {
  * query names that the relation has, since the model resolves no alias. */
 const readsOf = (
 	query: OperandSelect,
-	schema: string,
+	schemas: InstallationSchemas,
 	columnsOfRelation: (name: string) => ReadonlyArray<string>
 ): ReadonlyMap<string, ReadonlySet<string>> => {
 	const relations: Array<string> = []
@@ -437,7 +438,7 @@ const readsOf = (
 		...identityHooks,
 		fromSource: (item: FromSource) => {
 			const table = tableOfSource(item)
-			if (table?.schema === schema) {
+			if (table !== undefined && schemas.has(table.schema)) {
 				relations.push(table.name)
 			}
 			return item
@@ -455,12 +456,15 @@ const readsOf = (
 }
 
 /** The functions of `schema` an expression calls, each once, its subqueries' and their FROM functions' included. */
-const callsOf = (exprs: ReadonlyArray<Expr>, schema: string): ReadonlyArray<string> => {
+const callsOf = (
+	exprs: ReadonlyArray<Expr>,
+	schemas: InstallationSchemas
+): ReadonlyArray<string> => {
 	const out = new Set<string>()
 	const hooks = {
 		...identityHooks,
 		expr: (x: Expr) => {
-			if (x.kind === "call" && x.fn.kind === "qualified" && x.fn.schema === schema) {
+			if (x.kind === "call" && x.fn.kind === "qualified" && schemas.has(x.fn.schema)) {
 				out.add(x.fn.name)
 			}
 			return x
@@ -473,12 +477,12 @@ const callsOf = (exprs: ReadonlyArray<Expr>, schema: string): ReadonlyArray<stri
 }
 
 /** The functions of `schema` a query calls. */
-const queryCalls = (query: Select, schema: string): ReadonlyArray<string> => {
+const queryCalls = (query: Select, schemas: InstallationSchemas): ReadonlyArray<string> => {
 	const out = new Set<string>()
 	transformSelect(query, {
 		...identityHooks,
 		expr: (x) => {
-			if (x.kind === "call" && x.fn.kind === "qualified" && x.fn.schema === schema) {
+			if (x.kind === "call" && x.fn.kind === "qualified" && schemas.has(x.fn.schema)) {
 				out.add(x.fn.name)
 			}
 			return x
@@ -487,22 +491,22 @@ const queryCalls = (query: Select, schema: string): ReadonlyArray<string> => {
 	return [...out]
 }
 
-const generationOf = (c: ColumnDef, schema: string): Generation => {
+const generationOf = (c: ColumnDef, schemas: InstallationSchemas): Generation => {
 	if (c.generated.kind === "plain") {
 		return { kind: "none" }
 	}
 	switch (c.generated.kind) {
 		case "stored":
-			return { kind: "stored", calls: callsOf([c.generated.expr], schema) }
+			return { kind: "stored", calls: callsOf([c.generated.expr], schemas) }
 		case "partial":
-			return { kind: "partial", calls: callsOf([c.generated.when, c.generated.expr], schema) }
+			return { kind: "partial", calls: callsOf([c.generated.when, c.generated.expr], schemas) }
 	}
 }
 
-const columnOf = (c: ColumnDef, schema: string): Column => ({
+const columnOf = (c: ColumnDef, schemas: InstallationSchemas): Column => ({
 	name: c.name,
 	type: c.type,
-	generation: generationOf(c, schema)
+	generation: generationOf(c, schemas)
 })
 
 /**
@@ -1532,8 +1536,21 @@ const windowColumn = (
 	return upTo(count, (row) => out.get(row))
 }
 
+/**
+ * The PostgreSQL schemas of one installation the model holds: its levels' and its internals schema, `grizzle_<root>`
+ * (physical/ddl/names.ts InstallNames), each object keyed by its name alone, which no two of them share. A statement on
+ * any other schema's object is outside the model.
+ */
+type InstallationSchemas = ReadonlySet<string>
+
+/** The schemas of the installation `names` names (InstallationSchemas). */
+export const installationSchemas = (names: {
+	readonly schema: string
+	readonly levels: ReadonlyArray<{ readonly identifier: string }>
+}): InstallationSchemas => new Set([...Arr.map(names.levels, (l) => l.identifier), names.schema])
+
 class Model {
-	readonly #schema: string
+	readonly #schemas: InstallationSchemas
 	readonly #tables = new Map<string, Live>()
 	readonly #constraints = new Map<string, Map<string, Constraint>>()
 	readonly #indexes = new Map<string, Index>()
@@ -1568,8 +1585,8 @@ class Model {
 	readonly #converted = new Set<string>()
 	#created: number
 
-	constructor(schema: string, state: State) {
-		this.#schema = schema
+	constructor(schemas: InstallationSchemas, state: State) {
+		this.#schemas = schemas
 		for (const [name, t] of state.tables) {
 			this.#tables.set(name, { columns: [...t.columns], rows: Arr.map(t.rows, (r) => new Map(r)) })
 		}
@@ -1603,9 +1620,15 @@ class Model {
 		this.#created = state.created
 	}
 
-	/** Whether a name is of this schema; a statement on another schema's object is outside the model. */
+	/** Whether a name is of the installation's schemas; a statement on another schema's object is outside the model. */
 	#ours(name: ObjectName): boolean {
-		return name.schema === this.#schema
+		return this.#schemas.has(name.schema)
+	}
+
+	/** An object the model holds by its name alone, under the first of the installation's schemas that holds it: the
+	 * model keys every object by its name, which no two of an installation's schemas share. */
+	#installed(name: string): ObjectName {
+		return { schema: Arr.join([...this.#schemas], "|"), name }
 	}
 
 	/** The relation namespace (pg_class): tables, views and indexes. */
@@ -1887,7 +1910,7 @@ class Model {
 
 	/** A column's type as a foreign key compares it: a domain of the schema read through to its base type. */
 	#base(type: TypeRef): TypeRef {
-		if (type.kind !== "named" || type.schema !== this.#schema) {
+		if (type.kind !== "named" || !this.#schemas.has(type.schema)) {
 			return type
 		}
 		const d = this.#domains.get(type.name)
@@ -1912,8 +1935,8 @@ class Model {
 				if (c.kind !== "foreignKey") {
 					continue
 				}
-				const table: ObjectName = { schema: this.#schema, name: source }
-				const target: ObjectName = { schema: this.#schema, name: c.references }
+				const table = this.#installed(source)
+				const target = this.#installed(c.references)
 				const t = this.#table(table)
 				const u = this.#table(target)
 				for (const [i, column] of c.columns.entries()) {
@@ -2035,7 +2058,7 @@ class Model {
 				for (const k of columns) {
 					this.#column(t, table, k)
 				}
-				const calls = callsOf([c.predicate], this.#schema)
+				const calls = callsOf([c.predicate], this.#schemas)
 				this.#callable(calls, `the constraint ${c.name} of ${printObjectName(table)}`)
 				if (valid) {
 					this.#validateCheck(table.name, c.name, c.predicate)
@@ -2230,7 +2253,7 @@ class Model {
 
 	/** A named type of the schema a column or a domain is declared with, which must be there. */
 	#typeExists(type: TypeRef): void {
-		if (type.kind === "named" && type.schema === this.#schema && !this.#domains.has(type.name)) {
+		if (type.kind === "named" && this.#schemas.has(type.schema) && !this.#domains.has(type.name)) {
 			refuse("42704", `the type ${printType(type)} does not exist`)
 		}
 	}
@@ -2245,20 +2268,66 @@ class Model {
 		}
 		this.#domains.delete(name.name)
 		this.#domains.set(to, d)
-		const renamed = (type: TypeRef): TypeRef =>
-			type.kind === "named" && type.schema === name.schema && type.name === name.name
-				? { ...type, name: to }
+		this.#referTypeTo(name, { schema: name.schema, name: to })
+	}
+
+	/** Every reference to the type `from`, a column's, a domain's base or a trigger's, made a reference to `to`: a type
+	 * renamed or moved keeps its OID, so what uses it follows it. */
+	#referTypeTo(from: ObjectName, to: ObjectName): void {
+		const moved = (type: TypeRef): TypeRef =>
+			type.kind === "named" && type.schema === from.schema && type.name === from.name
+				? { ...type, schema: testTypeSchema(to.schema), name: to.name }
 				: type
 		for (const t of this.#tables.values()) {
-			t.columns = Arr.map(t.columns, (c) => ({ ...c, type: renamed(c.type) }))
+			t.columns = Arr.map(t.columns, (c) => ({ ...c, type: moved(c.type) }))
 		}
 		for (const [n, x] of this.#domains) {
-			this.#domains.set(n, { ...x, base: renamed(x.base) })
+			this.#domains.set(n, { ...x, base: moved(x.base) })
 		}
 		for (const of of this.#triggers.values()) {
 			for (const [n, t] of of) {
-				of.set(n, { ...t, types: Arr.map(t.types, renamed) })
+				of.set(n, { ...t, types: Arr.map(t.types, moved) })
 			}
+		}
+	}
+
+	/**
+	 * ALTER … SET SCHEMA between two of the installation's schemas: the object keeps its name and its OID, so the model,
+	 * which keys every object by its name, holds it as it did, and every reference to a moved type names its new schema.
+	 * An object moved out of the installation's schemas, or into them from another, is outside the model.
+	 */
+	#setSchema(s: SetSchema): void {
+		if (!this.#ours(s.name)) {
+			return
+		}
+		if (!this.#schemas.has(s.to)) {
+			throw new Error(
+				`the model of a migration holds no object moved out of the installation: ${printObjectName(s.name)} to ${s.to}`
+			)
+		}
+		switch (s.object) {
+			case "TABLE":
+				if (!this.#views.has(s.name.name)) {
+					this.#table(s.name)
+				}
+				return
+			case "DOMAIN":
+				if (!this.#domains.has(s.name.name)) {
+					refuse("42704", `the domain ${printObjectName(s.name)} does not exist`)
+				}
+				this.#referTypeTo(s.name, { schema: s.to, name: s.name.name })
+				return
+			case "TYPE":
+				if (!this.#rowTypes.has(s.name.name)) {
+					refuse("42704", `the type ${printObjectName(s.name)} does not exist`)
+				}
+				this.#referTypeTo(s.name, { schema: s.to, name: s.name.name })
+				return
+			case "FUNCTION":
+				if (!this.#functions.has(s.name.name)) {
+					refuse("42883", `the function ${printObjectName(s.name)} does not exist`)
+				}
+				return
 		}
 	}
 
@@ -2308,7 +2377,7 @@ class Model {
 			if (!this.#functions.has(name)) {
 				refuse(
 					"42883",
-					`${what} calls the function ${this.#schema}.${name}(), which does not exist`
+					`${what} calls the function ${name}() of the installation, which does not exist`
 				)
 			}
 		}
@@ -2318,7 +2387,7 @@ class Model {
 	#constant(name: string, seen: ReadonlySet<string>): SqlValue {
 		const f = this.#functions.get(name)
 		if (f === undefined) {
-			return refuse("42883", `the function ${this.#schema}.${name}() does not exist`)
+			return refuse("42883", `the function ${name}() of the installation does not exist`)
 		}
 		if (seen.has(name)) {
 			return unevaluable(`the constant ${name}, which calls itself`)
@@ -2403,7 +2472,7 @@ class Model {
 
 	/** The CHECKs a value of `type` must meet: every CHECK of each domain of the schema it is, read through to its base. */
 	#checksOfType(type: TypeRef): ReadonlyArray<readonly [string, DomainCheck]> {
-		if (type.kind !== "named" || type.schema !== this.#schema) {
+		if (type.kind !== "named" || !this.#schemas.has(type.schema)) {
 			return []
 		}
 		const d = this.#domains.get(type.name)
@@ -2441,7 +2510,7 @@ class Model {
 	#validateDomain(domain: string, name: string, check: DomainCheck): void {
 		const isOf = (type: TypeRef): boolean =>
 			type.kind === "named" &&
-			type.schema === this.#schema &&
+			this.#schemas.has(type.schema) &&
 			(type.name === domain || this.#domainOver(type.name, domain))
 		for (const [table, t] of this.#tables) {
 			for (const c of t.columns) {
@@ -2457,7 +2526,7 @@ class Model {
 		const d = this.#domains.get(name)
 		return (
 			d?.base.kind === "named" &&
-			d.base.schema === this.#schema &&
+			this.#schemas.has(d.base.schema) &&
 			(d.base.name === domain || this.#domainOver(d.base.name, domain))
 		)
 	}
@@ -3106,7 +3175,7 @@ class Model {
 								this.#table(t)
 								return [t.name]
 							})
-						: s.scope.schemas.includes(this.#schema)
+						: Arr.some(s.scope.schemas, (schema) => this.#schemas.has(schema))
 							? [...this.#tables.keys()]
 							: []
 				this.#lifted.set(
@@ -3160,7 +3229,7 @@ class Model {
 							`both default and generation expression specified for column "${a.column.name}" of table "${s.table.name}"`
 						)
 					}
-					const column = columnOf(a.column, this.#schema)
+					const column = columnOf(a.column, this.#schemas)
 					this.#addColumn(s.table, column, () =>
 						this.#stored(evaluate(a.default, this.#scope(new Map())), column, s.table)
 					)
@@ -3169,7 +3238,7 @@ class Model {
 				case "addColumn": {
 					const generated = a.column.generated
 					this.#typeExists(a.column.type)
-					const column = columnOf(a.column, this.#schema)
+					const column = columnOf(a.column, this.#schemas)
 					if (column.generation.kind === "stored" || column.generation.kind === "partial") {
 						this.#callable(column.generation.calls, `the generated column ${a.column.name}`)
 					}
@@ -3187,7 +3256,7 @@ class Model {
 							`the column ${a.column.name} of ${printObjectName(s.table)} already exists`
 						)
 					}
-					const column = columnOf(a.column, this.#schema)
+					const column = columnOf(a.column, this.#schemas)
 					t.columns.push(column)
 					if (column.generation.kind === "stored" || column.generation.kind === "partial") {
 						for (const row of t.rows) {
@@ -3304,10 +3373,10 @@ class Model {
 					}
 					const generation =
 						a.generation.kind === "stored"
-							? { kind: "stored" as const, calls: callsOf([a.generation.expr], this.#schema) }
+							? { kind: "stored" as const, calls: callsOf([a.generation.expr], this.#schemas) }
 							: {
 									kind: "partial" as const,
-									calls: callsOf([a.generation.when, a.generation.expr], this.#schema)
+									calls: callsOf([a.generation.when, a.generation.expr], this.#schemas)
 								}
 					this.#callable(generation.calls, `the generated column ${a.column}`)
 					t.columns[at] = { ...c, generation }
@@ -3632,7 +3701,7 @@ class Model {
 					return
 				}
 				this.#claimRelation(s.table.name, `the table ${printObjectName(s.table)}`)
-				const columns = Arr.map(s.columns, (c) => columnOf(c, this.#schema))
+				const columns = Arr.map(s.columns, (c) => columnOf(c, this.#schemas))
 				for (const [i, c] of columns.entries()) {
 					if (
 						!Option.contains(
@@ -3672,6 +3741,9 @@ class Model {
 				} else if (s.object !== "SCHEMA" && this.#ours(s.name)) {
 					this.#rename(s)
 				}
+				return
+			case "setSchema":
+				this.#setSchema(s)
 				return
 			case "renameColumn": {
 				if (!this.#ours(s.table)) {
@@ -3732,7 +3804,7 @@ class Model {
 				if (this.#ours(s.table)) {
 					this.#claimRelation(s.table.name, `the table ${printObjectName(s.table)}`)
 					this.#tables.set(s.table.name, {
-						columns: [columnOf(builtinColumn("secret", types.bytea), this.#schema)],
+						columns: [columnOf(builtinColumn("secret", types.bytea), this.#schemas)],
 						rows: []
 					})
 				}
@@ -3849,13 +3921,13 @@ class Model {
 				}
 				this.#claimRelation(s.name.name, `the stored table ${printObjectName(s.name)}`)
 				this.#callable(
-					queryCalls(s.query, this.#schema),
+					queryCalls(s.query, this.#schemas),
 					`the stored table ${printObjectName(s.name)}`
 				)
 				this.#views.set(s.name.name, {
 					columns: Arr.map(s.columns, (c) => c.name),
-					reads: readsOf(s.query, this.#schema, (r) => this.#columnsOfRelation(r)),
-					calls: queryCalls(s.query, this.#schema)
+					reads: readsOf(s.query, this.#schemas, (r) => this.#columnsOfRelation(r)),
+					calls: queryCalls(s.query, this.#schemas)
 				})
 				return
 			case "drop":
@@ -3898,7 +3970,7 @@ class Model {
 					constraints: new Map(
 						Arr.map(s.constraints, (c) => {
 							const predicate = domainPredicate(c)
-							const calls = callsOf([predicate], this.#schema)
+							const calls = callsOf([predicate], this.#schemas)
 							this.#callable(calls, `the constraint ${c.name} of the domain ${s.name.name}`)
 							return [c.name, { predicate, calls, valid: true }] as const
 						})
@@ -3924,7 +3996,7 @@ class Model {
 							)
 						}
 						const predicate = domainPredicate(a.constraint)
-						const calls = callsOf([predicate], this.#schema)
+						const calls = callsOf([predicate], this.#schemas)
 						this.#callable(
 							calls,
 							`the constraint ${a.constraint.name} of the domain ${s.name.name}`
@@ -3996,13 +4068,13 @@ class Model {
 			case "createConstant":
 				this.#addFunction(s.name, {
 					body: { kind: "constant", expr: s.body },
-					calls: callsOf([s.body], this.#schema)
+					calls: callsOf([s.body], this.#schemas)
 				})
 				return
 			case "replaceConstant":
 				this.#replaceFunction(s.constant.name, {
 					body: { kind: "constant", expr: s.constant.body },
-					calls: callsOf([s.constant.body], this.#schema)
+					calls: callsOf([s.constant.body], this.#schemas)
 				})
 				return
 			case "packConstant":
@@ -4019,18 +4091,21 @@ class Model {
 			}
 			case "fillStored":
 				this.#relation(s.table)
-				this.#callable(queryCalls(s.query, this.#schema), `the fill of ${printObjectName(s.table)}`)
+				this.#callable(
+					queryCalls(s.query, this.#schemas),
+					`the fill of ${printObjectName(s.table)}`
+				)
 				return
 			case "createView": {
 				const key = `view ${s.name.schema}.${s.name.name}`
 				if (this.#dependents.has(key)) {
 					refuse("42P07", `the ${key} already exists`)
 				}
-				const calls = queryCalls(s.query, this.#schema)
+				const calls = queryCalls(s.query, this.#schemas)
 				this.#callable(calls, `the ${key}`)
 				this.#dependents.set(key, {
 					columns: s.columns,
-					reads: readsOf(s.query, this.#schema, (r) => this.#columnsOfRelation(r)),
+					reads: readsOf(s.query, this.#schemas, (r) => this.#columnsOfRelation(r)),
 					calls
 				})
 				return
@@ -4048,7 +4123,7 @@ class Model {
 				const named = Arr.flatMap(filters, columnsOf)
 				this.#dependents.set(key, {
 					columns: [],
-					calls: callsOf(filters, this.#schema),
+					calls: callsOf(filters, this.#schemas),
 					reads: new Map([
 						[
 							s.table.name,
@@ -4143,7 +4218,7 @@ class Model {
 				for (const sub of a.actions) {
 					if (sub.kind === "addColumnPlaceholder") {
 						this.#typeExists(sub.column.type)
-						this.#addColumn(a.table, columnOf(sub.column, this.#schema), () => ({
+						this.#addColumn(a.table, columnOf(sub.column, this.#schemas), () => ({
 							kind: "value",
 							value: placeholder({ ...sub, table: a.table })
 						}))
@@ -4167,10 +4242,10 @@ class Model {
 			case "reviewerRecheck":
 				return
 			case "violation":
-				for (const relation of readsOf(a.query, this.#schema, (r) =>
+				for (const relation of readsOf(a.query, this.#schemas, (r) =>
 					this.#columnsOfRelation(r)
 				).keys()) {
-					this.#relation({ schema: this.#schema, name: relation })
+					this.#relation(this.#installed(relation))
 				}
 				return
 		}
@@ -4206,12 +4281,12 @@ export interface ModelFile {
 
 /** The state after a reviewed migration of `schema` runs on `state`, or where it fails. */
 export const interpret = (
-	schema: string,
+	schemas: InstallationSchemas,
 	state: State,
 	files: ReadonlyArray<ModelFile>,
 	placeholder: PlaceholderValue
 ): Result.Result<State, InterpretFailure> => {
-	const s = new Model(schema, state)
+	const s = new Model(schemas, state)
 	for (const f of files) {
 		for (const [k, a] of f.actions.entries()) {
 			try {
@@ -4240,11 +4315,11 @@ const noPlaceholder: PlaceholderValue = (p) => {
 /** The state of `schema` installed from nothing by `statements` in order, as a fresh installation runs them, or where
  * they fail. */
 export const installState = (
-	schema: string,
+	schemas: InstallationSchemas,
 	statements: ReadonlyArray<SqlStatement>
 ): Result.Result<State, InterpretFailure> =>
 	interpret(
-		schema,
+		schemas,
 		emptyState,
 		[
 			{

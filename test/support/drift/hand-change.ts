@@ -13,7 +13,8 @@
  *   tgenabled). This is the one module whose SQL text names DISABLE TRIGGER: the toolchain's lint
  *   (testing/no-trigger-switch) refuses it, and session_replication_role, the same switch, in every other test source,
  *   so no fixture lifts a guard or a capture by them, and a state no production path reaches stays unwritable.
- * - `function body`: a function of the schema, of any language and body, created again under its own header with its
+ * - `function body`: a function of the installation's internals schema (core/identity.ts internalsSchema), of any
+ *   language and body, created again under its own header with its
  *   body edited: a body PostgreSQL stores as text (pg_proc.prosrc) with a comment line added before it, a body it parses
  *   (pg_proc.prosqlbody, `RETURN <expr>`) returning COALESCE(<expr>, NULL), the same value.
  * - `constant`: a constant function the snapshot does not name created in the schema.
@@ -24,6 +25,7 @@
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import type { DriftMismatch } from "#adapter/admission/drift.ts"
+import { internalsSchema } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { immutableTriggerName, truncateTriggerName } from "#compiler/physical/ddl/immutable.ts"
@@ -157,7 +159,7 @@ export const editedDefinition = (definition: string, body: FunctionBody): string
 /**
  * Every hand change the installed schema `schema` holds a target for, by arm, in handChangeKinds' order, each arm's in its
  * targets' order: a grant of each table, a policy over each column, a disabled trigger of each immutability guard, a
- * body edit of each function, a default privilege, each naming the role `grantee` picks among the
+ * body edit of each function its internals schema holds, a default privilege, each naming the role `grantee` picks among the
  * installation's, whose names its word `word` leads (none where it holds no role), and a stray constant. Read as the
  * cluster's superuser.
  */
@@ -172,7 +174,7 @@ export const handChangesOf = (schema: string, word: string, grantee: number) =>
 		const tables = yield* read(tablesQuery, [schema])
 		const columns = yield* read(columnsQuery, [schema])
 		const guards = yield* read(triggersQuery, [schema, [immutableTriggerName, truncateTriggerName]])
-		const functions = yield* read(functionsQuery, [schema])
+		const functions = yield* read(functionsQuery, [internalsSchema(schema)])
 		const owner = column(defined((yield* read(ownerQuery, [schema]))[0], "the schema's owner"), 0)
 		/** Each role-naming arm's hand changes over `rows`: none where the installation holds no role. */
 		const naming = (
@@ -204,7 +206,7 @@ export const handChangesOf = (schema: string, word: string, grantee: number) =>
 			})),
 			"function body": Arr.map(functions, (row) => ({
 				kind: "function body",
-				function: { schema, name: column(row, 0) },
+				function: { schema: internalsSchema(schema), name: column(row, 0) },
 				body: column(row, 1) === "parsed" ? "parsed" : "text",
 				definition: column(row, 2)
 			})),

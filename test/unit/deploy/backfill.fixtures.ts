@@ -56,6 +56,7 @@ import { parsedName } from "#test/support/kernel/naming.ts"
 import {
 	catalogOf,
 	type Cell,
+	installationSchemas,
 	installState,
 	interpret,
 	load,
@@ -182,8 +183,11 @@ const columnOf = (c: NativeColumn): string => (c.kind === "field" ? c.field.colu
 const int = (value: number): TypedLiteral => ({ kind: "int", value: BigInt(value) })
 
 /** The model state of an installation's objects installed from nothing. */
-const freshState = (schemaName: string, installation: Installation): State => {
-	const state = installState(schemaName, installedStatements(installation))
+const freshState = (installation: Installation): State => {
+	const state = installState(
+		installationSchemas(installation.names),
+		installedStatements(installation)
+	)
 	assert.ok(Result.isSuccess(state), "the snapshot installs on the model")
 	return state.success
 }
@@ -196,9 +200,14 @@ interface Rows {
 
 /** What `m`'s second draft leaves on the model when it runs over `state`. */
 const continued = (m: Migration, state: State): State => {
-	const run = interpret(m.second.names.schema, state, plainPlan(m.secondDraft), (p) => {
-		throw new Error(`the migration asks no placeholder, but drafted a ${p.kind}`)
-	})
+	const run = interpret(
+		installationSchemas(m.second.names),
+		state,
+		plainPlan(m.secondDraft),
+		(p) => {
+			throw new Error(`the migration asks no placeholder, but drafted a ${p.kind}`)
+		}
+	)
 	if (Result.isFailure(run)) {
 		throw new Error(
 			`the migration fails on the model: ${run.failure.file} #${run.failure.action}, ${run.failure.reason}`
@@ -211,7 +220,7 @@ const continued = (m: Migration, state: State): State => {
 const migrated = (m: Migration, stored: ReadonlyArray<Rows>): State =>
 	continued(
 		m,
-		Arr.reduce(stored, freshState(m.first.names.schema, m.first), (state, r) =>
+		Arr.reduce(stored, freshState(m.first), (state, r) =>
 			load(
 				state,
 				tableOf(m.first, r.relation),
@@ -1044,7 +1053,7 @@ const concatMigrated = (
 		m,
 		load(
 			load(
-				freshState(m.first.names.schema, m.first),
+				freshState(m.first),
 				tableOf(m.first, "Attr"),
 				Arr.map(owners, (id) => new Map([[fieldColumn(m.first, "Attr", "id"), int(id)]]))
 			),
@@ -2263,7 +2272,7 @@ const spelledAdds = (draft: GenerateResult): ReadonlyMap<string, number> => {
  * table both drafts install records the attribute numbers its migrations spent: the first draft's, then one per column
  * the second draft's SQL adds to it (spelledAdds), whatever value it adds it under, since PostgreSQL never reuses one. */
 const assertFresh = (m: Migration, state: State): void => {
-	assert.deepEqual(catalogOf(state), catalogOf(freshState(m.second.names.schema, m.second)))
+	assert.deepEqual(catalogOf(state), catalogOf(freshState(m.second)))
 	const adds = spelledAdds(m.secondDraft)
 	for (const [name, r] of Rec.toEntries(m.secondDraft.snapshot.theory.relations)) {
 		const was = m.firstDraft.snapshot.theory.relations[name]
@@ -2757,7 +2766,7 @@ const assertRemoved = (
 	drops: ReadonlyArray<readonly [string, string]>
 ): void => {
 	const removed = continued(successorOf(m, m.before, droppedFields(drops)), migrated(m, stored))
-	assert.deepEqual(catalogOf(removed), catalogOf(freshState(m.first.names.schema, m.first)))
+	assert.deepEqual(catalogOf(removed), catalogOf(freshState(m.first)))
 	for (const r of stored) {
 		const fields = Arr.flatMap(r.rows, (row) => Rec.keys(row))
 		const heading = Arr.dedupe(fields)
@@ -2793,12 +2802,7 @@ export const judgeReversal = (r: Reversal): void => {
 			)
 			assert.deepEqual(
 				catalogOf(left),
-				catalogOf(
-					freshState(
-						countedCase.migration.second.names.schema,
-						migrationOf(countedWritten, countedWritten).first
-					)
-				),
+				catalogOf(freshState(migrationOf(countedWritten, countedWritten).first)),
 				"the family's law columns and natives are gone"
 			)
 			for (const [relation, fields] of [

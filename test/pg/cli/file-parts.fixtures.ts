@@ -6,7 +6,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, Order, String as Str } from "effect"
-import { identity, identifierOf } from "#compiler/core/identity.ts"
+import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
 import { parseRolePrefix } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { parseFolderName } from "#compiler/deploy/render/folder.ts"
@@ -17,6 +17,7 @@ import { ledgerFilesTableName, ledgerTableName } from "#compiler/physical/ddl/le
 import { placeholderToken } from "#compiler/sql/print.ts"
 import { defineConfig } from "#index.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
+import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import { freshDatabase } from "#test/support/pg.ts"
 import { shopV1, shopV2 } from "#test/support/pg/cli/fixture.ts"
 import {
@@ -170,7 +171,7 @@ const ledgerRowsSql = (schema: string, table: string): string => {
 	return `SELECT (pg_catalog.to_jsonb(t) - ARRAY(SELECT a.attname::text FROM pg_catalog.pg_attribute AS a WHERE a.attrelid = '${at}'::pg_catalog.regclass AND a.attnum > 0 AND a.atttypid IN ('pg_catalog.timestamptz'::pg_catalog.regtype, 'pg_catalog.timestamp'::pg_catalog.regtype)))::text FROM ${at} AS t ORDER BY 1`
 }
 
-/** The installation's ledger and its customers, as its database's owner reads them. */
+/** The installation's ledger, in its internals schema, and its customers, as its database's owner reads them. */
 const installed = (w: WalkSpace) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
@@ -185,9 +186,11 @@ const installed = (w: WalkSpace) =>
 				Arr.map((row) => Arr.map(row, String))
 			)
 		return {
-			folders: yield* rows(ledgerRowsSql(w.schema, ledgerTableName)),
-			files: yield* rows(ledgerRowsSql(w.schema, ledgerFilesTableName)),
-			head: yield* rows(ledgerRowsSql(w.schema, identifierOf(identity.ledgerHead()))),
+			folders: yield* rows(ledgerRowsSql(internalsSchema(w.schema), ledgerTableName)),
+			files: yield* rows(ledgerRowsSql(internalsSchema(w.schema), ledgerFilesTableName)),
+			head: yield* rows(
+				ledgerRowsSql(internalsSchema(w.schema), identifierOf(identity.ledgerHead()))
+			),
 			customers: yield* rows(
 				`SELECT pg_catalog.to_jsonb(c)::text FROM ${quoteIdent(w.schema)}.customer AS c ORDER BY 1`
 			)
@@ -236,14 +239,17 @@ export const partsCase = (p: PartsCase, c: Case<PartsFeature>) =>
 				})
 			}
 			const run = (dir: string, w: WalkSpace, version: 1 | 2, command: string) =>
-				Effect.map(cliOver(dir, configOf(w, version), [command, configName]), (ran) => {
-					assert.equal(
-						ran.code,
-						0,
-						`${dir}: grizzle ${command} at version ${String(version)}: ${ran.stderr}`
-					)
-					return ran
-				})
+				Effect.map(
+					cliOver(dir, configOf(w, version), [command, configName, ...noLockWaitArgs(command)]),
+					(ran) => {
+						assert.equal(
+							ran.code,
+							0,
+							`${dir}: grizzle ${command} at version ${String(version)}: ${ran.stderr}`
+						)
+						return ran
+					}
+				)
 			const noteParts = (
 				laid: ReadonlyArray<{ readonly name: string; readonly parts: number }>
 			) => {

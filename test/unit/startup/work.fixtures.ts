@@ -34,6 +34,7 @@ import { defineConfig } from "#index.ts"
 import { type ChildWork, countedInChild } from "#test/support/kernel/child-counts.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
 import { offlineDecoders, servedSourcedLayer } from "#test/support/live-layer.ts"
+import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import { clusterPool } from "#test/support/pg.ts"
 import {
@@ -247,7 +248,7 @@ export const workSteps: ChildWork<{ readonly dir: string; readonly size: Size }>
 			})
 			const ws = yield* fs.makeTempDirectoryScoped({ directory: dir, prefix: "startup-" })
 			const command = (name: "check" | "migrate" | "drift") =>
-				counts.sites(cliOver(ws, config, [name, configName]), sites)
+				counts.sites(cliOver(ws, config, [name, configName, ...noLockWaitArgs(name)]), sites)
 			const [generated, generate] = yield* counts.sites(
 				cliOver(ws, config, ["generate", configName, "--name", "init"]),
 				sites

@@ -102,6 +102,7 @@ import { ownerSession, Substrate, type SubstrateShape } from "#test/support/subs
 
 import { regex } from "arkregex"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import { fieldText } from "#test/support/server-fields.ts"
 import { paramText } from "#test/support/wire.ts"
 /** The migration identity's connection to the substrate's database.
@@ -236,7 +237,7 @@ export const apply = (
 ): Effect.Effect<SchemaApplyReport, MigrateError<ApplyReason>> =>
 	Effect.gen(function* () {
 		const target = yield* Effect.fromResult(committedInput(parsedTarget(t)))
-		const [report] = yield* applyOnSession(session, [target])
+		const [report] = yield* applyOnSession(session, [target], noLockWait)
 		assert.ok(report !== undefined, "the apply reports its one schema")
 		const schema = levelsRoot(t.snapshot.levels).schema
 		const problems = Option.isNone(further)
@@ -333,7 +334,7 @@ export const refusedIn = (failure: MigrateError): Option.Option<string> => {
 
 /** The definitions readCatalog does not record, with the schema name replaced by `S`: every function's
  * pg_get_functiondef, every non-internal trigger's pg_get_triggerdef (its events and UPDATE OF columns) and every
- * materialized view's pg_get_viewdef, by kind and name; the migrations ledger's guard trigger, which only a migrated
+ * materialized view's pg_get_viewdef, by kind and name, in the installation's levels and its internals schema; the migrations ledger's guard trigger, which only a migrated
  * installation holds, left out. */
 const definitions = (
 	s: RawSession,
@@ -357,7 +358,7 @@ const definitions = (
 	FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
 	WHERE n.nspname = ANY($1::text[]) AND c.relkind = 'm'
 ) AS d ORDER BY d.kind COLLATE "C", d.name COLLATE "C"`,
-			[Arr.map(installation.names.levels, identifierOf)]
+			[[...Arr.map(installation.names.levels, identifierOf), schema]]
 		),
 		(rows) =>
 			Arr.sort(
@@ -429,7 +430,13 @@ export const installationAbstraction = (installation: Installation): ((text: str
 			hashed.set(i.identifier, label)
 		}
 	}
+	/** The internals schema as a key lock's text leads with it, its length in characters and its name
+	 * (write/borrow/lock.ts), which two installations under names of different lengths spell apart in every key lock's
+	 * text. */
+	const internals = installation.names.schema
+	const root = Arr.headNonEmpty(levels).mark
 	const entries: ReadonlyArray<readonly [string, string]> = [
+		[`${internals.length}:${internals}`, `${root}:internals`],
 		...hashed,
 		...Arr.map(levels, ({ at, mark }) => [at.identifier, mark] as const),
 		...Arr.map(levels, ({ at, mark }) => [at.display, mark] as const)
@@ -515,6 +522,7 @@ const views: Listing<CatalogWorld> = set([(w) => w.name], {
 const catalogLists: Lists<Catalog> = {
 	levels: sequence({}),
 	schemaGrants: grantList,
+	internalsGrants: grantList,
 	tables: set([(t) => t.name], {
 		columns: set([(c) => c.name], {}),
 		constraints: set([(k) => k.name], { columns: sequence({}), referencedColumns: sequence({}) }),

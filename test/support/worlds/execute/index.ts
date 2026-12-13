@@ -71,6 +71,7 @@ import {
 } from "#test/support/kernel/naming.ts"
 import { decodersIn, type SourcedLayer, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { draftedAt, fromEmpty, generate, noDeclarations } from "#test/support/migrate/kit.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import {
@@ -1631,7 +1632,7 @@ const worldOver = (
 					target,
 					folders,
 					end,
-					applyOnSession
+					(session, targets) => applyOnSession(session, targets, noLockWait)
 				)
 				const failedIn =
 					outcome.kind === "refused" ? failedFolder(outcome.error) : Option.none<string>()

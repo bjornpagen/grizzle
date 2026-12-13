@@ -110,6 +110,7 @@ export const createdIdents = (s: SqlStatement): ReadonlyArray<string> => {
 		case "delete":
 		case "merge":
 		case "rename":
+		case "setSchema":
 		case "replaceConstant":
 		case "renameColumn":
 		case "renameConstraint":

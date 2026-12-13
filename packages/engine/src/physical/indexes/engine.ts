@@ -1408,7 +1408,7 @@ const createIndex = (
 	const name = b.name(named)
 	/**
 	 * The row a hash index over several columns holds the one hash code of, a row equality's (`hashPlacements`): the
-	 * composite type of its columns in its key order, its own object in its relation's level, created before the index
+	 * composite type of its columns in its key order, its own object in the installation's internals schema, created before the index
 	 * and dropped with it, PUBLIC holding nothing on it; and the index's one key, `ROW(<columns>)::<type>`, which a read
 	 * states as its row equality's left side. PostgreSQL indexes no anonymous record, a pseudo-type, so the row is cast to
 	 * a type of its own; the type's hash class is the record's (hash_record), each attribute hashed by its own class.
@@ -1416,7 +1416,7 @@ const createIndex = (
 	const hashedRow = (
 		members: NonEmptyReadonlyArray<IndexKey>
 	): { readonly node: Node<"setup">; readonly key: SqlIndexKey } => {
-		const level = b.names.levelOf(request.relation)
+		const level = b.names.installation
 		const typed = identity.hashRow(
 			request.relation,
 			members.map((k) => keyTermText(k.column))
@@ -1443,7 +1443,7 @@ const createIndex = (
 				reasons: [reasonOf(request)],
 				phase: "setup"
 			},
-			[b.levelNode(request.relation)]
+			[b.schemaNode]
 		)
 		const columns = mapNonEmpty(members, (k) => tableCol(o.column(columnOfRow(k))))
 		return {

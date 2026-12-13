@@ -134,7 +134,7 @@ export const flights = property.exhaust(finite(historyGen), {
 		},
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
-			original: '\t...(standing.ledger === "installed" ? (["folders", "files"] as const) : []),\n',
+			original: '\t...(standing.ledger !== "absent" ? (["folders", "files"] as const) : []),\n',
 			replacement: '\t...(["folders", "files"] as const),\n',
 			why: "The survey reads every schema's ledger folders and files, a first install's absent ledger among them, which the server refuses with 42P01 and logs as an ERROR."
 		}

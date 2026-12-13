@@ -4922,6 +4922,7 @@ const statementColumns = (
 		case "swapCaptures":
 		case "handOverFunction":
 		case "lockTable":
+		case "setSchema":
 		case "packConstant":
 		case "rename":
 		case "renameColumn":

@@ -3,7 +3,13 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, String as Str } from "effect"
-import { identifierOf, identity, admittedIdentifier } from "#compiler/core/identity.ts"
+import {
+	admittedIdentifier,
+	identifierOf,
+	identity,
+	internalsSchema
+} from "#compiler/core/identity.ts"
+import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import {
 	cli,
 	type CliRun,
@@ -59,7 +65,7 @@ export const uninstallOne = (c: UninstallCase) =>
 			connection: ownerOn(substrate.cluster, substrate.database)
 		})
 		const run = (command: string, flags: ReadonlyArray<string>) =>
-			cli(ws, [command, configName, ...flags])
+			cli(ws, [command, configName, ...noLockWaitArgs(command), ...flags])
 		const schemaFlag = (name: string): ReadonlyArray<string> =>
 			c.spelled === "--schema value" ? ["--schema", name] : [`--schema=${name}`]
 		for (const command of ["generate", "check", "migrate"]) {
@@ -75,12 +81,18 @@ export const uninstallOne = (c: UninstallCase) =>
 		for (const [i, listed] of before.entries()) {
 			assert.ok(listed.length > 0, `installation ${i} has roles`)
 		}
-		/** The schemas of `name` in the database: its level's and its schema of whole views. */
+		/** The schemas of `name` in the database: its level's, its internals schema and its schema of whole views. */
 		const standing = (name: string) =>
 			Effect.map(
 				substrate.admin.queryValues(
 					"SELECT count(*)::int4 FROM pg_catalog.pg_namespace WHERE nspname = ANY($1::text[])",
-					[[name, identifierOf(identity.wholeSchema(admittedIdentifier<"schema">(name)))]]
+					[
+						[
+							name,
+							internalsSchema(name),
+							identifierOf(identity.wholeSchema(admittedIdentifier<"schema">(name)))
+						]
+					]
 				),
 				(rows) => Number(defined(defined(rows[0], "a count")[0], "the count"))
 			)

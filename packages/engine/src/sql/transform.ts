@@ -1592,6 +1592,14 @@ export class Transform {
 				}
 				return name === s.name && to === s.to ? s : { ...s, name, to }
 			}
+			case "setSchema": {
+				const name = this.name(s.name, objectSpace(s.object))
+				if (s.object === "FUNCTION") {
+					const args = mapList(s.args, (t) => this.type(t))
+					return name === s.name && args === s.args ? s : { ...s, name, args }
+				}
+				return name === s.name ? s : { ...s, name }
+			}
 			case "replaceConstant": {
 				const constant = this.createConstant(s.constant)
 				return constant === s.constant ? s : { ...s, constant }

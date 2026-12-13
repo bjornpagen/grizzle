@@ -5,6 +5,7 @@ import { array, boolean, element, type Gen, weighted } from "@bjornpagen/testing
 import { Array as Arr, Effect, Fiber, Option } from "effect"
 import { bulkKeys } from "#adapter/migrate/locks.ts"
 import { classPrefix, keyDigestBits } from "#compiler/core/certificate.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { printStatement } from "#compiler/sql/print.ts"
@@ -198,7 +199,18 @@ const borrowSql = (schema: string, locks: ReadonlyArray<Lock>, reserve: number):
 	)}]::pg_catalog.bool[], ${reserve}::pg_catalog.int8, ARRAY[${kindLock(escalatingClass)}]::pg_catalog.int8[])::pg_catalog.text`
 }
 
-const locksSql = `SELECT ((l.classid::pg_catalog.int8 << 32) | l.objid::pg_catalog.int8)::pg_catalog.text, l.mode, l.granted::pg_catalog.text FROM pg_catalog.pg_locks AS l WHERE l.pid = $1::pg_catalog.int4 AND l.locktype = 'advisory'`
+/** The schema a case makes its borrow function in, in the fresh database the case runs in, beside an empty ledger head, the
+ * relation whose oid keys the case's kinds' own locks (write/borrow/lock.ts kindLockKey). */
+const caseSchema = "gz_escalation"
+
+/** The ledger head's name, the relation whose oid keys an installation's kinds' own locks. */
+const ledgerHead = identifierOf(identity.ledgerHead())
+
+/**
+ * A session's advisory locks, each as its id: a key's, the one-key form, its two halves; a kind's own lock, the two-key
+ * form of the case schema's ledger head, as its kind's own id, its class above 48 bits (write/borrow/lock.ts kindOfId).
+ */
+const locksSql = `SELECT (CASE WHEN l.objsubid = 2 AND l.classid = '"${caseSchema}"."${ledgerHead}"'::pg_catalog.regclass::pg_catalog.oid THEN l.objid::pg_catalog.int8 << 48 ELSE (l.classid::pg_catalog.int8 << 32) | l.objid::pg_catalog.int8 END)::pg_catalog.text, l.mode, l.granted::pg_catalog.text FROM pg_catalog.pg_locks AS l WHERE l.pid = $1::pg_catalog.int4 AND l.locktype = 'advisory'`
 
 /** What a session holds: its granted advisory locks, and the one it waits for, if any. */
 interface Held {
@@ -247,6 +259,7 @@ export const runEscalation = (installed: Installed, c: EscalationCase) =>
 			const writer = installed.world(world.app)
 			for (const sql of [
 				`CREATE SCHEMA "${schemaName}"`,
+				`CREATE TABLE "${schemaName}"."${ledgerHead}" ()`,
 				printStatement(create),
 				`GRANT USAGE ON SCHEMA "${schemaName}" TO PUBLIC`,
 				`GRANT EXECUTE ON FUNCTION "${schemaName}"."__borrow_escalating"(pg_catalog.int8[], pg_catalog.bool[], pg_catalog.int8, pg_catalog.int8[]) TO PUBLIC`
@@ -438,6 +451,3 @@ export const runEscalation = (installed: Installed, c: EscalationCase) =>
 			return done()
 		})
 	)
-
-/** The schema a case makes its borrow function in, in the fresh database the case runs in. */
-const caseSchema = "gz_escalation"

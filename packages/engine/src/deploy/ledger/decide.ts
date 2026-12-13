@@ -58,6 +58,7 @@ export type FolderRefusal =
 			readonly source: SchemaFingerprint
 			readonly latest: SchemaFingerprint
 	  }
+	| { readonly kind: "rootedUncrossed" }
 
 /**
  * How a pending folder continues the ledger's chain: already applied; started, every file; the partial folder resumed
