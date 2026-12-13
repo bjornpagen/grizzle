@@ -54,6 +54,7 @@ export const visitsAt = (name: string) => {
 export const visitsTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "clock reach",
+	stored: [],
 	options: {
 		label: "visits",
 		first: (name) => {

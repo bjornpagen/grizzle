@@ -52,6 +52,7 @@ export const claimsAt = (name: string) => {
 export const claimsTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "head reach",
+	stored: [],
 	options: {
 		label: "claims",
 		first: (name) => {

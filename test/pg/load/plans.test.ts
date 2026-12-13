@@ -39,12 +39,13 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
-import { deletersOf, loadPlans, type Store } from "#test/support/load/explain.ts"
+import { deletersOf, loadPlans, type Store, uniqueKeysOf } from "#test/support/load/explain.ts"
 import {
 	cursorBreaksOf,
 	deleteTargetReadsOf,
 	type Read,
-	refusedReadsOf
+	refusedReadsOf,
+	seekBreaksOf
 } from "#test/support/load/probes.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
 import {
@@ -109,6 +110,7 @@ const lawOver = (load: ServedLoad, installed: Installed, store: Store) =>
 			store,
 			deletersOf(installed.installation)
 		)
+		const keys = yield* uniqueKeysOf(explainer)
 		return {
 			refused: Arr.flatMap(plans, ({ text, plan }) => {
 				const probes = refusedReadsOf(plan)
@@ -117,6 +119,9 @@ const lawOver = (load: ServedLoad, installed: Installed, store: Store) =>
 					: [`${Arr.join(probes, "; ")} in ${Str.slice(0, 240)(text)}`]
 			}),
 			deletes: Arr.flatMap(plans, ({ plan }) => deleteTargetReadsOf(plan)),
+			seeks: Arr.flatMap(plans, ({ text, plan }) =>
+				Arr.map(seekBreaksOf(plan, keys), (b) => `${b} in ${Str.slice(0, 240)(text)}`)
+			),
 			cursors: Arr.flatMap(plans, (p) =>
 				p.kind === "cursor"
 					? Arr.map(cursorBreaksOf(p.plan, p.table), (b) => `${b} in ${Str.slice(0, 240)(p.text)}`)
@@ -135,7 +140,12 @@ const assertLaw = (found: Effect.Success<ReturnType<typeof lawOver>>): void => {
 	assert.deepEqual(
 		found.cursors,
 		[],
-		"every deleter's cursor locks the rows an index read of its relation reaches, nothing between them but its join and its fence"
+		"every deleter's cursor locks each row of its relation an index read reaches, the LockRows directly over the read"
+	)
+	assert.deepEqual(
+		found.seeks,
+		[],
+		"every keyed read of a stored relation seeks a key its statement binds whole, none of it left to a Filter"
 	)
 	assert.deepEqual(
 		found.refused,
@@ -178,6 +188,12 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 		},
 		kept: [],
 		kills: [
+			{
+				file: "test/pg/load/shelf.fixtures.ts",
+				original: "\t\t\treturn { schema: s.schema, logins: [s.login, s.readers] }\n",
+				replacement: "\t\t\treturn { schema: s.schema, logins: [s.login] }\n",
+				why: "A Shelf installed without the login that reads Head leaves Head live, no table, no upkeep, no deleter and no refill in the load file: the template refuses it at planning by name (load/claims.ts), before a case can pass over a load that never touches it."
+			},
 			{
 				file: "packages/engine/src/physical/ddl/tid-delete.ts",
 				original: "\t\t\t\t[and(mapNonEmpty(key, (k) => eq(col(stored, k), col(given, k))))]\n",
@@ -275,6 +291,14 @@ export const aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow = property
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/load/checks.ts",
+				original:
+					"\t\t\t\t\t: { when: [...when.when, when.expr, ...expr.when], expr: stored(expr.expr) }\n",
+				replacement:
+					"\t\t\t\t\t: { when: [...when.when, when.expr, ...expr.when], expr: expr.expr }\n",
+				why: "An admit that reads a partial generated column (pred(b)) as its generation's own type, numeric, not the column's, binds the referenced key's column through a cast no index of it seeks: the store probe seeks a prefix of the key and filters the rest."
+			},
 			{
 				file: "packages/engine/src/load/compile.ts",
 				original:

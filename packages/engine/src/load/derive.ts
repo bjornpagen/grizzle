@@ -796,7 +796,7 @@ const refillAt = (
 				[
 					target(col(measured, documentColumn)),
 					target(col(measured, refillReturning.side)),
-					target(call("sum", [entryBytes(measuredChange, measured)]))
+					target(call("sum", [entryBytes(measuredChange, (c) => col(measured, c))]))
 				],
 				[{ kind: "table", table: deltaTable, alias: measured }],
 				[

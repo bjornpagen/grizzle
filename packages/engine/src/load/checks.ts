@@ -61,7 +61,7 @@ import { baseOf, closedHandles } from "#compiler/ir/scalar.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { RuleTrigger } from "#compiler/laws/model/model.ts"
 import { throughDocuments, visibleOf } from "#compiler/load/decorrelate.ts"
-import { canonicalKey, inKeySet, keySet, standsAt } from "#compiler/load/visible.ts"
+import { canonicalKey, inKeySet, type KeySet, keySet, standsAt } from "#compiler/load/visible.ts"
 import { type LoadAdmission, unitKeyColumn } from "#compiler/load/stage.ts"
 import {
 	type Answers,
@@ -1480,28 +1480,32 @@ const standsChecks = (
 	 * every row the apply inserted stands in its table (`writtenAlready`).
 	 */
 	const admissions = admissionsOf(b, installed, twins, relation, writtenAlready)
-	/** Each sealed unit's keys another transaction founded among the stage's (`admissionsOf` `unfounded`), joined. */
-	const founded = admissions.flatMap((a, i) =>
-		a.kind === "unfounded" && holds(a.key) ? [{ ...a, alias: `load_f${String(i)}` }] : []
+	/**
+	 * Each sealed unit's keys another transaction founded among the stage's (`admissionsOf` `unfounded`), a set the check
+	 * builds once (load/visible.ts keySet) and probes at each staged row's unit key: no read of the founded keys stands
+	 * beside the stage's, nor runs per row.
+	 */
+	const founded = admissions.flatMap((a) =>
+		a.kind === "unfounded" && holds(a.key)
+			? [
+					{
+						...a,
+						byUnit: new Map(a.key.map((k, i) => [unitKeyColumn(i), k] as const)),
+						/** The set, built anew at each place a refusal's arm states it: a read printed once a place. */
+						set: () =>
+							a.founded(
+								select(
+									distinctCore(
+										mapNonEmpty(a.key, (k, i) => targetAs(value(k), unitKeyColumn(i))),
+										[{ kind: "table", table: stage.table, alias: stageAlias }],
+										[]
+									)
+								)
+							)
+					}
+				]
+			: []
 	)
-	const foundedJoins = founded.map((a): JoinStep => ({
-		kind: "left",
-		source: {
-			kind: "derived",
-			alias: a.alias,
-			lateral: false,
-			query: a.founded(
-				select(
-					distinctCore(
-						mapNonEmpty(a.key, (k, i) => targetAs(value(k), unitKeyColumn(i))),
-						[{ kind: "table", table: stage.table, alias: stageAlias }],
-						[]
-					)
-				)
-			)
-		},
-		on: and(mapNonEmpty(a.key, (k, i) => eq(col(a.alias, unitKeyColumn(i)), value(k))))
-	}))
 	const admitted = [
 		...admissions.flatMap((a): ReadonlyArray<Refuser> => {
 			if (a.kind !== "holds") {
@@ -1536,7 +1540,7 @@ const standsChecks = (
 				: []
 		}),
 		...founded.map((a): Refuser => ({
-			when: () => ({ kind: "isNotNull", expr: col(a.alias, unitKeyColumn(0)) }),
+			when: () => inKeySet(a.set(), (c) => value(defined(a.byUnit.get(c), `the unit key column ${c}`))),
 			state: sqlstates.foreignKeyViolation,
 			owner: table.name,
 			constraint: a.constraint
@@ -1560,7 +1564,7 @@ const standsChecks = (
 				notExists(writtenSublink, () =>
 					simpleSelect([], [{ kind: "table", table, alias: row }], [isStaged(row)])
 				),
-				[...landedJoin, ...foundedJoins]
+				landedJoin
 			)
 		}
 	]
@@ -1809,7 +1813,7 @@ const admissionsOf = (
 		kind: "unfounded",
 		constraint: sealTriggerName,
 		key: unitKeyColumns(b, member),
-		founded: (candidates: OperandSelect): OperandSelect => {
+		founded: (candidates: OperandSelect): KeySet => {
 			const root = rootOf(b, unit)
 			const given = "load_c"
 			const stood = "load_s"
@@ -1834,18 +1838,30 @@ const admissionsOf = (
 				],
 				[]
 			)
-			return twin === undefined
-				? operandSelect(stoodAt)
-				: operandSelect(
-						setOp("EXCEPT", [
-							stoodAt,
-							distinctCore(
-								mapNonEmpty(key, (c, j) => targetAs(col(ours, c), unitKeyColumn(j))),
-								[{ kind: "table", table: twin.table, alias: ours }],
-								[]
-							)
-						])
+			const fields = defined(b.model.relations.get(root.relation), `the laws of ${root.relation}`).relation.heading
+			return keySet(
+				root.relation,
+				mapNonEmpty(root.fields, (f, j) =>
+					canonicalKey(
+						root.relation,
+						unitKeyColumn(j),
+						baseOf(defined(fields.find((x) => x.name === f), `the field ${f} of ${root.relation}`).type).carrier
 					)
+				),
+				() =>
+					twin === undefined
+						? operandSelect(stoodAt)
+						: operandSelect(
+							setOp("EXCEPT", [
+								stoodAt,
+								distinctCore(
+									mapNonEmpty(key, (c, j) => targetAs(col(ours, c), unitKeyColumn(j))),
+									[{ kind: "table", table: twin.table, alias: ours }],
+									[]
+								)
+							])
+						)
+			)
 		}
 	}))
 ]
@@ -1859,7 +1875,7 @@ type Admitting = { readonly constraint: string } & (
 	| {
 			readonly kind: "unfounded"
 			readonly key: NonEmptyReadonlyArray<string>
-			readonly founded: (candidates: OperandSelect) => OperandSelect
+			readonly founded: (candidates: OperandSelect) => KeySet
 	  }
 )
 

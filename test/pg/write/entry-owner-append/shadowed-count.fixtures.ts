@@ -35,11 +35,7 @@ export const shadowAt = (name: string) => {
 	const base = schema(
 		name,
 		[Owner, Member],
-		[
-			counted(on(Member, "o"), fin(Owner, "members")),
-			unit("Owners", { o: int4 }),
-			mutable(Owner)
-		]
+		[counted(on(Member, "o"), fin(Owner, "members")), unit("Owners", { o: int4 }), mutable(Owner)]
 	)
 	const shadow = query(base).rule((r) => {
 		const { o, by } = v(Owner, "shadow")
@@ -73,6 +69,7 @@ export const shadowAt = (name: string) => {
 export const shadowTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "entry shadowed count",
+	stored: [],
 	options: {
 		label: "shadow",
 		first: (name) => {

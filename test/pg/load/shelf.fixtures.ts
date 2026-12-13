@@ -199,6 +199,18 @@ export const shelfAt = (name: string) => {
 				return r.match(sends, { book, n, note }).find({ book, n, note, sent: Crypto.sha256(note) })
 			})
 		)
+	/**
+	 * The login's reader, reading the books and editions Head is defined over, and a book's head as it reads it: the
+	 * served program that keeps Head stored (analysis/derived/storage.ts: a derived relation no served program reaches
+	 * is live, no table), so a load refills Head and deletes its dropped rows; served by a login of its own
+	 * (`readers`), since a login serving a loaded member holds that member's role alone.
+	 */
+	const reader = role(full, "reader", { Book, Edition }, { writes: {}, contexts: [], scope: {} })
+	const heads = query(reader).rule((r) => {
+		const book = param("book", int4)
+		const { n, ordinal } = v(Head, "head")
+		return r.match(Head, { book, n, ordinal }).find({ book, n, ordinal })
+	})
 	const editions = query(loader).rule((r) => {
 		const book = param("book", int4)
 		const { n, text } = v(Edition, "edition")
@@ -220,6 +232,11 @@ export const shelfAt = (name: string) => {
 			connections: 1000,
 			sla: { millis: 600_000 },
 			workload: [workload(loader, { editions: answered(editions), load: loaded(load), once: load })]
+		}),
+		readers: login(full, "shelfreaders", [reader], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: [workload(reader, { heads: answered(heads) })]
 		})
 	}
 }
@@ -228,11 +245,12 @@ export const shelfAt = (name: string) => {
 export const shelfTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "load apply",
+	stored: ["Head", "Read", "Uses"],
 	options: {
 		label: "shelf",
 		first: (name) => {
 			const s = shelfAt(name)
-			return { schema: s.schema, logins: [s.login] }
+			return { schema: s.schema, logins: [s.login, s.readers] }
 		},
 		later: [],
 		apply: { kind: "noPlaceholders" },

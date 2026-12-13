@@ -39,10 +39,7 @@ const secretAt = (name: string) => {
 	const base = schema(
 		name,
 		[Package, Document],
-		[
-			unit("PackageUnit", { pkg: int4 }),
-			contained(on(Document, "pkg"), on(Package, "pkg"))
-		]
+		[unit("PackageUnit", { pkg: int4 }), contained(on(Document, "pkg"), on(Package, "pkg"))]
 	)
 	const writer = role(base, "writer", wholeEntriesOf(base), {
 		writes: { Package: "insert", Document: "insert" },
@@ -72,6 +69,7 @@ const secretAt = (name: string) => {
 export const secretTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "judge secret",
+	stored: [],
 	options: {
 		label: "judge_secret",
 		first: (name) => {

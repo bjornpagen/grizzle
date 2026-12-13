@@ -94,6 +94,7 @@ export const filteredAt = (name: string) => {
 export const filteredTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "entry owner filtered",
+	stored: [],
 	options: {
 		label: "filtered",
 		first: (name) => {

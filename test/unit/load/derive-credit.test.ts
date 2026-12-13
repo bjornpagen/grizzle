@@ -1,11 +1,13 @@
 /**
  * A load's refill credits a stored row to its unit's least document only where that is proved (load/derive.ts Credit):
  * every read of a relation under a sealed unit is positive and stands on a containment from a holder of the row's unit,
- * matched in the same rule, into that sealed unit, immediate or deferred (Shelf's Read), a stored relation of the unit
- * a holder as any (its containment composed through its definition). Where it is not proved, a negated read, the
- * relation is credited per document, its refills derived all the same, never refused at compile: a load cuts its
- * touching documents one to an apply (load/compile.ts cutArmsOf). A read on no containment is no read by reference, the stored relation no refill a
- * load derives. Oracle: the specification. Features: each read.
+ * matched in the same rule, into that sealed unit, immediate or deferred (Shelf's Read). Where it is not proved, a
+ * negated read, the relation is credited per document, its refills derived all the same, never refused at compile: a load cuts its
+ * touching documents one to an apply (load/compile.ts cutArmsOf). A read on no containment never reaches the credit:
+ * storage inference stores no relation reading a sealed unit's relation by reference on no containment (analysis/derived/
+ * storage.ts, live, not unit-local, lacking the reference's containment), so Lines is live, whatever reads it, and a load
+ * derives no refill of it. Every other case claims Lines stored (derive-credit.fixtures.ts refillsOver). Oracle: the
+ * specification. Features: each read.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -28,18 +30,33 @@ export const aLoadsRefillCreditsAStoredRowToItsUnitOnlyWhereEveryReferenceReadSt
 				if (!compiled.ok) {
 					return assert.fail(`the case's schema compiles: ${compiled.error.message}`)
 				}
-				const derived = compiled.value()
 				if (read === "on no containment") {
+					assert.deepEqual(
+						compiled.value.lines,
+						{
+							kind: "live",
+							why: {
+								kind: "notUnitLocal",
+								lacks: {
+									condition: "reference",
+									relation: "TextLine",
+									unit: "Texts",
+									fields: ["text"]
+								}
+							}
+						},
+						"Lines reads TextLine under the sealed unit Texts on no containment: storage keeps it live, lacking the reference's containment"
+					)
 					assert.equal(
-						derived.refills,
+						compiled.value.refills(),
 						0,
 						"Lines reads TextLine by no reference, no holder of its unit inserted reaches it: no refill to credit"
 					)
 					return
 				}
-				assert.ok(derived.refills > 0, "the refills of Lines are derived")
+				assert.ok(compiled.value.refills() > 0, "the refills of Lines are derived")
 				assert.deepEqual(
-					derived.perDocument,
+					compiled.value.perDocument(),
 					read === "negated" ? ["Lines"] : [],
 					read === "negated"
 						? "Lines, its negated read of TextLine unproved, is credited per document"
@@ -47,7 +64,7 @@ export const aLoadsRefillCreditsAStoredRowToItsUnitOnlyWhereEveryReferenceReadSt
 				)
 			}),
 		oracle: { kind: "specification", name: "load/derive.ts Credit" },
-		box: "a stored relation over a book's editions reading a sealed unit's lines on its containment, negated, through a stored relation or on none",
+		box: "a stored relation over a book's editions reading a sealed unit's lines on its containment, negated or on none",
 		kept: [],
 		kills: [
 			{
