@@ -1436,7 +1436,7 @@ export type IndexMethod = "btree" | "gist" | "hnsw" | "hash" | "gin"
  * (`founded`, analysis/theory/unit.ts FoundedForm); a delta form's removal of the facts a write withdraws (`lost`), then
  * its insert of the facts it gains (`gained`).
  */
-export const upkeepParts = ["units", "founded", "lost", "gained"] as const
+export const upkeepParts = ["units", "founded", "lost", "gained", "deleted"] as const
 export type UpkeepPart = (typeof upkeepParts)[number]
 
 /** How an upkeep part's block's identity tells it after its relation. */
@@ -1444,7 +1444,8 @@ const upkeepPartDisplay: Readonly<Record<UpkeepPart, string>> = {
 	units: "",
 	founded: ": the facts of the units a transaction founded",
 	lost: ": the facts a write withdraws",
-	gained: ": the facts a write gains"
+	gained: ": the facts a write gains",
+	deleted: ": the deletion of the rows its upkeep or a load removes, each where a cursor stands"
 }
 
 /**
