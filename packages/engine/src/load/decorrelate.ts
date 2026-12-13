@@ -699,7 +699,7 @@ const readsOnlyEnclosing = (e: Expr, local: ReadonlySet<string>): boolean => {
  * text is canonical (canonicalKey, an internal error naming the column where it is not), and its heading's columns at
  * the types its change holds them in.
  */
-const visibleOf = (names: PhysicalNames, w: Written): Visible => {
+export const visibleOf = (names: PhysicalNames, w: Written): Visible => {
 	const key = mapNonEmpty(w.relation.primary.fields, (f) =>
 		canonicalKey(w.relation.name, f.column, baseOf(f.type).carrier)
 	)
