@@ -560,16 +560,17 @@ const draftedEntries = ([name, steps]: readonly [
 
 /**
  * A stored relation's deleter (physical/ddl/tid-delete.ts tidDeleterFunction), its block bound over the binding's
- * catalog (bind.fixtures.ts, T keyed by `a`) as an installation binds it: no fixture schema here stores a derived
+ * catalog (bind.fixtures.ts, S keyed by `k`) as an installation binds it: no fixture schema here stores a derived
  * relation, so this is the one Live entry whose block holds a deleteEach, the one statement that reaches the audit's
- * deleteEach rule.
+ * deleteEach rule. Its table is S, never T, the table a statement break plants a read of (operators.ts aliasedTable),
+ * so no break of another rule reads the deleter's table a second time.
  */
 const deleterOf = (): SqlStatement => {
 	const fn = tidDeleterFunction(
 		objectName("app", "tid_delete"),
-		objectName("app", "t"),
-		{ kind: "named", schema: installedTypes("app"), name: "t", typmod: [], array: false },
-		["a"]
+		objectName("app", "s"),
+		{ kind: "named", schema: installedTypes("app"), name: "s", typmod: [], array: false },
+		["k"]
 	)
 	return { ...fn, body: bindBlock(fn.body, new AdviceScope(), bindCatalog, keyedReads).block }
 }
