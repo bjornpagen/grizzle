@@ -523,8 +523,20 @@ reAccess f fs a = { needs := fs a.needs, order := map (reKey f) a.order } a
 public export
 data FenceRefusal = NoAccessInsideFence Nat | ExposedTwice String
 
+||| A region partitioned: its problem, whose top region has the region's rows kind and output heading (each round
+||| builds the parent over the region's own), or the refusal.
 public export
-data FenceResult = Fenced Problem | FenceRefused FenceRefusal
+data FenceResult : JoinRegion -> Type where
+  Fenced : (p : Problem) -> (0 kind : p.top.rowsKind = r.rowsKind) -> (0 out : p.top.output = r.output) -> FenceResult r
+  FenceRefused : FenceRefusal -> FenceResult r
+
+||| One round's parent region, with the region's rows kind and output heading, and the fences so far.
+record Round (r : JoinRegion) where
+  constructor MkRound
+  parent : JoinRegion
+  0 kind : parent.rowsKind = r.rowsKind
+  0 out : parent.output = r.output
+  fences : List Fence
 
 ||| A fence's output attributes: each exposed column named by its occurrence and column, typed by its relation's
 ||| heading (columns are in the heading's attribute order).
@@ -690,7 +702,7 @@ layClusters firstName r cs fencesBefore (c :: rest) acc =
 
 ||| One round: the region over its clusters, a fence per cluster of two or more relations, the edges inside a
 ||| cluster and those a lateral fence applies leaving the parent, each lateral fence joined to its providers.
-fenceRound : Bits32 -> JoinRegion -> List Fence -> Either FenceRefusal (JoinRegion, List Fence)
+fenceRound : Bits32 -> (r : JoinRegion) -> List Fence -> Either FenceRefusal (Round r)
 fenceRound firstName r done =
   case layClusters firstName r cs (length done) cs (MkLaid [] [] [] []) of
     Left why => Left why
@@ -698,14 +710,14 @@ fenceRound firstName r done =
       let inlinedPreds = concatMap (\e => edgePreds e.pred) laid.inlined
           kept = filter (\e => andB (not (insideOne e)) (not (any (\p => elem p inlinedPreds) (edgePreds e.pred))))
                         (properEdges r.edges)
-          parent = MkJoinRegion r.output
-                     (\s, p => r.rowsOf (expandSet cs s) (expandSet cs p))
-                     laid.rels
-                     (map (apart . reEdge (landing n cs) (landSet n cs)) kept ++ laid.lateral)
-                     (map (\l => { rel := landing n cs l.rel } l) (filter singletonLocal r.locals))
-                     r.constants
-                     (map (reKey (landing n cs)) r.want) r.limit r.rowsKind
-       in Right (parent, done ++ laid.fences)
+       in Right (MkRound (MkJoinRegion r.output
+                            (\s, p => r.rowsOf (expandSet cs s) (expandSet cs p))
+                            laid.rels
+                            (map (apart . reEdge (landing n cs) (landSet n cs)) kept ++ laid.lateral)
+                            (map (\l => { rel := landing n cs l.rel } l) (filter singletonLocal r.locals))
+                            r.constants
+                            (map (reKey (landing n cs)) r.want) r.limit r.rowsKind)
+                         Refl Refl (done ++ laid.fences))
   where
     n : Nat
     n = regionWidth r
@@ -729,14 +741,19 @@ fenceRound firstName r done =
 ||| shrinks the region, so the region's width bounds the rounds. `firstName` is the first plan name ordinal free in
 ||| the statement.
 export
-partitionFences : (firstName : Bits32) -> JoinRegion -> FenceResult
+partitionFences : (firstName : Bits32) -> (r : JoinRegion) -> FenceResult r
 partitionFences firstName r0 = rounds (S (regionWidth r0)) r0 []
   where
-    rounds : Nat -> JoinRegion -> List Fence -> FenceResult
-    rounds Z r fs = Fenced (MkProblem r fs)
+    carry : {0 r, r' : JoinRegion} -> (0 k : r'.rowsKind = r.rowsKind) -> (0 o : r'.output = r.output) -> FenceResult r' ->
+            FenceResult r
+    carry k o (Fenced p pk po) = Fenced p (trans pk k) (trans po o)
+    carry _ _ (FenceRefused why) = FenceRefused why
+
+    rounds : Nat -> (r : JoinRegion) -> List Fence -> FenceResult r
+    rounds Z r fs = Fenced (MkProblem r fs) Refl Refl
     rounds (S fuel) r fs =
       if regionWidth r <= joinProblemCap
-        then Fenced (MkProblem r fs)
+        then Fenced (MkProblem r fs) Refl Refl
         else case fenceRound firstName r fs of
                Left why => FenceRefused why
-               Right (r', fs') => rounds fuel r' fs'
+               Right rd => carry rd.kind rd.out (rounds fuel rd.parent rd.fences)

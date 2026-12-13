@@ -14,6 +14,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
+import Grizzle.Refusal
 import Grizzle.Analysis.Bounds
 import Grizzle.Plan.Node
 import Grizzle.Plan.Enumerate
@@ -40,7 +41,8 @@ data ProblemSpot = TopRegion | FenceRegion Nat
 ||| fences of one plan name; two relations of one occurrence (one alias twice); a fenced scan whose probes disagree with its fence's providers; a semijoin or antijoin edge
 ||| that is not correlated (PostgreSQL leaves an uncorrelated EXISTS as an InitPlan, not a join); a lateral fence inside
 ||| an EXISTS reading relations outside it (PostgreSQL leaves that EXISTS a correlated SubPlan); a predicate ordinal
-||| with no SQL; no output column.
+||| with no SQL; a relation's own predicate (a conjunct over that one occurrence, a claim binding among them) applied
+||| anywhere but on the relation itself, above a fence holding it or over other occurrences; no output column.
 public export
 data ProblemFault
   = FenceReadOutOfOrder ProblemSpot Nat
@@ -51,6 +53,7 @@ data ProblemFault
   | SemijoinUncorrelated ProblemSpot Nat
   | LateralEscapesExists ProblemSpot Nat
   | PredicateUnwritten ProblemSpot Nat
+  | LocalAboveItsOccurrence ProblemSpot Nat
   | NoOutputColumns ProblemSpot
   | ArmLabelsDiffer Bits32
   | ArmOrdered Bits32
@@ -59,8 +62,8 @@ data ProblemFault
 ||| Why a statement has no plan. Each is an internal compiler error (the region builder and the analyses hand the
 ||| planner only problems that have one), except `FormNotPlanned`: a form this slice of planRel does not plan yet,
 ||| named and refused, never approximated (the stub rule). `RegionUnclosed` is a region Analysis.Closure found empty or
-||| malformed; `SeekNotPlanned` a table atom with no seek Analysis.Index planned; `TermUnspelled` a term Logical.Sql
-||| refused to spell.
+||| malformed; `SeekNotPlanned` a table atom with no seek Analysis.Index planned; `TermRefused` a term Logical.Sql
+||| refused to spell (the author's refusals, passed through), `TermBroken` an internal error inside that spelling.
 public export
 data PlanRefusal
   = FenceUnbuilt FenceRefusal
@@ -68,11 +71,11 @@ data PlanRefusal
   | RegionTooWide ProblemSpot Nat
   | NoCompletePlan ProblemSpot
   | PlanInvalid ProblemSpot (List1 Mismatch)
-  | FenceSqlCount Nat Nat
   | FormNotPlanned String
   | RegionUnclosed
   | SeekNotPlanned Nat
-  | TermUnspelled
+  | TermRefused (NonEmpty Refusal)
+  | TermBroken Ice
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The problem's own checks.
@@ -91,13 +94,48 @@ fenceReads r = go 0 r.rels
 ordinalsOf : JoinRegion -> List Nat
 ordinalsOf r = concatMap (\e => edgePreds e.pred) r.edges ++ map (.pred) r.locals ++ r.constants
 
+||| What a relation reads: an occurrence of its own, or fence `f`.
+data RelReads = OwnOccurrence Bits32 | ThroughFence Nat
+
+relReads : RelSource -> RelReads
+relReads (TableRel o _ _) = OwnOccurrence o
+relReads (ParamArrays o _) = OwnOccurrence o
+relReads (DeltaRows o _) = OwnOccurrence o
+relReads (FencedRel f) = ThroughFence f
+
+||| Where each predicate is applied: its ordinal and the region (the top or a fence) whose plan applies it, as an edge,
+||| a relation's own predicate or a constant. Access.Terms reads this to check a claim binding is evaluated with the
+||| occurrence it binds.
+export
+conjunctRegions : Problem -> List (Nat, ProblemSpot)
+conjunctRegions p =
+  map (\k => (k, TopRegion)) (ordinalsOf p.top)
+  ++ concatMap (\kf => map (\k => (k, FenceRegion (fst kf))) (ordinalsOf (snd kf).region)) (zip (natsBelow (length p.fences)) p.fences)
+
 regionFaults : List Fence -> ProblemSpot -> (below : Nat) -> JoinRegion -> RegionSql -> List ProblemFault
 regionFaults fs spot below r sql =
   concatMap order (fenceReads r)
   ++ concatMap correlated r.edges
   ++ concatMap escapes (fenceReads r)
   ++ map (PredicateUnwritten spot) (filter (\k => not (k < length sql.preds)) (ordinalsOf r))
+  ++ concatMap ownLocal r.locals
+  ++ concatMap oneOccurrenceEdge r.edges
   where
+    ||| A conjunct over one occurrence (a claim binding among them) is applied on that occurrence's own relation,
+    ||| never above a fence holding it: a local predicate of one occurrence is its relation's, and no edge reads one.
+    ownLocal : LocalPred -> List ProblemFault
+    ownLocal l = case (indexList l.rel r.rels, indexList l.pred sql.preds) of
+      (Found rr, Found sp) => case (sp.reads, relReads rr.source) of
+        ([(o, _)], OwnOccurrence o') => if o == o' then [] else [LocalAboveItsOccurrence spot l.pred]
+        ([_], ThroughFence _) => [LocalAboveItsOccurrence spot l.pred]
+        _ => []
+      _ => []
+
+    oneOccurrenceEdge : Edge -> List ProblemFault
+    oneOccurrenceEdge e = concatMap (\k => case indexList k sql.preds of
+                                            Found sp => if length sp.reads == 1 then [LocalAboveItsOccurrence spot k] else []
+                                            Missing => []) (edgePreds e.pred)
+
     firstAccess : Nat -> Lookup Access
     firstAccess rel = case indexList rel r.rels of
       Found rr => Found rr.accesses.neHead
@@ -133,11 +171,10 @@ regionFaults fs spot below r sql =
       Missing => []
 
 ||| Every fault of a problem: each region's own, each fence read by exactly one region, plan names distinct, an output.
-problemFaults : Problem -> RegionSql -> List RegionSql -> List ProblemFault
-problemFaults p sql fenceSql =
-  let fenceFaults = concatMap (\kfs => case kfs of
-                                  (k, (f, fsql)) => regionFaults p.fences (FenceRegion k) k f.region fsql)
-                              (zip (natsBelow (length p.fences)) (zip p.fences fenceSql))
+problemFaults : Problem -> RegionSql -> List ProblemFault
+problemFaults p sql =
+  let fenceFaults = concatMap (\kf => regionFaults p.fences (FenceRegion (fst kf)) (fst kf) (snd kf).region sql)
+                              (zip (natsBelow (length p.fences)) p.fences)
       topFaults = regionFaults p.fences TopRegion (length p.fences) p.top sql
       reads = map snd (concatMap (\f => fenceReads f.region) p.fences ++ fenceReads p.top)
       counts = concatMap (\k => let c = length (filter (== k) reads) in if c == 1 then [] else [FenceReadCount k c])
@@ -244,20 +281,18 @@ planAlternatives spot r fenceAlts =
 record FenceAlts where
   constructor MkFenceAlts
   fence : Fence
-  sql : RegionSql
   alts : List1 (RegionPlan, List (Nat, Nat))
 
 ||| Plan every fence of a problem in order, each reading only fences below it, as its frontier.
-planFences : List Fence -> List RegionSql -> Either PlanRefusal (List FenceAlts)
-planFences fs sqls = go 0 fs sqls []
+planFences : List Fence -> Either PlanRefusal (List FenceAlts)
+planFences fs = go 0 fs []
   where
-    go : Nat -> List Fence -> List RegionSql -> List FenceAlts -> Either PlanRefusal (List FenceAlts)
-    go _ [] [] done = Right (reverse done)
-    go k (f :: rest) (sql :: sqlRest) done =
+    go : Nat -> List Fence -> List FenceAlts -> Either PlanRefusal (List FenceAlts)
+    go _ [] done = Right (reverse done)
+    go k (f :: rest) done =
       case planAlternatives (FenceRegion k) f.region (map (\fa => map (\a => (fst a).cost) (forget fa.alts)) (reverse done)) of
         Left why => Left why
-        Right as => go (S k) rest sqlRest (MkFenceAlts f sql (map (\a => (a.chosen, a.choice)) as) :: done)
-    go _ _ _ _ = Left (FenceSqlCount (length fs) (length sqls))
+        Right as => go (S k) rest (MkFenceAlts f (map (\a => (a.chosen, a.choice)) as) :: done)
 
 ||| Each fence's plan under a top alternative's choice: fences resolved from the last down (each is read only by a
 ||| region above it, already resolved), each taking the alternative its reader chose and adding that alternative's own
@@ -270,7 +305,7 @@ resolveFences fas topChoice = go (reverse (zip (natsBelow (length fas)) fas)) to
     go ((k, fa) :: rest) choice done =
       case map snd (filter (\fj => fst fj == k) choice) of
         [j] => case indexList j (forget fa.alts) of
-          Found (rp, below) => go rest (below ++ choice) (MkFencePlan fa.fence fa.sql rp :: done)
+          Found (rp, below) => go rest (below ++ choice) (MkFencePlan fa.fence rp :: done)
           Missing => Left (NoCompletePlan (FenceRegion k))
         _ => Left (NoCompletePlan (FenceRegion k))
 
@@ -289,12 +324,12 @@ record PlannedProblem (p : Problem) where
 ||| Plan one problem: its fences in order as frontiers, then its top region's frontier, each top alternative with the
 ||| fence plans it chose.
 export
-planProblem : (p : Problem) -> RegionSql -> (fenceSql : List RegionSql) -> Either PlanRefusal (List1 (PlannedProblem p))
-planProblem p sql fenceSql =
-  case problemFaults p sql fenceSql of
+planProblem : (p : Problem) -> RegionSql -> Either PlanRefusal (List1 (PlannedProblem p))
+planProblem p sql =
+  case problemFaults p sql of
     (f :: fs) => Left (ProblemMalformed (f ::: fs))
     [] =>
-      case planFences p.fences fenceSql of
+      case planFences p.fences of
         Left why => Left why
         Right fas =>
           case planAlternatives TopRegion p.top (map (\fa => map (\a => (fst a).cost) (forget fa.alts)) fas) of
@@ -319,15 +354,14 @@ planProblem p sql fenceSql =
           (Left why, _) => Left why
           (_, Left why) => Left why
 
-||| Choose the plan of a statement: its fenced problem, the top region's SQL and each fence's SQL (by fence index), and,
+||| Choose the plan of a statement: its fenced problem, its SQL (one for the top region and every fence), and,
 ||| at quantity 0, the proof that its rows are a set where its top region's rows are one. The least of the top's
 ||| frontier by the root comparison.
 export
 selectPlan :
-  (p : Problem) -> RegionSql -> (fenceSql : List RegionSql) -> (0 d : RowsDistinct p.top.rowsKind) ->
-  Either PlanRefusal (PlanEntry p.top.output)
-selectPlan p sql fenceSql d =
-  case planProblem p sql fenceSql of
+  (p : Problem) -> RegionSql -> (0 d : RowsDistinct p.top.rowsKind) -> Either PlanRefusal (PlanEntry p.top.output)
+selectPlan p sql d =
+  case planProblem p sql of
     Left why => Left why
     Right pps =>
       let pp = leastOf (\x => x.planned.top.cost) pps
@@ -336,7 +370,7 @@ selectPlan p sql fenceSql d =
                    (rewrite cong (.rowsKind) pp.isTop in d))
 
 ||| One arm of a semijoin's disjoint split, as the region builder states it: its plan name, its problem (whose output is
-||| the statement's), its SQL and its fences' SQL.
+||| the statement's) and its SQL.
 public export
 record ArmInput (h : Heading) where
   constructor MkArmInput
@@ -344,7 +378,6 @@ record ArmInput (h : Heading) where
   problem : Problem
   0 outIs : problem.top.output = h
   sql : RegionSql
-  fenceSql : List RegionSql
 
 ||| Two arms' costs side by side: the larger class and worst rows, the other counts summed, the structural codes in
 ||| order. Monotone in each argument under Plan.Enumerate.costDominates (maxima, sums, and a concatenation of
@@ -416,7 +449,7 @@ selectArms h arms order rk d =
     planArms : List (ArmInput h) -> Either PlanRefusal (List (List1 (Bits32, ProblemPlan h)))
     planArms [] = Right []
     planArms (a :: as) =
-      case planProblem a.problem a.sql a.fenceSql of
+      case planProblem a.problem a.sql of
         Left why => Left why
         Right pps => case planArms as of
           Left why => Left why
@@ -484,15 +517,15 @@ codeOf e = concatMap (\ap => concatMap regionCode (map (.chosen) (snd ap).fences
 ||| one it runs at for any length.
 export
 selectCallPlans :
-  (p : Problem) -> RegionSql -> List RegionSql -> (0 d : RowsDistinct p.top.rowsKind) -> SwitchPoint ->
+  (p : Problem) -> RegionSql -> (0 d : RowsDistinct p.top.rowsKind) -> SwitchPoint ->
   Either PlanRefusal (CallPlans p.top.output)
-selectCallPlans p sql fenceSql d NoSwitch =
-  map OnePlan (selectPlan p sql fenceSql d)
-selectCallPlans p sql fenceSql d (SwitchAt a cap _) =
-  case selectPlan p sql fenceSql d of
+selectCallPlans p sql d NoSwitch =
+  map OnePlan (selectPlan p sql d)
+selectCallPlans p sql d (SwitchAt a cap _) =
+  case selectPlan p sql d of
     Left why => Left why
     Right narrow =>
-      case selectPlan (widenProblem a p) sql fenceSql d of
+      case selectPlan (widenProblem a p) sql d of
         Left why => Left why
         Right wide =>
           if codeOf narrow == codeOf wide

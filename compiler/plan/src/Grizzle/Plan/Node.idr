@@ -15,6 +15,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
+import Grizzle.Refusal
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Index
@@ -589,14 +590,26 @@ largerBound a b = case compareBound a b of
   LT => b
   _ => a
 
-||| The fixed SQL a region prints from: each predicate by its ordinal and the output columns. The region builder
-||| lowers them (Logical.Sql.exprSql) after fencing, each column rendered as the region reaches it: `g_<occurrence>.col`
-||| for a relation of the region, `q_k.c_n` for a column a fence exposes.
+||| A predicate or output column of a statement, spelled only once the occurrences' columns are bound, after
+||| partitioning, by the region that applies it (Plan.Project): `reads` are the occurrences whose columns it reads,
+||| each with its columns' names in its heading's order, and `spelling cols` its SQL with `cols o p` the column at
+||| attribute position `p` of occurrence `o` as that region reaches it: `g_<o>.col` on its own relation, `q_k.c_n`
+||| through the fence exposing it, the enclosing region's alias for a lateral fence's provider. Plan.Project binds
+||| every named column of every occurrence of `reads` by its name before it spells, so `cols` answers exactly the
+||| positions of those headings.
+public export
+record Spell where
+  constructor MkSpell
+  reads : List (Bits32, List SqlIdent)
+  spelling : (Bits32 -> Nat -> SqlExpr NotNull) -> Outcome (SqlExpr NotNull)
+
+||| The SQL a statement prints from, one for its top region and every fence: each predicate by its ordinal (an edge's
+||| or local predicate's `Predicate k`, wherever partitioning put it) and the output columns, each a Spell.
 public export
 record RegionSql where
   constructor MkRegionSql
-  preds : List (SqlExpr NotNull)
-  select : List (SqlIdent, SqlExpr NotNull)
+  preds : List Spell
+  select : List (SqlIdent, Spell)
 
 ||| Why a join plan is not a lowering of its region (Plan.Select's validatePlan reports these; any one is an internal
 ||| compiler error, since the enumeration only builds valid plans).
@@ -799,7 +812,6 @@ public export
 record FencePlan where
   constructor MkFencePlan
   fence : Fence
-  sql : RegionSql
   chosen : RegionPlan
 
 ||| One planned problem with output heading h: its top region's plan, its SQL, and its fences' plans.

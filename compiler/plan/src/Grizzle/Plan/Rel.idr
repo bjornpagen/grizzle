@@ -87,8 +87,8 @@ toNat b = fromInteger (cast b)
 export
 spelled : Outcome a -> Either PlanRefusal a
 spelled (Done x) = Right x
-spelled (Refused _) = Left TermUnspelled
-spelled (Internal _) = Left TermUnspelled
+spelled (Refused rs) = Left (TermRefused rs)
+spelled (Internal ice) = Left (TermBroken ice)
 
 export
 traverseE : (a -> Either PlanRefusal b) -> List a -> Either PlanRefusal (List b)
@@ -134,10 +134,20 @@ export
 atomsReadBy : Nat -> ThinMask -> List Nat
 atomsReadBy n m = filter (\i => maskHas m (minus n (S i))) (natsBelow n)
 
-||| The renderer under a region's atoms, atom 0 pushed first (so the last atom is row 0).
-export
-renderUnder : SqlRender -> List (SqlIdent, Heading) -> SqlRender
-renderUnder = foldl (\r, ah => underAtom r (fst ah) (snd ah))
+||| The renderer a region's terms are spelled under once its occurrences are bound: row j below n is atom n - 1 - j
+||| (atom 0 pushed first, as the rule binds them), read through `cols` at its occurrence; the rows past the region's
+||| are the statement's own.
+renderBound : SqlRender -> Nat -> (Nat -> Bits32) -> (Bits32 -> Nat -> SqlExpr NotNull) -> SqlRender
+renderBound r n occOf cols = MkSqlRender r.catalogue ({ stmtColumn := col } r.statement)
+  where
+    col : Nat -> Nat -> SqlExpr NotNull
+    col j p = if j < n then cols (occOf (minus n (S j))) p else stmtColumn r.statement (minus j n) p
+
+||| A region term as a Spell: the occurrences it reads (exprMask, exactly), each with its columns' names in its
+||| heading's order (`columnsOf` by atom), and its SQL once Plan.Project has bound them in the region applying it.
+termSpell : SqlRender -> Nat -> (Nat -> Bits32) -> (Nat -> List SqlIdent) -> Expr ctx tp -> Spell
+termSpell r n occOf columnsOf e =
+  MkSpell (map (\i => (occOf i, columnsOf i)) (atomsReadBy n (exprMask e))) (\cols => exprSql (renderBound r n occOf cols) e)
 
 ||| A planned seek of the program's plan: the first demand of relation `rel` binding exactly `eqs`.
 public export
@@ -218,16 +228,13 @@ orderKeys n rels proj ob = traverseE keyOf (ob.firstKey :: ob.laterKeys)
         Missing => Left (FormNotPlanned "an order key that is not a projected column")
       _ => Left (FormNotPlanned "an order key that is not an output column")
 
-||| The select list of a region: each output attribute labelled by its name, its term spelled under the atoms.
-export
-selectList : SqlRender -> Heading -> Proj out fs -> Either PlanRefusal (List (SqlIdent, SqlExpr NotNull))
-selectList r hd p = go hd.attributes p
+||| The select list of a region: each output attribute labelled by its name, its term a Spell.
+selectList : SqlRender -> Nat -> (Nat -> Bits32) -> (Nat -> List SqlIdent) -> Heading -> Proj out fs -> List (SqlIdent, Spell)
+selectList r n occOf columnsOf hd p = go hd.attributes p
   where
-    go : List Attribute -> Proj out gs -> Either PlanRefusal (List (SqlIdent, SqlExpr NotNull))
-    go (a :: as) (ProjCons e rest) = case spelled (exprSql r e) of
-      Left why => Left why
-      Right x => map (\xs => (catAttribute r.catalogue a.attributeName, x) :: xs) (go as rest)
-    go _ _ = Right []
+    go : List Attribute -> Proj out gs -> List (SqlIdent, Spell)
+    go (a :: as) (ProjCons e rest) = (catAttribute r.catalogue a.attributeName, termSpell r n occOf columnsOf e) :: go as rest
+    go _ _ = []
 
 ||| Plan one match region: its atoms (tables and relation parameters), its conjuncts as local predicates, join edges
 ||| (an equality of two atoms' columns a hashable, mergeable key) and constant predicates, its accesses from the planned
@@ -242,51 +249,37 @@ planRegionOf inp hd atoms sel proj sob order limit =
         Empty _ _ => Left RegionUnclosed
         BadSlot _ => Left RegionUnclosed
         Consistent facts =>
-          case traverseE headed (zip (natsBelow n) reads) of
-            Left why => Left why
-            Right headed' =>
-              let occOf = \i => inp.firstFree + toB32 i
-                  aliases = map (\ih => (spell (Alias (occOf (fst ih))), snd ih)) headed'
-                  r = renderUnder inp.render aliases
-                  conjs = concatMap conjuncts sel
-               in case traverseE (\c => spelled (exprSql r c)) conjs of
+          let occOf = \i => inp.firstFree + toB32 i
+              conjs = concatMap conjuncts sel
+              classified = zip (natsBelow (length conjs)) conjs
+              locals = concatMap (localOf n) classified
+              constants = constantsOf n classified
+           in case traverseE (relOf facts n reads locals conjs occOf) (zip (natsBelow n) reads) of
+                Left why => Left why
+                Right rels =>
+                  let edges = concatMap (edgeOf n rels) classified in
+                  case wantOf rels of
                     Left why => Left why
-                    Right predSql =>
-                      let classified = zip (natsBelow (length conjs)) conjs
-                          locals = concatMap (localOf n) classified
-                          constants = constantsOf n classified
-                       in case traverseE (relOf facts n reads locals conjs occOf) (zip (natsBelow n) reads) of
-                            Left why => Left why
-                            Right rels =>
-                              let edges = concatMap (edgeOf n rels) classified in
-                              case wantOf rels of
-                                Left why => Left why
-                                Right want =>
-                                  case selectList r hd proj of
-                                    Left why => Left why
-                                    Right sel' =>
-                                      let rowsOf = \s, p => boundOf inp.sizes facts (map (MkAtomId . toB32) (members s))
-                                                               (classSetFromList (concatMap (\b => lookupOr [] (atomClasses facts (toB32 b))) (members p)))
-                                          next = inp.firstFree + toB32 n
-                                          sqlParts = MkRegionSql predSql sel'
-                                       in case sob of
-                                            BagHead =>
-                                              finishRegion (MkJoinRegion hd rowsOf rels edges locals constants want limit BagRows)
-                                                sqlParts next RowsMayRepeat
-                                            SetHead =>
-                                              case uniqueOutput facts (map termOfView (projViewTerms n proj)) of
-                                                Missing => Left (FormNotPlanned "a set head without a key of its output (needs DISTINCT)")
-                                                Found u =>
-                                                  finishRegion (MkJoinRegion hd rowsOf rels edges locals constants want limit SetRows)
-                                                    sqlParts next (RowsAreDistinct (MkDistinctProof facts _ u))
+                    Right want =>
+                      let rowsOf = \s, p => boundOf inp.sizes facts (map (MkAtomId . toB32) (members s))
+                                               (classSetFromList (concatMap (\b => lookupOr [] (atomClasses facts (toB32 b))) (members p)))
+                          next = inp.firstFree + toB32 n
+                          columnsOf = \i => case indexList i rels of
+                                                Found rr => map snd rr.columns
+                                                Missing => []
+                          sqlParts = MkRegionSql (map (termSpell inp.render n occOf columnsOf) conjs)
+                                       (selectList inp.render n occOf columnsOf hd proj)
+                       in case sob of
+                            BagHead =>
+                              finishRegion (MkJoinRegion hd rowsOf rels edges locals constants want limit BagRows)
+                                sqlParts next RowsMayRepeat
+                            SetHead =>
+                              case uniqueOutput facts (map termOfView (projViewTerms n proj)) of
+                                Missing => Left (FormNotPlanned "a set head without a key of its output (needs DISTINCT)")
+                                Found u =>
+                                  finishRegion (MkJoinRegion hd rowsOf rels edges locals constants want limit SetRows)
+                                    sqlParts next (RowsAreDistinct (MkDistinctProof facts _ u))
   where
-    headed : (Nat, AtomRead) -> Either PlanRefusal (Nat, Heading)
-    headed (i, rd) = case headingOfRead rd of
-      Found h => Right (i, h)
-      Missing => case rd of
-        OtherRead what => Left (FormNotPlanned what)
-        _ => Left (FormNotPlanned "an atom")
-
     localOf : Nat -> (Nat, Expr out TyBool) -> List LocalPred
     localOf n (k, c) = case atomsReadBy n (exprMask c) of
       [i] => [MkLocalPred k i]
@@ -353,15 +346,18 @@ planRegionOf inp hd atoms sel proj sob order limit =
                    (MkNonEmpty (MkAccess ValuesScan ValuesOk WholeRows noRels visits []) []))
     relOf _ _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
 
+    ||| Partition the region into join problems of at most eight relations (Plan.Enumerate.partitionFences, its fences
+    ||| named from `next`), then select its plan; the statement's SQL is bound to the problems' regions only when it is
+    ||| printed (Plan.Project), so a predicate partitioning moved into a fence is spelled there.
     finishRegion : (region : JoinRegion) -> RegionSql -> Bits32 -> (0 d : RowsDistinct region.rowsKind) ->
                    Either PlanRefusal (PlannedRel region.output)
     finishRegion region sqlParts next d =
-      case checkBool (regionWidth region <= joinProblemCap) of
-        IsFalse _ => Left (FormNotPlanned "a region past eight relations (fencing lands with the second slice)")
-        IsTrue _ =>
-          case selectPlan (MkProblem region []) sqlParts [] d of
+      case partitionFences next region of
+        FenceRefused why => Left (FenceUnbuilt why)
+        Fenced p kind out =>
+          case selectPlan p sqlParts (replace {p = RowsDistinct} (sym kind) d) of
             Left why => Left why
-            Right e => Right (MkPlannedRel e next)
+            Right e => Right (MkPlannedRel (replace {p = PlanEntry} out e) (next + toB32 (length p.fences)))
 
 ||| The plan of an optimized term, its statement's aliases and plan names numbered from `firstFree`: one match region,
 ||| optionally ordered and limited. Every other form (aggregation, recursion, let bindings, dependent joins, unions) is

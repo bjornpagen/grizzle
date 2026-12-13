@@ -17,6 +17,10 @@ import Grizzle.Analysis.Index
 import Grizzle.Analysis.Bounds
 import Grizzle.Plan.Node
 import Grizzle.Plan.Enumerate
+import Grizzle.Plan.Select
+import Grizzle.Plan.Project
+import Grizzle.Sql.Print
+import Grizzle.Sql.Advice
 import Grizzle.Refusal
 import System
 import System.Clock
@@ -278,8 +282,48 @@ memoOverInnerProbe =
       inner = Join NestedLoopPlain ShapeInner [1] (Scan 1 0) (Scan 2 0)
    in methodViable r NestedLoopMemoize ShapeInner (Scan 0 0) inner
 
+-- ---------------------------------------------------------------------------------------------------------------
+-- Partitioning on the ordinary path: a chain wider than one join problem, fenced, planned and printed, every
+-- predicate spelled where partitioning put it.
+
+||| Equijoin `k` of relations a and b, spelled once its occurrences are bound (occurrence i is relation i's).
+equiSpell : Nat -> Nat -> Spell
+equiSpell a b =
+  let oa = the Bits32 (fromInteger (natToInteger a))
+      ob = the Bits32 (fromInteger (natToInteger b))
+   in MkSpell [(oa, [spell (FenceColumn 0)]), (ob, [spell (FenceColumn 0)])] (\cols => Done (EBinOp OpEq (cols oa 0) (cols ob 0)))
+
+||| A chain of `n` relations, equijoin i between i and i + 1.
+chainRegion : Nat -> JoinRegion
+chainRegion n = regionOf n (numbered (map (\i => \k => equi k i (S i)) (natsBelow (minus n 1))))
+
+||| The chain's SQL: its equijoins, and relation 0's column as its output.
+chainSql : Nat -> RegionSql
+chainSql n = MkRegionSql (map (\i => equiSpell i (S i)) (natsBelow (minus n 1)))
+                         [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColumn 0)])] (\cols => Done (cols 0 0)))]
+
+||| The chain partitioned, planned and printed: its fence count and SQL with advice, or why not.
+printedChain : Nat -> Either String (Nat, String)
+printedChain n =
+  case partitionFences 100 (chainRegion n) of
+    FenceRefused _ => Left "refused by the partitioner"
+    Fenced p kind _ => case selectPlan p (chainSql n) (replace {p = RowsDistinct} (sym kind) RowsMayRepeat) of
+      Left _ => Left "no plan"
+      Right e => case projectPlan e of
+        ProjectionFailed _ => Left "not printed"
+        Projected stmt advice => Right (length p.fences, printSelect stmt ++ "\n" ++ printAdvice advice)
+
 main : IO ()
 main = do
+  case printedChain 12 of
+    Left why => do putStrLn ("12-relation chain: FAIL " ++ why)
+                   exitWith (ExitFailure 1)
+    Right (k, text) => do
+      putStrLn ("12-relation chain: " ++ show k ++ " fences")
+      putStrLn text
+      if k == 0 then do putStrLn "FAIL: a 12-relation chain was not fenced"
+                        exitWith (ExitFailure 1)
+                else pure ()
   let all = filter (\x => crossFree counterexample x.plan) (legal counterexample)
   putStrLn ("legal cross-product-free plans: " ++ show (length all))
   case (chosen counterexample, best all) of
