@@ -112,9 +112,11 @@ import {
 	and,
 	asc,
 	binary,
+	call,
 	cast,
 	col,
 	composite,
+	core,
 	cte,
 	cteRefAs,
 	derived,
@@ -122,6 +124,7 @@ import {
 	domainPredicate,
 	eq,
 	exists,
+	grouped,
 	gt,
 	imageDiffers,
 	lit,
@@ -131,7 +134,6 @@ import {
 	operandSelect,
 	or,
 	provedSelect,
-	rowCount,
 	rowJson,
 	setOp,
 	select,
@@ -621,8 +623,11 @@ const wholeDocuments = (
  * before it judged over a prefix the apply keeps whole (load/types.ts, the prefix pass); a check reads every row it
  * reads where no document violates, so the rows of the others cost nothing a clean apply does not pay:
  *
- *   WITH load_v AS (<violations>) SELECT DISTINCT v.* FROM load_v AS v
- *     WHERE v.document = (SELECT l.document FROM load_v AS l ORDER BY l.document LIMIT 1)
+ *   WITH load_v AS (<violations>) SELECT v.<c>, … FROM load_v AS v
+ *     WHERE v.document = (SELECT min(l.document) FROM load_v AS l) GROUP BY v.<c>, …
+ *
+ * No step of it is ordered (internal steps are unordered, 24 Nov): the least document an aggregate, each refusal once a
+ * group, which PostgreSQL may hash.
  */
 const leastDocument = (answers: Answers, violations: OperandSelect): OperandSelect => {
 	const all = "load_v"
@@ -630,21 +635,28 @@ const leastDocument = (answers: Answers, violations: OperandSelect): OperandSele
 	const least = "load_l"
 	const columns = refusalColumns[answers]
 	const [document] = columns
+	const outputs = mapNonEmpty(columns, (c) => col(each, c))
 	return {
 		...select(
-			distinctCore(
-				mapNonEmpty(columns, (c) => target(col(each, c))),
-				[cteRefAs(all, each)],
-				[
-					eq(
-						col(each, document),
-						subquery(writtenSublink, () => ({
-							...provedSelect("oneRow", [target(col(least, document))], [cteRefAs(all, least)], []),
-							orderBy: [asc(col(least, document))],
-							limit: rowCount(lit.int(1, types.bigint))
-						}))
-					)
-				]
+			grouped(
+				core(
+					outputs.map((c) => target(c)),
+					[cteRefAs(all, each)],
+					[
+						eq(
+							col(each, document),
+							subquery(writtenSublink, () =>
+								provedSelect(
+									"oneRow",
+									[target(call("min", [col(least, document)]))],
+									[cteRefAs(all, least)],
+									[]
+								)
+							)
+						)
+					]
+				),
+				outputs
 			)
 		),
 		with: withOf([cte(all, namedQuery(violations, columns))])
