@@ -9,8 +9,8 @@
  */
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, String as Str } from "effect"
-import type { ServedLoadForm, ServedLoadStatement } from "#compiler/plan/load.ts"
 import { trusted } from "#compiler/core/trusted.ts"
+import type { ServedLoadForm, ServedLoadStatement } from "#compiler/plan/load.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 
@@ -18,7 +18,7 @@ import type { RawSession } from "#test/support/substrate/session.ts"
 export interface PlanNode {
 	readonly "Node Type": string
 	readonly "Relation Name"?: string
-	readonly "Schema"?: string
+	readonly Schema?: string
 	readonly "Parent Relationship"?: string
 	readonly "Subplan Name"?: string
 	readonly Plans?: ReadonlyArray<PlanNode>
@@ -30,11 +30,15 @@ export interface LoadPlan {
 	readonly plan: PlanNode
 }
 
-/** Every statement of `form` a load plans: its guards, strata, refills, checks, cut and truncate, in that order. */
+/** Every statement of `form` a load plans: its guards, strata, refills (each its two statements, then its measure),
+ * checks, cut and truncate, in that order. */
 const loadStatements = (form: ServedLoadForm): ReadonlyArray<ServedLoadStatement> => [
 	...form.guards,
 	...Arr.flatten(form.strata),
-	...form.refills,
+	...Arr.flatMap(form.refills, (r): ReadonlyArray<ServedLoadStatement> => [
+		...r.statements,
+		r.measure
+	]),
 	...form.checks,
 	...(form.cut.kind === "query" ? [form.cut] : []),
 	form.truncate
@@ -54,7 +58,8 @@ const carriersOf = (text: string): ReadonlyArray<string> =>
 	})
 
 /** A character of a carrier's name past its prefix: a lowercase letter, a digit or `_`. */
-const nameCharacter = (ch: string): boolean => (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9") || ch === "_"
+const nameCharacter = (ch: string): boolean =>
+	(ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9") || ch === "_"
 
 /**
  * The commands of a session table's command text, one each: a stage's is one simple Query of its fence, its CREATE and
@@ -82,7 +87,9 @@ export const loadPlans = (
 		}
 		yield* Effect.orDie(session.commit)
 		yield* session.begin
-		for (const carrier of Arr.dedupe(Arr.flatMap(statements, (statement) => carriersOf(statement.text.sql)))) {
+		for (const carrier of Arr.dedupe(
+			Arr.flatMap(statements, (statement) => carriersOf(statement.text.sql))
+		)) {
 			yield* session.query("SELECT pg_catalog.set_config($1::text, '{}', true)", [carrier])
 		}
 		const plans = yield* Effect.forEach(statements, ({ text }) =>
@@ -93,7 +100,10 @@ export const loadPlans = (
 				),
 				(rows): LoadPlan => {
 					const [explained] = trusted<ReadonlyArray<{ readonly Plan: PlanNode }>>(rows[0]?.[0])
-					return { text: text.sql, plan: defined(explained, "EXPLAIN (FORMAT JSON)'s one plan").Plan }
+					return {
+						text: text.sql,
+						plan: defined(explained, "EXPLAIN (FORMAT JSON)'s one plan").Plan
+					}
 				}
 			)
 		)
@@ -103,4 +113,3 @@ export const loadPlans = (
 
 /** A session table of a load: its stages and added tables, each `grizzle_` in the session's temporary schema. */
 export const sessional = (relation: string): boolean => Str.startsWith("grizzle_")(relation)
-
