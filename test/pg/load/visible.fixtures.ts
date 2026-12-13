@@ -15,7 +15,8 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import type { Carrier } from "#compiler/ir/scalar.ts"
+import { emptyCodebook } from "#compiler/ir/codes.ts"
+import { type Carrier, capabilitiesOf, type ScalarType, wildcardText } from "#compiler/ir/scalar.ts"
 import {
 	canonicalKey,
 	entryBytes,
@@ -24,6 +25,8 @@ import {
 	standsAt,
 	type Visible
 } from "#compiler/load/visible.ts"
+import { plainBytes, plainType } from "#compiler/scalar/native.ts"
+import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import type { Expr, FromSource, ObjectName } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -67,16 +70,20 @@ interface KeyCase {
 	readonly change: Change
 }
 
-/** The carriers a load's map keys by, each by the SQL type of T's x column and six distinct values' literals. */
+/**
+ * The carriers a load's map keys by, each by the SQL type of T's x column, its scalar type, and six distinct values'
+ * literals. A closed id's key reads as its smallint code (int2's image); a text's as text.
+ */
+const uuidType: ScalarType = Object.freeze({ carrier: "uuid", caps: capabilitiesOf("uuid"), domain: undefined })
 const keyTypes = {
-	int2: { sql: "int2", type: types.smallint, values: ["-32768", "32767", "0", "1", "-1", "7"] },
+	int2: { sql: "int2", scalar: plainType("int2"), type: types.smallint, values: ["-32768", "32767", "0", "1", "-1", "7"] },
 	int4: {
-		sql: "int4",
+		sql: "int4", scalar: plainType("int4"),
 		type: types.integer,
 		values: ["-2147483648", "2147483647", "0", "1", "-1", "10"]
 	},
 	int8: {
-		sql: "int8",
+		sql: "int8", scalar: plainType("int8"),
 		type: types.bigint,
 		values: [
 			"9007199254740992",
@@ -88,12 +95,12 @@ const keyTypes = {
 		]
 	},
 	bool: {
-		sql: "bool",
+		sql: "bool", scalar: plainType("bool"),
 		type: types.boolean,
 		values: ["false", "false", "false", "true", "true", "true"]
 	},
 	uuid: {
-		sql: "uuid",
+		sql: "uuid", scalar: uuidType,
 		type: types.uuid,
 		values: [
 			"'00000000-0000-0000-0000-000000000000'",
@@ -105,25 +112,50 @@ const keyTypes = {
 		]
 	},
 	text: {
-		sql: "text",
+		sql: "text", scalar: wildcardText,
 		type: types.text,
 		values: ["'a'", "'a '", "'\"q\"'", "'b\\c'", "'é'", "'1'"]
 	},
 	bytes: {
-		sql: "bytea",
+		sql: "bytea", scalar: plainBytes,
 		type: types.bytea,
 		values: ["'\\x00'", "'\\x0000'", "'\\xff'", "'\\x'", "'\\x0a'", "'\\x5c'"]
 	},
 	sha256: {
-		sql: "bytea",
+		sql: "bytea", scalar: plainType("sha256"),
 		type: types.bytea,
 		values: Arr.map(["00", "01", "10", "ff", "5c", "22"], (b) => `'\\x${Str.repeat(32)(b)}'`)
 	},
-	code: { sql: "int2", type: types.smallint, values: ["0", "1", "2", "3", "4", "5"] }
+	code: { sql: "int2", scalar: plainType("int2"), type: types.smallint, values: ["0", "1", "2", "3", "4", "5"] },
+	numeric: {
+		sql: "numeric", scalar: numericOwnLimits,
+		type: types.numeric,
+		values: ["1.0", "1.5", "-0.25", "100", "0", "123456789.123456789"]
+	},
+	date: {
+		sql: "date", scalar: plainType("date"),
+		type: types.date,
+		values: ["'2000-01-01'", "'1999-12-31'", "'infinity'", "'-infinity'", "'2026-12-13'", "'4713-01-01 BC'"]
+	},
+	money: {
+		sql: "money", scalar: plainType("money"),
+		type: types.money,
+		values: ["0", "1", "-1", "1000000", "0.01", "92233720368547758.07"]
+	},
+	float8: {
+		sql: "float8", scalar: plainType("float8"),
+		type: types.double,
+		values: ["0", "'NaN'", "'Infinity'", "'-Infinity'", "1.5", "1e-300"]
+	}
 } as const satisfies Partial<
 	Record<
 		Carrier,
-		{ readonly sql: string; readonly type: TypeRef; readonly values: ReadonlyArray<string> }
+		{
+			readonly sql: string
+			readonly scalar: ScalarType
+			readonly type: TypeRef
+			readonly values: ReadonlyArray<string>
+		}
 	>
 >
 
@@ -141,11 +173,24 @@ export interface VisibleCase {
 	readonly echoes: boolean
 }
 
-/** The key (a, x) of the key numbered `key`: a = key mod 3, x its type's key-th value, so every key is distinct. */
-const keyOf = (c: VisibleCase, key: number): readonly [string, string] => [
-	String(key % 3),
-	`(${keyTypes[c.keyType].values[key] ?? "0"})::${keyTypes[c.keyType].sql}`
-]
+/**
+ * The key (a, x) of the key numbered `key`: a = key mod 3, x its type's key-th value, so every key is distinct. T's
+ * rows spell x as written (`stored`); the change's rows and the probes spell an equal value another way (`changed`),
+ * where its type admits one: a numeric at a wider scale (1.0 and 1.000), a float's 0 as -0, so a map keyed by a value's
+ * text and not its image under equality would miss it.
+ */
+const keyOf = (c: VisibleCase, key: number, at: "stored" | "changed"): readonly [string, string] => {
+	const value = keyTypes[c.keyType].values[key] ?? "0"
+	const spelled =
+		at === "stored"
+			? value
+			: c.keyType === "numeric"
+				? `${value}::numeric + 0.000`
+				: c.keyType === "float8" && value === "0"
+					? "'-0'"
+					: value
+	return [String(key % 3), `(${spelled})::${keyTypes[c.keyType].sql}`]
+}
 
 export type VisibleFeature =
 	| "an inserted row"
@@ -293,13 +338,13 @@ export const visibleRun = (
 		const n = (value: number): string => String(value)
 		const stored = Arr.flatMap(c.keys, (k) => {
 			const after = stateAfter(k)
-			return after.kind === "present" ? [[...keyOf(c, k.key), n(after.row.g), n(after.row.v)]] : []
+			return after.kind === "present" ? [[...keyOf(c, k.key, "stored"), n(after.row.g), n(after.row.v)]] : []
 		})
 		const twin = Arr.flatMap(c.keys, (k) =>
 			k.change.kind === "changed"
 				? Arr.map(
 						c.echoes ? Array.from({ length: k.change.at + 1 }, (_, d) => d) : [k.change.at],
-						(d) => [n(d), ...keyOf(c, k.key)]
+						(d) => [n(d), ...keyOf(c, k.key, "changed")]
 					)
 				: []
 		)
@@ -310,7 +355,7 @@ export const visibleRun = (
 					return []
 				case "refused":
 					return [
-						[n(change.at), "'refused'", ...keyOf(c, k.key), n(change.image.g), n(change.image.v)]
+						[n(change.at), "'refused'", ...keyOf(c, k.key, "changed"), n(change.image.g), n(change.image.v)]
 					]
 				case "changed":
 					return [
@@ -319,7 +364,7 @@ export const visibleRun = (
 									[
 										n(change.at),
 										"'added'",
-										...keyOf(c, k.key),
+										...keyOf(c, k.key, "changed"),
 										n(change.after.row.g),
 										n(change.after.row.v)
 									]
@@ -330,7 +375,7 @@ export const visibleRun = (
 									[
 										n(change.at),
 										"'removed'",
-										...keyOf(c, k.key),
+										...keyOf(c, k.key, "changed"),
 										n(k.before.row.g),
 										n(k.before.row.v)
 									]
@@ -341,7 +386,7 @@ export const visibleRun = (
 		})
 		const documents = documentsOf(c)
 		const probes = Arr.flatMap(documents, (d) =>
-			Arr.map(c.keys, (k) => [n(d), n(k.key), ...keyOf(c, k.key)])
+			Arr.map(c.keys, (k) => [n(d), n(k.key), ...keyOf(c, k.key, "changed")])
 		)
 		for (const [table, rows] of [
 			["t", stored],
@@ -356,7 +401,10 @@ export const visibleRun = (
 		const base = {
 			relation: "T",
 			table: name("t"),
-			key: [canonicalKey("T", "a", "int4"), canonicalKey("T", "x", c.keyType)] as const,
+			key: [
+				canonicalKey("a", plainType("int4"), emptyCodebook),
+				canonicalKey("x", keyTypes[c.keyType].scalar, emptyCodebook)
+			] as const,
 			heading: [
 				{ column: "a", type: types.integer },
 				{ column: "x", type: keyTypes[c.keyType].type },

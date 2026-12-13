@@ -8,9 +8,9 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
  * probe its index. The apply's change, its twin or its refill's delta, a session table, is read by no join beside it:
  * a statement builds the change's map once (`changeMap`, an uncorrelated scalar sub-query, PostgreSQL's InitPlan),
  * each key's text to its greatest credit, and each row of the table looks its key up in it, a binary search of a jsonb
- * object, so no plan PostgreSQL may choose reads the change per row. A key's text is its columns' jsonb array, which is
- * canonical and injective only for some carriers (`canonicalBases`); any other key is an internal compiler error
- * (`canonicalKey`). Nothing is NULL: a row of the table stands at d unless the map credits its key to a document past
+ * object, so no plan PostgreSQL may choose reads the change per row. A key's text is the jsonb array of its columns'
+ * images under equality (`canonicalKey`), equal exactly where SQL equality holds, whatever the key's types. Nothing is
+ * NULL: a row of the table stands at d unless the map credits its key to a document past
  * d, a lookup guarded by the map's holding the key.
  *
  * The packer's cut writes each key of a mutable or an upkeep unit by one document of an apply, so a key's rows change at
@@ -22,7 +22,8 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import type { TypeRef } from "#compiler/core/literal.ts"
-import type { Carrier } from "#compiler/ir/scalar.ts"
+import type { Codebook } from "#compiler/ir/codes.ts"
+import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { stageOrdinals } from "#compiler/load/types.ts"
 import type { Expr, ObjectName, OperandSelect } from "#compiler/sql/ast.ts"
 import {
@@ -47,6 +48,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
+import { lockKey } from "#compiler/write/borrow/lock.ts"
 
 /** The column of a twin and of a refill's delta holding a document's ordinal. */
 const documentColumn = stageOrdinals.document
@@ -82,46 +84,26 @@ interface Refilled extends VisibleTable {
 }
 
 /**
- * The base type of each carrier whose value's jsonb text is canonical and injective, so two keys' texts are equal
- * exactly where SQL equality holds of them (ir/physical.ts baseTypeRef's, the type a session table holds a value at):
- * the integers, a boolean, a uuid, a text (NFC, compared bytewise under C.UTF-8), a byte string and a digest (bytea,
- * its hex text) and a closed id (its smallint code). A numeric's, a float's or a time's text is not (1.0 and 1.00, -0
- * and 0, an instant at two offsets), so no key of one is a KeyColumn.
+ * A key column of a relation the apply writes (`canonicalKey`): its column's name, and the image of a value of it under
+ * equality, as a map's key text holds it (`keyValue`).
  */
-const canonicalBases = {
-	int2: types.smallint,
-	int4: types.integer,
-	int8: types.bigint,
-	bool: types.boolean,
-	uuid: types.uuid,
-	text: types.text,
-	bytes: types.bytea,
-	sha256: types.bytea,
-	code: types.smallint
-} as const satisfies Partial<Record<Carrier, TypeRef>>
-
-/** A carrier whose value's jsonb text is canonical (`canonicalBases`). */
-type CanonicalCarrier = keyof typeof canonicalBases
-
-/** A key column of a relation the apply writes, by its column's name and its canonical carrier (`canonicalKey`). */
 export interface KeyColumn {
 	readonly column: string
-	readonly carrier: CanonicalCarrier
+	readonly image: (value: Expr) => Expr
 }
 
-const isCanonical = (carrier: Carrier): carrier is CanonicalCarrier => carrier in canonicalBases
-
 /**
- * The key column `column` of `relation`, of the base carrier `carrier` (ir/scalar.ts baseOf), as a load's map reads it
- * (`changeMap`): an internal compiler error where its carrier's jsonb text is no canonical image of its value
- * (`canonicalBases`), naming the relation and the column, never a map whose texts disagree with SQL equality.
+ * The key column `column`, of the scalar type `type`, as a load's maps read it: each value's image under its type's
+ * equality (write/borrow/lock.ts lockKey, the one image a borrow keys a unit by too), a text that reads no session
+ * setting, equal exactly where SQL equality holds of two values: an integer's, a boolean's, a uuid's, a text's or a
+ * range's text, a numeric's at its least scale (trim_scale, so 1.0 and 1.00 are one key), a float's canonical form's
+ * bits (-0 and 0, every NaN, one), a date's, a money's and a byte string's sent bytes in hex, a closed id's code, a
+ * variant's arms' images. Every key a served write takes is one a load reads.
  */
-export const canonicalKey = (relation: string, column: string, carrier: Carrier): KeyColumn =>
-	isCanonical(carrier)
-		? { column, carrier }
-		: defect(
-				`the key column ${column} of ${relation} is a ${carrier}, whose jsonb text is no canonical image of its value, so a load reads no map of its change`
-			)
+export const canonicalKey = (column: string, type: ScalarType, codes: Codebook): KeyColumn => ({
+	column,
+	image: (value) => lockKey(value, type, codes).image
+})
 
 /**
  * A column of an item at the reading level itself (the delta row's or a fenced carrier's document, a key value of the
@@ -137,17 +119,8 @@ export interface LevelColumn {
 const sideIs = (alias: string, side: Side): Expr =>
 	eq(col(alias, sideColumn), lit.text(side, types.text))
 
-/**
- * A key column's value as its key text holds it: at its carrier's base type (`canonicalBases`), the type a session
- * table holds it at, so a key read from the table and from its change render alike; a byte string's and a digest's as
- * encode(v, 'hex'), a text no session's bytea_output decides.
- */
-const keyValue = (k: KeyColumn, value: Expr): Expr => {
-	const based = cast(value, canonicalBases[k.carrier])
-	return k.carrier === "bytes" || k.carrier === "sha256"
-		? call("encode", [based, lit.text("hex", types.text)])
-		: based
-}
+/** A key column's value as its key text holds it: its image under equality (KeyColumn `image`). */
+const keyValue = (k: KeyColumn, value: Expr): Expr => k.image(value)
 
 /**
  * The most arguments a PostgreSQL function takes (FUNC_MAX_ARGS), so the most columns a key text's jsonb_build_array

@@ -50,7 +50,6 @@ import {
 import type { TheoryTable } from "#compiler/ir/law.ts"
 import { sessionTypeRef } from "#compiler/ir/physical.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
-import { baseOf } from "#compiler/ir/scalar.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import { type SetRefill, stageOrdinals, type Twin } from "#compiler/load/types.ts"
 import { canonicalKey, entryBytes, type Measured } from "#compiler/load/visible.ts"
@@ -603,14 +602,12 @@ const refillAt = (
 		units: touchedUnits(b, u, twins),
 		keyColumn: (column) =>
 			canonicalKey(
-				u.relation,
 				column,
-				baseOf(
-					defined(
-						stored.heading.find((f) => f.column === column),
-						`the field of ${u.relation} its column ${column} holds`
-					).type
-				).carrier
+				defined(
+					stored.heading.find((f) => f.column === column),
+					`the field of ${u.relation} its column ${column} holds`
+				).type,
+				b.names.codes
 			),
 		reads: ctes,
 		admits,
