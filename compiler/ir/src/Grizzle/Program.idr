@@ -15,8 +15,7 @@ import Grizzle.Sql.Print
 
 %default total
 
--- What a generated module's exports hold, as data (docs/generated-module.md, "Program data"; packages/run/src/
--- program.ts is its TypeScript form): the programs and the login. Emit.Contract prints it; Emit.Codecs prints the
+-- What a generated module's exports hold, as data (packages/run/src/program.ts is its TypeScript form): the programs and the login. Emit.Contract prints it; Emit.Codecs prints the
 -- encoders and decoders from the layouts beside it. Every call is one pipelined transaction (BEGIN [READ ONLY], the
 -- login's prologue, the program's statement, COMMIT); a load adds its COPY on a client out of pipeline mode.
 
@@ -336,7 +335,8 @@ diagnoseStmt root =
   mkStmt (selectOnly (SelectExpr (EFnCall (internalFn root DiagnoseFn) [param 0]) DerivedLabel ::: []))
     noAdvice [text] [MkColumn (fixedColumn DiagnoseFn) text]
 
-||| The handshake's one row of the server's facts (docs/generated-module.md, "Handshake").
+||| The handshake's one row of the server's facts: mode, recorded mode, server_version_num, plan_cache_mode, jit, geqo,
+||| geqo_threshold, join_collapse_limit, from_collapse_limit and the stash name, which the runtime checks before any call.
 export
 handshakeStmt : RootName -> Stmt
 handshakeStmt root =

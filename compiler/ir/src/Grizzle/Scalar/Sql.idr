@@ -69,7 +69,8 @@ help : SqlNames -> FixedObj -> List (SqlExpr NotNull) -> SqlExpr NotNull
 help ns h = EFnCall (Installed (spellIn (InternalsSchema (root ns)) (Fixed h)))
 
 -- sha256 of the arguments' frames in order (frame: the installed IMMUTABLE helper over one argument's canonical
--- text under the fixed DateStyle, IntervalStyle, TimeZone, extra_float_digits and bytea_output docs/desc.md 2.5
+-- text under the fixed DateStyle (ISO, YMD), IntervalStyle (postgres), TimeZone (UTC), extra_float_digits (1) and
+-- bytea_output (hex) the helper pins, so a digest never depends on a session's settings
 -- states: its byte length as int8send, then its UTF-8 bytes).
 framedDigest : SqlNames -> SqlExpr NotNull -> List (SqlExpr NotNull) -> SqlExpr NotNull
 framedDigest ns a as = cat FnSha256 [go (frame a) as]

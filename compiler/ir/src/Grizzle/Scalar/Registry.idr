@@ -11,7 +11,7 @@ import Grizzle.PgAxiom
 
 -- The closed catalogue of scalar functions an expression may apply, one constructor per (function, argument type),
 -- so every function's signature, preconditions, volatility and algebra are a table lookup. The categories follow
--- the schema description's `compute` functions and `compare` operators (docs/desc.md section 2.5); the logical
+-- the schema description's `compute` functions and `compare` operators; the logical
 -- connectives are the logical IR's own (n-ary and, or, not) and have no entry here. A refinement type's values are
 -- its base type's: the checker resolves a refinement to its base before it picks a function, so no function here is
 -- applied at a refinement type (`fnDefined` answers False for one).
@@ -99,7 +99,7 @@ data ScalarFn : Type where
   ||| pgvector's cosine distance of two vectors of one dimension count.
   FnCosineDistance : (dimensions : Bits32) -> ScalarFn
   FnCast : (from : ScalarTy) -> (to : ScalarTy) -> ScalarFn
-  ||| The SHA-256 of its arguments in order, each its canonical text framed by its byte length (docs/desc.md 2.5).
+  ||| The SHA-256 of its arguments in order, each its canonical text framed by its byte length: int8send(octet_length(t)), then its UTF-8 bytes.
   FnFramedSha256 : (args : List1 ScalarTy) -> ScalarFn
   ||| The int4 in [0, count) that is the first eight bytes of the arguments' framed SHA-256, big-endian and
   ||| unsigned, modulo count.
@@ -289,6 +289,8 @@ fnArity (FnShard _ args) = length (forget args)
 ||| natural's difference and negation are int8, money divided by money is float8.
 public export
 arithResult : ArithOp -> ScalarTy -> ScalarTy
+-- truncating division prints `(...)::int8` on every type (Scalar.Sql)
+arithResult Quot _ = TyInt8
 arithResult WidthBucket _ = TyInt4
 arithResult MinScale _ = TyInt4
 arithResult _ (TyNumeric _) = TyNumeric NumericAny
@@ -411,6 +413,10 @@ scalarSig (FnShard _ args) = MkScalarSig (fromList (forget args)) TyInt4
 -- (argument positions are 0-based). The checker discharges each from the argument's type, a literal, a domain's
 -- CHECK, or a guard the write states; one it cannot discharge is a refusal.
 
+||| The bounds a range function reads: lower() needs a lower bound, upper() an upper, a width both.
+public export
+data BoundNeed = NeedLower | NeedUpper | NeedBoth
+
 public export
 data Precondition : Type where
   NonZeroDivisor : (argIdx : Nat) -> Precondition
@@ -425,12 +431,13 @@ data Precondition : Type where
   ||| The bytes are UTF-8 with no NUL, and NFC, so the text they become is grizzle text.
   ValidNfcUtf8 : (argIdx : Nat) -> Precondition
   EpochDayInRange : (argIdx : Nat) -> Precondition
-  ||| width_bucket's bounds differ and its count is between 1 and 2147483646.
+  ||| width_bucket's bounds are finite and differ, and its count is between 1 and 2147483646.
   ValidBuckets : Precondition
   ||| power's base and exponent are in its domain (no 0 to a negative power, no negative base to a fractional power).
   ValidPowerArgs : Precondition
-  ||| The range is neither empty nor unbounded, so its bounds are values.
-  BoundedNonEmptyRange : (argIdx : Nat) -> Precondition
+  ||| The range is not empty and has the bounds named, so lower(), upper() or their difference is a value; a width
+  ||| also needs both bounds finite (an infinite date bound makes `upper - lower` raise 22008).
+  BoundedNonEmptyRange : BoundNeed -> (argIdx : Nat) -> Precondition
   ||| The numeric is finite (min_scale of NaN is NULL).
   FiniteNumeric : (argIdx : Nat) -> Precondition
   ||| Neither vector is the zero vector (cosine distance would be NaN).
@@ -463,7 +470,7 @@ arithPre Neg t = overflowOn t
 arithPre Abs t = overflowOn t
 arithPre Div t = NonZeroDivisor 1 :: overflowOn t
 arithPre Mod _ = [NonZeroDivisor 1]
-arithPre Quot t = NonZeroDivisor 1 :: overflowOn t
+arithPre Quot t = NonZeroDivisor 1 :: NoOverflow TyInt8 :: overflowOn t
 arithPre Round t = IntLiteralArg 1 :: overflowOn t
 arithPre Trunc t = IntLiteralArg 1 :: overflowOn t
 arithPre Ceil t = overflowOn t
@@ -485,9 +492,9 @@ textPre Utf8Text = [ValidNfcUtf8 0]
 textPre _ = []
 
 rangePre : RangeOp -> RangeEndpoint -> List Precondition
-rangePre Lower _ = [BoundedNonEmptyRange 0]
-rangePre Upper _ = [BoundedNonEmptyRange 0]
-rangePre Width e = BoundedNonEmptyRange 0 :: overflowOn (widthTy e)
+rangePre Lower _ = [BoundedNonEmptyRange NeedLower 0]
+rangePre Upper _ = [BoundedNonEmptyRange NeedUpper 0]
+rangePre Width e = BoundedNonEmptyRange NeedBoth 0 :: overflowOn (widthTy e)
 rangePre Allen _ = [IntLiteralArg 1]
 rangePre PointIn _ = []
 

@@ -353,6 +353,7 @@ data FixedObj
   | HelperCollapse | HelperResolveReference | HelperIsXsdPattern | HelperUtf16Length | HelperCutBefore
   | HelperCutFrom | HelperAllen | HelperWall | HelperSetUnion | HelperSetIntersection | HelperSetDifference
   | HelperUtf8Bytes | HelperUtf8Text | HelperFrame | HelperShardOf | HelperPlusMillis | HelperUtcHour
+  | ExtensionsSchema
 
 export
 fixedText : FixedObj -> String
@@ -390,6 +391,9 @@ fixedText HelperFrame = "frame"
 fixedText HelperShardOf = "shard_of"
 fixedText HelperPlusMillis = "plus_millis"
 fixedText HelperUtcHour = "utc_hour"
+-- the one database-wide schema of the extensions grizzle uses (pgvector): an extension exists once per database, so
+-- every installation in it shares this schema, which no uninstall drops
+fixedText ExtensionsSchema = "grizzle_extensions"
 
 allFixed : List FixedObj
 allFixed =
@@ -398,7 +402,7 @@ allFixed =
   , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, HelperCollapse
   , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
   , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text, HelperFrame, HelperShardOf, HelperPlusMillis
-  , HelperUtcHour ]
+  , HelperUtcHour, ExtensionsSchema ]
 
 fixedTag : FixedObj -> Nat
 fixedTag FenceFn = 0
@@ -435,6 +439,7 @@ fixedTag HelperFrame = 30
 fixedTag HelperShardOf = 31
 fixedTag HelperPlusMillis = 32
 fixedTag HelperUtcHour = 33
+fixedTag ExtensionsSchema = 34
 
 export
 Eq FixedObj where
@@ -669,6 +674,7 @@ fixedSpace HelperFrame = InternalFunctionSpace
 fixedSpace HelperShardOf = InternalFunctionSpace
 fixedSpace HelperPlusMillis = InternalFunctionSpace
 fixedSpace HelperUtcHour = InternalFunctionSpace
+fixedSpace ExtensionsSchema = SchemaSpace
 
 contentSpace : ContentKind -> Space
 contentSpace WriteFn = InternalFunctionSpace
@@ -932,7 +938,8 @@ accessorIn _ = Missing
 export
 parse : Space -> String -> Lookup Obj
 parse SchemaSpace t =
-  if isPrefixOf "__grizzle_" t then mapLookup InternalsSchema (userSeg (substr 10 (length t) t))
+  if t == fixedText ExtensionsSchema then Found (Fixed ExtensionsSchema)
+  else if isPrefixOf "__grizzle_" t then mapLookup InternalsSchema (userSeg (substr 10 (length t) t))
   else mapLookup UserSchema (userSeg t)
 parse RoleSpace t = case segments t of
   ["l", r, u] => rootRole LoginRole r u

@@ -56,7 +56,8 @@ generatedObjs =
             , CacheProbeTable, BindingLeaseTable, PlanVerdictTable, BindingManifestTable, MigrationHistoryTable
             , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, HelperCollapse
             , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
-            , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference ]
+            , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text
+            , HelperFrame, HelperShardOf, HelperPlusMillis, HelperUtcHour, ExtensionsSchema ]
   ++ concatMap (\u => [UserSchema u, InternalsSchema u, UserRelation u, UserColumn u, UserFunction u, LoginRole u u,
                        ReadRole u u, WriterRole u u, MaintainerRole u, PolicyReaderRole u, InternalsRole u, Publication u,
                        ReplicationSlot u]) users
@@ -113,10 +114,13 @@ printerGoldens : List (String, String, String)
 printerGoldens =
   [ ("a shard frames each argument and reads its digest",
       printExpr (scalarSql qtiNames (FnShard 4 (TyText ::: [TyInt4])) [ELit (LitText "a" Refl), ELit (LitInt 7)]),
-      "\"__grizzle_qti\".shard_of(4, sha256(\"__grizzle_qti\".frame(E'a') || \"__grizzle_qti\".frame(7)))")
+      "\"__grizzle_qti\".shard_of(4, pg_catalog.sha256(\"__grizzle_qti\".frame(E'a') || \"__grizzle_qti\".frame(7)))")
+  , ("pgvector's type and operator are qualified by their schema",
+      printExpr (EBinOp OpCosineDistance (ECast (p 0) (TyVector 3)) (ECast (p 1) (TyVector 3))),
+      "$1::grizzle_extensions.vector(3) OPERATOR(grizzle_extensions.<=>) $2::grizzle_extensions.vector(3)")
   , ("a text digest reads the UTF-8 bytes through the installed helper",
       printExpr (scalarSql qtiNames (FnText Sha256Text) (the (Vect 1 (SqlExpr NotNull)) [ELit (LitText "a" Refl)])),
-      "sha256(\"__grizzle_qti\".utf8_bytes(E'a'))")
+      "pg_catalog.sha256(\"__grizzle_qti\".utf8_bytes(E'a'))")
   , ("OR under AND", printExpr (EBinOp OpAnd (EBinOp OpOr (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "(g_0.\"a1\" OR g_0.\"x\") AND g_0.\"ZZ\"")
   , ("AND under OR", printExpr (EBinOp OpOr (EBinOp OpAnd (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "g_0.\"a1\" AND g_0.\"x\" OR g_0.\"ZZ\"")
   , ("right subtraction", printExpr (EBinOp OpSub (p 0) (EBinOp OpSub (p 1) (p 2))), "$1 - ($2 - $3)")

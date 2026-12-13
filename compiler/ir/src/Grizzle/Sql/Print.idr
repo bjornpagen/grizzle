@@ -45,7 +45,8 @@ export
 printType : SqlType -> String
 printType (TyBuiltin b) = builtinTypeName b
 printType (TyNumeric p s) = "numeric(" ++ show p ++ ", " ++ show s ++ ")"
-printType (TyVector d) = "vector(" ++ show d ++ ")"
+-- pgvector's type and operator, qualified by the schema it is installed in, so they resolve under any search_path
+printType (TyVector d) = printIdent (spell (Fixed ExtensionsSchema)) ++ ".vector(" ++ show d ++ ")"
 printType (TyNamed q) = printQual q
 printType (TyArray t) = printType t ++ "[]"
 
@@ -126,7 +127,7 @@ opSym OpAdjacent = "-|-"
 opSym OpInetSubEq = "<<="
 opSym OpInetSupEq = ">>="
 opSym OpTsMatch = "@@"
-opSym OpCosineDistance = "<=>"
+opSym OpCosineDistance = "OPERATOR(" ++ printIdent (spell (Fixed ExtensionsSchema)) ++ ".<=>)"
 
 opPrecedence : BinOp -> Nat
 opPrecedence OpOr = 1
@@ -166,7 +167,11 @@ aggName AggBoolOr = "bool_or"
 aggName AggArray = "array_agg"
 
 fnRefText : FnRef -> String
-fnRefText (Catalog f) = catalogFnName f
+-- Qualified, so a session's search_path (or an author's function of the same name and argument types) never
+-- resolves it to another function; LEAST and GREATEST are grammar forms, not functions in pg_catalog.
+fnRefText (Catalog FnLeast) = "LEAST"
+fnRefText (Catalog FnGreatest) = "GREATEST"
+fnRefText (Catalog f) = "pg_catalog." ++ catalogFnName f
 fnRefText (Installed q) = printQual q
 
 rowFnText : RowFn -> String
@@ -281,7 +286,16 @@ mutual
   whens ((c, v) :: rest) = " WHEN " ++ fst (expr c) ++ " THEN " ++ fst (expr v) ++ whens rest
 
   orderItem : OrderItem -> String
-  orderItem (MkOrderItem e d) = fst (expr e) ++ dirText d
+  orderItem (MkOrderItem e d) = sortKey e ++ dirText d
+
+  -- An integer constant in ORDER BY or GROUP BY is a column ordinal; written as a cast it is the constant.
+  sortKey : SqlExpr NotNull -> String
+  sortKey (ELit (LitInt n)) = "CAST(" ++ show n ++ " AS int8)"
+  sortKey e = fst (expr e)
+
+  sortKeys : List (SqlExpr NotNull) -> List String
+  sortKeys [] = []
+  sortKeys (e :: es) = sortKey e :: sortKeys es
 
   orderItems : List OrderItem -> List String
   orderItems [] = []
@@ -366,7 +380,7 @@ mutual
 
   groupText : List (SqlExpr NotNull) -> String
   groupText [] = ""
-  groupText es = " GROUP BY " ++ commaSep (args es)
+  groupText es = " GROUP BY " ++ commaSep (sortKeys es)
 
   havingText : HavingClause -> String
   havingText NoHaving = ""
