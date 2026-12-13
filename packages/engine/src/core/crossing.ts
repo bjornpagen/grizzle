@@ -5,9 +5,11 @@ import type { RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
 import { formatOf } from "#compiler/core/format-version.ts"
+import { conversionOf } from "#compiler/core/identity.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
-import { alphabetNfc, type NfcProof } from "#compiler/core/text.ts"
+import { sha256Base32 } from "#compiler/core/sha256.ts"
+import { alphabetNfc, type NfcProof, wellFormed } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 
 /**
@@ -1212,6 +1214,216 @@ const storedByColumns = everyNode((node) =>
 		? { kind: "crossedStoredTable", name: node["name"], query: node["query"] }
 		: node
 )
+
+/**
+ * The naming of the layout before SCHEMA-195 (every grizzle up to its crossing): the one reader of that layout's names,
+ * which pairs each object a record of it holds with the identity this grizzle names it by (pairedByOldNames), so the
+ * draft moves and renames it (deploy/diff/relocate.ts), never drops and makes it again. Each identity was named
+ * readable, by a text its kind spelled from its parts (oldReadable), or hashed, `__<stem>_<digest>`, its digest the
+ * first 50 bits of the SHA-256 of its canonical encoding in ten characters of lowercase base32 (oldDigest), which that
+ * layout's census held distinct across an installation (DigestCollision). Since no canonical encoding moved, an object
+ * of a hashed name is paired by its digest alone, its stem presentation only; the readable texts are frozen here as
+ * that layout spelled them.
+ */
+
+/** A part of a canonical encoding read back (core/identity.ts encodePart): a text, a list, or a nested identity. */
+type OldPart =
+	| Readonly<{ kind: "text"; text: string }>
+	| Readonly<{ kind: "list"; parts: ReadonlyArray<OldPart> }>
+	| Readonly<{ kind: "identity"; identity: OldIdentity }>
+
+/** An identity read back off its canonical encoding, `<kind>(<parts>)`: its kind and parts. */
+interface OldIdentity {
+	readonly kind: string
+	readonly parts: ReadonlyArray<OldPart>
+	readonly canonical: string
+}
+
+/** The identity whose canonical encoding `canonical` is, read from `at` to its closing parenthesis, and where it ends. */
+const readIdentity = (canonical: string, at: number): readonly [OldIdentity, number] => {
+	const open = canonical.indexOf("(", at)
+	if (open <= at) {
+		return defect(`a canonical encoding of a kind and its parts: ${canonical.slice(at)}`)
+	}
+	const [parts, close] = readParts(canonical, open + 1, ")")
+	return [
+		{ kind: canonical.slice(at, open), parts, canonical: canonical.slice(at, close + 1) },
+		close + 1
+	]
+}
+
+/** The parts encoded from `at` up to the character `end`, and where `end` stands. */
+const readParts = (
+	canonical: string,
+	at: number,
+	end: string
+): readonly [ReadonlyArray<OldPart>, number] => {
+	const parts: Array<OldPart> = []
+	let i = at
+	while (canonical[i] !== end) {
+		const c = canonical[i]
+		if (c === "[") {
+			const [list, close] = readParts(canonical, i + 1, "]")
+			parts.push({ kind: "list", parts: list })
+			i = close + 1
+		} else if (c === "{") {
+			const [identity, after] = readIdentity(canonical, i + 1)
+			if (canonical[after] !== "}") {
+				return defect(`a nested identity closed by }: ${canonical}`)
+			}
+			parts.push({ kind: "identity", identity })
+			i = after + 1
+		} else {
+			const colon = canonical.indexOf(":", i)
+			const length = Number(canonical.slice(i, colon))
+			if (colon <= i || !Number.isSafeInteger(length)) {
+				return defect(`a text part, its length and itself: ${canonical.slice(i)}`)
+			}
+			parts.push({ kind: "text", text: canonical.slice(colon + 1, colon + 1 + length) })
+			i = colon + 1 + length
+		}
+		if (i >= canonical.length) {
+			return defect(`a canonical encoding closed by ${end}: ${canonical}`)
+		}
+	}
+	return [parts, i]
+}
+
+/** The identity a canonical encoding encodes (core/identity.ts mint `canonical`). */
+export const oldIdentity = (canonical: string): OldIdentity => {
+	const [identity, end] = readIdentity(canonical, 0)
+	return end === canonical.length ? identity : defect(`one identity encoded: ${canonical}`)
+}
+
+/** The text of an identity's part `i`. */
+const textPart = (id: OldIdentity, i: number): string => {
+	const part = id.parts[i]
+	return part?.kind === "text" ? part.text : defect(`part ${i} of ${id.canonical}, a text`)
+}
+
+/** The identity of an identity's part `i`. */
+const identityPart = (id: OldIdentity, i: number): OldIdentity => {
+	const part = id.parts[i]
+	return part?.kind === "identity"
+		? part.identity
+		: defect(`part ${i} of ${id.canonical}, an identity`)
+}
+
+/** The fixed name each kind of that layout spelled alike for every identity of it. */
+const oldFixed: Readonly<Record<string, string>> = {
+	digestDomain: "__sha256",
+	headInstant: "__instant",
+	headStamper: "__stamper",
+	clockTrigger: "__clocked",
+	clockMoveTrigger: "__clock_moved",
+	domainCheck: "check",
+	ledger: "__ledger",
+	ledgerKey: "__ledger_pk",
+	ledgerFiles: "__ledger_files",
+	ledgerFilesKey: "__ledger_files_pk",
+	ledgerFilesFolder: "__ledger_files_folder_fk",
+	ledgerHead: "__ledger_head",
+	ledgerHeadKey: "__ledger_head_pk",
+	ledgerRun: "__ledger_run",
+	ledgerRunTarget: "__target",
+	ledgerRunKey: "__ledger_run_pk",
+	sessions: "__sessions",
+	sessionsKey: "__sessions_pk",
+	ledgerHeadCheck: "__ledger_head_row_check",
+	ledgerHeadFolder: "__ledger_head_folder_fk",
+	ledgerFileName: "__ledger_file_name",
+	proofs: "__drift_proofs",
+	proofsKey: "__drift_proofs_pk",
+	immutableTrigger: "__immutable",
+	truncateGuard: "__truncate_guard",
+	truncateTrigger: "__truncate",
+	sealTrigger: "__sealed",
+	founder: "__founder",
+	foundingJudged: "__judged",
+	liveSecret: "__live_secret",
+	refusal: "__refuse",
+	borrow: "__borrow",
+	borrowEscalating: "__borrow_escalating",
+	borrowCounts: "__borrow_counts",
+	clockNow: "__now",
+	clockMoved: "__now_moved",
+	snapshotGuard: "__snapshot_guard",
+	sessionSeal: "__seal_session",
+	claimsEntry: "__enter_claims",
+	claimsReader: "__claims",
+	rowProbeTrigger: "__row_probe",
+	ruleJudge: "__judge",
+	dataStepRecheck: "__recheck",
+	judgeMarker: "__judge_marker",
+	judgeSecret: "__judge_secret"
+}
+
+/** The readable name each kind of that layout spelled from its parts. */
+const oldSpelled: Readonly<Record<string, (id: OldIdentity) => string>> = {
+	schema: (id) => conversionOf(textPart(id, 0)),
+	table: (id) => conversionOf(textPart(id, 0)),
+	rosterDomain: (id) => conversionOf(textPart(id, 0)),
+	variantDomain: (id) => conversionOf(textPart(id, 0)),
+	column: (id) => conversionOf(textPart(id, 0)),
+	wholeView: (id) => conversionOf(textPart(id, 0)),
+	declaredFunction: (id) => conversionOf(textPart(id, 0)),
+	decodedColumn: (id) => `${conversionOf(textPart(id, 0))}_name`,
+	check: (id) => conversionOf(textPart(id, 1)),
+	roleView: (id) => conversionOf(textPart(id, 1)),
+	roleSchema: (id) => oldReadableOf(identityPart(id, 0)),
+	policy: (id) => oldReadableOf(identityPart(id, 0)),
+	login: (id) => `${oldReadableOf(identityPart(id, 0))}__${conversionOf(textPart(id, 1))}`,
+	role: (id) => `${oldReadableOf(identityPart(id, 0))}__${conversionOf(textPart(id, 1))}`,
+	ledgerCheck: (id) => `__ledger_${conversionOf(textPart(id, 0))}_check`,
+	ledgerFilesCheck: (id) => `__ledger_files_${conversionOf(textPart(id, 0))}_check`,
+	sessionsColumn: (id) => `__${textPart(id, 0)}`,
+	captureTrigger: (id) => `__capture_${textPart(id, 0)}`
+}
+
+/**
+ * How that layout named an identity: readable as a text, or hashed under its digest; none for an identity of a kind
+ * it never minted (the internals schema, a schema of an identity; the lock protocol).
+ */
+export type OldName =
+	| Readonly<{ kind: "readable"; name: string }>
+	| Readonly<{ kind: "hashed"; digest: string }>
+	| Readonly<{ kind: "unminted" }>
+
+/** The kinds this grizzle mints that layout never did: no record of it holds one. */
+const oldUnminted: ReadonlySet<string> = new Set(["lockProtocol"])
+
+/** The readable name of an identity that layout spelled readable: a defect for one it hashed. */
+const oldReadableOf = (id: OldIdentity): string => {
+	const named = oldNameOf(id)
+	return named.kind === "readable"
+		? named.name
+		: defect(`${id.canonical}, named readable before SCHEMA-195`)
+}
+
+/** The first 50 bits of the SHA-256 of a canonical encoding in ten characters of lowercase base32, the digest that
+ * layout's hashed names ended in. */
+export const oldDigest = (canonical: string): string =>
+	sha256Base32(wellFormed(canonical)).slice(0, 10)
+
+/** How that layout named the identity `id` (OldName). */
+export const oldNameOf = (id: OldIdentity): OldName => {
+	if (oldUnminted.has(id.kind) || (id.kind === "schema" && id.parts[0]?.kind === "identity")) {
+		return { kind: "unminted" }
+	}
+	const fixed = oldFixed[id.kind]
+	if (fixed !== undefined) {
+		return { kind: "readable", name: fixed }
+	}
+	const spelled = oldSpelled[id.kind]
+	return spelled === undefined
+		? { kind: "hashed", digest: oldDigest(id.canonical) }
+		: { kind: "readable", name: spelled(id) }
+}
+
+/** Whether `name` is a hashed name of that layout under `digest`: `__`, a stem, `_` and the digest, a role's under any
+ * prefix of its role space. */
+export const holdsOldDigest = (name: string, digest: string): boolean =>
+	name.endsWith(`_${digest}`) && name.includes("__")
 
 export const metaFormat = "14:63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5"
 

@@ -2488,7 +2488,7 @@ export interface AlterTable {
 	readonly actions: NonEmptyReadonlyArray<AlterTableAction>
 }
 
-type RenamableObject = "TABLE" | "INDEX" | "DOMAIN"
+type RenamableObject = "TABLE" | "VIEW" | "INDEX" | "DOMAIN" | "TYPE"
 
 /**
  * ALTER <object> <name> RENAME TO <to>: a schema object by its qualified name, or a role or a schema, which live in
@@ -2505,6 +2505,13 @@ export type RenameObject =
 	| {
 			readonly kind: "rename"
 			readonly object: "SCHEMA"
+			readonly name: string
+			readonly to: string
+	  }
+	| {
+			/** A publication, which lives in its database by its bare name. */
+			readonly kind: "rename"
+			readonly object: "PUBLICATION"
 			readonly name: string
 			readonly to: string
 	  }
@@ -2527,7 +2534,7 @@ export type RenameObject =
 export type SetSchema =
 	| {
 			readonly kind: "setSchema"
-			readonly object: "TABLE" | "TYPE" | "DOMAIN"
+			readonly object: "TABLE" | "VIEW" | "TYPE" | "DOMAIN"
 			readonly name: ObjectName
 			readonly to: string
 	  }
@@ -2559,6 +2566,19 @@ export interface RenameColumn {
 
 export interface RenameConstraint {
 	readonly kind: "renameConstraint"
+	readonly table: ObjectName
+	readonly from: string
+	readonly to: string
+}
+
+/**
+ * ALTER <TRIGGER | POLICY> <from> ON <table> RENAME TO <to>: an object PostgreSQL names within its table's namespace of
+ * its kind, its OID and what it does kept. A constraint trigger's pg_constraint row keeps its name under ALTER TRIGGER
+ * (trigger.c renametrig_internal touches pg_trigger alone), so its rename is this and the table's RENAME CONSTRAINT.
+ */
+export interface RenameOnTable {
+	readonly kind: "renameOnTable"
+	readonly object: "TRIGGER" | "POLICY"
 	readonly table: ObjectName
 	readonly from: string
 	readonly to: string
@@ -3883,6 +3903,7 @@ export type Ddl =
 	| ReplaceConstant
 	| RenameColumn
 	| RenameConstraint
+	| RenameOnTable
 	| CreateDomain
 	| AlterDomain
 	| CreateIndex

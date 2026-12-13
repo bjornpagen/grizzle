@@ -122,6 +122,7 @@ const previousRosters = (
 /** No rename and no drop declared, as the command line states it: a draft that only adds, or whose drops a test means to
  * see refused. */
 export { noDeclarations } from "#compiler/plan/migration.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 /**
  * The codes `grizzle generate` drafts for `desc` from `previous` (cli/generate.ts draftInput): each roster's codes
@@ -333,6 +334,7 @@ export const generate = (input: DraftInput): Result.Result<GenerateResult, Compi
 							schema: input.installation.names.root
 						}),
 			installation: input.installation,
+			relocation: unrelocated,
 			declared: input.declared,
 			naming: { kind: "named", name: parsedMigrationName(input.name) },
 			ordinal: input.ordinal,

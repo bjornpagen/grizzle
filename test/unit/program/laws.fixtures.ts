@@ -866,6 +866,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			case "replaceConstant":
 			case "renameColumn":
 			case "renameConstraint":
+			case "renameOnTable":
 			case "lockTable":
 			case "createImmutableGuardTrigger":
 			case "createPublication":

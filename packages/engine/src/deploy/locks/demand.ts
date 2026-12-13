@@ -1276,7 +1276,7 @@ const learn = (
 			return []
 		}
 		case "rename":
-			if (s.object === "TABLE") {
+			if (s.object === "TABLE" || s.object === "VIEW") {
 				renamedRelation(catalogOf, s.name, { schema: s.name.schema, name: s.to })
 			} else if (s.object === "FUNCTION") {
 				const body = catalogOf.bodies.get(named(s.name))
@@ -1291,14 +1291,21 @@ const learn = (
 						held.set(s.to, columns)
 					}
 				}
-			} else if (s.object === "DOMAIN") {
+			} else if (s.object === "DOMAIN" || s.object === "TYPE") {
 				renamedDomain(catalogOf, s.name, { schema: s.name.schema, name: s.to })
+			} else if (s.object === "PUBLICATION") {
+				const tables = catalogOf.publications.get(s.name)
+				if (tables !== undefined) {
+					catalogOf.publications.delete(s.name)
+					catalogOf.publications.set(s.to, tables)
+				}
 			}
 			return []
 		case "setSchema": {
 			const to = { schema: s.to, name: s.name.name }
 			switch (s.object) {
 				case "TABLE":
+				case "VIEW":
 					renamedRelation(catalogOf, s.name, to)
 					return []
 				case "FUNCTION": {
@@ -1324,6 +1331,20 @@ const learn = (
 				const columns = indexes.get(s.from)
 				if (ownsIndex[kind] && columns !== undefined) {
 					indexes.set(s.to, columns)
+				}
+			}
+			return []
+		}
+		case "renameOnTable": {
+			const key = relationKey(catalogOf, s.table)
+			const held =
+				s.object === "TRIGGER"
+					? [catalogOf.triggerNames, catalogOf.constraintTriggers]
+					: [catalogOf.policies]
+			for (const names of held) {
+				const of = names.get(key)
+				if (of?.delete(s.from) === true) {
+					of.add(s.to)
 				}
 			}
 			return []
@@ -2610,6 +2631,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 		case "rename":
 			switch (s.object) {
 				case "TABLE":
+				case "VIEW":
 					locks.add([relation(s.name)])
 					locks.renameRelation(s.name, { schema: s.name.schema, name: s.to })
 					return
@@ -2617,7 +2639,8 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 					locks.add([relation(s.name)])
 					locks.rename(relation(s.name), relation({ schema: s.name.schema, name: s.to }))
 					return
-				case "DOMAIN": {
+				case "DOMAIN":
+				case "TYPE": {
 					const to = { schema: s.name.schema, name: s.to }
 					locks.add([typeOf(s.name)])
 					locks.rename(typeOf(s.name), typeOf(to))
@@ -2638,6 +2661,10 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 					locks.add([namespace(s.name)])
 					locks.rename(namespace(s.name), namespace(s.to))
 					return
+				case "PUBLICATION":
+					locks.add([target("publication", s.name)])
+					locks.rename(target("publication", s.name), target("publication", s.to))
+					return
 				case "FUNCTION": {
 					const to = functionOf({ schema: s.name.schema, name: s.to })
 					locks.add([functionOf(s.name), namespace(s.name.schema), ...toastedCatalog("pg_proc")])
@@ -2652,6 +2679,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			const to = { schema: s.to, name: s.name.name }
 			switch (s.object) {
 				case "TABLE":
+				case "VIEW":
 					locks.add([relation(s.name), namespace(s.to)])
 					locks.renameRelation(s.name, to)
 					return
@@ -2690,6 +2718,13 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			)
 			locks.rename(notNullOf(s.table, s.from), notNullOf(s.table, s.to))
 			return
+		case "renameOnTable": {
+			const key = named(s.table)
+			const kind = s.object === "TRIGGER" ? "trigger" : "policy"
+			locks.add([relation(s.table), target(kind, key, s.from)])
+			locks.rename(target(kind, key, s.from), target(kind, key, s.to))
+			return
+		}
 		case "renameConstraint": {
 			locks.add([relation(s.table)])
 			const kind = locks.constraintKind(s.table, s.from)

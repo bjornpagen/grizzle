@@ -25,6 +25,7 @@ import { planMigration } from "#compiler/deploy/render/generate.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installationOf, wholeCaseGen } from "#test/support/unit/deploy/whole-tables.fixtures.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 /** Every object reachable from `root`: its own properties' values, a list's elements, a map's entries, a set's members. */
 const reachable = (root: unknown): ReadonlySet<object> => {
@@ -71,6 +72,7 @@ export const whatCheckKeepsOfASchemasPlanHoldsItsSnapshotAndNeitherItsPlanItsFil
 					planMigration({
 						previous: emptySnapshot({ schemaName: "Whole", schema: "whole" }),
 						installation,
+						relocation: unrelocated,
 						declared: noDeclarations,
 						abandoned: []
 					})

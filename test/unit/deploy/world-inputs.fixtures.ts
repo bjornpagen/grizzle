@@ -21,6 +21,7 @@ import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { owning } from "#test/support/policy.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 /**
  * What the second version changes of the first: nothing, or a containment of Item's `list` in List's key added, which
@@ -85,6 +86,7 @@ const drafted = (installation: Installation, previous: PriorSnapshot) => {
 		{
 			previous,
 			installation,
+			relocation: unrelocated,
 			declared: noDeclarations,
 			abandoned: []
 		},

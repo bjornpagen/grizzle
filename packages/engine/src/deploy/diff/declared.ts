@@ -26,8 +26,7 @@ import {
 	identifierOf,
 	identity,
 	type Identity,
-	parseDeclaredName,
-	type TemporaryCensus
+	parseDeclaredName
 } from "#compiler/core/identity.ts"
 import type { ColumnIdent, Identifier, LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -357,7 +356,6 @@ export const applyDeclarations = (
 	declarations: Declarations,
 	renames: RosterRenames,
 	fates: ReadonlyArray<PreviousRoster>,
-	temporaries: TemporaryCensus,
 	checks: LawChecks
 ): Applied => {
 	const loc = SourceLoc(`grizzle generate of schema ${levelsRoot(target.levels).name}`, [])
@@ -655,8 +653,8 @@ export const applyDeclarations = (
 				: []
 		})
 	)
-	const relations = renamedSnapshot(previous, target, renamed, rosters, fields, anew, temporaries)
-	const law = lawColumnRenames(relations.previous, installation, names, temporaries)
+	const relations = renamedSnapshot(previous, target, renamed, rosters, fields, anew)
+	const law = lawColumnRenames(relations.previous, installation, names)
 	const constants = pairedConstants(
 		law.previous,
 		installation,
@@ -668,14 +666,9 @@ export const applyDeclarations = (
 		})
 	)
 	const columns = { ...law, previous: constants.previous }
-	const parts = pairedParts(columns.previous, target, temporaries)
+	const parts = pairedParts(columns.previous, target)
 	const writings = restatedWritings(parts.previous, target, installation, names)
-	const roles = loginRenamed(
-		restatedLaws(writings, installation, names, checks),
-		target,
-		logins,
-		temporaries
-	)
+	const roles = loginRenamed(restatedLaws(writings, installation, names, checks), target, logins)
 	return {
 		statements: [
 			...relations.statements,
@@ -1334,8 +1327,7 @@ interface TargetLawColumn {
 const lawColumnRenames = (
 	previous: InstallationState,
 	installation: Installation,
-	names: PreviousNames,
-	temporaries: TemporaryCensus
+	names: PreviousNames
 ): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: InstallationState } => {
 	const laws = new Map(installation.laws.theory.laws.map((l) => [l.id, l] as const))
 	const held = lawColumnDefinitions(previous.manifest.objects)
@@ -1422,7 +1414,7 @@ const lawColumnRenames = (
 		const holds = held.get(key) ?? new Map<string, ColumnDef>()
 		const moves = columns.flatMap(({ column, was }) =>
 			was.kind === "found" && was.column !== column && holds.has(was.column)
-				? [{ from: was.column, to: column, aside: asideName(temporaries, was.column) }]
+				? [{ from: was.column, to: column, aside: asideName(was.column) }]
 				: []
 		)
 		const standing = new Set([
@@ -1433,7 +1425,7 @@ const lawColumnRenames = (
 		])
 		const taken = new Set(columns.map((c) => c.column))
 		const holders = [...holds.keys()].flatMap((h) =>
-			taken.has(h) && !standing.has(h) ? [{ column: h, aside: asideName(temporaries, h) }] : []
+			taken.has(h) && !standing.has(h) ? [{ column: h, aside: asideName(h) }] : []
 		)
 		if (moves.length === 0 && holders.length === 0) {
 			continue
@@ -1516,8 +1508,7 @@ const renamedSnapshot = (
 	renamed: ReadonlyMap<string, string>,
 	rosters: ReadonlyMap<string, string>,
 	fields: ReadonlyMap<string, ReadonlyMap<string, string>>,
-	anew: ReadonlyMap<string, ReadonlySet<string>>,
-	temporaries: TemporaryCensus
+	anew: ReadonlyMap<string, ReadonlySet<string>>
 ): Applied => {
 	const before = previous.theory.relations
 	const after = target.theory.relations
@@ -1536,12 +1527,12 @@ const renamedSnapshot = (
 		const holder = holderOf(previous, r)
 		const first: Aside =
 			r.kind === "relation"
-				? relationAside(previous, "table", holder, { kind: "declared" }, temporaries)
+				? relationAside(previous, "table", holder, { kind: "declared" })
 				: {
 						kind: "domain",
 						name: holder,
 						cause: { kind: "declared" },
-						to: asideName(temporaries, holder.name)
+						to: asideName(holder.name)
 					}
 		return { name, r, first }
 	})
@@ -1576,7 +1567,7 @@ const renamedSnapshot = (
 								kind: "domain",
 								name: holder,
 								cause: { kind: "declared" },
-								to: asideName(temporaries, holder.name)
+								to: asideName(holder.name)
 							},
 							to: becomes
 						}
@@ -1608,7 +1599,7 @@ const renamedSnapshot = (
 		to
 	}))
 	const moved = setAside(aside, [...secondAsides, ...bitsSecond])
-	const columns = columnRenames(moved, after, renamed, fields, anew, temporaries)
+	const columns = columnRenames(moved, after, renamed, fields, anew)
 	/** Each relation's record under its target name: a renamed one's under the target's, with its identifier; one whose
 	 * name a rename takes none, since it ends here; any other's under its own. */
 	const recordOf = (name: string, r: SnapshotRelation): SnapshotRelation =>
@@ -1707,8 +1698,7 @@ const heldNames = (kind: AsidePart["kind"], name: string): ReadonlyArray<string>
  */
 const pairedParts = (
 	previous: InstallationState,
-	target: SnapshotContent,
-	temporaries: TemporaryCensus
+	target: SnapshotContent
 ): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: InstallationState } => {
 	const wasIdent = new Map(previous.manifest.objects.map((o) => [o.ident, o]))
 	const nowIdent = new Map(target.manifest.objects.map((o) => [o.ident, o]))
@@ -1763,7 +1753,7 @@ const pairedParts = (
 		const vacate = (p: Paired): AsidePart => ({
 			kind: p.kind,
 			name: p.name,
-			to: asideName(temporaries, p.name)
+			to: asideName(p.name)
 		})
 		/** Whether another renamed part takes a name `m` holds, so `m` leaves it first. */
 		const vacates = (m: Paired): boolean => heldNames(m.kind, m.name).some((n) => taken.has(n))
@@ -1815,8 +1805,7 @@ const columnRenames = (
 	after: Readonly<Record<string, SnapshotRelation>>,
 	renamed: ReadonlyMap<string, string>,
 	fields: ReadonlyMap<string, ReadonlyMap<string, string>>,
-	anew: ReadonlyMap<string, ReadonlySet<string>>,
-	temporaries: TemporaryCensus
+	anew: ReadonlyMap<string, ReadonlySet<string>>
 ): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: InstallationState } => {
 	const statements: Array<SqlStatement> = []
 	/** Each table's renamed columns, by its name key, and each renamed fields' relation's record after the renames. */
@@ -1844,7 +1833,7 @@ const columnRenames = (
 		}
 		const moves = [...renames].map(([from, to]) => {
 			const column = columnOf(was, from)
-			return { from, to, column, aside: asideName(temporaries, column), into: columnOf(now, to) }
+			return { from, to, column, aside: asideName(column), into: columnOf(now, to) }
 		})
 		/** A field the migration drops whose column name a renamed field takes, or one the target declares again drawn
 		 * anew, set aside first, then dropped under its aside name; its record ends here. */
@@ -1852,7 +1841,7 @@ const columnRenames = (
 		const holders = was.fields.flatMap((f) =>
 			renames.has(f.name) || !(taken.has(f.column) || dropped.has(f.name))
 				? []
-				: [{ field: f.name, column: f.column, aside: asideName(temporaries, f.column) }]
+				: [{ field: f.name, column: f.column, aside: asideName(f.column) }]
 		)
 		const ending = new Set(holders.map((h) => h.field))
 		for (const h of holders) {
@@ -1922,7 +1911,7 @@ type Renames = ReadonlyMap<string, string> | "unrenamed"
  * and the stored tables, which read columns through a relation of their FROM, the diff builds again whenever
  * they read a column a migration changes.
  */
-const withColumns = (
+export const withColumns = (
 	s: RecordedStatement,
 	renamed: (table: ObjectName) => ReadonlyMap<string, string> | undefined
 ): RecordedStatement => {
@@ -2153,8 +2142,7 @@ const withRoles = (s: WholeStatement, roles: ReadonlyMap<string, string>): Whole
 const loginRenamed = (
 	previous: InstallationState,
 	target: SnapshotContent,
-	logins: ReadonlyMap<string, HeldLogin>,
-	temporaries: TemporaryCensus
+	logins: ReadonlyMap<string, HeldLogin>
 ): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: InstallationState } => {
 	if (logins.size === 0) {
 		return { statements: [], previous }
@@ -2178,9 +2166,7 @@ const loginRenamed = (
 			: []
 	})
 	const asides = new Map(
-		[...moves.map((m) => m.role), ...holders].map(
-			(role) => [role, roleAsideName(temporaries, role)] as const
-		)
+		[...moves.map((m) => m.role), ...holders].map((role) => [role, roleAsideName(role)] as const)
 	)
 	const asideOf = (role: string): string => {
 		const to = asides.get(role)
@@ -2238,7 +2224,7 @@ const loginRenamed = (
  * `manifest` with each role `roles` maps named under its new name: in every object's identity and statements, every
  * edge, the role defaults, the PUBLIC revokes and the comments.
  */
-const manifestUnderRoles = (
+export const manifestUnderRoles = (
 	manifest: InstallationState["manifest"],
 	roles: ReadonlyMap<string, string>
 ): InstallationState["manifest"] => {

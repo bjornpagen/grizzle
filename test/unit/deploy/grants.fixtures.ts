@@ -25,6 +25,7 @@ import { Id } from "#test/support/ids.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import type { DeploySubject } from "#test/support/migrate/kit.ts"
 import { owning } from "#test/support/policy.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 /** The relations a version holds beside A and B: none, or C as well. */
 type Third = "none" | "C"
@@ -263,6 +264,7 @@ const statementsOf = (
 		{
 			previous,
 			installation,
+			relocation: unrelocated,
 			declared,
 			abandoned: []
 		},

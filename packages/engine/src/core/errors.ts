@@ -904,10 +904,6 @@ const levelReachText = (reach: LevelReach, relation: string, below: string): str
  * - `DecodedColumnTooLong`: a closed-id field `field` of the relation `relation`, whose conversion, `conversion`, takes
  *   `bytes` bytes, past `limit`, PostgreSQL's maxIdentifierBytes less `_name`: its decoded column, `<field>_name`, which
  *   each role view shows beside the code, would pass PostgreSQL's identifier. Refused where the relation is built.
- * - `DigestCollision`: two distinct objects, `display` and `otherDisplay`, whose hashed names share the stem and the
- *   digest of `identifier` (core/identity.ts digestChars): two of one installation (censusOf), or a migration's
- *   temporary and an object standing while it runs or another temporary (TemporaryCensus); renaming a declaration
- *   either is built from gives it another.
  * - `ResourceBound`: a bound crossed (CompileBound).
  * - `PartialOperation`: an operation defined only where its precondition holds, which neither the operands' facts and
  *   bounds nor a Logic.cond around it proves: `operation` names it, `operand` the operand the precondition reads, and
@@ -1090,13 +1086,6 @@ export type CompileReason =
 			readonly conversion: string
 			readonly bytes: number
 			readonly limit: number
-	  }
-	| {
-			readonly _tag: "DigestCollision"
-			readonly at: SourceLoc
-			readonly identifier: string
-			readonly display: string
-			readonly otherDisplay: string
 	  }
 	| { readonly _tag: "ResourceBound"; readonly at: SourceLoc; readonly bound: CompileBound }
 	| {
@@ -1695,8 +1684,6 @@ export const compileReasonText = (reason: CompileReason): string => {
 			return `a name whose identifier fits PostgreSQL's ${reason.limit} bytes; the ${reason.declaration}'s identifier ${reason.identifier} takes ${reason.bytes}`
 		case "DecodedColumnTooLong":
 			return `a closed-id field whose decoded column ${reason.conversion}_name fits PostgreSQL's identifier, its field's conversion within ${reason.limit} bytes; ${reason.relation}.${reason.field}'s conversion ${reason.conversion} takes ${reason.bytes}`
-		case "DigestCollision":
-			return `distinct hashed names for distinct objects; ${reason.display} and ${reason.otherDisplay} are both ${reason.identifier}: rename a declaration either is built from`
 		case "ResourceBound":
 			return boundText(reason.bound)
 		case "PartialOperation":

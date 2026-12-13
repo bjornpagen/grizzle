@@ -18,6 +18,7 @@ import {
 import type { IdentityKind, LawId } from "#compiler/core/ids.ts"
 import type { LibraryFn } from "#compiler/core/library.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { boundNaming, type Naming } from "#compiler/core/naming.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type Phases, phased } from "#compiler/core/phase.ts"
 import { bookkeepingTables } from "#compiler/deploy/ledger/ledger.ts"
@@ -201,6 +202,12 @@ export interface Installation extends InstallPlan {
 	/** Every identity the installation named an object by, ownership's, the law model's and the installer's, each as
 	 * often as it was minted: the census its comments passed. */
 	readonly identities: ReadonlyArray<Identity<IdentityKind>>
+	/**
+	 * The Naming the installation was compiled under (core/naming.ts withNaming): every ledgered name it holds is this
+	 * Naming's, its draft's diff names its temporaries under it, and its snapshot records the ledger it leaves
+	 * (deploy/snapshot/build.ts targetState).
+	 */
+	readonly naming: Naming
 	/**
 	 * The installation's lock order and what every role may write (InstalledBorrows), which the snapshot records, so a
 	 * served compile of one login from it alone proves and ranks its writes as generate did.
@@ -694,7 +701,7 @@ export const installationOfPlan = (
 		)
 
 		const identities = [...ownedIdentities(owned), ...model.identities, ...b.named()]
-		const census = unwrap(censusOf(identities))
+		const census = censusOf(identities)
 		const ordered = b.graph.manifest({
 			roleDefaults: worlds.roleDefaults,
 			publicRevokes: worlds.publicRevokes
@@ -746,6 +753,10 @@ export const installationOfPlan = (
 			})),
 			worlds: worlds.worlds,
 			identities,
+			naming: defined(
+				boundNaming(),
+				"the Naming an installation is compiled under (core/naming.ts withNaming)"
+			),
 			borrows,
 			live,
 			ruleChecks: rules.checks,

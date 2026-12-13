@@ -554,7 +554,6 @@ reads (1,073,741,822 bytes), with its length and the limit. Its text sizes it, n
 | `IdentifierCollision`                           | the `other` declaration and the `identifier` both convert to                                             |
 | `IdentifierTooLong`                             | the `declaration` whose `identifier`, a name's conversion or a login's or role's role, takes `bytes` past PostgreSQL's `limit` |
 | `DecodedColumnTooLong`                        | the `relation`'s closed-id `field` whose `conversion` takes `bytes` past `limit`, PostgreSQL's 63 less `_name`, so its decoded column `<field>_name` would not fit |
-| `DigestCollision`                               | two objects, `display` and `otherDisplay`, whose hashed names share the stem and digest of `identifier`; renaming a declaration either is built from gives it another |
 | `UnrepresentableKey`                            | every key the compile met whose entry no index holds, in `keys`, each with its `fault`                   |
 | `PartialOperation`                              | an `operation` whose `precondition` on `operand` nothing proves, and the `guard` to write                |
 | `RecursionRefused`, `DerivedRefused`            | their `cause`                                                                                            |

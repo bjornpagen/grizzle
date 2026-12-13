@@ -4926,6 +4926,7 @@ const statementColumns = (
 		case "rename":
 		case "renameColumn":
 		case "renameConstraint":
+		case "renameOnTable":
 		case "replaceConstant":
 		case "revoke":
 		case "revokeRole":

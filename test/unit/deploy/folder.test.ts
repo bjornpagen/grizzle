@@ -104,6 +104,7 @@ import {
 	confirmedLeftOut,
 	writtenText
 } from "#test/unit/deploy/folder.fixtures.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 /** The situations of a drawn folder name. */
 type FolderNameNote = (typeof folderNameSituations)[number]
@@ -346,7 +347,8 @@ export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelat
 							declared: noDeclarations,
 							naming: { kind: "derived" },
 							ordinal: draftedAt(2),
-							abandoned: []
+							abandoned: [],
+							relocation: unrelocated
 						},
 						silentPhases
 					)
@@ -729,7 +731,8 @@ export const aDraftThatAddsOneFieldIsNamedAfterTheFieldWhateverLevelItsRelationS
 							declared: noDeclarations,
 							naming: { kind: "derived" },
 							ordinal: draftedAt(2),
-							abandoned: []
+							abandoned: [],
+							relocation: unrelocated
 						},
 						silentPhases
 					)

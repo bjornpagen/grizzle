@@ -4,6 +4,7 @@
  * and the basis its law model is compiled over. What only generate, check and migrate read is plan/migration.ts's, whose
  * modules a runtime never loads.
  */
+export { Naming, namedEffect } from "#compiler/core/naming.ts"
 export {
 	type BoundSql,
 	type CompleteFolder,

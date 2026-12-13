@@ -426,6 +426,7 @@ const readsRows = (statement: SqlStatement): boolean => {
 		case "setSchema":
 		case "renameColumn":
 		case "renameConstraint":
+		case "renameOnTable":
 		case "replaceConstant":
 		case "revoke":
 		case "revokeRole":

@@ -64,6 +64,7 @@ import { Id } from "#test/support/ids.ts"
 import { aliasGroups } from "#test/support/kernel/dict.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 /** The names a dimension's operations range over: the box's bound of three. */
 const names = ["a", "b", "c"] as const
@@ -632,6 +633,7 @@ export const draft = (previous: PriorSnapshot, subject: Subject, declared: Decla
 		{
 			previous,
 			installation,
+			relocation: unrelocated,
 			declared,
 			abandoned: []
 		},

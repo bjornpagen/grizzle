@@ -104,6 +104,7 @@ import {
 	strings,
 	versionAt
 } from "#test/support/unit/physical/literal.fixtures.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 /** A drafted migration writes every bit string as one hex constant and every array of a closed constant as one literal, and its snapshot alike. Its budget is its suite's before it was a property (test/unit/physical/literal.test.ts at 4ca3036a): 80 runs and 160 steered cases. */
 export const aDraftedMigrationWritesEveryBitStringAsOneHexConstantAndEveryArrayOfAClosedConstantAsOneLiteral =
@@ -131,6 +132,7 @@ export const aDraftedMigrationWritesEveryBitStringAsOneHexConstantAndEveryArrayO
 						{
 							previous: emptySnapshot({ schemaName: "Hex", schema: installation.names.root }),
 							installation,
+							relocation: unrelocated,
 							declared: { writes: [], renames: [], drops: [] },
 							abandoned: []
 						},

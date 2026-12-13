@@ -114,6 +114,7 @@ export const createdIdents = (s: SqlStatement): ReadonlyArray<string> => {
 		case "replaceConstant":
 		case "renameColumn":
 		case "renameConstraint":
+		case "renameOnTable":
 		case "alterDomain":
 		case "dropIndex":
 		case "dropPolicy":
@@ -215,10 +216,20 @@ const renamed = (
 				qualifiedIdent("table", s.name.schema, s.name.name),
 				qualifiedIdent("table", s.name.schema, s.to)
 			]
+		case "VIEW":
+			return [
+				qualifiedIdent("view", s.name.schema, s.name.name),
+				qualifiedIdent("view", s.name.schema, s.to)
+			]
 		case "INDEX":
 			return [
 				qualifiedIdent("index", s.name.schema, s.name.name),
 				qualifiedIdent("index", s.name.schema, s.to)
+			]
+		case "TYPE":
+			return [
+				qualifiedIdent("type", s.name.schema, s.name.name),
+				qualifiedIdent("type", s.name.schema, s.to)
 			]
 		case "DOMAIN":
 			return [
@@ -232,6 +243,7 @@ const renamed = (
 			]
 		case "ROLE":
 		case "SCHEMA":
+		case "PUBLICATION":
 			return undefined
 	}
 }

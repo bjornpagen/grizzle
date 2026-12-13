@@ -3,8 +3,8 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
-import { TemporaryCensus } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
+import { withNaming } from "#compiler/core/naming.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { tableMaxColumns } from "#compiler/core/page.ts"
 import { type Phases, phased } from "#compiler/core/phase.ts"
@@ -19,7 +19,7 @@ import {
 	type MigrationPlan,
 	type Swap
 } from "#compiler/deploy/diff/plan.ts"
-import { relocated } from "#compiler/deploy/diff/relocate.ts"
+import { type Relocation, relocated } from "#compiler/deploy/diff/relocate.ts"
 import { runnerRows } from "#compiler/deploy/ledger/ledger.ts"
 import type { FolderOrdinal } from "#compiler/deploy/ledger/ordinal.ts"
 import { fileLockSets, migrationCatalog, StandingIndexes } from "#compiler/deploy/locks/demand.ts"
@@ -68,7 +68,6 @@ import {
 } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import type { ConstraintEntry } from "#compiler/ir/products.ts"
-import { displaysOf } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { assertFolderCreatesHeld } from "#compiler/physical/obligations/created.ts"
 
@@ -86,6 +85,10 @@ export interface DraftInput {
 	/** The schemas the migrations directory holds that the configuration no longer lists, which the CLI names for a
 	 * schema's first migration (none for any other): the draft starts the schema under the loss of their rows. */
 	readonly abandoned: ReadonlyArray<AbandonedSchema>
+	/** The objects of `previous` the draft moves to the names the installation gives them (diff/relocate.ts): a crossed
+	 * record's, paired by the layout it was drafted at (core/crossing.ts pairedByOldNames); every other draft's none
+	 * (`unrelocated`), its record's every object standing under its ledger's name. */
+	readonly relocation: Relocation
 }
 
 /** A draft and how `grizzle generate` names its folder: by `--name` or after its change, and its ordinal. */
@@ -194,13 +197,19 @@ export const draftMigration = (
 	input: DraftInput,
 	phases: Phases
 ): Result.Result<MigrationDraft, CompileError> =>
-	Result.flatMap(planMigration(input), (planned) => draftOf(planned, phases))
+	withNaming(input.installation.naming, () =>
+		Result.flatMap(planMigration(input), (planned) => draftOf(planned, phases))
+	)
 
 /**
  * The plan of the next folder of a declared schema from its previous committed snapshot (PlannedDraft): the target
  * snapshot state built with the ledger's objects, the two diffed, and the new snapshot, before the folder is rendered.
  */
 export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, CompileError> =>
+	withNaming(input.installation.naming, () => plannedUnderNaming(input))
+
+/** planMigration under the Naming its installation was compiled under (core/naming.ts), which names its temporaries. */
+const plannedUnderNaming = (input: DraftInput): Result.Result<PlannedDraft, CompileError> =>
 	catchRefusal(() => {
 		const { installation } = input
 		/** The installation's checks, written once: their digests the snapshot records, their queries the diff drafts. */
@@ -218,9 +227,9 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 			)
 		}
 		/** What the database holds as the draft starts, read once (snapshot/read.ts installedState), as it stands once
-		 * the objects it holds where the target places them in another schema moved there (diff/relocate.ts). */
+		 * the draft's relocation moved its objects to the names the installation gives them (diff/relocate.ts). */
 		const original = installedState(input.previous)
-		const relocation = relocated(original, state, installation.names.schema)
+		const relocation = relocated(original, state, input.relocation, installation.names.schema)
 		const { previous } = relocation
 		const rosters = rosterFates(previous, input.declared, [
 			...installation.names.codes.rosters.keys()
@@ -231,13 +240,6 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 				`the installation's codes of roster ${discontinued} continue the previous snapshot's: compile it under the codes drafted from them`
 			)
 		}
-		/** Every hashed name that stands while the migration runs, the previous installation's and the target's, against
-		 * which each temporary it mints is censused. */
-		const temporaries = new TemporaryCensus(
-			[...Object.entries(previous.manifest.displays), ...displaysOf(state.manifest.comments)].map(
-				([identifier, display]) => ({ identifier, display })
-			)
-		)
 		/** The declared renames carried out first, every drop checked declared; then the holders whose names the target
 		 * gives objects of another kind set aside. */
 		/** The declared handle renames, checked as the codes were drafted under them (declared.ts handleRenames). */
@@ -260,10 +262,9 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 			input.declared,
 			renames,
 			rosters,
-			temporaries,
 			checks
 		)
-		const asides = asidesOf(applied.previous, state.manifest.objects, temporaries)
+		const asides = asidesOf(applied.previous, state.manifest.objects)
 		const diffed = unwrap(
 			diff({
 				previous: setAside(applied.previous, asides),
@@ -272,7 +273,6 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 				checks,
 				renames: [...relocation.statements, ...applied.statements],
 				asides,
-				temporaries,
 				abandoned: input.abandoned,
 				rosters,
 				written: declaredWrites(state, installation, input.declared)
@@ -291,7 +291,12 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		/** The target's content, its attribute numbers continuing the previous snapshot's, fingerprinted: the new
 		 * snapshot where its fingerprint is another than the previous one's, the previous snapshot itself, as the
 		 * schemas compile it, where it is the same, since the fingerprint digests the whole content. */
-		const content = unwrap(withAttnums(state, applied.previous, plan, tableMaxColumns))
+		const content = {
+			...unwrap(withAttnums(state, applied.previous, plan, tableMaxColumns)),
+			/** The name ledger as the draft leaves it, taken after the diff: what its folder drops of the superseded
+			 * versions it drafts recorded (core/naming.ts Naming dropped). */
+			names: installation.naming.ledger()
+		}
 		const snapshot = unwrap(finishSnapshot(content))
 		const change: DraftChange =
 			plan.steps.length > 0 || snapshot.fingerprint !== previous.fingerprint ? "schema" : "none"

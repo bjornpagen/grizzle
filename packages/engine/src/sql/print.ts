@@ -3594,16 +3594,19 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 						`ALTER ROLE ${printRole(statement.name)} RENAME TO ${printRole(statement.to)}`
 					)
 				case "SCHEMA":
+				case "PUBLICATION":
 					return out.line(
-						`ALTER SCHEMA ${quoteIdent(statement.name)} RENAME TO ${quoteIdent(statement.to)}`
+						`ALTER ${statement.object} ${quoteIdent(statement.name)} RENAME TO ${quoteIdent(statement.to)}`
 					)
 				case "FUNCTION":
 					return out.line(
 						`ALTER FUNCTION ${printObjectName(statement.name)}(${statement.args.map(printType).join(", ")}) RENAME TO ${quoteIdent(statement.to)}`
 					)
 				case "TABLE":
+				case "VIEW":
 				case "INDEX":
 				case "DOMAIN":
+				case "TYPE":
 					return out.line(
 						`ALTER ${statement.object} ${printObjectName(statement.name)} RENAME TO ${quoteIdent(statement.to)}`
 					)
@@ -3615,6 +3618,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 						`ALTER FUNCTION ${printObjectName(statement.name)}(${statement.args.map(printType).join(", ")}) SET SCHEMA ${quoteIdent(statement.to)}`
 					)
 				case "TABLE":
+				case "VIEW":
 				case "TYPE":
 				case "DOMAIN":
 					return out.line(
@@ -3630,6 +3634,10 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		case "renameConstraint":
 			return out.line(
 				`ALTER TABLE ${printObjectName(statement.table)} RENAME CONSTRAINT ${quoteIdent(statement.from)} TO ${quoteIdent(statement.to)}`
+			)
+		case "renameOnTable":
+			return out.line(
+				`ALTER ${statement.object} ${quoteIdent(statement.from)} ON ${printObjectName(statement.table)} RENAME TO ${quoteIdent(statement.to)}`
 			)
 		case "createDomain":
 			return out.line(
@@ -3897,6 +3905,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "replaceConstant":
 		case "renameColumn":
 		case "renameConstraint":
+		case "renameOnTable":
 		case "createDomain":
 		case "alterDomain":
 		case "createIndex":

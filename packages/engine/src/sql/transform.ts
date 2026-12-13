@@ -112,7 +112,7 @@ export type NameSpace = "relation" | "type" | "function" | "operatorClass"
 
 /** The namespace of the schema object a RENAME or a DROP names. */
 const objectSpace = (
-	object: Exclude<RenameObject["object"] | DropObject["object"], "ROLE" | "SCHEMA">
+	object: Exclude<RenameObject["object"] | DropObject["object"], "ROLE" | "SCHEMA" | "PUBLICATION">
 ): NameSpace => {
 	switch (object) {
 		case "TABLE":
@@ -1580,7 +1580,7 @@ export class Transform {
 			case "alterTable":
 				return this.alterTable(s)
 			case "rename": {
-				if (s.object === "ROLE" || s.object === "SCHEMA") {
+				if (s.object === "ROLE" || s.object === "SCHEMA" || s.object === "PUBLICATION") {
 					return s
 				}
 				const space = objectSpace(s.object)
@@ -1605,6 +1605,7 @@ export class Transform {
 				return constant === s.constant ? s : { ...s, constant }
 			}
 			case "renameColumn":
+			case "renameOnTable":
 			case "dropTrigger": {
 				const table = this.name(s.table, "relation")
 				return table === s.table ? s : { ...s, table }

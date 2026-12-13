@@ -71,6 +71,7 @@ import { noBindings, Reference, unobserved } from "#test/support/oracle/referenc
 import { noFunctions } from "#test/support/oracle/reference/functions.ts"
 import { owning } from "#test/support/policy.ts"
 import { upTo } from "#test/support/up-to.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 /** The handles the roster may ever declare: the box's bound of four. */
 const universe = ["a", "b", "c", "d"] as const
@@ -743,6 +744,7 @@ const drafting = (
 		{
 			previous,
 			installation,
+			relocation: unrelocated,
 			declared,
 			abandoned: []
 		},
@@ -773,6 +775,7 @@ const freshOfDeclaration = (d: Declaration): DeploySnapshot => {
 		{
 			previous: emptyOf(),
 			installation,
+			relocation: unrelocated,
 			declared: { writes: [], renames: [], drops: [] },
 			abandoned: []
 		},

@@ -1663,6 +1663,7 @@ class ScopeWalk {
 			case "setSchema":
 			case "renameColumn":
 			case "renameConstraint":
+			case "renameOnTable":
 			case "dropIndex":
 			case "drop":
 			case "dropPolicy":
@@ -1803,6 +1804,7 @@ const headOf = (subject: Walked): string => {
 		case "setSchema":
 		case "renameColumn":
 		case "renameConstraint":
+		case "renameOnTable":
 		case "dropIndex":
 		case "drop":
 		case "dropPolicy":

@@ -21,6 +21,7 @@ import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { owning } from "#test/support/policy.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 /**
  * The installation of `readers` relations, each its note alone or, `grown`, its note and a count, each read whole by a
@@ -69,6 +70,7 @@ const drafted = (installation: Installation, previous: PriorSnapshot) => {
 		{
 			previous,
 			installation,
+			relocation: unrelocated,
 			declared: { writes: [], renames: [], drops: [] },
 			abandoned: []
 		},

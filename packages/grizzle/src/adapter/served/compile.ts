@@ -54,6 +54,8 @@ import { type ParsedWorkload, RoleReaders, type RoleReads } from "#compiler/plan
 import {
 	type DecodedSnapshot,
 	decodedSnapshot,
+	Naming,
+	namedEffect,
 	installedRoles,
 	type ServedSnapshot,
 	servedOverBase,
@@ -314,13 +316,9 @@ export const servedEntry = (
 		Effect.gen(function* () {
 			const served = yield* servedOf(login, snapshot)
 			const { footprint } = workloadReach(login)
-			return yield* compileServed(
-				login,
-				served,
-				{ artifacts, footprint },
-				changes,
-				reads,
-				footprints
+			return yield* namedEffect(
+				Naming.frozen(served.names),
+				compileServed(login, served, { artifacts, footprint }, changes, reads, footprints)
 			)
 		}),
 		servedEntryOf
@@ -399,15 +397,25 @@ export const snapshotCompiler = (input: ServedInput, snapshot: unknown): Snapsho
 		return over
 	}
 	return {
-		compiled: Effect.fn("snapshotCompiled")(function* (
-			workload: ReadonlyArray<ParsedWorkload>,
-			clock: ClockSource
-		): Effect.fn.Return<SnapshotCompiled, ServedRefusal> {
+		compiled: (workload, clock) =>
+			fromEngine(servedSnapshot()).pipe(
+				Effect.mapError(atLogin),
+				Effect.flatMap((served) =>
+					namedEffect(Naming.frozen(served.names), compiledUnder(served, workload, clock))
+				)
+			)
+	}
+	/** The compile of `input` with `workload` under `served`, the Naming of its ledger bound (core/naming.ts). */
+	function compiledUnder(
+		served: ServedSnapshot,
+		workload: ReadonlyArray<ParsedWorkload>,
+		clock: ClockSource
+	): Effect.Effect<SnapshotCompiled, ServedRefusal> {
+		return Effect.gen(function* () {
 			const login: ServedInput =
 				workload === input.login.workload
 					? input
 					: { ...input, login: { ...input.login, workload } }
-			const served = yield* Effect.mapError(fromEngine(servedSnapshot()), atLogin)
 			const reach = workloadReach(login)
 			const over = yield* Effect.mapError(fromEngine(overOf(served, reach.served)), atLogin)
 			yield* Effect.mapError(

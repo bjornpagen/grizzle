@@ -1,6 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { unwrap } from "#compiler/core/canonical.ts"
-import { identity, type TemporaryCensus } from "#compiler/core/identity.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import {
 	inConstraints,
 	inRelations,
@@ -78,18 +77,15 @@ const heldName = (
 	return { kind: parsed.kind, name: { schema: parsed.schema, name: parsed.name } }
 }
 
-/** The name the naming door sets an object aside under (identity.aside), as the migration's census admits it. */
-export const asideName = (temporaries: TemporaryCensus, name: string): string => {
-	return unwrap(temporaries.admit(identity.aside(name)))
-}
+/** The name the naming door sets an object aside under (identity.aside): the bound Naming's temporary, which no
+ * standing name has. */
+export const asideName = (name: string): string => identifierOf(identity.aside(name))
 
 /**
- * The name the naming door sets the cluster role `role` aside under (identity.roleAside), as the migration's census
- * admits it: one any role prefix the installation may have leads within PostgreSQL's longest identifier.
+ * The name the naming door sets the cluster role `role` aside under (identity.roleAside): the bound Naming's temporary,
+ * `<level>___aside[_<n>]`, which no standing role has.
  */
-export const roleAsideName = (temporaries: TemporaryCensus, role: string): string => {
-	return unwrap(temporaries.admit(identity.roleAside(role)))
-}
+export const roleAsideName = (role: string): string => identifierOf(identity.roleAside(role))
 
 /** Whether a constraint of each kind is a key: a constraint with an index of its own, which takes the constraint's
  * name, a primary key, a candidate key or a range key's exclusion constraint. */
@@ -103,13 +99,13 @@ export const ownsIndex: { readonly [K in TableConstraint["kind"]]: boolean } = {
 
 /** What a holder owns under a name of its schema's pg_class, read off its parts, each name once: its keys and the
  * indexes over it. */
-const ownedBy = (parts: Parts, temporaries: TemporaryCensus): ReadonlyArray<AsidePart> =>
+const ownedBy = (parts: Parts): ReadonlyArray<AsidePart> =>
 	[
 		...[...parts.constraint.values()].flatMap((c) =>
 			ownsIndex[c.constraint.kind] ? [{ kind: "key" as const, name: c.name }] : []
 		),
 		...[...parts.index.keys()].map((name) => ({ kind: "index" as const, name }))
-	].map((f) => ({ ...f, to: asideName(temporaries, f.name) }))
+	].map((f) => ({ ...f, to: asideName(f.name) }))
 
 /** A relation of `previous` set aside whole, `to` its aside name: every name it owns in pg_class goes aside with it,
  * under its own aside name (ownedBy). */
@@ -117,8 +113,7 @@ export const relationAside = (
 	previous: InstallationState,
 	kind: "table",
 	name: ObjectName,
-	cause: AsideCause,
-	temporaries: TemporaryCensus
+	cause: AsideCause
 ): Aside => {
 	const holders = previous.manifest.objects
 	const byIdent = new Map(holders.map((o) => [o.ident, o]))
@@ -126,8 +121,8 @@ export const relationAside = (
 		kind,
 		name,
 		cause,
-		to: asideName(temporaries, name.name),
-		owned: ownedBy(partsAt(partsByTable(holders, byIdent), name), temporaries)
+		to: asideName(name.name),
+		owned: ownedBy(partsAt(partsByTable(holders, byIdent), name))
 	}
 }
 
@@ -149,7 +144,7 @@ export const relationAside = (
  *
  * Rule: every holder whose name the target gives an object of another kind is first renamed aside, in Setup, to the
  * name the naming door gives it set aside (identity.aside),
- * which the migration's census `temporaries` admits or refuses as DigestCollision (core/identity.ts TemporaryCensus).
+ * the bound Naming's temporary (core/naming.ts), which no name the ledger holds, live or retired, is.
  * A relation holder is renamed aside whole: every name it owns in pg_class goes aside with it, under its own aside
  * name: each key's index, through its constraint; each other index over it; and the identity sequence of each of its
  * columns. The renames are one group under a
@@ -158,8 +153,7 @@ export const relationAside = (
  * teardown and its drop at the end of the migration. Every taker is then created or renamed into a free name. */
 export const asidesOf = (
 	previous: InstallationState,
-	target: ReadonlyArray<ManifestObject>,
-	temporaries: TemporaryCensus
+	target: ReadonlyArray<ManifestObject>
 ): ReadonlyArray<Aside> => {
 	const kept = new Set(target.map((o) => o.ident))
 	const takers = new Map<NameKey, { readonly kind: Holding; readonly ident: string }>()
@@ -171,8 +165,7 @@ export const asidesOf = (
 	}
 	const holders = previous.manifest.objects
 	const parts = partsByTable(holders, new Map(holders.map((o) => [o.ident, o])))
-	const owned = (holder: ObjectName): ReadonlyArray<AsidePart> =>
-		ownedBy(partsAt(parts, holder), temporaries)
+	const owned = (holder: ObjectName): ReadonlyArray<AsidePart> => ownedBy(partsAt(parts, holder))
 	return holders.flatMap((o): ReadonlyArray<Aside> => {
 		const held = heldName(o.ident)
 		if (held === undefined || kept.has(o.ident)) {
@@ -182,9 +175,7 @@ export const asidesOf = (
 		if (taker === undefined) {
 			return []
 		}
-		return [
-			takenAside(held, { kind: "taken", taker }, asideName(temporaries, held.name.name), owned)
-		]
+		return [takenAside(held, { kind: "taken", taker }, asideName(held.name.name), owned)]
 	})
 }
 
@@ -217,7 +208,7 @@ const ownedRename = (at: (name: string) => ObjectName, to: string, o: AsidePart)
 /** The RENAME of a holder's kind. */
 const asideObject = (
 	kind: Holding
-): Exclude<RenameObject["object"], "ROLE" | "SCHEMA" | "FUNCTION"> => {
+): Exclude<RenameObject["object"], "ROLE" | "SCHEMA" | "PUBLICATION" | "FUNCTION"> => {
 	switch (kind) {
 		case "table":
 			return "TABLE"

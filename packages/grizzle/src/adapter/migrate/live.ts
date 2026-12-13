@@ -8,7 +8,7 @@ import {
 } from "#adapter/migrate/errors.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
-import { C, decoderLoginOf, emitCatalog, hashedRoleInSpace } from "#compiler/plan/migrate.ts"
+import { C, decoderLoginOf, emitCatalog, grizzleRoleInSpace } from "#compiler/plan/migrate.ts"
 import type { RoleSpace } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot } from "#compiler/plan/serve.ts"
 
@@ -28,14 +28,14 @@ import type { DeploySnapshot } from "#compiler/plan/serve.ts"
 
 /**
  * The decoder login of `snapshot`'s live source, by the name the snapshot gives it (decoderLoginOf), under the role
- * space `roles` (hashedRoleInSpace, within PostgreSQL's identifier by construction); none where it installs no live
+ * space `roles` (grizzleRoleInSpace, within PostgreSQL's identifier by construction); none where it installs no live
  * source.
  */
 export const decoderRole = (snapshot: DeploySnapshot, roles: RoleSpace): LiveDecoder => {
 	const decoder = decoderLoginOf(snapshot.manifest.objects)
 	return decoder.kind === "none"
 		? noDecoder
-		: { kind: "decoder", role: hashedRoleInSpace(roles, decoder.login) }
+		: { kind: "decoder", role: grizzleRoleInSpace(roles, decoder.login) }
 }
 
 /** An installation's live source's decoder login: the role it logs in as, or none where it installs no live source. */

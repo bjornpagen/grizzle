@@ -101,6 +101,7 @@ import {
 } from "#test/support/pg/cli/support.ts"
 import { owning } from "#test/support/policy.ts"
 import { upTo } from "#test/support/up-to.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 type FieldKind = "int4" | "bool" | "uuid" | "code"
 
@@ -1188,6 +1189,7 @@ const oracleDraft = (
 			{
 				previous,
 				installation,
+				relocation: unrelocated,
 				declared,
 				naming,
 				ordinal,

@@ -3669,7 +3669,7 @@ class Model {
 						this.#databasePrivileges.delete(s.name)
 						this.#databasePrivileges.set(s.to, held)
 					}
-				} else if (s.object !== "SCHEMA" && this.#ours(s.name)) {
+				} else if (s.object !== "SCHEMA" && s.object !== "PUBLICATION" && this.#ours(s.name)) {
 					this.#rename(s)
 				}
 				return

@@ -20,6 +20,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { admittedFillSpecGen, buildFill, type FillSpec } from "#test/support/families/fill.ts"
 import { owning } from "#test/support/policy.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 /** The library's name, as no statement of an installation whose advice is `absent` may spell it. */
 const library = "pg_plan_advice"
@@ -81,7 +82,7 @@ const installationOf = (spec: FillSpec, planAdvice: PlanAdvice): Installation =>
 const draftOf = (installation: Installation, previous: PriorSnapshot): MigrationDraft =>
 	succeeded(
 		draftMigration(
-			{ previous, installation, declared: noDeclarations, abandoned: [] },
+			{ previous, installation, declared: noDeclarations, abandoned: [], relocation: unrelocated },
 			silentPhases
 		)
 	)

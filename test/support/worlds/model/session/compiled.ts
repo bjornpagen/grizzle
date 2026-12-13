@@ -611,6 +611,7 @@ const statementRowSteps = (
 		case "setSchema":
 		case "renameColumn":
 		case "renameConstraint":
+		case "renameOnTable":
 		case "replaceConstant":
 		case "revoke":
 		case "revokeRole":

@@ -18,6 +18,7 @@ import {
 	type SchemaFingerprint
 } from "#compiler/core/ids.ts"
 import { chunkedTextOf, type Lines } from "#compiler/core/lines.ts"
+import { emptyLedger, type NameLedger } from "#compiler/core/naming.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { isList, isPlainRecord, isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -76,12 +77,18 @@ export const installedState = (prior: PriorSnapshot): InstallationState => {
 				constraintToLaw: { tables: {}, domains: {} },
 				logins: {},
 				workload: {},
-				live: noLive
+				live: noLive,
+				names: emptyLedger
 			}
 	}
 }
 
 /**
+ * The name ledger a draft from `prior` names under (core/naming.ts Naming allocating): the committed snapshot's, read
+ * from it alone (Neon a#4), or the empty one before the first migration.
+ */
+export const ledgerOf = (prior: PriorSnapshot): NameLedger => installedState(prior).names
+
 /**
  * The seal of a committed snapshot's two files as they lie on disk, `{ snapshot, manifest }`, each file's JSON value
  * whole under its name, manifest.json's seal aside (SnapshotLayout), so no member of either file

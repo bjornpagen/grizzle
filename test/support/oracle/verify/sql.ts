@@ -2255,6 +2255,7 @@ class StatementAuditor {
 			case "replaceConstant":
 			case "renameColumn":
 			case "renameConstraint":
+			case "renameOnTable":
 			case "createDomain":
 			case "alterDomain":
 			case "createIndex":
@@ -2450,7 +2451,11 @@ class StatementAuditor {
 				})
 				return
 			case "rename":
-				if (statement.object === "ROLE" || statement.object === "SCHEMA") {
+				if (
+					statement.object === "ROLE" ||
+					statement.object === "SCHEMA" ||
+					statement.object === "PUBLICATION"
+				) {
 					this.ident(statement.name, Str.toLowerCase(statement.object), "name")
 				} else {
 					this.objectName(statement.name, Str.toLowerCase(statement.object), "name")
@@ -2476,6 +2481,7 @@ class StatementAuditor {
 				return
 			case "renameColumn":
 			case "renameConstraint":
+			case "renameOnTable":
 				this.objectName(statement.table, "table", "table")
 				this.ident(statement.from, "old name", "from")
 				this.ident(statement.to, "new name", "to")
@@ -3983,6 +3989,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "replaceConstant":
 		case "renameColumn":
 		case "renameConstraint":
+		case "renameOnTable":
 		case "createDomain":
 		case "alterDomain":
 		case "createIndex":

@@ -37,8 +37,8 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
-import { canonicalTextOf, unwrap } from "#compiler/core/canonical.ts"
-import { type ContentKey, contentCensus, contentDigest } from "#compiler/core/identity.ts"
+import { canonicalTextOf } from "#compiler/core/canonical.ts"
+import { contentDigest } from "#compiler/core/identity.ts"
 import { Lazy } from "#compiler/core/lazy.ts"
 import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -311,10 +311,9 @@ export interface PlannedWrite {
 }
 
 /**
- * A reach's key in the graph's table of reaches (PlannedGraph `reaches`): the digest of its content, rendered as every
- * hashed name grizzle mints renders its digest (core/identity.ts contentDigest, digestChars characters of base32), so
- * each reach the installation holds is stored once, however many functions, triggers, relations and domains reach the
- * same, and a key names one reach where its census holds (contentCensus, refusing two of one key as DigestCollision).
+ * A reach's key in the graph's table of reaches (PlannedGraph `reaches`): the whole SHA-256 of its content
+ * (core/identity.ts contentDigest), an explicit digest of a data key, so each reach the installation holds is stored
+ * once, however many functions, triggers, relations and domains reach the same.
  * Minted here alone (`reachKey`).
  */
 export type PlannedReachKey = string & { readonly [plannedReachKeyBrand]: true }
@@ -1513,6 +1512,7 @@ class Indexed {
 			case "rename":
 			case "renameColumn":
 			case "renameConstraint":
+			case "renameOnTable":
 			case "alterDomain":
 			case "createIndex":
 			case "dropIndex":
@@ -1877,10 +1877,9 @@ export const plannedGraph = (
 	const numbers = (list: ReadonlyArray<string>): ReadonlyArray<number> =>
 		[...new Set(list.map(numbered))].toSorted((a, b) => a - b)
 	const reaches = new Map<PlannedReachKey, PlannedReach>()
-	const keys: Array<ContentKey> = []
 	/**
 	 * What `walked` reaches, its scans pinned by `pins`, its routine's plan's, stored once in the table of reaches, by its
-	 * key, its key held in the census.
+	 * key, its key the whole SHA-256 of its canonical text (contentDigest).
 	 */
 	const planned = (walked: Walked, pins: ScanPins): PlannedReachKey => {
 		const reach: PlannedReach = {
@@ -1898,7 +1897,6 @@ export const plannedGraph = (
 		if (!reaches.has(key)) {
 			reaches.set(key, reach)
 		}
-		keys.push({ key, canonical, display: `the planned reach ${canonical}` })
 		return key
 	}
 	/** What a role's read, a row check or a domain's checks reach, planned as the statement that meets them is, by no
@@ -1951,7 +1949,6 @@ export const plannedGraph = (
 			.toSorted(([a], [b]) => compareStrings(a, b))
 			.map(([name, r]) => [name, reached(r)] as const)
 	)
-	unwrap(contentCensus(keys))
 	return {
 		reaches: Object.fromEntries([...reaches].toSorted(([a], [b]) => compareStrings(a, b))),
 		functions: functionsOf,

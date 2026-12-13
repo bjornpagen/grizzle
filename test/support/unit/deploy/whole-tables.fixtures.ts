@@ -29,6 +29,7 @@ import {
 	noGeneration
 } from "#test/support/families/fill.ts"
 import { owning } from "#test/support/policy.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 /** The most relations a drawn specification holds. */
 const relationsAtMost = 3
@@ -160,6 +161,7 @@ export const judgedWhole = (spec: FillSpec, note: (f: WholeFeature) => void): vo
 		{
 			previous: emptySnapshot({ schemaName: "Whole", schema: "whole" }),
 			installation,
+			relocation: unrelocated,
 			declared: noDeclarations,
 			abandoned: []
 		},

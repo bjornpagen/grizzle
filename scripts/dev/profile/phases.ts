@@ -42,6 +42,7 @@ import * as rangesApi from "#test/support/fixtures/api/ranges.ts"
 import * as searchApi from "#test/support/fixtures/api/search.ts"
 import * as workApi from "#test/support/fixtures/api/work.ts"
 import { switchToManualDescribed, workPrograms } from "#test/support/unit/workload/fixtures.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 /**
  * The compile phases of a fixture's install path, with no database: what scripts/dev/profile/compile.ts times.
@@ -266,6 +267,7 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 				{
 					previous: emptySnapshot({ schemaName: owned.name, schema: installation.names.schema }),
 					installation,
+					relocation: unrelocated,
 					naming: { kind: "named", name: initMigrationName },
 					ordinal: ordinalAfter([]),
 					abandoned: [],

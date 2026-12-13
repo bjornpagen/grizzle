@@ -60,6 +60,7 @@ import {
 import { draftFiles } from "#test/support/migrate/review.ts"
 import { shopV1, shopV2, shopV3, shopV3Declared } from "#test/support/unit/deploy/schemas.ts"
 import { upTo } from "#test/support/up-to.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 /** The installation every parse here fills its statements under: the stems role space, as without a role prefix. */
 export const stemsInstallation: InstallationNames = {
@@ -171,6 +172,7 @@ const abandoning = succeeded(
 			}),
 			declared: noDeclarations,
 			abandoned: [{ schema: "Store", directory: "store" }],
+			relocation: unrelocated,
 			naming: { kind: "named", name: parsedMigrationName("step_1") },
 			ordinal: draftedAt(1)
 		},

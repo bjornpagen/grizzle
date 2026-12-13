@@ -19,6 +19,7 @@ import { fixtureInstallation } from "#test/support/compile.ts"
 import { f, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
+import { unrelocated } from "#compiler/deploy/diff/relocate.ts"
 
 /** The commands: a field added under the next fresh name, the first field dropped, the first renamed to a fresh name. */
 type Command = "add" | "drop" | "rename"
@@ -132,7 +133,10 @@ const draft = (previous: PriorSnapshot, m: Model, declared: Declarations): Migra
 		)
 	)
 	return succeeded(
-		draftMigration({ previous, installation, declared, abandoned: [] }, silentPhases)
+		draftMigration(
+			{ previous, installation, declared, abandoned: [], relocation: unrelocated },
+			silentPhases
+		)
 	)
 }
 
