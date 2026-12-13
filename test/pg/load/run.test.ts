@@ -623,9 +623,13 @@ interface Warm {
 	readonly full: number
 }
 
-/** A first apply of one to three documents, then one of a hundred to four hundred. */
+/**
+ * A first apply of one more document than the shelved books to two more, so some book's second edition moves its stored
+ * Head and the first apply runs every statement the full-size one does, its upkeep's deleter among them; then one of a
+ * hundred to four hundred.
+ */
 const warmGen: Gen<Warm> = (source) => ({
-	first: source.draw(int(1, 3)),
+	first: source.draw(int(shelvedBooks.length + 1, shelvedBooks.length + 2)),
 	full: source.draw(int(100, 400))
 })
 
@@ -639,7 +643,8 @@ const tracked = [
 /**
  * A load whose installation pins no plan advice (ServedLoad `advise` absent, as an installation of a provider without
  * pg_plan_advice runs it) plans each statement once a session, and no plan of it loops over two session tables: Shelf
- * loaded on one owner's session, first an apply of a few documents, whose statements' generic plans the session keeps
+ * loaded on one owner's session, first an apply of a few documents, a book's second edition among them so every
+ * statement runs, the stored Head's upkeep included, whose statements' generic plans the session keeps
  * (force_generic_plan, ownerStartupOptions), then a full-size apply, the database counting every statement's plans
  * (pg_stat_statements, track_planning on). The full-size apply plans no statement, and no session table's catalog row
  * changes; and the generic plan of every statement of the load file over its session tables as a session's first apply
