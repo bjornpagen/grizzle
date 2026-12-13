@@ -1540,10 +1540,14 @@ export const printStageHeading = (columns: NonEmptyReadonlyArray<StageKind>): st
  */
 const printStageColumns = (copy: StageCopy): string =>
 	[
-		`${quoteIdent(stageOrdinal)} ${printCatalogType("integer")}`,
-		`${quoteIdent(stageDocument)} ${printCatalogType("integer")}`,
-		...copy.columns.map((kind, i) => `${quoteIdent(stageColumn(i))} ${printStageKind(kind)}`)
+		`${quoteIdent(stageOrdinal)} ${printCatalogType("integer")} NOT NULL`,
+		`${quoteIdent(stageDocument)} ${printCatalogType("integer")} NOT NULL`,
+		...copy.columns.map(
+			(kind, i) =>
+				`${quoteIdent(stageColumn(i))} ${printStageKind(kind)}${copy.armed.includes(i) ? "" : " NOT NULL"}`
+		)
 	].join(", ")
+
 
 /**
  * A write's relation input's rows as its stage holds them (sql/ast.ts StageCopy), planned apart under the input's
@@ -2991,15 +2995,15 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 			switch (t.kind) {
 				case "added":
 					return out.line(
-						`CREATE TEMP TABLE ${addedTable(t.added)} (${printAddedColumns(t.added)}) ${heapAccess} ON COMMIT DELETE ROWS;`
+						`CREATE TEMPORARY TABLE ${addedTable(t.added)} (${printAddedColumns(t.added)}) ${heapAccess} ON COMMIT DELETE ROWS;`
 					)
 				case "carrier":
 					return out.line(
-						`CREATE TEMP TABLE ${carrierTable(t.carrier)} (${printCarrierColumns(t.carrier)}) ${heapAccess} ON COMMIT DELETE ROWS;`
+						`CREATE TEMPORARY TABLE ${carrierTable(t.carrier)} (${printCarrierColumns(t.carrier)}) ${heapAccess} ON COMMIT DELETE ROWS;`
 					)
 				case "stage":
 					out.line(
-						`CREATE TEMP TABLE ${stageTable(t.copy)} (${printStageColumns(t.copy)}) ${heapAccess} ON COMMIT DELETE ROWS;`
+						`CREATE TEMPORARY TABLE ${stageTable(t.copy)} (${printStageColumns(t.copy)}) ${heapAccess} ON COMMIT DELETE ROWS;`
 					)
 					return out.line(
 						`GRANT INSERT ON ${stageTable(t.copy)} TO ${statement.inserters.map(printRole).join(", ")};`

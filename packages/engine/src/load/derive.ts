@@ -89,9 +89,11 @@ import {
 	operandUnionAll,
 	or,
 	provedCore,
+	provedSelect,
 	select,
 	simpleSelect,
 	target,
+	targetAs,
 	types,
 	unionAll
 } from "#compiler/sql/build.ts"
@@ -437,28 +439,53 @@ const refillAt = (
 		admits,
 		staged: stagedTable
 	})
-	/** The upsert's RETURNING as its CTE names it: each old column o<i>, each new column n<i>. */
+	/** The upsert's RETURNING as its CTE names it: each new column n<i>, the row it wrote, an insert's or an update's. */
 	const refilled = "load_refilled"
-	const returned = [...columns.map((_, i) => `o${i + 1}`), ...columns.map((_, i) => `n${i + 1}`)]
+	const returned = columns.map((_, i) => `n${i + 1}`)
+	/** The column `column` of S under its RETURNING's name (`returned`). */
+	const written = (column: string): string => `n${columns.indexOf(column) + 1}`
 	/** The staged row at a changed row's key, which credits it to its document (refill.ts keyedRefillOf). */
 	const credit = "load_credit"
-	/** The rows of one side of the upsert's changes, each credited to its staged row's document by its new key, which an
-	 * insert and an update both hold: its new rows, added, where a column of S's key is present among them, an insert's
-	 * or an update's; its old rows, removed, where one is present among those, an update's. */
-	const sideOf = (side: "added" | "removed") => {
-		const prefix = side === "added" ? "n" : "o"
-		const at = (prefixed: string, column: string): string =>
-			`${prefixed}${columns.indexOf(column) + 1}`
-		if (!isNonEmpty(key)) {
-			return defect(`the key of stored relation ${u.relation}`)
-		}
-		const [first] = key
-		return provedCore(
+	/**
+	 * The rows S held at the staged rows' keys as the addition's statement began, each read by S's key at a staged row,
+	 * in the statement's one snapshot, which its upsert's writes do not move: the rows an update of the upsert replaced,
+	 * where the upsert returns one at their key. So no row's side is told by a NULL: an inserted row has none here.
+	 */
+	const stood = "load_stood"
+	const stoodRead = "load_stood_row"
+	if (!isNonEmpty(key)) {
+		return defect(`the key of stored relation ${u.relation}`)
+	}
+	const stoodRows = provedSelect(
+		"keyed",
+		columns.map((c) => targetAs(col(stoodRead, c), c)),
+		[
+			{
+				kind: "joins",
+				first: { kind: "table", table: stagedTable, alias: "load_stood_key" },
+				steps: [
+					{
+						kind: "on",
+						source: { kind: "table", table: create.name, alias: stoodRead },
+						on: and(mapNonEmpty(key, (c) => eq(col(stoodRead, c), col("load_stood_key", c))))
+					}
+				]
+			}
+		],
+		[]
+	)
+	/**
+	 * The rows of one side of the upsert's changes, each credited to its staged row's document by its key: `added`, every
+	 * row it returns, an insert's or an update's; `removed`, the row S held at the key of each it returns
+	 * (`stood`), an update's old row, which an insert has none of.
+	 */
+	const sideOf = (side: "added" | "removed") =>
+		provedCore(
 			"keyed",
 			[
 				target(col(credit, documentColumn)),
 				target(lit.text(refillSides[side], types.text)),
-				...columns.map((c) => target(col(refilled, at(prefix, c))))
+				...columns.map((c) => target(side === "added" ? col(refilled, written(c)) : col(stood, c)))
 			],
 			[
 				{
@@ -468,14 +495,22 @@ const refillAt = (
 						{
 							kind: "on",
 							source: { kind: "table", table: stagedTable, alias: credit },
-							on: and(mapNonEmpty(key, (c) => eq(col(credit, c), col(refilled, at("n", c)))))
-						}
+							on: and(mapNonEmpty(key, (c) => eq(col(credit, c), col(refilled, written(c)))))
+						},
+						...(side === "removed"
+							? [
+									{
+										kind: "on",
+										source: { kind: "cte", name: stood, alias: { kind: "own" }, rows: "operand" },
+										on: and(mapNonEmpty(key, (c) => eq(col(stood, c), col(refilled, written(c)))))
+									} as const
+								]
+							: [])
 					]
 				}
 			],
-			[{ kind: "isNotNull", expr: col(refilled, at(prefix, first)) }]
+			[]
 		)
-	}
 	/** The refused rows (refill.ts Refilled `refused`): each one's document, `refused`, then its columns. */
 	const refusedArm = (query: OperandSelect) => {
 		const r1 = "load_refused"
@@ -570,6 +605,7 @@ const refillAt = (
 			kind: "ctes",
 			recursive: false,
 			ctes: [
+				{ name: stood, materialized: "MATERIALIZED", query: stoodRows },
 				{
 					name: refilled,
 					materialized: "planner",

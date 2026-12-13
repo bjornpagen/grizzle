@@ -84,7 +84,8 @@ const printedCommands = (): ReadonlyArray<string> => {
 					collation: "default"
 				}
 			],
-			checks: []
+			checks: [],
+			armed: []
 		},
 		fenceQuery(installation.names.root)
 	)
