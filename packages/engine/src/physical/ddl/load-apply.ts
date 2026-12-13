@@ -72,6 +72,7 @@ import {
 	call,
 	cast,
 	col,
+	collationOf,
 	eq,
 	firstNonNull,
 	lit,
@@ -153,7 +154,7 @@ const addLoadEnd = (b: InstallBuilder): LoadEnd => {
 					kind: "createDomain",
 					name: { schema: b.schema, name: identifierOf(named) },
 					base: types.text,
-					collation: "default",
+					collation: collationOf(types.text),
 					constraints: [
 						{
 							kind: "check",
