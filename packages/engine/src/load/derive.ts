@@ -846,35 +846,24 @@ const countedRows = (
 }
 
 /**
- * A refill's delta as its session creates it (sql/ast.ts AddedTable, sql/emit.ts addedCommands), as an added twin is:
- * `load_document`, then `load_side` and the stored relation's columns, each at its session type's pg_catalog base, a
- * text at the stored C collation, its primary key `load_side` and the relation's primary key, one row per key per side
- * (load/types.ts RefillDelta).
+ * A refill's delta as its session creates it (sql/ast.ts AddedTable): `load_document`, then `load_side` and the stored
+ * relation's columns at their pg_catalog kinds, a text at the stored C collation. A heap, no key and no index, as every
+ * session table of a load: an indexed ON COMMIT DELETE ROWS table rebuilds its index at COMMIT, which invalidates every
+ * plan cached over it; each statement reads it whole.
  */
-export const deltaAdded = (b: DeriveSource, refill: SetRefill): AddedTable =>
-	addedOf(refill.relation, refill.delta, [
-		refillReturning.side,
-		...tableOf(b, refill.relation).primary.fields.map((f) => f.column)
-	])
+export const deltaAdded = (_source: DeriveSource, refill: SetRefill): AddedTable =>
+	addedOf(refill.relation, refill.delta)
 
 /**
  * A refill's staged derived rows as its session creates them (sql/ast.ts AddedTable), as `deltaAdded` gives its delta:
- * `load_document`, then the stored relation's columns, its primary key the relation's.
+ * `load_document`, then the stored relation's columns; a heap the MERGE reads whole, its source.
  */
-export const stagedAdded = (b: DeriveSource, refill: SetRefill): AddedTable =>
-	addedOf(
-		refill.relation,
-		refill.staged,
-		mapNonEmpty(tableOf(b, refill.relation).primary.fields, (f) => f.column)
-	)
+export const stagedAdded = (_source: DeriveSource, refill: SetRefill): AddedTable =>
+	addedOf(refill.relation, refill.staged)
 
 /** A table of a refill's (its delta, its staged rows) as an added table: its columns past `load_document` at their
- * pg_catalog kinds, a text at the stored C collation, keyed by `key`. */
-const addedOf = (
-	relation: string,
-	table: SetRefill["delta"],
-	key: NonEmptyReadonlyArray<string>
-): AddedTable => {
+ * pg_catalog kinds, a text at the stored C collation. */
+const addedOf = (relation: string, table: SetRefill["delta"]): AddedTable => {
 	const [, ...past] = table.columns
 	const columns = past.map((c) => {
 		const type = c.type
@@ -894,5 +883,5 @@ const addedOf = (
 	if (!isNonEmpty(columns)) {
 		defect(`the columns of ${table.table.name}, a table of the refill of ${relation}`)
 	}
-	return { name: table.table.name, document: documentColumn, columns, key }
+	return { name: table.table.name, document: documentColumn, columns }
 }
