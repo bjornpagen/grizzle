@@ -65,16 +65,14 @@ export const aLoadsRefillsLeaveEveryStoredRelationItsDefinitionsRowsAndEachDelta
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/refill.ts",
-				original: "						condition: [not(col(source.alias, generatedHeld(columns)))],\n",
-				replacement: "						condition: [col(source.alias, generatedHeld(columns))],\n",
-				why: "A refill deletes the rows it derives and keeps the ones it drops: every stored relation loses its rows."
+				original: "\t\t\t\t\t\t\tunheld((c) => col(e, c))\n",
+				replacement: "",
+				why: "A refill dropping every stored row of a touched unit, its derived rows' keys among them: each is deleted and inserted again, a net change of nothing recorded twice."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/refill.ts",
-				original:
-					"\tconst heldArm = arm([cteRefAs(dName, dAlias)], admitted, (c) => col(dAlias, at(d, c)), true)\n",
-				replacement:
-					"\tconst heldArm = arm([cteRefAs(dName, dAlias)], [], (c) => col(dAlias, at(d, c)), true)\n",
+				original: "\t\t\tr.admits((c) => col(t, c))\n",
+				replacement: "\t\t\t[]\n",
 				why: "A refill that writes a row its table's CHECK refuses: the native CHECK fires inside the apply (23514)."
 			},
 			{

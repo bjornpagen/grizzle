@@ -16,7 +16,7 @@ import { ownerApplySetting } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { splitStatements } from "#compiler/deploy/render/markers.ts"
-import { deltaAdded, deriveSourceOf, setRefills } from "#compiler/load/derive.ts"
+import { deltaAdded, deriveSourceOf, setRefills, stagedAdded } from "#compiler/load/derive.ts"
 import type { SetRefill } from "#compiler/load/types.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -212,6 +212,7 @@ const refillsOf = (installed: Installed): ReadonlyArray<SetRefill> => {
 	return setRefills(deriveSourceOf(installation), {
 		twins,
 		delta: twinTable,
+		staged: (relation) => objectName("pg_temp", `load_staged_${relation}`),
 		admits: (relation) => (column) =>
 			relation === "SessionLast"
 				? [
@@ -425,14 +426,17 @@ export const deriveRun = (
 							)
 						}
 						for (const r of refills) {
-							const created = addedText(deltaAdded(deriveSourceOf(installed.installation), r), {
-								kind: "lockTable",
-								tables: [installed.names.relation(r.relation)],
-								mode: "ACCESS SHARE",
-								wait: "wait"
-							})
-							for (const statement of splitStatements(new ChunkView([created]))) {
-								yield* session.query(statement, [])
+							const source = deriveSourceOf(installed.installation)
+							for (const table of [deltaAdded(source, r), stagedAdded(source, r)]) {
+								const created = addedText(table, {
+									kind: "lockTable",
+									tables: [installed.names.relation(r.relation)],
+									mode: "ACCESS SHARE",
+									wait: "wait"
+								})
+								for (const statement of splitStatements(new ChunkView([created]))) {
+									yield* session.query(statement, [])
+								}
 							}
 						}
 						for (const [document, rows] of c.documents.entries()) {
@@ -447,7 +451,8 @@ export const deriveRun = (
 							}
 						}
 						for (const r of refills) {
-							yield* session.query(emitText(r.statement, emptyNameMap, costChosen).text, [])
+							yield* session.query(emitText(r.removal, emptyNameMap, costChosen).text, [])
+							yield* session.query(emitText(r.addition, emptyNameMap, costChosen).text, [])
 						}
 						const out = new Map<string, Read>()
 						for (const name of storedNames) {

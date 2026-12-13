@@ -31,6 +31,7 @@
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	appendNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -155,6 +156,9 @@ export const deriveSourceOf = (
 export interface DeriveInput {
 	readonly twins: ReadonlyMap<string, Twin>
 	readonly delta: (relation: string) => ObjectName
+	/** The table of each stored relation's staged derived rows (load/types.ts SetRefill `staged`), a temporary table of
+	 * the apply's session. */
+	readonly staged: (relation: string) => ObjectName
 	/** Each stored table's CHECKs as predicates over its columns by name (refill.ts Restriction `keys` `admits`). */
 	readonly admits: (relation: string) => (column: (name: string) => Expr) => ReadonlyArray<Expr>
 }
@@ -173,7 +177,7 @@ export const setRefills = (b: DeriveSource, input: DeriveInput): ReadonlyArray<S
 			return []
 		}
 		creditedByUnit(b, u)
-		const refill = refillAt(b, catalog, u, twins, input.delta(u.relation), input.admits(u.relation))
+		const refill = refillAt(b, catalog, u, twins, input, input.admits(u.relation))
 		twins.set(u.relation, { kind: "refilled", table: refill.delta.table })
 		return [refill]
 	})
@@ -479,9 +483,11 @@ const refillAt = (
 	catalog: ReturnType<typeof evidenceCatalog>,
 	u: StoredUpkeep,
 	twins: ReadonlyMap<string, Written>,
-	deltaTable: ObjectName,
+	input: DeriveInput,
 	admits: (column: (name: string) => Expr) => ReadonlyArray<Expr>
 ): SetRefill => {
+	const deltaTable = input.delta(u.relation)
+	const stagedTable = input.staged(u.relation)
 	const create = b.storedCreate(u.relation)
 	const stored = tableOf(b, u.relation)
 	const key = stored.primary.fields.map((f) => f.column)
@@ -524,31 +530,44 @@ const refillAt = (
 	/** The refill's delta (load/types.ts RefillDelta): its least document, its side (refill.ts refillSides), then S's columns, each at its
 	 * session type (ir/physical.ts sessionTypeRef), a pg_catalog base as the judge's deltas hold them, so a session that
 	 * holds it holds no installation type. */
+	const sessionColumns = create.columns.map((c) => {
+		const field = defined(
+			stored.heading.find((f) => f.column === c.name),
+			`the field of ${u.relation} its column ${c.name} holds`
+		)
+		return { name: c.name, type: sessionTypeRef(b.names, field.type) }
+	})
 	const delta: SetRefill["delta"] = {
 		table: deltaTable,
 		columns: [
 			{ name: documentColumn, type: types.integer },
 			{ name: refillReturning.side, type: types.text },
-			...create.columns.map((c) => {
-				const field = defined(
-					stored.heading.find((f) => f.column === c.name),
-					`the field of ${u.relation} its column ${c.name} holds`
-				)
-				return { name: c.name, type: sessionTypeRef(b.names, field.type) }
-			})
+			...sessionColumns
 		]
+	}
+	/** The staged derived rows' table (load/types.ts SetRefill `staged`): each row's document, then S's columns at their
+	 * session types, keyed by S's primary key. */
+	const staged: SetRefill["staged"] = {
+		table: stagedTable,
+		columns: [{ name: documentColumn, type: types.integer }, ...sessionColumns]
 	}
 	if (restricted.derived === "none") {
 		defect(`stored relation ${u.relation}'s rows at a load's touched keys, a query of rows`)
 	}
-	const { merge, refused } = refillOf(create, key, {
+	const { merge, staging, dropped, refused } = refillOf(create, key, {
 		kind: "keys",
 		derived: restricted.derived,
 		dropped: restricted.dropped,
 		units: touchedUnits(b, u, twins),
 		reads: ctes,
-		admits
+		admits,
+		staged: stagedTable
 	})
+	if (staging.kind === "none") {
+		defect(
+			`stored relation ${u.relation}'s refill at a load's touched keys, a staging of its derived rows`
+		)
+	}
 	/** The MERGE's RETURNING as its CTE names it: the document, each old column o<i>, each new column n<i>. */
 	const refilled = "load_refilled"
 	const returned = [
@@ -592,20 +611,88 @@ const refillAt = (
 			[]
 		)
 	}
-	const { with: mergeWith, ...bare } = merge
-	const statement: Insert = {
+	/** The DELETE's RETURNING as its CTE names it: the document, then each column d<i> of the row it removed. */
+	const removedName = "load_dropped"
+	const droppedNames = ["document", ...columns.map((_, i) => `d${i + 1}`)]
+	/** The rows the DELETE removed (refill.ts Refilled `dropped`): each one's document, `removed`, its columns, its
+	 * statement's one arm. */
+	const droppedArm = provedCore(
+		"keyed",
+		[
+			target(col(removedName, "document")),
+			target(lit.text(refillSides.removed, types.text)),
+			...columns.map((_, i) => target(col(removedName, `d${i + 1}`)))
+		],
+		[{ kind: "cte", name: removedName, alias: { kind: "own" }, rows: "operand" }],
+		[]
+	)
+	/** The delta's arms before the MERGE's removed rows: the DELETE's first, then the MERGE's added rows; the refused
+	 * rows after. */
+	/**
+	 * The removal: the derived rows staged into `staged`, computed once here, and, where the refill drops any, the
+	 * DELETE of the dropped rows with its rows recorded in the delta, each a statement part the other does not read:
+	 *
+	 *   WITH <sides>, d, u, gone AS (DELETE … RETURNING …), logged AS (INSERT INTO <delta> SELECT … FROM gone)
+	 *   INSERT INTO <staged> SELECT u.document, d.* FROM d, u WHERE …
+	 */
+	const removal: Insert = {
 		kind: "insert",
-		with: ctesBefore(mergeWith.kind === "none" ? [] : mergeWith.ctes, {
+		with: ctesBefore(
+			staging.with.kind === "none" ? [] : staging.with.ctes,
+			dropped.kind === "none"
+				? { kind: "none" }
+				: {
+						kind: "ctes",
+						recursive: false,
+						ctes: [
+							{
+								name: removedName,
+								materialized: "planner",
+								query: namedBody(dropped.statement, droppedNames)
+							},
+							{
+								name: "load_logged",
+								materialized: "planner",
+								query: {
+									kind: "insert",
+									with: { kind: "none" },
+									table: deltaTable,
+									alias: { kind: "table" },
+									onConflict: { kind: "none" },
+									returning: [],
+									columns: delta.columns.map((c) => c.name),
+									source: { kind: "query", query: select(droppedArm) }
+								}
+							}
+						]
+					}
+		),
+		table: stagedTable,
+		alias: { kind: "table" },
+		onConflict: { kind: "none" },
+		returning: [],
+		columns: staged.columns.map((c) => c.name),
+		source: { kind: "query", query: staging.rows }
+	}
+	/**
+	 * The addition, after the removal's statement has ended: the MERGE of the staged rows, its added rows, its updates'
+	 * old rows and the refused staged rows into the delta. Two statements, so a unique key a dropped row held is free for
+	 * the row the MERGE writes there, the order an upkeep removes then inserts in (physical/ddl/rules.ts upkeepBlock, its
+	 * removals' statements before its additions').
+	 */
+	const addition: Insert = {
+		kind: "insert",
+		with: {
 			kind: "ctes",
 			recursive: false,
 			ctes: [
 				{
 					name: refilled,
 					materialized: "planner",
-					query: namedBody({ ...bare, with: { kind: "none" } }, returned)
+					query: namedBody({ ...merge, with: { kind: "none" } }, returned)
 				}
 			]
-		}),
+		},
 		table: deltaTable,
 		alias: { kind: "table" },
 		onConflict: { kind: "none" },
@@ -614,15 +701,17 @@ const refillAt = (
 		source: {
 			kind: "query",
 			query: select(
-				unionAll("disjoint", [
-					sideOf("added"),
-					sideOf("removed"),
-					...(refused.kind === "none" ? [] : [refusedArm(refused.query)])
-				])
+				unionAll(
+					"disjoint",
+					appendNonEmpty(
+						[sideOf("added"), ...(refused.kind === "none" ? [] : [refusedArm(refused.query)])],
+						sideOf("removed")
+					)
+				)
 			)
 		}
 	}
-	return { relation: u.relation, delta, statement }
+	return { relation: u.relation, delta, staged, removal, addition }
 }
 
 /** A unit form's region (UnitForm `region`), each unit key's values in the key's order, headed by S's unit columns
@@ -759,13 +848,36 @@ const countedRows = (
  * text at the stored C collation, its primary key `load_side` and the relation's primary key, one row per key per side
  * (load/types.ts RefillDelta).
  */
-export const deltaAdded = (b: DeriveSource, refill: SetRefill): AddedTable => {
-	const [, ...past] = refill.delta.columns
+export const deltaAdded = (b: DeriveSource, refill: SetRefill): AddedTable =>
+	addedOf(refill.relation, refill.delta, [
+		refillReturning.side,
+		...tableOf(b, refill.relation).primary.fields.map((f) => f.column)
+	])
+
+/**
+ * A refill's staged derived rows as its session creates them (sql/ast.ts AddedTable), as `deltaAdded` gives its delta:
+ * `load_document`, then the stored relation's columns, its primary key the relation's.
+ */
+export const stagedAdded = (b: DeriveSource, refill: SetRefill): AddedTable =>
+	addedOf(
+		refill.relation,
+		refill.staged,
+		mapNonEmpty(tableOf(b, refill.relation).primary.fields, (f) => f.column)
+	)
+
+/** A table of a refill's (its delta, its staged rows) as an added table: its columns past `load_document` at their
+ * pg_catalog kinds, a text at the stored C collation, keyed by `key`. */
+const addedOf = (
+	relation: string,
+	table: SetRefill["delta"],
+	key: NonEmptyReadonlyArray<string>
+): AddedTable => {
+	const [, ...past] = table.columns
 	const columns = past.map((c) => {
 		const type = c.type
 		if (type.kind !== "builtin" || type.array) {
 			return defect(
-				`column ${c.name} of the delta of ${refill.relation}, held at a pg_catalog type a stage holds`
+				`column ${c.name} of ${table.table.name}, a table of the refill of ${relation}, held at a pg_catalog type a stage holds`
 			)
 		}
 		return {
@@ -777,12 +889,7 @@ export const deltaAdded = (b: DeriveSource, refill: SetRefill): AddedTable => {
 		}
 	})
 	if (!isNonEmpty(columns)) {
-		defect(`the columns of the delta of ${refill.relation}`)
+		defect(`the columns of ${table.table.name}, a table of the refill of ${relation}`)
 	}
-	return {
-		name: refill.delta.table.name,
-		document: documentColumn,
-		columns,
-		key: [refillReturning.side, ...tableOf(b, refill.relation).primary.fields.map((f) => f.column)]
-	}
+	return { name: table.table.name, document: documentColumn, columns, key }
 }
