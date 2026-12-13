@@ -21,8 +21,8 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { type ApplyParts, applyBlock } from "#compiler/load/body.ts"
-import type { Delete, Expr, OperandSelect, PlStatement } from "#compiler/sql/ast.ts"
-import { col, core, objectName, operandSelect, table, targetAs, types } from "#compiler/sql/build.ts"
+import type { Delete, Expr, OperandSelect, PlStatement, Select } from "#compiler/sql/ast.ts"
+import { col, objectName, operandSelect, provedCore, select, table, targetAs, types } from "#compiler/sql/build.ts"
 
 interface Box {
 	readonly cut: number
@@ -48,8 +48,8 @@ const write = (name: string): Delete => ({
 })
 
 /** A read named `name`: the table of that name's document. */
-const read = (name: string): OperandSelect =>
-	operandSelect(core([targetAs(col("r", "document"), "document")], [table("app", name, "r")], []))
+const read = (name: string): Select =>
+	select(provedCore("keyed", [targetAs(col("r", "document"), "document")], [table("app", name, "r")], []))
 
 const named = (kind: string, count: number): ReadonlyArray<string> =>
 	Arr.take(

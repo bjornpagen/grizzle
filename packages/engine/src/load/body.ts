@@ -15,7 +15,7 @@
  * state again. Its handler runs once the subtransaction has rolled every write back: the least refused document `at`
  * and its refusals alone, the stages truncated from it, and the writes again (load/apply.ts `prefix`), the end
  * `refused`. Every statement is static, planned once a session as a prepared one is; a stage is read only by the
- * staged fill of its relation input (sql/print.ts routineText) and named only as compile.ts names it.
+ * staged read of its relation input (sql/print.ts cutSpelling) and named only as compile.ts names it.
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
@@ -29,7 +29,6 @@ import type {
 	Dml,
 	Expr,
 	Insert,
-	OperandSelect,
 	PlBlock,
 	PlStatement,
 	Select
@@ -58,7 +57,7 @@ export const applyVariables = { end: "__end", at: "__at", refusals: "__refusals"
 /** A read answering refusals in the layout `answers` names (load/types.ts refusalColumns): a guard or a check. */
 export interface RefusalRead {
 	readonly answers: Answers
-	readonly query: OperandSelect
+	readonly query: Select
 }
 
 /** A refill's two statements and what measures its change once they have ended (load/types.ts SetRefill), the
@@ -76,7 +75,7 @@ export interface ApplyParts {
 	readonly borrow: Select
 	/** The input's count of documents, the first document no apply of it writes: `at` where nothing ends it before. */
 	readonly documents: Expr
-	readonly cut: { readonly kind: "none" } | { readonly kind: "query"; readonly query: OperandSelect }
+	readonly cut: { readonly kind: "none" } | { readonly kind: "query"; readonly query: Select }
 	readonly guards: ReadonlyArray<RefusalRead>
 	readonly strata: ReadonlyArray<Dml>
 	readonly refills: ReadonlyArray<RefillBody>
@@ -160,7 +159,7 @@ const documentOf = (element: Expr): Expr =>
 	cast(binary("->>", element, lit.text(documentColumn, types.text)), types.integer)
 
 /** The least refused document into `at`, then its refusals alone into `refusals`. */
-const leastRefused = (): ReadonlyArray<PlStatement> => {
+const leastRefused = (): readonly [PlStatement, PlStatement] => {
 	const elements = derived(
 		operandSelect(
 			core(
@@ -222,11 +221,10 @@ const cutVariable = "__cut"
 
 /** A variant's apply as one block (the module's doc). */
 export const applyBlock = (parts: ApplyParts, terms: ApplyTerms): PlBlock => {
-	const [first, ...rest] = [...writes(parts, true), ...(isNonEmpty(parts.checks) ? [gathered(parts.checks), raisedOnRefusal(terms)] : [])]
-	const guarded: NonEmptyReadonlyArray<PlStatement> = [
+	const guarded = [
 		...(isNonEmpty(parts.guards) ? [raisedOnRefusal(terms)] : []),
-		first ?? defect("a load's apply writes"),
-		...rest
+		...writes(parts, true),
+		...(isNonEmpty(parts.checks) ? [gathered(parts.checks), raisedOnRefusal(terms)] : [])
 	]
 	const handler: NonEmptyReadonlyArray<PlStatement> = [
 		...leastRefused(),
@@ -261,7 +259,12 @@ export const applyBlock = (parts: ApplyParts, terms: ApplyTerms): PlBlock => {
 					]
 				: []),
 			...(isNonEmpty(parts.guards) ? [gathered(parts.guards)] : []),
-			{ kind: "guarded", body: guarded, sqlstate: terms.refused, handler }
+			{
+				kind: "guarded",
+				body: isNonEmpty(guarded) ? guarded : defect("a load's apply writes"),
+				sqlstate: terms.refused,
+				handler
+			}
 		]
 	}
 }
