@@ -261,7 +261,7 @@ export const visibleRun = (
 		const standing = probed(
 			{ kind: "table", table: name("t"), alias: "t" },
 			"t",
-			standsAt(w, "t", col("p", "load_document"))
+			standsAt(w, "t", { alias: "p", column: "load_document" })
 		)
 		const reads = [
 			standing,
@@ -270,7 +270,7 @@ export const visibleRun = (
 						probed(
 							derived(withdrawn(w), "r", false),
 							"r",
-							withdrawnStandsAt("r", col("p", "load_document"))
+							withdrawnStandsAt("r", { alias: "p", column: "load_document" })
 						)
 					]
 				: [])

@@ -49,7 +49,7 @@ export const aWrittenRelationReadAtEveryDocumentIsTheRelationAsThePerCallPathLea
 			},
 			{
 				file: "packages/engine/src/load/visible.ts",
-				original: "				gt(col(held, documentColumn), document)\n",
+				original: "				gt(col(held, documentColumn), col(document.alias, document.column))\n",
 				replacement: "",
 				why: "A row the apply wrote hidden at every document, its own and those after it among them."
 			},
