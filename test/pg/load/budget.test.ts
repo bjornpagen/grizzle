@@ -95,12 +95,11 @@ export const aWarmLoadPlansNothingAndStaysInsideQtisBar = property.exhaust(finit
 	kept: [],
 	kills: [
 		{
-			file: "packages/engine/src/load/checks.ts",
-			original:
-				"\t\t\t\t\t\t\t\t\t\ton: and(mapNonEmpty(w.key, (k) => eq(col(row, k), col(credited, k))))\n",
+			file: "packages/engine/src/sql/print.ts",
+			original: "printAddedColumns(statement.added)",
 			replacement:
-				"\t\t\t\t\t\t\t\t\t\ton: and(mapNonEmpty(w.key, (k) => eq(col(row, k), col(row, k))))\n",
-			why: "A foreign key's check reading every stored row of its table, not the apply's own rows by their key: its probe of the referenced table runs once a stored row, the work growing with the store, not the apply."
+				'printAddedColumns(statement.added) + ", UNIQUE NULLS NOT DISTINCT (" + [statement.added.document, ...statement.added.columns.map((c) => c.name)].map(quoteIdent).join(", ") + ") DEFERRABLE"',
+			why: "Each added table of a load (a twin, a refusals' table) indexed: PostgreSQL rebuilds an ON COMMIT DELETE ROWS table's index at each COMMIT, which invalidates every plan over it, so the counted apply plans its statements again, 68 of them."
 		}
 	]
 })
