@@ -473,7 +473,7 @@ const compiledForm = (
 		write.written.map((name) => {
 			const relation = loadRelationOf(
 				defined(b.model.relations.get(name), `the laws of ${name}, a relation a load writes`),
-				b.names,
+				b,
 				(column, twins, statement) =>
 					loadAdmits(
 						b,

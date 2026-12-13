@@ -4,7 +4,7 @@
  * (runtime/write/flight.ts loadWrite), each value from a module that loads no compiler, so `@bjornpagen/grizzle/deploy`
  * stays a deploy entry (test/unit/entry/deploy-graph.test.ts). Types are read from any facade: a type loads no module.
  */
-export { attribution, closing, opening, prefix, writing } from "#compiler/load/apply.ts"
+export { closing, opening, prefix, refusedClosing, writing } from "#compiler/load/apply.ts"
 export type { ApplyStep, Over, Parts } from "#compiler/load/apply.ts"
 export { bindDocument, copyStages } from "#compiler/load/ingest.ts"
 export type { BindRefusal, BoundDocument } from "#compiler/load/ingest.ts"

@@ -54,6 +54,7 @@ type Situation =
 	| "refused by a law no document breaks alone"
 	| "refused by its role's precheck"
 	| "refused by a key an earlier document holds"
+	| "refused by a sealed unit an earlier document of its apply founded"
 	| "an apply terminated mid-write, then loaded again"
 	| "twice as many documents as the process's processors"
 	| "a child of the ingest killed mid-bind"
@@ -122,6 +123,11 @@ const cases: readonly [RunCase, ...Array<RunCase>] = [
 		situation: "refused by a key an earlier document holds",
 		documents: [edition(1, 0), edition(2, 0, "text restated", 1), edition(3, 0)],
 		refused: Option.some(1)
+	},
+	{
+		situation: "refused by a sealed unit an earlier document of its apply founded",
+		documents: [edition(1, 0), edition(2, 0), edition(3, 0, "text extended", 2), edition(4, 0)],
+		refused: Option.some(2)
 	},
 	{
 		situation: "refused by a law no document breaks alone",
@@ -198,6 +204,7 @@ export const aLoadStoresEveryDocumentBeforeItsLeastRefusedOneAndNoneFromIt = pro
 			"refused by a law no document breaks alone",
 			"refused by its role's precheck",
 			"refused by a key an earlier document holds",
+			"refused by a sealed unit an earlier document of its apply founded",
 			"an apply terminated mid-write, then loaded again",
 			"twice as many documents as the process's processors",
 			"a child of the ingest killed mid-bind"
@@ -276,6 +283,13 @@ export const aLoadStoresEveryDocumentBeforeItsLeastRefusedOneAndNoneFromIt = pro
 											"an unshelved book's edition refused by its entry's precheck, as the served write refuses it"
 										)
 									}
+									if (run.situation === "refused by a sealed unit an earlier document of its apply founded") {
+										assert.deepEqual(
+											outcome.kind === "refused" ? outcome.refusal._tag : undefined,
+											"InvariantRejected",
+											"a line added to a text an earlier document of the apply founded refused by the sealed Texts, as its own call, another transaction, meets it"
+										)
+									}
 									if (run.situation === "refused by a key an earlier document holds") {
 										assert.deepEqual(
 											outcome.kind === "refused" && outcome.refusal._tag === "InvariantRejected"
@@ -314,6 +328,12 @@ export const aLoadStoresEveryDocumentBeforeItsLeastRefusedOneAndNoneFromIt = pro
 				original: "\trow_security: \"on\"",
 				replacement: "\trow_security: \"off\"",
 				why: "The replay ran under the owner's row security off, so a login statement over a table whose policies narrow it failed 42501 where its served call meets the key's 23000; the replay sets each startup setting a login's session holds apart from an owner's (loginStartupDifference)."
+			},
+			{
+				file: "packages/engine/src/load/apply.ts",
+				original: "): ReadonlyArray<ApplyStep<St, Gd, Sr, Rf, Ck>> => [\n\t{ kind: \"commit\" },\n\t{ kind: \"call\", document: refused }",
+				replacement: "): ReadonlyArray<ApplyStep<St, Gd, Sr, Rf, Ck>> => [\n\t{ kind: \"call\", document: refused }",
+				why: "A refused document's call inside its apply's transaction meets a sealed unit an earlier document of the apply founded as its own (the founder is the transaction's id), refuses nothing, and the load ends LoadDefect where the serial call refuses the line."
 			}
 		]
 	}

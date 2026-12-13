@@ -15,12 +15,14 @@
  *   before its first: `opening` (BEGIN, the admission, the borrow, the claims, the owner-apply mark, the COPYs, the cut,
  *   which deletes the stages' rows of the documents from the one it answers on, and the guards); `writing` over the
  *   documents before the least a guard answered (a savepoint, the strata, the refills, the checks); where a check
- *   answers a document, `prefix` (back to the savepoint, the documents from it dropped, the writes again); and
- *   `closing` (COMMIT). The apply runs as the installation's owner logged in as itself (openLoad), the mark's setting
- *   local to its transaction.
- * - Outcome. Every document applied; or the least document refused, by the host or by a guard or check (each
- *   refusal's installed object classified into its laws by the role's refusals, ServedRefusals), every document before
- *   it stored and none after it.
+ *   answers a document, `prefix` (back to the savepoint, the documents from it dropped, the writes again); then
+ *   `closing` (COMMIT), or, where a guard or check answered a document, `refusedClosing` (COMMIT of the documents
+ *   before it). The apply runs as the installation's owner logged in as itself (openLoad), the mark's setting local to
+ *   its transaction.
+ * - Outcome. Every document applied; or the least document refused, by the host or by a guard or check, every
+ *   document before it stored and none after it. A set check's refusal is decided by the document's own call, a
+ *   transaction of its own after the documents before it committed (calledRefusal), its first refused statement
+ *   classified as the served call's.
  * - Failure. A statement the server refuses inside an apply (a native constraint the guards did not hold, a lock, a
  *   timeout) fails the apply whole (LoadFailed), its transaction rolled back; a session lost mid-apply fails it
  *   (LoadLost), a COMMIT in flight's fate unknown. Either way no document of that apply is reported stored.
@@ -107,7 +109,6 @@ import {
 import {
 	type ApplyStep,
 	type BoundDocument,
-	attribution,
 	closing,
 	copyStages,
 	type DocOrdinal,
@@ -117,6 +118,7 @@ import {
 	opening,
 	type Prepared,
 	prefix,
+	refusedClosing,
 	type Answers,
 	type Refusal as LoadRefusal,
 	refusalColumns,
@@ -435,10 +437,7 @@ const sentOf =
 			case "begin":
 				return [
 					{
-						query: {
-							_tag: "control",
-							control: { kind: "begin", access: "readWrite", snapshot: "statement" }
-						},
+						query: beginQuery,
 						step: step.kind,
 						read: unread
 					},
@@ -476,8 +475,6 @@ const sentOf =
 				return [oneShot(load.savepoint)]
 			case "rollback":
 				return [oneShot(load.rollback)]
-			case "flush":
-				return Arr.map(load.call.flush, oneShot)
 			case "call":
 				return defect("a load's call of its refused document is sent by calledRefusal, never as a step")
 			case "truncate":
@@ -530,6 +527,12 @@ type ClaimsParams = ReturnType<typeof claimsOf>["entered"]
 
 /** The ROLLBACK that ends an apply a refused statement aborted. */
 const rollbackQuery: WireQuery = { _tag: "control", control: { kind: "end", end: "ROLLBACK" } }
+
+/** A write transaction's BEGIN, at statement snapshots: an apply's, and a refused document's own call's. */
+const beginQuery: WireQuery = {
+	_tag: "control",
+	control: { kind: "begin", access: "readWrite", snapshot: "statement" }
+}
 
 /**
  * Runs `steps` as one flight, and answers the refusals the steps it reads answered (`read: rows`): the least by
@@ -623,6 +626,9 @@ const applyBatch = (
 	const ended = () => {
 		settled = true
 	}
+	const began = () => {
+		settled = false
+	}
 	const session = loading.session
 	return Effect.gen(function* () {
 		const { load, form } = loaded
@@ -709,24 +715,23 @@ const applyBatch = (
 				nanos: done - started
 			} satisfies Measured
 		}
-		const refusal = yield* calledRefusal(
-			replay,
-			held,
+		/** The documents before the refused one written and committed (load/apply.ts prefix, or, where a guard refused it
+		 * and the writes before it ran already, refusedClosing), each step up to its `call`, which calledRefusal sends as a
+		 * transaction of its own. */
+		const stored =
+			checked === undefined
+				? refusedClosing<ServedLoadStage, ServedCheck, Statements, Text, ServedCheck>(refused)
+				: prefix(form, refused)
+		yield* runFlight(
 			session,
-			refused,
 			Arr.flatMap(
-				Arr.filter(
-					checked === undefined
-						? attribution<ServedLoadStage, ServedCheck, Statements, Text, ServedCheck>(refused)
-						: prefix(form, refused),
-					(step) => step.kind !== "call"
-				),
+				Arr.filter(stored, (step) => step.kind !== "call"),
 				send
 			),
-			closingSteps,
 			applied,
 			ended
 		)
+		const refusal = yield* calledRefusal(replay, held, session, refused, { began, ended })
 		const done = yield* Clock.currentTimeNanos
 		return { end: { kind: "refused", document: refused, refusal }, nanos: done - started } satisfies Measured
 	}).pipe(
@@ -755,13 +760,13 @@ interface Replay {
 }
 
 /**
- * The refusal of document `document`, which a set check refused, as its own call meets it (the module's doc, Refusal):
- * the documents before it written and their deferred checks flushed (`before`: load/apply.ts prefix, or, where a guard
- * refused it and the writes before it ran already, attribution, each up to its `call`), then, under the call's own
- * savepoint, the call the served path sends for it, bound by the served path's own binding over the load file's
- * per-call forms (apply/run.ts encodedInputs): the owner-apply mark cleared, the login's role and prologue entered (its
- * seal's secret read in the first flight, its fence and admission in the second), the call's COPYs and statements, its
- * deferred keys made immediate, and back to the call's savepoint, then the apply's closing. The first statement the
+ * The refusal of document `document`, which a set check refused, as its own call meets it (the module's doc, Refusal),
+ * the documents before it committed already: the call the served path sends for it, a transaction of its own, so every
+ * judge keyed on its transaction (a sealed unit's founder, a clock's stamper and instant) meets the documents before it
+ * as another transaction's, as the serial path's call does. It is bound by the served path's own binding over the load
+ * file's per-call forms (apply/run.ts encodedInputs): BEGIN, the login's role and session settings entered (`enter`, its
+ * role the installation's), its prologue (its seal's secret read in the first flight, its fence and admission in the
+ * second), the call's COPYs and statements, its deferred keys made immediate, and ROLLBACK. The first statement the
  * server refuses is the document's refusal, classified as the served call's (apply/run.ts refusalOf); a call no
  * statement of which refuses is a defect of the set check that refused it (LoadDefect).
  */
@@ -770,15 +775,14 @@ const calledRefusal = (
 	held: Claims,
 	session: Session,
 	document: DocOrdinal,
-	before: ReadonlyArray<Sent>,
-	closingSteps: ReadonlyArray<Sent>,
-	applied: number,
-	ended: () => void
+	transaction: { readonly began: () => void; readonly ended: () => void }
 ): Effect.Effect<ApplyError, LoadFailed | LoadStale | LoadLost | LoadDefect> =>
 	Effect.gen(function* () {
 		const { loaded, entry } = replay
 		const { load, form } = loaded
 		const call = load.call
+		/** Every document before this one is stored: its apply committed them before its call began. */
+		const applied = document
 		const input = replay.factsOf(defined(replay.documents[document], "the refused document"))
 		const read = readParams(load.member, form.write.params, input.params)
 		const members = toResult(memberFactsOf(input.facts, form.members))
@@ -797,18 +801,16 @@ const calledRefusal = (
 		if (inputs.kind === "rejected") {
 			return hostRejection(inputs)
 		}
-		const frameText = (text: EmittedText): Sent => ({ query: oneShotStatement(text, []), step: "call", read: unread })
+		transaction.began()
 		const opened = yield* runFlight(
 			session,
 			[
-				...before,
-				frameText(call.savepoint),
-				frameText(call.unmark),
+				{ query: beginQuery, step: "call", read: unread },
 				{ query: preparedStatement(call.enter, [textParam(replay.installed.login)]), step: "call", read: unread },
 				{ query: oneShotStatement(call.prologue.seal, []), step: "call", read: { kind: "secret" } }
 			],
 			applied,
-			ended
+			transaction.ended
 		)
 		const secret = defined(opened.secret, "the seal's secret, which its flight reads")
 		const frame = writeFrame(
@@ -822,13 +824,11 @@ const calledRefusal = (
 			enterOf(secret, frame),
 			...statements,
 			oneShotStatement(call.immediate, []),
-			oneShotStatement(call.rollback, []),
-			...Arr.map(closingSteps, (s) => s.query)
+			rollbackQuery
 		]
 		const answered = yield* flight(session, queries)
 		const answerAt = (index: number): Answer => defined(answered.answers[index], "an answer of each query")
-		const lost = (at: number): LoadLost =>
-			new LoadLost({ applied, committing: at >= queries.length - closingSteps.length })
+		const lost = (): LoadLost => new LoadLost({ applied, committing: false })
 		/** The entry's two statements, the fence's and the admission's, which run as the login before the call's. */
 		for (const at of [0, 1]) {
 			const answer = answerAt(at)
@@ -836,7 +836,7 @@ const calledRefusal = (
 				return yield* new LoadFailed({ applied, step: "call", error: answer.error })
 			}
 			if (answer._tag !== "result") {
-				return yield* lost(at)
+				return yield* lost()
 			}
 		}
 		const context = witnessContext(entry, () => inputs.again().stated)
@@ -850,20 +850,18 @@ const calledRefusal = (
 						: refusalOf(answer.error, { kind: "commit" }, context)
 				refusal = yield* Effect.flip(classifiedFailure(classified))
 			} else if (answer._tag !== "result") {
-				return yield* lost(2 + at)
+				return yield* lost()
 			}
 		}
-		/** Back at the savepoint, whatever the call met, and the apply's closing: each answered as it ran. */
-		for (let at = 2 + statements.length + 1; at < queries.length; at += 1) {
-			const answer = answerAt(at)
-			if (answer._tag === "refused") {
-				return yield* new LoadFailed({ applied, step: "call", error: answer.error })
-			}
-			if (answer._tag !== "result") {
-				return yield* lost(at)
-			}
+		/** The call's ROLLBACK, whatever it met: its transaction, and everything it wrote, gone. */
+		const rolledBack = answerAt(queries.length - 1)
+		if (rolledBack._tag === "refused") {
+			return yield* new LoadFailed({ applied, step: "call", error: rolledBack.error })
 		}
-		ended()
+		if (rolledBack._tag !== "result") {
+			return yield* lost()
+		}
+		transaction.ended()
 		return refusal ?? (yield* new LoadDefect({ document }))
 	})
 

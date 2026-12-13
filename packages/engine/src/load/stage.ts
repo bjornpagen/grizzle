@@ -33,7 +33,8 @@ import { artifactFormat } from "#compiler/core/format-version.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
-import { type PhysicalNames, sessionTypeRef } from "#compiler/ir/physical.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
+import { sessionTypeRef } from "#compiler/ir/physical.ts"
 import type { RelationLaws } from "#compiler/laws/model/uniques.ts"
 import {
 	type RowLineage,
@@ -45,6 +46,13 @@ import {
 	type StatementInserts,
 	type Twin
 } from "#compiler/load/types.ts"
+import {
+	carriesNothing,
+	evaluatedAsItStands,
+	LowerContext
+} from "#compiler/lower/conservative/context.ts"
+import { dispatchNode } from "#compiler/lower/conservative/dispatch.ts"
+import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import {
 	type AddedTable,
 	type Cte,
@@ -84,7 +92,9 @@ import {
 	grouped,
 	join,
 	lit,
+	not,
 	notExists,
+	or,
 	provedCore,
 	select,
 	target,
@@ -94,6 +104,7 @@ import {
 import { printObjectName, stageColumn, stageDocument, stageOrdinal } from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
+import { withinRow } from "#compiler/write/probe.ts"
 import {
 	type PlacedStatement,
 	rewritten,
@@ -146,7 +157,18 @@ export interface LoadRelation {
 	 * least-document row decides it), by the installed names of the columns it compares: a load's insert admits, at each, only the least document's row and none the
 	 * store holds already (`admitted`), so its insert meets none of them.
 	 */
-	readonly uniques: ReadonlyArray<NonEmptyReadonlyArray<string>>
+	readonly uniques: ReadonlyArray<LoadUnique>
+}
+
+/**
+ * A unique object of a relation a load inserts into, beyond its key (LoadRelation `uniques`): the installed names of
+ * the columns it compares (`columns`), and the guards a row meets to be held by it (`guard`, write/probe.ts withinRow,
+ * the lowering its installed index's predicate has), each over a row's columns by their installed names; none for an
+ * object over every row. Two rows conflict at it where they agree at its columns and both meet its guards.
+ */
+export interface LoadUnique {
+	readonly columns: NonEmptyReadonlyArray<string>
+	readonly guard: (column: (name: string) => Expr) => ReadonlyArray<Expr>
 }
 
 /** A relation's twin (load/types.ts Twin) as its session creates it (sql/ast.ts AddedTable). */
@@ -645,14 +667,20 @@ const admitted = (
 		)
 	}
 	/** The output the insert writes column `name` of its relation from, a unique's column the insert must write. */
-	const outputOf = (name: string, unique: NonEmptyReadonlyArray<string>): string =>
+	const outputOf = (name: string, unique: LoadUnique): string =>
 		defined(
 			outputs[insert.columns.indexOf(name)],
-			`column ${name} of unique (${unique.join(", ")}) of ${r.relation}, which the load's insert writes`
+			`column ${name} of unique (${unique.columns.join(", ")}) of ${r.relation}, which the load's insert writes`
 		)
 	const ranked = `${at}_load_ranked`
 	const rank = (i: number) => `${at}_load_rank${String(i)}`
+	const held = (i: number) => `${at}_load_held${String(i)}`
 	const uniques = [firstUnique, ...otherUniques] as const
+	/** Whether a row, its columns read by `of`, is held by `unique`: every guard of it true, true of an unguarded one. */
+	const heldBy = (unique: LoadUnique, of: (name: string) => Expr): Expr => {
+		const [g, ...gs] = unique.guard(of)
+		return g === undefined ? lit.bool(true) : and([g, ...gs])
+	}
 	const ranks: OperandSelect = select(
 		provedCore(
 			"keyed",
@@ -669,14 +697,18 @@ const admitted = (
 							orderBy: [],
 							withinGroup: [],
 							over: {
-								partitionBy: unique.map((name) => column(name)),
+								partitionBy: [
+									...unique.columns.map((name) => column(name)),
+									heldBy(unique, column)
+								],
 								orderBy: [asc(joined.document), asc(joined.ordinal)],
 								frame: undefined
 							}
 						},
 						rank(i)
 					)
-				)
+				),
+				...uniques.map((unique, i) => targetAs(heldBy(unique, column), held(i)))
 			],
 			[joined.from],
 			admits
@@ -689,19 +721,29 @@ const admitted = (
 				"keyed",
 				outputs.map((name) => target(col(ranked, name))),
 				[{ kind: "derived", query: ranks, alias: ranked, lateral: false }],
-				uniques.flatMap((unique, i) => [
-					eq(col(ranked, rank(i)), lit.int(1, types.bigint)),
-					notExists(writtenSublink, () =>
-						select(
-							provedCore(
-								"keyed",
-								[],
-								[{ kind: "table", table: r.table, alias: stored }],
-								unique.map((name) => eq(col(stored, name), col(ranked, outputOf(name, unique))))
+				uniques.map((unique, i) =>
+					or([
+						not(col(ranked, held(i))),
+						and([
+							eq(col(ranked, rank(i)), lit.int(1, types.bigint)),
+							notExists(writtenSublink, () =>
+								select(
+									provedCore(
+										"keyed",
+										[],
+										[{ kind: "table", table: r.table, alias: stored }],
+										[
+											...unique.columns.map((name) =>
+												eq(col(stored, name), col(ranked, outputOf(name, unique)))
+											),
+											...unique.guard((name) => col(stored, name))
+										]
+									)
+								)
 							)
-						)
-					)
-				])
+						])
+					])
+				)
 			)
 		)
 	)
@@ -1004,13 +1046,20 @@ const withWitnesses = (
  * (`sameKey`), or a row at a key the store holds otherwise (`conflict`), by the rank literal every arm leads with.
  */
 const keyArm = (arm: OperandSelect): boolean => {
+	const rank = armRank(arm)
+	return rank === refusalRank.sameKey || rank === refusalRank.conflict
+}
+
+/**
+ * The rank the refusal site's arm `arm` leads with (write/refusal.ts refusalRank), none where it states none. An arm of
+ * rank `unique`, a row meeting another unique of its relation than the key, is never recorded: a load's insert admits,
+ * at each such unique, only the least document's row and none the store holds (`admitted`), and the stands check
+ * refuses each row that did not land for its own document, where the arm, crediting the least document whose staged
+ * row states its witness, would name another.
+ */
+const armRank = (arm: OperandSelect): number | "none" => {
 	const rank = arm.body.kind === "core" ? arm.body.targets[0].expr : undefined
-	return (
-		rank?.kind === "literal" &&
-		rank.value.kind === "int" &&
-		(rank.value.value === BigInt(refusalRank.sameKey) ||
-			rank.value.value === BigInt(refusalRank.conflict))
-	)
+	return rank?.kind === "literal" && rank.value.kind === "int" ? Number(rank.value.value) : "none"
 }
 
 /** The prefix of the outputs creditedRows adds to a site's arm, the columns its rows are read from. */
@@ -1413,6 +1462,9 @@ export const loadStatement = (
 				)
 			}
 			const credited = creditedRows(lineage, armRows, detail, c.name)
+			if (armRank(armRows) === refusalRank.unique) {
+				return []
+			}
 			if (keyArm(armRows) && !keyRecorded(c.name, credited.credits)) {
 				return []
 			}
@@ -1747,10 +1799,21 @@ export const loadFlight = (
  */
 export const loadRelationOf = (
 	laws: RelationLaws,
-	names: PhysicalNames,
+	b: InstallBuilder,
 	admits: LoadRelation["admits"],
 	cut: LoadRelation["cut"]
 ): LoadRelation => {
+	const names = b.names
+	/** The context a unique object's guards lower in: the law model's DAG, which holds them, and the installation's
+	 * names, as an entry's probe lowers them (write/entry/render.ts renderProbes). A guard reads its row alone. */
+	const guardCx = new LowerContext(
+		b.model.theory.dag,
+		unnarrowed,
+		{ names, params: [], subject: { kind: "query" } },
+		dispatchNode,
+		evaluatedAsItStands,
+		carriesNothing
+	)
 	const relation = laws.relation
 	const table = names.relation(relation.name)
 	return {
@@ -1758,14 +1821,19 @@ export const loadRelationOf = (
 		table: { schema: table.schema, name: table.name },
 		admits,
 		cut,
-		uniques: laws.beyond.flatMap((u) =>
+		uniques: laws.beyond.flatMap((u): ReadonlyArray<LoadUnique> =>
 			relation.primary.fields.every((k) => u.equal.some((f) => f.column === k.column))
 				? []
-				: u.kind === "key"
-					? [mapNonEmpty(u.equal, (f) => f.column)]
-					: defect(
-							`unique ${String(u.law)} of ${relation.name}, a load writes, is ${u.kind === "range" ? "a range's (WITHOUT OVERLAPS)" : "guarded"}: a load admits each document's row only at a unique compared by equality`
+				: u.kind === "range"
+					? defect(
+							`unique ${String(u.law)} of ${relation.name}, a load writes, is a range's (WITHOUT OVERLAPS): a load admits each document's row only at a unique compared by equality`
 						)
+					: [
+							{
+								columns: mapNonEmpty(u.equal, (f) => f.column),
+								guard: (column) => withinRow(guardCx, u, (f) => column(f.column))
+							}
+						]
 		),
 		fields: new Set(relation.fields.map((f) => f.name)),
 		key: mapNonEmpty(relation.primary.fields, (field): LoadKeyColumn => {
