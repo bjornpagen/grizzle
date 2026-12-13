@@ -272,7 +272,7 @@ const sweepNames =
 	"the names of v1's records the oracle's improvements register cites (item 192's test names, NEON-SWEEP's verdict files)"
 const effectRace = "Effect's raceFirst combinator, never a first-writer-wins key"
 const v1Desc =
-	"v1's description vocabulary (its node kinds and members: stage, variant, roster, closed relation, unit, sealed, borrows, place, instant, series, attachment), which the importer reads to translate a v1 description into v2's"
+	"v1's description vocabulary (its node kinds and members: stage, variant, roster, closed relation, unit, sealed, borrows, place, instant, series, attachment, tree, scope, contexts, topLevel, ChangeSet), which the importer reads to translate a v1 description into v2's"
 
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
@@ -295,6 +295,7 @@ const allowances: ReadonlyArray<Allowance> = [
 	},
 	{ file: "packages/oracle/src/import/desc.ts", phrase: "attachment", why: v1Desc },
 	{ file: "packages/oracle/src/import/desc.ts", phrase: "borrow", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "drawn", why: v1Desc },
 	{ file: "packages/oracle/src/import/desc.ts", phrase: "closed relation", why: v1Desc },
 	{ file: "packages/oracle/src/import/desc.ts", phrase: "instant", why: v1Desc },
 	{ file: "packages/oracle/src/import/desc.ts", phrase: "place", why: v1Desc },
@@ -307,6 +308,15 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "packages/oracle/src/import/expr.ts", phrase: "roster", why: v1Desc },
 	{ file: "packages/oracle/src/import/expr.ts", phrase: "variant", why: v1Desc },
 	{ file: "test/unit/oracle/import.test.ts", phrase: "stage", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "ChangeSet", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "contexts", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "scope", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "tree", why: v1Desc },
+	{ file: "packages/oracle/src/import/logins.ts", phrase: "scope", why: v1Desc },
+	{ file: "packages/oracle/src/import/logins.ts", phrase: "contexts", why: v1Desc },
+	{ file: "packages/oracle/src/import/logins.ts", phrase: "topLevel", why: v1Desc },
+	{ file: "packages/oracle/src/import/logins.ts", phrase: "ChangeSet", why: v1Desc },
+	{ file: "packages/oracle/src/import/dump.ts", phrase: "ChangeSet", why: v1Desc },
 	{ file: "test/unit/oracle/import.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/matrix.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/report.test.ts", phrase: "drawn", why: drawnCase },

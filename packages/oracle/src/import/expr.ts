@@ -45,7 +45,24 @@ export interface Named {
 export interface Leaves {
 	readonly named: Named
 	readonly vars: ReadonlyMap<string, Expr>
+	/** The parameters a clocked program binds to the database's clock, each read as the transaction's timestamp. */
+	readonly clock: ReadonlySet<string>
+	/** How an inline query this term reads (a semijoin's or an antijoin's source) is carried. */
+	readonly lifts: Lifts
 }
+
+/**
+ * How an inline query is carried: with no parameter bound, as a derived relation of its own (`relation`); with
+ * parameters bound, as a query of its own its reader binds (`query`). Each gives the declaration's name, or none where
+ * the import cannot carry it.
+ */
+export interface Lifts {
+	readonly relation: (query: Json) => Option.Option<string>
+	readonly query: (query: Json) => Option.Option<string>
+}
+
+/** Where no inline query can be carried: a term outside any rule (a check, a computed attribute, a side). */
+export const noLifts: Lifts = { relation: () => Option.none(), query: () => Option.none() }
 
 /** v1's PostgreSQL scalar names that are v2 scalar kinds by the same name. */
 const pgScalars: ReadonlyMap<string, Type> = new Map<string, Type>([
@@ -167,7 +184,7 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
 		return { kind: "natural" }
 	}
 	const predicate = at(desc, "predicate")
-	const leaves: Leaves = { named, vars: new Map() }
+	const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
 	const refinement: Refinement = {
 		name,
 		base: typeOf(g, named, at(desc, "base")),
@@ -182,7 +199,7 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
 /** A variant: a sum, its arms in v1's order. */
 const sumType = (g: Gather, named: Named, desc: Json): Type => {
 	const name = textAt(desc, "name")
-	const leaves: Leaves = { named, vars: new Map() }
+	const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
 	const arms = Arr.map(listAt(desc, "arms"), (arm): SumArm => ({
 		tag: textAt(arm, "handle"),
 		attributes: Arr.map(listAt(arm, "fields"), (f) => ({
@@ -288,8 +305,32 @@ const bindingsOf = (g: Gather, leaves: Leaves, node: Json, key: string): Readonl
 	}))
 
 /** A source a term reads (a semijoin's or an antijoin's): a relation or a relation parameter. */
-const sourceOf = (g: Gather, source: Json): Source => {
+const sourceOf = (g: Gather, leaves: Leaves, source: Json): Source => {
 	switch (kindOf(source)) {
+		case "query": {
+			const bind = entriesAt(source, "bind")
+			const bound = Arr.isReadonlyArrayNonEmpty(bind)
+			const name = bound
+				? leaves.lifts.query(at(source, "query"))
+				: leaves.lifts.relation(at(source, "query"))
+			if (Option.isNone(name)) {
+				gap(g, "an inline query source the import cannot carry here")
+				return { kind: "self" }
+			}
+			return bound
+				? {
+						kind: "query",
+						name: name.value,
+						bind: Arr.flatMap(bind, ([param, term]) => {
+							if (kindOf(term) === "relationParam" || kindOf(term) === "rows") {
+								gap(g, `a query bound to a ${kindOf(term)} (${param})`)
+								return []
+							}
+							return [{ name: param, value: exprOf(g, leaves, term) }]
+						})
+					}
+				: { kind: "relation", name: name.value }
+		}
 		case "relation":
 			return { kind: "relation", name: textAt(source, "name") }
 		case "param":
@@ -330,6 +371,13 @@ export const exprOf = (g: Gather, leaves: Leaves, e: Json): Expr => {
 		case "parent":
 			return { kind: "outer", attribute: textAt(e, "column") }
 		case "param":
+			if (leaves.clock.has(textAt(e, "name"))) {
+				approximate(
+					g,
+					"a parameter bound to the database's clock read as the transaction's timestamp"
+				)
+				return { kind: "transactionTime" }
+			}
 			return { kind: "param", name: textAt(e, "name") }
 		case "literal":
 			return { kind: "literal", value: valueOf(g, at(e, "value")) }
@@ -360,6 +408,13 @@ export const exprOf = (g: Gather, leaves: Leaves, e: Json): Expr => {
 		case "guarded":
 			approximate(g, "a guarded term read without its guard")
 			return sub("arg")
+		case "when":
+			return {
+				kind: "cond",
+				pred: guardOf(g, at(e, "guard"), sub("subject")),
+				whenTrue: sub("proved"),
+				whenFalse: sub("otherwise")
+			}
 		case "cond":
 			return { kind: "cond", pred: sub("pred"), whenTrue: sub("onTrue"), whenFalse: sub("onFalse") }
 		case "cases":
@@ -423,7 +478,7 @@ export const exprOf = (g: Gather, leaves: Leaves, e: Json): Expr => {
 		case "exists":
 			return {
 				kind: kindOf(e) === "absent" ? "antijoin" : "semijoin",
-				source: sourceOf(g, at(e, "source")),
+				source: sourceOf(g, leaves, at(e, "source")),
 				bindings: bindingsOf(g, leaves, e, "bindings")
 			}
 		case "call":
@@ -448,6 +503,41 @@ export const exprOf = (g: Gather, leaves: Leaves, e: Json): Expr => {
 		default:
 			gap(g, `a ${kindOf(e)} term`)
 			return noExpr
+	}
+}
+
+/** A v1 guard over a subject as the predicate it states: the subject nonzero, nonnegative, positive, finite or within bounds. */
+const guardOf = (g: Gather, guard: Json, subject: Expr): Expr => {
+	const zero: Expr = { kind: "literal", value: { kind: "integer", integer: "0" } }
+	const infinity = (text: string): Expr => ({
+		kind: "literal",
+		value: { kind: "typed", type: { kind: "float8" }, text }
+	})
+	switch (kindOf(guard)) {
+		case "nonzero":
+			return { kind: "compare", op: "ne", left: subject, right: zero }
+		case "nonnegative":
+			return { kind: "compare", op: "ge", left: subject, right: zero }
+		case "positive":
+			return { kind: "compare", op: "gt", left: subject, right: zero }
+		case "finite":
+			return {
+				kind: "and",
+				args: [
+					{ kind: "compare", op: "gt", left: subject, right: infinity("-Infinity") },
+					{ kind: "compare", op: "lt", left: subject, right: infinity("Infinity") }
+				]
+			}
+		case "within":
+			return {
+				kind: "between",
+				arg: subject,
+				low: { kind: "literal", value: valueOf(g, at(guard, "low")) },
+				high: { kind: "literal", value: valueOf(g, at(guard, "high")) }
+			}
+		default:
+			gap(g, `a ${kindOf(guard)} guard`)
+			return zero
 	}
 }
 

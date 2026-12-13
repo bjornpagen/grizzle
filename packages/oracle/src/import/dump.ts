@@ -3,7 +3,8 @@
  * the configuration file its first argument names, reads each installation's schema description and each login's
  * description through v1's own engine (the `engine/src` directory its second argument names: `schemaDescOf`,
  * `loginDescOf`), and prints one JSON text: `roots`, the installation's root layers by name; `layers`, every layer the
- * roots reach, each after its bases, its bases by name; and `logins`. JavaScript's values JSON has no form for are
+ * roots reach, each after its bases, its bases by name; and `logins`, each login's description and its workloads: the role or schema each is over
+ * (`over`) and its description (v1's WorkloadDesc: each program's query or ChangeSet, read through `parseWorkload`). JavaScript's values JSON has no form for are
  * written as objects that name them (`{"$bigint": "<decimal>"}`, `{"$undefined": true}`, `{"$map": [[k, v], …]}`,
  * `{"$set": […]}`). Every object and list is written once, numbered by `$id` (a list as `{"$id": n, "$array": […]}`),
  * and each later meeting of it as `{"$ref": n}`, so a description that shares a value writes it once; every source
@@ -15,6 +16,7 @@ const config = (await import(pathToFileURL(configPath).href)).default
 const installation = await config.installations()
 const { schemaDescOf } = await import(pathToFileURL(engine + "/schema/schema.ts").href)
 const { loginDescOf } = await import(pathToFileURL(engine + "/schema/world.ts").href)
+const { parseWorkload } = await import(pathToFileURL(engine + "/program/workload/value.ts").href)
 const ids = new Map()
 const plain = (v) => {
 	if (typeof v === "bigint") return { $bigint: v.toString() }
@@ -44,6 +46,15 @@ for (const s of installation.schemas) collect(schemaDescOf(s))
 process.stdout.write(JSON.stringify({
 	roots: installation.schemas.map((s) => schemaDescOf(s).name),
 	layers: [...layers.values()].map((d) => plain({ ...d, bases: d.bases.map((b) => b.name) })),
-	logins: installation.logins.map((l) => plain({ name: l.name, login: loginDescOf(l), workload: l.workload }))
+	logins: installation.logins.map((l) =>
+		plain({
+			name: l.name,
+			login: loginDescOf(l),
+			workloads: (Array.isArray(l.workload) ? l.workload : [l.workload]).map((w) => ({
+				over: w?.schema?.name ?? "",
+				desc: parseWorkload(w)?.desc ?? null
+			}))
+		})
+	)
 }))
 `

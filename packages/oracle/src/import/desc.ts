@@ -6,15 +6,19 @@ import {
 	type Constraint,
 	descFormat,
 	descVersion,
+	type Endpoint,
 	type Enumeration,
 	type Expr,
 	type LockGroup,
+	type LoginRole,
 	type NonEmpty,
 	type Projected,
+	type Query,
 	type Relation,
 	type RelationExpr,
 	type Rule,
 	type Schema,
+	type Source,
 	type Side,
 	type Type,
 	type Value,
@@ -25,6 +29,8 @@ import { Array as Arr, Option, Order, Record } from "effect"
 import {
 	canonicalText,
 	isRecord,
+	type Lifts,
+	noLifts,
 	exprOf,
 	handlesOf,
 	type Named,
@@ -32,6 +38,7 @@ import {
 	typeOf,
 	valueOf
 } from "#oracle/import/expr.ts"
+import { type Built, type Headings, importLogins, paramsOf } from "#oracle/import/logins.ts"
 import {
 	approximate,
 	at,
@@ -57,16 +64,8 @@ export interface Imported {
 }
 
 /** A declaration of one layer as the import builds it, with the relations it reads (to leave it out after them). */
-interface Built<T> {
-	readonly declaration: string
-	readonly value: T
-	readonly reads: ReadonlyArray<string>
-}
 
-/** Each relation's attributes and their types, by relation name, as the import learns them. */
-type Headings = Map<string, ReadonlyMap<string, Type>>
-
-/** Code point order, the order of a set's names in canonical text (docs/desc.md item 7). */
+/** Code point order, the order of a set's names in canonical text (packages/schema/src/desc.ts, wire rule 7: a set sorted by code point). */
 const codePoints: Order.Order<string> = Order.make((a: string, b: string) => {
 	const c = compareCodePoints(a, b)
 	return c < 0 ? -1 : c > 0 ? 1 : 0
@@ -93,7 +92,12 @@ const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
 	}
 }
 
-/** How a base attribute is written. */
+/**
+ * How a base attribute is written. A v1 drawn position (one v1 drew from the nested arrays its writer gave) is the
+ * caller's in v2: the writer states each position, and the family's v2 constraint (a sequence, or a hierarchy) refuses
+ * any it holds wrong, so a stored state is the one v1 would hold; recorded as an approximation, since who computes the
+ * positions moved.
+ */
 const writingOf = (g: Gather, leaves: Leaves, writing: Json): Writing => {
 	switch (kindOf(writing)) {
 		case "caller":
@@ -108,6 +112,9 @@ const writingOf = (g: Gather, leaves: Leaves, writing: Json): Writing => {
 				? { kind: "position", order: { kind: "unordered" } }
 				: { kind: "position", order: { kind: "by", attribute: textAt(order, "field") } }
 		}
+		case "drawn":
+			approximate(g, "a drawn position written by its caller, held by its sequence or hierarchy")
+			return { kind: "caller" }
 		default:
 			gap(g, `an attribute written ${kindOf(writing)}`)
 			return { kind: "caller" }
@@ -274,11 +281,22 @@ const atomsOf = (value: unknown): ReadonlyArray<number> => {
  * one is stated in the selection instead, an equality, so every binding reads only atoms before its own. `lift` turns an inline query source (no
  * parameters bound) into a relation of its own, named, whose heading it learns first.
  */
+
+/** What an atom reads, and the key of its heading in the headings the import knows. */
+interface AtomSource {
+	readonly source: Source
+	readonly heading: string
+}
+
+/** The headings key of a relation parameter, apart from every relation's name. */
+export const paramHeadingKey = (name: string): string => `$param ${name}`
+
 const ruleOf = (
 	g: Gather,
 	named: Named,
 	headings: Headings,
-	lift: (query: Json) => Option.Option<string>,
+	clock: ReadonlySet<string>,
+	lift: Lifts,
 	rule: Json
 ): {
 	readonly rule: Rule
@@ -291,26 +309,39 @@ const ruleOf = (
 	const reads: Array<string> = []
 	const typing: Gather = { declaration: g.declaration, gaps: [], approximations: [] }
 	const matches = listAt(rule, "matches")
-	const sources = Arr.map(matches, (m, i): Option.Option<string> => {
+	const sources = Arr.map(matches, (m): Option.Option<AtomSource> => {
 		const source = at(m, "source")
 		switch (kindOf(source)) {
 			case "relation":
-				return Option.some(textAt(source, "name"))
+				return Option.some({
+					source: { kind: "relation", name: textAt(source, "name") },
+					heading: textAt(source, "name")
+				})
+			case "param":
+				return Option.some({
+					source: { kind: "relationParam", name: textAt(source, "name") },
+					heading: paramHeadingKey(textAt(source, "name"))
+				})
 			case "query":
 				return Arr.isReadonlyArrayNonEmpty(entriesAt(source, "bind"))
-					? (() => {
-							gap(g, `an inline query source with its parameters bound (atom ${String(i)})`)
-							return Option.none()
-						})()
-					: lift(at(source, "query"))
+					? Option.map(lift.query(at(source, "query")), (name) => ({
+							source: { kind: "query", name, bind: [] },
+							heading: ""
+						}))
+					: Option.map(lift.relation(at(source, "query")), (name) => ({
+							source: { kind: "relation", name },
+							heading: name
+						}))
 			default:
 				gap(g, `a ${kindOf(source)} source`)
 				return Option.none()
 		}
 	})
 	for (const [atom, match] of Arr.map(matches, (m, i) => [i, m] as const)) {
-		const relation = Option.getOrElse(sources[atom] ?? Option.none(), () => "")
-		const heading = headings.get(relation)
+		const heading = Option.match(sources[atom] ?? Option.none(), {
+			onNone: () => undefined,
+			onSome: (s) => headings.get(s.heading)
+		})
 		for (const [attribute, term] of entriesAt(match, "bindings")) {
 			if (kindOf(term) !== "var") {
 				continue
@@ -325,15 +356,31 @@ const ruleOf = (
 			}
 		}
 	}
-	const leaves: Leaves = { named, vars }
+	const leaves: Leaves = { named, vars, clock, lifts: lift }
 	const equalities: Array<Expr> = []
 	const atoms = Arr.map(matches, (m, i) => {
-		const relation = Option.getOrElse(sources[i] ?? Option.none(), () => "")
-		if (relation !== "") {
-			reads.push(relation)
+		const atomSource = Option.getOrElse(sources[i] ?? Option.none(), (): AtomSource => ({
+			source: { kind: "relation", name: "" },
+			heading: ""
+		}))
+		if (atomSource.source.kind === "relation" && atomSource.source.name !== "") {
+			reads.push(atomSource.source.name)
 		}
 		return {
-			source: { kind: "relation" as const, name: relation },
+			source:
+				atomSource.source.kind === "query"
+					? {
+							kind: "query" as const,
+							name: atomSource.source.name,
+							bind: Arr.flatMap(entriesAt(at(m, "source"), "bind"), ([name, term]) => {
+								if (kindOf(term) === "relationParam" || kindOf(term) === "rows") {
+									gap(g, `a query bound to a ${kindOf(term)} (${name})`)
+									return []
+								}
+								return [{ name, value: exprOf(g, leaves, term) }]
+							})
+						}
+					: atomSource.source,
 			bindings: Arr.flatMap(
 				entriesAt(m, "bindings"),
 				([attribute, term]): ReadonlyArray<Binding> => {
@@ -407,22 +454,32 @@ const aggregateFn = (g: Gather, fn: string): "sum" | "mean" | "min" | "max" => {
 }
 
 /**
+ * Whether a stage's heading is stated (a derived relation's, whose types the import must know) or not (a program's
+ * body, whose result v2 types from its rules alone), so an untyped program head notes no gap.
+ */
+type HeadingNeed = "typed" | "untyped"
+
+/**
  * A query stage of rules (v1's only stage a derived relation of metis uses; any other is a gap): its heading the first
  * rule's whose types the import can state, every rule projecting the same attributes.
  */
 const stageOf = (
 	g: Gather,
+	need: HeadingNeed,
 	named: Named,
 	headings: Headings,
-	lift: (query: Json) => Option.Option<string>,
+	clock: ReadonlySet<string>,
+	lift: Lifts,
 	stage: Json
 ): Rules => {
 	switch (kindOf(stage)) {
 		case "rules": {
-			const arms = Arr.map(listAt(stage, "arms"), (arm) => ruleOf(g, named, headings, lift, arm))
+			const arms = Arr.map(listAt(stage, "arms"), (arm) =>
+				ruleOf(g, named, headings, clock, lift, arm)
+			)
 			const typed = Arr.findFirst(arms, (a) => a.typing.gaps.length === 0)
 			const chosen = Option.orElse(typed, () => Arr.head(arms))
-			for (const a of Option.toArray(chosen)) {
+			for (const a of need === "typed" ? Option.toArray(chosen) : []) {
 				for (const x of a.typing.gaps) {
 					g.gaps.push(x)
 				}
@@ -586,7 +643,7 @@ export const importDesc = (shared: Json): Imported => {
 		for (const r of listAt(layer, "relations")) {
 			const name = textAt(r, "name")
 			const g = within(top, `relation ${name}`)
-			const leaves: Leaves = { named, vars: new Map() }
+			const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
 			if (kindOf(r) === "relation") {
 				const attributes = Arr.map(entriesAt(r, "fields"), ([field, f]): BaseAttribute => ({
 					name: field,
@@ -697,25 +754,8 @@ export const importDesc = (shared: Json): Imported => {
 				derive(relation, node[0], node[1])
 			}
 		}
-		const lift = (inner: Json): Option.Option<string> => {
-			let liftedName = ""
-			do {
-				lifted += 1
-				liftedName = `${name}Q${String(lifted)}`
-			} while (headings.has(liftedName) || derivedNodes.has(liftedName) || visiting.has(liftedName))
-			const before = gaps.length
-			derive(liftedName, layerName, inner)
-			const failed = Arr.some(
-				Arr.drop(gaps, before),
-				(x) => x.declaration === `relation ${liftedName}`
-			)
-			if (failed) {
-				gap(g, `an inline query the import cannot carry (lifted as ${liftedName})`)
-				return Option.none()
-			}
-			return Option.some(liftedName)
-		}
-		const rules = stageOf(g, named, headings, lift, at(query, "stage"))
+		const lift = liftsFor(name, layerName, g)
+		const rules = stageOf(g, "typed", named, headings, new Set(), lift, at(query, "stage"))
 		const heading = headingOf(g, rules.heading)
 		headings.set(name, new Map(Arr.map(heading, (a) => [a.name, a.type] as const)))
 		const stated = keyStatements.get(name)
@@ -738,9 +778,87 @@ export const importDesc = (shared: Json): Imported => {
 		relations.set(layerName, built)
 		visiting.delete(name)
 	}
+	const liftedQueries: Array<Built<Query>> = []
+	const fresh = (owner: string, mark: string): string => {
+		let liftedName = ""
+		do {
+			lifted += 1
+			liftedName = `${owner}${mark}${String(lifted)}`
+		} while (headings.has(liftedName) || derivedNodes.has(liftedName) || visiting.has(liftedName))
+		return liftedName
+	}
+	/** Whether the import noted a gap of `declaration` since the gaps numbered `before`. */
+	const gappedSince = (before: number, declaration: string): boolean =>
+		Arr.some(Arr.drop(gaps, before), (x) => x.declaration === declaration)
+	const liftsFor = (owner: string, layerName: string, g: Gather): Lifts => ({
+		relation: (inner) => {
+			const liftedName = fresh(owner, "Q")
+			const before = gaps.length
+			derive(liftedName, layerName, inner)
+			if (gappedSince(before, `relation ${liftedName}`)) {
+				gap(g, `an inline query the import cannot carry (lifted as ${liftedName})`)
+				return Option.none()
+			}
+			return Option.some(liftedName)
+		},
+		query: (inner) => {
+			const liftedName = fresh(owner, "P")
+			const qg = within(top, `query ${liftedName}`)
+			const before = gaps.length
+			const params = paramsOf(qg, named, new Set(), inner)
+			const local: Headings = new Map(headings)
+			for (const p of params) {
+				local.set(
+					paramHeadingKey(p.param.name),
+					new Map(Arr.map(p.heading, (a) => [a.name, a.type] as const))
+				)
+			}
+			const rules = stageOf(
+				qg,
+				"untyped",
+				named,
+				local,
+				new Set(),
+				liftsFor(liftedName, layerName, qg),
+				at(inner, "stage")
+			)
+			if (gappedSince(before, qg.declaration)) {
+				gap(
+					g,
+					`an inline query with its parameters bound the import cannot carry (lifted as ${liftedName})`
+				)
+				return Option.none()
+			}
+			liftedQueries.push({
+				declaration: qg.declaration,
+				value: {
+					name: liftedName,
+					cardinality: "many",
+					params: Arr.map(params, (p) => p.param),
+					body: rules.body
+				},
+				reads: rules.reads
+			})
+			return Option.some(liftedName)
+		}
+	})
 	for (const [name, [layerName, query]] of derivedNodes) {
 		derive(name, layerName, query)
 	}
+	const logins = importLogins(
+		{
+			top,
+			named,
+			headings,
+			paramKey: paramHeadingKey,
+			body: (g, owner, local, clock, query) => {
+				const lift = liftsFor(owner, root, g)
+				const rules = stageOf(g, "untyped", named, local, clock, lift, at(query, "stage"))
+				return { body: rules.body, reads: rules.reads }
+			}
+		},
+		listAt(dump, "logins")
+	)
 
 	const constraints = new Map<string, Array<Built<Constraint>>>()
 	for (const layer of layers) {
@@ -750,7 +868,7 @@ export const importDesc = (shared: Json): Imported => {
 			listAt(layer, "statements"),
 			(statement, n) => [n, statement] as const
 		)) {
-			const leaves: Leaves = { named, vars: new Map() }
+			const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
 			const named1 = (kind: string, relation: string) =>
 				`${layerName}_${kind}_${relation}_${String(i)}`
 			switch (kindOf(s)) {
@@ -847,6 +965,34 @@ export const importDesc = (shared: Json): Imported => {
 					})
 					break
 				}
+				case "tree": {
+					const member = at(s, "member")
+					const name = named1("hierarchy", textAt(member, "relation"))
+					const g = within(top, `constraint ${name}`)
+					const treeRoot = textsAt(s, "root")
+					if (!Arr.isReadonlyArrayNonEmpty(treeRoot)) {
+						gap(g, "a tree of no root")
+						break
+					}
+					built.push({
+						declaration: g.declaration,
+						value: {
+							name,
+							disclosure: "hidden",
+							rule: {
+								kind: "hierarchy",
+								member: sideOf(g, leaves, member),
+								slots: {
+									owner: textAt(at(s, "slots"), "owner"),
+									count: textAt(at(s, "slots"), "count")
+								},
+								root: treeRoot
+							}
+						},
+						reads: [textAt(member, "relation"), textAt(at(s, "slots"), "owner")]
+					})
+					break
+				}
 				case "mutable":
 				case "unit":
 					break
@@ -867,7 +1013,11 @@ export const importDesc = (shared: Json): Imported => {
 		changed = false
 		for (const built of [
 			...Arr.flatMap(Arr.fromIterable(relations.values()), (b) => b),
-			...Arr.flatMap(Arr.fromIterable(constraints.values()), (b) => b)
+			...Arr.flatMap(Arr.fromIterable(constraints.values()), (b) => b),
+			...logins.queries,
+			...liftedQueries,
+			...logins.updatePrograms,
+			...logins.policies
 		]) {
 			if (!left.has(built.declaration)) {
 				const dropped = Arr.findFirst(built.reads, relationLeft)
@@ -888,6 +1038,35 @@ export const importDesc = (shared: Json): Imported => {
 			(b) => b.value
 		)
 
+	const keptQueries = kept([...logins.queries, ...liftedQueries])
+	const keptPrograms = kept(logins.updatePrograms)
+	const programs = new Set([
+		...Arr.map(keptQueries, (q) => q.name),
+		...Arr.map(keptPrograms, (u) => u.name)
+	])
+	const readable = (name: string) =>
+		programs.has(name) || (headings.has(name) && !relationLeft(name))
+	const principals = Arr.map(kept(logins.principals), (p) => ({
+		...p,
+		reads: Arr.dedupe(Arr.filter(p.reads, readable)),
+		updates: Arr.dedupe(Arr.filter(p.updates, (u) => programs.has(u)))
+	}))
+	const principalNames = new Set(Arr.map(principals, (p) => p.name))
+	const policies = Arr.filter(kept(logins.policies), (p) => principalNames.has(p.principal))
+	const loginRoles = Arr.flatMap(kept(logins.loginRoles), (l): ReadonlyArray<LoginRole> => {
+		const held = Arr.filter(l.principals, (p) => principalNames.has(p))
+		return Arr.isReadonlyArrayNonEmpty(held) ? [{ ...l, principals: held }] : []
+	})
+	const endpoints = Arr.flatMap(kept(logins.endpoints), (e): ReadonlyArray<Endpoint> => {
+		if (!principalNames.has(e.principal)) {
+			return []
+		}
+		if (e.kind !== "http") {
+			return [e]
+		}
+		const routes = Arr.filter(e.routes, (r) => programs.has(r.program))
+		return Arr.isReadonlyArrayNonEmpty(routes) ? [{ ...e, routes }] : []
+	})
 	const order = layerOrder(layers, root)
 	const first = Option.getOrElse(Arr.head(order), () => root)
 	const schemas = Arr.map(order, (layerName): Schema => {
@@ -905,13 +1084,13 @@ export const importDesc = (shared: Json): Imported => {
 			constraints: kept(constraints.get(layerName) ?? []),
 			lockGroups: kept(lockGroups.get(layerName) ?? []),
 			functions: [],
-			claims: [],
-			policies: [],
-			queries: [],
-			updatePrograms: [],
-			principals: [],
-			loginRoles: [],
-			endpoints: [],
+			claims: layerName === root ? kept(logins.claims) : [],
+			policies: layerName === root ? policies : [],
+			queries: layerName === root ? keptQueries : [],
+			updatePrograms: layerName === root ? keptPrograms : [],
+			principals: layerName === root ? principals : [],
+			loginRoles: layerName === root ? loginRoles : [],
+			endpoints: layerName === root ? endpoints : [],
 			flows: []
 		}
 	})
@@ -977,7 +1156,7 @@ const relationsRead = (query: Json): ReadonlyArray<string> => {
 }
 
 /**
- * The layers in docs/desc.md's order: each after all its bases, the root last; among layers that may come next, the
+ * The layers in the order SemanticDesc states (packages/schema/src/desc.ts): each after all its bases, the root last; among layers that may come next, the
  * least name first.
  */
 const layerOrder = (layers: ReadonlyArray<Json>, root: string): ReadonlyArray<string> => {
