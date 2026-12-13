@@ -1,3 +1,5 @@
+import { defined } from "@bjornpagen/testing/assert"
+import { awaitFact } from "@bjornpagen/testing/fact"
 import { element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 /**
  * What apply.test.ts draws and runs over Shelf (shelf.fixtures.ts): a load program's documents loaded in bulk by the
@@ -14,6 +16,7 @@ import { applyCallError } from "#adapter/live/call-error.ts"
 import { apply } from "#adapter/load/run.ts"
 import { Db } from "#adapter/public/db.ts"
 import type { CallError } from "#compiler/live/index.ts"
+import type { BrokenLaws } from "#compiler/types/changeset/changeset.ts"
 import {
 	type Document,
 	documentOf,
@@ -58,68 +61,80 @@ const cutOf = (crash: boolean, cut: boolean) => ({ crash, cut: crash || cut })
  */
 const drawnBatchGen: Gen<ReadonlyArray<Drawn>> = (s) => {
 	const books = s.draw(int(1, 5))
-	const queues = Arr.makeBy(books, (b) =>
-		Arr.flatMap(Arr.range(0, s.draw(int(1, 3)) - 1), (n): ReadonlyArray<Drawn> => {
-			const d: Drawn = {
-				...cutOf(
-					s.draw(
-						weighted([
-							[9, element([false])],
-							[1, element([true])]
-						])
+	const queues = Array.from({ length: books }, (_, b) =>
+		Arr.flatMap(
+			Array.from({ length: s.draw(int(1, 3)) }, (_, n) => n),
+			(n): ReadonlyArray<Drawn> => {
+				const d: Drawn = {
+					...cutOf(
+						s.draw(
+							weighted([
+								[9, element([false])],
+								[1, element([true])]
+							])
+						),
+						s.draw(
+							weighted([
+								[3, element([false])],
+								[1, element([true])]
+							])
+						)
 					),
-					s.draw(
-						weighted([
-							[3, element([false])],
-							[1, element([true])]
+					book: b + 1,
+					n,
+					text: s.draw(int(1, 4)),
+					pages: s.draw(int(0, 3)),
+					states: [],
+					sources: [],
+					kind: s.draw(
+						weighted<Document["kind"]>([
+							[16, element(["edition"] as const)],
+							[4, element(faults)]
 						])
 					)
-				),
-				book: b + 1,
-				n,
-				text: s.draw(int(1, 4)),
-				pages: s.draw(int(0, 3)),
-				states: [],
-				sources: [],
-				kind: s.draw(
-					weighted<Document["kind"]>([
-						[16, element(["edition"] as const)],
-						[4, element(faults)]
+				}
+				return s.draw(
+					weighted([
+						[7, element([false])],
+						[1, element([true])]
 					])
 				)
+					? [d, { ...d, kind: "repeat" }]
+					: [d]
 			}
-			return s.draw(
-				weighted([
-					[7, element([false])],
-					[1, element([true])]
-				])
-			)
-				? [d, { ...d, kind: "repeat" }]
-				: [d]
-		})
+		)
 	)
 	const order: Array<Drawn> = []
 	const heads = Arr.map(queues, () => 0)
 	const total = Arr.reduce(queues, 0, (sum, q) => sum + q.length)
 	while (order.length < total) {
-		const open = Arr.filter(Arr.range(0, books - 1), (b) => heads[b]! < queues[b]!.length)
-		const b = s.draw(element(open as [number, ...Array<number>]))
-		order.push(queues[b]![heads[b]!]!)
-		heads[b]! += 1
+		const open = Arr.filter(
+			Arr.map(queues, (_, b) => b),
+			(b) => defined(heads[b], "a book's head") < defined(queues[b], "a book's queue").length
+		)
+		if (!Arr.isReadonlyArrayNonEmpty(open)) {
+			break
+		}
+		const b = s.draw(element(open))
+		const queue = defined(queues[b], "a drawn book's queue")
+		const head = defined(heads[b], "a drawn book's head")
+		order.push(defined(queue[head], "the next document of a book with one left"))
+		heads[b] = head + 1
 	}
+
 	const forwarded = (
 		batch: ReadonlyArray<Drawn>,
 		kind: Drawn["kind"],
 		state: (e: Drawn, d: Drawn) => Drawn
 	): ReadonlyArray<Drawn> =>
-		Arr.reduce(Arr.range(0, batch.length - 1), batch, (now, i) => {
-			const d = now[i]
-			if (d === undefined || d.kind !== kind) {
+		Arr.reduce(batch, batch, (now, _, i) => {
+			const d = defined(now[i], "a document of the batch, its length kept")
+			if (d.kind !== kind) {
 				return now
 			}
 			const later = Arr.filter(
-				Arr.range(i + 1, now.length - 1),
-				(j) => j < now.length && now[j]!.book !== d.book
+				Arr.map(now, (_, j) => j),
+				(j) => j > i && defined(now[j], "a document of the batch").book !== d.book
 			)
 			return Arr.match(later, {
 				onEmpty: () => now,
@@ -146,17 +161,31 @@ export type Verdict =
 	| { readonly kind: "skipped" }
 
 /** The laws a call's refusal names, by their ids, sorted, or its kind where it names none (a precheck's). */
-const lawsOf = (refusal: CallError): ReadonlyArray<string> => {
-	const refused = (
-		refusal as { readonly refused?: { readonly laws?: ReadonlyArray<{ readonly id: string }> } }
-	).refused
-	return refused?.laws === undefined
-		? [refusal._tag]
+const lawsOf = (refusal: CallError): ReadonlyArray<string> =>
+	refusal._tag !== "refused" ? [refusal._tag] : idsOf(brokenLawsOf(refusal.refused), refusal._tag)
+
+/** The laws a refusal's broken laws name: its own laws, or the laws above it where it names none of its own. */
+const brokenLawsOf = (broken: BrokenLaws): ReadonlyArray<{ readonly id: string }> => {
+	switch (broken.kind) {
+		case "every":
+		case "first":
+		case "some":
+			return broken.laws
+		case "above":
+			return broken.own === "every" ? broken.laws : broken.above
+		case "missing":
+			return []
+	}
+}
+
+/** Law ids sorted, or `tag` where there are none. */
+const idsOf = (laws: ReadonlyArray<{ readonly id: string }>, tag: string): ReadonlyArray<string> =>
+	laws.length === 0
+		? [tag]
 		: Arr.sort(
-				Arr.map(refused.laws, (law) => law.id),
+				Arr.map(laws, (law) => law.id),
 				(a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 			)
-}
 
 /** One document's call of `load`, as its once takes it. */
 type LoadInput = ReturnType<typeof documentOf>
@@ -220,7 +249,7 @@ const packedOf = (
 	batch: ReadonlyArray<Drawn>
 ): ReadonlyArray<number> => {
 	const rest = Arr.drop(pending, 1)
-	const cutAt = Arr.findFirstIndex(rest, (i) => batch[i]!.cut)
+	const cutAt = Arr.findFirstIndex(rest, (i) => defined(batch[i], "an index within its array").cut)
 	return [
 		...Arr.take(pending, 1),
 		...Arr.take(
@@ -274,7 +303,12 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 			apply(
 				loading,
 				served,
-				{ facts: shelfFacts, documents: Arr.map(run, (i) => textOfDocument(batch[i]!)) },
+				{
+					facts: shelfFacts,
+					documents: Arr.map(run, (i) =>
+						textOfDocument(defined(batch[i], "an index within its array"))
+					)
+				},
 				{}
 			).pipe(withLayer(NodeFileSystem.layer))
 		const verdicts: Array<Verdict> = Arr.map(batch, (): Verdict => ({ kind: "skipped" }))
@@ -284,19 +318,19 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 		const killed = new Set<number>()
 		const raced = new Set<number>()
 		const refusedBooks = new Set<number>()
-		let pending: ReadonlyArray<number> = Arr.range(0, batch.length - 1)
+		let pending: ReadonlyArray<number> = Arr.map(batch, (_, i) => i)
 		let at = 0
 		while (pending.length > 0) {
 			const run = packedOf(pending, batch)
-			const first = run[0]!
-			if (killable(batch[first]!) && !killed.has(first)) {
+			const first = defined(run[0], "an index within its array")
+			if (killable(defined(batch[first], "an index within its array")) && !killed.has(first)) {
 				killed.add(first)
 				const checker = yield* s.session({ ...ownerSession(), label: "the kill's reader" })
 				const before = yield* tablesOf(checker, [0n, 0n])
 				const blocker = yield* s.session({ ...ownerSession(), label: "the kill's blocker" })
 				yield* blocker.begin
 				yield* blocker.query(
-					`INSERT INTO ${names.table(shelf.Book)} (${names.column(shelf.Book, "book")}, ${names.column(shelf.Book, "ordinal")}) VALUES (${batch[first]!.book}, 0)`,
+					`INSERT INTO ${names.table(shelf.Book)} (${names.column(shelf.Book, "book")}, ${names.column(shelf.Book, "ordinal")}) VALUES (${defined(batch[first], "an index within its array").book}, 0)`,
 					[]
 				)
 				const flight = yield* call(run).pipe(Effect.result, Effect.forkChild)
@@ -321,14 +355,14 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 					})
 				: yield* call(run)
 			Arr.forEach(run, (i, j) => {
-				const verdict = outcome.verdicts[j]!
+				const verdict = defined(outcome.verdicts[j], "each document of the call's verdict")
 				switch (verdict.kind) {
 					case "stored":
 						verdicts[i] = { kind: "stored" }
 						applies[i] = at
 						break
 					case "refused": {
-						refusedBooks.add(batch[i]!.book)
+						refusedBooks.add(defined(batch[i], "a document of the batch").book)
 						/** The refusal as the served call answers it, the one reading both paths' verdicts take. */
 						const answered = applyCallError(verdict.refusal)
 						verdicts[i] = { kind: "refused", laws: lawsOf(answered) }
@@ -340,7 +374,10 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 						break
 				}
 			})
-			pending = Arr.filter(Arr.drop(pending, run.length), (i) => !refusedBooks.has(batch[i]!.book))
+			pending = Arr.filter(
+				Arr.drop(pending, run.length),
+				(i) => !refusedBooks.has(defined(batch[i], "a document of the batch").book)
+			)
 			at += 1
 		}
 		return { verdicts, applies, kills, races }
@@ -415,22 +452,18 @@ const waiterOf = <A, E>(
 	admin: PgConnection,
 	flight: Fiber.Fiber<A, E>
 ): Effect.Effect<Option.Option<string>, SqlError> =>
-	Effect.gen(function* () {
-		while (true) {
+	awaitFact(
+		Effect.gen(function* () {
 			if (flight.pollUnsafe() !== undefined) {
-				return Option.none()
+				return Option.some(Option.none<string>())
 			}
 			const waiting = yield* admin.queryValues(
 				"SELECT pid::text FROM pg_catalog.pg_stat_activity WHERE datname = pg_catalog.current_database() AND wait_event_type = 'Lock'",
 				[]
 			)
-			const pid = Arr.head(waiting)
-			if (Option.isSome(pid)) {
-				return Option.some(String(pid.value[0]))
-			}
-			yield* Effect.sleep("2 millis")
-		}
-	})
+			return Option.map(Arr.head(waiting), (row) => Option.some(String(row[0])))
+		})
+	)
 
 /** The call `flight` killed while it waits on a lock (`waiterOf`), its backend terminated; or none, done first. */
 const killWaiter = <A, E>(
@@ -484,15 +517,26 @@ export const tablesOf = (owner: RawSession, window: readonly [bigint, bigint]) =
 			ORDER BY n.nspname, c.relname, a.attnum`,
 			[]
 		)
-		const tables = new Map<string, Array<readonly [string, string]>>()
+		const tables = new Map<
+			string,
+			{
+				readonly schemaName: string
+				readonly table: string
+				readonly cols: ReadonlyArray<readonly [string, string]>
+			}
+		>()
 		for (const [schemaName, table, column, type] of columns) {
 			const key = `${String(schemaName)}.${String(table)}`
-			tables.set(key, [...(tables.get(key) ?? []), [String(column), String(type)] as const])
+			const at = tables.get(key)
+			tables.set(key, {
+				schemaName: String(schemaName),
+				table: String(table),
+				cols: [...(at?.cols ?? []), [String(column), String(type)] as const]
+			})
 		}
 		const quote = (name: string) => `"${Str.replaceAll('"', '""')(name)}"`
 		const dumped = new Map<string, ReadonlyArray<string>>()
-		for (const [key, cols] of tables) {
-			const [schemaName = "", table = ""] = Str.split(key, ".")
+		for (const [key, { schemaName, table, cols }] of tables) {
 			const exprs = Arr.map(cols, ([column, type]) =>
 				type === "xid8" || sessionFacts.has(column)
 					? `'*'`
@@ -619,9 +663,10 @@ export const batchGen: Gen<ReadonlyArray<Drawn>> = (s) =>
 export const citationDeferred = (owner: RawSession, installed: Installed) =>
 	Effect.map(
 		owner.values(
-			`SELECT coalesce(bool_and(condeferrable AND condeferred), false)::text FROM pg_catalog.pg_constraint
-			WHERE contype = 'f' AND conrelid = '${namesOf(installed).table(shelfAt(installed.declared).Citation)}'::regclass`,
+			`SELECT 1::text FROM pg_catalog.pg_constraint
+			WHERE contype = 'f' AND conrelid = '${namesOf(installed).table(shelfAt(installed.declared).Citation)}'::regclass
+			HAVING coalesce(bool_and(condeferrable AND condeferred), false)`,
 			[]
 		),
-		(rows) => String(rows[0]?.[0]) === "true"
+		(rows) => rows.length > 0
 	)
