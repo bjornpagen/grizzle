@@ -5,6 +5,8 @@ packages:
   - packages/grizzle
   - packages/openapi
   - packages/pg
+  # The TypeScript API: plain values described as Desc (docs/desc.md), the engine's one input.
+  - packages/schema
   - packages/text
   - packages/run
   # The CLI generator: OpenAPI documents, grizzle's or any other, to standalone Effect CLIs. Nothing imports it.
