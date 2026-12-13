@@ -84,8 +84,9 @@ export const aServedUpkeepRemovesStoredRowsOnlyByItsDeletersTidScanUnderAKeyedCu
 				file: "test/support/served-plans.ts",
 				original:
 					'const scans = (node: PlanNode): boolean => Str.endsWith(" Scan")(node["Node Type"])',
-				replacement: "const scans = (node: PlanNode): boolean => node !== undefined",
-				why: "A law that counts a ModifyTable's target as a read of it reads the DELETE's own node as its target's read, so no deleter's DELETE is read by a Tid Scan alone."
+				replacement:
+					'const scans = (node: PlanNode): boolean => Str.startsWith("Index")(node["Node Type"])',
+				why: "A law that takes an index's scan alone for a read of a relation reads no deleter's DELETE, whose target a Tid Scan reads, and no cursor's read of its relation by any other scan: it holds over nothing, which its reach refuses."
 			}
 		]
 	})
