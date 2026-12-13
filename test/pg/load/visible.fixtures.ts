@@ -11,18 +11,9 @@ import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { type Spanned, spanned, standsAt } from "#compiler/load/visible.ts"
-import type { ObjectName } from "#compiler/sql/ast.ts"
-import {
-	and,
-	col,
-	derived,
-	distinctCore,
-	eq,
-	objectName,
-	select,
-	target
-} from "#compiler/sql/build.ts"
+import { standsAt, type Visible, withdrawn, withdrawnStandsAt } from "#compiler/load/visible.ts"
+import type { Expr, FromSource, ObjectName } from "#compiler/sql/ast.ts"
+import { col, derived, distinctCore, eq, objectName, select, target } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import type { RolledBack } from "#test/support/substrate/substrate.ts"
@@ -176,10 +167,10 @@ const nodesOf = (lines: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<stri
 /**
  * The case's tables built in its schema, then each read of load/visible.ts against the per-call model:
  *
- * - every (document, key) pair probed: the spanned row of the key standing at the document, joined on the key's
- *   equality, is the key's state at that document (`stateAt`);
- * - the plan states no span test as a join's only condition: a `@>` in a join's filter stands beside its hash or merge
- *   condition on the key.
+ * - every (document, key) pair probed: the table's row of the key standing at the document (`standsAt`), and of a
+ *   refilled relation its withdrawn row standing there (`withdrawnStandsAt`), each joined on the key's equality, are
+ *   together the key's state at that document (`stateAt`), never two rows of one key;
+ * - the plan reads the change by a hash anti join on the key, the document in its join filter alone.
  */
 export const visibleRun = (
 	c: VisibleCase,
@@ -236,46 +227,66 @@ export const visibleRun = (
 				yield* q(`INSERT INTO ${at(table)} VALUES ${values(rows)}`)
 			}
 		}
-		const base = {
-			relation: { heading: [{ column: "k" }, { column: "g" }, { column: "v" }] as const },
-			table: name("t"),
-			key: ["k"] as const
-		}
-		const w: Spanned =
+		const base = { table: name("t"), key: ["k"] as const }
+		const w: Visible =
 			c.kind === "inserted"
 				? { kind: "inserted", ...base, twin: name("twin") }
-				: { kind: "refilled", ...base, delta: name("delta") }
-
-		const standing = printStatement(
-			select(
-				distinctCore(
-					[
-						target(col("p", "load_document")),
-						target(col("s", "k")),
-						target(col("s", "g")),
-						target(col("s", "v"))
-					],
-					[
-						{
-							kind: "joins",
-							first: { kind: "table", table: name("probes"), alias: "p" },
-							steps: [
-								{
-									kind: "on",
-									source: derived(spanned(w), "s", false),
-									on: and([
-										eq(col("s", "k"), col("p", "k")),
-										standsAt("s", col("p", "load_document"))
-									])
-								}
-							]
-						}
-					],
-					[]
+				: {
+						kind: "refilled",
+						...base,
+						relation: { heading: [{ column: "k" }, { column: "g" }, { column: "v" }] as const },
+						delta: name("delta")
+					}
+		const probed = (source: FromSource, alias: string, stands: Expr): string =>
+			printStatement(
+				select(
+					distinctCore(
+						[
+							target(col("p", "load_document")),
+							target(col(alias, "k")),
+							target(col(alias, "g")),
+							target(col(alias, "v"))
+						],
+						[
+							{
+								kind: "joins",
+								first: { kind: "table", table: name("probes"), alias: "p" },
+								steps: [{ kind: "on", source, on: eq(col(alias, "k"), col("p", "k")) }]
+							}
+						],
+						[stands]
+					)
 				)
 			)
+		const standing = probed(
+			{ kind: "table", table: name("t"), alias: "t" },
+			"t",
+			standsAt(w, "t", col("p", "load_document"))
 		)
-		const read = yield* q(standing)
+		const reads = [
+			standing,
+			...(w.kind === "refilled"
+				? [
+						probed(
+							derived(withdrawn(w), "r", false),
+							"r",
+							withdrawnStandsAt("r", col("p", "load_document"))
+						)
+					]
+				: [])
+		]
+		const read: Array<string> = []
+		for (const text of reads) {
+			const rows = yield* q(text)
+			for (const r of rows.rows) {
+				read.push(
+					Arr.join(
+						Arr.map(["load_document", "k", "g", "v"], (c_) => cell(r, c_)),
+						":"
+					)
+				)
+			}
+		}
 		const expected = Arr.flatMap(documents, (d) =>
 			Arr.flatMap(c.keys, (k) => {
 				const state = stateAt(k, d)
@@ -283,29 +294,38 @@ export const visibleRun = (
 			})
 		)
 		assertThat(
-			Arr.map(read.rows, (r) =>
-				Arr.join(
-					Arr.map(["load_document", "k", "g", "v"], (c) => cell(r, c)),
-					":"
-				)
-			),
+			read,
 			setOf(expected),
-			"each key's spanned row standing at each document is its state at that document"
+			"each key's row standing at each document is its state at that document"
+		)
+		assert.equal(
+			Arr.dedupe(Arr.map(read, (r) => Arr.join(Arr.take(Str.split(":")(r), 2), ":"))).length,
+			read.length,
+			"no key stands twice at a document: the table's row and a withdrawn row of one key never both"
 		)
 		const plan = yield* q(`EXPLAIN (COSTS OFF) ${standing}`)
 		const lines = Arr.map(plan.rows, (r) => cell(r, "QUERY PLAN"))
-		for (const node of nodesOf(lines)) {
-			const spanFilter = Arr.some(
-				node,
-				(l) => Str.includes("Join Filter:")(l) && Str.includes("@>")(l)
-			)
-			const keyed = Arr.some(
-				node,
-				(l) => Str.includes("Hash Cond:")(l) || Str.includes("Merge Cond:")(l)
-			)
+		const anti = Arr.filter(nodesOf(lines), (node) =>
+			Arr.some(node, (l) => Str.includes("Anti Join")(l))
+		)
+		assert.ok(
+			Arr.isReadonlyArrayNonEmpty(anti),
+			`the change is read by an anti join:\n${Arr.join(lines, "\n")}`
+		)
+		for (const node of anti) {
+			const hashCond = Arr.findFirst(node, (l) => Str.includes("Hash Cond:")(l))
+			const joinFilter = Arr.findFirst(node, (l) => Str.includes("Join Filter:")(l))
 			assert.ok(
-				!spanFilter || keyed,
-				`a span test in a join's filter beside no hash or merge condition on the key:\n${Arr.join(lines, "\n")}`
+				Arr.some(
+					Arr.take(node, 1),
+					(l) => Str.includes("Hash ")(l) && Str.includes("Anti Join")(l)
+				) &&
+					hashCond._tag === "Some" &&
+					Str.includes(".k")(hashCond.value) &&
+					!Str.includes("load_document")(hashCond.value) &&
+					joinFilter._tag === "Some" &&
+					Str.includes("load_document")(joinFilter.value),
+				`the anti join hashes the change on the key, the document in its join filter alone:\n${Arr.join(lines, "\n")}`
 			)
 		}
 	})

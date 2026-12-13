@@ -1,20 +1,18 @@
 /**
- * A written relation as it stands at each document of an apply, read whole-set (lane BULK-C, the P2 of BULK-B's
- * whole-set rule checks, load/checks.ts): every row of a relation the apply writes, each with the documents it stands at
- * (`spanned`), and whether a row stands at a document (`standsAt`).
+ * A written relation as it stands at a document of an apply (lane BULK-C, the P2 of BULK-B's whole-set rule checks,
+ * load/checks.ts): whether a row of its table stands at a document (`standsAt`), and, of a refilled relation, the rows
+ * its refill withdrew or changed (`withdrawn`), each standing before the document that withdrew it (`withdrawnStandsAt`).
  *
- * A row's span is one int4range of documents (`spanColumn`), never NULL: '[0,)' for a row the apply leaves as it found
- * it, [d,) for a row document d writes, [0,d) for a row document d withdraws (empty at 0: it stands at no document of the
- * apply). Documents are numbered from 0 (load/types.ts DocOrdinal), so '[0,)' is every document, and [d,) is
- * '[0,)' - [0,d), which no NULL bound spells. The packer's cut writes each key of a mutable or an upkeep unit by one
- * document of an apply, so a key's rows change at one document at most: a refilled key's row as it stood until it, and
- * its row as the refill holds it from it.
+ * The table stays an ordinary FROM item of the statement that reads it, so the read's key equalities bind to it and
+ * probe its index; only the apply's change, its twin or its refill's delta, a session table, is read inside a
+ * condition, by the key's equalities and the document, or as a derived table of its own, joined by the key, which the
+ * binding reads whole and hashes (sql/bind.ts: a session table's NOT EXISTS an anti join of a derived table of its
+ * columns, hashed). Nothing is NULL: a row of the table stands at d
+ * unless the apply's change credits its key to a document past d, a NOT EXISTS, never an outer join's missing row.
  *
- * Every read is whole-set: each arm a plain core over the relation, its twin or its refill's delta, joined by its key's
- * equalities, so a read placed where a statement read the relation pulls the UNION ALL up as an appendrel and pushes
- * its key's equalities into each arm, a probe of the relation's index. No arm holds a sub-link but the anti-join on the
- * key's equalities alone, a session table's read whole and hashed (sql/bind.ts), which PostgreSQL plans as a hash
- * anti-join; no read is correlated with a document, so nothing runs per document.
+ * The packer's cut writes each key of a mutable or an upkeep unit by one document of an apply, so a key's rows change at
+ * one document at most: an inserted key's row from its twin's document on; a refilled key's row as the refill holds it
+ * (its delta's `added` row) from its document on, and as it stood (its `removed` row) before it.
  *
  * @module
  */
@@ -22,15 +20,11 @@ import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-tex
 import { stageOrdinals } from "#compiler/load/types.ts"
 import type { Expr, ObjectName, OperandSelect } from "#compiler/sql/ast.ts"
 import {
-	and,
-	binary,
-	call,
 	col,
 	eq,
+	gt,
 	lit,
 	notExists,
-	operandSelect,
-	operandUnionAll,
 	simpleSelect,
 	target,
 	targetAs,
@@ -39,9 +33,6 @@ import {
 import { namedQuery } from "#compiler/sql/naming.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 
-/** The column of a spanned row holding the documents it stands at: an int4range, never NULL. */
-export const spanColumn = "load_span"
-
 /** The column of a twin and of a refill's delta holding a document's ordinal. */
 const documentColumn = stageOrdinals.document
 
@@ -49,120 +40,85 @@ const documentColumn = stageOrdinals.document
 const sideColumn = "load_side"
 
 /**
- * A relation the apply writes, as `spanned` reads it (load/checks.ts Written): its heading's columns, its table, its
- * key's columns, and where the apply's change of it stands: an inserted relation's twin (load/types.ts Twin), each key
- * the apply inserted credited to its document; a refilled one's delta (load/types.ts RefillDelta), each row of a key it
- * changed, `added` as the refill holds it and `removed` as it stood, credited to the document that changed it.
+ * A relation the apply writes, as a check reads it at a document (load/checks.ts Written): its table, its key's
+ * columns, and where the apply's change of it stands: an inserted relation's twin (load/types.ts Twin), each key the
+ * apply inserted credited to its document; a refilled one's delta (load/types.ts RefillDelta), each row of a key it
+ * changed, `added` as the refill holds it and `removed` as it stood, credited to the document that changed it, and its
+ * heading's columns, which its withdrawn rows are read in.
  */
-export type Spanned =
-	| (SpannedTable & { readonly kind: "inserted"; readonly twin: ObjectName })
-	| (SpannedTable & { readonly kind: "refilled"; readonly delta: ObjectName })
+export type Visible = Inserted | Refilled
 
-interface SpannedTable {
+interface Inserted {
+	readonly kind: "inserted"
+	readonly table: ObjectName
+	readonly key: NonEmptyReadonlyArray<string>
+	readonly twin: ObjectName
+}
+
+interface Refilled {
+	readonly kind: "refilled"
 	readonly relation: { readonly heading: NonEmptyReadonlyArray<{ readonly column: string }> }
 	readonly table: ObjectName
 	readonly key: NonEmptyReadonlyArray<string>
-}
-
-/** Every document of the apply: '[0,)'. */
-const everyDocument = (): Expr => lit.text("[0,)", types.int4range)
-
-/** The documents before `document`: [0, document). */
-const before = (document: Expr): Expr => call("int4range", [lit.int(0, types.integer), document])
-
-/** The documents from `document` on: '[0,)' - [0, document). */
-const from = (document: Expr): Expr => binary("-", everyDocument(), before(document))
-
-/**
- * `w`'s rows as they stand at any document, its heading's columns then `spanColumn`:
- *
- * - the rows the apply did not write, '[0,)': the table's rows with no row of the twin, or no `added` row of the delta,
- *   at their key (`SELECT o.<c>, …, '[0,)' FROM <T> AS o WHERE NOT EXISTS (SELECT FROM <twin or delta> AS h WHERE
- *   [h.load_side = 'added' AND] h.<k> = o.<k> AND …)`);
- * - the rows a document wrote, from it on: an inserted relation's, the table's rows at its twin's keys (`SELECT r.<c>, …,
- *   [a.load_document,) FROM <twin> AS a JOIN <T> AS r ON r.<k> = a.<k> AND …`); a refilled one's, its delta's `added`
- *   rows, which hold the row as the refill wrote it to the table;
- * - a refilled relation's rows a document withdrew or changed, as they stood, before it: its delta's `removed` rows,
- *   [0, p.load_document).
- */
-export const spanned = (w: Spanned): OperandSelect => {
-	const heading = mapNonEmpty(w.relation.heading, (f) => f.column)
-	const stood = "load_o"
-	const held = "load_h"
-	const kept = simpleSelect(
-		[...heading.map((c) => target(col(stood, c))), targetAs(everyDocument(), spanColumn)],
-		[{ kind: "table", table: w.table, alias: stood }],
-		[
-			notExists(writtenSublink, () =>
-				simpleSelect(
-					[],
-					[{ kind: "table", table: w.kind === "inserted" ? w.twin : w.delta, alias: held }],
-					[
-						...(w.kind === "inserted" ? [] : [sideIs(held, "added")]),
-						...w.key.map((k) => eq(col(held, k), col(stood, k)))
-					]
-				)
-			)
-		]
-	)
-	return namedQuery(operandSelect(operandUnionAll([kept, ...written(w, heading)])), [
-		...heading,
-		spanColumn
-	])
-}
-
-/** The arms of `spanned` stating the rows the apply's documents wrote and withdrew. */
-const written = (
-	w: Spanned,
-	heading: NonEmptyReadonlyArray<string>
-): readonly [OperandSelect, ...Array<OperandSelect>] => {
-	switch (w.kind) {
-		case "inserted": {
-			const twin = "load_a"
-			const row = "load_r"
-			return [
-				simpleSelect(
-					[
-						...heading.map((c) => target(col(row, c))),
-						targetAs(from(col(twin, documentColumn)), spanColumn)
-					],
-					[
-						{
-							kind: "joins",
-							first: { kind: "table", table: w.twin, alias: twin },
-							steps: [
-								{
-									kind: "on",
-									source: { kind: "table", table: w.table, alias: row },
-									on: and(mapNonEmpty(w.key, (k) => eq(col(row, k), col(twin, k))))
-								}
-							]
-						}
-					],
-					[]
-				)
-			]
-		}
-		case "refilled": {
-			const change = "load_p"
-			const side = (s: "added" | "removed", span: (document: Expr) => Expr): OperandSelect =>
-				simpleSelect(
-					[
-						...heading.map((c) => target(col(change, c))),
-						targetAs(span(col(change, documentColumn)), spanColumn)
-					],
-					[{ kind: "table", table: w.delta, alias: change }],
-					[sideIs(change, s)]
-				)
-			return [side("added", from), side("removed", before)]
-		}
-	}
+	readonly delta: ObjectName
 }
 
 /** A refill delta's row of the side `side`, under `alias`. */
 const sideIs = (alias: string, side: "added" | "removed"): Expr =>
 	eq(col(alias, sideColumn), lit.text(side, types.text))
 
-/** Whether the spanned row under `alias` (`spanned`) stands at `document`: `<alias>.load_span @> document`. */
-export const standsAt = (alias: string, document: Expr): Expr =>
-	binary("@>", col(alias, spanColumn), document)
+/**
+ * Whether the row of `w`'s table read under `alias` stands at `document`: no row of its change at its key credits a
+ * document past it, the twin's of an inserted relation, the delta's `added` of a refilled one:
+ *
+ *   NOT EXISTS (SELECT FROM <twin or delta> AS h WHERE [h.load_side = 'added' AND] h.<k> = <alias>.<k> AND …
+ *     AND h.load_document > document)
+ *
+ * a conjunct of the level that reads the table, or of the ON of the LEFT join step it is the source of.
+ */
+export const standsAt = (w: Visible, alias: string, document: Expr): Expr => {
+	const held = `${alias}_h`
+	return notExists(writtenSublink, () =>
+		simpleSelect(
+			[],
+			[{ kind: "table", table: w.kind === "inserted" ? w.twin : w.delta, alias: held }],
+			[
+				...(w.kind === "inserted" ? [] : [sideIs(held, "added")]),
+				...w.key.map((k) => eq(col(held, k), col(alias, k))),
+				gt(col(held, documentColumn), document)
+			]
+		)
+	)
+}
+
+/** The column of `withdrawn`'s rows holding the document that withdrew the row, before which it stood. */
+export const withdrawnColumn = "load_until"
+
+/**
+ * The rows of refilled `w` its refill withdrew or changed, as they stood, its heading's columns then `withdrawnColumn`:
+ * its delta's `removed` rows, a read of the delta alone, which the binding reads whole and hashes:
+ *
+ *   SELECT p.<c>, …, p.load_document AS load_until FROM <delta> AS p WHERE p.load_side = 'removed'
+ *
+ * A withdrawn row read under an alias stands at a document before its `load_until` (`withdrawnStandsAt`); with the
+ * table's rows standing there (`standsAt`), no key in both, it is the relation at that document.
+ */
+export const withdrawn = (w: Refilled): OperandSelect => {
+	const heading = mapNonEmpty(w.relation.heading, (f) => f.column)
+	const change = "load_p"
+	return namedQuery(
+		simpleSelect(
+			[
+				...heading.map((c) => target(col(change, c))),
+				targetAs(col(change, documentColumn), withdrawnColumn)
+			],
+			[{ kind: "table", table: w.delta, alias: change }],
+			[sideIs(change, "removed")]
+		),
+		[...heading, withdrawnColumn]
+	)
+}
+
+/** Whether the withdrawn row read under `alias` (`withdrawn`) stands at `document`: `<alias>.load_until > document`. */
+export const withdrawnStandsAt = (alias: string, document: Expr): Expr =>
+	gt(col(alias, withdrawnColumn), document)
