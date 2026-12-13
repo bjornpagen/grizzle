@@ -73,7 +73,7 @@ import {
 	unsettled,
 	type XidSeen
 } from "#adapter/wire/session.ts"
-import type { BindFrame, StageStep } from "#compiler/plan/change.ts"
+import type { BindFrame, StageStep, WriteImmediate } from "#compiler/plan/change.ts"
 import type {
 	EmittedText,
 	EncodingFailure,
@@ -303,6 +303,22 @@ export type Immediate =
 
 /** A transaction that defers no foreign key check of its own: every read's. */
 export const nothingImmediate: Immediate = { kind: "none" }
+
+/**
+ * The Immediate of a write (engine runtime/write/flight.ts WriteImmediate): its SET CONSTRAINTS of the deferrable keys
+ * its rows touch, prepared, or nothing; the one reading of it, a served change's frame's (db/context.ts dbChangeFrame)
+ * and a load's replayed call's (load/run.ts calledRefusal).
+ */
+export const writeImmediate = (immediate: WriteImmediate): Immediate =>
+	immediate.kind === "set" ? { kind: "set", statement: preparedStatement(immediate.text, []) } : nothingImmediate
+
+/**
+ * What a write transaction sends after its statements and before its end (`immediate`): its Immediate's statement, or
+ * nothing; the one ending of a write's statements, its served flight's (planOf) and a load's replayed call's, which
+ * then sends the load file's SET CONSTRAINTS ALL IMMEDIATE in place of the COMMIT it never sends.
+ */
+export const immediateQueries = (immediate: Immediate): ReadonlyArray<WireQuery> =>
+	immediate.kind === "set" ? [immediate.statement] : []
 
 /**
  * What a Db transaction runs right after its prologue: nothing, or a loader's call's hold of the counts of the tables
@@ -721,9 +737,11 @@ const planOf = <P, F>(
 		steps.push({ kind: "statement", at })
 		pipeline.push(statement)
 	}
-	if (begins(carried) && principal.immediate.kind === "set") {
-		steps.push(immediateStep)
-		pipeline.push(principal.immediate.statement)
+	if (begins(carried)) {
+		for (const statement of immediateQueries(principal.immediate)) {
+			steps.push(immediateStep)
+			pipeline.push(statement)
+		}
 	}
 	if (ends(carried) && committing(transaction)) {
 		steps.push(xidStep)

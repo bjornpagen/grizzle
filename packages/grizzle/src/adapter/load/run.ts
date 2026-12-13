@@ -93,11 +93,12 @@ import {
 import {
 	copyStatement,
 	enterOf,
-	nothingImmediate,
+	immediateQueries,
 	oneShotStatement,
 	preparedStatement,
 	prologueOf,
-	writeFrame
+	writeFrame,
+	writeImmediate
 } from "#adapter/wire/batch.ts"
 import {
 	type Answer,
@@ -815,15 +816,23 @@ const calledRefusal = (
 		const secret = defined(opened.secret, "the seal's secret, which its flight reads")
 		const frame = writeFrame(
 			prologueOf(call.prologue, replay.installed.world, { text: held.text, entered: held.entered }, load.fingerprint),
-			nothingImmediate,
+			writeImmediate(loaded.write.immediate),
 			form.write.advice[inputs.transport]
 		)
 		const statements = inputs.written.statements
+		/**
+		 * The call's end as the served call's: its write's own SET CONSTRAINTS of the deferrable keys its rows touch, as its
+		 * served flight sends it before COMMIT (wire/batch.ts immediateQueries, writeImmediate), then the load file's SET CONSTRAINTS ALL
+		 * IMMEDIATE in place of the COMMIT it never sends, which fires what remains of the deferred queue in the order
+		 * COMMIT fires it (PostgreSQL 19, trigger.c AfterTriggerFireDeferred, AfterTriggerSetState): each refused as the
+		 * served call's COMMIT is.
+		 */
+		const ending: ReadonlyArray<WireQuery> = [...immediateQueries(frame.immediate), oneShotStatement(call.immediate, [])]
 		const queries: ReadonlyArray<WireQuery> = [
 			preparedStatement(call.prologue.fence, []),
 			enterOf(secret, frame),
 			...statements,
-			oneShotStatement(call.immediate, []),
+			...ending,
 			rollbackQuery
 		]
 		const answered = yield* flight(session, queries)
@@ -841,7 +850,7 @@ const calledRefusal = (
 		}
 		const context = witnessContext(entry, () => inputs.again().stated)
 		let refusal: ApplyError | undefined
-		for (let at = 0; at <= statements.length && refusal === undefined; at += 1) {
+		for (let at = 0; at < statements.length + ending.length && refusal === undefined; at += 1) {
 			const answer = answerAt(2 + at)
 			if (answer._tag === "refused") {
 				const classified =

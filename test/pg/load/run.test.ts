@@ -19,7 +19,7 @@ import * as NodePath from "@effect/platform-node/NodePath"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Clock, Effect, Fiber, FileSystem, Layer, Option } from "effect"
+import { Array as Arr, Clock, Effect, Fiber, FileSystem, Layer, Option, String as Str } from "effect"
 import { apply, LoadIngestDied, type LoadOutcome, LoadLost, openLoad } from "#adapter/load/run.ts"
 import { Db } from "#adapter/public/db.ts"
 import { loadFile, type ServedLoad } from "#compiler/plan/load.ts"
@@ -55,6 +55,7 @@ type Situation =
 	| "refused by its role's precheck"
 	| "refused by a key an earlier document holds"
 	| "refused by a sealed unit an earlier document of its apply founded"
+	| "refused by its write's deferred key before a stored derivation's law"
 	| "an apply terminated mid-write, then loaded again"
 	| "twice as many documents as the process's processors"
 	| "a child of the ingest killed mid-bind"
@@ -128,6 +129,17 @@ const cases: readonly [RunCase, ...Array<RunCase>] = [
 		situation: "refused by a sealed unit an earlier document of its apply founded",
 		documents: [edition(1, 0), edition(2, 0), edition(3, 0, "text extended", 2), edition(4, 0)],
 		refused: Option.some(2)
+	},
+	{
+		situation: "refused by its write's deferred key before a stored derivation's law",
+		documents: [
+			edition(1, 0, "edition", 1),
+			edition(1, 1, "edition", 1),
+			edition(2, 0, "edition", 1),
+			edition(2, 1, "edition", 1),
+			edition(2, 2, "unedited send", 1)
+		],
+		refused: Option.some(4)
 	},
 	{
 		situation: "refused by a law no document breaks alone",
@@ -205,6 +217,7 @@ export const aLoadStoresEveryDocumentBeforeItsLeastRefusedOneAndNoneFromIt = pro
 			"refused by its role's precheck",
 			"refused by a key an earlier document holds",
 			"refused by a sealed unit an earlier document of its apply founded",
+			"refused by its write's deferred key before a stored derivation's law",
 			"an apply terminated mid-write, then loaded again",
 			"twice as many documents as the process's processors",
 			"a child of the ingest killed mid-bind"
@@ -290,6 +303,17 @@ export const aLoadStoresEveryDocumentBeforeItsLeastRefusedOneAndNoneFromIt = pro
 											"a line added to a text an earlier document of the apply founded refused by the sealed Texts, as its own call, another transaction, meets it"
 										)
 									}
+									if (run.situation === "refused by its write's deferred key before a stored derivation's law") {
+										assert.deepEqual(
+											outcome.kind === "refused" &&
+												outcome.refusal._tag === "InvariantRejected" &&
+												"laws" in outcome.refusal.refused
+												? [...Arr.map(outcome.refusal.refused.laws, (l) => Str.startsWith("__sent_in_edition_")(l.id))]
+												: [],
+											[true],
+											"a send of an edition it does not state refused by its write's own deferred key (Sent in Edition), which its served call makes immediate before COMMIT fires Few_uses"
+										)
+									}
 									if (run.situation === "refused by a key an earlier document holds") {
 										assert.deepEqual(
 											outcome.kind === "refused" && outcome.refusal._tag === "InvariantRejected"
@@ -334,6 +358,12 @@ export const aLoadStoresEveryDocumentBeforeItsLeastRefusedOneAndNoneFromIt = pro
 				original: "): ReadonlyArray<ApplyStep<St, Gd, Sr, Rf, Ck>> => [\n\t{ kind: \"commit\" },\n\t{ kind: \"call\", document: refused }",
 				replacement: "): ReadonlyArray<ApplyStep<St, Gd, Sr, Rf, Ck>> => [\n\t{ kind: \"call\", document: refused }",
 				why: "A refused document's call inside its apply's transaction meets a sealed unit an earlier document of the apply founded as its own (the founder is the transaction's id), refuses nothing, and the load ends LoadDefect where the serial call refuses the line."
+			},
+			{
+				file: "packages/grizzle/src/adapter/load/run.ts",
+				original: "const ending: ReadonlyArray<WireQuery> = [...immediateQueries(frame.immediate), oneShotStatement(call.immediate, [])]",
+				replacement: "const ending: ReadonlyArray<WireQuery> = [oneShotStatement(call.immediate, [])]",
+				why: "A replayed call that skips its write's own SET CONSTRAINTS fires the whole deferred queue in queue order at ALL IMMEDIATE, a stored derivation's upkeep before its deferred key: the send is refused by Few_uses where its served call meets Sent in Edition."
 			}
 		]
 	}

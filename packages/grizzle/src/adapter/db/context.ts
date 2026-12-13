@@ -13,12 +13,11 @@ import type { Subscriptions } from "#adapter/live/subscriptions.ts"
 import {
 	type Frame,
 	type FrameClock,
-	nothingImmediate,
 	type Prologue,
-	preparedStatement,
 	readFrame,
 	type UnadvisedFrame,
-	unadvisedWrite
+	unadvisedWrite,
+	writeImmediate
 } from "#adapter/wire/batch.ts"
 import type { SessionPool } from "#adapter/wire/pool.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
@@ -118,11 +117,6 @@ export const dbChangeFrame = (
 	immediate: WriteImmediate,
 	clock: FrameClock
 ): UnadvisedFrame => ({
-	...unadvisedWrite(
-		ctx.prologue,
-		immediate.kind === "set"
-			? { kind: "set", statement: preparedStatement(immediate.text, []) }
-			: nothingImmediate
-	),
+	...unadvisedWrite(ctx.prologue, writeImmediate(immediate)),
 	clock
 })
