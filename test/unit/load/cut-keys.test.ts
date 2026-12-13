@@ -81,7 +81,7 @@ export const aCutKeyIsOneUnitKeyWhicheverStageHoldsIt = property.explore(caseGen
 			const read = (rows: StagedDocument, at: number, unit: string): ReadonlyArray<CutKey> => {
 				const encoded = encodedRows(rows)
 				return encoded.ok
-					? documentCutKeys(encoded.value, [{ unit, columns: [at, at + 1] }])
+					? documentCutKeys(encoded.value, [{ kind: "unit", unit, columns: [at, at + 1] }])
 					: assert.fail("the stand-in rows encode")
 			}
 			const front = read(rowsOf(drawn.front, false), 0, "Unit")

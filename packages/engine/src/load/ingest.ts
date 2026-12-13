@@ -52,7 +52,9 @@ declare const cutKeyBrand: unique symbol
 
 /**
  * One key of a mutable or upkeep unit a document writes, spelled canonically (`documentCutKeys`, its one minter): the unit's
- * name, a NUL, then each field of its key as its stage's binary COPY holds it, its length and its bytes in hex. A
+ * name, a NUL, then each field of its key as its stage's binary COPY holds it, its length and its bytes in hex; or a
+ * stored relation a load credits per document a document touches (load/compile.ts CutKeyRead `relation`): a SOH, then the
+ * relation's name, one key whatever rows the document writes, so two documents touching it share it. A
  * stage holds a unit key's field at its pg_catalog base whichever stage it is, so one key read from any stage of any
  * document is one CutKey, and two documents writing one key of a unit hold equal ones (the load's cut, which an apply's
  * documents after a refused one are skipped by where they write a key it wrote).
@@ -85,6 +87,10 @@ export const documentCutKeys = (rows: EncodedRows, reads: ReadonlyArray<CutKeyRe
 			offset += 4 + Math.max(length, 0)
 		}
 		for (const read of reads) {
+			if (read.kind === "relation") {
+				keys.add(cutKey(`\u0001${read.relation}`))
+				continue
+			}
 			let key = `${read.unit}\u0000`
 			for (const column of read.columns) {
 				const span = defined(spans[ordinalFields + column], "a cut key's stage column")
