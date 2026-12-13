@@ -2,7 +2,7 @@
  * A hand-written endpoints module, as Grizzle.Emit.Endpoints would emit it beside a generated `qti.schema.g.js`
  * (docs/generated-module.md, packages/edge/src/generated.ts), until the engine emits real ones: login `web`, role
  * `author` whose claims are a Clerk session's `sub`, a `user_` id, and two programs over a relation Item, its CRUD list
- * (a read) and insert (a write refused for Item's key), each an HTTP endpoint and a tool of MCP door `qti`, the list
+ * (a read) and insert (a write refused for Item's key), each an HTTP endpoint and a tool of MCP endpoint `qti`, the list
  * rendering an MCP Apps view. Its programs' statements are placeholders: the edge never reads them, and the model
  * runtime (edge.fixtures.ts) runs the programs by name.
  */
@@ -59,7 +59,7 @@ const isIdOf = (prefix: string, text: string): boolean => {
 	)
 }
 
-const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "author"> = {
+export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "author"> = {
 	tag: "Read",
 	name: "Item.list",
 	roles: ["author"],
@@ -68,7 +68,7 @@ const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "author"> = 
 	decode: () => []
 }
 
-const insertItem: R.Write<Item, { readonly inserted: Item }, "Item.key", "author"> = {
+export const insertItem: R.Write<Item, { readonly inserted: Item }, "Item.key", "author"> = {
 	tag: "Write",
 	name: "Item.insert",
 	roles: ["author"],
@@ -77,27 +77,13 @@ const insertItem: R.Write<Item, { readonly inserted: Item }, "Item.key", "author
 	refusals: []
 }
 
-/** A verified payload's member, the payload read as the edge hands it: a JSON object of grizzle-text/json. */
-const payloadMember = (payload: unknown, key: string): unknown => {
-	if (
-		typeof payload === "object" &&
-		payload !== null &&
-		"members" in payload &&
-		payload.members instanceof Map
-	) {
-		const value: unknown = payload.members.get(key)
-		return value
-	}
-	return undefined
-}
-
 /** The author's claims: a verified payload's `sub`, a `user_` id. */
 const author: R.Role<"author", AuthorClaims> = {
 	name: "author",
 	dbRole: "qti_author",
 	json: (claims) => writeJson(jsonObject([["sub", claims.sub]])),
 	claims: (payload) => {
-		const sub = payloadMember(payload, "sub")
+		const sub = payload.members.get("sub")
 		return typeof sub === "string" && isIdOf("user_", sub)
 			? encoded({ sub })
 			: refused(["sub"], "is no user_ id")

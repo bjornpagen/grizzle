@@ -3,14 +3,14 @@ import { Context, Effect, type Layer, Result } from "effect"
 import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as Http from "effect/http"
 import { requestJson } from "#edge/body.ts"
-import { type CallError, DoorRefused } from "#edge/errors.ts"
+import { type CallError, RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { type Answer, answerMcp, originAdmitted, refusalAnswer } from "#edge/mcp.ts"
-import { callEndpoint, type Served, served } from "#edge/serve.ts"
+import { callEndpoint, type Tables, tablesOf } from "#edge/serve.ts"
 import type { Sessions } from "#edge/sessions.ts"
 
 /**
- * What one request is served with: where its session comes from, the origins a browser may call a door from, and the
+ * What one request is mounted with: where its session comes from, the origins a browser may call an MCP endpoint from, and the
  * services its calls and its session source need (`S`: the runtime's QueryDb and the call's Deadline, Clerk's
  * cryptography), provided to the request alone.
  */
@@ -20,7 +20,7 @@ interface Serving<S> {
 	readonly provide: <A, E>(self: Effect.Effect<A, E, S>) => Effect.Effect<A, E | CallError>
 }
 
-/** A Web request handler over an endpoints module: a request and how it is served, to its response. */
+/** A Web request handler over an endpoints module: a request and how it is mounted, to its response. */
 type Handler<S> = (request: Request, serving: Serving<S>) => Promise<Response>
 
 const toResponse = (answer: Answer): HttpServerResponse.HttpServerResponse =>
@@ -32,27 +32,27 @@ const toResponse = (answer: Answer): HttpServerResponse.HttpServerResponse =>
 			})
 		: HttpServerResponse.empty({ status: answer.status, headers: answer.headers })
 
-const refused = (kind: DoorRefused["kind"], detail: string): Effect.Effect<Answer> =>
-	new DoorRefused({ kind, detail }).pipe(refusalAnswer, Effect.succeed)
+const refused = (kind: RequestRefused["kind"], detail: string): Effect.Effect<Answer> =>
+	new RequestRefused({ kind, detail }).pipe(refusalAnswer, Effect.succeed)
 
-/** Where a routed request goes: an endpoint's call or a door's exchange, or its refusal before any service is built. */
+/** Where a routed request goes: an endpoint's call or an MCP endpoint's exchange, or its refusal before any service is built. */
 type Routed<S> =
 	| { readonly tag: "refused"; readonly answer: Effect.Effect<Answer> }
 	| {
-			readonly tag: "served"
-			readonly answer: (payload: JsonObject) => Effect.Effect<Answer, DoorRefused | CallError, S>
+			readonly tag: "mounted"
+			readonly answer: (payload: JsonObject) => Effect.Effect<Answer, RequestRefused | CallError, S>
 	  }
 
 /**
  * A request's route, in this order, each refusal before anything after it runs and before any service is built: its
- * path (an endpoint's or a door's, else `route`); its method (POST, else `method`); a door's Origin (an authorized
+ * path (an endpoint's or an MCP endpoint's, else `route`); its method (POST, else `method`); an MCP endpoint's Origin (an authorized
  * party's or none, else `origin`).
  */
-const route = <S>(tables: Served<S>, serving: Serving<S>, request: Request): Routed<S> => {
+const route = <S>(tables: Tables<S>, serving: Serving<S>, request: Request): Routed<S> => {
 	const path = new URL(request.url).pathname
 	const endpoint = tables.endpoints.get(path)
-	const door = tables.doors.get(path)
-	if (endpoint === undefined && door === undefined) {
+	const mcp = tables.mcpEndpoints.get(path)
+	if (endpoint === undefined && mcp === undefined) {
 		return { tag: "refused", answer: refused("route", `no endpoint is at ${path}`) }
 	}
 	if (request.method !== "POST") {
@@ -60,7 +60,7 @@ const route = <S>(tables: Served<S>, serving: Serving<S>, request: Request): Rou
 	}
 	if (endpoint !== undefined) {
 		return {
-			tag: "served",
+			tag: "mounted",
 			answer: (payload) =>
 				callEndpoint(endpoint, payload, requestJson(request, endpoint.endpoint.maxInputBytes)).pipe(
 					Effect.map((output): Answer => ({
@@ -71,22 +71,22 @@ const route = <S>(tables: Served<S>, serving: Serving<S>, request: Request): Rou
 				)
 		}
 	}
-	if (door !== undefined && originAdmitted(request, serving.authorizedParties)) {
-		return { tag: "served", answer: (payload) => answerMcp(door, payload, request) }
+	if (mcp !== undefined && originAdmitted(request, serving.authorizedParties)) {
+		return { tag: "mounted", answer: (payload) => answerMcp(mcp, payload, request) }
 	}
 	return { tag: "refused", answer: refused("origin", "the Origin is no authorized party") }
 }
 
 /**
- * The Web handler serving an endpoints module: every HTTP endpoint and MCP door the module lists, and nothing else
- * (docs/edge.md). The module's tables are built here, once, and a module that is no engine's output (serve.ts served)
+ * The Web handler serving an endpoints module: every HTTP endpoint and MCP endpoint the module lists, and nothing else
+ * (docs/edge.md). The module's tables are built here, once, and a module that is no engine's output (serve.ts mounted)
  * throws, so a host over it never starts. A request is routed first (route), refused there before any service is
- * built; a routed one is served with its services (Serving.provide): its session verified before any byte of its body
+ * built; a routed one is mounted with its services (Serving.provide): its session verified before any byte of its body
  * is read, then its call or exchange.
  */
 export const handlerOf = <S>(module: Endpoints<S>): Handler<S> => {
 	const tables = Result.getOrThrowWith(
-		served(module),
+		tablesOf(module),
 		(fault) => new Error(`grizzle-edge: the endpoints module is not the engine's: ${fault}`)
 	)
 	const appFor = (serving: Serving<S>) =>

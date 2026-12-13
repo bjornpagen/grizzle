@@ -259,6 +259,8 @@ const bTree = "a B-tree, git's tree or a checkout's working tree, never a hierar
 const typeRecords = "TypeScript's records, a type's members, never a materialized nested result"
 const moduleLevel =
 	"English's module-level, a declaration's place in its module, never a schema layer"
+const boundTag =
+	"the @unit and @scope tags of a bound's JSDoc (the indefensible-numbers skill), never a lock group or a policy"
 const provenance =
 	"a bound's measured provenance, which names the v1 test files it was measured on (test/pg/laws)"
 
@@ -272,7 +274,6 @@ const effectRace = "Effect's raceFirst combinator, never a first-writer-wins key
 
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
-	{ file: "packages/text/src/json.ts", phrase: "step", why: stepWord },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "roster", why: testingWords },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "unit", why: unitWord },
@@ -357,6 +358,12 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "packages/oracle/src/workload/run.ts", phrase: "unit", why: boundTags },
 	{ file: "packages/pg/bin/grizzle-pg.sh", phrase: "tree", why: gitTree },
 	{ file: "packages/pg/src/foreign-postmasters.ts", phrase: "tree", why: gitTree },
+	{ file: "packages/edge/src/clerk.ts", phrase: "scope", why: boundTag },
+	{ file: "packages/edge/src/clerk.ts", phrase: "unit", why: boundTag },
+	{ file: "packages/edge/src/mount.ts", phrase: "scope", why: scopeWord },
+	{ file: "packages/edge/src/node.ts", phrase: "scope", why: scopeWord },
+	{ file: "packages/edge/src/oracle.ts", phrase: "scope", why: scopeWord },
+	{ file: "packages/edge/test/edge.fixtures.ts", phrase: "scope", why: scopeWord },
 	{ file: "packages/pg/src/pin.ts", phrase: "tree", why: gitTree },
 	{ file: "packages/pg/src/postmasters.ts", phrase: "records", why: recordsWord },
 	{ file: "packages/pg/src/postmasters.ts", phrase: "tree", why: gitTree },

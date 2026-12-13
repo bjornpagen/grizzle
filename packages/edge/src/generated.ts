@@ -6,7 +6,7 @@ import type { CallError } from "#edge/errors.ts"
 /**
  * What the edge serves of a generated module (`<m>.schema.g.js`): its `endpoints` export, which the engine's
  * Grizzle.Emit.Endpoints emits only with each endpoint's access proofs (ReadsWithin, WritesWithin, ErrorChannelWithin):
- * the login every endpoint is served under, its HTTP endpoints and its MCP doors. The edge serves exactly what it
+ * the login every endpoint is mounted under, its HTTP endpoints and its MCP endpoints. The edge serves exactly what it
  * lists, reads it as data and holds no compiler logic. `S` is what an endpoint's call needs: the runtime's
  * `QueryDb | Deadline` in a generated module, a model's in a test.
  *
@@ -16,7 +16,7 @@ import type { CallError } from "#edge/errors.ts"
 export interface Endpoints<S> {
 	readonly login: R.Login<string, unknown>
 	readonly http: ReadonlyArray<HttpEndpoint<S>>
-	readonly mcp: ReadonlyArray<McpDoor>
+	readonly mcp: ReadonlyArray<McpEndpoint>
 }
 
 /**
@@ -52,13 +52,13 @@ export interface EndpointCall<S> {
 }
 
 /**
- * An MCP door: its name (its endpoint is `/mcp/<name>`), its description, what its MCP Apps views may call (`reads`:
+ * An MCP endpoint: its name (its endpoint is `/mcp/<name>`), its description, what its MCP Apps views may call (`reads`:
  * only tools whose programs read, which the engine's Check.Access proves and the edge refuses otherwise at mount;
  * `readsAndWrites`: any of its tools), the most bytes one JSON-RPC request to it may hold (its tools' largest input
  * bound and the envelope's, which the engine sums), its tools and the MCP Apps views its tools render with. A tool is
  * an HTTP endpoint of the module, called as its role.
  */
-export interface McpDoor {
+export interface McpEndpoint {
 	readonly name: string
 	readonly description: string
 	readonly appAccess: "reads" | "readsAndWrites"

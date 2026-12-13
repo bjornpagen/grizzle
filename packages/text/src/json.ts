@@ -70,17 +70,17 @@ const isIntegerText = (text: string): boolean => {
 	return true
 }
 
-const isHexUnit = (c: number): boolean =>
+const isHexDigit = (c: number): boolean =>
 	isDigit(c) || (c >= 0x41 && c <= 0x46) || (c >= 0x61 && c <= 0x66)
 
 const isHex = (text: string): boolean =>
 	text.length === 4 &&
-	isHexUnit(text.charCodeAt(0)) &&
-	isHexUnit(text.charCodeAt(1)) &&
-	isHexUnit(text.charCodeAt(2)) &&
-	isHexUnit(text.charCodeAt(3))
+	isHexDigit(text.charCodeAt(0)) &&
+	isHexDigit(text.charCodeAt(1)) &&
+	isHexDigit(text.charCodeAt(2)) &&
+	isHexDigit(text.charCodeAt(3))
 
-/** Why a text is no JSON: where, in UTF-16 code units, and what was met. */
+/** Why a text is no JSON: where, in UTF-16 positions, and what was met. */
 export interface JsonFault {
 	readonly at: number
 	readonly fault: string
@@ -91,11 +91,11 @@ export type JsonRead =
 	| { readonly tag: "Read"; readonly value: Json }
 	| { readonly tag: "Refused"; readonly fault: JsonFault }
 
-type Step<A> =
+type Parse<A> =
 	| { readonly tag: "Read"; readonly value: A }
 	| { readonly tag: "Refused"; readonly fault: JsonFault }
 
-const read = <A>(value: A): Step<A> => ({ tag: "Read", value })
+const read = <A>(value: A): Parse<A> => ({ tag: "Read", value })
 
 type Frame =
 	| { readonly kind: "array"; readonly items: Array<Json> }
@@ -122,7 +122,7 @@ export const readJson = (text: string): JsonRead => {
 			at += 1
 		}
 	}
-	const readString = (): Step<string> => {
+	const readString = (): Parse<string> => {
 		at += 1
 		let out = ""
 		let start = at
@@ -169,7 +169,7 @@ export const readJson = (text: string): JsonRead => {
 		}
 		return fail("a string is not closed")
 	}
-	const readNumber = (): Step<JsonNumber> => {
+	const readNumber = (): Parse<JsonNumber> => {
 		const start = at
 		if (text.charCodeAt(at) === 0x2d) {
 			at += 1
@@ -206,7 +206,7 @@ export const readJson = (text: string): JsonRead => {
 		}
 		return read(jsonNumber(text.slice(start, at)))
 	}
-	const literal = (word: string, value: Json): Step<Json> => {
+	const literal = (word: string, value: Json): Parse<Json> => {
 		if (text.startsWith(word, at)) {
 			at += word.length
 			return read(value)
@@ -215,7 +215,7 @@ export const readJson = (text: string): JsonRead => {
 	}
 	/** A finished value, given to the frame that holds it: true when no frame does, so it is the whole text's value. */
 	let done: Json | undefined
-	const give = (value: Json): Step<boolean> => {
+	const give = (value: Json): Parse<boolean> => {
 		const top = stack.at(-1)
 		if (top === undefined) {
 			return read(true)
@@ -326,7 +326,7 @@ export const readJson = (text: string): JsonRead => {
 			stack.push({ kind: "object", members: new Map(), key: key.value })
 			continue
 		}
-		const scalar: Step<Json> =
+		const scalar: Parse<Json> =
 			c === '"'
 				? readString()
 				: c === "t"
@@ -400,7 +400,7 @@ export const writeJson = (value: Json): string => {
 	return parts.join("")
 }
 
-/** A string's JSON text: `"`, `\`, and every code unit below U+0020 escaped, every other code unit as it is. */
+/** A string's JSON text: `"`, `\`, and every UTF-16 code point below U+0020 escaped, every other code unit as it is. */
 const quote = (text: string): string => {
 	let out = '"'
 	for (let i = 0; i < text.length; i += 1) {

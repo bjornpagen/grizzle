@@ -1,7 +1,7 @@
 {
 	"name": "@bjornpagen/grizzle-edge",
 	"private": true,
-	"description": "grizzle on Cloudflare Workers: mount(generated, { clerk, hyperdrive }) serves every endpoint a generated module declares (its programs over HTTP and its MCP doors), each caller a verified Clerk session whose typed claims are the program's claims parameters, each call run by grizzle's runtime over node-postgres through Hyperdrive",
+	"description": "grizzle's HTTP server: mount(endpoints, { clerk, mcpSettings, kind, host }) serves on Cloudflare Workers, Node or Vercel every HTTP and MCP endpoint a generated module lists, each caller a verified Clerk session whose typed claims are its role's, each call run by grizzle's runtime over node-postgres",
 	"license": "0BSD",
 	"author": "Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>",
 	"type": "module",

@@ -1,42 +1,39 @@
 import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Effect, Result, String as Str } from "effect"
-import { type CallError, DoorRefused } from "#edge/errors.ts"
-import type { Endpoints, HttpEndpoint, McpDoor, McpTool, McpView } from "#edge/generated.ts"
+import { type CallError, RequestRefused } from "#edge/errors.ts"
+import type { Endpoints, HttpEndpoint, McpEndpoint, McpTool, McpView } from "#edge/generated.ts"
 
-/** An HTTP endpoint as served. */
-interface ServedEndpoint<S> {
+/** An HTTP endpoint as mounted. */
+interface Route<S> {
 	readonly endpoint: HttpEndpoint<S>
 }
 
-/** An MCP door as served: the door, its tools by name, each with the endpoint it calls, and its views by URI. */
-export interface ServedDoor<S> {
-	readonly door: McpDoor
-	readonly tools: ReadonlyMap<
-		string,
-		{ readonly tool: McpTool; readonly served: ServedEndpoint<S> }
-	>
+/** An MCP endpoint as mounted: the mcp, its tools by name, each with the endpoint it calls, and its views by URI. */
+export interface McpRoute<S> {
+	readonly mcp: McpEndpoint
+	readonly tools: ReadonlyMap<string, { readonly tool: McpTool; readonly route: Route<S> }>
 	readonly views: ReadonlyMap<string, McpView>
 }
 
-/** An endpoints module as served: its login, its endpoints by path and its doors by path (`/mcp/<name>`). */
-export interface Served<S> {
+/** An endpoints module as mounted: its login, its endpoints by path and its MCP endpoints by path (`/mcp/<name>`). */
+export interface Tables<S> {
 	readonly login: Endpoints<S>["login"]
-	readonly endpoints: ReadonlyMap<string, ServedEndpoint<S>>
-	readonly doors: ReadonlyMap<string, ServedDoor<S>>
+	readonly endpoints: ReadonlyMap<string, Route<S>>
+	readonly mcpEndpoints: ReadonlyMap<string, McpRoute<S>>
 }
 
-/** A door's path: `/mcp/<name>`. */
-const doorPath = (door: McpDoor): string => `/mcp/${door.name}`
+/** An MCP endpoint's path: `/mcp/<name>`. */
+const mcpPath = (mcp: McpEndpoint): string => `/mcp/${mcp.name}`
 
 /**
  * An endpoints module's tables, or the first fact that makes it no module the engine emits, which `mount` throws when
  * the Worker's module is evaluated, so a Worker over a broken module never deploys: an endpoint whose program its
- * role may not run, two endpoints or doors at one path, a tool naming no endpoint,
- * two tools of one name, a tool its door's apps may call (a plain tool, or one whose view's visibility holds `app`)
- * whose program writes, where the door lets its apps only read, a view outside `ui://`, two views of one URI, or a tool rendering a view its door lacks.
+ * role may not run, two endpoints or MCP endpoints at one path, a tool naming no endpoint,
+ * two tools of one name, a tool its MCP endpoint's apps may call (a plain tool, or one whose view's visibility holds `app`)
+ * whose program writes, where the MCP endpoint lets its apps only read, a view outside `ui://`, two views of one URI, or a tool rendering a view its MCP endpoint lacks.
  */
-export const served = <S>(module: Endpoints<S>): Result.Result<Served<S>, string> => {
-	const endpoints = new Map<string, ServedEndpoint<S>>()
+export const tablesOf = <S>(module: Endpoints<S>): Result.Result<Tables<S>, string> => {
+	const endpoints = new Map<string, Route<S>>()
 	for (const endpoint of module.http) {
 		if (!Arr.contains(endpoint.program.roles, endpoint.role)) {
 			return Result.fail(
@@ -48,52 +45,52 @@ export const served = <S>(module: Endpoints<S>): Result.Result<Served<S>, string
 		}
 		endpoints.set(endpoint.path, { endpoint })
 	}
-	const doors = new Map<string, ServedDoor<S>>()
-	for (const door of module.mcp) {
-		const path = doorPath(door)
-		if (endpoints.has(path) || doors.has(path)) {
-			return Result.fail(`two endpoints or doors are at ${path}`)
+	const mcpEndpoints = new Map<string, McpRoute<S>>()
+	for (const mcp of module.mcp) {
+		const path = mcpPath(mcp)
+		if (endpoints.has(path) || mcpEndpoints.has(path)) {
+			return Result.fail(`two endpoints or MCP endpoints are at ${path}`)
 		}
 		const views = new Map<string, McpView>()
-		for (const view of door.views) {
+		for (const view of mcp.views) {
 			if (!Str.startsWith("ui://")(view.uri)) {
-				return Result.fail(`door ${door.name}'s view ${view.uri} is not a ui:// resource`)
+				return Result.fail(`MCP endpoint ${mcp.name}'s view ${view.uri} is not a ui:// resource`)
 			}
 			if (views.has(view.uri)) {
-				return Result.fail(`door ${door.name} holds two views at ${view.uri}`)
+				return Result.fail(`MCP endpoint ${mcp.name} holds two views at ${view.uri}`)
 			}
 			views.set(view.uri, view)
 		}
-		const tools = new Map<string, { readonly tool: McpTool; readonly served: ServedEndpoint<S> }>()
-		for (const tool of door.tools) {
+		const tools = new Map<string, { readonly tool: McpTool; readonly route: Route<S> }>()
+		for (const tool of mcp.tools) {
 			const endpoint = endpoints.get(tool.endpoint)
 			if (endpoint === undefined) {
 				return Result.fail(
-					`door ${door.name}'s tool ${tool.name} calls ${tool.endpoint}, which is no endpoint`
+					`MCP endpoint ${mcp.name}'s tool ${tool.name} calls ${tool.endpoint}, which is no endpoint`
 				)
 			}
 			if (tools.has(tool.name)) {
-				return Result.fail(`door ${door.name} holds two tools named ${tool.name}`)
+				return Result.fail(`MCP endpoint ${mcp.name} holds two tools named ${tool.name}`)
 			}
 			if (
-				door.appAccess === "reads" &&
+				mcp.appAccess === "reads" &&
 				endpoint.endpoint.program.tag === "Write" &&
 				(tool.ui.kind === "plain" || Arr.contains(tool.ui.visibility, "app"))
 			) {
 				return Result.fail(
-					`door ${door.name} lets its apps only read, and its tool ${tool.name} writes`
+					`MCP endpoint ${mcp.name} lets its apps only read, and its tool ${tool.name} writes`
 				)
 			}
 			if (tool.ui.kind === "view" && !views.has(tool.ui.resourceUri)) {
 				return Result.fail(
-					`door ${door.name}'s tool ${tool.name} renders ${tool.ui.resourceUri}, which it holds no view of`
+					`MCP endpoint ${mcp.name}'s tool ${tool.name} renders ${tool.ui.resourceUri}, which it holds no view of`
 				)
 			}
-			tools.set(tool.name, { tool, served: endpoint })
+			tools.set(tool.name, { tool, route: endpoint })
 		}
-		doors.set(path, { door, tools, views })
+		mcpEndpoints.set(path, { mcp: mcp, tools, views })
 	}
-	return Result.succeed({ login: module.login, endpoints, doors })
+	return Result.succeed({ login: module.login, endpoints, mcpEndpoints })
 }
 
 /**
@@ -103,14 +100,14 @@ export const served = <S>(module: Endpoints<S>): Result.Result<Served<S>, string
  * the member's path, the program run, its output encoded).
  */
 export const callEndpoint = <S>(
-	target: ServedEndpoint<S>,
+	target: Route<S>,
 	payload: JsonObject,
-	json: Effect.Effect<Json, DoorRefused>
-): Effect.Effect<Json, DoorRefused | CallError, S> =>
+	json: Effect.Effect<Json, RequestRefused>
+): Effect.Effect<Json, RequestRefused | CallError, S> =>
 	Effect.gen(function* () {
 		const call = target.endpoint.authorize(payload)
 		if (call.tag === "InputRefused") {
-			return yield* new DoorRefused({
+			return yield* new RequestRefused({
 				kind: "forbidden",
 				detail: `the session's claims are not role ${target.endpoint.role}'s: ${Arr.join(call.fault.path, ".")} ${call.fault.fault}`
 			})

@@ -1,7 +1,7 @@
 # The edge: grizzle on Cloudflare Workers
 
 `@bjornpagen/grizzle-edge` (`packages/edge`) serves a generated module's endpoints from a Worker: every HTTP endpoint
-and MCP door the engine emitted (Grizzle.Emit.Endpoints, each only with its access proofs), each caller a verified
+and MCP endpoint the engine emitted (Grizzle.Emit.Endpoints, each only with its access proofs), each caller a verified
 Clerk session whose typed claims become the program's claims parameters, each call run by grizzle's runtime
 (`packages/run`, docs/generated-module.md) over node-postgres through Hyperdrive. The edge holds no compiler logic and
 serves nothing the module does not list.
@@ -20,14 +20,14 @@ export default mount(endpoints, {
     authorizedParties: ["https://app.example.com"],
     tokenLifetimeSeconds: 60,
   },
-  hyperdrive: (env: Env) => env.HYPERDRIVE,
-  deployment: (env: Env) => env.CF_VERSION_METADATA.id,
+  kind: "workers",
+  host: { hyperdrive: (env: Env) => env.HYPERDRIVE, deployment: (env: Env) => env.CF_VERSION_METADATA.id },
 })
 ```
 
 `jwtKey`, `hyperdrive` and `deployment` read the Worker's bindings off its `env` per request, typed against its
 `Env`. `tokenLifetimeSeconds` is the instance's "Token lifetime" setting (60 by default); `deployment` is the version
-metadata binding's id, which the runtime's binding lease records. Every call runs within the login's SLA
+metadata binding's id, which the runtime's binding lease stores. Every call runs within the login's SLA
 (`R.Deadline`), its database service `R.CloudflareDb`: the isolate's part made on its first request, the request's
 part (a `pg.Client` over Hyperdrive, released with the request, background work by `ctx.waitUntil`) for the request
 alone. A load (COPY) or a watch is no endpoint's on Workers: an endpoints module for a Worker needs `QueryDb | Deadline`
@@ -46,6 +46,26 @@ alone.
 `wrangler secret put CLERK_JWT_KEY` holds the instance's PEM public key (Clerk Dashboard, API keys, "JWKS Public
 Key"); while Clerk rotates, put both keys' PEM blocks in it, one after the other.
 
+### Hosts
+
+One `mount`, three hosts, the same module and Clerk configuration; `kind` picks the host and what `mount` answers:
+
+| `kind` | `host` | Answers | Database service |
+|---|---|---|---|
+| `workers` | `hyperdrive(env)`, `deployment(env)` | `{ fetch(request, env, ctx) }`, the Worker's export | `R.CloudflareDb`: a `pg.Client` per request over Hyperdrive |
+| `node` | `env`, `connection` (pg's config), `deploymentId` | `{ fetch(request), listen(port), dispose() }` | `R.NodeDb`: the process's `pg.Pool`s, built once |
+| `vercel` | `env`, `connection`, `deploymentId`, `attachDatabasePool`, `waitUntil` (from `@vercel/functions`) | `{ fetch(request), dispose() }`; export `fetch` as the route's `POST` | `R.VercelDb`: the same pools, each attached as it is made |
+
+On a long-lived host the pools are the process's, never a request's; every call runs within the login's SLA.
+
+```ts
+// app/api/[...grizzle]/route.ts (Vercel)
+import { attachDatabasePool, waitUntil } from "@vercel/functions"
+const mounted = mount(endpoints, { clerk, kind: "vercel",
+  host: { env: process.env, connection: { connectionString: process.env.DATABASE_URL }, deploymentId: process.env.VERCEL_DEPLOYMENT_ID, attachDatabasePool, waitUntil } })
+export const POST = mounted.fetch
+```
+
 ### Hyperdrive
 
 - **Caching disabled, always.** Hyperdrive caches read results for `max_age` (60 s by default) and does not invalidate
@@ -55,7 +75,7 @@ Key"); while Clerk rotates, put both keys' PEM blocks in it, one after the other
   configuration caches, or connects as another role than the module's login, reading the configuration from the
   Cloudflare API [cf-api]; the runtime's Cloudflare layer adds its canary once per isolate (docs/generated-module.md 7).
 - **Transaction-mode pooling.** Hyperdrive pools in transaction mode, resets session state between transactions,
-  supports node-postgres's named prepared statements and transaction-level advisory locks, and no session-level ones
+  supports node-postgres's named prepared statements and transaction advisory locks, and none held across a session
   [hd-pool]. grizzle's programs need nothing else: a write is one function call, a read one statement or one READ ONLY
   transaction.
 - **A client per request.** A Worker may not use an I/O object of one request in another [hd-trouble]; Cloudflare's
@@ -99,9 +119,9 @@ printed by the engine, so the edge calls nothing at an unknown type. `authorize(
 from the verified session (refused: 403) and returns the call, its principal fixed (`R.principal`); the call's `run`
 decodes the body's JSON into the program's input (refused: `InputRefused` with the member's path), runs it (`R.read`,
 `R.page`, `R.write`) and encodes its output. A module the engine never emits is refused when the Worker's module is
-evaluated, so it never deploys: an endpoint whose program its role may not run, two endpoints or doors at one path, a
+evaluated, so it never deploys: an endpoint whose program its role may not run, two endpoints or MCP endpoints at one path, a
 tool naming no endpoint, two tools of one name, a view outside `ui://` or two at one URI, a tool rendering a view its
-door lacks, and a door whose apps may only read (`appAccess: "reads"`) with an app-callable tool whose program writes.
+MCP endpoint lacks, and an MCP endpoint whose apps may only read (`appAccess: "reads"`) with an app-callable tool whose program writes.
 
 ## Answers
 
@@ -110,16 +130,16 @@ A refusal or error carries `{ _tag, ... }`:
 
 | Status | `_tag` (and `kind`) | When |
 |---|---|---|
-| 404 | `DoorRefused` `route` | no endpoint or door at the path |
-| 405 | `DoorRefused` `method` | a method other than POST (`Allow: POST`) |
-| 401 | `DoorRefused` `unauthenticated` | no bearer token, or one Clerk did not sign for this application (`WWW-Authenticate: Bearer`) |
-| 401 | `DoorRefused` `tokenExpired` | `exp` passed or `nbf` not come; a fresh token may pass (`WWW-Authenticate: Bearer error="invalid_token"`) |
-| 403 | `DoorRefused` `forbidden` | the session's claims are not the endpoint's role's |
-| 403 | `DoorRefused` `origin` | an MCP request from an Origin that is no authorized party |
-| 413 | `DoorRefused` `inputTooLarge` | the body passes the endpoint's `maxInputBytes`; reading stops there |
-| 400 | `DoorRefused` `input` | the body is not UTF-8, no JSON text, or holds a key twice in an object |
+| 404 | `RequestRefused` `route` | no endpoint or MCP endpoint at the path |
+| 405 | `RequestRefused` `method` | a method other than POST (`Allow: POST`) |
+| 401 | `RequestRefused` `unauthenticated` | no bearer token, or one Clerk did not sign for this application (`WWW-Authenticate: Bearer`) |
+| 401 | `RequestRefused` `tokenExpired` | `exp` passed or `nbf` not come; a fresh token may pass (`WWW-Authenticate: Bearer error="invalid_token"`) |
+| 403 | `RequestRefused` `forbidden` | the session's claims are not the endpoint's role's |
+| 403 | `RequestRefused` `origin` | an MCP request from an Origin that is no authorized party |
+| 413 | `RequestRefused` `inputTooLarge` | the body passes the endpoint's `maxInputBytes`; reading stops there |
+| 400 | `RequestRefused` `input` | the body is not UTF-8, no JSON text, or holds a key twice in an object |
 | 400 | `InputRefused` | the endpoint's decoder or the program's encoder refused the input, with the member's path |
-| 409 | `Refused` | the write's constraint refused it, with its witness |
+| 409 | `Refused` | the write's constraint refused it, with its counterexample |
 | 503 | `Stale` | the installation does not serve this binding |
 | 503 | `Unavailable` | nothing committed; a retry is safe |
 | 500 | `CommitUnknown` | a write was sent and no answer came; never retry blindly |
@@ -129,9 +149,9 @@ verified, and only up to its bound.
 
 ## MCP
 
-A door is `POST /mcp/<name>`, Streamable HTTP without sessions, answering JSON (no SSE stream: no tool of grizzle's
+An MCP endpoint is `POST /mcp/<name>`, Streamable HTTP without sessions, answering JSON (no SSE stream: no tool of grizzle's
 streams progress). It speaks MCP 2026-07-28 statelessly and, for plain tool calls, the 2025-11-25 and 2025-06-18 revisions after
-`initialize`, since some Claude connections still open with it; the revision is one exhaustive variant in the handler
+`initialize`, since some Claude connections still open with it; the revision is one exhaustive sum type in the handler
 [mcp-versioning]:
 
 - the bearer token is verified before the body is read; an Origin header must be an authorized party
@@ -176,6 +196,6 @@ streams progress). It speaks MCP 2026-07-28 statelessly and, for plain tool call
 MCP workloads), never a production host: `serveOracle(endpoints, services, port)` serves the same handler on Node
 (`@effect/platform-node`) at 127.0.0.1, port 0 for a free one, and answers `{ http, mcp }` (`<origin>` and
 `<origin>/mcp`), which `grizzle serve <config> --port 0` prints as `listening <http> <mcp>`. Its session source is the
-request's `x-oracle-claims` header, one JSON object read strictly, in place of a Clerk token. `mount` takes Clerk's
+request's `x-oracle-claims` header, one JSON object read strictly, instead of a Clerk token. `mount` takes Clerk's
 sessions alone and no production module imports the oracle entry; a production host answers a request bearing that
 header and no Clerk token 401 (packages/edge/test/edge.test.ts).

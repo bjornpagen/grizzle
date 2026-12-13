@@ -1,6 +1,6 @@
 import { isObject, type JsonObject, readJson } from "@bjornpagen/grizzle-text/json"
 import { Effect, type Scope } from "effect"
-import { DoorRefused } from "#edge/errors.ts"
+import { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf } from "#edge/host.ts"
 import type { Kept } from "#edge/kept.ts"
@@ -24,7 +24,7 @@ const oracleSessions: Sessions<never> = {
 		return read?.tag === "Read" && isObject(read.value)
 			? Effect.succeed<JsonObject>(read.value)
 			: Effect.fail(
-					new DoorRefused({
+					new RequestRefused({
 						kind: "unauthenticated",
 						detail: `no ${oracleClaimsHeader} JSON object`
 					})
@@ -33,8 +33,8 @@ const oracleSessions: Sessions<never> = {
 }
 
 /**
- * Serves an endpoints module on 127.0.0.1 at `port` (0: a free one) for the oracle, its calls served with `services`
- * (the runtime's NodeDb over the oracle's cluster), until the scope closes: the HTTP origin and the MCP doors' base
+ * Serves an endpoints module on 127.0.0.1 at `port` (0: a free one) for the oracle, its calls mounted with `services`
+ * (the runtime's NodeDb over the oracle's cluster), until the scope closes: the HTTP origin and the MCP endpoints' base
  * (`<origin>/mcp`), which `grizzle serve` prints as `listening <http> <mcp>`.
  */
 export const serveOracle = <S>(

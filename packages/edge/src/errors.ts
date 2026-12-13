@@ -23,9 +23,9 @@ export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
 /**
  * Why the edge refused a request before any program ran:
  *
- * - `route`: no endpoint or door of the module is at the request line (404).
- * - `method`: a door's path, asked with another method than POST (405).
- * - `origin`: a browser's Origin that is none of the authorized parties, at an MCP door (403; MCP 2026-07-28
+ * - `route`: no endpoint or MCP endpoint of the module is at the request line (404).
+ * - `method`: an MCP endpoint's path, asked with another method than POST (405).
+ * - `origin`: a browser's Origin that is none of the authorized parties, at an MCP endpoint (403; MCP 2026-07-28
  *   transports, "Servers MUST validate the Origin header").
  * - `unauthenticated`: no `Authorization: Bearer` token, or one Clerk did not sign for this application: a bad
  *   signature, another algorithm, an authorized party not configured, a session still pending (401).
@@ -34,7 +34,7 @@ export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
  * - `inputTooLarge`: the body holds more bytes than the endpoint's input may (413).
  * - `input`: the body is no UTF-8 JSON text, or not the program's input (400).
  */
-export type DoorKind =
+export type RefusalKind =
 	| "route"
 	| "method"
 	| "origin"
@@ -44,9 +44,9 @@ export type DoorKind =
 	| "inputTooLarge"
 	| "input"
 
-/** A refusal at the door: its kind and its words. */
-export class DoorRefused extends Data.TaggedError("DoorRefused")<{
-	readonly kind: DoorKind
+/** A refusal at the MCP endpoint: its kind and its words. */
+export class RequestRefused extends Data.TaggedError("RequestRefused")<{
+	readonly kind: RefusalKind
 	readonly detail: string
 }> {
 	override get message(): string {
@@ -54,8 +54,8 @@ export class DoorRefused extends Data.TaggedError("DoorRefused")<{
 	}
 }
 
-/** The status each refusal at the door is answered with (DoorKind). */
-export const doorStatus: { readonly [K in DoorKind]: number } = {
+/** The status each refusal at the MCP endpoint is answered with (RefusalKind). */
+export const refusalStatus: { readonly [K in RefusalKind]: number } = {
 	route: 404,
 	method: 405,
 	origin: 403,
@@ -67,12 +67,12 @@ export const doorStatus: { readonly [K in DoorKind]: number } = {
 }
 
 /**
- * The JSON body of a refusal or an error: its tag (the runtime's, or `DoorRefused` with its kind) and its members,
+ * The JSON body of a refusal or an error: its tag (the runtime's, or `RequestRefused` with its kind) and its members,
  * every one present; the caller tells arms apart by `_tag`.
  */
-export const errorJson = (error: DoorRefused | CallError): Json => {
+export const errorJson = (error: RequestRefused | CallError): Json => {
 	switch (error._tag) {
-		case "DoorRefused":
+		case "RequestRefused":
 			return jsonObject([
 				["_tag", error._tag],
 				["kind", error.kind],
@@ -98,21 +98,21 @@ export const errorJson = (error: DoorRefused | CallError): Json => {
 			return jsonObject([
 				["_tag", error._tag],
 				["retry", error.retry],
-				["stage", error.phase],
+				["phase", error.phase],
 				["detail", error.detail]
 			])
 		case "CommitUnknown":
 			return jsonObject([
 				["_tag", error._tag],
 				["retry", error.retry],
-				["stage", error.phase]
+				["phase", error.phase]
 			])
 		case "Refused":
 			return jsonObject([
 				["_tag", error._tag],
 				["constraint", error.constraint],
 				[
-					"witness",
+					"violating",
 					error.violating.tag === "Confirmed"
 						? jsonObject([
 								["tag", error.violating.tag],
@@ -125,5 +125,5 @@ export const errorJson = (error: DoorRefused | CallError): Json => {
 }
 
 /** The status of a refusal or an error. */
-export const statusOf = (error: DoorRefused | CallError): number =>
-	error._tag === "DoorRefused" ? doorStatus[error.kind] : callStatus[error._tag]
+export const statusOf = (error: RequestRefused | CallError): number =>
+	error._tag === "RequestRefused" ? refusalStatus[error.kind] : callStatus[error._tag]

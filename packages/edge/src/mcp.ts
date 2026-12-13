@@ -13,9 +13,9 @@ import {
 import { regex } from "arkregex"
 import { Array as Arr, Effect } from "effect"
 import { requestJson } from "#edge/body.ts"
-import { type CallError, DoorRefused, errorJson, statusOf } from "#edge/errors.ts"
+import { type CallError, RequestRefused, errorJson, statusOf } from "#edge/errors.ts"
 import type { McpView } from "#edge/generated.ts"
-import { callEndpoint, type ServedDoor } from "#edge/serve.ts"
+import { callEndpoint, type McpRoute } from "#edge/serve.ts"
 
 /** An answer as data: its status, its headers and its JSON body, or none (a 202). */
 export interface Answer {
@@ -24,11 +24,11 @@ export interface Answer {
 	readonly body: { readonly kind: "json"; readonly json: Json } | { readonly kind: "none" }
 }
 
-/** The modern revision a door speaks statelessly (MCP 2026-07-28, basic/versioning). */
+/** The modern revision an MCP endpoint speaks statelessly (MCP 2026-07-28, basic/versioning). */
 const modernRevision = "2026-07-28"
 
 /**
- * Every revision a door speaks: 2026-07-28 statelessly, and the 2025 revisions after `initialize`, for plain tool
+ * Every revision an MCP endpoint speaks: 2026-07-28 statelessly, and the 2025 revisions after `initialize`, for plain tool
  * calls alone, since some Claude connections still open with `initialize` (Claude's connector docs).
  */
 type Revision = typeof modernRevision | "2025-11-25" | "2025-06-18"
@@ -50,7 +50,7 @@ const eraOf = (revision: Revision): Era => {
 }
 
 /**
- * The revision a request's MCP-Protocol-Version header states: one the door speaks; none stated, which a 2025 client's
+ * The revision a request's MCP-Protocol-Version header states: one the MCP endpoint speaks; none stated, which a 2025 client's
  * `initialize` sends, read as the newest 2025 revision (the handshake negotiates the client's); or another, refused.
  */
 const revisionOf = (header: string | null): Revision | undefined =>
@@ -64,7 +64,7 @@ const revisionOf = (header: string | null): Revision | undefined =>
 const appsExtension = "io.modelcontextprotocol/ui"
 const appMimeType = "text/html;profile=mcp-app"
 
-/** JSON-RPC and MCP error codes a door answers with (JSON-RPC 2.0; MCP 2026-07-28 schema). */
+/** JSON-RPC and MCP error codes an MCP endpoint answers with (JSON-RPC 2.0; MCP 2026-07-28 schema). */
 const codes = {
 	invalidRequest: -32600,
 	methodNotFound: -32601,
@@ -76,7 +76,7 @@ const codes = {
 /** A JSON-RPC request's id. */
 type Id = string | JsonNumber
 
-/** A JSON-RPC message the door was sent: a request, with its id, or a notification, which has none. */
+/** A JSON-RPC message the MCP endpoint was sent: a request, with its id, or a notification, which has none. */
 type Message =
 	| {
 			readonly kind: "request"
@@ -86,7 +86,7 @@ type Message =
 	  }
 	| { readonly kind: "notification"; readonly method: string; readonly params: JsonObject }
 
-/** Which request an error answers: one by its id, or none the door could read. */
+/** Which request an error answers: one by its id, or none the MCP endpoint could read. */
 type Answering = { readonly kind: "request"; readonly id: Id } | { readonly kind: "unread" }
 
 const answer = (status: number, value: Json, headers: Answer["headers"]): Answer => ({
@@ -136,11 +136,11 @@ const rpcResult = (id: Id, result: JsonObject): Answer =>
  * An HTTP refusal: its status and its error, with a Bearer challenge on a 401 (RFC 6750 section 3) and `Allow` on a
  * 405.
  */
-export const refusalAnswer = (error: DoorRefused | CallError): Answer =>
+export const refusalAnswer = (error: RequestRefused | CallError): Answer =>
 	answer(statusOf(error), errorJson(error), challengeOf(error))
 
-const challengeOf = (error: DoorRefused | CallError): Answer["headers"] => {
-	if (error._tag !== "DoorRefused") {
+const challengeOf = (error: RequestRefused | CallError): Answer["headers"] => {
+	if (error._tag !== "RequestRefused") {
 		return []
 	}
 	switch (error.kind) {
@@ -242,15 +242,15 @@ const viewMeta = (resourceUri: string, visibility: ReadonlyArray<string>): Json 
 		]
 	])
 
-/** A door's tools as `tools/list` lists them, each with its MCP Apps view where it renders one. */
-const toolList = <S>(door: ServedDoor<S>): Json =>
+/** An MCP endpoint's tools as `tools/list` lists them, each with its MCP Apps view where it renders one. */
+const toolList = <S>(route: McpRoute<S>): Json =>
 	jsonArray(
-		Arr.map(Arr.fromIterable(door.tools.values()), ({ tool, served }) =>
+		Arr.map(Arr.fromIterable(route.tools.values()), ({ tool, route: target }) =>
 			jsonObject([
 				["name", tool.name],
-				["description", served.endpoint.description],
-				["inputSchema", served.endpoint.inputSchema],
-				["outputSchema", served.endpoint.outputSchema],
+				["description", target.endpoint.description],
+				["inputSchema", target.endpoint.inputSchema],
+				["outputSchema", target.endpoint.outputSchema],
 				...(tool.ui.kind === "view"
 					? [["_meta", viewMeta(tool.ui.resourceUri, tool.ui.visibility)] as const]
 					: [])
@@ -299,20 +299,20 @@ const capabilities = (): JsonObject =>
 const supported = (): Json => strings([modernRevision, ...initializedRevisions])
 
 /**
- * One request to an MCP door, after its method (POST) and Origin are admitted and its session verified (a 401
- * otherwise, before the body is read): its body, at most the door's bound, read as one JSON-RPC message and answered
+ * One request to an MCP route, after its method (POST) and Origin are admitted and its session verified (a 401
+ * otherwise, before the body is read): its body, at most the MCP endpoint's bound, read as one JSON-RPC message and answered
  * in its revision (Revision): 2026-07-28 statelessly, its headers checked against its body; a 2025 revision as
  * `initialize` negotiated it, with no session, for plain tool calls. Another revision is refused naming those spoken. A tool's call is its endpoint's call (serve.ts callEndpoint); a call's failure is the
  * tool's result, `isError` set, its structured content the error; a session's failure is the HTTP 401.
  */
 export const answerMcp = <S>(
-	door: ServedDoor<S>,
+	route: McpRoute<S>,
 	payload: JsonObject,
 	request: Request
 ): Effect.Effect<Answer, never, S> =>
 	Effect.gen(function* () {
 		const header = request.headers.get("mcp-protocol-version")
-		const body = yield* requestJson(request, door.door.maxRequestBytes)
+		const body = yield* requestJson(request, route.mcp.maxRequestBytes)
 		const message = messageOf(body)
 		if (message === undefined) {
 			return rpcError(
@@ -346,12 +346,12 @@ export const answerMcp = <S>(
 		if (message.kind === "notification") {
 			return { status: 202, headers: [], body: { kind: "none" } } satisfies Answer
 		}
-		return yield* answerRequest(door, payload, era, message)
-	}).pipe(Effect.catch((refused: DoorRefused) => refused.pipe(refusalAnswer, Effect.succeed)))
+		return yield* answerRequest(route, payload, era, message)
+	}).pipe(Effect.catch((refused: RequestRefused) => refused.pipe(refusalAnswer, Effect.succeed)))
 
 /** A JSON-RPC request's answer. */
 const answerRequest = <S>(
-	door: ServedDoor<S>,
+	route: McpRoute<S>,
 	payload: JsonObject,
 	era: Era,
 	message: Extract<Message, { readonly kind: "request" }>
@@ -365,7 +365,7 @@ const answerRequest = <S>(
 			jsonObject(era === "stateless" ? [["resultType", "complete"], ...members] : members)
 		)
 	const serverInfo = jsonObject([
-		["name", `grizzle-${door.door.name}`],
+		["name", `grizzle-${route.mcp.name}`],
 		["version", "2"]
 	])
 	switch (message.method) {
@@ -377,7 +377,7 @@ const answerRequest = <S>(
 							["supportedVersions", strings([modernRevision])],
 							["capabilities", capabilities()],
 							["_meta", jsonObject([["io.modelcontextprotocol/serverInfo", serverInfo]])],
-							["instructions", door.door.description]
+							["instructions", route.mcp.description]
 						])
 			)
 		case "initialize": {
@@ -393,35 +393,37 @@ const answerRequest = <S>(
 					["protocolVersion", negotiated],
 					["capabilities", capabilities()],
 					["serverInfo", serverInfo],
-					["instructions", door.door.description]
+					["instructions", route.mcp.description]
 				])
 			)
 		}
 		case "ping":
 			return Effect.succeed(complete([]))
 		case "tools/list":
-			return Effect.succeed(complete([["tools", toolList(door)]]))
+			return Effect.succeed(complete([["tools", toolList(route)]]))
 		case "resources/list":
 			return Effect.succeed(
 				complete([
 					[
 						"resources",
 						jsonArray(
-							Arr.map(Arr.fromIterable(door.views.values()), (view) => jsonObject(resourceOf(view)))
+							Arr.map(Arr.fromIterable(route.views.values()), (view) =>
+								jsonObject(resourceOf(view))
+							)
 						)
 					]
 				])
 			)
 		case "resources/read": {
 			const uri = message.params.members.get("uri")
-			const view = typeof uri === "string" ? door.views.get(uri) : undefined
+			const view = typeof uri === "string" ? route.views.get(uri) : undefined
 			return Effect.succeed(
 				view === undefined
 					? rpcError(
 							clientStatus,
 							to,
 							codes.invalidParams,
-							"no view of the door is at that uri",
+							"no view of the MCP endpoint is at that uri",
 							null
 						)
 					: complete([["contents", viewContents(view)]])
@@ -429,20 +431,20 @@ const answerRequest = <S>(
 		}
 		case "tools/call": {
 			const name = message.params.members.get("name")
-			const tool = typeof name === "string" ? door.tools.get(name) : undefined
+			const tool = typeof name === "string" ? route.tools.get(name) : undefined
 			if (tool === undefined) {
 				return Effect.succeed(
 					rpcError(
 						clientStatus,
 						to,
 						codes.invalidParams,
-						"no tool of the door is of that name",
+						"no tool of the MCP endpoint is of that name",
 						null
 					)
 				)
 			}
 			const args = message.params.members.get("arguments") ?? jsonObject([])
-			return callEndpoint(tool.served, payload, Effect.succeed(args)).pipe(
+			return callEndpoint(tool.route, payload, Effect.succeed(args)).pipe(
 				Effect.match({
 					onSuccess: (output) =>
 						complete([
@@ -488,7 +490,7 @@ const answerRequest = <S>(
 	}
 }
 
-/** Whether a browser's Origin may reach a door: none stated, or one of the authorized parties. */
+/** Whether a browser's Origin may reach a route: none stated, or one of the authorized parties. */
 export const originAdmitted = (
 	request: Request,
 	authorizedParties: ReadonlyArray<string>

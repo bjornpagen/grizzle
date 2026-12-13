@@ -2,7 +2,7 @@ import { Effect, type Layer, ManagedRuntime } from "effect"
 import type { CallError } from "#edge/errors.ts"
 
 /**
- * Services built once for a long-lived process (a Node server, a Vercel Fluid instance), every request served with
+ * Services built once for a long-lived process (a Node server, a Vercel Fluid instance), every request mounted with
  * the same built context: the runtime's pools are the process's, never a request's. `dispose` releases them.
  */
 export interface Kept<S> {

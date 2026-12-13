@@ -1,14 +1,17 @@
 import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { type Json, readJson } from "@bjornpagen/grizzle-text/json"
 import { Effect, Result } from "effect"
-import { DoorRefused } from "#edge/errors.ts"
+import { RequestRefused } from "#edge/errors.ts"
 
 /**
  * A request's body, read to its end only while it holds at most `maxBytes` bytes: a longer body is refused as
  * `inputTooLarge` as soon as its bytes pass the bound, its stream cancelled, so no Worker buffers more than a program's
  * input may hold, whatever Content-Length states or omits.
  */
-const boundedBody = (request: Request, maxBytes: number): Effect.Effect<Uint8Array, DoorRefused> =>
+const boundedBody = (
+	request: Request,
+	maxBytes: number
+): Effect.Effect<Uint8Array, RequestRefused> =>
 	Effect.gen(function* () {
 		const body: ReadableStream<Uint8Array> | null = request.body
 		if (body === null) {
@@ -22,7 +25,7 @@ const boundedBody = (request: Request, maxBytes: number): Effect.Effect<Uint8Arr
 			length += read.value.byteLength
 			if (length > maxBytes) {
 				yield* Effect.promise(() => reader.cancel())
-				return yield* new DoorRefused({
+				return yield* new RequestRefused({
 					kind: "inputTooLarge",
 					detail: `the body holds more than the ${maxBytes} bytes the endpoint's input may`
 				})
@@ -44,24 +47,24 @@ type ChunkRead = Awaited<ReturnType<ReadableStreamDefaultReader<Uint8Array>["rea
 
 const readChunk = (
 	reader: ReadableStreamDefaultReader<Uint8Array>
-): Effect.Effect<ChunkRead, DoorRefused> =>
+): Effect.Effect<ChunkRead, RequestRefused> =>
 	Effect.tryPromise({
 		try: () => reader.read(),
 		catch: () =>
-			new DoorRefused({ kind: "input", detail: "the request's body broke while it was read" })
+			new RequestRefused({ kind: "input", detail: "the request's body broke while it was read" })
 	})
 
 /** A body's JSON value: its bytes UTF-8 and one JSON text, no object holding a key twice (json.ts readJson). */
-const jsonBody = (bytes: Uint8Array): Result.Result<Json, DoorRefused> => {
+const jsonBody = (bytes: Uint8Array): Result.Result<Json, RequestRefused> => {
 	const text = utf8Text(bytes)
 	if (text === undefined) {
-		return Result.fail(new DoorRefused({ kind: "input", detail: "the body is not UTF-8" }))
+		return Result.fail(new RequestRefused({ kind: "input", detail: "the body is not UTF-8" }))
 	}
 	const read = readJson(text)
 	return read.tag === "Read"
 		? Result.succeed(read.value)
 		: Result.fail(
-				new DoorRefused({
+				new RequestRefused({
 					kind: "input",
 					detail: `the body is no JSON text: ${read.fault.fault} at ${read.fault.at}`
 				})
@@ -69,5 +72,8 @@ const jsonBody = (bytes: Uint8Array): Result.Result<Json, DoorRefused> => {
 }
 
 /** A request's JSON body, at most `maxBytes` bytes. */
-export const requestJson = (request: Request, maxBytes: number): Effect.Effect<Json, DoorRefused> =>
+export const requestJson = (
+	request: Request,
+	maxBytes: number
+): Effect.Effect<Json, RequestRefused> =>
 	Effect.flatMap(boundedBody(request, maxBytes), (bytes) => Effect.fromResult(jsonBody(bytes)))

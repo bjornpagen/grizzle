@@ -8,7 +8,7 @@
  * - The oracle is the contract's table: each case's request, its status and what its JSON body holds (docs/edge.md
  *   "Statuses" and "MCP"), written by hand per case, sharing no code with the edge.
  * - The box, exhausted: every request of edge.fixtures.ts requestCases, each against a fresh store holding item i_a.
- * - Situations: a refusal at the door, a runtime error, a served answer, an MCP exchange.
+ * - Situations: a refusal at the mcp, a runtime error, a mounted answer, an MCP exchange.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -20,6 +20,8 @@ import {
 	answered,
 	brokenModules,
 	endpoints,
+	hostAnswer,
+	hostCases,
 	mountRefuses,
 	oracleAnswer,
 	oracleCases,
@@ -33,9 +35,9 @@ export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = pro
 	{
 		needs: {},
 		situations: [
-			"refused at the door",
+			"refused at the MCP endpoint",
 			"a runtime error",
-			"a served answer",
+			"a mounted answer",
 			"an MCP exchange"
 		] satisfies ReadonlyArray<Reached<Situation>>,
 		check: (_, c: Case<Situation>) => (value) =>
@@ -69,7 +71,7 @@ export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = pro
 				file: "packages/edge/src/clerk.ts",
 				original: 'if (textClaim(payload, "sts") !== "active") {',
 				replacement: 'if (textClaim(payload, "sts") === "deleted") {',
-				why: "A pending session, which Clerk treats as signed out, is served."
+				why: "A pending session, which Clerk treats as signed out, is mounted."
 			},
 			{
 				file: "packages/edge/src/body.ts",
@@ -81,14 +83,14 @@ export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = pro
 				file: "packages/edge/src/clerk.ts",
 				original: 'if (textClaim(payload, "iss") !== keys.issuer) {',
 				replacement: 'if (textClaim(payload, "iss") === "") {',
-				why: "A token of another Clerk instance's issuer is served."
+				why: "A token of another Clerk instance's issuer is mounted."
 			},
 			{
 				file: "packages/edge/src/clerk.ts",
 				original:
 					"if (exp - iat > keys.tokenLifetimeSeconds || exp < nbf || iat > nowSeconds + clockSkewSeconds) {",
 				replacement: "if (exp < nbf || iat > nowSeconds + clockSkewSeconds) {",
-				why: "A token whose window passes the instance's token lifetime is served."
+				why: "A token whose window passes the instance's token lifetime is mounted."
 			},
 			{
 				file: "packages/text/src/json.ts",
@@ -120,7 +122,7 @@ export const mountingAModuleTheEngineNeverEmitsThrowsSoItsWorkerNeverDeploys = p
 		show: (value) => value.name,
 		oracle: {
 			kind: "specification",
-			name: "serve.ts served: the facts that make a module no engine's"
+			name: "serve.ts mounted: the facts that make a module no engine's"
 		},
 		box: "every one-mutation break of the fixture module in brokenModules",
 		kept: [],
@@ -145,6 +147,34 @@ export const theOraclesTestHostTakesClaimsFromItsHeaderAlone = property.exhaust(
 		show: (value) => value.name,
 		oracle: { kind: "specification", name: "oracle.ts: the header's claims, or 401" },
 		box: "every oracle case",
+		kept: [],
+		kills: []
+	}
+)
+
+/**
+ * mount serves the same module on every host, each over grizzle's runtime itself (R.CloudflareDb, R.NodeDb,
+ * R.VercelDb) and a database nothing listens for: an unverified request answers 401 before any service is built, a
+ * verified one reaches the runtime and answers Unavailable (503); Vercel's pools are handed to attachDatabasePool.
+ */
+export const mountServesOneModuleOnEveryHost = property.exhaust(
+	finite((source) => Arr.getUnsafe(hostCases, source.draw(int(0, hostCases.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.map(hostAnswer(value), (answer) => {
+				assert.equal(answer.status, value.status, `${value.name}: the status`)
+				if (value.host === "vercel" && value.token === "valid") {
+					assert.ok(answer.attached > 0, `${value.name}: its pools attached`)
+				}
+			}),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "docs/edge.md Hosts: 401 before services, the runtime's Unavailable after"
+		},
+		box: "every host, with and without a session",
 		kept: [],
 		kills: []
 	}

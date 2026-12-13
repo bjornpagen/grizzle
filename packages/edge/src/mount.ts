@@ -1,22 +1,43 @@
 import * as R from "@bjornpagen/grizzle-run"
-import { Duration, Layer } from "effect"
+import { Duration, Effect, Layer, type Scope } from "effect"
 import type { Signature } from "effect/crypto"
-import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
+import type * as Pg from "pg"
+import { type ClerkConfig, type ClerkKeys, clerkCrypto } from "#edge/clerk.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf, providing } from "#edge/host.ts"
+import { kept } from "#edge/kept.ts"
+import { listen } from "#edge/node.ts"
 import type { Hyperdrive, WorkerContext } from "#edge/runtime.ts"
 import { clerkSessions } from "#edge/sessions.ts"
 
 /**
- * How a Worker mounts an endpoints module, each read off the Worker's `env` per request: its Clerk instance (clerk.ts
- * ClerkConfig, the only session source a mount takes), its Hyperdrive binding, a configuration created
- * `--caching-disabled` (docs/edge.md), and its deployment's id (the version metadata binding's `id`), which the
- * runtime's lease records.
+ * Where a module is mounted (Hosts, by kind), each host with what its database service needs (docs/edge.md "Hosts"):
+ *
+ * - `workers`: a Cloudflare Worker, its Hyperdrive binding (a configuration created `--caching-disabled`) and its
+ *   deployment's id (the version metadata binding's `id`) read off its `env` per request; a `pg.Client` per request
+ *   (R.CloudflareDb).
+ * - `node`: a long-lived Node process, its `env` (process.env) and its database connection; `pg.Pool`s for the
+ *   process (R.NodeDb).
+ * - `vercel`: a Vercel Fluid function, the same pools, each handed to `attachDatabasePool` as it is made, background
+ *   work by `waitUntil` (R.VercelDb), both from `@vercel/functions`.
  */
-export interface MountOptions<Env> {
-	readonly clerk: ClerkConfig<Env>
+export interface WorkersHost<Env> {
 	readonly hyperdrive: (env: Env) => Hyperdrive
 	readonly deployment: (env: Env) => string
+}
+
+export interface NodeHost<Env> {
+	readonly env: Env
+	readonly connection: Pg.ClientConfig
+	readonly deploymentId: string
+}
+
+export interface VercelHost<Env> {
+	readonly env: Env
+	readonly connection: Pg.ClientConfig
+	readonly deploymentId: string
+	readonly attachDatabasePool: (pool: Pg.Pool) => void
+	readonly waitUntil: (promise: Promise<unknown>) => void
 }
 
 /** A Worker's module export: its fetch handler (developers.cloudflare.com/workers/runtime-apis/handlers/fetch). */
@@ -24,41 +45,137 @@ export interface Worker<Env> {
 	readonly fetch: (request: Request, env: Env, context: WorkerContext) => Promise<Response>
 }
 
+/**
+ * A module mounted in a long-lived process: its Web handler (a Vercel route's `GET`/`POST`, or any Web server's), a
+ * Node HTTP server on 127.0.0.1 at a port until its scope closes (node only), and `dispose`, which ends its pools.
+ */
+export interface Mounted {
+	readonly fetch: (request: Request) => Promise<Response>
+	readonly dispose: () => Promise<void>
+}
+
+/** A Node process's mount: its Web handler, and a server listening at `port`, answering the origin it listens at. */
+export interface NodeMounted extends Mounted {
+	readonly listen: (port: number) => Effect.Effect<string, never, Scope.Scope>
+}
+
 /** What a mounted module's calls need: the runtime's QueryDb and the call's Deadline. */
 export type Query = R.QueryDb | R.Deadline
 
-/**
- * The Worker serving an endpoints module (host.ts handlerOf): each request's session a verified Clerk session token;
- * its calls run by grizzle's runtime over the Worker's Hyperdrive (R.CloudflareDb: the isolate's part made on its
- * first request, the request's part for the request alone), each within the login's SLA (R.Deadline).
- */
-export const mount = <Env>(module: Endpoints<Query>, options: MountOptions<Env>): Worker<Env> => {
+const clerkKeys = <Env>(clerk: ClerkConfig<Env>, env: Env): ClerkKeys => ({
+	issuer: clerk.issuer,
+	pem: clerk.jwtKey(env),
+	authorizedParties: clerk.authorizedParties,
+	tokenLifetimeSeconds: clerk.tokenLifetimeSeconds
+})
+
+const workers = <Env>(
+	module: Endpoints<Query>,
+	clerk: ClerkConfig<Env>,
+	host: WorkersHost<Env>
+): Worker<Env> => {
 	const handler = handlerOf<Query | Signature.Signature>(module)
 	const sla = Duration.millis(module.login.slaMillis)
 	const isolates = new Map<string, R.CloudflareIsolate>()
 	return {
 		fetch: (request, env, context) => {
-			const deployment = options.deployment(env)
+			const deployment = host.deployment(env)
 			const isolate = isolates.getOrInsertComputed(deployment, () =>
 				R.CloudflareDb.isolate(module.login, deployment)
 			)
 			const services = Layer.merge(
 				clerkCrypto,
 				R.CloudflareDb.layer(isolate, {
-					connectionString: options.hyperdrive(env).connectionString,
+					connectionString: host.hyperdrive(env).connectionString,
 					waitUntil: (promise) => context.waitUntil(promise)
 				})
 			)
 			return handler(request, {
-				sessions: clerkSessions({
-					issuer: options.clerk.issuer,
-					pem: options.clerk.jwtKey(env),
-					authorizedParties: options.clerk.authorizedParties,
-					tokenLifetimeSeconds: options.clerk.tokenLifetimeSeconds
-				}),
-				authorizedParties: options.clerk.authorizedParties,
+				sessions: clerkSessions(clerkKeys(clerk, env)),
+				authorizedParties: clerk.authorizedParties,
 				provide: (self) => providing(services)(self.pipe(R.Deadline.within(sla)))
 			})
 		}
 	}
 }
+
+/** A long-lived process's mount over its pools (built once, kept), every call within the login's SLA. */
+const pooled = <Env>(
+	module: Endpoints<Query>,
+	clerk: ClerkConfig<Env>,
+	env: Env,
+	pools: Layer.Layer<R.QueryDb | R.CopyDb>
+): Mounted => {
+	const handler = handlerOf<Query | Signature.Signature>(module)
+	const sla = Duration.millis(module.login.slaMillis)
+	const services = kept(pools.pipe(Layer.merge(clerkCrypto)))
+	const sessions = clerkSessions(clerkKeys(clerk, env))
+	return {
+		fetch: (request) =>
+			handler(request, {
+				sessions,
+				authorizedParties: clerk.authorizedParties,
+				provide: (self) => services.provide(self.pipe(R.Deadline.within(sla)))
+			}),
+		dispose: services.dispose
+	}
+}
+
+/** Each host by its kind. */
+export interface Hosts<Env> {
+	readonly workers: WorkersHost<Env>
+	readonly node: NodeHost<Env>
+	readonly vercel: VercelHost<Env>
+}
+
+/** What each host's mount answers: a Worker, or a long-lived process's handler. */
+interface MountedBy<Env> {
+	readonly workers: Worker<Env>
+	readonly node: NodeMounted
+	readonly vercel: Mounted
+}
+
+/** Each host's mount, by its kind. */
+const mounters = <Env>(
+	module: Endpoints<Query>,
+	clerk: ClerkConfig<Env>
+): { readonly [K in keyof Hosts<Env>]: (host: Hosts<Env>[K]) => MountedBy<Env>[K] } => ({
+	workers: (host) => workers(module, clerk, host),
+	node: (host) => {
+		const mounted = pooled(
+			module,
+			clerk,
+			host.env,
+			R.NodeDb.layer({
+				login: module.login,
+				connection: host.connection,
+				deploymentId: host.deploymentId
+			})
+		)
+		return { ...mounted, listen: (port) => listen(mounted.fetch, port) }
+	},
+	vercel: (host) =>
+		pooled(
+			module,
+			clerk,
+			host.env,
+			R.VercelDb.layer({
+				login: module.login,
+				connection: host.connection,
+				deploymentId: host.deploymentId,
+				attachDatabasePool: host.attachDatabasePool,
+				waitUntil: host.waitUntil
+			})
+		)
+})
+
+/**
+ * Mounts an endpoints module on its host (Host), every request's session a verified Clerk session token, every call
+ * run by grizzle's runtime within the login's SLA (R.Deadline), the module's tables built once (host.ts handlerOf).
+ * The host's kind decides what it answers: a Worker (`workers`), a Node process's handler and server (`node`), a
+ * Vercel function's handler (`vercel`).
+ */
+export const mount = <Env, K extends keyof Hosts<Env>>(
+	module: Endpoints<Query>,
+	options: { readonly clerk: ClerkConfig<Env>; readonly kind: K; readonly host: Hosts<Env>[K] }
+): MountedBy<Env>[K] => mounters(module, options.clerk)[options.kind](options.host)

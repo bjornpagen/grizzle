@@ -10,7 +10,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Clock, Effect, Layer, Result, String as Str } from "effect"
 import { SecureRandom, Signature } from "effect/crypto"
 import { JoseError, Jwk, Jws } from "effect/jose"
-import { DoorRefused } from "#edge/errors.ts"
+import { RequestRefused } from "#edge/errors.ts"
 
 /**
  * How the edge verifies a Clerk session token, networkless (clerk.com/docs/backend-requests/manual-jwt):
@@ -82,15 +82,15 @@ const pemBlock = regex("-----BEGIN PUBLIC KEY-----[A-Za-z0-9+/=\\s]+-----END PUB
 const pemBlocks = (text: string): ReadonlyArray<string> =>
 	Arr.map(Arr.fromIterable(Str.matchAll(pemBlock)(text)), (match) => match[0])
 
-const unauthenticated = (detail: string): DoorRefused =>
-	new DoorRefused({ kind: "unauthenticated", detail })
+const unauthenticated = (detail: string): RequestRefused =>
+	new RequestRefused({ kind: "unauthenticated", detail })
 
 /**
  * The keys a secret's text holds, each imported for RS256 alone (Clerk signs RS256; a token of another algorithm is
  * refused by Jws.verify, which takes the key's algorithm). Imported per request: an SPKI import is one WebCrypto call,
  * and a Worker holds no state across requests here.
  */
-const keysOf = (secret: string): Effect.Effect<ReadonlyArray<Jwk.PublicKey>, DoorRefused> => {
+const keysOf = (secret: string): Effect.Effect<ReadonlyArray<Jwk.PublicKey>, RequestRefused> => {
 	const blocks = pemBlocks(secret)
 	return blocks.length === 0
 		? Effect.fail(unauthenticated("the Clerk JWT key secret holds no PEM public key"))
@@ -106,7 +106,9 @@ const keysOf = (secret: string): Effect.Effect<ReadonlyArray<Jwk.PublicKey>, Doo
 const token68 = regex("^Bearer ([A-Za-z0-9._~+/-]+=*)$")
 
 /** The bearer token of a request's Authorization header (RFC 6750 section 2.1), or the refusal of its absence. */
-export const bearerToken = (authorization: string | null): Effect.Effect<string, DoorRefused> => {
+export const bearerToken = (
+	authorization: string | null
+): Effect.Effect<string, RequestRefused> => {
 	const token = authorization === null ? undefined : token68.exec(authorization)?.[1]
 	return token === undefined
 		? Effect.fail(unauthenticated("no Authorization: Bearer token"))
@@ -114,7 +116,7 @@ export const bearerToken = (authorization: string | null): Effect.Effect<string,
 }
 
 /** A token within a Clerk session token's bound, or the refusal of a longer one before any decoding. */
-const bounded = (token: string): Effect.Effect<string, DoorRefused> =>
+const bounded = (token: string): Effect.Effect<string, RequestRefused> =>
 	token.length > maxTokenBytes
 		? Effect.fail(
 				unauthenticated(
@@ -124,7 +126,7 @@ const bounded = (token: string): Effect.Effect<string, DoorRefused> =>
 		: Effect.succeed(token)
 
 /** The payload a signature covers, read strictly: UTF-8, one JSON object, no key twice. */
-const payloadOf = (bytes: Uint8Array): Result.Result<JsonObject, DoorRefused> => {
+const payloadOf = (bytes: Uint8Array): Result.Result<JsonObject, RequestRefused> => {
 	const text = utf8Text(bytes)
 	if (text === undefined) {
 		return Result.fail(unauthenticated("the token's payload is not UTF-8"))
@@ -159,7 +161,7 @@ const checkClaims = (
 	keys: ClerkKeys,
 	payload: JsonObject,
 	nowSeconds: number
-): Result.Result<void, DoorRefused> => {
+): Result.Result<void, RequestRefused> => {
 	if (textClaim(payload, "iss") !== keys.issuer) {
 		return Result.fail(unauthenticated("the token's issuer is not the instance's"))
 	}
@@ -188,7 +190,7 @@ const checkClaims = (
 	}
 	if (nowSeconds >= exp + clockSkewSeconds || nowSeconds < nbf - clockSkewSeconds) {
 		return Result.fail(
-			new DoorRefused({ kind: "tokenExpired", detail: "the token is expired or not yet valid" })
+			new RequestRefused({ kind: "tokenExpired", detail: "the token is expired or not yet valid" })
 		)
 	}
 	return Result.void
@@ -205,13 +207,13 @@ const otherKey = (error: JoseError.JoseError): boolean =>
 export const verifyClerkSession = (
 	keys: ClerkKeys,
 	token: string
-): Effect.Effect<ClerkSession, DoorRefused, Signature.Signature> =>
+): Effect.Effect<ClerkSession, RequestRefused, Signature.Signature> =>
 	Effect.gen(function* () {
 		yield* bounded(token)
 		const imported = yield* keysOf(keys.pem)
 		const verifyBy = (
 			rest: ReadonlyArray<Jwk.PublicKey>
-		): Effect.Effect<Jws.Verified, DoorRefused, Signature.Signature> => {
+		): Effect.Effect<Jws.Verified, RequestRefused, Signature.Signature> => {
 			const [key, ...others] = rest
 			return key === undefined
 				? Effect.fail(unauthenticated("the token is signed by no key of the Clerk instance"))

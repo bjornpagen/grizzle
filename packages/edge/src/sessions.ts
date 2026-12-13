@@ -2,7 +2,7 @@ import type { JsonObject } from "@bjornpagen/grizzle-text/json"
 import { Effect } from "effect"
 import type { Signature } from "effect/crypto"
 import { bearerToken, type ClerkKeys, verifyClerkSession } from "#edge/clerk.ts"
-import type { DoorRefused } from "#edge/errors.ts"
+import type { RequestRefused } from "#edge/errors.ts"
 
 /**
  * Where a request's session comes from: the payload every endpoint's role decodes its claims from, verified, or the
@@ -10,7 +10,7 @@ import type { DoorRefused } from "#edge/errors.ts"
  * (clerkSessions), the only source `mount` takes; the oracle's test host (oracle.ts) has its own entry and its own.
  */
 export interface Sessions<R> {
-	readonly verify: (request: Request) => Effect.Effect<JsonObject, DoorRefused, R>
+	readonly verify: (request: Request) => Effect.Effect<JsonObject, RequestRefused, R>
 }
 
 /** Clerk's sessions: the request's `Authorization: Bearer` token, verified (clerk.ts verifyClerkSession). */

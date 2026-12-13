@@ -16,11 +16,18 @@ import { Array as Arr, Context, Effect, Layer, Order, Redacted, String as Str } 
 import type { Signature } from "effect/crypto"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { Jwk, Jws } from "effect/jose"
-import { endpointsOver, type Item, type Runs } from "#edge-test/qti.endpoints.ts"
+import {
+	endpointsOver,
+	insertItem,
+	type Item,
+	listItems,
+	type Runs
+} from "#edge-test/qti.endpoints.ts"
 import { clerkCrypto } from "#edge/clerk.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf, providing } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
+import { mount, type Query, type Mounted } from "#edge/mount.ts"
 import { serveOracle } from "#edge/oracle.ts"
 import type { Hyperdrive } from "#edge/runtime.ts"
 import { clerkSessions } from "#edge/sessions.ts"
@@ -196,9 +203,9 @@ const envOf = (k: Keys): Env => ({
 
 /** The situations a request's case reaches: where its answer comes from. */
 export type Situation =
-	| "refused at the door"
+	| "refused at the MCP endpoint"
 	| "a runtime error"
-	| "a served answer"
+	| "a mounted answer"
 	| "an MCP exchange"
 
 /** What a case's answer must be: its status, and what its JSON body (null for none) must hold. */
@@ -265,12 +272,12 @@ const tagged =
 	(json: Json): boolean =>
 		member(json, "_tag") === tag && extra(json)
 
-const door = (kind: string): ((json: Json) => boolean) =>
-	tagged("DoorRefused", (json) => member(json, "kind") === kind)
+const refusal = (kind: string): ((json: Json) => boolean) =>
+	tagged("RequestRefused", (json) => member(json, "kind") === kind)
 
 const always = (): boolean => true
 
-/** A modern MCP request to door qti, its headers mirroring its body (MCP 2026-07-28 streamable-http), then edited. */
+/** A modern MCP request to MCP endpoint qti, its headers mirroring its body (MCP 2026-07-28 streamable-http), then edited. */
 const modern =
 	(
 		method: string,
@@ -318,7 +325,7 @@ const asIs = (
 	mirrored: ReadonlyArray<readonly [string, string]>
 ): ReadonlyArray<readonly [string, string]> => mirrored
 
-/** A JSON-RPC message to door qti with exactly `headers` beside the bearer token, as an older client sends one. */
+/** A JSON-RPC message to MCP endpoint qti with exactly `headers` beside the bearer token, as an older client sends one. */
 const raw =
 	(
 		message: ReadonlyArray<readonly [string, Json]>,
@@ -352,52 +359,52 @@ const plain = { reachable: true, lifetime: farFuture } as const
 export const requestCases: ReadonlyArray<RequestCase> = [
 	{
 		name: "a path no endpoint is at",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: call("/web/author/Item.drop", empty, activeSession),
-		expected: { status: 404, body: door("route"), holds: "route" }
+		expected: { status: 404, body: refusal("route"), holds: "route" }
 	},
 	{
 		name: "a GET of an endpoint",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: () => Effect.succeed(new Request(at(list))),
-		expected: { status: 405, body: door("method"), holds: "method" }
+		expected: { status: 405, body: refusal("method"), holds: "method" }
 	},
 	{
 		name: "no bearer token",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: () => Effect.succeed(post(list, "{}", [])),
-		expected: { status: 401, body: door("unauthenticated"), holds: "unauthenticated" }
+		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
 	},
 	{
 		name: "a token of another instance's key",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: (k) =>
 			Effect.map(sessionToken(activeSession, k.stranger), (token) =>
 				post(list, "{}", [bearer(token)])
 			),
-		expected: { status: 401, body: door("unauthenticated"), holds: "unauthenticated" }
+		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
 	},
 	{
 		name: "a token of another issuer",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: call(list, empty, { ...activeSession, iss: "https://clerk.other.example" }),
-		expected: { status: 401, body: door("unauthenticated"), holds: "unauthenticated" }
+		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
 	},
 	{
 		name: "an expired token",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: call(list, empty, { ...activeSession, exp: 1 }),
-		expected: { status: 401, body: door("tokenExpired"), holds: "tokenExpired" }
+		expected: { status: 401, body: refusal("tokenExpired"), holds: "tokenExpired" }
 	},
 	{
 		name: "a token not yet valid",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: call(list, empty, {
 			...activeSession,
@@ -405,26 +412,26 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 			nbf: farFuture - 100,
 			exp: farFuture - 40
 		}),
-		expected: { status: 401, body: door("tokenExpired"), holds: "tokenExpired" }
+		expected: { status: 401, body: refusal("tokenExpired"), holds: "tokenExpired" }
 	},
 	{
 		name: "a token issued in the future, its window within the lifetime",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: call(list, empty, { ...activeSession, iat: farFuture - 10, nbf: 0, exp: farFuture }),
-		expected: { status: 401, body: door("unauthenticated"), holds: "unauthenticated" }
+		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
 	},
 	{
 		name: "a token whose window passes the instance's token lifetime",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		reachable: true,
 		lifetime: 60,
 		request: call(list, empty, activeSession),
-		expected: { status: 401, body: door("unauthenticated"), holds: "unauthenticated" }
+		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
 	},
 	{
 		name: "a token whose exp is no safe integer",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: (k) =>
 			Effect.map(
@@ -434,11 +441,11 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 				),
 				(token) => post(list, "{}", [bearer(token)])
 			),
-		expected: { status: 401, body: door("unauthenticated"), holds: "unauthenticated" }
+		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
 	},
 	{
 		name: "a token whose payload holds a key twice",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: (k) =>
 			Effect.map(
@@ -448,65 +455,65 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 				),
 				(token) => post(list, "{}", [bearer(token)])
 			),
-		expected: { status: 401, body: door("unauthenticated"), holds: "unauthenticated" }
+		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
 	},
 	{
 		name: "a token minted for another origin",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: call(list, empty, { ...activeSession, azp: "https://evil.example" }),
-		expected: { status: 401, body: door("unauthenticated"), holds: "unauthenticated" }
+		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
 	},
 	{
 		name: "a pending session",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: call(list, empty, { ...activeSession, sts: "pending" }),
-		expected: { status: 401, body: door("unauthenticated"), holds: "unauthenticated" }
+		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
 	},
 	{
 		name: "a session whose claims are not the role's",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: call(list, empty, { ...activeSession, sub: "org_2abc" }),
-		expected: { status: 403, body: door("forbidden"), holds: "forbidden" }
+		expected: { status: 403, body: refusal("forbidden"), holds: "forbidden" }
 	},
 	{
 		name: "a body that is no JSON",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: (k) =>
 			Effect.map(sessionToken(activeSession, k.current), (token) =>
 				post(list, "{", [bearer(token)])
 			),
-		expected: { status: 400, body: door("input"), holds: "input" }
+		expected: { status: 400, body: refusal("input"), holds: "input" }
 	},
 	{
 		name: "a body holding a key twice",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: (k) =>
 			Effect.map(sessionToken(activeSession, k.current), (token) =>
 				post(insert, '{"id":"i_b","title":"b","id":"i_c"}', [bearer(token)])
 			),
-		expected: { status: 400, body: door("input"), holds: "input" }
+		expected: { status: 400, body: refusal("input"), holds: "input" }
 	},
 	{
 		name: "a body that is not UTF-8",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: (k) =>
 			Effect.map(sessionToken(activeSession, k.current), (token) =>
 				post(list, new Uint8Array([0x22, 0xff, 0x22]), [bearer(token)])
 			),
-		expected: { status: 400, body: door("input"), holds: "input" }
+		expected: { status: 400, body: refusal("input"), holds: "input" }
 	},
 	{
 		name: "a body past the endpoint's bound",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: call(list, jsonObject([["padding", Str.repeat(100)("x")]]), activeSession),
-		expected: { status: 413, body: door("inputTooLarge"), holds: "inputTooLarge" }
+		expected: { status: 413, body: refusal("inputTooLarge"), holds: "inputTooLarge" }
 	},
 	{
 		name: "an input the endpoint's decoder refuses",
@@ -529,9 +536,10 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 			body: tagged(
 				"Refused",
 				(json) =>
-					member(json, "constraint") === "Item.key" && member(json, "witness", "keys", 0) === "i_a"
+					member(json, "constraint") === "Item.key" &&
+					member(json, "violating", "keys", 0) === "i_a"
 			),
-			holds: "Refused Item.key, witness i_a"
+			holds: "Refused Item.key, violating i_a"
 		}
 	},
 	{
@@ -544,7 +552,7 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 	},
 	{
 		name: "a read",
-		situation: "a served answer",
+		situation: "a mounted answer",
 		...plain,
 		request: call(list, empty, activeSession),
 		expected: {
@@ -555,7 +563,7 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 	},
 	{
 		name: "a read by a token of the key Clerk rotated from",
-		situation: "a served answer",
+		situation: "a mounted answer",
 		...plain,
 		request: (k) =>
 			Effect.map(sessionToken(activeSession, k.previous), (token) =>
@@ -569,7 +577,7 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 	},
 	{
 		name: "a write",
-		situation: "a served answer",
+		situation: "a mounted answer",
 		...plain,
 		request: call(insert, item("i_b", "b"), activeSession),
 		expected: {
@@ -675,7 +683,7 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		expected: { status: 400, body: rpcCode(-32020), holds: "HeaderMismatch" }
 	},
 	{
-		name: "MCP request of a revision the door does not speak",
+		name: "MCP request of a revision the MCP endpoint does not speak",
 		situation: "an MCP exchange",
 		...plain,
 		request: modern("tools/list", [], (mirrored) => [
@@ -685,7 +693,7 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		expected: { status: 400, body: rpcCode(-32022), holds: "UnsupportedProtocolVersion" }
 	},
 	{
-		name: "MCP method the door does not serve, modern",
+		name: "MCP method the MCP endpoint does not serve, modern",
 		situation: "an MCP exchange",
 		...plain,
 		request: modern("prompts/list", [], asIs),
@@ -768,34 +776,34 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 	},
 	{
 		name: "MCP request from an Origin no party is",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: modern("tools/list", [], (mirrored) => [
 			...mirrored,
 			["origin", "https://evil.example"]
 		]),
-		expected: { status: 403, body: door("origin"), holds: "origin" }
+		expected: { status: 403, body: refusal("origin"), holds: "origin" }
 	},
 	{
 		name: "MCP request with no bearer token",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: () => Effect.succeed(post("/mcp/qti", "{}", [["mcp-protocol-version", "2026-07-28"]])),
-		expected: { status: 401, body: door("unauthenticated"), holds: "unauthenticated" }
+		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
 	},
 	{
 		name: "claims in an x-oracle-claims header, no bearer token (a production host reads no such header)",
-		situation: "refused at the door",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: () => Effect.succeed(post(list, "{}", [["x-oracle-claims", '{"sub":"user_2abc"}']])),
-		expected: { status: 401, body: door("unauthenticated"), holds: "unauthenticated" }
+		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
 	},
 	{
-		name: "a GET of an MCP door",
-		situation: "refused at the door",
+		name: "a GET of an MCP endpoint",
+		situation: "refused at the MCP endpoint",
 		...plain,
 		request: () => Effect.succeed(new Request(at("/mcp/qti"))),
-		expected: { status: 405, body: door("method"), holds: "method" }
+		expected: { status: 405, body: refusal("method"), holds: "method" }
 	}
 ]
 
@@ -831,10 +839,10 @@ interface BrokenModule {
 }
 
 const [listEndpoint, insertEndpoint] = endpoints.http
-const [qtiDoor] = endpoints.mcp
+const [qtiMcp] = endpoints.mcp
 
 export const brokenModules: ReadonlyArray<BrokenModule> =
-	listEndpoint === undefined || insertEndpoint === undefined || qtiDoor === undefined
+	listEndpoint === undefined || insertEndpoint === undefined || qtiMcp === undefined
 		? []
 		: [
 				{
@@ -860,7 +868,7 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 					module: {
 						...endpoints,
 						mcp: [
-							{ ...qtiDoor, tools: [{ name: "t", endpoint: "/nowhere", ui: { kind: "plain" } }] }
+							{ ...qtiMcp, tools: [{ name: "t", endpoint: "/nowhere", ui: { kind: "plain" } }] }
 						]
 					}
 				},
@@ -870,7 +878,7 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 						...endpoints,
 						mcp: [
 							{
-								...qtiDoor,
+								...qtiMcp,
 								tools: [
 									{ name: "t", endpoint: list, ui: { kind: "plain" } },
 									{ name: "t", endpoint: insert, ui: { kind: "plain" } }
@@ -885,23 +893,23 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 						...endpoints,
 						mcp: [
 							{
-								...qtiDoor,
+								...qtiMcp,
 								tools: [],
-								views: Arr.map(qtiDoor.views, (view) => ({ ...view, uri: "https://x/items" }))
+								views: Arr.map(qtiMcp.views, (view) => ({ ...view, uri: "https://x/items" }))
 							}
 						]
 					}
 				},
 				{
-					name: "a tool rendering a view its door lacks",
-					module: { ...endpoints, mcp: [{ ...qtiDoor, views: [] }] }
+					name: "a tool rendering a view its MCP endpoint lacks",
+					module: { ...endpoints, mcp: [{ ...qtiMcp, views: [] }] }
 				},
 				{
-					name: "a door whose apps may only read, with a tool that writes",
-					module: { ...endpoints, mcp: [{ ...qtiDoor, appAccess: "reads" }] }
+					name: "an MCP endpoint whose apps may only read, with a tool that writes",
+					module: { ...endpoints, mcp: [{ ...qtiMcp, appAccess: "reads" }] }
 				},
 				{
-					name: "a door at an endpoint's path",
+					name: "an MCP endpoint at an endpoint's path",
 					module: { ...endpoints, http: [...endpoints.http, { ...listEndpoint, path: "/mcp/qti" }] }
 				}
 			]
@@ -942,21 +950,139 @@ export const oracleCases: ReadonlyArray<OracleCase> = [
 	{ name: "no claims header", claims: { kind: "none" }, status: 401 }
 ]
 
-/** The status the oracle's test host answers a read of Item.list with, served over a model store on a free port. */
+/** The status the oracle's test host answers a read of Item.list with, mounted over a model store on a free port. */
 export const oracleAnswer = (c: OracleCase): Effect.Effect<number> =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const services = kept(Layer.succeed(ModelDb, { items: new Map(), reachable: true }))
 			yield* Effect.addFinalizer(() => Effect.promise(() => services.dispose()))
-			const served = yield* serveOracle(endpoints, services, 0)
+			const mounted = yield* serveOracle(endpoints, services, 0)
 			const headers: Record<string, string> =
 				c.claims.kind === "header" ? { "x-oracle-claims": c.claims.value } : {}
 			const response = yield* HttpClient.execute(
-				HttpClientRequest.post(`${served.http}${list}`).pipe(
+				HttpClientRequest.post(`${mounted.http}${list}`).pipe(
 					HttpClientRequest.setHeaders(headers),
 					HttpClientRequest.bodyText("{}", "application/json")
 				)
 			).pipe(Effect.provide(FetchHttpClient.layer), Effect.orDie)
 			return response.status
+		})
+	)
+
+/** The fixture module over grizzle's runtime itself: its programs run by R.read and R.write. */
+const runtimeEndpoints: Endpoints<Query> = endpointsOver<Query>({
+	list: (who) => R.read(listItems, {}, who),
+	insert: (written, who) => R.write(insertItem, written, who)
+})
+
+/** A database no host can reach: nothing listens on port 1. */
+const unreachable = "postgresql://web@127.0.0.1:1/qti"
+
+/** A request to a mounted host, and the status it must answer. */
+interface HostCase {
+	readonly name: string
+	readonly host: "workers" | "node" | "node over HTTP" | "vercel"
+	readonly token: "valid" | "none"
+	readonly status: number
+}
+
+export const hostCases: ReadonlyArray<HostCase> = Arr.flatMap(
+	["workers", "node", "node over HTTP", "vercel"] as const,
+	(host) => [
+		{ name: `${host}: no token`, host, token: "none" as const, status: 401 },
+		{
+			name: `${host}: a valid session, the database unreachable`,
+			host,
+			token: "valid" as const,
+			status: 503
+		}
+	]
+)
+
+/**
+ * The status a host `mount` built answers a read of Item.list with, its runtime the real one over a database nothing
+ * listens for, so a verified call ends Unavailable (503) and an unverified one 401; and, for Vercel, how many pools the
+ * mount handed to attachDatabasePool by then.
+ */
+export const hostAnswer = (
+	c: HostCase
+): Effect.Effect<{ readonly status: number; readonly attached: number }> =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const k = yield* keys
+			const env = envOf(k)
+			const clerk = {
+				issuer,
+				jwtKey: (e: Env) => e.CLERK_JWT_KEY,
+				authorizedParties: [appOrigin],
+				tokenLifetimeSeconds: farFuture
+			} as const
+			const token = yield* sessionToken(activeSession, k.current)
+			const headers: Record<string, string> =
+				c.token === "valid" ? { authorization: `Bearer ${token}` } : {}
+			const request = (origin: string) =>
+				new Request(`${origin}${list}`, {
+					method: "POST",
+					body: "{}",
+					headers: { "content-type": "application/json", ...headers }
+				})
+			let attached = 0
+			const fetched = (mounted: Mounted) =>
+				Effect.acquireRelease(Effect.succeed(mounted), (s) => Effect.promise(() => s.dispose()))
+			switch (c.host) {
+				case "workers": {
+					const mounted = mount(runtimeEndpoints, {
+						clerk,
+						kind: "workers",
+						host: {
+							hyperdrive: () => ({ connectionString: unreachable }),
+							deployment: () => "test"
+						}
+					})
+					const response = yield* Effect.promise(() =>
+						mounted.fetch(request("https://edge.example"), env, { waitUntil: () => undefined })
+					)
+					return { status: response.status, attached }
+				}
+				case "node":
+				case "node over HTTP": {
+					const node = mount(runtimeEndpoints, {
+						clerk,
+						kind: "node",
+						host: { env, connection: { connectionString: unreachable }, deploymentId: "test" }
+					})
+					yield* fetched(node)
+					if (c.host === "node") {
+						const response = yield* Effect.promise(() => node.fetch(request("http://127.0.0.1")))
+						return { status: response.status, attached }
+					}
+					const origin = yield* node.listen(0)
+					const response = yield* HttpClient.execute(
+						HttpClientRequest.post(`${origin}${list}`).pipe(
+							HttpClientRequest.setHeaders(headers),
+							HttpClientRequest.bodyText("{}", "application/json")
+						)
+					).pipe(Effect.provide(FetchHttpClient.layer), Effect.orDie)
+					return { status: response.status, attached }
+				}
+				case "vercel": {
+					const vercel = mount(runtimeEndpoints, {
+						clerk,
+						kind: "vercel",
+						host: {
+							env,
+							connection: { connectionString: unreachable },
+							deploymentId: "test",
+							attachDatabasePool: () => {
+								attached += 1
+							},
+							waitUntil: () => undefined
+						}
+					})
+					yield* fetched(vercel)
+					const response = yield* Effect.promise(() => vercel.fetch(request("https://app.example")))
+					return { status: response.status, attached }
+				}
+			}
 		})
 	)
