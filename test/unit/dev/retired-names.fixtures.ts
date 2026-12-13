@@ -357,12 +357,12 @@ const allowances: ReadonlyArray<Allowance> = [
 		why: pgLockLevel
 	},
 	{
-		file: "compiler/ddl/src/Grizzle/Migrate/Probes.idr",
+		file: "compiler/ddl/test/src/MigrateProbes.idr",
 		phrase: "row level security",
 		why: rowSecurity
 	},
 	{
-		file: "compiler/ddl/src/Grizzle/Migrate/Probes.idr",
+		file: "compiler/ddl/test/src/MigrateProbes.idr",
 		phrase: "generate_series",
 		why: generateSeries
 	},

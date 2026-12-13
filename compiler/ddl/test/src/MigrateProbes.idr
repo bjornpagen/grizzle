@@ -1,9 +1,12 @@
 ||| The probes that hold every row of the lock and rewrite table (Migrate.Axioms) on stock PostgreSQL 19.0: per
 ||| statement kind, the SQL a harness runs against a fixed fixture, the locks it must observe in `pg_locks`, and the
 ||| cost observation (`relfilenode`, and a counterexample row the statement refuses exactly when it reads the rows).
-module Grizzle.Migrate.Probes
+||| `grizzle-ddl-test probes` prints them as one JSON array (`probesJson`), which the oracle's PostgreSQL 19 axiom
+||| runner executes in release.sh's database tier, failing on any mismatch.
+module MigrateProbes
 
 import Grizzle.Base.Prelude
+import Grizzle.Json
 import Grizzle.Sql.Ast
 import Grizzle.Migrate.Locks
 import Grizzle.Migrate.Kinds
@@ -302,3 +305,63 @@ ddlProbe InsertSelect =
   MkDdlProbe ["CREATE TABLE probe_n (k int8 NOT NULL PRIMARY KEY)"]
     "INSERT INTO probe_n SELECT k FROM probe_t"
     (SameTransaction [(Target, "probe_n"), (Source, "probe_t")]) RelfilenodeOnly
+
+-- The probes as the oracle's runner reads them
+
+||| A mode as `pg_locks.mode` names it.
+pgLocksMode : TableLockMode -> String
+pgLocksMode AccessShare          = "AccessShareLock"
+pgLocksMode RowShare             = "RowShareLock"
+pgLocksMode RowExclusive         = "RowExclusiveLock"
+pgLocksMode ShareUpdateExclusive = "ShareUpdateExclusiveLock"
+pgLocksMode Share                = "ShareLock"
+pgLocksMode ShareRowExclusive    = "ShareRowExclusiveLock"
+pgLocksMode Exclusive            = "ExclusiveLock"
+pgLocksMode AccessExclusive      = "AccessExclusiveLock"
+
+subjectsOfObservation : LockObservation -> List (LockSubject, String)
+subjectsOfObservation (SameTransaction ss) = ss
+subjectsOfObservation (WhileWaiting _ ss)  = ss
+
+observationJson : LockObservation -> Json
+observationJson (SameTransaction _) = JObject [("kind", JString "sameTransaction")]
+observationJson (WhileWaiting h _)  = JObject [("holder", JString (pgLocksMode h)), ("kind", JString "whileWaiting")]
+
+costJson : CostObservation -> Json
+costJson RelfilenodeOnly = JObject [("kind", JString "relfilenode")]
+costJson (CounterexampleRow rows st) =
+  JObject [("kind", JString "counterexample"), ("rows", JArray (map JString rows)), ("sqlstate", JString st)]
+
+||| The fixture tables a row says the statement rewrites.
+rewrites : DdlOpKind -> List (LockSubject, String) -> List String
+rewrites kind subjects =
+  concatMap (\e => case e.cost of
+                      RewriteHeap => lookupName e.subject subjects
+                      _ => []) (axiomOf kind).effects
+
+||| One probe: `op` the kind's number (Migrate.Kinds ddlOpNumber), `setup` the fixture then the probe's own setup,
+||| `statement`, `observe` how its locks are read, `expected` the locks (`locktype` relation, `mode`, `relation`) and
+||| the rewritten relations its row states, `cost` its cost observation and `teardown` what runs after it whatever it
+||| did. A relation not named in `expected.locks` may hold at most ACCESS SHARE.
+export
+probeJson : DdlOpKind -> Json
+probeJson k =
+  let p = ddlProbe k
+      subjects = subjectsOfObservation p.probeLocks in
+  JObject
+    [ ("cost", costJson p.probeCost)
+    , ("expected", JObject
+        [ ("locks", JArray (map (\tm => JObject [ ("locktype", JString "relation"), ("mode", JString (pgLocksMode (snd tm)))
+                                                 , ("relation", JString (fst tm)) ]) (expectedLocks k subjects)))
+        , ("rewrites", JArray (map JString (rewrites k subjects))) ])
+    , ("observe", observationJson p.probeLocks)
+    , ("op", JInt (cast (ddlOpNumber k)))
+    , ("setup", JArray (map JString (probeFixture ++ p.probeSetup)))
+    , ("statement", JString p.probeStatement)
+    , ("teardown", JArray (map JString probeTeardown))
+    ]
+
+||| Every probe, one per statement kind, as one JSON array.
+export
+probesJson : String
+probesJson = printJson (JArray (map probeJson allDdlOpKinds))

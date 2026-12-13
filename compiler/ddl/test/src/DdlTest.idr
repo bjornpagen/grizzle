@@ -17,6 +17,7 @@ import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockPlanJson
 import System
+import MigrateProbes
 
 %default total
 
@@ -88,11 +89,17 @@ checks = case (userName "qti", userName "zeta", userName "alpha", noLocks) of
   (IsUserName q, IsUserName z, IsUserName a, Found lp) => snapshotChecks q lp (schemaObject z) (schemaObject a)
   _ => [("the test's names are author names and the empty lock plan reads", False)]
 
-main : IO ()
-main = do
+runChecks : IO ()
+runChecks = do
   let failed = filter (\c => not (snd c)) checks
   case failed of
     [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length checks) ++ ")")
     fs => do
       traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs
       exitFailure
+
+||| `grizzle-ddl-test` runs the checks; `grizzle-ddl-test probes` prints Migrate's PostgreSQL 19 probes (MigrateProbes).
+main : IO ()
+main = do
+  args <- getArgs
+  if any (== "probes") args then putStrLn probesJson else runChecks
