@@ -163,14 +163,15 @@ export interface LoadProgram {
 
 /** A statement of a load bound over the installation: its text, its placeholders' types and its plan. */
 /**
- * How the cut reads a stage's rows (LoadStage `cutKeys`): one unit's key (`unit`), the unit and the index among the
- * stage's columns of each field of its key, in the key's order, which a runner reads a document's keys of the unit by;
- * or a stored relation a load credits per document (`relation`, load/derive.ts Credit `perDocument`), every row of the
- * stage one key of it, so two documents touching it share one.
+ * How one unit's key reads a stage's rows (LoadStage `cutKeys`): the unit, and the index among the stage's columns of
+ * each field of its key, in the key's order, which a runner reads a document's keys of the unit by. A stored relation a
+ * load credits per document (CutArm `relation`) is the cut statement's alone: a runner skips the documents after a
+ * refused one by the unit keys it wrote, as a served write's borrow would wait on them, never by a relation it touched.
  */
-export type CutKeyRead =
-	| { readonly kind: "unit"; readonly unit: string; readonly columns: NonEmptyReadonlyArray<number> }
-	| { readonly kind: "relation"; readonly relation: string }
+export interface CutKeyRead {
+	readonly unit: string
+	readonly columns: NonEmptyReadonlyArray<number>
+}
 
 /**
  * A refill of a load bound over the installation (load/types.ts SetRefill): its two statements, its removal then its
@@ -475,10 +476,6 @@ const cutKeysOf = (
 	const keys = new Map<string, Array<CutKeyRead>>()
 	for (const arm of cutArmsOf(b, inserts, perDocument)) {
 		if (arm.kind === "relation") {
-			const own = keys.getOrInsertComputed(arm.stage.name, () => [])
-			if (!own.some((k) => k.kind === "relation" && k.relation === arm.relation)) {
-				own.push({ kind: "relation", relation: arm.relation })
-			}
 			continue
 		}
 		const stage = defined(
@@ -506,13 +503,8 @@ const cutKeysOf = (
 					)
 		})
 		const own = keys.getOrInsertComputed(stage.table.name, () => [])
-		if (
-			!own.some(
-				(k) =>
-					k.kind === "unit" && k.unit === arm.unit && k.columns.every((c, i) => c === columns[i])
-			)
-		) {
-			own.push({ kind: "unit", unit: arm.unit, columns })
+		if (!own.some((k) => k.unit === arm.unit && k.columns.every((c, i) => c === columns[i]))) {
+			own.push({ unit: arm.unit, columns })
 		}
 	}
 	return keys
