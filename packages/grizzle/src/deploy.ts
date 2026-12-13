@@ -42,23 +42,3 @@ export {
 } from "#adapter/migrate/errors.ts"
 export type { UninstallReport } from "#adapter/migrate/uninstall.ts"
 export { CliError, CommittedFilesRefused, SchemaChoiceRefused } from "#cli/errors.ts"
-export { openLoad } from "#cli/load.ts"
-export { loadMachine } from "#cli/machine.ts"
-export {
-	apply,
-	type LoadDocuments,
-	LoadDefect,
-	LoadIngestDied,
-	LoadFailed,
-	LoadLost,
-	type LoadApplyEnd,
-	type LoadApplyReport,
-	type LoadMachine,
-	type LoadOutcome,
-	LoadStale,
-	type LoadSession,
-	type LoadVerdict
-} from "#adapter/load/run.ts"
-export { LoadLocksShort } from "#adapter/load/size.ts"
-export type { FactsOf, LoadBindRefusal } from "#adapter/load/bind.ts"
-export { loadFile, type ServedLoad } from "#compiler/plan/load.ts"

@@ -113,8 +113,8 @@ export interface DbOf<R, P> {
 
 /**
  * A Db's workload handles: each program of P under its name, for R (MemberHandle), so a handle of one Db's program is
- * no handle of another schema's; a loaded member (workload Loaded) has none, since only the installation's owner runs a
- * load (@bjornpagen/grizzle/deploy apply), so no served login's Db can.
+ * no handle of another schema's; a loaded member (workload Loaded) has none: its login runs it as a load, in sets, on a
+ * load session of its own (@bjornpagen/grizzle/load openLoad, apply), never as a Db's call.
  */
 export type WorkloadHandles<R, P> = {
 	readonly [K in keyof P as P[K] extends Loaded<unknown> ? never : K]: MemberHandle<
