@@ -451,8 +451,9 @@ export const deriveRun = (
 							}
 						}
 						for (const r of refills) {
-							yield* session.query(emitText(r.removal, emptyNameMap, costChosen).text, [])
-							yield* session.query(emitText(r.addition, emptyNameMap, costChosen).text, [])
+							for (const statement of r.statements) {
+								yield* session.query(emitText(statement, emptyNameMap, costChosen).text, [])
+							}
 						}
 						const out = new Map<string, Read>()
 						for (const name of storedNames) {

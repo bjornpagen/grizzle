@@ -711,7 +711,10 @@ const refillAt = (
 			)
 		}
 	}
-	return { relation: u.relation, delta, staged, removal, addition }
+	/** The refill's statements in the order a load sends them, the one place it is stated (load/types.ts SetRefill
+	 * `statements`): the removal's statement has ended, its DELETE done, before the addition's MERGE writes a row. */
+	const statements: SetRefill["statements"] = [removal, addition]
+	return { relation: u.relation, delta, staged, statements }
 }
 
 /** A unit form's region (UnitForm `region`), each unit key's values in the key's order, headed by S's unit columns
