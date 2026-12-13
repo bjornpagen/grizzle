@@ -208,6 +208,10 @@ data Rewrite : Q env a -> Q env a -> Type where
   ProductUnion  : Rewrite (Product (UnionAll a b) c) (UnionAll (Product a c) (Product b c))
   ||| ∅ × b = ∅
   ProductEmpty  : Rewrite (Product Empty b) Empty
+  ||| a × ∅ = ∅ (a region with an atom of no row is empty, wherever the atom stands)
+  ProductEmptyR : Rewrite (Product a Empty) Empty
+  ||| σ_(p ∧ p) q = σ_p q (a conjunct twice is once)
+  SelectIdem    : Rewrite (Select (PAnd p p) q) (Select p q)
   ||| a ⊎ b = b ⊎ a (bags only: the order of the rows changes)
   UnionComm     : Rewrite (UnionAll a b) (UnionAll b a)
   ||| (a ⊎ b) ⊎ c = a ⊎ (b ⊎ c)
@@ -308,6 +312,20 @@ filterRight p (x :: xs) ys =
   rewrite filterApp (holds (PRight p)) (map (\y => (x, y)) ys) (pairs xs ys) in
   rewrite filterRightBlock p x ys in cong (map (\y => (x, y)) (filter (holds p) ys) ++) (filterRight p xs ys)
 
+0 pairsNil : (xs : List a) -> pairs xs (the (List b) []) = []
+pairsNil []        = Refl
+pairsNil (x :: xs) = pairsNil xs
+
+0 andSelf : (b : Bool) -> b && b = b
+andSelf True  = Refl
+andSelf False = Refl
+
+0 filterExt : {f, g : a -> Bool} -> ((x : a) -> f x = g x) -> (xs : List a) -> filter f xs = filter g xs
+filterExt fg [] = Refl
+filterExt fg (x :: xs) with (f x) proof fx
+  filterExt fg (x :: xs) | True  = rewrite trans (sym (fg x)) fx in cong (x ::) (filterExt fg xs)
+  filterExt fg (x :: xs) | False = rewrite trans (sym (fg x)) fx in filterExt fg xs
+
 0 permOfEq : xs = ys -> Perm xs ys
 permOfEq Refl = permRefl _
 
@@ -366,6 +384,8 @@ sound db (ProjectFuse {f} {g} {q})   = permOfEq (mapFuse f g (eval db q))
 sound db (ProjectUnion {f} {a} {b})  = permOfEq (mapApp f (eval db a) (eval db b))
 sound db (ProductUnion {a} {b} {c})  = permOfEq (pairsApp (eval db a) (eval db b) (eval db c))
 sound db ProductEmpty                = PNil
+sound db (ProductEmptyR {a})         = permOfEq (pairsNil (eval db a))
+sound db (SelectIdem {p} {q})        = permOfEq (filterExt (\x => andSelf (holds p x)) (eval db q))
 sound db (UnionComm {a} {b})         = permAppComm (eval db a) (eval db b)
 sound db (UnionAssoc {a} {b} {c})    = permOfEq (appAssoc (eval db a) (eval db b) (eval db c))
 sound db UnionEmpty                  = permRefl _
@@ -471,12 +491,6 @@ anySupport f (to, from) with (any f ys) proof py
     anySupport f (to, from) | False | False = Refl
     anySupport f (to, from) | False | True = case anyElem f zs pz of
       (z ** (el, fz)) => absurd (trans (sym py) (elemAny f (from z el) fz))
-
-0 filterExt : {f, g : a -> Bool} -> ((x : a) -> f x = g x) -> (xs : List a) -> filter f xs = filter g xs
-filterExt fg [] = Refl
-filterExt fg (x :: xs) with (f x) proof fx
-  filterExt fg (x :: xs) | True  = rewrite trans (sym (fg x)) fx in cong (x ::) (filterExt fg xs)
-  filterExt fg (x :: xs) | False = rewrite trans (sym (fg x)) fx in filterExt fg xs
 
 ||| A semijoin reads only its right side's support: duplicates there, or any other right side of the same support,
 ||| keep every left row's multiplicity. (So a set rewrite of a semijoin's right side is sound; one of its left side is
