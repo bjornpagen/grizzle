@@ -210,7 +210,7 @@ const siteText = (k: KeySite): string => {
 		case "bound":
 			return `bound ${keysText(k.keys)}`
 		case "unfounded":
-			return `unfounded ${k.relation}(${keysText(k.keys)}).${Arr.join(k.columns, ",")}`
+			return `unfounded ${k.unit}(${keysText(k.keys)})`
 		case "delta":
 			return k.kind
 		case "held":

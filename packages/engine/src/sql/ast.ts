@@ -3432,8 +3432,9 @@ export type CreateFunction =
 			readonly language: "plpgsql"
 			readonly name: ObjectName
 			/**
-			 * VOLATILE, every function but one; STABLE, the rule judge's prefix (physical/ddl/rules.ts addJudgePrefix),
-			 * which reads the installation's secret as it runs and which PostgreSQL folds into no plan.
+			 * VOLATILE, every function but two; STABLE, the rule judge's prefix (physical/ddl/rules.ts addJudgePrefix),
+			 * which reads the installation's secret as it runs and which PostgreSQL folds into no plan, and a sealed unit's
+			 * founded probe (physical/ddl/seal.ts foundedProbe), whose read is at the snapshot of the statement calling it.
 			 */
 			readonly volatility: "VOLATILE" | "STABLE"
 			readonly parallel: "SAFE" | "RESTRICTED" | "UNSAFE"

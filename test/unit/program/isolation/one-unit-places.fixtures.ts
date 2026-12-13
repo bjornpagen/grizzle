@@ -111,7 +111,7 @@ export const siteText = (site: KeySite): string => {
 		case "bound":
 			return `bound ${keysText(site.keys)}`
 		case "unfounded":
-			return `unfounded ${site.relation}(${keysText(site.keys)}).${Arr.join(site.columns, ",")}`
+			return `unfounded ${site.unit}(${keysText(site.keys)})`
 		case "learned":
 			return `learned ${site.relation}(${keysText(site.keys)}).${Arr.join(site.columns, ",")}`
 		case "held":

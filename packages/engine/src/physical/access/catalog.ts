@@ -658,7 +658,8 @@ export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 	return catalogOver(
 		lawCatalogOf(b.model, b.names, new Map([...ledgerHead(b.schema), ...bookkeeping(statements)]), [
 			sessionsKeyed(b.schema),
-			runKeyed(b.schema)
+			runKeyed(b.schema),
+			...b.foundingTables()
 		]),
 		[],
 		(key) => views.has(key),

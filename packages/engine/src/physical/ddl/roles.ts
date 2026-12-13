@@ -19,6 +19,7 @@ import {
 	type RoleEntry,
 	type RoleWorld,
 	type RoleWrite,
+	probesFounding,
 	roleWriteRows
 } from "#compiler/analysis/schema.ts"
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
@@ -1970,6 +1971,16 @@ const addRole = (
 			grant(["EXECUTE"], { kind: "FUNCTION", names: mapNonEmpty(held, (h) => h.name) })
 		)
 	}
+	/** The founded probe of each sealed unit the role probes (analysis/schema.ts probesFounding), which its writes'
+	 * borrow statements call. */
+	const founded = [...b.owned.units.values()]
+		.filter((u) => u.sealed && isNonEmpty(u.members) && probesFounding(checked.world, u))
+		.map((u) => b.foundedProbe(u.name))
+	if (isNonEmpty(founded)) {
+		privileges.push(
+			grant(["EXECUTE"], { kind: "FUNCTION", names: mapNonEmpty(founded, (f) => f.name) })
+		)
+	}
 	b.add(
 		{
 			kind: "privileges",
@@ -1978,7 +1989,13 @@ const addRole = (
 			reasons: why,
 			phase: "publish"
 		},
-		[...after, ...usedNodes(use), ...executes.map((e) => e.node), ...held.map((h) => h.node)]
+		[
+			...after,
+			...usedNodes(use),
+			...executes.map((e) => e.node),
+			...held.map((h) => h.node),
+			...founded.map((f) => f.node)
+		]
 	)
 	return {
 		installed: {

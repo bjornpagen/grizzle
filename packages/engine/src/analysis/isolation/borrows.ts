@@ -1302,34 +1302,27 @@ const settled = (at: BorrowInstallation, unit: string): boolean =>
 
 /**
  * A bound site of `lock` (KeySite `bound`) at which a call writes or reads the rows of `relation`, as the borrow takes it:
- * where `lock` is the settled unit (settled) `relation` sits in, its keys where no row of `relation` stands at the
- * borrow statement's snapshot (KeySite `unfounded`), each of the unit's key fields at the relation's column holding it;
- * else the site itself. A row of the relation that stands there is another call's, committed, or the call's
- * transaction's own, which an earlier call of it inserted under this lock, held to its end: the unit's founding there
- * is committed or the transaction's, every row of it at once, none of which changes after, so neither a read nor an
- * insert there needs the lock, an insert finding only the row it repeats or refused by the seal (physical/ddl/seal.ts).
- * A key where none stands is borrowed as the site is, so the founder of a key not yet founded holds it exclusively and
- * a reader of it waits for that founding to end.
+ * where `lock` is the settled unit (settled) `relation` sits in, its keys where the unit is not founded at the borrow
+ * statement's snapshot (KeySite `unfounded`), keyed by the unit, whatever relation of it the site writes or reads; else
+ * the site itself. A founding of the unit there that stands is another call's, committed, or the call's transaction's
+ * own, which an earlier call of it made under this lock, held to its end: every row of the unit there is committed or
+ * the transaction's, none of which changes after, so neither a read nor an insert there needs the lock, an insert
+ * finding only the row it repeats or refused by the seal (physical/ddl/seal.ts). A key where none stands is borrowed as
+ * the site is, so the founder of a key not yet founded holds it exclusively and a reader of it waits for that founding
+ * to end.
  */
 const unfounded = (
 	at: BorrowInstallation,
 	lock: BorrowLock,
 	relation: string,
 	site: KeySite
-): KeySite => {
-	const place = at.units.get(relation)
-	return site.kind === "bound" &&
-		lock.kind === "unit" &&
-		place?.unit === lock.unit &&
-		settled(at, lock.unit)
-		? {
-				kind: "unfounded",
-				keys: site.keys,
-				relation,
-				columns: mapNonEmpty(place.fields, (f) => f.field)
-			}
+): KeySite =>
+	site.kind === "bound" &&
+	lock.kind === "unit" &&
+	at.units.get(relation)?.unit === lock.unit &&
+	settled(at, lock.unit)
+		? { kind: "unfounded", keys: site.keys, unit: lock.unit }
 		: site
-}
 
 /**
  * Each way a committed row of `relation` proves the sealed unit `unit` founded, as the column of the row that holds each
@@ -3625,7 +3618,7 @@ const siteText = (site: KeySite): string =>
 			case "bound":
 				return `bound ${keysText(site.keys)}`
 			case "unfounded":
-				return `unfounded ${site.relation}(${keysText(site.keys)}).${site.columns.join(",")}`
+				return `unfounded ${site.unit}(${keysText(site.keys)})`
 			case "learned":
 				return `learned ${site.relation}(${keysText(site.keys)}).${site.columns.join(",")}`
 			case "held":

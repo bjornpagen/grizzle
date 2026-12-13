@@ -155,7 +155,9 @@ export interface KeyedTable {
  * is, which holds its primary key, and the key's name, which its index takes. */
 interface InstalledKeyed extends KeyedTable {
 	readonly object: Node<"setup" | "structure">
-	readonly keyName: Identifier<"headKey" | "unitHeadKey" | "sessionsKey" | "ledgerRunKey">
+	readonly keyName: Identifier<
+		"headKey" | "unitHeadKey" | "sessionsKey" | "ledgerRunKey" | "foundingKey"
+	>
 }
 
 /** What a relation's indexes and statistics are built on once every extension has run: a stored relation's table, a
@@ -295,6 +297,14 @@ const widenedRelation = (
 	return undefined
 }
 
+/** A sealed unit's founded probe (physical/ddl/seal.ts foundedProbe): its name with its parameters' types, its object,
+ * and the founding table it reads, as the binding reads it. */
+export interface FoundedProbe {
+	readonly name: FunctionName
+	readonly node: Node<"validate">
+	readonly founding: KeyedTable
+}
+
 /** A constant of parameters' revoke from PUBLIC, which holds EXECUTE on every new function: a library function's and a
  * row function's (physical/ddl/row-functions.ts). */
 export const constantRevoke = (create: CreateConstant): Revoke =>
@@ -391,6 +401,8 @@ export class InstallBuilder {
 	readonly #views = new Map<string, IndexedView>()
 	/** Each keyed table, a head's by its head's spelling and the sealed sessions' by its name (`addKeyed`). */
 	readonly #keyed = new Map<string, InstalledKeyed>()
+	/** Each sealed unit's founded probe, by the unit's name (`addFoundedProbe`). */
+	readonly #foundedProbes = new Map<string, FoundedProbe>()
 	/** The law columns of each stored relation an index may name (`lawColumnFields`). */
 	readonly #lawColumns: ReadonlyMap<string, ReadonlyMap<string, TargetField>>
 	/** Each pattern language the installation spells, by the ARE of its spelling (ir/pattern.ts InstalledSpellings): what
@@ -1102,6 +1114,25 @@ export class InstallBuilder {
 	/** Registers a keyed table, which takes index requests as a table does, before the indexes are planned. */
 	addKeyed(keyed: InstalledKeyed): void {
 		this.#keyed.set(keyed.relation, keyed)
+	}
+
+	/** Registers the sealed unit `unit`'s founded probe (physical/ddl/seal.ts foundedProbe), which a role's grants name. */
+	addFoundedProbe(unit: string, probe: FoundedProbe): void {
+		this.#foundedProbes.set(unit, probe)
+	}
+
+	/** The founding table of every sealed unit with a founded probe (`addFoundedProbe`), as the binding reads it: what
+	 * each probe's read binds (physical/access/catalog.ts installCatalog). */
+	foundingTables(): ReadonlyArray<KeyedTable> {
+		return [...this.#foundedProbes.values()].map((p) => p.founding)
+	}
+
+	/** The sealed unit `unit`'s founded probe (`addFoundedProbe`): every sealed unit with a relation under it has one. */
+	foundedProbe(unit: string): FoundedProbe {
+		return (
+			this.#foundedProbes.get(unit) ??
+			missing(`physical: no founded probe of the sealed unit ${unit}`)
+		)
 	}
 
 	/** Every keyed table the installation creates (`addKeyed`), by the name its requests read it by. */

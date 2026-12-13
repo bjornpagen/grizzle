@@ -1446,10 +1446,14 @@ export const Assignments = g.schema(
 - **A sealed unit's committed founding is borrowed by no call.** A sealed unit founded by served writes alone, no
   relation of it updated or deleted, holds at a key once founded every row its founding wrote there, none of which
   changes after. So a call that inserts a relation of it at a key it holds by its own values, or reads one there, takes
-  the key's lock only where its borrow statement finds no row of that relation there: a row it finds is committed, or
-  its own transaction's, written under that lock. An exact repeat of a committed founding, the same title's bytes
-  inserted by every version that names them, takes no lock and inserts nothing; two calls founding one key not yet
-  founded still take it exclusively, one after the other, and the second inserts nothing.
+  the key's lock only where its borrow statement finds the unit not founded there: one probe of the unit's founding
+  table at the key, through the unit's founded function, which runs as the owner and names no relation of the unit, so
+  a call locks no relation of the unit it states no row of. A founding it finds is committed, or its own
+  transaction's, written under that lock. An exact repeat of a committed founding, the same title's bytes inserted by
+  every version that names them, takes no lock and inserts nothing; two calls founding one key not yet founded still
+  take it exclusively, one after the other, and the second inserts nothing. A role probes a unit where it inserts a
+  relation of it through an entry that holds every row and its claims bind none, since its insert there would learn
+  the same fact from the seal's refusal; another role borrows every key.
 - **Every other relation sits in its derived unit.** A relation no declared unit holds is closed, since `mutable`
   needs a unit, so no call changes or deletes its rows, and its derived unit, keyed by its primary key of scalars, is
   locked only as a referenced row's place. A count, an absence or any read of a relation's rows at a group, the rows

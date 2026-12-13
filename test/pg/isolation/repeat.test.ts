@@ -23,18 +23,28 @@
  * Every witness ends with one title row however many publishes committed. Two keys of one call whose lock ids collide
  * are one lock at the stronger mode, the borrow statement's GROUP BY id with bool_or (borrows.test.ts, its kill of it).
  *
+ * A call names no relation of the sealed unit it states no row of: the borrow statement probes the unit's founding table
+ * (physical/ddl/seal.ts foundedProbe), never a relation of the unit, so at a committed title and at a new one alike a
+ * publish of some of T's relations, Title, Caption and Tag, locks no table or index of the others, which PostgreSQL
+ * would lock had any statement of the call named them (`aCallLocksNoRelationOfASealedUnitItStatesNoRowOf`, oracle:
+ * pg_locks of the call's backend before its COMMIT).
+ *
  * Oracle: specification, the borrow rule's claim: a key whose founding committed is borrowed by no call, and a key not
  * founded is borrowed exclusively by each insert of it, which inserts it once.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { element, finite } from "@bjornpagen/testing/gen"
+import { element, finite, subset } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
+	foundings,
 	type RepeatFeature,
 	repeatTemplate,
 	runRepeat,
+	runUnstated,
+	sealedRelations,
+	type UnstatedFeature,
 	witnesses
 } from "#test/pg/isolation/repeat.fixtures.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -87,3 +97,46 @@ export const anExactRepeatOfACommittedSealedKeyTakesNoLockAndWaitsOnNoneWhileAMi
 			]
 		}
 	)
+
+/** A publish of some of a sealed unit's relations, at a committed title or a new one, holds no lock of a table or an index of a relation of the unit it states no row of. */
+export const aCallLocksNoRelationOfASealedUnitItStatesNoRowOf = property.exhaust(
+	finite((s) => ({
+		stated: s.draw(subset(sealedRelations, { min: 1, max: sealedRelations.length })),
+		founding: s.draw(element(foundings))
+	})),
+	{
+		box: "every nonempty set of the sealed unit T's three relations a publish states rows of, at a title founded and committed with all three, and at a new one",
+		needs: { repeat: Substrate.fresh(repeatTemplate) },
+		situations: [
+			"title committed",
+			"title new",
+			"a relation of T left unstated",
+			"every relation of T stated"
+		] satisfies ReadonlyArray<Reached<UnstatedFeature>>,
+		check:
+			({ repeat }, c: Case<UnstatedFeature>) =>
+			({ stated, founding }) =>
+				Effect.gen(function* () {
+					const seat = yield* repeat
+					yield* Effect.provideService(
+						runUnstated(seat.value, stated, founding, (f) => c.note(f)),
+						Substrate,
+						seat.substrate
+					)
+				}),
+		oracle: {
+			kind: "postgresql",
+			name: "pg_locks of the publish's backend before its COMMIT, each index lock read as its table's"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: '\t\t? { kind: "unfounded", keys: site.keys, unit: lock.unit }\n',
+				replacement:
+					'\t\t? { kind: "learned", keys: site.keys, relation, columns: at.units.get(relation)?.fields.map((f) => f.field) ?? [] }\n',
+				why: "Each site probes its own relation of the unit again, a lookup of it at the key in the site's arm: the borrow statement names every relation of T the publish could insert, so a publish of Title alone locks Caption's and Tag's tables and keys' indexes."
+			}
+		]
+	}
+)

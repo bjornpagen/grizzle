@@ -335,6 +335,21 @@ export const roleWriteRows = (write: RoleWrite): HeldRows => {
 }
 
 /**
+ * Whether the role of `world` probes the sealed unit `unit`'s founding (physical/ddl/seal.ts foundedProbe), which tells
+ * whether any relation of the unit holds a row at a key: exactly where it could learn that fact already, by inserting
+ * at any key, which the unit's seal refuses where another transaction founded it there. So it writes some relation of
+ * the unit through an entry that holds every row of it (HeldRows `every`), and its claims bind no relation of the unit,
+ * which would hold its inserts to its own keys. The one predicate the installation grants the probe by and a write's
+ * borrow statement calls it by, so no call names a probe its role cannot run.
+ */
+export const probesFounding = (world: RoleWorld, unit: OwnedUnit): boolean =>
+	unit.members.every((m) => !world.claims.has(m.relation)) &&
+	[...world.writes.values()].some(
+		(w) =>
+			roleWriteRows(w).kind === "every" && unit.members.some((m) => m.relation === w.target.name)
+	)
+
+/**
  * A role's world: the owned role; its base's checked schema, reality's, so no role is over a role; its write list over
  * the base's handles, by name; and `claims`, the claims membership of each ordinary member of a unit its claims bind
  * (`claimsMemberships`), by the member's name, what a write of the member on the role asks of each fact it states.

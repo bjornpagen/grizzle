@@ -132,7 +132,7 @@ const holdsOf = (type: ScalarType): Holds =>
  * primary key (physical/ddl/context.ts KeyedTable). */
 type InstalledName =
 	| ConstraintName
-	| Identifier<"headKey" | "unitHeadKey" | "sessionsKey" | "ledgerRunKey">
+	| Identifier<"headKey" | "unitHeadKey" | "sessionsKey" | "ledgerRunKey" | "foundingKey">
 
 export interface PlannedIndex extends KeyedIndex {
 	/** The index's identifier: one the engine created, or a key or enforcement index another object installs, whose order is

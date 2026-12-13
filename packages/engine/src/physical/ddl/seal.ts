@@ -75,7 +75,7 @@ import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
 import { lawColumnType, scalarCompression } from "#compiler/ir/physical.ts"
 import type { PhysicalReason } from "#compiler/ir/products.ts"
 import type { TableConstraintLaw } from "#compiler/laws/model/model.ts"
-import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import type { InstallBuilder, KeyedTable } from "#compiler/physical/ddl/context.ts"
 import {
 	definerTrigger,
 	revokedFromPublic,
@@ -112,6 +112,7 @@ import {
 	cte,
 	cteRefAs,
 	distinctCore,
+	exists,
 	and,
 	eq,
 	gt,
@@ -128,6 +129,7 @@ import {
 	withOf
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 
 /** A sealed unit's seal law: the unit, the law's identity, and what it states, with its statement's catalog entry. */
@@ -700,6 +702,73 @@ const foundingProbeFunctions = (
 }
 
 /**
+ * The founded probe of the sealed unit `unit` over its founding table `into`, keyed by `foundingKeys`, each parameter a
+ * key field's value at the type of the key column holding it (`keys`): whether the unit is founded at that key, a row
+ * of its founding table standing there.
+ *
+ *   CREATE FUNCTION <founded of U>(__k1 <t1>, …) RETURNS boolean LANGUAGE plpgsql STABLE … SECURITY DEFINER AS $$
+ *   BEGIN
+ *     RETURN EXISTS (SELECT true FROM <founding of U> AS "r1" WHERE "r1"."<k1>" = __k1 AND …);
+ *   END $$
+ *
+ * A write's borrow statement calls it at each key of a settled sealed unit it may borrow (core/certificate.ts KeySite
+ * `unfounded`), and borrows the key only where it finds none, so the statement names the founding table, through the
+ * probe, and no relation of the unit. STABLE, its query reads at the snapshot of the statement that calls it, the
+ * borrow statement's, taken before any lock: a row it finds there is a founding committed before that statement began
+ * or one its own transaction made, and either way every row of the unit at the key, none of which changes after. It
+ * runs as the owner, the founding table's privileges PUBLIC's none, and is granted to each role that could learn the
+ * same fact by an insert the seal refuses (analysis/schema.ts probesFounding). Its one read is a probe of the founding
+ * table's key, planned and advised as every installed routine's reads are.
+ */
+const foundedProbe = (
+	name: ObjectName,
+	into: ObjectName,
+	foundingKeys: NonEmptyReadonlyArray<string>,
+	keys: NonEmptyReadonlyArray<TypeRef>
+): readonly [PlFunction, Revoke] => {
+	const params = mapNonEmpty(keys, (type, j) => ({ name: `__k${j + 1}`, type }))
+	const fn: PlFunction = {
+		kind: "createFunction",
+		advice: noAdvice,
+		language: "plpgsql",
+		runsUnder: "closedPath",
+		name,
+		params,
+		returns: "boolean",
+		volatility: "STABLE",
+		parallel: "UNSAFE",
+		security: "DEFINER",
+		body: {
+			declare: [],
+			body: [
+				{
+					kind: "return",
+					value: exists(writtenSublink, () =>
+						simpleSelect(
+							[target(lit.bool(true))],
+							[table(into.schema, into.name, rows)],
+							mapNonEmpty(foundingKeys, (k, j) =>
+								eq(col(rows, k), {
+									kind: "plVar",
+									name: defined(params[j], "a key's parameter").name
+								})
+							)
+						)
+					)
+				}
+			]
+		}
+	}
+	return [
+		fn,
+		revokeExecute(
+			name,
+			params.map((p) => p.type)
+		)
+	]
+}
+
+/**
  * Each sealed unit's founding table, in Structure after its members' tables, and, in Validate as a rule's captures are,
  * each member's seal guard and seal trigger (see the header), each object under the unit's seal law. A sealed unit no
  * relation sits under has nothing to seal.
@@ -734,6 +803,20 @@ export const addSeals = (b: InstallBuilder): void => {
 			unit.members.map((m) => b.table(m.relation))
 		)
 		const foundingKeys = mapNonEmpty(created.primaryKey.columns, (c) => c.column)
+		const foundingKeyed: KeyedTable = {
+			relation: into.name,
+			table: into,
+			fields: mapNonEmpty(
+				keyFieldsOf(b.checked, first),
+				(f) => [f.column, { desc: f.desc, type: f.type }] as const
+			),
+			key: foundingKeys
+		}
+		b.addKeyed({
+			...foundingKeyed,
+			object: foundingNode,
+			keyName: identifierOf(identity.foundingKey(unit.name))
+		})
 		const probes = foundingProbesOf(b, unit.name)
 		const [fresh, marked] = foundingProbeFunctions(probes, into, foundingKeys)
 		for (const [named, ddl] of [
@@ -752,6 +835,22 @@ export const addSeals = (b: InstallBuilder): void => {
 				[foundingNode]
 			)
 		}
+		const foundedNamed = identity.foundingFounded(unit.name)
+		const foundedName = objectName(b.schema, b.name(foundedNamed))
+		b.addFoundedProbe(unit.name, {
+			founding: foundingKeyed,
+			name: { ...foundedName, args: [...probes.keys] },
+			node: b.add(
+				{
+					kind: "lawFunction",
+					ident: b.qualified("function", foundedNamed),
+					ddl: foundedProbe(foundedName, into, foundingKeys, probes.keys),
+					reasons,
+					phase: "validate"
+				},
+				[foundingNode]
+			)
+		})
 		for (const member of unit.members) {
 			const memberNode = b.table(member.relation)
 			const guardNamed = identity.sealGuard(unit.name, member.relation)

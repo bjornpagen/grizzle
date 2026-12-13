@@ -184,7 +184,7 @@ const borrowText = (b: Borrow): string =>
 						),
 						" | "
 					)
-				: `${k.kind} ${k.relation}`
+				: `${k.kind} ${k.kind === "unfounded" ? k.unit : k.relation}`
 		),
 		";"
 	)}`

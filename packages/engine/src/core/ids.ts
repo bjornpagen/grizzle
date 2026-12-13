@@ -135,6 +135,7 @@ export type IdentityKind =
 	| "founder"
 	| "foundingJudged"
 	| "foundingFresh"
+	| "foundingFounded"
 	| "foundingMarked"
 	| "lawTrigger"
 	| "lawFunction"

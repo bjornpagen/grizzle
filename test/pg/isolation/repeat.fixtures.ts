@@ -1,7 +1,7 @@
 /** What repeat.test.ts reads: its shape, a publish's statements, and the sessions its witnesses script. */
 
 import { defined } from "@bjornpagen/testing/assert"
-import { Effect, Fiber, Formatter, Option } from "effect"
+import { Array as Arr, Effect, Fiber, Formatter, Option } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Crypto } from "#compiler/public/compute.ts"
 import { bytea, generated, int4, sha256 } from "#compiler/public/fields.ts"
@@ -39,11 +39,14 @@ const Title = relation.generated("Title", { bytes: bytea }, ["d"], (b) => ({
 	d: generated(sha256, Crypto.sha256(b.bytes))
 }))
 const Version = relation("Version", { k: int4, d: sha256 }, ["k"])
+/** Two more relations of T, each a fact of a title at its digest, which a publish may state or leave out. */
+const Caption = relation("Caption", { d: sha256, n: int4 }, ["d"])
+const Tag = relation("Tag", { d: sha256, n: int4 }, ["d"])
 
 const repeatShape = (name: string): Shape => {
 	const S = schema(
 		name,
-		[Title, Version],
+		[Title, Caption, Tag, Version],
 		[
 			unit.sealed("T", { d: sha256 }, "keyed"),
 			unit("K", { k: int4 }, "keyed"),
@@ -51,7 +54,7 @@ const repeatShape = (name: string): Shape => {
 		]
 	)
 	const loader = role(S, "loader", wholeEntriesOf(S), {
-		writes: { Title: "insert", Version: "insert" },
+		writes: { Title: "insert", Caption: "insert", Tag: "insert", Version: "insert" },
 		contexts: [],
 		scope: {}
 	})
@@ -63,7 +66,11 @@ const repeatShape = (name: string): Shape => {
 			sla: { millis: 600_000 },
 			workload: [
 				workload(loader, {
-					publish: ChangeSet.empty(loader).insert(Title, []).insert(Version, [])
+					publish: ChangeSet.empty(loader)
+						.insert(Title, [])
+						.insert(Caption, [])
+						.insert(Tag, [])
+						.insert(Version, [])
 				})
 			]
 		})
@@ -74,12 +81,19 @@ const repeatShape = (name: string): Shape => {
 export const repeatTemplate = shapeTemplate(import.meta, "repeat", repeatShape)
 
 /**
- * The statements of one publish of version `k` naming the title `title`, as its served write's one flight sends them
- * (race.ts callStatements), in the session `session`: the title's bytes inserted, an exact repeat inserting nothing, and
- * the version.
+ * The statements of one publish, as its served write's one flight sends them (race.ts callStatements), in the session
+ * `session`: the rows of T's relations `stated` names at the title `title`, an exact repeat of any inserting nothing,
+ * and the versions `versions` naming it.
  */
-const publishStatements = (s: InstalledShape, session: string, k: number, title: Uint8Array) =>
-	callStatements(s, {
+const publishStatements = (
+	s: InstalledShape,
+	session: string,
+	title: Uint8Array,
+	stated: ReadonlyArray<SealedRelation>,
+	versions: ReadonlyArray<number>
+) => {
+	const d = Sha256.ofBytes(title)
+	return callStatements(s, {
 		session,
 		role: "loader",
 		member: "publish",
@@ -87,13 +101,106 @@ const publishStatements = (s: InstalledShape, session: string, k: number, title:
 			kind: "facts",
 			facts: {
 				insert: {
-					Title: [{ bytes: title }],
-					Version: [{ k, d: Sha256.ofBytes(title) }]
+					Title: stated.includes("Title") ? [{ bytes: title }] : [],
+					Caption: stated.includes("Caption") ? [{ d, n: 1 }] : [],
+					Tag: stated.includes("Tag") ? [{ d, n: 1 }] : [],
+					Version: Arr.map(versions, (k) => ({ k, d }))
 				}
 			},
 			params: {}
 		}
 	})
+}
+
+/** T's relations, each of which a publish states rows of or leaves out (`runUnstated`). */
+export const sealedRelations = ["Title", "Caption", "Tag"] as const
+type SealedRelation = (typeof sealedRelations)[number]
+
+/** Where a measured publish states its rows of T (`runUnstated`): at a title a publish of every relation of T founded
+ * and committed, or at a title no publish founded. */
+export const foundings = ["committed", "new"] as const
+type Founding = (typeof foundings)[number]
+
+export type UnstatedFeature =
+	| `title ${Founding}`
+	| "a relation of T left unstated"
+	| "every relation of T stated"
+
+/**
+ * One publish of the rows of T's relations `stated` at a title founded as `founding` says, measured before its COMMIT:
+ * dies where its backend holds a lock of the table, or of an index, of a relation of T it states no row of, or holds
+ * none of a table it states rows of, which its insert locks. `note` sees what it reached.
+ */
+export const runUnstated = (
+	s: InstalledShape,
+	stated: ReadonlyArray<SealedRelation>,
+	founding: Founding,
+	note: (f: UnstatedFeature) => void
+) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const substrate = yield* Substrate
+			const loader = s.installed.world(defined(s.shape.roles["loader"], "loader"))
+			const { w1, w2 } = yield* openActors(substrate, {
+				w1: { kind: "raw", as: loader },
+				w2: { kind: "raw", as: loader }
+			})
+			const env = yield* exploreEnv(substrate)
+			const title = new TextEncoder().encode(`the ${founding} title of ${Arr.join(stated, " ")}`)
+			const sent = (actor: DirectActor, sql: DirectAction) =>
+				actor.perform(sql).pipe(
+					Effect.filterOrElse(
+						(outcome) => outcome._tag === "Ok",
+						(outcome) => Effect.die(new Error(`${actor.name}: ${Formatter.format(outcome)}`))
+					)
+				)
+			const publish = (actor: DirectActor, of: ReadonlyArray<SealedRelation>) =>
+				Effect.gen(function* () {
+					const statements = yield* publishStatements(s, actor.name, title, of, [])
+					yield* sent(actor, writeBegin(s))
+					for (const sql of statements) {
+						yield* sent(actor, { _tag: "Sql", sql })
+					}
+				})
+			note(`title ${founding}`)
+			if (founding === "committed") {
+				yield* publish(w1, sealedRelations)
+				yield* sent(w1, { _tag: "Commit" })
+			}
+			yield* publish(w2, stated)
+			const held = yield* env.observer.queryValues(lockedTables, [w2.pid])
+			const locked = new Set(Arr.map(held, ([oid]) => String(oid)))
+			const t = s.names
+			const tables = { Title: t.table(Title), Caption: t.table(Caption), Tag: t.table(Tag) }
+			for (const relation of sealedRelations) {
+				const [row] = yield* env.observer.queryValues(tableOid, [tables[relation]])
+				const oid = String(defined(row?.[0], `the oid of ${relation}`))
+				const wanted = stated.includes(relation)
+				if (locked.has(oid) !== wanted) {
+					yield* sent(w2, { _tag: "Rollback" })
+					return yield* Effect.die(
+						new Error(
+							wanted
+								? `a publish of ${Arr.join(stated, ", ")} at a ${founding} title holds no lock of ${relation}, whose rows it inserts`
+								: `a publish of ${Arr.join(stated, ", ")} at a ${founding} title holds a lock of ${relation} or an index of it, a relation of T it states no row of`
+						)
+					)
+				}
+			}
+			note(
+				stated.length === sealedRelations.length
+					? "every relation of T stated"
+					: "a relation of T left unstated"
+			)
+			yield* sent(w2, { _tag: "Rollback" })
+		})
+	)
+
+/** The table of each relation lock backend $1 holds, an index's table in its place. */
+const lockedTables = `SELECT DISTINCT COALESCE(i.indrelid, l.relation)::text FROM pg_catalog.pg_locks AS l LEFT JOIN pg_catalog.pg_index AS i ON i.indexrelid = l.relation WHERE l.locktype = 'relation' AND l.pid = $1::int4`
+
+/** The oid of the table named by its printed name $1. */
+const tableOid = `SELECT pg_catalog.to_regclass($1::text)::oid::text`
 
 /**
  * The witnesses (repeat.test.ts), each from no row stored, every publish a direct transaction of a loader session of its
@@ -145,7 +252,7 @@ export const runRepeat = (s: InstalledShape, w: Witness, note: (f: RepeatFeature
 			/** A publish of version `k`, begun and every statement sent, left open. */
 			const publish = (actor: DirectActor, k: number) =>
 				Effect.gen(function* () {
-					const statements = yield* publishStatements(s, actor.name, k, title)
+					const statements = yield* publishStatements(s, actor.name, title, ["Title"], [k])
 					yield* ok(actor, writeBegin(s))
 					for (const sql of statements) {
 						yield* ok(actor, { _tag: "Sql", sql })

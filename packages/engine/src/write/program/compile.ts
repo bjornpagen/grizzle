@@ -15,7 +15,7 @@ import {
 } from "#compiler/analysis/isolation/borrows.ts"
 import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
 import { propsUnder, unplaced } from "#compiler/analysis/physical/analyze.ts"
-import type { CheckedSchema } from "#compiler/analysis/schema.ts"
+import { type CheckedSchema, probesFounding } from "#compiler/analysis/schema.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type {
 	Borrow,
@@ -1573,6 +1573,18 @@ const keyBindings = (frontend: RestatedFrontend, installation: BorrowInstallatio
 				role.wholeDerived.includes(relation) ||
 				!Object.hasOwn(role.base.relations, relation)
 			return whole ? { kind: "member" } : outside
+		},
+		/** Reality probes every sealed unit's founding as the owner; a role, a unit the installation grants it the probe
+		 * of. */
+		probesFounding: (unit) => {
+			const read = frontend.schema.world
+			return (
+				read.kind !== "role" ||
+				probesFounding(
+					read,
+					defined(frontend.schema.owned.units.get(unit), `the declared unit ${unit}`)
+				)
+			)
 		}
 	}
 }

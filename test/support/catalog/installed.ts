@@ -338,6 +338,35 @@ const constantsOf = (
 	)
 }
 
+/**
+ * Each sealed unit's founded probe (physical/ddl/seal.ts foundedProbe), by the identifier the installation names it by
+ * (identity.foundingFounded, its one part the unit's name), with the tables of the unit's relations.
+ */
+const foundedProbesOf = (
+	installation: Installation
+): ReadonlyMap<string, Extract<InstalledFunction, { readonly kind: "founded" }>> =>
+	new Map(
+		Arr.flatMap(installation.identities, (i) => {
+			const [unit] = i.parts
+			return i.kind === "foundingFounded" && typeof unit === "string"
+				? [
+						[
+							identifierOf(i),
+							{
+								kind: "founded" as const,
+								members: new Set(
+									Arr.map(
+										defined(installation.owned.units.get(unit), `the sealed unit ${unit}`).members,
+										(m) => installation.names.relation(m.relation).name
+									)
+								)
+							}
+						] as const
+					]
+				: []
+		})
+	)
+
 /** The kinds of identity a world's function is named by (physical/ddl/roles.ts worldFunction). */
 const worldFunctionKinds: ReadonlySet<string> = new Set(["filter", "keyProbe", "uniqueProbe"])
 
@@ -387,6 +416,7 @@ export const installedScope = (
 	 * runDdl), created as a ledger object in Setup. */
 	const bookkeeping = new Set([...Arr.map(bookkeepingTables, (b) => b.name), ledgerRunTableName])
 	const ledgers = created(snapshot, "ledger", tableOf)
+	const founded = foundedProbesOf(installation)
 	assert.deepEqual(
 		ledgers,
 		bookkeeping,
@@ -541,7 +571,12 @@ export const installedScope = (
 				...functionsOf("ruleJudge", { kind: "rule" }),
 				...Arr.map(
 					[...created(snapshot, "lawFunction", functionOf)],
-					(name): readonly [string, InstalledFunction] => [name, { kind: "rule" }]
+					(name): readonly [string, InstalledFunction] => [
+						name,
+						Option.getOrElse(Option.fromUndefinedOr(founded.get(name)), () => ({
+							kind: "rule" as const
+						}))
+					]
 				),
 				...functionsOf("immutableGuard", { kind: "immutableGuard" }),
 				...functionsOf("snapshotGuard", { kind: "snapshotGuard" }),

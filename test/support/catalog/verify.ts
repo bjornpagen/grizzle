@@ -63,6 +63,15 @@ export type InstalledFunction =
 	| { readonly kind: "claims" }
 	| { readonly kind: "immutableGuard" }
 	| { readonly kind: "rule" }
+	| {
+			/**
+			 * A sealed unit's founded probe (physical/ddl/seal.ts foundedProbe), STABLE, which a role may execute only
+			 * where it holds INSERT on the table of some relation of the unit (`members`, by table name), so an insert
+			 * the seal refuses would tell it the same fact.
+			 */
+			readonly kind: "founded"
+			readonly members: ReadonlySet<string>
+	  }
 	| { readonly kind: "stamp" }
 	| { readonly kind: "names" }
 	| { readonly kind: "live"; readonly domains: ReadonlyArray<string> }
@@ -319,6 +328,11 @@ export type ErasureProblem =
 			readonly function: string
 			readonly role: string
 			readonly executors: ReadonlyArray<string>
+	  }
+	| {
+			readonly kind: "foundedExecutor"
+			readonly function: string
+			readonly role: string
 	  }
 	| { readonly kind: "foreignFunction"; readonly function: string }
 	| { readonly kind: "triggerDisabled"; readonly trigger: string; readonly table: string }
@@ -1021,6 +1035,28 @@ const functionProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem> => {
 		case "rule":
 		case "clock":
 			return [...definer, ...grantProblems(j, held, allowed.none, allowed.none)]
+		case "founded":
+			return [
+				...installed,
+				...unless(f.volatility === "s", {
+					kind: "volatility",
+					function: f.name,
+					required: "STABLE"
+				}),
+				...grantProblems(j, held, allowed.function, allowed.none),
+				...Arr.flatMap([...executors], (role) =>
+					unless(
+						Arr.some(
+							j.catalog.tables,
+							(t) =>
+								expected.members.has(t.name) &&
+								(Arr.some(t.grants, (g) => g.grantee === role && g.privilege === "INSERT") ||
+									Arr.some(t.columnGrants, (g) => g.grantee === role && g.privilege === "INSERT"))
+						),
+						{ kind: "foundedExecutor", function: f.name, role }
+					)
+				)
+			]
 		case "names":
 		case "live":
 		case "closedConstant":

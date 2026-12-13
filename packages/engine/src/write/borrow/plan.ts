@@ -28,8 +28,8 @@
  * arm (ArmReader `keys`), so its lookup or its lock takes every key. Each key's fields:
  *
  * - `bound`: each unit key field from its source, the arm's rows its inputs' rows, one key per distinct row;
- * - `unfounded`: as `bound`'s, each key kept where no row of the site's relation stands at it (`absenceIn`), one probe
- *   of its primary key a key, so the lock of a key a committed founding holds is never taken;
+ * - `unfounded`: as `bound`'s, each key kept where its unit's founding table holds no row at it (`absenceIn`), one probe
+ *   of the founding table's key a key, so the lock of a key a committed founding holds is never taken;
  * - `learned`, `held`: a lookup of every row of the relation at its key's sources, as the member's queries read it or,
  *   at a key over a law column, from its table (LookupSource), refused where the member's role does not hold it whole
  *   or cannot select a column it reads (`lookupIn`), each unit key field the lookup's column at its
@@ -73,11 +73,13 @@ import {
 	siteTuples
 } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { RelationInfo } from "#compiler/ir/law.ts"
+import { baseTypeRef } from "#compiler/ir/physical.ts"
 import { type FilledRows, inputId, type ScalarParamDecl } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -94,18 +96,16 @@ import {
 	derived,
 	distinctCore,
 	eq,
-	lit,
-	notExists,
+	not,
+	qualifiedCall,
 	operandSelect,
 	operandUnionAll,
 	setOp,
-	simpleSelect,
 	table,
 	target
 } from "#compiler/sql/build.ts"
 import { internal, namedQuery } from "#compiler/sql/naming.ts"
 import type { IndexColumn } from "#compiler/sql/requests.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
 import { lockKey } from "#compiler/write/borrow/lock.ts"
 import {
 	type BorrowArm,
@@ -158,6 +158,9 @@ export interface KeyBindings {
 	readonly column: (relation: string, key: string) => IndexColumn
 	/** Where a lookup of `relation` reading `columns` reads it (LookupSource). */
 	readonly lookup: (relation: string, columns: NonEmptyReadonlyArray<IndexColumn>) => LookupSource
+	/** Whether the write's role probes the sealed unit `unit`'s founding (analysis/schema.ts probesFounding): reality
+	 * always, a role where the installation grants it the probe. */
+	readonly probesFounding: (unit: string) => boolean
 	/** A relation a key is generated at (core/certificate.ts GeneratedKey), as the write's laws hold it: one the write
 	 * writes, whose stored generated field computes the key. */
 	readonly generated: (relation: string) => RelationInfo
@@ -476,7 +479,7 @@ const lookupIn =
 
 /**
  * The conditions that keep an unfounded site's key (KeySite `unfounded`) at the values `values` reads of its unit's key
- * fields, in their order: none, or that no row of the site's relation stands there.
+ * fields, in their order: none, or that its unit is not founded there.
  */
 type AbsenceOf = (
 	site: Extract<KeySite, { readonly kind: "unfounded" }>,
@@ -484,38 +487,34 @@ type AbsenceOf = (
 ) => ReadonlyArray<Expr>
 
 /**
- * An unfounded site's condition in an arm (AbsenceOf): NOT EXISTS a row of its relation at its key, each of its columns
- * equal to the key field's value, a probe of the relation's primary key, which every relation of a unit leads with the
- * unit's key, read where `bindings` says (KeyBindings `lookup`) as a lookup reads it (`lookupIn`). Where the member's
- * role reads no such row, the relation held through a query entry that narrows it or not at all (LookupSource
- * `outside`), no row it reads proves the unit founded, so the condition is none: every key is borrowed, as a bound
- * site's are.
+ * An unfounded site's condition in an arm (AbsenceOf): NOT its unit's founded probe at its key, each value cast to its
+ * key field's base type, the probe's parameter's (physical/ddl/seal.ts foundedProbe), which reads the unit's founding
+ * table by its key as the owner, at the borrow statement's snapshot, and names no relation of the unit, so the
+ * statement locks none it states no row of. Where the role does not probe the unit (KeyBindings `probesFounding`), the
+ * condition is none: every key is borrowed, as a bound site's are.
  *
- *   NOT EXISTS (SELECT true FROM <relation> AS "rN" WHERE "rN"."<column 1>" = <value 1> AND …)
+ *   NOT "<internals>"."<founded of U>"(<value 1>::<type 1>, …)
  */
 const absenceIn =
 	(w: WriteContext, bindings: KeyBindings): AbsenceOf =>
 	(site, values) => {
-		const columns = mapNonEmpty(site.columns, (c) => bindings.column(site.relation, c))
-		const source = bindings.lookup(site.relation, columns)
-		if (source.kind === "outside") {
+		if (!bindings.probesFounding(site.unit)) {
 			return []
 		}
-		const names = namesAt(w, source)
-		const alias = w.cx.relationAlias({ kind: "internal", purpose: "founding row" })
-		const at = names.relation(site.relation)
+		const key = bindings.unitKey(site.unit)
 		return [
-			notExists(writtenSublink, () =>
-				simpleSelect(
-					[target(lit.bool(true))],
-					[table(at.schema, at.name, alias)],
-					mapNonEmpty(columns, (c, i) =>
-						eq(
-							col(alias, c.kind === "field" ? names.column(site.relation, c.field) : c.column),
-							defined(
-								values[i],
-								`the value of the key field ${c.kind === "field" ? c.field : c.column}`
-							)
+			not(
+				qualifiedCall(
+					{
+						kind: "qualified",
+						schema: w.names.schema,
+						name: identifierOf(identity.foundingFounded(site.unit)),
+						volatility: "STABLE"
+					},
+					mapNonEmpty(values, (value, i) =>
+						cast(
+							value,
+							baseTypeRef(w.names, defined(key[i], `the key field ${i} of unit ${site.unit}`).type)
 						)
 					)
 				)

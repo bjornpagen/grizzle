@@ -2640,6 +2640,18 @@ export const identity = Object.freeze({
 			hashed
 		),
 	/**
+	 * Whether the sealed unit `unit` is founded at a key, its founding table holding a row there, which a write's borrow
+	 * statement asks of each key it may borrow the unit at (physical/ddl/seal.ts foundedProbe).
+	 */
+	foundingFounded: (unit: string): Identity<"foundingFounded"> =>
+		mint(
+			"foundingFounded",
+			[unit],
+			[...nameSegments(unit), "founding", "founded"],
+			`founded test of unit ${unit}`,
+			hashed
+		),
+	/**
 	 * The mark of the sealed unit `unit`'s keys a judge run touched, each its transaction founded, as read by the run
 	 * (physical/ddl/seal.ts foundingProbes).
 	 */

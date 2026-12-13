@@ -139,7 +139,9 @@ const siteText = (k: KeySite): string =>
 		? `bound ${keysText(k.keys)}`
 		: k.kind === "delta"
 			? k.kind
-			: `${k.kind} ${k.relation}(${keysText(k.keys)}).${Arr.join(k.columns, ",")}`
+			: k.kind === "unfounded"
+				? `unfounded ${k.unit}(${keysText(k.keys)})`
+				: `${k.kind} ${k.relation}(${keysText(k.keys)}).${Arr.join(k.columns, ",")}`
 
 const borrowText = (b: Borrow): string =>
 	`${b.lock.kind === "unit" ? b.lock.unit : b.lock.relation} ${b.mode} ${Arr.join(Arr.map(b.keys, siteText), ";")}`
