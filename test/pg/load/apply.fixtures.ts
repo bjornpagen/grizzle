@@ -12,7 +12,6 @@ import { element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { Array as Arr, Effect, Equal, Fiber, Option, String as Str } from "effect"
 import type { CallDeadline } from "#adapter/deadline.ts"
-import { applyCallError } from "#adapter/live/call-error.ts"
 import { apply, type LoadOutcome } from "#adapter/load/run.ts"
 import { Db } from "#adapter/public/db.ts"
 import type { CallError } from "#compiler/live/index.ts"
@@ -377,9 +376,7 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 						break
 					case "refused": {
 						refusedBooks.add(defined(batch[i], "a document of the batch").book)
-						/** The refusal as the served call answers it, the one reading both paths' verdicts take. */
-						const answered = applyCallError(verdict.refusal)
-						verdicts[i] = { kind: "refused", laws: lawsOf(answered) }
+						verdicts[i] = { kind: "refused", laws: lawsOf(verdict.refusal) }
 						applies[i] = at
 						break
 					}

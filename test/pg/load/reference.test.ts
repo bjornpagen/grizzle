@@ -19,7 +19,6 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Predicate, String as Str } from "effect"
-import type { ApplyError } from "#adapter/errors/execution.ts"
 import { apply } from "#adapter/load/run.ts"
 import { Db } from "#adapter/public/db.ts"
 import type { CallError } from "#compiler/live/index.ts"
@@ -190,7 +189,7 @@ const faultedBoxes: Space<Faulted> = (source) => ({
 })
 
 /** The laws a refusal names, by their ids, sorted, or its tag where it names none. */
-const lawsOf = (refusal: CallError | ApplyError): ReadonlyArray<string> => {
+const lawsOf = (refusal: CallError): ReadonlyArray<string> => {
 	const refused: unknown = "refused" in refusal ? refusal.refused : undefined
 	const laws: unknown = Predicate.hasProperty(refused, "laws") ? refused.laws : undefined
 	return Arr.isArray(laws)

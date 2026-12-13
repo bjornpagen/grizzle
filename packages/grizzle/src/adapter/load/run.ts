@@ -57,6 +57,8 @@ import {
 } from "#adapter/db/claims.ts"
 import { toResult } from "#adapter/engine.ts"
 import { type ApplyError, ExecutionFailure, type OpenError } from "#adapter/errors/execution.ts"
+import { applyCallError } from "#adapter/live/call-error.ts"
+import type { FailureOf } from "#compiler/live/index.ts"
 import {
 	type AttestationRefused,
 	CallInputRefused,
@@ -279,15 +281,16 @@ export class LoadLost extends Data.TaggedError("LoadLost")<{
 }
 
 /**
- * What a load answers of one document (loop.ts Verdict): stored; refused, `refusal` the very error a served call of it
- * fails with (apply/run.ts ApplyError), its binding's refusal of its input or its facts' same-key conflict, or the
+ * What a load answers of one document (loop.ts Verdict): stored; refused, `refusal` the very CallError a served call of
+ * it answers (live/call-error.ts applyCallError of apply/run.ts ApplyError, converted here at the boundary, so a load's
+ * refusal and a call's are one shape), its binding's refusal of its input or its facts' same-key conflict, or the
  * server's refusal of its own call, replayed and classified by the served path's classifier; or skipped, never applied,
  * because it writes a key of a mutable or upkeep unit that a document refused before it writes (`by`, that document), as
  * the per-call loader leaves a refused unit's later documents.
  */
 export type LoadVerdict =
 	| { readonly kind: "stored" }
-	| { readonly kind: "refused"; readonly refusal: ApplyError }
+	| { readonly kind: "refused"; readonly refusal: FailureOf<"apply"> }
 	| { readonly kind: "skipped"; readonly by: DocOrdinal }
 
 /**
@@ -1049,10 +1052,11 @@ export const apply = (
 				switch (verdict.kind) {
 					case "stored":
 					case "skipped":
-					case "refused":
 						return verdict
+					case "refused":
+						return { kind: "refused", refusal: applyCallError(verdict.refusal) }
 					case "bound":
-						return { kind: "refused", refusal: boundRefusal(laws, verdict.refusal) }
+						return { kind: "refused", refusal: applyCallError(boundRefusal(laws, verdict.refusal)) }
 				}
 			}),
 			applies: [...applies]
