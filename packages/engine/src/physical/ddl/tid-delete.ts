@@ -8,6 +8,7 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
+import { noAdvice } from "#compiler/sql/advice.ts"
 import type { Call, Expr, ObjectName, PlFunction } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -22,11 +23,11 @@ import {
 	provedCore,
 	target
 } from "#compiler/sql/build.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 
 /** The deleter of stored relation `relation` as its installation names it (identity.storedUpkeep, part `deleted`). */
-export const tidDeleterIdentity = (relation: string) => identity.storedUpkeep(relation, "deleted", [])
+export const tidDeleterIdentity = (relation: string) =>
+	identity.storedUpkeep(relation, "deleted", [])
 
 /** The deleter of stored relation `relation`, in its installation's schema `schema`. */
 export const tidDeleterOf = (schema: string, relation: string): ObjectName =>
@@ -42,8 +43,8 @@ const cursorName = "__c"
  * The deleter `fn` of the stored table `table`, whose rows are of the row type `row` and keyed by `key`:
  *
  *   CREATE FUNCTION <fn>(rows <S>[]) RETURNS void … AS $$
- *   DECLARE __c CURSOR FOR SELECT p.<k>, … FROM unnest(rows) AS g CROSS JOIN LATERAL
- *       (SELECT s.<k>, … FROM <S> AS s WHERE s.<k> = g.<k> AND … OFFSET 0) AS p FOR UPDATE OF p;
+ *   DECLARE __c CURSOR FOR SELECT p.c1, … FROM unnest(rows) AS g CROSS JOIN LATERAL
+ *       (SELECT s.<k>, … FROM <S> AS s WHERE s.<k> = g.<k> AND … OFFSET 0) AS p (c1, …) FOR UPDATE OF p;
  *     __c_row record;
  *   BEGIN FOR __c_row IN __c LOOP DELETE FROM <S> WHERE CURRENT OF __c; END LOOP; END $$
  *
@@ -72,7 +73,7 @@ export const tidDeleterFunction = (
 			),
 			fence: "barrier"
 		},
-		key
+		key.map((_, i) => `c${i + 1}`)
 	)
 	return {
 		kind: "createFunction",
@@ -94,7 +95,7 @@ export const tidDeleterFunction = (
 					query: select(
 						provedCore(
 							"keyed",
-							key.map((k) => target(col(probe, k))),
+							key.map((_, i) => target(col(probe, `c${i + 1}`))),
 							[
 								{
 									kind: "joins",
@@ -122,4 +123,6 @@ export const tidDeleterFunction = (
 
 /** The call of the deleter `fn` over the rows `rows`, an array of S's row type: `<fn>(<rows>)`. */
 export const tidDeleted = (fn: ObjectName, rows: Expr): Call =>
-	qualifiedCall({ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "VOLATILE" }, [rows])
+	qualifiedCall({ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "VOLATILE" }, [
+		rows
+	])
