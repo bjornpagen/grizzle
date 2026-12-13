@@ -9,7 +9,7 @@
  *
  * @module
  */
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { PlanAdvice } from "#compiler/core/advice.ts"
@@ -18,13 +18,14 @@ import type { BorrowLock, LockOrder } from "#compiler/core/certificate.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
-import { prepared } from "#compiler/core/prepared.ts"
+import { type Prepared, prepared } from "#compiler/core/prepared.ts"
+import { nominal } from "#compiler/core/brand.ts"
 import type { Sla } from "#compiler/core/sla.ts"
 import { fenceQuery, ownerEntry } from "#compiler/deploy/ledger/ledger.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import type { ClosedRows } from "#compiler/ir/rel.ts"
 import type { CompiledLoadForm, InstalledLoad, LoadStatementText } from "#compiler/load/compile.ts"
-import type { ServedLoad, ServedLoadForm } from "#compiler/load/served.ts"
+import type { ControlText, ServedLoad, ServedLoadForm, ServedLoadStatement } from "#compiler/load/served.ts"
 import { ownerApplySetting } from "#compiler/core/identity.ts"
 import { loginStartupDifference } from "#compiler/physical/ddl/startup.ts"
 import type { PlannedGraph } from "#compiler/physical/planned/graph.ts"
@@ -33,7 +34,7 @@ import type { ArrayMember } from "#compiler/runtime/write/members.ts"
 import type { ServedMatchers } from "#compiler/scalar/regex/matcher.ts"
 import type { ServedContext, ServedPrologue, ServedRefusals } from "#compiler/served/forms.ts"
 import type { Variants } from "#compiler/served/variants.ts"
-import type { EmittedText, Expr, SqlStatement } from "#compiler/sql/ast.ts"
+import type { EmittedText, Expr, SqlStatement, TransactionControl } from "#compiler/sql/ast.ts"
 import { addedCommands, costChosen, emitText, stageTexts } from "#compiler/sql/emit.ts"
 import { call, lit, param, provedSelect, targetAs, types } from "#compiler/sql/build.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
@@ -135,6 +136,18 @@ const enterOf = (): SqlStatement =>
 		...loginStartupDifference.map((s) => ({ parameter: s.parameter, value: lit.text(s.value, types.text) }))
 	])
 
+/** A statement a load sends per apply, which PostgreSQL plans, named (core/prepared.ts) so a session plans it once. */
+const preparedOf = (statement: SqlStatement): Prepared<EmittedText> => {
+	const emitted = emitText(statement, emptyNameMap, costChosen)
+	return prepared({ text: emitted.text, types: emitted.types })
+}
+
+/** A transaction control a load sends, one-shot (load/served.ts ControlText): never planned. */
+const control = (statement: TransactionControl): ControlText =>
+	controlText(emitText(statement, emptyNameMap, costChosen).text)
+
+const controlText = nominal<EmittedText, ControlText>()
+
 /** A statement a runner may send more than once a session, named (core/prepared.ts). */
 const named = (statement: LoadStatementText) =>
 	prepared({ text: statement.text, types: statement.types })
@@ -142,8 +155,8 @@ const named = (statement: LoadStatementText) =>
 /**
  * The entries of the server's lock table an apply of `form` holds beside its borrow's locks: each installed relation its
  * statements reach (CompiledLoadForm `reached`), its indexes, and the TOAST relations of one it writes, as the
- * installation plans them (`planned`); each stage, unindexed; each of the session's tables beside them with its two
- * indexes, its key's and its documents'; and the server's own locks of a transaction (write/borrow/function.ts
+ * installation plans them (`planned`); each stage; each of the session's tables beside them, none indexed (sql/print.ts
+ * printAddedColumns), at most three: itself, its TOAST relation and that relation's index; and the server's own locks of a transaction (write/borrow/function.ts
  * transactionLocks).
  */
 export const loadReserve = (form: CompiledLoadForm, planned: PlannedGraph): number =>
@@ -177,8 +190,6 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 	Result.flatMap(ownerEntry(input.schema, input.planAdvice), (entry) =>
 		catchRefusal((): ServedLoad => {
 			const fence = fenceQuery(input.schema)
-			const sent = (statement: SqlStatement): EmittedText =>
-				emitText(statement, emptyNameMap, costChosen).text
 			const formOf = (form: InstalledForm, served: LoadWriteServed): ServedLoadForm => {
 				const borrow = applyBorrow(
 					input.schema,
@@ -187,22 +198,40 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 					loadReserve(form, input.planned)
 				)
 				const emitted = emitText(borrow.statement, emptyNameMap, costChosen)
+				const stages = form.stages.map((s) => ({
+					stage: s.stage,
+					input: s.input,
+					texts: stageTexts(s.copy, fence),
+					cutKeys: s.cutKeys
+				}))
+				/** Each session table of the form by its name, as the commands that make it: a stage's CREATE (one simple
+				 * Query, its fence among it), an added table's commands (sql/emit.ts addedCommands). */
+				const made = new Map<string, NonEmptyReadonlyArray<EmittedText>>([
+					...stages.map((s) => [s.stage, [s.texts.create]] as const),
+					...form.tables.map((t) => [t.name, addedCommands(t)] as const)
+				])
+				/** A statement of the form, named, with the session tables it names as the commands that make them. */
+				const statementOf = (statement: LoadStatementText): ServedLoadStatement => ({
+					text: named(statement),
+					tables: statement.tables.map((name) =>
+						defined(made.get(name), `the session table ${name}, which a load's statement names, among its form's`)
+					)
+				})
 				return {
 					write: served.write,
 					bound: served.bound,
 					members: served.members,
-					stages: form.stages.map((s) => ({
-						stage: s.stage,
-						input: s.input,
-						texts: stageTexts(s.copy, fence)
-					})),
-					guards: form.guards.map((g) => ({ text: named(g), answers: g.answers })),
+					stages,
+					guards: form.guards.map((g) => ({ ...statementOf(g), answers: g.answers })),
 					strata: form.strata.map((stratum) => {
 						const [first, ...rest] = stratum
-						return [named(first), ...rest.map(named)] as const
+						return [statementOf(first), ...rest.map(statementOf)] as const
 					}),
-					refills: form.refills.map(named),
-					checks: form.checks.map((c) => ({ text: named(c), answers: c.answers })),
+					refills: form.refills.map((r) => ({
+						statements: [statementOf(r.statements[0]), statementOf(r.statements[1])] as const,
+						measure: statementOf(r.measure)
+					})),
+					checks: form.checks.map((c) => ({ ...statementOf(c), answers: c.answers })),
 					borrow: {
 						text: prepared({ text: emitted.text, types: emitted.types }),
 						entries: borrow.entries
@@ -210,9 +239,8 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 					cut:
 						form.cut.kind === "none"
 							? { kind: "none" }
-							: { kind: "query", text: named(form.cut.query) },
-					creates: form.tables.map(addedCommands),
-					truncate: named(form.truncate),
+							: { kind: "query", ...statementOf(form.cut.query) },
+					truncate: statementOf(form.truncate),
 					advice: form.advice
 				}
 			}
@@ -234,18 +262,15 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 				matchers: input.matchers,
 				closed: input.closed,
 				variants: variantsZip(input.installed.variants, input.writes, formOf),
-				mark: sent(markOf()),
-				savepoint: sent({ kind: "savepoint" }),
-				rollback: sent({ kind: "rollbackToSavepoint" }),
+				mark: preparedOf(markOf()),
+				savepoint: control({ kind: "savepoint" }),
+				rollback: control({ kind: "rollbackToSavepoint" }),
 				call: {
-					enter: (() => {
-						const entered = emitText(enterOf(), emptyNameMap, costChosen)
-						return prepared({ text: entered.text, types: entered.types })
-					})(),
+					enter: preparedOf(enterOf()),
 					loginRole: input.installed.role,
 					worldRole: input.worldRole,
 					prologue: input.prologue,
-					immediate: sent({ kind: "setConstraintsImmediate", constraints: "all" })
+					immediate: control({ kind: "setConstraintsImmediate", constraints: "all" })
 				}
 			}
 		})

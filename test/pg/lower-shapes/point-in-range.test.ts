@@ -84,9 +84,8 @@ export const theStaysAndThePointsTheyHoldAreReadByAProbeOfTheLaterReadForEachRow
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					"\t\t\ttable === undefined ? undefined : drivenAllen(table, written, stated.flat(), before, drives)\n",
-				replacement: "\t\t\tundefined\n",
+				original: "\t\t\t\t: drivenAllen(table, written, stated.flat(), before, drives)\n",
+				replacement: "\t\t\t\t: undefined\n",
 				why: "A stay's containment of an earlier point makes no probe: the stay's read is whole and PostgreSQL's Nested Loop filters the containment after joining, the square of the rows."
 			},
 			{

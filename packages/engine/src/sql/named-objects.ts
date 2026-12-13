@@ -138,6 +138,9 @@ const plWrites = (statements: ReadonlyArray<PlStatement>, into: Names): void => 
 			case "forRange":
 				plWrites(s.body, into)
 				break
+			case "deleteEach":
+				into.writes.push(s.table)
+				break
 			case "whenFound":
 			case "wholeReads":
 				plWrites(s.body, into)

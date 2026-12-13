@@ -332,6 +332,7 @@ const childStatementsOf = (s: PlStatement): ReadonlyArray<PlStatement> => {
 		case "returnQuery":
 		case "into":
 		case "setConstraints":
+		case "deleteEach":
 			return []
 	}
 }
@@ -448,6 +449,8 @@ const setBy = (s: PlStatement): ReadonlyArray<string> => {
 			return s.variables
 		case "forRange":
 			return [s.variable]
+		case "deleteEach":
+			return [`${s.cursor}_row`]
 		case "if":
 		case "case":
 		case "whenFound":
@@ -830,6 +833,7 @@ const upkeepRunOf = (routine: JudgeFunction, s: PlStatement): UpkeepRun => {
 		case "return":
 		case "returnQuery":
 		case "setConstraints":
+		case "deleteEach":
 			return assert.fail(
 				`${routine.created.name.name}, an upkeep's function, runs writes alone, not a ${s.kind}`
 			)

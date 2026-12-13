@@ -501,6 +501,8 @@ const bodiesOf = (s: PlStatement): ReadonlyArray<PlBody> => {
 			return [
 				{ body: s.body, rebuild: (at, statement) => ({ ...s, body: s.body.with(at, statement) }) }
 			]
+		case "deleteEach":
+			return []
 		case "forRange":
 		case "whenFound":
 		case "wholeReads":

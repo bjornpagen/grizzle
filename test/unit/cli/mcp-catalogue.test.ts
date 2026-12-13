@@ -169,15 +169,14 @@ export const generateWritesEachDoorsCatalogueAndCheckHoldsItToTheCompile = prope
 		kills: [
 			{
 				file: "packages/grizzle/src/cli/check.ts",
-				original: "\t\treturn Effect.succeed(\n\t\t\tpath === undefined\n\t\t\t\t? []\n",
-				replacement: "\t\treturn Effect.succeed(\n\t\t\ttrue\n\t\t\t\t? []\n",
+				original: "\t\t\tArr.filter(Arr.fromIterable(committed.keys()), (key) => !given.has(key)),",
+				replacement: '\t\t\tArr.filter(Arr.fromIterable(committed.keys()), (key) => kind !== "mcp" && !given.has(key)),',
 				why: "check passes a catalogue of a login listed plainly."
 			},
 			{
 				file: "packages/grizzle/src/cli/generate.ts",
-				original:
-					'\t\tconst held = new Set(Arr.flatMap(staged, (s) => (s.staged[kind] === "none" ? [] : [s.login])))',
-				replacement: "\t\tconst held = new Set(Arr.map(staged, (s) => s.login))",
+				original: "\t\tconst held = new Set(Arr.flatMap(files, (f) => (f.kind === kind ? [f.key] : [])))",
+				replacement: "\t\tconst held = new Set(Arr.map(files, (f) => f.key))",
 				why: "generate leaves the catalogue of a login no longer served through a door."
 			}
 		]

@@ -56,7 +56,10 @@ export interface Parts<St, Gd, Sr, Rf, Ck> {
  * - `savepoint` / `rollback`: the savepoint a prefix pass rolls back to;
  * - `truncate`: every stage's rows of documents from `from` on dropped;
  * - `stratum`: a stratum's inserts, in order;
- * - `refill`: a stored relation's refill;
+ * - `refill`: a stored relation's refill, its removal then its addition;
+ * - `measure`: once a refill's statements have ended, each document's bytes of each side of its change (load/types.ts
+ *   SetRefill `measure`), whose answers its runner decides the apply by: it fits, it is cut again, or a document is
+ *   refused as too large;
  * - `check`: a law's check, answering documents;
  * - `commit`;
  * - `call`: document `document`'s per-call call over the store the apply committed, a transaction of its own (the served
@@ -73,6 +76,7 @@ export type ApplyStep<St, Gd, Sr, Rf, Ck> =
 	| { readonly kind: "savepoint" }
 	| { readonly kind: "stratum"; readonly stratum: Sr }
 	| { readonly kind: "refill"; readonly refill: Rf }
+	| { readonly kind: "measure"; readonly refill: Rf }
 	| { readonly kind: "check"; readonly check: Ck }
 	| { readonly kind: "rollback" }
 	| { readonly kind: "truncate"; readonly from: DocOrdinal }
@@ -111,8 +115,8 @@ export type Over =
 	| { readonly kind: "before"; readonly refused: DocOrdinal }
 
 /**
- * The writes of an apply of `load` over the documents `over` names, after its opening: a savepoint, the strata, the
- * refills and the checks, whose answers its runner reads.
+ * The writes of an apply of `load` over the documents `over` names, after its opening: a savepoint, the strata, each
+ * refill followed by its measure, and the checks, whose answers, and each measure's, its runner reads.
  */
 export const writing = <St, Gd, Sr, Rf, Ck>(
 	load: Parts<St, Gd, Sr, Rf, Ck>,
@@ -120,7 +124,11 @@ export const writing = <St, Gd, Sr, Rf, Ck>(
 ): ReadonlyArray<ApplyStep<St, Gd, Sr, Rf, Ck>> => [
 	...(over.kind === "before" ? [{ kind: "truncate", from: over.refused } as const] : []),
 	{ kind: "savepoint" },
-	...writes(load),
+	...load.strata.map((stratum): ApplyStep<St, Gd, Sr, Rf, Ck> => ({ kind: "stratum", stratum })),
+	...load.refills.flatMap((refill): ReadonlyArray<ApplyStep<St, Gd, Sr, Rf, Ck>> => [
+		{ kind: "refill", refill },
+		{ kind: "measure", refill }
+	]),
 	...load.checks.map((check): ApplyStep<St, Gd, Sr, Rf, Ck> => ({ kind: "check", check }))
 ]
 

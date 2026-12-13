@@ -1384,6 +1384,11 @@ class ScopeWalk {
 					this.#expr(statement.value, query)
 				})
 				return
+			case "deleteEach":
+				this.#at("query", () => {
+					this.#select(statement.query)
+				})
+				return
 			case "forQuery":
 				for (const variable of statement.variables) {
 					this.#variable(variable)
