@@ -93,8 +93,8 @@ data ConstraintPlan : Type where
 
 ||| One (write, constraint) decision.
 public export
-record PlanEntry where
-  constructor MkPlanEntry
+record ConstraintDecision where
+  constructor MkConstraintDecision
   entryWrite : DeclPath
   entryConstraint : DeclPath
   entryPlan : ConstraintPlan
