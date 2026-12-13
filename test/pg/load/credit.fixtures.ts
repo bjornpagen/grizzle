@@ -35,6 +35,7 @@ import { loaded, workload } from "#compiler/public/workload.ts"
  */
 import type { creditShapes } from "#test/pg/load/credit.dictionary.ts"
 import { migratedOnceTemplate } from "#test/support/installed.ts"
+import type { LiveClaim } from "#test/support/load/claims.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { readerLogin } from "#test/support/serving.ts"
 
@@ -69,6 +70,25 @@ const baseOf = (name: string, shape: CreditShape) =>
 		]
 	)
 
+/**
+ * Lines claimed live, as storage keeps it where it reads `relation`, a relation its unit's writes leave open: its
+ * upkeep's delta unbounded at Books (core/causes.ts LiveReason `unboundedUpkeep`).
+ */
+const linesLive = (relation: string): ReadonlyArray<LiveClaim> => [
+	{
+		relation: "Lines",
+		why: {
+			kind: "unboundedUpkeep",
+			unit: "Books",
+			fields: ["book"],
+			delta: { reason: "open", relation }
+		}
+	}
+]
+
+/** No relation claimed live. */
+const noLive: ReadonlyArray<LiveClaim> = []
+
 /** Lines over `base`, read the shape's way, with the schema holding it (and BookTexts where the shape declares it). */
 const linesOf = (name: string, shape: CreditShape) => {
 	const base = baseOf(name, shape)
@@ -93,7 +113,7 @@ const linesOf = (name: string, shape: CreditShape) => {
 					[]
 				),
 				stored: ["Lines"],
-				live: []
+				live: noLive
 			}
 		case "selection-restricted":
 			return {
@@ -116,7 +136,7 @@ const linesOf = (name: string, shape: CreditShape) => {
 					[]
 				),
 				stored: ["Lines"],
-				live: []
+				live: noLive
 			}
 		case "through a stored relation":
 		case "through an imported query": {
@@ -150,23 +170,9 @@ const linesOf = (name: string, shape: CreditShape) => {
 					[]
 				),
 				stored: shape === "through a stored relation" ? ["BookTexts"] : [],
-				live: [
-					{
-						relation: "Lines",
-						why: {
-							kind: "unboundedUpkeep",
-							unit: "Books",
-							fields: ["book"],
-							delta: {
-								reason: "open",
-								relation:
-									shape === "through a stored relation"
-										? "BookTexts"
-										: "__canonical_69de7d93e5518c49"
-							}
-						}
-					}
-				]
+				live: linesLive(
+					shape === "through a stored relation" ? "BookTexts" : "__canonical_69de7d93e5518c49"
+				)
 			}
 		}
 	}

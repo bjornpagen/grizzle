@@ -8,7 +8,8 @@
  *
  * @module
  */
-import { Array as Arr, String as Str } from "effect"
+import { exact } from "@bjornpagen/testing/oracle"
+import { Array as Arr, Option, String as Str } from "effect"
 import type { LiveReason } from "#compiler/core/causes.ts"
 import { conversionOf } from "#compiler/core/identity.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
@@ -98,12 +99,16 @@ export const liveBreaksOf = (
 ): ReadonlyArray<string> =>
 	Arr.flatMap(claims.live, ({ relation, why }) => {
 		const held = installation.checked.holding(relation)
-		const claimed = JSON.stringify(why)
-		return held?.kind === "live" && JSON.stringify(held.why) === claimed
-			? []
-			: [
-					`${claims.fixture} claims ${relation} live (${claimed}); the installation holds it ${held === undefined ? "nowhere" : held.kind === "live" ? `live (${JSON.stringify(held.why)})` : held.kind}`
-				]
+		const claimed = `${claims.fixture} claims ${relation} live (${exact.describe(why)})`
+		if (held?.kind !== "live") {
+			return [`${claimed}; the installation holds it ${held === undefined ? "nowhere" : held.kind}`]
+		}
+		return Option.match(exact.diff(why, held.why), {
+			onNone: () => [],
+			onSome: (difference) => [
+				`${claimed}; the installation keeps it live for another reason: ${difference}`
+			]
+		})
 	})
 
 /** `claims` held of `installation`: every break of them (claimBreaksOf) refused at once, by name. */
