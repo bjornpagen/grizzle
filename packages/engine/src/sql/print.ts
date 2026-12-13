@@ -2149,17 +2149,28 @@ const nestedSelect = (select: OperandSelect, reader: "named" | "placed"): string
 	`(${printSelectInline(select, reader)})`
 
 /**
- * A query's body on one line, its core read as `reader` says (`coreClauses`); a set operation's arms by name, since the
- * first arm's names are the operation's, which its ORDER BY reads.
+ * How a body read as `reader` reads a set operation's arms and a parenthesized query (`CoreReader`): by place where it is
+ * read by place and no ORDER BY reads it, so no arm prints a name its reader never reads (the list of a CTE or a derived
+ * table that names its columns holds them); else by name, since the first arm's names are the operation's, which an
+ * ORDER BY, its own or one PostgreSQL merges onto the parenthesized query (gram.y select_with_parens), or its reader
+ * reads.
  */
+const armReader: { readonly [R in CoreReader]: "named" | "placed" } = {
+	ordered: "named",
+	placedOrdered: "named",
+	named: "named",
+	placed: "placed"
+}
+
+/** A query's body on one line, its core read as `reader` says (`coreClauses`), a set operation's arms and a parenthesized query as `armReader`. */
 const bodyInline = (body: OperandBody, reader: CoreReader): string => {
 	switch (body.kind) {
 		case "core":
 			return inlineText((row) => coreClauses(row, body, "SELECT", reader))
 		case "select":
-			return nestedSelect(body, byPlace(reader) ? "placed" : "named")
+			return nestedSelect(body, armReader[reader])
 		case "setOp":
-			return body.arms.map((arm) => bodyInline(arm, "named")).join(` ${body.op} `)
+			return body.arms.map((arm) => bodyInline(arm, armReader[reader])).join(` ${body.op} `)
 	}
 }
 
@@ -2169,13 +2180,13 @@ const bodyBlock = (out: Lines, body: OperandBody, reader: CoreReader): void => {
 		case "core":
 			return coreClauses(out, body, "SELECT", reader)
 		case "select":
-			return out.line(nestedSelect(body, byPlace(reader) ? "placed" : "named"))
+			return out.line(nestedSelect(body, armReader[reader]))
 		case "setOp":
 			for (const [i, arm] of body.arms.entries()) {
 				if (i > 0) {
 					out.line(body.op)
 				}
-				bodyBlock(out, arm, "named")
+				bodyBlock(out, arm, armReader[reader])
 			}
 	}
 }

@@ -22,7 +22,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
  * planned, for each call after its reset; statementsOf for the statements the call sends.
  */
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, String as Str } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import {
@@ -140,8 +140,23 @@ export const aPublishWritesAtItsWidthAndPlansNothingWarm = property.explore(publ
 		name: "pg_stat_statements, track all and track_planning on, each entry's plans and planned text of one publish on a brand-new backend and a later one on the same session, each after its reset; statementsOf"
 	},
 	show: Formatter.format,
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"test/pg/plan-bounds/publish-budget.test.ts#aPublishWritesAtItsWidthAndPlansNothingWarm:3.0:1.0.0.0"
+			),
+			reason:
+				'a publish of two members joined and checked: each materialized CTE that lists its columns, a UNION ALL of the inserted, the stored and the refused rows, printed its arms by name, `"r40"."c4" AS "c8"`, aliases PostgreSQL reads nowhere, 10 in one statement (floor seed 0xe17d5688)',
+			since: "2026-12-13"
+		}
+	],
 	kills: [
+		{
+			file: "packages/engine/src/sql/print.ts",
+			original: '\tplaced: "placed"\n',
+			replacement: '\tplaced: "named"\n',
+			why: "A set operation read by place prints its arms by name: a publish's CTE of a column list names every arm's outputs again, 10 aliases in one statement."
+		},
 		{
 			file: "packages/engine/src/sql/bind.ts",
 			original: "\tconst own = named ? ownNames(outputs) : undefined\n",
