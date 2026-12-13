@@ -185,7 +185,7 @@ import {
 	type GrantRole,
 	type ObjectName,
 	type Revoke,
-	type RoleAttributes,
+	type DatabasePrivilege,
 	type SqlStatement,
 	storageKeyName,
 	storageKeyOf,
@@ -209,6 +209,7 @@ import {
 	tableCol,
 	types
 } from "#compiler/sql/build.ts"
+import { applyDatabaseGrants, loginDatabaseGrants } from "#compiler/sql/catalog.ts"
 import { anchorFor, type TableGeneration } from "#compiler/sql/generation.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import {
@@ -394,6 +395,7 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	rowType: 15,
 	constant: 15,
 	functionOwner: 16,
+	applyRole: 16,
 	schema: 17
 }
 
@@ -2577,6 +2579,7 @@ class Differ {
 				}
 				return
 			case "functionOwner":
+			case "applyRole":
 				if (before === "anew") {
 					this.sql("setup", o.ddl)
 				} else if (!sameRecord(before, o)) {
@@ -2639,6 +2642,7 @@ class Differ {
 				return
 			case "ruleJudge":
 			case "lawFunction":
+			case "loadFunction":
 				if (before === "anew") {
 					this.sql("validate", o.ddl)
 				} else if (!sameRecord(before, o)) {
@@ -2975,6 +2979,7 @@ class Differ {
 			previous.kind !== "sessionFunction" &&
 			previous.kind !== "ruleJudge" &&
 			previous.kind !== "lawFunction" &&
+			previous.kind !== "loadFunction" &&
 			previous.kind !== "immutableGuard"
 		) {
 			this.sql(slot, ddl)
@@ -4311,12 +4316,13 @@ class Differ {
 		const drop = (kind: Dropped, d: Action): void => {
 			this.removal(dropOrder[kind], order, d)
 		}
-		/** A role's drop: a login's grants on the database revoked (sql/ast.ts RevokeLoginGrants), the end of every session
-		 * that holds a temporary object of it, then its DROP ROLE, which PostgreSQL refuses (2BP01) while either stands
-		 * (sql/ast.ts EndHolders). */
-		const dropRole = (kind: Dropped, name: string, attributes: RoleAttributes): void => {
-			if (attributes.kind === "login") {
-				drop(kind, actionOf({ kind: "revokeLoginGrants", role: name }))
+		/** A role's drop: its privileges on the database revoked (sql/ast.ts DatabaseGrants), a login's every one the sign-in
+		 * grants and the apply role's TEMPORARY (`held`), the end of every session that holds a temporary object of it,
+		 * then its DROP ROLE, which PostgreSQL refuses (2BP01) while either stands (sql/ast.ts EndHolders). */
+		const dropRole = (kind: Dropped, name: string, held: ReadonlyArray<DatabasePrivilege>): void => {
+			const [h0, ...hs] = held
+			if (h0 !== undefined) {
+				drop(kind, actionOf({ kind: "databaseGrants", action: "revoke", privileges: [h0, ...hs], role: name }))
 			}
 			drop(kind, actionOf({ kind: "endHolders", roles: [name] }))
 			drop(kind, actionOf({ kind: "drop", object: "ROLE", name, ifExists: false }))
@@ -4409,6 +4415,7 @@ class Differ {
 			case "snapshotGuard":
 			case "sessionFunction":
 			case "lawFunction":
+			case "loadFunction":
 			case "immutableGuard":
 				drop(
 					v.kind,
@@ -4432,6 +4439,7 @@ class Differ {
 				)
 				return
 			case "functionOwner":
+			case "applyRole":
 				for (const g of o.ddl) {
 					if (g.kind === "grant") {
 						this.removal(
@@ -4441,7 +4449,7 @@ class Differ {
 						)
 					}
 				}
-				dropRole(v.kind, v.create.name, v.create.attributes)
+				dropRole(v.kind, v.create.name, v.kind === "applyRole" ? applyDatabaseGrants : [])
 				return
 			case "immutableTrigger":
 			case "lawTrigger":
@@ -4499,7 +4507,11 @@ class Differ {
 			}
 			case "role":
 			case "decoder":
-				dropRole(v.kind, v.create.name, v.create.attributes)
+				dropRole(
+					v.kind,
+					v.create.name,
+					v.create.attributes.kind === "login" ? loginDatabaseGrants : []
+				)
 				return
 			case "secret":
 				drop(
@@ -5852,6 +5864,7 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		case "sessionFunction":
 		case "ruleJudge":
 		case "lawFunction":
+		case "loadFunction":
 		case "immutableGuard":
 		case "worldFunction":
 			return [{ kind: "FUNCTION", name: functionNameOf(v.create) }]
@@ -5867,6 +5880,7 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		case "lawTrigger":
 		case "role":
 		case "functionOwner":
+		case "applyRole":
 		case "membership":
 		case "privileges":
 		case "policy":

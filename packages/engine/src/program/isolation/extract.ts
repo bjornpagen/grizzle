@@ -4879,7 +4879,7 @@ const statementColumns = (
 		case "merge":
 			visitDml(sent, visitor)
 			break
-		case "revokeLoginGrants":
+		case "databaseGrants":
 		case "adoptRole":
 		case "alterDefaultPrivileges":
 		case "alterDomain":

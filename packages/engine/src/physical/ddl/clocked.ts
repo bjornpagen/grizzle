@@ -74,7 +74,7 @@ import { type Clock, clocksOf, headNameOf, scopeKeyAt } from "#compiler/ir/insta
 import type { LawField } from "#compiler/ir/law.ts"
 import { clockNow, type InstalledClock } from "#compiler/physical/ddl/clock.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import { definerTrigger, thisTransaction, triggerRefusal } from "#compiler/physical/ddl/definer.ts"
+import { acts, definerTrigger, thisTransaction, triggerRefusal } from "#compiler/physical/ddl/definer.ts"
 import { headStamper, unstamped } from "#compiler/physical/ddl/stamps.ts"
 import { enforcement } from "#compiler/physical/obligations/graph.ts"
 import {
@@ -476,7 +476,7 @@ export const addClockGuards = (b: InstallBuilder, installed: InstalledClock): vo
 				{
 					kind: "lawFunction",
 					ident: b.qualified("function", guard.named),
-					ddl: definerTrigger(fn, guardDeclarations, guard.body, "acts"),
+					ddl: definerTrigger(fn, guardDeclarations, guard.body, acts),
 					reasons,
 					phase: "validate"
 				},

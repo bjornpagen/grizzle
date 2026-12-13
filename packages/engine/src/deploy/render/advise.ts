@@ -376,7 +376,7 @@ const readsRows = (statement: SqlStatement): boolean => {
 		case "merge":
 		case "fillStored":
 			return true
-		case "revokeLoginGrants":
+		case "databaseGrants":
 		case "adoptRole":
 		case "alterDefaultPrivileges":
 		case "alterDomain":

@@ -46,7 +46,8 @@ import {
 	printCommands,
 	printedStatement,
 	printStageCreate,
-	printStatementCut
+	printStatementCut,
+	stagedSpelling
 } from "#compiler/sql/print.ts"
 import { disjointUpdates } from "#compiler/sql/regions.ts"
 
@@ -280,15 +281,10 @@ export const emitStaged = (
 	const sent = emitText(statement, nameMap, binding)
 	const cut = printStatementCut(dmlOf(sent.bound))
 	const types = new Map<number, string>()
-	const text = cut.holes.reduce((out, hole) => {
-		switch (hole.kind) {
-			case "placeholder":
-				types.set(hole.number, hole.type)
-				return `${out}$${hole.number}::${hole.type}${hole.after}`
-			case "input":
-				return `${out}${hole.staged}${hole.after}`
-		}
-	}, cut.head)
+	const text = stagedSpelling(cut, (number, type) => {
+		types.set(number, type)
+		return `$${number}::${type}`
+	})
 	return {
 		emitted: sent,
 		text: emitted(text),

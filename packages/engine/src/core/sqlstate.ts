@@ -159,6 +159,20 @@ export const sqlstates = {
 	 * at, which the update's held check raises (write/put/statement.ts buildHeldCheck). */
 	grizzleMissingKey: brand("23Z01"),
 	/**
+	 * grizzle's own, of class 23: a load's refusal, which a check of its apply raises inside the apply's guarded writes
+	 * and their handler catches by this code alone (load/body.ts, WHEN SQLSTATE '23Z02'), so it never leaves the apply's
+	 * function. A native 23xxx (a key, a CHECK, a reference, 23Z01) is never caught there: it propagates and aborts the
+	 * apply as it aborts a per-call write.
+	 */
+	grizzleLoadRefused: brand("23Z02"),
+	/**
+	 * grizzle's own, of class 54: a load's refill whose change passes what one map of a stored relation's rows holds
+	 * (core/wire.ts derivedMapMaxBytes), which its apply's measure raises and the apply's wrapper catches by this code
+	 * alone (physical/ddl/load-apply.ts measured), its writes undone and its end `recut` at the document the change
+	 * passed the bound at; it never leaves the apply's function.
+	 */
+	grizzleDerivedRecut: brand("54Z02"),
+	/**
 	 * grizzle's own, of class 55 (object not in prerequisite state), which the snapshot guard raises (snapshotGuardDdl):
 	 * the ledger holds an unfinished folder, a migration running or stopped part-way; or its latest
 	 * complete target is not the Db's snapshot. Neither is of class 40: the same call on the same Db meets it again.

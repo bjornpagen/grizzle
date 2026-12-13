@@ -8,7 +8,7 @@ import { type Identity, identifierOf, identity } from "#compiler/core/identity.t
 import type { RelationInfo } from "#compiler/ir/law.ts"
 import type { DeployPhase, PhysicalKind, PhysicalReason } from "#compiler/ir/products.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import { definerTrigger, triggerRefusal } from "#compiler/physical/ddl/definer.ts"
+import { acts, definerTrigger, triggerRefusal, yieldAfter, yieldsIn } from "#compiler/physical/ddl/definer.ts"
 import { enforcement, type Node, type ObjectSpec } from "#compiler/physical/obligations/graph.ts"
 import type {
 	CreateImmutableGuardTrigger,
@@ -250,6 +250,7 @@ export const addImmutableGuards = (b: InstallBuilder): void => {
 			})
 		const named = identity.immutableGuard(relation.name)
 		const fn = objectName(b.schema, b.name(named))
+		const yields = yieldsIn(b)
 		const ddl: readonly [PlFunction, Revoke] = definerTrigger(
 			fn,
 			[],
@@ -291,7 +292,7 @@ export const addImmutableGuards = (b: InstallBuilder): void => {
 						]
 					: [])
 			],
-			"yields"
+			yields
 		)
 		const reasons = [enforcement(`the immutability of relation ${relation.name}`)]
 		const table = b.table(relation.name)
@@ -303,7 +304,7 @@ export const addImmutableGuards = (b: InstallBuilder): void => {
 				reasons,
 				phase: "validate"
 			},
-			[table]
+			[table, ...yieldAfter(yields)]
 		)
 		b.add({ ...guardTrigger("rows", table, fn, reasons), phase: "validate" }, [fnNode, table])
 	}
@@ -396,7 +397,7 @@ export const addTruncateGuards = (b: InstallBuilder): void => {
 				hint: "delete its rows: a DELETE is judged"
 			})
 		],
-		"yields"
+		acts
 	)
 	const reasons = [enforcement("every law and stored relation over a relation's rows")]
 	const fnNode = b.add(

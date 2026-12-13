@@ -15,6 +15,7 @@ import type { BuiltinTypeName, LiteralValue, TypeRef, TypeSchema } from "#compil
 import type { Direction } from "#compiler/core/order.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import type { Sla } from "#compiler/core/sla.ts"
+import type { Sqlstate } from "#compiler/core/sqlstate.ts"
 import type { Assignments } from "#compiler/sql/generation.ts"
 import type { NameMap } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
@@ -749,7 +750,11 @@ export type Expr =
 	| { readonly kind: "domainValue" }
 	| User
 	| PlRecord
-	| { readonly kind: "plSpecial"; readonly name: "TG_TABLE_NAME" | "TG_TABLE_SCHEMA" | "TG_OP" }
+	| {
+			/** A PL/pgSQL special variable: a trigger's TG_ variables, or FOUND, whether the statement before it found a row. */
+			readonly kind: "plSpecial"
+			readonly name: "TG_TABLE_NAME" | "TG_TABLE_SCHEMA" | "TG_OP" | "FOUND"
+	  }
 	| { readonly kind: "field"; readonly record: PlRecord; readonly field: string }
 	| RegclassRef
 	| {
@@ -3322,7 +3327,7 @@ export type PlStatement =
 			 * DELETE FROM <table> WHERE CURRENT OF <cursor>; END LOOP` (sql/print.ts, its block's one place to spell them). A
 			 * DELETE WHERE CURRENT OF plans one Tid Scan, no choice (PostgreSQL 19 allpaths.c, a CurrentOfExpr's relation
 			 * reads by its tid alone), so the delete reads `table` only at the rows the cursor reached by its keys. Only a
-			 * block's top level holds one; CURRENT OF and FOR UPDATE are spelled nowhere else.
+			 * block's level holds one, its top level and a `guarded` there; CURRENT OF and FOR UPDATE are spelled nowhere else.
 			 */
 			readonly kind: "deleteEach"
 			readonly cursor: string
@@ -3389,6 +3394,19 @@ export type PlStatement =
 			readonly body: NonEmptyReadonlyArray<PlStatement>
 	  }
 	| {
+			/**
+			 * BEGIN <body> EXCEPTION WHEN SQLSTATE '<sqlstate>' THEN <handler> END: `body` run in a subtransaction of its own,
+			 * which an error of `sqlstate` raised in it rolls back, every write of `body` undone, before `handler` runs; an
+			 * error of any other state propagates (PostgreSQL 19 documentation, "Trapping Errors"). A load's apply guards its
+			 * writes so (load/compile.ts): a check's refusal undoes them and the handler writes the prefix that admits. Its
+			 * body and handler are its block's level, so a deleteEach in either is declared by the block.
+			 */
+			readonly kind: "guarded"
+			readonly body: NonEmptyReadonlyArray<PlStatement>
+			readonly sqlstate: Sqlstate
+			readonly handler: NonEmptyReadonlyArray<PlStatement>
+	  }
+	| {
 			/** An exhaustive CASE: no ELSE, so a value no WHEN lists raises CASE_NOT_FOUND. */
 			readonly kind: "case"
 			readonly operand: Expr
@@ -3410,6 +3428,19 @@ export type PlStatement =
 			readonly kind: "setConstraints"
 			readonly timing: "deferred" | "immediate"
 			readonly constraints: "all" | NonEmptyReadonlyArray<ObjectName>
+	  }
+	| {
+			/**
+			 * A load's session table made by its open (physical/ddl/load-apply.ts openFunction), as the open's owner, the
+			 * apply role: `CREATE TEMP TABLE pg_temp.<name> (<columns>) ON COMMIT DELETE ROWS`, no constraint and no index
+			 * (SessionTable), and, of a stage, `GRANT INSERT ON pg_temp.<name> TO <inserters>`, the one privilege the
+			 * login's world roles hold of it, by which their COPY fills it. Static SQL of its block, a utility statement PL/pgSQL runs as it is.
+			 */
+			readonly kind: "createSessionTable"
+			readonly table: SessionTable
+			/** The roles a stage's INSERT is granted to: the world roles the login's flight runs as after its prologue's
+			 * SET ROLE, whose COPY fills it. An added table grants none. */
+			readonly inserters: NonEmptyReadonlyArray<string>
 	  }
 	| {
 			/** A data-modifying statement run for its effect alone: a rule capture's deletion of the marker row its arm
@@ -3443,6 +3474,14 @@ export interface PlBlock {
 	readonly declare: ReadonlyArray<PlDeclaration>
 	readonly body: NonEmptyReadonlyArray<PlStatement>
 }
+
+/**
+ * A load's session table (PlStatement `createSessionTable`): a stage, which the login COPYs a relation input's rows into
+ * (StageCopy), or an added table the apply writes and reads alone (AddedTable).
+ */
+export type SessionTable =
+	| { readonly kind: "stage"; readonly copy: StageCopy }
+	| { readonly kind: "added"; readonly added: AddedTable }
 
 /** One argument of a function: the refusal function's three texts (write/refusal.ts). A trigger function takes none. */
 export interface FunctionParam {
@@ -3833,16 +3872,22 @@ export interface AdoptRole {
 }
 
 /**
- * REVOKE <every login's grant> ON DATABASE :"DBNAME" FROM <role>: what migrate's sign-in grants every login on the
- * database, the one roster of it (sql/catalog.ts loginDatabaseGrants: CONNECT and TEMPORARY), each a pg_shdepend row
- * that DROP ROLE refuses (2BP01), revoked in the transaction that drops the login, right before its DROP ROLE
- * (deploy/diff/diff.ts dropRole), so exactly the logins a migration drops lose them, and a grant the roster gains is
- * revoked as it is granted.
+ * GRANT <privileges> ON DATABASE :"DBNAME" TO <role>, or REVOKE ... FROM it: a role's privileges on the installation's
+ * database, the one statement of them, each a pg_shdepend row that DROP ROLE refuses (2BP01). A login holds what
+ * migrate's sign-in grants it (sql/catalog.ts loginDatabaseGrants: CONNECT and TEMPORARY); the apply role holds
+ * TEMPORARY, granted as it is created (physical/ddl/load-apply.ts addApplyRole), so its open makes a session's tables.
+ * Each is revoked in the transaction that drops its role, right before its DROP ROLE (deploy/diff/diff.ts dropRole), so
+ * exactly the roles a migration drops lose them.
  */
-export interface RevokeLoginGrants {
-	readonly kind: "revokeLoginGrants"
+export interface DatabaseGrants {
+	readonly kind: "databaseGrants"
+	readonly action: "grant" | "revoke"
+	readonly privileges: NonEmptyReadonlyArray<DatabasePrivilege>
 	readonly role: string
 }
+
+/** A privilege a role of an installation holds on its database (DatabaseGrants). */
+export type DatabasePrivilege = "CONNECT" | "TEMPORARY"
 
 /**
  * The end of every session that holds a temporary object of one of `roles`, by stem, which a migration sends right
@@ -3974,7 +4019,7 @@ export type Ddl =
 	| CreateRowType
 	| AlterRowType
 	| AdoptRole
-	| RevokeLoginGrants
+	| DatabaseGrants
 	| EndHolders
 	| PackConstant
 	| CreateConstant
@@ -4056,7 +4101,7 @@ export type ManifestStatement =
 					| "handOverFunction"
 					| "createRowType"
 					| "adoptRole"
-					| "revokeLoginGrants"
+					| "databaseGrants"
 					| "createImmutableGuardTrigger"
 					| "createConstraintTrigger"
 					| "createJudgeMarker"

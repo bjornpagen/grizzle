@@ -173,6 +173,8 @@ const asideSegment = "aside"
 const liveSegment = "live"
 /** The first segment of the stem of an installation's function owner's name (identity.functionOwner). */
 const ownerSegment = "owner"
+/** The first segment of the stem of an installation's apply role's name (identity.applyRole). */
+const applySegment = "apply"
 /** The separator of a role prefix and the name of the role it leads, `<prefix>__<name>` (roleInSpace). */
 const roleSeparator = "__"
 
@@ -788,7 +790,7 @@ export const roleInSpace = (
 }
 
 /** The kinds of identity the naming door mints a cluster role of hashed, its stem its lead word alone. */
-export type HashedRoleKind = "liveSource" | "functionOwner" | "roleAside"
+export type HashedRoleKind = "liveSource" | "functionOwner" | "applyRole" | "roleAside"
 
 /**
  * The PostgreSQL role the installation of role space `space` installs for the hashed role `role`, its decoder login
@@ -847,14 +849,15 @@ const isConversion = (text: string): boolean => parsedName(text).ok && conversio
  * login's or role's stem, `<schema>__<name>`, two conversions joined by their one `__` (loginIdentity, roleIdentity);
  * the name a migration sets a role aside under while it renames logins (identity.roleAside), hashed, `__aside_<digest>`;
  * the installation's live source's, its decoder login's (identity.liveSource), hashed, `__live_<digest>`; or the
- * installation's function owner's (identity.functionOwner), hashed, `__owner_<digest>`. A hashed
+ * installation's function owner's (identity.functionOwner), hashed, `__owner_<digest>`; or the installation's apply
+ * role's (identity.applyRole), hashed, `__apply_<digest>`. A hashed
  * role name's stem is its lead word alone (maxRolePrefixBytes), so its form is read by its lead and its digest, with no
  * segment of any name to read back.
  *
  * These are the forms every committed folder holds: a folder is history, its files' digests in the installation's
  * ledger, and migrate reads all of them (adapter/migrate/input.ts), and no folder names a role in any other.
  */
-export type RoleNameForm = "stem" | "aside" | "liveSource" | "functionOwner"
+export type RoleNameForm = "stem" | "aside" | "liveSource" | "functionOwner" | "applyRole"
 
 /** Whether `text` is a hashed name's digest: digestChars characters of lowercase base32. */
 const isDigest = (text: string): boolean =>
@@ -894,6 +897,9 @@ export const roleNameForm = (name: string): RoleNameForm | undefined => {
 	if (lead === ownerSegment) {
 		return "functionOwner"
 	}
+	if (lead === applySegment) {
+		return "applyRole"
+	}
 	return lead === liveSegment ? "liveSource" : undefined
 }
 
@@ -928,6 +934,7 @@ export type InstallationRole =
 	| { readonly kind: "stem"; readonly stem: string }
 	| { readonly kind: "liveSource"; readonly level: Identifier<"schema"> }
 	| { readonly kind: "functionOwner"; readonly level: Identifier<"schema"> }
+	| { readonly kind: "applyRole"; readonly level: Identifier<"schema"> }
 
 /**
  * The one reading of the roles an installation of role space `space` creates in the cluster, whose levels' PostgreSQL
@@ -946,7 +953,8 @@ export const installationRoleOf = (
 	for (const level of levels) {
 		for (const [kind, minted] of [
 			["liveSource", identity.liveSource(level)],
-			["functionOwner", identity.functionOwner(level)]
+			["functionOwner", identity.functionOwner(level)],
+			["applyRole", identity.applyRole(level)]
 		] as const) {
 			hashedRoles.set(hashedRoleInSpace(space, identifierOf(minted)), { kind, level })
 		}
@@ -969,7 +977,7 @@ export const declaredAlike = (a: HeldName, b: HeldName): boolean =>
  * grizzle derives for a column of its own, a law column's or a hidden accumulator's, starts with `__` (hashedLead), so
  * none is one of them.
  */
-const systemColumns: ReadonlySet<string> = new Set([
+export const systemColumns: ReadonlySet<string> = new Set([
 	"ctid",
 	"xmin",
 	"cmin",
@@ -2668,6 +2676,44 @@ export const identity = Object.freeze({
 	 */
 	functionOwner: (root: Identifier<"schema">): Identity<"functionOwner"> =>
 		mint("functionOwner", [root], [ownerSegment], `function owner of ${root}`, hashed),
+	/**
+	 * The apply role of the installation whose root level's PostgreSQL schema is `root`: the role that owns every loaded
+	 * member's open and apply functions (physical/ddl/load-apply.ts) and the session tables its open creates, and holds
+	 * exactly what their bodies read and write, so a login's load runs its fixed bodies as it and nothing else does. NOLOGIN,
+	 * granted to no role but the owner, which adopts it to give it its functions. Cluster-wide under the installation's
+	 * role space (roleInSpace), hashed by the root's identifier as the function owner is, so the installation's roles are
+	 * read off its levels' schemas alone (installationRoleOf): `__apply_<digest>`.
+	 */
+	applyRole: (root: Identifier<"schema">): Identity<"applyRole"> =>
+		mint("applyRole", [root], [applySegment], `apply role of ${root}`, hashed),
+	/**
+	 * A loaded member's open of one variant (physical/ddl/load-apply.ts): the function that creates the variant's session
+	 * tables, owned by the apply role, `__load_open_<member>_<digest>`, its variant's path (served/variants.ts
+	 * HeldContext) in its digest.
+	 */
+	loadOpen: (member: string, variant: string): Identity<"loadOpen"> =>
+		mint(
+			"loadOpen",
+			[member, variant],
+			["load", "open", ...nameSegments(member)],
+			`the load open of ${member} at ${variant}`,
+			hashed
+		),
+	/**
+	 * A loaded member's apply of one variant (physical/ddl/load-apply.ts): the function a login calls once a load,
+	 * `__load_apply_<member>_<digest>`, its variant's path in its digest.
+	 */
+	loadApply: (member: string, variant: string): Identity<"loadApply"> =>
+		mint(
+			"loadApply",
+			[member, variant],
+			["load", "apply", ...nameSegments(member)],
+			`the load apply of ${member} at ${variant}`,
+			hashed
+		),
+	/** The enum a load's apply ends by (load/body.ts ApplyTerms `end`): input, cut, refused or recut. */
+	loadEnd: (): Identity<"loadEnd"> =>
+		mint("loadEnd", [], ["load", "end"], "the load's end", readable("__load_end")),
 	refusal: (): Identity<"refusal"> =>
 		mint("refusal", [], ["refuse"], "the refusal function", readable("__refuse")),
 	/** The function a call's borrows take their locks by, in the order it is handed them (write/borrow/function.ts). */
@@ -3145,10 +3191,3 @@ export const roleIdentity = (
 	loc: SourceLoc
 ): Fitted<"role"> => fitted(roleOf(installation, name), `role name ${JSON.stringify(name)}`, loc)
 
-/**
- * The transaction-local setting a load's apply states (`SELECT set_config(name, value, true)`), run as the installation's
- * owner, under which no capture, no guard of a closed relation, no row probe and no judge acts (physical/ddl/definer.ts
- * ownerApplies): the apply's refills keep every stored relation and its checks hold every law instead. Only the owner's
- * session can make it hold: a served login setting it is no owner.
- */
-export const ownerApplySetting = { name: "grizzle.owner_apply", value: "on" } as const

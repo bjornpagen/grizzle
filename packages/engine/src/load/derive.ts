@@ -68,7 +68,8 @@ import {
 	type Expr,
 	type Insert,
 	type ObjectName,
-	type OperandSelect
+	type OperandSelect,
+	type Select
 } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -609,8 +610,11 @@ const refillAt = (
 		heading: mapNonEmpty(sessionColumns, (c) => ({ column: c.name }))
 	}
 	const measured = "load_p"
-	const measure = select(
-		grouped(
+	/** In side and document order, the order the apply's measure walks it in, each side's running sum the bytes of its
+	 * map at the documents up to each (physical/ddl/load-apply.ts measured). */
+	const measure: Select = {
+		...select(
+			grouped(
 			core(
 				[
 					target(col(measured, documentColumn)),
@@ -625,9 +629,14 @@ const refillAt = (
 					])
 				]
 			),
-			[col(measured, documentColumn), col(measured, refillReturning.side)]
-		)
-	)
+				[col(measured, documentColumn), col(measured, refillReturning.side)]
+			)
+		),
+		orderBy: [
+			{ expr: col(measured, refillReturning.side), direction: "ASC", zeroSign: "none" },
+			{ expr: col(measured, documentColumn), direction: "ASC", zeroSign: "none" }
+		]
+	}
 	return { relation: u.relation, delta, staged, statements, measure }
 }
 

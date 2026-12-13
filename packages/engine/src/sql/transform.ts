@@ -1398,6 +1398,7 @@ export class Transform {
 				const query = this.select(s.query)
 				return query === s.query ? s : { ...s, query }
 			}
+			case "createSessionTable":
 			case "setConstraints":
 				return s
 			case "into": {
@@ -1412,6 +1413,11 @@ export class Transform {
 			case "wholeReads": {
 				const body = mapNonEmptyKept(s.body, (b) => this.plStatement(b))
 				return body === s.body ? s : { ...s, body }
+			}
+			case "guarded": {
+				const body = mapNonEmptyKept(s.body, (b) => this.plStatement(b))
+				const handler = mapNonEmptyKept(s.handler, (b) => this.plStatement(b))
+				return body === s.body && handler === s.handler ? s : { ...s, body, handler }
 			}
 			case "case": {
 				const operand = this.expr(s.operand)
@@ -1705,7 +1711,7 @@ export class Transform {
 				const add = this.columnDefinition(s.add)
 				return name === s.name && add === s.add ? s : { ...s, name, add }
 			}
-			case "revokeLoginGrants":
+			case "databaseGrants":
 			case "adoptRole":
 			case "endHolders":
 				return s

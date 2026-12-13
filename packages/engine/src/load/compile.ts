@@ -32,6 +32,7 @@ import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import type { ProgramDesc } from "#compiler/ir/desc.ts"
+import type { ApplyParts } from "#compiler/load/body.ts"
 import { loadAdmits, loadChecks, refillAdmits, temporaryTables } from "#compiler/load/checks.ts"
 import { deltaAdded, type DeriveSource, setRefills, stagedAdded } from "#compiler/load/derive.ts"
 import type { KeyRead } from "#compiler/load/ingest.ts"
@@ -71,6 +72,7 @@ import {
 	type Dml,
 	type EmittedText,
 	type Expr,
+	type Insert,
 	isSetQuery,
 	type NameKey,
 	type ObjectName,
@@ -247,6 +249,21 @@ export interface CompiledLoadForm {
 	 * its transaction holds of the server's lock table beside its borrow (`loadReserve`).
 	 */
 	readonly reached: ReadonlyArray<{ readonly relation: string; readonly written: boolean }>
+	/** Its apply's parts as its variant's block runs them (load/body.ts applyBlock), unbound (CompiledApply). */
+	readonly apply: CompiledApply
+}
+
+/**
+ * A form's apply parts as the compile states them (load/body.ts ApplyParts), unbound: each but what its serving states
+ * (the admission, the borrow, the input's count) and each refill's measure as its rows, which the apply's decision of
+ * them reads (C's derivedCounted).
+ */
+export interface CompiledApply
+	extends Pick<ApplyParts, "cut" | "guards" | "strata" | "checks" | "truncate"> {
+	readonly refills: ReadonlyArray<{
+		readonly statements: readonly [removal: Insert, addition: Insert]
+		readonly measure: Select
+	}>
 }
 
 /** A loaded member compiled by the installation (CompiledLoadForm), by its login and name, before its advice. */
@@ -287,7 +304,7 @@ const stagedTable = (table: ObjectName): ObjectName => ({
  * The statement dropping every row of `stages` of a document from `$1` on (load/apply.ts `truncate`): one DELETE of the
  * first stage, each other's a data-modifying CTE of it, so a runner sends one statement however many stages it drops.
  */
-const truncateOf = (stages: NonEmptyReadonlyArray<ObjectName>): Delete => {
+const truncateOf = (stages: NonEmptyReadonlyArray<ObjectName>, from: Expr): Delete => {
 	const alias = "s"
 	const from = (table: ObjectName): Delete => ({
 		kind: "delete",
@@ -295,7 +312,7 @@ const truncateOf = (stages: NonEmptyReadonlyArray<ObjectName>): Delete => {
 		table,
 		alias,
 		using: [],
-		where: [ge(col(alias, stageOrdinals.document), param(1, types.integer))],
+		where: [ge(col(alias, stageOrdinals.document), from)],
 		returning: []
 	})
 	const [first, ...rest] = stages
@@ -753,6 +770,24 @@ const compiledForm = (
 		const sent = emitStaged(carriersReadIn(carriers, statement), names, binding)
 		return { text: sent.text, types: sent.types, plan: sent.emitted.plan, tables: named(sent.emitted.bound) }
 	}
+	const cut = cutOf(
+		b,
+		inserts,
+		stages.map((s) => s.table)
+	)
+	const checks = [
+		...checked.checks,
+		...flight.statements.flatMap((s, k) => (s.refusals === "recorded" ? [loadRefusalsCheck(k)] : []))
+	]
+	const stageTables = mapNonEmpty(stages, (s) => s.table)
+	const apply: CompiledApply = {
+		cut,
+		guards: checked.guards.map((g) => ({ answers: g.answers, query: checkQuery(g.query) })),
+		strata: flight.statements.map((s) => s.placed.ast),
+		refills: refills.map((r) => ({ statements: r.statements, measure: r.measure })),
+		checks: checks.map((c) => ({ answers: c.answers, query: checkQuery(c.query) })),
+		truncate: (from) => truncateOf(stageTables, from)
+	}
 	const form = {
 		stages: ((cutKeys) =>
 			stages.map((s) => ({
@@ -777,23 +812,13 @@ const compiledForm = (
 				measure: bound(r.measure, emptyNameMap)
 			})
 		),
-		checks: [
-			...checked.checks,
-			...flight.statements.flatMap((s, k) =>
-				s.refusals === "recorded" ? [loadRefusalsCheck(k)] : []
-			)
-		].map((c) => ({
+		checks: checks.map((c) => ({
 			...bound(checkQuery(c.query), emptyNameMap),
 			answers: c.answers
 		})),
-		truncate: bound(
-			truncateOf(mapNonEmpty(stages, (s) => s.table)),
-			emptyNameMap
-		),
-		cut: ((cut) =>
-			cut.kind === "none"
-				? cut
-				: { kind: "query" as const, query: bound(cut.query, emptyNameMap) })(cutOf(b, inserts, stages.map((s) => s.table))),
+		truncate: bound(truncateOf(stageTables, param(1, types.integer)), emptyNameMap),
+		cut:
+			cut.kind === "none" ? cut : { kind: "query" as const, query: bound(cut.query, emptyNameMap) },
 		locks: write.locks,
 		unplanned: new Set([...temporary.values()].map((table) => table.relation)),
 		keys: tableKeys(b)
@@ -802,6 +827,7 @@ const compiledForm = (
 	const written = new Set(reached.writes.map((w) => w.relation))
 	return {
 		...form,
+		apply,
 		reached: [...reached.relations]
 			.filter(
 				(relation) =>
