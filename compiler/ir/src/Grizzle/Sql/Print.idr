@@ -654,18 +654,34 @@ resultText (ReturnsRow vs t) =
 resultText (ReturnsValue e _) = line ("RETURN " ++ printExpr e ++ ";")
 resultText (ReturnsQuery a q _) = adviceLine a ++ line ("RETURN QUERY " ++ printSelect q ++ ";") ++ line "RETURN;"
 
+-- One relation parameter's arrays checked: dimensions first (array_position refuses a multidimensional array with its
+-- own error), then each array's cardinality against the first's and its NULLs.
+guardText : RowsGuard -> String
+guardText (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
+  where
+    raise : String
+    raise = "\tRAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'grizzle: a relation parameter''s arrays are not one row each';"
+
+    arrayGuard : SqlIdent -> SqlIdent -> String
+    arrayGuard first x =
+      line ("IF coalesce(array_ndims(" ++ printIdent x ++ "), 1) <> 1 THEN") ++ line raise ++ line "END IF;"
+        ++ line ("IF cardinality(" ++ printIdent x ++ ") <> cardinality(" ++ printIdent first ++ ") OR array_position("
+             ++ printIdent x ++ ", NULL) IS NOT NULL THEN")
+        ++ line raise ++ line "END IF;"
+
 ||| A PL/pgSQL body, `DECLARE … BEGIN … END`: the claims entry and the READ COMMITTED guard (SQLSTATE 25Z01) first,
 ||| then the lock statement, the statements, each under its own advice, the set-wise checks, `SET CONSTRAINTS ALL
 ||| IMMEDIATE`, and the result.
 export
 printFnBody : FnBody lockEv dp -> String
-printFnBody (MkFnBody ds rs lk ss cs res) =
+printFnBody (MkFnBody ds gs rs lk ss cs res) =
   "DECLARE\n" ++ line (keysVar ++ " text[] := '{}';") ++ line "__lock record;" ++ line (discardVar ++ " bigint;") ++ concatMap declText ds
     ++ "BEGIN\n"
     ++ line "PERFORM set_config('grizzle_w.claims', current_setting('grizzle_r.claims'), true);"
     ++ line "IF current_setting('transaction_isolation') <> 'read committed' THEN"
     ++ line "\tRAISE EXCEPTION USING ERRCODE = '25Z01', MESSAGE = 'grizzle writes run under READ COMMITTED';"
     ++ line "END IF;"
+    ++ concatMap guardText gs
     ++ concatMap lockReadText rs
     ++ lockStmtText lk
     ++ concatMap stmtText ss

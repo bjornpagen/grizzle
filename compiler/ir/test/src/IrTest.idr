@@ -171,6 +171,24 @@ observes f = case fnCongruence f of
   Congruent => False
 
 -- 1.0 = 1.00 but their texts differ; -0 = 0 but 1 / -0 and 1 / 0 differ; integers' `=` is their value.
+-- A body with one relation parameter of two attribute arrays: its guard comes before any statement.
+NoProof : DeclPath -> List LockKey -> Type
+NoProof _ _ = ()
+
+guardedBody : String
+guardedBody =
+  printFnBody (the (FnBody NoProof (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")))
+    (MkFnBody [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] (MkLockStatement [] () noAdvice) [] []
+      ReturnsNothing))
+
+guardChecks : List (String, Bool)
+guardChecks =
+  [ ("a relation parameter's arrays are checked one-dimensional",
+      isInfixOf "IF coalesce(array_ndims(p_1), 1) <> 1 THEN" guardedBody)
+  , ("a relation parameter's arrays are checked against the first's cardinality and for NULLs",
+      isInfixOf "IF cardinality(p_1) <> cardinality(p_0) OR array_position(p_1, NULL) IS NOT NULL THEN" guardedBody)
+  , ("the guard raises 22023", isInfixOf "ERRCODE = '22023'" guardedBody) ]
+
 congruenceChecks : List (String, Bool)
 congruenceChecks =
   [ ("a numeric's text observes its display scale", observes (FnCast (TyNumeric NumericAny) TyText))
@@ -340,7 +358,7 @@ runChecks : IO ()
 runChecks = do
   n1 <- report nameChecks
   n2 <- report (map (\(n, got, want) => (n ++ ": " ++ got, got == want)) printerGoldens)
-  n3 <- report (isolationChecks ++ adviceChecks ++ congruenceChecks)
+  n3 <- report (isolationChecks ++ adviceChecks ++ congruenceChecks ++ guardChecks)
   r <- readFile goldenPath
   n4 <- goldenCheck r
   finish (n1 + n2 + n3 + n4)

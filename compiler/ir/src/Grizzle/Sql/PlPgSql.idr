@@ -119,6 +119,14 @@ record LockRead where
   into : SqlIdent
   rowType : QualIdent
 
+||| A relation parameter's attribute arrays, in heading order. They are read together by a many-argument unnest, which
+||| pads a shorter array with NULLs, and the function is callable directly by its read role, so the body checks
+||| them before any statement: each one-dimensional, of the first's cardinality, holding no NULL.
+public export
+record RowsGuard where
+  constructor MkRowsGuard
+  arrays : List1 SqlIdent
+
 ||| A body, in the order it runs: its variables (an array variable starts as its type's empty array; any other is
 ||| assigned before use, by INTO STRICT, a row count or an assignment), the reads the lock keys need (as many as
 ||| the plan's lock point: all its split reads, or none, when they run as the first statements after the lock), the lock
@@ -128,6 +136,7 @@ public export
 record FnBody (0 lockEv : DeclPath -> List LockKey -> Type) (path : DeclPath) where
   constructor MkFnBody
   decls : List (SqlIdent, SqlType)
+  guards : List RowsGuard
   before : List LockRead
   lock : LockStatement lockEv path
   statements : List PlStmt

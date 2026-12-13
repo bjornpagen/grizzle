@@ -137,14 +137,35 @@ isExactSigned t = orB (isIntTy t) (orB (isNumericTy t) (isMoney t))
 
 -- Types whose values a query may order (an unordered enumeration, a set, a sum, a search document and a vector have
 -- no such order; a refinement is compared at its base).
+-- Every constructor decides, so a new type is classified where it is added. A range is not ordered: PostgreSQL's
+-- `<` on ranges is the btree operator class's (empty first, then lower bound, then upper bound), which a schema's `<` would read as
+-- precedence; interval relations are allen and pointIn.
 isOrderedTy : ScalarTy -> Bool
+isOrderedTy TyBool = True
+isOrderedTy TyInt2 = True
+isOrderedTy TyInt4 = True
+isOrderedTy TyInt8 = True
+isOrderedTy TyNatural = True
+isOrderedTy TyFloat4 = True
+isOrderedTy TyFloat8 = True
+isOrderedTy TyMoney = True
+isOrderedTy TyDate = True
+isOrderedTy TyTimestamp = True
+isOrderedTy TyUuid = True
+isOrderedTy TyBytea = True
+isOrderedTy TySha256 = True
+isOrderedTy TyInet = True
+isOrderedTy TyCidr = True
+isOrderedTy (TyNumeric _) = True
+isOrderedTy TyText = True
+isOrderedTy (TyRange _) = False
+isOrderedTy (TyVector _) = False
+isOrderedTy (TySearch _) = False
+isOrderedTy (TyRefinement _) = False
+isOrderedTy (TySum _) = False
+isOrderedTy (TyEnum _ Ordered) = True
 isOrderedTy (TyEnum _ Unordered) = False
 isOrderedTy (TySet _) = False
-isOrderedTy (TySum _) = False
-isOrderedTy (TySearch _) = False
-isOrderedTy (TyVector _) = False
-isOrderedTy (TyRefinement _) = False
-isOrderedTy _ = True
 
 isRefinement : ScalarTy -> Bool
 isRefinement (TyRefinement _) = True
