@@ -1046,19 +1046,24 @@ const generatedOver = (
 		if (own !== undefined) {
 			return { when: [], expr: own }
 		}
-		const generation = columns.find((c) => c.name === column)?.generated
+		const def = columns.find((c) => c.name === column)
+		const generation = def?.generated
+		/** A generation's value as its column stores it: cast to the column's type, as the insert's assignment does. */
+		const stored = (e: Expr): Expr => cast(e, defined(def, "a generated column's definition").type)
 		switch (generation?.kind) {
 			case undefined:
 			case "plain":
 				return undefined
-			case "stored":
-				return read(generation.expr)
+			case "stored": {
+				const expr = read(generation.expr)
+				return expr === undefined ? undefined : { when: expr.when, expr: stored(expr.expr) }
+			}
 			case "partial": {
 				const when = read(generation.when)
 				const expr = read(generation.expr)
 				return when === undefined || expr === undefined
 					? undefined
-					: { when: [...when.when, when.expr, ...expr.when], expr: expr.expr }
+					: { when: [...when.when, when.expr, ...expr.when], expr: stored(expr.expr) }
 			}
 		}
 	}
@@ -1859,12 +1864,13 @@ const admissionsOf = (
 						kind: "holds",
 						constraint: c.name,
 						admits: (column: (name: string) => Guarded) => {
-							const values = c.columns.map((k) => column(k.column))
+							const values = mapNonEmpty(c.columns, (k) => column(k.column))
 							const stands = visibleTarget(
+								b,
 								statement,
 								c.references,
 								`the reference ${c.name} of ${relation}`,
-								values.map((v, i) => ({
+								mapNonEmpty(values, (v, i) => ({
 									target: defined(c.referencedColumns[i], "a referenced column").column,
 									value: v.expr
 								}))
@@ -1986,16 +1992,20 @@ const isGenerated = (columns: ReadonlyArray<ColumnDef>, name: string): boolean =
 
 /**
  * Whether the row a reference names (`on`, each referenced column of `table` beside the referring row's value) stands
- * where the per-call statement's immediate reference reads it, at the statement's end: in `table` as stored, or among
- * the rows the same statement inserts into it (`statement`), read through that insert's RETURNING. The one read every
- * admit of a reference makes. A target inserted after the referrer in its statement, or whose RETURNING omits a
- * referenced column, is an internal compiler error naming the reference.
+ * where the per-call statement's immediate reference reads it, at the statement's end: in `table` as stored, a probe of
+ * its key, or among the rows the same statement inserts into it (`statement`), the keys that insert's RETURNING gives as
+ * a set built once (load/visible.ts keySet, inKeySet), never a read of the insert's CTE per row. The one read every
+ * admit of a reference makes. The set's rows are rows the apply inserts into `table`, each counted by the packer as a
+ * credit entry over the table's primary key, which its RETURNING keys cover, so the set is bounded by that measure. A
+ * target inserted after the referrer in its statement, or whose RETURNING omits a referenced column, is an internal
+ * compiler error naming the reference.
  */
 const visibleTarget = (
+	b: LoadSource,
 	statement: StatementInserts,
 	table: ObjectName,
 	what: string,
-	on: ReadonlyArray<{ readonly target: string; readonly value: Expr }>
+	on: NonEmptyReadonlyArray<{ readonly target: string; readonly value: Expr }>
 ): Expr => {
 	const stored = exists(writtenSublink, () =>
 		simpleSelect(
@@ -2013,25 +2023,50 @@ const visibleTarget = (
 			`${what}: its target ${table.name} is inserted where its statement's admit cannot read it, after it or at another WITH`
 		)
 	}
-	return or([
-		stored,
-		exists(writtenSublink, () =>
-			simpleSelect(
-				[],
-				[cteRefAs(same.cte, "load_n")],
-				on.map((o) =>
-					eq(
-						col(
-							"load_n",
-							defined(
-								same.returns.get(o.target),
-								`${what}: the column ${o.target} its target's insert ${same.cte} returns`
-							)
-						),
-						o.value
+	const [relation, info] = defined(
+		Object.entries(b.model.theory.relations).find(
+			([name, r]) => r.kind !== "closed" && nameKey(b.names.relation(name)) === nameKey(table)
+		),
+		`${what}: the relation of its target ${table.name}`
+	)
+	if (info.kind === "closed") {
+		return defect(`${what}: its target ${relation}, a relation of a table`)
+	}
+	const inserted = "load_n"
+	const set = keySet(
+		relation,
+		mapNonEmpty(on, (o) =>
+			canonicalKey(
+				relation,
+				o.target,
+				baseOf(
+					defined(
+						info.primary.fields.find((f) => f.column === o.target),
+						`${what}: the referenced column ${o.target}, a column of ${relation}'s primary key`
+					).type
+				).carrier
+			)
+		),
+		simpleSelect(
+			mapNonEmpty(on, (o) =>
+				target(
+					col(
+						inserted,
+						defined(
+							same.returns.get(o.target),
+							`${what}: the column ${o.target} its target's insert ${same.cte} returns`
+						)
 					)
 				)
-			)
+			),
+			[cteRefAs(same.cte, inserted)],
+			[]
+		)
+	)
+	return or([
+		stored,
+		inKeySet(set, (column) =>
+			defined(on.find((o) => o.target === column), `${what}: the value of ${column}`).value
 		)
 	])
 }
