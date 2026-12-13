@@ -14,8 +14,7 @@ export const longestBody = 999
 export const shelvedBooks = [1, 2, 3, 4] as const
 
 /** The faults a document's sends may carry, each with the per-call refusal that meets it (see the header). */
-export const sentFaults = ["note restated", "unedited send"] as const
-export type SentFault = (typeof sentFaults)[number]
+const sentFaults = ["note restated", "unedited send"] as const
 
 /**
  * The faults a document may carry, each refused by its own law:
@@ -52,7 +51,7 @@ export const faults = [
 	"forward text",
 	...sentFaults
 ] as const
-export type Fault = (typeof faults)[number]
+type Fault = (typeof faults)[number]
 
 /** One document: an edition of a book, its text, its page count, the texts it states for later documents, and its kind. */
 export interface Document {
@@ -183,7 +182,7 @@ const noteOf = (book: number, n: number): string => `note ${book}.${n}`
  * edition, its note the edition's; its edition with another note where it restates it; one of an edition past its
  * book's last where it sends an unedited edition.
  */
-export const sentRowsOf = (d: {
+const sentRowsOf = (d: {
 	readonly book: number
 	readonly n: number
 	readonly kind: string

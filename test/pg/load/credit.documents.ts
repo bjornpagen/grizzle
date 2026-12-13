@@ -2,7 +2,7 @@
  * The credit fixtures' documents (credit.fixtures.ts): one founds a text of the sealed unit Texts, its row and its lines;
  * another writes an edition of a book's unit, of a text, flagged or not, which a document founding no such text leaves
  * an orphan its own call refuses (the edition's containment into Text, at its statement's end, where the shape states
- * one); and its call's input (`documentOf`). It imports no compiler module, since every ingest worker of a load loads it
+ * one); and its call's input (`creditDocumentOf`). It imports no compiler module, since every ingest worker of a load loads it
  * through the facts module (credit.facts.ts).
  *
  * @module
@@ -46,4 +46,4 @@ const rowsOf = (d: CreditDocument): CreditRows =>
 			}
 
 /** A document's call of `load`: its rows, and no parameter. */
-export const documentOf = (d: CreditDocument) => ({ params: {}, facts: { insert: rowsOf(d) } })
+export const creditDocumentOf = (d: CreditDocument) => ({ params: {}, facts: { insert: rowsOf(d) } })

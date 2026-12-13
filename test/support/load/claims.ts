@@ -28,7 +28,7 @@ export interface LiveClaim {
  * A fixture's claims: its name, each derived relation it claims its installation stores, by name, and each it claims
  * the installation keeps live, with the reason storage inference gives.
  */
-export interface StoredClaims {
+interface StoredClaims {
 	readonly fixture: string
 	readonly stored: ReadonlyArray<string>
 	readonly live: ReadonlyArray<LiveClaim>
@@ -48,7 +48,7 @@ const same = (a: ObjectName, b: ObjectName): boolean => a.schema === b.schema &&
  * kept live; or stored without its table, its upkeep or its deleter; or not refilled by a load file the installation
  * compiles.
  */
-export const claimBreaksOf = (
+const claimBreaksOf = (
 	installation: Installation,
 	claims: StoredClaims
 ): ReadonlyArray<string> =>
@@ -93,7 +93,7 @@ export const claimBreaksOf = (
  * How `installation` breaks `claims`' live relations, each naming the fixture, the relation, the reason claimed and
  * what the installation holds instead: a relation it stores, or keeps live for another reason.
  */
-export const liveBreaksOf = (
+const liveBreaksOf = (
 	installation: Installation,
 	claims: StoredClaims
 ): ReadonlyArray<string> =>

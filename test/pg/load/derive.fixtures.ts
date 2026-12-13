@@ -79,7 +79,7 @@ type Rows = { readonly [R in Inserted]: ReadonlyArray<ReadonlyArray<number>> }
 
 /** A case: the store before the apply, written by ordinary transactions the judge keeps, and the apply's documents in
  * their ordinal order, no two writing one unit, as the packer cuts applies (BULK-F). */
-export interface DeriveCase {
+interface DeriveCase {
 	readonly seed: Rows
 	readonly documents: ReadonlyArray<Rows>
 }
@@ -455,7 +455,7 @@ export const deriveRun = (
 	})
 
 /** Who sends a write to a closed relation under the owner-apply marker or without it (`markerRun`). */
-export interface MarkerCase {
+interface MarkerCase {
 	readonly who: "owner" | "other"
 	readonly marked: boolean
 	readonly op: "update" | "delete" | "insert"

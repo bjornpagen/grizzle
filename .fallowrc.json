@@ -18,6 +18,9 @@
 		"test/unit/startup/work.fixtures.ts",
 		"test/unit/sql/scope.fixtures.ts",
 		"test/pg/world-model/seats.fixtures.ts",
+		// A load's facts modules, each of which a load's ingest child imports by the path its caller names and calls its
+		// `facts` by name (adapter/load/ingest-worker.ts, the module `grizzle:facts` resolves to): reached only through that door.
+		"test/**/*.facts.ts",
 		"bench/compile/measure.ts",
 		"bench/**/main.ts",
 		// The performance gates, which the bench runner discovers by name (bench/harness/runner.ts).
@@ -69,7 +72,7 @@
 		// Review rounds' raw records (requests, answers, verdicts and their rendered page): data, no part of grizzle.
 		"research/**"
 	],
-	"ignoreDependencies": ["grizzle:config"],
+	"ignoreDependencies": ["grizzle:config", "grizzle:facts"],
 	"boundaries": {
 		"zones": [
 			{
@@ -269,6 +272,17 @@
 				"patterns": ["packages/grizzle/src/cli/{bin,main,run}.ts"]
 			},
 			{
+				// @bjornpagen/grizzle/load: a load's runner, its own entry (load.ts) as the served Db is its own, and the modules
+				// only it loads: the load command and its machine (cli/load.ts, cli/machine.ts) and the runner's adapter
+				// (adapter/load/**), which read the runtime's and the committed install's facades as the served adapter does.
+				"name": "load-entry",
+				"patterns": [
+					"packages/grizzle/src/load.ts",
+					"packages/grizzle/src/cli/{load,machine}.ts",
+					"packages/grizzle/src/adapter/load/**"
+				]
+			},
+			{
 				// @bjornpagen/grizzle/deploy: the commands over the committed files as Effects (cli/migrate.ts), and
 				// @bjornpagen/grizzle/locks: the lock demand a migrations directory states, read by the commands' one reading of it
 				// (cli/locks.ts, this entry's own, which no command loads, so no committed zone names it), and the lock table's law
@@ -276,6 +290,13 @@
 				// committed-cli by value, so it loads no schema and no compiler, as the bin running them does not.
 				"name": "deploy-entry",
 				"patterns": ["packages/grizzle/src/{deploy,locks}.ts", "packages/grizzle/src/cli/locks.ts"]
+			},
+			{
+				// A load's model: its types, its apply's body, its ingest, its load file and the file's codec, and the maps and
+				// sets its statements read (load/visible.ts): what a load's runner (plan/load.ts) and the installer's DDL of the
+				// refills read, below the load's compile (install), which it names by type alone.
+				"name": "load-model",
+				"patterns": ["packages/engine/src/load/{body,ingest,json,served,types,visible}.ts"]
 			},
 			{
 				// What generate and check load beyond the commands over the committed files (committed-install): drafting and
@@ -304,6 +325,8 @@
 					"packages/engine/src/physical/ddl/tables.ts",
 					"packages/engine/src/physical/indexes/{chains,engine}.ts",
 					"packages/engine/src/physical/install/compile.ts",
+					"packages/engine/src/load/{checks,compile,decorrelate,derive,project,stage}.ts",
+					"packages/engine/src/physical/ddl/load-apply.ts",
 					"packages/engine/src/physical/refined/constants.ts",
 					"packages/engine/src/physical/statistics/statistics.ts",
 					"packages/engine/src/program/install.ts",
@@ -965,6 +988,31 @@
 				]
 			},
 			{
+				// A load's model (load-model): its types, ingest, file and maps read the engine's values, the printer and the
+				// write's lock keys; the load's compile (install) by type alone, which it names its cut keys by.
+				"from": "load-model",
+				"allow": [
+					"browser-core",
+					"codec",
+					"core",
+					"dsl-core",
+					"dsl-ir",
+					"dsl-scalar",
+					"grizzle-text",
+					"ir",
+					"physical",
+					"runtime",
+					"served",
+					"sql",
+					"sql-printer",
+					"sql-written",
+					"types",
+					"values",
+					"write"
+				],
+				"allowTypeOnly": ["install"]
+			},
+			{
 				"from": "install",
 				"allow": [
 					"analysis",
@@ -996,6 +1044,7 @@
 					"live-model",
 					"live-served",
 					"live-wire",
+					"load-model",
 					"logical",
 					"lower",
 					"physical",
@@ -1011,7 +1060,8 @@
 					"types",
 					"values",
 					"write"
-				]
+				],
+				"allowTypeOnly": ["runtime"]
 			},
 			{
 				"from": "committed-adapter-install",
@@ -1097,6 +1147,7 @@
 					"install",
 					"ir",
 					"live-served",
+					"load-model",
 					"logical",
 					"lower",
 					"openapi",
@@ -1992,10 +2043,12 @@
 					"browser-core",
 					"check",
 					"codec",
+					"committed-deploy",
+					"committed-physical",
+					"committed-program",
 					"core",
 					"decode",
 					"deploy",
-					"committed-deploy",
 					"dsl-core",
 					"dsl-ir",
 					"dsl-program",
@@ -2003,7 +2056,6 @@
 					"dsl-runtime",
 					"dsl-scalar",
 					"dsl-schema",
-					"sql-printer",
 					"dsl-write",
 					"grizzle-text",
 					"ir",
@@ -2012,11 +2064,10 @@
 					"live-model",
 					"live-served",
 					"live-wire",
+					"load-model",
 					"lower",
 					"physical",
-					"committed-physical",
 					"program",
-					"committed-program",
 					"query",
 					"runtime",
 					"scalar",
@@ -2024,6 +2075,7 @@
 					"served",
 					"served-spine",
 					"sql",
+					"sql-printer",
 					"types",
 					"values",
 					"write"
@@ -2058,33 +2110,33 @@
 				],
 				"allowTypeOnly": [
 					"adapter",
-					"committed-adapter",
 					"analysis",
 					"browser-core",
 					"check",
 					"codec",
+					"committed-adapter",
+					"committed-deploy",
+					"committed-install",
+					"committed-laws",
+					"committed-physical",
+					"committed-program",
 					"core",
 					"decode",
 					"deploy",
-					"committed-deploy",
 					"dsl-program",
 					"dsl-query",
 					"dsl-schema",
-					"sql-printer",
 					"dsl-text",
 					"dsl-write",
 					"install",
-					"committed-install",
 					"ir",
 					"laws",
-					"committed-laws",
+					"load-model",
 					"logical",
 					"lower",
 					"physical",
-					"committed-physical",
 					"plan",
 					"program",
-					"committed-program",
 					"query",
 					"reader",
 					"runtime",
@@ -2092,6 +2144,7 @@
 					"schema",
 					"served",
 					"sql",
+					"sql-printer",
 					"types",
 					"values",
 					"write"
@@ -2422,6 +2475,7 @@
 					"ir",
 					"live",
 					"live-model",
+					"load-model",
 					"logical",
 					"lower",
 					"physical",
@@ -2479,6 +2533,61 @@
 					"program",
 					"schema",
 					"types"
+				]
+			},
+			{
+				// The load entry (load-entry) reads every adapter and command module a load runs on, the runtime's facade
+				// (plan/runtime.ts) and the committed install's (plan/migrate.ts), and nothing reads it but its own modules.
+				"from": "load-entry",
+				"allow": [
+					"committed-cli",
+					"adapter",
+					"adapter-decode",
+					"adapter-runtime",
+					"analysis",
+					"browser-core",
+					"check",
+					"cli",
+					"codec",
+					"committed-adapter",
+					"committed-deploy",
+					"committed-install",
+					"committed-physical",
+					"committed-program",
+					"core",
+					"credential",
+					"deploy",
+					"dsl-adapter",
+					"dsl-core",
+					"dsl-ir",
+					"dsl-program",
+					"dsl-query",
+					"dsl-runtime",
+					"dsl-scalar",
+					"dsl-schema",
+					"dsl-write",
+					"grizzle-text",
+					"ir",
+					"live",
+					"live-model",
+					"load-model",
+					"logical",
+					"lower",
+					"physical",
+					"plan",
+					"plan-runtime",
+					"program",
+					"query",
+					"runtime",
+					"scalar",
+					"schema",
+					"served",
+					"served-spine",
+					"sql",
+					"sql-printer",
+					"types",
+					"values",
+					"write"
 				]
 			},
 			{

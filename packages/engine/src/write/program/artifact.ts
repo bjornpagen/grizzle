@@ -215,6 +215,26 @@ export type PlacedStatement =
 			readonly admission: ReadBackAdmission
 	  }
 
+/**
+ * What a compiled write holds of a load (write/program/compile.ts CompiledWrite `load`): `call`, a write served once a
+ * call, which holds none; or `load`, a loaded member's (workload loaded): its flight before its borrows, staged
+ * (write/program/stages.ts stagedFlight), each statement unbound under its own names, and its stages, which the
+ * installation puts in the load's form (load/compile.ts compiledLoads).
+ */
+export type WriteLoad =
+	| { readonly kind: "call" }
+	| {
+			readonly kind: "load"
+			readonly flight: ReadonlyArray<PlacedStatement>
+			readonly stages: ReadonlyArray<StagedInput>
+	  }
+
+/** Which form a write compiles for: once a call (`call`), or applied as a load besides (`load`, workload loaded). */
+export type WriteServedAs = WriteLoad["kind"]
+
+/** A write served once a call: no load. */
+export const callLoad: WriteLoad = Object.freeze({ kind: "call" })
+
 /** A statement's spec but its text and the plan it was bound with, which binding its AST makes as its flight
  * settles. */
 export type UnboundSpec = Omit<StatementSpec<WriteParamSlot>, "sql" | "types" | "plan">

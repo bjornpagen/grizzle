@@ -1,4 +1,3 @@
-import { callLoad, type WriteLoad, type WriteServedAs } from "#compiler/load/compile.ts"
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
@@ -214,7 +213,10 @@ import {
 	singleStatementSpec,
 	taggedHeading,
 	type WriteArtifact,
-	writeStatementSpec
+	writeStatementSpec,
+	callLoad,
+	type WriteLoad,
+	type WriteServedAs
 } from "#compiler/write/program/artifact.ts"
 import { countedFlight } from "#compiler/write/program/counted.ts"
 import { decideBinding, freshLayoutOf } from "#compiler/write/program/decide.ts"
@@ -363,7 +365,7 @@ export interface CompiledWrite extends ProgramArtifacts<WriteParamSlot> {
 	readonly due: DueSet
 	/** The optimized artifact, the one an application runs. */
 	readonly artifact: WriteArtifact
-	/** Its flight in a load's form, where it is a loaded member's (load/compile.ts WriteLoad). */
+	/** Its flight in a load's form, where it is a loaded member's (write/program/artifact.ts WriteLoad). */
 	readonly load: WriteLoad
 	/** Where each family statement is placed in its stratum's schedule, which every realization places it by. */
 	readonly placements: ReadonlyArray<FamilyPlacement>
@@ -1279,7 +1281,7 @@ const optimizedArtifact = (
 }
 
 /**
- * What a write compiled for `servedAs` holds of a load (load/compile.ts WriteLoad): none for a write served once a call;
+ * What a write compiled for `servedAs` holds of a load (write/program/artifact.ts WriteLoad): none for a write served once a call;
  * for a loaded member's, its flight before its borrows, `flight`, staged (stages.ts stagedFlight), each statement
  * unbound under its own names, which the installation puts in the load's form and binds (load/compile.ts); refused
  * where `frontend` declares a scalar parameter, since a document's inputs are its relation parameters and facts.

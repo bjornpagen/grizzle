@@ -121,7 +121,7 @@ const controlText = nominal<EmittedText, ControlText>()
  * relation and that relation's index; and the server's own locks of a transaction (write/borrow/function.ts
  * transactionLocks).
  */
-export const loadReserve = (form: CompiledLoadForm, planned: PlannedGraph): number =>
+const loadReserve = (form: CompiledLoadForm, planned: PlannedGraph): number =>
 	form.reached.reduce((sum, { relation, written }) => {
 		const locks = planned.relations[relation]
 		return locks === undefined

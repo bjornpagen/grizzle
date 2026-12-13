@@ -594,7 +594,7 @@ const flightFailure = (
  * unmatched, a refusal `entry`'s witness reads as unmatched, has the witness `diagnose` reads of it
  * (`unmatchedWitness`), where the server reports none.
  */
-export const commitRefusal = (
+const commitRefusal = (
 	failure: ServerError,
 	context: WitnessContext,
 	entry: WriteEntry,

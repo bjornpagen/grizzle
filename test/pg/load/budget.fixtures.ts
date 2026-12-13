@@ -43,7 +43,7 @@ const batchOf = (from: number): ReadonlyArray<Document> =>
 	)
 
 /** The first apply's batch, which warms the load's session. */
-export const warming = batchOf(1)
+const warming = batchOf(1)
 
 /** The counted apply's batch, other books. */
 export const counted = batchOf(1 + booksPerApply)
@@ -88,7 +88,7 @@ export const budgetSituations = ["a warm apply"] as const
 export const budgetGen: Gen<(typeof budgetSituations)[number]> = element(budgetSituations)
 
 /** The kind of work a load statement does, by what its text writes and reads. */
-export type Work = "stage" | "insert" | "law" | "catalog" | "frame"
+type Work = "stage" | "insert" | "law" | "catalog" | "frame"
 
 /**
  * A load statement's kind, by its text: a COPY into a stage; a law's, a guard or a check answering (document, state,

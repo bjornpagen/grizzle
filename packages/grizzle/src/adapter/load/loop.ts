@@ -116,7 +116,7 @@ const enough = (bytes: ApplyBytes, bound: ReadonlyArray<DocumentSize>): boolean 
  * bound at (`recut`), after the first. Any other answer is a defect, so every round answers at least one document or
  * cuts its run to the documents its measure fits.
  */
-export const advanced = <D, A>(
+const advanced = <D, A>(
 	run: Arr.NonEmptyReadonlyArray<D>,
 	ordinalOf: (document: D) => DocOrdinal,
 	round: Round<A>

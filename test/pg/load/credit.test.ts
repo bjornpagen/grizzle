@@ -21,7 +21,7 @@ import { Db } from "#adapter/public/db.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { clockOf, tablesOf } from "#test/pg/load/apply.fixtures.ts"
 import { creditShapes } from "#test/pg/load/credit.dictionary.ts"
-import { type CreditDocument, documentOf } from "#test/pg/load/credit.documents.ts"
+import { type CreditDocument, creditDocumentOf } from "#test/pg/load/credit.documents.ts"
 import { creditFacts, textOfCredit } from "#test/pg/load/credit.facts.ts"
 import { creditAt, type CreditShape, creditTemplates } from "#test/pg/load/credit.fixtures.ts"
 import { isRefusal } from "#test/support/calls.ts"
@@ -93,7 +93,7 @@ const servedPath = (
 					continue
 				}
 				/** The login's type is the union of every shape's, whose fact checks intersect; the call is the shape's own. */
-				const answer = yield* db.workload.once.once(trusted<never>(documentOf(d))).pipe(
+				const answer = yield* db.workload.once.once(trusted<never>(creditDocumentOf(d))).pipe(
 					Effect.map(() => Option.none<unknown>()),
 					Effect.catchIf(isRefusal, (refusal) => Effect.succeedSome<unknown>(refusal))
 				)

@@ -33,14 +33,14 @@ import {
 } from "#test/support/oracle/write/schema.ts"
 
 /** A plan node of the law's alphabet: a node type, its relation and alias, its children and its relationship. */
-export const node = (
+const node = (
 	type: string,
 	at: Readonly<Record<string, string>>,
 	plans: ReadonlyArray<Read>
 ): Read => ({ ...at, "Node Type": type, Plans: plans })
 
 /** A scan of a session table (`grizzle_s_…`) or a stored one, as `alias`, in `relationship`, with its conditions. */
-export const scan = (
+const scan = (
 	relation: string,
 	alias: string,
 	relationship: string,

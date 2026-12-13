@@ -3,7 +3,6 @@
  * compiled program exactly what an application reads, and `flightOf` loads it as an application of a write compiled in
  * process runs it, so every application runs the served form.
  */
-import type { WriteLoad } from "#compiler/load/compile.ts"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -55,7 +54,7 @@ import type { CountsHeld } from "#compiler/write/borrow/counts.ts"
 import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import { carrierSettings } from "#compiler/write/carriers/carriers.ts"
 import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
-import type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
+import type { ArtifactStatement, WriteArtifact, WriteLoad } from "#compiler/write/program/artifact.ts"
 import type { CompiledWrite, HeldCounts, LockProof } from "#compiler/write/program/compile.ts"
 import { decideBinding } from "#compiler/write/program/decide.ts"
 import { type FlightBody, flightBody } from "#compiler/write/program/flight-function.ts"
@@ -202,7 +201,7 @@ export interface ServableWrite {
 	readonly reach: Reach
 	/** Its flight as one function's body (write/program/flight-function.ts): its statements in order, read-backs' aside. */
 	readonly flight: FlightBody
-	/** Its flight in a load's form, where it is a loaded member's (load/compile.ts WriteLoad), which its load file prints. */
+	/** Its flight in a load's form, where it is a loaded member's (write/program/artifact.ts WriteLoad), which its load file prints. */
 	readonly load: WriteLoad
 	/** The stage of each relation input its statements read, what fills each of its columns as data
 	 * (write/program/stages.ts). */

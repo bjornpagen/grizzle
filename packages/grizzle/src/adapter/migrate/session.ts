@@ -267,7 +267,7 @@ export const openMigrationSession = (
  * The migration identity's wire session, closed with the scope: what a migration's session (openMigrationSession) runs
  * on. A connection failure is a MigrateError whose reason, ConnectRefused, carries the connection attempt's refusal.
  */
-export const connectMigration = (
+const connectMigration = (
 	spec: MigrationConnection
 ): Effect.Effect<Session, MigrateError<ConnectRefused>, Scope.Scope> =>
 	Effect.mapError(connectSession({ ...spec, controls: migrationControls }), (refusal) =>

@@ -89,7 +89,7 @@ import { loweringEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { needsOf } from "#compiler/logical/needs.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import { lowerComposed, optimizedInput } from "#compiler/lower/optimize/pipeline.ts"
-import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import type { InstallBuilder, JudgedSource } from "#compiler/physical/ddl/context.ts"
 import { definerTrigger, triggerRefusal, yieldsIn } from "#compiler/physical/ddl/definer.ts"
 import { revokedFromPublic, revokeExecute } from "#compiler/physical/ddl/revoke.ts"
 import {
@@ -327,7 +327,7 @@ const distinctReasons = (reasons: ReadonlyArray<PhysicalReason>): ReadonlyArray<
 const noTransition = (): DeltaRelation => ({ kind: "empty" })
 
 /** The SQLSTATE condition a rule's kind raises under: a transition rule's by its law's kind, as a relation's law's. */
-export const conditionOf = (rule: RuleTrigger): string => {
+export const ruleCondition = (rule: RuleTrigger): string => {
 	const r = rule.rule
 	if (r.kind !== "transition") {
 		return conditionOfLaw(lawOfRule(r))
@@ -497,11 +497,6 @@ const lowerJudged = (
 	}
 }
 
-/**
- * What a judged query is lowered from (`lowerJudged`): the installation's checked schema, its law model, its names and
- * its suffixed texts, which an installation's builder holds and a load's served compile holds of the same artifacts.
- */
-export type JudgedSource = Pick<InstallBuilder, "checked" | "model" | "names" | "texts">
 
 /** A judged query lowered (`lowerJudged`), its rows `none` where they need what never holds (Compiled): the judge's
  * statements', and a load's checks of the same laws (load/checks.ts). */
@@ -1091,7 +1086,7 @@ const raiseOf = (b: InstallBuilder, rule: RuleTrigger, relation: TheoryTable): P
 		kind: "raise",
 		message: "a write breaks a rule over a query",
 		using: [
-			{ option: "ERRCODE", value: lit.text(conditionOf(rule), types.text) },
+			{ option: "ERRCODE", value: lit.text(ruleCondition(rule), types.text) },
 			{ option: "CONSTRAINT", value: lit.text(identifierOf(rule.named), types.text) },
 			{ option: "SCHEMA", value: lit.text(installed.schema, types.text) },
 			{ option: "TABLE", value: lit.text(installed.name, types.text) }

@@ -19,7 +19,6 @@
 import { int4, natural, sha256 } from "#compiler/public/fields.ts"
 import { relation } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import type { SentFault } from "#test/pg/load/shelf.documents.ts"
 
 /** A sending note: a short text, its digest the key's companion. */
 const Note = str.bytes(64)
@@ -30,8 +29,3 @@ export const Sent = relation("Sent", { book: int4, n: natural, note: Note, sent:
 	"n"
 ])
 
-/** The law each send fault is refused by, as the served per-call path reports it. */
-export const sentRefusalOf: { readonly [F in SentFault]: string } = {
-	"note restated": "the primary key of Sent (its key law), the earlier note stored",
-	"unedited send": "the containment of Sent(book, n) in Edition(book, n)"
-}

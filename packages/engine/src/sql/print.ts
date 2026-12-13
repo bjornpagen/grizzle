@@ -2669,7 +2669,6 @@ const catalogScopes = {
 	createStage: "own",
 	copyStage: "own",
 	createAdded: "own",
-	createCarrier: "own",
 	listen: "own",
 	vacuum: "own",
 	databaseStats: "own",
@@ -2698,7 +2697,7 @@ export type OwnCatalogStatement = Exclude<
  */
 type ManyCommands = Extract<
 	CatalogStatement,
-	{ readonly kind: "dropOwned" | "createStage" | "createAdded" | "createCarrier" }
+	{ readonly kind: "dropOwned" | "createStage" | "createAdded" }
 >
 
 /** A catalog statement that is one command (writeCatalogStatement): every one but those of several (ManyCommands). */
@@ -2733,16 +2732,7 @@ const ownCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<Command
 							),
 						(out) => out.line(`GRANT INSERT, SELECT ON ${addedTable(statement.added)} TO PUBLIC`)
 					]
-				: statement.kind === "createCarrier"
-					? [
-							(out) =>
-								out.line(
-									`CREATE TEMP TABLE IF NOT EXISTS ${carrierTable(statement.carrier)} (${printCarrierColumns(statement.carrier)}) ${heapAccess} ON COMMIT DELETE ROWS`
-								),
-							(out) =>
-								out.line(`GRANT INSERT, SELECT ON ${carrierTable(statement.carrier)} TO PUBLIC`)
-						]
-					: [(out) => writeCatalogStatement(out, statement)]
+				: [(out) => writeCatalogStatement(out, statement)]
 
 /** A load's added table, in the session's own temporary schema (sql/ast.ts AddedTable). */
 const addedTable = (added: AddedTable): string =>
@@ -4454,7 +4444,7 @@ export const printCatalogCommands = (statement: CatalogStatement): NonEmptyReado
 export const printStageCreate = (
 	statement: Extract<
 		StageStatement,
-		{ readonly kind: "createStage" | "createAdded" | "createCarrier" }
+		{ readonly kind: "createStage" | "createAdded" }
 	>
 ): string => printCatalogCommands(statement).join(";\n")
 

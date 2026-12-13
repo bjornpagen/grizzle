@@ -62,7 +62,7 @@ import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts
 import type { RuleTrigger } from "#compiler/laws/model/model.ts"
 import { throughDocuments, visibleOf } from "#compiler/load/decorrelate.ts"
 import { canonicalKey } from "#compiler/physical/ddl/measure.ts"
-import { inKeySet, type KeySet, keySet, standsAt } from "#compiler/load/visible.ts"
+import { inKeySet, type KeyTextSet, keySet, standsAt } from "#compiler/load/visible.ts"
 import { type LoadAdmission, unitKeyColumn } from "#compiler/load/stage.ts"
 import {
 	type Answers,
@@ -81,13 +81,12 @@ import {
 	stageOrdinals
 } from "#compiler/load/types.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
-import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import type { InstallBuilder, JudgedSource } from "#compiler/physical/ddl/context.ts"
 import {
-	conditionOf,
-	type JudgedSource,
 	lastNumbered,
 	loweredJudged,
-	type Rows
+	type Rows,
+	ruleCondition
 } from "#compiler/physical/ddl/rules.ts"
 import type { SealedUnit, UnitMember } from "#compiler/schema/own.ts"
 import {
@@ -180,7 +179,7 @@ export interface RefilledRelation {
 }
 
 /** A relation the apply writes, as a check reads it at a document. */
-export type Written = InsertedRelation | RefilledRelation
+export type WrittenRelation = InsertedRelation | RefilledRelation
 
 /**
  * The refill delta's column of the side of a row (RefilledRelation `delta`, lane BULK-C): `added`, the row as the refill
@@ -194,7 +193,7 @@ const sideIs = (alias: string, side: "added" | "removed" | "refused"): Expr =>
 	eq(col(alias, sideColumn), text(side))
 
 /**
- * What a load's checks are compiled from: what the judge's lowering reads (rules.ts JudgedSource), the installation's
+ * What a load's checks are compiled from: what the judge's lowering reads (physical/ddl/context.ts JudgedSource), the installation's
  * heading of each query (`columns`), and its statements (`graph`), whose tables, constraints, domains and row types
  * the checks over stages state as the installation states them.
  */
@@ -204,11 +203,11 @@ export type LoadSource = JudgedSource & Pick<InstallBuilder, "columns" | "graph"
 const documentColumn = stageOrdinals.document
 
 /**
- * The SQLSTATE a rule's refusal raises, as the judge's RAISE names its condition (rules.ts conditionOf): 23503 a
+ * The SQLSTATE a rule's refusal raises, as the judge's RAISE names its condition (rules.ts ruleCondition): 23503 a
  * containment's, 23505 a key's, 23514 a check's.
  */
 const ruleState = (rule: RuleTrigger): Sqlstate => {
-	const condition = conditionOf(rule)
+	const condition = ruleCondition(rule)
 	switch (condition) {
 		case "foreign_key_violation":
 			return sqlstates.foreignKeyViolation
@@ -225,7 +224,7 @@ const ruleState = (rule: RuleTrigger): Sqlstate => {
 
 /** A delta a statement reads: a written relation's side. */
 interface DeltaRead {
-	readonly w: Written
+	readonly w: WrittenRelation
 	readonly side: ProbeSide
 }
 
@@ -290,9 +289,9 @@ export const loadChecks = (
 			]
 		})
 	)
-	const written = new Map<string, Written>([
+	const written = new Map<string, WrittenRelation>([
 		...insertedOf,
-		...refilled.map((r): readonly [string, Written] => {
+		...refilled.map((r): readonly [string, WrittenRelation] => {
 			const relation = b.model.theory.relations[r.relation]
 			if (relation?.kind !== "stored") {
 				return defect(`the stored relation ${r.relation} a load refills`)
@@ -368,7 +367,7 @@ const decidedAlone = (
  */
 const ruleChecks = (
 	b: LoadSource,
-	written: ReadonlyMap<string, Written>
+	written: ReadonlyMap<string, WrittenRelation>
 ): ReadonlyArray<SetCheck> => {
 	const catalog = evidenceCatalog({ laws: b.model, views: noViewEvidence })
 	const proofs = lawProofs(b.model.theory)
@@ -581,7 +580,7 @@ const deltaCte = (read: DeltaRead, name: string): Cte => {
 const wholeDocuments = (
 	b: LoadSource,
 	j: Judged,
-	written: ReadonlyMap<string, Written>,
+	written: ReadonlyMap<string, WrittenRelation>,
 	cteOf: (read: DeltaRead) => string
 ): OperandSelect => {
 	const statement = j.rows.statement
@@ -1774,7 +1773,7 @@ const admissionsOf = (
 		kind: "unfounded",
 		constraint: sealTriggerName,
 		key: unitKeyColumns(b, member),
-		founded: (candidates: OperandSelect): KeySet => {
+		founded: (candidates: OperandSelect): KeyTextSet => {
 			const root = rootOf(b, unit)
 			const given = "load_c"
 			const stood = "load_s"
@@ -1838,7 +1837,7 @@ type Admitting = { readonly constraint: string } & (
 	| {
 			readonly kind: "unfounded"
 			readonly key: NonEmptyReadonlyArray<string>
-			readonly founded: (candidates: OperandSelect) => KeySet
+			readonly founded: (candidates: OperandSelect) => KeyTextSet
 	  }
 )
 

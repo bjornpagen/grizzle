@@ -35,7 +35,7 @@ const TextLine = relation("TextLine", { text: int4, line: int4 }, ["text", "line
 /**
  * A case's installation: where it holds Lines (analysis/derived/storage.ts), and its refills, derived when called.
  */
-export interface Credited {
+interface Credited {
 	readonly lines: DerivedHolding
 	readonly refills: () => number
 }

@@ -545,7 +545,7 @@ const membersRecord = (json: Json): JsonRecord => {
 export type RosteredFile = "served" | "load"
 
 /** A file's members beside its rosters' codes, which every file of served values holds (RosteredFile). */
-export interface Rostered {
+export interface RosteredMembers {
 	readonly rosters: ReadonlyMap<HeldName, RosterCodes>
 }
 
@@ -557,7 +557,7 @@ export interface Rostered {
  */
 export const rosteredText = (
 	kind: RosteredFile,
-	file: Rostered
+	file: RosteredMembers
 ): Result.Result<TextChunks, CompileError> =>
 	Result.flatMap(
 		catchRefusal(() => {
@@ -862,7 +862,7 @@ export const servedFile = (json: unknown): Result.Result<ServedFile, CompileErro
 export const rosteredFile = (
 	kind: RosteredFile,
 	json: unknown
-): Result.Result<Readonly<Record<string, unknown>> & Rostered, CompileError> => {
+): Result.Result<Readonly<Record<string, unknown>> & RosteredMembers, CompileError> => {
 	const formatted = formattedValue(kind, json)
 	if (!formatted.ok) {
 		return formatted

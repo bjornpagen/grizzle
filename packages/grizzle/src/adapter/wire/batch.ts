@@ -188,13 +188,6 @@ export const preparedStatement = (
 	params: ReadonlyArray<Param>
 ): PreparedStatement => ({ _tag: "prepared", text, params, intake: keptRows, tables: [] })
 
-/** A load's statement of `text` over `params`, its rows kept, naming the session tables `tables` (SessionTable). */
-export const sessionStatement = (
-	text: Prepared<WriteText>,
-	params: ReadonlyArray<Param>,
-	tables: ReadonlyArray<SessionTable>
-): PreparedStatement => ({ _tag: "prepared", text, params, intake: keptRows, tables })
-
 /** The one-shot statement of `sql` over `params`. */
 export const oneShotStatement = (
 	sql: SentText,

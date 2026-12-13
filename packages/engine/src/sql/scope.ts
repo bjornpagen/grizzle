@@ -1929,7 +1929,7 @@ const refuse = (subject: Walked, escapes: ReadonlyArray<ScopeEscape>): void => {
  * result's columns, each an OUT parameter, a variable of its body (PostgreSQL 19 documentation, "Declaring Function
  * Parameters": "the output parameters are … variables").
  */
-export const functionVariables = (fn: PlFunction): ReadonlyArray<{ readonly name: string }> => [
+const functionVariables = (fn: PlFunction): ReadonlyArray<{ readonly name: string }> => [
 	...fn.params,
 	...(typeof fn.returns === "object" && "table" in fn.returns ? fn.returns.table : [])
 ]

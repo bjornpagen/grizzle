@@ -157,7 +157,7 @@ type KeyType = keyof typeof keyTypes
 
 const keyTypeNames = Rec.keys(keyTypes)
 
-export interface VisibleCase {
+interface VisibleCase {
 	readonly kind: "inserted" | "refilled"
 	readonly keyType: KeyType
 	readonly documents: number

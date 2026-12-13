@@ -446,7 +446,7 @@ const keysOf = (table: BindTable): ReadonlyArray<ReadonlyArray<string>> =>
  * ComputedKey), and the names of the columns it reads, in their first occurrence's order (ComputedSide `names`), which
  * a probe binding it delivers (sql/ast.ts ProbedKey).
  */
-export interface HeldComputedKey {
+interface HeldComputedKey {
 	readonly key: ComputedKey
 	readonly names: NonEmptyReadonlyArray<string>
 }

@@ -1,4 +1,4 @@
-import type { WriteServedAs } from "#compiler/load/compile.ts"
+import type { WriteServedAs } from "#compiler/write/program/artifact.ts"
 import {
 	type DefectLog,
 	defect,
@@ -75,7 +75,7 @@ interface PreparedEntry<S extends ParamSource> {
 	readonly source: ClockSource
 	readonly schema: SchemaFingerprint
 	readonly names: WriteNames
-	/** Whether its member is served once a call or applied as a load (load/compile.ts WriteServedAs). */
+	/** Whether its member is served once a call or applied as a load (write/program/artifact.ts WriteServedAs). */
 	readonly servedAs: WriteServedAs
 }
 

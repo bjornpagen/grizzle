@@ -337,7 +337,19 @@ export const installedTexts = (model: LawModel, names: InstallNames): StoredColu
  * stages returned: a table by its relation (`addTable`, `table`), a column a law adds, a key a reference names, and an
  * extension an object needs at the object's addition (`provider`); every object its statements name, a domain, a type,
  * a constant, a function, a relation or a schema, the graph adds on its own (physical/obligations/graph.ts namedEdges). */
-export class InstallBuilder {
+/**
+ * What a judged query is lowered from (physical/ddl/rules.ts lowerJudged): the installation's checked schema, its law
+ * model, its names and its suffixed texts, which an installation's builder holds and a load's served compile holds of
+ * the same artifacts.
+ */
+export interface JudgedSource {
+	readonly checked: CheckedSchema
+	readonly model: LawModel
+	readonly names: InstallNames
+	readonly texts: StoredColumns
+}
+
+export class InstallBuilder implements JudgedSource {
 	readonly owned: Owned
 	/** The checker's reading of the owned schema, read once by the installation. */
 	readonly checked: CheckedSchema

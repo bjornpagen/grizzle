@@ -58,7 +58,8 @@ import {
 	refillSides,
 	type TouchedUnits
 } from "#compiler/physical/ddl/refill.ts"
-import { type Compiled, type JudgedSource, loweredJudged } from "#compiler/physical/ddl/rules.ts"
+import type { JudgedSource } from "#compiler/physical/ddl/context.ts"
+import { type Compiled, loweredJudged } from "#compiler/physical/ddl/rules.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import {
 	type AddedTable,
@@ -114,7 +115,7 @@ type Written =
 
 /**
  * What a load's refills read of an installation (`deriveSourceOf`): what its judged reads are lowered over
- * (physical/ddl/rules.ts JudgedSource), its queries' columns, and each stored table's CREATE.
+ * (physical/ddl/context.ts JudgedSource), its queries' columns, and each stored table's CREATE.
  */
 export interface DeriveSource extends JudgedSource {
 	readonly columns: QueryColumns

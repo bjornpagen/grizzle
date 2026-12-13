@@ -40,7 +40,7 @@ const Base = schema(
 )
 
 /** Each session's last answer: a unit form at (child, s), the Latest head a later answer moves. */
-export const SessionLast = derived(
+const SessionLast = derived(
 	"SessionLast",
 	query(Base).rule((r) => {
 		const { child, s, n } = v(Answer, "a")
@@ -49,7 +49,7 @@ export const SessionLast = derived(
 )
 
 /** The learners who answered: a checked delta form. */
-export const Answered = derived(
+const Answered = derived(
 	"Answered",
 	query(Base).rule((r) => {
 		const { child } = v(Answer, "a")
@@ -58,7 +58,7 @@ export const Answered = derived(
 )
 
 /** Each session no answer is of: a checked delta form whose facts an answer withdraws. */
-export const Unanswered = derived(
+const Unanswered = derived(
 	"Unanswered",
 	query(Base).rule((r) => {
 		const { child, s } = v(Session, "q")
@@ -67,7 +67,7 @@ export const Unanswered = derived(
 )
 
 /** Each learner's answers counted: a counted form. */
-export const Tally = derived(
+const Tally = derived(
 	"Tally",
 	query(Base).rule((r) => {
 		const { child, s, n } = v(Answer, "a")
@@ -77,7 +77,7 @@ export const Tally = derived(
 
 /** Each session's answers counted: a counted form grouped narrower than its unit, the learner, as Shelf's Uses counts
  * each book's editions of each text. */
-export const SessionTally = derived(
+const SessionTally = derived(
 	"SessionTally",
 	query(Base).rule((r) => {
 		const { child, s, n } = v(Answer, "a")
@@ -86,7 +86,7 @@ export const SessionTally = derived(
 )
 
 /** Each pull's count of its tests, 0 at a pull of none: a counted form with a zero arm (qti-pie's TestTally). */
-export const TestTally = derived(
+const TestTally = derived(
 	"TestTally",
 	query(Base)
 		.rule((r) => {
@@ -115,7 +115,7 @@ const Level1 = schema.extend(
 
 /** Each session's last answer of at least 2 as a fact of its whole heading, over SessionLast's table: a refill over a
  * refilled relation, whose old row a moved head withdraws. */
-export const LastSeen = derived(
+const LastSeen = derived(
 	"LastSeen",
 	query(Level1).rule((r) => {
 		const { child, s, last } = v(SessionLast, "l")
@@ -133,7 +133,7 @@ export const insertedNames = ["Session", "Answer", "Pull", "PullTest"] as const
 export type Inserted = (typeof insertedNames)[number]
 
 /** The added twin of an inserted relation, and the refill delta of a stored one, in the apply's session. */
-export const twinTable = (relation: string) => objectName("pg_temp", `load_twin_${relation}`)
+const twinTable = (relation: string) => objectName("pg_temp", `load_twin_${relation}`)
 
 /** The box's compile: the serving installation, a read of each stored relation, so a table holds each. */
 export const deriveCompile: InstallCompile = servingInstallation(

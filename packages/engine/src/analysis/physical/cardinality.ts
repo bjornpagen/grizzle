@@ -67,7 +67,7 @@ export const productCardinality = (bounds: ReadonlyArray<Cardinality>): Cardinal
  * its roster's every live handle), each through its domains to their base; no bound for a type of any other carrier,
  * whose values no declaration counts.
  */
-export const domainCardinality = (t: ScalarType, just: Justification): Cardinality => {
+const domainCardinality = (t: ScalarType, just: Justification): Cardinality => {
 	const base = baseOf(t)
 	return base.carrier === "bool"
 		? atMost(2n, just)

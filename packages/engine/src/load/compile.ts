@@ -110,29 +110,9 @@ import { ReachOf } from "#compiler/sql/reach.ts"
 import { identityHooks, Transform, transformStatement } from "#compiler/sql/transform.ts"
 import { type HeldContext, type Variants, variantPaths, variantsMap } from "#compiler/served/variants.ts"
 import { applyBorrow, type ApplyUnits, rowUnitLockId } from "#compiler/write/borrow/apply.ts"
-import type { PlacedStatement, StagedInput } from "#compiler/write/program/artifact.ts"
+import type { PlacedStatement, WriteLoad } from "#compiler/write/program/artifact.ts"
 import { stageTypeOf } from "#compiler/write/program/stages.ts"
 import type { LockProof } from "#compiler/write/program/compile.ts"
-
-/**
- * What a compiled write holds of a load (write/program/compile.ts CompiledWrite `load`): `call`, a write served once a
- * call, which holds none; or `load`, a loaded member's (workload loaded): its flight before its borrows, staged
- * (write/program/stages.ts stagedFlight), each statement unbound under its own names, and its stages, which the
- * installation puts in the load's form (`compiledLoads`).
- */
-export type WriteLoad =
-	| { readonly kind: "call" }
-	| {
-			readonly kind: "load"
-			readonly flight: ReadonlyArray<PlacedStatement>
-			readonly stages: ReadonlyArray<StagedInput>
-	  }
-
-/** Which form a write compiles for: once a call (`call`), or applied as a load besides (`load`, workload loaded). */
-export type WriteServedAs = WriteLoad["kind"]
-
-/** A write served once a call: no load. */
-export const callLoad: WriteLoad = Object.freeze({ kind: "call" })
 
 /**
  * A loaded member's write for one set of its fill contexts, as the installation compiles its load: its flight's load

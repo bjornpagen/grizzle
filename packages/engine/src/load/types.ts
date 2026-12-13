@@ -38,7 +38,6 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
 import type { InputKey } from "#compiler/core/certificate.ts"
-import type { ProgramName } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type {
 	Dml,
@@ -176,14 +175,6 @@ export interface LoadStatement {
 }
 
 /**
- * A stratum of an apply: statements no two of which read each other's rows, each after every stratum whose rows it
- * reads (a reference's target before its referrer), in the per-call program's order.
- */
-export interface LoadStratum {
-	readonly statements: NonEmptyReadonlyArray<LoadStatement>
-}
-
-/**
  * The table an apply's refill of one stored relation writes its net change to (SetRefill `delta`), a temporary table of
  * the session emptied at COMMIT: per stored key the refill inserted, changed or removed, the least document deriving it,
  * so a check reads the stored relation at a document as its per-call upkeep had kept it by then.
@@ -247,21 +238,6 @@ export interface StageGuard {
 export interface SetCheck {
 	readonly answers: Answers
 	readonly query: OperandSelect
-}
-
-/**
- * A load program's set-based apply, compiled per installation (the module's doc): the units it borrows, one lock each,
- * its stages, its pre-insert checks (`guards`), its strata in order, its refills in the judge's upkeep order and its
- * checks in law order.
- */
-export interface Load {
-	readonly program: ProgramName
-	readonly units: NonEmptyReadonlyArray<string>
-	readonly stages: NonEmptyReadonlyArray<Stage>
-	readonly strata: NonEmptyReadonlyArray<LoadStratum>
-	readonly guards: ReadonlyArray<StageGuard>
-	readonly refills: ReadonlyArray<SetRefill>
-	readonly checks: ReadonlyArray<SetCheck>
 }
 
 /** One refusal of a document, by its layout (refusalColumns): a native constraint's, or grizzle's own law's. */

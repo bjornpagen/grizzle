@@ -40,7 +40,7 @@ import { int8Exact } from "#compiler/ir/carriers.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { ColumnRead, KeyRead } from "#compiler/load/ingest.ts"
 import { canonicalKey, type KeyImage } from "#compiler/physical/ddl/measure.ts"
-import { inKeySet, type KeySet, type KeyValues, keyValues, valueAt } from "#compiler/load/visible.ts"
+import { inKeySet, type KeyTextSet, type KeyValues, keyValues, valueAt } from "#compiler/load/visible.ts"
 import type { RelationLaws } from "#compiler/laws/model/uniques.ts"
 import {
 	type RowLineage,
@@ -70,7 +70,6 @@ import {
 	type ArraysSource,
 	type Expr,
 	type FromItem,
-	type JoinStep,
 	type FromSource,
 	type Insert,
 	isVolatileCall,
@@ -205,7 +204,7 @@ export type LoadAdmission =
 	| {
 			readonly kind: "unfounded"
 			readonly key: NonEmptyReadonlyArray<string>
-			readonly founded: (candidates: OperandSelect) => KeySet
+			readonly founded: (candidates: OperandSelect) => KeyTextSet
 	  }
 
 /** The column of a unit key's `i`th field a founded-keys query reads and answers (LoadAdmission `unfounded`). */
@@ -965,12 +964,6 @@ const admitted = (
 	)
 }
 
-/** `from` with the join step `step` after its last. */
-export const withStep = (from: FromItem, step: JoinStep): FromItem =>
-	from.kind === "joins"
-		? { ...from, steps: appendNonEmpty(from.steps, step) }
-		: { kind: "joins", first: from, steps: [step] }
-
 /** The column of a source row the least row of its key stands in, a jsonb array (`leastOf`). */
 const leastColumn = "load_least"
 
@@ -1718,7 +1711,7 @@ const lineageOf = (lineage: Lineage, insert: Insert, r: LoadRelation): RowLineag
  * load's form (see the header): its refusals folded, each insert into a relation of `relations` (by its table's printed
  * name) ON CONFLICT DO NOTHING with its key returned into its twin, and each such insert's lineage.
  */
-export const loadStatement = (
+const loadStatement = (
 	statement: Dml,
 	stages: ReadonlyMap<string, StageCopy>,
 	relations: ReadonlyMap<string, LoadRelation>,
@@ -2063,7 +2056,7 @@ export const loadStatement = (
  * an entry), or, of a stratum's filled rows, a column a law of their relation draws where `fieldsOf` that relation
  * states no field of its name (`lawColumn`, a counted family's index among them).
  */
-export const loadStageOf = (
+const loadStageOf = (
 	staged: StagedInput,
 	fieldsOf: (relation: string) => ReadonlySet<string>
 ): LoadStage => {

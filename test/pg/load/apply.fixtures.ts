@@ -267,7 +267,7 @@ const killable = (d: Drawn): boolean =>
 	d.crash && d.n === 0 && d.kind === "edition" && Arr.contains(shelvedBooks, d.book)
 
 /** How a call the driver killed ended: killed while it waited on the owner's row, or done before it waited. */
-export type Kill = "killed" | "done first"
+type Kill = "killed" | "done first"
 
 /**
  * How a call that ran again after its kill met a second owner session founding the text its first document states:
@@ -275,7 +275,7 @@ export type Kill = "killed" | "done first"
  * waited, then committed, so the call's insert met a key committed after its statement began; `done first`, the call
  * ended before it waited; `stored before`, the store held that text already and the founder held nothing.
  */
-export type Race = "founded while it waited" | "done first" | "stored before"
+type Race = "founded while it waited" | "done first" | "stored before"
 
 /**
  * The bulk load: the batch's documents in its serial order, each packed run one call of the runner (adapter/load/run.ts

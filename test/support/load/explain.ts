@@ -34,7 +34,7 @@ export interface PlanNode {
  * One statement of a load file, or of a deleter it calls, and its generic plan: a `statement`, or a deleter's `cursor`,
  * its keyed read of the stored relation `table` (its name) whose rows it locks for its DELETE WHERE CURRENT OF.
  */
-export type LoadPlan =
+type LoadPlan =
 	| { readonly kind: "statement"; readonly text: string; readonly plan: PlanNode }
 	| {
 			readonly kind: "cursor"

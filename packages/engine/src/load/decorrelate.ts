@@ -39,7 +39,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { type PhysicalNames, sessionTypeRef } from "#compiler/ir/physical.ts"
-import type { Written } from "#compiler/load/checks.ts"
+import type { WrittenRelation } from "#compiler/load/checks.ts"
 import { stageOrdinals } from "#compiler/load/types.ts"
 import { canonicalKey } from "#compiler/physical/ddl/measure.ts"
 import { type LevelColumn, rowsAt, standsAt, type Visible } from "#compiler/load/visible.ts"
@@ -74,7 +74,7 @@ import {
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 
 /** The column a delta's rows, and every level holding a document, deliver its document's ordinal under. */
-export const documentColumn = stageOrdinals.document
+const documentColumn = stageOrdinals.document
 
 /** What a statement is carried through the documents over: the relations the apply writes, by their tables, and the
  * deltas it reads, by their CTEs' names. */
@@ -83,9 +83,9 @@ export interface Carried {
 	readonly law: string
 	/** The installation's names, which a change's map reads its relation's columns' session types by. */
 	readonly names: PhysicalNames
-	readonly written: ReadonlyMap<NameKey, Written>
+	readonly written: ReadonlyMap<NameKey, WrittenRelation>
 	/** The deltas the statement reads, by their CTEs' names, each a written relation's side. */
-	readonly deltas: ReadonlyMap<string, { readonly w: Written; readonly side: "added" | "removed" }>
+	readonly deltas: ReadonlyMap<string, { readonly w: WrittenRelation; readonly side: "added" | "removed" }>
 }
 
 /**
@@ -115,7 +115,7 @@ const within = (document: Expr): Outer => ({ kind: "within", document })
 /** The refilled relation a level reads, where it reads one: its read's alias and the relation. */
 type Refilled =
 	| { readonly kind: "none" }
-	| { readonly kind: "one"; readonly alias: string; readonly w: Written }
+	| { readonly kind: "one"; readonly alias: string; readonly w: WrittenRelation }
 
 /** Whether a carried query's reader reads its document after its columns: a FROM item's and the statement's do, a
  * sub-link's never. */
@@ -310,10 +310,10 @@ class Carrier {
 		/** The written relations this level reads, each by its read's alias, which stand at its document. */
 		const standing: Array<{
 			readonly alias: string
-			readonly w: Written
+			readonly w: WrittenRelation
 			readonly on: "left" | "level"
 		}> = []
-		const refilled: Array<{ readonly alias: string; readonly w: Written }> = []
+		const refilled: Array<{ readonly alias: string; readonly w: WrittenRelation }> = []
 		/**
 		 * The reads this level makes by one lookup of a change's map at the key its conditions bind (`rowsAt`), each in
 		 * place of a read of a session table: every delta it reads but the one that drives it, at the delta's side, and
@@ -322,7 +322,7 @@ class Carrier {
 		 */
 		const lookups: Array<{
 			readonly alias: string
-			readonly w: Written
+			readonly w: WrittenRelation
 			readonly side: "added" | "removed"
 			readonly at: "document" | "before"
 		}> = []
@@ -429,7 +429,7 @@ class Carrier {
 		const levelDocument: LevelColumn | undefined = firstOwn ?? carrier?.document
 		const atDocument = (what: string): LevelColumn =>
 			levelDocument ?? defect(`${this.#c.law}'s statement reading ${what} at no document`)
-		const standsOf = (alias: string, w: Written): Expr =>
+		const standsOf = (alias: string, w: WrittenRelation): Expr =>
 			standsAt(visibleOf(this.#c.names, w), alias, atDocument(w.table.name))
 		/** Every conjunct this level states: its WHERE's, the pushed and document equalities, and its joins' ONs. */
 		const conjuncts = [
@@ -717,7 +717,7 @@ const readsOnlyEnclosing = (e: Expr, local: ReadonlySet<string>): boolean => {
  * `w` as its map reads it (load/visible.ts Visible): its key's columns, each by its image under equality
  * (canonicalKey), and its heading's columns at the types its change holds them in.
  */
-export const visibleOf = (names: PhysicalNames, w: Written): Visible => {
+export const visibleOf = (names: PhysicalNames, w: WrittenRelation): Visible => {
 	const key = mapNonEmpty(w.relation.primary.fields, (f) =>
 		canonicalKey(f.column, f.type, names.codes)
 	)
@@ -744,7 +744,7 @@ const conjunctsOf = (e: Expr): ReadonlyArray<Expr> =>
 const keyBound = (
 	conjuncts: ReadonlyArray<Expr>,
 	alias: string,
-	w: Written
+	w: WrittenRelation
 ): ReadonlyArray<{ readonly column: string; readonly equals: Expr }> => {
 	const bound = w.key.map((column) => {
 		const equals = conjuncts.flatMap((e) => {

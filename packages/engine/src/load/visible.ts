@@ -54,7 +54,7 @@ const documentColumn = stageOrdinals.document
 const sideColumn = "load_side"
 
 /**
- * A relation the apply writes, as a check reads it at a document (load/checks.ts Written): its name, its table, its
+ * A relation the apply writes, as a check reads it at a document (load/checks.ts WrittenRelation): its name, its table, its
  * key's columns (`canonicalKey`), and where the apply's change of it stands: an inserted relation's twin (load/types.ts
  * Twin), each key the apply inserted credited to its document; a refilled one's delta (load/types.ts RefillDelta), each
  * row of a key it changed, `added` as the refill holds it and `removed` as it stood, credited to the document that
@@ -144,7 +144,7 @@ const changeMap = (w: Visible): Expr => {
  * text (physical/ddl/measure.ts imagedKeyText) to `true`, or to its value (`keyValues`). Made by `keySet` and `keyValues` alone and read by
  * `inKeySet` and `valueAt` alone.
  */
-export interface KeySet {
+export interface KeyTextSet {
 	readonly relation: string
 	readonly keys: NonEmptyReadonlyArray<KeyImage>
 	/** Its map, built anew at each read of it: a statement prints each sub-query at one place (sql/print-once.ts). */
@@ -171,7 +171,7 @@ export const keySet = (
 	relation: string,
 	keys: NonEmptyReadonlyArray<KeyImage>,
 	rows: () => OperandSelect
-): KeySet => ({
+): KeyTextSet => ({
 	relation,
 	keys,
 	map: () => keyedObject(relation, keys, rows, [], () => lit.bool(true))
@@ -181,7 +181,7 @@ export const keySet = (
  * A map of `relation`'s key values `keys` to a value of type `type` each, built once per statement as a set is
  * (`keySet`): a set whose rows each carry a value, read as a set by `inKeySet` and its values by `valueAt`.
  */
-export interface KeyValues extends KeySet {
+export interface KeyValues extends KeyTextSet {
 	readonly type: TypeRef
 }
 
@@ -254,7 +254,7 @@ const keyedObject = (
  * lookup of the map the statement builds once, never NULL (the map is '{}' where the set is empty, and a key text is
  * never NULL where its values are not).
  */
-export const inKeySet = (set: KeySet, value: (column: string) => Expr): Expr =>
+export const inKeySet = (set: KeyTextSet, value: (column: string) => Expr): Expr =>
 	binary("?", set.map(), imagedKeyText(set.relation, set.keys, value))
 
 /**
