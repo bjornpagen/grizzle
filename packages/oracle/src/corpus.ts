@@ -94,7 +94,7 @@ export const corpus: ReadonlyArray<Entry> = [
 		source: {
 			kind: "consumer",
 			consumer: "qti-pie",
-			commit: "1e9f4c6ac03583cbfaaf6af1da0ddd2fb3675941"
+			commit: "598685248110b9c650d1ca09f87918e78a5600a6"
 		},
 		claims: ["{}"],
 		seed: 2
@@ -104,7 +104,7 @@ export const corpus: ReadonlyArray<Entry> = [
 		source: {
 			kind: "consumer",
 			consumer: "metis",
-			commit: "2d2ed40e02244f78a7a488c1d5d5b7fb32f1a69d"
+			commit: "3df2facee783a8b2a66a518f08e9988011a71230"
 		},
 		claims: ["{}"],
 		seed: 3
@@ -117,9 +117,9 @@ export const corpus: ReadonlyArray<Entry> = [
 			links: [
 				{
 					grizzle: "2248ec0478533597a0b77370a3ed01324da669e2",
-					consumer: "1e9f4c6ac03583cbfaaf6af1da0ddd2fb3675941"
+					consumer: "598685248110b9c650d1ca09f87918e78a5600a6"
 				},
-				{ grizzle: referenceCommit, consumer: "1e9f4c6ac03583cbfaaf6af1da0ddd2fb3675941" }
+				{ grizzle: referenceCommit, consumer: "598685248110b9c650d1ca09f87918e78a5600a6" }
 			]
 		},
 		claims: ["{}"],
@@ -135,7 +135,7 @@ export const corpus: ReadonlyArray<Entry> = [
 					grizzle: "95f9bdfba08bf98724f6552aa61c47d051d5f42b",
 					consumer: "9a150269f512af39ab011a1b57ece1a8bbb68087"
 				},
-				{ grizzle: referenceCommit, consumer: "2d2ed40e02244f78a7a488c1d5d5b7fb32f1a69d" }
+				{ grizzle: referenceCommit, consumer: "3df2facee783a8b2a66a518f08e9988011a71230" }
 			]
 		},
 		claims: ["{}"],

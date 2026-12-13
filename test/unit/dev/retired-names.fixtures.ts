@@ -293,6 +293,7 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/unit/oracle/import.test.ts", phrase: "stage", why: v1Desc },
 	{ file: "test/unit/oracle/import.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/matrix.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/oracle/report.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "roster", why: testingWords },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "unit", why: unitWord },

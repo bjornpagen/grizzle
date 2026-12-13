@@ -201,7 +201,8 @@ const outOf = (link: Link): string => `${link.run}/${link.side.role}/out/${link.
  * (bijection, locks, rewrites). Then the candidate's drift and plan over the migrated database must be clean (the
  * format format migration tier 1's gate); a fresh install at the last link must have the migrated database's catalog (path
  * independence); the last migrate, interrupted at its first statement and run again, must end where the uninterrupted
- * one did; and drift of both sides must find each tamper of the fresh install's catalog.
+ * one did; and drift of both sides must find each tamper of the fresh install's catalog. It returns its differences, its
+ * audit, and the candidate's own commands (drift and plan) with their status and output, for the report's tally.
  */
 export const chainRun = Effect.fn("chainRun")(function* (
 	home: Home,
@@ -233,6 +234,7 @@ export const chainRun = Effect.fn("chainRun")(function* (
 	}
 	const differences: Array<string> = []
 	const audit: Array<string> = []
+	const candidateRan: Array<{ readonly status: number; readonly output: string }> = []
 	const heldOf = (link: Link, cluster: string): Held => ({
 		side: link.side,
 		config: link.config,
@@ -258,7 +260,7 @@ export const chainRun = Effect.fn("chainRun")(function* (
 		}
 	}
 	if (differences.length > 0) {
-		return { differences, audit }
+		return { differences, audit, candidateRan }
 	}
 	const routes = yield* routesIn(first.config.migrations)
 	if (routes.length > 0) {
@@ -378,6 +380,9 @@ export const chainRun = Effect.fn("chainRun")(function* (
 	yield* writeConfig(candidateHeld, otherConfig, chain, account)
 	const drift = yield* askOn(candidateHeld, otherConfig, { kind: "drift" }, run)
 	const plan = yield* askOn(candidateHeld, otherConfig, { kind: "plan" }, run)
+	for (const ran of [drift, plan]) {
+		candidateRan.push({ status: ran.status, output: `${ran.stdout}\n${ran.stderr}` })
+	}
 	if (drift.status !== 0) {
 		differences.push(
 			`the candidate's drift over the migrated chain ended with status ${String(drift.status)}`
@@ -400,7 +405,7 @@ export const chainRun = Effect.fn("chainRun")(function* (
 		differences.push(
 			`the fresh install at the last link ended with status ${String(freshInstalled.status)}`
 		)
-		return { differences, audit }
+		return { differences, audit, candidateRan }
 	}
 	const freshCatalog = yield* read(fresh, account, run, ["-c", catalogSql])
 	const diamond = linesDiff(Arr.join(chainCatalog, "\n"), Arr.join(freshCatalog, "\n"))
@@ -416,7 +421,7 @@ export const chainRun = Effect.fn("chainRun")(function* (
 	])) {
 		differences.push(line)
 	}
-	return { differences, audit }
+	return { differences, audit, candidateRan }
 })
 
 /** The first table and the first index that backs no constraint, of a database, each with how to restore it. */

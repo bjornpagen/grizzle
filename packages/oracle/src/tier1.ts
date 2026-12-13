@@ -16,7 +16,7 @@ type History =
  * One configuration compiled by one side: its history's verdicts, the fresh draft's (its migrations directory kept
  * under `fresh/`), and how many files the fresh draft wrote.
  */
-interface ConfigRun {
+export interface ConfigRun {
 	readonly label: string
 	readonly out: string
 	readonly history: History
@@ -188,3 +188,9 @@ export const compareRuns = Effect.fn("compareRuns")(function* (
 	}
 	return verdicts
 })
+
+/** The candidate's own commands of a configuration's compile: its fresh draft, and its check and draft over its history. */
+export const commandsOf = (ran: ConfigRun): ReadonlyArray<Command> =>
+	ran.history.kind === "committed"
+		? [ran.fresh, ran.history.check, ran.history.generate]
+		: [ran.fresh]

@@ -25,8 +25,21 @@ import {
 	prepareGenerated
 } from "#oracle/prepare.ts"
 import { referenceCommit } from "#oracle/reference.ts"
-import { classify, unbound } from "#oracle/register.ts"
-import { compareRuns, compileConfig, type ConfigVerdict } from "#oracle/tier1.ts"
+import {
+	type CandidateOutcome,
+	candidateOutcomeOf,
+	type Counted,
+	exitStatusOf,
+	report,
+	runKindOf
+} from "#oracle/report.ts"
+import {
+	commandsOf,
+	compareRuns,
+	compileConfig,
+	type ConfigRun,
+	type ConfigVerdict
+} from "#oracle/tier1.ts"
 import {
 	crossVerified,
 	openPair,
@@ -179,70 +192,57 @@ const historyParts = (
 	}
 }
 
-/**
- * Writes a run's report, `report.txt` in its directory, and prints it: its header; a line a configuration, PASS where
- * it shows no difference, KNOWN where every difference is a row of the improvements register (register.ts), else DIFF
- * with each difference that is a bug; the verdict; and how many register rows still wait for their first difference.
- * Whether every configuration passed (KNOWN passes).
- */
-const report = Effect.fn("report")(function* (
-	run: string,
-	header: ReadonlyArray<string>,
-	configs: ReadonlyArray<{ readonly label: string; readonly differences: ReadonlyArray<string> }>
-) {
-	const fs = yield* FileSystem.FileSystem
-	const verdicts = Arr.map(configs, (config) => {
-		const classified = Arr.map(config.differences, classify)
-		const bugs = Arr.flatMap(classified, (c) => (c.kind === "bug" ? [c.line] : []))
-		const known = Arr.flatMap(classified, (c) =>
-			c.kind === "registered" ? [`${c.id}: ${c.line}`] : []
-		)
-		const line =
-			bugs.length > 0
-				? `DIFF ${config.label}: ${Arr.join(bugs, "; ")}`
-				: known.length > 0
-					? `KNOWN ${config.label}: ${Arr.join(known, "; ")}`
-					: `PASS ${config.label}`
-		return { line, passed: bugs.length === 0 }
-	})
-	const passed = configs.length > 0 && Arr.every(verdicts, (j) => j.passed)
-	const summary = Arr.join(
-		[
-			...header,
-			...Arr.map(verdicts, (j) => j.line),
-			passed ? "verdict: PASS" : "verdict: DIFF",
-			`register: ${String(unbound().length)} rows not yet bound to a difference`,
-			`report: ${run}/report.txt`
-		],
-		"\n"
-	)
-	yield* fs.writeFileString(`${run}/report.txt`, `${summary}\n`)
-	yield* Console.log(summary)
-	return passed
-})
-
 /** Tier 1 of one entry: both sides prepared and every configuration compiled, fresh and over its history, compared. */
 const tier1 = Effect.fn("tier1")(function* (home: Home, sides: Sides, stamp: string, entry: Entry) {
 	const run = runOf(home, stamp, "tier1", entry.name)
-	const prepared = yield* prepareBoth(home, run, entry, sides)
+	const kind = runKindOf(sides.reference, sides.candidate, entry)
+	const header = [
+		`tier1 ${entry.name}: reference ${sides.reference.commit}, candidate ${sides.candidate.commit}`
+	]
+	const prepared = yield* Effect.result(prepareBoth(home, run, entry, sides))
+	if (prepared._tag === "Failure") {
+		const verdict = yield* report(run, kind, header, [
+			{
+				label: `${entry.name} (preparation; its configurations are unknown)`,
+				outcome: { kind: "setupFailure", detail: prepared.failure.message }
+			}
+		])
+		return exitStatusOf(verdict)
+	}
+	const both = prepared.success
 	const [r, c] = yield* Effect.all(
 		[
-			Effect.forEach(prepared.r, (config) => compileConfig(run, prepared.reference, config)),
-			Effect.forEach(prepared.c, (config) => compileConfig(run, prepared.candidate, config))
+			Effect.forEach(both.r, (config) => compileConfig(run, both.reference, config)),
+			Effect.forEach(both.c, (config) => compileConfig(run, both.candidate, config))
 		],
 		{ concurrency: 2 }
 	)
 	const verdicts = yield* compareRuns(r, c)
-	return yield* report(
+	const candidateOf = (label: string): ReadonlyArray<CandidateOutcome> =>
+		Arr.flatMap(c, (ran: ConfigRun) =>
+			ran.label === label
+				? Arr.map(commandsOf(ran), (command) =>
+						candidateOutcomeOf(command.status, `${command.stdout}\n${command.stderr}`)
+					)
+				: []
+		)
+	const outcome = yield* report(
 		run,
-		[
-			`tier1 ${entry.name}: reference ${prepared.reference.commit}, candidate ${prepared.candidate.commit}`
-		],
-		Arr.map(verdicts, (verdict) => ({
+		kind,
+		header,
+		Arr.map(verdicts, (verdict): Counted => ({
 			label: verdict.label,
-			differences: tier1Differences(verdict)
+			outcome:
+				verdict.kind === "oneSided"
+					? { kind: "skipped", why: `only the ${verdict.side} holds this configuration` }
+					: {
+							kind: "compared",
+							candidate: candidateOf(verdict.label),
+							differences: tier1Differences(verdict)
+						}
 		}))
 	)
+	return exitStatusOf(outcome)
 })
 
 /** An entry's claims as JSON values; a text that is no JSON object refuses the entry, naming it. */
@@ -326,10 +326,14 @@ const tier2Chain = Effect.fn("tier2Chain")(function* (
 					Option.isNone(candidate) ||
 					!Arr.isReadonlyArrayNonEmpty(links)
 				) {
-					return {
+					const skipped: Counted = {
 						label,
-						differences: ["the configuration is missing at a link of the chain or at the candidate"]
+						outcome: {
+							kind: "skipped",
+							why: "the configuration is missing at a link of the chain or at the candidate"
+						}
 					}
+					return skipped
 				}
 				const ran = yield* chainRun(
 					home,
@@ -346,19 +350,30 @@ const tier2Chain = Effect.fn("tier2Chain")(function* (
 				for (const line of ran.audit) {
 					audits.push(`${label}: ${line}`)
 				}
-				return { label, differences: ran.differences }
+				const compared: Counted = {
+					label,
+					outcome: {
+						kind: "compared",
+						candidate: Arr.map(ran.candidateRan, (command) =>
+							candidateOutcomeOf(command.status, command.output)
+						),
+						differences: ran.differences
+					}
+				}
+				return compared
 			})
 		)
 	)
-	const passed = yield* report(
+	const verdict = yield* report(
 		run,
+		runKindOf(sides.reference, sides.candidate, entry),
 		[
 			`tier2 ${entry.name} (chain): reference ${sides.reference.commit}, candidate ${sides.candidate.commit}`
 		],
 		configs
 	)
 	yield* fs.writeFileString(`${run}/audit.txt`, `${Arr.join(audits, "\n")}\n`)
-	return passed
+	return exitStatusOf(verdict)
 })
 
 /**
@@ -376,14 +391,50 @@ const tier2 = Effect.fn("tier2")(function* (
 	entry: Entry
 ) {
 	if (entry.source.kind === "chain") {
-		return yield* tier2Chain(home, sides, account, stamp, entry, entry.source)
+		const chained = yield* Effect.result(
+			tier2Chain(home, sides, account, stamp, entry, entry.source)
+		)
+		if (chained._tag === "Success") {
+			return chained.success
+		}
+		const fs = yield* FileSystem.FileSystem
+		const run = runOf(home, stamp, "tier2", entry.name)
+		yield* fs.makeDirectory(run, { recursive: true })
+		const verdict = yield* report(
+			run,
+			runKindOf(sides.reference, sides.candidate, entry),
+			[
+				`tier2 ${entry.name} (chain): reference ${sides.reference.commit}, candidate ${sides.candidate.commit}`
+			],
+			[
+				{
+					label: `${entry.name} (the chain broke; its configurations are unknown)`,
+					outcome: { kind: "setupFailure", detail: chained.failure.message }
+				}
+			]
+		)
+		return exitStatusOf(verdict)
 	}
 	const run = runOf(home, stamp, "tier2", entry.name)
-	const prepared = yield* prepareBoth(home, run, entry, sides)
+	const kind = runKindOf(sides.reference, sides.candidate, entry)
+	const header = [
+		`tier2 ${entry.name}: reference ${sides.reference.commit}, candidate ${sides.candidate.commit}`
+	]
+	const attempt = yield* Effect.result(prepareBoth(home, run, entry, sides))
+	if (attempt._tag === "Failure") {
+		const verdict = yield* report(run, kind, header, [
+			{
+				label: `${entry.name} (preparation; its configurations are unknown)`,
+				outcome: { kind: "setupFailure", detail: attempt.failure.message }
+			}
+		])
+		return exitStatusOf(verdict)
+	}
+	const prepared = attempt.success
 	const compiled = (side: Side, configs: ReadonlyArray<PreparedConfig>) =>
 		Effect.forEach(configs, (config) =>
 			Effect.flatMap(compileConfig(run, side, config), (ran) =>
-				Effect.as(restoreHistory(config, ran.out), { config, out: ran.out })
+				Effect.as(restoreHistory(config, ran.out), { config, out: ran.out, ran })
 			)
 		)
 	const outR = yield* compiled(prepared.reference, prepared.r)
@@ -394,10 +445,11 @@ const tier2 = Effect.fn("tier2")(function* (
 			Effect.gen(function* () {
 				const found = Arr.findFirst(outC, (c) => c.config.label === reference.config.label)
 				if (Option.isNone(found)) {
-					return {
+					const skipped: Counted = {
 						label: reference.config.label,
-						differences: ["only the reference holds this configuration"]
+						outcome: { kind: "skipped", why: "only the reference holds this configuration" }
 					}
+					return skipped
 				}
 				const referenceCluster = clusterName(stamp, entry.name, index, "reference")
 				const candidateCluster = clusterName(stamp, entry.name, index, "candidate")
@@ -420,8 +472,22 @@ const tier2 = Effect.fn("tier2")(function* (
 						out: found.value.out
 					}
 				)
+				const candidateRan = Arr.map(commandsOf(found.value.ran), (command) =>
+					candidateOutcomeOf(command.status, `${command.stdout}\n${command.stderr}`)
+				)
 				if (pair.migrated.length > 0) {
-					return { label: reference.config.label, differences: pair.migrated }
+					const migrated: Counted = {
+						label: reference.config.label,
+						outcome: {
+							kind: "compared",
+							candidate: candidateRan,
+							differences: [
+								...pair.migrated,
+								"the workload never ran: a side's migrate did not install the configuration"
+							]
+						}
+					}
+					return migrated
 				}
 				const claims = yield* claimsOf(entry)
 				const since = `@${String(Math.floor((yield* Clock.currentTimeMillis) / 1000))}`
@@ -431,28 +497,32 @@ const tier2 = Effect.fn("tier2")(function* (
 					audits.push(`${reference.config.label}: ${line}`)
 				}
 				const cross = yield* crossVerified(pair)
-				return {
+				const ran: Counted = {
 					label: reference.config.label,
-					differences: [...work.differences, ...plans.differences, ...cross]
+					outcome: {
+						kind: "compared",
+						candidate: candidateRan,
+						differences: [...work.differences, ...plans.differences, ...cross]
+					}
 				}
+				return ran
 			})
 		)
 	)
-	const candidateOnly = Arr.flatMap(prepared.c, (config) =>
+	const candidateOnly = Arr.flatMap(prepared.c, (config): ReadonlyArray<Counted> =>
 		Arr.some(prepared.r, (r) => r.label === config.label)
 			? []
-			: [{ label: config.label, differences: ["only the candidate holds this configuration"] }]
+			: [
+					{
+						label: config.label,
+						outcome: { kind: "skipped", why: "only the candidate holds this configuration" }
+					}
+				]
 	)
-	const passed = yield* report(
-		run,
-		[
-			`tier2 ${entry.name}: reference ${prepared.reference.commit}, candidate ${prepared.candidate.commit}`
-		],
-		[...compared, ...candidateOnly]
-	)
+	const verdict = yield* report(run, kind, header, [...compared, ...candidateOnly])
 	const fs = yield* FileSystem.FileSystem
 	yield* fs.writeFileString(`${run}/audit.txt`, `${Arr.join(audits, "\n")}\n`)
-	return passed
+	return exitStatusOf(verdict)
 })
 
 /**
@@ -480,7 +550,7 @@ const importAudit = Effect.fn("importAudit")(function* (
 	]
 	yield* fs.writeFileString(`${run}/import.txt`, `${Arr.join(lines, "\n")}\n`)
 	yield* Console.log(Arr.join(lines, "\n"))
-	return true
+	return 0
 })
 
 /** The entries a command names: one by its name, or `all`, every entry whose inputs the oracle holds. */
@@ -489,10 +559,15 @@ const entriesOf = (name: string): Effect.Effect<ReadonlyArray<Entry>, OracleErro
 		? Effect.succeed(Arr.filter(corpus, (entry) => entry.source.kind !== "handover"))
 		: Effect.map(entryNamed(name), Arr.of)
 
-/** Runs a tier over the entries a command names: whether every one passed. */
-const overEntries = <E, R>(name: string, each: (entry: Entry) => Effect.Effect<boolean, E, R>) =>
+/**
+ * Runs a tier over the entries a command names: the exit status of the worst (report.ts exitStatusOf: 0 a release
+ * pass, 3 a control's or a probe's, 1 any failure), so a run of several entries passes only when each did.
+ */
+const overEntries = <E, R>(name: string, each: (entry: Entry) => Effect.Effect<number, E, R>) =>
 	Effect.flatMap(entriesOf(name), (entries) =>
-		Effect.map(Effect.forEach(entries, each), (passed) => Arr.every(passed, (p) => p))
+		Effect.map(Effect.forEach(entries, each), (statuses) =>
+			Arr.some(statuses, (s) => s === 1) ? 1 : Arr.some(statuses, (s) => s === 3) ? 3 : 0
+		)
 	)
 
 /** A command the oracle's command line names. */
@@ -568,15 +643,13 @@ export const oracle = Effect.fn("oracle")(function* (
 				candidate: yield* candidateSide(home, command.revision)
 			}
 			const tier = command.kind
-			return (yield* overEntries(command.entries, (entry) =>
+			return yield* overEntries(command.entries, (entry) =>
 				tier === "tier1"
 					? tier1(home, sides, stamp, entry)
 					: tier === "tier2"
 						? tier2(home, sides, account, stamp, entry)
 						: importAudit(home, sides, stamp, entry)
-			))
-				? 0
-				: 1
+			)
 		}
 	}
 })

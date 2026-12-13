@@ -19,6 +19,7 @@
 		"./routes": "./src/workload/routes.ts",
 		"./import": "./src/import/desc.ts",
 		"./matrix": "./src/matrix/index.ts",
+		"./report": "./src/report.ts",
 		"./databases": "./src/databases.ts",
 		"./explain": "./src/explain.ts",
 		"./package.json": "./package.json"
