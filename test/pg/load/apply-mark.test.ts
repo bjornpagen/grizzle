@@ -1,5 +1,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { word } from "@bjornpagen/testing/dictionary"
 import { finite, int } from "@bjornpagen/testing/gen"
+import { agree, exact, set } from "@bjornpagen/testing/oracle"
 import { type Case, property } from "@bjornpagen/testing/property"
 /**
  * A load's apply mark is unforgeable by a login (physical/ddl/load-apply.ts, physical/ddl/definer.ts yieldToApply): Shelf
@@ -20,8 +22,11 @@ import { Array as Arr, Effect, Option } from "effect"
 import { apply } from "#adapter/load/run.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { applyNeeds } from "#compiler/physical/ddl/load-apply.ts"
 import type { ServedLoad, ServedLoadForm } from "#compiler/plan/load.ts"
 import type { Variants } from "#compiler/served/variants.ts"
+import { creditShapes } from "#test/pg/load/credit.dictionary.ts"
+import { type CreditShape, creditTemplates } from "#test/pg/load/credit.fixtures.ts"
 import { type Document } from "#test/pg/load/shelf.documents.ts"
 import { shelfFacts, textOfDocument } from "#test/pg/load/shelf.facts.ts"
 import { shelfAt, shelfTemplate, shelvingOf } from "#test/pg/load/shelf.fixtures.ts"
@@ -338,3 +343,119 @@ export const aLoadsMarkIsUnforgeableByItsLogin = property.exhaust(finite(forgery
 		}
 	]
 })
+
+/** A grant of the apply role's on a table: its table, its privilege, and its column where it is a column's. */
+interface HeldGrant {
+	readonly table: string
+	readonly privilege: string
+	readonly column: string
+}
+
+/** A grant as a value, compared by its fields (oracle.ts exact). */
+const grantOf = (table: string, privilege: string, column: string): HeldGrant => ({
+	table,
+	privilege,
+	column
+})
+
+/**
+ * The privileges the installation's apply role holds on its tables, as PostgreSQL holds them: each table's ACL and each
+ * column's (aclexplode over pg_class relacl and pg_attribute attacl, which state exactly what was granted, where
+ * information_schema's column views state a table's grant on every column too), but the secret's SELECT, which the
+ * mark reads and no body's statement does.
+ */
+const heldByRole = (installed: Installed) =>
+	Effect.gen(function* () {
+		const s = yield* Substrate
+		const owner = yield* s.session({ ...ownerSession(), label: "the grants' reader" })
+		const role = applyRoleOf(installed)
+		const tables = yield* owner.values(
+			"SELECT n.nspname || '.' || c.relname, a.privilege_type FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace, pg_catalog.aclexplode(c.relacl) AS a WHERE a.grantee = $1::text::pg_catalog.regrole AND NOT (n.nspname = $2::text AND c.relname = $3::text)",
+			[role, installed.installation.names.schema, identifierOf(identity.judgeSecret())]
+		)
+		const columns = yield* owner.values(
+			"SELECT n.nspname || '.' || c.relname, a.privilege_type, att.attname::text FROM pg_catalog.pg_attribute AS att JOIN pg_catalog.pg_class AS c ON c.oid = att.attrelid JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace, pg_catalog.aclexplode(att.attacl) AS a WHERE a.grantee = $1::text::pg_catalog.regrole",
+			[role]
+		)
+		return [
+			...Arr.map(tables, (row) => grantOf(String(row[0]), String(row[1]), "")),
+			...Arr.map(columns, (row) => grantOf(String(row[0]), String(row[1]), String(row[2])))
+		]
+	})
+
+/**
+ * What the installation's apply bodies need of its tables, recomputed from their own statements (load-apply.ts
+ * applyNeeds over Installation `applyBodies`, sql/grants.ts statementNeeds): a table's privilege where the need is the
+ * table's, DELETE always (PostgreSQL holds no DELETE of a column); a column privilege on each of its columns.
+ */
+const neededByBodies = (installed: Installed): ReadonlyArray<HeldGrant> =>
+	[...applyNeeds(installed.installation.applyBodies)].flatMap(([, { table, held }]) =>
+		[...held].flatMap(([privilege, h]) => {
+			const name = `${table.schema}.${table.name}`
+			return h.kind === "table" || privilege === "DELETE"
+				? [grantOf(name, privilege, "")]
+				: Arr.map([...h.columns], (column) => grantOf(name, privilege, column))
+		})
+	)
+
+export const theApplyRolesGrantsAreExactlyItsBodiesNeeds = property.exhaust(
+	finite(word(creditShapes)),
+	{
+		needs: {
+			negated: Substrate.fresh(creditTemplates.negated),
+			selected: Substrate.fresh(creditTemplates["selection-restricted"]),
+			stored: Substrate.fresh(creditTemplates["through a stored relation"]),
+			imported: Substrate.fresh(creditTemplates["through an imported query"])
+		},
+		box: "each credit fixture's installation (credit.dictionary.ts creditShapes), its loaded member's open and apply",
+		situations: creditShapes,
+		check: (needs, c: Case<CreditShape>) => (shape) => {
+			const taken =
+				shape === "negated"
+					? needs.negated
+					: shape === "selection-restricted"
+						? needs.selected
+						: shape === "through a stored relation"
+							? needs.stored
+							: needs.imported
+			return Effect.flatMap(taken, (side) =>
+				Effect.provideService(
+					Effect.gen(function* () {
+						c.note(shape)
+						const installed = side.value
+						const held = yield* heldByRole(installed)
+						const needed = neededByBodies(installed)
+						yield* agree(
+							[
+								["the apply role's privileges, as PostgreSQL holds them", held],
+								["its bodies' needs, recomputed from their statements", needed]
+							],
+							set(exact)
+						)
+					}),
+					Substrate,
+					side.substrate
+				).pipe(Effect.scoped, bounded)
+			)
+		},
+		oracle: {
+			kind: "specification",
+			name: "PostgreSQL's ACLs of the installation's tables against the needs the apply's own statements state (sql/grants.ts statementNeeds)"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/load-apply.ts",
+				original: "\t\t\t\t\t\t\tprivileges: [privilege],\n",
+				replacement: '\t\t\t\t\t\t\tprivileges: [privilege, "TRUNCATE"],\n',
+				why: "An apply role granted TRUNCATE beside each table privilege its bodies need: it holds what no body of it states, which the grants law refuses."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/load-apply.ts",
+				original: "\t\t\t\treturn c0 === undefined\n",
+				replacement: '\t\t\t\treturn c0 === undefined || privilege === "INSERT"\n',
+				why: "An apply role granted no column's INSERT: its strata insert columns it holds no privilege on, so the catalog lacks what its bodies need."
+			}
+		]
+	}
+)
