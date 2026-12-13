@@ -471,6 +471,7 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/unit/schema/desc.fixtures.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/schema/desc.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/schema/e2e.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/schema/blueprint.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/schema/fixtures/import.schema.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/core/utf8-writer.test.ts", phrase: "place", why: placeWord },
 	{ file: "test/unit/core/utf8-writer.test.ts", phrase: "unit", why: unitWord },
