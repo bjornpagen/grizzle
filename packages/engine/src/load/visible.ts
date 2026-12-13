@@ -224,16 +224,18 @@ const changeMap = (w: Visible): Expr => {
 
 /**
  * A set of key values of `relation` built once per statement (`keySet`): its key columns and its map, each value's key
- * text (`columnsText`) to `true`. Made by `keySet` alone and read by `inKeySet` alone.
+ * text (`columnsText`) to `true`, or to its value (`keyValues`). Made by `keySet` and `keyValues` alone and read by
+ * `inKeySet` and `valueAt` alone.
  */
 export interface KeySet {
 	readonly relation: string
 	readonly keys: NonEmptyReadonlyArray<KeyColumn>
-	readonly map: Expr
+	/** Its map, built anew at each read of it: a statement prints each sub-query at one place (sql/print-once.ts). */
+	readonly map: () => Expr
 }
 
 /**
- * The set of the rows of `rows`, whose outputs are the key columns `keys` of `relation` in order, as a map built once
+ * The set of the rows `rows` builds, whose outputs are the key columns `keys` of `relation` in order, as a map built once
  * per statement (an uncorrelated scalar sub-query, PostgreSQL's InitPlan), each row's key text to `true`:
  *
  *   COALESCE((SELECT jsonb_object_agg(<key text of k>, true) FROM (<rows>) AS k), '{}'::jsonb)
@@ -251,39 +253,83 @@ export interface KeySet {
 export const keySet = (
 	relation: string,
 	keys: NonEmptyReadonlyArray<KeyColumn>,
-	rows: OperandSelect
-): KeySet => {
+	rows: () => OperandSelect
+): KeySet => ({
+	relation,
+	keys,
+	map: () => keyedObject(relation, keys, rows, [], () => lit.bool(true))
+})
+
+/**
+ * A map of `relation`'s key values `keys` to a value of type `type` each, built once per statement as a set is
+ * (`keySet`): a set whose rows each carry a value, read as a set by `inKeySet` and its values by `valueAt`.
+ */
+export interface KeyValues extends KeySet {
+	readonly type: TypeRef
+}
+
+/**
+ * The map of the rows `rows` builds, whose outputs are the key columns `keys` of `relation` in order and then one value of
+ * type `type`, each row's key text to its value, a key one row of `rows` (jsonb_object_agg keeps a repeated key's last
+ * value, so a caller's rows hold each key once, as a GROUP BY of the key states):
+ *
+ *   COALESCE((SELECT jsonb_object_agg(<key text of k>, k.v) FROM (<rows>) AS k), '{}'::jsonb)
+ *
+ * Its bytes: an entry is the key text and the value's jsonb, a credit map's entry where the value is an int4 document
+ * (load/ingest.ts mapBytesOf), so a map of a document a row of rows each a load's measure counts one credit entry for,
+ * over a key that covers `keys`, is bounded by that measure under derivedMapMaxBytes, as a set is (`keySet`).
+ */
+export const keyValues = (
+	relation: string,
+	keys: NonEmptyReadonlyArray<KeyColumn>,
+	rows: () => OperandSelect,
+	type: TypeRef
+): KeyValues => ({
+	relation,
+	keys,
+	type,
+	map: () => keyedObject(relation, keys, rows, [keyValueColumn], (row) => col(row, keyValueColumn))
+})
+
+/** The output of a map's rows past its key columns holding each row's value (`keyValues`). */
+const keyValueColumn = "load_v"
+
+/**
+ * The value `map` holds at the key values `value` gives each of its key columns, at the map's type:
+ * `(<map> ->> <key text>)::<type>`, one lookup of the map the statement builds once. It is a value only where the map
+ * holds the key: a reader reads it under `inKeySet` of the same values, so it never reads a key the map lacks.
+ */
+export const valueAt = (map: KeyValues, value: (column: string) => Expr): Expr =>
+	cast(binary("->>", map.map(), columnsText(map.relation, map.keys, value)), map.type)
+
+/**
+ * The jsonb object of the rows `rows` builds, anew at each build (sql/print-once.ts), read under one alias whose outputs are `keys`' columns and then `past`, each
+ * row's key text (`columnsText`) to the value `value` reads of it, '{}' where `rows` holds none (an ungrouped
+ * aggregate's empty answer, as `changeMap` states one): an uncorrelated scalar sub-query, PostgreSQL's InitPlan, so a
+ * statement builds it once (`keySet`, `keyValues`).
+ */
+const keyedObject = (
+	relation: string,
+	keys: NonEmptyReadonlyArray<KeyColumn>,
+	rows: () => OperandSelect,
+	past: ReadonlyArray<string>,
+	value: (row: string) => Expr
+): Expr => {
 	const row = "load_k"
-	return {
-		relation,
-		keys,
-		map: firstNonNull([
-			subquery(writtenSublink, () =>
-				simpleSelect(
-					[
-						target(
-							call("jsonb_object_agg", [
-								columnsText(relation, keys, (k) => col(row, k)),
-								lit.bool(true)
-							])
-						)
-					],
-					[
-						derived(
-							namedQuery(
-								rows,
-								keys.map((k) => k.column)
-							),
-							row,
-							false
-						)
-					],
-					[]
-				)
-			),
-			lit.text("{}", types.jsonb)
-		])
-	}
+	return firstNonNull([
+		subquery(writtenSublink, () =>
+			simpleSelect(
+				[
+					target(
+						call("jsonb_object_agg", [columnsText(relation, keys, (k) => col(row, k)), value(row)])
+					)
+				],
+				[derived(namedQuery(rows(), [...keys.map((k) => k.column), ...past]), row, false)],
+				[]
+			)
+		),
+		lit.text("{}", types.jsonb)
+	])
 }
 
 /**
@@ -292,7 +338,7 @@ export const keySet = (
  * never NULL where its values are not).
  */
 export const inKeySet = (set: KeySet, value: (column: string) => Expr): Expr =>
-	binary("?", set.map, columnsText(set.relation, set.keys, value))
+	binary("?", set.map(), columnsText(set.relation, set.keys, value))
 
 /**
  * Whether the row of `w`'s table read under `alias` stands at `document`: no key of its change's map (`changeMap`) is

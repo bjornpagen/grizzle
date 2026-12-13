@@ -2064,21 +2064,22 @@ const visibleTarget = (
 				).carrier
 			)
 		),
-		simpleSelect(
-			mapNonEmpty(on, (o) =>
-				target(
-					col(
-						inserted,
-						defined(
-							same.returns.get(o.target),
-							`${what}: the column ${o.target} its target's insert ${same.cte} returns`
+		() =>
+			simpleSelect(
+				mapNonEmpty(on, (o) =>
+					target(
+						col(
+							inserted,
+							defined(
+								same.returns.get(o.target),
+								`${what}: the column ${o.target} its target's insert ${same.cte} returns`
+							)
 						)
 					)
-				)
-			),
-			[cteRefAs(same.cte, inserted)],
-			[]
-		)
+				),
+				[cteRefAs(same.cte, inserted)],
+				[]
+			)
 	)
 	return or([
 		stored,
