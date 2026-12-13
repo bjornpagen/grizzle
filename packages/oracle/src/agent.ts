@@ -112,20 +112,22 @@ server.listen(0, "127.0.0.1", () => {
 
 /**
  * The candidate's test host, as text the oracle writes beside a prepared v2 configuration (`oracle-host.ts`): every
- * endpoints module the configuration lists (`modules`, each schema module's generated `<m>.schema.g.js`, imported
- * statically) served through the candidate's own edge test entry (`@bjornpagen/grizzle-edge/oracle`'s serveOracle,
- * by its path in the candidate's grizzle, `grizzle`), each call's claims its `x-oracle-claims` header, each login's
- * pools the runtime's NodeDb over the database its arguments name (`<socket> <port> <database> <user>`), each call
- * under a deadline well past any call of a local database. It prints `listening <login> <http> <mcp>` for each module,
- * then `ready`, and serves until it is stopped. It is a test host: nothing in it is any deployment's.
+ * login's endpoints export of every module the configuration lists (`modules`, each schema module's generated
+ * `<m>.schema.g.js`, imported statically; Grizzle.Emit.Http names each login's export `<login>Endpoints`, a module
+ * serving two logins exports two) served through the candidate's own edge test entry (`@bjornpagen/grizzle-edge/oracle`'s
+ * serveOracle, by its path in the candidate's grizzle, `grizzle`, with no MCP settings), each call's claims its
+ * `x-oracle-claims` header, each login's pools the runtime's NodeDb over the database its arguments name (`<socket>
+ * <port> <database> <user>`), each call under a deadline well past any call of a local database. It prints `listening
+ * <login> <http> <mcp>` for each login, then `ready`, and serves until it is stopped; a module that exports no
+ * endpoints fails the host before it listens. It is a test host: nothing in it is any deployment's.
  */
 export const candidateHostText = (grizzle: string, modules: ReadonlyArray<string>): string => {
 	const generated = Arr.map(modules, (module, index) => {
 		const path = Str.endsWith(".ts")(module) ? `${Str.slice(0, -3)(module)}.g.js` : `${module}.g.js`
-		return `import { endpoints as e${String(index)} } from ${literal(Str.startsWith(".")(path) ? path : `./${path}`)}`
+		return `import * as m${String(index)} from ${literal(Str.startsWith(".")(path) ? path : `./${path}`)}`
 	})
 	const names = Arr.join(
-		Arr.map(modules, (_module, index) => `e${String(index)}`),
+		Arr.map(modules, (_module, index) => `m${String(index)}`),
 		", "
 	)
 	return `${Arr.join(generated, "\n")}
@@ -135,15 +137,19 @@ import { Duration, Effect } from "effect"
 
 const [socket, port, database, user] = process.argv.slice(2)
 const connection = { host: socket, port: Number(port), database, user }
-const modules = [${names}]
+const logins = [${names}].flatMap((module, index) => {
+	const served = Object.entries(module).filter(([name]) => name.endsWith("Endpoints")).map(([, value]) => value)
+	if (served.length === 0) throw new Error("oracle host: module " + index + " exports no <login>Endpoints")
+	return served
+})
 const program = Effect.gen(function* () {
-	for (const endpoints of modules) {
+	for (const endpoints of logins) {
 		const pools = kept(NodeDb.layer({ login: endpoints.login, connection, deploymentId: "oracle" }))
 		const services = {
 			provide: (self) => pools.provide(Deadline.within(Duration.seconds(60))(self)),
 			dispose: pools.dispose
 		}
-		const served = yield* serveOracle(endpoints, services, 0)
+		const served = yield* serveOracle(endpoints, services, {}, 0)
 		process.stdout.write("listening " + endpoints.login.name + " " + served.http + " " + served.mcp + "\\n")
 	}
 	process.stdout.write("ready\\n")

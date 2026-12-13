@@ -64,10 +64,13 @@ export const one = <A>(rows: ReadonlyArray<Cells>, decode: (row: Cells) => A): A
 	return decode(first)
 }
 
-/** A sum type's composite text, its field 0 the tag: the arm of the tag, given the remaining fields. */
+/**
+ * A sum type's composite text, its field 0 the tag: the arm of the tag, given the remaining fields. Its type is the
+ * one its use expects (the sum's union), never inferred from one arm's, so each arm is checked against the whole sum.
+ */
 export const sum = <A>(
 	cell: string,
-	arms: Readonly<Record<string, (fields: ReadonlyArray<string>) => A>>
+	arms: Readonly<Record<string, (fields: Cells) => NoInfer<A>>>
 ): A => {
 	const [tag = "", ...fields] = wire.record(cell)
 	const arm = arms[tag]
@@ -77,14 +80,8 @@ export const sum = <A>(
 	return arm(fields)
 }
 
-/** A SHA-256 digest's `bytea` text: exactly 32 bytes. */
-export const sha256 = (cell: string): Uint8Array => {
-	const bytes = wire.bytea(cell)
-	if (bytes.length !== 32) {
-		throw wire.unreadable(`a SHA-256 digest is 32 bytes, not ${bytes.length}`)
-	}
-	return bytes
-}
+/** A composite value's text read into its fields: `read` takes its fields' texts in order. */
+export const composite = <A>(cell: string, read: (fields: Cells) => A): A => read(wire.record(cell))
 
 /** An encoder's refusal, thrown inside `encode` and answered as InputRefused. */
 class Refusal extends Data.TaggedError("Refusal")<{ readonly fault: InputFault }> {}
@@ -159,6 +156,7 @@ export const keyPart = Object.freeze({
 	float4: floatText,
 	float8: floatText,
 	numeric: (value: string): string => value,
+	numericIntegral: (value: bigint): string => value.toString(),
 	bool: (value: boolean): string => (value ? "t" : "f"),
 	date: (days: number): string => dateOf(BigInt(days)),
 	timestamp: isoOf,
@@ -186,6 +184,8 @@ export interface Checked {
 		path: ReadonlyArray<string>
 	) => string
 	readonly numericAny: (value: string, path: ReadonlyArray<string>) => string
+	/** An integral numeric: any integer, of no size bound, exact (no typmod; scale 0). */
+	readonly numericIntegral: (value: bigint, path: ReadonlyArray<string>) => bigint
 	readonly bool: (value: boolean, path: ReadonlyArray<string>) => boolean
 	readonly date: (value: number, path: ReadonlyArray<string>) => number
 	readonly timestamp: (value: bigint, path: ReadonlyArray<string>) => bigint
@@ -283,6 +283,7 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 				? sized(value, path)
 				: refuse(path, `a numeric(${precision},${scale})`),
 		numericAny: (value, path) => sized(finiteDecimal(value, path), path),
+		numericIntegral: (value, path) => spend(value, value.toString().length, path),
 		bool: (value, path) => spend(value, 1, path),
 		date: (value, path) =>
 			spend(integerIn(-2_147_483_648, 2_147_483_647, "a day count")(value, path), 4, path),
@@ -318,6 +319,7 @@ export interface Check {
 		path: ReadonlyArray<string>
 	) => string
 	readonly numericAny: (value: string, path: ReadonlyArray<string>) => string
+	readonly numericIntegral: (value: bigint, path: ReadonlyArray<string>) => string
 	readonly bool: (value: boolean, path: ReadonlyArray<string>) => string
 	readonly date: (value: number, path: ReadonlyArray<string>) => string
 	readonly timestamp: (value: bigint, path: ReadonlyArray<string>) => string
@@ -340,8 +342,6 @@ export interface Check {
 		path: ReadonlyArray<string>,
 		element: (value: A, c: Check, path: ReadonlyArray<string>) => string
 	) => string
-	/** A sum's composite literal: its tag, then the arm's fields. */
-	readonly sum: (tag: string, fields: ReadonlyArray<string>) => string
 	/** A sum value's composite literal, dispatched by its `tag` to its arm's fields. */
 	readonly sumOf: <V extends { readonly tag: string }>(
 		value: V,
@@ -413,6 +413,7 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 		float8: (value, path) => keyPart.float8(v.float8(value, path)),
 		numeric: v.numeric,
 		numericAny: v.numericAny,
+		numericIntegral: (value, path) => keyPart.numericIntegral(v.numericIntegral(value, path)),
 		bool: (value, path) => keyPart.bool(v.bool(value, path)),
 		date: (value, path) => keyPart.date(v.date(value, path)),
 		timestamp: (value, path) => keyPart.timestamp(v.timestamp(value, path)),
@@ -430,12 +431,6 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 				wire.arrayLiteral,
 				Arr.map(values, (value, i) => element(value, c, Arr.append(path, String(i)))),
 				path
-			),
-		sum: (tag, fields) =>
-			literal(
-				wire.recordLiteral,
-				Arr.prepend(fields, c.textNfc(tag, Number.MAX_SAFE_INTEGER, [])),
-				[]
 			),
 		sumOf: (value, arms) =>
 			literal(
@@ -503,6 +498,7 @@ export interface CopyCheck {
 		path: ReadonlyArray<string>
 	) => Uint8Array
 	readonly numericAny: (value: string, path: ReadonlyArray<string>) => Uint8Array
+	readonly numericIntegral: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
 	readonly bool: (value: boolean, path: ReadonlyArray<string>) => Uint8Array
 	readonly date: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly timestamp: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
@@ -524,6 +520,8 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 		numeric: (value, precision, scale, path) =>
 			wire.writeNumeric(v.numeric(value, precision, scale, path)),
 		numericAny: (value, path) => wire.writeNumeric(v.numericAny(value, path)),
+		numericIntegral: (value, path) =>
+			wire.writeNumeric(keyPart.numericIntegral(v.numericIntegral(value, path))),
 		bool: (value, path) => wire.writeBool(v.bool(value, path)),
 		date: (value, path) => wire.writeDate(v.date(value, path)),
 		timestamp: (value, path) => wire.writeTimestamp(v.timestamp(value, path)),

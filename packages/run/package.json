@@ -23,12 +23,12 @@
 	},
 	"dependencies": {
 		"@bjornpagen/grizzle-text": "workspace:*",
-		"pg-copy-streams": "catalog:",
-		"arkregex": "catalog:"
-	},
-	"devDependencies": {
 		"@types/pg": "catalog:",
 		"@types/pg-copy-streams": "catalog:",
+		"arkregex": "catalog:",
+		"pg-copy-streams": "catalog:"
+	},
+	"devDependencies": {
 		"effect": "catalog:",
 		"pg": "catalog:"
 	},

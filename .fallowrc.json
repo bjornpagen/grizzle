@@ -18,7 +18,12 @@
 		"test/**/*.test.ts",
 		"packages/edge/test/**/*.test.ts",
 		// A generated module is an app's entry: the hand-written one the runtime's tests and the stub engine read.
-		"packages/run/test/fixtures/web.schema.g.js"
+		"packages/run/test/fixtures/web.schema.g.js",
+		// The real emitters' module of the boundary's cases, which scripts/boundary.ts type-checks and runs as a consumer.
+		"compiler/lower/test/golden/boundary/boundary.schema.g.js",
+		"compiler/lower/test/golden/boundary/boundary.schema.g.ts",
+		"scripts/pack.ts",
+		"scripts/boundary.ts"
 	],
 	// The fixed specifiers the command line's resolve hooks map to the project's configuration and schema modules.
 	"ignoreDependencies": ["grizzle:config", "grizzle:schemas"],
@@ -29,7 +34,9 @@
 		"upstream/**",
 		"research/**",
 		// The e2e consumer, an application outside grizzle that the e2e harness installs and checks in a directory of its own.
-		"test/e2e/consumer/**"
+		"test/e2e/consumer/**",
+		// The packed consumer's run, which imports the generated module it is copied beside (scripts/boundary.ts).
+		"scripts/boundary/consumer.mjs"
 	],
 	"boundaries": {
 		// One zone a package, each lane's package joining with its first source: grizzle-text and the PostgreSQL pin import
@@ -55,13 +62,15 @@
 			{ "from": "oracle", "allow": ["grizzle-text", "edge", "run", "schema"] },
 			{ "from": "edge", "allow": ["run", "grizzle-text"] },
 			{ "from": "engine", "allow": ["grizzle-text"] },
-			{ "from": "cli", "allow": ["schema", "engine"] }
+			// The command line publishes the runtime and the edge as its ./run and ./edge, a generated module's two imports.
+			{ "from": "cli", "allow": ["schema", "engine", "run", "edge"] }
 		],
 		"coverage": {
 			"requireAllFiles": true,
 			"allowUnmatched": [
 				"test/**",
 				"scripts/**",
+				"compiler/**",
 				"oxlint.config.ts",
 				"oxlint.ast.config.ts",
 				"pg.config.ts",

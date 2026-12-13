@@ -6,6 +6,8 @@ import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Encoding.Text
+import Data.Vect
+import Grizzle.Emit.Runtime
 
 %default total
 
@@ -39,7 +41,9 @@ reserved =
   , "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "yield"
   , "let", "static", "implements", "interface", "package", "private", "protected", "public", "await", "arguments"
   , "eval", "undefined", "NaN", "Infinity", "any", "unknown", "never", "number", "bigint", "boolean", "string"
-  , "symbol", "object" ]
+  , "symbol", "object"
+  -- what the printer writes unqualified, and the runtime's and the edge's aliases, which only Runtime's members print
+  , "Record", "Readonly", "ReadonlyArray", "Uint8Array", "R", "E", "c", "_c" ]
 
 isStartChar : Char -> Bool
 isStartChar c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$'
@@ -91,10 +95,6 @@ tsIdent s =
 ------------------------------------------------------------------------------------------------------------------------
 -- Types, expressions, declarations
 
-||| A name of the module (`X`) or a member of an imported namespace (`R.Read`).
-public export
-data TsQual = Local TsName | Member TsName TsName
-
 mutual
   public export
   data TsType : Type where
@@ -107,7 +107,10 @@ mutual
     TNever : TsType
     TLitString : String -> TsType
     TLitNumber : Integer -> TsType
-    TRef : TsQual -> List TsType -> TsType
+    ||| A type the module declares (`ItemId`, `TitlesInput`).
+    TRef : TsName -> List TsType -> TsType
+    ||| A type of the runtime or the edge (`R.Read<I, O, R>`), its arguments counted by its type.
+    TRun : RType n -> Vect n TsType -> TsType
     ||| `{ readonly k: T; … }`, every member present.
     TRecord : List TsField -> TsType
     ||| ReadonlyArray<T>
@@ -124,9 +127,23 @@ mutual
     key : String
     type : TsType
 
+||| Whether an arrow handed a codec kit reads it: its kit parameter is `c`, or `_c` (which `noUnusedParameters` admits).
+public export
+data KitUse = UsesKit | IgnoresKit
+
 public export
 data TsExpr : Type where
-  EName : TsQual -> TsExpr
+  ||| A name the module binds (a parameter, a guard, an export).
+  EName : TsName -> TsExpr
+  ||| A call of a runtime or edge function, its arguments counted by its type (Grizzle.Emit.Runtime).
+  ERun : RMember n -> Vect n TsExpr -> TsExpr
+  ||| A call of a method of the kit a codec is handed, `c.<method>(...)`.
+  EKit : Method k n -> Vect n TsExpr -> TsExpr
+  ||| A runtime function passed as a value.
+  ERunValue : RValue -> TsExpr
+  ||| `(a, c, b) => e`: an arrow the runtime hands a codec kit, bound as `c` between its other parameters; the only
+  ||| binder of `c`, which no other name spells.
+  EKitArrow : List TsName -> KitUse -> List TsName -> TsExpr -> TsExpr
   ||| `e.k`, or `e["k"]` when k is not a property name.
   EProp : TsExpr -> String -> TsExpr
   EString : String -> TsExpr
@@ -139,13 +156,14 @@ data TsExpr : Type where
   ECall : TsExpr -> List TsExpr -> TsExpr
   ||| `(a, b) => e`, parameters typed by context.
   EArrow : List TsName -> TsExpr -> TsExpr
-  ||| A type guard for the runtime's narrowing: `(_t): _t is T => true` in .ts, `(_t) => true` in .js.
+  ||| A type guard for the runtime's narrowing: `(_t: unknown): _t is T => true` in .ts, `(_t) => true` in .js.
   EGuard : TsType -> TsExpr
 
 public export
 data TsDecl : Type where
-  ||| `import * as R from "spec"` (.js, .ts); `import type * as R from "spec"` (.d.ts).
-  DImport : TsName -> (spec : String) -> TsDecl
+  ||| `import * as R from "@bjornpagen/grizzle/run"` (.js, .ts); `import type * as R from …` (.d.ts): the runtime's or
+  ||| the edge's namespace, under its fixed alias and published specifier.
+  DImport : Import -> TsDecl
   ||| `export type X = T` (.d.ts, .ts).
   DTypeAlias : TsName -> TsType -> TsDecl
   ||| `export interface X { … }` (.d.ts, .ts).
@@ -183,9 +201,9 @@ tsString s = "\"" ++ pack (concatMap esc (unpack s)) ++ "\""
 printKey : String -> String
 printKey k = if isPropertyName k then k else tsString k
 
-printQual : TsQual -> String
-printQual (Local n) = tsNameText n
-printQual (Member ns n) = tsNameText ns ++ "." ++ tsNameText n
+-- `R.a.b`: a path under an import's alias.
+printRef : Import -> List String -> String
+printRef i p = joinBy "." (importAlias i :: p)
 
 commaSep : List String -> String
 commaSep = joinBy ", "
@@ -201,8 +219,10 @@ mutual
   printType TNever = "never"
   printType (TLitString s) = tsString s
   printType (TLitNumber n) = show n
-  printType (TRef q []) = printQual q
-  printType (TRef q args) = printQual q ++ "<" ++ commaSep (printTypes args) ++ ">"
+  printType (TRef q []) = tsNameText q
+  printType (TRef q args) = tsNameText q ++ "<" ++ commaSep (printTypes args) ++ ">"
+  printType (TRun t []) = let (i, n) = typeRef t in printRef i [n]
+  printType (TRun t args) = let (i, n) = typeRef t in printRef i [n] ++ "<" ++ commaSep (printTypesV args) ++ ">"
   printType (TRecord []) = "Readonly<Record<string, never>>"
   printType (TRecord fs) = "{ " ++ joinBy "; " (printFields fs) ++ " }"
   printType (TArray t) = "ReadonlyArray<" ++ printType t ++ ">"
@@ -213,9 +233,17 @@ mutual
   printTypes [] = []
   printTypes (t :: ts) = printType t :: printTypes ts
 
+  printTypesV : Vect n TsType -> List String
+  printTypesV [] = []
+  printTypesV (t :: ts) = printType t :: printTypesV ts
+
   printFields : List TsField -> List String
   printFields [] = []
   printFields (MkTsField k t :: fs) = ("readonly " ++ printKey k ++ ": " ++ printType t) :: printFields fs
+
+kitName : KitUse -> String
+kitName UsesKit    = "c"
+kitName IgnoresKit = "_c"
 
 -- An expression whose text starts with `{`: an object, or a member read or call on one.
 startsWithBrace : TsExpr -> Bool
@@ -232,7 +260,10 @@ memberKey k = printKey k
 mutual
   export
   printExpr : TsTarget -> TsExpr -> String
-  printExpr _ (EName q) = printQual q
+  printExpr _ (EName q) = tsNameText q
+  printExpr t (ERun m args) = let (i, p) = memberRef m in printRef i p ++ "(" ++ commaSep (printExprsV t args) ++ ")"
+  printExpr t (EKit m args) = "c." ++ methodName m ++ "(" ++ commaSep (printExprsV t args) ++ ")"
+  printExpr _ (ERunValue v) = let (i, p, _) = valueRef v in printRef i p
   printExpr t (EProp e k) = if isPropertyName k then receiver t e ++ "." ++ k else receiver t e ++ "[" ++ tsString k ++ "]"
   printExpr _ (EString s) = tsString s
   printExpr _ (EInteger n) = if n < 0 then "(" ++ show n ++ ")" else show n
@@ -243,14 +274,17 @@ mutual
   printExpr t (EObject kvs) = "{ " ++ commaSep (printMembers t kvs) ++ " }"
   printExpr t (ECall f as) = receiver t f ++ "(" ++ commaSep (printExprs t as) ++ ")"
   printExpr t (EArrow ps body) = "(" ++ commaSep (map tsNameText ps) ++ ") => " ++ arrowBody t body
+  printExpr t (EKitArrow before use after body) =
+    "(" ++ commaSep (map tsNameText before ++ [kitName use] ++ map tsNameText after) ++ ") => " ++ arrowBody t body
   printExpr Js (EGuard _) = "(_t) => true"
-  printExpr _ (EGuard ty) = "(_t): _t is " ++ printType ty ++ " => true"
+  printExpr _ (EGuard ty) = "(_t: unknown): _t is " ++ printType ty ++ " => true"
 
   -- An expression a member is read from or that is called: an arrow, a guard and a number are parenthesized, so `.`
   -- and `(` apply to the whole (`42.k` would read a decimal point).
   receiver : TsTarget -> TsExpr -> String
   receiver t e@(EArrow _ _) = "(" ++ printExpr t e ++ ")"
   receiver t e@(EGuard _) = "(" ++ printExpr t e ++ ")"
+  receiver t e@(EKitArrow _ _ _ _) = "(" ++ printExpr t e ++ ")"
   receiver t e@(EInteger _) = "(" ++ printExpr t e ++ ")"
   receiver t e = printExpr t e
 
@@ -261,6 +295,10 @@ mutual
   printExprs : TsTarget -> List TsExpr -> List String
   printExprs _ [] = []
   printExprs t (e :: es) = printExpr t e :: printExprs t es
+
+  printExprsV : TsTarget -> Vect n TsExpr -> List String
+  printExprsV _ [] = []
+  printExprsV t (e :: es) = printExpr t e :: printExprsV t es
 
   printMembers : TsTarget -> List (String, TsExpr) -> List String
   printMembers _ [] = []
@@ -279,8 +317,8 @@ data PrintedDecl = Emitted String | NotInTarget
 ||| One declaration in a target.
 export
 printDecl : TsTarget -> TsDecl -> PrintedDecl
-printDecl Dts (DImport n spec) = Emitted ("import type * as " ++ tsNameText n ++ " from " ++ tsString spec ++ ";")
-printDecl _ (DImport n spec) = Emitted ("import * as " ++ tsNameText n ++ " from " ++ tsString spec ++ ";")
+printDecl Dts (DImport i) = Emitted ("import type * as " ++ importAlias i ++ " from " ++ tsString (importSpecifier i) ++ ";")
+printDecl _ (DImport i) = Emitted ("import * as " ++ importAlias i ++ " from " ++ tsString (importSpecifier i) ++ ";")
 printDecl Js (DTypeAlias _ _) = NotInTarget
 printDecl _ (DTypeAlias n t) = Emitted ("export type " ++ tsNameText n ++ " = " ++ printType t ++ ";")
 printDecl Js (DInterface _ _) = NotInTarget

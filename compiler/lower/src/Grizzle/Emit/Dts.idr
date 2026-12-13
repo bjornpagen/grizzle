@@ -18,6 +18,8 @@ import Grizzle.Refusal
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
+import Grizzle.Emit.Runtime
+import Data.Vect
 
 %default total
 
@@ -28,7 +30,7 @@ import Grizzle.Emit.Codecs
 ||| text only (the domain CHECK's `~`); a pattern over another base is the caller's ICE.
 refinementAlias : (DomainRef, Wire) -> Outcome TsDecl
 refinementAlias (d, base) = case (pattern d, textBase base) of
-  (Pattern src, True)  => Done (DTypeAlias (tsIdent (name d)) (rtType "Pattern" [TLitString src]))
+  (Pattern src, True)  => Done (DTypeAlias (tsIdent (name d)) (TRun TyPattern [TLitString src]))
   (Pattern _,   False) => Internal (MkIce ("Emit.Dts: refinement type " ++ name d ++ " has a pattern over a base that is no text"))
   (NoPattern,   _)     => Done (DTypeAlias (tsIdent (name d)) (wireType base))
   where
@@ -74,7 +76,7 @@ moduleTypes ps ls =
       NameShared n => Internal (MkIce ("Emit.Dts: two refinement types named " ++ n ++ " in one generated module"))
       Distinct m =>
         mapOutcome
-          (\aliases => DImport runtimeAlias runtimeSpecifier :: aliases
+          (\aliases => DImport Runtime :: aliases
                          ++ concatMap programInterfaces ps ++ concatMap claimsInterfaces ls)
           (gatherAll (refinementAlias . snd) (mapToList m))
 

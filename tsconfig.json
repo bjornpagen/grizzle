@@ -207,6 +207,18 @@
 								"nodeBuiltinImport": "off"
 							}
 						}
+					},
+					{
+						"include": ["scripts/pack.ts", "scripts/boundary.ts"],
+						"options": {
+							"diagnosticSeverity": {
+								"nodeBuiltinImport": "off",
+								"globalJson": "off",
+								"preferEffectArray": "off",
+								"preferEffectString": "off",
+								"preferEffectRecord": "off"
+							}
+						}
 					}
 				]
 			}
@@ -223,6 +235,8 @@
 		"packages/cli/src/schemas-module.d.ts",
 		"scripts/gen",
 		"scripts/dev",
+		"scripts/pack.ts",
+		"scripts/boundary.ts",
 		"oxlint.config.ts",
 		"oxlint.ast.config.ts",
 		"pg.config.ts",

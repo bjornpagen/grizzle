@@ -395,7 +395,7 @@ export default defineConfig(
 			},
 			{
 				/** A package's entry point is its public surface, the modules it re-exports. */
-				files: ["packages/*/src/index.ts"],
+				files: ["packages/*/src/index.ts", "packages/cli/src/run.ts", "packages/cli/src/edge.ts"],
 				rules: active({ "oxc/no-barrel-file": "off" })
 			},
 			{

@@ -19,6 +19,8 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
+import Grizzle.Emit.Runtime
+import Data.Vect
 import Grizzle.Access.Program
 import Grizzle.Access.Endpoint
 
@@ -145,39 +147,20 @@ export
 routePath : LoginSpec -> String -> ProgramSpec -> String
 routePath l role p = "/" ++ loginName l ++ "/" ++ role ++ "/" ++ programName p
 
-||| A JSON value as the edge holds it (`@bjornpagen/grizzle-text/json`'s Json): objects, arrays and numbers built by
-||| the runtime's JSON writers (`R.json.object`, `R.json.array`, `R.json.of.int8` from the exact integer), strings and
-||| booleans as themselves. An endpoint's schemas are JsonObjects, never plain object literals.
-export
-jsonValue : Json -> TsExpr
-jsonValue (JString t)  = EString t
-jsonValue (JBool b)    = EBool b
-jsonValue (JInt n)     = ECall (rt ["json", "of", "int8"]) [EBigint n]
-jsonValue (JArray xs)  = ECall (rt ["json", "array"]) [EArray (items xs)]
-  where
-    items : List Json -> List TsExpr
-    items [] = []
-    items (y :: ys) = jsonValue y :: items ys
-jsonValue (JObject ms) = ECall (rt ["json", "object"]) [EArray (members ms)]
-  where
-    members : List (String, Json) -> List TsExpr
-    members [] = []
-    members ((k, v) :: rest) = EArray [EString k, jsonValue v] :: members rest
-
 ||| The JSON reader of a page request (`R.PageRequest<I, F>`): its input, its size, where it starts, under the input's
 ||| byte budget (`c.page` for keyset and positioned pages, `c.pageBidirectional` for bidirectional ones).
 pageRequestDecoder : PageSpec -> Bits64 -> List (String, Wire) -> TsExpr
 pageRequestDecoder form maxBytes fs =
   EArrow [param "j"]
-    (ECall (rt ["json", "decode"])
+    (ERun JsonDecode
        [ bits64Expr maxBytes
-       , EArrow [param "c"]
-           (ECall (EProp (local "c") (reader form))
-              [local "j", EArrow [paramFor fs "e", paramFor fs "c"] (EObject (jsonMembers FromBody ["input"] fs))]) ])
+       , EKitArrow [] UsesKit []
+           (EKit (reader form)
+              [local "j", EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers FromBody ["input"] fs))]) ])
   where
-    reader : PageSpec -> String
-    reader (BidirectionalSpec _ _ _ _ _) = "pageBidirectional"
-    reader _ = "page"
+    reader : PageSpec -> Method JsonKit 2
+    reader (BidirectionalSpec _ _ _ _ _) = JPageBidirectional
+    reader _ = JPage
 
 ||| A route's input JSON Schema: the program's input; a page's request around it.
 export
@@ -230,26 +213,26 @@ authorizeOf : LoginSpec -> String -> (p : ProgramSpec) -> (0 _ : RouteCase (shap
 authorizeOf l role p routable = go (shape p) routable
   where
     prog : TsExpr
-    prog = EName (Local (tsIdent (exportName p)))
+    prog = EName (tsIdent (exportName p))
 
     roleExpr : TsExpr
-    roleExpr = EProp (EProp (EName (Local (tsIdent (loginExport l)))) "roles") role
+    roleExpr = EProp (EProp (EName (tsIdent (loginExport l))) "roles") role
 
     rowOut : TsExpr
     rowOut = jsonRecordEncoder (output p)
 
     go : (c : CaseSpec) -> (0 _ : RouteCase c) -> TsExpr
     go (ReadCase One _) RouteRead =
-      ECall (edgeName ["authorize", "read"]) [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (input p), rowOut]
+      ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (input p), rowOut]
     go (ReadCase Many _) RouteRead =
-      ECall (edgeName ["authorize", "read"])
+      ERun AuthorizeRead
         [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (input p)
-        , EArrow [param "o"] (ECall (rt ["json", "array"]) [ECall (EProp (local "o") "map") [rowOut]]) ]
+        , EArrow [param "o"] (ERun JsonList [ECall (EProp (local "o") "map") [rowOut]]) ]
     go (PageCase f) RoutePage =
-      ECall (edgeName ["authorize", "page"])
-        [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (input p), ECall (rt ["json", "page"]) [rowOut]]
+      ERun AuthorizePage
+        [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (input p), ERun JsonPage [rowOut]]
     go (WriteCase _ _) RouteWrite =
-      ECall (edgeName ["authorize", "write"]) [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (input p), rowOut]
+      ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (input p), rowOut]
 
 ||| The most bytes a route's JSON body may hold: its input within the encoder's budget at its worst-case JSON, a
 ||| page's request envelope around it (Codecs' `maxBodyBytes`), so the edge's 413 never refuses a body the encoder
@@ -271,7 +254,7 @@ routeValue l e r =
   let p = program r
       role = roleOf e in
   EObject [ ("method", EString "POST"), ("path", EString (routePath l role p)), ("role", EString role)
-          , ("program", EName (Local (tsIdent (exportName p)))), ("description", EString (description e))
+          , ("program", EName (tsIdent (exportName p))), ("description", EString (description e))
           , ("inputSchema", jsonValue (inputSchemaOf p)), ("outputSchema", jsonValue (outputSchemaOf p))
           , ("maxBodyBytes", EInteger (cast (bodyBytesOf p))), ("authorize", authorizeOf l role (program r) (routable r)) ]
 
@@ -288,11 +271,6 @@ endpointsName l = tsIdent (lowerFirst (loginExport l) ++ "Endpoints")
     lowerFirst s = case unpack s of
       [] => ""
       (c :: cs) => pack (toLower c :: cs)
-
-||| The edge's specifier, imported only by a module that exports endpoints.
-export
-edgeSpecifier : String
-edgeSpecifier = "@bjornpagen/grizzle/edge"
 
 ||| A login's routes checked: each endpoint is the login's, each route's program names the endpoint's role among its
 ||| roles, and each path is printed once (the first endpoint's; one program run as one role by an HTTP and an MCP
@@ -323,10 +301,10 @@ endpointsDecls l es mcpValues =
     (\rs => case rs of
        [] => []
        _ =>
-         [ DImport edgeAlias edgeSpecifier
+         [ DImport Edge
          , DConst (endpointsName l)
-             (TRef (Member edgeAlias (tsIdent "Endpoints")) [TUnion (rtType "QueryDb" [] ::: [rtType "Deadline" []])])
-             (frozen (EObject [ ("login", EName (Local (tsIdent (loginExport l))))
+             (TRun TyEndpoints [TUnion (TRun TyQueryDb [] ::: [TRun TyDeadline []])])
+             (frozen (EObject [ ("login", EName (tsIdent (loginExport l)))
                               , ("http", EArray (map (\(e, r) => routeValue l e r) rs))
                               , ("mcp", EArray mcpValues) ])) ])
     (checkedRoutes l es)

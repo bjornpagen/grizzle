@@ -1,0 +1,12 @@
+package grizzle-lower-fixtures
+
+-- Lane BOUNDARY: the generated modules the real emitters print for the boundary's cases, and the runtime surface, as
+-- goldens under golden/boundary/ the TypeScript side type-checks and runs as an external consumer of the packed package.
+-- `idris2 --build grizzle-lower-fixtures.ipkg && build/exec/grizzle-lower-fixtures` (here, in compiler/lower/test)
+-- checks them; `… write` rewrites them.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-lower
+opts = "--total"
+sourcedir = "src"
+main = BoundaryFixtures
+executable = grizzle-lower-fixtures
+modules = BoundaryFixtures

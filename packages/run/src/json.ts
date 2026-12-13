@@ -37,6 +37,7 @@ export interface JsonCheck {
 	readonly float8: (json: Json, path: Path) => number
 	readonly numeric: (json: Json, precision: number, scale: number, path: Path) => string
 	readonly numericAny: (json: Json, path: Path) => string
+	readonly numericIntegral: (json: Json, path: Path) => bigint
 	readonly bool: (json: Json, path: Path) => boolean
 	readonly date: (json: Json, path: Path) => number
 	readonly timestamp: (json: Json, path: Path) => bigint
@@ -80,6 +81,15 @@ const memberOf = (json: Json, key: string, path: Path): Json =>
 		refuse(Arr.append(path, key), "a member")
 	)
 
+/** A JSON number written as an integer (`-`? digits, no fraction or exponent), exact at any size. */
+const exactInteger = (json: Json, path: Path): bigint => {
+	const text = numberText(json, path)
+	const digits = Str.startsWith("-")(text) ? Str.slice(1)(text) : text
+	return digits !== "" && Arr.every(Arr.fromIterable(digits), (d) => d >= "0" && d <= "9")
+		? BigInt(text)
+		: refuse(path, "an integer")
+}
+
 const integerOf = (json: Json, path: Path): number => {
 	const value = Number(numberText(json, path))
 	return Number.isSafeInteger(value) ? value : refuse(path, "an integer")
@@ -100,18 +110,13 @@ const readerOf = (v: Checked): JsonCheck => {
 		textNfc: (json, maxBytes, path) => v.textNfc(stringOf(json, path), maxBytes, path),
 		int2: (json, path) => v.int2(integerOf(json, path), path),
 		int4: (json, path) => v.int4(integerOf(json, path), path),
-		int8: (json, path) => {
-			const text = numberText(json, path)
-			const digits = Str.startsWith("-")(text) ? Str.slice(1)(text) : text
-			return digits !== "" && Arr.every(Arr.fromIterable(digits), (d) => d >= "0" && d <= "9")
-				? v.int8(BigInt(text), path)
-				: refuse(path, "an integer")
-		},
+		int8: (json, path) => v.int8(exactInteger(json, path), path),
 		float4: (json, path) => v.float4(Number(numberText(json, path)), path),
 		float8: (json, path) => v.float8(Number(numberText(json, path)), path),
 		numeric: (json, precision, scale, path) =>
 			v.numeric(numberText(json, path), precision, scale, path),
 		numericAny: (json, path) => v.numericAny(numberText(json, path), path),
+		numericIntegral: (json, path) => v.numericIntegral(exactInteger(json, path), path),
 		bool: (json, path) =>
 			v.bool(typeof json === "boolean" ? json : refuse(path, "a boolean"), path),
 		date: (json, path) => {
@@ -204,6 +209,7 @@ export const of = Object.freeze({
 	float4: (value: number): Json => jsonNumber(String(value)),
 	float8: (value: number): Json => jsonNumber(String(value)),
 	numeric: (value: string): Json => jsonNumber(value),
+	numericIntegral: (value: bigint): Json => jsonNumber(value.toString()),
 	bool: (value: boolean): Json => value,
 	date: (days: number): Json => keyPart.date(days),
 	timestamp: (micros: bigint): Json => keyPart.timestamp(micros),

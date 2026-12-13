@@ -13,6 +13,8 @@
 	},
 	"exports": {
 		".": "./src/index.ts",
+		"./run": "./src/run.ts",
+		"./edge": "./src/edge.ts",
 		"./package.json": "./package.json"
 	},
 	"bin": {
@@ -24,7 +26,9 @@
 		"oxlint": "toolchain-oxlint"
 	},
 	"dependencies": {
+		"@bjornpagen/grizzle-edge": "workspace:*",
 		"@bjornpagen/grizzle-engine": "workspace:*",
+		"@bjornpagen/grizzle-run": "workspace:*",
 		"@bjornpagen/grizzle-schema": "workspace:*",
 		"@effect/platform-node": "catalog:"
 	},

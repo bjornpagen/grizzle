@@ -18,6 +18,8 @@ import Grizzle.Json
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
+import Grizzle.Emit.Runtime
+import Data.Vect
 
 %default total
 
@@ -68,11 +70,12 @@ programValue p =
           [("calls", cs), ("outcome", rowsDecoder One src out), ("refusals", EArray (map refusal refusals))]))
         (byRole calls)
     LoadCase copies calls refusals =>
-      mapOutcome
-        (\cs => EObject (common "Load" ++
-           [ ("stagingTables", EArray (map copyTable (forget copies))), ("calls", cs), ("outcome", rowsDecoder One src out)
-           , ("refusals", EArray (map refusal refusals)) ]))
-        (byRole calls)
+      andThen (gatherAll copyTable (forget copies)) (\tables =>
+        mapOutcome
+          (\cs => EObject (common "Load" ++
+             [ ("stagingTables", EArray tables), ("calls", cs), ("outcome", rowsDecoder One src out)
+             , ("refusals", EArray (map refusal refusals)) ]))
+          (byRole calls))
     WatchCase ps liveKey relation keyPositions refresh =>
       Done (EObject (common "Watch" ++
         [ ("snapshot", prepared m ps), ("decode", rowDecoder src out), ("keyOf", keyEncoder LiveKeyForm liveKey)
@@ -131,8 +134,10 @@ programValue p =
           EObject [("tag", str "Read"), ("prepared", prepared m ps), ("decode", violatingRow key)]
 
     ||| A load's COPY: `{ copy, columns, encode }`.
-    copyTable : CopySpec -> TsExpr
-    copyTable c = EObject [("copy", str (copy c)), ("columns", jsonExpr (columns c)), ("encode", copyEncoder m (inputPath c) (fields c))]
+    copyTable : CopySpec -> Outcome TsExpr
+    copyTable c =
+      mapOutcome (\e => EObject [("copy", str (copy c)), ("columns", jsonExpr (columns c)), ("encode", e)])
+        (copyEncoder m (inputPath c) (fields c))
 
 export
 programDecl : ProgramSpec -> Outcome TsDecl
@@ -154,7 +159,8 @@ roleValue r =
 verifyCaseValue : VerifySpec -> TsExpr
 verifyCaseValue v =
   EObject [ ("statement", str (verifyStatement v)), ("prepare", str (verifyPrepare v))
-          , ("explain", str (verifyExplain v)), ("verdictOf", ECall (kitOf "verdictOf") [jsonExpr (expected v)]) ]
+          , ("explain", EObject [("Off", str (verifyExplainOff v)), ("On", str (verifyExplainOn v))])
+          , ("verdictOf", ERun KitVerdictOf [jsonValue (expected v)]) ]
 
 ||| A login's value: its name, its data members (Emit.Contract's JSON, in the contract's order), the verifier with its
 ||| cases, and its roles by name, each once (two roles of one name are an ICE).
@@ -170,7 +176,7 @@ loginValue l =
   let names = map roleName (loginRoles l) in
   if length (nub names) /= length names
     then ice ("Emit.Js: login " ++ loginName l ++ " has two roles of one name")
-    else if any (\(k, _) => elem k ["name", "verifier", "roles"]) (loginMembers l)
+    else if any (\(k, _) => elem k (the (List String) ["name", "verifier", "roles"])) (loginMembers l)
             || length (nub (map fst (loginMembers l))) /= length (loginMembers l)
     then ice ("Emit.Js: login " ++ loginName l ++ "'s data members hold one this module prints itself")
     else if any (\r => any (not . scalarClaim . wire) (claims r)) (loginRoles l)
@@ -204,7 +210,7 @@ export
 moduleValues : List ProgramSpec -> List LoginSpec -> Outcome (List TsDecl)
 moduleValues ps ls =
   andThen (guards ps ls) (\gs =>
-    mapOutcome (\ds => DImport runtimeAlias runtimeSpecifier :: gs ++ ds)
+    mapOutcome (\ds => DImport Runtime :: gs ++ ds)
       (gatherAll id (map programDecl ps ++ map loginDecl ls)))
 
 ||| Every module's values, by module (Emit.Dts's `byModule`). The first ICE of any module is the outcome.
@@ -225,7 +231,7 @@ data Binds : Type where
   BindsLocal  : String -> Binds
 
 bindsOf : TsDecl -> Binds
-bindsOf (DImport a spec)   = BindsImport (tsNameText a) spec
+bindsOf (DImport i)        = BindsImport (importAlias i) (importSpecifier i)
 bindsOf (DTypeAlias n _)   = BindsType (tsNameText n)
 bindsOf (DInterface n _)   = BindsType (tsNameText n)
 bindsOf (DConst n _ _)     = BindsValue (tsNameText n)

@@ -332,7 +332,7 @@ export interface Login<Name extends string, Roles> {
 	readonly domains: ReadonlyArray<{ readonly constraint: string; readonly domain: string }>
 	/**
 	 * The one SELECT after `BEGIN` of every call: `$1` the role to `SET ROLE` to, `$2` the remaining deadline in whole
-	 * milliseconds (at least 1) for `statement_timeout`, `transaction_timeout` and `lock_timeout`, `$3` the claims'
+	 * milliseconds (at least 1) for `statement_timeout` and `lock_timeout`, `$3` the claims'
 	 * JSON for `grizzle_r.claims`, `$4` the statement's advice, `$5` the contract id the fence checks.
 	 */
 	readonly prologue: Statement

@@ -74,11 +74,26 @@ export const int4 = (cell: string): number => Number(integerText(cell, "int4"))
 /** An `int8`, exact. */
 export const int8 = (cell: string): bigint => BigInt(integerText(cell, "int8"))
 
+/** An integral `numeric` (scale 0), exact at any size. */
+export const numericIntegral = (cell: string): bigint => BigInt(integerText(cell, "numeric"))
+
 /** A `float8` (`NaN`, `Infinity` and `-Infinity` among them). */
 export const float8 = (cell: string): number =>
 	cell === "NaN"
 		? Number.NaN
 		: Option.getOrThrowWith(Num.parse(cell), () => unreadable(`float8 is no number: ${cell}`))
+
+/** A `float4`, as float4_out prints it (`NaN`, `Infinity` and `-Infinity` among them). */
+export const float4 = (cell: string): number => float8(cell)
+
+/** An `inet`, its text as inet_out prints it. */
+export const inet = (cell: string): string => cell
+
+/** A `cidr`, its text as cidr_out prints it. */
+export const cidr = (cell: string): string => cell
+
+/** A `money`, its text as cash_out prints it under the installation's C.UTF-8 locale. */
+export const money = (cell: string): string => cell
 
 /** A `text` (or any type whose output is its text: `varchar`, a text domain, `uuid`). */
 export const text = (cell: string): string => cell
@@ -92,6 +107,15 @@ export const bytea = (cell: string): Uint8Array => {
 		throw unreadable("bytea is in hex output, \\x and its digits")
 	}
 	return Uint8Array.fromHex(Str.slice(2)(cell))
+}
+
+/** A SHA-256 digest's `bytea` text: exactly 32 bytes. */
+export const sha256 = (cell: string): Uint8Array => {
+	const bytes = bytea(cell)
+	if (bytes.length !== 32) {
+		throw unreadable(`a SHA-256 digest is 32 bytes, not ${bytes.length}`)
+	}
+	return bytes
 }
 
 /** A `numeric` as numeric_out prints it: its canonical decimal text, checked. */
