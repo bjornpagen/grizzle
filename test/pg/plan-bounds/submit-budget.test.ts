@@ -1,14 +1,17 @@
 /**
  * A submit, staged, answers within the hot path's budget: 50 ms warm, 250 ms cold (Bjorn, 2026-11-24), in user-mode
- * CPU, its backend's and the client's, never a clock; and a warm submit does the work it measures, its statements and
- * the pages they touch. The case is metis's submit's shape, a sitting and its fourteen responses in one call, each
- * response contained in its sitting, judged at COMMIT by a rule over a query of the responses, served by the full
- * world's login: its first submit on each of three brand-new backends counted cold, then twenty on one warm backend
- * counted warm. Every submit's inputs travel by COPY into its stages, the only form a write takes.
+ * CPU, its backend's and the client's, never a clock; and a warm submit plans nothing and does the work it measures,
+ * its statements, the pages they touch and the rows its COPYs copy, its inputs' exactly. The case is metis's submit's
+ * shape, a sitting and its fourteen responses in one call, each response contained in its sitting, judged at COMMIT by
+ * a rule over a query of the responses, served by the full world's login: its first submit on each of three brand-new
+ * backends counted cold, then twenty on one warm backend counted warm. Every submit's inputs travel by COPY into its
+ * stages, the only form a write takes.
  *
  * Oracle: the ruling's budgets over the backend's user-mode CPU (/proc/<pid>/stat utime) and the client's
- * (process.cpuUsage); pg_stat_statements, track all, the calls and the shared pages of the clone's statements around
- * each warm submit, held to the submit's measured work; and pg_class, the session's stages, present after a submit.
+ * (process.cpuUsage); pg_stat_statements read as the bootstrap superuser, track all and track_planning on, the plans,
+ * calls and pages of the clone's statements around each warm submit, none planned, the rest held to the submit's
+ * measured work; the session's protocol tap, the rows its COPYs' command tags count; and pg_class, the session's
+ * stages, present after a submit.
  */
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"

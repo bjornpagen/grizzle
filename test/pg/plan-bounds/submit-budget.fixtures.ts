@@ -23,7 +23,7 @@ import { installFullWorld } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { backendPidOf, defaultPool, poolFor } from "#test/support/pg/adapter/support.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
-import { openSession } from "#test/support/substrate/session.ts"
+import { superuserClient } from "#test/support/substrate/shared.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { copiedRows, makeTap } from "#test/support/wire-tap.ts"
 import { fullWorld } from "#test/support/worlds.ts"
@@ -66,7 +66,7 @@ const build = (name: string) => {
 
 /**
  * The hot path's budget (Bjorn, 2026-11-24): a submit, as every hot-path write, answers within 50 ms warm and 250 ms
- * cold.
+ * cold, held here as user-mode CPU, the backend's and the client's, never a clock.
  *
  * @limitKind ruling
  */
@@ -96,20 +96,21 @@ const msPerTick = 10
 
 /**
  * A warm submit's work, the mean of its calls: the statements it runs and the pages they hit, read or write, shared
- * and local (pg_stat_statements), each its measure with half again, so a submit whose statements do their work twice
- * is past them. A stage's COPY is no statement pg_stat_statements counts; the property's kill holds
- * the stages.
+ * and local (pg_stat_statements read as the bootstrap superuser). Neither bound is derived: each is a margin over one
+ * measurement, its measured mean with half again (26 statements times 1.5 is 39; 236.2 pages times 1.5 is 354.3,
+ * rounded up to 355), so a submit whose statements do their work twice is past it and noise is not. The rows its stages
+ * copy are counted exactly, beside these (`stagedRows`), since pg_stat_statements counts no COPY into a stage.
  *
  * @limitKind measured
  * @owner lane BULK-E, 2026-12-13
  * @unit statements, and pages hit, read or written, shared and local, of one warm submit, its calls' mean
  * @scope one warm submit of one sitting and fourteen responses on its served Db's backend, after its first
- * @constraint measured on PostgreSQL 19.0 aarch64, staged: 19 to 20 statements and 105 to 108 pages a submit's mean, 2.0 to
- *   2.9 ms of user-mode CPU, its backend's and the client's; each bound its measure with half again
- * @source this file's property, killed by its kills
+ * @constraint a margin, not a derivation: measured on PostgreSQL 19.0 aarch64 at 6a88f212, staged, 26 statements and
+ *   236.2 pages a submit's mean (24 and 232.2 under Bind before the cutover), each bound that mean with half again
+ * @source this file's property
  * @verified 2026-12-13
  */
-const warmWork = { statements: 30, pages: 160 } as const
+const warmWork = { statements: 39, pages: 355 } as const
 
 /** The one situation a case reaches: a submit, cold and warm. */
 export const submitSituations = ["a submit"] as const
@@ -117,7 +118,11 @@ export const submitSituations = ["a submit"] as const
 export const submitGen: Gen<(typeof submitSituations)[number]> = element(submitSituations)
 
 /** The settings that turn pg_stat_statements on in the case's database alone, each the owner's to set. */
-const tracked = ["compute_query_id = 'on'", "pg_stat_statements.track = 'all'"] as const
+const tracked = [
+	"compute_query_id = 'on'",
+	"pg_stat_statements.track = 'all'",
+	"pg_stat_statements.track_planning = 'on'"
+] as const
 
 /**
  * One case on a fresh clone: the submit's level installed, its rule's level over it, its tables standing large with
@@ -194,19 +199,25 @@ export const runSubmit = (
 				[]
 			)
 		}
-		const statistics = yield* openSession(substrate.cluster, {
-			database: pgCluster.owner,
-			credentials: substrate.owner,
-			label: "statement statistics"
-		})
-		/** Each statement of the clone's: its calls and the shared pages it hit or read, by query id. */
+		const statistics = yield* Effect.orDie(
+			superuserClient(substrate.cluster, pgCluster.owner, "statement statistics")
+		)
+		/**
+		 * Each statement of the clone's, by its role, query id and level: its plans, its calls, the pages it hit, read or
+		 * wrote, shared and local, and its role's name and text, read as the bootstrap superuser, so every statement's text
+		 * shows.
+		 */
 		const counted = Effect.map(
-			statistics.values(
-				"SELECT s.queryid::text || ' ' || s.toplevel::text, s.calls::int8, (s.shared_blks_hit + s.shared_blks_read + s.local_blks_hit + s.local_blks_read + s.local_blks_written)::int8 FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text",
+			statistics.query(
+				"SELECT s.userid::text || ' ' || s.queryid::text || ' ' || s.toplevel::text, s.calls::int8, (s.shared_blks_hit + s.shared_blks_read + s.local_blks_hit + s.local_blks_read + s.local_blks_written)::int8, s.plans::int8, pg_catalog.pg_get_userbyid(s.userid)::text || ': ' || pg_catalog.left(s.query, 200) FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text",
 				[substrate.database]
 			),
-			(rows) =>
-				new Map(
+			(rows) => {
+				assert.ok(
+					Arr.every(rows, (row) => row[0] !== null),
+					"every statement of the clone's is counted under its query id"
+				)
+				return new Map(
 					Arr.map(
 						rows,
 						(row) =>
@@ -214,13 +225,22 @@ export const runSubmit = (
 								String(row[0]),
 								{
 									calls: Number(row[1]),
-									pages: Number(row[2])
+									pages: Number(row[2]),
+									plans: Number(row[3]),
+									text: String(row[4])
 								}
 							] as const
 					)
 				)
+			}
 		)
 		type Counted = Effect.Success<typeof counted>
+		/** The statements planned between two counts, each its plans and its role's name and text. */
+		const plannedBetween = (before: Counted, after: Counted): ReadonlyArray<string> =>
+			Arr.flatMap([...after], ([id, now]) => {
+				const then = before.get(id)?.plans ?? 0
+				return now.plans > then ? [`${now.plans - then}x ${now.text}`] : []
+			})
 		const total = (of: Counted, field: "calls" | "pages"): number =>
 			Arr.reduce([...of.values()], 0, (sum, entry) => sum + entry[field])
 		const stages = Effect.map(
@@ -297,6 +317,11 @@ export const runSubmit = (
 							`warm submit ${k} copied ${copied} rows into its stages, where its inputs hold ${stagedRows}`
 						)
 						const after = yield* counted
+						assert.deepEqual(
+							plannedBetween(before, after),
+							[],
+							`warm submit ${k} planned statements`
+						)
 						statements += total(after, "calls") - total(before, "calls")
 						pages += total(after, "pages") - total(before, "pages")
 					}
