@@ -4,11 +4,13 @@
  * installation (analysis/derived/storage.ts infers it, never its author), its table, its upkeep and its deleter
  * (physical/ddl/tid-delete.ts) installed, and every load file the installation compiles refills it. A relation storage
  * inference left live is refused by name, before any case runs: "Shelf claims Head stored; the installation keeps it
- * live".
+ * live". A relation the fixture claims live is held to the exact reason storage keeps it live (`liveBreaksOf`).
  *
  * @module
  */
-import { Array as Arr, String as Str } from "effect"
+import { exact } from "@bjornpagen/testing/oracle"
+import { Array as Arr, Option, String as Str } from "effect"
+import type { LiveReason } from "#compiler/core/causes.ts"
 import { conversionOf } from "#compiler/core/identity.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { Variants } from "#compiler/served/variants.ts"
@@ -16,10 +18,20 @@ import type { ObjectName } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { deletersOf } from "#test/support/load/explain.ts"
 
-/** A fixture's claims: its name, and each derived relation it claims its installation stores, by name. */
+/** A derived relation a fixture claims its installation keeps live, and exactly why (core/causes.ts LiveReason). */
+export interface LiveClaim {
+	readonly relation: string
+	readonly why: LiveReason
+}
+
+/**
+ * A fixture's claims: its name, each derived relation it claims its installation stores, by name, and each it claims
+ * the installation keeps live, with the reason storage inference gives.
+ */
 export interface StoredClaims {
 	readonly fixture: string
 	readonly stored: ReadonlyArray<string>
+	readonly live: ReadonlyArray<LiveClaim>
 }
 
 /** Every form a variant tree holds, its leaves. */
@@ -77,9 +89,31 @@ export const claimBreaksOf = (
 		]
 	})
 
+/**
+ * How `installation` breaks `claims`' live relations, each naming the fixture, the relation, the reason claimed and
+ * what the installation holds instead: a relation it stores, or keeps live for another reason.
+ */
+export const liveBreaksOf = (
+	installation: Installation,
+	claims: StoredClaims
+): ReadonlyArray<string> =>
+	Arr.flatMap(claims.live, ({ relation, why }) => {
+		const held = installation.checked.holding(relation)
+		const claimed = `${claims.fixture} claims ${relation} live (${exact.describe(why)})`
+		if (held?.kind !== "live") {
+			return [`${claimed}; the installation holds it ${held === undefined ? "nowhere" : held.kind}`]
+		}
+		return Option.match(exact.diff(why, held.why), {
+			onNone: () => [],
+			onSome: (difference) => [
+				`${claimed}; the installation keeps it live for another reason: ${difference}`
+			]
+		})
+	})
+
 /** `claims` held of `installation`: every break of them (claimBreaksOf) refused at once, by name. */
 export const assertExercises = (installation: Installation, claims: StoredClaims): void => {
-	const breaks = claimBreaksOf(installation, claims)
+	const breaks = [...claimBreaksOf(installation, claims), ...liveBreaksOf(installation, claims)]
 	if (breaks.length > 0) {
 		throw new Error(Arr.join(breaks, "\n"))
 	}

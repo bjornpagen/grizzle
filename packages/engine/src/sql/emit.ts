@@ -19,6 +19,7 @@ import type {
 	SqlStatement,
 	StageCopy,
 	AddedTable,
+	CarrierTable,
 	StageTexts,
 	StatementText,
 	UnprintedSql
@@ -318,6 +319,14 @@ export const emit = (
  */
 export const addedCommands = (added: AddedTable): NonEmptyReadonlyArray<EmittedText> =>
 	emitCatalogCommands({ kind: "createAdded", added })
+
+/**
+ * A load's carrier table's creation (sql/ast.ts CarrierTable, sql/catalog.ts StageStatement `createCarrier`) as its
+ * commands, each its own one-shot statement, in order: its table and its grant, sent as an added table's are
+ * (`addedCommands`).
+ */
+export const carrierCommands = (carrier: CarrierTable): NonEmptyReadonlyArray<EmittedText> =>
+	emitCatalogCommands({ kind: "createCarrier", carrier })
 
 export const stageTexts = (copy: StageCopy, fence: LockTable): StageTexts => ({
 	create: emitted(printStageCreate({ kind: "createStage", fence, copy })),

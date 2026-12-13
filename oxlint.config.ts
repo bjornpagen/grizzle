@@ -165,6 +165,7 @@ const DICTIONARY_MINTS = [
 	"test/unit/oracle-runner/reference-faults.dictionary.ts",
 	"test/pg/load/derive.dictionary.ts",
 	"test/pg/load/plans.dictionary.ts",
+	"test/pg/load/credit.dictionary.ts",
 	"test/pg/migrate/custom-guard.dictionary.ts",
 	"test/pg/migrate/data-step-recheck.dictionary.ts",
 	"test/pg/migrate/decoder-again.dictionary.ts",

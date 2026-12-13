@@ -64,7 +64,13 @@ export const aWarmLoadPlansNothingAndStaysInsideQtisBar = property.exhaust(finit
 				Effect.provideService(
 					Effect.gen(function* () {
 						c.note("a warm apply")
-						const statements = yield* loadCounted(taken.value)
+						const { statements, replay } = yield* loadCounted(taken.value)
+						const replayed = Arr.filter(statements, (s) => Arr.contains(replay, s.text))
+						assert.deepEqual(
+							Arr.map(replayed, (s) => s.text),
+							[],
+							"an apply that stores every document sends no statement of a refused document's replay"
+						)
 						const rows = Arr.reduce(counted, 0, (sum, d) => sum + rowsOf(d))
 						const plans = Arr.reduce(statements, 0, (sum, s) => sum + s.plans)
 						assert.equal(
@@ -94,6 +100,13 @@ export const aWarmLoadPlansNothingAndStaysInsideQtisBar = property.exhaust(finit
 	box: "a warm apply of a hundred Shelf books' first and second editions after another hundred's, plan advice absent",
 	kept: [],
 	kills: [
+		{
+			file: "packages/grizzle/src/adapter/load/run.ts",
+			original: "\t\t\tyield* runFlight(session, closingSteps, applied, ended)\n",
+			replacement:
+				"\t\t\tyield* runFlight(session, closingSteps, applied, ended)\n\t\t\tyield* Effect.ignore(calledRefusal(replay, held, session, first, applied, { began, ended }))\n",
+			why: "An apply that replays its first document's own call though it refused none: the stored path sends the call's enter and SET CONSTRAINTS ALL IMMEDIATE, a transaction a stored apply never needs."
+		},
 		{
 			file: "packages/engine/src/sql/print.ts",
 			original: "printAddedColumns(statement.added)",

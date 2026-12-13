@@ -60,6 +60,7 @@ export const sealedTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "sealed claims",
 	stored: [],
+	live: [],
 	options: {
 		label: "sealed",
 		first: (name) => {

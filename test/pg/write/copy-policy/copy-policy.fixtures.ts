@@ -90,6 +90,7 @@ export const showsTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "copy policy",
 	stored: [],
+	live: [],
 	options: {
 		label: "shows",
 		first: (name) => {

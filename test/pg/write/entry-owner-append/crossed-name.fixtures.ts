@@ -112,6 +112,7 @@ export const crossedTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "entry crossed name",
 	stored: [],
+	live: [],
 	options: {
 		label: "crossed",
 		first: (name) => {

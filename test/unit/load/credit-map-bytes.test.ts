@@ -1,8 +1,9 @@
 /**
- * A document's keys never take more of its apply's credit maps than ingest counts them at (load/ingest.ts mapBytesOf),
- * so an apply cut within creditMapMostBytes by their sum, and a document refused alone past it, never builds a jsonb
- * object past the bytes one holds (load/visible.ts changeMap: jsonb_object_agg of each key's jsonb_build_array text to
- * its least document).
+ * A document's rows never take more of any map their statement builds than ingest counts them at (load/ingest.ts
+ * mapBytesOf), so an apply cut within creditMapMostBytes by their sum, and a document refused alone past it, never
+ * builds a jsonb object past the bytes one holds: a credit map (load/visible.ts changeMap: jsonb_object_agg of each
+ * key's jsonb_build_array text to its least document), or a least-row map (load/stage.ts leastOf: each key's text to
+ * `[document, ordinal, [traced…]]`, its traced columns here its key's).
  *
  * Each case, one stage's rows of one document, its key of one to three columns of a drawn type each (text, int4, int8,
  * bool), each row its values and its least document: a text of any Unicode scalar values, control characters, quotes and
@@ -12,7 +13,11 @@
  * (json.c escape_json: `"` and `\` escaped by a backslash, \b \f \n \r \t, every other byte below 0x20 \u00XX, every other
  * byte itself; `, ` between elements; integers in decimal; booleans as true or false), and its value, the document an
  * int4 jsonb numeric (a 4-byte varlena header, a 2-byte short header, a 2-byte base-10000 digit each four decimal
- * digits) after at most 3 bytes of int alignment (jsonb_util.c convertJsonbScalar).
+ * digits) after at most 3 bytes of int alignment (jsonb_util.c convertJsonbScalar); a least-row entry's value, after at
+ * most 3 bytes of padding, an array's 4-byte header and three 4-byte JEntries, the document's and the ordinal's numerics
+ * each after at most 3 bytes of padding, then after at most 3 the nested array's 4-byte header and each column's
+ * 4-byte JEntry, at most 3 bytes of padding and its jsonb value (a text's raw bytes, an integer's numeric, a boolean's
+ * none).
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { array, codePoint, element, int, oneOf, string, unicodeScalar } from "@bjornpagen/testing/gen"
@@ -90,8 +95,32 @@ const spelled = (v: Value): string => {
 	}
 }
 
-/** An int4's bytes as a jsonb numeric: varlena header, short header, a base-10000 digit each four decimal digits. */
-const numericBytes = (n: number): number => 4 + 2 + 2 * Math.ceil(String(Math.abs(n)).length / 4)
+/** An integer's bytes as a jsonb numeric: varlena header, short header, a base-10000 digit each four decimal digits. */
+const numericBytes = (n: number | bigint): number =>
+	4 + 2 + 2 * Math.ceil(Str.replace("-", "")(n.toString()).length / 4)
+
+/** A value's bytes as a jsonb scalar: a text's raw bytes, an integer's numeric, a boolean's none. */
+const jsonbBytes = (v: Value): number => {
+	switch (v.kind) {
+		case "text":
+			return encoder.encode(v.text).length
+		case "int4":
+		case "int8":
+			return numericBytes(v.value)
+		case "bool":
+			return 0
+	}
+}
+
+/** The most bytes of one entry's data in its least-row map: its key's text, then its value, `[d, o, [key…]]`. */
+const leastData = (row: Row): number =>
+	encoder.encode(`[${Arr.join(Arr.map(row.values, spelled), ", ")}]`).length +
+	3 +
+	(4 + 3 * 4) +
+	2 * (numericBytes(row.document) + 3) +
+	3 +
+	4 +
+	Num.sumAll(Arr.map(row.values, (v) => 4 + 3 + jsonbBytes(v)))
 
 /** The most bytes of one entry's data in its credit map: its key's text, then its value after int alignment. */
 const entryData = (row: Row): number =>
@@ -160,12 +189,13 @@ export const aDocumentsKeysTakeNoMoreOfItsCreditMapThanIngestCounts = property.e
 			if (first === undefined) {
 				return assert.fail("a key has a column")
 			}
-			const reads: ReadonlyArray<KeyRead> = [[first, ...rest]]
+			const reads: ReadonlyArray<KeyRead> = [{ key: [first, ...rest], image: [first, ...rest] }]
 			const counted = mapBytesOf(stagedOf(drawn.kinds, drawn.rows), reads)
-			const held = Num.sumAll(Arr.map(drawn.rows, entryData))
+			const credit = Num.sumAll(Arr.map(drawn.rows, entryData))
+			const least = Num.sumAll(Arr.map(drawn.rows, leastData))
 			assert.ok(
-				counted >= held,
-				`ingest counts ${counted} bytes of keys whose credit map entries hold ${held}`
+				counted >= credit && counted >= least,
+				`ingest counts ${counted} bytes of rows whose credit map entries hold ${credit} and least-row entries ${least}`
 			)
 		}),
 	oracle: {
@@ -184,21 +214,15 @@ export const aDocumentsKeysTakeNoMoreOfItsCreditMapThanIngestCounts = property.e
 	kills: [
 		{
 			file: "packages/engine/src/load/ingest.ts",
-			original: "\t\t\t\tbytes += 6 * value + columnBytes\n",
-			replacement: "\t\t\t\tbytes += value + columnBytes\n",
-			why: "A key byte counted once, where its spelling takes up to 6 (a control character's \\u00XX) or an int8's 8 bytes take 20 digits: a document of such keys passes the jsonb object's bound inside an apply cut within it."
+			original: "const entryBytes = 2 + 3 + (4 + 3 * 4) + 2 * int4Numeric + 3 + 4\n",
+			replacement: "const entryBytes = 2 + int4Numeric\n",
+			why: "An entry counted as a credit map's alone: a least-row map's value, its array's header and JEntries and its document's and ordinal's numerics, uncounted, so a document of many small keys passes the bound in its least-row map."
 		},
 		{
 			file: "packages/engine/src/load/ingest.ts",
-			original: "const entryBytes = 2 + 4 + 2 + 3 * 2 + 3\n",
-			replacement: "const entryBytes = 2\n",
-			why: "An entry's value, the int4 numeric of its document and its alignment, uncounted: a document of many small keys passes the bound."
+			original: "const imageColumnBytes = 4 + 3 + 2\n",
+			replacement: "const imageColumnBytes = 0\n",
+			why: "A least-row image column's JEntry and padding uncounted: a document of keys of empty texts passes the bound in its least-row map."
 		},
-		{
-			file: "packages/engine/src/load/ingest.ts",
-			original: "const columnBytes = 4\n",
-			replacement: "const columnBytes = 0\n",
-			why: "A column's quotes and separator uncounted: a document of keys of empty texts passes the bound."
-		}
 	]
 })

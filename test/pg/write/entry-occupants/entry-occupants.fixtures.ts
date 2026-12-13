@@ -297,6 +297,7 @@ export const seatsTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "entry occupants",
 	stored: [],
+	live: [],
 	options: {
 		label: "seats",
 		first: (name) => {
@@ -408,6 +409,7 @@ export const staysTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "entry occupants at a range key",
 	stored: [],
+	live: [],
 	options: {
 		label: "stays",
 		first: (name) => {

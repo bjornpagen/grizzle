@@ -246,6 +246,7 @@ export const shelfTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "load apply",
 	stored: ["Head", "Read", "Uses"],
+	live: [],
 	options: {
 		label: "shelf",
 		first: (name) => {
@@ -314,5 +315,73 @@ export const headPastCrossover = (installed: Installed): Premise => {
 	return {
 		name: "Head's store holds twice ceil(10 * random_page_cost) pages",
 		sql: `SELECT pg_catalog.pg_relation_size('${head}'::pg_catalog.regclass) >= ${pastCrossover}`
+	}
+}
+
+/**
+ * The owner's statement that grows Page's store past the crossover (pastCrossover) as Head's sizing does Head's: pages
+ * of one edition of a negative book, which no document names, added one at a time, each its family's next (its index and
+ * its next index the counted family's columns, found by their prefixes, as the installation names them), every
+ * reference among them deferred to a COMMIT the planning transaction never reaches. Its three unique keys share the
+ * prefix (book, n), so a plan of it at its real size shows which one a read by a whole key seeks.
+ */
+export const pageSizingOf = (installed: Installed): string => {
+	const names = namesOf(installed)
+	const s = shelfAt(installed.declared)
+	const page = names.table(s.Page)
+	const [book, n, at, words] = [
+		names.column(s.Page, "book"),
+		names.column(s.Page, "n"),
+		names.column(s.Page, "page"),
+		names.column(s.Page, "words")
+	]
+	const family = (prefix: string) =>
+		`(SELECT pg_catalog.quote_ident(a.attname) FROM pg_catalog.pg_attribute AS a WHERE a.attrelid = '${page}'::pg_catalog.regclass AND a.attname LIKE '${prefix}%' AND a.attgenerated = '')`
+	return `DO $sizing$ DECLARE i int4 := 0; BEGIN WHILE pg_catalog.pg_relation_size('${page}'::pg_catalog.regclass) < ${pastCrossover} LOOP EXECUTE pg_catalog.format('INSERT INTO ${page} (${book}, ${n}, ${at}, ${words}, %s, %s) VALUES (-1, 0, $1, 0, $1, $1 + 1)', ${family("\\_\\_index\\_pages\\_")}, ${family("\\_\\_next\\_pages\\_")}) USING i; i := i + 1; END LOOP; END $sizing$`
+}
+
+/** Page's store never analysed (headNeverAnalysed's premise, of Page). */
+export const pageNeverAnalysed = (installed: Installed): Premise => {
+	const page = namesOf(installed).table(shelfAt(installed.declared).Page)
+	return {
+		name: "Page's store is never analysed (reltuples < 0)",
+		sql: `SELECT c.reltuples < 0 FROM pg_catalog.pg_class AS c WHERE c.oid = '${page}'::pg_catalog.regclass`
+	}
+}
+
+/** Page's store past the crossover (pastCrossover), its file's size. */
+export const pagePastCrossover = (installed: Installed): Premise => {
+	const page = namesOf(installed).table(shelfAt(installed.declared).Page)
+	return {
+		name: "Page's store holds twice ceil(10 * random_page_cost) pages",
+		sql: `SELECT pg_catalog.pg_relation_size('${page}'::pg_catalog.regclass) >= ${pastCrossover}`
+	}
+}
+
+/** The owner's ANALYZE of Page, its statistics as autoanalyze would gather them, in the planning transaction. */
+export const pageAnalysedOf = (installed: Installed): string =>
+	`ANALYZE ${namesOf(installed).table(shelfAt(installed.declared).Page)}`
+
+/** Page analysed: its pg_class.reltuples above zero. */
+export const pageAnalysed = (installed: Installed): Premise => {
+	const page = namesOf(installed).table(shelfAt(installed.declared).Page)
+	return {
+		name: "Page's store is analysed (reltuples > 0)",
+		sql: `SELECT c.reltuples > 0 FROM pg_catalog.pg_class AS c WHERE c.oid = '${page}'::pg_catalog.regclass`
+	}
+}
+
+/**
+ * The planner's estimate of Page's rows at one (book, n) above one row: its rows over the distinct values of book times
+ * those of n (pg_stats n_distinct, a negative one a fraction of the rows), the estimate a generic plan's two equalities
+ * give, so the prefix's index prices above the whole key's unique one (selfuncs.c 8042-8048 against 7505-7509).
+ */
+export const pagePrefixPastOneRow = (installed: Installed): Premise => {
+	const page = namesOf(installed).table(shelfAt(installed.declared).Page)
+	const distinct = (column: string) =>
+		`(SELECT CASE WHEN t.n_distinct < 0 THEN -t.n_distinct * c.reltuples ELSE t.n_distinct END FROM pg_catalog.pg_stats AS t WHERE t.schemaname = n.nspname AND t.tablename = c.relname AND t.attname = '${column}')`
+	return {
+		name: "the planner estimates more than one of Page's rows at one (book, n)",
+		sql: `SELECT c.reltuples / (${distinct("book")} * ${distinct("n")}) > 1 FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE c.oid = '${page}'::pg_catalog.regclass`
 	}
 }

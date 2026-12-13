@@ -1849,18 +1849,20 @@ const admissionsOf = (
 					)
 				),
 				() =>
-					twin === undefined
-						? operandSelect(stoodAt)
-						: operandSelect(
-							setOp("EXCEPT", [
-								stoodAt,
-								distinctCore(
-									mapNonEmpty(key, (c, j) => targetAs(col(ours, c), unitKeyColumn(j))),
-									[{ kind: "table", table: twin.table, alias: ours }],
-									[]
+					structuredClone(
+						twin === undefined
+							? operandSelect(stoodAt)
+							: operandSelect(
+									setOp("EXCEPT", [
+										stoodAt,
+										distinctCore(
+											mapNonEmpty(key, (c, j) => targetAs(col(ours, c), unitKeyColumn(j))),
+											[{ kind: "table", table: twin.table, alias: ours }],
+											[]
+										)
+									])
 								)
-							])
-						)
+					)
 			)
 		}
 	}))

@@ -1,3 +1,4 @@
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 /**
  * The facts module every load of Shelf names (adapter/load/bind.ts FactsOf, imported by each ingest worker): a
  * document's text is its Shelf Document's fields joined by `|`, its stated texts and its sources each by `,`
@@ -5,7 +6,6 @@
  * are exactly the per-call path's.
  */
 import type { LoadDocuments } from "#adapter/load/run.ts"
-import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import { type Document, documentOf, faults } from "#test/pg/load/shelf.documents.ts"
 
 /** The text a load carries of `d`. */

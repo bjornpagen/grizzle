@@ -25,19 +25,29 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
 	appendNonEmpty,
+	extendNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { InputKey } from "#compiler/core/certificate.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { artifactFormat } from "#compiler/core/format-version.ts"
-import type { TypeRef } from "#compiler/core/literal.ts"
 import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { sessionTypeRef } from "#compiler/ir/physical.ts"
-import type { KeyRead } from "#compiler/load/ingest.ts"
-import { inKeySet, type KeySet } from "#compiler/load/visible.ts"
+import { int8Exact } from "#compiler/ir/carriers.ts"
+import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import type { ColumnRead, KeyRead } from "#compiler/load/ingest.ts"
+import {
+	canonicalKey,
+	inKeySet,
+	type KeyColumn,
+	type KeySet,
+	type KeyValues,
+	keyValues,
+	valueAt
+} from "#compiler/load/visible.ts"
 import type { RelationLaws } from "#compiler/laws/model/uniques.ts"
 import {
 	type RowLineage,
@@ -59,6 +69,7 @@ import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { typlens } from "#compiler/schema/representability.ts"
 import {
 	type AddedTable,
+	type CarrierTable,
 	type Cte,
 	type CteBody,
 	ctesOfWith,
@@ -78,6 +89,7 @@ import {
 	type StageCopy,
 	type StagedRead,
 	type StageKind,
+	stageTypeRef,
 	type Target,
 	selectNames,
 	targetColumnName,
@@ -88,6 +100,7 @@ import {
 	col,
 	and,
 	asc,
+	binary,
 	call,
 	core,
 	cte,
@@ -104,13 +117,15 @@ import {
 	notExists,
 	or,
 	provedCore,
+	provedSelect,
 	select,
 	target,
 	targetAs,
 	types,
 	withOf
 } from "#compiler/sql/build.ts"
-import type { NameMap } from "#compiler/sql/naming.ts"
+import { carrierSetting, settingCarrier, settingRead } from "#compiler/sql/carriers.ts"
+import type { CarrierName, NameMap } from "#compiler/sql/naming.ts"
 import {
 	printObjectName,
 	printStatement,
@@ -154,6 +169,8 @@ export interface LoadRelation {
 	readonly relation: string
 	readonly table: ObjectName
 	readonly key: NonEmptyReadonlyArray<LoadKeyColumn>
+	/** Its primary key's columns as a map of a statement keys them (load/visible.ts canonicalKey), in key order. */
+	readonly keyed: NonEmptyReadonlyArray<KeyColumn>
 	readonly admits: (
 		column: (name: string) => Expr,
 		twins: ReadonlyMap<string, Twin>,
@@ -161,6 +178,11 @@ export interface LoadRelation {
 	) => ReadonlyArray<LoadAdmission>
 	/** The names of the fields it states, which a stage column of its input is one of, or else a law's drawn column. */
 	readonly fields: ReadonlySet<string>
+	/**
+	 * The bytes of each of its columns' values whose declared type is of one width (`fixedValueBytes`), by the column's
+	 * name: what a map counts a column its insert computes rather than reads off a stage at (`keyReadsOf`).
+	 */
+	readonly widths: ReadonlyMap<string, number>
 	/**
 	 * Whether the apply's cut separates any two documents stating one of its keys (`separated`: it is a member of a unit
 	 * no seal holds, whose keys the cut reads) or not (`shared`): a refusal of its key credited to the least document
@@ -567,7 +589,7 @@ const carrierFills = (statement: Dml, lineage: Lineage, carriers: Map<string, Tr
 		core: (level) => {
 			for (const t of level.targets) {
 				const fill = carrierFill(t.expr)
-				if (fill !== undefined) {
+				if (fill?.kind === "column") {
 					carriers.set(fill.setting, lineage.expr(fill.value, level, top))
 				}
 			}
@@ -576,26 +598,127 @@ const carrierFills = (statement: Dml, lineage: Lineage, carriers: Map<string, Tr
 	}).dml(statement)
 }
 
-/** The setting and the aggregated value of a carrier's fill (carrierFills), none for any other expression. */
-const carrierFill = (e: Expr): { readonly setting: string; readonly value: Expr } | undefined => {
+/**
+ * What a target of a carrier's fill sets (write/carriers/carriers.ts carrierStash, emptyStash): a column's setting, to
+ * the array of `value` over its core's rows (`column`); a carrier of no column's count, to its core's count of rows
+ * (`count`); or a setting, to its text over no row (`empty`).
+ */
+type CarrierFill =
+	| { readonly kind: "column"; readonly setting: string; readonly value: Expr }
+	| { readonly kind: "count"; readonly setting: string }
+	| { readonly kind: "empty"; readonly setting: string }
+
+/** The carrier's fill a target's expression `e` is (CarrierFill), none for any other expression. */
+const carrierFill = (e: Expr): CarrierFill | undefined => {
 	if (e.kind !== "call" || e.fn.kind !== "builtin" || e.fn.name !== "set_config") {
 		return undefined
 	}
-	const [name, aggregated] = e.args
-	if (name?.kind !== "literal" || name.value.kind !== "text" || aggregated === undefined) {
+	const [name, set] = e.args
+	if (name?.kind !== "literal" || name.value.kind !== "text" || set === undefined) {
 		return undefined
 	}
-	let value: Expr | undefined
+	const setting = name.value.value
+	if (set.kind === "literal") {
+		return { kind: "empty", setting }
+	}
+	const calls: Array<Extract<Expr, { readonly kind: "call" }>> = []
 	new Transform({
 		...identityHooks,
 		expr: (x) => {
-			if (value === undefined && x.kind === "call" && x.fn.kind === "arrayAgg") {
-				value = x.args[0]
+			if (x.kind === "call") {
+				calls.push(x)
 			}
 			return x
 		}
-	}).expr(aggregated)
-	return value === undefined ? undefined : { setting: name.value.value, value }
+	}).expr(set)
+	const value = calls.find((x) => x.fn.kind === "arrayAgg")?.args[0]
+	if (value !== undefined) {
+		return { kind: "column", setting, value }
+	}
+	return calls.some((x) => x.star)
+		? { kind: "count", setting }
+		: defect(`a carrier's fill of ${setting} sets neither an array of its rows nor their count`)
+}
+
+/**
+ * `statement` with every carrier's fill (CarrierFill) turned into the insert of its rows into the carrier's table
+ * (sql/ast.ts CarrierTable, by its carrier, `tables`): each core of fills, the one row a carrier's stash aggregates its
+ * source into (write/carriers/carriers.ts carrierStash, its riding form ridingStash among them), becomes, for each
+ * carrier it fills, a data-modifying CTE of the statement's own WITH, after every CTE it states, `INSERT INTO
+ * pg_temp.<table> (<columns>) SELECT <each column's value, at the table's type> FROM <the core's source>`, of no column
+ * for a carrier of none, a row per row of its source, as many as its count counted, and none for an emptied fill, whose
+ * table its transaction finds empty already (ON COMMIT DELETE ROWS); and the core itself the same targets, each `true`,
+ * over no row, so no select of the statement calls set_config and its stratum is its writes alone (`stratumOf`). A core
+ * of fills and other targets, a fill of a carrier no table holds, or a fill missing a column of its carrier's, is an
+ * internal compiler error.
+ */
+const carriersInserted = (statement: Dml, tables: ReadonlyMap<CarrierName, CarrierTable>): Dml => {
+	const inserts: Array<Cte> = []
+	const filled = new Transform({
+		...identityHooks,
+		core: (level) => {
+			const fills = level.targets.map((t) => carrierFill(t.expr))
+			if (fills.every((f) => f === undefined)) {
+				return level
+			}
+			const each = fills.map((f) => f ?? defect("a core of a carrier's fill sets carriers alone"))
+			const byCarrier = new Map<CarrierName, Array<CarrierFill>>()
+			for (const fill of each) {
+				const carrier = defined(
+					settingCarrier(fill.setting),
+					`the carrier of setting ${fill.setting}`
+				)
+				byCarrier.getOrInsertComputed(carrier, () => []).push(fill)
+			}
+			for (const [carrier, own] of byCarrier) {
+				if (own.every((f) => f.kind === "empty")) {
+					continue
+				}
+				const table = defined(
+					tables.get(carrier),
+					`the table of carrier ${carrier}, which a load fills`
+				)
+				const values = table.columns.map((c) => {
+					const setting = carrierSetting(carrier, c.name)
+					const fill = own.find((f) => f.setting === setting)
+					const value =
+						fill?.kind === "column"
+							? fill.value
+							: defect(`carrier ${carrier}'s fill sets its column ${c.name} to its rows`)
+					const travelled = value.kind === "cast" ? value.expr : value
+					return target(cast(travelled, stageTypeRef(c.kind.type)))
+				})
+				if (
+					!isNonEmpty(table.columns) &&
+					!own.some((f) => f.kind === "count" && f.setting === carrierSetting(carrier, undefined))
+				) {
+					defect(`carrier ${carrier} of no column is filled with its count of rows`)
+				}
+				inserts.push(
+					cte(`load_carrier${String(inserts.length + 1)}`, {
+						kind: "insert",
+						with: { kind: "none" },
+						table: { schema: "pg_temp", name: table.name },
+						alias: { kind: "table" },
+						onConflict: { kind: "none" },
+						returning: [],
+						columns: table.columns.map((c) => c.name),
+						source: { kind: "query", query: provedSelect("keyed", values, level.from, level.where) }
+					})
+				)
+			}
+			return provedCore(
+				"oneRow",
+				level.targets.map((t) => ({ ...t, expr: lit.bool(true) })),
+				[],
+				[lit.bool(false)]
+			)
+		}
+	}).dml(statement)
+	const [first, ...rest] = [...ctesOfWith(filled.with), ...inserts]
+	return first === undefined || !isNonEmpty(inserts)
+		? filled
+		: { ...filled, with: withOf([first, ...rest]) }
 }
 
 /** A query of one core, its rows as they come (OperandSelect). */
@@ -630,19 +753,6 @@ const documentsOf = (stages: ReadonlyArray<string>, at: string): OperandSelect =
 			? first
 			: { kind: "setOp", op: "UNION ALL", rows: "operand", arms: [first, second, ...rest] }
 	)
-}
-
-/**
- * The name of the setting a carrier's array reads (sql/carriers.ts carrierReading): `current_setting('<name>')` cast to
- * its array type; none for any other array.
- */
-const settingRead = (array: Expr): string | undefined => {
-	const read = array.kind === "cast" ? array.expr : array
-	if (read.kind !== "call" || read.fn.kind !== "builtin" || read.fn.name !== "current_setting") {
-		return undefined
-	}
-	const [name] = read.args
-	return name?.kind === "literal" && name.value.kind === "text" ? name.value.value : undefined
 }
 
 /**
@@ -683,7 +793,35 @@ const admitted = (
 	const admissions = r.admits(column, twins, statement)
 	/** The insert's source rows, stated once (a CTE of the insert's query), read by its admission and its founded keys. */
 	const source = `${at}_load_source`
-	const read: FromSource = cteRefAs(source, alias)
+	const least = leastOf(r, lineage, at)
+	/** The key value a row of the insert holds in its relation's key column `name`, read under `of`. */
+	const keyOf = (of: string) => (name: string): Expr =>
+		col(
+			of,
+			defined(outputs[insert.columns.indexOf(name)], `key column ${name} the insert into ${r.relation} writes`)
+		)
+	const within = `${at}_load_within`
+	/**
+	 * The insert's source rows, each beside its key's least row (`leastOf`, the map's value at its key, under
+	 * `leastColumn`), read under `alias`: one lookup a row of the map the statement builds once, a row whose key the map
+	 * lacks none of the source's (every key a row writes is staged), kept under inKeySet so no value read is absent.
+	 */
+	const read: FromSource = {
+		kind: "derived",
+		alias,
+		lateral: false,
+		query: select(
+			provedCore(
+				"keyed",
+				[
+					...outputs.map((name) => target(col(within, name))),
+					targetAs(valueAt(least, keyOf(within)), leastColumn)
+				],
+				[cteRefAs(source, within)],
+				[inKeySet(least, keyOf(within))]
+			)
+		)
+	}
 	const rows = (q: Select): Insert => ({
 		...insert,
 		source: {
@@ -702,7 +840,7 @@ const admitted = (
 	 * reads from its stage, whose credit entry over the whole key ingest counts in its document's mapBytes (load/ingest.ts),
 	 * so the apply's cut bounds the set within creditMapMostBytes too.
 	 */
-	const admits: ReadonlyArray<Expr> = [
+	const admits: Array<Expr> = [
 		...admissions.flatMap((a) => (a.kind === "holds" ? [a.expr] : [])),
 		...admissions.flatMap((a) => {
 			if (a.kind !== "unfounded") {
@@ -721,7 +859,22 @@ const admitted = (
 			return [not(inKeySet(set, (c) => column(defined(byUnit.get(c), "a unit key column of the founded set"))))]
 		})
 	]
-	const joined = leastJoin(read, lineage, column, at)
+	/** The least row's document and ordinal, and whether the row is that row, its every traced column equal. */
+	const leastAt = (i: number): Expr => binary("->", col(alias, leastColumn), lit.int(i, types.integer))
+	const joined = {
+		from: read,
+		document: cast(binary("->>", col(alias, leastColumn), lit.int(0, types.integer)), types.integer),
+		ordinal: cast(binary("->>", col(alias, leastColumn), lit.int(1, types.integer)), types.integer)
+	}
+	admits.push(
+		eq(
+			leastAt(2),
+			call(
+				"jsonb_build_array",
+				[...lineage.key, ...lineage.columns].map((l) => column(l.column))
+			)
+		)
+	)
 	const [firstUnique, ...otherUniques] = r.uniques
 	if (firstUnique === undefined) {
 		return rows(
@@ -824,51 +977,61 @@ export const withStep = (from: FromItem, step: JoinStep): FromItem =>
 		? { ...from, steps: appendNonEmpty(from.steps, step) }
 		: { kind: "joins", first: from, steps: [step] }
 
+/** The column of a source row the least row of its key stands in, a jsonb array (`leastOf`). */
+const leastColumn = "load_least"
+
 /**
- * The insert's rows `read` kept where each is, at its key, the row of the least document its stage states it at
- * (`lineage`, RowLineage): its stage's rows, one a key (DISTINCT ON the key's values, by load_document then ordinal),
- * joined on every column the lineage traces (`column`, an insert's column by name). A member slot's or a stratum's
- * filled rows at one key, two documents' of a sealed unit no cut separates, are so inserted as the serial path founds
- * them, the least document's, and the others never land, which the stands check (load/checks.ts) refuses each its own
- * document for; ON CONFLICT DO NOTHING alone would keep whichever row the plan meets first.
+ * The least rows of the stage `lineage` reads, one a key, the least document's (DISTINCT ON the key's values, by
+ * load_document then ordinal), as a map the insert into `r` builds once (load/visible.ts keyValues, an InitPlan): each
+ * key's text to `[document, ordinal, [traced…]]`, its every column the lineage traces as the row states it. A member
+ * slot's or a stratum's filled rows at one key, two documents' of a sealed unit no cut separates, are so inserted as the
+ * serial path founds them, the least document's, a row kept only where its traced columns equal its key's least row's
+ * (`admitted`), and the others never land, which the stands check (load/checks.ts) refuses each its own document for;
+ * ON CONFLICT DO NOTHING alone would keep whichever row the plan meets first. One lookup a row of a map built once, so
+ * no read of the stage stands beside the insert's rows, which a nested loop would reread once a row.
+ *
+ * Its bytes: an entry is its key's text and `[d, o, [traced…]]`, which ingest counts for each row the stage holds
+ * (load/ingest.ts mapBytesOf over load/stage.ts keyReadsOf, each read's key and image), so the apply's cut bounds it
+ * within creditMapMostBytes as it does the credit maps.
  */
-const leastJoin = (
-	read: FromSource,
-	lineage: RowLineage,
-	column: (name: string) => Expr,
-	at: string
-): { readonly from: FromItem; readonly document: Expr; readonly ordinal: Expr } => {
+const leastOf = (r: LoadRelation, lineage: RowLineage, at: string): KeyValues => {
 	const stage = `${at}_load_staged`
-	const rows = `${at}_load_least`
-	const [first, ...others] = lineage.key
-	const traced = [first, ...others, ...lineage.columns] as const
 	const keyed = mapNonEmpty(lineage.key, (k) => onStage(k.value, stage))
-	const least: OperandSelect = {
-		...select(
-			distinctOnCore(
-				keyed,
-				appendNonEmpty(
-					appendNonEmpty(
-						mapNonEmpty(traced, (l, i) => targetAs(onStage(l.value, stage), `c${String(i)}`)),
-						targetAs(col(stage, stageDocument), "d")
-					),
-					targetAs(col(stage, stageOrdinal), "o")
-				),
-				[stageRead(lineage.stage.name, stage)],
-				[]
+	const traced = [...lineage.key, ...lineage.columns]
+	return keyValues(
+		r.relation,
+		mapNonEmpty(lineage.key, (k) =>
+			defined(
+				r.keyed.find((c) => c.column === k.column),
+				`the key column ${k.column} of ${r.relation}`
 			)
 		),
-		orderBy: [...keyed.map(asc), asc(col(stage, stageDocument)), asc(col(stage, stageOrdinal))]
-	}
-	return {
-		from: join(
-			read,
-			{ kind: "derived", query: least, alias: rows, lateral: false },
-			and(mapNonEmpty(traced, (l, i) => eq(column(l.column), col(rows, `c${String(i)}`))))
-		),
-		document: col(rows, "d"),
-		ordinal: col(rows, "o")
-	}
+		() => ({
+			...select(
+				distinctOnCore(
+					keyed,
+					appendNonEmpty(
+						mapNonEmpty(keyed, (k, i) => targetAs(k, `k${String(i)}`)),
+						targetAs(
+							call("jsonb_build_array", [
+								col(stage, stageDocument),
+								col(stage, stageOrdinal),
+								call(
+									"jsonb_build_array",
+									traced.map((l) => onStage(l.value, stage))
+								)
+							]),
+							"v"
+						)
+					),
+					[stageRead(lineage.stage.name, stage)],
+					[]
+				)
+			),
+			orderBy: [...keyed.map(asc), asc(col(stage, stageDocument)), asc(col(stage, stageOrdinal))]
+		}),
+		types.jsonb
+	)
 }
 
 /**
@@ -995,8 +1158,8 @@ const statedCtes = (statement: Dml): ReadonlyMap<string, CteBody> => {
 
 /**
  * The read of a load's input arrays `source` (sql/ast.ts ArraysSource `input`), aliased `alias`: the input's normal
- * form, the stage `copy` fills in read as a table, one row per fact, the first document's (the least `load_document`,
- * then `o`), every stage column compared, as the host's normalization compares whole facts, fenced apart (OFFSET 0) as
+ * form, the stage `copy` fills in read as a table, one row per fact, every stage column compared (the first document's,
+ * the least `load_document` then `o`, where the read delivers the ordinal; any, alike, where it does not), as the host's normalization compares whole facts, fenced apart (OFFSET 0) as
  * a call's staged read is (sql/print.ts printStaged), each array delivered as that read delivers it (StagedRead), under
  * its name. A session's stage is a table of pg_temp the load reads as any table, so the AST holds no load's form of an
  * input: a statement installed is one of the AST a call's is.
@@ -1030,15 +1193,38 @@ const normalRead = (
 			? []
 			: [targetAs(col(scan, stageOrdinal), source.arrays.ordinal)])
 	] as const
+	/**
+	 * Where the read delivers no ordinal, the first document's row of a fact prints as any other's, so the fact's rows
+	 * are its distinct stage columns, order-free (a hash or a sort, the planner's choice), each delivered from them;
+	 * where it delivers the ordinal, the first document's (DISTINCT ON the fact, by document then ordinal).
+	 */
+	const facts: FromSource =
+		source.arrays.ordinal === undefined
+			? {
+					kind: "derived",
+					alias: scan,
+					lateral: false,
+					query: select(
+						distinctCore(
+							mapNonEmpty(copy.columns, (_, i) => targetAs(col(scan, stageColumn(i)), stageColumn(i))),
+							[stageRead(source.stage, scan)],
+							[]
+						)
+					)
+				}
+			: stageRead(source.stage, scan)
 	return {
 		kind: "derived",
 		alias,
 		lateral: false,
-		query: {
-			...select(distinctOnCore(fact, targets, [stageRead(source.stage, scan)], [])),
-			orderBy: [...fact.map(asc), asc(col(scan, stageDocument)), asc(col(scan, stageOrdinal))],
-			fence: "apart"
-		}
+		query:
+			source.arrays.ordinal === undefined
+				? { ...select(provedCore("keyed", targets, [facts], [])), fence: "apart" }
+				: {
+						...select(distinctOnCore(fact, targets, [facts], [])),
+						orderBy: [...fact.map(asc), asc(col(scan, stageDocument)), asc(col(scan, stageOrdinal))],
+						fence: "apart"
+					}
 	}
 }
 
@@ -1829,22 +2015,6 @@ export const loadStatement = (
 	return { statement: transformed, inserts, refusals: records > 0 ? "recorded" : "none" }
 }
 
-/** A stage column's type as a lineage and a check read it (load/types.ts StageColumn): its builtin, or the vector. */
-const stageColumnType = (kind: StageKind): TypeRef => {
-	switch (kind.type.kind) {
-		case "catalog":
-			return kind.type.type
-		case "vector":
-			return {
-				kind: "named",
-				schema: kind.type.schema,
-				name: "vector",
-				typmod: [kind.type.dims],
-				array: false
-			}
-	}
-}
-
 /**
  * The load's stage of the input `staged` (LoadStage): its COPY admitting every row, its checks the guards', each column
  * a field of its input (StageField `field`: a relation parameter's or a member slot's own, the slot of a relation or of
@@ -1862,7 +2032,7 @@ export const loadStageOf = (
 		table: { schema: "pg_temp", name: staged.copy.stage },
 		columns: mapNonEmpty(staged.copy.columns, (kind, i) => ({
 			name: stageColumn(i),
-			type: stageColumnType(kind)
+			type: stageTypeRef(kind.type)
 		})),
 		of,
 		fields: mapNonEmpty(staged.fields, ({ field, read }) => ({
@@ -1879,29 +2049,28 @@ export const loadStageOf = (
 
 /**
  * A stratum of a load as its flight sends it, whose rows a load never reads (its refusals are recorded and read by its
- * checks, LoadStatement `refusals`): `writes`, the CTEs its writes run in, every data-modifying one and each CTE one of
- * them reads, and nothing else, so no outcome or read-back rider stands in it, sent as WITH those SELECT of no rows
- * (`stratumStatement`), a statement whose writes are its own top level its one CTE, `load_w`; or `effects`, a select
- * whose own top level calls a VOLATILE function (a carrier's fill, set_config, write/program/slot-carriers.ts), which
- * it is sent for, whole.
+ * checks, LoadStatement `refusals`): the CTEs its writes run in, every data-modifying one, a carrier's fill among them
+ * (`carriersInserted`), and each CTE one of them reads, and nothing else, so no outcome or read-back rider stands in it,
+ * sent as WITH those SELECT of no rows (`stratumStatement`), a statement whose writes are its own top level its one CTE,
+ * `load_w`.
  */
-export type StratumWrites =
-	| { readonly kind: "writes"; readonly with: WithClause; readonly names: NameMap }
-	| { readonly kind: "effects"; readonly statement: Select; readonly names: NameMap }
+export interface StratumWrites {
+	readonly with: WithClause
+	readonly names: NameMap
+}
 
-/** The statement a load sends for `stratum`: its writes' CTEs, then a select of no rows, no column and no FROM; or its
- * effects' select. */
-export const stratumStatement = (stratum: StratumWrites): Select =>
-	stratum.kind === "effects"
-		? stratum.statement
-		: { ...select(provedCore("oneRow", [], [], [lit.bool(false)])), with: stratum.with }
+/** The statement a load sends for `stratum`: its writes' CTEs, then a select of no rows, no column and no FROM. */
+export const stratumStatement = (stratum: StratumWrites): Select => ({
+	...select(provedCore("oneRow", [], [], [lit.bool(false)])),
+	with: stratum.with
+})
 
 /**
- * The stratum of the load-form statement `ast` (StratumWrites): a select whose own top level calls a VOLATILE function,
- * its effects, whole; else its writes as CTEs, a top-level write the last of them, and the CTEs they read, through the
- * CTEs those read. Every other part of it, an outcome's select and its arms and the CTEs only they read, is dropped,
- * none of them calling a VOLATILE function, the refusal function among them, whose effect a load never drops (an
- * internal compiler error names one that would).
+ * The stratum of the load-form statement `ast` (StratumWrites): its writes as CTEs, a top-level write the last of them,
+ * and the CTEs they read, through the CTEs those read. Every other part of it, an outcome's select and its arms and
+ * the CTEs only they read, is dropped, none of them calling a VOLATILE function, the refusal function among them, whose
+ * effect a load never drops (an internal compiler error names one that would): every carrier's fill is a write of its
+ * table already (`carriersInserted`).
  */
 const stratumOf = (ast: Dml, names: NameMap): StratumWrites => {
 	const volatileIn = (visit: (t: Transform) => void): ReadonlyArray<Expr> => {
@@ -1918,9 +2087,6 @@ const stratumOf = (ast: Dml, names: NameMap): StratumWrites => {
 			})
 		)
 		return found
-	}
-	if (ast.kind === "select" && volatileIn((t) => t.dml({ ...ast, with: { kind: "none" } })).length > 0) {
-		return { kind: "effects", statement: ast, names }
 	}
 	const written: ReadonlyArray<Cte> =
 		ast.kind === "select"
@@ -1955,25 +2121,27 @@ const stratumOf = (ast: Dml, names: NameMap): StratumWrites => {
 			keep(c.name)
 		}
 	}
-	const [lost] = ctes.flatMap((c) =>
-		!kept.has(c.name) && c.query.kind === "select"
-			? volatileIn((t) => {
-					if (c.query.kind === "select") {
-						t.select(c.query)
-					}
-				})
-			: []
-	)
+	const [lost] = [
+		...(ast.kind === "select" ? volatileIn((t) => t.dml({ ...ast, with: { kind: "none" } })) : []),
+		...ctes.flatMap((c) =>
+			!kept.has(c.name) && c.query.kind === "select"
+				? volatileIn((t) => {
+						if (c.query.kind === "select") {
+							t.select(c.query)
+						}
+					})
+				: []
+		)
+	]
 	if (lost !== undefined) {
 		return defect(
-			`a load's stratum drops a CTE no write reads that calls a VOLATILE function, whose effect it would lose: ${exprText(lost)}`
+			`a load's stratum drops a select no write reads that calls a VOLATILE function, whose effect it would lose: ${exprText(lost)}`
 		)
 	}
 	const [first, ...rest] = ctes.filter((c) => kept.has(c.name))
 	return first === undefined
-		? defect(`a load's stratum neither writes nor has an effect: ${printStatement(ast)}`)
+		? defect(`a load's stratum writes nothing: ${printStatement(ast)}`)
 		: {
-				kind: "writes",
 				with: { kind: "ctes", recursive: ast.with.kind === "ctes" && ast.with.recursive, ctes: [first, ...rest] },
 				names
 			}
@@ -1981,10 +2149,10 @@ const stratumOf = (ast: Dml, names: NameMap): StratumWrites => {
 
 /**
  * How each insert whose key reads the stage `stage` reads it (load/ingest.ts KeyRead), the inserts of the load
- * (`inserts`, each with its RowLineage) over the relations it inserts into (`relations`, by their tables): each column of the insert's
- * key, the stage column its value is, through casts, or, a value no stage column is, its fixed bytes: a digest's 32 (a
- * sha256 call over the row), or its type's typlen (schema/representability.ts typlens). A key column of neither is an
- * internal compiler error naming it, since no credit map's bound could count it.
+ * (`inserts`, each with its RowLineage) over the relations it inserts into (`relations`, by their tables): each column of
+ * the insert's key and image, the stage column its value is, through casts, or, a value no stage column is, the width
+ * its declared type fixes (LoadRelation `widths`): a SHA-256 digest's 32 bytes, a fixed-width builtin's typlen. A column
+ * of neither is an internal compiler error naming it, since no map's bound could count it.
  */
 export const keyReadsOf = (
 	stage: LoadStage,
@@ -1999,34 +2167,79 @@ export const keyReadsOf = (
 			return []
 		}
 		const relation = defined(byName.get(insert.relation), `the relation ${insert.relation} a load inserts into`)
+		/** How a map reads the traced column `name`, its value `expr`: its stage column, or its declared width. */
+		const readOf = (name: string, expr: Expr): ColumnRead => {
+			const value = peeled(expr)
+			const column = value.kind === "column" && value.table === lineageAlias ? columns.get(value.column) : undefined
+			if (column !== undefined) {
+				return { kind: "column", column }
+			}
+			const bytes = relation.widths.get(name)
+			return bytes !== undefined
+				? { kind: "fixed", bytes }
+				: defect(
+						`the column ${name} of ${insert.relation}, which a load inserts from stage ${stage.table.name}, is neither a stage column nor of a type of one width, so no map's bound counts it`
+					)
+		}
 		return [
-			mapNonEmpty(insert.lineage.key, (k): KeyRead[number] => {
-				const value = peeled(k.value)
-				const column =
-					value.kind === "column" && value.table === lineageAlias ? columns.get(value.column) : undefined
-				if (column !== undefined) {
-					return { kind: "column", column }
-				}
-				if (value.kind === "call" && value.fn.kind === "builtin" && value.fn.name === "sha256") {
-					return { kind: "fixed", bytes: sha256Octets }
-				}
-				const type = defined(
-					relation.key.find((c) => c.column === k.column),
-					`the key column ${k.column} of ${insert.relation}`
-				).kind.type
-				const bytes = fixedSizes.get(type.kind === "catalog" ? type.type.name : "vector")
-				return bytes !== undefined
-					? { kind: "fixed", bytes }
-					: defect(
-							`the key column ${k.column} of ${insert.relation}, which a load inserts from stage ${stage.table.name}, is neither a stage column, a digest nor of a fixed size, so no credit map's bound counts it`
-						)
-			})
+			{
+				key: mapNonEmpty(insert.lineage.key, (k) => readOf(k.column, k.value)),
+				image: extendNonEmpty(
+					mapNonEmpty(insert.lineage.key, (k) => readOf(k.column, k.value)),
+					insert.lineage.columns.map((c) => readOf(c.column, c.value))
+				)
+			}
 		]
 	})
 }
 
-/** The typlen of each fixed-size builtin type (schema/representability.ts typlens), by its name. */
-const fixedSizes: ReadonlyMap<string, number> = new Map(Object.entries(typlens))
+/**
+ * The bytes every value of `t` takes, by its base carrier, where all take one count: a fixed-width builtin's typlen
+ * (schema/representability.ts typlens), a closed id's code a smallint's, an exact integer within bigint a bigint's, and
+ * a SHA-256 digest its sha256Octets, the one length its domain admits; none for a type whose values vary in length.
+ */
+const fixedValueBytes = (t: ScalarType): number | undefined => {
+	const b = baseOf(t)
+	switch (b.carrier) {
+		case "int2":
+		case "code":
+			return typlens.int2
+		case "int4":
+			return typlens.int4
+		case "int8":
+			return typlens.int8
+		case "float4":
+			return typlens.float4
+		case "float8":
+			return typlens.float8
+		case "money":
+			return typlens.money
+		case "bool":
+			return typlens.bool
+		case "uuid":
+			return typlens.uuid
+		case "date":
+			return typlens.date
+		case "sha256":
+			return sha256Octets
+		case "exactInteger":
+			return int8Exact(b.digits) ? typlens.int8 : undefined
+		case "vector":
+		case "numeric":
+		case "exactMoney":
+		case "inet":
+		case "cidr":
+		case "text":
+		case "bytes":
+		case "bits":
+		case "range4":
+		case "range8":
+		case "rangeDate":
+		case "tsvector":
+		case "variant":
+			return undefined
+	}
+}
 
 /** A load's flight: its per-call statements in the load's form, each with the inserts it holds, and its stages. */
 export interface LoadFlight {
@@ -2040,13 +2253,15 @@ export interface LoadFlight {
 
 /**
  * The load's flight of a per-call flight `flight` and its stages `staged` (write/program/stages.ts stagedFlight): each
- * statement of its own in the load's form (`loadStatement`) as the stratum it sends (`stratumOf`), a read-back dropped
- * (a load answers no read), and each input's load stage.
+ * statement of its own in the load's form (`loadStatement`), each carrier's fill the insert of its rows into its table
+ * of `carrierTables` (`carriersInserted`), as the stratum it sends (`stratumOf`), a read-back dropped (a load answers no
+ * read), and each input's load stage.
  */
 export const loadFlight = (
 	flight: ReadonlyArray<PlacedStatement>,
 	staged: ReadonlyArray<StagedInput>,
-	relations: ReadonlyMap<string, LoadRelation>
+	relations: ReadonlyMap<string, LoadRelation>,
+	carrierTables: ReadonlyMap<CarrierName, CarrierTable>
 ): LoadFlight => {
 	const copies = new Map(staged.map((s) => [s.copy.stage, s.copy] as const))
 	const inputs = new Map(staged.map((s) => [s.copy.stage, s.of.kind] as const))
@@ -2085,7 +2300,13 @@ export const loadFlight = (
 				return statement.kind === "select" ? statement : defect("a select stays a select")
 			}
 		})
-		return [{ stratum: stratumOf(placed.ast, placed.names), inserts, refusals }]
+		return [
+			{
+				stratum: stratumOf(carriersInserted(placed.ast, carrierTables), placed.names),
+				inserts,
+				refusals
+			}
+		]
 	})
 	const byName = new Map([...relations.values()].map((r) => [r.relation, r.fields] as const))
 	return {
@@ -2142,6 +2363,15 @@ export const loadRelationOf = (
 						]
 		),
 		fields: new Set(relation.fields.map((f) => f.name)),
+		widths: new Map(
+			relation.fields.flatMap((field) => {
+				const bytes = fixedValueBytes(field.type)
+				return bytes === undefined ? [] : [[field.column, bytes] as const]
+			})
+		),
+		keyed: mapNonEmpty(relation.primary.fields, (field) =>
+			canonicalKey(relation.name, field.column, baseOf(field.type).carrier)
+		),
 		key: mapNonEmpty(relation.primary.fields, (field): LoadKeyColumn => {
 			const held = sessionTypeRef(names, field.type)
 			if (held.kind !== "builtin" || held.array) {

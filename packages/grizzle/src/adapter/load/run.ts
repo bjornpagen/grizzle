@@ -449,12 +449,34 @@ const flightRows = (
 /** A refusal a guard or check answered (load/types.ts Refusal), with its document's ordinal. */
 type AnsweredRefusal = { readonly document: DocOrdinal } & LoadRefusal
 
-/** The document ordinal a check's first cell states. */
-const documentOf = (cell: string | undefined): DocOrdinal => {
+/** The document ordinal a statement's answer states in its first cell. */
+const documentOf = (row: OutputRows[number]): DocOrdinal => {
+	const cell = defined(row[0], "a load's answer's document cell")
 	const at = Number(cell)
 	return Number.isSafeInteger(at) && at >= 0
 		? docOrdinal(at)
-		: defect(`a load's check answered the document ${String(cell)}`)
+		: defect(`a load's statement answered the document ${cell}`)
+}
+
+/** What a flight's cut answered: no document, or the least it answered (`at`), which the apply ends before. */
+type FlightCut = { readonly kind: "none" } | { readonly kind: "cut"; readonly at: DocOrdinal }
+
+/** What a flight's guards or checks answered: no refusal, or every refusal of the least document refused. */
+type FlightRefused =
+	| { readonly kind: "none" }
+	| { readonly kind: "refused"; readonly least: Arr.NonEmptyReadonlyArray<AnsweredRefusal> }
+
+/** What a flight's seal answered: no seal, or the secret it answered. */
+type FlightSecret =
+	| { readonly kind: "none" }
+	| { readonly kind: "sealed"; readonly secret: SessionSecret }
+
+/** What one flight's read steps answered (runFlight). */
+interface FlightReads {
+	readonly cut: FlightCut
+	readonly refused: FlightRefused
+	readonly secret: FlightSecret
+	readonly measures: ReadonlyArray<ReadonlyArray<DerivedBytes>>
 }
 
 /** The refusals `rows` hold, each row its layout's cells in order (load/types.ts refusalColumns `answers`). */
@@ -470,7 +492,7 @@ const refusalsOf = (answers: Answers, rows: OutputRows): ReadonlyArray<AnsweredR
 		switch (answers) {
 			case "native":
 				return {
-					document: documentOf(row[0]),
+					document: documentOf(row),
 					kind: "native",
 					state: cell(1),
 					owner: cell(2),
@@ -479,7 +501,7 @@ const refusalsOf = (answers: Answers, rows: OutputRows): ReadonlyArray<AnsweredR
 				}
 			case "law":
 				return {
-					document: documentOf(row[0]),
+					document: documentOf(row),
 					kind: "law",
 					state: cell(1),
 					constraint: cell(2),
@@ -489,9 +511,7 @@ const refusalsOf = (answers: Answers, rows: OutputRows): ReadonlyArray<AnsweredR
 	})
 
 /** Every refusal of the least document `refusals` name, in the order they were answered. */
-const leastRefusals = (
-	refusals: ReadonlyArray<AnsweredRefusal>
-): Arr.NonEmptyReadonlyArray<AnsweredRefusal> | undefined => {
+const leastRefusals = (refusals: ReadonlyArray<AnsweredRefusal>): FlightRefused => {
 	let least: Array<AnsweredRefusal> = []
 	for (const r of refusals) {
 		const at = least[0]
@@ -501,7 +521,7 @@ const leastRefusals = (
 			least.push(r)
 		}
 	}
-	return Arr.isReadonlyArrayNonEmpty(least) ? least : undefined
+	return Arr.isReadonlyArrayNonEmpty(least) ? { kind: "refused", least } : { kind: "none" }
 }
 
 /** How each step of an apply of `load` is sent (load/apply.ts ApplyStep), over the batch's COPYs `copies`. */
@@ -669,7 +689,7 @@ const beginQuery = (tables: ReadonlyArray<SessionTable>): WireQuery => ({
 const measuredMaps = (rows: OutputRows): ReadonlyArray<ReadonlyArray<DerivedBytes>> => {
 	const sides = new Map<string, Array<DerivedBytes>>()
 	for (const row of rows) {
-		const [document, side, bytes] = row
+		const [, side, bytes] = row
 		if (row.length !== 3 || side === undefined || bytes === undefined) {
 			return defect(
 				`a load's measure answered a row of ${row.length} columns, not its document, side and bytes`
@@ -679,7 +699,7 @@ const measuredMaps = (rows: OutputRows): ReadonlyArray<ReadonlyArray<DerivedByte
 		sides
 			.getOrInsertComputed(side, () => [])
 			.push({
-				document: documentOf(document),
+				document: documentOf(row),
 				bytes: Number.isSafeInteger(counted)
 					? counted
 					: defect(`a load's measure answered ${bytes} bytes, no count`)
@@ -698,15 +718,7 @@ const runFlight = (
 	sent: ReadonlyArray<Sent>,
 	outcome: LoadOutcome,
 	ended: () => void
-): Effect.Effect<
-	{
-		readonly cut: DocOrdinal | undefined
-		readonly refused: Arr.NonEmptyReadonlyArray<AnsweredRefusal> | undefined
-		readonly secret: SessionSecret | undefined
-		readonly measures: ReadonlyArray<ReadonlyArray<DerivedBytes>>
-	},
-	LoadFailed | LoadStale | LoadLost | LoadDefect
-> =>
+): Effect.Effect<FlightReads, LoadFailed | LoadStale | LoadLost | LoadDefect> =>
 	Effect.flatMap(
 		flight(
 			session,
@@ -727,8 +739,8 @@ const runFlight = (
 					if (Arr.some(sent, (q) => q.step === "commit")) {
 						ended()
 					}
-					let cutAt: DocOrdinal | undefined
-					let secret: SessionSecret | undefined
+					let cut: FlightCut = { kind: "none" }
+					let secret: FlightSecret = { kind: "none" }
 					const refusals: Array<AnsweredRefusal> = []
 					const measures: Array<ReadonlyArray<DerivedBytes>> = []
 					for (const [index, s] of sent.entries()) {
@@ -741,7 +753,7 @@ const runFlight = (
 							const text = row?.[0]
 							secret =
 								row?.length === 1 && more.length === 0 && text !== undefined && text !== ""
-									? sessionSecret(text)
+									? { kind: "sealed", secret: sessionSecret(text) }
 									: defect(`a load's seal answered ${answer.length} rows, not its secret`)
 							continue
 						}
@@ -756,8 +768,8 @@ const runFlight = (
 								if (row.length !== 1) {
 									return defect(`a load's cut answered ${row.length} columns, not one`)
 								}
-								const at = documentOf(row[0])
-								cutAt = cutAt === undefined || at < cutAt ? at : cutAt
+								const at = documentOf(row)
+								cut = cut.kind === "none" || at < cut.at ? { kind: "cut", at } : cut
 							}
 						} else {
 							for (const refusal of refusalsOf(s.read.answers, answer)) {
@@ -765,7 +777,7 @@ const runFlight = (
 							}
 						}
 					}
-					return { cut: cutAt, refused: leastRefusals(refusals), secret, measures }
+					return { cut, refused: leastRefusals(refusals), secret, measures } satisfies FlightReads
 				})
 			)
 	)
@@ -830,9 +842,18 @@ const applyBatch = (
 		const started = yield* Clock.currentTimeNanos
 		const opened = yield* runFlight(session, Arr.flatMap(opening(form), send), applied, ended)
 		const openedAt = yield* Clock.currentTimeNanos
-		if (opened.cut !== undefined && opened.cut <= first) {
+		if (opened.cut.kind === "cut" && opened.cut.at <= first) {
 			return defect(
-				`a load's cut answered the apply's first document ${opened.cut}, which no earlier document precedes`
+				`a load's cut answered the apply's first document ${opened.cut.at}, which no earlier document precedes`
+			)
+		}
+		if (
+			opened.refused.kind === "refused" &&
+			opened.cut.kind === "cut" &&
+			within(opened.refused.least[0].document, "guard") >= opened.cut.at
+		) {
+			return defect(
+				`a load's guard answered ${opened.refused.least[0].document}, at or past its cut ${opened.cut.at}, whose rows the cut deleted`
 			)
 		}
 		/**
@@ -840,25 +861,11 @@ const applyBatch = (
 		 * `cut`), before any guard reads them: a guard's refusal names a document before it, which the writes are cut
 		 * before; else the writes run over what the stages hold, the cut's documents gone already.
 		 */
-		const guard = opened.refused?.[0]
-		if (
-			guard !== undefined &&
-			opened.cut !== undefined &&
-			within(guard.document, "guard") >= opened.cut
-		) {
-			return defect(
-				`a load's guard answered ${guard.document}, at or past its cut ${opened.cut}, whose rows the cut deleted`
-			)
-		}
 		const guarded =
-			opened.refused !== undefined && guard !== undefined
-				? {
-						kind: "refused" as const,
-						at: within(guard.document, "guard"),
-						refusals: opened.refused
-					}
-				: opened.cut !== undefined
-					? { kind: "ended" as const, at: within(opened.cut, "cut") }
+			opened.refused.kind === "refused"
+				? { kind: "refused" as const, at: within(opened.refused.least[0].document, "guard") }
+				: opened.cut.kind === "cut"
+					? { kind: "ended" as const, at: within(opened.cut.at, "cut") }
 					: { kind: "all" as const }
 		const wrote = yield* runFlight(
 			session,
@@ -874,15 +881,20 @@ const applyBatch = (
 		)
 		const wroteAt = yield* Clock.currentTimeNanos
 		const checked = wrote.refused
-		if (checked !== undefined) {
-			within(checked[0].document, "check")
+		if (checked.kind === "refused") {
+			within(checked.least[0].document, "check")
 		}
 		const closingSteps = Arr.flatMap(
 			closing<ServedLoadStage, ServedCheck, Statements, ServedLoadRefill, ServedCheck>(),
 			send
 		)
 		/** The least document a set check refused (a check of the writes, else a guard), whose own call decides its refusal. */
-		const called = checked?.[0].document ?? (guarded.kind === "refused" ? guarded.at : undefined)
+		const called =
+			checked.kind === "refused"
+				? checked.least[0].document
+				: guarded.kind === "refused"
+					? guarded.at
+					: undefined
 		/**
 		 * The refills' measures decided (core/wire.ts derivedFit), each against the least document a check refused: a map
 		 * past jsonb's bound at a document before it cuts the apply again, rolled back whole, its next apply its documents
@@ -966,7 +978,7 @@ const applyBatch = (
 		 * and the writes before it ran already, refusedClosing), each step up to its `call`, which calledRefusal sends as a
 		 * transaction of its own. */
 		const stored =
-			checked === undefined
+			checked.kind === "none"
 				? refusedClosing<ServedLoadStage, ServedCheck, Statements, ServedLoadRefill, ServedCheck>(
 						refused
 					)
@@ -1052,10 +1064,11 @@ const calledRefusal = (
 				`a load's document ${document}, which its binding admitted, refused as a call's input`
 			)
 		}
-		const inputs = yield* encodedInputs(
-			entry,
-			{ params: read.success, bound: form.bound, members: members.success }
-		).pipe(
+		const inputs = yield* encodedInputs(entry, {
+			params: read.success,
+			bound: form.bound,
+			members: members.success
+		}).pipe(
 			Effect.catch((failure) =>
 				Effect.die(
 					`a load's document ${document}, which its binding admitted, refused as a call's: ${failure.message}`
@@ -1080,7 +1093,10 @@ const calledRefusal = (
 			applied,
 			transaction.ended
 		)
-		const secret = defined(opened.secret, "the seal's secret, which its flight reads")
+		const secret =
+			opened.secret.kind === "sealed"
+				? opened.secret.secret
+				: defect("a load's call answered no seal's secret, which its flight reads")
 		const frame = writeFrame(
 			prologueOf(
 				call.prologue,

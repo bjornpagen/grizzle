@@ -14,13 +14,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { ownerApplySetting } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { deltaAdded, deriveSourceOf, setRefills, stagedAdded } from "#compiler/load/derive.ts"
-import type { SetRefill } from "#compiler/load/types.ts"
-import { Logic } from "#compiler/public/compute.ts"
-import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
-import { check, derived, relation, schema, unit } from "#compiler/public/schema.ts"
-import { binary, lit, objectName, types } from "#compiler/sql/build.ts"
+import { deltaAdded, deriveSourceOf, stagedAdded } from "#compiler/load/derive.ts"
 import { addedCommands, costChosen, emitText } from "#compiler/sql/emit.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
@@ -30,126 +24,23 @@ import {
 	openedOver
 } from "#test/pg/derived/oracle/harness.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
-import type { InstallCompile } from "#test/support/oracle/install/real.ts"
+import {
+	Answer,
+	deriveCompile,
+	deriveSchema,
+	highestLast,
+	type Inserted,
+	insertedNames,
+	Pull,
+	PullTest,
+	refillsOf,
+	Session
+} from "#test/support/load/derive-box.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import type { SqlError } from "#test/support/pg.ts"
-import { readerLogin, servingInstallation } from "#test/support/serving.ts"
 import type { ExpectationFailed, TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import { expectSqlstate } from "#test/support/substrate/expect.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
-
-/** A learner's sessions, closed, in the learner's unit. */
-const Session = relation("Session", { child: int4, s: int4 }, ["child", "s"])
-
-/** A learner's answers in a session, closed, in the learner's unit. */
-const Answer = relation("Answer", { child: int4, s: int4, n: int4 }, ["child", "s", "n"])
-
-/** A store's pull of a source, closed, the root of the pull's unit. */
-const Pull = relation("Pull", { store: int4, source: int4 }, ["store", "source"])
-
-/** A pull's tests, each of a kind, closed, in the pull's unit. */
-const PullTest = relation("PullTest", { store: int4, source: int4, test: int4, kind: int4 }, [
-	"store",
-	"source",
-	"kind",
-	"test"
-])
-
-const Base = schema(
-	"LoadDerive",
-	[Session, Answer, Pull, PullTest],
-	[unit("Learner", { child: int4 }), unit("PullUnit", { store: int4, source: int4 })]
-)
-
-/** Each session's last answer: a unit form at (child, s), the Latest head a later answer moves. */
-const SessionLast = derived(
-	"SessionLast",
-	query(Base).rule((r) => {
-		const { child, s, n } = v(Answer, "a")
-		return r.match(Answer, { child, s, n }).find({ child, s, last: r.max(n) })
-	})
-)
-
-/** The learners who answered: a checked delta form. */
-const Answered = derived(
-	"Answered",
-	query(Base).rule((r) => {
-		const { child } = v(Answer, "a")
-		return r.match(Answer, { child }).find({ child })
-	})
-)
-
-/** Each session no answer is of: a checked delta form whose facts an answer withdraws. */
-const Unanswered = derived(
-	"Unanswered",
-	query(Base).rule((r) => {
-		const { child, s } = v(Session, "q")
-		return r.match(Session, { child, s }).where(r.not(Answer, { child, s })).find({ child, s })
-	})
-)
-
-/** Each learner's answers counted: a counted form. */
-const Tally = derived(
-	"Tally",
-	query(Base).rule((r) => {
-		const { child, s, n } = v(Answer, "a")
-		return r.match(Answer, { child, s, n }).find({ child, answers: r.count() })
-	})
-)
-
-/** Each session's answers counted: a counted form grouped narrower than its unit, the learner, as Shelf's Uses counts
- * each book's editions of each text. */
-const SessionTally = derived(
-	"SessionTally",
-	query(Base).rule((r) => {
-		const { child, s, n } = v(Answer, "a")
-		return r.match(Answer, { child, s, n }).find({ child, s, answers: r.count() })
-	})
-)
-
-/** Each pull's count of its tests, 0 at a pull of none: a counted form with a zero arm (qti-pie's TestTally). */
-const TestTally = derived(
-	"TestTally",
-	query(Base)
-		.rule((r) => {
-			const { store, source, test, kind } = v(PullTest, "t")
-			return r.match(PullTest, { store, source, test, kind }).find({ store, source, n: r.count() })
-		})
-		.rule((r) => {
-			const { store, source } = v(Pull, "p")
-			return r
-				.match(Pull, { store, source })
-				.where(r.not(PullTest, { store, source }))
-				.find({ store, source, n: 0n })
-		})
-)
-
-/** The highest last answer a session may hold: a CHECK of SessionLast's table, which a load's refill must refuse a
- * derived row against, never fire (load/derive.ts DeriveInput `admits`). */
-const highestLast = 3
-
-const Level1 = schema.extend(
-	[Base],
-	"LoadDerive_1",
-	[SessionLast, Answered, Unanswered, Tally, SessionTally, TestTally],
-	[check("SessionLast_low", SessionLast, (d) => Logic.le(d.last, highestLast))]
-)
-
-/** Each session's last answer of at least 2 as a fact of its whole heading, over SessionLast's table: a refill over a
- * refilled relation, whose old row a moved head withdraws. */
-const LastSeen = derived(
-	"LastSeen",
-	query(Level1).rule((r) => {
-		const { child, s, last } = v(SessionLast, "l")
-		return r
-			.match(SessionLast, { child, s, last })
-			.where(Logic.ge(last, 2))
-			.find({ child, s, last })
-	})
-)
-
-export const deriveSchema = schema.extend([Level1], "LoadDerive_2", [LastSeen], [])
-const Top = deriveSchema
 
 /** The stored relations a case compares, in the judge's upkeep order's levels. */
 const storedNames = [
@@ -162,10 +53,6 @@ const storedNames = [
 	"LastSeen"
 ] as const
 
-/** The relations a document inserts into. */
-const insertedNames = ["Session", "Answer", "Pull", "PullTest"] as const
-type Inserted = (typeof insertedNames)[number]
-
 /** Each inserted relation by its name, and the fields of its rows in the order a case states them. */
 const inserted = {
 	Session: { relation: Session, fields: ["child", "s"] },
@@ -176,57 +63,11 @@ const inserted = {
 	readonly [R in Inserted]: { readonly relation: unknown; readonly fields: ReadonlyArray<string> }
 }
 
-/** The added twin of an inserted relation, and the refill delta of a stored one, in the apply's session. */
-const twinTable = (relation: string) => objectName("pg_temp", `load_twin_${relation}`)
-
-/** The box's compile: the serving installation, a read of each stored relation, so a table holds each. */
-export const deriveCompile: InstallCompile = servingInstallation(
-	readerLogin(Top, [SessionLast, Answered, Unanswered, Tally, SessionTally, TestTally, LastSeen])
-)
-
-/** The refills of the box's installation over its inserted relations, each twin and delta a temporary table. */
-const refillsOf = (installed: Installed): ReadonlyArray<SetRefill> => {
-	const installation = installed.installation
-	const twins = new Map(
-		Arr.map(insertedNames, (name) => {
-			const relation = defined(installation.laws.theory.relations[name], `relation ${name}`)
-			if (relation.kind === "closed") {
-				return assert.fail(`${name}, an installed table`)
-			}
-			return [
-				name,
-				{
-					table: twinTable(name),
-					key: Arr.map(relation.primary.fields, (f) => ({
-						name: installation.names.column(name, f.name),
-						type: types.integer
-					}))
-				}
-			] as const
-		})
-	)
-	return setRefills(deriveSourceOf(installation), {
-		twins,
-		delta: twinTable,
-		staged: (relation) => objectName("pg_temp", `load_staged_${relation}`),
-		admits: (relation) => (column) =>
-			relation === "SessionLast"
-				? [
-						binary(
-							"<=",
-							column(installation.names.column("SessionLast", "last")),
-							lit.int(highestLast, types.integer)
-						)
-					]
-				: []
-	})
-}
-
 /** The box installed once per member: a case takes a clone of it. */
 export const deriveTemplate = derivedTemplate(
 	import.meta,
 	"load_derive",
-	Top,
+	deriveSchema,
 	"load-derive",
 	deriveCompile
 )
@@ -377,7 +218,7 @@ export const deriveRun = (
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const opened = yield* openedOver(installed)
-		const refills = refillsOf(installed)
+		const refills = refillsOf(installed.installation)
 		if (c.documents.length > 1) {
 			reached.note("two documents")
 		}
