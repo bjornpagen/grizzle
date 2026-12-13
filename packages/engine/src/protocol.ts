@@ -1,9 +1,17 @@
 /**
- * The engine's protocol texts (docs/engine.md "2. The request", "3. The answer"): canonical JSON, read and written, and the answer line
- * read: exactly one canonical JSON text of the answer format, checked by writing what was parsed back in its one form
- * and requiring the same text, then narrowed member by member to the closed Answer. Anything else is the engine's
- * fault, never the author's.
+ * The engine's protocol texts (docs/engine.md "2. The request", "3. The answer"): canonical JSON read through
+ * grizzle-text's strict reader and writer, and the answer line read: exactly one canonical JSON text of the answer
+ * format, checked by writing what was parsed back in its one form and requiring the same text, then narrowed member by
+ * member to the closed Answer. Anything else is the engine's fault, never the author's.
  */
+
+import {
+	canonicalJson,
+	compareCodePoints,
+	type Json,
+	readJson,
+	writeJson
+} from "@bjornpagen/grizzle-text/json"
 
 /** One schema module's generated pair. */
 export interface ModuleOutput {
@@ -57,14 +65,12 @@ const read = <A>(value: A): Read<A> => ({ kind: "read", value })
 
 const malformed = <A>(detail: string): Read<A> => ({ kind: "malformed", detail })
 
-/** The JSON text of a string, as JSON.stringify writes it: the one quoting of a text in the protocol and in messages. */
-export const jsonString = (text: string): string => JSON.stringify(text)
+/** The JSON text of a string: the one quoting of a text in the protocol and in messages. */
+export const jsonString = (text: string): string => writeJson(text)
 
 /** Code point order of two texts, which is the order of their UTF-8 bytes. */
 export const compareText = (a: string, b: string): -1 | 0 | 1 => {
-	const x = Buffer.from(a, "utf8")
-	const y = Buffer.from(b, "utf8")
-	const c = Buffer.compare(x, y)
+	const c = compareCodePoints(a, b)
 	return c < 0 ? -1 : c > 0 ? 1 : 0
 }
 
@@ -83,63 +89,79 @@ type JsonRecord = Readonly<Record<string, unknown>>
 const isRecord = (v: unknown): v is JsonRecord =>
 	typeof v === "object" && v !== null && !Array.isArray(v)
 
-const sortedKeys = (r: JsonRecord): ReadonlyArray<string> => Object.keys(r).toSorted(compareText)
+const isNfc = (text: string): boolean => text.isWellFormed() && text.normalize("NFC") === text
 
-/**
- * The canonical text of a parsed JSON value (docs/desc.md section 1: members sorted, no whitespace, integers in the
- * safe range, NFC strings), or nothing where the value has none.
- */
-export const canonicalText = (v: unknown): string | undefined => {
-	if (typeof v === "string") {
-		return v.isWellFormed() && v.normalize("NFC") === v ? jsonString(v) : undefined
-	}
-	if (typeof v === "boolean") {
-		return v ? "true" : "false"
-	}
-	if (typeof v === "number") {
-		return Number.isSafeInteger(v) && !Object.is(v, -0) ? `${v}` : undefined
-	}
-	const parts: Array<string> = []
-	if (Array.isArray(v)) {
-		const items: ReadonlyArray<unknown> = v
-		for (const item of items) {
-			const t = canonicalText(item)
-			if (t === undefined) {
-				return undefined
-			}
-			parts.push(t)
-		}
-		return `[${parts.join(",")}]`
-	}
-	if (isRecord(v)) {
-		for (const k of sortedKeys(v)) {
-			const t = canonicalText(v[k])
-			if (t === undefined || !k.isWellFormed() || k.normalize("NFC") !== k) {
-				return undefined
-			}
-			parts.push(`${jsonString(k)}:${t}`)
-		}
-		return `{${parts.join(",")}}`
-	}
-	return undefined
+/** Whether a number's text is a safe integer's canonical text: no sign on zero, no leading zero, no fraction. */
+const isCanonicalInteger = (text: string): boolean => {
+	const n = Number(text)
+	return Number.isSafeInteger(n) && `${n}` === text && text !== "-0"
 }
 
-/** Reads `text` as one canonical JSON text, to its value. */
-export const readCanonical = (text: string): Read<unknown> => {
-	let parsed: unknown
-	try {
-		parsed = JSON.parse(text)
-	} catch (cause) {
-		return malformed(`not JSON: ${String(cause)}`)
+/**
+ * The plain value of JSON a canonical text holds (docs/desc.md section 1): no null, integers in the safe range, every
+ * string and key NFC; anything else malformed, naming the path of the first offending node.
+ */
+const plainOf = (v: Json, path: string): Read<unknown> => {
+	if (typeof v === "boolean") {
+		return read(v)
 	}
-	return canonicalText(parsed) === text ? read(parsed) : malformed("not canonical JSON")
+	if (typeof v === "string") {
+		return isNfc(v) ? read(v) : malformed(`${path} is no NFC string`)
+	}
+	switch (v.tag) {
+		case "JsonNull":
+			return malformed(`${path} is null`)
+		case "JsonNumber":
+			return isCanonicalInteger(v.text)
+				? read(Number(v.text))
+				: malformed(`${path} is no safe integer`)
+		case "JsonArray": {
+			const items: Array<unknown> = []
+			for (const [i, item] of v.items.entries()) {
+				const one = plainOf(item, `${path}[${i}]`)
+				if (one.kind === "malformed") {
+					return one
+				}
+				items.push(one.value)
+			}
+			return read(items)
+		}
+		case "JsonObject": {
+			const members: Array<readonly [string, unknown]> = []
+			for (const [k, member] of v.members) {
+				if (!isNfc(k)) {
+					return malformed(`${path} holds a key that is no NFC string`)
+				}
+				const one = plainOf(member, `${path}.${k}`)
+				if (one.kind === "malformed") {
+					return one
+				}
+				members.push([k, one.value])
+			}
+			return read(Object.fromEntries(members))
+		}
+	}
+}
+
+/**
+ * Reads `text` as one canonical JSON text (members in code point order, no whitespace, no null, safe integers, NFC
+ * strings), to its plain value.
+ */
+export const readCanonical = (text: string): Read<unknown> => {
+	const parsed = readJson(text)
+	if (parsed.tag === "Refused") {
+		return malformed(`not JSON: ${parsed.fault.fault} at ${parsed.fault.at}`)
+	}
+	return canonicalJson(parsed.value) === text
+		? plainOf(parsed.value, "$")
+		: malformed("not canonical JSON")
 }
 
 const exactly = (v: unknown, members: ReadonlyArray<string>, what: string): Read<JsonRecord> => {
 	if (!isRecord(v)) {
 		return malformed(`${what} is no object`)
 	}
-	const keys = sortedKeys(v)
+	const keys = Object.keys(v).toSorted(compareText)
 	return keys.length === members.length && keys.every((k, i) => k === members[i])
 		? read(v)
 		: malformed(`${what} is not exactly {${members.join(", ")}}`)

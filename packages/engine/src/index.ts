@@ -7,6 +7,7 @@
 
 import { createHash } from "node:crypto"
 import { join } from "node:path"
+import { readCanonical } from "#engine/protocol.ts"
 
 /** Every target the package ships an engine for. */
 export const targets = ["linux-arm64", "darwin-arm64", "linux-x64"] as const
@@ -81,12 +82,11 @@ export const manifestText = (m: Manifest): string =>
  * filed under the target it names, its entry a path inside the target's directory, its digest a SHA-256.
  */
 export const readManifest = (target: Target, text: string): ManifestRead => {
-	let parsed: unknown
-	try {
-		parsed = JSON.parse(text)
-	} catch (cause) {
-		return { kind: "malformed", detail: `not JSON: ${String(cause)}` }
+	const canonical = readCanonical(text)
+	if (canonical.kind === "malformed") {
+		return { kind: "malformed", detail: canonical.detail }
 	}
+	const parsed = canonical.value
 	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
 		return { kind: "malformed", detail: "not an object" }
 	}
@@ -116,10 +116,7 @@ export const readManifest = (target: Target, text: string): ManifestRead => {
 	}
 	return manifestText(manifest) === text
 		? { kind: "read", manifest }
-		: {
-				kind: "malformed",
-				detail: "not the canonical text of its members (exactly these five, sorted, no whitespace)"
-			}
+		: { kind: "malformed", detail: "holds a member other than its five" }
 }
 
 /** One regular file of an artifact: its path inside the target's directory, whether it is executable, its bytes. */

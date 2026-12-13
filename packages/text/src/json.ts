@@ -434,6 +434,15 @@ const written = (value: Json, order: MemberOrder): string => {
 }
 
 /** A string's JSON text: `"`, `\`, and every UTF-16 code point below U+0020 escaped, every other code unit as it is. */
+/** The control characters JSON writes by a letter, as JSON.stringify writes them; every other one is a \\u escape. */
+const shortEscapes: ReadonlyMap<number, string> = new Map([
+	[0x08, "\\b"],
+	[0x09, "\\t"],
+	[0x0a, "\\n"],
+	[0x0c, "\\f"],
+	[0x0d, "\\r"]
+])
+
 const quote = (text: string): string => {
 	let out = '"'
 	for (let i = 0; i < text.length; i += 1) {
@@ -443,7 +452,7 @@ const quote = (text: string): string => {
 		} else if (c === 0x5c) {
 			out += "\\\\"
 		} else if (c < 0x20) {
-			out += `\\u${c.toString(16).padStart(4, "0")}`
+			out += shortEscapes.get(c) ?? `\\u${c.toString(16).padStart(4, "0")}`
 		} else {
 			out += text[i]
 		}
