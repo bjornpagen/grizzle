@@ -5,8 +5,8 @@
  * reading, and every read read again, exactly as it first answered, over its facts stored otherwise.
  *
  * Oracle: the reference evaluator's per-parent delivery, the kernel's strict reader of each cell, the read itself under
- * another storage order and spelling, and, of which installations grizzle refuses, docs/limits.md's rule ("Keys and
- * indexes") applied to each read's own filters and orders (test/support/oracle/public/seek.ts).
+ * another storage order and spelling, and, of which installations grizzle refuses, the key rule (a key or lookup no B-tree entry
+ * holds is refused) applied to each read's own filters and orders (test/support/oracle/public/seek.ts).
  *
  * Features: suite.ts's situations, every program form and identifier kind, and each decline of the reference.
  */
@@ -26,7 +26,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  * schema through its migration on a database of its own, as each case of the search installed its own.
  *
  * It searches with the runner's budget (runner/limits.ts searchRuns, steeredCases). Its kills plant a delivery in no
- * stated order, a CTE several reads read lowered at one read's kept rows (the interior count's kept case), and each side of the refusals docs/limits.md states of an index of a text of no byte bound, which its
+ * stated order, a CTE several reads read lowered at one read's kept rows (the interior count's kept case), and each side of the refusals grizzle makes of an index of a text of no byte bound, which its
  * aimed witnesses reach (suite.ts aims): seek.ts missing an equality in a connective, a membership, a range, a take seek
  * or a page seek, so grizzle's refusal reads as one of an installation the rule admits, and grizzle admitting one, so
  * its installation reads as one the rule refuses. Issue #3's catch, which two kept cases hold, was cured by a
@@ -92,7 +92,7 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 					"test/pg/oracle/public/public.test.ts#agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm:-:0.4.0.1.0.1.0.1.0.1.0.0.1.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.0.1.2.1.0.0.1.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.4.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
-					"Rel0x0 { Bool: int4, field0: prose, ... } key [Bool], read by two arms each matching field0 to a literal of a quote and a backslash, its key unbound: grizzle refuses the lookup as UnrepresentableKey, undigestedText of no digest at Rel0x0(field0), the settled rule on a text of no byte bound (docs/limits.md, Keys and indexes), where the oracle predicted only a page seek's refusal and read it as an installation the oracle admits (census X12, the suite's run at 0ac7bde7, seed 0x3d3c8bec case 36; lane PHYS)",
+					"Rel0x0 { Bool: int4, field0: prose, ... } key [Bool], read by two arms each matching field0 to a literal of a quote and a backslash, its key unbound: grizzle refuses the lookup as UnrepresentableKey, undigestedText of no digest at Rel0x0(field0), the settled rule on a text of no byte bound (Keys and indexes), where the oracle predicted only a page seek's refusal and read it as an installation the oracle admits (census X12, the suite's run at 0ac7bde7, seed 0x3d3c8bec case 36; lane PHYS)",
 				since: "2026-12-01"
 			},
 			{
@@ -249,7 +249,7 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 				original:
 					'const binds = (j: Connective): boolean => j.kind === "and" || j.args.length === 1\n',
 				replacement: "const binds = (j: Connective): boolean => j.args.length === 1\n",
-				why: "The oracle reading an Logic.and's comparisons as no filter of the rule's, so it misses the equality a text of no byte bound is stated in inside a connective (docs/limits.md, Keys and indexes) and reads grizzle's refusal as one of an installation the rule admits."
+				why: "The oracle reading an Logic.and's comparisons as no filter of the rule's, so it misses the equality a text of no byte bound is stated in inside a connective and reads grizzle's refusal as one of an installation the rule admits."
 			},
 			{
 				file: "test/support/oracle/public/seek.ts",

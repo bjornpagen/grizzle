@@ -3,7 +3,7 @@
  * call moved while this one waited: a call whose borrow statement looked up a row another call then moved is refused
  * as a concurrent change (core/errors.ts TransientReason `LookupMoved`), and runs again at the key it now finds.
  *
- * docs/schema.md, "Units": Account sits open under the unit Desk at its clerk, Need under the unit Person at its
+ * Account sits open under the unit Desk at its clerk, Need under the unit Person at its
  * person. `bump` inserts a Need at the person Account(:clerk) serves where that person holds none: its read of Need's
  * absence and its insert are held by Person's lock at that person, a key it finds by a lookup of Account at :clerk
  * (core/certificate.ts KeySite `held`), a row every writer of Account borrows Desk exclusively at, and `bump` holds

@@ -104,7 +104,7 @@ export interface WorldRace {
 }
 
 /**
- * How a race transaction ended, by docs/errors-and-concurrency.md "Transactions and concurrency": committed, refused (a law, the world or the
+ * How a race transaction ended, by committed, refused (a law, the world or the
  * server refused it, and it committed nothing), failed with a typed transient failure while another session's
  * transaction contended it (Lives), or interrupted.
  */
@@ -747,7 +747,7 @@ interface Recording {
 
 /**
  * The tokens of `hidden` that none of `submitted` holds: what a refusal may not quote, since it may quote what its
- * statement, or its transaction, was given (docs/access.md "Security model").
+ * statement, or its transaction, was given.
  */
 const unsubmitted = (
 	hidden: ReadonlySet<string>,

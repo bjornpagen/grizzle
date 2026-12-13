@@ -129,8 +129,7 @@ export const Web = g.login(Blog, "web", [Member], {
 
 A login states the most sessions PostgreSQL admits of it at once, `connections`, and the most any one call of it may
 take, `sla`, in milliseconds, which its role stores as its transaction timeouts, so PostgreSQL ends a transaction of
-the login that outlives it, and releases its locks, even when its client is gone
-([Login SLAs](docs/operations.md#login-slas)).
+the login that outlives it, and releases its locks, even when its client is gone.
 
 `g.answered` marks `feed` as request-response only (never live-watched), so a login whose reads are all answered needs
 no `LiveSource`; omit `g.answered` to make a read live-watchable over logical replication. Writing through a read-only
@@ -353,51 +352,45 @@ export const client = Result.getOrThrow(
   columns, no minted surrogate IDs (`serial`/`uuidv7` are compile-time refusals), and no silent hashing (keys hold
   bounded values as themselves or explicit `g.sha256` digests). Every relation is closed (insert-only) unless explicitly
   opened with `g.mutable` inside a `g.unit`. `@bjornpagen/grizzle/domain` derives Effect Schema decoders (`schemaOf`)
-  and host variant digests (`digestOf`) directly from field definitions. ([docs/schema.md "Tables and types"](docs/schema.md#tables-and-types))
+  and host variant digests (`digestOf`) directly from field definitions.
 - **Laws, maintained state and composition.** Declare `g.key`, `g.contained` (foreign keys and temporal `PERIOD`
   coverage), `g.mirrors`, `g.check`, `g.counted` / `g.ordered` / `g.tree` families with `g.fold` monoids, `g.derived`
   tables (automatically stored and kept in sync at `COMMIT` when unit-local with bounded upkeep, or evaluated live
   otherwise), `g.records` (tables that store and reload nested query results), `g.fn` (typed SQL and PL/pgSQL declared
-  functions), multi-level `g.schema.extend` hierarchies, and reusable `g.fragment` libraries. ([docs/schema.md "Rules"](docs/schema.md#rules),
-  [docs/schema.md "Derived tables"](docs/schema.md#derived-tables), [docs/schema.md "Fragments"](docs/schema.md#fragments))
+  functions), multi-level `g.schema.extend` hierarchies, and reusable `g.fragment` libraries.
 - **Queries, search and transactional writes.** Queries are Datalog-style rules (`g.query(S).rule(...)`) supporting
   aggregates (keyed so joins never double-count), `.attach` nested relations, `.recursive` walks, `g.paged` keyset and
   positioned windows, `g.query(S).reads(...)` multi-read snapshots, `g.clocked` database-clock bindings (with
   deterministic `compileServedMoved` / `Db.openMoved` for `TestClock` tests), HNSW vector `.approximateNearest`, GIN
   full-text `searchDocument` + `g.Search`, and hybrid search. Writes are `g.ChangeSet` programs (`insert`, `put`,
   `delete`, `insertAll`, `sequence`, read-backs) plus `g.race` for lock-free first-come-first-held claims and `g.series`
-  for gapless sequences. ([docs/reads-and-writes.md "Queries"](docs/reads-and-writes.md#queries),
-  [docs/reads-and-writes.md "Writes"](docs/reads-and-writes.md#writes))
+  for gapless sequences.
 - **Proven plans and automatic indexing.** `grizzle generate` derives the minimal covering set of B-tree, partial, hash,
   GiST, GIN, and HNSW indexes from every rule and workload program, resolves every read to its index, emits `pg_plan_advice`
   so PostgreSQL executes the proven plan instead of guessing from stale stats, and fails compilation on any unindexed
   keyed read. Inspect plans, whole-call costs and statement bounds at any time with `explain`, `explainAnalyze`, `measure`,
-  `gCompile.indexesOf`, and `gCompile.plannedQueriesOf`. ([docs/limits.md "Keys and
-  indexes"](docs/limits.md#keys-and-indexes),
-  [docs/operations.md "Plan advice"](docs/operations.md#plan-advice))
+  `gCompile.indexesOf`, and `gCompile.plannedQueriesOf`.
 - **Lock-ordered `READ COMMITTED` writes.** Every write runs `READ COMMITTED` in 1–2 pipelined flights — never
   `SERIALIZABLE` and never interactive transactions. `grizzle generate` proves every read, write, and constraint check
   against declared `g.unit` advisory locks, assigns a global cycle-free lock order (refusing unsafe sites as
   `BorrowRefused` or `LockOrderCycle`), and acquires all locks in one upfront statement so concurrent writes serialize
-  cleanly without automatic retries. ([docs/errors-and-concurrency.md "READ COMMITTED writes"](docs/errors-and-concurrency.md#read-committed-writes))
+  cleanly without automatic retries.
 - **Every call by your deadline.** A call's type requires its caller's deadline (`gRuntime.Deadline.provide(sla)`, an
   `sla` read once by `gRuntime.Sla.parse`), which bounds every wait of it: the pool, the connection and every answer, a
   write's COMMIT's among them. A server that accepts and never answers, a failover's proxy or a half-open connection
   ends the call at its deadline, `unavailable` (`timedOut`) where nothing committed and `commitUnknown` once COMMIT was
   sent, its session destroyed and its pool's permit back. grizzle states no bound of its own.
-  ([docs/errors-and-concurrency.md "Deadlines"](docs/errors-and-concurrency.md#deadlines))
 - **Live reactive streams, HTTP/SSE, typed client and CLI generation.** Any non-`answered` read exposes `.watch(input)`,
   returning an Effect `Stream` of `reset` / `upsert` / `remove` / `ready` events driven by `gRuntime.LiveSource.layer`
   (PostgreSQL logical replication decoding `pgoutput` on a leader session with HMAC-sealed `LISTEN/NOTIFY` fan-out).
   `@bjornpagen/grizzle/http` mounts logins as `POST /<login>/<role>/<program>` SSE endpoints; `@bjornpagen/grizzle/client`
   types browser/fetch calls from the login's type and `openapi/<login>.json`; and `packages/cli-generator` turns any
-  login's OpenAPI 3.2 document into a standalone Effect CLI (`<app> <role> <program> [--follow]`). ([docs/reads-and-writes.md "Reading"](docs/reads-and-writes.md#reading),
-  [docs/access.md "CLIs for logins"](docs/access.md#clis-for-logins))
+  login's OpenAPI 3.2 document into a standalone Effect CLI (`<app> <role> <program> [--follow]`).
 - **Access control and direct SQL parity.** `g.role` exposes whole tables or security-barrier query views, binds
   `g.context.claims` and `g.context.claim` token claims and server-only `g.context.attested` facts, and optionally
   scopes every unit-member read and write through `scope`. Tables with partial write entries get PostgreSQL row-level security; `g.login` defines the PostgreSQL
   trust boundary and connection pool. Direct SQL sessions (`psql`, scripts, other services) meet the exact same roles and
-  laws. ([docs/access.md "Security model"](docs/access.md#security-model))
+  laws.
 
 ## Cookbook
 
@@ -1114,8 +1107,6 @@ assert.deepEqual(stored.Entry, [{ id: "JE-1", memo: "Rent", postings: 2n, total:
   `Map.prototype.getOrInsertComputed` and `Uint8Array.fromBase64`) and `types: ["node"]` (for `TextEncoder` and
   `TextDecoder`), and holds with `strict` off: `packages/text/tsconfig.floor.json` is that floor, run by its typecheck.
 
-See [docs/operations.md "Requirements in full"](docs/operations.md#requirements-in-full) for the full checklist.
-
 ## Install
 
 grizzle is consumed as a git submodule pinned by commit. Four of its packages join your pnpm workspace and run directly
@@ -1224,14 +1215,14 @@ grizzle uninstall <config> [--schema <schema>]
 `generate` never guesses renames or silently drops data: declare them explicitly (`--rename Post.body=Post.text`,
 `--drop Post.legacy`), declare referenced columns rewritten by custom data steps (`--writes`), and fill any
 `-- grizzle: placeholder` markers before committing. Exit codes: `0` ok, `1` refused, `2` usage error, `130`
-interrupted. See [docs/operations.md "Migrations"](docs/operations.md#migrations).
+interrupted.
 
 ### Configuration and transports
 
 `g.defineConfig` takes five required settings and no others: `installations` (lazy import of `{ schemas, logins }`),
 `migrations` (directory path), `rolePrefixBytes` (max bytes of any deployment's role prefix, `0` when every one is at
 its stems), `planAdvice` (`"pinned"` where the database loads pg_plan_advice, `"absent"` where its host offers no such
-library; see [docs/operations.md "Plan advice"](docs/operations.md#plan-advice)), and `connection` (Effect yielding the owner's `driver`, `database`, `roleSpace`, `role` and `transport`,
+library), and `connection` (Effect yielding the owner's `driver`, `database`, `roleSpace`, `role` and `transport`,
 which holds its credential, executed only by connecting commands).
 
 Both `connection` and `gRuntime.DbLayer.make` accept three transports, and state their installation's `roleSpace`:
@@ -1333,12 +1324,9 @@ export const EdgeIndexerLayer = gRuntime.DbLayer.make({
 })
 ```
 
-See [docs/operations.md "Deploying"](docs/operations.md#deploying) for `pg_hba.conf` / `pg_ident.conf` examples, OAuth
-bearer setup, idle-session reaping, and lock-table sizing.
-
 ## Design choices and coming from Drizzle
 
-grizzle is intentionally opinionated ([docs/limits.md](docs/limits.md)):
+grizzle is intentionally opinionated:
 
 - **PostgreSQL 19 only, owned end to end.** Existing unmanaged schemas, nullable columns, outer joins, raw runtime SQL,
   and PgBouncer are out of scope.
@@ -1383,15 +1371,6 @@ submodule consumer), and every `sql` block is verified against `grizzle generate
 
 ### Learn more
 
-- [CONTRIBUTING.md](CONTRIBUTING.md) — workspace architecture, development environment, code rules, and testing doctrine.
-- [docs/schema.md](docs/schema.md) — types, natural keys, rules, families, units, derived tables, records, functions, levels, and fragments.
-- [docs/reads-and-writes.md](docs/reads-and-writes.md) — queries, search (vector, full-text, hybrid), live watching, paging, clock bindings, writes, instants, and places.
-- [docs/access.md](docs/access.md) — roles, contexts, attestations, scopes, security model, direct SQL, and login CLIs.
-- [docs/errors-and-concurrency.md](docs/errors-and-concurrency.md) — `CallError`, `OpenError`, witnesses, `READ COMMITTED` borrow proofs, and `race`.
-- [docs/operations.md](docs/operations.md) — server requirements, `pg_plan_advice`, migrations, transports, deployment, and PostgreSQL known issues.
-- [docs/limits.md](docs/limits.md) — scope, value/regex bounds, keys and index planning, and wire limits.
-- [docs/open-work.md](docs/open-work.md) — known engine limitations and open engineering items.
-- [packages/cli-generator/README.md](packages/cli-generator/README.md) — generating standalone Effect CLIs from login OpenAPI documents.
 - [packages/grizzle/skills/grizzle/SKILL.md](packages/grizzle/skills/grizzle/SKILL.md) — agent guide to the migration loop, refusals, and fixes.
 
 ## License

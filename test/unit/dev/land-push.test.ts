@@ -25,7 +25,7 @@
  * root is too; the repository is a pnpm workspace of grizzle's shape whose checks run the checkout's turbo over the
  * checkout's turbo.json, with a cache of the case's own.
  *
- * Oracle: the specification, CONTRIBUTING "How changes land".
+ * Oracle: the specification, how changes land (scripts/land-push.sh).
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
@@ -162,7 +162,7 @@ const landed: Check<
 				assert.equal(hub, l.race === "none" ? first : racer, `main after ${named}`)
 			}
 			if (l.race === "conflict") {
-				const changed = l.touches === "src" ? "packages/engine/src/changed.ts" : "docs/changed.md"
+				const changed = l.touches === "src" ? "packages/engine/src/changed.ts" : "notes/changed.md"
 				assert.ok(
 					Str.includes(`  ${changed}\n`)(landing.stderr),
 					`the refusal names ${changed}:\n${landing.stderr}`
@@ -229,7 +229,7 @@ export const landPushLandsASourceCommitOnlyByAnAnsweredNeonReviewOrAnExhaustedRe
 		needs: { checkout: Checkout.dir },
 		situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
 		check: landed,
-		oracle: { kind: "specification", name: `CONTRIBUTING "How changes land"` },
+		oracle: { kind: "specification", name: "how changes land (scripts/land-push.sh)" },
 		kept: [],
 		kills: [
 			{
@@ -278,7 +278,7 @@ export const landPushLandsACommitOnlyFromAWorkingTreeThatIsTheCommits = property
 	needs: { checkout: Checkout.dir },
 	situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
 	check: landed,
-	oracle: { kind: "specification", name: `CONTRIBUTING "How changes land"` },
+	oracle: { kind: "specification", name: "how changes land (scripts/land-push.sh)" },
 	kept: [],
 	kills: [
 		{
@@ -312,7 +312,7 @@ export const landPushLandsACommitOnlyWhereItsTreeTypechecks = property.exhaust(t
 	needs: { checkout: Checkout.dir },
 	situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
 	check: landed,
-	oracle: { kind: "specification", name: `CONTRIBUTING "How changes land"` },
+	oracle: { kind: "specification", name: "how changes land (scripts/land-push.sh)" },
 	kept: [],
 	kills: [
 		{
@@ -341,7 +341,7 @@ export const landPushRebasesACommitThatLostTheRaceToMainAndJudgesItAgainOrHandsB
 		needs: { checkout: Checkout.dir },
 		situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
 		check: landed,
-		oracle: { kind: "specification", name: `CONTRIBUTING "How changes land"` },
+		oracle: { kind: "specification", name: "how changes land (scripts/land-push.sh)" },
 		kept: [],
 		kills: [
 			{
@@ -369,7 +369,7 @@ export const landPushLandsASourceCommitOnlyWhereItsConsumerLegPasses = property.
 	needs: { checkout: Checkout.dir },
 	situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
 	check: landed,
-	oracle: { kind: "specification", name: `CONTRIBUTING "How changes land"` },
+	oracle: { kind: "specification", name: "how changes land (scripts/land-push.sh)" },
 	kept: [],
 	kills: [
 		{
@@ -410,7 +410,7 @@ export const landPushLandsNoCommitThatSilentlyUndoesALandedChange = property.exh
 	needs: { checkout: Checkout.dir },
 	situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
 	check: landed,
-	oracle: { kind: "specification", name: `CONTRIBUTING "How changes land"` },
+	oracle: { kind: "specification", name: "how changes land (scripts/land-push.sh)" },
 	kept: [],
 	kills: [
 		{
@@ -445,7 +445,7 @@ export const landPushLandsACommitOnlyWhereItsTreeHoldsEveryRepositoryLaw = prope
 	needs: { checkout: Checkout.dir },
 	situations: ["landed", "refused"] satisfies ReadonlyArray<Reached<"landed" | "refused">>,
 	check: landed,
-	oracle: { kind: "specification", name: `CONTRIBUTING "How changes land"` },
+	oracle: { kind: "specification", name: "how changes land (scripts/land-push.sh)" },
 	kept: [],
 	kills: [
 		{

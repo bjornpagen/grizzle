@@ -509,7 +509,7 @@ export const pageGen = map(boolean, (ascending): "asc" | "desc" => (ascending ? 
  * A paged read of a call pattern's matches holds no seek: each of its reads is ordered by its level, a window's by its
  * LIMIT and its whole read's by its ORDER BY, and the binder splits by a seek only a read its level reads in no order
  * of its own (sql/bind.ts Binder `#seekSplit`, `#unordered`), so its rows as a served paged member compiles them, its
- * whole read and each window's request read as main's grizzle read them (docs/open-work.md TRGM-PAGES).
+ * whole read and each window's request read as main's grizzle read them.
  */
 export const runPage = (installed: Installed, direction: "asc" | "desc") =>
 	Effect.gen(function* () {

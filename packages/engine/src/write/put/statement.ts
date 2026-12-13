@@ -1128,7 +1128,7 @@ export const buildReplace = <T extends StatementText>(
  * `insertHalf` and an owner's put of no payload or a recount have no UPDATE to fold it into, its first statement an
  * insert; `deleteThenInsert`, `uniqueSplit` and an owner's `replaced` payload begin with a displacing deletion, after
  * which a displaced row's key is no longer stored, so only a statement before it reads the stratum's start; an owner's
- * `inPlace` UPDATE could hold it (docs/open-work.md UPDATE-OWNER-HALF); and a family member's update is written by its
+ * `inPlace` UPDATE could hold it; and a family member's update is written by its
  * family statements, which no check folds into. It runs at the start of its stratum, so the
  * rows it reads are the state the stratum starts from, and every key it reads is one the call borrows exclusively, so no
  * other writer changes them before the put.

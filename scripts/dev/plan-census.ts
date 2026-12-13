@@ -19,7 +19,7 @@ import { servedFile } from "#compiler/served/json.ts"
 
 /**
  * The plan law of a navigation change: the counts every statement a `grizzle generate` folder ships carries in its
- * plan advice (docs/operations.md "Plan advice"), the advice grizzle prints from its own plan of the statement, so they
+ * plan advice, the advice grizzle prints from its own plan of the statement, so they
  * are grizzle's decisions, never PostgreSQL's estimates: of one folder, its census; of two, the base's and the change's,
  * the law that the change worsens no count of any statement. A carrier is one statement's advice: an installed routine's
  * SET clause or a data step's set_config in the folder's SQL, by its file, its routine and its place among the routine's

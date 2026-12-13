@@ -10,7 +10,7 @@
  *   rounded;
  * - a put of Kept's rows each with another row's amount, by its key of its id and its stored instant, reads back so,
  *   answered unchanged exactly when every row's amount is the next row's, since a put meets nothing and an equal row at
- *   its key is its own no change (docs/reads-and-writes.md), and accepted otherwise;
+ *   its key is its own no change, and accepted otherwise;
  * - a query fills Copied from Source, its instants stated by the terms it reads, which read back as Source holds them;
  * - PostgreSQL holds Kept's every value as Source's, each amount by its value (trim_scale), and the column's CHECK
  *   refuses a direct writer's amount past the bound (23514).

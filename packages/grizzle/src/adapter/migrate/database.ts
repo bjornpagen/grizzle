@@ -80,7 +80,7 @@ const databasesNamed: CatalogQuery<DatabaseLocale> = (() => {
 	}
 })()
 
-/** The locale every installation assumes (CONTRIBUTING.md, hard-assume C.UTF-8): builtin C.UTF-8 in UTF-8. */
+/** The locale every installation assumes (grizzle hard-assumes C.UTF-8): builtin C.UTF-8 in UTF-8. */
 const assumed: DatabaseLocale = { provider: "b", locale: "C.UTF-8", encoding: "UTF8" }
 
 /** Whether `locale` is the one grizzle assumes. */

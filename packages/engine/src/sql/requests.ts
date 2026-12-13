@@ -269,8 +269,7 @@ export type IndexColumn =
  * `chr(1) || reverse(column)` (sql/suffix.ts suffixKeyOf), which a law's probe seeks a suffix it holds fixed through as a
  * range of the key (sql/bind.ts), every judged read of a stored text stating the range in
  * place of its suffix test (sql/suffix.ts seekingSuffixes), a key past its request's equalities that only an index holding the same field's
- * suffix key serves. No key holds a column by an image: an index holds a column as itself or not at all (docs/limits.md "Keys
- * and indexes").
+ * suffix key serves. No key holds a column by an image: an index holds a column as itself or not at all.
  *
  * The suffix key's coordinates are code points: its range is code point order, which comparing two texts collated
  * pg_catalog.pg_c_utf8 is, the one collation grizzle stores a text in (sql/ast.ts Collation), which PostgreSQL defines
@@ -516,7 +515,7 @@ export const computedKeyType = <T>(e: Expr, typing: KeyTyping<T>): T | undefined
  * serves and which a B-tree over other equalities leaves a filter (physical/indexes/coverage.ts coveredOf). Two such
  * keys no index holds together, a B-tree's entry neither and a hash index one key alone, so the read binds the first in
  * the canonical order of their texts, whatever order its conjuncts state them in: one program asks one index in every
- * compile (docs/limits.md "Keys and indexes"). A read reads its arms only where its conjuncts' access is whole
+ * compile. A read reads its arms only where its conjuncts' access is whole
  * (sql/bind.ts Binder `#armed`), so its conjuncts' key comes first: an arm's in its place would leave the conjuncts'
  * lookup a filter and the read whole beside it.
  */
@@ -532,7 +531,7 @@ export const boundComputedKeys = <K extends ComputedKey, T>(
 }
 
 /**
- * The texts of no byte bound a lookup binds by equality that leave it no index (docs/limits.md "Keys and indexes"):
+ * The texts of no byte bound a lookup binds by equality that leave it no index:
  * each of `equalities` of no byte bound (`unbounded`) whose digest none of them binds (`digested`), where the others
  * bind no key of its relation (`keyed`); none where every such text's digest is bound, so the lookup seeks the digest
  * and rechecks the text, or the others bind a key, so it reads one row and filters the text. The one rule the index
@@ -559,7 +558,7 @@ export const undigestedTexts = <K>(
  * holds the value alone (`entry`), or where a hash class serves its type (`hashed`, `unhashedType`), a hash index on it
  * holding its 4-byte hash code. An equality of a value neither holds binds nothing, a stored column's and a computed
  * one's alike: it is a filter beside the read's other bindings, or of the read whole, never a key, which no index
- * PostgreSQL creates could hold (docs/limits.md "Keys and indexes"). The one rule of what an equality binds, the
+ * PostgreSQL creates could hold. The one rule of what an equality binds, the
  * catalog's of each stored column (physical/access/catalog.ts columnOf: a set's bit string, which a key counts at the
  * most codes a roster numbers, and a vector past one entry, bind nothing) and the binder's of each computed key
  * (sql/bind.ts withComputedKeys: a set's union, money's arithmetic, a bit string and a search document, which no bound

@@ -3,7 +3,7 @@
  * place's lock at the group: a write of the group's rows, counted or not, borrows it exclusively there, so a count and
  * an insert at one team serialize, and the count never misses a seat another call inserts at once.
  *
- * docs/schema.md, "Units": Seat sits outside every unit, its crew a foreign key into Team's key; Team sits under the
+ * Seat sits outside every unit, its crew a foreign key into Team's key; Team sits under the
  * unit Squad at its team, or in no unit, where its place is its derived unit at its team (BorrowLock `rows`). `seat`
  * counts the seats at :team and inserts one where it holds fewer than seatsPerTeam: a read of the group Seat(crew) ->
  * Team(team), which the installation's pre-pass finds, so every served write of Seat borrows Team's place exclusively

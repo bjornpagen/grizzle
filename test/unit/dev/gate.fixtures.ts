@@ -20,7 +20,7 @@ type Tree = (typeof trees)[number]
 export const gateTrees: FiniteSpace<Tree> = finite((source) => source.draw(element(trees)))
 
 /**
- * The specification's verdict (CONTRIBUTING "How changes land", scripts/gate.sh): the gate passes exactly when every
+ * The specification's verdict (scripts/gate.sh): the gate passes exactly when every
  * property is green on the working tree of a lane's own workspace, and refuses the store checkout its workspaces are
  * linked to, which holds no lane's tree (scripts/tree.sh); and a gate ended from outside leaves no run of it behind.
  */

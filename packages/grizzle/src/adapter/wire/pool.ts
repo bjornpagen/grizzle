@@ -54,7 +54,7 @@
  * suspended Linux system spends asleep, where CLOCK_BOOTTIME, which Node does not offer, does (clock_gettime(2):
  * CLOCK_MONOTONIC "does not count time that the system is suspended"); and a Firecracker microVM paused and resumed
  * continues its guest's clocks from the pause, its wall clock until the guest sets it again (firecracker
- * docs/snapshotting/snapshot-support.md: "the wall-clock should be updated to the current time, on the guest-side").
+ * "the wall-clock should be updated to the current time, on the guest-side").
  * Its current time is Date.now, that wall clock, which a time sync steps forward after a freeze. A process frozen while
  * its machine runs sees both advance. So the larger of the two readings sees a freeze whichever clock does; its one cost
  * is a probe nothing needed, after the wall clock jumps forward, and a freeze no clock of the process counted goes

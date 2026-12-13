@@ -2,7 +2,7 @@
  * A session's claims are its sealer's alone (physical/ddl/session.ts): no SQL of a sealed session states them, and each
  * Db transaction verifies them once.
  *
- * docs/access.md, "Direct SQL access", "The claims" and "Security model": a session is sealed once, its secret returned
+ * A session is sealed once, its secret returned
  * to its sealer alone, and each transaction's claims are entered under it; every statement reads them through the
  * claims reader, which reads the setting's document only beside the tag the secret gives it at the transaction's start.
  * A case logs in as the login, seals its session, enters ann's claims, takes on the role

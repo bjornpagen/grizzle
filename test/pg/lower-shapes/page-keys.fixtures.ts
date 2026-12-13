@@ -1894,7 +1894,7 @@ export const runPage = (clone: RolledBack<Generated>, c: PageCase, k: Case<PageF
 		 * and three for each row of every closed relation the ledger declares (storedClosedRows), a constant a plan reads
 		 * whole, once for the statement's guard and once for each row of the window's body that joins one; and each skipped
 		 * row of an offset its driver's index entry. A position is a rank, the count of rows of the order before the
-		 * window (docs/reads-and-writes.md "A key or a position"), which no stored fact holds, every row written before
+		 * window, which no stored fact holds, every row written before
 		 * another moving its rank, and no B-tree of PostgreSQL's counts: its window reads the driver's index in order from
 		 * its first entry, o + k entries, then D at its k keys, at most twice the position past a keyset window's bound.
 		 * Where its rows are the store's, a window reading every newer sitting first reads each sitting's status and its

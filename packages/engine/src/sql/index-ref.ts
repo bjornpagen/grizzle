@@ -10,8 +10,7 @@
  * the coverage rule lands it on (coverage.ts resolverOf), so no plan can name an index the installation does not hold. A
  * read no index serves lands on none (IndexLanding `unserved`): a missed index, the internal compiler error of a compile
  * that planned the installation itself (sql/plan.ts plannedPlan), and the refusal of a served program's compile under a
- * snapshot planned for another workload (sql/advice.ts transactionAdvice, UninstalledIndex) (docs/limits.md "Keys and
- * indexes").
+ * snapshot planned for another workload (sql/advice.ts transactionAdvice, UninstalledIndex).
  */
 import { nominal } from "#compiler/core/brand.ts"
 import type { UnservedWhy } from "#compiler/core/errors.ts"

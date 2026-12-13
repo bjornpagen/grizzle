@@ -69,7 +69,7 @@ const programs: { readonly [L in ProgramLevel]: ChangeSetValue } = {
 }
 
 /**
- * The engine's level rule, as the specification states it (docs/schema.md "A program over whatever role it is given"):
+ * The engine's level rule, as the specification states it:
  * each target's levels among the programs', a schema's itself and every level below it, a full role's base and every
  * level below it, a role holding a lower level whole that level and every level below it; none for a relation, which
  * is no level.

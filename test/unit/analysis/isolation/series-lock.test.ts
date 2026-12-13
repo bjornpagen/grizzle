@@ -1,6 +1,6 @@
 /**
  * A member that writes a series' relation holds the series' one lock (analysis/isolation/borrows.ts memberBorrows,
- * docs/schema.md "Units", its series): it borrows the lock exclusively in flight, at no key, and every read it makes of
+ * the series its unit declares): it borrows the lock exclusively in flight, at no key, and every read it makes of
  * the relation, positive, negated or counted, at any key or none, is held, so none faults and none is an immutable
  * fact the gate judges. A member that only reads it holds no lock, and its reads are judged as any read outside every
  * unit is, exactly as where no series is declared.

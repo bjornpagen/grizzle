@@ -9,8 +9,8 @@ import { Array as Arr } from "effect"
  * `by` to the session's sub (`OwnerPath`); and the write appends Members inserted whole or Lines nested under a Sheet
  * (`Appended`), in Owner's own stratum or the next (`Placement`).
  *
- * The oracle, docs/schema.md ("A closed owner's family is fixed when the owner is inserted") and docs/access.md ("An
- * entry over a family's owner writes the owner as a write of the table does"): a case is refused exactly when an
+ * The oracle: a closed owner's family is fixed when the owner is inserted, and an entry over a family's owner writes
+ * the owner as a write of the table does: a case is refused exactly when an
  * immutable owner's families take appends in a stratum that inserts no such owner, whichever path inserted it. The
  * engine's compile meets it (test/unit/write/entry-owner-append.test.ts), and so do the ChangeSet types
  * (test/types/changeset/entry-owner-append.test.ts).

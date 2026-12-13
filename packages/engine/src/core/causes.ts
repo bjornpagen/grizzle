@@ -669,7 +669,7 @@ export type LiveReason =
 /**
  * Why a table holds a derived relation no served read reaches, its schema's laws alone reaching it
  * (analysis/derived/storage.ts): a law judged on its definition would cost more than its upkeep, or could not be judged,
- * each class an open item of the judge that would take it (docs/open-work.md LAWS-NEED-*):
+ * each class an open item of the judge that would take it:
  * - `frozen`: its rows are frozen at the installation, so it has no upkeep, where a law on its definition would derive
  *   them again at every served write;
  * - `founded`: its unit is sealed, so its upkeep runs at the founding write alone, where a law on its definition would
@@ -959,7 +959,7 @@ export const recursionRefusalText = (cause: RecursionRefusal): string => {
 }
 
 /**
- * The fix a key past its index entry takes (docs/limits.md "Keys and indexes"): grizzle never holds a key's column by a digest of
+ * The fix a key past its index entry takes: grizzle never holds a key's column by a digest of
  * its own, so the author bounds the field or keys by a digest the schema declares.
  */
 const keyFix =

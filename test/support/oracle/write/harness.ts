@@ -343,7 +343,7 @@ const resultKeyPolicy = Order.make((x: ReadonlyArray<string>, y: ReadonlyArray<s
 )
 
 /**
- * The fields a read-back of `r` is ordered by, its result key (docs/reads-and-writes.md): its rows are facts of `r`, so
+ * The fields a read-back of `r` is ordered by, its result key: its rows are facts of `r`, so
  * every declared key of `r`, its primary key and its candidate keys, keys them, each a key the engine holds in a
  * transaction (a declared key is never deferred) over fields of kinds that break ties; and `fixed`, the fields its
  * filter binds to a parameter by equality, break no tie. A key holding only fixed fields leaves at most one row,

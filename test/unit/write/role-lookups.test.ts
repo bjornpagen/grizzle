@@ -18,8 +18,7 @@
  * note up at its key to learn the document its row policy reads Doc at, whose Docs it locks; an insert, a plain INSERT
  * under unit Nos (write/insert/statement.ts Arbitration `plain`) withholding each request a visible note holds the key
  * of, the NOT EXISTS over the note at its key read under the row policy, which reads Doc at that note's document, so
- * the insert looks the note up at its key too (lanes F-REPEAT f494bdee, F-PUT-2 f93b55a0; the cost and the owner-run
- * gate that would remove it are docs/open-work.md GATE-POLICY-LOOKUP); a put, one INSERT ... ON CONFLICT DO UPDATE
+ * the insert looks the note up at its key too (lanes F-REPEAT f494bdee, F-PUT-2 f93b55a0); a put, one INSERT ... ON CONFLICT DO UPDATE
  * whose arbitration meets the note at its key, looks nothing up, the policy over that row a refusal;
  * notes seen at visits, Visit an insert-only fact in no unit, the member holding Note whole beside the query entry
  * Visited of the notes whose visit is present or Visited alone, and putting a note through it, an INSERT ... ON

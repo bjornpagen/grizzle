@@ -169,8 +169,7 @@ export const generationOver = (
 		: undefined
 
 /**
- * A relation's declared text digests, each text field by its name with the field that is its SHA-256 (docs/limits.md "Keys and
- * indexes"): a field generated, or key-generated, as sha256 of a text field, or of the very term other text fields are
+ * A relation's declared text digests, each text field by its name with the field that is its SHA-256: a field generated, or key-generated, as sha256 of a text field, or of the very term other text fields are
  * generated as (pantry's Attribute.valueDigest, `Crypto.sha256(value)` over the term its field `value` is generated
  * from), every such text field, the term compared by its identity without source locations (ir/desc.ts descIdentity).
  * Read once, where the checked schema types the relation (analysis/schema.ts), into its `digests`: one pass over its

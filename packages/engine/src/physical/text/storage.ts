@@ -133,8 +133,7 @@ const nfcTerms = (names: PhysicalNames, type: ScalarType, value: Expr): Readonly
 /**
  * A text's NFC check, a storage form of a stored column alone (physical/ddl/column-checks.ts columnForms).
  *
- * A text is stored in Unicode Normalization Form C, refused otherwise, never normalized (CONTRIBUTING "Settled
- * decisions (do not reopen)", "Text is NFC"). Every stored column that holds a text whose language the text analysis
+ * A text is stored in Unicode Normalization Form C, refused otherwise, never normalized. Every stored column that holds a text whose language the text analysis
  * did not prove in NFC (`storesNfc`), plain, bounded, refined or a domain's, computed ones among them, or a variant one
  * of whose arms holds one, carries the named CHECK:
  *

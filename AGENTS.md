@@ -1,7 +1,8 @@
 # Agents working on grizzle
 
-Read CONTRIBUTING.md before changing anything: its Code rules bind every change, and its "Settled decisions (do not
-reopen)" are closed questions. Do not propose, prototype or reintroduce a settled decision's rejected design.
+The code is the single source of truth: grizzle keeps no documentation but README.md and the skill it ships
+(packages/grizzle/skills/grizzle/SKILL.md). The settled decisions below are closed questions: do not propose, prototype
+or reintroduce a settled decision's rejected design.
 
 ## Settled decisions (do not reopen)
 
@@ -13,7 +14,7 @@ reopen)" are closed questions. Do not propose, prototype or reintroduce a settle
   compile as `UnrepresentableKey`, naming the relation, the key, the field and the fix. A drafted lookup leaves a bounded
   column that cannot fit out of its index, a filter beside it; one that binds a text of no byte bound by equality seeks
   by the digest its relation declares, or is refused as `UnrepresentableKey` (`undigestedText`) unless its other
-  equalities bind a key. The rule is docs/limits.md "Keys and indexes". A schema sizes its keys
+  equalities bind a key; the checker holds the rule (packages/engine's UnrepresentableKey). A schema sizes its keys
   from its data:
   - **Key texts are bounded at PostgreSQL's natural limits.** A key's text takes the byte bound its key's B-tree entry
     leaves it (`str.bytes(keyTextBytes(fields))`), checked against the longest value the real data holds, so almost
@@ -105,7 +106,7 @@ reopen)" are closed questions. Do not propose, prototype or reintroduce a settle
   optional isn't what it's lowered to; it's the fucking semantics of optional, right? Either use an enum or fix the
   fucking representation and don't get the fucking bullshit"; "nothing may mean maybe a value". Why:
   - **It is a nullable by another name.** grizzle has no nullable columns because a value that may be missing is a row
-    that may be missing (docs/schema.md); an optional delivery or parameter put the null back one level up, in the
+    that may be missing; an optional delivery or parameter put the null back one level up, in the
     reader's hands, where every consumer branched on it.
   - **The semantics, not the lowering.** What an optional is lowered to (an Option, a null, an array of at most one)
     does not matter: each states "maybe", which names no state of the domain. A variant names each state and what it

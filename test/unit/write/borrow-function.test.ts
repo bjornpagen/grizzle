@@ -9,7 +9,7 @@
  *
  * Property, per case: the write compiles; the functions its borrow statements call are exactly `__borrow` under a
  * keyed Box and exactly `__borrow_escalating` under a bulk one. Oracle: specification, a call borrowing no bulk unit
- * pays nothing for escalation (docs/schema.md units). Kill: every flight borrow calling the escalating function, the
+ * pays nothing for escalation (units). Kill: every flight borrow calling the escalating function, the
  * student hot path planning its body on every session's first call.
  *
  * Features: each declaration of Box.

@@ -11,7 +11,7 @@
  * real script runs in a throwaway repository whose library and effect are linked from the checkout, so its run is the
  * checkout's runner's.
  *
- * Oracle: the specification, CONTRIBUTING "How changes land" (scripts/gate.sh).
+ * Oracle: the specification, how changes land (scripts/gate.sh).
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
@@ -61,7 +61,7 @@ export const theGatePassesExactlyWhenEveryPropertyIsGreenOnTheWorkingTreeAndAnIn
 					)
 				})
 			),
-		oracle: { kind: "specification", name: `CONTRIBUTING "How changes land" (scripts/gate.sh)` },
+		oracle: { kind: "specification", name: "how changes land (scripts/gate.sh)" },
 		kept: [],
 		kills: [
 			{

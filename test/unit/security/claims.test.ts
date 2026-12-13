@@ -1,6 +1,5 @@
 /**
- * The host claims decoder (packages/grizzle/src/adapter/db/claims.ts tokenFacts, then claimsOf) decodes a verified payload exactly as
- * docs/access.md "Permissions" and "Security model" say, over the shapes a `verify` can return that JSON cannot: a claim or a
+ * The host claims decoder (packages/grizzle/src/adapter/db/claims.ts tokenFacts, then claimsOf) decodes a verified payload exactly and "Security model" say, over the shapes a `verify` can return that JSON cannot: a claim or a
  * field on the payload's prototype chain rather than its own, a getter, a getter whose read throws, a non-object claim.
  * The worlds model's host decoder (test/support/worlds/model/session/claims.ts payloadFacts) is the specification,
  * written apart from the implementation; a payload whose reading does not throw must decode through grizzle to exactly
@@ -21,8 +20,8 @@
  * The oracle is a second implementation, the model's host decoder. Features: every placement, value kind and verdict
  * the draw's modes reach (see `situations`).
  *
- * Beside it, the payload's top-level `exp` is the Db's expiry for every role, one that declares no token context too
- * (docs/access.md "Permissions"), over every way a payload states it: the specification restated.
+ * Beside it, the payload's top-level `exp` is the Db's expiry for every role, one that declares no token context too,
+ * over every way a payload states it: the specification restated.
  */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
@@ -342,7 +341,7 @@ export const everyVerifiedPayloadsTopLevelExpIsItsDbsExpiryForARoleThatDeclaresN
 				}),
 			oracle: {
 				kind: "specification",
-				name: "docs/access.md \"Permissions\": every verified payload's top-level exp is the Db's expiry, for every role"
+				name: "every verified payload's top-level exp is the Db's expiry, for every role"
 			},
 			kept: [],
 			kills: [

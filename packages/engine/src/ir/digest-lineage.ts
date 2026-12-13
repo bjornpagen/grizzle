@@ -3,7 +3,7 @@ import type { FieldName } from "#compiler/core/field-name.ts"
 import { type NodeOf, type RelNode, unionArms } from "#compiler/ir/rel.ts"
 
 /**
- * The text digests `node` delivers by lineage (docs/limits.md "Keys and indexes"), each text column by its name with the
+ * The text digests `node` delivers by lineage, each text column by its name with the
  * column that is its SHA-256: a relation's (`relationDigests`, ir/law.ts digestsOf); its input's through a node that
  * delivers its input's columns as they are, a step, a filter, a take, an order, a window, and a semi- or anti-join's
  * left; a projection's that delivers a text and its digest as they are; a match region's variables one occurrence binds

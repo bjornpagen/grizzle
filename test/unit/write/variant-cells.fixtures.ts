@@ -108,7 +108,7 @@ const typedTable = (cardinality: Cardinality, base: string) => {
 	}
 }
 
-/** The cell: one value of any base type (docs/schema.md "Variants"). */
+/** The cell: one value of any base type. */
 const QtiValue = variant("QtiValue", BaseType, leaf, { pair: (a) => Logic.le(a.least, a.greatest) })
 
 /** The cell form's table of `cardinality`: its key's fields and one cell, its tag a generated closed id. */

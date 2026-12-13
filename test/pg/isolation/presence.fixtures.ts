@@ -42,8 +42,7 @@ const Moment = domain(momentKey, "Moment", int8, (t) => Num.within(t, 0n, 2n ** 
 const readingKey = Symbol("Reading")
 const Reading = domain(readingKey, "Reading", int8, (t) => Num.within(t, 0n, 2n ** 62n - 1n))
 
-/** A learner's presence in a stage: one window per stretch of readings no more than 3 s apart (docs/reads-and-writes.md "A window a put
- * extends"). */
+/** A learner's presence in a stage: one window per stretch of readings no more than 3 s apart. */
 const Presence = relation("Presence", { child: LearnerId, stage: natural, during: range(Moment) }, [
 	"child",
 	"stage",
@@ -805,7 +804,7 @@ export const besideFeatureOf = (beside: Beside): BesideFeature => {
 }
 
 /**
- * What a beacon beside a committed window should show (docs/reads-and-writes.md "A window a put extends"): its put
+ * What a beacon beside a committed window should show: its put
  * asserts its window, so a committed window equal to it is its unchanged, the put succeeding over the one window; a
  * window apart is no occupant, the put succeeding beside it; and one overlapping it and differing is a concurrent change
  * at its key, PutTargetConflict's 40Z01, the beacon rolled back and the committed window alone. The problems are every

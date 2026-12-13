@@ -7,7 +7,7 @@ import * as gLocks from "@bjornpagen/grizzle/locks"
  *
  * A case generates the shop (test/support/pg/cli/fixture.ts) into a migrations directory and reads its demand, then
  * plants entries beside the installation that no command takes for one: a hidden directory holding a file (an editor's
- * or an interrupted write's scratch, docs/operations.md: an entry whose name starts with `.` is none), an empty
+ * or an interrupted write's scratch, an entry whose name starts with `.` is none), an empty
  * directory (an installation generate has not written), or both. Oracle: the demand is the one read before the plant,
  * as migrate's own lock check counts it (one apply lock for each installation it applies). Its served demand (servedLocks)
  * is the largest reserve of any change member's variant of the login's served files, as the layer's reader reads them,

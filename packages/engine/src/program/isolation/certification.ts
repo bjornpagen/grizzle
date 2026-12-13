@@ -12,7 +12,7 @@ import type {
 } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 /**
- * The borrow certification of an installation's served writes (docs/schema.md "Units"): every change member of every
+ * The borrow certification of an installation's served writes: every change member of every
  * login compiles at READ COMMITTED with the borrows the borrow rules prove its flight needs (write/program/compile.ts
  * LockProof), and here generate finds every member with a site they do not prove, which it refuses all at once
  * (core/errors.ts BorrowRefused), orders

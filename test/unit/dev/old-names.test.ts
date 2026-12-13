@@ -8,7 +8,7 @@
  * packages' sources no member of a rule or a compute namespace written by substitution but through the typed spelling
  * helpers (`r.${op}(`, `Logic.${op}(`), but where another owner
  * spells it (PostgreSQL's, Effect's tracer's, the testing library's, the command-line generator's OpenAPI contract).
- * The documents (README, CONTRIBUTING, SKILL and docs/), the root's configurations, the tests, the benchmarks,
+ * The documents (README and SKILL), the root's configurations, the tests, the benchmarks,
  * the scripts and the packages' sources are read whole, so a program a test builds as a string is held as a module
  * is; the scripts that rewrite a consumer's old spellings (the codemod, scripts/dev/star-imports.sh and its plugin,
  * and consumer-dump's restates, scripts/consumer-dump.sh and scripts/consumer-dump/) are no file of the scan, since
@@ -49,10 +49,10 @@ export const noFileSpellsGrizzlesApiAsItWasSpeltBefore = property.exhaust(oldNam
 			why: "The engine's own account of a delivery states the banned delivery of a value that may be absent again: grizzle's language states optional semantics, which the cutover deleted."
 		},
 		{
-			file: "docs/reads-and-writes.md",
-			original: 'delivery `"array"` or `"one"`',
-			replacement: 'delivery `"array"`, `"option"` or `"one"`',
-			why: "The reference documents the banned delivery: a reader learns to state a value that may be absent."
+			file: "packages/grizzle/skills/grizzle/SKILL.md",
+			original: 'delivered as\n  `"one"`, which the mirror proves.',
+			replacement: 'delivered as\n  `"option"`, which the mirror proves.',
+			why: "The skill documents the banned delivery: a reader learns to state a value that may be absent."
 		},
 		{
 			file: "README.md",
@@ -91,12 +91,6 @@ export const noFileSpellsGrizzlesApiAsItWasSpeltBefore = property.exhaust(oldNam
 			original: `\`.where(\${computeCall("Logic", child.filter.op, \`\${childScope}.\${child.filter.field}, p.\${child.filter.parent}\`)})\``,
 			replacement: `\`.where(r.\${child.filter.op}(\${childScope}.\${child.filter.field}, p.\${child.filter.parent}))\``,
 			why: "A generator writes a child's comparison as a member of its rule chosen by substitution, which no type reads: it spelt `r.le` after the comparison moved to Logic, and only the population's program failed. The scan must refuse the substitution where it is written."
-		},
-		{
-			file: "docs/reads-and-writes.md",
-			original: "(b) => Logic.eq(b.bits, Num.floatBits(b.value))",
-			replacement: "(b) => b.eq(b.bits, Num.floatBits(b.value))",
-			why: "The reference's row check calls a row's eq, which a row no longer holds: a reader learns a spelling grizzle refuses."
 		},
 		{
 			file: "packages/engine/src/schema/api.ts",

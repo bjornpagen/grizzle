@@ -18,7 +18,7 @@
  * in a drawn order, each committing or rolling back as drawn. Each lock's id the model reads is computed once, under a
  * served session's settings, so a call whose session computes another for an equal key holds what the model does not.
  *
- * Oracle: specification, the lock plan's claim (docs/errors-and-concurrency.md "READ COMMITTED writes"): two borrows take one lock exactly where
+ * Oracle: specification, the lock plan's claim: two borrows take one lock exactly where
  * their kinds and key values under equality are one, every id's class field is its kind's class, and a call takes its
  * locks ordered by rank, then id, so where it waits it holds exactly its locks before the first that conflicts with a
  * lock another session holds or waits for, at their strongest modes, and once through it holds all of them; no call

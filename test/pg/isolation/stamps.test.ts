@@ -17,7 +17,7 @@
  * it waits on ended.
  *
  * Oracle: specification, the serial run of the committed calls in the order they committed (stamps.fixtures.ts
- * problemsOf), the claim of a READ COMMITTED stamp (docs/reads-and-writes.md "Instants"):
+ * problemsOf), the claim of a READ COMMITTED stamp:
  * every relation's rows are exactly the committed calls', each instant the greater of its call's clock reading and one
  * past the instant before it at its key, whichever clock and child of the key's scope stamped that one, one instant for
  * every row a call stamps there, each place one past the place before it from 0, so no instant repeats, none is lost and

@@ -211,7 +211,7 @@ const rolesOf = (s: LookupSketch): ReadonlyArray<EntryRole> =>
  * The model's verdict on the request's created index, restated from PostgreSQL's B-tree item limit (BTMaxItemSize,
  * 2,704 bytes) and pg_type's sizes, every key as itself in any order (`btreeTupleBytes`): a request that binds a text of
  * no byte bound by equality is refused naming each such text, since no entry holds one and R declares no digest of it to
- * seek by (docs/limits.md "Keys and indexes"; DigestFault `undeclaredDigest`), and it binds none of R's keys; where its keys fit an entry,
+ * seek by (DigestFault `undeclaredDigest`), and it binds none of R's keys; where its keys fit an entry,
  * every key; otherwise a key left out, the widest first (a key of no byte bound widest of all), the first of two as wide,
  * of those whose leaving takes no other key's order with it: each it binds by equality, and the last it holds, whatever
  * it does with it; until the rest fit, each left out a filter beside the index. A request left no key is refused by the

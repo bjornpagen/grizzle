@@ -6,7 +6,7 @@
  * Red at main while ClosedSnapshot and PartSnapshot are stored as joins of every snapshot they close: the attempt
  * inserts one ClosedSnapshot row a snapshot of the item, and the end one PartSnapshot row a snapshot of the part, the
  * learner's whole history (qti-pie at grizzle b3efd10a: answer 114 -> 721 WAL records a call, submit 1,496 -> 2,711, at
- * 300 saves). Owner: lane F-UPKEEP-2 (docs/open-work.md HISTORY-CLOSED-SNAPSHOT for the attempt, HISTORY-PART-SNAPSHOT
+ * 300 saves). Owner: lane F-UPKEEP-2 (HISTORY-CLOSED-SNAPSHOT for the attempt, HISTORY-PART-SNAPSHOT
  * for the end). A save's counts are flat: qti-pie's grown save is first-touch full-page images, which the law leaves
  * out, and read work.
  *
@@ -53,7 +53,7 @@ export const aGradedCallCostsTheSameAtAFreshLearnerAndAtAGrownOne = property.exh
 					"test/pg/history/graded.test.ts#aGradedCallCostsTheSameAtAFreshLearnerAndAtAGrownOne:-:1"
 				),
 				reason:
-					"the attempt that closes item 1 at a learner grown by its saves: ClosedSnapshot, stored as a relation read by reference, gains a row for every snapshot of the item, about 2,040 inserts into its table at 2,047 grown saves where a fresh learner's attempt makes 2, and its upkeep reads every snapshot of the item (docs/open-work.md HISTORY-CLOSED-SNAPSHOT, lane F-UPKEEP-2): red until the attempt costs its history through log n alone",
+					"the attempt that closes item 1 at a learner grown by its saves: ClosedSnapshot, stored as a relation read by reference, gains a row for every snapshot of the item, about 2,040 inserts into its table at 2,047 grown saves where a fresh learner's attempt makes 2, and its upkeep reads every snapshot of the item (HISTORY-CLOSED-SNAPSHOT, lane F-UPKEEP-2): red until the attempt costs its history through log n alone",
 				since: "2026-12-11"
 			},
 			{
@@ -61,7 +61,7 @@ export const aGradedCallCostsTheSameAtAFreshLearnerAndAtAGrownOne = property.exh
 					"test/pg/history/graded.test.ts#aGradedCallCostsTheSameAtAFreshLearnerAndAtAGrownOne:-:2"
 				),
 				reason:
-					"the end of part 1 at a learner grown by saves of its item: PartSnapshot, stored as a relation read by reference, gains a row for every snapshot of the part (docs/open-work.md HISTORY-PART-SNAPSHOT, lane F-UPKEEP-2): red until the end costs its history through log n alone",
+					"the end of part 1 at a learner grown by saves of its item: PartSnapshot, stored as a relation read by reference, gains a row for every snapshot of the part (HISTORY-PART-SNAPSHOT, lane F-UPKEEP-2): red until the end costs its history through log n alone",
 				since: "2026-12-11"
 			}
 		],

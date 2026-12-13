@@ -710,7 +710,7 @@ const sealReads: Arr.NonEmptyReadonlyArray<SealRead> = [
 /**
  * An installation over the rooms base, no role writing Adjoins (adjoinsUnwritten), with a lookout (lookoutRole) whose
  * write (sealTargets) reads beside its target one read of an immutable relation the spec's read clause decides by a
- * seal, a point or a lookup (docs/errors-and-concurrency.md "READ COMMITTED writes", what generate proves of a read;
+ * seal, a point or a lookup (what generate proves of a read;
  * sealReads), under that read's key law or not: 32 installations, the box of the shapes the model's borrow rules
  * (model/session/writes.ts readHold) took apart from grizzle's.
  */

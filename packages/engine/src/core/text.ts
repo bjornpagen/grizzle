@@ -25,8 +25,7 @@ import { compareStrings, inOrder, listOrder } from "#compiler/core/order.ts"
  * At every input boundary NUL, unpaired UTF-16 surrogates and text in no Unicode Normalization Form C are refused,
  * never replaced or rewritten: PostgreSQL text cannot hold U+0000; a lone surrogate is no Unicode scalar, so a UTF-8
  * encoder would silently substitute U+FFFD for it; and a text not in NFC spells, in another sequence of scalars, a text
- * one in NFC spells, so two equal-looking texts would be two keys (CONTRIBUTING "Settled decisions (do not reopen)",
- * its entry "Text is NFC: refused otherwise, never normalized"). A declared name is storable text too (ir/desc.ts), so
+ * one in NFC spells, so two equal-looking texts would be two keys: text is NFC, refused otherwise, never normalized. A declared name is storable text too (ir/desc.ts), so
  * the rule lives below every layer that states one.
  */
 

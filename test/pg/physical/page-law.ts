@@ -29,8 +29,7 @@
  *   B-tree's row does. The operator classes grizzle's GiST indexes take, range_ops, inet_ops and btree_gist's, answer
  *   exactly at a leaf (rangetypes_gist.c range_gist_consistent, network_gist.c inet_gist_consistent, btree_gist's
  *   gbt_*_consistent), so no index recheck removes a candidate. A descent whose consistent keys reach pages past its
- *   candidates' reads past them: a box over a range's (lower, upper), which no GiST key bounds (docs/open-work.md
- *   ALLEN-2D-CELLS).
+ *   candidates' reads past them: a box over a range's (lower, upper), which no GiST key bounds.
  * - An arm of an OR read by its arms past its first (sql/bind.ts Binder `#armed`), a keyed read whose filter is its
  *   exclusion of the arms before it alone (sql/bind.ts excludedArm): R the rows its index condition matched, those its
  *   exclusion removed among them, each a row an earlier arm returned. An OR read by its arms so reads within the sum of

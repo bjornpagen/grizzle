@@ -102,7 +102,7 @@ export const everySqlBlockOfTheReadmeIsSqlGrizzleDrafts = property.exhaust(readm
 
 /**
  * Every claim an object the installation creates reads is the claims reader's, verified under the session's secret,
- * and no claim a statement a login serves reads is: docs/access.md "Security model", the login the trust boundary.
+ * and no claim a statement a login serves reads is: the login is the trust boundary.
  */
 export const everyClaimAnInstalledObjectReadsIsVerifiedAndEveryClaimAServedStatementReadsIsTheOneItsDbEntered =
 	property.exhaust(claimsReaders, {
@@ -124,7 +124,7 @@ export const everyClaimAnInstalledObjectReadsIsVerifiedAndEveryClaimAServedState
 				}),
 		oracle: {
 			kind: "specification",
-			name: 'docs/access.md "Security model": an installed object reads claims verified, a served statement as its Db entered them'
+			name: "an installed object reads claims verified, a served statement as its Db entered them"
 		},
 		show: (reader) => reader,
 		kept: [],

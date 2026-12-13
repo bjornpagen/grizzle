@@ -64,7 +64,7 @@
  * writes it once, its lock, or its insert where it was missing. So a stamp no row of the group took stores nothing a
  * later stamp reads: no caller, whatever keys it states, puts a gap in a group's places, and a group a delete emptied
  * stamps 0 again with no write of its head. A place's relation admits no put and a delete of whole groups alone
- * (write/frontend/instants.ts), and a delete stands in its unit (docs/schema.md "Units"), whose borrow at the unit's
+ * (write/frontend/instants.ts), and a delete stands in its unit, whose borrow at the unit's
  * key, which the group holds, orders it against every stamp of the group.
  *
  * A call stamps each key once: every statement part that stamps the head at a key in one call, a clock's own rows, its
@@ -75,7 +75,7 @@
  * 64-bit id, where a row's xmin, 32 bits, is a savepoint's own inside one and repeats past a wraparound that froze the
  * row (physical/ddl/seal.ts, which records its founder alike).
  *
- * Why a key's stamps follow its calls' commits, at every level (docs/reads-and-writes.md "Instants"): the function's
+ * Why a key's stamps follow its calls' commits, at every level: the function's
  * lock either inserts the key's row or locks the row it meets, waiting for a writer of it still in progress (PostgreSQL
  * 19, src/backend/executor/nodeModifyTable.c ExecOnConflictUpdate, heap_lock_tuple, the conflicting row read with
  * SnapshotAny), and its stamp reads the head after it; and it keeps that lock until its transaction ends, so two calls
@@ -84,7 +84,7 @@
  * whatever each call's clock read: a call that began before another committed reads an earlier clock, and `h + 1`
  * carries it past. An aborted call's rows are rolled back with it, so a place stays gapless. Every call that stamps
  * is a write, which runs READ COMMITTED, so no transaction snapshot keeps it from the head's latest version. A unit's
- * every write holds the unit's borrow exclusively at its key before its first statement (docs/schema.md "Units"), so its head's lock is one no other call of the key could have
+ * every write holds the unit's borrow exclusively at its key before its first statement, so its head's lock is one no other call of the key could have
  * met: it adds no wait. Calls that stamp different keys lock different rows and wait on nothing of each other's. Its
  * rows are taken in key order, so two calls that stamp several keys of one head never wait on each other in a cycle.
  *
@@ -96,7 +96,7 @@
  * as a borrow does. It returns each key and its stamp alone (write/insert/stamp.ts stampOutput), never the head's
  * stamper, so a call learns nothing of who stamped a key. A place's stamp is one past its group's greatest place, which
  * a caller at another tenant's group learns: only a caller that holds no EXECUTE on any stamp closes that
- * (STAMP-REACH, docs/open-work.md). No relation, law, judge, capture or
+ * No relation, law, judge, capture or
  * publication names the table, and certification reads the call as one that reads no relation's table
  * (program/isolation/certification.ts): a place's read of its group is of rows only a call that held the group's head
  * stored.

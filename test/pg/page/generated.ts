@@ -236,7 +236,7 @@ const caseStatements = (
  * The rows a case's statements may read: each, D's and every window's, at most the `answer` its query may hold by
  * structure (`answerBound`), so `statements` of them at most their product. A keyset window over an order no index
  * serves reads its whole answer to deliver its size, and a window at a position reads every row before it
- * (docs/reads-and-writes.md, Windows), so a case's cost is this product, never its answer or its window count alone:
+ * so a case's cost is this product, never its answer or its window count alone:
  * the kept 5-way cross product, 7,776 rows walked 4 and 7 rows at a time, holds both under 10,000 and would read 39
  * million rows.
  */
@@ -1371,7 +1371,7 @@ const coverage = (
 
 /**
  * Whether the caller passes a float -0 in a relation parameter: a value of its own, so a relation that holds 0 beside it
- * at otherwise equal fields holds two facts, which a read delivers as two rows (docs/reads-and-writes.md) and a page
+ * at otherwise equal fields holds two facts, which a read delivers as two rows and a page
  * orders by their zero signs (ir/compare.ts factOrderItems).
  */
 const negativeZeroRelation = (o: OrderedCase): boolean =>

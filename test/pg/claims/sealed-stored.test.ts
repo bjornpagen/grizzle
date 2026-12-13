@@ -1,6 +1,6 @@
 /**
  * A role whose scope binds a sealed unit reads every stored table its definition reads that unit by reference into, a
- * table of another unit, over its world, as it reads a member (docs/access.md, The scope of a role): where the
+ * table of another unit, over its world, as it reads a member: where the
  * definition carries the unit's key to the table's columns, the table read at the owner's keys there
  * (analysis/schema.ts worldTables, ir/derived.ts carriedRestrictions), and where it carries none, its definition read
  * over the world in its place (CheckedSchema serves). Where the world restricted only the unit's own members, each such

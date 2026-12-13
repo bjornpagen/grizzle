@@ -28,7 +28,7 @@ import type {
 } from "#test/support/worlds/model/types.ts"
 
 /**
- * A role relation in the role's write list, as docs/access.md "Writing through a role" defines it: a whole entry, written as
+ * A role relation in the role's write list defines it: a whole entry, written as
  * its relation itself, or a writable query entry, whose one rule's supplier carries the head fields and whose fixed
  * fields are filled from literals and claims. An entry the writable-entry rule refuses writes nothing.
  */
@@ -190,7 +190,7 @@ export const installedWrite = (
 /**
  * Whether grizzle refuses to build an installation, before anything reaches the database: a role's write list names a
  * relation the role does not hold, a whole entry over no ordinary relation, an entry the writable-entry rule refuses,
- * or two entries over one relation (docs/access.md "Writing through a role"), which the role's definition throws as it
+ * or two entries over one relation, which the role's definition throws as it
  * is built; or a value the installation states is no value of its field's domain, a term of a query entry's rule
  * (host.ts ruleFaults) or a law side's selector at a field of a roster, which grizzle refuses as it compiles it
  * (codeHandle, MalformedDescription), as it does each value naming a handle a migration removed from its roster.
@@ -840,7 +840,7 @@ const learnedAt = (
  * declared key (declaredKeys; seals.ts sealOf `point`), or it binds every field to one value for the call, the call's
  * own, a claim, a constant, or a stored row's field another positive match of its class, or the read itself, finds at
  * a learned site (learnedAt; borrows.ts onceAt), and those fields hold one. factSeal refuses as a point a read that
- * binds a field to a value the call gives, which no world tells apart here (docs/open-work.md SEAL-LADDER-TWICE).
+ * binds a field to a value the call gives, which no world tells apart here.
  */
 const pointAt = (
 	base: BaseSpec,

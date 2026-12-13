@@ -78,7 +78,7 @@ export const splitLibrary = (split: TextSplit): LibraryFn | undefined => {
 
 /**
  * Where a context's facts are read from (lower/conservative/claims contextSourceOf), by who reads them. The login is the
- * trust boundary (docs/access.md "Security model"), so the two readers differ in what the database must enforce:
+ * trust boundary, so the two readers differ in what the database must enforce:
  *
  * - `verified`: an object the installation creates, a view, a filter, a probe or any other function, which raw SQL of
  *   the login reaches and the database enforces claims through. It reads the transaction's claims document through the

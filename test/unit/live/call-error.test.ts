@@ -10,7 +10,7 @@
  *   40P01, so nothing committed and the same call may succeed; every other refusal of a statement, and every refusal of
  *   a read, which retries nothing, is retry `never`; its message is the failure's own. Oracle: PostgreSQL's
  *   documentation of deadlock_detected.
- * - A pattern's refusal is `paramRejected`, its `param` the refused place as data (docs/errors-and-concurrency.md "Errors and outcomes"), and
+ * - A pattern's refusal is `paramRejected`, its `param` the refused place as data, and
  *   the wire carries every error unchanged (decode after encode, live/codec.ts slotEncoders and slotDecoders).
  *
  * Features: a deadlock's refusal of a write, another refusal and a pattern's refusal, each on a read and on a write.
@@ -50,7 +50,7 @@
  *   cannot_connect_now, 08006 connection_failure, a router's failover's (PlanetScale's "no primary available"), and 25006
  *   read_only_sql_transaction, a write on a node a failover left read-only; any
  *   other SQLSTATE its own code), a session ended by the server or a statement refused by its
- *   SQLSTATE alike, and from docs/errors-and-concurrency.md "Errors and outcomes" for the socket's codes, a session the transport lost
+ *   SQLSTATE alike, and from the call-error reasons for the socket's codes, a session the transport lost
  *   (`sessionLost`) and every other end; its retry is `never` unless it is `unavailable`; its message is the
  *   failure's own; and
  *   the wire carries it unchanged (decode after encode, live/codec.ts slotEncoders and slotDecoders).
@@ -389,7 +389,7 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 				}),
 		oracle: {
 			kind: "specification",
-			name: 'PostgreSQL 19\'s errcodes.txt and docs/errors-and-concurrency.md "Errors and outcomes", as a table of kinds and reasons'
+			name: "PostgreSQL 19's errcodes.txt and the call-error reasons, as a table of kinds and reasons"
 		},
 		budget: { floor: 100 },
 		kept: [],
@@ -538,7 +538,7 @@ export const anInputsRefusalReadsAsInputWhoseReasonStatesItAsDataOnAReadAndAWrit
 					}),
 			oracle: {
 				kind: "specification",
-				name: 'docs/errors-and-concurrency.md "Errors and outcomes", `input`\'s reason'
+				name: "the call-error reasons, `input`'s reason"
 			},
 			kept: [],
 			kills: [

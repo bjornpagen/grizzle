@@ -1,7 +1,7 @@
 /**
  * An installation stores a derived relation no served read reaches only where its laws alone need its table, a law
  * judged on its definition costing more than its upkeep or judged by no probe (core/causes.ts LawsNeed: frozen,
- * founded, counted, reference), each class an open item of the judge that would take it (docs/open-work.md). The
+ * founded, counted, reference), each class an open item of the judge that would take it. The
  * set is a ratchet: it holds exactly the relations `stated` lists, so a change that stores another for its laws fails
  * here, and one that makes the judge take a class shrinks the list in the same commit.
  *

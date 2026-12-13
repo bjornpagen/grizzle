@@ -8,7 +8,7 @@
  * The box: the mutable Owner(o, by) owning a counted family of Member at `members` (shadowed-count.fixtures.ts), the
  * writer inserting it through Shadow, which names `o` `members`, alone or beside a Member of its family, in one stratum.
  *
- * Oracle: specification, docs/access.md ("Writing through a role": a query entry's columns come straight from one table;
+ * Oracle: specification (a query entry's columns come straight from one table;
  * "An entry over a family's owner writes the owner as a write of the table does"): the stored owner holds the stated key
  * and its count its members'. Kill: the entry's slot read off the owner's fields by their names.
  */
@@ -102,7 +102,7 @@ export const aMutableOwnerInsertedThroughAnEntryFieldNamedAsItsCountStoresTheFie
 				),
 		oracle: {
 			kind: "specification",
-			name: "a query entry's columns come straight from one table, and an entry over a family's owner writes the owner as a write of the table does (docs/access.md \"Writing through a role\")"
+			name: "a query entry's columns come straight from one table, and an entry over a family's owner writes the owner as a write of the table does"
 		},
 		box: "the mutable Owner owning a counted family of Member at `members`, inserted through Shadow naming its key `o` `members`, alone or beside a Member, in one stratum",
 		kept: [],

@@ -372,7 +372,7 @@ type ReadBackFault =
 	  }
 
 /**
- * The read-back oracle (CONTRIBUTING, the decision read back is the decision made): a folder reviewed with every
+ * The read-back oracle (the decision read back is the decision made): a folder reviewed with every
  * marked step taken and every placeholder given a value is read by `grizzle check` from its meta.json as written
  * (render/folder.ts readMeta) with no loss left undecided, and `grizzle migrate` finds no confirm or placeholder in
  * any of its files (findMarkers). Every fault found, none when it reads back.

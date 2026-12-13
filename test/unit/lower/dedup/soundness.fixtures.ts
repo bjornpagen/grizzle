@@ -184,7 +184,7 @@ export const sound = (
 	/**
 	 * The repeats the emitted SQL delivers: a node that only delivers another node's rows (an attachment, a law query,
 	 * an ordered result) lowers as that node, so a DISTINCT realized on it is never emitted. A repeat is two equal facts,
-	 * a float's -0 and +0 apart (distinctFactsOn), as grizzle's values are (docs/errors-and-concurrency.md, codecText):
+	 * a float's -0 and +0 apart (distinctFactsOn), as grizzle's values are (codecText):
 	 * an input set may hold both, and delivering both repeats nothing.
 	 */
 	const fragments = FragmentReference.delivered(dag, input, (node) =>

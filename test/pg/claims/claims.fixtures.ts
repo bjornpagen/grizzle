@@ -1154,7 +1154,7 @@ const startedOf = (state: State, claimed: ReadonlySet<Child>): ReadonlyArray<Eve
  * The model of a write under the claims `claimed` binds: a fact of a member at a child outside them is outsideWorld,
  * its laws judged over every row, so a number another child's assignment holds refuses an assignment on Assignment's
  * number key, and the state after it. grizzle's laws are over states, and a write whose every stated fact is stored as
- * stated changes nothing (statedBy; docs/reads-and-writes.md "A relation's rows are a set", the reinsert rule of
+ * stated changes nothing (statedBy; a relation's rows are a set, the reinsert rule of
  * test/support/families/again.ts), so it is unchanged before any law is judged, outsideWorld where a fact is of a child
  * outside the claims; every case below states a fact the state does not store as stated.
  */

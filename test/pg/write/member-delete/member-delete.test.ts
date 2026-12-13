@@ -26,8 +26,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 import { fullWorld } from "#test/support/worlds.ts"
 
 /**
- * A deletion is exact fact identity (types/changeset/changeset.ts, docs/reads-and-writes.md "A relation's rows are a
- * set"), of a family's member, of its owner and of a relation in no family alike: a fact at a stored row's key that
+ * A deletion is exact fact identity (types/changeset/changeset.ts), of a family's member, of its owner and of a relation in no family alike: a fact at a stored row's key that
  * differs from it elsewhere deletes nothing, so a client's delete from a stale read never removes the row put since,
  * nor recounts its family; the stored fact itself is deleted, its owner recounted, or its unit removed whole.
  *

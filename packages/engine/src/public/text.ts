@@ -113,7 +113,7 @@ export const base64Text: Pattern = Pattern.ofForm({ kind: "base64Text" })
 /**
  * keyTextBytes(fields): the most UTF-8 bytes a text can hold as itself beside `fields` in every index grizzle plans over
  * them and the text, whatever their order and whichever of them is a hidden column that may hold NULL (a key over a longer
- * one is refused, UnrepresentableKey; grizzle holds no key column by a digest of its own, docs/limits.md "Keys and indexes"):
+ * one is refused, UnrepresentableKey; grizzle holds no key column by a digest of its own):
  * PostgreSQL's limit on one B-tree entry (BTMaxItemSize) less its header, its null bitmap and what the fields take at
  * their longest, each at its worst alignment padding; and, where a range is among `fields`, the least of that and the
  * room its GiST entry leaves, which holds the text twice within a quarter of a GiST page (schema/representability.ts

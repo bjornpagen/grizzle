@@ -38,8 +38,7 @@ export type KeyedFeature =
 /**
  * Every case but R keyed by h alone over the computed field nesting members: there the whole key is the call's one
  * value, and a nesting keys its own rows by its key beyond its stamped fields, which it holds nonempty, so it dies at
- * write/family/nesting.ts keyedOf, as an owner keyed by a computed field alone does with no key generation
- * (docs/open-work.md CALL-KEYED-NESTING).
+ * write/family/nesting.ts keyedOf, as an owner keyed by a computed field alone does with no key generation.
  */
 export const keyedGen: Gen<KeyedCase> = (source) => {
 	const primary = source.draw(element<Primary>(["(b, h)", "(h, b)", "(h)"]))
@@ -62,7 +61,7 @@ export const keyedFeatures = (c: KeyedCase): ReadonlyArray<KeyedFeature> => [
 ]
 
 /**
- * The rule (docs/reads-and-writes.md "Writes", insertAllComputed): a key generation over computed fields alone is the
+ * The rule (insertAllComputed): a key generation over computed fields alone is the
  * call's one value too, so the write compiles and binds, the record computing h beside p, and two rows of the call
  * that agree at the key's other fields are two facts of one key; one over a field its rows state alone the host fills,
  * as any key generation; one over both is neither, refused where the write compiles.

@@ -25,7 +25,7 @@
  * its stamper; filer's second visit stands above its first, at or before the moment it committed, never at the moved
  * instant.
  *
- * Oracle: the specification, docs/reads-and-writes.md "Instants". Red at grizzle 07a5d10d (neon-cutover
+ * Oracle: the specification, the instants a write stamps. Red at grizzle 07a5d10d (neon-cutover
  * mig-roles-ddl#own-2): the stamp function took `__clock` and advanced the head to `greatest(__clock, h + 1)`, so
  * student's call pushed learner 2's head a year ahead and filer's second visit stood there. Kill, by hand and kept: the
  * guard's setting of the head left out (clocked.ts `settled` the lock alone) and the stamp writing the head again turns
@@ -253,7 +253,7 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 					Effect.scoped,
 					bounded
 				),
-		oracle: { kind: "specification", name: `docs/reads-and-writes.md "Instants"` },
+		oracle: { kind: "specification", name: "the instants a write stamps" },
 		box: "student's login a mover or not, its transaction moved a year ahead or not, its direct stamp of learner 2 between filer's two visits there",
 		kept: [],
 		kills: [

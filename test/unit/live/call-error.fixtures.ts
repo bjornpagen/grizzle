@@ -291,8 +291,7 @@ const sqlstateTable: Arr.NonEmptyReadonlyArray<readonly [string, Expected]> = [
 ]
 
 /**
- * The SQLSTATEs whose refusal may pass, read alike wherever the server reports them (docs/errors-and-concurrency.md
- * "Errors and outcomes", `unavailable`): retry safe on a read and a write as at a connection's startup.
+ * The SQLSTATEs whose refusal may pass, read alike wherever the server reports them (`unavailable`): retry safe on a read and a write as at a connection's startup.
  */
 export const passing: ReadonlySet<string> = new Set(
 	Arr.flatMap(sqlstateTable, ([code, expected]) => (expected.kind === "unavailable" ? [code] : []))
@@ -331,7 +330,7 @@ const expectedOfReport = (report: Report): Expected =>
 		: { kind: "failed" })
 
 /**
- * The oracle's table of socket codes, written from docs/errors-and-concurrency.md "Errors and outcomes": each code a
+ * The oracle's table of socket codes, written from each code a
  * reason names; any other code names no cause that passes, and is `failed`.
  */
 const socketTable: Arr.NonEmptyReadonlyArray<readonly [string, Expected]> = [
@@ -361,8 +360,7 @@ const errnoNames: Arr.NonEmptyReadonlyArray<string> = Arr.dedupe(
 )
 
 /**
- * What a TLS handshake that failed with `code` reads as, by docs/errors-and-concurrency.md "Errors and outcomes":
- * `tlsUnverified`, for a certificate's or a negotiation's code; a socket that failed under the handshake is SocketFailed,
+ * What a TLS handshake that failed with `code` reads as, by `tlsUnverified`, for a certificate's or a negotiation's code; a socket that failed under the handshake is SocketFailed,
  * a socket's failure (wire/session.ts Handshakes).
  */
 const expectedOfHandshake = (): Expected => credential("tlsUnverified")
@@ -379,7 +377,7 @@ type Ended =
 	| "no TLS 1.3 offered"
 	| "no ALPN postgresql selected"
 
-/** What each other end reads as, by docs/errors-and-concurrency.md "Errors and outcomes". */
+/** What each other end reads as. */
 const endedOracle: { readonly [E in Ended]: Expected } = {
 	"the credential Effect refused": credential("providerRefused"),
 	"the credential provider unavailable": unavailable("providerUnavailable"),

@@ -41,7 +41,7 @@ const unitEscapes = (char: string): string => Arr.join(Arr.map(codeUnits(char), 
 const count = (text: string, char: string): number => Str.split(text, char).length - 1
 
 /**
- * One code point of a string literal quoted with `quote`, escaped as `docs/printer.md` Strings says;
+ * One code point of a string literal quoted with `quote`, escaped as the printer's strings are;
  * `asciiOnly` escapes every code unit above U+007E as well.
  */
 const escaped = (char: string, quote: string, asciiOnly: boolean): string => {
@@ -89,7 +89,7 @@ const jsDocPattern = regex(
 )
 
 /**
- * Generator-owned JSDoc text from a fixed template (`docs/printer.md` JSDoc). Spec prose never
+ * Generator-owned JSDoc text from a fixed template (the printer's JSDoc pass). Spec prose never
  * reads as one. Minted only here, by `isJsDocText`.
  */
 export type JsDocText = string & Brand.Brand<"JsDocText">

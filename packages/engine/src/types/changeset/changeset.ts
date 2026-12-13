@@ -1876,7 +1876,7 @@ type EditsTwice<St, Seen extends boolean = false> = St extends readonly [
 /**
  * A family's members are written in one stratum, as write/frontend/compile.ts refuses (`editingStrata`): each stratum's
  * family statements are drawn from the state the strata before it leave, which no property of grizzle's holds beside
- * another stratum's edits of a family's members yet (docs/open-work.md ONE-STRATUM-FAMILY-EDITS).
+ * another stratum's edits of a family's members yet.
  */
 type EditsRefusal<Twice> = Twice extends true
 	? Refusal<"a ChangeSet writes a family's members in one stratum: each stratum's family statements are proved against one stratum's edits alone">
@@ -2266,7 +2266,7 @@ export type KeyHost =
  * - `key`: one violating fact's relation and its key values, never a payload column. A write statement's refusal names
  *   the key you submitted, in the fields you wrote it in, a collision with a fact outside the written entry included. A
  *   deferred foreign key's refusal at COMMIT names the primary key of the least row it leaves unmatched, which the
- *   write's statements sent again in a transaction that rolls back leave (docs/errors-and-concurrency.md "Errors and outcomes", Witness).
+ *   write's statements sent again in a transaction that rolls back leave (Witness).
  * - `drawn`: one violating fact's relation and its key, where the database draws a field of that key as its statement
  *   writes the row, which no host value holds: `values` the key's other fields, as `key` names them, and `drawn` each
  *   drawn field by what draws it (DrawnBy), never a value guessed for it. A field the call computes is in `values`
@@ -2298,9 +2298,9 @@ export type Witness =
 
 /**
  * What supplies a key field the database writes and no host value holds (Witness `drawn`): `clock`, the database's
- * clock, an instant it stamps as the insert adds its row (docs/reads-and-writes.md "Instants") or a field the call computes from its
+ * clock, an instant it stamps as the insert adds its row or a field the call computes from its
  * reading of the clock, transaction_timestamp, one value a call; `place`, a place its insert stamps, one past its
- * group's greatest (docs/reads-and-writes.md "Places"); `call`, a field the call computes by a term over its parameters the host does not
+ * group's greatest; `call`, a field the call computes by a term over its parameters the host does not
  * evaluate, which the statement evaluates.
  */
 export type DrawnBy = "clock" | "place" | "call"

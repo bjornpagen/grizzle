@@ -328,7 +328,7 @@ export interface FlatWrites {
 export type FlatState = ReadonlyMap<string, RefRow>
 
 /**
- * What one stratum does to a flat relation (docs/reads-and-writes.md "A relation's rows are a set"; GENPK-B's host semantics): its
+ * What one stratum does to a flat relation (GENPK-B's host semantics): its
  * deletions remove the stored facts they name exactly, each puts' key displaces its stored occupant, and its additions,
  * inserts and puts, identical facts collapsed into one, join the state that leaves; two facts left at one key are the
  * primary key's violation, the write refused, its witness the key. A deletion names its fact by every field, so one
@@ -524,7 +524,7 @@ interface FamilyWrites {
 	readonly treeDelete: ReadonlyArray<{ readonly package: "p" | "q"; readonly path: string }>
 }
 
-/** A node of a tree beside the fields grizzle draws for it (docs/schema.md, `tree`). */
+/** A node of a tree beside the fields grizzle draws for it (`tree`). */
 interface PlacedNode {
 	readonly node: NodeRow
 	/** Its place in pre-order. */
@@ -581,11 +581,11 @@ const sameDoc = (a: DocRow, b: DocRow): boolean =>
  * inserted owner's key that differs from it is refused on the owner's primary key, and a member whose path's digest is
  * not its owner's on its own key, two lines at one key on Line's, a document's refused on its key among them, and two tree nodes at one key on TreeNode's, a
  * member off its root's path at a node of the tree its path names among them (FamilyBreach). An insert that repeats a stored document exactly, its title and
- * its groups, the lines and notes it nests, changes nothing and meets it (docs/reads-and-writes.md "Rows an insertion met"),
+ * its groups, the lines and notes it nests, changes nothing and meets it,
  * and so does a tree node equal at every field to the stored node at its key: a tree inserted again as it is stored
  * changes nothing, and one that differs from it at a node is refused on TreeNode's key. A stored document or tree the
  * stratum deletes and inserts again exactly, a document's groups and a tree's every node included, stays: a row one
- * stratum both adds and deletes stays (docs/reads-and-writes.md), so neither its delete nor its insert changes a row.
+ * stratum both adds and deletes stays, so neither its delete nor its insert changes a row.
  * The stratum changes a row where it inserts a fresh document or a node at a key no stored node holds, or deletes a
  * stored document or tree it does not insert again exactly.
  */
@@ -985,7 +985,7 @@ type SetOutcome =
 	| { readonly kind: "applied"; readonly state: SetState; readonly changed: boolean }
 
 /**
- * What a ledger step does (docs/reads-and-writes.md "A relation's rows are a set"): a stratum as the flat model's, its deletions exact,
+ * What a ledger step does: a stratum as the flat model's, its deletions exact,
  * its puts displacing at the key, two facts left at one key refused; a whole child's delete removes every row of the
  * child; a reweigh puts every row of the child back at the weight it states, a described put of the relation's own
  * facts, which proves each row stored and updates it in place.

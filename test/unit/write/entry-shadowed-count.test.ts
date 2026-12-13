@@ -1,5 +1,5 @@
 /**
- * A query entry over a family's owner names its fields as it will (docs/access.md "Writing through a role": its columns
+ * A query entry over a family's owner names its fields as it will (its columns
  * come straight from one table), and its slot carries them by those names: an immutable owner's insert through it
  * carries the owner's counts and ends beside them by theirs (write/frontend/compile.ts `owned`), so an entry field named
  * as one of them is refused when the write compiles, naming the field, where the slot would hold two columns of one
@@ -12,9 +12,9 @@
  * Members in one stratum. Each case's login is compiled as `grizzle generate` compiles it (test/support/change-login.ts).
  *
  * Property, per case: the write compiles, except the immutable owner's entry naming `o` `members`, refused
- * (UnsupportedOperation) as a field named as Owner's members. Oracle: specification, docs/access.md ("An entry over a
+ * (UnsupportedOperation) as a field named as Owner's members. Oracle: specification ("An entry over a
  * family's owner writes the owner as a write of the table does": no row states its counts and ends) and
- * docs/schema.md ("A closed owner's family is fixed when the owner is inserted", so its insert carries them). Kill: the
+ * a closed owner's family is fixed when the owner is inserted, so its insert carries them. Kill: the
  * refusal dropped.
  *
  * Features: each mutability and naming; a write refused.
@@ -85,7 +85,7 @@ export const anEntryFieldNamedAsItsImmutableOwnersCountIsRefusedAndAMutableOnesI
 		box: "Owner(o, by) owning a counted family of Member at `members`, immutable or mutable inside a unit, inserted through the query entry Named naming `o` `members` or `key`, beside Members in one stratum",
 		oracle: {
 			kind: "specification",
-			name: "an entry over a family's owner writes it as a write of the table does, no row stating its counts and ends (docs/access.md \"Writing through a role\"); a closed owner's family is fixed when it is inserted (docs/schema.md \"A closed owner's family is fixed when the owner is inserted\"), so its insert carries its counts beside the entry's fields by their names"
+			name: "an entry over a family's owner writes it as a write of the table does, no row stating its counts and ends; a closed owner's family is fixed when it is inserted, so its insert carries its counts beside the entry's fields by their names"
 		},
 		kept: [],
 		kills: [

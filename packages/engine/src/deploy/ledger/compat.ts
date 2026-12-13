@@ -1,6 +1,6 @@
 /**
  * What a migration folder is to the snapshots before it, derived at migrate time from its own SQL files, never declared
- * by a person and never recorded in meta.json (CONTRIBUTING.md, the settled decision on format crossings): `compatible`, where every statement of
+ * by a person and never recorded in meta.json (the settled decision on format crossings): `compatible`, where every statement of
  * every file only adds what a statement compiled at an earlier snapshot can neither name nor observe, so a Db compiled at
  * the folder's source runs every statement it holds, with the same answers and refusals, against the catalog the
  * folder leaves; `breaking` otherwise, naming the first statement that is not (FolderStep). The snapshot guard admits a

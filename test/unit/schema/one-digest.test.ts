@@ -99,7 +99,7 @@ export const aRelationDeclaringOneSha256DigestOfATextCompilesAndOneDeclaringTwoI
 			}),
 		oracle: {
 			kind: "specification",
-			name: 'docs/limits.md "Keys and indexes" restated: a text has one declared digest, a second of it refused naming both'
+			name: "the key rule: a text has one declared digest, a second of it refused naming both"
 		},
 		kept: [],
 		kills: [

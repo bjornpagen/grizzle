@@ -566,7 +566,7 @@ export const aDecimalsParseIsProvedExactlyWhenTheOperandsLanguageIsInsideDecimal
  * digits, casts into it total; and lexicalForm of a domain, whose values are fewer than its base's form names, is
  * refused.
  *
- * Oracle: the specification, docs/reads-and-writes.md "Parsing text". Features: every route.
+ * Oracle: the specification. Features: every route.
  */
 export const aLexicalFormsByteBoundRidesOnItsPatternSoItsMatchAndItsFieldProveTheParseTotal =
 	property.exhaust(finite(word(formBytesBox)), {
@@ -584,7 +584,7 @@ export const aLexicalFormsByteBoundRidesOnItsPatternSoItsMatchAndItsFieldProveTh
 			}),
 		oracle: {
 			kind: "specification",
-			name: "docs/reads-and-writes.md Parsing text: a lexical form's language within its bytes"
+			name: "parsing text: a lexical form's language within its bytes"
 		},
 		box: "every route: numericText's guard, numericText's field, an exact integer's field, a domain's form",
 		kept: [],

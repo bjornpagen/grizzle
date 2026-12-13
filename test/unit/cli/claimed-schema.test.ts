@@ -10,7 +10,7 @@
  * and without `--schema`, migrate, drift) refuses the directory, SchemaClaimed naming the schema, before it connects,
  * since no uninstall could tell whose that schema's objects are.
  *
- * Oracle: the rule stated (docs/operations.md "Migrations", the `schemas` setting): no PostgreSQL schema is claimed by a level of two
+ * Oracle: the rule stated (the `schemas` setting): no PostgreSQL schema is claimed by a level of two
  * installations.
  *
  * Box, exhausted: each command over the committed files, the uninstall by each installation's name.
@@ -86,7 +86,7 @@ export const noPostgreSQLSchemaIsClaimedByALevelOfTwoInstallations = property.ex
 			),
 		oracle: {
 			kind: "specification",
-			name: "no PostgreSQL schema is claimed by a level of two installations (docs/operations.md, its Migrations section)"
+			name: "no PostgreSQL schema is claimed by a level of two installations (its Migrations section)"
 		},
 		kept: [],
 		kills: [

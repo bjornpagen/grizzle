@@ -27,7 +27,7 @@ const heldRole = (
 }
 
 /**
- * The invariants a state keeps, restating docs/access.md "Permissions", "Security model", "Deploying" and "Rules":
+ * The invariants a state keeps, of permissions, the security model, deploying and rules:
  *
  * - laws-hold: reality breaks no law, whoever wrote it;
  * - claims-end-with-transaction and role-ends-with-transaction: a pooled connection carries neither claims nor a role

@@ -81,7 +81,7 @@ export type RowPredicate =
 export type ComparisonOp = "<" | "<=" | "=" | "<>" | ">=" | ">"
 
 /**
- * A law as the base declares it, one arm per law family docs/schema.md "Rules" lists: a unique key (`key`), none of
+ * A law as the base declares it, one arm per law family: a unique key (`key`), none of
  * whose fields is a range; a no-overlap key (`rangeKey`), a key with a range field; a row check; a foreign key; a
  * coverage.
  */
@@ -345,7 +345,7 @@ export interface InstalledNames {
 export type HandleCodes = Readonly<Record<string, ReadonlyArray<string>>>
 
 /**
- * Why a query entry cannot be written, restating the writable-entry rule of docs/access.md "Writing through a role" clause by clause: a field of the
+ * Why a query entry cannot be written, stating the writable-entry rule clause by clause: a field of the
  * target outside the head and outside its primary key that is not fixed is `field-not-fixed`; a primary-key field
  * neither in the head nor fixed is `key-not-determined`. Every other match, negation and comparison of a rule only
  * filters under set semantics, so no refusal names it.
@@ -716,7 +716,7 @@ export type ReadVia =
 /**
  * The snapshot the opening role's login layer is given (DbConfig): the installation's own, an older version's, or
  * another schema's. The layer compares nothing with it and Db.open contacts nothing, so a Db opens on either of the
- * others too, and every one of its calls that sends SQL meets the snapshot guard (docs/operations.md "Deploying").
+ * others too, and every one of its calls that sends SQL meets the snapshot guard.
  */
 export type SnapshotRef = "current" | "stale" | "foreign"
 
@@ -794,7 +794,7 @@ export type SqlState =
 	| "other"
 
 /**
- * What refuses a token (docs/errors-and-concurrency.md "Errors and outcomes"): Db.open's own parse, a token that is no token68, a
+ * What refuses a token: Db.open's own parse, a token that is no token68, a
  * TokenMalformed, before verify runs; its match to the role, a token where the role reads no context or none where it
  * reads one, a TokenUnmatched, before verify runs too; verify, its refusal or throw a TokenRefused; the payload verify
  * returns, no object, a PayloadRefused; or the claims, a ClaimRefused.
@@ -1039,7 +1039,7 @@ export interface DirectSessionState {
 	readonly prepared: Readonly<Record<string, PreparedRead>>
 	/**
 	 * Every statement its direct actions sent the transaction, in order (BEGIN's own take on a role and set claims, which
-	 * the session's world shows): what a refusal at COMMIT, which judges them, may quote (docs/errors-and-concurrency.md "Errors and outcomes": the
+	 * the session's world shows): what a refusal at COMMIT, which judges them, may quote (the
 	 * values a statement was given), and what the transaction sends again when it is begun again (drive/index.ts
 	 * answered).
 	 */
@@ -1066,8 +1066,7 @@ interface ConnectionState {
  * runner records with the folder's first committed file, or, when that first file runs outside a transaction (new enum
  * labels, concurrent indexes), in a transaction of its own before the file's statements; `untouched` while it holds no
  * row of it, a first file that runs in a transaction having failed or been killed before it committed, so the catalog
- * is exactly the installation's. While a folder is unfinished every Db call and every Db.open is refused (docs/operations.md
- * "Deploying").
+ * is exactly the installation's. While a folder is unfinished every Db call and every Db.open is refused.
  */
 export type LedgerStanding = "untouched" | "unfinished"
 
@@ -1272,7 +1271,7 @@ export type WorldFeature =
 export type PageKey = "proven-key" | "heading-key"
 
 /**
- * How a read-back's delta stands to the change, by docs/reads-and-writes.md "Writes"' rule (session/apply.ts deltaOf): `untouched`, the
+ * How a read-back's delta stands to the change "Writes"' rule (session/apply.ts deltaOf): `untouched`, the
  * change writes nothing the relation's definition reads, so its delta is empty; `written`, the relation is written and
  * the change writes nothing else its definition reads, so its delta is its target's; `beside`, a whole entry over a
  * target the change writes through another entry, whose delta is the target's own; `undetermined`, any other, whose
@@ -1281,7 +1280,7 @@ export type PageKey = "proven-key" | "heading-key"
 export type ReadBackClass = "untouched" | "written" | "beside" | "undetermined"
 
 /**
- * The family of the law a refusal names (docs/schema.md "Rules"): a key or a no-overlap key (a primary or a candidate one), a
+ * The family of the law a refusal names: a key or a no-overlap key (a primary or a candidate one), a
  * row check, a domain's or a pattern's domain CHECK, a containment, or a coverage.
  */
 export type LawFamily = "key" | "range-key" | "check" | "domain" | "contained" | "covered"
@@ -1298,11 +1297,11 @@ export type LawPath = "entry" | "whole" | "direct"
  */
 export type WriteShape = "range-key" | "pure-set"
 
-/** The domain kinds a context field takes (docs/access.md "Permissions"): never a range. */
+/** The domain kinds a context field takes: never a range. */
 type ClaimDomain = Exclude<FieldDomain["kind"], "range">
 
 /**
- * The SQLSTATEs a hand-set claim its field refuses meets where a statement reads it (docs/access.md "Direct SQL access"): no
+ * The SQLSTATEs a hand-set claim its field refuses meets where a statement reads it: no
  * value of its type, an integer past its range, a value its domain, pattern or roster refuses.
  */
 export type ClaimRefusal = Extract<SqlState, "22P02" | "22003" | "23514">
@@ -1313,7 +1312,7 @@ export type RefinedClaim = Extract<ClaimDomain, "domain" | "text" | "handle">
 /** Where a statement reads a claim: delivered into an output column, or only in a filter. */
 export type ClaimReadAt = "output" | "filter"
 
-/** An applied insertion, by the role relation it goes through: a whole entry or a query entry (docs/reads-and-writes.md "Writes"). */
+/** An applied insertion, by the role relation it goes through: a whole entry or a query entry. */
 export type AdditionFeature = `addition:${"whole" | "entry"}`
 
 /**

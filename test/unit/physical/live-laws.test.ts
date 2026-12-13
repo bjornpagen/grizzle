@@ -8,7 +8,7 @@
  *
  * The bound is a ratchet: each case holds exactly the reads `counted` states for its count of laws, so a landing that
  * raises one fails here and one that lowers one states its new count in the same commit. The open fix,
- * SHARED-DERIVATION (docs/open-work.md, owner F-DELTA with F-PROBE-SHARE), derives each live relation once a judge run,
+ * SHARED-DERIVATION (owner F-DELTA with F-PROBE-SHARE), derives each live relation once a judge run,
  * every law over it reading that one derivation, and lowers every count to the one law's, 2.
  *
  * Box: one, three or six checks over Step, each of its own value, under a schema no program reads.

@@ -6,7 +6,7 @@
  * rows there. Before, each was refused (UnsupportedOperation): a put, a nesting and a nested row were written by
  * statements of their own, before the family statement drew the members from the query's rows.
  *
- * Oracle: specification, docs/reads-and-writes.md ("Writes": a counted family's member may be inserted by a query, its
+ * Oracle: specification (a counted family's member may be inserted by a query, its
  * owner the stratum writes written by the same statement). test/pg/write/folded-owners runs each on the cluster.
  */
 

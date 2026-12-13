@@ -19,7 +19,7 @@ import { regex } from "arkregex"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import { isStorableText } from "#test/support/storable.ts"
 /**
- * The claims rules of docs/access.md "Permissions" and "Security model", restated over a verified payload: a context reads its fields
+ * The claims rules, stated over a verified payload: a context reads its fields
  * from the payload's own top level or from the nested claim object its `claim` names; an absent claim object is no
  * fact; a claim object that is no object, a field missing from it, or a value its field's encoder refuses is refused at
  * stage token (ClaimRefused); keys no context names are ignored. The host decides every type but a refinement: a text
@@ -207,7 +207,7 @@ const notAnObject = 42
 export const handedMalformed = (token: Token): boolean => token.kind === "wild" && token.text === ""
 
 /**
- * What Db.open makes of a token for a role (docs/access.md "Permissions", "Security model"): a token that is no token68
+ * What Db.open makes of a token for a role: a token that is no token68
  * (handedMalformed) is refused by its parse, whatever the role reads; then the token is matched to the role, a role
  * that reads a context taking one and a role that reads none taking none, refused otherwise (TokenUnmatched) before
  * verify runs; none for a role that reads none is no context fact; otherwise verify runs once on it. The test verify

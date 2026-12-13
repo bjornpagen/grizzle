@@ -195,7 +195,7 @@ const classified = (sorted: readonly ReadEntry[]): PreviousManifest => {
 }
 
 /**
- * Prints the manifest in the `docs/printer.md` JSON layout: `{"files": [...]}` with entries sorted
+ * Prints the manifest in the printer's JSON layout: `{"files": [...]}` with entries sorted
  * by path (code-unit order), whatever the input order. The writer's own entries come in, each path
  * one the plan admitted once, so nothing here is refused.
  */

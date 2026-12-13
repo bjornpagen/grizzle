@@ -56,7 +56,7 @@
  *   by direct SQL (WrittenBy `direct`), which borrows nothing, it is those roles' fault (BorrowFault `direct`): their
  *   writes run through a ChangeSet would hold it.
  * - A series. A member that writes a relation a series is declared over borrows the series' one lock exclusively in
- *   flight, at no key, before its first statement (docs/schema.md "Units", its series), and every read it makes of the
+ *   flight, at no key, before its first statement (the series its unit declares), and every read it makes of the
  *   relation, positive, negated or counted, at any key or none, is held: no other call writes the relation while it
  *   holds the lock. A member that only reads it takes no lock, its reads judged as any read outside every unit is.
  * - The gate, for the immutable facts a member reads outside every unit: every row a write writes is joined with each
@@ -491,7 +491,7 @@ export interface BorrowInstallation {
 	 */
 	readonly foundedDirectly: ReadonlySet<string>
 	/**
-	 * The relations a series is declared over (docs/schema.md "Units", its series), by name: every ChangeSet that writes
+	 * The relations a series is declared over (the series its unit declares), by name: every ChangeSet that writes
 	 * one holds the series' one lock exclusively from before its first statement, so each read of it there is exact.
 	 */
 	readonly series: ReadonlySet<string>
@@ -2663,8 +2663,7 @@ const immutableFact = (p: PlacedRead): boolean =>
  * row it appends or each owner it inserts (write/family). Only that lowering reads by the rows a member states, each
  * read at that row's own group. Such a group is founded whole: a closed owner's members are inserted beside the owner
  * alone, and its count law refuses a call that commits a member at a group whose owner it did not insert, or an owner
- * restated with members other than the stored ones (docs/schema.md, "A closed owner's family is fixed when the owner is
- * inserted"), so the founding call commits the owner and every member there at once and none changes after. Whatever
+ * restated with members other than the stored ones, so the founding call commits the owner and every member there at once and none changes after. Whatever
  * mode the read takes, whatever else its statement writes and whichever statement of the call inserts the owner, the
  * read sees exactly what a serial history gives the call where the call commits, since the call commits a member at
  * each group read, or an owner there: at a group the call founds, no other call's member or owner there commits before
@@ -2779,7 +2778,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 	const reach = reachOf(member)
 	/**
 	 * The series relations the member writes, each of whose one lock it so holds exclusively from before its first
-	 * statement (docs/schema.md "Units", its series): no other call writes the relation while it holds the lock, so
+	 * statement (the series its unit declares): no other call writes the relation while it holds the lock, so
 	 * every read of it, positive, negated or counted, at any key or none, is exact and held.
 	 */
 	const serieses = new Set(

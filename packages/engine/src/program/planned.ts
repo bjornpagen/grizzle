@@ -1,7 +1,6 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 /**
- * The bound of the pg_stat_statements entries one call of a served program makes (docs/reads-and-writes.md "A call's planned queries are
- * bounded"): every statement the call sends, by the user it runs as, and every query PostgreSQL plans behind them, which the
+ * The bound of the pg_stat_statements entries one call of a served program makes: every statement the call sends, by the user it runs as, and every query PostgreSQL plans behind them, which the
  * installation's planned queries record (physical/planned/graph.ts PlannedGraph) and a walk from the call's own
  * statements reaches: the functions they call, the views and policies they read, the domains they cast to, the
  * triggers, referential actions and row checks of the relations they write, and so on from each of those.
@@ -905,7 +904,7 @@ export interface CompiledLocks {
  * The relations one call's transaction locks and keeps to its end (`lockedRelations`): `counted`, every one, a closed
  * bound (CompiledLocks); or `partial`, where the call reaches the application's declared functions, `functions`, by
  * their printed names, whose bodies grizzle never reads: what grizzle compiles locks `compiled`, and each such body may
- * lock more, a system catalog PUBLIC reads among them (docs/schema.md "Declared functions"), which no count sees.
+ * lock more, a system catalog PUBLIC reads among them, which no count sees.
  */
 export type LockedRelations =
 	| ({ readonly kind: "counted" } & CompiledLocks)
@@ -935,7 +934,7 @@ const lockedOf = (compiled: CompiledLocks, functions: ReadonlyArray<string>): Lo
 
 /**
  * The relations a call of `call` locks under the installation's planned queries `graph`, whose Db's own statements
- * are `session` (docs/reads-and-writes.md "A call's locked relations are counted"): every relation the walk of a
+ * are `session`: every relation the walk of a
  * session's later call, the hot path, reaches from the prologue's statement and the call's own, every write of them
  * counted as one that wrote rows, and from each function body, view, policy, row check, trigger and foreign key's check
  * they reach, the judges and upkeeps a commit runs among them, and each table the fence locks, alone (lockcmds.c
@@ -1048,7 +1047,7 @@ const bodyPlans = (body: PlannedBody): number => {
 
 /**
  * What a session's first call of `call` makes PostgreSQL compile and plan under the installation's planned queries
- * `graph`, whose Db's own statements are `session` (docs/reads-and-writes.md "A call's first plans are counted"): the
+ * `graph`, whose Db's own statements are `session`: the
  * queries of its frame (FrameStatement `query`: the reap window's read, the seal, the prologue's run), each text its own
  * statements send, and each body the walk of a session's first call runs (Walk `bodies`), every write of the call
  * counted as one that wrote rows: a PL/pgSQL body compiled once (pl_comp.c plpgsql_compile, funccache.c), a trigger's

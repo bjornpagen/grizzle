@@ -251,7 +251,7 @@ const immutableTables = (snapshot: MigrationTarget["snapshot"]): ReadonlySet<str
  * rows are immutable: a load's rows of an immutable relation are frozen once, as the load ends, so the anti-wraparound
  * vacuums the writes after it bring read the table's visibility map and nothing else; a mutable relation's rows, which
  * a later write may replace, are left to freeze as autovacuum finds them. Its ANALYZE counts the committed rows and
- * heals the count a VACUUM during a load left (docs/operations.md). Its restatement, sent in the same flight right after
+ * heals the count a VACUUM during a load left. Its restatement, sent in the same flight right after
  * it, states the table and its indexes of unknown size where the ANALYZE counted them 0, a table of no row or of none
  * committed, and checks MAINTAIN on the table (stat_utils.c RangeVarCallbackForStats), so a role that may not vacuum it
  * is refused (42501) where its VACUUM only warned and skipped it, having changed nothing. Each statement commits and

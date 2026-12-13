@@ -255,8 +255,7 @@ export const contentRead = "readSightings"
  * The writes, by program name: the one-stratum write, the two-strata one, the carried one, the content's publication of
  * a package, and a document's sightings. The carried write gives the first member's facts, then, in a stratum sequenced
  * after them, writes a member's rows from `held`, a relation parameter the call binds to the first member's rows at a
- * document before the call, which the second stratum reads past the first's writes, so the installation carries it
- * (docs/reads-and-writes.md "Writes").
+ * document before the call, which the second stratum reads past the first's writes, so the installation carries it.
  */
 export const wholeWrite = "writeWhole"
 export const strataWrite = "writeStrata"

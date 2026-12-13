@@ -16,7 +16,7 @@
  * family of Item, its generated `many` its count, inserted through Tallied, whose `many` binds `by`
  * (crossed-name.fixtures.ts); each beside two of its family's members, in one stratum.
  *
- * Oracle: specification, docs/access.md ("Writing through a role": a query entry's columns come straight from one
+ * Oracle: specification (a query entry's columns come straight from one
  * table; "An entry over a family's owner writes the owner as a write of the table does"): the stored owner holds each
  * field the entry states at the field it binds, its count its members', and each member the owner's `tag`.
  */
@@ -200,7 +200,7 @@ export const anOwnerInsertedThroughAnEntryFieldNamedAsAnotherFieldOfItsTargetIsS
 				),
 		oracle: {
 			kind: "specification",
-			name: "a query entry's columns come straight from one table, and an entry over a family's owner writes the owner as a write of the table does (docs/access.md \"Writing through a role\")"
+			name: "a query entry's columns come straight from one table, and an entry over a family's owner writes the owner as a write of the table does"
 		},
 		box: "the mutable Owner copied by its counted family's Members, inserted through Labelled naming `note` `tag` and `tag` `label`; the immutable Holder whose generated `many` is its count, inserted through Tallied naming `by` `many`; each beside two members, in one stratum",
 		kept: [],

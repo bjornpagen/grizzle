@@ -676,7 +676,7 @@ const pendingFolders = (state: ModelState): ReadonlyArray<InstallSpec> =>
 	state.migrations.kind === "pending" ? state.migrations.folders : []
 
 /**
- * A migration (docs/operations.md "Migrations"). An installation grizzle refuses to build (refusedAtBuild), or one that declares a
+ * A migration. An installation grizzle refuses to build (refusedAtBuild), or one that declares a
  * roster out of its codes' order against the installation its folder is drafted from (reorderedRoster), is refused as
  * it is built, before any migration is drafted. One a write of which looks a relation up for its borrow that its role
  * does not hold whole (outsideLookups) is refused as that write is compiled, OutsideRole, before any borrow is
@@ -805,7 +805,7 @@ const runToNew = (
 }
 
 /**
- * `grizzle drift` (docs/operations.md "Migrations"): with every folder applied, the catalog's departures from the snapshot. With
+ * `grizzle drift`: with every folder applied, the catalog's departures from the snapshot. With
  * folders pending it runs the runner's survey first (surveyed), refused at stage `credentials` where a login of the last
  * pending folder was made a superuser by hand, then resumes them, oldest first: stopped at a law a folder's data breaks,
  * it is refused with that SQLSTATE, the folders before it landed and the rest pending; every one applied, the last one's installation is

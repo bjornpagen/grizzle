@@ -2,10 +2,10 @@
  * The printer against TypeScript's own parser and the formatter. A generated module inside the printer's syntax subset
  * prints to text that TypeScript 7 parses with no syntax diagnostic and reads back as the module: object keys and
  * interface fields in UTF-16 code-unit order, unions flattened, imports as the same bindings. The text holds the
- * docs/printer.md layout: LF lines, one final newline, no trailing whitespace and no tab, two-space indents, exactly one
+ * the printer's layout: LF lines, one final newline, no trailing whitespace and no tab, two-space indents, exactly one
  * blank line between top-level blocks and none elsewhere, imports in their documented order, string literals in the formatter's quotes with every code point of the escape
  * set escaped as four uppercase hex digits and quoted keys ASCII, a JSDoc filled greedily, and a statement holding
- * `${...}` fenced for oxlint. oxfmt, under the options docs/printer.md names, leaves it unchanged. A module holding one
+ * `${...}` fenced for oxlint. oxfmt, under the printer's options, leaves it unchanged. A module holding one
  * planted construct outside the subset is refused with that construct's reason. A JSON value prints to text that reads
  * back as the value with its keys sorted and its objects broken, and a package manifest prints with its top-level keys
  * in the documented order, its dependency maps sorted and every array and object broken; the formatter leaves both
@@ -48,7 +48,7 @@ import {
 } from "#test/emit/printer.fixtures.ts"
 
 /**
- * A module inside the subset prints to text TypeScript reads back as the module, in the layout docs/printer.md and
+ * A module inside the subset prints to text TypeScript reads back as the module, in the printer's layout and
  * the formatter keep. Its budget is the count its suite stated
  * before the conversion: 300 independent cases, and up to 1500 steered while a situation is unreached.
  */

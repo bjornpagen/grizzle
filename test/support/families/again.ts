@@ -1,6 +1,6 @@
 /**
  * A stored instance of a fill specification (fill.ts) inserted again, identically or with drawn differences, and the
- * README's set rule as the model of what that insert does ("Writes": "add these rows; a row already present is no
+ * README's set rule as the model of what that insert does ("add these rows; a row already present is no
  * change", "A row holds the fields its caller writes", "A relation's rows are a set … Two rows of one relation that
  * share a key and differ elsewhere are invariant-rejected on that key"; "Families": "the insert states the owner's
  * members").
@@ -17,8 +17,7 @@
  *   keyOfRelation), where `id` is one more field it states;
  * - a stated row at a key no stored row holds is added, a counted member under a stored mutable owner joining its
  *   family; a counted member there under a stored closed owner is refused `every` on its family's rule alone, witnessed
- *   by its key (`joined`), since a closed owner's family is fixed when the owner is inserted (docs/schema.md "A closed owner's
- *   family is fixed when the owner is inserted", the owner restated as the insert again states every relation);
+ *   by its key (`joined`), since a closed owner's family is fixed when the owner is inserted (the owner restated as the insert again states every relation);
  * - a stated row equal to the stored row at its key, at every field it states, is no change;
  * - a stated row that differs there at a field its fact states, as written, in its `v`, its id, its place in a family
  *   (its group, a counted owner's or a sequence owner's key, a tree owner's start among them, and a sequence's index),
@@ -173,7 +172,7 @@ const without = (rows: ReadonlyArray<InstanceRow>, id: number): ReadonlyArray<In
 }
 
 /**
- * The relations a ChangeSet may delete whole (docs/schema.md "Families": "A group is deleted whole, through its owner"), as
+ * The relations a ChangeSet may delete whole ("A group is deleted whole, through its owner"), as
  * the generator draws them: each that owns a family and is no family's member but its own tree's, whose nested
  * relations, through every family, are members only of families owned within the unit, so its delete is one the README
  * admits (a delete whose nested rows include a member of a family whose owner it does not remove is refused when the
@@ -231,7 +230,7 @@ interface UnitDelete {
 /**
  * The delete of the units `ids` of `rows` whole, each with its component: every unit a row nested under it is nested
  * under too, transitively. A row nested under two units, a member of one's counted family and of the other's ordered
- * family, goes with either (docs/schema.md "Families": a unit "removes its rows and every row nested under them, through
+ * family, goes with either (a unit "removes its rows and every row nested under them, through
  * every family"), and the other's group would be left partial, which its family's own law refuses, as WHOLEDEL's suite
  * (test/pg/write/whole) judges. So a unit names its component, the delete removes components whole, and the rows it
  * leaves are a valid instance whose every group is as stored.
@@ -313,8 +312,8 @@ export type AgainVerdict =
 			readonly placed: ReadonlyArray<{ readonly row: InstanceRow; readonly family: number }>
 			/**
 			 * The stated counted members at a key no stored row holds under a stored closed owner, each refused on its
-			 * family's rule alone, and whether its group holds a stored member (`occupied`), which a write draws it past
-			 * (docs/schema.md "Families"). A refusal holds `keyed` or `joined` rows, or both.
+			 * family's rule alone, and whether its group holds a stored member (`occupied`), which a write draws it past.
+			 * A refusal holds `keyed` or `joined` rows, or both.
 			 */
 			readonly joined: ReadonlyArray<{
 				readonly row: InstanceRow

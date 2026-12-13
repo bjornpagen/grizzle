@@ -1,5 +1,5 @@
 /**
- * A call's borrow statement (docs/schema.md "Units"): one statement of its last flight, before every statement that reads or
+ * A call's borrow statement: one statement of its last flight, before every statement that reads or
  * writes a borrowed unit's rows takes its snapshot, that takes every lock the call borrows in flight (core/certificate.ts
  * Borrow `flight`), each once at the strongest mode its borrows name, ordered by its kind's rank (core/certificate.ts
  * LockOrder `ranked`), then its id (write/borrow/lock.ts lockId), by the installation's borrow function

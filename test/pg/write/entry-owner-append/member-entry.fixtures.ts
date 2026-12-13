@@ -172,7 +172,7 @@ export const memberRows = (
 			]
 
 /**
- * How a case ends (docs/access.md "Writing through a role"): a direct writer's Member row, whose `by` is not the
+ * How a case ends: a direct writer's Member row, whose `by` is not the
  * session's subject, is refused by PostgreSQL, 42501, under MyMember's row policy;
  * a served call by a session no editor is refused as outside MyMember (`outsideWorld`) before any member is written; an
  * editor's call is accepted where its owner is the session's, and refused by the database at the commit where its

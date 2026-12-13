@@ -3,7 +3,7 @@
  * left, nothing more, or more for a reason grizzle reads off the compiled write. An MCP door states it to a person's
  * agent as its tool's idempotentHint (served/catalogue.ts). It is a fact proved of the write, never assumed: a write is
  * stated to change nothing on a repeat only where each thing it writes is a function of the call's arguments alone, so
- * the repeat states again what is stored and the laws answer `unchanged` (docs/reads-and-writes.md: an insertion that
+ * the repeat states again what is stored and the laws answer `unchanged` (an insertion that
  * repeats a stored row at every field it states is an exact repeat; a put or an update of the facts stored changes
  * nothing; a delete of facts or of a selection by the call's values finds nothing left), and as soon as any of these
  * holds, more:

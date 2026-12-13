@@ -87,8 +87,7 @@ const installs = steeredAt(
 )
 
 /**
- * The verify of a login's layer whose roles read a context, given as the executor gives it (docs/access.md
- * "Permissions"): an open beside a role's own login is refused before any token is read, so a call is a defect.
+ * The verify of a login's layer whose roles read a context, given as the executor gives it: an open beside a role's own login is refused before any token is read, so a call is a defect.
  */
 const unreached = worldVerify(
 	() => Option.none(),

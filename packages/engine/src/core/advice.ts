@@ -89,8 +89,7 @@ export const routineAdviceUnder: { readonly [M in PlanAdvice]: (advice: Advice) 
  *   2026-12-12), where the advice's one descent reads the matching rows alone;
  * - `costs`: nothing pins it and its text stays as the advice's binding states it: an installed statement of an
  *   installation of no advice (a routine's, a view's, a judge's), whose text is the installation's DDL, which only a
- *   migration replaces, so its shape changes with the migration that carries every installed statement to it
- *   (KEY-CARRIER-INSTALLED in docs/open-work.md).
+ *   migration replaces, so its shape changes with the migration that carries every installed statement to it.
  */
 export type KeyCarrier = "advice" | "shape" | "costs"
 

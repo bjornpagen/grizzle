@@ -295,7 +295,7 @@ export const drift = Effect.fn("drift")(function* (
  * vacuumAnalyzeTargets), as the migration identity, which owns them. A load runs it once a phase's rows have committed:
  * its immutable rows are frozen once, there, so the anti-wraparound vacuums the writes after it bring read each such
  * table's visibility map and nothing else, and ANALYZE counts only committed rows, healing the count a VACUUM during the
- * load left (docs/operations.md). It reads the committed files and parses none, takes no apply lock and writes no row.
+ * load left. It reads the committed files and parses none, takes no apply lock and writes no row.
  */
 export const vacuumAnalyze = Effect.fn("vacuumAnalyze")(function* (
 	deployment: Deployment,

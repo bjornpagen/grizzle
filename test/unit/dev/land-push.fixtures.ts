@@ -179,7 +179,7 @@ export const lawed: FiniteSpace<Landing> = finite((source) => ({
 }))
 
 /**
- * The specification's verdict (CONTRIBUTING "How changes land"): a commit touching no packages/*\/src path passes the
+ * The specification's verdict: a commit touching no packages/*\/src path passes the
  * review rule; one touching it passes only by an answered review or an exhausted record naming tests it holds; and a
  * commit lands only when it passes that rule, the working tree is the commit's, a lane's own, never the store
  * checkout its workspaces are linked to, and that tree typechecks; and its rebase onto a main that moved during the
@@ -364,7 +364,7 @@ const checkerAt = (checker: keyof typeof checkers): string =>
 /**
  * The bash that makes the lane's change in jj where `undo` is not none: the change begun on main (the first commit),
  * writing `changed` and described by `message`, then an empty change on it, so git's HEAD is the change; another lane's
- * commit, made in a clone of hub.git, replacing docs/landed.md's line and pushed to both remotes' main; the change
+ * commit, made in a clone of hub.git, replacing notes/landed.md's line and pushed to both remotes' main; the change
  * rebased onto it in jj; then the file undone (restored from the change as it was before the rebase), undone and named
  * in an `Undoes:` trailer, or rewritten to a line of its own.
  */
@@ -380,15 +380,15 @@ const undoneLane = (
 	"jj new > /dev/null 2>&1",
 	"begun=$(jj log -r @- --no-graph -T commit_id)",
 	"git clone -q ../hub.git ../landed",
-	"echo new > ../landed/docs/landed.md",
+	"echo new > ../landed/notes/landed.md",
 	"git -C ../landed commit -q -a -m Landed.",
 	"git -C ../landed push -q ../hub.git HEAD:main && git -C ../landed push -q ../origin.git HEAD:main",
 	"landed=$(git -C ../landed rev-parse HEAD)",
 	"jj git fetch --remote hub > /dev/null 2>&1",
 	"jj rebase -b @ -d main@hub > /dev/null 2>&1",
 	...(undo === "rewritten"
-		? ["echo newer > docs/landed.md", "jj squash > /dev/null 2>&1"]
-		: ['jj restore --from "$begun" --into @- docs/landed.md > /dev/null 2>&1']),
+		? ["echo newer > notes/landed.md", "jj squash > /dev/null 2>&1"]
+		: ['jj restore --from "$begun" --into @- notes/landed.md > /dev/null 2>&1']),
 	...(undo === "named"
 		? [
 				`jj describe -r @- -m "$(printf '%sUndoes: %s\n' ${quoted(message)} "$landed")" > /dev/null 2>&1`
@@ -411,8 +411,8 @@ const undoneLane = (
  * first commit's tree is typechecked once, its pass kept in that cache, before the commit under landing moves the tool.
  */
 export const setupOf = (l: Landing, tools: Tools): string => {
-	const changed = l.touches === "src" ? "packages/engine/src/changed.ts" : "docs/changed.md"
-	const racing = l.race === "lost" ? "docs/racer.md" : changed
+	const changed = l.touches === "src" ? "packages/engine/src/changed.ts" : "notes/changed.md"
+	const racing = l.race === "lost" ? "notes/racer.md" : changed
 	const slice = slices[l.trailer]
 	const typing = typingTrees[l.typing]
 	const message = `Change.\n\n${Arr.join(
@@ -427,7 +427,7 @@ export const setupOf = (l: Landing, tools: Tools): string => {
 			"git init -q -b main work",
 			"cd work",
 			written("test/unit/held.test.ts", "held\n"),
-			written("docs/landed.md", "old\n"),
+			written("notes/landed.md", "old\n"),
 			written(".gitignore", "node_modules\n.turbo\n"),
 			written("turbo.json", tools.turboJson),
 			written("pnpm-workspace.yaml", "packages:\n  - packages/*\nverifyDepsBeforeRun: false\n"),

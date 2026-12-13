@@ -89,7 +89,7 @@
 			"cache": false
 		},
 		"//#documents": {
-			"description": "The properties that read the tree's texts as data, which no test's imports lead to: no file spells a retired name or word (old-names), every citation of a document names one heading of it (references), and the README's examples mirror, generate and check as the code does (test/types/examples blocks, generates and examples). Uncached by turbo: toolchain-test keeps each property's pass by its closure hash and the reads it made.",
+			"description": "The properties that read the tree's texts as data, which no test's imports lead to: no file spells a retired name or word (old-names), every citation of a document names one heading of it and none cites a document grizzle does not keep (references), and the README's examples mirror, generate and check as the code does (test/types/examples blocks, generates and examples). Uncached by turbo: toolchain-test keeps each property's pass by its closure hash and the reads it made.",
 			"cache": false
 		},
 		"//#dead-code": {

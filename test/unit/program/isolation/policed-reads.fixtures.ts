@@ -36,8 +36,7 @@ import { succeeded } from "#test/support/assert.ts"
  * Account and Grant (`others`, its policy a filter function's call); T's rows while the session's claim stands, a
  * filter reading no relation (`session`, its policy the membership itself); every row of T (`none`, no policy); or
  * every row of T in the writer's world (`scoped`, no policy), its scope binding T's unit at the numbers Holder gives the
- * session's user, so the entry's view reads T at its scope owner's keys, reading Holder (docs/access.md "The scope of a
- * role": every query entry's view is the world's).
+ * session's user, so the entry's view reads T at its scope owner's keys, reading Holder (every query entry's view is the world's).
  */
 export type Filter = "others" | "session" | "none" | "scoped"
 

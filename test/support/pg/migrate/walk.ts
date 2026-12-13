@@ -163,7 +163,7 @@ export const heldAtStep = (w: DraftedWalk, k: number, reader: Parameters<typeof 
  * PostgreSQL's refusal of the roster domain's in-place validation at the field's table and column (23514), which names
  * the table and column and no constraint (typecmds.c validateDomainCheckConstraint, errtablecol): a roster's bits
  * domain, whose CHECK serves no law by design (adapter/witness/keylaw.ts), so no law: a removed code still held is refused
- * by table and column, as docs/operations.md states of codes.
+ * by table and column of codes.
  */
 const refusesFor = (
 	v: GenVersion,

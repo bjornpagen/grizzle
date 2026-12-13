@@ -190,7 +190,7 @@ const builtDomainsOf = (base: BaseSpec): Effect.Effect<Readonly<Record<string, F
 	})
 
 /**
- * A context field's value: a field of the domains a context admits (docs/access.md "Permissions": text, uuid, boolean, the integer
+ * A context field's value: a field of the domains a context admits (text, uuid, boolean, the integer
  * types, builtDomains over them and closed handles). A domain is built on the domain builder's runtime path, whose
  * value is no `ContextField` by its type, so a context is built as a JavaScript caller builds one (contextOf).
  */
@@ -289,7 +289,7 @@ const sideOf = (space: Space, side: SideSpec) =>
 
 /**
  * The statement of one law spec. A coverage is a containment between two sides each ending in its range field, the
- * spec's sides holding their scalars alone (docs/schema.md "Rules": `contained` between two `range` fields).
+ * spec's sides holding their scalars alone (`contained` between two `range` fields).
  */
 const lawOf = (space: Space, law: LawSpec): Effect.Effect<Statement, RealizeRefused> =>
 	Effect.gen(function* () {

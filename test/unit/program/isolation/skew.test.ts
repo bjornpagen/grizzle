@@ -1,6 +1,6 @@
 /**
  * Each shape here is a real READ COMMITTED anomaly, and generate refuses each at the sites no borrow proves
- * (analysis/isolation/borrows.ts, docs/errors-and-concurrency.md "READ COMMITTED writes"), so none is served:
+ * (analysis/isolation/borrows.ts), so none is served:
  *
  * - the exclusion shape: a booking of a room where no block of it is, and a block where no booking is, each a negation
  *   of the other relation at the room. At READ COMMITTED a booking and a block of one room at once both commit, a write

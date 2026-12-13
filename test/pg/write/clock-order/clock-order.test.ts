@@ -10,7 +10,7 @@
  * Properties, per case: both calls are accepted; each call's rows at the key hold one instant; the second call's instant
  * is above the first's.
  *
- * Oracle: the specification, docs/reads-and-writes.md "Instants". Red at grizzle 569cc748 for every case with a row of
+ * Oracle: the specification, the instants a write stamps. Red at grizzle 569cc748 for every case with a row of
  * Ba (from qti-pie's T-TIMEBACK): the guard paired the scope's key with the row's child by position, so Ba's guard read
  * U's head at a = Ba.b and refused every insert (42883: text = bigint). Kill: the scope's key read off the child by position (stampedFields).
  *
@@ -113,7 +113,7 @@ export const aClocksGuardReadsItsScopesKeyByNameInEveryKeyOrder = property.exhau
 					Effect.scoped,
 					bounded
 				),
-		oracle: { kind: "specification", name: `docs/reads-and-writes.md "Instants"` },
+		oracle: { kind: "specification", name: "the instants a write stamps" },
 		box: "rows of Ab, Ba or both at U's key ('k1', 2), filed by two calls in turn",
 		kept: [],
 		kills: [

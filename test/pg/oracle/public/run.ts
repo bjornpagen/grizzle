@@ -1677,8 +1677,7 @@ interface Members {
 }
 
 /**
- * Whether grizzle's refusal `e` of a case's installation is UnrepresentableKey of entries no B-tree holds, as
- * docs/limits.md "Keys and indexes" states it of a read: every key it names a text of no byte bound (unboundedText, or
+ * Whether grizzle's refusal `e` of a case's installation is UnrepresentableKey of entries no B-tree holds of a read: every key it names a text of no byte bound (unboundedText, or
  * undeclaredDigest where the read binds it by equality and the schema declares no digest of it, which no generated
  * schema does) or an entry past BTMaxItemSize.
  */

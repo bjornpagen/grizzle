@@ -1044,8 +1044,8 @@ export const distinctDiagnostics = (diagnostics: readonly Diagnostic[]): readonl
  * Each keeps its method token and path template, the path item's parameters merged with its own
  * (override by name and `in`, a header name case-insensitively), and the effective servers and
  * security. A body on GET, HEAD, DELETE, OPTIONS or TRACE follows the line: 3.0 ignores it with a
- * notice (OPR-10), 3.1 and later send it on every method, since undici sends a body on any method (OPR-11,
- * packages/cli-generator/docs/project.md). An operation is removed with an operation-scope refusal when a required parameter
+ * notice (OPR-10), 3.1 and later send it on every method, since undici sends a body on any method
+ * (OPR-11). An operation is removed with an operation-scope refusal when a required parameter
  * or a required body is refused, or when every listed security alternative is refused (`[]` and a
  * remaining `{}` alternative are not), and an operation the spec-text check stage refused at operation scope is left
  * out. A site the earlier stages should have stopped fails as in the stage that reads it. `checkFindings` are the

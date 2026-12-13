@@ -474,7 +474,7 @@ export type ListSort = ListLiteral["sort"]
 /**
  * The most UTF-8 bytes a text term's type holds, as grizzle types it, none where it holds every text the language
  * draws: a concatenation's, its parts' together where each is bounded, a literal part by its own bytes and any other
- * by its type's (docs/reads-and-writes.md Text.concat); a conditional's or an extremum's, its arms' type where they
+ * by its type's (Text.concat); a conditional's or an extremum's, its arms' type where they
  * are of one, and any text where they are not (scalar/compute/types.ts commonType); a field's, a closed read's and a
  * typed literal's, Wild, any text, or a queried relation's field Held, past every text the language draws (build.ts);
  * and none of a term of no text.
@@ -519,7 +519,7 @@ const textTypeBytes = (term: NullTerm): number | undefined => {
 
 /**
  * A value of an IN's list over `a`: a JavaScript value, which takes the type of the term it meets, so a value of
- * `a`'s type (docs/reads-and-writes.md "Differences from SQL", A JavaScript value takes the type of what it meets), a text within the bytes
+ * `a`'s type (A JavaScript value takes the type of what it meets), a text within the bytes
  * `a`'s type holds (textTypeBytes), as one of more bytes than a concatenation's parts take together is refused at
  * compile, DomainLiteral, in an IN list as in an equation (Text.concat).
  */

@@ -1099,7 +1099,7 @@ type ContainmentDischarge =
 /**
  * What the rows holder's probes cannot yet read of a containment into a target a write changes (`targetDischarge`),
  * which therefore stays its foreign key, PostgreSQL's RESTRICT check at each write that changes the target its RI query
- * the server plans (`targetChanges`), against FOREIGN-KEYS F1 (docs/open-work.md FK-MUTABLE-TARGETS): a PERIOD
+ * the server plans (`targetChanges`), against FOREIGN-KEYS F1: a PERIOD
  * coverage (`coverage`), which needs a coverage rule kind; a pred term (`pred`), which a probe can bind at its target's
  * natural only as a total value, `x - 1` being an exact integer that casts to natural only where x is above zero, so it
  * needs the probes to read the term at its stored law column ‹p›; and a family axis over law columns (`lawColumns`), a

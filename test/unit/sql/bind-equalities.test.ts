@@ -30,7 +30,7 @@
  * computed keys), the plan asking an index of T at exactly them; a form it cannot is an internal compiler error naming
  * the missed index; a form that equates no key of T with a value reads T whole, asking no index of it, but for the
  * equality of T's columns with each other, a condition of T's row alone, which a level's read of T reads whole through
- * the partial B-tree of its first key the plan asks at that predicate (docs/limits.md "Keys and indexes"), and a
+ * the partial B-tree of its first key the plan asks at that predicate, and a
  * DELETE's target, read as its WHERE states it, whole.
  */
 

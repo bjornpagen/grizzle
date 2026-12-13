@@ -310,7 +310,7 @@ export const seatsTemplate = migratedOnceTemplate({
 
 /**
  * A query entry's insert meets a stored fact at a range primary key, inside the entry or outside it, as the key's law,
- * witnessed by the key it submitted (README, "Errors and outcomes"; docs/errors-and-concurrency.md).
+ * witnessed by the key it submitted (README, "Errors and outcomes").
  *
  * Stay(room, during, holder), keyed by its room and a range of nights, an exclusion constraint no two stays of one room
  * overlap at, mutable in the unit of its room. The role `guest` writes MyStay, the stays of the session's subject. A

@@ -373,7 +373,7 @@ export const bothSides: Sides = new Set(["lower", "upper"])
 /**
  * The sides of each delivered field's values that the window's own conditions bound beside its seek, by the field's
  * name in the delivered heading (see Seek): a driven window's its driver's (driver.ts driverBounds); a window read as it
- * stands reads none (`unbounded`, docs/open-work.md PAGE-SEEK-BOUNDS-REST).
+ * stands reads none (`unbounded`).
  */
 export type FieldBounds = (field: FieldName) => Sides
 

@@ -313,7 +313,7 @@ export const lowerDefinition = (
  * base's definitions, against which it is checked, so it reads every relation of the base, one the role holds none of
  * whole, as the view, created with its owner's rights behind a security barrier, hands the role its rows; each stored
  * relation as the role's world holds it (CheckedSchema `worldRows`), each member of a unit its scope binds at the claims'
- * keys alone, as every read of the role reads it (docs/access.md "The scope of a role": every query entry's view is the
+ * keys alone, as every read of the role reads it (every query entry's view is the
  * world's); and each stored derived relation the role's writes write the holders of through its definition
  * (CheckedSchema `writable`), as the view is read inside those writes too. It is given the role, never rows, so no
  * lowering of a view under reality's world can be stated.

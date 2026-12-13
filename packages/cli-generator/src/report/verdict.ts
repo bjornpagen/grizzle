@@ -114,7 +114,7 @@ export const makeVerdict = (input: VerdictInput): Verdict => {
 }
 
 /**
- * Prints the verdict file in the `docs/printer.md` JSON layout, with sorted keys and a final newline. Its counts are
+ * Prints the verdict file in the printer's JSON layout, with sorted keys and a final newline. Its counts are
  * lengths and its digests the generator's own (Sha256Hex), so the value is the file.
  */
 export const printVerdict = (verdict: Verdict): string => printJson(verdict)

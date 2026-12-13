@@ -11,7 +11,7 @@
  * Properties, per case: the rename is accepted; every ticket of show 1 holds showName 20; Ticket is under row security
  * and editor holds a policy on it.
  *
- * Oracle: the specification, docs/access.md (a role writes exactly the rows its grants and its policies admit, and a
+ * Oracle: the specification (a role writes exactly the rows its grants and its policies admit, and a
  * family's copies follow their owner). Red at grizzle be82bc08 (neon-cutover mig-roles-ddl#own-3): editor held column
  * UPDATE of Ticket's copy and no policy on it, so its copy write under buyer's row security matched no row and the
  * containment Ticket(id, showName) in Show(id, name) refused the rename at COMMIT. Kill: no writer for a table the role
@@ -115,7 +115,7 @@ export const anOwnersUpdateRewritesItsMembersCopiesUnderTheRolesOwnPolicyOnTheMe
 					),
 			oracle: {
 				kind: "specification",
-				name: "docs/access.md: a role writes exactly the rows its grants and policies admit, and a family's copies follow their owner"
+				name: "a role writes exactly the rows its grants and policies admit, and a family's copies follow their owner"
 			},
 			box: "one or two tickets sold under show 1, then show 1 renamed from 10 to 20",
 			kept: [],

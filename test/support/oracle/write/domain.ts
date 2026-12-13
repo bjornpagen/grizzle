@@ -405,7 +405,7 @@ export const fieldOf = (kind: TypeKind, roster: AnyRoster): FieldBase => {
 
 /**
  * The identity of one value of a column of `kind`, a fact's: equal exactly under PostgreSQL's equality, but a float's
- * -0 and 0, which a fact's identity holds apart (docs/reads-and-writes.md; valueEquality holds them one). A value of
+ * -0 and 0, which a fact's identity holds apart (valueEquality holds them one). A value of
  * the kind's host type has its canonical text (scalar/values canonicalText). A case also holds values outside it, and
  * compares their keys as that text spells them: an integer or boolean carrier as String does, a float carrier
  * likewise, a text carrier as the value itself (as String spells another value, an omitted field's undefined among

@@ -16,8 +16,7 @@
  * from Left's and the role writes no entry of Owner; where it is refused, the refusal names the owner's families.
  *
  * Oracle: the specification, a predicate ORed with itself is that predicate, and two predicates differ where their
- * filters do; a closed owner's family is fixed when the owner is inserted (docs/schema.md "A closed owner's family is
- * fixed when the owner is inserted"), so its entry's filter alone holds the role on it, but where a member's insert
+ * filters do; a closed owner's family is fixed when the owner is inserted, so its entry's filter alone holds the role on it, but where a member's insert
  * reads a copy off its owner's row, which the filter may hide.
  *
  * Inputs, exhaustive: the family written beside Left's, none, Right's, whose members state their owner's `by`, or
@@ -110,7 +109,7 @@ export const familiesFilteredAlikeAreOnePredicateOnTheirOwner = property.exhaust
 		}),
 	oracle: {
 		kind: "specification",
-		name: "a predicate ORed with itself is that predicate, and two predicates differ where their filters do; a closed owner's family is fixed when the owner is inserted (docs/schema.md \"A closed owner's family is fixed when the owner is inserted\"), so its entry's filter alone holds the role on it, but where a member's insert reads a copy off its owner's row"
+		name: "a predicate ORed with itself is that predicate, and two predicates differ where their filters do; a closed owner's family is fixed when the owner is inserted, so its entry's filter alone holds the role on it, but where a member's insert reads a copy off its owner's row"
 	},
 	box: "an owner of three counted families, Left, Right and Mark, each member carrying its owner's by, a Mark a copy of its tag too, the owner closed or open; the role writing Left's members alone or beside Right's or Mark's, those by the claim or owner 1's alone, and the owner through the claim's owners or not",
 	kept: [],

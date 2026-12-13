@@ -3,7 +3,7 @@
  * later call waits for the earlier at the index, meets its row as an unseen occupant once it commits, and run again is
  * refused on that key's law, with no borrow of the other's unit.
  *
- * docs/schema.md, "Units": Account sits under the unit AccountAt, keyed by its id, so every call that writes an account
+ * Account sits under the unit AccountAt, keyed by its id, so every call that writes an account
  * holds that id exclusively from before its first read until it commits; its handle is a key of its own, which no unit
  * holds. An insertion probes the handle under its statement's snapshot and proposes its row, and the unique index judges
  * the row against every committed and in-progress row at its handle, waiting for an in-progress writer and raising 23505

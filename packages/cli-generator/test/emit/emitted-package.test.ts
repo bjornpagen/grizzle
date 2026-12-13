@@ -4,7 +4,7 @@
  * config names, grizzle's root tsconfig with its options and Effect language service plugin, reports nothing:
  * whatever the generator emits for a document it accepts, its domain, api, cli and entry modules type-check against the
  * runtime it ships. Its manifest names every dependency `catalog:`, each one grizzle's catalog holds, so it installs as a
- * member of a strict-catalog workspace, under its lockfile. Every file the printer wrote is an oxfmt fixed point under the options docs/printer.md names; the
+ * member of a strict-catalog workspace, under its lockfile. Every file the printer wrote is an oxfmt fixed point under the printer's options; the
  * runtime's sources sit under src/ byte for byte as under src/runtime-src, each service key led by the package's own
  * name; and the root command module is lazy: it
  * imports no command module and no group's api module statically, every command module is loaded exactly once, by the

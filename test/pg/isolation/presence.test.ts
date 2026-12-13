@@ -1,5 +1,5 @@
 /**
- * Presence's beacon against PostgreSQL 19 under real concurrency (docs/reads-and-writes.md "A window a put extends"): one put of the
+ * Presence's beacon against PostgreSQL 19 under real concurrency: one put of the
  * window from the earliest start to the latest end of the call's clock reading and every window of its child's stage
  * within 3 s of it (r.range), which displaces each window it overlaps at the range key (write/delete/exact.ts
  * collidingAtKey), READ COMMITTED, under its exclusive borrow of the unit Learner at the child; and a mark, an insertion
@@ -88,7 +88,7 @@ export const eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedRe
 				}),
 		oracle: {
 			kind: "specification",
-			name: "the 3 s stretches of each child's stored windows, committed readings and committed marks (docs/reads-and-writes.md \"A window a put extends\"), and each mark's exact repeat counted as met"
+			name: "the 3 s stretches of each child's stored windows, committed readings and committed marks, and each mark's exact repeat counted as met"
 		},
 		kept: [
 			{
@@ -179,7 +179,7 @@ export const aBeaconBesideAWindowCommittedAfterItsDeletionStandsOverItsOwnFactAn
 				}),
 		oracle: {
 			kind: "specification",
-			name: 'a put asserts its fact (docs/reads-and-writes.md "A window a put extends"): an equal stored window is its unchanged, one apart no occupant, and one overlapping and differing a concurrent change at its key, PutTargetConflict'
+			name: "a put asserts its fact: an equal stored window is its unchanged, one apart no occupant, and one overlapping and differing a concurrent change at its key, PutTargetConflict"
 		},
 		box: "a beacon at a child holding no window, beside a window the owner commits between its deletion and its insert half: its own, one overlapping it from 1 s before, or one 10 s after",
 		kept: [],

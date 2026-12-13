@@ -37,7 +37,7 @@ remotes=(hub origin)
 # - an exhausted record, a file named exhausted.md (the neon-review skill's status=exhausted: the slice stayed empty
 #   after recovery), whose first line is `Status: exhausted` and which names the tests that cover its question, one
 #   `Covered-by: <path>` line each, at least one, every path a *.test.ts file in the commit's tree.
-# A commit that touches no packages/*/src path (docs, tests, formatting) needs no trailer.
+# A commit that touches no packages/*/src path (tests, formatting) needs no trailer.
 # A tree that changes a packages/*/src path or the toolchain's gitlink over main lands only past its consumers' generate:
 # the consumer leg (legged).
 research="$HOME/.cache/grizzle/research"

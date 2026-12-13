@@ -1,5 +1,5 @@
 /**
- * Which refusals a case's reads ask of grizzle, as docs/limits.md "Keys and indexes" states them of what no B-tree
+ * Which refusals a case's reads ask of grizzle of what no B-tree
  * entry holds, read from the program's own reads, never from the compiler: the oracle's specification of
  * UnrepresentableKey, a refusal grizzle makes of the whole installation.
  *

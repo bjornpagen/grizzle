@@ -1,5 +1,5 @@
 /**
- * The borrow rules' vocabulary (docs/schema.md "Units"), which analysis/isolation/borrows.ts proves every change member
+ * The borrow rules' vocabulary, which analysis/isolation/borrows.ts proves every change member
  * by, the lock plan places (write/borrow/plan.ts) and generate refuses a member by where a site is not proven: every
  * write runs READ COMMITTED, each lock it needs taken in one order (LockOrder) before any statement that reads or writes
  * the rows it holds, and no transaction runs SERIALIZABLE. Every term below not defined here is borrows.ts's or

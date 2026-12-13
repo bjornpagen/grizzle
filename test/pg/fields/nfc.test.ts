@@ -1,6 +1,5 @@
 /**
- * Unicode Normalization Form C where grizzle stores text, on PostgreSQL 19 (CONTRIBUTING "Settled decisions (do not
- * reopen)", "Text is NFC").
+ * Unicode Normalization Form C where grizzle stores text, on PostgreSQL 19.
  *
  * - Agreement: over batches of texts drawn where NFC turns (combining marks after letters and among themselves,
  *   precomposed letters, Hangul's conjoining jamo and syllables, and the singletons NFC never holds), the host's verdict

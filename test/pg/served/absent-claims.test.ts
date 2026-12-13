@@ -9,7 +9,7 @@ import { quoteIdent } from "#compiler/core/text.ts"
  * A role's entry that reads a context, read by hand as a direct reader reads it (absent-claims.fixtures.ts): a claims
  * setting that holds no claims document is refused, never read as a document of no fact.
  *
- * docs/access.md, "Direct SQL access": a reader that enters no claims, or enters the empty text, or reads after the
+ * a reader that enters no claims, or enters the empty text, or reads after the
  * transaction its claims were entered for has ended, meets the context source's refusal of absent claims (sql/print.ts
  * claimsDocument): SQLSTATE 22P02, the constraint `grizzle.claims`, the DETAIL `c-` (write/refusal.ts). A document of no
  * fact reads no seat, and one naming ann's subject reads hers. A case seats ann's seat, logs in as the login, seals its

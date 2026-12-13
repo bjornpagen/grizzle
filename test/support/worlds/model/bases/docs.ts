@@ -27,8 +27,8 @@ const planDomain: FieldDomain = { kind: "domain", name: "Plan", bits: 32, min: 0
  * The documents base: organizations, their documents, the shares of a document with a user, the notes on a document,
  * and visits, each nothing but its two numbers, its own and its sequence; with laws of each kind a refusal under a
  * world reaches. A note's document exists (a containment into Doc, which is open, so the containment's own deferred row
- * trigger holds it at COMMIT, not a foreign key: docs/schema.md "Rules over queries", A containment into an open relation
- * is its own row trigger's); an organization's documents differ in their word counts (a candidate key, a unique index); a
+ * trigger holds it at COMMIT, not a foreign key: a containment into an open relation is its own row
+ * trigger's); an organization's documents differ in their word counts (a candidate key, a unique index); a
  * plan is at most five (a row check), and lies in 0..9 by its domain Plan (a domain
  * CHECK), so a plan of six to nine breaks the check and one past nine the domain. Doc, Share and Note are open, each
  * keyed first by its document `doc` (a note by its document and its number `no`), so all three sit in the one unit
@@ -157,8 +157,7 @@ const docsLevelBase: BaseSpec = {
 const badge: FieldDomain = textDomain("^[a-z]\\w{0,3}.$", "u")
 
 /**
- * The context Profile, read from the token's `p` claim object: a field of every type a context field takes (docs/access.md
- * "Permissions"), a uuid, a text of a pattern, an integer of each width, a boolean, a closed id of the roster Tier and
+ * The context Profile, read from the token's `p` claim object: a field of every type a context field takes, a uuid, a text of a pattern, an integer of each width, a boolean, a closed id of the roster Tier and
  * the domain Plan.
  */
 const profileContext: ContextSpec = {
@@ -228,7 +227,7 @@ const subjectClaim = claim("Session", "sub")
  * of organizations on a plan of at least one, without their owners (a read-only query entry), and the roster Tier
  * whole. The signed-in `member` reads Session and Tenant: the tenant's documents, written with `org` filled from the
  * claim; the shares of the tenant's documents; its own shares, written with `user` filled from the claim; its notes on
- * the tenant's documents, with `author` in its head bound to `Session.sub` (docs/access.md "Writing through a role": a claim-fixed head
+ * the tenant's documents, with `author` in its head bound to `Session.sub` (a claim-fixed head
  * field, which no role may UPDATE, beside `doc`, bound to the claim only through Doc's join, which it may); the
  * tenant's documents it holds no share of (a negation reading a claim); the tenant's organization; and Tier whole. Both
  * are in the login `web`. The nightly `job`, in the login `ops`, writes Org whole and reads documents only as their
@@ -335,8 +334,7 @@ export const docsInstall: InstallSpec = declaring(installSpec(docsWorlds), stran
 /**
  * The documents base's README-shaped worlds with the nightly `job` reading DocLinks beside its entries: every document's
  * id and organization, by two rules, one over every document and one over those of no negative word count, so the role
- * reads a union of rules, which a recursive read of it may not read in its step (docs/reads-and-writes.md "A recursive rule joins
- * `self`": RecursionRefused, cause unionStep), its two uuid fields a pair a recursive read chains.
+ * reads a union of rules, which a recursive read of it may not read in its step (RecursionRefused, cause unionStep), its two uuid fields a pair a recursive read chains.
  */
 export const docsUnionInstall: InstallSpec = installSpec({
 	...docsWorlds,

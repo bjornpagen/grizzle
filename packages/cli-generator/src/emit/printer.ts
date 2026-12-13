@@ -506,7 +506,7 @@ const charWidth = (char: string): number =>
 	})
 
 /**
- * Display columns, as `vp fmt` counts them (docs/printer.md Layout).
+ * Display columns, as `vp fmt` counts them.
  */
 export const textWidth = (text: string): number => {
 	let total = 0
@@ -1644,7 +1644,7 @@ const startLines = (start: Start): readonly string[] => {
 }
 
 /**
- * Prints a module in the `docs/printer.md` layout, after its shebang line when it has one. Fails
+ * Prints a module in the printer's layout, after its shebang line when it has one. Fails
  * with a `PrinterError` when the module holds a construct outside the printer's syntax subset.
  */
 export const printModule = (module: Module): Effect.Effect<string, PrinterError> =>
@@ -1765,13 +1765,13 @@ const renderJson: RenderJson = (value, place) => {
 }
 
 /**
- * Prints a JSON file in the `docs/printer.md` JSON layout: objects broken with sorted keys, arrays
+ * Prints a JSON file in the printer's JSON layout: objects broken with sorted keys, arrays
  * flat when they fit, a final newline.
  */
 export const printJson = (value: Json): string =>
 	`${renderJson(value, { column: 0, indent: 0, tail: 0 })}\n`
 
-/** The top-level keys a `package.json` may hold, in the order `docs/printer.md` prints them. */
+/** The top-level keys a `package.json` may hold, in the order the printer prints them. */
 const packageKeys = [
 	"name",
 	"version",
@@ -1812,7 +1812,7 @@ const sortedMap = (value: Json): Json =>
 		: Record.fromEntries(Arr.sort(Record.toEntries(value), byJsonKey))
 
 /**
- * The manifest's members in the `docs/printer.md` key order, its dependency maps, `bin` and `engines`
+ * The manifest's members in the printer's key order, its dependency maps, `bin` and `engines`
  * sorted by key.
  */
 const orderedManifest = (manifest: PackageManifest): JsonObject =>
@@ -1827,7 +1827,7 @@ const orderedManifest = (manifest: PackageManifest): JsonObject =>
 
 /**
  * Prints `package.json` in the layout the formatter keeps for it: `JSON.stringify(value, null, 2)`
- * plus a final newline, top-level keys in the `docs/printer.md` order, the dependency maps, `bin`
+ * plus a final newline, top-level keys in the printer's order, the dependency maps, `bin`
  * and `engines` sorted by key.
  */
 export const printPackageJson = (manifest: PackageManifest): string =>

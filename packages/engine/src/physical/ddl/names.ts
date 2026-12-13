@@ -457,7 +457,7 @@ export const sentNames = <N extends PhysicalNames>(names: N): SentNames<N> => ({
 })
 
 /**
- * What Direct SQL reads a role's relation `relation` through (docs/access.md): a relation it holds whole, its whole view
+ * What Direct SQL reads a role's relation `relation` through: a relation it holds whole, its whole view
  * (InstallNames `wholeView`), which adds each closed id's decoded name; a query entry's, its own view. A role's
  * statements read the first's table itself (worldNames `view`).
  */
@@ -643,7 +643,7 @@ function uninstalledFunction(fn: LibraryFn): never {
  * rosters, of the rosters `owned` declares, its level's and those below it, in the codebook's order. A level below the
  * installation's top declares none of the rosters of the levels above it, and its names name no domain of theirs, so
  * every roster the names hold codes for is one whose domains they name (rosterDomain, bitsDomain), and nothing that
- * reads a level's names meets a roster above it (docs/schema.md "Levels").
+ * reads a level's names meets a roster above it.
  */
 const levelCodes = (codes: Codebook, owned: Owned): Codebook => {
 	const declared = new Set(rostersOf(owned).map((r) => r.closed))

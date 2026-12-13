@@ -291,7 +291,7 @@ type Holds = "many" | "few"
  * - a column no index holds the value of (requests.ts holdsEquality), which no B-tree entry holds alone and no hash
  *   class serves, so no B-tree keys it: a scalar's, a set's bit string, which a key counts at the most codes a roster
  *   numbers; a vector's past one entry, whose distance HNSW serves all the same. Its equality binds nothing, a filter
- *   beside the read's other bindings, or of the read whole (docs/limits.md "Keys and indexes").
+ *   beside the read's other bindings, or of the read whole.
  * A text of no byte bound (`bytes` unbounded) is a text's like any other: a read binding one asks for it, and the index
  * engine decides what serves the request or refuses it (physical/indexes/engine.ts refusedUndigested), by the one rule
  * of what serves a value no B-tree entry holds and a hash class serves (requests.ts undigestedTexts), which an OR's arm
@@ -1033,7 +1033,7 @@ const scanBinds = (scope: ScanScope, b: Binding): boolean =>
  * which no B-tree entry is proved to hold, of a type no hash class serves (requests.ts unhashedValue, by the catalog's
  * `namedBase`), a set's union of a code's bit with a constant set among them, or a range's of any type, which no hash
  * index orders, so its comparison is a filter, never a
- * binding, and the read whole beside it as before any computed key was bound (docs/limits.md "Keys and indexes"). Of
+ * binding, and the read whole beside it as before any computed key was bound. Of
  * the keys whose value no bound sizes, which a hash index holds one alone, the table holds one, the least by its text of
  * its conjuncts', else of its arms', by the canonical rule requests.ts boundComputedKeys states, whatever order the
  * conjuncts state them in, among those whose value its scan has bound before it alone (`scope`): a later item's
@@ -1799,7 +1799,7 @@ const boundEqualities = (access: Served): ReadonlyArray<string> => {
  *
  * The page law judges such a read as it judges a strict cell's: a keyed read, 2 × (S × h + R) pages for its S searches
  * and R rows (test/pg/physical/page-law.ts). The candidates its rechecks discard count as no rows of its own. No
- * B-tree bounds a box (docs/open-work.md ALLEN-2D-CELLS).
+ * B-tree bounds a box.
  */
 const answered = (access: OneAccess): ReadonlyArray<Expr> =>
 	access.kind === "allen"
@@ -8600,8 +8600,7 @@ class Binder {
 		 * refused, and the read is reached as no order shapes it, its rows sorted above it. A walk whose filter is an
 		 * existence test alone walks: it tests the rows its own conditions admit, which the law pays. Read whole, the scan
 		 * reads at most the heap's pages, the bound of a scan asked every row; through its partial index (`predicate`),
-		 * every row it admits and no other; split, each seek through its index (TAKE-WALK-OTHER-BOUNDS in
-		 * docs/open-work.md). A walk its conditions bound keeps its filter: read in no order, the range they bound reads
+		 * every row it admits and no other; split, each seek through its index. A walk its conditions bound keeps its filter: read in no order, the range they bound reads
 		 * each entry the filter rejects as well, and sorts every row it keeps, where the walk stops once k rows are out. A
 		 * page walks, fenced (`walk`): a scan of every row the filter rejects reads each as the walk does, and sorts the
 		 * rest, where the walk stops once k rows are out.
@@ -9035,7 +9034,7 @@ class Binder {
 	 * (SeekMint `fixed`), where every pattern the read matches is gated, or where its seek would not read the read
 	 * through those matches: its level's order, a key lookup or a search document's match reach it first. Its caller asks
 	 * it only of a read its level reads in no order of its own (`#unordered`): an ordered level's read, a page's window
-	 * or its whole read, reads its match as a filter of its walk (docs/open-work.md TRGM-PAGES).
+	 * or its whole read, reads its match as a filter of its walk.
 	 */
 	#seekSplit(
 		table: BindTable,
@@ -9181,7 +9180,7 @@ class Binder {
 	 * - its equalities where they hold a unique key whole, at one row (`seek`, a key lookup);
 	 * - a search document's match (`search`), its rows those its query's lexemes hold, every row the read delivers among
 	 *   them, its other conjuncts filters above them, the match a level of its own (`tableEntry`): the match drives its
-	 *   read, and no index is asked of the relation for the filters beside it (docs/reads-and-writes.md "Full text search");
+	 *   read, and no index is asked of the relation for the filters beside it;
 	 * - its level's index order: a take's or a page's ORDER BY of its B-tree columns past the ones its equalities fix,
 	 *   after them (`ordered`), where the one range it would take below, if any, bounds where the walk starts
 	 *   (`walksFrom`), or an approximate search's distance from a fixed vector (`nearest`), the equalities then filters;

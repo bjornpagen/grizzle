@@ -3,7 +3,7 @@
  * (write/frontend/compile.ts `strataInserting`): a stratum that inserts an immutable owner through the entry appends
  * its families' members, inserted themselves or nested under another relation's insert, as one that inserts the owner
  * whole does, and only an append in a stratum that inserts no owner is refused, an immutable owner's families being
- * fixed when it is inserted. docs/reads-and-writes.md ("A row holds the fields its caller writes"): a family's member is
+ * fixed when it is inserted. A family's member is
  * written whole from an array, and "its owner may be written through a query entry". Before, the stratum's inserts were
  * read by the names their facts are stated in, so the entry's insert inserted MyOwner, no owner, and every append to
  * an immutable owner written through an entry was refused as appending to an owner the stratum does not insert (metis,
@@ -17,8 +17,7 @@
  *
  * Property, per case: the write compiles, except an immutable owner's appends in the stratum after its insert, refused
  * (UnsupportedOperation) as appending to an owner this stratum does not insert, whichever path inserted it. Oracle:
- * specification, docs/reads-and-writes.md and docs/schema.md ("A closed owner's family is fixed when the owner is
- * inserted"), a closed owner being an immutable one. Kills: the stratum's inserts read by the names their facts are
+ * specification, a closed owner's family is fixed when the owner is inserted, a closed owner being an immutable one. Kills: the stratum's inserts read by the names their facts are
  * stated in, at the member's own insert and at a nesting insert.
  *
  * Features: each mutability, owner path, append and placement; an append refused.
@@ -97,7 +96,7 @@ export const anOwnerInsertedThroughAQueryEntryTakesItsFamiliesAppendsInItsStratu
 		box: "Owner owning a counted family of Member and one of Line, Sheet owning the ordered family of Line; Owner immutable or mutable inside a unit, inserted whole or through the query entry MyOwner fixing its `by` to the session's sub; Members inserted whole or a Sheet nesting Lines, in Owner's stratum or the next",
 		oracle: {
 			kind: "specification",
-			name: `an entry over a family's owner writes the owner as a write of the table does, an insert of a closed owner through it taking its families' appends in its stratum (docs/access.md "Writing through a role"); an immutable (closed) owner's family is fixed when it is inserted, so an append in a stratum inserting no owner is refused (docs/schema.md "A closed owner's family is fixed when the owner is inserted")`
+			name: `an entry over a family's owner writes the owner as a write of the table does, an insert of a closed owner through it taking its families' appends in its stratum; an immutable (closed) owner's family is fixed when it is inserted, so an append in a stratum inserting no owner is refused`
 		},
 		kept: [],
 		kills: [

@@ -7,7 +7,7 @@
  * from them, so count and members agree by construction. Before, the compile refused the member's insert
  * (UnsupportedOperation, "grizzle draws its family's values from its rows on the host").
  *
- * Oracle: specification, docs/reads-and-writes.md ("Writes": a counted family's member may be inserted by a query, its
+ * Oracle: specification (a counted family's member may be inserted by a query, its
  * owner the stratum inserts inserted by the same statement). test/pg/write/fresh-groups runs such writes on the cluster.
  */
 

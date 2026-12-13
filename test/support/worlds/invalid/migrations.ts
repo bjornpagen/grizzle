@@ -119,7 +119,7 @@ const newCheckName = (base: BaseSpec, relation: string, stem: "Below" | "AtMost"
 	`${stem}${Arr.filter(base.laws, (law) => law.kind === "check" && law.relation === relation).length}`
 
 /**
- * The key over one field of a relation, of the family docs/schema.md "Rules" states it in: a no-overlap key where the
+ * The key over one field of a relation, of its law family: a no-overlap key where the
  * field is a range, a key with a range field, which no two facts whose ranges share a point keep; a unique key
  * otherwise, which no two facts equal at the field keep.
  */

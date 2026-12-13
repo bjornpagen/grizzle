@@ -486,7 +486,7 @@ const resolvedOf = (sketches: Gen<PublicSketch>): Gen<ProgramCase> =>
 /**
  * The situations a drawn case seldom reaches, each with the case aimed at it, which a witness whose turn aims at it
  * draws (aimed), runs, prints and keeps: a get of no row, a case reading a key its facts leave out; each refusal
- * docs/limits.md "Keys and indexes" states of an index of a text of no byte bound, a page seek, an equality lookup, an
+ * grizzle makes of an index of a text of no byte bound, a page seek, an equality lookup, an
  * equality in a connective, a membership lookup, a take seek and a range (unboundedOrderCaseGen,
  * undigestedLookupCaseGen, proseFilteredCaseGen, unboundedTakeCaseGen), each over a prose sketch, which holds such a
  * text by construction (generate.ts proseSketchGen), where a drawn case holds one only as its draws fall, so the

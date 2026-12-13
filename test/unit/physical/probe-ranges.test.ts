@@ -8,9 +8,8 @@
  * and so took any unique index all of whose keys it named: "Windows in turn"'s reverse probe, binding s, held (the a of
  * the window before) and prior and ranging n > 0, read W's primary key (s, n), every window of the sitting past the
  * first, at every write that moves one, where one probe was meant; and a selection ranging a column of no key, a > 0,
- * made an index led by it, (a, held, s, prior), which reads every sitting's rows the comparison admits (ISEE-PARTS,
- * ~/.cache/qti-pie/ISEE-PARTS/docs/grizzle-findings.md, "A judge's read that ranges a key column beside its equalities
- * lands on the key").
+ * made an index led by it, (a, held, s, prior), which reads every sitting's rows the comparison admits (ISEE-PARTS:
+ * "A judge's read that ranges a key column beside its equalities lands on the key").
  *
  * The rows a probe reads W at hold each value its read reads of them once (their DISTINCT), so it reads W again for
  * each, joined by a plain nested loop: a Memoize keyed by those values, PostgreSQL's cache and its bet on its

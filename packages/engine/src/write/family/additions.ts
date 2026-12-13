@@ -2864,8 +2864,7 @@ const probeGates = (
 /**
  * The arms that refuse an appended member joining a stored closed owner's group, which its inserts' gate raises beside
  * its probe's (`probeGates`): one for each counted family of a closed owner among the member's scans (`scans`, in the
- * member's order of its families). A closed owner's family is fixed when the owner is inserted (docs/schema.md "A closed
- * owner's family is fixed when the owner is inserted"), so a member the stratum adds to a group of it that holds stored
+ * member's order of its families). A closed owner's family is fixed when the owner is inserted, so a member the stratum adds to a group of it that holds stored
  * members, which its scan draws past them (Scanned `first` over 0), breaks that family's own law, witnessed by the
  * member's key: the first such family in that order, each later arm leaving the members an earlier one refuses, so a
  * member is refused by one law whatever the plan. A group the host drew is a fresh one, its members drawn from slot 0

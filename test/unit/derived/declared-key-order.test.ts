@@ -123,7 +123,7 @@ export const aKeyLawOverAStoredDerivedRelationsTextOfNoByteBoundIsRefusedAsUnrep
 				}),
 			oracle: {
 				kind: "specification",
-				name: "docs/limits.md Keys and indexes: a key whose entry no B-tree holds, a text of no byte bound among them, is refused when the schema compiles as UnrepresentableKey"
+				name: "a key whose entry no B-tree holds, a text of no byte bound among them, is refused when the schema compiles as UnrepresentableKey"
 			},
 			box: "a stored relation of each place's text value at (doc, at), and a key law over its (doc, v), the text bounded or not",
 			kept: [],

@@ -17,7 +17,7 @@
  *
  * Property, per case: the write compiles, but through MyOwner where the claimed field is the group field, refused as
  * UnsupportedOperation naming it, or a copied one, refused as UnfillableField of Member's copy, its source Owner's `by`,
- * filled later for `claimed`. Oracle: specification, docs/access.md ("Writing through a role": an insert of a closed
+ * filled later for `claimed`. Oracle: specification (an insert of a closed
  * owner through an entry takes its families' appends in its stratum as an insert of the table does, but where it fixes
  * to a claim a field its family groups by or copies). Kills: the group field's refusal dropped; the claimed fields
  * left out of what the host leaves to the statement.
@@ -123,7 +123,7 @@ export const aClosedOwnerInsertedThroughAnEntryBesideItsMembersCompilesExactlyWh
 		box: "the closed Owner owning a counted family of Member, MyOwner fixing to the session's sub a field the family does not read, its group field or a field its members copy; Owner inserted whole or through MyOwner beside Members whole in one stratum",
 		oracle: {
 			kind: "specification",
-			name: `an insert of a closed owner through a query entry takes its families' appends in its stratum as an insert of the table does, but where the entry fixes to a claim a field its family groups its members by or copies (docs/access.md "Writing through a role")`
+			name: `an insert of a closed owner through a query entry takes its families' appends in its stratum as an insert of the table does, but where the entry fixes to a claim a field its family groups its members by or copies`
 		},
 		kept: [],
 		kills: [

@@ -36,7 +36,6 @@ import {
 	runNotes,
 	runPairGen
 } from "#test/support/bin-runs.ts"
-import { repoRoot } from "#test/support/files.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { workspace } from "#test/support/pg/cli/support.ts"
 import { type ReadTrace, traceVariable } from "#test/support/read-trace.ts"
@@ -450,40 +449,3 @@ export const unlockedRefused = (nesting: number) =>
 			)
 		})
 	)
-
-/** CONTRIBUTING.md's section on a draft's inputs: from its bullet on them up to the bullet after it. */
-export const documentedSection = Effect.gen(function* () {
-	const fs = yield* FileSystem.FileSystem
-	const contributing = yield* fs.readFileString(`${repoRoot}CONTRIBUTING.md`)
-	const start = defined(
-		Option.getOrUndefined(Str.indexOf("- **A draft is a function of its inputs")(contributing)),
-		"CONTRIBUTING.md's section on a draft's inputs"
-	)
-	const rest = Str.slice(start + 1)(contributing)
-	const end = Option.getOrElse(Str.indexOf("\n- **")(rest), () => rest.length)
-	return Str.slice(0, end + 1)(Str.slice(start)(contributing))
-})
-
-/** A text with every run of whitespace one space: CONTRIBUTING.md wraps a member's text across its lines. */
-export const unwrapped = (text: string): string =>
-	Str.trim(Str.replace(regex("\\s+", "g"), " ")(text))
-
-/**
- * The numbered items of a section of a document, in order: each item's text, from its number to the next item or the line
- * that ends the list, unwrapped (unwrapped) and without the `;` or `.` that ends it.
- */
-export const numberedItems = (section: string): ReadonlyArray<string> => {
-	const items: Array<Array<string>> = []
-	for (const line of Str.split(section, "\n")) {
-		const opened = regex("^\\s+\\d+\\. (.*)$").exec(line)
-		const last = items.at(-1)
-		if (opened !== null) {
-			items.push([opened[1]])
-		} else if (last !== undefined && regex("^\\s{5}\\S").test(line)) {
-			last.push(line)
-		} else if (last !== undefined) {
-			break
-		}
-	}
-	return Arr.map(items, (lines) => Str.replace(regex("[;.]$"), "")(unwrapped(Arr.join(lines, " "))))
-}

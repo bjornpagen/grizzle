@@ -108,7 +108,7 @@ export const aWritesBorrowsLeadEveryStatementOfItsFlightThatReadsAStoredRow = pr
 		box: "Item, Mark and Log under unit Box; the drawn ids or the target marked, the target logged nowhere, beside the marks or after them",
 		oracle: {
 			kind: "specification",
-			name: "a borrow holds its unit before any statement reads the unit's rows (docs/errors-and-concurrency.md, READ COMMITTED writes)"
+			name: "a borrow holds its unit before any statement reads the unit's rows (READ COMMITTED writes)"
 		},
 		kept: [],
 		kills: [

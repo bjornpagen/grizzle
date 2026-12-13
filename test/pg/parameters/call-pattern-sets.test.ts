@@ -101,8 +101,7 @@ const joinNodes: ReadonlySet<string> = new Set(["Nested Loop", "Hash Join", "Mer
  *   lowered at the row: each node matching `~` runs at most once per document and clause it is read at, and tests at
  *   most each pair of a list row and a stored metadata value, never a set of the stored rows derived whole and scanned
  *   per row (no CTE scanned more than once). Its n documents times k patterns is the read's own, unpaged; past 32
- *   patterns each of its tests compiles its pattern again, about 7 µs a test where a cached one costs about 1
- *   (docs/reads-and-writes.md).
+ *   patterns each of its tests compiles its pattern again, about 7 µs a test where a cached one costs about 1.
  */
 const patternsOncePerRow = (installed: Installed, role: AnyLoginRole, k: PatternSetCase) =>
 	Effect.gen(function* () {

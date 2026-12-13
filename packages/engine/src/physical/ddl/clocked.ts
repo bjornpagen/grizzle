@@ -48,8 +48,8 @@
  * stamping relation, its stamp's probe and its guard's: the least the head's two parties make, since the stamp reads the
  * head before the rows exist and the guard alone may set it, after the inserting role's policy admitted them. An instant at or below another transaction's head is set nowhere and
  * refused, as are two instants of one key in one transaction: a stamp's instant is above the head, and a direct writer
- * that states its own is held to the same, its clock its own to state as a moved clock's is
- * (docs/reads-and-writes.md "Instants"). The move guard fires only for a row an UPDATE names a clock's or its scope key's column of, which no served
+ * that states its own is held to the same, its clock its own to state as a moved clock's is.
+ * The move guard fires only for a row an UPDATE names a clock's or its scope key's column of, which no served
  * write does (a put of a relation with a clock is refused, write/frontend/instants.ts), and tests the row only where
  * the UPDATE changed one: a closed relation's immutability guard refuses such an UPDATE before it already
  * (physical/ddl/immutable.ts), but for a migration's data step, which runs with that guard lifted and this one standing.

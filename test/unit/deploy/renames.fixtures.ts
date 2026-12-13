@@ -1194,8 +1194,7 @@ export const canonicalDeclarations = (op: CanonicalOp): Declarations => {
 
 /**
  * A stored relation's or a roster's move between the root and the level above it, B at `from` before and at the other
- * level after, and the draft's declaration of it: none, B's drop, or B's rename to C (docs/schema.md "Levels":
- * a relation moved to another level is a new table there, the old one dropped as any stored relation).
+ * level after, and the draft's declaration of it: none, B's drop, or B's rename to C (a relation moved to another level is a new table there, the old one dropped as any stored relation).
  */
 interface LevelMove {
 	readonly holder: "relation" | "roster"

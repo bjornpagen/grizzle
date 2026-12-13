@@ -10,7 +10,7 @@
  * - the snapshot's resolver resolves every access request to the IndexRef the installation's own resolver does, by its
  *   name, method, stored columns and whether it returns them;
  * - every lookup, an equality on each of its columns, resolves to an index of its relation that leads with exactly its
- *   columns or is unique with every key among them, by the specification of coverage (docs/limits.md "Keys and indexes"), apart
+ *   columns or is unique with every key among them, by the specification of coverage, apart
  *   from the rule both resolvers read, so a mutation of that rule breaks the two together and is caught;
  * - the snapshot's resolver pins a bitmap read of each access request, reading the columns its landing stores, to its
  *   landing as the installation's own does (physical/indexes/coverage.ts pinnedIn), or holds it whole as it does;

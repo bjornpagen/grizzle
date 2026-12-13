@@ -64,13 +64,11 @@ const reader = (c: Case): ReadonlyArray<RaceSession> =>
  * (a containment), so serially either the note lands and the deletion is refused by that law, or the deletion lands
  * and the note is outside ann's world. As a direct writer who sets his role and claims by hand he inserts it, a fresh
  * document doc7, which the note names: a direct writer takes no borrow, so nothing orders it against ann's call, and a
- * deletion beside her note could break the containment with both committing, as docs/errors-and-concurrency.md
- * "READ COMMITTED writes" says. A target's new row breaks no containment, so no interleaving of his insertion and
+ * deletion beside her note could break the containment with both committing. A target's new row breaks no containment, so no interleaving of his insertion and
  * ann's note breaks a law, and serially either the document lands and the note with it, or the note is outside ann's
  * world. A third member may read MyNote meanwhile. ann's write reads nothing back: Note's `no` is serial, so an array
  * of MyNote is two insertions, of the notes that state it and of those that leave it out, whose delta no one statement
- * makes, and a read-back of it is refused when the ChangeSet compiles (docs/reads-and-writes.md "Where a read-back
- * runs"; model/session/apply.ts sideCrosses), which would leave ann's note out of the race. Every order of the moves is
+ * makes, and a read-back of it is refused when the ChangeSet compiles (model/session/apply.ts sideCrosses), which would leave ann's note out of the race. Every order of the moves is
  * explored, with reduction.
  */
 export const race = (c: Case): DrawnRace => {

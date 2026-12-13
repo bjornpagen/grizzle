@@ -66,8 +66,7 @@ const Served = relation("Served", { sitting: int4, doc: int4, pool: int4 }, ["si
  * that counts one Pool and is served two, a read of no one snapshot: the start counts and reads Pool, which the role
  * inserts, outside every unit, at a group no row's place holds, its Pools referencing no Doc. The extension reads Doc
  * alone, which no role writes, and is proven. With each Pool contained in its Doc the same learner is proven, Doc's
- * derived unit holding its Pools, which the start borrows shared at its doc and the extension exclusively (docs/schema.md
- * "Units": every other relation sits in its derived unit), as it is under the Doc's declared unit
+ * derived unit holding its Pools, which the start borrows shared at its doc and the extension exclusively (every other relation sits in its derived unit), as it is under the Doc's declared unit
  * (test/support/pg/isolation/support/shapes.ts).
  */
 const sittingShape = (name: string) => {

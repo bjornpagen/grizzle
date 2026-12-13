@@ -17,11 +17,11 @@
  * MyOwner leaving `by` to the claim, or through MyOwner stating it, beside one Member: of the fresh owner, of a stored
  * owner holding members or none, ann's or bob's, or of no owner.
  *
- * Oracle: specification, docs/schema.md ("A closed owner's family is fixed when the owner is inserted": a member naming
- * a stored closed owner is refused `every` on the family's law alone, witnessed by its key) and docs/access.md
- * ("Writing through a role": an entry over a family's owner writes the owner as a write of the table does), the
+ * Oracle: specification (a member naming
+ * a stored closed owner is refused `every` on the family's law alone, witnessed by its key) and
+ * (an entry over a family's owner writes the owner as a write of the table does), the
  * witness `unreported` where a deferred foreign key refuses at the commit and the role reads its target through a query
- * entry (docs/errors-and-concurrency.md "Errors and outcomes", Witness). Kills: the entry's filter held to cover its
+ * entry (Witness). Kills: the entry's filter held to cover its
  * members' as an open owner's is; the claimed fields not left to the statement.
  */
 import { assert } from "@bjornpagen/testing/assert"
@@ -217,7 +217,7 @@ export const aClosedOwnerWrittenThroughAClaimsEntryBesideItsMembersWholeIsInstal
 				),
 		oracle: {
 			kind: "specification",
-			name: `a closed owner's family is fixed when it is inserted, a member naming a stored one refused on the family's law alone (docs/schema.md "A closed owner's family is fixed when the owner is inserted"), and an entry over a family's owner writes the owner as a write of the table does (docs/access.md "Writing through a role"), its witness at the commit unreported (docs/errors-and-concurrency.md "Errors and outcomes")`
+			name: `a closed owner's family is fixed when it is inserted, a member naming a stored one refused on the family's law alone, and an entry over a family's owner writes the owner as a write of the table does, its witness at the commit unreported`
 		},
 		box: "the closed Owner(o, by) owning the counted family of Member(o, m), stored owners of ann's and bob's, one of each holding a member; ann's fresh owner inserted whole, through MyOwner leaving by to the claim or through MyOwner stating it, beside one Member of the fresh owner, of a stored owner holding members or none, or of no owner",
 		kept: [],

@@ -1,10 +1,10 @@
 /**
- * The test tiers' layering (CONTRIBUTING.md, "Test layering"; oxlint.config.ts TEST_TIERS, SHARED_BENCH,
+ * The test tiers' layering (oxlint.config.ts TEST_TIERS, SHARED_BENCH,
  * tierLayering): the root lint refuses a tier's import of another tier's module, a value's and a type's alike, a tier's
  * import of a bench module outside the shared harness, and test/support's import of a tier, and admits a tier's import
  * of bench's shared harness and of test/support. Its probes are written into hidden directories of their places in the
  * checkout (Checkout.dir, so a mutant of oxlint.config.ts is what lints them) and linted there in one run. Oracle: the
- * specification, the layering CONTRIBUTING.md states.
+ * specification, the layering oxlint.config.ts states (TEST_TIERS).
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
@@ -29,7 +29,7 @@ export const theRootLintHoldsTheTestTiersLayering = property.exhaust(layeringBox
 			}),
 	oracle: {
 		kind: "specification",
-		name: "the layering CONTRIBUTING.md states: a tier imports its own tier and the shared layer alone, and test/support imports no tier"
+		name: "the layering oxlint.config.ts states: a tier imports its own tier and the shared layer alone, and test/support imports no tier"
 	},
 	kept: [],
 	kills: [

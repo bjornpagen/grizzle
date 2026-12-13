@@ -11,7 +11,7 @@
  * declaring one name apart; and a derived relation over one of the bases. Then a role over Blueprint holding Qti's,
  * Standards' and Identity's relations whole, but Blueprint's own, and each level a program is over.
  *
- * Oracle (specification): docs/schema.md "Levels", its bullet on levels over several bases.
+ * Oracle (specification): the rule of levels over several bases.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -163,7 +163,7 @@ export const aLevelOverSeveralBasesHoldsEachOnceAndItsBasesAreAnAntichainOverOne
 					}
 				}
 			}),
-		oracle: { kind: "specification", name: "docs/schema.md Levels, levels over several bases" },
+		oracle: { kind: "specification", name: "levels over several bases" },
 		box: "each way to list a level's bases over metis's layout",
 		kept: [],
 		kills: [

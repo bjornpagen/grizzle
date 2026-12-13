@@ -63,7 +63,7 @@ import { mapClientError } from "#runtime/response.ts"
  *   backoff for 429 and 5xx) and the SDKs that follow it, take the base most of them state and cite it as published;
  *   failing a common one, time how long the 503s and 429s of a few real APIs take to clear and keep the base under
  *   which the first retry mostly succeeds
- * @origin design D-AD7 (docs/project.md), written with no evidence
+ * @origin design D-AD7, written with no evidence
  * @recorded 2026-11-16
  */
 export const retryBackoffMillis = 500

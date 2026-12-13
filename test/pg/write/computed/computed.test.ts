@@ -240,7 +240,7 @@ export const everyRowOfACallHoldsItsOneValueOfEachComputedFieldTheOwnerAndEveryM
 				).pipe(bounded),
 		oracle: {
 			kind: "specification",
-			name: `docs/reads-and-writes.md "Writes": every row of a call holds the call's one value of each field its insert computes`
+			name: `every row of a call holds the call's one value of each field its insert computes`
 		},
 		kept: [
 			{

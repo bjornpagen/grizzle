@@ -16,8 +16,8 @@
  * `entries`, inserting it through MyOwner, each beside one or two Members through MyMember, or `direct`, a session of
  * `split`'s role inserting Member rows of bob's by SQL.
  *
- * Oracle: specification, docs/reads-and-writes.md ("Writes": a family's member is written from an array, whole or through
- * a query entry) and docs/access.md ("Writing through a role": an entry's
+ * Oracle: specification (a family's member is written from an array, whole or through
+ * a query entry) and (an entry's
  * fixed fields are the claims', an addition outside it is refused `outsideWorld`, and its table is under row security):
  * the outcome `outcomeOf` names; accepted with the owner's count its members' and each member's `by` the session's; a
  * member of an owner of bob's refused by the database at the commit by the one foreign key Member(o, by) to Owner(o, by)
@@ -260,7 +260,7 @@ export const aFamilysMembersInsertedThroughAClaimsEntryAreWrittenBesideTheirOwne
 				),
 		oracle: {
 			kind: "specification",
-			name: `a family's member is written from an array, whole or through a query entry (docs/reads-and-writes.md "Writes"), an entry's claim-fixed fields read from the session's claims, an addition outside it refused outsideWorld, its table under row security (docs/access.md "Writing through a role"); a law the commit refuses is witnessed unreported through an entry (docs/errors-and-concurrency.md "Errors and outcomes")`
+			name: `a family's member is written from an array, whole or through a query entry, an entry's claim-fixed fields read from the session's claims, an addition outside it refused outsideWorld, its table under row security; a law the commit refuses is witnessed unreported through an entry`
 		},
 		box: "the closed Owner(o, by) owning the counted family of Member(o, m, by), a member's by held to its owner's, Editor holding ann; MyMember holding members to the session's subject, an editor; the session ann's or carl's; the owner inserted whole stating by, the session's or bob's, or through MyOwner, beside one or two Members through MyMember, or Member rows of bob's inserted by SQL under split's role",
 		kept: [],

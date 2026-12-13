@@ -1,5 +1,5 @@
 /**
- * A compiled write's lock plan (docs/schema.md "Units"): the borrows its certifier proves it needs in flight
+ * A compiled write's lock plan: the borrows its certifier proves it needs in flight
  * (core/certificate.ts Borrow `flight`), as the borrow statement (statement.ts buildBorrow) its flight sends right after
  * its admission and before every other statement, and the guard after it (statement.ts buildGuard) where a site reads a
  * row held under a lock, each lowered from its sites' bindings and lookups alone, never from a statement of the member's.

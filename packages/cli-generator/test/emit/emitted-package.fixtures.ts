@@ -39,7 +39,7 @@ import type {
 } from "#test/support/openapi-gen.ts"
 import { chunkText } from "#test/support/stdio.ts"
 
-/** The formatter's options for generated files, as docs/printer.md names them. */
+/** The formatter's options for generated files. */
 const FORMAT_OPTIONS: FormatConfig = {
 	jsdoc: { commentLineStrategy: "multiline", lineWrappingStyle: "balance" }
 }

@@ -13,7 +13,7 @@
  * Its calls, each bounded at learner 1: a save of item 1, the attempt that closes it (qti-pie's answer), and the part's
  * end (submit). Stored, ClosedSnapshot gains a row at the attempt for every snapshot it closes, and PartSnapshot at the
  * end for every snapshot of the part, the item's whole history: the answer and submit cases are red while they are
- * stored so (docs/open-work.md HISTORY-CLOSED-SNAPSHOT and HISTORY-PART-SNAPSHOT, lane F-UPKEEP-2).
+ * stored so.
  */
 import { Logic, Type } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"

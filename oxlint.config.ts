@@ -32,7 +32,6 @@ const DICTIONARY_MINTS = [
 	"test/unit/dev/optional-members.dictionary.ts",
 	"test/unit/core/refusal-texts.dictionary.ts",
 	"test/unit/ir/dag-digest.dictionary.ts",
-	"test/unit/docs/error-reasons.dictionary.ts",
 	"test/types/schema/variant-subset.dictionary.ts",
 	"test/types/schema/whole-writes.dictionary.ts",
 	"test/pg/served/absent-claims.dictionary.ts",
@@ -143,7 +142,6 @@ const DICTIONARY_MINTS = [
 	"test/types/text/regex.dictionary.ts",
 	"test/unit/bench/harness.dictionary.ts",
 	"test/unit/cli/cli.dictionary.ts",
-	"test/unit/cli/draft-key.dictionary.ts",
 	"test/unit/cli/placing.dictionary.ts",
 	"test/unit/cli/renames.dictionary.ts",
 	"test/unit/cli/served-types.dictionary.ts",
@@ -372,8 +370,7 @@ const FIELD_READINGS = [
  * The test tiers, each a directory of test/ run as a tier of its own (test.config.ts, scripts/tiers.sh): a module of
  * one imports its own tier and the shared layer alone, test/support and bench's shared harness (SHARED_BENCH), and no
  * other tier's, so no tier's tests lean on another's. A test directory, test/<tier>/<directory>, reads its own modules
- * and the shared layer's: a module two directories read is shared test code, and lives in test/support (CONTRIBUTING.md,
- * "Test layering").
+ * and the shared layer's: a module two directories read is shared test code, and lives in test/support.
  */
 const TEST_TIERS = ["unit", "pg", "types", "schedules"] as const
 
@@ -382,7 +379,7 @@ type RestrictedPattern = Restriction["restrictedImports"]["patterns"][number]
 
 /**
  * bench's modules the shared layer holds where they are: the harness a test reads beside a bench, which measures time,
- * as bench's own code does and test scope's lint refuses, so it stays under bench/ (CONTRIBUTING.md, "Test layering").
+ * as bench's own code does and test scope's lint refuses, so it stays under bench/.
  */
 const SHARED_BENCH = [
 	"#bench/cold/identity.ts",
@@ -417,7 +414,7 @@ const tierLayering = (
 			(tier) => `#test/${tier}/**`
 		),
 		message:
-			'A test tier imports its own tier and the shared layer alone, test/support and bench\'s shared harness: a module another tier or test/support reads is shared test code, and moves into test/support (CONTRIBUTING.md, "Test layering").'
+			"A test tier imports its own tier and the shared layer alone, test/support and bench's shared harness: a module another tier or test/support reads is shared test code, and moves into test/support."
 	},
 	...(own === "shared"
 		? []

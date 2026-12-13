@@ -58,7 +58,7 @@ export const aReadThatBindsEitherOfTwoTextsGeneratedAsOneTermSeeksByThatTermsDec
 			}),
 		oracle: {
 			kind: "specification",
-			name: 'docs/limits.md "Keys and indexes": a digest of a term is every text\'s generated as it, and a lookup binding a text of no byte bound seeks by its declared digest'
+			name: "a digest of a term is every text's generated as it, and a lookup binding a text of no byte bound seeks by its declared digest"
 		},
 		kept: [],
 		kills: [

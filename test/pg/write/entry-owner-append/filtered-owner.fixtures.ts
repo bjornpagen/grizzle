@@ -157,8 +157,7 @@ export const storedMembers = [
 export const fresh = { o: 10, by: "ann" } as const
 
 /**
- * How a case's call ends, by its target (docs/schema.md "A closed owner's family is fixed when the owner is
- * inserted"): accepted where its Member goes into the fresh owner; refused on the family's law alone otherwise, in its
+ * How a case's call ends, by its target: accepted where its Member goes into the fresh owner; refused on the family's law alone otherwise, in its
  * statement where the Member's group holds stored members, read off the members' own rows, and at the commit by the
  * Member's deferred foreign key where it holds none, whether the writer's role sees the owner or not.
  */

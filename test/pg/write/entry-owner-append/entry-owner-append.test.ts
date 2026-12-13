@@ -11,8 +11,8 @@
  * fields, or through Renamed, which names them otherwise, beside two Members, or a Sheet nesting two Lines, in one
  * stratum.
  *
- * Oracle: specification, docs/schema.md ("A closed owner's family is fixed when the owner is inserted"): its count is
- * its group's members, written with its insert; docs/access.md ("Writing through a role"): an entry over a family's
+ * Oracle: specification ("A closed owner's family is fixed when the owner is inserted"): its count is
+ * its group's members, written with its insert; and an entry over a family's
  * owner writes the owner as a write of the table does.
  */
 import { assert } from "@bjornpagen/testing/assert"
@@ -154,7 +154,7 @@ export const anImmutableOwnerInsertedThroughAQueryEntryTakesItsFamiliesAppendsIn
 				),
 		oracle: {
 			kind: "specification",
-			name: "an immutable (closed) owner's family is fixed when it is inserted, its count its group's members written with its insert (docs/schema.md \"A closed owner's family is fixed when the owner is inserted\"), and an entry over a family's owner writes the owner as a write of the table does (docs/access.md \"Writing through a role\")"
+			name: "an immutable (closed) owner's family is fixed when it is inserted, its count its group's members written with its insert, and an entry over a family's owner writes the owner as a write of the table does"
 		},
 		box: "the immutable Owner owning counted families of Member and Line, Sheet the ordered family of Line; the writer inserting an Owner whole, through MyOwner or through Renamed, beside two Members, or a Sheet nesting two Lines, in one stratum",
 		kept: [],

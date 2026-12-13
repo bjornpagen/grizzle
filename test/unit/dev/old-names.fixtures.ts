@@ -498,7 +498,6 @@ const substitutedMembersOf = (file: string, text: string): ReadonlyArray<string>
 /** The files of the repository's root the scan reads: its documents, its configurations and its manifest. */
 const rootFiles = [
 	"README.md",
-	"CONTRIBUTING.md",
 	"package.json",
 	".fallowrc.json",
 	"oxlint.config.ts",
@@ -524,12 +523,11 @@ const scanned = (file: string): boolean =>
 		(regex("^(?:test|bench|scripts|packages/cli-generator/test)/.+\\.(?:tsx?|sh)$").test(file) ||
 			isSource(file) ||
 			regex("^packages/[^/]+/package\\.json$").test(file) ||
-			regex("^docs/[^/]+\\.md$").test(file) ||
 			file === "packages/grizzle/skills/grizzle/SKILL.md"))
 
 /** The cells of oldNameFiles, minted as a dictionary in its door (test/unit/dev/old-names.dictionary.ts). */
 export const oldNameFilesItems = await Effect.forEach(
-	["test", "bench", "docs", "packages", "scripts"],
+	["test", "bench", "packages", "scripts"],
 	(dir) =>
 		Effect.map(directoryEntries(`${repoRoot}${dir}`), (entries) =>
 			Arr.map(entries, (entry) => `${dir}/${entry}`)

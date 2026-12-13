@@ -495,7 +495,7 @@ interface WholeViewObject {
 }
 
 /**
- * The whole views of the installation, Direct SQL's read of a relation a role holds whole (docs/access.md), by their
+ * The whole views of the installation, Direct SQL's read of a relation a role holds whole, by their
  * relations' declared names: one per stored relation or stored derived relation some role of `roles` holds whole,
  * named as that role's names name it (names.ts RoleViewName `whole`), the relation's name in its level's schema of whole
  * views, created once with that schema, owned by the owner. No statement grizzle compiles reads one: a role's
@@ -1034,8 +1034,7 @@ type Reader = Pick<Writer, "relation" | "role" | "roleObject">
  * whose successors its family statements set, columns its family's laws hold to their owner and their siblings, so no
  * row of one is the role's to choose. A table under row security, another role's filtered entry's, holds the role's
  * write of it to its policy, so every table the role writes has one (addRowSecurity), and none of its writes there
- * matches no row. A table one of the role's entries writes keeps that entry's writer alone (NARROWED-COPY-WRITER,
- * docs/open-work.md).
+ * matches no row. A table one of the role's entries writes keeps that entry's writer alone.
  */
 const tableWriters = (
 	role: string,
@@ -1611,8 +1610,7 @@ export const holdMembership = (
  * them, and a closed O's whose families' owner axes copy a column of it into their members (ir/family.ts isCopy), each
  * member's insert reading its copy off O's row, so one of a stored O the policy hides is refused on the copy's law
  * beside its family's. A closed O whose families copy none of its columns holds the role by its own policy alone,
- * whatever rows its families' writes touch: its family is fixed when it is inserted (docs/schema.md "A closed owner's
- * family is fixed when the owner is inserted"), so the role holds no UPDATE on it, and no stored row of it the policy
+ * whatever rows its families' writes touch: its family is fixed when it is inserted, so the role holds no UPDATE on it, and no stored row of it the policy
  * hides decides a member write's outcome. A member of an O its stratum inserts, through the entry, whose policy admits
  * it, is drawn on the host from the call's own rows (runtime/write/bind.ts freshOwners); one of a stored O breaks its
  * family's law, seen or hidden: its insert refuses it in the statement where its group holds stored members, read off
@@ -1757,7 +1755,7 @@ const addRole = (
 		columnDomains(b, heading, use)
 		appendAll(after, b.readObjects(name))
 	}
-	/** The whole view of the relation `name`, Direct SQL's read of it (docs/access.md), granted SELECT, created before the
+	/** The whole view of the relation `name`, Direct SQL's read of it, granted SELECT, created before the
 	 * role's grants, with its schema; the role's statements read the table (holdWhole). */
 	const readWhole = (name: string): void => {
 		const view = defined(whole.get(name), `the whole view of ${name}`)

@@ -455,7 +455,7 @@ export const aDeleteOfAPlacesWholeGroupsLeavesEachClearedGroupStampingItsFirstPl
 				),
 		oracle: {
 			kind: "specification",
-			name: `docs/reads-and-writes.md "Places": a delete of a place's relation removes whole groups, and a place is one past the greatest its group holds, so a cleared group's next place is 0, as a group never stamped's`
+			name: `a delete of a place's relation removes whole groups, and a place is one past the greatest its group holds, so a cleared group's next place is 0, as a group never stamped's`
 		},
 		box: "Session, an owner of its marks, or Note, which owns no family: items 1 and 2 of child 1, each over one or two stored places, one or both cleared by deleteWhere at the place's group, then one row stamped at each",
 		kept: [],

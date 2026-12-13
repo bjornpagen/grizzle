@@ -126,8 +126,8 @@ export default g.defineConfig({
   `{ kind: "above", level, law }`, beside every law of its own the host finds the stated row breaking (`refused.own`).
 - A login owns its workloads: `login(Blog, "web", [AnonBlog, MemberBlog], { connections: 20, sla: { millis: 2_000 }, workload: [anonReads, memberReads] })`.
   `connections` is required, a positive integer, the login's `CONNECTION LIMIT`: at least its pool's `max` times the
-  instances that hold sessions at once; `g.loginConnections(logins)` sums them for a test against `max_connections`
-  (docs/operations.md "Login connection limits"). `workload: []` for a login that runs no program.
+  instances that hold sessions at once; `g.loginConnections(logins)` sums them for a test against `max_connections`.
+  `workload: []` for a login that runs no program.
   A workload, `workload(schemaOrRole, { name: program })`, is over the login's base, a level of it, or one of its
   roles, and names queries, ordered queries, ChangeSets and relation keys. Every member is called the same
   way: `once(input)`, its value (a read's keyed list, in its order, its key's where it states none, a write's
@@ -152,7 +152,7 @@ export default g.defineConfig({
   Rows an array or a Stream inserts take such a field from the call: `insertAllComputed({ Claim: [] }, { until:
   Type.cast(Num.add(Type.base(param("now", Instant)), Type.base(param("budget", Budget))), Instant, instantKey) })`, its rows
   leaving `until` out, the record evaluated once per call in the statement that writes the rows, a nested owner's
-  members carrying a computed key field holding the owner's one value (docs/reads-and-writes.md "Writes"). A
+  members carrying a computed key field holding the owner's one value. A
   reading is a value, a `bigint`, never an `instant`: a row records when it was written
   by a field of type `instant`, which no caller states. Key the row by its natural fields and the instant after them,
   `relation("SignIn", { user, at: instant, ... }, ["user", "at"])`: its `at` is a clock of child `user`, which an
@@ -164,13 +164,12 @@ export default g.defineConfig({
   clock otherwise: a direct SQL writer, the owner and a migration's data step call the scope's stamp function first and
   state the instant it returns, or the insert is refused (23514, `__clocked`). An instant a
   containment carries into another relation's instant is a reference, stamped beside an insert of its clock or stated
-  from a stored instant (docs/reads-and-writes.md "Instants"). A read delivers an instant as an `Instant`, a bigint only a read mints;
+  from a stored instant. A read delivers an instant as an `Instant`, a bigint only a read mints;
   `instant.stored` is a field of instant's type its caller writes as it read it, the database drawing nothing, so a
   read's rows can be kept with their instants: a bare bigint at it is a type error. A search document is PostgreSQL's
   alone, a `searchDocument` generated field's, never a caller's; a read's sum or mean is kept as
   `numeric.within(digits, scale)`, numeric of no typmod checked to
-  the bound its query proves, a `Numeric` past it `numericBound`; numeric's own limits are `numeric` (docs/schema.md "Tables
-  and types"). A row's place in its group is `place`, last in its primary key after the
+  the bound its query proves, a `Numeric` past it `numericBound`; numeric's own limits are `numeric`. A row's place in its group is `place`, last in its primary key after the
   group: an insert leaving it out stamps one past the group's greatest, 0 first, so a group's places are gapless from 0
   in commit order; no put writes its relation, and a delete only whole groups, its rows stating fields of the group
   alone. A nested insert's members carry their owner's stamped place in
@@ -179,7 +178,7 @@ export default g.defineConfig({
   reading one is refused (`UnfillableField`, `stamped`), and two owners of one call in one group meet at the owner's
   key. A migration adding `place` to stored rows gives each place 0
   where the new key holds the old one, and is refused elsewhere; `place.by(field)`, beside a key within the group and
-  the field, numbers the stored rows by the field (docs/reads-and-writes.md "Places"). A read runs READ COMMITTED READ ONLY, one statement:
+  the field, numbers the stored rows by the field. A read runs READ COMMITTED READ ONLY, one statement:
   it answers at once. Nothing refreshes a stored derived relation: the rule judge keeps its table
   equal to its definition at every COMMIT that writes what it reads. Two programs of one name across a login's workloads
   are refused when the login is built. A ChangeSet member
@@ -201,7 +200,7 @@ export default g.defineConfig({
   that level). A gapless number, one past the greatest, is `series(R)` over a relation keyed by one field of a type
   grizzle draws, `natural` or a domain over an integer type (an int4 number keeps its `domain(key, …, int4, …)`, whose
   CHECK refuses one past its bound): it states the predecessor law itself and every write of R holds its one lock, the
-  only lock no key splits (docs/schema.md "Units").
+  only lock no key splits.
 - A relation is closed or open. Closed, the default: its facts are inserted, never changed or deleted; a role that
   writes it holds SELECT and INSERT on its table and no UPDATE or DELETE, and a ChangeSet's put or delete of it is
   refused when it compiles and as a type error, `Refusal<"a put of a closed relation: ...">` (or "a delete of"); record
@@ -209,11 +208,11 @@ export default g.defineConfig({
   whose heading R's primary key leads with, its rows changed in place and deleted under the unit's exclusive borrow
   (`&mut`); `mutable(R)` over a relation in no unit is refused when the schema is built and as a type error,
   `Refusal<"mutable over a relation under a unit, ...">`. A delete of an open owner or tree removes its family whole,
-  so every relation nested under it is open too (docs/schema.md "Units").
+  so every relation nested under it is open too.
 - Remove a family of rows (a finished run, a removed package, a superseded load) by a ChangeSet of deletes of its
   relations under their unit, which the call borrows exclusively, and keep what must never come back, a run's
   idempotency key, a package's name, a release's attempt numbers, in a relation no ChangeSet deletes; a foreign key into
-  a row refuses its delete while a reference remains (docs/schema.md "Removing a unit's rows").
+  a row refuses its delete while a reference remains.
 - A delete of a tree names trees by their root value (`delete(Node, [{ package, path }])`), and a delete of a relation
   that owns a family and is no family's member names its rows; each removes every row nested under them through every
   family, so a group goes whole. A replace is `delete(...)` and `insertAll(...)` in one stratum: the delete runs first,
@@ -321,7 +320,7 @@ Commands: `grizzle generate <config> [--name <name>] [--schema <schema>] [--rena
 [--writes <Relation>(<field>, ...)]...`,
 `grizzle generate <config> --custom --name <name> [--schema <schema>]`, `grizzle draft-key <config> [generate's flags]`
 (the key of the draft generate makes with those flags: the SHA-256 of every input it reads, which a cache of its
-output keys by; CONTRIBUTING "Drafts and their key"), `grizzle check <config>`, `grizzle plan <config>` (one line a schema, COMPATIBLE or BREAKING, before
+output keys by), `grizzle check <config>`, `grizzle plan <config>` (one line a schema, COMPATIBLE or BREAKING, before
 anything is applied; exit 3 on BREAKING), `grizzle migrate
 <config>`, `grizzle drift <config>`, `grizzle vacuum-analyze <config>` (VACUUMs and ANALYZEs every table of the installation, an
 immutable relation's rows frozen, once a load's rows have committed), `grizzle reindex <config>` (rebuilds every index of
@@ -419,7 +418,7 @@ breaking change may briefly break older application instances that are still run
   grants, at its end, so no committed state lacks it.
 - **indexes**: `CREATE INDEX CONCURRENTLY` on tables that may hold rows, in a no-transaction file, so writes keep
   flowing. A table this migration creates gets an ordinary build. No migration runs `ANALYZE`: grizzle carries each
-  statement's plan to PostgreSQL as plan advice (docs/operations.md "Plan advice"), so no estimate chooses its access
+  statement's plan to PostgreSQL as plan advice, so no estimate chooses its access
   path.
 - **validate**: `VALIDATE CONSTRAINT`, and the rules over queries, in one transaction that takes no lock that blocks a
   read, so the application reads every table while its checks read every row; writes to the tables a rule reads wait
@@ -524,7 +523,7 @@ What a declaration drafts:
   with fields removed from the roster or the subset or taken into it below an arm's code would rewrite every stored
   value: the draft refuses it, and the change is a custom migration.
 - **`alternatives` and `arm(field, handle)` are gone.** A sum of values, a state and the data each state carries, is a
-  variant field (docs/schema.md "Variants"); a sum of relations, arms other relations refer to, is a tagged header with one
+  variant field; a sum of relations, arms other relations refer to, is a tagged header with one
   mirrors per arm relation, selecting its handle or handles: `mirrors(on(Arm, ...key), on(select(Header, (h) =>
   Logic.eq(h.tag, "arm")), ...key))`, or `Logic.in(h.tag, ["a", "b"])` for an arm relation two handles share, which states
   the same containments `alternatives` stood for. A query reads an arm under the headers of its handle: the
@@ -718,7 +717,7 @@ schema or workload that does not compile) are `check`'s alone.
 | the login has no served module beside its served file (an ungenerated change) | run grizzle generate, which writes the served module |
 | the served module is of a login the configuration does not list over the schema | run grizzle generate, which removes the served module |
 | the schema or a login's workload does not compile | fix the schema or workload it names, then run grizzle generate |
-| grizzle mints no ids (a `serial` or `uuidv7` field) | key the relation by what identifies its fact: its parent's key and its own name or place, `sha256` of its content, a published name and version, or an outside system's id under a domain of its own (docs/schema.md "Identity: natural keys") |
+| grizzle mints no ids (a `serial` or `uuidv7` field) | key the relation by what identifies its fact: its parent's key and its own name or place, `sha256` of its content, a published name and version, or an outside system's id under a domain of its own |
 | a variant's arms changed otherwise than in place: an arm of a code past every arm's (appended to its roster or taken into its subset), an arm of no field taken in or left out, or a field appended to the arm of its greatest code migrate in place; an arm with fields left out of the subset or taken in below an arm's code, and a field removed, retyped or added to another arm, rewrite every stored value: a custom migration | write a custom migration (`generate --custom`) that converts the stored values, or append the change as a new arm |
 | say whose id this is (a bare `uuid` column) | `domain(clerkUserKey, "ClerkUserId", uuid)`: name the system the id is of, so two systems' ids are two types; its values are the key's mint's, `mintOf(clerkUserKey)` |
 | a plain value, or another domain's, where a domain's value is written (a fact, a parameter, a closed row, `Type.literal`, a conditional's arm; a type error) | make it with the domain's key's mint, `mintOf(key)`, in the module that holds the key; a value compared with a domain's term is its base's |
@@ -819,7 +818,7 @@ them, most often DROP ROLE with 2BP01 while a role holds a privilege or an objec
 that database; nothing was dropped. A refusal
 the server raised carries its SQLSTATE, the constraint it names, and PostgreSQL's message, DETAIL and HINT as given.
 
-A direct SQL writer, psql included, meets these refusals of its own, among the others docs/access.md "Direct SQL access" lists:
+A direct SQL writer, psql included, meets these refusals of its own, among others:
 
 | Refusal | Fix |
 | --- | --- |
@@ -915,8 +914,7 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   `gRuntime.Deadline.provide(sla)`, a stream in `Deadline.provideStream(sla)`, a part of a call in
   `Deadline.within(sla)` (never wider), and a read's `watch` in `Deadline.perRead(sla)`, each read it runs bound by
   `sla`; `httpHandler` takes `sla`. A call whose deadline passes ends `unavailable`, `timedOut`, where nothing committed,
-  and `commitUnknown` once a write's COMMIT was sent, its session destroyed and its permit back (docs/errors-and-concurrency.md
-  "Deadlines"). An interrupted statement ends once the server has stopped it, a CancelRequest sent at the interruption
+  and `commitUnknown` once a write's COMMIT was sent, its session destroyed and its permit back. An interrupted statement ends once the server has stopped it, a CancelRequest sent at the interruption
   and again at each answer of the server until it has, or at the call's deadline, and its session is never used again.
 
   `DbLayer.make` loads the served file once and compiles nothing; it refuses, at stage `config`, a file of another
@@ -1187,8 +1185,7 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   the owner's count), is `OutsideRole` (`insert`) when it compiles; a closed member, written by `"insert"` alone,
   recounts its mutable owner. A full role is `role(S, name, wholeEntriesOf(S), { writes: wholeWritesOf(S), contexts:
   [], scope: {} })`: every closed table by `"insert"`, every open one by `"write"`.
-- Every write runs READ COMMITTED under the borrows its units give it (docs/schema.md "Units",
-  docs/errors-and-concurrency.md "READ COMMITTED writes"): a ChangeSet that writes a unit's rows holds the unit's key
+- Every write runs READ COMMITTED under the borrows its units give it: a ChangeSet that writes a unit's rows holds the unit's key
   exclusively from before its first read until it commits, one that only reads them holds it shared, all its locks
   taken in one statement in the installation's one lock order. `grizzle generate` reads every statement each
   ChangeSet sends and proves each site it reads, writes or checks; a ChangeSet with a site no borrow proves is refused,
@@ -1219,12 +1216,12 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   than the committed workload proves each write by the snapshot's borrow facts and its lock order, refusing one with a
   site no borrow proves (`BorrowRefused`) or a lock the order does not rank (`UnrankedLock`).
 - A claim of work races a key: `race(R)` among the rules makes R's primary key first come, first held, so an insertion
-  at a held key meets the holder's row in `delta.met(R)` and is never refused for differing from it (docs/errors-and-concurrency.md "Races").
+  at a held key meets the holder's row in `delta.met(R)` and is never refused for differing from it.
   The claimer names the key and a fresh holder; a member for the winner alone reads R back at that key with its own
   holder in a later statement; a reclaim inserts the next attempt from the expired one, read by its whole key. Each is
   proved outside every unit, with no borrow; a claim that searches for its work (the next due item, a count of
   holders, a claimed item's absence) is refused (`borrow`, `absence`). Two raced tables in two statements can be won one and met the other.
-- A role's `writes` take a query entry only when the entry is writable (docs/access.md "Writing through a role"); otherwise
+- A role's `writes` take a query entry only when the entry is writable; otherwise
   `role(...)` is refused as `RoleRefused`, its rule `writeUnwritable` naming the `entry` and the `why`. An entry over a
   family's owner writes the owner as a write of its table does: grizzle draws the owner's counts and ends, so no row
   states them, and a put leaves the family as it is. Its filter reads no field its family draws (a count, an end, an

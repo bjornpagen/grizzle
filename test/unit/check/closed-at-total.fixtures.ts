@@ -70,7 +70,7 @@ const handle = (i: number): string => `k${i}`
 
 /**
  * Whether compilation admits the case's read, by the rule: C.at stands only at a key its relation is proved to hold,
- * every value a key term can be held (docs/schema.md), a closed id's values its subset's handles. So a bare read where
+ * every value a key term can be held, a closed id's values its subset's handles. So a bare read where
  * Pick holds every kind the row's can be, a literal at a handle it holds, any guarded read at its guard's own key, a
  * guard on another key where Pick holds every kind the row's can be, and a nested read where every Map target is a kind
  * Pick holds.

@@ -1,6 +1,6 @@
 /**
- * The borrow rules over a put that moves a family's member to another owner, the one way to append to a stored sequence
- * (docs/schema.md, "Writing a family"), compiled for READ COMMITTED as generate compiles it: a sequence's member or a
+ * The borrow rules over a put that moves a family's member to another owner, the one way to append to a stored sequence,
+ * compiled for READ COMMITTED as generate compiles it: a sequence's member or a
  * counted family's, its owner and itself each in a unit of its own, or both in one unit over the key field they share;
  * and a reader of a sequence member's slot. The second property puts a member of two counted families of one owner,
  * whose unit then sits at two places of the member, each family's group, under the same oracle: the merged write of the

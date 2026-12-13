@@ -72,7 +72,7 @@ interface WholeCall {
 /**
  * Thousands of facts of hundreds of bytes: past PostgreSQL's default work_mem in one execution, whose met window sorts
  * every fact twice and whose CTEs keep them, so the execution spills to temporary files, the stated cost of a call that
- * large (docs/limits.md "Sizes").
+ * large.
  */
 export const wholeCallGen: Gen<WholeCall> = (s) => ({
 	facts: s.draw(int(8000, 14000)),

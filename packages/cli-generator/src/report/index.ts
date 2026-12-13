@@ -271,7 +271,7 @@ const reportFile = (report: GenerationReport, entry: DocumentUri): Json => {
 
 /**
  * Prints the report file, its documents labelled against the run's entry document (`reportFile`), in
- * the `docs/printer.md` JSON layout, with sorted keys and a final newline.
+ * the printer's JSON layout, with sorted keys and a final newline.
  */
 export const printGenerationReport = (report: GenerationReport, entry: DocumentUri): string =>
 	printJson(reportFile(report, entry))

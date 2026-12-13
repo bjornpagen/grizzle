@@ -62,7 +62,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
  * A stored nested instance inserted again, identically or with drawn differences, answers as the README's set rule
- * says, on PostgreSQL 19 ("Writes": "add these rows; a row already present is no change"; "A row holds the fields
+ * says, on PostgreSQL 19 ("add these rows; a row already present is no change"; "A row holds the fields
  * its caller writes"; "A relation's rows are a set. Identical rows are one row. Two rows of one relation that share a
  * key and differ elsewhere are invariant-rejected on that key"; "Families": "the insert states the owner's members").
  *
@@ -73,7 +73,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * (test/support/families/again.ts): a row's payload changed, a member added to, removed from or moved within a tree,
  * an ordered family or a counted family, a top row left out, a row renamed, another instance beside it; now and then
  * every fact stated twice in the one call; and, one insert again in three where the stored instance holds a unit, a
- * replace (docs/schema.md "Families": "A replace is a delete and an insert in one stratum"), the same stratum first deleting
+ * replace ("A replace is a delete and an insert in one stratum"), the same stratum first deleting
  * some stored units whole: tree roots by their root fields, and top rows of a relation that owns a family and is no
  * family's member, by their facts. The generator draws only units the README admits, whose nested relations are
  * members only of families owned within the unit (again.ts unitRelations), and a unit names its component, every unit
@@ -94,10 +94,8 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  *   among them, answers `invariant-rejected` naming only the primary keys of such rows and the keys of the families a
  *   stated row takes another stored row's place in, and stores what it stored before;
  * - an insert stating a new counted member under a stored closed owner, which it restates, answers `invariant-rejected`
- *   `every` on that family's rule alone, witnessed by the member's key (docs/schema.md "A closed owner's family is fixed when
- *   the owner is inserted"), and stores what it stored before. Its witness is the key of a
- *   stated row breaking a law it names, in the fields that row was written in (docs/errors-and-concurrency.md "Errors and outcomes",
- *   Witness: "A key … that grizzle's own write statement finds broken, by two rows you submitted or by a stored row
+ *   `every` on that family's rule alone, witnessed by the member's key, and stores what it stored before. Its witness is the key of a
+ *   stated row breaking a law it names, in the fields that row was written in (Witness: "A key … that grizzle's own write statement finds broken, by two rows you submitted or by a stored row
  *   …, is witnessed by the key you submitted"; it is `unreported` only "for a foreign key, and where no row you
  *   stated breaks the rule"), never `unreported`: every row these keys judge is one the insert states.
  *
@@ -117,7 +115,7 @@ interface Again {
 	readonly twice: boolean
 	/**
 	 * The stored units the same stratum deletes whole first, each with its component (again.ts unitDelete), a replace
-	 * where any (docs/schema.md "Families", replace).
+	 * where any (replace).
 	 */
 	readonly units: ReadonlyArray<number>
 }
@@ -645,7 +643,7 @@ const familyKey = (spec: FillSpec, f: number): ReadonlyArray<string> => [
 /**
  * A refusal judged against the set rule's refused verdict: invariant-rejected, deciding its one law, each law a key
  * a stated row breaks, a row's primary key or a family's own key; its witness the key of a stated row breaking a law it
- * names, at that law's fields, as the row was written (docs/errors-and-concurrency.md "Errors and outcomes", Witness).
+ * names, at that law's fields, as the row was written (Witness).
  */
 export const judgeRefused = (
 	label: string,

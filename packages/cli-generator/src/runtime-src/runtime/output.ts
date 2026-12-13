@@ -142,7 +142,7 @@ import { utf8Chunks, utf8Text } from "#runtime/utf8.ts"
  *   CLI runs out of memory, worst under --follow, which reads a live stream for as long as it lasts
  * @measure record the largest single records the corpus APIs' streams send (OpenAI's and Stripe's streamed events, a
  *   Kubernetes watch, GitHub's event stream) and keep a bound with its headroom over the largest stated
- * @origin planner choice P6 (docs/project.md names no number), written with no evidence
+ * @origin planner choice P6, written with no evidence
  * @recorded 2026-11-16
  */
 export const defaultMaxRecordBytes = 16 * 1024 * 1024

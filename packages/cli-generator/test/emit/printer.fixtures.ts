@@ -147,7 +147,7 @@ type Entry = readonly [string, Expr]
 
 /**
  * The formatter's options for generated TypeScript and JSON: oxfmt's defaults (two-space indent, semicolons, double
- * quotes, trailing commas, width 100) and the JSDoc pass docs/printer.md names.
+ * quotes, trailing commas, width 100) and the printer's JSDoc pass.
  */
 const FORMAT_OPTIONS: FormatConfig = {
 	jsdoc: { commentLineStrategy: "multiline", lineWrappingStyle: "balance" }
@@ -385,7 +385,7 @@ const annotationType: Gen<TypeExpr> = oneOf([
 /** A union of members that never break, as long as its members make it. */
 const longUnion: Gen<TypeExpr> = (s) => typeUnion(s.draw(array(narrowType(1), { min: 2, max: 6 })))
 
-/** A JSDoc word: printable ASCII outside the alphabet docs/printer.md excludes, never starting a list item. */
+/** A JSDoc word: printable ASCII outside the alphabet the printer excludes, never starting a list item. */
 const DOC_WORDS: Arr.NonEmptyReadonlyArray<string> = [
 	"builder",
 	"of",
@@ -1375,7 +1375,7 @@ const fencedRight = (block: string): boolean => {
 	return fenced === placeholder.test(inner)
 }
 
-/** Every way printed text breaks the docs/printer.md line, block and fence rules, by line or block. */
+/** Every way printed text breaks the printer's line, block and fence rules, by line or block. */
 export const layoutFindings = (text: string, module: Module): ReadonlyArray<string> => {
 	const lines = linesOf(text)
 	const blocks = blocksOf(text)
@@ -2280,7 +2280,7 @@ export const jsonGen = (depth: number): Gen<Json> =>
 				]
 			])
 
-/** The top-level keys of a manifest, in the order docs/printer.md gives them. */
+/** The top-level keys of a manifest, in the order the printer gives them. */
 const PACKAGE_KEYS: Arr.NonEmptyReadonlyArray<PackageKey> = [
 	"name",
 	"version",

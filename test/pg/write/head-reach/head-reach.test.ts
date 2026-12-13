@@ -13,7 +13,7 @@
  * Properties, per case: no role but the owner holds any privilege on Claim's head's table; clerk's direct
  * stamps are answered; filer's last call adds its claim; step 2's attempts are exactly 0..n, n the claims filed.
  *
- * Oracle: the specification, docs/reads-and-writes.md "Places" ("Its group's own"). Red at grizzle 07a5d10d
+ * Oracle: the specification. Red at grizzle 07a5d10d
  * (neon-cutover mig-roles-ddl#own-1 and #own-2): clerk held SELECT and DELETE on Claim's head's table, and a direct
  * stamp advanced the group's head, so filer's next claim stored attempt n + 1, a gap at n. Kill, by hand and kept: a
  * place stamped one past its group's head (stamps.ts `else: proposed` read as `else: next`) stores the gap again.
@@ -138,7 +138,7 @@ export const aFilteredWriterReachesNoHeadOutsideItsRows = property.exhaust(
 					Effect.scoped,
 					bounded
 				),
-		oracle: { kind: "specification", name: `docs/reads-and-writes.md "Places": its group's own` },
+		oracle: { kind: "specification", name: `its group's own` },
 		box: "one or two claims filed at step 2, then one or two direct stamps of step 2's group by clerk, then one claim filed",
 		kept: [],
 		kills: [

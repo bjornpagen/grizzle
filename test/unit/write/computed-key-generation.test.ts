@@ -103,7 +103,7 @@ export const anInsertComputingAFieldAKeyGenerationReadsBindsWhereTheCallComputes
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the rule over the case (computed-key-generation.fixtures.ts verdictOf): docs/reads-and-writes.md insertAllComputed"
+			name: "the rule over the case (computed-key-generation.fixtures.ts verdictOf): insertAllComputed"
 		},
 		box: "R keyed by (b, h), (h, b) or (h), h the SHA-256 of p and x, the insert computing both, p alone or neither, its rows alone or nesting members carrying its key, two rows a call",
 		kept: [],

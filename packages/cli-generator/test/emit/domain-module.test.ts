@@ -1,7 +1,7 @@
 /**
  * The domain module as a property. A generated set of JSON Schema definitions, some reachable from the request roots
  * and some not, prints to `domain/schemas.ts`, which TypeScript parses with no syntax diagnostic and oxfmt, under the
- * options docs/printer.md names, leaves unchanged. It exports exactly the reachable definitions, each a reader and its
+ * options the printer's tests name (emitted-package.fixtures.ts), leaves unchanged. It exports exactly the reachable definitions, each a reader and its
  * type under the name the identifier map gives it, and no reader reads another while the module loads, outside an arrow
  * function (`Read.lazy`, a struct's member reads), an alias of a recursive definition among them in either name order;
  * the same set in another order prints the same bytes; no `default`, `example` or `examples` value reaches it; and no

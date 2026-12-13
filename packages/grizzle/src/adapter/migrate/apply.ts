@@ -1212,8 +1212,8 @@ const brokenLaws = (laws: FolderLaws): ((failure: StatementFailure) => ReadonlyA
 }
 
 /**
- * A step of a file's transaction past its opening, as the runner stages it (docs/operations.md "Plan advice" and "Data
- * steps", render/folder.ts RecordedStanding): the advice set (`advise`); the file's statement at `index`; or a side of
+ * A step of a file's transaction past its opening, as the runner stages it
+ * (render/folder.ts RecordedStanding): the advice set (`advise`); the file's statement at `index`; or a side of
  * the data-step bracket the runner puts around each run of a person's statements the draft brackets nowhere (`bracket`,
  * physical/ddl/immutable.ts dataStepBracket): `open` before the run, every guard of the folder's levels lifted, and
  * `close` after it, the run's laws made immediate and re-checked and every guard created again.

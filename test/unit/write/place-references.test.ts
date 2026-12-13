@@ -213,7 +213,7 @@ export const aPlaceAContainmentCarriesIntoAnotherRelationsPlaceIsStampedWithThat
 			}),
 		oracle: {
 			kind: "specification",
-			name: 'docs/reads-and-writes.md "Places": counted members reference it'
+			name: "counted members reference it"
 		},
 		box: "Version counting VersionFramework, whole or through entries, the member's containment over (blueprint, version, by) or (version) alone, the change inserting a version with its frameworks, frameworks alone, or putting a framework",
 		kept: [],

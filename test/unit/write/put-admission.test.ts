@@ -28,7 +28,7 @@
  * as before. Over the visit, no borrow fault of any, the gate's among them, and no lock of Visit but its rows lock,
  * shared, for each put's insert, Tag's among them, which reads the visit's absence beneath its NOT EXISTS of the row its
  * policy holds, proposing only the facts no visible stored row holds (write/insert/statement.ts proposalOf, since
- * f494bdee for Tag's; the cost is docs/open-work.md GATE-POLICY-LOOKUP): the
+ * f494bdee for Tag's): the
  * precheck's membership is its refusal arm's condition, so each read of the visit reaches it positive, an immutable
  * fact at its whole key. Over the flags, every put is refused its read of Flag at its precheck, `key`, no statement
  * before it refused, and a put of several writes at its admission too.
@@ -347,7 +347,7 @@ type CountedFeature =
  * visit's count at no 0 at most, exactly or at least 0, 1 or 2, or the visit's absence: 20 cases.
  *
  * Oracle: the specification (main's ruling, the counted-drop: a count of a relation a role inserts, outside every unit,
- * is read as its absence is, never an immutable fact, as docs/errors-and-concurrency.md states): every comparison of
+ * is read as its absence is, never an immutable fact): every comparison of
  * the count is judged alike, and every case is admitted once and served, with no borrow fault, the gate's among them,
  * its borrows the visit's rows lock shared among them.
  *

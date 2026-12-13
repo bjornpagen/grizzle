@@ -445,7 +445,7 @@ export const aDraftOverASnapshotRecordingAnAnonymousCanonicalRelationKeepsRename
 
 /**
  * A stored relation or a roster moved between the root and the level above it, under the one name, is a new holder at
- * the level it moves to, and the one it leaves ends (docs/schema.md "Levels"): with no declaration the draft
+ * the level it moves to, and the one it leaves ends: with no declaration the draft
  * is refused as UndeclaredDrop naming it, a rename across levels as Misdeclared renameAcross, and with its drop declared
  * the draft drops it at the level it leaves and creates it at the other. Where the draft read a relation kept by its
  * name and kind alone, it dropped the old level's table with its rows and created the new one empty, with no
@@ -460,7 +460,7 @@ export const aStoredRelationOrRosterMovedToAnotherLevelIsANewHolderThereItsMoveR
 			Effect.sync(() => judgeLevelMove(move, (feature) => c.note(feature))),
 		oracle: {
 			kind: "specification",
-			name: 'docs/schema.md "Levels": a relation moved to another level is a new table there, the old one dropped as any stored relation'
+			name: "a relation moved to another level is a new table there, the old one dropped as any stored relation"
 		},
 		box: "a relation or a roster moved down from the level above or up from the root, its move undeclared, its drop declared, or renamed across levels",
 		kept: [

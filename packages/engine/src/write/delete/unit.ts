@@ -33,7 +33,7 @@
  * shallower one, filtering the rest of the key over every row of that prefix (edullm's node delete through (package,
  * path, element_children), every node of a document read once for each node it deletes). The tid is sound: every CTE of
  * the statement reads its one snapshot, and the call holds the unit's exclusive borrow from before its first statement
- * until it commits (docs/schema.md "Units"), so no other transaction changes the unit's rows after that snapshot and the
+ * until it commits, so no other transaction changes the unit's rows after that snapshot and the
  * version each tid names is the one the DELETE meets.
  *
  * A doomed row is kept, its row never written, where the stratum adds it again unchanged and what it references stays:

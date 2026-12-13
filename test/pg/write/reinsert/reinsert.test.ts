@@ -170,8 +170,7 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 								 * owner stated again, is drawn past them, and the member's own statement refuses it, its probe's
 								 * refusal, in the call's one flight, never a deferred key at the transaction's end; one joining a
 								 * stored closed owner's group of no member meets the owner's count, which no write changes, and
-								 * is refused by the family's count when the write commits (write/family/additions.ts joinedArms;
-								 * docs/schema.md "Families").
+								 * is refused by the family's count when the write commits (write/family/additions.ts joinedArms).
 								 */
 								const refusedBy =
 									verdict.kind === "refused" && Arr.some(verdict.joined, (j) => j.occupied)
@@ -204,7 +203,7 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 										unorderedEqual(
 											physicalAfter,
 											physicalBefore,
-											`${label}: an identical replace writes no row, every row's ctid and xmin kept (docs/schema.md "Families", replace)`
+											`${label}: an identical replace writes no row, every row's ctid and xmin kept (replace)`
 										)
 									}
 									if (outcome._tag === "accepted" && !Arr.isReadonlyArrayNonEmpty(step.units)) {
@@ -305,7 +304,7 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 					"test/pg/write/reinsert/reinsert.test.ts#aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsStoredAsStatedAcceptedWhereItAddsRowsAndInvariantRejectedOnTheKeyOfAStatedRowThatDiffersWitnessedByThatRowsKey:-:2.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.2.0.0.1.0.0.0.2.0.0.0.2.0.0.0.0.0.0.1.0.1.1.0.1.0.0.2.0.1.0.2.0.0.1.0.1.0.0.3.0.0.0"
 				),
 				reason:
-					"a member moved into a stored closed owner's group of no member: every relation closed, R1 a counted member of R0, R2 of R1. The insert again restates the stored R0 rows 1 and 2, adds an instance beside them under fresh keys and moves its R1 member 4 into owner 1's counted group, which holds no stored member. The README refuses it on the family's rule alone, witnessed by member 4's key, and grizzle does, by the family's deferred foreign keys at the SET CONSTRAINTS IMMEDIATE before COMMIT, diagnosed in a second flight: the host draws the group fresh, its owner an exact repeat (runtime/write/bind.ts freshOwners), and the member meets the owner's count, which no write changes, at the commit (write/family/additions.ts joinedArms; docs/schema.md \"Families\"). The one-flight judge demanded its own statement's refusal of every member joining a stored closed owner's family, where that statement refuses one only past a stored member of its group; it now demands it there alone (again.ts AgainVerdict `occupied`), so this case is refused by the family's count at the commit, its witness member 4's key",
+					"a member moved into a stored closed owner's group of no member: every relation closed, R1 a counted member of R0, R2 of R1. The insert again restates the stored R0 rows 1 and 2, adds an instance beside them under fresh keys and moves its R1 member 4 into owner 1's counted group, which holds no stored member. The README refuses it on the family's rule alone, witnessed by member 4's key, and grizzle does, by the family's deferred foreign keys at the SET CONSTRAINTS IMMEDIATE before COMMIT, diagnosed in a second flight: the host draws the group fresh, its owner an exact repeat (runtime/write/bind.ts freshOwners), and the member meets the owner's count, which no write changes, at the commit (write/family/additions.ts joinedArms). The one-flight judge demanded its own statement's refusal of every member joining a stored closed owner's family, where that statement refuses one only past a stored member of its group; it now demands it there alone (again.ts AgainVerdict `occupied`), so this case is refused by the family's count at the commit, its witness member 4's key",
 				since: "2026-12-05"
 			},
 			{

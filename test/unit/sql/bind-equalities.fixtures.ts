@@ -74,7 +74,7 @@ type EqualityForm = (typeof equalityForms)[number]
  * (`keyed`); an equality of a key of T with a value no binding reads, an internal compiler error (`refused`); T read
  * whole through the partial B-tree of its first key, a, whose predicate is the conjunct as printed, where the conjunct is
  * an equality of two of T's columns, a condition of its row alone whose class holds the two alone (`predicate`;
- * sql/bind.ts rowConjuncts, docs/limits.md "Keys and indexes"); or T read whole, where the conjunct equates no key of T
+ * sql/bind.ts rowConjuncts); or T read whole, where the conjunct equates no key of T
  * with a value (`whole`).
  */
 type EqualityOutcome =
@@ -537,8 +537,7 @@ const outcomeOf = (conjunct: Expr): EqualityOutcome => {
 
 /**
  * The binder's outcome at a case's conjunct (outcomeOf), its values its place's: literals, or S's columns. A DELETE's
- * target asks no predicate: a condition of a row alone is the predicate of the index a read reads (docs/limits.md "Keys
- * and indexes"), and a write's target is read as its WHERE states it, at the keys its equalities bind or whole
+ * target asks no predicate: a condition of a row alone is the predicate of the index a read reads, and a write's target is read as its WHERE states it, at the keys its equalities bind or whole
  * (sql/bind.ts Binder `written`).
  */
 export const caseOutcome = (c: EqualityCase): EqualityOutcome => {

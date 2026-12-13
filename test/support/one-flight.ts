@@ -18,12 +18,11 @@ import {
 /**
  * The round trips of a write, judged on the wire: a call's BEGIN and every statement go in one pipelined flight, so the
  * session writes once and reads every answer after, and its end follows alone in a second, COMMIT once every answer
- * came and none refused, else ROLLBACK (adapter/wire/batch.ts runCommitting; docs/errors-and-concurrency.md
- * "Transactions and concurrency"): two round trips. A write a deferred foreign key refused, 23503 at its COMMIT or at
+ * came and none refused, else ROLLBACK (adapter/wire/batch.ts runCommitting): two round trips. A write a deferred foreign key refused, 23503 at its COMMIT or at
  * the SET CONSTRAINTS ... IMMEDIATE before it, where PostgreSQL runs the deferred checks of the keys its rows touch
  * (adapter/wire/batch.ts Immediate), takes one more: its diagnosis (packages/grizzle/src/adapter/apply/run.ts
  * unmatchedWitness), the write's statements again and the key's witness query in a transaction of the same frame that
- * ends ROLLBACK, sent whole in one flight (docs/errors-and-concurrency.md "Errors and outcomes", Witness). No other call
+ * ends ROLLBACK, sent whole in one flight (Witness). No other call
  * takes more.
  *
  * The context's pool is one session through a protocol tap (test/support/wire-tap.ts makeTap), warmed outside every

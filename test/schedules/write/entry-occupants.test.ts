@@ -2,7 +2,7 @@
  * A query entry's insertion races a commit at its key: the call waits at its key's borrow, never at the arbiter, and
  * answers on its first try as the serial order W, then A, does, never a 42501.
  *
- * docs/schema.md, "Units": Seat sits under the unit SeatAt, keyed by its id, so every call that writes a seat holds that
+ * Seat sits under the unit SeatAt, keyed by its id, so every call that writes a seat holds that
  * id exclusively from before its first read until it commits. The role `holder` inserts through MySeat, the seats of the
  * session's subject: its precheck refuses a row outside the entry at a key the call states, on the key's law, and the
  * insert's ON CONFLICT DO SELECT meets the entry's own rows. At READ COMMITTED a row committed past the precheck's

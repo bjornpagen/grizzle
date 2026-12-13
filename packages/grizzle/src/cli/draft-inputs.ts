@@ -28,8 +28,7 @@ import { namedSpelling } from "#compiler/plan/migration.ts"
 /**
  * What a draft is a function of: every input `grizzle generate` reads that can reach what it writes, named once, as
  * data (draftInputs), and read and digested by one code (draftKey, the key `grizzle draft-key` prints), so the inputs
- * CONTRIBUTING "Drafts and their key" names, which draft-key.test.ts holds to each member's `documented`, the inputs the
- * key digests and the inputs a traced generate reads are one roster (test/unit/cli/draft-key.test.ts).
+ * each member's `documented` names, the inputs the key digests and the inputs a traced generate reads are one roster (test/unit/cli/draft-key.test.ts).
  *
  * A draft is grizzle's compile of its configuration over its committed migrations directory, under its command line's
  * flags: what it reads is those, grizzle's own code, the packages both load, and the Node that runs it. Nothing else
@@ -81,7 +80,7 @@ type Gathered = Effect.Effect<
 	FileSystem.FileSystem | Path.Path
 >
 
-/** A member of the roster: CONTRIBUTING.md's text of it, word for word, and how it reads what it names. */
+/** A member of the roster: its statement of the input it names, and how it reads what it names. */
 interface DraftInputMember {
 	readonly documented: string
 	readonly gather: (context: DraftContext) => Gathered
@@ -262,9 +261,8 @@ export const nodeVariables: ReadonlyArray<string> = [
 ]
 
 /**
- * The roster of a draft's inputs, in the order the key digests them. Each member's `documented` is its text in
- * CONTRIBUTING "Drafts and their key", word for word, and its `gather` reads exactly what that text names, by what
- * names it there: never an absolute path, so one input at two paths is one input.
+ * The roster of a draft's inputs, in the order the key digests them. Each member's `documented` states the input it
+ * names, and its `gather` reads exactly what that text names, by what names it there: never an absolute path, so one input at two paths is one input.
  */
 export const draftInputs = {
 	flags: {

@@ -114,8 +114,8 @@ interface FlattenedBody {
 class UnresolvedBodyRef extends Data.TaggedError("UnresolvedBodyRef")<{ readonly ref: string }> {}
 
 /**
- * How deep body fields flatten into dotted flags (docs/project.md, Interface: "Body fields flatten to depth 2 as dotted
- * flags such as `--address.city`"); a deeper field is reached through `--body` or `--body-file`.
+ * How deep body fields flatten into dotted flags: depth 2, as dotted flags such as
+ * `--address.city`; a deeper field is reached through `--body` or `--body-file`.
  *
  * @formatConstant the generated CLI's dotted body-field flag: at most two names, `--address.city`
  */

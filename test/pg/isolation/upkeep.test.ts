@@ -1,5 +1,5 @@
 /**
- * A stored derived relation's upkeep against PostgreSQL 19 under real concurrency (docs/schema.md "Derived tables"): the judge
+ * A stored derived relation's upkeep against PostgreSQL 19 under real concurrency: the judge
  * keeps each stored relation equal to its definition at every COMMIT for every writer, each upkeep rewriting the stored
  * rows at the units its transaction wrote from its definition there. The shape (upkeep.fixtures.ts upkeepShape): Answer
  * and Key, closed, in the unit Learner(child), and three stored relations over them, none distributive over two
@@ -14,13 +14,13 @@
  * fiber of its own, since the judge it runs may wait: each in turn, or every session whose statements are through at
  * once, so served writes' COMMITs, and the judges they run, overlap.
  *
- * Oracle: specification, the stored relations' law (docs/schema.md "Derived tables"): after the race each stored relation's
+ * Oracle: specification, the stored relations' law: after the race each stored relation's
  * rows are exactly its definition's over the answers and keys it left, whatever order the calls committed in and
  * wherever their judges ran; every call succeeds, as READ COMMITTED promises; and a call waits only on a call of its own
  * child, since an upkeep borrows the units it rewrites and no other.
  *
  * A call is a served write, whose statements borrow its child's unit as they run, or a direct transaction of its role,
- * its one INSERT, which borrows nothing (docs/errors-and-concurrency.md "READ COMMITTED writes"): its judge's borrow,
+ * its one INSERT, which borrows nothing: its judge's borrow,
  * taken before its upkeeps read, alone orders its upkeeps against a served call of its child, which it then waits on.
  *
  * Features: an answer and its key committed by two calls at once, two answers of one sitting committed by two calls at
@@ -164,7 +164,7 @@ export const twoRolesThatKeepOneStoredRelationKeepItsRowsItsDefinitionsOverTheCo
 				}),
 		oracle: {
 			kind: "specification",
-			name: "each stored relation's rows its definition's over the committed rows at every COMMIT (docs/schema.md \"Derived tables\"), every call succeeding"
+			name: "each stored relation's rows its definition's over the committed rows at every COMMIT, every call succeeding"
 		},
 		kept: [],
 		kills: [
@@ -231,7 +231,7 @@ export const aDirectWriterOfAStoredRelationsHolderCommitsAtReadCommittedAndIsRef
 				}),
 		oracle: {
 			kind: "specification",
-			name: 'docs/schema.md "Derived tables": the judge keeps a stored relation only at READ COMMITTED, and refuses a transaction at another level'
+			name: "the judge keeps a stored relation only at READ COMMITTED, and refuses a transaction at another level"
 		},
 		kept: [],
 		kills: [

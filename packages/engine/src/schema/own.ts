@@ -2484,7 +2484,7 @@ class Owner {
 	 * A statement at a level reaches an ordinary relation of a level below it only where every write of the relation,
 	 * whatever level its login is compiled over, meets the law by an object PostgreSQL runs on the relation's table and
 	 * needs nothing of the law in its own compile: a process over a lower level holds none of the levels above it and
-	 * compiles its writes alone (docs/schema.md "Levels"), and meets each such law as one above it (types/changeset Law
+	 * compiles its writes alone, and meets each such law as one above it (types/changeset Law
 	 * `above`). So:
 	 *
 	 * - a row check over the lower relation, its CHECK on the relation's table;

@@ -122,7 +122,7 @@ export const matchAre = (source: AdmittedSpelling): string => areOf(source)
 /**
  * The ARE of a closed relation's str.pattern value, which its rows hold as text (physical/ddl/constants.ts plannedAre):
  * admitted where the relation was checked (check/closed.ts payloadPatterns), its text carrying no type of it.
- * docs/open-work.md CLOSED-PATTERN-ADMITTED owes the rows' literals the admitted spelling, which makes this matchAre.
+ * Giving the rows' literals the admitted spelling would make this matchAre.
  */
 export const closedPayloadAre = (text: string): string => areOf(text)
 
