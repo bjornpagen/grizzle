@@ -223,7 +223,31 @@ export const relocated = (
 		unnamed: o.unnamed.map(ident).toSorted()
 	})
 	const schemaIdent = namedIdent("schema", internals)
-	const objects = previous.manifest.objects.map(object)
+	const targetObjects = new Map(target.manifest.objects.map((o) => [o.ident, o] as const))
+	/**
+	 * Each moved PL/pgSQL constant (a row function) whose body names what moved as text, which PostgreSQL cannot follow:
+	 * replaced in place by the target's, under the name and the OID every CHECK that calls it holds (sql/ast.ts
+	 * ReplaceConstant), as a declared rename that moves a type it names replaces it (deploy/diff/declared.ts
+	 * pairedConstants); its record the target's own, so the diff after finds it standing.
+	 */
+	const restated = new Map<string, { readonly object: RecordedObject; readonly replace: SqlStatement }>()
+	for (const o of previous.manifest.objects) {
+		const moved = ident(o.ident)
+		const now = targetObjects.get(moved)
+		if (moved === o.ident || now === undefined) {
+			continue
+		}
+		const create = now.ddl[0]
+		if (create?.kind === "createConstant" && create.language === "plpgsql") {
+			restated.set(o.ident, {
+				object: { ...recordedObject(now), unnamed: o.unnamed.map(ident).toSorted() },
+				replace: { kind: "replaceConstant", constant: create }
+			})
+		}
+	}
+	const objects = previous.manifest.objects.map(
+		(o) => restated.get(o.ident)?.object ?? object(o)
+	)
 	/** The internals schema, created first where the record holds none, so every move has a schema to move into. */
 	const schema: ReadonlyArray<{ readonly object: RecordedObject; readonly create: SqlStatement }> =
 		objects.some((o) => o.ident === schemaIdent)
@@ -252,7 +276,12 @@ export const relocated = (
 				publicRevokes: transformStatements(previous.manifest.publicRevokes, hooks)
 			}
 		},
-		statements: [...upFront(moves), ...schema.map((c) => c.create), ...moves]
+		statements: [
+			...upFront(moves),
+			...schema.map((c) => c.create),
+			...moves,
+			...[...restated.values()].map((c) => c.replace)
+		]
 	}
 }
 
