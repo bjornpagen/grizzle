@@ -32,9 +32,21 @@ import { Array as Arr, Effect, Formatter, Number as Num } from "effect"
 import {
 	measured,
 	type PlannedFeature,
-	planGen
+	planGen,
+	type PlanSketch
 } from "#test/pg/plan-bounds/planned-queries.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
+
+/**
+ * Whether a first insert of the case meets a row probe that re-checks a candidate only where its violation query found
+ * one (analysis/theory/laws.ts #queryRule): a child's containment in the first member, or the checked join's rule where
+ * its unit accrues, every member it reads closed (`#accrues`).
+ */
+const probed = (s: PlanSketch): boolean => {
+	const child = Arr.some(s.members, (m) => m.child)
+	const mutable = Arr.some(s.members, (m) => m.mutable)
+	return child || (s.join.kind === "join" && s.join.checked && !mutable)
+}
 
 /** One call makes no more pg_stat_statements entries, at any user and level, than its member's planned bound: a
  * session's first call its first form's, a later call on the same session its warm form's, the hot path's budget. */
@@ -81,18 +93,16 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 							 * sent (realizedQueriesOf), its frame's and what the graph reaches counted by grizzle: its count
 							 * is exactly its entries, total and at every user and level, so the graph decides every branch
 							 * the call met, for every call that succeeds but a session's
-							 * first insert of a member a rule over a query reads as a child, whose row probe re-checks a
-							 * candidate violation only where its violation query found one (`IF FOUND THEN IF EXISTS`), the
-							 * query's own answer, which no realization carries. A refused call stops at its RAISE, its
+							 * first insert under a rule over a query judged by its row probes (`probed`), whose row probe
+							 * re-checks a candidate violation only where its violation query found one (`IF FOUND THEN IF
+							 * EXISTS`), the query's own answer, which no realization carries. A refused call stops at its RAISE, its
 							 * budget the bound's. Each of those is held to its count as it ran as an upper bound.
 							 */
 							const realized = made.realized
 							assert.ok(realized.kind === "counted", `${call.program} is counted as it ran`)
 							const exact = realized.entries
 							const rechecks =
-								call.program === "insertAll" &&
-								which === "a session's first call" &&
-								Arr.some(s.members, (m) => m.child)
+								call.program === "insertAll" && which === "a session's first call" && probed(s)
 							const exactly = made.outcome === "succeeds" && !rechecks
 							assert.ok(
 								exactly ? total === exact.queries : total <= exact.queries,
