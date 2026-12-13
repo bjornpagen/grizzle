@@ -1033,7 +1033,10 @@ const phasesOf = (run: Run, target: string): Readonly<Record<PhaseName, Phase>> 
 				"builder",
 				"releaseAdmin",
 				"blueprint_app",
-				"standards_admin"
+				"standards_admin",
+				"commitRelease",
+				"standardsLoader",
+				"standards"
 			])
 		},
 		"blueprint-migration-written": {
@@ -1060,13 +1063,8 @@ const phasesOf = (run: Run, target: string): Readonly<Record<PhaseName, Phase>> 
 				const blueprint = (args: ReadonlyArray<string>) =>
 					succeed(run, "blueprint-populate", at(run.blueprint), "node", ["main.ts", ...args])
 				yield* blueprint(["load", release])
+				yield* blueprint(["commit", release])
 				const loaded = yield* tableOf(run, "blueprint-populate", run.blueprint, "ReleaseLoaded")
-				yield* sql(
-					run,
-					"blueprint-populate",
-					run.blueprint,
-					`insert into ${loaded} (graph, at, release) values ('learningCommons', now(), '${release}')`
-				)
 				yield* blueprint(["cutOver", release])
 				const activation = yield* tableOf(
 					run,
@@ -1081,7 +1079,7 @@ const phasesOf = (run: Run, target: string): Readonly<Record<PhaseName, Phase>> 
 					`select count(*) from ${activation} a join ${loaded} l on a.loaded = l.at and a.release = l.release`
 				)
 				return rows === "1"
-					? `loadRelease ${release} as releaseAdmin, ReleaseLoaded by the bootstrap superuser (the schema declares no program writing it), cutOver ${release}: one activation of the load's at`
+					? `loadRelease ${release} as releaseAdmin, commitRelease (a load of no rows but ReleaseLoaded) as standardsLoader, cutOver ${release}: one activation of the load's at`
 					: yield* fail(`${rows} activations name the load's at, not one`)
 			})
 		},
