@@ -86,6 +86,7 @@ import {
 	cte,
 	cteRefAs,
 	cUtf8Collation,
+	distinctCore,
 	distinctOnCore,
 	eq,
 	exprText,
@@ -175,8 +176,7 @@ export interface LoadUnique {
 export const addedTableOf = (r: LoadRelation): AddedTable => ({
 	name: `grizzle_a_${sha256Base32(wellFormed(`${artifactFormat}\n${printObjectName(r.table)}`))}`,
 	document: stageDocument,
-	columns: mapNonEmpty(r.key, (k) => ({ name: k.column, kind: k.kind })),
-	key: mapNonEmpty(r.key, (k) => k.column)
+	columns: mapNonEmpty(r.key, (k) => ({ name: k.column, kind: k.kind }))
 })
 
 /** A relation's twin, its table in pg_temp and its key's columns. */
@@ -972,8 +972,8 @@ const normalRead = (
  * statements recorded where its per-call statement raises: the least document stating its witness, by one read of the
  * site (an arm of it, through one staged read: `document`), and the three texts its per-call statement raises it with
  * (write/refusal.ts refusalGuard): its SQLSTATE, its constraint and its DETAIL, which the snapshot reads its law from as
- * it reads a call's refusal. Its key is all four, so two reads of one refusal by two sites or arms both stand, and the
- * apply's least document is the least of every row.
+ * it reads a call's refusal. Two reads of one refusal by two sites or arms both record it, and its check reads each once
+ * (DISTINCT); the apply's least document is the least of every row. It holds no key (sql/ast.ts AddedTable).
  */
 /** The column of the load's refusals naming the flight statement whose refusal site recorded a row (LoadFlight). */
 const refusalStatement = "statement"
@@ -981,13 +981,6 @@ const refusalStatement = "statement"
 export const loadRefusals: AddedTable = {
 	name: `grizzle_r_${sha256Base32(wellFormed(`${artifactFormat}\nrefusals`))}`,
 	document: refusalColumns.law[0],
-	key: [
-		refusalColumns.law[0],
-		refusalStatement,
-		refusalColumns.law[1],
-		refusalColumns.law[2],
-		refusalColumns.law[3]
-	],
 	columns: [
 		{
 			name: refusalStatement,
@@ -1199,9 +1192,8 @@ export const loadRefusalsCheck = (at: number): SetCheck => {
 	return {
 		answers: "law",
 		query: select(
-			provedCore(
-				"keyed",
-				refusalColumns.law.map((name) => target(col(alias, name))),
+			distinctCore(
+				mapNonEmpty(refusalColumns.law, (name) => target(col(alias, name))),
 				[{ kind: "table", table: { schema: "pg_temp", name: loadRefusals.name }, alias }],
 				[eq(col(alias, refusalStatement), lit.int(at, types.integer))]
 			)
@@ -1575,7 +1567,7 @@ export const loadStatement = (
 					with: { kind: "none" },
 					table: { schema: "pg_temp", name: loadRefusals.name },
 					alias: { kind: "table" },
-					onConflict: { kind: "columns", columns: loadRefusals.key, action: { kind: "doNothing" } },
+					onConflict: { kind: "none" },
 					returning: [],
 					columns: [loadRefusals.document, ...loadRefusals.columns.map((key) => key.name)],
 					source: {

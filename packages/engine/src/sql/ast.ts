@@ -969,16 +969,15 @@ export interface StageCopy {
  * A load's added table of one relation (load/stage.ts, load/types.ts Twin): the temporary table, ON COMMIT DELETE ROWS,
  * its `name` in pg_temp, that the load's insert into the relation fills with the primary key of each row it inserted,
  * each key column by its name in the relation's table and its kind, a pg_catalog base as a stage's (StageKind), so a
- * session holding it holds no installation type, after `load_document`, the least document stating the key; its
- * primary key the key's columns, and an index on load_document.
+ * session holding it holds no installation type, after `load_document`, the least document stating the key. It holds
+ * no index: an index of a table emptied at every COMMIT is rebuilt there, which invalidates every plan over it, so a
+ * load's reads of it are whole-set (a hash join, an anti-join), as its advice fixes them.
  */
 export interface AddedTable {
 	readonly name: string
 	/** Its leading column's name, each row's document's ordinal: a twin's `load_document`, the refusals' `document`. */
 	readonly document: string
 	readonly columns: NonEmptyReadonlyArray<{ readonly name: string; readonly kind: StageKind }>
-	/** Its primary key's columns, by name, each one of `columns` (or `document`): a twin's its relation's key. */
-	readonly key: NonEmptyReadonlyArray<string>
 }
 
 /**
