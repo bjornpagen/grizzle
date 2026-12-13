@@ -673,37 +673,53 @@ const admitted = (
 	const read: FromSource = cteRefAs(source, alias)
 	const rows = (q: Select): Insert => ({
 		...insert,
-		source: { kind: "query", query: { ...q, with: withOf([cte(source, query)]) } }
+		source: {
+			kind: "query",
+			query: {
+				...q,
+				with: withOf([
+					cte(source, query),
+					...unfounded.map(
+						(u): Cte => ({
+							name: u.name,
+							materialized: "MATERIALIZED",
+							query: u.founded(
+								select(
+									distinctCore(
+										mapNonEmpty(u.key, (k, i) => targetAs(column(k), unitKeyColumn(i))),
+										[cteRefAs(source, alias)],
+										[]
+									)
+								)
+							)
+						})
+					)
+				])
+			}
+		}
 	})
 	const unfounded = admissions.flatMap((a, i) =>
-		a.kind === "unfounded" ? [{ ...a, alias: `${at}_load_founded${String(i)}` }] : []
+		a.kind === "unfounded"
+			? [{ ...a, name: `${at}_load_founded${String(i)}`, alias: `${at}_load_founded${String(i)}_k` }]
+			: []
 	)
 	const admits: ReadonlyArray<Expr> = [
 		...admissions.flatMap((a) => (a.kind === "holds" ? [a.expr] : [])),
 		...unfounded.map((u) => not({ kind: "isNotNull", expr: col(u.alias, unitKeyColumn(0)) }))
 	]
 	const least = leastJoin(read, lineage, column, at)
-	/** Each sealed unit's keys another transaction founded among the source's, anti-joined: none a row's own. */
+	/**
+	 * Each sealed unit's keys another transaction founded among the source's, a MATERIALIZED CTE of the insert's computed
+	 * once (its root's rows less its twin's), anti-joined: none a row's own. Its read is a CTE scan wherever the plan puts
+	 * it, never the twin or the root rescanned per row of the insert.
+	 */
 	const joined = {
 		...least,
 		from: unfounded.reduce<FromItem>(
 			(from, u) =>
 				withStep(from, {
 					kind: "left",
-					source: {
-						kind: "derived",
-						alias: u.alias,
-						lateral: false,
-						query: u.founded(
-							select(
-								distinctCore(
-									mapNonEmpty(u.key, (k, i) => targetAs(column(k), unitKeyColumn(i))),
-									[cteRefAs(source, alias)],
-									[]
-								)
-							)
-						)
-					},
+					source: cteRefAs(u.name, u.alias),
 					on: and(mapNonEmpty(u.key, (k, i) => eq(col(u.alias, unitKeyColumn(i)), column(k))))
 				}),
 			least.from
