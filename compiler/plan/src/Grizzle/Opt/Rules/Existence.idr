@@ -11,7 +11,7 @@
 ||| volatile call (the registry has none), no error moved (every scalar is total) hold of every term; the fourth,
 ||| structure, is `armPredicate`.
 |||
-||| A selection is added to a left side that is a match region, as one more conjunct. A left side of any other form
+||| A selection is added to a left side that is a region, as one more conjunct. A left side of any other form
 ||| keeps its test: wrapping it in a region of its own would add a node for every collapse, and the logical builder puts
 ||| a region at a dependent join's left wherever a selection can stand.
 |||
@@ -41,7 +41,7 @@ data ArmView : List Heading -> Heading -> Type where
   Reduces : Expr (l :: cenv) TyBool -> ArmView cenv l
   Stands  : ArmView cenv l
 
-||| A right side reduces when it is a match region of no atom: the one-row relation under its selection, one row where
+||| A right side reduces when it is a region of no atom: the one-row relation under its selection, one row where
 ||| the selection holds and none elsewhere (its head is unread by an existence test). An aggregation (one row even over
 ||| none), a limit, a let, a recursion, a union or a read of any relation stands.
 export
@@ -54,12 +54,23 @@ armPredicate _                           = Stands
 anyOf : NonEmpty (Expr ctx TyBool) -> Expr ctx TyBool
 anyOf ps = if any (\p => exprConst p == Found True) (neToList ps) then ELit TyBool (LitBool True) else disjoin ps
 
-||| The predicates of every arm, when every arm reduces.
-allReduce : List (Rel renv (l :: cenv) r) -> Lookup (List (Expr (l :: cenv) TyBool))
-allReduce [] = Found []
-allReduce (a :: as) = case (armPredicate a, allReduce as) of
-  (Reduces p, Found ps) => Found (p :: ps)
-  _                     => Missing
+||| A union's arms as Neon r22's structure reads them: every arm reduces, two predicates or more by the union's own
+||| shape; or some arm stands.
+data UnionView : List Heading -> Heading -> Type where
+  AllReduce     : (p, p' : Expr (l :: cenv) TyBool) -> (ps : List (Expr (l :: cenv) TyBool)) -> UnionView cenv l
+  SomeArmStands : UnionView cenv l
+
+||| The predicates of the arms after the first two, when each reduces.
+restReduce : List (Rel renv (l :: cenv) r) -> Lookup (List (Expr (l :: cenv) TyBool))
+restReduce [] = Found []
+restReduce (a :: as) = case armPredicate a of
+  Stands    => Missing
+  Reduces p => mapLookup (p ::) (restReduce as)
+
+unionView : Rel renv (l :: cenv) r -> Rel renv (l :: cenv) r -> List (Rel renv (l :: cenv) r) -> UnionView cenv l
+unionView a b rest = case (armPredicate a, armPredicate b, restReduce rest) of
+  (Reduces p, Reduces p', Found ps) => AllReduce p p' ps
+  _                                 => SomeArmStands
 
 --------------------------------------------------------------------------------------------------------------------
 -- Selections of the left side
@@ -93,26 +104,32 @@ mutual
   armsMayCall []        = False
   armsMayCall (a :: as) = mayCall a || armsMayCall as
 
+||| What a test's left side becomes under a predicate of its row, or that the test stands.
+public export
+data Restriction : List Heading -> List Heading -> Heading -> Type where
+  Restricted : Rel renv cenv l -> Restriction renv cenv l
+  TestStands : Restriction renv cenv l
+
 ||| What a test's left side becomes under a predicate of its row: itself where the predicate is the literal true; the
 ||| empty relation where it is the literal false and the left side may read no call (whose error emptying it would
-||| drop); a match region with one more conjunct, read through its head (a
-||| selection of a projection is the projection of the selection, for sets and bags alike). Missing for a left side of
-||| another form.
+||| drop); a region with one more conjunct, read through its head (a selection of a projection is the projection of
+||| the selection, for sets and bags alike). A left side of another form, or one reading a call under false, keeps its
+||| test.
 export
-restrict : Rel renv cenv l -> Expr (l :: cenv) TyBool -> Lookup (Rel renv cenv l)
+restrict : Rel renv cenv l -> Expr (l :: cenv) TyBool -> Restriction renv cenv l
 restrict left pr = case exprConst pr of
-  Found True  => Found left
-  Found False => if mayCall left then Missing else case headingOfRel left of
-    MkHeadingOf l => Found (emptyOf l)
+  Found True  => Restricted left
+  Found False => if mayCall left then TestStands else case headingOfRel left of
+    MkHeadingOf l => Restricted (emptyOf l)
   Missing => case left of
-    Join hd atoms sel p sb _ => Found (mkJoin hd atoms (sel ++ [substExpr (throughHead atoms p) pr]) p sb)
-    _                        => Missing
+    Join hd atoms sel p sb _ => Restricted (mkJoin hd atoms (substExpr (throughHead atoms p) pr :: sel) p sb)
+    _                        => TestStands
 
 proposeRestrict : (0 pre : RulePrecond r) -> {0 q : Rel renv cenv l} -> Rel renv cenv l -> Expr (l :: cenv) TyBool
                -> Attempt r q
 proposeRestrict pre left pr = case restrict left pr of
-  Found q' => Proposes (MkProposal q' pre)
-  Missing  => NotApplicable
+  Restricted q' => Proposes (MkProposal q' pre)
+  TestStands    => NotApplicable
 
 ||| SemijoinOneRow: left semijoin R, R holding a row exactly where p holds of the left row, is the selection of the left
 ||| side by p; the antijoin, by not p. Each left row is kept by the selection exactly where the test kept it.
@@ -132,24 +149,26 @@ semijoinOneRow _ = NotApplicable
 ||| so no set operation is sent under the test either way.
 export
 semijoinOverArms : (q : Rel renv cenv h) -> Attempt SemijoinOverArms q
-semijoinOverArms (DJoin DSemi left (FacetUnion a b rest _) SemiOut _) = case allReduce (a :: b :: rest) of
-  Found (p :: ps) => case checkBool (S (length ps) >= 2) of
-    IsTrue two => proposeRestrict (ArmsReduce (S (length ps)) two) left (anyOf (MkNonEmpty p ps))
-    IsFalse _  => Inconsistent "a union of fewer than two arms"
-  _ => NotApplicable
-semijoinOverArms (DJoin DAnti left (FacetUnion a b rest _) AntiOut _) = case allReduce (a :: b :: rest) of
-  Found (p :: ps) => case checkBool (S (length ps) >= 2) of
-    IsTrue two => proposeRestrict (ArmsReduce (S (length ps)) two) left (exprNot (anyOf (MkNonEmpty p ps)))
-    IsFalse _  => Inconsistent "a union of fewer than two arms"
-  _ => NotApplicable
+semijoinOverArms (DJoin DSemi left (FacetUnion a b rest _) SemiOut _) = case unionView a b rest of
+  AllReduce p p' ps => proposeRestrict (ArmsReduce (length ps)) left (anyOf (MkNonEmpty p (p' :: ps)))
+  SomeArmStands     => NotApplicable
+semijoinOverArms (DJoin DAnti left (FacetUnion a b rest _) AntiOut _) = case unionView a b rest of
+  AllReduce p p' ps => proposeRestrict (ArmsReduce (length ps)) left (exprNot (anyOf (MkNonEmpty p (p' :: ps))))
+  SomeArmStands     => NotApplicable
 semijoinOverArms _ = NotApplicable
 
 --------------------------------------------------------------------------------------------------------------------
 -- Gates
 
-||| Whether a conjunct of a region of `n` atoms reads none of them (rows below n are atoms).
-readsNoAtom : (n : Nat) -> Expr out TyBool -> Bool
-readsNoAtom n e = all (\(row, _) => row >= n) (exprCols e)
+||| A region's conjuncts split once: those that read none of its atoms (strengthened out of the atom rows, the gates)
+||| and the rest, each in its order.
+partitionGates : Thin cenv out -> List (Expr out TyBool) -> (List (Expr cenv TyBool), List (Expr out TyBool))
+partitionGates _ [] = ([], [])
+partitionGates t (e :: es) =
+  let (gs, ks) = partitionGates t es in
+  case strengthenExpr t e of
+    Strong g     => (g :: gs, ks)
+    ReadsDropped => (gs, e :: ks)
 
 ||| SemijoinGate: the conjuncts of a semijoin's right region that read none of its atoms read only correlation rows, the
 ||| left row among them: the region holds a row for a left row exactly where those conjuncts hold and the region without
@@ -160,17 +179,13 @@ readsNoAtom n e = all (\(row, _) => row >= n) (exprCols e)
 ||| skip its evaluation at rows it rejects).
 export
 semijoinGate : (q : Rel renv cenv h) -> Attempt SemijoinGate q
+semijoinGate (DJoin DSemi left (Join r AtomsNil sel p sb _) SemiOut _) = NotApplicable
 semijoinGate (DJoin DSemi left (Join r atoms sel p sb _) SemiOut _) =
-  let n = atomsCount atoms
-      gates = filter (readsNoAtom n) sel
-      kept = filter (not . readsNoAtom n) sel
-  in if n == 0 || hasCall atoms then NotApplicable
-     else case checkBool (length gates > 0) of
-       IsFalse _   => NotApplicable
-       IsTrue some => case strengthenList (atomsThin atoms) gates of
-         ListReadDropped => Inconsistent "a conjunct reading no atom that reads an atom row"
-         StrongList gs => case restrict left (conjoin gs) of
-           Found left' =>
-             Proposes (MkProposal (mkDJoin DSemi left' (mkJoin r atoms kept p sb) SemiOut) (Gates (length gates) some))
-           Missing => NotApplicable
+  if hasCall atoms then NotApplicable
+  else case partitionGates (atomsThin atoms) sel of
+    ([], _)          => NotApplicable
+    (g :: gs, kept)  => case restrict left (conjoin (g :: gs)) of
+      Restricted left' =>
+        Proposes (MkProposal (mkDJoin DSemi left' (mkJoin r atoms kept p sb) SemiOut) (Gates (length gs)))
+      TestStands => NotApplicable
 semijoinGate _ = NotApplicable

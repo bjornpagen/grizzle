@@ -3,14 +3,14 @@
 ||| so no right side is evaluated once per row of an unbounded left side (architecture v6 section 2.1 "Optimizer": a
 ||| correlated evaluation is kept only under a proved outer cap, where every inner probe is planned as an indexed seek).
 |||
-||| On the region IR the domain rule is one rewrite for the common case, a lateral match region: the left side becomes one
+||| On the region IR the domain rule is one rewrite for the common case, a lateral region: the left side becomes one
 ||| more atom of the right side's region, first in rule order. A region's row context ends with its correlation context,
 ||| so the left row, correlation row 0 of the right side, is at the same position of the new region's row context as the
 ||| new atom: the selection and the head are read unchanged, and only the atoms move to the let's environment.
 |||
 ||| Left as it is, for the plan to decide: a dependent semijoin or antijoin (PostgreSQL unnests an EXISTS whose right side
 ||| is a join into a hash semi- or antijoin itself, and runs an uncorrelated one once), a dependent join under a proved
-||| cap (a correlated loop of a constant number of indexed probes), and one whose right side is not a match region (an
+||| cap (a correlated loop of a constant number of indexed probes), and one whose right side is not a region (an
 ||| aggregation per left row, a limit per left row). Plan selection refuses a correlated loop over an unbounded side.
 |||
 ||| Measure (pass `Decorrelation`, `Opt.Passes`): the number of dependent joins; each rule removes one.
@@ -98,7 +98,7 @@ oneRowPerBinding atoms sel p SetHead =
       Missing   => Missing
     _            => Missing
 
-||| The domain rule over a lateral match region: left djoin R(left) = one region over the left side and R's atoms, R's
+||| The domain rule over a lateral region: left djoin R(left) = one region over the left side and R's atoms, R's
 ||| selection, and the dependent join's projection read through R's head. For each left row the region's bindings
 ||| with that row are R's bindings under it, so the bag of projected rows is the same, given R has one row per binding
 ||| (`oneRowPerBinding`; a set-headed R that could merge two bindings is left).
@@ -113,7 +113,7 @@ domainRegion hd left (Join r atoms sel rhead sb _) p = case oneRowPerBinding ato
 domainRegion _ _ _ _ = Missing
 
 ||| DecorrelateDomain: an inner or exactly-one dependent join over a left side with no proved cap, whose right side is a
-||| match region, is unnested (`domainRegion`). Under a proved cap it is left correlated, a constant number of probes.
+||| region, is unnested (`domainRegion`). Under a proved cap it is left correlated, a constant number of probes.
 export
 decorrelateDomain : (calls : String -> String -> CardBound) -> (lets : Bindings renv) -> (q : Rel renv cenv h)
                  -> Attempt DecorrelateDomain q

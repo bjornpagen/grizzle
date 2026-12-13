@@ -1,4 +1,4 @@
-||| The optimizer's match-region rules: fusing a let-bound region into the region that reads it, collapsing two atoms
+||| The optimizer's region rules: fusing a let-bound region into the region that reads it, collapsing two atoms
 ||| that are one row, and reading an aggregation keyed by its input's key as a region (architecture v6 section 2.1
 ||| "Optimizer"; main's fusion R01, R03.keyJoin and the keyed-aggregation rule, lower/optimize at 79640e5b).
 |||
@@ -11,6 +11,7 @@
 module Grizzle.Opt.Rules.Region
 
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
@@ -73,11 +74,17 @@ fuseAtoms batoms bhead (AtomsSnoc rest a) =
     (Found a', Found (MkFused o atoms s tb)) => Found (MkFused _ (AtomsSnoc atoms a') (SubstKeep s) (Drop tb))
     _ => Missing
 
-||| How a fusion keeps multiplicities, from the reader's head and the bound region's.
-keepsOf : (reader : SetOrBag) -> (bound : SetOrBag) -> Lookup FusionKeeps
-keepsOf SetHead _       = Found ReaderIsSet
-keepsOf BagHead BagHead = Found BoundIsBag
-keepsOf BagHead SetHead = Missing
+||| How a fusion keeps multiplicities, from the reader's head and the bound region's, or that it cannot: a set-headed
+||| bound region read by a bag-headed reader (the fused atoms would hold a row once per binding, where the set held
+||| it once).
+data Keeps : Type where
+  KeepsBy      : FusionKeeps -> Keeps
+  WouldRepeat  : Keeps
+
+keepsOf : (reader : SetOrBag) -> (bound : SetOrBag) -> Keeps
+keepsOf SetHead _       = KeepsBy ReaderIsSet
+keepsOf BagHead BagHead = KeepsBy BoundIsBag
+keepsOf BagHead SetHead = WouldRepeat
 
 ||| RegionFusion: `let x = σ_b π_bh (B) in σ_r π_rh (R, x)`, x read once, by an atom of the reading region, is one region
 ||| over R's other atoms and B's atoms, under both selections, the reader's terms reading x's columns through B's head.
@@ -90,8 +97,8 @@ regionFusion : (q : Rel renv cenv h) -> Attempt RegionFusion q
 regionFusion (Let (Join l batoms bsel bhead bsb _) (Join hd ratoms rsel rhead rsb rm) _) =
   case letUses (Join hd ratoms rsel rhead rsb rm) of
     Once => case keepsOf rsb bsb of
-      Missing    => NotApplicable
-      Found keeps => case fuseAtoms batoms bhead ratoms of
+      WouldRepeat  => NotApplicable
+      KeepsBy keeps => case fuseAtoms batoms bhead ratoms of
         Missing => Inconsistent "a let read once whose read is not one atom of the reading region"
         Found (MkFused _ atoms s tb) =>
           Proposes (MkProposal (mkJoin hd atoms (substList s rsel ++ thinList tb bsel) (substProj s rhead) rsb)
@@ -102,18 +109,19 @@ regionFusion _ = NotApplicable
 --------------------------------------------------------------------------------------------------------------------
 -- SelfJoinCollapse
 
-||| The identity projection of atom `a`'s row (rule order) within a row context, at heading `hx`: Missing when atom `a`'s
-||| heading is not `hx`.
-rowOfAtom : Atoms renv cenv mid -> (a : Nat) -> (hx : Heading) -> Lookup (Proj mid (attributes hx))
-rowOfAtom AtomsNil _ _ = Missing
-rowOfAtom (AtomsSnoc {mid} rest y) a hx =
-  if atomsCount rest == a
+||| The identity projection of atom `a`'s row (rule order) within a row context of `count` atoms, at heading `hx`:
+||| Missing when atom `a`'s heading is not `hx`. Each atom's index is its count of earlier atoms, passed down.
+rowOfAtom : Atoms renv cenv mid -> (count : Nat) -> (a : Nat) -> (hx : Heading) -> Lookup (Proj mid (attributes hx))
+rowOfAtom AtomsNil _ _ _ = Missing
+rowOfAtom (AtomsSnoc _ _) Z _ _ = Missing
+rowOfAtom (AtomsSnoc {mid} rest y) (S ix) a hx =
+  if ix == a
     then case atomHeadingOf y of
       MkHeadingOf hy => case sameHeading hy hx of
         HeadingsEqual same =>
           Found (replace {p = \z => Proj (hy :: mid) (attributes z)} same (identityProj {ctx = mid} hy))
         HeadingsDiffer => Missing
-    else mapLookup (thinProj (Drop ThinId)) (rowOfAtom rest a hx)
+    else mapLookup (thinProj (Drop ThinId)) (rowOfAtom rest ix a hx)
 
 ||| The atoms without atom `b` (rule order), its row read as atom `a`'s row: the new row context, its atoms, and the
 ||| substitution from the old one.
@@ -123,17 +131,18 @@ record Merged (renv : List Heading) (cenv : List Heading) (out : List Heading) w
   atoms  : Atoms renv cenv newOut
   subst  : Subst out newOut
 
-mergeAtoms : Atoms renv cenv out -> (a, b : Nat) -> Lookup (Merged renv cenv out)
-mergeAtoms AtomsNil _ _ = Missing
-mergeAtoms (AtomsSnoc rest x) a b =
-  let ix = atomsCount rest in
+||| Atom `b` merged into atom `a` (a < b) in a row context of `count` atoms.
+mergeAtoms : Atoms renv cenv out -> (count : Nat) -> (a, b : Nat) -> Lookup (Merged renv cenv out)
+mergeAtoms AtomsNil _ _ _ = Missing
+mergeAtoms (AtomsSnoc _ _) Z _ _ = Missing
+mergeAtoms (AtomsSnoc rest x) (S ix) a b =
   if ix == b
     then case atomHeadingOf x of
-      MkHeadingOf hx => case rowOfAtom rest a hx of
+      MkHeadingOf hx => case rowOfAtom rest ix a hx of
         Found pa => Found (MkMerged _ rest (SubstRow pa (SubstThin ThinId)))
         Missing  => Missing
     else if ix > b
-      then case mergeAtoms rest a b of
+      then case mergeAtoms rest ix a b of
         Found (MkMerged o atoms s) => Found (MkMerged _ (AtomsSnoc atoms x) (SubstKeep s))
         Missing => Missing
       else Missing
@@ -143,23 +152,31 @@ data SameRowPair : RegionFacts -> Type where
   Pair    : (a, b : Bits32) -> (0 ordered : (a < b) = True) -> (0 same : SameRow f a b) -> SameRowPair f
   NoPair  : SameRowPair f
 
-firstSameRow : (f : RegionFacts) -> (n : Nat) -> SameRowPair f
-firstSameRow f n = outer 1 n
-  where
-    inner : (a : Nat) -> (b : Nat) -> (fuel : Nat) -> SameRowPair f
-    inner _ _ Z = NoPair
-    inner a b (S k) =
-      if a >= b then NoPair
-      else case (checkBool (the Bits32 (cast a) < cast b), sameRowOf f (cast a) (cast b)) of
-        (IsTrue ordered, Found same) => Pair (cast a) (cast b) ordered same
-        _                            => inner (S a) b k
+||| Each atom's index (rule order) and its heading's relation, latest first, and how many atoms there are.
+atomRelations : Atoms renv cenv out -> (Nat, List (Nat, QualName))
+atomRelations AtomsNil = (0, [])
+atomRelations (AtomsSnoc rest a) = case atomRelations rest of
+  (n, ks) => case atomHeadingOf a of
+    MkHeadingOf h => (S n, (n, h.relation) :: ks)
 
-    outer : (b : Nat) -> (fuel : Nat) -> SameRowPair f
-    outer _ Z = NoPair
-    outer b (S k) =
-      if b >= n then NoPair
-      else case inner 0 b b of
-        NoPair => outer (S b) k
+||| The first pair (b ascending, then a ascending) the closure proves one row. Two atoms that are one row read one
+||| heading, so only atoms of one relation are paired: each atom is tried against the earlier atoms of its relation,
+||| O(n log n) for the grouping plus the pairs within each relation.
+firstSameRow : (f : RegionFacts) -> List (Nat, QualName) -> SameRowPair f
+firstSameRow f = go emptyMap
+  where
+    probe : List Nat -> Nat -> SameRowPair f
+    probe [] _ = NoPair
+    probe (a :: as) b = case (checkBool (the Bits32 (cast a) < cast b), sameRowOf f (cast a) (cast b)) of
+      (IsTrue ordered, Found same) => Pair (cast a) (cast b) ordered same
+      _                            => probe as b
+
+    go : TotalMap QualName (List Nat) -> List (Nat, QualName) -> SameRowPair f
+    go _ [] = NoPair
+    go seen ((b, k) :: rest) =
+      let earlier = lookupOr [] (lookupMap k seen) in
+      case probe (reverse earlier) b of
+        NoPair => go (insertMap k (b :: earlier) seen) rest
         found  => found
 
 ||| SelfJoinCollapse: two atoms of one region that the closure proves one row (one relation of distinct rows, every
@@ -173,12 +190,14 @@ export
 selfJoinCollapse : (q : Rel renv cenv h) -> Attempt SelfJoinCollapse q
 selfJoinCollapse (Join hd atoms sel p sb _) =
   case closeView (regionView atoms sel p) of
-    Consistent f => case firstSameRow f (atomsCount atoms) of
-      NoPair => NotApplicable
-      Pair a b ordered same => case mergeAtoms atoms (cast a) (cast b) of
-        Found (MkMerged _ atoms' s) =>
-          Proposes (MkProposal (mkJoin hd atoms' (substList s sel) (substProj s p) sb) (SameRowAtoms f a b ordered same))
-        Missing => Inconsistent "two atoms the closure proves one row with no common heading"
+    Consistent f =>
+      let (n, keys) = atomRelations atoms in
+      case firstSameRow f (reverse keys) of
+        NoPair => NotApplicable
+        Pair a b ordered same => case mergeAtoms atoms n (cast a) (cast b) of
+          Found (MkMerged _ atoms' s) =>
+            Proposes (MkProposal (mkJoin hd atoms' (substList s sel) (substProj s p) sb) (SameRowAtoms f a b ordered same))
+          Missing => Inconsistent "two atoms the closure proves one row with no common heading"
     _ => NotApplicable
 selfJoinCollapse _ = NotApplicable
 
@@ -222,7 +241,7 @@ groupHead (f :: fs) s (GroupAgg fn (MkAnyExpr t e) rest) =
     _                   => Missing
 
 ||| KeyedAggregation: an aggregation with a grouping term (without one it is one row even over no input, count 0, which
-||| no region of its input's atoms can be), over a match region whose grouping terms, read through the region's head, determine
+||| no region of its input's atoms can be), over a region whose grouping terms, read through the region's head, determine
 ||| every atom of the region (`Analysis.Closure.uniqueOutput`: their classes, by the closure's keys, determine a key of
 ||| each atom) has exactly one binding per group, so one input row per group: it is the region itself with the head
 ||| that reads each grouping term and each aggregate at its one row. Distinct groups are distinct grouping values,

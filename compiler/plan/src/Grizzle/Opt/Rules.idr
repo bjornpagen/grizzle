@@ -65,6 +65,4 @@ ruleAt LSemijoinGate     q = semijoinGate q
 export
 firstChange : List Local -> (q : Rel renv cenv h) -> RewriteOut q
 firstChange [] _ = unchanged
-firstChange (MkLocal r l :: rest) q =
-  let out = applyRule r q (ruleAt l q) in
-  if isUnchanged out then firstChange rest q else out
+firstChange (MkLocal r l :: rest) q = applyRule r q (ruleAt l q) `orElse` firstChange rest q

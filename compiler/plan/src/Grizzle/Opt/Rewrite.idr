@@ -37,15 +37,15 @@ import Grizzle.Analysis.Closure
 ||| here, so the certificate type and the coverage report never depend on a rule body.
 public export
 data RuleId : Type where
-  ||| A match region's selection without its conjuncts that are the literal true.
+  ||| A region's selection without its conjuncts that are the literal true.
   SelectTrue             : RuleId
-  ||| A match region one of whose conjuncts is the literal false is the empty relation of its heading.
+  ||| A region one of whose conjuncts is the literal false is the empty relation of its heading.
   SelectFalse            : RuleId
-  ||| A match region's selection with each conjunct once (`exprEq`): conjunction is idempotent.
+  ||| A region's selection with each conjunct once (`exprEq`): conjunction is idempotent.
   SelectDuplicate        : RuleId
-  ||| A match region with an atom of no row is the empty relation of its heading.
+  ||| A region with an atom of no row is the empty relation of its heading.
   EmptyRegion            : RuleId
-  ||| A one-row constant atom of a match region is read as its literals: the atom goes, its row's terms stand for its
+  ||| A one-row constant atom of a region is read as its literals: the atom goes, its row's terms stand for its
   ||| columns.
   ConstantRow            : RuleId
   ||| An empty arm of a union is dropped; a union left with one arm is that arm.
@@ -59,17 +59,17 @@ data RuleId : Type where
   EmptyBinding           : RuleId
   ||| A let its body never reads is its body.
   LetDead                : RuleId
-  ||| A let bound to a match region and read once, by an atom of a match region, is fused into that region: the atom is
+  ||| A let bound to a region and read once, by an atom of a region, is fused into that region: the atom is
   ||| replaced by the bound region's atoms, its selection joins the reader's, and the reader reads the atom's columns
   ||| through the bound region's head (main's fusion, R01).
   RegionFusion           : RuleId
-  ||| Two atoms of one match region that are one row in every row of the region (one relation, every column of one key
+  ||| Two atoms of one region that are one row in every row of the region (one relation, every column of one key
   ||| in one class of the region's closure) are one atom (main's R03.keyJoin).
   SelfJoinCollapse       : RuleId
-  ||| An aggregation whose grouping terms determine a key of its input has one row per group: it is a match region over
+  ||| An aggregation whose grouping terms determine a key of its input has one row per group: it is a region over
   ||| the input that reads each aggregate at its one row.
   KeyedAggregation       : RuleId
-  ||| A semijoin whose right side holds a row exactly where a predicate of the left row holds (a match region of no
+  ||| A semijoin whose right side holds a row exactly where a predicate of the left row holds (a region of no
   ||| atom, or of one constant row) is the selection of the left side by that predicate; the antijoin, by its negation.
   SemijoinOneRow         : RuleId
   ||| A semijoin over a union every arm of which reduces as in `SemijoinOneRow` is the selection by the disjunction of
@@ -238,7 +238,19 @@ ruleAxioms KeyedAggregation = [AxBtreeLeadingPrefix]
 ruleAxioms DecorrelateDomain = [AxBtreeLeadingPrefix]
 ruleAxioms SemijoinOneRow   = [AxBuiltinNullity]
 ruleAxioms SemijoinOverArms = [AxBuiltinNullity]
-ruleAxioms _                = []
+ruleAxioms SelectTrue       = []
+ruleAxioms SelectFalse      = []
+ruleAxioms SelectDuplicate  = []
+ruleAxioms EmptyRegion      = []
+ruleAxioms ConstantRow      = []
+ruleAxioms EmptyArm         = []
+ruleAxioms EmptyDependentJoin = []
+ruleAxioms EmptyInput       = []
+ruleAxioms EmptyBinding     = []
+ruleAxioms LetDead          = []
+ruleAxioms RegionFusion     = []
+ruleAxioms SemijoinGate     = []
+ruleAxioms DecorrelateIndependent = []
 
 --------------------------------------------------------------------------------------------------------------------
 -- Obligations
@@ -282,7 +294,7 @@ data EmptySide : Type where
 |||    test's subquery ran on no row, raises nothing.
 |||
 ||| The fourth, structure, is decided per arm (`Opt.Rules.Existence.armPredicate`): an arm reduces only when it is a
-||| match region of no atom, one row where its selection holds (a one-row constant atom is first read as its literals,
+||| region of no atom, one row where its selection holds (a one-row constant atom is first read as its literals,
 ||| `ConstantRow`). An aggregation (one row even over none), a limit, a let, a recursion or a read of any relation makes
 ||| the arm stand, and the rule does not apply.
 |||
@@ -303,10 +315,10 @@ data RulePrecond : RuleId -> Type where
   OneRowAtoms       : (taken : Nat) -> (0 some : (taken > 0) = True) -> RulePrecond ConstantRow
   ||| `EmptyArm`: at least one arm was empty; what is left.
   EmptyArms         : ArmsLeft -> RulePrecond EmptyArm
-  ||| `EmptyDependentJoin`: the empty side and the join's kind (never an exactly-one join's right side).
+  ||| `EmptyDependentJoin`: the empty side and the join's kind.
   EmptySideOf       : EmptySide -> RulePrecond EmptyDependentJoin
   ||| `EmptyInput`: an aggregation with a grouping term, or an order and limit, over an empty input.
-  EmptyKeyedGroup   : RulePrecond EmptyInput
+  EmptyGrouped      : RulePrecond EmptyInput
   EmptyOrdered      : RulePrecond EmptyInput
   ||| `EmptyBinding`: the let's bound relation is empty by its form.
   EmptyBound        : RulePrecond EmptyBinding
@@ -324,11 +336,11 @@ data RulePrecond : RuleId -> Type where
                    -> (0 key : UniqueOutput facts terms) -> RulePrecond KeyedAggregation
   ||| `SemijoinOneRow`: the right side is a region of no atom (Neon r22's structure).
   OneRowRight       : RulePrecond SemijoinOneRow
-  ||| `SemijoinOverArms`: every arm of the union, at least two, is a region of no atom.
-  ArmsReduce        : (arms : Nat) -> (0 two : (arms >= 2) = True) -> RulePrecond SemijoinOverArms
-  ||| `SemijoinGate`: a semijoin (never an antijoin) whose right region has an atom, and this many conjuncts that read
-  ||| none of its atoms.
-  Gates             : (gates : Nat) -> (0 some : (gates > 0) = True) -> RulePrecond SemijoinGate
+  ||| `SemijoinOverArms`: every arm of the union, two and `more`, is a region of no atom.
+  ArmsReduce        : (more : Nat) -> RulePrecond SemijoinOverArms
+  ||| `SemijoinGate`: a semijoin (never an antijoin) whose right region has an atom, and one and `more` conjuncts that
+  ||| read none of its atoms.
+  Gates             : (more : Nat) -> RulePrecond SemijoinGate
   ||| `DecorrelateIndependent`: `strengthenRel` moved the right side out of the left row's context.
   Independent       : RulePrecond DecorrelateIndependent
   ||| `DecorrelateDomain`: the left side has no proved cap, so a correlated evaluation would be a loop over an
@@ -352,9 +364,9 @@ data Rewritten : (axs : List PgAxiomId) -> Rel renv cenv h -> Rel renv cenv h ->
 -- Rule application and its report
 
 ||| One fired rule instance, as the oracle reads it: the rule, the subterm before and the subterm after, both in one
-||| environment and of one heading (no rewrite changes either). Every instance's certificate is `ByRule`, so the
-||| oracle checks every one.
-public export
+||| environment and of one heading (no rewrite changes either). Its constructor is private: `viewRewrite` alone builds
+||| one, from a certificate's rule and terms, so an instance the oracle validates is always one a certificate names.
+export
 record FiredInstance where
   constructor MkFiredInstance
   rule           : RuleId
@@ -363,6 +375,19 @@ record FiredInstance where
   0 firedHeading : Heading
   before         : Rel firedRenv firedCenv firedHeading
   after          : Rel firedRenv firedCenv firedHeading
+
+||| A fired instance's two terms, for reading (building one builds no instance).
+public export
+data FiredTerms : Type where
+  MkFiredTerms : {0 renv, cenv : List Heading} -> {0 h : Heading} -> (before, after : Rel renv cenv h) -> FiredTerms
+
+export
+firedRule : FiredInstance -> RuleId
+firedRule = rule
+
+export
+firedTerms : FiredInstance -> FiredTerms
+firedTerms i = MkFiredTerms i.before i.after
 
 ||| What a rule body proposes: the rewritten term and the precondition it decided. `Opt.Rules` and `Opt.Decorrelate`
 ||| build proposals; only `applyRule` turns one into a certificate.
@@ -412,11 +437,11 @@ viewRewrite _ Unchanged       = NoChange
 viewRewrite q (Changed r q' _) = Rewrote q' (MkFiredInstance r _ _ _ q q')
 viewRewrite _ (Broken r why)  = Failed r why
 
-||| Whether an outcome left its term as it was.
+||| An outcome, or where it left its term as it was, the next one: the first change of a fixed order of rules.
 export
-isUnchanged : RewriteOut q -> Bool
-isUnchanged Unchanged = True
-isUnchanged _         = False
+orElse : RewriteOut q -> Lazy (RewriteOut q) -> RewriteOut q
+orElse Unchanged next = next
+orElse out       _    = out
 
 ||| The outcome of trying no rule: nothing changed (it carries no certificate).
 export

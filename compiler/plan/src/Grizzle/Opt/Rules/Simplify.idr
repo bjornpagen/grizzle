@@ -3,7 +3,7 @@
 ||| equality pass merged, lower/optimize/simplify at 79640e5b). Each rule is a function from a term to an `Attempt`; only
 ||| `Opt.Rewrite.applyRule` makes a certificate of one.
 |||
-||| The empty relation of a heading has one form, `emptyOf`: a match region over one constant atom of no row, no
+||| The empty relation of a heading has one form, `emptyOf`: a region over one constant atom of no row, no
 ||| selection, the identity head. Every rule that yields emptiness yields that form, and `isEmpty` recognises any
 ||| region holding an atom of no row, so emptiness propagates up through the rules below.
 |||
@@ -24,7 +24,7 @@ import Grizzle.Opt.Rewrite
 --------------------------------------------------------------------------------------------------------------------
 -- The empty relation
 
-||| The empty relation of a heading: a match region over one constant atom of no row, with the identity head (a bag
+||| The empty relation of a heading: a region over one constant atom of no row, with the identity head (a bag
 ||| head: no row to remove).
 export
 emptyOf : {0 renv, cenv : List Heading} -> (hd : Heading) -> Rel renv cenv hd
@@ -40,7 +40,7 @@ atomsHaveEmpty : Atoms renv cenv out -> Bool
 atomsHaveEmpty AtomsNil           = False
 atomsHaveEmpty (AtomsSnoc rest a) = atomEmpty a || atomsHaveEmpty rest
 
-||| Whether a term is empty by its form: a match region with an atom of no row. (A region's rows are a subset of the
+||| Whether a term is empty by its form: a region with an atom of no row. (A region's rows are a subset of the
 ||| product of its atoms, so one empty atom empties it.)
 export
 isEmpty : Rel renv cenv h -> Bool
@@ -226,7 +226,7 @@ hasKey (GroupAgg _ _ gs)  = hasKey gs
 export
 emptyInput : (q : Rel renv cenv h) -> Attempt EmptyInput q
 emptyInput (GroupBy hd input g m) =
-  if isEmpty input && hasKey g then toEmpty EmptyKeyedGroup (GroupBy hd input g m) else NotApplicable
+  if isEmpty input && hasKey g then toEmpty EmptyGrouped (GroupBy hd input g m) else NotApplicable
 emptyInput (OrderLimit md input o lim m) =
   if isEmpty input then toEmpty EmptyOrdered (OrderLimit md input o lim m) else NotApplicable
 emptyInput _ = NotApplicable

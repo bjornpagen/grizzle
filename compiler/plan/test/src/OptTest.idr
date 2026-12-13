@@ -6,6 +6,7 @@ module OptTest
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Scalar.Registry
 import Grizzle.Refusal
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
@@ -116,6 +117,24 @@ withConstant =
   mkJoin HeadT (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefT)) (AtomValues HeadT [LitCons (LitBool True) (LitCons (LitInteger 1) LitNil)]))
     [flag0] idT BagHead
 
+||| Two int8 terms equal.
+eqInt8 : Expr ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyBool
+eqInt8 a b = case applyFn (FnCompare CmpEq TyInt8) [MkAnyExpr TyInt8 a, MkAnyExpr TyInt8 b] of
+  Found x => case asTyped TyBool x of
+    IsTyped e  => e
+    NotTyped _ => lit False
+  Missing => lit False
+
+||| t, a constant row of t's heading, then t again, the two reads of t equal on their key (or not), read at the last.
+selfJoin : Bool -> Rel [] [] HeadT
+selfJoin keyed =
+  mkJoin HeadT
+    (AtomsSnoc (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefT))
+                          (AtomValues HeadT [LitCons (LitBool True) (LitCons (LitInteger 1) LitNil)]))
+               (AtomRel RefT))
+    (if keyed then [eqInt8 key0 (ECol (MkRowIx 2 Refl) (MkColIx 1 TyInt8 Refl))] else [])
+    idT BagHead
+
 ||| The fixtures read no call, so no call's bound is ever asked for.
 noCalls : String -> String -> CardBound
 noCalls _ _ = atMost 1
@@ -166,6 +185,8 @@ simplifyChecks =
   ++ fires "EmptyDependentJoin exactly-one" Simplify oneEmpty (emptyDependentJoin oneEmpty) isEmpty
   ++ fires "KeyedAggregation max" Keys (grouped AggMax) (keyedAggregation (grouped AggMax)) (\r => atomsOf r == 1)
   ++ leaves "KeyedAggregation mean" (keyedAggregation (grouped AggMean))
+  ++ fires "SelfJoinCollapse" Keys (selfJoin True) (selfJoinCollapse (selfJoin True)) (\r => atomsOf r == 2)
+  ++ leaves "SelfJoinCollapse unkeyed" (selfJoinCollapse (selfJoin False))
   where
     oneEmpty : Rel [] [] HeadT
     oneEmpty = mkDJoin DOne (regionT [] BagHead) (emptyOf HeadT) (OneOut HeadT idT)
@@ -225,7 +246,7 @@ letChecks =
   ++ fires "RegionFusion" Simplify (fusable BagHead BagHead) (regionFusion (fusable BagHead BagHead))
        (\r => atomsOf r == 1 && selectionOf r == 2)
   ++ fires "RegionFusion set reader" Simplify (fusable SetHead SetHead) (regionFusion (fusable SetHead SetHead))
-       (\r => atomsOf r == 1)
+       (\r => atomsOf r == 1 && setHeaded r)
   ++ leaves "RegionFusion bag reader over a set" (regionFusion (fusable BagHead SetHead))
   where
     ||| let x = t where flag in (x where x.flag), the reader's head the identity.
@@ -260,10 +281,11 @@ passChecks =
   let left = regionT {renv = []} {cenv = []} [lit True] SetHead
       q = mkDJoin DSemi left (rowTest [flag0, flag0]) SemiOut
   in case optimizeRel (MkOptEnv noCalls) q of
-       Done (q', log) => expect (isRegion q' && selectionOf q' == 1) "optimizeRel: shape"
+       Done (q', log) => expect (isRegion q' && selectionOf q' == 1 && setHeaded q') "optimizeRel: shape"
                       ++ expect (masksCorrect q') "optimizeRel: masks"
                       ++ expect (length log >= 2) "optimizeRel: log"
-       _ => [MkFailure "optimizeRel: not done"]
+       Internal ice => [MkFailure ("optimizeRel: internal compiler error: " ++ ice.iceMessage)]
+       Refused rs   => [MkFailure ("optimizeRel: refused, " ++ show (length (neToList rs)) ++ " refusals")]
 
 allChecks : List Failure
 allChecks = simplifyChecks ++ existenceChecks ++ letChecks ++ decorrelationChecks ++ passChecks
