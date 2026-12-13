@@ -111,8 +111,8 @@ export const aTestReadsItsOneRowOnceAndACountIsHeldByNone = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/sql/same-row.ts",
-				original: "\tconst bound = heldOnce(given, keyed, mint)\n",
-				replacement: "\tconst bound = given\n",
+				original: "\tconst bound = heldOnce(given, keyed, mint, kept)\n",
+				replacement: "\tconst bound = { ...given, made: [] }\n",
 				why: "No test held onto its row: each arm of the UNION reads T again at its key."
 			}
 		]

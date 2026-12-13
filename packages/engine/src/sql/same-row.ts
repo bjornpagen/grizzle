@@ -1768,9 +1768,12 @@ const entriesOf = (q: OperandSelect): ReadonlyArray<string> => {
 	)
 }
 
-/** An existence test held onto its row (`heldTest`): its new read, the derived table holding it, the plan's index read
- * of that row its read is sought as (PlannedRead), and the entries of its query. */
+/** An existence test held onto its row (`heldTest`): the test as it stood, the reads of its row it held (Held
+ * `reads`), its new read, the derived table holding it, the plan's index read of that row its read is sought as
+ * (PlannedRead), and the entries of its query. */
 interface HeldTest {
+	readonly test: Expr
+	readonly reads: ReadonlyArray<string>
 	readonly read: Alias
 	readonly holder: Alias
 	readonly planned: PlannedRead
@@ -1861,27 +1864,35 @@ const heldTest = (
 			)
 		)
 	}
-	made.push({ read, holder, planned: chosen.planned, entries: entriesOf(e.query) })
+	made.push({
+		test: e,
+		reads: held.reads,
+		read,
+		holder,
+		planned: chosen.planned,
+		entries: entriesOf(e.query)
+	})
 	return e.not ? not(test) : test
 }
 
-/** A level's existence tests, under its ANDs, ORs and NOTs, each held onto its row (`heldTest`). */
+/** A level's existence tests, under its ANDs, ORs and NOTs, each held onto its row (`heldTest`) but those `kept`. */
 const heldTests = (
 	x: Expr,
 	keyed: Keyed,
 	alias: () => Alias,
 	holding: Holding,
+	kept: ReadonlySet<Expr>,
 	made: Array<HeldTest>
 ): Expr => {
-	if (x.kind === "exists") {
+	if (x.kind === "exists" && !kept.has(x)) {
 		return heldTest(x, keyed, alias, holding, made)
 	}
 	if (x.kind === "not") {
-		const expr = heldTests(x.expr, keyed, alias, holding, made)
+		const expr = heldTests(x.expr, keyed, alias, holding, kept, made)
 		return expr === x.expr ? x : { ...x, expr }
 	}
 	if (x.kind === "and" || x.kind === "or") {
-		const args = mapNonEmpty(x.args, (a) => heldTests(a, keyed, alias, holding, made))
+		const args = mapNonEmpty(x.args, (a) => heldTests(a, keyed, alias, holding, kept, made))
 		return args.every((a, i) => a === x.args[i]) ? x : { ...x, args }
 	}
 	return x
@@ -1889,17 +1900,23 @@ const heldTests = (
 
 /**
  * A bound statement and its plan with each existence test whose every row reads one row of a table held onto that row
- * (`heldTest`), and its plan the statement's: each new test's derived table a level of its one read, sought as a read of
- * the plan of that row was, at the parallelism of that read's level; each entry the test's query was of the level it
- * stood in gone from it. None held where no read of the plan reads the row by an index.
+ * (`heldTest`), but the tests `kept` as they stand, and its plan the statement's: each new test's derived table a level
+ * of its one read, sought as a read of the plan of that row was, at the parallelism of that read's level; each entry the
+ * test's query was of the level it stood in gone from it. None held where no read of the plan reads the row by an index.
+ * The tests it held (`made`), each its own.
  */
 const heldOnce = <S extends SqlStatement>(
 	bound: { readonly statement: S; readonly plan: ReadPlan<AccessIndexRequest> },
 	keyed: Keyed,
-	alias: () => Alias
-): { readonly statement: S; readonly plan: ReadPlan<AccessIndexRequest> } => {
+	alias: () => Alias,
+	kept: ReadonlySet<Expr>
+): {
+	readonly statement: S
+	readonly plan: ReadPlan<AccessIndexRequest>
+	readonly made: ReadonlyArray<HeldTest>
+} => {
 	if (!readsOnly(bound.statement)) {
-		return bound
+		return { ...bound, made: [] }
 	}
 	const items = bound.plan.levels.flatMap((level) =>
 		scannedItems(level).map((item) => ({ level, item }))
@@ -1941,12 +1958,12 @@ const heldOnce = <S extends SqlStatement>(
 	const statement = transformStatement(bound.statement, {
 		...identityHooks,
 		core: (core) => {
-			const where = core.where.map((c) => heldTests(c, keyed, alias, holding, made))
+			const where = core.where.map((c) => heldTests(c, keyed, alias, holding, kept, made))
 			return where.every((c, i) => c === core.where[i]) ? core : { ...core, where }
 		}
 	})
 	if (made.length === 0) {
-		return bound
+		return { ...bound, made }
 	}
 	const levels = made.map((m): PlanLevel<AccessIndexRequest> => ({
 		kind: "joins",
@@ -1961,7 +1978,8 @@ const heldOnce = <S extends SqlStatement>(
 		plan: {
 			...bound.plan,
 			levels: [...withoutItems(bound.plan.levels, moved), ...levels]
-		}
+		},
+		made
 	}
 }
 
@@ -2009,6 +2027,9 @@ const statedOf = (statement: SqlStatement): Stated => {
  * of a query it deleted, gone from it (a level left of no item gone with them), and each driver's index read needing
  * the columns the fold reads of its row now (PlanScan `needs`), so the advice names exactly the reads the statement
  * makes and an index-only scan is asked only of an index that stores what the read reads.
+ *
+ * A test stays held onto its row (heldOnce) only where the fold then reads every read of that row in it as the held
+ * row (`foldedHolding`): one the fold leaves standing would read the row twice, its holder's read and its own.
  */
 export const sameRowBound = <S extends SqlStatement>(
 	given: { readonly statement: S; readonly plan: ReadPlan<AccessIndexRequest> },
@@ -2016,10 +2037,9 @@ export const sameRowBound = <S extends SqlStatement>(
 	keyed: Keyed,
 	mint: () => Alias
 ): { readonly statement: S; readonly plan: ReadPlan<AccessIndexRequest> } => {
-	const bound = heldOnce(given, keyed, mint)
-	const statement = sameRowFolded(bound.statement, identical, keyed)
+	const { bound, statement } = foldedHolding(given, identical, keyed, mint, new Set())
 	if (statement === bound.statement) {
-		return bound
+		return { statement, plan: bound.plan }
 	}
 	const was = statedOf(bound.statement)
 	const is = statedOf(statement)
@@ -2034,6 +2054,38 @@ export const sameRowBound = <S extends SqlStatement>(
 		statement,
 		plan: { ...bound.plan, levels: prunedLevels(bound.plan.levels, gone, gone, needs) }
 	}
+}
+
+/**
+ * The statement `given` with its tests held onto their rows (heldOnce), but those `kept` as they stood, and then folded
+ * (sameRowFolded): where the fold leaves one of a held test's own reads of its row standing, that test is kept as it
+ * stood too and the holding made again, until every held test's reads of its row are folded into its held read, so no
+ * holding reads a row twice (test/pg/plan-bounds/statement-size.test.ts). `kept` only grows, by tests of the statement,
+ * so it ends.
+ */
+const foldedHolding = <S extends SqlStatement>(
+	given: { readonly statement: S; readonly plan: ReadPlan<AccessIndexRequest> },
+	identical: Identical,
+	keyed: Keyed,
+	mint: () => Alias,
+	kept: ReadonlySet<Expr>
+): {
+	readonly bound: { readonly statement: S; readonly plan: ReadPlan<AccessIndexRequest> }
+	readonly statement: S
+} => {
+	const bound = heldOnce(given, keyed, mint, kept)
+	const statement = sameRowFolded(bound.statement, identical, keyed)
+	const standing = statedOf(statement).aliases
+	const unfolded = bound.made.filter((m) => m.reads.some((r) => standing.has(r)))
+	return unfolded.length === 0
+		? { bound, statement }
+		: foldedHolding(
+				given,
+				identical,
+				keyed,
+				mint,
+				new Set([...kept, ...unfolded.map((m) => m.test)])
+			)
 }
 
 /**

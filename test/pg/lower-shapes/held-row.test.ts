@@ -59,8 +59,8 @@ export const aWalksTestsReadTheirOneRowOnceATestAndAgreeWithTheRules = property.
 	kills: [
 		{
 			file: "packages/engine/src/sql/same-row.ts",
-			original: "\tconst bound = heldOnce(given, keyed, mint)\n",
-			replacement: "\tconst bound = given\n",
+			original: "\tconst bound = heldOnce(given, keyed, mint, kept)\n",
+			replacement: "\tconst bound = { ...given, made: [] }\n",
 			why: "No test held onto its row: each arm of each test reads the walked row's Doc row again, four reads a walked row."
 		},
 		{

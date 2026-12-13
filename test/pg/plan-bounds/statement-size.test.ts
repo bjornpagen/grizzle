@@ -61,9 +61,24 @@ export const aReadsStatementScansEachRelationAtMostOncePerOccurrenceItsDefinitio
 				reason:
 					"a fold by document over the first member, read at the document a row of Owner names: computed at the key set of Owner's documents, Owner scanned once for the key set and again for the read (lane REDS7's census of main 29a4d30c)",
 				since: "2026-11-28"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/plan-bounds/statement-size.test.ts#aReadsStatementScansEachRelationAtMostOncePerOccurrenceItsDefinitionReadsItAt:-:2.1.0.0.0.0.0.0.0.0.0.1.0.1.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0"
+				),
+				reason:
+					"a read by key of a relation over M0 joined to itself without M1: same-row held the anti-join's test onto M1's row at the read's key, and the fold, which reads no test's read of that row through the correlated fenced derived table, left M1's own read standing beside the held one, 2 scans of M1 against the 1 occurrence its definition reads it at (main 3a2dc43e, from 8753485d)",
+				since: "2026-12-13"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original:
+					"\tconst unfolded = bound.made.filter((m) => m.reads.some((r) => standing.has(r)))\n",
+				replacement: "\tconst unfolded = bound.made.filter(() => standing.size < 0)\n",
+				why: "A test held onto its row stays held whether or not the fold reads its own reads of that row as the held one: a read of M1 at the anti-join's key scans M1 twice, the holder's read and the test's own."
+			},
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
 				original: "\t\tconst blocked = (n: RelNode): boolean => over.has(n) || inside(n)\n",
