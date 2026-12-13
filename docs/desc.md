@@ -198,8 +198,12 @@ parseNumeric sha256 utf8Text fromBase64 floatBits cosineDistance textDocument we
 websearchRank plainRank websearchRankCd plainRankCd union intersection difference cardinality subset disjoint singleton
 netWithin netStrictlyWithin netContains netStrictlyContains netOverlaps wall epochDay dateOfEpochDay pointIn allen
 plusMillis utcHour framedSha256 shard` (`plusMillis(timestamp, int8)` a timestamp that many milliseconds later;
-`utcHour(timestamp)` its UTC hour, an `int4`; `framedSha256(a1, ..., an)` the SHA-256 of its arguments in order, each
-its canonical text framed by its length, a `sha256`: an explicit digest the schema states, never one the engine derives; `shard(s, a1, ..., an)` the `int4` in `[0, s)`
+`utcHour(timestamp)` its UTC hour, an `int4`; `framedSha256(a1, ..., an)` a `sha256`, the
+SHA-256 of the concatenation, in argument order and with no separator, of each argument's frame: its canonical text's
+byte length in UTF-8 as an 8-byte big-endian unsigned integer, then that text in UTF-8. An argument's canonical text is
+PostgreSQL's `::text` of it under the session settings `DateStyle` `ISO, YMD`, `IntervalStyle` `postgres`, `TimeZone`
+`UTC`, `extra_float_digits` `1` and `bytea_output` `hex` (a text argument is itself; an integer its decimal digits);
+an explicit digest the schema states, never one the engine derives; `shard(s, a1, ..., an)` the `int4` in `[0, s)`
 that is the first eight bytes of `framedSha256(a1, ..., an)`, read big-endian and unsigned, modulo `s`, an `int4`
 literal of at least 1: a shard the schema declares, its count stated).
 Each takes its arguments positionally; `round` and `trunc` take the scale as their second argument (an `int4`
