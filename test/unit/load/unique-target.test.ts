@@ -30,22 +30,17 @@ import { compiledInstallation } from "#test/support/compiled-served.ts"
 const situations = ["primary", "unique"] as const
 type Situation = (typeof situations)[number]
 
-/** The login of one loaded member inserting Parent and Child, Child's code contained in Parent at either key. */
-const loginOf = (situation: Situation) => {
-	const Parent =
-		situation === "primary"
-			? relation("Parent", { parent: int4 }, ["parent"])
-			: relation("Parent", { parent: int4, code: int4 }, ["parent"])
+/** The login of one loaded member inserting `Parent(parent)` and Child, Child's `parent` in Parent's primary key. */
+const primaryLogin = () => {
+	const Parent = relation("Parent", { parent: int4 }, ["parent"])
 	const Child = relation("Child", { child: int4, parent: int4, code: int4 }, ["child"])
 	const base = schema(
-		`unique_target_${situation}`,
+		"unique_target_primary",
 		[Parent, Child],
 		[
 			unit.sealed("Parents", { parent: int4 }),
 			unit("Children", { child: int4 }),
-			situation === "primary"
-				? contained(on(Child, "parent"), on(Parent, "parent"))
-				: contained(on(Child, "parent", "code"), on(Parent, "parent", "code"))
+			contained(on(Child, "parent"), on(Parent, "parent"))
 		]
 	)
 	const loader = role(
@@ -61,6 +56,37 @@ const loginOf = (situation: Situation) => {
 		workload: [workload(loader, { load: loaded(load) })]
 	})
 }
+
+/** The login of one loaded member inserting `Parent(parent) → code` and Child, Child's (parent, code) in the UNIQUE
+ * superkey over them. */
+const uniqueLogin = () => {
+	const Parent = relation("Parent", { parent: int4, code: int4 }, ["parent"])
+	const Child = relation("Child", { child: int4, parent: int4, code: int4 }, ["child"])
+	const base = schema(
+		"unique_target_unique",
+		[Parent, Child],
+		[
+			unit.sealed("Parents", { parent: int4 }),
+			unit("Children", { child: int4 }),
+			contained(on(Child, "parent", "code"), on(Parent, "parent", "code"))
+		]
+	)
+	const loader = role(
+		base,
+		"loader",
+		{ Parent, Child },
+		{ writes: { Parent: "insert", Child: "insert" }, contexts: [], scope: {} }
+	)
+	const load = ChangeSet.empty(loader).insertAll({ Parent: [], Child: [] })
+	return login(base, "server", [loader], {
+		connections: 1000,
+		sla: { millis: 600_000 },
+		workload: [workload(loader, { load: loaded(load) })]
+	})
+}
+
+/** The login of `situation`. */
+const loginOf = (situation: Situation) => (situation === "primary" ? primaryLogin() : uniqueLogin())
 
 /** The internal error the compile of `situation`'s login dies by, or none where it compiles. */
 const compileDefect = (situation: Situation): Option.Option<string> => {
