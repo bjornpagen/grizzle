@@ -116,6 +116,7 @@ export type BindFeature =
 	| "a seek's range past its bound columns"
 	| "a whole read of few values alone"
 	| "a probe driven by an earlier item"
+	| "a read its level fixes closer than the item before it leads, that item probed at its key"
 	| "a seek at an enclosing level's column"
 	| "a seek beneath a window, at its partition"
 	| "a whole read beneath a window, at no partition"
@@ -153,6 +154,7 @@ export const bindFeatures = [
 	"a seek's range past its bound columns",
 	"a whole read of few values alone",
 	"a probe driven by an earlier item",
+	"a read its level fixes closer than the item before it leads, that item probed at its key",
 	"a seek at an enclosing level's column",
 	"a seek beneath a window, at its partition",
 	"a whole read beneath a window, at no partition",
@@ -706,6 +708,21 @@ export const bindAims = {
 		],
 		ranged: false
 	}),
+	"a probe driven by an earlier item": (source): BindCase => ({
+		place: { kind: "driven" },
+		fixed: Arr.filter(fixedColumns, (f) => (f === "f" || f === "d") && source.draw(boolean)),
+		ranged: false
+	}),
+	"a read its level fixes closer than the item before it leads, that item probed at its key": (
+		source
+	): BindCase => ({
+		place: { kind: "driven" },
+		fixed: [
+			source.draw(element(["a", "v"] as const)),
+			...Arr.filter(fixedColumns, (f) => f !== "b" && source.draw(boolean))
+		],
+		ranged: false
+	}),
 	"a whole read of few values alone": (): BindCase => ({
 		place: { kind: "top" },
 		fixed: ["f"],
@@ -1232,23 +1249,23 @@ export const joinedMembers = <I>(member: JoinMember<I>): ReadonlyArray<JoinedMem
 export const firstItemOf = <I>(member: JoinMember<I>): PlanItem<I> =>
 	member.kind === "item" ? member.item : firstItemOf(member.tree.first)
 
-/** A read of T the bound statement holds: its alias as the plan names it, and whether it is a probe's inner read. */
-interface TRead {
+/** A read of a table the bound statement holds: its alias as the plan names it, and whether it is a probe's inner read. */
+interface TableRead {
 	readonly alias: string
 	readonly probe: boolean
 }
 
-/** Every read of T in the bound statement `bound`, each a read node's or a probe's inner read. */
-export const tReadsOf = (bound: Select): ReadonlyArray<TRead> => {
-	const found: Array<TRead> = []
+/** Every read of T or S (`name`) in the bound statement `bound`, each a read node's or a probe's inner read. */
+export const readsOf = (bound: Select, name: "t" | "s"): ReadonlyArray<TableRead> => {
+	const found: Array<TableRead> = []
 	new Transform({
 		...identityHooks,
 		fromSource: (s) => {
-			if (s.kind === "read" && typeof s.table !== "string" && s.table.name === "t") {
+			if (s.kind === "read" && typeof s.table !== "string" && s.table.name === name) {
 				found.push({ alias: s.alias, probe: false })
 			}
 
-			if (s.kind === "probe" && typeof s.table !== "string" && s.table.name === "t") {
+			if (s.kind === "probe" && typeof s.table !== "string" && s.table.name === name) {
 				found.push({ alias: s.inner, probe: true })
 			}
 			return s
@@ -1264,6 +1281,23 @@ export const itemOf = (
 ): Option.Option<PlanItem<AccessIndexRequest>> =>
 	Arr.findFirst(Arr.flatMap(plan.levels, scannedItems), (item) => item.alias === alias)
 
+/**
+ * Whether T, read after S at b = S.k (Place `driven`), leads its level: where its level fixes it closer than it fixes S,
+ * by the columns' declared facts (sql/read-reach.ts Reach), T at its key a, or at b or v, of many values, and S at its
+ * key k only where b fixes it through the class b = k: S, unbound, would be read whole and T probed at each of its rows,
+ * where T read first at the values its level fixes probes S at its key (sql/bind.ts #drivenOrder).
+ */
+export const leadsDriver = (c: BindCase): boolean => {
+	const rank = { few: 0, many: 1, key: 2 } as const
+	const t = Arr.contains(c.fixed, "a")
+		? "key"
+		: Arr.some(c.fixed, (f) => f === "b" || f === "v")
+			? "many"
+			: "few"
+	const s = Arr.contains(c.fixed, "b") ? "key" : "few"
+	return c.place.kind === "driven" && rank[t] > rank[s]
+}
+
 /** How the specification reads T: through an index at `bound`, a probe's or a seek's, or whole. */
 type SpecifiedRead =
 	| { readonly kind: "index"; readonly probe: boolean; readonly bound: ReadonlyArray<string> }
@@ -1274,7 +1308,8 @@ type SpecifiedRead =
  * B-tree holds with a value its level fixes, a literal, a placeholder, an enclosing level's column, or a column of an
  * item before it, read as the value its level fixes that column at where it does (sql/bind.ts Binder `#fixedLevel`, as
  * PostgreSQL reads a class holding a fixed value); a probe where one binding reads an item before it, every binding its
- * index's; else a key lookup where
+ * index's, unless its level fixes T closer than that item, which T then leads (`leadsDriver`), a seek at its fixed
+ * values; else a key lookup where
  * its bindings hold T's key and one holds many values; else the one range past its bindings, of a column of many values
  * it does not bind, after every binding; else a seek where one bound column holds many values, every binding its
  * index's; else whole. Beneath a window, the reader's equality binds T only at a column every window partitions by.
@@ -1287,7 +1322,9 @@ export const specified = (c: BindCase): SpecifiedRead => {
 	const sorted = (columns: ReadonlyArray<string>) => Arr.sort(Arr.dedupe(columns), Order.String)
 	switch (c.place.kind) {
 		case "driven":
-			return { kind: "index", probe: !held.includes("b"), bound: sorted(["b", ...held]) }
+			return leadsDriver(c)
+				? { kind: "index", probe: false, bound: sorted(held) }
+				: { kind: "index", probe: !held.includes("b"), bound: sorted(["b", ...held]) }
 		case "context":
 		case "hashed":
 		case "ordered":
@@ -1408,7 +1445,7 @@ export const seekConditionsOf = (bound: Select): ReadonlyArray<string> => {
 
 /** The alias the world view's body names T by, which its bound body reads T under. */
 export const worldTAlias = (): string =>
-	defined(tReadsOf(worldBody.bound)[0], "T's read in its world view's body").alias
+	defined(readsOf(worldBody.bound, "t")[0], "T's read in its world view's body").alias
 
 /**
  * Where a statement reads one probe of T in two places (printedTwiceOf): two conjuncts of S's WHERE, the existence and

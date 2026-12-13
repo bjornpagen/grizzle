@@ -143,6 +143,7 @@ import {
 	holdsSetOperation,
 	firstItemOf,
 	itemOf,
+	leadsDriver,
 	joinedMembers,
 	keepsValue,
 	keptFixed,
@@ -159,11 +160,11 @@ import {
 	seekConditionsOf,
 	seeksOf,
 	readAliasesOf,
+	readsOf,
 	selfEqualities,
 	specified,
 	statementOf,
 	topJoins,
-	tReadsOf,
 	trueOrReading,
 	type TwicePlace,
 	twiceCaseGen,
@@ -328,7 +329,7 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 					)
 					return
 				}
-				const [read, ...others] = tReadsOf(bound.statement)
+				const [read, ...others] = readsOf(bound.statement, "t")
 				if (read === undefined || others.length > 0) {
 					assert.fail("the bound statement reads T once")
 				}
@@ -494,9 +495,29 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 							c.note("a whole read of few values alone")
 						}
 						break
-					case "driven":
-						c.note("a probe driven by an earlier item")
+					case "driven": {
+						if (!leadsDriver(drawn)) {
+							c.note("a probe driven by an earlier item")
+							break
+						}
+						const sReads = readsOf(bound.statement, "s")
+						const sItem = Option.getOrUndefined(itemOf(bound.plan, sReads[0]?.alias ?? ""))
+						assert.deepEqual(
+							{
+								reads: Arr.map(sReads, (r) => r.probe),
+								scan:
+									sItem?.scan.kind === "index"
+										? { kind: "index", bound: [...sItem.scan.bound] }
+										: { kind: sItem?.scan.kind }
+							},
+							{ reads: [true], scan: { kind: "index", bound: ["k"] } },
+							"T, its level fixing it closer than S, leads, and S is probed at its key k = T's b at each of T's rows"
+						)
+						c.note(
+							"a read its level fixes closer than the item before it leads, that item probed at its key"
+						)
 						break
+					}
 					case "sublink":
 						c.note("a seek at an enclosing level's column")
 						break
