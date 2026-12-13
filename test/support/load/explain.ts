@@ -13,7 +13,11 @@ import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
+import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { ServedLoadForm, ServedLoadStatement } from "#compiler/plan/load.ts"
+import type { PlFunction, PlStatement } from "#compiler/sql/ast.ts"
+import { plannedOf } from "#compiler/sql/bind.ts"
+import { adviceSettingName, printObjectName } from "#compiler/sql/print.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 
@@ -90,12 +94,13 @@ const explained = (
 
 /**
  * The generic plan of every statement of `form`, on `session`, which makes the form's session tables first, and of
- * every statement of each deleter they call (deleterPlans).
+ * every statement of each of the installation's `deleters` (deletersOf) they call (deleterPlans).
  */
 export const loadPlans = (
 	session: RawSession,
 	form: ServedLoadForm,
-	sizing: ReadonlyArray<string>
+	sizing: ReadonlyArray<string>,
+	deleters: ReadonlyArray<Deleter>
 ): Effect.Effect<ReadonlyArray<LoadPlan>, SqlError> =>
 	Effect.gen(function* () {
 		const statements = loadStatements(form)
@@ -122,66 +127,83 @@ export const loadPlans = (
 		const plans = yield* Effect.forEach(statements, ({ text }) =>
 			explained(session, text.sql, text.types.length)
 		)
-		const deleters = yield* deleterPlans(session, statements)
+		const deleted = yield* deleterPlans(session, statements, deleters)
 		yield* session.rollback
-		return [...plans, ...deleters]
+		return [...plans, ...deleted]
 	})
 
-/** What a cursor's declaration states between its name and its query. */
-const cursorFor = " CURSOR FOR "
+/** A deleteEach of a PL/pgSQL function's body (sql/ast.ts PlStatement): its cursor, query, locked alias and table. */
+type DeleteEach = Extract<PlStatement, { readonly kind: "deleteEach" }>
 
-/** A stored relation's deleter as pg_proc holds it: its name, its source, its one argument's name and type. */
-type Deleter = readonly [name: string, source: string, argument: string, type: string]
+/** A routine the installation creates that deletes by a cursor, and its one deleteEach. */
+interface Deleter {
+	readonly fn: PlFunction
+	readonly each: DeleteEach
+}
 
 /**
- * The generic plans of the statements of each stored relation's deleter a load file's statements call
- * (physical/ddl/tid-delete.ts tidDeleterFunction: a cursor over a keyed read of the rows handed it, and a DELETE where
- * it stands), which an EXPLAIN of the calling statement does not show: each one-argument function whose source deletes
- * WHERE CURRENT OF a cursor and whose name a statement's text holds, its cursor's query and each DELETE of its source
- * planned apart. sql/print.ts writes each declaration and statement of a PL/pgSQL block on its own line, a cursor's as
- * `<cursor> CURSOR FOR <query> FOR UPDATE OF <alias>;`, so each is read by its line. The rows handed it, its argument,
- * read as `unnest(<argument>)`, are the plan's parameter of the array type it takes, and an empty array of that type
- * where the cursor is declared, so that a DELETE WHERE CURRENT OF it plans.
+ * Every stored relation's deleter the installation creates (physical/ddl/tid-delete.ts tidDeleterFunction, a law
+ * function of the relation's, physical/ddl/rules.ts): each PL/pgSQL function of its statements whose body's top level
+ * holds a deleteEach, with it, as the compile emits it.
+ */
+export const deletersOf = (installation: Installation): ReadonlyArray<Deleter> =>
+	Arr.flatMap(installation.statements, (s) =>
+		s.kind === "createFunction" && s.language === "plpgsql"
+			? Arr.flatMap(s.body.body, (each) => (each.kind === "deleteEach" ? [{ fn: s, each }] : []))
+			: []
+	)
+
+/**
+ * The generic plans of the statements of each deleter of `deleters` a load file's statements call (a stored-row delete
+ * is a PERFORM of its relation's deleter), which an EXPLAIN of the calling statement does not show: a deleter called
+ * where a statement's text names it (printObjectName), planned under the advice it carries (its SET clause, sql/print.ts
+ * adviceClause), SET LOCAL in the planning transaction: its cursor's query as PL/pgSQL hands it the planner (sql/bind.ts
+ * plannedOf), its argument a typed placeholder, FOR UPDATE OF its locked alias as its declaration states it, and, the
+ * cursor declared over that query with its argument NULL (no row), its DELETE WHERE CURRENT OF it.
  */
 const deleterPlans = (
 	session: RawSession,
-	statements: ReadonlyArray<ServedLoadStatement>
+	statements: ReadonlyArray<ServedLoadStatement>,
+	deleters: ReadonlyArray<Deleter>
 ): Effect.Effect<ReadonlyArray<LoadPlan>, SqlError> =>
-	Effect.gen(function* () {
-		const rows = yield* session.values(
-			"SELECT p.proname::text, p.prosrc, p.proargnames[1], pg_catalog.format_type(p.proargtypes[0], NULL) FROM pg_catalog.pg_proc AS p WHERE p.pronargs = 1 AND p.prosrc LIKE '%WHERE CURRENT OF%'",
-			[]
-		)
-		const installed = trusted<ReadonlyArray<Deleter>>(rows)
-		const called = Arr.filter(installed, ([name]) =>
-			Arr.some(statements, ({ text }) => Str.includes(name)(text.sql))
-		)
-		const planned = yield* Effect.forEach(called, ([, source, argument, type]) =>
-			Effect.gen(function* () {
-				const handed = (rows: string) =>
-					Str.replaceAll(`unnest(${quoteIdent(argument)})`, `unnest(${rows})`)
-				const lines = Arr.map(Str.split(source, "\n"), Str.trim)
-				const cursors = Arr.filter(lines, Str.includes(cursorFor))
-				for (const cursor of cursors) {
-					yield* session.query(`DECLARE ${handed(`'{}'::${type}`)(Str.slice(0, -1)(cursor))}`, [])
-				}
-				const queries = Arr.map(cursors, (cursor) => {
-					const [, ...declared] = Str.split(cursor, cursorFor)
-					const [, ...locked] = Arr.reverse(
-						Str.split(Arr.join(declared, cursorFor), " FOR UPDATE OF ")
+	Effect.map(
+		Effect.forEach(
+			Arr.filter(deleters, ({ fn }) =>
+				Arr.some(statements, ({ text }) => Str.includes(printObjectName(fn.name))(text.sql))
+			),
+			({ fn, each }) =>
+				Effect.gen(function* () {
+					if (typeof fn.advice === "string") {
+						yield* session.query("SELECT pg_catalog.set_config($1::text, $2::text, true)", [
+							adviceSettingName,
+							fn.advice
+						])
+					}
+					const planned = plannedOf({ ...fn, body: { ...fn.body, body: [each] } }, undefined)
+					const cursors = Arr.map(planned, ({ sql, params }) => ({
+						sql: `${sql} FOR UPDATE OF ${quoteIdent(each.lockOf)}`,
+						params
+					}))
+					for (const cursor of cursors) {
+						yield* session.query(
+							`DECLARE ${quoteIdent(each.cursor)} CURSOR FOR ${cursor.sql}`,
+							Array.from({ length: cursor.params }, () => null)
+						)
+					}
+					const queries = yield* Effect.forEach(cursors, ({ sql, params }) =>
+						explained(session, sql, params)
 					)
-					return handed(`$1::${type}`)(Arr.join(Arr.reverse(locked), " FOR UPDATE OF "))
+					const deleted = yield* explained(
+						session,
+						`DELETE FROM ${printObjectName(each.table)} WHERE CURRENT OF ${quoteIdent(each.cursor)}`,
+						0
+					)
+					yield* session.query(`CLOSE ${quoteIdent(each.cursor)}`, [])
+					return [...queries, deleted]
 				})
-				const deletes = Arr.map(Arr.filter(lines, Str.startsWith("DELETE FROM ")), (line) =>
-					Str.endsWith(";")(line) ? Str.slice(0, -1)(line) : line
-				)
-				return yield* Effect.forEach([...queries, ...deletes], (sql) =>
-					explained(session, sql, Str.includes("$1")(sql) ? 1 : 0)
-				)
-			})
-		)
-		return Arr.flatten(planned)
-	})
+		),
+		Arr.flatten
+	)
 
 /** A session table of a load: its stages and added tables, each `grizzle_` in the session's temporary schema. */
 export const sessional = (relation: string): boolean => Str.startsWith("grizzle_")(relation)

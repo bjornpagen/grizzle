@@ -23,7 +23,7 @@ import { lineageAt, lineageTemplate } from "#test/pg/load/reference.fixtures.ts"
 import { headSizingOf, shelfAt, shelfTemplate } from "#test/pg/load/shelf.fixtures.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
-import { loadPlans } from "#test/support/load/explain.ts"
+import { deletersOf, loadPlans } from "#test/support/load/explain.ts"
 import { deleteTargetReadsOf, type Read, refusedReadsOf } from "#test/support/load/probes.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
 import { ownerSession, Substrate, type SubstrateCase } from "#test/support/substrate/substrate.ts"
@@ -73,7 +73,8 @@ const probedIn = (situation: Situation, side: SubstrateCase<Installed>) =>
 				loadForm(load, new Set()).form,
 				situation === "Shelf's load file over Head sized past the crossover"
 					? [headSizingOf(side.value)]
-					: []
+					: [],
+				deletersOf(side.value.installation)
 			)
 			return {
 				refused: Arr.flatMap(plans, ({ text, plan }) => {
