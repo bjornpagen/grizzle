@@ -170,7 +170,7 @@ columnOf rs t p a =
       WritingCaller          => mapOutcome (MkColumn (StoredColumn col res.base nn Supplied)) (checks res.checks)
       WritingTransactionTime => mapOutcome (MkColumn (StoredColumn col res.base nn Supplied)) (checks res.checks)
       WritingComputed _      => notYet (p ++ [AtKey "writing"]) "a computed attribute"
-      WritingPosition _      => notYet (p ++ [AtKey "writing"]) "a position attribute"))
+      WritingPosition        => notYet (p ++ [AtKey "writing"]) "a position attribute"))
 
 keyCols : List String -> Outcome (List SqlIdent)
 keyCols = traverseO (\n => mapOutcome (spell . UserColumn) (user n))

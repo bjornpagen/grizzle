@@ -10,8 +10,7 @@
 |||   - `Untouched`: the write's effects reach none of what the constraint reads (AHV ch. 15: a constraint over
 |||     relations an update program leaves unchanged keeps holding). An inclusion `R[X] ⊆ S[Y]` is reached by inserts into
 |||     R, deletes from S, and updates of X or Y; a key or tuple constraint by inserts into its relation and updates of
-|||     its columns; a denial constraint by inserts into (deletes from) the relations its violation query reads
-|||     positively (negated), and updates of the columns it reads.
+|||     its columns.
 |||
 ||| Redundancy is eliminated in the constraints' order, each proved from the dependencies not yet eliminated, so two
 ||| constraints that imply each other never both go unchecked. A `Checked` constraint is enforced (by PostgreSQL's
@@ -32,30 +31,12 @@ import Grizzle.Logical.Build
 -- ---------------------------------------------------------------------------------------------------------------
 -- Constraints and effects
 
-||| How a denial constraint's violation query reads one relation: positively (more rows can only add violations), negated
-||| (fewer rows can only add violations), or under a non-monotone operator such as an aggregate (either can).
-public export
-data ReadMode : Type where
-  MonotoneRead : ReadMode
-  AntitoneRead : ReadMode
-  NonMonotoneRead : ReadMode
-
-||| One relation a denial constraint's violation query reads: its mode and the columns it reads.
-public export
-record DenialRead where
-  constructor MkDenialRead
-  readRel : QualName
-  readMode : ReadMode
-  readCols : List Bits32
-
-||| What a constraint states: a key, an inclusion dependency, a tuple constraint over some columns of one relation, or a
-||| denial constraint by the atoms of its violation query (relation, polarity, columns read).
+||| What a constraint states: a key, an inclusion dependency, or a tuple constraint over some columns of one relation.
 public export
 data ConstraintBody : Type where
   KeyConstraint : QualName -> NonEmpty Bits32 -> ConstraintBody
   InclusionConstraint : Inclusion -> ConstraintBody
   TupleConstraint : QualName -> List Bits32 -> ConstraintBody
-  DenialConstraint : List DenialRead -> ConstraintBody
 
 public export
 record DeclaredConstraint where
@@ -178,16 +159,6 @@ reaches (InclusionConstraint i) (Updates r cs) =
 reaches (TupleConstraint rel cols) (Inserts r) = r == rel
 reaches (TupleConstraint rel cols) (Updates r cs) = r == rel && meets cs cols
 reaches (TupleConstraint _ _) (Deletes _) = False
-reaches (DenialConstraint reads) e = any (readReached e) reads
-  where
-    readReached : Effect -> DenialRead -> Bool
-    readReached (Inserts r) (MkDenialRead rel MonotoneRead _) = r == rel
-    readReached (Inserts r) (MkDenialRead rel NonMonotoneRead _) = r == rel
-    readReached (Inserts _) (MkDenialRead _ AntitoneRead _) = False
-    readReached (Deletes r) (MkDenialRead rel AntitoneRead _) = r == rel
-    readReached (Deletes r) (MkDenialRead rel NonMonotoneRead _) = r == rel
-    readReached (Deletes _) (MkDenialRead _ MonotoneRead _) = False
-    readReached (Updates r cs) (MkDenialRead rel _ cols) = r == rel && meets cs cols
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The plans

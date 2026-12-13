@@ -235,11 +235,6 @@ data NumericPrecisionDesc = PrecisionAny | PrecisionIntegral | PrecisionFixed Sa
 public export
 data ByteBoundDesc = BytesUnbounded | BytesAtMost SafeInt
 
-||| A text search configuration is Grizzle.Types' `SearchConfig`.
-public export
-searchConfigText : SearchConfig -> String
-searchConfigText SearchSimple = "simple"
-searchConfigText SearchEnglish = "english"
 
 public export
 data EnumSubsetDesc = SubsetEvery | SubsetSome (NonEmpty Name)
@@ -263,6 +258,12 @@ record PatternDesc where
   constructor MkPattern
   source : String
   flags : PatternFlags
+
+||| A text search configuration is Grizzle.Types' `SearchConfig`.
+public export
+searchConfigText : SearchConfig -> String
+searchConfigText SearchSimple = "simple"
+searchConfigText SearchEnglish = "english"
 
 public export
 data TypeDesc : Type where
@@ -660,14 +661,11 @@ data WriteModeDesc : Type where
   WriteMutable : (lockGroup : Name) -> WriteModeDesc
 
 public export
-data PositionOrderDesc = PositionUnordered | PositionBy Name
-
-public export
 data WritingDesc : Type where
   WritingCaller : WritingDesc
   WritingTransactionTime : WritingDesc
   WritingComputed : (expr : ExprDesc) -> WritingDesc
-  WritingPosition : (order : PositionOrderDesc) -> WritingDesc
+  WritingPosition : WritingDesc
 
 public export
 record BaseAttributeDesc where
@@ -720,9 +718,6 @@ data ConstraintRuleDesc : Type where
   RuleInclusion : (from : SideDesc) -> (to : SideDesc) -> ConstraintRuleDesc
   ||| A tuple constraint.
   RuleTuple : (relation : Name) -> (predicate : ExprDesc) -> ConstraintRuleDesc
-  ||| A denial constraint: its violations are empty.
-  RuleDenial : (violations : RelationExprDesc) -> ConstraintRuleDesc
-  RuleFirstWriterWinsKey : (relation : Name) -> ConstraintRuleDesc
   RuleDenseSequence : (relation : Name) -> (attribute : Name) -> ConstraintRuleDesc
   RuleSequence : (member : SideDesc) -> (slots : SlotsDesc) -> ConstraintRuleDesc
   ||| `root` a sequence.

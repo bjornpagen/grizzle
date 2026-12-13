@@ -3,8 +3,7 @@
 |||
 ||| First run (research/NEXT/E2E-SLICE.md, the stub rule): `decideStorage` decides no storage. Every derived relation
 ||| is `Computed`, which equals its definition in every state, so it states no fact it has not established; no write
-||| maintains anything and no seek is demanded. A denial constraint is refused before this pass (Check.Schema) until
-||| the real decision reads the logical IR, since a constraint this pass does not check would be one no write checks.
+||| maintains anything and no seek is demanded.
 module Grizzle.Analysis.Storage
 
 import Data.List
@@ -41,19 +40,9 @@ record StoragePlan where
   maintenance : List (DeclPath, MaintenancePlan)
 
 
-||| A checked constraint no write can check within the bound, refused at its node.
-refusalOf : CheckRefusal -> Refusal
-refusalOf r = MkRefusal (InDescription r.at) (kindOf r.fault)
-  where
-    kindOf : CheckFault -> RefusalKind
-    kindOf (CheckScans rels) = ConstraintCheckScans r.constraint.declName r.program rels
-    kindOf (CheckNotIncremental _) = ConstraintCheckNotIncremental r.constraint.declName r.program
-
 ||| Each decision with its proof, or the refusals of the constraints no write can check within the bound.
 withProofs : Decisions -> Outcome StoragePlan
-withProofs d = case d.refusals of
-  (r :: rs) => Refused (MkNonEmpty (refusalOf r) (map refusalOf rs))
-  [] => Done (MkStoragePlan (map (\x => MkDecided (fst x) (snd x) MkStorageOk) d.decisions) d.maintenance)
+withProofs d = Done (MkStoragePlan (map (\x => MkDecided (fst x) (snd x) MkStorageOk) d.decisions) d.maintenance)
 
 ||| The storage of every derived relation and every write program's maintenance. First run: no decision is read off
 ||| the logical IR (`either Internal withProofs (decideOn (storageInput ...))` replaces this body: an internal error
@@ -61,7 +50,7 @@ withProofs d = case d.refusals of
 export
 decideStorage : CheckedSchema -> ConstraintPlans -> LogicalSet -> Outcome StoragePlan
 decideStorage _ _ logical =
-  withProofs (MkDecisions (map (\r => (r.relName, Computed NotDecided)) (derivedRelations logical)) [] [])
+  withProofs (MkDecisions (map (\r => (r.relName, Computed NotDecided)) (derivedRelations logical)) [])
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Readers
@@ -86,7 +75,6 @@ maintenanceOf plan path = go plan.maintenance
 export
 actionNeeds : MaintenanceAction -> List SeekNeed
 actionNeeds (Maintain _ _ _ _ seeks) = seeks
-actionNeeds (CheckDenial _ _ _ _ seeks) = seeks
 
 ||| Every seek the maintenance and the delta checks make, as the index planner's demands, each with the program it
 ||| serves; the planner owes each a cover. (A stored relation's own key is its table's primary key.)

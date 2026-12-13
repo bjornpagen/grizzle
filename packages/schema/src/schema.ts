@@ -299,16 +299,6 @@ export interface SchemaToken<S extends string> extends Decl {
 		r: Relation<S, H, WriteMode>,
 		predicate: (row: Row<H>) => Expr<Bool>
 	) => Constraint<S>
-	readonly denial: (
-		name: string,
-		disclosure: Disclosure,
-		violations: (q: RuleBuilder<S>) => Projection
-	) => Constraint<S>
-	readonly firstWriterWinsKey: <H extends Heading>(
-		name: string,
-		disclosure: Disclosure,
-		r: Relation<S, H, "insertOnly" | "mutable">
-	) => Constraint<S>
 	readonly denseSequence: <H extends Heading>(
 		name: string,
 		disclosure: Disclosure,
@@ -732,29 +722,6 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 				always((l) => ({ kind: "tuple", relation: l.ref(r), predicate: p.expr(l) }))
 			)
 		},
-		denial: (n, disclosure, violations) => {
-			const span = here()
-			const params = paramsOf("none")
-			const e = ruleExpr<S>(span, params, violations)
-			return constraintValue(
-				n,
-				disclosure,
-				span,
-				[...e.refusals, ...params.refusals()],
-				thenLower(e.lowering, (_, lowered) => (): D.ConstraintRule => ({
-					kind: "denial",
-					violations: lowered
-				}))
-			)
-		},
-		firstWriterWinsKey: (n, disclosure, r) =>
-			constraintValue(
-				n,
-				disclosure,
-				here(),
-				[],
-				always((l) => ({ kind: "firstWriterWinsKey", relation: l.ref(r) }))
-			),
 		denseSequence: (n, disclosure, r, attribute) => {
 			const span = here()
 			return constraintValue(

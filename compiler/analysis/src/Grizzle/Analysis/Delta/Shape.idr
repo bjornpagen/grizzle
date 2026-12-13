@@ -1,4 +1,4 @@
-||| The view of a derived relation's definition (or a denial constraint's violation query) the delta calculus reads:
+||| The view of a derived relation's definition the delta calculus reads:
 ||| the operators that decide linearity, the positions a delta term substitutes, and the column equalities from which
 ||| every delta statement's seeks are derived; with the renumbering that reads one definition inside another.
 module Grizzle.Analysis.Delta.Shape

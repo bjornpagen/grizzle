@@ -1,6 +1,5 @@
 ||| The Idris API's integrity constraints and functions: keys beyond a relation's primary key, inclusion dependencies,
-||| tuple constraints, denial constraints (a query whose violations must be empty), first-writer-wins keys and dense
-||| sequences, each named and stating whether its violation is disclosed to the caller; and functions written in SQL or
+||| tuple constraints and dense sequences, each named and stating whether its violation is disclosed to the caller; and functions written in SQL or
 ||| PL/pgSQL. The same constructors, in the same order of arguments, as the TypeScript API's.
 module Grizzle.Edsl.Constraint
 
@@ -60,16 +59,6 @@ export
 tupleConstraint :
   {sn : SchemaName} -> Layer sn -> String -> Disclosure -> Relation rs wm su h -> Expr (InTuple h) TyBool -> Constraint sn
 tupleConstraint _ s d r p = constraint s d (\_ => lift2 RuleTuple (relationName r) (exprDesc p))
-
-||| A denial constraint: its violations are empty.
-export
-denial : {sn : SchemaName} -> Layer sn -> String -> Disclosure -> RelExpr NoParams h -> Constraint sn
-denial _ s d violations = constraint s d (\at => mapOutcome RuleDenial (relExprDesc violations at))
-
-||| The relation's key is a first-writer-wins key: a second insert of a key keeps the first tuple.
-export
-firstWriterWinsKey : {sn : SchemaName} -> Layer sn -> String -> Disclosure -> Relation rs wm su h -> Constraint sn
-firstWriterWinsKey _ s d r = constraint s d (\_ => mapOutcome RuleFirstWriterWinsKey (relationName r))
 
 ||| A dense sequence: the attribute counts 0, 1, 2, ... with no gap per key prefix.
 export

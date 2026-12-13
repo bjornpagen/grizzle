@@ -252,12 +252,7 @@ export type Writing =
 	| { readonly kind: "caller" }
 	| { readonly kind: "transactionTime" }
 	| { readonly kind: "computed"; readonly expr: Expr }
-	| { readonly kind: "position"; readonly order: PositionOrder }
-
-/** How a migration that adds a position numbers the tuples it finds: none may share a group, or by an attribute. */
-export type PositionOrder =
-	| { readonly kind: "unordered" }
-	| { readonly kind: "by"; readonly attribute: string }
+	| { readonly kind: "position" }
 
 /** One side of a key or inclusion dependency: a relation's terms, over its tuples meeting every `where` conjunct. */
 export interface Side {
@@ -289,16 +284,13 @@ export interface Constraint {
 }
 
 /**
- * A constraint's rule: a key; an inclusion dependency; a tuple constraint; a denial constraint (its violations, a
- * relational expression, are empty); a first-writer-wins key; a dense sequence (an attribute numbering 0, 1, 2, ...
+ * A constraint's rule: a key; an inclusion dependency; a tuple constraint; a dense sequence (an attribute numbering 0, 1, 2, ...
  * with no gap); a sequence (each owner's members at positions 0 ... n-1); a hierarchy.
  */
 export type ConstraintRule =
 	| { readonly kind: "key"; readonly side: Side }
 	| { readonly kind: "inclusion"; readonly from: Side; readonly to: Side }
 	| { readonly kind: "tuple"; readonly relation: string; readonly predicate: Expr }
-	| { readonly kind: "denial"; readonly violations: RelationExpr }
-	| { readonly kind: "firstWriterWinsKey"; readonly relation: string }
 	| { readonly kind: "denseSequence"; readonly relation: string; readonly attribute: string }
 	| { readonly kind: "sequence"; readonly member: Side; readonly slots: Slots }
 	| {

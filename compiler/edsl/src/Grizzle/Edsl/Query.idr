@@ -216,7 +216,7 @@ recursive _ types base ind =
   MkRelExpr (\at => lift3 RelRecursive (nonEmptyAttributes at "the heading of a recursive relation" types)
     (rulesNE at base) (rulesNE at ind))
 
-||| No parameters: the parameter heading of a derived relation and of a denial constraint's violations.
+||| No parameters: the parameter heading of a derived relation.
 public export
 NoParams : Heading
 NoParams = MkHeading (MkQualName (MkSchemaName "") "") [] Refl

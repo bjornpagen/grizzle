@@ -176,7 +176,6 @@ orElse Missing next = next
 ||| read, so no outcome of the change depends on what it cannot read.
 siteWithin : CheckedSchema -> RoleViews -> WriteSite -> Lookup Refusing
 siteWithin cs rv (InsertSite rel) = orElse (grantOr (policyOf rv rel).insert rel WriteInsert) (readsWhole cs rv rel)
-siteWithin cs rv (InsertOrSelectSite rel _) = orElse (grantOr (policyOf rv rel).insert rel WriteInsert) (readsWhole cs rv rel)
 siteWithin cs rv (PutSite rel _ setCols) =
   orElse (grantOr (policyOf rv rel).insert rel WriteInsert)
          (orElse (colsWithin rel setCols (policyOf rv rel).update) (readsWhole cs rv rel))
@@ -202,7 +201,6 @@ cascadesOf _ _ _ = Missing
 
 siteRelation : WriteSite -> QualName
 siteRelation (InsertSite r) = r
-siteRelation (InsertOrSelectSite r _) = r
 siteRelation (PutSite r _ _) = r
 siteRelation (UpdateSite r _ _) = r
 siteRelation (DeleteSite r _) = r
@@ -217,7 +215,6 @@ sitePlan cs views site plan =
   where
     touchOf : WriteSite -> List Touch
     touchOf (InsertSite r) = [MkTouch r Insert []]
-    touchOf (InsertOrSelectSite r _) = [MkTouch r Insert [], MkTouch r Read (columnNamesOf cs r)]
     touchOf (PutSite r _ set) = [MkTouch r Insert [], MkTouch r Update set]
     touchOf (UpdateSite r set _) = [MkTouch r Update set]
     touchOf (DeleteSite r _) = [MkTouch r Delete []]

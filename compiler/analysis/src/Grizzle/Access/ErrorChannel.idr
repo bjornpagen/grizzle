@@ -94,8 +94,6 @@ data ChannelDecision : (principal : DeclPath) -> (path : DeclPath) -> (0 irDiges
 data Reveal : Type where
   ||| Rows of `holder` (the conflicting row, the missing parent, the remaining children, the group's rows).
   RowsOf : (holder : QualName) -> Reveal
-  ||| The conflicting row itself, returned by ON CONFLICT DO SELECT.
-  SelectedRow : (holder : QualName) -> (key : List String) -> Reveal
   ||| Nothing beyond the written row (a tuple constraint).
   OwnRowOnly : Reveal
 
@@ -130,7 +128,6 @@ itemsOf cs site = concatMap one (relationConstraints cs (relationOf site))
   where
     relationOf : WriteSite -> QualName
     relationOf (InsertSite r) = r
-    relationOf (InsertOrSelectSite r _) = r
     relationOf (PutSite r _ _) = r
     relationOf (UpdateSite r _ _) = r
     relationOf (DeleteSite r _) = r
@@ -142,7 +139,6 @@ itemsOf cs site = concatMap one (relationConstraints cs (relationOf site))
     newRow : Bool
     newRow = case site of
       InsertSite _ => True
-      InsertOrSelectSite _ _ => True
       PutSite _ _ _ => True
       _ => False
     setCols : List String
@@ -156,7 +152,6 @@ itemsOf cs site = concatMap one (relationConstraints cs (relationOf site))
     one : SchemaConstraint -> List Item
     one (KeyOf c cols) = case site of
       DeleteSite _ _ => []
-      InsertOrSelectSite r key => if sameNames cols key then item c (SelectedRow r key) else item c (RowsOf r)
       PutSite r key _ => if sameNames cols key then [] else if touches cols then item c (RowsOf r) else []
       _ => if touches cols then item c (RowsOf (relationOf site)) else []
     one (InclusionOut c parent pairs) = case site of
@@ -193,17 +188,11 @@ data One : DeclPath -> DeclPath -> Type where
 classify : CheckedSchema -> CheckedPolicies -> (rv : RoleViews) -> (it : Item) -> One rv.role it.constraint
 classify cs cp rv it = case it.reveal of
   OwnRowOnly => OneOk (Through (WithinView MkViolWithinView))
-  RowsOf holder => if wholeInView cs rv holder then OneOk (Through (WithinView MkViolWithinView)) else disclosed True
-  SelectedRow holder key => case lockGroupKeyOf cs holder of
-    NoLockGroup => OneOut (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
-    InLockGroup g => if not (startsWith g key) then OneOut (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
-                     else if wholeInView cs rv holder then OneOk (Through (WithinView MkViolWithinView))
-                     else disclosed False
+  RowsOf holder => if wholeInView cs rv holder then OneOk (Through (WithinView MkViolWithinView)) else disclosed
   where
-    disclosed : Bool -> One rv.role it.constraint
-    disclosed may = case disclosureOf cp it.constraint of
-      Disclosed => if may then OneOk (Through (Disclosed MkDeclaredChannel))
-                          else OneOut (ConflictSelectUnsafe it.constraint SelectDisclosed)
+    disclosed : One rv.role it.constraint
+    disclosed = case disclosureOf cp it.constraint of
+      Disclosed => OneOk (Through (Disclosed MkDeclaredChannel))
       Hidden => OneOut (ExistenceChannel it.constraint it.relation)
 
 ||| Proves a write's error channel over the constraints its changes can violate, or names the first outside it.

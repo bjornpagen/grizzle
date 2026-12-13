@@ -265,8 +265,7 @@ export interface ComputedRow {
 const computedRow: ComputedRow = { field: (name) => freeLeaf({ kind: "field", attribute: name }) }
 
 /** A position: one past its group's greatest, stamped by the insert that adds the tuple. */
-export const position = (order: D.PositionOrder): BaseField<readonly ["prim", "natural"]> =>
-	written(natural, () => ({ kind: "position", order }), [])
+export const position: BaseField<readonly ["prim", "natural"]> = written(natural, () => ({ kind: "position" }), [])
 
 export const text = (value: string): Literal => literal(() => ({ kind: "text", text: value }), [])
 export const integer = (value: bigint): Literal =>

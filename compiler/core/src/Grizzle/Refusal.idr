@@ -103,12 +103,6 @@ data ViewGap : Type where
   MissingConditions : NonEmpty String -> ViewGap
   MissingAttributesAndConditions : NonEmpty String -> NonEmpty String -> ViewGap
 
-||| Why an `INSERT ... ON CONFLICT` read is unsafe under a policy.
-public export
-data ConflictSelectReason : Type where
-  SelectDisclosed : ConflictSelectReason
-  SelectOutsideLockGroup : ConflictSelectReason
-
 ||| Why a program of a role is refused by the access proofs.
 public export
 data AccessReason : Type where
@@ -125,7 +119,6 @@ data AccessReason : Type where
   ||| A constraint whose refusal discloses a row's existence the role may not read. The fixes: a key leading with a
   ||| claim-bound attribute, an explicit SHA-256 digest over a claim, or declaring the disclosure.
   ExistenceChannel : (constraint : DeclPath) -> (relation : QualName) -> AccessReason
-  ConflictSelectUnsafe : (constraint : DeclPath) -> (reason : ConflictSelectReason) -> AccessReason
   ||| An MCP endpoint whose apps may call only reads, with an app-callable tool whose program writes.
   AppToolWrites : (tool : DeclPath) -> AccessReason
   ||| A read policy on a derived relation reveals rows the role's base views do not determine, and the schema
@@ -244,11 +237,6 @@ data RefusalKind : Type where
   InclusionDependencyTypes : (from : QualName) -> (to : QualName) -> (attribute : String) -> RefusalKind
   ||| An inclusion dependency whose two sides name different numbers of attributes.
   InclusionDependencyArity : (from : Nat) -> (to : Nat) -> RefusalKind
-  ||| A write program whose check of the constraint would read these relations at no attribute of its changed rows:
-  ||| they need an index from the changed rows, or a stored relation.
-  ConstraintCheckScans : (constraint : QualName) -> (program : DeclPath) -> (relations : NonEmpty QualName) -> RefusalKind
-  ||| A constraint whose violation query has no incremental form in the program (a recursion that loses rows).
-  ConstraintCheckNotIncremental : (constraint : QualName) -> (program : DeclPath) -> RefusalKind
   ||| A mutable relation's key that does not lead with its lock group's key.
   KeyOutsideLockGroup : (relation : QualName) -> (lockGroup : String) -> RefusalKind
   -- GZ05xx: queries
@@ -365,8 +353,6 @@ refusalCodeNumber (InclusionDependencyUnindexed _ _) = MkBelow32 401 Refl
 refusalCodeNumber (InclusionDependencyTypes _ _ _) = MkBelow32 402 Refl
 refusalCodeNumber (KeyOutsideLockGroup _ _) = MkBelow32 403 Refl
 refusalCodeNumber (InclusionDependencyArity _ _) = MkBelow32 404 Refl
-refusalCodeNumber (ConstraintCheckScans _ _ _) = MkBelow32 405 Refl
-refusalCodeNumber (ConstraintCheckNotIncremental _ _) = MkBelow32 406 Refl
 refusalCodeNumber (NotStratified _) = MkBelow32 501 Refl
 refusalCodeNumber (NotExactlyOne _) = MkBelow32 502 Refl
 refusalCodeNumber (EmptyGroup _) = MkBelow32 503 Refl
@@ -379,7 +365,6 @@ refusalCodeNumber (AccessRefused _ _ (ImageOutside _ _ _)) = MkBelow32 704 Refl
 refusalCodeNumber (AccessRefused _ _ (AttributesOutside _ _ _)) = MkBelow32 705 Refl
 refusalCodeNumber (AccessRefused _ _ (CascadeOutside _ _ _)) = MkBelow32 706 Refl
 refusalCodeNumber (AccessRefused _ _ (ExistenceChannel _ _)) = MkBelow32 707 Refl
-refusalCodeNumber (AccessRefused _ _ (ConflictSelectUnsafe _ _)) = MkBelow32 708 Refl
 refusalCodeNumber (AccessRefused _ _ (AppToolWrites _)) = MkBelow32 709 Refl
 refusalCodeNumber (AccessRefused _ _ (UndeclaredRelease _)) = MkBelow32 710 Refl
 refusalCodeNumber (AccessRefused _ _ (UnguardedRelease _)) = MkBelow32 711 Refl

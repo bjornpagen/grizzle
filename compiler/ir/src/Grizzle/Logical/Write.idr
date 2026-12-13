@@ -39,18 +39,10 @@ rowPredRelations p = relationsRead (predBody p)
 -- Changes
 ------------------------------------------------------------------------------------------------------------------------
 
-||| What an insert does with a row whose key the relation already holds.
-public export
-data OnKeyConflict : Type where
-  ||| The call is refused (a key violation).
-  RefuseConflict : OnKeyConflict
-  ||| The stored row stands and is the one read back (a first-writer-wins key).
-  FirstWriterWins : OnKeyConflict
-
 ||| The four operations. `Put` inserts a row or replaces the stored row of its key.
 public export
 data ChangeOp : Type where
-  InsertOp : OnKeyConflict -> ChangeOp
+  InsertOp : ChangeOp
   PutOp : ChangeOp
   UpdateOp : ChangeOp
   DeleteOp : ChangeOp
@@ -150,7 +142,7 @@ data CountUse : Type where
 public export
 data WriteSite : Type where
   InsertSite : QualName -> WriteSite
-  InsertOrSelectSite : QualName -> (conflictKey : List String) -> WriteSite
+
   PutSite : QualName -> (conflictKey : List String) -> (setCols : List String) -> WriteSite
   UpdateSite : QualName -> (setCols : List String) -> CountUse -> WriteSite
   DeleteSite : QualName -> CountUse -> WriteSite
@@ -189,8 +181,7 @@ primaryPositions ref = case relRefKeys ref of
 export
 siteOf : Change -> WriteSite
 siteOf (MkChange op th tref _ _ _ asg) = case op of
-  InsertOp RefuseConflict => InsertSite (relRefName tref)
-  InsertOp FirstWriterWins => InsertOrSelectSite (relRefName tref) (keyNames th tref)
+  InsertOp => InsertSite (relRefName tref)
   PutOp => PutSite (relRefName tref) (keyNames th tref) (setNames (attributes th) asg (primaryPositions tref))
   UpdateOp => UpdateSite (relRefName tref) (setNames (attributes th) asg (primaryPositions tref)) CountUnused
   DeleteOp => DeleteSite (relRefName tref) CountUnused

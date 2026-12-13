@@ -74,10 +74,6 @@ data MaintenanceAction : Type where
   ||| Apply a stored relation's delta by its representation's kernel.
   Maintain : (rel : QualName) -> (at : JsonPath) -> MultiplicityRep -> Delta -> (seeks : List SeekNeed)
           -> MaintenanceAction
-  ||| Check a denial constraint on the delta of its violation query (the shape and its delta): the consolidated rows
-  ||| of positive weight are none. Only an incremental check whose every read is a seek is one; any other is refused.
-  CheckDenial : (constraint : DeclPath) -> (at : JsonPath) -> OpShape -> Delta -> (seeks : List SeekNeed)
-             -> MaintenanceAction
 
 ||| One statement of a stored relation's kernel, each taking its rows in key order (so two writers of one relation
 ||| never wait on each other both ways).
@@ -107,27 +103,10 @@ kernelOf Multiplicity = MkNonEmpty AddWeights [DropZeros, InsertNew]
 export
 actionAt : MaintenanceAction -> JsonPath
 actionAt (Maintain _ at _ _ _) = at
-actionAt (CheckDenial _ at _ _ _) = at
 
 public export
 MaintenancePlan : Type
 MaintenancePlan = List MaintenanceAction
-
-||| Why a checked constraint cannot be checked in a write program within the bound: a statement of its delta reads
-||| these relations at no column of the changed rows (a scan on the write path), or its violation query has no
-||| incremental form there. A compile refusal at the constraint's node, never a whole-query check.
-public export
-data CheckFault : Type where
-  CheckScans : (relations : NonEmpty QualName) -> CheckFault
-  CheckNotIncremental : NonEmpty Gap -> CheckFault
-
-public export
-record CheckRefusal where
-  constructor MkCheckRefusal
-  constraint : DeclPath
-  at : JsonPath
-  program : DeclPath
-  fault : CheckFault
 
 ||| The decisions without their proofs: `Analysis.Storage` gives each its proof, from the schema and the logical IR.
 public export
@@ -135,7 +114,6 @@ record Decisions where
   constructor MkDecisions
   decisions : List (QualName, Storage)
   maintenance : List (DeclPath, MaintenancePlan)
-  refusals : List CheckRefusal
 
 vanishesAt : NodeId -> List NodeRule -> Bool
 vanishesAt _ [] = False
@@ -321,43 +299,15 @@ decideAll derived input acc (d :: ds) = do
                         (map (withStored d.name storage) acc.programs)
   decideAll derived input acc' ds
 
-||| A program's maintenance actions: each stored relation it changes, dependencies first, then each denial constraint
-||| whose violation it may add, read through the decisions.
-maintenanceIn : List QualName -> StorageInput -> Progress -> ProgramInput
-             -> Either Ice (MaintenancePlan, List CheckRefusal)
-maintenanceIn derived input done p = do
-  checks <- traverse checkAction input.constraints
-  Right (concatMap maintainAction done.decided ++ concatMap fst checks, concatMap snd checks)
+||| A program's maintenance actions: each stored relation it changes, dependencies first.
+maintenanceIn : Progress -> ProgramInput -> MaintenancePlan
+maintenanceIn done p = concatMap maintainAction done.decided
   where
     maintainAction : (QualName, Storage) -> MaintenancePlan
     maintainAction (rel, Stored plan) =
       concatMap (\x => if x.program == p.path then [Maintain rel plan.at plan.rep x.delta x.seeks] else [])
                 plan.plan.perProgram
     maintainAction _ = []
-
-    -- The program as the decisions left it: with every stored relation's delta among its effects (each program is
-    -- carried through every decision, so it is always found).
-    effects : Effects
-    effects = (lookupOr p (findFirst (\q => q.path == p.path) done.programs)).effects
-
-    refuse : ConstraintInput -> CheckFault -> Either Ice (MaintenancePlan, List CheckRefusal)
-    refuse c fault = Right ([], [MkCheckRefusal c.path c.at p.path fault])
-
-    scanned : OpShape -> Unreached -> List QualName
-    scanned s u = map (.rel) (concatMap tableLeaves (nodeOf u.position s ++ inputOf u.position s))
-
-    checkAction : ConstraintInput -> Either Ice (MaintenancePlan, List CheckRefusal)
-    checkAction c = do
-      shape <- resolve derived done.resolved c.violation
-      case violationDelta effects shape of
-        ImpliedByPolarity => Right ([], [])
-        CheckDelta s d => case deltaSeeks NotStored s d of
-          Seeked seeks => Right ([CheckDenial c.path c.at s d seeks], [])
-          Scans us => case neFromList (concatMap (scanned s) (neToList us)) of
-            HasElements rels => refuse c (CheckScans rels)
-            EmptyList =>
-              Left (MkIce ("the delta check of " ++ c.path.declName.name ++ " scans a position that reads no relation"))
-        CheckWhole _ gaps => refuse c (CheckNotIncremental gaps)
 
 ||| The storage of every derived relation and every write program's maintenance, over the decision's reading of the
 ||| schema and the logical IR.
@@ -368,6 +318,4 @@ decideOn input = do
       names = map (.name) derived
   inOrder <- ordered derived
   done <- decideAll names input (MkProgress [] emptyMap input.programs) inOrder
-  perProgram <- traverse (\p => map (\m => (p.path, m)) (maintenanceIn names input done p)) input.programs
-  Right (MkDecisions done.decided (map (\x => (fst x, fst (snd x))) perProgram)
-                    (concatMap (\x => snd (snd x)) perProgram))
+  Right (MkDecisions done.decided (map (\p => (p.path, maintenanceIn done p)) input.programs))

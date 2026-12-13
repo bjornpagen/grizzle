@@ -219,7 +219,7 @@ const relation = rec({
 						caller: {},
 						transactionTime: {},
 						computed: { expr },
-						position: { order: sum({ unordered: {}, by: { attribute: str } }) }
+						position: {}
 					})
 				})
 			)
@@ -235,8 +235,6 @@ const constraint = rec({
 		key: { side },
 		inclusion: { from: side, to: side },
 		tuple: { relation: str, predicate: expr },
-		denial: { violations: relationExpr },
-		firstWriterWinsKey: { relation: str },
 		denseSequence: { relation: str, attribute: str },
 		sequence: { member: side, slots },
 		hierarchy: { member: side, slots, root: seq1(str) }

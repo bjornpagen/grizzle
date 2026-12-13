@@ -349,7 +349,7 @@ relationRefusals ds rs groups layer p r =
                        WritingCaller => []
                        WritingTransactionTime => []
                        WritingComputed _ => [refuseAt at (NotImplemented "a computed attribute")]
-                       WritingPosition _ => [refuseAt at (NotImplemented "a position attribute")])
+                       WritingPosition => [refuseAt at (NotImplemented "a position attribute")])
                    (indexed as)
       ++ (case mode of
             WriteInsertOnly => []
@@ -577,7 +577,6 @@ checkConstraint layers l p k =
                                      (if onKey then Immediate else AtCommit) RestrictChildren)
           rs => ConstraintRefused rs
       (x, y) => ConstraintRefused (sideRefusals x ++ sideRefusals y)
-    RuleDenial _ => ConstraintRefused [refuseAt rp (NotImplemented "denial constraint")]
     _ => ConstraintRefused [refuseAt rp (NotImplemented "a constraint other than a key or an inclusion dependency")]
   where
     refs : List RefinementDesc

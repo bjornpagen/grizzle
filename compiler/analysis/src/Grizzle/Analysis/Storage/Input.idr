@@ -1,5 +1,5 @@
 ||| What the storage decision reads: each derived relation's definition, keys, readers and benefits, each write
-||| program's effects, and the denial constraints left checked.
+||| program's effects.
 module Grizzle.Analysis.Storage.Input
 
 import Data.List
@@ -22,15 +22,13 @@ data Benefit : Type where
   ReaderSeeks : (reader : DeclPath) -> Benefit
   ||| A reader would recompute an aggregate or a join over rows its bound does not cap.
   ReaderRecomputes : (reader : DeclPath) -> Benefit
-  ||| A checked denial constraint's delta check reads it.
-  ConstraintReads : (constraint : DeclPath) -> Benefit
   ||| A live watch reads its delta from the replication stream.
   Watched : (watch : DeclPath) -> Benefit
 
 ||| Who reads a derived relation.
 public export
 data Readers : Type where
-  ||| A query, a write, a checked denial constraint's violation query or a live watch.
+  ||| A query, a write or a live watch.
   ReadSomewhere : Readers
   ||| Only the violation queries of constraints proved to hold (implied constraints): nothing runs that reads it.
   OnlyByImplied : Readers
@@ -74,21 +72,11 @@ record ProgramInput where
   path : DeclPath
   effects : Effects
 
-||| A denial constraint `Analysis.Entails` left `Checked` (a `Proved` one has no action): its violation query.
-public export
-record ConstraintInput where
-  constructor MkConstraintInput
-  path : DeclPath
-  ||| Its node in the description, where a refusal of its check is raised.
-  at : JsonPath
-  violation : OpShape
-
 public export
 record StorageInput where
   constructor MkStorageInput
   derived : List DerivedInput
   programs : List ProgramInput
-  constraints : List ConstraintInput
 
 ||| Each equal relation pointed at the end of its chain of equalities (A = B = C reads as A = C, B = C), so every
 ||| elided relation names a relation that is not elided for equality; a chain that returns to its start (A = B,

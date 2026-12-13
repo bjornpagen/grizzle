@@ -146,7 +146,6 @@ rConstraint c = MkConstraint c.name c.disclosure (rule c.rule)
     rule (RuleKey s) = RuleKey (rSide s)
     rule (RuleInclusion f t) = RuleInclusion (rSide f) (rSide t)
     rule (RuleTuple r p) = RuleTuple r (rExpr p)
-    rule (RuleDenial v) = RuleDenial (rRel v)
     rule (RuleSequence m s) = RuleSequence (rSide m) s
     rule (RuleHierarchy m s r) = RuleHierarchy (rSide m) s r
     rule r = r
@@ -528,7 +527,7 @@ slots = MkSlots (nm "O") (nm "n")
 constraints : List ConstraintDesc
 constraints =
   zipWith (\i, r => MkConstraint (nm ("c" ++ show i)) (if i == 0 then Disclosed else Hidden) r) [the Nat 0 .. 10]
-    [ RuleKey side, RuleInclusion side side, RuleTuple (nm "T") pred, RuleDenial body, RuleFirstWriterWinsKey (nm "T")
+    [ RuleKey side, RuleInclusion side side, RuleTuple (nm "T") pred
     , RuleDenseSequence (nm "T") (nm "n"), RuleSequence side slots, RuleHierarchy side slots (ne (nm "b") [nm "a"]) ]
 
 relations : List RelationDesc
@@ -538,8 +537,7 @@ relations =
         (ne (MkBaseAttribute (nm "a") text WritingCaller)
             [ MkBaseAttribute (nm "b") (TypeScalar ScalarTimestamp) WritingTransactionTime
             , MkBaseAttribute (nm "c") (TypeScalar ScalarInt4) (WritingComputed pred)
-            , MkBaseAttribute (nm "d") (TypeScalar ScalarInt4) (WritingPosition PositionUnordered)
-            , MkBaseAttribute (nm "e") (TypeScalar ScalarInt4) (WritingPosition (PositionBy (nm "a"))) ]))
+            , MkBaseAttribute (nm "d") (TypeScalar ScalarInt4) WritingPosition ]))
   , MkRelation (nm "I") (ne (nm "a") []) (DefinitionBase WriteInsertOnly (ne (MkBaseAttribute (nm "a") text WritingCaller) []))
   , MkRelation (nm "D") (ne (nm "a") []) (DefinitionDerived heading body) ]
 

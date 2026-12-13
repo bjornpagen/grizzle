@@ -1,4 +1,4 @@
-||| The delta calculus: how a derived relation, or a denial constraint's violation query, changes when a write
+||| The delta calculus: how a derived relation changes when a write
 ||| program changes the relations it reads (architecture section 2.13; DBSP, Budiu et al., VLDB 2023; the counting
 ||| algorithm, Gupta, Mumick and Subrahmanian, SIGMOD 1993).
 |||
@@ -21,11 +21,6 @@
 ||| - top-k per group recomputes its affected groups by an ordered seek;
 ||| - recursion (μ) is incremental by semi-naive evaluation where its input only gains rows; otherwise it is not
 |||   incremental and stays computed on read.
-|||
-||| A denial constraint's violation query is empty on the old state, so its new violations are exactly the rows of
-||| positive weight in its consolidated delta. Every term stays in the check, since a negative term can cancel a
-||| positive one (a key moving from A to B leaves A ⋈ B empty: −k from A's deletion, +k from B's insertion); a
-||| constraint whose every term can only remove rows needs no check in that program (`ImpliedByPolarity`).
 |||
 ||| The calculus reads one view of the logical IR, `OpShape` (`Delta.Shape`): the operators that decide linearity, the
 ||| positions a term substitutes, and the column equalities from which every delta statement's seeks are derived.
@@ -247,33 +242,4 @@ outcomeOf w = case w.gaps of
 export
 deltaOf : RootForm -> Effects -> OpShape -> DeltaOutcome
 deltaOf root effects shape = outcomeOf (walk effects [] root shape)
-
-------------------------------------------------------------------------------------------------------------------------
--- Denial constraints: the delta of the violation query
-------------------------------------------------------------------------------------------------------------------------
-
-||| A denial constraint's check in one program.
-public export
-data ViolationDelta : Type where
-  ||| No term can add a violation, and the old state has none: nothing to check (an implied constraint).
-  ImpliedByPolarity : ViolationDelta
-  ||| The violation query's shape and delta; the check is that the delta's consolidated rows of positive weight are
-  ||| none.
-  CheckDelta : OpShape -> Delta -> ViolationDelta
-  ||| No incremental form: the check reads the whole violation query.
-  CheckWhole : OpShape -> NonEmpty Gap -> ViolationDelta
-
-termMayInsert : List (NodeId, Polarity) -> DeltaTerm -> Bool
-termMayInsert ps t = mayInsert (signed t.sign (polarityAt ps t.at))
-
-||| A violation query's new violations: the rows of positive weight in its consolidated delta. Where no term can add a
-||| row the program cannot add a violation; otherwise every term is kept, the negative ones cancelling.
-export
-violationDelta : Effects -> OpShape -> ViolationDelta
-violationDelta effects shape =
-  let w = walk effects [] NotStored shape in
-  case outcomeOf w of
-    Unaffected => ImpliedByPolarity
-    NotIncremental gs => CheckWhole shape gs
-    Incremental d => if any (termMayInsert w.positions) (neToList d.root) then CheckDelta shape d else ImpliedByPolarity
 

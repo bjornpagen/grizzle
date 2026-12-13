@@ -139,8 +139,6 @@ accessText (CascadeOutside p c conds) = "cascades from " ++ qual p ++ " into row
 accessText (ExistenceChannel con r) =
   "would learn whether hidden rows of " ++ qual r ++ " exist when " ++ decl con
     ++ " refuses it; key the relation by a claim-bound attribute, by an explicit SHA-256 digest over a claim, or declare the disclosure"
-accessText (ConflictSelectUnsafe con SelectDisclosed) = "reads the conflicting row of " ++ decl con ++ ", which the role may not see; declare the disclosure, or key by a claim-bound attribute"
-accessText (ConflictSelectUnsafe con SelectOutsideLockGroup) = "reads the conflicting row of " ++ decl con ++ " outside its lock group; put the relations in one lock group"
 accessText (AppToolWrites tool) =
   "writes, and " ++ decl tool ++ " lets its apps call it, but its apps may call only reads; declare apps `readsAndWrites`, or drop the tool from the apps"
 accessText (UndeclaredRelease r) = "reads " ++ qual r ++ ", whose rows the role's views of its inputs do not determine; declare the release"
@@ -229,11 +227,6 @@ formatRefusalKind (InclusionDependencyUnindexed from to) =
   "the inclusion dependency from " ++ qual from ++ " to " ++ qual to ++ " names attributes no key of " ++ qual to ++ " covers; declare that key"
 formatRefusalKind (InclusionDependencyTypes from to a) =
   "the inclusion dependency from " ++ qual from ++ " to " ++ qual to ++ " pairs " ++ quoted a ++ " with an attribute of another type; give both one type"
-formatRefusalKind (ConstraintCheckScans c program rels) =
-  decl program ++ " would check " ++ qual c ++ " by reading " ++ joinWith ", " (map qual (neToList rels))
-    ++ " at no attribute of its changed rows; give them an index from the changed rows, or store the relation the check reads"
-formatRefusalKind (ConstraintCheckNotIncremental c program) =
-  decl program ++ " cannot check " ++ qual c ++ " incrementally: its violation query has no delta in this program; restate the constraint"
 formatRefusalKind (KeyOutsideLockGroup r g) =
   "the key of " ++ qual r ++ " does not lead with the key of its lock group " ++ quoted g ++ "; lead the key with the lock group's key"
 formatRefusalKind (NotStratified cyc) =

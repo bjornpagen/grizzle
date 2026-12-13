@@ -339,11 +339,7 @@ writing : WritingDesc -> Json
 writing WritingCaller = arm "caller" []
 writing WritingTransactionTime = arm "transactionTime" []
 writing (WritingComputed e) = arm "computed" [("expr", expr e)]
-writing (WritingPosition o) = arm "position" [("order", order o)]
-  where
-    order : PositionOrderDesc -> Json
-    order PositionUnordered = arm "unordered" []
-    order (PositionBy a) = arm "by" [("attribute", name a)]
+writing WritingPosition = arm "position" []
 
 baseAttribute : BaseAttributeDesc -> Json
 baseAttribute a = obj [("name", name a.name), ("type", type a.type), ("writing", writing a.writing)]
@@ -374,8 +370,6 @@ constraintRule : ConstraintRuleDesc -> Json
 constraintRule (RuleKey s) = arm "key" [("side", side s)]
 constraintRule (RuleInclusion f t) = arm "inclusion" [("from", side f), ("to", side t)]
 constraintRule (RuleTuple r p) = arm "tuple" [("relation", name r), ("predicate", expr p)]
-constraintRule (RuleDenial v) = arm "denial" [("violations", relationExpr v)]
-constraintRule (RuleFirstWriterWinsKey r) = arm "firstWriterWinsKey" [("relation", name r)]
 constraintRule (RuleDenseSequence r a) = arm "denseSequence" [("relation", name r), ("attribute", name a)]
 constraintRule (RuleSequence m s) = arm "sequence" [("member", side m), ("slots", slots s)]
 constraintRule (RuleHierarchy m s r) = arm "hierarchy" [("member", side m), ("slots", slots s), ("root", namesSeqNE r)]

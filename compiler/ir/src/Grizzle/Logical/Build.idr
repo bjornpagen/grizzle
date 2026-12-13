@@ -111,7 +111,6 @@ record Catalog where
   ||| Every declared function with the layer that declares it.
   catFunctions : TotalMap String (String, FnDesc)
   catClaims : TotalMap String (List AttributeDesc)
-  catFirstWriterWins : List String
   catInclusions : List (String, String)
 
 typeEntry : Catalog -> String -> Outcome TypeEntry
@@ -128,8 +127,8 @@ mutual
     Done (TyNumeric (NumericFixed (fromInteger (safeInteger p)) (fromInteger (safeInteger sc))))
   scalarOf _ (TypeText _ _) = Done TyText
   scalarOf cat (TypeRange e) = mapOutcome TyRange (scalarOf cat e)
-  scalarOf _ (TypeVector d) = Done (TyVector (fromInteger (safeInteger d)))
   scalarOf _ (TypeSearch c) = Done (TySearch c)
+  scalarOf _ (TypeVector d) = Done (TyVector (fromInteger (safeInteger d)))
   scalarOf cat (TypeRefinement n) = andThen (typeEntry cat (nameText n)) (\te => case te of
     RefinementEntry l => Done (TyRefinement (MkQualName l (nameText n)))
     _ => ice (nameText n ++ " is not a refinement type"))
@@ -170,7 +169,7 @@ writingMode : WritingDesc -> FieldMode
 writingMode WritingCaller = Caller
 writingMode WritingTransactionTime = TransactionTimestamp
 writingMode (WritingComputed _) = Computed
-writingMode (WritingPosition _) = Position
+writingMode WritingPosition = Position
 
 -- A heading from attribute descriptions, in the order of their names' bytes.
 headingOf : Catalog -> QualName -> List AttributeDesc -> Outcome Heading
@@ -288,14 +287,10 @@ catalogOf (MkSemanticDesc _ (MkNonEmpty s0 ss)) =
         emptyMap
         (mapFromList (concatMap (\(_, sd) => map (\f => (nameText f.name, (nameText sd.name, f))) sd.functions) layers))
         (mapFromList (concatMap (\(_, sd) => map (\c => (nameText c.name, neToList c.attributes)) sd.claims) layers))
-        (concatMap fww allConstraints)
         (concatMap incl allConstraints)
   in mapOutcome (\rs => { catRelations := mapFromList rs } cat0)
        (outcomeList (relEntry cat0 keys) (concatMap relsOf layers))
   where
-    fww : ConstraintDesc -> List String
-    fww (MkConstraint _ _ (RuleFirstWriterWinsKey r)) = [nameText r]
-    fww _ = []
     incl : ConstraintDesc -> List (String, String)
     incl (MkConstraint _ _ (RuleInclusion (MkSide f _ _) (MkSide t _ _))) = [(nameText f, nameText t)]
     incl _ = []
@@ -1272,7 +1267,7 @@ buildQuery cat p at (MkQuery n card params body) = andThen (paramEnv cat (layerO
 
 export
 changeOpOf : Catalog -> String -> Desc.Ast.ChangeOp -> Logical.Write.ChangeOp
-changeOpOf cat rel ChangeInsert = InsertOp (if elem rel (catFirstWriterWins cat) then FirstWriterWins else RefuseConflict)
+changeOpOf cat rel ChangeInsert = InsertOp
 changeOpOf _ _ ChangePut = PutOp
 changeOpOf _ _ ChangeUpdate = UpdateOp
 changeOpOf _ _ ChangeDelete = DeleteOp
@@ -1291,7 +1286,7 @@ assignmentOf op modes input (f :: fs) = andThen (assignmentOf op modes input fs)
       Missing => ice ("attribute " ++ attributeName f ++ " has no writing mode")
       Found md => case (callerWrites md, op) of
         (False, _) => Done (AssignFilled rest)
-        (True, InsertOp _) => ice ("an insert gives no " ++ attributeName f)
+        (True, InsertOp) => ice ("an insert gives no " ++ attributeName f)
         (True, PutOp) => ice ("a put gives no " ++ attributeName f)
         (True, _) => Done (AssignKept rest))
 
@@ -1329,7 +1324,7 @@ orderChanges incl cs =
     relOf c = qualText (relRefName (target c))
     isWrite : Change -> Bool
     isWrite c = case op c of
-      InsertOp _ => True
+      InsertOp => True
       PutOp => True
       _ => False
     isUpdate : Change -> Bool
@@ -1761,8 +1756,7 @@ assignmentKey (AssignFilled rest) = "d" :: assignmentKey rest
 assignmentKey (AssignKept rest) = "k" :: assignmentKey rest
 
 opKey : Logical.Write.ChangeOp -> String
-opKey (InsertOp RefuseConflict) = "i"
-opKey (InsertOp FirstWriterWins) = "f"
+opKey InsertOp = "i"
 opKey PutOp = "p"
 opKey UpdateOp = "u"
 opKey DeleteOp = "d"

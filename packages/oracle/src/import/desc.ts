@@ -101,12 +101,11 @@ const writingOf = (g: Gather, leaves: Leaves, writing: Json): Writing => {
 			return { kind: "transactionTime" }
 		case "generated":
 			return { kind: "computed", expr: exprOf(g, leaves, at(writing, "expr")) }
-		case "place": {
-			const order = at(writing, "order")
-			return kindOf(order) === "unordered"
-				? { kind: "position", order: { kind: "unordered" } }
-				: { kind: "position", order: { kind: "by", attribute: textAt(order, "field") } }
-		}
+		case "place":
+			if (kindOf(at(writing, "order")) !== "unordered") {
+				gap(g, "a position ordered by an attribute")
+			}
+			return { kind: "position" }
 		default:
 			gap(g, `an attribute written ${kindOf(writing)}`)
 			return { kind: "caller" }

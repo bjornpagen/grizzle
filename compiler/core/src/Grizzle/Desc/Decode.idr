@@ -518,17 +518,8 @@ writing f h j = do
     "caller" => Got WritingCaller
     "transactionTime" => Got WritingTransactionTime
     "computed" => WritingComputed <$> field ms h "expr" (expr f)
-    "position" => WritingPosition <$> field ms h "order" order
+    "position" => Got WritingPosition
     _ => unknownKind h k
-  where
-    order : Here -> Json -> Reading PositionOrderDesc
-    order h' j' = do
-      ms' <- object h' j'
-      k <- kindOf h' ms'
-      case k of
-        "unordered" => Got PositionUnordered
-        "by" => PositionBy <$> field ms' h' "attribute" name
-        _ => unknownKind h' k
 
 relation : Nat -> Here -> Json -> Reading RelationDesc
 relation f h j = do
@@ -591,8 +582,6 @@ constraint f h j = do
         "key" => RuleKey <$> field ms' h' "side" (side f)
         "inclusion" => [| RuleInclusion (field ms' h' "from" (side f)) (field ms' h' "to" (side f)) |]
         "tuple" => [| RuleTuple (field ms' h' "relation" name) (field ms' h' "predicate" (expr f)) |]
-        "denial" => RuleDenial <$> field ms' h' "violations" (relationExpr f)
-        "firstWriterWinsKey" => RuleFirstWriterWinsKey <$> field ms' h' "relation" name
         "denseSequence" => [| RuleDenseSequence (field ms' h' "relation" name) (field ms' h' "attribute" name) |]
         "sequence" => [| RuleSequence (field ms' h' "member" (side f)) (field ms' h' "slots" slots) |]
         "hierarchy" =>

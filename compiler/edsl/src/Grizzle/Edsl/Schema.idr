@@ -160,9 +160,7 @@ data AttrSpec : (0 h : Heading) -> Attribute -> Type where
   ||| Computed from the tuple's own attributes.
   ComputedAs : FieldType t -> Expr (InTuple h) t -> AttrSpec h (MkAttribute nm t)
   ||| A position: one past its group's greatest, stamped by the insert that adds the tuple.
-  PositionUnordered : AttrSpec h (MkAttribute nm TyNatural)
-  ||| A position ordered by an attribute.
-  PositionBy : ColToken h by ty -> AttrSpec h (MkAttribute nm TyNatural)
+  Position : AttrSpec h (MkAttribute nm TyNatural)
 
 ||| The specs of a heading's attributes, one per attribute, in the heading's order.
 public export
@@ -181,15 +179,13 @@ writingDesc : AttrSpec h a -> Outcome WritingDesc
 writingDesc (Given _) = Done WritingCaller
 writingDesc TransactionTime = Done WritingTransactionTime
 writingDesc (ComputedAs _ e) = mapOutcome WritingComputed (exprDesc e)
-writingDesc PositionUnordered = Done (WritingPosition PositionUnordered)
-writingDesc (PositionBy tok) = Done (WritingPosition (PositionBy (tokenName tok)))
+writingDesc Position = Done WritingPosition
 
 specType : DeclPath -> AttrSpec h a -> Outcome TypeDesc
 specType at (Given ft) = typeDesc at ft
 specType _ TransactionTime = Done (TypeScalar ScalarTimestamp)
 specType at (ComputedAs ft _) = typeDesc at ft
-specType _ PositionUnordered = Done (TypeScalar ScalarNatural)
-specType _ (PositionBy _) = Done (TypeScalar ScalarNatural)
+specType _ Position = Done (TypeScalar ScalarNatural)
 
 baseAttribute : DeclPath -> (a : Attribute) -> AttrSpec h a -> Outcome BaseAttributeDesc
 baseAttribute at a sp = lift3 MkBaseAttribute (nameOf at "an attribute" (attributeName a)) (specType at sp) (writingDesc sp)

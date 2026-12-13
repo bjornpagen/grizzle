@@ -1,7 +1,5 @@
-||| The queries a write function runs for its maintenance and its checks, as closed relational terms the lowering
-||| plans like any read: a stored relation's delta (`instantiate`), and a checked denial constraint's consolidated
-||| violations (`consolidatedViolation`): every telescoped term of its delta, weights summed per row, the rows of
-||| positive weight. A delta leaf reads the write's captured changes, `dp_<n>` (weight +1) and `dm_<n>` (weight -1), by
+||| The queries a write function runs for its maintenance, as closed relational terms the lowering plans like any
+||| read: a stored relation's delta (`instantiate`). A delta leaf reads the write's captured changes, `dp_<n>` (weight +1) and `dm_<n>` (weight -1), by
 ||| the write function's numbering of the relations it writes (`DeltaNumbering`).
 |||
 ||| First run (research/NEXT/E2E-SLICE.md): storage decides no stored relation and Check.Schema refuses every
@@ -38,10 +36,3 @@ export
 instantiate : DeltaNumbering -> QualName -> MultiplicityRep -> OpShape -> Delta -> Either Ice ClosedQuery
 instantiate _ rel _ _ _ =
   Left (MkIce ("maintenance of " ++ rel.name ++ " reached the lowering, but the first run's storage stores nothing"))
-
-||| A checked denial constraint's violations in one write: its delta's terms, consolidated, the rows of positive weight.
-export
-consolidatedViolation : DeltaNumbering -> DeclPath -> OpShape -> Delta -> Either Ice ClosedQuery
-consolidatedViolation _ constraint _ _ =
-  Left (MkIce ("the delta check of " ++ constraint.declName.name
-               ++ " reached the lowering, but the first run refuses every constraint checked on the delta"))
