@@ -9,7 +9,10 @@
  *   check in order; over the documents before a refused one, the same after the stages' rows of it and after are
  *   dropped;
  * - **the prefix** after a check refused a document is the rollback to that savepoint, the stages' rows of it and after
- *   dropped, then exactly the writing's writes, and no check, since every document before it passed its checks;
+ *   dropped, then exactly the writing's writes, and no check, since every document before it passed its checks, then
+ *   the refused document's attribution;
+ * - **the attribution** of a refused document is the flush of the deferred events the writes before it queued, then its
+ *   own per-call call;
  * - **the close** is COMMIT.
  */
 import { assert } from "@bjornpagen/testing/assert"
@@ -19,6 +22,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
 	type ApplyStep,
+	attribution,
 	closing,
 	opening,
 	type Parts,
@@ -69,12 +73,15 @@ const nameOf = (step: ApplyStep<string, string, string, string, string>): string
 			return `refill ${step.refill}`
 		case "truncate":
 			return `truncate ${step.from}`
+		case "call":
+			return `call ${step.document}`
 		case "begin":
 		case "borrow":
 		case "mark":
 		case "cut":
 		case "savepoint":
 		case "rollback":
+		case "flush":
 		case "commit":
 			return step.kind
 	}
@@ -141,10 +148,16 @@ export const anApplySendsItsPassesInTheOneOrderTheDesignProves = property.exhaus
 				...writes,
 				...checks
 			])
+			const attributed = ["flush", `call ${box.refused}`]
+			assert.deepEqual(
+				names(attribution<string, string, string, string, string>(refused)),
+				attributed
+			)
 			assert.deepEqual(names(prefix(parts, refused)), [
 				"rollback",
 				`truncate ${box.refused}`,
-				...writes
+				...writes,
+				...attributed
 			])
 			assert.deepEqual(names(closing()), ["commit"])
 		}),
@@ -157,11 +170,16 @@ export const anApplySendsItsPassesInTheOneOrderTheDesignProves = property.exhaus
 	kills: [
 		{
 			file: "packages/engine/src/load/apply.ts",
-			original:
-				'\t{ kind: "rollback" },\n\t{ kind: "truncate", from: refused },\n\t...writes(load)\n]',
+			original: "\t...writes(load),\n\t...attribution<St, Gd, Sr, Rf, Ck>(refused)\n]",
 			replacement:
-				'\t{ kind: "rollback" },\n\t{ kind: "truncate", from: refused },\n\t...writes(load),\n\t...load.checks.map((check): ApplyStep<St, Gd, Sr, Rf, Ck> => ({ kind: "check", check }))\n]',
+				'\t...writes(load),\n\t...load.checks.map((check): ApplyStep<St, Gd, Sr, Rf, Ck> => ({ kind: "check", check })),\n\t...attribution<St, Gd, Sr, Rf, Ck>(refused)\n]',
 			why: "A prefix pass that runs the checks again, though every document before the refused one passed them against its prefix."
+		},
+		{
+			file: "packages/engine/src/load/apply.ts",
+			original: '\t{ kind: "flush" },\n\t{ kind: "call", document: refused }\n]',
+			replacement: '\t{ kind: "call", document: refused }\n]',
+			why: "A refused document's call run before the deferred events of the documents before it fire, so its COMMIT-time refusal is met among theirs, out of its own queue order."
 		}
 	]
 })

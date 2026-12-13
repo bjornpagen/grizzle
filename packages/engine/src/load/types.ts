@@ -147,6 +147,20 @@ export interface LoadInsert {
 }
 
 /**
+ * The other inserts of the statement an admitted insert is of (load/checks.ts loadAdmits `statement`), by their installed tables
+ * (nameKey): one stated `before` it in the WITH that states it, its CTE (`cte`) and, by each installed column of its
+ * table, the name its RETURNING gives that column's value (`returns`); or one it cannot read (`unread`), stated after it
+ * or at another WITH of the statement. A data-modifying CTE's rows are seen by no other part of its statement but through its RETURNING, while the
+ * per-call statement's immediate references fire at the statement's end, past every insert of it, so an admit that read
+ * the stored table alone would refuse a row whose target the same statement inserts.
+ */
+export type StatementInserts = ReadonlyMap<
+	string,
+	| { readonly kind: "before"; readonly cte: string; readonly returns: ReadonlyMap<string, string> }
+	| { readonly kind: "unread" }
+>
+
+/**
  * One statement of a stratum: a per-call program's statement over the stages in the load's form (load/stage.ts): each
  * staged read its input's normal form, the first document winning an exact repeat; every refusal guard folded to false;
  * each insert ON CONFLICT DO NOTHING, RETURNING the relation's key as inserted into its twin, credited to the least

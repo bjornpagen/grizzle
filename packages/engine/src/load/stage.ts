@@ -42,6 +42,7 @@ import {
 	type LoadStatement,
 	refusalColumns,
 	type SetCheck,
+	type StatementInserts,
 	type Twin
 } from "#compiler/load/types.ts"
 import {
@@ -54,6 +55,7 @@ import {
 	type FromItem,
 	type FromSource,
 	type Insert,
+	nameKey,
 	type ObjectName,
 	type OperandSelect,
 	type Select,
@@ -118,7 +120,8 @@ export interface LoadKeyColumn {
  * inside the apply (an immediate reference's target, a sealed unit another transaction founded), a row that fails one
  * not inserted, so the load's checks refuse its document. Each call builds its conditions afresh, given the twin of
  * every relation the load inserts into, by its name (`twins`), so a condition tells the apply's own rows from another
- * transaction's.
+ * transaction's, and the other inserts of its statement (`statement`, StatementInserts), whose rows a reference's
+ * target is read among as the per-call statement's end sees them.
  */
 export interface LoadRelation {
 	readonly relation: string
@@ -126,7 +129,8 @@ export interface LoadRelation {
 	readonly key: NonEmptyReadonlyArray<LoadKeyColumn>
 	readonly admits: (
 		column: (name: string) => Expr,
-		twins: ReadonlyMap<string, Twin>
+		twins: ReadonlyMap<string, Twin>,
+		statement: StatementInserts
 	) => ReadonlyArray<Expr>
 	/** The names of the fields it states, which a stage column of its input is one of, or else a law's drawn column. */
 	readonly fields: ReadonlySet<string>
@@ -597,6 +601,7 @@ const admitted = (
 	insert: Insert,
 	r: LoadRelation,
 	twins: ReadonlyMap<string, Twin>,
+	statement: StatementInserts,
 	lineage: RowLineage,
 	at: string
 ): Insert => {
@@ -619,7 +624,7 @@ const admitted = (
 				`column ${name} the insert into ${r.relation} writes`
 			)
 		)
-	const admits = r.admits(column, twins)
+	const admits = r.admits(column, twins, statement)
 	const read: FromSource = { kind: "derived", query, alias, lateral: false }
 	const rows = (q: Select): Insert => ({
 		...insert,
@@ -1446,8 +1451,59 @@ export const loadStatement = (
 			})
 		})
 	}
+	/** Each table the statement inserts into, by nameKey, with how many of its CTEs insert into it. */
+	const insertedTables = new Map<string, number>()
+	for (const body of statedCtes(statement).values()) {
+		if (body.kind === "insert") {
+			const key = nameKey(body.table)
+			insertedTables.set(key, (insertedTables.get(key) ?? 0) + 1)
+		}
+	}
+	/** The name the load's insert returns an installed column of its row under: its key's, or another's it writes. */
+	const returnedKey = (column: string): string => `__load_key_${column}`
+	const returnedColumn = (column: string): string => `__load_col_${column}`
+	/**
+	 * The other inserts of the statement the CTE at `at` of `ctes` (a WITH's) reads (StatementInserts): each insert CTE
+	 * of a relation the load inserts into stated before it there, through its RETURNING (`returnedKey`,
+	 * `returnedColumn`); every other table the statement inserts into, its own and one stated after it or at another
+	 * WITH among them, unread.
+	 */
+	const statementAt = (ctes: ReadonlyArray<Cte>, at: number): StatementInserts => {
+		const before = new Map<
+			string,
+			{ readonly cte: string; readonly returns: ReadonlyMap<string, string> }
+		>()
+		const seen = new Map<string, number>()
+		for (const c of ctes.slice(0, at)) {
+			const body = c.query
+			const r = body.kind === "insert" ? relations.get(printObjectName(body.table)) : undefined
+			if (body.kind !== "insert" || r === undefined) {
+				continue
+			}
+			const key = nameKey(body.table)
+			seen.set(key, (seen.get(key) ?? 0) + 1)
+			before.set(key, {
+				cte: c.name,
+				returns: new Map([
+					...body.columns.map((column) => [column, returnedColumn(column)] as const),
+					...r.key.map((k) => [k.column, returnedKey(k.column)] as const)
+				])
+			})
+		}
+		return new Map(
+			[...insertedTables].map(([key, count]) => {
+				const read = before.get(key)
+				return [
+					key,
+					read !== undefined && seen.get(key) === count
+						? { kind: "before" as const, ...read }
+						: { kind: "unread" as const }
+				] as const
+			})
+		)
+	}
 	/** The twin fill of each insert CTE, appended to the WITH that states it. */
-	const fills = (c: Cte): ReadonlyArray<Cte> => {
+	const fills = (c: Cte, others: StatementInserts): ReadonlyArray<Cte> => {
 		const body = c.query
 		const site = sites.get(c.name)
 		if (site !== undefined) {
@@ -1464,9 +1520,9 @@ export const loadStatement = (
 		const keyLineage = lineageOf(lineage, body, r)
 		inserts.push({ relation: r.relation, added: twin, lineage: keyLineage })
 		const tableAlias = body.alias.kind === "table" ? body.table.name : body.alias.name
-		const keyNames = mapNonEmpty(r.key, (k) => `__load_key_${k.column}`)
+		const keyNames = mapNonEmpty(r.key, (k) => returnedKey(k.column))
 		const inserted: Insert = {
-			...admitted(body, r, twins, keyLineage, c.name),
+			...admitted(body, r, twins, others, keyLineage, c.name),
 			onConflict: {
 				kind: "columns",
 				columns: mapNonEmpty(r.key, (k) => k.column),
@@ -1476,7 +1532,10 @@ export const loadStatement = (
 				...body.returning,
 				...r.key.map((k, i) =>
 					targetAs(col(tableAlias, k.column), defined(keyNames[i], "a key's name"))
-				)
+				),
+				...body.columns
+					.filter((column) => !r.key.some((k) => k.column === column))
+					.map((column) => targetAs(col(tableAlias, column), returnedColumn(column)))
 			]
 		}
 		/** The keys the insert returned, joined to the stage its key traces to, each key's least document. */
@@ -1533,7 +1592,7 @@ export const loadStatement = (
 					)
 				: source,
 		with: (w) => {
-			const ctes = w.ctes.flatMap(fills)
+			const ctes = w.ctes.flatMap((c, at) => fills(c, statementAt(w.ctes, at)))
 			return isNonEmpty(ctes) ? { ...w, ctes } : w
 		}
 	}).dml(statement)
