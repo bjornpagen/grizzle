@@ -39,14 +39,7 @@ import {
 import { definedAt, type QueryColumns, queryColumns } from "#compiler/analysis/theory/columns.ts"
 import type { StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import {
-	type ExprDesc,
-	exprChildren,
-	type InferredQuery,
-	type QueryStageDesc,
-	type RuleDesc,
-	type SourceDesc
-} from "#compiler/ir/desc.ts"
+import type { InferredQuery } from "#compiler/ir/desc.ts"
 import type { TheoryTable } from "#compiler/ir/law.ts"
 import { sessionTypeRef } from "#compiler/ir/physical.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
@@ -187,187 +180,6 @@ export const setRefills = (b: DeriveSource, input: DeriveInput): ReadonlyArray<S
 	})
 }
 
-/**
- * How a load credits the rows of a stored relation's refill (`creditOf`): each to its unit's least document (`unit`,
- * `touchedUnits`), where its definition proves a row stands from that document on; or by the one document of its apply
- * that touches it (`perDocument`), where it does not, the read `read` the proof stops at and why (`negated`, a reference
- * read under NOT; `uncontained`, a reference read no containment from a holder of its unit matched in the same rule
- * reaches, whether the key is reached through a stored relation, an imported query or a reader, or by a containment
- * over a selection of its source). A perDocument relation's touching documents, those writing a holder of its unit or
- * a relation it reads by reference, are cut one to an apply (load/compile.ts cutArmsOf, CutKeyRead `relation`), so its
- * refill reads what one served call of its one touching document reads: a later document founding a reference it reads
- * is the next apply's.
- */
-export type Credit =
-	| { readonly kind: "unit" }
-	| { readonly kind: "perDocument"; readonly why: "negated" | "uncontained"; readonly read: string }
-
-/**
- * The stored relations of `b` a load credits per document (Credit `perDocument`), each with the relations whose writes
- * touch it: the holders of its unit and the relations it reads by reference.
- */
-export const perDocumentRelations = (
-	b: DeriveSource
-): ReadonlyArray<{ readonly relation: string; readonly touching: ReadonlySet<string> }> =>
-	b.model.theory.upkeeps.flatMap((u) =>
-		creditOf(b, u).kind === "perDocument"
-			? [
-					{
-						relation: u.relation,
-						touching: new Set([
-							...u.stored.unit.holders.map((h) => h.relation),
-							...u.stored.references
-						])
-					}
-				]
-			: []
-	)
-
-/**
- * How a load credits `u`'s rows (Credit), proved of its definition. A row's derivation reads its unit's
- * holders, every one written by one document of an apply (the packer's cut, BULK-F), and the relations it reads by
- * reference (ir/unit.ts StoredUnit `references`), each under a sealed unit another document of the apply may found. Its
- * credit is its unit's where every such read is positive and stands on a containment from a holder of its unit matched
- * in the same rule into a relation of the reference's sealed unit, over every row of the holder, at the variables the
- * read binds the unit's key at (analysis/theory/theory.ts TheoryEvidence `containments`; schema/own.ts Owned `unitOf`):
- * a sealed unit's every relation is founded by one write, so then a reference the row reads is founded no later than
- * the row's unit's document, or that document's own holder row breaks the containment, at its statement where the
- * containment is immediate or at its COMMIT where it is deferred, and the document is refused per call, as the load's
- * checks refuse it. A negated reference read, or one no such containment reaches, may let the row stand from a later
- * document than its unit's: the first such read makes the credit `perDocument`.
- */
-const creditOf = (b: DeriveSource, u: StoredUpkeep): Credit => {
-	const references = new Set(u.stored.references)
-	if (references.size === 0) {
-		return { kind: "unit" }
-	}
-	const holders = new Set(u.stored.unit.holders.map((h) => h.relation))
-	const owned = Object.values(b.checked.owned.relations).find((r) => r.name === u.relation)
-	if (owned?.desc.kind !== "derived") {
-		return defect(`the definition of stored relation ${u.relation}`)
-	}
-	const definition = owned.desc.query
-	const containments = b.model.theory.evidence.containments.filter(
-		(c) => c.from.selection.length === 0
-	)
-	/** The variable a read binds `field` to, where it binds it to one. */
-	const varOf = (bindings: { readonly [field: string]: ExprDesc }, field: string): unknown => {
-		const e = bindings[field]
-		return e?.kind === "var" ? e.var : undefined
-	}
-	/** The reads the credit's proof stops at, in the order the walk meets them. */
-	const misses: Array<Extract<Credit, { readonly kind: "perDocument" }>> = []
-	/** Each relational filter of `e`, a negation's or an existence's, at any depth. */
-	const filtersOf = (
-		e: ExprDesc
-	): ReadonlyArray<Extract<ExprDesc, { readonly kind: "absent" | "exists" }>> =>
-		e.kind === "absent" || e.kind === "exists"
-			? [e]
-			: exprChildren(e).flatMap((c) => filtersOf(c.term))
-	const checkRule = (rule: RuleDesc): void => {
-		const filters = rule.where.flatMap(filtersOf)
-		const reads = [
-			...rule.matches.map((m) => ({ source: m.source, bindings: m.bindings })),
-			...filters.flatMap((f) =>
-				f.kind === "exists" ? [{ source: f.source, bindings: f.bindings }] : []
-			)
-		]
-		for (const f of filters) {
-			if (f.kind === "absent" && f.source.kind === "relation" && references.has(f.source.name)) {
-				misses.push({ kind: "perDocument", why: "negated", read: f.source.name })
-			}
-		}
-		for (const read of reads) {
-			const source = read.source
-			if (source.kind !== "relation" || !references.has(source.name)) {
-				continue
-			}
-			const read_ = read
-			const member = b.checked.owned.unitOf.get(source.name)
-			/** A holder matched in the rule whose containment into a relation of the reference's sealed unit pairs
-			 * every field of the unit's key with the variable the read binds that key's field at. */
-			const stands =
-				member !== undefined &&
-				rule.matches.some(
-					(h) =>
-						h.source.kind === "relation" &&
-						holders.has(h.source.name) &&
-						containments.some((c) => {
-							const into = b.checked.owned.unitOf.get(c.to.relation)
-							if (
-								h.source.kind !== "relation" ||
-								c.from.relation !== h.source.name ||
-								into?.unit !== member.unit
-							) {
-								return false
-							}
-							return member.fields.every((field, j) => {
-								const at = c.to.fields.indexOf(
-									defined(into.fields[j], "a unit key field of the containment's target")
-								)
-								const from = c.from.fields[at]
-								const bound = varOf(read_.bindings, field)
-								return (
-									at >= 0 &&
-									from !== undefined &&
-									bound !== undefined &&
-									varOf(h.bindings, from) === bound
-								)
-							})
-						})
-				)
-			if (!stands) {
-				misses.push({ kind: "perDocument", why: "uncontained", read: source.name })
-			}
-		}
-		for (const m of rule.matches) {
-			sourceQuery(m.source)
-		}
-		for (const f of filters) {
-			sourceQuery(f.source)
-		}
-		for (const interior of rule.interiors) {
-			interior.arms.forEach(checkRule)
-		}
-		for (const a of rule.attach) {
-			checkStage(a.child.stage)
-		}
-	}
-	const sourceQuery = (source: SourceDesc): void => {
-		if (source.kind === "query" || source.kind === "step") {
-			checkStage(source.query.stage)
-		}
-	}
-	const checkStage = (stage: QueryStageDesc): void => {
-		switch (stage.kind) {
-			case "rules":
-				stage.arms.forEach(checkRule)
-				return
-			case "recursive":
-				stage.recursive.base.forEach(checkRule)
-				stage.recursive.rec.forEach(checkRule)
-				return
-			case "union":
-				checkStage(stage.input)
-				stage.arms.forEach(checkRule)
-				return
-			case "attach":
-				checkStage(stage.input)
-				checkStage(stage.attach.child.stage)
-				return
-			case "named":
-			case "order":
-			case "take":
-			case "approx":
-				checkStage(stage.input)
-				return
-		}
-	}
-	checkStage(definition.stage)
-	const [first] = misses
-	return first ?? { kind: "unit" }
-}
-
 /** The table of the theory's relation `name`, an ordinary or a stored relation's, whose rows a twin's keys name. */
 const tableOf = (b: DeriveSource, name: string): TheoryTable => {
 	const relation = b.model.theory.relations[name]
@@ -459,6 +271,16 @@ const sideCtes = (
  * names, read off the twin's key, which the unit key leads (ir/unit.ts Unit `holders`), with the least document there:
  *
  *   SELECT k1, …, min(document) FROM (SELECT t.<h's unit fields>, t.document FROM <h's twin> t UNION ALL …) GROUP BY k1, …
+ *
+ * Each of S's rows is credited to its unit's least document, its rows' every read proved to stand from that document
+ * on by storage alone (analysis/theory/unit.ts storedUnit, unreachedReference): S is stored only where each relation it
+ * reads by reference, under a sealed unit, is read at a key a row of its own unit reaches, through a containment the
+ * schema states or composes (a stored relation's or an imported query's heads among the reaches), so the sealed unit
+ * is founded no later than the document writing the row that reaches it, or that document is refused per call by its
+ * own containment's check; and a sealed unit's every row is its founding write's, so a read of it, a negated one
+ * among them, answers at the unit's document what it answers after the apply. The credit equality (test/pg/load/
+ * credit.test.ts) holds the bulk path to the served one over every admitted shape, a founding before and after the
+ * holder's document in one apply.
  */
 const touchedUnits = (
 	b: DeriveSource,

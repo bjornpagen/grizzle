@@ -1,8 +1,7 @@
 /**
  * What derive-credit.test.ts reads: a shelf of editions in a book's unit, each of a text whose lines stand under a sealed
- * unit, and a stored relation over both read each way a load's refill credits it (load/derive.ts Credit), compiled: where
- * the installation holds Lines, its refills derived, and the stored relations a load credits per document
- * (perDocumentRelations).
+ * unit, and a stored relation over both read each way a load's refill credits it by its unit's least document
+ * (load/derive.ts touchedUnits), compiled: where the installation holds Lines, and its refills derived.
  */
 
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
@@ -10,7 +9,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr } from "effect"
 import type { DerivedHolding } from "#compiler/analysis/derived/storage.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { deriveSourceOf, perDocumentRelations, setRefills } from "#compiler/load/derive.ts"
+import { deriveSourceOf, setRefills } from "#compiler/load/derive.ts"
 import type { Twin } from "#compiler/load/types.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { drawn, int4, natural } from "#compiler/public/fields.ts"
@@ -34,13 +33,11 @@ const Text = relation("Text", { text: int4 }, ["text"])
 const TextLine = relation("TextLine", { text: int4, line: int4 }, ["text", "line"])
 
 /**
- * A case's installation: where it holds Lines (analysis/derived/storage.ts); its refills, derived when called; and the
- * stored relations a load over it credits per document, by name (load/derive.ts perDocumentRelations).
+ * A case's installation: where it holds Lines (analysis/derived/storage.ts), and its refills, derived when called.
  */
 export interface Credited {
 	readonly lines: DerivedHolding
 	readonly refills: () => number
-	readonly perDocument: () => ReadonlyArray<string>
 }
 
 /**
@@ -74,9 +71,7 @@ const refillsOver = (
 					staged: (relation) => objectName("pg_temp", `staged_${relation}`),
 					admits: () => () => []
 				}).length
-			},
-			perDocument: () =>
-				Arr.map(perDocumentRelations(deriveSourceOf(installation)), (p) => p.relation)
+			}
 		}))
 	)
 

@@ -405,12 +405,6 @@ export const aPerDocumentCreditCutsEachToucherAndARefusedToucherSkipsNoOtherUnit
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/load/compile.ts",
-				original: "\t\t\tp.touching.has(insert.relation)\n",
-				replacement: "\t\t\tfalse\n",
-				why: "A per-document relation given no arm of the cut: two touchers share an apply, so no apply ends at the server's cut, and a later toucher's refill reads what the one before it wrote."
-			},
-			{
 				file: "packages/grizzle/src/adapter/load/loop.ts",
 				original: "(key) => marked.has(key))",
 				replacement: "() => marked.size > 0)",
