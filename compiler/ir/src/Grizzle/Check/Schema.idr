@@ -283,35 +283,40 @@ entryBytes cols =
 
 keyRefusals : List RefinementDesc -> QualName -> JsonPath -> List BaseAttributeDesc -> NonEmpty Name -> List Refusal
 keyRefusals rs rel p attrs key =
-  let keyPath = p ++ [AtKey "key"]
-      found = map (\(j, k) => (j, k, findFirst (\a => a.name.text == k.text) attrs)) (neIndexed key)
+  -- Every refusal stands at an object: one attribute's at its declaration, the key's as a whole and an attribute the
+  -- relation does not declare at the relation.
+  let attrAt : Nat -> JsonPath
+      attrAt i = p ++ [AtKey "definition", AtKey "attributes", AtIndex i]
+      found = map (\(j, k) => (j, k, findFirst (\(_, a) => a.name.text == k.text) (indexed attrs))) (neIndexed key)
       unknown = concatMap (\(j, k, l) => case l of
                   Found _ => []
-                  Missing => [refuseAt (keyPath ++ [AtIndex j]) (UnknownAttribute rel k.text NoNearest)]) found
-      repeated = concatMap (\(j, k) => if length (filter (\x => x.text == k.text) (neToList key)) > 1
-                   then [refuseAt (keyPath ++ [AtIndex j]) (KeyRepeatsAttribute rel k.text)] else []) (neIndexed key)
+                  Missing => [refuseAt p (UnknownAttribute rel k.text NoNearest)]) found
+      repeated = concatMap (\(j, k, l) => case l of
+                   Found (i, _) => if any (\x => x.text == k.text) (take j (neToList key))
+                                     then [refuseAt (attrAt i) (KeyRepeatsAttribute rel k.text)] else []
+                   Missing => []) found
       count = neLength key
       tooMany = case checkBool (pgIndexMaxKeys < saturate count) of
-                  IsTrue past => [refuseAt keyPath (KeyTooManyAttributes rel (saturate count) pgIndexMaxKeys past)]
+                  IsTrue past => [refuseAt p (KeyTooManyAttributes rel (saturate count) pgIndexMaxKeys past)]
                   IsFalse _ => []
       datums = concatMap (\(j, k, l) => case l of
-                 Found a => [(j, k, keyDatum rs a.type)]
+                 Found (i, a) => if any (\x => x.text == k.text) (take j (neToList key)) then [] else [(i, k, keyDatum rs a.type)]
                  Missing => []) found
       floats = concatMap (\(j, k, l) => case l of
-                 Found a => if isFloatBased rs a.type
-                              then [refuseAt (keyPath ++ [AtIndex j]) (NotImplemented ("a key over the float " ++ k.text ++ " (-0 and 0 are one value of =)"))]
+                 Found (i, a) => if andB (isFloatBased rs a.type) (not (any (\x => x.text == k.text) (take j (neToList key))))
+                              then [refuseAt (attrAt i) (NotImplemented ("a key over the float " ++ k.text ++ " (-0 and 0 are one value of =)"))]
                               else []
                  Missing => []) found
-      sizing = concatMap (\(j, k, d) => case d of
-                 UnboundedText => [refuseAt (keyPath ++ [AtIndex j]) (UnboundedKeyText rel k.text)]
-                 Unsized what => [refuseAt (keyPath ++ [AtIndex j]) (NotImplemented ("a key over " ++ what))]
+      sizing = concatMap (\(i, k, d) => case d of
+                 UnboundedText => [refuseAt (attrAt i) (UnboundedKeyText rel k.text)]
+                 Unsized what => [refuseAt (attrAt i) (NotImplemented ("a key over " ++ what))]
                  Datum _ _ => []
                  Unresolved => []) datums
       sized = concatMap (\(_, k, d) => case d of { Datum b a => [(k, b, a)]; _ => [] }) datums
       bytes = entryBytes (map (\(_, b, a) => (b, a)) sized)
       tooWide = if null sizing
                   then (case checkBool (pgBtreeMaxItemBytes < saturate bytes) of
-                          IsTrue past => [refuseAt keyPath (KeyTooWide rel (widestName sized) (saturate bytes) pgBtreeMaxItemBytes past)]
+                          IsTrue past => [refuseAt p (KeyTooWide rel (widestName sized) (saturate bytes) pgBtreeMaxItemBytes past)]
                           IsFalse _ => [])
                   else []
   in unknown ++ repeated ++ tooMany ++ floats ++ sizing ++ tooWide
@@ -329,12 +334,12 @@ attributeRefusals rel p attrs =
 lockGroupRefusals : List Declared -> List LockGroupDesc -> QualName -> JsonPath -> NonEmpty Name -> Name -> List Refusal
 lockGroupRefusals ds groups rel p key g =
   case findFirst (\l => l.name.text == g.text) groups of
-    Missing => [refuseAt (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"])
+    Missing => [refuseAt (p ++ [AtKey "definition", AtKey "writeMode"])
                          (UnknownDeclaration DeclLockGroup g.text NoNearest)]
     Found l =>
       let lead = map (.name.text) (neToList l.key)
           keyed = map (.text) (neToList key)
-      in if isPrefixOf lead keyed then [] else [refuseAt (p ++ [AtKey "key"]) (KeyOutsideLockGroup rel g.text)]
+      in if isPrefixOf lead keyed then [] else [refuseAt p (KeyOutsideLockGroup rel g.text)]
 
 relationRefusals : List Declared -> List RefinementDesc -> List LockGroupDesc -> SchemaName -> JsonPath -> RelationDesc
                 -> List Refusal
@@ -466,10 +471,10 @@ data SideCheck : Type where
 
 sideCheck : List (Nat, SchemaDesc) -> JsonPath -> SideDesc -> SideCheck
 sideCheck layers p s = case relationIn layers s.relation.text of
-  Missing => SideRefused [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation s.relation.text NoNearest)]
+  Missing => SideRefused [refuseAt p (UnknownDeclaration DeclRelation s.relation.text NoNearest)]
   Found (rel, r) =>
     case sideAttributes s of
-      Missing => SideRefused [refuseAt (p ++ [AtKey "terms"]) (NotImplemented "a temporal (overlap) term")]
+      Missing => SideRefused [refuseAt p (NotImplemented "a temporal (overlap) term")]
       Found as =>
         let heading = headingIn r
             typed = map (\a => (a, lookupAssoc a (map (\(j, (n, t)) => (n, (the Bits32 (cast j), t))) (indexed heading)))) as
