@@ -292,3 +292,75 @@ constant h _ types key tuples =
   MkRelationDecl n
     (lift3 (\nm, hd, ts => MkRelation nm (colSetNames key) (DefinitionDerived hd (RelValues hd ts))) n heading
       (gatherAll tupleDesc tuples))
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Functions
+
+||| What a function returns, as its type states it: a scalar of one type, or tuples of a heading.
+public export
+data FnShape = OneOf ScalarTy | TuplesOf Heading
+
+||| What a function returns: a scalar of a type, or tuples of a heading (typed, in order).
+public export
+data Returns : FnShape -> Type where
+  ReturnsOne : FieldType t -> Returns (OneOf t)
+  ||| `rows`: the most tuples one call returns.
+  ReturnsTuples : (h : Heading) -> TypeSpecs (headingAttributes h) -> (rows : PositiveInt) -> Returns (TuplesOf h)
+
+||| A function the author writes in SQL or PL/pgSQL, its arguments heading `args`, returning `r`: called by name from
+||| queries and update programs, a function of tuples as an atom of a rule (`callAtom`).
+public export
+record Fn (0 sn : SchemaName) (0 args : Heading) (0 r : FnShape) where
+  constructor MkFnDecl
+  fnName : Outcome Name
+  ||| Its parameters' names, in its heading's order.
+  fnParams : Outcome (List Name)
+  fnDesc : Outcome FnDesc
+
+returnsDesc : DeclPath -> Returns r -> Outcome FnReturnsDesc
+returnsDesc at (ReturnsOne t) = mapOutcome ReturnsScalar (typeDesc at t)
+returnsDesc at (ReturnsTuples _ ts rows) =
+  mapOutcome (\as => ReturnsRelation as rows) (nonEmptyAttributes at "the tuples a function returns" ts)
+
+||| `fn Qti "trigrams" TextH (textBytes 2000 &&: NoTypes) (ReturnsTuples TrigramH ...) LanguageSql VolatilityImmutable "..."`.
+export
+fn :
+  {sn : SchemaName} -> Layer sn -> String -> (args : Heading) -> TypeSpecs (headingAttributes args) -> Returns r ->
+  Language -> Volatility -> (body : String) -> Fn sn args r
+fn _ s _ args r lang vol body =
+  let at = MkDeclPath DeclFunction (MkQualName sn s)
+      n = nameOf at "a function" s
+      params = attributeDescs at args in
+  MkFnDecl n (mapOutcome (map (\(Grizzle.Desc.Ast.MkAttribute pn _) => pn)) params)
+    (lift3 (\nm, as, rt => MkFn nm as rt lang vol body) n params (returnsDesc at r))
+
+||| A call's arguments: one term per parameter of the function, in its heading's order, so a call binds every
+||| parameter exactly once.
+public export
+data Args : (0 ctx : Ctx) -> List Attribute -> Type where
+  NoArgs : Args ctx []
+  Arg : Expr ctx t -> Args ctx as -> Args ctx (MkAttribute nm t :: as)
+
+export infixr 5 &$
+
+||| `col p "text" &$ NoArgs`.
+public export
+(&$) : Expr ctx t -> Args ctx as -> Args ctx (MkAttribute nm t :: as)
+(&$) = Arg
+
+argTerms : Args ctx as -> Outcome (List ExprDesc)
+argTerms NoArgs = Done []
+argTerms (Arg e rest) = lift2 (::) (exprDesc e) (argTerms rest)
+
+-- The terms paired with the parameters' names: both follow the function's heading, so a length mismatch is the API's bug.
+pairArgs : List Name -> List ExprDesc -> Outcome (List ArgumentDesc)
+pairArgs [] [] = Done []
+pairArgs (n :: ns) (v :: vs) = mapOutcome (MkArgument n v ::) (pairArgs ns vs)
+pairArgs _ _ = Internal (MkIce "Edsl: a call's arguments and its function's parameters differ in number")
+
+||| `t <- callAtom trigrams (col p "text" &$ NoArgs)`: an atom over the tuples a call returns, its arguments one term
+||| per parameter of the function.
+export
+callAtom : Fn sn ah (TuplesOf h) -> Args (InRule p) (headingAttributes ah) -> RuleM p (Row h)
+callAtom f as =
+  addAtom (lift2 (\n, vs => MkAtom (SourceCall n vs) []) (fnName f) (andThen (fnParams f) (\ns => andThen (argTerms as) (pairArgs ns))))

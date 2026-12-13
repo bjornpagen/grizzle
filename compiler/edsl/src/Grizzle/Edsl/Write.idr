@@ -13,6 +13,7 @@ import Grizzle.Edsl.Type
 import Grizzle.Edsl.Expr
 import Grizzle.Edsl.Schema
 import Grizzle.Edsl.Query
+import Grizzle.Edsl.Constraint
 
 %default total
 
@@ -120,17 +121,36 @@ record UpdateProgram (0 sn : SchemaName) (0 ps : Heading) where
   programName : Outcome Name
   updateProgramDesc : Outcome UpdateProgramDesc
 
-||| `updateProgram Qti "align" ModeCall NoParams NoTypes (MkNonEmpty (insert ...) []) []`.
+||| An outcome the program's caller handles: a constraint the program may meet, by the arm that names it (the
+||| TypeScript API's `{ constraint, arm }`).
+public export
+data Expected : Type where
+  Expects : Constraint rs -> (arm : String) -> Expected
+
+expectedDesc : DeclPath -> Expected -> Outcome ExpectedDesc
+expectedDesc at (Expects c arm) =
+  lift2 MkExpected (constraintName c) (nameOf at "an expected arm" arm)
+
+-- No two expected outcomes of one arm or one constraint: the description's set would merge or keep both.
+distinctExpected : DeclPath -> List ExpectedDesc -> Outcome (List ExpectedDesc)
+distinctExpected at es =
+  andThen (distinctAttributes at (map (\(MkExpected _ a) => text a) es)) (\_ =>
+    mapOutcome (\_ => es) (distinctAttributes at (map (\(MkExpected c _) => text c) es)))
+
+||| `updateProgram Qti "align" ModeCall NoParams NoTypes (MkNonEmpty (insert ...) []) [] [Expects alignedItem
+||| "unknownItem"]`: every outcome the caller handles is stated, as the TypeScript API's required fourth argument.
 export
 updateProgram :
   {sn : SchemaName} -> Layer sn -> String -> ProgramMode -> (ps : Heading) -> TypeSpecs (headingAttributes ps) ->
-  NonEmpty (Change ps) -> List (ReadBack ps) -> UpdateProgram sn ps
-updateProgram _ s mode _ types changes reads =
+  NonEmpty (Change ps) -> List (ReadBack ps) -> List Expected -> UpdateProgram sn ps
+updateProgram _ s mode _ types changes reads expected =
   let at = MkDeclPath DeclUpdateProgram (MkQualName sn s)
       n = nameOf at "an update program" s
       built = gatherNE (\c => changeDesc c at) changes
       scalars = mapOutcome (map (\(MkAttribute pn t) => MkParam pn (ParamScalar t))) (attributeDescs at types)
       checked = andThen (both scalars built) (\(ps, cs) =>
                   mapOutcome (\ps' => (ps', neMap fst cs)) (distinctParams at (ps ++ concatMap snd (neToList cs))))
-      readBacks = andThen (gatherAll (readBackDesc at) reads) (distinctReadBacks at) in
-  MkUpdateProgramDecl n (lift3 (\nm, (ps, cs), rbs => MkUpdateProgram nm mode ps cs rbs []) n checked readBacks)
+      readBacks = andThen (gatherAll (readBackDesc at) reads) (distinctReadBacks at)
+      outcomes = andThen (gatherAll (expectedDesc at) expected) (distinctExpected at) in
+  MkUpdateProgramDecl n
+    (lift2 (\(nm, (ps, cs)), (rbs, es) => MkUpdateProgram nm mode ps cs rbs es) (both n checked) (both readBacks outcomes))

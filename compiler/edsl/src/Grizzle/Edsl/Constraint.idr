@@ -20,6 +20,7 @@ import Grizzle.Edsl.Query
 public export
 record Constraint (0 sn : SchemaName) where
   constructor MkConstraintDecl
+  constraintName : Outcome Name
   constraintDesc : Outcome ConstraintDesc
 
 ||| A relation's attributes, in order: a key's, or a side of an inclusion dependency (the TypeScript API's `cols`); the
@@ -37,8 +38,9 @@ arity (MkColumns _ key) = length (neToList (colSetNames key))
 
 constraint : {sn : SchemaName} -> String -> Disclosure -> (DeclPath -> Outcome ConstraintRuleDesc) -> Constraint sn
 constraint s d rule =
-  let at = MkDeclPath DeclConstraint (MkQualName sn s) in
-  MkConstraintDecl (lift2 (\n, r => MkConstraint n d r) (nameOf at "a constraint" s) (rule at))
+  let at = MkDeclPath DeclConstraint (MkQualName sn s)
+      n = nameOf at "a constraint" s in
+  MkConstraintDecl n (lift2 (\nm, r => MkConstraint nm d r) n (rule at))
 
 ||| `key Qti "itemBySlug" Hidden (MkColumns Item (cols ItemH "slug" []))`: a key beyond the primary key.
 export
@@ -76,35 +78,3 @@ export
 denseSequence :
   {sn : SchemaName} -> Layer sn -> String -> Disclosure -> Relation rs wm su h -> ColToken h n TyNatural -> Constraint sn
 denseSequence _ s d r tok = constraint s d (\_ => mapOutcome (\n => RuleDenseSequence n (tokenName tok)) (relationName r))
-
--- ---------------------------------------------------------------------------------------------------------------
--- Functions
-
-||| A function the author writes in SQL or PL/pgSQL, called by name from queries and update programs.
-public export
-record Fn (0 sn : SchemaName) where
-  constructor MkFnDecl
-  fnName : Outcome Name
-  fnDesc : Outcome FnDesc
-
-||| What a function returns: a scalar of a type, or tuples of a heading (typed, in order).
-public export
-data Returns : Type where
-  ReturnsOne : FieldType t -> Returns
-  ||| `rows`: the most tuples one call returns.
-  ReturnsTuples : (h : Heading) -> TypeSpecs (headingAttributes h) -> (rows : PositiveInt) -> Returns
-
-returnsDesc : DeclPath -> Returns -> Outcome FnReturnsDesc
-returnsDesc at (ReturnsOne t) = mapOutcome ReturnsScalar (typeDesc at t)
-returnsDesc at (ReturnsTuples _ ts rows) =
-  mapOutcome (\as => ReturnsRelation as rows) (nonEmptyAttributes at "the tuples a function returns" ts)
-
-||| `fn Qti "slugOf" ArgsH (anyText &&: NoTypes) (ReturnsOne anyText) LanguageSql VolatilityImmutable "select ..."`.
-export
-fn :
-  {sn : SchemaName} -> Layer sn -> String -> (args : Heading) -> TypeSpecs (headingAttributes args) -> Returns -> Language ->
-  Volatility -> (body : String) -> Fn sn
-fn _ s _ args r lang vol body =
-  let at = MkDeclPath DeclFunction (MkQualName sn s)
-      n = nameOf at "a function" s in
-  MkFnDecl n (lift3 (\nm, as, rt => MkFn nm as rt lang vol body) n (attributeDescs at args) (returnsDesc at r))

@@ -132,6 +132,8 @@ data FieldType : ScalarTy -> Type where
   FCidr : FieldType TyCidr
   ||| numeric with no typmod: every numeric value.
   FNumeric : FieldType (TyNumeric NumericAny)
+  ||| A numeric holding only integers, of any size (the TypeScript API's `g.integral`).
+  FIntegral : FieldType (TyNumeric NumericIntegral)
   ||| numeric(precision, scale).
   FNumericFixed : (p : Bits32) -> (s : Int32) -> FieldType (TyNumeric (NumericFixed p s))
   ||| Text matching every pattern (each a `regexLit`), within the byte bound; NFC always.
@@ -204,6 +206,7 @@ typeDesc _ FSha256 = Done (TypeScalar ScalarSha256)
 typeDesc _ FInet = Done (TypeScalar ScalarInet)
 typeDesc _ FCidr = Done (TypeScalar ScalarCidr)
 typeDesc _ FNumeric = Done (TypeNumeric PrecisionAny)
+typeDesc _ FIntegral = Done (TypeNumeric PrecisionIntegral)
 typeDesc _ (FNumericFixed p s) = lift2 (\dp, ds => TypeNumeric (PrecisionFixed dp ds)) (safeBits32 p) (safeInt32 s)
 typeDesc at (FText ps bytes) = mapOutcome (TypeText (patternDescs ps)) (boundDesc at bytes)
 typeDesc _ (FRange e) = Done (TypeRange (endpointDesc e))

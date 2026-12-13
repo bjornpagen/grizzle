@@ -129,3 +129,5 @@ for test in "$compiler"/*/test/*.ipkg; do
 	(cd "$dir" && "$idris2" --build "$(basename "$test")")
 	store "$dir" "$k"
 done
+# The Idris API's counterparts, against the packages installed above.
+"$compiler/test/edsl/counterparts.sh" "$idris2"

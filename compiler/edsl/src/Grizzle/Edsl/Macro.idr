@@ -129,12 +129,17 @@ public export
 minNat : Nat -> Nat -> Nat
 minNat a b = if a <= b then a else b
 
--- One row of the edit-distance table: `left` is the cell to the left, `diag` the cell above it.
+-- One row of the edit-distance table: `left` is the cell to the left, `diag` the cell above it. Idris's compile-time
+-- normaliser shares neither a `let`'s right-hand side nor a function's parameters: a `let` copied the cell into
+-- itself and into the next cell's `left`, which doubled the work per cell and made a refused name's suggestion
+-- exponential in its length. A case forces the cell to its head constructor once; that is the whole cell only because
+-- `minNat` returns one of its arguments (each already a numeral) rather than building `S (minNat ...)`, so keep it so.
 public export
 editRow : Char -> (left : Nat) -> (diag : Nat) -> List Char -> List Nat -> List Nat
 editRow c left diag (t :: ts) (up :: ups) =
-  let cur = minNat (minNat (S up) (S left)) (if c == t then diag else S diag)
-  in cur :: editRow c cur up ts ups
+  case minNat (minNat (S up) (S left)) (if c == t then diag else S diag) of
+    Z => Z :: editRow c Z up ts ups
+    S k => S k :: editRow c (S k) up ts ups
 editRow _ _ _ _ _ = []
 
 public export

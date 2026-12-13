@@ -123,6 +123,70 @@ alignedItem : Constraint QtiName
 alignedItem =
   inclusion Qti "alignedItem" Hidden (MkColumns Alignment (cols AlignmentH "item" [])) (MkColumns Item (cols ItemH "id" []))
 
+-- A prompt's text; its trigrams, declared as a set-returning function; the postings and sharded counts they route by
+
+public export
+PromptH : Heading
+PromptH = MkHeading (qti "Prompt")
+  [ MkAttribute "id" (TyRefinement (qti "ItemId")), MkAttribute "text" TyText
+  , MkAttribute "tokens" (TyNumeric NumericIntegral) ] Refl
+
+export
+Prompt : Relation QtiName InsertOnly NoSelf PromptH
+Prompt =
+  relation PromptH Qti
+    (Given (refinementType ItemId) &: Given (textBytes 2000) &: Given FIntegral &: NoMore) (cols PromptH "id" [])
+
+public export
+TrigramsArgsH : Heading
+TrigramsArgsH = MkHeading (qti "trigrams.args") [MkAttribute "text" TyText] Refl
+
+public export
+TrigramH : Heading
+TrigramH = MkHeading (qti "trigrams") [MkAttribute "trigram" TyText] Refl
+
+export
+trigrams : Fn QtiName TrigramsArgsH (TuplesOf TrigramH)
+trigrams =
+  fn Qti "trigrams" TrigramsArgsH (textBytes 2000 &&: NoTypes) (ReturnsTuples TrigramH (textBytes 12 &&: NoTypes) (MkPositiveInt 1998 Refl))
+    LanguageSql VolatilityImmutable "select distinct unnest(show_trgm(text))"
+
+public export
+TrigramPostingH : Heading
+TrigramPostingH = MkHeading (qti "TrigramPosting")
+  [ MkAttribute "prompt" (TyRefinement (qti "ItemId")), MkAttribute "trigram" TyText ] Refl
+
+export
+TrigramPosting : Relation QtiName Derived NoSelf TrigramPostingH
+TrigramPosting =
+  derived TrigramPostingH Qti (refinementType ItemId &&: textBytes 12 &&: NoTypes) (cols TrigramPostingH "trigram" ["prompt"])
+    (rules (MkNonEmpty (rule TrigramPostingH body) []))
+  where
+    body : RuleM NoParams (Projection NoParams (headingAttributes TrigramPostingH))
+    body = do
+      p <- atom Prompt []
+      t <- callAtom trigrams (col p "text" &$ NoArgs)
+      pure (Term (col p "id") |: Term (col t "trigram") |: Projected)
+
+public export
+TrigramCountH : Heading
+TrigramCountH = MkHeading (qti "TrigramCount")
+  [ MkAttribute "prompts" TyInt8, MkAttribute "shard" TyInt4, MkAttribute "trigram" TyText ] Refl
+
+export
+TrigramCount : Relation QtiName Derived NoSelf TrigramCountH
+TrigramCount =
+  derived TrigramCountH Qti (FInt8 &&: FInt4 &&: textBytes 12 &&: NoTypes) (cols TrigramCountH "trigram" ["shard"])
+    (rules (MkNonEmpty (rule TrigramCountH body) []))
+  where
+    body : RuleM NoParams (Projection NoParams (headingAttributes TrigramCountH))
+    body = do
+      t <- atom TrigramPosting []
+      pure (Count
+        |: Term (compute TyInt4 FnShard
+                  [MkAnyExpr (lit (int4Value 16)), MkAnyExpr (col t "trigram"), MkAnyExpr (col t "prompt")])
+        |: Term (col t "trigram") |: Projected)
+
 -- The items aligned to one standard
 
 public export
@@ -168,7 +232,7 @@ align =
             [ resolveCol ItemH "id" .== rowOf AlignmentH "item"
             , resolveCol ItemH "author" .== guardClaim Session (resolveCol SessionH "sub") ] ])
       [])
-    []
+    [] [Expects alignedItem "unknownItem"]
 
 public export
 StaffH : Heading
@@ -223,6 +287,7 @@ installation =
   MkInstallation (MkLayerOf Qti
     [ DeclaresRefinement UserId, DeclaresRefinement ItemId, DeclaresRefinement StandardId
     , DeclaresRelation Featured, DeclaresRelation Item, DeclaresRelation Alignment
+    , DeclaresRelation Prompt, DeclaresFunction trigrams, DeclaresRelation TrigramPosting, DeclaresRelation TrigramCount
     , DeclaresConstraint alignedItem
     , DeclaresQuery itemsByStandard
     , DeclaresClaims Session, DeclaresClaims Staff

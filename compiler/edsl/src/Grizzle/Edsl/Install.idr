@@ -29,7 +29,7 @@ data Declaration : (0 sn : SchemaName) -> Type where
   DeclaresRelation : Relation sn wm su h -> Declaration sn
   DeclaresConstraint : Constraint sn -> Declaration sn
   DeclaresLockGroup : LockGroup sn -> Declaration sn
-  DeclaresFunction : Fn sn -> Declaration sn
+  DeclaresFunction : {0 ah : Heading} -> {0 r : FnShape} -> Fn sn ah r -> Declaration sn
   DeclaresClaims : Claims sn ch -> Declaration sn
   DeclaresPolicy : Policy sn -> Declaration sn
   DeclaresQuery : Query sn p h c -> Declaration sn
