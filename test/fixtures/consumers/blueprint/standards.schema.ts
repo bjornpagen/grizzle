@@ -10,7 +10,8 @@
  *   integrity constraints below (BLUEPRINT-012);
  * - v1's hierarchy statement over Outline (BLUEPRINT-013) is left to its integrity constraints: OutlineArity,
  *   OutlineSlot and the dense sequences.
- * The release admin's claims are one token claims declaration until a principal names a set of them (BLUEPRINT-004).
+ * The person's claims are two declarations, the grant's subject and the staff role the server attests. The first
+ * end-to-end program, currentRelease, is the slice `currentReleaseExports` names in the schema tests.
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
@@ -454,11 +455,20 @@ export const ActivationsMoveOn = LearningCommons.tupleConstraint(
 	(p) => g.lt(p.earlierLoaded, p.loaded)
 )
 
-/** metis standards src (logins module) line 98: the release admin's claims (one token record until BLUEPRINT-004's set of claims declarations lands). */
-export const AdminSession = LearningCommons.claims(
-	"AdminSession",
-	{ sub: g.str.matching(regex("^user_[0-9A-Za-z]{1,32}$", "u")), role: StaffRole.one },
+/** metis schema/src/session.ts line 12: the signed-in person, the subject of the grant the request carries. */
+export const Session = LearningCommons.claims(
+	"Session",
+	{ sub: g.str.matching(regex("^user_[0-9A-Za-z]{1,32}$", "u")) },
 	g.claimsFrom.token
+)
+/**
+ * metis schema/src/session.ts line 23: the person's staff role, which the server reads from Clerk on every call, never
+ * from the grant; a person of no staff role holds no tuple.
+ */
+export const ClerkRole = LearningCommons.claims(
+	"ClerkRole",
+	{ role: StaffRole.one },
+	g.claimsFrom.attested
 )
 
 /** metis standards src (logins module) line 115: a pinned release's load asked for. */
@@ -467,7 +477,7 @@ export const loadRelease = LearningCommons.updateProgram(
 	"call",
 	(u) => [
 		u.insert(LoadRequested).fromQuery((q) => {
-			q.select(g.eq(q.claim(AdminSession, "role"), g.text("admin")))
+			q.select(g.eq(q.claim(ClerkRole, "role"), g.text("admin")))
 			return { release: q.param("release", release) }
 		})
 	],
@@ -480,7 +490,7 @@ export const cutOver = LearningCommons.updateProgram(
 	(u) => [
 		u.insert(ReleaseActivation).fromQuery((q) => {
 			const l = q.atomOn(ReleaseLoaded, (f) => f.on("release", q.param("release", release)))
-			q.select(g.eq(q.claim(AdminSession, "role"), g.text("admin")))
+			q.select(g.eq(q.claim(ClerkRole, "role"), g.text("admin")))
 			return { graph: l.graph, release: l.release, loaded: l.at }
 		})
 	],
@@ -489,13 +499,13 @@ export const cutOver = LearningCommons.updateProgram(
 /** metis standards src (logins module) line 152: every loaded release with its load's timestamp. */
 export const releases = LearningCommons.query("releases", (q) => {
 	const l = q.atom(ReleaseLoaded)
-	q.select(g.eq(q.claim(AdminSession, "role"), g.text("admin")))
+	q.select(g.eq(q.claim(ClerkRole, "role"), g.text("admin")))
 	return { release: l.release, loadedAt: l.at }
 })
 /** metis standards src (logins module) line 163 */
 export const activations = LearningCommons.query("activations", (q) => {
 	const a = q.atom(ReleaseActivation)
-	q.select(g.eq(q.claim(AdminSession, "role"), g.text("admin")))
+	q.select(g.eq(q.claim(ClerkRole, "role"), g.text("admin")))
 	return { release: a.release, activatedAt: a.at }
 })
 /** metis standards src (schema module) line 428: the latest activation's release. */
@@ -508,8 +518,8 @@ export const currentRelease = LearningCommons.query("currentRelease", (q) => {
 
 export const ReleaseAdmin = LearningCommons.principal(
 	"releaseAdmin",
-	[AdminSession],
-	[releases, activations, currentRelease],
+	[Session, ClerkRole],
+	[releases, activations],
 	[loadRelease, cutOver],
 	[],
 	[]
@@ -539,3 +549,23 @@ export const StandardsAdmin = LearningCommons.loginRole(
 	1,
 	800_000
 )
+
+/**
+ * metis packages/blueprint/src (its one module) line 37: the Blueprint Builder's role, which weighs standards from the
+ * current release; its login role, line 82: two connections, the function-call deadline (800,000 ms).
+ */
+export const Builder = LearningCommons.principal(
+	"builder",
+	[Session, ClerkRole],
+	[currentRelease],
+	[],
+	[],
+	[]
+)
+export const builderReadsActivations = LearningCommons.readPolicy(
+	Builder,
+	ReleaseActivation,
+	["graph", "at", "release", "loaded"],
+	g.allTuples
+)
+export const BlueprintApp = LearningCommons.loginRole("blueprint_app", [Builder], 2, 800_000)
