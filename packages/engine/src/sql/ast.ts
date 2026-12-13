@@ -285,6 +285,7 @@ export const builtinFunctions = {
 	chr: { reach: "row", volatility: "IMMUTABLE" },
 	to_jsonb: { reach: "row", volatility: "STABLE" },
 	json_build_array: { reach: "row", volatility: "STABLE" },
+	jsonb_build_array: { reach: "row", volatility: "STABLE" },
 	pg_advisory_xact_lock: { reach: "row", volatility: "VOLATILE" },
 	pg_advisory_xact_lock_shared: { reach: "row", volatility: "VOLATILE" },
 	pg_try_advisory_xact_lock: { reach: "row", volatility: "VOLATILE" },
