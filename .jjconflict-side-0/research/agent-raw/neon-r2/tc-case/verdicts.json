@@ -1,0 +1,192 @@
+{
+	"slice": "tc-case",
+	"status": "stop",
+	"usd": 1.71,
+	"findings": [
+		{
+			"n": 1,
+			"title": "CaseResult admits a pass where only a stopping result can stand, forcing dead fallbacks",
+			"location": "protocol.ts :: CaseResult, unranResult, doneWith; search.ts :: findingOf, judgedToken, replay, exhaustSearch, Sent",
+			"verdict": "PROVED",
+			"evidence": "Unchanged 436562a4..83a39fd (search.ts/protocol.ts diffs touch only isolated, candidatesOf, verdictPassed). SeriesRan.stopped, CountAnswer.stopped, Listed.stopped and Readied.refused hold a bare CaseResult whose outcome admits passed; worker.ts::ready builds refused from lostResult and case.ts::readiedOf from unopenedResult, both through unranResult's invented drew {complete, decisions 0}. findingOf returns Option<Finding> for any result, so: judgedToken's misused|hung|lost|unopened arm maps onNone to {kind: passed} (unreachable, findingOf answers Some for every non-pass); findingOf's failed arm re-checks shrunk.best.failure.outcome.kind === failed and falls back to the unshrunk printed/failure beside the shrunk token (judgedOf only ever yields fails for failed); exhaustSearch maps a stopped count's onNone to uncountable; replay re-checks passed+shown and falls back to undrawn 'the case passed unprinted' though tokenOrderOf always orders print always; Sent carries a count arm only so a stopped count can enter findingOf. No wrong verdict is reachable today: every fallback is dead code the types cannot prove dead.",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/testing/src/runner/protocol.ts",
+				"vendor/toolchain/packages/testing/src/runner/search.ts",
+				"vendor/toolchain/packages/testing/src/runner/case.ts",
+				"vendor/toolchain/packages/testing/src/runner/worker.ts",
+				"vendor/toolchain/packages/testing/src/runner/series.ts",
+				"vendor/toolchain/packages/testing/src/runner/pool.ts",
+				"vendor/toolchain/packages/testing/src/runner/inline.ts"
+			],
+			"fix": "Split the wire result into a Passed result (kept tape, shown Printed) and a Stopped result (the non-passing CaseOutcome arms), and a unit's refusal (unopened need, lost process) into its own Refusal variant carried by Readied.refused, CountAnswer and Listed instead of a fabricated CaseResult; findingOf then takes a Stopped result and returns Effect<Finding> totally, shrink's best carries the failed payload, TokenRan.passed carries its Printed, and judgedToken's onNone, findingOf's unshrunk fallback, exhaustSearch's uncountable fallback, replay's undrawn fallback, unranResult and Sent's count arm are deleted."
+		},
+		{
+			"n": 2,
+			"title": "Done is uncorrelated with its Work and Evaluator rounds admit short answers that three readers zip-truncate",
+			"location": "protocol.ts :: Done, resultsOf, seriesRanOf, countAnswerOf, listedOf, Evaluator; search.ts :: evaluatedInBatches, judgedStream, exhaustSearch",
+			"verdict": "PROVED",
+			"evidence": "At both shas Done.cases.results is Schema.Array(CaseResult), decoded from the worker without any tie to the unit's Batch length, and pool.ts/inline.ts read every answer through the four *Of extractors, which turn a mismatched kind into lostResult(misanswered) (resultsOf a one-element array whatever the batch size). Evaluator.evaluate/series return plain arrays. search.ts::evaluatedInBatches (Arr.zipWith(batch, results)), judgedStream (Arr.zip(series, ran)) and exhaustSearch (Arr.zip(orders, ran), then returns exhausted with cases = sum of passed, never checked against counted.cases) truncate silently, while tokenRun and keptFinding die on a missing result and isolated, since b6b2a89 on toolchain main, dies on 'fewer results than cases'. Not reachable today: worker.ts/case.ts build exact lengths (evaluateCase via Effect.forEach, evaluateBatch via zipWith over slots, doneWith over the batch, ranInOrder one answer a unit until a stop), so the gap is a protocol type that admits a partial round read as complete.",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/testing/src/runner/protocol.ts",
+				"vendor/toolchain/packages/testing/src/runner/pool.ts",
+				"vendor/toolchain/packages/testing/src/runner/inline.ts",
+				"vendor/toolchain/packages/testing/src/runner/search.ts"
+			],
+			"fix": "Make a unit's answer a function of its Work at the pool's decode (each Unit holds a Deferred of the answer its Work kind takes, a batch's results checked to its length there, a mismatch the worker's protocol failure that loses the unit) and make each Evaluator round answer a closed union, complete with exactly one result per order or stopped with the prefix and the stopping result, so resultsOf, seriesRanOf, countAnswerOf and listedOf and every zip-truncation and die-on-missing branch in search.ts are deleted and exhaustSearch's exhausted carries the counted size."
+		},
+		{
+			"n": 3,
+			"title": "NeedCache group failures cached across properties, split Holdings ownership, Deferred races, string-keyed entry cast",
+			"location": "case.ts :: needCacheOf, entryOf, Holdings, takenIn; opening.ts :: judgedGroup",
+			"verdict": "OPEN",
+			"evidence": "Central sub-claim is a documented design, not a defect: needCacheOf's JSDoc states a group's needs are judged as one piece of work (opening.ts: 'a process states its CPU, not a fiber's, so no open of a group can be told apart') and that every later ask 'gets what the first open gave ... the NeedFailed it failed with (its group past its bound among them) ... which no later ask retries'; the failure message names the co-opened members (overranText). Split ownership DISPROVED: worker.ts::ready calls holdings.readied(label, needKeysOf(needs)) before the open, and retire releases every key, so a half-failed open is released at retire; NeedCache.taker is called only from resourcesOf over the property's own needs. Deferred/forkIn race not reachable: release runs only once no readied property on that worker uses the key (Holdings), so no awaiter remains on the closed entry, and an ask after release makes a fresh entry. Holds independently: entryOf mints Context.Service<NeedEntry<A>> from the key string, so two Needs of one key and different A alias unchecked (Need's doc: needs with the same key share it, enforced by nothing).",
+			"disposition": "Owner decision",
+			"files": [
+				"vendor/toolchain/packages/testing/src/runner/case.ts",
+				"vendor/toolchain/packages/testing/src/runner/opening.ts"
+			],
+			"options": "(a) Keep the group's verdict final for every member, as documented: one open per need per worker and one judge per group; cost: a property needing only B is reported unopened on that worker because A overran in the same group (the message names A). (b) Cache only a member's own failure and evict a group-overrun failure for members whose own open had not failed, so a later ask opens B alone under its own budget; cost: a second open (clones, sessions) on the worker and a failure no longer final, with the judge still unable to attribute CPU inside a group. Independently of either: key entries by the Need value (or one owner per key checked at registration) so the string-keyed cast goes."
+		},
+		{
+			"n": 4,
+			"title": "catchCause swallows interruption in defineRunner, collectorOf/collectedBy and cli failing, poisoning cached services",
+			"location": "config.ts :: defineRunner; run.ts :: collectorOf, collectedBy; cli.ts :: failing",
+			"verdict": "DISPROVED",
+			"evidence": "The poisoning claim is refuted by Effect 4.1.4's Effect.cached (node_modules/.pnpm/effect@4.1.4/.../src/internal/effect.ts makeCachedUnsafe): worker.ts wraps config.services in Effect.cached, which runs the build on its own fiber, interrupts it only when every awaiter has left and 'detaches before interruption so new callers start a fresh run'; a detached run 'must not publish its result', and 'interruption is abandonment, so it is never cached'. So an open interrupted by its group's judge or by a release never caches defineRunner's RunnerServicesFailed, and the interrupted awaiter sees its own interruption. collectorOf/collectedBy's catchCause was judged in round 1 (tc-runner2.2.md item 2, ADAPTED: deliberate best-effort collection, the interrupt fires again at the next interruptible step; f0727fd landed the adapted part). cli.ts::failing wraps a whole command at the top of runMain, where an interrupt (SIGINT) ending as CommandFailed exit 2 with Cause.pretty cancels nothing that would otherwise run.",
+			"disposition": "Drop",
+			"files": [
+				"vendor/toolchain/packages/testing/src/runner/config.ts",
+				"vendor/toolchain/packages/testing/src/runner/run.ts",
+				"vendor/toolchain/packages/testing/src/runner/cli.ts"
+			]
+		},
+		{
+			"n": 5,
+			"title": "Drawing runs outside watchedCase and guarded, batch verdict count unchecked, late-use and Perception asymmetries",
+			"location": "case.ts :: evaluateCase, evaluateBatch, slotOf, runsOf, batchScoped, evaluationOf",
+			"verdict": "PROVED",
+			"evidence": "Holds at both shas (case.ts diff is export keywords only). evaluateCase and evaluateBatch call slotOf, which runs the generator (drawing.spaceUnder(...)(recorded.source)), before watchedCase (live.ts: the watchdog that ends a process whose main thread is held past the case's hang limit) and outside guarded, contradicting evaluateCase's JSDoc 'the process's watchdog watches it from before its value is drawn': a draw that holds the event loop is ended only by the pool's unit bound, as lost, with no case report. runsOf reads Arr.get(verdicts, drawn.at) and fails a missing verdict but ignores surplus verdicts, so a checkAll whose verdicts are misaligned (more than drawn cases) assigns them silently. Not holding: Perception is moot, as property.batched and exhaustBatched pass sense {kind: notes} (property.ts searchedOf(..., {kind: 'notes'})); batchScoped's inner drained is never read inside a batch (guarded only keeps); the series late-use map is read after the whole series (series.ts casesRun) and the pool's after the whole round, and both drop a late use after their window, so the asymmetry is window length, not a missing report path.",
+			"disposition": "Land",
+			"files": ["vendor/toolchain/packages/testing/src/runner/case.ts"],
+			"fix": "Give a slot a drawing state ({kind: 'drawing'; order; recorded}) that blockedReport prints from its tape so far, and draw inside watchedCase (and the case's deadline), so the watchdog covers the draw as its doc says; and make checkAll's answer exact, a verdict a drawn case checked by length equality, a surplus failing the batch as a missing one does."
+		},
+		{
+			"n": 6,
+			"title": "Replay shares search's Verdict; judgedAlone reads an unopened replay as unreproduced and retries every shrink token; reproduction pools unbounded and abort the run",
+			"location": "alone.ts :: judgedAlone, failsSo, aloneOn, searchedAlone; protocol.ts :: Verdict, Finding.unreproduced; report.ts :: aloneText",
+			"verdict": "PROVED",
+			"evidence": "alone.ts unchanged 436562a4..83a39fd. failsSo is alone.kind === failed && alone.finding.kind === finding.kind, so a fresh worker whose need did not open (failed/unopened) is 'not failing so'; judgedAlone then runs Effect.findFirst over every held token, each aloneOn forking a pool of one worker (poolOf in Effect.scoped), and returns {kind: unreproduced, alone: judged}, the tape blamed for an infrastructure refusal. Finding.unreproduced.alone is typed Verdict, so report.ts::aloneText keeps explored/exhausted arms no replay produces, and it carries token beside a Replayable whose own token or witness already names it. searchedAlone's E includes PoolFailed, and run.ts::runPackage runs it inside Effect.forEach(..., {concurrency: unbounded}) with no catch, so a reproduction pool that fails to fork fails the whole runPackage instead of that property's line.",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/testing/src/runner/alone.ts",
+				"vendor/toolchain/packages/testing/src/runner/protocol.ts",
+				"vendor/toolchain/packages/testing/src/runner/report.ts",
+				"vendor/toolchain/packages/testing/src/runner/search.ts",
+				"vendor/toolchain/packages/testing/src/runner/run.ts",
+				"vendor/toolchain/packages/testing/src/property.ts"
+			],
+			"fix": "Give replay its own verdict type (replayed with its Printed, or a replay finding), make judgedAlone a total match on it whose unopened (and stale) arm stands as the verdict's own refusal rather than unreproduced and stops the walk over held tokens, type unreproduced.alone by it and drop the duplicate token; and fold a reproduction's PoolFailed into that property's verdict so one property's replay pool cannot end the run."
+		},
+		{
+			"n": 7,
+			"title": "Series cuttability read off the steering tag, hung overrun pre-stringified, wire schemas redeclared weaker",
+			"location": "protocol.ts :: SeriesFrom, sampledSeries, Drawn, Tape, Branch, CaseOutcome.hung; case.ts :: outcomeOf; search.ts :: exploreSearch",
+			"verdict": "PROVED",
+			"evidence": "Unchanged at both shas. protocol.ts::sampledSeries is series.from.kind === stream && from.drawn.kind === unsteered, so whether a series is the cuttable sample is a fact of its steering tag; exploreSearch draws a no-situation property's floor stream as {kind: steered, pending: []} and judgedStream reads it so, which is the only thing keeping the floor uncuttable (replay.ts's own doc: a steered generator decodes one tape differently under different steering, so the tag is not free to choose). protocol.ts redeclares Drawn with Schema.Array(Schema.Finite) where replay.ts's Drawn codec has Schema.Int, and Tape/Branch with Schema.Finite lengths beside the tape.ts/enumerate.ts types; group, deadline and counts decode as Schema.Finite. case.ts::outcomeOf formats a hung case's overrun, waitedOn and within into the leg string on the worker, while LostBy.bound carries Overrun structured (mutate/kills.ts reads lost.by.kind === bound; no reader of hung's overrun exists yet).",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/testing/src/runner/protocol.ts",
+				"vendor/toolchain/packages/testing/src/runner/search.ts",
+				"vendor/toolchain/packages/testing/src/runner/series.ts",
+				"vendor/toolchain/packages/testing/src/runner/case.ts",
+				"vendor/toolchain/packages/testing/src/runner/report.ts",
+				"vendor/toolchain/packages/testing/src/replay.ts"
+			],
+			"fix": "Name a stream series' role in SeriesFrom itself (sketches, witness stream, sample stream) so sampledSeries dispatches on that arm and the steering field means only steering; import replay.ts's Drawn codec and one owner's Tape/Branch codecs with integer schemas instead of redeclaring them, and send hung's Overrun, waits and span structured, formatted in report.ts."
+		},
+		{
+			"n": 8,
+			"title": "SearchRun.id is the stack label, so floorSeed and steered streams change with the stack",
+			"location": "run.ts :: runPackage; protocol.ts :: SearchRun; search.ts :: exploreSearch, tokenCaseOf",
+			"verdict": "PROVED",
+			"evidence": "At 83a39fd (after c7aafaa, which branded RunLabel and removed PropertyRun.label) run.ts::runPackage still passes id: labelOf(found.id, stack) as SearchRun.id, and search.ts::exploreSearch computes floorSeed(run.id) (random.ts floorSeed = fnv1a32 of the label), from which steeredSeed and rotatingSeed derive. A property whose module moves into smallStack therefore draws a different floor and steered stream, contradicting exploreSearch's JSDoc that the witnesses are 'both fixed by the property's identity'. tokenCaseOf and worker.ts::ready re-parse the label with runOfLabel to recover the identity; protocol orders and retire messages carry the label string though each pool serves one stack.",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/testing/src/runner/protocol.ts",
+				"vendor/toolchain/packages/testing/src/runner/search.ts",
+				"vendor/toolchain/packages/testing/src/runner/run.ts",
+				"vendor/toolchain/packages/testing/src/runner/alone.ts",
+				"vendor/toolchain/packages/testing/src/runner/worker.ts",
+				"vendor/toolchain/packages/testing/src/runner/pool.ts"
+			],
+			"fix": "Carry the PropertyId and Stack on SearchRun (the label derived by labelOf only where a token or a line is printed), seed the floor from the PropertyId, and let protocol orders name the PropertyId, so runOfLabel's re-parses inside the run are deleted."
+		},
+		{
+			"n": 9,
+			"title": "runnerRun hands due properties back as prefix selectors, rerunning cached family members; commands read argv on Object.prototype",
+			"location": "cli.ts :: runnerRun, main, commands, run; run.ts :: runPackage, names",
+			"verdict": "PROVED",
+			"evidence": "At 83a39fd cli.ts::runnerRun loads the package, filters cached ids out to due, and calls runPackage with selected: due ids, which loadPackage re-reads and run.ts::names matches as found.id === text || startsWith(text + '/'); load.ts::propertiesOf mints a family member's id as <module>#<export>/<key> from Record keys that may hold '/', so a due member 'k' re-selects a cached member 'k/x', which runs again and is counted both cached and run. cli.ts::commands is a plain object literal indexed commands[named] with argv's first word: 'toString' or 'constructor' resolves Object.prototype's function, which is called as a command and yields a non-Effect, a defect printed by runMain's catchCause, against CONTRIBUTING's Hardened Node rule (a key from outside read with Object.hasOwn, its record a Map or null-prototype object). Also holding: run's root runner is the '' sentinel of routedTo, each runnerRun writes runs/last.json, and usageWritten records the drawn seed when keyed. Fixed on toolchain main, not yet pinned by grizzle: triple conductOf, labelOfWorkers pool lookup and the impossible PoolFailed (286d47e, kindsOf); tokenPropertyOf forking for a missing property (2fd0f63).",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/testing/src/runner/cli.ts",
+				"vendor/toolchain/packages/testing/src/runner/run.ts",
+				"vendor/toolchain/packages/testing/src/runner/load.ts"
+			],
+			"fix": "Have runPackage take the loaded package's due Discovered properties (config, stackOf and the properties themselves) instead of selector strings, so nothing is re-discovered or re-matched by prefix, and hold commands in a null-prototype record or a Map read by Object.hasOwn (and route the root runner as its own variant rather than '')."
+		},
+		{
+			"n": 10,
+			"title": "Empty series rounds, the speculative rotating opening contending with a floor shrink, isolation and kept-token gaps",
+			"location": "search.ts :: exploreSearch, exhaustSearch, isolated, keptFinding, witnessOf",
+			"verdict": "PROVED",
+			"evidence": "Holds at 83a39fd: when a property requires no situation and its reach runs the rotating stream, exploreSearch forks openingSent (dispatched(run, openingSeries, 0)) at once and interrupts it only in the final Effect.ensuring; a floor failure's findingOf runs shrinkInOrder inside judgedStream while the opening round's series (each a whole series of a window's cases or more on one worker, runner/series.ts) keep their workers, and their summaries are dropped. keptFinding sends every decodable kept token before its loop returns stale for an earlier undecodable one, so the tokens after it run unread. Fixed on toolchain main, not yet pinned by grizzle: isolated's predicate skipping unopened and cross-kind outcomes (b6b2a89, round-1 tc-runner2.3.md item 3: one round, the first non-pass whatever it is). Not holding as a defect: dispatched with [] (floorSeries when required, openingSeries at reach witnesses) and series([]) in an empty exhaustion are no-ops in ranInOrder (no unit, no round opened); a lost kept batch isolated by findingOf rather than judgedToken loses no staleness check, since judgedToken checks ranAsToken only on a pass and isolation acts only on non-passes.",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/testing/src/runner/search.ts",
+				"vendor/toolchain/packages/testing/src/runner/protocol.ts"
+			],
+			"fix": "Hold the speculative opening as part of the floor judgement's state so the first floor finding interrupts it (taking its units out of the queue) before its shrink begins, and cut keptFinding's runnable list at the first undecodable token so nothing after a stale token is sent; rounds typed NonEmptyReadonlyArray make the empty dispatches unexpressible."
+		},
+		{
+			"n": 11,
+			"title": "conditions and hardened flags come from cli main's one re-exec, so nested runners run under the root's conditions",
+			"location": "run.ts :: flagsOf, poolSpecOf; cli.ts :: main, run; load.ts :: requiredFlagsAt; config.ts :: RunnerConfig.conditions",
+			"verdict": "PROVED",
+			"evidence": "At 83a39fd run.ts::flagsOf returns process.execArgv (plus SMALL_STACK), and nothing in run.ts reads config.conditions or HARDENED_FLAGS; cli.ts::main re-execs once with requiredFlagsAt(root), the root runner's conditions only. cli.ts::run then runs each nested runner (load.ts runnersAt, each with its own test.config.ts) in the same process, so its parent-side imports (loadPackage, openedRuns) and every worker resolve under the root's --conditions, while affected.ts hashes that runner's closures under its own config.conditions (closuresWeighedOf, conditions: config.conditions), so the verdict key and the run disagree whenever the two differ, against RunnerConfig's doc ('the export conditions its code resolves with (on every process of the run)'). A signal-ended re-exec child (status null) answers 1, the failure status, through child.status ?? 1.",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/testing/src/runner/run.ts",
+				"vendor/toolchain/packages/testing/src/runner/cli.ts",
+				"vendor/toolchain/packages/testing/src/runner/load.ts"
+			],
+			"fix": "Derive every pool's execArgv in run.ts from HARDENED_FLAGS, the runner's own config.conditions and its stack (one flags function requiredFlagsAt and the pool share), and run a nested runner whose required flags differ from this process's in a process started with its own, so no runner inherits another's conditions; a signal-ended child answers the command-failure status."
+		},
+		{
+			"n": 12,
+			"title": "keep.ts: absent leaf read as 0, uniform decisions enumerated whole, throwing candidates crash keptOf",
+			"location": "keep.ts :: probedOf, candidatesOf, drawOn, foundOf, lookedAhead, leavesOf",
+			"verdict": "PROVED",
+			"evidence": "keep.ts unchanged but one export keyword. candidatesOf's uniform/weighted/recalled arm is Array.from({length: hi - lo + 1}), every value then drawn and scored (triedOn) per decision; source.ts pick is UNIFORM, and pattern.ts's character class draws source.pick(0, last) over its code points (a negated class or '.' near 0x10FFFF), so one decision costs about a million full draws, and a public Source.pick over a range past 2^32 throws RangeError. drawOn calls generate(recorder(), space, chooser) uncaught (case.ts::slotOf catches the same throw with Result.try), so one candidate on which the space throws ends the keep command with a defect. probedOf's second.get(path) ?? '' and target.get(path) ?? '' make an absent leaf Number('') = 0, adding phantom offsets (extra draws, never a wrong tape, as foundOf re-checks equality). Not holding as a defect: foundOf's missing tape-status check (a replay of the drawn values is deterministic for a deterministic space), leavesOf skipping symbol keys (nearness only orders candidates).",
+			"disposition": "Land",
+			"files": ["vendor/toolchain/packages/testing/src/runner/keep.ts"],
+			"fix": "Read leaves as Options and take a probe only where both draws and the target hold the path; make a candidate's draw a Result (a throwing candidate is no candidate); and for a uniform decision over more options than the target's literals can pin, take its bounds, the literal offsets and the probed offsets as leaning does instead of every value, with the range's count derived from the decision, not a cap."
+		},
+		{
+			"n": 13,
+			"title": "Globs validated, not parsed: the runner and the workspace gate read one include differently",
+			"location": "include.ts :: isUnsupportedGlob, globMatches, includes, segmentMatches; load.ts :: globbed",
+			"verdict": "PROVED",
+			"evidence": "include.ts unchanged at both shas. isUnsupportedGlob is a boolean over the raw string; the glob stays a string. load.ts::globbed splits it, joins its leading literal segments onto root as a directory (so './src/**/*.test.ts' and 'src//x' resolve through the file system) and matches only the rest with globMatches, while include.ts::includes, which devtools workspace/test-system.ts uses for the same include (no-orphan-test-modules), splits the whole glob against the module's normalized path, so '.' and '' segments never match: the two readers disagree, against include.ts's stated rule that the gate reads every include with the runner's grammar so 'a test module it calls one no runner runs is one the runner never runs'. globMatches's unmemoized ** recursion is C(n+k, k) calls for k stars over n segments, polynomial for the handful of ** a trusted config writes; 'a**b' acting as '*' is ordinary glob behaviour.",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/testing/src/runner/include.ts",
+				"vendor/toolchain/packages/testing/src/runner/load.ts",
+				"vendor/toolchain/packages/devtools/src/workspace/test-system.ts"
+			],
+			"fix": "Parse an include once into a Glob of typed segments (literal, starred, any-segments with consecutive ** collapsed), refusing '.', empty and embedded-** segments at the config, and have globbed and includes both take the parsed Glob (its literal base and its matcher), so the gate and the runner cannot read one glob two ways and isUnsupportedGlob is deleted."
+		}
+	]
+}

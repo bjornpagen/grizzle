@@ -12,19 +12,19 @@
  * @module
  */
 import { assert } from "@bjornpagen/testing/assert"
-import { word } from "@bjornpagen/testing/dictionary"
-import { element, finite, type Gen } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { element, finite, type Gen, recorded } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { loadForm } from "#adapter/load/bind.ts"
 import type { ServedLoad } from "#compiler/plan/load.ts"
-import { lawNames } from "#test/pg/load/plans.dictionary.ts"
+import { lawPlans, modelRefusedOf, planGen, relationOfRead } from "#test/pg/load/plans.fixtures.ts"
 import { lineageAt, lineageTemplate } from "#test/pg/load/reference.fixtures.ts"
 import { shelfAt, shelfTemplate } from "#test/pg/load/shelf.fixtures.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
-import { loadPlans, type PlanNode } from "#test/support/load/explain.ts"
-import { refusedReadsOf } from "#test/support/load/probes.ts"
+import { loadPlans } from "#test/support/load/explain.ts"
+import { type Read, refusedReadsOf } from "#test/support/load/probes.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
 import { ownerSession, Substrate, type SubstrateCase } from "#test/support/substrate/substrate.ts"
 
@@ -117,269 +117,160 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 	}
 )
 
-/** A plan node of the law's own cases: a node type, its relation and alias, its children, its relationship and conditions. */
-const node = (
-	type: string,
-	at: Readonly<Record<string, string>>,
-	plans: ReadonlyArray<PlanNode>
-): PlanNode => ({ "Node Type": type, ...at, Plans: plans }) as PlanNode
+/** What a drawn plan reaches: a session read once a row, a session read once a statement, a whole stored read. */
+type LawSituation =
+	| "a session table read once a row of another relation"
+	| "a session table read once a statement"
+	| "a stored relation read whole"
+	| "a session table only written"
 
-/** A scan of a session table (`grizzle_s_stage`) or a stored one, as `alias`, in `relationship`, with its conditions. */
-const scan = (
-	relation: string,
-	alias: string,
-	relationship: string,
-	conditions: Readonly<Record<string, string>>
-) =>
-	node(
-		Str.startsWith("grizzle_")(relation) ? "Seq Scan" : "Index Scan",
-		{ "Relation Name": relation, Alias: alias, "Parent Relationship": relationship, ...conditions },
-		[]
-	)
+/** Every node of a plan, itself first. */
+const nodesIn = (n: Read): ReadonlyArray<Read> => [n, ...Arr.flatMap(n.Plans ?? [], nodesIn)]
 
-/** The law's cases: a plan of each standing a session table's scan may have, and the probes the law names in it. */
-const lawCases = {
-	"a session table hashed under a SubPlan, built once": {
-		plan: node("Index Scan", { "Relation Name": "book", Alias: "b" }, [
-			node(
-				"Hash Join",
-				{
-					"Parent Relationship": "SubPlan",
-					"Subplan Name": "SubPlan 1",
-					"Hash Cond": "(e.n = s.n)"
-				},
-				[
-					scan("edition", "e", "Outer", { Filter: "(e.book = b.book)" }),
-					node("Hash", { "Parent Relationship": "Inner" }, [
-						scan("grizzle_s_stage", "s", "Outer", {})
-					])
-				]
-			)
-		]),
-		probes: []
-	},
-	"a session table scanned under a SubPlan": {
-		plan: node("Index Scan", { "Relation Name": "book", Alias: "b" }, [
-			scan("grizzle_s_stage", "s", "SubPlan", { Filter: "(s.book = b.book)" })
-		]),
-		probes: ["SubPlan over grizzle_s_stage"]
-	},
-	"a session table on a Nested Loop's inner side": {
-		plan: node("Nested Loop", {}, [
-			scan("book", "b", "Outer", {}),
-			scan("grizzle_s_stage", "s", "Inner", { Filter: "(s.book = b.book)" })
-		]),
-		probes: ["Nested Loop inner over grizzle_s_stage"]
-	},
-	"a session table hashed with a parameter of the row outside it": {
-		plan: node("Index Scan", { "Relation Name": "book", Alias: "b" }, [
-			node(
-				"Hash Join",
-				{
-					"Parent Relationship": "SubPlan",
-					"Subplan Name": "SubPlan 1",
-					"Hash Cond": "(e.n = s.n)"
-				},
-				[
-					scan("edition", "e", "Outer", {}),
-					node("Hash", { "Parent Relationship": "Inner" }, [
-						scan("grizzle_s_stage", "s", "Outer", { Filter: "(s.book = b.book)" })
-					])
-				]
-			)
-		]),
-		probes: ["SubPlan 1 over grizzle_s_stage"]
-	},
-	"a session table hashed into a DISTINCT on a Nested Loop's inner side, built once": {
-		plan: node("Index Scan", { "Relation Name": "book", Alias: "b" }, [
-			node(
-				"Nested Loop",
-				{
-					"Parent Relationship": "SubPlan",
-					"Subplan Name": "SubPlan 1",
-					"Join Filter": "(e.n = s.n)"
-				},
-				[
-					node("Limit", { "Parent Relationship": "Outer" }, [
-						scan("edition", "e", "Outer", { Filter: "(e.book = b.book)" })
-					]),
-					node("Aggregate", { "Parent Relationship": "Inner", Strategy: "Hashed" }, [
-						scan("grizzle_s_stage", "s", "Outer", {})
-					])
-				]
-			)
-		]),
-		probes: []
-	},
-	"a session table on a Nested Loop's inner side beside a one-row plain aggregate": {
-		plan: node("Nested Loop", {}, [
-			node("Aggregate", { "Parent Relationship": "Outer", Strategy: "Plain" }, [
-				scan("grizzle_s_carrier", "c", "Outer", {})
-			]),
-			node("Aggregate", { "Parent Relationship": "Inner", Strategy: "Plain" }, [
-				scan("grizzle_s_stage", "s", "Outer", {})
-			])
-		]),
-		probes: []
-	},
-	"a session table written on a Nested Loop's inner side, never scanned": {
-		plan: node("Nested Loop", {}, [
-			scan("book", "b", "Outer", {}),
-			node(
-				"ModifyTable",
-				{
-					"Parent Relationship": "Inner",
-					Operation: "Insert",
-					"Relation Name": "grizzle_s_stage",
-					Alias: "s"
-				},
-				[node("Result", { "Parent Relationship": "Outer" }, [])]
-			)
-		]),
-		probes: []
-	},
-	"a session table read by an uncorrelated InitPlan under a SubPlan, once": {
-		plan: node("Index Scan", { "Relation Name": "book", Alias: "b" }, [
-			node(
-				"Result",
-				{
-					"Parent Relationship": "SubPlan",
-					"Subplan Name": "SubPlan 1",
-					"One-Time Filter": "(InitPlan 2).col1"
-				},
-				[
-					node(
-						"Aggregate",
-						{ "Parent Relationship": "InitPlan", "Subplan Name": "CTE r9", Strategy: "Plain" },
-						[scan("grizzle_s_stage", "s", "Outer", {})]
-					)
-				]
-			)
-		]),
-		probes: []
-	},
-	"a stored relation read whole by a Seq Scan": {
-		plan: node("Hash Join", { "Hash Cond": "(b.book = s.book)" }, [
-			node("Seq Scan", { "Relation Name": "book", Alias: "b", "Parent Relationship": "Outer" }, []),
-			node("Hash", { "Parent Relationship": "Inner" }, [scan("grizzle_s_stage", "s", "Outer", {})])
-		]),
-		probes: ["whole read of book"]
-	},
-	"a stored relation hashed whole for a session table's join": {
-		plan: node("Hash Join", { "Hash Cond": "(s.book = b.book)" }, [
-			scan("grizzle_s_stage", "s", "Outer", {}),
-			node("Hash", { "Parent Relationship": "Inner" }, [
-				node(
-					"Seq Scan",
-					{ "Relation Name": "book", Alias: "b", "Parent Relationship": "Outer" },
-					[]
-				)
-			])
-		]),
-		probes: ["whole read of book"]
-	},
-	"a session table hashed under a SubPlan, a cast's schema-qualified type in its condition": {
-		plan: node("Index Scan", { "Relation Name": "book", Alias: "b" }, [
-			node(
-				"Hash Join",
-				{
-					"Parent Relationship": "SubPlan",
-					"Subplan Name": "SubPlan 1",
-					"Hash Cond": "((e.n)::gzt_install.__domain_n = s.n)"
-				},
-				[
-					scan("edition", "e", "Outer", {}),
-					node("Hash", { "Parent Relationship": "Inner" }, [
-						scan("grizzle_s_stage", "s", "Outer", {
-							Filter: '((s.text)::"gzt_install"."__text_t" IS NOT NULL)'
-						})
-					])
-				]
-			)
-		]),
-		probes: []
-	},
-	"a CTE over a session table scanned on a Nested Loop's inner side": {
-		plan: node("Nested Loop", {}, [
-			node(
-				"Aggregate",
-				{ "Parent Relationship": "InitPlan", "Subplan Name": "CTE r9", Strategy: "Plain" },
-				[scan("grizzle_s_stage", "s", "Outer", {})]
-			),
-			scan("book", "b", "Outer", {}),
-			node("CTE Scan", { "Parent Relationship": "Inner", "CTE Name": "r9", Alias: "r9" }, [])
-		]),
-		probes: ["Nested Loop inner over CTE r9"]
-	},
-	"a session table read by a parameter-free InitPlan under a rescanned LATERAL, once": {
-		plan: node("Nested Loop", {}, [
-			scan("book", "b", "Outer", {}),
-			node(
-				"Subquery Scan",
-				{ "Parent Relationship": "Inner", Alias: "l", Filter: "(l.book = b.book)" },
-				[
-					node(
-						"Result",
-						{ "Parent Relationship": "Subquery", "One-Time Filter": "(InitPlan 1).col1" },
-						[
-							node(
-								"Aggregate",
-								{
-									"Parent Relationship": "InitPlan",
-									"Subplan Name": "InitPlan 1",
-									Strategy: "Plain"
-								},
-								[scan("grizzle_d_delta", "d", "Outer", {})]
-							)
-						]
-					)
-				]
-			)
-		]),
-		probes: []
-	},
-	"a session table scanned once, a statement's own parameter aside": {
-		plan: node("Hash Join", { "Hash Cond": "(e.book = s.book)" }, [
-			scan("edition", "e", "Outer", { Filter: "(e.n > $1)" }),
-			node("Hash", { "Parent Relationship": "Inner" }, [scan("grizzle_s_stage", "s", "Outer", {})])
-		]),
-		probes: []
-	}
-} as const
-
-type LawCase = keyof typeof lawCases
-
-export const aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation = property.exhaust(
-	finite(word(lawNames)),
+export const aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation = property.explore(
+	recorded(planGen, lawPlans),
 	{
 		needs: {},
-		box: "a plan of each standing a session table's scan may have under the probe law",
 		situations: [
-			"a session table hashed under a SubPlan, built once",
-			"a session table scanned under a SubPlan",
-			"a session table on a Nested Loop's inner side",
-			"a session table hashed with a parameter of the row outside it",
-			"a session table scanned once, a statement's own parameter aside",
-			"a session table hashed into a DISTINCT on a Nested Loop's inner side, built once",
-			"a session table on a Nested Loop's inner side beside a one-row plain aggregate",
-			"a session table written on a Nested Loop's inner side, never scanned",
-			"a session table read by an uncorrelated InitPlan under a SubPlan, once",
-			"a stored relation read whole by a Seq Scan",
-			"a stored relation hashed whole for a session table's join",
-			"a session table hashed under a SubPlan, a cast's schema-qualified type in its condition",
-			"a CTE over a session table scanned on a Nested Loop's inner side",
-			"a session table read by a parameter-free InitPlan under a rescanned LATERAL, once"
+			"a session table read once a row of another relation",
+			"a session table read once a statement",
+			"a stored relation read whole",
+			"a session table only written"
 		],
-		check: (_, c: Case<LawCase>) => (name) =>
+		check: (_, c: Case<LawSituation>) => (plan) =>
 			Effect.sync(() => {
-				c.note(name)
-				assert.deepEqual(refusedReadsOf(lawCases[name].plan), [...lawCases[name].probes], name)
+				const model = modelRefusedOf(plan)
+				const sessions = Arr.filter(nodesIn(plan), (n) =>
+					Str.startsWith("grizzle_")(n["Relation Name"] ?? "")
+				)
+				if (Arr.some(sessions, (n) => Str.endsWith(" Scan")(n["Node Type"]))) {
+					c.note(
+						Arr.some(model, Str.startsWith("grizzle_"))
+							? "a session table read once a row of another relation"
+							: "a session table read once a statement"
+					)
+				}
+				if (Arr.some(sessions, (n) => n["Node Type"] === "ModifyTable")) {
+					c.note("a session table only written")
+				}
+				if (Arr.some(model, (r) => !Str.startsWith("grizzle_")(r) && !Str.startsWith("CTE ")(r))) {
+					c.note("a stored relation read whole")
+				}
+				assertThat(Arr.map(refusedReadsOf(plan), relationOfRead), multisetOf(model))
 			}),
 		oracle: {
-			kind: "specification",
-			name: "PostgreSQL's rescan of a plan's inner side, SubPlan and Hash (nodeHashjoin.c)"
+			kind: "second-implementation",
+			name: "an executor model counting each scan's runs at one row a source and at two (plans.fixtures.ts modelRefusedOf)"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:1"
+				),
+				reason: "a session table hashed under a SubPlan, built once",
+				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:2"
+				),
+				reason: "a session table scanned under a SubPlan",
+				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:3"
+				),
+				reason: "a session table on a Nested Loop's inner side",
+				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:4"
+				),
+				reason: "a session table hashed with a parameter of the row outside it",
+				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:5"
+				),
+				reason: "a session table hashed into a DISTINCT on a Nested Loop's inner side, built once",
+				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:6"
+				),
+				reason: "a session table on a Nested Loop's inner side beside a one-row plain aggregate",
+				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:7"
+				),
+				reason: "a session table written on a Nested Loop's inner side, never scanned",
+				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:8"
+				),
+				reason: "a session table read by an uncorrelated InitPlan under a SubPlan, once",
+				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:9"
+				),
+				reason: "a stored relation read whole by a Seq Scan",
+				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:a"
+				),
+				reason: "a stored relation hashed whole for a session table's join",
+				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:b"
+				),
+				reason:
+					"a session table hashed under a SubPlan, a cast's schema-qualified type in its condition",
+				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:c"
+				),
+				reason: "a CTE over a session table scanned on a Nested Loop's inner side",
+				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:d"
+				),
+				reason: "a session table read by a parameter-free InitPlan under a rescanned LATERAL, once",
+				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:e"
+				),
+				reason:
+					"a session table under an InitPlan, an installation's function called in its filter",
+				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:f"
+				),
+				reason: "a session table scanned once, a statement's own parameter aside",
+				since: "2026-12-13"
+			}
+		],
 		kills: [
 			{
 				file: "test/support/load/probes.ts",
@@ -421,8 +312,8 @@ export const aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation = prope
 			},
 			{
 				file: "test/support/load/probes.ts",
-				original: '/(?<![:\\w$".])(?:',
-				replacement: "/(?:",
+				original: '\'(?<![:\\\\w$".])(?:"((?:',
+				replacement: "'(?:\"((?:",
 				why: "A law that reads a cast's schema-qualified type (`::schema.type`) as a reference to a relation outside the subtree counts a parameter-free hash as parameterized (A's r124, r154, r241 and r345)."
 			},
 			{
@@ -432,6 +323,12 @@ export const aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation = prope
 				replacement:
 					'\t\t: node["Node Type"] === "CTE Scan" && cte !== undefined && !sessionCtes.has(cte)',
 				why: "A law that takes a CTE's once-run producing subtree for its reads passes a CTE Scan of a session table's CTE on a Nested Loop's inner side, its tuplestore reread once a row."
+			},
+			{
+				file: "test/support/load/probes.ts",
+				original: "(?![\\\\w$]|\\\\s*\\\\()",
+				replacement: "(?!\\\\s*\\\\()",
+				why: "A law whose alias pattern backtracks one character into a function's name (`schema.functio` before `n(`) reads an installation's function call as a column of a relation outside the subtree, so a stage's guard calling it counts as parameterized (G's r9)."
 			}
 		]
 	}

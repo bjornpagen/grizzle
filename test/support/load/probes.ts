@@ -13,6 +13,7 @@
  *
  * @module
  */
+import { regex } from "arkregex"
 import { Array as Arr, String as Str } from "effect"
 import { type PlanNode, sessional } from "#test/support/load/explain.ts"
 
@@ -27,13 +28,24 @@ const conditionKeys = [
 	"TID Cond"
 ] as const
 
-/** A node as a probe reads it: its alias and its conditions, beside the fields explain.ts reads. */
-type Read = PlanNode & { readonly "CTE Name"?: string } & {
+/**
+ * A node of EXPLAIN (FORMAT JSON)'s plan as the probe law reads it: the fields explain.ts reads (PlanNode, which every
+ * node of a loadPlans tree is), its alias, strategy, group key, CTE name and conditions, and its children as nodes of the
+ * same reading.
+ */
+export interface Read extends Omit<PlanNode, "Plans"> {
+	readonly Plans?: ReadonlyArray<Read>
 	readonly Alias?: string
 	readonly Strategy?: string
 	readonly "Group Key"?: ReadonlyArray<string>
-} & {
-	readonly [K in (typeof conditionKeys)[number]]?: string
+	readonly "CTE Name"?: string
+	readonly Filter?: string
+	readonly "Index Cond"?: string
+	readonly "Recheck Cond"?: string
+	readonly "Hash Cond"?: string
+	readonly "Merge Cond"?: string
+	readonly "Join Filter"?: string
+	readonly "TID Cond"?: string
 }
 
 /** Whether a node keeps what it built across its parent's rescans when no parameter of it changed. */
@@ -43,11 +55,17 @@ const keeps = (node: Read): boolean =>
 	(node["Node Type"] === "Aggregate" && node.Strategy === "Hashed")
 
 /**
- * A qualified reference `alias.column` in a condition: the alias, quoted or not, before a column that is no call; never
+ * A qualified reference `alias.column` in a condition: the alias, quoted or not, before a whole column name that is no
+ * call (no backtracking into a function's name to dodge its parenthesis); never
  * a cast's type (`::schema.type`) nor a name's tail, so nothing but the start of a name or a quote follows a `:`.
  */
-const qualified =
-	/(?<![:\w$".])(?:"((?:[^"]|"")+)"|([A-Za-z_][\w$]*))\.(?:"(?:[^"]|"")+"|[A-Za-z_][\w$]*)(?!\s*\()/g
+const qualifiedIn = (text: string) =>
+	Str.matchAll(
+		regex(
+			'(?<![:\\w$".])(?:"((?:[^"]|"")+)"|([A-Za-z_][\\w$]*))\\.(?:"(?:[^"]|"")+"|[A-Za-z_][\\w$]*)(?![\\w$]|\\s*\\()',
+			"g"
+		)
+	)(text)
 
 /** The aliases a node's own conditions reference. */
 const referencedOf = (node: Read): ReadonlyArray<string> =>
@@ -55,7 +73,7 @@ const referencedOf = (node: Read): ReadonlyArray<string> =>
 		const text = node[key]
 		return text === undefined
 			? []
-			: Arr.map([...Str.matchAll(qualified)(text)], (m) =>
+			: Arr.map([...qualifiedIn(text)], (m) =>
 					m[1] === undefined ? (m[2] ?? "") : Str.replaceAll('""', '"')(m[1])
 				)
 	})
@@ -63,15 +81,14 @@ const referencedOf = (node: Read): ReadonlyArray<string> =>
 /** The aliases a subtree scans its relations as. */
 const aliasesOf = (node: Read): ReadonlyArray<string> => [
 	...(node.Alias === undefined ? [] : [node.Alias]),
-	...Arr.flatMap((node.Plans ?? []) as ReadonlyArray<Read>, aliasesOf)
+	...Arr.flatMap(node.Plans ?? [], aliasesOf)
 ]
 
 /** Whether a subtree takes a parameter of a row outside it: a condition of a node in it references an alias it does not scan. */
 const parameterized = (node: Read): boolean => {
 	const own = new Set(aliasesOf(node))
 	const outside = (n: Read): boolean =>
-		Arr.some(referencedOf(n), (alias) => !own.has(alias)) ||
-		Arr.some((n.Plans ?? []) as ReadonlyArray<Read>, outside)
+		Arr.some(referencedOf(n), (alias) => !own.has(alias)) || Arr.some(n.Plans ?? [], outside)
 	return outside(node)
 }
 
@@ -96,13 +113,13 @@ const oneRow = (node: Read): boolean =>
 const scans = (node: Read): boolean => Str.endsWith(" Scan")(node["Node Type"])
 
 /** Every node of a plan, itself first. */
-const nodesOf = (node: PlanNode): ReadonlyArray<PlanNode> => [
+const nodesOf = (node: Read): ReadonlyArray<Read> => [
 	node,
 	...Arr.flatMap(node.Plans ?? [], nodesOf)
 ]
 
 /** Every relation a plan node's subtree scans (a ModifyTable's target is no scan). */
-const scannedOf = (node: PlanNode): ReadonlyArray<string> =>
+const scannedOf = (node: Read): ReadonlyArray<string> =>
 	Arr.flatMap(nodesOf(node), (n) => {
 		const relation = n["Relation Name"]
 		return relation !== undefined && scans(n) ? [relation] : []
@@ -113,7 +130,7 @@ const scannedOf = (node: PlanNode): ReadonlyArray<string> =>
  * subtree runs once, but each CTE Scan of it rereads its tuplestore at every rescan, so a CTE Scan of one is a read of
  * the session tables it holds.
  */
-const sessionCtesOf = (node: PlanNode): ReadonlySet<string> =>
+const sessionCtesOf = (node: Read): ReadonlySet<string> =>
 	new Set(
 		Arr.flatMap(nodesOf(node), (n) => {
 			const name = n["Subplan Name"]
@@ -149,7 +166,7 @@ const childStanding = (parent: Read, child: Read, standing: Standing): Standing 
 			: parent["Node Type"] === "Nested Loop" &&
 				  child["Parent Relationship"] === "Inner" &&
 				  !Arr.some(
-						(parent.Plans ?? []) as ReadonlyArray<Read>,
+						parent.Plans ?? [],
 						(side) => side["Parent Relationship"] === "Outer" && oneRow(side)
 				  )
 				? { kind: "perRow", why: "Nested Loop inner" }
@@ -159,7 +176,7 @@ const childStanding = (parent: Read, child: Read, standing: Standing): Standing 
  * Every probe of `node` into a session table, each named by why it runs once a row and the table: a session table's
  * scan that stands per row, or takes a parameter of a row outside it.
  */
-export const probesOf = (node: PlanNode): ReadonlyArray<string> => {
+export const probesOf = (node: Read): ReadonlyArray<string> => {
 	const sessionCtes = sessionCtesOf(node)
 	const walk = (n: Read, standing: Standing): ReadonlyArray<string> => {
 		const relation = readOf(n, sessionCtes)
@@ -173,16 +190,14 @@ export const probesOf = (node: PlanNode): ReadonlyArray<string> => {
 						: []
 		return [
 			...own,
-			...Arr.flatMap((n.Plans ?? []) as ReadonlyArray<Read>, (child) =>
-				walk(child, childStanding(n, child, standing))
-			)
+			...Arr.flatMap(n.Plans ?? [], (child) => walk(child, childStanding(n, child, standing)))
 		]
 	}
 	return walk(node, { kind: "once" })
 }
 
 /** A schema of the server's own catalog, which no load reads as a stored relation. */
-const catalogs = new Set(["pg_catalog", "information_schema"])
+const catalogs: ReadonlySet<string> = new Set(["pg_catalog", "information_schema"])
 
 /**
  * Every whole read of a stored relation in a plan: a Seq Scan of a relation that is neither a session table nor the
@@ -190,7 +205,7 @@ const catalogs = new Set(["pg_catalog", "information_schema"])
  * probe; a read of a whole stored relation costs the relation's size, not the load's (L2's ruling: strict, no read
  * whole by design until the load file states one).
  */
-export const wholeReadsOf = (node: PlanNode): ReadonlyArray<string> => {
+export const wholeReadsOf = (node: Read): ReadonlyArray<string> => {
 	const relation = node["Relation Name"]
 	const schema = node.Schema
 	const own =
@@ -204,7 +219,7 @@ export const wholeReadsOf = (node: PlanNode): ReadonlyArray<string> => {
 }
 
 /** A plan's reads the load laws refuse: its probes into session tables and its whole reads of stored relations. */
-export const refusedReadsOf = (node: PlanNode): ReadonlyArray<string> => [
+export const refusedReadsOf = (node: Read): ReadonlyArray<string> => [
 	...probesOf(node),
 	...wholeReadsOf(node)
 ]

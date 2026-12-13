@@ -1,0 +1,38 @@
+DRAFT: github.com/arktypeio/arktype issue, using the Bug template's fields (.github/ISSUE_TEMPLATE/bug_report.md).
+Not filed.
+
+Title: ArkRegex: a union repeated three or more times widens to `${string}` however few strings it holds
+
+### Search Terms
+
+arkregex quantifier union, regex infer repetition, {3} widens, isUnionString, loopUntilMin, character class repeated,
+regex template literal string, exact union quantifier
+
+### Context
+
+- ArkType version: arkregex 0.0.21 and 0.0.22 (0.0.15 inferred these exactly)
+- TypeScript version (5.1+): 7.1.1-rc
+- Other context: Linux arm64, Node 26.13.1
+
+### Repro
+
+```ts
+import type { regex } from "arkregex"
+type Exact<t, u> = [t] extends [u] ? ([u] extends [t] ? true : t) : t
+
+// eight strings, inferred as `aa${string}` | `ab${string}` | `ba${string}` | `bb${string}`
+export const three: Exact<regex.infer<"^[ab]{3}$">, "aaa" | "aab" | "aba" | "abb" | "baa" | "bab" | "bba" | "bbb"> = true
+```
+
+At its second repetition quantify tests the atom with isUnionString and, a union, writes the rest as `${string}`
+(loopFromZero, loopUntilMin, loopUntilMax: `repetitions["length"] extends 2 ? isUnionString<base> extends true`). The
+test decides by the repetition count, so `[ab]{3}`, eight strings, widens beside `[a-z]{2}`, which never reaches it.
+The inferred type stays sound but loses every member past the second repetition.
+
+Suggested fix (quantify.patch, against the published out/quantify.d.ts; the same three lines in ark/regex/quantify.ts):
+decide by the language's size instead. At the same checkpoint, count the members the repetition writes, the sum of
+b^k for k from min to max (b^min when unbounded), b the atom's member count (unionToTuple), saturating at 100,000,
+TypeScript's union limit (TS2590, "Expression produces a union type that is too complex to represent"), and widen
+only at that limit. Below it the repetition is written out exactly, as 0.0.15 did; at it, it widens as now. With the
+patch, `[ab]{3}` and `(a|b){1,3}` infer exactly, `[ab]{16}` writes its 65,536 strings, `[abcdefgh]{6}` (262,144)
+widens, and nothing draws TS2590 (repro.sh, skipLibCheck off).

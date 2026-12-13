@@ -1,0 +1,358 @@
+/** The payroll ledger fixture as a SchemaDesc: the Payroll schema, its relations, rosters, domains and laws. */
+import { type GuardDesc, guardedExpr, type SchemaDesc } from "#compiler/ir/desc.ts"
+import { Numeric } from "#compiler/scalar/values/decimal.ts"
+import {
+	type AuthoredStatementDesc,
+	betweenExpr,
+	charLength,
+	check,
+	closed,
+	closedRelation,
+	contained,
+	counted,
+	decodedSchema,
+	eq,
+	f,
+	field,
+	fin,
+	fold,
+	ge,
+	key,
+	le,
+	literal,
+	mirrors,
+	mutable,
+	ne,
+	on,
+	onWhere,
+	relation,
+	unit,
+	value
+} from "#test/support/fixtures/ir/desc.ts"
+
+/** Domains, each a domain named after it, and the structural text refinements. */
+const Cents = f.domain("Cents", f.bigint, ge(value, literal(0n)))
+const Rate = f.domain("Rate", f.numeric(7, 6), betweenExpr(value, literal(0n), literal(1n)))
+const Micros = f.domain("Micros", f.bigint, ge(value, literal(0n)))
+const Instant = f.domain("Instant", f.bigint, undefined)
+const Week = f.domain("Week", f.bigint, undefined)
+const Ein = f.domain("Ein", f.regex("^[0-9]{2}-[0-9]{7}$", "u"), undefined)
+const LegalName = f.domain("LegalName", f.regex("^.+$", "su"), le(charLength(value), literal(300)))
+const EmployeeCode = f.regex("^E[0-9]{6}$", "u")
+const CostCenter = f.regex("^CC-[0-9]{4}$", "u")
+const AccountNo = f.regex("^[0-9]{4,17}$", "u")
+const Digest = f.regex("^[0-9a-f]{64}$", "u")
+const Memo = f.wildcard
+
+/** Numeric.of checks the exact string at construction. */
+const dec = (exact: string): Numeric => Numeric.of(exact)
+
+/** The closed rosters. */
+const Basis = closed.ordered("Basis", ["salaried", "hourly"])
+const Stage = closed.ordered("Stage", ["draft", "approved", "paid", "voided"])
+const ShiftStatus = closed.ordered("ShiftStatus", ["pending", "approved"])
+const LeaveReason = closed.ordered("LeaveReason", ["vacation", "sick", "unpaid"])
+const Filing = closed.ordered("Filing", ["single", "joint", "head"])
+const LedgerAccount = closed.ordered("LedgerAccount", ["GrossWages", "NetPay", "Withholding"])
+const Side = closed.ordered("Side", ["debit", "credit"])
+const Levy = closed.ordered("Levy", ["SocialSecurity", "Medicare", "Futa"])
+
+/** Each levy's rates: a closed relation keyed by its levy. */
+const LevyRate = closedRelation(
+	"LevyRate",
+	{ levy: f.closedId("Levy"), employeeRate: Rate, employerRate: Rate },
+	["levy"],
+	[
+		{ levy: "SocialSecurity", employeeRate: dec("0.062"), employerRate: dec("0.062") },
+		{ levy: "Medicare", employeeRate: dec("0.0145"), employerRate: dec("0.0145") },
+		{ levy: "Futa", employeeRate: dec("0"), employerRate: dec("0.006") }
+	]
+)
+
+/** The relations. */
+/** An employer: its approvers a counted family, `approvers` their drawn count. */
+const Employer = relation("Employer", { id: f.id, ein: Ein, name: LegalName, approvers: f.drawn }, [
+	"id"
+])
+const Employee = relation(
+	"Employee",
+	{ id: f.id, employer: f.id, code: EmployeeCode, name: LegalName },
+	["id"]
+)
+const ReportsTo = relation("ReportsTo", { employee: f.id, manager: f.id }, ["employee"])
+const Approver = relation("Approver", { employer: f.id, approver: f.id }, ["employer", "approver"])
+
+const TaxProfile = relation(
+	"TaxProfile",
+	{ employee: f.id, filing: f.closedId("Filing"), extra: Cents },
+	["employee"]
+)
+
+const Employment = relation(
+	"Employment",
+	{ employee: f.id, during: f.range(Instant, undefined), basis: f.closedId("Basis") },
+	["employee", "during"]
+)
+
+const Assignment = relation(
+	"Assignment",
+	{ employee: f.id, during: f.range(Instant, undefined), costCenter: CostCenter },
+	["employee", "during"]
+)
+
+const Salary = relation(
+	"Salary",
+	{ employee: f.id, during: f.range(Instant, undefined), annual: Cents },
+	["employee", "during"]
+)
+
+const Leave = relation(
+	"Leave",
+	{ employee: f.id, during: f.range(Instant, undefined), reason: f.closedId("LeaveReason") },
+	["employee", "during"]
+)
+
+/** A timesheet: its shifts a counted family, `approvedHours` the sum fold of its approved shifts' hours. */
+const Timesheet = relation(
+	"Timesheet",
+	{
+		employee: f.id,
+		week: Week,
+		ceiling: Micros,
+		shifts: f.drawn,
+		approvedHours: f.accumulated(f.bigint, 0n)
+	},
+	["employee", "week"]
+)
+
+/** The guard that a shift's width fits a bigint. */
+const shiftWidthFits: GuardDesc = { kind: "within", low: 0n, high: 9223372036854775807n }
+
+/** A shift, whose `hours` PostgreSQL generates from its range: its width (fin.md §6, "duration"). */
+const Shift = relation(
+	"Shift",
+	{
+		employee: f.id,
+		during: f.range(Instant, undefined),
+		week: Week,
+		status: f.closedId("ShiftStatus"),
+		hours: f.generated(f.bigint, {
+			kind: "when",
+			guard: shiftWidthFits,
+			subject: { kind: "compute", fn: "width", args: [field("during")] },
+			proved: {
+				kind: "cast",
+				to: f.bigint,
+				arg: guardedExpr(shiftWidthFits, {
+					kind: "compute",
+					fn: "width",
+					args: [field("during")]
+				})
+			},
+			otherwise: literal(0n)
+		})
+	},
+	["employee", "during"]
+)
+
+const PayRun = relation(
+	"PayRun",
+	{ id: f.id, employer: f.id, period: f.range(Instant, undefined), stage: f.closedId("Stage") },
+	["id"]
+)
+const Approval = relation("Approval", { run: f.id, approver: f.id, at: Instant }, ["run"])
+const Payment = relation("Payment", { run: f.id, settled: Instant }, ["run"])
+const Voiding = relation("Voiding", { run: f.id, reason: Memo }, ["run"])
+const Reissue = relation("Reissue", { run: f.id, replaces: f.id }, ["run"])
+/** A pay line: its deposits a counted family, `deposited` the sum fold of their amounts. */
+const PayLine = relation(
+	"PayLine",
+	{
+		id: f.id,
+		run: f.id,
+		employee: f.id,
+		gross: Cents,
+		net: Cents,
+		offCycle: f.boolean,
+		deposits: f.drawn,
+		deposited: f.accumulated(Cents, 0n)
+	},
+	["id"]
+)
+const OffCycleReason = relation("OffCycleReason", { line: f.id, reason: Memo }, ["line"])
+const Deposit = relation(
+	"Deposit",
+	{ line: f.id, account: AccountNo, amount: Cents, remainder: f.boolean },
+	["line", "account"]
+)
+
+const LevyLine = relation(
+	"LevyLine",
+	{ line: f.id, levy: f.closedId("Levy"), employeeRate: Rate, withheld: Cents },
+	["line", "levy"]
+)
+
+const Posting = relation(
+	"Posting",
+	{
+		line: f.id,
+		account: f.closedId("LedgerAccount"),
+		side: f.closedId("Side"),
+		amount: Cents
+	},
+	["line", "account"]
+)
+const Request = relation("Request", { id: f.id, digest: Digest, result: Memo }, ["id"])
+
+const payrollRelations = [
+	Basis,
+	Stage,
+	ShiftStatus,
+	LeaveReason,
+	Filing,
+	LedgerAccount,
+	Side,
+	Levy,
+	LevyRate,
+	Employer,
+	Employee,
+	ReportsTo,
+	Approver,
+	TaxProfile,
+	Employment,
+	Assignment,
+	Salary,
+	Leave,
+	Timesheet,
+	Shift,
+	PayRun,
+	Approval,
+	Payment,
+	Voiding,
+	Reissue,
+	PayLine,
+	OffCycleReason,
+	Deposit,
+	LevyLine,
+	Posting,
+	Request
+] as const
+
+/** A run's stage carries its payload: a paid run's payment, a voided run's voiding, each mirrored with its runs. */
+const stagePayloads = Object.freeze([
+	...mirrors(
+		on("Payment", ["run"]),
+		onWhere("PayRun", ["id"], eq(field("stage"), literal("paid")))
+	),
+	...mirrors(
+		on("Voiding", ["run"]),
+		onWhere("PayRun", ["id"], eq(field("stage"), literal("voided")))
+	)
+])
+
+/**
+ * The laws, statement by statement.
+ *
+ * Its statements hold every law family of the first compiler: candidate keys; opt-ins to in-place change; a row check;
+ * containments into keyed relations and into closed facts (a roster, and closed tuples); keyed equality, unconditional
+ * and conditional; a run's stage as a tagged header whose paid and voided runs each mirror their payload, where draft
+ * and approved runs carry none; a selected target and selected sources; range coverage (mirrors, plain, selected target,
+ * selected source); and the counting and summing laws, each by fin.md §6, as test/support/fixtures/api/payroll.ts
+ * states them: at most one reissue per run and one remainder deposit per line, keys over a side; at least one approver
+ * per employer and at most four deposits per line, counted families with a row check on the owner's count; the
+ * deposits' amounts summing to the line's net and its approved shifts' hours within its timesheet's ceiling, sum folds
+ * with a row check on the end; and a line's net within its gross, a row check.
+ */
+const payrollStatements: ReadonlyArray<AuthoredStatementDesc> = [
+	key(on("Employer", ["ein"])),
+	key(on("Employee", ["employer", "code"])),
+	key(on("PayLine", ["run", "employee"])),
+	unit("Entity", { id: f.id }),
+	unit("Employee", { employee: f.id }),
+	mutable("PayRun"),
+	mutable("Shift"),
+	mutable("Timesheet"),
+	check("NotOwnManager", "ReportsTo", ne(field("employee"), field("manager"))),
+	contained(on("Employee", ["employer"]), on("Employer", ["id"])),
+	contained(on("ReportsTo", ["employee"]), on("Employee", ["id"])),
+	contained(on("ReportsTo", ["manager"]), on("Employee", ["id"])),
+	contained(on("Approver", ["employer"]), on("Employer", ["id"])),
+	contained(on("Approver", ["approver"]), on("Employee", ["id"])),
+	contained(on("Employment", ["employee"]), on("Employee", ["id"])),
+	contained(on("Timesheet", ["employee"]), on("Employee", ["id"])),
+	contained(on("Shift", ["employee"]), on("Employee", ["id"])),
+	contained(on("PayRun", ["employer"]), on("Employer", ["id"])),
+	contained(on("Approval", ["run"]), on("PayRun", ["id"])),
+	contained(on("Approval", ["approver"]), on("Employee", ["id"])),
+	contained(on("Payment", ["run"]), on("Approval", ["run"])),
+	contained(on("Reissue", ["run"]), on("PayRun", ["id"])),
+	contained(on("PayLine", ["run"]), on("PayRun", ["id"])),
+	contained(on("PayLine", ["employee"]), on("Employee", ["id"])),
+	contained(on("Deposit", ["line"]), on("PayLine", ["id"])),
+	contained(on("LevyLine", ["line"]), on("PayLine", ["id"])),
+	contained(on("Posting", ["line"]), on("PayLine", ["id"])),
+	contained(on("Employment", ["basis"]), on("Basis", ["id"])),
+	contained(on("LevyLine", ["levy", "employeeRate"]), on("LevyRate", ["levy", "employeeRate"])),
+	...mirrors(on("Employee", ["id"]), on("TaxProfile", ["employee"])),
+	...mirrors(
+		onWhere("PayLine", ["id"], eq(field("offCycle"), literal(true))),
+		on("OffCycleReason", ["line"])
+	),
+	...stagePayloads,
+	contained(
+		on("Reissue", ["replaces"]),
+		onWhere("PayRun", ["id"], eq(field("stage"), literal("voided")))
+	),
+	contained(
+		onWhere("PayRun", ["id"], eq(field("stage"), literal("approved"))),
+		on("Approval", ["run"])
+	),
+	contained(
+		onWhere("Shift", ["employee", "week"], eq(field("status"), literal("approved"))),
+		on("Timesheet", ["employee", "week"])
+	),
+	...mirrors(on("Assignment", ["employee", "during"]), on("Employment", ["employee", "during"])),
+	contained(on("Leave", ["employee", "during"]), on("Employment", ["employee", "during"])),
+	key(onWhere("Employment", ["employee", "during"], eq(field("basis"), literal("salaried")))),
+	contained(
+		on("Salary", ["employee", "during"]),
+		onWhere("Employment", ["employee", "during"], eq(field("basis"), literal("salaried")))
+	),
+	contained(
+		onWhere("Shift", ["employee", "during"], eq(field("status"), literal("approved"))),
+		on("Employment", ["employee", "during"])
+	),
+	counted(on("Approver", ["employer"]), fin("Employer", "approvers")),
+	check("AtLeastOneApprover", "Employer", ge(field("approvers"), literal(1n))),
+	key(on("Reissue", ["replaces"])),
+	key(onWhere("Deposit", ["line"], eq(field("remainder"), literal(true)))),
+	counted(on("Deposit", ["line"]), fin("PayLine", "deposits")),
+	check("AtMostFourDeposits", "PayLine", le(field("deposits"), literal(4n))),
+	fold(
+		fin("PayLine", "deposits"),
+		"sum",
+		on("Deposit", ["line", "amount"]),
+		on("PayLine", ["id", "deposited"])
+	),
+	check("DepositsSumToNet", "PayLine", eq(field("deposited"), field("net"))),
+	check("NetWithinGross", "PayLine", le(field("net"), field("gross"))),
+	counted(on("Shift", ["employee", "week"]), fin("Timesheet", "shifts")),
+	fold(
+		fin("Timesheet", "shifts"),
+		"sum",
+		onWhere("Shift", ["employee", "week", "hours"], eq(field("status"), literal("approved"))),
+		on("Timesheet", ["employee", "week", "approvedHours"])
+	),
+	check(
+		"ApprovedHoursWithinCeiling",
+		"Timesheet",
+		le(field("approvedHours"), { kind: "base", arg: field("ceiling") })
+	)
+]
+
+export const PayrollDesc: SchemaDesc = decodedSchema({
+	name: "Payroll",
+	relations: payrollRelations,
+	statements: payrollStatements,
+	bases: []
+})
