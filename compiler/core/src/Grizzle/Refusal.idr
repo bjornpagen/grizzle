@@ -174,6 +174,49 @@ data Reserved : Type where
   ||| A PostgreSQL system column's name (xmin, xmax, cmin, cmax, ctid, tableoid), which no table's attribute may take.
   SystemColumn : Reserved
 
+||| The precondition a partial operation needs of an operand: what nothing in a read proved.
+public export
+data PartialPrecondition : Type where
+  ||| A divisor or modulus other than zero.
+  NonZero : PartialPrecondition
+  ||| An argument of at least zero (a square root, a logarithm's base cases).
+  NonNegative : PartialPrecondition
+  ||| An argument above zero (a logarithm).
+  Positive : PartialPrecondition
+  ||| A finite float (a cast to an exact type).
+  Finite : PartialPrecondition
+  ||| A value within the target's bounds, each as its literal (a narrowing cast).
+  Within : (low : String) -> (high : String) -> PartialPrecondition
+  ||| A text of the target's lexical form (a cast from text).
+  LexicalForm : (target : ScalarTy) -> PartialPrecondition
+
+||| What a resource bound counts.
+public export
+data ResourceKind : Type where
+  IdentifierBytes : ResourceKind
+  TableColumns : ResourceKind
+  ResultColumns : ResourceKind
+  FunctionArguments : ResourceKind
+  StatementParameters : ResourceKind
+  IndexEntryBytes : ResourceKind
+  RegexCompileSpace : ResourceKind
+  LocksPerTransaction : ResourceKind
+  WireBytes : ResourceKind
+  HeldBytes : ResourceKind
+  ArrayElements : ResourceKind
+
+||| How a union's arms of different headings fail to name their arm.
+public export
+data DiscriminantFault : Type where
+  ||| No attribute is bound to a literal in every arm's head.
+  DiscriminantUnbound : DiscriminantFault
+  ||| The attributes bound to literals in every head take one literal in two arms.
+  DiscriminantAlike : (attributes : NonEmpty String) -> DiscriminantFault
+
+||| The aggregate an aggregation over a projection names.
+public export
+data AggregateKind = AggregateCount | AggregateSum | AggregateMean | AggregateMin | AggregateMax
+
 ||| Every refusal of an author's schema description.
 public export
 data RefusalKind : Type where
@@ -189,6 +232,18 @@ data RefusalKind : Type where
   UnknownDeclaration : (kind : DeclKind) -> (name : String) -> (nearest : Nearest) -> RefusalKind
   ||| A name PostgreSQL cannot hold as an identifier: past NAMEDATALEN - 1 bytes.
   NameTooLong : (name : String) -> RefusalKind
+  ||| Two declarations whose names convert to one PostgreSQL identifier.
+  IdentifierCollision : (identifier : String) -> (first : DeclPath) -> (second : DeclPath) -> RefusalKind
+  ||| A count past a PostgreSQL or engine bound: what is counted, of what, how many, and the bound.
+  ResourceBound : (kind : ResourceKind) -> (subject : String) -> (actual : Nat) -> (limit : Nat) -> (0 past : LtNat limit actual) -> RefusalKind
+  ||| A partial operation whose precondition nothing in the read proves.
+  PartialOperation : (operation : String) -> (precondition : PartialPrecondition) -> RefusalKind
+  ||| An order over a relation whose attributes name none of its keys, so rows it ties come back in no stated order.
+  UnstatedKey : (relation : QualName) -> (order : List String) -> RefusalKind
+  ||| A union of arms of different headings that no literal attribute tells apart.
+  MissingDiscriminant : (fault : DiscriminantFault) -> RefusalKind
+  ||| An aggregate over a match that binds none of its source's keys, so a fact matched twice counts twice.
+  AggregateOverProjection : (aggregate : AggregateKind) -> (source : QualName) -> (key : NonEmpty String) -> RefusalKind
   ||| A name the engine makes itself: spelt like one of its identifiers, or the name of a program it generates from a
   ||| policy. The engine never overwrites or renames the author's declaration.
   ReservedName : (name : String) -> (reserved : Reserved) -> RefusalKind
@@ -341,6 +396,12 @@ refusalCodeNumber (UnknownAttribute _ _ _) = MkBelow32 103 Refl
 refusalCodeNumber (DeclaredTwice _ _ _) = MkBelow32 104 Refl
 refusalCodeNumber (UnknownDeclaration _ _ _) = MkBelow32 105 Refl
 refusalCodeNumber (NameTooLong _) = MkBelow32 106 Refl
+refusalCodeNumber (IdentifierCollision _ _ _) = MkBelow32 120 Refl
+refusalCodeNumber (ResourceBound _ _ _ _ _) = MkBelow32 91 Refl
+refusalCodeNumber (PartialOperation _ _) = MkBelow32 520 Refl
+refusalCodeNumber (UnstatedKey _ _) = MkBelow32 521 Refl
+refusalCodeNumber (MissingDiscriminant _) = MkBelow32 522 Refl
+refusalCodeNumber (AggregateOverProjection _ _ _) = MkBelow32 523 Refl
 refusalCodeNumber (ReservedName _ _) = MkBelow32 107 Refl
 refusalCodeNumber (UnknownBaseLayer _) = MkBelow32 108 Refl
 refusalCodeNumber (LayerCycle _) = MkBelow32 109 Refl
@@ -440,6 +501,40 @@ mapOutcome : (a -> b) -> Outcome a -> Outcome b
 mapOutcome f (Done x) = Done (f x)
 mapOutcome _ (Refused rs) = Refused rs
 mapOutcome _ (Internal i) = Internal i
+
+namespace CertainResult
+  ||| The result of a pass that cannot refuse the author but can detect its own bug: a value, or an internal error.
+  public export
+  data Certain : Type -> Type where
+    Sure : a -> Certain a
+    Internal : Ice -> Certain a
+
+  export
+  andThen : Certain a -> (a -> Certain b) -> Certain b
+  andThen (Sure x) f = f x
+  andThen (Internal i) _ = Internal i
+
+  export
+  mapCertain : (a -> b) -> Certain a -> Certain b
+  mapCertain f (Sure x) = Sure (f x)
+  mapCertain _ (Internal i) = Internal i
+
+  ||| A pass over every element, until an internal error, which wins.
+  export
+  gatherAll : (a -> Certain b) -> List a -> Certain (List b)
+  gatherAll f xs = go xs []
+    where
+      go : List a -> List b -> Certain (List b)
+      go [] acc = Sure (reverse acc)
+      go (y :: ys) acc = case f y of
+        Sure z => go ys (z :: acc)
+        Internal i => Internal i
+
+  ||| A certain result read where a pass may refuse.
+  export
+  asOutcome : Certain a -> Outcome a
+  asOutcome (Sure x) = Done x
+  asOutcome (Internal i) = Grizzle.Refusal.Internal i
 
 ||| Both outcomes, each decided on its own: every refusal of both is kept, in order; an internal error wins.
 export

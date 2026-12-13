@@ -62,6 +62,37 @@ shown t = pack ('"' :: escape (unpack t))
           else '\\' :: 'u' :: '{' :: hexDigit (n `div` 1048576) :: hexDigit ((n `div` 65536) `mod` 16) :: hex4 (n `mod` 65536) ++ '}' :: escape cs
 
 public export
+resourceText : ResourceKind -> String
+resourceText IdentifierBytes = "bytes of an identifier"
+resourceText TableColumns = "columns of a table"
+resourceText ResultColumns = "columns of a result row"
+resourceText FunctionArguments = "arguments of a function"
+resourceText StatementParameters = "parameters of a statement"
+resourceText IndexEntryBytes = "bytes of an index entry"
+resourceText RegexCompileSpace = "states of a compiled pattern"
+resourceText LocksPerTransaction = "locks in one transaction"
+resourceText WireBytes = "bytes on the wire"
+resourceText HeldBytes = "bytes held in memory"
+resourceText ArrayElements = "elements of an array"
+
+public export
+preconditionText : PartialPrecondition -> String
+preconditionText NonZero = "the operand is not zero"
+preconditionText NonNegative = "the operand is at least zero"
+preconditionText Positive = "the operand is above zero"
+preconditionText Finite = "the operand is finite"
+preconditionText (Within lo hi) = "the operand is within " ++ lo ++ " and " ++ hi
+preconditionText (LexicalForm t) = "the text is of the lexical form of " ++ scalarTyKey t
+
+public export
+aggregateKindText : AggregateKind -> String
+aggregateKindText AggregateCount = "count"
+aggregateKindText AggregateSum = "sum"
+aggregateKindText AggregateMean = "mean"
+aggregateKindText AggregateMin = "min"
+aggregateKindText AggregateMax = "max"
+
+public export
 nearest : Nearest -> String
 nearest (NearestName n) = "; did you mean " ++ quoted n ++ "?"
 nearest NoNearest = ""
@@ -182,6 +213,22 @@ formatRefusalKind (InvalidLiteral what (NotADecimal t)) =
 formatRefusalKind (InclusionDependencyArity from to) =
   "the sides of this inclusion dependency name " ++ show from ++ " and " ++ show to ++ " attributes; they need one arity"
 formatRefusalKind (UnknownDeclaration k n near) = "no " ++ declKindWord k ++ " is named " ++ quoted n ++ nearest near
+formatRefusalKind (IdentifierCollision ident a b) =
+  decl a ++ " and " ++ decl b ++ " both convert to the PostgreSQL identifier " ++ quoted ident ++ "; rename one"
+formatRefusalKind (ResourceBound kind subject actual limit _) =
+  subject ++ " takes " ++ show actual ++ " " ++ resourceText kind ++ ", past the bound of " ++ show limit ++ "; split it or shrink it"
+formatRefusalKind (PartialOperation op pre) =
+  quoted op ++ " is defined only where " ++ preconditionText pre ++ ", which nothing here proves; guard the operand, or give it a type that holds it"
+formatRefusalKind (UnstatedKey r order) =
+  "the order " ++ (if null order then "(none)" else "(" ++ quotedList order ++ ")") ++ " over " ++ qual r
+    ++ " names no key of it, so rows it ties come back in no stated order; end the order with a key's attributes"
+formatRefusalKind (MissingDiscriminant DiscriminantUnbound) =
+  "the union's arms have different headings and no attribute is bound to a literal in every head; bind one, a literal per arm"
+formatRefusalKind (MissingDiscriminant (DiscriminantAlike as)) =
+  "the union's arms have different headings and their literal attributes (" ++ quotedNames as ++ ") take one literal in two arms; give each arm its own"
+formatRefusalKind (AggregateOverProjection agg src key) =
+  "a " ++ aggregateKindText agg ++ " reads each fact it matches once, by its key, and this match of " ++ qual src
+    ++ " binds none of its keys: bind (" ++ quotedNames key ++ ") in the match, or aggregate a query of the distinct values"
 formatRefusalKind (NameTooLong n) =
   quoted n ++ " is " ++ show (utf8Length n) ++ " bytes; PostgreSQL keeps at most 63 bytes of a name, so shorten it"
 formatRefusalKind (ReservedName n EngineIdentifier) = quoted n ++ " is spelt like a name the engine makes; rename the declaration"
