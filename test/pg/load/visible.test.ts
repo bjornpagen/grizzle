@@ -66,8 +66,8 @@ export const aWrittenRelationReadAtEveryDocumentIsTheRelationAsThePerCallPathLea
 			},
 			{
 				file: "packages/engine/src/load/visible.ts",
-				original: "\t\t\tlit.bool(false)\n",
-				replacement: "\t\t\tlit.bool(true)\n",
+				original: "\t\t\t),\n\t\t\tlit.bool(false)\n",
+				replacement: "\t\t\t),\n\t\t\tlit.bool(true)\n",
 				why: "A key the map does not hold read as credited past every document: a row the apply never wrote stands at no document."
 			},
 			{
@@ -78,16 +78,23 @@ export const aWrittenRelationReadAtEveryDocumentIsTheRelationAsThePerCallPathLea
 			},
 			{
 				file: "packages/engine/src/load/visible.ts",
-				original: '\t\t\t[sideIs(change, "removed")]\n',
-				replacement: "\t\t\t[]\n",
-				why: "A refill's added rows read as withdrawn: a key's new row stands twice, and before the document that wrote it."
+				original: "\t\t\t\t\t[sideIs(change, side)]\n",
+				replacement: "\t\t\t\t\t[]\n",
+				why: "A delta's two sides in one map: a key changed holds two entries (22030), a key added one it never withdrew."
+			},
+			{
+				file: "packages/engine/src/load/visible.ts",
+				original: '\t\t\t[firstNonNull([binary("?", e, text(entryDocument)), lit.bool(false)])]\n',
+				replacement: "\t\t\t[lit.bool(true)]\n",
+				why: "A key the map does not hold read as a row: a row of no value stands for every key."
 			},
 			{
 				file: "packages/engine/src/load/visible.ts",
 				original:
-					"\t\t\tequalities.map((e) => eq(col(alias, e.column), col(e.equals.alias, e.equals.column))),\n",
-				replacement: "\t\t\t[],\n",
-				why: "A withdrawn row joined to its reader by the document alone: every withdrawn row of the relation stands for every key read."
+					'\t\t\t\t\t[...keys.map((k) => target(k)), target(call("max", [col(held, documentColumn)]))],\n',
+				replacement:
+					'\t\t\t\t\t[...keys.map((k) => target(k)), target(call("min", [col(held, documentColumn)]))],\n',
+				why: "An inserted row credited to its key's least credit: the row's document disagrees with standsAt's."
 			}
 		]
 	})

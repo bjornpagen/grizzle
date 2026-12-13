@@ -13,7 +13,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, String as Str } from "effect"
 import { type Carrier, carriers } from "#compiler/ir/scalar.ts"
 import { canonicalKey, standsAt, type Visible } from "#compiler/load/visible.ts"
-import { objectName } from "#compiler/sql/build.ts"
+import { objectName, types } from "#compiler/sql/build.ts"
 import { throwsDefect } from "#test/support/assert.ts"
 
 const canonical: ReadonlySet<Carrier> = new Set<Carrier>([
@@ -88,6 +88,7 @@ export const aKeyWiderThanAFunctionsArgumentsHasNoMap = property.exhaust(
 						canonicalKey("R", "c0", "int4"),
 						...Array.from({ length: width - 1 }, (_, i) => canonicalKey("R", `c${i + 1}`, "int4"))
 					],
+					heading: [{ column: "c0", type: types.integer }],
 					twin: objectName("pg_temp", "twin")
 				}
 				const read = () => standsAt(w, "t", { alias: "p", column: "load_document" })

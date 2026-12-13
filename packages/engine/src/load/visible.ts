@@ -1,8 +1,8 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 /**
  * A written relation as it stands at a document of an apply (lane BULK-C, the P2 of BULK-B's whole-set rule checks,
- * load/checks.ts): whether a row of its table stands at a document (`standsAt`), and, of a refilled relation, the rows
- * its refill withdrew or changed (`withdrawn`), each standing before the document that withdrew it (`withdrawnStandsAt`).
+ * load/checks.ts): whether a row of its table stands at a document (`standsAt`), and the row its change wrote or withdrew
+ * at a key (`rowAt`).
  *
  * The table stays an ordinary FROM item of the statement that reads it, so the read's key equalities bind to it and
  * probe its index. The apply's change, its twin or its refill's delta, a session table, is read by no join beside it:
@@ -19,7 +19,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
  *
  * @module
  */
-import { appendNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { Carrier } from "#compiler/ir/scalar.ts"
 import { stageOrdinals } from "#compiler/load/types.ts"
@@ -42,7 +42,6 @@ import {
 	simpleSelect,
 	subquery,
 	target,
-	targetAs,
 	types
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
@@ -59,7 +58,7 @@ const sideColumn = "load_side"
  * key's columns (`canonicalKey`), and where the apply's change of it stands: an inserted relation's twin (load/types.ts
  * Twin), each key the apply inserted credited to its document; a refilled one's delta (load/types.ts RefillDelta), each
  * row of a key it changed, `added` as the refill holds it and `removed` as it stood, credited to the document that
- * changed it, and its heading's columns, which its withdrawn rows are read in.
+ * changed it; and its heading's columns at the types its change holds them at, which its change's rows are read in.
  */
 export type Visible = Inserted | Refilled
 
@@ -67,6 +66,8 @@ interface VisibleTable {
 	readonly relation: string
 	readonly table: ObjectName
 	readonly key: NonEmptyReadonlyArray<KeyColumn>
+	/** The table's columns, each at the type its change holds it at (ir/physical.ts sessionTypeRef). */
+	readonly heading: NonEmptyReadonlyArray<{ readonly column: string; readonly type: TypeRef }>
 }
 
 interface Inserted extends VisibleTable {
@@ -76,7 +77,6 @@ interface Inserted extends VisibleTable {
 
 interface Refilled extends VisibleTable {
 	readonly kind: "refilled"
-	readonly heading: NonEmptyReadonlyArray<string>
 	readonly delta: ObjectName
 }
 
@@ -133,7 +133,7 @@ export interface LevelColumn {
 }
 
 /** A refill delta's row of the side `side`, under `alias`. */
-const sideIs = (alias: string, side: "added" | "removed"): Expr =>
+const sideIs = (alias: string, side: Side): Expr =>
 	eq(col(alias, sideColumn), lit.text(side, types.text))
 
 /**
@@ -245,50 +245,177 @@ export const standsAt = (w: Visible, alias: string, document: LevelColumn): Expr
 		])
 	)
 
-/** The column of `withdrawn`'s rows holding the document that withdrew the row, before which it stood. */
-export const withdrawnColumn = "load_until"
+/** The side of a relation's change a row read reads (`rowAt`): the rows its change wrote, or those it withdrew. */
+export type Side = "added" | "removed"
+
+/** The member of a change map's entry holding the document its row is credited to. */
+const entryDocument = "d"
+
+/** The member of a change map's entry holding its row. */
+const entryRow = "row"
+
+/** A row's columns as a change map's entry holds them, each as its type's text (`rowAt`). */
+const rowObject = (w: Visible, alias: string): Expr =>
+	call(
+		"jsonb_build_object",
+		w.heading.flatMap((c) => [
+			lit.text(c.column, types.text),
+			cast(col(alias, c.column), types.text)
+		])
+	)
 
 /**
- * The rows of refilled `w` its refill withdrew or changed, as they stood, its heading's columns then `withdrawnColumn`:
- * its delta's `removed` rows, a read of the delta alone, which the binding reads whole and hashes:
+ * The map of `w`'s change at `side`, built once per statement (an uncorrelated scalar sub-query, PostgreSQL's InitPlan):
+ * each key the side holds, as its text (`keyText`), to an entry of the document the side credits it to (`d`) and its
+ * row (`row`, each column as its type's text, which PostgreSQL's type I/O reads back as the same value); '{}' where it
+ * holds none:
  *
- *   SELECT p.<c>, …, p.load_document AS load_until FROM <delta> AS p WHERE p.load_side = 'removed'
+ * - a refilled relation's side, its delta's rows of that side:
  *
- * A withdrawn row read under an alias stands at a document before its `load_until` (`withdrawnStandsAt`); with the
- * table's rows standing there (`standsAt`), no key in both, it is the relation at that document.
+ *     COALESCE((SELECT jsonb_object_agg_unique(<key text of p>, jsonb_build_object('d', p.load_document, 'row', …))
+ *       FROM <delta> AS p WHERE p.load_side = <side>), '{}'::jsonb)
+ *
+ *   At most one row a key: a refill's keyed MERGE reads one source row a key and writes each key once (physical/ddl/
+ *   refill.ts keyedSource, MERGE refusing a second touch, 21000), so it logs at most one `added` row and one `removed`
+ *   row a key (the old image of an update); its dropped DELETE removes only keys no derived row holds (refill.ts
+ *   `unheld`), none of which the MERGE writes. jsonb_object_agg_unique refuses a second entry (22030) where that proof
+ *   failed, never keeping one silently;
+ * - an inserted relation's added side, its table's rows at its twin's keys, each credited to the greatest document its
+ *   twin credits it to, as `standsAt` reads it, a key once by its GROUP BY:
+ *
+ *     COALESCE((SELECT jsonb_object_agg_unique(<key text of r>, jsonb_build_object('d', a.d, 'row', …)) FROM (SELECT
+ *       h.<k>, …, max(h.load_document) AS d FROM <twin> AS h GROUP BY h.<k>, …) AS a JOIN <T> AS r ON r.<k> = a.<k>
+ *       AND …), '{}'::jsonb)
+ *
+ * - an inserted relation's removed side: '{}', a load inserting into it and withdrawing nothing.
  */
-export const withdrawn = (w: Refilled): OperandSelect => {
-	const heading = w.heading
-	const change = "load_p"
-	return namedQuery(
-		simpleSelect(
-			[
-				...heading.map((c) => target(col(change, c))),
-				targetAs(col(change, documentColumn), withdrawnColumn)
-			],
-			[{ kind: "table", table: w.delta, alias: change }],
-			[sideIs(change, "removed")]
+const sideMap = (w: Visible, side: Side): Expr => {
+	const empty = lit.text("{}", types.jsonb)
+	const entry = (document: Expr, row: string): Expr =>
+		call("jsonb_build_object", [
+			lit.text(entryDocument, types.text),
+			document,
+			lit.text(entryRow, types.text),
+			rowObject(w, row)
+		])
+	if (w.kind === "refilled") {
+		const change = "load_p"
+		return firstNonNull([
+			subquery(writtenSublink, () =>
+				simpleSelect(
+					[
+						target(
+							call("jsonb_object_agg_unique", [
+								keyText(w, (k) => col(change, k)),
+								entry(col(change, documentColumn), change)
+							])
+						)
+					],
+					[{ kind: "table", table: w.delta, alias: change }],
+					[sideIs(change, side)]
+				)
+			),
+			empty
+		])
+	}
+	if (side === "removed") {
+		return empty
+	}
+	const held = "load_h"
+	const credited = "load_a"
+	const row = "load_r"
+	const keys = w.key.map((k) => col(held, k.column))
+	const credits = namedQuery(
+		select(
+			grouped(
+				core(
+					[...keys.map((k) => target(k)), target(call("max", [col(held, documentColumn)]))],
+					[{ kind: "table", table: w.twin, alias: held }],
+					[]
+				),
+				keys
+			)
 		),
-		[...heading, withdrawnColumn]
+		[...w.key.map((k) => k.column), entryDocument]
 	)
+	return firstNonNull([
+		subquery(writtenSublink, () =>
+			simpleSelect(
+				[
+					target(
+						call("jsonb_object_agg_unique", [
+							keyText(w, (k) => col(row, k)),
+							entry(col(credited, entryDocument), row)
+						])
+					)
+				],
+				[
+					{
+						kind: "joins",
+						first: derived(credits, credited, false),
+						steps: [
+							{
+								kind: "on",
+								source: { kind: "table", table: w.table, alias: row },
+								on: and(mapNonEmpty(w.key, (k) => eq(col(row, k.column), col(credited, k.column))))
+							}
+						]
+					}
+				],
+				[]
+			)
+		),
+		empty
+	])
 }
 
 /**
- * Whether the withdrawn row read under `alias` (`withdrawn`) is the row the read binds and stands at `document`: each
- * of `equalities` (a column of the relation, the reading level's column it equals, the read's key or the columns a
- * reference binds) then `<alias>.load_until > document`, so the binding hashes the delta on the equalities and the
- * document is a join filter beside them, never a join by the comparison alone:
+ * The row of `w`'s change at `side` at the key `key` binds (each key column the value it equals, a column of the
+ * reading level or any value of an enclosing one: it is a lookup, no scan it parameterizes), its heading's columns at
+ * their types then `load_document`, the document the side credits it to: at most one row (`sideMap`), one lookup of a
+ * map the statement builds once, so no read of the change stands beside the reader's:
  *
- *   <alias>.<c> = <e.alias>.<e.column> AND … AND <alias>.load_until > <document>
+ *   SELECT (m.e -> 'row' ->> '<c>')::<type>, …, (m.e ->> 'd')::int4 AS load_document
+ *     FROM (SELECT <map> -> <key text of the bound values> AS e) AS m WHERE COALESCE(m.e ? 'd', false)
+ *
+ * A key the map does not hold has no entry, its lookup's missing value false at once, so no row and no NULL leaves it.
+ * The reader states which documents it reads the row at (a withdrawn row stood before its document: `load_document >
+ * d`).
  */
-export const withdrawnStandsAt = (
-	alias: string,
-	document: LevelColumn,
-	equalities: NonEmptyReadonlyArray<{ readonly column: string; readonly equals: LevelColumn }>
-): Expr =>
-	and(
-		appendNonEmpty(
-			equalities.map((e) => eq(col(alias, e.column), col(e.equals.alias, e.equals.column))),
-			gt(col(alias, withdrawnColumn), col(document.alias, document.column))
-		)
+export const rowAt = (
+	w: Visible,
+	side: Side,
+	key: NonEmptyReadonlyArray<{ readonly column: string; readonly equals: Expr }>
+): OperandSelect => {
+	const entry = "load_m"
+	const e = col(entry, "e")
+	const text = (value: string): Expr => lit.text(value, types.text)
+	const bound = (name: string): Expr => {
+		const equal = key.find((k) => k.column === name)
+		return equal === undefined
+			? defect(`the read of ${w.relation}'s ${side} rows binds no value of its key column ${name}`)
+			: equal.equals
+	}
+	return namedQuery(
+		simpleSelect(
+			[
+				...w.heading.map((c) =>
+					target(cast(binary("->>", binary("->", e, text(entryRow)), text(c.column)), c.type))
+				),
+				target(cast(binary("->>", e, text(entryDocument)), types.integer))
+			],
+			[
+				derived(
+					namedQuery(
+						simpleSelect([target(binary("->", sideMap(w, side), keyText(w, bound)))], [], []),
+						["e"]
+					),
+					entry,
+					false
+				)
+			],
+			[firstNonNull([binary("?", e, text(entryDocument)), lit.bool(false)])]
+		),
+		[...w.heading.map((c) => c.column), documentColumn]
 	)
+}
