@@ -549,3 +549,29 @@ digestSources _ _ _ = NotDigest
 export
 typeRefusalsIn : CheckedSchema -> JsonPath -> TypeDesc -> List Refusal
 typeRefusalsIn c p t = typeRefusals c.declared p t
+
+||| The row bound a declaration states for a relation-returning function: at most n rows, or none declared.
+public export
+data CallRowBound : Type where
+  RowsAtMost : Nat -> CallRowBound
+  NoDeclaredBound : CallRowBound
+
+||| The declared row bounds of the schema's functions, by name.
+export
+record CallBounds where
+  constructor MkCallBounds
+  bounds : List (String, CallRowBound)
+
+||| Every function's declared row bound. Desc v2's function states none, so every function is NoDeclaredBound until
+||| its node does (and Check.Program refuses every call in the first slice).
+export
+declaredCallBounds : CheckedSchema -> CallBounds
+declaredCallBounds c =
+  MkCallBounds (concatMap (\s => map (\f => (f.name.text, NoDeclaredBound)) s.functions) (neToList c.desc.schemas))
+
+||| A function's declared row bound, by its name as a call spells it.
+export
+callRowBound : CallBounds -> String -> CallRowBound
+callRowBound b n = case lookupBy (==) n b.bounds of
+  Found r => r
+  Missing => NoDeclaredBound
