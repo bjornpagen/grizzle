@@ -17,7 +17,7 @@ import { folderSource } from "#adapter/migrate/input.ts"
 import { findNodes, type PlanNode, planNodes, rowsTouched } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { ledgerStatements } from "#compiler/deploy/ledger/ledger.ts"
@@ -687,7 +687,9 @@ const brokenAlone = (
 	Effect.gen(function* () {
 		const migrated = steps.migrated
 		const advise = succeeded(
-			ledgerStatements(identifierOf(identity.schema(parsedSchemaName(migrated.declared)))),
+			ledgerStatements(
+				internalsSchema(identifierOf(identity.schema(parsedSchemaName(migrated.declared))))
+			),
 			"the ledger's statements"
 		).advise.text
 		for (const violation of violations) {

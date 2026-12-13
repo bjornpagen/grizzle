@@ -152,7 +152,7 @@ const slaCase = (spec: SlaCase, c: Case<SlaFeature>) =>
 			...roleSession(credentials),
 			role: Option.some({
 				name: roleNameOf(v.scribe, { kind: "stems" }),
-				installation: m.schema,
+				installation: m.installation.names.schema,
 				claims: { kind: "none" }
 			}),
 			label: "silent"

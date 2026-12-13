@@ -54,6 +54,11 @@ export type InstalledFunction =
 			readonly kind: "clockReading"
 	  }
 	| { readonly kind: "snapshotGuard" }
+	| {
+			/** The installation's lock protocol (physical/ddl/lock-protocol.ts `__lock_protocol`), an IMMUTABLE invoker with
+			 * no SET clause whose body is the lock order's digest, which no statement calls and no role or login executes. */
+			readonly kind: "lockProtocol"
+	  }
 	| { readonly kind: "sessionSeal" }
 	| { readonly kind: "claims" }
 	| { readonly kind: "immutableGuard" }
@@ -497,6 +502,7 @@ const columnGrants = (t: Table): ReadonlyArray<HeldGrant> =>
  */
 const heldGrants = (catalog: Catalog): ReadonlyArray<HeldGrant> => [
 	...on({ kind: "schema", name: catalog.schema }, catalog.schemaGrants),
+	...on({ kind: "schema", name: catalog.internals }, catalog.internalsGrants),
 	...Arr.flatMap(catalog.tables, (t) => [
 		...on({ kind: "relation", name: t.name }, t.grants),
 		...columnGrants(t)
@@ -937,6 +943,20 @@ const functionProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem> => {
 					kind: "volatility",
 					function: f.name,
 					required: "VOLATILE"
+				}),
+				...grantProblems(j, held, allowed.none, allowed.none)
+			]
+		case "lockProtocol":
+			return [
+				...unless(f.owner === j.owner, { kind: "misowned", object, owner: f.owner }),
+				...unless(!f.securityDefiner && f.config.length === 0, {
+					kind: "notInlinable",
+					function: f.name
+				}),
+				...unless(f.volatility === "i", {
+					kind: "volatility",
+					function: f.name,
+					required: "IMMUTABLE"
 				}),
 				...grantProblems(j, held, allowed.none, allowed.none)
 			]
@@ -1930,25 +1950,28 @@ export const verifyErasure = (
 		roles: declaredRoles(expect)
 	}
 	const schema: CatalogObject = { kind: "schema", name: catalog.schema }
+	const internals: CatalogObject = { kind: "schema", name: catalog.internals }
 	const held = heldGrants(catalog)
 	const schemaHeld = on(schema, catalog.schemaGrants)
+	const internalsHeld = on(internals, catalog.internalsGrants)
 	const decoderUses = (g: HeldGrant): boolean =>
 		expect.liveSource.kind === "source" &&
 		g.grantee === expect.liveSource.decoder &&
 		g.privilege === "USAGE"
 	return [
+		...grantProblems(j, schemaHeld, allowed.usage, allowed.none),
 		...grantProblems(
 			j,
-			Arr.filter(schemaHeld, (g) => !decoderUses(g)),
+			Arr.filter(internalsHeld, (g) => !decoderUses(g)),
 			allowed.usage,
 			allowed.usage
 		),
-		...unless(expect.liveSource.kind === "none" || Arr.some(schemaHeld, decoderUses), {
+		...unless(expect.liveSource.kind === "none" || Arr.some(internalsHeld, decoderUses), {
 			kind: "decoderLacks",
-			object: schema,
+			object: internals,
 			privilege: "USAGE"
 		}),
-		...loginLacks(j, schema, catalog.schemaGrants, "USAGE"),
+		...loginLacks(j, internals, catalog.internalsGrants, "USAGE"),
 		...Arr.flatMap(catalog.tables, (t) => tableProblems(j, t)),
 		...publicationProblems(j),
 		...Arr.map(catalog.sequences, (q): ErasureProblem => ({

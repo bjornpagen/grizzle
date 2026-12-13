@@ -140,7 +140,9 @@ export interface Installed {
 	readonly cluster: BudgetedCluster
 	/** The substrate database the installation was migrated in. */
 	readonly database: string
-	/** The PostgreSQL schema the installation lives in: the identifier the naming door mints from `declared`. */
+	/** The PostgreSQL schema of the installation's root level: the identifier the naming door mints from `declared`. Its
+	 * internals schema, `grizzle_<schema>`, which holds its functions, domains and bookkeeping, is
+	 * `installation.names.schema`. */
 	readonly schema: string
 	/**
 	 * The name the installation's schema identity is minted from (the substrate's allocation): the declared name of the
@@ -313,7 +315,8 @@ export const migrateFolders = (
 				{ database, roles: { kind: "stems" } },
 				clusterSignIns(substrate.cluster, database, owner.credentials)
 			),
-			[target], noLockWait
+			[target],
+			noLockWait
 		)
 	}).pipe(Effect.scoped)
 
@@ -473,11 +476,12 @@ interface MigratedOptions {
 	readonly compile: InstallCompile
 }
 
-/** The schemas an installation creates, its own first, then each role's: the grizzle-first path's schemas. */
+/** The schemas an installation creates, its root's first, then its internals schema's and each role's, as it creates
+ * them: the grizzle-first path's schemas. */
 export const installedSchemas = (installation: Installation): Arr.NonEmptyReadonlyArray<string> => [
-	installation.names.schema,
+	installation.names.root,
 	...Arr.flatMap(installation.statements, (s) =>
-		s.kind === "createSchema" && s.name !== installation.names.schema ? [s.name] : []
+		s.kind === "createSchema" && s.name !== installation.names.root ? [s.name] : []
 	)
 ]
 

@@ -20,7 +20,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { admittedIdentifier, identifierOf, identity, liveSlotOf } from "#compiler/core/identity.ts"
+import { identifierOf, identity, liveSlotOf } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -71,7 +71,7 @@ export const aMigrationConvertingAColumnItsLivePublicationListsAppliesAndItsSlot
 						const { m } = yield* installFirst("published_conversion", (name) => ({
 							version: versionOf(name, 4)
 						}))
-						const source = identifierOf(identity.liveSource(admittedIdentifier<"schema">(m.schema)))
+						const source = identifierOf(identity.liveSource(m.installation.names.root))
 						const slot = liveSlotOf(source, m.database)
 						yield* s.admin.query(
 							"SELECT pg_catalog.pg_create_logical_replication_slot($1::name, 'pgoutput', false)::text",

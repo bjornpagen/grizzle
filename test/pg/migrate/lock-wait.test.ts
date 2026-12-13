@@ -72,10 +72,13 @@ export const aRunWaitsOutAStrayHolderOfATableItsFolderLocksAtOnceAndAppliesOrPas
 					const table = printObjectName(m.names.relation("Sets"))
 					const id = quoteIdent(m.names.column("Sets", "id"))
 					const members = quoteIdent(m.names.column("Sets", "members"))
-					yield* m.owner.query(`INSERT INTO ${table} (${id}, ${members}) VALUES (1, X'C0'::bit(8))`, [])
+					yield* m.owner.query(
+						`INSERT INTO ${table} (${id}, ${members}) VALUES (1, X'C0'::bit(8))`,
+						[]
+					)
 					/** A table of the owner's beside the installation, which no bracket of its guards reaches, so only the
 					 * folder's NOWAIT lock meets the stray's hold. */
-					const scratch = quoteIdent(`${m.names.root}_held`)
+					const scratch = quoteIdent(`${m.schema}_held`)
 					const heldTable = `${scratch}."held"`
 					yield* m.owner.query(`CREATE SCHEMA ${scratch}`, [])
 					yield* m.owner.query(`CREATE TABLE ${heldTable} (n pg_catalog.int4 NOT NULL)`, [])
@@ -102,7 +105,8 @@ export const aRunWaitsOutAStrayHolderOfATableItsFolderLocksAtOnceAndAppliesOrPas
 						assert.ok(outcome._tag === "Failure", "the run is refused past its wait")
 						const reason = outcome.failure.reason
 						assert.ok(
-							reason._tag === "LockWaitExpired" && Arr.some(reason.holders, (h) => h.pid === strayPid),
+							reason._tag === "LockWaitExpired" &&
+								Arr.some(reason.holders, (h) => h.pid === strayPid),
 							`the refusal is LockWaitExpired naming the stray's pid ${strayPid}: ${outcome.failure.message}`
 						)
 						yield* stray.commit
