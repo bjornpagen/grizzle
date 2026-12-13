@@ -29,7 +29,7 @@ import type { LawId } from "#compiler/core/ids.ts"
 import type { Draft, MigrationPlan, Step, Swap } from "#compiler/deploy/diff/plan.ts"
 import type { StandingIndexes } from "#compiler/deploy/locks/demand.ts"
 import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
-import { violationCheck } from "#compiler/physical/ddl/recheck.ts"
+import { violationCheck } from "#compiler/physical/ddl/violation.ts"
 import {
 	admitting,
 	indexHosts,

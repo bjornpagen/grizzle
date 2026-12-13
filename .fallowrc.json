@@ -300,7 +300,7 @@
 					"packages/engine/src/physical/complete.ts",
 					"packages/engine/src/physical/ddl/advance.ts",
 					"packages/engine/src/physical/ddl/rules.ts",
-					"packages/engine/src/physical/ddl/recheck.ts",
+					"packages/engine/src/physical/ddl/{recheck,refill,violation}.ts",
 					"packages/engine/src/physical/ddl/tables.ts",
 					"packages/engine/src/physical/indexes/{chains,engine}.ts",
 					"packages/engine/src/physical/install/compile.ts",

@@ -50,7 +50,7 @@ export const asDataStep = (
 
 /**
  * Whether `fields` are the refusal of a data step that breaks law `law`, a rule over a closed relation, by the
- * re-check its bracket runs (`asDataStep`, physical/ddl/recheck.ts violationCheck): 23000 under the law's own identity,
+ * re-check its bracket runs (`asDataStep`, physical/ddl/violation.ts violationCheck): 23000 under the law's own identity,
  * raised inside the bracket, before the transaction's end. The judge, whose premise is that no served write removes a
  * closed relation's rows, captures and reads none of a data step's removals, so the re-check is the one that refuses.
  */

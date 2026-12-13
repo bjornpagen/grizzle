@@ -38,7 +38,7 @@ import { Array as Arr, Effect, Option } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { LawChecks } from "#compiler/deploy/snapshot/violation.ts"
-import { violationCheck } from "#compiler/physical/ddl/recheck.ts"
+import { violationCheck } from "#compiler/physical/ddl/violation.ts"
 import type { OperandSelect } from "#compiler/sql/ast.ts"
 import { sqlText, writeDoBlock } from "#compiler/sql/print.ts"
 import {
@@ -52,7 +52,7 @@ import {
 	shapeGen
 } from "#test/unit/deploy/check-identity.fixtures.ts"
 
-/** A check as the migration spells it: its violation query's DO block (physical/ddl/recheck.ts violationCheck). */
+/** A check as the migration spells it: its violation query's DO block (physical/ddl/violation.ts violationCheck). */
 const checkText = (law: LawId, query: OperandSelect): string =>
 	sqlText(SourceLoc("check-identity", []), (out) => writeDoBlock(out, violationCheck(law, query)))
 

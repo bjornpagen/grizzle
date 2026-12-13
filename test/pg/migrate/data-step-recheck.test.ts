@@ -184,13 +184,13 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 				why: "No stored relation refilled: a step raising parent 1's cap leaves Toys' row at the old cap, the upkeep's insert meeting the row its key holds."
 			},
 			{
-				file: "packages/engine/src/physical/ddl/recheck.ts",
+				file: "packages/engine/src/physical/ddl/refill.ts",
 				original: "\t\t\t...(isNonEmpty(rest)\n",
 				replacement: "\t\t\t...(false\n",
 				why: "A refill that updates no row past its key: Toys keeps parent 1's old cap after a step raises it."
 			},
 			{
-				file: "packages/engine/src/physical/ddl/recheck.ts",
+				file: "packages/engine/src/physical/ddl/refill.ts",
 				original:
 					'\t\t\t{ match: "NOT MATCHED BY SOURCE", condition: [], action: { kind: "delete" } },',
 				replacement:

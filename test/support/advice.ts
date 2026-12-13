@@ -1401,7 +1401,7 @@ export const flightScope = (
 /**
  * What PostgreSQL plans of a migration file's draft as the file writes it (deploy/render/advise.ts BoundDraft), with the
  * plan it was bound with: a data step's statement, and a law's violation check's probe of its violation query as
- * PL/pgSQL hands the planner the block's PERFORM (physical/ddl/recheck.ts violationCheck, sql/print.ts printPlannedQuery
+ * PL/pgSQL hands the planner the block's PERFORM (physical/ddl/violation.ts violationCheck, sql/print.ts printPlannedQuery
  * `found`); none of any other draft, which reads no stored row grizzle binds.
  */
 export const draftPlanned = (

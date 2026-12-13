@@ -1,4 +1,4 @@
-import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 /**
  * The re-check of a data step (README, Migrations): what a write that lifts the immutability guards
  * (physical/ddl/immutable.ts guardBracket) owes the judge, which compiles under the premise that no served write
@@ -11,14 +11,14 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
  *
  * - each stored derived relation whose definition reads a closed relation, as a holder or by reference (ir/unit.ts
  *   StoredUnit `references`), every relation under a sealed unit being closed, is made its definition's rows again, by one
- *   MERGE of its table from its definition (`refillOf`): one statement, so no transient state between a DELETE and an
+ *   MERGE of its table from its definition (physical/ddl/refill.ts refillOf): one statement, so no transient state between a DELETE and an
  *   INSERT reaches the judge, which runs at the checkpoint after it (`recheckBlock`). Rows
  *   that stand equal are untouched, a row that differs past its key is updated, and every other is inserted or deleted;
  *   the judge then reads the table's own changes from its captures as it reads an upkeep's. In the judge's upkeep order,
  *   level by level, each after every stored relation it reads, a definition's import among them, which its definition
  *   reads by its table as its fill does (analysis/schema.ts CheckedSchema definitionRows);
  * - each rule over a query that reads a closed relation is checked over every row (Installation ruleChecks), its
- *   violation raising 23000 under the law's identity as a migration's check of a law does (`violationCheck`), so a
+ *   violation raising 23000 under the law's identity as a migration's check of a law does (physical/ddl/violation.ts violationCheck), so a
  *   step that breaks it is refused naming the law, and rolled back with its transaction.
  *
  * A rule whose relations are all mutable, and a stored relation over mutable relations alone, read every side the
@@ -26,27 +26,21 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
  * is read a bounded number of times per occurrence of a law over it: a definition once per stored relation, a rule's
  * check as the migration that adds the rule runs it.
  */
-import {
-	isNonEmpty,
-	mapNonEmpty,
-	type NonEmptyReadonlyArray
-} from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isClosedRelation } from "#compiler/analysis/theory/query.ts"
 import type { StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { revokeExecute } from "#compiler/physical/ddl/definer.ts"
-import { type EveryRowCheck, lastNumbered, tableNode } from "#compiler/physical/ddl/rules.ts"
+import { type Refill, refillOf } from "#compiler/physical/ddl/refill.ts"
+import { type EveryRowCheck, tableNode } from "#compiler/physical/ddl/rules.ts"
+import { type LawCheck, violationCheck } from "#compiler/physical/ddl/violation.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import {
-	type CreateStoredTable,
-	type Merge,
-	type MergeWhen,
 	nameKey,
 	type ObjectName,
-	type OperandSelect,
 	type PlBlock,
 	type PlFunction,
 	type PlStatement,
@@ -54,37 +48,7 @@ import {
 	type StoredColumnKey,
 	storedColumnKey
 } from "#compiler/sql/ast.ts"
-import {
-	and,
-	cast,
-	col,
-	derived,
-	eq,
-	imageDiffers,
-	lit,
-	objectName,
-	types,
-	whenFound
-} from "#compiler/sql/build.ts"
-import { assignments, ungenerated } from "#compiler/sql/generation.ts"
-import { namedQuery } from "#compiler/sql/naming.ts"
-
-/** A rule's check over every row, by its law (Installation ruleChecks). */
-export interface LawCheck {
-	readonly law: LawId
-	readonly query: OperandSelect
-}
-
-/**
- * A stored table's refill (DataStepRecheck `refills`): its MERGE from its definition (`refillOf`), the manifest object
- * of its table (`object`, its identity's text), and the stored columns of the holders its definition reads (`reads`),
- * which a draft's own steps re-check it by (deploy/diff/diff.ts recheck).
- */
-export interface Refill {
-	readonly statement: Merge
-	readonly object: string
-	readonly reads: ReadonlySet<StoredColumnKey>
-}
+import { objectName } from "#compiler/sql/build.ts"
 
 /**
  * What a data step's bracket runs after its statements (the module's doc): each stored relation over a closed relation
@@ -119,28 +83,6 @@ export const partRecheck = (part: RecheckPart): DataStepRecheck => {
  * stored relation reads a closed relation. */
 export type InstalledRecheck = DataStepRecheck | "none"
 
-/**
- * A law's violation check, the block a migration runs it by, a DO block of its own (deploy/render/sql.ts) or a statement
- * of the re-check (`recheckBlock`): its violation query read whole, SQLSTATE 23000 raised under the law's identity when
- * it finds a row (sql/build.ts whenFound), as the law function itself raises, so a violating file rolls back with the
- * law's identity.
- */
-export const violationCheck = (law: LawId, query: OperandSelect): PlBlock => ({
-	declare: [],
-	body: [
-		whenFound(query, [
-			{
-				kind: "raise",
-				message: `law ${law} is violated by existing rows`,
-				using: [
-					{ option: "ERRCODE", value: lit.text("integrity_constraint_violation", types.text) },
-					{ option: "CONSTRAINT", value: lit.text(law, types.text) }
-				]
-			}
-		])
-	]
-})
-
 /** SET CONSTRAINTS ALL IMMEDIATE, a checkpoint (physical/ddl/immutable.ts checkpoint), as a statement of PL/pgSQL. */
 const checkpointed: PlStatement = {
 	kind: "setConstraints",
@@ -172,77 +114,6 @@ export const recheckBlock = (r: DataStepRecheck): PlBlock => {
 		defect("a data step's re-check of a refill or a check at least")
 	}
 	return { declare: [], body: [{ kind: "wholeReads", body }] }
-}
-
-/**
- * The MERGE that makes the stored table `create` makes its definition's rows (DataStepRecheck `refills`), keyed by
- * `key`, its primary key's columns:
- *
- *   MERGE INTO <S> AS r<n+2> USING (<its definition>) AS r<n+1> (c1, …) ON <the key's columns equal>
- *     WHEN NOT MATCHED THEN INSERT (<columns>) VALUES (…)
- *     WHEN NOT MATCHED BY SOURCE THEN DELETE
- *     WHEN MATCHED AND record_image_ne(ROW(<S's other columns>), ROW(<the definition's>)) THEN UPDATE SET …
- *
- * The comparison past the key is the binary one, `*<>`'s, which the immutability guard decides a change by: a row is
- * written exactly where its stored bytes differ. A table its key ranges whole has no clause of MATCHED. Each of the
- * definition's columns is read as its stored column's declared type (sql/ast.ts StoredTableColumn), a cast PostgreSQL makes
- * nothing of where the definition's output is of that type already, so the two rows compare as one type and the row a
- * MATCHED or NOT MATCHED writes is the column's, a domain's CHECK among it.
- */
-const refillOf = (create: CreateStoredTable, key: ReadonlyArray<string>): Merge => {
-	/** The generated name the definition's derived table gives the column `column` of S's, c<i+1> at its place i. */
-	const columns = mapNonEmpty(create.columns, (c) => c.name)
-	const generated = (column: string): string => `c${columns.indexOf(column) + 1}`
-	const definition = namedQuery(create.query, columns.map(generated))
-	const source = `r${lastNumbered(definition) + 1}`
-	const target = `r${lastNumbered(definition) + 2}`
-	const typeOf = new Map(create.columns.map((c) => [c.name, c.type] as const))
-	const from = (column: string) =>
-		cast(col(source, generated(column)), defined(typeOf.get(column), "a stored column's type"))
-	const keyed = columns.filter((c) => key.includes(c))
-	const rest = columns.filter((c) => !key.includes(c))
-	if (!isNonEmpty(keyed)) {
-		defect(`the key of the stored table ${create.name.name} among its columns`)
-	}
-	return {
-		kind: "merge",
-		with: { kind: "none" },
-		table: create.name,
-		alias: target,
-		using: derived(definition, source, false),
-		on: and(mapNonEmpty(keyed, (c) => eq(col(target, c), from(c)))),
-		whens: [
-			{
-				match: "NOT MATCHED",
-				condition: [],
-				action: {
-					kind: "insert",
-					row: mapNonEmpty(columns, (c) => ({ column: c, value: from(c) }))
-				}
-			},
-			{ match: "NOT MATCHED BY SOURCE", condition: [], action: { kind: "delete" } },
-			...(isNonEmpty(rest)
-				? [
-						{
-							match: "MATCHED",
-							condition: [
-								imageDiffers(mapNonEmpty(rest, (c) => [col(target, c), from(c)] as const))
-							],
-							action: {
-								kind: "update",
-								set: assignments(
-									ungenerated,
-									target,
-									mapNonEmpty(rest, (c) => ({ column: c, value: from(c) }))
-								)
-							}
-						} satisfies MergeWhen
-					]
-				: [])
-		],
-		returning: [],
-		region: { kind: "rows", of: `the stored rows of ${create.name.name} it re-derives` }
-	}
 }
 
 /**

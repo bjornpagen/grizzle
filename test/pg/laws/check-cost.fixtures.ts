@@ -376,7 +376,7 @@ type StoredTable = ReturnType<Installation["names"]["relation"]>
 /**
  * What a data step of a migration file is (`DataStep`): a stored relation's fill, the INSERT the migration that creates
  * its table fills it by (physical/derived/objects.ts fillStatement), of `relation` into `table`; or a law's violation
- * check, the DO block the migration that adds the law runs (physical/ddl/recheck.ts violationCheck).
+ * check, the DO block the migration that adds the law runs (physical/ddl/violation.ts violationCheck).
  */
 type Step =
 	| { readonly kind: "fill"; readonly relation: string; readonly table: StoredTable }
