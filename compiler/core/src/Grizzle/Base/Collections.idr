@@ -120,6 +120,15 @@ export
 lookupMap : Ord k => k -> TotalMap k v -> Lookup v
 lookupMap k (MkTotalMap _ t) = avlLookup k t
 
+||| The entries a map to lists files under a key: none at a key it does not store. For a map whose values are the
+||| entries filed under each key (successors, the members of a class, the programs at a site), where filing nothing is
+||| what an absent key means; a map whose absent key is a fault reads it with `lookupMap` and names the fault.
+export
+entriesAt : Ord k => k -> TotalMap k (List v) -> List v
+entriesAt k m = case lookupMap k m of
+  Found vs => vs
+  Missing => []
+
 export
 memberMap : Ord k => k -> TotalMap k v -> Bool
 memberMap k m = isFound (lookupMap k m)

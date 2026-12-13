@@ -333,7 +333,9 @@ checkCollections t =
       t8 = expect "map iterates ascending" (mapToList (deleteMap 2 sampleMap) == [(1, "a"), (3, "c")]) t7
       t9 = expect "least entry" popsLeast t8
       t10 = expect "bit set members" bitSetOk t9
-   in t10
+      t11 = expect "entries filed under a key, none under an absent one"
+              (entriesAt 1 (insertMap 1 ["a", "b"] emptyMap) == ["a", "b"] && entriesAt 2 (insertMap 1 ["a"] emptyMap) == []) t10
+   in t11
 
 ------------------------------------------------------------------------------
 -- Scalar type keys: scalarTyFromKey is scalarTyKey's inverse
