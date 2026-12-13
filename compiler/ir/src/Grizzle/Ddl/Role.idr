@@ -5,6 +5,7 @@ module Grizzle.Ddl.Role
 import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.PgAxiom
 import Grizzle.Types
 import Grizzle.Sql.Ast
@@ -48,3 +49,45 @@ record MembershipObj where
   readRole : RoleRef ReadRole
   login    : RoleRef LoginRole
 
+
+-- The grizzle roles ---------------------------------------------------------------------------------------------------
+
+-- Each grizzle role (a principal, by its declaration's path) has a read role its login enters and a writer role
+-- owning its write functions. Both role objects and both references come from one record, so the roles a function
+-- names are the roles the install creates.
+public export
+record GrizzleRole where
+  constructor MkGrizzleRole
+  path   : DeclPath
+  read   : SqlIdent
+  writer : SqlIdent
+
+export
+readRoleObj : GrizzleRole -> RoleObj
+readRoleObj g = MkRoleObj g.read ReadRole
+
+export
+writerRoleObj : GrizzleRole -> RoleObj
+writerRoleObj g = MkRoleObj g.writer WriterRole
+
+||| The installation's grizzle roles by their principal's path.
+export
+record DdlRoles where
+  constructor MkDdlRoles
+  byPath : TotalMap DeclPath GrizzleRole
+
+export
+ddlRoles : List GrizzleRole -> DdlRoles
+ddlRoles gs = MkDdlRoles (mapFromList (map (\g => (g.path, g)) gs))
+
+export
+grizzleRoles : DdlRoles -> List GrizzleRole
+grizzleRoles r = map snd (mapToList r.byPath)
+
+||| A principal's read and writer roles; Missing for a path that names no grizzle role (an internal error at its
+||| caller: every proved program's principal is one).
+export
+rolesOf : DdlRoles -> DeclPath -> Lookup (RoleRef ReadRole, RoleRef WriterRole)
+rolesOf r p = case lookupMap p r.byPath of
+  Found g => Found (roleRef (readRoleObj g), roleRef (writerRoleObj g))
+  Missing => Missing
