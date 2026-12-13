@@ -400,8 +400,8 @@ record LoginDecl where
 export
 mkLogin : RootName -> LoginDecl -> Login
 mkLogin root d =
-  MkLogin (spell (LoginRole (name d))) (fingerprint d) (contractId d) (connections d) (loadConnections d) (slaMillis d)
+  MkLogin (spell (LoginRole root (name d))) (fingerprint d) (contractId d) (connections d) (loadConnections d) (slaMillis d)
     (diagnoseStmt root) (domains d) (prologueStmt root) (handshakeStmt root) (cacheProbeReadStmt root)
     (cacheProbeBumpStmt root) (leaseStmt root) (leaseTtlMillis d) (verifierLockKey d) (recordVerdictStmt root)
-    (cases d) (map (\r => MkRoleBinding r (spell (ReadRole r))) (roles d))
+    (cases d) (map (\r => MkRoleBinding r (spell (ReadRole root r))) (roles d))
     (spell (ReplicationSlot root)) (spell (Publication root))

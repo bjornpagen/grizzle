@@ -54,8 +54,10 @@ generatedObjs =
             , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, HelperCollapse
             , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
             , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference ]
-  ++ concatMap (\u => [UserSchema u, InternalsSchema u, UserRelation u, UserColumn u, UserFunction u, LoginRole u, ReadRole u,
-                       WriterRole u, Publication u, ReplicationSlot u]) users
+  ++ concatMap (\u => [UserSchema u, InternalsSchema u, UserRelation u, UserColumn u, UserFunction u, LoginRole u u,
+                       ReadRole u u, WriterRole u u, MaintainerRole u, PolicyReaderRole u, InternalsRole u, Publication u,
+                       ReplicationSlot u]) users
+  ++ concatMap (\u => [LoginRole (user "qti") u, ReadRole (user "qti") u, WriterRole (user "Q2") u]) users
   ++ concatMap (\k => map (\s => Content k (content k s)) ["", "a", "align", "items"])
        [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared]
   ++ concatMap (\n => [Alias n, SubplanName n, Variable n, ParamName n, FenceColumn n, LowerAlias n, DeltaOf DeltaMinus n,
@@ -65,6 +67,8 @@ generatedObjs =
      , Derived IndexName (OnUser (user "Item") [user "standard"]), Derived ExclusionName (OnUser (user "a1") [user "ZZ"])
      , Derived NotNullName (OnUser (user "Item") [user "standard"]), Derived NotNullName (OnUser (user "Q2") [user "x"])
      , Derived CheckName (OnUser (user "Item") [user "standard", user "nfc"])
+     , Derived PolicyName (OnUser (user "Item") [user "author", user "select"])
+     , Derived PolicyName (OnUser (user "Alignment") [user "author", user "delete"])
      , Derived PrimaryKeyName (OnContent StoredTableOf (content StoredTable "d") 0)
      , Derived IndexName (OnContent StagingTableOf (content StagingTable "st") 99)
      , UserRelation (user "installation"), UserFunction (user "fence"), UserColumn (user "n")
@@ -85,6 +89,7 @@ nameChecks =
         _ => False)
   , ("an underscore is no author's name", case userName "created_at" of { NotUserName _ _ => True; IsUserName _ => False })
   , ("a content prefix is no author's name", case userName "st" of { NotUserName _ _ => True; IsUserName _ => False })
+  , ("a role prefix is no author's name", case userName "r" of { NotUserName _ _ => True; IsUserName _ => False })
   , ("content names are 52 base32 characters", length (identText (spell (Content Statement (content Statement "x")))) == 54)
   , ("only a lowered root reads back as a slot", case parse SlotSpace "grizzle_Qti" of { Missing => True; Found _ => False })
   , ("a text holding U+0000 is no literal", case textLit "a\0b" of { TextHasNul => True; IsTextLit _ => False }) ]

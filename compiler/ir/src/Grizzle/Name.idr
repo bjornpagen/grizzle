@@ -272,15 +272,20 @@ data UserNameFault
   | NotLetterFirst Char
   | NotLetterOrDigit Char
   | TooLong Nat
-  | ContentPrefix
+  | ReservedPrefix
 
 -- The first character that is neither an ASCII letter nor a digit.
 badChar : List Char -> Lookup Char
 badChar [] = Missing
 badChar (c :: cs) = if isAlnum c then badChar cs else Found c
 
-isContentPrefix : String -> Bool
-isContentPrefix s = isFound (findFirst (== s) contentPrefixes)
+-- The first segments of grizzle's own cluster-global role names: r_ (read), w_ (writer, also a content prefix), l_
+-- (login). No author's name is one, so a role name's first segment says whose it is.
+rolePrefixes : List String
+rolePrefixes = ["r", "l"]
+
+isReservedPrefix : String -> Bool
+isReservedPrefix s = orB (isFound (findFirst (== s) contentPrefixes)) (isFound (findFirst (== s) rolePrefixes))
 
 public export
 data UserNameCheck = IsUserName UserName | NotUserName String UserNameFault
@@ -295,7 +300,7 @@ userName s = case unpack s of
       Found b => NotUserName s (NotLetterOrDigit b)
       Missing =>
         if length s > 63 then NotUserName s (TooLong (length s))
-        else if isContentPrefix s then NotUserName s ContentPrefix
+        else if isReservedPrefix s then NotUserName s ReservedPrefix
         else IsUserName (MkUserName s)
 
 ||| An installation's root: the name of its root schema layer, an author's name. Its internals live in the
@@ -424,6 +429,7 @@ Eq FixedObj where
 ||| Names derived from a table (or a domain) and its columns, by PostgreSQL's own suffixes.
 public export
 data DerivedKind = PrimaryKeyName | UniqueName | ForeignKeyName | CheckName | IndexName | ExclusionName | NotNullName
+                 | PolicyName
 
 export
 derivedSuffix : DerivedKind -> String
@@ -435,6 +441,8 @@ derivedSuffix IndexName = "idx"
 derivedSuffix ExclusionName = "excl"
 -- PostgreSQL's own spelling of a column's NOT NULL constraint: <table>_<column>_not_null.
 derivedSuffix NotNullName = "not_null"
+-- a row security policy (pg_policy), per table: <table>_<principal>_<select|insert|update|delete>_policy
+derivedSuffix PolicyName = "policy"
 
 derivedTag : DerivedKind -> Nat
 derivedTag PrimaryKeyName = 0
@@ -444,6 +452,7 @@ derivedTag CheckName = 3
 derivedTag IndexName = 4
 derivedTag ExclusionName = 5
 derivedTag NotNullName = 6
+derivedTag PolicyName = 7
 
 export
 Eq DerivedKind where
@@ -511,11 +520,19 @@ data Obj : Type where
   UserColumn : UserName -> Obj
   ||| An author's declared function, in the author's schema.
   UserFunction : UserName -> Obj
-  LoginRole : UserName -> Obj
-  ||| The NOLOGIN role a grizzle role's calls run as: `r_<role>`.
-  ReadRole : UserName -> Obj
-  ||| The role owning a grizzle role's write functions: `w_<role>`.
-  WriterRole : UserName -> Obj
+  ||| A login of an installation: `l_<root>_<login>`. Roles are cluster-global, so every role grizzle makes is
+  ||| named by its installation's root: two installations on one cluster never share a role or its memberships.
+  LoginRole : RootName -> UserName -> Obj
+  ||| The NOLOGIN role a grizzle role's calls run as: `r_<root>_<role>`.
+  ReadRole : RootName -> UserName -> Obj
+  ||| The role owning a grizzle role's write functions: `w_<root>_<role>`.
+  WriterRole : RootName -> UserName -> Obj
+  ||| The installation's maintainer, which migrations run as: `<root>_maintainer`.
+  MaintainerRole : RootName -> Obj
+  ||| The role reading the installation's policies: `<root>_policy_reader`.
+  PolicyReaderRole : RootName -> Obj
+  ||| The owner of the installation's functions and tables: `<root>_internals`.
+  InternalsRole : RootName -> Obj
   Fixed : FixedObj -> Obj
   Content : ContentKind -> ContentName -> Obj
   Derived : DerivedKind -> DerivedOn -> Obj
@@ -554,9 +571,12 @@ Eq Obj where
   UserRelation a == UserRelation b = a == b
   UserColumn a == UserColumn b = a == b
   UserFunction a == UserFunction b = a == b
-  LoginRole a == LoginRole b = a == b
-  ReadRole a == ReadRole b = a == b
-  WriterRole a == WriterRole b = a == b
+  LoginRole r a == LoginRole q b = andB (r == q) (a == b)
+  ReadRole r a == ReadRole q b = andB (r == q) (a == b)
+  WriterRole r a == WriterRole q b = andB (r == q) (a == b)
+  MaintainerRole a == MaintainerRole b = a == b
+  PolicyReaderRole a == PolicyReaderRole b = a == b
+  InternalsRole a == InternalsRole b = a == b
   Fixed a == Fixed b = a == b
   Content k a == Content l b = andB (k == l) (a == b)
   Derived k a == Derived l b = andB (k == l) (a == b)
@@ -647,6 +667,7 @@ derivedSpace CheckName = ConstraintSpace
 derivedSpace IndexName = RelationSpace
 derivedSpace ExclusionName = RelationSpace
 derivedSpace NotNullName = ConstraintSpace
+derivedSpace PolicyName = ConstraintSpace
 
 ||| The namespace an object's name lives in.
 export
@@ -656,9 +677,12 @@ spaceOf (InternalsSchema _) = SchemaSpace
 spaceOf (UserRelation _) = RelationSpace
 spaceOf (UserColumn _) = ColumnSpace
 spaceOf (UserFunction _) = FunctionSpace
-spaceOf (LoginRole _) = RoleSpace
-spaceOf (ReadRole _) = RoleSpace
-spaceOf (WriterRole _) = RoleSpace
+spaceOf (LoginRole _ _) = RoleSpace
+spaceOf (ReadRole _ _) = RoleSpace
+spaceOf (WriterRole _ _) = RoleSpace
+spaceOf (MaintainerRole _) = RoleSpace
+spaceOf (PolicyReaderRole _) = RoleSpace
+spaceOf (InternalsRole _) = RoleSpace
 spaceOf (Fixed f) = fixedSpace f
 spaceOf (Content k _) = contentSpace k
 spaceOf (Derived k _) = derivedSpace k
@@ -716,9 +740,12 @@ spelling (InternalsSchema r) = (Quoted, "__grizzle_" ++ userNameText r)
 spelling (UserRelation u) = (Quoted, userNameText u)
 spelling (UserColumn u) = (Quoted, userNameText u)
 spelling (UserFunction u) = (Quoted, userNameText u)
-spelling (LoginRole u) = (Quoted, userNameText u)
-spelling (ReadRole u) = (Quoted, "r_" ++ userNameText u)
-spelling (WriterRole u) = (Quoted, "w_" ++ userNameText u)
+spelling (LoginRole r u) = (Quoted, "l_" ++ userNameText r ++ "_" ++ userNameText u)
+spelling (ReadRole r u) = (Quoted, "r_" ++ userNameText r ++ "_" ++ userNameText u)
+spelling (WriterRole r u) = (Quoted, "w_" ++ userNameText r ++ "_" ++ userNameText u)
+spelling (MaintainerRole r) = (Quoted, userNameText r ++ "_maintainer")
+spelling (PolicyReaderRole r) = (Quoted, userNameText r ++ "_policy_reader")
+spelling (InternalsRole r) = (Quoted, userNameText r ++ "_internals")
 spelling (Fixed f) = (Bare, fixedText f)
 spelling (Content k n) = (Bare, contentPrefix k ++ "_" ++ contentText n)
 spelling (Derived k on) = (derivedQuoting on, derivedOnText on ++ "_" ++ derivedSuffix k)
@@ -816,6 +843,7 @@ kindOfSuffix "fkey" = Found ForeignKeyName
 kindOfSuffix "check" = Found CheckName
 kindOfSuffix "idx" = Found IndexName
 kindOfSuffix "excl" = Found ExclusionName
+kindOfSuffix "policy" = Found PolicyName
 kindOfSuffix _ = Missing
 
 contentIn : Space -> List String -> Lookup Obj
@@ -899,10 +927,18 @@ parse SchemaSpace t =
   if isPrefixOf "__grizzle_" t then mapLookup InternalsSchema (userSeg (substr 10 (length t) t))
   else mapLookup UserSchema (userSeg t)
 parse RoleSpace t = case segments t of
-  [u] => mapLookup LoginRole (userSeg u)
-  ["r", u] => mapLookup ReadRole (userSeg u)
-  ["w", u] => mapLookup WriterRole (userSeg u)
+  ["l", r, u] => rootRole LoginRole r u
+  ["r", r, u] => rootRole ReadRole r u
+  ["w", r, u] => rootRole WriterRole r u
+  [r, "maintainer"] => mapLookup MaintainerRole (userSeg r)
+  [r, "policy", "reader"] => mapLookup PolicyReaderRole (userSeg r)
+  [r, "internals"] => mapLookup InternalsRole (userSeg r)
   _ => Missing
+  where
+    rootRole : (RootName -> UserName -> Obj) -> String -> String -> Lookup Obj
+    rootRole k r u = case (userSeg r, userSeg u) of
+      (Found a, Found b) => Found (k a b)
+      _ => Missing
 parse RelationSpace t = firstFound id [derivedIn RelationSpace (segments t), mapLookup UserRelation (userSeg t)]
 parse InternalRelationSpace t = firstFound id [fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t)]
 parse ConstraintSpace t = firstFound id [fixedIn ConstraintSpace t, derivedIn ConstraintSpace (segments t)]
