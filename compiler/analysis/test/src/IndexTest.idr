@@ -1,4 +1,4 @@
-||| The analyses' checks. Each states a rule of docs/limits.md or AGENTS.md and the plan or proof it forces, on a
+||| Index planning's checks. Each states the rule it holds and the plan or refusal it forces, on a
 ||| schema small enough to read; each fails if the rule it states is dropped.
 module IndexTest
 
@@ -45,7 +45,7 @@ isUndigested r = case (r.at, r.kind) of
 noTitleIndex : Planned ds -> Bool
 noTitleIndex p = all (\ix => not (elem 1 (neToList ix.indexCols))) p.plan.indexes
 
--- docs/limits.md "Keys and indexes": a read binding a text of no byte bound by equality, with no key among its other
+-- A read binding a text of no byte bound by equality, with no key among its other
 -- equalities, is refused UndigestedText at its node (no btree entry holds the text).
 undigestedRefused : List Failure
 undigestedRefused = case planIndexes deps [demand [1]] of

@@ -339,7 +339,8 @@ columnName rd c = case indexList (cast c) rd.columnNames of
   Missing => Internal (MkIce ("Analysis.Index: column " ++ show c ++ " is past its relation's heading"))
 
 ||| A read that binds a text of no byte bound by equality, or orders by one, and binds no key by its other equalities:
-||| no btree entry can hold such a text (PostgreSQL's btree entry limit; docs/limits.md "Keys and indexes"), so the read
+||| no btree entry can hold such a text (a PostgreSQL btree entry holds at most 2,704 bytes, and grizzle never hashes a
+||| key silently: a relation that needs a long text's identity declares its SHA-256 digest as a field), so the read
 ||| must seek by the digest its relation declares (Cover states the digest's equality beside the text's), and is
 ||| refused otherwise. A demand on a relation the dependencies do not hold is the producer's bug.
 undigested : Dependencies -> SeekDemand -> Outcome ()
