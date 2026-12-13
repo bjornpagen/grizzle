@@ -424,7 +424,8 @@ sameSet a b = andB (all (\x => elem x b) a) (all (\x => elem x a) b)
 
 -- A side's relation, its attributes and their types, or its refusals.
 data SideCheck : Type where
-  SideOk : QualName -> NonEmpty (String, TypeDesc) -> RelationDesc -> SideCheck
+  ||| The side's relation, each attribute with its heading position and type, in the side's order.
+  SideOk : QualName -> NonEmpty (String, Bits32, TypeDesc) -> RelationDesc -> SideCheck
   SideRefused : List Refusal -> SideCheck
 
 sideCheck : List (Nat, SchemaDesc) -> JsonPath -> SideDesc -> SideCheck
@@ -436,11 +437,11 @@ sideCheck layers p s = case relationIn layers s.relation.text of
       Missing => SideRefused [refuseAt (p ++ [AtKey "terms"]) (NotImplemented "a temporal (overlap) term")]
       Found as =>
         let heading = headingIn r
-            typed = map (\a => (a, lookupAssoc a heading)) as
+            typed = map (\a => (a, lookupAssoc a (map (\(j, (n, t)) => (n, (the Bits32 (cast j), t))) (indexed heading)))) as
             unknown = concatMap (\(j, (a, t)) => case t of
                         Found _ => []
                         Missing => [refuseAt (p ++ [AtKey "terms", AtIndex j]) (UnknownAttribute rel a NoNearest)]) (indexed typed)
-        in case concatMap (\(a, t) => case t of { Found x => [(a, x)]; Missing => [] }) typed of
+        in case concatMap (\(a, t) => case t of { Found (j, x) => [(a, j, x)]; Missing => [] }) typed of
              (c :: cs) => if null unknown then SideOk rel (MkNonEmpty c cs) r else SideRefused unknown
              [] => SideRefused unknown
 
@@ -506,31 +507,76 @@ probeIndexFits rs ts =
       sized = concatMap (\d => case d of { Datum b a => [(b, a)]; _ => [] }) datums
   in andB (length sized == length datums) (entryBytes sized <= cast pgBtreeMaxItemBytes)
 
-constraintRefusals : List (Nat, SchemaDesc) -> JsonPath -> ConstraintDesc -> List Refusal
-constraintRefusals layers p k =
+||| When an inclusion dependency is enforced: by a native FOREIGN KEY at each statement, or by a set-wise check at
+||| commit.
+public export
+data InclusionEnforcement = Immediate | AtCommit
+
+||| What an inclusion dependency does to the tuples it names when their referenced tuple goes.
+public export
+data InclusionAction = RestrictChildren | CascadeChildren
+
+||| An admitted inclusion dependency, its sides resolved once, where they are checked: each child attribute's position
+||| (in its relation's declared attribute order, columnNamesOf's) paired with the parent attribute's it lands on, in the
+||| constraint's declared order, repeats kept.
+public export
+record ResolvedInclusion where
+  constructor MkResolvedInclusion
+  path : DeclPath
+  child : QualName
+  parent : QualName
+  pairs : NonEmpty (Bits32, Bits32)
+  ||| The same pairs by attribute name, as the error channel and the DDL print them.
+  columns : NonEmpty (String, String)
+  enforcement : InclusionEnforcement
+  action : InclusionAction
+
+-- Pairs two sides of the same length (checked before), the shorter's length otherwise.
+zipNe : NonEmpty a -> NonEmpty b -> NonEmpty (a, b)
+zipNe (MkNonEmpty a as) (MkNonEmpty b bs) = MkNonEmpty (a, b) (zip as bs)
+
+-- A constraint's check: its refusals, or the inclusion dependency it admits.
+data ConstraintCheck = ConstraintRefused (List Refusal) | InclusionAdmitted ResolvedInclusion
+
+constraintRefusalsOf : ConstraintCheck -> List Refusal
+constraintRefusalsOf (ConstraintRefused rs) = rs
+constraintRefusalsOf (InclusionAdmitted _) = []
+
+admittedOf : ConstraintCheck -> List ResolvedInclusion
+admittedOf (ConstraintRefused _) = []
+admittedOf (InclusionAdmitted i) = [i]
+
+checkConstraint : List (Nat, SchemaDesc) -> SchemaName -> JsonPath -> ConstraintDesc -> ConstraintCheck
+checkConstraint layers l p k =
   let rp = p ++ [AtKey "rule"] in
   case k.rule of
     RuleKey s => case sideCheck layers (rp ++ [AtKey "side"]) s of
-      SideRefused rs => rs
-      SideOk _ _ _ => [refuseAt rp (NotImplemented "a declared key beside the primary key")]
+      SideRefused rs => ConstraintRefused rs
+      SideOk _ _ _ => ConstraintRefused [refuseAt rp (NotImplemented "a declared key beside the primary key")]
     RuleInclusion f t => case (sideCheck layers (rp ++ [AtKey "from"]) f, sideCheck layers (rp ++ [AtKey "to"]) t) of
       (SideOk fr fcols frel, SideOk tr tcols trel) =>
-        let fas = map fst (neToList fcols)
-            fts = map snd (neToList fcols)
-            tas = map fst (neToList tcols)
-            tts = map snd (neToList tcols)
+        let fas = map (\(a, _, _) => a) (neToList fcols)
+            fts = map (\(_, _, t) => t) (neToList fcols)
+            tas = map (\(a, _, _) => a) (neToList tcols)
+            tts = map (\(_, _, t) => t) (neToList tcols)
+            onKey = keyPermutation tas (map (.text) (neToList trel.key))
         in
         if not (andB (insertOnlyBase frel) (insertOnlyBase trel))
-          then [refuseAt rp (NotImplemented "an inclusion dependency over a mutable or derived relation (a set-wise check)")]
+          then ConstraintRefused [refuseAt rp (NotImplemented "an inclusion dependency over a mutable or derived relation (a set-wise check)")]
         else if length fts /= length tts
-          then [refuseAt rp (InclusionDependencyArity (length fts) (length tts))]
-        else concatMap (\(fa, (ft, tt)) => if typeWithin refs ft tt then [] else [refuseAt rp (InclusionDependencyTypes fr tr fa)])
+          then ConstraintRefused [refuseAt rp (InclusionDependencyArity (length fts) (length tts))]
+        else case concatMap (\(fa, (ft, tt)) => if typeWithin refs ft tt then [] else [refuseAt rp (InclusionDependencyTypes fr tr fa)])
                        (zip fas (zip fts tts))
-             ++ (if orB (keyPermutation tas (map (.text) (neToList trel.key))) (probeIndexFits refs tts) then []
-                 else [refuseAt (rp ++ [AtKey "to"]) (InclusionDependencyUnindexed fr tr)])
-      (x, y) => sideRefusals x ++ sideRefusals y
-    RuleDenial _ => [refuseAt rp (NotImplemented "denial constraint")]
-    _ => [refuseAt rp (NotImplemented "a constraint other than a key or an inclusion dependency")]
+             ++ (if orB onKey (probeIndexFits refs tts) then []
+                 else [refuseAt (rp ++ [AtKey "to"]) (InclusionDependencyUnindexed fr tr)]) of
+          [] => InclusionAdmitted (MkResolvedInclusion (MkDeclPath DeclConstraint (MkQualName l k.name.text)) fr tr
+                                     (zipNe (neMap (\(_, j, _) => j) fcols) (neMap (\(_, j, _) => j) tcols))
+                                     (zipNe (neMap (\(a, _, _) => a) fcols) (neMap (\(a, _, _) => a) tcols))
+                                     (if onKey then Immediate else AtCommit) RestrictChildren)
+          rs => ConstraintRefused rs
+      (x, y) => ConstraintRefused (sideRefusals x ++ sideRefusals y)
+    RuleDenial _ => ConstraintRefused [refuseAt rp (NotImplemented "denial constraint")]
+    _ => ConstraintRefused [refuseAt rp (NotImplemented "a constraint other than a key or an inclusion dependency")]
   where
     refs : List RefinementDesc
     refs = concatMap (\(_, s) => s.refinements) layers
@@ -543,12 +589,47 @@ constraintRefusals layers p k =
 -- The checked schema
 --------------------------------------------------------------------------------
 
+||| A relation's key, its attributes by position in the relation's declared attribute order (columnNamesOf's), in the
+||| key's order.
+public export
+record ResolvedKey where
+  constructor MkResolvedKey
+  keyPath : DeclPath
+  keyRelation : QualName
+  keyColumns : NonEmpty Bits32
+
+-- Every element found, or Missing.
+foundAll : List (Lookup a) -> Lookup (List a)
+foundAll [] = Found []
+foundAll (Found x :: rest) = case foundAll rest of { Found xs => Found (x :: xs); Missing => Missing }
+foundAll (Missing :: _) = Missing
+
+-- A relation's primary key by heading position. Missing is the checker's own bug: relationRefusals refuses a key
+-- attribute its heading lacks, so an admitted schema resolves every key.
+resolveKey : QualName -> RelationDesc -> Outcome ResolvedKey
+resolveKey q r =
+  let positions = map (\(j, (n, _)) => (n, the Bits32 (cast j))) (indexed (headingIn r))
+  in case r.key of
+       MkNonEmpty k ks => case (lookupAssoc k.text positions, foundAll (map (\x => lookupAssoc x.text positions) ks)) of
+         (Found c, Found cs) => Done (MkResolvedKey (MkDeclPath DeclRelation q) q (MkNonEmpty c cs))
+         _ => Internal (MkIce ("checkSchema admitted a key of \{q.schema.schemaText}.\{q.name} its heading lacks"))
+
+-- Every relation's resolved key, in declaration order.
+resolveKeys : List (Nat, SchemaDesc) -> Outcome (List ResolvedKey)
+resolveKeys layers = go (concatMap (\(_, s) => map (\r => (MkQualName (MkSchemaName s.name.text) r.name.text, r)) s.relations) layers)
+  where
+    go : List (QualName, RelationDesc) -> Outcome (List ResolvedKey)
+    go [] = Done []
+    go ((q, r) :: rest) = andThen (resolveKey q r) (\k => andThen (go rest) (\ks => Done (k :: ks)))
+
 ||| A description whose schema obligations hold: built only by checkSchema.
 export
 record CheckedSchema where
   constructor MkCheckedSchema
   desc : SemanticDesc
   declared : List Declared
+  inclusions : List ResolvedInclusion
+  keys : List ResolvedKey
 
 export
 checkedDesc : CheckedSchema -> SemanticDesc
@@ -565,6 +646,9 @@ checkSchema d =
       ds = concatMap (\(i, s) => declarationsOf i s) layers
       rs = concatMap (\(_, s) => s.refinements) layers
       groups = concatMap (\(_, s) => s.lockGroups) layers
+      constraints = concatMap (\(i, s) => map (\(j, k) =>
+                      checkConstraint layers (MkSchemaName s.name.text) (layerPath i ++ [AtKey "constraints", AtIndex j]) k)
+                      (indexed s.constraints)) layers
       refusals =
         declaredTwice ds
         ++ concatMap (\(i, s) => concatMap (\(j, r) =>
@@ -584,11 +668,9 @@ checkSchema d =
              (neIndexed g.key)) (indexed s.lockGroups)) layers
         ++ concatMap (\(i, s) => map (\(j, _) =>
              refuseAt (layerPath i ++ [AtKey "claims", AtIndex j]) (NotImplemented "a claims declaration")) (indexed s.claims)) layers
-        ++ concatMap (\(i, s) => concatMap (\(j, k) =>
-             constraintRefusals layers (layerPath i ++ [AtKey "constraints", AtIndex j]) k)
-             (indexed s.constraints)) layers
+        ++ concatMap constraintRefusalsOf constraints
   in case refusals of
-       [] => Done (MkCheckedSchema d ds)
+       [] => andThen (resolveKeys layers) (\ks => Done (MkCheckedSchema d ds (concatMap admittedOf constraints) ks))
        (x :: xs) => Refused (MkNonEmpty x xs)
 
 relationOf : CheckedSchema -> QualName -> Lookup RelationDesc
@@ -642,10 +724,6 @@ export
 isDeclared : CheckedSchema -> DeclKind -> String -> Bool
 isDeclared c k n = isFound (lookupDecl k n c.declared)
 
-||| What an inclusion dependency does to the tuples it names when their referenced tuple goes.
-public export
-data InclusionAction = RestrictChildren | CascadeChildren
-
 ||| A constraint as a relation's error channel reads it (this slice: keys and inclusion dependencies).
 public export
 data SchemaConstraint : Type where
@@ -655,38 +733,28 @@ data SchemaConstraint : Type where
   DenseSequenceOf : (constraint : DeclPath) -> (groupCols : List String) -> SchemaConstraint
   TupleOf : (constraint : DeclPath) -> SchemaConstraint
 
+||| Every admitted inclusion dependency, its sides resolved, in declaration order.
+export
+resolvedInclusions : CheckedSchema -> List ResolvedInclusion
+resolvedInclusions c = c.inclusions
+
+||| A relation's keys, its primary key first. Missing: no relation of that name.
+export
+resolvedKeys : CheckedSchema -> QualName -> Lookup (NonEmpty ResolvedKey)
+resolvedKeys c q = case findFirst (\k => k.keyRelation == q) c.keys of
+  Found k => Found (MkNonEmpty k [])
+  Missing => Missing
+
 ||| A relation's constraints: its primary key, its declared keys, and the inclusion dependencies out of and into it.
 export
 relationConstraints : CheckedSchema -> QualName -> List SchemaConstraint
-relationConstraints c q =
-  let layers = neIndexed c.desc.schemas
-      own = case relationOf c q of
-              Found r => [KeyOf (MkDeclPath DeclRelation q) (map (.text) (neToList r.key))]
-              Missing => []
-  in case own of
-       [] => []
-       _ => own ++ concatMap (\(_, s) => concatMap (fromConstraint (MkSchemaName s.name.text)) s.constraints) layers
+relationConstraints c q = case relationOf c q of
+  Found r => KeyOf (MkDeclPath DeclRelation q) (map (.text) (neToList r.key)) :: concatMap side c.inclusions
+  Missing => []
   where
-    path : SchemaName -> ConstraintDesc -> DeclPath
-    path l k = MkDeclPath DeclConstraint (MkQualName l k.name.text)
-
-    qual : List (Nat, SchemaDesc) -> String -> QualName
-    qual layers n = case relationIn layers n of { Found (x, _) => x; Missing => MkQualName q.schema n }
-
-    attrs : SideDesc -> List String
-    attrs s = lookupOr [] (sideAttributes s)
-
-    fromConstraint : SchemaName -> ConstraintDesc -> List SchemaConstraint
-    fromConstraint l k = case k.rule of
-      RuleKey s => if s.relation.text == q.name then [KeyOf (path l k) (attrs s)] else []
-      RuleInclusion f t =>
-        let layers = neIndexed c.desc.schemas
-            pairs = zip (attrs f) (attrs t)
-        in (if f.relation.text == q.name then [InclusionOut (path l k) (qual layers t.relation.text) pairs] else [])
-           ++ (if t.relation.text == q.name
-                 then [InclusionIn (path l k) (qual layers f.relation.text) (map (\(a, b) => (b, a)) pairs) RestrictChildren]
-                 else [])
-      _ => []
+    side : ResolvedInclusion -> List SchemaConstraint
+    side i = (if i.child == q then [InclusionOut i.path i.parent (neToList i.columns)] else [])
+             ++ (if i.parent == q then [InclusionIn i.path i.child (map (\(a, b) => (b, a)) (neToList i.columns)) i.action] else [])
 
 ||| Whether a computed attribute is SHA-256 over injectively framed columns (this slice proves none).
 public export
@@ -721,29 +789,14 @@ export
 callRowBound : CallBounds -> String -> Lookup Nat
 callRowBound b n = lookupAssoc n b.bounds
 
-||| When an inclusion dependency is enforced: by a native FOREIGN KEY at each statement, or by a set-wise check at
-||| commit.
-public export
-data InclusionEnforcement = Immediate | AtCommit
-
 ||| An admitted inclusion dependency's enforcement, by its constraint's path: Immediate when its target attributes are the
 ||| target's primary key (a native FOREIGN KEY, NOT DEFERRABLE, C-DDL); AtCommit when they are not, checked by probing an
 ||| index that leads with them (FK option 1). Missing: no admitted inclusion dependency of that path.
 export
 inclusionEnforcementOf : CheckedSchema -> DeclPath -> Lookup InclusionEnforcement
-inclusionEnforcementOf c (MkDeclPath DeclConstraint q) =
-  case firstFound (\s => if s.name.text == q.schema.schemaText
-                           then findFirst (\k => k.name.text == q.name) s.constraints
-                           else Missing) (neToList c.desc.schemas) of
-    Found k => case k.rule of
-      RuleInclusion _ t => case relationNamed c t.relation.text of
-        Found (_, trel) => case sideAttributes t of
-          Found tas => Found (if keyPermutation tas (map (.text) (neToList trel.key)) then Immediate else AtCommit)
-          Missing => Missing
-        Missing => Missing
-      _ => Missing
-    Missing => Missing
-inclusionEnforcementOf _ _ = Missing
+inclusionEnforcementOf c k = case findFirst (\i => i.path == k) c.inclusions of
+  Found i => Found i.enforcement
+  Missing => Missing
 
 ||| A computed attribute's input attributes, by relation and attribute. The first slice refuses computed attributes, so
 ||| every attribute answers Missing (not computed).
