@@ -194,7 +194,8 @@ export interface LiveOptions {
 
 /**
  * The live leader of a long-lived process: its commits' PubSub, fed by the leader for the layer's life. The leader's
- * failure ends the layer's fiber and is logged; watches then see no further commits (a restart is the deployment's).
+ * failure is logged and shuts the PubSub down, which ends every watch of the process (a restart is the deployment's),
+ * so no watch waits on a leader that has stopped.
  */
 export const LiveLeader = Object.freeze({
 	layer: (options: LiveOptions): Layer.Layer<LiveDb> =>
@@ -203,7 +204,11 @@ export const LiveLeader = Object.freeze({
 			Effect.gen(function* () {
 				const commits = yield* PubSub.unbounded<Committed>()
 				yield* lead(options.login, options.connection, commits).pipe(
-					Effect.catchCause((cause) => Effect.logError("LiveLeaderFailed", cause)),
+					Effect.catchCause((cause) =>
+						Effect.logError("LiveLeaderFailed", cause).pipe(
+							Effect.andThen(PubSub.shutdown(commits))
+						)
+					),
 					Effect.forkScoped
 				)
 				return commits

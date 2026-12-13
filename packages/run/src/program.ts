@@ -288,7 +288,8 @@ export type PlanVerdict =
 export interface VerifyCase {
 	readonly statement: string
 	readonly prepare: string
-	readonly explain: string
+	/** The EXPLAIN text per mode: `PLAN_ADVICE` is an EXPLAIN option only with pg_plan_advice loaded. */
+	readonly explain: { readonly [M in PlanAdviceMode]: string }
 	readonly verdictOf: (mode: PlanAdviceMode, plan: string) => PlanVerdict
 }
 

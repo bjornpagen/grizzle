@@ -31,7 +31,7 @@ the types of `program.ts`). The schema module itself is never imported by produc
 | a page | `Page<I, Row, "Keyset" \| "Bidirectional", R>` | `QueryDb` | `g.paged` |
 | a write | `Write<I, O, K, R>` | `QueryDb` | `g.write` |
 | a load | `Load<I, O, K, R>` | `CopyDb` | `g.load` |
-| a watch | `Watch<I, Row, R>` | a live leader *(may change)* | a live read |
+| a watch | `Watch<I, Row, R>` | `QueryDb` and `LiveDb` | a live read |
 | a login | `Login<Name, Roles>` | | `g.login`; its `roles` record holds each `Role` |
 | a brand | a type only (`string & R.Brand<"ItemId">`) | | each domain |
 
@@ -190,6 +190,17 @@ verifier.cases[i].verdictOf(mode, explain: string): PlanVerdict // from EXPLAIN 
   which the runtime reports as a defect. PGCOPY streams use `R.wire.copyStream` with `R.wire.write*` fields.
 - `role.claims` takes the verified payload as `@bjornpagen/grizzle-text/json`'s `JsonObject` (strict: numbers kept as
   their text, no duplicate keys, JSON null its own arm), as the edge reads it.
+- **The kit** (`R.kit`, packages/run/src/kit.ts): `at`, `narrow`, `one`, `sum` and `sha256` for decoders;
+  `encode(maxBytes, (c) => params)` whose `Check` writes each scalar's parameter text under its shape check (NFC,
+  byte bounds, integer ranges, uuid shape) and the input's byte budget, plus `record`, `array`, `sum`, `sumOf`,
+  `rows`, `limit` and `after`; `copy(rows, maxBytes, (row, c) => cells)` whose `CopyCheck` writes the same scalars in
+  binary for a PGCOPY stream; `noParams`; `keyPart.<type>` (a decoded value's parameter text, for keys and cursors);
+  `keyText`, `cursor`, `cursorParts`, `nextPosition`, `detailKeys`; and `R.frozen`, `R.Pattern<P>` (a pattern
+  domain's arkregex type).
+- **JSON** (`R.json`, packages/run/src/json.ts), for endpoints and claims: `decode(maxBytes, (c) => value)` with a
+  reader per scalar under the same checks, `record`, `array`, `sum` (by member `tag`), `page` and
+  `pageBidirectional`; writers `of.<type>`, `object`, `array`, `page`, and `canonical` (the claims' JSON). Dates and
+  timestamps travel as PostgreSQL's ISO text, bytes as base64 in its one spelling, numbers as their text.
 - Codecs keep no state between calls.
 
 ## Protocols

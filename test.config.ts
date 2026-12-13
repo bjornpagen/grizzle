@@ -1,5 +1,5 @@
 import { defineRunner, noMutation } from "@bjornpagen/testing/runner"
-import { Layer } from "effect"
+import { grizzleCluster } from "#test/support/cluster.ts"
 
 /**
  * PLACEHOLDER, which PIN 3's final gate's whole run replaces: the CPU a whole run of grizzle's properties may spend
@@ -70,6 +70,6 @@ export default defineRunner({
 	smallStack: smallStackModules,
 	conditions: [],
 	environment: [],
-	layer: Layer.empty,
+	layer: grizzleCluster,
 	mutation: noMutation
 })

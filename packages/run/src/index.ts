@@ -35,3 +35,4 @@ export {
 export * as kit from "#run/kit.ts"
 export { frozen, type Pattern } from "#run/kit.ts"
 export type { Admin, AdminGc, AdminHistory, AdminVerify } from "#run/admin.ts"
+export * as json from "#run/json.ts"

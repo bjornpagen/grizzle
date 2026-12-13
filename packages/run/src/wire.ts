@@ -20,6 +20,9 @@ export const unreadable = (reason: string): WireUnreadable => new WireUnreadable
 /** Microseconds from the Unix epoch to PostgreSQL's (2000-01-01 00:00:00 UTC). */
 const pgEpochMicros = 946_684_800_000_000n
 
+/** Days from the Unix epoch to PostgreSQL's. */
+const pgEpochDays = 10_957
+
 const utf8Out = new TextEncoder()
 
 const numericPositive = 0x0000
@@ -235,6 +238,13 @@ export const writeInt4 = (value: number): Uint8Array => fixed(4, (v) => v.setInt
 
 /** An `int8`'s binary form. */
 export const writeInt8 = (value: bigint): Uint8Array => fixed(8, (v) => v.setBigInt64(0, value))
+
+/** A `float4`'s binary form. */
+export const writeFloat4 = (value: number): Uint8Array => fixed(4, (v) => v.setFloat32(0, value))
+
+/** A `date`'s binary form from days since the Unix epoch. */
+export const writeDate = (days: number): Uint8Array =>
+	fixed(4, (v) => v.setInt32(0, days - pgEpochDays))
 
 /** A `float8`'s binary form. */
 export const writeFloat8 = (value: number): Uint8Array => fixed(8, (v) => v.setFloat64(0, value))

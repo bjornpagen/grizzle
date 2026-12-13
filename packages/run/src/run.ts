@@ -133,9 +133,27 @@ const encoded = <A>(e: Encoded<A>): Effect.Effect<A, InputRefused> =>
 const leased = <A, E, R>(
 	session: Session,
 	use: (lease: Lease) => Effect.Effect<A, E, R>
-): Effect.Effect<A, E | Unavailable, R> =>
-	Effect.acquireUseRelease(session.transport.acquire, use, (lease, exit) =>
+): Effect.Effect<A, E | Unavailable, R | Deadline> =>
+	Effect.acquireUseRelease(acquiredWithin(session), use, (lease, exit) =>
 		lease.release(Exit.isSuccess(exit) ? "clean" : "destroy")
+	)
+
+/**
+ * A lease, waited for no longer than the deadline: a pool whose every client is leased answers Unavailable at the
+ * deadline, never a wait without end.
+ */
+const acquiredWithin = (session: Session): Effect.Effect<Lease, Unavailable, Deadline> =>
+	Effect.flatMap(remaining, (left) =>
+		session.transport.acquire.pipe(
+			Effect.timeoutOption(left),
+			Effect.flatMap(
+				Option.match({
+					onNone: () =>
+						Effect.fail(unavailable("deadline", "no connection was free by the deadline")),
+					onSome: Effect.succeed
+				})
+			)
+		)
 	)
 
 /** check_violation: a CHECK (a domain's among them) refused a value. */
@@ -389,7 +407,7 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 				yield* Effect.forEach(verifier.cases, (v) =>
 					Effect.gen(function* () {
 						yield* sent(() => c.utility(v.prepare))
-						const plan = yield* sent(() => c.utility(v.explain))
+						const plan = yield* sent(() => c.utility(v.explain[mode]))
 						const json = plan.rows[0]?.[0]
 						if (json === undefined) {
 							return yield* Effect.die(wire.unreadable("EXPLAIN answers one document"))
@@ -430,6 +448,7 @@ const renewLease = (session: Session): Effect.Effect<void> =>
 			)
 		).pipe(
 			Effect.asVoid,
+			Deadline.within(Duration.millis(session.login.slaMillis)),
 			Effect.catchCause((cause) => Effect.logWarning("BindingLeaseRenewalFailed", cause))
 		)
 		return session.transport.background(renewal)
@@ -750,6 +769,15 @@ const awaited = (message: Promise<Answer>): Effect.Effect<Ran, never, Deadline> 
 	waitAll([message], Duration.zero)
 
 /**
+ * A load's server failure, carried out of its lease so the lease is given back (destroyed) before the failure is read:
+ * a diagnosis or a violating rows' read leases a connection of its own, and a load's pool may hold only one.
+ */
+class LoadEnded extends Data.TaggedError("LoadEnded")<{
+	readonly failure: Failure
+	readonly atCommit: boolean
+}> {}
+
+/**
  * Runs a load as `who` on a client out of pipeline mode: `BEGIN`, the prologue, each staging table's COPY, the apply call,
  * `COMMIT`, each awaited. Before COMMIT is sent every failure rolled back (retry safe); after it, silence or a lost
  * connection is CommitUnknown.
@@ -774,7 +802,7 @@ export const load = <I, O, K extends string, R extends string>(
 				const c = lease.connection
 				const beforeCommit = (
 					ran: Ran
-				): Effect.Effect<ReadonlyArray<Answer>, WriteError<K>, Deadline> =>
+				): Effect.Effect<ReadonlyArray<Answer>, Unavailable | LoadEnded> =>
 					ran.tag === "Answered"
 						? Effect.succeed(ran.answers)
 						: ran.tag === "Silent"
@@ -783,7 +811,7 @@ export const load = <I, O, K extends string, R extends string>(
 								)
 							: ran.failure.tag === "Lost"
 								? Effect.fail(unavailable("connection", ran.failure.message))
-								: failedWrite(session, who, program.refusals, ran.failure, input, false)
+								: Effect.fail(new LoadEnded({ failure: ran.failure, atCommit: false }))
 				const [begun] = yield* Effect.flatMap(awaited(c.utility("BEGIN")), beforeCommit)
 				if (begun?.command !== "BEGIN") {
 					return yield* unavailable("server", `BEGIN answered ${begun?.command ?? "nothing"}`)
@@ -809,16 +837,13 @@ export const load = <I, O, K extends string, R extends string>(
 					case "Silent":
 						return yield* new CommitUnknown({ retry: "never", phase: "deadline" })
 					case "Failed":
-						return yield* failedWrite(
-							session,
-							who,
-							program.refusals,
-							committed.failure,
-							input,
-							true
-						)
+						return yield* new LoadEnded({ failure: committed.failure, atCommit: true })
 				}
 			})
+		).pipe(
+			Effect.catchTag("LoadEnded", (ended) =>
+				failedWrite(session, who, program.refusals, ended.failure, input, ended.atCommit)
+			)
 		)
 		yield* renewLease(session)
 		return out

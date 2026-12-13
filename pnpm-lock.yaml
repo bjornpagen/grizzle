@@ -294,6 +294,9 @@ importers:
       '@types/node':
         specifier: '>=26.6.11'
         version: 26.6.11
+      '@types/pg':
+        specifier: 'catalog:'
+        version: 8.23.1
       fallow:
         specifier: 'catalog:'
         version: 3.54.0
@@ -303,6 +306,9 @@ importers:
       oxlint:
         specifier: 'catalog:'
         version: 1.96.0
+      pg:
+        specifier: 'catalog:'
+        version: 8.23.1
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0-rc.2

@@ -18,7 +18,8 @@
 		"#pg.config.ts": "./pg.config.ts",
 		"#oxlint.config.ts": "./oxlint.config.ts",
 		"#toolchain.config.ts": "./toolchain.config.ts",
-		"#run/*": "./packages/run/src/*"
+		"#run/*": "./packages/run/src/*",
+		"#run-fixtures/*": "./packages/run/test/fixtures/*"
 	},
 	"scripts": {
 		"prepare": "effect-tsgo patch",
@@ -57,9 +58,11 @@
 		"@effect/language-service": "catalog:",
 		"@effect/tsgo": "catalog:",
 		"@types/node": "catalog:",
+		"@types/pg": "catalog:",
 		"fallow": "catalog:",
 		"oxfmt": "catalog:",
 		"oxlint": "catalog:",
+		"pg": "catalog:",
 		"tsrs": "catalog:",
 		"turbo": "catalog:",
 		"typescript": "catalog:"
