@@ -11,7 +11,8 @@ import {
 	jsonNull,
 	jsonNumber,
 	jsonObject,
-	member
+	member,
+	resolve
 } from "#oracle/json.ts"
 import { drawPattern } from "#oracle/workload/pattern.ts"
 
@@ -45,21 +46,6 @@ const texts = [
 
 /** The numbers an integer or number is drawn from beside its bounds: zero, one, its negative, and the edges of int4 and of safe integers. */
 const numbers = [0, 1, -1, 2147483647, -2147483648, 9007199254740991] as const
-
-/** The value a `$ref` names in the document, where it names one by a JSON pointer from the document's root. */
-const resolve = (root: Json, ref: string): Option.Option<Json> => {
-	if (!Str.startsWith("#/")(ref)) {
-		return Option.none()
-	}
-	let at: Option.Option<Json> = Option.some(root)
-	for (const part of Str.split(Str.slice(2)(ref), "/")) {
-		const key = Str.replaceAll("~0", "~")(Str.replaceAll("~1", "/")(part))
-		at = Option.flatMap(at, (value) =>
-			isArray(value) ? Option.fromNullishOr(value.items[Number(key)]) : member(value, key)
-		)
-	}
-	return at
-}
 
 /** A schema's member `key` as a finite number, where it holds one. */
 const numberAt = (schema: Json, key: string): Option.Option<number> =>

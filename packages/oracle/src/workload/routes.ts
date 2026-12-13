@@ -1,5 +1,8 @@
 import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
-import { isObject, itemsOf, type Json, jsonNull, member, parseJson } from "#oracle/json.ts"
+import { isObject, itemsOf, type Json, jsonNull, member, parseJson, resolve } from "#oracle/json.ts"
+
+/** The event that ends a route's answer as a workload reads it. */
+export type StreamEnd = "end" | "ready"
 
 /**
  * One route a login serves, as its OpenAPI document states it: `POST <path>`, the program's wire digest every call
@@ -10,6 +13,11 @@ export interface Route {
 	readonly path: string
 	readonly operation: string
 	readonly wire: string
+	/**
+	 * The event after which its answer's stream has no more for a workload: `ready` for a live read, which streams
+	 * changes on after it, else `end` (`end` and `error` always end a stream).
+	 */
+	readonly ends: StreamEnd
 	readonly body: Json
 	readonly document: Json
 }
@@ -29,8 +37,50 @@ const wireOf = (operation: Json): string => {
 	return ""
 }
 
+/**
+ * The schema a `$ref` names, its own `$ref`s followed to the schema that states members (an event's component refers
+ * to the shared component of the same shape), stopping at a reference already followed.
+ */
+const followed = (document: Json, ref: string): Option.Option<Json> => {
+	const seen = new Set<string>()
+	let at = ref
+	let found = resolve(document, at)
+	for (;;) {
+		seen.add(at)
+		const next = Option.flatMap(found, (schema) => member(schema, "$ref"))
+		if (Option.isNone(next) || typeof next.value !== "string" || seen.has(next.value)) {
+			return found
+		}
+		at = next.value
+		found = resolve(document, at)
+	}
+}
+
+/**
+ * The event that ends an operation's answer, read from its document: a `ready` event whose `x-stream` names no event
+ * after it is a live read's, whose stream goes on with changes, so a workload stops there; an answered read's `ready`
+ * names its `end`, and a write has none.
+ */
+const endsOf = (document: Json, operation: Json): StreamEnd => {
+	const inner = (key: string) => (value: Json) => member(value, key)
+	const live = member(operation, "responses").pipe(
+		Option.flatMap(inner("200")),
+		Option.flatMap(inner("content")),
+		Option.flatMap(inner("text/event-stream")),
+		Option.flatMap(inner("itemSchema")),
+		Option.flatMap(inner("discriminator")),
+		Option.flatMap(inner("mapping")),
+		Option.flatMap(inner("ready")),
+		Option.flatMap((ref) => (typeof ref === "string" ? followed(document, ref) : Option.none())),
+		Option.flatMap(inner("x-stream")),
+		Option.filter((stream) => Option.isNone(member(stream, "next"))),
+		Option.isSome
+	)
+	return live ? "ready" : "end"
+}
+
 /** The routes of one OpenAPI document, in path order. */
-const routesOf = (document: Json): ReadonlyArray<Route> => {
+export const routesOf = (document: Json): ReadonlyArray<Route> => {
 	const paths = member(document, "paths")
 	if (Option.isNone(paths) || !isObject(paths.value)) {
 		return []
@@ -55,6 +105,7 @@ const routesOf = (document: Json): ReadonlyArray<Route> => {
 				onSome: (id) => (typeof id === "string" ? id : path)
 			}),
 			wire: wireOf(operation),
+			ends: endsOf(document, operation),
 			body: Option.getOrElse(body, (): Json => jsonNull),
 			document
 		}

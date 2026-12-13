@@ -11,7 +11,7 @@ import {
 	parseJson
 } from "#oracle/json.ts"
 import { type Hosted, httpFor } from "#oracle/serve.ts"
-import type { Route } from "#oracle/workload/routes.ts"
+import type { Route, StreamEnd } from "#oracle/workload/routes.ts"
 
 /**
  * One call of a workload, the same request for both sides: the route, the claims it carries (each test host reads them
@@ -91,6 +91,8 @@ const stamped = (value: Json, timestamps: Array<string>): Json => {
  * One HTTP request a check sends both sides alike, at a base it names: its path, its headers and its body's text.
  */
 export interface Request {
+	/** The event after which the oracle stops reading an event stream, beside `end` and `error`, which always end it. */
+	readonly ends: StreamEnd
 	readonly base: string
 	readonly path: string
 	readonly headers: Readonly<Record<string, string>>
@@ -136,7 +138,7 @@ export const exchange = Effect.fn("exchange")(function* (sent: Request) {
 		Stream.takeUntil((line) => {
 			if (Str.startsWith("event:")(line)) {
 				const name = Str.trim(Str.slice(6)(line))
-				terminal = name === "end" || name === "error"
+				terminal = name === "end" || name === "error" || name === sent.ends
 			}
 			return line === "" && terminal
 		}),
@@ -151,6 +153,7 @@ export const exchange = Effect.fn("exchange")(function* (sent: Request) {
 /** Makes one call of a workload on a side's test host, at the base serving its route's login. */
 export const send = (hosted: Hosted, call: Call) =>
 	exchange({
+		ends: call.route.ends,
 		base: httpFor(hosted, call.route.path),
 		path: call.route.path,
 		headers: {

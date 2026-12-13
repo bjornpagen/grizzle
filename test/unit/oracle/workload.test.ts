@@ -7,18 +7,23 @@
  * - Property: over drawn JSON texts of objects whose members come in either order, canonical text is one text for
  *   both orders and reads back as itself. Oracle: the specification, RFC 8259's object as an unordered set of members.
  *
+ * - Property: over drawn OpenAPI documents of one route whose `ready` event reaches its `x-stream` through a chain of
+ *   `$ref`s, the route's stream ends at `ready` exactly where that `x-stream` names no event after it (a live read).
+ *   Oracle: the specification, grizzle's OpenAPI documents' `x-stream` (an answered read's `ready` names its `end`).
+ *
  * Features: an escaped code point, a negated class, alternatives, a shorthand class.
  */
 
 import { choices } from "@bjornpagen/grizzle-oracle/choice"
 import { canonical, parseJson } from "@bjornpagen/grizzle-oracle/json"
 import { drawPattern } from "@bjornpagen/grizzle-oracle/pattern"
+import { routesOf } from "@bjornpagen/grizzle-oracle/routes"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Gen, int } from "@bjornpagen/testing/gen"
+import { finite, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
-import { Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { type PatternSituation, patternGen } from "#test/unit/oracle/workload.fixtures.ts"
 
 /** A pattern of the roster and a seed its draw is made from. */
@@ -110,6 +115,59 @@ export const canonicalTextIsOneTextForEitherMemberOrder = property.explore(order
 			original: "\t\t\tconst keys = Arr.sort([...value.members.keys()], Order.String)",
 			replacement: "\t\t\tconst keys = [...value.members.keys()]",
 			why: "Members print in the order they were built, so one object's two orders print as two texts."
+		}
+	]
+})
+
+/** A route's `ready` event: how many `$ref`s stand before its schema, and whether its `x-stream` names its `end`. */
+const streamGen: Gen<{ readonly hops: number; readonly answered: boolean }> = (source) => ({
+	hops: source.draw(int(1, 4)),
+	answered: source.draw(int(0, 1)) === 1
+})
+
+/** One route's document: its `ready` mapped to `#/components/schemas/c1`, each `cN` referring to the next, the last stating `x-stream`. */
+const streamDocument = (hops: number, answered: boolean): string => {
+	const stream = answered ? '{"role":"ready","next":"end"}' : '{"role":"ready"}'
+	const components = Array.from({ length: hops }, (_, i) =>
+		i + 1 === hops
+			? `"c${String(i + 1)}":{"type":"object","x-stream":${stream}}`
+			: `"c${String(i + 1)}":{"$ref":"#/components/schemas/c${String(i + 2)}"}`
+	)
+	return `{"paths":{"/l/r/p":{"post":{"operationId":"p","responses":{"200":{"content":{"text/event-stream":{"itemSchema":{"discriminator":{"propertyName":"event","mapping":{"ready":"#/components/schemas/c1"}}}}}}}}}},"components":{"schemas":{${Arr.join(components, ",")}}}}`
+}
+
+/** A route's stream ends at `ready` exactly where its `ready` event's `x-stream`, past every `$ref`, names no event after it. */
+export const aLiveReadEndsAtReadyAndAnAnsweredReadAtEnd = property.exhaust(finite(streamGen), {
+	needs: {},
+	situations: [],
+	check: () => (k) =>
+		Effect.sync(() => {
+			const document = defined(
+				Option.getOrUndefined(parseJson(streamDocument(k.hops, k.answered))),
+				"the document is JSON"
+			)
+			const route = defined(routesOf(document)[0], "the document holds one route")
+			assert.equal(route.ends, k.answered ? "end" : "ready")
+		}),
+	oracle: {
+		kind: "specification",
+		name: "grizzle's OpenAPI x-stream, whose answered ready names its end"
+	},
+	box: "one to four $refs before the ready event's schema, a live and an answered read",
+	kept: [],
+	kills: [
+		{
+			file: "packages/oracle/src/workload/routes.ts",
+			original:
+				'\t\tif (Option.isNone(next) || typeof next.value !== "string" || seen.has(next.value)) {',
+			replacement: "\t\tif (Option.isSome(found)) {",
+			why: "A $ref is not followed, so a live read whose ready refers to a shared component reads as answered and hangs."
+		},
+		{
+			file: "packages/oracle/src/workload/routes.ts",
+			original: '\t\tOption.filter((stream) => Option.isNone(member(stream, "next"))),',
+			replacement: '\t\tOption.filter((stream) => Option.isSome(member(stream, "next"))),',
+			why: "An answered read is read as live, so its stream is cut at ready and its end is never compared."
 		}
 	]
 })

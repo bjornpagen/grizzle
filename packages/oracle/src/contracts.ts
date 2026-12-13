@@ -51,6 +51,7 @@ const httpProbes = (route: Route, claims: Json, body: Json): ReadonlyArray<Probe
 		{
 			what: `${route.operation} with a stale wire digest`,
 			request: (hosted) => ({
+				ends: route.ends,
 				base: at(hosted),
 				path: route.path,
 				headers: headers({ kind: "stated", digest: Str.repeat(64)("0") }),
@@ -60,6 +61,7 @@ const httpProbes = (route: Route, claims: Json, body: Json): ReadonlyArray<Probe
 		{
 			what: `${route.operation} with no wire digest`,
 			request: (hosted) => ({
+				ends: route.ends,
 				base: at(hosted),
 				path: route.path,
 				headers: headers({ kind: "omitted" }),
@@ -69,6 +71,7 @@ const httpProbes = (route: Route, claims: Json, body: Json): ReadonlyArray<Probe
 		{
 			what: `${route.operation} with a body that is no JSON`,
 			request: (hosted) => ({
+				ends: route.ends,
 				base: at(hosted),
 				path: route.path,
 				headers: headers({ kind: "stated", digest: route.wire }),
@@ -82,6 +85,7 @@ const httpProbes = (route: Route, claims: Json, body: Json): ReadonlyArray<Probe
 const unknownRoute = (claims: Json): Probe => ({
 	what: "an unknown route",
 	request: (hosted) => ({
+		ends: "end",
 		base: Arr.headNonEmpty(hosted.logins).http,
 		path: "/oracle-no-login/oracle-no-role/oracle-no-program",
 		headers: {
@@ -113,6 +117,7 @@ const mcpRequest = (
 ): Probe => ({
 	what: `MCP ${login} ${method}${target.kind === "tool" ? ` ${target.name}` : ""}`,
 	request: (hosted) => ({
+		ends: "end",
 		base: mcpFor(hosted, login),
 		path: "",
 		headers: {

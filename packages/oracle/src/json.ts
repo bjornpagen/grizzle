@@ -37,6 +37,21 @@ export const parseJson = (text: string): Option.Option<Json> => {
 export const member = (value: Json, key: string): Option.Option<Json> =>
 	isObject(value) ? Option.fromNullishOr(value.members.get(key)) : Option.none()
 
+/** The value a `$ref` names in the document, where it names one by a JSON pointer from the document's root. */
+export const resolve = (root: Json, ref: string): Option.Option<Json> => {
+	if (!Str.startsWith("#/")(ref)) {
+		return Option.none()
+	}
+	let at: Option.Option<Json> = Option.some(root)
+	for (const part of Str.split(Str.slice(2)(ref), "/")) {
+		const key = Str.replaceAll("~0", "~")(Str.replaceAll("~1", "/")(part))
+		at = Option.flatMap(at, (value) =>
+			isArray(value) ? Option.fromNullishOr(value.items[Number(key)]) : member(value, key)
+		)
+	}
+	return at
+}
+
 /** A JSON value's items, where it is an array; else none. */
 export const itemsOf = (value: Json): ReadonlyArray<Json> => (isArray(value) ? value.items : [])
 
