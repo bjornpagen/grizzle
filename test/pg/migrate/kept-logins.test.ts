@@ -206,7 +206,7 @@ export const aLoginTheTargetKeepsConnectsAtEveryPointOfAMigrationThatDropsAnothe
 				why: "Migrate revokes every login's CONNECT before the files, as 7040962c did, and the sign-in after them grants it back: while the files run, and after a run stopped mid-folder, the kept login cannot connect."
 			},
 			{
-				file: "packages/engine/src/sql/print.ts",
+				file: "packages/engine/src/deploy/diff/diff.ts",
 				original: '\t\t\t\t\tv.create.attributes.kind === "login" ? loginDatabaseGrants : []\n',
 				replacement: '\t\t\t\t\tv.create.attributes.kind === "login" ? (["CONNECT"] as const) : []\n',
 				why: "A dropped login's drop revokes its CONNECT alone, as 3efc649f left it, and its TEMPORARY, which the sign-in grants every login, stands: its DROP ROLE is refused (2BP01) and the migration rolls back."

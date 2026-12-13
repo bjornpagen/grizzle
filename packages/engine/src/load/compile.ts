@@ -106,7 +106,7 @@ import type { CarrierName } from "#compiler/sql/naming.ts"
 import { printObjectName, printType } from "#compiler/sql/print.ts"
 import { ReachOf } from "#compiler/sql/reach.ts"
 import { identityHooks, Transform, transformStatement } from "#compiler/sql/transform.ts"
-import { type Variants, variantsMap } from "#compiler/served/variants.ts"
+import { type HeldContext, type Variants, variantPaths, variantsMap } from "#compiler/served/variants.ts"
 import { applyBorrow, type ApplyUnits, rowUnitLockId } from "#compiler/write/borrow/apply.ts"
 import type { PlacedStatement, StagedInput } from "#compiler/write/program/artifact.ts"
 import { stageTypeOf } from "#compiler/write/program/stages.ts"
@@ -286,6 +286,17 @@ const truncateOf = (stages: NonEmptyReadonlyArray<ObjectName>, document: Expr): 
 		with: isNonEmpty(ctes) ? { kind: "ctes", recursive: false, ctes } : { kind: "none" }
 	}
 }
+
+/** A variant's path as its open's and apply's names digest it (identity.loadOpen, identity.loadApply). */
+export const variantKey = (contexts: ReadonlyArray<HeldContext>): string =>
+	JSON.stringify(contexts.map((c) => [c.context, c.holding]))
+
+/** Each form of `load`, holding side first, with its path's key (`variantKey`): what the installation installs an
+ * open and an apply of (physical/ddl/load-apply.ts addLoadApplies). */
+export const loadVariants = (
+	load: CompiledLoad
+): ReadonlyArray<{ readonly form: CompiledLoadForm; readonly key: string }> =>
+	variantPaths(load.variants).map((p) => ({ form: p.change, key: variantKey(p.contexts) }))
 
 /** `catalog` with the apply's temporary tables `temporary` beside the installation's own: what its apply binds over. */
 export const withTemporary = (

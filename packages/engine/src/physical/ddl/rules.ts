@@ -90,13 +90,8 @@ import { needsOf } from "#compiler/logical/needs.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import { lowerComposed, optimizedInput } from "#compiler/lower/optimize/pipeline.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import {
-	definerTrigger,
-	revokedFromPublic,
-	revokeExecute,
-	triggerRefusal,
-	yieldsIn
-} from "#compiler/physical/ddl/definer.ts"
+import { definerTrigger, triggerRefusal, yieldsIn } from "#compiler/physical/ddl/definer.ts"
+import { revokedFromPublic, revokeExecute } from "#compiler/physical/ddl/revoke.ts"
 import {
 	type CapturedRead,
 	captured,
