@@ -12,12 +12,14 @@
  * @module
  */
 import { assert } from "@bjornpagen/testing/assert"
-import { element, finite, type Gen, recorded } from "@bjornpagen/testing/gen"
+import { word } from "@bjornpagen/testing/dictionary"
+import { finite, recorded } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { loadForm } from "#adapter/load/bind.ts"
 import type { ServedLoad } from "#compiler/plan/load.ts"
+import { loadStores } from "#test/pg/load/plans.dictionary.ts"
 import { lawPlans, modelRefusedOf, planGen, relationOfRead } from "#test/pg/load/plans.fixtures.ts"
 import { lineageAt, lineageTemplate } from "#test/pg/load/reference.fixtures.ts"
 import {
@@ -34,19 +36,8 @@ import { deleteTargetReadsOf, type Read, refusedReadsOf } from "#test/support/lo
 import { servedLoadsOf } from "#test/support/served-load.ts"
 import { ownerSession, Substrate, type SubstrateCase } from "#test/support/substrate/substrate.ts"
 
-/**
- * The load files the law is held over, each test schema's loaded member, and the store each plans over: Shelf's over an
- * empty store and over Head's store sized past PostgreSQL's crossover (shelf.fixtures.ts headSizingOf, item 206), where a
- * DELETE of Head's dropped rows by a join reads it whole; Lineage's, which stores no derivation, over an empty one.
- */
-const situations = [
-	"Shelf's load file over an empty store",
-	"Shelf's load file over Head sized past the crossover",
-	"Lineage's load file over an empty store"
-] as const
-type Situation = (typeof situations)[number]
-
-const situationGen: Gen<Situation> = element(situations)
+/** A load file and the store it plans over (plans.dictionary.ts loadStores). */
+type Situation = (typeof loadStores)[number]
 
 /**
  * The store each situation plans over (explain.ts Store), and why the law holds over it as it is, with advice absent, no
@@ -117,11 +108,11 @@ const probedIn = (situation: Situation, side: SubstrateCase<Installed>) =>
 	).pipe(Effect.scoped, bounded)
 
 export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.exhaust(
-	finite(situationGen),
+	finite(word(loadStores)),
 	{
 		needs: { shelf: Substrate.fresh(shelfTemplate), lineage: Substrate.fresh(lineageTemplate) },
 		box: "the generic plan of every statement of each test schema's load file, no plan advice, over an empty store and Shelf's over Head sized past the crossover",
-		situations: [...situations],
+		situations: [...loadStores],
 		check:
 			({ shelf, lineage }, c: Case<Situation>) =>
 			(situation) =>
