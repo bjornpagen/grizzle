@@ -164,22 +164,28 @@ dfaStart d = MkDfaState [[d.pattern]] (contNullable True False [d.pattern]) True
 ||| The state after one more code point. A match that ended needing no `$` holds whatever follows.
 public export
 dfaAdvance : Dfa -> DfaState -> Char -> DfaState
-dfaAdvance d st ch =
-  if st.matched then MkDfaState [] True False
-  else
-    let c : CodePoint = cast (ord ch)
-        next = insertCont [d.pattern] (contSet [] (concatMap (deriveCont st.atStart c) st.conts))
-    in MkDfaState next (anyCont (contNullable False False) next) False
+dfaAdvance (MkDfa pat) (MkDfaState conts matched atStart) ch =
+  if matched then MkDfaState [] True False
+  else case insertCont [pat] (contSet [] (concatMap (deriveCont atStart (cast (ord ch))) conts)) of
+    next => MkDfaState next (anyCont (contNullable False False) next) False
 
 ||| Whether the text read so far, ending here, holds a match.
 public export
 dfaAccepting : Dfa -> DfaState -> Bool
-dfaAccepting _ st = orB st.matched (anyCont (contNullable st.atStart True) st.conts)
+dfaAccepting _ (MkDfaState conts matched atStart) = orB matched (anyCont (contNullable atStart True) conts)
+
+-- Reads the code points one by one, each state matched by a case before the next is built, so Idris's normaliser
+-- (which shares a case's pattern variables but not a left-to-right accumulator's closures) does linear work in the text's length.
+public export
+runDfa : Dfa -> DfaState -> List Char -> Bool
+runDfa d st [] = dfaAccepting d st
+runDfa d st (c :: cs) = case dfaAdvance d st c of
+  next@(MkDfaState _ _ _) => runDfa d next cs
 
 ||| Whether the text holds a match of the pattern.
 public export
 dfaAccepts : Dfa -> String -> Bool
-dfaAccepts d s = dfaAccepting d (foldl (dfaAdvance d) (dfaStart d) (unpack s))
+dfaAccepts d s = runDfa d (dfaStart d) (unpack s)
 
 --------------------------------------------------------------------------------
 -- The alphabet's partition

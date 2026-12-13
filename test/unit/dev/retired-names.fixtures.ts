@@ -266,6 +266,11 @@ const effectRace = "Effect's raceFirst combinator, never a first-writer-wins key
 
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
+	{
+		file: "compiler/ir/test/src/CheckRun.idr",
+		phrase: "unit",
+		why: "metis's own pattern text, quoted verbatim (its path segment unit:<sha256 hex>), never a lock group"
+	},
 	{ file: "test/unit/oracle/compare.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/journal.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "drawn", why: drawnCase },

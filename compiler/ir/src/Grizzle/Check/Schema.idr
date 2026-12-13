@@ -15,6 +15,8 @@ import Grizzle.PgAxiom
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Regex.Ir
+import Grizzle.Regex.Automata
+import Grizzle.Regex.Product
 
 %default total
 
@@ -132,6 +134,35 @@ data KeyDatum : Type where
   ||| A type reference that resolves to nothing: typeRefusals refuses it, so sizing says nothing more.
   Unresolved : KeyDatum
 
+||| The bound a text type's patterns alone give its values: the longest text all of them match (the product
+||| automaton's, so two patterns unbounded alone may bound their intersection), none, or a refused pattern (refused at
+||| its own node by typeRefusals).
+public export
+data PatternsBound : Type where
+  PatternsAtMost : Nat -> PatternsBound
+  PatternsUnbounded : PatternsBound
+  PatternsRefused : PatternsBound
+
+-- The parsed patterns, or Missing when one is refused.
+parsedPatterns : List PatternDesc -> Lookup (List Regex)
+parsedPatterns [] = Found []
+parsedPatterns (pat :: rest) = case parseRegex pat.flags pat.source of
+  RefusedPattern _ => Missing
+  ParsedRegex r => case parsedPatterns rest of
+    Found rs => Found (r :: rs)
+    Missing => Missing
+
+export
+patternsBound : List PatternDesc -> PatternsBound
+patternsBound [] = PatternsUnbounded
+patternsBound pats = case parsedPatterns pats of
+  Missing => PatternsRefused
+  Found rs => case longestBytes rs of
+    LongestAtMost n => PatternsAtMost n
+    NoMember => PatternsAtMost 0
+    NoLongest => PatternsUnbounded
+    LongestUndecided => PatternsUnbounded
+
 mutual
   plainDatum : TypeDesc -> KeyDatum
   plainDatum (TypeScalar k) = scalarDatum k
@@ -166,18 +197,10 @@ mutual
   -- A text: its stated bound, or the bound its patterns prove, with its varlena header.
   textDatum : List PatternDesc -> ByteBoundDesc -> KeyDatum
   textDatum _ (BytesAtMost n) = Datum (4 + cast n.value) Align4
-  textDatum patterns BytesUnbounded = tightest NoMaxBytes patterns
-    where
-      narrower : MaxBytes -> MaxBytes -> MaxBytes
-      narrower (AtMostBytes a) (AtMostBytes b) = AtMostBytes (min a b)
-      narrower NoMaxBytes b = b
-      narrower a NoMaxBytes = a
-      tightest : MaxBytes -> List PatternDesc -> KeyDatum
-      tightest (AtMostBytes m) [] = Datum (4 + m) Align4
-      tightest NoMaxBytes [] = UnboundedText
-      tightest acc (pat :: rest) = case parseRegex pat.flags pat.source of
-        ParsedRegex r => tightest (narrower acc (maxUtf8Bytes r)) rest
-        RefusedPattern _ => Unresolved
+  textDatum patterns BytesUnbounded = case patternsBound patterns of
+    PatternsAtMost m => Datum (4 + m) Align4
+    PatternsUnbounded => UnboundedText
+    PatternsRefused => Unresolved
 
 
 ||| A refinement type's declaration by its name.
@@ -427,6 +450,62 @@ insertOnlyBase r = case r.definition of
   DefinitionBase WriteInsertOnly _ => True
   _ => False
 
+-- A refinement type's base (an admitted refinement states no predicate), any other type itself.
+unrefined : List RefinementDesc -> TypeDesc -> TypeDesc
+unrefined rs (TypeRefinement n) = case refinementNamed n.text rs of
+  Found r => r.base
+  Missing => TypeRefinement n
+unrefined _ t = t
+
+-- A text's patterns as IR with a superset of its byte bound (n bytes are at most n code points), or Missing when a
+-- pattern is refused. No pattern and no bound: the search language of every text, Eps's.
+leftLanguage : List PatternDesc -> ByteBoundDesc -> Lookup (List Regex)
+leftLanguage pats bound = case parsedPatterns pats of
+  Missing => Missing
+  Found ps =>
+    let byteBound = case bound of
+          BytesAtMost n => [seqOf [Bol, repeatOf (Chars textUniverse) 0 (UpTo (countOf n.value)), Eol]]
+          BytesUnbounded => case patternsBound pats of
+            PatternsAtMost m => [seqOf [Bol, repeatOf (Chars textUniverse) 0 (UpTo (countOf (cast m))), Eol]]
+            _ => []
+    in Found (case ps ++ byteBound of { [] => [Eps]; xs => xs })
+
+-- Whether every value of the first type is a value of the second: equal types; an enumeration's subset inside its
+-- superset (by injection); a text whose language (its patterns and byte bound) lies inside the other's.
+export
+typeWithin : List RefinementDesc -> TypeDesc -> TypeDesc -> Bool
+typeWithin rs f t =
+  if typeEq f t then True
+  else case (unrefined rs f, unrefined rs t) of
+    (TypeEnum a sa, TypeEnum b sb) => andB (a.text == b.text) (subsetWithin sa sb)
+    (TypeText fps fb, TypeText tps tb) => case leftLanguage fps fb of
+      Missing => False
+      Found ls => andB (boundWithin fps fb tb) (all (\q => case parseRegex q.flags q.source of
+                                                       ParsedRegex r => case intersectionWithin ls r of { Included => True; _ => False }
+                                                       RefusedPattern _ => False) tps)
+    (f', t') => typeEq f' t'
+  where
+    subsetWithin : EnumSubsetDesc -> EnumSubsetDesc -> Bool
+    subsetWithin _ SubsetEvery = True
+    subsetWithin (SubsetSome xs) (SubsetSome ys) = all (\x => elem x.text (map (.text) (neToList ys))) (neToList xs)
+    subsetWithin SubsetEvery (SubsetSome _) = False
+
+    boundWithin : List PatternDesc -> ByteBoundDesc -> ByteBoundDesc -> Bool
+    boundWithin _ _ BytesUnbounded = True
+    boundWithin _ (BytesAtMost n) (BytesAtMost m) = n.value <= m.value
+    boundWithin pats BytesUnbounded (BytesAtMost m) = case patternsBound pats of
+      PatternsAtMost k => cast k <= m.value
+      _ => False
+
+-- Whether an index leading with the target's attributes can exist: their btree entry fits, so the inclusion is checked
+-- by probing it (FK option 1).
+export
+probeIndexFits : List RefinementDesc -> List TypeDesc -> Bool
+probeIndexFits rs ts =
+  let datums = map (keyDatum rs) ts
+      sized = concatMap (\d => case d of { Datum b a => [(b, a)]; _ => [] }) datums
+  in andB (length sized == length datums) (entryBytes sized <= cast pgBtreeMaxItemBytes)
+
 constraintRefusals : List (Nat, SchemaDesc) -> JsonPath -> ConstraintDesc -> List Refusal
 constraintRefusals layers p k =
   let rp = p ++ [AtKey "rule"] in
@@ -445,14 +524,17 @@ constraintRefusals layers p k =
           then [refuseAt rp (NotImplemented "an inclusion dependency over a mutable or derived relation (a set-wise check)")]
         else if length fts /= length tts
           then [refuseAt rp (InclusionDependencyArity (length fts) (length tts))]
-        else concatMap (\(fa, (ft, tt)) => if typeEq ft tt then [] else [refuseAt rp (InclusionDependencyTypes fr tr fa)])
+        else concatMap (\(fa, (ft, tt)) => if typeWithin refs ft tt then [] else [refuseAt rp (InclusionDependencyTypes fr tr fa)])
                        (zip fas (zip fts tts))
-             ++ (if keyPermutation tas (map (.text) (neToList trel.key)) then []
+             ++ (if orB (keyPermutation tas (map (.text) (neToList trel.key))) (probeIndexFits refs tts) then []
                  else [refuseAt (rp ++ [AtKey "to"]) (InclusionDependencyUnindexed fr tr)])
       (x, y) => sideRefusals x ++ sideRefusals y
     RuleDenial _ => [refuseAt rp (NotImplemented "denial constraint")]
     _ => [refuseAt rp (NotImplemented "a constraint other than a key or an inclusion dependency")]
   where
+    refs : List RefinementDesc
+    refs = concatMap (\(_, s) => s.refinements) layers
+
     sideRefusals : SideCheck -> List Refusal
     sideRefusals (SideRefused rs) = rs
     sideRefusals _ = []
@@ -644,8 +726,9 @@ callRowBound b n = lookupAssoc n b.bounds
 public export
 data InclusionEnforcement = Immediate | AtCommit
 
-||| An admitted inclusion dependency's enforcement, by its constraint's path: every one the first slice admits is a native
-||| FOREIGN KEY (NOT DEFERRABLE, C-DDL), so Immediate. Missing: no admitted inclusion dependency of that path.
+||| An admitted inclusion dependency's enforcement, by its constraint's path: Immediate when its target attributes are the
+||| target's primary key (a native FOREIGN KEY, NOT DEFERRABLE, C-DDL); AtCommit when they are not, checked by probing an
+||| index that leads with them (FK option 1). Missing: no admitted inclusion dependency of that path.
 export
 inclusionEnforcementOf : CheckedSchema -> DeclPath -> Lookup InclusionEnforcement
 inclusionEnforcementOf c (MkDeclPath DeclConstraint q) =
@@ -653,7 +736,11 @@ inclusionEnforcementOf c (MkDeclPath DeclConstraint q) =
                            then findFirst (\k => k.name.text == q.name) s.constraints
                            else Missing) (neToList c.desc.schemas) of
     Found k => case k.rule of
-      RuleInclusion _ _ => Found Immediate
+      RuleInclusion _ t => case relationNamed c t.relation.text of
+        Found (_, trel) => case sideAttributes t of
+          Found tas => Found (if keyPermutation tas (map (.text) (neToList trel.key)) then Immediate else AtCommit)
+          Missing => Missing
+        Missing => Missing
       _ => Missing
     Missing => Missing
 inclusionEnforcementOf _ _ = Missing
@@ -672,19 +759,10 @@ data TextBound = NotText | BytesAtMostOf Nat | NoByteBound
 -- A type's text bound, a refinement type by its base.
 baseTextBound : TypeDesc -> TextBound
 baseTextBound (TypeText _ (BytesAtMost n)) = BytesAtMostOf (cast n.value)
-baseTextBound (TypeText patterns BytesUnbounded) = go NoMaxBytes patterns
-  where
-    narrower : MaxBytes -> MaxBytes -> MaxBytes
-    narrower (AtMostBytes a) (AtMostBytes b) = AtMostBytes (min a b)
-    narrower NoMaxBytes b = b
-    narrower a NoMaxBytes = a
-
-    go : MaxBytes -> List PatternDesc -> TextBound
-    go (AtMostBytes m) [] = BytesAtMostOf m
-    go NoMaxBytes [] = NoByteBound
-    go acc (pat :: rest) = case parseRegex pat.flags pat.source of
-      ParsedRegex r => go (narrower acc (maxUtf8Bytes r)) rest
-      RefusedPattern _ => go acc rest
+baseTextBound (TypeText patterns BytesUnbounded) = case patternsBound patterns of
+  PatternsAtMost m => BytesAtMostOf m
+  PatternsUnbounded => NoByteBound
+  PatternsRefused => NoByteBound
 baseTextBound _ = NotText
 
 textBoundOfType : List RefinementDesc -> TypeDesc -> TextBound
