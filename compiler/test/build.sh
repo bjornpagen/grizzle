@@ -157,7 +157,7 @@ for package in "${packages[@]}"; do
 	IDRIS2_PACKAGE_PATH="$IDRIS2_PACKAGE_PATH:$prefix/idris2-$version"
 done
 # The engine answers: an unreadable request line is answered GZ0001 on one line, and the engine exits 0 at the end of
-# its input (docs/engine.md).
+# its input.
 engine="$compiler/compile/build/exec/grizzle-compile"
 if [ ! -x "$engine" ]; then
 	echo "idris: the engine $engine was not built" >&2
@@ -170,7 +170,7 @@ text = sys.stdin.read()
 lines = text.split("\n")
 assert len(lines) == 1, "not one line"
 a = json.loads(lines[0])
-assert a["format"] == "grizzle.engine.answer" and a["version"] == 1, "not an answer"
+assert a["format"] == "grizzle.engine.answer" and a["version"] == 2, "not an answer"
 assert a["answer"]["kind"] == "unreadable" and a["answer"]["code"] == "GZ0001", "not GZ0001"
 '; then
 	echo "idris: the engine answered an unreadable request with: $answer" >&2
