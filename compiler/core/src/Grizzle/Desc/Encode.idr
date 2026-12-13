@@ -80,6 +80,7 @@ namesSeqNE ns = seqNE (mapNE name ns)
 
 numericPrecision : NumericPrecisionDesc -> Json
 numericPrecision PrecisionAny = arm "any" []
+numericPrecision PrecisionIntegral = arm "integral" []
 numericPrecision (PrecisionFixed p s) = arm "fixed" [("precision", int p), ("scale", int s)]
 
 byteBound : ByteBoundDesc -> Json

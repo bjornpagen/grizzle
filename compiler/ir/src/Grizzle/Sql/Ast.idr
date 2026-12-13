@@ -199,7 +199,7 @@ data CatalogFn
   = FnPgCurrentXactId
   | FnAdvisoryXactLock | FnAdvisoryXactLockShared | FnTryAdvisoryXactLock | FnHashTextExtended | FnHashBytesExtended
   | FnOctetLength | FnCharLength | FnLower | FnUpper | FnAbs | FnSign | FnRound | FnTrunc | FnCeil | FnFloor | FnGcd
-  | FnLcm | FnPower | FnSqrt | FnLeast | FnGreatest | FnWidthBucket | FnMinScale | FnStartsWith | FnStrpos
+  | FnLcm | FnPower | FnSqrt | FnLeast | FnGreatest | FnWidthBucket | FnMinScale | FnScale | FnStartsWith | FnStrpos
   | FnTranslate | FnReplace | FnBtrim | FnSubstr | FnSha256 | FnConvertFrom | FnDecode | FnEncode
   | FnFloat8Send | FnToTsvector | FnWebsearchToTsquery | FnPlainToTsquery | FnTsRank | FnTsRankCd | FnCardinality
   | FnArrayToString | FnLowerBound | FnUpperBound | FnRangeMerge | FnIsNormalized
@@ -234,6 +234,7 @@ catalogFnName FnLeast = "least"
 catalogFnName FnGreatest = "greatest"
 catalogFnName FnWidthBucket = "width_bucket"
 catalogFnName FnMinScale = "min_scale"
+catalogFnName FnScale = "scale"
 catalogFnName FnStartsWith = "starts_with"
 catalogFnName FnStrpos = "strpos"
 catalogFnName FnTranslate = "translate"

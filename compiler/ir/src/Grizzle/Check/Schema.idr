@@ -168,6 +168,7 @@ mutual
   plainDatum (TypeScalar k) = scalarDatum k
   plainDatum (TypeNumeric (PrecisionFixed p _)) = Datum (8 + 2 * (cast (p.value `div` 4) + 2)) Align4
   plainDatum (TypeNumeric PrecisionAny) = Unsized "a numeric of no precision"
+  plainDatum (TypeNumeric PrecisionIntegral) = Unsized "an integral numeric"
   plainDatum (TypeText patterns bytes) = textDatum patterns bytes
   plainDatum (TypeRefinement _) = Unsized "a refinement type over a refinement type"
   plainDatum (TypeEnum _ _) = Datum 4 Align4
@@ -364,6 +365,7 @@ mutual
   typeEq : TypeDesc -> TypeDesc -> Bool
   typeEq (TypeScalar a) (TypeScalar b) = scalarKindText a == scalarKindText b
   typeEq (TypeNumeric PrecisionAny) (TypeNumeric PrecisionAny) = True
+  typeEq (TypeNumeric PrecisionIntegral) (TypeNumeric PrecisionIntegral) = True
   typeEq (TypeNumeric (PrecisionFixed p s)) (TypeNumeric (PrecisionFixed q t)) = andB (p == q) (s == t)
   typeEq (TypeText ps a) (TypeText qs b) = andB (patternsEq ps qs) (boundEq a b)
   typeEq (TypeRange a) (TypeRange b) = typeEq a b

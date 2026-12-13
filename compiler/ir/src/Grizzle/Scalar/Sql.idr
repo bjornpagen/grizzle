@@ -51,6 +51,7 @@ sqlTypeOf _ TySha256 = TyBuiltin TBytea
 sqlTypeOf _ TyInet = TyBuiltin TInet
 sqlTypeOf _ TyCidr = TyBuiltin TCidr
 sqlTypeOf _ (TyNumeric NumericAny) = TyBuiltin TNumeric
+sqlTypeOf _ (TyNumeric NumericIntegral) = TyBuiltin TNumeric
 sqlTypeOf _ (TyNumeric (NumericFixed p s)) = TyNumeric p s
 sqlTypeOf _ TyText = TyBuiltin TText
 sqlTypeOf _ (TyRange t) = TyBuiltin (rangeTypeOf t)

@@ -227,8 +227,10 @@ scalarKindText ScalarSha256 = "sha256"
 scalarKindText ScalarInet = "inet"
 scalarKindText ScalarCidr = "cidr"
 
+||| A numeric's precision: none (every numeric value), integral (integers of any size), or a typmod as the author
+||| states it (checked by the checker).
 public export
-data NumericPrecisionDesc = PrecisionAny | PrecisionFixed SafeInt SafeInt
+data NumericPrecisionDesc = PrecisionAny | PrecisionIntegral | PrecisionFixed SafeInt SafeInt
 
 public export
 data ByteBoundDesc = BytesUnbounded | BytesAtMost SafeInt

@@ -123,6 +123,7 @@ mutual
   scalarOf : Catalog -> TypeDesc -> Outcome ScalarTy
   scalarOf _ (TypeScalar k) = Done (kindTy k)
   scalarOf _ (TypeNumeric PrecisionAny) = Done (TyNumeric NumericAny)
+  scalarOf _ (TypeNumeric PrecisionIntegral) = Done (TyNumeric NumericIntegral)
   scalarOf _ (TypeNumeric (PrecisionFixed p sc)) =
     Done (TyNumeric (NumericFixed (fromInteger (safeInteger p)) (fromInteger (safeInteger sc))))
   scalarOf _ (TypeText _ _) = Done TyText
