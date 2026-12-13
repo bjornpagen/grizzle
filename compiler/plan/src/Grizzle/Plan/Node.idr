@@ -307,7 +307,8 @@ restorable a = case a.method of
 -- ---------------------------------------------------------------------------------------------------------------
 -- Regions: one join problem.
 
-||| What a region's relation reads: a table, the rows of array parameters (`unnest`), or a write function's captured
+||| What a region's relation reads: a table, the rows of a relation parameter (`unnest` of its column arrays, as the
+||| lowering spells them), or a write function's captured
 ||| delta of a relation (`unnest(<variable>)`, Name's delta variable, spelled by the region builder), each a relation
 ||| occurrence with a statement-unique `occurrence` from which its alias is spelled (Name), so no advice target ever
 ||| needs an occurrence number and none can match a callee's query; or fence `fence` of the problem, read under its
@@ -315,7 +316,7 @@ restorable a = case a.method of
 public export
 data RelSource : Type where
   TableRel : (occurrence : Bits32) -> (relation : QualName) -> (spelled : QualIdent) -> RelSource
-  ParamArrays : (occurrence : Bits32) -> List1 Nat -> RelSource
+  ParamArrays : (occurrence : Bits32) -> (arrays : List1 (SqlExpr NotNull)) -> RelSource
   DeltaRows : (occurrence : Bits32) -> (variable : SqlIdent) -> RelSource
   FencedRel : (fence : Nat) -> RelSource
 
@@ -390,17 +391,30 @@ record LocalPred where
 public export
 data InsertConflict = RefuseConflict | SkipConflict (List1 SqlIdent)
 
-||| The data-changing statement a planned query feeds. Its RETURNING is fixed by the kind: target.* for INSERT and
-||| DELETE, the old and new rows under custom aliases for UPDATE. An UPDATE's or DELETE's target is the top region's
-||| relation `g_<targetOccurrence>`, sought by its key and joined to its source on it; its guard is one of the region's
-||| predicates on that join, so the plan and its advice cover it. An INSERT's target is not planned (pg_plan_advice
-||| has no item for ModifyTable).
+||| The data-changing statement a planned query feeds. An INSERT reads the planned query directly (pg_plan_advice has no
+||| item for ModifyTable, so its target is not planned). An UPDATE's or DELETE's source is the planned query as a fenced
+||| subquery `(... OFFSET 0) AS q_<sourceName>`, joined to the target `g_<targetOccurrence>` on the target's key by a
+||| plain nested loop whose inner side is the key index's seek (Analysis.Index's planned seek, at quantity 0), every
+||| node advised; `guard` are the lowering's conditions over both aliases (a multiplicity kernel's `__cnt + __w`),
+||| checked at that join. RETURNING is the lowering's.
 public export
 data DmlShape : Type where
-  DmlInsert : (target : QualIdent) -> (cols : List1 SqlIdent) -> (conflict : InsertConflict) -> DmlShape
-  DmlUpdate : (target : QualIdent) -> (targetOccurrence : Bits32) -> (key : List1 SqlIdent) -> (sets : List1 SetAssign)
-           -> DmlShape
-  DmlDelete : (target : QualIdent) -> (targetOccurrence : Bits32) -> (key : List1 SqlIdent) -> DmlShape
+  DmlInsert :
+    (target : QualIdent) -> (targetOccurrence : Bits32) -> (cols : List1 SqlIdent) -> (conflict : InsertConflict) ->
+    (returning : RowsReturning) -> DmlShape
+  DmlUpdate :
+    (target : QualIdent) -> (targetOccurrence : Bits32) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
+    (0 seek : SeekProof keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) -> (sets : List1 SetAssign) ->
+    (guard : List (SqlExpr NotNull)) -> (sourceName : Bits32) -> (returning : ReturningClause) -> DmlShape
+  DmlDelete :
+    (target : QualIdent) -> (targetOccurrence : Bits32) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
+    (0 seek : SeekProof keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) ->
+    (guard : List (SqlExpr NotNull)) -> (sourceName : Bits32) -> (returning : RowsReturning) -> DmlShape
+
+||| How many of a region's rows the statement keeps: all, or the first rows of its wanted order up to an int8 term (a
+||| literal or a parameter, as the lowering spells it).
+public export
+data RowLimit = AllRows | FirstRows (SqlExpr NotNull)
 
 ||| Whether the statement's result is a set (duplicates are a bug) or a bag.
 public export
@@ -422,6 +436,7 @@ record JoinRegion where
   locals : List LocalPred
   constants : List Nat
   want : List SortKey
+  limit : RowLimit
   rowsKind : RowsKind
 
 export

@@ -180,7 +180,7 @@ mutual
       Left why => Left why
       Right rr => case rr.source of
         TableRel o _ q => Right (FromTable q (aliasIdent o))
-        ParamArrays o ps => Right (FromFn False SrfUnnest (map EParam (forget ps)) (aliasIdent o) (map snd rr.columns))
+        ParamArrays o arrays => Right (FromFn False SrfUnnest (forget arrays) (aliasIdent o) (map snd rr.columns))
         DeltaRows o v => Right (FromFn False SrfUnnest [EVar v] (aliasIdent o) (map snd rr.columns))
         FencedRel f => case fenceAt fps f of
           Left why => Left why
@@ -227,11 +227,15 @@ problemStatement pp offset =
             [] => Left NoOutputColumns
             (i :: is) => Right (MkSelectStmt False ctes
                            (BodySingle (MkSelectCore SelectAll (i ::: is) [item] (whereOf ws) [] NoHaving))
-                           order NoLimit offset NoRowLock)
+                           order (limitOf top.region.limit) offset NoRowLock)
         (Left why, _, _) => Left why
         (_, Left why, _) => Left why
         (_, _, Left why) => Left why
   where
+    limitOf : RowLimit -> LimitClause
+    limitOf AllRows = NoLimit
+    limitOf (FirstRows e) = LimitExpr e
+
     isMaterialized : FencePlan -> Bool
     isMaterialized fp = not (isLateral fp.fence.kind)
 
@@ -257,14 +261,14 @@ armCore (nm, pp) =
       (i :: is) => Right (MkSelectCore SelectAll (i ::: is) [FromSubquery False q (fenceIdent nm)] NoWhere [] NoHaving)
 
 ||| The statement: its one problem's, or the UNION ALL of its arms ordered by the wanted output labels.
-statementOf : PlanEntry h -> Out SelectStmt
-statementOf e = case e.node of
-  OneProblem pp => problemStatement pp NoOffset
+statementOf : OffsetClause -> PlanEntry h -> Out SelectStmt
+statementOf offset e = case e.node of
+  OneProblem pp => problemStatement pp offset
   UnionAllArms ((a0) ::: as) order _ =>
     case (armCore a0, traverseOut armCore as) of
       (Right c0, Right cs) => case cs of
-        [] => Right (MkSelectStmt False [] (BodySingle c0) (orderItems order) NoLimit NoOffset NoRowLock)
-        (c1 :: cs') => Right (MkSelectStmt False [] (BodyUnionAll c0 (c1 ::: cs')) (orderItems order) NoLimit NoOffset NoRowLock)
+        [] => Right (MkSelectStmt False [] (BodySingle c0) (orderItems order) NoLimit offset NoRowLock)
+        (c1 :: cs') => Right (MkSelectStmt False [] (BodyUnionAll c0 (c1 ::: cs')) (orderItems order) NoLimit offset NoRowLock)
       (Left why, _) => Left why
       (_, Left why) => Left why
   where
@@ -351,16 +355,18 @@ problemAdvice fps po rp =
         (Left why, _) => Left why
         (_, Left why) => Left why
 
-adviceOf : PlanEntry h -> Out Advice
-adviceOf e =
+||| A plan's advice items, its outermost problem planned under `outer` (Outermost for a statement of its own, the
+||| source's plan name when it is an UPDATE's or DELETE's fenced source).
+adviceUnder : PlanOf -> PlanEntry h -> Out (List AdviceItem)
+adviceUnder outer e =
   case traverseOut problemItems (problemsOf e.node) of
-    Right items => Right (MkAdvice (concat items))
+    Right items => Right (concat items)
     Left why => Left why
   where
     problemItems : (ArmName, ProblemPlan h) -> Out (List AdviceItem)
     problemItems (arm, pp) =
       let topPlanOf = case arm of
-                        NoArm => Outermost
+                        NoArm => outer
                         ArmNamed nm => Subplan (fenceIdent nm)
        in case ( traverseOut (\fp => problemAdvice pp.fences (Subplan (fenceIdent fp.fence.name)) fp.chosen) pp.fences
                , problemAdvice pp.fences topPlanOf pp.top ) of
@@ -368,13 +374,75 @@ adviceOf e =
             (Left why, _) => Left why
             (_, Left why) => Left why
 
+adviceOf : PlanEntry h -> Out Advice
+adviceOf e = map MkAdvice (adviceUnder Outermost e)
+
 ||| The statement and its complete advice, printed from one walk of the entry's join plans.
 export
 projectPlan : PlanEntry h -> Projection
-projectPlan e = case (statementOf e, adviceOf e) of
+projectPlan e = case (statementOf NoOffset e, adviceOf e) of
   (Right s, Right a) => Projected s a
   (Left why, _) => ProjectionFailed why
   (_, Left why) => ProjectionFailed why
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Data-changing statements.
+
+public export
+data DmlProjection = DmlProjected SqlStmt Advice | DmlFailed ProjectionFault
+
+||| The target and fenced source of an UPDATE or DELETE, joined on the key: the WHERE (key equalities, then the
+||| lowering's guard) and the outermost problem's advice (the source drives, the target is the plain nested loop's inner
+||| side, sought by its key index).
+keyedJoin : Bits32 -> Bits32 -> QualIdent -> List1 (SqlIdent, SqlIdent) -> List (SqlExpr NotNull) ->
+            (DmlWhere, List AdviceItem)
+keyedJoin targetOcc sourceName keyIndexIdent key guard =
+  let ta = aliasIdent targetOcc
+      sa = fenceIdent sourceName
+      eqs = map (\ks => EBinOp OpEq (ECol ta (fst ks)) (ECol sa (snd ks))) (forget key)
+      tgt = MkAdviceTarget ta Outermost
+      src = MkAdviceTarget sa Outermost
+   in ( DmlWhereExpr (conj (eqs ++ guard))
+      , [ JoinOrder (OrderRel src ::: [OrderRel tgt])
+        , JoinMethodItem NestedLoopPlainTag (InnerRel tgt)
+        , IndexScanItem tgt keyIndexIdent
+        , NoGatherItem src
+        , NoGatherItem tgt ] )
+
+||| A data-changing statement fed by a planned query, and its complete advice: an INSERT reads the query directly (its
+||| advice the query's); an UPDATE or DELETE reads it as the fenced source `(... OFFSET 0) AS q_<sourceName>`, its
+||| advice under that plan name, beside the outermost join of the source and the target.
+export
+projectDml : DmlShape -> PlanEntry h -> DmlProjection
+projectDml (DmlInsert target occ cols conflict returning) e =
+  case (statementOf NoOffset e, adviceUnder Outermost e) of
+    (Right q, Right items) =>
+      DmlProjected (StmtInsert (MkInsertStmt [] target (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict) returning))
+                   (MkAdvice items)
+    (Left why, _) => DmlFailed why
+    (_, Left why) => DmlFailed why
+  where
+    conflictOf : InsertConflict -> OnConflict
+    conflictOf RefuseConflict = NoConflict
+    conflictOf (SkipConflict cols') = ConflictNothing (ConflictCols cols')
+projectDml (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) e =
+  case (statementOf OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
+    (Right q, Right items) =>
+      let (wh, outer) = keyedJoin occ srcName keyIdent key guard
+       in DmlProjected (StmtUpdate (MkUpdateStmt [] target (aliasIdent occ) sets
+                                     [FromSubquery False q (fenceIdent srcName)] wh returning))
+                       (MkAdvice (items ++ outer))
+    (Left why, _) => DmlFailed why
+    (_, Left why) => DmlFailed why
+projectDml (DmlDelete target occ _ keyIdent _ key guard srcName returning) e =
+  case (statementOf OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
+    (Right q, Right items) =>
+      let (wh, outer) = keyedJoin occ srcName keyIdent key guard
+       in DmlProjected (StmtDelete (MkDeleteStmt [] target (aliasIdent occ)
+                                     [FromSubquery False q (fenceIdent srcName)] wh returning))
+                       (MkAdvice (items ++ outer))
+    (Left why, _) => DmlFailed why
+    (_, Left why) => DmlFailed why
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The plan report's view.

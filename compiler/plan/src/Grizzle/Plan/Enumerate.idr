@@ -563,6 +563,7 @@ buildFence r cs k nm c =
                      innerLocals
                      []
                      []
+                     AllRows
                      BagRows
           exposes = concatMap exposedOf rels
           kind = if lateral then LateralOffsetZero else MaterializedCte
@@ -675,6 +676,7 @@ fenceRound firstName r done =
                      (map (\l => { rel := landing n cs l.rel } l) (filter singletonLocal r.locals))
                      r.constants
                      (map (reKey (landing n cs)) r.want)
+                     r.limit
                      r.rowsKind
        in Right (parent, done ++ laid.fences)
   where
