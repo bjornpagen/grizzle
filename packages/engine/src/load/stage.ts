@@ -24,6 +24,7 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
+	appendNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -32,8 +33,8 @@ import { artifactFormat } from "#compiler/core/format-version.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
-import type { RelationInfo } from "#compiler/ir/law.ts"
 import { type PhysicalNames, sessionTypeRef } from "#compiler/ir/physical.ts"
+import type { RelationLaws } from "#compiler/laws/model/uniques.ts"
 import {
 	type RowLineage,
 	type LoadInsert,
@@ -55,6 +56,7 @@ import {
 	type Insert,
 	type ObjectName,
 	type OperandSelect,
+	type Select,
 	type SelectCore,
 	type StageCopy,
 	type StagedRead,
@@ -80,6 +82,7 @@ import {
 	grouped,
 	join,
 	lit,
+	notExists,
 	provedCore,
 	select,
 	target,
@@ -88,6 +91,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { printObjectName, stageColumn, stageDocument, stageOrdinal } from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import {
 	type PlacedStatement,
 	rewritten,
@@ -132,6 +136,13 @@ export interface LoadRelation {
 	 * stating it is that document's only where it is separated.
 	 */
 	readonly cut: "separated" | "shared"
+	/**
+	 * Each unique object of it beyond its primary key (laws/model/uniques.ts RelationLaws `beyond`) that does not
+	 * compare every column of the key (one that does holds apart no two rows the key does not, so the key's
+	 * least-document row decides it), by the installed names of the columns it compares: a load's insert admits, at each, only the least document's row and none the
+	 * store holds already (`admitted`), so its insert meets none of them.
+	 */
+	readonly uniques: ReadonlyArray<NonEmptyReadonlyArray<string>>
 }
 
 /** A relation's twin (load/types.ts Twin) as its session creates it (sql/ast.ts AddedTable). */
@@ -575,15 +586,18 @@ const settingRead = (array: Expr): string | undefined => {
 }
 
 /**
- * `insert`, into `r`, inserting only the rows its relation admits (LoadRelation `admits`): its query read under an
+ * `insert`, into `r`, inserting only the rows its relation admits (LoadRelation `admits`), its query read under an
  * alias of its own (`${at}_load_admit`), each row kept where every condition holds of it, its columns by the installed
- * names the insert writes them under; as it is where the relation states none.
+ * names the insert writes them under; and of those, at its key, only the least document's (`leastJoin`, by its row
+ * lineage `lineage`), and at each other unique of the relation (LoadRelation `uniques`) only the row of the least
+ * document, then ordinal, stating its value, where the store holds none: a relation parameter's insert as a member's or
+ * a stratum's, so no insert meets a unique another document's row or the store holds.
  */
 const admitted = (
 	insert: Insert,
 	r: LoadRelation,
 	twins: ReadonlyMap<string, Twin>,
-	least: { readonly kind: "every" } | { readonly kind: "least"; readonly lineage: RowLineage },
+	lineage: RowLineage,
 	at: string
 ): Insert => {
 	if (insert.source.kind !== "query") {
@@ -607,23 +621,85 @@ const admitted = (
 		)
 	const admits = r.admits(column, twins)
 	const read: FromSource = { kind: "derived", query, alias, lateral: false }
-	const from: FromItem = least.kind === "every" ? read : leastJoin(read, least.lineage, column, at)
-	return admits.length === 0 && least.kind === "every"
-		? insert
-		: {
-				...insert,
-				source: {
-					kind: "query",
-					query: select(
-						provedCore(
-							"keyed",
-							outputs.map((name) => target(col(alias, name))),
-							[from],
-							admits
+	const rows = (q: Select): Insert => ({
+		...insert,
+		source: { kind: "query", query: q }
+	})
+	const joined = leastJoin(read, lineage, column, at)
+	const [firstUnique, ...otherUniques] = r.uniques
+	if (firstUnique === undefined) {
+		return rows(
+			select(
+				provedCore(
+					"keyed",
+					outputs.map((name) => target(col(alias, name))),
+					[joined.from],
+					admits
+				)
+			)
+		)
+	}
+	/** The output the insert writes column `name` of its relation from, a unique's column the insert must write. */
+	const outputOf = (name: string, unique: NonEmptyReadonlyArray<string>): string =>
+		defined(
+			outputs[insert.columns.indexOf(name)],
+			`column ${name} of unique (${unique.join(", ")}) of ${r.relation}, which the load's insert writes`
+		)
+	const ranked = `${at}_load_ranked`
+	const rank = (i: number) => `${at}_load_rank${String(i)}`
+	const uniques = [firstUnique, ...otherUniques] as const
+	const ranks: OperandSelect = select(
+		provedCore(
+			"keyed",
+			[
+				...outputs.map((name) => target(col(alias, name))),
+				...uniques.map((unique, i) =>
+					targetAs(
+						{
+							kind: "call",
+							fn: { kind: "builtin", name: "row_number" },
+							args: [],
+							star: false,
+							distinct: false,
+							orderBy: [],
+							withinGroup: [],
+							over: {
+								partitionBy: unique.map((name) => column(name)),
+								orderBy: [asc(joined.document), asc(joined.ordinal)],
+								frame: undefined
+							}
+						},
+						rank(i)
+					)
+				)
+			],
+			[joined.from],
+			admits
+		)
+	)
+	const stored = `${at}_load_stored`
+	return rows(
+		select(
+			provedCore(
+				"keyed",
+				outputs.map((name) => target(col(ranked, name))),
+				[{ kind: "derived", query: ranks, alias: ranked, lateral: false }],
+				uniques.flatMap((unique, i) => [
+					eq(col(ranked, rank(i)), lit.int(1, types.bigint)),
+					notExists(writtenSublink, () =>
+						select(
+							provedCore(
+								"keyed",
+								[],
+								[{ kind: "table", table: r.table, alias: stored }],
+								unique.map((name) => eq(col(stored, name), col(ranked, outputOf(name, unique))))
+							)
 						)
 					)
-				}
-			}
+				])
+			)
+		)
+	)
 }
 
 /**
@@ -639,7 +715,7 @@ const leastJoin = (
 	lineage: RowLineage,
 	column: (name: string) => Expr,
 	at: string
-): FromItem => {
+): { readonly from: FromItem; readonly document: Expr; readonly ordinal: Expr } => {
 	const stage = `${at}_load_staged`
 	const rows = `${at}_load_least`
 	const [first, ...others] = lineage.key
@@ -649,18 +725,28 @@ const leastJoin = (
 		...select(
 			distinctOnCore(
 				keyed,
-				mapNonEmpty(traced, (l, i) => targetAs(onStage(l.value, stage), `c${String(i)}`)),
+				appendNonEmpty(
+					appendNonEmpty(
+						mapNonEmpty(traced, (l, i) => targetAs(onStage(l.value, stage), `c${String(i)}`)),
+						targetAs(col(stage, stageDocument), "d")
+					),
+					targetAs(col(stage, stageOrdinal), "o")
+				),
 				[stageRead(lineage.stage.name, stage)],
 				[]
 			)
 		),
 		orderBy: [...keyed.map(asc), asc(col(stage, stageDocument)), asc(col(stage, stageOrdinal))]
 	}
-	return join(
-		read,
-		{ kind: "derived", query: least, alias: rows, lateral: false },
-		and(mapNonEmpty(traced, (l, i) => eq(column(l.column), col(rows, `c${String(i)}`))))
-	)
+	return {
+		from: join(
+			read,
+			{ kind: "derived", query: least, alias: rows, lateral: false },
+			and(mapNonEmpty(traced, (l, i) => eq(column(l.column), col(rows, `c${String(i)}`))))
+		),
+		document: col(rows, "d"),
+		ordinal: col(rows, "o")
+	}
 }
 
 /**
@@ -1380,15 +1466,7 @@ export const loadStatement = (
 		const tableAlias = body.alias.kind === "table" ? body.table.name : body.alias.name
 		const keyNames = mapNonEmpty(r.key, (k) => `__load_key_${k.column}`)
 		const inserted: Insert = {
-			...admitted(
-				body,
-				r,
-				twins,
-				inputs.get(keyLineage.stage.name) === "parameter"
-					? { kind: "every" }
-					: { kind: "least", lineage: keyLineage },
-				c.name
-			),
+			...admitted(body, r, twins, keyLineage, c.name),
 			onConflict: {
 				kind: "columns",
 				columns: mapNonEmpty(r.key, (k) => k.column),
@@ -1577,17 +1655,27 @@ export const loadFlight = (
  * it is an instant the database's clock stamps.
  */
 export const loadRelationOf = (
-	relation: RelationInfo,
+	laws: RelationLaws,
 	names: PhysicalNames,
 	admits: LoadRelation["admits"],
 	cut: LoadRelation["cut"]
 ): LoadRelation => {
+	const relation = laws.relation
 	const table = names.relation(relation.name)
 	return {
 		relation: relation.name,
 		table: { schema: table.schema, name: table.name },
 		admits,
 		cut,
+		uniques: laws.beyond.flatMap((u) =>
+			relation.primary.fields.every((k) => u.equal.some((f) => f.column === k.column))
+				? []
+				: u.kind === "key"
+					? [mapNonEmpty(u.equal, (f) => f.column)]
+					: defect(
+							`unique ${String(u.law)} of ${relation.name}, a load writes, is ${u.kind === "range" ? "a range's (WITHOUT OVERLAPS)" : "guarded"}: a load admits each document's row only at a unique compared by equality`
+						)
+		),
 		fields: new Set(relation.fields.map((f) => f.name)),
 		key: mapNonEmpty(relation.primary.fields, (field): LoadKeyColumn => {
 			const held = sessionTypeRef(names, field.type)
