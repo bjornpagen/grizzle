@@ -153,28 +153,37 @@ export interface SetRefill {
 }
 
 /**
- * The columns every check of an apply answers (StageGuard, SetCheck), one row per refusal: `document`, the refused
- * document's ordinal (DocOrdinal); `owner` and `constraint`, the installed object that refuses it, as PostgreSQL names
- * a refusal's table and constraint, which the installation's snapshot classifies into its law (constraintToLaw) as a
- * per-call refusal is classified, so a law whose refusing object depends on the column, a domain's, is named exactly;
- * and `witness`, the violating row's canonical text. A check answers no row where every document keeps its laws.
+ * The columns a check of an apply answers, one row per refusal, by what refuses (`answers`): `native`, a constraint
+ * PostgreSQL holds (a CHECK, a domain, a key, a reference), as its error names it: `document` (DocOrdinal), its
+ * SQLSTATE `state`, the table that owns it `owner`, its `constraint` and the violating row's canonical text `witness`;
+ * or `law`, grizzle's own refusal as the per-call path raises it (write/refusal.ts): `document`, its `state`, its law
+ * object `constraint` and its `detail`, which the per-call classifier reads by its state. A check answers no row where
+ * every document keeps what it holds.
  */
-export const refusalColumns = ["document", "owner", "constraint", "witness"] as const
+export const refusalColumns = {
+	native: ["document", "state", "owner", "constraint", "witness"],
+	law: ["document", "state", "constraint", "detail"]
+} as const
+
+/** What a check's refusals are (refusalColumns): a native constraint's, or grizzle's own law's. */
+export type Answers = keyof typeof refusalColumns
 
 /**
- * A pre-insert check (Load `guards`): the native constraints an apply's inserts could trip (CHECKs, domains, immediate
- * references), read over the stages before any insert, answering each refusal (refusalColumns).
+ * A pre-insert check (Load `guards`): what an apply's inserts could trip, read over the stages before any insert,
+ * answering each refusal in its layout (`answers`, refusalColumns).
  */
 export interface StageGuard {
+	readonly answers: Answers
 	readonly query: OperandSelect
 }
 
 /**
- * A check over an apply's writes (Load `checks`): the per-call judge's probe of its laws, read after the inserts and
- * refills, each document judged against the store and the documents before it, answering each refusal
- * (refusalColumns).
+ * A check over an apply's writes (Load `checks`): the per-call judge's probe of its laws, or a recorded refusal site's
+ * read, read after the inserts and refills, each document judged against the store and the documents before it,
+ * answering each refusal in its layout (`answers`, refusalColumns).
  */
 export interface SetCheck {
+	readonly answers: Answers
 	readonly query: OperandSelect
 }
 
@@ -193,12 +202,21 @@ export interface Load {
 	readonly checks: ReadonlyArray<SetCheck>
 }
 
-/** One refusal of a document (refusalColumns): the installed object that refuses it and the violating row's witness. */
-export interface Refusal {
-	readonly owner: string
-	readonly constraint: string
-	readonly witness: string
-}
+/** One refusal of a document, by its layout (refusalColumns): a native constraint's, or grizzle's own law's. */
+export type Refusal =
+	| {
+			readonly kind: "native"
+			readonly state: string
+			readonly owner: string
+			readonly constraint: string
+			readonly witness: string
+	  }
+	| {
+			readonly kind: "law"
+			readonly state: string
+			readonly constraint: string
+			readonly detail: string
+	  }
 
 /**
  * A document an apply refused: its ordinal and the refusals its set-based checks answered for it, which decide that it
