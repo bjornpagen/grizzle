@@ -362,6 +362,84 @@ export const aLoadUnderARolePrefixEntersTheRolesItsInstallationInstalled = prope
 	]
 })
 
+/** Two calls on one session: the documents of the first, and of the second. */
+interface TwoCalls {
+	readonly first: number
+	readonly second: number
+}
+
+/** One to three documents a call. */
+const twoCallsGen: Gen<TwoCalls> = (source) => ({ first: source.draw(int(1, 3)), second: source.draw(int(1, 3)) })
+
+/** The ingest children of this process now, by pid: each child process whose command line runs ingest-worker.ts. */
+const ingestChildren = Effect.gen(function* () {
+	const fs = yield* FileSystem.FileSystem
+	const tasks = yield* fs.readDirectory("/proc/self/task")
+	const children = yield* Effect.forEach(tasks, (task) =>
+		fs.readFileString(`/proc/self/task/${task}/children`).pipe(Effect.orElseSucceed(() => ""))
+	)
+	const pids = Arr.dedupe(Arr.filter(Str.split(Arr.join(children, " "), " "), (pid) => pid !== ""))
+	const ingest = yield* Effect.filter(pids, (pid) =>
+		fs.readFileString(`/proc/${pid}/cmdline`).pipe(
+			Effect.map(Str.includes("ingest-worker.ts")),
+			Effect.orElseSucceed(() => false)
+		)
+	)
+	return Arr.sort(ingest, (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0))
+})
+
+/**
+ * A load session starts its ingest once (adapter/load/run.ts sessionPool): two calls of one load file's member with one
+ * facts module, on one owner's session, bind on the same ingest children, the second spawning none and decoding no load
+ * file again: the session's ingest children after the second call are exactly those after the first, and both calls
+ * store their documents.
+ */
+export const aLoadSessionStartsItsIngestOnceForEveryCallOfOneLoad = property.exhaust(finite(twoCallsGen), {
+	needs: { shelf: Substrate.fresh(shelfTemplate) },
+	box: "two calls of one to three documents each on one owner's session",
+	situations: ["a second call on the session's ingest"],
+	check:
+		({ shelf }, c: Case<"a second call on the session's ingest">) =>
+		(drawn) =>
+			Effect.flatMap(shelf, (side) =>
+				Effect.provideService(
+					Effect.gen(function* () {
+						c.note("a second call on the session's ingest")
+						const s = yield* Substrate
+						const installed = side.value
+						const load = yield* shelfLoad(installed)
+						const documents = editions(drawn.first + drawn.second, noEditions)
+						const seen = yield* Effect.gen(function* () {
+							const session = yield* ownerLoad(s)
+							const once = (part: ReadonlyArray<Document>) =>
+								apply(session, load, { facts: shelfFacts, documents: Arr.map(part, textOfDocument) }, {})
+							const first = yield* once(Arr.take(documents, drawn.first))
+							const after = yield* ingestChildren
+							const second = yield* once(Arr.drop(documents, drawn.first))
+							const again = yield* ingestChildren
+							return { first, second, after, again }
+						}).pipe(Effect.scoped, withLayer(NodeFileSystem.layer))
+						assert.deepEqual(seen.first, { kind: "applied", documents: drawn.first })
+						assert.deepEqual(seen.second, { kind: "applied", documents: drawn.second })
+						assert.ok(seen.after.length > 0, "the first call's ingest children stand once it ends")
+						assert.deepEqual(seen.again, seen.after, "the second call spawns no ingest child: the session's stand")
+					}),
+					Substrate,
+					side.substrate
+				).pipe(Effect.scoped, bounded)
+			),
+	oracle: { kind: "specification", name: "the process's ingest children, read from /proc, before and after the second call" },
+	kept: [],
+	kills: [
+		{
+			file: "packages/grizzle/src/adapter/load/run.ts",
+			original: "\t\tif (held.kind === \"held\" && held.start === key) {",
+			replacement: "\t\tif (held.kind === \"held\" && held.start === key && held.pool === undefined) {",
+			why: "A pool started anew at every call: the second call ends the first's children and spawns its own, each decoding the load file again."
+		}
+	]
+})
+
 /** A warm case: the documents of the session's first apply, and of its full-size one after it. */
 interface Warm {
 	readonly first: number

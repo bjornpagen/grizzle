@@ -53,7 +53,7 @@ import {
 	type LoadForm,
 	loadForm
 } from "#adapter/load/bind.ts"
-import { type IngestExit, ingestPool } from "#adapter/load/ingest-pool.ts"
+import { type IngestExit, type IngestPool, ingestPool } from "#adapter/load/ingest-pool.ts"
 import { loadLoop } from "#adapter/load/loop.ts"
 import { servedWitness } from "#adapter/witness/index.ts"
 import { type KeyLaws, noLevelAbove } from "#adapter/witness/keylaw.ts"
@@ -70,7 +70,7 @@ import {
 	CallInputRefused,
 	type DbConfigRefused,
 	factsBound,
-	type InputTooLarge,
+	InputTooLarge,
 	type ServerError,
 	stageBound
 } from "#adapter/errors/failures.ts"
@@ -177,7 +177,23 @@ interface LoadState {
 	readonly roles: RoleSpace
 	/** The machine its ingest runs on, its caller's (LoadMachine). */
 	readonly machine: LoadMachine
+	/** The ingest pool it holds (HeldPool): started at its first apply, reused by every apply after of the same start. */
+	readonly pool: Ref.Ref<HeldPool>
 }
+
+/**
+ * A LoadSession's ingest pool: none yet, or held for the start it was given (`start`: its load file's fingerprint and
+ * member, the contexts its claims hold and its facts module's specifier, what its children loaded), so an apply of the
+ * same start binds on the children its session started, with no child spawned and no load file decoded again, and an
+ * apply of another start ends it and starts its own.
+ */
+type HeldPool =
+	| { readonly kind: "none" }
+	| { readonly kind: "held"; readonly start: string; readonly pool: IngestPool<LoadBindRefusal> }
+
+/** What tells two starts of a pool apart: the load file's fingerprint and member, the contexts, the facts module. */
+const startKey = (start: IngestStart): string =>
+	Arr.join([start.load.fingerprint, start.load.member, Arr.join(start.present, ","), start.facts], "\n")
 
 /**
  * The machine a load's ingest runs on, its caller's to state (cli/machine.ts loadMachine reads it, as the command line
@@ -972,8 +988,10 @@ export const openLoad = (
 			return defect(`max_locks_per_transaction read as ${String(cell)}`)
 		}
 		const pace = yield* Ref.make<Pace>(unmeasured)
+		const pool = yield* Ref.make<HeldPool>({ kind: "none" })
+		yield* Effect.addFinalizer(() => Ref.get(pool).pipe(Effect.flatMap(closeHeld)))
 		const handle = loadSession(Object.freeze({}))
-		states.set(handle, { session, maxLocksPerTransaction, pace, roles: connection.roles, machine })
+		states.set(handle, { session, maxLocksPerTransaction, pace, roles: connection.roles, machine, pool })
 		return handle
 	})
 
@@ -1001,6 +1019,37 @@ const toBind =
 		}
 	}
 
+/** Ends a held pool's children; none held, nothing. */
+const closeHeld = (held: HeldPool): Effect.Effect<void> => (held.kind === "held" ? held.pool.close : Effect.void)
+
+/** A session's pool dropped where a child of it died: its next apply starts a pool of its own. */
+const dropPool = (loading: LoadState): Effect.Effect<void> =>
+	Ref.getAndSet(loading.pool, { kind: "none" }).pipe(Effect.flatMap(closeHeld))
+
+/**
+ * The ingest pool of `loading`'s session for `start` (HeldPool): the one it holds where its start is the same, else
+ * the one it held ended and one started for `start`, its children as many as the machine's processors take and its
+ * memory the machine's (ingest-pool.ts IngestRoom), held until the session ends.
+ */
+const sessionPool = (loading: LoadState, start: IngestStart): Effect.Effect<IngestPool<LoadBindRefusal>> =>
+	Effect.gen(function* () {
+		const key = startKey(start)
+		const held = yield* Ref.get(loading.pool)
+		if (held.kind === "held" && held.start === key) {
+			return held.pool
+		}
+		yield* closeHeld(held)
+		const machine = loading.machine
+		const pool = yield* ingestPool<LoadBindRefusal>(new URL("./ingest-worker.ts", import.meta.url), start, {
+			processors: machine.processors,
+			documents: machine.processors,
+			bytes: machine.memoryBytes,
+			execArgv: machine.execArgv
+		})
+		yield* Ref.set(loading.pool, { kind: "held", start: key, pool })
+		return pool
+	})
+
 /** A refused binding (bind.ts LoadBindRefusal) as the load answers it. */
 const boundRefusal = (laws: KeyLaws, refusal: LoadBindRefusal): ApplyError => {
 	switch (refusal.kind) {
@@ -1016,6 +1065,12 @@ const boundRefusal = (laws: KeyLaws, refusal: LoadBindRefusal): ApplyError => {
 			return inputApplyError(EncodingFailure.make({ reason: refusal.reason, place: refusal.place }))
 		case "facts":
 			return inputApplyError(factsBound({ _tag: "FactsBound", count: refusal.count, limit: refusal.limit }))
+		case "keys":
+			return inputApplyError(
+				new InputTooLarge({
+					bound: { kind: "keys", document: refusal.document, bytes: refusal.bytes, limit: refusal.bound }
+				})
+			)
 	}
 }
 
@@ -1088,16 +1143,7 @@ export const apply = (
 			return yield* fits.refusal
 		}
 		const start: IngestStart = { load, present: [...held.present], facts: input.facts.specifier }
-		const machine = loading.machine
-		const pool = yield* Effect.acquireRelease(
-			ingestPool<LoadBindRefusal>(new URL("./ingest-worker.ts", import.meta.url), start, {
-				processors: machine.processors,
-				documents: documents.length,
-				bytes: machine.memoryBytes,
-				execArgv: machine.execArgv
-			}),
-			(p) => p.close
-		)
+		const pool = yield* sessionPool(loading, start)
 		const budget: ApplyBudget = { slaNanos: BigInt(load.sla.millis) * 1_000_000n }
 		const ended = yield* loadLoop({
 			count: documents.length,
@@ -1108,6 +1154,7 @@ export const apply = (
 			toBind: toBind(documents),
 			bind: (from, count) =>
 				pool.bind(from, documents.slice(from, from + count)).pipe(
+					Effect.tapError(() => dropPool(loading)),
 					Effect.mapError((died): RoundFailure => new LoadIngestDied({ applied: from, exit: died.exit }))
 				),
 			apply: (run, first) =>

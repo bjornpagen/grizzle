@@ -27,6 +27,7 @@
  * call is.
  */
 import { Data } from "effect"
+import { creditMapMostBytes } from "#compiler/plan/load.ts"
 
 /**
  * What the session's applies were measured at so far: `unmeasured`, no apply has ended, so the next is one document;
@@ -102,18 +103,37 @@ export const applyBytes = (budget: ApplyBudget, pace: Pace): ApplyBytes => {
 }
 
 /**
- * How many of the next documents, `sizes` their bytes in order, as their apply sends them, the next apply takes: the
- * longest run whose bytes are within `bytes`, and at least the first, so a load always moves; one where `bytes` is
- * `one`. `sizes` is read only as far as the cut and one past it, so a caller sizes no document beyond.
+ * A document as an apply cuts by it: `bytes`, what its apply sends of it, and `mapBytes`, its share of the jsonb its
+ * apply's checks gather its keys into (engine load/ingest.ts BoundDocument `mapBytes`, ingest's exact count; a document
+ * whose own share passes creditMapMostBytes, jsonb's bound, is refused at its bind, LoadBindRefusal `keys`, so every
+ * document here holds at most that).
  */
-export const cut = (bytes: ApplyBytes, sizes: Iterable<number>): number => {
+export interface DocumentSize {
+	readonly bytes: number
+	readonly mapBytes: number
+}
+
+/**
+ * How many of the next documents, `sizes` in order, the next apply takes: the longest run whose bytes are within
+ * `bytes` and whose map bytes are within `creditMapMostBytes`, and at least the first, so a load always moves; one where
+ * `bytes` is `one`. `sizes` is read only as far as the cut and one past it, so a caller sizes no document beyond. So no
+ * apply's checks gather a jsonb past its bound, whatever its SLA and pace.
+ */
+export const cut = (bytes: ApplyBytes, sizes: Iterable<DocumentSize>): number => {
 	let taken = 0
 	let sum = 0
+	let mapSum = 0
 	for (const size of sizes) {
-		if (taken > 0 && (bytes.kind === "one" || sum + size > bytes.bytes)) {
+		if (
+			taken > 0 &&
+			(bytes.kind === "one" ||
+				sum + size.bytes > bytes.bytes ||
+				mapSum + size.mapBytes > creditMapMostBytes)
+		) {
 			return taken
 		}
-		sum += size
+		sum += size.bytes
+		mapSum += size.mapBytes
 		taken += 1
 	}
 	return taken

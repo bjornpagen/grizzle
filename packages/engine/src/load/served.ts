@@ -18,6 +18,7 @@ import type { Sla } from "#compiler/core/sla.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import type { ClosedRows } from "#compiler/ir/rel.ts"
 import type { Parts } from "#compiler/load/apply.ts"
+import type { KeyRead } from "#compiler/load/ingest.ts"
 import type { Answers } from "#compiler/load/types.ts"
 import type { ServedWrite } from "#compiler/runtime/write/flight.ts"
 import type { ArrayMember } from "#compiler/runtime/write/members.ts"
@@ -37,6 +38,9 @@ export interface ServedLoadStage {
 	readonly stage: string
 	readonly input: string
 	readonly texts: StageTexts
+	/** How each insert's key reads the stage's rows (load/ingest.ts KeyRead), which ingest counts a document's credit
+	 * map bytes by (BoundDocument `mapBytes`). */
+	readonly keys: ReadonlyArray<KeyRead>
 }
 
 /**

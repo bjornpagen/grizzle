@@ -3,7 +3,8 @@
 import { array, element, followed, int, map, weighted } from "@bjornpagen/testing/gen"
 import type { Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num } from "effect"
-import type { ApplyBytes } from "#adapter/load/size.ts"
+import { type ApplyBytes, type DocumentSize } from "#adapter/load/size.ts"
+import { creditMapMostBytes } from "#compiler/plan/load.ts"
 
 /**
  * A server an apply is timed on, as the pace's model states it: an apply of b bytes takes `fixedMillis + b ×
@@ -72,11 +73,17 @@ export const paceFeaturesOf = (server: PacedServer): ReadonlyArray<PaceFeature> 
 	...(server.fixedMillis === 0 ? (["a load of no fixed cost"] as const) : [])
 ]
 
-/** A cut's case: the budget the next apply has, and the bytes of the documents after it. */
+/** A cut's case: the budget the next apply has, and the documents after it, each its bytes and its map bytes. */
 interface CutCase {
 	readonly bytes: ApplyBytes
-	readonly sizes: ReadonlyArray<number>
+	readonly sizes: ReadonlyArray<DocumentSize>
 }
+
+/** A document's map bytes: none, a few, or a share that two or one more of fill jsonb's bound (creditMapMostBytes). */
+const mapBytesGen: Gen<number> = weighted([
+	[3, int(0, 20)],
+	[1, element([Math.floor(creditMapMostBytes / 2), creditMapMostBytes] as const)]
+])
 
 export const cutCase: Gen<CutCase> = map(
 	followed(
@@ -84,7 +91,14 @@ export const cutCase: Gen<CutCase> = map(
 			[1, element([-1] as const)],
 			[3, int(0, 60)]
 		]),
-		() => array(int(0, 20), { min: 1, max: 8 })
+		() =>
+			array(
+				map(
+					followed(int(0, 20), () => mapBytesGen),
+					([bytes, mapBytes]) => ({ bytes, mapBytes })
+				),
+				{ min: 1, max: 8 }
+			)
 	),
 	([budget, sizes]) => ({
 		bytes: budget < 0 ? { kind: "one" } : { kind: "bytes", bytes: budget },
@@ -93,29 +107,49 @@ export const cutCase: Gen<CutCase> = map(
 )
 
 /**
- * The specification of a cut, by brute force: the longest prefix, at least one document, whose bytes past its first
- * document's are within the budget, none past the first where the budget is one document.
+ * The specification of a cut, by brute force: the longest prefix, at least one document, whose bytes are within the
+ * budget and whose map bytes are within jsonb's bound, none past the first where the budget is one document.
  */
 export const specifiedCut = (c: CutCase): number => {
 	let taken = 1
 	for (; taken < c.sizes.length; taken += 1) {
-		const sum = Num.sumAll(c.sizes.slice(0, taken + 1))
-		if (c.bytes.kind === "one" || sum > c.bytes.bytes) {
+		const run = c.sizes.slice(0, taken + 1)
+		if (
+			c.bytes.kind === "one" ||
+			Num.sumAll(Arr.map(run, (d) => d.bytes)) > c.bytes.bytes ||
+			Num.sumAll(Arr.map(run, (d) => d.mapBytes)) > creditMapMostBytes
+		) {
 			return taken
 		}
 	}
 	return taken
 }
 
+/** Whether a cut of `c` ends by its map bytes: the next document's map bytes pass jsonb's bound, its bytes do not. */
+const cutByMap = (c: CutCase): boolean => {
+	const taken = specifiedCut(c)
+	const run = c.sizes.slice(0, taken + 1)
+	return (
+		taken < c.sizes.length &&
+		c.bytes.kind === "bytes" &&
+		Num.sumAll(Arr.map(run, (d) => d.bytes)) <= c.bytes.bytes &&
+		Num.sumAll(Arr.map(run, (d) => d.mapBytes)) > creditMapMostBytes
+	)
+}
+
 /** Why a cut's case reaches what it does. */
 export type CutFeature =
 	| "a cut by the bytes"
+	| "a cut by the map bytes"
+	| "a run of exactly its budget's bytes"
 	| "a cut at the end"
 	| "a first document past the budget taken alone"
 	| "a single document by an unmeasured pace"
 
 export const cutFeatures = [
 	"a cut by the bytes",
+	"a cut by the map bytes",
+	"a run of exactly its budget's bytes",
 	"a cut at the end",
 	"a first document past the budget taken alone",
 	"a single document by an unmeasured pace"
@@ -124,8 +158,17 @@ export const cutFeatures = [
 export const cutFeaturesOf = (c: CutCase): ReadonlyArray<CutFeature> => {
 	const first = Arr.getUnsafe(c.sizes, 0)
 	return [
-		specifiedCut(c) < c.sizes.length ? "a cut by the bytes" : "a cut at the end",
-		...(c.bytes.kind === "bytes" && first > c.bytes.bytes
+		specifiedCut(c) < c.sizes.length
+			? cutByMap(c)
+				? "a cut by the map bytes"
+				: "a cut by the bytes"
+			: "a cut at the end",
+		...(c.bytes.kind === "bytes" &&
+		specifiedCut(c) > 1 &&
+		Num.sumAll(Arr.map(c.sizes.slice(0, specifiedCut(c)), (d) => d.bytes)) === c.bytes.bytes
+			? (["a run of exactly its budget's bytes"] as const)
+			: []),
+		...(c.bytes.kind === "bytes" && first.bytes > c.bytes.bytes
 			? (["a first document past the budget taken alone"] as const)
 			: []),
 		...(c.bytes.kind === "one" && c.sizes.length > 1

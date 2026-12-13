@@ -9,13 +9,15 @@
  *
  * @module
  */
-import { Cause, Effect, Exit, Result } from "effect"
+import { Array as Arr, Cause, Effect, Exit, Result } from "effect"
 import { declaredParams, wireTransport } from "#adapter/apply/run.ts"
 import { toResult } from "#adapter/engine.ts"
 import { readParams } from "#adapter/reader/params.ts"
 import {
 	type BoundDocument,
 	bindDocument,
+	creditMapMostBytes,
+	type KeyRead,
 	type DocOrdinal,
 	loadWrite,
 	type ServedLoad,
@@ -26,6 +28,7 @@ import type { EncodingFailure, FactsBound, LawId, StoredRelationName } from "#co
 import {
 	type CallInputFault,
 	closedTableOf,
+	defined,
 	MatcherTable,
 	memberFactsOf,
 	rosterCodebook,
@@ -50,7 +53,8 @@ export type FactsOf = (document: string) => { readonly params: unknown; readonly
  * Why a document's binding refused it, as plain data: `rejected`, a same-key conflict among its facts, by the key's law
  * and the host's witness; `undeclared`, a parameter or a fact its call's declaration refuses (CallInputRefused's
  * fault); `encoding`, a value its types refuse (EncodingFailure's reason and place); `facts`, more facts than a call
- * holds (FactsBound).
+ * holds (FactsBound); `keys`, a document whose keys alone would pass the bytes one jsonb object holds in its apply's
+ * credit maps (engine load/ingest.ts BoundDocument `mapBytes`, past creditMapMostBytes), which no apply could carry.
  */
 export type LoadBindRefusal =
 	| {
@@ -66,6 +70,7 @@ export type LoadBindRefusal =
 			readonly place: EncodingFailure["place"]
 	  }
 	| { readonly kind: "facts"; readonly count: FactsBound["count"]; readonly limit: FactsBound["limit"] }
+	| { readonly kind: "keys"; readonly document: DocOrdinal; readonly bytes: number; readonly bound: number }
 
 /** A load's form for one apply's claims (ServedLoad `variants`, picked as a call picks its leaf), with its write
  * loaded under the file's codes once. */
@@ -73,14 +78,18 @@ export interface LoadForm {
 	readonly load: ServedLoad
 	readonly form: ServedLoadForm
 	readonly write: ReturnType<typeof loadWrite>
+	/** How each insert's key reads each stage (ServedLoadStage `keys`), by the stage's name. */
+	readonly keys: (stage: string) => ReadonlyArray<KeyRead>
 }
 
 /** The form of `load` an apply whose claims hold the contexts `present` sends (served/variants.ts variantOn). */
 export const loadForm = (load: ServedLoad, present: ReadonlySet<string>): LoadForm => {
 	const form = variantOn(load.variants, (context) => present.has(context))
+	const keys = new Map(Arr.map(form.stages, (s) => [s.stage, s.keys] as const))
 	return {
 		load,
 		form,
+		keys: (stage) => defined(keys.get(stage), `the stage ${stage} of the load's form`),
 		write: loadWrite(
 			form.write,
 			rosterCodebook(load.rosters),
@@ -104,7 +113,7 @@ export const bindLoadDocument = (
 	text: string,
 	document: DocOrdinal
 ): Result.Result<BoundDocument, LoadBindRefusal> => {
-	const { load, form, write } = loaded
+	const { load, form, write, keys } = loaded
 	const input = factsOf(text)
 	const read = readParams(load.member, form.write.params, input.params)
 	if (Result.isFailure(read)) {
@@ -122,10 +131,17 @@ export const bindLoadDocument = (
 			: params.cause.pipe(Effect.failCause, Effect.runSync)
 	}
 	const bound = toResult(
-		bindDocument(write, { params: params.value, members: members.success, transport: wireTransport }, document)
+		bindDocument(
+			write,
+			{ params: params.value, members: members.success, transport: wireTransport },
+			document,
+			keys
+		)
 	)
 	if (Result.isSuccess(bound)) {
-		return Result.succeed(bound.success)
+		return bound.success.mapBytes > creditMapMostBytes
+			? Result.fail({ kind: "keys", document, bytes: bound.success.mapBytes, bound: creditMapMostBytes })
+			: Result.succeed(bound.success)
 	}
 	const refusal = bound.failure
 	return Result.fail(
