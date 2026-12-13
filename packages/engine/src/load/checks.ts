@@ -108,7 +108,6 @@ import {
 	binary,
 	cast,
 	col,
-	compareRows,
 	composite,
 	cte,
 	cteRefAs,
@@ -1894,12 +1893,12 @@ const unitKeyColumns = (b: LoadSource, member: UnitMember): NonEmptyReadonlyArra
  * per-call path, in witness order, founds the key in the earlier document's transaction and refuses the later's
  * insert there by the member's seal guard. A row of an exact repeat is not inserted and is credited to the earlier
  * document, so it founds and refuses nothing. One read of each member's added rows, its twin joined to the member at
- * the primary key (O(rows inserted)), and a semi-join of them with themselves at the unit key, a hash of them:
+ * the primary key (O(rows inserted)), and one sort of them by the unit key (O(n log n)), each row's unit's least
+ * document beside it, a window over the unit key, never a correlated read of them, which no index serves:
  *
- *   WITH load_k AS (SELECT t.load_document AS d, '<M>' AS m, r.<u1> AS u1, … FROM <twin of M> AS t JOIN <M> AS r ON …
- *       UNION …)
- *     SELECT x.d, x.m, '__sealed', to_jsonb((x.u1, …))::text FROM load_k AS x
- *       WHERE EXISTS (SELECT FROM load_k AS y WHERE y.u1 = x.u1 AND … AND y.d < x.d)
+ *   SELECT x.d, x.m, '__sealed', to_jsonb((x.u1, …))::text FROM (SELECT f.*, min(f.d) OVER (PARTITION BY f.u1, …) AS
+ *     first FROM (SELECT t.load_document AS d, '<M>' AS m, r.<u1> AS u1, … FROM <twin of M> AS t JOIN <M> AS r ON …
+ *     UNION …) AS f) AS x WHERE x.first < x.d
  *
  * A key another transaction founded is the insert's to read past and the stands check's to refuse (`standsChecks`).
  */
@@ -1921,7 +1920,6 @@ const sealedChecks = (
 		const [first] = members
 		const width = first.member.fields.length
 		const unitColumn = (i: number): string => `u${i + 1}`
-		const keyed = "load_k"
 		const arms = mapNonEmpty(members, ({ member, w }): SelectCore => {
 			const added = "load_t"
 			const row = "load_r"
@@ -1948,7 +1946,7 @@ const sealedChecks = (
 			)
 		})
 		const later = "load_x"
-		const earlier = "load_y"
+		const founded = "load_f"
 		const units = Array.from({ length: width }, (_, i) => unitColumn(i))
 		const [u0, ...us] = units
 		if (u0 === undefined) {
@@ -1969,21 +1967,40 @@ const sealedChecks = (
 								"witness"
 							)
 						],
-						[cteRefAs(keyed, later)],
 						[
-							exists(writtenSublink, () =>
+							derived(
 								simpleSelect(
-									[],
-									[cteRefAs(keyed, earlier)],
 									[
-										...units.map((u) => eq(col(earlier, u), col(later, u))),
-										lt(col(earlier, "d"), col(later, "d"))
-									]
-								)
+										targetAs(col(founded, "d"), "d"),
+										targetAs(col(founded, "m"), "m"),
+										...units.map((u) => targetAs(col(founded, u), u)),
+										targetAs(
+											{
+												kind: "call",
+												fn: { kind: "builtin", name: "min" },
+												args: [col(founded, "d")],
+												star: false,
+												distinct: false,
+												orderBy: [],
+												withinGroup: [],
+												over: {
+													partitionBy: units.map((u) => col(founded, u)),
+													orderBy: [],
+													frame: undefined
+												}
+											},
+											"first"
+										)
+									],
+									[derived(operandSelect(setOp("UNION", arms)), founded, false)],
+									[]
+								),
+								later,
+								false
 							)
-						]
-					),
-					with: withOf([cte(keyed, operandSelect(setOp("UNION", arms)))])
+						],
+						[lt(col(later, "first"), col(later, "d"))]
+					)
 				})
 			}
 		]
@@ -1994,8 +2011,9 @@ const sealedChecks = (
  * key: beside the installation's catalog (physical/access/catalog.ts installCatalog), which holds none of them, its
  * session's stages, twins, and refills' deltas and staged rows (load/types.ts Stage, Twin, RefillDelta, SetRefill
  * `staged`). A twin's key columns and a delta's or a staged table's columns of its stored relation are that relation's
- * table's own (`catalog`), so a read of them binds as a read of the table's; each twin and each staged table is keyed by
- * its relation's primary key and each delta by its side and the relation's primary key, as the session creates them; a stage is keyed by nothing, read whole, as its normal form reads it; the
+ * table's own (`catalog`), so a read of them binds as a read of the table's. None is keyed: a session's table holds no
+ * index (an index of an ON COMMIT DELETE ROWS table is rebuilt at each COMMIT, and every plan over it made again), so
+ * each is read whole, by hash joins and windows, never probed; the
  * ordinals and a delta's side are plain scalars of their types; and each table of `keyless`, read whole, a session's
  * table of no key whose columns are plain scalars of their types (the load's recorded refusals among them).
  */
@@ -2025,15 +2043,14 @@ export const temporaryTables = (
 	]
 	const temporary = (
 		name: ObjectName,
-		columns: ReadonlyArray<readonly [string, BindColumn]>,
-		keys: ReadonlyArray<ReadonlyArray<string>>
+		columns: ReadonlyArray<readonly [string, BindColumn]>
 	): readonly [NameKey, BindTable] => [
 		nameKey(name),
 		{
 			relation: name.name,
 			columns: new Map(columns),
 			computed: new Map(),
-			keys,
+			keys: [],
 			hashRow: { kind: "none" },
 			owed: new Map(),
 			namedFamilies: new Map()
@@ -2041,55 +2058,37 @@ export const temporaryTables = (
 	]
 	return new Map([
 		...stages.map((stage) =>
-			temporary(
-				stage.table,
-				[
-					plainColumn(stageOrdinals.row, types.integer),
-					plainColumn(documentColumn, types.integer),
-					...stage.columns.map((c) => plainColumn(c.name, c.type))
-				],
-				[]
-			)
+			temporary(stage.table, [
+				plainColumn(stageOrdinals.row, types.integer),
+				plainColumn(documentColumn, types.integer),
+				...stage.columns.map((c) => plainColumn(c.name, c.type))
+			])
 		),
 		...inserted.map((i) => {
 			const table = own(i.relation)
-			const key = i.added.key.map((k) => k.name)
-			return temporary(
-				i.added.table,
-				[
-					plainColumn(documentColumn, types.integer),
-					...key.map((k) => columnOf(i.relation, table, k))
-				],
-				[key]
-			)
+			return temporary(i.added.table, [
+				plainColumn(documentColumn, types.integer),
+				...i.added.key.map((k) => columnOf(i.relation, table, k.name))
+			])
 		}),
 		...refilled.flatMap((r) => {
 			const table = own(r.relation)
-			const key = defined(
-				table.keys[0],
-				`the primary key of the stored relation ${r.relation} in the installation's catalog`
-			)
 			/** A table of the refill's of its stored relation's columns (RefillDelta): load_document, then `beside`, then
-			 * each other column as the relation's table holds it, keyed by `beside` and the relation's primary key. */
+			 * each other column as the relation's table holds it. */
 			const ofRelation = (delta: RefillDelta, beside: ReadonlyArray<string>) =>
-				temporary(
-					delta.table,
-					[
-						plainColumn(documentColumn, types.integer),
-						...beside.map((c) => plainColumn(c, types.text)),
-						...delta.columns
-							.filter((c) => c.name !== documentColumn && !beside.includes(c.name))
-							.map((c) => columnOf(r.relation, table, c.name))
-					],
-					[[...beside, ...key]]
-				)
+				temporary(delta.table, [
+					plainColumn(documentColumn, types.integer),
+					...beside.map((c) => plainColumn(c, types.text)),
+					...delta.columns
+						.filter((c) => c.name !== documentColumn && !beside.includes(c.name))
+						.map((c) => columnOf(r.relation, table, c.name))
+				])
 			return [ofRelation(r.delta, [sideColumn]), ofRelation(r.staged, [])]
 		}),
 		...keyless.map((t) =>
 			temporary(
 				t.table,
-				t.columns.map((c) => plainColumn(c.name, c.type)),
-				[]
+				t.columns.map((c) => plainColumn(c.name, c.type))
 			)
 		)
 	])
@@ -2159,18 +2158,22 @@ const parameterKeyChecks = (
 				relation.primary.fields.find((f) => f.column === column),
 				`the primary key column ${column} of ${insert.relation}`
 			)
-		/** The stage's rows once, each its document, its ordinal, its key's values (k1, …) and its columns (c1, …): a
-		 * semi-join of it with itself reads it whole twice, never probes the stage, which holds no index. */
-		const rows = "load_k"
+		/**
+		 * The stage's rows read once, sorted by the key's values then witness order (one sort, O(n log n), the stage
+		 * holding no index): each row's key values (k1, …), and whether its image differs from its key's first row's
+		 * (`differs`, first_value of each column over the key's rows in witness order); then whether any row up to it in
+		 * that order differs (`met`, bool_or over the same window, cumulative): a row meets an earlier row of its key at
+		 * another image exactly where some row up to it differs from the first, the per-call refusal of a key a
+		 * relation parameter states twice. A stage's rows are keyed by (load_document, o), so the window's order has no
+		 * peers and its default frame is every row up to the current one.
+		 */
+		const ranked = "load_kr"
 		const later = "load_x"
-		const earlier = "load_y"
 		const keyAt = (i: number): string => `k${i + 1}`
-		const columnAt = (i: number): string => `c${i + 1}`
 		const [k0, ...ks] = insert.lineage.key
+		const keyed = [k0, ...ks]
+		const keys = keyed.map((_, i) => keyAt(i))
 		const [c0, ...cs] = stage.columns
-		const keyed = { first: k0, rest: ks }
-		const keys = [keyed.first, ...keyed.rest].map((_, i) => keyAt(i))
-		const stagedColumns_ = [c0, ...cs].map((_, i) => columnAt(i))
 		const refusal = raised({
 			kind: "law",
 			law: defined(primary.laws[0], `the law of ${insert.relation}'s primary key`).law,
@@ -2180,37 +2183,61 @@ const parameterKeyChecks = (
 				return { field: f.name, expr: col(later, keyAt(i)), type: f.type }
 			})
 		})
-		const body = simpleSelect(
+		const window = (partitionBy: ReadonlyArray<Expr>, at: string) => ({
+			partitionBy,
+			orderBy: [asc(col(at, documentColumn)), asc(col(at, stageOrdinals.row))],
+			frame: undefined
+		})
+		const windowed = (
+			name: "first_value" | "bool_or",
+			args: ReadonlyArray<Expr>,
+			over: ReturnType<typeof window>
+		): Expr => ({
+			kind: "call",
+			fn: { kind: "builtin", name },
+			args,
+			star: false,
+			distinct: false,
+			orderBy: [],
+			withinGroup: [],
+			over
+		})
+		const keyValues = insert.lineage.key.map((k) => atBase(installed, k.value))
+		const staged = window(keyValues, stageAlias)
+		const differs = imageDiffers(
+			mapNonEmpty([c0, ...cs], (c) => {
+				const value = col(stageAlias, c.name)
+				return [windowed("first_value", [value], staged), value] as const
+			})
+		)
+		const firstPass = simpleSelect(
 			[
-				targetAs(col(stageAlias, documentColumn), "d"),
-				targetAs(col(stageAlias, stageOrdinals.row), "o"),
-				...insert.lineage.key.map((k, i) => targetAs(atBase(installed, k.value), keyAt(i))),
-				...stage.columns.map((c, i) => targetAs(col(stageAlias, c.name), columnAt(i)))
+				targetAs(col(stageAlias, documentColumn), documentColumn),
+				targetAs(col(stageAlias, stageOrdinals.row), stageOrdinals.row),
+				...keyValues.map((v, i) => targetAs(v, keyAt(i))),
+				targetAs(differs, "differs")
 			],
 			[{ kind: "table", table: stage.table, alias: stageAlias }],
 			[]
 		)
-		const met = exists(writtenSublink, () =>
-			simpleSelect(
-				[],
-				[cteRefAs(rows, earlier)],
-				[
-					...keys.map((k) => eq(col(earlier, k), col(later, k))),
-					compareRows("<", [
-						[col(earlier, "d"), col(later, "d")],
-						[col(earlier, "o"), col(later, "o")]
-					]),
-					imageDiffers(
-						mapNonEmpty(
-							defined(
-								isNonEmpty(stagedColumns_) ? stagedColumns_ : undefined,
-								`a column of the stage ${stage.input}`
-							),
-							(c) => [col(earlier, c), col(later, c)] as const
+		const secondPass = simpleSelect(
+			[
+				targetAs(col(ranked, documentColumn), "d"),
+				...keys.map((k) => targetAs(col(ranked, k), k)),
+				targetAs(
+					windowed(
+						"bool_or",
+						[col(ranked, "differs")],
+						window(
+							keys.map((k) => col(ranked, k)),
+							ranked
 						)
-					)
-				]
-			)
+					),
+					"met"
+				)
+			],
+			[derived(firstPass, ranked, false)],
+			[]
 		)
 		return [
 			{
@@ -2230,10 +2257,9 @@ const parameterKeyChecks = (
 							),
 							targetAs(refusal.detail, "detail")
 						],
-						[cteRefAs(rows, later)],
-						[met]
-					),
-					with: withOf([cte(rows, body)])
+						[derived(secondPass, later, false)],
+						[col(later, "met")]
+					)
 				})
 			}
 		]
