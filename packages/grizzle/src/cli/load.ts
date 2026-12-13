@@ -5,6 +5,7 @@
  */
 import { Effect, type FileSystem, type Path, type Scope } from "effect"
 import {
+	type LoadDefect,
 	type LoadFailed,
 	type LoadLost,
 	type LoadStale,
@@ -22,7 +23,7 @@ export const openLoad = (
 	deployment: Pick<GrizzleConfig, "connection" | "rolePrefixBytes">
 ): Effect.Effect<
 	LoadSession,
-	CliError | MigrateError<ConnectRefused> | LoadFailed | LoadStale | LoadLost,
+	CliError | MigrateError<ConnectRefused> | LoadFailed | LoadStale | LoadLost | LoadDefect,
 	FileSystem.FileSystem | Path.Path | Scope.Scope
 > =>
 	Effect.gen(function* () {
