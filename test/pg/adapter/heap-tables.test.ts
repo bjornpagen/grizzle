@@ -21,8 +21,6 @@ import { clusterConnection, parsedConnection } from "#test/support/pg.ts"
 import { rowsOn, substrateLogin } from "#test/support/pg/adapter/support.ts"
 import { baseSubstrate, freshSchema, Substrate } from "#test/support/substrate/substrate.ts"
 
-type Situation = "an owner's table under another default"
-
 const situations = ["an owner's table under another default"] as const
 
 /** An owner's session creates heap tables whatever the role's default access method. */
@@ -32,7 +30,7 @@ export const anOwnersSessionCreatesHeapTablesWhateverTheDefaultAccessMethod = pr
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations,
 		check:
-			({ substrate }, c: Case<Situation>) =>
+			({ substrate }, c: Case<(typeof situations)[number]>) =>
 			(situation) =>
 				Effect.gen(function* () {
 					c.note(situation)
