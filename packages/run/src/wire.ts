@@ -1,5 +1,5 @@
 /**
- * The wire library generated codecs call: monomorphic readers of PostgreSQL's binary send formats (results, records,
+ * The wire library generated codecs call: monomorphic readers of PostgreSQL's binary send formats (results, composite values,
  * arrays), writers of binary values for parameters and PGCOPY streams, and the quoting of text-format array and record
  * literals. Each reader takes one cell's bytes and returns its value.
  *
@@ -63,7 +63,7 @@ export const text = (cell: Uint8Array): string => {
 /** A `bytea`, copied out of pg's buffer. */
 export const bytea = (cell: Uint8Array): Uint8Array => cell.slice()
 
-/** A `timestamp` as microseconds since the Unix epoch (grizzle's instants; no time zone is ever involved). */
+/** A `timestamp` as microseconds since the Unix epoch (grizzle's transaction-time timestamps; no time zone is ever involved). */
 export const timestamp = (cell: Uint8Array): bigint =>
 	sized(cell, 8, "timestamp").getBigInt64(0) + pgEpochMicros
 
@@ -90,11 +90,11 @@ const unpadded = (digits: string): string => {
 	return Str.slice(i)(digits)
 }
 
-/** Whether every UTF-16 unit of `s` lies in `low..high` or is `also` (ASCII scans only). */
+/** Whether every UTF-16 element of `s` lies in `low..high` or is `also` (ASCII scans only). */
 const allIn = (s: string, low: string, high: string, also: string): boolean => {
 	for (let i = 0; i < s.length; i++) {
-		const unit = s[i] ?? ""
-		if ((unit < low || unit > high) && unit !== also) {
+		const ch = s[i] ?? ""
+		if ((ch < low || ch > high) && ch !== also) {
 			return false
 		}
 	}
@@ -137,7 +137,7 @@ export const numeric = (cell: Uint8Array): string => {
 	return sign === numericNegative && !isZeroDigits(body) ? `-${body}` : body
 }
 
-/** A binary record (`record_send`): its fields' cells in order. A NULL field is a defect: grizzle's records hold none. */
+/** A binary record (`record_send`): its fields' cells in order. A NULL field is a defect: grizzle's composite values hold none. */
 export const record = (cell: Uint8Array): ReadonlyArray<Uint8Array> => {
 	const v = view(cell)
 	const count = v.getInt32(0)

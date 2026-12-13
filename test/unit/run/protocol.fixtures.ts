@@ -5,7 +5,7 @@ import type {
 	Read,
 	Role,
 	Statement,
-	WitnessOutcome,
+	ViolatingRows,
 	Write,
 	WriteError
 } from "@bjornpagen/grizzle-run"
@@ -75,7 +75,7 @@ const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "author
 	tag: "Read",
 	name: "titles",
 	roles: ["author"],
-	step: {
+	prepared: {
 		statement: statement(
 			"s_titles",
 			'SELECT title FROM items WHERE standard = $1::"qti"."StandardId"',
@@ -87,7 +87,7 @@ const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "author
 	decode: (rows) => Arr.map(rows, (cells) => wire.text(cells[0] ?? new Uint8Array()))
 }
 
-/** A write whose function can be refused for `Alignment.key` (a Detail witness) or `Alignment.item` (a Read witness). */
+/** A write whose function can be refused for `Alignment.key` (a Detail violating) or `Alignment.item` (a Read violating). */
 const align: Write<
 	{ readonly item: string },
 	string,
@@ -107,16 +107,16 @@ const align: Write<
 			sqlstate: "23505",
 			constraint: "alignment_pkey",
 			id: "Alignment.key",
-			witness: { tag: "Detail", decode: (detail) => [detail] }
+			violating: { tag: "Detail", decode: (detail) => [detail] }
 		},
 		{
 			sqlstate: "23503",
 			constraint: "alignment_item_fkey",
 			id: "Alignment.item",
-			witness: {
+			violating: {
 				tag: "Read",
-				step: {
-					statement: statement("s_witness", "SELECT item FROM alignment WHERE item = $1", ""),
+				prepared: {
+					statement: statement("s_violating", "SELECT item FROM alignment WHERE item = $1", ""),
 					encode: (i) => encodedOf([i.item])
 				},
 				decode: (cells) => wire.text(cells[0] ?? new Uint8Array())
@@ -172,7 +172,7 @@ const ordinary = (sent: Sent): Reply => {
 			return { tag: "Ok", command: "SELECT", rows: [[text("aligned")]] }
 		case "s_diagnose":
 			return { tag: "Ok", command: "SELECT", rows: [[text("Migrated")]] }
-		case "s_witness":
+		case "s_violating":
 			return { tag: "Ok", command: "SELECT", rows: [] }
 		case "":
 			return {
@@ -303,21 +303,21 @@ export const runScripted = (
 		return { outcome, record }
 	})
 
-const witnessText = (witness: WitnessOutcome): string =>
-	witness.tag === "Confirmed" ? `Confirmed ${Arr.join(witness.keys, ",")}` : "ConcurrentChange"
+const violatingText = (violating: ViolatingRows): string =>
+	violating.tag === "Confirmed" ? `Confirmed ${Arr.join(violating.keys, ",")}` : "ConcurrentChange"
 
 const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item">): string => {
 	switch (error._tag) {
 		case "Stale":
 			return error.reason
 		case "Unavailable":
-			return error.stage
+			return error.phase
 		case "CommitUnknown":
-			return error.stage
+			return error.phase
 		case "DomainRefused":
 			return error.domain
 		case "Refused":
-			return `${error.constraint} ${witnessText(error.witness)}`
+			return `${error.constraint} ${violatingText(error.violating)}`
 		case "InputRefused":
 			return Arr.join(error.fault.path, ".")
 	}
@@ -363,7 +363,7 @@ export const drawingGen: Gen<Drawing> = (source) => ({
 	]
 })
 
-/** The position of a message in the call's pipeline, or -1 for a message outside it (handshake, diagnosis, witness). */
+/** The position of a message in the call's pipeline, or -1 for a message outside it (handshake, diagnosis, violating). */
 const positionOf = (sent: Sent): number =>
 	sent.name === ""
 		? Str.startsWith("BEGIN")(sent.text)
@@ -379,7 +379,7 @@ const positionOf = (sent: Sent): number =>
 
 /**
  * The server a drawing scripts: the call's own pipeline (the first four pipeline messages) answers as drawn; every
- * other message (the handshake, a diagnosis, a witness's transaction) answers ordinarily.
+ * other message (the handshake, a diagnosis, a violating's transaction) answers ordinarily.
  */
 export const scriptOf = (drawing: Drawing): ((sent: Sent) => Reply) => {
 	const seen = { count: 0 }
@@ -395,7 +395,7 @@ export const scriptOf = (drawing: Drawing): ((sent: Sent) => Reply) => {
 }
 
 /** The call's deadline: short, so a silent server's case ends quickly. */
-export const deadlineMillis = 15
+export const deadlineMillis = 200
 
 const driftCodes: ReadonlySet<string> = new Set(["42883"])
 

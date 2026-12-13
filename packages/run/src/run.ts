@@ -25,7 +25,7 @@ import {
 	refused,
 	Stale,
 	Unavailable,
-	type WitnessOutcome,
+	type ViolatingRows,
 	type WriteError
 } from "#run/errors.ts"
 import { type Answer, type Failure, failureOf, type StatementFailed } from "#run/pg.ts"
@@ -48,12 +48,12 @@ import type {
 	Role,
 	Statement,
 	StaleReason,
-	Step,
+	Prepared,
 	Write
 } from "#run/program.ts"
 import {
 	CopyDb,
-	judgeHandshake,
+	handshakeFacts,
 	type Lease,
 	QueryDb,
 	type ServerFacts,
@@ -117,8 +117,8 @@ const waitAll = (
 		)
 	)
 
-const unavailable = (stage: Unavailable["stage"], detail: string): Unavailable =>
-	new Unavailable({ retry: "safe", stage, detail })
+const unavailable = (phase: Unavailable["phase"], detail: string): Unavailable =>
+	new Unavailable({ retry: "safe", phase, detail })
 
 const encoded = <A>(e: Encoded<A>): Effect.Effect<A, InputRefused> =>
 	e.tag === "Encoded" ? Effect.succeed(e.value) : Effect.fail(new InputRefused({ fault: e.fault }))
@@ -318,19 +318,19 @@ const handshake = (session: Session): Effect.Effect<ServerFacts, Unavailable, De
 				if (row === undefined) {
 					return Effect.die(wire.unreadable("the handshake answers one row"))
 				}
-				const judged = judgeHandshake(row)
-				if (judged instanceof Unavailable) {
-					return Effect.fail(judged)
+				const facts = handshakeFacts(row)
+				if (facts instanceof Unavailable) {
+					return Effect.fail(facts)
 				}
-				const learned = Effect.succeed(judged)
+				const learned = Effect.succeed(facts)
 				const announced =
-					judged.mode === judged.recorded
+					facts.mode === facts.recorded
 						? learned
 						: Effect.logWarning("PlanAdviceModeChanged", {
-								recorded: judged.recorded,
-								server: judged.mode
+								recorded: facts.recorded,
+								server: facts.mode
 							}).pipe(
-								Effect.andThen(session.transport.background(verify(session, judged.mode))),
+								Effect.andThen(session.transport.background(verify(session, facts.mode))),
 								Effect.andThen(learned)
 							)
 				return session.transport.mode.tag === "Hyperdrive"
@@ -357,7 +357,7 @@ const notesOf = (verdict: PlanVerdict): ReadonlyArray<string> => {
 	}
 }
 
-/** The elected verifier: one instance per installation plans every case and records the mode with the verdicts. */
+/** The elected verifier: one instance per installation plans every case and stores the mode with the verdicts. */
 const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void> => {
 	const { verifier } = session.login
 	const elected = (lease: Lease) =>
@@ -377,7 +377,7 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 						if (json === undefined) {
 							return yield* Effect.die(wire.unreadable("EXPLAIN answers one document"))
 						}
-						const verdict = v.judge(mode, wire.text(json))
+						const verdict = v.verdictOf(mode, wire.text(json))
 						yield* sent(() =>
 							c.statement(verifier.record.name, verifier.record.text, [
 								mode,
@@ -560,8 +560,8 @@ export const read = <I, O, R extends string>(
 ): Effect.Effect<O, ReadError, QueryDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb
-		const params = yield* encoded(program.step.encode(input))
-		const rows = yield* readRows(session, who, program.step.statement, params)
+		const params = yield* encoded(program.prepared.encode(input))
+		const rows = yield* readRows(session, who, program.prepared.statement, params)
 		const out = yield* decoded(() => program.decode(rows))
 		yield* renewLease(session)
 		return out
@@ -578,7 +578,7 @@ const edgeAt = <Row>(
 		onSome: (r): Edge => ({ tag: "More", cursor: cursorOf(r) })
 	})
 
-const pageStep = <I>(form: PageForm<I>, from: BidirectionalFrom): Step<PageCall<I>> => {
+const pagePrepared = <I>(form: PageForm<I>, from: BidirectionalFrom): Prepared<PageCall<I>> => {
 	switch (from.tag) {
 		case "First":
 			return form.first
@@ -599,9 +599,9 @@ export const page = <I, Row, F extends PageFormTag, R extends string>(
 ): Effect.Effect<PageOf<Row>, ReadError, QueryDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb
-		const step = pageStep(program.form, call.from)
-		const params = yield* encoded(step.encode(call))
-		const rows = yield* readRows(session, who, step.statement, params)
+		const prepared = pagePrepared(program.form, call.from)
+		const params = yield* encoded(prepared.encode(call))
+		const rows = yield* readRows(session, who, prepared.statement, params)
 		const decodedRows = yield* decoded(() => Arr.map(rows, (row) => program.decode(row)))
 		yield* renewLease(session)
 		const backward = call.from.tag === "Last" || call.from.tag === "Before"
@@ -621,7 +621,7 @@ export const page = <I, Row, F extends PageFormTag, R extends string>(
 			: { rows: inOrder, before: behind, after: beyond }
 	})
 
-/** A refusal's witness: the keys its DETAIL carries, or the post-rollback read's (none left: a concurrent change). */
+/** A refusal's violating: the keys its DETAIL carries, or the post-rollback read's (none left: a concurrent change). */
 const refusedFor = <I, K extends string>(
 	session: Session,
 	who: Principal<string>,
@@ -633,8 +633,8 @@ const refusedFor = <I, K extends string>(
 	RefusedFor<K> | InputRefused | DomainRefused | Stale | Unavailable,
 	Deadline
 > => {
-	const refusedWith = (witness: WitnessOutcome) => Effect.fail(refused(refusal.id, witness))
-	const w = refusal.witness
+	const refusedWith = (violating: ViolatingRows) => Effect.fail(refused(refusal.id, violating))
+	const w = refusal.violating
 	if (w.tag === "Detail") {
 		return Effect.flatMap(
 			decoded(() => w.decode(detail)),
@@ -642,8 +642,8 @@ const refusedFor = <I, K extends string>(
 		)
 	}
 	return Effect.gen(function* () {
-		const params = yield* encoded(w.step.encode(input))
-		const rows = yield* readRows(session, who, w.step.statement, params)
+		const params = yield* encoded(w.prepared.encode(input))
+		const rows = yield* readRows(session, who, w.prepared.statement, params)
 		const keys = yield* decoded(() => Arr.map(rows, (row) => w.decode(row)))
 		return yield* refusedWith(
 			keys.length === 0 ? { tag: "ConcurrentChange" } : { tag: "Confirmed", keys }
@@ -651,7 +651,7 @@ const refusedFor = <I, K extends string>(
 	})
 }
 
-/** A write's or load's failure: its refusal with its witness, or what no refusal claims. */
+/** A write's or load's failure: its refusal with its violating, or what no refusal claims. */
 const failedWrite = <I, K extends string>(
 	session: Session,
 	who: Principal<string>,
@@ -662,7 +662,7 @@ const failedWrite = <I, K extends string>(
 ): Effect.Effect<never, WriteError<K>, Deadline> => {
 	const settledUnknown = failure.tag === "Lost" || (failure.fatal && atCommit)
 	if (settledUnknown) {
-		return Effect.fail(new CommitUnknown({ retry: "never", stage: "connection" }))
+		return Effect.fail(new CommitUnknown({ retry: "never", phase: "connection" }))
 	}
 	return Option.match(
 		Arr.findFirst(
@@ -707,11 +707,11 @@ export const write = <I, O, K extends string, R extends string>(
 					ran.at === commitAt
 				)
 			case "Silent":
-				return yield* new CommitUnknown({ retry: "never", stage: "deadline" })
+				return yield* new CommitUnknown({ retry: "never", phase: "deadline" })
 		}
 	})
 
-/** One stage's COPY, settled by the deadline. */
+/** One staging table's COPY, settled by the deadline. */
 const copied = (copy: Effect.Effect<void, StatementFailed>): Effect.Effect<Ran, never, Deadline> =>
 	Effect.flatMap(remaining, (left) =>
 		copy.pipe(
@@ -725,11 +725,11 @@ const copied = (copy: Effect.Effect<void, StatementFailed>): Effect.Effect<Ran, 
 	)
 
 /** One awaited message of a load, settled by the deadline. */
-const step = (message: Promise<Answer>): Effect.Effect<Ran, never, Deadline> =>
+const awaited = (message: Promise<Answer>): Effect.Effect<Ran, never, Deadline> =>
 	waitAll([message], Duration.zero)
 
 /**
- * Runs a load as `who` on a client out of pipeline mode: `BEGIN`, the prologue, each stage's COPY, the apply call,
+ * Runs a load as `who` on a client out of pipeline mode: `BEGIN`, the prologue, each staging table's COPY, the apply call,
  * `COMMIT`, each awaited. Before COMMIT is sent every failure rolled back (retry safe); after it, silence or a lost
  * connection is CommitUnknown.
  */
@@ -741,7 +741,9 @@ export const load = <I, O, K extends string, R extends string>(
 	Effect.gen(function* () {
 		const session = yield* CopyDb
 		const params = yield* encoded(program.apply.encode(input))
-		const streams = yield* Effect.forEach(program.stages, (stage) => encoded(stage.encode(input)))
+		const streams = yield* Effect.forEach(program.stagingTables, (stagingTable) =>
+			encoded(stagingTable.encode(input))
+		)
 		yield* factsOf(session)
 		const prologue = yield* prologueParams(session, who, program.apply.statement.advice)
 		yield* notPast
@@ -760,30 +762,30 @@ export const load = <I, O, K extends string, R extends string>(
 							: ran.failure.tag === "Lost"
 								? Effect.fail(unavailable("connection", ran.failure.message))
 								: failedWrite(session, who, program.refusals, ran.failure, input, false)
-				const [begun] = yield* Effect.flatMap(step(c.utility("BEGIN")), beforeCommit)
+				const [begun] = yield* Effect.flatMap(awaited(c.utility("BEGIN")), beforeCommit)
 				if (begun?.command !== "BEGIN") {
 					return yield* unavailable("server", `BEGIN answered ${begun?.command ?? "nothing"}`)
 				}
 				yield* Effect.flatMap(
-					step(c.statement(session.login.prologue.name, session.login.prologue.text, prologue)),
+					awaited(c.statement(session.login.prologue.name, session.login.prologue.text, prologue)),
 					beforeCommit
 				)
-				for (const [i, stage] of program.stages.entries()) {
+				for (const [i, stagingTable] of program.stagingTables.entries()) {
 					const chunks = streams[i] ?? []
-					yield* Effect.flatMap(c.copyIn(stage.copy, chunks).pipe(copied), beforeCommit)
+					yield* Effect.flatMap(c.copyIn(stagingTable.copy, chunks).pipe(copied), beforeCommit)
 				}
 				const [applied] = yield* Effect.flatMap(
-					step(c.statement(program.apply.statement.name, program.apply.statement.text, params)),
+					awaited(c.statement(program.apply.statement.name, program.apply.statement.text, params)),
 					beforeCommit
 				)
-				const committed = yield* step(c.utility("COMMIT"))
+				const committed = yield* awaited(c.utility("COMMIT"))
 				switch (committed.tag) {
 					case "Answered":
 						return committed.answers[0]?.command === "COMMIT"
 							? yield* decoded(() => program.outcome(applied?.rows ?? []))
 							: yield* unavailable("server", "COMMIT rolled back")
 					case "Silent":
-						return yield* new CommitUnknown({ retry: "never", stage: "deadline" })
+						return yield* new CommitUnknown({ retry: "never", phase: "deadline" })
 					case "Failed":
 						return yield* failedWrite(
 							session,

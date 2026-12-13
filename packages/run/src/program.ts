@@ -68,19 +68,23 @@ export type Encoded<A> =
 	| { readonly tag: "InputRefused"; readonly fault: InputFault }
 
 /** A statement bound by a call: its parameters come from the call's input alone (claims travel in the prologue). */
-export interface Step<I> {
+export interface Prepared<I> {
 	readonly statement: Statement
 	readonly encode: (input: I) => Encoded<ReadonlyArray<Param>>
 }
 
 /**
  * How a refusal's violating rows are learned. `Detail`: a checked invariant of the write function raises their keys
- * in its error's DETAIL, decoded here (no extra round trip, no race). `Read`: a native constraint's violating rows are
- * read after the rollback by the witness statement, under the same principal; none means a concurrent change.
+ * in its error's DETAIL, decoded here (no extra round trip, no window for a concurrent change). `Read`: a native constraint's violating rows are
+ * read after the rollback by the violating statement, under the same principal; none means a concurrent change.
  */
-export type Witness<I> =
+export type Violating<I> =
 	| { readonly tag: "Detail"; readonly decode: (detail: string) => ReadonlyArray<string> }
-	| { readonly tag: "Read"; readonly step: Step<I>; readonly decode: (cells: Cells) => string }
+	| {
+			readonly tag: "Read"
+			readonly prepared: Prepared<I>
+			readonly decode: (cells: Cells) => string
+	  }
 
 /**
  * A refusal a write can raise for a constraint its compile left checked, matched by SQLSTATE and constraint name
@@ -90,11 +94,11 @@ export interface Refusal<I, K extends string> {
 	readonly sqlstate: string
 	readonly constraint: string
 	readonly id: K
-	readonly witness: Witness<I>
+	readonly violating: Violating<I>
 }
 
 /** A staging table a load fills by `COPY ... FROM STDIN (FORMAT binary)` before its apply call. */
-export interface Stage<I> {
+export interface StagingTable<I> {
 	/** The COPY statement: the staging table, schema-qualified, and its payload columns in stream order. */
 	readonly copy: string
 	readonly columns: ReadonlyArray<Column>
@@ -121,7 +125,7 @@ export interface Read<I, O, R extends string> {
 	readonly tag: "Read"
 	readonly name: string
 	readonly roles: ReadonlyArray<R>
-	readonly step: Step<I>
+	readonly prepared: Prepared<I>
 	readonly cardinality: Cardinality
 	readonly decode: (rows: ReadonlyArray<Cells>) => O
 }
@@ -167,15 +171,15 @@ export type Edge = { readonly tag: "End" } | { readonly tag: "More"; readonly cu
 export type PageForm<I> =
 	| {
 			readonly tag: "Keyset"
-			readonly first: Step<PageCall<I>>
-			readonly after: Step<PageCall<I>>
+			readonly first: Prepared<PageCall<I>>
+			readonly after: Prepared<PageCall<I>>
 	  }
 	| {
 			readonly tag: "Bidirectional"
-			readonly first: Step<PageCall<I>>
-			readonly after: Step<PageCall<I>>
-			readonly last: Step<PageCall<I>>
-			readonly before: Step<PageCall<I>>
+			readonly first: Prepared<PageCall<I>>
+			readonly after: Prepared<PageCall<I>>
+			readonly last: Prepared<PageCall<I>>
+			readonly before: Prepared<PageCall<I>>
 	  }
 
 /** A keyset page. Needs QueryDb. */
@@ -204,7 +208,7 @@ export interface Write<I, O, K extends string, R extends string> {
 	readonly tag: "Write"
 	readonly name: string
 	readonly roles: ReadonlyArray<R>
-	readonly call: Step<I>
+	readonly call: Prepared<I>
 	/** The outcome, from the call's rows. */
 	readonly outcome: (rows: ReadonlyArray<Cells>) => O
 	readonly refusals: ReadonlyArray<Refusal<I, K>>
@@ -215,8 +219,8 @@ export interface Load<I, O, K extends string, R extends string> {
 	readonly tag: "Load"
 	readonly name: string
 	readonly roles: ReadonlyArray<R>
-	readonly stages: NonEmpty<Stage<I>>
-	readonly apply: Step<I>
+	readonly stagingTables: NonEmpty<StagingTable<I>>
+	readonly apply: Prepared<I>
 	readonly outcome: (rows: ReadonlyArray<Cells>) => O
 	readonly refusals: ReadonlyArray<Refusal<I, K>>
 }
@@ -227,7 +231,7 @@ export interface Watch<I, Row, R extends string> {
 	readonly name: string
 	readonly roles: ReadonlyArray<R>
 	/** One READ COMMITTED statement answering the rows and, in its last column, `pg_current_snapshot()`. */
-	readonly snapshot: Step<I>
+	readonly snapshot: Prepared<I>
 	readonly decode: (cells: Cells) => Row
 	readonly keyOf: (row: Row) => string
 	readonly live: LiveSpec
@@ -244,7 +248,7 @@ export interface Fence {
 	readonly diagnose: Statement
 }
 
-/** A verdict on one statement's plan, judged by generated code from `EXPLAIN (FORMAT JSON)`'s document. */
+/** A verdict on one statement's plan, facts by generated code from `EXPLAIN (FORMAT JSON)`'s document. */
 export type PlanVerdict =
 	| { readonly tag: "Agrees" }
 	| { readonly tag: "Differs"; readonly detail: string }
@@ -253,13 +257,13 @@ export type PlanVerdict =
 
 /**
  * One statement the elected verifier plans: PREPARE (under a `v_` name), then EXPLAIN EXECUTE with typed dummies; the
- * generated `judge` reads `EXPLAIN (FORMAT JSON)`'s document as the text the server sent.
+ * generated `verdictOf` reads `EXPLAIN (FORMAT JSON)`'s document as the text the server sent.
  */
 export interface VerifyCase {
 	readonly statement: string
 	readonly prepare: string
 	readonly explain: string
-	readonly judge: (mode: PlanAdviceMode, plan: string) => PlanVerdict
+	readonly verdictOf: (mode: PlanAdviceMode, plan: string) => PlanVerdict
 }
 
 /**
@@ -312,9 +316,9 @@ export interface Login<Name extends string, Roles> {
 	/** The binding's lease: `lease_binding($1 deployment, $2 fingerprint)`, renewed when a quarter of `ttlMillis` passed. */
 	readonly lease: { readonly statement: Statement; readonly ttlMillis: number }
 	readonly verifier: {
-		/** The transaction-level advisory lock key (a decimal int8) that elects one verifier per installation. */
+		/** The transaction's advisory lock key (a decimal int8) that elects one verifier per installation. */
 		readonly lockKey: string
-		/** Records one verdict: `record_plan_verdict($1 mode, $2 statement, $3 verdict tag, $4 notes text[])`. */
+		/** Stores one verdict: `record_plan_verdict($1 mode, $2 statement, $3 verdict tag, $4 notes text[])`. */
 		readonly record: Statement
 		readonly cases: ReadonlyArray<VerifyCase>
 	}

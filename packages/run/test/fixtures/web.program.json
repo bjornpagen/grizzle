@@ -102,7 +102,7 @@
 			"tag": "Read",
 			"name": "titles",
 			"roles": ["author"],
-			"step": {
+			"prepared": {
 				"statement": {
 					"name": "s_titles",
 					"text": "SELECT i.title FROM \"qti\".\"Item\" AS g_i WHERE g_i.standard = $1::\"qti\".\"StandardId\" ORDER BY g_i.id",
@@ -131,17 +131,17 @@
 					"sqlstate": "23505",
 					"constraint": "Alignment_pkey",
 					"id": "Alignment.key",
-					"witness": { "tag": "Detail" }
+					"violating": { "tag": "Detail" }
 				},
 				{
 					"sqlstate": "23503",
 					"constraint": "Alignment_item_fkey",
 					"id": "Alignment.item",
-					"witness": {
+					"violating": {
 						"tag": "Read",
-						"step": {
+						"prepared": {
 							"statement": {
-								"name": "s_align_witness",
+								"name": "s_align_violating",
 								"text": "SELECT a.item FROM \"qti\".\"Alignment\" AS g_a WHERE g_a.item = $1",
 								"advice": "",
 								"params": ["text"],
@@ -188,7 +188,7 @@
 			"tag": "Load",
 			"name": "loadItems",
 			"roles": ["author"],
-			"stages": [
+			"stagingTables": [
 				{
 					"copy": "COPY \"__grizzle_qti\".st_items (id, title, standard) FROM STDIN (FORMAT binary)",
 					"columns": [

@@ -9,7 +9,7 @@
  * - CloudflareDb: a Worker over a caching-disabled Hyperdrive binding (`nodejs_compat`, pg >= 8.16.3), a `pg.Client`
  *   per lease, ended when the lease is given back; QueryDb only, since Hyperdrive serves neither COPY nor replication;
  *   background work goes to the request's `ctx.waitUntil`. What a session learns once (the handshake's facts, the
- *   lease's renewal) lives in an isolate made at module scope, so it is learned once per isolate, not per request.
+ *   lease's renewal) lives in an isolate made once at the top of the module, so it is learned once per isolate, not per request.
  */
 import { Context, Effect, Layer, type Scope } from "effect"
 import * as Pg from "pg"
@@ -71,7 +71,7 @@ const copyInOf =
 const connectFailed = (cause: unknown): Unavailable =>
 	new Unavailable({
 		retry: "safe",
-		stage: "connect",
+		phase: "connect",
 		detail: Error.isError(cause) ? cause.message : String(cause)
 	})
 
@@ -189,7 +189,7 @@ export interface CloudflareRequest {
 
 /** A Worker over Hyperdrive: QueryDb only, a pg.Client per lease. */
 export const CloudflareDb = Object.freeze({
-	/** The isolate's lasting part, made once at module scope. */
+	/** The isolate's lasting part, made once at the top of the module. */
 	isolate: (login: AnyLogin, deploymentId: string): CloudflareIsolate => ({
 		login,
 		deploymentId,

@@ -21,7 +21,7 @@ export class DomainRefused extends Data.TaggedError("DomainRefused")<{ readonly 
 export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {}
 
 /** Where an Unavailable call stopped. */
-export type UnavailableStage = "connect" | "handshake" | "deadline" | "connection" | "server"
+export type UnavailablePhase = "connect" | "handshake" | "deadline" | "connection" | "server"
 
 /**
  * The call committed nothing: no connection, a read's lost connection, a deadline the server enforced (57014, 25P04)
@@ -29,7 +29,7 @@ export type UnavailableStage = "connect" | "handshake" | "deadline" | "connectio
  */
 export class Unavailable extends Data.TaggedError("Unavailable")<{
 	readonly retry: "safe"
-	readonly stage: UnavailableStage
+	readonly phase: UnavailablePhase
 	readonly detail: string
 }> {}
 
@@ -39,29 +39,29 @@ export class Unavailable extends Data.TaggedError("Unavailable")<{
  */
 export class CommitUnknown extends Data.TaggedError("CommitUnknown")<{
 	readonly retry: "never"
-	readonly stage: "deadline" | "connection"
+	readonly phase: "deadline" | "connection"
 }> {}
 
 /**
- * What a refusal's witness found: the violating rows' keys, or, for a native constraint read after the rollback, none
+ * What a refusal's violating found: the violating rows' keys, or, for a native constraint read after the rollback, none
  * left because a concurrent change removed them.
  */
-export type WitnessOutcome =
+export type ViolatingRows =
 	| { readonly tag: "Confirmed"; readonly keys: ReadonlyArray<string> }
 	| { readonly tag: "ConcurrentChange" }
 
 /** A write or load was refused for one of its constraints; nothing was committed. */
 export class Refused extends Data.TaggedError("Refused")<{
 	readonly constraint: string
-	readonly witness: WitnessOutcome
+	readonly violating: ViolatingRows
 }> {}
 
 /** A refusal for one of the constraints K a program can break. */
 export type RefusedFor<K extends string> = Refused & { readonly constraint: K }
 
 /** The refusal for constraint `constraint`, typed by it. */
-export const refused = <K extends string>(constraint: K, witness: WitnessOutcome): RefusedFor<K> =>
-	Object.assign(new Refused({ constraint, witness }), { constraint })
+export const refused = <K extends string>(constraint: K, violating: ViolatingRows): RefusedFor<K> =>
+	Object.assign(new Refused({ constraint, violating }), { constraint })
 
 /** Every error a read or page can answer. */
 export type ReadError = InputRefused | DomainRefused | Stale | Unavailable

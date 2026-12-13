@@ -6,7 +6,7 @@ and `Grizzle.Emit.Codecs` print it) and the runtime (`packages/run`, `@bjornpage
 what each member means and how the runtime runs it. Where the two disagree, this page is fixed and the source is the
 bug.
 
-Status: **draft 3**. It folds architecture v6 and its corrections: every call is one pipelined transaction opened by
+Status: **draft 3**. It takes in architecture v6 and its corrections: every call is one pipelined transaction opened by
 the login's prologue; writes are function calls only; claims travel in the prologue, never as statement parameters;
 patterns and value domains are PostgreSQL's domain CHECKs alone; no call is ever refused for the plan-advice mode.
 Members marked *(may change)* wait on another lane; the rest is stable.
@@ -37,11 +37,11 @@ the types of `program.ts`). The schema module itself is never imported by produc
 `I` is the program's input record, `O` and `Row` its results, `K` the union of the constraint ids a write can be
 refused for (`never` when every constraint is proved), `R` the union of the role names that may run it. Every record
 is readonly with every member present: no optional member, no `undefined`, no `null`. Exact integers are `bigint`,
-numerics `R.Numeric`, digests `R.Sha256`, instants `bigint` epoch microseconds, sums tagged unions.
+numerics `R.Numeric`, digests `R.Sha256`, transaction-time timestamps `bigint` epoch microseconds, sums tagged unions.
 
 ## Program data
 
-The data members below are exactly what `Grizzle.Program` (level 5) holds and are JSON-representable; the function
+The data members below are exactly what `Grizzle.Program` (import depth 5) holds and are JSON-representable; the function
 members ("Codecs") are printed from the wire types the data names. In the JSON fixture form
 (`packages/run/test/fixtures/*.program.json`, which C-DATA's tests compare against) each function member is absent;
 `web.program.json` is the first, and `web.install.sql` beside it the installation it binds, written by hand in the
@@ -79,10 +79,10 @@ type NonEmpty<A> = [A, ...A[]]
 
 | Case | Data | Function members |
 |---|---|---|
-| `Read` | `tag: "Read"`, `name`, `roles`, `step.statement`, `cardinality: "One" \| "Many"` | `step.encode`, `decode` |
+| `Read` | `tag: "Read"`, `name`, `roles`, `prepared.statement`, `cardinality: "One" \| "Many"` | `prepared.encode`, `decode` |
 | `Page` | `tag: "Page"`, `name`, `roles`, `form` (below) | each statement's `encode`, `decode`, `cursorOf` |
-| `Write` | `tag: "Write"`, `name`, `roles`, `call.statement`, `refusals[]` | `call.encode`, `outcome`, witness codecs |
-| `Load` | `tag: "Load"`, `name`, `roles`, `stages` (non-empty: `copy`, `columns`), `apply.statement`, `refusals[]` | `stages[].encode`, `apply.encode`, `outcome`, witness codecs |
+| `Write` | `tag: "Write"`, `name`, `roles`, `call.statement`, `refusals[]` | `call.encode`, `outcome`, violating codecs |
+| `Load` | `tag: "Load"`, `name`, `roles`, `stagingTables` (non-empty: `copy`, `columns`), `apply.statement`, `refusals[]` | `stagingTables[].encode`, `apply.encode`, `outcome`, violating codecs |
 | `Watch` | `tag: "Watch"`, `name`, `roles`, `snapshot.statement`, `live` | `snapshot.encode`, `decode`, `keyOf` |
 
 - **Read.** `decode(rows)` reads every row into the output: for `One` the row itself (exactly one row, else a
@@ -93,14 +93,14 @@ type NonEmpty<A> = [A, ...A[]]
   stored derived relations, set-wise constraint checks, per-statement `SET LOCAL pg_plan_advice.advice` and
   `SET CONSTRAINTS ALL IMMEDIATE` are inside it; its one row is the read-back, a content-addressed composite holding
   the outcome and the commit mark (`pg_current_xact_id()`). There is no other write form.
-- **Load.** `stages` is non-empty by type (a program that stages nothing is a Write). Each stage is an installed
+- **Load.** `stagingTables` is non-empty by type (a program that fills no staging table is a Write). Each is an installed
   `UNLOGGED` staging table `st_…` filled by `copy` (`COPY "__grizzle_<root>".st_… (cols) FROM STDIN (FORMAT binary)`);
   `apply` calls the load's apply function `a_…`, which reads and clears the rows of its own transaction.
 - **Page.** `form` is `{ tag: "Keyset", first, after }` or `{ tag: "Bidirectional", first, after, last, before }`,
   each a statement asking for `size + 1` rows (`last` and `before` in descending key order). *(may change: a
   `Positioned` form, lane C-LOWER.)*
-- **Refusal** data: `{ sqlstate, constraint, id, witness }`; `witness` is `{ tag: "Detail" }` (a checked invariant
-  raised its violating keys in the error's DETAIL) or `{ tag: "Read", step: { statement } }` (a native constraint's
+- **Refusal** data: `{ sqlstate, constraint, id, violating }`; `violating` is `{ tag: "Detail" }` (a checked invariant
+  raised its violating keys in the error's DETAIL) or `{ tag: "Read", prepared: { statement } }` (a native constraint's
   violating rows, read after the rollback under the same principal). `sqlstate` and `constraint` are what pg reports
   (`DatabaseError.code`, `.constraint`); `id` is the constraint's id in the schema, a member of `K`.
 - **Watch** *(may change: the live lane)*. `snapshot` is one READ COMMITTED statement whose last column is
@@ -154,18 +154,18 @@ type Param = Uint8Array | string            // bytes: binary format; string: tex
 type Cells = ReadonlyArray<Uint8Array>      // one row, binary cells in column order
 type Encoded<A> = { tag: "Encoded"; value: A } | { tag: "InputRefused"; fault: { path: string[]; fault: string } }
 
-step.encode(input: I): Encoded<Param[]>                     // $1 on
+prepared.encode(input: I): Encoded<Param[]>                     // $1 on
 read.decode(rows: Cells[]): O                               // every row of a read
 page.decode(cells: Cells): Row                              // one row of a page
 cursorOf(row: Row): string                                  // a page's cursor at this row (opaque, URL-safe)
 outcome(rows: Cells[]): O                                   // a write's or load's rows
-stage.encode(input: I): Encoded<Iterable<Uint8Array>>       // the PGCOPY binary stream, header to trailer
-witness.decode(detail: string): string[]                    // Detail witness: the violating keys
-witness.decode(cells: Cells): string                        // Read witness: one violating key
+stagingTable.encode(input: I): Encoded<Iterable<Uint8Array>>       // the PGCOPY binary stream, header to trailer
+violating.decode(detail: string): string[]                    // Detail violating: the violating keys
+violating.decode(cells: Cells): string                        // Read violating: one violating key
 keyOf(row: Row): string                                     // a live row's key
 role.claims(payload: JsonObject): Encoded<C>                // a verified Clerk token's payload to typed claims
 role.json(claims: C): string                                // the claims' canonical JSON, for the prologue
-verifier.cases[i].judge(mode, explain: string): PlanVerdict // from EXPLAIN (FORMAT JSON)'s text
+verifier.cases[i].verdictOf(mode, explain: string): PlanVerdict // from EXPLAIN (FORMAT JSON)'s text
 ```
 
 - **Encoders** are straight-line: they check the shapes the types cannot state (NFC with an ASCII fast path, byte
@@ -220,7 +220,7 @@ COMMIT
 ### Loads
 
 On a client of the `CopyDb` pool (out of pipeline mode), each awaited in turn: `BEGIN` (its answer must be `BEGIN`),
-the prologue, each stage's `COPY … FROM STDIN (FORMAT binary)` with its stream, the apply call, `COMMIT`. Before
+the prologue, each staging table's `COPY … FROM STDIN (FORMAT binary)` with its stream, the apply call, `COMMIT`. Before
 `COMMIT` is sent every failure proves a rollback (retry safe); `CommitUnknown` only after.
 
 ### Watch *(may change: the live lane)*
@@ -248,16 +248,16 @@ reads one row of these columns, in this order:
 | `from_collapse_limit` | `int4` | at least 8 |
 | `stash` | `text` | `pg_stash_advice.stash_name`, must be empty (`''` when absent) |
 
-A server breaking a "must" is refused (`Unavailable`, stage `handshake`, naming the setting). `mode` differing from
+A server breaking a "must" is refused (`Unavailable`, phase `handshake`, naming the setting). `mode` differing from
 `recorded` is logged as the typed warning `PlanAdviceModeChanged { recorded, server }` and starts the verifier; it
 never refuses a call. On Hyperdrive the isolate also runs `cacheProbe` (read, bump, read, in autocommit): the same
-answer twice means the binding caches, and the isolate is refused (`Unavailable`, stage `connect`).
+answer twice means the binding caches, and the isolate is refused (`Unavailable`, phase `connect`).
 
 ### Verifier, lease and fence
 
 - **Verifier.** One instance per installation, elected by `pg_try_advisory_xact_lock(lockKey)` in its own
   transaction, runs each case (`PREPARE`, then `EXPLAIN (COSTS OFF, FORMAT JSON[, PLAN_ADVICE])` of `EXECUTE` with
-  typed dummy arguments), judges each plan with the case's `judge`, and records each verdict with `record`. Others
+  typed dummy arguments), reads the verdict of each plan with the case's `verdictOf`, and stores each verdict with `record`. Others
   skip. Verdicts never refuse a call. It runs in the background (`waitUntil` on Vercel and Workers) on a connection
   destroyed after, so its prepared names never reach the pool.
 - **Lease.** The runtime renews the binding's lease when a quarter of `ttlMillis` passed since its last renewal, in
@@ -273,8 +273,8 @@ answer twice means the binding caches, and the isolate is refused (`Unavailable`
 | an encoder refused | `InputRefused { fault }` (nothing sent) |
 | 23514 naming a constraint of `Login.domains` | `DomainRefused { domain }` |
 | GZ001 or catalog drift, diagnosed | `Stale { reason }` |
-| a write's or load's error matches a refusal `(sqlstate, constraint)` | `Refused { constraint: id, witness: Confirmed keys \| ConcurrentChange }` |
-| no connection; a read's lost connection; 57014, 55P03 or 25P04; any other server error | `Unavailable { retry: "safe", stage }` |
+| a write's or load's error matches a refusal `(sqlstate, constraint)` | `Refused { constraint: id, violating: Confirmed keys \| ConcurrentChange }` |
+| no connection; a read's lost connection; 57014, 55P03 or 25P04; any other server error | `Unavailable { retry: "safe", phase }` |
 | a write's or load's COMMIT handed to pg and nothing settled it, or a FATAL or PANIC answered that COMMIT | `CommitUnknown { retry: "never" }` |
 
 A read or page answers `ReadError` (`InputRefused | DomainRefused | Stale | Unavailable`); a write or load
@@ -312,5 +312,5 @@ Each deployment's layer provides the services it has: `R.NodeDb.layer({ login, c
 `pg.Pool`s: `QueryDb` in pipeline mode, `CopyDb` out of it), `R.VercelDb.layer({ ..., attachDatabasePool, waitUntil })`
 (the same pools registered with `attachDatabasePool`, background work by `waitUntil`, both from
 `@vercel/functions`), and `R.CloudflareDb.layer(isolate, { connectionString, waitUntil })` with
-`isolate = R.CloudflareDb.isolate(login, deploymentId)` made once at module scope (a `pg.Client` per lease over a
+`isolate = R.CloudflareDb.isolate(login, deploymentId)` made once at the top of the module (a `pg.Client` per lease over a
 caching-disabled Hyperdrive binding, `nodejs_compat`: `QueryDb` only, so a `load` there fails to typecheck).

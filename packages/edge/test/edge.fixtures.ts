@@ -158,7 +158,7 @@ const reachable: Effect.Effect<Store, R.Unavailable, ModelDb> = Effect.gen(funct
 	if (!db.reachable) {
 		return yield* new R.Unavailable({
 			retry: "safe",
-			stage: "connect",
+			phase: "connect",
 			detail: "the model is unreachable"
 		})
 	}

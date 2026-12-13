@@ -218,6 +218,8 @@ const stepWord =
 	"English's step, a numbered part of a lane's work or a reader stepping over bytes, never a transition"
 const inFlight = "English's in-flight, work under way, never a transaction"
 const mesonStage = "meson's install staging directory (--destdir), never a staging table"
+const stagingTable =
+	"the staging table, PostgreSQL's name for the table a load COPYs into (docs/names.md), never a retired stage"
 const levelWord = "English's block-level, a statement's nesting, never a schema layer"
 const effectDiagnostic =
 	"the Effect language service's diagnostic names (promiseRaceInEffect, raceFirstWithSleepToTimeout)"
@@ -227,6 +229,18 @@ const provenance =
 
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
+	{ file: "docs/generated-module.md", phrase: "staging table", why: stagingTable },
+	{ file: "packages/run/src/program.ts", phrase: "staging table", why: stagingTable },
+	{ file: "packages/run/src/run.ts", phrase: "staging table", why: stagingTable },
+	{
+		file: "packages/run/test/fixtures/web.program.json",
+		phrase: "staging table",
+		why: stagingTable
+	},
+	{ file: "packages/run/src/layers.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/unit/run/protocol.fixtures.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/run/protocol.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/run/protocol.test.ts", phrase: "unit", why: unitWord },
 	{ file: ".fallowrc.json", phrase: "records", why: recordsWord },
 	{ file: ".fallowrc.json", phrase: "tree", why: gitTree },
 	{ file: "compiler/README.md", phrase: "tree", why: gitTree },

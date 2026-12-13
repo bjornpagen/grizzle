@@ -75,9 +75,9 @@ const textOf = (d: Decimal): string =>
 const canonical = (d: Decimal): string => {
 	const scale = d.fraction.length
 	const scaled = BigInt(`${d.integer}${d.fraction}`)
-	const unit = 10n ** BigInt(scale)
-	const integer = (scaled / unit).toString()
-	const fraction = Str.padStart(scale, "0")((scaled % unit).toString())
+	const factor = 10n ** BigInt(scale)
+	const integer = (scaled / factor).toString()
+	const fraction = Str.padStart(scale, "0")((scaled % factor).toString())
 	const body = scale === 0 ? integer : `${integer}.${fraction}`
 	return d.negative && scaled !== 0n ? `-${body}` : body
 }

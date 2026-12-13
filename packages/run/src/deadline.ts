@@ -1,11 +1,11 @@
 /**
- * A call's deadline: the one instant, on Effect's monotonic clock, by which every wait of a call ends: the lease,
+ * A call's deadline: the one moment, on Effect's monotonic clock, by which every wait of a call ends: the lease,
  * each answer, and a write's settling. Deadline.within mints it as its Effect starts, from the caller's bound; nothing
  * else makes one, and a call with none does not typecheck (`run` requires the service).
  */
 import { Clock, Context, Duration, Effect } from "effect"
 
-/** The instant a call must end by, in monotonic nanoseconds. */
+/** The moment a call must end by, in monotonic nanoseconds. */
 export class Deadline extends Context.Service<Deadline, { readonly at: bigint }>()(
 	"@bjornpagen/grizzle-run/deadline"
 ) {

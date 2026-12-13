@@ -82,7 +82,7 @@ const modeOf = (text: string): PlanAdviceMode => {
 const refusedBy = (setting: string, value: string): Unavailable =>
 	new Unavailable({
 		retry: "safe",
-		stage: "handshake",
+		phase: "handshake",
 		detail: `${setting} = ${value} is not what grizzle requires`
 	})
 
@@ -101,11 +101,11 @@ const cellAt = (cells: ReadonlyArray<Uint8Array>, i: number): Uint8Array => {
 }
 
 /**
- * The handshake's row judged: the facts, or the first setting that refuses the server. Columns, in order: mode,
+ * The handshake's row facts: the facts, or the first setting that refuses the server. Columns, in order: mode,
  * recorded, server_version_num, plan_cache_mode, jit, geqo, geqo_threshold, join_collapse_limit, from_collapse_limit,
  * stash.
  */
-export const judgeHandshake = (cells: ReadonlyArray<Uint8Array>): ServerFacts | Unavailable => {
+export const handshakeFacts = (cells: ReadonlyArray<Uint8Array>): ServerFacts | Unavailable => {
 	const version = wire.int4(cellAt(cells, 2))
 	const planCache = wire.text(cellAt(cells, 3))
 	const geqoThreshold = wire.int4(cellAt(cells, 6))

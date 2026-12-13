@@ -63,7 +63,7 @@ const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "author"> = 
 	tag: "Read",
 	name: "Item.list",
 	roles: ["author"],
-	step: { statement: statement("s-item-list"), encode: () => encoded([]) },
+	prepared: { statement: statement("s-item-list"), encode: () => encoded([]) },
 	cardinality: "Many",
 	decode: () => []
 }

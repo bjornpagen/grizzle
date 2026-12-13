@@ -98,14 +98,14 @@ export const errorJson = (error: DoorRefused | CallError): Json => {
 			return jsonObject([
 				["_tag", error._tag],
 				["retry", error.retry],
-				["stage", error.stage],
+				["stage", error.phase],
 				["detail", error.detail]
 			])
 		case "CommitUnknown":
 			return jsonObject([
 				["_tag", error._tag],
 				["retry", error.retry],
-				["stage", error.stage]
+				["stage", error.phase]
 			])
 		case "Refused":
 			return jsonObject([
@@ -113,12 +113,12 @@ export const errorJson = (error: DoorRefused | CallError): Json => {
 				["constraint", error.constraint],
 				[
 					"witness",
-					error.witness.tag === "Confirmed"
+					error.violating.tag === "Confirmed"
 						? jsonObject([
-								["tag", error.witness.tag],
-								["keys", jsonArray(error.witness.keys)]
+								["tag", error.violating.tag],
+								["keys", jsonArray(error.violating.keys)]
 							])
-						: jsonObject([["tag", error.witness.tag]])
+						: jsonObject([["tag", error.violating.tag]])
 				]
 			])
 	}
