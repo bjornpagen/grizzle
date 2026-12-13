@@ -3608,6 +3608,19 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 						`ALTER ${statement.object} ${printObjectName(statement.name)} RENAME TO ${quoteIdent(statement.to)}`
 					)
 			}
+		case "setSchema":
+			switch (statement.object) {
+				case "FUNCTION":
+					return out.line(
+						`ALTER FUNCTION ${printObjectName(statement.name)}(${statement.args.map(printType).join(", ")}) SET SCHEMA ${quoteIdent(statement.to)}`
+					)
+				case "TABLE":
+				case "TYPE":
+				case "DOMAIN":
+					return out.line(
+						`ALTER ${statement.object} ${printObjectName(statement.name)} SET SCHEMA ${quoteIdent(statement.to)}`
+					)
+			}
 		case "replaceConstant":
 			return writeConstant(out, statement.constant, "CREATE OR REPLACE FUNCTION")
 		case "renameColumn":
@@ -3880,6 +3893,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "createTable":
 		case "alterTable":
 		case "rename":
+		case "setSchema":
 		case "replaceConstant":
 		case "renameColumn":
 		case "renameConstraint":

@@ -114,7 +114,7 @@ export const secondDraft = (turn: Turn): Drafted => {
 	const first = installationOf(turn, false, 1n)
 	const one = drafted(
 		first,
-		emptySnapshot({ schemaName: first.owned.name, schema: first.names.schema })
+		emptySnapshot({ schemaName: first.owned.name, schema: first.names.root })
 	)
 	const two = drafted(
 		installationOf(

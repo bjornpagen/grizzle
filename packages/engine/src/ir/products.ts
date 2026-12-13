@@ -625,6 +625,7 @@ export const physicalKinds = [
 	"borrowFunction",
 	"clockNow",
 	"clockMoved",
+	"lockProtocol",
 	"head",
 	"sessions",
 	"headStamp",

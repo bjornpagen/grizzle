@@ -563,14 +563,15 @@ const borrowSql = (race: BorrowRace, call: BorrowCall, installedSchema: string):
 	return emitText(ast, supply.map(), costChosen).text
 }
 
-/** One statement reading every borrow's lock id (write/borrow/lock.ts lockId), in the race's calls' borrows' order. */
-const idsSql = (race: BorrowRace): string => {
+/** One statement reading every borrow's lock id (write/borrow/lock.ts lockId) in the installation whose internals schema
+ * is `schema`, in the race's calls' borrows' order. */
+const idsSql = (race: BorrowRace, schema: string): string => {
 	const supply = new NameSupply(ownStatement)
 	const targets = Arr.flatMap(race.calls, (call) =>
 		Arr.map(call.borrows, (b) =>
 			targetAs(
 				cast(
-					lockId(lockTerms(race)(lockKindOf(b.kind), "prefix"), b.kind, lockKeys(b)),
+					lockId(lockTerms(race)(lockKindOf(b.kind), "prefix"), schema, b.kind, lockKeys(b)),
 					types.text
 				),
 				supply.column({ kind: "internal", purpose: "lock id" })
@@ -706,7 +707,7 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 				problems,
 				features: [...features]
 			})
-			const [idRow] = yield* env.observer.queryValues(idsSql(race), [])
+			const [idRow] = yield* env.observer.queryValues(idsSql(race, installed.schema), [])
 			const ids = Arr.map(defined(idRow, "the ids' row"), (v) => BigInt(String(textOfValue(v))))
 			const wrongIds = idProblems(race, ids)
 			if (wrongIds.length > 0) {

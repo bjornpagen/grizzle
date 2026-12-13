@@ -2519,6 +2519,27 @@ export type RenameObject =
 	  }
 
 /**
+ * ALTER <object> <name> SET SCHEMA <to>: a schema object moved, its name and OID kept, so everything PostgreSQL tracks
+ * by OID over it (a view, a CHECK, a column's type, a default, a policy, a trigger, an index of a moved table) follows
+ * it; a function by its signature. Drafted only where a crossing reads an installation of a layout that placed the
+ * object elsewhere (deploy/diff/relocate.ts), the first statements of the folder that carries it.
+ */
+export type SetSchema =
+	| {
+			readonly kind: "setSchema"
+			readonly object: "TABLE" | "TYPE" | "DOMAIN"
+			readonly name: ObjectName
+			readonly to: string
+	  }
+	| {
+			readonly kind: "setSchema"
+			readonly object: "FUNCTION"
+			readonly name: ObjectName
+			readonly args: ReadonlyArray<TypeRef>
+			readonly to: string
+	  }
+
+/**
  * CREATE OR REPLACE FUNCTION of a constant under the name and signature it holds: its text written again, what it
  * computes the same, as a declared rename that keeps a row function leaves it naming a renamed type
  * (deploy/diff/declared.ts pairedConstants). PostgreSQL swaps the body under the OID every CHECK that calls it depends
@@ -3446,6 +3467,18 @@ export type CreateFunction =
 			readonly params: readonly []
 			readonly body: Expr
 	  }
+	| {
+			/** The lock protocol's digest (physical/ddl/lock-protocol.ts): a text literal no statement calls. */
+			readonly kind: "createFunction"
+			readonly language: "sql"
+			readonly name: ObjectName
+			readonly volatility: "IMMUTABLE"
+			readonly parallel: "SAFE"
+			readonly security: "INVOKER"
+			readonly returns: "text"
+			readonly params: readonly []
+			readonly body: Expr
+	  }
 
 /**
  * The settings a PL/pgSQL function's body runs under, beside its search_path: `closedPath`, that alone; `deltaText`,
@@ -3846,6 +3879,7 @@ export type Ddl =
 	| CreateTable
 	| AlterTable
 	| RenameObject
+	| SetSchema
 	| ReplaceConstant
 	| RenameColumn
 	| RenameConstraint

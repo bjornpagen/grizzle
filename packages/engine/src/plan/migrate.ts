@@ -34,6 +34,7 @@ export {
 	identifierOf,
 	identity,
 	installationRoleOf,
+	internalsSchema,
 	liveSlotOf,
 	maxRolePrefixBytes,
 	nameFaultText,

@@ -177,7 +177,8 @@ import {
 	sqlstates,
 	statementOrigin,
 	textArrayParam,
-	textParam
+	textParam,
+	internalsSchema
 } from "#compiler/plan/migrate.ts"
 import type {
 	FolderLaws,
@@ -524,7 +525,7 @@ export const checkTarget = (
 ): Result.Result<Checked, MigrateError<TargetReason>> =>
 	Result.flatMap(filledTarget(target, installation), (parsed) =>
 		Result.flatMap(statementsFor(parsed.schema), (statements) =>
-			toResult(proofStatements(parsed.schema)).pipe(
+			toResult(proofStatements(internalsSchema(parsed.schema))).pipe(
 				Result.mapError((error) => stopped(new LedgerUncompiled({ schema: parsed.schema, error }))),
 				Result.flatMap((proofs) =>
 					snapshotLogins(parsed.snapshot, installation.roles).pipe(
@@ -1534,7 +1535,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 		const step = folderStep(r.folder.files)
 		steps.push(step)
 		const run: RunRow = runStands ? { kind: "kept", step } : { kind: "unmade" }
-		runStands = runStands || createsTable(r.folder.files, plan.schema, ledgerRunTableName)
+		runStands = runStands || createsTable(r.folder.files, internalsSchema(plan.schema), ledgerRunTableName)
 		if (r.folder.files.length === 0) {
 			yield* recordAlone(
 				session,
@@ -1819,7 +1820,7 @@ const recordProofs = (
 	const { schema, snapshot, proofs } = target
 	if (
 		held.kind === "held" ||
-		!Arr.some(snapshot.manifest.objects, (o) => o.ident === proofsIdent(schema))
+		!Arr.some(snapshot.manifest.objects, (o) => o.ident === proofsIdent(internalsSchema(schema)))
 	) {
 		return Effect.void
 	}

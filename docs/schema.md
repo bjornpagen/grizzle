@@ -1414,7 +1414,13 @@ export const Assignments = g.schema(
   table's attribute numbers are; below it a key bit, set for every key's lock and a series', then the first 47 bits of
   the SHA-256 of the unit's name and the key's values, each written after its length, so no two lists of them spell one
   text, and each value as its type's equality reads it: 1.0 and 1.00 are one key, as -0 and 0 are. The class alone,
-  every bit below it 0, is the unit's own lock, the least id of its class. So adding a writer, a unit or a relation
+  every bit below it 0, is the unit's own id, the least id of its class. Advisory locks are the database's, and two
+  installations of one database number their classes alike, so the installation's root schema leads the digested text,
+  and two installations' key locks meet only where 47 bits of two digests do, a coarser lock and never a wrong one; and
+  a unit's own lock, which a bulk call takes exclusive over every key of the unit, is PostgreSQL's two-key advisory
+  lock of the oid of the root's ledger head and the unit's class, which no other installation's lock, and no key's, is,
+  since a database holds one relation of an oid. So a bulk call of one installation never holds up another's writers.
+  So adding a writer, a unit or a relation
   moves no lock id an installed function computes, and the migration that adds it rewrites only what it changes. Every
   schema installs one function that takes them, `__borrow`, which every role executes: handed a call's locks ordered
   by their units' ranks, each unit's place in the one order generate gives every unit and series, then by id, each with

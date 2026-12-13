@@ -1,15 +1,26 @@
 /**
  * A borrow's lock (docs/schema.md "Units"): one PostgreSQL advisory lock, transaction-scoped, of the int8 its
- * unit's name and its key's values name, `lockId`, the one spelling every lock grizzle takes reads: a call's borrow
- * statement (write/borrow/statement.ts), a judge's borrows at COMMIT, and a series' lock, a unit of no key.
+ * installation's root, its unit's name and its key's values name, `lockId`, the one spelling every lock grizzle takes
+ * reads: a call's borrow statement (write/borrow/statement.ts), a judge's borrows at COMMIT, and a series' lock, a unit
+ * of no key; or, a kind's own lock, of the two keys `kindLockKey` names.
  *
  * Its id is its kind's class field above a digest field (core/certificate.ts classPrefix): the class the installation's history gives the
  * kind (core/certificate.ts LockClasses), append-only, so the id of a lock is stable across every migration whatever
  * kinds are added, dropped or reordered, and below it the key bit, bit 47, then the first 47 bits of the SHA-256 of the
- * canonical text of the unit's name and its key's images. The kind's own lock is the class field alone (`kindOfId`),
- * every bit below it 0, so it is the least id of its class, which no key's id is. The class is a name, never an order: a call takes its locks ordered by their kinds'
- * ranks (core/certificate.ts LockOrder `ranked`), then their ids (write/borrow/statement.ts). The text is each part in
- * turn, its length in characters, a colon and the part, so no two lists of parts spell one text.
+ * canonical text of the installation's root schema, the unit's name and its key's images. The kind's own id is the class
+ * field alone (`kindOfId`), every bit below it 0, so it is the least id of its class, which no key's id is. The class is
+ * a name, never an order: a call takes its locks ordered by their kinds' ranks (core/certificate.ts LockOrder `ranked`),
+ * then their ids (write/borrow/statement.ts). The text is each part in turn, its length in characters, a colon and the
+ * part, so no two lists of parts spell one text.
+ *
+ * Advisory locks are the database's, and a database may hold several installations, each numbering its classes from 0,
+ * so neither lock is named by its id alone where another installation's could meet it. A key's lock is the id's, the
+ * one-key form, whose digest reads the root: two installations' key locks meet only where 47 bits of two digests do,
+ * the coarser lock any two keys of one kind may share, never a wrong one. A kind's own lock, which a bulk call takes
+ * exclusive over every key of its kind, is the two-key form keyed by the oid of the root's ledger head and the kind's
+ * class (`kindLockKey`): PostgreSQL holds one relation of an oid in a database, so no two installations' kind locks are
+ * one, and no key's, of the one-key form, nor a count hold's, keyed by pg_class's own oid (write/borrow/counts.ts), is
+ * any of them.
  *
  * A key value's image (`lockKey`) is a text under equality's own reading of it that reads no session setting, so two
  * equal values give one id in every session, a served one or one a direct writer configured as it likes (a judge's
@@ -26,6 +37,7 @@
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { classBits, keyDigestBits, lockDigestBits } from "#compiler/core/certificate.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { variantAttributes, variantTagAttribute } from "#compiler/ir/physical.ts"
 import { baseOf, type PlainType, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -161,21 +173,39 @@ export const classOfId = (id: Expr): Expr =>
 	)
 
 /**
- * The lock of the kind of the lock id `id`, its class field alone, every bit below it 0: `id & -(2^48)`, which keeps
- * the class field whatever its sign. A call that borrows a kind's keys past its budget takes this lock exclusive in
+ * The own id of the kind of the lock id `id`, its class field alone, every bit below it 0: `id & -(2^48)`, which keeps
+ * the class field whatever its sign, and which names the kind's own lock (`kindLockKey`). A call that borrows a kind's keys past its budget takes this lock exclusive in
  * their place, and one that borrows them within it takes this lock shared before them (write/borrow/statement.ts).
  */
 export const kindOfId = (id: Expr): Expr =>
 	binary("&", id, lit.int(-(2n ** BigInt(lockDigestBits)), types.bigint))
 
 /**
- * The lock id of unit `unit` at the key `keys`, its fields' values in the unit's key order, under the class field
- * `prefix`, its kind's key prefix (core/certificate.ts keyPrefix: the class field with the key bit, 2^47, set), which its
+ * The two keys of the lock of the kind of the lock id `id`, an id of its kind's own (`kindOfId`), in the installation
+ * whose root is `root`: the oid of the root's ledger head, which every Db's snapshot guard reads, so it stands wherever a
+ * call borrows, as an integer, and the kind's class (`classOfId`), the two-key form's (see the module's header).
+ */
+export const kindLockKey = (id: Expr, root: string): readonly [Expr, Expr] => [
+	cast(
+		{ kind: "regclass", relation: { schema: root, name: identifierOf(identity.ledgerHead()) } },
+		types.integer
+	),
+	cast(classOfId(id), types.integer)
+]
+
+/**
+ * The lock id of unit `unit` at the key `keys`, its fields' values in the unit's key order, in the installation whose
+ * root is `root`, under the class field `prefix`, its kind's key prefix (core/certificate.ts keyPrefix: the class field with the key bit, 2^47, set), which its
  * statement binds or writes: `prefix | (('x' || encode(substring(sha256(convert_to(<text>, 'UTF8')) from 1 for 8),
  * 'hex'))::bit(64)::int8 & 140737488355327)`, the digest's low 47 bits under it (see the module's header). A series' lock is its relation's name with no key.
  */
-export const lockId = (prefix: Expr, unit: string, keys: ReadonlyArray<LockKey>): Expr => {
-	const named = `${unit.length}:${unit}`
+export const lockId = (
+	prefix: Expr,
+	root: string,
+	unit: string,
+	keys: ReadonlyArray<LockKey>
+): Expr => {
+	const named = `${root.length}:${root}${unit.length}:${unit}`
 	const canonical = keys.reduce<Expr>(
 		(acc, key) => binary("||", acc, lengthPrefixed(key.image)),
 		lit.text(named, types.text)

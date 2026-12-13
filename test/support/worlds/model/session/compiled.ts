@@ -608,6 +608,7 @@ const statementRowSteps = (
 		case "lockTable":
 		case "packConstant":
 		case "rename":
+		case "setSchema":
 		case "renameColumn":
 		case "renameConstraint":
 		case "replaceConstant":

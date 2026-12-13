@@ -1295,6 +1295,26 @@ const learn = (
 				renamedDomain(catalogOf, s.name, { schema: s.name.schema, name: s.to })
 			}
 			return []
+		case "setSchema": {
+			const to = { schema: s.to, name: s.name.name }
+			switch (s.object) {
+				case "TABLE":
+					renamedRelation(catalogOf, s.name, to)
+					return []
+				case "FUNCTION": {
+					const body = catalogOf.bodies.get(named(s.name))
+					if (body !== undefined) {
+						catalogOf.bodies.delete(named(s.name))
+						catalogOf.bodies.set(named(to), body)
+					}
+					return []
+				}
+				case "TYPE":
+				case "DOMAIN":
+					renamedDomain(catalogOf, s.name, to)
+					return []
+			}
+		}
 		case "renameConstraint": {
 			const owned = catalogOf.constraints.get(named(s.table))
 			const kind = owned?.get(s.from)
@@ -2628,6 +2648,40 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 					return
 				}
 			}
+		case "setSchema": {
+			const to = { schema: s.to, name: s.name.name }
+			switch (s.object) {
+				case "TABLE":
+					locks.add([relation(s.name), namespace(s.to)])
+					locks.renameRelation(s.name, to)
+					return
+				case "TYPE":
+				case "DOMAIN":
+					locks.add([typeOf(s.name), namespace(s.to)])
+					locks.rename(typeOf(s.name), typeOf(to))
+					locks.rename(target("arrayType", named(s.name)), target("arrayType", named(to)))
+					for (const c of locks.domainConstraints(s.name)) {
+						locks.rename(
+							target("domainConstraint", named(s.name), c),
+							target("domainConstraint", named(to), c)
+						)
+					}
+					return
+				case "FUNCTION": {
+					locks.add([
+						functionOf(s.name),
+						namespace(s.name.schema),
+						namespace(s.to),
+						...toastedCatalog("pg_proc")
+					])
+					locks.rename(functionOf(s.name), functionOf(to))
+					for (const t of s.args) {
+						locks.type(t)
+					}
+					return
+				}
+			}
+		}
 		case "renameColumn":
 			locks.add([relation(s.table)])
 			locks.rename(

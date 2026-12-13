@@ -26,7 +26,8 @@ import {
 	metaTarget,
 	rowText,
 	SchemaFingerprint,
-	textParam
+	textParam,
+	internalsSchema
 } from "#compiler/plan/migrate.ts"
 import type {
 	BoundSql,
@@ -85,7 +86,7 @@ export const tableExists: CatalogQuery<boolean> = {
 export const statementsFor = (
 	schema: string
 ): Result.Result<LedgerStatements, MigrateError<LedgerUncompiled>> =>
-	Result.mapError(toResult(ledgerStatements(schema)), (error) =>
+	Result.mapError(toResult(ledgerStatements(internalsSchema(schema))), (error) =>
 		stopped(new LedgerUncompiled({ schema, error }))
 	)
 
@@ -134,7 +135,7 @@ const ledgerOfRows = (
 
 /** The catalog read of whether a schema's ledger exists, its folders' table (see the header). */
 export const ledgerExistsRead = (schema: string): BatchStatement =>
-	oneShotStatement(tableExists.sql, [textParam(schema), textParam(ledgerTableName)])
+	oneShotStatement(tableExists.sql, [textParam(internalsSchema(schema)), textParam(ledgerTableName)])
 
 /** The reads of a schema's ledger rows, its folders' then its files', sent only where its catalog read found the ledger
  * (see the header). */
@@ -249,7 +250,10 @@ export const runRecord = (statements: LedgerStatements, step: FolderStep): Batch
 /** The catalog read of whether a schema's ledger's run exists (ledger/ledger.ts runTable): not before the migration
  * that creates it, in an installation an earlier grizzle made. */
 export const runExistsRead = (schema: string): BatchStatement =>
-	oneShotStatement(tableExists.sql, [textParam(schema), textParam(ledgerRunTableName)])
+	oneShotStatement(tableExists.sql, [
+		textParam(internalsSchema(schema)),
+		textParam(ledgerRunTableName)
+	])
 
 /** Whether a schema's ledger's run exists, from its catalog read's answer (runExistsRead). */
 export const runPresence = (

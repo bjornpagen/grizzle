@@ -66,6 +66,7 @@ import {
 	snapshotRoot
 } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
+import { relocated } from "#compiler/deploy/diff/relocate.ts"
 import type { ConstraintEntry } from "#compiler/ir/products.ts"
 import { displaysOf } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
@@ -206,17 +207,21 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		const checks = lawChecks(installation)
 		const state = unwrap(targetState({ installation, checks }))
 		const root = snapshotRoot(input.previous)
-		if (root.schema !== installation.names.schema) {
+		const installedRoot = installation.names.root
+		if (root.schema !== installedRoot) {
 			throw new Refusal(
 				malformedArtifact(
 					"snapshot",
 					["schema"],
-					`a previous snapshot of the installed schema ${installation.names.schema}; it is of ${root.schema}`
+					`a previous snapshot of the installed schema ${installedRoot}; it is of ${root.schema}`
 				)
 			)
 		}
-		/** What the database holds as the draft starts, read once (snapshot/read.ts installedState). */
-		const previous = installedState(input.previous)
+		/** What the database holds as the draft starts, read once (snapshot/read.ts installedState), as it stands once
+		 * the objects it holds where the target places them in another schema moved there (diff/relocate.ts). */
+		const original = installedState(input.previous)
+		const relocation = relocated(original, state, installation.names.schema)
+		const { previous } = relocation
 		const rosters = rosterFates(previous, input.declared, [
 			...installation.names.codes.rosters.keys()
 		])
@@ -265,7 +270,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 				target: state,
 				installation,
 				checks,
-				renames: applied.statements,
+				renames: [...relocation.statements, ...applied.statements],
 				asides,
 				temporaries,
 				abandoned: input.abandoned,
@@ -306,7 +311,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 						)
 					: [],
 			rendering: {
-				previous,
+				previous: original,
 				schema: installation.names.schema,
 				objects: state.manifest.objects,
 				declared: input.declared

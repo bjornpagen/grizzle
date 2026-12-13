@@ -16,9 +16,11 @@
  * (statement.ts borrowCall), takes, in that order:
  *
  * - every key of a kind that never escalates, none of `bulk`, each in its mode;
- * - of a kind that escalates, its own lock (write/borrow/lock.ts kindOfId) shared, then each key in its mode, where the
- *   kind's ids are at most K; else its own lock exclusive alone, which covers every key of it in either mode, so no
- *   key of it is taken and none is hashed again.
+ * - of a kind that escalates, its own lock (write/borrow/lock.ts kindOfId, kindLockKey) shared, then each key in its
+ *   mode, where the kind's ids are at most K; else its own lock exclusive alone, which covers every key of it in either
+ *   mode, so no key of it is taken and none is hashed again. A kind's own lock is the two-key form keyed by the oid of
+ *   the root's ledger head and the kind's class, which no other installation of the database takes, however it numbers
+ *   its classes, so a bulk call of one installation never waits on, or holds up, another's.
  *
  * K is the transaction's budget split over the escalating kinds the call borrows: max_locks_per_transaction, less the
  * reserve it is handed (`reserveParam`), the entries of the server's table its transaction may hold beside its
@@ -97,7 +99,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
-import { kindOfId } from "#compiler/write/borrow/lock.ts"
+import { kindLockKey, kindOfId } from "#compiler/write/borrow/lock.ts"
 
 export const borrowFunctionName: string = identifierOf(identity.borrow())
 
@@ -422,12 +424,21 @@ const sharedTaken: Select = (() => {
 	}
 })()
 
+/** The lock of `key` in the walk's mode: pg_advisory_xact_lock where it is exclusive, else its shared form. */
+const inMode = (key: ReadonlyArray<Expr>): Expr => ({
+	kind: "case",
+	whens: [{ when: v(variables.exclusive), result: call("pg_advisory_xact_lock", key) }],
+	else: call("pg_advisory_xact_lock_shared", key)
+})
+
 /**
- * PERFORM CASE WHEN taken_exclusive THEN pg_advisory_xact_lock(taken_id) ELSE pg_advisory_xact_lock_shared(taken_id)
- * END: the lock in its mode, one query whatever the mode, so every call of the function runs each query of its body,
- * the one statement a call's planned bound counts of it (program/planned.ts).
+ * PERFORM CASE WHEN taken_id = taken_id & -281474976710656 THEN <the kind's lock> ELSE <the key's lock> END: a kind's own
+ * id (write/borrow/lock.ts kindOfId) takes its kind's lock, the two-key form keyed by the root's ledger head and the
+ * kind's class (write/borrow/lock.ts kindLockKey), so no other installation of the database takes it, and a key's id
+ * its own lock, the one-key form; each in its mode, one query whatever the lock and the mode, so every call of the
+ * function runs each query of its body, the one statement a call's planned bound counts of it (program/planned.ts).
  */
-const lockTaken: PlStatement = {
+const lockTaken = (root: string): PlStatement => ({
 	kind: "perform",
 	query: core(
 		[
@@ -435,17 +446,17 @@ const lockTaken: PlStatement = {
 				kind: "case",
 				whens: [
 					{
-						when: v(variables.exclusive),
-						result: call("pg_advisory_xact_lock", [v(variables.id)])
+						when: eq(v(variables.id), kindOfId(v(variables.id))),
+						result: inMode(kindLockKey(v(variables.id), root))
 					}
 				],
-				else: call("pg_advisory_xact_lock_shared", [v(variables.id)])
+				else: inMode([v(variables.id)])
 			})
 		],
 		[],
 		[]
 	)
-}
+})
 
 /** `name := name || value`: an array variable with one more element, which PL/pgSQL appends in place. */
 const appended = (name: string, value: Expr): PlStatement => ({
@@ -494,7 +505,7 @@ export const escalatingBorrowFunctionDdl = (schema: string): readonly [CreateFun
 					variables: [variables.id, variables.exclusive, variables.place],
 					query: takenQuery(),
 					body: [
-						lockTaken,
+						lockTaken(schema),
 						appended(variables.ids, v(variables.id)),
 						appended(variables.modes, v(variables.exclusive))
 					]

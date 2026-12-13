@@ -3979,6 +3979,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "fillStored":
 		case "createSchema":
 		case "rename":
+		case "setSchema":
 		case "replaceConstant":
 		case "renameColumn":
 		case "renameConstraint":
