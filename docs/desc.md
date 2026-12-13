@@ -114,7 +114,7 @@ relations (a role names each by name).
 | `Column` | `name`, `type: Type` |
 | `Check` | `{kind:"none"}` \| `{kind:"check", predicate: Expr}` (leaves: `value`, and in a variant arm `field`) |
 | `Domain` | `name`, `base: Type`, `check: Check` |
-| `Roster` | `name`, `order: "declared" \| "unordered"`, `handles: string[]+` (**seq** when declared: the comparison order; **set** when unordered) |
+| `Roster` | `name`, `handles: {kind:"declared", handles: string[]+ seq}` (their comparison order) \| `{kind:"unordered", handles: string[]+ set}` |
 | `Variant` | `name`, `arms: VariantArm[]+` **seq** (the order of its tags) |
 | `VariantArm` | `handle`, `fields: Column[]` **set**, `check: Check` |
 
@@ -170,7 +170,7 @@ negative one, no leading zero) \| `{kind:"decimal", decimal}` (`-`? digits `.` d
 | `compare` | `op: "eq" \| "ne" \| "lt" \| "le" \| "gt" \| "ge"`, `left`, `right` | anywhere |
 | `and`, `or` | `args: Expr[]+` **set** | anywhere |
 | `not` | `arg` | anywhere |
-| `cond` | `pred`, `then`, `else` | anywhere |
+| `cond` | `pred`, `whenTrue`, `whenFalse` | anywhere |
 | `between` | `arg`, `low`, `high` | anywhere |
 | `in` | `arg`, `values: Value[]+` **set** | anywhere |
 | `cast` | `to: Type`, `arg` | anywhere |

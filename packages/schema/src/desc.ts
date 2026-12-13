@@ -6,7 +6,7 @@
  * no span, path or module, so one schema written in TypeScript and in Idris is one text and one digest; where each
  * node was built rides beside it (CompileInput's SpanTable).
  *
- * Arrays are of two kinds, which docs/desc.md "Sets and sequences" lists member by member: sets, which the canonical
+ * Arrays are of two kinds, which docs/desc.md "2. The nodes" marks member by member: sets, which the canonical
  * form sorts by each element's canonical text and holds without duplicates, and sequences, whose order is
  * meaning (a key's fields, a rule's matches, a call's arguments). A NonEmpty array holds at least one element.
  */
@@ -106,9 +106,6 @@ export interface Schema {
 	readonly flows: ReadonlyArray<Flow>
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Types
-
 /** The types a field, a parameter or a literal has. Named types (domain, variant, roster, set) refer by name. */
 export type Type =
 	| { readonly kind: ScalarKind }
@@ -173,12 +170,15 @@ export interface Domain {
 	readonly check: Check
 }
 
-/** A closed set of handles: in declared order (their comparison order), or unordered (a set, sorted). */
+/** A closed set of handles: in declared order (their comparison order, a sequence), or unordered (a set). */
 export interface Roster {
 	readonly name: string
-	readonly order: "declared" | "unordered"
-	readonly handles: NonEmpty<string>
+	readonly handles: RosterHandles
 }
+
+export type RosterHandles =
+	| { readonly kind: "declared"; readonly handles: NonEmpty<string> }
+	| { readonly kind: "unordered"; readonly handles: NonEmpty<string> }
 
 /** A typed sum: its arms, each tagged by a handle (the variant's own roster, in arm order), with its fields. */
 export interface Variant {
@@ -191,9 +191,6 @@ export interface VariantArm {
 	readonly fields: ReadonlyArray<Column>
 	readonly check: Check
 }
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Relations
 
 /**
  * A relation, base or derived alike: one concept, with its heading and its key. Its definition is Written (rows its
@@ -240,9 +237,6 @@ export type Writing =
 export type PositionOrder =
 	| { readonly kind: "unordered" }
 	| { readonly kind: "by"; readonly field: string }
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Constraints and lock groups
 
 /** One side of a key or containment: a relation's terms, over its rows that meet every `where` conjunct. */
 export interface Side {
@@ -318,9 +312,6 @@ export interface Fn {
 	readonly volatility: "immutable" | "stable" | "volatile"
 	readonly body: string
 }
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Expressions
 
 /** A value as written: typed by its context (text, integer, decimal, boolean), or by its stated type and text. */
 export type Value =
@@ -433,7 +424,12 @@ export type Expr =
 	| { readonly kind: "and"; readonly args: NonEmpty<Expr> }
 	| { readonly kind: "or"; readonly args: NonEmpty<Expr> }
 	| { readonly kind: "not"; readonly arg: Expr }
-	| { readonly kind: "cond"; readonly pred: Expr; readonly then: Expr; readonly else: Expr }
+	| {
+			readonly kind: "cond"
+			readonly pred: Expr
+			readonly whenTrue: Expr
+			readonly whenFalse: Expr
+	  }
 	| { readonly kind: "between"; readonly arg: Expr; readonly low: Expr; readonly high: Expr }
 	| { readonly kind: "in"; readonly arg: Expr; readonly values: NonEmpty<Value> }
 	| { readonly kind: "cast"; readonly to: Type; readonly arg: Expr }
@@ -478,9 +474,6 @@ export interface CaseArm {
 	readonly handle: string
 	readonly value: Expr
 }
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Queries
 
 export type ParamType =
 	| { readonly kind: "scalar"; readonly type: Type }
@@ -582,9 +575,6 @@ export interface Query {
 	readonly body: Stage
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Writes
-
 /** A member's rows: a rows parameter of the write, or a query's rows. */
 export type Rows =
 	| { readonly kind: "param"; readonly name: string }
@@ -620,9 +610,6 @@ export interface Write {
 	readonly members: NonEmpty<Member>
 	readonly reads: ReadonlyArray<ReadBack>
 }
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Access
 
 /** Where a claims record's facts come from: a verified Clerk token (its top level, or one claim's object), or the server's attestation. */
 export type ClaimsSource =
@@ -681,9 +668,6 @@ export interface Login {
 	readonly slaMillis: number
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Endpoints
-
 export type Endpoint =
 	| {
 			readonly kind: "mcp"
@@ -739,9 +723,6 @@ export interface Route {
 	readonly path: string
 	readonly program: string
 }
-
-// ---------------------------------------------------------------------------------------------------------------------
-// den flows
 
 /** A step's or scope's payload: a heading, or a variant by name. */
 export type Payload =
