@@ -35,7 +35,7 @@
  *
  * @module
  */
-import { Array as Arr, Brand, Clock, Data, Effect, Option, Predicate, Ref, Result, type Scope } from "effect"
+import { Array as Arr, Brand, Clock, Data, Effect, Option, Ref, Result, type Scope } from "effect"
 import { installedEntry, type WriteEntry } from "#adapter/apply/entry.ts"
 import { readBacks } from "#adapter/apply/readback.ts"
 import {
@@ -86,9 +86,9 @@ import {
 	paceOf,
 	unmeasured
 } from "#adapter/load/size.ts"
+import { loginConnection, parseServedConfig } from "#adapter/pool/served.ts"
 import { readParams } from "#adapter/reader/params.ts"
 import { paramCodecs } from "#adapter/reader/relations.ts"
-import { loginConnection, parseServedConfig } from "#adapter/pool/served.ts"
 import { installedRoleOf, loadServed } from "#adapter/served/load.ts"
 import type { DbConfigShape } from "#adapter/types/layer.ts"
 import {
@@ -112,8 +112,8 @@ import {
 } from "#adapter/wire/session.ts"
 import { servedWitness } from "#adapter/witness/index.ts"
 import { type KeyLaws, noLevelAbove } from "#adapter/witness/keylaw.ts"
-import type { AnyLogin, OutputRows } from "#compiler/plan/common.ts"
 import type { StageTexts } from "#compiler/plan/change.ts"
+import type { AnyLogin, OutputRows } from "#compiler/plan/common.ts"
 import {
 	type BoundDocument,
 	type CutKey,
@@ -134,7 +134,8 @@ import {
 	memberFactsOf,
 	derivedMapMaxBytes,
 	type RoleSpace,
-	textParam
+	textParam,
+	trustedJson
 } from "#compiler/plan/runtime.ts"
 
 /**
@@ -393,7 +394,9 @@ const refusedStatement = (
 			: step === "apply"
 				? fenceReason("guard", error)
 				: Option.none()
-	return Option.isSome(stale) ? new LoadStale({ answered, error }) : new LoadFailed({ answered, step, error })
+	return Option.isSome(stale)
+		? new LoadStale({ answered, error })
+		: new LoadFailed({ answered, step, error })
 }
 
 /** Each query's rows of a flight `steps` names, the first not answered with a result the flight's failure. */
@@ -415,7 +418,9 @@ const flightRows = (
 			case "failed":
 			case "unreadable":
 			case "encoding":
-				return Effect.fail(new LoadLost({ answered: outcome, committing: Arr.contains(steps, "commit") }))
+				return Effect.fail(
+					new LoadLost({ answered: outcome, committing: Arr.contains(steps, "commit") })
+				)
 		}
 	}
 	return Effect.succeed(rows)
@@ -461,15 +466,18 @@ const ordinalOf = (cell: string, what: string): DocOrdinal => {
 		: defect(`a load's apply answered ${what} ${cell}, no document`)
 }
 
-/** The bytes a recut's one refusal states (`__refusals`, [{document, bytes}]). */
-const recutBytes = (cell: string): number => {
-	const parsed: unknown = JSON.parse(cell)
-	const first: unknown = Array.isArray(parsed) ? parsed[0] : undefined
-	const bytes: unknown = Predicate.hasProperty(first, "bytes") ? first.bytes : undefined
-	return typeof bytes === "number" && Number.isSafeInteger(bytes)
-		? bytes
-		: defect(`a load's recut answered ${cell}, no measure of bytes`)
-}
+/** A recut's refusals as its call answers them (`__refusals`): the one document it cut at, with its share's bytes, in
+ * a JSON array grizzle's own function prints (load-apply.ts measured), so read as trusted JSON. */
+type RecutRefusals = Arr.NonEmptyReadonlyArray<{
+	readonly document: number
+	readonly bytes: number
+}>
+
+/** The bytes a recut's one refusal states, read once at the wire. */
+const recutBytes = (cell: string): number => trustedJson<RecutRefusals>(cell)[0].bytes
+
+/** The ends an apply's call answers (`__load_end`'s values, physical/ddl/load-apply.ts loadEnds). */
+const loadEnds = ["input", "cut", "refused", "recut"] as const
 
 /** The one row of an apply's call ("__end", "__at", "__refusals"), its end decoded once at the wire. */
 const calledOf = (rows: OutputRows): Called => {
@@ -479,7 +487,11 @@ const calledOf = (rows: OutputRows): Called => {
 	}
 	const [end, at, refusals] = row
 	const ordinal = ordinalOf(defined(at, "the apply's __at"), "__at")
-	switch (end) {
+	const decoded = Arr.findFirst(loadEnds, (known) => known === end)
+	if (Option.isNone(decoded)) {
+		return defect(`a load's apply answered the end ${String(end)}, none of __load_end's`)
+	}
+	switch (decoded.value) {
 		case "input":
 			return { kind: "input" }
 		case "cut":
@@ -487,9 +499,11 @@ const calledOf = (rows: OutputRows): Called => {
 		case "refused":
 			return { kind: "refused", at: ordinal }
 		case "recut":
-			return { kind: "recut", at: ordinal, bytes: recutBytes(defined(refusals, "the apply's __refusals")) }
-		default:
-			return defect(`a load's apply answered the end ${String(end)}, none of __load_end's`)
+			return {
+				kind: "recut",
+				at: ordinal,
+				bytes: recutBytes(defined(refusals, "the apply's __refusals"))
+			}
 	}
 }
 
@@ -547,7 +561,9 @@ const applyBatch = (
 		const { load, form } = loaded
 		const stages = new Map(Arr.map(form.stages, (s) => [s.stage, stageTexts(form, s)] as const))
 		const steps = yield* toResult(
-			copyStages(loaded.write, batch, (name) => defined(stages.get(name), `the load texts of stage ${name}`))
+			copyStages(loaded.write, batch, (name) =>
+				defined(stages.get(name), `the load texts of stage ${name}`)
+			)
 		).pipe(Effect.fromResult, Effect.mapError(stageBound))
 		const first = batch[0].document
 		/** What the load answered before the apply, which a failure of it reports. */
@@ -555,7 +571,9 @@ const applyBatch = (
 		const ordinals = new Set(Arr.map(batch, (d) => d.document))
 		/** A document an answer names, held to the batch: an answer naming another is a defect of the apply. */
 		const within = (at: DocOrdinal, what: string): DocOrdinal =>
-			ordinals.has(at) ? at : defect(`a load's ${what} answered the document ${at}, no document of its apply`)
+			ordinals.has(at)
+				? at
+				: defect(`a load's ${what} answered the document ${at}, no document of its apply`)
 		const frame = loadFrame(replay, held)
 		const queries: ReadonlyArray<readonly [FlightStep, WireQuery]> = [
 			["entry", beginQuery],
@@ -589,7 +607,11 @@ const applyBatch = (
 		const nanos = done - started
 		switch (called.kind) {
 			case "input":
-				return { end: { kind: "applied" }, nanos, phases: { apply: nanos, replay: 0n } } satisfies Measured
+				return {
+					end: { kind: "applied" },
+					nanos,
+					phases: { apply: nanos, replay: 0n }
+				} satisfies Measured
 			case "cut":
 				return {
 					end: { kind: "ended", applied: within(called.at, "cut") },
@@ -605,18 +627,30 @@ const applyBatch = (
 								document: at,
 								refusal: new ExecutionFailure({
 									reason: new InputTooLarge({
-										bound: { kind: "derived", document: at, bytes: called.bytes, limit: derivedMapMaxBytes }
+										bound: {
+											kind: "derived",
+											document: at,
+											bytes: called.bytes,
+											limit: derivedMapMaxBytes
+										}
 									})
 								})
 							},
 							nanos,
 							phases: { apply: nanos, replay: 0n }
 						} satisfies Measured)
-					: ({ end: { kind: "recut", at }, nanos, phases: { apply: nanos, replay: 0n } } satisfies Measured)
+					: ({
+							end: { kind: "recut", at },
+							nanos,
+							phases: { apply: nanos, replay: 0n }
+						} satisfies Measured)
 			}
 			case "refused": {
 				const at = within(called.at, "refusal")
-				const refusal = yield* calledRefusal(replay, held, loading, at, outcomeTo(at), { began, ended })
+				const refusal = yield* calledRefusal(replay, held, loading, at, outcomeTo(at), {
+					began,
+					ended
+				})
 				const replayed = yield* Clock.currentTimeNanos
 				return {
 					end: { kind: "refused", document: at, refusal },
@@ -675,7 +709,9 @@ const calledRefusal = (
 		const read = readParams(load.member, form.write.params, input.params)
 		const members = toResult(memberFactsOf(input.facts, form.members))
 		if (Result.isFailure(read) || Result.isFailure(members)) {
-			return defect(`a load's document ${document}, which its binding admitted, refused as a call's input`)
+			return defect(
+				`a load's document ${document}, which its binding admitted, refused as a call's input`
+			)
 		}
 		const inputs = yield* encodedInputs(entry, {
 			params: read.success,
@@ -714,7 +750,8 @@ const calledRefusal = (
 		]
 		transaction.began()
 		const answered = yield* flight(loading.session, queries)
-		const answerAt = (index: number): Answer => defined(answered.answers[index], "an answer of each query")
+		const answerAt = (index: number): Answer =>
+			defined(answered.answers[index], "an answer of each query")
 		const lost = (): LoadLost => new LoadLost({ answered: applied, committing: false })
 		/** The entry's statements' positions, BEGIN's, the fence's and the entry's, which run as the login before the call's. */
 		const entryAt = [0, 1, 2] as const
@@ -728,23 +765,10 @@ const calledRefusal = (
 			}
 		}
 		const context = witnessContext(entry, () => inputs.again().stated)
-		const answers = Arr.map(Arr.range(0, statements.length + ending.length - 1), (at) => answerAt(entryAt.length + at))
+		const answers = Array.from({ length: statements.length + ending.length }, (_, at) =>
+			answerAt(entryAt.length + at)
+		)
 		const refusedAt = Arr.findFirstIndex(answers, (answer) => answer._tag !== "result")
-		const refusal =
-			refusedAt._tag === "None"
-				? undefined
-				: yield* Effect.gen(function* () {
-						const at = refusedAt.value
-						const answer = defined(answers[at], "the call's refused answer")
-						if (answer._tag !== "refused") {
-							return yield* lost()
-						}
-						const classified =
-							at < statements.length
-								? refusalOf(answer.error, statementOrigin(inputs.written.sent, at), context)
-								: refusalOf(answer.error, { kind: "commit" }, context)
-						return yield* Effect.flip(classifiedFailure(classified))
-					})
 		/** The call's ROLLBACK, whatever it met: its transaction, and everything it wrote, gone. */
 		const rolledBack = answerAt(queries.length - 1)
 		if (rolledBack._tag === "refused") {
@@ -754,7 +778,18 @@ const calledRefusal = (
 			return yield* lost()
 		}
 		transaction.ended()
-		return refusal ?? (yield* new LoadDefect({ document }))
+		if (refusedAt._tag === "None") {
+			return yield* new LoadDefect({ document })
+		}
+		const refused = defined(answers[refusedAt.value], "the call's refused answer")
+		if (refused._tag !== "refused") {
+			return yield* lost()
+		}
+		const classified =
+			refusedAt.value < statements.length
+				? refusalOf(refused.error, statementOrigin(inputs.written.sent, refusedAt.value), context)
+				: refusalOf(refused.error, { kind: "commit" }, context)
+		return yield* Effect.flip(classifiedFailure(classified))
 	})
 
 /** How an apply ended as its report states it (LoadApplyEnd), `reach` how far its run reached where it stored all. */
@@ -800,7 +835,9 @@ export const openLoad = <L extends AnyLogin>(
 > =>
 	Effect.gen(function* () {
 		const parsed = yield* Effect.fromResult(parseServedConfig(config))
-		const login = yield* Effect.fromResult(loadServed(parsed.login.file, parsed.login.name, parsed.roles))
+		const login = yield* Effect.fromResult(
+			loadServed(parsed.login.file, parsed.login.name, parsed.roles)
+		)
 		const session = yield* connectLoginSession({
 			...loginConnection(parsed, login.role),
 			startup: { kind: "login", options: login.startup },

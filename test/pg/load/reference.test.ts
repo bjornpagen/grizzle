@@ -288,9 +288,9 @@ export const aRefusedDocumentNamesTheLawItsOwnCallRaises = property.exhaust(fini
 		{
 			file: "packages/grizzle/src/adapter/load/run.ts",
 			original:
-				'\t\tconst refusedAt = Arr.findFirstIndex(answers, (answer) => answer._tag !== "result")\n',
+				'const refusedAt = Arr.findFirstIndex(answers, (answer) => answer._tag !== "result")',
 			replacement:
-				'\t\tconst refusedAt = Arr.findLastIndex(answers, (answer) => answer._tag !== "result")\n',
+				'const refusedAt = Arr.findLastIndex(answers, (answer) => answer._tag !== "result")',
 			why: "A replay read past its first refused statement names no refusal its call raises: the server answers nothing after it, so the load is lost, where the served call's first refusal is the document's."
 		}
 	]

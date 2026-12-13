@@ -33,6 +33,7 @@ import {
 	type LoadVerdict
 } from "#adapter/load/run.ts"
 import { Db } from "#adapter/public/db.ts"
+import { roleNameOf } from "#adapter/served/served.ts"
 import { openLoad as openDeployedLoad } from "#cli/load.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
@@ -53,12 +54,13 @@ import { namesOf } from "#test/support/kernel/naming.ts"
 import { loadPlans, routinesOf } from "#test/support/load/explain.ts"
 import { loginLoad } from "#test/support/load/open.ts"
 import { probesOf } from "#test/support/load/probes.ts"
-import type { PgConnection, SqlError } from "#test/support/pg.ts"
+import { clusterConnection, type PgConnection, type SqlError } from "#test/support/pg.ts"
 import {
 	cliOver,
 	configName,
 	connectionOf,
 	ownerOn,
+	servedAt,
 	workspace
 } from "#test/support/pg/cli/support.ts"
 import {
@@ -75,6 +77,7 @@ import { servedLoadsOf } from "#test/support/served-load.ts"
 import { openSession } from "#test/support/substrate/session.ts"
 import { baseSubstrate, ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
+import { servedConfigOf } from "#test/support/worlds.ts"
 
 /** An edition of `book`, `n`th, of `text`, of `kind`, of two pages and no stated text or source. */
 const edition = (book: number, n: number, kind: Document["kind"], text: number): Document => ({
@@ -204,7 +207,9 @@ export const aLoadWhoseIngestChildDiesFailsAtOnceWithTheDocumentsBeforeItStored 
 							const documents = Arr.map(editions(drawn.count, noEditions), (d, i) =>
 								i === drawn.dying ? edition(dyingBook, 0, "edition", dyingBook) : d
 							)
-							const ended = yield* loaded(installed, load, documents, dyingFacts).pipe(Effect.result)
+							const ended = yield* loaded(installed, load, documents, dyingFacts).pipe(
+								Effect.result
+							)
 							assert.ok(
 								ended._tag === "Failure" && ended.failure instanceof LoadIngestDied,
 								"a load whose ingest child is killed fails with LoadIngestDied"
@@ -357,7 +362,6 @@ export const aPerDocumentCreditCutsEachToucherAndARefusedToucherSkipsNoOtherUnit
 					Effect.provideService(
 						Effect.gen(function* () {
 							c.note("a refused toucher among the editions")
-							const s = yield* Substrate
 							const at = creditAt(side.value.declared, "negated")
 							const loads = yield* servedLoadsOf(side.value, at.login, at.login.workload)
 							const load = Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))
@@ -499,11 +503,11 @@ export const aServedReadNeverWaitsOnAnApplyHoldingItsLocks = property.exhaust(fi
 /**
  * A load of an installation under a role prefix enters the roles the installation installed: Shelf generated and
  * migrated by grizzle's command line in each role space a walk draws, its stems, a short prefix or one at the bound
- * (test/support/pg/migrate-env/role-space.ts), its load file
- * the one `grizzle generate` wrote, the load opened as a deployment opens it (cli/load.ts openLoad, the configuration's
- * connection placed in the prefixed space), and its first document refused by its role's precheck (no book shelved), so
- * its replay enters the login's role and its world's as the installation named them (`<prefix>__<stem>`), and the
- * document is refused as its served call refuses it, OutsideWorld at ShelvedEdition, not by a role the cluster lacks.
+ * (test/support/pg/migrate-env/role-space.ts), its load file the one `grizzle generate` wrote, the load opened as a
+ * deploying program opens it (cli/load.ts openLoad) on the login's Db config, its served file and its connection placed
+ * in the prefixed space, and its first document refused by its role's precheck (no book shelved), so its apply and its
+ * replay enter its world role as the installation named it (`<prefix>__<stem>`), and the document is refused as its
+ * served call refuses it, OutsideWorld at ShelvedEdition, not by a role the cluster lacks.
  */
 export const aLoadUnderARolePrefixEntersTheRolesItsInstallationInstalled = property.exhaust(
 	finite(roleSpaceGen),
@@ -553,7 +557,17 @@ export const aLoadUnderARolePrefixEntersTheRolesItsInstallationInstalled = prope
 						const load = read.value
 						const documents = [edition(1, 0, "edition", 1), edition(2, 0, "edition", 2)]
 						const outcome = yield* Effect.gen(function* () {
-							const session = yield* openDeployedLoad(deployment)
+							const file = yield* servedAt(`${dir}/migrations/${w.schema}`, shelf.login)
+							const credentials = yield* s.login(roleNameOf(file, placedIn(w).roleSpace))
+							const session = yield* openDeployedLoad(
+								servedConfigOf(
+									{
+										...clusterConnection(s.cluster, w.database, credentials.password),
+										...placedIn(w)
+									},
+									file
+								)
+							)
 							return yield* apply(
 								session,
 								load,
@@ -586,10 +600,10 @@ export const aLoadUnderARolePrefixEntersTheRolesItsInstallationInstalled = prope
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/load/project.ts",
-				original: '{ parameter: "role", value: param(1, types.text) }',
-				replacement: '{ parameter: "role", value: lit.text("literal_role", types.text) }',
-				why: "A replay that enters a role its load file names, not the one its installation installed, meets a role the cluster lacks under a prefix: the load fails (LoadFailed) where the served call refuses the document."
+				file: "packages/grizzle/src/adapter/load/run.ts",
+				original: "installedRoleOf(loading.roles, load.call.worldRole)",
+				replacement: "Result.succeed(load.call.worldRole)",
+				why: "A load that enters the world role its load file names, not the one its installation installed, meets a role the cluster lacks under a prefix: the load fails (LoadFailed) where the served call refuses the document."
 			}
 		]
 	}
@@ -643,7 +657,6 @@ export const aLoadSessionStartsItsIngestOnceForEveryCallOfOneLoad = property.exh
 					Effect.provideService(
 						Effect.gen(function* () {
 							c.note("a second call on the session's ingest")
-							const s = yield* Substrate
 							const installed = side.value
 							const load = yield* shelfLoad(installed)
 							const documents = editions(drawn.first + drawn.second, noEditions)
@@ -857,10 +870,8 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original:
-					"\t\t\t\t\t\t`CREATE TEMP TABLE ${addedTable(t.added)} (${printAddedColumns(t.added)}) ${heapAccess} ON COMMIT DELETE ROWS;`\n",
-				replacement:
-					"\t\t\t\t\t\t`CREATE TEMP TABLE ${addedTable(t.added)} (${printAddedColumns(t.added)}) ${heapAccess} ON COMMIT DELETE ROWS; CREATE INDEX ON ${addedTable(t.added)} (${quoteIdent(t.added.document)});`\n",
+				original: `\t\t\t\t\t\t\`CREATE TEMP TABLE \${addedTable(t.added)} (\${printAddedColumns(t.added)}) \${heapAccess} ON COMMIT DELETE ROWS;\`\n`,
+				replacement: `\t\t\t\t\t\t\`CREATE TEMP TABLE \${addedTable(t.added)} (\${printAddedColumns(t.added)}) \${heapAccess} ON COMMIT DELETE ROWS; CREATE INDEX ON \${addedTable(t.added)} (\${quoteIdent(t.added.document)});\`\n`,
 				why: "A session table with an index has it rebuilt at every COMMIT (heap.c RelationTruncateIndexes, index.c index_update_stats' relcache invalidation), so every cached plan over it is stale and the full-size apply plans again."
 			},
 			{
