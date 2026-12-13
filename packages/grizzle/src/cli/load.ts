@@ -14,6 +14,7 @@ import {
 import type { ConnectRefused, MigrateError } from "#adapter/migrate/errors.ts"
 import type { GrizzleConfig } from "#adapter/types/config.ts"
 import { migrationConnection } from "#cli/connection.ts"
+import { loadMachine } from "#cli/machine.ts"
 import type { CliError } from "#cli/errors.ts"
 
 /** The installation owner's load session over `deployment`'s connection, for the scope. */
@@ -23,4 +24,9 @@ export const openLoad = (
 	LoadSession,
 	CliError | MigrateError<ConnectRefused> | LoadFailed | LoadStale | LoadLost,
 	FileSystem.FileSystem | Path.Path | Scope.Scope
-> => Effect.flatMap(migrationConnection(deployment), openLoadOn)
+> =>
+	Effect.gen(function* () {
+		const connection = yield* migrationConnection(deployment)
+		const machine = yield* loadMachine
+		return yield* openLoadOn(connection, machine)
+	})

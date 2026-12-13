@@ -11,7 +11,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { Array as Arr, Effect, Equal, Fiber, Option, String as Str } from "effect"
 import type { CallDeadline } from "#adapter/deadline.ts"
 import { applyCallError } from "#adapter/live/call-error.ts"
-import { apply, openLoad } from "#adapter/load/run.ts"
+import { apply } from "#adapter/load/run.ts"
 import { Db } from "#adapter/public/db.ts"
 import type { CallError } from "#compiler/live/index.ts"
 import {
@@ -23,17 +23,17 @@ import {
 	shelvedBooks,
 	statedTextsOf
 } from "#test/pg/load/shelf.documents.ts"
-import { shelfFactsModule, textOfDocument } from "#test/pg/load/shelf.facts.ts"
+import { shelfFacts, textOfDocument } from "#test/pg/load/shelf.facts.ts"
 import { shelfAt } from "#test/pg/load/shelf.fixtures.ts"
 import { isRefusal } from "#test/support/calls.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
-import { migrationConnection } from "#test/support/pg/migrate/support.ts"
+import { ownerLoad } from "#test/support/load/open.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
-import { ownerCredentials, type RawSession } from "#test/support/substrate/session.ts"
+import type { RawSession } from "#test/support/substrate/session.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
@@ -268,13 +268,13 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 		if (served === undefined) {
 			return yield* Effect.die(new Error("Shelf's login serves its loaded member's load file"))
 		}
-		const opened = () => openLoad(migrationConnection(s, ownerCredentials(s.cluster)))
+		const opened = () => ownerLoad(s)
 		let loading = yield* opened()
 		const call = (run: ReadonlyArray<number>) =>
 			apply(
 				loading,
 				served,
-				{ facts: shelfFactsModule, documents: Arr.map(run, (i) => textOfDocument(batch[i]!)) },
+				{ facts: shelfFacts, documents: Arr.map(run, (i) => textOfDocument(batch[i]!)) },
 				{}
 			).pipe(withLayer(NodeFileSystem.layer))
 		const verdicts: Array<Verdict> = Arr.map(batch, (): Verdict => ({ kind: "skipped" }))

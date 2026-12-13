@@ -8,7 +8,7 @@
  * (ServedLoad `advise` absent) plans them so; the caller asserts its law over each tree.
  */
 import { defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import type { ServedLoadForm, ServedLoadStatement } from "#compiler/plan/load.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -17,8 +17,6 @@ import type { RawSession } from "#test/support/substrate/session.ts"
 /** A node of EXPLAIN (FORMAT JSON)'s plan, the fields a law over it reads; PostgreSQL states the rest beside them. */
 export interface PlanNode {
 	readonly "Node Type": string
-	readonly Strategy?: string
-	readonly "Group Key"?: ReadonlyArray<string>
 	readonly "Relation Name"?: string
 	readonly "Schema"?: string
 	readonly "Parent Relationship"?: string
@@ -114,31 +112,3 @@ export const sessional = (relation: string): boolean => Str.startsWith("grizzle_
 
 /** Every node of a plan, itself first. */
 export const nodesOf = (node: PlanNode): ReadonlyArray<PlanNode> => [node, ...Arr.flatMap(node.Plans ?? [], nodesOf)]
-
-/**
- * Whether a plan node yields at most one row whatever its inputs hold: an Aggregate of the Plain strategy with no
- * group key, which answers one row over any input, or a Result with no input, one row of constants. The outer side of
- * a Nested Loop that is one runs its inner side once.
- */
-export const atMostOneRow = (node: PlanNode): boolean =>
-	(node["Node Type"] === "Aggregate" && node.Strategy === "Plain" && node["Group Key"] === undefined) ||
-	(node["Node Type"] === "Result" && (node.Plans ?? []).length === 0)
-
-/**
- * Every Nested Loop of a plan that reads a session table once a row of its outer side: its inner side scans a session
- * table (`sessional`), and its outer side is no node of at most one row (`atMostOneRow`), so the inner side runs once
- * for each of its rows, a read of the session table whose cost grows with both. Each is named by its two sides' scans.
- */
-export const perRowSessionReadsOf = (node: PlanNode): ReadonlyArray<string> => {
-	const outer = Arr.findFirst(node.Plans ?? [], (side) => side["Parent Relationship"] === "Outer")
-	const inner = Arr.findFirst(node.Plans ?? [], (side) => side["Parent Relationship"] === "Inner")
-	const here =
-		node["Node Type"] === "Nested Loop" &&
-		Option.isSome(outer) &&
-		Option.isSome(inner) &&
-		!atMostOneRow(outer.value) &&
-		Arr.some(scannedOf(inner.value), sessional)
-			? [`${Arr.join(scannedOf(outer.value), "+")} x ${Arr.join(scannedOf(inner.value), "+")}`]
-			: []
-	return [...here, ...Arr.flatMap(node.Plans ?? [], perRowSessionReadsOf)]
-}
