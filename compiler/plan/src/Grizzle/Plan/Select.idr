@@ -345,18 +345,18 @@ selectArms h arms order rk d =
 public export
 data SwitchPoint : Type where
   NoSwitch : SwitchPoint
-  SwitchAt : (array : Bits32) -> (cap : Nat) -> (0 positive : LeNat 1 cap) -> SwitchPoint
+  SwitchAt : (array : String) -> (cap : Nat) -> (0 positive : LeNat 1 cap) -> SwitchPoint
 
 ||| A statement's plans: one, or a narrow plan for at most `cap` array elements and a wide one past it.
 public export
 data CallPlans : Heading -> Type where
   OnePlan : PlanEntry h -> CallPlans h
-  NarrowWide : (array : Bits32) -> (cap : Nat) -> (narrow : PlanEntry h) -> (wide : PlanEntry h) -> CallPlans h
+  NarrowWide : (array : String) -> (cap : Nat) -> (narrow : PlanEntry h) -> (wide : PlanEntry h) -> CallPlans h
 
 ||| A bound with array parameter `array`'s length counted as a table's size: the wide plan's view for choosing its
 ||| joins, where the array may be as long as the relation it probes. Never a row bound of the result: the wide entry
 ||| reports the narrow one's (the result's rows do not depend on the plan).
-widen : Bits32 -> CardBound -> CardBound
+widen : String -> CardBound -> CardBound
 widen a b =
   let hits = length (filter (== a) b.arrays)
    in { arrays := filter (\x => not (x == a)) b.arrays
@@ -364,11 +364,11 @@ widen a b =
 
 ||| A region seen wide. Built by its constructor, so its output heading and rows kind are the region's own by
 ||| definition.
-widenRegion : Bits32 -> JoinRegion -> JoinRegion
+widenRegion : String -> JoinRegion -> JoinRegion
 widenRegion a r =
   MkJoinRegion r.output (\s, q => widen a (r.rowsOf s q)) r.rels r.edges r.locals r.constants r.want r.rowsKind
 
-widenProblem : Bits32 -> Problem -> Problem
+widenProblem : String -> Problem -> Problem
 widenProblem a p = MkProblem (widenRegion a p.top) (map (\f => { region := widenRegion a f.region } f) p.fences)
 
 ||| An entry's plans' structural codes (each fence's and the top's, with what runs above each).

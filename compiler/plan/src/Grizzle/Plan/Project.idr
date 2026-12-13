@@ -401,7 +401,7 @@ growthText OSuperLinear = "super-linear"
 boundText : CardBound -> String
 boundText b =
   show b.factor
-    ++ concatMap (\a => " * |$" ++ show (S (cast a)) ++ "|") b.arrays
+    ++ concatMap (\a => " * |" ++ a ++ "|") b.arrays
     ++ (if b.tables.num == 0 then "" else " * N^(" ++ show b.tables.num ++ "/" ++ show b.tables.den ++ ")")
 
 methodText : JoinMethod -> String

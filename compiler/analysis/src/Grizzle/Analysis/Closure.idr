@@ -92,13 +92,16 @@ data Distinctness : Type where
   Distinct : Distinctness
   Duplicates : Distinctness
 
-||| How many rows an atom holds: a constant relation's or a VALUES list's count, an array parameter's length (its
-||| ordinal), or a table's size, unbounded.
+||| How many rows an atom holds: a constant relation's count, an array or relation parameter's length (its name), a
+||| table's (at most N), a let binding's (its bound relation's bound, by environment position) or a call's (its
+||| declaration's row bound, by function and arguments' key). Bounds resolves the last two.
 public export
 data AtomSize : Type where
   Rows : Nat -> AtomSize
-  ArrayRows : (param : Bits32) -> AtomSize
+  ParamRows : (param : String) -> AtomSize
   Unbounded : AtomSize
+  LetRows : (position : Nat) -> AtomSize
+  DeclaredRows : (fn : String) -> (argsKey : String) -> AtomSize
 
 ||| What an atom reads: a base or stored relation's table, a let binding (by its environment position), a rows
 ||| parameter (by name), a constant relation (by its rows' canonical key) or a call (by its function and arguments' key).
@@ -922,17 +925,18 @@ termOfView (ViewApp fn args) = TApp fn (termsOfView args)
 termOfView (ViewOpaque k) = TOpaque k
 
 ||| A view atom as the closure's atom: a relation's rows are distinct (it has a key) and number at most
-||| its table's; a VALUES list's may repeat (nothing compares them) and are counted as unbounded until the view carries
-||| their number; a let binding's without a key, a rows parameter's and a call's may repeat and are unbounded.
+||| its table's; a VALUES list's may repeat (nothing compares them) and are counted as a table's until the view carries
+||| their number; a let binding's without a key, a rows parameter's and a call's may repeat, sized by their bindings and declarations.
 atomOfView : ViewAtom -> RegionAtom
 atomOfView v =
   let keys = map (neMap cast32) v.declaredKeys
    in case v.identity of
         OfRelation q => MkRegionAtom (Table q) (cast32 v.arity) keys Distinct Unbounded
-        OfLet n => MkRegionAtom (LetBound n) (cast32 v.arity) keys (if isNil keys then Duplicates else Distinct) Unbounded
-        OfRows p => MkRegionAtom (RowsParam p) (cast32 v.arity) keys Duplicates Unbounded
+        OfLet n => MkRegionAtom (LetBound n) (cast32 v.arity) keys (if isNil keys then Duplicates else Distinct)
+                                (LetRows n)
+        OfRows p => MkRegionAtom (RowsParam p) (cast32 v.arity) keys Duplicates (ParamRows p)
         OfValues k => MkRegionAtom (ConstantRows k) (cast32 v.arity) keys Duplicates Unbounded
-        OfCall fn k => MkRegionAtom (CallRows fn k) (cast32 v.arity) keys Duplicates Unbounded
+        OfCall fn k => MkRegionAtom (CallRows fn k) (cast32 v.arity) keys Duplicates (DeclaredRows fn k)
 
 -- The largest position Bits32 holds is 2^32 - 1; a view naming a position past it (never one Logical.Rel builds) is
 -- refused, never wrapped onto another column.

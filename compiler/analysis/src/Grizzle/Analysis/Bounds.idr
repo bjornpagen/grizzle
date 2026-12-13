@@ -107,12 +107,13 @@ maxExponent x y = case compareExponent x y of
                     LT => y
                     _ => x
 
-||| A worst-case row count: `factor * prod (max 1 (length a) | a <- arrays) * N ^ tables`.
+||| A worst-case row count: `factor * prod (max 1 (length p) | p <- arrays) * N ^ tables`, N the largest table's rows
+||| (at least 1) and `arrays` the array and relation parameters whose lengths multiply (each as often as it repeats).
 public export
 record CardBound where
   constructor MkCardBound
   factor : Nat
-  arrays : List Bits32
+  arrays : List String
   tables : Exponent
 
 ||| A worst-case count of the rows one probe of an atom returns, given the classes bound before it.
@@ -152,7 +153,7 @@ boundSum (MkCardBound f1 a1 t1) (MkCardBound f2 a2 t2) =
               (maxExponent t1 t2)
   where
     -- arrays are a multiset (a product repeats one): each array as often as either side repeats it
-    counts : List Bits32 -> TotalMap Bits32 Nat
+    counts : List String -> TotalMap String Nat
     counts = foldl (\m, a => insertWithMap (+) a 1 m) emptyMap
 
 ||| The tighter of two bounds on one relation, by `compareBound` (each is sound; the slower-growing one is kept).
@@ -176,7 +177,7 @@ boundLimit n b =
 ||| A bound's value for a database whose largest table has `tableRows` rows and whose array parameters have the given
 ||| lengths: ceil (factor * prod lengths * N ^ (num / den)). The oracle checks it never falls below an evaluator's count.
 export
-evalBound : CardBound -> (tableRows : Nat) -> (arrayLength : Bits32 -> Nat) -> Nat
+evalBound : CardBound -> (tableRows : Nat) -> (arrayLength : String -> Nat) -> Nat
 evalBound (MkCardBound f as (MkExponent p q)) tableRows arrayLength =
   let n = max 1 tableRows
       lens = foldl (\acc, a => acc * max 1 (arrayLength a)) 1 as
@@ -275,20 +276,34 @@ simplex (S fuel) t =
 -- ---------------------------------------------------------------------------------------------------------------
 -- The bound of a sub-join
 
-||| What an atom weighs in the cover: a table weighs 1 in the exponent; a constant relation, a VALUES list or an array
-||| weighs 0 and enters the factor or the arrays.
+||| What an atom weighs in the cover: a table weighs 1 in the exponent; a constant relation and a parameter weigh 0
+||| and enter the factor or the arrays; an atom of its own bound weighs that bound's exponent and enters its factor and
+||| arrays (b ^ x <= factor * prod arrays * N ^ (exponent * x) for x <= 1).
 data Weight : Type where
   TableWeight : Weight
   RowsWeight : Nat -> Weight
-  ArrayWeight : Bits32 -> Weight
+  ParamWeight : String -> Weight
+  SizedWeight : CardBound -> Weight
 
-weightOf : AtomSize -> Weight
-weightOf Unbounded = TableWeight
-weightOf (Rows n) = RowsWeight n
-weightOf (ArrayRows p) = ArrayWeight p
+||| The bounds of the atoms a region cannot size itself: a let binding's (by its environment position, innermost
+||| first), its bound relation's bound; and a call's (by function and arguments' key), the row bound its declaration
+||| states (Check refuses a call that declares none).
+public export
+record AtomSizes where
+  constructor MkAtomSizes
+  letRows : Nat -> CardBound
+  callRows : String -> String -> CardBound
+
+weightOf : AtomSizes -> AtomSize -> Weight
+weightOf _ Unbounded = TableWeight
+weightOf _ (Rows n) = RowsWeight n
+weightOf _ (ParamRows p) = ParamWeight p
+weightOf sizes (LetRows n) = SizedWeight (sizes.letRows n)
+weightOf sizes (DeclaredRows fn k) = SizedWeight (sizes.callRows fn k)
 
 costOf : Weight -> Q
 costOf TableWeight = qOne
+costOf (SizedWeight b) = mkQ (cast b.tables.num) (cast (max 1 b.tables.den))
 costOf _ = qZero
 
 ||| A variable of the program: a class of the region, or an atom's private row class (for an atom with duplicates).
@@ -315,18 +330,19 @@ everyAtom ws = foldl (\b, (_, w) => boundProduct b (atomBound w)) (atMost 1) ws
     atomBound : Weight -> CardBound
     atomBound TableWeight = MkCardBound 1 [] (MkExponent 1 1)
     atomBound (RowsWeight n) = atMost n
-    atomBound (ArrayWeight p) = MkCardBound 1 [p] (MkExponent 0 1)
+    atomBound (ParamWeight p) = MkCardBound 1 [p] (MkExponent 0 1)
+    atomBound (SizedWeight b) = b
 
 ||| The bound read off a cover: N to the tables' weights, the factor and arrays of the weight-0 atoms it uses.
 fromCover : List (AtomId, Weight) -> List Q -> Q -> CardBound
 fromCover ws xs optimum =
   let used = filter (\((_, _), x) => qPositive x) (zip ws xs)
-      fac = foldl (\acc, ((_, w), _) => case w of { RowsWeight n => acc * n; _ => acc }) 1 used
-      arr = concatMap (\((_, w), _) => case w of { ArrayWeight p => [p]; _ => [] }) used
+      fac = foldl (\acc, ((_, w), _) => case w of { RowsWeight n => acc * n; SizedWeight b => acc * b.factor; _ => acc }) 1 used
+      arr = concatMap (\((_, w), _) => case w of { ParamWeight p => [p]; SizedWeight b => b.arrays; _ => [] }) used
    in MkCardBound fac arr (exponentOf optimum)
 
-boundFrom : Seed -> RegionFacts -> (atoms : List AtomId) -> (given : ClassSet) -> CardBound
-boundFrom seedMode f atoms given =
+boundFrom : Seed -> AtomSizes -> RegionFacts -> (atoms : List AtomId) -> (given : ClassSet) -> CardBound
+boundFrom seedMode sizes f atoms given =
   let known = determinedWithin seedMode f atoms (classSetToList given)
       sized = map (\a => (a, atomAt f a.atomIx)) atoms
    in if any (\(_, l) => case l of { Found atom => isEmptyRows atom.size; Missing => False }) sized
@@ -349,7 +365,7 @@ boundFrom seedMode f atoms given =
     solve : List (AtomId, Lookup RegionAtom) -> ClassSet -> CardBound
     solve sized known =
       let present = concatMap (\(a, l) => case l of { Found atom => [(a, atom)]; Missing => [] }) sized
-          ws = map (\(a, atom) => (a, weightOf atom.size)) present
+          ws = map (\(a, atom) => (a, weightOf sizes atom.size)) present
           edges = map (\(a, atom) => edgeOf known a atom) present
           vars = mapKeys (mapFromList (map (\v => (v, ())) (concat edges)))
           nv = length vars
@@ -378,19 +394,19 @@ boundFrom seedMode f atoms given =
 ||| The AGM bound of the join of `atoms` (positions in the region), given the classes `given` and the region's bound
 ||| classes (its constants, parameters, claims and outer columns).
 export
-boundOf : RegionFacts -> (atoms : List AtomId) -> (given : ClassSet) -> CardBound
+boundOf : AtomSizes -> RegionFacts -> (atoms : List AtomId) -> (given : ClassSet) -> CardBound
 boundOf = boundFrom WithBound
 
 ||| The rows one probe of atom `a` returns given the classes bound before it: 1 when they fix a key of `a`, its size
 ||| otherwise.
 export
-degreeOf : RegionFacts -> AtomId -> ClassSet -> DegBound
-degreeOf f a given = MkDegBound (boundOf f [a] given)
+degreeOf : AtomSizes -> RegionFacts -> AtomId -> ClassSet -> DegBound
+degreeOf sizes f a given = MkDegBound (boundOf sizes f [a] given)
 
 ||| The bound of a whole region, given its bound classes alone.
 export
-regionBound : RegionFacts -> CardBound
-regionBound f = boundOf f (map MkAtomId (range (atomCount f))) (classSetFromList [])
+regionBound : AtomSizes -> RegionFacts -> CardBound
+regionBound sizes f = boundOf sizes f (map MkAtomId (range (atomCount f))) (classSetFromList [])
   where
     range : Nat -> List Bits32
     range n = go n 0
@@ -402,12 +418,12 @@ regionBound f = boundOf f (map MkAtomId (range (atomCount f))) (classSetFromList
 ||| The rows one probe of atom `a` visits when only the columns `bound` are bound (an index seek's equality columns),
 ||| before any residual predicate: 1 when they hold a key of `a`, its size otherwise.
 export
-seekVisits : RegionFacts -> AtomId -> (bound : List Bits32) -> CardBound
-seekVisits f a bound =
+seekVisits : AtomSizes -> RegionFacts -> AtomId -> (bound : List Bits32) -> CardBound
+seekVisits sizes f a bound =
   let cls = lookupOr [] (atomClasses f a.atomIx)
       picked : List ClassId
       picked = map snd (filter (\(i, _) => elem i bound) (zip (cols 0 cls) cls))
-   in boundFrom GivenOnly f [a] (classSetFromList picked)
+   in boundFrom GivenOnly sizes f [a] (classSetFromList picked)
   where
     cols : Bits32 -> List ClassId -> List Bits32
     cols _ [] = []
@@ -420,59 +436,67 @@ limitCap : Limit cenv -> Lookup Nat
 limitCap (LimitTo (ELit _ (LitInteger n))) = if n >= 0 then Found (cast n) else Found 0
 limitCap _ = Missing
 
-||| A term's bound, or none: a term reading a let binding, a recursive rule's rows, a relation parameter or a call has
-||| rows no table bounds, and this pass does not bound them.
+||| A term's bound, or none: a recursive rule can compute values no table holds, and a let whose bound relation has
+||| none passes none on.
 public export
 data TermBound : Type where
   Bounded : CardBound -> TermBound
   NotBounded : TermBound
 
-||| Whether an atom's rows are at most the largest table's (a table) or a known count; a let binding, a relation
-||| parameter and a call are neither.
-tableSized : ViewAtom -> Bool
-tableSized v = case v.identity of
-  OfRelation _ => True
-  OfValues _ => True
-  _ => False
-
-viewBound : RegionView -> TermBound
-viewBound v =
-  if not (all tableSized v.viewAtoms) then NotBounded
-    else case closeView v of
-           Consistent f => Bounded (regionBound f)
-           Empty _ _ => Bounded (atMost 0)
-           -- a view the closure refuses (never one Logical.Rel builds): each atom read in full
-           BadSlot _ => Bounded (MkCardBound 1 [] (MkExponent (length v.viewAtoms) 1))
-
 both : (CardBound -> CardBound -> CardBound) -> TermBound -> TermBound -> TermBound
 both f (Bounded x) (Bounded y) = Bounded (f x y)
 both _ _ _ = NotBounded
 
-mutual
-  ||| A worst-case bound on a term's rows, or none: a match region's AGM bound when every atom is table-sized; a
-  ||| grouping's its input's plus one (a grouping by no term is one row even over no input); an order's its input's,
-  ||| capped by a literal limit; a union's the sum of its arms'; a semijoin's, an antijoin's and a one-row dependent
-  ||| join's their left side's; an inner dependent join's the product. A let and a recursive rule have none (their
-  ||| bindings' rows are not table-sized and a recursive rule can compute new values).
-  export
-  relBound : Rel renv cenv h -> TermBound
-  relBound (Join _ atoms sel proj _ _) = viewBound (regionView atoms sel proj)
-  relBound (GroupBy _ r _ _) = both boundSum (relBound r) (Bounded (atMost 1))
-  relBound (OrderLimit _ r _ lim _) = case (limitCap lim, relBound r) of
-                                        (Found n, Bounded b) => Bounded (boundLimit n b)
-                                        (Found n, NotBounded) => Bounded (atMost n)
-                                        (Missing, b) => b
-  relBound (FacetUnion a b cs _) = foldl (both boundSum) (both boundSum (relBound a) (relBound b)) (relBounds cs)
-  relBound (Fix _ _ _) = NotBounded
-  relBound (Let _ _ _) = NotBounded
-  relBound (DJoin DSemi l _ _ _) = relBound l
-  relBound (DJoin DAnti l _ _ _) = relBound l
-  relBound (DJoin DOne l _ _ _) = relBound l
-  relBound (DJoin DInner l r _ _) = both boundProduct (relBound l) (relBound r)
+-- The let bindings enclosing the term, innermost first, each its bound relation's bound.
+letsIn : List CardBound -> Nat -> Lookup CardBound
+letsIn env n = indexList n env
 
-  relBounds : List (Rel renv cenv h) -> List TermBound
-  relBounds [] = []
-  relBounds (r :: rs) = relBound r :: relBounds rs
+viewBound : (String -> String -> CardBound) -> List CardBound -> RegionView -> TermBound
+viewBound calls env v =
+  if not (all letKnown v.viewAtoms) then NotBounded
+    else case closeView v of
+           Consistent f => Bounded (regionBound (MkAtomSizes (\n => lookupOr (atMost 0) (letsIn env n)) calls) f)
+           Empty _ _ => Bounded (atMost 0)
+           -- a view the closure refuses (never one Logical.Rel builds): each atom read in full
+           BadSlot _ => Bounded (MkCardBound 1 [] (MkExponent (length v.viewAtoms) 1))
+  where
+    -- a let binding's atom reads an enclosing binding (Logical.Rel's positions always are)
+    letKnown : ViewAtom -> Bool
+    letKnown a = case a.identity of
+                   OfLet n => isFound (letsIn env n)
+                   _ => True
+
+mutual
+  boundIn : (String -> String -> CardBound) -> List CardBound -> Rel renv cenv h -> TermBound
+  boundIn calls env (Join _ atoms sel proj _ _) = viewBound calls env (regionView atoms sel proj)
+  boundIn calls env (GroupBy _ r _ _) = both boundSum (boundIn calls env r) (Bounded (atMost 1))
+  boundIn calls env (OrderLimit _ r _ lim _) = case (limitCap lim, boundIn calls env r) of
+                                                 (Found n, Bounded b) => Bounded (boundLimit n b)
+                                                 (Found n, NotBounded) => Bounded (atMost n)
+                                                 (Missing, b) => b
+  boundIn calls env (FacetUnion a b cs _) =
+    foldl (both boundSum) (both boundSum (boundIn calls env a) (boundIn calls env b)) (boundsIn calls env cs)
+  boundIn _ _ (Fix _ _ _) = NotBounded
+  boundIn calls env (Let def body _) = case boundIn calls env def of
+                                         Bounded b => boundIn calls (b :: env) body
+                                         NotBounded => NotBounded
+  boundIn calls env (DJoin DSemi l _ _ _) = boundIn calls env l
+  boundIn calls env (DJoin DAnti l _ _ _) = boundIn calls env l
+  boundIn calls env (DJoin DOne l _ _ _) = boundIn calls env l
+  boundIn calls env (DJoin DInner l r _ _) = both boundProduct (boundIn calls env l) (boundIn calls env r)
+
+  boundsIn : (String -> String -> CardBound) -> List CardBound -> List (Rel renv cenv h) -> List TermBound
+  boundsIn _ _ [] = []
+  boundsIn calls env (r :: rs) = boundIn calls env r :: boundsIn calls env rs
+
+||| A worst-case bound on a closed term's rows, or none: a match region's AGM bound (each let binding's atom sized by
+||| its bound relation's bound, each call's by `calls`, its declared row bound); a grouping's its input's plus one (a
+||| grouping by no term is one row even over no input); an order's its input's, capped by a literal limit; a union's
+||| the sum of its arms'; a let's its body's; a semijoin's, an antijoin's and a one-row dependent join's their left
+||| side's; an inner dependent join's the product. A recursive rule has none: it can compute values no table holds.
+export
+relBound : (calls : String -> String -> CardBound) -> Rel [] cenv h -> TermBound
+relBound calls r = boundIn calls [] r
 
 ||| Whether a term has a constant cap (a bound independent of every table and array): a dependent join stays correlated
 ||| only under one (Opt.Decorrelate).
@@ -482,8 +506,8 @@ data CapDecision : Type where
   NoCap : CapDecision
 
 export
-outerCap : Rel renv cenv h -> CapDecision
-outerCap r = case relBound r of
+outerCap : (calls : String -> String -> CardBound) -> Rel [] cenv h -> CapDecision
+outerCap calls r = case relBound calls r of
   Bounded b => case constantCap b of
                  Found n => ProvedCap n
                  Missing => NoCap
