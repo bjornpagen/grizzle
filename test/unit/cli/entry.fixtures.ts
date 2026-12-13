@@ -163,6 +163,7 @@ const committedZones = [
 	"live-model",
 	"live-served",
 	"live-wire",
+	"mcp-catalogue",
 	"openapi",
 	"openapi-document",
 	"plan-client",
