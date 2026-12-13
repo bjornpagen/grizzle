@@ -80,6 +80,76 @@ export const maxArrayElements = Math.floor(maxAllocSize / datumBytes)
 export const maxArrayHeldBytes = maxAllocSize
 
 /**
+ * The most bytes of one jsonb value's container: a jsonb object or array stores each entry's length or end offset in the
+ * 28 bits of its JEntry, so a container whose data passes it is refused, "total size of jsonb object elements exceeds
+ * the maximum" (54000). A load reads each relation it writes at a document through maps of its change (load/visible.ts),
+ * each one jsonb object, so a write whose change's map would pass it is refused before anything of it is written, on a
+ * load's path and on a served write's alike (`derivedFit`), as InputTooLarge `derived`.
+ *
+ * @limitKind published
+ * @owner PostgreSQL 19.0
+ * @unit bytes
+ * @scope the data of one jsonb container, every entry's key and value together
+ * @constraint compile-time constant
+ * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/utils/jsonb.h
+ * @quote #define JENTRY_OFFLENMASK		0x0FFFFFFF
+ * @verified 2026-12-13
+ */
+export const derivedMapMaxBytes = 0x0fff_ffff
+
+/** One map's measured bytes of one document's change (load/visible.ts entryBytes, summed over its rows). */
+export interface DerivedBytes {
+	readonly document: number
+	readonly bytes: number
+}
+
+/**
+ * What a write's change's maps decide (`derivedFit`): every map fits; or one passes its bound, though no document's
+ * share of it does, so its apply is cut again into smaller ones (a load's packer); or one document's own share of a map
+ * passes it, which no cut makes fit, refused as InputTooLarge `derived`.
+ */
+export type DerivedFit =
+	| { readonly kind: "fits" }
+	| { readonly kind: "recut" }
+	| {
+			readonly kind: "refused"
+			readonly document: number
+			readonly bytes: number
+			readonly limit: number
+	  }
+
+/**
+ * The one decision of a write's change against `derivedMapMaxBytes`, each of `maps` one map's measured bytes by
+ * document: a served write, one document, and a load's apply, many, decide by it alike, so a document refused on one
+ * path is refused on the other. The least document whose own share of a map passes the bound is refused, its share the
+ * map's greatest; else an apply whose map passes it is cut again; else it fits.
+ */
+export const derivedFit = (maps: ReadonlyArray<ReadonlyArray<DerivedBytes>>): DerivedFit => {
+	const over = maps
+		.flatMap((map) => map.filter((d) => d.bytes > derivedMapMaxBytes))
+		.reduce<DerivedBytes | "none">(
+			(least, d) =>
+				least === "none" ||
+				d.document < least.document ||
+				(d.document === least.document && d.bytes > least.bytes)
+					? d
+					: least,
+			"none"
+		)
+	if (over !== "none") {
+		return {
+			kind: "refused",
+			document: over.document,
+			bytes: over.bytes,
+			limit: derivedMapMaxBytes
+		}
+	}
+	return maps.some((map) => map.reduce((sum, d) => sum + d.bytes, 0) > derivedMapMaxBytes)
+		? { kind: "recut" }
+		: { kind: "fits" }
+}
+
+/**
  * The most bytes one SSL_write takes, a C int's greatest value. Node's TLS socket hands each write it is given to one
  * SSL_write, a corked flight's chunks concatenated, and OpenSSL refuses a length past INT_MAX, which wraps negative, as
  * "bad length".

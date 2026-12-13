@@ -50,8 +50,10 @@ import {
 import type { TheoryTable } from "#compiler/ir/law.ts"
 import { sessionTypeRef } from "#compiler/ir/physical.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
+import { baseOf } from "#compiler/ir/scalar.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import { type SetRefill, stageOrdinals, type Twin } from "#compiler/load/types.ts"
+import { canonicalKey, entryBytes, type Visible } from "#compiler/load/visible.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import { installedTexts } from "#compiler/physical/ddl/context.ts"
 import {
@@ -84,10 +86,12 @@ import {
 	cUtf8Collation,
 	derived,
 	eq,
+	grouped,
 	lit,
 	notExists,
 	operandSelect,
 	operandUnionAll,
+	or,
 	provedCore,
 	select,
 	simpleSelect,
@@ -530,7 +534,7 @@ const refillAt = (
 	/** The refill's delta (load/types.ts RefillDelta): its least document, its side (refill.ts refillSides), then S's columns, each at its
 	 * session type (ir/physical.ts sessionTypeRef), a pg_catalog base as the judge's deltas hold them, so a session that
 	 * holds it holds no installation type. */
-	const sessionColumns = create.columns.map((c) => {
+	const sessionColumns = mapNonEmpty(create.columns, (c) => {
 		const field = defined(
 			stored.heading.find((f) => f.column === c.name),
 			`the field of ${u.relation} its column ${c.name} holds`
@@ -720,7 +724,45 @@ const refillAt = (
 	/** The refill's statements in the order a load sends them, the one place it is stated (load/types.ts SetRefill
 	 * `statements`): the removal's statement has ended, its DELETE done, before the addition's upsert writes a row. */
 	const statements: SetRefill["statements"] = [removal, addition]
-	return { relation: u.relation, delta, staged, statements }
+	/**
+	 * The refill's change as its maps hold it (load/visible.ts entryBytes), measured once both statements have ended:
+	 * each document's bytes of each side, a map's share, which the runner decides the apply by (core/wire.ts
+	 * derivedFit):
+	 *
+	 *   SELECT p.load_document, p.load_side, sum(<entry bytes of p>) FROM <delta> AS p
+	 *     WHERE p.load_side IN ('added', 'removed') GROUP BY p.load_document, p.load_side
+	 */
+	const visible: Visible = {
+		kind: "refilled",
+		relation: u.relation,
+		table: create.name,
+		key: mapNonEmpty(stored.primary.fields, (f) =>
+			canonicalKey(u.relation, f.column, baseOf(f.type).carrier)
+		),
+		heading: mapNonEmpty(sessionColumns, (c) => ({ column: c.name, type: c.type })),
+		delta: deltaTable
+	}
+	const measured = "load_p"
+	const measure = select(
+		grouped(
+			core(
+				[
+					target(col(measured, documentColumn)),
+					target(col(measured, refillReturning.side)),
+					target(call("sum", [entryBytes(visible, measured)]))
+				],
+				[{ kind: "table", table: deltaTable, alias: measured }],
+				[
+					or([
+						eq(col(measured, refillReturning.side), lit.text(refillSides.added, types.text)),
+						eq(col(measured, refillReturning.side), lit.text(refillSides.removed, types.text))
+					])
+				]
+			),
+			[col(measured, documentColumn), col(measured, refillReturning.side)]
+		)
+	)
+	return { relation: u.relation, delta, staged, statements, measure }
 }
 
 /** A unit form's region (UnitForm `region`), each unit key's values in the key's order, headed by S's unit columns

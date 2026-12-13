@@ -20,6 +20,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
  * @module
  */
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { Carrier } from "#compiler/ir/scalar.ts"
 import { stageOrdinals } from "#compiler/load/types.ts"
@@ -283,9 +284,9 @@ const rowObject = (w: Visible, alias: string): Expr =>
  *       jsonb_agg(jsonb_build_object('d', p.load_document, 'row', …)) AS es FROM <delta> AS p
  *       WHERE p.load_side = <side> GROUP BY <text of p at>) AS g), '{}'::jsonb)
  *
- *   At most one row a key: a refill's keyed MERGE reads one source row a key and writes each key once (physical/ddl/
- *   refill.ts keyedSource, MERGE refusing a second touch, 21000), so it logs at most one `added` row and one `removed`
- *   row a key (the old image of an update), and an entry array at the whole key holds one row;
+ *   At most one row a key: a refill's upsert reads one staged row a key and writes each key once (physical/ddl/
+ *   refill.ts keyedRefillOf, PostgreSQL refusing a second touch of one row, 21000), so it logs at most one `added` row
+ *   and one `removed` row a key (the old image of an update), and an entry array at the whole key holds one row;
  * - an inserted relation's added side, its table's rows at its twin's keys, each credited to the greatest document its
  *   twin credits it to, as `standsAt` reads it, a key once by its GROUP BY:
  *
@@ -299,7 +300,7 @@ const rowObject = (w: Visible, alias: string): Expr =>
  * Each `at` a statement reads by is a map of its own, so a read binding the whole key reads arrays of one row and one
  * binding a key's leading columns reads every row under them, as an index on the key serves either.
  */
-const sideMap = (w: Visible, side: Side, at: NonEmptyReadonlyArray<KeyColumn>): Expr => {
+export const sideMap = (w: Visible, side: Side, at: NonEmptyReadonlyArray<KeyColumn>): Expr => {
 	const empty = lit.text("{}", types.jsonb)
 	const entry = (document: Expr, row: string): Expr =>
 		call("jsonb_build_object", [
@@ -325,10 +326,9 @@ const sideMap = (w: Visible, side: Side, at: NonEmptyReadonlyArray<KeyColumn>): 
 						derived(
 							namedQuery(
 								select(
-									grouped(
-										core([target(text), target(call("jsonb_agg", [entryOf]))], from, where),
-										[text]
-									)
+									grouped(core([target(text), target(call("jsonb_agg", [entryOf]))], from, where), [
+										text
+									])
 								),
 								["t", "es"]
 							),
@@ -391,6 +391,44 @@ const sideMap = (w: Visible, side: Side, at: NonEmptyReadonlyArray<KeyColumn>): 
 	)
 }
 
+/** A map's bytes past its members' own, of each row it holds (`entryBytes`): its pair's two JEntries and its key's
+ * alignment, its array's header and its element's JEntry, and its entry object's header, two pairs, their keys `d` and
+ * `row`, the document's numeric at its widest, each value's alignment and its row object's header. */
+const entryOverheadBytes = 64
+
+/** A row object's bytes of each member past its key's and its value's text: its pair's two JEntries (`entryBytes`). */
+const memberOverheadBytes = 8
+
+/**
+ * The most bytes the row of `w`'s change read under `alias` takes in any map of its side (`sideMap`), whatever key
+ * columns the map is keyed by: its whole key's text (the longest a map's key of it is), each column's name and its
+ * value's text, and a fixed overhead an entry and each member pay (`entryOverheadBytes`, `memberOverheadBytes`), jsonb
+ * storing a string's bytes as they are and a member's key and value by two 4-byte JEntries (src/include/utils/jsonb.h):
+ *
+ *   octet_length(<key text>) + Σ (8 + octet_length('<c>') + octet_length(<alias>.<c>::text)) + 64
+ *
+ * Summed over a side's rows it bounds each map of that side (core/wire.ts derivedFit), which a load's apply and a
+ * served write measure their changes by alike.
+ */
+export const entryBytes = (w: Visible, alias: string): Expr =>
+	w.heading.reduce<Expr>(
+		(sum, c) =>
+			binary(
+				"+",
+				sum,
+				binary(
+					"+",
+					lit.int(memberOverheadBytes + utf8Length(c.column), types.bigint),
+					cast(call("octet_length", [cast(col(alias, c.column), types.text)]), types.bigint)
+				)
+			),
+		binary(
+			"+",
+			cast(call("octet_length", [keyText(w, (k) => col(alias, k))]), types.bigint),
+			lit.int(entryOverheadBytes, types.bigint)
+		)
+	)
+
 /**
  * The rows of `w`'s change at `side` whose key columns `bound` binds equal its values (each a column of the reading
  * level or any value of an enclosing one: it is a lookup, no scan it parameterizes), their heading's columns at their
@@ -422,7 +460,9 @@ export const rowsAt = (
 	/** The bound key columns in the key's own order, so every read binding them reads one map. */
 	const [k0, ...ks] = w.key.filter((k) => bound.some((b) => b.column === k.column))
 	const at: NonEmptyReadonlyArray<KeyColumn> =
-		k0 === undefined ? defect(`the read of ${w.relation}'s ${side} rows binds no key column`) : [k0, ...ks]
+		k0 === undefined
+			? defect(`the read of ${w.relation}'s ${side} rows binds no key column`)
+			: [k0, ...ks]
 	const value = (name: string): Expr =>
 		bound.find((b) => b.column === name)?.equals ??
 		defect(`the read of ${w.relation}'s ${side} rows binds no value of ${name}`)

@@ -476,7 +476,7 @@ const keyedSource = (
 	 * reader's row (allpaths.c set_subquery_pathlist, its lateral references), each S's index at the columns `at` binds;
 	 * each row's columns and its tuple id (`tupleColumn`).
 	 */
-	const probed = (alias: string, at: (column: string) => Expr | undefined): FromSource => {
+	const probed = (alias: string, bind: (column: string) => Expr | undefined): FromSource => {
 		const e = fresh()
 		return derived(
 			{
@@ -485,7 +485,7 @@ const keyedSource = (
 						[...columns.map((c) => target(col(e, c))), target(col(e, "ctid"))],
 						[{ kind: "table", table: create.name, alias: e }],
 						columns.flatMap((c) => {
-							const value = at(c)
+							const value = bind(c)
 							return value === undefined ? [] : [eq(col(e, c), value)]
 						})
 					),
