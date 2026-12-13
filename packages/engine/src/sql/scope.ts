@@ -1502,7 +1502,7 @@ class ScopeWalk {
 
 	#plFunction(fn: PlFunction): void {
 		this.#at("body", () => {
-			this.block(fn.params, fn.body)
+			this.block(functionVariables(fn), fn.body)
 		})
 	}
 
@@ -1923,6 +1923,16 @@ const refuse = (subject: Walked, escapes: ReadonlyArray<ScopeEscape>): void => {
 		`print scope: ${headOf(subject)} reads ${escapeText(first)}${bound}${more}: PostgreSQL refuses it (42P01, 42703), so the printer never prints it (sql/scope.ts)`
 	)
 }
+
+/**
+ * The names a PL/pgSQL function's body reads that its signature binds: its arguments and, where it RETURNS TABLE, its
+ * result's columns, each an OUT parameter, a variable of its body (PostgreSQL 19 documentation, "Declaring Function
+ * Parameters": "the output parameters are … variables").
+ */
+export const functionVariables = (fn: PlFunction): ReadonlyArray<{ readonly name: string }> => [
+	...fn.params,
+	...(typeof fn.returns === "object" && "table" in fn.returns ? fn.returns.table : [])
+]
 
 /** Refuses as an internal compiler error a statement that reads a name where nothing binds it (refuse). */
 export const assertScoped = (statement: SqlStatement): void => {

@@ -622,7 +622,7 @@ export interface InstalledApplies {
  * snapshot's admission and its borrow. */
 export interface ApplyEntry {
 	readonly admit: Expr
-	readonly borrow: Select
+	readonly borrow: Expr
 }
 
 /**

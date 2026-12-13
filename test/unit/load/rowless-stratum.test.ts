@@ -131,9 +131,9 @@ export const aLoadsStratumAnswersNoRows = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/load/stage.ts",
-				original: "\t\twrite: { ...write, returning: [] },\n",
-				replacement: "\t\twrite,\n",
-				why: "The stratum's top-level write returns the rows a CTE would have handed on, which no load reads: its PL/pgSQL block refuses it, a query with no destination for its rows."
+				original: "\tconst last = writes.at(-1)\n",
+				replacement: "\tconst last = writes.at(0)\n",
+				why: "The stratum's first write taken as its top level, one a later CTE reads by its RETURNING: the rows it returns have no destination in its PL/pgSQL block, and the CTEs after it are lost."
 			}
 		]
 	}

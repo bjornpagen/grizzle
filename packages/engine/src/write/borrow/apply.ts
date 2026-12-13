@@ -20,16 +20,8 @@ import { lockFacts, lockName } from "#compiler/analysis/isolation/borrows.ts"
 import type { BorrowLock, LockOrder } from "#compiler/core/certificate.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import type { Expr, Select } from "#compiler/sql/ast.ts"
-import {
-	arrayOf,
-	cast,
-	lit,
-	provedSelect,
-	qualifiedCall,
-	target,
-	types
-} from "#compiler/sql/build.ts"
+import type { Expr } from "#compiler/sql/ast.ts"
+import { arrayOf, cast, lit, qualifiedCall, types } from "#compiler/sql/build.ts"
 import { borrowFunctionName } from "#compiler/write/borrow/function.ts"
 import { kindLockOf, lockId, lockKey } from "#compiler/write/borrow/lock.ts"
 
@@ -39,9 +31,9 @@ export interface ApplyUnits {
 	readonly read: ReadonlyArray<BorrowLock>
 }
 
-/** A load apply's borrow statement. */
+/** A load apply's borrow: its one call of the borrow function, which its apply PERFORMs. */
 export interface ApplyBorrow {
-	readonly statement: Select
+	readonly call: Expr
 }
 
 /**
@@ -96,31 +88,22 @@ export const applyBorrow = (
 	const array = (items: ReadonlyArray<string>, element: typeof types.bigint) =>
 		lit.text(`{${items.join(",")}}`, defined(arrayOf(element), "an array of a builtin type"))
 	return {
-		statement: provedSelect(
-			"oneRow",
-			[
-				target(
-					cast(
-						qualifiedCall(
-							{ kind: "qualified", schema, name: borrowFunctionName, volatility: "VOLATILE" },
-							[
-								array(
-									locks.map((l) => String(l.id)),
-									types.bigint
-								),
-								array(
-									locks.map((l) => (l.exclusive ? "t" : "f")),
-									types.boolean
-								),
-								reserve
-							]
-						),
-						types.text
-					)
-				)
-			],
-			[],
-			[]
+		call: cast(
+			qualifiedCall(
+				{ kind: "qualified", schema, name: borrowFunctionName, volatility: "VOLATILE" },
+				[
+					array(
+						locks.map((l) => String(l.id)),
+						types.bigint
+					),
+					array(
+						locks.map((l) => (l.exclusive ? "t" : "f")),
+						types.boolean
+					),
+					reserve
+				]
+			),
+			types.text
 		)
 	}
 }

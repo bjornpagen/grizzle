@@ -809,14 +809,14 @@ export const applyEntryOf = (
 	b: InstallBuilder,
 	form: CompiledLoadForm,
 	args: { readonly fingerprint: Expr; readonly reserve: Expr }
-): { readonly admit: Expr; readonly borrow: Select } => ({
+): { readonly admit: Expr; readonly borrow: Expr } => ({
 	admit: snapshotAdmission(b.schema, args.fingerprint),
 	borrow: applyBorrow(
 		b.schema,
 		b.order,
 		unitsOf(form),
 		args.reserve
-	).statement
+	).call
 })
 
 /**

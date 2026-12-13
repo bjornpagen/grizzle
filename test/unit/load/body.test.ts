@@ -59,7 +59,7 @@ const named = (kind: string, count: number): ReadonlyArray<string> =>
 
 const partsOf = (n: Box): ApplyParts => ({
 	admit: { kind: "plVar", name: "admission" },
-	borrow: read("borrow"),
+	borrow: { kind: "plVar", name: "borrow" },
 	documents: { kind: "plVar", name: "documents" },
 	cut: n.cut === 0 ? { kind: "none" } : { kind: "query", query: read("cut") },
 	guards: Arr.map(named("guard", n.guards), (g) => ({ answers: "native", query: read(g) })),
@@ -101,8 +101,8 @@ const namesOf = (statements: ReadonlyArray<PlStatement>): ReadonlyArray<string> 
 const nameOf = (s: PlStatement): string => {
 	switch (s.kind) {
 		case "perform": {
-			const tables = tablesOf(operandSelect(s.query))
-			return `perform ${tables.length > 0 ? Arr.join(tables, ",") : "admission"}`
+			const [performed] = s.query.targets
+			return `perform ${performed?.expr.kind === "plVar" ? performed.expr.name : "?"}`
 		}
 		case "assign":
 			return s.value.kind === "cast" && s.value.expr.kind === "literal" && s.value.expr.value.kind === "text"
