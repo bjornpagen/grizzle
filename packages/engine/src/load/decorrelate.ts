@@ -38,6 +38,7 @@
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { type PhysicalNames, sessionTypeRef } from "#compiler/ir/physical.ts"
 import { baseOf } from "#compiler/ir/scalar.ts"
 import type { Written } from "#compiler/load/checks.ts"
 import { stageOrdinals } from "#compiler/load/types.ts"
@@ -46,8 +47,7 @@ import {
 	type LevelColumn,
 	type Visible,
 	standsAt,
-	withdrawn as withdrawnRows,
-	withdrawnStandsAt
+	rowAt
 } from "#compiler/load/visible.ts"
 import {
 	type Expr,
@@ -70,6 +70,7 @@ import {
 	col,
 	derived,
 	eq,
+	gt,
 	operandSelect,
 	rewrittenInside,
 	simpleSelect,
@@ -85,8 +86,11 @@ export const documentColumn = stageOrdinals.document
 export interface Carried {
 	/** The law the statement judges, by its display name, which every internal error of it names. */
 	readonly law: string
+	/** The installation's names, which a change's map reads its relation's columns' session types by. */
+	readonly names: PhysicalNames
 	readonly written: ReadonlyMap<NameKey, Written>
-	readonly deltas: ReadonlySet<string>
+	/** The deltas the statement reads, by their CTEs' names, each a written relation's side. */
+	readonly deltas: ReadonlyMap<string, { readonly w: Written; readonly side: "added" | "removed" }>
 }
 
 /**
@@ -119,7 +123,7 @@ class Carrier {
 
 	constructor(c: Carried) {
 		this.#c = c
-		this.#documents = new Set(c.deltas)
+		this.#documents = new Set(c.deltas.keys())
 	}
 
 	/**
@@ -206,48 +210,17 @@ class Carrier {
 		}
 	}
 
-	/**
-	 * An item of a level of its own, fenced apart, one row: delivering `document` (an enclosing level's), where given, as
-	 * the level's document, and each value of `enclosing` (an enclosing level's columns its conditions read) as a column
-	 * of its own, which `lift` reads in their place.
-	 */
-	#carrierOf(
-		document: Expr | undefined,
-		enclosing: ReadonlyArray<{ readonly table: string; readonly column: string }>
-	): {
-		readonly item: FromSource
-		readonly document: LevelColumn | undefined
-		readonly lift: (e: Expr) => Expr
-	} {
+	/** An item delivering `document` (an enclosing level's) as a column of a level of its own, fenced apart, one row. */
+	#carrierOf(document: Expr): { readonly item: FromSource; readonly document: LevelColumn } {
 		this.#carriers += 1
 		const alias = `load_d${this.#carriers}`
-		const named = enclosing.map((c, i) => ({ ...c, as: `load_o${i + 1}` }))
-		const targets = [
-			...(document === undefined ? [] : [targetAs(document, documentColumn)]),
-			...named.map((c) => targetAs(col(c.table, c.column), c.as))
-		]
-		const lift = (e: Expr): Expr =>
-			new (class extends Transform {
-				override exprChildren(x: Expr): Expr {
-					if (
-						x.kind === "exists" ||
-						x.kind === "subquery" ||
-						x.kind === "array" ||
-						x.kind === "among"
-					) {
-						return x
-					}
-					if (x.kind === "column") {
-						const at = named.find((c) => c.table === x.table && c.column === x.column)
-						return at === undefined ? x : col(alias, at.as)
-					}
-					return super.exprChildren(x)
-				}
-			})(identityHooks).expr(e)
 		return {
-			item: derived({ ...simpleSelect(targets, [], []), fence: "barrier" }, alias, false),
-			document: document === undefined ? undefined : { alias, column: documentColumn },
-			lift
+			item: derived(
+				{ ...simpleSelect([targetAs(document, documentColumn)], [], []), fence: "barrier" },
+				alias,
+				false
+			),
+			document: { alias, column: documentColumn }
 		}
 	}
 
@@ -329,16 +302,31 @@ class Carrier {
 			readonly on: "left" | "level"
 		}> = []
 		const refilled: Array<{ readonly alias: string; readonly w: Written }> = []
-		/** The reads of a refilled relation's withdrawn rows, which stand at the documents before the one withdrawing them. */
-		const withdrew: Array<string> = []
-		/** The deltas this level reads itself, session tables its own conditions may compare with enclosing values. */
-		const sessionDelta: Array<string> = []
+		/**
+		 * The reads this level makes by one lookup of a change's map at the key its conditions bind (`rowAt`), each in
+		 * place of a read of a session table: every delta it reads but the one that drives it, at the delta's side, and
+		 * a refilled relation's withdrawn rows, its delta's `removed` side, which stand at the documents before the one
+		 * withdrawing them.
+		 */
+		const lookups: Array<{
+			readonly alias: string
+			readonly w: Written
+			readonly side: "added" | "removed"
+			readonly at: "document" | "before"
+		}> = []
+		/** Whether a delta already drives this level: a level of no enclosing one is driven by its first delta. */
+		let driven = outer !== undefined
 		const source = (s: FromSource, on: "left" | "level"): FromSource => {
 			switch (s.kind) {
-				case "cte":
-					if (this.#c.deltas.has(s.name)) {
-						sessionDelta.push(s.alias.kind === "as" ? s.alias.alias : s.name)
+				case "cte": {
+					const read = this.#c.deltas.get(s.name)
+					if (read !== undefined && driven) {
+						const alias = s.alias.kind === "as" ? s.alias.alias : s.name
+						own.push({ alias, column: documentColumn })
+						lookups.push({ alias, w: read.w, side: read.side, at: "document" })
+						return s
 					}
+					driven = driven || read !== undefined
 					if (this.#documents.has(s.name)) {
 						own.push({
 							alias: s.alias.kind === "as" ? s.alias.alias : s.name,
@@ -346,6 +334,7 @@ class Carrier {
 						})
 					}
 					return s
+				}
 				case "derived": {
 					const inner = this.select(
 						s.query,
@@ -366,8 +355,8 @@ class Carrier {
 					if (w.kind === "refilled") {
 						refilled.push({ alias: s.alias, w })
 						if (withdrawn.kind === "read" && s.alias === withdrawn.alias) {
-							withdrew.push(s.alias)
-							return derived(withdrawnRows(refilledOf(w)), s.alias, false)
+							lookups.push({ alias: s.alias, w, side: "removed", at: "before" })
+							return s
 						}
 					}
 					standing.push({ alias: s.alias, w, on })
@@ -402,20 +391,6 @@ class Carrier {
 		const first = firstOwn === undefined ? undefined : columnOf(firstOwn)
 		const others = othersOwn.map(columnOf)
 		const here = first ?? outer
-		/**
-		 * The document this level's written reads stand at, as a column of an item of the level, so that a read's
-		 * standing (`standsAt`, `withdrawnStandsAt`) is a clause between two of its items, which PostgreSQL keeps on
-		 * their join, never on the session table's scan, whose hash it then builds once: its own document's column where
-		 * it reads one; else the enclosing level's, delivered by an item of its own, one row fenced apart
-		 * (`(SELECT <document> OFFSET 0) AS load_dN`), where it reads a written relation; else none.
-		 */
-		/**
-		 * Where the level reads a session table itself (a refilled relation's withdrawn rows, or a delta inside a
-		 * sub-link) and its conditions compare it with values of an enclosing level, those values too are delivered by
-		 * its carrier, so each comparison is a clause between two of its items, a hash join of the session table, never a
-		 * filter its scan takes from outside, which would read it whole for each enclosing row.
-		 */
-		const local = new Set(from.flatMap(aliasesOf))
 		/** The equalities an enclosing level states of this level's outputs, stated here of the expressions they name. */
 		const pushedHere = core.targets.flatMap((t) => {
 			const name = targetColumnName(t)
@@ -427,22 +402,69 @@ class Carrier {
 				? []
 				: [...others.map((d) => eq(first, d)), ...(outer === undefined ? [] : [eq(first, outer)])]
 		const conditions = [...core.where, ...pushedHere, ...document]
-		const sessionHere = withdrew.length > 0 || (sessionDelta.length > 0 && outer !== undefined)
-		const enclosing = sessionHere ? outerColumns(conditions, local) : []
+		/**
+		 * The document this level's written reads stand at, as a column of an item of the level: its own document's
+		 * column where it reads one; else the enclosing level's, delivered by an item of its own, one row fenced apart
+		 * (`(SELECT <document> OFFSET 0) AS load_dN`), where it reads a written relation; else none.
+		 */
 		const carrier =
-			(first === undefined &&
-				outer !== undefined &&
-				(standing.length > 0 || withdrew.length > 0)) ||
-			enclosing.length > 0
-				? this.#carrierOf(first === undefined ? outer : undefined, enclosing)
+			first === undefined && outer !== undefined && (standing.length > 0 || lookups.length > 0)
+				? this.#carrierOf(outer)
 				: undefined
 		const levelDocument: LevelColumn | undefined = firstOwn ?? carrier?.document
 		const atDocument = (what: string): LevelColumn =>
 			levelDocument ?? defect(`${this.#c.law}'s statement reading ${what} at no document`)
 		const standsOf = (alias: string, w: Written): Expr =>
-			standsAt(visibleOf(w), alias, atDocument(w.table.name))
+			standsAt(visibleOf(this.#c.names, w), alias, atDocument(w.table.name))
+		/** Every conjunct this level states: its WHERE's, the pushed and document equalities, and its joins' ONs. */
+		const conjuncts = [
+			...conditions,
+			...from.flatMap((item) => (item.kind === "joins" ? item.steps.flatMap(onOf) : []))
+		].flatMap(conjunctsOf)
+		/** Each lookup's read, the map's row at the key its conditions bind, LATERAL beside the items it reads. */
+		const lookedUp = new Map(
+			lookups.map((l): readonly [string, FromSource] => {
+				const [k0, ...ks] = keyBound(conjuncts, l.alias, l.w)
+				return [
+					l.alias,
+					derived(
+						rowAt(
+							visibleOf(this.#c.names, l.w),
+							l.side,
+							k0 === undefined
+								? defect(
+										`${this.#c.law}'s statement reads ${l.w.table.name}'s change at a level whose conditions bind no key of it, so it would be read whole for each row before it`
+									)
+								: [k0, ...ks]
+						),
+						l.alias,
+						true
+					)
+				]
+			})
+		)
+		const looked = (src: FromSource): FromSource => lookedUp.get(sourceAlias(src)[0] ?? "") ?? src
+		/** Comma-joined lookups move after every other item, which their keys may read. */
+		const lookedFrom = [
+			...from.flatMap((item): ReadonlyArray<FromItem> =>
+				item.kind === "joins"
+					? [
+							{
+								...item,
+								first: looked(item.first),
+								steps: mapNonEmpty(item.steps, (step) => ({ ...step, source: looked(step.source) }))
+							}
+						]
+					: looked(item) === item
+						? [item]
+						: []
+			),
+			...from.flatMap((item): ReadonlyArray<FromItem> =>
+				item.kind !== "joins" && looked(item) !== item ? [looked(item)] : []
+			)
+		]
 		/** A read that is a LEFT join step's source stands in that step's ON, where its rows are the join's. */
-		const placed = from.map((item): FromItem => {
+		const placed = lookedFrom.map((item): FromItem => {
 			if (item.kind !== "joins") {
 				return item
 			}
@@ -457,39 +479,21 @@ class Carrier {
 				})
 			}
 		})
-		/** This level's own conditions, every enclosing value they read its carrier's column. */
-		const lifted = [...conditions, ...core.among.map(amongCondition)].map((e) =>
-			carrier === undefined ? e : carrier.lift(e)
-		)
 		const stands = [
 			...standing.flatMap(({ alias, w, on }) => (on === "level" ? [standsOf(alias, w)] : [])),
-			...withdrew.map((alias) => {
-				const [equality, ...more] = equalitiesOf(lifted, alias)
-				return equality === undefined
-					? defect(
-							`${this.#c.law}'s statement reads the withdrawn rows of a refilled relation at a level joined to them by no equality, so they would be read whole for each row before it`
-						)
-					: withdrawnStandsAt(alias, atDocument("a refilled relation"), [equality, ...more])
-			})
+			...lookups.flatMap((l) =>
+				l.at === "before"
+					? [gt(col(l.alias, documentColumn), columnOf(atDocument("a refilled relation")))]
+					: []
+			)
 		]
 		const links = new SubLinks(this, here)
-		/**
-		 * A session table this level reads itself, beside an item of its level, is joined to one by an equality, the hash
-		 * clause PostgreSQL builds its hash once by: one joined by none would be read whole for each row before it, an
-		 * internal error naming the law.
-		 */
-		const ownWhere = [...lifted, ...stands]
-		const itemsHere = local.size + (carrier === undefined ? 0 : 1)
-		for (const session of [...withdrew, ...(outer === undefined ? [] : sessionDelta)]) {
-			if (itemsHere > 1 && !joinedByEquality(ownWhere, session)) {
-				defect(
-					`${this.#c.law}'s statement reads the session table ${session} at a level joined to it by no equality, so it would be read whole for each row before it`
-				)
-			}
-		}
 		const frame = {
 			from: carrier === undefined ? placed : [carrier.item, ...placed],
-			where: [...lifted.map((e) => links.expr(e)), ...stands],
+			where: [
+				...[...conditions, ...core.among.map(amongCondition)].map((e) => links.expr(e)),
+				...stands
+			],
 			among: [],
 			having: core.having.map((e) => links.expr(e)),
 			groupBy:
@@ -690,62 +694,74 @@ const readsOnlyEnclosing = (e: Expr, local: ReadonlySet<string>): boolean => {
 	return only
 }
 
-/** Whether `where` holds an equality between a column of `alias` and a column of another item. */
-const joinedByEquality = (where: ReadonlyArray<Expr>, alias: string): boolean =>
-	where.some(
-		(e) =>
-			e.kind === "binary" &&
-			e.op === "=" &&
-			e.left.kind === "column" &&
-			e.right.kind === "column" &&
-			((e.left.table === alias && e.right.table !== alias && e.right.table !== undefined) ||
-				(e.right.table === alias && e.left.table !== alias && e.left.table !== undefined))
-	)
-
-/** The equalities `where` holds between a column of `alias` and a column of another item of its level, each once. */
-const equalitiesOf = (
-	where: ReadonlyArray<Expr>,
-	alias: string
-): ReadonlyArray<{ readonly column: string; readonly equals: LevelColumn }> =>
-	where.flatMap((e) => {
-		if (
-			e.kind !== "binary" ||
-			e.op !== "=" ||
-			e.left.kind !== "column" ||
-			e.right.kind !== "column"
-		) {
-			return []
-		}
-		const [mine, other] = e.left.table === alias ? [e.left, e.right] : [e.right, e.left]
-		return mine.table === alias && other.table !== undefined && other.table !== alias
-			? [{ column: mine.column, equals: { alias: other.table, column: other.column } }]
-			: []
-	})
-
 /**
  * `w` as its map reads it (load/visible.ts Visible): its key's columns, each at its field's base carrier, whose jsonb
- * text is canonical (canonicalKey, an internal error naming the column where it is not).
+ * text is canonical (canonicalKey, an internal error naming the column where it is not), and its heading's columns at
+ * the types its change holds them in.
  */
-const visibleOf = (w: Written): Visible => {
+const visibleOf = (names: PhysicalNames, w: Written): Visible => {
 	const key = mapNonEmpty(w.relation.primary.fields, (f) =>
 		canonicalKey(w.relation.name, f.column, baseOf(f.type).carrier)
 	)
+	const heading = mapNonEmpty(w.relation.heading, (f) => ({
+		column: f.column,
+		type: sessionTypeRef(names, f.type)
+	}))
 	return w.kind === "inserted"
-		? { kind: "inserted", relation: w.relation.name, table: w.table, key, twin: w.twin }
-		: {
-				kind: "refilled",
-				relation: w.relation.name,
-				table: w.table,
-				key,
-				heading: mapNonEmpty(w.relation.heading, (f) => f.column),
-				delta: w.delta
-			}
+		? { kind: "inserted", relation: w.relation.name, table: w.table, key, heading, twin: w.twin }
+		: { kind: "refilled", relation: w.relation.name, table: w.table, key, heading, delta: w.delta }
 }
 
-/** A refilled relation as its withdrawn rows' read takes it. */
-const refilledOf = (w: Written): Extract<Visible, { readonly kind: "refilled" }> => {
-	const v = visibleOf(w)
-	return v.kind === "refilled"
-		? v
-		: defect(`the refilled relation ${w.relation.name}, read withdrawn`)
+/** A join step's ON, a conjunct of its level's conditions where it joins inner rows, none of a LEFT step's. */
+const onOf = (step: { readonly kind: string; readonly on?: Expr }): ReadonlyArray<Expr> =>
+	step.kind === "on" && step.on !== undefined ? [step.on] : []
+
+/** An expression's conjuncts: an AND's, each in turn; any other expression itself. */
+const conjunctsOf = (e: Expr): ReadonlyArray<Expr> =>
+	e.kind === "and" ? e.args.flatMap(conjunctsOf) : [e]
+
+/**
+ * The key of `w`'s read under `alias` as `conjuncts` bind it: each key column with the value an equality states of it
+ * that reads no column of the read itself; none where a key column is bound by none.
+ */
+const keyBound = (
+	conjuncts: ReadonlyArray<Expr>,
+	alias: string,
+	w: Written
+): ReadonlyArray<{ readonly column: string; readonly equals: Expr }> => {
+	const bound = w.key.map((column) => {
+		const equals = conjuncts.flatMap((e) => {
+			if (e.kind !== "binary" || e.op !== "=") {
+				return []
+			}
+			const [mine, other] =
+				e.left.kind === "column" && e.left.table === alias && e.left.column === column
+					? [e.left, e.right]
+					: [e.right, e.left]
+			return mine.kind === "column" &&
+				mine.table === alias &&
+				mine.column === column &&
+				!readsAlias(other, alias)
+				? [other]
+				: []
+		})
+		return { column, equals: equals[0] }
+	})
+	return bound.every((b) => b.equals !== undefined)
+		? bound.flatMap((b) => (b.equals === undefined ? [] : [{ column: b.column, equals: b.equals }]))
+		: []
+}
+
+/** Whether `e` reads a column of `alias`. */
+const readsAlias = (e: Expr, alias: string): boolean => {
+	let reads = false
+	new (class extends Transform {
+		override exprChildren(x: Expr): Expr {
+			if (x.kind === "column" && x.table === alias) {
+				reads = true
+			}
+			return super.exprChildren(x)
+		}
+	})(identityHooks).expr(e)
+	return reads
 }

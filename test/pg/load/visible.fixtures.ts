@@ -13,15 +13,10 @@ import { type Gen, int } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { Carrier } from "#compiler/ir/scalar.ts"
-import {
-	canonicalKey,
-	standsAt,
-	type Visible,
-	withdrawn,
-	withdrawnStandsAt
-} from "#compiler/load/visible.ts"
+import { canonicalKey, rowAt, standsAt, type Visible } from "#compiler/load/visible.ts"
 import type { Expr, FromSource, ObjectName } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -29,9 +24,13 @@ import {
 	derived,
 	distinctCore,
 	eq,
+	gt,
+	lit,
 	objectName,
 	select,
-	target
+	target,
+	targetAs,
+	types
 } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -63,10 +62,15 @@ interface KeyCase {
 
 /** The carriers a load's map keys by, each by the SQL type of T's x column and six distinct values' literals. */
 const keyTypes = {
-	int2: { sql: "int2", values: ["-32768", "32767", "0", "1", "-1", "7"] },
-	int4: { sql: "int4", values: ["-2147483648", "2147483647", "0", "1", "-1", "10"] },
+	int2: { sql: "int2", type: types.smallint, values: ["-32768", "32767", "0", "1", "-1", "7"] },
+	int4: {
+		sql: "int4",
+		type: types.integer,
+		values: ["-2147483648", "2147483647", "0", "1", "-1", "10"]
+	},
 	int8: {
 		sql: "int8",
+		type: types.bigint,
 		values: [
 			"9007199254740992",
 			"9007199254740993",
@@ -76,9 +80,14 @@ const keyTypes = {
 			"1"
 		]
 	},
-	bool: { sql: "bool", values: ["false", "false", "false", "true", "true", "true"] },
+	bool: {
+		sql: "bool",
+		type: types.boolean,
+		values: ["false", "false", "false", "true", "true", "true"]
+	},
 	uuid: {
 		sql: "uuid",
+		type: types.uuid,
 		values: [
 			"'00000000-0000-0000-0000-000000000000'",
 			"'00000000-0000-0000-0000-000000000001'",
@@ -88,18 +97,27 @@ const keyTypes = {
 			"'01000000-0000-0000-0000-000000000000'"
 		]
 	},
-	text: { sql: "text", values: ["'a'", "'a '", "'\"q\"'", "'b\\c'", "'é'", "'1'"] },
+	text: {
+		sql: "text",
+		type: types.text,
+		values: ["'a'", "'a '", "'\"q\"'", "'b\\c'", "'é'", "'1'"]
+	},
 	bytes: {
 		sql: "bytea",
+		type: types.bytea,
 		values: ["'\\x00'", "'\\x0000'", "'\\xff'", "'\\x'", "'\\x0a'", "'\\x5c'"]
 	},
 	sha256: {
 		sql: "bytea",
+		type: types.bytea,
 		values: Arr.map(["00", "01", "10", "ff", "5c", "22"], (b) => `'\\x${Str.repeat(32)(b)}'`)
 	},
-	code: { sql: "int2", values: ["0", "1", "2", "3", "4", "5"] }
+	code: { sql: "int2", type: types.smallint, values: ["0", "1", "2", "3", "4", "5"] }
 } as const satisfies Partial<
-	Record<Carrier, { readonly sql: string; readonly values: ReadonlyArray<string> }>
+	Record<
+		Carrier,
+		{ readonly sql: string; readonly type: TypeRef; readonly values: ReadonlyArray<string> }
+	>
 >
 
 type KeyType = keyof typeof keyTypes
@@ -230,8 +248,9 @@ const values = (rows: ReadonlyArray<ReadonlyArray<string>>): string =>
  * The case's tables built in its schema, then each read of load/visible.ts against the per-call model:
  *
  * - every (document, key) pair probed: the table's row of the key standing at the document (`standsAt`), and of a
- *   refilled relation its withdrawn row standing there (`withdrawnStandsAt`), each joined on the key's equality, are
+ *   relation its change's withdrawn row (`rowAt` removed) withdrawn past the document, each read at the key, are
  *   together the key's state at that document (`stateAt`), never two rows of one key;
+ * - each key's change's written row (`rowAt` added) is the row the change wrote, credited to the document that wrote it;
  * - the plan reads the change once, in an InitPlan, and by no join or sub-plan beside the table's read.
  */
 export const visibleRun = (
@@ -325,12 +344,22 @@ export const visibleRun = (
 		const base = {
 			relation: "T",
 			table: name("t"),
-			key: [canonicalKey("T", "a", "int4"), canonicalKey("T", "x", c.keyType)] as const
+			key: [canonicalKey("T", "a", "int4"), canonicalKey("T", "x", c.keyType)] as const,
+			heading: [
+				{ column: "a", type: types.integer },
+				{ column: "x", type: keyTypes[c.keyType].type },
+				{ column: "g", type: types.integer },
+				{ column: "v", type: types.integer }
+			] as const
 		}
 		const w: Visible =
 			c.kind === "inserted"
 				? { kind: "inserted", ...base, twin: name("twin") }
-				: { kind: "refilled", ...base, heading: ["a", "x", "g", "v"], delta: name("delta") }
+				: { kind: "refilled", ...base, delta: name("delta") }
+		const boundKey = [
+			{ column: "a", equals: col("p", "a") },
+			{ column: "x", equals: col("p", "x") }
+		] as const
 		const keyed = (alias: string): Expr =>
 			and([eq(col(alias, "a"), col("p", "a")), eq(col(alias, "x"), col("p", "x"))])
 		const probed = (
@@ -346,7 +375,13 @@ export const visibleRun = (
 							target(col("p", "load_document")),
 							target(col("p", "k")),
 							target(col(alias, "g")),
-							target(col(alias, "v"))
+							target(col(alias, "v")),
+							targetAs(
+								source.kind === "derived"
+									? col(alias, "load_document")
+									: lit.int(-1, types.integer),
+								"d"
+							)
 						],
 						[
 							{
@@ -362,21 +397,11 @@ export const visibleRun = (
 		const standing = probed({ kind: "table", table: name("t"), alias: "t" }, "t", keyed("t"), [
 			standsAt(w, "t", { alias: "p", column: "load_document" })
 		])
+		const sided = (side: "added" | "removed", stands: ReadonlyArray<Expr>): string =>
+			probed(derived(rowAt(w, side, boundKey), "r", true), "r", lit.bool(true), stands)
 		const reads = [
 			standing,
-			...(w.kind === "refilled"
-				? [
-						probed(
-							derived(withdrawn(w), "r", false),
-							"r",
-							withdrawnStandsAt("r", { alias: "p", column: "load_document" }, [
-								{ column: "a", equals: { alias: "p", column: "a" } },
-								{ column: "x", equals: { alias: "p", column: "x" } }
-							]),
-							[]
-						)
-					]
-				: [])
+			sided("removed", [gt(col("r", "load_document"), col("p", "load_document"))])
 		]
 		const read: Array<string> = []
 		for (const text of reads) {
@@ -405,6 +430,25 @@ export const visibleRun = (
 			Arr.dedupe(Arr.map(read, (r) => Arr.join(Arr.take(Str.split(":")(r), 2), ":"))).length,
 			read.length,
 			"no key stands twice at a document: the table's row and a withdrawn row of one key never both"
+		)
+		const added = yield* q(sided("added", []))
+		assertThat(
+			Arr.dedupe(
+				Arr.map(added.rows, (r) =>
+					Arr.join(
+						Arr.map(["k", "g", "v", "d"], (c_) => cell(r, c_)),
+						":"
+					)
+				)
+			),
+			setOf(
+				Arr.flatMap(c.keys, (k) =>
+					k.change.kind === "changed" && k.change.after.kind === "present"
+						? [`${k.key}:${k.change.after.row.g}:${k.change.after.row.v}:${k.change.at}`]
+						: []
+				)
+			),
+			"the row each key's change wrote, credited to the document that wrote it, read at every document alike"
 		)
 		const plan = yield* q(`EXPLAIN (COSTS OFF) ${standing}`)
 		const lines = Arr.map(plan.rows, (r) => cell(r, "QUERY PLAN"))
