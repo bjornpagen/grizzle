@@ -63,6 +63,8 @@ generatedObjs =
   ++ [ Derived PrimaryKeyName (OnUser (user "Item") []), Derived UniqueName (OnUser (user "Item") [user "standard", user "x"])
      , Derived ForeignKeyName (OnUser (user "Alignment") [user "Item"]), Derived CheckName (OnUser (user "Q2") [])
      , Derived IndexName (OnUser (user "Item") [user "standard"]), Derived ExclusionName (OnUser (user "a1") [user "ZZ"])
+     , Derived NotNullName (OnUser (user "Item") [user "standard"]), Derived NotNullName (OnUser (user "Q2") [user "x"])
+     , Derived CheckName (OnUser (user "Item") [user "standard", user "nfc"])
      , Derived PrimaryKeyName (OnContent StoredTableOf (content StoredTable "d") 0)
      , Derived IndexName (OnContent StagingTableOf (content StagingTable "st") 99)
      , UserRelation (user "installation"), UserFunction (user "fence"), UserColumn (user "n")

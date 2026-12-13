@@ -423,7 +423,7 @@ Eq FixedObj where
 
 ||| Names derived from a table (or a domain) and its columns, by PostgreSQL's own suffixes.
 public export
-data DerivedKind = PrimaryKeyName | UniqueName | ForeignKeyName | CheckName | IndexName | ExclusionName
+data DerivedKind = PrimaryKeyName | UniqueName | ForeignKeyName | CheckName | IndexName | ExclusionName | NotNullName
 
 export
 derivedSuffix : DerivedKind -> String
@@ -433,6 +433,8 @@ derivedSuffix ForeignKeyName = "fkey"
 derivedSuffix CheckName = "check"
 derivedSuffix IndexName = "idx"
 derivedSuffix ExclusionName = "excl"
+-- PostgreSQL's own spelling of a column's NOT NULL constraint: <table>_<column>_not_null.
+derivedSuffix NotNullName = "not_null"
 
 derivedTag : DerivedKind -> Nat
 derivedTag PrimaryKeyName = 0
@@ -441,6 +443,7 @@ derivedTag ForeignKeyName = 2
 derivedTag CheckName = 3
 derivedTag IndexName = 4
 derivedTag ExclusionName = 5
+derivedTag NotNullName = 6
 
 export
 Eq DerivedKind where
@@ -643,6 +646,7 @@ derivedSpace ForeignKeyName = ConstraintSpace
 derivedSpace CheckName = ConstraintSpace
 derivedSpace IndexName = RelationSpace
 derivedSpace ExclusionName = RelationSpace
+derivedSpace NotNullName = ConstraintSpace
 
 ||| The namespace an object's name lives in.
 export
@@ -843,11 +847,11 @@ derivedOn (t :: cs) = case (userSeg t, userSegs cs) of
 derivedOn [] = Missing
 
 derivedIn : Space -> List String -> Lookup Obj
-derivedIn sp segs = case (init' segs, lastLookup segs) of
-    (Found front, Found suffix) => case kindOfSuffix suffix of
-      Found k => if derivedSpace k == sp then mapLookup (Derived k) (derivedOn front) else Missing
-      Missing => Missing
-    _ => Missing
+derivedIn sp segs = case reverse segs of
+  -- the one two-segment suffix; no other suffix is `null`, so the reading is unambiguous
+  ("null" :: "not" :: revFront) =>
+    if sp == ConstraintSpace then mapLookup (Derived NotNullName) (derivedOn (reverse revFront)) else Missing
+  _ => oneSegmentSuffix
   where
     init' : List String -> Lookup (List String)
     init' [] = Missing
@@ -856,6 +860,13 @@ derivedIn sp segs = case (init' segs, lastLookup segs) of
         initOf : String -> List String -> List String
         initOf _ [] = []
         initOf y (z :: zs) = y :: initOf z zs
+
+    oneSegmentSuffix : Lookup Obj
+    oneSegmentSuffix = case (init' segs, lastLookup segs) of
+      (Found front, Found suffix) => case kindOfSuffix suffix of
+        Found k => if derivedSpace k == sp then mapLookup (Derived k) (derivedOn front) else Missing
+        Missing => Missing
+      _ => Missing
 
 fixedIn : Space -> String -> Lookup Obj
 fixedIn sp t = mapLookup Fixed (findFirst (\f => andB (fixedText f == t) (fixedSpace f == sp)) allFixed)
