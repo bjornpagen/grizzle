@@ -186,6 +186,12 @@ export const flightsOf = (window: WireWindow): ReadonlyArray<WireWindow> => {
 	return Arr.map(flights, windowOf)
 }
 
+/** The C string at `offset` of `body`. */
+const cString = (body: Buffer, offset: number): string => {
+	const end = body.indexOf(0, offset)
+	return body.toString("utf8", offset, end < 0 ? body.length : end)
+}
+
 /** An ErrorResponse's SQLSTATE: the value of its field `C`, among its fields, each a type byte and a C string. */
 const errorCode = (body: Buffer): string => {
 	let offset = 0

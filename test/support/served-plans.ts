@@ -20,7 +20,7 @@ import type { SqlError } from "#test/support/pg.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 
 /** A node of EXPLAIN (FORMAT JSON)'s plan, the fields a law over it reads; PostgreSQL states the rest beside them. */
-export interface PlanNode {
+interface PlanNode {
 	readonly "Node Type": string
 	readonly "Relation Name"?: string
 	readonly Schema?: string
@@ -35,7 +35,7 @@ export interface PlanNode {
  * One statement planned apart, a routine's, and its generic plan: a `statement`, or a deleter's `cursor`,
  * its keyed read of the stored relation `table` (its name) whose rows it locks for its DELETE WHERE CURRENT OF.
  */
-export type ExplainedPlan =
+type ExplainedPlan =
 	| { readonly kind: "statement"; readonly text: string; readonly plan: PlanNode }
 	| {
 			readonly kind: "cursor"
@@ -45,7 +45,7 @@ export type ExplainedPlan =
 	  }
 
 /** The generic plan of `sql` on `session`, its parameters bound NULL on the extended protocol (`parameters` of them). */
-export const explained = (
+const explained = (
 	session: RawSession,
 	sql: string,
 	parameters: number
@@ -66,19 +66,19 @@ export const explained = (
 	)
 
 /** A session table of a load: its stages and added tables, each `grizzle_` in the session's temporary schema. */
-export const sessional = (relation: string): boolean => Str.startsWith("grizzle_")(relation)
+const sessional = (relation: string): boolean => Str.startsWith("grizzle_")(relation)
 
 /** A deleteEach of a PL/pgSQL function's body (sql/ast.ts PlStatement): its cursor, query, locked alias and table. */
-export type DeleteEach = Extract<PlStatement, { readonly kind: "deleteEach" }>
+type DeleteEach = Extract<PlStatement, { readonly kind: "deleteEach" }>
 
 /** A routine the installation creates that deletes by a cursor, and its one deleteEach. */
-export interface Deleter {
+interface Deleter {
 	readonly fn: PlFunction
 	readonly each: DeleteEach
 }
 
 /** Every PL/pgSQL routine the installation creates, as the compile emits it (sql/ast.ts PlFunction). */
-export const routinesOf = (installation: Installation): ReadonlyArray<PlFunction> =>
+const routinesOf = (installation: Installation): ReadonlyArray<PlFunction> =>
 	Arr.flatMap(installation.statements, (s) =>
 		s.kind === "createFunction" && s.language === "plpgsql" ? [s] : []
 	)
@@ -87,13 +87,13 @@ export const routinesOf = (installation: Installation): ReadonlyArray<PlFunction
  * Every stored relation's deleter the installation creates (physical/ddl/tid-delete.ts tidDeleterFunction, a law
  * function of the relation's, physical/ddl/rules.ts): each routine whose body's top level holds a deleteEach, with it.
  */
-export const deletersOf = (installation: Installation): ReadonlyArray<Deleter> =>
+const deletersOf = (installation: Installation): ReadonlyArray<Deleter> =>
 	Arr.flatMap(routinesOf(installation), (fn) =>
 		Arr.flatMap(fn.body.body, (each) => (each.kind === "deleteEach" ? [{ fn, each }] : []))
 	)
 
 /** The DELETE WHERE CURRENT OF a deleteEach runs, as sql/print.ts spells it. */
-export const currentOfDelete = (each: DeleteEach): string =>
+const currentOfDelete = (each: DeleteEach): string =>
 	`DELETE FROM ${printObjectName(each.table)} WHERE CURRENT OF ${quoteIdent(each.cursor)}`
 
 /**
@@ -102,7 +102,7 @@ export const currentOfDelete = (each: DeleteEach): string =>
  * alone; and, where the routine carries advice (its SET clause, sql/print.ts adviceClause), that advice, as an advised installation
  * runs them. Each mode is the transaction's setting of the advice, the session's own default for none.
  */
-export const adviceModes = (
+const adviceModes = (
 	fn: PlFunction
 ): ReadonlyArray<{
 	readonly label: string
@@ -127,7 +127,7 @@ export const adviceModes = (
  * as its declaration states it; and, the cursor declared over that query with its argument NULL (no row), its DELETE
  * WHERE CURRENT OF it, under whatever advice the transaction holds.
  */
-export const deleteEachPlans = (
+const deleteEachPlans = (
 	session: RawSession,
 	fn: PlFunction,
 	each: DeleteEach
@@ -187,10 +187,10 @@ export const deleterPlans = (
  * Whether a node reads its relation's rows: a scan (a Seq, Index, Index Only, Bitmap Heap, Tid, CTE, Function or
  * Subquery Scan), never a ModifyTable that names its relation as the target it writes.
  */
-export const scans = (node: PlanNode): boolean => Str.endsWith(" Scan")(node["Node Type"])
+const scans = (node: PlanNode): boolean => Str.endsWith(" Scan")(node["Node Type"])
 
 /** Every node of a plan, itself first. */
-export const nodesOf = <N extends PlanNode>(node: N): ReadonlyArray<N> => [
+const nodesOf = <N extends PlanNode>(node: N): ReadonlyArray<N> => [
 	node,
 	...Arr.flatMap(trusted<ReadonlyArray<N>>(node.Plans ?? []), (child) => nodesOf(child))
 ]
@@ -218,7 +218,7 @@ export const deleteTargetReadsOf = (plan: PlanNode): ReadonlyArray<string> =>
 	})
 
 /** The scans a deleter's cursor may read its relation by: an index's, alone or by a bitmap of it. */
-export const keyedScans: ReadonlySet<string> = new Set([
+const keyedScans: ReadonlySet<string> = new Set([
 	"Index Scan",
 	"Index Only Scan",
 	"Bitmap Heap Scan"
