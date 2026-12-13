@@ -51,9 +51,11 @@ import {
 	deleteTargetReadsOf,
 	type Read,
 	onePageTables,
+	probesOf,
 	refusedReadsOf,
 	removalBreaksOf,
-	seekBreaksOf
+	seekBreaksOf,
+	wholeReadsOf
 } from "#test/support/load/probes.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
 import {
@@ -127,7 +129,7 @@ const loadOf = (situation: Situation, installed: Installed) =>
 	})
 
 /**
- * The law over a load file's plans at a store, on the substrate in scope: every statement's refused reads, by its
+ * The law over a load file's plans at a store, on the substrate in scope: every statement's probes and whole reads, by its
  * text, how each DELETE of a stored relation reads its target, and how each deleter's cursor plan breaks its shape.
  */
 const lawOver = (load: ServedLoad, installed: Installed, store: Store) =>
@@ -146,11 +148,15 @@ const lawOver = (load: ServedLoad, installed: Installed, store: Store) =>
 			(relation) => installed.installation.names.relation(relation).name
 		)
 		return {
-			refused: Arr.flatMap(plans, ({ text, plan }) => {
-				const probes = refusedReadsOf(plan, onePage)
+			probes: Arr.flatMap(plans, ({ text, plan }) => {
+				const probes = probesOf(plan)
 				return probes.length === 0
 					? []
 					: [`${Arr.join(probes, "; ")} in ${Str.slice(0, 240)(text)}`]
+			}),
+			wholeReads: Arr.flatMap(plans, ({ text, plan }) => {
+				const whole = wholeReadsOf(plan, onePage)
+				return whole.length === 0 ? [] : [`${Arr.join(whole, "; ")} in ${Str.slice(0, 240)(text)}`]
 			}),
 			removals: Arr.flatMap(plans, ({ text, plan }) =>
 				Arr.map(removalBreaksOf(plan, text), (b) => `${b} in ${Str.slice(0, 240)(text)}`)
@@ -184,10 +190,11 @@ const assertLaw = (found: Effect.Success<ReturnType<typeof lawOver>>): void => {
 		[],
 		"every keyed read of a stored relation seeks a key its statement binds whole, none of it left to a Filter"
 	)
+	assert.deepEqual(found.probes, [], "no statement probes a session table once a row of another relation")
 	assert.deepEqual(
-		found.refused,
+		found.wholeReads,
 		[],
-		"no statement probes a session table once a row of another relation or reads a stored relation whole"
+		"no statement reads a stored relation whole but one whose bounded rows fit one heap page"
 	)
 }
 
@@ -225,6 +232,14 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/load/checks.ts",
+				original:
+					"\t\t\t\t\t: { when: [...when.when, when.expr, ...expr.when], expr: stored(expr.expr) }\n",
+				replacement:
+					"\t\t\t\t\t: { when: [...when.when, when.expr, ...expr.when], expr: expr.expr }\n",
+				why: "An admit that reads a partial generated column (Edition's pred(n)) as its generation's own type, numeric, not the column's, binds the referenced key's column through a cast no index of it seeks: the store probe seeks a prefix of the key and filters the rest."
+			},
 			{
 				file: "packages/engine/src/load/derive.ts",
 				original:
@@ -365,14 +380,6 @@ export const aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow = property
 				replacement:
 					'\t\t\t\t\t\tfirst: { kind: "table", table: w.table, alias: row },\n\t\t\t\t\t\tsteps: [\n\t\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\tkind: "on",\n\t\t\t\t\t\t\t\tsource: { kind: "table", table: w.twin, alias: twin },',
 				why: "A delta CTE driven by the stored table probes the twin at each stored row's key, a session table read once a row; the binder refuses it at compile (a twin bound as an inner keyed read), so the load file is never generated."
-			},
-			{
-				file: "packages/engine/src/load/checks.ts",
-				original:
-					"\t\t\t\t\t: { when: [...when.when, when.expr, ...expr.when], expr: stored(expr.expr) }\n",
-				replacement:
-					"\t\t\t\t\t: { when: [...when.when, when.expr, ...expr.when], expr: expr.expr }\n",
-				why: "An admit that reads a partial generated column (pred(b)) as its generation's own type, numeric, not the column's, binds the referenced key's column through a cast no index of it seeks: the store probe seeks a prefix of the key and filters the rest."
 			},
 			{
 				file: "packages/engine/src/load/compile.ts",
