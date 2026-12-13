@@ -16,7 +16,8 @@
 		"#pg/*": "./packages/pg/src/*",
 		"#pg.config.ts": "./pg.config.ts",
 		"#oxlint.config.ts": "./oxlint.config.ts",
-		"#toolchain.config.ts": "./toolchain.config.ts"
+		"#toolchain.config.ts": "./toolchain.config.ts",
+		"#run/*": "./packages/run/src/*"
 	},
 	"scripts": {
 		"prepare": "effect-tsgo patch",
@@ -43,6 +44,7 @@
 	},
 	"devDependencies": {
 		"@bjornpagen/devtools": "link:vendor/toolchain/packages/devtools",
+		"@bjornpagen/grizzle-run": "link:packages/run",
 		"@bjornpagen/grizzle-text": "link:packages/text",
 		"@bjornpagen/testing": "link:vendor/toolchain/packages/testing",
 		"@effect/language-service": "catalog:",

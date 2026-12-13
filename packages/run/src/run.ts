@@ -137,10 +137,10 @@ const driftCodes: ReadonlySet<string> = new Set([
 /** SQLSTATEs of a deadline the server enforced: statement_timeout or lock_timeout (57014, 55P03), transaction_timeout (25P04). */
 const timeoutCodes: ReadonlySet<string> = new Set(["57014", "55P03", "25P04"])
 
-const staleReasonOf = (text: string): StaleReason | undefined =>
+const staleReasonOf = (text: string): Option.Option<StaleReason> =>
 	text === "Behind" || text === "Migrating" || text === "Migrated" || text === "Incompatible"
-		? text
-		: undefined
+		? Option.some(text)
+		: Option.none()
 
 /** The fence's diagnosis on a fresh connection, as the login: fails with why the installation does not serve the binding. */
 const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, Deadline> => {
@@ -155,10 +155,14 @@ const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, D
 				switch (ran.tag) {
 					case "Answered": {
 						const cell = ran.answers[0]?.rows[0]?.[0]
-						const reason = cell === undefined ? undefined : staleReasonOf(wire.text(cell))
-						return reason === undefined
-							? Effect.die(wire.unreadable("the fence's diagnosis answers one stale reason"))
-							: Effect.fail(new Stale({ reason }))
+						return Option.match(
+							cell === undefined ? Option.none() : staleReasonOf(wire.text(cell)),
+							{
+								onNone: () =>
+									Effect.die(wire.unreadable("the fence's diagnosis answers one stale reason")),
+								onSome: (reason) => Effect.fail(new Stale({ reason }))
+							}
+						)
 					}
 					case "Failed":
 						return ran.failure.tag === "Server" &&
@@ -211,6 +215,46 @@ const unclaimed = (
 		: Effect.fail(unavailable("server", `${failure.code}: ${failure.message}`))
 }
 
+/** Whether the `i`th and `j`th answers' first cells hold the same bytes. */
+const sameAnswer = (answers: ReadonlyArray<Answer>, i: number, j: number): boolean => {
+	const x = answers[i]?.rows[0]?.[0]
+	const y = answers[j]?.rows[0]?.[0]
+	return x !== undefined && y !== undefined && x.toHex() === y.toHex()
+}
+
+/**
+ * The Hyperdrive cache probe: read, bump, read, each in autocommit, in one pipeline. The same answer twice means the
+ * binding caches reads, whose answers writes do not invalidate and the fence could not trust: refused.
+ */
+const probeCache = (session: Session, lease: Lease): Effect.Effect<void, Unavailable, Deadline> => {
+	const { read: before, bump } = session.login.cacheProbe
+	const c = lease.connection
+	const messages = [
+		c.statement(before.name, before.text, []),
+		c.statement(bump.name, bump.text, []),
+		c.statement(before.name, before.text, [])
+	]
+	return Effect.flatMap(waitAll(messages, Duration.zero), (ran) => {
+		switch (ran.tag) {
+			case "Answered":
+				return sameAnswer(ran.answers, 0, 2)
+					? Effect.fail(
+							unavailable(
+								"connect",
+								"the Hyperdrive binding caches reads; grizzle needs --caching-disabled"
+							)
+						)
+					: Effect.void
+			case "Failed":
+				return Effect.fail(unavailable("handshake", ran.failure.message))
+			case "Silent":
+				return Effect.fail(
+					unavailable("handshake", "the cache probe did not answer by the deadline")
+				)
+		}
+	})
+}
+
 /** The server's facts, read once per session; a changed mode is logged and starts the verifier, never refusing. */
 const factsOf = (session: Session): Effect.Effect<ServerFacts, Unavailable, Deadline> => {
 	const known = session.state.facts
@@ -238,16 +282,22 @@ const factsOf = (session: Session): Effect.Effect<ServerFacts, Unavailable, Dead
 				if (judged instanceof Unavailable) {
 					return Effect.fail(judged)
 				}
-				session.state.facts = { tag: "Known", value: judged }
-				return judged.mode === judged.recorded
-					? Effect.succeed(judged)
-					: Effect.logWarning("PlanAdviceModeChanged", {
-							recorded: judged.recorded,
-							server: judged.mode
-						}).pipe(
-							Effect.andThen(session.transport.background(verify(session, judged.mode))),
-							Effect.as(judged)
-						)
+				const learned = Effect.sync(() => {
+					session.state.facts = { tag: "Known", value: judged }
+				}).pipe(Effect.as(judged))
+				const announced =
+					judged.mode === judged.recorded
+						? learned
+						: Effect.logWarning("PlanAdviceModeChanged", {
+								recorded: judged.recorded,
+								server: judged.mode
+							}).pipe(
+								Effect.andThen(session.transport.background(verify(session, judged.mode))),
+								Effect.andThen(learned)
+							)
+				return session.transport.mode.tag === "Hyperdrive"
+					? Effect.andThen(probeCache(session, lease), announced)
+					: announced
 			}
 		)
 	)
@@ -344,6 +394,21 @@ const prologueParams = (
 		session.login.contractId
 	])
 
+/** A transaction that did not answer: failed inside its lease, so the client is destroyed, then read as its Ran. */
+class NotAnswered extends Data.TaggedError("NotAnswered")<{ readonly ran: Ran }> {}
+
+/**
+ * A server that answered BEGIN or COMMIT with another command: a rollback by construction (the login holds no grant,
+ * so nothing after a BEGIN that did not open a transaction could write), read as a protocol violation (08P01).
+ */
+const protocolViolation = (message: string): Failure => ({
+	tag: "Server",
+	code: "08P01",
+	constraint: "",
+	detail: "",
+	message
+})
+
 /**
  * One call's transaction in one pipeline: `begin`, the prologue, the statement, `COMMIT`. Past the deadline (whose
  * remainder the prologue gave the server as its timeouts) a direct connection asks the server to cancel; the runtime
@@ -373,20 +438,13 @@ const transact = (
 						return ran
 					}
 					const [b, , , commit] = ran.answers
-					return b?.command !== "BEGIN"
-						? {
-								tag: "Failed",
-								failure: { tag: "Lost", message: `BEGIN answered ${b?.command ?? "nothing"}` }
-							}
-						: commit?.command !== "COMMIT"
-							? {
-									tag: "Failed",
-									failure: {
-										tag: "Lost",
-										message: `COMMIT answered ${commit?.command ?? "nothing"}`
-									}
-								}
-							: ran
+					const ended =
+						b?.command !== "BEGIN"
+							? `BEGIN answered ${b?.command ?? "nothing"}`
+							: commit?.command !== "COMMIT"
+								? `COMMIT answered ${commit?.command ?? "nothing"}`
+								: ""
+					return ended === "" ? ran : { tag: "Failed", failure: protocolViolation(ended) }
 				}
 				return Effect.flatMap(waitAll(messages, Duration.zero), (first) =>
 					first.tag !== "Silent"
@@ -397,9 +455,15 @@ const transact = (
 									: Effect.void,
 								Effect.map(waitAll(messages, Duration.millis(session.login.slaMillis)), checked)
 							)
+				).pipe(
+					Effect.filterOrFail(
+						(ran): ran is Ran & { readonly tag: "Answered" } => ran.tag === "Answered",
+						(ran) => new NotAnswered({ ran })
+					)
 				)
 			})
-		)
+		),
+		Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
 	)
 
 /** The statement's rows of a read's transaction, or the read's error. */
@@ -453,8 +517,16 @@ export const read = <I, O, R extends string>(
 		return out
 	})
 
-const edgeAt = <Row>(row: Row | undefined, cursorOf: (row: Row) => string): Edge =>
-	row === undefined ? { tag: "End" } : { tag: "More", cursor: cursorOf(row) }
+/** The edge at the first or last row of a page: the cursor of that row, or `End` for a page of none. */
+const edgeAt = <Row>(
+	rows: ReadonlyArray<Row>,
+	at: "first" | "last",
+	cursorOf: (row: Row) => string
+): Edge =>
+	Option.match(at === "first" ? Arr.head(rows) : Arr.last(rows), {
+		onNone: (): Edge => ({ tag: "End" }),
+		onSome: (r): Edge => ({ tag: "More", cursor: cursorOf(r) })
+	})
 
 const pageStep = <I>(form: PageForm<I>, from: BidirectionalFrom): Step<PageCall<I>> => {
 	switch (from.tag) {
@@ -487,12 +559,12 @@ export const page = <I, Row, F extends PageFormTag, R extends string>(
 		const inOrder = backward ? Arr.reverse(kept) : kept
 		const beyond: Edge =
 			decodedRows.length > call.size
-				? edgeAt(backward ? inOrder[0] : inOrder.at(-1), program.cursorOf)
+				? edgeAt(inOrder, backward ? "first" : "last", program.cursorOf)
 				: { tag: "End" }
 		const behind: Edge =
 			program.form.tag === "Bidirectional" &&
 			(call.from.tag === "After" || call.from.tag === "Before")
-				? edgeAt(backward ? inOrder.at(-1) : inOrder[0], program.cursorOf)
+				? edgeAt(inOrder, backward ? "last" : "first", program.cursorOf)
 				: { tag: "End" }
 		return backward
 			? { rows: inOrder, before: beyond, after: behind }

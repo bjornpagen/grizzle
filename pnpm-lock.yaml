@@ -264,6 +264,9 @@ importers:
       '@bjornpagen/devtools':
         specifier: link:vendor/toolchain/packages/devtools
         version: link:vendor/toolchain/packages/devtools
+      '@bjornpagen/grizzle-run':
+        specifier: link:packages/run
+        version: link:packages/run
       '@bjornpagen/grizzle-text':
         specifier: link:packages/text
         version: link:packages/text

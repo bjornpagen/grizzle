@@ -301,6 +301,11 @@ export interface Login<Name extends string, Roles> {
 	 * JSON for `grizzle_r.claims`, `$4` the statement's advice, `$5` the contract id the fence checks.
 	 */
 	readonly prologue: Statement
+	/**
+	 * The Hyperdrive cache probe: `read` answers one cacheable row of a counter, `bump` changes it. Run read, bump, read
+	 * once per isolate: the same answer twice means the binding caches reads, which grizzle refuses.
+	 */
+	readonly cacheProbe: { readonly read: Statement; readonly bump: Statement }
 	/** One row of the handshake's facts (docs/generated-module.md section 5.5), run once per pool or isolate. */
 	readonly handshake: Statement
 	/** The binding's lease: `lease_binding($1 deployment, $2 fingerprint)`, renewed when a quarter of `ttlMillis` passed. */
