@@ -578,7 +578,7 @@ export const aLoadUnderARolePrefixEntersTheRolesItsInstallationInstalled = prope
 						}).pipe(Effect.scoped)
 						const [verdict] = outcome.verdicts
 						assert.deepEqual(
-							verdict?.kind === "refused" && verdict.refusal._tag === "OutsideWorld"
+							verdict?.kind === "refused" && verdict.refusal._tag === "outsideWorld"
 								? { document: 0, relation: verdict.refusal.relation }
 								: { document: -1, relation: verdict?.kind ?? "none" },
 							{ document: 0, relation: "ShelvedEdition" },
