@@ -856,6 +856,14 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/sql/print.ts",
+				original:
+					"\t\t\t\t\t\t`CREATE TEMP TABLE ${addedTable(t.added)} (${printAddedColumns(t.added)}) ${heapAccess} ON COMMIT DELETE ROWS;`\n",
+				replacement:
+					"\t\t\t\t\t\t`CREATE TEMP TABLE ${addedTable(t.added)} (${printAddedColumns(t.added)}) ${heapAccess} ON COMMIT DELETE ROWS; CREATE INDEX ON ${addedTable(t.added)} (${quoteIdent(t.added.document)});`\n",
+				why: "A session table with an index has it rebuilt at every COMMIT (heap.c RelationTruncateIndexes, index.c index_update_stats' relcache invalidation), so every cached plan over it is stale and the full-size apply plans again."
+			},
+			{
 				file: "packages/grizzle/src/adapter/load/run.ts",
 				original: "\t\t\t\tpreparedStatement(form.apply, [",
 				replacement: "\t\t\t\toneShotStatement(form.apply.sql, [",
