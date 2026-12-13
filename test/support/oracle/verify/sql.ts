@@ -3480,9 +3480,10 @@ const endsColumnDefinition = (before: Token | undefined): boolean => {
 
 /**
  * Whether NULL at `i`, in a PL/pgSQL body, ends a column constraint NOT NULL of a session table's CREATE TEMPORARY
- * TABLE "pg_temp".<name> (<columns>) the body runs: a rule judge's delta or sentinel, stood up by a table's stand-up
- * (physical/ddl/rules.ts addStandUps), at the level of the table's element list, after a predecessor that ends a column's
- * definition.
+ * (or TEMP, PostgreSQL's one spelling of the same) TABLE "pg_temp".<name> (<columns>) the body runs: a rule judge's delta
+ * or sentinel, stood up by a table's stand-up (physical/ddl/rules.ts addStandUps), or a load's session table its open
+ * makes (physical/ddl/load-apply.ts), at the level of the table's element list, after a predecessor that ends a column's
+ * definition: the constraint's grammar, never a NULL value.
  */
 const isSessionTableNotNull = (
 	tokens: ReadonlyArray<Token>,
@@ -3505,7 +3506,7 @@ const isSessionTableNotNull = (
 			isPunct(tokens[j - 2], ".") &&
 			part(tokens[j - 3], "pg_temp") &&
 			isWord(tokens[j - 4], "TABLE") &&
-			isWord(tokens[j - 5], "TEMPORARY") &&
+			(isWord(tokens[j - 5], "TEMPORARY") || isWord(tokens[j - 5], "TEMP")) &&
 			isWord(tokens[j - 6], "CREATE") &&
 			endsColumnDefinition(tokens[i - 2])
 	)
@@ -3739,11 +3740,11 @@ class TextAuditor {
 				 * place its grammar takes a string and no expression, so no cast stands there (sql/ast.ts PlStatement
 				 * `guarded`).
 				 */
-				if (
+				const handlerCondition =
 					shape === "plBody" &&
 					isWord(prev, "SQLSTATE") &&
 					(isWord(tokens[i - 2], "WHEN") || isWord(tokens[i - 2], "OR"))
-				) {
+				if (handlerCondition) {
 					break
 				}
 				if (
