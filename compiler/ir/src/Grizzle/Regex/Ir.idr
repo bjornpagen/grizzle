@@ -212,8 +212,8 @@ Count = Bits64
 
 ||| The count a numeral reads as: its value, held at 2^53.
 public export
-countOf : Nat -> Count
-countOf n = let i = the Integer (cast n) in if i > 9007199254740992 then 9007199254740992 else fromInteger i
+countOf : Integer -> Count
+countOf i = if i > 9007199254740992 then 9007199254740992 else fromInteger i
 
 ||| The greatest count of a repetition: a whole number, or none.
 public export
@@ -586,17 +586,100 @@ isNever _ = False
 -- Smart constructors, over nodes that carry their summaries, so a parse summarizes each node once
 --------------------------------------------------------------------------------
 
+-- A profile as one of eight numbers, for sets of profiles.
+public export
+profileCode : Profile -> Nat
+profileCode p = (if p.consumes then 1 else 0) + (if p.passesBol then 2 else 0) + (if p.passesEol then 4 else 0)
+
+public export
+insertProfile : Profile -> List Profile -> List Profile
+insertProfile p [] = [p]
+insertProfile p (q :: qs) = case compare (profileCode p) (profileCode q) of
+  LT => p :: q :: qs
+  EQ => q :: qs
+  GT => q :: insertProfile p qs
+
+||| The profiles of either (ascending by code, each once).
+public export
+unionProfiles : List Profile -> List Profile -> List Profile
+unionProfiles [] b = b
+unionProfiles (p :: ps) b = unionProfiles ps (insertProfile p b)
+
+||| The profiles of a path of a followed by one of b.
+public export
+followProfiles : List Profile -> List Profile -> List Profile
+followProfiles a b = go a []
+  where
+    go : List Profile -> List Profile -> List Profile
+    go [] acc = acc
+    go (p :: ps) acc = go ps (foldl (\acc2, q => if canFollow p q then insertProfile (joinProfile p q) acc2 else acc2) acc b)
+
+public export
+sameProfiles : List Profile -> List Profile -> Bool
+sameProfiles a b = map profileCode a == map profileCode b
+
+public export
+epsProfiles : List Profile
+epsProfiles = [MkProfile False False False]
+
+||| The profiles of min to max copies of a body. The profiles of k + 1 copies are a function of those of k, so once two
+||| counts in a row have the same set every later count has it too; the eight profiles stabilise within eight copies,
+||| so this reads no count beyond comparing it, and costs the same for {1,64} as for {1,4}.
+public export
+repeatProfiles : List Profile -> Count -> RepeatMax -> List Profile
+repeatProfiles body m x = go 16 0 epsProfiles []
+  where
+    reached : Count -> RepeatMax -> Bool
+    reached k (UpTo n) = k == n
+    reached _ NoLimit = False
+
+    go : Nat -> Count -> List Profile -> List Profile -> List Profile
+    go Z _ copies out = unionProfiles out copies
+    go (S f) k copies out =
+      let out' = if k >= m then unionProfiles out copies else out in
+      if reached k x then out'
+      else let next = followProfiles copies body in
+           if sameProfiles next copies then unionProfiles out' copies
+           else go f (k + 1) next out'
+
+mutual
+  ||| The profiles of a regex's viable paths, without its byte bounds.
+  public export
+  regexProfiles : Regex -> List Profile
+  regexProfiles Never = []
+  regexProfiles Eps = epsProfiles
+  regexProfiles (Chars s) = if csIsEmpty s then [] else [MkProfile True False False]
+  regexProfiles Bol = [MkProfile False True False]
+  regexProfiles Eol = [MkProfile False False True]
+  regexProfiles (Seq xs) = seqProfiles xs
+  regexProfiles (Alt xs) = altProfiles xs
+  regexProfiles (Repeat b m x) = repeatProfiles (regexProfiles b) m x
+
+  seqProfiles : List Regex -> List Profile
+  seqProfiles [] = epsProfiles
+  seqProfiles (x :: xs) = followProfiles (regexProfiles x) (seqProfiles xs)
+
+  altProfiles : List Regex -> List Profile
+  altProfiles [] = []
+  altProfiles (x :: xs) = unionProfiles (regexProfiles x) (altProfiles xs)
+
+||| The profiles of a summary's classes.
+public export
+profilesOf : Summary -> List Profile
+profilesOf cs = foldl (\acc, c => insertProfile c.profile acc) [] cs
+
 ||| A node of the IR with its paths by profile.
 public export
 record Node where
   constructor MkNode
   regex : Regex
-  paths : Summary
+  ||| The profiles of its viable paths: none for the empty language. Byte bounds are summarize's, on demand.
+  paths : List Profile
 
 ||| A node of a regex, its summary computed.
 public export
 nodeOf : Regex -> Node
-nodeOf r = MkNode r (summarize r)
+nodeOf r = MkNode r (regexProfiles r)
 
 public export
 neverNode : Node
@@ -604,7 +687,7 @@ neverNode = MkNode Never []
 
 public export
 epsNode : Node
-epsNode = MkNode Eps epsSummary
+epsNode = MkNode Eps epsProfiles
 
 public export
 anyNever : List Node -> Bool
@@ -633,9 +716,9 @@ flattenSeq acc (n :: ns) = case n.regex of
   x => flattenSeq (pushItem acc x) ns
 
 public export
-catAll : List Node -> Summary
-catAll [] = epsSummary
-catAll (n :: ns) = catSummary n.paths (catAll ns)
+catAll : List Node -> List Profile
+catAll [] = epsProfiles
+catAll (n :: ns) = followProfiles n.paths (catAll ns)
 
 ||| The sequence of the nodes: the empty language when one is, or when no path can pass its anchors in order.
 public export
@@ -672,9 +755,9 @@ sortArms acc [] = acc
 sortArms acc (x :: xs) = sortArms (insertSorted x acc) xs
 
 public export
-altAll : List Node -> Summary
+altAll : List Node -> List Profile
 altAll [] = []
-altAll (n :: ns) = altSummary n.paths (altAll ns)
+altAll (n :: ns) = unionProfiles n.paths (altAll ns)
 
 ||| The alternation of the nodes, in canonical order, each arm once.
 public export
@@ -708,7 +791,7 @@ repeatNode b m x =
     isEps _ = False
 
     repeated : Node
-    repeated = let paths = repeatSummary b.paths m x in
+    repeated = let paths = repeatProfiles b.paths m x in
                if null paths then neverNode else MkNode (Repeat b.regex m x) paths
 
 public export
@@ -740,10 +823,6 @@ cpOf c = cast (ord c)
 public export
 isDigitChar : Char -> Bool
 isDigitChar c = andB (c >= '0') (c <= '9')
-
-public export
-digitVal : Char -> Nat
-digitVal c = cast (ord c - ord '0')
 
 public export
 hexVal : Char -> Lookup CodePoint
@@ -820,7 +899,7 @@ offsetOf srcLen rest = minus srcLen (len rest)
 public export
 record Digits (cs : List Char) where
   constructor MkDigits
-  value : Nat
+  value : Integer
   count : Nat
   rest : List Char
   0 within : (len rest <= len cs) = True
@@ -829,10 +908,10 @@ public export
 readDigits : (cs : List Char) -> Digits cs
 readDigits cs = go 0 0 cs (leSelf cs)
   where
-    go : Nat -> Nat -> (ys : List Char) -> (0 _ : (len ys <= len cs) = True) -> Digits cs
+    go : Integer -> Nat -> (ys : List Char) -> (0 _ : (len ys <= len cs) = True) -> Digits cs
     go v n [] p = MkDigits v n [] p
     go v n (y :: ys) p =
-      if isDigitChar y then go (v * 10 + digitVal y) (S n) ys (natLeTrans (natLeSuccR (leSelf ys)) p)
+      if isDigitChar y then go (v * 10 + cast (ord y - ord '0')) (S n) ys (natLeTrans (natLeSuccR (leSelf ys)) p)
                        else MkDigits v n (y :: ys) p
 
 -- Hexadecimal digits at the head of cs, as a code point (held past maxCodePoint once it passes it).
@@ -1028,7 +1107,7 @@ classToken srcLen at cs = case classBody srcLen at (len cs) csEmpty cs (leSelf c
 
 -- After `{m,` (cs follows the comma's digits).
 public export
-maxEnd : Nat -> Nat -> Nat -> Nat -> (cs : List Char) -> Read cs (String, Count, RepeatMax)
+maxEnd : Nat -> Integer -> Integer -> Nat -> (cs : List Char) -> Read cs (String, Count, RepeatMax)
 maxEnd at m x k ('}' :: r) =
   if k == 0 then fault at "{" IncompleteQuantifier
   else if m <= x then ReadOk ("{" ++ show m ++ "," ++ show x ++ "}", countOf m, UpTo (countOf x)) r (leDrop ['}'] r)
@@ -1037,7 +1116,7 @@ maxEnd at _ _ _ _ = fault at "{" IncompleteQuantifier
 
 -- After `{m` (cs follows its digits).
 public export
-minEnd : Nat -> Nat -> (cs : List Char) -> Read cs (String, Count, RepeatMax)
+minEnd : Nat -> Integer -> (cs : List Char) -> Read cs (String, Count, RepeatMax)
 minEnd at m ('}' :: r) = ReadOk ("{" ++ show m ++ "}", countOf m, UpTo (countOf m)) r (leDrop ['}'] r)
 minEnd at m (',' :: '}' :: r) = ReadOk ("{" ++ show m ++ ",}", countOf m, NoLimit) r (leDrop [',', '}'] r)
 minEnd at m (',' :: r) =
