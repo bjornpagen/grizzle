@@ -264,8 +264,12 @@ const arraysColumns = (source: ArraysSource, alias: string): Columns => {
 			return new Set([alias])
 		case "columns":
 			return columnArraysNames(source)
-		case "input":
-			return columnArraysNames(boundArraysOf(source.arrays))
+		case "input": {
+			const names = columnArraysNames(boundArraysOf(source.arrays))
+			return source.form.kind === "normal" && names !== undefined
+				? new Set([...names, source.form.document])
+				: names
+		}
 		case "carried":
 		case "setting":
 			return new Set(source.columns.map((c) => c.definition.name))

@@ -114,7 +114,7 @@ export const stageDomains = (stage: DrawnStage, schemas: StageSchemas) =>
 const columnTypeSql = (type: ScalarType, schemas: StageSchemas): string =>
 	printType(baseTypeOf(type, schemas))
 
-/** A stage `name` of `types`' columns c1..ck after its int4 ordinal `o`, as the engine prints one. */
+/** A stage `name` of `types`' columns c1..ck after its int4 ordinals `o` and `load_document`, as the engine prints one. */
 export const stageOf = (name: string, types: ReadonlyArray<string>): StageTexts => {
 	const table = `pg_temp.${quoteIdent(name)}`
 	const columns = Arr.join(
@@ -123,10 +123,10 @@ export const stageOf = (name: string, types: ReadonlyArray<string>): StageTexts 
 	)
 	return {
 		create: testSql(
-			`CREATE TEMP TABLE IF NOT EXISTS ${table} (o pg_catalog.int4, ${columns}) ON COMMIT DELETE ROWS`
+			`CREATE TEMP TABLE IF NOT EXISTS ${table} (o pg_catalog.int4, load_document pg_catalog.int4, ${columns}) ON COMMIT DELETE ROWS`
 		),
 		copy: testSql(
-			`COPY ${table} (o, ${Arr.join(
+			`COPY ${table} (o, load_document, ${Arr.join(
 				Arr.map(types, (_, i) => `c${i + 1}`),
 				", "
 			)}) FROM STDIN (FORMAT binary)`
@@ -154,7 +154,7 @@ const copyColumns = (stage: DrawnStage): ReadonlyArray<StagedColumn> =>
 
 /** The drawn stage's rows as its COPY streams them. */
 export const drawnRows = (stage: DrawnStage): CopyRows =>
-	succeeded(copyRows("Case", stage.rows, copyColumns(stage)))
+	succeeded(copyRows("Case", [{ document: 0, count: stage.rows, columns: copyColumns(stage) }]))
 
 /** How many frames the rows' stream takes at the session's frame. */
 export const framesOf = (rows: CopyRows): number => {
@@ -323,17 +323,19 @@ export const counted = stageOf("grizzle_s_counted", ["pg_catalog.int4"])
 /** `n` int4 rows, 1 to n, as a stage of counted's shape streams them. */
 export const countedRows = (n: number): CopyRows =>
 	succeeded(
-		copyRows(
-			"Case",
-			n,
-			measuredArray(
-				columnSend(plainType("int4"), kindRosterCodes),
-				"Case",
-				Array.from({ length: n }, (_, i) =>
-					succeeded(parseValue(carrierSpecOf(plainType("int4"), kindRosterCodes), i + 1))
-				)
-			).staged
-		)
+		copyRows("Case", [
+			{
+				document: 0,
+				count: n,
+				columns: measuredArray(
+					columnSend(plainType("int4"), kindRosterCodes),
+					"Case",
+					Array.from({ length: n }, (_, i) =>
+						succeeded(parseValue(carrierSpecOf(plainType("int4"), kindRosterCodes), i + 1))
+					)
+				).staged
+			}
+		])
 	)
 
 /** `n` bytea rows, each admitted, the one at `changed` changed by its caller after admission (bytesSend). */
@@ -345,10 +347,13 @@ export const changedBytesRows = (n: number, changed: number): CopyRows => {
 		target[0] = (target[0] ?? 0) ^ 0xff
 	}
 	return succeeded(
-		copyRows(
-			"Case",
-			n,
-			measuredArray(columnSend(codecTypes.bytes, kindRosterCodes), "Case", admitted).staged
-		)
+		copyRows("Case", [
+			{
+				document: 0,
+				count: n,
+				columns: measuredArray(columnSend(codecTypes.bytes, kindRosterCodes), "Case", admitted)
+					.staged
+			}
+		])
 	)
 }

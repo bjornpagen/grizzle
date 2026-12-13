@@ -168,3 +168,10 @@ export {
 	readLawDetail
 } from "#compiler/runtime/write/refusal.ts"
 export { variantOn, variantsTraverse } from "#compiler/served/variants.ts"
+export {
+	type BindRefusal,
+	type BoundDocument,
+	bindDocument,
+	copyStages
+} from "#compiler/load/ingest.ts"
+export { type DocOrdinal, docOrdinal } from "#compiler/load/types.ts"

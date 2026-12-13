@@ -966,6 +966,22 @@ export interface StageCopy {
 }
 
 /**
+ * A load's added table of one relation (load/stage.ts, load/types.ts Twin): the temporary table, ON COMMIT DELETE ROWS,
+ * its `name` in pg_temp, that the load's insert into the relation fills with the primary key of each row it inserted,
+ * each key column by its name in the relation's table and its kind, a pg_catalog base as a stage's (StageKind), so a
+ * session holding it holds no installation type, after `load_document`, the least document stating the key; its
+ * primary key the key's columns, and an index on load_document.
+ */
+export interface AddedTable {
+	readonly name: string
+	/** Its leading column's name, each row's document's ordinal: a twin's `load_document`, the refusals' `document`. */
+	readonly document: string
+	readonly columns: NonEmptyReadonlyArray<{ readonly name: string; readonly kind: StageKind }>
+	/** Its primary key's columns, by name, each one of `columns` (or `document`): a twin's its relation's key. */
+	readonly key: NonEmptyReadonlyArray<string>
+}
+
+/**
  * Rows as arrays, one array per column, all of one length, read in lockstep, one row per index: a relation input's,
  * each array a value placeholder its caller binds (`columns`), or, for an input of no column, which PostgreSQL holds as
  * rows of no column, the count of its facts; or the rows a row of the statement carries (`carried`), each array a
@@ -990,10 +1006,28 @@ export type ArraysSource =
 			/** The alias the staged read scans the stage under, inside its planned-apart select (sql/print.ts
 			 * printStaged), which the binding names and its plan's staged advice targets (sql/plan.ts PlanScan `input`). */
 			readonly scan: string
+			/** How the read reads the stage (StagedForm): a call's rows as they are, or a load's input's normal form. */
+			readonly form: StagedForm
 	  }
 	| { readonly kind: "count"; readonly count: ValuePlaceholder }
 	| { readonly kind: "carried"; readonly columns: NonEmptyReadonlyArray<CarriedColumn> }
 	| { readonly kind: "setting"; readonly columns: NonEmptyReadonlyArray<CarriedColumn> }
+
+/**
+ * How a statement reads its input's stage (ArraysSource `input`): `asIs`, every row, a call's input being normalized on
+ * the host (write/normalize), one fact a row; or `normal`, a load's, whose stage holds every document's rows of the
+ * input, a fact two documents state twice: the input's normal form, one row per fact, the first document's (the least
+ * `load_document`, then `o`), every stage column (`columns`, c1..ck) compared, as the host's normalization compares
+ * whole facts (sql/print.ts printStaged), each row delivering that document's ordinal under `document`, a call's Bind
+ * form its one document's, 0.
+ */
+export type StagedForm =
+	| { readonly kind: "asIs" }
+	| {
+			readonly kind: "normal"
+			readonly columns: NonEmptyReadonlyArray<string>
+			readonly document: string
+	  }
 
 /**
  * One key of a probed table bound to a value of the row that drives the probe, a column of a source before it, and
@@ -1926,9 +1960,12 @@ export type ConflictAction =
  * An INSERT's ON CONFLICT: none, so a conflict raises, or the arbiter it names and what it does there, by its columns or
  * by its constraint's name. A PL/pgSQL function whose variables share a name with the arbiter's columns names it by its
  * constraint, which no variable shadows: a head's stamp, whose result columns are its head's own (physical/ddl/stamps.ts).
+ * A load's insert (load/stage.ts) names none and does nothing (`any`): a row that meets any unique or exclusion
+ * constraint of its table is not inserted, which the load's checks then judge (load/types.ts).
  */
 export type OnConflict =
 	| { readonly kind: "none" }
+	| { readonly kind: "any"; readonly action: DoNothing }
 	| {
 			readonly kind: "columns"
 			readonly columns: NonEmptyReadonlyArray<string>

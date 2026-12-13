@@ -17,6 +17,7 @@ import type {
 	Select,
 	SqlStatement,
 	StageCopy,
+	AddedTable,
 	StageTexts,
 	StatementText,
 	UnprintedSql
@@ -267,6 +268,14 @@ export const emit = (
  * it granted to PUBLIC, so every role the login enters reads and fills it (sql/print.ts printStageCreate); and its COPY ... FROM STDIN
  * (FORMAT binary), which admits each row by the copy's checks (sql/catalog.ts StageStatement).
  */
+/**
+ * A load's added table's creation (sql/ast.ts AddedTable, sql/catalog.ts StageStatement `createAdded`) as one simple
+ * Query's text, as a stage's (`stageTexts`): the ledger's fence (`fence`), its table, its index on its document column
+ * and its grant.
+ */
+export const addedText = (added: AddedTable, fence: LockTable): EmittedText =>
+	emitted(printStageCreate({ kind: "createAdded", fence, added }))
+
 export const stageTexts = (copy: StageCopy, fence: LockTable): StageTexts => ({
 	create: emitted(printStageCreate({ kind: "createStage", fence, copy })),
 	copy: emitCatalog({ kind: "copyStage", copy })
