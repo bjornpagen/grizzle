@@ -36,8 +36,11 @@ q = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [] idT BagHead
 q' : Rel [] [] HeadT
 q' = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [ELit TyBool (LitBool False)] idT BagHead
 
+bounds : String -> String -> CallRows
+bounds _ _ = Declared 1
+
 env : RuleEnv []
-env = MkRuleEnv (\_, _ => Declared 1) IgnoreBounds NoBindings
+env = MkRuleEnv bounds IgnoreBounds NoBindings
 
 -- RESEARCH-A's forgery (RA-6-1, research/RESEARCH-A/forge/Forge.idr), verbatim: it compiled and ran at next 04b5a6cf13.
 failing "Undefined name applyRule"
@@ -55,7 +58,17 @@ failing "Contractum"
   forgedFired : Fired ForgeControl.env ForgeControl.q
   forgedFired = Rewrote SelectFalse q' (ByBody Refl)
 
--- A pass result is built only by Opt.Passes.
+-- A derivation naming q' carries a contraction, under the environment its index names.
+failing "Contractum"
+  forgedDerivation : Derivation ForgeControl.env ForgeControl.q ForgeControl.q'
+  forgedDerivation = Here SelectFalse (ByBody Refl)
+
+-- A relation's optimization is built only by Opt.Passes.
 failing "MkOptimizing"
-  forgedOptimizing : Optimizing ForgeControl.q
-  forgedOptimizing = MkOptimizing q' Same []
+  forgedOptimizing : Optimizing ForgeControl.bounds ForgeControl.q
+  forgedOptimizing = MkOptimizing q' NoPass
+
+-- So is a program's record of one.
+failing "MkOptimizedRel"
+  forgedRel : OptimizedRel
+  forgedRel = MkOptimizedRel bounds _ _ q q' NoPass

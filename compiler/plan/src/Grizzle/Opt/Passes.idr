@@ -3,8 +3,8 @@
 ||| component).
 |||
 ||| A pass sweeps a term bottom up, trying its rules in their fixed order at each node once its children are swept, and
-||| repeats the sweep while a sweep changed something. Every change is a contraction by its rule (`Opt.Rules.Contraction`), carried up
-||| the changed path by an erased `Opt.Rules.Derivation`, and logged for replay (`Opt.Rules.Replay`),
+||| repeats the sweep while a sweep changed something. Every change is a contraction by its rule (`Opt.Rules.Contraction`),
+||| carried up the changed path by an `Opt.Rules.Derivation`, the one replay script of the optimization,
 ||| and every rule of a pass strictly lowers the pass's measure (each rule states by how much), so a sweep that changed
 ||| something lowers it; the pass checks that it did, and a sweep that changed something without lowering it is an
 ||| internal compiler error (a rule broke its stated effect), never a silent stop. The loop recurses on the measure
@@ -28,6 +28,7 @@ import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
 import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules
+import Data.DPair
 import Control.WellFounded
 import Data.Nat
 import Data.List1
@@ -160,198 +161,208 @@ measureOf p q = (measured p q).measure
 --------------------------------------------------------------------------------------------------------------------
 -- Sweeps
 
-||| A subterm after a sweep: kept as it was, or moved, with its derivation (erased) and the replay log so far.
-data Settled : Rel renv cenv h -> Type where
-  Kept  : Settled q
-  Moved : (q' : Rel renv cenv h) -> (0 d : Derivation q q') -> (log : List Replay) -> Settled q
+||| A subterm after a sweep under an environment: kept as it was, or moved, with its derivation (the replay script of
+||| the move).
+data Settled : RuleEnv renv -> Rel renv cenv h -> Type where
+  Kept  : Settled env q
+  Moved : (q' : Rel renv cenv h) -> (d : Derivation env q q') -> Settled env q
 
 ||| A sweep's answer: the settled term, or the inconsistency a rule met.
-data Swept : Rel renv cenv h -> Type where
-  Failed : (why : String) -> Swept q
-  Sound  : Settled q -> Swept q
+data Swept : RuleEnv renv -> Rel renv cenv h -> Type where
+  Failed : (why : String) -> Swept env q
+  Sound  : Settled env q -> Swept env q
 
-termOf : (q : Rel renv cenv h) -> Settled q -> Rel renv cenv h
-termOf q Kept           = q
-termOf _ (Moved q' _ _) = q'
+termOf : (q : Rel renv cenv h) -> Settled env q -> Rel renv cenv h
+termOf q Kept         = q
+termOf _ (Moved q' _) = q'
 
-0 derivationOf : (s : Settled q) -> Derivation q (termOf q s)
-derivationOf Kept          = Same
-derivationOf (Moved _ d _) = d
+derivationOf : (s : Settled env q) -> Derivation env q (termOf q s)
+derivationOf Kept        = Same
+derivationOf (Moved _ d) = d
 
-logAfter : Settled q -> List Replay -> List Replay
-logAfter Kept           log = log
-logAfter (Moved _ _ l)  _   = l
-
-moved : Settled q -> Bool
-moved Kept          = False
-moved (Moved _ _ _) = True
+moved : Settled env q -> Bool
+moved Kept        = False
+moved (Moved _ _) = True
 
 ||| A union's further arms after a sweep.
-data SettledArms : List (Rel renv cenv h) -> Type where
-  ArmsKept  : SettledArms as
-  ArmsMoved : (as' : List (Rel renv cenv h)) -> (0 ds : Derivations as as') -> (log : List Replay) -> SettledArms as
+data SettledArms : RuleEnv renv -> List (Rel renv cenv h) -> Type where
+  ArmsKept  : SettledArms env as
+  ArmsMoved : (as' : List (Rel renv cenv h)) -> (ds : Derivations env as as') -> SettledArms env as
 
-data SweptArms : List (Rel renv cenv h) -> Type where
-  ArmsFailed : (why : String) -> SweptArms as
-  ArmsSound  : SettledArms as -> SweptArms as
+data SweptArms : RuleEnv renv -> List (Rel renv cenv h) -> Type where
+  ArmsFailed : (why : String) -> SweptArms env as
+  ArmsSound  : SettledArms env as -> SweptArms env as
 
-armsOf : (as : List (Rel renv cenv h)) -> SettledArms as -> List (Rel renv cenv h)
-armsOf as ArmsKept            = as
-armsOf _  (ArmsMoved as' _ _) = as'
+armsOf : (as : List (Rel renv cenv h)) -> SettledArms env as -> List (Rel renv cenv h)
+armsOf as ArmsKept          = as
+armsOf _  (ArmsMoved as' _) = as'
 
-0 sameArms : (as : List (Rel renv cenv h)) -> Derivations as as
-sameArms []        = NoArms
-sameArms (a :: as) = MoreArms Same (sameArms as)
+armsDerivationOf : (as : List (Rel renv cenv h)) -> (s : SettledArms env as) -> Derivations env as (armsOf as s)
+armsDerivationOf as ArmsKept           = SameArms
+armsDerivationOf _  (ArmsMoved _ ds)   = ds
 
-0 armsDerivationOf : (as : List (Rel renv cenv h)) -> (s : SettledArms as) -> Derivations as (armsOf as s)
-armsDerivationOf as ArmsKept            = sameArms as
-armsDerivationOf _  (ArmsMoved _ ds _)  = ds
-
-armsLogAfter : SettledArms as -> List Replay -> List Replay
-armsLogAfter ArmsKept          log = log
-armsLogAfter (ArmsMoved _ _ l) _   = l
-
-armsMoved : SettledArms as -> Bool
-armsMoved ArmsKept          = False
-armsMoved (ArmsMoved _ _ _) = True
+armsMoved : SettledArms env as -> Bool
+armsMoved ArmsKept        = False
+armsMoved (ArmsMoved _ _) = True
 
 ||| The pass's first rule that changes a node, after its children: the node's contraction chained after theirs.
-atNode : RuleEnv renv -> PassId -> (q : Rel renv cenv h) -> Settled q -> List Replay -> Swept q
-atNode env p q s log = case firstChange env (passRules p) (termOf q s) of
-  Declined        => Sound s
-  Rewrote r q2 c => Sound (Moved q2 (Chain (derivationOf s) (Here c))
-                                 (replayOf c :: logAfter s log))
-  Broke r why     => Failed ("optimizer rule " ++ ruleName r ++ " met " ++ why)
+atNode : (env : RuleEnv renv) -> PassId -> (q : Rel renv cenv h) -> Settled env q -> Swept env q
+atNode env p q s = case firstChange env (passRules p) (termOf q s) of
+  Declined       => Sound s
+  Rewrote r q2 c => Sound (Moved q2 (chain (derivationOf s) (Here r c)))
+  Broke r why    => Failed ("optimizer rule " ++ ruleName r ++ " met " ++ why)
 
 ||| A node rebuilt from moved children by its smart constructor: its stored mask must be the one the same constructor
 ||| gives its old children, or the node was stale, an internal inconsistency the rebuild would otherwise hide.
-rebuild : (stored, fromOld : ThinMask) -> Lazy (Swept q) -> Swept q
-rebuild stored fromOld moved =
-  if stored == fromOld then moved
+rebuild : (stored, fromOld : ThinMask) -> Lazy (Swept env q) -> Swept env q
+rebuild stored fromOld result =
+  if stored == fromOld then result
   else Failed "a node whose stored mask is not its children's (a stale mask) was rebuilt"
 
 mutual
-  ||| One bottom-up sweep: the children first, then the pass's first rule that changes the node. The replay log is
-  ||| threaded, latest first.
-  sweep : RuleEnv renv -> PassId -> (q : Rel renv cenv h) -> List Replay -> Swept q
-  sweep env p q log = case sweepChildren env p q log of
+  ||| One bottom-up sweep: the children first, then the pass's first rule that changes the node.
+  sweep : (env : RuleEnv renv) -> PassId -> (q : Rel renv cenv h) -> Swept env q
+  sweep env p q = case sweepChildren env p q of
     Failed why => Failed why
-    Sound s      => atNode env p q s log
+    Sound s    => atNode env p q s
 
   ||| The node with its children swept, rebuilt by its smart constructor (its mask recomputed) only where a child moved.
-  sweepChildren : RuleEnv renv -> PassId -> (q : Rel renv cenv h) -> List Replay -> Swept q
-  sweepChildren _ _ (Join _ _ _ _ _ _) _ = Sound Kept
-  sweepChildren env p (GroupBy hd input g m) log = case sweep env p input log of
-    Failed why          => Failed why
-    Sound Kept          => Sound Kept
-    Sound (Moved i d l) =>
-      rebuild m (relMask (mkGroupBy hd input g)) (Sound (Moved (mkGroupBy hd i g) (InGroupBy d) l))
-  sweepChildren env p (OrderLimit md input o lim m) log = case sweep env p input log of
-    Failed why          => Failed why
-    Sound Kept          => Sound Kept
-    Sound (Moved i d l) =>
-      rebuild m (relMask (mkOrderLimit md input o lim)) (Sound (Moved (mkOrderLimit md i o lim) (InOrderLimit d) l))
-  sweepChildren env p (FacetUnion a b rest m) log = case sweep env p a log of
+  sweepChildren : (env : RuleEnv renv) -> PassId -> (q : Rel renv cenv h) -> Swept env q
+  sweepChildren _ _ (Join _ _ _ _ _ _) = Sound Kept
+  sweepChildren env p (GroupBy hd input g m) = case sweep env p input of
+    Failed why        => Failed why
+    Sound Kept        => Sound Kept
+    Sound (Moved i d) => rebuild m (relMask (mkGroupBy hd input g)) (Sound (Moved (mkGroupBy hd i g) (InGroupBy d)))
+  sweepChildren env p (OrderLimit md input o lim m) = case sweep env p input of
+    Failed why        => Failed why
+    Sound Kept        => Sound Kept
+    Sound (Moved i d) =>
+      rebuild m (relMask (mkOrderLimit md input o lim)) (Sound (Moved (mkOrderLimit md i o lim) (InOrderLimit d)))
+  sweepChildren env p (FacetUnion a b rest m) = case sweep env p a of
     Failed why => Failed why
-    Sound sa => case sweep env p b (logAfter sa log) of
+    Sound sa => case sweep env p b of
       Failed why => Failed why
-      Sound sb => case sweepArms env p rest (logAfter sb (logAfter sa log)) of
+      Sound sb => case sweepArms env p rest of
         ArmsFailed why => Failed why
         ArmsSound sr =>
           if moved sa || moved sb || armsMoved sr
-            then rebuild m (relMask (mkFacetUnion a b rest)) $ Sound (Moved (mkFacetUnion (termOf a sa) (termOf b sb) (armsOf rest sr))
-                              (InUnion (derivationOf sa) (derivationOf sb) (armsDerivationOf rest sr))
-                              (armsLogAfter sr (logAfter sb (logAfter sa log))))
+            then rebuild m (relMask (mkFacetUnion a b rest)) $
+                   Sound (Moved (mkFacetUnion (termOf a sa) (termOf b sb) (armsOf rest sr))
+                                (InUnion (derivationOf sa) (derivationOf sb) (armsDerivationOf rest sr)))
             else Sound Kept
-  sweepChildren env p (Fix base arm m) log = case sweep env p base log of
+  sweepChildren env p (Fix base arm m) = case sweep env p base of
     Failed why => Failed why
-    Sound sb => case sweep (underFix env) p arm (logAfter sb log) of
+    Sound sb => case sweep (underFix env) p arm of
       Failed why => Failed why
       Sound ss =>
         if moved sb || moved ss
-          then rebuild m (relMask (mkFix base arm)) $ Sound (Moved (mkFix (termOf base sb) (termOf arm ss)) (InFix (derivationOf sb) (derivationOf ss))
-                            (logAfter ss (logAfter sb log)))
+          then rebuild m (relMask (mkFix base arm)) $
+                 Sound (Moved (mkFix (termOf base sb) (termOf arm ss)) (InFix (derivationOf sb) (derivationOf ss)))
           else Sound Kept
-  sweepChildren env p (Let bound body m) log = case sweep env p bound log of
+  sweepChildren env p (Let bound body m) = case sweep env p bound of
     Failed why => Failed why
-    Sound sb => case sweep (underLet env (termOf bound sb)) p body (logAfter sb log) of
+    Sound sb => case sweep (underLet env (termOf bound sb)) p body of
       Failed why => Failed why
       Sound sy =>
         if moved sb || moved sy
-          then rebuild m (relMask (mkLet bound body)) $ Sound (Moved (mkLet (termOf bound sb) (termOf body sy)) (InLet (derivationOf sb) (derivationOf sy))
-                            (logAfter sy (logAfter sb log)))
+          then rebuild m (relMask (mkLet bound body)) $
+                 Sound (Moved (mkLet (termOf bound sb) (termOf body sy)) (InLet (derivationOf sb) (derivationOf sy)))
           else Sound Kept
-  sweepChildren env p (DJoin k left right out m) log = case sweep env p left log of
+  sweepChildren env p (DJoin k left right out m) = case sweep env p left of
     Failed why => Failed why
-    Sound sl => case sweep env p right (logAfter sl log) of
+    Sound sl => case sweep env p right of
       Failed why => Failed why
       Sound sr =>
         if moved sl || moved sr
-          then rebuild m (relMask (mkDJoin k left right out)) $ Sound (Moved (mkDJoin k (termOf left sl) (termOf right sr) out)
-                            (InDJoin (derivationOf sl) (derivationOf sr)) (logAfter sr (logAfter sl log)))
+          then rebuild m (relMask (mkDJoin k left right out)) $
+                 Sound (Moved (mkDJoin k (termOf left sl) (termOf right sr) out)
+                              (InDJoin (derivationOf sl) (derivationOf sr)))
           else Sound Kept
 
-  sweepArms : RuleEnv renv -> PassId -> (as : List (Rel renv cenv h)) -> List Replay -> SweptArms as
-  sweepArms _ _ [] _ = ArmsSound ArmsKept
-  sweepArms env p (a :: as) log = case sweep env p a log of
+  sweepArms : (env : RuleEnv renv) -> PassId -> (as : List (Rel renv cenv h)) -> SweptArms env as
+  sweepArms _ _ [] = ArmsSound ArmsKept
+  sweepArms env p (a :: as) = case sweep env p a of
     Failed why => ArmsFailed why
-    Sound sa => case sweepArms env p as (logAfter sa log) of
+    Sound sa => case sweepArms env p as of
       ArmsFailed why => ArmsFailed why
       ArmsSound sr =>
         if moved sa || armsMoved sr
-          then ArmsSound (ArmsMoved (termOf a sa :: armsOf as sr) (MoreArms (derivationOf sa) (armsDerivationOf as sr))
-                                    (armsLogAfter sr (logAfter sa log)))
+          then ArmsSound (ArmsMoved (termOf a sa :: armsOf as sr) (MoreArms (derivationOf sa) (armsDerivationOf as sr)))
           else ArmsSound ArmsKept
 
-||| A relation optimized so far: the term, its derivation from the original (erased) and the replay log, latest first.
-||| Only this module builds one.
+||| The passes a relation went through, each its derivation under that pass's environment over the installation's
+||| call bounds, in sequence order.
+public export
+data Passed : (rowBounds : String -> String -> CallRows) -> Rel [] cenv h -> Rel [] cenv h -> Type where
+  NoPass   : Passed rowBounds q q
+  ThenPass : (p : PassId) -> Derivation (passEnv rowBounds p) q q' -> Passed rowBounds q' q'' -> Passed rowBounds q q''
+
+||| The rules a relation's passes fired, in firing order.
 export
-data Optimizing : Rel renv cenv h -> Type where
-  MkOptimizing : (q' : Rel renv cenv h) -> (0 d : Derivation q q') -> (log : List Replay) -> Optimizing q
+passedRules : Passed rowBounds q q' -> List RuleId
+passedRules NoPass           = []
+passedRules (ThenPass _ d r) = rulesFired d ++ passedRules r
+
+||| A relation's passes replayed from its original term under the call bounds: provably their result, and every
+||| instance met, in firing order.
+export
+replayPassed : (calls : String -> String -> CallRows) -> (q : Rel [] cenv h) -> Passed calls q q'
+            -> (Subset (Rel [] cenv h) (\x => x = q'), List Instance)
+replayPassed calls q d = replayFrom q Refl d
+  where
+    replayFrom : (x : Rel [] cenv h) -> (0 _ : x = q0) -> Passed calls q0 q1 -> (Subset (Rel [] cenv h) (\y => y = q1), List Instance)
+    replayFrom x Refl NoPass = (Element x Refl, [])
+    replayFrom x Refl (ThenPass p d rest) = case replay (passEnv calls p) x d of
+      (Element y prf, here) => case replayFrom y prf rest of
+        (result, later) => (result, here ++ later)
+
+||| A relation optimized: the term and the passes that made it, the one record of what fired where. Only this module
+||| builds one.
+export
+data Optimizing : (rowBounds : String -> String -> CallRows) -> Rel [] cenv h -> Type where
+  MkOptimizing : (q' : Rel [] cenv h) -> (d : Passed rowBounds q q') -> Optimizing rowBounds q
 
 ||| The optimized term.
 export
-optimizedTerm : Optimizing {renv} {cenv} {h} q -> Rel renv cenv h
-optimizedTerm (MkOptimizing q' _ _) = q'
+optimizedTerm : Optimizing {cenv} {h} rowBounds q -> Rel [] cenv h
+optimizedTerm (MkOptimizing q' _) = q'
 
-||| Its derivation from the original.
+||| The passes that made it.
 export
-0 optimizedDerivation : (o : Optimizing q) -> Derivation q (optimizedTerm o)
-optimizedDerivation (MkOptimizing _ d _) = d
+optimizedPasses : (o : Optimizing rowBounds q) -> Passed rowBounds q (optimizedTerm o)
+optimizedPasses (MkOptimizing _ d) = d
 
-||| The instances fired, latest first.
-export
-optimizingLog : Optimizing q -> List Replay
-optimizingLog (MkOptimizing _ _ l) = l
+||| One pass's result: the term and its derivation under the pass's environment.
+data PassResult : RuleEnv renv -> Rel renv cenv h -> Type where
+  MkPassResult : (q' : Rel renv cenv h) -> Derivation env q q' -> PassResult env q
 
 ||| A pass to its fixed point: sweeps while a sweep changes something, each change checked to lower the measure, the
 ||| recursion on the measure itself (`before`, well-founded on `<`; its accessibility proof is erased). A rule that met
 ||| an inconsistency, and a sweep that changed the term without lowering its measure, are internal compiler errors.
-runPass : RuleEnv [] -> PassId -> (before : Nat) -> (0 _ : Accessible LT before) -> (q : Rel [] cenv h) -> List Replay
-       -> Outcome (Optimizing q)
-runPass env p before (Access rec) q log = case sweep env p q log of
+runPass : (env : RuleEnv []) -> PassId -> (before : Nat) -> (0 _ : Accessible LT before) -> (q : Rel [] cenv h)
+       -> Outcome (PassResult env q)
+runPass env p before (Access rec) q = case sweep env p q of
   Failed why => Internal (MkIce why)
-  Sound Kept   => Done (MkOptimizing q Same log)
-  Sound (Moved q' d log') =>
+  Sound Kept => Done (MkPassResult q Same)
+  Sound (Moved q' d) =>
     let after = measureOf p q' in
     case isLT after before of
-      Yes lower => mapOutcome (\(MkOptimizing q'' d' l) => MkOptimizing q'' (Chain d d') l)
-                     (runPass env p after (rec after lower) q' log')
+      Yes lower => mapOutcome (\(MkPassResult q'' d') => MkPassResult q'' (chain d d'))
+                     (runPass env p after (rec after lower) q')
       No _ => Internal (MkIce ("optimizer pass " ++ passName p ++ " changed its term without lowering its measure ("
                                ++ show before ++ " to " ++ show after ++ "): a rule broke its stated measure"))
 
-||| Every pass of the sequence over one relation: the result, its derivation from the original (erased) and the replay
-||| log, latest first.
+||| Every pass of the sequence over one relation: the result and the passes that made it.
 export
-optimizeRel : (calls : String -> String -> CallRows) -> (q : Rel [] cenv h) -> Outcome (Optimizing q)
-optimizeRel calls q0 = go passSequence q0 []
+optimizeRel : (calls : String -> String -> CallRows) -> (q : Rel [] cenv h) -> Outcome (Optimizing calls q)
+optimizeRel calls q0 = go passSequence q0
   where
-    go : List PassId -> (q : Rel [] cenv h) -> List Replay -> Outcome (Optimizing q)
-    go [] q log = Done (MkOptimizing q Same log)
-    go (p :: ps) q log =
+    go : List PassId -> (q : Rel [] cenv h) -> Outcome (Optimizing calls q)
+    go [] q = Done (MkOptimizing q NoPass)
+    go (p :: ps) q =
       let m = measureOf p q in
-      andThen (runPass (passEnv calls p) p m (wellFounded m) q log) (\(MkOptimizing q' d log') =>
-        mapOutcome (\(MkOptimizing q'' d' l) => MkOptimizing q'' (Chain d d') l) (go ps q' log'))
+      andThen (runPass (passEnv calls p) p m (wellFounded m) q) (\(MkPassResult q' d) =>
+        mapOutcome (\(MkOptimizing q'' rest) => MkOptimizing q'' (ThenPass p d rest)) (go ps q'))
 
 --------------------------------------------------------------------------------------------------------------------
 -- Programs
@@ -400,37 +411,56 @@ callsFor cb prog =
       Found n => resolve (insertMap fn n declared) fns
       Missing => Internal (MkIce ("the optimizer met a call to " ++ fn ++ ", which declares no row bound"))
 
-||| An optimized program and the rule instances fired in it, in firing order, which oracle builds replay. Only
-||| `optimizeProgram` builds one: each relation's derivation is made where it is checked (`optimizeRel`) and not kept at
-||| the whole program, so this constructor is the trust boundary between them.
+||| One relation of a program, optimized: its original term and the passes that made its result, under the
+||| installation's call bounds, from which `replayPassed` recomputes the result and lists every instance.
+export
+record OptimizedRel where
+  constructor MkOptimizedRel
+  relCalls  : String -> String -> CallRows
+  0 relCenv : List Heading
+  0 relHead : Heading
+  original  : Rel [] relCenv relHead
+  0 result  : Rel [] relCenv relHead
+  script    : Passed relCalls original result
+
+||| A relation's original term, the passes replayed from it, and the instances they met.
+export
+replayRel : (r : OptimizedRel) -> (Rel [] r.relCenv r.relHead, List Instance)
+replayRel r = case replayPassed r.relCalls r.original r.script of
+  (Element x _, instances) => (x, instances)
+
+||| An optimized program and its relations' derivations, in program order (`traverseProgramRels` concatenates each
+||| relation's list left to right). Only `optimizeProgram` builds one: each relation's derivation is made where it is
+||| checked (`optimizeRel`), and the pairing of a relation's result with its position in the program is
+||| `traverseProgramRels`', so this constructor is the trust boundary between them.
 export
 record Optimized where
   constructor MkOptimized
-  program : LogicalProgram
-  log     : List Replay
+  program   : LogicalProgram
+  relations : List OptimizedRel
 
 export
 optimizedProgram : Optimized -> LogicalProgram
 optimizedProgram = program
 
-||| The instances fired, in firing order.
+||| Each relation's original term and derivation.
 export
-optimizedLog : Optimized -> List Replay
-optimizedLog = log
+optimizedRelations : Optimized -> List OptimizedRel
+optimizedRelations = relations
 
-||| The PostgreSQL facts the optimized program rests on: its fired rules' footprints, read off the log, never stored
-||| beside it.
+||| The PostgreSQL facts the optimized program rests on: its fired rules' footprints, read off the derivations, never
+||| stored beside them.
 export
 optimizedAxioms : Optimized -> List PgAxiomId
-optimizedAxioms o = concatMap (\i => ruleAxioms (replayRule i)) o.log
+optimizedAxioms o = concatMap (\r => concatMap ruleAxioms (passedRules r.script)) o.relations
 
-||| Every relation of a program optimized where it stands (`Logical.Build.traverseProgramRels`), its instances in firing
-||| order. The rules read everything they decide from the term, the analyses of the term (`Analysis.Closure`,
-||| `Analysis.Bounds`) and the installation's declared call bounds (`Check.Schema.declaredCallBounds`). An internal
-||| compiler error of a pass is the program's.
+||| Every relation of a program optimized where it stands (`Logical.Build.traverseProgramRels`). The rules read everything
+||| they decide from the term, the analyses of the term (`Analysis.Closure`, `Analysis.Bounds`) and the installation's
+||| declared call bounds (`Check.Schema.declaredCallBounds`). An internal compiler error of a pass is the program's.
 export
 optimizeProgram : CallBounds -> LogicalProgram -> Outcome Optimized
 optimizeProgram cb prog =
   andThen (callsFor cb prog) (\calls =>
-    mapOutcome (\(prog', log) => MkOptimized prog' (reverse log))
-      (traverseProgramRels (\q => mapOutcome (\(MkOptimizing q' _ log) => (q', log)) (optimizeRel calls q)) prog))
+    mapOutcome (\(prog', rels) => MkOptimized prog' rels)
+      (traverseProgramRels (\q => mapOutcome (\(MkOptimizing q' d) => (q', [MkOptimizedRel calls _ _ q q' d]))
+                                              (optimizeRel calls q)) prog))

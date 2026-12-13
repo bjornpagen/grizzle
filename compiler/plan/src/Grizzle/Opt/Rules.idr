@@ -7,12 +7,14 @@
 ||| at one term under one environment has one result (`contractionFunctional`). The environment is part of the contraction because the
 ||| lateral rule reads it; it decides only whether that rule applies, never what its result means.
 |||
-||| A derivation is erased (quantity 0): contractions, congruence under each node the passes rebuild (by the same smart
-||| constructors), and chaining. No second query term is kept at run time; the passes keep a replay log instead
-||| (`Replay`: the rule, its environment and its redex, the result recomputed from them, never stored beside them).
+||| A derivation is the one record of an optimization: contractions (each its rule and environment, its equation
+||| erased), congruence under each node the passes rebuild (by the same smart constructors), and chaining. Its terms are
+||| erased indices, so no second query term is kept at run time; `replay` recomputes the result from the original term,
+||| provably the derivation's.
 module Grizzle.Opt.Rules
 
 import Grizzle.Base.Prelude
+import Data.DPair
 import Grizzle.Types
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
@@ -96,58 +98,133 @@ export
 contractionFunctional (ByBody ea) (ByBody eb) = contractumInjective (trans (sym ea) eb)
 
 mutual
-  ||| A sequence of contractions at positions of a term: one here, congruence under each node (rebuilt by its smart
-  ||| constructor, as the passes rebuild it), and chaining.
+  ||| A sequence of contractions at positions of a term, under the environment its pass reads at the term: one here,
+  ||| congruence under each node (rebuilt by its smart constructor, as the passes rebuild it; a let's body and a
+  ||| recursive arm under the environment `underLet` and `underFix` give, from the rebuilt bound), and chaining. The
+  ||| environment is an index, never stored: a replay derives it from the root.
   public export
-  data Derivation : Rel renv cenv h -> Rel renv cenv h -> Type where
-    Same         : Derivation q q
-    Here         : {0 env : RuleEnv renv} -> Contraction env r q q' -> Derivation q q'
-    Chain        : Derivation q q' -> Derivation q' q'' -> Derivation q q''
-    InGroupBy    : Derivation i i' -> Derivation (GroupBy hd i g m) (mkGroupBy hd i' g)
-    InOrderLimit : Derivation i i' -> Derivation (OrderLimit md i o lim m) (mkOrderLimit md i' o lim)
-    InUnion      : Derivation a a' -> Derivation b b' -> Derivations rest rest'
-                -> Derivation (FacetUnion a b rest m) (mkFacetUnion a' b' rest')
-    InFix        : Derivation b b' -> Derivation s s' -> Derivation (Fix b s m) (mkFix b' s')
-    InLet        : Derivation b b' -> Derivation y y' -> Derivation (Let b y m) (mkLet b' y')
-    InDJoin      : Derivation l l' -> Derivation r r' -> Derivation (DJoin k l r out m) (mkDJoin k l' r' out)
+  data Derivation : RuleEnv renv -> Rel renv cenv h -> Rel renv cenv h -> Type where
+    Same         : Derivation env q q
+    Here         : (r : RuleId) -> (0 c : Contraction env r q q') -> Derivation env q q'
+    Chain        : Derivation env q q' -> Derivation env q' q'' -> Derivation env q q''
+    InGroupBy    : Derivation env i i' -> Derivation env (GroupBy hd i g m) (mkGroupBy hd i' g)
+    InOrderLimit : Derivation env i i' -> Derivation env (OrderLimit md i o lim m) (mkOrderLimit md i' o lim)
+    InUnion      : Derivation env a a' -> Derivation env b b' -> Derivations env rest rest'
+                -> Derivation env (FacetUnion a b rest m) (mkFacetUnion a' b' rest')
+    InFix        : Derivation env b b' -> Derivation (underFix env) s s' -> Derivation env (Fix b s m) (mkFix b' s')
+    InLet        : Derivation env b b' -> Derivation (underLet env b') y y' -> Derivation env (Let b y m) (mkLet b' y')
+    InDJoin      : Derivation env l l' -> Derivation env r r' -> Derivation env (DJoin k l r out m) (mkDJoin k l' r' out)
 
-  ||| Derivations of a union's further arms, one per arm.
+  ||| Derivations of a union's further arms: all unchanged, or one per arm.
   public export
-  data Derivations : List (Rel renv cenv h) -> List (Rel renv cenv h) -> Type where
-    NoArms   : Derivations [] []
-    MoreArms : Derivation a a' -> Derivations as as' -> Derivations (a :: as) (a' :: as')
+  data Derivations : RuleEnv renv -> List (Rel renv cenv h) -> List (Rel renv cenv h) -> Type where
+    SameArms : Derivations env as as
+    NoArms   : Derivations env [] []
+    MoreArms : Derivation env a a' -> Derivations env as as' -> Derivations env (a :: as) (a' :: as')
+
+||| Two derivations in sequence, an unchanged side dropped.
+export
+chain : Derivation env q q' -> Derivation env q' q'' -> Derivation env q q''
+chain Same e    = e
+chain d    Same = d
+chain d    e    = Chain d e
+
+mutual
+  ||| The rules a derivation fired, in firing order, ahead of `acc`.
+  rulesFiredOnto : Derivation env q q' -> List RuleId -> List RuleId
+  rulesFiredOnto Same             acc = acc
+  rulesFiredOnto (Here r _)       acc = r :: acc
+  rulesFiredOnto (Chain d e)      acc = rulesFiredOnto d (rulesFiredOnto e acc)
+  rulesFiredOnto (InGroupBy d)    acc = rulesFiredOnto d acc
+  rulesFiredOnto (InOrderLimit d) acc = rulesFiredOnto d acc
+  rulesFiredOnto (InUnion a b ds) acc = rulesFiredOnto a (rulesFiredOnto b (armsFiredOnto ds acc))
+  rulesFiredOnto (InFix b s)      acc = rulesFiredOnto b (rulesFiredOnto s acc)
+  rulesFiredOnto (InLet b y)      acc = rulesFiredOnto b (rulesFiredOnto y acc)
+  rulesFiredOnto (InDJoin l r)    acc = rulesFiredOnto l (rulesFiredOnto r acc)
+
+  armsFiredOnto : Derivations env as as' -> List RuleId -> List RuleId
+  armsFiredOnto SameArms        acc = acc
+  armsFiredOnto NoArms          acc = acc
+  armsFiredOnto (MoreArms d ds) acc = rulesFiredOnto d (armsFiredOnto ds acc)
+
+||| The rules a derivation fired, in firing order (one pass over it).
+export
+rulesFired : Derivation env q q' -> List RuleId
+rulesFired d = rulesFiredOnto d []
+
+||| The equation a contraction holds.
+0 computedOf : Contraction env r q q' -> ruleBody env r q = Contractum q'
+computedOf (ByBody e) = e
+
+0 noRedexIsNoContractum : {0 x : Rel renv cenv h} -> NoRedex = Contractum x -> Void
+noRedexIsNoContractum Refl impossible
+
+0 inconsistentIsNoContractum : {0 x : Rel renv cenv h} -> Inconsistent w = Contractum x -> Void
+inconsistentIsNoContractum Refl impossible
+
+||| One contraction a replay met: its rule, and the subterm before and after it (under the bindings and rows enclosing its position).
+public export
+data Instance : Type where
+  MkInstance : {0 renv, cenv : List Heading} -> {0 h : Heading} -> RuleId -> (before, after : Rel renv cenv h)
+            -> Instance
+
+mutual
+  ||| A derivation replayed from its original term under its root environment: each contraction's rule body run again
+  ||| at its position, under the environment derived there (`underLet` from the replayed bound, `underFix`), each node
+  ||| rebuilt by its smart constructor. Its result is provably the derivation's (each contraction's erased equation is
+  ||| what the replayed body answers), and each instance met is listed with its terms (`Instance`, firing order), so the
+  ||| derivation is the one replay script of an optimization and no log stands beside it.
+  export
+  replay : (env : RuleEnv renv) -> (q : Rel renv cenv h) -> Derivation env q q'
+        -> (Subset (Rel renv cenv h) (\x => x = q'), List Instance)
+  replay env q d = case replayAt env Refl q Refl d [] of
+    (result, latestFirst) => (result, reverse latestFirst)
+
+  ||| The replay from a term and an environment the replay so far has proved the derivation's, instances latest
+  ||| first.
+  replayAt : (e : RuleEnv renv) -> (0 _ : e = env) -> (x : Rel renv cenv h) -> (0 _ : x = q) -> Derivation env q q'
+          -> List Instance -> (Subset (Rel renv cenv h) (\y => y = q'), List Instance)
+  replayAt _ Refl q Refl Same acc = (Element q Refl, acc)
+  replayAt env Refl q Refl (Here r c) acc = here (ruleBody env r q) Refl
+    where
+      here : (k : Contract renv cenv h) -> (0 _ : ruleBody env r q = k)
+          -> (Subset (Rel renv cenv h) (\x => x = q'), List Instance)
+      here (Contractum x)   eq = (Element x (contractumInjective (trans (sym eq) (computedOf c))), MkInstance r q x :: acc)
+      here NoRedex          eq = void (noRedexIsNoContractum (trans (sym eq) (computedOf c)))
+      here (Inconsistent w) eq = void (inconsistentIsNoContractum (trans (sym eq) (computedOf c)))
+  replayAt env Refl q Refl (Chain d e) acc = case replayAt env Refl q Refl d acc of
+    (Element x prf, acc') => replayAt env Refl x prf e acc'
+  replayAt env Refl (GroupBy hd i g _) Refl (InGroupBy d) acc = case replayAt env Refl i Refl d acc of
+    (Element i' prf, acc') => (Element (mkGroupBy hd i' g) (cong (\z => mkGroupBy hd z g) prf), acc')
+  replayAt env Refl (OrderLimit md i o lim _) Refl (InOrderLimit d) acc = case replayAt env Refl i Refl d acc of
+    (Element i' prf, acc') => (Element (mkOrderLimit md i' o lim) (cong (\z => mkOrderLimit md z o lim) prf), acc')
+  replayAt env Refl (FacetUnion a b rest _) Refl (InUnion da db ds) acc = case replayAt env Refl a Refl da acc of
+    (Element a' pa, acc1) => case replayAt env Refl b Refl db acc1 of
+      (Element b' pb, acc2) => case replayArms env rest ds acc2 of
+        (Element rest' pr, acc3) =>
+          (Element (mkFacetUnion a' b' rest') (rewrite pa in rewrite pb in rewrite pr in Refl), acc3)
+  replayAt env Refl (Fix b s _) Refl (InFix db ds) acc = case replayAt env Refl b Refl db acc of
+    (Element b' pb, acc1) => case replayAt (underFix env) Refl s Refl ds acc1 of
+      (Element s' ps, acc2) => (Element (mkFix b' s') (rewrite pb in rewrite ps in Refl), acc2)
+  replayAt env Refl (Let b y _) Refl (InLet db dy) acc = case replayAt env Refl b Refl db acc of
+    (Element b' pb, acc1) => case replayAt (underLet env b') (cong (underLet env) pb) y Refl dy acc1 of
+      (Element y' py, acc2) => (Element (mkLet b' y') (rewrite pb in rewrite py in Refl), acc2)
+  replayAt env Refl (DJoin k l r out _) Refl (InDJoin dl dr) acc = case replayAt env Refl l Refl dl acc of
+    (Element l' pl, acc1) => case replayAt env Refl r Refl dr acc1 of
+      (Element r' pr, acc2) => (Element (mkDJoin k l' r' out) (rewrite pl in rewrite pr in Refl), acc2)
+
+  replayArms : (env : RuleEnv renv) -> (as : List (Rel renv cenv h)) -> Derivations env as as' -> List Instance
+            -> (Subset (List (Rel renv cenv h)) (\xs => xs = as'), List Instance)
+  replayArms _ as SameArms acc = (Element as Refl, acc)
+  replayArms _ [] NoArms acc = (Element [] Refl, acc)
+  replayArms env (a :: as) (MoreArms d ds) acc = case replayAt env Refl a Refl d acc of
+    (Element a' pa, acc1) => case replayArms env as ds acc1 of
+      (Element as'' pas, acc2) => (Element (a' :: as'') (rewrite pa in rewrite pas in Refl), acc2)
 
 --------------------------------------------------------------------------------------------------------------------
 -- Firing a rule
 
-||| One fired instance, as the oracle replays it: the rule, its environment and its redex. Its result is not stored;
-||| `replay` recomputes it, so the instance the oracle validates is exactly the one the optimizer took.
-export
-record Replay where
-  constructor MkReplay
-  rule      : RuleId
-  0 rRenv   : List Heading
-  0 rCenv   : List Heading
-  0 rHead   : Heading
-  replayEnv : RuleEnv rRenv
-  redex     : Rel rRenv rCenv rHead
-
-||| The replay of a contraction: only a contraction (so only `fire`) makes one.
-export
-replayOf : {env : RuleEnv renv} -> {r : RuleId} -> {q : Rel renv cenv h} -> (0 _ : Contraction env r q q') -> Replay
-replayOf _ = MkReplay r _ _ _ env q
-
-||| A fired instance's rule.
-export
-replayRule : Replay -> RuleId
-replayRule = rule
-
-||| The contractum a fired instance's rule computes from its redex.
-export
-replay : (i : Replay) -> Contract i.rRenv i.rCenv i.rHead
-replay (MkReplay r _ _ _ env q) = ruleBody env r q
-
-||| What trying a rule at a term found: no redex; the contractum with its contraction (erased) and its replay; or an
+||| What trying a rule at a term found: no redex; the contractum with its contraction (erased); or an
 ||| inconsistency, an internal compiler error.
 public export
 data Fired : RuleEnv renv -> Rel renv cenv h -> Type where

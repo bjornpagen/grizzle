@@ -2,11 +2,12 @@
 ||| rule fires on its instance and leaves the shape it states, each rewritten term's stored masks are its recomputed ones
 ||| (`masksCorrect`), each rule lowers its pass's measure, and each rule leaves alone the near miss its body excludes (the
 ||| kill of that condition), the call-bearing near misses among them (a discarded or newly evaluated call). Every logged
-||| instance replays to a contractum. The mechanized bag algebra and its wrong constructions are `BagTheory`; the
+||| relation's passes replay from its original term (`replayPassed`, provably to the result, one instance per rule fired). The mechanized bag algebra and its wrong constructions are `BagTheory`; the
 ||| wrong constructions of an IR contraction are below (`contractionFunctional`, and `failing` blocks).
 module OptTest
 
 import Grizzle.Base.Prelude
+import Data.DPair
 import Grizzle.Types
 import Grizzle.Scalar.Registry
 import Grizzle.Refusal
@@ -298,17 +299,19 @@ passChecks =
   let left = regionT {renv = []} {cenv = []} [lit True] SetHead
       q = mkDJoin DSemi left (rowTest [flag0, flag0]) SemiOut
   in case optimizeRel noCalls q of
-       Done o => let q' = optimizedTerm o; log = optimizingLog o in expect (isRegion q' && selectionOf q' == 1 && setHeaded q') "optimizeRel: shape"
+       Done o => let q' = optimizedTerm o
+                     d = optimizedPasses o
+                     replayed = replayPassed noCalls q d
+                     r = fst (fst replayed) in
+                 expect (isRegion q' && selectionOf q' == 1 && setHeaded q') "optimizeRel: shape"
                       ++ expect (masksCorrect q') "optimizeRel: masks"
-                      ++ expect (length log >= 2) "optimizeRel: log"
-                      ++ expect (all replays log) "optimizeRel: every logged instance replays to a contractum"
+                      ++ expect (length (passedRules d) >= 2) "optimizeRel: rules fired"
+                      ++ expect (length (snd replayed) == length (passedRules d))
+                                "optimizeRel: the replay meets one instance per rule fired"
+                      ++ expect (isRegion r && selectionOf r == 1 && setHeaded r && masksCorrect r)
+                                "optimizeRel: the derivation replayed from the original is the result's shape"
        Internal ice => [MkFailure ("optimizeRel: internal compiler error: " ++ ice.iceMessage)]
        Refused rs   => [MkFailure ("optimizeRel: refused, " ++ show (length (neToList rs)) ++ " refusals")]
-  where
-    replays : Replay -> Bool
-    replays i = case replay i of
-      Contractum _ => True
-      _            => False
 
 --------------------------------------------------------------------------------------------------------------------
 -- Calls: no rule drops, adds or repeats a call's evaluation
