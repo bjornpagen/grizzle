@@ -1062,6 +1062,68 @@ const stagedDocument = (
 	)
 }
 
+/**
+ * The statements' half of one application's binding (see `bindWrite`, step 3), over `host`, its rows bound on the host
+ * (`hostRows`): the form each statement sends, its placeholder values and its executions.
+ */
+const boundStatements = (
+	flight: FlightWrite,
+	inputs: CallInputs,
+	host: HostRows
+): Result.Result<BoundWrite, EncodingFailure> => {
+	const { holdsFact, encoded } = callEncodings(flight, inputs, host)
+	/** A form's placeholder values (`encoded`). */
+	const valuesOf = (form: FlightForm): Result.Result<ReadonlyArray<BoundParam>, EncodingFailure> =>
+		Result.each(form.paramSlots, encoded)
+	/**
+	 * A stage's step (flight.ts StageStep): its texts, and the call's rows of its input, each column its fill's array
+	 * (FlightStage `fills`) streamed element by element (codec/binary.ts copyRows), the call the load of one document;
+	 * refused as StageBound past the rows its ordinal numbers.
+	 */
+	const stageStep = (name: string): Result.Result<StageStep, StageBound | EncodingFailure> => {
+		const stage = defined(flight.stages.get(name), `stage ${name} of the write`)
+		return Result.flatMap(stagedDocument(flight, encoded, name, 0), (d) =>
+			Result.map(copyRows(stage.input, d), (rows): StageStep => ({ stage: stage.texts, rows }))
+		)
+	}
+	/** Every stage a statement before the one being sent reads, which the flight copied already. */
+	const copied = new Set<string>()
+	/**
+	 * The statements the call sends (`BoundStatement`), each with its form: its parts' whose needs the call's inputs hold
+	 * (ir/needs.ts), a whole statement's one part where its step sends it (steps.ts sentWhere), assembled; its one
+	 * execution, each placeholder its scalar's text; and the stages it is the first of the flight to read, in the order
+	 * its text reads them, each copied once a call.
+	 */
+	const sentForms = flight.statements.flatMap((statement) => {
+		const form = statement.form.sentFor(holdsFact)
+		return form === undefined ? [] : [{ statement, form }]
+	})
+	const sentStatements = sentForms.map(({ statement, form }): BoundStatement => {
+		const first = form.stages.filter((stage) => !copied.has(stage))
+		for (const stage of first) {
+			copied.add(stage)
+		}
+		return {
+			statement,
+			form,
+			execution: () =>
+				Result.map(valuesOf(form), (params) => ({
+					text: form.text,
+					params,
+					part: partOf(statement.step)
+				})),
+			stages: () => Result.each(first, stageStep)
+		}
+	})
+	return Result.ok({
+		kind: "bound",
+		nothingRecorded: flight.nothingRecorded,
+		sent: sentStatements,
+		stated: host.stated,
+		inserted: host.inserted
+	})
+}
+
 /** Binding one application's inputs to a WriteProgram, before any SQL is sent: its inputs normalized and encoded.
  *
  * 1. Admission of every declared parameter's value, a relation parameter's facts normalized: a value missing or outside
