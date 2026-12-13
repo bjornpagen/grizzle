@@ -769,6 +769,7 @@ by what it found: a read the server refused and a lost connection stop at one st
 | owner | connect as the role that owns the schema |
 | input | run grizzle check and fix what it reports |
 | busy | wait for the other grizzle migrate or uninstall to finish, then run it again |
+| held | end the transactions of the sessions it names (drain the installation's writers), or give migrate a longer --lock-wait, then run it again |
 | ledger | the ledger was changed by hand; restore it from a backup |
 | compile | grizzle could not compile its own ledger statements for the schema, as the refusal says: fix what it names, then run the command again |
 | edited | restore the applied files from git; put new steps in a new migration |

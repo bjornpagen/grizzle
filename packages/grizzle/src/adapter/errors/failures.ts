@@ -1288,12 +1288,38 @@ export class Behind extends Data.TaggedError("Behind") {
 
 /**
  * A session's seal refused where the installation holds no internals schema where the served file places it (3F000),
- * as Behind reads it. The lease's refusal (wire/pool.ts sealRefused), which every call surfaces as StaleSnapshot whose
- * reason is Behind, its Db's snapshot named (wire/pool.ts leaseRefused).
+ * or holds its seal under a former layout's name, not this one's (42883, wire/pool.ts sealPlacement), as Behind reads
+ * it. The lease's refusal (wire/pool.ts sealRefused), which every call surfaces as StaleSnapshot whose reason is Behind,
+ * its Db's snapshot named (wire/pool.ts leaseRefused).
  */
 export class SealBehind extends Data.TaggedError("SealBehind")<{ readonly error: ServerError }> {
 	override get message(): string {
 		return `the session's seal found no internals where the served file places them: ${this.error.message}`
+	}
+}
+
+/**
+ * A session's seal refused 42883, no seal under the name the served file gives it in an internals schema that stands,
+ * before the lease reads which layout the installation stands at (wire/pool.ts sealPlacement), which decides it as
+ * SealBehind or SealAhead: never a lease's refusal itself.
+ */
+export class SealUnplaced extends Data.TaggedError("SealUnplaced")<{
+	readonly error: ServerError
+}> {
+	override get message(): string {
+		return `the session's seal found no seal under its name: ${this.error.message}`
+	}
+}
+
+/**
+ * A session's seal refused 42883 where the internals schema holds no seal under this layout's name or a former one's
+ * (wire/pool.ts sealPlacement): the installation is migrated past the layout the served file places, so the image is
+ * older than its installation and no retry of it serves. The lease's refusal, which every call surfaces as StaleSnapshot
+ * whose reason is Migrated, its Db's snapshot named (wire/pool.ts leaseRefused).
+ */
+export class SealAhead extends Data.TaggedError("SealAhead")<{ readonly error: ServerError }> {
+	override get message(): string {
+		return `the session's seal found the installation migrated past the layout the served file places: ${this.error.message}`
 	}
 }
 

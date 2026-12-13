@@ -190,7 +190,7 @@ const conflicts = (a: Lock, b: Lock): boolean => a.id === b.id && (a.exclusive |
  * them, its transaction's reserve `reserve`. */
 const borrowSql = (schema: string, locks: ReadonlyArray<Lock>, reserve: number): string => {
 	const sorted = Arr.sort(locks, (a: Lock, b: Lock) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-	return `SELECT "${schema}"."__borrow_escalating"(ARRAY[${Arr.join(
+	return `SELECT "${schema}"."borrow_escalating"(ARRAY[${Arr.join(
 		Arr.map(sorted, (l) => String(l.id)),
 		", "
 	)}]::pg_catalog.int8[], ARRAY[${Arr.join(
@@ -262,7 +262,7 @@ export const runEscalation = (installed: Installed, c: EscalationCase) =>
 				`CREATE TABLE "${schemaName}"."${ledgerHead}" ()`,
 				printStatement(create),
 				`GRANT USAGE ON SCHEMA "${schemaName}" TO PUBLIC`,
-				`GRANT EXECUTE ON FUNCTION "${schemaName}"."__borrow_escalating"(pg_catalog.int8[], pg_catalog.bool[], pg_catalog.int8, pg_catalog.int8[]) TO PUBLIC`
+				`GRANT EXECUTE ON FUNCTION "${schemaName}"."borrow_escalating"(pg_catalog.int8[], pg_catalog.bool[], pg_catalog.int8, pg_catalog.int8[]) TO PUBLIC`
 			]) {
 				yield* env.observer.queryValues(sql, [])
 			}

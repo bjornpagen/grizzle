@@ -2,7 +2,7 @@ import { everyProperty } from "#compiler/core/canonical.ts"
 /**
  * The installation's lock protocol (item 197): the digest of its lock order (core/certificate.ts LockOrder), every lock
  * kind's rank and whether it escalates (protocolDigest), installed as the body of one function in the internals schema that
- * no statement calls, `__lock_protocol()` (core/identity.ts identity.lockProtocol). Two clients compiled at snapshots of
+ * no statement calls, `lock_protocol()` (core/identity.ts identity.lockProtocol). Two clients compiled at snapshots of
  * one protocol take every lock alike; a migration that moves the protocol, even one whose schema change installs no SQL
  * of its own (a unit's borrows from keyed to bulk), replaces this function, a CREATE OR REPLACE, which the folder
  * classifier reads as breaking (deploy/ledger/compat.ts `replace`), so the snapshot guard admits no client of the old

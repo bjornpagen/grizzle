@@ -619,7 +619,7 @@ export const servedFileOf = (
 			connections: login.connections,
 			sla: login.sla,
 			prologue: {
-				seal: ledger.seal.text,
+				seal: { call: ledger.seal.text, placed: ledger.sealPlaced.text },
 				fence: prepared(ledger.fence),
 				enter: prepared(entry),
 				planAdvice: snapshot.planAdvice

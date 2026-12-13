@@ -298,7 +298,7 @@ export const aLaterFilesLedgerRowsCountNoneOfTheLedgersFilesKey = property.exhau
 				k.note(name)
 				const counted = countedOf(ledgerDdl, [], laterRows)
 				assert.ok(
-					counted.includes(`relation "${schema}"."__ledger_files"`),
+					counted.includes(`relation "${schema}"."ledger_files"`),
 					`the file's row is inserted into the ledger's files: ${Arr.join(counted, ", ")}`
 				)
 				assert.ok(

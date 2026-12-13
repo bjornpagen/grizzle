@@ -94,7 +94,7 @@ export const anInstallationsMapIsTheInstallationPostgreSQLHolds = property.exhau
 									found._tag === "Some" ? found.value.kind : "absent"
 								)
 							assert.deepEqual(
-								[kindOf("attempt"), kindOf("graded"), kindOf("__ledger")],
+								[kindOf("attempt"), kindOf("graded"), kindOf("ledger")],
 								["table", "table", "ledger"],
 								"the relations' tables are tables, the ledger is the ledger"
 							)

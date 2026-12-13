@@ -28,6 +28,7 @@ import { printExpr } from "#compiler/sql/print.ts"
 import { keysInOrder } from "#compiler/sql/requests.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
+import { installationSchemas } from "#compiler/sql/type-schemas.ts"
 
 /** A table keyed by id, each of its columns one many rows hold, of the type `typeOf` gives it, of no domain. */
 const keyedTable = (
@@ -70,7 +71,7 @@ export const catalog: ReadCatalog = {
 	view: () => undefined,
 	fired: () => undefined,
 	domainContains: () => false,
-	installed: new Set(["app"]),
+	installed: installationSchemas(["app"], { kind: "none" }),
 	namedBase: () => undefined,
 	keyCarrier: "advice"
 }

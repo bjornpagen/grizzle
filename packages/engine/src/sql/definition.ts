@@ -10,7 +10,7 @@ import { wellFormed } from "#compiler/core/text.ts"
 import type { NamedDefinition } from "#compiler/sql/ast.ts"
 import { printDefinition } from "#compiler/sql/print.ts"
 import { Transform } from "#compiler/sql/transform.ts"
-import { digestedHooks } from "#compiler/sql/type-schemas.ts"
+import { digestedHooks, type InstalledSchemas } from "#compiler/sql/type-schemas.ts"
 
 const mintDefinitionDigest = nominal<string, DefinitionDigest>()
 
@@ -22,7 +22,7 @@ const mintDefinitionDigest = nominal<string, DefinitionDigest>()
  * representation that prints the same SQL keeps every installed name, and a name moves exactly where its SQL does.
  */
 export const definitionDigest = (
-	installed: ReadonlySet<string>,
+	installed: InstalledSchemas,
 	definition: NamedDefinition
 ): DefinitionDigest =>
 	mintDefinitionDigest(

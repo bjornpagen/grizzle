@@ -79,6 +79,7 @@ export {
 	folderStepText,
 	type RunVerdict,
 	runStep,
+	firstLedgerPlace,
 	runVerdictText,
 	type StepFile
 } from "#compiler/deploy/ledger/compat.ts"
@@ -87,8 +88,18 @@ export {
 	autovacuumProbe,
 	ledgerState,
 	ledgerStatements,
-	movesRootedLedger,
+	type FilePlaces,
+	type FolderPlaces,
+	folderPlaces,
+	type FormerLedger,
+	internalNameAt,
+	type LedgerPlace,
+	formerLedgerName,
+	formerLedgerStatements,
+	formerRunName,
 	proofsIdent,
+	lockTimeoutStatement,
+	recheckNameAt,
 	proofStatements
 } from "#compiler/deploy/ledger/ledger.ts"
 export { replayLocks } from "#compiler/deploy/locks/demand.ts"

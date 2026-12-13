@@ -1,10 +1,15 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal, everyProperty, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
+import { ownedDigest } from "#compiler/core/fingerprint.ts"
 import { TemporaryCensus } from "#compiler/core/identity.ts"
-import type { LawId } from "#compiler/core/ids.ts"
+import {
+	type LawId,
+	type SchemaFingerprint,
+	SchemaFingerprint as toSchemaFingerprint
+} from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { tableMaxColumns } from "#compiler/core/page.ts"
 import { type Phases, phased } from "#compiler/core/phase.ts"
@@ -14,14 +19,16 @@ import { applyDeclarations, declaredWrites, handleRenames } from "#compiler/depl
 import { diff } from "#compiler/deploy/diff/diff.ts"
 import {
 	type AbandonedSchema,
+	actionOf,
 	type Declarations,
 	draftedStatements,
 	type MigrationPlan,
+	noDeclarations,
 	type Swap
 } from "#compiler/deploy/diff/plan.ts"
-import { relocated } from "#compiler/deploy/diff/relocate.ts"
+import { type Relocated, relocated } from "#compiler/deploy/diff/relocate.ts"
 import { runnerRows } from "#compiler/deploy/ledger/ledger.ts"
-import type { FolderOrdinal } from "#compiler/deploy/ledger/ordinal.ts"
+import { type FolderOrdinal, ordinalAfter } from "#compiler/deploy/ledger/ordinal.ts"
 import { fileLockSets, migrationCatalog, StandingIndexes } from "#compiler/deploy/locks/demand.ts"
 import { planFiles } from "#compiler/deploy/phases/files.ts"
 import {
@@ -32,6 +39,7 @@ import {
 	stepReading
 } from "#compiler/deploy/render/advise.ts"
 import {
+	crossingMigrationName,
 	type CustomMeta,
 	type DecisionRecord,
 	type DraftedFolder,
@@ -71,6 +79,8 @@ import type { ConstraintEntry } from "#compiler/ir/products.ts"
 import { displaysOf } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { assertFolderCreatesHeld } from "#compiler/physical/obligations/created.ts"
+import type { SqlStatement } from "#compiler/sql/ast.ts"
+import { printStatement } from "#compiler/sql/print.ts"
 
 /** What a schema's draft is drafted from: `grizzle check`'s plan, and `grizzle generate`'s before it names the folder. */
 export interface DraftInput {
@@ -105,6 +115,8 @@ type DraftChange = "none" | "schema"
  * (deploy/snapshot/build.ts writeSnapshot), and snapshot.json alone where it is read (writeRuntimeSnapshot). */
 interface DraftOf<F> extends SnapshotFile {
 	readonly change: DraftChange
+	/** The crossing's folder, the one before `folder`, where the draft relocates a former layout (PlannedCrossing). */
+	readonly crossing: DraftedCrossing<F>
 	readonly folder: F
 	/** The folder's decisions, as `grizzle check` reads them from its meta.json, of the one reading that proves them
 	 * (provedRecord). */
@@ -114,6 +126,11 @@ interface DraftOf<F> extends SnapshotFile {
 	 * records (render/advise.ts AdvisedFile): the plans the advice is printed of, every data step's bound. */
 	readonly files: ReadonlyArray<AdvisedFile>
 }
+
+/** A draft's crossing rendered, its folder `F` unnamed or named: none, or its folder and the folder's decision record. */
+type DraftedCrossing<F> =
+	| { readonly kind: "none" }
+	| { readonly kind: "crossing"; readonly folder: F; readonly record: DecisionRecord }
 
 /** A draft before its folder is named: the folder's meta.json and files, as a test renders the plan (draftOf). */
 export type MigrationDraft = DraftOf<Omit<DraftedFolder, "name">>
@@ -196,6 +213,82 @@ export const draftMigration = (
 ): Result.Result<MigrationDraft, CompileError> =>
 	Result.flatMap(planMigration(input), (planned) => draftOf(planned, phases))
 
+/** A draft's crossing (crossingOf): none, or its folder and the record it leaves (`target`), under its own fingerprint. */
+export type PlannedCrossing =
+	| { readonly kind: "none" }
+	| {
+			readonly kind: "crossing"
+			readonly folder: PlannedFolder
+			readonly target: InstallationState
+	  }
+
+/** A folder before it is rendered: its plan, its files, and what its rendering reads beside them (FolderInput). */
+interface PlannedFolder {
+	readonly plan: MigrationPlan
+	/** The plan's files, each as it writes its drafts and with the advice its transaction runs under (render/advise.ts). */
+	readonly files: ReadonlyArray<AdvisedFile>
+	readonly rendering: FolderInput
+}
+
+/**
+ * The fingerprint of the record a crossing leaves: the digest, in the domain `crossing-snapshot`, of the snapshot it
+ * starts from and the text of each of its statements, so a crossing is a function of both and no other snapshot's.
+ */
+const crossingFingerprint = (
+	source: SchemaFingerprint,
+	statements: ReadonlyArray<SqlStatement>
+): SchemaFingerprint =>
+	toSchemaFingerprint(
+		ownedDigest(
+			"crossing-snapshot",
+			{ source, statements: statements.map(printStatement) },
+			everyProperty
+		)
+	)
+
+/**
+ * The crossing a draft opens with where its record relocates (diff/relocate.ts): a folder of its own, the relocation and
+ * its grants in one setup file, every statement of it transactional, so `grizzle migrate` applies it in one transaction
+ * (adapter/migrate/apply.ts ledgerPlaces) by construction, whatever the rest of the diff holds; and the record it
+ * leaves, which the next folder, the rest of the diff, starts from. None where the record relocates nothing.
+ */
+const crossingOf = (
+	original: InstallationState,
+	relocation: Relocated,
+	installation: Installation,
+	target: SnapshotContent
+): PlannedCrossing => {
+	if (!isNonEmpty(relocation.statements)) {
+		return { kind: "none" }
+	}
+	const plan: MigrationPlan = {
+		steps: relocation.statements.map((statement) => ({
+			slot: "setup.drop",
+			draft: actionOf(statement)
+		})),
+		swaps: []
+	}
+	const reading = stepReading(installation, [])
+	const standing = new StandingIndexes(original)
+	return {
+		kind: "crossing",
+		folder: {
+			plan,
+			files: advisedFiles(planFiles(plan), reading, standing, boundSteps(plan, reading, standing)),
+			rendering: {
+				previous: original,
+				schema: installation.names.schema,
+				objects: target.manifest.objects,
+				declared: noDeclarations
+			}
+		},
+		target: {
+			...relocation.previous,
+			fingerprint: crossingFingerprint(original.fingerprint, relocation.statements)
+		}
+	}
+}
+
 /**
  * The plan of the next folder of a declared schema from its previous committed snapshot (PlannedDraft): the target
  * snapshot state built with the ledger's objects, the two diffed, and the new snapshot, before the folder is rendered.
@@ -221,7 +314,9 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		 * the objects it holds where the target places them in another schema moved there (diff/relocate.ts). */
 		const original = installedState(input.previous)
 		const relocation = relocated(original, state, installation.names.schema)
-		const { previous } = relocation
+		const crossing = crossingOf(original, relocation, installation, state)
+		/** What the diff starts from: the record the crossing leaves, where the draft relocates, else the original. */
+		const previous = crossing.kind === "crossing" ? crossing.target : original
 		const rosters = rosterFates(previous, input.declared, [
 			...installation.names.codes.rosters.keys()
 		])
@@ -270,7 +365,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 				target: state,
 				installation,
 				checks,
-				renames: [...relocation.statements, ...applied.statements],
+				renames: applied.statements,
 				asides,
 				temporaries,
 				abandoned: input.abandoned,
@@ -297,6 +392,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 			plan.steps.length > 0 || snapshot.fingerprint !== previous.fingerprint ? "schema" : "none"
 		const planned: PlannedDraft = {
 			change,
+			crossing,
 			snapshot,
 			derived: derivedOf(installation),
 			report: reportOf(installation),
@@ -311,7 +407,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 						)
 					: [],
 			rendering: {
-				previous: original,
+				previous: crossing.kind === "crossing" ? crossing.target : original,
 				schema: installation.names.schema,
 				objects: state.manifest.objects,
 				declared: input.declared
@@ -340,12 +436,10 @@ interface FolderInput {
  * served files compile between the plan and the folder's rendering (renderMigration), neither the installation nor what
  * the rendering makes held beside what they compile over, and the rendering runs once they are written.
  */
-export interface PlannedDraft extends SnapshotFile {
+export interface PlannedDraft extends SnapshotFile, PlannedFolder {
 	readonly change: DraftChange
-	readonly plan: MigrationPlan
-	/** The plan's files, each as it writes its drafts and with the advice its transaction runs under (render/advise.ts). */
-	readonly files: ReadonlyArray<AdvisedFile>
-	readonly rendering: FolderInput
+	/** The crossing's folder, drafted before this one where the record relocates (crossingOf). */
+	readonly crossing: PlannedCrossing
 }
 
 /** A planned draft's folder, `F` unnamed or named, and the folder's decision record (renderFolder, renderMigration). */
@@ -366,17 +460,25 @@ interface RenderedFolder<F> {
  * every rendering is reported, whoever asks for it.
  */
 const renderFolder = (
-	planned: PlannedDraft,
+	planned: PlannedFolder,
+	target: InstallationState,
+	snapshot: DeploySnapshot,
 	phases: Phases
 ): Result.Result<RenderedFolder<Omit<DraftedFolder, "name">>, CompileError> =>
-	phased(phases, { name: "render", of: [] }, () => renderedFolder(planned))
+	phased(phases, { name: "render", of: [] }, () => renderedFolder(planned, target, snapshot))
 
-/** A planned draft's folder rendered, unnamed, and its decision record (renderFolder). */
+/**
+ * A planned folder rendered, unnamed, and its decision record (renderFolder): from its rendering's previous record to
+ * `target`, a crossing's the record it leaves (PlannedCrossing), the draft's last folder's its snapshot; every function
+ * it creates held to the draft's snapshot, `snapshot`, which records the source of each a crossing restates too.
+ */
 const renderedFolder = (
-	planned: PlannedDraft
+	planned: PlannedFolder,
+	target: InstallationState,
+	snapshot: DeploySnapshot
 ): Result.Result<RenderedFolder<Omit<DraftedFolder, "name">>, CompileError> =>
 	catchRefusal(() => {
-		const { snapshot, rendering } = planned
+		const { rendering } = planned
 		const { previous, objects } = rendering
 		const advised = planned.files
 		const drafted = advised.map((a) => a.file)
@@ -400,13 +502,14 @@ const renderedFolder = (
 		})
 		assertSourcesAsRecorded(draftedRecord, recordedSources(snapshot))
 		const { files: recorded, record } = unwrap(provedRecord(draftedRecord))
+		const root = levelsRoot(snapshot.levels)
 		const meta: DraftedMeta = {
 			kind: "drafted",
-			schemaName: levelsRoot(snapshot.levels).name,
-			schema: levelsRoot(snapshot.levels).schema,
+			schemaName: root.name,
+			schema: root.schema,
 			source: previous.fingerprint,
-			target: snapshot.fingerprint,
-			laws: folderLaws(snapshot, previous, planned.plan.swaps),
+			target: target.fingerprint,
+			laws: folderLaws(target, previous, planned.plan.swaps),
 			declared: rendering.declared,
 			files: recorded
 		}
@@ -417,8 +520,9 @@ const renderedFolder = (
 	})
 
 /** A planned draft whole: its folder `rendered` beside its plan and its snapshot. */
-const drafted = <F>(planned: PlannedDraft, rendered: RenderedFolder<F>): DraftOf<F> => ({
+const drafted = <F>(planned: PlannedDraft, rendered: RenderedDraft<F>): DraftOf<F> => ({
 	change: planned.change,
+	crossing: rendered.crossing,
 	folder: rendered.folder,
 	record: rendered.record,
 	snapshot: planned.snapshot,
@@ -434,7 +538,44 @@ export const draftOf = (
 	planned: PlannedDraft,
 	phases: Phases
 ): Result.Result<MigrationDraft, CompileError> =>
-	Result.map(renderFolder(planned, phases), (rendered) => drafted(planned, rendered))
+	Result.map(
+		renderDraft<Omit<DraftedFolder, "name">>(
+			planned,
+			phases,
+			(f) => f,
+			(f) => f
+		),
+		(rendered) => drafted(planned, rendered)
+	)
+
+/** A planned draft's folders rendered (renderFolder): its crossing's where it has one (PlannedCrossing), then its own,
+ * so a crossing's folder and the draft's are rendered by one function. */
+interface RenderedDraft<F> {
+	readonly crossing: DraftedCrossing<F>
+	readonly folder: F
+	readonly record: DecisionRecord
+}
+
+/** A planned draft's folders rendered (RenderedDraft): its crossing's folder named by `crossingName`, its own by `name`,
+ * a name refused as the folder's rendering is (catchRefusal). */
+const renderDraft = <F>(
+	planned: PlannedDraft,
+	phases: Phases,
+	crossingName: (folder: Omit<DraftedFolder, "name">) => F,
+	name: (folder: Omit<DraftedFolder, "name">) => F
+): Result.Result<RenderedDraft<F>, CompileError> =>
+	catchRefusal(() => {
+		const crossed = (
+			c: Extract<PlannedCrossing, { readonly kind: "crossing" }>
+		): DraftedCrossing<F> => {
+			const rendered = unwrap(renderFolder(c.folder, c.target, planned.snapshot, phases))
+			return { kind: "crossing", folder: crossingName(rendered.folder), record: rendered.record }
+		}
+		const crossing: DraftedCrossing<F> =
+			planned.crossing.kind === "none" ? { kind: "none" } : crossed(planned.crossing)
+		const rendered = unwrap(renderFolder(planned, planned.snapshot, planned.snapshot, phases))
+		return { crossing, folder: name(rendered.folder), record: rendered.record }
+	})
 
 /** The name a draft's folder of the ordinal `ordinal` is named by: the name `--name` gives, or the one derived from its
  * change, cut to the room the ordinal leaves. */
@@ -453,28 +594,35 @@ const draftName = (
 }
 
 /**
- * A planned draft's folder rendered (renderFolder) and named `<ordinal>_<name>` by `naming`, with its decision record:
- * what `grizzle generate` writes once the served files the plan's snapshot compiles are written; refused where the
- * name does not fit one file name (folder.ts folderName). The caller supplies the ordinal, the committed chain's next
- * (ledger/ordinal.ts ordinalAfter), so the folder is a function of its input alone.
+ * A planned draft's folders rendered (renderFolder), each with its decision record: its crossing's, where it has one,
+ * named `<ordinal>_crossing`, then its own, named `<ordinal>_<name>` by `naming` at the ordinal after it, or at
+ * `ordinal` where it has none: what `grizzle generate` writes once the served files the plan's snapshot compiles are
+ * written; refused where a name does not fit one file name (folder.ts folderName). The caller supplies the ordinal,
+ * the committed chain's next (ledger/ordinal.ts ordinalAfter), so the folders are a function of the input alone.
  */
 export const renderMigration = (
 	planned: PlannedDraft,
 	naming: FolderNaming,
 	ordinal: FolderOrdinal,
 	phases: Phases
-): Result.Result<RenderedFolder<DraftedFolder>, CompileError> =>
-	Result.flatMap(
-		folderName(ordinal, draftName(naming, planned.rendering.previous, planned.snapshot, ordinal)),
-		(name) =>
-			Result.map(renderFolder(planned, phases), (rendered) => ({
-				folder: { name, ...rendered.folder },
-				record: rendered.record
-			}))
+): Result.Result<RenderedDraft<DraftedFolder>, CompileError> => {
+	/** The draft's own folder's ordinal: the one after its crossing's, which takes `ordinal`, where it has one. */
+	const own = planned.crossing.kind === "none" ? ordinal : ordinalAfter([ordinal])
+	return renderDraft(
+		planned,
+		phases,
+		(folder) => ({ name: unwrap(folderName(ordinal, crossingMigrationName)), ...folder }),
+		(folder) => ({
+			name: unwrap(
+				folderName(own, draftName(naming, planned.rendering.previous, planned.snapshot, own))
+			),
+			...folder
+		})
 	)
+}
 
-/** `grizzle generate` as a pure function: the plan (planMigration), its folder rendered and named `<ordinal>_<name>`
- * (renderMigration). It returns the folder and the new snapshot; the CLI writes both. */
+/** `grizzle generate` as a pure function: the plan (planMigration), its folders rendered and named (renderMigration).
+ * It returns the folders, its crossing's first where it has one, and the new snapshot; the CLI writes them. */
 export const generateMigration = (
 	input: GenerateInput,
 	phases: Phases

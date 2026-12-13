@@ -459,14 +459,16 @@ export type PackAgainst =
 
 /**
  * A migration statement's literal pack held to its content (PackFault): none for a statement that is no literal pack,
- * or for one whose literal digests to its stated content and to its function's name and holds its stated rows. A
+ * or for one whose literal digests to its stated content and to its function's name, the constant's identity as its
+ * folder's layout spells it (`spelled`, deploy/ledger/ledger.ts internalNameAt), and holds its stated rows. A
  * changed literal digests to another name than the one it creates, so it is refused, with each constant that reads it
  * and the cell where it parts from the rows the installation's schema declares that constant, where an installation is
  * given and its schema still plans that function (`readersOf`).
  */
 export const literalPackFault = (
 	against: PackAgainst,
-	statement: string
+	statement: string,
+	spelled: (constant: string) => string
 ): PackFault | undefined => {
 	if (!looksLikeLiteralPack(statement)) {
 		return undefined
@@ -480,7 +482,7 @@ export const literalPackFault = (
 		return { kind: "layout", function: pack.function, fault: read.error }
 	}
 	const digest = digestOf(read.value, pack.layout)
-	const named = quoteIdent(identifierOf(identity.closedConstant(digest)))
+	const named = quoteIdent(spelled(identifierOf(identity.closedConstant(digest))))
 	if (digest === pack.digest && pack.function.endsWith(`.${named}`)) {
 		const held = BigInt(read.value.length)
 		return held === pack.rows

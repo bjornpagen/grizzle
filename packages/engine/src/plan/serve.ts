@@ -114,6 +114,7 @@ export {
 	type ServedRefusals,
 	type ServedRoleForm,
 	type ServedRoutes,
+	type ServedSeal,
 	type ServedSession,
 	type ServedTable,
 	type ServedTables,

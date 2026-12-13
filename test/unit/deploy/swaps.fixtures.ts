@@ -5,7 +5,6 @@ import { aimed, type Gen, map, shuffled } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Option, Record } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
-import { sessionsTableName } from "#compiler/physical/ddl/session.ts"
 import { type SqlStatement, tableConstraints } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { f, key, on, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
@@ -119,11 +118,14 @@ const registered = (statements: ReadonlyArray<SqlStatement>): ReadonlyArray<stri
 	})
 
 /** The keys (primary and candidate) an installation's relations' tables declare, each by its kind and columns, to its
- * name: the sealed sessions' table, which every installation holds under one name (physical/ddl/session.ts), aside. */
-const keysOf = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<string, string> =>
+ * name: the tables of its internals schema `internals`, which every installation holds under one name, aside. */
+const keysOf = (
+	statements: ReadonlyArray<SqlStatement>,
+	internals: string
+): ReadonlyMap<string, string> =>
 	new Map(
 		Arr.flatMap(statements, (s) =>
-			s.kind === "createTable" && s.table.name !== sessionsTableName
+			s.kind === "createTable" && s.table.schema !== internals
 				? Arr.flatMap(tableConstraints(s), (k) =>
 						k.kind === "primaryKey" || k.kind === "unique"
 							? [
@@ -273,7 +275,7 @@ export const swaps = (c: Case<Feature>, value: SwapCase): void => {
 	/** The moved primary key: built under its swap name and attached under its own. */
 	const m = draftTo(value, "moved")
 	const [pk] = Arr.flatMap(m.after.statements, (s) =>
-		s.kind === "createTable" ? [s.primaryKey.name] : []
+		s.kind === "createTable" && s.table.schema !== m.after.names.schema ? [s.primaryKey.name] : []
 	)
 	if (pk === undefined) {
 		throw new Error("a relation without a primary key")
@@ -312,8 +314,8 @@ export const swaps = (c: Case<Feature>, value: SwapCase): void => {
 	 * where a build reads every page of it.
 	 */
 	const a = draftTo(value, "aliased")
-	const was = keysOf(a.before.statements)
-	const now = keysOf(a.after.statements)
+	const was = keysOf(a.before.statements, a.before.names.schema)
+	const now = keysOf(a.after.statements, a.after.names.schema)
 	const aliased = planStatements(a.g.plan)
 	unorderedEqual(
 		[...was.keys()],
@@ -355,7 +357,7 @@ export const swaps = (c: Case<Feature>, value: SwapCase): void => {
 	 */
 	const am = draftTo(value, "rekeyed")
 	const [movedPk] = Arr.flatMap(am.after.statements, (s) =>
-		s.kind === "createTable" ? [s.primaryKey.name] : []
+		s.kind === "createTable" && s.table.schema !== am.after.names.schema ? [s.primaryKey.name] : []
 	)
 	if (movedPk === undefined) {
 		throw new Error("a relation without a primary key")

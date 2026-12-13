@@ -18,7 +18,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { CompileError } from "#compiler/core/errors.ts"
-import { maxIdentifierBytes } from "#compiler/core/identity.ts"
+import { conversionOf, identity, maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { closed as dynamicClosed, relation as dynamicRelation } from "#compiler/public/dynamic.ts"
 import { closedId, generated, int4 } from "#compiler/public/fields.ts"
 import { closed, relation, unit } from "#compiler/public/schema.ts"
@@ -271,6 +271,107 @@ const systemColumnOf = (feature: `${SystemColumn} refused`): SystemColumn => {
 export const fieldNamedSpace: Steered<FieldNamed, SystemColumnFeature> = steeredAtList(
 	fieldNamedGen,
 	Arr.map(systemColumnSituations, (feature) => [feature, fieldNamedAim(feature)] as const)
+)
+
+/**
+ * The words grizzle fixes in an installation's internals schema, as the naming door spells them: the objects of no lead
+ * a variant's domain stands beside there.
+ */
+export const internalsWords: ReadonlySet<string> = new Set(
+	Arr.map(
+		[
+			identity.digestDomain(),
+			identity.ledger(),
+			identity.ledgerFiles(),
+			identity.ledgerHead(),
+			identity.ledgerRun(),
+			identity.ledgerFileName(),
+			identity.sessions(),
+			identity.proofs(),
+			identity.truncateGuard(),
+			identity.liveSecret(),
+			identity.refusal(),
+			identity.borrow(),
+			identity.borrowEscalating(),
+			identity.borrowCounts(),
+			identity.clockNow(),
+			identity.clockMoved(),
+			identity.lockProtocol(),
+			identity.snapshotGuard(),
+			identity.sessionSeal(),
+			identity.claimsEntry(),
+			identity.claimsReader(),
+			identity.ruleJudge(),
+			identity.dataStepRecheck(),
+			identity.judgeMarker(),
+			identity.judgeSecret()
+		],
+		(i) => i.identifier
+	)
+)
+
+/** A variant's name, its conversion, and how it was drawn: an internals word, a step from one, or another name. */
+interface VariantNamed {
+	readonly declared: string
+	readonly converted: string
+	readonly drawn: "word" | "near" | "other"
+}
+
+/** What a variant's name reaches: an internals word refused, or a name admitted, one a step from a word or another. */
+export type InternalsFeature = "word refused" | "near admitted" | "other admitted"
+
+export const internalsSituations = [
+	"word refused",
+	"near admitted",
+	"other admitted"
+] as const satisfies ReadonlyArray<InternalsFeature>
+
+/** A word's segments, each capitalised and joined, so the boundary rule splits it back into them. */
+const spelledWord = (word: string): string =>
+	Arr.join(Arr.map(Str.split(word, "_"), Str.capitalize), "")
+
+/** The internals words a declared name converts to: a word whose spelling the boundary rule splits back into it (sha256's
+ * digits split off as a segment of their own, so no declared name converts to it). */
+const wordList = nonEmpty(
+	Arr.filter(Arr.fromIterable(internalsWords), (word) => conversionOf(spelledWord(word)) === word),
+	"internals words"
+)
+
+/** An internals word spelled as a variant's name. */
+const wordNamed: Gen<VariantNamed> = (source) => {
+	const declared = spelledWord(source.draw(element(wordList)))
+	return { declared, converted: conversionOf(declared), drawn: "word" }
+}
+
+/** An internals word's spelling with a letter before it or a digit after it, whose conversion is another name. */
+const nearNamed: Gen<VariantNamed> = (source) => {
+	const word = spelledWord(source.draw(element(wordList)))
+	const declared = source.draw(
+		element([
+			`${Str.toUpperCase(source.draw(characterOf(lowercase)))}${word}`,
+			`${word}${source.draw(characterOf(digits))}`
+		])
+	)
+	return { declared, converted: conversionOf(declared), drawn: "near" }
+}
+
+const capitalised: Gen<VariantNamed> = map(nameOf(12), ({ declared }) => {
+	const named = Str.capitalize(declared)
+	return { declared: named, converted: conversionOf(named), drawn: "other" }
+})
+
+/** The internals-word property's space: a word, a near name or any twelve-byte name, steered at each situation. */
+export const variantNamedSpace: Steered<VariantNamed, InternalsFeature> = steeredAtList(
+	weighted<VariantNamed>([
+		[2, wordNamed],
+		[2, nearNamed],
+		[1, capitalised]
+	]),
+	[
+		["word refused", wordNamed],
+		["near admitted", nearNamed],
+		["other admitted", capitalised]
+	]
 )
 
 /**

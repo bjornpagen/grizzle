@@ -6,6 +6,7 @@ import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effe
 import { resolveConfig } from "#cli/config.ts"
 import { draftSchema, eachServedFile } from "#cli/generate.ts"
 import { compileSchema, loadedConfig } from "#cli/installations.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload } from "#compiler/program/workload/value.ts"
@@ -328,7 +329,7 @@ export const servedRoles = (c: Case) =>
 					)
 				)
 			)
-		const refusal = `${installation.names.schema}.__refuse`
+		const refusal = `${installation.names.schema}.${identifierOf(identity.refusal())}`
 		const functions = createdFunctions(Arr.flatMap(installation.manifest.objects, (o) => o.ddl))
 		const ownCalls = (text: string): ReadonlyArray<string> =>
 			Arr.filter(qualifiedCalls(text), (name) => functions.has(name))

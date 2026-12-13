@@ -24,7 +24,7 @@ import { planRequests } from "#compiler/sql/plan.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import { keysInOrder } from "#compiler/sql/requests.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
-import { vectorTypes } from "#compiler/sql/type-schemas.ts"
+import { installationSchemas, vectorTypes } from "#compiler/sql/type-schemas.ts"
 
 /** pgvector's vector, of the extension's schema `vector_ext`. */
 const vector = namedType(vectorTypes("vector_ext"), "vector", [])
@@ -92,7 +92,7 @@ export const catalog: ReadCatalog = {
 	view: () => undefined,
 	fired: () => undefined,
 	domainContains: () => false,
-	installed: new Set(["app"]),
+	installed: installationSchemas(["app"], { kind: "none" }),
 	namedBase: () => undefined,
 	keyCarrier: "advice"
 }

@@ -145,7 +145,7 @@ export const lockedCalls = (
 		}
 		const tables = yield* substrate.admin.queryValues(
 			"SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname = ANY ($1::text[])",
-			[[...installed.installation.names.installed]]
+			[installed.installation.names.installed.schemas]
 		)
 		for (const [table] of tables) {
 			yield* substrate.admin.query(snapshotTrigger(String(table)), [])

@@ -108,6 +108,7 @@ import {
 	createdAfter,
 	recordedComments,
 	recordedEdges,
+	replacesInPlace,
 	samePrinted,
 	sameRecord
 } from "#compiler/deploy/snapshot/recorded.ts"
@@ -1899,6 +1900,7 @@ class Differ {
 			}
 		}
 		this.grants()
+		this.rejoinRecreated()
 		this.defaults()
 		this.draftRemovals()
 		this.comments()
@@ -2344,8 +2346,39 @@ class Differ {
 	 * membership at each change's command in the writing transaction), and both are in Structure's one transaction, so no
 	 * committed state lacks the membership and the replication slot a live decoder resumes from stands. A table
 	 * published whole holds no column list, and a table renamed or keyed anew changes the publication's record, which is
-	 * dropped and created again.
+	 * dropped and created again. A table the migration drops and creates again rejoins in rejoinRecreated.
 	 */
+	/**
+	 * Each table a publication the migration keeps publishes, which it drops and creates again (droppedNames): its drop
+	 * took it out of the publication, so it joins it again in the slot that creates it again (tablesCreated), right after
+	 * its creation there. Its fill may run after, which a decoder reads as inserts; no watch reads them as such, since
+	 * every migration's ledger rows, published beside it (deploy/ledger/ledger.ts ledgerPublished), end every watch as
+	 * stale, and a reader reads the table again from its new snapshot.
+	 */
+	rejoinRecreated(): void {
+		const recreated = this.droppedNames().relations
+		for (const o of this.input.target.manifest.objects) {
+			const v = installed(o)
+			const before = this.prev.get(o.ident)
+			if (v.kind !== "publication" || before === undefined || !sameRecord(before, o)) {
+				continue
+			}
+			for (const published of v.create.tables) {
+				const key = nameKey(published.table)
+				if (!recreated.has(key)) {
+					continue
+				}
+				this.sql(defined(this.tablesCreated.get(key), `the slot that creates ${key} again`), [
+					{
+						kind: "alterPublication",
+						name: v.create.name,
+						action: { kind: "addTable", table: published }
+					}
+				])
+			}
+		}
+	}
+
 	rejoinPublished(publication: CreatePublication): void {
 		for (const published of publication.tables) {
 			const kept = this.keptTables.get(tableIdent(published.table))
@@ -2993,12 +3026,12 @@ class Differ {
 			this.sql(slot, ddl)
 			return
 		}
-		const sameReturns = canonicalEquals(previous.create.returns, create.returns)
-		if (!sameReturns) {
+		const inPlace = replacesInPlace(previous.create, create)
+		if (!inPlace) {
 			this.recreatedFunctions.add(nameKey(create.name))
 		}
 		this.sql(slot, [
-			...(sameReturns ? [] : [{ kind: "dropFunction", name: prevName, ifExists: false } as const]),
+			...(inPlace ? [] : [{ kind: "dropFunction", name: prevName, ifExists: false } as const]),
 			...ddl
 		])
 	}
@@ -4687,21 +4720,55 @@ class Differ {
 		])
 	}
 
-	/** The keys of the objects whose privileges Structure takes away before Publish grants (privileges.ts objectKey): each
-	 * role's view and world function it drops at its start, and each declared function it drops and creates again for a
-	 * changed signature or result (recreatedFunctions). Publish revokes nothing on one, and grants again every privilege
-	 * the target states on one it holds. A stored table it drops is none of them: no role holds a privilege on one. */
+	/**
+	 * The names of the objects this migration's steps drop, by the namespace a GRANT names them in: every object it drops
+	 * in its steps, whatever drafted the drop, a role's view or world function, a declared function under another
+	 * signature, a stored table, a founding or marker table, a domain or type, each created again where the target holds
+	 * it. Each took its privileges and its publication memberships with its drop: the migration revokes nothing on one
+	 * and states again what the target states on it (resetObjects, rejoinRecreated), one rule for every object dropped,
+	 * read off the steps themselves.
+	 */
+	droppedNames(): {
+		readonly relations: ReadonlySet<NameKey>
+		readonly functions: ReadonlySet<NameKey>
+		readonly types: ReadonlySet<NameKey>
+	} {
+		const relations = new Set<NameKey>()
+		const functions = new Set<NameKey>()
+		const typeNames = new Set<NameKey>()
+		for (const step of this.drafted()) {
+			for (const s of draftedStatements(step.draft)) {
+				if (
+					s.kind === "drop" &&
+					s.object !== "ROLE" &&
+					s.object !== "SCHEMA" &&
+					typeof s.name !== "string"
+				) {
+					;(s.object === "TABLE" || s.object === "VIEW" ? relations : typeNames).add(
+						nameKey(s.name)
+					)
+				} else if (s.kind === "dropFunction") {
+					functions.add(nameKey(s.name))
+				}
+			}
+		}
+		return { relations, functions, types: typeNames }
+	}
+
+	/** The keys of the objects whose privileges this migration takes away before Publish grants (privileges.ts
+	 * objectKey): each its steps drop (droppedNames). Publish revokes nothing on one, and grants again every
+	 * privilege the target states on one it holds. */
 	resetObjects(): ReadonlySet<string> {
+		const recreated = this.droppedNames()
 		const reset = (x: GrantObject): boolean => {
 			switch (x.kind) {
 				case "TABLE":
-					return this.worldGone.has(nameKey(x.name))
-				case "FUNCTION": {
-					const key = nameKey(x.name)
-					return this.worldGone.has(key) || this.recreatedFunctions.has(key)
-				}
+					return recreated.relations.has(nameKey(x.name))
+				case "FUNCTION":
+					return recreated.functions.has(nameKey(x.name))
 				case "DOMAIN":
 				case "TYPE":
+					return recreated.types.has(nameKey(x.name))
 				case "SCHEMA":
 					return false
 			}

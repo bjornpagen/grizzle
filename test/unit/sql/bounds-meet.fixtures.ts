@@ -28,6 +28,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
+import { installationSchemas } from "#compiler/sql/type-schemas.ts"
 
 /** R's columns, each a scalar many rows hold, by the type it is of. */
 const columns: ReadonlyArray<readonly [string, TypeRef]> = [
@@ -65,7 +66,7 @@ export const catalog: ReadCatalog = {
 	view: () => undefined,
 	fired: () => undefined,
 	domainContains: () => false,
-	installed: new Set(["app"]),
+	installed: installationSchemas(["app"], { kind: "none" }),
 	namedBase: () => undefined,
 	keyCarrier: "advice"
 }

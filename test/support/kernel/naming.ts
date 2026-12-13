@@ -99,7 +99,12 @@ import { roleDescOf } from "#compiler/schema/world.ts"
 import { type SqlStatement, tableConstraints } from "#compiler/sql/ast.ts"
 import { printType } from "#compiler/sql/print.ts"
 import { storedColumns } from "#compiler/sql/stored.ts"
-import { installationTypes, vectorTypes } from "#compiler/sql/type-schemas.ts"
+import {
+	installationTypes,
+	installationSchemas,
+	noInstallation,
+	vectorTypes
+} from "#compiler/sql/type-schemas.ts"
 import type { IdentifiedLaw, Law, RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 import type { AnyDerived } from "#compiler/types/derived/derived.ts"
 import type { RelationFieldsOf } from "#compiler/types/schema/relation.ts"
@@ -138,7 +143,7 @@ export const parsedName = (name: string): DeclaredName => {
  */
 export const labelledTextDomain = (label: string): Identity<"textDomain"> =>
 	identity.textDomain(
-		definitionDigest(new Set(), {
+		definitionDigest(noInstallation, {
 			kind: "domain",
 			domain: {
 				base: types.text,
@@ -270,7 +275,7 @@ export const productionNames = (
 			types
 		}),
 		vectorSchema: vectorTypes(vectorSchema),
-		installed: new Set([schema]),
+		installed: installationSchemas([], { kind: "internals", schema, declared: new Set() }),
 		codes,
 		library: (fn) => libraryRef(schema, fn),
 		closed: (relation) => {

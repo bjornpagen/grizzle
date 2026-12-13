@@ -1,4 +1,5 @@
 import { inspect } from "node:util"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Content } from "@bjornpagen/testing/resources"
@@ -985,7 +986,14 @@ const draftedCompiled = (
 			folderName(draftedAt(at.step), parsedMigrationName(installName)),
 			"a version's folder name"
 		)
-		const generated: GenerateResult = { ...draft, folder: { name: folderAt, ...draft.folder } }
+		const generated: GenerateResult = {
+			...draft,
+			crossing:
+				draft.crossing.kind === "none"
+					? draft.crossing
+					: defect("a history of this grizzle's layout drafts no crossing"),
+			folder: { name: folderAt, ...draft.folder }
+		}
 		const plan = yield* installedPlan(schema, draft.installation, at.installation, codes)
 		return {
 			plan,

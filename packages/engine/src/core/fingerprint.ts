@@ -313,6 +313,7 @@ export const framedDigest = (domain: DigestDomain, text: WellFormedText): string
  */
 export type DigestDomain =
 	| "empty-snapshot"
+	| "crossing-snapshot"
 	| "regex-language"
 	| "printed-definition"
 	| "drift-proof"
@@ -372,6 +373,7 @@ export const ownedDigest = (
 /** Each domain's text, proved well-formed once, as the module loads: TypeScript holds a domain as a literal. */
 export const digestDomains: { readonly [D in DigestDomain]: WellFormedText } = {
 	"empty-snapshot": wellFormed("empty-snapshot"),
+	"crossing-snapshot": wellFormed("crossing-snapshot"),
 	"lock-protocol": wellFormed("lock-protocol"),
 	"regex-language": wellFormed("regex-language"),
 	"printed-definition": wellFormed("printed-definition"),

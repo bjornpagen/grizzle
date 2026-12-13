@@ -149,6 +149,16 @@ export interface ServedTable {
 export type ServedTables = Readonly<Record<string, Readonly<Record<string, ServedTable>>>>
 
 /**
+ * A session's seal as a pool sends it (deploy/ledger/ledger.ts LedgerStatements seal and sealPlaced): `call`, at a
+ * session's first lease, and `placed`, what the pool reads after `call` refused 42883, whether the installation is
+ * behind this layout or migrated past it (sealPlacedQuery).
+ */
+export interface ServedSeal {
+	readonly call: EmittedText
+	readonly placed: EmittedText
+}
+
+/**
  * The prologue texts of the installation's ledger (deploy/ledger/ledger.ts LedgerStatements seal and fence, and
  * enterStatement): the seal, which a pool sends once, at a session's first lease, unnamed, and returns the session's
  * secret (physical/ddl/session.ts); and the fence and the entry, each named (core/prepared.ts), which every Db
@@ -157,7 +167,7 @@ export type ServedTables = Readonly<Record<string, Readonly<Record<string, Serve
  * the transaction's advice among them under `pinned` alone.
  */
 export interface ServedPrologue {
-	readonly seal: EmittedText
+	readonly seal: ServedSeal
 	readonly fence: Prepared<EmittedText>
 	readonly enter: Prepared<EmittedText>
 	readonly planAdvice: PlanAdvice

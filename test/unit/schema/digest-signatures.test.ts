@@ -18,6 +18,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import {
 	type DigestCase,
 	isBytea,
@@ -81,7 +82,7 @@ export const aDeclaredFunctionTakesAndReturnsADigestAloneOrInRowsAndAReadCastsIt
 						return assert.fail("a read of the digest result is served")
 					}
 					assert.ok(
-						Str.includes("__sha256")(made.served),
+						Str.includes(`"${identifierOf(identity.digestDomain())}"`)(made.served),
 						"a read of the digest result casts its value to the digest domain"
 					)
 				}

@@ -168,6 +168,7 @@ const DICTIONARY_MINTS = [
 	"test/pg/migrate/branch-routing.dictionary.ts",
 	"test/pg/adapter/commit-severed.dictionary.ts",
 	"test/pg/migrate/lock-wait.dictionary.ts",
+	"test/pg/migrate/crossing-sessions.dictionary.ts",
 	"test/pg/migrate/sign-in.dictionary.ts",
 	"test/pg/migrate/database-access.dictionary.ts",
 	"test/pg/fields/nfc-cost.dictionary.ts",

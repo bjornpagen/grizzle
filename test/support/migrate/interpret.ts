@@ -2271,6 +2271,19 @@ class Model {
 		this.#referTypeTo(name, { schema: name.schema, name: to })
 	}
 
+	/** A composite type renamed, as ALTER TYPE … RENAME TO does: it keeps its OID, so what uses it follows it. */
+	#renameRowType(name: ObjectName, to: string): void {
+		if (!this.#rowTypes.has(name.name)) {
+			refuse("42704", `the type ${printObjectName(name)} does not exist`)
+		}
+		if (this.#typeTaken(to)) {
+			refuse("42710", `the type ${to} already exists`)
+		}
+		this.#rowTypes.delete(name.name)
+		this.#rowTypes.add(to)
+		this.#referTypeTo(name, { schema: name.schema, name: to })
+	}
+
 	/** Every reference to the type `from`, a column's, a domain's base or a trigger's, made a reference to `to`: a type
 	 * renamed or moved keeps its OID, so what uses it follows it. */
 	#referTypeTo(from: ObjectName, to: ObjectName): void {
@@ -3455,6 +3468,9 @@ class Model {
 			}
 			case "DOMAIN":
 				this.#renameType(s.name, s.to)
+				return
+			case "TYPE":
+				this.#renameRowType(s.name, s.to)
 				return
 			case "INDEX":
 				this.#renameIndex(s.name.name, s.to)

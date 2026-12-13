@@ -137,7 +137,7 @@ export const borrowArrays = (s: ShapeSketch, o: Observed): ReadonlyArray<string>
 			? Arr.flatMap(call.sent, (sent) => {
 					const bound = s.members.length + (s.globalKey ? 1 : 0) + lockFactRoster.length
 					const named = placeholders(sent.text)
-					return Str.includes('"__borrow"(')(sent.text) && named > bound
+					return Str.includes('"borrow"(')(sent.text) && named > bound
 						? [
 								`${call.program}'s borrow statement binds ${named} placeholders, past its keys' ${bound}: ${Str.slice(0, 160)(sent.text)}`
 							]

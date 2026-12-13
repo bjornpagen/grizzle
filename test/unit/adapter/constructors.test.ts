@@ -15,6 +15,7 @@ import {
 	allFeatures,
 	invalidSchemaName,
 	canonicalOf,
+	undefinedFunction,
 	constructorCases,
 	type Feature,
 	outOfOrderOfThree,
@@ -89,9 +90,11 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 							sealed._tag,
 							behind
 								? "SealBehind"
-								: error.sqlstate === adviceUnloaded
-									? "AdviceUnloaded"
-									: "ServerError",
+								: error.sqlstate === undefinedFunction
+									? "SealUnplaced"
+									: error.sqlstate === adviceUnloaded
+										? "AdviceUnloaded"
+										: "ServerError",
 							`the seal's refusal ${error.sqlstate}`
 						)
 						if (sealed._tag === "SealBehind") {
@@ -101,6 +104,21 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 								surfaced,
 								new Execution.StaleSnapshot({
 									reason: new Failures.Behind(),
+									snapshot: drawnCase.snapshot,
+									error
+								})
+							)
+						}
+						if (sealed._tag === "SealUnplaced") {
+							c.note("report unplaced at the seal")
+							const surfaced = leaseRefused(
+								drawnCase.snapshot,
+								() => "acquire" as const
+							)(new Failures.SealAhead({ error: sealed.error }))
+							assert.deepEqual(
+								surfaced,
+								new Execution.StaleSnapshot({
+									reason: new Failures.Migrated(),
 									snapshot: drawnCase.snapshot,
 									error
 								})
@@ -199,6 +217,20 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 				original: "\t\t\t? new SealBehind({ error: failure })\n",
 				replacement: "\t\t\t? failure\n",
 				why: "The seal refused for the internals schema absent is the server's error, which the lease dies on: every call of a Db opened before its installation's migration fails as a defect, never StaleSnapshot Behind."
+			},
+			{
+				file: "packages/grizzle/src/adapter/wire/pool.ts",
+				original: "\t\t\t\t? new SealUnplaced({ error: failure })\n",
+				replacement: "\t\t\t\t? failure\n",
+				why: "The seal refused for its function absent from an internals schema that stands is the server's error, which the lease dies on: no read of the installation's layout runs, and a Db neither waits out an installation behind it nor fences on one migrated past it."
+			},
+			{
+				file: "packages/grizzle/src/adapter/wire/pool.ts",
+				original:
+					"\t\t\t\t\t? new StaleSnapshot({ reason: new Migrated(), snapshot, error: refusal.error })\n",
+				replacement:
+					"\t\t\t\t\t? new StaleSnapshot({ reason: new Behind(), snapshot, error: refusal.error })\n",
+				why: "An installation migrated past the served file's layout surfaces as Behind, which a caller retries until its deadline though no retry of this image serves, where Migrated fences it."
 			},
 			{
 				file: "packages/grizzle/src/adapter/errors/failures.ts",

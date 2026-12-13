@@ -23,7 +23,7 @@ import { planRequests } from "#compiler/sql/plan.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import { keysInOrder } from "#compiler/sql/requests.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
-import { vectorTypes } from "#compiler/sql/type-schemas.ts"
+import { installationSchemas, vectorTypes } from "#compiler/sql/type-schemas.ts"
 
 /** A table keyed by id of integer columns, each one many rows hold. */
 const integerTable = (relation: string, columns: ReadonlyArray<string>): BindTable => ({
@@ -80,7 +80,7 @@ export const catalog: ReadCatalog = {
 	view: () => undefined,
 	fired: () => undefined,
 	domainContains: () => false,
-	installed: new Set(["app"]),
+	installed: installationSchemas(["app"], { kind: "none" }),
 	namedBase: () => undefined,
 	keyCarrier: "advice"
 }

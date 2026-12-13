@@ -281,7 +281,7 @@ export const servedFixtureServing = <L extends AnyLogin>(
  * (adapter/public/compile.ts compileServedMoved), under the snapshot the installation reached: the fixture whose roles
  * a test opens with Db.openMoved, to read the database's clock at the instants it states. Its login may move the
  * installation's clock (physical/ddl/clock.ts): the owner grants it EXECUTE on the clock first, as every test setup of
- * a moved Db does, `GRANT EXECUTE ON FUNCTION "<schema>"."__now"() TO "<login>"`, which no production installation
+ * a moved Db does, `GRANT EXECUTE ON FUNCTION "<schema>"."now"() TO "<login>"`, which no production installation
  * grants and the drift check reports.
  */
 export const movedServedFixture = <L extends AnyLogin>(

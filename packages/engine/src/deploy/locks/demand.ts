@@ -1291,7 +1291,7 @@ const learn = (
 						held.set(s.to, columns)
 					}
 				}
-			} else if (s.object === "DOMAIN") {
+			} else if (s.object === "DOMAIN" || s.object === "TYPE") {
 				renamedDomain(catalogOf, s.name, { schema: s.name.schema, name: s.to })
 			}
 			return []
@@ -2617,6 +2617,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 					locks.add([relation(s.name)])
 					locks.rename(relation(s.name), relation({ schema: s.name.schema, name: s.to }))
 					return
+				case "TYPE":
 				case "DOMAIN": {
 					const to = { schema: s.name.schema, name: s.to }
 					locks.add([typeOf(s.name)])

@@ -225,6 +225,11 @@ const renamed = (
 				qualifiedIdent("domain", s.name.schema, s.name.name),
 				qualifiedIdent("domain", s.name.schema, s.to)
 			]
+		case "TYPE":
+			return [
+				qualifiedIdent("type", s.name.schema, s.name.name),
+				qualifiedIdent("type", s.name.schema, s.to)
+			]
 		case "FUNCTION":
 			return [
 				qualifiedIdent("function", s.name.schema, s.name.name),

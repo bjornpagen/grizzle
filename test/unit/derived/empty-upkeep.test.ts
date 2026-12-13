@@ -71,7 +71,7 @@ export const aDerivedRelationOverAClosedRelationOfNoRowInstallsNoUpkeepAndNoProb
 								: "a law's probe of rows provably none, no block"
 						)
 						assert.equal(
-							Arr.some(routines, Str.startsWith("__judge_w_")),
+							Arr.some(routines, Str.startsWith("judge_w_")),
 							shape.used,
 							"a block of the law over W exactly where Use holds a row"
 						)
@@ -86,7 +86,7 @@ export const aDerivedRelationOverAClosedRelationOfNoRowInstallsNoUpkeepAndNoProb
 						: "an upkeep of rows provably none, no block"
 				)
 				assert.equal(
-					Arr.some(routines, Str.startsWith("__upkeep_w_")),
+					Arr.some(routines, Str.startsWith("upkeep_w_")),
 					shape.used,
 					"an upkeep of W exactly where Use holds a row"
 				)

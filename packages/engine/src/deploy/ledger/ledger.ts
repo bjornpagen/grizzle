@@ -8,7 +8,14 @@ import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import { movedClockSetting } from "#compiler/core/clock.ts"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
-import { type Identity, identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
+import {
+	dataStepRecheckName,
+	formerInternalName,
+	type Identity,
+	identifierOf,
+	identity,
+	internalsSchema
+} from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -19,6 +26,7 @@ import {
 	parameters,
 	type StatementParameters
 } from "#compiler/core/parameters.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
 import { fileNameMaxBytes } from "#compiler/deploy/ledger/layout.ts"
 import {
 	compareOrdinals,
@@ -70,6 +78,7 @@ import type {
 	Revoke
 } from "#compiler/sql/ast.ts"
 import { lex, type Token } from "#compiler/sql/lexer.ts"
+import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 
 import {
@@ -82,6 +91,7 @@ import {
 	digestOfHex,
 	eq,
 	ge,
+	gt,
 	hexOfDigest,
 	lit,
 	objectName,
@@ -684,6 +694,33 @@ const emitted = (statement: SqlStatement): EmittedSql => {
 }
 
 /**
+ * The statement that sets a migration transaction's lock_timeout to `millis` (at least 1: 0 would disable it), for the
+ * transaction alone (set_config's is_local): every lock a statement after it waits for is refused 55P03 past it,
+ * holding nothing the transaction did not hold already, so no transaction of the apply runner waits unbounded on any
+ * lock while it holds the ledger's ACCESS EXCLUSIVE, which refuses every Db's fence meanwhile: a queued attempt's ledger
+ * lock under the time its holders' logins bound (LedgerStatements `exclusiveQueued`), then, after the ledger's lock, every
+ * statement of the transaction under the rest of the run's lock wait (adapter/migrate/apply.ts ledgerLockTexts).
+ */
+export const lockTimeoutStatement = (millis: number): EmittedSql =>
+	emitted(
+		provedSelect(
+			"oneRow",
+			[
+				targetAs(
+					call("set_config", [
+						lit.text("lock_timeout", types.text),
+						lit.text(`${Math.max(1, millis)}ms`, types.text),
+						lit.bool(true)
+					]),
+					"c1"
+				)
+			],
+			[],
+			[]
+		)
+	)
+
+/**
  * The probe of the table `held` an autovacuum worker holds, one transaction of the apply runner's own for the one
  * table, so it holds no other lock while it waits: the transaction's lock_timeout set to `timeoutMillis`, then the
  * table's SHARE UPDATE EXCLUSIVE, which waits. The mode is the worker's own and conflicts with itself, so the probe waits on the worker directly, and the
@@ -817,6 +854,20 @@ export interface LedgerStatements extends RunnerStatements<EmittedSql> {
 	 * which every Db transaction on it enters its claims with.
 	 */
 	readonly seal: EmittedSql
+	/**
+	 * After a seal refused 42883, whether the installation is behind this layout (sealPlacedQuery): one row of one
+	 * boolean.
+	 */
+	readonly sealPlaced: EmittedSql
+	/**
+	 * The ledger's ACCESS EXCLUSIVE taken in its queue, not NOWAIT: the one queued attempt of a migration whose ledger
+	 * every holder holds for a served transaction (adapter/migrate/apply.ts underLockWait), under a lock_timeout set
+	 * around it (lockTimeoutStatement). While it waits, every Db transaction's fence (ACCESS SHARE NOWAIT) behind it is
+	 * refused, as Migrating.
+	 */
+	readonly exclusiveQueued: EmittedSql
+	/** The ledger where these statements find it, which a lock holder's table is compared with (underLockWait). */
+	readonly ledger: ObjectName
 }
 
 const ledgerLock = (
@@ -1097,6 +1148,36 @@ const sessionCall = (schema: string, name: string, args: ReadonlyArray<Expr>): E
 export const sealQuery = (schema: string): Select =>
 	provedSelect("oneRow", [targetAs(sessionCall(schema, sessionSealName, []), "c1")], [], [])
 
+/**
+ * What a seal refused 42883 (no seal under this layout's name in a schema that stands) reads of `schema`, the internals
+ * schema, by the login (LedgerStatements `sealPlaced`): one row, true where a seal stands there under a former layout's
+ * name (formerInternalName), an installation not yet migrated to this layout, or under this layout's own, placed by a
+ * crossing committed since the refusal; false where neither does, an installation migrated past the layout this
+ * statement was compiled for. Each is a lookup of a regprocedure by its quoted signature, which reads the catalog alone
+ * and refuses nothing (to_regprocedure).
+ */
+const sealPlacedQuery = (schema: string): Select => {
+	const sealOf = (name: string): Expr =>
+		call("to_regprocedure", [lit.text(`${quoteIdent(schema)}.${quoteIdent(name)}()`, types.text)])
+	return provedSelect(
+		"oneRow",
+		[
+			targetAs(
+				gt(
+					call("num_nonnulls", [
+						sealOf(formerInternalName(sessionSealName)),
+						sealOf(sessionSealName)
+					]),
+					lit.int(0, types.integer)
+				),
+				"c1"
+			)
+		],
+		[],
+		[]
+	)
+}
+
 /** The fence over the ledger of `schema` (LedgerStatements `fence`): the ledger's ACCESS SHARE lock, NOWAIT, the first
  * statement of every Db transaction, as the login. */
 export const fenceQuery = (schema: string): LockTable =>
@@ -1241,14 +1322,30 @@ export const enterStatement = (
 ): Result.Result<EmittedSql, CompileError> =>
 	catchRefusal(() => emitted(enterQuery(schema, planAdvice)))
 
-/** The statements the apply runner, admission and every Db transaction run against a schema's ledger (LedgerStatements),
- * emitted like every other text. */
-export const ledgerStatements = (schema: string): Result.Result<LedgerStatements, CompileError> =>
-	catchRefusal(() => ({
-		...runnerEmitted(runnerAst(schema)),
-		folders: emitted(rowsRead(ledgerName(schema), ledgerFolderColumns, ["folder"])),
-		files: emitted(rowsRead(filesName(schema), ledgerFileColumns, ["folder", "ordinal"])),
-		fence: emitted(fenceQuery(schema)),
+/**
+ * The statements over the ledger of the internals schema `schema` (LedgerStatements), each statement read by `at` before
+ * it is emitted: as it stands, this grizzle's (ledgerStatements), or where a former layout holds the ledger
+ * (formerLedgerStatements).
+ */
+const ledgerStatementsAt = (
+	schema: string,
+	at: <S extends SqlStatement>(statement: S) => S
+): LedgerStatements => {
+	const runner = runnerAst(schema)
+	const queued = at(ledgerLock(schema, "ACCESS EXCLUSIVE", "wait"))
+	return {
+		...runnerEmitted({
+			exclusive: at(runner.exclusive),
+			recordFolder: at(runner.recordFolder),
+			recordFile: at(runner.recordFile),
+			enterFile: at(runner.enterFile),
+			recordHead: at(runner.recordHead),
+			extendRun: at(runner.extendRun),
+			resetRun: at(runner.resetRun)
+		}),
+		folders: emitted(at(rowsRead(ledgerName(schema), ledgerFolderColumns, ["folder"]))),
+		files: emitted(at(rowsRead(filesName(schema), ledgerFileColumns, ["folder", "ordinal"]))),
+		fence: emitted(at(fenceQuery(schema))),
 		advise: bound(
 			provedSelect(
 				"oneRow",
@@ -1258,8 +1355,79 @@ export const ledgerStatements = (schema: string): Result.Result<LedgerStatements
 			),
 			adviceParameters
 		),
-		seal: emitted(sealQuery(schema))
-	}))
+		seal: emitted(at(sealQuery(schema))),
+		sealPlaced: emitted(at(sealPlacedQuery(schema))),
+		exclusiveQueued: emitted(queued),
+		ledger: queued.tables[0]
+	}
+}
+
+/** The statements the apply runner, admission and every Db transaction run against a schema's ledger (LedgerStatements),
+ * emitted like every other text. */
+export const ledgerStatements = (schema: string): Result.Result<LedgerStatements, CompileError> =>
+	catchRefusal(() => ledgerStatementsAt(schema, (statement) => statement))
+
+/**
+ * Where a former layout holds the ledger of an installation, which only the crossing that carries it into this grizzle's
+ * reads (deploy/diff/relocate.ts, adapter/migrate/apply.ts LedgerAt): `rooted`, in its root's schema itself, where a
+ * grizzle before the internals schema laid it; `prefixed`, in the internals schema under the lead every name grizzle
+ * derived took before the internals schema's own spelling dropped it (core/identity.ts formerInternalName).
+ */
+export type FormerLedger = "rooted" | "prefixed"
+
+/**
+ * The name an object of the internals schema named `name` by this grizzle holds where the installation's ledger stands
+ * at `place` (LedgerPlace): `name` in the internals schema; where a former layout laid it, that layout's, under the lead
+ * every name grizzle derived then took (formerInternalName). So a folder drafted at a former layout and applied or
+ * checked there, a fresh installation's replay of it included, reads the names its own statements spell.
+ */
+export const internalNameAt = (place: LedgerPlace, name: string): string =>
+	place === "internals" ? name : formerInternalName(name)
+
+/** The name of a data step's re-check (identity.dataStepRecheck) where the ledger stands at `place` (internalNameAt). */
+export const recheckNameAt = (place: LedgerPlace): string =>
+	internalNameAt(place, dataStepRecheckName)
+
+/**
+ * The statements over the ledger of the installation rooted at `root` where the former layout `former` holds it
+ * (FormerLedger): this grizzle's statements over its internals schema, every object of that schema named as the former
+ * layout named it, in its root's schema or the internals schema, under the lead. The one reader of a former layout's
+ * names: what the crossing's survey reads and fences, and what a folder before the crossing records into.
+ */
+export const formerLedgerStatements = (
+	root: string,
+	former: FormerLedger
+): Result.Result<LedgerStatements, CompileError> =>
+	catchRefusal(() => {
+		const internals = internalsSchema(root)
+		const schema = former === "rooted" ? root : internals
+		const formerOf = (q: ObjectName): ObjectName =>
+			q.schema === internals ? { schema, name: formerInternalName(q.name) } : q
+		const t = new Transform({
+			...identityHooks,
+			objectName: (q) => formerOf(q),
+			typeRef: (r) =>
+				r.kind === "named" && r.schema === internals
+					? { ...r, schema: installedTypes(schema), name: formerInternalName(r.name) }
+					: r,
+			functionRef: (f) =>
+				f.schema === internals ? { ...f, schema, name: formerInternalName(f.name) } : f
+		})
+		return ledgerStatementsAt(internals, (statement) => t.statement(statement))
+	})
+
+/** The name a former layout `former` gives the ledger of the installation rooted at `root` (formerLedgerStatements): the
+ * one name the crossing's survey reads whether it stands (adapter/migrate/ledger.ts formerLedgerRead). */
+export const formerLedgerName = (root: string, former: FormerLedger): ObjectName => ({
+	schema: former === "rooted" ? root : internalsSchema(root),
+	name: formerInternalName(ledgerTableName)
+})
+
+/** The name a former layout `former` gives the ledger's run of the installation rooted at `root`. */
+export const formerRunName = (root: string, former: FormerLedger): ObjectName => ({
+	schema: former === "rooted" ? root : internalsSchema(root),
+	name: formerInternalName(ledgerRunTableName)
+})
 
 /** The statements the drift check reads and migrate writes the drift check's proofs by (proofsTable), emitted like every
  * other text; no Db and no admission runs one. */
@@ -1454,23 +1622,102 @@ export const ledgerState = (
 	})
 
 /**
- * Whether a file's statements `statements`, as its text splits them, move the ledger of the installation rooted at
- * `root` out of the root schema into its internals schema (core/identity.ts internalsSchema): the first file of the
- * folder that carries an installation laid out before the internals schema across (deploy/diff/relocate.ts), the one
- * folder the apply runs against a ledger standing in the root schema itself (adapter/migrate/apply.ts LedgerAt
- * `rooted`). A statement is compared by the tokens PostgreSQL's scanner reads in it (sql/lexer.ts lex), a closing
- * semicolon aside, so its whitespace and comments never decide.
+ * Whether a file's statements `statements`, as its text splits them, carry the ledger of the installation rooted at
+ * `root` from a former layout (FormerLedger) into its internals schema under this grizzle's name: the one statement
+ * every such crossing holds, rooted or prefixed alike, the RENAME of the ledger from its former name, `__ledger`, to
+ * its name in the internals schema, after a rooted ledger's SET SCHEMA (deploy/diff/relocate.ts). The first file of the folder that carries an
+ * installation of a former layout across, the one folder the apply runs against a ledger a former layout holds
+ * (adapter/migrate/apply.ts LedgerAt). A statement is compared by the tokens PostgreSQL's scanner reads in it
+ * (sql/lexer.ts lex), a closing semicolon aside, so its whitespace and comments never decide.
  */
-export const movesRootedLedger = (root: string, statements: ReadonlyArray<string>): boolean => {
+export const carriesFormerLedger = (root: string, statements: ReadonlyArray<string>): boolean => {
+	const renamed = normalized(
+		emitted({
+			kind: "rename",
+			object: "TABLE",
+			name: formerLedgerName(root, "prefixed"),
+			to: ledgerTableName
+		}).text
+	)
+	return statements.some((s) => normalized(s) === renamed)
+}
+
+/**
+ * Whether one of `statements` moves the ledger of the installation rooted at `root` out of its root's schema into its
+ * internals schema under its former name (ALTER TABLE ... SET SCHEMA), as a crossing drafted while the internals
+ * schema's names kept their lead did, from the rooted layout to the prefixed one; read off PostgreSQL's tokens, as
+ * carriesFormerLedger reads its rename.
+ */
+const movesRootedLedger = (root: string, statements: ReadonlyArray<string>): boolean => {
 	const moved = normalized(
 		emitted({
 			kind: "setSchema",
 			object: "TABLE",
-			name: { schema: root, name: ledgerTableName },
+			name: formerLedgerName(root, "rooted"),
 			to: internalsSchema(root)
 		}).text
 	)
 	return statements.some((s) => normalized(s) === moved)
+}
+
+/** Where an installation's ledger stands: in the internals schema under this grizzle's names, or where a former layout
+ * laid it (FormerLedger). */
+export type LedgerPlace = "internals" | FormerLedger
+
+/** Where one file of a history reads and writes the ledger: the place its fence locks, and the place its rows go, after
+ * its own statements moved the ledger. */
+export interface FilePlaces {
+	readonly fence: LedgerPlace
+	readonly records: LedgerPlace
+}
+
+/** Where one folder of a history stands: the ledger's place as it starts, each of its files' (FilePlaces), and as it
+ * ends, the layout its own statements were drafted at where it moved the ledger, its place before where not. */
+export interface FolderPlaces {
+	readonly before: LedgerPlace
+	readonly files: ReadonlyArray<FilePlaces>
+	readonly after: LedgerPlace
+}
+
+/**
+ * The place the ledger of the installation rooted at `root` stands at after `statements`, a file's, run where it stood
+ * at `place`: the rooted ledger moved into the internals schema under its former name (movesRootedLedger) stands
+ * prefixed, and the prefixed ledger renamed to this grizzle's name (carriesFormerLedger) stands in the internals schema,
+ * so one file that does both, a crossing from the rooted layout, carries it the whole way.
+ */
+const placeAfter = (
+	root: string,
+	place: LedgerPlace,
+	statements: ReadonlyArray<string>
+): LedgerPlace => {
+	const moved = place === "rooted" && movesRootedLedger(root, statements) ? "prefixed" : place
+	return moved === "prefixed" && carriesFormerLedger(root, statements) ? "internals" : moved
+}
+
+/** Every former layout (FormerLedger), the rooted first. */
+export const formerLayouts: ReadonlyArray<FormerLedger> = ["rooted", "prefixed"]
+
+/**
+ * Where each folder of a history of the installation rooted at `root` stands (FolderPlaces), the ledger starting at
+ * `start`: the one reading of a history's layouts, which migrate applies each folder's ledger rows by
+ * (adapter/migrate/apply.ts) and check holds each folder's literal packs by (literalPackFault): a folder's files are
+ * the record of the layout it was drafted at, which no later grizzle rewrites.
+ */
+export const folderPlaces = (
+	root: string,
+	start: LedgerPlace,
+	folders: ReadonlyArray<ReadonlyArray<{ readonly statements: ReadonlyArray<string> }>>
+): ReadonlyArray<FolderPlaces> => {
+	let place = start
+	return folders.map((files) => {
+		const before = place
+		const placed = files.map((f): FilePlaces => {
+			const fence = place
+			place = placeAfter(root, place, f.statements)
+			return { fence, records: place }
+		})
+		return { before, files: placed, after: place }
+	})
 }
 
 /**

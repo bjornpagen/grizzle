@@ -1,6 +1,11 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
-import type { CompleteFolder, LedgerState, PartialFolder } from "#compiler/deploy/ledger/ledger.ts"
+import type {
+	CompleteFolder,
+	FormerLedger,
+	LedgerState,
+	PartialFolder
+} from "#compiler/deploy/ledger/ledger.ts"
 import { compareOrdinals, type FolderOrdinal } from "#compiler/deploy/ledger/ordinal.ts"
 import {
 	draftedWhole,
@@ -58,7 +63,7 @@ export type FolderRefusal =
 			readonly source: SchemaFingerprint
 			readonly latest: SchemaFingerprint
 	  }
-	| { readonly kind: "rootedUncrossed" }
+	| { readonly kind: "formerUncrossed"; readonly former: FormerLedger }
 
 /**
  * How a pending folder continues the ledger's chain: already applied; started, every file; the partial folder resumed

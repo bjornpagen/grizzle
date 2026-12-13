@@ -248,7 +248,7 @@ const build = (input: FixtureSchema, options: RealPlanOptions): RealInstallPlan 
 
 	/**
 	 * A column's type, or with `asBase` a declared domain's base, which the installer types one level down: an inner
-	 * declared domain or the unrefined base type, never a refined text's `__text_` domain, since the outer domain's
+	 * declared domain or the unrefined base type, never a refined text's `text_` domain, since the outer domain's
 	 * own CHECK carries the pattern (ir/physical.ts domainBase).
 	 */
 	const typeOf = (t: ScalarType, asBase: boolean): ColumnType => {
@@ -543,7 +543,7 @@ const installRealPlan = (
  * - tables, columns, roster domains, declared domains, sequences and roles are named by the installation's own
  *   InstallNames, and each roster's names constant as the oracle predicts it (names.ts rosterNamesIdentity);
  * - a column's type is the one the real installer gives it (ir/physical.ts fieldColumnType): a declared domain, a
- *   refined text's structural `__text_` domain, a roster's domain, a set's bits domain, or the native type;
+ *   refined text's structural `text_` domain, a roster's domain, a set's bits domain, or the native type;
  * - the load order respects every immediate foreign key; a deferred one is checked at COMMIT and places
  *   no constraint on it;
  * - nothing is skipped and every CHECK is installed: the installation is complete, the residual laws' functions and

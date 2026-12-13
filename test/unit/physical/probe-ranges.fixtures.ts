@@ -183,7 +183,7 @@ export const probeReadsOf = (
 		if (
 			s.kind !== "createFunction" ||
 			s.security !== "DEFINER" ||
-			!Str.startsWith("__probe_")(s.name.name)
+			!Str.startsWith("probe_")(s.name.name)
 		) {
 			return []
 		}

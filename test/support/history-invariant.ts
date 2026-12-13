@@ -188,7 +188,7 @@ const relationsSql = (installed: Installed): string =>
 	`SELECT c.oid, c.relkind, c.relname::pg_catalog.text AS name FROM pg_catalog.pg_class AS c
 		JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
 		WHERE n.nspname = ANY (ARRAY[${Arr.join(
-			Arr.map([...installed.installation.names.installed], quoteString),
+			Arr.map(installed.installation.names.installed.schemas, quoteString),
 			", "
 		)}]::pg_catalog.text[]) AND c.relkind IN ('r', 'i')`
 

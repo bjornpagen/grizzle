@@ -25,8 +25,8 @@ import {
 	unsettled
 } from "#adapter/wire/session.ts"
 import { flightMaxBytes, messageMaxBytes } from "#compiler/core/wire.ts"
+import type { ServedSeal } from "#compiler/plan/serve.ts"
 import { servedSession } from "#compiler/program/session.ts"
-import type { EmittedText } from "#compiler/sql/ast.ts"
 import { testTransactionTimeout } from "#test/support/deadline.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
 import { testSql } from "#test/support/sql.ts"
@@ -127,7 +127,10 @@ export const scriptedSecret: SessionSecret = sessionSecret("00000000-0000-4000-8
 export const scriptedBackendPid = 1
 
 /** The seal every scripted pool states: no scripted server runs it. */
-export const scriptedSeal: EmittedText = testSql("SELECT 'the scripted seal'::text")
+export const scriptedSeal: ServedSeal = {
+	call: testSql("SELECT 'the scripted seal'::text"),
+	placed: testSql("SELECT 'the scripted seal placement'::text")
+}
 
 export interface ScriptedSession extends SealedSession {
 	/** Every flight sent, in order. */

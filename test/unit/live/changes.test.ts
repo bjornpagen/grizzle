@@ -174,7 +174,7 @@ export const theLiveLeadersReadingOfAReplicationStreamATransactionsKeysAreTheCov
 				file: "packages/grizzle/src/adapter/live/changes.ts",
 				original: "\topen.pending = migratedPending\n",
 				replacement:
-					'\tadd(open.pending, { kind: "table", table: admittedIdentifier<"table">("__ledger") })\n',
+					'\tadd(open.pending, { kind: "table", table: admittedIdentifier<"table">("ledger") })\n',
 				why: "A write of the ledger is a table's key beside the transaction's others, never `migrated` alone, so a migration ends no live read and its keys go out beside it; the change property fails."
 			},
 			{

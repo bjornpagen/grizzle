@@ -44,6 +44,7 @@ import type {
 import { and, or, param, qualifiedCall, types } from "#compiler/sql/build.ts"
 import { definitionDigest } from "#compiler/sql/definition.ts"
 import { identityHooks, ownColumns, transformExpr } from "#compiler/sql/transform.ts"
+import type { InstalledSchemas } from "#compiler/sql/type-schemas.ts"
 
 /**
  * The most bytes the literals of a table's CHECK or stored generation hold together and stay inline: one past it, the
@@ -88,7 +89,7 @@ export interface RowScope {
 	readonly schema: string
 	/** The installation's schemas (ir/physical.ts PhysicalNames installed), which the row function's identity reads its
 	 * definition apart from (sql/definition.ts definitionDigest). */
-	readonly installed: ReadonlySet<string>
+	readonly installed: InstalledSchemas
 	/** Whether a call of `fn` reads an installed constant: a closed relation's, a roster's or a dictionary's. */
 	readonly readsConstant: (fn: QualifiedFunctionRef) => boolean
 	/** The type of the table's column `column`. */

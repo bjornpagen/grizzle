@@ -191,7 +191,7 @@ const tracked = ["compute_query_id = 'on'", "pg_stat_statements.track = 'all'"] 
 const passes = (statistics: RawSession, database: string, delta: string) =>
 	Effect.map(
 		statistics.values(
-			"SELECT COALESCE(sum(s.calls), 0)::int8, COALESCE(sum(s.calls) FILTER (WHERE pg_catalog.strpos(s.query, 'GROUP BY') > 0 AND pg_catalog.strpos(s.query, '__borrow') = 0), 0)::int8 FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text AND pg_catalog.strpos(s.query, $2::text) > 0 AND pg_catalog.strpos(s.query, '\"pg_catalog\".\"unnest\"(') > 0 AND pg_catalog.strpos(s.query, 'DELETE FROM') = 0",
+			"SELECT COALESCE(sum(s.calls), 0)::int8, COALESCE(sum(s.calls) FILTER (WHERE pg_catalog.strpos(s.query, 'GROUP BY') > 0 AND pg_catalog.strpos(s.query, '.\"borrow') = 0), 0)::int8 FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text AND pg_catalog.strpos(s.query, $2::text) > 0 AND pg_catalog.strpos(s.query, '\"pg_catalog\".\"unnest\"(') > 0 AND pg_catalog.strpos(s.query, 'DELETE FROM') = 0",
 			[database, quoteIdent(delta)]
 		),
 		(rows) => ({ calls: Number(rows[0]?.[0]), grouped: Number(rows[0]?.[1]) })

@@ -41,8 +41,8 @@ import {
 	identity,
 	parseDeclaredName
 } from "#compiler/core/identity.ts"
-import { int4 } from "#compiler/public/fields.ts"
-import { relation, schema } from "#compiler/public/schema.ts"
+import { int4, variant } from "#compiler/public/fields.ts"
+import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { refused, succeeded, throwsRefused } from "#test/support/assert.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import {
@@ -53,13 +53,17 @@ import {
 	fieldNamedSpace,
 	type HeadingKind,
 	headingKinds,
+	type InternalsFeature,
+	internalsSituations,
+	internalsWords,
 	judgedHeading,
 	type LimitFeature,
 	limitSpace,
 	pgSystemColumns,
 	situationOf,
 	type SystemColumnFeature,
-	systemColumnSituations
+	systemColumnSituations,
+	variantNamedSpace
 } from "#test/unit/kernel/declared-names.fixtures.ts"
 
 /**
@@ -238,6 +242,60 @@ export const aRelationsFieldIsAdmittedExactlyWhenItsConversionIsNoneOfPostgreSQL
 				original: "\t\treturn new DeclaredNamespace(what, systemColumns)",
 				replacement: "\t\treturn new DeclaredNamespace(what, noneHeld)",
 				why: "A relation's columns hold no system column, so a field named cmax compiles and PostgreSQL refuses its table (42701); the system-column property fails."
+			}
+		]
+	})
+
+/**
+ * A variant is admitted exactly when its conversion is none of the words grizzle fixes in an installation's internals
+ * schema, where its domain stands beside them: a schema declaring a variant named after one, a `Ledger` or a `Sessions`,
+ * is refused when it compiles, MalformedDescription at the variant, where its domain would name grizzle's own object;
+ * a name one step from one, a letter before it or a digit after it, is admitted, as is any other.
+ *
+ * @limitKind derived
+ * @owner test/unit/kernel/declared-names.test.ts's property, its search
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation floor 50, as the system-column property's, its twin over another namespace's held names; steered, one
+ *   case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (declared-names.fixtures.ts variantNamedSpace, a word spelled so its conversion is the word, a near name, or a
+ *   twelve-byte name of segments)
+ */
+export const aVariantIsAdmittedExactlyWhenItsConversionIsNoneOfTheInternalsSchemasFixedWords =
+	property.explore(variantNamedSpace, {
+		needs: {},
+		situations: internalsSituations satisfies ReadonlyArray<Reached<InternalsFeature>>,
+		check: (_, c: Case<InternalsFeature>) => (named) =>
+			Effect.sync(() => {
+				const Arm = closed.unordered("Arm", ["held", "bare"])
+				const V = variant(named.declared, Arm, { held: { n: int4 }, bare: {} })
+				const owned = ownedInput(
+					schema("Named", [Arm, V, relation("R", { id: int4, v: V }, ["id"])], [])
+				)
+				if (!internalsWords.has(named.converted)) {
+					assert.equal(owned.ok ? undefined : owned.error.reason, undefined, named.declared)
+					c.note(named.drawn === "near" ? "near admitted" : "other admitted")
+					return
+				}
+				if (owned.ok) {
+					return assert.fail(`a variant ${named.declared} is refused`)
+				}
+				assert.equal(owned.error.reason._tag, "MalformedDescription", named.declared)
+				c.note("word refused")
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the words grizzle fixes in an installation's internals schema, as the naming door spells them"
+		},
+		budget: { floor: 50, steered: internalsSituations.length },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/schema/own.ts",
+				original: '\t\t\t\tdeclareName(this.#internalsNames, declared, "variant", v.loc)',
+				replacement:
+					'\t\t\t\tdeclareName(DeclaredNamespace.of("variant"), declared, "variant", v.loc)',
+				why: "A variant is declared in no namespace holding the internals words, so a variant Ledger compiles and its domain takes the name of the installation's ledger; the internals-word property fails."
 			}
 		]
 	})

@@ -2488,7 +2488,7 @@ export interface AlterTable {
 	readonly actions: NonEmptyReadonlyArray<AlterTableAction>
 }
 
-type RenamableObject = "TABLE" | "INDEX" | "DOMAIN"
+type RenamableObject = "TABLE" | "INDEX" | "DOMAIN" | "TYPE"
 
 /**
  * ALTER <object> <name> RENAME TO <to>: a schema object by its qualified name, or a role or a schema, which live in
@@ -3398,7 +3398,7 @@ export interface FunctionParam {
  * - PL/pgSQL: CREATE OR REPLACE FUNCTION <schema>.<name>(<params>) RETURNS trigger | boolean | void | SETOF <type>
  *   LANGUAGE plpgsql VOLATILE [PARALLEL SAFE] SECURITY DEFINER SET search_path = pg_catalog, pg_temp: the law
  *   functions, the isolation
- *   guard, and the refusal function `<schema>.__refuse(text, text, text) RETURNS boolean`, whose body raises its
+ *   guard, and the refusal function `<schema>.refuse(text, text, text) RETURNS boolean`, whose body raises its
  *   arguments. A trigger function
  *   takes no argument;
  * - SQL: CREATE OR REPLACE FUNCTION <schema>.<name>(<params>) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
@@ -3407,7 +3407,7 @@ export interface FunctionParam {
  *   (physical/ddl/roles.ts). Its body names its arguments by position (`$n`), never by name, so no argument can be read
  *   as a column of a relation the body reads. PostgreSQL parses this body under the creating session's path, not the
  *   function's, so only its absolute names make it mean one thing.
- * - The clock's reading (physical/ddl/clock.ts): CREATE OR REPLACE FUNCTION <schema>.__now() RETURNS bigint LANGUAGE
+ * - The clock's reading (physical/ddl/clock.ts): CREATE OR REPLACE FUNCTION <schema>.now() RETURNS bigint LANGUAGE
  *   sql VOLATILE SECURITY INVOKER RETURN <expr>, with no SET clause, which PostgreSQL inlines into every statement that
  *   calls it (it inlines no definer and no function with a SET clause, clauses.c inline_function), so a stamp's and a
  *   guard's reading of the clock costs its expression, never a call. Its body names every function, operator and

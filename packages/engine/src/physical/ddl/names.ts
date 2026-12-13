@@ -52,7 +52,7 @@ import {
 import type { FunctionName, ObjectName } from "#compiler/sql/ast.ts"
 import type { ClosedConstant } from "#compiler/sql/constants.ts"
 import { storedColumns } from "#compiler/sql/stored.ts"
-import { installationTypes, vectorTypes } from "#compiler/sql/type-schemas.ts"
+import { installationTypes, installationSchemas, vectorTypes } from "#compiler/sql/type-schemas.ts"
 import { type OutsideProbe, probeIdentity } from "#compiler/write/insert/unique.ts"
 import { refusalRef } from "#compiler/write/refusal.ts"
 
@@ -762,7 +762,13 @@ export const installNames = (input: NamesInput): InstallNames => {
 		levelIndexOf,
 		levelOf,
 		vectorSchema: vectorTypes(input.vectorSchema),
-		installed: new Set([schema, ...levels.map(identifierOf)]),
+		installed: installationSchemas(levels.map(identifierOf), {
+			kind: "internals",
+			schema,
+			declared: new Set(
+				Object.values(owned.variants).map((v) => identifierOf(identity.variantDomain(v.name)))
+			)
+		}),
 		refusal: refusalRef(schema),
 		claims: { kind: "verified", reader: claimsReaderRef(schema) },
 		declaredFunction: (name) => {

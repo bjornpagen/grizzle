@@ -348,7 +348,9 @@ export const worlds = (name: string) => {
  * The crossing property's schema (test/pg/migrate/crossing.test.ts) under `name`, as this grizzle states it: a closed
  * roster, the closed relation Heft over it, Item keyed by a text and mutable in its unit with the CHECK Heavy reading
  * Heft, a stored derived relation of it with a check over rounding and
- * truncation, and a served query whose filters draft expression indexes over them and whose head takes a remainder;
+ * truncation, a served query whose filters draft expression indexes over them and whose head takes a remainder, and a
+ * served read by its id of Steep, the items no lighter than their step, stored since its condition makes it no copy of
+ * Item, so the login holds privileges on its table;
  * `followedUp`, the same with Note added, the follow-up schema change. crossing.fixtures.ts cutoverText states the
  * same schema as grizzle 95f9bdfb spells it.
  */
@@ -384,10 +386,17 @@ export const crossing = (name: string, stage: "repinned" | "followed up") => {
 		return r.match(Item, { id, weight, step }).find({ id, weight, step })
 	})
 	const Weights = derived("Weights", weights)
+	const Steep = derived(
+		"Steep",
+		query(base).rule((r) => {
+			const { id, weight, step } = v(Item, "item")
+			return r.match(Item, { id, weight, step }).where(Logic.ge(weight, step)).find({ id, weight })
+		})
+	)
 	const s = schema.extend(
 		[base],
 		`${name}_1`,
-		[Weights],
+		[Weights, Steep],
 		[check("Bounded", Weights, (w) => Logic.ge(Num.round(w.weight, 0), Num.trunc(w.step, 0)))]
 	)
 	const reader = role(s, "reader", wholeEntriesOf(s), { writes: {}, contexts: [], scope: {} })
@@ -406,12 +415,60 @@ export const crossing = (name: string, stage: "repinned" | "followed up") => {
 			)
 			.find({ id, bucket: Logic.when(Num.nonzero(step), (k) => Num.mod(weight, k), weight) })
 	})
+	const weighed = query(s).rule((r) => {
+		const { weight } = v(Steep, "steep")
+		return r.match(Steep, { id: param("id", ItemId), weight }).find({ weight })
+	})
 	return {
 		schema: s,
 		server: login(s, "server", [reader, writer], {
 			connections: 1000,
 			sla: { millis: 600_000 },
-			workload: [workload(s, { item: Item, scaled })]
+			workload: [workload(s, { item: Item, scaled, weighed })]
+		})
+	}
+}
+
+/**
+ * The replayed re-check property's schema (test/pg/migrate/crossing-sessions.test.ts) under `name`, as this grizzle
+ * states it: Parent, keyed by its family g and p, in the unit of g, and Child, keyed by c in the unit of c, of a parent,
+ * every relation closed, Child(g, p) ⊆ Parent(g, p); and Childless, each parent no child is of, read across the two units
+ * under a negation, whose rule, no parent childless, the rule judge probes with no row a write removes of Child, so only
+ * a data step's re-check refuses a step that deletes a parent's last child. crossing-sessions.fixtures.ts
+ * recheckCutoverText states the same schema as grizzle 95f9bdfb spells it.
+ */
+export const recheckFamily = (name: string) => {
+	const Parent = relation("Parent", { g: int4, p: int4 }, ["g", "p"])
+	const Child = relation("Child", { c: int4, g: int4, p: int4 }, ["c"])
+	const base = schema(
+		name,
+		[Parent, Child],
+		[
+			contained(on(Child, "g", "p"), on(Parent, "g", "p")),
+			unit("Family", { g: int4 }, "keyed"),
+			unit("Kin", { c: int4 }, "keyed")
+		]
+	)
+	const Childless = derived(
+		"Childless",
+		query(base).rule((r) => {
+			const { g, p } = v(Parent, "parent")
+			return r.match(Parent, { g, p }).where(r.not(Child, { g, p })).find({ g, p })
+		})
+	)
+	const s = schema.extend(
+		[base],
+		`${name}_1`,
+		[Childless],
+		[check("Childless_none", Childless, (d) => Logic.lt(d.p, 0))]
+	)
+	const reader = role(s, "reader", wholeEntriesOf(s), { writes: {}, contexts: [], scope: {} })
+	return {
+		schema: s,
+		server: login(s, "server", [reader], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: [workload(s, { parent: Parent })]
 		})
 	}
 }

@@ -20,12 +20,13 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, String as Str } from "effect"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
 import { folderStep, type StepFile } from "#compiler/deploy/ledger/compat.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { splitStatements } from "#compiler/deploy/render/markers.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import * as api from "#compiler/public/schema.ts"
+import { printObjectName } from "#compiler/sql/print.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName } from "#test/support/kernel/naming.ts"
 import {
@@ -105,15 +106,22 @@ const replaces = regex("CREATE\\s+OR\\s+REPLACE\\s+FUNCTION", "i")
 const protocolReplacements = (files: ReadonlyArray<StepFile>): ReadonlyArray<StepFile> =>
 	Arr.flatMap(files, (f) =>
 		Arr.flatMap(f.statements, (statement) =>
-			Str.includes(protocolName)(statement) && replaces.test(statement)
+			Str.includes(protocolSpelled)(statement) && replaces.test(statement)
 				? [{ name: f.name, statements: [statement] }]
 				: []
 		)
 	)
 
 /** Every statement of `files` that names the protocol function. */
+/** The protocol function's name as a statement spells it, qualified by the internals schema: its bare name is also the
+ * schema's own here, which every statement of the folder names. */
+const protocolSpelled = printObjectName({
+	schema: internalsSchema("lock_protocol"),
+	name: protocolName
+})
+
 const protocolStatements = (files: ReadonlyArray<StepFile>): ReadonlyArray<string> =>
-	Arr.flatMap(files, (f) => Arr.filter(f.statements, Str.includes(protocolName)))
+	Arr.flatMap(files, (f) => Arr.filter(f.statements, Str.includes(protocolSpelled)))
 
 /**
  * A change that moves the lock order replaces the protocol function, a breaking `replace` that makes its folder

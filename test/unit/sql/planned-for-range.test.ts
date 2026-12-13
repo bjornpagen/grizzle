@@ -48,7 +48,7 @@ export const anIntegerForsBodyReadsItsVariableAsAnIntegerPlaceholder = property.
 				file: "packages/engine/src/sql/bind.ts",
 				original: "\t\t\t\t\tdeclared = new Map([...outer, [s.variable, types.integer]])\n",
 				replacement: "\t\t\t\t\tdeclared = outer\n",
-				why: "The loop's variable is no declaration the walk knows: planning the borrow function's lock dies on the declaration of at in __borrow, an internal compiler error."
+				why: "The loop's variable is no declaration the walk knows: planning the borrow function's lock dies on the declaration of at in borrow, an internal compiler error."
 			}
 		]
 	}

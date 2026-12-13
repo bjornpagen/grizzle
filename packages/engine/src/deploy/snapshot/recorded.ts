@@ -1,7 +1,7 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
-import { canonicalEquals } from "#compiler/core/canonical.ts"
+import { canonicalEquals, canonicalTextOf } from "#compiler/core/canonical.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
@@ -251,6 +251,17 @@ export interface RecordedManifest {
 	readonly publicRevokes: ReadonlyArray<ManifestStatement>
 	readonly displays: Readonly<Record<string, string>>
 }
+
+/** Whether CREATE OR REPLACE FUNCTION can make the function of header `was` the function of header `now`: one name, its
+ * parameters by name and type, and one result; the rest of a header (volatility, security, settings, advice) it
+ * replaces with the body. Where not, the function is dropped and created (42P13 otherwise: a parameter's name, or the
+ * result, cannot change in place). */
+export const replacesInPlace = (
+	was: Pick<FunctionHeader, "name" | "params" | "returns">,
+	now: Pick<FunctionHeader, "name" | "params" | "returns">
+): boolean =>
+	canonicalTextOf({ name: was.name, params: was.params, returns: was.returns }) ===
+	canonicalTextOf({ name: now.name, params: now.params, returns: now.returns })
 
 /** A PL/pgSQL function's header, by the form of what it returns. */
 export const functionHeader = (fn: PlFunction): FunctionHeader => {

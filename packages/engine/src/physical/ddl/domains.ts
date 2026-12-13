@@ -66,7 +66,12 @@ import {
 } from "#compiler/sql/ast.ts"
 import { and } from "#compiler/sql/build.ts"
 import { definitionDigest } from "#compiler/sql/definition.ts"
-import { digestedTypes } from "#compiler/sql/type-schemas.ts"
+import {
+	definedInNoSchema,
+	digestedTypes,
+	type InstalledSchemas,
+	noInstallation
+} from "#compiler/sql/type-schemas.ts"
 import { domainValue, membershipTerms, textDomainDefinition } from "#compiler/text/membership.ts"
 import type { DeclaredEntry, StatedLaw } from "#compiler/types/changeset/changeset.ts"
 
@@ -338,7 +343,7 @@ const compareUses: Comparator<TextDomainUse> = thenBy(
  * share one domain, and a changed definition is a new domain.
  */
 const definitionDigestOf = (
-	installed: ReadonlySet<string>,
+	installed: InstalledSchemas,
 	definition: DomainDefinition
 ): DefinitionDigest => definitionDigest(installed, { kind: "domain", domain: definition })
 
@@ -364,13 +369,13 @@ export const createDomain = (
 /** The identity of the structural text domain of `regex`: the digest of its definition, text in pg_c_utf8 under the
  * pattern's membership, so every pattern that compiles to one membership shares one domain. */
 export const textDomainIdentity = (regex: RegexRef): Identity<"textDomain"> =>
-	identity.textDomain(definitionDigestOf(new Set(), textDomainDefinition(regex.check)))
+	identity.textDomain(definitionDigestOf(noInstallation, textDomainDefinition(regex.check)))
 
 /**
  * A parameter's pattern domain's definition in the schema `types`: over its pattern's structural text domain
  * `structural` in that schema, with no CHECK of its own, so its check is that domain's. Read in no schema
- * (digestedTypes), it is the domain's whole definition, base included, which its name digests in every installation
- * (paramDomainIdentity).
+ * (digestedTypes), it is the domain's whole definition, base included, which its name digests in every installation,
+ * its base's name read as the internals schema's are (paramDomainIdentity, sql/type-schemas.ts definedInNoSchema).
  */
 const paramDomainDefinition = (
 	structural: Identity<"textDomain">,
@@ -390,7 +395,10 @@ const paramDomainDefinition = (
 export const paramDomainIdentity = (place: ParamPlace, regex: RegexRef): Identity<"paramDomain"> =>
 	identity.paramDomain(
 		place,
-		definitionDigestOf(new Set(), paramDomainDefinition(textDomainIdentity(regex), digestedTypes))
+		definitionDigestOf(
+			definedInNoSchema,
+			paramDomainDefinition(textDomainIdentity(regex), digestedTypes)
+		)
 	)
 
 /** A pattern a served workload's parameter names, at its place: what the installation creates its domain for. */
@@ -832,7 +840,7 @@ export const planTextDomains = (
 		return {
 			key: regex.key,
 			domain: {
-				digest: definitionDigestOf(new Set(), textDomainDefinition(regex.check)),
+				digest: definitionDigestOf(noInstallation, textDomainDefinition(regex.check)),
 				named,
 				check,
 				name: identifierOf(named),

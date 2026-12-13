@@ -293,7 +293,7 @@ Every parameter and field of a declared domain, `domain(key, name, base, ...)`, 
 
 psql, scripts and other services may write grizzle's tables directly, under the same rules and roles as the app. Log in
 as a login's role, `roleNameOf(login, connection.roleSpace)`, seal the session once, before anything else runs on it
-(`SELECT <schema>.__seal_session()`, which returns the session's secret, once), `SET ROLE` to one of its roles,
+(`SELECT <schema>.seal_session()`, which returns the session's secret, once), `SET ROLE` to one of its roles,
 `roleNameOf(role, connection.roleSpace)`, enter the claims in each transaction for a role that declares contexts
 (`SELECT <schema>.__enter_claims('<secret>', '{"Session":{"sub":"user_123"}}')`, `<schema>` the installation's,
 `schemaNameOf` of its root level), and write, READ COMMITTED or at any level the session states
@@ -342,23 +342,23 @@ A session's claims are its sealer's alone. Any SQL of a session sets any setting
 each running as the installation's owner, hold them over a table only the owner reads or writes, `__sessions`, one row
 a backend:
 
-- **`__seal_session()`** seals the session, once: it writes the backend's row, keyed by its pid and holding its start
+- **`seal_session()`** seals the session, once: it writes the backend's row, keyed by its pid and holding its start
   and a random secret, and returns the secret. A second seal of the same backend is refused (55Z05), whatever its SQL
   did meanwhile. A pool seals each session as it first leases it, before any statement of yours runs on it. A seal
   writes a row, so it runs outside a READ ONLY transaction.
-- **`__enter_claims(secret, document)`** enters the transaction's claims under the session's secret: refused (28Z01)
+- **`enter_claims(secret, document)`** enters the transaction's claims under the session's secret: refused (28Z01)
   where the key is not the secret of the backend's row, none where no seal sealed it. It sets `grizzle.claims`, for the
   transaction, to the document after a tag, a SHA-256 over the secret and the transaction's start, which no one without
   the secret computes. Every `Db` transaction's prologue enters its claims so, the one check of its key.
-- **`__claims()`** returns the transaction's claims document where the setting's tag is the one the session's secret
+- **`claims()`** returns the transaction's claims document where the setting's tag is the one the session's secret
   gives it at the transaction's start, and no claims otherwise. Every object the installation creates that reads a
-  context, a query entry's view, a filter or a probe, reads it through `__claims()` once a statement, however many rows
+  context, a query entry's view, a filter or a probe, reads it through `claims()` once a statement, however many rows
   it reads: one read of the backend's row by its key.
 
 A `Db` verifies its claims once a transaction, in its prologue's entry, and its own statements read them from what it
 entered: the same prologue sets each field of every context its role declares in a setting of its own, local to the
 transaction (`grizzle.__claim_<digest>`, an array of the field's claim, empty where the `Db` holds no fact of the
-context), and every statement it sends reads its contexts there, with no call of `__claims()`, no probe, no digest and
+context), and every statement it sends reads its contexts there, with no call of `claims()`, no probe, no digest and
 no JSON. Each claim is still cast to its field's type, its domain, pattern or roster included, where a statement reads
 it. A statement that reads a context in a transaction whose prologue entered no claims so is refused.
 
@@ -427,7 +427,7 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   prologue entered, shapes that statement alone: its sender is the session's sealer, who could send any other SQL of
   the login, so a setting SQL of the session states gains nothing SQL of the login lacks. Everything the database itself
   enforces on claims, row security, a query entry's view, a filter, a probe, a rule's judge and a law, is an object the
-  installation creates, and reads them through `__claims()`, verified under the session's secret, never from those
+  installation creates, and reads them through `claims()`, verified under the session's secret, never from those
   settings ([The claims](#the-claims)).
 - **Claims are verified once, then decoded.** `verify` decides the token. grizzle decodes the value it returns, never
   the token's JSON text (so a key the token repeats is `verify`'s to refuse), through the contexts' fields, and reads

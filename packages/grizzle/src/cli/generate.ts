@@ -173,19 +173,25 @@ interface DraftLoss {
 	readonly loses: string
 }
 
+/** A folder generate wrote: as it was staged (StagedFolder), and its path. */
+interface WrittenFolder {
+	readonly folder: StagedFolder
+	readonly path: string
+}
+
 /**
  * What generate wrote for one schema's snapshot: nothing; the snapshot files written again for their derived facts
- * alone, with no folder; an empty custom folder, as it was staged (StagedFolder) and its path; or a drafted folder, as
- * it was staged and its path, and the snapshot files it replaced, manifest.json's path and snapshot.json's.
+ * alone, with no folder; an empty custom folder; or the drafted folders, a crossing's and the draft's after it where the
+ * draft relocates (engine render/generate.ts PlannedCrossing), else the draft's alone, in chain order, and the snapshot
+ * files it replaced, manifest.json's path and snapshot.json's.
  */
 type Written =
 	| { readonly kind: "unchanged" }
 	| { readonly kind: "rederived"; readonly snapshotPaths: ReadonlyArray<string> }
-	| { readonly kind: "custom"; readonly folder: StagedFolder; readonly path: string }
+	| { readonly kind: "custom"; readonly folders: readonly [WrittenFolder] }
 	| {
 			readonly kind: "drafted"
-			readonly folder: StagedFolder
-			readonly path: string
+			readonly folders: Arr.NonEmptyReadonlyArray<WrittenFolder>
 			readonly snapshotPaths: ReadonlyArray<string>
 	  }
 
@@ -322,17 +328,17 @@ interface StagedFolder {
 /**
  * A schema's draft, every file of it staged as its text was made (files.ts Staging): nothing to write; snapshot.json
  * and manifest.json staged again, its derived facts the compile's, with no folder, manifest.json by the entries it is
- * laid out in; an empty custom folder; or a drafted folder and its new snapshot's files. Beside any of them but the
+ * laid out in; an empty custom folder; or the drafted folders, in chain order, and the new snapshot's files. Beside any of them but the
  * custom folder, the login files of the snapshot the schema's directory commits once the draft is put in place
  * (commitDraft). It holds no text: a draft is held until every selected schema has drafted, and its texts are on disk.
  */
 type StagedDraft = (
 	| { readonly kind: "unchanged" }
 	| { readonly kind: "rederived"; readonly manifest: ReadonlyArray<string> }
-	| { readonly kind: "custom"; readonly folder: StagedFolder }
+	| { readonly kind: "custom"; readonly folders: readonly [StagedFolder] }
 	| {
 			readonly kind: "drafted"
-			readonly folder: StagedFolder
+			readonly folders: Arr.NonEmptyReadonlyArray<StagedFolder>
 			readonly manifest: ReadonlyArray<string>
 	  }
 ) & {
@@ -976,7 +982,7 @@ const stagedFolder = Effect.fn("stagedFolder")(function* (
 interface DraftStaged extends SnapshotFile {
 	readonly drafted:
 		| { readonly kind: "none" }
-		| { readonly kind: "schema"; readonly folder: StagedFolder }
+		| { readonly kind: "schema"; readonly folders: Arr.NonEmptyReadonlyArray<StagedFolder> }
 	readonly served: ServedWrites
 }
 
@@ -996,11 +1002,16 @@ const renderedFolder = Effect.fn("renderedFolder")(function* (
 	if (planned.change === "none") {
 		return { kind: "none" }
 	}
-	const folder = yield* fromEngine(renderMigration(planned, naming, next, phases)).pipe(
-		Effect.mapError(draftRefused(schema.declared, "draft")),
-		Effect.flatMap((rendered) => stagedFolder(schema, staging, rendered.folder))
+	const rendered = yield* fromEngine(renderMigration(planned, naming, next, phases)).pipe(
+		Effect.mapError(draftRefused(schema.declared, "draft"))
 	)
-	return { kind: "schema", folder }
+	/** The crossing's folder first, where the draft has one, then the draft's own, in chain order. */
+	const crossing =
+		rendered.crossing.kind === "none"
+			? []
+			: [yield* stagedFolder(schema, staging, rendered.crossing.folder)]
+	const folder = yield* stagedFolder(schema, staging, rendered.folder)
+	return { kind: "schema", folders: Arr.append(crossing, folder) }
 })
 
 /**
@@ -1425,7 +1436,7 @@ const draftFor = Effect.fn("draftFor")(function* (
 		return {
 			schema,
 			staging,
-			folder,
+			folders: [folder],
 			fingerprint: previous.fingerprint,
 			served: noServedWrites,
 			kind: "custom"
@@ -1467,7 +1478,7 @@ const draftFor = Effect.fn("draftFor")(function* (
 	return {
 		schema,
 		staging,
-		folder: generated.drafted.folder,
+		folders: generated.drafted.folders,
 		fingerprint: generated.snapshot.fingerprint,
 		manifest: yield* stagedSnapshotFiles(compiled, staging, generated),
 		served,
@@ -1563,17 +1574,24 @@ const commitSchemaDraft = Effect.fn("commitSchemaDraft")(function* (
 				kind: "rederived",
 				snapshotPaths: yield* commitSnapshotFiles(declared, draft.staging, draft.manifest, placed)
 			}
-		case "custom":
+		case "custom": {
+			const [folder] = draft.folders
 			return {
 				kind: "custom",
-				folder: draft.folder,
-				path: yield* commitFolder(declared, draft.staging, draft.folder.name, placed)
+				folders: [
+					{ folder, path: yield* commitFolder(declared, draft.staging, folder.name, placed) }
+				]
 			}
+		}
 		case "drafted":
 			return {
 				kind: "drafted",
-				folder: draft.folder,
-				path: yield* commitFolder(declared, draft.staging, draft.folder.name, placed),
+				folders: yield* Effect.forEach(draft.folders, (folder) =>
+					Effect.map(commitFolder(declared, draft.staging, folder.name, placed), (path) => ({
+						folder,
+						path
+					}))
+				),
 				snapshotPaths: yield* commitSnapshotFiles(declared, draft.staging, draft.manifest, placed)
 			}
 	}

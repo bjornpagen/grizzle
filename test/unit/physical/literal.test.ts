@@ -46,6 +46,7 @@ import { everyProperty, maxStringLength } from "#compiler/core/canonical.ts"
 import { type ConstantDigest, constantDigest } from "#compiler/core/fingerprint.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
+import { internalNameAt } from "#compiler/deploy/ledger/ledger.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import {
@@ -223,6 +224,9 @@ interface Stated {
 	readonly digest: ConstantDigest<"closed-constant">
 }
 
+/** A constant's name as this grizzle's layout spells it, the one every pack this test drafts stands at (internalNameAt). */
+const atInternals = (constant: string): string => internalNameAt("internals", constant)
+
 /** The arrays a constant installs, each as its literal, the engine's, and its spelling and elements, the oracle's. */
 const statedArrays = (constant: Constant): ReadonlyArray<Stated> => {
 	const indexes = Arr.map(constant.entries, (e) => e.index)
@@ -306,14 +310,18 @@ export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThe
 						text: array.text
 					})
 					assert.equal(
-						literalPackFault({ kind: "stated" }, printed),
+						literalPackFault({ kind: "stated" }, printed, atInternals),
 						undefined,
 						"an untampered literal holds"
 					)
 					for (const edit of editsOf(array.text, array.layout)) {
 						const read = oracleRead(edit.text, array.layout)
 						assert.deepEqual(
-							literalPackFault({ kind: "stated" }, restated(printed, array.text, edit.text)),
+							literalPackFault(
+								{ kind: "stated" },
+								restated(printed, array.text, edit.text),
+								atInternals
+							),
 							read.kind === "fault"
 								? { kind: "layout", function: printObjectName(fn), fault: read.fault }
 								: {
@@ -332,7 +340,8 @@ export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThe
 					assert.deepEqual(
 						literalPackFault(
 							{ kind: "stated" },
-							Str.replace(`: ${rows} rows `, `: ${rows + 1} rows `)(printed)
+							Str.replace(`: ${rows} rows `, `: ${rows + 1} rows `)(printed),
+							atInternals
 						),
 						{
 							kind: "rows",
@@ -341,13 +350,16 @@ export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThe
 							held: BigInt(rows)
 						}
 					)
-					assert.deepEqual(literalPackFault({ kind: "stated" }, Str.replace("'{", "'[")(printed)), {
-						kind: "layout",
-						function: printObjectName(fn),
-						fault: { kind: "array" }
-					})
 					assert.deepEqual(
-						literalPackFault({ kind: "stated" }, `${printed} || '{1}'::bigint[]`),
+						literalPackFault({ kind: "stated" }, Str.replace("'{", "'[")(printed), atInternals),
+						{
+							kind: "layout",
+							function: printObjectName(fn),
+							fault: { kind: "array" }
+						}
+					)
+					assert.deepEqual(
+						literalPackFault({ kind: "stated" }, `${printed} || '{1}'::bigint[]`, atInternals),
 						{ kind: "form" },
 						"a literal joined to another is out of the form"
 					)
@@ -358,7 +370,8 @@ export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThe
 								Str.replace(
 									` of ${array.layout.points} payload codes`,
 									" of 0 payload codes"
-								)(printed)
+								)(printed),
+								atInternals
 							),
 							{ kind: "form" },
 							"a comment stating no payload code is out of the form"
@@ -487,7 +500,7 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 				for (const p of packs) {
 					const printed = printStatement(p)
 					assert.equal(
-						literalPackFault({ kind: "installation", installation }, printed),
+						literalPackFault({ kind: "installation", installation }, printed, atInternals),
 						undefined,
 						"the drafted literal holds"
 					)
@@ -513,7 +526,8 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 					for (const edit of editsOf(p.text, p.layout)) {
 						const fault = literalPackFault(
 							{ kind: "installation", installation },
-							restated(printed, p.text, edit.text)
+							restated(printed, p.text, edit.text),
+							atInternals
 						)
 						const read = oracleRead(edit.text, p.layout)
 						if (read.kind === "fault") {

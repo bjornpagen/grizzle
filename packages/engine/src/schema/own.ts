@@ -2909,6 +2909,10 @@ class Owner {
 	 * and type namespaces, which grizzle treats as one). */
 	readonly #schemaNames = DeclaredNamespace.of("relation, roster, domain and variant")
 
+	/** The installation's internals schema's names, where each variant's domain stands beside the words grizzle fixes
+	 * there (DeclaredNamespace.internals). */
+	readonly #internalsNames = DeclaredNamespace.internals("variant")
+
 	/** The relations, each owning the keys and checks `statements` state over it, read off them once by relation. */
 	#ownRelations(statements: ReadonlyArray<StatedStatement>): NameRecord<OwnedRelation> {
 		const keys = new Map<string, Array<OwnedKeyOf<false, "key">>>()
@@ -3140,12 +3144,14 @@ class Owner {
 
 	/**
 	 * Each variant by its declared name (OwnedVariant), each name declared in the schema's one namespace beside its
-	 * relations, rosters and domains, so no variant's domain takes another object's name.
+	 * relations, rosters and domains, and in the internals schema's, where its domain stands beside the words grizzle
+	 * fixes, so no variant's domain takes another object's name.
 	 */
 	#ownVariants(): NameRecord<OwnedVariant> {
 		return nameRecord(
 			byName(this.#variants).map(([declared, v]) => {
 				const name = declareName(this.#schemaNames, declared, "variant", v.loc)
+				declareName(this.#internalsNames, declared, "variant", v.loc)
 				return [name, { name, desc: v.desc, loc: v.loc, level: v.level }] as const
 			})
 		)

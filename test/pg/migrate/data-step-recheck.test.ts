@@ -4,7 +4,7 @@
  * served write updates or deletes a closed relation's rows; a data step, inside the bracket that lifts the guards, may.
  * So after its statements the bracket refills each stored relation over a closed relation from its definition and
  * checks each rule over a closed relation over every row, before the guards stand again: a custom migration's file
- * through the function `__recheck` the catalog holds (physical/ddl/immutable.ts dataStepBracket, adapter/migrate/apply.ts
+ * through the function `recheck` the catalog holds (physical/ddl/immutable.ts dataStepBracket, adapter/migrate/apply.ts
  * rechecksRead), a draft's Structure by the steps it drafts after its data steps (deploy/diff/diff.ts recheck).
  *
  * On PostgreSQL 19, over a family of closed relations (data-step-recheck.fixtures.ts): Childless, a rule the judge
@@ -205,7 +205,7 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: "textParam(dataStepRecheckName)",
+				original: "textParam(search.recheck)",
 				replacement: 'textParam("")',
 				why: "The catalog's re-check never found: a custom step lowering parent 1's cap under its child applies."
 			},

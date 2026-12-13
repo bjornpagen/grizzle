@@ -27,6 +27,7 @@ import { cast } from "#compiler/sql/build.ts"
 import { definitionDigest } from "#compiler/sql/definition.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
+import { noInstallation } from "#compiler/sql/type-schemas.ts"
 
 /** How a twin's definition differs from its function's. */
 type Twin = "stated rows flipped" | "printed otherwise"
@@ -85,7 +86,7 @@ export const aLibraryFunctionIsNamedByItsPrintedDefinitionSoATwinThatPrintsAlike
 						const other = twinOf(create, twin)
 						const named = identity.libraryFunction(
 							fn,
-							definitionDigest(new Set(), {
+							definitionDigest(noInstallation, {
 								kind: "constant",
 								constant: {
 									language: other.language,

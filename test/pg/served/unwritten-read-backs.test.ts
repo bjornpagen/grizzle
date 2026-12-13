@@ -5,7 +5,7 @@
  * statement through the installation's refusal function (lower/conservative/deliver.ts checkedAttachment).
  * PostgreSQL checks EXECUTE on every function of a plan as the plan starts, so the role must hold EXECUTE on the
  * refusal function whatever it writes (physical/ddl/roles.ts addRole), or every such read fails with "permission
- * denied for function __refuse" though it compiled and `grizzle check` passed.
+ * denied for function refuse" though it compiled and `grizzle check` passed.
  *
  * The box: Family, a shelf, parents each contained in it, and a tag and a badge per parent, each keyed by the parent;
  * the reader's login, drafted and served as `grizzle generate` does (Served.of over the generated template), whose one
@@ -111,7 +111,7 @@ export const aRoleThatWritesNothingRunsTheReadBacksItsLoginServesEachDeliveringE
 					'\tprivileges.push(grant(["EXECUTE"], { kind: "FUNCTION", names: [refusalFunction(b.schema)] }))\n',
 				replacement:
 					'\tif (role.writes.size > 0 || Object.keys(role.contexts).length > 0) {\n\t\tprivileges.push(grant(["EXECUTE"], { kind: "FUNCTION", names: [refusalFunction(b.schema)] }))\n\t}\n',
-				why: "The old grant: EXECUTE on the refusal function to a role that writes or reads a context alone, so the reader's read-back fails with permission denied for function __refuse (Learning Commons' reader, 2026-11-17)."
+				why: "The old grant: EXECUTE on the refusal function to a role that writes or reads a context alone, so the reader's read-back fails with permission denied for function refuse (Learning Commons' reader, 2026-11-17)."
 			}
 		]
 	})

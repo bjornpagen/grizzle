@@ -23,6 +23,7 @@ import {
 	target,
 	types
 } from "#compiler/sql/build.ts"
+import { installationSchemas } from "#compiler/sql/type-schemas.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 
 /** The schema the two tables stand in. */
@@ -69,7 +70,7 @@ export const aliasCatalog: ReadCatalog = {
 	view: () => undefined,
 	fired: () => undefined,
 	domainContains: () => false,
-	installed: new Set([aliasSchema]),
+	installed: installationSchemas([aliasSchema], { kind: "none" }),
 	namedBase: () => undefined,
 	keyCarrier: "advice"
 }

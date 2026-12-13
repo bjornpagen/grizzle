@@ -11,7 +11,7 @@
  * could restate. What no SQL of a session writes is a table its definer owns and grants nothing on: the session's secret
  * stands in one, and the setting holds the claims only beside a tag no one without the secret computes.
  *
- * The table. `<schema>.__sessions` (pid integer, started bigint, secret uuid), keyed by pid, an object of the
+ * The table. `<schema>.sessions` (pid integer, started bigint, secret uuid), keyed by pid, an object of the
  * installation's graph beside its heads (physical/ddl/context.ts KeyedTable), owned by the owner, every privilege of
  * PUBLIC's revoked: one row a
  * backend its seal sealed, its pid, its start in microseconds since the Unix epoch, its secret, a version 4 UUID drawn
@@ -22,7 +22,7 @@
  * catalog and planned through its primary key as every routine's reads are planned through their indexes
  * (`sessionsKeyed`), so the entry's and the reader's advice names the key, and the plan laws hold them as any routine.
  *
- * The seal, `<schema>.__seal_session() RETURNS uuid`, writes the backend's row with a fresh secret and returns it, once:
+ * The seal, `<schema>.seal_session() RETURNS uuid`, writes the backend's row with a fresh secret and returns it, once:
  * a second seal of the same backend finds its row at its own start and is refused (55Z05), so a session is sealed at
  * most once and its secret is its sealer's alone. A pool seals each session at its first lease, before any statement
  * of a caller's (the shell's wire/pool.ts firstRead); a direct writer seals its own session first. A READ ONLY
@@ -70,11 +70,14 @@ import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	CreateTable,
 	Expr,
+	FromItem,
 	FunctionName,
+	ObjectName,
 	PlFunction,
 	PlStatement,
 	QualifiedFunctionRef,
-	Revoke
+	Revoke,
+	Select
 } from "#compiler/sql/ast.ts"
 import {
 	binary,
@@ -88,6 +91,8 @@ import {
 	lit,
 	ne,
 	not,
+	provedSelect,
+	qualifiedCall,
 	simpleSelect,
 	subquery,
 	table,
@@ -462,6 +467,78 @@ export const sessionSealDdl = (
 	},
 	revokedFromPublic(["EXECUTE"], { kind: "FUNCTION", names: [sessionSealFunction(schema)] })
 ]
+
+/**
+ * The crossing's guard against an old colour (deploy/diff/relocate.ts): a statement that refuses, through the
+ * installation's refusal function `refuse` as its former layout names it, with SQLSTATE 55Z06
+ * (sqlstates.grizzleOldColourSessions), the constraint name the sealed sessions' table's and the DETAIL the pids it
+ * found, comma-separated, while any backend of this database but the crossing's own runs at a pid a row of the former
+ * layout's sealed sessions' table `sessions` holds; and returns no row otherwise. The crossing runs it after its
+ * up-front lock holds `sessions` ACCESS EXCLUSIVE, so no session is sealed between the guard and the commit.
+ *
+ * Why every such backend is old-coloured. Before the crossing only an image of a former layout seals a session: an
+ * image of the crossing's target calls the seal in the internals schema, which the crossing creates, so its seal is
+ * refused 42883 and it reads Behind (wire/pool.ts sealPlacement), sealing nothing. So a live backend whose pid a sealed
+ * row holds is a session an old-coloured image sealed, alive into the crossing, which the guard never admits.
+ *
+ * Why by pid alone. PostgreSQL shows another role's backend's start only to a reader holding pg_read_all_stats or the
+ * privileges of that role (REL_19_0 src/backend/utils/adt/pgstatfuncs.c pg_stat_get_activity, its insufficient-privilege
+ * arm nulls backend_start), which the migrator holds neither of for the installation's logins; its pid and database
+ * (pg_stat_activity's pid and datid) it shows to every reader. The guard's one error is a refusal where a backend of this database took the pid of an
+ * old-coloured session that ended: the refusal names the pid, and the crossing run again once that backend is gone
+ * passes.
+ */
+export const oldColourGuard = (sessions: ObjectName, refuse: QualifiedFunctionRef): Select => {
+	const activity = (alias: string): FromItem => table("pg_catalog", "pg_stat_activity", alias)
+	/** Whether the backend `alias` reads is one the guard refuses (see above). */
+	const oldColoured = (alias: string): ReadonlyArray<Expr> => [
+		eq(
+			col(alias, "datid"),
+			subquery(writtenSublink, () =>
+				simpleSelect(
+					[target(col("r3", "oid"))],
+					[table("pg_catalog", "pg_database", "r3")],
+					[eq(col("r3", "datname"), call("current_database", []))]
+				)
+			)
+		),
+		ne(col(alias, "pid"), backendPid),
+		exists(writtenSublink, () =>
+			simpleSelect(
+				[],
+				[table(sessions.schema, sessions.name, "r2")],
+				[eq(col("r2", pidColumn), col(alias, "pid"))]
+			)
+		)
+	]
+	return provedSelect(
+		"oneRow",
+		[
+			target(
+				qualifiedCall(refuse, [
+					lit.text(sqlstates.grizzleOldColourSessions, types.text),
+					lit.text(sessions.name, types.text),
+					subquery(writtenSublink, () =>
+						simpleSelect(
+							[
+								target(
+									call("string_agg", [
+										{ kind: "cast", expr: col("r4", "pid"), type: types.text },
+										lit.text(",", types.text)
+									])
+								)
+							],
+							[activity("r4")],
+							oldColoured("r4")
+						)
+					)
+				])
+			)
+		],
+		[],
+		[exists(writtenSublink, () => simpleSelect([], [activity("r1")], oldColoured("r1")))]
+	)
+}
 
 const keyParam = "key"
 const documentParam = "document"

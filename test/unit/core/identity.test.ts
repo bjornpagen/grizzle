@@ -139,15 +139,15 @@ export const theNamingDoorInstallsOneSchemaUnderTwoSchemaNamesAlikeAndCommentsEx
 			{
 				file: "packages/engine/src/sql/type-schemas.ts",
 				original:
-					"\tfunctionRef: (f) => (installed.has(f.schema) ? { ...f, schema: digestedTypes } : f),\n",
-				replacement: "\tfunctionRef: (f) => f,\n",
+					"\t\t\t? { ...f, schema: digestedTypes, name: installed.digested(f.schema, f.name) }\n",
+				replacement: "\t\t\t? f\n",
 				why: "An identity digests its definition's calls of the installation's functions by their schema, so a row function calling a closed relation's constant and a domain calling Xml.isPattern are named apart under two schema names: a fresh install of a migrated history names its row functions apart from the history's, as test/pg/migrate/fixtures met for Payroll's levy_line."
 			},
 			{
 				file: "packages/engine/src/sql/type-schemas.ts",
 				original:
-					'\t\tt.kind === "named" && installed.has(t.schema) ? { ...t, schema: digestedTypes } : t\n',
-				replacement: "\t\tt\n",
+					"\t\t\t? { ...t, schema: digestedTypes, name: installed.digested(t.schema, t.name) }\n",
+				replacement: "\t\t\t? t\n",
 				why: "An identity digests its definition's types of the installation's domains by their schema, so a domain over another domain or over a closed id, and a row function returning a roster's bits domain, are named apart under two schema names."
 			}
 		]

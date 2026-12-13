@@ -26,6 +26,11 @@ import { refusalText, treeFinding } from "#cli/refusals.ts"
 import type { RecordedFormat } from "#compiler/plan/common.ts"
 import {
 	compileReasonText,
+	defined,
+	firstLedgerPlace,
+	folderPlaces,
+	internalNameAt,
+	type LedgerPlace,
 	literalPackFault,
 	looksLikeLiteralPack,
 	recordedFormatText,
@@ -153,6 +158,8 @@ export interface PackStatement {
 	readonly where: string
 	readonly statement: string
 	readonly ordinal: number
+	/** Where its folder stands in the chain's history (folderPlaces `after`), whose layout spells its constant's name. */
+	readonly place: LedgerPlace
 }
 
 /**
@@ -271,7 +278,14 @@ const checkTree = Effect.fn("checkTree")(function* (
 	/** The chain, folder by folder, from the empty snapshot (committed.ts, the walk generate continues). */
 	const chain = committedChain(schema, tree.folders)
 	const packs: Array<PackStatement> = []
-	for (const folder of chain.folders) {
+	const [first] = chain.folders
+	const history = folderPlaces(
+		schema.ident,
+		first === undefined ? "internals" : firstLedgerPlace(schema.ident, first.files),
+		Arr.map(chain.folders, (f) => f.files)
+	)
+	for (const [n, folder] of chain.folders.entries()) {
+		const layout = defined(history[n], "the folder's places").after
 		const place = folder.place
 		switch (place.kind) {
 			case "forked":
@@ -297,7 +311,7 @@ const checkTree = Effect.fn("checkTree")(function* (
 			const where = path(folder.name, file.name)
 			for (const [i, statement] of file.statements.entries()) {
 				if (looksLikeLiteralPack(statement)) {
-					packs.push({ where, statement, ordinal: i + 1 })
+					packs.push({ where, statement, ordinal: i + 1, place: layout })
 				}
 			}
 		}
@@ -412,7 +426,9 @@ export const packFindings = (
 	against: PackAgainst
 ): ReadonlyArray<CheckFinding> =>
 	Arr.flatMap(packs, (pack) => {
-		const fault = literalPackFault(against, pack.statement)
+		const fault = literalPackFault(against, pack.statement, (name) =>
+			internalNameAt(pack.place, name)
+		)
 		return fault === undefined
 			? []
 			: [

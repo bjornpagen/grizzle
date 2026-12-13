@@ -51,7 +51,7 @@ import {
 	type SqlError,
 	type TlsConnection
 } from "#test/support/pg.ts"
-import { crossing, ledger, shop } from "#test/support/pg/cli/fixture.ts"
+import { crossing, ledger, recheckFamily, shop } from "#test/support/pg/cli/fixture.ts"
 import { hardenedNode } from "#test/support/process.ts"
 import { type BudgetedCluster, budgeted, connectionBudget } from "#test/support/substrate/budget.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -98,8 +98,8 @@ export const workspace = (
 
 /**
  * One schema of a configuration (fixture.ts): the shop at a version, its login owning a workload (both programs,
- * ordersOf alone, or none), the ledger, with its plan arms, derived relation and full workload, or the crossing
- * property's schema at a stage.
+ * ordersOf alone, or none), the ledger, with its plan arms, derived relation and full workload, the crossing
+ * property's schema at a stage, or the replayed re-check property's family.
  */
 export type SchemaSpec =
 	| {
@@ -114,6 +114,7 @@ export type SchemaSpec =
 			readonly fixture: "crossing"
 			readonly stage: "repinned" | "followed up"
 	  }
+	| { readonly name: string; readonly fixture: "recheck family" }
 
 /**
  * Who migrate connects as: the migration identity, with its password (`owner`), a wrong one, or an Effect yielding its
@@ -262,6 +263,8 @@ export const configOf = (
 				return shop(s.name, s.version, s.workload)
 			case "crossing":
 				return crossing(s.name, s.stage)
+			case "recheck family":
+				return recheckFamily(s.name)
 		}
 	})
 	const [first, ...rest] = Arr.map(built, (b) => b.schema)

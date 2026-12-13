@@ -151,8 +151,9 @@ export const everyPhaseIsReportedAtItsStartAndEndInOrderAndTheFlagChangesNothing
 			},
 			{
 				file: "packages/engine/src/deploy/render/generate.ts",
-				original: '\tphased(phases, { name: "render", of: [] }, () => renderedFolder(planned))',
-				replacement: "\trenderedFolder(planned)",
+				original:
+					'\tphased(phases, { name: "render", of: [] }, () => renderedFolder(planned, target, snapshot))',
+				replacement: "\trenderedFolder(planned, target, snapshot)",
 				why: "the rendering drops the render phase's report, so a run that dies rendering its folder names the served files instead; the render case fails."
 			},
 			{

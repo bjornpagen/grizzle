@@ -83,6 +83,7 @@ import {
 import { definitionDigest } from "#compiler/sql/definition.ts"
 import { freshNames, NameSupply } from "#compiler/sql/naming.ts"
 import { inertVisitor, visitExpr } from "#compiler/sql/transform.ts"
+import { noInstallation } from "#compiler/sql/type-schemas.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 
 /** A library function's body: its parameters, read by position in it, its result type and its expression. */
@@ -1705,7 +1706,7 @@ const definitions: { readonly [F in LibraryFn]: LibraryDefinition } = {
 const libraryNamed = (fn: LibraryFn): Identity<"libraryFunction"> =>
 	identity.libraryFunction(
 		fn,
-		definitionDigest(new Set(), {
+		definitionDigest(noInstallation, {
 			kind: "constant",
 			constant: { language: "sql", ...definitions[fn] }
 		})

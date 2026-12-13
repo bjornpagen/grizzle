@@ -99,7 +99,7 @@ const installedRoot = Effect.gen(function* () {
 	const owner = yield* ambientOwner(ordinarySession, installedSchemas(version.plan.installation))
 	yield* Effect.orDie(migrateFolders(owner, substrate.database, version.snapshot, [version.folder]))
 	yield* substrate.superuser(
-		`GRANT EXECUTE ON FUNCTION ${quoteIdent(internalsSchema(root))}."__borrow_escalating"(pg_catalog.int8[], pg_catalog.bool[], pg_catalog.int8, pg_catalog.int8[]) TO ${quoteIdent(substrate.owner.role)}`
+		`GRANT EXECUTE ON FUNCTION ${quoteIdent(internalsSchema(root))}."borrow_escalating"(pg_catalog.int8[], pg_catalog.bool[], pg_catalog.int8, pg_catalog.int8[]) TO ${quoteIdent(substrate.owner.role)}`
 	)
 	const facts = defined(
 		lockFacts(version.plan.installation.borrows.order, keyKind),
@@ -133,7 +133,7 @@ const borrowSql = (
 	reserve: number
 ): string => {
 	const sorted = Arr.sort(ids, (a: bigint, b: bigint) => (a < b ? -1 : a > b ? 1 : 0))
-	return `SELECT ${quoteIdent(r.root)}."__borrow_escalating"(ARRAY[${Arr.join(
+	return `SELECT ${quoteIdent(r.root)}."borrow_escalating"(ARRAY[${Arr.join(
 		Arr.map(sorted, String),
 		", "
 	)}]::pg_catalog.int8[], ARRAY[${Arr.join(

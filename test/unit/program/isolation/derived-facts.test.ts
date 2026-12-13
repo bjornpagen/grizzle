@@ -6,7 +6,7 @@
  * `__<level>`. Before, the extractor resolved the declared whole entries' views alone, so a role that read a stored
  * derived relation it sees whole, by the view worldNames names it by, read a table the installation stated no fact of,
  * and the isolation certifier then served it SERIALIZABLE by it: qti-pie's result suite at candidate 83aaa65f (lane LEDGER-VALUECELL's probe), whose
- * role result_runner reported "facts 54", every line a view of `__delivery`, `__qti_queries`, `__ledger`, `__qti_views`
+ * role result_runner reported "facts 54", every line a view of `__delivery`, `__qti_queries`, `ledger`, `__qti_views`
  * or `__registry`, "the installation states no fact of it".
  *
  * The box: T and U, and Rows, a stored derived relation joining them within a package, declared in the

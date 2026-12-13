@@ -103,6 +103,7 @@ const renderWrites = (
 	const written = Arr.flatMap(reports, (r) =>
 		r.kind === "custom" || r.kind === "drafted" ? [r] : []
 	)
+	const folders = Arr.flatMap(written, (r) => r.folders)
 	const served = Arr.flatMap(reports, (r) => Arr.map(r.served, relative))
 	const unserved = Arr.flatMap(reports, (r) => Arr.map(r.unserved, (p) => `removed ${relative(p)}`))
 	if (
@@ -113,26 +114,28 @@ const renderWrites = (
 	) {
 		return [noChanges]
 	}
-	const folderOf = (r: (typeof written)[number]) => relative(r.path)
+	const folderOf = (r: (typeof folders)[number]) => relative(r.path)
 	const files = [
 		...Arr.flatMap(written, (r) => [
-			...Arr.map([...r.folder.files, metaFileName], (f) => `${folderOf(r)}/${f}`),
+			...Arr.flatMap(r.folders, (w) =>
+				Arr.map([...w.folder.files, metaFileName], (f) => `${folderOf(w)}/${f}`)
+			),
 			...(r.kind === "drafted" ? Arr.map(r.snapshotPaths, relative) : [])
 		]),
 		...Arr.flatMap(rederived, (r) => Arr.map(r.snapshotPaths, relative)),
 		...served,
 		...unserved
 	]
-	const markers = Arr.flatMap(written, (r) =>
+	const markers = Arr.flatMap(folders, (r) =>
 		Arr.map(r.folder.markers, (m) => markerLine(folderOf(r), m))
 	)
-	const losses = Arr.flatMap(written, (r) =>
+	const losses = Arr.flatMap(folders, (r) =>
 		Arr.map(
 			r.folder.losses,
 			(l) => `${folderOf(r)}/${l.file}: data loss: ${l.loses}: ${refusalText.unresolvedLoss.fix}`
 		)
 	)
-	const locks = Arr.flatMap(written, (r) =>
+	const locks = Arr.flatMap(folders, (r) =>
 		Arr.isReadonlyArrayNonEmpty(r.folder.locks) ? [locksLine(folderOf(r), r.folder.locks)] : []
 	)
 	const custom = Arr.some(written, (r) => r.kind === "custom")

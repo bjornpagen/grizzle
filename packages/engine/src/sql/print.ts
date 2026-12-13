@@ -3623,6 +3623,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 				case "TABLE":
 				case "INDEX":
 				case "DOMAIN":
+				case "TYPE":
 					return out.line(
 						`ALTER ${statement.object} ${printObjectName(statement.name)} RENAME TO ${quoteIdent(statement.to)}`
 					)

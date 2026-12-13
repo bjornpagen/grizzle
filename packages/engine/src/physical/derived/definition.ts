@@ -288,7 +288,7 @@ export const derivedReading = (
  *   is a numeric column of no typmod, while the value, an input unchanged, is the field's; so with a vector's
  *   dimensions;
  * - a pattern: a literal is typed by its base type, so a literal of refined text, or any refined text value
- *   the lowering does not read from a domain-typed column, is plain `text`, cast to its pattern's `__text_` domain,
+ *   the lowering does not read from a domain-typed column, is plain `text`, cast to its pattern's `text_` domain,
  *   which the installer plans for every pattern a view column carries (`textColumnUses`), collated
  *   `pg_catalog.pg_c_utf8`;
  * - and beside the cast, a collation: a text literal or a computed text value carries the database's default

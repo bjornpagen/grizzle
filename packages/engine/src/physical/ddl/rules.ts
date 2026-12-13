@@ -48,6 +48,7 @@ import { canonicalTextOf, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import type { Borrow, BorrowLock, KeySite } from "#compiler/core/certificate.ts"
 import { unsupported } from "#compiler/core/errors.ts"
 import {
+	attributeOf,
 	type Identity,
 	identifierOf,
 	identity,
@@ -3282,7 +3283,7 @@ export const addRules = (
 							kind: "createRowType",
 							name: row,
 							attributes: mapNonEmpty(deltas, (d) => ({
-								name: d.name,
+								name: attributeOf(d.name),
 								type: deltaArrayType(b.schema, d),
 								collation: "default"
 							}))

@@ -71,8 +71,11 @@ import {
 	ConnectionClosed,
 	LayerReleased,
 	type LeaseStage,
+	Migrated,
 	NoCancelKey,
+	SealAhead,
 	SealBehind,
+	SealUnplaced,
 	type ServerError
 } from "#adapter/errors/failures.ts"
 import { ownServices, type Runner } from "#adapter/services.ts"
@@ -85,7 +88,9 @@ import type {
 	PoolAnswer
 } from "#adapter/types/driver.ts"
 import {
+	type ApartAnswer,
 	type ApartFailure,
+	type BatchOutcome,
 	byDeadline,
 	oneShotStatement,
 	rowsAlone,
@@ -113,7 +118,7 @@ import {
 import { settleOver } from "#adapter/wire/settle.ts"
 import type { EmittedText, OutputRows } from "#compiler/plan/common.ts"
 import { defect, sqlstates } from "#compiler/plan/runtime.ts"
-import type { Sla as LoginSla, ServedSession } from "#compiler/plan/serve.ts"
+import type { Sla as LoginSla, ServedSeal, ServedSession } from "#compiler/plan/serve.ts"
 
 /** The moment a lease took a session, on each of the process's clocks (see the header's Reap). */
 interface Taken {
@@ -181,32 +186,99 @@ interface Opened {
  * The seal's refusal as the lease reads it: the seal's 55Z04, a session whose backend did not load pg_plan_advice under
  * an installation whose advice is pinned (engine physical/ddl/session.ts libraryRefusals), is AdviceUnloaded, which
  * no session of the server can lease; its function's schema absent (3F000), an installation not yet migrated to the
- * layout the served file places its internals in, is SealBehind, which no session leases until a migration places them;
- * and any other refusal the server's, the seal's function missing from a schema that stands (42883) among them.
+ * layout the served file places its internals in, is SealBehind, which no session leases until a migration places
+ * them; the function absent from a schema that stands (42883) is SealUnplaced, which the lease reads the installation's
+ * layout for (sealPlacement); and any other refusal the server's.
  */
-export const sealRefused = (failure: ServerError): AdviceUnloaded | SealBehind | ServerError =>
+export const sealRefused = (
+	failure: ServerError
+): AdviceUnloaded | SealBehind | SealUnplaced | ServerError =>
 	failure.sqlstate === sqlstates.grizzleAdviceUnloaded
 		? new AdviceUnloaded()
 		: failure.sqlstate === sqlstates.invalidSchemaName
 			? new SealBehind({ error: failure })
-			: failure
+			: failure.sqlstate === sqlstates.undefinedFunction
+				? new SealUnplaced({ error: failure })
+				: failure
+
+/**
+ * A seal refused 42883 (SealUnplaced) as the installation's layout decides it, read on the same session by the served
+ * file's `sealPlaced` (engine deploy/ledger/ledger.ts sealPlacedQuery) within the lease's deadline: SealBehind where a
+ * seal stands under a former layout's name, an installation not yet migrated to this layout, or under this one's, a
+ * crossing committed since the refusal, either of which a migration or a retry serves; SealAhead where neither does, an
+ * installation migrated past the layout the served file places, which no retry of this image serves.
+ */
+const sealPlacement = (
+	session: Session,
+	sealPlaced: EmittedText,
+	deadline: Deadline,
+	transactionTimeout: Sla,
+	unplaced: SealUnplaced
+): Effect.Effect<never, ApartFailure | ServerError | SealBehind | SealAhead | AcquireTimedOut> =>
+	Effect.flatMap(
+		byDeadline(
+			deadline,
+			transactionTimeout,
+			(expiry) => runApart(session, [oneShotStatement(sealPlaced, [])], expiry),
+			sealTimedOut
+		),
+		(answers) =>
+			sentAnswer(answers, 0).pipe(
+				Effect.fromResult,
+				Effect.flatMap((placed) => {
+					const [row, ...rest] = placed.rows
+					const behind = row?.[0]
+					return rest.length > 0 || row?.length !== 1 || (behind !== "t" && behind !== "f")
+						? Effect.sync(() =>
+								defect(
+									"a session's server answered the read of its seal's layout with no one boolean"
+								)
+							)
+						: Effect.fail(
+								behind === "t"
+									? new SealBehind({ error: unplaced.error })
+									: new SealAhead({ error: unplaced.error })
+							)
+				})
+			)
+	)
+
+/**
+ * The seal's answer, or its refusal as the lease reads it (sealRefused), one refused 42883 as `placement` decides it.
+ */
+const sealedAnswer = (
+	answer: ApartAnswer,
+	placement: (
+		unplaced: SealUnplaced
+	) => Effect.Effect<never, ApartFailure | ServerError | SealBehind | SealAhead | AcquireTimedOut>
+): Effect.Effect<
+	BatchOutcome,
+	ApartFailure | ServerError | AdviceUnloaded | SealBehind | SealAhead | AcquireTimedOut
+> => {
+	if (Result.isSuccess(answer)) {
+		return Effect.succeed(answer.success)
+	}
+	const refused = sealRefused(answer.failure)
+	return refused._tag === "SealUnplaced" ? placement(refused) : Effect.fail(refused)
+}
 
 /**
  * A session's first lease's read: its reap window and its seal (engine physical/ddl/session.ts), in one flight, before
  * any statement of a caller's, so the session is sealed by its pool before any SQL of anyone else's runs on it, and its
- * secret is the pool's alone; a seal that refuses the session's libraries refuses the lease (sealRefused). None where
+ * secret is the pool's alone; a seal that refuses the session's libraries refuses the lease (sealRefused), and one
+ * refused 42883 refuses it as the installation's layout decides (sealPlacement). None where
  * the server answers anything but the window's one row and the seal's one row of one nonempty text, which the lease
  * refuses as a defect (leaseWith). Both reads run by the lease's deadline (wire/batch.ts byDeadline): one it ends is
  * AcquireTimedOut at stage `seal`.
  */
 const firstRead = (
 	session: Session,
-	seal: EmittedText,
+	seal: ServedSeal,
 	deadline: Deadline,
 	transactionTimeout: Sla
 ): Effect.Effect<
 	Option.Option<Opened>,
-	ApartFailure | ServerError | AdviceUnloaded | SealBehind | AcquireTimedOut
+	ApartFailure | ServerError | AdviceUnloaded | SealBehind | SealAhead | AcquireTimedOut
 > =>
 	Effect.flatMap(
 		byDeadline(
@@ -215,7 +287,7 @@ const firstRead = (
 			(expiry) =>
 				runApart(
 					session,
-					[oneShotStatement(session.controls.reapWindow, []), oneShotStatement(seal, [])],
+					[oneShotStatement(session.controls.reapWindow, []), oneShotStatement(seal.call, [])],
 					expiry
 				),
 			sealTimedOut
@@ -224,7 +296,9 @@ const firstRead = (
 			Effect.map(
 				Effect.all([
 					Effect.fromResult(sentAnswer(answers, 0)),
-					sentAnswer(answers, 1).pipe(Effect.fromResult, Effect.mapError(sealRefused))
+					sealedAnswer(sentAnswer(answers, 1), (unplaced) =>
+						sealPlacement(session, seal.placed, deadline, transactionTimeout, unplaced)
+					)
 				]),
 				([window, sealed]) => {
 					const [row, ...rest] = sealed.rows
@@ -242,14 +316,14 @@ const firstRead = (
 /**
  * Why a lease handed no session: no session was acquired (AcquireRefusal), or the seal refused the one acquired (sealRefused):
  * its backend without pg_plan_advice under an installation whose advice is pinned, which a call surfaces as itself,
- * AdviceUnloaded, as it did when every transaction's guard refused it; or the installation's internals absent where the
- * served file places them (SealBehind).
+ * AdviceUnloaded, as it did when every transaction's guard refused it; the installation's internals not yet where the
+ * served file places them (SealBehind); or migrated past it (SealAhead).
  */
-export type LeaseRefusal = AcquireRefusal | AdviceUnloaded | SealBehind
+export type LeaseRefusal = AcquireRefusal | AdviceUnloaded | SealBehind | SealAhead
 
 /**
  * A lease's refusal as a call surfaces it: AdviceUnloaded as itself; SealBehind as StaleSnapshot whose reason is Behind,
- * at the Db's snapshot `snapshot`; and the
+ * and SealAhead as one whose reason is Migrated, at the Db's snapshot `snapshot`; and the
  * acquisition's refusal as `wrapped` wraps it, a read's ReadFailure or a write's TransportFailure.
  */
 export const leaseRefused =
@@ -259,7 +333,9 @@ export const leaseRefused =
 			? refusal
 			: refusal._tag === "SealBehind"
 				? new StaleSnapshot({ reason: new Behind(), snapshot, error: refusal.error })
-				: wrapped(refusal)
+				: refusal._tag === "SealAhead"
+					? new StaleSnapshot({ reason: new Migrated(), snapshot, error: refusal.error })
+					: wrapped(refusal)
 
 /**
  * What a first read or a probe failed with that refuses its lease as itself: the seal's refusal of the session's
@@ -267,8 +343,10 @@ export const leaseRefused =
  * failure, a dead session's among them.
  */
 const leaseRefusalIn = (
-	cause: Cause.Cause<ApartFailure | ServerError | AdviceUnloaded | SealBehind | AcquireTimedOut>
-): Option.Option<AdviceUnloaded | SealBehind | AcquireTimedOut> => {
+	cause: Cause.Cause<
+		ApartFailure | ServerError | AdviceUnloaded | SealBehind | SealAhead | AcquireTimedOut
+	>
+): Option.Option<AdviceUnloaded | SealBehind | SealAhead | AcquireTimedOut> => {
 	const failure = Cause.findError(cause)
 	if (Result.isFailure(failure)) {
 		return Option.none()
@@ -276,6 +354,7 @@ const leaseRefusalIn = (
 	const found = failure.success
 	return found._tag === "AdviceUnloaded" ||
 		found._tag === "SealBehind" ||
+		found._tag === "SealAhead" ||
 		found._tag === "AcquireTimedOut"
 		? Option.some(found)
 		: Option.none()
@@ -509,8 +588,11 @@ interface PoolConfig {
 	readonly controls: ControlTexts
 	/** The pool's bounds (SessionBounds). */
 	readonly bounds: SessionBounds
-	/** The seal every session of the pool is sealed by at its first lease (served/forms.ts ServedPrologue seal). */
-	readonly seal: EmittedText
+	/**
+	 * The seal every session of the pool is sealed by at its first lease, and what the lease reads after it refused 42883
+	 * (served/forms.ts ServedSeal, sealPlacement).
+	 */
+	readonly seal: ServedSeal
 	/**
 	 * The login's SLA (served/forms.ts ServedFile `sla`), the one its role's transaction_timeout is stored from: each
 	 * leased session carries that timeout (SealedSession transactionTimeout).
@@ -536,7 +618,7 @@ export interface PoolState {
 export interface SessionPool {
 	readonly role: string
 	/** The seal its sessions are sealed by at their first lease (PoolConfig seal). */
-	readonly seal: EmittedText
+	readonly seal: ServedSeal
 	/** pg's Pool, holding the pool's bounds. */
 	readonly native: PgPool
 	/**

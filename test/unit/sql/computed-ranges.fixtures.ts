@@ -28,7 +28,7 @@ import { planRequests } from "#compiler/sql/plan.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import { keysInOrder } from "#compiler/sql/requests.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
-import { installedTypes } from "#compiler/sql/type-schemas.ts"
+import { installationSchemas, installedTypes } from "#compiler/sql/type-schemas.ts"
 
 /** The domain `app.d_domain` over integer, which R's d is declared by. */
 const dDomain: TypeRef = namedType(installedTypes("app"), "d_domain", [])
@@ -97,7 +97,7 @@ export const catalog: ReadCatalog = {
 	view: () => undefined,
 	fired: () => undefined,
 	domainContains: () => false,
-	installed: new Set(["app"]),
+	installed: installationSchemas(["app"], { kind: "none" }),
 	namedBase: () => undefined,
 	keyCarrier: "advice"
 }

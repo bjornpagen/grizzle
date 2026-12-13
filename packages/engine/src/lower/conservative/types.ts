@@ -208,7 +208,7 @@ export interface MembershipLowering {
  * reads the session's delta of its relation (RegionLowering) and no parameter; a write program's read-back; a
  * write filter's membership, which reads its row; or a law's full violation query, the migration's probe
  * (deploy/diff) of a law over closed relations alone, a query over declared values only, which types a text refinement
- * no `__text_` domain names (a domain's base pattern no stored column carries) as text, where any other query refuses
+ * no `text_` domain names (a domain's base pattern no stored column carries) as text, where any other query refuses
  * it.
  */
 type ConservativeSubject =
@@ -223,7 +223,7 @@ type ConservativeSubject =
  * Whether a lowering judges a law: a law's full violation probe or a rule's probe over its region, whose rows the
  * database reads to judge the law and whose values its relations already hold. Its outputs are no claim to a reader
  * that trusts their refinements, as a query's, a read-back's and a membership's are, which the host decodes, so a
- * judgement casts no delivered value to its domain, and types a text refinement no `__text_` domain names by its base.
+ * judgement casts no delivered value to its domain, and types a text refinement no `text_` domain names by its base.
  */
 export const judgesLaw = (subject: ConservativeSubject): boolean => {
 	switch (subject.kind) {

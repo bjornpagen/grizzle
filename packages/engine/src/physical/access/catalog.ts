@@ -87,6 +87,7 @@ import {
 	keyTermText,
 	unhashedType
 } from "#compiler/sql/requests.ts"
+import type { InstalledSchemas } from "#compiler/sql/type-schemas.ts"
 
 /** What a column's kind reads of the installation (`columnOf`): the vector extension's schema, and each named type's
  * base (ReadCatalog `namedBase`). */
@@ -220,7 +221,7 @@ export interface LawCatalog {
 	readonly patterns: PatternDfas
 	/** The installation's schemas (ir/physical.ts PhysicalNames installed), as every catalog over the model reads them
 	 * (sql/bind.ts ReadCatalog `installed`). */
-	readonly installed: ReadonlySet<string>
+	readonly installed: InstalledSchemas
 	/**
 	 * The type each named type of the installation holds its values as, by the type's key (`typeNameKey`), what every
 	 * catalog over the model reads (sql/bind.ts ReadCatalog `namedBase`): each roster's domain's smallint and its bits

@@ -380,7 +380,13 @@ deploy.
   format it leaves), its seal checked under that format, its record stepped to this one with its fingerprint kept, the
   one the ledger names, and drafts from it the migration to what the schema compiles to now, which carries the rows
   and which `grizzle migrate` applies and the ledger records; where the compile is the same it drafts no folder and
-  writes the two snapshot files again. An installation holding data is never purged. A format no crossing reads is a
+  writes the two snapshot files again. A record whose internals stand outside the internals schema, or under the
+  lead `__` there, is crossed by a folder of its own, `<n>_crossing`, before the draft's: each such object moved
+  (SET SCHEMA) and renamed (RENAME TO), its OID kept, and USAGE on the internals schema granted to each role that held
+  USAGE where they stood, every statement transactional, so `grizzle migrate` applies the folder in one transaction,
+  which also enters the folder after it unfinished: a Db of the old snapshot is refused Migrated from its commit, and
+  one of the new snapshot Behind before it and Migrating after it, until the folder after it completes. An
+  installation holding data is never purged. A format no crossing reads is a
   newer grizzle's, or one before the cutover: run the grizzle that wrote it; only an installation holding no data may
   instead be purged and regenerated, `grizzle uninstall` at the pin that wrote it, its migrations directory emptied,
   `grizzle generate` and `grizzle migrate`. A served file is written
@@ -684,7 +690,7 @@ and its rows' width, as it does one never vacuumed, and the key wins; a size an 
 but 0, is kept. The statement takes each relation's SHARE UPDATE EXCLUSIVE lock, as ANALYZE does, which no write
 conflicts with. Under `planAdvice` `"absent"`, a loader's call (a change member's `pack`, each call it gives run by
 `run`) holds the counts of the tables its write writes: right after its prologue it calls the installation's
-`__borrow_counts` (SECURITY DEFINER, the migration identity's), which reads, for each of those tables, whether pg_class
+`borrow_counts` (SECURITY DEFINER, the migration identity's), which reads, for each of those tables, whether pg_class
 holds no committed row and then whether pg_class counts it 0. A table that holds committed rows and is counted other
 than 0 is passed over; a VACUUM or an ANALYZE may still count it 0 during the call where it extrapolates a density near
 0 over the pages it skips or samples, or meets a plain write's open insert, and the next loader's call states it of
@@ -772,12 +778,12 @@ checks (below). `grizzle migrate`, which runs the drift check after every apply,
   its sign-in's transaction ([Login sign-in](#login-sign-in)), so a login reaches only the databases it is a login of.
   The drift check judges each role's and login's own `CONNECT` and `TEMPORARY` grants exactly, and `PUBLIC`'s, none. A
   copy of an installed database (`copyDatabase`) is given its template's grants on the database, which PostgreSQL's
-  `CREATE DATABASE` does not copy. No login holds `EXECUTE` on the installation's clock, `<schema>.__now()`, which moves
+  `CREATE DATABASE` does not copy. No login holds `EXECUTE` on the installation's clock, `<schema>.now()`, which moves
   for a login that does ([Instants](reads-and-writes.md#instants)): a test's setup grants it to its moved Db's login, and
-  a production database where a login holds it is drift. `__now` is an SQL function PostgreSQL inlines into every
-  stamp and guard, so an unmoved reading costs `transaction_timestamp()`'s; it calls `<schema>.__now_moved()`, the
-  definer that checks the login's `EXECUTE` on `__now`, only where a transaction sets `grizzle.clock`. No role or
-  login holds `EXECUTE` on `__now_moved`. The login is LOGIN NOINHERIT and the
+  a production database where a login holds it is drift. `now` is an SQL function PostgreSQL inlines into every
+  stamp and guard, so an unmoved reading costs `transaction_timestamp()`'s; it calls `<schema>.now_moved()`, the
+  definer that checks the login's `EXECUTE` on `now`, only where a transaction sets `grizzle.clock`. No role or
+  login holds `EXECUTE` on `now_moved`. The login is LOGIN NOINHERIT and the
   role NOLOGIN, neither with
   SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS. A role's members are its login and the migration role; any
   other membership of the login that confers something is drift. Row-level security is enabled, not forced, on every
@@ -792,9 +798,15 @@ with the server's `ServerError`, as does a statement naming an extension's type 
 the database does not install.
 
 **Migrations are downtime.** Each migration file takes the ledger's exclusive lock, which waits for the transactions in
-flight. From the first file until the last commits, and while a stopped run leaves a folder unfinished, every `Db` call
+flight: it is asked NOWAIT, again each `deadlock_timeout` within `--lock-wait`, so no `Db` call queues behind it; where
+every session holding the ledger is a login's, whose transactions PostgreSQL ends at its SLA, it is asked once in the
+ledger's queue, waiting at most the longest of those SLAs, so served traffic that never leaves the ledger free cannot
+starve the migration. From the first file until the last commits, and while a stopped run leaves a folder unfinished, every `Db` call
 fails at once with a `stale` `CallError` (`StaleSnapshot`, reason `Migrating`) before any statement runs. After the migration, a `Db` opened at the old snapshot fails with `stale` (reason `Migrated`),
-and keeps failing: deploy the code that carries the new served files and open new `Db`s with them.
+and keeps failing: deploy the code that carries the new served files and open new `Db`s with them. A `Db` whose
+served files place the installation's internals where no migration has put them yet fails with `stale` (reason
+`Behind`) until one does, on the same pool; one whose installation was migrated past the layout its files place fails
+with `stale` (reason `Migrated`).
 
 **Compatible migrations are not.** `grizzle plan` states, before anything is applied, one line for every schema,
 whatever is pending: `<schema>: nothing to apply, at <fingerprint>: COMPATIBLE`, the database at the committed snapshot
@@ -859,7 +871,7 @@ statements no longer all stand, one deleted, rewritten or moved, the reviewer re
 its folder runs. A custom migration's file re-checks everything after its statements. A data step that deletes or rewrites immutable rows against a rule is
 refused before it commits, 23000 with the law as its constraint, and rolled back with its transaction; a stored
 relation over immutable rows equals its definition after it. A custom migration's transactional file does the same
-after its statements, through the function `__recheck` each level holds where it has such a rule or stored relation.
+after its statements, through the function `recheck` each level holds where it has such a rule or stored relation.
 A migration with no data step re-checks nothing. The re-check reads each table as a rule's first migration reads it,
 a bounded number of times for each law over it.
 

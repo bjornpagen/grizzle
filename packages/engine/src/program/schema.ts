@@ -66,7 +66,7 @@ import { type UnmatchedQuery, unmatchedQueryOf } from "#compiler/write/unmatched
  * installed objects, its law model, its views' unique indexes, and the evidence catalog of both (program).
  *
  * The names are the installation's own (physical/ddl/names.ts InstallNames): relations, columns, roster domains and
- * codes, closed constants, declared domains and the structural `__text_` domains, under the PostgreSQL schema the
+ * codes, closed constants, declared domains and the structural `text_` domains, under the PostgreSQL schema the
  * installation targets, so the queries address exactly the objects a migration installs. They are read from the
  * fresh installation's plan (physical/install/plan.ts planInstallation), which is pure, given the installation's codes,
  * and builds no DDL. The evidence catalog resolves every declared key and containment to its

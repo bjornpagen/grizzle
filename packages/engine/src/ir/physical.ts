@@ -40,6 +40,7 @@ import { arrayOf, cUtf8Collation, namedType, numericType, types } from "#compile
 import type { ClosedConstant } from "#compiler/sql/constants.ts"
 import { definitionDigest } from "#compiler/sql/definition.ts"
 import type { StoredColumns } from "#compiler/sql/stored.ts"
+import type { InstalledSchemas } from "#compiler/sql/type-schemas.ts"
 
 /**
  * A selection key's law column: a key over a selected side, `key(on(select(R, φ), f))`, installs the generated column
@@ -189,7 +190,7 @@ export interface PhysicalNames {
 	 * pg_catalog and an extension's, which an object's identity reads its definition apart from
 	 * (sql/type-schemas.ts digestedHooks).
 	 */
-	readonly installed: ReadonlySet<string>
+	readonly installed: InstalledSchemas
 	/**
 	 * The installation's codes (ir/codes.ts) of the rosters the schema declares, its level's and those below it, each
 	 * one whose domains the names name (physical/ddl/names.ts levelCodes): every code literal, set literal and bit(n)

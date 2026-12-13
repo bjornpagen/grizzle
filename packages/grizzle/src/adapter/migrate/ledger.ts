@@ -18,6 +18,10 @@ import {
 	emitCatalog,
 	emptyFingerprint,
 	type FolderStep,
+	type FormerLedger,
+	formerLedgerName,
+	formerLedgerStatements,
+	formerRunName,
 	ledgerState,
 	ledgerRunTableName,
 	ledgerStatements,
@@ -141,23 +145,29 @@ export const ledgerExistsRead = (schema: string): BatchStatement =>
 	])
 
 /**
- * The catalog read of whether the ledger stands in the root schema `root` itself, where a grizzle before the internals
- * schema laid it: the one read of that layout, the survey's, which an installation crossed into its internals schema
- * answers absent (apply.ts LedgerAt `rooted`, the crossing's).
+ * The catalog read of whether the ledger of the installation rooted at `root` stands where the former layout `former`
+ * laid it (FormerLedger): the one read of that layout, the survey's, which an installation crossed into this grizzle's
+ * internals schema answers absent (apply.ts LedgerAt, the crossing's).
  */
-export const rootedLedgerRead = (root: string): BatchStatement =>
-	oneShotStatement(tableExists.sql, [textParam(root), textParam(ledgerTableName)])
+export const formerLedgerRead = (root: string, former: FormerLedger): BatchStatement => {
+	const name = formerLedgerName(root, former)
+	return oneShotStatement(tableExists.sql, [textParam(name.schema), textParam(name.name)])
+}
 
-/** The catalog read of whether the ledger's run stands in the root schema `root` itself (rootedLedgerRead). */
-export const rootedRunRead = (root: string): BatchStatement =>
-	oneShotStatement(tableExists.sql, [textParam(root), textParam(ledgerRunTableName)])
+/** The catalog read of whether the ledger's run stands where the former layout `former` laid it (formerLedgerRead). */
+export const formerRunRead = (root: string, former: FormerLedger): BatchStatement => {
+	const name = formerRunName(root, former)
+	return oneShotStatement(tableExists.sql, [textParam(name.schema), textParam(name.name)])
+}
 
-/** The ledger's statements over its tables in the root schema `root` itself (rootedLedgerRead): the reads of its rows
- * and the fence the crossing's first file takes before it moves them into the internals schema. */
-export const rootedStatementsFor = (
-	root: string
+/** The ledger's statements where the former layout `former` holds it (formerLedgerRead): the reads of its rows, the
+ * fence the crossing's first file takes before it carries them into the internals schema, and the records of a folder
+ * before the crossing. */
+export const formerStatementsFor = (
+	root: string,
+	former: FormerLedger
 ): Result.Result<LedgerStatements, MigrateError<LedgerUncompiled>> =>
-	Result.mapError(toResult(ledgerStatements(root)), (error) =>
+	Result.mapError(toResult(formerLedgerStatements(root, former)), (error) =>
 		stopped(new LedgerUncompiled({ schema: root, error }))
 	)
 

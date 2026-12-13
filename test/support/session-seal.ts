@@ -22,7 +22,7 @@ import {
 	sessionSealName,
 	sessionsDdl
 } from "#compiler/physical/ddl/session.ts"
-import type { EmittedText } from "#compiler/sql/ast.ts"
+import type { ServedSeal } from "#compiler/plan/serve.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 /**
  * The session functions of an installation (engine physical/ddl/session.ts), as a test installs them in a schema of its
@@ -60,14 +60,17 @@ export const sessionFunctionsSql = (
 	]
 }
 
-/** The seal statement of the session functions in `schema` (deploy/ledger/ledger.ts LedgerStatements seal). */
-export const sealText = (schema: string): EmittedText => {
+/**
+ * The seal of the session functions in `schema` as a pool sends it (deploy/ledger/ledger.ts LedgerStatements seal and
+ * sealPlaced).
+ */
+export const sealText = (schema: string): ServedSeal => {
 	const statements = ledgerStatements(schema)
 	if (!statements.ok) {
 		const error: CompileError = statements.error
 		throw new Error(`the ledger statements of ${schema}: ${error.message}`)
 	}
-	return statements.value.seal.text
+	return { call: statements.value.seal.text, placed: statements.value.sealPlaced.text }
 }
 
 /**
@@ -78,12 +81,15 @@ export const sealSession = <S extends Session>(
 	session: S,
 	schema: string
 ): Effect.Effect<S & SealedSession, ApartFailure | ServerError> =>
-	Effect.map(rowsAlone(session, oneShotStatement(sealText(schema), []), unbounded), (rows) => ({
-		...session,
-		secret: sessionSecret(String(rows[0]?.[0])),
-		transactionTimeout: testTransactionTimeout,
-		settle: unsettled
-	}))
+	Effect.map(
+		rowsAlone(session, oneShotStatement(sealText(schema).call, []), unbounded),
+		(rows) => ({
+			...session,
+			secret: sessionSecret(String(rows[0]?.[0])),
+			transactionTimeout: testTransactionTimeout,
+			settle: unsettled
+		})
+	)
 
 /**
  * The statement a test's own session states its transaction's claims by, `document`, as the session's sealer and as a Db's

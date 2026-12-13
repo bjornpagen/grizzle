@@ -98,7 +98,7 @@ export const judgeOf = (written: Written): { readonly text: string; readonly adv
 		if (
 			s.kind !== "createFunction" ||
 			s.security !== "DEFINER" ||
-			!Str.startsWith("__judge_j_in_v_")(s.name.name)
+			!Str.startsWith("judge_j_in_v_")(s.name.name)
 		) {
 			return []
 		}

@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import type { EmittedText } from "#compiler/sql/ast.ts"
+import type { ServedSeal } from "#compiler/plan/serve.ts"
 import { leaseOf } from "#test/support/deadline.ts"
 import { defaultPool, poolFor, rowsOn } from "#test/support/pg/adapter/support.ts"
 import type { Credentials } from "#test/support/substrate/session.ts"
@@ -13,7 +13,7 @@ import { makeTap } from "#test/support/wire-tap.ts"
  *
  * The pool of one session for `credentials`, its login's, warmed, and its tap.
  */
-export const tappedPool = (credentials: Credentials, seal: EmittedText) =>
+export const tappedPool = (credentials: Credentials, seal: ServedSeal) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const tap = makeTap(substrate.cluster)

@@ -240,8 +240,8 @@ type ClaimsReader = "installed" | "served"
 /** Every reader of claims, in the order its census runs (claimReadsOf). */
 export const claimsReaderItems: ReadonlyArray<ClaimsReader> = ["installed", "served"]
 
-/** A call of the installation's claims reader, `"__claims"()`, as SQL prints it and as a served file's JSON quotes it. */
-const verifiedReads = ['"__claims"()', '\\"__claims\\"()'] as const
+/** A call of the installation's claims reader, `"claims"()`, as SQL prints it and as a served file's JSON quotes it. */
+const verifiedReads = ['"claims"()', '\\"claims\\"()'] as const
 
 /** A read of a claim a Db's prologue entered (engine core/parameters.ts claimSetting): its setting's name. */
 const enteredRead = "grizzle.__claim_"

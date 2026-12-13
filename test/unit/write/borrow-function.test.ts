@@ -1,14 +1,14 @@
 /**
  * A write's borrow statement names the one borrow function its compile fixes (write/borrow/statement.ts BorrowCall,
- * write/borrow/plan.ts borrowStatements): the plain `__borrow` where no unit it borrows in flight is declared "bulk",
- * so its text names no other function and a session's first call plans no other's body; `__borrow_escalating` where
+ * write/borrow/plan.ts borrowStatements): the plain `borrow` where no unit it borrows in flight is declared "bulk",
+ * so its text names no other function and a session's first call plans no other's body; `borrow_escalating` where
  * one is, which takes the unit's own lock in place of its keys past the call's budget.
  *
  * The box, exhausted: Mark (box, id) under unit Box(box), declared "keyed" or "bulk"; the call inserts the marks its
  * caller draws, a member slot's facts at one box.
  *
- * Property, per case: the write compiles; the functions its borrow statements call are exactly `__borrow` under a
- * keyed Box and exactly `__borrow_escalating` under a bulk one. Oracle: specification, a call borrowing no bulk unit
+ * Property, per case: the write compiles; the functions its borrow statements call are exactly `borrow` under a
+ * keyed Box and exactly `borrow_escalating` under a bulk one. Oracle: specification, a call borrowing no bulk unit
  * pays nothing for escalation (docs/schema.md units). Kill: every flight borrow calling the escalating function, the
  * student hot path planning its body on every session's first call.
  *
@@ -38,7 +38,7 @@ const marked = (borrows: Declared) =>
 
 const schemas = Object.freeze({ keyed: marked("keyed"), bulk: marked("bulk") })
 
-/** A write's borrow statements call `__borrow` alone under a keyed unit and `__borrow_escalating` alone under a bulk one. */
+/** A write's borrow statements call `borrow` alone under a keyed unit and `borrow_escalating` alone under a bulk one. */
 export const aBorrowStatementCallsThePlainFunctionUnderKeyedUnitsAndTheEscalatingOneUnderABulkUnit =
 	property.exhaust(
 		finite((source): Declared => source.draw(element(["keyed", "bulk"] as const))),
@@ -79,8 +79,8 @@ export const aBorrowStatementCallsThePlainFunctionUnderKeyedUnitsAndTheEscalatin
 						})
 					}
 					assert.deepEqual(
-						Arr.filter([...called], Str.startsWith("__borrow")),
-						[declared === "bulk" ? "__borrow_escalating" : "__borrow"],
+						Arr.filter([...called], Str.startsWith("borrow")),
+						[declared === "bulk" ? "borrow_escalating" : "borrow"],
 						`under a ${declared} Box the borrow statement calls one function`
 					)
 				}),
@@ -96,7 +96,7 @@ export const aBorrowStatementCallsThePlainFunctionUnderKeyedUnitsAndTheEscalatin
 					original:
 						"\t\t\tflight.filter((b) => bindings.bulk(b.lock)).map((b) => [lockName(b.lock), b.lock])\n",
 					replacement: "\t\t\tflight.map((b) => [lockName(b.lock), b.lock])\n",
-					why: "Every flight borrow calls the escalating function: each student write's first call plans __borrow_escalating's body, +7 plans and +1 compile on the cold path."
+					why: "Every flight borrow calls the escalating function: each student write's first call plans borrow_escalating's body, +7 plans and +1 compile on the cold path."
 				}
 			]
 		}

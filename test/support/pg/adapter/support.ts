@@ -7,9 +7,10 @@ import { makePool, type SessionBounds, type SessionPool } from "#adapter/wire/po
 import type { Session } from "#adapter/wire/session.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { roleDefaultSettings } from "#compiler/physical/ddl/startup.ts"
+import type { ServedSeal } from "#compiler/plan/serve.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import type { ServedSession } from "#compiler/served/forms.ts"
-import type { EmittedText, RoleSetting } from "#compiler/sql/ast.ts"
+import type { RoleSetting } from "#compiler/sql/ast.ts"
 import { printRoleSetting } from "#compiler/sql/print.ts"
 import { testLoginSla } from "#test/support/deadline.ts"
 import type { TlsEndpoint } from "#test/support/memory-tls.ts"
@@ -87,7 +88,7 @@ interface PoolOptions {
 	 * The seal every session is sealed by at its first lease: an installation's (test/support/session-seal.ts sealText
 	 * of its schema), or the one substrateLogin installs in its schema.
 	 */
-	readonly seal: EmittedText
+	readonly seal: ServedSeal
 }
 
 /**

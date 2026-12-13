@@ -120,7 +120,7 @@ const readingOf = (installed: Installed, pageinspect: string) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const n = namesOf(installed)
-		const schemas = `ARRAY[${Arr.join(Arr.map([...installed.installation.names.installed], quoteString), ", ")}]::pg_catalog.text[]`
+		const schemas = `ARRAY[${Arr.join(Arr.map(installed.installation.names.installed.schemas, quoteString), ", ")}]::pg_catalog.text[]`
 		const tables = `ARRAY[${Arr.join(
 			Arr.map(itemRelations, (r) => `${quoteString(n.table(r))}::pg_catalog.regclass`),
 			", "

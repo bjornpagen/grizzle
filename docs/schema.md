@@ -1425,7 +1425,7 @@ export const Assignments = g.schema(
   since a database holds one relation of an oid. So a bulk call of one installation never holds up another's writers.
   So adding a writer, a unit or a relation
   moves no lock id an installed function computes, and the migration that adds it rewrites only what it changes. Every
-  schema installs one function that takes them, `__borrow`, which every role executes: handed a call's locks ordered
+  schema installs one function that takes them, `borrow`, which every role executes: handed a call's locks ordered
   by their units' ranks, each unit's place in the one order generate gives every unit and series, then by id, each with
   its mode, it takes them in that order, so a call that waits holds only locks before the one it waits for, and no two
   calls ever wait on each other in a cycle. The order is a fact of its own: a class names a unit and orders nothing.

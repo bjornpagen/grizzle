@@ -337,7 +337,7 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   index in every state. It comes back only once F-LOCKCUT's no-advice plan law (NO-ADVICE-KEY-TIE) makes its probes
   take the key's index in every state, with qti-pie's 69k case as its kept witness, unadvised; then the fold (a guard
   over the write's own RETURNING, research/agent-raw/contain-distinct/r4/fold-verdicts.md, after F-A1 step 2a).
-- **BORROW-LOOP-BOUNDS.** The plain borrow function (write/borrow/function.ts `__borrow`) loops `FOR at IN 1 ..
+- **BORROW-LOOP-BOUNDS.** The plain borrow function (write/borrow/function.ts `borrow`) loops `FOR at IN 1 ..
   cardinality(ids)`, and pl_exec.c exec_stmt_fori plans and evaluates both bounds as expressions on a session's first
   call, so every writer that borrows a unit plans 3 expressions in that body where its assignment alone is the work
   (test/types/examples/cold-plans.test.ts: pay 16, record 16, charge 41, setQuantity 14, closeTask 17 plans, each 2 of
@@ -1101,7 +1101,7 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   - a call inserts unstamped head rows at any key, without bound.
   The fix is lane F-A1's step 2a. Under it, each program's NOLOGIN writer, through its definer flight function, holds
   the only EXECUTE on the stamps, and no login or theory role holds any. The witness lands with 2a: red at main, green
-  there. For a clock scope, a place group and both, a theory role and a login calling a `__stamp_*` directly get 42501,
+  there. For a clock scope, a place group and both, a theory role and a login calling a `stamp_*` directly get 42501,
   and no served call observes another key's stamper or another group's greatest place.
 
 ### Known soundness holes (a failing case, a fix scheduled)

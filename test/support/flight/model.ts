@@ -207,7 +207,7 @@ export const unclaimed: PrologueClaims = {
  */
 export const ledgerPrologue = (
 	schema: string,
-	ledger: Pick<LedgerStatements, "seal" | "fence">,
+	ledger: Pick<LedgerStatements, "seal" | "sealPlaced" | "fence">,
 	role: string,
 	claims: PrologueClaims,
 	snapshot: SchemaFingerprint
@@ -218,7 +218,7 @@ export const ledgerPrologue = (
 	}
 	return prologueOf(
 		{
-			seal: ledger.seal.text,
+			seal: { call: ledger.seal.text, placed: ledger.sealPlaced.text },
 			fence: prepared(ledger.fence),
 			enter: prepared(enter.value),
 			planAdvice: "pinned"

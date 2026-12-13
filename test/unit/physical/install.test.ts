@@ -53,7 +53,7 @@ import {
 	loginOver,
 	namesGen,
 	type OrderFeature,
-	type Slot,
+	type SchemaSlot,
 	spell,
 	type Spelling,
 	readsAfterTheirCreation,
@@ -274,7 +274,7 @@ export const theFreshInstallationNamesItsSchemaVectorSchemaAndExtensionSchemaByA
 				| `${DeclaredFault} refused`
 				| `${IdentifierFault} refused`
 				| "schema refused"
-				| `${Slot} refused`
+				| `${SchemaSlot} refused`
 				| "an extension schema that is the schema"
 				| `${Spelling} installed`
 			>
@@ -286,7 +286,7 @@ export const theFreshInstallationNamesItsSchemaVectorSchemaAndExtensionSchemaByA
 					| `${DeclaredFault} refused`
 					| `${IdentifierFault} refused`
 					| "schema refused"
-					| `${Slot} refused`
+					| `${SchemaSlot} refused`
 					| "an extension schema that is the schema"
 					| `${Spelling} installed`
 				>
@@ -309,7 +309,7 @@ export const theFreshInstallationNamesItsSchemaVectorSchemaAndExtensionSchemaByA
 						name: spell(n.schema.words, n.schema.spelling)
 					})
 					const schema = Arr.join(n.schema.words, "_")
-					const at = (slot: Slot, name: string) =>
+					const at = (slot: SchemaSlot, name: string) =>
 						n.broken.kind === "identifier" && n.broken.slot === slot ? n.broken.name.name : name
 					const extensionSchema = at(
 						"extension schema",

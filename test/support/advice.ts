@@ -13,7 +13,7 @@
  *   cover every statement over grizzle's own relations: a read of PostgreSQL's system catalogs stays cost-chosen, with
  *   real statistics and no proof of grizzle's, its plan item's scan `catalog` (sql/plan.ts PlanScan), which the
  *   advice holds no atom of and the budget bounds no scan of, as does a consumer's hand-written migration DML, which
- *   grizzle never binds, and the migration runner's own bookkeeping of its ledger (`__ledger`'s INSERT ... VALUES, its
+ *   grizzle never binds, and the migration runner's own bookkeeping of its ledger (`ledger`'s INSERT ... VALUES, its
  *   redraft's UPDATE and its head's one-row upsert), bounded by the ledger's size, the count of migrations; a drafted
  *   data step is bound and advised against the indexes in force when its file runs.
  * - **Law 2, binding.** Every column a read binds that its index stores (IndexRef `stores`) is in the index condition

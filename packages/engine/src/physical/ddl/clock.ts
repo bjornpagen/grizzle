@@ -6,7 +6,7 @@
  *   CREATE OR REPLACE FUNCTION "<schema>"."__now_moved"() RETURNS bigint LANGUAGE plpgsql VOLATILE SECURITY DEFINER
  *     SET search_path = pg_catalog, pg_temp AS $$ BEGIN
  *       IF pg_catalog.has_function_privilege(pg_catalog.current_setting('session_authorization'),
- *           '"<schema>"."__now"()', 'EXECUTE') AND pg_catalog.current_setting('grizzle.clock', true) <> '' THEN
+ *           '"<schema>"."now"()', 'EXECUTE') AND pg_catalog.current_setting('grizzle.clock', true) <> '' THEN
  *         IF NOT (pg_catalog.current_setting('grizzle.clock')::bigint BETWEEN <low> AND <high>) THEN
  *           RAISE EXCEPTION '…' USING ERRCODE = '22008';
  *         END IF;
@@ -14,20 +14,20 @@
  *       END IF;
  *       RETURN <transaction_timestamp() in microseconds since the Unix epoch>;
  *     END $$
- *   CREATE OR REPLACE FUNCTION "<schema>"."__now"() RETURNS bigint LANGUAGE sql VOLATILE SECURITY INVOKER
+ *   CREATE OR REPLACE FUNCTION "<schema>"."now"() RETURNS bigint LANGUAGE sql VOLATILE SECURITY INVOKER
  *     RETURN CASE WHEN pg_catalog.current_setting('grizzle.clock', true) <> '' THEN "<schema>"."__now_moved"()
  *       ELSE <transaction_timestamp() in microseconds since the Unix epoch> END
  *   REVOKE EXECUTE ON FUNCTION each FROM PUBLIC
  *
- * `__now` is what every stamp and guard calls. An SQL function of a standard body (RETURN), neither a definer nor
+ * `now` is what every stamp and guard calls. An SQL function of a standard body (RETURN), neither a definer nor
  * holding a SET clause, PostgreSQL inlines into each statement that calls it (clauses.c inline_function), so a reading
  * of an unmoved clock costs one setting's lookup beside transaction_timestamp(), never a call; its body is bound at its
  * CREATE, every name resolved then, so no search_path chooses what it means. Only where the transaction states a moved
- * clock does it call `__now_moved`, which honours the setting for the session alone whose login holds EXECUTE on
- * `__now`: its session user's, the login a session signed in as (session_authorization, which no SET ROLE moves and
+ * clock does it call `now_moved`, which honours the setting for the session alone whose login holds EXECUTE on
+ * `now`: its session user's, the login a session signed in as (session_authorization, which no SET ROLE moves and
  * only a superuser sets), never the definer a stamp or a guard runs as; for any other session it reads the
  * transaction's instant. PUBLIC holds neither, and no installation grants either to any role: the stamps and guards
- * that read the clock run as the owner, and only the owner, a test harness's, grants EXECUTE on `__now`, to the login
+ * that read the clock run as the owner, and only the owner, a test harness's, grants EXECUTE on `now`, to the login
  * whose Db states a moved clock (Db.openMoved, which sets `grizzle.clock` to the call's stated instant for its
  * transaction), so every other session, a production login's above all, reads the transaction's instant whatever it
  * sets. A login holding it is drift: a login's privileges are exactly what its manifest grants it
@@ -67,7 +67,7 @@ export type InstalledClock =
 	| { readonly kind: "none" }
 	| { readonly kind: "clock"; readonly node: Node<"setup">; readonly name: FunctionName }
 
-/** The clock's reading as a statement of a stamp or a guard reads it: `<schema>.__now()`. */
+/** The clock's reading as a statement of a stamp or a guard reads it: `<schema>.now()`. */
 export const clockNow = (clock: Extract<InstalledClock, { readonly kind: "clock" }>): Expr =>
 	qualifiedCall(
 		{ kind: "qualified", schema: clock.name.schema, name: clock.name.name, volatility: "VOLATILE" },

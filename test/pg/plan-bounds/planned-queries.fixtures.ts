@@ -732,7 +732,7 @@ export const measuredWorld = <F extends string>(
 			commit: file.value.session.commit
 		}
 		const enterName = file.value.prologue.enter.name
-		const schemas = [...installed.installation.names.installed]
+		const schemas = installed.installation.names.installed.schemas
 		const loginRole = installed.as(login).role
 		const db = yield* Effect.orDie(openServedDb(installed, login.roles.app, w.payload))
 		const loaded = yield* Effect.orDie(db.load(b.programs))

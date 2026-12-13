@@ -205,6 +205,10 @@ export const invalidSchemaName = "3F000"
 
 const undefinedTable = "42P01"
 
+/** The seal's refusal of a function absent from a schema that stands, which the lease reads the layout for (wire/pool.ts
+ * sealRefused, SealUnplaced). */
+export const undefinedFunction = "42883"
+
 /** The seal's refusal of a backend without pg_plan_advice under pinned advice (wire/pool.ts sealRefused). */
 export const adviceUnloaded = "55Z04"
 
@@ -225,6 +229,7 @@ const codeGen: Gen<string> = oneOf([
 		migrated,
 		invalidSchemaName,
 		undefinedTable,
+		undefinedFunction,
 		adviceUnloaded
 	]),
 	string(capital, { min: 5, max: 5 })
@@ -640,6 +645,7 @@ export type Feature =
 	| "report deadlock"
 	| "report stale"
 	| "report behind at the seal"
+	| "report unplaced at the seal"
 	| `transient ${ConcurrentChange["_tag"]}`
 	| `bound ${(StageBound | LiteralBound)["_tag"]}`
 	| "outcome accepted"
@@ -655,6 +661,7 @@ export const allFeatures: Arr.NonEmptyReadonlyArray<Feature> = [
 	"report deadlock",
 	"report stale",
 	"report behind at the seal",
+	"report unplaced at the seal",
 	"transient LookupMoved",
 	"transient PutTargetConflict",
 	"bound StageBound",
@@ -667,11 +674,12 @@ export const allFeatures: Arr.NonEmptyReadonlyArray<Feature> = [
 ]
 
 /**
- * Every case, aimed at a report the fence reads as stale (the lock's 55P03, the guard's 55Z02 or 55Z01), and at one the
- * seal reads as the installation behind (3F000) beside one it does not (42P01), which a report of a drawn SQLSTATE
- * seldom is.
+ * Every case, aimed at a report the fence reads as stale (the lock's 55P03, the guard's 55Z02 or 55Z01), at one the
+ * seal reads as the installation behind (3F000), and at one it reads the layout for (42883), each beside one it does
+ * not (42P01), which a report of a drawn SQLSTATE seldom is.
  */
 export const constructorCases = steeredAt(caseGen, {
 	"report stale": reportCaseOf(element([lockNotAvailable, migrating, migrated])),
-	"report behind at the seal": reportCaseOf(element([invalidSchemaName, undefinedTable]))
+	"report behind at the seal": reportCaseOf(element([invalidSchemaName, undefinedTable])),
+	"report unplaced at the seal": reportCaseOf(element([undefinedFunction, undefinedTable]))
 } satisfies { readonly [S in Feature]?: Space<Case> })

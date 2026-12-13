@@ -177,8 +177,8 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 			},
 			{
 				file: "packages/grizzle/src/cli/files-check.ts",
-				original: "\t\t\t\t\tpacks.push({ where, statement, ordinal: i + 1 })",
-				replacement: "\t\t\t\t\tpacks.push({ where, statement, ordinal: i })",
+				original: "\t\t\t\t\tpacks.push({ where, statement, ordinal: i + 1, place: layout })",
+				replacement: "\t\t\t\t\tpacks.push({ where, statement, ordinal: i, place: layout })",
 				why: "A finding counts its file's statements from 0."
 			},
 			{

@@ -13,6 +13,7 @@ import type {
 import type { BindTable, ReadCatalog } from "#compiler/sql/bind.ts"
 import { col, lit, provedSelect, target, types } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
+import { installationSchemas } from "#compiler/sql/type-schemas.ts"
 
 /** T's table, its relation T of the fields a and b, and V, a view of the role's over it. */
 const table: ObjectName = { schema: "s", name: "t" }
@@ -33,7 +34,7 @@ export const catalog: ReadCatalog = {
 	view: (key) => (key === "s\u0000v" ? { kind: "apart" } : undefined),
 	fired: () => undefined,
 	domainContains: () => false,
-	installed: new Set(["s"]),
+	installed: installationSchemas(["s"], { kind: "none" }),
 	namedBase: () => undefined,
 	keyCarrier: "advice"
 }

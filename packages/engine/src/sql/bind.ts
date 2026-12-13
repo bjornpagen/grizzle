@@ -262,7 +262,7 @@ import {
 	visitLevelExpr,
 	aggregatesAll
 } from "#compiler/sql/transform.ts"
-import { digestedHooks } from "#compiler/sql/type-schemas.ts"
+import { digestedHooks, type InstalledSchemas } from "#compiler/sql/type-schemas.ts"
 import {
 	type ColumnTyping,
 	columnTypes,
@@ -552,7 +552,7 @@ export interface ReadCatalog {
 	 * reads its expression apart from (`withComputedKeys`, sql/type-schemas.ts digestedHooks), so a key over a function or
 	 * a type of the installation's names one index in every installation, whatever its schemas are named.
 	 */
-	readonly installed: ReadonlySet<string>
+	readonly installed: InstalledSchemas
 	/**
 	 * The type a named type of the installation holds its values as (core/literal.ts TypeName): a roster's domain's
 	 * smallint, a set's bits domain's bit(n) at its roster's width, the digest domain's bytea, the base a session holds a

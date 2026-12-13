@@ -87,7 +87,7 @@ export const warmedMemory = (
 		const login = b.world.server
 		const substrate = yield* Substrate
 		const owner = yield* superuserClient(substrate.cluster, substrate.database, "warm memory probe")
-		const schemas = [...installed.installation.names.installed]
+		const schemas = installed.installation.names.installed.schemas
 		const [first] = yield* owner.query(
 			"SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND c.relname = 'm_0' AND n.nspname = ANY (pg_catalog.string_to_array($1::text, ','))",
 			[Arr.join(schemas, ",")]

@@ -19,8 +19,23 @@
  * and the crossing, on an empty database, each folder recorded in the ledger where the folders before it put it
  * (adapter/migrate/apply.ts ledgerPlaces), and its items are written once it stands.
  *
- * Oracle: a fresh installation at this grizzle of the same schema and facts (sameCatalog, and the rows of every table
- * of its schemas read as text).
+ * `grizzle check` holds each committed folder's literal packs to the layout that folder stands at in the chain's history
+ * (deploy/ledger/ledger.ts folderPlaces, internalNameAt): the cutover's folders to their former names, the crossing's
+ * and every folder after it to this grizzle's.
+ *
+ * Every cutover lays its internals out before this grizzle's: in its root's schema, each name grizzle derived under the
+ * lead `__`, so the crossing both moves each such object into the internals schema and renames it to the name this
+ * grizzle gives it there, no lead (deploy/diff/relocate.ts), the ledger among them (adapter/migrate/apply.ts LedgerAt
+ * `rooted`); and once it ran, no text PostgreSQL keeps of the installation (a function's source or settings, a
+ * trigger's arguments) names one by its former name (formerNamesHeld).
+ *
+ * The login reads the stored derived relation Steep, so it holds privileges on it; the cutover's record holds Steep
+ * as a crossedStoredTable (core/crossing.ts), which the crossing drops and creates again, so every privilege the
+ * target states on it is granted again (deploy/diff/diff.ts droppedNames, resetObjects), and the crossed catalog, its
+ * grants among it, is a fresh installation's, and after the follow-up folder a fresh installation's at the follow-up.
+ *
+ * Oracle: a fresh installation at this grizzle of the same schema and facts (sameCatalog, grants and published tables
+ * among it, and the rows of every table of its schemas read as text).
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { assert } from "@bjornpagen/testing/assert"
@@ -38,7 +53,7 @@ import {
 } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { crossings } from "#compiler/core/crossing.ts"
-import { identity, internalsSchema } from "#compiler/core/identity.ts"
+import { internalNameOfFormer, internalsSchema } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import {
 	type CrossingCase,
@@ -47,6 +62,8 @@ import {
 	constantForms,
 	crossingCases,
 	crossingPaths,
+	crossingPlanOf,
+	cutoverMembers,
 	cutoverText,
 	holdsCrossedConstant,
 	type ItemFact,
@@ -54,15 +71,14 @@ import {
 	plConstantNames,
 	recordedConstantForms,
 	rowFunctionPin,
-	rowFunctionPinText
+	rowFunctionPinText,
+	storedGrantPin,
+	storedGrantPinText,
+	writtenAtCutover
 } from "#test/pg/migrate/crossing.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
-import { generatedDrafting } from "#test/support/install-migrate.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
-import { crossing } from "#test/support/pg/cli/fixture.ts"
 import { ownerOn, workspace, writeConfig } from "#test/support/pg/cli/support.ts"
 import {
 	treeAt,
@@ -75,28 +91,6 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** metis production's last reinstall: the oldest pin an installation holding data was drafted at, the roster's first. */
 const cutover = crossings[0].pin
-
-/**
- * The harness's configuration as the cutover's configuration states it (previous.ts Tree): its migrations directory
- * and role prefix bytes; its connection's driver, database and role; its transport but for the routing and credential
- * the cutover's has not, whose password the cutover's connection holds; and each login's sign-in, every secret wrapped
- * again as the cutover's.
- */
-const cutoverMembers: ReadonlyArray<string> = [
-	"\tmigrations: base.migrations,",
-	"\trolePrefixBytes: base.rolePrefixBytes,",
-	"\tconnection: Effect.map(base.connection, (c) => {",
-	"\t\tconst { routing, credential, ...transport } = c.transport",
-	"\t\treturn {",
-	"\t\t\tdriver: c.driver,",
-	"\t\t\ttransport,",
-	"\t\t\tdatabase: c.database,",
-	"\t\t\trole: c.role,",
-	"\t\t\tpassword: (role) => Effect.map(credential.password(role), own),",
-	"\t\t\tsignIn: (role) => Effect.map(c.signIn(role), (s) => ({ ...s, password: own(s.password) }))",
-	"\t\t}",
-	"\t}),"
-]
 
 /**
  * The harness's configuration as b929db05's configuration states it (rowFunctionPin): the cutover's members with its
@@ -123,11 +117,30 @@ const rowFunctionPinMembers: ReadonlyArray<string> = [
 	"\t}),"
 ]
 
-/** The cutovers a case installs at: 95f9bdfb, the roster's first, and b929db05, whose row functions stand under this
- * grizzle's names, each with its configuration's members and its spelling of the schema. */
+/**
+ * Each text PostgreSQL keeps of the installation's schemas $2 that names an object of its internals schema $1 by the name
+ * a former layout gave it, `__` and its name (core/identity.ts formerInternalName), as a word of its own: every function's
+ * source, every function's settings and every trigger's arguments, the texts PostgreSQL follows no rename into. Each row
+ * the text's place and the former name it holds; none once the crossing carried the installation.
+ */
+const formerNamesHeld = `WITH formers AS (
+	SELECT c.relname::pg_catalog.text AS name FROM pg_catalog.pg_class AS c WHERE c.relnamespace = $1::pg_catalog.regnamespace AND c.relkind IN ('r', 'p', 'c', 'v', 'm')
+	UNION SELECT t.typname::pg_catalog.text FROM pg_catalog.pg_type AS t WHERE t.typnamespace = $1::pg_catalog.regnamespace AND t.typtype = 'd'
+	UNION SELECT p.proname::pg_catalog.text FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = $1::pg_catalog.regnamespace
+), texts AS (
+	SELECT 'source of ' || p.oid::pg_catalog.regprocedure::pg_catalog.text AS place, p.prosrc AS text FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = ANY ($2::pg_catalog.text[])
+	UNION ALL SELECT 'settings of ' || p.oid::pg_catalog.regprocedure::pg_catalog.text, pg_catalog.array_to_string(p.proconfig, ',') FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = ANY ($2::pg_catalog.text[]) AND p.proconfig IS NOT NULL
+	UNION ALL SELECT 'arguments of trigger ' || t.tgname::pg_catalog.text || ' on ' || t.tgrelid::pg_catalog.regclass::pg_catalog.text, pg_catalog.encode(t.tgargs, 'escape') FROM pg_catalog.pg_trigger AS t JOIN pg_catalog.pg_class AS c ON c.oid = t.tgrelid JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname = ANY ($2::pg_catalog.text[])
+)
+SELECT x.place, '__' || f.name FROM texts AS x, formers AS f WHERE x.text ~ ('(^|[^a-z0-9_])__' || f.name || '($|[^a-z0-9_])') ORDER BY 1, 2`
+
+/** The cutovers a case installs at: 95f9bdfb, the roster's first; b929db05, whose row functions stand under this
+ * grizzle's names; and e40af629, whose record grants columns of a stored table it holds by CREATE TABLE AS
+ * (storedGrantPin), each with its configuration's members and its spelling of the schema. */
 const cutovers = [
 	{ pin: cutover, members: cutoverMembers, text: cutoverText },
-	{ pin: rowFunctionPin, members: rowFunctionPinMembers, text: rowFunctionPinText }
+	{ pin: rowFunctionPin, members: rowFunctionPinMembers, text: rowFunctionPinText },
+	{ pin: storedGrantPin, members: rowFunctionPinMembers, text: storedGrantPinText }
 ] as const
 
 /** An installation drafted at the cutover holding data is carried by generate and migrate to a fresh installation's
@@ -142,7 +155,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 		{
 			needs: { caseSubstrate: Substrate.fresh(baseSubstrate), checkout: Checkout.dir },
 			situations: [...crossingCases, ...crossingPaths, ...constantForms],
-			box: "an installation at 95f9bdfb or at b929db05 holding no item, and one holding items of both kinds of its roster, crossed or installed fresh through the crossing",
+			box: "an installation at 95f9bdfb, b929db05 or e40af629 holding no item, and one holding items of both kinds of its roster, crossed or installed fresh through the crossing",
 			check:
 				({ caseSubstrate }, c: Case<CrossingFeature>) =>
 				({
@@ -182,51 +195,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 										assert.equal(r.status, 0, `${what}: grizzle ${command}: ${r.stderr}${r.stdout}`)
 									)
 								)
-							/** This grizzle's plan of the schema `name`, drafted from nothing. */
-							const planOf = (name: string) =>
-								Effect.map(
-									generatedDrafting(
-										{
-											schema: crossing(name, "repinned").schema,
-											logins: [crossing(name, "repinned").server],
-											declarations: noDeclarations
-										},
-										{
-											installation: identity.schema(parsedSchemaName(name)),
-											previous: fromEmpty,
-											step: 1
-										}
-									),
-									(drafted) => drafted.plan
-								)
 							const facts = { Item: Arr.map(items, (i: ItemFact) => ({ ...i })) }
-							/**
-							 * The items written into the installation the cutover installed, before the crossing: each an INSERT of
-							 * its values as parameters into the columns of `plan`'s Item, each value taking the type the cutover
-							 * gave its column, a domain of this grizzle's no part of that installation; the kind by its code in the
-							 * roster's order.
-							 */
-							const writeAtCutover = (plan: Effect.Success<ReturnType<typeof planOf>>) =>
-								Effect.gen(function* () {
-									const table = defined(plan.tables["Item"], "the plan's table of Item")
-									const codes = defined(plan.rosters["Kind"], "the plan's roster Kind").codes.names
-									const column = (field: keyof ItemFact) =>
-										quoteIdent(
-											defined(
-												Arr.findFirst(table.columns, (c) => c.field === field).pipe(
-													Option.getOrUndefined
-												),
-												`Item's column of ${field}`
-											).column
-										)
-									for (const item of items) {
-										yield* substrate.admin.query(
-											`INSERT INTO ${quoteIdent(table.name.schema)}.${quoteIdent(table.name.name)} (${column("id")}, ${column("kind")}, ${column("weight")}, ${column("step")}) VALUES ($1, $2, $3, $4)`,
-											[item.id, codes.indexOf(item.kind), item.weight, item.step]
-										)
-									}
-								})
-
 							const before = yield* treeWorkspace(old, "crossing")
 							yield* writeTreeConfig(
 								old,
@@ -252,9 +221,9 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							for (const form of recordedConstantForms(cutoverManifest, cutoverSetup)) {
 								c.note(form)
 							}
-							const crossedPlan = yield* planOf(crossed)
+							const crossedPlan = yield* crossingPlanOf(crossed, "repinned")
 							if (path !== "a fresh installation through the crossing") {
-								yield* writeAtCutover(crossedPlan)
+								yield* writtenAtCutover(crossedPlan, items)
 							}
 
 							const after = yield* configured(crossed, "repinned")
@@ -267,8 +236,14 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 								!holdsCrossedConstant(repinnedManifest),
 								"generate commits every constant's body: its record holds no crossed constant"
 							)
+							/** Each PL/pgSQL constant the cutover recorded that the repinned record holds, under its name or the
+							 * one its former lead names in the internals schema (internalNameOfFormer). */
+							const repinnedConstants = plConstantNames(repinnedManifest)
 							const held = Arr.filter([...plConstantNames(cutoverManifest)], (name) =>
-								plConstantNames(repinnedManifest).has(name)
+								Arr.some(
+									[name, internalNameOfFormer(name)],
+									(n) => n !== undefined && repinnedConstants.has(n)
+								)
 							)
 							if (Arr.isReadonlyArrayNonEmpty(held)) {
 								c.note("a crossed PL/pgSQL constant held under its name")
@@ -279,7 +254,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 									"b929db05's record holds Heavy's row function under this grizzle's name: the crossing holds it, never drops it"
 								)
 							}
-							if (path === "a crossing refused at its publish, nothing of it committed") {
+							if (path === "a crossing refused at its grant, nothing of it committed") {
 								/** The installation's own state: where its ledger stands, the folders it holds, and whether its
 								 * internals schema exists, as the cluster's superuser reads them. */
 								const standing = Effect.map(
@@ -290,9 +265,10 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 									(rows) => Arr.map(rows, (row) => Arr.map(row, (cell) => String(cell)))
 								)
 								const stood = yield* standing
+								/** A login holding USAGE on the root's schema, to which the crossing grants USAGE on the internals schema. */
 								const [login] = yield* substrate.admin.queryValues(
-									"SELECT rolname::text FROM pg_catalog.pg_roles WHERE rolcanlogin AND starts_with(rolname, $1) ORDER BY 1 LIMIT 1",
-									[`${crossed}__`]
+									"SELECT r.rolname::text FROM pg_catalog.pg_namespace AS n, pg_catalog.aclexplode(n.nspacl) AS a JOIN pg_catalog.pg_roles AS r ON r.oid = a.grantee WHERE n.nspname = $1 AND a.privilege_type = 'USAGE' AND r.rolcanlogin ORDER BY 1 LIMIT 1",
+									[crossed]
 								)
 								const name = String(defined(login, "a login of the installation")[0])
 								yield* substrate.admin.query(`DROP OWNED BY ${quoteIdent(name)}`, [])
@@ -305,8 +281,8 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 									"the crossing is refused once a login it grants to is gone"
 								)
 								assert.ok(
-									!Str.includes("01-setup")(`${refused.stderr}${refused.stdout}`),
-									`refused after the files that move the ledger, at its publish: ${refused.stderr}`
+									Str.includes("_crossing")(`${refused.stderr}${refused.stdout}`),
+									`refused at the crossing's folder, at its grant to the login gone: ${refused.stderr}`
 								)
 								const after195 = yield* standing
 								assert.deepEqual(
@@ -319,6 +295,15 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							for (const command of ["check", "migrate", "drift"]) {
 								yield* ran(repoRoot, after, command, "repinned")
 							}
+							const stale = yield* substrate.admin.queryValues(formerNamesHeld, [
+								internalsSchema(crossed),
+								crossedPlan.installation.names.installed.schemas
+							])
+							assert.deepEqual(
+								stale,
+								[],
+								"no function body, function setting or trigger argument of the installation names an object of its internals schema by its former name"
+							)
 							if (path === "a fresh installation through the crossing") {
 								yield* Effect.flatMap(
 									fromEngine(factStatements(crossedPlan, facts)),
@@ -329,7 +314,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							const oracle = yield* configured(fresh, "repinned")
 							yield* ran(repoRoot, oracle, "generate", "fresh")
 							yield* ran(repoRoot, oracle, "migrate", "fresh")
-							const freshPlan = yield* planOf(fresh)
+							const freshPlan = yield* crossingPlanOf(fresh, "repinned")
 							yield* Effect.flatMap(fromEngine(factStatements(freshPlan, facts)), (statements) =>
 								transaction(substrate.admin, statements)
 							)
@@ -366,6 +351,15 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							for (const command of ["generate", "migrate", "drift"]) {
 								yield* ran(repoRoot, after, command, "followed up")
 							}
+							const followed = yield* substrate.schema({ create: false, label: "followed_fresh" })
+							const followedOracle = yield* configured(followed, "followed up")
+							yield* ran(repoRoot, followedOracle, "generate", "followed up fresh")
+							yield* ran(repoRoot, followedOracle, "migrate", "followed up fresh")
+							yield* sameCatalog(
+								(yield* crossingPlanOf(crossed, "followed up")).installation,
+								(yield* crossingPlanOf(followed, "followed up")).installation,
+								"crossed, then followed up"
+							)
 						}).pipe(Effect.scoped),
 						Substrate,
 						Effect.map(caseSubstrate, (taken) => taken.substrate)
@@ -377,11 +371,22 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 			kept: [],
 			kills: [
 				{
+					file: "packages/grizzle/src/cli/files-check.ts",
+					original: "\t\t\tinternalNameAt(pack.place, name)\n",
+					replacement: '\t\t\tinternalNameAt("internals", name)\n',
+					why: "check holds a folder drafted before the crossing to this layout's names: the cutover's literal packs, named under the lead their layout gave every name, read as edited packs, and check refuses the repinned tree."
+				},
+				{
+					file: "packages/grizzle/src/cli/files-check.ts",
+					original: "\t\t\tinternalNameAt(pack.place, name)\n",
+					replacement: '\t\t\tinternalNameAt("rooted", name)\n',
+					why: "check holds every folder to a former layout's names: a folder drafted from the crossing on names its constants with no lead, read as edited packs, and check refuses the followed-up tree."
+				},
+				{
 					file: "packages/grizzle/src/adapter/migrate/apply.ts",
-					original:
-						"\t\t\t? first !== undefined && createsTable(first.folder.files, plan.schema, ledgerTableName)\n",
-					replacement: "\t\t\t? false\n",
-					why: "A fresh installation records every folder in the internals schema: the cutover's folder creates its ledger in the root schema, so its first file's rows find no ledger (42P01) and migrate refuses at stage record."
+					original: "\t\t\t\t: firstLedgerPlace(plan.schema, first.folder.files)\n",
+					replacement: '\t\t\t\t: "internals"\n',
+					why: "A fresh installation records every folder in the internals schema: the cutover's folder creates its ledger in the root schema under its former name, so its first file's rows find no ledger (42P01) and migrate refuses at stage record."
 				},
 				{
 					file: "packages/engine/src/deploy/snapshot/read.ts",
@@ -407,6 +412,13 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 					replacement:
 						'\tnode["kind"] !== "recordedConstant" || Object.hasOwn(node, "source") || (node["header"] as { returns: { name: string } }).returns.name === "bigint"',
 					why: "A literal pack of the cutover's record is left uncrossed, a recorded constant of no source digest, which this format's record cannot hold."
+				},
+				{
+					file: "packages/engine/src/deploy/diff/diff.ts",
+					original:
+						'\t\t\t\tcase "TABLE":\n\t\t\t\t\treturn recreated.relations.has(nameKey(x.name))\n',
+					replacement: '\t\t\t\tcase "TABLE":\n\t\t\t\t\treturn false\n',
+					why: "A stored table the crossing drops and creates again (Steep, a crossedStoredTable) keeps none of its grants: Publish grants nothing on it again, so the server's SELECT on its columns is missing where a fresh installation holds it, and drift refuses the crossed installation."
 				},
 				{
 					file: "packages/engine/src/core/crossing.ts",

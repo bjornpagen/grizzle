@@ -56,14 +56,14 @@ export const eachClocksGuardsAndStampTouchItsHeadThroughTheHeadsPrimaryKeyArbite
 				const writers = headWritersOf(shape)
 				const named = (prefix: string) =>
 					Arr.filter(writers, (w) => Str.startsWith(prefix)(w.routine))
-				assert.equal(named("__clocked_").length, shape.clocks, "each clock has one insert guard")
-				assert.equal(named("__clock_moved_").length, shape.clocks, "each clock has one move guard")
+				assert.equal(named("clocked_").length, shape.clocks, "each clock has one insert guard")
+				assert.equal(named("clock_moved_").length, shape.clocks, "each clock has one move guard")
 				for (const writer of writers) {
-					if (Str.startsWith("__clocked_")(writer.routine)) {
+					if (Str.startsWith("clocked_")(writer.routine)) {
 						c.note("an insert guard's probe")
-					} else if (Str.startsWith("__clock_moved_")(writer.routine)) {
+					} else if (Str.startsWith("clock_moved_")(writer.routine)) {
 						c.note("a move guard's probe")
-					} else if (!Str.startsWith("__stamp_")(writer.routine)) {
+					} else if (!Str.startsWith("stamp_")(writer.routine)) {
 						assert.fail(
 							`${writer.routine}, which writes a head, is a clock's guard or its scope's stamp`
 						)

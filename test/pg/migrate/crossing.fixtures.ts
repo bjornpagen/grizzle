@@ -13,8 +13,86 @@
  * (its physical/ddl/row-functions.ts), and since 3f5f30b4 a row function is named by definitionDigest, never by the
  * cutover's digest of its definition, so no row function of the cutover's is one of this grizzle's names.
  */
-import { Array as Arr, Option, Predicate, Record as Rec, String as Str } from "effect"
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { Array as Arr, Effect, Option, Predicate, Record as Rec, String as Str } from "effect"
+import { identity } from "#compiler/core/identity.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
+import { generatedDrafting } from "#test/support/install-migrate.ts"
+import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import { crossing } from "#test/support/pg/cli/fixture.ts"
+import { Substrate } from "#test/support/substrate/substrate.ts"
+
+/**
+ * The harness's configuration as the cutover's configuration states it (previous.ts Tree): its migrations directory
+ * and role prefix bytes; its connection's driver, database and role; its transport but for the routing and credential
+ * the cutover's has not, whose password the cutover's connection holds; and each login's sign-in, every secret wrapped
+ * again as the cutover's.
+ */
+export const cutoverMembers: ReadonlyArray<string> = [
+	"\tmigrations: base.migrations,",
+	"\trolePrefixBytes: base.rolePrefixBytes,",
+	"\tconnection: Effect.map(base.connection, (c) => {",
+	"\t\tconst { routing, credential, ...transport } = c.transport",
+	"\t\treturn {",
+	"\t\t\tdriver: c.driver,",
+	"\t\t\ttransport,",
+	"\t\t\tdatabase: c.database,",
+	"\t\t\trole: c.role,",
+	"\t\t\tpassword: (role) => Effect.map(credential.password(role), own),",
+	"\t\t\tsignIn: (role) => Effect.map(c.signIn(role), (s) => ({ ...s, password: own(s.password) }))",
+	"\t\t}",
+	"\t}),"
+]
+
+/** This grizzle's plan of the crossing property's schema under `name` at `stage` (test/support/pg/cli/fixture.ts
+ * crossing), drafted from nothing. */
+export const crossingPlanOf = (name: string, stage: "repinned" | "followed up") =>
+	Effect.map(
+		generatedDrafting(
+			{
+				schema: crossing(name, stage).schema,
+				logins: [crossing(name, stage).server],
+				declarations: noDeclarations
+			},
+			{
+				installation: identity.schema(parsedSchemaName(name)),
+				previous: fromEmpty,
+				step: 1
+			}
+		),
+		(drafted) => drafted.plan
+	)
+
+/** A plan of the crossing property's schema (crossingPlanOf). */
+type CrossingPlan = Effect.Success<ReturnType<typeof crossingPlanOf>>
+
+/**
+ * The items `items` written into an installation the cutover installed, before the crossing, as the substrate's
+ * superuser: each an INSERT of its values as parameters into the columns of `plan`'s Item, each value taking the type the
+ * cutover gave its column, a domain of this grizzle's no part of that installation; the kind by its code in the roster's
+ * order.
+ */
+export const writtenAtCutover = (plan: CrossingPlan, items: ReadonlyArray<ItemFact>) =>
+	Effect.gen(function* () {
+		const substrate = yield* Substrate
+		const table = defined(plan.tables["Item"], "the plan's table of Item")
+		const codes = defined(plan.rosters["Kind"], "the plan's roster Kind").codes.names
+		const column = (field: keyof ItemFact) =>
+			quoteIdent(
+				defined(
+					Arr.findFirst(table.columns, (c) => c.field === field).pipe(Option.getOrUndefined),
+					`Item's column of ${field}`
+				).column
+			)
+		for (const item of items) {
+			yield* substrate.admin.query(
+				`INSERT INTO ${quoteIdent(table.name.schema)}.${quoteIdent(table.name.name)} (${column("id")}, ${column("kind")}, ${column("weight")}, ${column("step")}) VALUES ($1, $2, $3, $4)`,
+				[item.id, codes.indexOf(item.kind), item.weight, item.step]
+			)
+		}
+	})
 
 /**
  * The schema module's text under the declared name `name` as grizzle 95f9bdfb spells it (its `rem`, its rounding of
@@ -42,7 +120,14 @@ const weights = g.query(base).rule((r) => {
 	return r.match(Item, { id, weight, step }).find({ id, weight, step })
 })
 export const Weights = g.derived("Weights", weights)
-export const s = g.schema.extend([base], ${jsonText(`${name}_1`)}, [Weights], [
+export const Steep = g.derived(
+	"Steep",
+	g.query(base).rule((r) => {
+		const { id, weight, step } = g.v(Item, "item")
+		return r.match(Item, { id, weight, step }).where(g.Logic.ge(weight, step)).find({ id, weight })
+	})
+)
+export const s = g.schema.extend([base], ${jsonText(`${name}_1`)}, [Weights, Steep], [
 	g.check("Bounded", Weights, (w) => g.Logic.ge(g.Num.round(w.weight), g.Num.trunc(w.step)))
 ])
 const reader = g.role(s, "reader", g.wholeEntriesOf(s))
@@ -57,8 +142,12 @@ const scaled = g.query(s).rule((r) => {
 		)
 		.find({ id, bucket: g.Logic.when(g.Num.nonzero(step), (k) => g.Num.rem(weight, k), weight) })
 })
+const weighed = g.query(s).rule((r) => {
+	const { weight } = g.v(Steep, "steep")
+	return r.match(Steep, { id: g.param("id", ItemId), weight }).find({ weight })
+})
 const server = g.login(s, "server", [reader, writer], {
-	workload: [g.workload(s, { item: Item, scaled })]
+	workload: [g.workload(s, { item: Item, scaled, weighed })]
 })
 export const installations = { schemas: [s], logins: [server] }
 `
@@ -101,7 +190,14 @@ const weights = g.query(base).rule((r) => {
 	return r.match(Item, { id, weight, step }).find({ id, weight, step })
 })
 export const Weights = g.derived("Weights", weights)
-export const s = g.schema.extend([base], ${jsonText(`${name}_1`)}, [Weights], [
+export const Steep = g.derived(
+	"Steep",
+	g.query(base).rule((r) => {
+		const { id, weight, step } = g.v(Item, "item")
+		return r.match(Item, { id, weight, step }).where(g.Logic.ge(weight, step)).find({ id, weight })
+	})
+)
+export const s = g.schema.extend([base], ${jsonText(`${name}_1`)}, [Weights, Steep], [
 	g.check("Bounded", Weights, (w) => g.Logic.ge(g.Num.round(w.weight, 0), g.Num.trunc(w.step, 0)))
 ])
 const reader = g.role(s, "reader", g.wholeEntriesOf(s), { writes: {}, contexts: [], scope: {} })
@@ -116,9 +212,85 @@ const scaled = g.query(s).rule((r) => {
 		)
 		.find({ id, bucket: g.Logic.when(g.Num.nonzero(step), (k) => g.Num.mod(weight, k), weight) })
 })
+const weighed = g.query(s).rule((r) => {
+	const { weight } = g.v(Steep, "steep")
+	return r.match(Steep, { id: g.param("id", ItemId), weight }).find({ weight })
+})
 const server = g.login(s, "server", [reader, writer], {
 	connections: 1000,
-	workload: [g.workload(s, { item: Item, scaled })]
+	workload: [g.workload(s, { item: Item, scaled, weighed })]
+})
+export const installations = { schemas: [s], logins: [server] }
+`
+
+/**
+ * The last grizzle commit whose record holds a stored table by its CREATE TABLE AS: e40af629, after 78ed34da, by which a
+ * role reads a relation it holds whole from its table, so the record grants the login's roles their columns of Steep's
+ * table, and before 6f012b62, whose record holds a stored table by its typed columns. Its record's Steep is a
+ * crossedStoredTable (core/crossing.ts storedByColumns), which the crossing drops and creates again, so every privilege
+ * the record holds on it is granted again (deploy/diff/diff.ts droppedNames, resetObjects), never left out as one the
+ * record already holds.
+ */
+export const storedGrantPin = "e40af6298383fb1cb22424fb706e0d61267a453c"
+
+/**
+ * The schema module's text under `name` as grizzle e40af629 spells it (storedGrantPin): rowFunctionPinText's, with a
+ * unit of its kind and a login of its service level.
+ */
+export const storedGrantPinText = (
+	name: string
+): string => `import * as g from "@bjornpagen/grizzle"
+const ItemId = g.str.regex("^it_[a-z0-9]{1,32}$")
+export const Kind = g.closed.unordered("Kind", ["choice", "text"])
+export const Item = g.relation(
+	"Item",
+	{ id: ItemId, kind: g.closedId(Kind), weight: g.numeric, step: g.numeric },
+	["id"]
+)
+export const Heft = g.closed.relation("Heft", { kind: g.closedId(Kind), w: g.int4 }, ["kind"], [
+	{ kind: "choice", w: 1 },
+	{ kind: "text", w: 2 }
+])
+const base = g.schema(${jsonText(name)}, [Kind, Heft, Item], [
+	g.unit("Item", { id: ItemId }, "keyed"),
+	g.mutable(Item),
+	g.check("Heavy", Item, (r) => g.Logic.ge(Heft.at("w", r.kind), 1))
+])
+const weights = g.query(base).rule((r) => {
+	const { id, weight, step } = g.v(Item, "item")
+	return r.match(Item, { id, weight, step }).find({ id, weight, step })
+})
+export const Weights = g.derived("Weights", weights)
+export const Steep = g.derived(
+	"Steep",
+	g.query(base).rule((r) => {
+		const { id, weight, step } = g.v(Item, "item")
+		return r.match(Item, { id, weight, step }).where(g.Logic.ge(weight, step)).find({ id, weight })
+	})
+)
+export const s = g.schema.extend([base], ${jsonText(`${name}_1`)}, [Weights, Steep], [
+	g.check("Bounded", Weights, (w) => g.Logic.ge(g.Num.round(w.weight, 0), g.Num.trunc(w.step, 0)))
+])
+const reader = g.role(s, "reader", g.wholeEntriesOf(s), { writes: {}, contexts: [], scope: {} })
+const writer = g.role(s, "writer", g.wholeEntriesOf(s), { writes: g.wholeWritesOf(s), contexts: [], scope: {} })
+const scaled = g.query(s).rule((r) => {
+	const { id, weight, step } = g.v(Item, "item")
+	return r
+		.match(Item, { id, weight, step })
+		.where(
+			g.Logic.eq(g.Num.round(weight, 0), g.param("rounded", g.numeric)),
+			g.Logic.eq(g.Num.trunc(step, 0), g.param("cut", g.numeric))
+		)
+		.find({ id, bucket: g.Logic.when(g.Num.nonzero(step), (k) => g.Num.mod(weight, k), weight) })
+})
+const weighed = g.query(s).rule((r) => {
+	const { weight } = g.v(Steep, "steep")
+	return r.match(Steep, { id: g.param("id", ItemId), weight }).find({ weight })
+})
+const server = g.login(s, "server", [reader, writer], {
+	connections: 1000,
+	sla: { millis: 600_000 },
+	workload: [g.workload(s, { item: Item, scaled, weighed })]
 })
 export const installations = { schemas: [s], logins: [server] }
 `
@@ -166,7 +338,7 @@ export const constantForms = [
 export const crossingPaths = [
 	"an installation at the cutover crossed",
 	"a fresh installation through the crossing",
-	"a crossing refused at its publish, nothing of it committed"
+	"a crossing refused at its grant, nothing of it committed"
 ] as const
 
 /** A path of the crossing property (crossingPaths). */

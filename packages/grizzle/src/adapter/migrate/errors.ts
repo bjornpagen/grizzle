@@ -1080,8 +1080,8 @@ export class FolderRefused extends Data.TaggedError("FolderRefused")<{
 				return `folder ${this.folder} has an ordinal at or before the applied folder ${refusal.applied}'s; a new folder follows every applied one`
 			case "source":
 				return `folder ${this.folder} starts from snapshot ${refusal.source}, but the database's latest applied target is ${refusal.latest}`
-			case "rootedUncrossed":
-				return `the database holds this installation's ledger in its root schema, where a grizzle before the internals schema laid it, and folder ${this.folder} does not move it into ${internalsSchema(this.schema)}: run grizzle generate with this grizzle, which drafts the folder that carries the installation across, and migrate that folder first`
+			case "formerUncrossed":
+				return `the database holds this installation's ledger ${refusal.former === "rooted" ? `in its root schema, where a grizzle before the internals schema laid it` : `in ${internalsSchema(this.schema)} under the name a grizzle before this one gave it`}, and folder ${this.folder} does not carry it into ${internalsSchema(this.schema)} under this grizzle's: run grizzle generate with this grizzle, which drafts the folder that carries the installation across, and migrate that folder first`
 		}
 	}
 }
@@ -1315,6 +1315,22 @@ export interface LockHolder {
 	readonly user: string
 	readonly application: string
 	readonly state: string
+}
+
+/**
+ * The crossing (deploy/diff/relocate.ts) refused at its guard against an old colour (physical/ddl/session.ts
+ * oldColourGuard): backends of the database run at `pids`, each a pid a session an image of the installation's former
+ * layout sealed holds, so the crossing would carry the installation under a session of its old colour. Nothing of the
+ * crossing committed; drain the old colour (or end those backends), then run migrate again.
+ */
+export class OldColourSessions extends Data.TaggedError("OldColourSessions")<{
+	readonly schema: string
+	readonly folder: string
+	readonly pids: ReadonlyArray<number>
+}> {
+	override get message(): string {
+		return `the crossing ${this.folder} of ${this.schema} refused: sessions of a former layout's images still run at pids ${Arr.join(Arr.map(this.pids, String), ", ")}; drain the old colour, then run migrate again`
+	}
 }
 
 /** The lock every ledger write takes first, the ledger's ACCESS EXCLUSIVE, was refused or failed. */
@@ -1628,6 +1644,7 @@ export type ApplyReason =
 	| TransactionFailed
 	| BracketFailed
 	| LedgerUnlocked
+	| OldColourSessions
 	| LockWaitExpired
 	| AdviceRefused
 	| RecordFailed
@@ -1705,6 +1722,7 @@ const stageOf = {
 	TransactionFailed: "statement",
 	BracketFailed: "record",
 	LedgerUnlocked: "record",
+	OldColourSessions: "statement",
 	LockWaitExpired: "record",
 	AdviceRefused: "record",
 	RecordFailed: "record",
@@ -1872,6 +1890,7 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "AdviceRefused":
 			return failureFix(reason.failure, "record")
 		case "LockWaitExpired":
+		case "OldColourSessions":
 			return "held"
 		case "RecordFailed":
 			return failureFix(reason.failure, reason.ledgerAbsent ? "noLedger" : "record")
@@ -1987,6 +2006,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "BracketFailed":
 			case "LedgerUnlocked":
 			case "LockWaitExpired":
+			case "OldColourSessions":
 			case "AdviceRefused":
 			case "RecordFailed":
 			case "FileCommitRefused":
@@ -2012,6 +2032,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "AppliedEdited":
 				return fileOf(reason.edits[0])
 			case "FolderRefused":
+			case "OldColourSessions":
 				return { kind: "folder", folder: reason.folder }
 			case "StatementFailed":
 			case "GuardedTableUnbracketed":
@@ -2137,6 +2158,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "SnapshotUnreached":
 			case "FileCommitLost":
 			case "LockWaitExpired":
+			case "OldColourSessions":
 			case "Drifted":
 			case "SignInRefused":
 			case "SignInUnalterable":

@@ -44,18 +44,18 @@ export type InstalledFunction =
 	| { readonly kind: "refusal" }
 	| { readonly kind: "borrow" }
 	| {
-			/** The installation's moved clock (physical/ddl/clock.ts `__now_moved`), a definer no role and no login holds
+			/** The installation's moved clock (physical/ddl/clock.ts `now_moved`), a definer no role and no login holds
 			 * EXECUTE on. */
 			readonly kind: "clock"
 	  }
 	| {
-			/** The installation's clock's reading (physical/ddl/clock.ts `__now`), an invoker with no SET clause, which
+			/** The installation's clock's reading (physical/ddl/clock.ts `now`), an invoker with no SET clause, which
 			 * PostgreSQL inlines, no role and no login holding EXECUTE on it: a login that held it would move the clock. */
 			readonly kind: "clockReading"
 	  }
 	| { readonly kind: "snapshotGuard" }
 	| {
-			/** The installation's lock protocol (physical/ddl/lock-protocol.ts `__lock_protocol`), an IMMUTABLE invoker with
+			/** The installation's lock protocol (physical/ddl/lock-protocol.ts `lock_protocol`), an IMMUTABLE invoker with
 			 * no SET clause whose body is the lock order's digest, which no statement calls and no role or login executes. */
 			readonly kind: "lockProtocol"
 	  }

@@ -817,6 +817,9 @@ export const parseMigrationName = (name: string): MigrationName | undefined =>
 /** The name of a schema's first migration, from the empty snapshot. */
 export const initMigrationName: MigrationName = migrationName("init")
 
+/** The name of a crossing's folder (render/generate.ts), the relocation of a former layout and its grants alone. */
+export const crossingMigrationName: MigrationName = migrationName("crossing")
+
 /** The name of a migration whose change names no object. */
 export const updateMigrationName: MigrationName = migrationName("update")
 

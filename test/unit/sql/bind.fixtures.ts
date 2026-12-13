@@ -105,7 +105,7 @@ import { printExpr } from "#compiler/sql/print.ts"
 import { keysInOrder } from "#compiler/sql/requests.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { exprParams, holdsPlaceholder, identityHooks, Transform } from "#compiler/sql/transform.ts"
-import { installedTypes, vectorTypes } from "#compiler/sql/type-schemas.ts"
+import { installationSchemas, installedTypes, vectorTypes } from "#compiler/sql/type-schemas.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 import { has, shapeOf } from "#test/support/kernel/shape.ts"
 import { sourcesOf } from "#test/unit/sql/bind-among.fixtures.ts"
@@ -491,7 +491,7 @@ const tablesOnly: ReadCatalog = {
 	fired: () => undefined,
 	domainContains: (sup, sub) =>
 		(sameTypeRef(sub, eDomain) || sameTypeRef(sub, eOther)) && sameTypeRef(sup, sub),
-	installed: new Set(["app"]),
+	installed: installationSchemas(["app"], { kind: "none" }),
 	namedBase,
 	keyCarrier: "advice"
 }

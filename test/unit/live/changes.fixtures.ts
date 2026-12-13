@@ -25,7 +25,7 @@ export const ledgerFilesId = 5
 
 /** The installed names of the installation's migrations ledger's tables, its folders' and its files' (served/forms.ts
  * ServedLive `ledger`). */
-export const ledger = ["__ledger", "__ledger_files"] as const
+export const ledger = ["ledger", "ledger_files"] as const
 
 /** Whether the relation `relation` is a table of the ledger. */
 const isLedger = (relation: number): boolean =>

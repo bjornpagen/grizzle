@@ -40,6 +40,11 @@
  * every other.
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	formerLayouts,
+	formerLedgerName,
+	type LedgerPlace
+} from "#compiler/deploy/ledger/ledger.ts"
 import { lex, type Token } from "#compiler/sql/lexer.ts"
 
 /** A compatible statement's class (see the header). */
@@ -544,6 +549,16 @@ export const createsTable = (
 	schema: string,
 	name: string
 ): boolean => createdIn(files).has(keyOf([schema, name]))
+
+/**
+ * Where the ledger the first folder of a history, its files `files`, creates stands: under a former layout's name where
+ * a folder drafted at that layout creates it (FormerLedger), else in the internals schema (ledger.ts LedgerPlace).
+ */
+export const firstLedgerPlace = (root: string, files: ReadonlyArray<StepFile>): LedgerPlace =>
+	formerLayouts.find((former) => {
+		const name = formerLedgerName(root, former)
+		return createsTable(files, name.schema, name.name)
+	}) ?? "internals"
 
 /** A folder's step (FolderStep): compatible where every statement of its files is, else breaking at the first that is
  * not, read under the names the whole folder creates. */

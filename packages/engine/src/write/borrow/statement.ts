@@ -14,8 +14,8 @@
  *
  * each arm one borrow's ids, `SELECT <lockId> AS c1, <exclusive> AS c2, <rank> AS c3 FROM <its keys' source> [WHERE
  * …]`, a series' of no source. The function it calls is fixed where it is compiled (BorrowCall): the plain one,
- * `__borrow`, where the call borrows no unit declared "bulk", so its text names no other and its first run plans no
- * other's body; else `__borrow_escalating` (write/borrow/function.ts), handed the call's reserve. A kind's class field
+ * `borrow`, where the call borrows no unit declared "bulk", so its text names no other and its first run plans no
+ * other's body; else `borrow_escalating` (write/borrow/function.ts), handed the call's reserve. A kind's class field
  * and rank are a write's placeholders in flight, so no write's text holds either, and literals at the judge. The locks are one group, by a carried constant, so a statement whose arms
  * find no key returns no row and calls the function not at all, never with the NULL arrays an ungrouped aggregate gives
  * over no input. array_agg's ORDER BY fixes each array's order (PostgreSQL 19 documentation, "Aggregate Expressions"),
@@ -308,9 +308,9 @@ const calledOver = (schema: string, name: string, args: ReadonlyArray<Expr>): Ex
 	cast(qualifiedCall({ kind: "qualified", schema, name, volatility: "VOLATILE" }, args), types.text)
 
 /**
- * Which borrow function a borrow statement calls, fixed where it is compiled: `plain`, `__borrow`, where none of its
+ * Which borrow function a borrow statement calls, fixed where it is compiled: `plain`, `borrow`, where none of its
  * locks is a unit declared "bulk" (ir/desc.ts UnitBorrows), every id's lock in its mode; else `escalating`,
- * `__borrow_escalating`, which takes a bulk unit's own lock in place of its keys past the call's budget, sized by
+ * `borrow_escalating`, which takes a bulk unit's own lock in place of its keys past the call's budget, sized by
  * `reserve`, the entries of the lock table its transaction holds beside its borrows, and `bulk`, the int8 array of its
  * bulk units' own locks, each its class field (`bulkLocks`, write/borrow/function.ts).
  */

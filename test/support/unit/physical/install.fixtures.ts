@@ -309,7 +309,7 @@ const brokenIdentifierGen: Gen<{ readonly rule: IdentifierFault; readonly name: 
 ])
 
 /** The names the installation takes besides its schema's, each an identifier it names and never creates. */
-export type Slot = "vector schema" | "extension schema"
+export type SchemaSlot = "vector schema" | "extension schema"
 
 /** The installation's names: the schema's declared name in one spelling, the other names admitted, the extension schema
  * the installed schema or not, and at most one name broken by one rule (planted, since a drawn name is rarely broken in
@@ -324,7 +324,7 @@ type BrokenName =
 	  }
 	| {
 			readonly kind: "identifier"
-			readonly slot: Slot
+			readonly slot: SchemaSlot
 			readonly name: { readonly rule: IdentifierFault; readonly name: string }
 	  }
 
@@ -350,7 +350,7 @@ export const namesGen: Gen<Names> = (source) => ({
 			map(brokenDeclaredGen, (name): BrokenName => ({ kind: "schema", name })),
 			(source): BrokenName => ({
 				kind: "identifier",
-				slot: source.draw(element<Slot>(["vector schema", "extension schema"])),
+				slot: source.draw(element<SchemaSlot>(["vector schema", "extension schema"])),
 				name: source.draw(brokenIdentifierGen)
 			})
 		])

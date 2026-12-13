@@ -275,6 +275,7 @@ const renamedTo = (s: SqlStatement): ReadonlyArray<CommentTarget> => {
 			case "TABLE":
 			case "INDEX":
 			case "DOMAIN":
+			case "TYPE":
 				return [{ kind: s.object, name: { schema: s.name.schema, name: s.to } }]
 		}
 	}

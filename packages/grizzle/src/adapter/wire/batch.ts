@@ -85,7 +85,7 @@ import type {
 	SchemaFingerprint,
 	TransactionSnapshot
 } from "#compiler/plan/common.ts"
-import type { ServedSession } from "#compiler/plan/serve.ts"
+import type { ServedSeal, ServedSession } from "#compiler/plan/serve.ts"
 
 /** A statement of a reviewed migration file, minted where migrate/input.ts splits a file into its statements. */
 export type MigrationText = string & Brand.Brand<"MigrationText">
@@ -277,7 +277,7 @@ export interface Prologue {
  * named where generate serves its login, which every Db transaction sends.
  */
 export interface PrologueStatements {
-	readonly seal: EmittedText
+	readonly seal: ServedSeal
 	readonly fence: Prepared<EmittedText>
 	readonly enter: Prepared<EmittedText>
 	/** The installation's PlanAdvice, which `enter`'s parameters are numbered by (served/forms.ts ServedPrologue). */
