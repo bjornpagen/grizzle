@@ -1,9 +1,9 @@
 /**
  * The plan verdict (packages/run/src/kit.ts verdictOf): a plan agrees with the compiler's expected plan exactly when
- * every member and item the expected tree states stands in the actual plan, whatever else the actual plan holds; a
- * departure is reported by its place. Under mode On the same answer reads Matched or NotMatched.
+ * every member and item the expected plan states stands in the actual plan, whatever else the actual plan holds; a
+ * departure is reported by its path. Under mode On the same answer reads Matched or NotMatched.
  *
- * Oracle: a model, the expected tree's leaves compared one by one with the actual tree's at the same place.
+ * Oracle: a model, the expected plan's values compared one by one with the actual plan's at the same path.
  *
  * Features: an agreeing plan, a plan with more than expected, a changed index, a missing node, mode On.
  */
@@ -23,7 +23,7 @@ type Feature =
 	| "a missing node"
 	| "mode On"
 
-interface Drawn {
+interface PlanPair {
 	readonly index: "items_pkey" | "items_standard"
 	readonly actualIndex: "items_pkey" | "items_standard"
 	readonly extra: boolean
@@ -33,7 +33,7 @@ interface Drawn {
 
 const indexes = ["items_pkey", "items_standard"] as const
 
-const drawnGen: Gen<Drawn> = (source) => ({
+const planPairGen: Gen<PlanPair> = (source) => ({
 	index: source.draw(element(indexes)),
 	actualIndex: source.draw(element(indexes)),
 	extra: source.draw(boolean),
@@ -48,9 +48,9 @@ const scan = (index: string, extra: boolean): Json =>
 		...(extra ? ([["Startup Cost", "0"]] as const) : [])
 	])
 
-/** A plan agrees with the expected plan exactly when every member the expected tree states stands in it. */
+/** A plan agrees with the expected plan exactly when every member the expected plan states stands in it. */
 export const aPlanAgreesWithTheExpectedPlanExactlyWhenEveryMemberItStatesStandsInIt =
-	property.exhaust(finite(drawnGen), {
+	property.exhaust(finite(planPairGen), {
 		needs: {},
 		situations: [
 			"an agreeing plan",
@@ -87,7 +87,7 @@ export const aPlanAgreesWithTheExpectedPlanExactlyWhenEveryMemberItStatesStandsI
 			}),
 		oracle: {
 			kind: "second-implementation",
-			name: "the expected tree's leaves compared one by one"
+			name: "the expected plan's values compared one by one"
 		},
 		box: "every expected index, actual index, extra member, child and mode: the 32 cases",
 		kept: [],

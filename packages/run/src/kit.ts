@@ -512,7 +512,7 @@ export const cursorParts = (text: string): ReadonlyArray<string> => {
  */
 export const detailKeys = (detail: string): ReadonlyArray<string> => wire.array(detail)
 
-/** The first place `actual` departs from `expected`, every member and item of `expected` held by `actual`, or none. */
+/** The first path at which `actual` departs from `expected`, every member and item of `expected` held by `actual`, or none. */
 const departure = (expected: Json, actual: Json, where: string): Option.Option<string> => {
 	if (isObject(expected)) {
 		if (!isObject(actual)) {
@@ -545,7 +545,7 @@ const departure = (expected: Json, actual: Json, where: string): Option.Option<s
 }
 
 /**
- * A statement's plan judged against the plan the compiler chose (`expected`, the plan's tree as EXPLAIN (FORMAT JSON)
+ * A statement's plan compared with the plan the compiler chose (`expected`, the plan document EXPLAIN (FORMAT JSON)
  * names it, holding only what the compiler decided: node types, relations, indexes, join order): every member of
  * `expected` must stand in the actual plan. Under mode Off the verdict is Agrees or Differs (the first departure);
  * under On, Matched or NotMatched.

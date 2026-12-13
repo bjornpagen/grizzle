@@ -2,7 +2,8 @@
  * The live read against PostgreSQL 19 (packages/run's LiveLeader and watch): a watch of every item (the web fixture's
  * itemsLive) on a fresh clone of its installation, its leader streaming the installation's slot, then a drawn sequence
  * of loads; after each load the rows the watch holds (its upserts less its removals) come to equal the items the
- * model holds, and the watch answered Ready once, after its snapshot.
+ * model holds, and the watch answered Ready once, after its snapshot. A watch that ends (its leader failed) ends the case
+ * as a failure, never a wait.
  *
  * Oracle: a model, the items every applied load added, by id.
  *
@@ -15,6 +16,7 @@ import {
 	load,
 	NodeDb,
 	principal,
+	type ReadError,
 	watch,
 	type LiveEvent
 } from "@bjornpagen/grizzle-run"
@@ -22,6 +24,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { awaitFact } from "@bjornpagen/testing/fact"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { waitingOn } from "@bjornpagen/testing/live"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { type Case, property } from "@bjornpagen/testing/property"
 import {
@@ -32,6 +35,7 @@ import {
 } from "@bjornpagen/testing/resources"
 import {
 	Array as Arr,
+	Cause,
 	Duration,
 	Effect,
 	FileSystem,
@@ -195,14 +199,22 @@ export const afterEveryLoadTheRowsALiveWatchHoldsComeToEqualTheItemsTheModelHold
 						})
 						const services = yield* NodeDb.layer({
 							login: web,
-							connection: as("web", "web"),
+							connection: as("l_qti_web", "web"),
 							deploymentId: "d_test"
-						}).pipe(Layer.merge(leader), Layer.build)
+						}).pipe(
+							Layer.merge(leader),
+							Layer.build,
+							waitingOn(
+								"the transactions running on the member, which the leader's CREATE_REPLICATION_SLOT waits out before its layer is built"
+							)
+						)
 						const who = principal(author, { sub: "user_1" })
-						const events =
-							yield* Queue.unbounded<LiveEvent<{ readonly id: string; readonly title: string }>>()
+						const events = yield* Queue.unbounded<
+							LiveEvent<{ readonly id: string; readonly title: string }>,
+							ReadError | Cause.Done
+						>()
 						yield* watch(itemsLive, {}, who, Duration.seconds(10)).pipe(
-							Stream.runForEach((event) => Queue.offer(events, event)),
+							Stream.runIntoQueue(events),
 							Effect.provideContext(services),
 							Effect.forkScoped
 						)
@@ -216,7 +228,7 @@ export const afterEveryLoadTheRowsALiveWatchHoldsComeToEqualTheItemsTheModelHold
 						const settled = (expected: ReadonlyMap<string, string>) =>
 							Effect.gen(function* () {
 								while (state.readies === 0 || !caughtUp(expected)) {
-									const event = yield* Queue.take(events)
+									const event = yield* Effect.orDie(Queue.take(events))
 									if (event.tag === "Ready") {
 										state.readies += 1
 									} else {

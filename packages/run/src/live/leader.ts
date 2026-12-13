@@ -8,7 +8,7 @@
  * A walsender takes simple queries alone, so the slot and the publication are named in the command's text: both are
  * the compiler's identifiers (Login.live), checked to be plain lower-case identifiers before they are printed.
  */
-import { Context, Data, Effect, Layer, PubSub, Result, type Scope } from "effect"
+import { Context, Data, Deferred, Effect, Layer, PubSub, Result, type Scope } from "effect"
 import * as Pg from "pg"
 import { both as copyBoth } from "pg-copy-streams"
 import { decodeMessage, standbyStatus, streamMessageOf, type Tuple } from "#run/live/pgoutput.ts"
@@ -84,7 +84,8 @@ interface Open {
 const lead = (
 	login: Login<string, unknown>,
 	connection: Pg.ClientConfig,
-	commits: PubSub.PubSub<Committed>
+	commits: PubSub.PubSub<Committed>,
+	slotHeld: Deferred.Deferred<void, LeaderFailed>
 ): Effect.Effect<never, LeaderFailed, Scope.Scope> =>
 	Effect.gen(function* () {
 		const slot = yield* identifier(login.live.slot)
@@ -114,6 +115,7 @@ const lead = (
 				catch: (cause) => new LeaderFailed({ reason: `slot: ${String(cause)}` })
 			})
 		}
+		yield* Deferred.succeed(slotHeld, undefined)
 		const stream = client.query(
 			copyBoth(
 				`START_REPLICATION SLOT ${slot} LOGICAL 0/0 (proto_version '1', publication_names '${publication}')`,
@@ -193,24 +195,30 @@ export interface LiveOptions {
 }
 
 /**
- * The live leader of a long-lived process: its commits' PubSub, fed by the leader for the layer's life. The leader's
- * failure is logged and shuts the PubSub down, which ends every watch of the process (a restart is the deployment's),
- * so no watch waits on a leader that has stopped.
+ * The live leader of a long-lived process: its commits' PubSub, fed by the leader for the layer's life. The layer is
+ * built once the slot is held (found, or created: CREATE_REPLICATION_SLOT returns at its consistent point, after
+ * waiting out every transaction then running on the server), so every commit after any watch's snapshot is streamed,
+ * and a leader that cannot hold its slot fails the layer. A later failure is logged and shuts the PubSub down, which
+ * ends every watch of the process (a restart is the deployment's), so no watch waits on a leader that has stopped.
  */
 export const LiveLeader = Object.freeze({
-	layer: (options: LiveOptions): Layer.Layer<LiveDb> =>
+	layer: (options: LiveOptions): Layer.Layer<LiveDb, LeaderFailed> =>
 		Layer.effect(
 			LiveDb,
 			Effect.gen(function* () {
 				const commits = yield* PubSub.unbounded<Committed>()
-				yield* lead(options.login, options.connection, commits).pipe(
+				const slotHeld = yield* Deferred.make<void, LeaderFailed>()
+				yield* lead(options.login, options.connection, commits, slotHeld).pipe(
+					Effect.scoped,
 					Effect.catchCause((cause) =>
 						Effect.logError("LiveLeaderFailed", cause).pipe(
+							Effect.andThen(Deferred.failCause(slotHeld, cause)),
 							Effect.andThen(PubSub.shutdown(commits))
 						)
 					),
 					Effect.forkScoped
 				)
+				yield* Deferred.await(slotHeld)
 				return commits
 			})
 		)

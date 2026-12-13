@@ -2,7 +2,7 @@
  * The JSON kit generated endpoint and claims codecs call (`R.json`, lane C-EMIT): a reader of a request's or a verified
  * token's JSON (grizzle-text/json, numbers kept as their text) into a program's typed input, under the same checks and
  * byte budget as an encoder, the first refusal answered as InputRefused with its path; and writers of a program's
- * output back to JSON. Instants and dates travel as PostgreSQL's ISO text, bytes and digests as base64.
+ * output back to JSON. Timestamps and dates travel as PostgreSQL's ISO text, bytes and digests as base64.
  */
 import {
 	type Json,
@@ -24,7 +24,7 @@ type Path = ReadonlyArray<string>
 
 /** The JSON readers: each takes a value and its path, checks it as an encoder would, and answers the typed value. */
 export interface JsonCheck {
-	/** The member at `path` of `payload`, refused where any step of it is missing. */
+	/** The member at `path` of `payload`, refused where any member along it is missing. */
 	readonly at: (payload: JsonObject, path: Path) => Json
 	/** Member `key` of an object. */
 	readonly member: (json: Json, key: string, path: Path) => Json

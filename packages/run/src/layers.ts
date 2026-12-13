@@ -82,15 +82,40 @@ const connectFailed = (cause: unknown): Unavailable => {
 	})
 }
 
+/**
+ * A client `connect` resolves to, handed back by `give` if the wait for it was interrupted (a caller's deadline passed)
+ * before it arrived, so no client a lease never took is held out of its pool or left open.
+ */
+const connected = <C>(
+	connect: () => Promise<C>,
+	give: (client: C) => void
+): Effect.Effect<C, Unavailable> =>
+	Effect.tryPromise({
+		try: (signal) => {
+			const pending = connect()
+			signal.addEventListener("abort", () => {
+				pending.then(give, () => undefined)
+			})
+			return pending
+		},
+		catch: connectFailed
+	})
+
 /** A lease of a pooled client: released to the pool when clean, destroyed (`release(err)`) otherwise. */
 const pooledLease = (pool: Pg.Pool): Effect.Effect<Lease, Unavailable> =>
-	Effect.map(Effect.tryPromise({ try: () => pool.connect(), catch: connectFailed }), (client) => ({
-		connection: connectionOf(pgClientOf(client, backendOf(client)), copyInOf(client)),
-		release: (how) =>
-			Effect.sync(() =>
-				client.release(how === "destroy" ? new Error("grizzle destroyed the client") : false)
-			)
-	}))
+	Effect.map(
+		connected(
+			() => pool.connect(),
+			(client) => client.release()
+		),
+		(client) => ({
+			connection: connectionOf(pgClientOf(client, backendOf(client)), copyInOf(client)),
+			release: (how) =>
+				Effect.sync(() =>
+					client.release(how === "destroy" ? new Error("grizzle destroyed the client") : false)
+				)
+		})
+	)
 
 /** Asks the server to cancel what `backend` runs, from a fresh connection of `config` (never a pooled one). */
 const cancelFrom =
@@ -205,8 +230,8 @@ export const CloudflareDb = Object.freeze({
 	/** One request's layer. */
 	layer: (isolate: CloudflareIsolate, request: CloudflareRequest): Layer.Layer<QueryDb> => {
 		const acquire: Effect.Effect<Lease, Unavailable> = Effect.map(
-			Effect.tryPromise({
-				try: () => {
+			connected(
+				() => {
 					const client = new Pg.Client({
 						connectionString: request.connectionString,
 						pipeline: true,
@@ -214,8 +239,10 @@ export const CloudflareDb = Object.freeze({
 					})
 					return client.connect().then(() => client)
 				},
-				catch: connectFailed
-			}),
+				(client) => {
+					client.end().catch(() => undefined)
+				}
+			),
 			(client) => ({
 				connection: connectionOf(pgClientOf(client, backendOf(client)), copyInOf(client)),
 				release: () => Effect.promise(() => client.end())

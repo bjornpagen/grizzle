@@ -307,14 +307,12 @@ export const runScripted = (
 			Effect.provideService(QueryDb, session),
 			Effect.forkChild
 		)
-		const exit = yield* Effect.whileLoop({
-			while: () => fiber.pollUnsafe() === undefined,
-			body: () =>
-				record.silences.length > 0
-					? TestClock.adjust(Duration.millis(deadlineMillis))
-					: Effect.yieldNow,
-			step: () => undefined
-		}).pipe(Effect.andThen(Fiber.await(fiber)))
+		while (fiber.pollUnsafe() === undefined) {
+			yield* record.silences.length > 0
+				? TestClock.adjust(Duration.millis(deadlineMillis))
+				: Effect.yieldNow
+		}
+		const exit = yield* Fiber.await(fiber)
 		const outcome: Outcome = Exit.match(exit, {
 			onSuccess: (value): Outcome => ({ tag: "Value", value }),
 			onFailure: (cause): Outcome =>

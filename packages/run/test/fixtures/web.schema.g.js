@@ -15,7 +15,7 @@ const text = (cell) => wire.text(cell ?? "")
 /** The role `author`: claims `{ sub }`, a string member of the verified token's payload. */
 export const author = Object.freeze({
 	name: "author",
-	dbRole: "r_author",
+	dbRole: "r_qti_author",
 	claims: (payload) => {
 		const sub = payload.members.get("sub")
 		return typeof sub === "string"
@@ -42,10 +42,10 @@ const titlesVerdict = (mode, plan) => {
 
 /** The login `web`. */
 export const web = Object.freeze({
-	name: "web",
+	name: "l_qti_web",
 	bindingFormatVersion: 1,
 	fingerprint: "f_1",
-	contractId: "c_1",
+	contractId: "ae0441790229890a6f78821490becdd1792035b06232752c2c0b7b55035bb2e7",
 	connections: 2,
 	loadConnections: 1,
 	slaMillis: 2000,

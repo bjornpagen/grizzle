@@ -1,24 +1,24 @@
 -- The installation web.program.json binds, written by hand in the shape docs/generated-module.md states, for the
 -- runtime's PostgreSQL 19 tests: two relations, a domain, the internals schema with the prologue, the fence and its
 -- diagnosis, the handshake, the cache probe, the lease, the verifier's record, a write function and a load's apply.
--- Run as a superuser in a fresh database; it makes the login `web` (password `web`), the read role `r_author` and the
--- writer `w_author` where the cluster holds none of them yet (roles are the cluster's, shared by its databases).
+-- Run as a superuser in a fresh database; it makes the login `l_qti_web` (password `web`), the read role `r_qti_author` and the
+-- writer `w_qti_author` where the cluster holds none of them yet (roles are the cluster's, shared by its databases).
 
 DO $roles$
 BEGIN
-	IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'web') THEN
-		CREATE ROLE web LOGIN NOINHERIT NOBYPASSRLS PASSWORD 'web';
+	IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'l_qti_web') THEN
+		CREATE ROLE l_qti_web LOGIN NOINHERIT NOBYPASSRLS PASSWORD 'web';
 	END IF;
-	IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'r_author') THEN
-		CREATE ROLE r_author NOLOGIN;
+	IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'r_qti_author') THEN
+		CREATE ROLE r_qti_author NOLOGIN;
 	END IF;
-	IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'w_author') THEN
-		CREATE ROLE w_author NOLOGIN;
+	IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'w_qti_author') THEN
+		CREATE ROLE w_qti_author NOLOGIN;
 	END IF;
 END $roles$;
-GRANT r_author TO web WITH INHERIT FALSE, SET TRUE;
-ALTER ROLE web SET plan_cache_mode = force_generic_plan;
-ALTER ROLE r_author SET plan_cache_mode = force_generic_plan;
+GRANT r_qti_author TO l_qti_web WITH INHERIT FALSE, SET TRUE;
+ALTER ROLE l_qti_web SET plan_cache_mode = force_generic_plan;
+ALTER ROLE r_qti_author SET plan_cache_mode = force_generic_plan;
 
 CREATE SCHEMA qti;
 CREATE SCHEMA "__grizzle_qti";
@@ -40,7 +40,7 @@ CREATE TABLE "__grizzle_qti".installation (
 	contracts text[] NOT NULL,
 	advice_mode text NOT NULL
 );
-INSERT INTO "__grizzle_qti".installation VALUES (true, 'ready', ARRAY['c_1'],
+INSERT INTO "__grizzle_qti".installation VALUES (true, 'ready', ARRAY['ae0441790229890a6f78821490becdd1792035b06232752c2c0b7b55035bb2e7'],
 	CASE WHEN EXISTS (SELECT FROM pg_settings WHERE name = 'pg_plan_advice.feedback_warnings' AND vartype = 'bool') THEN 'On' ELSE 'Off' END);
 CREATE TABLE "__grizzle_qti".cache_probe (n int8 NOT NULL);
 INSERT INTO "__grizzle_qti".cache_probe VALUES (0);
@@ -105,7 +105,7 @@ BEGIN
 	PERFORM pg_advisory_xact_lock(hashtextextended(r.item, 0)) FROM unnest(p_rows) AS r ORDER BY r.item;
 	RETURN QUERY INSERT INTO qti."Alignment" AS a SELECT r.item, r.standard FROM unnest(p_rows) AS r RETURNING a.item, a.standard;
 END $$ SECURITY DEFINER SET search_path = pg_catalog;
-ALTER FUNCTION "__grizzle_qti".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq("__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]) OWNER TO w_author;
+ALTER FUNCTION "__grizzle_qti".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq("__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]) OWNER TO w_qti_author;
 
 CREATE FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() RETURNS int8 LANGUAGE plpgsql AS $$
 DECLARE
@@ -116,21 +116,21 @@ BEGIN
 	DELETE FROM "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq WHERE xact = pg_current_xact_id();
 	RETURN n;
 END $$ SECURITY DEFINER SET search_path = pg_catalog;
-ALTER FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() OWNER TO w_author;
+ALTER FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() OWNER TO w_qti_author;
 
 CREATE PUBLICATION grizzle_qti FOR TABLE qti."Item", qti."Alignment";
 
-GRANT USAGE ON SCHEMA qti, "__grizzle_qti" TO r_author, w_author, web;
-GRANT USAGE ON TYPE "__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa TO r_author;
-GRANT SELECT ON qti."Item", qti."Alignment" TO r_author;
-GRANT INSERT ON qti."Alignment", qti."Item" TO w_author;
-GRANT SELECT ON qti."Item", qti."Alignment" TO w_author;
-GRANT SELECT, DELETE ON "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq TO w_author;
-GRANT EXECUTE ON FUNCTION "__grizzle_qti".fence(text) TO web;
+GRANT USAGE ON SCHEMA qti, "__grizzle_qti" TO r_qti_author, w_qti_author, l_qti_web;
+GRANT USAGE ON TYPE "__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa TO r_qti_author;
+GRANT SELECT ON qti."Item", qti."Alignment" TO r_qti_author;
+GRANT INSERT ON qti."Alignment", qti."Item" TO w_qti_author;
+GRANT SELECT ON qti."Item", qti."Alignment" TO w_qti_author;
+GRANT SELECT, DELETE ON "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq TO w_qti_author;
+GRANT EXECUTE ON FUNCTION "__grizzle_qti".fence(text) TO l_qti_web;
 GRANT EXECUTE ON FUNCTION "__grizzle_qti".diagnose(text), "__grizzle_qti".handshake(), "__grizzle_qti".cache_probe_bump(),
-	"__grizzle_qti".lease_binding(text, text), "__grizzle_qti".record_plan_verdict(text, text, text, text[]) TO web;
-GRANT SELECT ON "__grizzle_qti".cache_probe TO web;
-GRANT EXECUTE ON FUNCTION "__grizzle_qti".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq("__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]), "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() TO r_author;
-GRANT INSERT (id, title, standard) ON "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq TO r_author;
-GRANT SELECT ON "__grizzle_qti".installation TO w_author;
+	"__grizzle_qti".lease_binding(text, text), "__grizzle_qti".record_plan_verdict(text, text, text, text[]) TO l_qti_web;
+GRANT SELECT ON "__grizzle_qti".cache_probe TO l_qti_web;
+GRANT EXECUTE ON FUNCTION "__grizzle_qti".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq("__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]), "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() TO r_qti_author;
+GRANT INSERT (id, title, standard) ON "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq TO r_qti_author;
+GRANT SELECT ON "__grizzle_qti".installation TO w_qti_author;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA "__grizzle_qti" FROM PUBLIC;

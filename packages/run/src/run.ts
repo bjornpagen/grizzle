@@ -862,7 +862,7 @@ interface Snapshot {
 	readonly running: ReadonlySet<bigint>
 }
 
-const snapshotOf = (text: string): Snapshot => {
+export const snapshotOf = (text: string): Snapshot => {
 	const parts = Str.split(":")(text)
 	const part = (i: number): string => Option.getOrElse(Arr.get(parts, i), () => "")
 	const [xmin, xmax, running] = [part(0), part(1), part(2)]
@@ -875,14 +875,22 @@ const snapshotOf = (text: string): Snapshot => {
 
 const xidSpan = 1n << 32n
 
+const halfSpan = 1n << 31n
+
 /**
  * Whether the snapshot already shows the transaction of 32-bit `xid` (pgoutput's Begin carries the low half): widened
- * by the snapshot's epoch to the 64-bit xid at or below xmax it must be, it is shown when below xmin, or below xmax
- * and not running.
+ * to the 64-bit xid nearest the snapshot's xmax (PostgreSQL keeps every live xid within 2^31 of the next one, so the
+ * nearest is the one), it is shown when below xmin, or below xmax and not running; a transaction that began after the
+ * snapshot, at or past xmax, is not.
  */
-const shows = (snapshot: Snapshot, xid: number): boolean => {
+export const shows = (snapshot: Snapshot, xid: number): boolean => {
 	const candidate = (snapshot.xmax & ~(xidSpan - 1n)) | BigInt(xid)
-	const full = candidate > snapshot.xmax ? candidate - xidSpan : candidate
+	const full =
+		candidate >= snapshot.xmax + halfSpan
+			? candidate - xidSpan
+			: candidate < snapshot.xmax - halfSpan
+				? candidate + xidSpan
+				: candidate
 	return full < snapshot.xmin || (full < snapshot.xmax && !snapshot.running.has(full))
 }
 
