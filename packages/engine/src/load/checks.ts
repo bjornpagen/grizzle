@@ -57,7 +57,7 @@ import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
 import type { InferredQuery } from "#compiler/ir/desc.ts"
 import type { TheoryTable } from "#compiler/ir/law.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
-import { baseOf, closedHandles } from "#compiler/ir/scalar.ts"
+import { closedHandles } from "#compiler/ir/scalar.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { RuleTrigger } from "#compiler/laws/model/model.ts"
 import { throughDocuments, visibleOf } from "#compiler/load/decorrelate.ts"
@@ -1843,9 +1843,9 @@ const admissionsOf = (
 				root.relation,
 				mapNonEmpty(root.fields, (f, j) =>
 					canonicalKey(
-						root.relation,
 						unitKeyColumn(j),
-						baseOf(defined(fields.find((x) => x.name === f), `the field ${f} of ${root.relation}`).type).carrier
+						defined(fields.find((x) => x.name === f), `the field ${f} of ${root.relation}`).type,
+						b.names.codes
 					)
 				),
 				() =>
@@ -1966,14 +1966,12 @@ const visibleTarget = (
 		relation,
 		mapNonEmpty(on, (o) =>
 			canonicalKey(
-				relation,
 				o.target,
-				baseOf(
-					defined(
-						info.primary.fields.find((f) => f.column === o.target),
-						`${what}: the referenced column ${o.target}, a column of ${relation}'s primary key`
-					).type
-				).carrier
+				defined(
+					info.primary.fields.find((f) => f.column === o.target),
+					`${what}: the referenced column ${o.target}, a column of ${relation}'s primary key`
+				).type,
+				b.names.codes
 			)
 		),
 		() =>

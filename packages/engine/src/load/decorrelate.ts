@@ -39,7 +39,6 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { type PhysicalNames, sessionTypeRef } from "#compiler/ir/physical.ts"
-import { baseOf } from "#compiler/ir/scalar.ts"
 import type { Written } from "#compiler/load/checks.ts"
 import { stageOrdinals } from "#compiler/load/types.ts"
 import {
@@ -720,13 +719,12 @@ const readsOnlyEnclosing = (e: Expr, local: ReadonlySet<string>): boolean => {
 }
 
 /**
- * `w` as its map reads it (load/visible.ts Visible): its key's columns, each at its field's base carrier, whose jsonb
- * text is canonical (canonicalKey, an internal error naming the column where it is not), and its heading's columns at
- * the types its change holds them in.
+ * `w` as its map reads it (load/visible.ts Visible): its key's columns, each by its image under equality
+ * (canonicalKey), and its heading's columns at the types its change holds them in.
  */
 export const visibleOf = (names: PhysicalNames, w: Written): Visible => {
 	const key = mapNonEmpty(w.relation.primary.fields, (f) =>
-		canonicalKey(w.relation.name, f.column, baseOf(f.type).carrier)
+		canonicalKey(f.column, f.type, names.codes)
 	)
 	const heading = mapNonEmpty(w.relation.heading, (f) => ({
 		column: f.column,

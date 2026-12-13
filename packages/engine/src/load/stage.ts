@@ -2370,7 +2370,7 @@ export const loadRelationOf = (
 			})
 		),
 		keyed: mapNonEmpty(relation.primary.fields, (field) =>
-			canonicalKey(relation.name, field.column, baseOf(field.type).carrier)
+			canonicalKey(field.column, field.type, names.codes)
 		),
 		key: mapNonEmpty(relation.primary.fields, (field): LoadKeyColumn => {
 			const held = sessionTypeRef(names, field.type)
