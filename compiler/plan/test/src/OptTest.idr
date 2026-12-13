@@ -15,6 +15,7 @@ import Grizzle.Opt.Rules.Region
 import Grizzle.Opt.Rules.Existence
 import Grizzle.Opt.Decorrelate
 import Grizzle.Opt.Passes
+import Grizzle.Analysis.Bounds
 
 %default total
 
@@ -88,6 +89,10 @@ withConstant : Rel renv cenv HeadT
 withConstant =
   mkJoin HeadT (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefT)) (AtomValues HeadT [LitCons (LitBool True) (LitCons (LitInteger 1) LitNil)]))
     [flag0] idT BagHead
+
+||| The fixtures read no call, so no call's bound is ever asked for.
+noCalls : String -> String -> CardBound
+noCalls _ _ = atMost 1
 
 --------------------------------------------------------------------------------------------------------------------
 -- Reporting
@@ -199,6 +204,7 @@ decorrelationChecks =
                      (InnerOut HeadT pairHead)
   in fires "DecorrelateIndependent" Decorrelation dj (decorrelateIndependent dj) (const True)
   ++ leaves "DecorrelateIndependent" (decorrelateIndependent correlated)
+  ++ fires "DecorrelateDomain" Decorrelation correlated (decorrelateDomain noCalls [] correlated) (const True)
 
 
 --------------------------------------------------------------------------------------------------------------------
@@ -209,7 +215,7 @@ passChecks : List Failure
 passChecks =
   let left = regionT {renv = []} {cenv = []} [lit True] SetHead
       q = mkDJoin DSemi left (rowTest [flag0, flag0]) SemiOut
-  in case optimizeRel q of
+  in case optimizeRel (MkOptEnv noCalls) q of
        Done (q', log) => expect (isRegion q' && selectionOf q' == 1) "optimizeRel: shape"
                       ++ expect (masksCorrect q') "optimizeRel: masks"
                       ++ expect (length log >= 2) "optimizeRel: log"

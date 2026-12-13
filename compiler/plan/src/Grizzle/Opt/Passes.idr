@@ -20,6 +20,8 @@ import Grizzle.Refusal
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Build
+import Grizzle.Check.Schema
+import Grizzle.Analysis.Bounds
 import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules
 import Grizzle.Opt.Decorrelate
@@ -67,12 +69,27 @@ existenceRules = [MkLocal _ LSemijoinOverArms, MkLocal _ LSemijoinOneRow, MkLoca
 keysRules : List Local
 keysRules = [MkLocal _ LSelfJoinCollapse, MkLocal _ LKeyedAggregation]
 
-||| The first rule of a pass that changes a term.
-changeAt : PassId -> (q : Rel renv cenv h) -> RewriteOut q
-changeAt Simplify      q = firstChange simplifyRules q
-changeAt Existence     q = firstChange existenceRules q
-changeAt Keys          q = firstChange keysRules q
-changeAt Decorrelation q = applyRule DecorrelateIndependent q (decorrelateIndependent q)
+||| What the passes read besides the term: each call's declared row bound, by function and argument key
+||| (Analysis.Bounds.outerCap's input; a call with no declared bound is a checker refusal and never reaches here).
+public export
+record OptEnv where
+  constructor MkOptEnv
+  calls : String -> String -> CardBound
+
+||| The first rule of a pass that changes a term, under the bounds of the lets enclosing it (innermost first).
+changeAt : OptEnv -> List Binding -> PassId -> (q : Rel renv cenv h) -> RewriteOut q
+changeAt _ _ Simplify      q = firstChange simplifyRules q
+changeAt _ _ Existence     q = firstChange existenceRules q
+changeAt _ _ Keys          q = firstChange keysRules q
+changeAt env lets Decorrelation q =
+  let out = applyRule DecorrelateIndependent q (decorrelateIndependent q) in
+  if isUnchanged out then applyRule DecorrelateDomain q (decorrelateDomain env.calls lets q) else out
+
+||| The bindings a let's body is read under: the let's bound term's bound, ahead of the enclosing ones. Only
+||| decorrelation reads them, so the other passes do not compute them.
+underLet : OptEnv -> PassId -> List Binding -> Rel renv cenv l -> List Binding
+underLet env Decorrelation lets bound = bindingOf (relBound env.calls lets bound) :: lets
+underLet _   _             lets _     = lets
 
 --------------------------------------------------------------------------------------------------------------------
 -- Measures
@@ -152,88 +169,118 @@ data SweptArms : List Heading -> List Heading -> Heading -> Type where
 
 mutual
   ||| One bottom-up sweep: the children first, then the pass's first rule that changes the node.
-  sweep : PassId -> Rel renv cenv h -> Swept renv cenv h
-  sweep p q = case sweepChildren p q of
+  sweep : OptEnv -> List Binding -> PassId -> Rel renv cenv h -> Swept renv cenv h
+  sweep env lets p q = case sweepChildren env lets p q of
     Broke r why      => Broke r why
-    MkSwept q1 log n => case viewRewrite q1 (changeAt p q1) of
+    MkSwept q1 log n => case viewRewrite q1 (changeAt env lets p q1) of
       NoChange          => MkSwept q1 log n
       Rewrote q2 inst   => MkSwept q2 (inst :: log) (S n)
       Failed r why      => Broke r why
 
   ||| The node with its children swept, rebuilt (its mask recomputed) only where a child changed.
-  sweepChildren : PassId -> Rel renv cenv h -> Swept renv cenv h
-  sweepChildren _ q@(Join _ _ _ _ _ _) = MkSwept q [] 0
-  sweepChildren p q@(GroupBy hd input g _) = case sweep p input of
+  sweepChildren : OptEnv -> List Binding -> PassId -> Rel renv cenv h -> Swept renv cenv h
+  sweepChildren _ _ _ q@(Join _ _ _ _ _ _) = MkSwept q [] 0
+  sweepChildren env lets p q@(GroupBy hd input g _) = case sweep env lets p input of
     MkSwept _ _ Z   => MkSwept q [] 0
     MkSwept i log n => MkSwept (mkGroupBy hd i g) log n
     Broke r why     => Broke r why
-  sweepChildren p q@(OrderLimit md input o lim _) = case sweep p input of
+  sweepChildren env lets p q@(OrderLimit md input o lim _) = case sweep env lets p input of
     MkSwept _ _ Z   => MkSwept q [] 0
     MkSwept i log n => MkSwept (mkOrderLimit md i o lim) log n
     Broke r why     => Broke r why
-  sweepChildren p q@(FacetUnion a b rest _) = case sweep p a of
+  sweepChildren env lets p q@(FacetUnion a b rest _) = case sweep env lets p a of
     Broke r why => Broke r why
-    MkSwept a' la na => case sweep p b of
+    MkSwept a' la na => case sweep env lets p b of
       Broke r why => Broke r why
-      MkSwept b' lb nb => case sweepArms p rest of
+      MkSwept b' lb nb => case sweepArms env lets p rest of
         ArmBroke r why => Broke r why
         MkSweptArms rest' lr nr =>
           if na + nb + nr == 0 then MkSwept q [] 0
           else MkSwept (mkFacetUnion a' b' rest') (lr ++ lb ++ la) (na + nb + nr)
-  sweepChildren p q@(Fix base arm _) = case sweep p base of
+  sweepChildren env lets p q@(Fix base arm _) = case sweep env lets p base of
     Broke r why => Broke r why
-    MkSwept b lb nb => case sweep p arm of
+    MkSwept b lb nb => case sweep env (NoBound :: lets) p arm of
       Broke r why => Broke r why
       MkSwept s ls ns =>
         if nb + ns == 0 then MkSwept q [] 0 else MkSwept (mkFix b s) (ls ++ lb) (nb + ns)
-  sweepChildren p q@(Let bound body _) = case sweep p bound of
+  sweepChildren env lets p q@(Let bound body _) = case sweep env lets p bound of
     Broke r why => Broke r why
-    MkSwept b lb nb => case sweep p body of
+    MkSwept b lb nb => case sweep env (underLet env p lets bound) p body of
       Broke r why => Broke r why
       MkSwept y ly ny =>
         if nb + ny == 0 then MkSwept q [] 0 else MkSwept (mkLet b y) (ly ++ lb) (nb + ny)
-  sweepChildren p q@(DJoin k left right out _) = case sweep p left of
+  sweepChildren env lets p q@(DJoin k left right out _) = case sweep env lets p left of
     Broke r why => Broke r why
-    MkSwept l ll nl => case sweep p right of
+    MkSwept l ll nl => case sweep env lets p right of
       Broke r why => Broke r why
       MkSwept r lr nr =>
         if nl + nr == 0 then MkSwept q [] 0 else MkSwept (mkDJoin k l r out) (lr ++ ll) (nl + nr)
 
-  sweepArms : PassId -> List (Rel renv cenv h) -> SweptArms renv cenv h
-  sweepArms _ [] = MkSweptArms [] [] 0
-  sweepArms p (a :: as) = case sweep p a of
+  sweepArms : OptEnv -> List Binding -> PassId -> List (Rel renv cenv h) -> SweptArms renv cenv h
+  sweepArms _ _ _ [] = MkSweptArms [] [] 0
+  sweepArms env lets p (a :: as) = case sweep env lets p a of
     Broke r why => ArmBroke r why
-    MkSwept a' la na => case sweepArms p as of
+    MkSwept a' la na => case sweepArms env lets p as of
       ArmBroke r why => ArmBroke r why
       MkSweptArms as' las nas => MkSweptArms (a' :: as') (las ++ la) (na + nas)
 
 ||| A pass to its fixed point: sweeps while a sweep changes something, each change checked to lower the measure. A rule
 ||| that met an inconsistency, and a sweep that changed the term without lowering its measure, are internal compiler
 ||| errors.
-runPass : PassId -> (fuel : Nat) -> Rel renv cenv h -> List FiredInstance -> Outcome (Rel renv cenv h, List FiredInstance)
-runPass p Z _ _ =
+runPass : OptEnv -> PassId -> (fuel : Nat) -> Rel renv cenv h -> List FiredInstance -> Outcome (Rel renv cenv h, List FiredInstance)
+runPass _ p Z _ _ =
   Internal (MkIce ("optimizer pass " ++ passName p ++ " ran out of fuel: its measure did not bound its sweeps"))
-runPass p (S k) q log = case sweep p q of
+runPass env p (S k) q log = case sweep env [] p q of
   Broke r why => Internal (MkIce ("optimizer rule " ++ ruleName r ++ " met " ++ why))
   MkSwept _ _ Z => Done (q, log)
   MkSwept q' fired n =>
     let before = measureOf p q
         after = measureOf p q' in
-    if after < before then runPass p k q' (fired ++ log)
+    if after < before then runPass env p k q' (fired ++ log)
     else Internal (MkIce ("optimizer pass " ++ passName p ++ " made " ++ show n ++ " changes without lowering its measure ("
                           ++ show before ++ " to " ++ show after ++ "): a rule broke its stated measure"))
 
 ||| Every pass of the sequence over one relation, the instances fired in firing order (latest first).
 export
-optimizeRel : Rel renv cenv h -> Outcome (Rel renv cenv h, List FiredInstance)
-optimizeRel q0 = go passSequence q0 []
+optimizeRel : OptEnv -> Rel renv cenv h -> Outcome (Rel renv cenv h, List FiredInstance)
+optimizeRel env q0 = go passSequence q0 []
   where
     go : List PassId -> Rel renv cenv h -> List FiredInstance -> Outcome (Rel renv cenv h, List FiredInstance)
     go [] q log = Done (q, log)
-    go (p :: ps) q log = andThen (runPass p (S (measureOf p q)) q log) (\(q', log') => go ps q' log')
+    go (p :: ps) q log = andThen (runPass env p (S (measureOf p q)) q log) (\(q', log') => go ps q' log')
 
 --------------------------------------------------------------------------------------------------------------------
 -- Programs
+
+mutual
+  ||| The functions a term's call atoms read, each once per call.
+  callsIn : Rel renv cenv h -> List String
+  callsIn (Join _ atoms _ _ _ _)       = atomCalls atoms
+  callsIn (GroupBy _ input _ _)        = callsIn input
+  callsIn (OrderLimit _ input _ _ _)   = callsIn input
+  callsIn (FacetUnion a b rest _)      = callsIn a ++ callsIn b ++ armCalls rest
+  callsIn (Fix base arm _)             = callsIn base ++ callsIn arm
+  callsIn (Let bound body _)           = callsIn bound ++ callsIn body
+  callsIn (DJoin _ left right _ _)     = callsIn left ++ callsIn right
+
+  armCalls : List (Rel renv cenv h) -> List String
+  armCalls []        = []
+  armCalls (a :: as) = callsIn a ++ armCalls as
+
+  atomCalls : Atoms renv cenv out -> List String
+  atomCalls AtomsNil                            = []
+  atomCalls (AtomsSnoc rest (AtomCall fn _ _))  = fn :: atomCalls rest
+  atomCalls (AtomsSnoc rest _)                  = atomCalls rest
+
+||| The passes' environment of an installation's declared call bounds, once every call a program reads has one: the
+||| checker refuses a call to a function that declares no row bound, so a call without one here is the engine's own
+||| error. The bound handed to Analysis.Bounds.outerCap is the function's declared one, whatever its arguments.
+envFor : CallBounds -> LogicalProgram -> Outcome OptEnv
+envFor cb prog =
+  andThen (traverseProgramRels (\r => Done (r, callsIn r)) prog) (\(_, fns) =>
+    case filter (\fn => isMissing (callRowBound cb fn)) fns of
+      []        => Done (MkOptEnv (\fn, _ => atMost (lookupOr 0 (callRowBound cb fn))))
+      (fn :: _) => Internal (MkIce ("the optimizer met a call to " ++ fn ++ ", which declares no row bound")))
 
 ||| An optimized program and the rule instances fired in it, which oracle builds validate (`Oracle.Validate`).
 public export
@@ -244,9 +291,11 @@ record Optimized where
 
 ||| Every relation of a program optimized where it stands (`Logical.Build.traverseProgramRels`), its instances in firing
 ||| order.
-||| The rules read everything they decide from the term and the analyses of the term (`Analysis.Closure`,
-||| `Analysis.Bounds`), so the program is the whole input. An internal compiler error of a pass is the program's.
+||| The rules read everything they decide from the term, the analyses of the term (`Analysis.Closure`,
+||| `Analysis.Bounds`) and the installation's declared call bounds (`Check.Schema.declaredCallBounds`). An internal
+||| compiler error of a pass is the program's.
 export
-optimizeProgram : LogicalProgram -> Outcome Optimized
-optimizeProgram prog =
-  mapOutcome (\(prog', log) => MkOptimized prog' (reverse log)) (traverseProgramRels optimizeRel prog)
+optimizeProgram : CallBounds -> LogicalProgram -> Outcome Optimized
+optimizeProgram cb prog =
+  andThen (envFor cb prog) (\env =>
+    mapOutcome (\(prog', log) => MkOptimized prog' (reverse log)) (traverseProgramRels (optimizeRel env) prog))
