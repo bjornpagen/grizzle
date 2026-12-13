@@ -3,17 +3,23 @@
  * login served through a door the catalogue its served file and its declaration give, which reads back as itself; its
  * tools are the login's programs, in the login's order, then read_resource exactly where it serves resources, each
  * with its declaration's prose, its effect's annotations, and schemas that are documents of their own; each program's
- * tool is paired with the wire its served file serves it by, and its admission with the served admission read's.
+ * tool is paired with the wire its served file serves it by, and its admission with the served admission read's. A
+ * tool with a view states it in its `_meta.ui` as MCP Apps does (`resourceUri`, the app's `ui://` URI, and
+ * `visibility`), and one without states no `_meta`; a text resource is listed at `grizzle://<login>/<name>`, and an
+ * app at `ui://<login>/<name>`, of media type `text/html;profile=mcp-app`, its text its HTML, its CSP's sources as
+ * declared, and its `_meta.ui`, once its setting is bound, the spec's `UIResourceMeta` JSON (catalogue.fixtures.ts
+ * appSpecMeta), its empty CSP lists left out.
  *
  * Property: exhaustively, over valid declarations of mcp.fixtures.ts's agent login (each write's effect, the resources none to
- * three, the title), the catalogue of the door over the login's served file, compiled once as generate compiles it,
+ * three, texts or an app, the read's view, none or the app at each visibility, the title), the catalogue of the door over the login's served file, compiled once as generate compiles it,
  * holds all of the above; each tool's input and output schemas are admitted by an outside JSON Schema 2020-12
  * validator, which resolves every reference within the schema's own `$defs`, and admit a read's call of no parameters
  * and its answer of no rows; and the catalogue generate wrote reads back (readMcpCatalogue) as the writer's, and is
  * refused with any other format.
  * Oracle: specification, the door's declaration and the served file's members, as the writer reads neither twice.
  *
- * Features: a door serving resources, one serving none, a final insert-only write, an additive one.
+ * Features: a door serving resources, one serving none, a final insert-only write, an additive one, a tool with a
+ * view, an app resource.
  */
 
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
@@ -21,20 +27,24 @@ import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import type { Json } from "#compiler/core/canonical.ts"
 import { admissionProgram, readResourceTool } from "#compiler/core/door.ts"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
-import { readMcpCatalogue } from "#compiler/live/catalogue.ts"
+import { appUiMeta, readMcpCatalogue } from "#compiler/live/catalogue.ts"
 import type { WireDigest } from "#compiler/live/member.ts"
 import { mcpCatalogue } from "#compiler/served/catalogue.ts"
 import { schemaAdmits } from "#test/support/openapi/validator.ts"
 import {
+	appName,
+	appSources,
+	appSpecMeta,
 	definedNames,
 	doorOf,
 	drawnDoorGen,
 	generatedDoor,
 	generatedLedger,
+	mediaBinding,
 	type RepeatWay,
 	referencesOf,
 	repeatOfWay,
@@ -48,6 +58,9 @@ type CatalogueFeature =
 	| "no resources"
 	| "a final insert-only write"
 	| "an additive write"
+	| "a tool with a view"
+	| "a viewless tool"
+	| "an app resource"
 
 /** The text of chunks joined, as a file's bytes read back. */
 const joined = (chunks: ReadonlyArray<string>): string => Arr.join(chunks, "")
@@ -56,13 +69,16 @@ const joined = (chunks: ReadonlyArray<string>): string => Arr.join(chunks, "")
 export const aDoorsCatalogueStatesExactlyItsDoorAndItsServedFile = property.exhaust(
 	finite(drawnDoorGen),
 	{
-		box: "every valid door over the agent login: its title, its insert-only write's effect, and its resources, none to three",
+		box: "every valid door over the agent login: its title, its insert-only write's effect, its resources, none to three, texts or an app, and its read's view",
 		needs: { generatedDoor },
 		situations: [
 			"resources",
 			"no resources",
 			"a final insert-only write",
-			"an additive write"
+			"an additive write",
+			"a tool with a view",
+			"a viewless tool",
+			"an app resource"
 		] satisfies ReadonlyArray<Reached<CatalogueFeature>>,
 		check:
 			({ generatedDoor: generated }, c: Case<CatalogueFeature>) =>
@@ -131,6 +147,62 @@ export const aDoorsCatalogueStatesExactlyItsDoorAndItsServedFile = property.exha
 							? []
 							: Arr.map(catalogue.resources.items, (r) => r.name)
 					assert.deepEqual(resourceNames, drawn.resources, "the resources, as declared")
+					const login = file.login
+					if (catalogue.resources.kind === "listed") {
+						for (const r of catalogue.resources.items) {
+							switch (r.kind) {
+								case "text":
+									assert.equal(r.uri, `grizzle://${login}/${r.name}`, `${r.name}: a text's URI`)
+									break
+								case "app":
+									assert.equal(r.uri, `ui://${login}/${r.name}`, `${r.name}: an app's ui:// URI`)
+									assert.equal(r.mimeType, "text/html;profile=mcp-app", "an app's media type")
+									assert.ok(Str.startsWith("<!DOCTYPE html>")(r.text), "an app's text, its HTML")
+									assert.deepEqual(
+										trustedJson<unknown>(jsonText(trusted<Json>(r.csp))),
+										trustedJson<unknown>(jsonText(trusted<Json>(appSources))),
+										"an app's CSP sources, as declared"
+									)
+									assert.deepEqual(
+										trustedJson<unknown>(
+											jsonText(
+												trusted<Json>(
+													appUiMeta(r, (setting) =>
+														setting === mediaBinding.setting ? mediaBinding.origin : setting
+													)
+												)
+											)
+										),
+										appSpecMeta,
+										"an app's _meta.ui, its setting bound, the spec's UIResourceMeta JSON"
+									)
+									c.note("an app resource")
+							}
+						}
+					}
+					for (const tool of catalogue.tools) {
+						const view = tool.name === "accounts" ? drawn.view : { kind: "none" as const }
+						assert.deepEqual(
+							"_meta" in tool ? trustedJson<unknown>(jsonText(trusted<Json>(tool._meta))) : "none",
+							view.kind === "app"
+								? {
+										ui: {
+											resourceUri: `ui://${login}/${appName}`,
+											visibility: [...view.visibility]
+										}
+									}
+								: view.kind === "viewless"
+									? { ui: { visibility: [...view.visibility] } }
+									: "none",
+							`${tool.name}'s _meta.ui, the spec's McpUiToolMeta, where it has a view`
+						)
+						if (view.kind === "app") {
+							c.note("a tool with a view")
+						}
+						if (view.kind === "viewless") {
+							c.note("a viewless tool")
+						}
+					}
 					for (const tool of catalogue.tools) {
 						for (const [which, schema] of [
 							["input", tool.inputSchema],
@@ -198,6 +270,42 @@ export const aDoorsCatalogueStatesExactlyItsDoorAndItsServedFile = property.exha
 				original: "\t\t: { ...schema, $defs: shared.definitions }",
 				replacement: "\t\t: schema",
 				why: "A tool's schema references definitions it does not hold."
+			},
+			{
+				file: "packages/engine/src/served/catalogue.ts",
+				original: '"app" ? "ui" : "grizzle"',
+				replacement: '"app" ? "grizzle" : "grizzle"',
+				why: "An app is served at a URI of another scheme than ui://, which no host renders as a view."
+			},
+			{
+				file: "packages/engine/src/live/catalogue.ts",
+				original: "\t\t\treturn isNonEmpty(origins) ? [[field, origins] as const] : []",
+				replacement: "\t\t\treturn [[field, origins] as const]",
+				why: "An app's empty CSP list is stated, so a host builds `frame-src` of nothing where the spec's default stood."
+			},
+			{
+				file: "packages/engine/src/live/catalogue.ts",
+				original: '\t\t\t\tsource.kind === "origin" ? source.origin : bound(source.name)',
+				replacement: '\t\t\t\tsource.kind === "origin" ? source.origin : source.name',
+				why: "A setting's name is stated as an origin of an app's CSP, where the origin it is bound to belongs."
+			},
+			{
+				file: "packages/engine/src/served/catalogue.ts",
+				original: "\t\t\treturn { ...tool, _meta: { ui: { visibility: ui.visibility } } }",
+				replacement: "\t\t\treturn tool",
+				why: "A view's helper is listed to the model, which calls what only the door's views may."
+			},
+			{
+				file: "packages/engine/src/served/catalogue.ts",
+				original: "\t\t\t\tpermissions: r.permissions,",
+				replacement: "\t\t\t\tpermissions: [],",
+				why: "An app's permissions are dropped, so its host never grants the clipboard it asked for."
+			},
+			{
+				file: "packages/engine/src/served/catalogue.ts",
+				original: "\t\t\t\t\t\tvisibility: ui.visibility",
+				replacement: '\t\t\t\t\t\tvisibility: ["model", "app"]',
+				why: "A view-only tool is listed to the model, which calls what only its view may."
 			},
 			{
 				file: "packages/engine/src/served/catalogue.ts",

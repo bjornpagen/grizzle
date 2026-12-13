@@ -9,7 +9,8 @@
  * scope, an aud list holding no text, a scope of no text), the role's own claim (a plain 403: a valid token lacking it), a session id, which the door ignores, a revision it does not speak, which it refuses only past its admission (answers.test.ts), and a request it admits): the door
  * answers the status, and the bearer challenge, its rule gives; a request it admits reaches the admission read, which a
  * layer that connects nowhere fails as unavailable (503). And a catalogue of another format, or of another snapshot,
- * refuses the handler when it is built.
+ * refuses the handler when it is built, as do settings that leave the setting its app's CSP names unbound, bind it to
+ * no origin its list takes (a path, or a wss:// origin among its resources), or bind a setting no app names.
  * Oracle: specification, the door's rules as mcpHandler states them (RFC 6750 §3, RFC 9728 §2, §5.1).
  *
  * Features: each way.
@@ -20,18 +21,44 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, Exit, Layer, String as Str } from "effect"
+import { Array as Arr, Effect, Exit, Layer, String as Str } from "effect"
 import { DbLayer } from "#adapter/public/layer.ts"
-import { mcpHandler } from "#mcp/index.ts"
+import { type McpConfigFault, mcpHandler } from "#mcp/index.ts"
 import { testSla } from "#test/support/deadline.ts"
 import {
 	compiledDoor,
 	doorConfig,
+	mediaSetting,
 	metadataPath,
 	resource,
 	type Spoiled,
 	tokens
 } from "#test/unit/mcp/door.fixtures.ts"
+
+/** The ways a handler is refused when it is built: its catalogue, or its settings. */
+const refusing = [
+	"foreign catalogue",
+	"another snapshot",
+	"unbound setting",
+	"setting of a path",
+	"setting of wss",
+	"unnamed setting"
+] as const
+
+type Refusing = (typeof refusing)[number]
+
+/** The fault each refusing way refuses the handler for (McpConfigFault). */
+const faultOf: { readonly [W in Refusing]: McpConfigFault["kind"] } = {
+	"foreign catalogue": "catalogue",
+	"another snapshot": "paired",
+	"unbound setting": "unbound",
+	"setting of a path": "origin",
+	"setting of wss": "origin",
+	"unnamed setting": "unnamed"
+}
+
+/** Whether a way's handler is refused when it is built. */
+const isRefusing = (way: Way): way is Refusing => Arr.contains<string>(refusing, way)
 
 const ways = [
 	"metadata",
@@ -55,8 +82,7 @@ const ways = [
 	"session",
 	"revision",
 	"admitted",
-	"foreign catalogue",
-	"another snapshot"
+	...refusing
 ] as const
 
 type Way = (typeof ways)[number]
@@ -68,7 +94,7 @@ interface Expected {
 }
 
 const expected: {
-	readonly [W in Exclude<Way, "foreign catalogue" | "another snapshot">]: Expected
+	readonly [W in Exclude<Way, Refusing>]: Expected
 } = {
 	metadata: { status: 200, challenge: "none" },
 	query: { status: 404, challenge: "none" },
@@ -117,7 +143,11 @@ const spoiled: { readonly [W in Way]: Spoiled } = {
 	revision: "none",
 	admitted: "none",
 	"foreign catalogue": "none",
-	"another snapshot": "none"
+	"another snapshot": "none",
+	"unbound setting": "none",
+	"setting of a path": "none",
+	"setting of wss": "none",
+	"unnamed setting": "none"
 }
 
 const metadataUrl = `https://desk.example${metadataPath}`
@@ -173,6 +203,10 @@ const requestOf = (way: Way): Request => {
 		case "admitted":
 		case "foreign catalogue":
 		case "another snapshot":
+		case "unbound setting":
+		case "setting of a path":
+		case "setting of wss":
+		case "unnamed setting":
 			break
 	}
 	return new Request(resource, { method: "POST", headers, body })
@@ -191,12 +225,50 @@ const catalogueOf = (way: Way): unknown => {
 			: catalogue
 }
 
+/** The settings a way builds the handler with: the media origin bound, or bound wrongly, left out or beside another. */
+const settingsOf = (way: Way): { readonly [setting: string]: string } => {
+	switch (way) {
+		case "unbound setting":
+			return {}
+		case "setting of a path":
+			return { [mediaSetting]: "https://media.desk.example/signed" }
+		case "setting of wss":
+			return { [mediaSetting]: "wss://media.desk.example" }
+		case "unnamed setting":
+			return { [mediaSetting]: "https://media.desk.example", cdnOrigin: "https://cdn.desk.example" }
+		case "metadata":
+		case "query":
+		case "elsewhere":
+		case "another method":
+		case "origin":
+		case "no bearer":
+		case "unreadable bearer":
+		case "another scheme":
+		case "refused token":
+		case "verifier down":
+		case "iss":
+		case "aud":
+		case "exp":
+		case "nbf":
+		case "scope":
+		case "aud of no text":
+		case "scope of no text":
+		case "person":
+		case "session":
+		case "revision":
+		case "admitted":
+		case "foreign catalogue":
+		case "another snapshot":
+			return { [mediaSetting]: "https://media.desk.example" }
+	}
+}
+
 /** The door answers each request as its rules give, and refuses a catalogue that is not its served file's. */
 export const anMcpDoorJudgesEachRequestBeforeItsBodyAndRefusesACatalogueNotItsServedFiles =
 	property.exhaust(
 		finite((source) => source.draw(element(ways))),
 		{
-			box: "each way a request reaches the door, and each catalogue that is not the served file's",
+			box: "each way a request reaches the door, each catalogue that is not the served file's, and each setting bound wrongly",
 			needs: {},
 			situations: [...ways] satisfies ReadonlyArray<Reached<Way>>,
 			check: (_, c: Case<Way>) => (way) =>
@@ -208,16 +280,17 @@ export const anMcpDoorJudgesEachRequestBeforeItsBodyAndRefusesACatalogueNotItsSe
 							mcpHandler({
 								login: compiledDoor().login,
 								catalogue: catalogueOf(way),
-								sla: testSla
+								sla: testSla,
+								settings: settingsOf(way)
 							}).pipe(Effect.provideContext(services))
 						)
-						if (way === "foreign catalogue" || way === "another snapshot") {
+						if (isRefusing(way)) {
 							const error = Exit.findErrorOption(built)
 							assert.ok(error._tag === "Some", "the handler is refused")
 							assert.equal(
 								error.value.fault.kind,
-								way === "foreign catalogue" ? "catalogue" : "paired",
-								"refused for the catalogue it was given"
+								faultOf[way],
+								"refused for the config it was given"
 							)
 							return
 						}
@@ -275,6 +348,18 @@ export const anMcpDoorJudgesEachRequestBeforeItsBodyAndRefusesACatalogueNotItsSe
 					original: '\t\tif (request.headers.has("origin")) {',
 					replacement: "\t\tif (false) {",
 					why: "The door admits a request from a browser's page."
+				},
+				{
+					file: "packages/grizzle/src/mcp/handler.ts",
+					original: "\t\tif (!isCspOrigin(value, field)) {",
+					replacement: "\t\tif (false) {",
+					why: "A setting bound to no origin is served in an app's CSP, which its host reads as some other source or none."
+				},
+				{
+					file: "packages/grizzle/src/mcp/handler.ts",
+					original: "\tif (Option.isSome(unnamed)) {",
+					replacement: "\tif (false) {",
+					why: "A setting bound under a name no app takes, a misspelt one, is dropped silently and its app keeps the default."
 				},
 				{
 					file: "packages/grizzle/src/mcp/handler.ts",

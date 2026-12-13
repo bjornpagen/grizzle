@@ -79,7 +79,8 @@ const findingsOf: { readonly [W in Way]: ReadonlyArray<keyof typeof refusalText>
 const door: DrawnDoor = {
 	title: "Work agent",
 	effects: { addNote: "additive" },
-	resources: ["SKILL.md"]
+	resources: ["SKILL.md", "test-view"],
+	view: { kind: "app", resource: "test-view", visibility: ["model", "app"] }
 }
 
 /** The findings `grizzle check` reports of the workspace `ws` over `config`, by kind. */

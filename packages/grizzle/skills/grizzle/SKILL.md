@@ -607,13 +607,29 @@ back as PostgreSQL's scanner reads it: whitespace, comments and the case of unqu
   `grizzle-wire` header naming the wire's digest. `check` holds it to the one its served file gives, byte for byte: the
   login's OpenAPI document differs from the one its served file gives (an ungenerated change); run grizzle generate,
   which writes the OpenAPI document again.
-- `mcp/<login>.json`: the MCP catalogue of a login the configuration lists through an MCP door, read off its served
-  file and its door's declaration: its tools (one per program of its one role, then `read_resource` where it serves
-  resources), each with its prose, its input and output schemas and its annotations, each paired with its program's
-  wire digest; its admission read's wire digest, its protected resource and its resources. A login listed plainly has
-  none. `check` holds it to the one generate writes, byte for byte: the login's MCP catalogue differs from the one its
-  served file and its door's declaration give (an ungenerated change); run grizzle generate, which writes the MCP
-  catalogue again.
+- `mcp/<login>.json`: the MCP catalogue of a login the configuration lists through an MCP door, read off its served file
+  and its door's declaration: its tools (one per program of its one role, then `read_resource` where it serves
+  resources), each with its prose, its input and output schemas and its annotations, each paired with its program's wire
+  digest; its admission read's wire digest, its protected resource and its resources. A login listed plainly has none. A
+  resource is a text (`{ kind: "text", name, title, description, mimeType, text }`, at `grizzle://<login>/<name>`) or an
+  MCP Apps view (`{ kind: "app", name, title, description, html, csp: { connectDomains, resourceDomains, frameDomains,
+  baseUriDomains }, permissions, prefersBorder }`, at `ui://<login>/<name>`, served as `text/html;profile=mcp-app` with
+  its `_meta.ui` in its listing and its read; each permission `camera`, `microphone`, `geolocation` or
+  `clipboardWrite`). Each CSP list holds sources, an empty one the host's restrictive default: `{ kind: "origin", origin
+  }`, `https://host[:port]` (its first label `*` for its subdomains, a DNS host, no address, no path, no port 443; a
+  connection's also `wss://`), or `{ kind: "setting", name }`, an origin fixed per deployment that `mcpHandler`'s
+  required `settings` binds by name when the handler is built (`{}` where no app names one); a setting left unbound,
+  bound to no origin its list takes, or bound where no app names it refuses the handler (McpConfigRefused `unbound`,
+  `origin`, `unnamed`). A door states what its views may call, `apps: "reads"` or `"readsAndWrites"`: under `"reads"` a
+  write (its program's compile tells it) whose tool a view may call (its visibility, or none's, holds `"app"`) is
+  refused at compile (`appWrite`). Every tool states its `ui`: `{ kind: "none" }`; `{ kind: "app", resource, visibility
+  }`, naming one of the door's app resources (any other name is refused at compile), its `visibility` `["model",
+  "app"]`, `["model"]` or `["app"]`; or `{ kind: "viewless", visibility }`, `["model"]` or `["app"]`, a tool of no view
+  called by the model alone or by the door's views alone. `tools/list` states it as the tool's `_meta.ui` (`{
+  resourceUri, visibility }`, or `{ visibility }`), and the host renders a view in a sandboxed frame that calls the
+  door's tools back. `check` holds it to the one generate writes, byte for byte: the login's MCP catalogue differs from
+  the one its served file and its door's declaration give (an ungenerated change); run grizzle generate, which writes
+  the MCP catalogue again.
 - `meta.json`: it records the folder's place in the chain, the renames and drops it was drafted under, every
   drafted statement of every file in its place (by its text, or by the SHA-256 digest of its tokens), its confirmed
   groups and data losses among them, which `check` reads every reviewed file against, the law of each constraint the

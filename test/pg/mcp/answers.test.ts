@@ -10,12 +10,15 @@
  * freshness, a method of the legacy era alone (initialize, ping) or none 404 in the modern one, and server/discover
  * naming the revisions the door speaks; a legacy `initialize` answers the revision asked
  * where the door speaks it, else its newest legacy one, the server's name, title, instructions and version (the catalogue's
- * digest); `ping` an empty result; `tools/list` the catalogue's tools as generate wrote them; `tools/call` of a read its
+ * digest); `ping` an empty result; `tools/list` the catalogue's tools as generate wrote them, the read `notes` stating
+ * its view as MCP Apps reads it (`_meta.ui.resourceUri`, the app's `ui://` URI, and `visibility`); `tools/call` of a read its
  * rows over the stored notes in key order, its argument the program's parameter, as structured content and as its JSON
  * text; of a write its outcome, accepted, unchanged, or a refusal of a note whose id holds another body as an error
  * result the agent reads, without the server's message; an input fault an error result of kind input; an unknown tool,
  * an unknown method and an unknown resource their JSON-RPC errors; `resources/list`, `resources/read` and the
- * `read_resource` tool the declared resource; a notification 202 with no body.
+ * `read_resource` tool the declared resources, the app listed and read as `text/html;profile=mcp-app` with its HTML and
+ * its `_meta.ui`, its media setting bound by the config, the spec's `UIResourceMeta` JSON (answers.fixtures.ts
+ * deskViewMeta); a notification 202 with no body.
  * Oracle: specification, the door's answers as mcpHandler states them, over a model of the stored notes and the write's
  * add-wins outcome.
  *
@@ -26,7 +29,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
 import type { Json } from "#compiler/core/canonical.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
@@ -38,7 +41,10 @@ import {
 	caseGen,
 	type DoorCase,
 	deskAt,
+	deskSettings,
 	deskTemplate,
+	deskView,
+	deskViewMeta,
 	type Feature,
 	featuresOf,
 	isNotification,
@@ -65,8 +71,14 @@ interface Called {
 	readonly name: string | undefined
 }
 
+/** The URIs the door lists its two resources by, as its catalogue states them. */
+interface Uris {
+	readonly skill: string
+	readonly view: string
+}
+
 /** The method, params and target a message calls with. */
-const calledOf = (message: Message, resourceUri: string): Called => {
+const calledOf = (message: Message, uris: Uris): Called => {
 	const call = (name: string, args: Json): Called => ({
 		method: "tools/call",
 		params: { name, arguments: args },
@@ -100,7 +112,12 @@ const calledOf = (message: Message, resourceUri: string): Called => {
 		case "unknown tool":
 			return call("noTool", {})
 		case "resources/read": {
-			const uri = message.known ? resourceUri : `${resourceUri}.unknown`
+			const uri =
+				message.target === "skill"
+					? uris.skill
+					: message.target === "view"
+						? uris.view
+						: `${uris.skill}.unknown`
 			return { method: "resources/read", params: { uri }, name: uri }
 		}
 		case "read_resource":
@@ -117,8 +134,8 @@ const sentinel = (value: string): string =>
 	`=?base64?${new TextEncoder().encode(value).toBase64()}?=`
 
 /** The POST of a case's message, its headers what the case states, its body a request of id 1 or a notification. */
-const requestOf = (c: DoorCase, resourceUri: string): Request => {
-	const called = calledOf(c.message, resourceUri)
+const requestOf = (c: DoorCase, uris: Uris): Request => {
+	const called = calledOf(c.message, uris)
 	const headers = new Headers({
 		authorization: `Bearer ${tokenFor(c.person)}`,
 		"content-type": "application/json"
@@ -188,6 +205,7 @@ const situations = [
 	"an unknown tool",
 	"resources/list",
 	"resources/read",
+	"resources/read of an app",
 	"resources/read of an unknown resource",
 	"read_resource",
 	"a notification",
@@ -235,16 +253,21 @@ export const anMcpDoorAnswersEachMessagePastItsAdmissionAsItsRulesState = proper
 								if (listed.kind === "none") {
 									return assert.fail("the door lists its resource")
 								}
-								const [listedSkill] = listed.items
+								const [listedSkill, listedView] = listed.items
+								if (listedView === undefined) {
+									return assert.fail("the door lists its app")
+								}
+								const viewUri = `ui://${d.login.name}/${deskView.name}`
 								const version = sha256Hex(wellFormed(jsonText(trusted<Json>(json))))
 								yield* Effect.gen(function* () {
 									const handler = yield* mcpHandler({
 										login: served.login,
 										catalogue: json,
-										sla: testSla
+										sla: testSla,
+										settings: deskSettings
 									})
 									const response = yield* Effect.promise(() =>
-										handler(requestOf(c, listedSkill.uri))
+										handler(requestOf(c, { skill: listedSkill.uri, view: listedView.uri }))
 									)
 									if (!Arr.contains(c.members, c.person)) {
 										notes.note("a person not admitted")
@@ -366,10 +389,22 @@ export const anMcpDoorAnswersEachMessagePastItsAdmissionAsItsRulesState = proper
 														capabilities,
 														instructions: "Do only what your person asked."
 													})
-										case "tools/list":
+										case "tools/list": {
+											const tools = at(result, "tools")
+											const notesTool = Arr.isArray(tools)
+												? Option.getOrUndefined(
+														Arr.findFirst(tools, (t: unknown) => at(t, "name") === "notes")
+													)
+												: undefined
+											assert.deepEqual(
+												at(notesTool, "_meta"),
+												{ ui: { resourceUri: viewUri, visibility: ["model", "app"] } },
+												`${era}: the read notes states its view, MCP Apps' _meta.ui\n${printed}`
+											)
 											return answered("cacheable", {
 												tools: trusted<Json>(catalogue.value.tools)
 											})
+										}
 										case "notes":
 											return structured(rows(Number.NEGATIVE_INFINITY))
 										case "notesFrom":
@@ -417,16 +452,38 @@ export const anMcpDoorAnswersEachMessagePastItsAdmissionAsItsRulesState = proper
 														title: skill.title,
 														description: skill.description,
 														mimeType: skill.mimeType
+													},
+													{
+														uri: viewUri,
+														name: deskView.name,
+														title: deskView.title,
+														description: deskView.description,
+														mimeType: "text/html;profile=mcp-app",
+														_meta: deskViewMeta
 													}
 												]
 											})
 										case "resources/read":
-											if (m.known) {
-												return answered("cacheable", {
-													contents: [
-														{ uri: listedSkill.uri, mimeType: skill.mimeType, text: skill.text }
-													]
-												})
+											switch (m.target) {
+												case "skill":
+													return answered("cacheable", {
+														contents: [
+															{ uri: listedSkill.uri, mimeType: skill.mimeType, text: skill.text }
+														]
+													})
+												case "view":
+													return answered("cacheable", {
+														contents: [
+															{
+																uri: viewUri,
+																mimeType: "text/html;profile=mcp-app",
+																text: deskView.html,
+																_meta: deskViewMeta
+															}
+														]
+													})
+												case "unknown":
+													break
 											}
 											assert.deepEqual(
 												[response.status, code],
@@ -457,6 +514,18 @@ export const anMcpDoorAnswersEachMessagePastItsAdmissionAsItsRulesState = proper
 		budget: { floor: 27, steered: 108 },
 		kept: [],
 		kills: [
+			{
+				file: "packages/grizzle/src/mcp/handler.ts",
+				original: "\t\t\treturn { _meta: { ui: served.ui } }",
+				replacement: "\t\t\treturn {}",
+				why: "An app is listed and read without its _meta.ui, so its host applies no CSP it declared and denies its connections."
+			},
+			{
+				file: "packages/grizzle/src/mcp/handler.ts",
+				original: "\ttext: served.resource.text,\n\t...metaOf(served)",
+				replacement: "\ttext: served.resource.text",
+				why: "An app's read, the one a host builds its view's CSP from, states none of its _meta."
+			},
 			{
 				file: "packages/grizzle/src/mcp/handler.ts",
 				original: "\t\treturn Arr.fromIterable(rows).length > 0",

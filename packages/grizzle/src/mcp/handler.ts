@@ -1,3 +1,4 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { base64Bytes } from "@bjornpagen/grizzle-text/base64"
 import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
@@ -32,17 +33,24 @@ import type { DbLayerOf, ServedLogin } from "#adapter/types/layer.ts"
 import type { CallError } from "#compiler/live/index.ts"
 import type { AnyLogin } from "#compiler/plan/common.ts"
 import {
+	type AppCspField,
+	type AppUiMeta,
 	admissionProgram,
+	appUiMeta,
 	argumentsForm,
+	type CatalogueApp,
 	type CatalogueProtected,
 	type CatalogueResource,
+	type CatalogueText,
 	type CompileError,
+	isCspOrigin,
 	type McpCatalogue,
 	parseInput,
 	readCaller,
 	readMcpCatalogue,
 	readResourceTool,
 	type SlotEncoders,
+	settingUses,
 	sha256Hex,
 	slotEncoders,
 	trusted,
@@ -90,20 +98,41 @@ const statedRevision = (request: Request): StatedRevision => {
 		: { kind: "unsupported", requested: stated }
 }
 
-/** mcpHandler's config: the served login its door serves, the catalogue generate wrote beside its served file, and each call's bound. */
+/**
+ * mcpHandler's config: the served login its door serves, the catalogue generate wrote beside its served file, each
+ * call's bound, and the origin each setting its apps' CSP names is bound to, by the setting's name (`{}` where they name
+ * none).
+ */
 export interface McpConfig<L extends AnyLogin> {
 	readonly login: ServedLogin<L, "transaction">
 	readonly catalogue: unknown
 	readonly sla: Sla
+	readonly settings: { readonly [setting: string]: string }
 }
 
 /**
  * Why mcpHandler refused its config, when it was built: a setting no handler can use; a catalogue of another format or
  * of another served file than the login's (`paired`, what parts them); a role that reads no token, or one its server
- * attests a context of, neither of which a door's bearer alone opens; or a role whose layer the context does not hold.
+ * attests a context of, neither of which a door's bearer alone opens; a role whose layer the context does not hold; a
+ * setting an app's CSP list `field` names that the config binds to nothing (`unbound`), or to a value that is no origin
+ * that list takes (`origin`, core/door.ts isCspOrigin); or a setting the config binds that no app names (`unnamed`).
  */
 export type McpConfigFault =
 	| { readonly kind: "setting"; readonly fault: SettingFault }
+	| {
+			readonly kind: "unbound"
+			readonly setting: string
+			readonly app: string
+			readonly field: AppCspField
+	  }
+	| {
+			readonly kind: "origin"
+			readonly setting: string
+			readonly app: string
+			readonly field: AppCspField
+			readonly value: string
+	  }
+	| { readonly kind: "unnamed"; readonly setting: string }
 	| { readonly kind: "catalogue"; readonly error: CompileError }
 	| { readonly kind: "paired"; readonly what: string }
 	| { readonly kind: "tokenless" }
@@ -129,12 +158,18 @@ export class McpConfigRefused extends Data.TaggedError("McpConfigRefused")<{
 				return "the door's role reads a context its server attests, which no door attests"
 			case "outside":
 				return fault.reason.message
+			case "unbound":
+				return `the app ${fault.app}'s CSP list ${fault.field} names the setting ${fault.setting}, which the config's settings bind to no origin; bind it in settings`
+			case "origin":
+				return `the setting ${fault.setting}, which the app ${fault.app}'s CSP list ${fault.field} names, is bound to ${fault.value}, no origin that list takes: https:// (or wss:// for a connection) and a host of lower-case labels, its first * for its subdomains, a port where stated, no path`
+			case "unnamed":
+				return `the config's settings bind ${fault.setting}, which no app's CSP names; bind only the settings the catalogue's apps name`
 		}
 	}
 }
 
 /** The settings of a door's config. */
-const settings: ReadonlyArray<string> = ["login", "catalogue", "sla"]
+const settings: ReadonlyArray<string> = ["login", "catalogue", "sla", "settings"]
 
 /** The settings read off the typed value, left unread on the copy. */
 const typedSettings: ReadonlySet<string> = new Set(["login", "catalogue"])
@@ -153,6 +188,7 @@ interface DoorProgram {
  */
 interface Door {
 	readonly catalogue: McpCatalogue
+	readonly resources: ReadonlyArray<ServedResource>
 	readonly held: HeldRole
 	readonly verify: (token: Token) => ReturnType<typeof verified>
 	readonly admission: DoorProgram
@@ -161,6 +197,11 @@ interface Door {
 	readonly sla: Sla
 	readonly frozen: { readonly [E in Era]: FrozenAnswers }
 }
+
+/** A resource a door serves: a text, the catalogue's; or an app, the catalogue's and its `_meta.ui`, each setting bound. */
+type ServedResource =
+	| { readonly kind: "text"; readonly resource: CatalogueText }
+	| { readonly kind: "app"; readonly resource: CatalogueApp; readonly ui: AppUiMeta }
 
 /** The answers of the methods a door answers from its catalogue alone, in one era (Door `frozen`). */
 interface FrozenAnswers {
@@ -177,6 +218,7 @@ const readConfig = <L extends AnyLogin>(
 	{
 		readonly catalogue: McpCatalogue
 		readonly sla: Sla
+		readonly settings: ReadonlyMap<string, string>
 		readonly login: ReturnType<typeof readServedLogin>
 	},
 	McpConfigRefused
@@ -199,6 +241,21 @@ const readConfig = <L extends AnyLogin>(
 		if (!isSla(sla)) {
 			return Result.fail(setting(faultAt(mcpConfig, "sla", { kind: "sla" })))
 		}
+		const bound = recordOf(read.value.data["settings"])
+		if (Option.isNone(bound)) {
+			return Result.fail(
+				setting(faultAt(mcpConfig, "settings", { kind: "object", settings: ["<setting>"] }))
+			)
+		}
+		const named = new Map<string, string>()
+		for (const [name, value] of Rec.toEntries(bound.value)) {
+			if (typeof value !== "string") {
+				return Result.fail(
+					setting(faultAt([...mcpConfig, "settings"], name, { kind: "nonemptyText" }))
+				)
+			}
+			named.set(name, value)
+		}
 		const catalogue = readMcpCatalogue(config.catalogue)
 		if (!catalogue.ok) {
 			return Result.fail(refused({ kind: "catalogue", error: catalogue.error }))
@@ -206,20 +263,60 @@ const readConfig = <L extends AnyLogin>(
 		return Result.succeed({
 			catalogue: catalogue.value,
 			sla,
+			settings: named,
 			login: readServedLogin(config.login, faultAt(mcpConfig, "login", { kind: "servedLogin" }))
 		})
 	})
 }
 
 /**
+ * The catalogue's resources, each app's `_meta.ui` with each setting its CSP names bound by `bindings`, or the reason
+ * they are not: a setting bound to nothing, or to no origin its list takes, or a setting bound that no app names.
+ */
+const servedResources = (
+	catalogue: McpCatalogue,
+	bindings: ReadonlyMap<string, string>
+): Result.Result<ReadonlyArray<ServedResource>, McpConfigRefused> => {
+	const uses = settingUses(catalogue)
+	for (const { app, field, setting } of uses) {
+		const value = bindings.get(setting)
+		if (value === undefined) {
+			return Result.fail(refused({ kind: "unbound", setting, app, field }))
+		}
+		if (!isCspOrigin(value, field)) {
+			return Result.fail(refused({ kind: "origin", setting, app, field, value }))
+		}
+	}
+	const unnamed = Arr.findFirst(bindings.keys(), (name) =>
+		Arr.every(uses, (use) => use.setting !== name)
+	)
+	if (Option.isSome(unnamed)) {
+		return Result.fail(refused({ kind: "unnamed", setting: unnamed.value }))
+	}
+	const bound = (setting: string): string =>
+		bindings.get(setting) ?? defect(`the setting ${setting}, bound before its app is served`)
+	return Result.succeed(
+		catalogue.resources.kind === "none"
+			? []
+			: Arr.map(catalogue.resources.items, (resource): ServedResource =>
+					resource.kind === "app"
+						? { kind: "app", resource, ui: appUiMeta(resource, bound) }
+						: { kind: "text", resource }
+				)
+	)
+}
+
+/**
  * The door over a held role and its catalogue, or the reason they are no pair: the catalogue's login and snapshot are
  * the served file's, its one role reads a token and attests nothing, and its members are exactly the catalogue's
- * programs and the admission read, each of the wire the catalogue pairs it with.
+ * programs and the admission read, each of the wire the catalogue pairs it with; its apps' settings bound by
+ * `bindings` (servedResources).
  */
 const doorOf = (
 	catalogue: McpCatalogue,
 	held: HeldRole,
-	sla: Sla
+	sla: Sla,
+	bindings: ReadonlyMap<string, string>
 ): Result.Result<Door, McpConfigRefused> => {
 	const paired = (what: string) => Result.fail(refused({ kind: "paired", what }))
 	const role = held.role
@@ -245,6 +342,7 @@ const doorOf = (
 		return paired("the served file serves programs the catalogue lists no tool for")
 	}
 	return Result.gen(function* () {
+		const resources = yield* servedResources(catalogue, bindings)
 		const admission = yield* programOf(admissionProgram, catalogue.admission)
 		const programs = new Map<string, DoorProgram>()
 		for (const [name, digest] of listed) {
@@ -260,12 +358,13 @@ const doorOf = (
 					? noMethod("resources/list")
 					: Result.succeed(
 							finished(era, catalogue, version, "cacheable", {
-								resources: Arr.map(catalogue.resources.items, ({ text: _, ...shown }) => shown)
+								resources: Arr.map(resources, listing)
 							})
 						)
 		})
 		return {
 			catalogue,
+			resources,
 			held,
 			verify: (token) => verified(verify, token),
 			admission,
@@ -515,6 +614,40 @@ const toolResult = (answer: WireJson): ToolAnswered =>
 		structuredContent: answer
 	})
 
+/**
+ * What a resource states beside its URI, name and text: an app's `_meta`, its `ui` (MCP Apps reads its view's CSP,
+ * permissions and border there), which its listing and its read state alike; a text resource states none.
+ */
+const metaOf = (served: ServedResource): Readonly<Record<string, unknown>> => {
+	switch (served.kind) {
+		case "text":
+			return {}
+		case "app":
+			return { _meta: { ui: served.ui } }
+	}
+}
+
+/** A resource as `resources/list` answers it: its URI, name, prose and media type, and its `_meta` (metaOf). */
+const listing = (served: ServedResource): Readonly<Record<string, unknown>> => {
+	const r = served.resource
+	return {
+		uri: r.uri,
+		name: r.name,
+		title: r.title,
+		description: r.description,
+		mimeType: r.mimeType,
+		...metaOf(served)
+	}
+}
+
+/** A resource as `resources/read` answers it, its one content: its URI, media type, text, and `_meta` (metaOf). */
+const content = (served: ServedResource): Readonly<Record<string, unknown>> => ({
+	uri: served.resource.uri,
+	mimeType: served.resource.mimeType,
+	text: served.resource.text,
+	...metaOf(served)
+})
+
 /** A resource of the catalogue by its name. */
 const resourceNamed = (catalogue: McpCatalogue, name: unknown): Option.Option<CatalogueResource> =>
 	catalogue.resources.kind === "none"
@@ -554,10 +687,7 @@ const answerOf = (
 				return Effect.succeed(door.frozen[era].resourcesList)
 			case "resources/read": {
 				const uri = params["uri"]
-				const found =
-					catalogue.resources.kind === "none"
-						? Option.none()
-						: Arr.findFirst(catalogue.resources.items, (r) => r.uri === uri)
+				const found = Arr.findFirst(door.resources, (served) => served.resource.uri === uri)
 				return Effect.succeed(
 					found.pipe(
 						Option.match({
@@ -567,7 +697,7 @@ const answerOf = (
 								}),
 							onSome: (r) =>
 								done("cacheable", {
-									contents: [{ uri: r.uri, mimeType: r.mimeType, text: r.text }]
+									contents: [content(r)]
 								})
 						})
 					)
@@ -898,8 +1028,8 @@ const metadataResponse = (resource: CatalogueProtected): Response =>
  * is its body read, a JSON-RPC message, answered in the era its MCP-Protocol-Version header states (basic/versioning.md;
  * a revision it does not speak 400, -32022, naming those it does). A modern request (2026-07-28) is answered
  * statelessly once its headers state what its body does (its `_meta`'s revision, Mcp-Method, Mcp-Name; else 400,
- * -32020): `server/discover`, `tools/list` (the catalogue's tools as generate wrote them), `tools/call`, `resources/list`
- * and `resources/read`, each result complete and naming the server, a cacheable one private and of no freshness, a
+ * -32020): `server/discover`, `tools/list` (the catalogue's tools as generate wrote them, a tool's view in its
+ * `_meta.ui`), `tools/call`, `resources/list` and `resources/read` (an app's `_meta.ui` in its listing and its content), each result complete and naming the server, a cacheable one private and of no freshness, a
  * method it does not answer 404. A legacy request (2025-11-25, 2025-06-18, or no header, as `initialize` sends) is
  * answered as before them: `initialize` (the client's revision where the door speaks it, else its newest legacy one),
  * `ping`, and the same methods. `tools/call` is read_resource, or a program's call by its member's `once` under the
@@ -938,7 +1068,7 @@ export const mcpHandler = <L extends AnyLogin>(
 				clock: login.clock
 			})
 		).pipe(Effect.mapError((reason) => refused({ kind: "outside", reason })))
-		const door = yield* Effect.fromResult(doorOf(catalogue, held, read.sla))
+		const door = yield* Effect.fromResult(doorOf(catalogue, held, read.sla, read.settings))
 		const resource = catalogue.resource
 		return (request: Request): Promise<Response> => {
 			const url = new URL(request.url)

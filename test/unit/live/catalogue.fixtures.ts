@@ -1,7 +1,8 @@
 /**
  * What catalogue.test.ts reads: the served file of mcp.fixtures.ts's agent login served through a door, as `grizzle
  * generate` compiles it, with its catalogue's text; and a door's declaration over that login drawn valid, each part
- * one of the ways a door may state it (each write's effect, its resources none or listed, its prose), read by mcp.
+ * one of the ways a door may state it (each write's effect, its resources none or listed, texts or an app, its read's
+ * view, its prose), read by mcp.
  */
 
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
@@ -11,6 +12,7 @@ import { Array as Arr, Effect, Record as Rec } from "effect"
 import type { LoginFile } from "#adapter/served/compile.ts"
 import { workloadRepeats } from "#adapter/served/project.ts"
 import type { Json } from "#compiler/core/canonical.ts"
+import type { McpVisibility } from "#compiler/core/door.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { WireSchema } from "#compiler/live/wire.ts"
 import type { Repeat } from "#compiler/plan/change.ts"
@@ -33,6 +35,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { answered, clocked, mcp, workload } from "#compiler/public/workload.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
+import type { McpToolUi } from "#compiler/types/db/mcp.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import * as W from "#test/support/fixtures/api/work.ts"
 import { compiledLogin } from "#test/support/served-login.ts"
@@ -42,21 +45,99 @@ import { agentLogin, validTools } from "#test/unit/workload/mcp.fixtures.ts"
 /** A write's effect as drawn: the insert-only write's either, the write that puts and deletes final alone. */
 type Effects = { readonly addNote: "additive" | "final" }
 
-/** A door's declaration drawn valid: its title, its writes' effects and its resources' names, none or some. */
+/**
+ * A door's declaration drawn valid: its title, its writes' effects, its resources' names, none or some, the app
+ * resource `appName` among them an app and every other a text, and the view of its read `accounts`: none, viewless,
+ * or the app where the door serves it.
+ */
 export interface DrawnDoor {
 	readonly title: string
 	readonly effects: Effects
 	readonly resources: ReadonlyArray<string>
+	readonly view: McpToolUi
 }
 
-/** The names a drawn resource takes. */
-const resourceNames = ["SKILL.md", "notes", "test-administration.md"] as const
+/** The name of the one app resource a drawn door may serve. */
+export const appName = "test-view"
 
-export const drawnDoorGen: Gen<DrawnDoor> = (source) => ({
-	title: source.draw(element(["Work agent", "The metis blueprint builder"] as const)),
-	effects: { addNote: source.draw(element(["additive", "final"] as const)) },
-	resources: source.draw(uniqueArray(element(resourceNames), constant, { min: 0, max: 3 }))
-})
+/** The names a drawn resource takes. */
+const resourceNames = ["SKILL.md", "notes", appName] as const
+
+/** The visibilities a tool's view takes (MCP Apps `visibility`). */
+const visibilities: ReadonlyArray<McpVisibility> = [["model", "app"], ["model"], ["app"]]
+
+export const drawnDoorGen: Gen<DrawnDoor> = (source) => {
+	const resources = source.draw(uniqueArray(element(resourceNames), constant, { min: 0, max: 3 }))
+	return {
+		title: source.draw(element(["Work agent", "The metis blueprint builder"] as const)),
+		effects: { addNote: source.draw(element(["additive", "final"] as const)) },
+		resources,
+		view: source.draw(
+			element<McpToolUi>([
+				{ kind: "none" },
+				{ kind: "viewless", visibility: ["model"] },
+				{ kind: "viewless", visibility: ["app"] },
+				...(Arr.contains(resources, appName)
+					? Arr.map(visibilities, (visibility) => ({
+							kind: "app" as const,
+							resource: appName,
+							visibility
+						}))
+					: [])
+			])
+		)
+	}
+}
+
+/** The setting the app's media origin is bound by, and the origin a handler binds it to. */
+export const mediaBinding = {
+	setting: "mediaOrigin",
+	origin: "https://media.work.example"
+} as const
+
+/**
+ * The app every drawn door serves as `appName`: its CSP's connections over https and wss, a subdomain wildcard and the
+ * media setting among its resources, no frames, its base URI one origin; asking for the clipboard; preferring its
+ * host's border.
+ */
+const appDeclaration = {
+	kind: "app",
+	name: appName,
+	title: "The test",
+	description: "Steps an adult through a test.",
+	html: "<!DOCTYPE html><html><head><title>Test</title></head><body></body></html>",
+	csp: {
+		connectDomains: [
+			{ kind: "origin", origin: "https://api.work.example" },
+			{ kind: "origin", origin: "wss://live.work.example:8443" }
+		],
+		resourceDomains: [
+			{ kind: "origin", origin: "https://*.cdn.work.example" },
+			{ kind: "setting", name: mediaBinding.setting }
+		],
+		frameDomains: [],
+		baseUriDomains: [{ kind: "origin", origin: "https://work.example" }]
+	},
+	permissions: ["clipboardWrite"],
+	prefersBorder: true
+} as const
+
+/** The app's CSP sources, as its declaration states them and its catalogue holds them. */
+export const appSources = appDeclaration.csp
+
+/**
+ * The app's `_meta.ui` as MCP Apps (SEP-1865, `UIResourceMeta`) states it for appDeclaration, its media setting bound
+ * (mediaBinding): its CSP's lists that name an origin, each permission holding `{}`, its border preference.
+ */
+export const appSpecMeta = {
+	csp: {
+		connectDomains: ["https://api.work.example", "wss://live.work.example:8443"],
+		resourceDomains: ["https://*.cdn.work.example", "https://media.work.example"],
+		baseUriDomains: ["https://work.example"]
+	},
+	permissions: { clipboardWrite: {} },
+	prefersBorder: true
+} as const
 
 /**
  * The admission every door states: each account's id, read answered, a read of another wire than any tool's, so a
@@ -73,16 +154,22 @@ const admitted = answered(
 export const doorDeclaration = (door: DrawnDoor) => ({
 	title: door.title,
 	instructions: "Do only what your person asked.",
+	apps: "readsAndWrites" as const,
 	resources: Arr.isReadonlyArrayNonEmpty(door.resources)
 		? {
 				kind: "listed" as const,
-				items: Arr.map(door.resources, (name) => ({
-					name,
-					title: `The ${name}`,
-					description: "How the work is done.",
-					mimeType: "text/markdown",
-					text: `# ${name}`
-				}))
+				items: Arr.map(door.resources, (name) =>
+					name === appName
+						? appDeclaration
+						: {
+								kind: "text" as const,
+								name,
+								title: `The ${name}`,
+								description: "How the work is done.",
+								mimeType: "text/markdown",
+								text: `# ${name}`
+							}
+				)
 			}
 		: { kind: "none" as const },
 	resource: {
@@ -92,7 +179,7 @@ export const doorDeclaration = (door: DrawnDoor) => ({
 	},
 	admission: admitted,
 	tools: {
-		accounts: validTools.accounts,
+		accounts: { ...validTools.accounts, ui: door.view },
 		addNote: { ...validTools.addNote, effect: door.effects.addNote },
 		switchToManual: validTools.switchToManual
 	}
@@ -106,7 +193,8 @@ export const doorOf = (door: DrawnDoor): ParsedMcp =>
 const servedDoor: DrawnDoor = {
 	title: "Work agent",
 	effects: { addNote: "additive" },
-	resources: []
+	resources: [],
+	view: { kind: "none" }
 }
 
 /** The agent login's served file, served through a door, the catalogue generate writes beside it, and what its compile
@@ -282,17 +370,19 @@ const ledgerLogin = login(
 	{ connections: 4, sla: { millis: 600_000 }, workload: [workload(ledger, ledgerPrograms)] }
 )
 
-/** A write tool of a way: its prose, and its effect, final where it puts or deletes. */
+/** A write tool of a way: its prose, its effect, final where it puts or deletes, and no view. */
 const toolOf = (way: RepeatWay, effect: "additive" | "final") => ({
 	title: way,
 	description: `A write: ${way}.`,
-	effect
+	effect,
+	ui: { kind: "none" } as const
 })
 
 /** The ledger's door: each way's program a write tool. */
 const ledgerDoor = mcp(ledgerLogin, {
 	title: "Ledger",
 	instructions: "Keep the ledger.",
+	apps: "readsAndWrites",
 	resources: { kind: "none" },
 	resource: {
 		uri: "https://ledger.example/m/mcp",

@@ -10,13 +10,14 @@ import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-tex
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { type Json, writeArtifactJson } from "#compiler/core/canonical.ts"
-import { admissionProgram, readResourceTool } from "#compiler/core/door.ts"
+import { admissionProgram, appMimeType, readResourceTool } from "#compiler/core/door.ts"
 import type { Repeat } from "#compiler/core/effect.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { formatOf } from "#compiler/core/format-version.ts"
 import { formatKey } from "#compiler/core/format.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type {
+	CataloguePlainTool,
 	CatalogueResource,
 	CatalogueTool,
 	McpCatalogue,
@@ -28,6 +29,12 @@ import { answerSchema, argumentsSchema, type ReferencingSchema } from "#compiler
 import type { WireSchema } from "#compiler/live/wire.ts"
 import type { ParsedMcp, ParsedMcpTool } from "#compiler/program/workload/mcp.ts"
 import type { ServedFile, ServedMember } from "#compiler/served/forms.ts"
+
+/** A resource of a door, as its declaration was read. */
+type McpResource = Extract<ParsedMcp["resources"], { readonly kind: "listed" }>["items"][number]
+
+/** A tool's view, as its declaration was read. */
+type McpToolUi = ParsedMcpTool["ui"]
 
 /** Where a tool's schema's definitions stand, before a definition's name: its own root's `$defs`. */
 const defsPointer = "#/$defs/" as const
@@ -81,8 +88,56 @@ const annotationsOf = (
 	}
 }
 
-/** The URI a door's resource is listed and read by: `grizzle://<login>/<name>`, its name a URI segment as it is. */
-const resourceUri = (login: string, name: string): string => `grizzle://${login}/${name}`
+/**
+ * The URI a door's resource is listed and read by, its name a URI segment as it is: a text's `grizzle://<login>/<name>`,
+ * an app's `ui://<login>/<name>`, the scheme MCP Apps reads a view by.
+ */
+const resourceUri = (kind: McpResource["kind"], login: string, name: string): string =>
+	`${kind === "app" ? "ui" : "grizzle"}://${login}/${name}`
+
+/** A door's resource as its catalogue lists and reads it (live/catalogue.ts CatalogueResource). */
+const catalogueResource = (login: string, r: McpResource): CatalogueResource => {
+	const shown = {
+		uri: resourceUri(r.kind, login, r.name),
+		name: r.name,
+		title: r.title,
+		description: r.description
+	}
+	switch (r.kind) {
+		case "text":
+			return { kind: "text", ...shown, mimeType: r.mimeType, text: r.text }
+		case "app":
+			return {
+				kind: "app",
+				...shown,
+				mimeType: appMimeType,
+				text: r.html,
+				csp: r.csp,
+				permissions: r.permissions,
+				prefersBorder: r.prefersBorder
+			}
+	}
+}
+
+/** A tool's view as its `_meta` states it, where it has one (live/catalogue.ts CatalogueTool). */
+const viewed = (tool: CataloguePlainTool, ui: McpToolUi, login: string): CatalogueTool => {
+	switch (ui.kind) {
+		case "none":
+			return tool
+		case "app":
+			return {
+				...tool,
+				_meta: {
+					ui: {
+						resourceUri: resourceUri("app", login, ui.resource),
+						visibility: ui.visibility
+					}
+				}
+			}
+		case "viewless":
+			return { ...tool, _meta: { ui: { visibility: ui.visibility } } }
+	}
+}
 
 /**
  * The tool that reads a door's resources: its argument the name of one, of exactly the door's, and its answer the
@@ -140,16 +195,20 @@ export const mcpCatalogue = (
 	const read = Result.each(mcp.tools, (tool) => {
 		const member = memberNamed(role.members, tool.name)
 		return Result.map(memberShape(member, role.name, file.schema), (shape) => ({
-			tool: {
-				name: tool.name,
-				title: tool.title,
-				description: tool.description,
-				inputSchema: toolSchema(
-					argumentsSchema(shape.input, tool.name, leaves.of, pointerReference(defsPointer))
-				),
-				outputSchema: toolSchema({ schema: answerSchema(shape, leaves.of), named: [] }),
-				annotations: annotationsOf(tool, repeats)
-			} satisfies CatalogueTool,
+			tool: viewed(
+				{
+					name: tool.name,
+					title: tool.title,
+					description: tool.description,
+					inputSchema: toolSchema(
+						argumentsSchema(shape.input, tool.name, leaves.of, pointerReference(defsPointer))
+					),
+					outputSchema: toolSchema({ schema: answerSchema(shape, leaves.of), named: [] }),
+					annotations: annotationsOf(tool, repeats)
+				},
+				tool.ui,
+				file.login
+			),
 			wire: member.wire.digest
 		}))
 	})
@@ -166,10 +225,7 @@ export const mcpCatalogue = (
 			? { kind: "none" }
 			: {
 					kind: "listed",
-					items: mapNonEmpty(mcp.resources.items, (r) => ({
-						uri: resourceUri(file.login, r.name),
-						...r
-					}))
+					items: mapNonEmpty(mcp.resources.items, (r) => catalogueResource(file.login, r))
 				}
 	const tools: NonEmptyReadonlyArray<CatalogueTool> =
 		resources.kind === "none" ? programs : [...programs, readResourceOf(resources.items)]

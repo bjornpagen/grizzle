@@ -226,14 +226,24 @@ export {
 	type WireFault
 } from "#compiler/live/shape.ts"
 export {
+	type AppUiMeta,
+	appUiMeta,
+	type CatalogueApp,
 	type CatalogueProtected,
+	type CatalogueText,
 	type CatalogueResource,
 	type CatalogueTool,
 	type McpCatalogue,
-	readMcpCatalogue
+	readMcpCatalogue,
+	settingUses
 } from "#compiler/live/catalogue.ts"
 export { sha256Hex } from "#compiler/core/sha256.ts"
-export { admissionProgram, readResourceTool } from "#compiler/core/door.ts"
+export {
+	type AppCspField,
+	admissionProgram,
+	isCspOrigin,
+	readResourceTool
+} from "#compiler/core/door.ts"
 export type { WireFaultKind, WireJson, WireScalar } from "#compiler/live/wire.ts"
 export { closedTableOf } from "#compiler/runtime/write/fill.ts"
 export {

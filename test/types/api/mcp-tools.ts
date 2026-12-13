@@ -49,56 +49,64 @@ const exact: Refusal = { kind: "exact" }
 /** Each tools record a cell states: its spelling, its value, and how the types refuse it where the run time does. */
 const cells = {
 	stated: {
-		text: '{ accounts: { title: "A", description: "D" }, addNote: { title: "A", description: "D", effect: "additive" } }',
+		text: '{ accounts: { title: "A", description: "D", ui: { kind: "none" } }, addNote: { title: "A", description: "D", ui: { kind: "none" }, effect: "additive" } }',
 		value: () => ({
-			accounts: { title: "A", description: "D" },
-			addNote: { title: "A", description: "D", effect: "additive" }
+			accounts: { title: "A", description: "D", ui: { kind: "none" } },
+			addNote: { title: "A", description: "D", ui: { kind: "none" }, effect: "additive" }
 		}),
 		refusal: exact
 	},
 	readEffect: {
-		text: '{ accounts: { title: "A", description: "D", effect: "final" }, addNote: { title: "A", description: "D", effect: "final" } }',
+		text: '{ accounts: { title: "A", description: "D", ui: { kind: "none" }, effect: "final" }, addNote: { title: "A", description: "D", ui: { kind: "none" }, effect: "final" } }',
 		value: () => ({
-			accounts: { title: "A", description: "D", effect: "final" },
-			addNote: { title: "A", description: "D", effect: "final" }
+			accounts: { title: "A", description: "D", ui: { kind: "none" }, effect: "final" },
+			addNote: { title: "A", description: "D", ui: { kind: "none" }, effect: "final" }
 		}),
 		refusal: exact
 	},
 	writeStray: {
-		text: '{ accounts: { title: "A", description: "D" }, addNote: { title: "A", description: "D", effect: "final", note: "N" } }',
+		text: '{ accounts: { title: "A", description: "D", ui: { kind: "none" } }, addNote: { title: "A", description: "D", ui: { kind: "none" }, effect: "final", note: "N" } }',
 		value: () => ({
-			accounts: { title: "A", description: "D" },
-			addNote: { title: "A", description: "D", effect: "final", note: "N" }
+			accounts: { title: "A", description: "D", ui: { kind: "none" } },
+			addNote: { title: "A", description: "D", ui: { kind: "none" }, effect: "final", note: "N" }
 		}),
 		refusal: exact
 	},
 	extraTool: {
-		text: '{ accounts: { title: "A", description: "D" }, addNote: { title: "A", description: "D", effect: "final" }, nothing: { title: "A", description: "D" } }',
+		text: '{ accounts: { title: "A", description: "D", ui: { kind: "none" } }, addNote: { title: "A", description: "D", ui: { kind: "none" }, effect: "final" }, nothing: { title: "A", description: "D", ui: { kind: "none" } } }',
 		value: () => ({
-			accounts: { title: "A", description: "D" },
-			addNote: { title: "A", description: "D", effect: "final" },
-			nothing: { title: "A", description: "D" }
+			accounts: { title: "A", description: "D", ui: { kind: "none" } },
+			addNote: { title: "A", description: "D", ui: { kind: "none" }, effect: "final" },
+			nothing: { title: "A", description: "D", ui: { kind: "none" } }
 		}),
 		refusal: exact
 	},
 	writeNoEffect: {
-		text: '{ accounts: { title: "A", description: "D" }, addNote: { title: "A", description: "D" } }',
+		text: '{ accounts: { title: "A", description: "D", ui: { kind: "none" } }, addNote: { title: "A", description: "D", ui: { kind: "none" } } }',
 		value: () => ({
-			accounts: { title: "A", description: "D" },
-			addNote: { title: "A", description: "D" }
+			accounts: { title: "A", description: "D", ui: { kind: "none" } },
+			addNote: { title: "A", description: "D", ui: { kind: "none" } }
 		}),
 		refusal: { kind: "typed", why: "a write's tool states its effect" }
 	},
+	missingView: {
+		text: '{ accounts: { title: "A", description: "D" }, addNote: { title: "A", description: "D", ui: { kind: "none" }, effect: "additive" } }',
+		value: () => ({
+			accounts: { title: "A", description: "D" },
+			addNote: { title: "A", description: "D", ui: { kind: "none" }, effect: "additive" }
+		}),
+		refusal: { kind: "typed", why: "every tool states its view" }
+	},
 	missingTool: {
-		text: '{ accounts: { title: "A", description: "D" } }',
-		value: () => ({ accounts: { title: "A", description: "D" } }),
+		text: '{ accounts: { title: "A", description: "D", ui: { kind: "none" } } }',
+		value: () => ({ accounts: { title: "A", description: "D", ui: { kind: "none" } } }),
 		refusal: { kind: "typed", why: "a tool for every program" }
 	},
 	otherEffect: {
-		text: '{ accounts: { title: "A", description: "D" }, addNote: { title: "A", description: "D", effect: "maybe" } }',
+		text: '{ accounts: { title: "A", description: "D", ui: { kind: "none" } }, addNote: { title: "A", description: "D", ui: { kind: "none" }, effect: "maybe" } }',
 		value: () => ({
-			accounts: { title: "A", description: "D" },
-			addNote: { title: "A", description: "D", effect: "maybe" }
+			accounts: { title: "A", description: "D", ui: { kind: "none" } },
+			addNote: { title: "A", description: "D", ui: { kind: "none" }, effect: "maybe" }
 		}),
 		refusal: { kind: "typed", why: "an effect is additive or final" }
 	}
@@ -119,10 +127,10 @@ export const mcpToolsBoxItems: Arr.NonEmptyReadonlyArray<Cell> = nonEmpty(
 
 /** ToolsExact's refusal (types/db/mcp.ts). */
 const refusal: Refused =
-	"an MCP door's tools name exactly the login's programs: a read's { title, description }, a write's { title, description, effect }"
+	"an MCP door's tools name exactly the login's programs: a read's { title, description, ui }, a write's { title, description, effect, ui }"
 
 /** A declaration's members but its tools, as the program and the run time state them alike. */
-const membersText = `title: "T", instructions: "I", resources: { kind: "none" }, resource: { uri: "https://work.example/m/mcp", authorizationServers: ["https://clerk.work.example"], scopes: ["profile"] }, admission: answered(accounts)`
+const membersText = `title: "T", instructions: "I", apps: "readsAndWrites", resources: { kind: "none" }, resource: { uri: "https://work.example/m/mcp", authorizationServers: ["https://clerk.work.example"], scopes: ["profile"] }, admission: answered(accounts)`
 
 /** The run time's verdict on a cell: whether readMcpDeclaration admits its declaration. */
 const admitted = (c: Cell): boolean =>
@@ -130,6 +138,7 @@ const admitted = (c: Cell): boolean =>
 		readMcpDeclaration(agent, {
 			title: "T",
 			instructions: "I",
+			apps: "readsAndWrites",
 			resources: { kind: "none" },
 			resource: {
 				uri: "https://work.example/m/mcp",

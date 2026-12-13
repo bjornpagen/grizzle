@@ -27,13 +27,53 @@ const Person = context.claim("Person", "person", { sub: int4 })
 export const resource = "https://desk.example/m/mcp"
 const issuer = "https://clerk.desk.example"
 
-/** The resource the door lists, which read_resource and resources/read read by its name and its URI. */
+/** The text resource the door lists, which read_resource and resources/read read by its name and its URI. */
 export const skill = {
+	kind: "text",
 	name: "SKILL.md",
 	title: "The desk's skill",
 	description: "How an agent keeps the desk's notes.",
 	mimeType: "text/markdown",
 	text: "# Desk\n\nAdd a note only when your person asks.\n"
+} as const
+
+/** The setting the view's media origin is bound by, and the origin the handler's config binds it to. */
+export const deskSettings = { mediaOrigin: "https://media.desk.example" } as const
+
+/**
+ * The app the door lists, the view its read `notes` shows its rows in: it connects to the desk alone, and loads media
+ * from the origin its setting `mediaOrigin` is bound to.
+ */
+export const deskView = {
+	kind: "app",
+	name: "desk-view",
+	title: "The desk",
+	description: "Shows the desk's notes.",
+	html: "<!doctype html><html><head><title>Desk</title></head><body><main></main></body></html>",
+	csp: {
+		connectDomains: [{ kind: "origin", origin: "https://desk.example" }],
+		resourceDomains: [{ kind: "setting", name: "mediaOrigin" }],
+		frameDomains: [],
+		baseUriDomains: []
+	},
+	permissions: [],
+	prefersBorder: false
+} as const
+
+/**
+ * The view's `_meta` as MCP Apps (SEP-1865, `UIResourceMeta`) states it for deskView under deskSettings, which its
+ * listing and its read both carry: its two CSP lists that name an origin, its media setting bound, no permission, no
+ * border.
+ */
+export const deskViewMeta = {
+	ui: {
+		csp: {
+			connectDomains: ["https://desk.example"],
+			resourceDomains: [deskSettings.mediaOrigin]
+		},
+		permissions: {},
+		prefersBorder: false
+	}
 } as const
 
 /** The desk under `name`: its schema, its login and the door that serves it, built once per call as a template builds it. */
@@ -76,13 +116,27 @@ export const deskAt = (name: string) => {
 	const door = mcp(deskLogin, {
 		title: "Desk agent",
 		instructions: "Do only what your person asked.",
-		resources: { kind: "listed", items: [skill] },
+		apps: "readsAndWrites",
+		resources: { kind: "listed", items: [skill, deskView] },
 		resource: { uri: resource, authorizationServers: [issuer], scopes: ["profile"] },
 		admission: admitted,
 		tools: {
-			notes: { title: "Notes", description: "Every note." },
-			notesFrom: { title: "Notes from", description: "Every note from an id on." },
-			addNotes: { title: "Add notes", description: "Adds notes.", effect: "additive" }
+			notes: {
+				title: "Notes",
+				description: "Every note.",
+				ui: { kind: "app", resource: deskView.name, visibility: ["model", "app"] }
+			},
+			notesFrom: {
+				title: "Notes from",
+				description: "Every note from an id on.",
+				ui: { kind: "none" }
+			},
+			addNotes: {
+				title: "Add notes",
+				description: "Adds notes.",
+				effect: "additive",
+				ui: { kind: "none" }
+			}
 		}
 	})
 	return { schema: desk, login: deskLogin, door }
@@ -179,7 +233,7 @@ export type Message =
 	| { readonly kind: "input fault" }
 	| { readonly kind: "unknown tool" }
 	| { readonly kind: "resources/list" }
-	| { readonly kind: "resources/read"; readonly known: boolean }
+	| { readonly kind: "resources/read"; readonly target: "skill" | "view" | "unknown" }
 	| { readonly kind: "read_resource" }
 	| { readonly kind: "notification" }
 	| { readonly kind: "unknown method" }
@@ -207,6 +261,7 @@ export type Feature =
 	| "an unknown tool"
 	| "resources/list"
 	| "resources/read"
+	| "resources/read of an app"
 	| "resources/read of an unknown resource"
 	| "read_resource"
 	| "a notification"
@@ -267,7 +322,7 @@ const messageGen =
 				return { kind, notes }
 			}
 			case "resources/read":
-				return { kind, known: source.draw(element([true, false] as const)) }
+				return { kind, target: source.draw(element(["skill", "view", "unknown"] as const)) }
 			case "ping":
 			case "server/discover":
 			case "tools/list":
@@ -371,7 +426,11 @@ const messageFeature = (c: DoorCase, era: "legacy" | "modern"): Feature => {
 		case "unknown tool":
 			return "an unknown tool"
 		case "resources/read":
-			return m.known ? "resources/read" : "resources/read of an unknown resource"
+			return m.target === "skill"
+				? "resources/read"
+				: m.target === "view"
+					? "resources/read of an app"
+					: "resources/read of an unknown resource"
 		case "notification":
 			return "a notification"
 		case "unknown method":
@@ -498,10 +557,17 @@ export const aims: ReadonlyArray<readonly [Feature, Gen<DoorCase>]> = [
 			0
 		)
 	],
-	["resources/read", aimed(() => () => ({ kind: "resources/read", known: true }), answeredGen, 0)],
+	[
+		"resources/read",
+		aimed(() => () => ({ kind: "resources/read", target: "skill" }), answeredGen, 0)
+	],
+	[
+		"resources/read of an app",
+		aimed(() => () => ({ kind: "resources/read", target: "view" }), answeredGen, 0)
+	],
 	[
 		"resources/read of an unknown resource",
-		aimed(() => () => ({ kind: "resources/read", known: false }), answeredGen, 0)
+		aimed(() => () => ({ kind: "resources/read", target: "unknown" }), answeredGen, 0)
 	],
 	[
 		"a write accepted",

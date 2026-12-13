@@ -15,7 +15,17 @@ import { type ProtectedResource, parseProtectedResource } from "@bjornpagen/griz
 import { builderOfStatedArity } from "#compiler/core/builder.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
 import type { McpRule } from "#compiler/core/causes.ts"
-import { admissionProgram, readResourceTool } from "#compiler/core/door.ts"
+import {
+	admissionProgram,
+	type AppCspField,
+	appCspFields,
+	type CspSource,
+	isCspOrigin,
+	type McpAppPermission,
+	isSettingName,
+	type McpVisibility,
+	readResourceTool
+} from "#compiler/core/door.ts"
 import { isWriteEffect, type WriteEffect } from "#compiler/core/effect.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { hostRead, readCaller } from "#compiler/core/host.ts"
@@ -30,16 +40,26 @@ import {
 	workload
 } from "#compiler/program/workload/value.ts"
 import { builderLoc, malformed, ownedEntry } from "#compiler/schema/protocol.ts"
-import type { McpConstructor } from "#compiler/types/db/mcp.ts"
+import type {
+	McpAppCsp,
+	McpAppsCall,
+	McpConstructor,
+	McpResource,
+	McpToolUi
+} from "#compiler/types/db/mcp.ts"
 import type { AnyLogin } from "#compiler/types/schema/world.ts"
 
-/** A tool of a door, by its program: a read's prose, or a write's prose and effect. */
+/**
+ * A tool of a door, by its program: a read's prose and view, or a write's prose, effect and view, its view an app
+ * resource of the door where it names one.
+ */
 export type ParsedMcpTool =
 	| {
 			readonly kind: "read"
 			readonly name: ProgramName
 			readonly title: string
 			readonly description: string
+			readonly ui: McpToolUi
 	  }
 	| {
 			readonly kind: "write"
@@ -47,21 +67,13 @@ export type ParsedMcpTool =
 			readonly title: string
 			readonly description: string
 			readonly effect: WriteEffect
+			readonly ui: McpToolUi
 	  }
 
-/** A resource a door serves, as declared, its name checked (resourceNameOf). */
-export interface ParsedMcpResource {
-	readonly name: string
-	readonly title: string
-	readonly description: string
-	readonly mimeType: string
-	readonly text: string
-}
-
-/** The resources a door serves: none, or at least one. */
+/** The resources a door serves: none, or at least one, each named apart and checked by its kind's rules. */
 export type ParsedMcpResources =
 	| { readonly kind: "none" }
-	| { readonly kind: "listed"; readonly items: NonEmptyReadonlyArray<ParsedMcpResource> }
+	| { readonly kind: "listed"; readonly items: NonEmptyReadonlyArray<McpResource> }
 
 /**
  * A door's declaration read (mcp): its title and instructions, the resources it serves, its protected resource, its
@@ -72,6 +84,7 @@ export type ParsedMcpResources =
 export interface ParsedMcp {
 	readonly title: string
 	readonly instructions: string
+	readonly apps: McpAppsCall
 	readonly resources: ParsedMcpResources
 	readonly resource: ProtectedResource
 	readonly admission: ParsedWorkload
@@ -99,14 +112,31 @@ const admissionMember: ReadonlySet<string> = new Set(["admission"])
 const declarationMembers = [
 	"title",
 	"instructions",
+	"apps",
 	"resources",
 	"resource",
 	"admission",
 	"tools"
 ] as const
-const readToolMembers = ["title", "description"] as const
-const writeToolMembers = ["title", "description", "effect"] as const
-const resourceMembers = ["name", "title", "description", "mimeType", "text"] as const
+const readToolMembers = ["title", "description", "ui"] as const
+const writeToolMembers = ["title", "description", "effect", "ui"] as const
+const textResourceMembers = ["kind", "name", "title", "description", "mimeType", "text"] as const
+const appResourceMembers = [
+	"kind",
+	"name",
+	"title",
+	"description",
+	"html",
+	"csp",
+	"permissions",
+	"prefersBorder"
+] as const
+const appPermissions: ReadonlyArray<McpAppPermission> = [
+	"camera",
+	"microphone",
+	"geolocation",
+	"clipboardWrite"
+]
 const protectedMembers = ["uri", "authorizationServers", "scopes"] as const
 
 /** Whether a record's own keys, enumerable or not, symbols among them, are exactly `members`. */
@@ -157,6 +187,64 @@ const isResourceName = (name: string): boolean =>
 			c === "-"
 	)
 
+/** A tool's view read from its entry's `ui`, or undefined where it is none of a view's shapes. */
+const uiOf = (declared: unknown): McpToolUi | undefined => {
+	if (!isPlainRecord(declared)) {
+		return undefined
+	}
+	const kind = declared["kind"]
+	if (kind === "none") {
+		return exactly(declared, ["kind"]) ? { kind: "none" } : undefined
+	}
+	const { resource, visibility } = declared
+	if (kind === "viewless") {
+		const [only, ...more] = isList(visibility) ? itemsOf(visibility) : []
+		return exactly(declared, ["kind", "visibility"]) && more.length === 0
+			? only === "model"
+				? { kind: "viewless", visibility: ["model"] }
+				: only === "app"
+					? { kind: "viewless", visibility: ["app"] }
+					: undefined
+			: undefined
+	}
+	if (
+		kind !== "app" ||
+		!exactly(declared, ["kind", "resource", "visibility"]) ||
+		typeof resource !== "string" ||
+		!isList(visibility)
+	) {
+		return undefined
+	}
+	const seen = itemsOf(visibility)
+	const read: McpVisibility | undefined =
+		seen.length === 2 && seen[0] === "model" && seen[1] === "app"
+			? ["model", "app"]
+			: seen.length === 1 && seen[0] === "model"
+				? ["model"]
+				: seen.length === 1 && seen[0] === "app"
+					? ["app"]
+					: undefined
+	return read === undefined ? undefined : { kind: "app", resource, visibility: read }
+}
+
+/**
+ * Whether a view may call a tool of view `ui`: one of no stated view (MCP Apps' visibility, by default the model's and
+ * the views'), or one whose visibility holds `app`.
+ */
+const viewCalls = (ui: McpToolUi): boolean => {
+	switch (ui.kind) {
+		case "none":
+			return true
+		case "app":
+		case "viewless":
+			return ui.visibility.some((who) => who === "app")
+	}
+}
+
+/** The shape a tool's view takes, as a refusal of a malformed one names it. */
+const uiShape =
+	'ui: { kind: "none" }, { kind: "app", resource, visibility }, its visibility ["model", "app"], ["model"] or ["app"], or { kind: "viewless", visibility }, its visibility ["model"] or ["app"]'
+
 /** The ops of a ChangeSet that change rows already held: what no additive write does. */
 const mutating = (op: string): op is "put" | "delete" | "update" =>
 	op === "put" || op === "delete" || op === "update"
@@ -178,23 +266,27 @@ const toolOf = (
 			malformedTool("a title and a description, each a text of more than white space")
 		)
 	}
+	const ui = uiOf(entry["ui"])
+	if (ui === undefined) {
+		return Result.err(malformedTool(uiShape))
+	}
 	switch (program.kind) {
 		case "query":
 		case "ordered":
 		case "paged":
 		case "key":
 			if (!exactly(entry, readToolMembers)) {
-				return Result.err(malformedTool("a read's tool: { title, description }"))
+				return Result.err(malformedTool("a read's tool: { title, description, ui }"))
 			}
 			return readCalled(program.desc) === "answered"
-				? Result.ok({ kind: "read", name: program.name, title, description })
+				? Result.ok({ kind: "read", name: program.name, title, description, ui })
 				: Result.err(refused({ kind: "live", program: program.name }))
 		case "changeSet": {
 			const effect = entry["effect"]
 			if (!exactly(entry, writeToolMembers) || !isWriteEffect(effect)) {
 				return Result.err(
 					malformedTool(
-						'a write\'s tool: { title, description, effect }, its effect "additive" or "final"'
+						'a write\'s tool: { title, description, effect, ui }, its effect "additive" or "final"'
 					)
 				)
 			}
@@ -211,8 +303,201 @@ const toolOf = (
 					})
 				)
 			}
-			return Result.ok({ kind: "write", name: program.name, title, description, effect })
+			return Result.ok({ kind: "write", name: program.name, title, description, effect, ui })
 		}
+	}
+}
+
+/** Whether `c` is ASCII white space as HTML reads it: tab, line feed, form feed, carriage return, space. */
+const isHtmlSpace = (c: string): boolean =>
+	c === "\t" || c === "\n" || c === "\f" || c === "\r" || c === " "
+
+/** `text` past its leading characters that `skip` holds. */
+const past = (text: string, skip: (c: string) => boolean): string => {
+	const at = Array.from(text).findIndex((c) => !skip(c))
+	return at === -1 ? "" : text.slice(at)
+}
+
+/**
+ * Whether `html` is an HTML document: past a byte order mark and ASCII white space, the HTML doctype in any case,
+ * `<!doctype`, white space, `html`, white space where stated, `>`.
+ */
+const isHtmlDocument = (html: string): boolean => {
+	const lead = past(html.startsWith("\uFEFF") ? html.slice(1) : html, isHtmlSpace).toLowerCase()
+	if (!lead.startsWith("<!doctype")) {
+		return false
+	}
+	const name = lead.slice("<!doctype".length)
+	const afterSpace = past(name, isHtmlSpace)
+	return (
+		afterSpace.length < name.length &&
+		afterSpace.startsWith("html") &&
+		past(afterSpace.slice("html".length), isHtmlSpace).startsWith(">")
+	)
+}
+
+/**
+ * Whether a media type states MCP Apps' profile: a parameter of it, past white space, quotes and case, is
+ * `profile=mcp-app`, whatever else it states.
+ */
+const statesAppProfile = (mimeType: string): boolean =>
+	mimeType
+		.split(";")
+		.slice(1)
+		.some(
+			(parameter) =>
+				Array.from(parameter.toLowerCase())
+					.filter((c) => !isHtmlSpace(c) && c !== '"' && c !== "\\")
+					.join("") === "profile=mcp-app"
+		)
+
+/** A list of texts read from a copy, or undefined where it is no list or holds another value. */
+const textsOf = (list: unknown): ReadonlyArray<string> | undefined => {
+	if (!isList(list)) {
+		return undefined
+	}
+	const items = itemsOf(list)
+	return items.every((item): item is string => typeof item === "string") ? items : undefined
+}
+
+/** A CSP source read from a copy: an origin or a setting, by exactly its members; undefined for any other value. */
+const sourceOf = (declared: unknown): CspSource | undefined => {
+	if (!isPlainRecord(declared)) {
+		return undefined
+	}
+	const { kind, origin, name } = declared
+	return kind === "origin" && exactly(declared, ["kind", "origin"]) && typeof origin === "string"
+		? { kind, origin }
+		: kind === "setting" && exactly(declared, ["kind", "name"]) && typeof name === "string"
+			? { kind, name }
+			: undefined
+}
+
+/** Whether two CSP sources state one source: one origin, or one setting. */
+const sameSource = (a: CspSource, b: CspSource): boolean =>
+	a.kind === "origin"
+		? b.kind === "origin" && a.origin === b.origin
+		: b.kind === "setting" && a.name === b.name
+
+/**
+ * One list of an app's CSP, `field`, read from its declaration: undefined where it is no list of sources, else its
+ * sources, or the reason one is refused: an origin the list does not take (isCspOrigin), a setting of no setting's
+ * name (isSettingName), or a source stated twice.
+ */
+const sourcesOf = (
+	resource: string,
+	field: AppCspField,
+	declared: unknown,
+	refused: (rule: McpRule) => CompileError
+): Result.Result<ReadonlyArray<CspSource>, CompileError> | undefined => {
+	if (!isList(declared)) {
+		return undefined
+	}
+	const read: Array<CspSource> = []
+	for (const item of itemsOf(declared)) {
+		const source = sourceOf(item)
+		if (source === undefined) {
+			return undefined
+		}
+		const taken =
+			source.kind === "origin" ? isCspOrigin(source.origin, field) : isSettingName(source.name)
+		if (!taken || read.some((other) => sameSource(other, source))) {
+			return Result.err(refused({ kind: "appOrigin", resource, field, source }))
+		}
+		read.push(source)
+	}
+	return Result.ok(read)
+}
+
+/** An app's CSP read from its declaration, malformed where it is no record of four lists of texts, else refused. */
+const cspOf = (
+	resource: string,
+	declared: unknown,
+	malformedAt: () => CompileError,
+	refused: (rule: McpRule) => CompileError
+): Result.Result<McpAppCsp, CompileError> => {
+	if (!isPlainRecord(declared) || !exactly(declared, appCspFields)) {
+		return Result.err(malformedAt())
+	}
+	const read = (field: AppCspField): Result.Result<ReadonlyArray<CspSource>, CompileError> =>
+		sourcesOf(resource, field, declared[field], refused) ?? Result.err(malformedAt())
+	return Result.flatMap(read("connectDomains"), (connectDomains) =>
+		Result.flatMap(read("resourceDomains"), (resourceDomains) =>
+			Result.flatMap(read("frameDomains"), (frameDomains) =>
+				Result.map(read("baseUriDomains"), (baseUriDomains) => ({
+					connectDomains,
+					resourceDomains,
+					frameDomains,
+					baseUriDomains
+				}))
+			)
+		)
+	)
+}
+
+/**
+ * An app's permissions read from its declaration, in the four's order: each a permission of the four, stated once;
+ * undefined for any other value.
+ */
+const permissionsOf = (declared: unknown): ReadonlyArray<McpAppPermission> | undefined => {
+	const texts = textsOf(declared)
+	if (texts === undefined) {
+		return undefined
+	}
+	const read = appPermissions.filter((p) => texts.includes(p))
+	return read.length === texts.length ? read : undefined
+}
+
+/** One resource of a door read from its declaration, or the reason it is refused. */
+const resourceOf = (
+	item: unknown,
+	malformedAt: () => CompileError,
+	refused: (rule: McpRule) => CompileError
+): Result.Result<McpResource, CompileError> => {
+	if (!isPlainRecord(item)) {
+		return Result.err(malformedAt())
+	}
+	const { kind, name, title, description } = item
+	if (typeof name !== "string" || !isProse(title) || !isProse(description)) {
+		return Result.err(malformedAt())
+	}
+	switch (kind) {
+		case "text": {
+			const { mimeType, text } = item
+			if (!exactly(item, textResourceMembers) || !isProse(mimeType) || !isProse(text)) {
+				return Result.err(malformedAt())
+			}
+			return statesAppProfile(mimeType)
+				? Result.err(refused({ kind: "appProfile", resource: name }))
+				: Result.ok({ kind: "text", name, title, description, mimeType, text })
+		}
+		case "app": {
+			const { html, prefersBorder } = item
+			const permissions = permissionsOf(item["permissions"])
+			if (
+				!exactly(item, appResourceMembers) ||
+				typeof html !== "string" ||
+				typeof prefersBorder !== "boolean" ||
+				permissions === undefined
+			) {
+				return Result.err(malformedAt())
+			}
+			if (!isHtmlDocument(html)) {
+				return Result.err(refused({ kind: "appHtml", resource: name }))
+			}
+			return Result.map(cspOf(name, item["csp"], malformedAt, refused), (csp) => ({
+				kind: "app",
+				name,
+				title,
+				description,
+				html,
+				csp,
+				permissions,
+				prefersBorder
+			}))
+		}
+		default:
+			return Result.err(malformedAt())
 	}
 }
 
@@ -223,7 +508,7 @@ const resourcesOf = (
 	refused: (rule: McpRule) => CompileError
 ): Result.Result<ParsedMcpResources, CompileError> => {
 	const shape =
-		'resources: { kind: "none" }, or { kind: "listed", items }, at least one { name, title, description, mimeType, text }'
+		'resources: { kind: "none" }, or { kind: "listed", items }, at least one { kind: "text", name, title, description, mimeType, text } or { kind: "app", name, title, description, html, csp: { connectDomains, resourceDomains, frameDomains, baseUriDomains }, each a list of { kind: "origin", origin } or { kind: "setting", name }, permissions, prefersBorder }'
 	if (!isPlainRecord(declared)) {
 		return Result.err(malformedAt(shape))
 	}
@@ -235,29 +520,40 @@ const resourcesOf = (
 	if (kind !== "listed" || !exactly(declared, ["kind", "items"]) || !isList(items)) {
 		return Result.err(malformedAt(shape))
 	}
-	const read: Array<ParsedMcpResource> = []
+	const read: Array<McpResource> = []
 	for (const item of itemsOf(items)) {
-		if (!isPlainRecord(item) || !exactly(item, resourceMembers)) {
-			return Result.err(malformedAt(shape))
+		const resource = resourceOf(item, () => malformedAt(shape), refused)
+		if (Result.isErr(resource)) {
+			return resource
 		}
-		const { name, title, description, mimeType, text } = item
-		if (
-			typeof name !== "string" ||
-			!isProse(title) ||
-			!isProse(description) ||
-			!isProse(mimeType) ||
-			!isProse(text)
-		) {
-			return Result.err(malformedAt(shape))
-		}
+		const name = resource.value.name
 		if (!isResourceName(name) || read.some((other) => other.name === name)) {
 			return Result.err(refused({ kind: "resourceName", name }))
 		}
-		read.push({ name, title, description, mimeType, text })
+		read.push(resource.value)
 	}
 	return isNonEmpty(read)
 		? Result.ok({ kind: "listed", items: read })
 		: Result.err(malformedAt(shape))
+}
+
+/**
+ * The tools whose view names a resource, each held to the door's resources: refused where it names none of its app
+ * resources, a text resource or a name it serves nothing by.
+ */
+const viewsOf = (
+	tools: NonEmptyReadonlyArray<ParsedMcpTool>,
+	resources: ParsedMcpResources,
+	refused: (rule: McpRule) => CompileError
+): Result.Result<NonEmptyReadonlyArray<ParsedMcpTool>, CompileError> => {
+	const apps = resources.kind === "none" ? [] : resources.items.filter((r) => r.kind === "app")
+	for (const tool of tools) {
+		const ui = tool.ui
+		if (ui.kind === "app" && !apps.some((app) => app.name === ui.resource)) {
+			return Result.err(refused({ kind: "toolApp", program: tool.name, resource: ui.resource }))
+		}
+	}
+	return Result.ok(tools)
 }
 
 /** A door's protected resource read from its declaration, or the reason it is refused. */
@@ -330,12 +626,14 @@ const admissionOf = (
  * The door of `login` its declaration states, read (see the module's header), what mcp(login, declaration) holds and a
  * test reads with any value a JavaScript caller may pass. The login is read first, so
  * every refusal names it: a value login(...) did not build is MalformedDescription. The declaration is read once,
- * under hostRead, into the parse the door holds: a record of exactly its members, its title and instructions prose;
- * its tools a record of exactly the login's programs, each a read's `{ title, description }` or a write's `{ title,
- * description, effect }`; its resources none or listed, each named apart; its protected resource canonical; its
- * admission an answered read of the login's one role. A login of more roles than one, a live read, a program named as no
- * tool may be, an additive write that changes rows, and a refused resource, admission or protected resource are each
- * LoginRefused by its McpRule.
+ * under hostRead, into the parse the door holds: a record of exactly its members, its title and instructions prose,
+ * what its views call `"reads"` or `"readsAndWrites"`; its tools a record of exactly the login's programs, each a
+ * read's `{ title, description, ui }` or a write's `{ title, description, effect, ui }`, its view an app resource of
+ * the door where it names one; its resources none or listed, each named apart and held to its kind's rules; its
+ * protected resource canonical; its admission an answered read of the login's one role. A login of more roles than
+ * one, a live read, a program named as no tool may be, an additive write that changes rows, a write a view may call
+ * where views call reads alone (its program's compile, never a flag, tells a write), and a refused view, resource,
+ * admission or protected resource are each LoginRefused by its McpRule.
  */
 export const readMcpDeclaration = (login: unknown, declaration: unknown): ParsedMcp => {
 	const entry = ownedEntry(login, "login")
@@ -393,6 +691,15 @@ export const readMcpDeclaration = (login: unknown, declaration: unknown): Parsed
 			if (!isProse(title) || !isProse(instructions)) {
 				return Result.err(malformed(at, "title and instructions: texts of more than white space"))
 			}
+			const apps: McpAppsCall | undefined =
+				data["apps"] === "reads"
+					? "reads"
+					: data["apps"] === "readsAndWrites"
+						? "readsAndWrites"
+						: undefined
+			if (apps === undefined) {
+				return Result.err(malformed(at, 'apps: "reads" or "readsAndWrites"'))
+			}
 			const toolsShape = "tools: a record of the login's programs, by their names"
 			if (!isPlainRecord(tools)) {
 				return Result.err(malformed(at, toolsShape))
@@ -424,16 +731,23 @@ export const readMcpDeclaration = (login: unknown, declaration: unknown): Parsed
 			if (!isNonEmpty(read)) {
 				return Result.err(malformed(at, "a login of at least one program, each a tool"))
 			}
+			const appWrite = read.find((tool) => tool.kind === "write" && viewCalls(tool.ui))
+			if (apps === "reads" && appWrite !== undefined) {
+				return Result.err(refused({ kind: "appWrite", program: appWrite.name }))
+			}
 			const malformedAt = (what: string): CompileError => malformed(at, what)
 			return Result.flatMap(resourcesOf(data["resources"], malformedAt, refused), (resources) =>
-				Result.map(protectedOf(data["resource"], malformedAt, refused), (resource) => ({
-					title,
-					instructions,
-					resources,
-					resource,
-					admission: declaration["admission"],
-					tools: read
-				}))
+				Result.flatMap(viewsOf(read, resources, refused), (viewed) =>
+					Result.map(protectedOf(data["resource"], malformedAt, refused), (resource) => ({
+						title,
+						instructions,
+						apps,
+						resources,
+						resource,
+						admission: declaration["admission"],
+						tools: viewed
+					}))
+				)
 			)
 		})
 	)

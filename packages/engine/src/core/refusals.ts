@@ -30,7 +30,7 @@ export const refusals = [
 	"an MCP door names no program read_resource, the name of its own tool",
 	"an MCP door serves a login of exactly one role",
 	"an MCP door's admission is answered(read) or clocked(read, binding) of a query or an ordered query",
-	"an MCP door's tools name exactly the login's programs: a read's { title, description }, a write's { title, description, effect }",
+	"an MCP door's tools name exactly the login's programs: a read's { title, description, ui }, a write's { title, description, effect, ui }",
 	"a step law over a relation whose rows are kept: step(R) needs empty(name, exited(R)) beside it, or a key deleted and inserted again escapes every step law",
 	"lexicalForm of a type of no domain: a domain's values are fewer than its base's lexical form names",
 	"a counted family's count is a drawn natural, as its hidden index is",

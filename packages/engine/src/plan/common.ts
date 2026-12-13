@@ -276,7 +276,6 @@ export type { AnySchema, LawNameOf, LevelsOf } from "#compiler/types/schema/sche
 export type { AnyMcpLogin, McpLogin } from "#compiler/types/db/mcp.ts"
 export {
 	type ParsedMcp,
-	type ParsedMcpResource,
 	type ParsedMcpTool,
 	parseMcpLogin
 } from "#compiler/program/workload/mcp.ts"

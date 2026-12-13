@@ -1,6 +1,7 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ProtectedResourceFault } from "@bjornpagen/grizzle-text/resource"
 import type { AllenRelation } from "#compiler/core/allen.ts"
+import type { AppCspField, CspSource } from "#compiler/core/door.ts"
 import type { CompileReason } from "#compiler/core/errors.ts"
 import type { FunctionVolatility } from "#compiler/core/function.ts"
 import type { EntryRole } from "#compiler/core/identity.ts"
@@ -830,6 +831,16 @@ export type LoginRule =
  * - `resource`: the protected resource's declaration breaks its rule `fault` (text resource.ts).
  * - `resourceName`: the resource `name` is no name a door's resource may take: one of `[A-Za-z0-9_.-]`, not `.` or
  *   `..`, or it is stated twice.
+ * - `appProfile`: the text resource `resource` states the media type of an app, `text/html;profile=mcp-app`, which only
+ *   an app resource is served as.
+ * - `appHtml`: the app `resource`'s HTML is no HTML document: its first text past white space is not `<!doctype html>`.
+ * - `appOrigin`: the app `resource`'s CSP list `field` states `source`: an origin it does not take (core/door.ts
+ *   isCspOrigin: `https://` and a host of lower-case labels, its first `*` for its subdomains, a port where stated, no
+ *   path; a connection's also `wss://`), a setting of no setting's name (a letter, then letters, digits and `_`), or a
+ *   source it states twice.
+ * - `toolApp`: the program `program`'s tool names `resource` as its view, which is no app resource of the door.
+ * - `appWrite`: the door's views call its reads alone, yet the write `program`'s tool is one a view may call (its
+ *   visibility, or none's, holds `app`).
  */
 export type McpRule =
 	| { readonly kind: "roles"; readonly count: number }
@@ -846,6 +857,16 @@ export type McpRule =
 	| { readonly kind: "admission"; readonly why: "write" | "live" | "input" }
 	| { readonly kind: "resource"; readonly fault: ProtectedResourceFault }
 	| { readonly kind: "resourceName"; readonly name: string }
+	| { readonly kind: "appProfile"; readonly resource: string }
+	| { readonly kind: "appHtml"; readonly resource: string }
+	| {
+			readonly kind: "appOrigin"
+			readonly resource: string
+			readonly field: AppCspField
+			readonly source: CspSource
+	  }
+	| { readonly kind: "toolApp"; readonly program: string; readonly resource: string }
+	| { readonly kind: "appWrite"; readonly program: string }
 
 /**
  * A rule of a role's scope a description breaks (schema/scope.ts ownerOf, schema/own.ts ownRole), the rule of a
@@ -1123,6 +1144,16 @@ const mcpRuleText = (rule: McpRule): string => {
 			return `protected resource is canonical (${protectedResourceFaultText(rule.fault)})`
 		case "resourceName":
 			return `resources are named once each by [A-Za-z0-9_.-], never . or ..; ${rule.name} is not`
+		case "appProfile":
+			return `apps alone are served as text/html;profile=mcp-app; the text resource ${rule.resource} states it`
+		case "appHtml":
+			return `apps are HTML documents, led by <!doctype html>; ${rule.resource} is not`
+		case "appOrigin":
+			return `apps list each source once, an origin https:// (or wss:// for a connection) and a host of lower-case labels, its first * for its subdomains, a port where stated, no path, or a setting named by a letter, then letters, digits and _; ${rule.resource}'s ${rule.field} lists ${rule.source.kind === "origin" ? `the origin ${rule.source.origin}` : `the setting ${rule.source.name}`}`
+		case "toolApp":
+			return `tools show views among the door's app resources; ${rule.program}'s names ${rule.resource}, which is none`
+		case "appWrite":
+			return `views call only reads where apps is "reads"; the write ${rule.program} is a tool a view may call: make its visibility ["model"], or state apps "readsAndWrites"`
 	}
 }
 
