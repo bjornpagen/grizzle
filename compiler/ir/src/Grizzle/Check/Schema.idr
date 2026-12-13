@@ -550,28 +550,20 @@ export
 typeRefusalsIn : CheckedSchema -> JsonPath -> TypeDesc -> List Refusal
 typeRefusalsIn c p t = typeRefusals c.declared p t
 
-||| The row bound a declaration states for a relation-returning function: at most n rows, or none declared.
-public export
-data CallRowBound : Type where
-  RowsAtMost : Nat -> CallRowBound
-  NoDeclaredBound : CallRowBound
-
-||| The declared row bounds of the schema's functions, by name.
+||| The declared row bounds of the schema's relation-returning functions, by name: the most rows a call returns.
 export
 record CallBounds where
   constructor MkCallBounds
-  bounds : List (String, CallRowBound)
+  bounds : List (String, Nat)
 
-||| Every function's declared row bound. Desc v2's function states none, so every function is NoDeclaredBound until
-||| its node does (and Check.Program refuses every call in the first slice).
+||| Every declared function row bound. Desc v2's function declares none, so this is empty, and Check.Program refuses
+||| every call (a function with no declared bound has no sound bound, so a call to it is refused, never admitted).
 export
 declaredCallBounds : CheckedSchema -> CallBounds
-declaredCallBounds c =
-  MkCallBounds (concatMap (\s => map (\f => (f.name.text, NoDeclaredBound)) s.functions) (neToList c.desc.schemas))
+declaredCallBounds _ = MkCallBounds []
 
-||| A function's declared row bound, by its name as a call spells it.
+||| A function's declared row bound, by its name as a call spells it. Missing for an admitted call is the engine's own
+||| bug: the checker refuses every call to a function that declares none.
 export
-callRowBound : CallBounds -> String -> CallRowBound
-callRowBound b n = case lookupBy (==) n b.bounds of
-  Found r => r
-  Missing => NoDeclaredBound
+callRowBound : CallBounds -> String -> Lookup Nat
+callRowBound b n = lookupAssoc n b.bounds
