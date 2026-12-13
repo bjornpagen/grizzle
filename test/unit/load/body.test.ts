@@ -116,7 +116,7 @@ const nameOf = (s: PlStatement): string => {
 	switch (s.kind) {
 		case "perform": {
 			const [performed] = s.query.targets
-			return `perform ${performed?.expr.kind === "plVar" ? performed.expr.name : "?"}`
+			return `perform ${performed.expr.kind === "plVar" ? performed.expr.name : "?"}`
 		}
 		case "assign":
 			return s.value.kind === "cast" && s.value.expr.kind === "literal" && s.value.expr.value.kind === "text"
@@ -293,9 +293,9 @@ export const everyApplyFunctionPassesTheSqlAudit = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/load/compile.ts",
-				original: '\tconst d = names.column(internal("the cut\'s document"))\n',
-				replacement: '\tconst d = "d"\n',
-				why: "The cut's document column named by hand: the audit refuses a CTE column no generator named, the shape the structural audit refused on L2-int."
+				original: "generatedNames(carriersReadIn(carriers, statement))",
+				replacement: "carriersReadIn(carriers, statement)",
+				why: "A load statement's names left as the modules that built it named them (the stage's key set, the checks' refusal layout, the strata's RETURNING): the audit refuses every nested name no generator gave, the shape the structural audit refused on L2-int."
 			}
 		]
 	}

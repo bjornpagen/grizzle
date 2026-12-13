@@ -65,10 +65,8 @@ import { canonicalKey } from "#compiler/physical/ddl/measure.ts"
 import { inKeySet, type KeyTextSet, keySet, standsAt } from "#compiler/load/visible.ts"
 import { type LoadAdmission, unitKeyColumn } from "#compiler/load/stage.ts"
 import {
-	type Answers,
 	type LoadInsert,
 	type LoadStage,
-	refusalColumns,
 	type RefillDelta,
 	type SetCheck,
 	type SetRefill,
@@ -111,19 +109,15 @@ import {
 	and,
 	asc,
 	binary,
-	call,
 	cast,
 	col,
 	composite,
-	core,
-	cte,
 	cteRefAs,
 	derived,
 	distinctCore,
 	domainPredicate,
 	eq,
 	exists,
-	grouped,
 	gt,
 	imageDiffers,
 	lit,
@@ -132,16 +126,13 @@ import {
 	notExists,
 	operandSelect,
 	or,
-	provedSelect,
 	rowJson,
 	setOp,
 	select,
 	simpleSelect,
-	subquery,
 	target,
 	targetAs,
-	types,
-	withOf
+	types
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
@@ -571,8 +562,8 @@ const deltaCte = (read: DeltaRead, name: string): Cte => {
 /**
  * One law's statement over every document of an apply at once (load/decorrelate.ts throughDocuments): the judge's
  * statement carried through the documents, each row beside the document it holds of, read over every document's
- * delta (`deltaCte`), the refusals of the least document it holds a row of answered (`leastDocument`), each row's
- * text its witness:
+ * delta (`deltaCte`), every row it refuses answered, of whichever document, each row's text its witness; the apply keeps
+ * the least refused document's alone as it reads them (load/body.ts gathered):
  *
  *   WITH load_delta_<i>_<side> AS (<every document's rows of the side, each beside its document>), …
  *   SELECT v.load_document, <state>, <owner>, <constraint>, to_jsonb((v.c1, …))::text FROM (<carried>) AS v
@@ -597,7 +588,7 @@ const wholeDocuments = (
 	)
 	const items = outputs.map((c) => col(violation, c))
 	const witness = isNonEmpty(items) ? cast(rowJson(items), types.text) : lit.text("", types.text)
-	return leastDocument("native", {
+	return {
 		...simpleSelect(
 			[
 				targetAs(col(violation, documentColumn), "document"),
@@ -613,52 +604,6 @@ const wholeDocuments = (
 			j.reads.map((read) => deltaCte(read, cteOf(read))),
 			{ kind: "none" }
 		)
-	})
-}
-
-/**
- * Every refusal `violations` answers (load/types.ts refusalColumns) of the least document it answers one of: its rows
- * once, then those of that document, each refusal once. Only the least document is certainly refused, every one
- * before it judged over a prefix the apply keeps whole (load/types.ts, the prefix pass); a check reads every row it
- * reads where no document violates, so the rows of the others cost nothing a clean apply does not pay:
- *
- *   WITH load_v AS (<violations>) SELECT v.<c>, … FROM load_v AS v
- *     WHERE v.document = (SELECT min(l.document) FROM load_v AS l) GROUP BY v.<c>, …
- *
- * No step of it is ordered (internal steps are unordered, 24 Nov): the least document an aggregate, each refusal once a
- * group, which PostgreSQL may hash.
- */
-const leastDocument = (answers: Answers, violations: OperandSelect): OperandSelect => {
-	const all = "load_v"
-	const each = "load_e"
-	const least = "load_l"
-	const columns = refusalColumns[answers]
-	const [document] = columns
-	const outputs = mapNonEmpty(columns, (c) => col(each, c))
-	return {
-		...select(
-			grouped(
-				core(
-					outputs.map((c) => target(c)),
-					[cteRefAs(all, each)],
-					[
-						eq(
-							col(each, document),
-							subquery(writtenSublink, () =>
-								provedSelect(
-									"oneRow",
-									[target(call("min", [col(least, document)]))],
-									[cteRefAs(all, least)],
-									[]
-								)
-							)
-						)
-					]
-				),
-				outputs
-			)
-		),
-		with: withOf([cte(all, namedQuery(violations, columns))])
 	}
 }
 
@@ -758,7 +703,8 @@ const refusedRows = (
 }
 
 /**
- * A check over one stage's rows: each refused row of the least document that has one (`leastDocument`), a row refused
+ * A check over one stage's rows: each refused row, of whichever document (the apply keeps the least's, load/body.ts
+ * gathered), a row refused
  * where it meets one of `refusers` (`first`) or where `met` holds, named by the first refuser it meets, the row as its
  * witness, its stage columns as JSON:
  *
@@ -774,9 +720,7 @@ const stageCheck = (
 ): OperandSelect => {
 	/** The row as the stage holds it, each column at its pg_catalog base: no cast a refused value would raise at. */
 	const row = mapNonEmpty(stage.columns, (c) => col(stageAlias, c.name))
-	return leastDocument(
-		"native",
-		refusedRows(
+	return refusedRows(
 			refusers,
 			col(stageAlias, documentColumn),
 			cast(rowJson(row), types.text),
@@ -784,7 +728,6 @@ const stageCheck = (
 			met === "first" ? [] : [met],
 			met === "first" ? "first" : "where"
 		)
-	)
 }
 
 /** The installed table of each relation and the types of the installation, as the checks over stages read them. */
@@ -1584,9 +1527,7 @@ const foreignKeyChecks = (
 		return [
 			{
 				answers: "native",
-				query: leastDocument(
-					"native",
-					simpleSelect(
+				query: simpleSelect(
 						[
 							targetAs(col(credited, documentColumn), "document"),
 							targetAs(text(sqlstates.foreignKeyViolation), "state"),
@@ -1612,7 +1553,6 @@ const foreignKeyChecks = (
 						],
 						[...pairs.map((p): Expr => ({ kind: "isNotNull", expr: col(row, p.from) })), stands]
 					)
-				)
 			}
 		]
 	})
@@ -2006,9 +1946,7 @@ const refusedRefills = (
 		return [
 			{
 				answers: "native",
-				query: leastDocument(
-					"native",
-					refusedRows(
+				query: refusedRows(
 						refusers,
 						col(row, documentColumn),
 						cast(rowJson(mapNonEmpty(w.relation.heading, (f) => value(f.column))), types.text),
@@ -2016,7 +1954,6 @@ const refusedRefills = (
 						[sideIs(row, "refused")],
 						"where"
 					)
-				)
 			}
 		]
 	})
@@ -2127,7 +2064,7 @@ const sealedChecks = (
 		return [
 			{
 				answers: "native",
-				query: leastDocument("native", {
+				query: {
 					...simpleSelect(
 						[
 							targetAs(col(later, "d"), "document"),
@@ -2173,7 +2110,7 @@ const sealedChecks = (
 						],
 						[lt(col(later, "first"), col(later, "d"))]
 					)
-				})
+				}
 			}
 		]
 	})
@@ -2414,7 +2351,7 @@ const parameterKeyChecks = (
 		return [
 			{
 				answers: "law",
-				query: leastDocument("law", {
+				query: {
 					...simpleSelect(
 						[
 							targetAs(col(later, "d"), "document"),
@@ -2432,7 +2369,7 @@ const parameterKeyChecks = (
 						[derived(secondPass, later, false)],
 						[col(later, "met")]
 					)
-				})
+				}
 			}
 		]
 	})

@@ -318,9 +318,9 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 			{
 				file: "packages/engine/src/load/compile.ts",
 				original:
-					'\t\t\tusing: [],\n\t\t\twhere: [\n\t\t\t\tge(\n\t\t\t\t\tcol("s", stageOrdinals.document),\n\t\t\t\t\tsubquery(writtenSublink, () =>\n\t\t\t\t\t\toperandSelect(\n\t\t\t\t\t\t\tprovedCore("oneRow", [targetAs(col("c", "document"), "document")], [cteRefAs(cut, "c")], [])\n\t\t\t\t\t\t)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t],',
+					'\t\t\tusing: [],\n\t\t\twhere: [\n\t\t\t\tge(\n\t\t\t\t\tcol(dropping, stageOrdinals.document),\n\t\t\t\t\tsubquery(writtenSublink, () =>\n\t\t\t\t\t\toperandSelect(cutRead(names.relation(internal("the cut read by a drop"))))\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t],',
 				replacement:
-					'\t\t\tusing: [cteRefAs(cut, "c")],\n\t\t\twhere: [ge(col("s", stageOrdinals.document), col("c", "document"))],',
+					'\t\t\tusing: [cteRefAs(cut, "c")],\n\t\t\twhere: [ge(col(dropping, stageOrdinals.document), col("c", document))],',
 				why: "The cut's DELETE of each stage joined to the cut's one row puts each stage on a nested loop's inner side, read once a row of the cut."
 			}
 		]
@@ -411,9 +411,9 @@ export const aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow = property
 			{
 				file: "packages/engine/src/load/compile.ts",
 				original:
-					'\t\t\tusing: [],\n\t\t\twhere: [\n\t\t\t\tge(\n\t\t\t\t\tcol("s", stageOrdinals.document),\n\t\t\t\t\tsubquery(writtenSublink, () =>\n\t\t\t\t\t\toperandSelect(\n\t\t\t\t\t\t\tprovedCore("oneRow", [targetAs(col("c", "document"), "document")], [cteRefAs(cut, "c")], [])\n\t\t\t\t\t\t)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t],',
+					'\t\t\tusing: [],\n\t\t\twhere: [\n\t\t\t\tge(\n\t\t\t\t\tcol(dropping, stageOrdinals.document),\n\t\t\t\t\tsubquery(writtenSublink, () =>\n\t\t\t\t\t\toperandSelect(cutRead(names.relation(internal("the cut read by a drop"))))\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t],',
 				replacement:
-					'\t\t\tusing: [cteRefAs(cut, "c")],\n\t\t\twhere: [ge(col("s", stageOrdinals.document), col("c", "document"))],',
+					'\t\t\tusing: [cteRefAs(cut, "c")],\n\t\t\twhere: [ge(col(dropping, stageOrdinals.document), col("c", document))],',
 				why: "The cut's DELETE of each stage joined to the cut's one row puts each stage on a nested loop's inner side, read once a row of the cut, in every drawn schema's load file."
 			}
 		]
