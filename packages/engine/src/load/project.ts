@@ -202,7 +202,8 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 					stage: s.stage,
 					input: s.input,
 					texts: stageTexts(s.copy, fence),
-					keys: s.keys
+					keys: s.keys,
+					cutKeys: s.cutKeys
 				}))
 				/** Each session table of the form by its name, as the commands that make it: a stage's CREATE (one simple
 				 * Query, its fence among it), an added table's commands (sql/emit.ts addedCommands). */

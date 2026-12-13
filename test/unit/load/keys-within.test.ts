@@ -32,7 +32,8 @@ export const aDocumentIsRefusedForItsKeysExactlyWherePastTheLimit = property.exp
 				document: docOrdinal(drawn.document),
 				stages: new Map(),
 				bytes: 0,
-				mapBytes: drawn.bytes
+				mapBytes: drawn.bytes,
+				cutKeys: []
 			}
 			const within = keysWithin(bound, drawn.limit)
 			if (drawn.bytes > drawn.limit) {

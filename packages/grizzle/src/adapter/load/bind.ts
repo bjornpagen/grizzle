@@ -17,7 +17,7 @@ import {
 	type BoundDocument,
 	bindDocument,
 	creditMapMostBytes,
-	type KeyRead,
+	type StageKeys,
 	type DocOrdinal,
 	loadWrite,
 	type ServedLoad,
@@ -78,14 +78,16 @@ export interface LoadForm {
 	readonly load: ServedLoad
 	readonly form: ServedLoadForm
 	readonly write: ReturnType<typeof loadWrite>
-	/** How each insert's key reads each stage (ServedLoadStage `keys`), by the stage's name. */
-	readonly keys: (stage: string) => ReadonlyArray<KeyRead>
+	/** How each stage's rows are read for their keys (ServedLoadStage `keys`, `cutKeys`), by the stage's name. */
+	readonly keys: (stage: string) => StageKeys
 }
 
 /** The form of `load` an apply whose claims hold the contexts `present` sends (served/variants.ts variantOn). */
 export const loadForm = (load: ServedLoad, present: ReadonlySet<string>): LoadForm => {
 	const form = variantOn(load.variants, (context) => present.has(context))
-	const keys = new Map(Arr.map(form.stages, (s) => [s.stage, s.keys] as const))
+	const keys = new Map(
+		Arr.map(form.stages, (s) => [s.stage, { keys: s.keys, cutKeys: s.cutKeys }] as const)
+	)
 	return {
 		load,
 		form,

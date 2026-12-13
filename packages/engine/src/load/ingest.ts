@@ -8,6 +8,7 @@
  */
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { nominal } from "#compiler/core/brand.ts"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import {
 	type EncodedRows,
@@ -17,6 +18,7 @@ import {
 } from "#compiler/codec/binary.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { FactsBound, StageBound } from "#compiler/ir/products.ts"
+import type { CutKeyRead } from "#compiler/load/compile.ts"
 import type { DocOrdinal } from "#compiler/load/types.ts"
 import {
 	admittedCall,
@@ -45,6 +47,56 @@ export type BindRefusal = Rejected | EncodingFailure | FactsBound
  * @source src/include/utils/jsonb.h JENTRY_OFFLENMASK 0x0FFFFFFF; src/backend/utils/adt/jsonb_util.c convertJsonbObject
  */
 export const creditMapMostBytes = 2 ** 28 - 1
+
+declare const cutKeyBrand: unique symbol
+
+/**
+ * One key of a mutable or upkeep unit a document writes, spelled canonically (`documentCutKeys`, its one minter): the unit's
+ * name, a NUL, then each field of its key as its stage's binary COPY holds it, its length and its bytes in hex. A
+ * stage holds a unit key's field at its pg_catalog base whichever stage it is, so one key read from any stage of any
+ * document is one CutKey, and two documents writing one key of a unit hold equal ones (the load's cut, which an apply's
+ * documents after a refused one are skipped by where they write a key it wrote).
+ */
+export type CutKey = string & { readonly [cutKeyBrand]: true }
+
+/** A CutKey of its canonical spelling, which documentCutKeys alone spells. */
+const cutKey = nominal<string, CutKey>()
+
+/** The count of the ordinal columns a stage's row holds before its input's own (codec/binary.ts copyRows). */
+const ordinalFields = 2
+
+/**
+ * The cut keys of `rows`, one document's rows of one stage written (EncodedRows), each read of `reads` one key a row
+ * (CutKey, its canonical spelling), each once.
+ */
+export const documentCutKeys = (rows: EncodedRows, reads: ReadonlyArray<CutKeyRead>): ReadonlyArray<CutKey> => {
+	if (reads.length === 0) {
+		return []
+	}
+	const view = new DataView(rows.bytes.buffer, rows.bytes.byteOffset, rows.bytes.byteLength)
+	const keys = new Set<CutKey>()
+	for (let row = 0, offset = 0; row < rows.count; row += 1) {
+		const fields = view.getInt16(offset)
+		offset += 2
+		const spans: Array<{ readonly at: number; readonly length: number }> = []
+		for (let f = 0; f < fields; f += 1) {
+			const length = view.getInt32(offset)
+			spans.push({ at: offset + 4, length })
+			offset += 4 + Math.max(length, 0)
+		}
+		for (const read of reads) {
+			let key = `${read.unit}\u0000`
+			for (const column of read.columns) {
+				const span = defined(spans[ordinalFields + column], "a cut key's stage column")
+				const value = span.length < 0 ? "" : rows.bytes.subarray(span.at, span.at + span.length).toHex()
+				const field = [String(span.length), value]
+				key += `${field.join(":")};`
+			}
+			keys.add(cutKey(key))
+		}
+	}
+	return [...keys]
+}
 
 /**
  * The most bytes a credit map's entry spends beside its key's columns: its key text's brackets, `[` and `]`, and its
@@ -117,6 +169,15 @@ export interface BoundDocument {
 	readonly stages: ReadonlyMap<string, EncodedRows>
 	readonly bytes: number
 	readonly mapBytes: number
+	/** Each key of a mutable or upkeep unit it writes (CutKey), once: a later document of its load writing one is
+	 * skipped where it is refused. */
+	readonly cutKeys: ReadonlyArray<CutKey>
+}
+
+/** How a stage's rows are read for their keys (load/served.ts ServedLoadStage `keys`, `cutKeys`). */
+export interface StageKeys {
+	readonly keys: ReadonlyArray<KeyRead>
+	readonly cutKeys: ReadonlyArray<CutKeyRead>
 }
 
 /**
@@ -129,7 +190,7 @@ export const bindDocument = (
 	flight: FlightWrite,
 	inputs: BindInputs,
 	document: DocOrdinal,
-	keys: (stage: string) => ReadonlyArray<KeyRead>
+	keys: (stage: string) => StageKeys
 ): Result.Result<BoundDocument, BindRefusal> =>
 	Result.flatMap(
 		Result.flatMap(admittedCall(flight, inputs.members), (admission) =>
@@ -146,6 +207,7 @@ export const bindDocument = (
 			const stages = new Map<string, EncodedRows>()
 			let bytes = 0
 			let mapBytes = 0
+			const cutKeys = new Set<CutKey>()
 			for (const [name, rows] of bound.stages) {
 				if (rows.count === 0) {
 					continue
@@ -156,9 +218,13 @@ export const bindDocument = (
 				}
 				stages.set(name, encoded.value)
 				bytes += encoded.value.bytes.length
-				mapBytes += mapBytesOf(rows, keys(name))
+				const read = keys(name)
+				mapBytes += mapBytesOf(rows, read.keys)
+				for (const key of documentCutKeys(encoded.value, read.cutKeys)) {
+					cutKeys.add(key)
+				}
 			}
-			return Result.ok({ document, stages, bytes, mapBytes })
+			return Result.ok({ document, stages, bytes, mapBytes, cutKeys: [...cutKeys] })
 		}
 	)
 

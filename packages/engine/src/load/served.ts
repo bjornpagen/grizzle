@@ -25,6 +25,7 @@ import type { ArrayMember } from "#compiler/runtime/write/members.ts"
 import type { ServedMatchers } from "#compiler/scalar/regex/matcher.ts"
 import type { ServedContext, ServedPrologue, ServedRefusals } from "#compiler/served/forms.ts"
 import type { Variants } from "#compiler/served/variants.ts"
+import type { CutKeyRead } from "#compiler/load/compile.ts"
 import type { EmittedText, StageTexts } from "#compiler/sql/ast.ts"
 import type { ParamValue } from "#compiler/types/core/phantom.ts"
 
@@ -41,6 +42,9 @@ export interface ServedLoadStage {
 	/** How each insert's key reads the stage's rows (load/ingest.ts KeyRead), which ingest counts a document's credit
 	 * map bytes by (BoundDocument `mapBytes`). */
 	readonly keys: ReadonlyArray<KeyRead>
+	/** How the cut's keys read the stage's rows (load/compile.ts CutKeyRead): each unit a load's documents may share a key
+	 * of, and the stage columns of its key, by which a runner skips a refused document's later sharers. */
+	readonly cutKeys: ReadonlyArray<CutKeyRead>
 }
 
 /**
