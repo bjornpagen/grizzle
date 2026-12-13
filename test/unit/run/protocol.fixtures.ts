@@ -1,4 +1,4 @@
-import { Deadline, QueryDb, principal, read, wire, write } from "@bjornpagen/grizzle-run"
+import { Deadline, QueryDb, principal, read, write } from "@bjornpagen/grizzle-run"
 import type {
 	Encoded,
 	Login,
@@ -58,6 +58,7 @@ const login: Login<"web", { readonly author: typeof author }> = {
 		bump: statement("s_probe_bump", "SELECT bump()", "")
 	},
 	handshake: statement("s_handshake", "SELECT handshake()", ""),
+	live: { slot: "grizzle_qti", publication: "grizzle_qti" },
 	lease: {
 		statement: statement("s_lease", "SELECT lease_binding($1, $2)", ""),
 		ttlMillis: 3_600_000
@@ -84,7 +85,7 @@ const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "author
 		encode: (i) => encodedOf([i.standard])
 	},
 	cardinality: "Many",
-	decode: (rows) => Arr.map(rows, (cells) => wire.text(cells[0] ?? new Uint8Array()))
+	decode: (rows) => Arr.map(rows, (cells) => cells[0] ?? "")
 }
 
 /** A write whose function can be refused for `Alignment.key` (a Detail violating) or `Alignment.item` (a Read violating). */
@@ -97,11 +98,13 @@ const align: Write<
 	tag: "Write",
 	name: "align",
 	roles: ["author"],
-	call: {
-		statement: statement("s_align", "SELECT * FROM w_align($1)", ""),
-		encode: (i) => encodedOf([i.item])
+	calls: {
+		author: {
+			statement: statement("s_align", "SELECT * FROM w_align($1)", ""),
+			encode: (i) => encodedOf([i.item])
+		}
 	},
-	outcome: (rows) => wire.text(rows[0]?.[0] ?? new Uint8Array()),
+	outcome: (rows) => rows[0]?.[0] ?? "",
 	refusals: [
 		{
 			sqlstate: "23505",
@@ -119,7 +122,7 @@ const align: Write<
 					statement: statement("s_violating", "SELECT item FROM alignment WHERE item = $1", ""),
 					encode: (i) => encodedOf([i.item])
 				},
-				decode: (cells) => wire.text(cells[0] ?? new Uint8Array())
+				decode: (cells) => cells[0] ?? ""
 			}
 		}
 	]
@@ -130,7 +133,7 @@ type Reply =
 	| {
 			readonly tag: "Ok"
 			readonly command: string
-			readonly rows: ReadonlyArray<ReadonlyArray<Uint8Array>>
+			readonly rows: ReadonlyArray<ReadonlyArray<string>>
 	  }
 	| {
 			readonly tag: "Server"
@@ -145,20 +148,20 @@ type Reply =
 /** One message the runtime sent: its statement's name (`""` for an unnamed one) or its utility text. */
 type Sent = { readonly name: string; readonly text: string }
 
-const text = (s: string): Uint8Array => wire.writeText(s)
+const text = (s: string): string => s
 
 /** The handshake's row: modes Off and Off, PostgreSQL 19, generic plans, JIT off, GEQO at 12, collapse limits 8. */
-const handshakeRow: ReadonlyArray<Uint8Array> = [
-	text("Off"),
-	text("Off"),
-	wire.writeInt4(190_000),
-	text("force_generic_plan"),
-	wire.writeBool(false),
-	wire.writeBool(true),
-	wire.writeInt4(12),
-	wire.writeInt4(8),
-	wire.writeInt4(8),
-	text("")
+const handshakeRow: ReadonlyArray<string> = [
+	"Off",
+	"Off",
+	"190000",
+	"force_generic_plan",
+	"f",
+	"t",
+	"12",
+	"8",
+	"8",
+	""
 ]
 
 /** The default reply: each statement's ordinary answer. */

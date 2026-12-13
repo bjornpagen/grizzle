@@ -23,7 +23,8 @@
 	},
 	"dependencies": {
 		"@bjornpagen/grizzle-text": "workspace:*",
-		"pg-copy-streams": "catalog:"
+		"pg-copy-streams": "catalog:",
+		"arkregex": "catalog:"
 	},
 	"devDependencies": {
 		"@types/pg": "catalog:",

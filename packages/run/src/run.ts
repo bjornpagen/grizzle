@@ -13,6 +13,9 @@ import {
 	Effect,
 	Exit,
 	Option,
+	PubSub,
+	Queue,
+	Stream,
 	String as Str
 } from "effect"
 import { Deadline, remaining } from "#run/deadline.ts"
@@ -28,6 +31,8 @@ import {
 	type ViolatingRows,
 	type WriteError
 } from "#run/errors.ts"
+import { LiveDb } from "#run/live/leader.ts"
+import type { Tuple } from "#run/live/pgoutput.ts"
 import { type Answer, type Failure, failureOf, type StatementFailed } from "#run/pg.ts"
 import type {
 	Edge,
@@ -49,6 +54,7 @@ import type {
 	Statement,
 	StaleReason,
 	Prepared,
+	Watch,
 	Write
 } from "#run/program.ts"
 import {
@@ -231,7 +237,7 @@ const unclaimed = (
 const sameAnswer = (answers: ReadonlyArray<Answer>, i: number, j: number): boolean => {
 	const x = answers[i]?.rows[0]?.[0]
 	const y = answers[j]?.rows[0]?.[0]
-	return x !== undefined && y !== undefined && x.toHex() === y.toHex()
+	return x !== undefined && y !== undefined && x === y
 }
 
 /**
@@ -252,7 +258,7 @@ const probeCache = (session: Session, lease: Lease): Effect.Effect<void, Unavail
 				return sameAnswer(ran.answers, 0, 2)
 					? Effect.fail(
 							unavailable(
-								"connect",
+								"cache",
 								"the Hyperdrive binding caches reads; grizzle needs --caching-disabled"
 							)
 						)
@@ -266,6 +272,17 @@ const probeCache = (session: Session, lease: Lease): Effect.Effect<void, Unavail
 		}
 	})
 }
+
+/**
+ * The cache probe on its own, for a deploy gate: fails Unavailable with phase `cache` when the session's binding caches
+ * reads (read, bump, read answered the same).
+ */
+export const probeCacheOf: Effect.Effect<void, Unavailable, QueryDb | Deadline> = Effect.gen(
+	function* () {
+		const session = yield* QueryDb
+		yield* leased(session, (lease) => probeCache(session, lease))
+	}
+)
 
 /** The server's facts, read once per session; a changed mode is logged and starts the verifier, never refusing. */
 const factsOf = (session: Session): Effect.Effect<ServerFacts, Unavailable, Deadline> =>
@@ -523,7 +540,7 @@ const readRows = (
 	statement: Statement,
 	params: ReadonlyArray<Param>
 ): Effect.Effect<
-	ReadonlyArray<ReadonlyArray<Uint8Array>>,
+	ReadonlyArray<ReadonlyArray<string>>,
 	DomainRefused | Stale | Unavailable,
 	Deadline
 > =>
@@ -579,6 +596,9 @@ const edgeAt = <Row>(
 	})
 
 const pagePrepared = <I>(form: PageForm<I>, from: BidirectionalFrom): Prepared<PageCall<I>> => {
+	if (form.tag === "Positioned") {
+		return form.at
+	}
 	switch (from.tag) {
 		case "First":
 			return form.first
@@ -688,8 +708,9 @@ export const write = <I, O, K extends string, R extends string>(
 ): Effect.Effect<O, WriteError<K>, QueryDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb
-		const params = yield* encoded(program.call.encode(input))
-		const ran = yield* transact(session, who, "BEGIN", program.call.statement, params)
+		const call = program.calls[who.role]
+		const params = yield* encoded(call.encode(input))
+		const ran = yield* transact(session, who, "BEGIN", call.statement, params)
 		switch (ran.tag) {
 			case "Answered": {
 				const rows = ran.answers[2]?.rows ?? []
@@ -740,12 +761,13 @@ export const load = <I, O, K extends string, R extends string>(
 ): Effect.Effect<O, WriteError<K>, CopyDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* CopyDb
-		const params = yield* encoded(program.apply.encode(input))
+		const call = program.calls[who.role]
+		const params = yield* encoded(call.encode(input))
 		const streams = yield* Effect.forEach(program.stagingTables, (stagingTable) =>
 			encoded(stagingTable.encode(input))
 		)
 		yield* factsOf(session)
-		const prologue = yield* prologueParams(session, who, program.apply.statement.advice)
+		const prologue = yield* prologueParams(session, who, call.statement.advice)
 		yield* notPast
 		const out = yield* leased(session, (lease) =>
 			Effect.gen(function* () {
@@ -775,7 +797,7 @@ export const load = <I, O, K extends string, R extends string>(
 					yield* Effect.flatMap(c.copyIn(stagingTable.copy, chunks).pipe(copied), beforeCommit)
 				}
 				const [applied] = yield* Effect.flatMap(
-					awaited(c.statement(program.apply.statement.name, program.apply.statement.text, params)),
+					awaited(c.statement(call.statement.name, call.statement.text, params)),
 					beforeCommit
 				)
 				const committed = yield* awaited(c.utility("COMMIT"))
@@ -801,3 +823,121 @@ export const load = <I, O, K extends string, R extends string>(
 		yield* renewLease(session)
 		return out
 	})
+
+/** One event of a live read: a row's insert or change, a row's removal, or the end of the snapshot's rows. */
+export type LiveEvent<Row> =
+	| { readonly tag: "Upsert"; readonly key: string; readonly row: Row }
+	| { readonly tag: "Remove"; readonly key: string }
+	| { readonly tag: "Ready" }
+
+/** A `pg_snapshot`'s text (`xmin:xmax:xip,…`), its xids as 64-bit numbers. */
+interface Snapshot {
+	readonly xmin: bigint
+	readonly xmax: bigint
+	readonly running: ReadonlySet<bigint>
+}
+
+const snapshotOf = (text: string): Snapshot => {
+	const parts = Str.split(":")(text)
+	const part = (i: number): string => Option.getOrElse(Arr.get(parts, i), () => "")
+	const [xmin, xmax, running] = [part(0), part(1), part(2)]
+	return {
+		xmin: wire.int8(xmin),
+		xmax: wire.int8(xmax),
+		running: new Set(running === "" ? [] : Arr.map(Str.split(",")(running), wire.int8))
+	}
+}
+
+const xidSpan = 1n << 32n
+
+/**
+ * Whether the snapshot already shows the transaction of 32-bit `xid` (pgoutput's Begin carries the low half): widened
+ * by the snapshot's epoch to the 64-bit xid at or below xmax it must be, it is shown when below xmin, or below xmax
+ * and not running.
+ */
+const shows = (snapshot: Snapshot, xid: number): boolean => {
+	const candidate = (snapshot.xmax & ~(xidSpan - 1n)) | BigInt(xid)
+	const full = candidate > snapshot.xmax ? candidate - xidSpan : candidate
+	return full < snapshot.xmin || (full < snapshot.xmax && !snapshot.running.has(full))
+}
+
+/** The key text of a changed tuple at the key positions: a record literal of its key columns' texts. */
+const keyOfTuple = (tuple: Tuple, positions: ReadonlyArray<number>): Option.Option<string> => {
+	const texts: Array<string> = []
+	for (const p of positions) {
+		const cell = tuple[p]
+		if (cell?.kind !== "text") {
+			return Option.none()
+		}
+		texts.push(cell.text)
+	}
+	return Option.some(wire.recordLiteral(texts))
+}
+
+/**
+ * A live read as `who`: subscribes to the leader's commits first, reads the snapshot (one row: the rows as an array of
+ * composites, and `pg_current_snapshot()`), answers each row and `Ready`; then, for each commit the snapshot does not
+ * show that changed the watched relation, runs `refresh` over the changed keys under the same principal: a row it
+ * answers is an upsert, a changed key it does not answer that the reader holds is a removal. Every read runs under its
+ * own deadline of `perRead`.
+ */
+export const watch = <I, Row, R extends string>(
+	program: Watch<I, Row, R>,
+	input: I,
+	who: Principal<R>,
+	perRead: Duration.Input
+): Stream.Stream<LiveEvent<Row>, ReadError, QueryDb | LiveDb> =>
+	Stream.callback<LiveEvent<Row>, ReadError, QueryDb | LiveDb>((queue) =>
+		Effect.gen(function* () {
+			const session = yield* QueryDb
+			const commits = yield* LiveDb
+			const subscription = yield* PubSub.subscribe(commits)
+			const within = Deadline.within(perRead)
+			const params = yield* encoded(program.snapshot.encode(input))
+			const answered = yield* within(readRows(session, who, program.snapshot.statement, params))
+			const first = answered[0] ?? []
+			const snapshot = snapshotOf(first[1] ?? "")
+			const rows = yield* decoded(() =>
+				Arr.map(wire.array(first[0] ?? "{}"), (composite) => program.decode(wire.record(composite)))
+			)
+			const held = new Set<string>()
+			for (const row of rows) {
+				const key = program.keyOf(row)
+				held.add(key)
+				Queue.offerUnsafe(queue, { tag: "Upsert", key, row })
+			}
+			Queue.offerUnsafe(queue, { tag: "Ready" })
+			const { relation, key: positions, refresh } = program.live
+			return yield* Effect.forever(
+				Effect.gen(function* () {
+					const committed = yield* PubSub.take(subscription)
+					if (shows(snapshot, committed.xid)) {
+						return
+					}
+					const keys = Arr.dedupe(
+						Arr.flatMap(committed.changes, (c) =>
+							c.relation === relation ? Option.toArray(keyOfTuple(c.tuple, positions)) : []
+						)
+					)
+					if (keys.length === 0) {
+						return
+					}
+					const refreshParams = yield* encoded(refresh.encode({ input, keys }))
+					const fresh = yield* within(readRows(session, who, refresh.statement, refreshParams))
+					const freshRows = yield* decoded(() => Arr.map(fresh, (cells) => program.decode(cells)))
+					const answeredKeys = new Set<string>()
+					for (const row of freshRows) {
+						const key = program.keyOf(row)
+						answeredKeys.add(key)
+						held.add(key)
+						Queue.offerUnsafe(queue, { tag: "Upsert", key, row })
+					}
+					for (const key of keys) {
+						if (!answeredKeys.has(key) && held.delete(key)) {
+							Queue.offerUnsafe(queue, { tag: "Remove", key })
+						}
+					}
+				})
+			)
+		})
+	)

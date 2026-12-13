@@ -229,6 +229,15 @@ const provenance =
 
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
+	{ file: "packages/text/src/json.ts", phrase: "step", why: stepWord },
+	{ file: "packages/text/src/json.ts", phrase: "unit", why: unitWord },
+	{ file: "packages/run/src/live/leader.ts", phrase: "scope", why: scopeWord },
+	{
+		file: "packages/run/test/fixtures/web.schema.g.js",
+		phrase: "staging table",
+		why: stagingTable
+	},
+	{ file: "test/unit/run/kit.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "docs/generated-module.md", phrase: "staging table", why: stagingTable },
 	{ file: "packages/run/src/program.ts", phrase: "staging table", why: stagingTable },
 	{ file: "packages/run/src/run.ts", phrase: "staging table", why: stagingTable },

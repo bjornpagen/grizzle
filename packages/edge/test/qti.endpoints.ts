@@ -72,7 +72,7 @@ const insertItem: R.Write<Item, { readonly inserted: Item }, "Item.key", "author
 	tag: "Write",
 	name: "Item.insert",
 	roles: ["author"],
-	call: { statement: statement("s-item-insert"), encode: () => encoded([]) },
+	calls: { author: { statement: statement("s-item-insert"), encode: () => encoded([]) } },
 	outcome: () => ({ inserted: { id: "", title: "" } }),
 	refusals: []
 }
@@ -118,6 +118,7 @@ const web: R.Login<"web", { readonly author: typeof author }> = {
 	handshake: statement("s-handshake"),
 	cacheProbe: { read: statement("s-probe-read"), bump: statement("s-probe-bump") },
 	lease: { statement: statement("s-lease"), ttlMillis: 60_000 },
+	live: { slot: "grizzle_qti", publication: "grizzle_qti" },
 	verifier: { lockKey: "1", record: statement("s-record"), cases: [] },
 	roles: { author }
 }

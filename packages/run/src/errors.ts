@@ -21,7 +21,14 @@ export class DomainRefused extends Data.TaggedError("DomainRefused")<{ readonly 
 export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {}
 
 /** Where an Unavailable call stopped. */
-export type UnavailablePhase = "connect" | "handshake" | "deadline" | "connection" | "server"
+export type UnavailablePhase =
+	| "connect"
+	| "credentials"
+	| "handshake"
+	| "cache"
+	| "deadline"
+	| "connection"
+	| "server"
 
 /**
  * The call committed nothing: no connection, a read's lost connection, a deadline the server enforced (57014, 25P04)

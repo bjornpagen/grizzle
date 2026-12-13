@@ -1,14 +1,13 @@
 /**
- * The wire library generated codecs call: monomorphic readers of PostgreSQL's binary send formats (results, composite values,
- * arrays), writers of binary values for parameters and PGCOPY streams, and the quoting of text-format array and record
- * literals. Each reader takes one cell's bytes and returns its value.
+ * The wire library generated codecs call: readers of PostgreSQL's text output for results (node-postgres reads every
+ * result cell as UTF-8 text, so results are text, never binary), writers of binary values for parameters and PGCOPY
+ * streams, and the quoting of text-format array and composite literals. Each reader takes one cell's text.
  *
- * Formats: PostgreSQL 19's `*send` and `*recv` functions (src/backend/utils/adt) and COPY's binary format (docs, COPY,
- * "Binary Format"). A reader throws WireUnreadable only on bytes the server cannot have sent for the type, which the
- * runtime reports as a defect.
+ * Formats: PostgreSQL 19's `*_out` functions (ISO DateStyle, bytea_output hex), its `*recv` functions and COPY's binary
+ * format (docs, COPY, "Binary Format"). A reader throws WireUnreadable only on text the server cannot have sent for the
+ * type, which the runtime reports as a defect.
  */
-import { utf8Text } from "@bjornpagen/grizzle-text/decode"
-import { Array as Arr, Data, Option, String as Str } from "effect"
+import { Array as Arr, Data, Number as Num, Option, String as Str } from "effect"
 
 /** Bytes a reader cannot have been sent for its type: a defect of the generated module or of the server. */
 export class WireUnreadable extends Data.TaggedError("WireUnreadable")<{
@@ -18,65 +17,10 @@ export class WireUnreadable extends Data.TaggedError("WireUnreadable")<{
 /** A WireUnreadable for `reason`. */
 export const unreadable = (reason: string): WireUnreadable => new WireUnreadable({ reason })
 
-const view = (cell: Uint8Array): DataView =>
-	new DataView(cell.buffer, cell.byteOffset, cell.byteLength)
-
-const sized = (cell: Uint8Array, bytes: number, type: string): DataView => {
-	if (cell.byteLength !== bytes) {
-		throw unreadable(`${type} is ${bytes} bytes, not ${cell.byteLength}`)
-	}
-	return view(cell)
-}
-
-const utf8Out = new TextEncoder()
-
 /** Microseconds from the Unix epoch to PostgreSQL's (2000-01-01 00:00:00 UTC). */
 const pgEpochMicros = 946_684_800_000_000n
 
-/** Days from the Unix epoch to PostgreSQL's. */
-const pgEpochDays = 10_957
-
-/** A `bool`. */
-export const bool = (cell: Uint8Array): boolean => sized(cell, 1, "bool").getUint8(0) !== 0
-
-/** An `int2`. */
-export const int2 = (cell: Uint8Array): number => sized(cell, 2, "int2").getInt16(0)
-
-/** An `int4`. */
-export const int4 = (cell: Uint8Array): number => sized(cell, 4, "int4").getInt32(0)
-
-/** An `int8`, exact. */
-export const int8 = (cell: Uint8Array): bigint => sized(cell, 8, "int8").getBigInt64(0)
-
-/** A `float8`. */
-export const float8 = (cell: Uint8Array): number => sized(cell, 8, "float8").getFloat64(0)
-
-/** A `text` (or any type whose binary form is its UTF-8 text: `varchar`, `json`, a text domain). */
-export const text = (cell: Uint8Array): string => {
-	const decoded = utf8Text(cell)
-	if (decoded === undefined) {
-		throw unreadable("a text cell is not UTF-8")
-	}
-	return decoded
-}
-
-/** A `bytea`, copied out of pg's buffer. */
-export const bytea = (cell: Uint8Array): Uint8Array => cell.slice()
-
-/** A `timestamp` as microseconds since the Unix epoch (grizzle's transaction-time timestamps; no time zone is ever involved). */
-export const timestamp = (cell: Uint8Array): bigint =>
-	sized(cell, 8, "timestamp").getBigInt64(0) + pgEpochMicros
-
-/** A `date` as days since the Unix epoch. */
-export const date = (cell: Uint8Array): number => sized(cell, 4, "date").getInt32(0) + pgEpochDays
-
-/** A `uuid` in its canonical lower-case hyphenated text. */
-export const uuid = (cell: Uint8Array): string => {
-	sized(cell, 16, "uuid")
-	const hex = cell.toHex()
-	const part = (start: number, end: number): string => Str.slice(start, end)(hex)
-	return `${part(0, 8)}-${part(8, 12)}-${part(12, 16)}-${part(16, 20)}-${part(20, 32)}`
-}
+const utf8Out = new TextEncoder()
 
 const numericPositive = 0x0000
 const numericNegative = 0x4000
@@ -101,93 +45,178 @@ const allIn = (s: string, low: string, high: string, also: string): boolean => {
 	return true
 }
 
-const isZeroDigits = (digits: string): boolean => allIn(digits, "0", "0", ".")
+/** An integer's text, refused unless it is an optional `-` and digits. */
+const integerText = (cell: string, type: string): string => {
+	const digits = Str.startsWith("-")(cell) ? Str.slice(1)(cell) : cell
+	if (!isDigits(digits)) {
+		throw unreadable(`${type} is no integer: ${cell}`)
+	}
+	return cell
+}
+
+/** A `bool` (`t` or `f`). */
+export const bool = (cell: string): boolean => {
+	if (cell !== "t" && cell !== "f") {
+		throw unreadable(`bool is t or f, not ${cell}`)
+	}
+	return cell === "t"
+}
+
+/** An `int2`. */
+export const int2 = (cell: string): number => Number(integerText(cell, "int2"))
+
+/** An `int4`. */
+export const int4 = (cell: string): number => Number(integerText(cell, "int4"))
+
+/** An `int8`, exact. */
+export const int8 = (cell: string): bigint => BigInt(integerText(cell, "int8"))
+
+/** A `float8` (`NaN`, `Infinity` and `-Infinity` among them). */
+export const float8 = (cell: string): number =>
+	cell === "NaN"
+		? Number.NaN
+		: Option.getOrThrowWith(Num.parse(cell), () => unreadable(`float8 is no number: ${cell}`))
+
+/** A `text` (or any type whose output is its text: `varchar`, a text domain, `uuid`). */
+export const text = (cell: string): string => cell
+
+/** A `uuid` in its canonical lower-case hyphenated text, as uuid_out prints it. */
+export const uuid = (cell: string): string => cell
+
+/** A `bytea` from its hex output (`\x` and two hex digits a byte; bytea_output = hex). */
+export const bytea = (cell: string): Uint8Array => {
+	if (!Str.startsWith("\\x")(cell)) {
+		throw unreadable("bytea is in hex output, \\x and its digits")
+	}
+	return Uint8Array.fromHex(Str.slice(2)(cell))
+}
+
+/** A `numeric` as numeric_out prints it: its canonical decimal text, checked. */
+export const numeric = (cell: string): string => {
+	const unsigned = Str.startsWith("-")(cell) ? Str.slice(1)(cell) : cell
+	const point = Str.indexOf(".")(unsigned)
+	const whole = Option.match(point, {
+		onNone: () => unsigned,
+		onSome: (at) => Str.slice(0, at)(unsigned)
+	})
+	const fraction = Option.match(point, {
+		onNone: () => "0",
+		onSome: (at) => Str.slice(at + 1)(unsigned)
+	})
+	if (!isDigits(whole) || !isDigits(fraction)) {
+		throw unreadable(`numeric is no finite decimal: ${cell}`)
+	}
+	return cell
+}
+
+/** A two-digit or four-digit field of a date or time text, at `from`. */
+const field = (cell: string, from: number, width: number): number => {
+	const part = Str.slice(from, from + width)(cell)
+	if (part.length !== width || !isDigits(part)) {
+		throw unreadable(`not an ISO date or time: ${cell}`)
+	}
+	return Number(part)
+}
 
 /**
- * A `numeric` as its canonical decimal text, as PostgreSQL's numeric_out prints it: `-` when negative and not zero,
- * the integer digits without leading zeros (`0` when none), and exactly `dscale` fraction digits. NaN and the
- * infinities are refused: grizzle's numerics are finite by their domain.
+ * Days since 1970-01-01 of a proleptic Gregorian civil date (Howard Hinnant's days-from-civil): exact for every year,
+ * where Date.UTC reads years 0 to 99 as 1900 to 1999.
  */
-export const numeric = (cell: Uint8Array): string => {
-	if (cell.byteLength < 8) {
-		throw unreadable("numeric is at least 8 bytes")
-	}
-	const v = view(cell)
-	const ndigits = v.getInt16(0)
-	const weight = v.getInt16(2)
-	const sign = v.getUint16(4)
-	const dscale = v.getInt16(6)
-	if (ndigits < 0 || cell.byteLength !== 8 + ndigits * 2) {
-		throw unreadable("numeric's digits do not fill its cell")
-	}
-	if (sign !== numericPositive && sign !== numericNegative) {
-		throw unreadable("numeric is NaN or infinite")
-	}
-	const digit = (i: number): number => (i >= 0 && i < ndigits ? v.getInt16(8 + i * 2) : 0)
-	let integer = ""
-	for (let i = 0; i <= weight; i++) {
-		integer += integer === "" ? String(digit(i)) : Str.padStart(4, "0")(String(digit(i)))
-	}
-	integer = integer === "" ? "0" : unpadded(integer)
-	let fraction = ""
-	for (let i = weight + 1; fraction.length < dscale; i++) {
-		fraction += Str.padStart(4, "0")(String(digit(i)))
-	}
-	const body = dscale > 0 ? `${integer}.${Str.slice(0, dscale)(fraction)}` : integer
-	return sign === numericNegative && !isZeroDigits(body) ? `-${body}` : body
+const daysFromCivil = (year: bigint, month: bigint, day: bigint): bigint => {
+	const y = month <= 2n ? year - 1n : year
+	const era = (y >= 0n ? y : y - 399n) / 400n
+	const yoe = y - era * 400n
+	const doy = (153n * (month > 2n ? month - 3n : month + 9n) + 2n) / 5n + day - 1n
+	const doe = yoe * 365n + yoe / 4n - yoe / 100n + doy
+	return era * 146_097n + doe - 719_468n
 }
 
-/** A binary record (`record_send`): its fields' cells in order. A NULL field is a defect: grizzle's composite values hold none. */
-export const record = (cell: Uint8Array): ReadonlyArray<Uint8Array> => {
-	const v = view(cell)
-	const count = v.getInt32(0)
-	const fields: Array<Uint8Array> = []
-	let at = 4
-	for (let i = 0; i < count; i++) {
-		const length = v.getInt32(at + 4)
-		if (length < 0) {
-			throw unreadable("a record field is NULL")
-		}
-		at += 8
-		fields.push(cell.subarray(at, at + length))
-		at += length
+const fieldOf = (cell: string, from: number, width: number): bigint =>
+	BigInt(field(cell, from, width))
+
+/** A `date` (ISO, `YYYY-MM-DD`) as days since the Unix epoch. */
+export const date = (cell: string): number =>
+	Number(daysFromCivil(fieldOf(cell, 0, 4), fieldOf(cell, 5, 2), fieldOf(cell, 8, 2)))
+
+/**
+ * A `timestamp` (ISO, `YYYY-MM-DD HH:MM:SS[.ffffff]`, no time zone) as microseconds since the Unix epoch: grizzle's
+ * transaction-time timestamps.
+ */
+export const timestamp = (cell: string): bigint => {
+	const days = daysFromCivil(fieldOf(cell, 0, 4), fieldOf(cell, 5, 2), fieldOf(cell, 8, 2))
+	const seconds = fieldOf(cell, 11, 2) * 3600n + fieldOf(cell, 14, 2) * 60n + fieldOf(cell, 17, 2)
+	const fraction = cell.length > 19 ? Str.padEnd(6, "0")(Str.slice(20)(cell)) : "0"
+	if (!isDigits(fraction)) {
+		throw unreadable(`not an ISO timestamp: ${cell}`)
 	}
-	if (at !== cell.byteLength) {
-		throw unreadable("a record's fields do not fill its cell")
-	}
-	return fields
+	return (days * 86_400n + seconds) * 1_000_000n + BigInt(fraction)
 }
 
-/** A binary one-dimensional array (`array_send`): its elements' cells in order; an empty array has none. */
-export const array = (cell: Uint8Array): ReadonlyArray<Uint8Array> => {
-	const v = view(cell)
-	const dimensions = v.getInt32(0)
-	if (dimensions === 0) {
-		return []
+/**
+ * The items of a composite's or an array's text form between `open` and `close`, split at its outermost commas, each
+ * unquoted (a quoted item's `\\` and `\"` and its doubled `""` read back). An empty unquoted item of a record is NULL,
+ * which grizzle's values never hold.
+ */
+const items = (
+	cell: string,
+	open: string,
+	close: string,
+	what: string,
+	nullWord: string
+): ReadonlyArray<string> => {
+	if (!Str.startsWith(open)(cell) || !Str.endsWith(close)(cell)) {
+		throw unreadable(`${what} is in ${open}…${close}: ${cell}`)
 	}
-	if (dimensions !== 1) {
-		throw unreadable(`an array of ${dimensions} dimensions`)
+	const body = Str.slice(1, -1)(cell)
+	const out: Array<string> = []
+	if (body === "") {
+		return out
 	}
-	if (v.getInt32(4) !== 0) {
-		throw unreadable("an array holds NULL")
-	}
-	const count = v.getInt32(12)
-	const elements: Array<Uint8Array> = []
-	let at = 20
-	for (let i = 0; i < count; i++) {
-		const length = v.getInt32(at)
-		if (length < 0) {
-			throw unreadable("an array element is NULL")
+	let item = ""
+	let quoted = false
+	let wasQuoted = false
+	for (let i = 0; i < body.length; i++) {
+		const ch = body[i] ?? ""
+		if (quoted) {
+			if (ch === "\\") {
+				item += body[i + 1] ?? ""
+				i++
+			} else if (ch === '"' && body[i + 1] === '"') {
+				item += '"'
+				i++
+			} else if (ch === '"') {
+				quoted = false
+			} else {
+				item += ch
+			}
+		} else if (ch === '"') {
+			quoted = true
+			wasQuoted = true
+		} else if (ch === ",") {
+			if (item === nullWord && !wasQuoted) {
+				throw unreadable(`${what} holds NULL`)
+			}
+			out.push(item)
+			item = ""
+			wasQuoted = false
+		} else {
+			item += ch
 		}
-		at += 4
-		elements.push(cell.subarray(at, at + length))
-		at += length
 	}
-	if (at !== cell.byteLength) {
-		throw unreadable("an array's elements do not fill its cell")
+	if (item === nullWord && !wasQuoted) {
+		throw unreadable(`${what} holds NULL`)
 	}
-	return elements
+	out.push(item)
+	return out
 }
+
+/** A composite value's text (`record_out`): its fields' texts in order. */
+export const record = (cell: string): ReadonlyArray<string> =>
+	items(cell, "(", ")", "a composite value", "")
+
+/** A one-dimensional array's text (`array_out`): its elements' texts in order; an empty array has none. */
+export const array = (cell: string): ReadonlyArray<string> =>
+	items(cell, "{", "}", "an array", "NULL")
 
 const fixed = (bytes: number, write: (v: DataView) => void): Uint8Array => {
 	const out = new Uint8Array(bytes)

@@ -6,7 +6,8 @@ and `Grizzle.Emit.Codecs` print it) and the runtime (`packages/run`, `@bjornpage
 what each member means and how the runtime runs it. Where the two disagree, this page is fixed and the source is the
 bug.
 
-Status: **draft 3**. It takes in architecture v6 and its corrections: every call is one pipelined transaction opened by
+Status: **draft 4** (results are text; per-role calls; positioned pages; live reads refreshed by key; run against
+PostgreSQL 19 by test/pg/run). Before it, draft 3. It takes in architecture v6 and its corrections: every call is one pipelined transaction opened by
 the login's prologue; writes are function calls only; claims travel in the prologue, never as statement parameters;
 patterns and value domains are PostgreSQL's domain CHECKs alone; no call is ever refused for the plan-advice mode.
 Members marked *(may change)* wait on another lane; the rest is stable.
@@ -81,13 +82,15 @@ type NonEmpty<A> = [A, ...A[]]
 |---|---|---|
 | `Read` | `tag: "Read"`, `name`, `roles`, `prepared.statement`, `cardinality: "One" \| "Many"` | `prepared.encode`, `decode` |
 | `Page` | `tag: "Page"`, `name`, `roles`, `form` (below) | each statement's `encode`, `decode`, `cursorOf` |
-| `Write` | `tag: "Write"`, `name`, `roles`, `call.statement`, `refusals[]` | `call.encode`, `outcome`, violating codecs |
-| `Load` | `tag: "Load"`, `name`, `roles`, `stagingTables` (non-empty: `copy`, `columns`), `apply.statement`, `refusals[]` | `stagingTables[].encode`, `apply.encode`, `outcome`, violating codecs |
-| `Watch` | `tag: "Watch"`, `name`, `roles`, `snapshot.statement`, `live` | `snapshot.encode`, `decode`, `keyOf` |
+| `Write` | `tag: "Write"`, `name`, `roles`, `calls` (keyed by role: `{ [role]: { statement } }`), `refusals[]` | `calls[role].encode`, `outcome`, violating codecs |
+| `Load` | `tag: "Load"`, `name`, `roles`, `stagingTables` (non-empty: `copy`, `columns`), `calls` (keyed by role), `refusals[]` | `stagingTables[].encode`, `calls[role].encode`, `outcome`, violating codecs |
+| `Watch` | `tag: "Watch"`, `name`, `roles`, `snapshot.statement`, `live` (`relation`, `key`, `refresh.statement`) | `snapshot.encode`, `live.refresh.encode`, `decode`, `keyOf` |
 
 - **Read.** `decode(rows)` reads every row into the output: for `One` the row itself (exactly one row, else a
   defect), for `Many` the rows in result-key order.
-- **Write.** One statement, the call of the write's installed `SECURITY DEFINER` PL/pgSQL function:
+- **Write.** One call per role that may run it (`calls`, a record keyed by role name, so a role without a call cannot be written): each role's writer role `w_<role>` owns its own function,
+  with that role's row security, and the runtime runs the call of the principal's role. Each is one statement, the call
+  of an installed `SECURITY DEFINER` PL/pgSQL function:
   `SELECT * FROM "__grizzle_<root>".w_<52 base32>($1, …)`, owned by the role's writer role `w_<role>` (with
   `SET search_path = pg_catalog`, `row_security = on`, `grizzle_w.claims = ''`). Its locks, strata, maintenance of
   stored derived relations, set-wise constraint checks, per-statement `SET LOCAL pg_plan_advice.advice` and
@@ -95,17 +98,21 @@ type NonEmpty<A> = [A, ...A[]]
   the outcome and the commit mark (`pg_current_xact_id()`). There is no other write form.
 - **Load.** `stagingTables` is non-empty by type (a program that fills no staging table is a Write). Each is an installed
   `UNLOGGED` staging table `st_…` filled by `copy` (`COPY "__grizzle_<root>".st_… (cols) FROM STDIN (FORMAT binary)`);
-  `apply` calls the load's apply function `a_…`, which reads and clears the rows of its own transaction.
-- **Page.** `form` is `{ tag: "Keyset", first, after }` or `{ tag: "Bidirectional", first, after, last, before }`,
-  each a statement asking for `size + 1` rows (`last` and `before` in descending key order). *(may change: a
-  `Positioned` form, lane C-LOWER.)*
+  each of `calls` (one per role) calls the load's apply function `a_…`, which reads and clears the rows of its own
+  transaction.
+- **Page.** `form` is `{ tag: "Keyset", first, after }`, `{ tag: "Bidirectional", first, after, last, before }` or
+  `{ tag: "Positioned", at }`, each a statement asking for `size + 1` rows (`last` and `before` in descending key
+  order). A positioned page seeks a dense position column (`position >= $n`, then `size + 1`, after the input's
+  parameters), never OFFSET; its cursor names the next position.
 - **Refusal** data: `{ sqlstate, constraint, id, violating }`; `violating` is `{ tag: "Detail" }` (a checked invariant
   raised its violating keys in the error's DETAIL) or `{ tag: "Read", prepared: { statement } }` (a native constraint's
   violating rows, read after the rollback under the same principal). `sqlstate` and `constraint` are what pg reports
   (`DatabaseError.code`, `.constraint`); `id` is the constraint's id in the schema, a member of `K`.
-- **Watch** *(may change: the live lane)*. `snapshot` is one READ COMMITTED statement whose last column is
-  `pg_current_snapshot()`; `live = { publication, relations: [{ relation: "schema.table", key: [positions in the
-  pgoutput tuple] }] }`.
+- **Watch.** `snapshot` is one READ COMMITTED statement answering ONE row of two columns: `rows`, an array of the
+  row composite in result-key order, and `snapshot`, `pg_current_snapshot()`, so an empty watch still answers its
+  snapshot. `live = { relation: "schema.table", key: [positions of its key columns in a pgoutput tuple], refresh }`:
+  `refresh` is the watch's query restricted to `key = ANY($n)` after the input's parameters, its parameter the changed
+  keys, each key's text `R.wire.recordLiteral` of its key columns' texts, which `keyOf(row)` also answers.
 
 ### Logins
 
@@ -119,11 +126,12 @@ interface Login {
   loadConnections: number         // the login's declared load pool size (clients out of pipeline mode)
   slaMillis: number               // the login's declared bound on one call
   fence: { sqlstate: "GZ001"; constraint: "grizzle_fence"; diagnose: Statement }
-  domains: { constraint: string; domain: string }[]
+  domains: { constraint: string; domain: string }[]  // each domain's CHECK and each table CHECK backing it
   prologue: Statement
   handshake: Statement
   cacheProbe: { read: Statement; bump: Statement }   // (may change: lane NEXT-EDGE)
   lease: { statement: Statement; ttlMillis: number }
+  live: { slot: string; publication: string }        // the installation's replication slot and publication
   verifier: { lockKey: string; record: Statement; cases: { statement: string; prepare: string; explain: string }[] }
   roles: Record<string, { name: string; dbRole: string }>   // + each role's claims decoder and JSON printer
 }
@@ -131,7 +139,9 @@ interface Login {
 
 - **The prologue** is the one SELECT after `BEGIN` of every call: a plain SELECT of `set_config(…, true)` calls and,
   last, the fence function, run as the login itself. It is never one SECURITY DEFINER function, since PostgreSQL
-  refuses to set `role` inside one; the fence function is SECURITY DEFINER and executable by every read role. Its
+  refuses to set `role` inside one. The fence function is SECURITY DEFINER and EXECUTE-granted to the login: a
+  function's privilege is checked when the statement starts, before the SELECT's own `set_config('role', …)` takes
+  effect. Its
   parameters, in order: `$1` the role's
   `dbRole` (`set_config('role', $1, true)`: `SET LOCAL ROLE` into the role's read role, a NOLOGIN role granted to the
   login), `$2` the call's remaining deadline in whole milliseconds, at least 1 (`statement_timeout`,
@@ -151,7 +161,7 @@ interface Login {
 
 ```ts
 type Param = Uint8Array | string            // bytes: binary format; string: text format (pg's rule)
-type Cells = ReadonlyArray<Uint8Array>      // one row, binary cells in column order
+type Cells = ReadonlyArray<string>          // one row, each cell its type's output text, in column order
 type Encoded<A> = { tag: "Encoded"; value: A } | { tag: "InputRefused"; fault: { path: string[]; fault: string } }
 
 prepared.encode(input: I): Encoded<Param[]>                     // $1 on
@@ -173,7 +183,10 @@ verifier.cases[i].verdictOf(mode, explain: string): PlanVerdict // from EXPLAIN 
   and value domains are left to the domain CHECKs.
 - **Decoders** are straight-line calls of the runtime's wire readers (`R.wire.int8(cell)`, `R.wire.text(cell)`,
   `R.wire.numeric(cell)`, `R.wire.record(cell)`, `R.wire.array(cell)`, …) returning fixed-shape object literals; no
-  per-row Effect, no intermediate arrays. A reader throws only on bytes the server cannot have sent for its type,
+  per-row Effect, no intermediate arrays. Results are text: node-postgres reads every DataRow cell as UTF-8 text (its
+  protocol parser has no binary mode), so a binary result cell would arrive re-encoded and lossy. A reader parses its
+  type's output text (ISO DateStyle, `bytea_output = hex`; composites and arrays in their text forms) and throws only
+  on text the server cannot have sent for its type,
   which the runtime reports as a defect. PGCOPY streams use `R.wire.copyStream` with `R.wire.write*` fields.
 - `role.claims` takes the verified payload as `@bjornpagen/grizzle-text/json`'s `JsonObject` (strict: numbers kept as
   their text, no duplicate keys, JSON null its own arm), as the edge reads it.
@@ -182,7 +195,7 @@ verifier.cases[i].verdictOf(mode, explain: string): PlanVerdict // from EXPLAIN 
 ## Protocols
 
 The runtime runs over node-postgres (`pg` >= 8.23). Every statement is sent as `{ name, text, values, rowMode:
-"array", binary: true }` with every type parser the identity, so each cell arrives as its binary bytes. A call runs as
+"array" }` with every type parser the identity, so each cell arrives as the text the server sent. A call runs as
 a `Principal` (`R.principal(role, claims)`: the role's name, its `dbRole` and its claims' JSON).
 
 ### Reads, pages and writes
@@ -223,12 +236,18 @@ On a client of the `CopyDb` pool (out of pipeline mode), each awaited in turn: `
 the prologue, each staging table's `COPY … FROM STDIN (FORMAT binary)` with its stream, the apply call, `COMMIT`. Before
 `COMMIT` is sent every failure proves a rollback (retry safe); `CommitUnknown` only after.
 
-### Watch *(may change: the live lane)*
+### Watch
 
-A long-lived direct leader holds the installation's replication slot and fans events out through a broker (LISTEN on
-a direct deployment, a Durable Object on Workers). A subscriber subscribes first, then runs `snapshot` (one READ
-COMMITTED statement answering its rows and `pg_current_snapshot()`), drops buffered events whose commit xid the
-snapshot already shows, and streams `reset | upsert | remove | ready` keyed by `keyOf`. No REPEATABLE READ anywhere.
+A long-lived direct process runs the installation's leader (`R.LiveLeader.layer`): one replication connection
+streaming `login.live.slot` over `login.live.publication` (pgoutput protocol 1, COPY BOTH), which publishes, at each
+Commit, the transaction's 32-bit xid and the rows it changed (new rows, old rows' keys), and only then confirms the
+transaction's end position to the server, so the slot never forgets a change no subscriber was told of. A watch
+subscribes first, then runs `snapshot` and answers each row (`Upsert`) and `Ready`; for each later commit the
+snapshot does not show (its xid, widened by the snapshot's epoch, at or past xmin and running or past xmax) that
+changed `live.relation`, it runs `live.refresh` over the changed keys under its own principal: a row it answers is an
+`Upsert`, a changed key it does not answer that the watch holds is a `Remove`. Row security applies to every read;
+nothing is evaluated host-side. No REPEATABLE READ anywhere. Cross-process fan-out (LISTEN on a direct deployment, a
+Durable Object on Workers) *(may change: a later landing)*.
 
 ### Handshake
 
@@ -274,7 +293,7 @@ answer twice means the binding caches, and the isolate is refused (`Unavailable`
 | 23514 naming a constraint of `Login.domains` | `DomainRefused { domain }` |
 | GZ001 or catalog drift, diagnosed | `Stale { reason }` |
 | a write's or load's error matches a refusal `(sqlstate, constraint)` | `Refused { constraint: id, violating: Confirmed keys \| ConcurrentChange }` |
-| no connection; a read's lost connection; 57014, 55P03 or 25P04; any other server error | `Unavailable { retry: "safe", phase }` |
+| no connection (phase `connect`; `credentials` when the server refused the login's credentials, 28P01 or 28000); a read's lost connection; 57014, 55P03 or 25P04; any other server error | `Unavailable { retry: "safe", phase }` |
 | a write's or load's COMMIT handed to pg and nothing settled it, or a FATAL or PANIC answered that COMMIT | `CommitUnknown { retry: "never" }` |
 
 A read or page answers `ReadError` (`InputRefused | DomainRefused | Stale | Unavailable`); a write or load
@@ -305,6 +324,8 @@ R.read(program, input, who): Effect<O, ReadError, R.QueryDb | R.Deadline>
 R.page(program, { input, size, from }, who): Effect<PageOf<Row>, ReadError, R.QueryDb | R.Deadline>
 R.write(program, input, who): Effect<O, WriteError<K>, R.QueryDb | R.Deadline>
 R.load(program, input, who): Effect<O, WriteError<K>, R.CopyDb | R.Deadline>
+R.watch(program, input, who, perRead): Stream<LiveEvent<Row>, ReadError, R.QueryDb | R.LiveDb>
+R.probeCache: Effect<void, Unavailable, R.QueryDb | R.Deadline>   // the Hyperdrive cache probe, for a deploy gate
 R.Deadline.within(duration)(effect)          // every call runs under a deadline
 ```
 
@@ -313,4 +334,6 @@ Each deployment's layer provides the services it has: `R.NodeDb.layer({ login, c
 (the same pools registered with `attachDatabasePool`, background work by `waitUntil`, both from
 `@vercel/functions`), and `R.CloudflareDb.layer(isolate, { connectionString, waitUntil })` with
 `isolate = R.CloudflareDb.isolate(login, deploymentId)` made once at the top of the module (a `pg.Client` per lease over a
-caching-disabled Hyperdrive binding, `nodejs_compat`: `QueryDb` only, so a `load` there fails to typecheck).
+caching-disabled Hyperdrive binding, `nodejs_compat`: `QueryDb` only, so a `load` there fails to typecheck), and
+`R.LiveLeader.layer({ login, connection })` for a long-lived process that runs live reads (`LiveDb`; the connection's
+role holds REPLICATION).

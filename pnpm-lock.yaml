@@ -356,6 +356,9 @@ importers:
       '@bjornpagen/grizzle-text':
         specifier: workspace:*
         version: link:../text
+      arkregex:
+        specifier: 'catalog:'
+        version: 0.0.21(patch_hash=9afab86a59716bc2aa6fb05b0f8030bb8b0db2931a173246f4b1a0e60f4e7a8c)
       pg-copy-streams:
         specifier: 'catalog:'
         version: 7.0.0

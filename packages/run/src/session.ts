@@ -92,7 +92,7 @@ const serverVersionFloor = 190_000
 /** The most relations a join problem holds after pull-up; the collapse limits must reach it and GEQO stay above it. */
 const joinProblemCap = 8
 
-const cellAt = (cells: ReadonlyArray<Uint8Array>, i: number): Uint8Array => {
+const cellAt = (cells: ReadonlyArray<string>, i: number): string => {
 	const cell = cells[i]
 	if (cell === undefined) {
 		throw wire.unreadable(`the handshake answers 10 columns, not ${cells.length}`)
@@ -105,7 +105,7 @@ const cellAt = (cells: ReadonlyArray<Uint8Array>, i: number): Uint8Array => {
  * recorded, server_version_num, plan_cache_mode, jit, geqo, geqo_threshold, join_collapse_limit, from_collapse_limit,
  * stash.
  */
-export const handshakeFacts = (cells: ReadonlyArray<Uint8Array>): ServerFacts | Unavailable => {
+export const handshakeFacts = (cells: ReadonlyArray<string>): ServerFacts | Unavailable => {
 	const version = wire.int4(cellAt(cells, 2))
 	const planCache = wire.text(cellAt(cells, 3))
 	const geqoThreshold = wire.int4(cellAt(cells, 6))

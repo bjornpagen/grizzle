@@ -49,8 +49,12 @@ export type PlanAdviceMode = "Off" | "On"
 /** One parameter value: bytes are bound in binary format, a string in text format (pg's rule for each). */
 export type Param = Uint8Array | string
 
-/** One answered row: its cells in column order, each the binary bytes the server sent. */
-export type Cells = ReadonlyArray<Uint8Array>
+/**
+ * One answered row: its cells in column order, each the text the server sent (its type's output function's text).
+ * Results are text, never binary: node-postgres reads every DataRow cell as UTF-8 text, so a binary cell would arrive
+ * re-encoded and lossy.
+ */
+export type Cells = ReadonlyArray<string>
 
 /**
  * Why a caller's input could not be encoded: the path of the offending member and what was wrong. Generated encoders
@@ -106,14 +110,16 @@ export interface StagingTable<I> {
 	readonly encode: (input: I) => Encoded<Iterable<Uint8Array>>
 }
 
-/** A live read's replication facts. */
-export interface LiveSpec {
-	readonly publication: string
-	/** `schema.table` to the positions of its key columns in a pgoutput tuple. */
-	readonly relations: ReadonlyArray<{
-		readonly relation: string
-		readonly key: ReadonlyArray<number>
-	}>
+/**
+ * A live read's replication facts: the relation (`schema.table`, in the installation's publication), the positions of
+ * its key columns in a pgoutput tuple, and `refresh`, the watch's query restricted to `key = ANY($n)` (after the input's
+ * parameters), whose parameter is the changed keys as an array literal of key texts (each `R.wire.recordLiteral` of the
+ * key columns' texts, which `keyOf` also answers).
+ */
+export interface LiveSpec<I> {
+	readonly relation: string
+	readonly key: ReadonlyArray<number>
+	readonly refresh: Prepared<{ readonly input: I; readonly keys: ReadonlyArray<string> }>
 }
 
 /**
@@ -142,10 +148,12 @@ export type BidirectionalFrom =
 	| { readonly tag: "Before"; readonly cursor: string }
 
 /** A page form's tag. */
-export type PageFormTag = "Keyset" | "Bidirectional"
+export type PageFormTag = "Keyset" | "Bidirectional" | "Positioned"
 
 /** Where a page of a form may start. */
-export type FromOf<F extends PageFormTag> = F extends "Keyset" ? KeysetFrom : BidirectionalFrom
+export type FromOf<F extends PageFormTag> = F extends "Bidirectional"
+	? BidirectionalFrom
+	: KeysetFrom
 
 /** A page request: the program's input, the page's size (at least one), and where it starts, as its form allows. */
 export interface PageRequest<I, F extends PageFormTag> {
@@ -181,6 +189,14 @@ export type PageForm<I> =
 			readonly last: Prepared<PageCall<I>>
 			readonly before: Prepared<PageCall<I>>
 	  }
+	| {
+			/**
+			 * A seek on a dense position column (`position >= $n`, then `size + 1`, after the input's parameters), never
+			 * OFFSET: `First` binds the first position, `After c` the position the cursor names.
+			 */
+			readonly tag: "Positioned"
+			readonly at: Prepared<PageCall<I>>
+	  }
 
 /** A keyset page. Needs QueryDb. */
 export interface Page<I, Row, F extends PageFormTag, R extends string> {
@@ -208,11 +224,15 @@ export interface Write<I, O, K extends string, R extends string> {
 	readonly tag: "Write"
 	readonly name: string
 	readonly roles: ReadonlyArray<R>
-	readonly call: Prepared<I>
+	/** Each role's call: each role's writer role owns its own function, with that role's row security. */
+	readonly calls: RoleCalls<I, R>
 	/** The outcome, from the call's rows. */
 	readonly outcome: (rows: ReadonlyArray<Cells>) => O
 	readonly refusals: ReadonlyArray<Refusal<I, K>>
 }
+
+/** The calls of a write or apply function, keyed by role: a role a program names without a call cannot be written. */
+export type RoleCalls<I, R extends string> = { readonly [Role in R]: Prepared<I> }
 
 /** A load: COPY into each staging table, then one call of its apply function (`a_…`), in one transaction. */
 export interface Load<I, O, K extends string, R extends string> {
@@ -220,7 +240,8 @@ export interface Load<I, O, K extends string, R extends string> {
 	readonly name: string
 	readonly roles: ReadonlyArray<R>
 	readonly stagingTables: NonEmpty<StagingTable<I>>
-	readonly apply: Prepared<I>
+	/** Each role's apply call. */
+	readonly calls: RoleCalls<I, R>
 	readonly outcome: (rows: ReadonlyArray<Cells>) => O
 	readonly refusals: ReadonlyArray<Refusal<I, K>>
 }
@@ -230,11 +251,16 @@ export interface Watch<I, Row, R extends string> {
 	readonly tag: "Watch"
 	readonly name: string
 	readonly roles: ReadonlyArray<R>
-	/** One READ COMMITTED statement answering the rows and, in its last column, `pg_current_snapshot()`. */
+	/**
+	 * One READ COMMITTED statement answering one row of two columns: `rows`, an array of the row composite in result-key
+	 * order, and `snapshot`, `pg_current_snapshot()`, so an empty watch still answers its snapshot.
+	 */
 	readonly snapshot: Prepared<I>
+	/** A row from its fields' texts (a composite of `rows`, or a row `refresh` answers). */
 	readonly decode: (cells: Cells) => Row
+	/** A row's key text: `R.wire.recordLiteral` of its key columns' texts. */
 	readonly keyOf: (row: Row) => string
-	readonly live: LiveSpec
+	readonly live: LiveSpec<I>
 }
 
 /**
@@ -298,7 +324,10 @@ export interface Login<Name extends string, Roles> {
 	/** The login's declared bound on one call, in milliseconds. */
 	readonly slaMillis: number
 	readonly fence: Fence
-	/** Every domain constraint an input can break, by constraint name, and the domain it belongs to. */
+	/**
+	 * Every refinement CHECK an input can break, by constraint name, and the refinement type (domain) it belongs to: each
+	 * domain's own constraint and each table CHECK that backs it on a column.
+	 */
 	readonly domains: ReadonlyArray<{ readonly constraint: string; readonly domain: string }>
 	/**
 	 * The one SELECT after `BEGIN` of every call: `$1` the role to `SET ROLE` to, `$2` the remaining deadline in whole
@@ -315,6 +344,8 @@ export interface Login<Name extends string, Roles> {
 	readonly handshake: Statement
 	/** The binding's lease: `lease_binding($1 deployment, $2 fingerprint)`, renewed when a quarter of `ttlMillis` passed. */
 	readonly lease: { readonly statement: Statement; readonly ttlMillis: number }
+	/** The installation's logical replication slot and the publication of every relation a watch reads. */
+	readonly live: { readonly slot: string; readonly publication: string }
 	readonly verifier: {
 		/** The transaction's advisory lock key (a decimal int8) that elects one verifier per installation. */
 		readonly lockKey: string

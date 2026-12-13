@@ -1,6 +1,6 @@
 /**
  * The runtime's one contact with node-postgres: a Connection over a pg client, which sends named prepared statements
- * and unnamed utility statements with binary results, and COPY streams, and classifies every rejection pg gives into
+ * and unnamed utility statements with text results, and COPY streams, and classifies every rejection pg gives into
  * a server error (its SQLSTATE, constraint and DETAIL) or a lost connection. Nothing past this module sees pg's types,
  * whose rows and values are `any`.
  */
@@ -8,7 +8,7 @@ import { Array as Arr, Data, type Effect, String as Str } from "effect"
 import type * as Pg from "pg"
 import type { Cells, Param } from "#run/program.ts"
 
-/** What a statement answered: its command tag and its rows' binary cells. */
+/** What a statement answered: its command tag and its rows' text cells. */
 export interface Answer {
 	readonly command: string
 	readonly rows: ReadonlyArray<Cells>
@@ -44,7 +44,7 @@ export interface Connection {
 	readonly backend: number
 }
 
-/** Every type parser the identity: a binary cell arrives as its bytes, untouched. */
+/** Every type parser the identity: a cell arrives as the text the server sent, untouched. */
 export const rawTypes: Pg.CustomTypesConfig = { getTypeParser: () => (value: unknown) => value }
 
 const textField = (error: object, key: string): string => {
@@ -82,12 +82,10 @@ const cellsOf = (row: unknown): Cells => {
 			failure: { tag: "Lost", message: "pg answered a row that is no array" }
 		})
 	}
-	const cells: Array<Uint8Array> = []
+	const cells: Array<string> = []
 	for (const cell of row) {
-		if (!(cell instanceof Uint8Array)) {
-			throw new StatementFailed({
-				failure: { tag: "Lost", message: "a result cell is NULL or not binary" }
-			})
+		if (typeof cell !== "string") {
+			throw new StatementFailed({ failure: { tag: "Lost", message: "a result cell is NULL" } })
 		}
 		cells.push(cell)
 	}
@@ -109,13 +107,12 @@ const rejected = (cause: unknown): never => {
 	throw new StatementFailed({ failure: failureOf(cause) })
 }
 
-/** One query as pg takes it: named (or `""`, the unnamed statement), array rows, binary results, raw cells. */
+/** One query as pg takes it: named (or `""`, the unnamed statement), array rows, text results, raw cells. */
 export interface PgQuery {
 	readonly name: string
 	readonly text: string
 	readonly values: Array<Param>
 	readonly rowMode: "array"
-	readonly binary: true
 	readonly types: Pg.CustomTypesConfig
 }
 
@@ -141,11 +138,11 @@ export type CopyIn = (
 export const connectionOf = (client: PgClient, copyIn: CopyIn): Connection => ({
 	statement: (name, text, values) =>
 		client
-			.query({ name, text, values: [...values], rowMode: "array", binary: true, types: rawTypes })
+			.query({ name, text, values: [...values], rowMode: "array", types: rawTypes })
 			.then(answerOf, rejected),
 	utility: (text) =>
 		client
-			.query({ name: "", text, values: [], rowMode: "array", binary: true, types: rawTypes })
+			.query({ name: "", text, values: [], rowMode: "array", types: rawTypes })
 			.then(answerOf, rejected),
 	copyIn,
 	backend: client.processID

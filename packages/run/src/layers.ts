@@ -68,12 +68,19 @@ const copyInOf =
 			pump()
 		})
 
-const connectFailed = (cause: unknown): Unavailable =>
-	new Unavailable({
+/** SQLSTATEs of a server refusing the login's credentials: invalid_password, invalid_authorization_specification. */
+const credentialCodes: ReadonlySet<string> = new Set(["28P01", "28000"])
+
+/** A connection that did not open: refused for the login's credentials, or not reached. */
+const connectFailed = (cause: unknown): Unavailable => {
+	const failure = failureOf(cause)
+	return new Unavailable({
 		retry: "safe",
-		phase: "connect",
-		detail: Error.isError(cause) ? cause.message : String(cause)
+		phase:
+			failure.tag === "Server" && credentialCodes.has(failure.code) ? "credentials" : "connect",
+		detail: failure.message
 	})
+}
 
 /** A lease of a pooled client: released to the pool when clean, destroyed (`release(err)`) otherwise. */
 const pooledLease = (pool: Pg.Pool): Effect.Effect<Lease, Unavailable> =>
