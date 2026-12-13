@@ -33,6 +33,7 @@ import {
 	firstCore,
 	type ForeignKeyColumn,
 	type FromItem,
+	type FromSource,
 	type FunctionCall,
 	type Insert,
 	type KeyColumn,
@@ -60,6 +61,7 @@ import {
 	policyFilters
 } from "#compiler/sql/ast.ts"
 import { presentItems } from "#compiler/sql/ast.ts"
+import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import { amongCondition, amongRows, domainPredicate, types } from "#compiler/sql/build.ts"
 import { type Lexed, lex, type Token } from "#compiler/sql/lexer.ts"
 import { operandsAlias } from "#compiler/sql/operands.ts"
@@ -112,7 +114,8 @@ const auditRuleCode = {
 	untypedLiteral: "UnsupportedOperation",
 	checkWithoutIsTrue: "UnsupportedOperation",
 	domainCheckRefusingNull: "UnsupportedOperation",
-	caseWithoutElse: "UnsupportedOperation"
+	caseWithoutElse: "UnsupportedOperation",
+	deleteEach: "UnsupportedOperation"
 } as const satisfies Record<string, "MalformedDescription" | "UnsupportedOperation">
 
 type AuditRule = keyof typeof auditRuleCode
@@ -122,6 +125,59 @@ interface SqlViolation {
 	/** A path into the statement ("body.targets[0].expr") or a text offset ("offset 42"). */
 	readonly where: string
 	readonly detail: string
+}
+
+/** Whether `source` reads the stored table `table` itself: a table, a bound read of it or a probe of it. */
+const readsTable = (source: FromSource, table: ObjectName): boolean =>
+	(source.kind === "table" || source.kind === "read" || source.kind === "probe") &&
+	source.table.schema === table.schema &&
+	source.table.name === table.name
+
+/** The sources a FROM list joins at its own level, each join chain's every source. */
+const levelSources = (from: ReadonlyArray<FromItem>): ReadonlyArray<FromSource> =>
+	Arr.flatMap(from, (item) =>
+		item.kind === "joins" ? [item.first, ...Arr.map(item.steps, (s) => s.source)] : [item]
+	)
+
+/** The places `query` reads `table` at, every level's. */
+const readsOf = (query: OperandSelect, table: ObjectName): number => {
+	const reads: Array<FromSource> = []
+	visitSelect(query, {
+		...inertVisitor,
+		fromItem: (item) => {
+			if (item.kind !== "joins" && readsTable(item, table)) {
+				reads.push(item)
+			}
+		}
+	})
+	return reads.length
+}
+
+/**
+ * What a deleteEach's cursor states that its lock and CURRENT OF cannot reach exactly one row of its table by, past
+ * what PostgreSQL refuses of FOR UPDATE itself (a set operation, DISTINCT, GROUP BY or an aggregate, 0A000): its lock on
+ * no item of its query's top level; on one that neither is the table nor is a LATERAL derived table fenced by OFFSET 0
+ * reading it, so the probe's keyed read stands apart; or the table read at more than one place of the query, where
+ * the rows its lock reaches are not those its rows name. Its cursor, loop and CURRENT OF are the printer's alone
+ * (sql/print.ts), so none is audited here.
+ */
+const deleteEachFaults = (statement: Extract<PlStatement, { readonly kind: "deleteEach" }>): ReadonlyArray<string> => {
+	const body = statement.query.body
+	const top = body.kind === "core" ? levelSources(body.from) : []
+	const [item, ...more] = Arr.filter(top, (s) => "alias" in s && s.alias === statement.lockOf)
+	const lock =
+		item === undefined || more.length > 0
+			? [`its lock names ${statement.lockOf}, which ${item === undefined ? "no" : "more than one"} item of its query's top level is`]
+			: readsTable(item, statement.table)
+				? []
+				: item.kind === "derived" && item.lateral !== false && item.query.fence !== "none" && readsOf(item.query, statement.table) > 0
+					? []
+					: [`its lock's item ${statement.lockOf} is neither ${statement.table.name} nor a LATERAL derived table fenced by OFFSET 0 reading it`]
+	const reads = readsOf(statement.query, statement.table)
+	return [
+		...lock,
+		...(reads === 1 ? [] : [`its cursor's query reads ${statement.table.name} at ${String(reads)} places, where its lock reaches one row of it`])
+	]
 }
 
 /** A bit-string literal's digits: hex alone, in 0-9 and A-F, the one spelling grizzle writes. */
@@ -2156,6 +2212,16 @@ class StatementAuditor {
 				})
 				return
 			case "setConstraints":
+				return
+			case "deleteEach":
+				this.at("query", () => {
+					this.embedded(() => {
+						this.select(statement.query, { pl: true, outermost: false, topLevel: true })
+					})
+				})
+				for (const fault of deleteEachFaults(statement)) {
+					this.report("deleteEach", fault, "query")
+				}
 				return
 			case "into": {
 				const into = statement.statement

@@ -37,6 +37,7 @@ import { wellFormed } from "#compiler/core/text.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { sessionTypeRef } from "#compiler/ir/physical.ts"
 import type { KeyRead } from "#compiler/load/ingest.ts"
+import { inKeySet, type KeySet } from "#compiler/load/visible.ts"
 import type { RelationLaws } from "#compiler/laws/model/uniques.ts"
 import {
 	type RowLineage,
@@ -180,15 +181,15 @@ export interface LoadRelation {
  * (`holds`, `column` its value of an installed column), such as a reference whose target stands; or the keys a sealed
  * unit another transaction founded, which the row's unit key (`key`, the installed columns of the row that hold it, in
  * the unit's order) must not be one of (`unfounded`): `founded` reads them from `candidates`, a query whose columns
- * `u1` .. `un` are unit keys, as a whole set, the unit's members joined at it and their twins anti-joined, so no
- * correlated sub-link reads a session table.
+ * `u1` .. `un` are unit keys, as a set built once (load/visible.ts keySet), the unit's root joined at them and its twin
+ * excepted, which a row's unit key is probed in (inKeySet), so no read of them runs per row.
  */
 export type LoadAdmission =
 	| { readonly kind: "holds"; readonly expr: Expr }
 	| {
 			readonly kind: "unfounded"
 			readonly key: NonEmptyReadonlyArray<string>
-			readonly founded: (candidates: OperandSelect) => OperandSelect
+			readonly founded: (candidates: OperandSelect) => KeySet
 	  }
 
 /** The column of a unit key's `i`th field a founded-keys query reads and answers (LoadAdmission `unfounded`). */
@@ -689,54 +690,38 @@ const admitted = (
 			kind: "query",
 			query: {
 				...q,
-				with: withOf([
-					cte(source, query),
-					...unfounded.map(
-						(u): Cte => ({
-							name: u.name,
-							materialized: "MATERIALIZED",
-							query: u.founded(
-								select(
-									distinctCore(
-										mapNonEmpty(u.key, (k, i) => targetAs(column(k), unitKeyColumn(i))),
-										[cteRefAs(source, alias)],
-										[]
-									)
-								)
-							)
-						})
-					)
-				])
+				with: withOf([cte(source, query)])
 			}
 		}
 	})
-	const unfounded = admissions.flatMap((a, i) =>
-		a.kind === "unfounded"
-			? [{ ...a, name: `${at}_load_founded${String(i)}`, alias: `${at}_load_founded${String(i)}_k` }]
-			: []
-	)
+	/**
+	 * Each sealed unit's keys another transaction founded among the source's, a set the insert builds once
+	 * (load/visible.ts keySet, an InitPlan), each row's unit key probed in it: none a row's own, and no read of the
+	 * founded keys, nor of the root or its twin, runs per row of the insert. The set's text is no more than the source's
+	 * candidate unit keys' (a founded key is one of them), each the leading columns of the key of a row the insert
+	 * reads from its stage, whose credit entry over the whole key ingest counts in its document's mapBytes (load/ingest.ts),
+	 * so the apply's cut bounds the set within creditMapMostBytes too.
+	 */
 	const admits: ReadonlyArray<Expr> = [
 		...admissions.flatMap((a) => (a.kind === "holds" ? [a.expr] : [])),
-		...unfounded.map((u) => not({ kind: "isNotNull", expr: col(u.alias, unitKeyColumn(0)) }))
+		...admissions.flatMap((a) => {
+			if (a.kind !== "unfounded") {
+				return []
+			}
+			const byUnit = new Map(a.key.map((k, i) => [unitKeyColumn(i), k] as const))
+			const set = a.founded(
+				select(
+					distinctCore(
+						mapNonEmpty(a.key, (k, i) => targetAs(column(k), unitKeyColumn(i))),
+						[cteRefAs(source, alias)],
+						[]
+					)
+				)
+			)
+			return [not(inKeySet(set, (c) => column(defined(byUnit.get(c), "a unit key column of the founded set"))))]
+		})
 	]
-	const least = leastJoin(read, lineage, column, at)
-	/**
-	 * Each sealed unit's keys another transaction founded among the source's, a MATERIALIZED CTE of the insert's computed
-	 * once (its root's rows less its twin's), anti-joined: none a row's own. Its read is a CTE scan wherever the plan puts
-	 * it, never the twin or the root rescanned per row of the insert.
-	 */
-	const joined = {
-		...least,
-		from: unfounded.reduce<FromItem>(
-			(from, u) =>
-				withStep(from, {
-					kind: "left",
-					source: cteRefAs(u.name, u.alias),
-					on: and(mapNonEmpty(u.key, (k, i) => eq(col(u.alias, unitKeyColumn(i)), column(k))))
-				}),
-			least.from
-		)
-	}
+	const joined = leastJoin(read, lineage, column, at)
 	const [firstUnique, ...otherUniques] = r.uniques
 	if (firstUnique === undefined) {
 		return rows(

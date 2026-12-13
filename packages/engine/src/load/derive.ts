@@ -53,6 +53,8 @@ import type { DeltaSide } from "#compiler/ir/rel.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import { type SetRefill, stageOrdinals, type Twin } from "#compiler/load/types.ts"
 import { entryBytes, type Measured } from "#compiler/load/visible.ts"
+import { tidDeleterOf } from "#compiler/physical/ddl/tid-delete.ts"
+import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import { installedTexts } from "#compiler/physical/ddl/context.ts"
 import {
@@ -558,6 +560,8 @@ const refillAt = (
 		defect(`stored relation ${u.relation}'s rows at a load's touched keys, a query of rows`)
 	}
 	const { upsert, staging, dropped, refused } = keyedRefillOf(create, key, {
+		deleter: tidDeleterOf(b.names.schema, u.relation),
+		row: { kind: "named", schema: installedTypes(create.name.schema), name: create.name.name, typmod: [], array: false },
 		derived: restricted.derived,
 		dropped: restricted.dropped,
 		units: touchedUnits(b, u, twins),
@@ -619,10 +623,14 @@ const refillAt = (
 			[]
 		)
 	}
-	/** The dropped rows as the removal names them (refill.ts Refilled `dropped` `rows`), its DELETE's and its delta
+	/** The dropped rows as the removal names them (refill.ts Refilled `dropped` `rows`), its deletion's and its delta
 	 * record's one read of them. */
 	const goneName = "load_gone"
-	/** The dropped rows recorded in the delta: each one's document, `removed`, its columns, as the DELETE removes it. */
+	/** The deletion of the dropped rows (refill.ts Refilled `dropped` `deleted`), its one row read beside each recorded
+	 * row, so it runs where any row is dropped. */
+	const deletedName = "load_dropped"
+	/** The dropped rows recorded in the delta: each one's document, `removed`, its columns, each read beside the
+	 * deletion's one row, so the deletion runs where a row is recorded. */
 	const droppedArm = provedCore(
 		"keyed",
 		[
@@ -630,7 +638,10 @@ const refillAt = (
 			target(lit.text(refillSides.removed, types.text)),
 			...columns.map((c) => target(col(goneName, c)))
 		],
-		[{ kind: "cte", name: goneName, alias: { kind: "own" }, rows: "operand" }],
+		[
+			{ kind: "cte", name: goneName, alias: { kind: "own" }, rows: "operand" },
+			{ kind: "cte", name: deletedName, alias: { kind: "own" }, rows: "operand" }
+		],
 		[]
 	)
 	/** The delta's arms before the MERGE's removed rows: the DELETE's first, then the MERGE's added rows; the refused
@@ -639,8 +650,8 @@ const refillAt = (
 	 * The removal: the derived rows staged into `staged`, computed once here, and, where the refill drops any, the
 	 * DELETE of the dropped rows with its rows recorded in the delta, each a statement part the other does not read:
 	 *
-	 *   WITH <sides>, d, u, gone AS MATERIALIZED (<dropped rows>), DELETE … WHERE ctid = ANY (ARRAY(… gone)),
-	 *     logged AS (INSERT INTO <delta> SELECT … FROM gone)
+	 *   WITH <sides>, d, u, gone AS MATERIALIZED (<dropped rows>), dropped AS MATERIALIZED (SELECT <deleter>(ARRAY(… gone))),
+	 *     logged AS (INSERT INTO <delta> SELECT … FROM gone, dropped)
 	 *   INSERT INTO <staged> SELECT u.document, d.* FROM d, u WHERE …
 	 */
 	const removal: Insert = {
@@ -654,11 +665,7 @@ const refillAt = (
 						recursive: false,
 						ctes: [
 							{ name: goneName, materialized: "MATERIALIZED", query: dropped.rows },
-							{
-								name: "load_dropped",
-								materialized: "planner",
-								query: dropped.statement(goneName)
-							},
+							{ name: deletedName, materialized: "MATERIALIZED", query: dropped.deleted(goneName) },
 							{
 								name: "load_logged",
 								materialized: "planner",
@@ -742,7 +749,7 @@ const refillAt = (
 				[
 					target(col(measured, documentColumn)),
 					target(col(measured, refillReturning.side)),
-					target(call("sum", [entryBytes(measuredChange, measured)]))
+					target(call("sum", [entryBytes(measuredChange, (c) => col(measured, c))]))
 				],
 				[{ kind: "table", table: deltaTable, alias: measured }],
 				[

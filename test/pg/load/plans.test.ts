@@ -39,12 +39,13 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
-import { deletersOf, loadPlans, type Store } from "#test/support/load/explain.ts"
+import { deletersOf, loadPlans, type Store, uniqueKeysOf } from "#test/support/load/explain.ts"
 import {
 	cursorBreaksOf,
 	deleteTargetReadsOf,
 	type Read,
-	refusedReadsOf
+	refusedReadsOf,
+	seekBreaksOf
 } from "#test/support/load/probes.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
 import {
@@ -109,6 +110,7 @@ const lawOver = (load: ServedLoad, installed: Installed, store: Store) =>
 			store,
 			deletersOf(installed.installation)
 		)
+		const keys = yield* uniqueKeysOf(explainer)
 		return {
 			refused: Arr.flatMap(plans, ({ text, plan }) => {
 				const probes = refusedReadsOf(plan)
@@ -117,6 +119,9 @@ const lawOver = (load: ServedLoad, installed: Installed, store: Store) =>
 					: [`${Arr.join(probes, "; ")} in ${Str.slice(0, 240)(text)}`]
 			}),
 			deletes: Arr.flatMap(plans, ({ plan }) => deleteTargetReadsOf(plan)),
+			seeks: Arr.flatMap(plans, ({ text, plan }) =>
+				Arr.map(seekBreaksOf(plan, keys), (b) => `${b} in ${Str.slice(0, 240)(text)}`)
+			),
 			cursors: Arr.flatMap(plans, (p) =>
 				p.kind === "cursor"
 					? Arr.map(cursorBreaksOf(p.plan, p.table), (b) => `${b} in ${Str.slice(0, 240)(p.text)}`)
@@ -136,6 +141,11 @@ const assertLaw = (found: Effect.Success<ReturnType<typeof lawOver>>): void => {
 		found.cursors,
 		[],
 		"every deleter's cursor locks each row of its relation an index read reaches, the LockRows directly over the read"
+	)
+	assert.deepEqual(
+		found.seeks,
+		[],
+		"every keyed read of a stored relation seeks a key its statement binds whole, none of it left to a Filter"
 	)
 	assert.deepEqual(
 		found.refused,
@@ -270,8 +280,25 @@ export const aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow = property
 			kind: "specification",
 			name: "EXPLAIN (GENERIC_PLAN, FORMAT JSON) of a drawn schema's load file's statements over its session tables"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow:3.0:1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a drawn G1R13(a, pred(b), c) contained in G1R12(a, b, c), G1R12 inserted by the same statement (D's wave 1 on 9ab71d82): its admit read the insert's CTE by a correlated EXISTS under an OR, a SubPlan scanning it once a staged row, and its store probe compared b in numeric, keyed on (a, c) alone; load/checks.ts visibleTarget now reads the statement's inserted keys as one set built once (load/visible.ts keySet) and generatedOver casts a generation to its column's type",
+				since: "2026-12-13"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/load/checks.ts",
+				original:
+					"\t\t\t\t\t: { when: [...when.when, when.expr, ...expr.when], expr: stored(expr.expr) }\n",
+				replacement:
+					"\t\t\t\t\t: { when: [...when.when, when.expr, ...expr.when], expr: expr.expr }\n",
+				why: "An admit that reads a partial generated column (pred(b)) as its generation's own type, numeric, not the column's, binds the referenced key's column through a cast no index of it seeks: the store probe seeks a prefix of the key and filters the rest."
+			},
 			{
 				file: "packages/engine/src/load/compile.ts",
 				original:

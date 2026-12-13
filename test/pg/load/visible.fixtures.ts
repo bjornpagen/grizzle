@@ -466,7 +466,7 @@ export const visibleRun = (
 			for (const side of ["added", "removed"] as const) {
 				for (const by of [w.key, [w.key[0]]] as const) {
 					const measured = yield* q(
-						`SELECT pg_catalog.pg_column_size(${printExpr(sideMap(w, side, by))}) AS held, (SELECT COALESCE(sum(${printExpr(entryBytes(w, "load_q"))}), 0) FROM ${at("delta")} AS load_q WHERE load_q.load_side = '${side}') AS measured`
+						`SELECT pg_catalog.pg_column_size(${printExpr(sideMap(w, side, by))}) AS held, (SELECT COALESCE(sum(${printExpr(entryBytes(w, (c) => col("load_q", c)))}), 0) FROM ${at("delta")} AS load_q WHERE load_q.load_side = '${side}') AS measured`
 					)
 					const row = measured.rows[0] ?? {}
 					assert.ok(

@@ -45,8 +45,8 @@ export const aSessionsLaterPutWritesAndRefusesAsAFreshSessionsDoes = property.ex
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: "(statement.copy)}) ON COMMIT DELETE ROWS`",
-				replacement: "(statement.copy)}) ON COMMIT PRESERVE ROWS`",
+				original: `(statement.copy)}) \${heapAccess} ON COMMIT DELETE ROWS\``,
+				replacement: `(statement.copy)}) \${heapAccess} ON COMMIT PRESERVE ROWS\``,
 				why: "A stage kept past its call's COMMIT: the session's second put copies its rows beside the first put's, and its statements, reading the whole stage, put the first put's facts again after their delete, where a fresh session's put of the same facts leaves them deleted."
 			}
 		]
