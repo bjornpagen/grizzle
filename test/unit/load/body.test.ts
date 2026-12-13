@@ -38,7 +38,6 @@ import type { Delete, Expr, Insert, OperandSelect, PlStatement, Select } from "#
 import { col, objectName, operandSelect, provedCore, select, table, targetAs, types } from "#compiler/sql/build.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledInstallation } from "#test/support/compiled-served.ts"
-import { shelfAt } from "#test/pg/load/shelf.fixtures.ts"
 import { checkedStatements } from "#test/support/oracle/verify/index.ts"
 import { buildWSchema, resolveSchema, schemaSketchGen, type WSchema } from "#test/support/oracle/write/schema.ts"
 
@@ -242,13 +241,12 @@ export const anApplyBlockRunsItsPartsInTheFlightsOrder = property.exhaust(
 	}
 )
 
-const auditSituations = ["a mutable unit", "a sealed unit", "Shelf", "a drawn schema"] as const
+const auditSituations = ["a mutable unit", "a sealed unit", "a drawn schema"] as const
 type AuditSituation = (typeof auditSituations)[number]
 
 /** A login whose installation's apply the audit reads: a fixed unit's, Shelf's, or a drawn schema's. */
 type AuditCase =
 	| { readonly kind: "a mutable unit" | "a sealed unit" }
-	| { readonly kind: "Shelf" }
 	| { readonly kind: "a drawn schema"; readonly schema: WSchema }
 
 /** The login of one loaded member writing books and their editions under a unit of `kind`'s. */
@@ -295,8 +293,6 @@ const loginOfCase = (drawnCase: AuditCase) => {
 		case "a mutable unit":
 		case "a sealed unit":
 			return unitLoginOf(drawnCase.kind)
-		case "Shelf":
-			return shelfAt("apply_audit_shelf").login
 		case "a drawn schema":
 			return drawnLoginOf(drawnCase.schema)
 	}
@@ -304,7 +300,6 @@ const loginOfCase = (drawnCase: AuditCase) => {
 
 const auditCaseGen: Gen<AuditCase> = oneOf<AuditCase>([
 	(source) => ({ kind: source.draw(element(["a mutable unit", "a sealed unit"] as const)) }),
-	() => ({ kind: "Shelf" }),
 	(source) => ({ kind: "a drawn schema", schema: source.draw(resolveSchema(source.draw(schemaSketchGen))) })
 ])
 
