@@ -112,7 +112,11 @@ export const numericOf = (precision: number, scale: number): Typed<Numeric, stri
 
 const isPatternFlag = (f: string): f is D.PatternFlag => patternFlags.some((p) => p === f)
 
-/** A pattern of the description from an arkregex pattern: its source and its flags, refusing a flag it holds none of. */
+/**
+ * A pattern of the description from an arkregex pattern: its source and its flags, refusing a pattern without `u`
+ * (without it, a pattern reads a string by its UTF-16 halves, not its code points) and any flag a domain's CHECK reads otherwise (`i`, `m`, `v`,
+ * and the matcher's `d`, `g`, `y`).
+ */
 const patternOf = (
 	r: Regex,
 	span: SourceSpan
@@ -120,14 +124,22 @@ const patternOf = (
 	const flags = Array.from(r.flags)
 	return {
 		pattern: { source: r.source, flags: flags.filter(isPatternFlag) },
-		refusals: flags.flatMap((f) =>
-			refusedWhen(
-				!isPatternFlag(f),
+		refusals: [
+			...flags.flatMap((f) =>
+				refusedWhen(
+					!isPatternFlag(f),
+					"GZ0107",
+					span,
+					`a pattern's flag ${JSON.stringify(f)} has no meaning in a domain's CHECK`
+				)
+			),
+			...refusedWhen(
+				!flags.includes("u"),
 				"GZ0107",
 				span,
-				`a pattern's flag ${JSON.stringify(f)} has no meaning in a domain's CHECK`
+				'a pattern reads code points: state the "u" flag'
 			)
-		)
+		]
 	}
 }
 

@@ -5,8 +5,11 @@ import { regex } from "arkregex"
 
 export const Qti = g.schema("Qti")
 
-export const UserId = Qti.refinement("UserId", g.str.matching(regex("^user_[0-9A-Za-z]{1,32}$")))
-export const ItemId = Qti.refinement("ItemId", g.str.matching(regex("^i_[0-9a-z]{1,32}$")))
+export const UserId = Qti.refinement(
+	"UserId",
+	g.str.matching(regex("^user_[0-9A-Za-z]{1,32}$", "u"))
+)
+export const ItemId = Qti.refinement("ItemId", g.str.matching(regex("^i_[0-9a-z]{1,32}$", "u")))
 export const StandardId = Qti.refinement(
 	"StandardId",
 	g.str.matching(regex("^[A-Z0-9.]{1,64}$", "u"))

@@ -111,7 +111,7 @@ description; relations, queries and update programs share one namespace (a princ
 | Node | Arms / members |
 |---|---|
 | `NumericPrecision` | `{kind:"any"}` (no typmod, every numeric value) \| `{kind:"fixed", precision: int, scale: int}` |
-| `Pattern` | `source: string`, `flags: ("i" \| "m" \| "s" \| "u" \| "v")[]` **set** (an arkregex pattern's source and flags; the engine refuses a construct PostgreSQL's ARE reads otherwise, naming it, and at run time PostgreSQL's domain CHECK alone checks values) |
+| `Pattern` | `source: string`, `flags: ("s" \| "u")[]` **set**, holding `u` always (an arkregex pattern's source and flags; the engine refuses a construct PostgreSQL's ARE reads otherwise, naming it, and at run time PostgreSQL's domain CHECK alone checks values) |
 | `ByteBound` | `{kind:"unbounded"}` (its patterns' bound, if any) \| `{kind:"atMost", bytes: int}` |
 | `EnumSubset` | `{kind:"every"}` \| `{kind:"some", values: string[]+ set}` |
 | `Attribute` | `name`, `type: Type` |
@@ -309,14 +309,14 @@ import * as g from "@bjornpagen/grizzle/schema"
 import { regex } from "arkregex"
 
 export const Qti = g.schema("Qti")
-export const ItemId = Qti.refinement("ItemId", g.str.matching(regex("^i_[0-9a-z]{1,32}$")))
+export const ItemId = Qti.refinement("ItemId", g.str.matching(regex("^i_[0-9a-z]{1,32}$", "u")))
 export const Item = Qti.relation("Item", { id: ItemId, title: g.str.bytes(200) }, ["id"])
 ```
 
 Its compile input, as the TypeScript writer writes it (its canonical text is this, on one line, with no whitespace):
 
 ```json
-{"description":{"root":"Qti","schemas":[{"bases":[],"claims":[],"constraints":[],"endpoints":[],"enumerations":[],"flows":[],"functions":[],"lockGroups":[],"loginRoles":[],"name":"Qti","policies":[],"principals":[],"queries":[],"refinements":[{"base":{"bytes":{"kind":"unbounded"},"kind":"text","patterns":[{"flags":[],"source":"^i_[0-9a-z]{1,32}$"}]},"check":{"kind":"none"},"name":"ItemId"}],"relations":[{"definition":{"attributes":[{"name":"id","type":{"kind":"refinement","name":"ItemId"},"writing":{"kind":"caller"}},{"name":"title","type":{"bytes":{"bytes":200,"kind":"atMost"},"kind":"text","patterns":[]},"writing":{"kind":"caller"}}],"kind":"base","writeMode":{"kind":"insertOnly"}},"key":["id"],"name":"Item"}],"sums":[],"updatePrograms":[]}]},"emit":{"exports":[{"export":"Item","kind":"relation","module":"src/qti.schema.ts","name":"Item"},{"export":"ItemId","kind":"refinement","module":"src/qti.schema.ts","name":"ItemId"},{"export":"Qti","kind":"schema","module":"src/qti.schema.ts","name":"Qti"}]},"format":"grizzle.desc","spans":{"files":["src/qti.schema.ts"],"spans":[{"column":22,"file":0,"line":4,"node":1},{"column":27,"file":0,"line":5,"node":2},{"column":25,"file":0,"line":6,"node":7}]},"version":2}
+{"description":{"root":"Qti","schemas":[{"bases":[],"claims":[],"constraints":[],"endpoints":[],"enumerations":[],"flows":[],"functions":[],"lockGroups":[],"loginRoles":[],"name":"Qti","policies":[],"principals":[],"queries":[],"refinements":[{"base":{"bytes":{"kind":"unbounded"},"kind":"text","patterns":[{"flags":["u"],"source":"^i_[0-9a-z]{1,32}$"}]},"check":{"kind":"none"},"name":"ItemId"}],"relations":[{"definition":{"attributes":[{"name":"id","type":{"kind":"refinement","name":"ItemId"},"writing":{"kind":"caller"}},{"name":"title","type":{"bytes":{"bytes":200,"kind":"atMost"},"kind":"text","patterns":[]},"writing":{"kind":"caller"}}],"kind":"base","writeMode":{"kind":"insertOnly"}},"key":["id"],"name":"Item"}],"sums":[],"updatePrograms":[]}]},"emit":{"exports":[{"export":"Item","kind":"relation","module":"src/qti.schema.ts","name":"Item"},{"export":"ItemId","kind":"refinement","module":"src/qti.schema.ts","name":"ItemId"},{"export":"Qti","kind":"schema","module":"src/qti.schema.ts","name":"Qti"}]},"format":"grizzle.desc","spans":{"files":["src/qti.schema.ts"],"spans":[{"column":22,"file":0,"line":4,"node":1},{"column":27,"file":0,"line":5,"node":2},{"column":25,"file":0,"line":6,"node":7}]},"version":2}
 ```
 
 ## 4. Who writes and reads it

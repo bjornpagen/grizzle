@@ -147,7 +147,8 @@ export type NumericPrecision =
 	| { readonly kind: "fixed"; readonly precision: number; readonly scale: number }
 
 /**
- * A pattern a text matches: its source and its flags (a set of `i`, `m`, `s`, `u`, `v`), as the TypeScript API takes
+ * A pattern a text matches: its source and its flags (a set holding `u`, and `s` where `.` matches a newline), as the
+ * TypeScript API takes
  * it from an arkregex pattern. The engine refuses a construct whose meaning PostgreSQL's ARE does not share (a
  * back-reference, a lookaround, a flag of another meaning), naming it, so the type checker's, the compiler's and the
  * database's readings of a pattern agree.
@@ -157,7 +158,7 @@ export interface Pattern {
 	readonly flags: ReadonlyArray<PatternFlag>
 }
 
-export const patternFlags = ["i", "m", "s", "u", "v"] as const
+export const patternFlags = ["s", "u"] as const
 export type PatternFlag = (typeof patternFlags)[number]
 
 /** The most UTF-8 bytes a text holds: none but its patterns', or a stated bound. */
