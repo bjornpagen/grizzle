@@ -1,4 +1,4 @@
-||| `grizzle-compile`, the engine (docs/engine.md section 1): it reads lines from standard input, each one request,
+||| `grizzle-compile`, the engine: it reads lines from standard input, each one request,
 ||| and for each writes exactly one answer line to standard output, flushed, in order; at the end of its input it
 ||| exits 0. One run of `grizzle generate` sends one request and closes the pipe; the editor's resident loop keeps it
 ||| open. The two are one protocol, so there is no flag: the engine takes no argument, reads no environment variable
@@ -29,7 +29,7 @@ answerLineOf pg line =
     RequestUnreadable u => printAnswer (AnswerUnreadable u)
 
 ||| Writes the engine's own fault to standard error and exits 70: the command line reports it as `GZ0920` with this
-||| text (docs/engine.md section 1). No answer is written after a fault.
+||| text. No answer is written after a fault.
 fault : String -> IO a
 fault msg = do
   _ <- fPutStrLn stderr ("grizzle-compile: " ++ msg)
@@ -100,4 +100,4 @@ main = do
       Just buf <- newBuffer 1
         | Nothing => fault "allocating the read buffer"
       serve pg buf []
-    _ => fault "grizzle-compile takes no argument (docs/engine.md section 1)"
+    _ => fault "grizzle-compile takes no argument"
