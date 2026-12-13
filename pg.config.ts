@@ -176,7 +176,7 @@ export const clusterNetwork = { kind: "tls", from: 20_000 } as const
  * of a plan's buffers reads an index's height from as the bootstrap superuser; every member preloading
  * pg_stat_statements inert, which a test of what a backend plans turns on in its own clone
  * (test/pg/adapter/second-call.test.ts), the owner setting its three parameters there, and pg_plan_advice, which
- * every session grizzle serves loads (README "Install"), loaded by each session, so a test of a session without it
+ * every session grizzle serves loads, loaded by each session, so a test of a session without it
  * sets session_preload_libraries to PostgreSQL's empty list in its own clone, the owner granted that parameter; and
  * pg_overexplain, loaded by each session, whose EXPLAIN (RANGE_TABLE) the plan laws read each scan's advice target off
  * (test/support/advice.ts), an EXPLAIN option that changes no plan and that no production session needs;

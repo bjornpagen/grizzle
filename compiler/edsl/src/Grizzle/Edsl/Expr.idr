@@ -1,5 +1,5 @@
 ||| The Idris API's typed expressions: an expression's description, with its type and the context it stands in as
-||| erased indices, so its leaves are those its context admits (docs/desc.md 2.5's "where it may stand") and an
+||| erased indices, so its leaves are those its context admits (Grizzle.Desc.Ast section 2.5) and an
 ||| operator's operands agree in type. Literals are monomorphic, one per type, so no type is inferred from a literal.
 ||| The engine checks the description again whoever built it.
 module Grizzle.Edsl.Expr

@@ -10,8 +10,8 @@ import type { CallError } from "#edge/errors.ts"
  * lists, reads it as data and holds no compiler logic. `S` is what an endpoint's call needs: the runtime's
  * `QueryDb | Deadline` in a generated module, a model's in a test.
  *
- * PROVISIONAL (lane NEXT-EDGE's half of the generated-module contract, beside NEXT-RUN's docs/generated-module.md):
- * C-EMIT's Grizzle.Emit.Http and Grizzle.Emit.Mcp print this shape; a change to it is made here and in that document together.
+ * PROVISIONAL (packages/edge's half of the generated-module contract, beside packages/run/src/program.ts): the Idris
+ * compiler's Grizzle.Emit.Http and Grizzle.Emit.Mcp print this shape; a change to it is made here and in those emitters together.
  */
 export interface Endpoints<S> {
 	readonly login: R.Login<string, unknown>

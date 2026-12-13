@@ -222,7 +222,7 @@ allNfc at text = case filter (\s => not (isNfc s)) (outsideString (unpack text))
   [] => Done text
   (s :: _) => refuseAt at (LiteralNotNfc s)
 
-||| The installation's description as its canonical text (docs/desc.md section 1), the text whose digest is the
+||| The installation's description as its canonical text (Grizzle.Desc.Encode), the text whose digest is the
 ||| installation's identity; a text in it that is not NFC is refused.
 export
 emitDesc : Installation -> Outcome String

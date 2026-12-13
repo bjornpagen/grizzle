@@ -1,5 +1,5 @@
 /**
- * The generated module of web.program.json, written by hand in the form docs/generated-module.md states and
+ * The generated module of web.program.json, written by hand in the form packages/run/src/program.ts states and
  * Grizzle.Emit.Module will print: the login `web`, its role `author`, and the programs titles (a read), align (a
  * write), itemsPage (a keyset page) and loadItems (a load), each a frozen object literal of the program's data and its
  * codecs over the runtime's wire library.

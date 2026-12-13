@@ -1,7 +1,7 @@
 ||| The stub of grizzle-compile's pipeline: it answers every request the protocol admits with what the engine can
 ||| already decide, until lane C-MAIN replaces this module with the whole pipeline (architecture v6 section 3).
 |||
-||| What it decides: a name declared twice in one namespace of an installation (docs/desc.md section 2.1) is refused,
+||| What it decides: a name declared twice in one namespace of an installation (Grizzle.Desc.Ast section 2.1) is refused,
 ||| GZ0104, at the later declaration's node, naming the first's schema; otherwise every schema module an
 ||| installation's EmitMap names is answered with one fixed module pair, `Grizzle.Compile.Fixture`'s, and no
 ||| document. Each installation's input arrives decoded (Grizzle.Compile.Cli); the committed snapshot is not read.
@@ -37,7 +37,7 @@ Ord NameKey where
     o  => o
 
 -- The kind of declaration each array member of a Schema node holds, for the kinds whose every member has a name
--- unique across the Desc (docs/desc.md section 2.1). Constraints (named only as tuple constraints, per relation) and
+-- unique across the Desc (Grizzle.Desc.Ast section 2.1). Constraints (named only as tuple constraints, per relation) and
 -- policies (no name) are not declarations of a namespace.
 arrayKind : String -> Lookup DeclKind
 arrayKind "refinements"    = Found DeclRefinement

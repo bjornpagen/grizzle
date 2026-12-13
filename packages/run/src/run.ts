@@ -1,7 +1,6 @@
 /**
- * The interpreter: runs each program case by its protocol (docs/generated-module.md section 5) over a Session, and
- * classifies every outcome into the case's error union. Its only SQL is the transaction-control words the protocols
- * name; every other statement is the generated module's.
+ * The interpreter: runs each program case (program.ts) over a Session, and classifies every outcome into the case's
+ * error union. Its only SQL is transaction control; every other statement is the generated module's.
  */
 import {
 	Array as Arr,
@@ -157,7 +156,7 @@ const acquiredWithin = (session: Session): Effect.Effect<Lease, Unavailable, Dea
 /** check_violation: a CHECK (a domain's among them) refused a value. */
 const checkViolation = "23514"
 
-/** SQLSTATEs that mean the catalog changed under the client (docs/generated-module.md section 5.5). */
+/** SQLSTATEs that mean the catalog changed under the client. */
 const driftCodes: ReadonlySet<string> = new Set([
 	"0A000",
 	"26000",

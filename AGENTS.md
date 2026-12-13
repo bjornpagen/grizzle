@@ -1,9 +1,9 @@
 # Agents working on grizzle
 
-Read CONTRIBUTING.md before changing anything: its Code rules bind every change. Name every concept by docs/names.md,
-its one name per layer: the retired terms of its first column stand nowhere in the tree
-(test/unit/dev/retired-names.test.ts). The settled decisions below are closed questions: do not propose, prototype or
-reintroduce a settled decision's rejected design.
+The code is the single source of truth: grizzle keeps no documentation but README.md. Name every concept by its one
+name per layer, the semantic layer's or PostgreSQL's: the retired terms of test/unit/dev/retired-names.table.ts stand
+nowhere in the tree (test/unit/dev/retired-names.test.ts). The settled decisions below are closed questions: do not
+propose, prototype or reintroduce a settled decision's rejected design.
 
 ## Settled decisions (do not reopen)
 
@@ -122,3 +122,20 @@ reintroduce a settled decision's rejected design.
     equality; in one form, equality is canonical equivalence.
   - **No hidden transformation.** A boundary that rewrote a caller's text would store a value other than the one
     written, unseen.
+
+- **Branch `next` is grizzle v2, cut from v1 (2026-12-13).** `next` forks from main at 79640e5b. The compiler is Idris
+  (`compiler/`); the TypeScript side is the API (`packages/schema`), the runtime (`packages/run`), the HTTP edge
+  (`packages/edge`) and the differential oracle (`packages/oracle`), with `packages/text` (UTF-8, NFC's quick check,
+  SHA-256 and HMAC) and `packages/pg` (the PostgreSQL 19 pin and the test postmasters). The v1 TypeScript compiler
+  (`packages/engine` at the fork), its adapter, CLI, HTTP, MCP and client (`packages/grizzle`), `packages/openapi`,
+  `packages/cli-generator`, `bench/` and every test of them are deleted whole, never restored: a lane that needs v1's
+  code reads it at main's 79640e5b (`git show 79640e5b:<path>`) and ports it. A v2 write is one call of its installed
+  function from the first release, so no client-pipelined write of v1's is kept. Bjorn, verbatim, 13 Dec:
+
+  > "hard-delete the OpenAI one because PSQL fully replaces the CLI. We don't need a CLI anymore."
+
+- **The code is the single source of truth (2026-12-13).** grizzle keeps no documentation but README.md: every rule
+  stands in the code it governs (a type, a check, a test, a comment at its site), and no file cites a document grizzle
+  does not keep (test/unit/dev/references.test.ts). The deleted docs are in git history. Bjorn, verbatim, 13 Dec:
+
+  > "All doc files except for README need to be destroyed. The code needs to be the single source of truth"

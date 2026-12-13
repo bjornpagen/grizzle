@@ -1,5 +1,5 @@
-||| JSON as grizzle reads and writes it: objects, arrays, strings, integers and booleans (no null and no fraction:
-||| docs/desc.md section 1), the one canonical reader, the one canonical writer, and paths into a value.
+||| JSON as grizzle reads and writes it: objects, arrays, strings, integers and booleans (no null and no fraction),
+||| the one canonical reader, the one canonical writer, and paths into a value.
 |||
 ||| A text is canonical when it is `printJson` of its value: members sorted by the UTF-8
 ||| bytes of their names, strings escaped as ECMAScript's `JSON.stringify` escapes them, no whitespace.

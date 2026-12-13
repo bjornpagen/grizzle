@@ -2,7 +2,7 @@ import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { isArray, isObject, type Json, readJson, writeJson } from "@bjornpagen/grizzle-text/json"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 /**
- * The codec kit generated codecs call beside the wire readers (docs/generated-module.md "Codecs", the names lane C-EMIT
+ * The codec kit generated codecs call beside the wire readers (the names Grizzle.Emit.Codecs
  * prints): cell access, the one narrowing of a domain column's text, exactly-one rows, sums, digests, the encoder
  * builder with its byte budget and its shape checks, PGCOPY streams, keys, cursors, violating keys from a DETAIL, and
  * deep freezing of a generated export. Patterns and value domains are PostgreSQL's CHECKs alone; nothing here matches a

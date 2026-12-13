@@ -1,6 +1,6 @@
 /**
  * The first part of `grizzle generate`: run the configuration's schema modules, confined to schema imports, and
- * describe what they export as one compile input per installation (docs/desc.md, the TypeScript API's descOf).
+ * describe what they export as one compile input per installation (the TypeScript API's descOf).
  *
  * The modules are loaded by one import of one fixed specifier, `grizzle:schemas`, whose module a load hook writes: one
  * `export * as` per configured module, so one import yields every module's namespace. While it loads, a resolve hook

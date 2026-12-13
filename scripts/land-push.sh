@@ -51,7 +51,7 @@ branch=next
 # - an exhausted record, a file named exhausted.md (the neon-review skill's status=exhausted: the slice stayed empty
 #   after recovery), whose first line is `Status: exhausted` and which names the tests that cover its question, one
 #   `Covered-by: <path>` line each, at least one, every path a *.test.ts file in the commit's tree.
-# A commit that touches no packages/*/src path (docs, tests, formatting) needs no trailer.
+# A commit that touches no packages/*/src path (tests, formatting) needs no trailer.
 research="$HOME/.cache/grizzle/research"
 # answered <call.log>: the call it records ended `stop` with an answer.
 answered() {

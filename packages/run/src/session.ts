@@ -34,7 +34,7 @@ export interface Transport {
 	readonly deploymentId: string
 }
 
-/** The handshake's facts about the server (docs/generated-module.md section 5.5). */
+/** The handshake's facts about the server (program.ts Login's handshake). */
 export interface ServerFacts {
 	readonly mode: PlanAdviceMode
 	readonly recorded: PlanAdviceMode

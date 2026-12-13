@@ -1,7 +1,7 @@
 ||| The semantic layer's core types: scalar types, attributes and headings, the write modes of relations, the
 ||| operations a policy names, a program's capability, where a declaration was written and how it is named.
 |||
-||| Every name is architecture section 1.4's (docs/names.md): a scalar type is one of the schema description's
+||| Every name is the name table's (retired-names.table.ts): a scalar type is one of the schema description's
 ||| `Type` kinds, with refinement, sum and enumerated types named so. The types here are data; the facts proved
 ||| about them live in the modules that decide them.
 module Grizzle.Types

@@ -106,7 +106,7 @@
 			"cache": false
 		},
 		"//#documents": {
-			"description": "The properties that read the tree's texts as data, which no test's imports lead to: every citation of a document names one heading of it (references), and no package's source holds an optional member past its bound (optional-members). Uncached by turbo: toolchain-test keeps each property's pass by its closure hash and the reads it made.",
+			"description": "The properties that read the tree's texts as data, which no test's imports lead to: no file cites a document grizzle does not keep (references), no file spells a retired term (retired-names), and no package's source holds an optional member past its bound (optional-members). Uncached by turbo: toolchain-test keeps each property's pass by its closure hash and the reads it made.",
 			"cache": false
 		},
 		"//#dead-code": {

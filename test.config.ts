@@ -46,8 +46,8 @@ const runBudgetMillis = 102_611_621
  * @workload every test module of grizzle, 1,537, each imported once, none failing
  * @result the most 1,477 (test/pg/reads/union-cells.test.ts), the next 1,433 (test/schedules/worlds/*), the least 308
  *   (test/unit/http/node-body.test.ts)
- * @decision twice the most, as the toolchain's migration states (its docs/migrations.md "the import budget counts
- *   modules, never CPU")
+ * @decision twice the most, as the toolchain's migration states ("the import budget counts modules, never
+ *   CPU")
  * @revalidate a test module whose imports grow, or a toolchain change to what its own modules import
  */
 const importBudgetModules = 2_954

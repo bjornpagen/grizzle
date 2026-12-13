@@ -2,7 +2,7 @@
 ||| carrying what its message names, and the internal compiler error, the engine's own fault.
 |||
 ||| A refusal stands at a node of the schema description the refusing pass read, by its path under `description`;
-||| the pipeline maps it to the author's node and its preorder index (docs/desc.md section 1.10), and the command
+||| the pipeline maps it to the author's node and its preorder index (Grizzle.Desc.Encode's nodeIndexes), and the command
 ||| line locates that node through the span table, so the message lands on the author's line. The message text is
 ||| `Grizzle.Refusal.Format`'s, shared by the engine and the Idris API. Codes are `GZ` and four digits, banded by area:
 ||| GZ00xx the engine's limits and its readers (`Grizzle.Json`), GZ01xx declarations and names, GZ02xx attributes and

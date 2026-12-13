@@ -1,4 +1,4 @@
-||| The declarations of a generated module (`<m>.schema.g.d.ts`, docs/generated-module.md "The declarations"):
+||| The declarations of a generated module (`<m>.schema.g.d.ts`):
 ||| named, exact, monomorphic types, every member readonly and present. Per program `<Prog>Input` and `<Prog>Row`
 ||| interfaces; per login and role a `<Login><Role>Claims` interface; per refinement type its alias, the arkregex
 ||| type of its pattern (`R.Pattern<"^...$">`, so tsc checks a literal against the pattern and PostgreSQL's domain

@@ -1,6 +1,6 @@
 /**
  * The generated-module contract, as types: what a `<m>.schema.g.js` exports and what this runtime reads of it.
- * Normative together with docs/generated-module.md. The Idris compiler's `Grizzle.Program` is the data half of these
+ * These types are the contract's specification. The Idris compiler's `Grizzle.Program` is the data half of these
  * types (every member that is not a function); `Grizzle.Emit.Codecs` prints the function half (encoders, decoders)
  * from the wire types the data names. The runtime reads nothing of a generated module beyond these types.
  *
@@ -343,7 +343,7 @@ export interface Login<Name extends string, Roles> {
 	 * once per isolate: the same answer twice means the binding caches reads, which grizzle refuses.
 	 */
 	readonly cacheProbe: { readonly read: Statement; readonly bump: Statement }
-	/** One row of the handshake's facts (docs/generated-module.md section 5.5), run once per pool or isolate. */
+	/** One row of the handshake's facts (session.ts ServerFacts), run once per pool or isolate. */
 	readonly handshake: Statement
 	/** The binding's lease: `lease_binding($1 deployment, $2 fingerprint)`, renewed when a quarter of `ttlMillis` passed. */
 	readonly lease: { readonly statement: Statement; readonly ttlMillis: number }

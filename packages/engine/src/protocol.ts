@@ -235,7 +235,7 @@ const isCanonicalInteger = (text: string): boolean => {
 }
 
 /**
- * The plain value of JSON a canonical text holds (docs/desc.md section 1): no null, integers in the safe range, every
+ * The plain value of JSON a canonical text holds: no null, integers in the safe range, every
  * string and key NFC; anything else malformed, naming the path of the first offending node.
  */
 const plainOf = (v: Json, path: string): Read<unknown> => {

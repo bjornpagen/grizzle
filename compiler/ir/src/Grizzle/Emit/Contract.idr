@@ -13,7 +13,7 @@ import Grizzle.Program
 
 %default total
 
--- The generated-module ABI: the Program data as the JSON of the contract (docs/generated-module.md; its TypeScript
+-- The generated-module ABI: the Program data as the JSON of the contract (its TypeScript
 -- form is packages/run/src/program.ts, whose member names this prints), and the wire layouts the codecs are printed
 -- from (Emit.Codecs). Function members (encoders, decoders) are not here: they are printed beside this data.
 

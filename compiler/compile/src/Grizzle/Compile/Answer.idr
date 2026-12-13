@@ -1,4 +1,4 @@
-||| The engine's answer (docs/engine.md section 3, format `grizzle.engine.answer`, version 1): its data and its one
+||| The engine's answer (format `grizzle.engine.answer`, version 1): its data and its one
 ||| printer. The generated modules and the documents are maps by their keys, so those sequences are ascending and each
 ||| key once by construction; the refusals are a non-empty sequence in the pipeline's order (installations by root,
 ||| each installation's refusals in its passes' order), the same for the same request.
@@ -70,8 +70,8 @@ record Outputs where
   ||| By file; each value the document, a JSON value printed canonically with its final newline.
   documents : TotalMap DocumentKey Json
 
-||| One of the author's mistakes, at a node of an installation's description by its preorder index (docs/desc.md
-||| section 1.10): docs/engine.md v1's `Refusal` (code, root, node, message).
+||| One of the author's mistakes, at a node of an installation's description by its preorder index
+||| (Grizzle.Desc.Encode's nodeIndexes): the answer's `Refusal` (code, root, node, message).
 public export
 record Located where
   constructor MkLocated

@@ -1,5 +1,5 @@
 /**
- * grizzle on Cloudflare Workers (docs/edge.md): an endpoints module's HTTP endpoints and MCP endpoints, each caller a
+ * grizzle on Cloudflare Workers: an endpoints module's HTTP endpoints and MCP endpoints, each caller a
  * verified Clerk session whose typed claims are its programs' claims, each call run by grizzle's runtime over
  * node-postgres through a caching-disabled Hyperdrive.
  */

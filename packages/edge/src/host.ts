@@ -190,7 +190,7 @@ const route = <S>(routes: Routes<S>, serving: Serving<S>, request: Request): Rou
 
 /**
  * The Web handler serving an endpoints module: every HTTP endpoint and MCP endpoint the module lists, each MCP
- * endpoint's protected resource metadata (RFC 9728), and nothing else (docs/edge.md). The module's tables and its MCP
+ * endpoint's protected resource metadata (RFC 9728), and nothing else. The module's tables and its MCP
  * endpoints' resources (each the one `resources` declares for it, reached at its path) are built here, once, and a module that is no engine's
  * output (serve.ts tablesOf), or a resource configuration that names no canonical resource, throws, so a host over it
  * never starts. A request is routed first (route), answered there before any service is built; a routed one is mounted

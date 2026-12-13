@@ -6,7 +6,7 @@
 ||| quantity 0; nothing downstream checks any of it again.
 |||
 ||| The one coupling to the description's Idris spelling is the section "Reading the description" below; it reads the
-||| node NEXT-API's docs/desc.md section 2.10 states (research/C-DEN/desc-flow-v2.md, accepted 13 Dec 2026).
+||| den flows' node, Grizzle.Desc.Ast section 2.10 (research/C-DEN/desc-flow-v2.md, accepted 13 Dec 2026).
 module Den.Check
 
 import Data.List
@@ -196,7 +196,7 @@ distinct what ns = case firstTwice ns of
 
 -- Reading the description ------------------------------------------------------------------------------------------
 --
--- The node of docs/desc.md section 2.10, as Grizzle.Desc.Ast spells it: one record per node whose fields are its
+-- The node of section 2.10, as Grizzle.Desc.Ast spells it: one record per node whose fields are its
 -- members, one constructor per arm named `<Node><Arm>`. This section is the only code that knows that spelling.
 
 readType : FlowTypeDesc -> AttributeType

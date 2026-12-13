@@ -1,6 +1,6 @@
 /**
  * A hand-written endpoints module, as Grizzle.Emit.Endpoints would emit it beside a generated `qti.schema.g.js`
- * (docs/generated-module.md, packages/edge/src/generated.ts), until the engine emits real ones: login `web`, role
+ * (packages/run/src/program.ts, packages/edge/src/generated.ts), until the engine emits real ones: login `web`, role
  * `author` whose claims are a Clerk session's `sub`, a `user_` id, and two programs over a relation Item, its CRUD list
  * (a read) and insert (a write refused for Item's key), each an HTTP endpoint and a tool of MCP endpoint `qti`, the list
  * rendering an MCP Apps view. Its programs' statements are placeholders: the edge never reads them, and the model

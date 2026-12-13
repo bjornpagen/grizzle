@@ -2,7 +2,7 @@ import type * as R from "@bjornpagen/grizzle-run"
 import { type Json, jsonArray, jsonObject } from "@bjornpagen/grizzle-text/json"
 import { Data } from "effect"
 
-/** Every error a callable program's run can answer (docs/generated-module.md 5.6). */
+/** Every error a callable program's run can answer (packages/run's WriteError). */
 export type CallError = R.WriteError<string>
 
 /**

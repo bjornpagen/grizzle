@@ -4,7 +4,7 @@
  * (web.install.sql beside it), each call's outcome checked against a model of the
  * installation's state: loads COPY items through the staging table and apply them, writes align items by calling the
  * installed function, reads and keyset pages read them back, and a stale installation (its contract dropped) refuses
- * every call after it. Each outcome is the one docs/generated-module.md "Errors" states: a value, Refused with its
+ * every call after it. Each outcome is the one the contract's error unions state (packages/run/src/program.ts): a value, Refused with its
  * constraint (Item.key, Alignment.key, Alignment.item), DomainRefused naming the domain whose CHECK refused the input,
  * or Stale.
  *

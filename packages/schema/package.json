@@ -1,7 +1,7 @@
 {
 	"name": "@bjornpagen/grizzle-schema",
 	"private": true,
-	"description": "grizzle's TypeScript API: schemas, queries, writes, access policies, endpoints and den flows as plain TypeScript values, described as Desc (docs/desc.md), the one input of grizzle's engine",
+	"description": "grizzle's TypeScript API: schemas, queries, writes, access policies, endpoints and den flows as plain TypeScript values, described as Desc, the one input of grizzle's engine",
 	"license": "0BSD",
 	"author": "Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>",
 	"type": "module",

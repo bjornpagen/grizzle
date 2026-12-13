@@ -27,7 +27,7 @@ const items = (v: unknown): ReadonlyArray<unknown> => (Arr.isArray(v) ? v : [])
 
 const text = (v: unknown): string => (Predicate.isString(v) ? v : "")
 
-/** The preorder index of the first object of `desc` whose `name` is `name`, objects numbered as docs/desc.md numbers them. */
+/** The preorder index of the first object of `desc` whose `name` is `name`, objects numbered as wire.ts numbers them. */
 const nodeNamed = (desc: unknown, name: string): number => {
 	let index = 0
 	let found = -1

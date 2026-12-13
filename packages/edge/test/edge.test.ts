@@ -1,12 +1,11 @@
 /**
- * A mounted Worker answers every request as the edge's contract states (docs/edge.md), over a hand-written endpoints
+ * A mounted Worker answers every request as the edge's contract states (packages/edge/src/index.ts), over a hand-written endpoints
  * module (qti.endpoints.ts) and a model of the runtime (edge.fixtures.ts modelRuntime), its callers holding Clerk test
  * tokens: session tokens of Clerk's version 2 payload, signed RS256 by a test instance's 3,072-bit key (as Clerk's newer
  * instances sign) or the 2,048-bit key it rotated from, both PEM blocks in the Worker's `CLERK_JWT_KEY`, or by a key of
  * no instance of the application's.
  *
- * - The oracle is the contract's table: each case's request, its status and what its JSON body holds (docs/edge.md
- *   "Statuses" and "MCP"), written by hand per case, sharing no code with the edge.
+ * - The oracle is the contract's table: each case's request, its status and what its JSON body holds, written by hand per case, sharing no code with the edge.
  * - The box, exhausted: every request of edge.fixtures.ts requestCases, each against a fresh store holding item i_a.
  * - Situations: a refusal at the mcp, a runtime error, a mounted answer, an MCP exchange.
  */
@@ -64,7 +63,7 @@ export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = pro
 				}
 			}),
 		show: (value) => value.name,
-		oracle: { kind: "specification", name: "docs/edge.md's statuses and MCP answers, per request" },
+		oracle: { kind: "specification", name: "the edge's statuses and MCP answers, per request" },
 		box: "every request of requestCases",
 		kept: [],
 		kills: [
@@ -192,7 +191,7 @@ export const mountServesOneModuleOnEveryHost = property.exhaust(
 		show: (value) => value.name,
 		oracle: {
 			kind: "specification",
-			name: "docs/edge.md Hosts: 401 before services, the runtime's Unavailable after"
+			name: "the edge's hosts: 401 before services, the runtime's Unavailable after"
 		},
 		box: "every host, with and without a session",
 		kept: [],

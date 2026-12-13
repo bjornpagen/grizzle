@@ -33,9 +33,10 @@ import Grizzle.Logical.Rel
 --------------------------------------------------------------------------------------------------------------------
 -- The rules
 
-||| Every rewrite the optimizer makes, named by the algebra (docs/names.md, layer A). A rule's body and its precondition
-||| decision live in `Opt.Rules` or `Opt.Decorrelate`; its identity, its axiom footprint and its obligation type live
-||| here, so the certificate type and the coverage report never depend on a rule body.
+||| Every rewrite the optimizer makes, named by the algebra (the name table's semantic layer, retired-names.table.ts).
+||| A rule's body and its precondition decision live in `Opt.Rules` or `Opt.Decorrelate`; its identity, its axiom
+||| footprint and its obligation type live here, so the certificate type and the coverage report never depend on a rule
+||| body.
 public export
 data RuleId : Type where
   ||| A region's selection without its conjuncts that are the literal true.

@@ -1,4 +1,4 @@
-||| The values of a generated module (`<m>.schema.g.js`, docs/generated-module.md "Exports"): one frozen object literal
+||| The values of a generated module (`<m>.schema.g.js`): one frozen object literal
 ||| per program and per login, each the contract's JSON data (Emit.Contract) with its codecs (Emit.Codecs) beside it,
 ||| typed by the declarations Emit.Dts names, and one guard per pattern refinement type its decoders narrow by. A
 ||| `DConst` carries its type and its value, so the printer writes the value to `.g.js` and `export declare const` to
@@ -53,7 +53,7 @@ cardinalityText Many = "Many"
 -- ---------------------------------------------------------------------------------------------------------------
 -- Programs
 
-||| A program's value: its case's members in the contract's order (docs/generated-module.md "The five cases"). Its
+||| A program's value: its case's members in the contract's order (packages/run/src/program.ts's cases). Its
 ||| roles are a map, each once, and a write's or load's calls are that map's values, one per role by type.
 export
 programValue : ProgramSpec -> Outcome TsExpr

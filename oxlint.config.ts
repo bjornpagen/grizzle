@@ -153,8 +153,7 @@ const LIBRARY_IMPORTS = {
  * The test tiers, each a directory of test/ run as a tier of its own (test.config.ts, scripts/tiers.sh): a module of
  * one imports its own tier and the shared layer alone, test/support, and no other tier's, so no tier's tests lean on
  * another's. A test directory, test/<tier>/<directory>, reads its own modules
- * and the shared layer's: a module two directories read is shared test code, and lives in test/support (CONTRIBUTING.md,
- * "Test layering").
+ * and the shared layer's: a module two directories read is shared test code, and lives in test/support.
  */
 const TEST_TIERS = ["unit"] as const
 
@@ -171,7 +170,7 @@ const tierLayering = (
 			(tier) => `#test/${tier}/**`
 		),
 		message:
-			'A test tier imports its own tier and the shared layer alone, test/support: a module another tier or test/support reads is shared test code, and moves into test/support (CONTRIBUTING.md, "Test layering").'
+			"A test tier imports its own tier and the shared layer alone, test/support: a module another tier or test/support reads is shared test code, and moves into test/support."
 	}
 ]
 

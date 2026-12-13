@@ -1,6 +1,5 @@
 /**
- * The admin module's types (docs/admin-module.md, lane C-MAIN): what a generated `admin/<root>.ts` holds for the
- * deploy verbs, every statement the engine's, run by the command line over a non-pipelined client.
+ * The admin module's types: what a generated `admin/<root>.ts` holds for the deploy verbs, every statement the engine's, run by the command line over a non-pipelined client.
  */
 import type { Statement, VerifyCase } from "#run/program.ts"
 

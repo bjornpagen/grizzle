@@ -1,4 +1,4 @@
--- The installation web.program.json binds, written by hand in the shape docs/generated-module.md states, for the
+-- The installation web.program.json binds, written by hand in the shape the engine installs, for the
 -- runtime's PostgreSQL 19 tests: two relations, a domain, the internals schema with the prologue, the fence and its
 -- diagnosis, the handshake, the cache probe, the lease, the verifier's record, a write function and a load's apply.
 -- Run as a superuser in a fresh database; it makes the login `l_qti_web` (password `web`), the read role `r_qti_author` and the

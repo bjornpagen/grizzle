@@ -17,7 +17,7 @@ import type { Hyperdrive, WorkerContext } from "#edge/runtime.ts"
 import { type ClerkSources, clerkSessions } from "#edge/sessions.ts"
 
 /**
- * Where a module is mounted (Hosts, by kind), each host with what its database service needs (docs/edge.md "Hosts"):
+ * Where a module is mounted (Hosts, by kind), each host with what its database service needs:
  *
  * - `workers`: a Cloudflare Worker, its Hyperdrive binding (a configuration created `--caching-disabled`) and its
  *   deployment's id (the version metadata binding's `id`) read off its `env` per request; a `pg.Client` per request

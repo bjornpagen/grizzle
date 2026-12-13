@@ -1,5 +1,5 @@
-||| A migration's authorization, as `grizzle migrate new` and `grizzle plan` pass it (docs/engine.md v1,
-||| `authorization`): the renames, drops and fills the author states, each with its JSON path in the request, so a
+||| A migration's authorization, as `grizzle migrate new` and `grizzle plan` pass it (the
+||| request's `authorization`): the renames, drops and fills the author states, each with its JSON path in the request, so a
 ||| refusal of it is located at the argument it came from. Plain data, decoded by Compile.Cli and read by
 ||| Migrate.Print's `authorize`.
 |||

@@ -1,6 +1,6 @@
 /**
  * Where an engine refusal is in the author's code: the refusal names a node of its input's desc by its preorder index
- * (docs/desc.md section 1, the index of its `{` among every object's in desc's canonical text), and the input's
+ * (the index of its `{` among every object's in desc's canonical text), and the input's
  * SpanTable gives the file, line and column of the nodes the writer spanned. A node with no span of its own is located
  * at its nearest spanned ancestor, with its path from there.
  */

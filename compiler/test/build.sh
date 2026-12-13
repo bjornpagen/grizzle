@@ -32,7 +32,7 @@ version=$("$idris2" --version | sed -n 's/.*version \([0-9.]*\).*/\1/p')
 # The directory name of this compiler's binaries (its ttc version), as the pinned prelude is installed.
 ttcversion=$(basename "$(find "$IDRIS2_PACKAGE_PATH/prelude-$version" -mindepth 1 -maxdepth 1 -type d)")
 export IDRIS2_PREFIX="$prefix"
-# Packages in dependency order (compiler/README.md).
+# Packages in dependency order: each depends only on packages before it (structure.sh).
 packages=(core ir edsl analysis plan ddl lower den oracle compile)
 "$compiler/test/structure.sh"
 # Totality is every manifest's own option (`opts = "--total"`), never a flag of this script (a package's options

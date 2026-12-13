@@ -1,4 +1,4 @@
-||| The generated codecs: the function half of a generated module (docs/generated-module.md "Codecs"), printed as
+||| The generated codecs: the function half of a generated module (packages/run/src/kit.ts the kit they call), printed as
 ||| TypeScript expressions from the wire layouts Grizzle.Emit.Contract states.
 |||
 ||| Every codec is straight-line: a decoder is one object literal of runtime wire readers over a row's cells, an encoder
@@ -622,8 +622,8 @@ export
 jsonRecordEncoder : List (String, Wire) -> TsExpr
 jsonRecordEncoder fs = EArrow [paramFor fs "o"] (ERun JsonObject [EArray (jsonFields fs (local "o"))])
 
-||| The most bytes a verified Clerk token holds: the edge refuses a longer one before verifying it (docs/edge.md,
-||| packages/edge clerk.ts), so a payload's claims are within it.
+||| The most bytes a verified Clerk token holds: the edge refuses a longer one before verifying it
+||| (packages/edge clerk.ts), so a payload's claims are within it.
 export
 clerkTokenBytes : Bits64
 clerkTokenBytes = 4096
@@ -644,7 +644,7 @@ claimsDecoder claims =
       (m, jsonRead FromClaims (scalarWire w) (EKit JAt [local "p", strings at]) at)
 
 ||| The claims' canonical JSON for the prologue (`grizzle_r.claims`): members in ascending order of their UTF-8 bytes
-||| (the map's own order, code points ordering as UTF-8 bytes do), as docs/desc.md's canonical JSON
+||| (the map's own order, code points ordering as UTF-8 bytes do), as Grizzle.Json's canonical JSON
 ||| (`R.json.canonical` writes them without whitespace).
 export
 claimsJson : TotalMap String Claim -> TsExpr
@@ -704,7 +704,7 @@ record PreparedSpec (root : InputRoot) where
   statement : Json
   params : List (RootParam root)
 
-||| A page's statements, one per start (docs/generated-module.md "Page").
+||| A page's statements, one per start.
 ||| Each form with its cursor: a keyset page's key (at least one member, each a scalar wire), a positioned page's one
 ||| int8 position member.
 public export

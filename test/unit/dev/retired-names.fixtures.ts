@@ -1,8 +1,8 @@
 /**
- * What retired-names.test.ts reads: the retired terms of docs/names.md, every file of the tree they are refused in, and
- * the uses of a retired word that are ordinary English rather than the retired concept.
+ * What retired-names.test.ts reads: the retired terms of the name table (retired-names.table.ts), every file of the
+ * tree they are refused in, and the uses of a retired word that are ordinary English rather than the retired concept.
  *
- * The terms are generated from the table's first column: each `;`-separated term, its parenthesized qualifier and its
+ * The terms are generated from the table's `retired` cells: each `;`-separated term, its parenthesized qualifier and its
  * backticked code spellings set apart, and each code spelling on its own. A term is a sequence of words, a text's words
  * read as an identifier's parts are (camelCase, snake_case, kebab-case and paths split apart, lowercased), so `borrow`
  * refuses `Borrow`, `borrowChecker` and `borrow_set` alike; a code spelling of several words is refused written as
@@ -27,6 +27,7 @@ import {
 	joinPath,
 	repoRoot
 } from "#test/support/files.ts"
+import { nameTable } from "#test/unit/dev/retired-names.table.ts"
 
 /** A retired term: its spellings' words, as read off a text, and the names each row the term retires it in gives. */
 interface RetiredTerm {
@@ -91,21 +92,12 @@ const exactly = (
 		(i) => Arr.every(words, (word, j) => text[i + j] === word)
 	)
 
-/** The cells of a row of a markdown table, an escaped `\|` kept inside its cell. */
-const cellsOf = (row: string): ReadonlyArray<string> =>
-	Arr.map(Str.split(Str.slice(1, -1)(Str.trim(row)), regex("(?<!\\\\)\\|")), (cell) =>
-		Str.replaceAll("\\|", "|")(Str.trim(cell))
-	)
-
-/** The table's rows: every line of docs/names.md that is a row of its table, its header and separator apart. */
-const tableRows = (names: string): ReadonlyArray<ReadonlyArray<string>> =>
-	Arr.map(
-		Arr.filter(
-			Str.split(names, "\n"),
-			(line) => Str.startsWith("| ")(line) && !Str.startsWith("| Old grizzle term")(line)
-		),
-		cellsOf
-	)
+/** The table's rows, each its retired, semantic and PostgreSQL cells. */
+const tableRows: ReadonlyArray<ReadonlyArray<string>> = Arr.map(nameTable, (row) => [
+	row.retired,
+	row.semantic,
+	row.postgres
+])
 
 /**
  * The terms a first-column cell retires: each prose term, its qualifier and code apart, and each code spelling, a code
@@ -126,11 +118,10 @@ const spellingsOf = (cell: string): ReadonlyArray<string> => [
 const plain = (cell: string): string => Str.replaceAll("**", "")(cell)
 
 /**
- * The retired terms of docs/names.md's table, each once with the names of every row that retires it, a term the
- * other columns name kept apart.
+ * The retired terms of the name table, each once with the names of every row that retires it, a term the other
+ * columns name kept apart.
  */
-const retiredTermsOf = (names: string): ReadonlyArray<RetiredTerm> => {
-	const rows = tableRows(names)
+const retiredTermsOf = (rows: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<RetiredTerm> => {
 	const kept = Arr.map(rows, (cells) => wordsOf(`${cells[1] ?? ""} ${cells[2] ?? ""}`))
 	const found = Arr.flatMap(rows, (cells) =>
 		Arr.flatMap(spellingsOf(cells[0] ?? ""), (spelled) => {
@@ -169,11 +160,8 @@ const retiredTermsOf = (names: string): ReadonlyArray<RetiredTerm> => {
  */
 export const ordinaryVerbs: ReadonlyArray<string> = ["match", "find"]
 
-/** docs/names.md, read from the checkout once. */
-const namesText: string = await Effect.runPromise(fileText(joinPath(repoRoot, "docs/names.md")))
-
 /** Every term the table retires. */
-const tableTerms: ReadonlyArray<RetiredTerm> = retiredTermsOf(namesText)
+const tableTerms: ReadonlyArray<RetiredTerm> = retiredTermsOf(tableRows)
 
 /**
  * The names of several words the table gives: every bold or backticked name of its semantic and PostgreSQL columns,
@@ -181,9 +169,11 @@ const tableTerms: ReadonlyArray<RetiredTerm> = retiredTermsOf(namesText)
  * it holds (the staging table, whose `staging` the law would otherwise read as `stage`). A one-word name needs no
  * entry: a retired term the table's columns name is no retired term at all (retiredTermsOf).
  */
-const namesOf = (names: string): ReadonlyArray<ReadonlyArray<string>> =>
+const namesOf = (
+	rows: ReadonlyArray<ReadonlyArray<string>>
+): ReadonlyArray<ReadonlyArray<string>> =>
 	Arr.filter(
-		Arr.flatMap(tableRows(names), (cells) =>
+		Arr.flatMap(rows, (cells) =>
 			Arr.flatMap(
 				Arr.fromIterable(
 					Str.matchAll(regex("\\*\\*([^*]+)\\*\\*|`([^`]+)`", "g"))(
@@ -196,8 +186,8 @@ const namesOf = (names: string): ReadonlyArray<ReadonlyArray<string>> =>
 		(words) => words.length > 1
 	)
 
-/** The names the table gives, read from the checkout's docs/names.md once. */
-const tableNames: ReadonlyArray<ReadonlyArray<string>> = namesOf(namesText)
+/** The names the table gives. */
+const tableNames: ReadonlyArray<ReadonlyArray<string>> = namesOf(tableRows)
 
 /** The retired terms the law refuses: the table's, its ordinary verbs apart. */
 const retiredTerms: ReadonlyArray<RetiredTerm> = Arr.filter(
@@ -254,9 +244,6 @@ const lintRule = "a lint rule's name (unicorn/consistent-function-scoping), neve
 const testingWords =
 	"the testing library's own vocabulary (its assert door, its rosters and dictionaries, cases drawn and judged, a kill's witnesses)"
 const bTree = "a B-tree, git's tree or a checkout's working tree, never a hierarchy"
-const typeRecords = "TypeScript's records, a type's members, never a materialized nested result"
-const moduleLevel =
-	"English's module-level, a declaration's place in its module, never a schema layer"
 const oauthScope =
 	"an OAuth 2.0 scope (RFC 6749 §3.3), a token a grant holds and an MCP endpoint's protected resource requires, never a policy"
 const boundTag =
@@ -390,21 +377,8 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/unit/run/protocol.test.ts", phrase: "unit", why: unitWord },
 	{ file: "AGENTS.md", phrase: "tree", why: bTree },
 	{ file: "AGENTS.md", phrase: "unit", why: unitWord },
-	{ file: "CONTRIBUTING.md", phrase: "door", why: testingWords },
-	{ file: "CONTRIBUTING.md", phrase: "drawn", why: testingWords },
-	{ file: "CONTRIBUTING.md", phrase: "judged", why: testingWords },
-	{ file: "CONTRIBUTING.md", phrase: "roster", why: testingWords },
-	{ file: "CONTRIBUTING.md", phrase: "witness", why: testingWords },
-	{ file: "CONTRIBUTING.md", phrase: "evidence", why: evidenceTag },
-	{ file: "CONTRIBUTING.md", phrase: "module level", why: moduleLevel },
-	{ file: "CONTRIBUTING.md", phrase: "total records", why: typeRecords },
-	{ file: "CONTRIBUTING.md", phrase: "scope", why: scopeWord },
-	{ file: "CONTRIBUTING.md", phrase: "step", why: stepWord },
-	{ file: "CONTRIBUTING.md", phrase: "tree", why: bTree },
-	{ file: "CONTRIBUTING.md", phrase: "unit", why: unitWord },
 	{ file: ".fallowrc.json", phrase: "records", why: recordsWord },
 	{ file: ".fallowrc.json", phrase: "tree", why: gitTree },
-	{ file: "compiler/README.md", phrase: "tree", why: gitTree },
 	{ file: "compiler/core/src/Grizzle/PgAxiom.idr", phrase: "row level security", why: rowSecurity },
 	{
 		file: "compiler/ddl/src/Grizzle/Ddl/Print.idr",
@@ -746,7 +720,7 @@ export const staleAllowanceOf = (checkout: string, key: string) =>
 /** Whether a path lies apart from the law: vendored and recorded texts, build outputs, and the law's own files. */
 const isApart = (path: string): boolean =>
 	regex(
-		"(^|/)(node_modules|\\.turbo|\\.git|\\.jj)(/|$)|^packages/[^/]+/types(/|$)|^(vendor|research|upstream|handoff|patches)(/|$)|^docs/review(/|$)|^docs/names\\.md$|^docs/next-cut\\.md$|^test/unit/dev/retired-names\\.|^\\.(agents|claude|cursor)(/|$)|^pnpm-lock\\.yaml$"
+		"(^|/)(node_modules|\\.turbo|\\.git|\\.jj)(/|$)|^packages/[^/]+/types(/|$)|^(vendor|research|upstream|patches)(/|$)|^test/unit/dev/retired-names\\.|^\\.(agents|claude|cursor)(/|$)|^pnpm-lock\\.yaml$"
 	).test(path)
 
 /** A file of the tree the law reads: a text of grizzle's own, by its kind, and none apart. */

@@ -1,6 +1,6 @@
-||| The engine's protocol (docs/engine.md, formats `grizzle.engine.request` and `grizzle.engine.answer`, version 1):
+||| The engine's protocol (formats `grizzle.engine.request` and `grizzle.engine.answer`, version 1):
 ||| one request line read to a `Request`, one `Answer` written as its line. The engine takes no argument; every request
-||| is one canonical JSON text (docs/desc.md section 1) and every answer is one too.
+||| is one canonical JSON text (Grizzle.Json) and every answer is one too.
 |||
 ||| Reading is one pass, left to right in the order of the text, and names the first offending node by its JSON path
 ||| from the line's root: a line that is not the canonical text of one JSON value (Grizzle.Json's readCanonical: UTF-8,

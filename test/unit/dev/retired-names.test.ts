@@ -1,11 +1,11 @@
 /**
- * No file of the tree spells a retired grizzle term (docs/names.md): each concept has one name per layer, the semantic
- * layer's or PostgreSQL's, and the term it replaced stands nowhere, in code, docs, tests, comments, scripts or
- * configuration. The word list is generated from the table's first column (retired-names.fixtures.ts), so the table
+ * No file of the tree spells a retired grizzle term (retired-names.table.ts): each concept has one name per layer, the
+ * semantic layer's or PostgreSQL's, and the term it replaced stands nowhere, in code, tests, comments, scripts or
+ * configuration. The word list is generated from the table's `retired` cells (retired-names.fixtures.ts), so the table
  * and the law cannot drift. An ordinary English use of a retired word stands only by an allowance that names its file,
  * its phrase and why, and an allowance that no longer admits a use fails, as does a verb the table no longer retires.
  *
- * Oracle: the specification, docs/names.md's table, read over the checkout's files.
+ * Oracle: the specification, the name table of retired-names.table.ts, read over the checkout's files.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
@@ -45,7 +45,7 @@ const scanBudgetMillis = 2_000
  * so a failure names its file and, beside it, every hit of the whole tree, which a run reports at once.
  */
 export const noFileSpellsARetiredTerm = property.exhaustBatched(treeFiles, {
-	box: "every file of the tree the law reads: the packages, the tests, the docs, the scripts, the compiler and the root's documents and configurations",
+	box: "every file of the tree the law reads: the packages, the tests, the scripts, the compiler and the root's README, AGENTS.md and configurations",
 	needs: { checkout: Checkout.dir },
 	situations: [],
 	batchSize: treeFilesItems.length,
@@ -66,7 +66,7 @@ export const noFileSpellsARetiredTerm = property.exhaustBatched(treeFiles, {
 			}),
 	oracle: {
 		kind: "specification",
-		name: "docs/names.md's table of retired terms, read over the checkout's files"
+		name: "the name table's retired terms, read over the checkout's files"
 	},
 	show: (file) => file,
 	kept: [],
@@ -115,14 +115,14 @@ export const everyOrdinaryVerbIsOneTheTableRetires = property.exhaust(verbs, {
 	situations: [],
 	check: () => (verb) =>
 		Effect.sync(() => assert.ok(tableRetires(verb), `the table retires no "${verb}"`)),
-	oracle: { kind: "specification", name: "docs/names.md's table of retired terms" },
+	oracle: { kind: "specification", name: "the name table's retired terms" },
 	show: (verb) => verb,
 	kept: [],
 	kills: [
 		{
-			file: "docs/names.md",
-			original: "| rule; match; where; find |",
-			replacement: "| rule; where; find |",
+			file: "test/unit/dev/retired-names.table.ts",
+			original: 'retired: "rule; match; where; find"',
+			replacement: 'retired: "rule; where; find"',
 			why: "The table stops retiring a verb the law still keeps from it, which would hide nothing and stay listed."
 		}
 	]

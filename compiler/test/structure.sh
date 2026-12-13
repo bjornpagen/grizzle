@@ -1,6 +1,6 @@
 #!/bin/bash
 # The compiler's structural rule, checked before anything builds: no package cycle. Each package depends only on
-# packages before it in the one order (compiler/README.md), so no lower package can reach a higher one (analysis never
+# packages before it in the one order below, so no lower package can reach a higher one (analysis never
 # depends on plan).
 set -euo pipefail
 compiler=$(cd "$(dirname "$0")/.." && pwd)

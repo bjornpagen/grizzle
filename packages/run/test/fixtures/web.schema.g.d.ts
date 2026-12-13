@@ -1,5 +1,5 @@
 /**
- * The declarations of web.schema.g.js, in the form docs/generated-module.md "The declarations" states.
+ * The declarations of web.schema.g.js, in the form Grizzle.Emit.Dts prints.
  */
 import type * as R from "@bjornpagen/grizzle-run"
 

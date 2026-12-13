@@ -10,8 +10,8 @@ import type {
 	WriteError
 } from "@bjornpagen/grizzle-run"
 /**
- * What protocol.test.ts reads: a hand-written login and programs in the generated module's form (docs/generated-module.md
- * "Program data"), a fake pg connection whose every reply a drawing scripts, the drawings, and the model of
+ * What protocol.test.ts reads: a hand-written login and programs in the generated module's form (packages/run/src/
+ * program.ts), a fake pg connection whose every reply a drawing scripts, the drawings, and the model of
  * the outcome the contract's "Errors" table states for each.
  */
 import { constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
@@ -428,7 +428,7 @@ export const deadlineMillis = 200
 const driftCodes: ReadonlySet<string> = new Set(["42883"])
 
 /**
- * The model: what docs/generated-module.md "Errors" says a drawing ends in, read off the drawing alone, a second
+ * The model: what the contract's error unions say a drawing ends in, read off the drawing alone, a second
  * statement of the classification beside run.ts's. Silence anywhere is the deadline's; else the first failure in
  * pipeline order decides.
  */

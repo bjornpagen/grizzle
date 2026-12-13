@@ -1,5 +1,5 @@
 /**
- * grizzle's runtime: runs the programs of a generated module (docs/generated-module.md) over node-postgres.
+ * grizzle's runtime: runs the programs of a generated module (program.ts states its contract) over node-postgres.
  */
 export type * from "#run/program.ts"
 export * from "#run/errors.ts"
