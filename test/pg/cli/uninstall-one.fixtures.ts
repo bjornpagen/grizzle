@@ -9,6 +9,7 @@ import {
 	identity,
 	internalsSchema
 } from "#compiler/core/identity.ts"
+import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import {
 	cli,
 	type CliRun,
@@ -64,7 +65,7 @@ export const uninstallOne = (c: UninstallCase) =>
 			connection: ownerOn(substrate.cluster, substrate.database)
 		})
 		const run = (command: string, flags: ReadonlyArray<string>) =>
-			cli(ws, [command, configName, ...flags])
+			cli(ws, [command, configName, ...noLockWaitArgs(command), ...flags])
 		const schemaFlag = (name: string): ReadonlyArray<string> =>
 			c.spelled === "--schema value" ? ["--schema", name] : [`--schema=${name}`]
 		for (const command of ["generate", "check", "migrate"]) {

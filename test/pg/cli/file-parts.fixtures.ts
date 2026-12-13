@@ -17,6 +17,7 @@ import { ledgerFilesTableName, ledgerTableName } from "#compiler/physical/ddl/le
 import { placeholderToken } from "#compiler/sql/print.ts"
 import { defineConfig } from "#index.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
+import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import { freshDatabase } from "#test/support/pg.ts"
 import { shopV1, shopV2 } from "#test/support/pg/cli/fixture.ts"
 import {
@@ -238,14 +239,17 @@ export const partsCase = (p: PartsCase, c: Case<PartsFeature>) =>
 				})
 			}
 			const run = (dir: string, w: WalkSpace, version: 1 | 2, command: string) =>
-				Effect.map(cliOver(dir, configOf(w, version), [command, configName]), (ran) => {
-					assert.equal(
-						ran.code,
-						0,
-						`${dir}: grizzle ${command} at version ${String(version)}: ${ran.stderr}`
-					)
-					return ran
-				})
+				Effect.map(
+					cliOver(dir, configOf(w, version), [command, configName, ...noLockWaitArgs(command)]),
+					(ran) => {
+						assert.equal(
+							ran.code,
+							0,
+							`${dir}: grizzle ${command} at version ${String(version)}: ${ran.stderr}`
+						)
+						return ran
+					}
+				)
 			const noteParts = (
 				laid: ReadonlyArray<{ readonly name: string; readonly parts: number }>
 			) => {

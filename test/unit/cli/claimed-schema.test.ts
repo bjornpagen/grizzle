@@ -43,7 +43,7 @@ const configOf = (schemas: Installations["schemas"]) =>
 const lines: Arr.NonEmptyReadonlyArray<Arr.NonEmptyReadonlyArray<string>> = [
 	["names"],
 	["roles"],
-	["migrate"],
+	["migrate", "--lock-wait", "0"],
 	["drift"],
 	["uninstall"],
 	["uninstall", "--schema", "cfga"],

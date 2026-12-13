@@ -6,3 +6,10 @@
 import type { LockWait } from "#adapter/migrate/apply.ts"
 
 export const noLockWait: LockWait = { millis: 0 }
+
+/**
+ * The arguments a command line of this tree's grizzle gives after `command` and its configuration for noLockWait: `--lock-wait
+ * 0` for migrate, which requires it (cli/args.ts), and none for every other command, which takes none.
+ */
+export const noLockWaitArgs = (command: string): ReadonlyArray<string> =>
+	command === "migrate" ? ["--lock-wait", String(noLockWait.millis / 1000)] : []
