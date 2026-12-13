@@ -209,6 +209,8 @@ const siteText = (k: KeySite): string => {
 	switch (k.kind) {
 		case "bound":
 			return `bound ${keysText(k.keys)}`
+		case "unfounded":
+			return `unfounded ${k.relation}(${keysText(k.keys)}).${Arr.join(k.columns, ",")}`
 		case "delta":
 			return k.kind
 		case "held":

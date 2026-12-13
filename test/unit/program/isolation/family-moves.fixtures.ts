@@ -359,6 +359,7 @@ const heldWithin = (site: KeySite): ReadonlyArray<Extract<KeySite, { readonly ki
 		Arr.flatMap(fields, (f) => (f.source.kind === "found" ? heldWithin(f.source.site) : []))
 	switch (site.kind) {
 		case "bound":
+		case "unfounded":
 		case "learned":
 			return Arr.flatMap(site.keys, found)
 		case "held":

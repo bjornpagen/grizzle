@@ -1434,6 +1434,13 @@ export const Assignments = g.schema(
   bulk units, and the table holds that many for every backend. A loader sizes its calls under that budget by its
   member's `locks` and `bulkKeys` (`@bjornpagen/grizzle/locks`), so none escalates. A derived unit and a series take
   their keys alone.
+- **A sealed unit's committed founding is borrowed by no call.** A sealed unit founded by served writes alone, no
+  relation of it updated or deleted, holds at a key once founded every row its founding wrote there, none of which
+  changes after. So a call that inserts a relation of it at a key it holds by its own values, or reads one there, takes
+  the key's lock only where its borrow statement finds no row of that relation there: a row it finds is committed, or
+  its own transaction's, written under that lock. An exact repeat of a committed founding, the same title's bytes
+  inserted by every version that names them, takes no lock and inserts nothing; two calls founding one key not yet
+  founded still take it exclusively, one after the other, and the second inserts nothing.
 - **Every other relation sits in its derived unit.** A relation no declared unit holds is closed, since `mutable`
   needs a unit, so no call changes or deletes its rows, and its derived unit, keyed by its primary key of scalars, is
   locked only as a referenced row's place. A count, an absence or any read of a relation's rows at a group, the rows

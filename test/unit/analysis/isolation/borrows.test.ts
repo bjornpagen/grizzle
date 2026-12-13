@@ -305,8 +305,8 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: '\t\t\t\ttake(unitKey(place).lock, "exclusive", site)\n',
-					replacement: '\t\t\t\ttake(unitKey(place).lock, "shared", site)\n',
+					original: '\t\t\t\ttake(lock, "exclusive", unfounded(at, lock, w.relation, site))\n',
+					replacement: '\t\t\t\ttake(lock, "shared", unfounded(at, lock, w.relation, site))\n',
 					why: "A unit a member writes borrowed shared, as a read alone needs: two writers of one learner run at once."
 				},
 				{

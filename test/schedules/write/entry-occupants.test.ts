@@ -226,8 +226,8 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyWaitsAtItsKeysBorrowAndAn
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: '\t\t\t\ttake(unitKey(place).lock, "exclusive", site)\n',
-				replacement: '\t\t\t\ttake(unitKey(place).lock, "shared", site)\n',
+				original: '\t\t\t\ttake(lock, "exclusive", unfounded(at, lock, w.relation, site))\n',
+				replacement: '\t\t\t\ttake(lock, "shared", unfounded(at, lock, w.relation, site))\n',
 				why: "A write borrows its unit's key shared: A no longer waits for W at the borrow, and A waits at W's transaction, at the arbiter, its precheck's snapshot missing W's seat, where an outside seat is judged by the SELECT policy (42501)."
 			},
 			{

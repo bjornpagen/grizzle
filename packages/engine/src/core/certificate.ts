@@ -183,10 +183,22 @@ export type LookupSite = Extract<KeySite, { readonly kind: "learned" | "held" }>
  *   it again once every lock is taken, rows no other call inserts, changes or deletes while the call holds `under`, and
  *   refuses the call as transient where a row it then finds keys a lock the call does not hold at its mode
  *   (write/borrow/plan.ts, core/errors.ts TransientReason `LookupMoved`), so the call runs again;
+ * - `unfounded`: a sealed unit's keys the call holds by bindings, as `bound`'s, each where no row of `relation`, a
+ *   relation of the unit, stands at it, `columns` the relation's columns holding the unit's key fields in key order, at
+ *   the borrow statement's snapshot (analysis/isolation/borrows.ts unfounded): a row that stands there is another
+ *   call's, committed before the statement began, or one the call's transaction wrote under this very lock, and so is
+ *   the unit's founding there, every row of it at once, none of which changes after, so a lock there would hold
+ *   nothing; each key where no row stands is borrowed as `bound`'s are;
  * - `delta`: at the judge alone, the unit key fields of the rows the call wrote to `relation`.
  */
 export type KeySite =
 	| { readonly kind: "bound"; readonly keys: KeyTuples }
+	| {
+			readonly kind: "unfounded"
+			readonly keys: KeyTuples
+			readonly relation: string
+			readonly columns: NonEmptyReadonlyArray<string>
+	  }
 	| {
 			readonly kind: "learned"
 			readonly relation: string

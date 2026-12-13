@@ -87,11 +87,17 @@
  *   family owner's, which the write borrows exclusively; else borrowed shared at that key, or at the constants a
  *   selected target's guards pin it at (pinnedSites).
  *
- * - A sealed unit's founding. Whatever rule asks for a shared borrow of a sealed unit, none is taken at a key a lookup
- *   the call's borrow statement reads finds a row proving the unit founded at, one a declared containment carries
- *   into it (foundedAt): that row is another call's, committed before the call began, and so is
- *   the founding, every row of it there at once, none of which changes after. A key the call holds by its own values
- *   proves no founding, which may commit while it runs, and is borrowed as the rule asks.
+ * - A sealed unit's founding. A settled sealed unit (settled: sealed, founded by served writes alone, no relation of it
+ *   updated or deleted) is borrowed at no key its founding committed at before the call's borrow statement: that
+ *   founding wrote every row of the unit there at once, none of which changes after, so a lock there holds nothing,
+ *   for a read, a law or an insert, which can only find the rows it repeats. Whatever rule asks for a shared borrow of
+ *   it, none is taken at a key a lookup the call's borrow statement reads finds a row proving the unit founded at, one
+ *   a declared containment carries into it (foundedAt), a proof the compile makes. A key the call holds by its own
+ *   values, which an insert of a relation of the unit keys its rows at, or a read of one binds, is borrowed, in the
+ *   mode its rule asks, only where the borrow statement finds no row of that relation there (KeySite `unfounded`,
+ *   unfounded), a proof the statement makes as it runs: a row it finds there is committed, or the call's transaction's
+ *   own, written under this lock, so an exact repeat of a committed founding takes no lock and inserts nothing, and a
+ *   miss borrows the key as before and arbitrates its insert there.
  *
  * Every site a member reads, writes or checks takes a borrow, needs none, or is a fault (BorrowFault): memberBorrows
  * is total, so a write's compile places the borrows it proves and certification reports every fault, grouped by cause.
@@ -1269,11 +1275,7 @@ const foundedKey = (
 const foundedAt = (at: BorrowInstallation, lock: BorrowLock, site: KeySite): boolean => {
 	if (
 		lock.kind !== "unit" ||
-		!at.sealed.has(lock.unit) ||
-		at.foundedDirectly.has(lock.unit) ||
-		[...at.units].some(
-			([relation, place]) => place.unit === lock.unit && at.changed.has(relation)
-		) ||
+		!settled(at, lock.unit) ||
 		(site.kind !== "learned" && site.kind !== "held")
 	) {
 		return false
@@ -1285,6 +1287,48 @@ const foundedAt = (at: BorrowInstallation, lock: BorrowLock, site: KeySite): boo
 			fields.length === site.columns.length &&
 			fields.every((f, i) => columns.get(f.key) === site.columns[i])
 	)
+}
+
+/**
+ * Whether the unit `unit` is settled: sealed (BorrowInstallation `sealed`), founded by served writes alone, none by
+ * direct SQL (`foundedDirectly`), and no relation of it updated or deleted by any role or upkeep (`changed`). Once a row
+ * of it at a key is committed, every row of it there is, and none changes after: the founding there is no call's to
+ * race (foundedAt, unfounded).
+ */
+const settled = (at: BorrowInstallation, unit: string): boolean =>
+	at.sealed.has(unit) &&
+	!at.foundedDirectly.has(unit) &&
+	![...at.units].some(([relation, place]) => place.unit === unit && at.changed.has(relation))
+
+/**
+ * A bound site of `lock` (KeySite `bound`) at which a call writes or reads the rows of `relation`, as the borrow takes it:
+ * where `lock` is the settled unit (settled) `relation` sits in, its keys where no row of `relation` stands at the
+ * borrow statement's snapshot (KeySite `unfounded`), each of the unit's key fields at the relation's column holding it;
+ * else the site itself. A row of the relation that stands there is another call's, committed, or the call's
+ * transaction's own, which an earlier call of it inserted under this lock, held to its end: the unit's founding there
+ * is committed or the transaction's, every row of it at once, none of which changes after, so neither a read nor an
+ * insert there needs the lock, an insert finding only the row it repeats or refused by the seal (physical/ddl/seal.ts).
+ * A key where none stands is borrowed as the site is, so the founder of a key not yet founded holds it exclusively and
+ * a reader of it waits for that founding to end.
+ */
+const unfounded = (
+	at: BorrowInstallation,
+	lock: BorrowLock,
+	relation: string,
+	site: KeySite
+): KeySite => {
+	const place = at.units.get(relation)
+	return site.kind === "bound" &&
+		lock.kind === "unit" &&
+		place?.unit === lock.unit &&
+		settled(at, lock.unit)
+		? {
+				kind: "unfounded",
+				keys: site.keys,
+				relation,
+				columns: mapNonEmpty(place.fields, (f) => f.field)
+			}
+		: site
 }
 
 /**
@@ -2830,8 +2874,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 	 */
 	const take = (lock: BorrowLock, mode: Borrow["mode"], site: KeySite): void => {
 		const each = (
-			site.kind === "bound"
-				? mapNonEmpty(site.keys, (key): KeySite => ({ kind: "bound", keys: [key] }))
+			site.kind === "bound" || site.kind === "unfounded"
+				? mapNonEmpty(site.keys, (key): KeySite => ({ ...site, keys: [key] }))
 				: [site]
 		).filter((one) => mode === "exclusive" || !foundedAt(at, lock, one))
 		if (!isNonEmpty(each)) {
@@ -3047,8 +3091,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				continue
 			}
 			writeSites.set(w, bound)
+			const lock = unitKey(place).lock
 			for (const site of bound) {
-				take(unitKey(place).lock, "exclusive", site)
+				take(lock, "exclusive", unfounded(at, lock, w.relation, site))
 			}
 		}
 	}
@@ -3199,8 +3244,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					? undefined
 					: (family ?? (p.seal.kind === "held" ? undefined : grouped()))
 			if (key.kind === "site") {
+				const lock = unitKey(place).lock
 				for (const site of key.sites) {
-					take(unitKey(place).lock, "shared", site)
+					take(lock, "shared", unfounded(at, lock, p.read.relation, site))
 				}
 			} else if (owner !== undefined) {
 				for (const site of owner.sites) {
@@ -3578,6 +3624,8 @@ const siteText = (site: KeySite): string =>
 		switch (site.kind) {
 			case "bound":
 				return `bound ${keysText(site.keys)}`
+			case "unfounded":
+				return `unfounded ${site.relation}(${keysText(site.keys)}).${site.columns.join(",")}`
 			case "learned":
 				return `learned ${site.relation}(${keysText(site.keys)}).${site.columns.join(",")}`
 			case "held":

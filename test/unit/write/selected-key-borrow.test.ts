@@ -80,8 +80,8 @@ export const aLookupAtAKeyOverASelectedSideReadsItsLawColumnFromTheRelationsTabl
 		kills: [
 			{
 				file: "packages/engine/src/write/borrow/plan.ts",
-				original: '\t\tconst names = source.kind === "table" ? w.names : w.cx.names\n',
-				replacement: "\t\tconst names = w.cx.names\n",
+				original: '\tsource.kind === "table" ? w.names : w.cx.names\n',
+				replacement: "\tw.cx.names\n",
 				why: "A lookup reads its relation through the role's read names whatever columns it reads, the role's whole view, which holds no law column, as the lookup that named the column through them did at main."
 			},
 			{

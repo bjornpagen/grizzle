@@ -203,9 +203,9 @@ export const aUnitTheJudgeBorrowsExclusivelyIsHeldExclusivelyFromTheCallsFlight 
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					'\t\t\tfor (const site of bound) {\n\t\t\t\ttake(unitKey(place).lock, "exclusive", site)\n',
+					'\t\t\tfor (const site of bound) {\n\t\t\t\ttake(lock, "exclusive", unfounded(at, lock, w.relation, site))\n',
 				replacement:
-					'\t\t\tfor (const site of bound) {\n\t\t\t\ttake(unitKey(place).lock, "shared", site)\n',
+					'\t\t\tfor (const site of bound) {\n\t\t\t\ttake(lock, "shared", unfounded(at, lock, w.relation, site))\n',
 				why: "A write of a unit's rows borrows the unit shared in flight: the insert of Outcome holds Child shared, and the judge, which borrows Child exclusively at COMMIT at the keys of the Outcome rows the call wrote, upgrades it there, where two such calls each wait on the other's shared borrow."
 			}
 		]

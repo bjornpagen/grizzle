@@ -10,8 +10,8 @@ export const rangeCoverageRaces = raceSuite(
 	[
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
-			original: '\t\t\t\ttake(unitKey(place).lock, "exclusive", site)\n',
-			replacement: '\t\t\t\ttake(unitKey(place).lock, "shared", site)\n',
+			original: '\t\t\t\ttake(lock, "exclusive", unfounded(at, lock, w.relation, site))\n',
+			replacement: '\t\t\t\ttake(lock, "shared", unfounded(at, lock, w.relation, site))\n',
 			why: "A write borrows its own unit shared, so two writes of one site's rota no longer exclude each other: each withdrawing one of two adjacent ranges that cover a visit only together, [0, 5) and [5, 10) under [3, 7), each checks under READ COMMITTED that the visit stays covered while the other's range still stands, both commit, and the visit is covered by neither."
 		},
 		{

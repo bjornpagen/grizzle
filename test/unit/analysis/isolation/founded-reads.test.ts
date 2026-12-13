@@ -359,21 +359,21 @@ export const aReadOfASealedUnitAtAKeyACommittedRowProvesFoundedTakesNoBorrow = p
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t!at.sealed.has(lock.unit) ||\n",
+				original: "\tat.sealed.has(unit) &&\n",
 				replacement: "",
 				why: "An unsealed unit read as founded whole: another call may insert a row of Package at the package while the call reads it, and the unsealed cases take no borrow."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\tat.foundedDirectly.has(lock.unit) ||\n",
+				original: "\t!at.foundedDirectly.has(unit) &&\n",
 				replacement: "",
 				why: "A unit founded by direct SQL read as founded once: no borrow serializes its foundings, so a second may add rows at the package, and the direct cases take no borrow."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t\t\t([relation, place]) => place.unit === lock.unit && at.changed.has(relation)\n",
-				replacement: "\t\t\t() => false\n",
+					"\t![...at.units].some(([relation, place]) => place.unit === unit && at.changed.has(relation))\n",
+				replacement: "\ttrue\n",
 				why: "A unit a role updates read as fixed at its founding: Part's rows at the package may change while the call reads them, and the updated cases take no borrow."
 			},
 			{

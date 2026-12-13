@@ -28,6 +28,8 @@
  * arm (ArmReader `keys`), so its lookup or its lock takes every key. Each key's fields:
  *
  * - `bound`: each unit key field from its source, the arm's rows its inputs' rows, one key per distinct row;
+ * - `unfounded`: as `bound`'s, each key kept where no row of the site's relation stands at it (`absenceIn`), one probe
+ *   of its primary key a key, so the lock of a key a committed founding holds is never taken;
  * - `learned`, `held`: a lookup of every row of the relation at its key's sources, as the member's queries read it or,
  *   at a key over a law column, from its table (LookupSource), refused where the member's role does not hold it whole
  *   or cannot select a column it reads (`lookupIn`), each unit key field the lookup's column at its
@@ -92,14 +94,18 @@ import {
 	derived,
 	distinctCore,
 	eq,
+	lit,
+	notExists,
 	operandSelect,
 	operandUnionAll,
 	setOp,
+	simpleSelect,
 	table,
 	target
 } from "#compiler/sql/build.ts"
 import { internal, namedQuery } from "#compiler/sql/naming.ts"
 import type { IndexColumn } from "#compiler/sql/requests.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { lockKey } from "#compiler/write/borrow/lock.ts"
 import {
 	type BorrowArm,
@@ -175,6 +181,10 @@ export type LookupSource =
 	| { readonly kind: "member" }
 	| { readonly kind: "table" }
 	| { readonly kind: "outside"; readonly role: string; readonly at: SourceLoc }
+
+/** The names a lookup reads its relation by where it reads it (LookupSource): its table's, or the member's queries'. */
+const namesAt = (w: WriteContext, source: Exclude<LookupSource, { readonly kind: "outside" }>) =>
+	source.kind === "table" ? w.names : w.cx.names
 
 /** The held sites a site reads a row under: itself where it is held, and every held site its found keys read, at each
  * of its keys, in turn. */
@@ -442,7 +452,7 @@ const lookupIn =
 				}
 			})
 		}
-		const names = source.kind === "table" ? w.names : w.cx.names
+		const names = namesAt(w, source)
 		const alias = w.cx.relationAlias({ kind: "internal", purpose: "learned key" })
 		const at = names.relation(site.relation)
 		const column = (c: string): Expr => {
@@ -462,6 +472,55 @@ const lookupIn =
 			),
 			column
 		}
+	}
+
+/**
+ * The conditions that keep an unfounded site's key (KeySite `unfounded`) at the values `values` reads of its unit's key
+ * fields, in their order: none, or that no row of the site's relation stands there.
+ */
+type AbsenceOf = (
+	site: Extract<KeySite, { readonly kind: "unfounded" }>,
+	values: NonEmptyReadonlyArray<Expr>
+) => ReadonlyArray<Expr>
+
+/**
+ * An unfounded site's condition in an arm (AbsenceOf): NOT EXISTS a row of its relation at its key, each of its columns
+ * equal to the key field's value, a probe of the relation's primary key, which every relation of a unit leads with the
+ * unit's key, read where `bindings` says (KeyBindings `lookup`) as a lookup reads it (`lookupIn`). Where the member's
+ * role reads no such row, the relation held through a query entry that narrows it or not at all (LookupSource
+ * `outside`), no row it reads proves the unit founded, so the condition is none: every key is borrowed, as a bound
+ * site's are.
+ *
+ *   NOT EXISTS (SELECT true FROM <relation> AS "rN" WHERE "rN"."<column 1>" = <value 1> AND …)
+ */
+const absenceIn =
+	(w: WriteContext, bindings: KeyBindings): AbsenceOf =>
+	(site, values) => {
+		const columns = mapNonEmpty(site.columns, (c) => bindings.column(site.relation, c))
+		const source = bindings.lookup(site.relation, columns)
+		if (source.kind === "outside") {
+			return []
+		}
+		const names = namesAt(w, source)
+		const alias = w.cx.relationAlias({ kind: "internal", purpose: "founding row" })
+		const at = names.relation(site.relation)
+		return [
+			notExists(writtenSublink, () =>
+				simpleSelect(
+					[target(lit.bool(true))],
+					[table(at.schema, at.name, alias)],
+					mapNonEmpty(columns, (c, i) =>
+						eq(
+							col(alias, c.kind === "field" ? names.column(site.relation, c.field) : c.column),
+							defined(
+								values[i],
+								`the value of the key field ${c.kind === "field" ? c.field : c.column}`
+							)
+						)
+					)
+				)
+			)
+		]
 	}
 
 /**
@@ -489,6 +548,7 @@ const lookupColumns = (
 	for (const site of sites) {
 		switch (site.kind) {
 			case "bound":
+			case "unfounded":
 				visit(site.keys)
 				break
 			case "learned":
@@ -515,12 +575,25 @@ interface SiteValues {
  * A site's keys (KeySite) as its arm reads them (SiteValues), a point or held site's by its lookup (`lookupOf`), the
  * arm's last item, after the items its key's sources read (see the module's header).
  */
-const siteValues = (lookupOf: LookupOf, reader: ArmReader, site: KeySite): SiteValues => {
+const siteValues = (
+	lookupOf: LookupOf,
+	absenceOf: AbsenceOf,
+	reader: ArmReader,
+	site: KeySite
+): SiteValues => {
 	switch (site.kind) {
 		case "bound": {
 			/** Read first: reading a source adds the FROM items and conditions it reads to the arm's. */
 			const values = reader.keys(site.keys)
 			return { from: [...reader.from], where: reader.where, values }
+		}
+		case "unfounded": {
+			const values = reader.keys(site.keys)
+			return {
+				from: [...reader.from],
+				where: [...reader.where, ...absenceOf(site, values)],
+				values
+			}
 		}
 		case "learned":
 		case "held": {
@@ -540,12 +613,13 @@ const siteValues = (lookupOf: LookupOf, reader: ArmReader, site: KeySite): SiteV
  * value imaged at its type under the installation's codes `codes` (lock.ts lockKey). */
 const siteKeys = (
 	lookupOf: LookupOf,
+	absenceOf: AbsenceOf,
 	key: NonEmptyReadonlyArray<UnitKeyField>,
 	reader: ArmReader,
 	site: KeySite,
 	codes: Codebook
 ): BorrowKeys => {
-	const read = siteValues(lookupOf, reader, site)
+	const read = siteValues(lookupOf, absenceOf, reader, site)
 	return {
 		from: read.from,
 		where: read.where,
@@ -686,6 +760,7 @@ const flightArms = (
 ): NonEmptyReadonlyArray<BorrowArm> => {
 	const sites = flight.flatMap((b) => b.keys)
 	const lookupOf = lookupIn(w, bindings, lookupColumns(sites))
+	const absenceOf = absenceIn(w, bindings)
 	const reader = keyReader(w, bindings, inputFields(sites), lookupOf)
 	/** A borrow's arms: a series' lock's one, or one for each site of a unit's. */
 	const armsOf = (b: Borrow): ReadonlyArray<BorrowArm> => {
@@ -702,7 +777,7 @@ const flightArms = (
 			kind: "keyed",
 			lock,
 			exclusive,
-			keys: siteKeys(lookupOf, key, reader(), site, w.cx.names.codes)
+			keys: siteKeys(lookupOf, absenceOf, key, reader(), site, w.cx.names.codes)
 		}))
 	}
 	const arms = flight.flatMap(armsOf)
@@ -717,13 +792,21 @@ const guardArms = (
 ): NonEmptyReadonlyArray<GuardArm> => {
 	const sites = guarded.map((g) => g.site)
 	const lookupOf = lookupIn(w, bindings, lookupColumns(sites))
+	const absenceOf = absenceIn(w, bindings)
 	const reader = keyReader(w, bindings, inputFields(sites), lookupOf)
 	return mapNonEmpty(guarded, (g) => ({
 		kind: "keyed",
 		lock: g.lock,
 		exclusive: g.exclusive,
 		relation: g.relation,
-		keys: siteKeys(lookupOf, lockFields(bindings, g.lock), reader(), g.site, w.cx.names.codes)
+		keys: siteKeys(
+			lookupOf,
+			absenceOf,
+			lockFields(bindings, g.lock),
+			reader(),
+			g.site,
+			w.cx.names.codes
+		)
 	}))
 }
 

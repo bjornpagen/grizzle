@@ -307,8 +307,8 @@ export const aSealedUnitIsBorrowedAtNoKeyACommittedRowTheCallFindsProvesFounded 
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t\t\t([relation, place]) => place.unit === lock.unit && at.changed.has(relation)\n",
-				replacement: "\t\t\t() => false\n",
+					"\t![...at.units].some(([relation, place]) => place.unit === unit && at.changed.has(relation))\n",
+				replacement: "\ttrue\n",
 				why: "A unit a role updates read as fixed at its founding: Member's row at the package may change under its writer's exclusive borrow while start runs, and the updated cases take no borrow."
 			},
 			{
@@ -319,13 +319,13 @@ export const aSealedUnitIsBorrowedAtNoKeyACommittedRowTheCallFindsProvesFounded 
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t!at.sealed.has(lock.unit) ||\n",
+				original: "\tat.sealed.has(unit) &&\n",
 				replacement: "",
 				why: "An unsealed unit read as founded once: another call may add a Member at the package while start runs, and the unsealed cases take no borrow."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\tat.foundedDirectly.has(lock.unit) ||\n",
+				original: "\t!at.foundedDirectly.has(unit) &&\n",
 				replacement: "",
 				why: "A unit founded by direct SQL read as founded once: no borrow serializes its foundings, and the direct cases take no borrow."
 			},
