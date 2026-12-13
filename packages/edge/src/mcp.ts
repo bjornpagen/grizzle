@@ -23,7 +23,7 @@ import {
 } from "#edge/confirm.ts"
 import { type CallError, RequestRefused, errorJson, statusOf } from "#edge/errors.ts"
 import type { McpTool } from "#edge/generated.ts"
-import { type McpRoute, prepareEndpoint, type Route } from "#edge/serve.ts"
+import { admitted, type McpRoute, prepareEndpoint, type Route } from "#edge/serve.ts"
 
 /** An answer as data: its status, its headers and its JSON body, or none (a 202). */
 export interface Answer {
@@ -264,7 +264,8 @@ const supported = (): Json => strings([modernRevision, ...initializedRevisions])
 
 /**
  * One request to an MCP route, after its method (POST) and Origin are admitted and its session verified (a 401
- * otherwise, before the body is read): its body, at most the MCP endpoint's bound, read as one JSON-RPC message and answered
+ * otherwise, before the body is read), and its session's claims decoded as the endpoint's role (a 403 otherwise, before
+ * the body is read, whatever the method, so a caller the principal refuses learns not even its tools): its body, at most the MCP endpoint's bound, read as one JSON-RPC message and answered
  * in its revision (Revision): 2026-07-28 statelessly, its headers checked against its body; a 2025 revision as
  * `initialize` negotiated it, with no session, for plain tool calls. Another revision is refused naming those spoken. A tool's call is its endpoint's call (serve.ts callEndpoint); a call's failure is the
  * tool's result, `isError` set, its structured content the error; a session's failure is the HTTP 401.
@@ -275,6 +276,7 @@ export const answerMcp = <S>(
 	request: Request
 ): Effect.Effect<Answer, never, S> =>
 	Effect.gen(function* () {
+		yield* admitted(route.admission, payload)
 		const header = request.headers.get("mcp-protocol-version")
 		const body = yield* requestJson(request, route.mcp.maxRequestBytes)
 		const message = messageOf(body)
@@ -472,8 +474,8 @@ const formCapability = (): JsonObject =>
 /**
  * A tool's call (MCP tools/call), in this order, nothing running before the last: a tool that asks a
  * confirmation (McpConfirm `elicit`) is refused unless the request is 2026-07-28's and its client declares form
- * elicitation (-32021, naming the capability); the call prepared (its claims and its input, a refusal the tool's
- * error, never asked); then, for a confirmed tool, the request's answer read from `inputResponses.confirm`: none asks
+ * elicitation (-32021, naming the capability); the call prepared (its input, a refusal the tool's error, never
+ * asked; its claims were admitted before the request was read, answerMcp); then, for a confirmed tool, the request's answer read from `inputResponses.confirm`: none asks
  * it, an `input_required` result whose form states the tool's message and this request's exact arguments (no
  * requestState: the accept and the arguments arrive in one request, and the write runs on exactly those); an accept
  * whose content is the form's fields runs the call; a decline, a cancel or a bad form is the tool's error; a malformed

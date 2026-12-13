@@ -106,6 +106,12 @@ export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = pro
 				why: "A payload or body holding a key twice is read, its last value taken."
 			},
 			{
+				file: "packages/edge/src/mcp.ts",
+				original: "yield* admitted(route.admission, payload)",
+				replacement: "",
+				why: "An MCP endpoint lists its tools and resources to a session its principal's claims refuse (metis's Blueprint Builder endpoint: a session of no editor or admin role reaches nothing): the tools/list and resources/list cases of such a session answer 200."
+			},
+			{
 				file: "packages/edge/src/errors.ts",
 				original: "\tRefused: 409,",
 				replacement: "\tRefused: 400,",
@@ -133,7 +139,14 @@ export const mountingAModuleTheEngineNeverEmitsThrowsSoItsWorkerNeverDeploys = p
 		},
 		box: "every one-mutation break of the fixture module in brokenModules",
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/edge/src/serve.ts",
+				original: "({ route }) => route.endpoint.role !== first.route.endpoint.role",
+				replacement: '({ route }) => route.endpoint.role === ""',
+				why: "An MCP endpoint whose tools run as two roles mounts, so its admission (its first tool's role) decides for a tool of another role."
+			}
+		]
 	}
 )
 

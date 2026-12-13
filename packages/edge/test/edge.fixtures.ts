@@ -288,7 +288,7 @@ const always = (): boolean => true
 
 /** A modern MCP request to MCP endpoint qti, its headers mirroring its body (MCP 2026-07-28 streamable-http), then edited. */
 const modernAs =
-	(capabilities: Json) =>
+	(capabilities: Json, session: SessionClaims) =>
 	(
 		method: string,
 		params: ReadonlyArray<readonly [string, Json]>,
@@ -297,7 +297,7 @@ const modernAs =
 		) => ReadonlyArray<readonly [string, string]>
 	) =>
 	(k: Keys) =>
-		Effect.map(sessionToken(activeSession, k.current), (token) => {
+		Effect.map(sessionToken(session, k.current), (token) => {
 			const named = Arr.findFirst(params, ([key]) =>
 				method === "tools/call" ? key === "name" : method === "resources/read" && key === "uri"
 			)
@@ -331,10 +331,13 @@ const modernAs =
 			return post("/mcp/qti", writeJson(body), edit(mirrored))
 		})
 
-const modern = modernAs(jsonObject([]))
+const modern = modernAs(jsonObject([]), activeSession)
 
 /** A modern request of a client that declares form elicitation. */
-const formClient = modernAs(jsonObject([["elicitation", jsonObject([["form", jsonObject([])]])]]))
+const formClient = modernAs(
+	jsonObject([["elicitation", jsonObject([["form", jsonObject([])]])]]),
+	activeSession
+)
 
 /** The confirmed tool's call of `args`, its answer `confirm` (none: the first round). */
 const confirmedCall = (args: Json, confirm: ReadonlyArray<readonly [string, Json]>) =>
@@ -621,6 +624,53 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		}
 	},
 	{
+		name: "MCP tools/list from a session whose claims are not the endpoint principal's",
+		situation: "refused at the MCP endpoint",
+		...plain,
+		request: modernAs(jsonObject([]), { ...activeSession, sub: "org_2abc" })(
+			"tools/list",
+			[],
+			asIs
+		),
+		expected: { status: 403, body: refusal("forbidden"), holds: "forbidden" }
+	},
+	{
+		name: "MCP resources/list from a session whose claims are not the endpoint principal's",
+		situation: "refused at the MCP endpoint",
+		...plain,
+		request: modernAs(jsonObject([]), { ...activeSession, sub: "org_2abc" })(
+			"resources/list",
+			[],
+			asIs
+		),
+		expected: { status: 403, body: refusal("forbidden"), holds: "forbidden" }
+	},
+	{
+		name: "MCP server/discover from a session whose claims are not the endpoint principal's",
+		situation: "refused at the MCP endpoint",
+		...plain,
+		request: modernAs(jsonObject([]), { ...activeSession, sub: "org_2abc" })(
+			"server/discover",
+			[],
+			asIs
+		),
+		expected: { status: 403, body: refusal("forbidden"), holds: "forbidden" }
+	},
+	{
+		name: "an MCP body that is no JSON from a session whose claims are not the endpoint principal's (refused before the body is read)",
+		situation: "refused at the MCP endpoint",
+		...plain,
+		request: (k) =>
+			Effect.map(sessionToken({ ...activeSession, sub: "org_2abc" }, k.current), (token) =>
+				post("/mcp/qti", "{", [
+					["accept", "application/json, text/event-stream"],
+					["mcp-protocol-version", "2026-07-28"],
+					bearer(token)
+				])
+			),
+		expected: { status: 403, body: refusal("forbidden"), holds: "forbidden" }
+	},
+	{
 		name: "MCP tools/list, modern",
 		situation: "an MCP exchange",
 		...plain,
@@ -769,7 +819,10 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		name: "a confirmed tool called by a client whose form capability is null",
 		situation: "an MCP exchange",
 		...plain,
-		request: modernAs(jsonObject([["elicitation", jsonObject([["form", jsonNull]])]]))(
+		request: modernAs(
+			jsonObject([["elicitation", jsonObject([["form", jsonNull]])]]),
+			activeSession
+		)(
 			"tools/call",
 			[
 				["name", "insert_item_confirmed"],
@@ -1057,6 +1110,47 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 					module: {
 						...endpoints,
 						http: [listEndpoint, { ...insertEndpoint, path: listEndpoint.path }]
+					}
+				},
+				{
+					name: "an MCP endpoint of no tool",
+					module: { ...endpoints, mcp: [{ ...qtiMcp, tools: [] }] }
+				},
+				{
+					name: "an MCP endpoint whose tools run as two roles",
+					module: {
+						...endpoints,
+						http: [
+							...endpoints.http,
+							{
+								...insertEndpoint,
+								path: "/web/editor/Item.insert",
+								role: "editor",
+								program: {
+									...insertEndpoint.program,
+									roles: [...insertEndpoint.program.roles, "editor"]
+								}
+							}
+						],
+						mcp: [
+							{
+								...qtiMcp,
+								tools: [
+									{
+										name: "list",
+										endpoint: listEndpoint.path,
+										ui: { kind: "none" },
+										confirm: { kind: "none" }
+									},
+									{
+										name: "insert",
+										endpoint: "/web/editor/Item.insert",
+										ui: { kind: "viewless", visibility: ["model"] },
+										confirm: { kind: "none" }
+									}
+								]
+							}
+						]
 					}
 				},
 				{

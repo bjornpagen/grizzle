@@ -5,6 +5,7 @@ import { appCallable, namedSettings, type MountedResource, mountedResource } fro
 import { confirmFieldsFault } from "#edge/confirm.ts"
 import { type CallError, RequestRefused } from "#edge/errors.ts"
 import type {
+	EndpointCall,
 	Endpoints,
 	HttpEndpoint,
 	PreparedCall,
@@ -17,10 +18,15 @@ export interface Route<S> {
 	readonly endpoint: HttpEndpoint<S>
 }
 
-/** An MCP endpoint as mounted: the endpoint, its tools by name, each with the endpoint it calls, and its resources by URI. */
+/**
+ * An MCP endpoint as mounted: the endpoint, its admission (the endpoint of its first tool: every tool of one MCP
+ * endpoint runs as its one role, so that endpoint's claims decoder is the endpoint's), its tools by name, each with the
+ * endpoint it calls, and its resources by URI.
+ */
 export interface McpRoute<S> {
 	readonly login: string
 	readonly mcp: McpEndpoint
+	readonly admission: Route<S>
 	readonly tools: ReadonlyMap<string, { readonly tool: McpTool; readonly route: Route<S> }>
 	readonly resources: ReadonlyMap<string, MountedResource>
 }
@@ -39,7 +45,7 @@ const mcpPath = (mcp: McpEndpoint): string => `/mcp/${mcp.name}`
  * An endpoints module's tables, or the first fact that makes it no module the engine emits, which `mount` throws when
  * the Worker's module is evaluated, so a Worker over a broken module never deploys: an endpoint whose program its
  * role may not run, two endpoints or MCP endpoints at one path, a tool naming no endpoint,
- * two tools of one name, a tool its MCP endpoint's apps may call (a plain tool, or one whose view's visibility holds `app`)
+ * two tools of one name, an MCP endpoint of no tool or of tools of two roles, a tool its MCP endpoint's apps may call (a plain tool, or one whose view's visibility holds `app`)
  * whose program writes, where the MCP endpoint lets its apps only read, a view outside `ui://`, two views of one URI, or a tool rendering a view its MCP endpoint lacks.
  */
 export const tablesOf = <S>(
@@ -117,7 +123,26 @@ export const tablesOf = <S>(
 			}
 			tools.set(tool.name, { tool, route: endpoint })
 		}
-		mcpEndpoints.set(path, { login: module.login.name, mcp, tools, resources })
+		const [first, ...rest] = Arr.fromIterable(tools.values())
+		if (first === undefined) {
+			return Result.fail(`MCP endpoint ${mcp.name} holds no tool`)
+		}
+		const other = Arr.findFirst(
+			rest,
+			({ route }) => route.endpoint.role !== first.route.endpoint.role
+		)
+		if (other._tag === "Some") {
+			return Result.fail(
+				`MCP endpoint ${mcp.name} serves role ${first.route.endpoint.role} and role ${other.value.route.endpoint.role}: an MCP endpoint is one principal's`
+			)
+		}
+		mcpEndpoints.set(path, {
+			login: module.login.name,
+			mcp,
+			admission: first.route,
+			tools,
+			resources
+		})
 	}
 	const named = namedSettings(Arr.flatMap(module.mcp, (mcp) => mcp.resources))
 	const unnamed = Arr.filter(Rec.keys(settings), (name) => !named.has(name))
@@ -125,6 +150,25 @@ export const tablesOf = <S>(
 		return Result.fail(`the mount binds settings no app names: ${Arr.join(unnamed, ", ")}`)
 	}
 	return Result.succeed({ login: module.login, endpoints, mcpEndpoints })
+}
+
+/**
+ * A verified session's payload authorized as an endpoint's role: its claims decoded, or `forbidden` naming the role and
+ * the claim that failed. The one admission of a call and of an MCP endpoint (mcp.ts answerMcp), read before any body.
+ */
+export const admitted = <S>(
+	target: Route<S>,
+	payload: JsonObject
+): Effect.Effect<EndpointCall<S>, RequestRefused> => {
+	const call = target.endpoint.authorize(payload)
+	return call.tag === "InputRefused"
+		? Effect.fail(
+				new RequestRefused({
+					kind: "forbidden",
+					detail: `the session's claims are not role ${target.endpoint.role}'s: ${Arr.join(call.fault.path, ".")} ${call.fault.fault}`
+				})
+			)
+		: Effect.succeed(call.value)
 }
 
 /**
@@ -139,15 +183,9 @@ export const prepareEndpoint = <S>(
 	json: Effect.Effect<Json, RequestRefused>
 ): Effect.Effect<PreparedCall<S>, RequestRefused | CallError> =>
 	Effect.gen(function* () {
-		const call = target.endpoint.authorize(payload)
-		if (call.tag === "InputRefused") {
-			return yield* new RequestRefused({
-				kind: "forbidden",
-				detail: `the session's claims are not role ${target.endpoint.role}'s: ${Arr.join(call.fault.path, ".")} ${call.fault.fault}`
-			})
-		}
+		const call = yield* admitted(target, payload)
 		const body = yield* json
-		const prepared = call.value.input(body)
+		const prepared = call.input(body)
 		return prepared.tag === "InputRefused"
 			? yield* new R.InputRefused({ fault: prepared.fault })
 			: prepared.value
