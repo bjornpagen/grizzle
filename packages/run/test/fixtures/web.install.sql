@@ -46,7 +46,7 @@ CREATE TABLE "__grizzle_qti".cache_probe (n int8 NOT NULL);
 INSERT INTO "__grizzle_qti".cache_probe VALUES (0);
 CREATE TABLE "__grizzle_qti".binding_lease (deployment text, fingerprint text, renewed timestamp NOT NULL, PRIMARY KEY (deployment, fingerprint));
 CREATE TABLE "__grizzle_qti".plan_verdict (mode text, statement text, verdict text NOT NULL, notes text[] NOT NULL, PRIMARY KEY (mode, statement));
-CREATE UNLOGGED TABLE "__grizzle_qti".st_items (xact xid8 NOT NULL DEFAULT pg_current_xact_id(), id text NOT NULL, title text NOT NULL, standard text NOT NULL);
+CREATE UNLOGGED TABLE "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq (xact xid8 NOT NULL DEFAULT pg_current_xact_id(), id text NOT NULL, title text NOT NULL, standard text NOT NULL);
 
 -- The fence the prologue calls last, after its set_configs took the role: SET ROLE cannot run inside a SECURITY
 -- DEFINER function, so the prologue is a plain SELECT of set_config calls and this check.
@@ -97,41 +97,40 @@ LANGUAGE sql AS $$
 	RETURNING true
 $$ SECURITY DEFINER SET search_path = pg_catalog;
 
-CREATE TYPE "__grizzle_qti".r_align AS (item text, standard text);
+CREATE TYPE "__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa AS (item qti."ItemId", standard qti."StandardId");
 
-CREATE FUNCTION "__grizzle_qti".w_align(p_item text) RETURNS "__grizzle_qti".r_align LANGUAGE plpgsql AS $$
-DECLARE
-	out "__grizzle_qti".r_align;
+CREATE FUNCTION "__grizzle_qti".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq(p_rows "__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[])
+RETURNS TABLE (item qti."ItemId", standard qti."StandardId") LANGUAGE plpgsql AS $$
 BEGIN
-	PERFORM pg_advisory_xact_lock(hashtextextended(p_item, 0));
-	INSERT INTO qti."Alignment" AS a VALUES (p_item::qti."ItemId", 'S.1') RETURNING a.item, a.standard INTO STRICT out;
-	RETURN out;
+	PERFORM pg_advisory_xact_lock(hashtextextended(r.item, 0)) FROM unnest(p_rows) AS r ORDER BY r.item;
+	RETURN QUERY INSERT INTO qti."Alignment" AS a SELECT r.item, r.standard FROM unnest(p_rows) AS r RETURNING a.item, a.standard;
 END $$ SECURITY DEFINER SET search_path = pg_catalog;
-ALTER FUNCTION "__grizzle_qti".w_align(text) OWNER TO w_author;
+ALTER FUNCTION "__grizzle_qti".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq("__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]) OWNER TO w_author;
 
-CREATE FUNCTION "__grizzle_qti".a_items() RETURNS int8 LANGUAGE plpgsql AS $$
+CREATE FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() RETURNS int8 LANGUAGE plpgsql AS $$
 DECLARE
 	n int8;
 BEGIN
-	INSERT INTO qti."Item" SELECT id::qti."ItemId", title, standard::qti."StandardId" FROM "__grizzle_qti".st_items WHERE xact = pg_current_xact_id();
+	INSERT INTO qti."Item" SELECT id::qti."ItemId", title, standard::qti."StandardId" FROM "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq WHERE xact = pg_current_xact_id();
 	GET DIAGNOSTICS n = ROW_COUNT;
-	DELETE FROM "__grizzle_qti".st_items WHERE xact = pg_current_xact_id();
+	DELETE FROM "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq WHERE xact = pg_current_xact_id();
 	RETURN n;
 END $$ SECURITY DEFINER SET search_path = pg_catalog;
-ALTER FUNCTION "__grizzle_qti".a_items() OWNER TO w_author;
+ALTER FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() OWNER TO w_author;
 
 CREATE PUBLICATION grizzle_qti FOR TABLE qti."Item", qti."Alignment";
 
 GRANT USAGE ON SCHEMA qti, "__grizzle_qti" TO r_author, w_author, web;
+GRANT USAGE ON TYPE "__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa TO r_author;
 GRANT SELECT ON qti."Item", qti."Alignment" TO r_author;
 GRANT INSERT ON qti."Alignment", qti."Item" TO w_author;
 GRANT SELECT ON qti."Item", qti."Alignment" TO w_author;
-GRANT SELECT, DELETE ON "__grizzle_qti".st_items TO w_author;
+GRANT SELECT, DELETE ON "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq TO w_author;
 GRANT EXECUTE ON FUNCTION "__grizzle_qti".fence(text) TO web;
 GRANT EXECUTE ON FUNCTION "__grizzle_qti".diagnose(text), "__grizzle_qti".handshake(), "__grizzle_qti".cache_probe_bump(),
 	"__grizzle_qti".lease_binding(text, text), "__grizzle_qti".record_plan_verdict(text, text, text, text[]) TO web;
 GRANT SELECT ON "__grizzle_qti".cache_probe TO web;
-GRANT EXECUTE ON FUNCTION "__grizzle_qti".w_align(text), "__grizzle_qti".a_items() TO r_author;
-GRANT INSERT (id, title, standard) ON "__grizzle_qti".st_items TO r_author;
+GRANT EXECUTE ON FUNCTION "__grizzle_qti".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq("__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]), "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() TO r_author;
+GRANT INSERT (id, title, standard) ON "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq TO r_author;
 GRANT SELECT ON "__grizzle_qti".installation TO w_author;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA "__grizzle_qti" FROM PUBLIC;
