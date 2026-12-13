@@ -207,9 +207,12 @@ mutual
 outcomeOf : Walk -> DeltaOutcome
 outcomeOf w = case w.gaps of
   (g :: gs) => NotIncremental (MkNonEmpty g gs)
-  [] => case w.terms of
-    [] => Unaffected
-    (t :: ts) => Incremental (MkDelta (walkPolarity w) (MkNonEmpty t ts) w.blocks w.rules)
+  [] => case (w.terms, walkPolarity w) of
+    ([], _) => Unaffected
+    (_, Unchanged) => Unaffected
+    (t :: ts, Inserted) => Incremental (MkDelta InsertsOnly (MkNonEmpty t ts) w.blocks w.rules)
+    (t :: ts, Deleted) => Incremental (MkDelta DeletesOnly (MkNonEmpty t ts) w.blocks w.rules)
+    (t :: ts, Both) => Incremental (MkDelta InsertsAndDeletes (MkNonEmpty t ts) w.blocks w.rules)
 
 ||| The delta of a definition in a program whose effects are given, its output held as `root`.
 export

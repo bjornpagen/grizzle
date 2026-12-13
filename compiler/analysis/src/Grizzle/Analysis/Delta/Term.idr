@@ -217,10 +217,23 @@ Eq MultiplicityRep where
 
 ||| A definition's delta in one program: the root block's terms, each changed non-linear position's input block and
 ||| rule (inputs before their uses), and the polarity of the output.
+||| Which signs a delta that changes something carries: never none (that is `Unaffected`).
+public export
+data Change : Type where
+  InsertsOnly : Change
+  DeletesOnly : Change
+  InsertsAndDeletes : Change
+
+export
+changePolarity : Change -> Polarity
+changePolarity InsertsOnly = Inserted
+changePolarity DeletesOnly = Deleted
+changePolarity InsertsAndDeletes = Both
+
 public export
 record Delta where
   constructor MkDelta
-  polarity : Polarity
+  polarity : Change
   root : NonEmpty DeltaTerm
   blocks : List DeltaBlock
   rules : List NodeRule

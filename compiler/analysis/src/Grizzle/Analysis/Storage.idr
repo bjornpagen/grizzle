@@ -46,9 +46,7 @@ refusalOf : CheckRefusal -> Refusal
 refusalOf r = MkRefusal (InDescription r.at) (kindOf r.fault)
   where
     kindOf : CheckFault -> RefusalKind
-    kindOf (CheckScans rels) = case neFromList rels of
-      HasElements some => ConstraintCheckScans r.constraint.declName r.program some
-      EmptyList => ConstraintCheckNotIncremental r.constraint.declName r.program
+    kindOf (CheckScans rels) = ConstraintCheckScans r.constraint.declName r.program rels
     kindOf (CheckNotIncremental _) = ConstraintCheckNotIncremental r.constraint.declName r.program
 
 ||| Each decision with its proof, or the refusals of the constraints no write can check within the bound.
@@ -58,7 +56,8 @@ withProofs d = case d.refusals of
   [] => Done (MkStoragePlan (map (\x => MkDecided (fst x) (snd x) MkStorageOk) d.decisions) d.maintenance)
 
 ||| The storage of every derived relation and every write program's maintenance. First run: no decision is read off
-||| the logical IR (`withProofs (decideOn (storageInput ...))` replaces this body with the real decision).
+||| the logical IR (`either Internal withProofs (decideOn (storageInput ...))` replaces this body: an internal error
+||| of the decision is the engine's, never the author's).
 export
 decideStorage : CheckedSchema -> ConstraintPlans -> LogicalSet -> Outcome StoragePlan
 decideStorage _ _ logical =

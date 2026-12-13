@@ -7,6 +7,7 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Refusal
 import Grizzle.Analysis.Delta.Shape
 import Grizzle.Analysis.Delta.Term
 import Grizzle.Analysis.Delta
@@ -23,7 +24,8 @@ public export
 data ElideReason : Type where
   NothingReads : ElideReason
   OnlyImpliedConstraintsRead : ElideReason
-  EqualsRelation : (rel : QualName) -> ElideReason
+  ||| Equal to another relation, read through its keys wherever that relation is a table.
+  EqualsRelation : (rel : QualName) -> (keys : NonEmpty (NonEmpty Col)) -> ElideReason
 
 ||| Why a derived relation is computed on read (the missed-index error names it where an unfolded read lacks an index).
 public export
@@ -82,7 +84,7 @@ MaintenancePlan = List MaintenanceAction
 ||| incremental form there. A compile refusal at the constraint's node, never a whole-query check.
 public export
 data CheckFault : Type where
-  CheckScans : (relations : List QualName) -> CheckFault
+  CheckScans : (relations : NonEmpty QualName) -> CheckFault
   CheckNotIncremental : NonEmpty Gap -> CheckFault
 
 public export
@@ -133,33 +135,32 @@ data ReadAs : Type where
   ||| Read by its definition, inline.
   AsDefinition : Lineage -> OpShape -> ReadAs
 
-record Resolved where
-  constructor MkResolved
-  name : QualName
-  readAs : ReadAs
-
-lookupResolved : QualName -> List Resolved -> List ReadAs
-lookupResolved _ [] = []
-lookupResolved n (r :: rs) = if r.name == n then [r.readAs] else lookupResolved n rs
+||| How each decided derived relation is read, by name.
+Resolved : Type
+Resolved = TotalMap QualName ReadAs
 
 ||| A leaf read as another table: the table read inline, each column its own.
 asTableLeaf : TableLeaf -> QualName -> NonEmpty (NonEmpty Col) -> (Lineage, OpShape)
 asTableLeaf l other keys = (map (\c => (c, [MkColRef 0 c])) l.reads, Leaf 0 (Table other keys) l.reads [])
 
 ||| A definition with every derived relation it reads resolved: stored ones as tables, computed ones inlined, elided
-||| equal ones as the relation they equal. Every resolved definition is itself resolved, and inlining moves only the
-||| inlined ids, so one pass over the definition's own leaves resolves it.
-resolve : List Resolved -> OpShape -> OpShape
-resolve done shape = resolveLeaves (tableLeaves shape) shape
+||| equal ones as the relation they equal; a base relation stays a table. Every resolved definition is itself
+||| resolved, and inlining moves only the inlined ids, so one pass over the definition's own leaves resolves it. A
+||| derived relation read before its own decision is the engine's bug (dependencies come first).
+resolve : List QualName -> Resolved -> OpShape -> Either Ice OpShape
+resolve derived done shape = resolveLeaves (tableLeaves shape) shape
   where
-    resolveLeaves : List TableLeaf -> OpShape -> OpShape
-    resolveLeaves [] s = s
-    resolveLeaves (l :: ls) s = case lookupResolved l.rel done of
-      [AsDefinition outs definition] => resolveLeaves ls (inlineAt s l.nid outs definition)
-      [AsTable other keys] =>
+    resolveLeaves : List TableLeaf -> OpShape -> Either Ice OpShape
+    resolveLeaves [] s = Right s
+    resolveLeaves (l :: ls) s = case lookupMap l.rel done of
+      Found (AsDefinition outs definition) => resolveLeaves ls (inlineAt s l.nid outs definition)
+      Found (AsTable other keys) =>
         if other == l.rel then resolveLeaves ls s
         else let (outs, leaf) = asTableLeaf l other keys in resolveLeaves ls (inlineAt s l.nid outs leaf)
-      _ => resolveLeaves ls s
+      Missing =>
+        if elem l.rel derived
+          then Left (MkIce ("derived relation " ++ l.rel.name ++ " read before its storage was decided"))
+          else resolveLeaves ls s
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Deciding one relation
@@ -196,7 +197,7 @@ decideOne input d shape =
     ReadNowhere => Elided NothingReads
     OnlyByImplied => Elided OnlyImpliedConstraintsRead
     ReadSomewhere => case d.identity of
-      SameAs rel _ => Elided (EqualsRelation rel)
+      SameAs rel keys => Elided (EqualsRelation rel keys)
       ItsOwn => case d.benefits shape of
         [] => Computed NoBenefit
         (b :: bs) =>
@@ -213,24 +214,20 @@ decideOne input d shape =
 ||| How the definitions after a decision read the relation: its table, its definition inline, or, where it equals
 ||| another relation, however that one is read (a base relation's table, or a derived one's own reading, decided
 ||| before it).
-readAsOf : List Resolved -> DerivedInput -> OpShape -> Storage -> ReadAs
+readAsOf : Resolved -> DerivedInput -> OpShape -> Storage -> ReadAs
 readAsOf _ d _ (Stored _) = AsTable d.name d.keys
 readAsOf _ d shape (Computed _) = AsDefinition d.outputs shape
-readAsOf done d shape (Elided (EqualsRelation rel)) = case (lookupResolved rel done, d.identity) of
-  ([readAs], _) => readAs
-  (_, SameAs _ keys) => AsTable rel keys
-  (_, ItsOwn) => AsDefinition d.outputs shape
+readAsOf done _ _ (Elided (EqualsRelation rel keys)) = lookupOr (AsTable rel keys) (lookupMap rel done)
 readAsOf _ d shape (Elided _) = AsDefinition d.outputs shape
 
 ||| A program's effects after a stored relation's maintenance: the relations reading it see its delta's polarity.
 withStored : QualName -> Storage -> ProgramInput -> ProgramInput
-withStored rel (Stored plan) p = case lookupDelta p.path plan.plan.perProgram of
-  [d] => { effects := MkEffects (insertMap rel (effectOfPolarity d.polarity) p.effects.byRelation) } p
-  _ => p
-  where
-    lookupDelta : DeclPath -> List ProgramDelta -> List Delta
-    lookupDelta _ [] = []
-    lookupDelta path (x :: xs) = if x.program == path then [x.delta] else lookupDelta path xs
+withStored rel (Stored plan) p = case findFirst (\x => x.program == p.path) plan.plan.perProgram of
+  Found x =>
+    let seen = effectOfPolarity (changePolarity x.delta.polarity) in
+    { effects := MkEffects (insertMap rel seen p.effects.byRelation) } p
+  -- The program changes nothing the stored relation reads: its maintenance changes nothing either.
+  Missing => p
 withStored _ _ p = p
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -245,10 +242,11 @@ readsDerived names d = filter (\n => elem n names) (identityOf d.identity ++ map
     identityOf (SameAs rel _) = [rel]
     identityOf ItsOwn = []
 
-||| The derived relations ordered dependencies first. The checker admits only stratified definitions (`Stratified`),
-||| so the graph is acyclic; a relation is taken once all it reads is taken, each round taking at least one, so the
-||| relations' count bounds the rounds.
-ordered : List DerivedInput -> List DerivedInput
+||| The derived relations ordered dependencies first. The checker admits only stratified definitions (`Stratified`), so
+||| the graph is acyclic; a relation is taken once all it reads is taken, each round taking at least one, so the
+||| relations' count bounds the rounds. Relations no round can take form a cycle the checker should have refused: the
+||| engine's bug, never relations read as base tables.
+ordered : List DerivedInput -> Either Ice (List DerivedInput)
 ordered ds = rounds (length ds) [] ds
   where
     names : List QualName
@@ -257,13 +255,18 @@ ordered ds = rounds (length ds) [] ds
     ready : List QualName -> DerivedInput -> Bool
     ready taken d = all (\n => elem n taken) (filter (\n => not (n == d.name)) (readsDerived names d))
 
-    rounds : Nat -> List QualName -> List DerivedInput -> List DerivedInput
-    rounds _ _ [] = []
-    rounds Z _ rest = rest
+    cycle : List DerivedInput -> Ice
+    cycle stuck =
+      MkIce ("derived relations in a cycle the checker admitted: "
+             ++ fastConcat (intersperse ", " (map (\d => d.name.name) stuck)))
+
+    rounds : Nat -> List QualName -> List DerivedInput -> Either Ice (List DerivedInput)
+    rounds _ _ [] = Right []
+    rounds Z _ rest = Left (cycle rest)
     rounds (S k) taken rest =
       case partition (ready taken) rest of
-        ([], stuck) => stuck
-        (now, later) => now ++ rounds k (taken ++ map (.name) now) later
+        ([], stuck) => Left (cycle stuck)
+        (now, later) => map (now ++) (rounds k (taken ++ map (.name) now) later)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The whole catalogue
@@ -272,58 +275,65 @@ ordered ds = rounds (length ds) [] ds
 record Progress where
   constructor MkProgress
   decided : List (QualName, Storage)
-  resolved : List Resolved
+  resolved : Resolved
   programs : List ProgramInput
 
-decideAll : StorageInput -> Progress -> List DerivedInput -> Progress
-decideAll _ acc [] = acc
-decideAll input acc (d :: ds) =
-  let shape = resolve acc.resolved d.definition
-      storage = decideOne ({ programs := acc.programs } input) d shape
+decideAll : List QualName -> StorageInput -> Progress -> List DerivedInput -> Either Ice Progress
+decideAll _ _ acc [] = Right acc
+decideAll derived input acc (d :: ds) = do
+  shape <- resolve derived acc.resolved d.definition
+  let storage = decideOne ({ programs := acc.programs } input) d shape
       acc' = MkProgress (acc.decided ++ [(d.name, storage)])
-                        (acc.resolved ++ [MkResolved d.name (readAsOf acc.resolved d shape storage)])
+                        (insertMap d.name (readAsOf acc.resolved d shape storage) acc.resolved)
                         (map (withStored d.name storage) acc.programs)
-  in decideAll input acc' ds
+  decideAll derived input acc' ds
 
 ||| A program's maintenance actions: each stored relation it changes, dependencies first, then each denial constraint
 ||| whose violation it may add, read through the decisions.
-maintenanceIn : StorageInput -> Progress -> ProgramInput -> (MaintenancePlan, List CheckRefusal)
-maintenanceIn input done p =
-  let checks = map checkAction input.constraints in
-  (concatMap maintainAction done.decided ++ concatMap fst checks, concatMap snd checks)
+maintenanceIn : List QualName -> StorageInput -> Progress -> ProgramInput
+             -> Either Ice (MaintenancePlan, List CheckRefusal)
+maintenanceIn derived input done p = do
+  checks <- traverse checkAction input.constraints
+  Right (concatMap maintainAction done.decided ++ concatMap fst checks, concatMap snd checks)
   where
     maintainAction : (QualName, Storage) -> MaintenancePlan
     maintainAction (rel, Stored plan) =
       concatMap (\x => if x.program == p.path then [Maintain rel plan.rep x.delta x.seeks] else []) plan.plan.perProgram
     maintainAction _ = []
 
+    -- The program as the decisions left it: with every stored relation's delta among its effects (each program is
+    -- carried through every decision, so it is always found).
     effects : Effects
-    effects = case filter (\q => q.path == p.path) done.programs of
-      (q :: _) => q.effects
-      [] => p.effects
+    effects = (lookupOr p (findFirst (\q => q.path == p.path) done.programs)).effects
 
-    refuse : ConstraintInput -> CheckFault -> (MaintenancePlan, List CheckRefusal)
-    refuse c fault = ([], [MkCheckRefusal c.path c.at p.path fault])
+    refuse : ConstraintInput -> CheckFault -> Either Ice (MaintenancePlan, List CheckRefusal)
+    refuse c fault = Right ([], [MkCheckRefusal c.path c.at p.path fault])
 
     scanned : OpShape -> Unreached -> List QualName
     scanned s u = map (.rel) (concatMap tableLeaves (nodeOf u.position s ++ inputOf u.position s))
 
-    checkAction : ConstraintInput -> (MaintenancePlan, List CheckRefusal)
-    checkAction c =
-      let shape = resolve done.resolved c.violation in
+    checkAction : ConstraintInput -> Either Ice (MaintenancePlan, List CheckRefusal)
+    checkAction c = do
+      shape <- resolve derived done.resolved c.violation
       case violationDelta effects shape of
-        ImpliedByPolarity => ([], [])
+        ImpliedByPolarity => Right ([], [])
         CheckDelta s d => case deltaSeeks NotStored s d of
-          Seeked seeks => ([CheckDenial c.path s d seeks], [])
-          Scans us => refuse c (CheckScans (concatMap (scanned s) (neToList us)))
+          Seeked seeks => Right ([CheckDenial c.path s d seeks], [])
+          Scans us => case neFromList (concatMap (scanned s) (neToList us)) of
+            HasElements rels => refuse c (CheckScans rels)
+            EmptyList =>
+              Left (MkIce ("the delta check of " ++ c.path.declName.name ++ " scans a position that reads no relation"))
         CheckWhole _ gaps => refuse c (CheckNotIncremental gaps)
 
 ||| The storage of every derived relation and every write program's maintenance, over the decision's reading of the
 ||| schema and the logical IR.
 export
-decideOn : StorageInput -> Decisions
-decideOn input =
+decideOn : StorageInput -> Either Ice Decisions
+decideOn input = do
   let derived = withEqualReaders (canonicalIdentities input.derived)
-      done = decideAll input (MkProgress [] [] input.programs) (ordered derived)
-      perProgram = map (\p => (p.path, maintenanceIn input done p)) input.programs
-  in MkDecisions done.decided (map (\x => (fst x, fst (snd x))) perProgram) (concatMap (\x => snd (snd x)) perProgram)
+      names = map (.name) derived
+  inOrder <- ordered derived
+  done <- decideAll names input (MkProgress [] emptyMap input.programs) inOrder
+  perProgram <- traverse (\p => map (\m => (p.path, m)) (maintenanceIn names input done p)) input.programs
+  Right (MkDecisions done.decided (map (\x => (fst x, fst (snd x))) perProgram)
+                    (concatMap (\x => snd (snd x)) perProgram))
