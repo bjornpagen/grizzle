@@ -4,25 +4,39 @@
  * least one write),
  *
  * - **the head** PERFORMs the admission, then the borrow, sets the end `input` and no refusal, reads the cut's document
- *   where there is a cut and ends `cut` where it answers one, then gathers every guard's refusals in one statement;
+ *   where there is a cut and ends `cut` where it answers one, then loops over every guard's refusals;
  * - **the guarded writes** raise the refusal state first where a guard gathered any, then run every stratum in order,
- *   each refill's removal, addition and then its measure, then gather every check's refusals in one statement and raise
- *   where any is gathered;
- * - **the handler**, once the writes are rolled back, takes the least refused document and its refusals alone, drops
- *   the stages' rows from it, runs exactly the writes again, no measure and no check, and ends `refused`.
+ *   each refill's removal, addition and then its measure, then loop over every check's refusals and raise where any is
+ *   gathered;
+ * - **the handler**, once the writes are rolled back, drops the stages' rows from the least refused document on, runs
+ *   exactly the writes again, no measure and no check, and ends `refused`.
+ *
+ * And over an installation's compile (test/support/compiled-served.ts compiledInstallation) of a load writing a unit's
+ * books and their editions, under a mutable unit (a cut) or a sealed one, every apply function the installation creates
+ * passes the SQL audit (test/support/oracle/verify/sql.ts), its every alias and output column a generated r<n> or c<n>.
  *
  * Oracle: load/apply.ts's orders (opening, writing, prefix), the flight the block replaces (BULK-SET LANDING 2, G's
  * placement and C's terms).
  */
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { finite, int } from "@bjornpagen/testing/gen"
+import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
+import { builtLogin } from "#adapter/served/login.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
+import { firstCodebook } from "#compiler/ir/codes.ts"
 import { type ApplyParts, applyBlock } from "#compiler/load/body.ts"
+import { ChangeSet } from "#compiler/public/changeset.ts"
+import { int4 } from "#compiler/public/fields.ts"
+import { contained, login, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
+import { loaded, workload } from "#compiler/public/workload.ts"
+import { rostersOf } from "#compiler/schema/own.ts"
 import type { Delete, Expr, Insert, OperandSelect, PlStatement, Select } from "#compiler/sql/ast.ts"
 import { col, objectName, operandSelect, provedCore, select, table, targetAs, types } from "#compiler/sql/build.ts"
+import { succeeded } from "#test/support/assert.ts"
+import { compiledInstallation } from "#test/support/compiled-served.ts"
+import { auditStatementViolations } from "#test/support/oracle/verify/sql.ts"
 
 interface Box {
 	readonly cut: number
@@ -118,8 +132,9 @@ const nameOf = (s: PlStatement): string => {
 			return `if ${Arr.join(Arr.map(s.branches[0].body, nameOf), ";")}`
 		case "guarded":
 			return `guarded`
-		case "deleteEach":
 		case "forQuery":
+			return `for ${Arr.join(tablesOf(s.query), ",")}`
+		case "deleteEach":
 		case "forRange":
 		case "whenFound":
 		case "wholeReads":
@@ -177,7 +192,7 @@ export const anApplyBlockRunsItsPartsInTheFlightsOrder = property.exhaust(
 						"__at:=?",
 						"__refusals:=[]",
 						...(n.cut > 0 ? ["into __cut cut", "if __at:=?;__end:=cut"] : []),
-						...(n.guards > 0 ? [`into __refusals ${Arr.join(named("guard", n.guards), ",")}`] : []),
+						...Arr.map(named("guard", n.guards), (g) => `for ${g}`),
 						"guarded"
 					],
 					"the head"
@@ -187,13 +202,13 @@ export const anApplyBlockRunsItsPartsInTheFlightsOrder = property.exhaust(
 					[
 						...(n.guards > 0 ? [raised] : []),
 						...writes(true),
-						...(n.checks > 0 ? [`into __refusals ${Arr.join(named("check", n.checks), ",")}`, raised] : [])
+						...(n.checks > 0 ? [...Arr.map(named("check", n.checks), (k) => `for ${k}`), raised] : [])
 					],
 					"the guarded writes"
 				)
 				assert.deepEqual(
 					namesOf(guard.handler),
-					["into __at ", "into __refusals ", "truncate", ...writes(false), "__end:=refused"],
+					["truncate", ...writes(false), "__end:=refused"],
 					"the handler"
 				)
 			}),
@@ -218,6 +233,69 @@ export const anApplyBlockRunsItsPartsInTheFlightsOrder = property.exhaust(
 				original: "\t\t{ kind: \"modify\", statement: parts.truncate(variable(applyVariables.at)) },",
 				replacement: "",
 				why: "The handler wrote every document again, the refused one and those after it included."
+			}
+		]
+	}
+)
+
+const auditSituations = ["a mutable unit", "a sealed unit"] as const
+type AuditSituation = (typeof auditSituations)[number]
+
+/** The login of one loaded member writing books and their editions under a unit of `situation`'s kind. */
+const auditLoginOf = (situation: AuditSituation) => {
+	const Book = relation("Book", { book: int4, title: int4 }, ["book"])
+	const Edition = relation("Edition", { book: int4, n: int4 }, ["book", "n"])
+	const units = { book: int4 }
+	const base = schema(
+		`apply_audit_${situation === "a mutable unit" ? "mutable" : "sealed"}`,
+		[Book, Edition],
+		[
+			situation === "a mutable unit" ? unit("Books", units) : unit.sealed("Books", units),
+			contained(on(Edition, "book"), on(Book, "book"))
+		]
+	)
+	const loader = role(
+		base,
+		"loader",
+		{ Book, Edition },
+		{ writes: { Book: "insert", Edition: "insert" }, contexts: [], scope: {} }
+	)
+	return login(base, "server", [loader], {
+		connections: 1000,
+		sla: { millis: 600_000 },
+		workload: [workload(loader, { load: loaded(ChangeSet.empty(loader).insertAll({ Book: [], Edition: [] })) })]
+	})
+}
+
+export const everyApplyFunctionPassesTheSqlAudit = property.exhaust(
+	finite((source) => source.draw(element(auditSituations))),
+	{
+		needs: {},
+		situations: auditSituations satisfies ReadonlyArray<Reached<AuditSituation>>,
+		check: (_, c: Case<AuditSituation>) => (situation) =>
+			Effect.sync(() => {
+				c.note(situation)
+				const built = defined(builtLogin(auditLoginOf(situation)), "a login built by login(...)")
+				const owned = succeeded(built.base.content.owned(), "the login's base")
+				const { installation } = Effect.runSync(compiledInstallation(built, owned, firstCodebook(rostersOf(owned))))
+				const applies = Arr.filter(
+					installation.statements,
+					(s) => s.kind === "createFunction" && Str.includes("load_apply")(s.name.name)
+				)
+				assert.ok(applies.length > 0, "the installation creates the load's apply")
+				for (const apply of applies) {
+					assert.deepEqual(auditStatementViolations(apply), [], "the apply passes the SQL audit")
+				}
+			}),
+		oracle: { kind: "specification", name: "test/support/oracle/verify/sql.ts: every name a statement defines is generated" },
+		box: "a load of books and their editions under a mutable unit or a sealed one",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/load/compile.ts",
+				original: '\tconst d = names.column(internal("the cut\'s document"))\n',
+				replacement: '\tconst d = "d"\n',
+				why: "The cut's document column named by hand: the audit refuses a CTE column no generator named, the shape the structural audit refused on L2-int."
 			}
 		]
 	}

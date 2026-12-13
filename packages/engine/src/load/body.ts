@@ -9,17 +9,18 @@
  * it ends `cut`, the refused document where it ends `refused`.
  *
  * In order, as load/apply.ts orders a flight: the snapshot's admission and the borrow, each PERFORMed; `at` the count;
- * the cut, its least shared-key document, `at` and the end `cut` where it answers one (FOUND); the guards' refusals gathered; then the
- * writes guarded (sql/ast.ts PlStatement `guarded`): a guard's refusal raises the block's refusal state before any
- * write, then the strata, each refill and then its measure, and the checks' refusals gathered, a refusal raising the
- * state again. Its handler runs once the subtransaction has rolled every write back: the least refused document `at`
- * and its refusals alone, the stages truncated from it, and the writes again (load/apply.ts `prefix`), the end
- * `refused`. Every statement is static, planned once a session as a prepared one is; a stage is read only by the
+ * the cut, its least shared-key document, `at` and the end `cut` where it answers one (FOUND); the guards' refusals gathered,
+ * each read looped over, `at` the least refused document and `refusals` its rows alone (`gathered`); then the writes
+ * guarded (sql/ast.ts PlStatement `guarded`): a guard's refusal raises the block's refusal state before any write,
+ * then the strata, each refill and then its measure, and the checks' refusals gathered so, a refusal raising the state
+ * again. Its handler runs once the subtransaction has rolled every write back, `at` and `refusals` kept, since a
+ * variable is no write: the stages truncated from `at`, and the writes again (load/apply.ts `prefix`), the end
+ * `refused`. Every name a statement of the block states is its reads' own; the block adds none. Every statement is static, planned once a session as a prepared one is; a stage is read only by the
  * staged read of its relation input (sql/print.ts cutSpelling) and named only as compile.ts names it.
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { Sqlstate } from "#compiler/core/sqlstate.ts"
 import type { Answers } from "#compiler/load/types.ts"
@@ -36,16 +37,10 @@ import {
 	binary,
 	call,
 	cast,
-	col,
 	core,
-	derived,
 	eq,
-	firstNonNull,
 	lit,
-	operandSelect,
-	operandUnionAll,
-	provedCore,
-	targetAs,
+	target,
 	types
 } from "#compiler/sql/build.ts"
 import type { StratumWrite } from "#compiler/load/stage.ts"
@@ -101,41 +96,58 @@ const assign = (target: string, value: Expr): PlStatement => ({ kind: "assign", 
 const modify = (statement: StratumWrite): PlStatement => ({ kind: "modify", statement })
 
 /**
- * Every refusal `reads` answer, each row a JSON object of its layout's columns, into `refusals` (the empty array where
- * none answers): one statement however many reads gather.
+ * The variable each column of a refusal layout is read into (load/types.ts refusalColumns), one per column name, so a
+ * refusal read is looped over as itself (`gathered`), its outputs the statement's own, no aggregate and no derived
+ * table over it: its document an int4, every other column text.
  */
-const gathered = (reads: NonEmptyReadonlyArray<RefusalRead>): PlStatement => {
-	const arms = mapNonEmpty(reads, (read) =>
-		core(
-			[
-				targetAs(
-					call(
-						"jsonb_build_object",
-						refusalColumns[read.answers].flatMap((column) => [
-							lit.text(column, types.text),
-							col("r", column)
-						])
-					),
-					"j"
-				)
-			],
-			[derived(read.query, "r", false)],
-			[]
-		)
-	)
-	return {
-		kind: "into",
-		statement: operandSelect(
-			provedCore(
-				"oneRow",
-				[targetAs(firstNonNull([call("jsonb_agg", [col("u", "j")]), emptyRefusals]), "refusals")],
-				[derived(operandSelect(operandUnionAll(arms)), "u", false)],
-				[]
+const refusalVariable = (column: RefusalColumn): string => `__refusal_${column}`
+
+type RefusalColumn = (typeof refusalColumns)[Answers][number]
+
+/** Every column of every refusal layout, once each. */
+const refusalVariables: ReadonlyArray<RefusalColumn> = [...new Set([...refusalColumns.native, ...refusalColumns.law])]
+
+/** The column every refusal layout leads with, its document (load/types.ts refusalColumns). */
+const documentColumn: (typeof refusalColumns)[Answers][0] = "document"
+
+/**
+ * Every refusal `reads` answer, each read looped over row by row, keeping the least refused document's alone: a row of an
+ * earlier document than `at` makes it `at` and its refusals the row alone; a row of `at` itself is added to them. `at`
+ * starts at the first document the apply does not write (the input's count, or the cut's document), so a refusal is
+ * of a document the apply writes, and the least one's refusals are what the apply answers.
+ */
+const gathered = (reads: ReadonlyArray<RefusalRead>): ReadonlyArray<PlStatement> =>
+	reads.map((read): PlStatement => {
+		const columns = refusalColumns[read.answers]
+		const document = variable(refusalVariable(documentColumn))
+		const row = call("jsonb_build_array", [
+			call(
+				"jsonb_build_object",
+				columns.flatMap((column) => [lit.text(column, types.text), variable(refusalVariable(column))])
 			)
-		),
-		into: [applyVariables.refusals]
-	}
-}
+		])
+		return {
+			kind: "forQuery",
+			variables: [refusalVariable(columns[0]), ...columns.slice(1).map(refusalVariable)],
+			query: read.query,
+			body: [
+				{
+					kind: "if",
+					branches: [
+						{
+							condition: binary("<", document, variable(applyVariables.at)),
+							body: [assign(applyVariables.at, document), assign(applyVariables.refusals, row)]
+						},
+						{
+							condition: eq(document, variable(applyVariables.at)),
+							body: [assign(applyVariables.refusals, binary("||", variable(applyVariables.refusals), row))]
+						}
+					],
+					else: []
+				}
+			]
+		}
+	})
 
 /** A refusal raised where any was gathered. */
 const raisedOnRefusal = (terms: ApplyTerms): PlStatement => ({
@@ -148,58 +160,6 @@ const raisedOnRefusal = (terms: ApplyTerms): PlStatement => ({
 	],
 	else: []
 })
-
-/** The column every refusal layout leads with, its document (load/types.ts refusalColumns). */
-const documentColumn: (typeof refusalColumns)[Answers][0] = "document"
-
-/** The document a gathered refusal names, as int4. */
-const documentOf = (element: Expr): Expr =>
-	cast(binary("->>", element, lit.text(documentColumn, types.text)), types.integer)
-
-/** The least refused document into `at`, then its refusals alone into `refusals`. */
-const leastRefused = (): readonly [PlStatement, PlStatement] => {
-	const elements = derived(
-		operandSelect(
-			core(
-				[targetAs(col("x", "value"), "value")],
-				[
-					{
-						kind: "function",
-						call: call("jsonb_array_elements", [variable(applyVariables.refusals)]),
-						alias: "x",
-						columns: { kind: "named", names: ["value"], ordinality: false },
-						lateral: false,
-						rows: "operand"
-					}
-				],
-				[]
-			)
-		),
-		"e",
-		false
-	)
-	return [
-		{
-			kind: "into",
-			statement: operandSelect(
-				provedCore("oneRow", [targetAs(call("min", [documentOf(col("e", "value"))]), "at")], [elements], [])
-			),
-			into: [applyVariables.at]
-		},
-		{
-			kind: "into",
-			statement: operandSelect(
-				provedCore(
-					"oneRow",
-					[targetAs(firstNonNull([call("jsonb_agg", [col("e", "value")]), emptyRefusals]), "refusals")],
-					[elements],
-					[eq(documentOf(col("e", "value")), variable(applyVariables.at))]
-				)
-			),
-			into: [applyVariables.refusals]
-		}
-	]
-}
 
 /** The writes, each refill measured after its statements where `measured`. */
 const writes = (parts: ApplyParts, measured: boolean): ReadonlyArray<PlStatement> => [
@@ -222,19 +182,24 @@ export const applyBlock = (parts: ApplyParts, terms: ApplyTerms): PlBlock => {
 	const guarded = [
 		...(isNonEmpty(parts.guards) ? [raisedOnRefusal(terms)] : []),
 		...writes(parts, true),
-		...(isNonEmpty(parts.checks) ? [gathered(parts.checks), raisedOnRefusal(terms)] : [])
+		...(isNonEmpty(parts.checks) ? [...gathered(parts.checks), raisedOnRefusal(terms)] : [])
 	]
 	const handler: NonEmptyReadonlyArray<PlStatement> = [
-		...leastRefused(),
 		{ kind: "modify", statement: parts.truncate(variable(applyVariables.at)) },
 		...writes(parts, false),
 		ended(terms, "refused")
 	]
 	return {
-		declare: parts.cut.kind === "query" ? [{ name: cutVariable, type: types.integer }] : [],
+		declare: [
+			...(parts.cut.kind === "query" ? [{ name: cutVariable, type: types.integer }] : []),
+			...refusalVariables.map((column) => ({
+				name: refusalVariable(column),
+				type: column === documentColumn ? types.integer : types.text
+			}))
+		],
 		body: [
-			{ kind: "perform", query: core([targetAs(parts.admit, "admitted")], [], []) },
-			{ kind: "perform", query: core([targetAs(parts.borrow, "borrowed")], [], []) },
+			{ kind: "perform", query: core([target(parts.admit)], [], []) },
+			{ kind: "perform", query: core([target(parts.borrow)], [], []) },
 			ended(terms, "input"),
 			assign(applyVariables.at, parts.documents),
 			assign(applyVariables.refusals, emptyRefusals),
@@ -253,7 +218,7 @@ export const applyBlock = (parts: ApplyParts, terms: ApplyTerms): PlBlock => {
 						} as const
 					]
 				: []),
-			...(isNonEmpty(parts.guards) ? [gathered(parts.guards)] : []),
+			...gathered(parts.guards),
 			{
 				kind: "guarded",
 				body: isNonEmpty(guarded) ? guarded : defect("a load's apply writes"),

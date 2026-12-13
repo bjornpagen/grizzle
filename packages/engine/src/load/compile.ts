@@ -79,7 +79,7 @@ import {
 import type { BindTable, ReadCatalog } from "#compiler/sql/bind.ts"
 import {
 	and,
-	call,
+	asc,
 	col,
 	core,
 	cte,
@@ -87,11 +87,13 @@ import {
 	eq,
 	ge,
 	join,
+	lit,
 	lt,
 	operandSelect,
 	operandUnionAll,
 	param,
 	provedCore,
+	rowCount,
 	sameTypeRef,
 	select,
 	subquery,
@@ -102,7 +104,7 @@ import {
 import { carrierReadOf, carrierTable, carrierTableReading } from "#compiler/sql/carriers.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
-import type { CarrierName } from "#compiler/sql/naming.ts"
+import { type CarrierName, freshNames, internal, NameSupply } from "#compiler/sql/naming.ts"
 import { printObjectName, printType } from "#compiler/sql/print.ts"
 import { ReachOf } from "#compiler/sql/reach.ts"
 import { identityHooks, Transform, transformStatement } from "#compiler/sql/transform.ts"
@@ -563,8 +565,8 @@ const cutKeysOf = (
  * then the least document whose id an earlier document's row names, one hash join of the ids with themselves, and in
  * the same statement every row of each of `stages` of that document and after it dropped (BULK-SET's ruling (b)), each
  * stage's DELETE comparing its rows to that one document as a value (an InitPlan), no join (L2's plan law), so
- * no guard or check after it reads a document the apply will not write; it answers that document, `document`, or no
- * row where none is (HAVING), since no statement grizzle sends answers a null. None where no insert's relation is under
+ * no guard or check after it reads a document the apply will not write; it answers that document, the least later sharer's (ORDER BY it, LIMIT 1), or no
+ * row where none is, since no statement grizzle sends answers a null, and no aggregate answers one over no row. None where no insert's relation is under
  * a unit a write borrows by its keys.
  */
 const cutOf = (
@@ -572,10 +574,15 @@ const cutOf = (
 	inserts: ReadonlyArray<LoadInsert>,
 	stages: ReadonlyArray<ObjectName>
 ): { readonly kind: "none" } | { readonly kind: "query"; readonly query: Select } => {
+	/** Every name the cut states, generated (sql/naming.ts NameSupply), none written by hand. */
+	const names = new NameSupply(freshNames)
+	const d = names.column(internal("the cut's document"))
+	const id = names.column(internal("the cut's unit lock id"))
+	const document = names.column(internal("the cut's least shared document"))
 	const arms = cutArmsOf(b, inserts).map((arm) =>
 		core(
 			[
-				targetAs(col(lineageAlias, stageOrdinals.document), "d"),
+				targetAs(col(lineageAlias, stageOrdinals.document), d),
 				targetAs(
 					rowUnitLockId(
 						b.order,
@@ -585,7 +592,7 @@ const cutOf = (
 						arm.fields,
 						(name) => defined(arm.fields.find((f) => f.field === name), `the key field ${name}`).value
 					),
-					"id"
+					id
 				)
 			],
 			[{ kind: "table", table: arm.stage, alias: lineageAlias }],
@@ -595,58 +602,55 @@ const cutOf = (
 	if (!isNonEmpty(arms)) {
 		return { kind: "none" }
 	}
-	const ids = "load_ids"
-	const cut = "load_cut"
-	const least = call("min", [col("later", "d")])
-	const dropped = stages.map((stage, at) =>
-		cte(`load_cut_${String(at + 1)}`, {
+	const ids = names.relation(internal("the cut's documents and unit lock ids"))
+	const cut = names.relation(internal("the cut's least shared document"))
+	const earlier = names.relation(internal("the earlier sharer"))
+	const later = names.relation(internal("the later sharer"))
+	/** The cut's document, read in a statement of its own under alias `alias`. */
+	const cutRead = (alias: string) =>
+		provedCore("oneRow", [targetAs(col(alias, document), document)], [cteRefAs(cut, alias)], [])
+	const dropped = stages.map((stage) => {
+		const dropping = names.relation(internal("a stage's rows from the cut on"))
+		return cte(names.relation(internal("a stage's drop")), {
 			kind: "delete",
 			with: { kind: "none" },
 			table: stage,
-			alias: "s",
+			alias: dropping,
 			using: [],
 			where: [
 				ge(
-					col("s", stageOrdinals.document),
+					col(dropping, stageOrdinals.document),
 					subquery(writtenSublink, () =>
-						operandSelect(
-							provedCore("oneRow", [targetAs(col("c", "document"), "document")], [cteRefAs(cut, "c")], [])
-						)
+						operandSelect(cutRead(names.relation(internal("the cut read by a drop"))))
 					)
 				)
 			],
 			returning: []
 		})
-	)
+	})
 	return {
 		kind: "query",
 		query: {
-			...select(
-				provedCore("oneRow", [targetAs(col("c", "document"), "document")], [cteRefAs(cut, "c")], [])
-			),
+			...select(cutRead(names.relation(internal("the cut read")))),
 			with: withOf([
 				cte(ids, operandSelect(operandUnionAll(arms))),
-				cte(
-					cut,
-					select({
-						...provedCore(
-							"oneRow",
-							[targetAs(least, "document")],
+				cte(cut, {
+					...operandSelect(
+						core(
+							[targetAs(col(later, d), document)],
 							[
 								join(
-									cteRefAs(ids, "earlier"),
-									cteRefAs(ids, "later"),
-									and([
-										eq(col("earlier", "id"), col("later", "id")),
-										lt(col("earlier", "d"), col("later", "d"))
-									])
+									cteRefAs(ids, earlier),
+									cteRefAs(ids, later),
+									and([eq(col(earlier, id), col(later, id)), lt(col(earlier, d), col(later, d))])
 								)
 							],
 							[]
-						),
-						having: [{ kind: "isNotNull", expr: least }]
-					})
-				),
+						)
+					),
+					orderBy: [asc(col(later, d))],
+					limit: rowCount(lit.int(1, types.bigint))
+				}),
 				...dropped
 			])
 		}
