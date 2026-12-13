@@ -1,12 +1,12 @@
 /**
- * The one delete of a stored relation's rows, a served upkeep's (physical/ddl/rules.ts upkeepBlock) and a load's
- * refill's (physical/ddl/refill.ts keyedRefillOf) alike: an installed function of the relation's, `tidDeleterOf`, that
- * takes the rows to delete and deletes each where a cursor over its keyed read stands.
+ * The one delete of a stored relation's rows by its served upkeep (physical/ddl/rules.ts upkeepBlock): an installed
+ * function of the relation's, `tidDeleterFunction`, that takes the rows to delete and deletes each where a cursor over
+ * its keyed read stands.
  *
  * @module
  */
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identity } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { Call, Expr, ObjectName, PlFunction } from "#compiler/sql/ast.ts"
@@ -16,7 +16,6 @@ import {
 	col,
 	derived,
 	eq,
-	objectName,
 	qualifiedCall,
 	select,
 	simpleSelect,
@@ -28,10 +27,6 @@ import { namedQuery } from "#compiler/sql/naming.ts"
 /** The deleter of stored relation `relation` as its installation names it (identity.storedUpkeep, part `deleted`). */
 export const tidDeleterIdentity = (relation: string) =>
 	identity.storedUpkeep(relation, "deleted", [])
-
-/** The deleter of stored relation `relation`, in its installation's schema `schema`. */
-export const tidDeleterOf = (schema: string, relation: string): ObjectName =>
-	objectName(schema, identifierOf(tidDeleterIdentity(relation)))
 
 /** The deleter's one parameter: the rows to delete, of S's row type. */
 const rowsParam = "rows"

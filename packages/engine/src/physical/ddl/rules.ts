@@ -84,7 +84,6 @@ import type { Unit } from "#compiler/ir/unit.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { LawModel, RuleTable, RuleTrigger } from "#compiler/laws/model/model.ts"
 import { installedLaw } from "#compiler/laws/model/restate.ts"
-import { entryBytes, type Measured } from "#compiler/load/visible.ts"
 import { loweringEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { needsOf } from "#compiler/logical/needs.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
@@ -121,6 +120,7 @@ import {
 	selectionsMade,
 	weightsOf
 } from "#compiler/physical/ddl/deltas.ts"
+import { entryBytes, type Measured } from "#compiler/physical/ddl/measure.ts"
 import { arrayTypeOf, foundingProbesOf } from "#compiler/physical/ddl/seal.ts"
 import {
 	tidDeleted,
@@ -877,10 +877,9 @@ const removing = (
 }
 
 /**
- * What a served write's upkeep measures of a stored relation's change, the one measure a load decides its apply by
- * (load/visible.ts entryBytes, core/wire.ts derivedFit): each statement of an upkeep part that deletes or inserts rows
- * of S returns them, their bytes summed into `__derived` (`measuredWrite`), and added to the write's running total of
- * that side of S (`derivedCounted`), a transaction-local setting each part's call adds to, so a side's rows the parts
+ * What a served write's upkeep measures of a stored relation's change (physical/ddl/measure.ts entryBytes, core/wire.ts
+ * derivedMapMaxBytes): each statement of an upkeep part that deletes or inserts rows of S returns them, their bytes
+ * summed into `__derived` (`measuredWrite`), and added to the write's running total of that side of S (`derivedCounted`), a transaction-local setting each part's call adds to, so a side's rows the parts
  * write in several statements and calls are measured as one map's.
  */
 interface DerivedMeasure {

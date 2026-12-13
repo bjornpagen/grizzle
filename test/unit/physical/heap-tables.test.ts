@@ -2,12 +2,12 @@
  * Every table grizzle creates states its access method, heap (sql/print.ts heapAccess), the access method a stored
  * relation's deleter's WHERE CURRENT OF stands on (physical/ddl/tid-delete.ts), whatever default the database states:
  * every CREATE TABLE of an installation (its stored relations' and its relations' tables, the judge's marker and its
- * secret), a load's stage and added tables and the sign-in carrier, each printed by the one printer the server runs.
+ * secret), a write's stage and the sign-in carrier, each printed by the one printer the server runs.
  *
- * The case: load/derive's box (test/support/load/derive-box.ts) compiled as its serving installation, every statement of
- * it printed command by command; each refill's delta and staged added tables (load/derive.ts deltaAdded, stagedAdded),
- * a stage of one column under its fence (sql/emit.ts stageTexts) and the sign-in carrier (sql/catalog.ts
- * createSignInCarrier), as a session runs them. Every command that creates a table states `USING heap`, and the
+ * The case: a box of stored relations (a counted form and a unit form's Latest head) under a law over one of them,
+ * compiled as its serving installation, every statement of it printed command by command; a stage of one column under
+ * its fence (sql/emit.ts stageTexts) and the sign-in carrier (sql/catalog.ts createSignInCarrier), as a session runs
+ * them. Every command that creates a table states `USING heap`, and the
  * printed commands hold each kind of table the printer creates: a plain one, an UNLOGGED one, one AS SELECT, and a
  * TEMP one.
  *
@@ -22,17 +22,51 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { identity } from "#compiler/core/identity.ts"
 import { fenceQuery } from "#compiler/deploy/ledger/ledger.ts"
-import { deltaAdded, deriveSourceOf, stagedAdded } from "#compiler/load/derive.ts"
 import { types } from "#compiler/sql/build.ts"
-import { addedCommands, emitCatalog, stageTexts } from "#compiler/sql/emit.ts"
+import { Logic } from "#compiler/public/compute.ts"
+import { int4 } from "#compiler/public/fields.ts"
+import { query, v } from "#compiler/public/query.ts"
+import { check, derived, relation, schema, unit } from "#compiler/public/schema.ts"
+import { emitCatalog, stageTexts } from "#compiler/sql/emit.ts"
 import { printCommands } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { codebookFor, firstCodes, schemaInputOf } from "#test/support/compile.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { deriveCompile, deriveSchema, refillsOf } from "#test/support/load/derive-box.ts"
 import { planRealInstall } from "#test/support/oracle/install/real.ts"
+import { readerLogin, servingInstallation } from "#test/support/serving.ts"
 
-const situations = ["load/derive's box, its load's tables and the sign-in carrier"] as const
+/** A learner's answers in a session, closed, in the learner's unit. */
+const Answer = relation("Answer", { child: int4, s: int4, n: int4 }, ["child", "s", "n"])
+
+const Base = schema("HeapTables", [Answer], [unit("Learner", { child: int4 })])
+
+/** Each session's last answer: a unit form's Latest head, a stored relation. */
+const SessionLast = derived(
+	"SessionLast",
+	query(Base).rule((r) => {
+		const { child, s, n } = v(Answer, "a")
+		return r.match(Answer, { child, s, n }).find({ child, s, last: r.max(n) })
+	})
+)
+
+/** Each learner's answers counted: a counted form, a stored relation. */
+const Tally = derived(
+	"Tally",
+	query(Base).rule((r) => {
+		const { child, s, n } = v(Answer, "a")
+		return r.match(Answer, { child, s, n }).find({ child, answers: r.count() })
+	})
+)
+
+/** The box: its stored relations and a law over one of them, which the judge holds (its marker and its secret). */
+const heapSchema = schema.extend(
+	[Base],
+	"HeapTables_1",
+	[SessionLast, Tally],
+	[check("SessionLast_low", SessionLast, (d) => Logic.le(d.last, 3))]
+)
+
+const situations = ["a box of stored relations under a law, a stage and the sign-in carrier"] as const
 
 /** The kinds of table the printer creates. */
 const tableKinds = ["plain", "as select", "temp", "unlogged"] as const
@@ -56,25 +90,20 @@ const createdKind = (command: string): TableKind | "none" => {
 const statesHeap = (command: string): boolean =>
 	Str.includes(") USING heap ")(command) || Str.endsWith(") USING heap")(command)
 
-/** Every command the box's installation, its load's tables and the sign-in carrier print, each a text of its own. */
+/** Every command the box's installation, a stage and the sign-in carrier print, each a text of its own. */
 const printedCommands = (): ReadonlyArray<string> => {
 	const plan = succeeded(
-		Result.flatMap(codebookFor(schemaInputOf(deriveSchema), firstCodes), (codes) =>
-			planRealInstall(deriveSchema, {
+		Result.flatMap(codebookFor(schemaInputOf(heapSchema), firstCodes), (codes) =>
+			planRealInstall(heapSchema, {
 				installation: identity.schema(parsedSchemaName("HeapTables")),
 				extensions: [],
 				codes,
-				compile: deriveCompile
+				compile: servingInstallation(readerLogin(heapSchema, [SessionLast, Tally]))
 			})
 		),
-		"load/derive's box compiled"
+		"the box compiled"
 	)
 	const installation = plan.installation
-	const source = deriveSourceOf(installation)
-	const loads = Arr.flatMap(refillsOf(installation), (r) => [
-		...addedCommands(deltaAdded(source, r)),
-		...addedCommands(stagedAdded(source, r))
-	])
 	const stage = stageTexts(
 		{
 			stage: "heap_tables_stage",
@@ -90,7 +119,6 @@ const printedCommands = (): ReadonlyArray<string> => {
 	)
 	return [
 		...Arr.flatMap(installation.statements, (s) => printCommands(s)),
-		...loads,
 		...Str.split(stage.create, ";\n"),
 		emitCatalog({ kind: "createSignInCarrier" })
 	]
@@ -121,7 +149,7 @@ export const everyTableGrizzleCreatesStatesHeap = property.exhaust(
 			kind: "specification",
 			name: "PostgreSQL 19's CREATE TABLE grammar, USING method after the column list, read off the printed text"
 		},
-		box: "load/derive's box compiled as its serving installation, each refill's added tables, a stage and the sign-in carrier, every command printed",
+		box: "a box of stored relations under a law compiled as its serving installation, a stage and the sign-in carrier, every command printed",
 		kept: [],
 		kills: [
 			{

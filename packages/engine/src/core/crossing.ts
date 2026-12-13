@@ -1893,7 +1893,7 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		from: "14:2508bc41174c31eba782a32eb8010959068fd8166d7d53bc94c65bf7e5225d86",
 		to: "14:2508bc41174c31eba782a32eb8010959068fd8166d7d53bc94c65bf7e5225d86",
 		change:
-			"lane BULK-F made every borrow one form, each kind's own lock shared before its keys or exclusive in their place past a call's budget, and deleted g.unit's third argument (ir/desc.ts UnitBorrows) and LockOrder's `escalable`, which moved the record's type and no record: no committed record holds a unit statement, and the kinds a call escalates were a derived fact (derived.borrows.order) generate writes again",
+			"lane BULK-F made every borrow one form, each kind's own lock shared before its keys or exclusive in their place past a call's budget, and deleted g.unit's third argument (ir/desc.ts UnitBorrows) and LockOrder's `escalable`, which moved the record's type and no record: no committed record holds a unit statement, and the kinds a call escalates were a derived fact (derived.borrows.order) generate writes again; lane BIND-CUT gave a write's ArraysSource `input` its InputKey and its StagedArray {definition, field, read} for the Bind placeholder it held, a source only a served write's statement holds, which no installed object records; lane BULK-H added the PL/pgSQL statement deleteEach to the SQL AST (a block's cursor over a query, FOR UPDATE OF one table, each row deleted WHERE CURRENT OF), and lane BULK-C the builtin jsonb_build_array its measure calls, both first emitted by functions this pin installs, so no record committed before it holds one; and lane BULK-C added InputBound's `derived` arm {document, bytes, limit}, a new arm of a refusal's type that no record holds",
 		step: unchanged
 	}
 ]

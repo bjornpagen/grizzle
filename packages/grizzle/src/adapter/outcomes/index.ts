@@ -358,8 +358,7 @@ const unseenOccupantRefusal = (
 /**
  * A served write's upkeep's refusal of its change past what one map of a stored relation's rows holds (physical/ddl/
  * rules.ts derivedCounted, grizzle's own 54Z01), as InputTooLarge `derived` at the call's one document, its DETAIL the
- * change's measure: the refusal a load's apply makes of the same document (core/wire.ts derivedFit). Undefined for any
- * other report.
+ * change's measure (physical/ddl/measure.ts entryBytes). Undefined for any other report.
  */
 const derivedRefusal = (failure: ServerError): InputTooLarge | undefined => {
 	if (failure.sqlstate !== sqlstates.grizzleDerivedBound) {

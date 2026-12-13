@@ -1,4 +1,4 @@
-import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { type EncodingFailure, maxAllocSize } from "#compiler/core/errors.ts"
 import { int4Max } from "#compiler/core/integers.ts"
@@ -82,9 +82,9 @@ export const maxArrayHeldBytes = maxAllocSize
 /**
  * The most bytes of one jsonb value's container: a jsonb object or array stores each entry's length or end offset in the
  * 28 bits of its JEntry, so a container whose data passes it is refused, "total size of jsonb object elements exceeds
- * the maximum" (54000). A load reads each relation it writes at a document through maps of its change (load/visible.ts),
- * each one jsonb object, so a write whose change's map would pass it is refused before anything of it is written, on a
- * load's path and on a served write's alike (`derivedFit`), as InputTooLarge `derived`.
+ * the maximum" (54000). A stored relation's change is measured as the maps of it a container holds
+ * (physical/ddl/measure.ts entryBytes), so a served write whose change's measure passes it is refused by its upkeep
+ * (physical/ddl/rules.ts derivedCounted), as InputTooLarge `derived`.
  *
  * @limitKind published
  * @owner PostgreSQL 19.0
@@ -96,71 +96,6 @@ export const maxArrayHeldBytes = maxAllocSize
  * @verified 2026-12-13
  */
 export const derivedMapMaxBytes = 0x0fff_ffff
-
-/** One map's measured bytes of one document's change (load/visible.ts entryBytes, summed over its rows). */
-export interface DerivedBytes {
-	readonly document: number
-	readonly bytes: number
-}
-
-/**
- * What a write's change's maps decide (`derivedFit`): every map fits; or one passes its bound, though no document's
- * share of it does, so its apply is cut again before `at`, the least document at which a map's running sum in document
- * order passes it (a load's runner retakes the documents before it); or one document's own share of a map passes it,
- * which no cut makes fit, refused as InputTooLarge `derived`.
- */
-export type DerivedFit =
-	| { readonly kind: "fits" }
-	| { readonly kind: "recut"; readonly at: number }
-	| {
-			readonly kind: "refused"
-			readonly document: number
-			readonly bytes: number
-			readonly limit: number
-	  }
-
-/**
- * The one decision of a write's change against `derivedMapMaxBytes`, each of `maps` one map's measured bytes by
- * document: a served write, one document, and a load's apply, many, decide by it alike, so a document refused on one
- * path is refused on the other. The least document whose own share of a map passes the bound is refused, its share the
- * map's greatest; else an apply whose map passes it is cut again; else it fits.
- */
-export const derivedFit = (maps: ReadonlyArray<ReadonlyArray<DerivedBytes>>): DerivedFit => {
-	const over = maps
-		.flatMap((map) => map.filter((d) => d.bytes > derivedMapMaxBytes))
-		.reduce<DerivedBytes | "none">(
-			(least, d) =>
-				least === "none" ||
-				d.document < least.document ||
-				(d.document === least.document && d.bytes > least.bytes)
-					? d
-					: least,
-			"none"
-		)
-	if (over !== "none") {
-		return {
-			kind: "refused",
-			document: over.document,
-			bytes: over.bytes,
-			limit: derivedMapMaxBytes
-		}
-	}
-	/** The document at which `map`'s running sum in document order first passes the bound, one pass over it. */
-	const passedAt = (map: ReadonlyArray<DerivedBytes>): ReadonlyArray<number> => {
-		let sum = 0
-		for (const d of map.toSorted((x, y) => x.document - y.document)) {
-			sum += d.bytes
-			if (sum > derivedMapMaxBytes) {
-				return [d.document]
-			}
-		}
-		return []
-	}
-	const passing = maps.flatMap(passedAt)
-	return isNonEmpty(passing)
-		? { kind: "recut", at: passing.reduce((least, at) => Math.min(least, at)) }
-		: { kind: "fits" }
-}
 
 /**
  * The most bytes one SSL_write takes, a C int's greatest value. Node's TLS socket hands each write it is given to one
