@@ -16,7 +16,7 @@
 import { regex } from "arkregex"
 import { Array as Arr, Option, String as Str } from "effect"
 import { blockSize, itemIdBytes, pageHeaderBytes } from "#compiler/core/page.ts"
-import type { HeapBound } from "#compiler/laws/model/rows.ts"
+import type { HeapBound } from "#compiler/laws/model/heap-bounds.ts"
 import { type PlanNode, sessional } from "#test/support/load/explain.ts"
 
 /** The conditions EXPLAIN (FORMAT JSON) states beside a node, each a text over the aliases its relations are scanned as. */

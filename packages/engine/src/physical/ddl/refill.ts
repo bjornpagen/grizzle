@@ -12,7 +12,7 @@ import {
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { lastNumbered, shifted } from "#compiler/physical/ddl/rules.ts"
 import { tidDeleted } from "#compiler/physical/ddl/tid-delete.ts"
-import type { KeyColumn } from "#compiler/physical/ddl/measure.ts"
+import type { KeyImage } from "#compiler/physical/ddl/measure.ts"
 import { inKeySet, keyValues, valueAt } from "#compiler/load/visible.ts"
 import {
 	ctesBefore,
@@ -120,7 +120,7 @@ export interface Restriction {
 	readonly units: TouchedUnits
 	/** Each of S's columns as a key text renders it (load/visible.ts canonicalKey), the touched units' and S's key's,
 	 * which the refill's maps are keyed by (`keyedSource`). */
-	readonly keyColumn: (column: string) => KeyColumn
+	readonly keyColumn: (column: string) => KeyImage
 	readonly reads: ReadonlyArray<Cte>
 	readonly admits: (column: (name: string) => Expr) => ReadonlyArray<Expr>
 	readonly staged: ObjectName

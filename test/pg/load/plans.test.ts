@@ -19,6 +19,7 @@ import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { loadForm } from "#adapter/load/bind.ts"
 import type { ServedLoad } from "#compiler/plan/load.ts"
+import { elderAnalysed, elderSizingOf, generationsAt, generationsTemplate } from "#test/pg/load/generations.fixtures.ts"
 import { loadStores } from "#test/pg/load/plans.dictionary.ts"
 import {
 	drawnLoadInstall,
@@ -51,9 +52,11 @@ import {
 	deleteTargetReadsOf,
 	type Read,
 	onePageTables,
+	probesOf,
 	refusedReadsOf,
 	removalBreaksOf,
-	seekBreaksOf
+	seekBreaksOf,
+	wholeReadsOf
 } from "#test/support/load/probes.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
 import {
@@ -109,25 +112,47 @@ const storeOf = (situation: Situation, installed: Installed): Store => {
 			}
 		case "Lineage's load file over an empty store":
 			return { sizing: [], premises: [], seeks: "unjudged" }
+		case "Generations' load file over Elder sized and analysed":
+			return { sizing: elderSizingOf(installed), premises: [elderAnalysed(installed)], seeks: "judged" }
 	}
 }
 
-/** Whether a situation's load file is Shelf's. */
-const shelved = (situation: Situation): boolean =>
-	situation !== "Lineage's load file over an empty store"
+/** The test schema whose load file a situation plans: Shelf's, Lineage's or Generations'. */
+const schemaOf = (situation: Situation): "shelf" | "lineage" | "generations" => {
+	switch (situation) {
+		case "Lineage's load file over an empty store":
+			return "lineage"
+		case "Generations' load file over Elder sized and analysed":
+			return "generations"
+		case "Shelf's load file over an empty store":
+		case "Shelf's load file over Head and Page sized past the crossover":
+		case "Shelf's load file over Head and Page sized and analysed":
+			return "shelf"
+	}
+}
 
-/** The loaded member of `installed`'s login: Shelf's `load`, Lineage's one loaded member. */
+/** The login of `installed` a situation's schema loads by. */
+const loginOf = (situation: Situation, installed: Installed) => {
+	switch (schemaOf(situation)) {
+		case "shelf":
+			return shelfAt(installed.declared).login
+		case "lineage":
+			return lineageAt(installed.declared).login
+		case "generations":
+			return generationsAt(installed.declared).login
+	}
+}
+
+/** The loaded member of `installed`'s login: Shelf's `load`, Lineage's and Generations' one loaded member. */
 const loadOf = (situation: Situation, installed: Installed) =>
 	Effect.gen(function* () {
-		const login = shelved(situation)
-			? shelfAt(installed.declared).login
-			: lineageAt(installed.declared).login
+		const login = loginOf(situation, installed)
 		const loads = yield* servedLoadsOf(installed, login, login.workload)
 		return Option.getOrThrow(Arr.head(loads))
 	})
 
 /**
- * The law over a load file's plans at a store, on the substrate in scope: every statement's refused reads, by its
+ * The law over a load file's plans at a store, on the substrate in scope: every statement's probes and whole reads, by its
  * text, how each DELETE of a stored relation reads its target, and how each deleter's cursor plan breaks its shape.
  */
 const lawOver = (load: ServedLoad, installed: Installed, store: Store) =>
@@ -146,11 +171,15 @@ const lawOver = (load: ServedLoad, installed: Installed, store: Store) =>
 			(relation) => installed.installation.names.relation(relation).name
 		)
 		return {
-			refused: Arr.flatMap(plans, ({ text, plan }) => {
-				const probes = refusedReadsOf(plan, onePage)
+			probes: Arr.flatMap(plans, ({ text, plan }) => {
+				const probes = probesOf(plan)
 				return probes.length === 0
 					? []
 					: [`${Arr.join(probes, "; ")} in ${Str.slice(0, 240)(text)}`]
+			}),
+			wholeReads: Arr.flatMap(plans, ({ text, plan }) => {
+				const whole = wholeReadsOf(plan, onePage)
+				return whole.length === 0 ? [] : [`${Arr.join(whole, "; ")} in ${Str.slice(0, 240)(text)}`]
 			}),
 			removals: Arr.flatMap(plans, ({ text, plan }) =>
 				Arr.map(removalBreaksOf(plan, text), (b) => `${b} in ${Str.slice(0, 240)(text)}`)
@@ -184,10 +213,11 @@ const assertLaw = (found: Effect.Success<ReturnType<typeof lawOver>>): void => {
 		[],
 		"every keyed read of a stored relation seeks a key its statement binds whole, none of it left to a Filter"
 	)
+	assert.deepEqual(found.probes, [], "no statement probes a session table once a row of another relation")
 	assert.deepEqual(
-		found.refused,
+		found.wholeReads,
 		[],
-		"no statement probes a session table once a row of another relation or reads a stored relation whole"
+		"no statement reads a stored relation whole but one whose bounded rows fit one heap page"
 	)
 }
 
@@ -203,19 +233,23 @@ const probedIn = (situation: Situation, side: SubstrateCase<Installed>) =>
 export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.exhaust(
 	finite(word(loadStores)),
 	{
-		needs: { shelf: Substrate.fresh(shelfTemplate), lineage: Substrate.fresh(lineageTemplate) },
-		box: "the generic plan of every statement of each test schema's load file, no plan advice, over an empty store and Shelf's over Head and Page sized past the crossover",
+		needs: {
+			shelf: Substrate.fresh(shelfTemplate),
+			lineage: Substrate.fresh(lineageTemplate),
+			generations: Substrate.fresh(generationsTemplate)
+		},
+		box: "the generic plan of every statement of each test schema's load file, no plan advice, over an empty store, Shelf's over Head and Page sized past the crossover and analysed, and Generations' over Elder sized and analysed",
 		situations: [...loadStores],
 		check:
-			({ shelf, lineage }, c: Case<Situation>) =>
+			(sides, c: Case<Situation>) =>
 			(situation) =>
 				Effect.gen(function* () {
 					c.note(situation)
-					const side = yield* shelved(situation) ? shelf : lineage
+					const side = yield* sides[schemaOf(situation)]
 					const found = yield* probedIn(situation, side)
 					assertLaw(found)
 					assert.ok(
-						!shelved(situation) || Arr.isReadonlyArrayNonEmpty(found.deletes),
+						schemaOf(situation) !== "shelf" || Arr.isReadonlyArrayNonEmpty(found.deletes),
 						"Shelf's load file deletes Head's dropped rows by tuple id"
 					)
 				}),
@@ -225,6 +259,14 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/load/checks.ts",
+				original:
+					"\t\t\t\t\t: { when: [...when.when, when.expr, ...expr.when], expr: stored(expr.expr) }\n",
+				replacement:
+					"\t\t\t\t\t: { when: [...when.when, when.expr, ...expr.when], expr: expr.expr }\n",
+				why: "An admit that reads a partial generated column (a heir's pred(n), Generations') as its generation's own type, numeric, not the column's, binds the referenced key's column through a cast no index of it seeks: the store probe seeks a prefix of the key and filters the rest."
+			},
 			{
 				file: "packages/engine/src/load/derive.ts",
 				original:
@@ -341,6 +383,14 @@ export const aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow = property
 				reason:
 					"a drawn G0R0(a) loaded alone (B's flag6): its stratum insert joined the least document's row of each key, a DISTINCT ON of the stage, on a nested loop's inner side, rescanned once a source row; load/stage.ts leastOf now reads each key's least row from one map built once (load/visible.ts keyValues), and the source's normal read is its distinct stage columns",
 				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow:-:1.1.pa8.l2j.l2j.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a drawn G0R0(a bool, b bool, c int4) keyed by (a, b) (real14-L's red): its probe of the store is a Seq Scan, a table of at most four rows that one heap page holds; analysis/physical/cardinality.ts bounds the key at its domains' product and probes.ts onePageTables admits the whole read of a table so bounded (main's ruling (ii)), and the case kills a boolean counted unbounded",
+				since: "2026-12-13"
 			}
 		],
 		kills: [
@@ -357,14 +407,6 @@ export const aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow = property
 				replacement:
 					'\t\t\t\t\t\tfirst: { kind: "table", table: w.table, alias: row },\n\t\t\t\t\t\tsteps: [\n\t\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\tkind: "on",\n\t\t\t\t\t\t\t\tsource: { kind: "table", table: w.twin, alias: twin },',
 				why: "A delta CTE driven by the stored table probes the twin at each stored row's key, a session table read once a row; the binder refuses it at compile (a twin bound as an inner keyed read), so the load file is never generated."
-			},
-			{
-				file: "packages/engine/src/load/checks.ts",
-				original:
-					"\t\t\t\t\t: { when: [...when.when, when.expr, ...expr.when], expr: stored(expr.expr) }\n",
-				replacement:
-					"\t\t\t\t\t: { when: [...when.when, when.expr, ...expr.when], expr: expr.expr }\n",
-				why: "An admit that reads a partial generated column (pred(b)) as its generation's own type, numeric, not the column's, binds the referenced key's column through a cast no index of it seeks: the store probe seeks a prefix of the key and filters the rest."
 			},
 			{
 				file: "packages/engine/src/load/compile.ts",
