@@ -15,7 +15,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Effect, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { plannedOf } from "#compiler/sql/bind.ts"
 import { borrowFunctionDdl } from "#compiler/write/borrow/function.ts"
 
@@ -30,10 +30,13 @@ export const anIntegerForsBodyReadsItsVariableAsAnIntegerPlaceholder = property.
 			Effect.sync(() => {
 				const [fn] = borrowFunctionDdl(schema)
 				const planned = plannedOf(fn, undefined)
-				const walked = planned.filter((p) => Str.includes("::integer")(p.sql))
+				const walked = Arr.filter(planned, (p) => Str.includes("::integer")(p.sql))
 				assert.ok(
 					walked.length > 0,
-					`the walks' bodies read their loop's variable as an integer placeholder: ${planned.map((p) => p.sql).join("; ")}`
+					`the walks' bodies read their loop's variable as an integer placeholder: ${Arr.join(
+						Arr.map(planned, (p) => p.sql),
+						"; "
+					)}`
 				)
 			}),
 		oracle: {
