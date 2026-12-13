@@ -104,6 +104,7 @@ import { regex } from "arkregex"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { fieldText } from "#test/support/server-fields.ts"
 import { paramText } from "#test/support/wire.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 /** The migration identity's connection to the substrate's database.
  *
  * Driving the real apply runner from the migrate tests.
@@ -236,7 +237,7 @@ export const apply = (
 ): Effect.Effect<SchemaApplyReport, MigrateError<ApplyReason>> =>
 	Effect.gen(function* () {
 		const target = yield* Effect.fromResult(committedInput(parsedTarget(t)))
-		const [report] = yield* applyOnSession(session, [target])
+		const [report] = yield* applyOnSession(session, [target], noLockWait)
 		assert.ok(report !== undefined, "the apply reports its one schema")
 		const schema = levelsRoot(t.snapshot.levels).schema
 		const problems = Option.isNone(further)

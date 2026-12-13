@@ -34,6 +34,7 @@ import { Array as Arr, Effect, Option, Redacted } from "effect"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
 import { defineConfig } from "#adapter/config/define.ts"
 import { migrate } from "#cli/migrate.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import type { LedgerState } from "#compiler/deploy/ledger/ledger.ts"
 import {
 	type CliFeature,
@@ -146,7 +147,7 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 							`${ws}/${configName}`
 						)
 						const resolved = succeeded(config)
-						const refused = yield* Effect.flip(migrate(resolved, defined(names[0], "a schema")))
+						const refused = yield* Effect.flip(migrate(resolved, defined(names[0], "a schema"), noLockWait))
 						assert.ok(refused._tag === "MigrateError", `migrate refused by ${refused.message}`)
 						assert.equal(refused.stage, "owner")
 					}

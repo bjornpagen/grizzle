@@ -29,8 +29,9 @@ export const helpText = `Usage:
       generated, resolved and untampered? (offline)
   grizzle plan <config> [--schema <schema>]
       what migrate would apply, one line a schema ending COMPATIBLE or BREAKING (applies nothing; exit 3 on BREAKING)
-  grizzle migrate <config> [--schema <schema>]
-      apply pending migrations, then check the database against the snapshot as drift does
+  grizzle migrate <config> --lock-wait <seconds> [--schema <schema>]
+      apply pending migrations, waiting at most <seconds> for a folder's locks taken at once, then check the
+      database against the snapshot as drift does
   grizzle drift <config> [--schema <schema>]
       does the database match the snapshot? (applies nothing; migrate ends with this check)
   grizzle vacuum-analyze <config> [--schema <schema>]

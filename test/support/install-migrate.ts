@@ -84,6 +84,7 @@ import {
 
 import { silentPhases } from "#compiler/core/phase.ts"
 import { templateNeedBudget } from "#test/support/budgets.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 /**
  * Installing a compiled schema into the test file's database through its migrations.
  *
@@ -312,7 +313,7 @@ export const migrateFolders = (
 				{ database, roles: { kind: "stems" } },
 				clusterSignIns(substrate.cluster, database, owner.credentials)
 			),
-			[target]
+			[target], noLockWait
 		)
 	}).pipe(Effect.scoped)
 

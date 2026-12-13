@@ -53,6 +53,8 @@ import {
 	type DriftReason,
 	FolderRefused,
 	LedgerDamaged,
+	type LockHolder,
+	LockWaitExpired,
 	MigratorPreloads,
 	OrphansUnadopted,
 	OwnedByAnother,
@@ -462,6 +464,58 @@ const guardedTables: CatalogQuery<string> = (() => {
 })()
 
 /**
+ * The sessions other than this one that hold a lock on a table of the schemas $1, each once: its pid, its role, its
+ * application name and its state, what LockWaitExpired names them by.
+ */
+const lockHoldersRead: CatalogQuery<LockHolder> = (() => {
+	const l = C.from("pg_locks", "l")
+	const c = C.from("pg_class", "c")
+	const n = C.from("pg_namespace", "n")
+	const a = C.from("pg_stat_activity", "a")
+	return {
+		sql: emitCatalog(
+			C.query(
+				[
+					C.asText(a.col("pid")),
+					C.coalesce([C.asText(a.col("usename")), C.text("")]),
+					C.coalesce([C.asText(a.col("application_name")), C.text("")]),
+					C.coalesce([C.asText(a.col("state")), C.text("")])
+				],
+				[l.item, c.item, n.item, a.item],
+				[
+					C.eq(l.col("relation"), c.col("oid")),
+					C.eq(c.col("relnamespace"), n.col("oid")),
+					C.eq(l.col("pid"), a.col("pid")),
+					C.eq(l.col("granted"), C.bool(true)),
+					C.ne(a.col("pid"), C.catalogCall("pg_backend_pid", [])),
+					C.any(n.col("nspname"), C.arrayParam(1, "text"))
+				]
+			)
+		),
+		what: "a session holding a lock on the installation's tables",
+		row: ([pid, user, application, state]) =>
+			pid === undefined || user === undefined || application === undefined || state === undefined
+				? undefined
+				: { pid: Number(pid), user, application, state }
+	}
+})()
+
+/**
+ * The server's deadlock_timeout in milliseconds, pg_settings' own unit for it: how long PostgreSQL lets a lock wait
+ * before it checks the wait for a cycle, the interval the apply runner tries a refused NOWAIT lock again at (runFile).
+ */
+const deadlockTimeoutRead: CatalogQuery<number> = (() => {
+	const st = C.from("pg_settings", "s")
+	return {
+		sql: emitCatalog(
+			C.query([C.asText(st.col("setting"))], [st.item], [C.eq(st.col("name"), C.text("deadlock_timeout"))])
+		),
+		what: "the server's deadlock_timeout",
+		row: ([setting]) => (setting === undefined ? undefined : Number(setting))
+	}
+})()
+
+/**
  * The re-checks of a data step in the schemas $1, by schema and name: each function named $2 (core/identity.ts
  * dataStepRecheckName; physical/ddl/recheck.ts), one a level at most. What a custom migration's data step calls after
  * its statements, read where the step runs, under the apply lock, as its stand-ups are.
@@ -792,6 +846,16 @@ const standingStatement = (
 		case "proofs":
 			return proofRowsRead(checked.proofs)
 	}
+}
+
+/**
+ * How long a migrate run waits for the locks a file takes at once (a crossing's LOCK TABLE ... NOWAIT,
+ * deploy/diff/relocate.ts): the operator's window, stated for each run (`grizzle migrate --lock-wait <seconds>`), never a
+ * number of grizzle's. A file refused 55P03 holds nothing; the runner tries it again each deadlock_timeout until the wait
+ * ends, then refuses it (LockWaitExpired), naming the sessions that held the installation's tables.
+ */
+export interface LockWait {
+	readonly millis: number
 }
 
 /** One schema's plan from its ledger and its proofs as the survey read them, its replay's locks `replay`. */
@@ -1160,7 +1224,8 @@ const runFile = (
 	file: ParsedFile,
 	ledger: FolderLedger,
 	run: RunRow,
-	broken: (failure: StatementFailure) => ReadonlyArray<LawId>
+	broken: (failure: StatementFailure) => ReadonlyArray<LawId>,
+	lockWait: LockWait
 ): Effect.Effect<void, MigrateError<ApplyReason>> => {
 	const at: FilePlace = { kind: "file", folder: folder.name, file: file.name }
 	/**
@@ -1261,12 +1326,42 @@ const runFile = (
 			}),
 			...record(ledger)
 		]
-		return Effect.catch(
+		/** The sessions holding the installation's tables, read where the wait ends. */
+		const holders = session.apart([oneShotStatement(lockHoldersRead.sql, [textArrayParam(levels)])]).pipe(
+			Effect.flatMap((answers) => Effect.fromResult(apartRows(lockHoldersRead, sentAnswer(answers, 0)))),
+			Effect.mapError((failure) => stopped(new LedgerUnread({ schema, failure })))
+		)
+		/** The server's deadlock_timeout, the interval a refused NOWAIT lock is tried again at (LockWait). */
+		const interval = session.apart([oneShotStatement(deadlockTimeoutRead.sql, [])]).pipe(
+			Effect.flatMap((answers) => Effect.fromResult(apartRow(deadlockTimeoutRead, sentAnswer(answers, 0)))),
+			Effect.mapError((failure) => stopped(new LedgerUnread({ schema, failure })))
+		)
+		/** The file's transaction, tried again after a refusal of its NOWAIT lock (55P03) until `lockWait` ends, having
+		 * waited `waited` milliseconds so far; it holds nothing between tries, the refusal having rolled it back. */
+		const tried = (waited: number): Effect.Effect<void, MigrateError<ApplyReason>> =>
+			Effect.catch(
 			session.transaction(staged),
 			(failure: BatchFailure | InputTooLarge | StatementTooLarge) => {
 				switch (failure._tag) {
 					case "BatchRefused": {
 						const { stage } = defined(staged[failure.index], "the statement the server refused")
+						if (
+							stage.kind === "statement" &&
+							failure.failure.sqlstate === sqlstates.lockNotAvailable
+						) {
+							return Effect.flatMap(interval, (step) =>
+								waited + step > lockWait.millis
+									? Effect.flatMap(holders, (held) =>
+											new LockWaitExpired({
+												schema,
+												at,
+												waitedMillis: waited,
+												holders: Arr.dedupeWith(held, (x, y) => x.pid === y.pid)
+											}).pipe(stopped, Effect.fail)
+										)
+									: Effect.sleep(step).pipe(Effect.andThen(tried(waited + step)))
+							)
+						}
 						return Effect.flatMap(refusalOf(session, failure.failure), (refusal) =>
 							Effect.fail(refusedAt(stage, refusal))
 						)
@@ -1291,6 +1386,7 @@ const runFile = (
 				}
 			}
 		)
+		return tried(0)
 	}
 	switch (file.standing.mode) {
 		case "transaction": {
@@ -1585,7 +1681,8 @@ const recordAlone = (
 /** Runs a schema's plan. */
 const runPlan = Effect.fn("runPlan")(function* (
 	session: MigrationSession,
-	planned: Planned
+	planned: Planned,
+	lockWait: LockWait
 ): Effect.fn.Return<SchemaApplyReport, MigrateError<ApplyReason>> {
 	const { plan } = planned
 	const { statements, snapshot } = planned.checked
@@ -1651,7 +1748,8 @@ const runPlan = Effect.fn("runPlan")(function* (
 				f,
 				held,
 				run,
-				broken
+				broken,
+				lockWait
 			)
 			held = "open"
 			ledger = "installed"
@@ -1948,10 +2046,11 @@ const recordProofs = (
  */
 export const applyOnSession = Effect.fn("applyOnSession")(function* (
 	session: MigrationSession,
-	targets: ReadonlyArray<CommittedTarget>
+	targets: ReadonlyArray<CommittedTarget>,
+	lockWait: LockWait
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
 	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation))
-	return yield* applyChecked(session, checked)
+	return yield* applyChecked(session, checked, lockWait)
 }, Effect.scoped)
 
 /** States every committed target's apply on a session as `grizzle plan` does (planChecked): binds every target
@@ -1986,7 +2085,8 @@ export const driftOnSession = Effect.fn("driftOnSession")(function* (
  */
 const applyChecked = Effect.fn("applyChecked")(function* (
 	session: MigrationSession,
-	checked: ReadonlyArray<Checked>
+	checked: ReadonlyArray<Checked>,
+	lockWait: LockWait
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
 	const { planned, given, signIn, orphans } = yield* surveyAll(session, checked)
 	const signIns = yield* resolveSignIns(
@@ -2003,7 +2103,7 @@ const applyChecked = Effect.fn("applyChecked")(function* (
 	).pipe(Effect.mapError((failure) => stopped(new OrphansUnadopted({ orphans: failure }))))
 	const reports: Array<SchemaApplyReport> = []
 	for (const p of planned) {
-		const report = yield* runPlan(session, p)
+		const report = yield* runPlan(session, p, lockWait)
 		reports.push(report)
 	}
 	yield* applySignIns(session, signIns)
@@ -2130,7 +2230,10 @@ export const planMigrations = Effect.fn("planMigrations")(function* (
 
 /** `grizzle migrate`: binds every target, then connects as the migration identity and applies every target. */
 export const applyMigrations = Effect.fn("applyMigrations")(function* (
-	input: MigrationInput
+	input: MigrationInput,
+	lockWait: LockWait
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
-	return yield* withCheckedSession(input, applyChecked)
+	return yield* withCheckedSession(input, (session, checked) =>
+		applyChecked(session, checked, lockWait)
+	)
 }, Effect.scoped)

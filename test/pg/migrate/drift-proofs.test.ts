@@ -108,6 +108,7 @@ import {
 } from "#test/support/pg/migrate/support.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { type SetChange, setChanges, setsSchema } from "#test/support/unit/deploy/schemas.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 
 /** The drift check replays what no proof proves, and holds every proven object to its stored description. */
 export const driftProofs = property.explore(proofSpace, {
@@ -153,7 +154,7 @@ export const driftProofs = property.explore(proofSpace, {
 								c.note(n === 1 ? "the first version" : "a version over another")
 								/** The rows the version before's migrate recorded, none before the first's. */
 								const before = n === 1 ? [] : yield* proofRowsOf(m, proofs)
-								yield* applyOnSession(m, [target])
+								yield* applyOnSession(m, [target], noLockWait)
 								yield* proofsHeld(m, proofs, before)
 								const own = yield* checkDrift(m, succeeded(checkTarget(target, m.installation)), {
 									kind: "read"
@@ -163,7 +164,7 @@ export const driftProofs = property.explore(proofSpace, {
 									specifiedReplay(n === 1 ? undefined : targetAt(n - 1).snapshot, target.snapshot),
 									`version ${n} over the proofs of the version before replays exactly what they do not prove`
 								)
-								yield* applyOnSession(m, [target])
+								yield* applyOnSession(m, [target], noLockWait)
 								const again = yield* checkDrift(m, succeeded(checkTarget(target, m.installation)), {
 									kind: "read"
 								})
@@ -260,9 +261,9 @@ export const driftReplaysTheDomainAnUnprovenTablesCastNames = property.exhaust(
 								)
 								const one = defined(first, "the first version")
 								const two = defined(second, "the second version")
-								yield* applyOnSession(m, [one])
+								yield* applyOnSession(m, [one], noLockWait)
 								const before = yield* proofRowsOf(m, proofs)
-								yield* applyOnSession(m, [two])
+								yield* applyOnSession(m, [two], noLockWait)
 								yield* proofsHeld(m, proofs, before)
 								const own = yield* checkDrift(m, succeeded(checkTarget(two, m.installation)), {
 									kind: "read"
@@ -347,7 +348,7 @@ export const aMigrateRecordsOneProofOfEachObjectThoughItsLawReadsARelationTwice 
 									snapshot: folder.snapshot,
 									folders: [reviewedSource(folder, kept)]
 								})
-								yield* applyOnSession(m, [target])
+								yield* applyOnSession(m, [target], noLockWait)
 								c.note(law)
 								const recorded = yield* proofRowsOf(m, proofs)
 								assert.deepEqual<ReadonlyArray<string>>(
@@ -438,7 +439,7 @@ export const eachObjectReplaysAloneWithWhatItIsCreatedAfter = property.exhaust(
 									snapshot: folder.snapshot,
 									folders: [reviewedSource(folder, kept)]
 								})
-								yield* applyOnSession(m, [target])
+								yield* applyOnSession(m, [target], noLockWait)
 								const recorded = yield* proofRowsOf(m, proofs)
 								for (const row of recorded) {
 									yield* proofsHeld(

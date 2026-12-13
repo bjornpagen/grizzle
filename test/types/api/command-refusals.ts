@@ -85,6 +85,7 @@ const raisedBy: { readonly [T in MigrateReason["_tag"]]: ReadonlyArray<Command> 
 	TransactionFailed: applies,
 	BracketFailed: applies,
 	LedgerUnlocked: applies,
+	LockWaitExpired: applies,
 	AdviceRefused: applies,
 	RecordFailed: applies,
 	FileCommitRefused: applies,

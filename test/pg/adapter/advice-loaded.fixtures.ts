@@ -29,6 +29,7 @@ import { testSql } from "#test/support/sql.ts"
 import { freshSchema, Substrate } from "#test/support/substrate/substrate.ts"
 import { shopV1 } from "#test/support/unit/deploy/schemas.ts"
 import { tappedSession } from "#test/support/wire-tap.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 
 /**
  * What a case runs on a session of its database: `grizzle migrate`'s first apply of a schema, which installs it; or a
@@ -148,7 +149,7 @@ export const runCase = (x: AdviceCase) =>
 				const applied = yield* Effect.result(
 					applyOnSession(m, [
 						committedOf({ snapshot: drafted.snapshot, folders: [reviewedSource(drafted, kept)] })
-					])
+					], noLockWait)
 				)
 				const schemas = yield* s.admin.queryValues(
 					"SELECT count(*)::text FROM pg_catalog.pg_namespace WHERE nspname = $1",

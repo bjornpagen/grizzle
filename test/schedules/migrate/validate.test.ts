@@ -109,6 +109,7 @@ import {
 } from "#test/support/schedules/interleave.ts"
 import { beginReadCommittedAction } from "#test/support/schedules/types.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 
 /** How a statement ended: the SQLSTATE the server refused it with, or "succeeded", or "no server error". */
 const endedWith = (ran: Result.Result<unknown, SqlError>): string =>
@@ -282,7 +283,7 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
 					const refused: Array<string> = []
 					for (let round = 0; round <= fixes.length + 1; round++) {
 						const before = yield* x.contents
-						const result = yield* Effect.result(applyOnSession(x.migrator, [committedOf(target)]))
+						const result = yield* Effect.result(applyOnSession(x.migrator, [committedOf(target)], noLockWait))
 						if (result._tag === "Success") {
 							break
 						}
@@ -317,7 +318,7 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
 						setOf(Arr.map([...fixes, payload], refusalName)),
 						"every law refused once where the data violates it"
 					)
-					yield* applyOnSession(x.migrator, [committedOf(x.target)])
+					yield* applyOnSession(x.migrator, [committedOf(x.target)], noLockWait)
 					const violation = yield* Effect.result(
 						x.owner(
 							`INSERT INTO ${worker} (${workerColumns(names)}) VALUES (${later}, '${shared}')`
@@ -423,7 +424,7 @@ export const aMigrationsValidatePhaseAWriterRacingTheMigrationCannotSlipAViolati
 							steps: [
 								{
 									label: "migrate apply",
-									outcome: applyOnSession(x.migrator, [committedOf(x.target)]).pipe(
+									outcome: applyOnSession(x.migrator, [committedOf(x.target)], noLockWait).pipe(
 										Effect.result,
 										Effect.map((r) => {
 											migrated.set("m", r)

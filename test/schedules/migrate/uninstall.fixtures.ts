@@ -25,6 +25,7 @@ import {
 	parsedTarget
 } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 
 /** The two commands a case races: `grizzle migrate`'s first install of the installation, and `grizzle uninstall` of it. */
 type Actor = "migrate" | "uninstall"
@@ -234,7 +235,7 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 		const raced = yield* race(
 			sessions,
 			{
-				migrate: (s) => applyOnSession(s, [target]),
+				migrate: (s) => applyOnSession(s, [target], noLockWait),
 				uninstall: (s) => uninstallOnSession(s, [installed])
 			},
 			decisions
@@ -354,7 +355,7 @@ export const uninstallFirstStepLost = (way: LostFeature) =>
 		const installed: MigrationTarget = parsedTarget(texts)
 		const owner = yield* ambientOwner(ordinarySession, [root])
 		const migrator = yield* openMigrator(substrate, owner.credentials)
-		yield* applyOnSession(migrator, [target]).pipe(Effect.scoped, Effect.orDie)
+		yield* applyOnSession(migrator, [target], noLockWait).pipe(Effect.scoped, Effect.orDie)
 		const session = yield* openMigrator(substrate, owner.credentials)
 		const lost: MigrationSession = {
 			...session,

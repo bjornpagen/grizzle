@@ -15,6 +15,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { shopV1, shopV2, shopV3, shopV3Declared } from "#test/support/unit/deploy/schemas.ts"
 import { backendCount, frameOf, type Tapped } from "#test/support/wire-tap.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 
 export const versions = [
 	[shopV1, noDeclarations],
@@ -120,7 +121,7 @@ export const appliedIn = (
 ) =>
 	Effect.gen(function* () {
 		const mark = tapped.mark()
-		const [report] = yield* applyOnSession(m, [target])
+		const [report] = yield* applyOnSession(m, [target], noLockWait)
 		const window = tapped.since(mark)
 		const ran = defined(report, "the schema's report")
 		assert.equal(

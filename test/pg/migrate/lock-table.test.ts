@@ -85,6 +85,7 @@ import {
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { shopV1, shopV2 } from "#test/support/unit/deploy/schemas.ts"
 import { tappedSession } from "#test/support/wire-tap.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 
 /** A migration that runs out of the server's lock table is refused by name at its place, with the server's report and lock-table settings, and commits nothing. */
 export const lockTable = property.explore(lockSpace, {
@@ -140,7 +141,7 @@ export const lockTable = property.explore(lockSpace, {
 									folders: sources.slice(0, n)
 								})
 							if (x.versions === 2 || atReplay(x)) {
-								yield* applyOnSession(m, [target(1)])
+								yield* applyOnSession(m, [target(1)], noLockWait)
 							}
 							const relations = () =>
 								substrate.admin.queryValues(
@@ -183,7 +184,7 @@ export const lockTable = property.explore(lockSpace, {
 										)
 									)
 								: yield* Effect.flip(
-										applyOnSession(refusingTransaction(m, pick), [target(x.versions)])
+										applyOnSession(refusingTransaction(m, pick), [target(x.versions)], noLockWait)
 									)
 							const exhausted = defined(
 								exhaustedOf(failed),
@@ -283,7 +284,7 @@ export const uninstallLockTable = property.exhaust(finite(int(0, 3)), {
 				const g = defined(drafted, "the drafted folder")
 				const texts = { snapshot: g.snapshot, folders: [reviewedSource(g, kept)] }
 				const target = parsedTarget(texts)
-				yield* applyOnSession(m, [committedOf(texts)])
+				yield* applyOnSession(m, [committedOf(texts)], noLockWait)
 				const relations = () =>
 					substrate.admin.queryValues(
 						"SELECT count(*)::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1",
@@ -390,7 +391,7 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 				/** The version the case's apply reaches: the first over nothing, the second over the first. */
 				const reached = x.history === "a first install" ? 1 : 2
 				if (x.history !== "a first install") {
-					yield* applyOnSession(m, [target(1)])
+					yield* applyOnSession(m, [target(1)], noLockWait)
 					yield* proofsHeld(
 						m,
 						succeeded(proofStatements(schema)),
@@ -426,7 +427,7 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 					)
 				const before = yield* relations()
 				const outcome = yield* Effect.result(
-					applyOnSession(answeringLockTable(m, held, settings), [target(reached)])
+					applyOnSession(answeringLockTable(m, held, settings), [target(reached)], noLockWait)
 				)
 				const after = yield* relations()
 				if (x.at === "the demand") {

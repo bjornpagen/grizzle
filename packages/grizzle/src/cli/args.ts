@@ -7,6 +7,7 @@ import {
 	type DraftingCommand,
 	commandFlags,
 	commandNames,
+	lockWaitFlag,
 	MigrationNameRefused,
 	type RepeatedFlag,
 	type SwitchFlag,
@@ -14,6 +15,7 @@ import {
 } from "#cli/errors.ts"
 import { DeclarationRefused, parseDeclarations } from "#cli/renames.ts"
 import { helpAsked } from "#cli/usage.ts"
+import type { LockWait } from "#adapter/migrate/apply.ts"
 import { noDeclarations, parseMigrationName } from "#compiler/plan/migrate.ts"
 import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/migration.ts"
 
@@ -27,7 +29,7 @@ import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/m
  *     grizzle generate <config> --custom --name <name> [--schema <schema>] [--phases]
  *     grizzle draft-key <config> [generate's flags]
  *     grizzle check <config> [--phases]
- *     grizzle migrate <config> [--schema <schema>]
+ *     grizzle migrate <config> --lock-wait <seconds> [--schema <schema>]
  *     grizzle drift <config> [--schema <schema>]
  *     grizzle vacuum-analyze <config> [--schema <schema>]
  *     grizzle reindex <config> [--schema <schema>]
@@ -94,11 +96,18 @@ export type CompileCommand =
  * `grizzle drift`, `grizzle vacuum-analyze`, `grizzle reindex`, `grizzle roles` and `grizzle uninstall`, with the
  * installation `--schema` names, or none.
  */
-export type DeployCommand = {
-	readonly kind: Exclude<CommandName, CompileCommand["kind"]>
-	/** `--schema`: the committed installation it names, or every one (SchemaChoice). */
-	readonly schema: SchemaChoice
-}
+export type DeployCommand =
+	| {
+			readonly kind: Exclude<CommandName, CompileCommand["kind"] | "migrate">
+			/** `--schema`: the committed installation it names, or every one (SchemaChoice). */
+			readonly schema: SchemaChoice
+	  }
+	| {
+			readonly kind: "migrate"
+			readonly schema: SchemaChoice
+			/** `--lock-wait <seconds>`: how long the run waits for a folder's locks taken at once (apply.ts LockWait). */
+			readonly lockWait: LockWait
+	  }
 
 /** A command that connects, whose refusal by the database its report names: every command over the committed files but
  * `grizzle names`, which lists them. */
@@ -361,7 +370,7 @@ const parseCheck = (rest: ReadonlyArray<string>): Result.Result<CommandLine, Cli
 
 /** A command over the committed files alone, which takes `--schema` alone (errors.ts commandFlags). */
 const parseDeploy = (
-	command: DeployCommand["kind"],
+	command: Exclude<DeployCommand["kind"], "migrate">,
 	rest: ReadonlyArray<string>
 ): Result.Result<CommandLine, CliError> =>
 	Result.map(scan(command, rest), (scanned): CommandLine => ({
@@ -369,6 +378,31 @@ const parseDeploy = (
 		config: scanned.config,
 		command: { kind: command, schema: schemaChoice(scanned) }
 	}))
+
+/** `grizzle migrate`'s arguments: a deploy command's, and its required `--lock-wait`, whole seconds (LockWait). */
+const parseMigrate = (rest: ReadonlyArray<string>): Result.Result<CommandLine, CliError> =>
+	Result.flatMap(scan("migrate", rest), (scanned) =>
+		Option.match(
+			Arr.findFirst(scanned.given, (g) =>
+				g.kind === "valued" && g.flag === lockWaitFlag ? Option.some(g.value) : Option.none()
+			),
+			{
+				onNone: () => malformed({ kind: "noLockWait" }),
+				onSome: (value) =>
+					/^[0-9]+$/u.test(value)
+						? Result.succeed<CommandLine>({
+								kind: "deploy",
+								config: scanned.config,
+								command: {
+									kind: "migrate",
+									schema: schemaChoice(scanned),
+									lockWait: { millis: Number(value) * 1000 }
+								}
+							})
+						: malformed({ kind: "badLockWait", value })
+			}
+		)
+	)
 
 /** How each command's arguments read, keyed by the command, so every command is read, and one way. */
 const parsers: {
@@ -378,7 +412,7 @@ const parsers: {
 	"draft-key": (rest) => parseDrafting("draft-key", rest),
 	check: parseCheck,
 	plan: (rest) => parseDeploy("plan", rest),
-	migrate: (rest) => parseDeploy("migrate", rest),
+	migrate: parseMigrate,
 	drift: (rest) => parseDeploy("drift", rest),
 	"vacuum-analyze": (rest) => parseDeploy("vacuum-analyze", rest),
 	reindex: (rest) => parseDeploy("reindex", rest),
