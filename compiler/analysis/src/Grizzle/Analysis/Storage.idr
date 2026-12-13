@@ -92,7 +92,8 @@ actionNeeds (CheckDenial _ _ _ _ seeks) = seeks
 ||| serves; the planner owes each a cover. (A stored relation's own key is its table's primary key.)
 export
 storageNeeds : StoragePlan -> List SeekDemand
-storageNeeds plan = concatMap (\m => map (demandOf (fst m)) (concatMap actionNeeds (snd m))) plan.maintenance
+storageNeeds plan =
+  concatMap (\m => concatMap (\a => map (demandOf (fst m) (actionAt a)) (actionNeeds a)) (snd m)) plan.maintenance
   where
-    demandOf : DeclPath -> SeekNeed -> SeekDemand
-    demandOf origin n = MkSeekDemand n.rel (map cast n.bound) (map cast n.ordered) (map cast n.returns) origin
+    demandOf : DeclPath -> JsonPath -> SeekNeed -> SeekDemand
+    demandOf origin at n = MkSeekDemand n.rel (map cast n.bound) (map cast n.ordered) (map cast n.returns) origin at

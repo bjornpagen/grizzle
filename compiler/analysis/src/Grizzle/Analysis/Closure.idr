@@ -628,13 +628,27 @@ closeInterned reg infos pairs it =
 export
 closeRegion : Region -> Closure
 closeRegion reg =
-  let (infos, it0) = internAtoms reg.atoms
-   in case internPairs reg.equalities it0 of
-        BadPairs s => BadSlot s
-        Pairs pairs it1 =>
-          case internAll reg.mentioned it1 of
-            BadSlotIn s => BadSlot s
-            InternedNodes _ it2 => closeInterned reg infos pairs it2
+  case keyPastArity 0 reg.atoms of
+    Found s => BadSlot s
+    Missing => closeValid
+  where
+    -- a key column at or past its atom's column count names another atom's slot: the producer's bug, reported
+    keyPastArity : Bits32 -> List RegionAtom -> Lookup Slot
+    keyPastArity _ [] = Missing
+    keyPastArity i (a :: rest) =
+      case findFirst (\c => c >= a.arity) (concatMap neToList a.keys) of
+        Found c => Found (MkSlot i c)
+        Missing => keyPastArity (i + 1) rest
+
+    closeValid : Closure
+    closeValid =
+      let (infos, it0) = internAtoms reg.atoms
+       in case internPairs reg.equalities it0 of
+            BadPairs s => BadSlot s
+            Pairs pairs it1 =>
+              case internAll reg.mentioned it1 of
+                BadSlotIn s => BadSlot s
+                InternedNodes _ it2 => closeInterned reg infos pairs it2
 
 ||| The region with one more equality, closed again (a new equality can make it empty).
 export
@@ -917,12 +931,27 @@ termOfView (ViewConst k True) = TConst (Canonical k)
 termOfView (ViewConst k False) = TConst (Syntactic k)
 termOfView (ViewParam n t) = TParam n t
 termOfView (ViewClaim c f) = TClaim c f
-termOfView (ViewApp fn args) = TApp fn (termsOfView args)
+-- An application is an opaque term, by its function and its arguments' keys: one application of one function to the
+-- same argument terms is one value, but congruence (equal arguments, equal values) fails under PostgreSQL's `=` for
+-- functions that see more than a type's equality (numeric 1.0 = 1.00, yet their text and scale differ), so no
+-- application joins a class through its arguments until the registry states which functions respect `=`.
+termOfView (ViewApp fn args) = TOpaque (termKey (ViewApp fn args))
   where
-    termsOfView : List ViewTerm -> List Term
-    termsOfView [] = []
-    termsOfView (t :: ts) = termOfView t :: termsOfView ts
-termOfView (ViewOpaque k) = TOpaque k
+    mutual
+      -- one key per term, every argument framed whole, so two terms share a key exactly when they are one term
+      termKey : ViewTerm -> String
+      termKey (ViewSlot a c) = "s" ++ show a ++ "." ++ show c
+      termKey (ViewOuter r c) = "o" ++ show r ++ "." ++ show c
+      termKey (ViewConst k b) = (if b then "C" else "c") ++ framed k
+      termKey (ViewParam n t) = "p" ++ framed n ++ framed t
+      termKey (ViewClaim c f) = "l" ++ framed c ++ framed f
+      termKey (ViewApp g bs) = "a" ++ framed g ++ show (length bs) ++ ":" ++ termKeys bs
+      termKey (ViewOpaque k) = "x" ++ framed k
+
+      termKeys : List ViewTerm -> String
+      termKeys [] = ""
+      termKeys (t :: ts) = framed (termKey t) ++ termKeys ts
+termOfView (ViewOpaque k) = TOpaque ("x" ++ framed k)
 
 ||| A view atom as the closure's atom: a relation's rows are distinct (it has a key) and number at most
 ||| its table's; a VALUES list's may repeat (nothing compares them) and are counted as a table's until the view carries

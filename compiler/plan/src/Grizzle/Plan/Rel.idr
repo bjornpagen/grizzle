@@ -153,7 +153,7 @@ findSeek : (ds : List SeekDemand) -> Seeks ip ds -> QualName -> List Bits32 -> L
 findSeek [] [] _ _ = Missing
 findSeek (d :: ds) (s :: ss) rel eqs =
   if andB (d.demandRel == rel) (sortB32 d.eqCols == sortB32 eqs)
-    then Found (MkFoundSeek s.seekIndex s.serving s.eqPrefix (MkSeekProof _ d s Refl))
+    then Found (MkFoundSeek (seekIndex s) (serving s) (eqPrefix s) (MkSeekProof _ d s Refl))
     else findSeek ds ss rel eqs
   where
     sortB32 : List Bits32 -> List Bits32
@@ -186,7 +186,7 @@ tableAccesses inp f n reads i rel hd occ filtered =
           let shape = case fs.serving of
                         KeyPrefix => KeySeek
                         ExactPrefix => if isNil eqs then IndexWalk else (if filtered then FilteredSeek else PrefixSeek)
-              order = map (\c => MkSortKey (colRef c) SortAsc) (drop fs.eqPrefix fs.index.indexCols)
+              order = map (\c => MkSortKey (colRef c) SortAsc) (drop fs.eqPrefix (neToList fs.index.indexCols))
            in [MkAccess (IndexScan fs.index (inp.indexIdent fs.index) SortAsc) (SeekPlanned fs.seekProof) shape needs
                         (seekVisits inp.sizes f (MkAtomId (toB32 i)) eqs) order]
 

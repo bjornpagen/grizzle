@@ -63,7 +63,7 @@ viewBound calls env v =
            Consistent f => Bounded (regionBound (MkAtomSizes (\n => lookupOr (atMost 0) (letsIn env n)) calls) f)
            Empty _ _ => Bounded (atMost 0)
            -- a view the closure refuses (never one Logical.Rel builds): each atom read in full
-           BadSlot _ => Bounded (MkCardBound 1 [] (MkExponent (length v.viewAtoms) 1))
+           BadSlot _ => NotBounded
   where
     -- a let binding's atom reads an enclosing binding that a bound holds (one no bound holds leaves the region unbounded)
     letKnown : ViewAtom -> Bool

@@ -27,6 +27,7 @@ import Grizzle.Types
 import Grizzle.Analysis.Closure
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
+import Grizzle.Refusal
 
 %default total
 
@@ -40,34 +41,35 @@ record Fd where
   lhs : List Bits32
   rhs : List Bits32
 
-||| What one relation declares: its column count, its keys (primary key first) and its other functional dependencies.
+||| What one relation declares: its columns' names (in heading order), its keys (the primary key first, so never none),
+||| its other functional dependencies, and its columns whose values have no byte bound (a text no btree entry holds).
 public export
 record RelDeps where
   constructor MkRelDeps
-  relArity : Bits32
-  relKeys : List (NonEmpty Bits32)
+  columnNames : List String
+  relKeys : NonEmpty (NonEmpty Bits32)
   relFds : List Fd
+  noByteBound : List Bits32
 
-||| When an inclusion dependency holds: at every statement (an immediate foreign key), or only at commit (a deferred
-||| or PERIOD foreign key, or the write function's set-wise check), so inside a transaction it is no premise.
-public export
-data Timing : Type where
-  Immediate : Timing
-  AtCommit : Timing
+||| A relation's column count.
+export
+relArity : RelDeps -> Bits32
+relArity rd = cast (length rd.columnNames)
 
-timingTag : Timing -> Nat
-timingTag Immediate = 0
-timingTag AtCommit = 1
+enforcementTag : InclusionEnforcement -> Nat
+enforcementTag Immediate = 0
+enforcementTag AtCommit = 1
 
 ||| An inclusion dependency `incFrom[f1, f2, ..] ⊆ incTo[t1, t2, ..]`, its column pairs `(f_i, t_i)` in order (one list,
-||| so the two sides have one length by construction).
+||| so the two sides have one length by construction), and when it holds (Check.Schema's InclusionEnforcement: at
+||| every statement, or only at commit, when inside a transaction it is no premise).
 public export
 record Inclusion where
   constructor MkInclusion
   incFrom : QualName
   incTo : QualName
   incPairs : NonEmpty (Bits32, Bits32)
-  incTiming : Timing
+  incEnforcement : InclusionEnforcement
 
 export
 fromCols : Inclusion -> List Bits32
@@ -80,7 +82,7 @@ toCols i = map snd (neToList i.incPairs)
 export
 Eq Inclusion where
   MkInclusion a b ps t == MkInclusion c d qs u =
-    a == c && b == d && neToList ps == neToList qs && timingTag t == timingTag u
+    a == c && b == d && neToList ps == neToList qs && enforcementTag t == enforcementTag u
 
 ||| The schema's dependencies: each relation's, and the declared inclusion dependencies.
 public export
@@ -89,17 +91,22 @@ record Dependencies where
   relations : TotalMap QualName RelDeps
   inclusions : List Inclusion
 
-||| The dependencies a checked schema declares: each relation's column count and keys (its primary key, then each
-||| declared key), and its inclusion dependencies. An inclusion is recorded `AtCommit`: this pass does not read how it is
-||| enforced, and `AtCommit` is the premise that holds either way. Computed attributes contribute no dependency yet (a
-||| missing dependency proves less, never something false).
+||| The dependencies a checked schema declares: each relation's columns, keys (its primary key, then each declared
+||| key), its columns of no byte bound, and its inclusion dependencies with their enforcement. A computed attribute
+||| states no functional dependency here: inputs equal under PostgreSQL's `=` need not give equal outputs (numeric
+||| 1.0 = 1.00, yet their text differs), so its dependency waits on a proof its expression respects `=`. Every name a constraint states resolves (Check.Schema checked it), so one that
+||| does not is an internal compiler error, never a dependency quietly dropped.
 export
-dependenciesOf : CheckedSchema -> Dependencies
+dependenciesOf : CheckedSchema -> Outcome Dependencies
 dependenciesOf c =
   let rels = concatMap (\sd => map (\r => MkQualName (MkSchemaName sd.name.text) r.name.text) sd.relations)
                        (neToList (checkedDesc c).schemas)
-   in MkDependencies (mapFromList (map (\q => (q, relDeps q)) rels)) (concatMap inclusionsOut rels)
+   in andThen (gatherAll (\q => mapOutcome (\rd => (q, rd)) (relDeps q)) rels) (\entries =>
+        mapOutcome (\incs => MkDependencies (mapFromList entries) (concat incs)) (gatherAll inclusionsOut rels))
   where
+    ice : String -> Outcome a
+    ice what = Internal (MkIce ("Analysis.Cover.dependenciesOf: " ++ what))
+
     position : List String -> String -> Lookup Bits32
     position names n = go 0 names
       where
@@ -107,37 +114,67 @@ dependenciesOf c =
         go _ [] = Missing
         go i (m :: ms) = if m == n then Found i else go (i + 1) ms
 
-    positions : List String -> List String -> Lookup (List Bits32)
-    positions _ [] = Found []
-    positions names (n :: ns) = case position names n of
-                                  Missing => Missing
-                                  Found p => mapLookup (p ::) (positions names ns)
-
-    keysOf : List String -> List SchemaConstraint -> List (NonEmpty Bits32)
-    keysOf _ [] = []
-    keysOf names (KeyOf _ cols :: rest) =
-      case positions names cols of
-        Found ps => case neFromList ps of
-                      HasElements k => k :: keysOf names rest
-                      EmptyList => keysOf names rest
-        Missing => keysOf names rest
-    keysOf names (_ :: rest) = keysOf names rest
-
-    relDeps : QualName -> RelDeps
-    relDeps q = let names = columnNamesOf c q
-                 in MkRelDeps (cast (length names)) (keysOf names (relationConstraints c q)) []
-
-    inclusionsOut : QualName -> List Inclusion
-    inclusionsOut q = concatMap out (relationConstraints c q)
+    positions : QualName -> List String -> List String -> Outcome (NonEmpty Bits32)
+    positions q names cols =
+      case neFromList cols of
+        EmptyList => ice ("a constraint of " ++ q.name ++ " names no column")
+        HasElements ne => gatherNe (neToList ne)
       where
-        out : SchemaConstraint -> List Inclusion
-        out (InclusionOut _ parent pairs) =
-          case (positions (columnNamesOf c q) (map fst pairs), positions (columnNamesOf c parent) (map snd pairs)) of
-            (Found fs, Found ts) => case neFromList (zip fs ts) of
-                                      HasElements ps => [MkInclusion q parent ps AtCommit]
-                                      EmptyList => []
-            _ => []
-        out _ = []
+        gatherNe : List String -> Outcome (NonEmpty Bits32)
+        gatherNe ns = andThen (gatherAll (\n => case position names n of
+                                                  Found p => Done p
+                                                  Missing => ice (q.name ++ "." ++ n ++ " is no column")) ns)
+                              (\ps => case neFromList ps of
+                                        HasElements k => Done k
+                                        EmptyList => ice ("a constraint of " ++ q.name ++ " names no column"))
+
+    keysOf : QualName -> List String -> List SchemaConstraint -> Outcome (List (NonEmpty Bits32))
+    keysOf q names cs = gatherAll (\cols => positions q names cols) (concatMap keyCols cs)
+      where
+        keyCols : SchemaConstraint -> List (List String)
+        keyCols (KeyOf _ cols) = [cols]
+        keyCols _ = []
+
+    -- each column of no byte bound; a column Check.Schema does not know is an internal error
+    unbounded : QualName -> List String -> Outcome (List Bits32)
+    unbounded q names = mapOutcome concat (gatherAll one (zip (positionsFrom 0 names) names))
+      where
+        positionsFrom : Bits32 -> List String -> List Bits32
+        positionsFrom _ [] = []
+        positionsFrom i (_ :: rest) = i :: positionsFrom (i + 1) rest
+
+        one : (Bits32, String) -> Outcome (List Bits32)
+        one (i, n) = case textBoundOf c q n of
+          Found NoByteBound => Done [i]
+          Found _ => Done []
+          Missing => ice (q.name ++ "." ++ n ++ " has no type")
+
+    relDeps : QualName -> Outcome RelDeps
+    relDeps q =
+      let names = columnNamesOf c q in
+      andThen (keysOf q names (relationConstraints c q)) (\ks =>
+      andThen (unbounded q names) (\texts =>
+        case ks of
+          [] => ice (q.name ++ " has no primary key")
+          (k :: rest) => Done (MkRelDeps names (MkNonEmpty k rest) [] texts)))
+
+    inclusionsOut : QualName -> Outcome (List Inclusion)
+    inclusionsOut q = gatherAll out (concatMap outgoing (relationConstraints c q))
+      where
+        outgoing : SchemaConstraint -> List (DeclPath, QualName, List (String, String))
+        outgoing (InclusionOut path parent pairs) = [(path, parent, pairs)]
+        outgoing _ = []
+
+        out : (DeclPath, QualName, List (String, String)) -> Outcome Inclusion
+        out (path, parent, pairs) =
+          andThen (positions q (columnNamesOf c q) (map fst pairs)) (\fs =>
+          andThen (positions parent (columnNamesOf c parent) (map snd pairs)) (\ts =>
+          case (inclusionEnforcementOf c path, neFromList (zip (neToList fs) (neToList ts))) of
+            (Found e, HasElements ps) =>
+              if length (neToList fs) == length (neToList ts) then Done (MkInclusion q parent ps e)
+                else ice ("an inclusion dependency of " ++ q.name ++ " pairs columns of two counts")
+            (Missing, _) => ice ("an inclusion dependency of " ++ q.name ++ " has no enforcement")
+            (_, EmptyList) => ice ("an inclusion dependency of " ++ q.name ++ " pairs no column")))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Goals and their proofs
@@ -232,8 +269,8 @@ coverKey deps rel cols =
   case lookupMap rel deps.relations of
     Missing => Missing
     Found rd =>
-      let closure = colSet (attributeClosure rd.relFds (filter (< rd.relArity) cols))
-       in findFirst (\k => subsetOf (neToList k) closure) rd.relKeys
+      let closure = colSet (attributeClosure rd.relFds (filter (< (relArity rd)) cols))
+       in findFirst (\k => subsetOf (neToList k) closure) (neToList rd.relKeys)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Inclusion dependencies
@@ -267,10 +304,12 @@ pop (MkQueue [] back) = case reverse back of
 pushAll : List a -> Queue a -> Queue a
 pushAll xs (MkQueue f b) = MkQueue f (reverse xs ++ b)
 
-holdsAsLong : Timing -> Timing -> Bool
-holdsAsLong Immediate Immediate = True
-holdsAsLong Immediate AtCommit = False
-holdsAsLong AtCommit _ = True
+-- Whether a premise (first) holds whenever the goal (second) must: an immediate one at every statement, so for any
+-- goal; one enforced only at commit, for a goal that holds only at commit (inside a transaction it is no premise).
+holdsAsLong : InclusionEnforcement -> InclusionEnforcement -> Bool
+holdsAsLong Immediate _ = True
+holdsAsLong AtCommit AtCommit = True
+holdsAsLong AtCommit Immediate = False
 
 ||| Breadth-first search from the goal's left side to its right side over the declared inclusions holding at least as
 ||| long as the goal, each state enqueued once; returns the path. The states are at most the relations (two per
@@ -284,7 +323,7 @@ implies decl0 goal =
     else bfs fuel (MkQueue [(goal.incFrom, fromCols goal, [])] []) (insertMap (stateKey goal.incFrom (fromCols goal)) () emptyMap)
   where
     decl : List Inclusion
-    decl = filter (\i => holdsAsLong i.incTiming goal.incTiming) decl0
+    decl = filter (\i => holdsAsLong i.incEnforcement goal.incEnforcement) decl0
 
     natPow : Nat -> Nat -> Nat
     natPow _ Z = 1
@@ -343,7 +382,7 @@ cover deps (InclusionGoal inc) = mapLookup InclusionImplied (implies deps.inclus
 cover deps (PrefixGoal rel fixed order) =
   case lookupMap rel deps.relations of
     Missing => Missing
-    Found rd => case leadingFixed (colSet (filter (< rd.relArity) fixed)) emptyMap order of
+    Found rd => case leadingFixed (colSet (filter (< (relArity rd)) fixed)) emptyMap order of
                   Z => Missing
                   S n => Found (PrefixFixed n)
 

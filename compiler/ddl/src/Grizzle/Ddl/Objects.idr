@@ -248,7 +248,7 @@ btree n tq (k :: ks) with ((neLength (MkNonEmpty k ks) + length (the (List SqlId
 indexColumns : CheckedSchema -> Index -> Outcome (List UserName)
 indexColumns cs (MkIndex q positions _) =
   let names = columnNamesOf cs q in
-  traverseO (\i => case indexList (cast i) names of { Found n => user n; Missing => ice "an index column past its heading" }) positions
+  traverseO (\i => case indexList (cast i) names of { Found n => user n; Missing => ice "an index column past its heading" }) (neToList positions)
 
 ||| An index's name as CREATE INDEX spells it, the one plan advice names: a planned index's, or a key's index (the
 ||| primary key constraint's, which PostgreSQL names its index after).

@@ -34,7 +34,7 @@ record SeekProof (ix : Index) where
   0 indexPlan : IndexPlan
   0 demand : SeekDemand
   0 seek : PlannedSeek indexPlan demand
-  0 isIndex : seek.seekIndex = ix
+  0 isIndex : seekIndex seek = ix
 
 ||| Analysis.Closure's proof that a result's rows are distinct (its output terms hold a key of the region).
 public export

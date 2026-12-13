@@ -418,11 +418,11 @@ regionBound sizes f = boundOf sizes f (map MkAtomId (range (atomCount f))) (clas
 export
 seekVisits : AtomSizes -> RegionFacts -> AtomId -> (bound : List Bits32) -> CardBound
 seekVisits sizes f a bound =
-  let cls = lookupOr [] (atomClasses f a.atomIx)
-      picked : List ClassId
-      picked = map snd (filter (\(i, _) => elem i bound) (zip (cols 0 cls) cls))
-   in boundFrom GivenOnly sizes f [a] (classSetFromList picked)
-  where
-    cols : Bits32 -> List ClassId -> List Bits32
-    cols _ [] = []
-    cols i (_ :: rest) = i :: cols (i + 1) rest
+  case atomAt f a.atomIx of
+    Missing => boundFrom GivenOnly sizes f [a] (classSetFromList [])
+    Found atom =>
+      -- the index condition binds exactly these columns: a key among them fixes one row; otherwise the probe visits
+      -- the atom's rows (residual equalities merging other columns into theirs filter after the visit)
+      if any (\k => all (\c => elem c bound) (neToList k)) atom.keys
+        then atMost 1
+        else boundFrom GivenOnly sizes f [a] (classSetFromList [])
