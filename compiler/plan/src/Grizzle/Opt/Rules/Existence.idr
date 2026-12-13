@@ -49,6 +49,11 @@ armPredicate : Rel renv (l :: cenv) r -> ArmView cenv l
 armPredicate (Join _ AtomsNil sel _ _ _) = Reduces (conjoin sel)
 armPredicate _                           = Stands
 
+||| The disjunction of the arms' predicates, the literal true where one arm's is (that arm holds a row for every left
+||| row), so a collapse never adds a conjunct its arms did not outweigh (the Existence measure).
+anyOf : NonEmpty (Expr ctx TyBool) -> Expr ctx TyBool
+anyOf ps = if any (\p => exprConst p == Found True) (neToList ps) then ELit TyBool (LitBool True) else disjoin ps
+
 ||| The predicates of every arm, when every arm reduces.
 allReduce : List (Rel renv (l :: cenv) r) -> Lookup (List (Expr (l :: cenv) TyBool))
 allReduce [] = Found []
@@ -99,12 +104,12 @@ export
 semijoinOverArms : (q : Rel renv cenv h) -> Attempt SemijoinOverArms q
 semijoinOverArms (DJoin DSemi left (FacetUnion a b rest _) SemiOut _) = case allReduce (a :: b :: rest) of
   Found (p :: ps) => case checkBool (S (length ps) >= 2) of
-    IsTrue two => proposeRestrict (ArmsReduce (S (length ps)) two) left (disjoin (MkNonEmpty p ps))
+    IsTrue two => proposeRestrict (ArmsReduce (S (length ps)) two) left (anyOf (MkNonEmpty p ps))
     IsFalse _  => Inconsistent "a union of fewer than two arms"
   _ => NotApplicable
 semijoinOverArms (DJoin DAnti left (FacetUnion a b rest _) AntiOut _) = case allReduce (a :: b :: rest) of
   Found (p :: ps) => case checkBool (S (length ps) >= 2) of
-    IsTrue two => proposeRestrict (ArmsReduce (S (length ps)) two) left (exprNot (disjoin (MkNonEmpty p ps)))
+    IsTrue two => proposeRestrict (ArmsReduce (S (length ps)) two) left (exprNot (anyOf (MkNonEmpty p ps)))
     IsFalse _  => Inconsistent "a union of fewer than two arms"
   _ => NotApplicable
 semijoinOverArms _ = NotApplicable

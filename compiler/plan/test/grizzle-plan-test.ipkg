@@ -1,0 +1,8 @@
+package grizzle-plan-test
+
+-- The optimizer's rule checks: `idris2 --build grizzle-plan-test.ipkg && build/exec/grizzle-plan-test`.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-plan
+sourcedir = "src"
+main = OptTest
+executable = grizzle-plan-test
+modules = OptTest

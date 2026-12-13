@@ -229,11 +229,13 @@ allRulesComplete DecorrelateDomain      = Refl
 ||| - `AxBuiltinNullity`: a built-in operator over non-NULL operands is non-NULL, so a predicate an existence test
 |||   becomes is two-valued wherever it is printed, under NOT and OR alike (Neon r22, precondition 4);
 ||| - `AxBtreeLeadingPrefix`: a key the rule reads is enforced by a unique btree index, so no two rows share it
-|||   (`SelfJoinCollapse`, `KeyedAggregation`).
+|||   (`SelfJoinCollapse`, `KeyedAggregation`, and `DecorrelateDomain` where a set-headed right side is read as one row
+|||   per binding because its head determines a key of every atom).
 public export
 ruleAxioms : RuleId -> List PgAxiomId
 ruleAxioms SelfJoinCollapse = [AxBtreeLeadingPrefix]
 ruleAxioms KeyedAggregation = [AxBtreeLeadingPrefix]
+ruleAxioms DecorrelateDomain = [AxBtreeLeadingPrefix]
 ruleAxioms SemijoinOneRow   = [AxBuiltinNullity]
 ruleAxioms SemijoinOverArms = [AxBuiltinNullity]
 ruleAxioms _                = []
@@ -255,6 +257,14 @@ data ArmsLeft : Type where
   ||| One arm, read as a set (the union was a set union).
   LoneArmAsSet : ArmsLeft
   ArmsRemain   : ArmsLeft
+
+||| Why a dependent join's right region has one row per binding: its head is a bag, or a set whose terms determine a
+||| key of every atom (the closure's proof; it rests on `AxBtreeLeadingPrefix`).
+public export
+data OneRowPerBinding : Type where
+  BagRight      : OneRowPerBinding
+  DistinctRight : (0 facts : RegionFacts) -> (0 terms : List Term) -> (0 key : UniqueOutput facts terms)
+               -> OneRowPerBinding
 
 ||| Which side of a dependent join is empty, and its kind.
 public export
@@ -323,8 +333,9 @@ data RulePrecond : RuleId -> Type where
   ||| out of the left row's context (a stale mask cannot pass: strengthening re-reads every term).
   Independent       : (mask : ThinMask) -> (0 clear : maskHas mask 0 = False) -> RulePrecond DecorrelateIndependent
   ||| `DecorrelateDomain`: the left side has no proved cap, so a correlated evaluation would be a loop over an
-  ||| unbounded side (ill-typed by architecture section 2.1); the domain rule evaluates the right side once.
-  Unbounded         : RulePrecond DecorrelateDomain
+  ||| unbounded side (ill-typed by architecture section 2.1); the domain rule evaluates the right side once, given its
+  ||| right region has one row per binding.
+  Unbounded         : OneRowPerBinding -> RulePrecond DecorrelateDomain
 
 --------------------------------------------------------------------------------------------------------------------
 -- Certificates
@@ -392,9 +403,9 @@ applyRule r _ (Inconsistent why)             = Broken r why
 ||| and the result of the certificate, never others); or a rule met an inconsistency.
 public export
 data RewriteView : (q : Rel renv cenv h) -> Type where
-  NoChange : RewriteView q
-  Rewrote  : (q' : Rel renv cenv h) -> FiredInstance -> RewriteView q
-  Failed   : RuleId -> (why : String) -> RewriteView q
+  NoChange : {0 q : Rel renv cenv h} -> RewriteView q
+  Rewrote  : {0 q : Rel renv cenv h} -> (q' : Rel renv cenv h) -> FiredInstance -> RewriteView q
+  Failed   : {0 q : Rel renv cenv h} -> RuleId -> (why : String) -> RewriteView q
 
 export
 viewRewrite : (q : Rel renv cenv h) -> RewriteOut q -> RewriteView q
