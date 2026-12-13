@@ -23,20 +23,20 @@ data AddColumnKind : Type where
 
 ||| How a column's type changes.
 public export
-data ColumnTypeChange : Type where
+data Retyping : Type where
   ||| A binary-coercible change that needs no rewrite (`varchar(n)` to `varchar(m)`, m >= n, or to `text`; a
   ||| wider `numeric` precision at the same scale).
-  BinaryCoercible : ColumnTypeChange
+  BinaryCoercible : Retyping
   ||| Any other change: the heap is rewritten and every index on the column rebuilt.
-  Rewritten : ColumnTypeChange
+  Rewritten : Retyping
 
 ||| How a generated column's expression changes.
 public export
-data ExpressionChange : Type where
+data GeneratedExpression : Type where
   ||| A virtual column: nothing stored, but NOT NULL (every grizzle column) is verified over every row.
-  VirtualExpression : ExpressionChange
+  VirtualExpression : GeneratedExpression
   ||| A stored column: the heap is rewritten.
-  StoredExpression : ExpressionChange
+  StoredExpression : GeneratedExpression
 
 ||| Whether a constraint is added NOT VALID (checked for new rows only) or validated at once over every row.
 public export
@@ -53,10 +53,10 @@ data DdlOpKind
   | AddColumn AddColumnKind
   | DropColumn
   | RenameColumn
-  | AlterColumnType ColumnTypeChange
+  | AlterColumnType Retyping
   | SetDefault
   | DropDefault
-  | SetExpression ExpressionChange
+  | SetExpression GeneratedExpression
   | AddCheck Validation
   | AddForeignKey Validation
   | ValidateCheck

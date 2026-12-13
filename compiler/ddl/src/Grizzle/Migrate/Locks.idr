@@ -1,6 +1,6 @@
 ||| PostgreSQL 19.0's table lock modes as a migration reasons about them: the conflict table (storage/lmgr/lock.c
 ||| `LockConflicts[]`), which modes cover which (`covers`, `lockJoin`, the upfront lock a transaction takes on a table),
-||| which modes served traffic runs beside (`online`), and the vocabulary of one statement's effect on a table it locks
+||| which modes application traffic runs beside (`online`), and the vocabulary of one statement's effect on a table it locks
 ||| (subject, mode, cost) that the lock and rewrite table (Migrate.Axioms) is written in.
 module Grizzle.Migrate.Locks
 
@@ -88,13 +88,13 @@ public export
 lockJoin : TableLockMode -> TableLockMode -> TableLockMode
 lockJoin a b = firstCovering a b allLockModes
 
-||| The modes served traffic takes on a table: ACCESS SHARE (a read), ROW SHARE (`FOR KEY SHARE` and `FOR UPDATE`
+||| The modes application traffic takes on a table: ACCESS SHARE (a read), ROW SHARE (`FOR KEY SHARE` and `FOR UPDATE`
 ||| row locks, foreign key checks) and ROW EXCLUSIVE (INSERT, UPDATE, DELETE, a write function's statements).
 public export
 trafficModes : List TableLockMode
 trafficModes = [AccessShare, RowShare, RowExclusive]
 
-||| Whether a lock in mode `m` lets every read and write of served traffic run beside it: it conflicts with none of
+||| Whether a lock in mode `m` lets every read and write of application traffic run beside it: it conflicts with none of
 ||| `trafficModes`. Exactly ACCESS SHARE, ROW SHARE, ROW EXCLUSIVE and SHARE UPDATE EXCLUSIVE.
 public export
 online : TableLockMode -> Bool

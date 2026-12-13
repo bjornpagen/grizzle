@@ -1,6 +1,6 @@
 ||| The probes that hold every row of the lock and rewrite table (Migrate.Axioms) on stock PostgreSQL 19.0: per
 ||| statement kind, the SQL a harness runs against a fixed fixture, the locks it must observe in `pg_locks`, and the
-||| cost witness (`relfilenode`, and a counterexample row the statement refuses exactly when it reads the rows).
+||| cost observation (`relfilenode`, and a counterexample row the statement refuses exactly when it reads the rows).
 module Grizzle.Migrate.Probes
 
 import Grizzle.Base.Prelude
@@ -37,31 +37,31 @@ probeFixture =
 
 ||| How a probe shows what a statement costs on the rows of `probe_t`.
 public export
-data CostWitness : Type where
+data CostObservation : Type where
   ||| `relfilenode` of every table of the fixture before the statement and after its COMMIT: changed exactly for the
   ||| tables a row of the table says `RewriteHeap` of.
-  RelfilenodeOnly : CostWitness
+  RelfilenodeOnly : CostObservation
   ||| As `RelfilenodeOnly`, and a second run on a fresh database: the fixture, then `counterexample` (rows the
   ||| statement's rule refuses, written before any setup adds that rule NOT VALID, which would refuse them), then the
   ||| probe's setup, then the statement, which fails with
-  ||| SQLSTATE `sqlstate` exactly when it reads the rows and succeeds (`00000`) when it does not. The lock witness runs
+  ||| SQLSTATE `sqlstate` exactly when it reads the rows and succeeds (`00000`) when it does not. The lock observation runs
   ||| without the counterexample, so its statement succeeds and its transaction can still read `pg_locks`.
-  CounterexampleRow : (counterexample : List String) -> (sqlstate : String) -> CostWitness
+  CounterexampleRow : (counterexample : List String) -> (sqlstate : String) -> CostObservation
 
 ||| How a probe reads the locks of a statement. A table name is resolved to its OID before the statement runs where the
 ||| table exists then (so a statement that renames, moves or drops its table is read by the table it started on), and
 ||| after it otherwise (a table or view the statement creates). `relfilenode` is compared for the tables that exist
 ||| both before and after.
 public export
-data LockWitness : Type where
+data LockObservation : Type where
   ||| `BEGIN; <statement>;` then, in the same transaction, the `pg_locks` rows of its own pid on relations: each named
   ||| table holds its expected mode, every other mode held on it is covered by that mode, and no table of the fixture
   ||| not named is locked beyond ACCESS SHARE.
-  SameTransaction : (expect : List (String, TableLockMode)) -> LockWitness
+  SameTransaction : (expect : List (String, TableLockMode)) -> LockObservation
   ||| For a statement that runs outside a transaction: a holder session opens a transaction holding `holder` on
   ||| `probe_t`; the statement runs in a second session and, past its own lock, waits for the holder; a third session
   ||| reads the second's granted `pg_locks` rows, which must be exactly `expect`.
-  WhileWaiting : (holder : TableLockMode) -> (expect : List (String, TableLockMode)) -> LockWitness
+  WhileWaiting : (holder : TableLockMode) -> (expect : List (String, TableLockMode)) -> LockObservation
 
 ||| The probe of one row of the table.
 public export
@@ -69,17 +69,17 @@ record DdlProbe where
   constructor MkDdlProbe
   probeSetup     : List String
   probeStatement : String
-  probeLocks     : LockWitness
-  probeCost      : CostWitness
+  probeLocks     : LockObservation
+  probeCost      : CostObservation
 
-sameTx : String -> TableLockMode -> List String -> String -> CostWitness -> DdlProbe
+sameTx : String -> TableLockMode -> List String -> String -> CostObservation -> DdlProbe
 sameTx tbl m setup stmt c = MkDdlProbe setup stmt (SameTransaction [(tbl, m)]) c
 
 onT : TableLockMode -> String -> DdlProbe
 onT m stmt = sameTx "probe_t" m [] stmt RelfilenodeOnly
 
 ||| The probe of each statement kind. A probe passes when the observed locks equal the row's effects and its cost
-||| witness agrees with the row's cost; a probe that cannot be run (a refused statement) fails.
+||| observation agrees with the row's cost; a probe that cannot be run (a refused statement) fails.
 public export
 ddlProbe : DdlOpKind -> DdlProbe
 ddlProbe CreateTable =

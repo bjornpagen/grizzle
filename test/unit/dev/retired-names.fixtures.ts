@@ -247,6 +247,9 @@ const mesonStage = "meson's install staging directory (--destdir), never a stagi
 const levelWord = "English's block-level, a statement's nesting, never a schema layer"
 const rowSecurity =
 	"PostgreSQL's command ALTER TABLE ... ENABLE ROW LEVEL SECURITY, never a schema layer"
+const pgLockLevel =
+	"PostgreSQL's function AlterTableGetLockLevel (commands/tablecmds.c), cited by name, never a schema layer"
+const generateSeries = "PostgreSQL's set-returning function generate_series, never a dense sequence"
 const effectDiagnostic =
 	"the Effect language service's diagnostic names (promiseRaceInEffect, raceFirstWithSleepToTimeout)"
 const lintRule = "a lint rule's name (unicorn/consistent-function-scoping), never a policy"
@@ -287,6 +290,21 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: ".fallowrc.json", phrase: "tree", why: gitTree },
 	{ file: "compiler/README.md", phrase: "tree", why: gitTree },
 	{ file: "compiler/core/src/Grizzle/PgAxiom.idr", phrase: "row level security", why: rowSecurity },
+	{
+		file: "compiler/ddl/src/Grizzle/Migrate/Axioms.idr",
+		phrase: "AlterTableGetLockLevel",
+		why: pgLockLevel
+	},
+	{
+		file: "compiler/ddl/src/Grizzle/Migrate/Probes.idr",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/ddl/src/Grizzle/Migrate/Probes.idr",
+		phrase: "generate_series",
+		why: generateSeries
+	},
 	{
 		file: "compiler/ir/src/Grizzle/Sql/Print.idr",
 		phrase: "isolation level",

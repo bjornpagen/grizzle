@@ -9,7 +9,7 @@
 |||
 ||| `LockScanSafe` is the gate the scheduler demands of every statement it emits: on a table that existed before the
 ||| transaction, a statement that reads, rebuilds or rewrites rows does it under a lock that conflicts with none of
-||| the modes served traffic takes (ACCESS SHARE for reads, ROW SHARE for row locks and foreign key checks, ROW
+||| the modes application traffic takes (ACCESS SHARE for reads, ROW SHARE for row locks and foreign key checks, ROW
 ||| EXCLUSIVE for writes). A statement that only changes the catalog may take any lock: the scheduler fences it with
 ||| NOWAIT and its lock wait. So a rewriting or scanning statement under a strong lock on a populated table is not
 ||| representable in a migration.
@@ -219,7 +219,7 @@ axiomOf CreateFunction =
     "commands/functioncmds.c CreateFunction: pg_proc rows; with check_function_bodies a LANGUAGE sql body is analysed (catalog/pg_proc.c fmgr_sql_validator), taking ACCESS SHARE on the tables it reads and ROW EXCLUSIVE on those it writes (parse_clause.c setTargetTable); a PL/pgSQL body takes none"
 axiomOf ReplaceFunction =
   inTx [eff Source RowExclusive CatalogOnly]
-    "commands/functioncmds.c CreateFunction with OR REPLACE: the pg_proc row updated in place (OID, grants and dependents kept); a LANGUAGE sql body analysed as for CreateFunction"
+    "commands/functioncmds.c CreateFunction with OR REPLACE: the pg_proc row updated under its OID (, grants and dependents kept); a LANGUAGE sql body analysed as for CreateFunction"
 axiomOf DropFunction =
   inTx []
     "catalog/dependency.c performDeletion of a function"
@@ -292,7 +292,7 @@ stateOf st TablesUsingDomain = st.tablesUsingDomain
 stateOf st Source            = st.source
 
 ||| Whether one lock of a statement is safe on a table in state `s`: the table is new in the transaction, or the
-||| statement only changes the catalog there, or its lock lets served traffic run beside it.
+||| statement only changes the catalog there, or its lock lets application traffic run beside it.
 public export
 effectSafe : TableState -> Effect -> Bool
 effectSafe NewInTransaction _ = True
@@ -323,8 +323,8 @@ statementSafe st held op =
   allEffects (\e => effectSafe (stateOf st e.subject) e) (axiomOf op).effects
     && allHeld held (axiomOf op).preconditions
 
-||| The evidence that a statement of kind `op` on tables in states `st` reads, rebuilds or rewrites rows of an
-||| existing table only under a lock served traffic runs beside. Its constructor is private: `decideLockScanSafe` is
+||| The proof term that a statement of kind `op` on tables in states `st` reads, rebuilds or rewrites rows of an
+||| existing table only under a lock application traffic runs beside. Its constructor is private: `decideLockScanSafe` is
 ||| the one way to make it, and its soundness rests on the DDL axiom AxDdlLockTable, which it takes at quantity 0.
 export
 data LockScanSafe : SubjectStates -> List Precondition -> DdlOpKind -> Type where
@@ -339,7 +339,7 @@ unsafeEffects st (e :: es) =
      then unsafeEffects st es
      else e :: unsafeEffects st es
 
-||| The gate's answer: the evidence, or what breaks it: the row's unsafe locks and its preconditions not held (not
+||| The gate's answer: the proof term, or what breaks it: the row's unsafe locks and its preconditions not held (not
 ||| both empty when the answer is `Unsafe`).
 public export
 data LockScanDecision : SubjectStates -> List Precondition -> DdlOpKind -> Type where
