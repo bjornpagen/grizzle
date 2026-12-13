@@ -70,7 +70,7 @@ const build = (name: string) => {
  *
  * @limitKind ruling
  */
-export const budgetMs = { warm: 50, cold: 250 } as const
+const budgetMs = { warm: 50, cold: 250 } as const
 
 /** The responses one submit writes: metis's submit saves fourteen items in one call. */
 const responsesPerSubmit = 14

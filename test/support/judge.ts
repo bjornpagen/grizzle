@@ -801,7 +801,7 @@ const tablesReadBy = (
  * S's deleter over them (`deleter`, physical/ddl/tid-delete.ts, each row deleted where its cursor stands), or an
  * INSERT (`insert`, the statement itself or the one CTE of a measured write's WITH, rules.ts measuredWrite).
  */
-export type UpkeepWrite =
+type UpkeepWrite =
 	| { readonly kind: "delete"; readonly rows: OperandSelect }
 	| { readonly kind: "insert"; readonly insert: Insert }
 

@@ -125,7 +125,7 @@ export const arrayHeaderBytes = (count: number): number =>
 	(count === 0 ? emptyFields : dimensionedFields) * int32Bytes
 
 /** The bytes one element of `length` bytes adds to an array in the array binary format: its length, then itself. */
-export const arrayElementBytes = (length: number): number => int32Bytes + length
+const arrayElementBytes = (length: number): number => int32Bytes + length
 
 /**
  * The bytes in front of a one-dimensional array's data in memory, an array of no NULL: ARR_OVERHEAD_NONULLS(1),
