@@ -489,14 +489,15 @@ mutual
   boundsIn _ _ [] = []
   boundsIn calls env (r :: rs) = boundIn calls env r :: boundsIn calls env rs
 
-||| A worst-case bound on a closed term's rows, or none: a match region's AGM bound (each let binding's atom sized by
+||| A worst-case bound on a term's rows under its enclosing let bindings (`lets`, innermost first, each its bound
+||| relation's bound; a let binding past them leaves the term unbounded), or none: a match region's AGM bound (each let binding's atom sized by
 ||| its bound relation's bound, each call's by `calls`, its declared row bound); a grouping's its input's plus one (a
 ||| grouping by no term is one row even over no input); an order's its input's, capped by a literal limit; a union's
 ||| the sum of its arms'; a let's its body's; a semijoin's, an antijoin's and a one-row dependent join's their left
 ||| side's; an inner dependent join's the product. A recursive rule has none: it can compute values no table holds.
 export
-relBound : (calls : String -> String -> CardBound) -> Rel [] cenv h -> TermBound
-relBound calls r = boundIn calls [] r
+relBound : (calls : String -> String -> CardBound) -> (lets : List CardBound) -> Rel renv cenv h -> TermBound
+relBound = boundIn
 
 ||| Whether a term has a constant cap (a bound independent of every table and array): a dependent join stays correlated
 ||| only under one (Opt.Decorrelate).
@@ -506,8 +507,8 @@ data CapDecision : Type where
   NoCap : CapDecision
 
 export
-outerCap : (calls : String -> String -> CardBound) -> Rel [] cenv h -> CapDecision
-outerCap calls r = case relBound calls r of
+outerCap : (calls : String -> String -> CardBound) -> (lets : List CardBound) -> Rel renv cenv h -> CapDecision
+outerCap calls lets r = case relBound calls lets r of
   Bounded b => case constantCap b of
                  Found n => ProvedCap n
                  Missing => NoCap
