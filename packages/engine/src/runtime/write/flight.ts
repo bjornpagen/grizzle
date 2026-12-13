@@ -285,9 +285,10 @@ export interface FlightWrite {
  * How one call of a write holds the server's lock table (PostgreSQL 19 lock.c, max_locks_per_transaction entries for
  * every backend): `reserve`, the entries its transaction holds beside its borrows (ServedWrite `reserve`), and `bulk`,
  * every kind it borrows (ServedWrite `bulk`), in name order. Every kind is borrowed one way: its borrow statement takes
- * each kind's own lock shared before its n keys while `(n + 1) × bulk.length <= M - reserve`, M the server's
- * max_locks_per_transaction, else that kind's lock exclusive alone (write/borrow/function.ts): a loader keeps each
- * call's keys of each kind within that bound (adapter/migrate/locks.ts bulkKeys) so no call of it escalates.
+ * each kind's own lock shared before its keys, but where the kinds' keys and own locks pass M - reserve, M the server's
+ * max_locks_per_transaction, it escalates the kinds of the most keys, largest first, each its own lock exclusive alone,
+ * until the rest fit (write/borrow/function.ts): a loader keeps each call's keys within that room
+ * (adapter/migrate/locks.ts bulkKeys) so no call of it escalates.
  */
 export interface CallLocks {
 	readonly reserve: number

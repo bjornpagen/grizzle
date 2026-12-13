@@ -147,26 +147,27 @@ export const maxConnectionsFor = (locks: number, t: LockTableSettings): number =
 	)
 
 /**
- * The most keys one call of a change member (its handle's `locks`, CallLocks) takes of each unit it borrows and still
- * takes them, the unit's own lock shared before them, on a server of max_locks_per_transaction
- * `maxLocksPerTransaction`: the greatest n with `(n + 1) × bulk.length <= maxLocksPerTransaction - reserve`, the
- * borrow function's own bound (write/borrow/function.ts), for each unit by name. Every unit is borrowed one way, so
- * each unit a call borrows takes its share of the budget. A call of more keys of a unit takes that unit's lock
- * exclusive alone, which every other writer of the unit waits for; a loader that keeps each call within these takes
- * none. A bound below 0 is a server whose max_locks_per_transaction holds no key of them beside the call's reserve,
- * where every call escalates.
+ * The most keys one call of a change member (its handle's `locks`, CallLocks) takes of each kind it borrows and still
+ * takes them, the kind's own lock shared before them, on a server of max_locks_per_transaction `maxLocksPerTransaction`,
+ * where the call takes `otherKeys` keys of its other kinds: the greatest n with
+ * `n + 1 + otherKeys + (bulk.length - 1) <= maxLocksPerTransaction - reserve`, the borrow function's own bound
+ * (write/borrow/function.ts): every kind's keys and own lock fit the room, so its water-fill escalates none. A call of
+ * more keys of the kind than this, its largest, takes that kind's lock exclusive alone, which every other writer of
+ * the kind waits for; a loader that keeps each call within these takes none. A bound below 0 is a server whose
+ * max_locks_per_transaction holds no key of it beside the call's reserve and other kinds, where every call escalates.
  */
 export const bulkKeys = (
 	locks: CallLocks,
-	maxLocksPerTransaction: number
+	maxLocksPerTransaction: number,
+	otherKeys: number
 ): ReadonlyMap<string, number> =>
 	new Map(
 		Arr.map(
 			locks.bulk,
-			(unit) =>
+			(kind) =>
 				[
-					unit,
-					Math.floor((maxLocksPerTransaction - locks.reserve) / locks.bulk.length) - 1
+					kind,
+					maxLocksPerTransaction - locks.reserve - otherKeys - (locks.bulk.length - 1) - 1
 				] as const
 		)
 	)
