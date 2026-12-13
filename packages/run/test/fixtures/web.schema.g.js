@@ -310,12 +310,12 @@ export const itemsLive = Object.freeze({
 	snapshot: Object.freeze({
 		statement: Object.freeze({
 			name: "s_utwbwrlso2znbygixgox4y62ezzy2wcqf7sfgpb4fhbun5ttqlqa",
-			text: 'SELECT ARRAY(SELECT ROW(g_0."id", g_0."title") FROM "qti"."Item" AS g_0 ORDER BY g_0."id")::text AS c_0, pg_current_snapshot()::text AS c_1',
+			text: 'SELECT g_0."id", g_0."title" FROM "qti"."Item" AS g_0 ORDER BY g_0."id"',
 			advice: "",
 			params: [],
 			columns: [
-				{ name: "c_0", type: "text" },
-				{ name: "c_1", type: "text" }
+				{ name: "id", type: '"qti"."ItemId"' },
+				{ name: "title", type: "text" }
 			]
 		}),
 		encode: () => encoded([])

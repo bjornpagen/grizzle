@@ -1,17 +1,51 @@
 /**
  * The installation's live leader: one long-lived direct connection in replication mode that streams the
- * installation's logical replication slot (pgoutput, protocol 1) over pg's COPY BOTH (pg-copy-streams), decodes each
- * transaction (live/pgoutput.ts) and publishes, at its Commit, the transaction's xid and the rows it changed; only
- * then does it confirm the transaction's end position to the server, so the slot never forgets a change no subscriber
- * was told of. Keepalives that ask a reply are answered with the last confirmed position.
+ * installation's logical replication slot (pgoutput, protocol 1) over pg's COPY BOTH (pg-copy-streams) and decodes
+ * each transaction (live/pgoutput.ts), and one ordinary connection, its gate, on which it reads `pg_current_snapshot()`.
+ *
+ * The handoff a watch relies on (run.ts watch) is one invariant, `published => shown`: the leader hands a decoded
+ * transaction to the watches (Hub) only once a snapshot read after its Commit was decoded shows it (Gate), so every
+ * snapshot taken after the hand-over shows it too. A transaction arrives once its COMMIT record is flushed, before it
+ * leaves the proc array (xact.c RecordTransactionCommit, then ProcArrayEndTransaction; under synchronous replication
+ * the wait for the standby lies between the two), so a transaction may be streamed long before any snapshot shows it;
+ * a watch that subscribed after such a hand-over and read its snapshot before the transaction became visible would
+ * never hear of it. With the gate, a watch subscribes, then reads: a transaction its snapshot does not show was not
+ * handed over before it subscribed, so it is handed to it after; the watch discards nothing, so no visibility
+ * decision is made twice and none by a watch.
+ *
+ * A fresh slot streams only what commits after its consistent point; the snapshot CREATE_REPLICATION_SLOT exports
+ * shows everything before it, transactions still leaving the proc array among them. The leader holds every watch
+ * (Hub.ready) until an ordinary snapshot covers that exported one (covers), so a watch's snapshot shows everything the
+ * slot will never stream. A slot that already stands was confirmed only up to what this or an earlier leader handed
+ * over, so nothing before its position is unshown.
+ *
+ * Only once the hand-over is done is the transaction's end position confirmed to the server; a keepalive's position is
+ * confirmed when nothing decoded waits at the gate and no transaction is open, so the slot never forgets a change no
+ * watch was told of. A transaction the gate holds is checked again at the stream's next message, a change or a
+ * keepalive, which the server sends at least every half wal_sender_timeout; a server that sends none (a timeout of 0)
+ * is refused at start, since a held transaction would then wait for the next change.
  *
  * A walsender takes simple queries alone, so the slot and the publication are named in the command's text: both are
  * the compiler's identifiers (Login.live), checked to be plain lower-case identifiers before they are printed.
  */
-import { Context, Data, Deferred, Effect, Layer, PubSub, Result, type Scope } from "effect"
+import { regex } from "arkregex"
+import { Cause, Context, Data, Deferred, Effect, Layer, Queue, Result, type Scope } from "effect"
 import * as Pg from "pg"
 import { both as copyBoth } from "pg-copy-streams"
-import { decodeMessage, standbyStatus, streamMessageOf, type Tuple } from "#run/live/pgoutput.ts"
+import {
+	covers,
+	type Decoded,
+	Hub,
+	type Interest,
+	type Invalidation,
+	placement,
+	sift,
+	type Snapshot,
+	snapshotOf,
+	type Transcript,
+	transcribe
+} from "#run/live/handoff.ts"
+import { decodeMessage, type Message, standbyStatus, streamMessageOf } from "#run/live/pgoutput.ts"
 import type { Login } from "#run/program.ts"
 
 /**
@@ -33,23 +67,26 @@ declare module "pg-copy-streams" {
 	function both(text: string, options: CopyBothOptions): CopyBothQueryStream
 }
 
-/** One row a transaction changed: its relation (`schema.table`) and a tuple of it (the new row, or the old one's key). */
-export interface Changed {
-	readonly relation: string
-	readonly tuple: Tuple
-}
-
-/** A committed transaction as the leader publishes it: its 32-bit xid and the rows it changed, old and new images. */
-export interface Committed {
-	readonly xid: number
-	readonly changes: ReadonlyArray<Changed>
-}
-
-/** The leader's stream failed: the connection, the slot, or a message it could not read. */
+/** The leader ended: its connection, its slot, its gate, or a message it could not read. Every watch ends with it. */
 export class LeaderFailed extends Data.TaggedError("LeaderFailed")<{ readonly reason: string }> {}
 
-/** The live leader's commits, which every watch of the process subscribes to. */
-export class LiveDb extends Context.Service<LiveDb, PubSub.PubSub<Committed>>()(
+/** What a watch takes from the live leader: a subscription, once the leader can account for every commit after it. */
+export interface Live {
+	/**
+	 * Subscribes `interest` for the scope's life: every transaction handed over after this returns reaches the
+	 * subscription's `next` as an invalidation of the keys it changed. Fails once the leader has ended.
+	 */
+	readonly subscribe: (
+		interest: Interest
+	) => Effect.Effect<
+		{ readonly next: Effect.Effect<Invalidation, LeaderFailed> },
+		LeaderFailed,
+		Scope.Scope
+	>
+}
+
+/** The process's live leader, which every watch of the process subscribes to. */
+export class LiveDb extends Context.Service<LiveDb, Live>()(
 	"@bjornpagen/grizzle-run/live/leader/LiveDb"
 ) {}
 
@@ -59,133 +96,347 @@ export class LiveDb extends Context.Service<LiveDb, PubSub.PubSub<Committed>>()(
  */
 const sentAt = 0n
 
-/** A plain lower-case identifier: the only form a slot or publication name is printed in. */
-const identifier = (name: string): Effect.Effect<string, LeaderFailed> => {
-	let plain = name.length > 0
-	for (let i = 0; i < name.length; i++) {
-		const ch = name[i] ?? ""
-		plain = plain && ((ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9") || ch === "_")
-	}
-	return plain
+const plainIdentifier = regex("^[a-z0-9_]+$")
+
+/** An exported snapshot's name as snapmgr.c ExportSnapshot writes it: hex words joined by dashes. */
+const exportedName = regex("^[0-9A-F]+(?:-[0-9A-F]+)+$")
+
+/**
+ * A plain lower-case identifier: the only form a slot or publication name is printed in, short enough (NAMEDATALEN - 1,
+ * 63 bytes) that the arming slot's name, the slot's and `_arming`, is one too.
+ */
+const identifier = (name: string): Effect.Effect<string, LeaderFailed> =>
+	plainIdentifier.test(name) && name.length + armingSuffix.length <= 63
 		? Effect.succeed(name)
 		: Effect.fail(new LeaderFailed({ reason: `not a plain identifier: ${name}` }))
+
+/** The suffix of the temporary slot a fresh slot is armed through (arm). */
+const armingSuffix = "_arming"
+
+/** A snapshot name CREATE_REPLICATION_SLOT exports (snapmgr.c ExportSnapshot: hex words and dashes), to print. */
+const snapshotName = (name: unknown): Effect.Effect<string, LeaderFailed> =>
+	typeof name === "string" && exportedName.test(name)
+		? Effect.succeed(name)
+		: Effect.fail(new LeaderFailed({ reason: `not an exported snapshot's name: ${String(name)}` }))
+
+const connected = (
+	config: Pg.ClientConfig,
+	what: string
+): Effect.Effect<Pg.Client, LeaderFailed, Scope.Scope> =>
+	Effect.acquireRelease(
+		Effect.tryPromise({
+			try: () => {
+				const c = new Pg.Client(config)
+				return c.connect().then(() => c)
+			},
+			catch: (cause) => new LeaderFailed({ reason: `${what} connect: ${String(cause)}` })
+		}),
+		(c) => Effect.promise(() => c.end())
+	)
+
+const queried = (
+	client: Pg.Client,
+	text: string,
+	what: string
+): Effect.Effect<ReadonlyArray<ReadonlyArray<unknown>>, LeaderFailed> =>
+	Effect.tryPromise({
+		try: () => client.query<Array<unknown>>({ text, rowMode: "array" }).then((r) => r.rows),
+		catch: (cause) => new LeaderFailed({ reason: `${what}: ${String(cause)}` })
+	})
+
+/** The snapshot of the one row and column `rows` answers, or the leader fails. */
+const snapshotIn = (
+	rows: ReadonlyArray<ReadonlyArray<unknown>>,
+	what: string
+): Effect.Effect<Snapshot, LeaderFailed> => {
+	const cell = rows.length === 1 ? rows[0]?.[0] : undefined
+	const read = typeof cell === "string" ? snapshotOf(cell) : Result.fail(`${rows.length} rows`)
+	return Result.isSuccess(read)
+		? Effect.succeed(read.success)
+		: Effect.fail(new LeaderFailed({ reason: `${what}: ${read.failure}` }))
 }
 
-/** What the leader decoded so far of the transaction in progress. */
-interface Open {
-	xid: number
-	changes: Array<Changed>
+/** The gate's read: an ordinary READ COMMITTED statement's snapshot, taken after every message read before it. */
+const gateRead = "SELECT pg_catalog.pg_current_snapshot()::text"
+
+/** A gate read now, or the leader fails. */
+const shownNow = (gate: Pg.Client): Promise<Result.Result<Snapshot, string>> =>
+	gate.query<[string]>({ text: gateRead, rowMode: "array" }).then(
+		(answer) =>
+			answer.rows.length === 1 ? snapshotOf(answer.rows[0]?.[0] ?? "") : Result.fail("no row"),
+		(cause: unknown) => Result.fail(String(cause))
+	)
+
+/** A replication connection whose server sends keepalives (see the header). */
+const replicationConnection = (
+	connection: Pg.ClientConfig
+): Effect.Effect<Pg.Client, LeaderFailed, Scope.Scope> =>
+	Effect.gen(function* () {
+		const replicating: Pg.ClientConfig & { readonly replication: "database" } = {
+			...connection,
+			replication: "database"
+		}
+		const client = yield* connected(replicating, "replication")
+		const timeout = yield* queried(client, "SHOW wal_sender_timeout", "wal_sender_timeout")
+		if (timeout[0]?.[0] === "0") {
+			return yield* new LeaderFailed({
+				reason:
+					"wal_sender_timeout is 0: the server sends no keepalive, so a held transaction waits for the next change"
+			})
+		}
+		return client
+	})
+
+/** What a stream's follower may do: end the stream with a value or a failure, or send a Standby Status Update now. */
+interface Control<A> {
+	readonly finish: (a: A) => void
+	readonly fail: (reason: string) => void
+	readonly confirm: () => void
+}
+
+/** What a stream's follower is told of: each transaction decoded at its Commit, and each message at all. */
+interface Following<A> {
+	/** A transaction decoded whole. */
+	readonly committed: (decoded: Decoded) => void
+	/** After every message, and once at the start. */
+	readonly heard: (control: Control<A>) => void
 }
 
 /**
- * Streams the slot until the scope closes or the stream fails: publishes each transaction at its Commit, then confirms
- * its end position.
+ * Streams `slot` until its follower finishes or fails it, the scope closes, or the stream fails. `confirmed` is the
+ * position a Standby Status Update states, asked when one is sent: at a keepalive that asks a reply (its position, and
+ * whether no transaction is open), and when the follower confirms.
  */
-const lead = (
-	login: Login<string, unknown>,
-	connection: Pg.ClientConfig,
-	commits: PubSub.PubSub<Committed>,
-	slotHeld: Deferred.Deferred<void, LeaderFailed>
-): Effect.Effect<never, LeaderFailed, Scope.Scope> =>
-	Effect.gen(function* () {
-		const slot = yield* identifier(login.live.slot)
-		const publication = yield* identifier(login.live.publication)
-		const client = yield* Effect.acquireRelease(
-			Effect.tryPromise({
-				try: () => {
-					const replicating: Pg.ClientConfig & { readonly replication: "database" } = {
-						...connection,
-						replication: "database"
-					}
-					const c = new Pg.Client(replicating)
-					return c.connect().then(() => c)
-				},
-				catch: (cause) => new LeaderFailed({ reason: `connect: ${String(cause)}` })
-			}),
-			(c) => Effect.promise(() => c.end())
-		)
-		const found = yield* Effect.tryPromise({
-			try: () =>
-				client.query(`SELECT 1 FROM pg_catalog.pg_replication_slots WHERE slot_name = '${slot}'`),
-			catch: (cause) => new LeaderFailed({ reason: `slot lookup: ${String(cause)}` })
-		})
-		if (found.rowCount === 0) {
-			yield* Effect.tryPromise({
-				try: () => client.query(`CREATE_REPLICATION_SLOT ${slot} LOGICAL pgoutput`),
-				catch: (cause) => new LeaderFailed({ reason: `slot: ${String(cause)}` })
-			})
-		}
-		yield* Deferred.succeed(slotHeld, undefined)
-		const stream = client.query(
+const stream = <A>(
+	client: Pg.Client,
+	slot: string,
+	publication: string,
+	confirmed: (keepalive: { readonly walEnd: bigint; readonly between: boolean } | "none") => bigint,
+	follow: Following<A>
+): Effect.Effect<A, LeaderFailed> =>
+	Effect.callback<A, LeaderFailed>((resume) => {
+		const copy = client.query(
 			copyBoth(
 				`START_REPLICATION SLOT ${slot} LOGICAL 0/0 (proto_version '1', publication_names '${publication}')`,
 				{ alignOnCopyDataFrame: true }
 			)
 		)
-		const relations = new Map<number, string>()
-		const state: { open: Open; flushed: bigint } = { open: { xid: 0, changes: [] }, flushed: 0n }
-		const confirm = (): void => {
-			stream.write(standbyStatus(state.flushed, sentAt))
+		const state: { transcript: Transcript; ended: boolean } = {
+			transcript: { tag: "Between", relations: new Map() },
+			ended: false
 		}
-		return yield* Effect.callback<never, LeaderFailed>((resume) => {
-			const fail = (reason: string): void => resume(Effect.fail(new LeaderFailed({ reason })))
-			stream.on("error", (cause: unknown) => fail(`stream: ${String(cause)}`))
-			stream.on("end", () => fail("the server ended the replication stream"))
-			stream.on("data", (chunk: Uint8Array) => {
-				const message = streamMessageOf(chunk)
-				if (Result.isFailure(message)) {
-					fail(message.failure.at)
+		const control: Control<A> = {
+			finish: (a) => {
+				if (state.ended) {
 					return
 				}
-				if (message.success.kind === "keepalive") {
-					if (message.success.replyRequested) {
-						confirm()
-					}
-					return
+				state.ended = true
+				copy.destroy()
+				resume(Effect.succeed(a))
+			},
+			fail: (reason) => {
+				if (!state.ended) {
+					state.ended = true
+					resume(Effect.fail(new LeaderFailed({ reason })))
 				}
-				const decoded = decodeMessage(message.success.data)
-				if (Result.isFailure(decoded)) {
-					fail(decoded.failure.at)
-					return
+			},
+			confirm: () => {
+				if (!state.ended) {
+					copy.write(standbyStatus(confirmed("none"), sentAt))
 				}
-				const m = decoded.success
-				switch (m.kind) {
-					case "begin":
-						state.open = { xid: m.xid, changes: [] }
-						return
-					case "relation":
-						relations.set(m.relation, m.name)
-						return
-					case "insert":
-						state.open.changes.push({ relation: relations.get(m.relation) ?? "", tuple: m.next })
-						return
-					case "update": {
-						const relation = relations.get(m.relation) ?? ""
-						if (m.previous.kind !== "keptKey") {
-							state.open.changes.push({ relation, tuple: m.previous.tuple })
-						}
-						state.open.changes.push({ relation, tuple: m.next })
-						return
-					}
-					case "delete":
-						state.open.changes.push({
-							relation: relations.get(m.relation) ?? "",
-							tuple: m.previous.tuple
-						})
-						return
-					case "truncate":
-						return
-					case "commit":
-						PubSub.publishUnsafe(commits, { xid: state.open.xid, changes: state.open.changes })
-						state.flushed = m.endLsn
-						confirm()
-						return
-					case "skipped":
-						return
+			}
+		}
+		copy.on("error", (cause: unknown) => control.fail(`stream: ${String(cause)}`))
+		copy.on("end", () => control.fail("the server ended the replication stream"))
+		copy.on("data", (chunk: Uint8Array) => {
+			const message = streamMessageOf(chunk)
+			if (Result.isFailure(message)) {
+				control.fail(message.failure.at)
+				return
+			}
+			if (message.success.kind === "keepalive") {
+				const at = confirmed({
+					walEnd: message.success.walEnd,
+					between: state.transcript.tag === "Between"
+				})
+				if (message.success.replyRequested && !state.ended) {
+					copy.write(standbyStatus(at, sentAt))
 				}
-			})
-			return Effect.sync(() => stream.destroy())
+				follow.heard(control)
+				return
+			}
+			const decoded = decodeMessage(message.success.data)
+			if (Result.isFailure(decoded)) {
+				control.fail(decoded.failure.at)
+				return
+			}
+			const next = transcribe(state.transcript, decoded.success satisfies Message)
+			if (Result.isFailure(next)) {
+				control.fail(next.failure)
+				return
+			}
+			state.transcript = next.success.transcript
+			if (next.success.ended.tag === "Committed") {
+				follow.committed(next.success.ended.decoded)
+			}
+			follow.heard(control)
 		})
+		follow.heard(control)
+		return Effect.sync(() => copy.destroy())
+	})
+
+/**
+ * The gate, one read at a time: each `review` while `due` takes a read now, or, while one is out, one more after it,
+ * so every message is followed by a read taken after it, and reads number the stream's bursts, not its messages. Each
+ * read is passed to `decide`; a read that fails fails the stream.
+ */
+const reviewer = <A>(
+	gate: Pg.Client,
+	due: () => boolean,
+	decide: (shownAt: Snapshot, control: Control<A>) => void
+): ((control: Control<A>) => void) => {
+	const state = { checking: false, again: false }
+	const review = (control: Control<A>): void => {
+		if (state.checking) {
+			state.again = true
+			return
+		}
+		if (!due()) {
+			return
+		}
+		state.checking = true
+		state.again = false
+		void shownNow(gate).then((read) => {
+			state.checking = false
+			if (Result.isFailure(read)) {
+				control.fail(`gate: ${read.failure}`)
+				return
+			}
+			decide(read.success, control)
+			if (state.again) {
+				review(control)
+			}
+		})
+	}
+	return review
+}
+
+/**
+ * Makes the installation's slot, armed: a slot that stands only once every transaction before its position is shown.
+ * A temporary slot is made first, with the snapshot it exports (everything its consistent point counts committed,
+ * transactions still leaving the proc array among them); its stream is followed, its transactions discarded, until a
+ * gate read covers that snapshot; only then is it copied to the persistent slot (pg_copy_logical_replication_slot
+ * copies its confirmed position, slotfuncs.c copy_replication_slot), and the temporary slot ends with its connection.
+ * The export is read before the replication connection runs another command, which would end it. A leader that ends
+ * before the copy leaves no slot, so the next one arms again; a slot that stands was armed. Two
+ * leaders arming at once both copy: the second copy fails ("already exists") and ends that leader and its watches; its
+ * next start finds the slot. An installation runs one leader: a slot streams to one walsender at a time.
+ */
+const arm = (
+	connection: Pg.ClientConfig,
+	gate: Pg.Client,
+	slot: string,
+	publication: string
+): Effect.Effect<void, LeaderFailed, Scope.Scope> =>
+	Effect.gen(function* () {
+		const client = yield* replicationConnection(connection)
+		const arming = `${slot}${armingSuffix}`
+		const made = yield* queried(
+			client,
+			`CREATE_REPLICATION_SLOT ${arming} TEMPORARY LOGICAL pgoutput (SNAPSHOT 'export')`,
+			"the arming slot"
+		)
+		const name = yield* snapshotName(made[0]?.[2])
+		yield* queried(gate, "BEGIN ISOLATION LEVEL REPEATABLE READ", "the arming slot's snapshot")
+		yield* queried(gate, `SET TRANSACTION SNAPSHOT '${name}'`, "the arming slot's snapshot")
+		const exportedRows = yield* queried(gate, gateRead, "the arming slot's snapshot")
+		const exported = yield* snapshotIn(exportedRows, "the arming slot's snapshot")
+		yield* queried(gate, "COMMIT", "the arming slot's snapshot")
+		const review = reviewer<void>(
+			gate,
+			() => true,
+			(shownAt, control) => {
+				if (covers(shownAt, exported)) {
+					control.finish(undefined)
+				}
+			}
+		)
+		yield* stream<void>(client, arming, publication, () => 0n, {
+			committed: () => {},
+			heard: review
+		})
+		yield* queried(
+			gate,
+			`SELECT pg_catalog.pg_copy_logical_replication_slot('${arming}', '${slot}', false)`,
+			"arming the slot"
+		)
+	})
+
+/**
+ * Holds the armed slot (arm), then streams it until the scope closes or the stream fails: each decoded transaction
+ * waits at the gate (held, in commit order) until a snapshot shows it, is handed to the hub, then the end position
+ * through which every transaction was handed over is confirmed (flushed). A keepalive's position is confirmed when no
+ * transaction is open and none held: every transaction before it arrived whole on the one ordered stream and was
+ * handed over.
+ */
+const lead = (
+	login: Login<string, unknown>,
+	connection: Pg.ClientConfig,
+	hub: Hub,
+	opened: () => void
+): Effect.Effect<never, LeaderFailed, Scope.Scope> =>
+	Effect.gen(function* () {
+		const slot = yield* identifier(login.live.slot)
+		const publication = yield* identifier(login.live.publication)
+		const gate = yield* connected(connection, "gate")
+		const found = yield* queried(
+			gate,
+			`SELECT 1 FROM pg_catalog.pg_replication_slots WHERE slot_name = '${slot}'`,
+			"slot lookup"
+		)
+		if (found.length === 0) {
+			yield* Effect.scoped(arm(connection, gate, slot, publication))
+		}
+		const client = yield* replicationConnection(connection)
+		const state: { held: Array<Decoded>; flushed: bigint } = { held: [], flushed: 0n }
+		const review = reviewer<never>(
+			gate,
+			() => state.held.length > 0,
+			(shownAt, control) => {
+				const sifted = sift(state.held, shownAt, placement)
+				for (const decoded of sifted.shown) {
+					hub.publish(decoded.changes)
+				}
+				state.held = [...sifted.kept]
+				if (sifted.through.tag === "Through") {
+					state.flushed = sifted.through.endLsn
+					control.confirm()
+				}
+			}
+		)
+		opened()
+		return yield* stream<never>(
+			client,
+			slot,
+			publication,
+			(keepalive) => {
+				if (
+					keepalive !== "none" &&
+					keepalive.between &&
+					state.held.length === 0 &&
+					keepalive.walEnd > state.flushed
+				) {
+					state.flushed = keepalive.walEnd
+				}
+				return state.flushed
+			},
+			{
+				committed: (decoded) => {
+					state.held.push(decoded)
+				},
+				heard: review
+			}
+		)
 	})
 
 /** What a process that runs live reads passes: the login and the direct connection its leader streams over. */
@@ -195,31 +446,60 @@ export interface LiveOptions {
 }
 
 /**
- * The live leader of a long-lived process: its commits' PubSub, fed by the leader for the layer's life. The layer is
- * built once the slot is held (found, or created: CREATE_REPLICATION_SLOT returns at its consistent point, after
- * waiting out every transaction then running on the server), so every commit after any watch's snapshot is streamed,
- * and a leader that cannot hold its slot fails the layer. A later failure is logged and shuts the PubSub down, which
- * ends every watch of the process (a restart is the deployment's), so no watch waits on a leader that has stopped.
+ * The live leader of a long-lived process. The layer is built once the leader can account for every commit a watch's
+ * snapshot does not show: its slot held and, for a fresh slot, everything before its consistent point shown. The
+ * leader's end, a failure or the layer's scope closing, ends every subscription with its reason (Hub.end), so no
+ * watch waits on a leader that has stopped; a restart is the deployment's. The gate proves a transaction visible on
+ * the leader's server alone, so a watch's reads (QueryDb) must reach that same server: never a replica.
  */
 export const LiveLeader = Object.freeze({
 	layer: (options: LiveOptions): Layer.Layer<LiveDb, LeaderFailed> =>
 		Layer.effect(
 			LiveDb,
 			Effect.gen(function* () {
-				const commits = yield* PubSub.unbounded<Committed>()
-				const slotHeld = yield* Deferred.make<void, LeaderFailed>()
-				yield* lead(options.login, options.connection, commits, slotHeld).pipe(
+				const hub = new Hub()
+				const opened = yield* Deferred.make<void, LeaderFailed>()
+				yield* lead(options.login, options.connection, hub, () => {
+					Deferred.doneUnsafe(opened, Effect.void)
+				}).pipe(
 					Effect.scoped,
-					Effect.catchCause((cause) =>
-						Effect.logError("LiveLeaderFailed", cause).pipe(
-							Effect.andThen(Deferred.failCause(slotHeld, cause)),
-							Effect.andThen(PubSub.shutdown(commits))
+					Effect.onExit((exit) => {
+						const failed = new LeaderFailed({
+							reason: exit._tag === "Failure" ? Cause.pretty(exit.cause) : "the live leader stopped"
+						})
+						return Effect.sync(() => hub.end(failed.reason)).pipe(
+							Effect.andThen(Deferred.fail(opened, failed))
 						)
-					),
+					}),
 					Effect.forkScoped
 				)
-				yield* Deferred.await(slotHeld)
-				return commits
+				yield* Deferred.await(opened)
+				const live: Live = {
+					subscribe: (interest) =>
+						Effect.gen(function* () {
+							const wake = yield* Queue.sliding<void>(1)
+							const subscription = yield* Effect.acquireRelease(
+								Effect.sync(() =>
+									hub.subscribe(interest, () => Queue.offerUnsafe(wake, undefined))
+								),
+								(s) => Effect.sync(() => s.close())
+							)
+							const next: Effect.Effect<Invalidation, LeaderFailed> = Effect.suspend(() => {
+								const taken = subscription.take()
+								switch (taken.tag) {
+									case "Clean":
+										return Effect.andThen(Queue.take(wake), next)
+									case "Ended":
+										return Effect.fail(new LeaderFailed({ reason: taken.reason }))
+									case "Keys":
+									case "Everything":
+										return Effect.succeed(taken)
+								}
+							})
+							return { next }
+						})
+				}
+				return live
 			})
 		)
 })

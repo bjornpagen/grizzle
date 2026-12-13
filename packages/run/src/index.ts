@@ -25,13 +25,7 @@ export {
 	watch,
 	write
 } from "#run/run.ts"
-export {
-	type Committed,
-	LeaderFailed,
-	LiveDb,
-	LiveLeader,
-	type LiveOptions
-} from "#run/live/leader.ts"
+export { LeaderFailed, type Live, LiveDb, LiveLeader, type LiveOptions } from "#run/live/leader.ts"
 export * as kit from "#run/kit.ts"
 export { frozen, type Pattern } from "#run/kit.ts"
 export type { Admin, AdminGc, AdminHistory, AdminVerify } from "#run/admin.ts"

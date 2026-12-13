@@ -239,6 +239,8 @@ const mesonStage = "meson's install staging directory (--destdir), never a stagi
 const levelWord = "English's block-level, a statement's nesting, never a schema layer"
 const rowSecurity =
 	"PostgreSQL's command ALTER TABLE ... ENABLE ROW LEVEL SECURITY, never a schema layer"
+const isolationLevel =
+	"PostgreSQL's BEGIN ISOLATION LEVEL, a transaction's isolation, never a schema layer"
 const pgLockLevel =
 	"PostgreSQL's function AlterTableGetLockLevel (commands/tablecmds.c), cited by name, never a schema layer"
 const generateSeries = "PostgreSQL's set-returning function generate_series, never a dense sequence"
@@ -297,6 +299,10 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/pg/run/runtime.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/pg/run/runtime.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/run/runtime.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "packages/run/src/live/handoff.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/run/handoff.test.ts", phrase: "unit", why: unitWord },
+	{ file: "packages/run/src/live/leader.ts", phrase: "level", why: isolationLevel },
+	{ file: "packages/run/src/run.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/pg/run/live.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/pg/run/live.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/run/live.test.ts", phrase: "scope", why: scopeWord },

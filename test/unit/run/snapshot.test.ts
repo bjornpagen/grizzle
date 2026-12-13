@@ -1,6 +1,6 @@
 /**
- * A watch's snapshot visibility (packages/run/src/run.ts shows): a commit whose 32-bit xid pgoutput's Begin carries is
- * shown by the watch's `pg_current_snapshot()` exactly when its 64-bit xid is below the snapshot's xmin, or below its
+ * The live gate's visibility (packages/run/src/live/handoff.ts placement): a commit whose 32-bit xid pgoutput's Begin
+ * carries is shown by the gate's `pg_current_snapshot()` exactly when its 64-bit xid is below the snapshot's xmin, or below its
  * xmax and not running, whichever epoch the xids sit in and however near the 32-bit wrap.
  *
  * Oracle: a model, the 64-bit xid compared with the snapshot directly.
@@ -12,8 +12,8 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
-import { shows, snapshotOf } from "#run/run.ts"
+import { Array as Arr, Effect, Result } from "effect"
+import { placement, snapshotOf } from "#run/live/handoff.ts"
 
 type Feature = "before" | "running" | "after" | "across the wrap"
 
@@ -50,7 +50,15 @@ export const aSnapshotShowsACommitExactlyWhenItsWholeXidIsBelowXminOrBelowXmaxAn
 			Effect.sync(() => {
 				const text = `${d.xmin}:${d.xmax}:${Arr.join(Arr.map(d.running, String), ",")}`
 				const expected = d.xid < d.xmin || (d.xid < d.xmax && !d.running.includes(d.xid))
-				assert.equal(shows(snapshotOf(text), Number(d.xid % span)), expected, "the visibility")
+				const snapshot = snapshotOf(text)
+				assert.equal(Result.isSuccess(snapshot), true, "the snapshot's text reads")
+				if (Result.isSuccess(snapshot)) {
+					assert.equal(
+						placement(snapshot.success, Number(d.xid % span)) === "shown",
+						expected,
+						"the visibility"
+					)
+				}
 				c.note(d.running.includes(d.xid) ? "running" : expected ? "before" : "after")
 				if (d.xid / span !== d.xmax / span) {
 					c.note("across the wrap")

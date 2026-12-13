@@ -252,11 +252,11 @@ export interface Watch<I, Row, R extends string> {
 	readonly name: string
 	readonly roles: ReadonlyArray<R>
 	/**
-	 * One READ COMMITTED statement answering one row of two columns: `rows`, an array of the row composite in result-key
-	 * order, and `snapshot`, `pg_current_snapshot()`, so an empty watch still answers its snapshot.
+	 * One READ COMMITTED statement answering the watch's rows in result-key order, one row a row, read whole again
+	 * when the leader invalidates every key (live/handoff.ts Everything).
 	 */
 	readonly snapshot: Prepared<I>
-	/** A row from its fields' texts (a composite of `rows`, or a row `refresh` answers). */
+	/** A row from its fields' texts (a row `snapshot` or `refresh` answers). */
 	readonly decode: (cells: Cells) => Row
 	/** A row's key text: `R.wire.recordLiteral` of its key columns' texts. */
 	readonly keyOf: (row: Row) => string

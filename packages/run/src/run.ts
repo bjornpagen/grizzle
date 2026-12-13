@@ -13,7 +13,6 @@ import {
 	Effect,
 	Exit,
 	Option,
-	PubSub,
 	Queue,
 	Stream,
 	String as Str
@@ -31,8 +30,7 @@ import {
 	type ViolatingRows,
 	type WriteError
 } from "#run/errors.ts"
-import { LiveDb } from "#run/live/leader.ts"
-import type { Tuple } from "#run/live/pgoutput.ts"
+import { type LeaderFailed, LiveDb } from "#run/live/leader.ts"
 import { type Answer, type Failure, failureOf, type StatementFailed } from "#run/pg.ts"
 import type {
 	Edge,
@@ -849,70 +847,28 @@ export const load = <I, O, K extends string, R extends string>(
 		return out
 	})
 
-/** One event of a live read: a row's insert or change, a row's removal, or the end of the snapshot's rows. */
+/**
+ * One event of a live read: a row's insert or change, a row's removal, or `Ready`, once, after the snapshot's rows:
+ * from then on the rows the reader holds (its upserts less its removals) are the watch's answer as of a read that
+ * shows every transaction the leader handed over before it.
+ */
 export type LiveEvent<Row> =
 	| { readonly tag: "Upsert"; readonly key: string; readonly row: Row }
 	| { readonly tag: "Remove"; readonly key: string }
 	| { readonly tag: "Ready" }
 
-/** A `pg_snapshot`'s text (`xmin:xmax:xip,…`), its xids as 64-bit numbers. */
-interface Snapshot {
-	readonly xmin: bigint
-	readonly xmax: bigint
-	readonly running: ReadonlySet<bigint>
-}
-
-export const snapshotOf = (text: string): Snapshot => {
-	const parts = Str.split(":")(text)
-	const part = (i: number): string => Option.getOrElse(Arr.get(parts, i), () => "")
-	const [xmin, xmax, running] = [part(0), part(1), part(2)]
-	return {
-		xmin: wire.int8(xmin),
-		xmax: wire.int8(xmax),
-		running: new Set(running === "" ? [] : Arr.map(Str.split(",")(running), wire.int8))
-	}
-}
-
-const xidSpan = 1n << 32n
-
-const halfSpan = 1n << 31n
-
 /**
- * Whether the snapshot already shows the transaction of 32-bit `xid` (pgoutput's Begin carries the low half): widened
- * to the 64-bit xid nearest the snapshot's xmax (PostgreSQL keeps every live xid within 2^31 of the next one, so the
- * nearest is the one), it is shown when below xmin, or below xmax and not running; a transaction that began after the
- * snapshot, at or past xmax, is not.
- */
-export const shows = (snapshot: Snapshot, xid: number): boolean => {
-	const candidate = (snapshot.xmax & ~(xidSpan - 1n)) | BigInt(xid)
-	const full =
-		candidate >= snapshot.xmax + halfSpan
-			? candidate - xidSpan
-			: candidate < snapshot.xmax - halfSpan
-				? candidate + xidSpan
-				: candidate
-	return full < snapshot.xmin || (full < snapshot.xmax && !snapshot.running.has(full))
-}
-
-/** The key text of a changed tuple at the key positions: a record literal of its key columns' texts. */
-const keyOfTuple = (tuple: Tuple, positions: ReadonlyArray<number>): Option.Option<string> => {
-	const texts: Array<string> = []
-	for (const p of positions) {
-		const cell = tuple[p]
-		if (cell?.kind !== "text") {
-			return Option.none()
-		}
-		texts.push(cell.text)
-	}
-	return Option.some(wire.recordLiteral(texts))
-}
-
-/**
- * A live read as `who`: subscribes to the leader's commits first, reads the snapshot (one row: the rows as an array of
- * composites, and `pg_current_snapshot()`), answers each row and `Ready`; then, for each commit the snapshot does not
- * show that changed the watched relation, runs `refresh` over the changed keys under the same principal: a row it
- * answers is an upsert, a changed key it does not answer that the reader holds is a removal. Every read runs under its
- * own deadline of `perRead`.
+ * A live read as `who`. It subscribes to the leader (live/leader.ts), then reads its snapshot: every transaction the
+ * leader hands over is shown to every read after it (the leader's gate), so one the snapshot does not show is handed
+ * over after the subscription and reaches it; the watch discards none. It answers the snapshot's rows, then `Ready`;
+ * then, for each invalidation (live/handoff.ts Hub), reads the changed keys again by `refresh` under the same
+ * principal (a row it answers is an upsert, a changed key it does not answer that the reader holds is a removal), or,
+ * for Everything, reads the snapshot again (a row is an upsert, a held key it does not answer a removal). A read
+ * starts after the hand-over it answers, so it shows that transaction and never an older row. The reader sets the
+ * pace: an event waits until the stream's consumer takes the one before it, while the leader goes on coalescing the
+ * watch's pending keys. The stream fails with Unavailable (phase "live") when the leader ends, and is cancelled by
+ * its consumer's scope. Every read runs under its own deadline of `perRead`, on the leader's server (QueryDb must not
+ * route to a replica, which the leader's gate says nothing of).
  */
 export const watch = <I, Row, R extends string>(
 	program: Watch<I, Row, R>,
@@ -920,57 +876,68 @@ export const watch = <I, Row, R extends string>(
 	who: Principal<R>,
 	perRead: Duration.Input
 ): Stream.Stream<LiveEvent<Row>, ReadError, QueryDb | LiveDb> =>
-	Stream.callback<LiveEvent<Row>, ReadError, QueryDb | LiveDb>((queue) =>
-		Effect.gen(function* () {
-			const session = yield* QueryDb
-			const commits = yield* LiveDb
-			const subscription = yield* PubSub.subscribe(commits)
-			const within = Deadline.within(perRead)
-			const params = yield* encoded(program.snapshot.encode(input))
-			const answered = yield* within(readRows(session, who, program.snapshot.statement, params))
-			const first = answered[0] ?? []
-			const snapshot = snapshotOf(first[1] ?? "")
-			const rows = yield* decoded(() =>
-				Arr.map(wire.array(first[0] ?? "{}"), (composite) => program.decode(wire.record(composite)))
-			)
-			const held = new Set<string>()
-			for (const row of rows) {
-				const key = program.keyOf(row)
-				held.add(key)
-				Queue.offerUnsafe(queue, { tag: "Upsert", key, row })
-			}
-			Queue.offerUnsafe(queue, { tag: "Ready" })
-			const { relation, key: positions, refresh } = program.live
-			return yield* Effect.forever(
-				Effect.gen(function* () {
-					const committed = yield* PubSub.take(subscription)
-					if (shows(snapshot, committed.xid)) {
-						return
+	Stream.callback<LiveEvent<Row>, ReadError, QueryDb | LiveDb>(
+		(queue) =>
+			Effect.gen(function* () {
+				const session = yield* QueryDb
+				const live = yield* LiveDb
+				const within = Deadline.within(perRead)
+				const held = new Set<string>()
+				const { relation, key, refresh } = program.live
+				const ended = (failed: LeaderFailed) =>
+					unavailable("live", `the live leader ended: ${failed.reason}`)
+				const subscription = yield* live
+					.subscribe({ relation, key, holding: () => held.size })
+					.pipe(Effect.mapError(ended))
+				const offer = (event: LiveEvent<Row>) => Queue.offer(queue, event)
+				const params = yield* encoded(program.snapshot.encode(input))
+				/** Reads the whole answer: each row an upsert, each held key it no longer answers a removal. */
+				const snapshot = Effect.gen(function* () {
+					const answered = yield* within(readRows(session, who, program.snapshot.statement, params))
+					const rows = yield* decoded(() => Arr.map(answered, (cells) => program.decode(cells)))
+					const kept = new Set<string>()
+					for (const row of rows) {
+						const k = program.keyOf(row)
+						kept.add(k)
+						held.add(k)
+						yield* offer({ tag: "Upsert", key: k, row })
 					}
-					const keys = Arr.dedupe(
-						Arr.flatMap(committed.changes, (c) =>
-							c.relation === relation ? Option.toArray(keyOfTuple(c.tuple, positions)) : []
-						)
-					)
-					if (keys.length === 0) {
-						return
-					}
-					const refreshParams = yield* encoded(refresh.encode({ input, keys }))
-					const fresh = yield* within(readRows(session, who, refresh.statement, refreshParams))
-					const freshRows = yield* decoded(() => Arr.map(fresh, (cells) => program.decode(cells)))
-					const answeredKeys = new Set<string>()
-					for (const row of freshRows) {
-						const key = program.keyOf(row)
-						answeredKeys.add(key)
-						held.add(key)
-						Queue.offerUnsafe(queue, { tag: "Upsert", key, row })
-					}
-					for (const key of keys) {
-						if (!answeredKeys.has(key) && held.delete(key)) {
-							Queue.offerUnsafe(queue, { tag: "Remove", key })
+					for (const k of held) {
+						if (!kept.has(k)) {
+							held.delete(k)
+							yield* offer({ tag: "Remove", key: k })
 						}
 					}
 				})
-			)
-		})
+				/** Reads `keys` again: each row an upsert, each held key of them it does not answer a removal. */
+				const reread = (keys: ReadonlySet<string>) =>
+					Effect.gen(function* () {
+						const refreshParams = yield* encoded(refresh.encode({ input, keys: [...keys] }))
+						const fresh = yield* within(readRows(session, who, refresh.statement, refreshParams))
+						const rows = yield* decoded(() => Arr.map(fresh, (cells) => program.decode(cells)))
+						const answered = new Set<string>()
+						for (const row of rows) {
+							const k = program.keyOf(row)
+							answered.add(k)
+							held.add(k)
+							yield* offer({ tag: "Upsert", key: k, row })
+						}
+						for (const k of keys) {
+							if (!answered.has(k) && held.delete(k)) {
+								yield* offer({ tag: "Remove", key: k })
+							}
+						}
+					})
+				yield* snapshot
+				yield* offer({ tag: "Ready" })
+				return yield* Effect.forever(
+					subscription.next.pipe(
+						Effect.mapError(ended),
+						Effect.flatMap((invalidation) =>
+							invalidation.tag === "Everything" ? snapshot : reread(invalidation.keys)
+						)
+					)
+				)
+			}),
+		{ bufferSize: 1, strategy: "suspend" }
 	)
