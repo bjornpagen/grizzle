@@ -237,13 +237,18 @@ export const visibleRun = (
 						relation: { heading: [{ column: "k" }, { column: "g" }, { column: "v" }] as const },
 						delta: name("delta")
 					}
-		const probed = (source: FromSource, alias: string, stands: Expr): string =>
+		const probed = (
+			source: FromSource,
+			alias: string,
+			on: Expr,
+			stands: ReadonlyArray<Expr>
+		): string =>
 			printStatement(
 				select(
 					distinctCore(
 						[
 							target(col("p", "load_document")),
-							target(col(alias, "k")),
+							target(col("p", "k")),
 							target(col(alias, "g")),
 							target(col(alias, "v"))
 						],
@@ -251,17 +256,18 @@ export const visibleRun = (
 							{
 								kind: "joins",
 								first: { kind: "table", table: name("probes"), alias: "p" },
-								steps: [{ kind: "on", source, on: eq(col(alias, "k"), col("p", "k")) }]
+								steps: [{ kind: "on", source, on }]
 							}
 						],
-						[stands]
+						stands
 					)
 				)
 			)
 		const standing = probed(
 			{ kind: "table", table: name("t"), alias: "t" },
 			"t",
-			standsAt(w, "t", { alias: "p", column: "load_document" })
+			eq(col("t", "k"), col("p", "k")),
+			[standsAt(w, "t", { alias: "p", column: "load_document" })]
 		)
 		const reads = [
 			standing,
@@ -270,7 +276,10 @@ export const visibleRun = (
 						probed(
 							derived(withdrawn(w), "r", false),
 							"r",
-							withdrawnStandsAt("r", { alias: "p", column: "load_document" })
+							withdrawnStandsAt("r", { alias: "p", column: "load_document" }, [
+								{ column: "k", equals: { alias: "p", column: "k" } }
+							]),
+							[]
 						)
 					]
 				: [])

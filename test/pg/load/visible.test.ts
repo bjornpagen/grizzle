@@ -58,6 +58,13 @@ export const aWrittenRelationReadAtEveryDocumentIsTheRelationAsThePerCallPathLea
 				original: '			[sideIs(change, "removed")]\n',
 				replacement: "			[]\n",
 				why: "A refill's added rows read as withdrawn: a key's new row stands twice, and before the document that wrote it."
+			},
+			{
+				file: "packages/engine/src/load/visible.ts",
+				original:
+					"			equalities.map((e) => eq(col(alias, e.column), col(e.equals.alias, e.equals.column))),\n",
+				replacement: "			[],\n",
+				why: "A withdrawn row joined to its reader by the document alone: every withdrawn row of the relation stands for every key read."
 			}
 		]
 	})
