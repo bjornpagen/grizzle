@@ -24,4 +24,10 @@ modules = Grizzle.Name,
           Grizzle.Logical.Sql,
           Grizzle.Ddl.Role,
           Grizzle.Ddl.Function,
-          Grizzle.Ddl.Object
+          Grizzle.Ddl.Object,
+          Grizzle.Regex.Ir,
+          Grizzle.Regex.Automata,
+          Grizzle.Nfc,
+          Grizzle.Check.Schema,
+          Grizzle.Check.Program,
+          Grizzle.Check.Access

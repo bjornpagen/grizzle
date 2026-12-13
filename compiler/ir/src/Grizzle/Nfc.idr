@@ -1,0 +1,89 @@
+||| Whether a text type's every value is in NFC by construction, so its column needs no `is_normalized` CHECK.
+|||
+||| A text type's values are the texts every one of its patterns matches (Grizzle.Regex.Ir). The quick check of UAX #15
+||| answers YES, and so the text is NFC, when every code point has NFC_Quick_Check Yes and no two adjacent non-starters
+||| stand in decreasing canonical combining class. So a language is NFC-closed when (a) every code point its members can
+||| hold is Quick_Check Yes and (b) the non-zero combining classes among them are at most one value, so no decreasing
+||| pair can stand anywhere. The code points a language's members can hold: the sets its IR spells when every path
+||| passes both `^` and `$` (the match is the whole text), else every admitted code point (a search pads the match with
+||| any text). Both are supersets, so IsNfcClosed is sound; the decision is conservative where it answers
+||| NeedsNfcCheck. The tables are C-CORE's Grizzle.Encoding.Nfc, generated from PostgreSQL 19's unicode_norm_table.h.
+|||
+||| A generated value's NFC (the transfer of each ScalarFn over its operands' text shapes) joins this module with
+||| Scalar.Registry; it is the next slice.
+module Grizzle.Nfc
+
+import Data.List
+import Grizzle.Base.Prelude
+import Grizzle.Encoding.UnicodeTables
+import Grizzle.Encoding.Nfc
+import Grizzle.Regex.Ir
+import Grizzle.Regex.Automata
+
+%default total
+
+-- The entries of a blob, in order: each as `read` gives it from its offset. The fuel is the record count itself.
+entriesOf : Int -> Int -> (Int -> a) -> List a
+entriesOf width count read = go (cast count) 0
+  where
+    go : Nat -> Int -> List a
+    go Z _ = []
+    go (S k) i = read (i * width) :: go k (i + 1)
+
+||| The code points whose NFC_Quick_Check is No or Maybe.
+nonYes : CharSet
+nonYes = foldl csUnion csEmpty
+  (entriesOf 13 quickCheckCount (\off => csRange (cast (hex6At quickCheckBlob off)) (cast (hex6At quickCheckBlob (off + 6)))))
+
+||| The code points of non-zero combining class, each with its class.
+nonStarters : List (CodePoint, Int)
+nonStarters = entriesOf 8 cccCount (\off => (cast (hex6At cccBlob off), hex2At cccBlob (off + 6)))
+
+mutual
+  setsIn : Regex -> List CharSet
+  setsIn Never = []
+  setsIn Eps = []
+  setsIn (Chars s) = [s]
+  setsIn Bol = []
+  setsIn Eol = []
+  setsIn (Seq xs) = setsInAll xs
+  setsIn (Alt xs) = setsInAll xs
+  setsIn (Repeat b _ _) = setsIn b
+
+  setsInAll : List Regex -> List CharSet
+  setsInAll [] = []
+  setsInAll (x :: xs) = setsIn x ++ setsInAll xs
+
+anchoredBoth : Regex -> Bool
+anchoredBoth r = all (\c => andB c.profile.passesBol c.profile.passesEol) (summarize r)
+
+||| A superset of the code points the language's members can hold.
+export
+alphabetOf : Regex -> CharSet
+alphabetOf r =
+  if anchoredBoth r then foldl csUnion csEmpty (setsIn r) else textUniverse
+
+-- The distinct non-zero combining classes of the set's code points.
+classesIn : CharSet -> List Int
+classesIn s = nub (map snd (filter (\(c, _) => csMember c s) nonStarters))
+
+||| Proof that every text all of the patterns match is in NFC. Decided only by decideNfc.
+export
+data NfcClosed : List Regex -> Type where
+  MkNfcClosed : NfcClosed rs
+
+public export
+data NfcDecision : List Regex -> Type where
+  ||| The column keeps its NFC CHECK.
+  NeedsNfcCheck : NfcDecision rs
+  IsNfcClosed : (0 _ : NfcClosed rs) -> NfcDecision rs
+
+||| Whether a text type of these patterns (all of them, intersected) holds only NFC texts. No pattern: any text.
+export
+decideNfc : (rs : List Regex) -> NfcDecision rs
+decideNfc [] = NeedsNfcCheck
+decideNfc rs@(r :: more) =
+  let alphabet = foldl (\acc, x => csIntersect acc (alphabetOf x)) (alphabetOf r) more in
+  if andB (csIsEmpty (csIntersect alphabet nonYes)) (length (classesIn alphabet) <= 1)
+     then IsNfcClosed MkNfcClosed
+     else NeedsNfcCheck
