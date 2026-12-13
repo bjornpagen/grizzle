@@ -450,7 +450,7 @@ const flightRows = (
 type AnsweredRefusal = { readonly document: DocOrdinal } & LoadRefusal
 
 /** The document ordinal a statement's answer states in its first cell. */
-const documentOf = (row: ReadonlyArray<string | undefined>): DocOrdinal => {
+const documentOf = (row: OutputRows[number]): DocOrdinal => {
 	const cell = defined(row[0], "a load's answer's document cell")
 	const at = Number(cell)
 	return Number.isSafeInteger(at) && at >= 0
