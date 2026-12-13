@@ -154,9 +154,9 @@ const dyingGen: Gen<Dying> = (source) => {
  * child, and the documents of the applies before it stored, none from them on: the store holds exactly the editions
  * of the documents before its `applied`.
  */
-export const aLoadWhoseIngestChildDiesFailsAtOnceWithTheDocumentsBeforeItStored = property.explore(dyingGen, {
+export const aLoadWhoseIngestChildDiesFailsAtOnceWithTheDocumentsBeforeItStored = property.exhaust(finite(dyingGen), {
 	needs: { shelf: Substrate.fresh(shelfTemplate) },
-	budget: { floor: 1, steered: 0 },
+	box: "a load of two to eight documents, its ingest child killed at each of them",
 	situations: ["an ingest child killed mid-bind"],
 	check:
 		({ shelf }, c: Case<"an ingest child killed mid-bind">) =>
@@ -222,9 +222,9 @@ const readingGen: Gen<Reading> = (source) => ({
  * on a lock of the apply's would wait for ever, the case's deadline ending it), and no backend but the apply's waits
  * on a lock then (pg_stat_activity); once the owner's row is gone the apply stores its documents.
  */
-export const aServedReadNeverWaitsOnAnApplyHoldingItsLocks = property.explore(readingGen, {
+export const aServedReadNeverWaitsOnAnApplyHoldingItsLocks = property.exhaust(finite(readingGen), {
 	needs: { shelf: Substrate.fresh(shelfTemplate) },
-	budget: { floor: 1, steered: 0 },
+	box: "each shelved book an apply holds, read one to four times",
 	situations: ["a reader reads while an apply holds its locks"],
 	check:
 		({ shelf }, c: Case<"a reader reads while an apply holds its locks">) =>
