@@ -57,7 +57,7 @@ import { installedTexts } from "#compiler/physical/ddl/context.ts"
 import {
 	type Dropped,
 	type HeadedRows,
-	refillOf,
+	keyedRefillOf,
 	refillReturning,
 	refillSides,
 	type TouchedUnits
@@ -554,8 +554,7 @@ const refillAt = (
 	if (restricted.derived === "none") {
 		defect(`stored relation ${u.relation}'s rows at a load's touched keys, a query of rows`)
 	}
-	const { merge, staging, dropped, refused } = refillOf(create, key, {
-		kind: "keys",
+	const { upsert, staging, dropped, refused } = keyedRefillOf(create, key, {
 		derived: restricted.derived,
 		dropped: restricted.dropped,
 		units: touchedUnits(b, u, twins),
@@ -563,37 +562,43 @@ const refillAt = (
 		admits,
 		staged: stagedTable
 	})
-	if (staging.kind === "none") {
-		defect(
-			`stored relation ${u.relation}'s refill at a load's touched keys, a staging of its derived rows`
-		)
-	}
-	/** The MERGE's RETURNING as its CTE names it: the document, each old column o<i>, each new column n<i>. */
+	/** The upsert's RETURNING as its CTE names it: each old column o<i>, each new column n<i>. */
 	const refilled = "load_refilled"
-	const returned = [
-		"document",
-		...columns.map((_, i) => `o${i + 1}`),
-		...columns.map((_, i) => `n${i + 1}`)
-	]
-	/** The rows of one side of the MERGE's changes: its new rows, added, where a column of S's key is present among them,
-	 * an insert's or an update's; its old rows, removed, where one is present among those, an update's or a
-	 * delete's. */
+	const returned = [...columns.map((_, i) => `o${i + 1}`), ...columns.map((_, i) => `n${i + 1}`)]
+	/** The staged row at a changed row's key, which credits it to its document (refill.ts keyedRefillOf). */
+	const credit = "load_credit"
+	/** The rows of one side of the upsert's changes, each credited to its staged row's document by its new key, which an
+	 * insert and an update both hold: its new rows, added, where a column of S's key is present among them, an insert's
+	 * or an update's; its old rows, removed, where one is present among those, an update's. */
 	const sideOf = (side: "added" | "removed") => {
 		const prefix = side === "added" ? "n" : "o"
-		const at = (column: string): string => `${prefix}${columns.indexOf(column) + 1}`
-		const [first] = key
-		if (first === undefined) {
-			defect(`the key of stored relation ${u.relation}`)
+		const at = (prefixed: string, column: string): string =>
+			`${prefixed}${columns.indexOf(column) + 1}`
+		if (!isNonEmpty(key)) {
+			return defect(`the key of stored relation ${u.relation}`)
 		}
+		const [first] = key
 		return provedCore(
 			"keyed",
 			[
-				target(col(refilled, "document")),
+				target(col(credit, documentColumn)),
 				target(lit.text(refillSides[side], types.text)),
-				...columns.map((c) => target(col(refilled, at(c))))
+				...columns.map((c) => target(col(refilled, at(prefix, c))))
 			],
-			[{ kind: "cte", name: refilled, alias: { kind: "own" }, rows: "operand" }],
-			[{ kind: "isNotNull", expr: col(refilled, at(first)) }]
+			[
+				{
+					kind: "joins",
+					first: { kind: "cte", name: refilled, alias: { kind: "own" }, rows: "operand" },
+					steps: [
+						{
+							kind: "on",
+							source: { kind: "table", table: stagedTable, alias: credit },
+							on: and(mapNonEmpty(key, (c) => eq(col(credit, c), col(refilled, at("n", c)))))
+						}
+					]
+				}
+			],
+			[{ kind: "isNotNull", expr: col(refilled, at(prefix, first)) }]
 		)
 	}
 	/** The refused rows (refill.ts Refilled `refused`): each one's document, `refused`, then its columns. */
@@ -675,10 +680,10 @@ const refillAt = (
 		source: { kind: "query", query: staging.rows }
 	}
 	/**
-	 * The addition, after the removal's statement has ended: the MERGE of the staged rows, its added rows, its updates'
-	 * old rows and the refused staged rows into the delta. Two statements, so a unique key a dropped row held is free for
-	 * the row the MERGE writes there, the order an upkeep removes then inserts in (physical/ddl/rules.ts upkeepBlock, its
-	 * removals' statements before its additions').
+	 * The addition, after the removal's statement has ended: the upsert of the staged rows (refill.ts keyedRefillOf), its
+	 * added rows, its updates' old rows and the refused staged rows into the delta. Two statements, so a unique key a
+	 * dropped row held is free for the row the upsert writes there, the order an upkeep removes then inserts in
+	 * (physical/ddl/rules.ts upkeepBlock, its removals' statements before its additions').
 	 */
 	const addition: Insert = {
 		kind: "insert",
@@ -689,7 +694,7 @@ const refillAt = (
 				{
 					name: refilled,
 					materialized: "planner",
-					query: namedBody({ ...merge, with: { kind: "none" } }, returned)
+					query: namedBody(upsert, returned)
 				}
 			]
 		},
@@ -712,7 +717,7 @@ const refillAt = (
 		}
 	}
 	/** The refill's statements in the order a load sends them, the one place it is stated (load/types.ts SetRefill
-	 * `statements`): the removal's statement has ended, its DELETE done, before the addition's MERGE writes a row. */
+	 * `statements`): the removal's statement has ended, its DELETE done, before the addition's upsert writes a row. */
 	const statements: SetRefill["statements"] = [removal, addition]
 	return { relation: u.relation, delta, staged, statements }
 }

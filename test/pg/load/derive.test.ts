@@ -71,8 +71,14 @@ export const aLoadsRefillsLeaveEveryStoredRelationItsDefinitionsRowsAndEachDelta
 			},
 			{
 				file: "packages/engine/src/physical/ddl/refill.ts",
-				original: "\t\t\tr.admits((c) => col(t, c))\n",
-				replacement: "\t\t\t[]\n",
+				original: '\t\t\t\t\t\tkind: "doUpdate",\n',
+				replacement: '\t\t\t\t\t\tkind: "doNothing",\n',
+				why: "A refill that inserts at a free key and leaves a held key's row as it stood: a session's last answer never moves."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/refill.ts",
+				original: "\t\t\t\trestriction.admits((c) => col(s, c))\n",
+				replacement: "\t\t\t\t[]\n",
 				why: "A refill that writes a row its table's CHECK refuses: the native CHECK fires inside the apply (23514)."
 			},
 			{
