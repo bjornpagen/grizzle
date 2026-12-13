@@ -1,22 +1,31 @@
 /**
- * The errors a call can answer. Each is a tagged Effect error; a program's narrowed union is CallErrorOf<P>: a read
- * can be InputRefused, Stale or Unavailable; a write or load adds Refused (for its own constraints only) and
- * CommitUnknown. Anything else (a broken generated module, a row the decoder cannot read) is a defect, never an error
- * a caller handles.
+ * The errors a call can answer, each a tagged Effect error. A read or page answers ReadError; a write or load of
+ * constraints K answers WriteError<K>. Anything else (a broken generated module, a row a decoder cannot read) is a
+ * defect, never an error a caller handles.
  */
 import { Data } from "effect"
-import type { InputFault, Load, RefusalOf, StaleReason, Write } from "./program.ts"
+import type { InputFault, StaleReason } from "#run/program.ts"
 
 /** The input broke a check its types cannot state (NFC, a byte bound, a domain's pattern); nothing was sent. */
-export class InputRefused extends Data.TaggedError("InputRefused")<{ readonly fault: InputFault }> {}
-
-/** The installation does not serve this binding; `reason` says why (the fence's answer). Retry after a deploy. */
-export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {}
+export class InputRefused extends Data.TaggedError("InputRefused")<{
+	readonly fault: InputFault
+}> {}
 
 /**
- * The call committed nothing: no connection, a connection lost before a write was sent, a deadline that passed (the
- * server's statement or transaction timeout, 57014, or the client's before sending), or a server error that is not
- * the program's. A retry is safe.
+ * PostgreSQL's CHECK of the domain `domain` refused a value of the input (check_violation naming one of the domain's
+ * constraints): grizzle checks patterns and value domains in the database alone. Nothing was committed.
+ */
+export class DomainRefused extends Data.TaggedError("DomainRefused")<{ readonly domain: string }> {}
+
+/** The installation does not serve this binding; `reason` says why (the fence's diagnosis). Retry after a deploy. */
+export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {}
+
+/** Where an Unavailable call stopped. */
+export type UnavailableStage = "connect" | "handshake" | "deadline" | "connection" | "server"
+
+/**
+ * The call committed nothing: no connection, a read's lost connection, a deadline the server enforced (57014, 25P04)
+ * or the client saw pass, or a server error that is not the program's. A retry is safe.
  */
 export class Unavailable extends Data.TaggedError("Unavailable")<{
 	readonly retry: "safe"
@@ -24,12 +33,9 @@ export class Unavailable extends Data.TaggedError("Unavailable")<{
 	readonly detail: string
 }> {}
 
-/** Where an Unavailable call stopped. */
-export type UnavailableStage = "connect" | "handshake" | "deadline" | "connection" | "server" | "cache"
-
 /**
- * A write was sent (its statement commits as it ends) or a load's COMMIT was, and no answer came: the connection was
- * lost, or the deadline passed and no cancellation settled it. Its fate is unknown; never retry it blindly.
+ * A write's or load's COMMIT was handed to pg and nothing settled it: the connection was lost, or the deadline and the
+ * grace after it passed. Its fate is unknown; never retry it blindly.
  */
 export class CommitUnknown extends Data.TaggedError("CommitUnknown")<{
 	readonly retry: "never"
@@ -45,17 +51,20 @@ export type WitnessOutcome =
 	| { readonly tag: "ConcurrentChange" }
 
 /** A write or load was refused for one of its constraints; nothing was committed. */
-export class Refused<K extends string> extends Data.TaggedError("Refused")<{
-	readonly constraint: K
+export class Refused extends Data.TaggedError("Refused")<{
+	readonly constraint: string
 	readonly witness: WitnessOutcome
 }> {}
 
-/** Every error a read can answer. */
-export type ReadError = InputRefused | Stale | Unavailable
+/** A refusal for one of the constraints K a program can break. */
+export type RefusedFor<K extends string> = Refused & { readonly constraint: K }
+
+/** The refusal for constraint `constraint`, typed by it. */
+export const refused = <K extends string>(constraint: K, witness: WitnessOutcome): RefusedFor<K> =>
+	Object.assign(new Refused({ constraint, witness }), { constraint })
+
+/** Every error a read or page can answer. */
+export type ReadError = InputRefused | DomainRefused | Stale | Unavailable
 
 /** Every error a write or load of constraints K can answer. */
-export type WriteError<K extends string> = ReadError | CommitUnknown | Refused<K>
-
-/** The narrowed errors of a program. */
-// oxlint-disable-next-line no-explicit-any -- matches every write and load whatever their type parameters
-export type CallErrorOf<P> = P extends Write<any, any, any, string> | Load<any, any, any, string> ? WriteError<RefusalOf<P>> : ReadError
+export type WriteError<K extends string> = ReadError | CommitUnknown | RefusedFor<K>

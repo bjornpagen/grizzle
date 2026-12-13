@@ -30,6 +30,7 @@ catalog:
   "@effect/vitest": 4.1.7
   "@types/node": ">=26.6.11"
   "@types/pg": ">=8.23.1"
+  "@types/pg-copy-streams": ">=1.2.5"
   arkregex: ">=0.0.21"
   # Held at its newest 4.1, as the toolchain holds it, @effect/platform-node and @effect/vitest with it.
   effect: 4.1.7
@@ -40,6 +41,7 @@ catalog:
   # Held as the toolchain holds it: 1.97.0 crashes in its range-index traverse.
   oxlint: 1.96.0
   pg: ">=8.23.1"
+  pg-copy-streams: ">=7.0.0"
   # Held as the toolchain holds it: @effect/tsgo 0.76.2 ships tsrs4, tsrs7 and rc.2 alone, and a range takes each tsrs
   # once a day old, which @effect/tsgo may never ship (none of its releases ships rc.1).
   tsrs: 7.1.0-rc.2

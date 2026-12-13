@@ -8,34 +8,28 @@
  * arms carry their own fields. A generated value is a frozen object literal.
  */
 
-// ---------------------------------------------------------------------------------------------------------------
-// Data: what the compiler's Program holds (JSON-representable)
-// ---------------------------------------------------------------------------------------------------------------
-
 /**
- * A wire type: a built-in PostgreSQL type by the name `format_type` prints (`int8`, `text`, `bytea`, `numeric`,
- * `bool`, `uuid`, `timestamp`, ...), or `"schema"."name"` for a type of the installation. Results are binary always.
+ * One result column of a statement: its name in the result and its wire type, a built-in PostgreSQL type by the name
+ * `format_type` prints (`int8`, `text`, `bytea`, `numeric`, `bool`, `uuid`, `timestamp`, ...) or `"schema"."name"` for
+ * a type of the installation. Results are binary always.
  */
-export type WireType = string
-
-/** One result column of a statement: its name in the result and its wire type. */
 export interface Column {
 	readonly name: string
-	readonly type: WireType
+	readonly type: string
 }
 
 /**
  * A named prepared statement, sent by the extended protocol under its name (never SQL `PREPARE`). `name` is its
  * content address (`s_` and 52 base32 characters of the SHA-256 of its canonical text, its parameter and column wire
- * types and its advice), so one name never denotes two statements. `params` lists every `$n` in order: `$1` is always
- * the binding's contract id (`text`), which the statement's fence reads; the step's encoder produces `$2` on. `advice` is the statement's whole `pg_plan_advice` text
- * (the empty text when it plans no choice); it is sent only under mode `On`, and only for reads.
+ * types and its advice), so one name never denotes two statements. `params` lists every `$n` in order. `advice` is
+ * its whole `pg_plan_advice` text, the empty text when it plans no choice; the prologue sets it.
  */
 export interface Statement {
 	readonly name: string
 	readonly text: string
 	readonly advice: string
-	readonly params: ReadonlyArray<WireType>
+	/** Each `$n`'s wire type, in order, named as a Column's type is. */
+	readonly params: ReadonlyArray<string>
 	readonly columns: ReadonlyArray<Column>
 }
 
@@ -48,18 +42,8 @@ export type Cardinality = "One" | "Many"
 /** Why the installation does not serve this binding, as the fence's diagnosis reports it. */
 export type StaleReason = "Behind" | "Migrating" | "Migrated" | "Incompatible"
 
-/** The plan-advice mode: a fact read from the server at the handshake, never configured. */
+/** The plan-advice mode: a fact read from the server at the handshake, never configured, never a refusal. */
 export type PlanAdviceMode = "Off" | "On"
-
-/**
- * The transport capability a program needs: plain queries (every deployment), COPY (a direct, non-pooled-by-
- * transaction connection), or logical replication (a long-lived direct leader).
- */
-export type Cap = "QueryCap" | "CopyCap" | "ReplicateCap"
-
-// ---------------------------------------------------------------------------------------------------------------
-// Codecs: what Grizzle.Emit.Codecs prints beside the data
-// ---------------------------------------------------------------------------------------------------------------
 
 /** One parameter value: bytes are bound in binary format, a string in text format (pg's rule for each). */
 export type Param = Uint8Array | string
@@ -69,8 +53,8 @@ export type Cells = ReadonlyArray<Uint8Array>
 
 /**
  * Why a caller's input could not be encoded: the path of the offending member and what was wrong. Generated encoders
- * check what the types cannot (NFC, byte bounds, a domain's pattern, the input's byte budget) and refuse here, before
- * any I/O.
+ * check the shapes the types cannot state (NFC, byte bounds, the input's byte budget) and refuse here, before any I/O;
+ * they never normalize. Patterns and value domains are PostgreSQL's domain CHECKs alone (DomainRefused).
  */
 export interface InputFault {
 	readonly path: ReadonlyArray<string>
@@ -82,30 +66,30 @@ export type Encoded<A> =
 	| { readonly tag: "Encoded"; readonly value: A }
 	| { readonly tag: "InputRefused"; readonly fault: InputFault }
 
-/** A statement bound by a call: its parameters from `$2` on come from the call's input and the caller's claims. */
-export interface Step<I, C> {
+/** A statement bound by a call: its parameters come from the call's input alone (claims travel in the prologue). */
+export interface Step<I> {
 	readonly statement: Statement
-	readonly encode: (input: I, claims: C) => Encoded<ReadonlyArray<Param>>
+	readonly encode: (input: I) => Encoded<ReadonlyArray<Param>>
 }
 
 /**
- * How a refusal's violating rows are learned. `Detail`: a checked invariant of the write function raises them in its
- * error's DETAIL, decoded here (no extra round trip, no race). `Read`: a native constraint's violating rows are read
- * after the rollback by the witness statement; zero rows means a concurrent change removed them.
+ * How a refusal's violating rows are learned. `Detail`: a checked invariant of the write function raises their keys
+ * in its error's DETAIL, decoded here (no extra round trip, no race). `Read`: a native constraint's violating rows are
+ * read after the rollback by the witness statement, under the same principal; none means a concurrent change.
  */
-export type Witness<I, C> =
+export type Witness<I> =
 	| { readonly tag: "Detail"; readonly decode: (detail: string) => ReadonlyArray<string> }
-	| { readonly tag: "Read"; readonly step: Step<I, C>; readonly decode: (cells: Cells) => string }
+	| { readonly tag: "Read"; readonly step: Step<I>; readonly decode: (cells: Cells) => string }
 
 /**
  * A refusal a write can raise for a constraint its compile left checked, matched by SQLSTATE and constraint name
- * (pg's DatabaseError `code` and `constraint`).
+ * (pg's DatabaseError `code` and `constraint`); `id` is the constraint's id in the schema.
  */
-export interface Refusal<I, C, K extends string> {
+export interface Refusal<I, K extends string> {
 	readonly sqlstate: string
 	readonly constraint: string
 	readonly id: K
-	readonly witness: Witness<I, C>
+	readonly witness: Witness<I>
 }
 
 /** A staging table a load fills by `COPY ... FROM STDIN (FORMAT binary)` before its apply call. */
@@ -121,24 +105,30 @@ export interface Stage<I> {
 export interface LiveSpec {
 	readonly publication: string
 	/** `schema.table` to the positions of its key columns in a pgoutput tuple. */
-	readonly relations: ReadonlyArray<{ readonly relation: string; readonly key: ReadonlyArray<number> }>
+	readonly relations: ReadonlyArray<{
+		readonly relation: string
+		readonly key: ReadonlyArray<number>
+	}>
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Programs: five closed cases, each needing one capability and run by one protocol
-// ---------------------------------------------------------------------------------------------------------------
-
-/** A read: one statement, one READ COMMITTED snapshot. Needs QueryCap. */
-export interface Read<I, C, Row, N extends Cardinality> {
+/**
+ * A read: one statement in one READ ONLY transaction. Needs QueryDb. `R` names the roles that may run it. `decode`
+ * reads every row into the output: the row itself for cardinality `One` (exactly one row, else a defect), the rows
+ * in result-key order for `Many`.
+ */
+export interface Read<I, O, R extends string> {
 	readonly tag: "Read"
 	readonly name: string
-	readonly step: Step<I, C>
-	readonly cardinality: N
-	readonly decode: (cells: Cells) => Row
+	readonly roles: ReadonlyArray<R>
+	readonly step: Step<I>
+	readonly cardinality: Cardinality
+	readonly decode: (rows: ReadonlyArray<Cells>) => O
 }
 
 /** Where a keyset page starts. */
-export type KeysetFrom = { readonly tag: "First" } | { readonly tag: "After"; readonly cursor: string }
+export type KeysetFrom =
+	| { readonly tag: "First" }
+	| { readonly tag: "After"; readonly cursor: string }
 
 /** Where a bidirectional keyset page starts. */
 export type BidirectionalFrom =
@@ -146,11 +136,24 @@ export type BidirectionalFrom =
 	| { readonly tag: "Last" }
 	| { readonly tag: "Before"; readonly cursor: string }
 
-/** What a page statement binds: the program's input, the page's size, and where the page starts. */
-export interface PageCall<I, From> {
+/** A page form's tag. */
+export type PageFormTag = "Keyset" | "Bidirectional"
+
+/** Where a page of a form may start. */
+export type FromOf<F extends PageFormTag> = F extends "Keyset" ? KeysetFrom : BidirectionalFrom
+
+/** A page request: the program's input, the page's size (at least one), and where it starts, as its form allows. */
+export interface PageRequest<I, F extends PageFormTag> {
 	readonly input: I
 	readonly size: number
-	readonly from: From
+	readonly from: FromOf<F>
+}
+
+/** What a page statement binds: a request of either form (each statement reads the members it needs). */
+export interface PageCall<I> {
+	readonly input: I
+	readonly size: number
+	readonly from: BidirectionalFrom
 }
 
 /** A page's edge: no rows beyond it, or the cursor that reads the rows beyond it. */
@@ -160,25 +163,26 @@ export type Edge = { readonly tag: "End" } | { readonly tag: "More"; readonly cu
  * A page's statements, one per start; each asks for `size + 1` rows so the runtime knows whether more follow.
  * `last` and `before` answer rows in descending key order; the runtime reverses them.
  */
-export type PageForm<I, C> =
+export type PageForm<I> =
 	| {
 			readonly tag: "Keyset"
-			readonly first: Step<PageCall<I, KeysetFrom>, C>
-			readonly after: Step<PageCall<I, KeysetFrom>, C>
+			readonly first: Step<PageCall<I>>
+			readonly after: Step<PageCall<I>>
 	  }
 	| {
 			readonly tag: "Bidirectional"
-			readonly first: Step<PageCall<I, BidirectionalFrom>, C>
-			readonly after: Step<PageCall<I, BidirectionalFrom>, C>
-			readonly last: Step<PageCall<I, BidirectionalFrom>, C>
-			readonly before: Step<PageCall<I, BidirectionalFrom>, C>
+			readonly first: Step<PageCall<I>>
+			readonly after: Step<PageCall<I>>
+			readonly last: Step<PageCall<I>>
+			readonly before: Step<PageCall<I>>
 	  }
 
-/** A keyset page. Needs QueryCap. */
-export interface Page<I, C, Row, F extends PageForm<I, C>["tag"]> {
+/** A keyset page. Needs QueryDb. */
+export interface Page<I, Row, F extends PageFormTag, R extends string> {
 	readonly tag: "Page"
 	readonly name: string
-	readonly form: Extract<PageForm<I, C>, { readonly tag: F }>
+	readonly roles: ReadonlyArray<R>
+	readonly form: Extract<PageForm<I>, { readonly tag: F }>
 	readonly decode: (cells: Cells) => Row
 	readonly cursorOf: (row: Row) => string
 }
@@ -191,50 +195,47 @@ export interface PageOf<Row> {
 }
 
 /**
- * A write: one bare statement, the call of its installed SECURITY DEFINER function
- * (`SELECT * FROM "__grizzle_<root>".w_…($1, …)`), run in autocommit, so the statement commits as it ends. Its locks,
- * strata, maintenance, constraint checks and per-statement advice are the function's; it checks the fence first
- * (GZ001); its rows are the read-back, one content-addressed composite. Needs QueryCap.
+ * A write: one call of its installed SECURITY DEFINER function (`SELECT * FROM "__grizzle_<root>".w_…(…)`), owned by
+ * the role's writer role. Its locks, strata, maintenance, constraint checks and per-statement advice are the
+ * function's; its one row is the read-back, a content-addressed composite. Needs QueryDb.
  */
-export interface Write<I, C, O, K extends string> {
+export interface Write<I, O, K extends string, R extends string> {
 	readonly tag: "Write"
 	readonly name: string
-	readonly call: Step<I, C>
+	readonly roles: ReadonlyArray<R>
+	readonly call: Step<I>
 	/** The outcome, from the call's rows. */
 	readonly outcome: (rows: ReadonlyArray<Cells>) => O
-	readonly refusals: ReadonlyArray<Refusal<I, C, K>>
+	readonly refusals: ReadonlyArray<Refusal<I, K>>
 }
 
-/** A load: `BEGIN`, COPY into each staging table, one call of its apply function (`a_…`), `COMMIT`. Needs CopyCap. */
-export interface Load<I, C, O, K extends string> {
+/** A load: COPY into each staging table, then one call of its apply function (`a_…`), in one transaction. */
+export interface Load<I, O, K extends string, R extends string> {
 	readonly tag: "Load"
 	readonly name: string
+	readonly roles: ReadonlyArray<R>
 	readonly stages: NonEmpty<Stage<I>>
-	readonly apply: Step<I, C>
+	readonly apply: Step<I>
 	readonly outcome: (rows: ReadonlyArray<Cells>) => O
-	readonly refusals: ReadonlyArray<Refusal<I, C, K>>
+	readonly refusals: ReadonlyArray<Refusal<I, K>>
 }
 
-/** A live read: a keyed snapshot handed over to the installation's replication stream. Needs ReplicateCap. */
-export interface Watch<I, C, Row> {
+/** A live read: a keyed snapshot handed over to the installation's replication stream. Needs a live leader. */
+export interface Watch<I, Row, R extends string> {
 	readonly tag: "Watch"
 	readonly name: string
+	readonly roles: ReadonlyArray<R>
 	/** One READ COMMITTED statement answering the rows and, in its last column, `pg_current_snapshot()`. */
-	readonly snapshot: Step<I, C>
+	readonly snapshot: Step<I>
 	readonly decode: (cells: Cells) => Row
 	readonly keyOf: (row: Row) => string
 	readonly live: LiveSpec
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Logins and roles
-// ---------------------------------------------------------------------------------------------------------------
-
 /**
- * The fence. Every statement a program sends checks it in the database: a write or apply function first thing, a read
- * by its `assert_fence($1)` one-time filter. A mismatch raises `sqlstate` (GZ001, constraint `grizzle_fence`);
- * then, and on a catalog-drift SQLSTATE, the runtime discards the client and runs `diagnose` once on a fresh one,
- * whose one `text` column names the StaleReason.
+ * The fence. The prologue checks the binding's contract and raises `sqlstate` (GZ001) with `constraint`
+ * (`grizzle_fence`) on a mismatch; on that, and on a catalog-drift SQLSTATE, the runtime discards the client and runs
+ * `diagnose($1 contract)` once on a fresh one, whose one `text` column names the StaleReason.
  */
 export interface Fence {
 	readonly sqlstate: string
@@ -249,19 +250,34 @@ export type PlanVerdict =
 	| { readonly tag: "Matched" }
 	| { readonly tag: "NotMatched"; readonly items: ReadonlyArray<string> }
 
-/** One statement the elected verifier plans: PREPARE, then EXPLAIN EXECUTE with typed dummy arguments. */
+/**
+ * One statement the elected verifier plans: PREPARE (under a `v_` name), then EXPLAIN EXECUTE with typed dummies; the
+ * generated `judge` reads `EXPLAIN (FORMAT JSON)`'s document as the text the server sent.
+ */
 export interface VerifyCase {
 	readonly statement: string
 	readonly prepare: string
 	readonly explain: string
-	readonly judge: (mode: PlanAdviceMode, plan: unknown) => PlanVerdict
+	readonly judge: (mode: PlanAdviceMode, plan: string) => PlanVerdict
 }
 
-/** A role: its name, the decoder of its claims from a verified Clerk token's payload, and the programs it may run. */
+/**
+ * A role: its name, the PostgreSQL role its calls run as (`SET ROLE` in the prologue; NOLOGIN, granted to the login),
+ * the decoder of its typed claims from a verified Clerk token's payload, and the claims' canonical JSON, which the
+ * prologue puts in `grizzle_r.claims` for the role's policies.
+ */
 export interface Role<Name extends string, C> {
 	readonly name: Name
+	readonly dbRole: string
 	readonly claims: (payload: unknown) => Encoded<C>
-	readonly programs: ReadonlyArray<string>
+	readonly json: (claims: C) => string
+}
+
+/** Who a call runs as: a role and its claims' JSON. Made only by `principal` (run.ts) from a role and typed claims. */
+export interface Principal<Name extends string> {
+	readonly role: Name
+	readonly dbRole: string
+	readonly claims: string
 }
 
 /** A login: the PostgreSQL login role the runtime connects as, and everything its sessions need. */
@@ -270,81 +286,31 @@ export interface Login<Name extends string, Roles> {
 	readonly bindingFormatVersion: 1
 	readonly fingerprint: string
 	readonly contractId: string
-	/** The most connections its pool opens: the login's declared `connections`. */
+	/** The most connections its query pool opens: the login's declared `connections`. */
 	readonly connections: number
-	/** The login's declared bound on one call, in milliseconds: also its role's server-side `statement_timeout`. */
+	/** The most connections its load pool opens (clients out of pipeline mode): the login's declared `loads`. */
+	readonly loadConnections: number
+	/** The login's declared bound on one call, in milliseconds. */
 	readonly slaMillis: number
 	readonly fence: Fence
-	/** One row of the handshake's facts (docs/generated-module.md "Handshake"), run once per pool or isolate. */
+	/** Every domain constraint an input can break, by constraint name, and the domain it belongs to. */
+	readonly domains: ReadonlyArray<{ readonly constraint: string; readonly domain: string }>
+	/**
+	 * The one SELECT after `BEGIN` of every call: `$1` the role to `SET ROLE` to, `$2` the remaining deadline in whole
+	 * milliseconds (at least 1) for `statement_timeout`, `transaction_timeout` and `lock_timeout`, `$3` the claims'
+	 * JSON for `grizzle_r.claims`, `$4` the statement's advice, `$5` the contract id the fence checks.
+	 */
+	readonly prologue: Statement
+	/** One row of the handshake's facts (docs/generated-module.md section 5.5), run once per pool or isolate. */
 	readonly handshake: Statement
 	/** The binding's lease: `lease_binding($1 deployment, $2 fingerprint)`, renewed when a quarter of `ttlMillis` passed. */
 	readonly lease: { readonly statement: Statement; readonly ttlMillis: number }
 	readonly verifier: {
 		/** The transaction-level advisory lock key (a decimal int8) that elects one verifier per installation. */
 		readonly lockKey: string
-		/** Calls `record_plan_mode($1 mode, $2 verdicts)`. */
+		/** Records one verdict: `record_plan_verdict($1 mode, $2 statement, $3 verdict tag, $4 notes text[])`. */
 		readonly record: Statement
 		readonly cases: ReadonlyArray<VerifyCase>
 	}
 	readonly roles: Roles
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Type-level readers
-// ---------------------------------------------------------------------------------------------------------------
-
-/* oxlint-disable no-explicit-any -- the existentials of every program's type parameters */
-
-/** Any program of a capability. */
-export type ProgramOf<K extends Cap> = K extends "QueryCap"
-	? Read<any, any, any, Cardinality> | Page<any, any, any, PageForm<any, any>["tag"]> | Write<any, any, any, string>
-	: K extends "CopyCap"
-		? Load<any, any, any, string>
-		: Watch<any, any, any>
-
-/** What a call of a program takes. */
-export type InputOf<P> =
-	P extends Read<infer I, any, any, any>
-		? I
-		: P extends Page<infer I, any, any, infer F>
-			? PageCall<I, F extends "Bidirectional" ? BidirectionalFrom : KeysetFrom>
-			: P extends Write<infer I, any, any, any>
-				? I
-				: P extends Load<infer I, any, any, any>
-					? I
-					: P extends Watch<infer I, any, any>
-						? I
-						: never
-
-/** The claims a program binds. */
-export type ClaimsOf<P> =
-	P extends Read<any, infer C, any, any>
-		? C
-		: P extends Page<any, infer C, any, any>
-			? C
-			: P extends Write<any, infer C, any, any>
-				? C
-				: P extends Load<any, infer C, any, any>
-					? C
-					: P extends Watch<any, infer C, any>
-						? C
-						: never
-
-/** What a call of a program answers. */
-export type OutputOf<P> =
-	P extends Read<any, any, infer R, infer N>
-		? N extends "One"
-			? R
-			: ReadonlyArray<R>
-		: P extends Page<any, any, infer R, any>
-			? PageOf<R>
-			: P extends Write<any, any, infer O, any>
-				? O
-				: P extends Load<any, any, infer O, any>
-					? O
-					: never
-
-/** The constraints a write or load can be refused for. */
-export type RefusalOf<P> = P extends Write<any, any, any, infer K> ? K : P extends Load<any, any, any, infer K> ? K : never
-
-/* oxlint-enable no-explicit-any */

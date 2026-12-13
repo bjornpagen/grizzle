@@ -22,10 +22,12 @@
 		"oxlint": "toolchain-oxlint"
 	},
 	"dependencies": {
-		"@bjornpagen/grizzle-text": "workspace:*"
+		"@bjornpagen/grizzle-text": "workspace:*",
+		"pg-copy-streams": "catalog:"
 	},
 	"devDependencies": {
 		"@types/pg": "catalog:",
+		"@types/pg-copy-streams": "catalog:",
 		"effect": "catalog:",
 		"pg": "catalog:"
 	},
