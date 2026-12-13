@@ -43,7 +43,7 @@ import {
 	type RoleName
 } from "#compiler/plan/common.ts"
 import {
-	type InstalledLoad,
+	type CompiledLoad,
 	loadText,
 	loginFootprints,
 	type ProgramFootprints,
@@ -245,12 +245,12 @@ export interface ServedEntry {
 
 /**
  * Where a login's compile takes its loaded members' loads from: `installed`, the installation's compile of each
- * (engine load/compile.ts InstalledLoad, Installation `loads`), which generate and check hold beside their draft's
+ * (engine load/compile.ts CompiledLoad, Installation `loads`), which generate and check hold beside their draft's
  * snapshot, every one of the login's projected into its load file (adapter/served/project.ts loadFilesOf); or
  * `snapshot`, a compile from the snapshot alone, which holds no installation and writes no load file.
  */
 export type LoadsFrom =
-	| { readonly kind: "installed"; readonly loads: ReadonlyArray<InstalledLoad> }
+	| { readonly kind: "installed"; readonly loads: ReadonlyArray<CompiledLoad> }
 	| { readonly kind: "snapshot" }
 
 /**
@@ -343,7 +343,7 @@ export const servedEntry = (
 	changes: ReadonlyMap<string, ServableRole<InstalledSource>>,
 	reads: ReadonlyMap<string, RoleReads>,
 	footprints: ProgramFootprints,
-	installed: ReadonlyArray<InstalledLoad>
+	installed: ReadonlyArray<CompiledLoad>
 ): Effect.Effect<ServedEntry, ServedRefusal> =>
 	Effect.flatMap(
 		Effect.gen(function* () {

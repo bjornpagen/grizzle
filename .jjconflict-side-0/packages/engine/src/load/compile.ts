@@ -9,10 +9,10 @@
  *   re-check (`compiledLoads`): the flight in the load's form (load/stage.ts loadFlight), each relation it inserts into
  *   admitting only the rows no native constraint refuses (load/checks.ts loadAdmits); its refills (load/derive.ts
  *   setRefills); its pre-insert checks and its checks (load/checks.ts loadChecks, load/stage.ts loadRefusalsCheck); and
- *   the dropping of a refused document's rows (`truncateOf`); each bound as a served statement over the installation's
- *   catalog and the apply's temporary tables (load/checks.ts temporaryTables), whose reads ask the installation's index
- *   planning for an index as every served program's do (`loadRequests`), a missed one an internal compiler error. Once
- *   the indexes are planned, each form's transaction advice is printed of its statements' plans (`advisedLoads`).
+ *   the dropping of a refused document's rows (`truncateOf`); each unbound, its form's apply parts (CompiledApply), which
+ *   the installation binds as its variant's apply function over its catalog and the apply's temporary tables
+ *   (load/checks.ts temporaryTables, CompiledLoadForm `temporary`), as it binds every routine (physical/ddl/
+ *   load-apply.ts, load/body.ts applyBlock).
  *
  * @module
  */
@@ -23,12 +23,8 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { Advice } from "#compiler/core/advice.ts"
-import type { CompileError } from "#compiler/core/errors.ts"
 import { artifactFormat } from "#compiler/core/format-version.ts"
 import type { LoginName, ProgramName } from "#compiler/core/ids.ts"
-import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import type { ProgramDesc } from "#compiler/ir/desc.ts"
@@ -48,7 +44,6 @@ import {
 	stratumStatement
 } from "#compiler/load/stage.ts"
 import {
-	type Answers,
 	type LoadInsert,
 	type LoadStage,
 	type SetRefill,
@@ -59,18 +54,17 @@ import {
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import type { InstalledLogin } from "#compiler/physical/ddl/roles.ts"
+import { snapshotAdmission } from "#compiler/physical/ddl/ledger.ts"
 import { foundingTableOf } from "#compiler/physical/ddl/seal.ts"
 import { tableKeyRef } from "#compiler/physical/indexes/engine.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import { transactionAdvice } from "#compiler/sql/advice.ts"
 import {
 	type AddedTable,
 	type CarrierTable,
 	type ColumnDefinition,
 	type Delete,
 	type Dml,
-	type EmittedText,
 	type Expr,
 	type Insert,
 	isSetQuery,
@@ -108,16 +102,13 @@ import {
 } from "#compiler/sql/build.ts"
 import { carrierReadOf, carrierTable, carrierTableReading } from "#compiler/sql/carriers.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
-import { emitStaged, emitText, type Emitting } from "#compiler/sql/emit.ts"
-import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
-import { AdviceScope, type CarrierName, emptyNameMap, type NameMap } from "#compiler/sql/naming.ts"
-import { planRequests, type ReadPlan } from "#compiler/sql/plan.ts"
+import type { IndexRef } from "#compiler/sql/index-ref.ts"
+import type { CarrierName } from "#compiler/sql/naming.ts"
 import { printObjectName, printType } from "#compiler/sql/print.ts"
 import { ReachOf } from "#compiler/sql/reach.ts"
-import { identityHooks, Transform } from "#compiler/sql/transform.ts"
-import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
-import { type Variants, variantsMap, variantsTraverse } from "#compiler/served/variants.ts"
-import { rowUnitLockId } from "#compiler/write/borrow/apply.ts"
+import { identityHooks, Transform, transformStatement } from "#compiler/sql/transform.ts"
+import { type Variants, variantsMap } from "#compiler/served/variants.ts"
+import { applyBorrow, rowUnitLockId } from "#compiler/write/borrow/apply.ts"
 import type { PlacedStatement, StagedInput } from "#compiler/write/program/artifact.ts"
 import { stageTypeOf } from "#compiler/write/program/stages.ts"
 import type { LockProof } from "#compiler/write/program/compile.ts"
@@ -176,35 +167,11 @@ export interface CutKeyRead {
 }
 
 /**
- * A refill of a load bound over the installation (load/types.ts SetRefill): its two statements, its removal then its
- * addition, and its measure, each document's bytes of each side of its change once both have ended.
- */
-export interface LoadRefillText {
-	readonly statements: readonly [removal: LoadStatementText, addition: LoadStatementText]
-	readonly measure: LoadStatementText
-}
-
-export interface LoadStatementText {
-	readonly text: EmittedText
-	readonly types: PlaceholderTypes
-	readonly plan: ReadPlan<AccessIndexRequest>
-	/** Each session table it names (a stage's, CompiledLoadForm `stages`, or one of `tables`), by its name in pg_temp. */
-	readonly tables: ReadonlyArray<string>
-}
-
-/** A check of a load bound over the installation (LoadStatementText), with the layout of the refusals it answers. */
-export interface LoadCheckText extends LoadStatementText {
-	readonly answers: Answers
-}
-
-/**
  * A loaded member compiled for one set of its fill contexts by the installation: its stages, each by its name and
  * input with its copy, whose COPY admits every row (load/types.ts LoadStage); the session's tables beside them, each an
- * added table (sql/ast.ts AddedTable: the twins, the load's refusals and each refill's delta and staged rows), whose
- * commands a load file prints; its statements, bound (LoadStatementText): its pre-insert checks, its strata, one
- * statement each, in its flight's order, its refills, in upkeep order, each its removal, its addition and its measure (load/types.ts
- * SetRefill `statements`), its checks, and the dropping of every stage's rows of documents from
- * `$1` on; and what its flight was proved by, whose units its borrow takes whole.
+ * added table (sql/ast.ts AddedTable: the twins, the load's refusals and each refill's delta and staged rows), which its
+ * open makes; its apply's parts, unbound (CompiledApply); and what its flight was proved by, whose units its borrow
+ * takes whole.
  */
 export interface CompiledLoadForm {
 	readonly stages: ReadonlyArray<{
@@ -219,18 +186,11 @@ export interface CompiledLoadForm {
 	}>
 	readonly tables: ReadonlyArray<AddedTable>
 	/** The session's table of each carrier its statements fill or read (sql/ast.ts CarrierTable, `carrierTablesOf`),
-	 * whose commands a load file prints beside its added tables'. */
+	 * which its open makes beside its added tables. */
 	readonly carriers: ReadonlyArray<CarrierTable>
-	readonly guards: ReadonlyArray<LoadCheckText>
-	readonly strata: ReadonlyArray<NonEmptyReadonlyArray<LoadStatementText>>
-	readonly refills: ReadonlyArray<LoadRefillText>
-	readonly checks: ReadonlyArray<LoadCheckText>
-	readonly truncate: LoadStatementText
-	/**
-	 * Its cut (load/served.ts ServedLoadForm `cut`): the query answering the least document a key of which, of a unit
-	 * the load writes, an earlier document writes too; none where the load writes no unit but sealed ones.
-	 */
-	readonly cut: { readonly kind: "none" } | { readonly kind: "query"; readonly query: LoadStatementText }
+	/** Every table its apply reads that the installation's catalog does not hold as its statements bind it, by name:
+	 * its session's tables and each sealed unit's founding table (load/checks.ts temporaryTables, `withTemporary`). */
+	readonly temporary: ReadonlyMap<NameKey, BindTable>
 	readonly locks: LockProof
 	/**
 	 * The relations its statements read that no index planning serves, by the name a request names each by: the apply's
@@ -240,8 +200,8 @@ export interface CompiledLoadForm {
 	readonly unplanned: ReadonlySet<string>
 	/**
 	 * The key each keyed table of `unplanned` is created with, by the relation a request names it by (physical/indexes
-	 * engine.ts tableKeyRef): each sealed unit's founding table's, what a load's advice pins a keyed read of one to
-	 * (`advisedLoads`); no session table is keyed.
+	 * engine.ts tableKeyRef): each sealed unit's founding table's, what the apply's advice pins a keyed read of one
+	 * to; no session table is keyed.
 	 */
 	readonly keys: ReadonlyMap<string, IndexRef>
 	/**
@@ -266,7 +226,7 @@ export interface CompiledApply
 	}>
 }
 
-/** A loaded member compiled by the installation (CompiledLoadForm), by its login and name, before its advice. */
+/** A loaded member compiled by the installation (CompiledLoadForm), by its login and name. */
 export interface CompiledLoad {
 	readonly login: LoginName
 	/**
@@ -277,14 +237,6 @@ export interface CompiledLoad {
 	readonly member: ProgramName
 	readonly desc: ProgramDesc
 	readonly variants: Variants<CompiledLoadForm>
-}
-
-/** A loaded member as the installation holds it: each form with its transaction's advice, printed of its plans. */
-export interface InstalledLoad {
-	readonly login: LoginName
-	readonly role: string
-	readonly member: ProgramName
-	readonly variants: Variants<CompiledLoadForm & { readonly advice: Advice }>
 }
 
 /** The temporary table a refill of the stored relation of table `table` records its net change in (RefillDelta). */
@@ -301,10 +253,10 @@ const stagedTable = (table: ObjectName): ObjectName => ({
 })
 
 /**
- * The statement dropping every row of `stages` of a document from `$1` on (load/apply.ts `truncate`): one DELETE of the
+ * The statement dropping every row of `stages` of a document from `document` on (load/body.ts handler): one DELETE of the
  * first stage, each other's a data-modifying CTE of it, so a runner sends one statement however many stages it drops.
  */
-const truncateOf = (stages: NonEmptyReadonlyArray<ObjectName>, from: Expr): Delete => {
+const truncateOf = (stages: NonEmptyReadonlyArray<ObjectName>, document: Expr): Delete => {
 	const alias = "s"
 	const from = (table: ObjectName): Delete => ({
 		kind: "delete",
@@ -312,7 +264,7 @@ const truncateOf = (stages: NonEmptyReadonlyArray<ObjectName>, from: Expr): Dele
 		table,
 		alias,
 		using: [],
-		where: [ge(col(alias, stageOrdinals.document), from)],
+		where: [ge(col(alias, stageOrdinals.document), document)],
 		returning: []
 	})
 	const [first, ...rest] = stages
@@ -323,8 +275,8 @@ const truncateOf = (stages: NonEmptyReadonlyArray<ObjectName>, from: Expr): Dele
 	}
 }
 
-/** `catalog` with the apply's temporary tables `temporary` beside the installation's own. */
-const withTemporary = (
+/** `catalog` with the apply's temporary tables `temporary` beside the installation's own: what its apply binds over. */
+export const withTemporary = (
 	catalog: ReadCatalog,
 	temporary: ReadonlyMap<NameKey, BindTable>
 ): ReadCatalog => ({
@@ -411,8 +363,8 @@ const carrierTablesOf = (
 }
 
 /** `statement` with every read of a carrier a read of its table of `tables` (sql/carriers.ts carrierTableReading). */
-const carriersReadIn = (tables: ReadonlyMap<CarrierName, CarrierTable>, statement: Dml): Dml =>
-	new Transform({
+const carriersReadIn = <S extends Dml>(tables: ReadonlyMap<CarrierName, CarrierTable>, statement: S): S =>
+	transformStatement(statement, {
 		...identityHooks,
 		fromSource: (source) => {
 			const carrier = carrierReadOf(source)
@@ -427,7 +379,7 @@ const carriersReadIn = (tables: ReadonlyMap<CarrierName, CarrierTable>, statemen
 						carrier.alias
 					)
 		}
-	}).dml(statement)
+	})
 
 /**
  * Each stored relation the apply's inserts into `twins` reach refilled (load/derive.ts setRefills), over the
@@ -732,44 +684,13 @@ const compiledForm = (
 			)
 		}))
 	])
-	const binding: Emitting = {
-		kind: "advised",
-		scope: new AdviceScope(),
-		catalog: withTemporary(catalog, temporary)
-	}
 	const tables: ReadonlyArray<AddedTable> = [
 		...[...relations.values()].filter((r) => twins.has(r.relation)).map(addedTableOf),
 		loadRefusals,
 		...refills.flatMap((r) => [deltaAdded(derive, r), stagedAdded(derive, r)])
 	]
-	/** Each session table, a stage or one of `tables`, by its printed name, to its own name. */
-	const session = new Map(
-		[
-			...stages.map((s) => s.table.name),
-			...tables.map((t) => t.name),
-			...[...carriers.values()].map((t) => t.name)
-		].map(
-			(name) => [printObjectName({ schema: "pg_temp", name }), name] as const
-		)
-	)
-	const reach = new ReachOf()
-	/** The session tables a bound statement names (LoadStatementText `tables`), each once, in the order it names them. */
-	const named = (statement: SqlStatement): ReadonlyArray<string> => {
-		reach.statement(statement)
-		return [...new ReachOf().statement(statement).reach().relations].flatMap((relation) => {
-			const name = session.get(relation)
-			return name === undefined ? [] : [name]
-		})
-	}
-	const bound = (statement: Dml, names: NameMap): LoadStatementText => {
-		const emitted = emitText(carriersReadIn(carriers, statement), names, binding)
-		return { text: emitted.text, types: emitted.types, plan: emitted.plan, tables: named(emitted.bound) }
-	}
-	/** A per-call statement of the flight, every input of it read from its stage (sql/emit.ts emitStaged). */
-	const staged = (statement: Dml, names: NameMap): LoadStatementText => {
-		const sent = emitStaged(carriersReadIn(carriers, statement), names, binding)
-		return { text: sent.text, types: sent.types, plan: sent.emitted.plan, tables: named(sent.emitted.bound) }
-	}
+	/** A statement of the apply, each carrier it reads read from the session's table of it. */
+	const read = <S extends Dml>(statement: S): S => carriersReadIn(carriers, statement)
 	const cut = cutOf(
 		b,
 		inserts,
@@ -781,14 +702,37 @@ const compiledForm = (
 	]
 	const stageTables = mapNonEmpty(stages, (s) => s.table)
 	const apply: CompiledApply = {
-		cut,
-		guards: checked.guards.map((g) => ({ answers: g.answers, query: checkQuery(g.query) })),
-		strata: flight.statements.map((s) => s.placed.ast),
-		refills: refills.map((r) => ({ statements: r.statements, measure: r.measure })),
-		checks: checks.map((c) => ({ answers: c.answers, query: checkQuery(c.query) })),
-		truncate: (from) => truncateOf(stageTables, from)
+		cut: cut.kind === "none" ? cut : { kind: "query", query: read(cut.query) },
+		guards: checked.guards.map((g) => ({ answers: g.answers, query: read(checkQuery(g.query)) })),
+		strata: flight.statements.map((s) => read(stratumStatement(s.stratum))),
+		refills: refills.map((r) => ({
+			statements: [read(r.statements[0]), read(r.statements[1])] as const,
+			measure: read(r.measure)
+		})),
+		checks: checks.map((c) => ({ answers: c.answers, query: read(checkQuery(c.query)) })),
+		truncate: (document) => truncateOf(stageTables, document)
 	}
-	const form = {
+	const reach = new ReachOf()
+	for (const statement of [
+		...(apply.cut.kind === "query" ? [apply.cut.query] : []),
+		...apply.guards.map((g) => g.query),
+		...apply.strata,
+		...apply.refills.flatMap((r) => [...r.statements, r.measure]),
+		...apply.checks.map((c) => c.query),
+		apply.truncate(param(1, types.integer))
+	]) {
+		reach.statement(statement)
+	}
+	const session = new Set(
+		[
+			...stages.map((s) => s.table.name),
+			...tables.map((t) => t.name),
+			...[...carriers.values()].map((t) => t.name)
+		].map((name) => printObjectName({ schema: "pg_temp", name }))
+	)
+	const reached = reach.reach()
+	const written = new Set(reached.writes.map((w) => w.relation))
+	return {
 		stages: ((cutKeys) =>
 			stages.map((s) => ({
 				stage: s.table.name,
@@ -799,47 +743,14 @@ const compiledForm = (
 			})))(cutKeysOf(b, inserts, stages)),
 		tables,
 		carriers: [...carriers.values()],
-		guards: checked.guards.map((g) => ({
-			...bound(checkQuery(g.query), emptyNameMap),
-			answers: g.answers
-		})),
-		strata: flight.statements.map(
-			(s) => [staged(stratumStatement(s.stratum), s.stratum.names)] as const
-		),
-		refills: refills.map(
-			(r): LoadRefillText => ({
-				statements: [bound(r.statements[0], emptyNameMap), bound(r.statements[1], emptyNameMap)],
-				measure: bound(r.measure, emptyNameMap)
-			})
-		),
-		checks: checks.map((c) => ({
-			...bound(checkQuery(c.query), emptyNameMap),
-			answers: c.answers
-		})),
-		truncate: bound(truncateOf(stageTables, param(1, types.integer)), emptyNameMap),
-		cut:
-			cut.kind === "none" ? cut : { kind: "query" as const, query: bound(cut.query, emptyNameMap) },
+		temporary,
 		locks: write.locks,
 		unplanned: new Set([...temporary.values()].map((table) => table.relation)),
-		keys: tableKeys(b)
-	}
-	const reached = reach.reach()
-	const written = new Set(reached.writes.map((w) => w.relation))
-	return {
-		...form,
-		apply,
+		keys: tableKeys(b),
 		reached: [...reached.relations]
-			.filter(
-				(relation) =>
-					![
-						...form.stages.map((t) => t.stage),
-						...form.tables.map((t) => t.name),
-						...form.carriers.map((t) => t.name)
-					].some(
-						(name) => printObjectName({ schema: "pg_temp", name }) === relation
-					)
-			)
-			.map((relation) => ({ relation, written: written.has(relation) }))
+			.filter((relation) => !session.has(relation))
+			.map((relation) => ({ relation, written: written.has(relation) })),
+		apply
 	}
 }
 
@@ -864,6 +775,32 @@ export const compiledLoads = (
 	}))
 
 /**
+ * What a variant's apply of `form` opens with in the installation of builder `b` (physical/ddl/load-apply.ts
+ * ApplyEntry, load/body.ts ApplyParts): the snapshot's admission of the apply's `fingerprint` argument (physical/ddl/
+ * ledger.ts snapshotAdmission), which refuses a load file of another snapshot, and its borrow of the units its flight
+ * was proved by, each written one exclusive and each only read shared, in the installation's lock order, handing the
+ * borrow function the apply's `reserve` argument (write/borrow/apply.ts applyBorrow). Both are arguments: the snapshot's
+ * fingerprint digests the apply's own CREATE, and the reserve counts the installation's planned relations, neither of
+ * which stands while the installation is compiled (BULK-SET LANDING 2, L2's ruling).
+ */
+export const applyEntryOf = (
+	b: InstallBuilder,
+	form: CompiledLoadForm,
+	args: { readonly fingerprint: Expr; readonly reserve: Expr }
+): { readonly admit: Expr; readonly borrow: Select } => ({
+	admit: snapshotAdmission(b.schema, args.fingerprint),
+	borrow: applyBorrow(
+		b.schema,
+		b.order,
+		{
+			written: form.locks.borrows.flatMap((l) => (l.mode === "exclusive" ? [l.lock] : [])),
+			read: form.locks.borrows.flatMap((l) => (l.mode === "exclusive" ? [] : [l.lock]))
+		},
+		args.reserve
+	).statement
+})
+
+/**
  * The installed role of the login `login` among `logins`, proved adopted to the installation's owner by the
  * installation's `statements` (sql/ast.ts AdoptRole), so the owner's apply may enter it to replay a refused document as
  * the login's call; an internal error where none adopts it.
@@ -882,78 +819,3 @@ export const adoptedRole = (
 		: defect(`the load's owner is no member of login ${role}: no adoptRole`)
 }
 
-/** Every statement of a form, in the order a runner may send them. */
-const formStatements = (form: CompiledLoadForm): ReadonlyArray<LoadStatementText> => [
-	...(form.cut.kind === "query" ? [form.cut.query] : []),
-	...form.guards,
-	...form.strata.flat(),
-	...form.refills.flatMap((r) => [...r.statements, r.measure]),
-	...form.checks,
-	form.truncate
-]
-
-/** Every form of a split tree, holding side first. */
-const variantsList = <C>(variants: Variants<C>): ReadonlyArray<C> =>
-	variants.kind === "change"
-		? [variants.change]
-		: [...variantsList(variants.holding), ...variantsList(variants.lacking)]
-
-/**
- * The index requests of every read of `load`'s statements over the installation's relations, which the installation
- * asks an index for as it asks a served program's (ir/desc.ts programAt); a read of the apply's own temporary tables
- * and each sealed unit's founding table asks none (CompiledLoadForm `unplanned`), each read by the key it is created
- * with.
- */
-export const loadRequests = (load: CompiledLoad): ReadonlyArray<AccessIndexRequest> =>
-	variantsList(load.variants).flatMap((form) => {
-		return formStatements(form)
-			.flatMap((s) => planRequests(s.plan))
-			.filter((request) => !form.unplanned.has(request.relation))
-	})
-
-/**
- * `resolve` with each keyed read of a table of `form` no index planning plans landing on the key it is created with
- * (CompiledLoadForm `keys`), its search pinned there; a read of such a table no key of it serves, a stage's among
- * them, an internal error: a load reads a stage whole, the outer side of its joins.
- */
-const keyedUnder = (form: CompiledLoadForm, resolve: PlanResolver): PlanResolver => ({
-	index: (request, needs) => {
-		if (!form.unplanned.has(request.relation)) {
-			return resolve.index(request, needs)
-		}
-		const key = form.keys.get(request.relation)
-		return key === undefined
-			? defect(`a keyed read of ${request.relation}, a table of a load no key of which serves it`)
-			: { kind: "served", index: key }
-	},
-	pinned: (request, needs) => form.unplanned.has(request.relation) || resolve.pinned(request, needs)
-})
-
-/**
- * Each of `loads` with each form's transaction advice printed of its statements' plans, every read resolved by the
- * installation's indexes (`resolve`), refused as UninstalledIndex where none serves a read (sql/advice.ts
- * transactionAdvice).
- */
-export const advisedLoads = (
-	loads: ReadonlyArray<CompiledLoad>,
-	resolve: PlanResolver
-): Result.Result<ReadonlyArray<InstalledLoad>, CompileError> =>
-	Result.each(loads, (load) =>
-		Result.map(
-			variantsTraverse(load.variants, (form) =>
-				Result.map(
-					transactionAdvice(
-						formStatements(form).map((s) => s.plan),
-						keyedUnder(form, resolve)
-					),
-					(advice) => ({ ...form, advice })
-				)
-			),
-			(variants): InstalledLoad => ({
-				login: load.login,
-				role: load.role,
-				member: load.member,
-				variants
-			})
-		)
-	)

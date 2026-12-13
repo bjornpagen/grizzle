@@ -113,7 +113,7 @@ import {
 	handleRenames,
 	installationOver,
 	lossText,
-	type InstalledLoad,
+	type CompiledLoad,
 	type MigrationDraft,
 	type MigrationFolder,
 	planMigration,
@@ -367,7 +367,7 @@ export type ServedBasis =
 	| { readonly kind: "noLogin" }
 	| ({ readonly kind: "logins" } & ServedLogins & {
 			/** The installation's compile of each loaded member's load (Installation `loads`), which its load file prints. */
-			readonly loads: ReadonlyArray<InstalledLoad>
+			readonly loads: ReadonlyArray<CompiledLoad>
 	  })
 
 /** Each login's plan: planned before the installation. */

@@ -37,7 +37,7 @@ import {
 } from "#compiler/plan/common.ts"
 import {
 	type CallStatements,
-	type InstalledLoad,
+	type CompiledLoad,
 	loadFile,
 	type ServedLoad,
 	servedStatements
@@ -140,13 +140,13 @@ export interface ServedCompiler<L extends AnyLogin> {
 	) => Effect.Effect<StatementsLogin, ServedRefusal>
 	/**
 	 * The load file of each loaded member of the login with `workloads`, of the installation's compile of its load among
-	 * `installed` (engine load/compile.ts InstalledLoad, Installation `loads`), projected as generate projects it
+	 * `installed` (engine load/compile.ts CompiledLoad, Installation `loads`), projected as generate projects it
 	 * (adapter/served/project.ts loadFilesOf), its text read back as a runner reads the committed file (engine
 	 * load/json.ts loadFile).
 	 */
 	readonly servedLoadsOf: (
 		workloads: ReadonlyArray<AnyWorkload>,
-		installed: ReadonlyArray<InstalledLoad>
+		installed: ReadonlyArray<CompiledLoad>
 	) => Effect.Effect<ReadonlyArray<ServedLoad>, ServedRefusal>
 }
 

@@ -43,7 +43,7 @@ import {
 	type LawId
 } from "#compiler/plan/common.ts"
 import {
-	type InstalledLoad,
+	type CompiledLoad,
 	type ServedLoad,
 	servedLoadOf,
 	variantsMap
@@ -462,7 +462,7 @@ const projectedUnder =
 export const loadFilesOf = (
 	compiled: CompiledServed,
 	file: ServedFile,
-	installed: ReadonlyArray<InstalledLoad>
+	installed: ReadonlyArray<CompiledLoad>
 ): Result.Result<ReadonlyArray<ServedLoad>, CompileError | RefusedProgram> =>
 	Result.gen(function* () {
 		const { snapshot } = compiled
@@ -500,7 +500,6 @@ export const loadFilesOf = (
 							),
 							matchers: file.matchers,
 							closed: file.closed,
-							order: snapshot.derived.borrows.order,
 							planned: snapshot.derived.planned,
 							prologue: file.prologue,
 							worldRole: role.theory,

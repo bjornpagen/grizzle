@@ -1,51 +1,54 @@
 /**
  * A loaded member's load file projected (lane BULK-H, load/served.ts ServedLoad): the installation's compile of its load
- * (load/compile.ts InstalledLoad) printed as its runner sends it, beside what its login's served compile projected of
+ * (load/compile.ts CompiledLoad) printed as its runner sends it, beside what its login's served compile projected of
  * its write for each set of its fill contexts (its per-call served write, the values its declaration bound and the array
  * members a document supplies facts for) and of its one role (its contexts, its classifier) and its snapshot (its
- * codes, its lock order, its planned relations): every statement printed under its login's fence and named where a
- * runner sends it more than once a session (Prepared), its borrow over the installation's lock order, holding one lock
- * of the server's table per unit beside what its transaction holds of its relations (`loadReserve`).
+ * codes, its planned relations): each form its stages' COPYs and the calls of its installed open and apply, named
+ * (Prepared), its apply handed the entries of the server's lock table its transaction holds beside its borrows
+ * (`loadReserve`).
  *
  * @module
  */
-import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
-import type { BorrowLock, LockOrder } from "#compiler/core/certificate.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import type { HeldName } from "#compiler/core/identity.ts"
+import { type HeldName, identifierOf, identity } from "#compiler/core/identity.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { type Prepared, prepared } from "#compiler/core/prepared.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { Sla } from "#compiler/core/sla.ts"
-import { fenceQuery, ownerEntry } from "#compiler/deploy/ledger/ledger.ts"
+import { ownerEntry } from "#compiler/deploy/ledger/ledger.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import type { ClosedRows } from "#compiler/ir/rel.ts"
-import type { CompiledLoadForm, InstalledLoad, LoadStatementText } from "#compiler/load/compile.ts"
-import type { ControlText, ServedLoad, ServedLoadForm, ServedLoadStatement } from "#compiler/load/served.ts"
-import { ownerApplySetting } from "#compiler/core/identity.ts"
+import { applyVariables } from "#compiler/load/body.ts"
+import type { CompiledLoadForm, CompiledLoad } from "#compiler/load/compile.ts"
+import type { ControlText, ServedLoad, ServedLoadForm } from "#compiler/load/served.ts"
+import { variantKey } from "#compiler/physical/ddl/load-apply.ts"
 import { loginStartupDifference } from "#compiler/physical/ddl/startup.ts"
 import type { PlannedGraph } from "#compiler/physical/planned/graph.ts"
 import type { ServedWrite } from "#compiler/runtime/write/flight.ts"
 import type { ArrayMember } from "#compiler/runtime/write/members.ts"
 import type { ServedMatchers } from "#compiler/scalar/regex/matcher.ts"
 import type { ServedContext, ServedPrologue, ServedRefusals } from "#compiler/served/forms.ts"
-import type { Variants } from "#compiler/served/variants.ts"
+import type { HeldContext, Variants } from "#compiler/served/variants.ts"
 import type { EmittedText, Expr, SqlStatement, TransactionControl } from "#compiler/sql/ast.ts"
+import { costChosen, emitText, stageCopy } from "#compiler/sql/emit.ts"
 import {
-	addedCommands,
-	carrierCommands,
-	costChosen,
-	emitText,
-	stageTexts
-} from "#compiler/sql/emit.ts"
-import { call, lit, param, provedSelect, targetAs, types } from "#compiler/sql/build.ts"
+	call,
+	col,
+	lit,
+	param,
+	provedSelect,
+	qualifiedCall,
+	target,
+	targetAs,
+	types
+} from "#compiler/sql/build.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
 import type { ParamValue } from "#compiler/types/core/phantom.ts"
-import { applyBorrow } from "#compiler/write/borrow/apply.ts"
 import { transactionLocks } from "#compiler/write/borrow/function.ts"
 
 /** A loaded member's per-call write of one set of its fill contexts, as its login's served compile projected it. */
@@ -59,11 +62,11 @@ export interface LoadWriteServed {
  * What a load file is projected from beside its installed load (`servedLoadOf`): its login's name, its snapshot's
  * fingerprint, its base's schema, the
  * login's SLA, the installation's PlanAdvice, its one role's contexts and classifier, the codes, matchers and closed
- * relations its writes load under, the installation's lock order and planned relations, and its per-call write of each
+ * relations its writes load under, the installation's planned relations, and its per-call write of each
  * set of its fill contexts (LoadWriteServed), split as its installed load's forms are.
  */
 export interface LoadFileInput {
-	readonly installed: InstalledLoad
+	readonly installed: CompiledLoad
 	readonly login: string
 	readonly fingerprint: SchemaFingerprint
 	readonly schema: string
@@ -74,7 +77,6 @@ export interface LoadFileInput {
 	readonly rosters: ReadonlyMap<HeldName, RosterCodes>
 	readonly matchers: ServedMatchers
 	readonly closed: ReadonlyMap<string, ClosedRows>
-	readonly order: LockOrder
 	readonly planned: PlannedGraph
 	readonly writes: Variants<LoadWriteServed>
 	/** The login's served prologue and the installed role of the member's world, which a replay enters as a call does. */
@@ -86,32 +88,22 @@ export interface LoadFileInput {
 const variantsZip = <A, B, C>(
 	a: Variants<A>,
 	b: Variants<B>,
-	f: (a: A, b: B) => C
+	f: (a: A, b: B, contexts: ReadonlyArray<HeldContext>) => C,
+	contexts: ReadonlyArray<HeldContext>
 ): Variants<C> => {
 	if (a.kind === "change" && b.kind === "change") {
-		return { kind: "change", change: f(a.change, b.change) }
+		return { kind: "change", change: f(a.change, b.change, contexts) }
 	}
 	if (a.kind === "split" && b.kind === "split" && a.context === b.context) {
 		return {
 			kind: "split",
 			context: a.context,
-			holding: variantsZip(a.holding, b.holding, f),
-			lacking: variantsZip(a.lacking, b.lacking, f)
+			holding: variantsZip(a.holding, b.holding, f, [...contexts, { context: a.context, holding: true }]),
+			lacking: variantsZip(a.lacking, b.lacking, f, [...contexts, { context: a.context, holding: false }])
 		}
 	}
 	return defect("a load's installed forms and its served writes split over the same contexts")
 }
-
-/**
- * The owner-apply marker an apply sets first (ServedLoad `mark`): its one setting set local to the transaction, under
- * which the installation's guards, captures and judge stand aside for the installation's owner, so an apply issues no
- * DDL and holds no table ACCESS EXCLUSIVE, its reads beside it unblocked.
- */
-const markOf = (): SqlStatement => settingOf(ownerApplySetting.name, ownerApplySetting.value)
-
-/** The setting `name` set to `value` local to the transaction, one statement (`set_config(name, value, true)`). */
-const settingOf = (name: string, value: string): SqlStatement =>
-	settingsOf([{ parameter: name, value: lit.text(value, types.text) }])
 
 /** Each setting set local to the transaction, in order, one statement (`set_config(parameter, value, true)` each). */
 const settingsOf = (
@@ -154,10 +146,6 @@ const control = (statement: TransactionControl): ControlText =>
 
 const controlText = nominal<EmittedText, ControlText>()
 
-/** A statement a runner may send more than once a session, named (core/prepared.ts). */
-const named = (statement: LoadStatementText) =>
-	prepared({ text: statement.text, types: statement.types })
-
 /**
  * The entries of the server's lock table an apply of `form` holds beside its borrow's locks: each installed relation its
  * statements reach (CompiledLoadForm `reached`), its indexes, and the TOAST relations of one it writes, as the
@@ -177,105 +165,93 @@ export const loadReserve = (form: CompiledLoadForm, planned: PlannedGraph): numb
 	(form.tables.length + form.carriers.length) * 3 +
 	transactionLocks
 
-/** The units a form's flight borrows (CompiledLoadForm `locks`): those it borrows exclusive, its written, and the rest. */
-const unitsOf = (
-	form: CompiledLoadForm
-): { readonly written: ReadonlyArray<BorrowLock>; readonly read: ReadonlyArray<BorrowLock> } => ({
-	written: form.locks.borrows.flatMap((b) => (b.mode === "exclusive" ? [b.lock] : [])),
-	read: form.locks.borrows.flatMap((b) => (b.mode === "exclusive" ? [] : [b.lock]))
-})
+/**
+ * The calls of a form's open and apply (ServedLoadForm `open`, `apply`), installed in schema `schema` under the names
+ * their member `member` and variant path `contexts` digest (physical/ddl/load-apply.ts variantKey): the open of no
+ * parameter, and the apply of the input's count of documents (`$1`), the file's fingerprint (`$2`) and the reserve
+ * (`$3`), its one row's columns by name.
+ */
+const callsOf = (
+	schema: string,
+	member: string,
+	contexts: ReadonlyArray<HeldContext>
+): { readonly open: Prepared<EmittedText>; readonly apply: Prepared<EmittedText> } => {
+	const key = variantKey(contexts)
+	const fn = (identifier: string) =>
+		({ kind: "qualified", schema, name: identifier, volatility: "VOLATILE" }) as const
+	const applied = "a"
+	return {
+		open: preparedOf(
+			provedSelect("oneRow", [target(qualifiedCall(fn(identifierOf(identity.loadOpen(member, key))), []))], [], [])
+		),
+		apply: preparedOf(
+			provedSelect(
+				"oneRow",
+				[applyVariables.end, applyVariables.at, applyVariables.refusals].map((column) =>
+					targetAs(col(applied, column), column)
+				),
+				[
+					{
+						kind: "function",
+						call: qualifiedCall(fn(identifierOf(identity.loadApply(member, key))), [
+							param(1, types.integer),
+							param(2, types.text),
+							param(3, types.bigint)
+						]),
+						alias: applied,
+						columns: { kind: "named", names: [], ordinality: false },
+						lateral: false,
+						rows: "set"
+					}
+				],
+				[]
+			)
+		)
+	}
+}
 
-/** A form of an installed load (InstalledLoad `variants`). */
-type InstalledForm = InstalledLoad["variants"] extends Variants<infer F> ? F : never
+/** A form of an installed load (CompiledLoad `variants`). */
+type InstalledForm = CompiledLoad["variants"] extends Variants<infer F> ? F : never
 
 /**
- * The load file of `input` (the module's doc): every form of its installed load beside its served write, under its
- * login's fence (deploy/ledger/ledger.ts fenceQuery), its owner's entry (ownerEntry) and its owner-apply marker
- * (`markOf`).
+ * The load file of `input` (the module's doc): every form of its installed load beside its served write, each its stages'
+ * COPYs and the calls of its open and apply (`callsOf`) with its reserve (`loadReserve`), and the claims of the entry
+ * (deploy/ledger/ledger.ts ownerEntry).
  */
 export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, CompileError> =>
 	Result.flatMap(ownerEntry(input.schema, input.planAdvice), (entry) =>
 		catchRefusal((): ServedLoad => {
-			const fence = fenceQuery(input.schema)
-			const formOf = (form: InstalledForm, served: LoadWriteServed): ServedLoadForm => {
-				const reserve = loadReserve(form, input.planned)
-				const borrow = applyBorrow(
-					input.schema,
-					input.order,
-					unitsOf(form),
-					lit.int(reserve, types.bigint)
-				)
-				const emitted = emitText(borrow.statement, emptyNameMap, costChosen)
-				const stages = form.stages.map((s) => ({
+			const formOf = (
+				form: InstalledForm,
+				served: LoadWriteServed,
+				contexts: ReadonlyArray<HeldContext>
+			): ServedLoadForm => ({
+				write: served.write,
+				bound: served.bound,
+				members: served.members,
+				stages: form.stages.map((s) => ({
 					stage: s.stage,
 					input: s.input,
-					texts: stageTexts(s.copy, fence),
+					copy: stageCopy(s.copy),
 					keys: s.keys,
 					cutKeys: s.cutKeys
-				}))
-				/** Each session table of the form by its name, as the commands that make it: a stage's CREATE (one simple
-				 * Query, its fence among it), an added table's commands (sql/emit.ts addedCommands), a carrier table's
-				 * (sql/emit.ts carrierCommands). */
-				const made = new Map<string, NonEmptyReadonlyArray<EmittedText>>([
-					...stages.map((s) => [s.stage, [s.texts.create]] as const),
-					...form.tables.map((t) => [t.name, addedCommands(t)] as const),
-					...form.carriers.map((t) => [t.name, carrierCommands(t)] as const)
-				])
-				/** A statement of the form, named, with the session tables it names as the commands that make them. */
-				const statementOf = (statement: LoadStatementText): ServedLoadStatement => ({
-					text: named(statement),
-					tables: statement.tables.map((name) =>
-						defined(made.get(name), `the session table ${name}, which a load's statement names, among its form's`)
-					)
-				})
-				return {
-					write: served.write,
-					bound: served.bound,
-					members: served.members,
-					stages,
-					guards: form.guards.map((g) => ({ ...statementOf(g), answers: g.answers })),
-					strata: form.strata.map((stratum) => {
-						const [first, ...rest] = stratum
-						return [statementOf(first), ...rest.map(statementOf)] as const
-					}),
-					refills: form.refills.map((r) => ({
-						statements: [statementOf(r.statements[0]), statementOf(r.statements[1])] as const,
-						measure: statementOf(r.measure)
-					})),
-					checks: form.checks.map((c) => ({ ...statementOf(c), answers: c.answers })),
-					borrow: {
-						text: prepared({ text: emitted.text, types: emitted.types }),
-						entries: reserve + borrow.borrows
-					},
-					cut:
-						form.cut.kind === "none"
-							? { kind: "none" }
-							: { kind: "query", ...statementOf(form.cut.query) },
-					truncate: statementOf(form.truncate),
-					advice: form.advice
-				}
-			}
+				})),
+				...callsOf(input.schema, input.installed.member, contexts),
+				reserve: loadReserve(form, input.planned)
+			})
 			return {
 				login: input.login,
 				member: input.installed.member,
 				fingerprint: input.fingerprint,
 				schema: input.schema,
 				sla: input.sla,
-				admit: prepared(entry.admit),
-				advise:
-					entry.advise.kind === "absent"
-						? { kind: "absent" }
-						: { kind: "pinned", text: prepared(entry.advise.statement) },
 				claims: prepared(entry.claims),
 				contexts: input.contexts,
 				refusals: input.refusals,
 				rosters: input.rosters,
 				matchers: input.matchers,
 				closed: input.closed,
-				variants: variantsZip(input.installed.variants, input.writes, formOf),
-				mark: preparedOf(markOf()),
-				savepoint: control({ kind: "savepoint" }),
-				rollback: control({ kind: "rollbackToSavepoint" }),
+				variants: variantsZip(input.installed.variants, input.writes, formOf, []),
 				call: {
 					enter: preparedOf(enterOf()),
 					loginRole: input.installed.role,

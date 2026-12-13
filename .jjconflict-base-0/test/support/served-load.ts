@@ -1,6 +1,6 @@
 /**
  * A loaded member's load file as a test reads it: the installed template's compile of each loaded member's load
- * (engine load/compile.ts InstalledLoad, Installation `loads`), projected as `grizzle generate` projects it beside the
+ * (engine load/compile.ts CompiledLoad, Installation `loads`), projected as `grizzle generate` projects it beside the
  * login's served file (adapter/served/project.ts loadFilesOf), its text read back as a runner reads the committed file
  * (engine load/json.ts loadFile), so a test runs the file a deployment reads.
  */

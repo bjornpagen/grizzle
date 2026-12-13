@@ -14,15 +14,7 @@ export type {
 	KeyRead,
 	StageKeys
 } from "#compiler/load/ingest.ts"
-export type {
-	ServedBorrow,
-	ServedCheck,
-	ServedLoad,
-	ServedLoadForm,
-	ServedLoadRefill,
-	ServedLoadStage,
-	ServedLoadStatement
-} from "#compiler/load/served.ts"
+export type { ServedLoad, ServedLoadForm, ServedLoadStage } from "#compiler/load/served.ts"
 export { docOrdinal, refusalColumns } from "#compiler/load/types.ts"
 export { loadFile } from "#compiler/load/json.ts"
 export type { Answers, ApplyOutcome, DocOrdinal, Refusal } from "#compiler/load/types.ts"

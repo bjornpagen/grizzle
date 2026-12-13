@@ -326,5 +326,9 @@ export const carrierCommands = (carrier: CarrierTable): NonEmptyReadonlyArray<Em
 
 export const stageTexts = (copy: StageCopy, fence: LockTable): StageTexts => ({
 	create: emitted(printStageCreate({ kind: "createStage", fence, copy })),
-	copy: emitCatalog({ kind: "copyStage", copy })
+	copy: stageCopy(copy)
 })
+
+/** `copy`'s stage's COPY ... FROM STDIN (FORMAT binary) alone, which a load's stage is filled by (load/served.ts
+ * ServedLoadStage `copy`), into the table its form's open made. */
+export const stageCopy = (copy: StageCopy): EmittedText => emitCatalog({ kind: "copyStage", copy })

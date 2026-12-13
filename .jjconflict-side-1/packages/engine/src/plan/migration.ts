@@ -5,7 +5,7 @@
  * the footprint and the basis, is plan/serve.ts's.
  */
 export type { ManifestStatement } from "#compiler/sql/ast.ts"
-export type { InstalledLoad } from "#compiler/load/compile.ts"
+export type { CompiledLoad } from "#compiler/load/compile.ts"
 export { loadFile, loadText } from "#compiler/load/json.ts"
 export { servedLoadOf } from "#compiler/load/project.ts"
 export type { ServedLoad } from "#compiler/load/served.ts"
