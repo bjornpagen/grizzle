@@ -34,7 +34,7 @@ import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
 import { borrowFunctionDdl } from "#compiler/write/borrow/function.ts"
-import { warmedMemory, widestPlan } from "#test/pg/plan-bounds/warm-memory.fixtures.ts"
+import { borrowStatementsName, warmedMemory, widestPlan } from "#test/pg/plan-bounds/warm-memory.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -107,7 +107,7 @@ export const aWarmedSessionHoldsNoMoreThanItsBound = property.exhaust(finite(wid
 				const borrowBody = borrowFunction.body
 				const borrowStatements = "declare" in borrowBody ? borrowBody.body.length : 1
 				const borrowHeld = Arr.reduce(
-					Arr.filter(contexts, (c) => c.name === "borrow statements"),
+					Arr.filter(contexts, (c) => c.name === borrowStatementsName),
 					0,
 					(n, c) => n + c.contexts
 				)

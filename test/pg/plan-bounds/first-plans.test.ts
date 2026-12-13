@@ -80,10 +80,10 @@ export const aFirstCallPlansNoMoreThanItsMembersFirstPlans = property.exhaust(fi
 	],
 	kills: [
 		{
-			file: "packages/engine/src/physical/planned/graph.ts",
-			original: "\t\t\t\t\t\tplans(bound)\n",
-			replacement: "",
-			why: "An integer FOR's bounds go uncounted, each of which PL/pgSQL plans as it enters the loop: a write that borrows plans past its first plans."
+			file: "packages/engine/src/program/planned.ts",
+			original: "\t\t(call.frame.kind === \"write\" ? queriesOf(committingFrame) : 0)\n",
+			replacement: "\t\t0\n",
+			why: "A write's xid read before its COMMIT goes uncounted, which its session's first call plans: a write plans past its first plans."
 		},
 		{
 			file: "packages/engine/src/physical/planned/graph.ts",

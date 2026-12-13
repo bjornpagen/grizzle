@@ -10407,15 +10407,6 @@ class Binder {
 			}
 			case "assign":
 				return { ...s, value: plain(s.value) }
-			case "forRange": {
-				const [b0, ...bs] = s.body
-				return {
-					...s,
-					from: plain(s.from),
-					to: plain(s.to),
-					body: [this.pl(b0), ...bs.map((x) => this.pl(x))]
-				}
-			}
 			case "deleteEach": {
 				const query = s.query
 				const bound = this.#planned(
@@ -10713,9 +10704,8 @@ export const plannedOf = (
 			{ sql: printPlannedQuery({ kind: "expr", expr: fn.body }), params: exprParams(fn.body) }
 		]
 	}
-	/** The variables in scope where a statement stands, each by its type: the function's parameters and declarations,
-	 * and inside an integer FOR its variable, an integer of the loop's own (sql/ast.ts PlStatement `forRange`). */
-	let declared: ReadonlyMap<string, TypeRef> = new Map(
+	/** The variables in scope where a statement stands, each by its type: the function's parameters and declarations. */
+	const declared: ReadonlyMap<string, TypeRef> = new Map(
 		[...fn.params, ...fn.body.declare].map((d) => [d.name, d.type] as const)
 	)
 	const out: Array<PlannedStatement> = []
@@ -10786,15 +10776,6 @@ export const plannedOf = (
 					query(s.query)
 					walk(s.body)
 					break
-				case "forRange": {
-					expr(s.from)
-					expr(s.to)
-					const outer = declared
-					declared = new Map([...outer, [s.variable, types.integer]])
-					walk(s.body)
-					declared = outer
-					break
-				}
 				case "perform": {
 					const performed = s.query
 					placed((t) => {

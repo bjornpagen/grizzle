@@ -98,13 +98,6 @@ const foldable = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> 
 				return [...(readsPrefix((t) => t.select(s.query)) ? [s] : []), ...foldable(s.body)]
 			case "deleteEach":
 				return readsPrefix((t) => t.select(s.query)) ? [s] : []
-			case "forRange":
-				return [
-					...(Arr.some([s.from, s.to], (e) => holdsQuery(e) && readsPrefix((t) => t.expr(e)))
-						? [s]
-						: []),
-					...foldable(s.body)
-				]
 			case "case":
 			case "whenFound":
 			case "wholeReads":

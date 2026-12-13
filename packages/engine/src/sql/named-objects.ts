@@ -135,7 +135,6 @@ const plWrites = (statements: ReadonlyArray<PlStatement>, into: Names): void => 
 				plWrites(s.else, into)
 				break
 			case "forQuery":
-			case "forRange":
 				plWrites(s.body, into)
 				break
 			case "deleteEach":

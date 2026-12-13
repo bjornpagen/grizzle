@@ -3005,12 +3005,6 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 			)
 			plStatements(out.nested(), statement.body)
 			return out.line("END LOOP;")
-		case "forRange":
-			out.line(
-				`FOR ${quoteIdent(statement.variable)} IN ${exprText(statement.from)} .. ${exprText(statement.to)} LOOP`
-			)
-			plStatements(out.nested(), statement.body)
-			return out.line("END LOOP;")
 		case "perform":
 			return performLine(out, statement.query)
 		case "modify":

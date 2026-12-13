@@ -323,7 +323,6 @@ const childStatementsOf = (s: PlStatement): ReadonlyArray<PlStatement> => {
 		case "case":
 			return Arr.flatMap(s.whens, (w) => w.body)
 		case "forQuery":
-		case "forRange":
 		case "whenFound":
 		case "wholeReads":
 			return s.body
@@ -450,8 +449,6 @@ const setBy = (s: PlStatement): ReadonlyArray<string> => {
 			return s.into
 		case "forQuery":
 			return s.variables
-		case "forRange":
-			return [s.variable]
 		case "deleteEach":
 			return [`${s.cursor}_row`]
 		case "if":
@@ -911,7 +908,6 @@ const upkeepRunsIn = (routine: JudgeFunction): ReadonlyArray<UpkeepRun> => {
 			case "assign":
 				break
 			case "forQuery":
-			case "forRange":
 			case "whenFound":
 			case "wholeReads":
 			case "case":
