@@ -43,7 +43,9 @@ numerics `R.Numeric`, digests `R.Sha256`, instants `bigint` epoch microseconds, 
 
 The data members below are exactly what `Grizzle.Program` (level 5) holds and are JSON-representable; the function
 members ("Codecs") are printed from the wire types the data names. In the JSON fixture form
-(`packages/run/test/fixtures/*.program.json`, which C-DATA's tests compare against) each function member is absent.
+(`packages/run/test/fixtures/*.program.json`, which C-DATA's tests compare against) each function member is absent;
+`web.program.json` is the first, and `web.install.sql` beside it the installation it binds, written by hand in the
+shape this page states, for the runtime's PostgreSQL tests.
 
 ### Statements
 
@@ -127,7 +129,10 @@ interface Login {
 }
 ```
 
-- **The prologue** is the one SELECT after `BEGIN` of every call. Its parameters, in order: `$1` the role's
+- **The prologue** is the one SELECT after `BEGIN` of every call: a plain SELECT of `set_config(…, true)` calls and,
+  last, the fence function, run as the login itself. It is never one SECURITY DEFINER function, since PostgreSQL
+  refuses to set `role` inside one; the fence function is SECURITY DEFINER and executable by every read role. Its
+  parameters, in order: `$1` the role's
   `dbRole` (`set_config('role', $1, true)`: `SET LOCAL ROLE` into the role's read role, a NOLOGIN role granted to the
   login), `$2` the call's remaining deadline in whole milliseconds, at least 1 (`statement_timeout`,
   `transaction_timeout`, `lock_timeout`, all local), `$3` the claims' JSON (`grizzle_r.claims`, which the role's
@@ -191,8 +196,13 @@ BEGIN READ ONLY          -- BEGIN for a write
 COMMIT
 ```
 
-- A `BEGIN` that does not answer `BEGIN` fails the call; the statements after it cannot have run outside a
-  transaction, as the login holds no grant of its own and the prologue's `SET LOCAL ROLE` took no effect.
+- pg writes a Sync after every message, so a failed `BEGIN` would let the later messages run in autocommit. That is
+  harmless by construction: the login holds no grant of its own, every function the compiler installs has EXECUTE
+  revoked from PUBLIC, and a `set_config(…, true)` outside a transaction lasts one statement, so the statement after
+  it runs as the bare login and is refused. A `BEGIN` that does not answer `BEGIN`, and a `COMMIT` that does not answer
+  `COMMIT` (an aborted transaction answers `ROLLBACK`), fail the call as a rollback (`Unavailable`, `server`).
+- A call whose deadline passed before anything was sent fails `Unavailable` (`deadline`) and sends nothing.
+- A client goes back to the pool only after its `COMMIT` answered `COMMIT`, so it is idle; any other end destroys it.
 - A page binds `{ input, size, from }` and runs the statement its `from` names (`First` → `first`, `After c` →
   `after`, `Last` → `last`, `Before c` → `before`); it answers the first `size` rows in key order with
   `after: More(cursorOf(row))` when the extra row came, and `before` likewise for the backward statements (`End`
@@ -201,8 +211,11 @@ COMMIT
   then (57014, 55P03, 25P04: `Unavailable`, retry safe). Past the deadline, a direct connection asks the server to
   cancel (`pg_cancel_backend` of the client's backend, from a fresh connection; Hyperdrive relies on the server's
   timeouts) and the runtime waits up to `slaMillis` more for the answer.
-- **Commit-unknown.** A write's pipeline holds its COMMIT, so once it is handed to pg any server error proves a
-  rollback, and a lost connection or silence past the grace is `CommitUnknown`. A read's is `Unavailable`.
+- **Commit-unknown.** A write's pipeline holds its COMMIT, so once it is handed to pg an ERROR on any message proves
+  a rollback, while a lost connection, silence past the grace, or a FATAL or PANIC answering the COMMIT itself (the
+  server ended the session, perhaps after the commit was durable) is `CommitUnknown`. A FATAL answering an earlier
+  message (25P04, the server's transaction timeout, among them) proves a rollback. A read's every such end is
+  `Unavailable`.
 
 ### Loads
 
@@ -262,7 +275,7 @@ answer twice means the binding caches, and the isolate is refused (`Unavailable`
 | GZ001 or catalog drift, diagnosed | `Stale { reason }` |
 | a write's or load's error matches a refusal `(sqlstate, constraint)` | `Refused { constraint: id, witness: Confirmed keys \| ConcurrentChange }` |
 | no connection; a read's lost connection; 57014, 55P03 or 25P04; any other server error | `Unavailable { retry: "safe", stage }` |
-| a write's or load's COMMIT handed to pg and nothing settled it | `CommitUnknown { retry: "never" }` |
+| a write's or load's COMMIT handed to pg and nothing settled it, or a FATAL or PANIC answered that COMMIT | `CommitUnknown { retry: "never" }` |
 
 A read or page answers `ReadError` (`InputRefused | DomainRefused | Stale | Unavailable`); a write or load
 `WriteError<K>`, which adds `CommitUnknown` and `RefusedFor<K>`. After any error or interruption the client is

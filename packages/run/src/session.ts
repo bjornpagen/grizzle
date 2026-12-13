@@ -3,7 +3,7 @@
  * deployment's transport, and what the runtime learned once per pool or isolate (the handshake's facts, the lease's
  * last renewal). Deployment layers (node.ts, vercel.ts, cloudflare.ts) build them; nothing else does.
  */
-import { Context, type Effect } from "effect"
+import { Context, type Deferred, type Effect } from "effect"
 import { Unavailable } from "#run/errors.ts"
 import type { Connection } from "#run/pg.ts"
 import type { Login, PlanAdviceMode } from "#run/program.ts"
@@ -40,12 +40,18 @@ export interface ServerFacts {
 	readonly recorded: PlanAdviceMode
 }
 
-/** A fact learned once: not yet, or its value. */
-export type Learned<A> = { readonly tag: "Unknown" } | { readonly tag: "Known"; readonly value: A }
+/**
+ * A fact learned once: not yet, being learned by one call (whose answer every other call awaits, so two first calls
+ * never both run the handshake), or its value.
+ */
+export type Learned<A, E> =
+	| { readonly tag: "Unknown" }
+	| { readonly tag: "Learning"; readonly answer: Deferred.Deferred<A, E> }
+	| { readonly tag: "Known"; readonly value: A }
 
 /** What a session learned once and keeps: mutable cells, written only by run.ts. */
 export interface SessionState {
-	facts: Learned<ServerFacts>
+	facts: Learned<ServerFacts, Unavailable>
 	leaseRenewedAt: number
 }
 

@@ -22,6 +22,8 @@ export type Failure =
 			readonly constraint: string
 			readonly detail: string
 			readonly message: string
+			/** Whether the server ended the session with it (severity FATAL or PANIC), not only the statement. */
+			readonly fatal: boolean
 	  }
 	| { readonly tag: "Lost"; readonly message: string }
 
@@ -65,7 +67,9 @@ export const failureOf = (cause: unknown): Failure => {
 					code,
 					constraint: textField(cause, "constraint"),
 					detail: textField(cause, "detail"),
-					message: cause.message
+					message: cause.message,
+					fatal:
+						textField(cause, "severity") === "FATAL" || textField(cause, "severity") === "PANIC"
 				}
 			: { tag: "Lost", message: cause.message }
 	}

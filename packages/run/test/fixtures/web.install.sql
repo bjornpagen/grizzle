@@ -1,0 +1,121 @@
+-- The installation web.program.json binds, written by hand in the shape docs/generated-module.md states, for the
+-- runtime's PostgreSQL 19 tests: two relations, a domain, the internals schema with the prologue, the fence and its
+-- diagnosis, the handshake, the cache probe, the lease, the verifier's record, a write function and a load's apply.
+-- Run as a superuser in a fresh database; it creates the login `web`, the read role `r_author`, the writer `w_author`.
+
+CREATE ROLE web LOGIN NOINHERIT NOBYPASSRLS;
+CREATE ROLE r_author NOLOGIN;
+CREATE ROLE w_author NOLOGIN;
+GRANT r_author TO web WITH INHERIT FALSE, SET TRUE;
+ALTER ROLE web SET plan_cache_mode = force_generic_plan;
+ALTER ROLE r_author SET plan_cache_mode = force_generic_plan;
+
+CREATE SCHEMA qti;
+CREATE SCHEMA "__grizzle_qti";
+
+CREATE DOMAIN qti."ItemId" AS text NOT NULL CONSTRAINT "ItemId_check" CHECK (VALUE ~ '^i_[0-9a-z]{1,32}$');
+CREATE DOMAIN qti."StandardId" AS text NOT NULL CONSTRAINT "StandardId_check" CHECK (VALUE ~ '^[A-Z0-9.]{1,64}$');
+
+CREATE TABLE qti."Item" (id qti."ItemId" PRIMARY KEY, title text NOT NULL, standard qti."StandardId" NOT NULL);
+CREATE INDEX "Item_standard" ON qti."Item" (standard, id);
+CREATE TABLE qti."Alignment" (
+	item qti."ItemId" NOT NULL CONSTRAINT "Alignment_item_fkey" REFERENCES qti."Item" (id),
+	standard qti."StandardId" NOT NULL,
+	CONSTRAINT "Alignment_pkey" PRIMARY KEY (item, standard)
+);
+
+CREATE TABLE "__grizzle_qti".installation (
+	id bool PRIMARY KEY CHECK (id),
+	state text NOT NULL,
+	contracts text[] NOT NULL,
+	advice_mode text NOT NULL
+);
+INSERT INTO "__grizzle_qti".installation VALUES (true, 'ready', ARRAY['c_1'], 'Off');
+CREATE TABLE "__grizzle_qti".cache_probe (n int8 NOT NULL);
+INSERT INTO "__grizzle_qti".cache_probe VALUES (0);
+CREATE TABLE "__grizzle_qti".binding_lease (deployment text, fingerprint text, renewed timestamp NOT NULL, PRIMARY KEY (deployment, fingerprint));
+CREATE TABLE "__grizzle_qti".plan_verdict (mode text, statement text, verdict text NOT NULL, notes text[] NOT NULL, PRIMARY KEY (mode, statement));
+CREATE UNLOGGED TABLE "__grizzle_qti".st_items (xact xid8 NOT NULL DEFAULT pg_current_xact_id(), id text NOT NULL, title text NOT NULL, standard text NOT NULL);
+
+-- The fence the prologue calls last, after its set_configs took the role: SET ROLE cannot run inside a SECURITY
+-- DEFINER function, so the prologue is a plain SELECT of set_config calls and this check.
+CREATE FUNCTION "__grizzle_qti".fence(contract text) RETURNS bool LANGUAGE plpgsql STABLE AS $$
+BEGIN
+	IF NOT EXISTS (SELECT FROM "__grizzle_qti".installation WHERE state = 'ready' AND contract = ANY (contracts)) THEN
+		RAISE EXCEPTION USING ERRCODE = 'GZ001', CONSTRAINT = 'grizzle_fence', MESSAGE = 'the installation does not serve this binding';
+	END IF;
+	RETURN true;
+END $$ SECURITY DEFINER SET search_path = pg_catalog;
+
+CREATE FUNCTION "__grizzle_qti".diagnose(contract text) RETURNS text LANGUAGE sql STABLE AS $$
+	SELECT CASE WHEN state = 'migrating' THEN 'Migrating' WHEN contract = ANY (contracts) THEN 'Behind' ELSE 'Migrated' END
+	FROM "__grizzle_qti".installation
+$$ SECURITY DEFINER SET search_path = pg_catalog;
+
+CREATE FUNCTION "__grizzle_qti".handshake() RETURNS TABLE (
+	mode text, recorded text, server_version_num int4, plan_cache_mode text, jit bool, geqo bool,
+	geqo_threshold int4, join_collapse_limit int4, from_collapse_limit int4, stash text
+) LANGUAGE sql STABLE AS $$
+	SELECT
+		CASE WHEN EXISTS (SELECT FROM pg_settings WHERE name = 'pg_plan_advice.feedback_warnings' AND vartype = 'bool') THEN 'On' ELSE 'Off' END,
+		(SELECT advice_mode FROM "__grizzle_qti".installation),
+		current_setting('server_version_num')::int4,
+		current_setting('plan_cache_mode'),
+		current_setting('jit')::bool,
+		current_setting('geqo')::bool,
+		current_setting('geqo_threshold')::int4,
+		current_setting('join_collapse_limit')::int4,
+		current_setting('from_collapse_limit')::int4,
+		coalesce(current_setting('pg_stash_advice.stash_name', true), '')
+$$ SECURITY DEFINER SET search_path = pg_catalog;
+
+CREATE FUNCTION "__grizzle_qti".cache_probe_bump() RETURNS int8 LANGUAGE sql AS $$
+	UPDATE "__grizzle_qti".cache_probe SET n = n + 1 RETURNING n
+$$ SECURITY DEFINER SET search_path = pg_catalog;
+
+CREATE FUNCTION "__grizzle_qti".lease_binding(deployment text, fingerprint text) RETURNS bool LANGUAGE sql AS $$
+	INSERT INTO "__grizzle_qti".binding_lease VALUES (deployment, fingerprint, localtimestamp)
+	ON CONFLICT (deployment, fingerprint) DO UPDATE SET renewed = excluded.renewed
+	RETURNING true
+$$ SECURITY DEFINER SET search_path = pg_catalog;
+
+CREATE FUNCTION "__grizzle_qti".record_plan_verdict(mode text, statement text, verdict text, notes text[]) RETURNS bool
+LANGUAGE sql AS $$
+	INSERT INTO "__grizzle_qti".plan_verdict VALUES (mode, statement, verdict, notes)
+	ON CONFLICT (mode, statement) DO UPDATE SET verdict = excluded.verdict, notes = excluded.notes
+	RETURNING true
+$$ SECURITY DEFINER SET search_path = pg_catalog;
+
+CREATE TYPE "__grizzle_qti".r_align AS (item text, standard text);
+
+CREATE FUNCTION "__grizzle_qti".w_align(item text) RETURNS "__grizzle_qti".r_align LANGUAGE plpgsql AS $$
+DECLARE
+	out "__grizzle_qti".r_align;
+BEGIN
+	PERFORM pg_advisory_xact_lock(hashtextextended(item, 0));
+	INSERT INTO qti."Alignment" VALUES (item::qti."ItemId", 'S.1') RETURNING "Alignment".item, "Alignment".standard INTO STRICT out;
+	RETURN out;
+END $$ SECURITY DEFINER SET search_path = pg_catalog;
+ALTER FUNCTION "__grizzle_qti".w_align(text) OWNER TO w_author;
+
+CREATE FUNCTION "__grizzle_qti".a_items() RETURNS int8 LANGUAGE plpgsql AS $$
+DECLARE
+	n int8;
+BEGIN
+	INSERT INTO qti."Item" SELECT id::qti."ItemId", title, standard::qti."StandardId" FROM "__grizzle_qti".st_items WHERE xact = pg_current_xact_id();
+	GET DIAGNOSTICS n = ROW_COUNT;
+	DELETE FROM "__grizzle_qti".st_items WHERE xact = pg_current_xact_id();
+	RETURN n;
+END $$ SECURITY DEFINER SET search_path = pg_catalog;
+
+GRANT USAGE ON SCHEMA qti, "__grizzle_qti" TO r_author, w_author, web;
+GRANT SELECT ON qti."Item", qti."Alignment" TO r_author;
+GRANT INSERT ON qti."Alignment" TO w_author;
+GRANT SELECT ON qti."Item" TO w_author;
+GRANT EXECUTE ON FUNCTION "__grizzle_qti".fence(text) TO r_author;
+GRANT EXECUTE ON FUNCTION "__grizzle_qti".diagnose(text), "__grizzle_qti".handshake(), "__grizzle_qti".cache_probe_bump(),
+	"__grizzle_qti".lease_binding(text, text), "__grizzle_qti".record_plan_verdict(text, text, text, text[]) TO web;
+GRANT SELECT ON "__grizzle_qti".cache_probe TO web;
+GRANT EXECUTE ON FUNCTION "__grizzle_qti".w_align(text), "__grizzle_qti".a_items() TO r_author;
+GRANT INSERT (id, title, standard) ON "__grizzle_qti".st_items TO r_author;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA "__grizzle_qti" FROM PUBLIC;

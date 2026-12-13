@@ -3,7 +3,18 @@
  * classifies every outcome into the case's error union. Its only SQL is the transaction-control words the protocols
  * name; every other statement is the generated module's.
  */
-import { Array as Arr, Clock, Data, Duration, Effect, Exit, Option, String as Str } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Clock,
+	Data,
+	Deferred,
+	Duration,
+	Effect,
+	Exit,
+	Option,
+	String as Str
+} from "effect"
 import { Deadline, remaining } from "#run/deadline.ts"
 import {
 	CommitUnknown,
@@ -63,7 +74,7 @@ export const principal = <Name extends string, C>(
 /** How a call's messages ended: every answer, the first failure, or nothing by the deadline and its grace. */
 type Ran =
 	| { readonly tag: "Answered"; readonly answers: ReadonlyArray<Answer> }
-	| { readonly tag: "Failed"; readonly failure: Failure }
+	| { readonly tag: "Failed"; readonly failure: Failure; readonly at: number }
 	| { readonly tag: "Silent" }
 
 /** One message's settlement, as `Promise.allSettled` reports it. */
@@ -75,18 +86,19 @@ const settledOf = (message: Promise<Answer>): Promise<PromiseSettledResult<Answe
 
 /** The first failure of settled messages that is not 25P02 (in failed transaction), else the first. */
 const firstFailure = (settled: ReadonlyArray<PromiseSettledResult<Answer>>): Ran => {
-	const failures = Arr.flatMap(settled, (s) =>
-		s.status === "rejected" ? [failureOf(s.reason)] : []
+	const failures = Arr.flatMap(settled, (s, at) =>
+		s.status === "rejected" ? [{ failure: failureOf(s.reason), at }] : []
 	)
-	const first = Arr.findFirst(failures, (f) => f.tag === "Lost" || f.code !== "25P02").pipe(
-		Option.orElse(() => Arr.head(failures))
-	)
+	const first = Arr.findFirst(
+		failures,
+		(f) => f.failure.tag === "Lost" || f.failure.code !== "25P02"
+	).pipe(Option.orElse(() => Arr.head(failures)))
 	return Option.match(first, {
 		onNone: (): Ran => ({
 			tag: "Answered",
 			answers: Arr.flatMap(settled, (s) => (s.status === "fulfilled" ? [s.value] : []))
 		}),
-		onSome: (failure): Ran => ({ tag: "Failed", failure })
+		onSome: ({ failure, at }): Ran => ({ tag: "Failed", failure, at })
 	})
 }
 
@@ -256,11 +268,39 @@ const probeCache = (session: Session, lease: Lease): Effect.Effect<void, Unavail
 }
 
 /** The server's facts, read once per session; a changed mode is logged and starts the verifier, never refusing. */
-const factsOf = (session: Session): Effect.Effect<ServerFacts, Unavailable, Deadline> => {
-	const known = session.state.facts
-	if (known.tag === "Known") {
-		return Effect.succeed(known.value)
-	}
+const factsOf = (session: Session): Effect.Effect<ServerFacts, Unavailable, Deadline> =>
+	Effect.suspend(() => {
+		const learned = session.state.facts
+		switch (learned.tag) {
+			case "Known":
+				return Effect.succeed(learned.value)
+			case "Learning":
+				return Deferred.await(learned.answer)
+			case "Unknown": {
+				const answer = Deferred.makeUnsafe<ServerFacts, Unavailable>()
+				session.state.facts = { tag: "Learning", answer }
+				return handshake(session).pipe(
+					Effect.onExit((exit) => {
+						const settled: Exit.Exit<ServerFacts, Unavailable> = Exit.isSuccess(exit)
+							? exit
+							: Exit.fail(
+									exit.cause.pipe(
+										Cause.findErrorOption,
+										Option.getOrElse(() => unavailable("handshake", "the handshake did not finish"))
+									)
+								)
+						session.state.facts = Exit.isSuccess(exit)
+							? { tag: "Known", value: exit.value }
+							: { tag: "Unknown" }
+						return Deferred.done(answer, settled)
+					})
+				)
+			}
+		}
+	})
+
+/** The handshake itself, run by the one call that learns the session's facts (factsOf). */
+const handshake = (session: Session): Effect.Effect<ServerFacts, Unavailable, Deadline> => {
 	const h = session.login.handshake
 	return leased(session, (lease) =>
 		Effect.flatMap(
@@ -282,9 +322,7 @@ const factsOf = (session: Session): Effect.Effect<ServerFacts, Unavailable, Dead
 				if (judged instanceof Unavailable) {
 					return Effect.fail(judged)
 				}
-				const learned = Effect.sync(() => {
-					session.state.facts = { tag: "Known", value: judged }
-				}).pipe(Effect.as(judged))
+				const learned = Effect.succeed(judged)
 				const announced =
 					judged.mode === judged.recorded
 						? learned
@@ -380,6 +418,13 @@ const renewLease = (session: Session): Effect.Effect<void> =>
 		return session.transport.background(renewal)
 	})
 
+/** Fails a call whose deadline has passed before anything is sent: nothing ran, so a retry is safe. */
+const notPast: Effect.Effect<void, Unavailable, Deadline> = Effect.flatMap(remaining, (left) =>
+	Duration.isZero(left)
+		? Effect.fail(unavailable("deadline", "the deadline passed before the call was sent"))
+		: Effect.void
+)
+
 /** The prologue's parameters: the role, the remaining deadline in whole milliseconds (at least 1), claims, advice, contract. */
 const prologueParams = (
 	session: Session,
@@ -394,6 +439,9 @@ const prologueParams = (
 		session.login.contractId
 	])
 
+/** The position of COMMIT in a call's pipeline: BEGIN, the prologue, the statement, COMMIT. */
+const commitAt = 3
+
 /** A transaction that did not answer: failed inside its lease, so the client is destroyed, then read as its Ran. */
 class NotAnswered extends Data.TaggedError("NotAnswered")<{ readonly ran: Ran }> {}
 
@@ -406,7 +454,8 @@ const protocolViolation = (message: string): Failure => ({
 	code: "08P01",
 	constraint: "",
 	detail: "",
-	message
+	message,
+	fatal: false
 })
 
 /**
@@ -423,6 +472,7 @@ const transact = (
 	params: ReadonlyArray<Param>
 ): Effect.Effect<Ran, Unavailable, Deadline> =>
 	Effect.zip(factsOf(session), prologueParams(session, who, statement.advice)).pipe(
+		Effect.tap(() => notPast),
 		Effect.flatMap(([, prologue]) =>
 			leased(session, (lease) => {
 				const c = lease.connection
@@ -444,7 +494,7 @@ const transact = (
 							: commit?.command !== "COMMIT"
 								? `COMMIT answered ${commit?.command ?? "nothing"}`
 								: ""
-					return ended === "" ? ran : { tag: "Failed", failure: protocolViolation(ended) }
+					return ended === "" ? ran : { tag: "Failed", failure: protocolViolation(ended), at: 0 }
 				}
 				return Effect.flatMap(waitAll(messages, Duration.zero), (first) =>
 					first.tag !== "Silent"
@@ -607,9 +657,11 @@ const failedWrite = <I, K extends string>(
 	who: Principal<string>,
 	refusals: ReadonlyArray<Refusal<I, K>>,
 	failure: Failure,
-	input: I
+	input: I,
+	atCommit: boolean
 ): Effect.Effect<never, WriteError<K>, Deadline> => {
-	if (failure.tag === "Lost") {
+	const settledUnknown = failure.tag === "Lost" || (failure.fatal && atCommit)
+	if (settledUnknown) {
 		return Effect.fail(new CommitUnknown({ retry: "never", stage: "connection" }))
 	}
 	return Option.match(
@@ -646,7 +698,14 @@ export const write = <I, O, K extends string, R extends string>(
 				return out
 			}
 			case "Failed":
-				return yield* failedWrite(session, who, program.refusals, ran.failure, input)
+				return yield* failedWrite(
+					session,
+					who,
+					program.refusals,
+					ran.failure,
+					input,
+					ran.at === commitAt
+				)
 			case "Silent":
 				return yield* new CommitUnknown({ retry: "never", stage: "deadline" })
 		}
@@ -658,7 +717,7 @@ const copied = (copy: Effect.Effect<void, StatementFailed>): Effect.Effect<Ran, 
 		copy.pipe(
 			Effect.match({
 				onSuccess: (): Ran => ({ tag: "Answered", answers: [{ command: "COPY", rows: [] }] }),
-				onFailure: (e): Ran => ({ tag: "Failed", failure: e.failure })
+				onFailure: (e): Ran => ({ tag: "Failed", failure: e.failure, at: 0 })
 			}),
 			Effect.timeoutOption(left),
 			Effect.map(Option.getOrElse((): Ran => ({ tag: "Silent" })))
@@ -685,6 +744,7 @@ export const load = <I, O, K extends string, R extends string>(
 		const streams = yield* Effect.forEach(program.stages, (stage) => encoded(stage.encode(input)))
 		yield* factsOf(session)
 		const prologue = yield* prologueParams(session, who, program.apply.statement.advice)
+		yield* notPast
 		const out = yield* leased(session, (lease) =>
 			Effect.gen(function* () {
 				const c = lease.connection
@@ -699,7 +759,7 @@ export const load = <I, O, K extends string, R extends string>(
 								)
 							: ran.failure.tag === "Lost"
 								? Effect.fail(unavailable("connection", ran.failure.message))
-								: failedWrite(session, who, program.refusals, ran.failure, input)
+								: failedWrite(session, who, program.refusals, ran.failure, input, false)
 				const [begun] = yield* Effect.flatMap(step(c.utility("BEGIN")), beforeCommit)
 				if (begun?.command !== "BEGIN") {
 					return yield* unavailable("server", `BEGIN answered ${begun?.command ?? "nothing"}`)
@@ -725,7 +785,14 @@ export const load = <I, O, K extends string, R extends string>(
 					case "Silent":
 						return yield* new CommitUnknown({ retry: "never", stage: "deadline" })
 					case "Failed":
-						return yield* failedWrite(session, who, program.refusals, committed.failure, input)
+						return yield* failedWrite(
+							session,
+							who,
+							program.refusals,
+							committed.failure,
+							input,
+							true
+						)
 				}
 			})
 		)

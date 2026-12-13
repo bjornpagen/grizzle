@@ -137,6 +137,7 @@ type Reply =
 			readonly code: string
 			readonly constraint: string
 			readonly detail: string
+			readonly fatal: boolean
 	  }
 	| { readonly tag: "Lost" }
 	| { readonly tag: "Silent" }
@@ -201,7 +202,8 @@ const promised = (reply: Reply): Promise<Answer> => {
 						code: reply.code,
 						constraint: reply.constraint,
 						detail: reply.detail,
-						message: reply.code
+						message: reply.code,
+						fatal: reply.fatal
 					}
 				})
 			)
@@ -325,15 +327,16 @@ const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item">): string
 type Drawn = { readonly tag: "Ordinary" } | Reply
 
 const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
-	{ tag: "Server", code: "23505", constraint: "alignment_pkey", detail: "i_1" },
-	{ tag: "Server", code: "23503", constraint: "alignment_item_fkey", detail: "" },
-	{ tag: "Server", code: "23514", constraint: "ItemId_check", detail: "" },
-	{ tag: "Server", code: "23514", constraint: "some_table_check", detail: "" },
-	{ tag: "Server", code: "GZ001", constraint: "grizzle_fence", detail: "" },
-	{ tag: "Server", code: "42883", constraint: "", detail: "" },
-	{ tag: "Server", code: "57014", constraint: "", detail: "" },
-	{ tag: "Server", code: "25P04", constraint: "", detail: "" },
-	{ tag: "Server", code: "42501", constraint: "", detail: "" },
+	{ tag: "Server", code: "23505", constraint: "alignment_pkey", detail: "i_1", fatal: false },
+	{ tag: "Server", code: "23503", constraint: "alignment_item_fkey", detail: "", fatal: false },
+	{ tag: "Server", code: "23514", constraint: "ItemId_check", detail: "", fatal: false },
+	{ tag: "Server", code: "23514", constraint: "some_table_check", detail: "", fatal: false },
+	{ tag: "Server", code: "GZ001", constraint: "grizzle_fence", detail: "", fatal: false },
+	{ tag: "Server", code: "42883", constraint: "", detail: "", fatal: false },
+	{ tag: "Server", code: "57014", constraint: "", detail: "", fatal: false },
+	{ tag: "Server", code: "25P04", constraint: "", detail: "", fatal: true },
+	{ tag: "Server", code: "57P01", constraint: "", detail: "", fatal: true },
+	{ tag: "Server", code: "42501", constraint: "", detail: "", fatal: false },
 	{ tag: "Lost" },
 	{ tag: "Silent" }
 ]
@@ -345,7 +348,7 @@ interface Drawing {
 }
 
 const drawnGen: Gen<Drawn> = weighted([
-	[6, constant<Drawn>({ tag: "Ordinary" })],
+	[3, constant<Drawn>({ tag: "Ordinary" })],
 	[1, element(failing)]
 ])
 
@@ -414,14 +417,17 @@ export const modelOf = (
 			cancels: true
 		}
 	}
+	const at = Arr.findFirstIndex(replies, (r) => r.tag === "Server" || r.tag === "Lost")
 	const failure = Arr.findFirst(replies, (r) => r.tag === "Server" || r.tag === "Lost")
+	const commitUnknown: Outcome = { tag: "Error", error: "CommitUnknown", detail: "connection" }
 	const outcome = Option.match(failure, {
 		onNone: (): Outcome => ({ tag: "Value", value: write ? "aligned" : ["a", "b"] }),
 		onSome: (f): Outcome => {
 			if (f.tag !== "Server") {
-				return write
-					? { tag: "Error", error: "CommitUnknown", detail: "connection" }
-					: { tag: "Error", error: "Unavailable", detail: "connection" }
+				return write ? commitUnknown : { tag: "Error", error: "Unavailable", detail: "connection" }
+			}
+			if (write && f.fatal && Option.exists(at, (i) => i === 3)) {
+				return commitUnknown
 			}
 			if (write && f.code === "23505" && f.constraint === "alignment_pkey") {
 				return { tag: "Error", error: "Refused", detail: "Alignment.key Confirmed i_1" }

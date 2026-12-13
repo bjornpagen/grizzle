@@ -1,8 +1,8 @@
 /**
  * The interpreter's protocols (packages/run/src/run.ts read, write) against a fake pg connection whose replies are
  * drawn: each of a call's four messages (BEGIN, the prologue, the statement, COMMIT) answers ordinarily or fails (a
- * refusal's SQLSTATE and constraint, a domain CHECK, the fence, a catalog change, a server timeout, another server
- * error, a lost connection, silence). Every call ends as the contract's "Errors" table states, sends its messages in
+ * refusal's SQLSTATE and constraint, a domain CHECK, the fence, a catalog change, a server timeout, a session the
+ * server ended (FATAL), another server error, a lost connection, silence). Every call ends as the contract's "Errors" table states, sends its messages in
  * protocol order, gives its client back clean only after a success, and asks a cancellation exactly when the server
  * fell silent past the deadline.
  *
@@ -78,9 +78,15 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 		kills: [
 			{
 				file: "packages/run/src/run.ts",
-				original: 'return Effect.fail(new CommitUnknown({ retry: "never", stage: "connection" }))',
-				replacement: 'return Effect.fail(unavailable("connection", failure.message))',
+				original: 'const settledUnknown = failure.tag === "Lost" || (failure.fatal && atCommit)',
+				replacement: 'const settledUnknown = failure.tag === "Server" && failure.fatal && atCommit',
 				why: "A write whose connection was lost after its pipeline left reads as retry-safe, and a retry commits it twice."
+			},
+			{
+				file: "packages/run/src/run.ts",
+				original: 'const settledUnknown = failure.tag === "Lost" || (failure.fatal && atCommit)',
+				replacement: 'const settledUnknown = failure.tag === "Lost"',
+				why: "A session the server ended while answering COMMIT may have committed; reading it as a rollback invites a second commit."
 			},
 			{
 				file: "packages/run/src/run.ts",
