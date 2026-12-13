@@ -11006,6 +11006,7 @@ class Binder {
 						}
 				}
 			}
+			case "createSessionTable":
 			case "setConstraints":
 				return s
 			case "returnQuery": {
@@ -11320,6 +11321,7 @@ export const plannedOf = (
 				case "returnQuery":
 					query(s.query)
 					break
+				case "createSessionTable":
 				case "setConstraints":
 					break
 				case "into": {

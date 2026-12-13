@@ -1399,6 +1399,7 @@ export class Transform {
 				const query = this.select(s.query)
 				return query === s.query ? s : { ...s, query }
 			}
+			case "createSessionTable":
 			case "setConstraints":
 				return s
 			case "into": {
@@ -1703,7 +1704,7 @@ export class Transform {
 				const add = this.columnDefinition(s.add)
 				return name === s.name && add === s.add ? s : { ...s, name, add }
 			}
-			case "revokeLoginGrants":
+			case "databaseGrants":
 			case "adoptRole":
 			case "endHolders":
 				return s

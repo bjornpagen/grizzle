@@ -42,6 +42,7 @@ import {
 	type RowFunction,
 	type RowScope
 } from "#compiler/physical/ddl/row-functions.ts"
+import { addSecret, type InstallationSecret } from "#compiler/physical/ddl/secret.ts"
 import {
 	claimsEntryDdl,
 	claimsReaderDdl,
@@ -425,6 +426,8 @@ export class InstallBuilder {
 	readonly #columns = new Map<string, number>()
 	/** Every text column of the installation's stored tables (`texts`), read once on first use. */
 	readonly #texts = new Lazy<StoredColumns>()
+	/** The installation's secret (physical/ddl/secret.ts), created where it is first read (`secret`). */
+	readonly #secret = new Lazy<InstallationSecret>()
 
 	constructor(input: {
 		readonly owned: Owned
@@ -1118,6 +1121,14 @@ export class InstallBuilder {
 	 */
 	get texts(): StoredColumns {
 		return this.#texts.read(() => installedTexts(this.model, this.names))
+	}
+
+	/**
+	 * The installation's secret (physical/ddl/secret.ts): created once, where its first reader asks for it, the rule judge
+	 * or a load's mark, so an installation that names no setting of its own holds none.
+	 */
+	get secret(): InstallationSecret {
+		return this.#secret.read(() => addSecret(this))
 	}
 
 	/** What the relation a request names, `relation`, has its indexes and statistics built on (RelationTarget): its

@@ -120,7 +120,7 @@ export const createdIdents = (s: SqlStatement): ReadonlyArray<string> => {
 		case "dropFunction":
 		case "dropTrigger":
 		case "handOverFunction":
-		case "revokeLoginGrants":
+		case "databaseGrants":
 		case "adoptRole":
 		case "endHolders":
 		case "createPublication":

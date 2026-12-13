@@ -792,7 +792,7 @@ const entryDeletes: Readonly<Record<EntryDeletes, ReadonlyArray<"DELETE">>> = {
  * alone. The one derivation of what a role holds on a table: its GRANTs (`writePlan`, `addRole`) print it, and its
  * RoleGrants (`roleGrants`) fold it.
  */
-type TableGrant =
+export type TableGrant =
 	| {
 			readonly kind: "table"
 			readonly relation: string
@@ -838,7 +838,7 @@ const unitedColumnGrants = (
 }
 
 /** The statement of a TableGrant to the role `to`, its relation by its installed table. */
-const grantStatement =
+export const grantStatement =
 	(b: InstallBuilder, to: string) =>
 	(g: TableGrant): SqlStatement => {
 		const installed = b.names.relation(g.relation)

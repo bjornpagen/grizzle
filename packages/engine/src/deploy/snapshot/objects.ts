@@ -143,6 +143,7 @@ export type Installed<O extends AnyObject = ManifestObject> =
 				| "sessionFunction"
 				| "ruleJudge"
 				| "lawFunction"
+				| "loadFunction"
 				| "immutableGuard"
 			readonly object: O
 			readonly create: FunctionHeader
@@ -185,6 +186,7 @@ export type Installed<O extends AnyObject = ManifestObject> =
 	  }
 	| { readonly kind: "decoder"; readonly object: O; readonly create: CreateRole }
 	| { readonly kind: "functionOwner"; readonly object: O; readonly create: CreateRole }
+	| { readonly kind: "applyRole"; readonly object: O; readonly create: CreateRole }
 	| { readonly kind: "rowType"; readonly object: O; readonly create: CreateRowType }
 	| { readonly kind: "declaredFunction"; readonly object: O; readonly create: DeclaredHeader }
 	| {
@@ -424,6 +426,7 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 		case "sessionFunction":
 		case "ruleJudge":
 		case "lawFunction":
+		case "loadFunction":
 		case "immutableGuard": {
 			const header = functionHeaderOf(o.ddl)
 			return header === undefined
@@ -505,6 +508,13 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				o.ddl.slice(2).every((r) => r.kind === "grant")
 				? { kind: o.kind, object: o, create }
 				: malformed("a CREATE ROLE ... NOLOGIN, then its adoption and its grants")
+		}
+		case "applyRole": {
+			const create = adoptedRole(o)
+			return create?.attributes.kind === "nologin" &&
+				o.ddl.slice(2).every((r) => r.kind === "grant" || r.kind === "databaseGrants")
+				? { kind: o.kind, object: o, create }
+				: malformed("a CREATE ROLE ... NOLOGIN, then its adoption, its grants and its database's")
 		}
 		case "rowType":
 			return s?.kind === "createRowType" && o.ddl.slice(1).every((r) => r.kind === "revoke")
@@ -657,6 +667,7 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "sessionFunction":
 		case "ruleJudge":
 		case "lawFunction":
+		case "loadFunction":
 		case "immutableGuard":
 		case "worldFunction":
 		case "role":
@@ -665,6 +676,7 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "publication":
 		case "decoder":
 		case "functionOwner":
+		case "applyRole":
 		case "rowType":
 		case "declaredFunction":
 		case "viewSchema":
@@ -786,6 +798,7 @@ export const builtOver = <O extends AnyObject>(
 		case "sessionFunction":
 		case "ruleJudge":
 		case "lawFunction":
+		case "loadFunction":
 		case "immutableGuard":
 		case "immutableTrigger":
 		case "worldFunction":
@@ -802,6 +815,7 @@ export const builtOver = <O extends AnyObject>(
 		case "publication":
 		case "decoder":
 		case "functionOwner":
+		case "applyRole":
 		case "rowType":
 		case "declaredFunction":
 		case "schema":
@@ -902,6 +916,7 @@ const objectParts = <O extends AnyObject>(
 		case "sessionFunction":
 		case "ruleJudge":
 		case "lawFunction":
+		case "loadFunction":
 		case "immutableGuard":
 		case "worldFunction":
 		case "role":
@@ -917,6 +932,7 @@ const objectParts = <O extends AnyObject>(
 		case "publication":
 		case "decoder":
 		case "functionOwner":
+		case "applyRole":
 		case "rowType":
 		case "declaredFunction":
 		case "schema":

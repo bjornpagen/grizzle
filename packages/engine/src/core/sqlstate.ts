@@ -160,6 +160,13 @@ export const sqlstates = {
 	 */
 	grizzleLoadRefused: brand("23Z02"),
 	/**
+	 * grizzle's own, of class 54: a load's refill whose change passes what one map of a stored relation's rows holds
+	 * (core/wire.ts derivedMapMaxBytes), which its apply's measure raises and the apply's wrapper catches by this code
+	 * alone (physical/ddl/load-apply.ts measured), its writes undone and its end `recut` at the document the change
+	 * passed the bound at; it never leaves the apply's function.
+	 */
+	grizzleDerivedRecut: brand("54Z02"),
+	/**
 	 * grizzle's own, of class 55 (object not in prerequisite state), which the snapshot guard raises (snapshotGuardDdl):
 	 * the ledger holds an unfinished folder, a migration running or stopped part-way; or its latest
 	 * complete target is not the Db's snapshot. Neither is of class 40: the same call on the same Db meets it again.

@@ -661,6 +661,7 @@ const keyIndexOf = (
 		case "snapshotGuard":
 		case "ruleJudge":
 		case "lawFunction":
+		case "loadFunction":
 		case "immutableGuard":
 		case "worldFunction":
 		case "sessions":
@@ -678,6 +679,7 @@ const keyIndexOf = (
 		case "publication":
 		case "decoder":
 		case "functionOwner":
+		case "applyRole":
 		case "rowType":
 		case "declaredFunction":
 		case "lawColumn":

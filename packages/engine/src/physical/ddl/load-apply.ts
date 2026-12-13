@@ -1,0 +1,666 @@
+/**
+ * A loaded member's open and apply, installed (BULK-SET LANDING 2): what a login calls to load documents, so a load is
+ * its COPYs and one call, in one transaction, as the login, through functions of the installation's apply role
+ * (identity.applyRole), never the owner's connection.
+ *
+ * - The apply role: one per installation, NOLOGIN, adopted by the owner (sql/ast.ts AdoptRole) to give it its
+ *   functions, a member of no role and granted to none. It owns each variant's open and apply and the session tables its
+ *   open creates, and holds exactly what their bodies read and write (`applyGrants`, sql/grants.ts statementNeeds), so
+ *   the one code that runs as it is their fixed text: PostgreSQL refuses SET ROLE inside a SECURITY DEFINER function
+ *   (guc.c, "cannot set parameter role within security-definer function"), and no login holds it.
+ * - The open of a variant (`openFunction`): its session tables, its stages and its added tables, each made once a session
+ *   as the apply role, ON COMMIT DELETE ROWS, no constraint and no index, a stage's INSERT granted to the login's world roles alone,
+ *   so the login COPYs into a table it does not own and can neither alter, index, trigger nor drop.
+ * - The apply of a variant (`applyFunction`), `__load_apply_<member>_<digest>(documents int4, fingerprint text, reserve int8)`, returning one row
+ *   ("__end", "__at", "__refusals"): first the probe of every session table its body names (`stagesOwned`), each a
+ *   plain temporary table of this session the apply role owns, else 42501, so no object a login put under a stage's name
+ *   (DISCARD TEMP drops every temporary object of the session, whoever owns it: discard.c ResetTempTableNamespace) is
+ *   read as the apply role; then the mark (`markSet`); then the body (load/body.ts applyBlock), its refills measured
+ *   (`measured`); then SET CONSTRAINTS ALL IMMEDIATE, so every deferred event the apply queued fires under the mark; then
+ *   the mark cleared (`markCleared`) and the row returned. The claims are the login's own prologue's, entered in the
+ *   same transaction before its COPYs, the one way every Db transaction enters them.
+ * - The mark (physical/ddl/definer.ts applyMark): the public `grizzle.apply` and the setting named under the
+ *   installation's secret (physical/ddl/secret.ts), both `on` from the mark to its clearing, so no trigger that yields
+ *   (definer.ts yieldToApply) acts on the apply's writes, and none of the login's after the call is let through: the
+ *   clearing precedes the return, and an error reverts both with its (sub)transaction.
+ *
+ * @module
+ */
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { RoutineAdvice } from "#compiler/core/advice.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
+import { compareStrings } from "#compiler/core/order.ts"
+import type { RoleGrants, TableHeld, TablePrivilege } from "#compiler/core/privilege.ts"
+import { sqlstates } from "#compiler/core/sqlstate.ts"
+import { derivedMapMaxBytes } from "#compiler/core/wire.ts"
+import { type ApplyParts, applyBlock, applyVariables, type RefillBody } from "#compiler/load/body.ts"
+import type { CompiledLoad, CompiledLoadForm } from "#compiler/load/compile.ts"
+import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import { applyMark, revokeExecute } from "#compiler/physical/ddl/definer.ts"
+import { grantStatement, type TableGrant } from "#compiler/physical/ddl/roles.ts"
+import { prefixAt, secretRead, secretRowAt } from "#compiler/physical/ddl/secret.ts"
+import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
+import { noAdvice } from "#compiler/sql/advice.ts"
+import { type HeldContext, variantPaths } from "#compiler/served/variants.ts"
+import type {
+	Expr,
+	ObjectName,
+	SessionTable,
+	PlFunction,
+	PlStatement,
+	Select,
+	SqlStatement
+} from "#compiler/sql/ast.ts"
+import type { ReadCatalog } from "#compiler/sql/bind.ts"
+import {
+	binary,
+	call,
+	cast,
+	col,
+	eq,
+	firstNonNull,
+	fromTable,
+	lit,
+	namedType,
+	objectName,
+	not,
+	operandSelect,
+	or,
+	provedCore,
+	provedSelect,
+	target,
+	types
+} from "#compiler/sql/build.ts"
+import { statementNeeds } from "#compiler/sql/grants.ts"
+import { installedTypes } from "#compiler/sql/type-schemas.ts"
+
+/** A variant's path as its open's and apply's names digest it (identity.loadOpen, identity.loadApply). */
+export const variantKey = (contexts: ReadonlyArray<HeldContext>): string =>
+	JSON.stringify(contexts.map((c) => [c.context, c.holding]))
+
+/** The installation's apply role: its name, and the object every function of it is created after. */
+export interface ApplyRole {
+	readonly role: string
+	readonly node: Node<"setup">
+}
+
+/**
+ * The installation's apply role (the module's doc), created and adopted, with USAGE on each level's schema and the
+ * installation's, and TEMPORARY on the database (sql/ast.ts DatabaseGrant), so its open makes the session's tables.
+ */
+export const addApplyRole = (b: InstallBuilder): ApplyRole => {
+	const named = identity.applyRole(identifierOf(b.settings.levels[0]))
+	const role = b.name(named)
+	const node = b.add(
+		{
+			kind: "applyRole",
+			ident: { kind: "role", name: named },
+			ddl: [
+				{ kind: "createRole", name: role, attributes: { kind: "nologin" } },
+				{ kind: "adoptRole", role },
+				{
+					kind: "grant",
+					privileges: ["USAGE"],
+					on: { kind: "SCHEMA", names: [b.schema, ...mapNonEmpty(b.names.levels, identifierOf)] },
+					to: [{ kind: "role", name: role }]
+				},
+				{ kind: "databaseGrant", action: "grant", privileges: ["TEMPORARY"], role }
+			],
+			reasons: [enforcement(`the loads of schema ${b.owned.name}, which its logins call`)],
+			phase: "setup"
+		},
+		b.levelNodes
+	)
+	return { role, node }
+}
+
+/** The ends of a load's apply (load/body.ts ApplyTerms `end`), the values of its type (`addLoadEnd`). */
+export const loadEnds = ["input", "cut", "refused", "recut"] as const
+
+/** A load's apply's end type: its type, and the object every apply is created after. */
+export interface LoadEnd {
+	readonly type: TypeRef
+	readonly node: Node<"setup">
+}
+
+/**
+ * The type a load's apply ends by (identity.loadEnd): a domain of text whose CHECK admits exactly `loadEnds`, so the
+ * row an apply returns holds no other end, and the runner decodes it once at the wire (an end outside them a defect).
+ */
+export const addLoadEnd = (b: InstallBuilder): LoadEnd => {
+	const named = identity.loadEnd()
+	b.name(named)
+	b.name(identity.domainCheck(named))
+	const node = b.addType(
+		b.names.installation,
+		named,
+		{
+			ddl: [
+				{
+					kind: "createDomain",
+					name: { schema: b.schema, name: identifierOf(named) },
+					base: types.text,
+					collation: "default",
+					constraints: [
+						{
+							kind: "check",
+							name: identifierOf(identity.domainCheck(named)),
+							predicate: or(
+								mapNonEmpty(loadEnds, (end) =>
+									eq({ kind: "domainValue" }, lit.text(end, types.text))
+								)
+							)
+						}
+					]
+				}
+			],
+			reasons: [enforcement("the ends of a load's apply")]
+		},
+		[b.schemaNode]
+	)
+	return { type: namedType(installedTypes(b.schema), identifierOf(named), []), node }
+}
+
+/** The variables of a variant's apply beside the block's (load/body.ts applyVariables): the prefix, a set's text, and the
+ * measure's walk (`measured`), and a stage's owner as the probe reads it (`stagesOwned`). */
+const wrapperVariables = {
+	prefix: "__prefix",
+	set: "__set",
+	owner: "__stage_owner",
+	document: "__m_document",
+	side: "__m_side",
+	bytes: "__m_bytes",
+	sum: "__m_sum",
+	current: "__m_current"
+} as const
+
+const variable = (name: string): Expr => ({ kind: "plVar", name })
+
+/** The SQLSTATE a refill's measure raises past jsonb's bound (`measured`), which the wrapper's guard catches alone. */
+const recutState = sqlstates.grizzleDerivedRecut
+
+/**
+ * The owner of the session table `name` into `__stage_owner`: where pg_class holds a plain temporary table of that name
+ * in this session's temporary schema, its owner's name, read by the catalog's (relname, relnamespace) key, one index
+ * probe; NULL where none stands.
+ */
+const ownerRead = (name: string): PlStatement => ({
+	kind: "into",
+	statement: provedSelect(
+		"keyed",
+		[target(cast(call("pg_get_userbyid", [col("c", "relowner")]), types.text))],
+		[fromTable("pg_catalog", "pg_class", "c")],
+		[
+			eq(col("c", "relname"), lit.text(name, types.text)),
+			eq(col("c", "relnamespace"), call("pg_my_temp_schema", [])),
+			eq(cast(col("c", "relkind"), types.text), lit.text("r", types.text)),
+			eq(cast(col("c", "relpersistence"), types.text), lit.text("t", types.text))
+		]
+	),
+	into: [wrapperVariables.owner]
+})
+
+/** Whether the table `ownerRead` read is the current user's, the apply role's: false where none stands. */
+const ownedByUs: Expr = firstNonNull([
+	eq(variable(wrapperVariables.owner), cast({ kind: "user", name: "CURRENT_USER" }, types.text)),
+	lit.bool(false)
+])
+
+/** The refusal of a session table `name` that is no table the open made, 42501. */
+const notOurs = (name: string): PlStatement => ({
+	kind: "raise",
+	message: `the load's session table ${name} is no table its open made`,
+	using: [{ option: "ERRCODE", value: lit.text("insufficient_privilege", types.text) }]
+})
+
+/**
+ * The probe of one session table `name` (the module's doc): its owner read (`ownerRead`), and 42501 where it is no
+ * plain temporary table of this session the apply role, the current user, owns.
+ */
+const stageOwned = (name: string): ReadonlyArray<PlStatement> => [
+	ownerRead(name),
+	{ kind: "if", branches: [{ condition: not(ownedByUs), body: [notOurs(name)] }], else: [] }
+]
+
+/** A session table's name in pg_temp (sql/ast.ts SessionTable). */
+export const sessionTableName = (t: SessionTable): string =>
+	t.kind === "stage" ? t.copy.stage : t.added.name
+
+/**
+ * The open of a variant (the module's doc) named `name`, making each of `tables` once a session: where none of its name
+ * stands, created (sql/ast.ts PlStatement `createSessionTable`); where the apply role's stands, left; where any other
+ * stands, 42501, so a table a login made under its name is never taken for the open's.
+ */
+export const openFunction = (
+	name: ObjectName,
+	tables: ReadonlyArray<SessionTable>,
+	inserters: NonEmptyReadonlyArray<string>
+): PlFunction => ({
+	kind: "createFunction",
+	language: "plpgsql",
+	runsUnder: "closedPath",
+	name,
+	params: [],
+	returns: "void",
+	volatility: "VOLATILE",
+	parallel: "UNSAFE",
+	security: "DEFINER",
+	advice: noAdvice,
+	body: {
+		declare: [{ name: wrapperVariables.owner, type: types.text }],
+		body: [
+			{ kind: "assign", target: wrapperVariables.owner, value: lit.text("", types.text) },
+			...tables.flatMap((t): ReadonlyArray<PlStatement> => [
+				ownerRead(sessionTableName(t)),
+				{
+					kind: "if",
+					branches: [
+						{
+							condition: not({ kind: "isNotNull", expr: variable(wrapperVariables.owner) }),
+							body: [{ kind: "createSessionTable", table: t, inserters }]
+						},
+						{ condition: not(ownedByUs), body: [notOurs(sessionTableName(t))] }
+					],
+					else: []
+				}
+			])
+		]
+	}
+})
+
+/** The probe of every session table of `tables` (`stageOwned`), in their order. */
+export const stagesOwned = (tables: ReadonlyArray<string>): ReadonlyArray<PlStatement> =>
+	tables.flatMap(stageOwned)
+
+/** `__set := set_config(<name>, <value>, true)`: the transaction-local setting `name` stated `value`. */
+const setTo = (name: Expr, value: string): PlStatement => ({
+	kind: "assign",
+	target: wrapperVariables.set,
+	value: call("set_config", [name, lit.text(value, types.text), lit.bool(true)])
+})
+
+/** The name of the setting the mark states under the installation's prefix (definer.ts applyMark `suffix`). */
+const secretMark: Expr = binary(
+	"||",
+	variable(wrapperVariables.prefix),
+	lit.text(applyMark.suffix, types.text)
+)
+
+/** The mark (the module's doc): the prefix off the secret's row, then both settings on. */
+const markSet = (secret: ObjectName): ReadonlyArray<PlStatement> => [
+	{
+		kind: "into",
+		statement: provedSelect(
+			"oneRow",
+			[{ expr: prefixAt("r1"), name: { kind: "derived" } }],
+			[secretRead(secret, "r1")],
+			[secretRowAt("r1")]
+		),
+		into: [wrapperVariables.prefix]
+	},
+	setTo(lit.text(applyMark.public, types.text), applyMark.on),
+	setTo(secretMark, applyMark.on)
+]
+
+/** The mark cleared (the module's doc): both settings back to the empty text, the secret's first. */
+const markCleared: ReadonlyArray<PlStatement> = [
+	setTo(secretMark, ""),
+	setTo(lit.text(applyMark.public, types.text), "")
+]
+
+/**
+ * A refill's measure (load/compile.ts CompiledApply `refills` `measure`: rows of load_document, load_side and bytes)
+ * walked once in side and document order, each side's running sum, and where one passes jsonb's container bound
+ * (core/wire.ts derivedMapMaxBytes) at a document earlier than any found so far, the apply ends `recut` at that
+ * document, its sum the refusal's bytes, and the state `recutState` raised, which undoes the writes: the runner applies
+ * the documents before it next, and where that document is the apply's first, its share alone passes the bound and it
+ * is refused as InputTooLarge `derived`.
+ */
+export const measured = (measure: Select, end: TypeRef): ReadonlyArray<PlStatement> => {
+	const v = wrapperVariables
+	return [
+		{ kind: "assign", target: v.sum, value: lit.int(0, types.bigint) },
+		{ kind: "assign", target: v.current, value: lit.text("", types.text) },
+		{
+			kind: "forQuery",
+			variables: [v.document, v.side, v.bytes],
+			query: measure,
+			body: [
+				{
+					kind: "if",
+					branches: [
+						{
+							condition: binary("<>", variable(v.side), variable(v.current)),
+							body: [
+								{ kind: "assign", target: v.sum, value: lit.int(0, types.bigint) },
+								{ kind: "assign", target: v.current, value: variable(v.side) }
+							]
+						}
+					],
+					else: []
+				},
+				{ kind: "assign", target: v.sum, value: binary("+", variable(v.sum), variable(v.bytes)) },
+				{
+					kind: "if",
+					branches: [
+						{
+							condition: binary(
+								">",
+								variable(v.sum),
+								lit.int(BigInt(derivedMapMaxBytes), types.bigint)
+							),
+							body: [
+								{
+									kind: "assign",
+									target: applyVariables.end,
+									value: cast(lit.text("recut", types.text), end)
+								},
+								{ kind: "assign", target: applyVariables.at, value: variable(v.document) },
+								{
+									kind: "assign",
+									target: applyVariables.refusals,
+									value: call("jsonb_build_array", [
+										call("jsonb_build_object", [
+											lit.text("document", types.text),
+											variable(v.document),
+											lit.text("bytes", types.text),
+											variable(v.sum)
+										])
+									])
+								},
+								{
+									kind: "raise",
+									message: "a refill's change passes what one map holds",
+									using: [{ option: "ERRCODE", value: lit.text(recutState, types.text) }]
+								}
+							]
+						}
+					],
+					else: []
+				}
+			]
+		}
+	]
+}
+
+/** What a variant's apply is made of: its parts but the refills' measures, each refill's measure rows, and its tables. */
+export interface ApplyBody {
+	readonly parts: Omit<ApplyParts, "refills" | "documents">
+	readonly refills: ReadonlyArray<{ readonly statements: RefillBody["statements"]; readonly measure: Select }>
+	/** Every session table the body names, by its name in pg_temp: its stages and its added tables. */
+	readonly tables: ReadonlyArray<string>
+	readonly advice: RoutineAdvice
+}
+
+/**
+ * The apply's parameters: the input's count of documents (load/body.ts ApplyParts `documents`); the snapshot the
+ * login's file was generated at, which its admission compares with the installation's head as a Db's enter does
+ * (physical/ddl/ledger.ts snapshotAdmission), never a constant of a body the snapshot's own fingerprint digests; and its
+ * borrow's reserve (write/borrow/apply.ts applyBorrow), which the planned graph of the finished installation states
+ * and its load file carries.
+ */
+export const applyParams = { documents: "documents", fingerprint: "fingerprint", reserve: "reserve" } as const
+
+/** The types of the apply's parameters, in order (`applyParams`). */
+export const applyArgs: ReadonlyArray<TypeRef> = [types.integer, types.text, types.bigint]
+
+/**
+ * The apply of a variant (the module's doc) named `name`, of `body`, its end of the type `end` (identity.loadEnd), the
+ * mark named under the installation's `secret`.
+ */
+export const applyFunction = (
+	name: ObjectName,
+	body: ApplyBody,
+	end: TypeRef,
+	secret: ObjectName
+): PlFunction => {
+	const block = applyBlock(
+		{
+			...body.parts,
+			documents: variable(applyParams.documents),
+			refills: body.refills.map((r) => ({ statements: r.statements, measure: measured(r.measure, end) }))
+		},
+		{ end, refused: sqlstates.grizzleLoadRefused }
+	)
+	const v = wrapperVariables
+	return {
+		kind: "createFunction",
+		language: "plpgsql",
+		runsUnder: "closedPath",
+		name,
+		params: [
+			{ name: applyParams.documents, type: types.integer },
+			{ name: applyParams.fingerprint, type: types.text },
+			{ name: applyParams.reserve, type: types.bigint }
+		],
+		returns: {
+			table: [
+				{ name: applyVariables.end, type: end },
+				{ name: applyVariables.at, type: types.integer },
+				{ name: applyVariables.refusals, type: types.jsonb }
+			]
+		},
+		volatility: "VOLATILE",
+		parallel: "UNSAFE",
+		security: "DEFINER",
+		advice: body.advice,
+		body: {
+			declare: [
+				...block.declare,
+				{ name: v.prefix, type: types.text },
+				{ name: v.set, type: types.text },
+				{ name: v.owner, type: types.text },
+				{ name: v.document, type: types.integer },
+				{ name: v.side, type: types.text },
+				{ name: v.bytes, type: types.bigint },
+				{ name: v.sum, type: types.bigint },
+				{ name: v.current, type: types.text }
+			],
+			body: [
+				...stagesOwned(body.tables),
+				...markSet(secret),
+				{
+					kind: "guarded",
+					body: block.body,
+					sqlstate: recutState,
+					handler: [{ kind: "assign", target: v.set, value: lit.text("", types.text) }]
+				},
+				{ kind: "setConstraints", timing: "immediate", constraints: "all" },
+				...markCleared,
+				{
+					kind: "returnQuery",
+					query: operandSelect(
+						provedCore(
+							"oneRow",
+							[
+								target(variable(applyVariables.end)),
+								target(variable(applyVariables.at)),
+								target(variable(applyVariables.refusals))
+							],
+							[],
+							[]
+						)
+					)
+				}
+			]
+		}
+	}
+}
+
+/**
+ * The grants of the apply role (the module's doc): what every statement of `bodies` needs of each stored table that
+ * `catalog` binds (sql/grants.ts statementNeeds), unioned, a table's privilege where any needs the table's, else the
+ * columns each needs; nothing else.
+ */
+export const applyNeeds = (
+	bodies: ReadonlyArray<SqlStatement>,
+	catalog: ReadCatalog
+): RoleGrants => {
+	const out = new Map<string, Map<TablePrivilege, TableHeld>>()
+	for (const statement of bodies) {
+		for (const [relation, needed] of statementNeeds(statement, catalog)) {
+			const held = out.getOrInsertComputed(relation, () => new Map())
+			for (const [privilege, need] of needed) {
+				const now = held.get(privilege)
+				held.set(
+					privilege,
+					now === undefined
+						? need
+						: now.kind === "table" || need.kind === "table"
+							? { kind: "table" }
+							: { kind: "columns", columns: new Set([...now.columns, ...need.columns]) }
+				)
+			}
+		}
+	}
+	return out
+}
+
+/**
+ * The grants of `needs` (`applyNeeds`) as roles.ts states a role's (TableGrant): a table's privileges where a need is
+ * the table's, DELETE always, and each column privilege on exactly its columns; printed to the apply role by roles.ts
+ * grantStatement, the one printer of a role's grants.
+ */
+export const applyGrants = (needs: RoleGrants): ReadonlyArray<TableGrant> =>
+	[...needs]
+		.toSorted(([x], [y]) => compareStrings(x, y))
+		.flatMap(([relation, held]) =>
+			[...held].flatMap(([privilege, h]): ReadonlyArray<TableGrant> => {
+				if (h.kind === "table" || privilege === "DELETE") {
+					return [{ kind: "table", relation, privileges: [privilege] }]
+				}
+				const [c0, ...cs] = [...h.columns].toSorted(compareStrings)
+				return c0 === undefined
+					? []
+					: [{ kind: "columns", relation, privilege, columns: [c0, ...cs] }]
+			})
+		)
+
+/** The EXECUTE grant of a variant's open or apply `fn` to the world role `role` (its REVOKE from PUBLIC precedes it). */
+export const callable = (fn: ObjectName, args: ReadonlyArray<TypeRef>, role: string): ReadonlyArray<SqlStatement> => [
+	{
+		kind: "grant",
+		privileges: ["EXECUTE"],
+		on: { kind: "FUNCTION", names: [{ ...fn, args }] },
+		to: [{ kind: "role", name: role }]
+	}
+]
+
+/** What a variant's apply opens with, which the load's compile states of its form (load/body.ts ApplyParts): its
+ * snapshot's admission and its borrow. */
+export interface ApplyEntry {
+	readonly admit: Expr
+	readonly borrow: Select
+}
+
+/**
+ * Every loaded member of `loads`, installed (the module's doc): the apply role and the end type once, where any member
+ * is loaded, then each variant's open and apply, created as the owner, handed to the apply role (sql/ast.ts
+ * HandOverFunction) and callable by the member's loading role alone; then the apply role's grants, exactly what every
+ * body needs (`applyNeeds`, `applyGrants`, printed by roles.ts grantStatement). Each variant's entry is `entryOf`'s.
+ */
+export const addLoadApplies = (
+	b: InstallBuilder,
+	loads: ReadonlyArray<CompiledLoad>,
+	catalog: ReadCatalog,
+	entryOf: (
+		form: CompiledLoadForm,
+		args: { readonly fingerprint: Expr; readonly reserve: Expr }
+	) => ApplyEntry
+): void => {
+	const [first] = loads
+	if (first === undefined) {
+		return
+	}
+	const role = addApplyRole(b)
+	const end = addLoadEnd(b)
+	const secret = b.secret
+	const bodies: Array<SqlStatement> = []
+	const functions: Array<Node<"validate">> = []
+	for (const load of loads) {
+		/** The role the login's calls run as, its one world role, which every statement of its flight runs under after its
+		 * prologue's SET ROLE: a login that loads holds exactly one (program/workload/compile.ts servedLoads refuses one of
+		 * more, since a load enters its one role's claims), so only it may call the member's open and apply and COPY into
+		 * its stages. */
+		const [world, ...more] = b.graph
+			.statements()
+			.flatMap((st) => (st.kind === "grantRole" && st.to === load.role ? [st.role] : []))
+		const worlds: NonEmptyReadonlyArray<string> =
+			world !== undefined && more.length === 0
+				? [world]
+				: defect(`login ${load.login}, which loads ${load.member}, enters one role, not ${1 + more.length}`)
+		for (const { change: form, contexts } of variantPaths(load.variants)) {
+			const key = variantKey(contexts)
+			const tables: ReadonlyArray<SessionTable> = [
+				...form.stages.map((s): SessionTable => ({ kind: "stage", copy: s.copy })),
+				...form.tables.map((added): SessionTable => ({ kind: "added", added }))
+			]
+			const openNamed = identity.loadOpen(load.member, key)
+			const applyNamed = identity.loadApply(load.member, key)
+			const open = openFunction(objectName(b.schema, b.name(openNamed)), tables, worlds)
+			const entry = entryOf(form, {
+				fingerprint: variable(applyParams.fingerprint),
+				reserve: variable(applyParams.reserve)
+			})
+			const apply = applyFunction(
+				objectName(b.schema, b.name(applyNamed)),
+				{
+					parts: { ...form.apply, admit: entry.admit, borrow: entry.borrow },
+					refills: form.apply.refills,
+					tables: tables.map(sessionTableName),
+					advice: noAdvice
+				},
+				end.type,
+				secret.secret
+			)
+			bodies.push(open, apply)
+			for (const [named, fn, args] of [
+				[openNamed, open, []],
+				[applyNamed, apply, applyArgs]
+			] as const) {
+				functions.push(
+					b.add(
+						{
+							kind: "loadFunction",
+							ident: b.qualified("function", named),
+							ddl: [
+								fn,
+								revokeExecute(fn.name, args),
+								{ kind: "handOverFunction", name: { ...fn.name, args }, owner: role.role },
+								...worlds.flatMap((world) => callable(fn.name, args, world))
+							],
+							reasons: [enforcement(`the load of ${load.member} by login ${load.login}`)],
+							phase: "validate"
+						},
+						[role.node, end.node, secret.node]
+					)
+				)
+			}
+		}
+	}
+	const grants = applyGrants(applyNeeds(bodies, catalog)).map(grantStatement(b, role.role))
+	const [g0, ...gs] = grants
+	if (g0 !== undefined) {
+		b.add(
+			{
+				kind: "privileges",
+				ident: { kind: "privileges", name: identity.applyRole(identifierOf(b.settings.levels[0])) },
+				ddl: [
+					g0,
+					...gs,
+					{
+						kind: "grant",
+						privileges: ["SELECT"],
+						on: { kind: "TABLE", names: [secret.secret] },
+						to: [{ kind: "role", name: role.role }]
+					}
+				],
+				reasons: [enforcement(`the loads of schema ${b.owned.name}: exactly what their bodies read and write`)],
+				phase: "publish"
+			},
+			[role.node, secret.node, ...functions]
+		)
+	}
+}

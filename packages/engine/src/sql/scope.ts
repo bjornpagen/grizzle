@@ -1447,6 +1447,7 @@ class ScopeWalk {
 					this.#select(statement.query)
 				})
 				return
+			case "createSessionTable":
 			case "setConstraints":
 				return
 			case "case":
@@ -1683,7 +1684,7 @@ class ScopeWalk {
 			case "handOverFunction":
 			case "createRowType":
 			case "alterRowType":
-			case "revokeLoginGrants":
+			case "databaseGrants":
 			case "adoptRole":
 			case "endHolders":
 			case "stubConstant":
@@ -1824,7 +1825,7 @@ const headOf = (subject: Walked): string => {
 		case "handOverFunction":
 		case "createRowType":
 		case "alterRowType":
-		case "revokeLoginGrants":
+		case "databaseGrants":
 		case "adoptRole":
 		case "endHolders":
 		case "stubConstant":

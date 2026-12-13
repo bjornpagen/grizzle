@@ -29,6 +29,7 @@ import {
 	compiledLoads,
 	type InstalledLoad,
 	type LoadProgram,
+	applyEntryOf,
 	loadRequests
 } from "#compiler/load/compile.ts"
 import { deriveSourceOf } from "#compiler/load/derive.ts"
@@ -68,6 +69,7 @@ import { addFunctions } from "#compiler/physical/ddl/functions.ts"
 import { addImmutableGuards, addTruncateGuards } from "#compiler/physical/ddl/immutable.ts"
 import { addLibrary } from "#compiler/physical/ddl/library.ts"
 import { addLiveSource } from "#compiler/physical/ddl/live.ts"
+import { addLoadApplies } from "#compiler/physical/ddl/load-apply.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import { addDataStepRecheck, type InstalledRecheck } from "#compiler/physical/ddl/recheck.ts"
 import { addWorlds, type InstalledLogin } from "#compiler/physical/ddl/roles.ts"
@@ -611,6 +613,23 @@ export const installationOfPlan = (
 		 * indexes stand (`advised`), that read sought where one of them serves it.
 		 */
 		const catalog = installCatalog(b)
+		/** Each loaded member's load, its statements bound over the catalog and the apply's own tables (load/compile.ts),
+		 * after the judge, the re-check and the stored tables its refills write. */
+		const loads = compiledLoads(
+			b,
+			deriveSourceOf({
+				checked: plan.checked,
+				laws: model,
+				names: plan.names,
+				statements: b.graph.statements()
+			}),
+			catalog,
+			worlds.worlds,
+			loadPrograms
+		)
+		/** Each loaded member's open and apply, installed as the apply role's (physical/ddl/load-apply.ts), before the
+		 * installation's routines are bound, so each is bound and advised as every routine is. */
+		addLoadApplies(b, loads, catalog, (form, args) => applyEntryOf(b, form, args))
 		const routines = new Map(
 			b.graph
 				.statements()
@@ -633,20 +652,6 @@ export const installationOfPlan = (
 		/** Each served program's requests and their paths, every read its bound statements make (write/program/served.ts
 		 * ServableWrite). */
 		const stored = new Set(b.indexedViews().map((v) => v.relation))
-		/** Each loaded member's load, its statements bound over the catalog and the apply's own tables (load/compile.ts),
-		 * after the judge, the re-check and the stored tables its refills write. */
-		const loads = compiledLoads(
-			b,
-			deriveSourceOf({
-				checked: plan.checked,
-				laws: model,
-				names: plan.names,
-				statements: b.graph.statements()
-			}),
-			catalog,
-			worlds.worlds,
-			loadPrograms
-		)
 		const programAccess = [
 			...programs.map((p) => ({
 				login: p.login,

@@ -3063,6 +3063,20 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 			out.line("RETURN QUERY")
 			selectBlock(out, statement.query)
 			return out.line(";")
+		case "createSessionTable": {
+			const t = statement.table
+			if (t.kind === "added") {
+				return out.line(
+					`CREATE TEMP TABLE ${addedTable(t.added)} (${printAddedColumns(t.added)}) ON COMMIT DELETE ROWS;`
+				)
+			}
+			out.line(
+				`CREATE TEMP TABLE ${stageTable(t.copy)} (${printStageColumns(t.copy)}) ON COMMIT DELETE ROWS;`
+			)
+			return out.line(
+				`GRANT INSERT ON ${stageTable(t.copy)} TO ${statement.inserters.map(printRole).join(", ")};`
+			)
+		}
 		case "setConstraints":
 			return out.line(
 				`SET CONSTRAINTS ${statement.constraints === "all" ? "ALL" : statement.constraints.map(printObjectName).join(", ")} ${statement.timing === "deferred" ? "DEFERRED" : "IMMEDIATE"};`
@@ -3835,9 +3849,11 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			return out.line(
 				`GRANT ${printRole(statement.role)} TO CURRENT_USER WITH INHERIT TRUE, SET TRUE`
 			)
-		case "revokeLoginGrants":
+		case "databaseGrants":
 			return out.line(
-				`REVOKE ${loginDatabaseGrants.join(", ")} ON DATABASE :${quoteIdent(databaseVariable)} FROM ${printRole(statement.role)}`
+				statement.action === "grant"
+					? `GRANT ${statement.privileges.join(", ")} ON DATABASE :${quoteIdent(databaseVariable)} TO ${printRole(statement.role)}`
+					: `REVOKE ${statement.privileges.join(", ")} ON DATABASE :${quoteIdent(databaseVariable)} FROM ${printRole(statement.role)}`
 			)
 		case "endHolders":
 			return writeEndHolders(out, mapNonEmpty(statement.roles, printRoleName))
@@ -3999,7 +4015,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 	switch (statement.kind) {
 		case "alterDefaultPrivileges":
 		case "createExtension":
-		case "revokeLoginGrants":
+		case "databaseGrants":
 			return databaseWide(command)
 		case "grant":
 		case "revoke":

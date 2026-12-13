@@ -92,7 +92,8 @@ import {
 	definerTrigger,
 	revokedFromPublic,
 	revokeExecute,
-	triggerRefusal
+	triggerRefusal,
+	yieldsIn
 } from "#compiler/physical/ddl/definer.ts"
 import {
 	type CapturedRead,
@@ -120,6 +121,7 @@ import {
 	weightsOf
 } from "#compiler/physical/ddl/deltas.ts"
 import { arrayTypeOf, foundingProbesOf } from "#compiler/physical/ddl/seal.ts"
+import { prefixAt, secretRead, secretRowAt } from "#compiler/physical/ddl/secret.ts"
 import { tidDelete } from "#compiler/physical/ddl/tid-delete.ts"
 import { unaliased } from "#compiler/physical/derived/definition.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
@@ -157,7 +159,6 @@ import {
 	judgeMarkerColumn,
 	type NameKey,
 	nameKey,
-	secretColumn,
 	selectColumns,
 	transitionTables,
 	ctesOfWith
@@ -193,7 +194,6 @@ import {
 	provedSelect,
 	qualifiedCall,
 	rowsArray,
-	secretCreated,
 	select,
 	setOperation,
 	simpleSelect,
@@ -1301,7 +1301,7 @@ export interface EveryRowCheck {
  *   one value whatever the writing session set.
  * - The settings (JudgeSettings): transaction-local, PostgreSQL's placeholders, each named under the installation's
  *   prefix, `grizzle.j` and 32 hex digits of the installation's secret (sql/ast.ts CreateSecret), which only the
- *   judge's definer reads (`addJudgeSecret`): each function of the judge's that names a setting reads the prefix off
+ *   judge's definer reads (physical/ddl/secret.ts): each function of the judge's that names a setting reads the prefix off
  *   the secret's row once a call into a variable, every name built from it by a simple expression, which no plan
  *   holds. A placeholder is listed in neither pg_settings nor pg_show_all_settings, and no login may read the secret,
  *   so no login names, reads, sets or forges a setting of the judge's. Every value is the text of an array: the tags
@@ -2956,7 +2956,7 @@ export const addRules = (
 					else: []
 				}))
 			],
-			"yields"
+			yieldsIn(b)
 		)
 		const why = distinctReasons(held.flatMap((h) => lawReasonOf(h.rule)))
 		const fnNode = b.add(
@@ -2967,7 +2967,12 @@ export const addRules = (
 				reasons: why,
 				phase: "validate"
 			},
-			[tableNode(b, relation), ...blocks.map((k) => k.node), ...typesOf([...news, ...olds])]
+			[
+				tableNode(b, relation),
+				...blocks.map((k) => k.node),
+				...typesOf([...news, ...olds]),
+				b.secret.node
+			]
 		)
 		const [u0, ...us] = [
 			...new Set(blocks.flatMap((k) => imageOf(k.side)).toSorted(compareStrings))
@@ -3131,7 +3136,7 @@ export const addRules = (
 			`two judged tables of one tag among ${tables.map((t) => t.relation.name).join(", ")}: rename either one's relation`
 		)
 	}
-	const judgeSecret = addJudgeSecret(b)
+	const judgeSecret = b.secret
 	const settings: JudgeSettings = { secret: judgeSecret.secret }
 	const markerIdent = identity.judgeMarker()
 	const marker = objectName(b.schema, b.name(markerIdent))
@@ -3207,7 +3212,7 @@ export const addRules = (
 		)
 		/** The captured rows of `side`, every capture's of it, read off the secret's row. */
 		const capturedAt = (side: JudgedSide): CapturedRows =>
-			capturedOf({ from: secretRead(settings, "r0"), where: secretRowAt("r0") }, count, (k) =>
+			capturedOf({ from: secretRead(settings.secret, "r0"), where: secretRowAt("r0") }, count, (k) =>
 				settingArray(
 					capturedName(prefix, judgeSuffixes.captured(tagNumber(t), side.side), k),
 					deltaArrayType(b.schema, side.delta)
@@ -4171,7 +4176,7 @@ export const addRules = (
 
 /**
  * The rule judge's transaction-local settings (`addRules`): their names' prefix, read off the installation's secret
- * (`addJudgeSecret`, `prefixAt`). The tags they hold are each judged table's own
+ * (physical/ddl/secret.ts). The tags they hold are each judged table's own
  * (identity.ts judgeTagOf), bigint (`tagType`), so a table's settings and every function that names them are one
  * whatever other tables the judge holds. Each setting is `<prefix><suffix>`: the armed nonce
  * (`_armed`), the tags of the tables the transaction's captures wrote since the judge walked last (`_tags`), the lock
@@ -4271,7 +4276,7 @@ const capturesCleared = (settings: JudgeSettings): readonly [PlStatement, PlStat
 		kind: "perform",
 		query: core(
 			[{ expr: clearedSetting(name), name: { kind: "derived" } }],
-			[secretRead(settings, "r1"), tags, ...from],
+			[secretRead(settings.secret, "r1"), tags, ...from],
 			[secretRowAt("r1"), ne(call("current_setting", [name, lit.bool(true)]), text(""))]
 		)
 	})
@@ -4355,7 +4360,7 @@ const setDeclaration: PlDeclaration = { name: settingVariables.set, type: types.
 /**
  * The function's read of the judge's prefix into its variable (`settingVariables`), its first statement where it names
  * a setting: `SELECT 'grizzle.j' || encode(substring(r1.secret, 1, 16), 'hex') FROM <secret> AS r1 WHERE r1.ctid =
- * '(0,1)' INTO __prefix` (`addJudgeSecret`), which computes the prefix from the secret's row as it runs, so no plan
+ * '(0,1)' INTO __prefix` (physical/ddl/secret.ts), which computes the prefix from the secret's row as it runs, so no plan
  * holds it, which a session's debug_print_plan would print to its client.
  */
 const prefixRead = (settings: JudgeSettings): PlStatement => ({
@@ -4363,7 +4368,7 @@ const prefixRead = (settings: JudgeSettings): PlStatement => ({
 	statement: provedSelect(
 		"oneRow",
 		[{ expr: prefixAt("r1"), name: { kind: "derived" } }],
-		[secretRead(settings, "r1")],
+		[secretRead(settings.secret, "r1")],
 		[secretRowAt("r1")]
 	),
 	into: [settingVariables.prefix]
@@ -4420,34 +4425,6 @@ const capturedCount = (name: Expr): Expr =>
  */
 const capturedName = (prefix: Expr, stem: string, k: Expr): Expr =>
 	binary("||", binary("||", prefix, lit.text(stem, types.text)), cast(k, types.text))
-
-/** The secret's table read under `alias` (JudgeSettings), at its one row (`secretRowAt`). */
-const secretRead = (settings: JudgeSettings, alias: string): FromSource => ({
-	kind: "table",
-	table: settings.secret,
-	alias
-})
-
-/** That the secret read under `alias` stands at its one row, by its tuple id (`secretRow`): one heap fetch. */
-const secretRowAt = (alias: string): Expr => eq(col(alias, "ctid"), secretRow)
-
-/**
- * The judge's prefix off the secret read under `alias` (`secretRead`): `'grizzle.j'` and the hex of its first 16
- * bytes, a value its statement computes as it runs, never a constant of its plan.
- */
-const prefixAt = (alias: string): Expr =>
-	binary(
-		"||",
-		lit.text("grizzle.j", types.text),
-		call("encode", [
-			call("substring", [
-				col(alias, secretColumn),
-				lit.int(1, types.integer),
-				lit.int(16, types.integer)
-			]),
-			lit.text("hex", types.text)
-		])
-	)
 
 /** `set_config(<name>, <value>, true)`: the judge's setting `name` set to the text `value` until the transaction ends. */
 const setTo = (name: Expr, value: Expr): Expr => call("set_config", [name, value, lit.bool(true)])
@@ -4732,7 +4709,7 @@ const addJudge = (
 	after: ReadonlyArray<Node<"setup" | "structure" | "validate">>
 ): Node<"validate"> => {
 	const judge = objectName(b.schema, b.name(identity.ruleJudge()))
-	const ddl: readonly [PlFunction, Revoke] = definerTrigger(judge, declare, judging, "yields")
+	const ddl: readonly [PlFunction, Revoke] = definerTrigger(judge, declare, judging, yieldsIn(b))
 	return b.add(
 		{
 			kind: "ruleJudge",
@@ -4750,49 +4727,6 @@ const addJudge = (
 	)
 }
 
-/**
- * The judge's secret (JudgeSettings): its table (sql/ast.ts CreateSecret, identity.judgeSecret), one draw of the
- * installation's, owner-only, of which the prefix of the names of the judge's settings is `'grizzle.j'` and the hex of
- * its first 16 bytes (`prefixAt`). Each statement that names a setting reads the secret's one row itself, at its tuple
- * id (`secretRow`), one heap fetch, never a scan of the table: a function's read of the prefix into its variable
- * (`prefixRead`), and a netting's claim of its captures' rows (deltas.ts CapturedRows). No function stands between the
- * statement and the secret, so a session compiles and plans no body of its own for the prefix: the statement that reads
- * it is the one plan.
- *
- * So no login can name a setting of the judge: a placeholder setting is listed in neither pg_settings nor
- * pg_show_all_settings, a login cannot read the secret (42501), and no plan holds the prefix, which a statement computes
- * from the secret's row as it runs and only a variable of a function of the judge's holds, every expression naming a
- * setting by that variable a simple expression of PL/pgSQL, which it plans with no variable's value (`settingName`), so
- * none reads, sets or forges one. The secret is drawn once, by the migration that first creates it, and never replaced
- * (deploy/diff/diff.ts, `secret`), so the prefix is one for the installation's life.
- */
-/**
- * The tuple id of a secret's one row (sql/ast.ts CreateSecret): the first item of its table's first page, where its
- * CREATE TABLE ... AS writes the one row it draws into the empty table, and where it stands for the table's life, since
- * no statement updates or deletes it, and a rewrite of the table or a dump's COPY writes it there again, alone.
- */
-const secretRow: Expr = lit.text("(0,1)", types.tid)
-
-const addJudgeSecret = (
-	b: InstallBuilder
-): { readonly secret: ObjectName; readonly node: Node<"structure"> } => {
-	const secretIdent = identity.judgeSecret()
-	const secret = objectName(b.schema, b.name(secretIdent))
-	const node = b.add(
-		{
-			kind: "secret",
-			ident: b.qualified("table", secretIdent),
-			ddl: [
-				...secretCreated(secret),
-				revokedFromPublic(["ALL"], { kind: "TABLE", names: [secret] })
-			],
-			reasons: [enforcement("the names of the rule judge's settings")],
-			phase: "structure"
-		},
-		[b.schemaNode]
-	)
-	return { secret, node }
-}
 
 /**
  * A capture's variables (`addCapture`): each side's array, by its delta's name, the nonce of its transaction's arm, the
@@ -5178,7 +5112,7 @@ const addCapture = (
 					...lockVariables(logging.locks)
 				],
 				body(logging),
-				"yields"
+				yieldsIn(b)
 			)
 			const ddl: readonly [PlFunction, Revoke] = [
 				{ ...created, runsUnder: deltaTextRunsUnder(sides.map((s) => s.delta)) },

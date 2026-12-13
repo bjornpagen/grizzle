@@ -3382,6 +3382,19 @@ export type PlStatement =
 			readonly constraints: "all" | NonEmptyReadonlyArray<ObjectName>
 	  }
 	| {
+			/**
+			 * A load's session table made by its open (physical/ddl/load-apply.ts openFunction), as the open's owner, the
+			 * apply role: `CREATE TEMP TABLE pg_temp.<name> (<columns>) ON COMMIT DELETE ROWS`, no constraint and no index
+			 * (SessionTable), and, of a stage, `GRANT INSERT ON pg_temp.<name> TO <inserters>`, the one privilege the
+			 * login's world roles hold of it, by which their COPY fills it. Static SQL of its block, a utility statement PL/pgSQL runs as it is.
+			 */
+			readonly kind: "createSessionTable"
+			readonly table: SessionTable
+			/** The roles a stage's INSERT is granted to: the world roles the login's flight runs as after its prologue's
+			 * SET ROLE, whose COPY fills it. An added table grants none. */
+			readonly inserters: NonEmptyReadonlyArray<string>
+	  }
+	| {
 			/** A data-modifying statement run for its effect alone: a rule capture's deletion of the marker row its arm
 			 * inserted (physical/ddl/rules.ts logged), and a data step's re-check's refill of a stored table
 			 * (physical/ddl/recheck.ts). */
@@ -3413,6 +3426,14 @@ export interface PlBlock {
 	readonly declare: ReadonlyArray<PlDeclaration>
 	readonly body: NonEmptyReadonlyArray<PlStatement>
 }
+
+/**
+ * A load's session table (PlStatement `createSessionTable`): a stage, which the login COPYs a relation input's rows into
+ * (StageCopy), or an added table the apply writes and reads alone (AddedTable).
+ */
+export type SessionTable =
+	| { readonly kind: "stage"; readonly copy: StageCopy }
+	| { readonly kind: "added"; readonly added: AddedTable }
 
 /** One argument of a function: the refusal function's three texts (write/refusal.ts). A trigger function takes none. */
 export interface FunctionParam {
@@ -3791,16 +3812,22 @@ export interface AdoptRole {
 }
 
 /**
- * REVOKE <every login's grant> ON DATABASE :"DBNAME" FROM <role>: what migrate's sign-in grants every login on the
- * database, the one roster of it (sql/catalog.ts loginDatabaseGrants: CONNECT and TEMPORARY), each a pg_shdepend row
- * that DROP ROLE refuses (2BP01), revoked in the transaction that drops the login, right before its DROP ROLE
- * (deploy/diff/diff.ts dropRole), so exactly the logins a migration drops lose them, and a grant the roster gains is
- * revoked as it is granted.
+ * GRANT <privileges> ON DATABASE :"DBNAME" TO <role>, or REVOKE ... FROM it: a role's privileges on the installation's
+ * database, the one statement of them, each a pg_shdepend row that DROP ROLE refuses (2BP01). A login holds what
+ * migrate's sign-in grants it (sql/catalog.ts loginDatabaseGrants: CONNECT and TEMPORARY); the apply role holds
+ * TEMPORARY, granted as it is created (physical/ddl/load-apply.ts addApplyRole), so its open makes a session's tables.
+ * Each is revoked in the transaction that drops its role, right before its DROP ROLE (deploy/diff/diff.ts dropRole), so
+ * exactly the roles a migration drops lose them.
  */
-export interface RevokeLoginGrants {
-	readonly kind: "revokeLoginGrants"
+export interface DatabaseGrants {
+	readonly kind: "databaseGrants"
+	readonly action: "grant" | "revoke"
+	readonly privileges: NonEmptyReadonlyArray<DatabasePrivilege>
 	readonly role: string
 }
+
+/** A privilege a role of an installation holds on its database (DatabaseGrants). */
+export type DatabasePrivilege = "CONNECT" | "TEMPORARY"
 
 /**
  * The end of every session that holds a temporary object of one of `roles`, by stem, which a migration sends right
@@ -3931,7 +3958,7 @@ export type Ddl =
 	| CreateRowType
 	| AlterRowType
 	| AdoptRole
-	| RevokeLoginGrants
+	| DatabaseGrants
 	| EndHolders
 	| PackConstant
 	| CreateConstant
@@ -4013,7 +4040,7 @@ export type ManifestStatement =
 					| "handOverFunction"
 					| "createRowType"
 					| "adoptRole"
-					| "revokeLoginGrants"
+					| "databaseGrants"
 					| "createImmutableGuardTrigger"
 					| "createConstraintTrigger"
 					| "createJudgeMarker"

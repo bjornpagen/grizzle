@@ -610,6 +610,8 @@ export const physicalKinds = [
 	"constant",
 	"domain",
 	"functionOwner",
+	"applyRole",
+	"loadFunction",
 	"rowType",
 	"declaredFunction",
 	"table",

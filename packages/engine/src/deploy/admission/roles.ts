@@ -30,7 +30,8 @@ import {
  * roster of both: a column's is a privilege held on it beyond its table's; a database's is the current database's:
  * CONNECT and TEMPORARY, which each login holds by a grant of its own and no theory role holds (TEMPORARY for the COPY
  * stages a login makes as itself, sql/catalog.ts StageStatement), both granted by `grizzle migrate`'s sign-in
- * (sql/catalog.ts signInBlock), which revokes both from PUBLIC; CREATE is the database owner's, which no check judges.
+ * (sql/catalog.ts signInBlock), which revokes both from PUBLIC, and TEMPORARY the installation's apply role holds by its
+ * own DatabaseGrants (physical/ddl/load-apply.ts addApplyRole); CREATE is the database owner's, which no check judges.
  */
 export const privilegeFamilies = {
 	schema: ["USAGE", "CREATE"],
@@ -286,6 +287,11 @@ const grantedTo = (s: ManifestStatement, role: string): ReadonlyArray<ExpectedPr
 	if (s.kind === "handOverFunction") {
 		return s.owner === role ? privilegesOn({ kind: "FUNCTION", names: [s.name] }, ["EXECUTE"]) : []
 	}
+	if (s.kind === "databaseGrants") {
+		return s.action === "grant" && s.role === role
+			? s.privileges.map((privilege): ExpectedPrivilege => ({ family: "database", privilege }))
+			: []
+	}
 	if (s.kind !== "grantColumns" || s.to !== role) {
 		return []
 	}
@@ -300,7 +306,11 @@ const grantedTo = (s: ManifestStatement, role: string): ReadonlyArray<ExpectedPr
 
 /** The privileges `s` revokes from `role`. */
 const revokedFrom = (s: ManifestStatement, role: string): ReadonlyArray<ExpectedPrivilege> =>
-	s.kind === "revoke" && namesRole(s.from, role) ? privilegesOn(s.on, s.privileges) : []
+	s.kind === "revoke" && namesRole(s.from, role)
+		? privilegesOn(s.on, s.privileges)
+		: s.kind === "databaseGrants" && s.action === "revoke" && s.role === role
+			? s.privileges.map((privilege): ExpectedPrivilege => ({ family: "database", privilege }))
+			: []
 
 /** The privileges the manifest's statements leave `role`, in order: a grant adds its privileges, a revocation removes
  * them. */

@@ -13,7 +13,13 @@
  * could not run is an internal compiler error at generate, never a refusal in production: grizzle's own statements
  * choose only what the role's grants unlock (sql/bind.ts `written`, write/delete/unit.ts, write/family/keyset.ts).
  */
-import { holdsColumn, type RoleGrants, type TablePrivilege } from "#compiler/core/privilege.ts"
+import { systemColumns } from "#compiler/core/identity.ts"
+import {
+	coversColumn,
+	type RoleGrants,
+	type TableHeld,
+	type TablePrivilege
+} from "#compiler/core/privilege.ts"
 import {
 	type Delete,
 	type Expr,
@@ -152,14 +158,15 @@ class NamingWalk extends Transform {
 }
 
 /**
- * The columns of `statement`, a statement served under a role that `catalog` binds, that `grants` do not cover, each as
- * `<relation>.<column> (<privilege>)`, a DELETE as `<relation> (DELETE)`; none where every one lies within them.
+ * What `statement`, a statement that `catalog` binds, needs of each stored table it names, by the table's relation, in
+ * the form a role's grants hold them (core/privilege.ts RoleGrants): SELECT of each column it reads, and the table's
+ * SELECT where it reads a system column (core/identity.ts systemColumns), which no column grant extends to; INSERT and
+ * UPDATE of each column it writes; and the table's DELETE. A view's columns and a table no catalog entry binds (a CTE,
+ * a function's rows, a session's own table) are none of its needs. The one reading of what a statement needs: the
+ * grants law compares a served statement's with its role's grants (`ungrantedColumns`), and a load's apply role is
+ * granted exactly its bodies' (physical/ddl/load-apply.ts applyGrants).
  */
-export const ungrantedColumns = (
-	statement: SqlStatement,
-	catalog: ReadCatalog,
-	grants: RoleGrants
-): ReadonlyArray<string> => {
+export const statementNeeds = (statement: SqlStatement, catalog: ReadCatalog): RoleGrants => {
 	const named = new Map<string, Named>()
 	const at = (alias: string, table: ObjectName): Named =>
 		named.getOrInsertComputed(alias, () => ({ table, read: new Set(), written: new Map() }))
@@ -201,29 +208,63 @@ export const ungrantedColumns = (
 			}
 		}
 	}
-	const out: Array<string> = []
+	const out = new Map<string, Map<TablePrivilege, TableHeld>>()
+	const need = (relation: string, privilege: TablePrivilege, column: string | "table"): void => {
+		const held = out.getOrInsertComputed(relation, () => new Map())
+		const now = held.get(privilege)
+		if (column === "table" || systemColumns.has(column)) {
+			held.set(privilege, { kind: "table" })
+		} else if (now === undefined) {
+			held.set(privilege, { kind: "columns", columns: new Set([column]) })
+		} else if (now.kind === "columns") {
+			held.set(privilege, { kind: "columns", columns: new Set([...now.columns, column]) })
+		}
+	}
 	for (const n of named.values()) {
 		const key = nameKey(n.table)
 		const table = catalog.table(key)
 		if (table === undefined || catalog.view(key) !== undefined) {
 			continue
 		}
-		const held = grants.get(table.relation)
 		for (const c of n.read) {
-			if (!holdsColumn(grants, table.relation, "SELECT", c)) {
-				out.push(`${table.relation}.${c} (SELECT)`)
-			}
+			need(table.relation, "SELECT", c)
 		}
 		for (const [privilege, columns] of n.written) {
 			if (privilege === "DELETE") {
-				if (held?.get("DELETE")?.kind !== "table") {
-					out.push(`${table.relation} (DELETE)`)
-				}
+				need(table.relation, "DELETE", "table")
 				continue
 			}
 			for (const c of columns) {
-				if (!holdsColumn(grants, table.relation, privilege, c)) {
-					out.push(`${table.relation}.${c} (${privilege})`)
+				need(table.relation, privilege, c)
+			}
+		}
+	}
+	return out
+}
+
+/**
+ * The columns of `statement`, a statement served under a role that `catalog` binds, that `grants` do not cover, each as
+ * `<relation>.<column> (<privilege>)`, a DELETE and a system column's read as `<relation> (<privilege>)`; none where
+ * every one lies within them (`statementNeeds`).
+ */
+export const ungrantedColumns = (
+	statement: SqlStatement,
+	catalog: ReadCatalog,
+	grants: RoleGrants
+): ReadonlyArray<string> => {
+	const out: Array<string> = []
+	for (const [relation, needed] of statementNeeds(statement, catalog)) {
+		for (const [privilege, held] of needed) {
+			const granted = grants.get(relation)?.get(privilege)
+			if (held.kind === "table") {
+				if (granted?.kind !== "table") {
+					out.push(`${relation} (${privilege})`)
+				}
+				continue
+			}
+			for (const c of held.columns) {
+				if (granted === undefined || !coversColumn(granted, c)) {
+					out.push(`${relation}.${c} (${privilege})`)
 				}
 			}
 		}

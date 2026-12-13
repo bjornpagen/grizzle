@@ -1133,6 +1133,7 @@ const outlineOf = (
 					plans(s)
 					reach.query(s.query)
 					return
+				case "createSessionTable":
 				case "setConstraints":
 					plans(s)
 					return
@@ -1540,7 +1541,7 @@ class Indexed {
 			case "handOverFunction":
 			case "createRowType":
 			case "alterRowType":
-			case "revokeLoginGrants":
+			case "databaseGrants":
 			case "adoptRole":
 			case "endHolders":
 			case "packConstant":

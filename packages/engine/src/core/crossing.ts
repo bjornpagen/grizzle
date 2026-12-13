@@ -1893,7 +1893,7 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		from: "14:ee8aa84e323df65c47b2aace3fe2133728f43204043340217b0d6cdfb7828f23",
 		to: "14:ba4b9a812d7619ee6027fa6b4f054d3c70463c41659d5330e7973ee3c6915e04",
 		change:
-			"lane COPY-ENGINE gave a write's plan an input item read through its stage (sql/plan.ts PlanScan `input`, its stage scan's alias), the scan a staged call's advice names, and a stage pg_catalog columns alone (sql/ast.ts StageCopy, StageKind, StageCheck): members only a write program's plans and statements hold, which no installed object records; and lane STAGE-DDL renamed the statement kind revokeConnect to revokeLoginGrants (sql/ast.ts RevokeLoginGrants), a dropped login's every grant on the database revoked right before its drafted DROP ROLE, which moved the record's type and no record: a committed snapshot holds a login's CREATE ROLE, never its drop",
+			"lane COPY-ENGINE gave a write's plan an input item read through its stage (sql/plan.ts PlanScan `input`, its stage scan's alias), the scan a staged call's advice names, and a stage pg_catalog columns alone (sql/ast.ts StageCopy, StageKind, StageCheck): members only a write program's plans and statements hold, which no installed object records; and lane STAGE-DDL renamed the statement kind revokeConnect to revokeLoginGrants (sql/ast.ts DatabaseGrants), a dropped login's every grant on the database revoked right before its drafted DROP ROLE, which moved the record's type and no record: a committed snapshot holds a login's CREATE ROLE, never its drop",
 		step: unchanged
 	},
 	{

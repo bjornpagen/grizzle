@@ -77,6 +77,7 @@ import type { PhysicalReason } from "#compiler/ir/products.ts"
 import type { TableConstraintLaw } from "#compiler/laws/model/model.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import {
+	acts,
 	definerTrigger,
 	revokedFromPublic,
 	revokeExecute,
@@ -761,7 +762,7 @@ export const addSeals = (b: InstallBuilder): void => {
 				{
 					kind: "lawFunction",
 					ident: b.qualified("function", guardNamed),
-					ddl: definerTrigger(guard, guarded.declare, guarded.body, "acts"),
+					ddl: definerTrigger(guard, guarded.declare, guarded.body, acts),
 					reasons,
 					phase: "validate"
 				},

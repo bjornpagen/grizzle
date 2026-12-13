@@ -1,11 +1,14 @@
 /**
  * What the installation's own objects share as their DDL states them: the REVOKE that takes PUBLIC's privileges on an
- * object no role reads but through grizzle, the SECURITY DEFINER trigger function a guard or a judge runs as, the
- * refusal such a trigger raises, and the transaction id a guard compares a stamp with.
+ * object no role reads but through grizzle, the SECURITY DEFINER trigger function a guard or a judge runs as and the
+ * load's mark it stands aside under, the refusal such a trigger raises, and the transaction id a guard compares a stamp
+ * with.
  */
 import { appendNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { ownerApplySetting } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
+import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import { type InstallationSecret, prefixAt, secretRead, secretRowAt } from "#compiler/physical/ddl/secret.ts"
+import type { Node } from "#compiler/physical/obligations/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	Expr,
@@ -17,7 +20,7 @@ import type {
 	Privilege,
 	Revoke
 } from "#compiler/sql/ast.ts"
-import { and, call, eq, lit, types } from "#compiler/sql/build.ts"
+import { binary, call, eq, lit, provedSelect, types } from "#compiler/sql/build.ts"
 
 /**
  * REVOKE <privileges> ON <on> FROM PUBLIC: PUBLIC holds EXECUTE on every new function and USAGE on every new type, so
@@ -33,64 +36,113 @@ export const revokeExecute = (fn: ObjectName, args: ReadonlyArray<TypeRef>): Rev
 	revokedFromPublic(["EXECUTE"], { kind: "FUNCTION", names: [{ ...fn, args }] })
 
 /**
- * Whether a trigger acts under an owner's apply (`ownerApplies`): `yields`, a capture, a guard of a closed relation, a
- * row probe or the judge, whose work a load's apply does itself (its refills, its checks); `acts`, a trigger whose work
- * no apply does instead, a clock's stamp or a sealed unit's founding, which acts under every write.
+ * Whether a trigger stands aside under a load's apply (`markedApply`): `yields`, a capture, a guard of a closed
+ * relation's rows, a row probe or the judge, whose work the apply does itself (its refills, its checks), naming the
+ * installation's secret its mark is named by; `acts`, a trigger whose work no apply does instead, a clock's stamp, a
+ * sealed unit's founding or the TRUNCATE guard (no apply truncates a table of the installation's), which acts under
+ * every write.
  */
-export type OwnerApply = "yields" | "acts"
+export type ApplyYield =
+	| { readonly kind: "yields"; readonly secret: InstallationSecret }
+	| { readonly kind: "acts" }
+
+/** The kind of trigger every write meets as it is (ApplyYield `acts`). */
+export const acts: ApplyYield = { kind: "acts" }
+
+/** The kind of trigger that stands aside under a load's apply (ApplyYield `yields`), its mark named by `b`'s secret. */
+export const yieldsIn = (b: InstallBuilder): ApplyYield => ({ kind: "yields", secret: b.secret })
+
+/** What a trigger function of `apply` is created after: the secret its mark is named by, where it yields. */
+export const yieldAfter = (apply: ApplyYield): ReadonlyArray<Node<"structure">> =>
+	apply.kind === "yields" ? [apply.secret.node] : []
 
 /**
- * Whether the session is an owner's apply: its session user the installation's owner, the role every function of the
- * installation is defined by, so inside a SECURITY DEFINER function SESSION_USER = CURRENT_USER, and the transaction's
- * ownerApplySetting stated (core/identity.ts). One comparison of two names and one read of a setting, no catalog read,
- * on every trigger's path. A served login is never the owner, so no setting it states makes this hold.
+ * The names of a load's mark (physical/ddl/load-apply.ts): `public`, the setting every load's apply states and any
+ * session may, which a trigger reads first, so a write no apply makes reads one setting and goes on; and the suffix of
+ * the setting named under the installation's prefix (physical/ddl/secret.ts prefixAt), which only a function that read
+ * the secret names, and which the apply states beside it. Each is `on` while the apply runs and the empty text from the
+ * moment it ends (load-apply.ts markCleared).
  */
-const ownerApplies: Expr = and([
-	eq({ kind: "user", name: "SESSION_USER" }, { kind: "user", name: "CURRENT_USER" }),
-	eq(
-		call("current_setting", [lit.text(ownerApplySetting.name, types.text), lit.bool(true)]),
-		lit.text(ownerApplySetting.value, types.text)
-	)
-])
+export const applyMark = {
+	public: "grizzle.apply",
+	suffix: "_apply",
+	on: "on"
+} as const
+
+/** The variable a yielding trigger reads the installation's prefix into, where the public mark is on. */
+const markPrefix = "__mark_prefix"
+
+/** `current_setting(<name>, true) = 'on'`: the setting `name` stated on by this transaction. */
+const markedOn = (name: Expr): Expr =>
+	eq(call("current_setting", [name, lit.bool(true)]), lit.text(applyMark.on, types.text))
 
 /**
- * The prologue of a trigger that yields to an owner's apply (OwnerApply `yields`): where `ownerApplies` holds, it lets
- * the row through untouched, OLD for a DELETE, NEW otherwise (each NULL for a statement's trigger, whose return
- * PostgreSQL ignores), and does nothing else.
+ * The prologue of a trigger that yields to a load's apply (ApplyYield `yields`): where the public mark is on, the
+ * prefix off the secret's row into `markPrefix` (one heap fetch, physical/ddl/secret.ts), and where the setting the
+ * prefix names is on too, the row let through untouched, OLD for a DELETE, NEW otherwise (each NULL for a statement's
+ * trigger, whose return PostgreSQL ignores), and nothing else. A write no apply makes reads the public setting alone
+ * and goes on; one whose session set the public setting itself reads the secret's row too and goes on, the secret's
+ * setting being one no login names (secret.ts).
  */
-const yieldToOwnerApply: PlStatement = {
+const yieldToApply = (secret: InstallationSecret): PlStatement => ({
 	kind: "if",
 	branches: [
 		{
-			condition: ownerApplies,
+			condition: markedOn(lit.text(applyMark.public, types.text)),
 			body: [
+				{
+					kind: "into",
+					statement: provedSelect(
+						"oneRow",
+						[{ expr: prefixAt("m"), name: { kind: "derived" } }],
+						[secretRead(secret.secret, "m")],
+						[secretRowAt("m")]
+					),
+					into: [markPrefix]
+				},
 				{
 					kind: "if",
 					branches: [
 						{
-							condition: eq({ kind: "plSpecial", name: "TG_OP" }, lit.text("DELETE", types.text)),
-							body: [{ kind: "return", value: { kind: "plSpecial", name: "OLD" } }]
+							condition: markedOn(
+								binary("||", { kind: "plVar", name: markPrefix }, lit.text(applyMark.suffix, types.text))
+							),
+							body: [
+								{
+									kind: "if",
+									branches: [
+										{
+											condition: eq(
+												{ kind: "plSpecial", name: "TG_OP" },
+												lit.text("DELETE", types.text)
+											),
+											body: [{ kind: "return", value: { kind: "plSpecial", name: "OLD" } }]
+										}
+									],
+									else: []
+								},
+								{ kind: "return", value: { kind: "plSpecial", name: "NEW" } }
+							]
 						}
 					],
 					else: []
-				},
-				{ kind: "return", value: { kind: "plSpecial", name: "NEW" } }
+				}
 			]
 		}
 	],
 	else: []
-}
+})
 
 /**
  * A trigger function of `body`, then RETURN NEW, SECURITY DEFINER, so its caller holds no privilege on what it reads,
- * its variables `declare`, led by `yieldToOwnerApply` where it yields to an owner's apply (OwnerApply); and the REVOKE
- * EXECUTE that follows it at once.
+ * its variables `declare`, led by `yieldToApply` where it yields to a load's apply (ApplyYield); and the REVOKE EXECUTE
+ * that follows it at once.
  */
 export const definerTrigger = (
 	name: ObjectName,
 	declare: ReadonlyArray<PlDeclaration>,
 	body: ReadonlyArray<PlStatement>,
-	apply: OwnerApply
+	apply: ApplyYield
 ): readonly [PlFunction, Revoke] => [
 	{
 		kind: "createFunction",
@@ -104,8 +156,8 @@ export const definerTrigger = (
 		parallel: "UNSAFE",
 		security: "DEFINER",
 		body: {
-			declare,
-			body: appendNonEmpty([...(apply === "yields" ? [yieldToOwnerApply] : []), ...body], {
+			declare: apply.kind === "yields" ? [...declare, { name: markPrefix, type: types.text }] : declare,
+			body: appendNonEmpty([...(apply.kind === "yields" ? [yieldToApply(apply.secret)] : []), ...body], {
 				kind: "return",
 				value: { kind: "plSpecial", name: "NEW" }
 			})

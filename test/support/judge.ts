@@ -1336,8 +1336,8 @@ const givenIn = (name: string, type: TypeRef, text: string): PlStatement => ({
 
 /**
  * What the judge runs where it judges (physical/ddl/rules.ts judgeRun): the ELSE of its body's IF whose branch, its
- * firing nested inside a capture, judges nothing, the IF past the prologue by which it yields to the owner's apply
- * (physical/ddl/definer.ts yieldToOwnerApply), whose ELSE is none.
+ * firing nested inside a capture, judges nothing, the IF past the prologue by which it yields to a load's apply
+ * (physical/ddl/definer.ts yieldToApply), whose ELSE is none.
  */
 const judgingOf = (judge: JudgeFunction): ReadonlyArray<PlStatement> => {
 	const run = Arr.findFirst(judge.created.body.body, (s) => s.kind === "if" && s.else.length > 0)

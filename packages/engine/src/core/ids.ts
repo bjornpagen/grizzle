@@ -170,6 +170,10 @@ export type IdentityKind =
 	| "declaredFunction"
 	| "rowType"
 	| "functionOwner"
+	| "applyRole"
+	| "loadOpen"
+	| "loadApply"
+	| "loadEnd"
 	| "clockNow"
 	| "clockMoved"
 
