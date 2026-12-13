@@ -7,10 +7,3 @@ package grizzle-analysis
 depends = grizzle-core
         , grizzle-ir
 sourcedir = "src"
-modules = Grizzle.Analysis.Delta
-        , Grizzle.Analysis.Delta.Block
-        , Grizzle.Analysis.Delta.Seeks
-        , Grizzle.Analysis.Delta.Shape
-        , Grizzle.Analysis.Delta.Term
-        , Grizzle.Analysis.Storage.Decide
-        , Grizzle.Analysis.Storage.Input
