@@ -933,11 +933,27 @@ const normalRead = (
  * it reads a call's refusal. Its key is all four, so two reads of one refusal by two sites or arms both stand, and the
  * apply's least document is the least of every row.
  */
+/** The column of the load's refusals naming the flight statement whose refusal site recorded a row (LoadFlight). */
+const refusalStatement = "statement"
+
 export const loadRefusals: AddedTable = {
 	name: `grizzle_r_${sha256Base32(wellFormed(`${artifactFormat}\nrefusals`))}`,
 	document: refusalColumns.law[0],
-	key: [refusalColumns.law[0], refusalColumns.law[1], refusalColumns.law[2], refusalColumns.law[3]],
+	key: [
+		refusalColumns.law[0],
+		refusalStatement,
+		refusalColumns.law[1],
+		refusalColumns.law[2],
+		refusalColumns.law[3]
+	],
 	columns: [
+		{
+			name: refusalStatement,
+			kind: {
+				type: { kind: "catalog", type: { ...types.integer, array: false } },
+				collation: "default"
+			}
+		},
 		{
 			name: refusalColumns.law[1],
 			kind: {
@@ -1124,21 +1140,21 @@ const readsStage = (rows: OperandSelect): boolean => {
 }
 
 /**
- * The load's read of its recorded refusals (load/types.ts SetCheck, the law layout): every row of `loadRefusals`, each
- * a document a per-call refusal site refused, with the texts its site raises.
+ * The load's read of the refusals the statement at position `at` of its flight recorded (load/types.ts SetCheck, the law
+ * layout): each row of `loadRefusals` of that statement, a document one of its refusal sites refused, with the texts
+ * the site raises: which documents it refuses, the law a refused one reports being its own per-call call's (load/apply.ts
+ * attribution). A load reads one a statement that records any (LoadFlight `refusals`).
  */
-export const loadRefusalsCheck = (): SetCheck => {
+export const loadRefusalsCheck = (at: number): SetCheck => {
 	const alias = "refused"
 	return {
 		answers: "law",
 		query: select(
 			provedCore(
 				"keyed",
-				[loadRefusals.document, ...loadRefusals.columns.map((c) => c.name)].map((name) =>
-					target(col(alias, name))
-				),
+				refusalColumns.law.map((name) => target(col(alias, name))),
 				[{ kind: "table", table: { schema: "pg_temp", name: loadRefusals.name }, alias }],
-				[]
+				[eq(col(alias, refusalStatement), lit.int(at, types.integer))]
 			)
 		)
 	}
@@ -1290,7 +1306,8 @@ export const loadStatement = (
 	relations: ReadonlyMap<string, LoadRelation>,
 	carriers: ReadonlyMap<string, Trace>,
 	writtenBefore: ReadonlySet<string>,
-	inputs: ReadonlyMap<string, InputKey["kind"]>
+	inputs: ReadonlyMap<string, InputKey["kind"]>,
+	flightAt: number
 ): LoadStatement => {
 	const lineage = new Lineage(statedCtes(statement), carriers)
 	const twins = new Map([...relations.values()].map((r) => [r.relation, twinOf(r)] as const))
@@ -1317,6 +1334,7 @@ export const loadStatement = (
 	})
 	const sites = refusalSites(statement)
 	const inserts: Array<LoadInsert> = []
+	let records = 0
 	/** The relations this statement inserts into from the stage `stage`, by their inserts' row lineage. */
 	const stagedInto = (stage: string): ReadonlyArray<LoadRelation> =>
 		[...statedCtes(statement).values()].flatMap((body) => {
@@ -1438,7 +1456,11 @@ export const loadStatement = (
 						query: select(
 							grouped(
 								core(
-									[target(call("min", [col(read, stageDocument)])), ...texts().map(target)],
+									[
+										target(call("min", [col(read, stageDocument)])),
+										target(lit.int(flightAt, types.integer)),
+										...texts().map(target)
+									],
 									[from],
 									[]
 								),
@@ -1447,6 +1469,7 @@ export const loadStatement = (
 						)
 					}
 				}
+				records += 1
 				return cte(`${c.name}_load_record${k}_${a}`, record)
 			})
 		})
@@ -1596,7 +1619,7 @@ export const loadStatement = (
 			return isNonEmpty(ctes) ? { ...w, ctes } : w
 		}
 	}).dml(statement)
-	return { statement: transformed, inserts }
+	return { statement: transformed, inserts, refusals: records > 0 ? "recorded" : "none" }
 }
 
 /** A stage column's type as a lineage and a check read it (load/types.ts StageColumn): its builtin, or the vector. */
@@ -1652,6 +1675,7 @@ export interface LoadFlight {
 	readonly statements: ReadonlyArray<{
 		readonly placed: PlacedStatement
 		readonly inserts: ReadonlyArray<LoadInsert>
+		readonly refusals: LoadStatement["refusals"]
 	}>
 	readonly stages: ReadonlyArray<LoadStage>
 }
@@ -1672,13 +1696,21 @@ export const loadFlight = (
 	const carriers = new Map<string, Trace>()
 	/** The relations the statements so far insert into, by name, which a later statement's refusal site may not read. */
 	const writtenBefore = new Set<string>()
+	/** The position the next statement takes in the load's flight (LoadFlight `statements`), a read-back taking none. */
+	let position = 0
 	const statements = flight.flatMap((p) => {
 		if (p.kind === "readBack") {
 			return []
 		}
+		const at = position
+		position += 1
 		const inserts: Array<LoadInsert> = []
+		let refusals: LoadStatement["refusals"] = "none"
 		const loaded = (ast: Dml): Dml => {
-			const load = loadStatement(ast, copies, relations, carriers, writtenBefore, inputs)
+			const load = loadStatement(ast, copies, relations, carriers, writtenBefore, inputs, at)
+			if (load.refusals === "recorded") {
+				refusals = "recorded"
+			}
 			for (const insert of load.inserts) {
 				inserts.push(insert)
 			}
@@ -1695,7 +1727,7 @@ export const loadFlight = (
 				return statement.kind === "select" ? statement : defect("a select stays a select")
 			}
 		})
-		return [{ placed, inserts }]
+		return [{ placed, inserts, refusals }]
 	})
 	const byName = new Map([...relations.values()].map((r) => [r.relation, r.fields] as const))
 	return {

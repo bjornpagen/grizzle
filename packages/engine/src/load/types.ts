@@ -169,6 +169,8 @@ export type StatementInserts = ReadonlyMap<
 export interface LoadStatement {
 	readonly statement: Dml
 	readonly inserts: ReadonlyArray<LoadInsert>
+	/** Whether a refusal site of it records into the load's refusals (load/stage.ts loadRefusals, loadRefusalsCheck). */
+	readonly refusals: "recorded" | "none"
 }
 
 /**
