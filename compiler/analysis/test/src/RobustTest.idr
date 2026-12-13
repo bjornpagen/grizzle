@@ -251,6 +251,17 @@ joinedUpdate = MkCatalogue
   , writer "addFromB" (stmt (acc "a" (KeyUpd OneRow NonKeyColumns v v)) [acc "b" (KeySel (attrs [1, 2]))]) []
   ] []
 
+||| qti-pie's per-kind live total (C-DELTA's stored count): a writer adds to one partial row of its kind's counter,
+||| keyed by (kind, shard) under the shard's lock group; the total read sums the kind's partial rows in one statement
+||| at one snapshot. The read takes no lock (a single-snapshot read never does: every cycle through it holds a
+||| writers' counterflow edge, which the writers' locks break), so no total read queues behind a writer.
+countTotal : Catalogue
+countTotal = MkCatalogue
+  [ writer "addItem" (stmt (acc "item" (Ins OneRow KeySlotOnly)) [])
+      [stmt (inGroup "kindShard" "shard" (acc "kindCount" (KeyUpd OneRow NonKeyColumns v v))) []]
+  , reader "kindTotal" (MkReadAccess (rel "kindCount") (PredRead key v)) []
+  ] []
+
 ||| The same inclusion dependency with no program deleting parents: invariant-confluent, no coordination.
 inclusionInsertOnly : Catalogue
 inclusionInsertOnly = MkCatalogue
@@ -442,6 +453,9 @@ cases =
   ++ expectMalformed "a snapshot read holding a lock" writeSkew
        (recordedPlan (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "oncall")) SharedLock] emptyMap)) emptyMap)
   ++ expectUnlockedRefused "joined update keeps its joined row at its snapshot" joinedUpdate
+  ++ expectNoReaderLock "a kind's total read" countTotal [1]
+  ++ expectMalformed "a kind's total read given a shared lock on its counter" countTotal
+       (recordedPlan (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "kindCount")) SharedLock] emptyMap)) emptyMap)
   ++ expectProbe "inclusion" inclusion "fk" "for key share"
   ++ expectProbe "inclusion into open parents" inclusionOpen "fk" "for share"
   ++ expectEnforcement "confluent read orders" confluentReadOrders "fk" "confluent"
