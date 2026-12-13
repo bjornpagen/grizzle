@@ -5,7 +5,7 @@
  * and the store-alone window is its writes' alone, never its COPYs'.
  *
  * The box: Shelf (shelf.fixtures.ts), one apply of 1 to 4 editions run while the owner's other session holds the
- * apply's own borrow, the one statement the installed apply takes it by (write/borrow/apply.ts applyBorrow over its
+ * apply's own borrow, the one call the installed apply PERFORMs (write/borrow/apply.ts applyBorrow `call` over its
  * form's units, engine load/compile.ts unitsOf), so the apply waits on it.
  *
  * Oracle: the specification, PostgreSQL's own report of the waiting backend: pg_stat_activity names it waiting on an
@@ -25,7 +25,7 @@ import { unitsOf } from "#compiler/load/compile.ts"
 import type { ServedLoad } from "#compiler/plan/load.ts"
 import type { Variants } from "#compiler/served/variants.ts"
 import { lit, types } from "#compiler/sql/build.ts"
-import { printStatement } from "#compiler/sql/print.ts"
+import { printExpr } from "#compiler/sql/print.ts"
 import { applyBorrow } from "#compiler/write/borrow/apply.ts"
 import type { Document } from "#test/pg/load/shelf.documents.ts"
 import { shelfFacts, textOfDocument } from "#test/pg/load/shelf.facts.ts"
@@ -104,14 +104,14 @@ export const anApplyWaitingOnTheStoreHasItsBatchStagedAndWaitsInItsBorrow = prop
 								Arr.findFirst(installed.installation.loads, (l) => l.member === "load")
 							)
 							yield* holder.query(
-								printStatement(
+								`SELECT ${printExpr(
 									applyBorrow(
 										installed.installation.names.schema,
 										installed.installation.borrows.order,
 										unitsOf(firstForm(compiled.variants)),
 										lit.int(firstForm(load.variants).reserve, types.bigint)
-									).statement
-								),
+									).call
+								)}`,
 								[]
 							)
 							const flight = yield* Effect.gen(function* () {
