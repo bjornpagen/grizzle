@@ -28,6 +28,8 @@ import {
 	col,
 	core,
 	countStar,
+	cte,
+	cteRefAs,
 	derived,
 	eq,
 	exists,
@@ -42,7 +44,8 @@ import {
 	select,
 	target,
 	targetAs,
-	types
+	types,
+	withOf
 } from "#compiler/sql/build.ts"
 import type { Identical, Keyed } from "#compiler/sql/same-row.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
@@ -63,6 +66,7 @@ export const shapes = [
 	"gatedLeaf",
 	"throughDerived",
 	"keyedCounted",
+	"throughCte",
 	"inWrite",
 	"unequated",
 	"notIdentical",
@@ -93,7 +97,8 @@ export const folds = (shape: Shape): boolean =>
 	shape === "twice" ||
 	shape === "gatedLeaf" ||
 	shape === "throughDerived" ||
-	shape === "keyedCounted"
+	shape === "keyedCounted" ||
+	shape === "throughCte"
 
 export type SameRowFeature = `the ${Shape} shape`
 
@@ -182,6 +187,46 @@ const viaOf = (): FromItem =>
 		false
 	)
 
+/**
+ * A parent's rows as a CTE `q` reads them (`throughCte`), as a parent with an attachment is lowered: each `u` row `v`
+ * with its row `o` of `t` at `v`'s `at` and the call's kind, read beneath a lateral `d` of its own; `x`, where a fold
+ * reads `o`'s `x` through them (`grown`), delivered by `d` and then by `q`.
+ */
+const parentOf = (grown: boolean): OperandSelect =>
+	operandSelect(
+		core(
+			[
+				targetAs(col("d", "id"), "id"),
+				targetAs(col("v", "at"), "at"),
+				...(grown ? [targetAs(col("d", "x"), "x")] : [])
+			],
+			[
+				table(schema, "u", "v"),
+				derived(
+					operandSelect(
+						core(
+							[targetAs(col("o", "id"), "id"), ...(grown ? [targetAs(col("o", "x"), "x")] : [])],
+							[table(schema, "t", "o")],
+							[eq(col("o", "at"), col("v", "at")), eq(col("o", "k"), kind)]
+						)
+					),
+					"d",
+					true
+				)
+			],
+			[]
+		)
+	)
+
+/**
+ * The level of `throughCte`: each row `w` of the parent's CTE with `where`, `WITH q AS (<parentOf>) SELECT w.id FROM q
+ * AS w WHERE <where>`, as an attachment reads its parent's rows.
+ */
+const overParent = (grown: boolean, where: ReadonlyArray<Expr>): Select => ({
+	...select(provedCore("keyed", [targetAs(col("w", "id"), "id")], [cteRefAs("q", "w")], where)),
+	with: withOf([cte("q", parentOf(grown))])
+})
+
 /** A match of `alias`'s `x` against the list's pattern (`listed`). */
 const matchOn = (alias: string): Expr => binary("~", col(alias, "x"), col("c", "p"))
 
@@ -216,7 +261,9 @@ const unsoughtLeafOf = (shape: Shape, extra: ReadonlyArray<Expr>): SelectCore =>
 				? []
 				: shape === "throughDerived"
 					? [eq(col("a", "id"), col("m", "id"))]
-					: [eq(col("a", "id"), col(shape === "negatedFact" ? "b" : "o", "id"))]),
+					: shape === "throughCte"
+						? [eq(col("a", "id"), col("w", "id")), eq(col("a", "at"), col("w", "at"))]
+						: [eq(col("a", "id"), col(shape === "negatedFact" ? "b" : "o", "id"))]),
 			...(shape === "twice" ? [eq(col("a", "id"), col("b", "id"))] : []),
 			eq(col("a", "k"), shape === "otherValue" ? param(2, types.smallint) : kind),
 			...(shape === "notIdentical" ? [eq(col("a", "f"), col("o", "f"))] : []),
@@ -234,7 +281,10 @@ const unsoughtLeafOf = (shape: Shape, extra: ReadonlyArray<Expr>): SelectCore =>
 
 /** The condition the test asks of `a`'s row, on `a` or, folded, on `o`. */
 const conditionOn = (shape: Shape, alias: string): Expr =>
-	shape === "unequated" || shape === "keyed" || shape === "keyedCounted"
+	shape === "unequated" ||
+	shape === "keyed" ||
+	shape === "keyedCounted" ||
+	shape === "throughCte"
 		? binary(">", col(alias, "x"), one)
 		: shape === "notIdentical"
 			? binary(">", col(alias, "f"), one)
@@ -319,6 +369,7 @@ const testQuery = (shape: Shape): OperandSelect => {
 		case "fixedOnly":
 		case "leftJoined":
 		case "otherTable":
+		case "throughCte":
 			return operandSelect(leaf)
 	}
 }
@@ -380,7 +431,9 @@ const levelKind = (shape: Shape): ReadonlyArray<Expr> =>
  * `a`'s scan reads the snapshot's, so no fold stands there.
  */
 export const statementOf = (shape: Shape): SqlStatement =>
-	shape === "inWrite"
+	shape === "throughCte"
+		? overParent(false, [testOf(shape)])
+		: shape === "inWrite"
 		? {
 				kind: "delete",
 				with: { kind: "none" },
@@ -394,6 +447,9 @@ export const statementOf = (shape: Shape): SqlStatement =>
 
 /** The statement the fold prints of a shape that folds (`folds`), built by hand. */
 export const foldedByHand = (shape: Shape): Select => {
+	if (shape === "throughCte") {
+		return overParent(true, [conditionOn(shape, "w")])
+	}
 	const holds =
 		shape === "twice"
 			? and([eq(col("o", "id"), col("b", "id")), conditionOn(shape, "o")])

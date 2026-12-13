@@ -58,7 +58,9 @@ import { writtenSublink } from "#compiler/sql/written.ts"
  * Print same-row: an existence test of a level's own row reads no relation for it.
  *
  * A level that reads a stored table `T` as `o`, every row of it a row of `T` (an item of its FROM list, or the first or an
- * inner or cross step of a join chain there, never a LEFT JOIN's source, whose row may be absent), may test each row by
+ * inner or cross step of a join chain there, never a LEFT JOIN's source, whose row may be absent; or a derived table or
+ * a CTE whose every row holds one row of such a read of its own query, `o` then read through its outputs, a column a
+ * fold reads past them added as one: `liftedDrivers`, a parent's CTE an attachment reads), may test each row by
  * an EXISTS whose query reads `T` again as `a` at `o`'s own columns: a core of the one FROM item `a` whose WHERE states,
  * for each column `c` of `a` its query reads anywhere, `a.c = o.c`, or `a.c = X` where the level's own WHERE states
  * `o.c = X`, X a placeholder or a literal (Timeback's filters, a listing's key tested by a projection of its LiveEntry
@@ -98,7 +100,11 @@ import { writtenSublink } from "#compiler/sql/written.ts"
  * no fold stands (Neon r14 c). grizzle locks no read (no FOR UPDATE or FOR SHARE).
  */
 
-/** A read of `T` a level's every row has: its alias, its table's key, and the columns its level's WHERE fixes. */
+/**
+ * A row of `T` a level's every row has: a stored read of `T` among the level's inner sources, or one read through a
+ * derived table or a CTE every row of which has one (`liftedDrivers`); its alias at the level, `T`, and the columns of
+ * `T` the read's conditions fix.
+ */
 interface Driver {
 	readonly alias: string
 	readonly table: NameKey
@@ -106,8 +112,15 @@ interface Driver {
 	/** The column of the driver that holds a column of `T`'s (DriverColumn): a stored read's every column is held. */
 	readonly column: (column: string) => DriverColumn
 	/**
-	 * The column of the driver a fold reads a column of `T`'s at: the one that holds it, or, of a derived table's row
-	 * (DerivedDriver), an output the fold adds for it (`added`).
+	 * Whether the column `at`, read at the driver's level, holds the driver's row's value of `T`'s `column` in every row
+	 * of the level: a column equal to the read's own in the classes of the level that reads it (Equalities `whole`),
+	 * which a derived table's core nests in the classes of the level that reads it, or an output of the derived table or
+	 * CTE the driver reads through whose target holds it there.
+	 */
+	readonly holds: (at: Column, column: string) => boolean
+	/**
+	 * The column of the driver a fold reads a column of `T`'s at: the one that holds it, or, of a derived table's or a
+	 * CTE's row, an output the fold adds for it (Growth).
 	 */
 	readonly expose: (column: string) => string
 }
@@ -119,14 +132,31 @@ interface Driver {
 type DriverColumn = { readonly kind: "held"; readonly name: string } | { readonly kind: "unheld" }
 
 /**
- * A derived table every row of which is one row of a stored table (`derivedDriver`): its query one core reading the
- * table alone (`inner`), of no grouping, DISTINCT, aggregate or window, under clauses that keep or drop its rows (an
- * ORDER BY, a LIMIT, an OFFSET, a fence), its outputs the columns it delivers, and the outputs a fold adds to it.
+ * The outputs a fold adds to a derived table or a CTE it reads a driver through (Driver `expose`), each name a target
+ * of the query's one core: the column its inner driver exposes. Its names are new among the query's (`taken`).
  */
-interface DerivedDriver {
-	readonly source: Extract<FromSource, { readonly kind: "derived" }>
-	readonly inner: string
-	readonly added: Map<string, string>
+interface Growth {
+	readonly taken: Set<string>
+	readonly added: Map<string, Column>
+}
+
+/**
+ * The outputs folds add over a statement (Growth): each derived table's by its alias and each CTE's by its name, each
+ * alias and name minted once a statement (sql/naming.ts), applied once every level is folded (`grown`).
+ */
+interface Growths {
+	readonly derived: Map<string, Growth>
+	readonly ctes: Map<string, Growth>
+}
+
+/**
+ * What a level's drivers are read from (`driversOf`): the statement's classes (`whole`), the growth of the sources
+ * read through, and each CTE's query by its name, as its WITH was folded before the statement's body.
+ */
+interface Reading {
+	readonly whole: Equal
+	readonly growths: Growths
+	readonly ctes: ReadonlyMap<string, OperandSelect>
 }
 
 /**
@@ -161,6 +191,16 @@ interface Column {
  * classes of the equalities its level and the levels around it state.
  */
 type Equal = (at: string, a: Column, b: Column) => boolean
+
+/**
+ * The classes of a statement's equalities (`equalities`), read two ways: `apart`, a level's without the equalities of
+ * the source asked at, which a fold of that source may read (it no longer states them); and `whole`, every equality the
+ * level and those around it state, which a read through the source, which stays, may read (Driver `holds`).
+ */
+interface Equalities {
+	readonly apart: Equal
+	readonly whole: Equal
+}
 
 /** The key of a column in a class (Equal): its alias and its name, each alias minted once a statement. */
 const columnKey = (c: Column): string => `${c.table}.${c.column}`
@@ -240,7 +280,7 @@ class Classes {
  * derived table's own classes, since each row it delivers is one that core keeps. A source of a LEFT JOIN step, whose
  * row may be absent, states nothing.
  */
-const equalities = (statement: SqlStatement, identical: Identical): Equal => {
+const equalities = (statement: SqlStatement, identical: Identical): Equalities => {
 	const sources = new Map<string, FromSource>()
 	/** Each CTE of a WITH that is not recursive, by its name: a reference to it reads its query's rows. */
 	const ctes = new Map<string, OperandSelect>()
@@ -413,32 +453,38 @@ const equalities = (statement: SqlStatement, identical: Identical): Equal => {
 		}
 		return classes
 	}
-	const built = new Map<string, Classes | undefined>()
 	/**
-	 * The classes at a source's level without the equalities that read the source itself: the classes a fold of the
-	 * source may read, whose equalities of its own columns it drops (a class joined through the source's column holds
-	 * only of the rows the source's equalities keep, which the fold no longer states).
+	 * The classes at a source's level, built once asked: without the equalities that read the source itself (`apart`),
+	 * the classes a fold of the source may read, whose equalities of its own columns it drops (a class joined through
+	 * the source's column holds only of the rows the source's equalities keep, which the fold no longer states); or with
+	 * every one (`whole`).
 	 */
-	const classesAt = (alias: string): Classes | undefined => {
-		if (built.has(alias)) {
-			return built.get(alias)
+	const classesAt = (
+		built: Map<string, Classes | undefined>,
+		kept: (alias: string) => (pair: readonly [string, string]) => boolean
+	): Equal => {
+		const classesOf = (alias: string): Classes | undefined => {
+			if (built.has(alias)) {
+				return built.get(alias)
+			}
+			const level = at.get(alias)
+			const classes =
+				level === undefined ? undefined : new Classes(level.scope, level.pairs.filter(kept(alias)))
+			built.set(alias, classes)
+			return classes
 		}
-		const level = at.get(alias)
-		const own = `${alias}.`
-		const classes =
-			level === undefined
-				? undefined
-				: new Classes(
-						level.scope,
-						level.pairs.filter(([a, b]) => !a.startsWith(own) && !b.startsWith(own))
-					)
-		built.set(alias, classes)
-		return classes
+		return (alias, a, b) => {
+			const classes = classesOf(alias)
+			return classes !== undefined && classes.find(columnKey(a)) === classes.find(columnKey(b))
+		}
 	}
 	topCores(statement).forEach((core) => visit(core, topScope))
-	return (alias, a, b) => {
-		const classes = classesAt(alias)
-		return classes !== undefined && classes.find(columnKey(a)) === classes.find(columnKey(b))
+	return {
+		apart: classesAt(new Map(), (alias) => {
+			const own = `${alias}.`
+			return ([a, b]) => !a.startsWith(own) && !b.startsWith(own)
+		}),
+		whole: classesAt(new Map(), () => () => true)
 	}
 }
 
@@ -521,25 +567,119 @@ const equalitySides = (c: Expr): ReadonlyArray<readonly [Expr, Expr]> =>
 			]
 		: []
 
-/** The drivers of a core's level (Driver): each plain table its every row reads, with the columns its WHERE fixes. */
-const driversOf = (core: SelectCore, derivedOnes: Array<DerivedDriver>): ReadonlyArray<Driver> =>
+/**
+ * The drivers of a core's level (Driver): each stored read among its inner sources, with the columns its conditions and
+ * its WHERE fix, and each driver of a derived table's or a CTE's query its rows read through (`liftedDrivers`).
+ */
+const driversOf = (core: SelectCore, reading: Reading): ReadonlyArray<Driver> =>
 	innerSources(core.from).flatMap((s): ReadonlyArray<Driver> => {
-		if (s.kind === "derived") {
-			return derivedDriver(s, derivedOnes)
-		}
-		if (s.kind !== "read") {
-			return []
-		}
-		return [
-			{
-				alias: s.alias,
-				table: nameKey(s.table),
-				fixed: fixedOf(s, core.where),
-				column: (name) => ({ kind: "held", name }),
-				expose: (c) => c
+		switch (s.kind) {
+			case "read":
+				return [readDriver(s, core.where, reading.whole)]
+			case "derived":
+				return liftedDrivers(s.alias, s.query, growthOf(reading.growths.derived, s.alias, s.query), reading)
+			case "cte": {
+				const query = reading.ctes.get(s.name)
+				const alias = statedSourceAlias(s)
+				return query === undefined || alias === undefined
+					? []
+					: liftedDrivers(alias, query, growthOf(reading.growths.ctes, s.name, query), reading)
 			}
-		]
+			case "probe":
+			case "table":
+			case "view":
+			case "transition":
+			case "enclosing":
+			case "function":
+			case "arrays":
+			case "values":
+			case "context":
+				return []
+		}
 	})
+
+/** A stored read as a driver: every column of `T` held under its own name, a column holding it where it equals it. */
+const readDriver = (
+	read: Extract<FromSource, { readonly kind: "read" }>,
+	where: ReadonlyArray<Expr>,
+	whole: Equal
+): Driver => ({
+	alias: read.alias,
+	table: nameKey(read.table),
+	fixed: fixedOf(read, where),
+	column: (name) => ({ kind: "held", name }),
+	holds: (at, column) => whole(read.alias, at, { table: read.alias, column }),
+	expose: (c) => c
+})
+
+/** The outputs folds added to `source` (Growth), made empty the first time it is asked. */
+const growthOf = (growths: Map<string, Growth>, source: string, query: OperandSelect): Growth =>
+	growths.getOrInsertComputed(source, () => ({
+		taken: new Set(selectColumns(query)),
+		added: new Map()
+	}))
+
+/**
+ * The drivers of a derived table or a CTE read as `alias` (Driver), each a driver of its query's one core lifted
+ * through it: every row of `alias` is a row that core keeps, of no grouping, DISTINCT, aggregate, window or set-returning
+ * target (`rowPerRow`), so it has one row of each of the core's inner sources, under clauses that only keep or drop its
+ * rows (an ORDER BY, a LIMIT, an OFFSET, a fence): a page's fenced walk, `(SELECT t.k, ... FROM T AS t WHERE t.f = $1
+ * ORDER BY t.k OFFSET 0) AS w`, or a parent's CTE read by its attachment, `r1 AS r9`, whose query reads its document
+ * at the parent's version beneath a lateral of its own. A column of `T` is held by an output whose target holds it in
+ * the core (Driver `holds`), and a column a fold reads past them is added as an output of its own (`expose`, Growth,
+ * `grown`). None of a set operation's, or of a query of any other core.
+ */
+const liftedDrivers = (
+	alias: string,
+	query: OperandSelect,
+	growth: Growth,
+	reading: Reading
+): ReadonlyArray<Driver> => {
+	const body = coreOf(query)
+	if (body === undefined || body.distinct !== false || body.among.length > 0 || !rowPerRow(body)) {
+		return []
+	}
+	const names = selectColumns(query)
+	/** The column of the core each output delivers, its own outputs' targets then the outputs folds added. */
+	const targets = (): ReadonlyArray<readonly [string, Column]> => [
+		...names.flatMap((name, i) => {
+			const target = body.targets[i]
+			const at = target === undefined ? undefined : qualifiedColumn(target.expr)
+			return at === undefined ? [] : [[name, at] as const]
+		}),
+		...growth.added
+	]
+	return driversOf(body, reading).map((inner) => {
+		const held = (column: string): string | undefined =>
+			targets().find(([, at]) => inner.holds(at, column))?.[0]
+		return {
+			alias,
+			table: inner.table,
+			fixed: inner.fixed,
+			column: (column) => {
+				const name = held(column)
+				return name === undefined ? { kind: "unheld" } : { kind: "held", name }
+			},
+			holds: (at, column) =>
+				inner.holds(at, column) ||
+				(at.table === alias &&
+					targets().some(([name, target]) => name === at.column && inner.holds(target, column))),
+			expose: (column) => {
+				const had = held(column)
+				if (had !== undefined) {
+					return had
+				}
+				let name = column
+				for (let n = 1; growth.taken.has(name); n += 1) {
+					name = `${column}_${String(n)}`
+				}
+				growth.taken.add(name)
+				growth.added.set(name, { table: inner.alias, column: inner.expose(column) })
+				return name
+			}
+		}
+	})
+}
 
 /** The columns of a read `read` its conditions and `where` fix at a placeholder or a literal, each by its text. */
 const fixedOf = (
@@ -558,78 +698,12 @@ const fixedOf = (
 	return fixed
 }
 
-/**
- * A derived table as a driver (DerivedDriver): a page's fenced walk, `(SELECT t.k, ... FROM T AS t WHERE t.f = $1
- * ORDER BY t.k OFFSET 0) AS w`, each row of which is one row of `T`, the walk's own: its columns of `T` those its
- * outputs deliver bare, a column a fold reads past them added as an output of its own (`expose`, then
- * `withAddedOutputs`). None of any other derived table.
- */
-const derivedDriver = (
-	source: Extract<FromSource, { readonly kind: "derived" }>,
-	derivedOnes: Array<DerivedDriver>
-): ReadonlyArray<Driver> => {
-	const body = coreOf(source.query)
-	const [only, ...more] = body === undefined ? [] : body.from
-	if (
-		body === undefined ||
-		only === undefined ||
-		more.length > 0 ||
-		only.kind !== "read" ||
-		body.distinct !== false ||
-		body.among.length > 0 ||
-		!rowPerRow(body)
-	) {
-		return []
-	}
-	const names = selectColumns(source.query)
-	const outputs = new Map<string, string>()
-	body.targets.forEach((t, i) => {
-		const at = qualifiedColumn(t.expr)
-		const name = names[i]
-		if (
-			at !== undefined &&
-			at.table === only.alias &&
-			name !== undefined &&
-			!outputs.has(at.column)
-		) {
-			outputs.set(at.column, name)
-		}
-	})
-	const driver: DerivedDriver = { source, inner: only.alias, added: new Map() }
-	derivedOnes.push(driver)
-	const taken = new Set(names)
-	return [
-		{
-			alias: source.alias,
-			table: nameKey(only.table),
-			fixed: fixedOf(only, body.where),
-			column: (c) => {
-				const name = outputs.get(c) ?? driver.added.get(c)
-				return name === undefined ? { kind: "unheld" } : { kind: "held", name }
-			},
-			expose: (c) => {
-				const had = outputs.get(c) ?? driver.added.get(c)
-				if (had !== undefined) {
-					return had
-				}
-				let name = c
-				for (let n = 1; taken.has(name); n += 1) {
-					name = `${c}_${String(n)}`
-				}
-				taken.add(name)
-				driver.added.set(c, name)
-				return name
-			}
-		}
-	]
-}
-
-/** A derived driver's query with each output a fold added (DerivedDriver `added`) delivered after its own. */
-const withAddedOutputs = (q: OperandSelect, driver: DerivedDriver): OperandSelect => {
+/** A query with each output folds added to it (Growth) delivered after its own, by its one core's targets. */
+const withAddedOutputs = (q: OperandSelect, growth: Growth): OperandSelect => {
 	const body = q.body
 	switch (body.kind) {
 		case "select":
-			return { ...q, body: withAddedOutputs(body, driver) }
+			return { ...q, body: withAddedOutputs(body, growth) }
 		case "core":
 			return body.distinct === false
 				? {
@@ -638,8 +712,8 @@ const withAddedOutputs = (q: OperandSelect, driver: DerivedDriver): OperandSelec
 							...body,
 							targets: [
 								...body.targets,
-								...[...driver.added].map(([column, name]) =>
-									targetAs({ kind: "column", table: driver.inner, column }, name)
+								...[...growth.added].map(([name, at]) =>
+									targetAs({ kind: "column", table: at.table, column: at.column }, name)
 								)
 							]
 						}
@@ -648,6 +722,36 @@ const withAddedOutputs = (q: OperandSelect, driver: DerivedDriver): OperandSelec
 		case "setOp":
 			return q
 	}
+}
+
+/**
+ * `statement` with the outputs its folds added (Growths) delivered by each derived table and CTE they read through: a
+ * derived table's in its FROM, a CTE's in its WITH, after the sources beneath it have theirs.
+ */
+const grown = <S extends SqlStatement>(statement: S, growths: Growths): S => {
+	const any = (m: ReadonlyMap<string, Growth>): boolean =>
+		[...m.values()].some((g) => g.added.size > 0)
+	if (!any(growths.derived) && !any(growths.ctes)) {
+		return statement
+	}
+	return transformStatement(statement, {
+		...identityHooks,
+		fromSource: (source) => {
+			const growth = source.kind === "derived" ? growths.derived.get(source.alias) : undefined
+			return growth === undefined || growth.added.size === 0 || source.kind !== "derived"
+				? source
+				: { ...source, query: withAddedOutputs(source.query, growth) }
+		},
+		with: (w) => {
+			const ctes = mapNonEmpty(w.ctes, (cte) => {
+				const growth = growths.ctes.get(cte.name)
+				return growth === undefined || growth.added.size === 0 || cte.query.kind !== "select"
+					? cte
+					: { ...cte, query: withAddedOutputs(cte.query, growth) }
+			})
+			return ctes.every((c, i) => c === w.ctes[i]) ? w : { ...w, ctes }
+		}
+	})
 }
 
 /** What a query reads of one alias: the columns it reads, and whether it reads the alias unqualified or declares it again. */
@@ -1247,60 +1351,60 @@ const levelTests = (e: Expr, folding: Folding, standing: Standing): Expr => {
 	return e
 }
 
-/** A level's core with each existence test of its WHERE folded onto its drivers (`levelTests`). */
+/**
+ * A level's core with each existence test of its WHERE folded onto its drivers (`levelTests`), and each core beneath it
+ * keyed at a driver's row (`foldedBeneath`); the outputs a fold reads through a derived table or a CTE are added to it
+ * once the whole statement is folded (`grown`).
+ */
 const levelFolded =
-	(identical: Identical, keyed: Keyed, equal: Equal) =>
+	(identical: Identical, keyed: Keyed, equal: Equal, reading: Reading) =>
 	(core: SelectCore): SelectCore => {
-		const derivedOnes: Array<DerivedDriver> = []
-		const drivers = driversOf(core, derivedOnes)
+		const drivers = driversOf(core, reading)
 		if (drivers.length === 0) {
 			return core
 		}
 		const folding = { drivers, identical, keyed, equal }
 		const where = core.where.map((c) => levelTests(c, folding, "kept"))
-		const folded = foldedBeneath(
+		return foldedBeneath(
 			where.every((c, i) => c === core.where[i]) ? core : { ...core, where },
 			folding
 		)
-		const grown = derivedOnes.filter((d) => d.added.size > 0)
-		if (grown.length === 0) {
-			return folded
-		}
-		const sourceOf = (source: FromSource): FromSource => {
-			const driver = grown.find((d) => d.source.alias === statedSourceAlias(source))
-			return driver === undefined || source.kind !== "derived"
-				? source
-				: { ...source, query: withAddedOutputs(source.query, driver) }
-		}
-		return {
-			...folded,
-			from: folded.from.map((item) =>
-				item.kind === "joins"
-					? {
-							...item,
-							first: sourceOf(item.first),
-							steps: mapNonEmpty(item.steps, (step) => ({ ...step, source: sourceOf(step.source) }))
-						}
-					: sourceOf(item)
-			)
-		}
 	}
 
 /**
  * A bound statement with every existence test of a level's own row folded (the module header), by the identity of each
- * column's equality (`identical`) and the tables' unique keys (`keyed`).
+ * column's equality (`identical`) and the tables' unique keys (`keyed`). A WITH is folded before the query it heads
+ * (sql/transform.ts), so a level reading a CTE reads its drivers through the CTE's query as folded (Reading `ctes`).
  */
 export const sameRowFolded = <S extends SqlStatement>(
 	statement: S,
 	identical: Identical,
 	keyed: Keyed
-): S =>
-	readsOnly(statement)
-		? transformStatement(statement, {
-				...identityHooks,
-				core: levelFolded(identical, keyed, equalities(statement, identical))
-			})
-		: statement
+): S => {
+	if (!readsOnly(statement)) {
+		return statement
+	}
+	const classes = equalities(statement, identical)
+	const ctes = new Map<string, OperandSelect>()
+	const reading: Reading = {
+		whole: classes.whole,
+		growths: { derived: new Map(), ctes: new Map() },
+		ctes
+	}
+	const folded = transformStatement(statement, {
+		...identityHooks,
+		with: (w) => {
+			for (const cte of w.recursive ? [] : w.ctes) {
+				if (cte.query.kind === "select") {
+					ctes.set(cte.name, cte.query)
+				}
+			}
+			return w
+		},
+		core: levelFolded(identical, keyed, classes.apart, reading)
+	})
+	return grown(folded, reading.growths)
+}
 
 /**
  * The row a query's every row reads (`heldAt`): a read of the stored table `table` at a unique key of it, each key

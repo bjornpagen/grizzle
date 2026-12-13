@@ -15,7 +15,9 @@
  * b.id` kept), `a` keyed at `o`'s row beneath a count (folded, by its key, though no existence test reads it), `a` keyed
  * at `o`'s row through a derived table's output its enclosing level equates to `o`'s id (folded, by the classes of the
  * level's equalities), `a` beside a call's list of patterns (its leaf folded to
- * the list alone, `o`'s own column matched against it, qti-pie's per-key `~` rule); and kept for one reason
+ * the list alone, `o`'s own column matched against it, qti-pie's per-key `~` rule), `a` keyed at the row of `t` a
+ * parent's CTE reads beneath a lateral of its own, at the parent's columns (folded, `x` added to the lateral and the
+ * CTE as an output the level reads, qti-pie's documentOf attachment); and kept for one reason
  * each: a column of `a` no equality ties to `o`, an equality that is not identity (a float's), `a` fixed at another
  * value than `o`'s level fixes, `a` tied to `o` by no column, `a` at `b`'s id where only a NOT EXISTS beside it states
  * `b.id = o.id` (an equality of its own level's rows, not of the test's), `o` the source of a LEFT JOIN, `a` another table, a
@@ -97,8 +99,8 @@ export const anExistenceTestOfALevelsOwnRowIsFoldedOntoItExactlyWhereTheLawHolds
 			},
 			{
 				file: "packages/engine/src/sql/same-row.ts",
-				original: "\treadsOnly(statement)\n",
-				replacement: "\ttrue\n",
+				original: "\tif (!readsOnly(statement)) {\n",
+				replacement: "\tif (statement.kind === \"\") {\n",
 				why: "A write's level is folded: under EvalPlanQual a concurrent update swaps the row's new version into o while a's scan reads the snapshot's."
 			},
 			{
@@ -170,10 +172,21 @@ export const anExistenceTestOfALevelsOwnRowIsFoldedOntoItExactlyWhereTheLawHolds
 			},
 			{
 				file: "packages/engine/src/sql/same-row.ts",
-				original:
-					"\t\t\t\t\t\tlevel.pairs.filter(([a, b]) => !a.startsWith(own) && !b.startsWith(own))\n",
-				replacement: "\t\t\t\t\t\tlevel.pairs\n",
+				original: "\t\t\treturn ([a, b]) => !a.startsWith(own) && !b.startsWith(own)\n",
+				replacement: "\t\t\treturn () => true\n",
 				why: "A leaf's own equalities read as classes it may fold by: `a.id = b.id` taken for `o.id = b.id` through a.id's equality with o's, so the fold drops the condition b's row must meet."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original: "\t\t\t\tconst query = reading.ctes.get(s.name)\n",
+				replacement: '\t\t\t\tconst query = s.name === "" ? reading.ctes.get(s.name) : undefined\n',
+				why: "A level reading a parent's CTE has no driver through it (throughCte): an attachment reads its parent's document again at the parent's own key, as qti-pie's documentOf read VersionDocument twice."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original: "\t\t\t\tinner.holds(at, column) ||\n",
+				replacement: "",
+				why: "A derived table's driver held only by its own outputs (throughCte): the parent's version, a column of the level the lateral reads its document at, is not taken for the document's number, so the parent's CTE holds no key of it."
 			},
 			{
 				file: "packages/engine/src/sql/same-row.ts",
