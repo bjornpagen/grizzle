@@ -17,6 +17,7 @@
 		"./choice": "./src/choice.ts",
 		"./call": "./src/workload/call.ts",
 		"./routes": "./src/workload/routes.ts",
+		"./import": "./src/import/desc.ts",
 		"./databases": "./src/databases.ts",
 		"./explain": "./src/explain.ts",
 		"./package.json": "./package.json"
@@ -31,6 +32,7 @@
 		"oracle-tier2": "node --disable-proto=delete --disable-sigusr1 src/bin.ts tier2 all HEAD"
 	},
 	"dependencies": {
+		"@bjornpagen/grizzle-schema": "workspace:*",
 		"@bjornpagen/grizzle-text": "workspace:*",
 		"@effect/platform-node": "catalog:",
 		"@types/node": "catalog:",

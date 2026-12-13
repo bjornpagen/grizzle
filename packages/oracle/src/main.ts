@@ -14,6 +14,7 @@ import { type Chain, corpus, describe, type Entry } from "#oracle/corpus.ts"
 import { clusterName, holdCluster } from "#oracle/databases.ts"
 import { EntryAwaiting, OracleError, RunBroken, UsageRefused } from "#oracle/errors.ts"
 import { type Home, runOf } from "#oracle/home.ts"
+import { auditDriver, auditSection, importConfig } from "#oracle/import/run.ts"
 import { isObject, parseJson } from "#oracle/json.ts"
 import {
 	type Side,
@@ -454,6 +455,34 @@ const tier2 = Effect.fn("tier2")(function* (
 	return passed
 })
 
+/**
+ * The construct audit of one entry: its reference (v1) configurations prepared, each imported into a v2 compile input
+ * (import/desc.ts) and run through the candidate's engine checkers (the audit driver), and `import.txt`, the report, in
+ * the run's directory: per configuration, the engine's verdicts and its refusals by kind, then the import's gaps and
+ * approximations. An audit reports; it passes or fails nothing.
+ */
+const importAudit = Effect.fn("importAudit")(function* (
+	home: Home,
+	sides: Sides,
+	stamp: string,
+	entry: Entry
+) {
+	const fs = yield* FileSystem.FileSystem
+	const run = runOf(home, stamp, "import", entry.name)
+	yield* fs.makeDirectory(run, { recursive: true })
+	const driver = yield* auditDriver(home, sides.candidate)
+	const configs = yield* prepareEntry(home, run, sides.reference, entry, sides.reference.checkout)
+	const audits = yield* Effect.forEach(configs, (config) => importConfig(run, config, driver))
+	const lines = [
+		`import ${entry.name}: reference ${sides.reference.commit}, engine ${sides.candidate.commit}`,
+		...Arr.flatMap(audits, auditSection),
+		`report: ${run}/import.txt`
+	]
+	yield* fs.writeFileString(`${run}/import.txt`, `${Arr.join(lines, "\n")}\n`)
+	yield* Console.log(Arr.join(lines, "\n"))
+	return true
+})
+
 /** The entries a command names: one by its name, or `all`, every entry whose inputs the oracle holds. */
 const entriesOf = (name: string): Effect.Effect<ReadonlyArray<Entry>, OracleError> =>
 	name === "all"
@@ -471,7 +500,11 @@ type Command =
 	| { readonly kind: "corpus" }
 	| { readonly kind: "checkout"; readonly side: "reference" }
 	| { readonly kind: "checkout"; readonly side: "candidate"; readonly revision: string }
-	| { readonly kind: "tier1" | "tier2"; readonly entries: string; readonly revision: string }
+	| {
+			readonly kind: "tier1" | "tier2" | "import"
+			readonly entries: string
+			readonly revision: string
+	  }
 
 /** Reads a command line: a command and its operand, nothing more. */
 const parseCommand = (args: ReadonlyArray<string>): Effect.Effect<Command, OracleError> => {
@@ -492,7 +525,7 @@ const parseCommand = (args: ReadonlyArray<string>): Effect.Effect<Command, Oracl
 	}
 	if (
 		args.length === 3 &&
-		(command === "tier1" || command === "tier2") &&
+		(command === "tier1" || command === "tier2" || command === "import") &&
 		operand !== undefined &&
 		revision !== undefined
 	) {
@@ -528,7 +561,8 @@ export const oracle = Effect.fn("oracle")(function* (
 			return 0
 		}
 		case "tier1":
-		case "tier2": {
+		case "tier2":
+		case "import": {
 			const sides: Sides = {
 				reference: yield* referenceSide(home),
 				candidate: yield* candidateSide(home, command.revision)
@@ -537,7 +571,9 @@ export const oracle = Effect.fn("oracle")(function* (
 			return (yield* overEntries(command.entries, (entry) =>
 				tier === "tier1"
 					? tier1(home, sides, stamp, entry)
-					: tier2(home, sides, account, stamp, entry)
+					: tier === "tier2"
+						? tier2(home, sides, account, stamp, entry)
+						: importAudit(home, sides, stamp, entry)
 			))
 				? 0
 				: 1

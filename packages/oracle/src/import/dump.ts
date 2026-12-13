@@ -1,0 +1,51 @@
+/**
+ * The importer's dumper, as text the oracle writes beside a reference (v1) configuration (`oracle-dump.ts`): it loads
+ * the configuration file its first argument names, reads each installation's schema description and each login's
+ * description through v1's own engine (the `engine/src` directory its second argument names: `schemaDescOf`,
+ * `loginDescOf`), and prints one JSON text: `roots`, the installation's root layers by name; `layers`, every layer the
+ * roots reach, each after its bases, its bases by name; and `logins`. JavaScript's values JSON has no form for are
+ * written as objects that name them (`{"$bigint": "<decimal>"}`, `{"$undefined": true}`, `{"$map": [[k, v], …]}`,
+ * `{"$set": […]}`), a value met again inside itself as `{"$cycle": true}`, and every source location left out, so the
+ * dump is the description alone. It is a test tool: nothing in it is any deployment's.
+ */
+export const dumperText = `import { pathToFileURL } from "node:url"
+const [configPath, engine] = process.argv.slice(2)
+const config = (await import(pathToFileURL(configPath).href)).default
+const installation = await config.installations()
+const { schemaDescOf } = await import(pathToFileURL(engine + "/schema/schema.ts").href)
+const { loginDescOf } = await import(pathToFileURL(engine + "/schema/world.ts").href)
+const open = new Set()
+const plain = (v) => {
+	if (typeof v === "bigint") return { $bigint: v.toString() }
+	if (typeof v === "function") return { $function: v.name }
+	if (typeof v === "symbol") return { $symbol: String(v) }
+	if (v === undefined) return { $undefined: true }
+	if (typeof v === "number" && !Number.isFinite(v)) return { $number: String(v) }
+	if (v === null || typeof v !== "object") return v
+	if (open.has(v)) return { $cycle: true }
+	open.add(v)
+	try {
+		if (Array.isArray(v)) return v.map(plain)
+		if (v instanceof Map) return { $map: [...v].map(([k, x]) => [plain(k), plain(x)]) }
+		if (v instanceof Set) return { $set: [...v].map(plain) }
+		if (v instanceof RegExp) return { $regex: v.source, flags: v.flags }
+		const o = {}
+		for (const [k, x] of Object.entries(v)) if (k !== "loc") o[k] = plain(x)
+		return o
+	} finally {
+		open.delete(v)
+	}
+}
+const layers = new Map()
+const collect = (d) => {
+	if (layers.has(d.name)) return
+	for (const b of d.bases) collect(b)
+	layers.set(d.name, d)
+}
+for (const s of installation.schemas) collect(schemaDescOf(s))
+process.stdout.write(JSON.stringify({
+	roots: installation.schemas.map((s) => schemaDescOf(s).name),
+	layers: [...layers.values()].map((d) => plain({ ...d, bases: d.bases.map((b) => b.name) })),
+	logins: installation.logins.map((l) => plain(loginDescOf(l) ?? { name: l.name }))
+}))
+`

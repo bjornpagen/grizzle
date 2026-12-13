@@ -263,6 +263,8 @@ const v1Api =
 const sweepNames =
 	"the names of v1's records the oracle's improvements register cites (item 192's test names, NEON-SWEEP's verdict files)"
 const effectRace = "Effect's raceFirst combinator, never a first-writer-wins key"
+const v1Desc =
+	"v1's description vocabulary (its node kinds and members: stage, variant, roster, closed relation, unit, sealed, borrows, place, instant, series, attachment), which the importer reads to translate a v1 description into v2's"
 
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
@@ -273,6 +275,21 @@ const allowances: ReadonlyArray<Allowance> = [
 	},
 	{ file: "test/unit/oracle/compare.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/journal.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "attachment", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "borrow", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "closed relation", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "instant", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "place", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "seal", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "series", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "stage", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "unit", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "variant", why: v1Desc },
+	{ file: "packages/oracle/src/import/expr.ts", phrase: "closed relation", why: v1Desc },
+	{ file: "packages/oracle/src/import/expr.ts", phrase: "roster", why: v1Desc },
+	{ file: "packages/oracle/src/import/expr.ts", phrase: "variant", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "stage", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "roster", why: testingWords },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "unit", why: unitWord },

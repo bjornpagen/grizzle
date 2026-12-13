@@ -364,6 +364,9 @@ importers:
 
   packages/oracle:
     dependencies:
+      '@bjornpagen/grizzle-schema':
+        specifier: workspace:*
+        version: link:../schema
       '@bjornpagen/grizzle-text':
         specifier: workspace:*
         version: link:../text
