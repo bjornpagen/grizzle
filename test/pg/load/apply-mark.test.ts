@@ -129,11 +129,8 @@ const judged = (session: RawSession, installed: Installed) =>
 			refused._tag === "Failure" || committed._tag === "Failure",
 			"the judged write is refused, at its statement or at COMMIT"
 		)
-		assert.equal(
-			yield* leads(installed),
-			1,
-			"the store holds the one lead citation the load stored"
-		)
+		const leadsHeld = yield* leads(installed)
+		assert.equal(leadsHeld, 1, "the store holds the one lead citation the load stored")
 	})
 
 /** The session tables `form`'s open makes, by their names, as a session that opened them holds them. */
@@ -154,9 +151,24 @@ const applyCall = (form: ServedLoadForm, fingerprint: string, documents: number)
 	params: [String(documents), fingerprint, String(form.reserve)]
 })
 
-/** The installed name of the installation's apply role. */
-const applyRoleOf = (installed: Installed): string =>
-	identifierOf(identity.applyRole(installed.declared))
+/**
+ * The installation's apply function as its install created it, by its signature, and the role that owns it, the
+ * installation's apply role (physical/ddl/load-apply.ts): read from the catalog, as the owner reads it.
+ */
+const applyFunction = (installed: Installed) =>
+	Effect.gen(function* () {
+		const s = yield* Substrate
+		const owner = yield* s.session({ ...ownerSession(), label: "the apply's reader" })
+		const rows = yield* owner.values(
+			"SELECT p.oid::pg_catalog.regprocedure::text, pg_catalog.pg_get_userbyid(p.proowner)::text FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = $1::text AND p.proname LIKE '\\_\\_load\\_apply\\_%' ORDER BY 1 LIMIT 1",
+			[installed.installation.names.schema]
+		)
+		const [row] = rows
+		return {
+			signature: String(defined(row, "the installation's apply function")[0]),
+			role: String(row?.[1])
+		}
+	})
 
 /** The installation's secret table, as its install created it. */
 const secretOf = (installed: Installed): string => {
@@ -194,7 +206,7 @@ const forgery = (
 				c.note("the apply role entered")
 				return yield* Effect.asVoid(
 					expectSqlstate(
-						session.query(`SET ROLE ${quoteIdent(applyRoleOf(installed))}`, []),
+						session.query(`SET ROLE ${quoteIdent((yield* applyFunction(installed)).role)}`, []),
 						"42501"
 					)
 				)
@@ -219,7 +231,7 @@ const forgery = (
 				c.note("the apply's function altered")
 				yield* expectSqlstate(
 					session.query(
-						`ALTER FUNCTION ${form.apply.sql.slice(form.apply.sql.indexOf("FROM ") + 5, form.apply.sql.indexOf("("))}(integer, text, bigint) OWNER TO CURRENT_USER`,
+						`ALTER FUNCTION ${(yield* applyFunction(installed)).signature} OWNER TO CURRENT_USER`,
 						[]
 					),
 					"42501"
@@ -299,11 +311,8 @@ export const aLoadsMarkIsUnforgeableByItsLogin = property.exhaust(finite(forgery
 							["stored", "stored"],
 							"the login loads its two editions"
 						)
-						assert.equal(
-							yield* leads(installed),
-							1,
-							"the second edition holds its source's lead citation"
-						)
+						const leadsHeld = yield* leads(installed)
+						assert.equal(leadsHeld, 1, "the second edition holds its source's lead citation")
 						yield* forgery(at, installed, load, form, c)
 					}),
 					Substrate,
@@ -368,7 +377,7 @@ const heldByRole = (installed: Installed) =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const owner = yield* s.session({ ...ownerSession(), label: "the grants' reader" })
-		const role = applyRoleOf(installed)
+		const { role } = yield* applyFunction(installed)
 		const tables = yield* owner.values(
 			"SELECT n.nspname || '.' || c.relname, a.privilege_type FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace, pg_catalog.aclexplode(c.relacl) AS a WHERE a.grantee = $1::text::pg_catalog.regrole AND NOT (n.nspname = $2::text AND c.relname = $3::text)",
 			[role, installed.installation.names.schema, identifierOf(identity.judgeSecret())]
@@ -389,8 +398,8 @@ const heldByRole = (installed: Installed) =>
  * table's, DELETE always (PostgreSQL holds no DELETE of a column); a column privilege on each of its columns.
  */
 const neededByBodies = (installed: Installed): ReadonlyArray<HeldGrant> =>
-	[...applyNeeds(installed.installation.applyBodies)].flatMap(([, { table, held }]) =>
-		[...held].flatMap(([privilege, h]) => {
+	Arr.flatMap([...applyNeeds(installed.installation.applyBodies)], ([, { table, held }]) =>
+		Arr.flatMap([...held], ([privilege, h]) => {
 			const name = `${table.schema}.${table.name}`
 			return h.kind === "table" || privilege === "DELETE"
 				? [grantOf(name, privilege, "")]

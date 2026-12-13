@@ -11,7 +11,7 @@ import {
 	type LoadLost,
 	type LoadSession,
 	type LoadStale,
-	openLoad as openLoadOn
+	openLoadSession
 } from "#adapter/load/run.ts"
 import type { DbConfigShape } from "#adapter/types/layer.ts"
 import type { CliError } from "#cli/errors.ts"
@@ -28,5 +28,5 @@ export const openLoad = <L extends AnyLogin>(
 > =>
 	Effect.gen(function* () {
 		const machine = yield* loadMachine
-		return yield* openLoadOn(config, machine)
+		return yield* openLoadSession(config, machine)
 	})
