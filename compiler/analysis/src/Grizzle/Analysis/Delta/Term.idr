@@ -120,7 +120,7 @@ export
 leafPolarity : Effects -> Source -> List Col -> List Col -> Polarity
 leafPolarity _ Constant _ _ = Unchanged
 leafPolarity effects (Table rel _) reads fixed =
-  effectsPolarity (fixed ++ reads) (lookupOr [] (lookupMap rel effects.byRelation))
+  effectsPolarity (fixed ++ reads) (entriesAt rel effects.byRelation)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Terms, rules and the delta

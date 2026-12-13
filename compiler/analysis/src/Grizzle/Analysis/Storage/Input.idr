@@ -37,10 +37,22 @@ data Readers : Type where
   ReadNowhere : Readers
 
 ||| Whether a derived relation is proved equal to another relation (same heading, same rows in every state).
+||| The relation a derived relation is proved equal to: a base relation, read as its table through its keys, or another
+||| derived relation, read however its own decision reads it.
+public export
+data EqualTarget : Type where
+  EqualsBase : (rel : QualName) -> (keys : NonEmpty (NonEmpty Col)) -> EqualTarget
+  EqualsDerived : (rel : QualName) -> EqualTarget
+
+export
+targetName : EqualTarget -> QualName
+targetName (EqualsBase rel _) = rel
+targetName (EqualsDerived rel) = rel
+
 public export
 data Identity : Type where
   ItsOwn : Identity
-  SameAs : (rel : QualName) -> (keys : NonEmpty (NonEmpty Col)) -> Identity
+  SameAs : EqualTarget -> Identity
 
 ||| Whether a relation's whole row fits one btree entry (`KeyFits`), as a table keyed by its whole row (each row with
 ||| its multiplicity) must.
@@ -103,18 +115,19 @@ canonicalIdentities ds = map canonical ds
     -- Walk the chain from `start`, remembering every relation passed. It ends at a relation that is its own (or a
     -- base relation); or it meets a relation it passed, a cycle: if the cycle holds `start`, `start` is its own,
     -- otherwise `start` is a tail into the cycle and names the first member it met. The relations' count bounds it.
-    follow : Nat -> QualName -> List QualName -> QualName -> NonEmpty (NonEmpty Col) -> Identity
-    follow Z start _ _ _ = ItsOwn
-    follow (S f) start seen rel keys =
+    follow : Nat -> QualName -> List QualName -> EqualTarget -> Identity
+    follow Z _ _ _ = ItsOwn
+    follow (S _) _ _ t@(EqualsBase _ _) = SameAs t
+    follow (S f) start seen t@(EqualsDerived rel) =
       if rel == start then ItsOwn
-      else if elem rel seen then SameAs rel keys
+      else if elem rel seen then SameAs t
       else case identityOf rel of
-        Found (SameAs next nextKeys) => follow f start (rel :: seen) next nextKeys
-        _ => SameAs rel keys
+        Found (SameAs next) => follow f start (rel :: seen) next
+        _ => SameAs t
 
     canonical : DerivedInput -> DerivedInput
     canonical d = case d.identity of
-      SameAs rel keys => { identity := follow (S (length ds)) d.name [] rel keys } d
+      SameAs t => { identity := follow (S (length ds)) d.name [] t } d
       ItsOwn => d
 
 readersJoin : Readers -> Readers -> Readers
@@ -126,7 +139,7 @@ readersJoin ReadNowhere ReadNowhere = ReadNowhere
 
 equalTo : QualName -> DerivedInput -> Bool
 equalTo rel d = case d.identity of
-  SameAs other _ => other == rel
+  SameAs t => targetName t == rel
   ItsOwn => False
 
 ||| A relation another one equals is read wherever that one is: it takes over the equal ones' readers and benefits,

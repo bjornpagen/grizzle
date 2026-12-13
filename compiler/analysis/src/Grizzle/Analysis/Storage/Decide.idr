@@ -25,7 +25,7 @@ data ElideReason : Type where
   NothingReads : ElideReason
   OnlyImpliedConstraintsRead : ElideReason
   ||| Equal to another relation, read through its keys wherever that relation is a table.
-  EqualsRelation : (rel : QualName) -> (keys : NonEmpty (NonEmpty Col)) -> ElideReason
+  EqualsRelation : EqualTarget -> ElideReason
 
 ||| Why a derived relation is computed on read (the missed-index error names it where an unfolded read lacks an index).
 public export
@@ -230,7 +230,7 @@ decideOne input d shape =
     ReadNowhere => Elided NothingReads
     OnlyByImplied => Elided OnlyImpliedConstraintsRead
     ReadSomewhere => case d.identity of
-      SameAs rel keys => Elided (EqualsRelation rel keys)
+      SameAs t => Elided (EqualsRelation t)
       ItsOwn => case d.benefits shape of
         [] => Computed NoBenefit
         (b :: bs) =>
@@ -247,11 +247,15 @@ decideOne input d shape =
 ||| How the definitions after a decision read the relation: its table, its definition inline, or, where it equals
 ||| another relation, however that one is read (a base relation's table, or a derived one's own reading, decided
 ||| before it).
-readAsOf : Resolved -> DerivedInput -> OpShape -> Storage -> ReadAs
-readAsOf _ d _ (Stored _) = AsTable d.name d.keys
-readAsOf _ d shape (Computed _) = AsDefinition d.outputs shape
-readAsOf done _ _ (Elided (EqualsRelation rel keys)) = lookupOr (AsTable rel keys) (lookupMap rel done)
-readAsOf _ d shape (Elided _) = AsDefinition d.outputs shape
+readAsOf : Resolved -> DerivedInput -> OpShape -> Storage -> Either Ice ReadAs
+readAsOf _ d _ (Stored _) = Right (AsTable d.name d.keys)
+readAsOf _ d shape (Computed _) = Right (AsDefinition d.outputs shape)
+readAsOf _ _ _ (Elided (EqualsRelation (EqualsBase rel keys))) = Right (AsTable rel keys)
+readAsOf done d _ (Elided (EqualsRelation (EqualsDerived rel))) = case lookupMap rel done of
+  Found readAs => Right readAs
+  -- The relation it equals is decided first (`readsDerived` orders it before): absent is the engine's bug.
+  Missing => Left (MkIce (d.name.name ++ " equals " ++ rel.name ++ ", read before its storage was decided"))
+readAsOf _ d shape (Elided _) = Right (AsDefinition d.outputs shape)
 
 ||| A program's effects after a stored relation's maintenance: the relations reading it see its delta's polarity.
 withStored : QualName -> Storage -> ProgramInput -> ProgramInput
@@ -272,7 +276,7 @@ readsDerived : List QualName -> DerivedInput -> List QualName
 readsDerived names d = filter (\n => elem n names) (identityOf d.identity ++ map (.rel) (tableLeaves d.definition))
   where
     identityOf : Identity -> List QualName
-    identityOf (SameAs rel _) = [rel]
+    identityOf (SameAs t) = [targetName t]
     identityOf ItsOwn = []
 
 ||| The derived relations ordered dependencies first. The checker admits only stratified definitions (`Stratified`), so
@@ -316,8 +320,9 @@ decideAll _ _ acc [] = Right acc
 decideAll derived input acc (d :: ds) = do
   shape <- resolve derived acc.resolved d.definition
   let storage = decideOne ({ programs := acc.programs } input) d shape
-      acc' = MkProgress (acc.decided ++ [(d.name, storage)])
-                        (insertMap d.name (readAsOf acc.resolved d shape storage) acc.resolved)
+  readAs <- readAsOf acc.resolved d shape storage
+  let acc' = MkProgress (acc.decided ++ [(d.name, storage)])
+                        (insertMap d.name readAs acc.resolved)
                         (map (withStored d.name storage) acc.programs)
   decideAll derived input acc' ds
 
@@ -337,8 +342,10 @@ maintenanceIn derived input done p = do
 
     -- The program as the decisions left it: with every stored relation's delta among its effects (each program is
     -- carried through every decision, so it is always found).
-    effects : Effects
-    effects = (lookupOr p (findFirst (\q => q.path == p.path) done.programs)).effects
+    effects : Either Ice Effects
+    effects = case findFirst (\q => q.path == p.path) done.programs of
+      Found q => Right q.effects
+      Missing => Left (MkIce ("write " ++ p.path.declName.name ++ " was not carried through the decisions"))
 
     refuse : ConstraintInput -> CheckFault -> Either Ice (MaintenancePlan, List CheckRefusal)
     refuse c fault = Right ([], [MkCheckRefusal c.path c.at p.path fault])
@@ -349,7 +356,8 @@ maintenanceIn derived input done p = do
     checkAction : ConstraintInput -> Either Ice (MaintenancePlan, List CheckRefusal)
     checkAction c = do
       shape <- resolve derived done.resolved c.violation
-      case violationDelta effects shape of
+      eff <- effects
+      case violationDelta eff shape of
         ImpliedByPolarity => Right ([], [])
         CheckDelta s d => case deltaSeeks NotStored s d of
           Seeked seeks => Right ([CheckDenial c.path c.at s d seeks], [])
