@@ -652,7 +652,13 @@ updateProgram f h j = do
   ms <- object h j
   [| MkUpdateProgram (field ms h "name" name) (field ms h "mode" (word [ModeCall, ModeLoad] programModeText))
                      (field ms h "params" (elements (param f))) (field ms h "changes" (elementsNE (change f)))
-                     (field ms h "reads" (elements (readBack f))) |]
+                     (field ms h "reads" (elements (readBack f)))
+                     (field ms h "expected" (elements expected)) |]
+  where
+    expected : Here -> Json -> Reading ExpectedDesc
+    expected h' j' = do
+      ms' <- object h' j'
+      [| MkExpected (field ms' h' "constraint" name) (field ms' h' "arm" name) |]
 
 claims : Nat -> Here -> Json -> Reading ClaimsDesc
 claims f h j = do

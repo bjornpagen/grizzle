@@ -177,7 +177,7 @@ rPolicy p = MkPolicy p.principal p.relation (rule p.rule)
 rUpdate : UpdateProgramDesc -> UpdateProgramDesc
 rUpdate u =
   MkUpdateProgram u.name u.mode (reverse (map rParam u.params)) (revNE (mapNE change u.changes))
-                  (reverse (map (\r => MkReadBack r.name (rRel r.body)) u.reads))
+                  (reverse (map (\r => MkReadBack r.name (rRel r.body)) u.reads)) (reverse u.expected)
   where
     tuples : TuplesDesc -> TuplesDesc
     tuples (TuplesExpr b) = TuplesExpr (rRel b)
@@ -353,11 +353,11 @@ roundTrip file text digest t =
 refusals : String -> String -> Tally -> Tally
 refusals file text t =
   let c = \what, code, mutated, tl =>
-            -- a mutation the input gives no place to (no span, no export) is not applicable to it
+            -- a mutation with nothing to change in the input (no span, no export) is not applicable to it
             if mutated == text then tl
             else check (file ++ ": " ++ what ++ " is refused " ++ describe (decodeText mutated)) (refusedWith code (decodeText mutated)) tl
       t1 = c "whitespace" NonCanonical (replaceFirst "{" "{ " text) t
-      t2 = c "another version" UnknownFormat (replaceFirst "\"version\":2" "\"version\":1" text) t1
+      t2 = c "another version" UnknownFormat (replaceFirst "\"version\":3" "\"version\":2" text) t1
       t3 = c "another format" UnknownFormat (replaceFirst "\"format\":\"grizzle.desc\"" "\"format\":\"grizzle.dess\"" text) t2
       t4 = c "an unknown kind" NonCanonical (replaceFirst "\"kind\":\"caller\"" "\"kind\":\"callers\"" text) t3
       t5 = c "an extra member" NonCanonical (replaceFirst "{\"description\":" "{\"a\":true,\"description\":" text) t4
@@ -606,8 +606,8 @@ schema n bases =
         (ne (MkChange ChangeInsert (nm "B") (TuplesParam (nm "rows")) [ExprRow (nm "a")])
             [ MkChange ChangePut (nm "B") (TuplesExpr body) [], MkChange ChangeUpdate (nm "B") (TuplesParam (nm "rows")) []
             , MkChange ChangeDelete (nm "B") (TuplesParam (nm "rows")) [] ])
-        [MkReadBack (nm "back") body]
-    , MkUpdateProgram (nm "L") ModeLoad [] (ne (MkChange ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] ]
+        [MkReadBack (nm "back") body] [MkExpected (nm "c1") (nm "taken"), MkExpected (nm "c0") (nm "missing")]
+    , MkUpdateProgram (nm "L") ModeLoad [] (ne (MkChange ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] ]
     [ MkPrincipal (nm "P") (ClaimsToken (nm "C")) [nm "Q0", nm "B"] [nm "U"]
                   [MkRelease (nm "D") ReleaseGuarded, MkRelease (nm "D2") ReleaseInteractive] [nm "I"]
     , MkPrincipal (nm "A") ClaimsAnonymous [] [] [] [] ]

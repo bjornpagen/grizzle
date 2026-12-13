@@ -418,7 +418,8 @@ readBack r = obj [("name", name r.name), ("body", relationExpr r.body)]
 updateProgram : UpdateProgramDesc -> Json
 updateProgram u =
   obj [ ("name", name u.name), ("mode", str (programModeText u.mode)), ("params", params u.params)
-      , ("changes", setNE (mapNE change u.changes)), ("reads", set (map readBack u.reads)) ]
+      , ("changes", setNE (mapNE change u.changes)), ("reads", set (map readBack u.reads))
+      , ("expected", set (map (\e => obj [("constraint", name e.constraint), ("arm", name e.arm)]) u.expected)) ]
 
 claims : ClaimsDesc -> Json
 claims c = obj [("name", name c.name), ("attributes", attributesNE c.attributes), ("source", src c.source)]
@@ -701,9 +702,9 @@ encodeDesc d = printJson (encodeDescJson d)
 ||| The domain of the digest: the format and its version (NUL-free, as a domain must be).
 export
 descDigestDomain : DigestDomain
-descDigestDomain = digestDomain "grizzle.desc.v2" Refl
+descDigestDomain = digestDomain "grizzle.desc.v3" Refl
 
-||| The installation's identity (docs/desc.md 1, item 8): SHA-256 of `grizzle.desc.v2`, one 0x00 byte, and the
+||| The installation's identity (docs/desc.md 1, item 8): SHA-256 of `grizzle.desc.v3`, one 0x00 byte, and the
 ||| description's canonical text. The sidecars are never hashed.
 export
 descDigest : SemanticDesc -> Digest

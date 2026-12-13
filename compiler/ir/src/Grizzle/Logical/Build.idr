@@ -1342,7 +1342,7 @@ orderChanges incl cs =
 
 export
 buildWrite : Catalog -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome WriteIR
-buildWrite cat p at (MkUpdateProgram _ mode params (MkNonEmpty c cs) reads) = andThen (paramEnv cat (layerOf p) at params) (\env =>
+buildWrite cat p at (MkUpdateProgram _ mode params (MkNonEmpty c cs) reads _) = andThen (paramEnv cat (layerOf p) at params) (\env =>
   andThen (gatherAll (buildChange env) (c :: cs)) (\changes =>
     andThen (gatherAll (readBack env) reads) (\rbs =>
       let strata = map (\x => MkStratum x []) (orderChanges (catInclusions cat) changes)

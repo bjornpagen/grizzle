@@ -1,5 +1,5 @@
 ||| The schema description (`SemanticDesc`) and its compile input, node for node as docs/desc.md states them
-||| (format `grizzle.desc`, version 2). Every node of the document is one type here, named `<node>Desc`; a record keeps
+||| (format `grizzle.desc`, version 3). Every node of the document is one type here, named `<node>Desc`; a record keeps
 ||| the document's member names (`modulePath`, `exportName` and `whereConjuncts` stand for `module`, `export` and
 ||| `where`, which Idris reserves), and a sum has one constructor per `kind`, its members in the document's order.
 |||
@@ -844,6 +844,14 @@ programModeText : ProgramMode -> String
 programModeText ModeCall = "call"
 programModeText ModeLoad = "load"
 
+||| A key or inclusion constraint the program's changes may raise, answered as the named success arm beside the
+||| call's refusals (every other constraint it can raise stays a refusal).
+public export
+record ExpectedDesc where
+  constructor MkExpected
+  constraint : Name
+  arm : Name
+
 public export
 record UpdateProgramDesc where
   constructor MkUpdateProgram
@@ -855,6 +863,8 @@ record UpdateProgramDesc where
   changes : NonEmpty ChangeDesc
   ||| A set.
   reads : List ReadBackDesc
+  ||| A set (no two of one arm or one constraint: the checker's).
+  expected : List ExpectedDesc
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.8 Access
@@ -1307,7 +1317,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 2
+formatVersion = 3
 
 ||| Whether the emit map names declarations of a kind (docs/desc.md's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.
