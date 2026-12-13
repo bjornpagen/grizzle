@@ -8,7 +8,7 @@
  * as `grizzle generate` drafts the installation, with no database (test/support/compiled-served.ts
  * compiledInstallation).
  *
- * Oracle: the specification: `contained` and `chained` compiled; `partitioned` not refused by rootOf (its compile meets
+ * Oracle: the specification: `contained`, `chained` and `arm first` compiled; `partitioned` not refused by rootOf (its compile meets
  * the load's check of its selected containments after it, BULK-B's); `uncontained`, `key dropped` and `arm missing`
  * refused at compile, naming TextLine and Texts, and for `arm missing` the kind no arm holds.
  */
@@ -44,7 +44,8 @@ const situations = [
 	"chained",
 	"key dropped",
 	"partitioned",
-	"arm missing"
+	"arm missing",
+	"arm first"
 ] as const
 type Situation = (typeof situations)[number]
 
@@ -53,10 +54,13 @@ type Situation = (typeof situations)[number]
  * in its text (`contained`), in nothing (`uncontained`), in its part, which is contained in its text (`chained`, two
  * hops each carrying the text), in a part at a field other than its text (`key dropped`), or by its kind, a closed id:
  * a prose line in its part and a verse line in its text (`partitioned`, one arm each of the kind's handles), or prose
- * alone (`arm missing`, no arm holding verse).
+ * alone (`arm missing`, no arm holding verse); or in its text beside an arm of the text keyed by the unit key too, its
+ * abstract, contained in the text and first of the unit's members by name (`arm first`), so the root is the text the
+ * arm is of.
  */
 const loginOf = (situation: Situation) => {
 	const Text = relation("Text", { text: int4, body: int4 }, ["text"])
+	const Abstract = relation("Abstract", { text: int4, summary: int4 }, ["text"])
 	const TextPart = relation("TextPart", { text: int4, part: int4 }, ["text", "part"])
 	const LineKind = closed.unordered("LineKind", ["prose", "verse"])
 	const TextLine = relation(
@@ -85,6 +89,11 @@ const loginOf = (situation: Situation) => {
 	const lineIn =
 		situation === "contained"
 			? [contained(on(TextLine, "text"), on(Text, "text"))]
+			: situation === "arm first"
+				? [
+						contained(on(TextLine, "text"), on(Text, "text")),
+						contained(on(Abstract, "text"), on(Text, "text"))
+					]
 			: situation === "chained"
 				? [contained(on(TextLine, "text", "part"), on(TextPart, "text", "part"))]
 				: situation === "key dropped"
@@ -96,7 +105,9 @@ const loginOf = (situation: Situation) => {
 							: []
 	const base = schema(
 		`sealed_root_${Str.replace(" ", "_")(situation)}`,
-		[LineKind, Text, TextPart, TextLine],
+		situation === "arm first"
+			? [LineKind, Abstract, Text, TextPart, TextLine]
+			: [LineKind, Text, TextPart, TextLine],
 		[
 			unit.sealed("Texts", { text: int4 }),
 			contained(on(TextPart, "text"), on(Text, "text")),
@@ -151,7 +162,7 @@ export const aLoadReadsASealedUnitsFoundedKeysAtItsRootOrDoesNotCompile = proper
 					)
 					return
 				}
-				if (situation === "contained" || situation === "chained") {
+				if (situation === "contained" || situation === "chained" || situation === "arm first") {
 					assert.deepEqual(defect, Option.none(), "a unit whose members its root contains compiles")
 					return
 				}
@@ -189,6 +200,13 @@ export const aLoadReadsASealedUnitsFoundedKeysAtItsRootOrDoesNotCompile = proper
 				original: "\t\t\t\t\t\tcovered.has(t.relation) &&\n",
 				replacement: "\t\t\t\t\t\tt.relation === root.relation &&\n",
 				why: "Only a containment straight into the root covers a member, so a unit whose lines reach the root through their part (pantry's AdaptivePoolItem through its section) does not compile."
+			},
+			{
+				file: "packages/engine/src/load/checks.ts",
+				original:
+					"\t\t[first, ...others].find((r) => coveredFrom(r).covered.size === unit.members.length) ?? first\n",
+				replacement: "\t\tfirst\n",
+				why: "The first member keyed by the unit key is the root even where it is an arm of another (ledger's RubricAllAny of its RubricVersion): the unit's other members, contained in the one it is an arm of, are refused at compile."
 			},
 			{
 				file: "packages/engine/src/load/checks.ts",

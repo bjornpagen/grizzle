@@ -1675,8 +1675,8 @@ const rootOf = (b: LoadSource, unit: SealedUnit): UnitMember => {
 		const primary = relationOf(m).primary.fields.map((f) => f.name)
 		return primary.length === m.fields.length && m.fields.every((f) => primary.includes(f))
 	}
-	const root = unit.members.find(keyed)
-	if (root === undefined) {
+	const [first, ...others] = unit.members.filter(keyed)
+	if (first === undefined) {
 		return defect(
 			`the sealed unit ${unit.name}, which a load inserts into, has no member keyed by its key alone`
 		)
@@ -1687,6 +1687,7 @@ const rootOf = (b: LoadSource, unit: SealedUnit): UnitMember => {
 	 * members already covered (`holds`), pairing each field of the member's unit key with the covered member's field of
 	 * that place, so the unit key is carried at every hop of a chain to the root. A fixpoint over the unit's members.
 	 */
+	const coveredFrom = (root: UnitMember) => {
 	const covered = new Set([root.relation])
 	/** The containments of `m`'s rows, of the selection each states, into a covered member, carrying `m`'s unit key. */
 	const into = (m: UnitMember) =>
@@ -1739,6 +1740,16 @@ const rootOf = (b: LoadSource, unit: SealedUnit): UnitMember => {
 			}
 		}
 	}
+	return { covered, partitions }
+	}
+	/**
+	 * Of the members keyed by the unit key alone, the first every member chains into: a unit's arms keyed so too
+	 * (ledger's RubricAllAny, a selection of its RubricVersion) hold its other members no more than the one they are
+	 * arms of does.
+	 */
+	const root =
+		[first, ...others].find((r) => coveredFrom(r).covered.size === unit.members.length) ?? first
+	const { covered, partitions } = coveredFrom(root)
 	const uncovered = unit.members.find((m) => !covered.has(m.relation))
 	if (uncovered !== undefined) {
 		const arms = partitions(uncovered).map(
