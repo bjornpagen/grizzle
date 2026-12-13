@@ -160,11 +160,13 @@ export const constantForms = [
 /**
  * How a case's installation meets the crossing: installed at the cutover and holding its items there, then migrated by
  * this grizzle; or installed fresh by this grizzle from the same history, the cutover's folder then the crossing, on an
- * empty database, its items written once it stands.
+ * empty database, its items written once it stands; or installed at the cutover and crossed with one of its logins
+ * dropped, so the crossing is refused at the publish that grants it, after the files that move the ledger.
  */
 export const crossingPaths = [
 	"an installation at the cutover crossed",
-	"a fresh installation through the crossing"
+	"a fresh installation through the crossing",
+	"a crossing refused at its publish, nothing of it committed"
 ] as const
 
 /** A path of the crossing property (crossingPaths). */

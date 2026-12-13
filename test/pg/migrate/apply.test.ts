@@ -156,9 +156,8 @@ export const aMigrationStoppedPartWayThroughInterruptedOrRefusedIsResumedToTheEn
 				{
 					file: "packages/grizzle/src/adapter/migrate/apply.ts",
 					original:
-						'\t\trecordOf("file", fileRecord(statements, folder, file)),\n\t\t...runRows(statements, run),\n\t\trecordOf("head", headRecord(statements, folder, filesBefore(folder, file) + 1))\n',
-					replacement:
-						'\t\trecordOf("file", fileRecord(statements, folder, file)),\n\t\t...runRows(statements, run)\n',
+						'\t...runRows(f.statements, of.run),\n\trecordOf("head", headRecord(f.statements, of.folder, filesBefore(of.folder, f.file) + 1))\n]\n',
+					replacement: "\t...runRows(f.statements, of.run)\n]\n",
 					why: "A file's transaction records its row and leaves the ledger's head as it stood: a folder's files committed, the guard still reads its head unwritten or the folder before, so it refuses the Db at the target the ledger reached."
 				},
 				{
@@ -183,8 +182,8 @@ export const aMigrationStoppedPartWayThroughInterruptedOrRefusedIsResumedToTheEn
 				},
 				{
 					file: "packages/grizzle/src/adapter/migrate/apply.ts",
-					original: "headRecord(statements, folder, filesBefore(folder, file) + 1)",
-					replacement: "headRecord(statements, folder, file.ordinal)",
+					original: "headRecord(f.statements, of.folder, filesBefore(of.folder, f.file) + 1)",
+					replacement: "headRecord(f.statements, of.folder, f.file.ordinal)",
 					why: "The head counts a file's ordinal as the files the ledger records of its folder: a folder whose ordinals skip one, recorded whole, stays unfinished in the head, so the guard refuses every Db after it, the ledger reading it complete."
 				},
 				{

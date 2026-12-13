@@ -180,10 +180,8 @@ export const aRunWaitsOutAStrayHolderOfATableItsFolderLocksAtOnceAndAppliesOrPas
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original:
-					"\t\t\tfailure.failure.sqlstate === sqlstates.lockNotAvailable &&\n\t\t\t(defined(",
-				replacement:
-					"\t\t\tfailure.failure.sqlstate === sqlstates.deadlockDetected &&\n\t\t\t(defined(",
+				original: "\t\t\tfailure.failure.sqlstate !== sqlstates.lockNotAvailable\n\t\t) {",
+				replacement: "\t\t\tfailure.failure.sqlstate !== sqlstates.deadlockDetected\n\t\t) {",
 				why: "A refused NOWAIT lock is never tried again: the run stops at its first 55P03 as a failed statement, never applying after the stray commits, nor refused as LockWaitExpired naming it; the property fails at both cases."
 			}
 		]

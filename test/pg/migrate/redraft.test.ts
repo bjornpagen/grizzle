@@ -73,8 +73,8 @@ export const redraft = property.explore(aimed(caseGen, aims), {
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
 			original:
-				'\t\t...folderRow(held),\n\t\trecordOf("entry", entryRecord(statements, folder, file)),\n',
-			replacement: "\t\t...folderRow(held),\n",
+				'\trecordOf("entry", entryRecord(f.statements, of.folder, f.file)),\n\trecordOf("file", fileRecord(',
+			replacement: '\trecordOf("file", fileRecord(',
 			why: "A file's transaction no longer takes its folder's row to the draft that runs it, so a regeneration that completes leaves the ledger naming the started draft's meta.json and target."
 		},
 		{

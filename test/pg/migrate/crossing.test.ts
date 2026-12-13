@@ -38,7 +38,7 @@ import {
 } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { crossings } from "#compiler/core/crossing.ts"
-import { identity } from "#compiler/core/identity.ts"
+import { identity, internalsSchema } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import {
 	type CrossingCase,
@@ -238,7 +238,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 								at.text(crossed)
 							)
 							yield* ran(old.root, before, "generate", "at the cutover")
-							if (path === "an installation at the cutover crossed") {
+							if (path !== "a fresh installation through the crossing") {
 								yield* ran(old.root, before, "migrate", "at the cutover")
 							}
 							const committed = `${before}/migrations/${crossed}`
@@ -253,7 +253,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 								c.note(form)
 							}
 							const crossedPlan = yield* planOf(crossed)
-							if (path === "an installation at the cutover crossed") {
+							if (path !== "a fresh installation through the crossing") {
 								yield* writeAtCutover(crossedPlan)
 							}
 
@@ -278,6 +278,43 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 									Arr.isReadonlyArrayNonEmpty(held),
 									"b929db05's record holds Heavy's row function under this grizzle's name: the crossing holds it, never drops it"
 								)
+							}
+							if (path === "a crossing refused at its publish, nothing of it committed") {
+								/** The installation's own state: where its ledger stands, the folders it holds, and whether its
+								 * internals schema exists, as the cluster's superuser reads them. */
+								const standing = Effect.map(
+									substrate.admin.queryValues(
+										`SELECT pg_catalog.to_regclass($1)::text, pg_catalog.to_regnamespace($2)::text`,
+										[`${quoteIdent(crossed)}.__ledger`, internalsSchema(crossed)]
+									),
+									(rows) => Arr.map(rows, (row) => Arr.map(row, (cell) => String(cell)))
+								)
+								const stood = yield* standing
+								const [login] = yield* substrate.admin.queryValues(
+									"SELECT rolname::text FROM pg_catalog.pg_roles WHERE rolcanlogin AND starts_with(rolname, $1) ORDER BY 1 LIMIT 1",
+									[`${crossed}__`]
+								)
+								const name = String(defined(login, "a login of the installation")[0])
+								yield* substrate.admin.query(`DROP OWNED BY ${quoteIdent(name)}`, [])
+								yield* substrate.admin.query(`DROP ROLE ${quoteIdent(name)}`, [])
+								yield* ran(repoRoot, after, "check", "repinned")
+								const refused = yield* treeBin(repoRoot, after, ["migrate"], caFile)
+								assert.notEqual(
+									refused.status,
+									0,
+									"the crossing is refused once a login it grants to is gone"
+								)
+								assert.ok(
+									!Str.includes("01-setup")(`${refused.stderr}${refused.stdout}`),
+									`refused after the files that move the ledger, at its publish: ${refused.stderr}`
+								)
+								const after195 = yield* standing
+								assert.deepEqual(
+									after195,
+									stood,
+									"nothing of the crossing committed: the ledger stands in the root schema and no internals schema exists"
+								)
+								return
 							}
 							for (const command of ["check", "migrate", "drift"]) {
 								yield* ran(repoRoot, after, command, "repinned")

@@ -1339,47 +1339,96 @@ type DataStepBracket = ReturnType<typeof dataStepBracket>
  * reads none. */
 const noLevels: DataStepBracket = dataStepBracket([], [])
 
+/** One file of a run as the runner applies it: the file, the ledger's statements its rows are written by and those its
+ * fence locks (ledgerPlaces), and what the ledger holds of its folder as it starts (FolderLedger). */
+interface RunnerFile {
+	readonly file: ParsedFile
+	readonly statements: LedgerStatements
+	readonly fenced: LedgerStatements
+	readonly ledger: FolderLedger
+}
+
 /**
- * Runs one file and records it, a refusal naming the laws it can break (`broken`, brokenLaws), as its mode says
- * (RecordedStanding `mode`): a transactional file in one transaction with its rows, a no-transaction file's statements
- * each alone between the transaction that enters it and the one that records it.
- *
- * Each statement alone, in a step of its own: whether it runs depends on the one before it (see the header).
+ * One transactional file's statements as a transaction of the runner sends them, each at its stage (FileStage): its
+ * plan advice (LedgerStatements `advise`) first, then the ledger's lock, then its steps (fileSteps), each side of a
+ * bracket `bracket`'s, then its rows; and what a refusal of one of them is (`refusedAt`), its COMMIT's (`lawsFailed`)
+ * and the session's (`lost`), as the migration states the server's refusal (refusalOf), the laws it can break named
+ * (`broken`, brokenLaws).
  */
-const runFile = (
-	session: MigrationSession,
-	schema: string,
-	planAdvice: PlanAdvice,
-	statements: LedgerStatements,
-	fenced: LedgerStatements,
-	folder: ParsedFolder,
-	file: ParsedFile,
-	ledger: FolderLedger,
-	run: RunRow,
-	broken: (failure: StatementFailure) => ReadonlyArray<LawId>,
-	lockWait: LockWait
-): Effect.Effect<void, MigrateError<ApplyReason>> => {
-	const at: FilePlace = { kind: "file", folder: folder.name, file: file.name }
-	/**
-	 * The installation's internals schema, which holds its stored and unit tables and its data step's re-check, then the
-	 * level schemas of the snapshot the folder installs, root first (FolderLaws `schemas`): a custom folder's, the
-	 * snapshot it was written at, whose levels stand while it runs, never the apply's last target's, which a folder after
-	 * it may drop or add to.
-	 */
-	const levels = [internalsSchema(schema), ...folder.meta.laws.schemas]
-	const advise = advised[planAdvice](statements)
-	const statementFailed = (index: number) => (failure: StatementFailure) =>
+interface Segment {
+	readonly at: FilePlace
+	readonly staged: ReadonlyArray<FileStatement>
+	readonly refusedAt: (stage: FileStage, refusal: StatementFailure) => MigrateError<ApplyReason>
+	readonly lawsFailed: (failure: StatementFailure) => MigrateError<ApplyReason>
+	readonly lost: (
+		failure:
+			| Exclude<BatchFailure, { readonly _tag: "BatchRefused" | "CommitRefused" | "CommitLost" }>
+			| InputTooLarge
+			| StatementTooLarge
+	) => MigrateError<ApplyReason>
+}
+
+/** What runFile reads of a file's folder and run, beside the file (RunnerFile). */
+interface RunnerFolder {
+	readonly session: MigrationSession
+	readonly schema: string
+	readonly planAdvice: PlanAdvice
+	readonly folder: ParsedFolder
+	readonly run: RunRow
+	readonly broken: (failure: StatementFailure) => ReadonlyArray<LawId>
+	readonly lockWait: LockWait
+}
+
+/**
+ * The installation's internals schema, which holds its stored and unit tables and its data step's re-check, then the
+ * level schemas of the snapshot `folder` installs, root first (FolderLaws `schemas`): a custom folder's, the snapshot it
+ * was written at, whose levels stand while it runs, never the apply's last target's, which a folder after it may drop
+ * or add to.
+ */
+const levelsOf = (schema: string, folder: ParsedFolder): ReadonlyArray<string> => [
+	internalsSchema(schema),
+	...folder.meta.laws.schemas
+]
+
+/** The file's rows as a transaction at `held` writes them: the folder's first where the ledger does not hold it yet,
+ * then the folder's as the file enters it. */
+const fileRows = (
+	of: RunnerFolder,
+	f: Pick<RunnerFile, "file" | "statements">,
+	held: FolderLedger
+): ReadonlyArray<FileStatement> => [
+	...(held === "open" ? [] : [recordOf("folder", folderRecord(f.statements, of.folder))]),
+	recordOf("entry", entryRecord(f.statements, of.folder, f.file)),
+	recordOf("file", fileRecord(f.statements, of.folder, f.file)),
+	...runRows(f.statements, of.run),
+	recordOf("head", headRecord(f.statements, of.folder, filesBefore(of.folder, f.file) + 1))
+]
+
+/** The statement-failed refusal of statement `index` of `file`, the laws it can break named (`broken`). */
+const statementFailedOf =
+	(of: RunnerFolder, file: ParsedFile) => (index: number) => (failure: StatementFailure) =>
 		stopped(
 			new StatementFailed({
-				schema,
-				folder: folder.name,
+				schema: of.schema,
+				folder: of.folder.name,
 				file: file.name,
 				statement: index + 1,
 				failure,
-				laws: broken(failure)
+				laws: of.broken(failure)
 			})
 		)
-	/** The file's deferred laws' refusal of it, at its COMMIT or made immediate in its bracket (`lawsChecked`). */
+
+/** One transactional file's segment (Segment), its steps `steps` and its bracket `bracket` read. */
+const segmentOf = (
+	of: RunnerFolder,
+	f: RunnerFile,
+	steps: ReadonlyArray<FileStep>,
+	bracket: DataStepBracket
+): Segment => {
+	const { schema, folder } = of
+	const { file } = f
+	const at: FilePlace = { kind: "file", folder: folder.name, file: file.name }
+	const advise = advised[of.planAdvice](f.statements)
 	const lawsFailed = (failure: StatementFailure) =>
 		stopped(
 			new FileCommitRefused({
@@ -1387,53 +1436,19 @@ const runFile = (
 				folder: folder.name,
 				file: file.name,
 				failure,
-				laws: broken(failure)
+				laws: of.broken(failure)
 			})
 		)
-	/** The folder's row where the ledger does not hold it yet, at `held`. */
-	const folderRow = (held: FolderLedger): ReadonlyArray<FileStatement> =>
-		held === "open" ? [] : [recordOf("folder", folderRecord(statements, folder))]
-	/** The file's rows as a transaction at `held` writes them: the folder's first where the ledger does not hold it yet,
-	 * then the folder's as the file enters it. */
-	const record = (held: FolderLedger): ReadonlyArray<FileStatement> => [
-		...folderRow(held),
-		recordOf("entry", entryRecord(statements, folder, file)),
-		recordOf("file", fileRecord(statements, folder, file)),
-		...runRows(statements, run),
-		recordOf("head", headRecord(statements, folder, filesBefore(folder, file) + 1))
-	]
-	/** What a refusal of a statement of the file's transaction at `stage` is (FileStage). */
-	const refusedAt = (stage: FileStage, refusal: StatementFailure): MigrateError<ApplyReason> => {
-		switch (stage.kind) {
-			case "advice":
-				return stopped(new AdviceRefused({ schema, at, failure: refusal }))
-			case "lock":
-				return lockFailed(schema, at, refusal)
-			case "bracket":
-				return bracketFailed(schema, at, refusal)
-			case "statement":
-				return statementFailed(stage.index)(refusal)
-			case "laws":
-				return lawsFailed(refusal)
-			case "record":
-				return stopped(new RecordFailed({ schema, at, failure: refusal }))
-		}
-	}
-	/**
-	 * The transactional file's one transaction, each statement at its stage (FileStage): its plan advice (LedgerStatements
-	 * `advise`) first, then the ledger's lock, then its steps (fileSteps), each side of a bracket `bracket`'s, then its
-	 * rows. A refusal is read off the stage of the statement that refused it (`refusedAt`), as the migration states the
-	 * server's refusal (refusalOf).
-	 */
-	const transaction = (steps: ReadonlyArray<FileStep>, bracket: DataStepBracket) => {
-		const sent = (
-			texts: ReadonlyArray<EmittedText>,
-			stage: FileStage
-		): ReadonlyArray<FileStatement> =>
-			Arr.map(texts, (sql) => ({ stage, statement: oneShotStatement(sql, []) }))
-		const staged: ReadonlyArray<FileStatement> = [
+	const sent = (
+		texts: ReadonlyArray<EmittedText>,
+		stage: FileStage
+	): ReadonlyArray<FileStatement> =>
+		Arr.map(texts, (sql) => ({ stage, statement: oneShotStatement(sql, []) }))
+	return {
+		at,
+		staged: [
 			...advise(file.standing.advice),
-			...fenceOf(fenced, ledger),
+			...fenceOf(f.fenced, f.ledger),
 			...Arr.flatMap(steps, (step): ReadonlyArray<FileStatement> => {
 				switch (step.kind) {
 					case "advise":
@@ -1456,84 +1471,163 @@ const runFile = (
 							: [...sent(bracket.checks, lawsChecked), ...sent(bracket.after, bracketStage)]
 				}
 			}),
-			...record(ledger)
-		]
-		/** A refusal of the file's transaction as the run states it, by the stage of the statement the server refused
-		 * (`refusedAt`), its COMMIT's, or the session's. */
-		const settled = (
-			failure: BatchFailure | InputTooLarge | StatementTooLarge
-		): Effect.Effect<never, MigrateError<ApplyReason>> => {
-			switch (failure._tag) {
-				case "BatchRefused": {
-					const { stage } = defined(staged[failure.index], "the statement the server refused")
-					return Effect.flatMap(refusalOf(session, failure.failure), (refusal) =>
-						Effect.fail(refusedAt(stage, refusal))
-					)
-				}
-				case "CommitRefused":
-					return failure.failure.pipe(lawsFailed, Effect.fail)
-				case "CommitLost":
-					return new FileCommitLost({ schema, at }).pipe(stopped, Effect.fail)
-				case "BeginRefused":
-				case "RollbackRefused":
-				case "ConnectionLost":
-				case "DriverFailure":
-				case "UnreadableAnswer":
-				case "InputTooLarge":
-				case "StatementTooLarge":
-					return new TransactionFailed({
-						schema,
-						folder: folder.name,
-						file: file.name,
-						failure
-					}).pipe(stopped, Effect.fail)
+			...fileRows(of, f, f.ledger)
+		],
+		refusedAt: (stage, refusal) => {
+			switch (stage.kind) {
+				case "advice":
+					return stopped(new AdviceRefused({ schema, at, failure: refusal }))
+				case "lock":
+					return lockFailed(schema, at, refusal)
+				case "bracket":
+					return bracketFailed(schema, at, refusal)
+				case "statement":
+					return statementFailedOf(of, file)(stage.index)(refusal)
+				case "laws":
+					return lawsFailed(refusal)
+				case "record":
+					return stopped(new RecordFailed({ schema, at, failure: refusal }))
 			}
-		}
-		/** The NOWAIT locks the file's transaction takes first refused (55P03): the ledger's, or a statement's of its own,
-		 * a crossing's up-front lock (underLockWait). */
-		const lockRefused = (failure: BatchFailure | InputTooLarge | StatementTooLarge): boolean =>
-			failure._tag === "BatchRefused" &&
-			failure.failure.sqlstate === sqlstates.lockNotAvailable &&
-			(defined(staged[failure.index], "the statement the server refused").stage.kind === "lock" ||
-				defined(staged[failure.index], "the statement the server refused").stage.kind ===
-					"statement")
-		return underLockWait(
-			session,
-			schema,
-			at,
-			levels,
-			lockWait,
-			session.transaction(staged),
-			lockRefused,
-			settled
-		)
+		},
+		lawsFailed,
+		lost: (failure) =>
+			stopped(new TransactionFailed({ schema, folder: folder.name, file: file.name, failure }))
 	}
-	switch (file.standing.mode) {
-		case "transaction": {
-			const steps = fileSteps(file.standing, file.statements.length)
-			return Effect.flatMap(
-				Arr.some(steps, (s) => s.kind === "bracket")
-					? guardBracket(session, levels, at, schema)
-					: Effect.succeed(noLevels),
-				(bracket) => transaction(steps, bracket)
-			)
+}
+
+/**
+ * The segments `segments` (segmentOf), files of one folder in order, in ONE transaction under the run's lock wait
+ * (underLockWait): every statement of each, its rows among them, commits at once or none does. A refusal is read off the
+ * segment that holds the statement the server refused, by that statement's stage; a refusal at COMMIT is the last
+ * file's, whose COMMIT it is. One file is one segment; a crossing (ledgerPlaces) is all its folder's files, so no state
+ * between its files, a ledger moved and its grants not yet given, is ever committed for a Db to meet.
+ */
+const runSegments = (
+	of: RunnerFolder,
+	segments: Arr.NonEmptyReadonlyArray<Segment>
+): Effect.Effect<void, MigrateError<ApplyReason>> => {
+	const { session } = of
+	const staged = Arr.flatMap(segments, (g) => g.staged)
+	const last = Arr.lastNonEmpty(segments)
+	/** The segment holding the statement at `index` of the transaction, and its stage. */
+	const holding = (index: number): { readonly segment: Segment; readonly stage: FileStage } => {
+		let from = 0
+		for (const segment of segments) {
+			if (index < from + segment.staged.length) {
+				return {
+					segment,
+					stage: defined(segment.staged[index - from], "the statement the server refused").stage
+				}
+			}
+			from += segment.staged.length
 		}
+		return defect(`statement ${index} of a transaction of ${staged.length}`)
+	}
+	const settled = (
+		failure: BatchFailure | InputTooLarge | StatementTooLarge
+	): Effect.Effect<never, MigrateError<ApplyReason>> => {
+		switch (failure._tag) {
+			case "BatchRefused": {
+				const { segment, stage } = holding(failure.index)
+				return Effect.flatMap(refusalOf(session, failure.failure), (refusal) =>
+					Effect.fail(segment.refusedAt(stage, refusal))
+				)
+			}
+			case "CommitRefused":
+				return failure.failure.pipe(last.lawsFailed, Effect.fail)
+			case "CommitLost":
+				return new FileCommitLost({ schema: of.schema, at: last.at }).pipe(stopped, Effect.fail)
+			case "BeginRefused":
+			case "RollbackRefused":
+			case "ConnectionLost":
+			case "DriverFailure":
+			case "UnreadableAnswer":
+			case "InputTooLarge":
+			case "StatementTooLarge":
+				return Effect.fail(last.lost(failure))
+		}
+	}
+	/** The NOWAIT locks the transaction takes first refused (55P03): a ledger's, or a statement's of its own, a
+	 * crossing's up-front lock (underLockWait). */
+	const lockRefused = (failure: BatchFailure | InputTooLarge | StatementTooLarge): boolean => {
+		if (
+			failure._tag !== "BatchRefused" ||
+			failure.failure.sqlstate !== sqlstates.lockNotAvailable
+		) {
+			return false
+		}
+		const { stage } = holding(failure.index)
+		return stage.kind === "lock" || stage.kind === "statement"
+	}
+	return underLockWait(
+		session,
+		of.schema,
+		Arr.headNonEmpty(segments).at,
+		levelsOf(of.schema, of.folder),
+		of.lockWait,
+		session.transaction(staged),
+		lockRefused,
+		settled
+	)
+}
+
+/** A transactional file's segment, its bracket read first where its steps hold one (guardBracket). */
+const segmentRead = (of: RunnerFolder, f: RunnerFile) => {
+	const steps = fileSteps(f.file.standing, f.file.statements.length)
+	const at: FilePlace = { kind: "file", folder: of.folder.name, file: f.file.name }
+	return Effect.map(
+		Arr.some(steps, (s) => s.kind === "bracket")
+			? guardBracket(of.session, levelsOf(of.schema, of.folder), at, of.schema)
+			: Effect.succeed(noLevels),
+		(bracket) => segmentOf(of, f, steps, bracket)
+	)
+}
+
+/**
+ * Runs one file and records it, as its mode says (RecordedStanding `mode`): a transactional file in one transaction
+ * with its rows (runSegments), a no-transaction file's statements each alone between the transaction that enters it and
+ * the one that records it (runApart).
+ *
+ * Each statement alone, in a step of its own: whether it runs depends on the one before it (see the header).
+ */
+const runFile = (
+	of: RunnerFolder,
+	f: RunnerFile
+): Effect.Effect<void, MigrateError<ApplyReason>> => {
+	switch (f.file.standing.mode) {
+		case "transaction":
+			return Effect.flatMap(segmentRead(of, f), (segment) => runSegments(of, [segment]))
 		case "apart":
-			return runApart(session, schema, statements, file, ledger, {
-				at,
-				levels,
-				statementFailed,
+			return runApart(of.session, of.schema, f.statements, f.file, f.ledger, {
+				at: { kind: "file", folder: of.folder.name, file: f.file.name },
+				levels: levelsOf(of.schema, of.folder),
+				statementFailed: statementFailedOf(of, f.file),
 				entered: [
-					...folderRow(ledger),
-					recordOf("entry", entryRecord(statements, folder, file)),
-					...runRows(statements, run),
-					recordOf("head", headRecord(statements, folder, filesBefore(folder, file)))
+					...(f.ledger === "open"
+						? []
+						: [recordOf("folder", folderRecord(f.statements, of.folder))]),
+					recordOf("entry", entryRecord(f.statements, of.folder, f.file)),
+					...runRows(f.statements, of.run),
+					recordOf("head", headRecord(f.statements, of.folder, filesBefore(of.folder, f.file)))
 				],
-				recorded: record("open"),
-				lockWait
+				recorded: fileRows(of, f, "open"),
+				lockWait: of.lockWait
 			})
 	}
 }
+
+/** Runs a crossing's files (ledgerPlaces), every one transactional, in one transaction (runSegments). */
+const runCrossing = (
+	of: RunnerFolder,
+	files: Arr.NonEmptyReadonlyArray<RunnerFile>
+): Effect.Effect<void, MigrateError<ApplyReason>> =>
+	Effect.flatMap(
+		Effect.forEach(files, (f) => segmentRead(of, f)),
+		(segments) =>
+			Arr.isReadonlyArrayNonEmpty(segments)
+				? runSegments(of, segments)
+				: Effect.sync(() => defect("a crossing of no file"))
+	)
 
 /**
  * A no-transaction file run (runFile): the guarded tables read where a person wrote a statement of it; then entered,
@@ -1835,11 +1929,13 @@ interface FilePlaces {
 	readonly records: LedgerPlace
 }
 
-/** Where one run of a plan stands: the ledger's place as it starts (a fileless folder's rows are written there), and
- * each of its files' (FilePlaces), in order. */
+/** Where one run of a plan stands: the ledger's place as it starts (a fileless folder's rows are written there), each
+ * of its files' (FilePlaces), in order, and how its files are applied: each in its own transaction, or, a crossing's,
+ * every one in one transaction (runCrossing). */
 interface RunPlaces {
 	readonly before: LedgerPlace
 	readonly files: ReadonlyArray<FilePlaces>
+	readonly applied: "eachFile" | "oneTransaction"
 }
 
 /**
@@ -1871,16 +1967,15 @@ const ledgerPlaces = (
 		const files = Arr.map(runFiles(r), (f): FilePlaces => {
 			const fence = place
 			if (fence === "rooted" && movesRootedLedger(plan.schema, f.statements)) {
-				if (f.standing.mode !== "transaction") {
-					return defect(
-						`the file ${r.folder.name}/${f.name} moves the ledger outside one transaction`
-					)
-				}
 				place = "internals"
 			}
 			return { fence, records: place }
 		})
-		runs.push({ before, files })
+		const crossing = before !== place
+		if (crossing && Arr.some(runFiles(r), (f) => f.standing.mode !== "transaction")) {
+			return defect(`the crossing ${r.folder.name} holds a file outside a transaction`)
+		}
+		runs.push({ before, files, applied: crossing ? "oneTransaction" : "eachFile" })
 	}
 	return place === "rooted"
 		? { kind: "uncrossed", folder: plan.runs.at(-1)?.folder.name ?? "none" }
@@ -1940,23 +2035,34 @@ const runPlan = Effect.fn("runPlan")(function* (
 		}
 		/** A resumed or redrafted folder's row is the ledger's already; a started one's once its first file commits. */
 		let held: FolderLedger = r.kind === "start" ? ledger : "open"
-		const broken = brokenLaws(r.folder.meta.laws)
-		for (const [j, f] of runFiles(r).entries()) {
+		const of: RunnerFolder = {
+			session,
+			schema: plan.schema,
+			planAdvice: snapshot.planAdvice,
+			folder: r.folder,
+			run,
+			broken: brokenLaws(r.folder.meta.laws),
+			lockWait
+		}
+		const files = Arr.map(runFiles(r), (f, j): RunnerFile => {
 			const file = defined(places.files[j], "the file's ledger places")
-			yield* runFile(
-				session,
-				plan.schema,
-				snapshot.planAdvice,
-				at(file.records),
-				at(file.fence),
-				r.folder,
-				f,
-				held,
-				run,
-				broken,
-				lockWait
-			)
+			const runner: RunnerFile = {
+				file: f,
+				statements: at(file.records),
+				fenced: at(file.fence),
+				ledger: held
+			}
 			held = "open"
+			return runner
+		})
+		if (places.applied === "oneTransaction" && Arr.isReadonlyArrayNonEmpty(files)) {
+			yield* runCrossing(of, files)
+		} else {
+			for (const f of files) {
+				yield* runFile(of, f)
+			}
+		}
+		if (files.length > 0) {
 			ledger = "installed"
 		}
 	}
