@@ -88,10 +88,12 @@ import {
 	param,
 	provedCore,
 	select,
+	subquery,
 	targetAs,
 	types,
 	withOf
 } from "#compiler/sql/build.ts"
+import { writtenSublink } from "#compiler/sql/written.ts"
 import { emitStaged, emitText, type Emitting } from "#compiler/sql/emit.ts"
 import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
 import { AdviceScope, emptyNameMap, type NameMap } from "#compiler/sql/naming.ts"
@@ -363,7 +365,8 @@ const cutUnits = (
  * and each unit its relation is a member of but a sealed one, the lock id (write/borrow/apply.ts rowUnitLockId) of each
  * row its stage states, by the insert's row lineage (load/types.ts RowLineage), as every borrow of that key names it;
  * then the least document whose id an earlier document's row names, one hash join of the ids with themselves, and in
- * the same statement every row of each of `stages` of that document and after it dropped (BULK-SET's ruling (b)), so
+ * the same statement every row of each of `stages` of that document and after it dropped (BULK-SET's ruling (b)), each
+ * stage's DELETE comparing its rows to that one document as a value (an InitPlan), no join (L2's plan law), so
  * no guard or check after it reads a document the apply will not write; it answers that document, `document`, or no
  * row where none is (HAVING), since no statement grizzle sends answers a null. None where no insert's relation is under
  * a unit a write borrows by its keys.
@@ -425,8 +428,17 @@ const cutOf = (
 			with: { kind: "none" },
 			table: stage,
 			alias: "s",
-			using: [cteRefAs(cut, "c")],
-			where: [ge(col("s", stageOrdinals.document), col("c", "document"))],
+			using: [],
+			where: [
+				ge(
+					col("s", stageOrdinals.document),
+					subquery(writtenSublink, () =>
+						operandSelect(
+							provedCore("oneRow", [targetAs(col("c", "document"), "document")], [cteRefAs(cut, "c")], [])
+						)
+					)
+				)
+			],
 			returning: []
 		})
 	)
