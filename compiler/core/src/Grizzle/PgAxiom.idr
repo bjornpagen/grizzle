@@ -174,6 +174,15 @@ data PgAxiomId : Type where
   ||| every statement: no two rows of its table agree on all its columns, and a write that would make two fails with
   ||| 23505. grizzle's columns are NOT NULL, so no NULL escapes the comparison.
   AxUniqueKey : PgAxiomId
+  ||| A temporal key's exclusion constraint (`PRIMARY KEY (..., r WITHOUT OVERLAPS)`, GiST) arbitrates concurrent
+  ||| writers: of two transactions inserting overlapping rows of one plain prefix, the second waits for the first and,
+  ||| when it commits, fails with 23P01.
+  AxExclusionArbitration : PgAxiomId
+  ||| The canonical bytes a lock key is hashed from are equal for PostgreSQL-equal values: `trim_scale` makes equal
+  ||| numerics one text, and adding 0.0 turns a float's -0 into 0.
+  AxCanonicalLockBytes : PgAxiomId
+  ||| A partial unique index constrains only the rows its predicate holds of: rows outside it may repeat its key.
+  AxPartialIndexPredicate : PgAxiomId
 
 ||| Each assumption's position in `allPgAxioms`.
 public export
@@ -208,6 +217,9 @@ pgAxiomIndex AxPolicyBarrierOrder = 26
 pgAxiomIndex AxDdlLockTable = 27
 pgAxiomIndex AxSha256CollisionResistant = 28
 pgAxiomIndex AxUniqueKey = 29
+pgAxiomIndex AxExclusionArbitration = 30
+pgAxiomIndex AxCanonicalLockBytes = 31
+pgAxiomIndex AxPartialIndexPredicate = 32
 
 ||| Every assumption, in index order.
 public export
@@ -219,7 +231,7 @@ allPgAxioms =
   , AxBuiltinNullity, AxSqlStateMapping, AxSecurityDefinerSettings, AxRcSingleStmtSnapshot, AxEpqRecheckQuals
   , AxLockStatementOrder, AxFkImplicitLockMode, AxRlsSemantics, AxLeakproofCatalog, AxCompositeArrayText
   , AxRoleSettingsSurviveReset, AxPolicyBarrierOrder, AxDdlLockTable, AxSha256CollisionResistant
-  , AxUniqueKey
+  , AxUniqueKey, AxExclusionArbitration, AxCanonicalLockBytes, AxPartialIndexPredicate
   ]
 
 export
@@ -271,6 +283,9 @@ allPgAxiomsAtIndex AxPolicyBarrierOrder = Refl
 allPgAxiomsAtIndex AxDdlLockTable = Refl
 allPgAxiomsAtIndex AxSha256CollisionResistant = Refl
 allPgAxiomsAtIndex AxUniqueKey = Refl
+allPgAxiomsAtIndex AxExclusionArbitration = Refl
+allPgAxiomsAtIndex AxCanonicalLockBytes = Refl
+allPgAxiomsAtIndex AxPartialIndexPredicate = Refl
 
 ------------------------------------------------------------------------------
 -- Using an assumption
@@ -337,6 +352,9 @@ axiomStatement AxPolicyBarrierOrder = Behaviour
 axiomStatement AxDdlLockTable = Behaviour
 axiomStatement AxSha256CollisionResistant = Behaviour
 axiomStatement AxUniqueKey = Behaviour
+axiomStatement AxExclusionArbitration = Behaviour
+axiomStatement AxCanonicalLockBytes = Behaviour
+axiomStatement AxPartialIndexPredicate = Behaviour
 
 ||| The proposition an assumption makes available: the assumption, with its statement fixed. Made only by `useAxiom`.
 export
@@ -723,5 +741,39 @@ axiomTest AxUniqueKey = Probed
     , ErrorProbe
         ["CREATE TABLE t (a int4 NOT NULL, b int4 NOT NULL, UNIQUE (a, b))", "INSERT INTO t VALUES (1, 1), (1, 2)"]
         "UPDATE t SET b = 1"
+        "23505"
+    ]))
+axiomTest AxExclusionArbitration = Probed
+  "src/backend/executor/execIndexing.c check_exclusion_or_unique_constraint; src/backend/commands/tablecmds.c (WITHOUT OVERLAPS)"
+  (SessionsProbe
+    [ "CREATE EXTENSION btree_gist"
+    , "CREATE TABLE t (a int4 NOT NULL, r int4range NOT NULL, PRIMARY KEY (a, r WITHOUT OVERLAPS))"
+    ] (MkNonEmpty
+    (stmt First "BEGIN" (Now Completes))
+    [ stmt First "INSERT INTO t VALUES (1, '[1,5)')" (Now Completes)
+    , stmt Second "BEGIN" (Now Completes)
+    , stmt Second "INSERT INTO t VALUES (1, '[3,8)')" (BlocksThen (FailsWith "23P01"))
+    , stmt First "COMMIT" (Now Completes)
+    , stmt Second "ROLLBACK" (Now Completes)
+    ]))
+axiomTest AxCanonicalLockBytes = Probed
+  "src/backend/utils/adt/numeric.c trim_scale; src/backend/utils/adt/float.c float8pl"
+  (ResultProbe []
+    "SELECT trim_scale(1.50::numeric)::text = trim_scale(1.5::numeric)::text AND float8send('-0'::float8 + 0.0::float8) = float8send(0.0::float8)"
+    "t")
+axiomTest AxPartialIndexPredicate = Probed
+  "src/backend/access/nbtree/nbtinsert.c; src/backend/executor/execIndexing.c ExecInsertIndexTuples (index predicate)"
+  (AllProbes (MkNonEmpty
+    (ResultProbe
+      [ "CREATE TABLE t (a int4 NOT NULL, live bool NOT NULL)", "CREATE UNIQUE INDEX t_live ON t (a) WHERE live"
+      , "INSERT INTO t VALUES (1, false), (1, false), (1, true)"
+      ]
+      "SELECT count(*) FROM t"
+      "3")
+    [ ErrorProbe
+        [ "CREATE TABLE t (a int4 NOT NULL, live bool NOT NULL)", "CREATE UNIQUE INDEX t_live ON t (a) WHERE live"
+        , "INSERT INTO t VALUES (1, true)"
+        ]
+        "INSERT INTO t VALUES (1, true)"
         "23505"
     ]))
