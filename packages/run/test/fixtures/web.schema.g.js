@@ -65,12 +65,11 @@ export const web = Object.freeze({
 		{ constraint: "StandardId_check", domain: "StandardId" }
 	]),
 	prologue: Object.freeze({
-		name: "s_ubejrpqpjnrt6bppmbcwimzo3rlpg2i5atqtjgzez2j6bylvhwea",
-		text: "SELECT set_config(E'role', $1, true), set_config(E'statement_timeout', $2, true), set_config(E'transaction_timeout', $2, true), set_config(E'lock_timeout', $2, true), set_config(E'grizzle_r.claims', $3, true), set_config(E'pg_plan_advice.advice', $4, true), \"__grizzle_qti\".fence($5)",
+		name: "s_tekc4xop4xeii7rqko46y4xupropgqidltdjuuh25rg2d5ku7ebq",
+		text: "SELECT set_config(E'role', $1, true), set_config(E'statement_timeout', $2, true), set_config(E'lock_timeout', $2, true), set_config(E'grizzle_r.claims', $3, true), set_config(E'pg_plan_advice.advice', $4, true), \"__grizzle_qti\".fence($5)",
 		advice: "",
 		params: ["text", "text", "text", "text", "text"],
 		columns: [
-			{ name: "set_config", type: "text" },
 			{ name: "set_config", type: "text" },
 			{ name: "set_config", type: "text" },
 			{ name: "set_config", type: "text" },
