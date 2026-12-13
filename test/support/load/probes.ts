@@ -227,7 +227,8 @@ export const refusedReadsOf = (node: Read): ReadonlyArray<string> => [
 
 /**
  * How each DELETE of a stored relation in a plan reads its target, by relation: the node type of the scan under it of
- * its own target as its own alias (`Tid Scan` where it deletes by tuple id, as C's refill and a served upkeep do).
+ * its own target as its own alias (`Tid Scan` where it deletes WHERE CURRENT OF a cursor, as a stored relation's deleter
+ * does, physical/ddl/tid-delete.ts, which a refill and a served upkeep call).
  */
 export const deleteTargetReadsOf = (plan: Read): ReadonlyArray<string> =>
 	Arr.flatMap(nodesOf(plan), (node) => {
