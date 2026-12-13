@@ -8,3 +8,10 @@ depends = grizzle-core
         , grizzle-ir
         , grizzle-analysis
 sourcedir = "src"
+opts = "--total"
+
+modules = Grizzle.Plan.Node,
+          Grizzle.Plan.Enumerate,
+          Grizzle.Plan.Physical,
+          Grizzle.Plan.Select,
+          Grizzle.Plan.Project
