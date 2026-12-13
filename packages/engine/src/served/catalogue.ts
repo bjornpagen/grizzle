@@ -18,6 +18,7 @@ import { formatKey } from "#compiler/core/format.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type {
 	CataloguePlainTool,
+	CatalogueProgram,
 	CatalogueResource,
 	CatalogueTool,
 	McpCatalogue,
@@ -209,7 +210,10 @@ export const mcpCatalogue = (
 				tool.ui,
 				file.login
 			),
-			wire: member.wire.digest
+			program: {
+				wire: member.wire.digest,
+				confirm: tool.kind === "write" ? tool.confirm : { kind: "none" }
+			} satisfies CatalogueProgram
 		}))
 	})
 	if (!read.ok) {
@@ -238,7 +242,7 @@ export const mcpCatalogue = (
 		resource: { uri, path, metadataPath, metadataUrl, authorizationServers, scopes },
 		admission: memberNamed(role.members, admissionProgram).wire.digest,
 		tools,
-		programs: Object.fromEntries(read.value.map((t) => [t.tool.name, t.wire])),
+		programs: Object.fromEntries(read.value.map((t) => [t.tool.name, t.program])),
 		resources
 	})
 }

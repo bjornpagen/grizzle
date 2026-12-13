@@ -58,7 +58,7 @@ export const recordShapes: { readonly [F in FormattedFile]: string } = {
 	meta: "63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5",
 	served: "7758a4fdfc037255b467c3a99754315fee57af4b497b954acc2f73c551060d1c",
 	openapi: "3e3e2a4de40437f3af3f9760e66d5049e9b25fdc863fe7eec390bf9be8b99b99",
-	mcp: "2e01e09cc6d287201ef58f4ee16898fa49863a71663179d85ecaea8a88243ce8"
+	mcp: "eac0942cdf8ba45593eae903ae13cb4b4abe47cc8bc641f88503e36e6a7498c2"
 }
 
 /**

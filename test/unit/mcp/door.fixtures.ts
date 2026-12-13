@@ -106,6 +106,7 @@ const door = mcp(deskLogin, {
 			title: "Add a note",
 			description: "Adds a note.",
 			effect: "additive",
+			confirm: { kind: "none" },
 			ui: { kind: "none" }
 		}
 	}

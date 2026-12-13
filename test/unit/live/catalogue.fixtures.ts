@@ -12,7 +12,7 @@ import { Array as Arr, Effect, Record as Rec } from "effect"
 import type { LoginFile } from "#adapter/served/compile.ts"
 import { workloadRepeats } from "#adapter/served/project.ts"
 import type { Json } from "#compiler/core/canonical.ts"
-import type { McpVisibility } from "#compiler/core/door.ts"
+import type { McpConfirm, McpVisibility } from "#compiler/core/door.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { WireSchema } from "#compiler/live/wire.ts"
 import type { Repeat } from "#compiler/plan/change.ts"
@@ -40,19 +40,20 @@ import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import * as W from "#test/support/fixtures/api/work.ts"
 import { compiledLogin } from "#test/support/served-login.ts"
 import { firstCodes } from "#test/support/unit/live/openapi.fixtures.ts"
-import { agentLogin, validTools } from "#test/unit/workload/mcp.fixtures.ts"
+import { agentLogin, formFields, validTools } from "#test/unit/workload/mcp.fixtures.ts"
 
 /** A write's effect as drawn: the insert-only write's either, the write that puts and deletes final alone. */
 type Effects = { readonly addNote: "additive" | "final" }
 
 /**
  * A door's declaration drawn valid: its title, its writes' effects, its resources' names, none or some, the app
- * resource `appName` among them an app and every other a text, and the view of its read `accounts`: none, viewless,
- * or the app where the door serves it.
+ * resource `appName` among them an app and every other a text, the view of its read `accounts`: none, viewless, or
+ * the app where the door serves it, and the confirmation of its write `addNote`: none, or the form of every field's kind.
  */
 export interface DrawnDoor {
 	readonly title: string
 	readonly effects: Effects
+	readonly confirm: McpConfirm
 	readonly resources: ReadonlyArray<string>
 	readonly view: McpToolUi
 }
@@ -71,6 +72,12 @@ export const drawnDoorGen: Gen<DrawnDoor> = (source) => {
 	return {
 		title: source.draw(element(["Work agent", "The metis blueprint builder"] as const)),
 		effects: { addNote: source.draw(element(["additive", "final"] as const)) },
+		confirm: source.draw(
+			element<McpConfirm>([
+				{ kind: "none" },
+				{ kind: "elicit", message: "Add this note?", fields: formFields }
+			])
+		),
 		resources,
 		view: source.draw(
 			element<McpToolUi>([
@@ -180,7 +187,7 @@ export const doorDeclaration = (door: DrawnDoor) => ({
 	admission: admitted,
 	tools: {
 		accounts: { ...validTools.accounts, ui: door.view },
-		addNote: { ...validTools.addNote, effect: door.effects.addNote },
+		addNote: { ...validTools.addNote, effect: door.effects.addNote, confirm: door.confirm },
 		switchToManual: validTools.switchToManual
 	}
 })
@@ -193,6 +200,7 @@ export const doorOf = (door: DrawnDoor): ParsedMcp =>
 const servedDoor: DrawnDoor = {
 	title: "Work agent",
 	effects: { addNote: "additive" },
+	confirm: { kind: "none" },
 	resources: [],
 	view: { kind: "none" }
 }
@@ -375,6 +383,7 @@ const toolOf = (way: RepeatWay, effect: "additive" | "final") => ({
 	title: way,
 	description: `A write: ${way}.`,
 	effect,
+	confirm: { kind: "none" } as const,
 	ui: { kind: "none" } as const
 })
 

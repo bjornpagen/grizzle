@@ -21,6 +21,8 @@ export type {
 	McpAdmission,
 	McpAppCsp,
 	McpAppsCall,
+	McpConfirm,
+	McpConfirmField,
 	McpLogin,
 	McpProtectedResource,
 	McpResource,

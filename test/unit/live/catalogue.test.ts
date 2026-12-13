@@ -3,7 +3,8 @@
  * login served through a door the catalogue its served file and its declaration give, which reads back as itself; its
  * tools are the login's programs, in the login's order, then read_resource exactly where it serves resources, each
  * with its declaration's prose, its effect's annotations, and schemas that are documents of their own; each program's
- * tool is paired with the wire its served file serves it by, and its admission with the served admission read's. A
+ * tool is paired with the wire its served file serves it by and its confirmation as declared (a read's none), and its
+ * admission with the served admission read's. A
  * tool with a view states it in its `_meta.ui` as MCP Apps does (`resourceUri`, the app's `ui://` URI, and
  * `visibility`), and one without states no `_meta`; a text resource is listed at `grizzle://<login>/<name>`, and an
  * app at `ui://<login>/<name>`, of media type `text/html;profile=mcp-app`, its text its HTML, its CSP's sources as
@@ -11,7 +12,8 @@
  * appSpecMeta), its empty CSP lists left out.
  *
  * Property: exhaustively, over valid declarations of mcp.fixtures.ts's agent login (each write's effect, the resources none to
- * three, texts or an app, the read's view, none or the app at each visibility, the title), the catalogue of the door over the login's served file, compiled once as generate compiles it,
+ * three, texts or an app, the read's view, none or the app at each visibility, the title, the insert-only write's
+ * confirmation, none or a form), the catalogue of the door over the login's served file, compiled once as generate compiles it,
  * holds all of the above; each tool's input and output schemas are admitted by an outside JSON Schema 2020-12
  * validator, which resolves every reference within the schema's own `$defs`, and admit a read's call of no parameters
  * and its answer of no rows; and the catalogue generate wrote reads back (readMcpCatalogue) as the writer's, and is
@@ -69,7 +71,7 @@ const joined = (chunks: ReadonlyArray<string>): string => Arr.join(chunks, "")
 export const aDoorsCatalogueStatesExactlyItsDoorAndItsServedFile = property.exhaust(
 	finite(drawnDoorGen),
 	{
-		box: "every valid door over the agent login: its title, its insert-only write's effect, its resources, none to three, texts or an app, and its read's view",
+		box: "every valid door over the agent login: its title, its insert-only write's effect and confirmation, its resources, none to three, texts or an app, and its read's view",
 		needs: { generatedDoor },
 		situations: [
 			"resources",
@@ -106,10 +108,13 @@ export const aDoorsCatalogueStatesExactlyItsDoorAndItsServedFile = property.exha
 							validTools[name].description,
 							`${name}'s description, the declaration's`
 						)
-						assert.equal(
+						assert.deepEqual(
 							catalogue.programs[name],
-							wireOf(name),
-							`${name} paired with its served wire`
+							{
+								wire: wireOf(name),
+								confirm: name === "addNote" ? drawn.confirm : { kind: "none" }
+							},
+							`${name} paired with its served wire and its confirmation, the declaration's`
 						)
 						const final = name === "switchToManual" || drawn.effects.addNote === "final"
 						assert.deepEqual(

@@ -39,12 +39,17 @@ import {
 	appUiMeta,
 	argumentsForm,
 	type CatalogueApp,
+	type CatalogueProgram,
 	type CatalogueProtected,
 	type CatalogueResource,
 	type CatalogueText,
 	type CompileError,
+	confirmAnswered,
+	confirmMessage,
+	confirmSchema,
 	isCspOrigin,
 	type McpCatalogue,
+	type McpConfirmField,
 	parseInput,
 	readCaller,
 	readMcpCatalogue,
@@ -176,10 +181,28 @@ const typedSettings: ReadonlySet<string> = new Set(["login", "catalogue"])
 
 const mcpConfig = ["McpConfig"] as const
 
-/** A program's tool as the door calls it: its member, loaded, and the encoders its answer and its errors are spelt by. */
+/**
+ * Whether a call of a program's tool commits only once its person confirms it: none; or elicit, the form the door asks
+ * the person (its message, the tool's title, its fields and their `requestedSchema`, built once with the door).
+ */
+type DoorConfirm =
+	| { readonly kind: "none" }
+	| {
+			readonly kind: "elicit"
+			readonly message: string
+			readonly title: string
+			readonly fields: ReadonlyArray<McpConfirmField>
+			readonly schema: WireJson
+	  }
+
+/**
+ * A program's tool as the door calls it: its member, loaded, the encoders its answer and its errors are spelt by, and
+ * its confirmation.
+ */
 interface DoorProgram {
 	readonly member: LoadedMember
 	readonly slots: SlotEncoders
+	readonly confirm: DoorConfirm
 }
 
 /**
@@ -330,12 +353,36 @@ const doorOf = (
 	const wireOf = new Map(Arr.map(role.members, (member) => [member.name, member] as const))
 	const programOf = (
 		name: string,
-		digest: string
+		digest: string,
+		confirm: DoorConfirm
 	): Result.Result<DoorProgram, McpConfigRefused> => {
 		const member = wireOf.get(name)
 		return member === undefined || member.wire.digest !== digest
 			? paired(`the served file serves no program ${name} of the catalogue's wire`)
-			: Result.succeed({ member, slots: slotEncoders(member.wire.member, role.wire.witness) })
+			: Result.succeed({
+					member,
+					slots: slotEncoders(member.wire.member, role.wire.witness),
+					confirm
+				})
+	}
+	const confirmOf = (name: string, program: CatalogueProgram): DoorConfirm => {
+		const confirm = program.confirm
+		switch (confirm.kind) {
+			case "none":
+				return { kind: "none" }
+			case "elicit": {
+				const tool = Arr.findFirst(catalogue.tools, (t) => t.name === name)
+				return {
+					kind: "elicit",
+					message: confirm.message,
+					title: Option.isSome(tool)
+						? tool.value.title
+						: defect(`the catalogue's tool of its program ${name}`),
+					fields: confirm.fields,
+					schema: trusted<WireJson>(confirmSchema(confirm.fields))
+				}
+			}
+		}
 	}
 	const listed = Rec.toEntries(catalogue.programs)
 	if (listed.length + 1 !== role.members.length) {
@@ -343,10 +390,10 @@ const doorOf = (
 	}
 	return Result.gen(function* () {
 		const resources = yield* servedResources(catalogue, bindings)
-		const admission = yield* programOf(admissionProgram, catalogue.admission)
+		const admission = yield* programOf(admissionProgram, catalogue.admission, { kind: "none" })
 		const programs = new Map<string, DoorProgram>()
-		for (const [name, digest] of listed) {
-			programs.set(name, yield* programOf(name, digest))
+		for (const [name, program] of listed) {
+			programs.set(name, yield* programOf(name, program.wire, confirmOf(name, program)))
 		}
 		const version = sha256Hex(wellFormed(jsonText(trusted<WireJson>(catalogue))))
 		const frozenIn = (era: Era): FrozenAnswers => ({
@@ -527,11 +574,18 @@ const noMethod = (method: string): Answered => rpcError(-32601, `no method ${met
 
 /**
  * The HTTP status of a JSON-RPC error answered in `era` (streamable-http.md): 400 for a header the body does not match
- * (-32020) or a revision the door does not speak (-32022); 404 for a method it does not answer in the modern era
- * (-32601), which a legacy server's 404 is told from by its body; 200 for any other.
+ * (-32020) or a revision the door does not speak (-32022), and, in the modern era, for a client capability its call
+ * requires and its request does not declare (-32021); 404 for a method it does not answer in the modern era (-32601),
+ * which a legacy server's 404 is told from by its body; 200 for any other.
  */
 const errorStatus = (era: Era, code: number): number =>
-	code === -32020 || code === -32022 ? 400 : code === -32601 && era === "modern" ? 404 : 200
+	code === -32020 || code === -32022
+		? 400
+		: era === "modern" && code === -32021
+			? 400
+			: code === -32601 && era === "modern"
+				? 404
+				: 200
 
 /**
  * The result of a method as `era` states it: a legacy result as it is; a modern one complete (`resultType`), naming the
@@ -585,10 +639,7 @@ const toolErrorOf = (error: CallError, slots: SlotEncoders): ToolAnswered => {
 				Predicate.isObject(encoded) && !Arr.isArray(encoded)
 					? Rec.remove(trusted<Readonly<Record<string, WireJson>>>(encoded), "message")
 					: encoded
-			return Result.succeed({
-				isError: true,
-				content: [{ type: "text", text: jsonText(projected) }]
-			})
+			return toolError(projected)
 		}
 		case "credentialRefused":
 		case "failed":
@@ -604,14 +655,28 @@ const toolErrorOf = (error: CallError, slots: SlotEncoders): ToolAnswered => {
 	}
 }
 
-/** A tool's result, or a JSON-RPC error: what a `tools/call` answers before its era finishes it. */
-type ToolAnswered = Result.Result<Readonly<Record<string, unknown>>, RpcError>
+/**
+ * What a `tools/call` answers before its era finishes it: its result, complete; the input it needs of its client
+ * before it can complete (MCP InputRequiredResult `inputRequests`, by their keys); or a JSON-RPC error.
+ */
+type ToolAnswered = Result.Result<
+	| { readonly kind: "complete"; readonly result: Readonly<Record<string, unknown>> }
+	| { readonly kind: "inputRequired"; readonly inputRequests: Readonly<Record<string, unknown>> },
+	RpcError
+>
 
 /** A successful tool result: its answer as structured content and as its JSON text. */
 const toolResult = (answer: WireJson): ToolAnswered =>
 	Result.succeed({
-		content: [{ type: "text", text: jsonText(answer) }],
-		structuredContent: answer
+		kind: "complete",
+		result: { content: [{ type: "text", text: jsonText(answer) }], structuredContent: answer }
+	})
+
+/** A tool's error result, which the agent reads (isError): its error as its JSON text. */
+const toolError = (error: WireJson): ToolAnswered =>
+	Result.succeed({
+		kind: "complete",
+		result: { isError: true, content: [{ type: "text", text: jsonText(error) }] }
 	})
 
 /**
@@ -704,9 +769,13 @@ const answerOf = (
 				)
 			}
 			case "tools/call":
-				return toolCall(door, ctx, params).pipe(
+				return toolCall(door, ctx, asked(era, params), params).pipe(
 					Effect.map(
-						Result.map((result) => finished(era, catalogue, door.version, "uncached", result))
+						Result.map((answered) =>
+							answered.kind === "complete"
+								? finished(era, catalogue, door.version, "uncached", answered.result)
+								: inputRequired(catalogue, door.version, answered.inputRequests)
+						)
 					)
 				)
 			default:
@@ -755,10 +824,141 @@ const answerOf = (
 	}
 }
 
-/** A `tools/call` of an admitted session: read_resource, or a program's call by its member's `once`. */
+/**
+ * What a request's client may be asked before its call completes (MCP clientCapabilities): its person, through an
+ * elicitation form, where the request is modern and its `_meta` declares elicitation's form mode (an empty
+ * `elicitation` declares it alone, client/elicitation.md; one stating other modes and no `form` does not); nothing, else, a legacy request among them, whose capabilities its
+ * `initialize` stated and no request after it restates.
+ */
+type Asked = "elicitation" | "nothing"
+
+/** What a request's client may be asked (Asked), read off its `_meta`. */
+const asked = (era: Era, params: Readonly<Record<string, unknown>>): Asked => {
+	switch (era) {
+		case "legacy":
+			return "nothing"
+		case "modern": {
+			const elicitation = Option.flatMap(recordOf(params["_meta"]), (meta) =>
+				Option.flatMap(
+					recordOf(meta["io.modelcontextprotocol/clientCapabilities"]),
+					(capabilities) => recordOf(capabilities["elicitation"])
+				)
+			)
+			return Option.exists(elicitation, (modes) =>
+				Rec.has(modes, "form") ? Option.isSome(recordOf(modes["form"])) : Rec.isEmptyRecord(modes)
+			)
+				? "elicitation"
+				: "nothing"
+		}
+	}
+}
+
+/**
+ * A modern result that needs its client's input before it completes (MCP InputRequiredResult): its input requests,
+ * no request state (the call the client repeats carries every fact the door reads, its arguments and its answers),
+ * and the server named in its `_meta`.
+ */
+const inputRequired = (
+	catalogue: McpCatalogue,
+	version: string,
+	inputRequests: Readonly<Record<string, unknown>>
+): Readonly<Record<string, unknown>> => ({
+	resultType: "input_required",
+	inputRequests,
+	_meta: {
+		"io.modelcontextprotocol/serverInfo": {
+			name: catalogue.login,
+			title: catalogue.server.title,
+			version
+		}
+	}
+})
+
+/** The key of a confirmation's form among a call's input requests, and of its person's answer among its responses. */
+const confirmKey = "confirm"
+
+/**
+ * How a call of a tool whose person confirms it stands, read off its request: confirmed, its person's accept answering
+ * its form; refused, a JSON-RPC error (a client that cannot ask its person, or an answer of no elicitation result's
+ * shape) or an error result the agent reads (the person declined or cancelled, or accepted content its form does not
+ * take); or asking, its form not yet answered in this request.
+ */
+type Confirmation =
+	| { readonly kind: "confirmed" }
+	| { readonly kind: "refused"; readonly answered: ToolAnswered }
+	| { readonly kind: "asking" }
+
+/**
+ * The confirmation of a call of a tool of `confirm` (Confirmation): its person's answer is read off this very request's
+ * `inputResponses`, beside the arguments it commits, so an accept confirms exactly the write it arrives with.
+ */
+const confirmationOf = (
+	confirm: Extract<DoorConfirm, { readonly kind: "elicit" }>,
+	client: Asked,
+	params: Readonly<Record<string, unknown>>
+): Confirmation => {
+	switch (client) {
+		case "nothing":
+			return {
+				kind: "refused",
+				answered: Result.fail({
+					code: -32021,
+					message:
+						"the tool commits only once its person confirms the call, through an elicitation form this request's client does not declare",
+					data: { requiredCapabilities: { elicitation: { form: {} } } }
+				})
+			}
+		case "elicitation":
+			break
+	}
+	if (!("inputResponses" in params)) {
+		return { kind: "asking" }
+	}
+	const invalid = (message: string): Confirmation => ({
+		kind: "refused",
+		answered: Result.fail({ code: -32602, message, data: null })
+	})
+	const responses = recordOf(params["inputResponses"])
+	if (Option.isNone(responses)) {
+		return invalid("inputResponses is an object")
+	}
+	if (!Rec.has(responses.value, confirmKey)) {
+		return { kind: "asking" }
+	}
+	const answer = recordOf(responses.value[confirmKey])
+	if (Option.isNone(answer)) {
+		return invalid("the confirmation's answer is an elicitation result")
+	}
+	const unconfirmed = (why: "decline" | "cancel" | "content"): Confirmation => ({
+		kind: "refused",
+		answered: toolError({ _tag: "unconfirmed", retry: why === "cancel" ? "safe" : "never", why })
+	})
+	switch (answer.value["action"]) {
+		case "accept":
+			return confirmAnswered(
+				confirm.fields,
+				Rec.has(answer.value, "content") ? answer.value["content"] : {}
+			)
+				? { kind: "confirmed" }
+				: unconfirmed("content")
+		case "decline":
+			return unconfirmed("decline")
+		case "cancel":
+			return unconfirmed("cancel")
+		default:
+			return invalid("the confirmation's answer is an elicitation result")
+	}
+}
+
+/**
+ * A `tools/call` of an admitted session: read_resource, or a program's call by its member's `once`; a call of a tool
+ * whose person confirms it runs only once confirmed (confirmationOf), and, while its form is unanswered, asks its
+ * person through its client, the form's message stating the call's arguments as the call states them.
+ */
 const toolCall = (
 	door: Door,
 	ctx: ServedDbContext,
+	client: Asked,
 	params: Readonly<Record<string, unknown>>
 ): Effect.Effect<ToolAnswered> => {
 	const name = params["name"]
@@ -794,12 +994,37 @@ const toolCall = (
 			kind: input.failure.kind,
 			at: Arr.map(input.failure.at, (step) => step)
 		}
-		return Effect.succeed(
-			Result.succeed({
-				isError: true,
-				content: [{ type: "text", text: jsonText({ _tag: "input", retry: "never", fault }) }]
-			})
-		)
+		return Effect.succeed(toolError({ _tag: "input", retry: "never", fault }))
+	}
+	const confirm = program.confirm
+	if (confirm.kind === "elicit") {
+		const confirmation = confirmationOf(confirm, client, params)
+		switch (confirmation.kind) {
+			case "refused":
+				return Effect.succeed(confirmation.answered)
+			case "asking":
+				return Effect.succeed(
+					Result.succeed({
+						kind: "inputRequired",
+						inputRequests: {
+							[confirmKey]: {
+								method: "elicitation/create",
+								params: {
+									mode: "form",
+									message: confirmMessage(
+										confirm.message,
+										confirm.title,
+										jsonText(trusted<WireJson>(args))
+									),
+									requestedSchema: confirm.schema
+								}
+							}
+						}
+					})
+				)
+			case "confirmed":
+				break
+		}
 	}
 	const calls = memberCalls(ctx, member)
 	const answer: Effect.Effect<WireJson, CallError> = (() => {

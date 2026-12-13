@@ -230,6 +230,7 @@ export {
 	appUiMeta,
 	type CatalogueApp,
 	type CatalogueProtected,
+	type CatalogueProgram,
 	type CatalogueText,
 	type CatalogueResource,
 	type CatalogueTool,
@@ -241,7 +242,12 @@ export { sha256Hex } from "#compiler/core/sha256.ts"
 export {
 	type AppCspField,
 	admissionProgram,
+	confirmAnswered,
+	confirmMessage,
+	confirmSchema,
 	isCspOrigin,
+	type McpConfirm,
+	type McpConfirmField,
 	readResourceTool
 } from "#compiler/core/door.ts"
 export type { WireFaultKind, WireJson, WireScalar } from "#compiler/live/wire.ts"

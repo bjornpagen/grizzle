@@ -3,6 +3,7 @@ import type {
 	AppCspField,
 	CspSource,
 	McpAppPermission,
+	McpConfirm,
 	McpVisibility
 } from "#compiler/core/door.ts"
 import type { WriteEffect } from "#compiler/core/effect.ts"
@@ -11,6 +12,8 @@ import type { Answered, AnyWorkload, Clocked } from "#compiler/types/db/workload
 import type { OrderedBase, QueryBase } from "#compiler/types/query/query.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type { AnyLogin, AnyRole, Login } from "#compiler/types/schema/world.ts"
+
+export type { McpConfirm, McpConfirmField } from "#compiler/core/door.ts"
 
 /**
  * A tool's view: none, a tool the model and any view call; an app, the door's app resource `resource` by its name,
@@ -31,12 +34,14 @@ export interface ReadTool {
 
 /**
  * The tool a write program is: what it does, in a title and a description, its effect (core/effect.ts WriteEffect),
- * which a read's tool has no member for, and its view.
+ * whether its person confirms each call before it commits (McpConfirm), neither of which a read's tool has a member
+ * for, and its view.
  */
 export interface WriteTool {
 	readonly title: string
 	readonly description: string
 	readonly effect: WriteEffect
+	readonly confirm: McpConfirm
 	readonly ui: McpToolUi
 }
 
@@ -96,7 +101,7 @@ type Excess<Tools, Expected> =
  */
 type ToolsExact<Tools, Expected> = [Excess<Tools, Expected>] extends [never]
 	? unknown
-	: Refusal<"an MCP door's tools name exactly the login's programs: a read's { title, description, ui }, a write's { title, description, effect, ui }">
+	: Refusal<"an MCP door's tools name exactly the login's programs: a read's { title, description, ui }, a write's { title, description, effect, confirm, ui }">
 
 /**
  * The origins an app's view may reach beyond its own document (MCP Apps `McpUiResourceCsp`), each list of sources

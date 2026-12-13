@@ -38,7 +38,7 @@ import {
 	workspace
 } from "#test/support/pg/cli/support.ts"
 import { doorDeclaration, type DrawnDoor } from "#test/unit/live/catalogue.fixtures.ts"
-import { agentLogin } from "#test/unit/workload/mcp.fixtures.ts"
+import { agentLogin, formFields } from "#test/unit/workload/mcp.fixtures.ts"
 
 /** How the mcp directory stands when check runs. */
 const ways = [
@@ -75,10 +75,14 @@ const findingsOf: { readonly [W in Way]: ReadonlyArray<keyof typeof refusalText>
 	unreadable: []
 }
 
-/** The door every way's configuration lists the login through: resources listed, its insert-only write additive. */
+/**
+ * The door every way's configuration lists the login through: resources listed, its insert-only write additive and
+ * confirmed by its person's form.
+ */
 const door: DrawnDoor = {
 	title: "Work agent",
 	effects: { addNote: "additive" },
+	confirm: { kind: "elicit", message: "Add this note?", fields: formFields },
 	resources: ["SKILL.md", "test-view"],
 	view: { kind: "app", resource: "test-view", visibility: ["model", "app"] }
 }

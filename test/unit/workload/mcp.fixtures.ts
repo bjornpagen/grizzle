@@ -65,12 +65,14 @@ export const validTools = {
 		title: "Add a note",
 		description: "Adds a note to a task.",
 		effect: "additive",
+		confirm: { kind: "none" },
 		ui: { kind: "none" }
 	},
 	switchToManual: {
 		title: "Switch to manual",
 		description: "Moves a task to manual.",
 		effect: "final",
+		confirm: { kind: "none" },
 		ui: { kind: "none" }
 	}
 } as const
@@ -141,11 +143,94 @@ type ViewWay =
 	| "viewless model"
 	| "absent"
 
+/**
+ * The confirmation the write `addNote` states: none; a form of a yes or no, a text and a choice; a form of no field; no
+ * `confirm` member; a form of a blank message; a field named outside a tool's names, or named twice; a choice stating
+ * one option's value twice, or no option; or a field of a kind no form takes.
+ */
+type ConfirmWay =
+	| "none"
+	| "form"
+	| "plain"
+	| "absent"
+	| "blank message"
+	| "field name"
+	| "field twice"
+	| "option twice"
+	| "no option"
+	| "field kind"
+
+/** The fields of the valid form, in its order. */
+export const formFields = [
+	{ kind: "boolean", name: "sure", title: "Sure", description: "Whether the note is right." },
+	{ kind: "text", name: "why", title: "Why", description: "Why the note is added." },
+	{
+		kind: "choice",
+		name: "when",
+		title: "When",
+		description: "When it holds.",
+		options: [
+			{ value: "now", title: "Now" },
+			{ value: "later", title: "Later" }
+		]
+	}
+] as const
+
+/** The `confirm` member a way states; absent states none. */
+const confirmOf = (way: Exclude<ConfirmWay, "absent">) => {
+	const form = (fields: ReadonlyArray<unknown>) => ({
+		kind: "elicit",
+		message: "Add this note?",
+		fields
+	})
+	const [sure, why, when] = formFields
+	switch (way) {
+		case "none":
+			return { kind: "none" }
+		case "form":
+			return form(formFields)
+		case "plain":
+			return form([])
+		case "blank message":
+			return { ...form(formFields), message: "\t" }
+		case "field name":
+			return form([sure, { ...why, name: "why not" }])
+		case "field twice":
+			return form([sure, { ...why, name: "sure" }])
+		case "option twice":
+			return form([{ ...when, options: [...when.options, { value: "now", title: "Again" }] }])
+		case "no option":
+			return form([{ ...when, options: [] }])
+		case "field kind":
+			return form([{ ...sure, kind: "number" }])
+	}
+}
+
+/** The verdict of the confirmation a way states, where its tool is otherwise read. */
+const confirmVerdict = (way: ConfirmWay): Verdict => {
+	switch (way) {
+		case "none":
+		case "form":
+		case "plain":
+			return valid
+		case "absent":
+		case "blank message":
+		case "no option":
+		case "field kind":
+			return malformedVerdict
+		case "field name":
+		case "field twice":
+		case "option twice":
+			return rule("confirmField")
+	}
+}
+
 /** A declaration drawn part by part (see the module's header). */
 interface DoorSketch {
 	readonly login: LoginWay
 	readonly title: "prose" | "blank"
 	readonly tools: { readonly [K in ToolName]: EntryWay }
+	readonly confirm: ConfirmWay
 	readonly extraTool: boolean
 	readonly apps: "reads" | "readsAndWrites" | "bogus"
 	readonly view: ViewWay
@@ -244,7 +329,26 @@ export const doorSketchGen: Gen<DoorSketch> = (source) => ({
 	),
 	uri: source.draw(mostly<"https" | "http">("https", "http")),
 	admission: source.draw(mostly<AdmissionWay>("answered", "write", "page", "live")),
-	excess: source.draw(mostly<ExcessWay>("none", "declaration", "resource item"))
+	excess: source.draw(mostly<ExcessWay>("none", "declaration", "resource item")),
+	confirm: source.draw(
+		weighted<ConfirmWay>([
+			[4, constant("none")],
+			[3, constant("form")],
+			[1, constant("plain")],
+			[
+				3,
+				element([
+					"absent",
+					"blank message",
+					"field name",
+					"field twice",
+					"option twice",
+					"no option",
+					"field kind"
+				] as const)
+			]
+		])
+	)
 })
 
 /** A text resource of `name`, the rest of it as the valid declaration states. */
@@ -349,10 +453,19 @@ const viewNamed = (way: ViewWay): string | undefined =>
 				? "ghost"
 				: undefined
 
-/** A tool's entry as its way states it, its `ui` as `view` states it; absent is no entry at all. */
-const entryOf = (name: ToolName, way: Exclude<EntryWay, "absent">, view: ViewWay) => {
+/**
+ * A tool's entry as its way states it, its `ui` as `view` states it and a write's `confirm` as `confirm` states it;
+ * absent is no entry at all.
+ */
+const entryOf = (
+	name: ToolName,
+	way: Exclude<EntryWay, "absent">,
+	view: ViewWay,
+	confirm: ConfirmWay
+) => {
 	const { title, description } = validTools[name]
 	const ui = view === "absent" ? {} : { ui: viewOf(view) }
+	const confirmed = confirm === "absent" ? {} : { confirm: confirmOf(confirm) }
 	switch (way) {
 		case "blank title":
 			return { title: " ", description, ...ui }
@@ -360,7 +473,7 @@ const entryOf = (name: ToolName, way: Exclude<EntryWay, "absent">, view: ViewWay
 			return { title, description, ...ui }
 		case "additive":
 		case "final":
-			return { title, description, effect: way, ...ui }
+			return { title, description, effect: way, ...confirmed, ...ui }
 	}
 }
 
@@ -414,7 +527,12 @@ export const declarationOf = (sketch: DoorSketch): unknown => {
 	for (const name of validToolNames) {
 		const way = sketch.tools[name]
 		if (way !== "absent") {
-			tools[name] = entryOf(name, way, name === "accounts" ? sketch.view : sketch.writeView)
+			tools[name] = entryOf(
+				name,
+				way,
+				name === "accounts" ? sketch.view : sketch.writeView,
+				name === "addNote" ? sketch.confirm : "none"
+			)
 		}
 	}
 	if (sketch.extraTool) {
@@ -451,7 +569,13 @@ const valid: Verdict = { kind: "valid" }
  * The verdict of a tool's entry `way` for the program `name`, its view `view`: valid where the door reads it as its
  * tool.
  */
-const entryVerdict = (name: ToolName, way: EntryWay, view: ViewWay, live: boolean): Verdict => {
+const entryVerdict = (
+	name: ToolName,
+	way: EntryWay,
+	view: ViewWay,
+	live: boolean,
+	confirm: ConfirmWay
+): Verdict => {
 	if (way === "absent") {
 		return rule("toolMissing")
 	}
@@ -468,6 +592,10 @@ const entryVerdict = (name: ToolName, way: EntryWay, view: ViewWay, live: boolea
 	}
 	if (way === "read") {
 		return malformedVerdict
+	}
+	const confirmed = confirmVerdict(confirm)
+	if (confirmed.kind !== "valid") {
+		return confirmed
 	}
 	return name === "switchToManual" && way === "additive" ? rule("additive") : valid
 }
@@ -518,7 +646,8 @@ export const verdictOf = (sketch: DoorSketch): Verdict => {
 			name,
 			sketch.tools[name],
 			name === "accounts" ? sketch.view : sketch.writeView,
-			sketch.login === "a live read"
+			sketch.login === "a live read",
+			name === "addNote" ? sketch.confirm : "none"
 		)
 		if (verdict.kind !== "valid") {
 			return verdict

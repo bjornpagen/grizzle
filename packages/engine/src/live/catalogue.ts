@@ -9,7 +9,8 @@
  * schema what one call answers whole (live/shape.ts answerSchema), each schema a document of its own, every schema
  * repeated in it written once under its `$defs`; and, where the door serves resources, `read_resource`, which reads one
  * by its name; a tool with a view states it in its `_meta.ui` (MCP Apps), the `ui://` URI of one of the door's app
- * resources. Its programs pair each program's tool with the wire its served file serves it by, and its admission the
+ * resources. Its programs pair each program's tool with the wire its served file serves it by and with its
+ * confirmation, a write's form its person answers before a call commits (core/door.ts McpConfirm), and its admission the
  * admission read's (ParsedMcp `admission`), so a handler serves no catalogue beside a served file of another compile.
  * Its resources' texts are its own, so its digest, which the door states as its version, changes with any of them.
  * Runtime-free: its types, its one reader, and an app's `_meta.ui` once its settings are bound, which load no compiler.
@@ -22,6 +23,7 @@ import {
 	type appMimeType,
 	type CspSource,
 	type McpAppPermission,
+	type McpConfirm,
 	type McpVisibility
 } from "#compiler/core/door.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -160,10 +162,20 @@ export interface CatalogueProtected {
 }
 
 /**
+ * A program's tool as the door calls it: the wire its served file serves the program by, and its confirmation, a
+ * read's none.
+ */
+export interface CatalogueProgram {
+	readonly wire: WireDigest
+	readonly confirm: McpConfirm
+}
+
+/**
  * A login's catalogue (see the module's header): its format; the login and the snapshot its served file was compiled
  * under; the server's title and instructions; its protected resource; the wire of its admission read, the program
  * named admissionProgram; its tools, in its
- * programs' order and then read_resource; the wire of each program's tool, by its name; and its resources, none or
+ * programs' order and then read_resource; the wire and the confirmation of each program's tool, by its name; and its
+ * resources, none or
  * listed.
  */
 export interface McpCatalogue {
@@ -174,7 +186,7 @@ export interface McpCatalogue {
 	readonly resource: CatalogueProtected
 	readonly admission: WireDigest
 	readonly tools: NonEmptyReadonlyArray<CatalogueTool>
-	readonly programs: { readonly [tool: string]: WireDigest }
+	readonly programs: { readonly [tool: string]: CatalogueProgram }
 	readonly resources:
 		| { readonly kind: "none" }
 		| { readonly kind: "listed"; readonly items: NonEmptyReadonlyArray<CatalogueResource> }

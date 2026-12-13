@@ -13,7 +13,7 @@ import { mcpToolsProgram } from "#test/types/api/mcp-tools.ts"
 
 /** Over every tools record a const declaration states, the types admit exactly what the run time reads. */
 export const mcpToolsOfAConstDeclaration = boxAgreement(finite(word(mcpToolsBox)), {
-	box: "a const declaration's tools: as stated, a read stating an effect, a write stating a stray member, a tool naming no program, a write stating no effect, a tool stating no view, a program with no tool, an effect neither additive nor final",
+	box: "a const declaration's tools: as stated, a read stating an effect, a write stating a stray member, a tool naming no program, a write stating no effect, a write stating no confirmation, a write confirmed by its person's form, a tool stating no view, a program with no tool, an effect neither additive nor final",
 	situations: [],
 	notes: () => [],
 	program: mcpToolsProgram,

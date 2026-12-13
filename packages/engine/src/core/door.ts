@@ -2,7 +2,12 @@
  * The names an MCP door reserves among its login's programs (program/workload/mcp.ts): the tool it reads its resources
  * by, and the program its admission read is served as. No program of a door's login takes either, so the door's
  * catalogue (live/catalogue.ts) and its handler (packages/grizzle mcp) tell each apart from the login's tools by its name.
+ * And the vocabulary compile and serve share: an app's CSP sources, read by one function for both, and a write's
+ * confirmation, whose form the handler asks its person and whose answer it reads by the form alone.
  */
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { Json } from "#compiler/core/canonical.ts"
+import { isPlainRecord } from "#compiler/core/record.ts"
 
 /** The name of the tool a door reads its resources by. */
 export const readResourceTool = "read_resource"
@@ -35,6 +40,47 @@ export const appCspFields = [
 
 /** A permission an app's view asks its host for (MCP Apps `permissions`). */
 export type McpAppPermission = "camera" | "microphone" | "geolocation" | "clipboardWrite"
+
+/**
+ * One field of a write's confirmation form, which the person fills before the write commits: a yes or no (`boolean`),
+ * a text (`text`), or one of its options (`choice`), each value with the title the form shows; each field named (its
+ * member in the form's answer, named apart from the form's others), titled and described, and every field required.
+ */
+export type McpConfirmField =
+	| {
+			readonly kind: "boolean"
+			readonly name: string
+			readonly title: string
+			readonly description: string
+	  }
+	| {
+			readonly kind: "text"
+			readonly name: string
+			readonly title: string
+			readonly description: string
+	  }
+	| {
+			readonly kind: "choice"
+			readonly name: string
+			readonly title: string
+			readonly description: string
+			readonly options: NonEmptyReadonlyArray<{ readonly value: string; readonly title: string }>
+	  }
+
+/**
+ * Whether a write's call commits only once its person confirms it: none, a call commits as it is made; or elicit, the
+ * door first asks the person, through their MCP client's elicitation form (`elicitation/create`, which the client
+ * shows the person and the model cannot answer), `message` and the call's arguments as the call states them, with
+ * `fields` (in the order the form shows them; none for a plain yes or no), and commits only on the person's accept, its content
+ * the form's; a decline or a cancel ends the call refused, nothing written.
+ */
+export type McpConfirm =
+	| { readonly kind: "none" }
+	| {
+			readonly kind: "elicit"
+			readonly message: string
+			readonly fields: ReadonlyArray<McpConfirmField>
+	  }
 
 /** A list of an app's CSP (appCspFields). */
 export type AppCspField = (typeof appCspFields)[number]
@@ -133,3 +179,70 @@ export const isSettingName = (name: string): boolean =>
 			(c >= "A" && c <= "Z") ||
 			(i > 0 && ((c >= "0" && c <= "9") || c === "_"))
 	) && name.length > 0
+
+/** A confirmation field's schema in an elicitation form (MCP `PrimitiveSchemaDefinition`), by its kind. */
+const fieldSchema = (field: McpConfirmField): Json => {
+	const shown = { title: field.title, description: field.description }
+	switch (field.kind) {
+		case "boolean":
+			return { type: "boolean", ...shown }
+		case "text":
+			return { type: "string", ...shown }
+		case "choice":
+			return {
+				type: "string",
+				...shown,
+				oneOf: field.options.map((option) => ({ const: option.value, title: option.title }))
+			}
+	}
+}
+
+/**
+ * The `requestedSchema` of a confirmation's form (MCP elicitation, form mode): a flat object of its fields, each a
+ * boolean, a string, or a string of titled options, in their order, every one required.
+ */
+export const confirmSchema = (fields: ReadonlyArray<McpConfirmField>): Json => ({
+	type: "object",
+	properties: Object.fromEntries(fields.map((field) => [field.name, fieldSchema(field)])),
+	required: fields.map((field) => field.name)
+})
+
+/**
+ * The message a confirmation's form shows its person: the tool's message, then the call it confirms, the tool's title
+ * and the call's arguments as their JSON text, exactly as the call that commits states them, so the person accepts this
+ * write and no other.
+ */
+export const confirmMessage = (message: string, title: string, args: string): string =>
+	`${message}\n\n${title}: ${args}`
+
+/** Whether a value answers a confirmation field (fieldSchema): a boolean, a string, or one of its options' values. */
+const answers = (field: McpConfirmField, value: unknown): boolean => {
+	switch (field.kind) {
+		case "boolean":
+			return typeof value === "boolean"
+		case "text":
+			return typeof value === "string"
+		case "choice":
+			return field.options.some((option) => option.value === value)
+	}
+}
+
+/**
+ * Whether an accepted form's content answers the form of `fields`: a record whose own members are exactly its fields,
+ * each holding a value of its kind (confirmSchema); a form of no fields is answered by an empty record.
+ */
+export const confirmAnswered = (
+	fields: ReadonlyArray<McpConfirmField>,
+	content: unknown
+): boolean => {
+	if (!isPlainRecord(content)) {
+		return false
+	}
+	const own = Reflect.ownKeys(content)
+	return (
+		own.length === fields.length &&
+		fields.every(
+			(field) => Object.hasOwn(content, field.name) && answers(field, content[field.name])
+		)
+	)
+}

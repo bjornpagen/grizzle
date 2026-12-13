@@ -43,6 +43,8 @@ import { builderLoc, malformed, ownedEntry } from "#compiler/schema/protocol.ts"
 import type {
 	McpAppCsp,
 	McpAppsCall,
+	McpConfirm,
+	McpConfirmField,
 	McpConstructor,
 	McpResource,
 	McpToolUi
@@ -50,8 +52,8 @@ import type {
 import type { AnyLogin } from "#compiler/types/schema/world.ts"
 
 /**
- * A tool of a door, by its program: a read's prose and view, or a write's prose, effect and view, its view an app
- * resource of the door where it names one.
+ * A tool of a door, by its program: a read's prose and view, or a write's prose, effect, confirmation and view, its view
+ * an app resource of the door where it names one.
  */
 export type ParsedMcpTool =
 	| {
@@ -67,6 +69,7 @@ export type ParsedMcpTool =
 			readonly title: string
 			readonly description: string
 			readonly effect: WriteEffect
+			readonly confirm: McpConfirm
 			readonly ui: McpToolUi
 	  }
 
@@ -119,7 +122,7 @@ const declarationMembers = [
 	"tools"
 ] as const
 const readToolMembers = ["title", "description", "ui"] as const
-const writeToolMembers = ["title", "description", "effect", "ui"] as const
+const writeToolMembers = ["title", "description", "effect", "confirm", "ui"] as const
 const textResourceMembers = ["kind", "name", "title", "description", "mimeType", "text"] as const
 const appResourceMembers = [
 	"kind",
@@ -245,6 +248,99 @@ const viewCalls = (ui: McpToolUi): boolean => {
 const uiShape =
 	'ui: { kind: "none" }, { kind: "app", resource, visibility }, its visibility ["model", "app"], ["model"] or ["app"], or { kind: "viewless", visibility }, its visibility ["model"] or ["app"]'
 
+/** The shape a write's confirmation takes, as a refusal of a malformed one names it. */
+const confirmShape =
+	'confirm: { kind: "none" }, or { kind: "elicit", message, fields }, its message a text of more than white space, its fields a list of { kind: "boolean", name, title, description }, { kind: "text", name, title, description } or { kind: "choice", name, title, description, options }, its options at least one { value, title }, each a text of more than white space'
+
+/** A choice's options read from a copy, or undefined where they are no list of at least one `{ value, title }`. */
+const optionsOf = (
+	declared: unknown
+): NonEmptyReadonlyArray<{ readonly value: string; readonly title: string }> | undefined => {
+	if (!isList(declared)) {
+		return undefined
+	}
+	const read: Array<{ readonly value: string; readonly title: string }> = []
+	for (const option of itemsOf(declared)) {
+		if (!isPlainRecord(option) || !exactly(option, ["value", "title"])) {
+			return undefined
+		}
+		const { value, title } = option
+		if (!isProse(value) || !isProse(title)) {
+			return undefined
+		}
+		read.push({ value, title })
+	}
+	return isNonEmpty(read) ? read : undefined
+}
+
+/** One field of a confirmation form read from a copy, or undefined where it is none of a field's shapes. */
+const fieldOf = (declared: unknown): McpConfirmField | undefined => {
+	if (!isPlainRecord(declared)) {
+		return undefined
+	}
+	const { kind, name, title, description } = declared
+	if (typeof name !== "string" || !isProse(title) || !isProse(description)) {
+		return undefined
+	}
+	const shown = ["kind", "name", "title", "description"] as const
+	if (kind === "boolean" || kind === "text") {
+		return exactly(declared, shown) ? { kind, name, title, description } : undefined
+	}
+	const options = optionsOf(declared["options"])
+	return kind === "choice" && exactly(declared, [...shown, "options"]) && options !== undefined
+		? { kind, name, title, description, options }
+		: undefined
+}
+
+/**
+ * A write's confirmation read from its tool's entry, or the reason it is refused: malformed where it is none of its
+ * shapes (confirmShape), refused where a field is named outside a tool's names or twice, or a choice states an option's
+ * value twice.
+ */
+const confirmOf = (
+	program: ProgramName,
+	declared: unknown,
+	malformedTool: (what: string) => CompileError,
+	refused: (rule: McpRule) => CompileError
+): Result.Result<McpConfirm, CompileError> => {
+	if (!isPlainRecord(declared)) {
+		return Result.err(malformedTool(confirmShape))
+	}
+	const kind = declared["kind"]
+	if (kind === "none" && exactly(declared, ["kind"])) {
+		return Result.ok({ kind: "none" })
+	}
+	const { message, fields } = declared
+	if (
+		kind !== "elicit" ||
+		!exactly(declared, ["kind", "message", "fields"]) ||
+		!isProse(message) ||
+		!isList(fields)
+	) {
+		return Result.err(malformedTool(confirmShape))
+	}
+	const read: Array<McpConfirmField> = []
+	for (const item of itemsOf(fields)) {
+		const field = fieldOf(item)
+		if (field === undefined) {
+			return Result.err(malformedTool(confirmShape))
+		}
+		const why = !isToolName(field.name)
+			? "name"
+			: read.some((other) => other.name === field.name)
+				? "twice"
+				: field.kind === "choice" &&
+					  new Set(field.options.map((o) => o.value)).size !== field.options.length
+					? "value"
+					: undefined
+		if (why !== undefined) {
+			return Result.err(refused({ kind: "confirmField", program, field: field.name, why }))
+		}
+		read.push(field)
+	}
+	return Result.ok({ kind: "elicit", message, fields: read })
+}
+
 /** The ops of a ChangeSet that change rows already held: what no additive write does. */
 const mutating = (op: string): op is "put" | "delete" | "update" =>
 	op === "put" || op === "delete" || op === "update"
@@ -286,9 +382,13 @@ const toolOf = (
 			if (!exactly(entry, writeToolMembers) || !isWriteEffect(effect)) {
 				return Result.err(
 					malformedTool(
-						'a write\'s tool: { title, description, effect, ui }, its effect "additive" or "final"'
+						'a write\'s tool: { title, description, effect, confirm, ui }, its effect "additive" or "final"'
 					)
 				)
+			}
+			const confirm = confirmOf(program.name, entry["confirm"], malformedTool, refused)
+			if (Result.isErr(confirm)) {
+				return confirm
 			}
 			const changed = program.change.desc.strata
 				.flatMap((stratum) => stratum.members)
@@ -303,7 +403,15 @@ const toolOf = (
 					})
 				)
 			}
-			return Result.ok({ kind: "write", name: program.name, title, description, effect, ui })
+			return Result.ok({
+				kind: "write",
+				name: program.name,
+				title,
+				description,
+				effect,
+				confirm: confirm.value,
+				ui
+			})
 		}
 	}
 }
@@ -628,10 +736,12 @@ const admissionOf = (
  * every refusal names it: a value login(...) did not build is MalformedDescription. The declaration is read once,
  * under hostRead, into the parse the door holds: a record of exactly its members, its title and instructions prose,
  * what its views call `"reads"` or `"readsAndWrites"`; its tools a record of exactly the login's programs, each a
- * read's `{ title, description, ui }` or a write's `{ title, description, effect, ui }`, its view an app resource of
+ * read's `{ title, description, ui }` or a write's `{ title, description, effect, confirm, ui }`, its confirmation
+ * none or a form the person answers before a call commits, its view an app resource of
  * the door where it names one; its resources none or listed, each named apart and held to its kind's rules; its
  * protected resource canonical; its admission an answered read of the login's one role. A login of more roles than
- * one, a live read, a program named as no tool may be, an additive write that changes rows, a write a view may call
+ * one, a live read, a program named as no tool may be, an additive write that changes rows, a confirmation form's
+ * field named as no field may be or twice or a choice's option stated twice, a write a view may call
  * where views call reads alone (its program's compile, never a flag, tells a write), and a refused view, resource,
  * admission or protected resource are each LoginRefused by its McpRule.
  */

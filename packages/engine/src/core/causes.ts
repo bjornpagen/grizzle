@@ -841,6 +841,9 @@ export type LoginRule =
  * - `toolApp`: the program `program`'s tool names `resource` as its view, which is no app resource of the door.
  * - `appWrite`: the door's views call its reads alone, yet the write `program`'s tool is one a view may call (its
  *   visibility, or none's, holds `app`).
+ * - `confirmField`: the write `program`'s confirmation form states its field `field` as no form may: a name outside
+ *   `[A-Za-z0-9_-]{1,64}` (`name`), a name another of its fields takes (`twice`), or a choice stating one option's value
+ *   twice (`value`).
  */
 export type McpRule =
 	| { readonly kind: "roles"; readonly count: number }
@@ -867,6 +870,12 @@ export type McpRule =
 	  }
 	| { readonly kind: "toolApp"; readonly program: string; readonly resource: string }
 	| { readonly kind: "appWrite"; readonly program: string }
+	| {
+			readonly kind: "confirmField"
+			readonly program: string
+			readonly field: string
+			readonly why: "name" | "twice" | "value"
+	  }
 
 /**
  * A rule of a role's scope a description breaks (schema/scope.ts ownerOf, schema/own.ts ownRole), the rule of a
@@ -1154,7 +1163,18 @@ const mcpRuleText = (rule: McpRule): string => {
 			return `tools show views among the door's app resources; ${rule.program}'s names ${rule.resource}, which is none`
 		case "appWrite":
 			return `views call only reads where apps is "reads"; the write ${rule.program} is a tool a view may call: make its visibility ["model"], or state apps "readsAndWrites"`
+		case "confirmField":
+			return `confirmation forms name each field once by [A-Za-z0-9_-]{1,64}, a choice's option values each once; ${rule.program}'s field ${rule.field} ${confirmFieldWords[rule.why]}`
 	}
+}
+
+/** How a confirmation form's field breaks its rule, in words. */
+const confirmFieldWords: {
+	readonly [W in Extract<McpRule, { readonly kind: "confirmField" }>["why"]]: string
+} = {
+	name: "is named outside it",
+	twice: "is named twice",
+	value: "states an option's value twice"
 }
 
 /** What an admission read is that no door admits, in words. */
