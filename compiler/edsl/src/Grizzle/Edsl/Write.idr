@@ -133,4 +133,4 @@ updateProgram _ s mode _ types changes reads =
       checked = andThen (both scalars built) (\(ps, cs) =>
                   mapOutcome (\ps' => (ps', neMap fst cs)) (distinctParams at (ps ++ concatMap snd (neToList cs))))
       readBacks = andThen (gatherAll (readBackDesc at) reads) (distinctReadBacks at) in
-  MkUpdateProgramDecl n (lift3 (\nm, (ps, cs), rbs => MkUpdateProgram nm mode ps cs rbs) n checked readBacks)
+  MkUpdateProgramDecl n (lift3 (\nm, (ps, cs), rbs => MkUpdateProgram nm mode ps cs rbs []) n checked readBacks)
