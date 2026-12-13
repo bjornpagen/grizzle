@@ -223,6 +223,16 @@ export const relocated = (
 		ddl: transformRecorded(o.ddl, hooks).map((s, i) => twinAsStanding(s, o.ddl[i])),
 		unnamed: o.unnamed.map(ident).toSorted()
 	})
+	/** The tables of the transition triggers whose twin moved, which the diff after creates again (twinAsStanding). */
+	const retriggered = previous.manifest.objects.flatMap((o) =>
+		o.ddl.flatMap((st) =>
+			st.kind === "createTransitionTrigger" &&
+			st.twin.kind === "twin" &&
+			moved.function.has(nameKey(st.twin.function))
+				? [st.table]
+				: []
+		)
+	)
 	const schemaIdent = namedIdent("schema", internals)
 	const targetObjects = new Map(target.manifest.objects.map((o) => [o.ident, o] as const))
 	/**
@@ -279,7 +289,7 @@ export const relocated = (
 			}
 		},
 		statements: [
-			...upFront(moves),
+			...upFront(moves, retriggered),
 			...schema.map((c) => c.create),
 			...movesInOrder(moves),
 			...[...restated.values()].map((c) => c.replace)
@@ -296,15 +306,22 @@ const recordedObject = (o: SnapshotContent["manifest"]["objects"][number]): Reco
 })
 
 /**
- * The relocation's first statement: every table it moves locked ACCESS EXCLUSIVE at once, in name order, NOWAIT. The
+ * The relocation's first statement: every table it moves, and every table whose transition trigger the draft creates
+ * again over a moved twin (twinAsStanding), locked ACCESS EXCLUSIVE at once, in name order, NOWAIT. The
  * folder never waits while it holds a lock, so it forms no cycle with a writer holding one of them and reaching for
  * another: where any is held, the statement is refused (55P03) holding nothing, and the apply runner rolls the file back
  * and tries again until its lock wait ends (adapter/migrate/apply.ts). None where no table moves.
  */
-const upFront = (moves: ReadonlyArray<Move>): ReadonlyArray<SqlStatement> => {
-	const tables = moves
-		.flatMap((m) => (m.object === "TABLE" ? [m.name] : []))
-		.toSorted((a, b) => compareStrings(nameKey(a), nameKey(b)))
+const upFront = (
+	moves: ReadonlyArray<Move>,
+	retriggered: ReadonlyArray<ObjectName>
+): ReadonlyArray<SqlStatement> => {
+	const named = new Map(
+		[...moves.flatMap((m) => (m.object === "TABLE" ? [m.name] : [])), ...retriggered].map(
+			(t) => [nameKey(t), t] as const
+		)
+	)
+	const tables = [...named.values()].toSorted((a, b) => compareStrings(nameKey(a), nameKey(b)))
 	return isNonEmpty(tables)
 		? [{ kind: "lockTable", tables, mode: "ACCESS EXCLUSIVE", wait: "nowait" }]
 		: []
