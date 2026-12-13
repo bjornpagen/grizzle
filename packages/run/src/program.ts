@@ -28,8 +28,7 @@ export interface Column {
  * A named prepared statement, sent by the extended protocol under its name (never SQL `PREPARE`). `name` is its
  * content address (`s_` and 52 base32 characters of the SHA-256 of its canonical text, its parameter and column wire
  * types and its advice), so one name never denotes two statements. `params` lists every `$n` in order: `$1` is always
- * the binding's contract id (`text`) and `$2` the detected plan-advice mode (`text`, `Off` or `On`), which the
- * statement's fence reads; the step's encoder produces `$3` on. `advice` is the statement's whole `pg_plan_advice` text
+ * the binding's contract id (`text`), which the statement's fence reads; the step's encoder produces `$2` on. `advice` is the statement's whole `pg_plan_advice` text
  * (the empty text when it plans no choice); it is sent only under mode `On`, and only for reads.
  */
 export interface Statement {
@@ -47,7 +46,7 @@ export type NonEmpty<A> = readonly [A, ...ReadonlyArray<A>]
 export type Cardinality = "One" | "Many"
 
 /** Why the installation does not serve this binding, as the fence's diagnosis reports it. */
-export type StaleReason = "Behind" | "Migrating" | "Migrated" | "Incompatible" | "AdviceModeDrift"
+export type StaleReason = "Behind" | "Migrating" | "Migrated" | "Incompatible"
 
 /** The plan-advice mode: a fact read from the server at the handshake, never configured. */
 export type PlanAdviceMode = "Off" | "On"
@@ -83,7 +82,7 @@ export type Encoded<A> =
 	| { readonly tag: "Encoded"; readonly value: A }
 	| { readonly tag: "InputRefused"; readonly fault: InputFault }
 
-/** A statement bound by a call: its parameters from `$3` on come from the call's input and the caller's claims. */
+/** A statement bound by a call: its parameters from `$2` on come from the call's input and the caller's claims. */
 export interface Step<I, C> {
 	readonly statement: Statement
 	readonly encode: (input: I, claims: C) => Encoded<ReadonlyArray<Param>>
@@ -233,7 +232,7 @@ export interface Watch<I, C, Row> {
 
 /**
  * The fence. Every statement a program sends checks it in the database: a write or apply function first thing, a read
- * by its `assert_fence($1, $2)` one-time filter. A mismatch raises `sqlstate` (GZ001, constraint `grizzle_fence`);
+ * by its `assert_fence($1)` one-time filter. A mismatch raises `sqlstate` (GZ001, constraint `grizzle_fence`);
  * then, and on a catalog-drift SQLSTATE, the runtime discards the client and runs `diagnose` once on a fresh one,
  * whose one `text` column names the StaleReason.
  */

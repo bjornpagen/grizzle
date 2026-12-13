@@ -54,7 +54,7 @@ interface Statement {
   name: string                    // "s_" + 52 base32 chars of SHA-256(canonical text, param and column types, advice)
   text: string                    // $1..$n; fully schema-qualified; no literal values
   advice: string                  // the whole pg_plan_advice text; "" when the statement plans no choice
-  params: WireType[]              // every $n in order; a program statement's $1, $2 are "text", "text" (below)
+  params: WireType[]              // every $n in order; a program statement's $1 is "text" (below)
   columns: Column[]               // result columns, in order
 }
 type Cap = "QueryCap" | "CopyCap" | "ReplicateCap"
@@ -63,10 +63,11 @@ type NonEmpty<A> = [A, ...A[]]
 
 - A statement is sent by the extended protocol under its `name`, never SQL `PREPARE`; the name is its content
   address, so one name never denotes two statements and pg parses it once per connection.
-- **Fence parameters.** Every statement of a program takes `$1` = the binding's `contractId` and `$2` = the detected
-  plan-advice mode (`'Off'` or `'On'`); its encoder produces `$3` on. A write or apply function checks them first; a
-  read carries `WHERE "__grizzle_<root>".assert_fence($1, $2)`, a STABLE function of parameters only, which
-  PostgreSQL runs once as a one-time filter before any scan, in the statement's own snapshot.
+- **Fence parameter.** Every statement of a program takes `$1` = the binding's `contractId`; its encoder produces `$2`
+  on. A write or apply function checks it first; a read carries `WHERE "__grizzle_<root>".assert_fence($1)`, a STABLE
+  function of parameters only, which PostgreSQL runs once as a one-time filter before any scan, in the statement's own
+  snapshot. The fence checks the contract only, never the plan-advice mode: no call is ever refused for the mode, and
+  the same statements run correctly in both (advice is inert under `Off`).
 - A relation input is one parameter in PostgreSQL's composite-array text form (`{"(f1,f2)",...}`, every field
   quoted); the server resolves its types from the function's signature, so no Describe round trip is needed. A scalar
   `bytea` or digest is sent as bytes (binary); every other parameter as text.
@@ -84,7 +85,7 @@ type NonEmpty<A> = [A, ...A[]]
 | `Watch` | `tag: "Watch"`, `name`, `snapshot.statement`, `live` | `snapshot.encode`, `decode`, `keyOf` |
 
 - **Write.** One statement, the call of the write's installed `SECURITY DEFINER` PL/pgSQL function:
-  `SELECT * FROM "__grizzle_<root>".w_<52 base32>($1, $2, …)`. Its locks, strata, maintenance of stored derived
+  `SELECT * FROM "__grizzle_<root>".w_<52 base32>($1, …)`. Its locks, strata, maintenance of stored derived
   relations, set-wise constraint checks, `SET LOCAL pg_plan_advice.advice` per body statement and
   `SET CONSTRAINTS ALL IMMEDIATE` are inside it; its one row is the read-back, a content-addressed composite holding
   the outcome and the commit mark (`pg_current_xact_id()`). There is no other write form.
@@ -120,8 +121,7 @@ interface Login {
 }
 ```
 
-- `fence.diagnose($1 contract, $2 mode)` answers one `text` column: `Behind`, `Migrating`, `Migrated`,
-  `Incompatible` or `AdviceModeDrift`.
+- `fence.diagnose($1 contract)` answers one `text` column: `Behind`, `Migrating`, `Migrated` or `Incompatible`.
 - `lease.statement` is `lease_binding($1 deployment id, $2 fingerprint)`; `ttlMillis` the lease's lifetime.
 - `verifier.lockKey` is a decimal `int8` text (the installation's verifier lock key, in its lock namespace).
 
@@ -132,7 +132,7 @@ type Param = Uint8Array | string            // bytes: binary format; string: tex
 type Cells = ReadonlyArray<Uint8Array>      // one row, binary cells in column order
 type Encoded<A> = { tag: "Encoded"; value: A } | { tag: "InputRefused"; fault: { path: string[]; fault: string } }
 
-step.encode(input: I, claims: C): Encoded<Param[]>          // $3 on
+step.encode(input: I, claims: C): Encoded<Param[]>          // $2 on
 decode(cells: Cells): Row                                   // one row
 outcome(rows: Cells[]): O                                   // a write's or load's rows
 cursorOf(row: Row): string                                  // a page's cursor at this row (opaque, URL-safe)
@@ -215,7 +215,8 @@ snapshot already shows, and streams `reset | upsert | remove | ready` keyed by `
   | `stash` | `text` | `pg_stash_advice.stash_name`, must be empty (`''` when absent) |
 
   A server breaking a "must" is refused (`Unavailable`, stage `handshake`, naming the setting). `mode` differing from
-  `recorded` is logged as the warning `PlanAdviceModeChanged { recorded, server }` and starts the verifier.
+  `recorded` is logged as the typed warning `PlanAdviceModeChanged { recorded, server }` and starts the verifier; it
+  never refuses a call. The runtime serves in the server's mode from then on (section 5.1).
 - **Verifier.** One instance per installation, elected by `pg_try_advisory_xact_lock(lockKey)` in its own
   transaction, runs each case (`PREPARE`, then `EXPLAIN (COSTS OFF, FORMAT JSON[, PLAN_ADVICE])` of `EXECUTE` with
   typed dummy arguments), judges each plan with the case's `judge`, and calls `record($1 mode, $2 verdicts)` (the only
@@ -226,7 +227,7 @@ snapshot already shows, and streams `reset | upsert | remove | ready` keyed by `
   renewal never gates a call.
 - **Fence.** In the database (section 3.1). On GZ001 / `grizzle_fence`, or a catalog-drift SQLSTATE (0A000, 26000,
   42P05, 42883, 42P01, 42703, XX000, an unmapped 23xxx), the runtime discards the client and runs `fence.diagnose`
-  once on a fresh one: `Stale { reason }`; `AdviceModeDrift` also re-runs the handshake.
+  once on a fresh one: `Stale { reason }`.
 
 ### 5.6 Errors
 
