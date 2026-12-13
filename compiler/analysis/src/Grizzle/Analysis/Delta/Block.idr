@@ -33,34 +33,44 @@ posCols (PLeaf _ _ reads) = reads
 posCols (PInner _ cols _) = map fst cols
 posCols (PUse _ _ cols) = cols
 
-||| A block's positions and equalities as one term reads it, every union it spans reduced to one arm. An antijoin's
-||| equalities hold only between a left row and the right rows it is tested against, never on the rows it keeps: they
-||| are `probes`, binding only the positions of its right side (`probeTargets`).
+||| One antijoin's test: its equalities, which hold only between a left row and the right rows it is tested against
+||| (never on the rows it keeps), and the positions of its right side, the only ones they bind.
+public export
+record AntijoinTest where
+  constructor MkAntijoinTest
+  equalities : List (List ColRef)
+  targets : List NodeId
+
+||| A block's positions and equalities as one term reads it, every union it spans reduced to one arm: the equalities
+||| that hold on its rows, each antijoin's own probe test, the columns fixed by selections, and the inlined
+||| definitions it spans.
 public export
 record Block where
   constructor MkBlock
   positions : List Pos
   classes : List (List ColRef)
-  probes : List (List ColRef)
-  probeTargets : List NodeId
+  tests : List AntijoinTest
   fixed : List ColRef
+  inlines : List NodeId
 
 emptyBlock : Block
 emptyBlock = MkBlock [] [] [] [] []
 
 plusBlock : Block -> Block -> Block
 plusBlock a b =
-  MkBlock (a.positions ++ b.positions) (a.classes ++ b.classes) (a.probes ++ b.probes)
-          (a.probeTargets ++ b.probeTargets) (a.fixed ++ b.fixed)
+  MkBlock (a.positions ++ b.positions) (a.classes ++ b.classes) (a.tests ++ b.tests) (a.fixed ++ b.fixed)
+          (a.inlines ++ b.inlines)
 
 withClasses : List (List ColRef) -> Block -> Block
 withClasses cls b = { classes $= (cls ++) } b
 
-||| An antijoin tested against its right side: its equalities bind only the right side's positions.
+positionsOnly : List Pos -> Block
+positionsOnly ps = MkBlock ps [] [] [] []
+
+||| An antijoin tested against its right side: its equalities bind only that side's positions.
 probing : List (List ColRef) -> Block -> Block -> Block
 probing cls left right =
-  let r = { probeTargets $= (map posId right.positions ++) } right in
-  { probes $= (cls ++) } (plusBlock left r)
+  { tests $= (MkAntijoinTest cls (map posId right.positions) ::) } (plusBlock left right)
 
 asSemiIn : List Edit -> NodeId -> Bool
 asSemiIn [] _ = False
@@ -110,7 +120,7 @@ mutual
 mutual
   export
   blockOf : List Edit -> OpShape -> Block
-  blockOf _ (Leaf n src reads fixed) = MkBlock [PLeaf n src reads] [] [] [] (map (MkColRef n) fixed)
+  blockOf _ (Leaf n src reads fixed) = MkBlock [PLeaf n src reads] [] [] (map (MkColRef n) fixed) []
   blockOf edits (Join _ cls inputs) = withClasses cls (blockOfList edits inputs)
   blockOf edits (Union n arms) = blockOfArms edits n 0 arms
   blockOf edits (Semi _ cls l r) = withClasses cls (plusBlock (blockOf edits l) (blockOf edits r))
@@ -118,16 +128,19 @@ mutual
     -- Read as a semijoin (its right side changed) its equalities hold on its rows; otherwise they only probe.
     if asSemiIn edits n then withClasses cls (plusBlock (blockOf edits l) (blockOf edits r))
     else probing cls (blockOf edits l) (blockOf edits r)
-  blockOf _ (Distinct n cols input) = MkBlock [PInner n cols input] [] [] [] []
-  blockOf _ (Aggregate n group _ input) = MkBlock [PInner n group input] [] [] [] []
-  blockOf _ (TopK n group _ input) = MkBlock [PInner n group input] [] [] [] []
-  blockOf _ (Recursive n cols body) = MkBlock [PInner n cols body] [] [] [] []
+  blockOf _ (Distinct n cols input) = positionsOnly [PInner n cols input]
+  blockOf _ (Aggregate n group _ input) = positionsOnly [PInner n group input]
+  blockOf _ (TopK n group _ input) = positionsOnly [PInner n group input]
+  blockOf _ (Recursive n cols body) = positionsOnly [PInner n cols body]
   blockOf edits (Bind _ _ body) = blockOf edits body
-  blockOf _ (Use n binding cols) = MkBlock [PUse n binding cols] [] [] [] []
+  blockOf _ (Use n binding cols) = positionsOnly [PUse n binding cols]
   blockOf edits (Inline n outputs fixed definition) =
-    let b = blockOf edits definition in
-    { classes $= (map (\o => MkColRef n (fst o) :: snd o) outputs ++)
-    , fixed $= (map (MkColRef n) fixed ++) } b
+    -- Its lineage ties each output column to the columns of the arms this block reads only: a dropped arm's columns
+    -- name nothing here, and kept they would equate columns of the arm read.
+    let b = blockOf edits definition
+        active = map posId b.positions ++ b.inlines
+        lineage = map (\o => MkColRef n (fst o) :: filter (\r => elem r.node active) (snd o)) outputs
+    in { classes $= (lineage ++), fixed $= (map (MkColRef n) fixed ++), inlines $= (n ::) } b
 
   blockOfList : List Edit -> List OpShape -> Block
   blockOfList _ [] = emptyBlock
@@ -142,12 +155,7 @@ mutual
 ||| The blocks of a shape under some edits, one per choice of the arms they leave open.
 export
 blocksUnder : List Edit -> OpShape -> List Block
-blocksUnder edits shape = map (\c => blockOf (edits ++ c) shape) (orOne (armChoices edits shape))
-  where
-    -- An empty union (or arms the edits rule out) still reads as one block: never as no block, which would be no read.
-    orOne : List (List Edit) -> List (List Edit)
-    orOne [] = [[]]
-    orOne cs = cs
+blocksUnder edits shape = map (\c => blockOf (edits ++ c) shape) (armChoices edits shape)
 
 ||| Whether two column lists meet.
 export
@@ -188,20 +196,22 @@ boundCols cls bound n (c :: cs) =
   if anyIn (classHolding cls (MkColRef n c)) bound then c :: rest else rest
 
 
-||| A block's equalities, closed: those that hold on its rows, and those plus the antijoin probes, for the probes'
-||| targets.
+||| A block's equalities, closed: those that hold on its rows, and, for a position on an antijoin's right side, those
+||| plus that antijoin's own probe equalities (and any enclosing antijoin's whose right side it is also on).
 public export
 record Classes where
   constructor MkClasses
+  raw : List (List ColRef)
   general : List (List ColRef)
-  probing : List (List ColRef)
-  targets : List NodeId
+  tests : List AntijoinTest
 
 export
 classesOf : Block -> Classes
-classesOf b = MkClasses (mergeClasses b.classes) (mergeClasses (b.probes ++ b.classes)) b.probeTargets
+classesOf b = MkClasses b.classes (mergeClasses b.classes) b.tests
 
 ||| The equalities that may bind a position's columns.
 export
 classesAt : Classes -> NodeId -> List (List ColRef)
-classesAt c n = if elem n c.targets then c.probing else c.general
+classesAt c n = case concatMap (.equalities) (filter (\t => elem n t.targets) c.tests) of
+  [] => c.general
+  probes => mergeClasses (probes ++ c.raw)

@@ -121,6 +121,9 @@ groupsMayVanish n shape (p :: ps) =
 repOf : OpShape -> List ProgramInput -> MultiplicityRep
 repOf shape programs = case outputNode shape of
   Distinct _ _ _ => Multiplicity
+  -- An aggregate over no group is one row in every state, its count 0 on no input: it never leaves.
+  Aggregate _ [] _ _ => Keyed
+  -- A grouped one keeps each group's row count wherever some program may empty a group.
   Aggregate n _ _ _ => if groupsMayVanish n shape programs then GroupCount else Keyed
   _ => Keyed
 
@@ -139,10 +142,6 @@ data ReadAs : Type where
 Resolved : Type
 Resolved = TotalMap QualName ReadAs
 
-||| A leaf read as another table: the table read inline, each column its own.
-asTableLeaf : TableLeaf -> QualName -> NonEmpty (NonEmpty Col) -> (Lineage, OpShape)
-asTableLeaf l other keys = (map (\c => (c, [MkColRef 0 c])) l.reads, Leaf 0 (Table other keys) l.reads [])
-
 ||| A definition with every derived relation it reads resolved: stored ones as tables, computed ones inlined, elided
 ||| equal ones as the relation they equal; a base relation stays a table. Every resolved definition is itself
 ||| resolved, and inlining moves only the inlined ids, so one pass over the definition's own leaves resolves it. A
@@ -155,8 +154,7 @@ resolve derived done shape = resolveLeaves (tableLeaves shape) shape
     resolveLeaves (l :: ls) s = case lookupMap l.rel done of
       Found (AsDefinition outs definition) => resolveLeaves ls (inlineAt s l.nid outs definition)
       Found (AsTable other keys) =>
-        if other == l.rel then resolveLeaves ls s
-        else let (outs, leaf) = asTableLeaf l other keys in resolveLeaves ls (inlineAt s l.nid outs leaf)
+        if other == l.rel then resolveLeaves ls s else resolveLeaves ls (retarget l.nid (Table other keys) s)
       Missing =>
         if elem l.rel derived
           then Left (MkIce ("derived relation " ++ l.rel.name ++ " read before its storage was decided"))
@@ -187,6 +185,7 @@ maintainable rep shape (p :: ps) =
 ||| columns (its key); a top-k's affected group's rows, by its group columns, to delete before the recompute.
 ownSeeks : DerivedInput -> OpShape -> List SeekNeed
 ownSeeks d shape = case outputNode shape of
+  -- (An aggregate over no group reads its one row: the table holds no other.)
   Aggregate _ group _ _ => [MkSeekNeed d.name (map fst group) [] (map fst d.outputs) AtMostOne]
   TopK _ group _ _ => [MkSeekNeed d.name (map fst group) [] (map fst d.outputs) ByDegree]
   _ => []

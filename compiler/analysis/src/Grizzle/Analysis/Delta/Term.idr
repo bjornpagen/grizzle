@@ -19,7 +19,8 @@ public export
 data WriteEffect : Type where
   Inserts : WriteEffect
   Deletes : WriteEffect
-  ||| An update setting these columns (captured by `RETURNING OLD, NEW`).
+  ||| An update setting these columns (captured by `RETURNING OLD, NEW`), and every computed attribute the database
+  ||| recomputes from them: a reader of a computed attribute changes with the columns it is computed from.
   Updates : (cols : NonEmpty Col) -> WriteEffect
 
 ||| A program's effects, by relation; a relation the map does not hold is unchanged. Stored derived relations
@@ -156,8 +157,11 @@ data DistinctRule : Type where
 ||| How an aggregate's value follows its input's delta.
 public export
 data CarrierRule : Type where
-  ||| A group (count, sum, mean as sum and count): add the delta's weights.
+  ||| A group (count, an exact sum, a mean of exact values as sum and count): add the delta's weights.
   GroupLinear : CarrierRule
+  ||| An inexact sum or mean (float, unrefined numeric) on input that may lose rows: subtraction does not undo an
+  ||| addition, so the affected group's value is computed again from its input, sought by the group.
+  RecomputeGroupValue : CarrierRule
   ||| Least or greatest on inserted-only input, a monoid: combine forward.
   MonoidForward : CarrierRule
   ||| Least or greatest with deletions: where the current extremum leaves, seek the group's next by an ordered index.
@@ -183,6 +187,8 @@ public export
 data Gap : Type where
   ||| A recursion whose input may lose rows.
   RecursionLosesRows : (node : NodeId) -> Gap
+  ||| A recursion whose body reads itself more than once: PostgreSQL's WITH RECURSIVE takes one recursive reference.
+  RecursionNotLinear : (node : NodeId) -> Gap
 
 ||| Whose block a list of terms is: the definition's root, or a non-linear position's input.
 public export

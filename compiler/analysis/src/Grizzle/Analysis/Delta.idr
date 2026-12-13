@@ -105,10 +105,16 @@ nonLinear : NodeId -> Polarity -> Walk -> List NodeRule -> List Gap -> Walk
 nonLinear n p input rule gaps =
   MkWalk [(n, p)] (position n p) (inputBlock n input) (input.rules ++ rule) (input.gaps ++ gaps)
 
+||| A sum's rule: adding is exact on inserted-only input whatever the type; with deletions only an exact sum subtracts.
+additive : Polarity -> Exactness -> CarrierRule
+additive _ Exact = GroupLinear
+additive Inserted Inexact = GroupLinear
+additive _ Inexact = RecomputeGroupValue
+
 carrierRule : Polarity -> Carrier -> CarrierRule
 carrierRule _ CountRows = GroupLinear
-carrierRule _ Sum = GroupLinear
-carrierRule _ Mean = GroupLinear
+carrierRule p (Sum e) = additive p e
+carrierRule p (Mean e) = additive p e
 carrierRule Inserted (Least _) = MonoidForward
 carrierRule _ (Least _) = ReseekExtremum
 carrierRule Inserted (Greatest _) = MonoidForward
@@ -126,6 +132,26 @@ sharesBinding _ _ = False
 distinctRule : RootForm -> DistinctRule
 distinctRule (StoredAs Multiplicity) = ByMultiplicity
 distinctRule _ = ByProbe
+
+mutual
+  ||| How many times a shape reads the binding or recursion `n`.
+  selfUses : NodeId -> OpShape -> Nat
+  selfUses n (Use _ b _) = if b == n then 1 else 0
+  selfUses _ (Leaf _ _ _ _) = 0
+  selfUses n (Join _ _ inputs) = selfUsesList n inputs
+  selfUses n (Union _ arms) = selfUsesList n arms
+  selfUses n (Semi _ _ l r) = selfUses n l + selfUses n r
+  selfUses n (Anti _ _ l r) = selfUses n l + selfUses n r
+  selfUses n (Distinct _ _ input) = selfUses n input
+  selfUses n (Aggregate _ _ _ input) = selfUses n input
+  selfUses n (TopK _ _ _ input) = selfUses n input
+  selfUses n (Recursive _ _ body) = selfUses n body
+  selfUses n (Bind _ bound body) = selfUses n bound + selfUses n body
+  selfUses n (Inline _ _ _ definition) = selfUses n definition
+
+  selfUsesList : NodeId -> List OpShape -> Nat
+  selfUsesList _ [] = 0
+  selfUsesList n (x :: xs) = selfUses n x + selfUsesList n xs
 
 mutual
   ||| Walk one block. `root` is how the node's output is held: the definition's own for the root and what a binding's
@@ -164,10 +190,13 @@ mutual
     -- First with the recursion unchanged: if its other inputs do not change it, it is unchanged. Otherwise the body
     -- is walked again reading the recursion as gaining rows: semi-naive evaluation holds only where the body then
     -- still only gains rows (an aggregate or an antijoin over the recursion, or a deletion below it, does not).
+    -- A changed recursion reading itself more than once has no WITH RECURSIVE form (one recursive reference).
     let seed = walk effects ((n, Unchanged) :: env) NotStored body
-    in case walkPolarity seed of
-         Unchanged => nonLinear n Unchanged seed [] []
-         Inserted =>
+        linear = selfUses n body <= 1
+    in case (walkPolarity seed, linear) of
+         (Unchanged, _) => nonLinear n Unchanged seed [] []
+         (_, False) => nonLinear n Both seed [] [RecursionNotLinear n]
+         (Inserted, True) =>
            let w = walk effects ((n, Inserted) :: env) NotStored body in
            case walkPolarity w of
              Inserted => nonLinear n Inserted w [SemiNaive n] []

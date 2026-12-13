@@ -114,9 +114,26 @@ mutual
 
   seekBlocks : Nat -> List ColRef -> List ColRef -> List Block -> Reach
   seekBlocks _ _ _ [] = noReach
-  seekBlocks fuel order bound (blk :: blks) =
-    plusReach (spread fuel order (classesOf blk) (bound ++ blk.fixed) blk.positions (length blk.positions))
-              (seekBlocks fuel order bound blks)
+  seekBlocks fuel order bound (blk :: blks) = plusReach (one blk) (seekBlocks fuel order bound blks)
+    where
+      -- An order is read from the first rows of one relation's index only: it starts from bound columns or reads a
+      -- block of that one relation alone, and an order no position holds is not met at all (a sort of the rows).
+      orderHeld : Bool
+      orderHeld = case order of
+        [] => True
+        _ => any (\p => not (isNil (orderAt order (posId p)))) blk.positions
+
+      orderOnly : Bool
+      orderOnly = case (bound ++ blk.fixed, blk.positions) of
+        ([], [_]) => False
+        ([], _ :: _ :: _) => not (isNil order)
+        _ => False
+
+      one : Block -> Reach
+      one b =
+        if andB orderHeld (not orderOnly)
+          then spread fuel order (classesOf b) (bound ++ b.fixed) b.positions (length b.positions)
+          else MkReach [] (map posId b.positions)
 
   ||| Reach every pending position from the bound columns, one at a time, each at most once.
   spread : Nat -> List ColRef -> Classes -> List ColRef -> List Pos -> Nat -> Reach

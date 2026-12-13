@@ -95,20 +95,24 @@ export
 canonicalIdentities : List DerivedInput -> List DerivedInput
 canonicalIdentities ds = map canonical ds
   where
-    identityOf : QualName -> List Identity
-    identityOf rel = map (.identity) (filter (\d => d.name == rel) ds)
+    identityOf : QualName -> Lookup Identity
+    identityOf rel = mapLookup (.identity) (findFirst (\d => d.name == rel) ds)
 
-    follow : Nat -> QualName -> QualName -> NonEmpty (NonEmpty Col) -> Identity
-    follow Z _ _ _ = ItsOwn
-    follow (S f) start rel keys =
+    -- Walk the chain from `start`, remembering every relation passed. It ends at a relation that is its own (or a
+    -- base relation); or it meets a relation it passed, a cycle: if the cycle holds `start`, `start` is its own,
+    -- otherwise `start` is a tail into the cycle and names the first member it met. The relations' count bounds it.
+    follow : Nat -> QualName -> List QualName -> QualName -> NonEmpty (NonEmpty Col) -> Identity
+    follow Z start _ _ _ = ItsOwn
+    follow (S f) start seen rel keys =
       if rel == start then ItsOwn
+      else if elem rel seen then SameAs rel keys
       else case identityOf rel of
-        [SameAs next nextKeys] => follow f start next nextKeys
+        Found (SameAs next nextKeys) => follow f start (rel :: seen) next nextKeys
         _ => SameAs rel keys
 
     canonical : DerivedInput -> DerivedInput
     canonical d = case d.identity of
-      SameAs rel keys => { identity := follow (length ds) d.name rel keys } d
+      SameAs rel keys => { identity := follow (S (length ds)) d.name [] rel keys } d
       ItsOwn => d
 
 readersJoin : Readers -> Readers -> Readers
@@ -133,5 +137,6 @@ withEqualReaders ds = map takeOver ds
     takeOver d =
       let equal = filter (equalTo d.name) ds in
       { readers := foldl (\r, e => readersJoin r e.readers) d.readers equal
-      , benefits := \shape => d.benefits shape ++ concatMap (\e => e.benefits shape) equal
+      -- An equal relation's benefits are read off its own definition, whose node ids its benefits name.
+      , benefits := \shape => d.benefits shape ++ concatMap (\e => e.benefits e.definition) equal
       } d

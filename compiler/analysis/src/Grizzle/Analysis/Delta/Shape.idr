@@ -48,13 +48,21 @@ data Source : Type where
   ||| A constant relation: ground facts, never written.
   Constant : Source
 
+||| Whether a sum's argument adds exactly, so subtracting a deleted row's value undoes adding it: an integer, or a
+||| numeric refined to finite values. A float (rounding, Infinity - Infinity = NaN) or an unrefined numeric (NaN,
+||| ±Infinity) does not.
+public export
+data Exactness : Type where
+  Exact : Exactness
+  Inexact : Exactness
+
 ||| An aggregate's carrier (F-IVM's payload): the algebra its delta lives in.
 public export
 data Carrier : Type where
   CountRows : Carrier
-  Sum : Carrier
+  Sum : Exactness -> Carrier
   ||| Stored as its (sum, count) pair; the mean is a projection of it.
-  Mean : Carrier
+  Mean : Exactness -> Carrier
   ||| min of an input column (its column in each arm, where the input is a union).
   Least : (arg : List ColRef) -> Carrier
   ||| max of an input column (its column in each arm, where the input is a union).
@@ -252,6 +260,28 @@ mutual
   shiftList : Nat -> List OpShape -> List OpShape
   shiftList _ [] = []
   shiftList k (s :: ss) = shiftShape k s :: shiftList k ss
+
+mutual
+  ||| A shape with the leaf `at` reading another table: the leaf keeps its id, its read and fixed columns and so every
+  ||| equality naming it (an elided relation read as the relation it equals).
+  export
+  retarget : NodeId -> Source -> OpShape -> OpShape
+  retarget at src s@(Leaf n _ reads fixed) = if n == at then Leaf n src reads fixed else s
+  retarget at src (Join n cls inputs) = Join n cls (retargetList at src inputs)
+  retarget at src (Union n arms) = Union n (retargetList at src arms)
+  retarget at src (Semi n cls l r) = Semi n cls (retarget at src l) (retarget at src r)
+  retarget at src (Anti n cls l r) = Anti n cls (retarget at src l) (retarget at src r)
+  retarget at src (Distinct n cols input) = Distinct n cols (retarget at src input)
+  retarget at src (Aggregate n group carriers input) = Aggregate n group carriers (retarget at src input)
+  retarget at src (TopK n group order input) = TopK n group order (retarget at src input)
+  retarget at src (Recursive n cols body) = Recursive n cols (retarget at src body)
+  retarget at src (Bind n bound body) = Bind n (retarget at src bound) (retarget at src body)
+  retarget _ _ s@(Use _ _ _) = s
+  retarget at src (Inline n outputs fixed definition) = Inline n outputs fixed (retarget at src definition)
+
+  retargetList : NodeId -> Source -> List OpShape -> List OpShape
+  retargetList _ _ [] = []
+  retargetList at src (x :: xs) = retarget at src x :: retargetList at src xs
 
 ||| Read a computed derived relation inline, for the leaf `at` of a shape: `inlineAt host at outputs definition`
 ||| replaces every leaf numbered `at` by the definition, its ids moved above the host's, its output columns mapped
