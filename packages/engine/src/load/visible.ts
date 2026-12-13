@@ -406,19 +406,19 @@ export interface Measured {
 }
 
 /**
- * The most bytes the changed row of `m` read under `alias` takes in any map of its side (`sideMap`), whatever key
+ * The most bytes the changed row of `m`, each column `c` read as `read(c)`, takes in any map of its side (`sideMap`), whatever key
  * columns the map is keyed by: its whole key's columns' jsonb text as each is (never shorter than its key text
  * `keyText` writes: a byte string's `"\\x…"` against its hex, every other carrier's alike), each column's name and its
  * value's text, and a fixed overhead an entry and each member pay (`entryOverheadBytes`, `memberOverheadBytes`), jsonb
  * storing a string's bytes as they are and a member's key and value by two 4-byte JEntries (src/include/utils/jsonb.h):
  *
- *   octet_length(jsonb_build_array(<alias>.<k>, …)::text) + Σ (8 + octet_length('<c>') + octet_length(<alias>.<c>::text)) + 64
+ *   octet_length(jsonb_build_array(<read k>, …)::text) + Σ (8 + octet_length('<c>') + octet_length(<read c>::text)) + 64
  *
  * It reads no carrier, so a served write's upkeep measures a stored relation of any key by it (physical/ddl/rules.ts),
  * and a load's apply its refill's delta (load/derive.ts): the one measure both paths decide by (core/wire.ts
  * derivedFit). Summed over a side's rows it bounds each map of that side.
  */
-export const entryBytes = (m: Measured, alias: string): Expr =>
+export const entryBytes = (m: Measured, read: (column: string) => Expr): Expr =>
 	m.heading.reduce<Expr>(
 		(sum, c) =>
 			binary(
@@ -427,7 +427,7 @@ export const entryBytes = (m: Measured, alias: string): Expr =>
 				binary(
 					"+",
 					lit.int(memberOverheadBytes + utf8Length(c.column), types.bigint),
-					cast(call("octet_length", [cast(col(alias, c.column), types.text)]), types.bigint)
+					cast(call("octet_length", [cast(read(c.column), types.text)]), types.bigint)
 				)
 			),
 		binary(
@@ -437,7 +437,7 @@ export const entryBytes = (m: Measured, alias: string): Expr =>
 					cast(
 						call(
 							"jsonb_build_array",
-							m.key.map((k) => col(alias, k.column))
+							m.key.map((k) => read(k.column))
 						),
 						types.text
 					)

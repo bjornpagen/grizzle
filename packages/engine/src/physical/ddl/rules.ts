@@ -138,7 +138,6 @@ import { noAdvice } from "#compiler/sql/advice.ts"
 import {
 	type CreateRowType,
 	type CreateTransitionTrigger,
-	type Delete,
 	type Expr,
 	type FromSource,
 	type Insert,
@@ -167,7 +166,8 @@ import {
 	secretColumn,
 	selectColumns,
 	transitionTables,
-	ctesOfWith
+	ctesOfWith,
+	insertName
 } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -855,7 +855,10 @@ const removing = (
 				statement: select(
 					provedCore(
 						"oneRow",
-						[targetAs(derivedSum(d, "__gone_row"), "c1")],
+						[targetAs(
+							derivedSum(d, (c) => col("__gone_row", c)),
+							"c1"
+						)],
 						[
 							{
 								kind: "function",
@@ -982,48 +985,68 @@ const derivedCounted = (
 }
 
 /**
- * The statement `dml`, a part's DELETE or INSERT of S's rows (no RETURNING of its own), run measuring its rows' bytes
- * into `__derived`, then counted to `side` (`derivedCounted`):
+ * The statement `dml`, a part's INSERT of S's rows (no RETURNING of its own), run measuring its rows' bytes into
+ * `__derived`, then counted to S's added side (`derivedCounted`). Its target is named `AS` its own name (sql/ast.ts insertName),
+ * which its RETURNING qualifies each of S's columns by, so no column it returns is unqualified (sql/scope.ts), each
+ * returned as a generated c<n> its measure reads (`derivedReturning`, `returnedColumn`):
  *
- *   WITH <cte> AS (<dml> RETURNING <S's columns>) SELECT coalesce(sum(<entry bytes of a>), 0)::int8 FROM <cte> AS a
- *     INTO __derived;
+ *   WITH <cte> AS (INSERT INTO <S> AS <name> … RETURNING <name>.<S's column> AS c<n>, …) SELECT coalesce(sum(<entry bytes of a>),
+ *     0)::int8 FROM <cte> AS a INTO __derived;
  */
 const measuredWrite = (
 	d: DerivedMeasure,
-	side: "added" | "removed",
-	dml: Delete | Insert,
+	dml: Insert,
 	cte: string,
 	alias: string
-): ReadonlyArray<PlStatement> => [
-	{
-		kind: "into",
-		statement: {
-			...select(
-				provedCore("oneRow", [targetAs(derivedSum(d, alias), "c1")], [cteRefAs(cte, alias)], [])
-			),
-			with: {
-				kind: "ctes",
-				recursive: false,
-				ctes: [
-					{ name: cte, materialized: "planner", query: { ...dml, returning: derivedReturning(d) } }
-				]
-			}
+): ReadonlyArray<PlStatement> => {
+	const name = insertName(dml)
+	return [
+		{
+			kind: "into",
+			statement: {
+				...select(
+					provedCore(
+						"oneRow",
+						[targetAs(derivedSum(d, returnedColumn(d, alias)), "c1")],
+						[cteRefAs(cte, alias)],
+						[]
+					)
+				),
+				with: {
+					kind: "ctes",
+					recursive: false,
+					ctes: [
+						{
+							name: cte,
+							materialized: "planner",
+							query: { ...dml, alias: { kind: "as", name }, returning: derivedReturning(d, name) }
+						}
+					]
+				}
+			},
+			into: [derivedVariables.bytes]
 		},
-		into: [derivedVariables.bytes]
-	},
-	...derivedCounted(d, side)
-]
+		...derivedCounted(d, "added")
+	]
+}
 
-/** Each of S's columns, bare, a measured statement's RETURNING (`measuredWrite`). */
-const derivedReturning = (d: DerivedMeasure): ReadonlyArray<Target> =>
-	d.measured.heading.map((c) =>
-		targetAs({ kind: "column", table: undefined, column: c.column }, c.column)
-	)
+/**
+ * Each of S's columns, read from its written row `written`, a measured statement's RETURNING (`measuredWrite`), the i-th
+ * of S's heading named c<i+1> (`returnedColumn`), as every nested output is.
+ */
+const derivedReturning = (d: DerivedMeasure, written: string): ReadonlyArray<Target> =>
+	d.measured.heading.map((c, i) => targetAs(col(written, c.column), `c${i + 1}`))
 
-/** The bytes of the rows `alias` reads, 0 where none: `coalesce(sum(<entry bytes>), 0)::int8`. */
-const derivedSum = (d: DerivedMeasure, alias: string): Expr =>
+/** The output of a measured statement's RETURNING (`derivedReturning`) that returns S's `column`, read under `alias`. */
+const returnedColumn = (d: DerivedMeasure, alias: string): ((column: string) => Expr) => {
+	const returned = new Map(d.measured.heading.map((c, i) => [c.column, `c${i + 1}`] as const))
+	return (column) => col(alias, defined(returned.get(column), `S's column ${column} in its heading`))
+}
+
+/** The bytes of the rows whose columns `read` reads, 0 where none: `coalesce(sum(<entry bytes>), 0)::int8`. */
+const derivedSum = (d: DerivedMeasure, read: (column: string) => Expr): Expr =>
 	cast(
-		firstNonNull([call("sum", [entryBytes(d.measured, alias)]), lit.int(0, types.bigint)]),
+		firstNonNull([call("sum", [entryBytes(d.measured, read)]), lit.int(0, types.bigint)]),
 		types.bigint
 	)
 
@@ -2282,7 +2305,7 @@ export const addRules = (
 			const body = [
 				...removed.flatMap((r) => r.statements),
 				...statements.additions.flatMap((statement) =>
-					measuredWrite(derivedMeasure, "added", statement, "__derived_rows", "__derived_row")
+					measuredWrite(derivedMeasure, statement, "__derived_rows", "__derived_row")
 				)
 			]
 			if (!isNonEmpty(body)) {
