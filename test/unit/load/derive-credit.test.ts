@@ -2,9 +2,11 @@
  * A load's refill credits a stored row to its unit's least document only where that is proved (load/derive.ts
  * creditedByUnit): every read of a relation under a sealed unit is positive and stands on an immediate containment from a
  * holder of the row's unit into that sealed unit, immediate or deferred (Shelf's Read). A read on the containment derives the refills; a negated read is an
- * internal compiler error naming the relation and the read; a read on no containment is no read by reference, so
- * storage inference keeps Lines live and a load derives no refill of it. Every other case claims Lines stored
- * (derive-credit.fixtures.ts refillsOver). Oracle: the specification.
+ * internal compiler error naming the relation and the read. A read on no containment never reaches the credit: storage
+ * inference stores no relation reading a sealed unit's relation by reference on no containment (analysis/derived/
+ * storage.ts, live, not unit-local, lacking the reference's containment), so Lines is live, whatever reads it, and a load
+ * derives no refill of it. Every other case claims Lines stored (derive-credit.fixtures.ts refillsOver). Oracle: the
+ * specification.
  * Features: each read.
  */
 
@@ -33,9 +35,21 @@ export const aLoadsRefillCreditsAStoredRowToItsUnitOnlyWhereEveryReferenceReadSt
 					return
 				}
 				if (read === "on no containment") {
-					assert.ok(
-						!compiled.value.linesStored,
-						"Lines reads TextLine by no reference: storage inference keeps it live"
+					assert.deepEqual(
+						compiled.value.lines,
+						{
+							kind: "live",
+							why: {
+								kind: "notUnitLocal",
+								lacks: {
+									condition: "reference",
+									relation: "TextLine",
+									unit: "Texts",
+									fields: ["text"]
+								}
+							}
+						},
+						"Lines reads TextLine under the sealed unit Texts on no containment: storage keeps it live, lacking the reference's containment"
 					)
 					assert.equal(
 						compiled.value.refills(),

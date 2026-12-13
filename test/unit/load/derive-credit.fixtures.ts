@@ -4,8 +4,10 @@
  * creditedByUnit), compiled, and its refills derived.
  */
 
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr } from "effect"
+import type { DerivedHolding } from "#compiler/analysis/derived/storage.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { deriveSourceOf, setRefills } from "#compiler/load/derive.ts"
 import type { Twin } from "#compiler/load/types.ts"
@@ -30,9 +32,9 @@ export type CreditRead =
 const Text = relation("Text", { text: int4 }, ["text"])
 const TextLine = relation("TextLine", { text: int4, line: int4 }, ["text", "line"])
 
-/** A case's installation: whether it stores Lines, and its refills, derived when called. */
+/** A case's installation: where it holds Lines (analysis/derived/storage.ts), and its refills, derived when called. */
 export interface Credited {
-	readonly linesStored: boolean
+	readonly lines: DerivedHolding
 	readonly refills: () => number
 }
 
@@ -47,7 +49,7 @@ const refillsOver = (
 ): Result.Result<Credited, CompileError> =>
 	Result.flatMap(ownedInput(top), (owned) =>
 		Result.map(fixtureInstallation(owned, installOptions(owned, "pinned")), (installation) => ({
-			linesStored: installation.checked.holding("Lines")?.kind === "stored",
+			lines: defined(installation.checked.holding("Lines"), "the installation's holding of Lines"),
 			refills: () => {
 				assertExercises(installation, { fixture: "derive-credit", stored })
 				const twin = (name: string): Twin => ({
