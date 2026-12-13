@@ -60,7 +60,7 @@ const itemsOf = (name: string) =>
 		name,
 		[...itemRelations],
 		[
-			unit("Item", { identifier: Ident }, "bulk"),
+			unit("Item", { identifier: Ident }),
 			mirrors(
 				on(
 					select(Change, (c) => Logic.and([c.hasMetadata, Logic.eq(c.metadataSeq, c.seq)])),

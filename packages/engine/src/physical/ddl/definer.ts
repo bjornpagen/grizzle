@@ -4,6 +4,7 @@
  * refusal such a trigger raises, and the transaction id a guard compares a stamp with.
  */
 import { appendNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { ownerApplySetting } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
@@ -16,7 +17,7 @@ import type {
 	Privilege,
 	Revoke
 } from "#compiler/sql/ast.ts"
-import { call, lit, types } from "#compiler/sql/build.ts"
+import { and, call, eq, lit, types } from "#compiler/sql/build.ts"
 
 /**
  * REVOKE <privileges> ON <on> FROM PUBLIC: PUBLIC holds EXECUTE on every new function and USAGE on every new type, so
@@ -32,13 +33,64 @@ export const revokeExecute = (fn: ObjectName, args: ReadonlyArray<TypeRef>): Rev
 	revokedFromPublic(["EXECUTE"], { kind: "FUNCTION", names: [{ ...fn, args }] })
 
 /**
+ * Whether a trigger acts under an owner's apply (`ownerApplies`): `yields`, a capture, a guard of a closed relation, a
+ * row probe or the judge, whose work a load's apply does itself (its refills, its checks); `acts`, a trigger whose work
+ * no apply does instead, a clock's stamp or a sealed unit's founding, which acts under every write.
+ */
+export type OwnerApply = "yields" | "acts"
+
+/**
+ * Whether the session is an owner's apply: its session user the installation's owner, the role every function of the
+ * installation is defined by, so inside a SECURITY DEFINER function SESSION_USER = CURRENT_USER, and the transaction's
+ * ownerApplySetting stated (core/identity.ts). One comparison of two names and one read of a setting, no catalog read,
+ * on every trigger's path. A served login is never the owner, so no setting it states makes this hold.
+ */
+const ownerApplies: Expr = and([
+	eq({ kind: "user", name: "SESSION_USER" }, { kind: "user", name: "CURRENT_USER" }),
+	eq(
+		call("current_setting", [lit.text(ownerApplySetting.name, types.text), lit.bool(true)]),
+		lit.text(ownerApplySetting.value, types.text)
+	)
+])
+
+/**
+ * The prologue of a trigger that yields to an owner's apply (OwnerApply `yields`): where `ownerApplies` holds, it lets
+ * the row through untouched, OLD for a DELETE, NEW otherwise (each NULL for a statement's trigger, whose return
+ * PostgreSQL ignores), and does nothing else.
+ */
+const yieldToOwnerApply: PlStatement = {
+	kind: "if",
+	branches: [
+		{
+			condition: ownerApplies,
+			body: [
+				{
+					kind: "if",
+					branches: [
+						{
+							condition: eq({ kind: "plSpecial", name: "TG_OP" }, lit.text("DELETE", types.text)),
+							body: [{ kind: "return", value: { kind: "plSpecial", name: "OLD" } }]
+						}
+					],
+					else: []
+				},
+				{ kind: "return", value: { kind: "plSpecial", name: "NEW" } }
+			]
+		}
+	],
+	else: []
+}
+
+/**
  * A trigger function of `body`, then RETURN NEW, SECURITY DEFINER, so its caller holds no privilege on what it reads,
- * its variables `declare`; and the REVOKE EXECUTE that follows it at once.
+ * its variables `declare`, led by `yieldToOwnerApply` where it yields to an owner's apply (OwnerApply); and the REVOKE
+ * EXECUTE that follows it at once.
  */
 export const definerTrigger = (
 	name: ObjectName,
 	declare: ReadonlyArray<PlDeclaration>,
-	body: ReadonlyArray<PlStatement>
+	body: ReadonlyArray<PlStatement>,
+	apply: OwnerApply
 ): readonly [PlFunction, Revoke] => [
 	{
 		kind: "createFunction",
@@ -53,7 +105,10 @@ export const definerTrigger = (
 		security: "DEFINER",
 		body: {
 			declare,
-			body: appendNonEmpty(body, { kind: "return", value: { kind: "plSpecial", name: "NEW" } })
+			body: appendNonEmpty([...(apply === "yields" ? [yieldToOwnerApply] : []), ...body], {
+				kind: "return",
+				value: { kind: "plSpecial", name: "NEW" }
+			})
 		}
 	},
 	revokeExecute(name, [])

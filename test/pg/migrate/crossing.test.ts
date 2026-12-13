@@ -53,6 +53,8 @@ import {
 	itemsOf,
 	plConstantNames,
 	recordedConstantForms,
+	borrowsPin,
+	borrowsPinText,
 	rowFunctionPin,
 	rowFunctionPinText
 } from "#test/pg/migrate/crossing.fixtures.ts"
@@ -123,11 +125,12 @@ const rowFunctionPinMembers: ReadonlyArray<string> = [
 	"\t}),"
 ]
 
-/** The cutovers a case installs at: 95f9bdfb, the roster's first, and b929db05, whose row functions stand under this
- * grizzle's names, each with its configuration's members and its spelling of the schema. */
+/** The cutovers a case installs at: 95f9bdfb, the roster's first; b929db05, whose row functions stand under this
+ * grizzle's names; and afa4dc6a, whose units state their borrows (crossing.fixtures.ts borrowsPin), each with its configuration's members and its spelling of the schema. */
 const cutovers = [
 	{ pin: cutover, members: cutoverMembers, text: cutoverText },
-	{ pin: rowFunctionPin, members: rowFunctionPinMembers, text: rowFunctionPinText }
+	{ pin: rowFunctionPin, members: rowFunctionPinMembers, text: rowFunctionPinText },
+	{ pin: borrowsPin, members: rowFunctionPinMembers, text: borrowsPinText }
 ] as const
 
 /** An installation drafted at the cutover holding data is carried by generate and migrate to a fresh installation's
@@ -142,7 +145,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 		{
 			needs: { caseSubstrate: Substrate.fresh(baseSubstrate), checkout: Checkout.dir },
 			situations: [...crossingCases, ...crossingPaths, ...constantForms],
-			box: "an installation at 95f9bdfb or at b929db05 holding no item, and one holding items of both kinds of its roster, crossed or installed fresh through the crossing",
+			box: "an installation at 95f9bdfb, b929db05 or afa4dc6a holding no item, and one holding items of both kinds of its roster, crossed or installed fresh through the crossing",
 			check:
 				({ caseSubstrate }, c: Case<CrossingFeature>) =>
 				({
@@ -252,6 +255,9 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							for (const form of recordedConstantForms(cutoverManifest, cutoverSetup)) {
 								c.note(form)
 							}
+							if (at.pin === borrowsPin) {
+								c.note("an installation at afa4dc6a, its unit bulk")
+							}
 							const crossedPlan = yield* planOf(crossed)
 							if (path === "an installation at the cutover crossed") {
 								yield* writeAtCutover(crossedPlan)
@@ -345,6 +351,19 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 						"\t\t\t? first !== undefined && createsTable(first.folder.files, plan.schema, ledgerTableName)\n",
 					replacement: "\t\t\t? false\n",
 					why: "A fresh installation records every folder in the internals schema: the cutover's folder creates its ledger in the root schema, so its first file's rows find no ledger (42P01) and migrate refuses at stage record."
+				},
+				{
+					file: "packages/engine/src/core/crossing.ts",
+					original: "\t\tstep: unchanged\n\t}\n]\n",
+					replacement: "\t\tstep: (record) => unchanged({ ...record, snapshot: {} })\n\t}\n]\n",
+					why: "The crossing from SCHEMA-195's format loses its record on the way: an installation at afa4dc6a holding data is not carried, its generate refusing what the crossing leaves."
+				},
+				{
+					file: "packages/engine/src/core/crossing.ts",
+					original: '\tnode["kind"] !== "recordedConstant" || Object.hasOwn(node, "source")\n',
+					replacement:
+						'\tnode["kind"] !== "recordedConstant" || Object.hasOwn(node, "source") || JSON.stringify(node["header"]).includes(\'"plpgsql"\')\n',
+					why: "A PL/pgSQL constant of an older record is left uncrossed, a recorded constant of no source, so the draft holds it to the target's whole record and refuses b929db05's Heavy row function, which stands under this grizzle's name, as a constant whose name does not digest what it installs."
 				},
 				{
 					file: "packages/engine/src/deploy/snapshot/read.ts",

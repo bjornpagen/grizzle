@@ -132,8 +132,8 @@ export const whatGenerateKeepsOfALoginsServedCompileHoldsItsTextsAloneNoPartOfIt
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/served/compile.ts",
-				original: "\treturn { login: compiled.login.name, text, openapi, mcp }",
-				replacement: "\treturn { login: compiled.login.name, file, text, openapi, mcp }",
+				original: "\treturn { login: compiled.login.name, text, openapi, mcp, loads }",
+				replacement: "\treturn { login: compiled.login.name, file, text, openapi, mcp, loads }",
 				why: "The entry keeps the served file's value beside its texts, as it did, so every login's value lives until the last login's file is written."
 			}
 		]

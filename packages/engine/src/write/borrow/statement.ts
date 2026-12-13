@@ -13,9 +13,8 @@
  *   GROUP BY "r1"."c4"
  *
  * each arm one borrow's ids, `SELECT <lockId> AS c1, <exclusive> AS c2, <rank> AS c3 FROM <its keys' source> [WHERE
- * …]`, a series' of no source. The function it calls is fixed where it is compiled (BorrowCall): the plain one,
- * `__borrow`, where the call borrows no unit declared "bulk", so its text names no other and its first run plans no
- * other's body; else `__borrow_escalating` (write/borrow/function.ts), handed the call's reserve. A kind's class field
+ * …]`, a series' of no source. It calls the installation's one borrow function, `__borrow` (write/borrow/function.ts),
+ * handed the call's reserve (BorrowCall), which takes each kind's own lock before its keys. A kind's class field
  * and rank are a write's placeholders in flight, so no write's text holds either, and literals at the judge. The locks are one group, by a carried constant, so a statement whose arms
  * find no key returns no row and calls the function not at all, never with the NULL arrays an ungrouped aggregate gives
  * over no input. array_agg's ORDER BY fixes each array's order (PostgreSQL 19 documentation, "Aggregate Expressions"),
@@ -68,11 +67,7 @@
  * ids' equality. Its one row carries nothing to decode.
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import {
-	isNonEmpty,
-	mapNonEmpty,
-	type NonEmptyReadonlyArray
-} from "@bjornpagen/grizzle-text/base/nonempty"
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { BorrowLock, LockFact } from "#compiler/core/certificate.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { always } from "#compiler/ir/needs.ts"
@@ -87,7 +82,6 @@ import type {
 	SetOperand
 } from "#compiler/sql/ast.ts"
 import {
-	arrayInside,
 	arrayOf,
 	arrays,
 	asc,
@@ -98,7 +92,6 @@ import {
 	cte,
 	cteRef,
 	derived,
-	distinctCore,
 	groupArray,
 	grouped,
 	lit,
@@ -110,19 +103,14 @@ import {
 	type RowsOrder,
 	select,
 	setOp,
-	setOperation,
 	simpleSelect,
 	target,
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
 import { internal, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
-import { writtenSublink } from "#compiler/sql/written.ts"
-import {
-	borrowFunctionName,
-	escalatingBorrowFunctionName
-} from "#compiler/write/borrow/function.ts"
-import { kindOfId, type LockKey, lockId } from "#compiler/write/borrow/lock.ts"
+import { borrowFunctionName } from "#compiler/write/borrow/function.ts"
+import { type LockKey, lockId } from "#compiler/write/borrow/lock.ts"
 import {
 	type BorrowResult,
 	buildStatement,
@@ -308,48 +296,22 @@ const calledOver = (schema: string, name: string, args: ReadonlyArray<Expr>): Ex
 	cast(qualifiedCall({ kind: "qualified", schema, name, volatility: "VOLATILE" }, args), types.text)
 
 /**
- * Which borrow function a borrow statement calls, fixed where it is compiled: `plain`, `__borrow`, where none of its
- * locks is a unit declared "bulk" (ir/desc.ts UnitBorrows), every id's lock in its mode; else `escalating`,
- * `__borrow_escalating`, which takes a bulk unit's own lock in place of its keys past the call's budget, sized by
- * `reserve`, the entries of the lock table its transaction holds beside its borrows, and `bulk`, the int8 array of its
- * bulk units' own locks, each its class field (`bulkLocks`, write/borrow/function.ts).
+ * How a borrow statement calls the borrow function: `reserve`, the entries of the lock table its transaction holds
+ * beside its borrows, which the function sizes the call's budget by (write/borrow/function.ts): a served write's
+ * placeholder of it, the judge's the server's own locks of a transaction.
  */
-export type BorrowCall =
-	| { readonly kind: "plain" }
-	| { readonly kind: "escalating"; readonly reserve: Expr; readonly bulk: Expr }
-
-/**
- * The int8 array of the own locks of the kinds of `prefixes`, each a bulk unit's key prefix (core/certificate.ts
- * keyPrefix), its class field alone (write/borrow/lock.ts kindOfId), as one query's rows: ARRAY(SELECT p1 UNION SELECT p2 …), whose order the escalating function never reads.
- */
-export const bulkLocks = (prefixes: NonEmptyReadonlyArray<Expr>): Expr => {
-	const [first, second, ...rest] = mapNonEmpty(prefixes, (p) =>
-		distinctCore([target(kindOfId(p))], [], [])
-	)
-	return arrayInside(writtenSublink, () =>
-		select(second === undefined ? first : setOperation("UNION", [first, second, ...rest]))
-	)
+export interface BorrowCall {
+	readonly reserve: Expr
 }
 
-/** The call of the borrow function `borrowing` names, of `schema`, over the ids and modes it takes (BorrowCall). */
-const borrowCall = (schema: string, borrowing: BorrowCall, ids: Expr, exclusive: Expr): Expr => {
-	switch (borrowing.kind) {
-		case "plain":
-			return calledOver(schema, borrowFunctionName, [ids, exclusive])
-		case "escalating":
-			return calledOver(schema, escalatingBorrowFunctionName, [
-				ids,
-				exclusive,
-				borrowing.reserve,
-				borrowing.bulk
-			])
-	}
-}
+/** The call of the borrow function of `schema` over the ids and modes it takes (BorrowCall). */
+const borrowCall = (schema: string, borrowing: BorrowCall, ids: Expr, exclusive: Expr): Expr =>
+	calledOver(schema, borrowFunctionName, [ids, exclusive, borrowing.reserve])
 
 /**
  * The query that takes every lock of `arms` ordered by its kind's rank, then its id, each once at the strongest mode its
  * arms name, by the borrow function of `schema` (see the module's header), each lock kind's class field and rank as
- * `terms` gives them (LockTerms), by the borrow function `borrowing` names (BorrowCall).
+ * `terms` gives them (LockTerms), called as `borrowing` states (BorrowCall).
  */
 export const borrowQuery = (
 	schema: string,
@@ -421,26 +383,20 @@ const lockTermsOf =
 /**
  * A call's borrow statement over the arms `arms` gives (see the module's header), each lock kind's class field and rank
  * its placeholders (lockTermsOf): `arms` lowers them inside the statement, whose names and
- * placeholders they take. Where `recorded`, a guard follows it (`buildGuard`), and it records the locks it took for it. Where `bulk` holds a lock, a unit declared "bulk" some arm borrows, it calls the escalating borrow function with their class fields (BorrowCall).
+ * placeholders they take, its reserve its placeholder. Where `recorded`, a guard follows it (`buildGuard`), and it records
+ * the locks it took for it.
  */
 export const buildBorrow = (
 	w: StatementWriting<UnprintedSql>,
 	arms: () => NonEmptyReadonlyArray<BorrowArm>,
-	recorded: boolean,
-	bulk: ReadonlyArray<BorrowLock>
+	recorded: boolean
 ): WriteStatement<BorrowResult> =>
 	buildStatement(w, ownBuild, (params: WriteParams) => ({
 		ast: (recorded ? recordedBorrowQuery : borrowQuery)(
 			w.names.schema,
 			arms(),
 			lockTermsOf(params),
-			isNonEmpty(bulk)
-				? {
-						kind: "escalating",
-						reserve: params.reserve(),
-						bulk: bulkLocks(mapNonEmpty(bulk, (lock) => params.lock(lock, "prefix")))
-					}
-				: { kind: "plain" },
+			{ reserve: params.reserve() },
 			w.cx.supply
 		),
 		role: "call",

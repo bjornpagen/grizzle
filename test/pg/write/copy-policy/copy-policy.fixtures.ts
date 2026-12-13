@@ -36,7 +36,7 @@ export const showsAt = (name: string) => {
 		[
 			counted(on(Ticket, "id"), fin(Show, "tickets")),
 			contained(on(Ticket, "id", "showName"), on(Show, "id", "name")),
-			unit("Shows", { id: int4 }, "keyed"),
+			unit("Shows", { id: int4 }),
 			mutable(Show),
 			mutable(Ticket)
 		]
@@ -69,6 +69,7 @@ export const showsAt = (name: string) => {
 		Ticket,
 		buyer,
 		editor,
+		seller,
 		login: login(base, "shows", [buyer, editor, seller], {
 			connections: 1000,
 			sla: { millis: 600_000 },

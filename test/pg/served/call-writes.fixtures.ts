@@ -63,7 +63,7 @@ const gradingSchema = (name: string) => {
 	const base = schema(
 		name,
 		[Session, Line, Attempt, Value],
-		[unit("Sitting", { session: int4 }, "keyed")]
+		[unit("Sitting", { session: int4 })]
 	)
 	const Open = derived(
 		"Open",

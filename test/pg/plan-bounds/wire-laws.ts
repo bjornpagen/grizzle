@@ -1,6 +1,6 @@
 /**
- * The plan bounds' laws over the wire of what a drawn shape's calls send (observed.ts): the texts each call parses
- * and binds (C5) and how many statements it executes (C6), each a list of the problems it finds, none where the
+ * The plan bounds' laws over what a drawn shape's calls send (observed.ts): how many pg_stat_statements entries each
+ * statement is across sessions (C5) and how many statements it executes (C6), each a list of the problems it finds, none where the
  * bound holds.
  */
 
@@ -30,46 +30,23 @@ const carriedCount = (write: string): number => (write === carriedWrite ? 1 : 0)
  */
 const borrowCount = 1
 
-/** Whether a statement's text names a temporary object: `pg_temp`, or a session's own temporary schema, as a word or quoted. */
-const namesTemporary = (text: string): boolean =>
-	Arr.some(
-		lexemesOf(text).lexemes,
-		(l) =>
-			(l.kind === "word" || l.kind === "quotedIdent") &&
-			Str.startsWith("pg_temp")(Str.toLowerCase(l.text))
-	)
-
 /**
- * Whether a statement is a carrier's own step: it fills a temporary table (INSERT INTO), or empties one (TRUNCATE, or a
- * call of the session function that empties it, a SELECT of no FROM).
+ * C5, plan once: each statement a call sends is one statement on every session: one text, one prepared name, and one
+ * entry pg_stat_statements and a budget hold it by, whatever session runs it. Measured, never read off a text: every
+ * write's call runs on a session of a second Db, compiled apart, and sends the prepared names its warm call sent on the
+ * first (Observed `drifted`), and no text the database ran holds two query ids (Observed `splitTexts`), a read of a
+ * write's stage, a temporary relation of each session's own, among them.
  */
-const carrierStep = (text: string): boolean => {
-	const words = Arr.flatMap(lexemesOf(text).lexemes, (l) => (l.kind === "word" ? [l.upper] : []))
-	return (
-		namesTemporary(text) &&
-		((words[0] === "INSERT" && words[1] === "INTO") ||
-			words[0] === "TRUNCATE" ||
-			(words[0] === "SELECT" && !words.includes("FROM")))
+export const planOnce = (o: Observed): ReadonlyArray<string> => [
+	...Arr.map(
+		o.drifted,
+		(d) => `${d.program} sent other statements on another session: ${Arr.join(d.names, ", ")}`
+	),
+	...Arr.map(
+		o.splitTexts,
+		(split) => `${String(split.ids)} entries of one text across sessions: ${Str.slice(0, 160)(split.text)}`
 	)
-}
-
-/**
- * C5, plan once: a call's statement text names no per-session object, so it is one statement on every session: one
- * text, one prepared name, one entry pg_stat_statements and a budget hold it by. A text that reads a temporary relation
- * or calls a temporary function resolves to another object on each session, so each session's statement is a new one,
- * planned anew. A carrier's own steps, its fill and its emptying, write the carrier and are the carrier; no other
- * statement may read it by its temporary name.
- */
-export const planOnce = (o: Observed): ReadonlyArray<string> =>
-	Arr.flatMap(o.calls, (call) =>
-		Arr.flatMap(call.sent, (sent) =>
-			namesTemporary(sent.text) && !carrierStep(sent.text)
-				? [
-						`${call.program}'s ${sent.name} names a per-session object: ${Str.slice(0, 160)(sent.text)}`
-					]
-				: []
-		)
-	)
+]
 
 /**
  * C6, statements per action: a call sends the statements its action's shape needs and no more: its Db's prologue (the
@@ -111,20 +88,20 @@ const placeholders = (text: string): number =>
 /**
  * C6's borrow, its keys' arrays alone: a write's borrow statement binds, of each member it writes, the arrays of the
  * fields its sites' keys read, each fact of its one lock kind, Doc's (core/certificate.ts lockFactRoster: its class
- * field and its rank; a write borrowing a unit declared "bulk" binds its reserve too, lower/conservative/types.ts
- * ReserveParamSlot, which no unit of the shapes is), int8 constants that scale with its kinds, never its rows; never a member's other columns, which travel
+ * field and its rank; and its reserve, lower/conservative/types.ts ReserveParamSlot), int8 constants that scale with
+ * its kinds, never its rows; never a member's other columns, which travel
  * once, in the statements that write them (write/borrow/plan.ts keyReader). A member's key that holds `doc` binds its
  * site at `doc`; the first member's key of `k0` alone, where the shape declares one (`globalKey`), holds no field of
  * Doc, so its site is learned, a lookup of the stored row at the written `k0` whose `doc` it locks (plan.ts `learned`),
  * which reads `k0` as well. The one- and two-strata writes write every member from its slot and read no relation
  * parameter, so their borrow statement binds a placeholder per member, one more for the global key's `k0`, one for
- * each of Doc's lock facts.
+ * each of Doc's lock facts, and one for its reserve.
  */
 export const borrowArrays = (s: ShapeSketch, o: Observed): ReadonlyArray<string> =>
 	Arr.flatMap(o.calls, (call) =>
 		call.program === wholeWrite || call.program === strataWrite
 			? Arr.flatMap(call.sent, (sent) => {
-					const bound = s.members.length + (s.globalKey ? 1 : 0) + lockFactRoster.length
+					const bound = s.members.length + (s.globalKey ? 1 : 0) + lockFactRoster.length + 1
 					const named = placeholders(sent.text)
 					return Str.includes('"__borrow"(')(sent.text) && named > bound
 						? [

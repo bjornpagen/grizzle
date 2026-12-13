@@ -56,7 +56,7 @@ const Pull = relation("Pull", { store: int4, source: int4 }, ["store", "source"]
 const Base = schema(
 	"CountedUpkeep",
 	[Pull, PullTest],
-	[mutable(Pull), mutable(PullTest), unit("PullUnit", { store: int4, source: int4 }, "keyed")]
+	[mutable(Pull), mutable(PullTest), unit("PullUnit", { store: int4, source: int4 })]
 )
 
 /**

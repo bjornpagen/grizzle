@@ -868,8 +868,7 @@ const probeProblems = (judging: Judging, request: IndexRequest, host: IndexRef) 
 			label,
 			plan,
 			[{ label: "its probe", sql: probe.sql, params: probe.values.length }],
-			printAdvice(plan),
-			"bound"
+			printAdvice(plan)
 		)
 		const planned = yield* plannedScope(session, scope)
 		const laws = lawsOver(scope, planned)

@@ -50,7 +50,7 @@ const headsSchema = (name: string, version: HeadsVersion) => {
 		name,
 		[Event, Slot],
 		[
-			unit("User", { user: natural }, "keyed"),
+			unit("User", { user: natural }),
 			version === "first" ? key(on(Event, "user", "tag")) : key(on(Event, "tag", "user"))
 		]
 	)

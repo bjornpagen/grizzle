@@ -17,7 +17,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { array, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Result } from "effect"
-import { encodedInputs, wireTransport, writeStatements } from "#adapter/apply/run.ts"
+import { encodedInputs, writeStatements } from "#adapter/apply/run.ts"
 import { parsedText } from "#adapter/wire/batch.ts"
 import { noCopyRows } from "#compiler/codec/binary.ts"
 import type { StageBound } from "#compiler/ir/products.ts"
@@ -87,11 +87,15 @@ export const aWritesFlightCopiesEachStageAStatementReadsFirstRightBeforeItAndASt
 				k.note(`${c.kind} facts`)
 				const { entry, call } = heapChangeOf(c.kind)
 				const host = Result.getOrThrow(call.call(factsOf({ facts: 4, body: 8, kind: c.kind }), {}))
-				const inputs = Effect.runSync(encodedInputs(entry, host, wireTransport))
+				const inputs = Effect.runSync(encodedInputs(entry, host))
 				assert.ok(inputs.kind === "encoded", "the call is readied for its flight")
 				const again = inputs.again()
 				const bound = again.sent
-				const plain = Result.getOrThrow(writeStatements(again))
+				/** Each statement as the call's own flight sends it, its own COPYs and settings aside. */
+				const plain = Arr.filter(
+					Result.getOrThrow(writeStatements(again)).statements,
+					(one) => one._tag === "prepared"
+				)
 				const staged = Arr.map(bound, (one, at) => {
 					const staging = stagingAt(c, at)
 					return {
@@ -123,18 +127,23 @@ export const aWritesFlightCopiesEachStageAStatementReadsFirstRightBeforeItAndASt
 					return
 				}
 				assert.ok(Result.isSuccess(written), "a call with no stage bound is written")
-				/** Whether the flight's settings over nothing are still to be sent, before its first COPY. */
-				let unsent = entry.program.nothingRecorded.kind === "set"
+				/** The flight's settings over nothing, sent first where it copies any stage. */
+				const settings =
+					entry.program.nothingRecorded.kind === "set" &&
+					Arr.some(bound, (_, at) => {
+						const staging = stagingAt(c, at)
+						return staging.kind === "stages" && staging.count > 0
+					})
+						? ["settings 0"]
+						: []
 				const expected = Arr.flatMap(bound, (_, at) => {
 					const staging = stagingAt(c, at)
 					const count = staging.kind === "stages" ? staging.count : 0
 					k.note(count === 0 ? "a statement copying no stage" : "a statement copying stages")
-					const settings = unsent && count > 0 ? [`settings ${at}`] : []
-					unsent = unsent && count === 0
 					return [
-						...settings,
+						...(at === 0 ? settings : []),
 						...Array.from({ length: count }, (_, s) => `copy ${at} ${stageStep(at, s).stage.copy}`),
-						`statement ${at} ${parsedText(Arr.getUnsafe(plain.statements, at))}`
+						`statement ${at} ${parsedText(Arr.getUnsafe(plain, at))}`
 					]
 				})
 				const actual = Arr.map(written.success.statements, (one, i) => {
@@ -150,7 +159,7 @@ export const aWritesFlightCopiesEachStageAStatementReadsFirstRightBeforeItAndASt
 				assert.deepEqual(
 					actual,
 					expected,
-					"the flight's settings over nothing before its first COPY, then each statement's COPYs, in order, then the statement"
+					"the flight's settings over nothing first where it copies a stage, then each statement's COPYs, in order, then the statement"
 				)
 				assert.deepEqual(
 					Arr.map(written.success.sent, (one) => one.part === "staging"),

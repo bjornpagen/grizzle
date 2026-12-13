@@ -81,6 +81,7 @@ const rootOf: {
 	snapshot: { module: "deploy/snapshot/types.ts", name: "SnapshotLayout" },
 	meta: { module: "deploy/render/folder.ts", name: "MigrationMeta" },
 	served: { module: "served/forms.ts", name: "ServedFile" },
+	load: { module: "load/served.ts", name: "ServedLoad" },
 	openapi: { module: "live/document.ts", name: "DocumentWire" },
 	mcp: { module: "live/catalogue.ts", name: "McpCatalogue" }
 }

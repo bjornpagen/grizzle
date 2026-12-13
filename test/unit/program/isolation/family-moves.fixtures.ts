@@ -128,10 +128,10 @@ const TwiceHeld = relation(MEMBER, { id: int8, of: int8, by: int8, payload: int8
 const Note = relation("Note", { member: int8, slot: natural }, ["member"])
 
 const apartUnits = [
-	unit("Owner", { owner: int8 }, "keyed"),
-	unit("Member", { member: int8 }, "keyed")
+	unit("Owner", { owner: int8 }),
+	unit("Member", { member: int8 })
 ] as const
-const heldUnits = [unit(HOLDER, { id: int8 }, "keyed")] as const
+const heldUnits = [unit(HOLDER, { id: int8 })] as const
 
 /**
  * The case's login: Owner and Member, both open, a role writing them whose member is a put of Member; or, reading the

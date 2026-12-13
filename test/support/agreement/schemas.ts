@@ -2625,7 +2625,6 @@ const statementValue = (
 				s.heading.name,
 				{ [s.heading.field]: fieldValue(s.heading.type, rosters, domains) },
 				false,
-				"keyed",
 				[]
 			)
 	}
@@ -5680,7 +5679,7 @@ const statementSource = (s: StatementSpec, ids: Ids): string => {
 		case "mutable":
 			return `Sc.mutable(${ids(s.relation)})`
 		case "unit":
-			return `Sc.unit(${jsonText(s.heading.name)}, { ${s.heading.field}: ${fieldSource(s.heading.type, ids)} }, "keyed")`
+			return `Sc.unit(${jsonText(s.heading.name)}, { ${s.heading.field}: ${fieldSource(s.heading.type, ids)} })`
 	}
 }
 

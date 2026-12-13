@@ -1,4 +1,4 @@
-import { Array as Arr, Order, Record as Rec, Result } from "effect"
+import { Array as Arr, Option, Order, Record as Rec, Result } from "effect"
 import type { WorkloadForm } from "#adapter/db/workload.ts"
 import { toEngine, toResult } from "#adapter/engine.ts"
 import type { RowsForm } from "#adapter/reader/reader.ts"
@@ -14,7 +14,6 @@ import {
 	projectWrite,
 	type Repeat,
 	repeatOfVariants,
-	type WriteAdvice,
 	type ReadCalled,
 	type ServableVariants,
 	type ServableWrite,
@@ -44,6 +43,12 @@ import {
 	type LawId
 } from "#compiler/plan/common.ts"
 import {
+	type InstalledLoad,
+	type ServedLoad,
+	servedLoadOf,
+	variantsMap
+} from "#compiler/plan/migration.ts"
+import {
 	plannedEntry,
 	fenceQuery,
 	memberWire,
@@ -58,6 +63,7 @@ import {
 	writeReserve
 } from "#compiler/plan/migration.ts"
 import {
+	type Advice,
 	pageKey,
 	type QueryTemplate,
 	readAdvice,
@@ -177,7 +183,7 @@ const readOf = (
 const variantsOf = (
 	variants: ServableVariants<InstalledSource>,
 	resolve: IndexResolver,
-	projected: (compiled: ServableWrite, advice: WriteAdvice) => ServedWrite
+	projected: (compiled: ServableWrite, advice: Advice) => ServedWrite
 ): Result.Result<ServedVariants, UnservedMember | CompileError> =>
 	toResult(
 		variantsTraverse(variants, ({ entry, decoder }) => {
@@ -212,7 +218,7 @@ const memberOf = (
 	footprints: ProgramFootprints,
 	names: SchemaArtifacts["names"],
 	resolve: IndexResolver,
-	projected: (compiled: ServableWrite, advice: WriteAdvice) => ServedWrite
+	projected: (compiled: ServableWrite, advice: Advice) => ServedWrite
 ): Result.Result<ServedMemberForm, UnservedMember | CompileError> => {
 	const { name } = member
 	const liveOf = (called: ReadCalled): ServedReadLive => {
@@ -277,6 +283,12 @@ const contextsOf = (role: LayerRole): ReadonlyArray<ServedContext> =>
 		fields: Arr.map(c.fields, (f) => ({ name: f.name, type: f.type }))
 	}))
 
+/** The variants of each ChangeSet of a role, its served members' and its loaded members' (login.ts LayerLoad). */
+const roleVariants = (role: LayerRole): ReadonlyArray<ServableVariants<InstalledSource>> => [
+	...Arr.flatMap(role.workload, (member) => (member.kind === "change" ? [member.variants] : [])),
+	...Arr.map(role.loads, (load) => load.variants)
+]
+
 /** Each compiled write of a ChangeSet's variants. */
 const variantsWrites = (
 	variants: ServableVariants<InstalledSource>
@@ -311,17 +323,15 @@ export const workloadRepeats = (roles: ReadonlyArray<LayerRole>): ReadonlyMap<st
 const closedOfLogin = (roles: ReadonlyArray<LayerRole>): ReadonlyMap<string, ClosedRows> => {
 	const table = new Map<string, ClosedRows>()
 	for (const role of roles) {
-		for (const member of role.workload) {
-			if (member.kind === "change") {
-				for (const write of variantsWrites(member.variants)) {
-					const named = [
-						...write.binding.evaluation.closed,
-						...write.binding.witness.evaluation.closed
-					]
-					const missing = Arr.dedupe(Arr.filter(named, (name) => !table.has(name)))
-					for (const [name, indexed] of closedNamed(missing, write.frontend.schema.closedTable())) {
-						table.set(name, indexed.closed)
-					}
+		for (const variants of roleVariants(role)) {
+			for (const write of variantsWrites(variants)) {
+				const named = [
+					...write.binding.evaluation.closed,
+					...write.binding.witness.evaluation.closed
+				]
+				const missing = Arr.dedupe(Arr.filter(named, (name) => !table.has(name)))
+				for (const [name, indexed] of closedNamed(missing, write.frontend.schema.closedTable())) {
+					table.set(name, indexed.closed)
 				}
 			}
 		}
@@ -340,14 +350,19 @@ const closedOfLogin = (roles: ReadonlyArray<LayerRole>): ReadonlyMap<string, Clo
  * whose members write nothing judges nothing and guards nothing, so it classifies nothing.
  */
 const refusalsOf = (role: LayerRole): ServedRefusals => {
-	const writes = Arr.flatMap(role.workload, (member) =>
-		member.kind === "change" ? variantsWrites(member.variants) : []
-	)
+	const writes = Arr.flatMap(roleVariants(role), variantsWrites)
 	const claims = Arr.flatMap(role.contexts, (context) =>
 		Arr.map(context.fields, (field) => field.type)
 	)
-	const params = Arr.flatMap(role.workload, memberParams)
-	const clocked = Arr.flatMap(role.workload, memberClocked)
+	const loaded = Arr.flatMap(role.loads, (load) => variantsWrites(load.variants))
+	const params = [
+		...Arr.flatMap(role.workload, memberParams),
+		...Arr.flatMap(loaded, (write) => write.params)
+	]
+	const clocked = [
+		...Arr.flatMap(role.workload, memberClocked),
+		...Arr.flatMap(loaded, (write) => write.clocked)
+	]
 	return servedRefusals(
 		role.artifacts,
 		raisableOf(role.artifacts, {
@@ -414,6 +429,94 @@ const memberClocked = (member: WorkloadForm): ReadonlyArray<ClockParamDecl> => {
 }
 
 /**
+ * A role's compiled write projected under `snapshot` (write/program/served.ts projectWrite): its reserve walked over the
+ * installation's planned queries, its counts as the installation holds them, its stages under the ledger's fence.
+ */
+const projectedUnder =
+	(role: LayerRole, snapshot: ServedSnapshot) =>
+	(compiled: ServableWrite, advice: Advice): ServedWrite => {
+		const schema = role.artifacts.names.schema
+		const session: PlannedSession = {
+			seal: sealQuery(schema),
+			prologue: plannedEntry(schema, snapshot.planAdvice),
+			fence: fenceQuery(schema)
+		}
+		return projectWrite(
+			compiled,
+			advice,
+			writeReserve(snapshot.derived.planned, session, compiled),
+			countsUnder[snapshot.planAdvice],
+			session.fence
+		)
+	}
+
+/**
+ * The load file of each loaded member of a login's compile (load/served.ts ServedLoad, engine load/project.ts
+ * servedLoadOf), beside its served file `file`: the installation's compile of its load among `installed`, and each of
+ * its variants' writes projected as a served ChangeSet's are (variantsOf), under the login's one role's contexts and
+ * classifier, every roster's codes the snapshot records, the served file's matchers and closed relations, and the
+ * installation's lock order and planned queries. A login whose workload loads a member holds one role, which its
+ * workload's compile refused otherwise; an installed load of no member of the login's, or a member with none, is an
+ * internal error.
+ */
+export const loadFilesOf = (
+	compiled: CompiledServed,
+	file: ServedFile,
+	installed: ReadonlyArray<InstalledLoad>
+): Result.Result<ReadonlyArray<ServedLoad>, CompileError | RefusedProgram> =>
+	Result.gen(function* () {
+		const { snapshot } = compiled
+		const loading = Arr.flatMap(compiled.roles, (role) =>
+			Arr.map(role.loads, (load) => ({ role, load }))
+		)
+		if (loading.length !== installed.length) {
+			defect(
+				`the installation compiled a load of each loaded member of login ${compiled.login.name}, and of no other`
+			)
+		}
+		return yield* Result.all(
+			Arr.map(loading, ({ role, load }) =>
+				Result.gen(function* () {
+					const own = Arr.findFirst(installed, (i) => i.member === load.name)
+					if (Option.isNone(own)) {
+						return defect(`the installation's load of ${compiled.login.name}'s member ${load.name}`)
+					}
+					const writes = yield* Result.mapError(
+						variantsOf(load.variants, role.resolve, projectedUnder(role, snapshot)),
+						refusedProgram(role.schema.desc.name, load.name)
+					)
+					return yield* toResult(
+						servedLoadOf({
+							installed: own.value,
+							login: compiled.login.name,
+							fingerprint: snapshot.fingerprint,
+							schema: role.artifacts.names.schema,
+							sla: compiled.login.sla,
+							planAdvice: snapshot.planAdvice,
+							contexts: contextsOf(role),
+							refusals: refusalsOf(role),
+							rosters: new Map(
+								Arr.map([...snapshot.codes.rosters], ([name, codec]) => [name, codec.codes] as const)
+							),
+							matchers: file.matchers,
+							closed: file.closed,
+							order: snapshot.derived.borrows.order,
+							planned: snapshot.derived.planned,
+							prologue: file.prologue,
+							worldRole: role.theory,
+							writes: variantsMap(writes, (change) => ({
+								write: change.program,
+								bound: change.bound,
+								members: change.members
+							}))
+						})
+					)
+				})
+			)
+		)
+	})
+
+/**
  * One role of the login, served: its name, its PostgreSQL role, its level, its contexts, its classifier, its wire, read
  * off its classifier once (live/member.ts roleWire), and its members, each read with its footprint among the login's,
  * `footprints`, and each with its wire, read off its form once (live/member.ts memberWire), which a member whose shape
@@ -429,19 +532,7 @@ const roleOf = (
 	Result.gen(function* () {
 		const name = role.schema.desc.name
 		const schema = role.artifacts.names.schema
-		const session: PlannedSession = {
-			seal: sealQuery(schema),
-			prologue: plannedEntry(schema, snapshot.planAdvice),
-			fence: fenceQuery(schema)
-		}
-		const projected = (compiled: ServableWrite, advice: WriteAdvice): ServedWrite =>
-			projectWrite(
-				compiled,
-				advice,
-				writeReserve(snapshot.derived.planned, session, compiled),
-				countsUnder[snapshot.planAdvice],
-				session.fence
-			)
+		const projected = projectedUnder(role, snapshot)
 		const forms = yield* Result.all(
 			Arr.map(role.workload, (member) =>
 				Result.mapError(

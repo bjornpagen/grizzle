@@ -22,8 +22,8 @@ const schemaOf = (name: string) =>
 		name,
 		[Account, Need],
 		[
-			unit("Desk", { clerk: int4 }, "keyed"),
-			unit("Person", { person: int4 }, "keyed"),
+			unit("Desk", { clerk: int4 }),
+			unit("Person", { person: int4 }),
 			mutable(Account)
 		]
 	)

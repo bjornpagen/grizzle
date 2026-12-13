@@ -923,6 +923,9 @@ const evaluate = (e: Expr, scope: Scope): SqlValue => {
 				case "@>":
 				case "~":
 				case "@@":
+				case "?":
+				case "->":
+				case "->>":
 					return unevaluable(`the operator ${e.op}`)
 			}
 		}
@@ -4197,6 +4200,8 @@ class Model {
 			case "begin":
 			case "commit":
 			case "rollback":
+			case "savepoint":
+			case "rollbackToSavepoint":
 				throw new Error(`the model of a migration's DDL has no ${s.kind} statement`)
 		}
 	}

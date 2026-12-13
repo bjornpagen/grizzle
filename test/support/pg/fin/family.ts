@@ -65,8 +65,8 @@ const CountedMember = relation("Member", { member: int4, g: int4 }, ["member"])
 
 /** The units the mutable Owner and Member sit in: each owner's row by its id, each member's by its own. */
 const units = [
-	unit("Holder", { id: int4 }, "keyed"),
-	unit("Membership", { member: int4 }, "keyed")
+	unit("Holder", { id: int4 }),
+	unit("Membership", { member: int4 })
 ] as const
 
 /**
@@ -112,7 +112,7 @@ const fixedOwnerSchema = (shape: Shape) =>
 				[
 					ordered(on(OrderedMember, "g", "at"), fin(Owner, "n")),
 					mutable(OrderedMember),
-					unit("Membership", { member: int4 }, "keyed")
+					unit("Membership", { member: int4 })
 				]
 			)
 		: schema(
@@ -121,7 +121,7 @@ const fixedOwnerSchema = (shape: Shape) =>
 				[
 					counted(on(CountedMember, "g"), fin(Owner, "n")),
 					mutable(CountedMember),
-					unit("Membership", { member: int4 }, "keyed")
+					unit("Membership", { member: int4 })
 				]
 			)
 

@@ -25,7 +25,6 @@ import {
 	sqlstateClass,
 	sqlstates,
 	type StatementName,
-	statementNameBytes,
 	textParam,
 	type WriteText,
 	xidRead
@@ -73,7 +72,7 @@ import {
 	unsettled,
 	type XidSeen
 } from "#adapter/wire/session.ts"
-import type { BindFrame, StageStep } from "#compiler/plan/change.ts"
+import type { StageStep, WriteImmediate } from "#compiler/plan/change.ts"
 import type {
 	EmittedText,
 	EncodingFailure,
@@ -126,7 +125,18 @@ export interface PreparedStatement {
 	readonly text: Prepared<PreparedText>
 	readonly params: ReadonlyArray<Param>
 	readonly intake: RowIntake
+	/** The session tables it names (SessionTable), which its session makes before the flight that sends it. */
+	readonly tables: ReadonlyArray<SessionTable>
 }
+
+/**
+ * A table of a session's own, in its temporary schema, ON COMMIT DELETE ROWS: its create commands, in order, each one
+ * command, the first its CREATE TEMP TABLE, by which its session knows it made it. A session makes each once, outside
+ * any transaction, before the first flight a statement of which names it (wire/session.ts `ahead`): a write's stage,
+ * which its COPY names (CopyStatement), and a load's stages and added tables, which each statement of its load file names
+ * (engine load/served.ts).
+ */
+export type SessionTable = Arr.NonEmptyReadonlyArray<EmittedText>
 
 /**
  * Where a served statement's rows go as the server sends them, each admitted as texts (wire/session.ts): kept for its
@@ -169,11 +179,21 @@ export interface CopyStatement {
 /** The COPY of `step` (CopyStatement). */
 export const copyStatement = (step: StageStep): CopyStatement => ({ _tag: "copy", step })
 
-/** The served statement of `text` over `params`, its rows kept for its outcome. */
+/**
+ * The served statement of `text` over `params`, its rows kept for its outcome, naming no session table: a served
+ * login's, whose stages its flight's COPYs name, and the ledger's and a load's own of the store alone.
+ */
 export const preparedStatement = (
 	text: Prepared<PreparedText>,
 	params: ReadonlyArray<Param>
-): PreparedStatement => ({ _tag: "prepared", text, params, intake: keptRows })
+): PreparedStatement => ({ _tag: "prepared", text, params, intake: keptRows, tables: [] })
+
+/** A load's statement of `text` over `params`, its rows kept, naming the session tables `tables` (SessionTable). */
+export const sessionStatement = (
+	text: Prepared<WriteText>,
+	params: ReadonlyArray<Param>,
+	tables: ReadonlyArray<SessionTable>
+): PreparedStatement => ({ _tag: "prepared", text, params, intake: keptRows, tables })
 
 /** The one-shot statement of `sql` over `params`. */
 export const oneShotStatement = (
@@ -311,6 +331,22 @@ export type Immediate =
 export const nothingImmediate: Immediate = { kind: "none" }
 
 /**
+ * The Immediate of a write (engine runtime/write/flight.ts WriteImmediate): its SET CONSTRAINTS of the deferrable keys
+ * its rows touch, prepared, or nothing; the one reading of it, a served change's frame's (db/context.ts dbChangeFrame)
+ * and a load's replayed call's (load/run.ts calledRefusal).
+ */
+export const writeImmediate = (immediate: WriteImmediate): Immediate =>
+	immediate.kind === "set" ? { kind: "set", statement: preparedStatement(immediate.text, []) } : nothingImmediate
+
+/**
+ * What a write transaction sends after its statements and before its end (`immediate`): its Immediate's statement, or
+ * nothing; the one ending of a write's statements, its served flight's (planOf) and a load's replayed call's, which
+ * then sends the load file's SET CONSTRAINTS ALL IMMEDIATE in place of the COMMIT it never sends.
+ */
+export const immediateQueries = (immediate: Immediate): ReadonlyArray<WireQuery> =>
+	immediate.kind === "set" ? [immediate.statement] : []
+
+/**
  * What a Db transaction runs right after its prologue: nothing, or a loader's call's hold of the counts of the tables
  * its write writes (`held`, engine runtime/write/flight.ts WriteCounts), its text named where generate served it, run as
  * the Db's role before any of the call's statements is planned, so none of them, and no read after the call commits,
@@ -349,8 +385,8 @@ const clockText = (clock: FrameClock): string => {
 
 /**
  * A Db's transaction before the advice it is planned under: framed as a transaction is, begun by the Db's prologue (see
- * the header), its prologue stating `clock` for the installation's clock. A change's is this until its call's
- * transport is measured, which decides its advice (engine runtime/write/flight.ts WriteAdvice, apply/run.ts
+ * the header), its prologue stating `clock` for the installation's clock. A change's is this until its call is
+ * measured, then planned under its write's advice (engine runtime/write/flight.ts ServedWrite `advice`, apply/run.ts
  * fittedMeasured).
  */
 export type UnadvisedFrame = Transaction & {
@@ -547,7 +583,7 @@ export const byDeadline = <A, E, T>(
 const beginOf = (transaction: Transaction): TxControl =>
 	transaction.access === "readOnly"
 		? { kind: "begin", access: "readOnly" }
-		: { kind: "begin", access: "readWrite", snapshot: transaction.snapshot }
+		: { kind: "begin", access: "readWrite", snapshot: transaction.snapshot, tables: [] }
 
 /** A statement of a transaction as planned: its index among the transaction's statements. */
 interface PlannedStatement {
@@ -728,9 +764,11 @@ const planOf = <P, F>(
 		steps.push({ kind: "statement", at })
 		pipeline.push(statement)
 	}
-	if (begins(carried) && principal.immediate.kind === "set") {
-		steps.push(immediateStep)
-		pipeline.push(principal.immediate.statement)
+	if (begins(carried)) {
+		for (const statement of immediateQueries(principal.immediate)) {
+			steps.push(immediateStep)
+			pipeline.push(statement)
+		}
 	}
 	if (ends(carried) && committing(transaction)) {
 		steps.push(xidStep)
@@ -2127,18 +2165,6 @@ const bindFixedBytes =
 const bindParamFixedBytes = bindParamFields.format + bindParamFields.length
 
 /**
- * The bytes of a Bind message beside its parameters' texts, as the engine measures the statements it cuts by
- * (runtime/write/transport.ts inForce, BindFrame): `statement`, its fields of fixed size (bindFields) and a served
- * statement's name (core/prepared.ts statementNameBytes), since every statement it cuts is one;
- * `parameter`, each parameter's fields of fixed size (bindParamFields). A Bind message bindLength measures is never
- * longer than the frame and its texts.
- */
-export const bindFrame: BindFrame = {
-	statement: bindFixedBytes + statementNameBytes,
-	parameter: bindParamFixedBytes
-}
-
-/**
  * The bytes of the name `statement` runs under, as its Parse and Bind carry it: a served statement's, ASCII, and none
  * for PostgreSQL's unnamed statement.
  */
@@ -2166,46 +2192,6 @@ export const bindLength = (statement: FramedStatement): number => {
 /** A parameter's bytes in a Bind message: a text's UTF-8 bytes, a binary value's own. */
 const paramBytes = (param: Param): number =>
 	typeof param === "string" ? utf8Length(param) : param.byteLength
-
-/**
- * A served statement as its flight's bytes read it, nothing of its values but their lengths: its name, the length of
- * its Parse (parseLength), and each parameter's bytes in its Bind (`params`).
- */
-export interface StatementSize {
-	readonly name: StatementName
-	readonly parse: number
-	readonly params: ReadonlyArray<number>
-}
-
-/** The length of the Parse of a served statement of `text` (parseLength), whatever its parameters. */
-export const statementParse = (text: Prepared<WriteText>): number =>
-	parseLength(preparedStatement(text, []))
-
-/** The length of a sized statement's Bind message, as bindLength counts a statement's. */
-export const sizedBind = (size: StatementSize): number => {
-	let length = bindFixedBytes + size.name.length
-	for (const bytes of size.params) {
-		length += bindParamFixedBytes + bytes
-	}
-	return length
-}
-
-/**
- * The bytes a flight writes for its sized statements, as accountFlight counts a pipeline's: each statement's Bind,
- * Describe, Execute and Sync, and the Parse of the first under each name; its controls and prologue not.
- */
-export const sizedStatementsBytes = (sizes: ReadonlyArray<StatementSize>): number => {
-	let bytes = 0
-	const named = new Set<StatementName>()
-	for (const size of sizes) {
-		bytes += executedBytes(sizedBind(size))
-		if (!named.has(size.name)) {
-			named.add(size.name)
-			bytes += parsedBytes(size.parse)
-		}
-	}
-	return bytes
-}
 
 /**
  * The bytes of the fields of fixed size of a flight's other messages, as pg 8.23 writes them (pg-protocol 1.16

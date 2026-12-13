@@ -7,7 +7,6 @@ import { keep, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Effect, Option, Record as Rec, Result, String as Str } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { readParams } from "#adapter/reader/params.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { CompileError, type CompileReason, compileReasonText } from "#compiler/core/errors.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { unkeyedAggregateRefusals } from "#compiler/core/refusals.ts"
@@ -19,7 +18,6 @@ import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { paramValue } from "#compiler/query/build/rule.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { carrierSql } from "#compiler/scalar/registry.ts"
@@ -2645,8 +2643,7 @@ const bound = (
 	const params = { ...args, ...Rec.fromEntries([...parsed.values]) }
 	return bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 		members,
-		params,
-		transport: inForce(bindFrame)
+		params
 	})
 }
 

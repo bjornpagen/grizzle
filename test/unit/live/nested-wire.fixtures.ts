@@ -130,7 +130,7 @@ export const nestingHolds = (c: NestCase, note: (feature: Feature) => void): Eff
 		if (Answered.isFailure(compiled)) {
 			return
 		}
-		const entry = yield* Effect.result(servedEntryOf(compiled.success))
+		const entry = yield* Effect.result(servedEntryOf(compiled.success, { kind: "snapshot" }))
 		if (Answered.isFailure(entry)) {
 			assert.equal(
 				entry.failure.error._tag,

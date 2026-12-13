@@ -423,6 +423,7 @@ const lawCatalogOf = (
 		)
 		const source = names.relation(relation)
 		const table: BindTable = {
+			kind: "stored",
 			relation,
 			columns,
 			computed: new Map(),
@@ -515,6 +516,7 @@ const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> => {
 		[
 			nameKey({ schema, name: ledgerHeadTableName }),
 			{
+				kind: "stored",
 				relation: ledgerHeadTableName,
 				columns: new Map([
 					column("head", "scalar", "few"),
@@ -544,6 +546,7 @@ const keyedTable = (
 	keyed: KeyedTable,
 	installation: ColumnInstallation
 ): BindTable => ({
+	kind: "stored",
 	relation: keyed.relation,
 	columns: new Map<string, BindColumn>(
 		keyed.fields.map(
@@ -585,6 +588,7 @@ const bookkeeping = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<NameK
 
 /** A bookkeeping table (`bookkeeping`) of its one column `field`, of the type `own`, whose equality is its identity. */
 const bookkeepingTable = (table: ObjectName, field: string, own: TypeRef): BindTable => ({
+	kind: "stored",
 	relation: table.name,
 	columns: new Map([
 		[

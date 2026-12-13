@@ -19,6 +19,7 @@ import {
 	type RoleChanges,
 	RoleViews,
 	type ServableRole,
+	type ServableVariants,
 	variantsEntries,
 	type MemberAt,
 	type WorkloadPlace,
@@ -388,16 +389,44 @@ const programForm = (
 }
 
 /**
- * The workload of a role: every program of the login's workloads that runs on the role (programsOn), its form from its
- * one compile, its reads' `reads`' and its ChangeSets' variants its login's change compile's, `changes`.
+ * The workload of a role: every program of the login's workloads that runs on the role (programsOn) but a loaded one,
+ * its form from its one compile, its reads' `reads`' and its ChangeSets' variants its login's change compile's,
+ * `changes`; and each loaded member (workload loaded), its variants the change compile's, which no Db serves and its
+ * load file holds (LayerLoad).
  */
 const compileRoleWorkload = (
 	role: ParsedRole,
 	changes: ServableRole<InstalledSource>,
 	reads: RoleReads,
 	workloads: ReadonlyArray<ParsedWorkload>
-): ReadonlyArray<WorkloadForm> =>
-	Arr.map(programsOn(role, workloads), (program) => programForm(changes, reads, program))
+): { readonly workload: ReadonlyArray<WorkloadForm>; readonly loads: ReadonlyArray<LayerLoad> } => {
+	const programs = programsOn(role, workloads)
+	return {
+		workload: Arr.map(
+			Arr.filter(programs, (program) => program.desc.kind !== "loaded"),
+			(program) => programForm(changes, reads, program)
+		),
+		loads: Arr.flatMap(programs, (program): ReadonlyArray<LayerLoad> => {
+			if (program.desc.kind !== "loaded") {
+				return []
+			}
+			const compiled = changes.members.get(program.name)
+			if (compiled === undefined) {
+				defect(`the change compile of loaded member ${program.name}, which runs on its role`)
+			}
+			return [{ name: program.name, variants: compiled }]
+		})
+	}
+}
+
+/**
+ * A loaded member of a role (workload loaded): its name and its ChangeSet's variants as the login's change compile made
+ * them, which its load file projects beside the installation's compile of its load (adapter/served/project.ts loadsOf).
+ */
+export interface LayerLoad {
+	readonly name: string
+	readonly variants: ServableVariants<InstalledSource>
+}
 
 /**
  * The contexts the role declares (schema/own.ts OwnedRole.contexts), their fields typed against the base, each
@@ -435,6 +464,8 @@ export interface LayerRole {
 	readonly theory: string
 	readonly contexts: ReadonlyArray<TypedContext>
 	readonly workload: ReadonlyArray<WorkloadForm>
+	/** Its loaded members (LayerLoad), which no Db of it serves. */
+	readonly loads: ReadonlyArray<LayerLoad>
 }
 
 /**
@@ -463,7 +494,15 @@ const layerRole = (
 		const theory = artifacts.world.names.role
 		const contexts = yield* Effect.mapError(fromEngine(typedContexts(artifacts)), refused)
 		const forms = compileRoleWorkload(input, changes, reads, workload)
-		return { schema: input, artifacts, resolve, theory, contexts, workload: forms }
+		return {
+			schema: input,
+			artifacts,
+			resolve,
+			theory,
+			contexts,
+			workload: forms.workload,
+			loads: forms.loads
+		}
 	})
 
 /** A login's change compile refused, as its compile names a refusal (WorkloadRefused). */

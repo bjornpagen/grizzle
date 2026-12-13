@@ -44,7 +44,7 @@ const Item = relation("Item", { session: int4, k: int8, v: int8 }, ["session", "
 const Base = schema(
 	"DefinitionAnalyses",
 	[Item],
-	[unit.sealed("Session", { session: int4 }, "keyed")]
+	[unit.sealed("Session", { session: int4 })]
 )
 
 /** Every item: the chain's bottom. */

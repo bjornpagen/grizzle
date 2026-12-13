@@ -44,8 +44,8 @@ export const migrationLocks = Effect.fn("migrationLocks")(function* (
  * committed served file states (engine served/reserve.ts servedReserve), the relations a session's first call locks
  * with their indexes and the TOAST relations it writes, as lockedRelationsOf counts them, plus the server's own locks
  * of a transaction. A server serves every call only where its max_locks_per_transaction holds this and the call's
- * keys beside it: a "keyed" unit's keys one entry each, a "bulk" unit's at most its own lock past the call's budget
- * (bulkKeys). The directory is read as migrationLocks reads it (committed.ts committedInstallations), each login's
+ * keys beside it: each unit's own lock and its keys one entry each, or past the call's budget its own lock alone.
+ * The directory is read as migrationLocks reads it (committed.ts committedInstallations), each login's
  * committed served file as a layer reads it, so a file no `grizzle generate` of this grizzle wrote is refused.
  */
 export const servedLocks = Effect.fn("servedLocks")(function* (

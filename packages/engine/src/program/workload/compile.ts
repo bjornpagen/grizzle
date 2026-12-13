@@ -1,12 +1,12 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { type DefectLog, defectsKept, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { type DefectLog, defect, defectsKept, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { CheckedSchema, RealityWorld, RoleWorld } from "#compiler/analysis/schema.ts"
 import { type AdmittedQuery, checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
-import { type CompileError, malformedDescription, within } from "#compiler/core/errors.ts"
+import { type CompileError, malformedDescription, ruleRefused, within } from "#compiler/core/errors.ts"
 import { type LoginName, ProgramName, type RoleName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -104,6 +104,8 @@ import { joinedReach } from "#compiler/sql/reach.ts"
 import { type AccessIndexRequest, rowsText } from "#compiler/sql/requests.ts"
 import { compileChangeSet, type WriteFrontend } from "#compiler/write/frontend/compile.ts"
 import type { ServableWrite } from "#compiler/write/program/served.ts"
+import type { LoadedWrite, LoadProgram } from "#compiler/load/compile.ts"
+import { variantsMap } from "#compiler/served/variants.ts"
 
 interface WorkloadOptions {
 	/** The workload schema's artifacts, as the installation the plan extends names them. */
@@ -284,7 +286,8 @@ const programPlan = (
 				}
 			})
 		}
-		case "changeSet": {
+		case "changeSet":
+		case "loaded": {
 			const world = reads.world
 			return Result.map(
 				changeSetIr(
@@ -627,6 +630,53 @@ const servedPrograms = (
 		}))
 }
 
+/** The refusal of a login that holds a loaded member and more than one role (servedLoads). */
+const loadedLoginRefusal = "a login of a loaded member holds one role: its load enters that role's claims"
+
+/**
+ * The loaded members of the login `login`'s workloads `workloads` (workload loaded), each with its write of each set of
+ * its fill contexts as its one role `roles` holds it compiled (load/compile.ts LoadProgram); refused, at the login,
+ * where the login holds a loaded member and more than one role, since a load enters its one role's claims.
+ */
+const servedLoads = (
+	login: LoginName,
+	workloads: ReadonlyArray<ParsedWorkload>,
+	roles: ReadonlyMap<RoleName, ServableRole>
+): Result.Result<ReadonlyArray<LoadProgram>, ChangeRefused> => {
+	const loaded = workloads.flatMap((w) => w.programs.filter((p) => p.desc.kind === "loaded"))
+	const [role, ...others] = roles.values()
+	if (!isNonEmpty(loaded)) {
+		return Result.ok([])
+	}
+	if (role === undefined || others.length > 0) {
+		return Result.err({
+			place: { kind: "login" },
+			error: ruleRefused(SourceLoc("loaded", []), loadedLoginRefusal)
+		})
+	}
+	return Result.ok(
+		loaded.map(
+			(p): LoadProgram => ({
+				login,
+				member: ProgramName(p.name),
+				desc: p.desc,
+				variants: variantsMap(
+					defined(role.members.get(p.name), `the loaded member ${p.name} of login ${login}'s role`),
+					(form): LoadedWrite => loadedWriteOf(form.entry.compiled)
+				)
+			})
+		)
+	)
+}
+
+/** A loaded member's compiled write as its load is compiled from (load/compile.ts LoadedWrite). */
+const loadedWriteOf = (compiled: ServableWrite): LoadedWrite => {
+	const load = compiled.load
+	return load.kind === "load"
+		? { load, written: compiled.frontend.written.map((r) => r.name), locks: compiled.locks }
+		: defect("a loaded member's write compiled for its load")
+}
+
 /**
  * A workload a plan is given, parsed once (PlannedWorkload): a workload value workload(...) built, or a WorkloadDesc
  * with the schema it belongs to, the caller's value read once at the builder's boundary before it is decoded. A
@@ -862,6 +912,7 @@ const programFootprint = (
 			])
 		case "answered":
 		case "changeSet":
+		case "loaded":
 			return Result.ok([])
 		case "clocked":
 			return programFootprint(program.program, reads, program.clock)
@@ -1140,6 +1191,9 @@ export interface ServedWorkloadPlan<S extends ParamSource = ParamSource> extends
 	/** Every program of every login, its plans each statement its served file may send (servedPrograms), whose reads'
 	 * requests the installation asks an index for. */
 	readonly programs: ReadonlyArray<ServedProgram>
+	/** Every loaded member of every login with its write of each set of its fill contexts (servedLoads), which the
+	 * installation compiles to its load. */
+	readonly loads: ReadonlyArray<LoadProgram>
 	/** Every role of every login with its world views (servedWorldViews), which the installation creates them from. */
 	readonly worldViews: ReadonlyArray<RoleWorldViews>
 }
@@ -1359,6 +1413,7 @@ export const servedWorkload = <S extends ParamSource>(
 			return Result.err({ kind: "workload", error: certified.error })
 		}
 		const programs: Array<ServedProgram> = []
+		const loads: Array<LoadProgram> = []
 		const compiledReads = new Map<LoginName, ReadonlyMap<RoleName, RoleReads>>()
 		const readCompiles = new ReadCompiles(readers)
 		const compiledLogins = logins.filter((login) => changes.has(login.name))
@@ -1387,6 +1442,11 @@ export const servedWorkload = <S extends ParamSource>(
 				return Result.err({ kind: "login", login: login.name, refused: reads.value.error })
 			}
 			compiledReads.set(login.name, reads.value.value)
+			const loaded = servedLoads(login.name, login.workload, roles)
+			if (!loaded.ok) {
+				return Result.err({ kind: "login", login: login.name, refused: loaded.error })
+			}
+			appendAll(loads, loaded.value)
 			appendAll(
 				programs,
 				servedPrograms(login.name, login.workload, [
@@ -1409,7 +1469,8 @@ export const servedWorkload = <S extends ParamSource>(
 			reaches: servedReaches(served, compiledReads),
 			calls,
 			programs,
-			worldViews: servedWorldViews(served, programs)
+			worldViews: servedWorldViews(served, programs),
+			loads
 		})
 	}, servedRefusals)
 }

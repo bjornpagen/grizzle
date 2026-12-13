@@ -54,9 +54,10 @@ export const artifactFormat = 14
  * @formatConstant each file's shape: the digest of its type, by test/support/record-shape.ts
  */
 export const recordShapes: { readonly [F in FormattedFile]: string } = {
-	snapshot: "2508bc41174c31eba782a32eb8010959068fd8166d7d53bc94c65bf7e5225d86",
+	snapshot: "0796beb2e4d732baee908d59a710c9095dc56465703c2d56c747383c5e1db62d",
 	meta: "63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5",
-	served: "7758a4fdfc037255b467c3a99754315fee57af4b497b954acc2f73c551060d1c",
+	served: "c6c4dc0f7b018be67a3c88044580a644b202c3f620753b68c1a740b9a73b1787",
+	load: "7d1776e5fae345dd1abf129c72ad8dd9cadfd689b53a552c2f5992ae9490f887",
 	openapi: "3e3e2a4de40437f3af3f9760e66d5049e9b25fdc863fe7eec390bf9be8b99b99",
 	mcp: "349980ead415c5304916838276e6e322f7733cf7c80952b2e7c196302b790a91"
 }
@@ -70,6 +71,7 @@ export const formatOf: { readonly [F in FormattedFile]: string } = {
 	snapshot: `${artifactFormat}:${recordShapes.snapshot}`,
 	meta: `${artifactFormat}:${recordShapes.meta}`,
 	served: `${artifactFormat}:${recordShapes.served}`,
+	load: `${artifactFormat}:${recordShapes.load}`,
 	openapi: `${artifactFormat}:${recordShapes.openapi}`,
 	mcp: `${artifactFormat}:${recordShapes.mcp}`
 }

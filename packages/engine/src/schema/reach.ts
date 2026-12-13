@@ -89,6 +89,7 @@ const programParts = (described: ProgramDesc): ReadonlyArray<ProgramPart> => {
 		case "answered":
 			return [{ kind: "query", query: program.query }]
 		case "changeSet":
+		case "loaded":
 			return [
 				...program.changeSet.strata
 					.flatMap((s) => s.members)

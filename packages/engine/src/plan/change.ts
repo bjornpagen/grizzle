@@ -34,13 +34,7 @@ export {
 } from "#compiler/write/changeset/value.ts"
 export { outcomeKind } from "#compiler/runtime/write/net.ts"
 export type { RelationCounts, WrittenCounts } from "#compiler/core/counts.ts"
-export {
-	type BindFrame,
-	inForce,
-	narrowed,
-	type Transport
-} from "#compiler/runtime/write/transport.ts"
-export type { InputTransport, LockTable, StageTexts } from "#compiler/sql/ast.ts"
+export type { LockTable, StageTexts } from "#compiler/sql/ast.ts"
 export type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
 export { claimsKeyOf, entryKeyOf, fillContexts } from "#compiler/write/frontend/entry.ts"
 export {
@@ -123,14 +117,12 @@ export type { ExecutionPart } from "#compiler/runtime/write/executions.ts"
 export type { ClosedRows, ClosedTable } from "#compiler/ir/rel.ts"
 export { closedNamed } from "#compiler/runtime/write/fill.ts"
 export {
-	type CallLocks,
 	type FlightStatement,
 	type FlightWrite,
 	loadWrite,
 	type NothingRecorded,
 	type ServedWrite,
 	type StageStep,
-	type WriteAdvice,
 	type WriteCounts,
 	type WriteImmediate
 } from "#compiler/runtime/write/flight.ts"
@@ -170,3 +162,10 @@ export {
 export { variantOn, variantsTraverse } from "#compiler/served/variants.ts"
 export type { Repeat } from "#compiler/core/effect.ts"
 export { repeatOfVariants } from "#compiler/write/program/repeat.ts"
+export {
+	type BindRefusal,
+	type BoundDocument,
+	bindDocument,
+	copyStages
+} from "#compiler/load/ingest.ts"
+export { type DocOrdinal, docOrdinal } from "#compiler/load/types.ts"

@@ -25,7 +25,7 @@ import type { SubstrateCase } from "#test/support/substrate/substrate.ts"
 const Note = relation("Note", { id: int4, n: int4 }, ["id"])
 
 /** One mutable relation: the login the settle runs as is the one grizzle installs for it. */
-const Notes = schema("settle", [Note], [mutable(Note), unit("Noted", { id: int4 }, "keyed")])
+const Notes = schema("settle", [Note], [mutable(Note), unit("Noted", { id: int4 })])
 
 const programs = Object.freeze({
 	put: ChangeSet.empty(Notes).put(Note, []),
@@ -76,7 +76,7 @@ const openTransaction = (session: SealedSession): Effect.Effect<string> =>
 		const answers: Array<Answer> = []
 		session.send(
 			[
-				{ _tag: "control", control: { kind: "begin", access: "readWrite", snapshot: "statement" } },
+				{ _tag: "control", control: { kind: "begin", access: "readWrite", snapshot: "statement", tables: [] } },
 				oneShotStatement(xidAssigned, [])
 			],
 			(index, answer) => {

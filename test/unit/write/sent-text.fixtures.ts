@@ -66,7 +66,7 @@ const compiledOf = (w: Written) => {
 		"Sent",
 		[...inserted, deleted],
 		[
-			unit("Ref", { ref: int4 }, "keyed"),
+			unit("Ref", { ref: int4 }),
 			mutable(deleted),
 			...Arr.map(inserted, (r) => key(on(r, "ref")))
 		]
@@ -104,8 +104,8 @@ export const sentPairs = (n: number): ReadonlyArray<SentPair> => {
 		if (s.kind !== "parted" || loaded?.kind !== "parted") {
 			return []
 		}
-		const exported = gCompile.assembled(s.form.units, "bound")
-		const sent = loaded.form.sentFor(() => true, "bound")
+		const exported = gCompile.assembled(s.form.units)
+		const sent = loaded.form.sentFor(() => true)
 		return sent === undefined
 			? []
 			: [
@@ -129,7 +129,7 @@ export const wholePairs = (w: Written): ReadonlyArray<WholePair> => {
 	const own = Arr.filter(compiled.artifact.statements, (s) => s.step.kind !== "readBack")
 	return Arr.flatMap(flight.statements, (loaded) => {
 		const statement = own[loaded.index]
-		const sent = loaded.kind === "parted" ? loaded.form.sentFor(() => true, "bound") : undefined
+		const sent = loaded.kind === "parted" ? loaded.form.sentFor(() => true) : undefined
 		return statement === undefined || sent === undefined
 			? []
 			: [{ index: loaded.index, whole: statement.spec.sql, sent: sent.text.sql }]

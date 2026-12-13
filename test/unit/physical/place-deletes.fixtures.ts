@@ -77,7 +77,7 @@ const loginOf = (cleared: Cleared) => {
 		[
 			key(on(Session, "child", "item", "stage")),
 			ordered(on(Mark, "child", "item", "n", "at"), fin(Session, "marks")),
-			unit("Item", { child: int4, item: int4 }, "keyed"),
+			unit("Item", { child: int4, item: int4 }),
 			mutable(Session),
 			mutable(Mark),
 			mutable(Note)
@@ -185,7 +185,7 @@ export const sentOf = (cleared: Cleared): Sent => {
 			)
 		),
 		advice: Arr.join(
-			Arr.flatMap(changes, (change) => [change.program.advice.bound, change.program.advice.staged]),
+			Arr.map(changes, (change) => change.program.advice),
 			" "
 		)
 	}

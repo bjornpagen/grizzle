@@ -39,8 +39,7 @@ import {
 	storedColumnKey,
 	type StoredColumnKey,
 	type Target,
-	type WithClause,
-	boundArraysOf
+	type WithClause
 } from "#compiler/sql/ast.ts"
 import { and, cast, mapTargets, sameTypeRef, setBodyOf, withArms } from "#compiler/sql/build.ts"
 
@@ -389,10 +388,8 @@ export class Tracer {
 			case "arrays": {
 				const source = item.source
 				switch (source.kind) {
-					case "columns":
-					case "input": {
-						const arrays = source.kind === "input" ? boundArraysOf(source.arrays) : source
-						const array = arrays.columns.find((c) => c.definition.name === column)
+					case "columns": {
+						const array = source.columns.find((c) => c.definition.name === column)
 						return [array === undefined ? "unproved" : this.#supplied(array.array.number, claim)]
 					}
 					case "carried":
@@ -400,6 +397,7 @@ export class Tracer {
 						const array = source.columns.find((c) => c.definition.name === column)
 						return array === undefined ? ["unproved"] : this.expr(array.array, scope, claim)
 					}
+					case "input":
 					case "count":
 						return ["unproved"]
 				}

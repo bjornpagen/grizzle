@@ -314,6 +314,15 @@ export const servedDirectory = "served"
 /** The file of a login's served workload, within its schema's migrations directory. */
 export const servedPath = (login: string): string => `${servedDirectory}/${login}.json`
 
+/** The directory, beside the served files', that holds a schema's load files (load/served.ts ServedLoad). */
+export const loadDirectory = "loads"
+
+/** The stem of the load file of the loaded member `member` of the login `login`, `<login>.<member>`. */
+export const loadStem = (login: string, member: string): string => `${login}.${member}`
+
+/** The load file of stem `stem` (loadStem), within its schema's migrations directory. */
+export const loadPath = (stem: string): string => `${loadDirectory}/${stem}.json`
+
 /** The directory, beside the served files', that holds a schema's MCP catalogues (live/catalogue.ts). */
 export const mcpDirectory = "mcp"
 

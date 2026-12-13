@@ -129,18 +129,21 @@ export interface BorrowStep {
  * in the order it took them, and `exclusive`, whether it took the id at each subscript exclusive, the arrays it hands
  * the borrow function, each as its text, which a guarded flight's guard reads back right after it, `{}` where a guarded
  * flight's borrow takes no lock (write/program/served.ts); `held`, the count of locks every borrow of the
- * transaction took so far, which sizes the next one's budget; and `sharedKinds`, the kinds' own locks every borrow of
- * the transaction took shared, which a later borrow of the transaction, its judge's, never escalates, taking their keys
- * in place of an exclusive lock over a shared one it holds, so no lock is ever taken shared and then exclusive. Each is local to the call's
- * transaction, and no statement reads one to skip a lock: a value a caller sets before a borrow only moves that
- * transaction's own budget. grizzle's own custom settings, beside grizzle.claims (sql/print.ts) and the carriers'
+ * transaction took so far, which sizes the next one's budget; `sharedKinds`, the kinds' own locks every borrow of the
+ * transaction took shared, which a later borrow of the transaction, its judge's, never escalates, taking their keys in
+ * place of an exclusive lock over a shared one it holds, so no lock is ever taken shared and then exclusive; and
+ * `exclusiveKinds`, the kinds' own locks every borrow of the transaction took exclusive, whose keys a later borrow takes
+ * none of, its kind's lock covering them. Each is local to the call's transaction, and no statement reads one to skip a
+ * lock: the borrow function takes a kind they name again in its mode (write/borrow/function.ts), so a value a caller
+ * sets before a borrow only moves that transaction's own budget. grizzle's own custom settings, beside grizzle.claims (sql/print.ts) and the carriers'
  * (sql/carriers.ts carrierSetting), none of whose names they are.
  */
 export const borrowedSettings = {
 	ids: "grizzle.__borrowed",
 	exclusive: "grizzle.__borrowed_exclusive",
 	held: "grizzle.__borrow_held",
-	sharedKinds: "grizzle.__borrow_shared_kinds"
+	sharedKinds: "grizzle.__borrow_shared_kinds",
+	exclusiveKinds: "grizzle.__borrow_exclusive_kinds"
 } as const
 
 /**

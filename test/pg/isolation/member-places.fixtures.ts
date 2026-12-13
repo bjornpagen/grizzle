@@ -99,7 +99,7 @@ const memberPlaces = (name: string) => {
 		name,
 		[Blueprint, Version, VersionFramework, Weight],
 		[
-			unit("Blueprint", { blueprint: int4 }, "keyed"),
+			unit("Blueprint", { blueprint: int4 }),
 			contained(on(Version, "blueprint"), on(Blueprint, "blueprint")),
 			frameworks,
 			weights,

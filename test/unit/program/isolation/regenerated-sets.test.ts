@@ -247,8 +247,8 @@ const putLogin = () => {
 		[T, R],
 		[
 			contained(on(R, "h"), on(T, "x")),
-			unit("Ts", { x: int4 }, "keyed"),
-			unit("Bs", { b: int4 }, "keyed"),
+			unit("Ts", { x: int4 }),
+			unit("Bs", { b: int4 }),
 			mutable(T),
 			mutable(R)
 		]
@@ -285,8 +285,8 @@ const digestLogin = (form: "put" | "insert") => {
 		[T, R],
 		[
 			contained(on(R, "h"), on(T, "x")),
-			unit("Ts", { x: sha256 }, "keyed"),
-			unit("Bs", { b: int4 }, "keyed"),
+			unit("Ts", { x: sha256 }),
+			unit("Bs", { b: int4 }),
 			mutable(T),
 			mutable(R)
 		]

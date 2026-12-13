@@ -45,8 +45,8 @@ const repeatShape = (name: string): Shape => {
 		name,
 		[Title, Version],
 		[
-			unit.sealed("T", { d: sha256 }, "keyed"),
-			unit("K", { k: int4 }, "keyed"),
+			unit.sealed("T", { d: sha256 }),
+			unit("K", { k: int4 }),
 			contained(on(Version, "d"), on(Title, "d"))
 		]
 	)
@@ -119,8 +119,13 @@ export type RepeatFeature =
 /** The bytes of the title a witness publishes. */
 const titleOf = (w: Witness): Uint8Array => new TextEncoder().encode(`the ${w} title`)
 
-/** The advisory locks backend $1 holds, granted. */
-const advisoryHeld = `SELECT count(*)::int4 FROM pg_catalog.pg_locks WHERE locktype = 'advisory' AND granted AND pid = $1::int4`
+/**
+ * The advisory locks of keys backend $1 holds, granted: those whose id sets the key bit, bit 47 (core/certificate.ts
+ * keyPrefix), bit 15 of pg_locks' classid, the id's high word, of the one-key form (objsubid 1); a kind's own lock, the
+ * two-key form (objsubid 2), which every borrow takes shared before
+ * its keys (write/borrow/function.ts), is none of them.
+ */
+const advisoryHeld = `SELECT count(*)::int4 FROM pg_catalog.pg_locks WHERE locktype = 'advisory' AND granted AND pid = $1::int4 AND objsubid = 1 AND (classid::pg_catalog.int8 & 32768) <> 0`
 
 /** Runs witness `w` over `s` (see `witnesses`); `note` sees what it reached. Dies where a claim fails. */
 export const runRepeat = (s: InstalledShape, w: Witness, note: (f: RepeatFeature) => void) =>
@@ -208,7 +213,7 @@ export const runRepeat = (s: InstalledShape, w: Witness, note: (f: RepeatFeature
 						if (count !== 1) {
 							return yield* Effect.die(
 								new Error(
-									`${actor.name} holds ${count} advisory locks, its version's alone expected`
+									`${actor.name} holds ${count} advisory locks of keys, its version's alone expected`
 								)
 							)
 						}

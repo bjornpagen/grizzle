@@ -76,7 +76,7 @@ const Item = relation(
 const Items = schema(
 	"EqualedLiterals",
 	[Item],
-	[unit("Item", { id: int4 }, "keyed"), mutable(Item)]
+	[unit("Item", { id: int4 }), mutable(Item)]
 )
 
 /** The case's login: one role, its one member deleting Item at the call's id and at the case's literal. */

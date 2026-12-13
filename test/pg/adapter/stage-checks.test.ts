@@ -152,7 +152,7 @@ export const aStagesCopyAdmitsAVariantRowExactlyWhereItsDomainDoes = property.ex
 						copied(
 							stage,
 							succeeded(
-								copyRows("Case", [{ document: 0, count: 1, columns: columnsOf(drawnOf(row)) }])
+								copyRows("Case", { document: 0, count: 1, columns: columnsOf(drawnOf(row)) })
 							)
 						),
 						said(`SELECT pg_catalog.count(*)::pg_catalog.text FROM pg_temp."grizzle_s_reply"`),
@@ -237,13 +237,11 @@ export const aSessionsStageHoldsNoInstallationTypeAMigrationAltersOrDrops = prop
 						copied(
 							stage,
 							succeeded(
-								copyRows("Case", [
-									{
-										document: 0,
-										count: 1,
-										columns: columnsOf(drawnOf("another arm's domain field NULL"))
-									}
-								])
+								copyRows("Case", {
+									document: 0,
+									count: 1,
+									columns: columnsOf(drawnOf("another arm's domain field NULL"))
+								})
 							)
 						),
 						commit

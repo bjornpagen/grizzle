@@ -332,6 +332,7 @@ const childStatementsOf = (s: PlStatement): ReadonlyArray<PlStatement> => {
 		case "returnQuery":
 		case "into":
 		case "setConstraints":
+		case "deleteEach":
 			return []
 	}
 }
@@ -448,6 +449,8 @@ const setBy = (s: PlStatement): ReadonlyArray<string> => {
 			return s.variables
 		case "forRange":
 			return [s.variable]
+		case "deleteEach":
+			return [`${s.cursor}_row`]
 		case "if":
 		case "case":
 		case "whenFound":
@@ -830,6 +833,7 @@ const upkeepRunOf = (routine: JudgeFunction, s: PlStatement): UpkeepRun => {
 		case "return":
 		case "returnQuery":
 		case "setConstraints":
+		case "deleteEach":
 			return assert.fail(
 				`${routine.created.name.name}, an upkeep's function, runs writes alone, not a ${s.kind}`
 			)
@@ -1326,13 +1330,14 @@ const givenIn = (name: string, type: TypeRef, text: string): PlStatement => ({
 })
 
 /**
- * What the judge runs where it judges (physical/ddl/rules.ts judgeRun): the ELSE of its body's one IF, whose branch, its
- * firing nested inside a capture, judges nothing.
+ * What the judge runs where it judges (physical/ddl/rules.ts judgeRun): the ELSE of its body's IF whose branch, its
+ * firing nested inside a capture, judges nothing, the IF past the prologue by which it yields to the owner's apply
+ * (physical/ddl/definer.ts yieldToOwnerApply), whose ELSE is none.
  */
 const judgingOf = (judge: JudgeFunction): ReadonlyArray<PlStatement> => {
-	const [run] = judge.created.body.body
-	return run.kind === "if"
-		? run.else
+	const run = Arr.findFirst(judge.created.body.body, (s) => s.kind === "if" && s.else.length > 0)
+	return run._tag === "Some" && run.value.kind === "if"
+		? run.value.else
 		: assert.fail("the judge's run, an IF of its firing nested inside a capture whose ELSE judges")
 }
 

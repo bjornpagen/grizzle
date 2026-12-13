@@ -57,7 +57,8 @@ const joined: PreparedStatement = {
 		types: []
 	}),
 	params: [],
-	intake: { kind: "kept" }
+	intake: { kind: "kept" },
+	tables: []
 }
 
 /** The plan a session holds for `joined`: EXPLAIN EXECUTE of its name, which reads the session's cached plan. */

@@ -110,10 +110,9 @@ const writeStep = (statement: ServedStatement): SentStep => {
 	}
 }
 
-/** A write statement as a call that binds its inputs sends it, a single statement by its every unit (see
- * SentStatement). */
+/** A write statement as a call sends it, a single statement by its every unit (see SentStatement). */
 const writeStatement = (statement: ServedStatement): SentStatement => {
-	const named = prepared(assembled(statement.form.units, "bound"))
+	const named = prepared(assembled(statement.form.units))
 	return { name: named.name, sql: named.sql, step: writeStep(statement) }
 }
 
@@ -145,7 +144,7 @@ const variantCalls = (variants: ServedVariants): ReadonlyArray<CallStatements> =
 			: [
 					{
 						call: { kind: "change", contexts, locks: borrowedLocks(change) },
-						advice: change.program.advice.bound,
+						advice: change.program.advice,
 						statements: [first, ...rest]
 					}
 				]

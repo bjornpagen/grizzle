@@ -51,7 +51,7 @@ const build = (name: string) =>
 		[
 			counted(on(Player, "team"), fin(Team, "size")),
 			contained(on(Player, "team", "color"), on(Team, "id", "color")),
-			unit("Row", { id: int8 }, "keyed"),
+			unit("Row", { id: int8 }),
 			mutable(Team),
 			mutable(Player),
 			mutable(Roster),

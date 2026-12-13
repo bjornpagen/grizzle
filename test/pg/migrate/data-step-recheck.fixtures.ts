@@ -77,8 +77,8 @@ const familyOf = (name: string) => {
 		[
 			contained(on(Child, "g", "p"), on(Parent, "g", "p")),
 			contained(on(Toy, "g", "p"), on(Parent, "g", "p")),
-			unit("Family", { g: int4 }, "keyed"),
-			unit("Kin", { c: int4 }, "keyed")
+			unit("Family", { g: int4 }),
+			unit("Kin", { c: int4 })
 		]
 	)
 	const Childless = derived(
@@ -195,7 +195,7 @@ const notedOf = (
 		[Marks],
 		`${name}_note`,
 		[Note],
-		[unit("Noted", { n: int4 }, "keyed"), ...(change === "noted" ? [mutable(Note)] : [])]
+		[unit("Noted", { n: int4 }), ...(change === "noted" ? [mutable(Note)] : [])]
 	)
 	/**
 	 * The login that serves a read of each toys relation the version holds: a derived relation is stored only where a
@@ -289,7 +289,7 @@ const markedOf = (name: string, family: ReturnType<typeof familyOf>): Version =>
 		[Marks],
 		`${name}_note`,
 		[Note],
-		[unit("Noted", { n: int4 }, "keyed")]
+		[unit("Noted", { n: int4 })]
 	)
 	const reader = role(level, "reader", wholeEntriesOf(level), {
 		writes: {},

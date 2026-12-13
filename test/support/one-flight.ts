@@ -10,17 +10,15 @@ import {
 	flightRefusal,
 	flightsOf,
 	frameOf,
-	joinedFlights,
 	makeTap,
 	type WireWindow
 } from "#test/support/wire-tap.ts"
 
 /**
- * The round trips of a write, judged on the wire: a call's BEGIN and every statement go in one pipelined flight, so the
- * session writes once and reads every answer after, and its end follows alone in a second, COMMIT once every answer
- * came and none refused, else ROLLBACK (adapter/wire/batch.ts runCommitting; docs/errors-and-concurrency.md
- * "Transactions and concurrency"): two round trips. A write a deferred foreign key refused, 23503 at its COMMIT or at
- * the SET CONSTRAINTS ... IMMEDIATE before it, where PostgreSQL runs the deferred checks of the keys its rows touch
+ * The round trips of a write, judged on the wire: a call's BEGIN, its prologue, each COPY of its stages, every
+ * statement and its end go in one pipelined flight (adapter/wire/batch.ts runFramed), so the session writes once and
+ * reads every answer after: one round trip. A write a deferred foreign key refused, 23503 at its COMMIT or at the SET
+ * CONSTRAINTS ... IMMEDIATE before it, where PostgreSQL runs the deferred checks of the keys its rows touch
  * (adapter/wire/batch.ts Immediate), takes one more: its diagnosis (packages/grizzle/src/adapter/apply/run.ts
  * unmatchedWitness), the write's statements again and the key's witness query in a transaction of the same frame that
  * ends ROLLBACK, sent whole in one flight (docs/errors-and-concurrency.md "Errors and outcomes", Witness). No other call
@@ -32,8 +30,8 @@ import {
  */
 interface OneFlight<C extends ServedDbContext> {
 	readonly context: C
-	/** `effect`'s outcome, after asserting its traffic was its statements' flight and its end's, BEGIN and the
-	 * transaction's end their only simple queries, before its diagnosis after a refusal by a deferred foreign key, or no
+	/** `effect`'s outcome, after asserting its traffic was its one flight, BEGIN and the transaction's end its only
+	 * simple queries, before its diagnosis after a refusal by a deferred foreign key, or no
 	 * traffic at all; and that a refusal came from where `refusedBy` lets it. */
 	readonly judged: <A, E, R>(
 		label: string,
@@ -101,10 +99,8 @@ export const oneFlight = <C extends ServedDbContext>(
 				const before = tap.since(origin)
 				const value = yield* Effect.result(effect)
 				const window = tap.since(mark)
-				const [opening, closing, diagnosis] = flightsOf(window)
-				if (opening !== undefined) {
-					/** The write's two round trips, its statements' and its end's, as one window. */
-					const write = joinedFlights(closing === undefined ? [opening] : [opening, closing])
+				const [write, diagnosis] = flightsOf(window)
+				if (write !== undefined) {
 					const refusal = flightRefusal(write, before)
 					assert.ok(
 						refusedBy === "any" || refusal === undefined || !refusal.deferred,
@@ -117,8 +113,8 @@ export const oneFlight = <C extends ServedDbContext>(
 						refusal.sqlstate === sqlstates.foreignKeyViolation
 					assert.equal(
 						window.roundTrips,
-						diagnosed ? 3 : 2,
-						`${label}: round trips on the wire, its statements' and its end's${diagnosed ? " and its diagnosis's" : ""}`
+						diagnosed ? 2 : 1,
+						`${label}: round trips on the wire, its flight's${diagnosed ? " and its diagnosis's" : ""}`
 					)
 					writeFrame(label, "the flight", write)
 					if (diagnosis !== undefined) {

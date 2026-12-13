@@ -59,7 +59,7 @@ import {
 	clauseFree,
 	policyFilters
 } from "#compiler/sql/ast.ts"
-import { boundArraysOf, presentItems } from "#compiler/sql/ast.ts"
+import { presentItems } from "#compiler/sql/ast.ts"
 import { amongCondition, amongRows, domainPredicate, types } from "#compiler/sql/build.ts"
 import { type Lexed, lex, type Token } from "#compiler/sql/lexer.ts"
 import { operandsAlias } from "#compiler/sql/operands.ts"
@@ -1471,9 +1471,25 @@ class StatementAuditor {
 					this.defineRelation(item.alias, "alias")
 					return
 				}
-				const arrays = source.kind === "input" ? boundArraysOf(source.arrays) : source
+				if (source.kind === "input") {
+					this.at("source", () => {
+						for (const [i, { definition }] of source.arrays.columns.entries()) {
+							this.at(i, () => {
+								this.type(definition.type)
+								this.collatable(definition.type, definition.collation, "column definition")
+							})
+						}
+						return this.columnList(
+							Arr.map(source.arrays.columns, (column) => column.definition.name),
+							"staged input",
+							true
+						)
+					})
+					this.defineRelation(item.alias, "alias")
+					return
+				}
 				this.at("source", () => {
-					for (const [i, { definition, array }] of arrays.columns.entries()) {
+					for (const [i, { definition, array }] of source.columns.entries()) {
 						this.at(i, () => {
 							this.type(definition.type)
 							this.collatable(definition.type, definition.collation, "column definition")
@@ -1489,7 +1505,7 @@ class StatementAuditor {
 						})
 					}
 					return this.columnList(
-						Arr.map(arrays.columns, (column) => column.definition.name),
+						Arr.map(source.columns, (column) => column.definition.name),
 						"input arrays",
 						true
 					)
@@ -2222,6 +2238,8 @@ class StatementAuditor {
 			case "begin":
 			case "commit":
 			case "rollback":
+			case "savepoint":
+			case "rollbackToSavepoint":
 				return
 			case "setConstraintsImmediate":
 				if (statement.constraints !== "all") {
@@ -3980,6 +3998,8 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "begin":
 		case "commit":
 		case "rollback":
+		case "savepoint":
+		case "rollbackToSavepoint":
 		case "setConstraintsImmediate":
 		case "fillStored":
 		case "createSchema":

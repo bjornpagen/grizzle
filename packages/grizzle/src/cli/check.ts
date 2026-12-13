@@ -11,7 +11,6 @@ import {
 	Result
 } from "effect"
 import { matchesFile, readText } from "#adapter/boundary/files.ts"
-import type { ServedEntry } from "#adapter/served/compile.ts"
 import type { Committed, Installation } from "#cli/committed.ts"
 import { type CliError, cliError, fileFailure, renderedReason, TreeUnread } from "#cli/errors.ts"
 import {
@@ -34,8 +33,9 @@ import {
 	schemaDirectory
 } from "#cli/files.ts"
 import {
+	type EntryFile,
 	eachServedFile,
-	loginText,
+	entryFiles,
 	plannedFrom,
 	type SchemaPlan,
 	type ServedBasis
@@ -104,6 +104,12 @@ const loginRules = {
 		stale: "catalogueStale",
 		extra: "catalogueExtra",
 		parting: () => Effect.succeed(Option.none<string>())
+	},
+	load: {
+		missing: "loadMissing",
+		stale: "loadStale",
+		extra: "loadExtra",
+		parting: () => Effect.succeed(Option.none<string>())
 	}
 } as const satisfies {
 	readonly [K in LoginFileKind]: {
@@ -118,44 +124,29 @@ const loginRules = {
 }
 
 /**
- * The finding of a login's committed file of `kind`, at `path` in `committed` where it lies relative to `cwd`
- * (`where`), against the one generate writes under the draft's snapshot, `entry`'s: none for a file whose bytes are its
+ * The finding of a file a login's compile gives (generate.ts EntryFile), at `path` in `committed` where it lies relative
+ * to `cwd` (`where`), against the one generate writes under the draft's snapshot: none for a file whose bytes are its
  * text's, read a block at a time and held to the text as it is read (files.ts matchesFile), one for a file whose bytes
- * part from it, one for a login with none, and one for a file of a kind the login's compile gives none of. A file that cannot be read is no finding: it fails the check
- * (TreeUnread), as a directory that cannot be read does (checkCommitted).
+ * part from it, and one for a file of none. A file that cannot be read is no finding: it fails the check (TreeUnread),
+ * as a directory that cannot be read does (checkCommitted).
  */
-const loginFinding = (
+const fileFinding = (
 	schema: ConfiguredSchema,
-	kind: LoginFileKind,
-	entry: ServedEntry,
+	login: string,
+	file: EntryFile,
 	committed: ReadonlyMap<string, string>,
-	where: (login: string) => string
+	where: (key: string) => string
 ): Effect.Effect<ReadonlyArray<CheckFinding>, TreeUnread, FileSystem.FileSystem> => {
-	const rules = loginRules[kind]
-	const path = committed.get(entry.login)
-	const file = loginText(schema, entry, kind)
-	if (file.kind === "none") {
-		return Effect.succeed(
-			path === undefined
-				? []
-				: [
-						finding(
-							schema,
-							rules.extra,
-							where(entry.login),
-							`login ${entry.login}: ${refusalText[rules.extra].problem}`
-						)
-					]
-		)
-	}
+	const rules = loginRules[file.kind]
+	const path = committed.get(file.key)
 	const expected = file.text
 	if (path === undefined) {
 		return Effect.succeed([
 			finding(
 				schema,
 				rules.missing,
-				where(entry.login),
-				`login ${entry.login}: ${refusalText[rules.missing].problem}`
+				where(file.key),
+				`login ${login}: ${refusalText[rules.missing].problem}`
 			)
 		])
 	}
@@ -166,8 +157,8 @@ const loginFinding = (
 					finding(
 						schema,
 						rules.stale,
-						where(entry.login),
-						`login ${entry.login}, ${Option.match(part, {
+						where(file.key),
+						`login ${login}, ${Option.match(part, {
 							onNone: () => "",
 							onSome: (text) => `${text}: `
 						})}${refusalText[rules.stale].problem}`
@@ -185,25 +176,29 @@ const loginFinding = (
 	)
 }
 
-/** The findings of each committed login file of `kind` of a login the configuration does not list, in login order. */
+/**
+ * The findings of each committed file of `kind` no login's compile gives (`given`, its keys), in key order: a file of a
+ * login the configuration does not list, of a kind a listed login's compile gives none of, or of a member a login no
+ * longer loads.
+ */
 const extraFindings = (
 	schema: ConfiguredSchema,
 	kind: LoginFileKind,
-	listed: ReadonlySet<string>,
+	given: ReadonlySet<string>,
 	committed: ReadonlyMap<string, string>,
-	where: (login: string) => string
+	where: (key: string) => string
 ): ReadonlyArray<CheckFinding> =>
 	Arr.map(
 		Arr.sort(
-			Arr.filter(Arr.fromIterable(committed.keys()), (login) => !listed.has(login)),
+			Arr.filter(Arr.fromIterable(committed.keys()), (key) => !given.has(key)),
 			Order.String
 		),
-		(login) =>
+		(key) =>
 			finding(
 				schema,
 				loginRules[kind].extra,
-				where(login),
-				`login ${login}: ${refusalText[loginRules[kind].extra].problem}`
+				where(key),
+				`${kind === "load" ? "load" : "login"} ${key}: ${refusalText[loginRules[kind].extra].problem}`
 			)
 	)
 
@@ -327,18 +322,17 @@ const servedFindings = Effect.fn("servedFindings")(function* (
 	phases: Phases
 ): Effect.fn.Return<ReadonlyArray<CheckFinding>, CliError, FileSystem.FileSystem | Path.Path> {
 	const paths = yield* Path.Path
-	const where = (kind: LoginFileKind) => (login: string) =>
-		paths.relative(cwd, Arr.join([schema.directory, loginFiles[kind].path(login)], "/"))
-	const served = yield* eachServedFile(compiled, plan, plan.served, phases, (entry) =>
-		Effect.map(
-			Effect.all(
-				Rec.map(loginFiles, (_, kind) =>
-					loginFinding(schema, kind, entry, committed[kind], where(kind))
-				)
+	const where = (kind: LoginFileKind) => (key: string) =>
+		paths.relative(cwd, Arr.join([schema.directory, loginFiles[kind].path(key)], "/"))
+	const served = yield* eachServedFile(compiled, plan, plan.served, phases, (entry) => {
+		const files = entryFiles(schema, entry)
+		return Effect.map(
+			Effect.forEach(files, (file) =>
+				fileFinding(schema, entry.login, file, committed[file.kind], where(file.kind))
 			),
-			(found) => ({ login: entry.login, found })
+			(found) => ({ given: Arr.map(files, (f) => [f.kind, f.key] as const), found: Arr.flatten(found) })
 		)
-	).pipe(
+	}).pipe(
 		Effect.map(Result.succeed),
 		Effect.catchTag("CliError", (refused) => refused.pipe(Result.fail, Effect.succeed)),
 		Effect.mapError(cliError)
@@ -353,11 +347,19 @@ const servedFindings = Effect.fn("servedFindings")(function* (
 			)
 		]
 	}
-	const listed = new Set(Arr.map(served.success, (s) => s.login))
-	return Arr.flatMap(loginFileKinds, (kind) => [
-		...Arr.flatMap(served.success, (login) => login.found[kind]),
-		...extraFindings(schema, kind, listed, committed[kind], where(kind))
-	])
+	const given = Arr.flatMap(served.success, (s) => s.given)
+	return [
+		...Arr.flatMap(served.success, (s) => s.found),
+		...Arr.flatMap(loginFileKinds, (kind) =>
+			extraFindings(
+				schema,
+				kind,
+				new Set(Arr.flatMap(given, ([k, key]) => (k === kind ? [key] : []))),
+				committed[kind],
+				where(kind)
+			)
+		)
+	]
 })
 
 /**

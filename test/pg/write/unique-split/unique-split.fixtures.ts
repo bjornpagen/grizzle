@@ -29,7 +29,7 @@ const build = (name: string) =>
 	schema(
 		name,
 		[Test],
-		[unit("TestUnit", { test: int8 }, "keyed"), mutable(Test), key(on(Test, "name"))]
+		[unit("TestUnit", { test: int8 }), mutable(Test), key(on(Test, "name"))]
 	)
 
 type Schema = ReturnType<typeof build>

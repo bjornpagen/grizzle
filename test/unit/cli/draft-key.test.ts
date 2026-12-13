@@ -104,8 +104,8 @@ export const twinProjectsOfOneSourceGiveOneKeyAndARealGenerateTracedInOneReadsNo
 			},
 			{
 				file: "packages/grizzle/src/cli/generate.ts",
-				original: "\t\t\t\tconst text = file.text\n",
-				replacement: '\t\t\t\tconst text = [...file.text, process.env["TZ"] ?? ""]\n',
+				original: '\t\t...own("served", textFile(entry.text)),',
+				replacement: '\t\t...own("served", textFile([...entry.text, process.env["TZ"] ?? ""])),',
 				why: "generate reads TZ into a served file, a variable no key names."
 			},
 			{

@@ -14,7 +14,6 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Option, Order, String as Str } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { FactTally } from "#compiler/core/text.ts"
 import { drawn as drawnField, natural } from "#compiler/public/fields.ts"
 import { fin, mutable, on, ordered, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -29,7 +28,6 @@ import {
 	walkedRoots
 } from "#compiler/runtime/write/nesting.ts"
 import type { InputData } from "#compiler/runtime/write/normalize.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { DigestBook } from "#compiler/scalar/values/bytes.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
@@ -62,8 +60,8 @@ export const Bodies = schema(
 	[Owner, Member],
 	[
 		ordered(on(Member, "owner", "at"), fin(Owner, "members")),
-		unit("Owner", { id: Id }, "keyed"),
-		unit("Members", { owner: Id }, "keyed"),
+		unit("Owner", { id: Id }),
+		unit("Members", { owner: Id }),
 		mutable(Owner),
 		mutable(Member)
 	]
@@ -313,9 +311,6 @@ export const byOwner = (
 		Order.mapInput(Order.Number, (f: StatedFact) => (order === "ascending" ? f.owner : -f.owner))
 	)
 
-/** The transport every set's write binds under: the wire's. */
-const setTransport = inForce(bindFrame)
-
 /**
  * What binding the insert of `facts` gives before any SQL (runtime/write/bind.ts bindWrite) through `insertOwners`: every
  * statement's executions and the rows it inserts, or its refusal, its law and its witness.
@@ -327,7 +322,7 @@ export const boundSet = (facts: ReadonlyArray<StatedFact>) =>
 			parsedOf(ChangeSet.empty(Bodies).insert(Owner, factsOf(facts, setLength))).inputs
 		)
 		const flight = offlineFlight(servableWrite(insertOwners), insertOwners.frontend.codes)
-		const write = succeeded(bindWrite(flight, { members, params: {}, transport: setTransport }))
+		const write = succeeded(bindWrite(flight, { members, params: {} }))
 		switch (write.kind) {
 			case "bound":
 				return {

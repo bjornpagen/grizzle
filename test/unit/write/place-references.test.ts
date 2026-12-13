@@ -132,7 +132,7 @@ const verdictOf = (c: Drawn): Verdict => {
 		"placereferences",
 		[Version, VersionFramework],
 		[
-			unit("Blueprint", { blueprint: int4 }, "keyed"),
+			unit("Blueprint", { blueprint: int4 }),
 			mutable(Version),
 			mutable(VersionFramework),
 			counted(on(VersionFramework, "blueprint", "version"), fin(Version, "frameworks")),

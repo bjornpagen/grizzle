@@ -1066,6 +1066,20 @@ const outlineOf = (
 					}
 					reach.expr(s.value)
 					return
+				case "deleteEach":
+					query("select", (t) => t.setQuery(s.query))
+					plans(s)
+					reach.setQuery(s.query)
+					reach.dml({
+						kind: "delete",
+						with: { kind: "none" },
+						table: s.table,
+						alias: "d",
+						using: [],
+						where: [],
+						returning: []
+					})
+					return
 				case "forQuery": {
 					query("select", (t) => t.setQuery(s.query))
 					plans(s)
@@ -1549,6 +1563,8 @@ class Indexed {
 			case "begin":
 			case "commit":
 			case "rollback":
+			case "savepoint":
+			case "rollbackToSavepoint":
 			case "setConstraintsImmediate":
 			case "fillStored":
 				return

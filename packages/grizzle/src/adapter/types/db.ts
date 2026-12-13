@@ -1,5 +1,5 @@
 import type { Effect, Stream } from "effect"
-import type { FittedCall, UnitRefused, UnitsConflict } from "#adapter/apply/fitted.ts"
+import type { FittedCall } from "#adapter/apply/fitted.ts"
 import type { CallDeadline, ReadSla } from "#adapter/deadline.ts"
 import type { OpenError } from "#adapter/errors/execution.ts"
 import type { DbLayerService, ServedRole } from "#adapter/types/layer.ts"
@@ -19,13 +19,13 @@ import type {
 	ServedValue,
 	ShapeFailure
 } from "#compiler/live/index.ts"
-import type { CallLocks } from "#compiler/plan/change.ts"
 import type {
 	AnyRole,
 	AnySchema,
 	AttestedFactsOf,
 	Invariant,
 	LawNameOf,
+	Loaded,
 	Phantom,
 	ReadsAttested,
 	ReadsToken
@@ -113,10 +113,14 @@ export interface DbOf<R, P> {
 
 /**
  * A Db's workload handles: each program of P under its name, for R (MemberHandle), so a handle of one Db's program is
- * no handle of another schema's.
+ * no handle of another schema's; a loaded member (workload Loaded) has none, since only the installation's owner runs a
+ * load (@bjornpagen/grizzle/deploy apply), so no served login's Db can.
  */
 export type WorkloadHandles<R, P> = {
-	readonly [K in keyof P]: MemberHandle<P[K], LawNamesOfRole<R>> &
+	readonly [K in keyof P as P[K] extends Loaded<unknown> ? never : K]: MemberHandle<
+		P[K],
+		LawNamesOfRole<R>
+	> &
 		Phantom<{ readonly schema: Invariant<R> }>
 }
 
@@ -276,7 +280,7 @@ export interface ChangeExplain<In, A, Ps, Key extends boolean> extends MeasureOf
 }
 
 /**
- * A served change member's call split at its lease, and a loader's units packed into calls, every call bound once:
+ * A served change member's call split at its lease, every call bound once:
  *
  * - `fit(input)`: the call fitted before any session is leased: its input admitted, its facts normalized and bound, its
  *   flight encoded, and that flight checked against every bound of its wire, each column's array (elements, bytes and
@@ -284,39 +288,18 @@ export interface ChangeExplain<In, A, Ps, Key extends boolean> extends MeasureOf
  *   It fails with the CallError its once would, a refusal of its laws the host decides among them, and answers a
  *   FittedCall holding the encoded call and how it fits (CallFit).
  * - `run(fitted)`: a fitted call's one transaction, sent as it was fitted, answered as once answers, bound by the
- *   deadline of the call it runs in (CallDeadline); `fit` and `pack` lease nothing and send nothing, so no deadline
- *   bounds them. `once(input)` is `fit` then `run`.
- * - `pack({ params, units })`: a loader's units, each a facts record its member takes whole, packed in order into
- *   fitted calls under `params`, each the longest run of the next units whose flight fits (apply/pack.ts). A unit
- *   refused alone fails it as UnitRefused, at its position; two units each admitted alone that state different facts at
- *   one key fail it as UnitsConflict, naming both.
- * - `locks`: how one call holds the server's lock table (CallLocks): the entries its transaction holds beside its
- *   borrows and the declared bulk units it borrows, by which a loader sizes its calls so none escalates a bulk unit
- *   (`bulkKeys` in `@bjornpagen/grizzle/locks`).
+ *   deadline of the call it runs in (CallDeadline); `fit` leases nothing and sends nothing, so no deadline bounds it.
+ *   `once(input)` is `fit` then `run`.
  */
 export interface ChangeFit<In, A, Ps, Key extends boolean, V, N extends string> {
-	readonly locks: CallLocks
 	fit<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
 	): Effect.Effect<FittedCallOf<V>, CallError<N>>
 	run(fitted: FittedCallOf<V>): Effect.Effect<V, CallError<N>, CallDeadline>
-	pack(given: PackOf<In>): Stream.Stream<PackedCall<V>, CallError<N> | UnitRefused | UnitsConflict>
-}
-
-/** A call pack gives: the units it holds, `first` to `last` of the loader's, in order, and the call fitted. */
-export interface PackedCall<V> {
-	readonly first: number
-	readonly last: number
-	readonly call: FittedCallOf<V>
 }
 
 /** A FittedCall of a member whose once answers V: one member's fitted call is no other's. */
 export type FittedCallOf<V> = FittedCall & Phantom<{ readonly value: Invariant<V> }>
-
-/** What a change member's pack takes: its call's params, and its units, each a facts record of its input's. */
-export type PackOf<In> = In extends { readonly params: infer P; readonly facts: infer F }
-	? { readonly params: P; readonly units: Iterable<F> }
-	: never
 
 /**
  * An index a plan node reads through, by its PostgreSQL name, one of its table's within its table's schema. A plan names

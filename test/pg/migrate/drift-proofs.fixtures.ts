@@ -372,7 +372,7 @@ export const replayed: { readonly [S in ReplaySchema]: DeploySubject } = {
 		[Named, Naming],
 		[
 			contained(on(Naming, pred("n")), on(Named, "t")),
-			unit("Fact", { t: natural }, "keyed"),
+			unit("Fact", { t: natural }),
 			mutable(Named)
 		]
 	)

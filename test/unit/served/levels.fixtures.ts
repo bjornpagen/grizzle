@@ -186,7 +186,7 @@ export const compiledOverEachLevel = (
 					)
 				}
 				const exit = yield* snapshotCompiled(input, snapshot, transactionClock).pipe(
-					Effect.flatMap(servedEntryOf),
+					Effect.flatMap((c) => servedEntryOf(c, { kind: "snapshot" })),
 					Effect.exit
 				)
 				const compiled = Exit.match(exit, {

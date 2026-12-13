@@ -63,7 +63,13 @@ export {
 export { SchemaFingerprint } from "#compiler/core/ids.ts"
 export { claimSetting, enterValues } from "#compiler/core/parameters.ts"
 export { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-export { flightMaxBytes, messageMaxBytes } from "#compiler/core/wire.ts"
+export {
+	type DerivedBytes,
+	derivedFit,
+	derivedMapMaxBytes,
+	flightMaxBytes,
+	messageMaxBytes
+} from "#compiler/core/wire.ts"
 export { once } from "#compiler/core/lazy.ts"
 export { maxStringLength } from "#compiler/core/canonical.ts"
 export { SourceLoc } from "#compiler/core/loc.ts"
@@ -188,7 +194,6 @@ export { writtenCounts } from "#compiler/core/counts.ts"
 export { interpretRows, keyWitness, witnessDecoder } from "#compiler/runtime/write/outcome.ts"
 export { readChangeDetail, readLawDetail } from "#compiler/runtime/write/refusal.ts"
 export { usesLaws } from "#compiler/runtime/write/laws.ts"
-export { inForce } from "#compiler/runtime/write/transport.ts"
 export {
 	aboveJudgement,
 	type EntryKey,

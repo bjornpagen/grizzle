@@ -3,6 +3,7 @@
 import { boolean, type Gen, int, map, uniqueArray } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { keyPrefix } from "#compiler/core/certificate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { borrowFunctionName } from "#compiler/write/borrow/function.ts"
 import { world } from "#test/pg/isolation/borrows.fixtures.ts"
@@ -14,9 +15,9 @@ import type { ScheduleOutcome } from "#test/support/schedules/types.ts"
 import { openSession } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
-/** One lock a call hands the borrow function: its id, and whether it is taken exclusive. */
+/** One lock a call hands the borrow function: its id, a key's of one of two kinds, and whether it is taken exclusive. */
 interface FunctionLock {
-	readonly id: number
+	readonly id: bigint
 	readonly exclusive: boolean
 }
 
@@ -29,12 +30,30 @@ export type FunctionFeature =
 	| "several locks"
 	| "a lock taken shared"
 	| "a lock taken exclusive"
+	| "keys of two kinds"
 
-/** A call: zero to five distinct ids of either sign, each shared or exclusive. */
-export const functionCalls: Gen<FunctionCall> = uniqueArray(
-	int(-1_000, 1_000),
-	(id) => map(boolean, (exclusive) => ({ id, exclusive })),
-	{ min: 0, max: 5 }
+/** The kind of a key's id: its class field alone (write/borrow/lock.ts kindLockOf). */
+const kindOf = (id: bigint): bigint => BigInt.asIntN(64, id & -(2n ** 48n))
+
+/**
+ * A call: zero to five distinct keys of the kinds of classes 1 and 2, each a key's id (core/certificate.ts keyPrefix)
+ * over a drawn digest, shared or exclusive, in the order a borrow statement hands them: by kind, each kind's rank its
+ * class here, then by id.
+ */
+export const functionCalls: Gen<FunctionCall> = map(
+	uniqueArray(
+		int(0, 2_001),
+		(n) =>
+			map(boolean, (exclusive) => ({
+				id: keyPrefix(1 + (n % 2)) | BigInt(Math.floor(n / 2)),
+				exclusive
+			})),
+		{ min: 0, max: 5 }
+	),
+	(locks) =>
+		Arr.sort(locks, (a: FunctionLock, b: FunctionLock): -1 | 0 | 1 =>
+			a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+		)
 )
 
 const featuresOf = (call: FunctionCall): ReadonlyArray<FunctionFeature> => [
@@ -42,10 +61,11 @@ const featuresOf = (call: FunctionCall): ReadonlyArray<FunctionFeature> => [
 	...(call.length === 1 ? (["one lock"] as const) : []),
 	...(call.length > 1 ? (["several locks"] as const) : []),
 	...(Arr.some(call, (l) => !l.exclusive) ? (["a lock taken shared"] as const) : []),
-	...(Arr.some(call, (l) => l.exclusive) ? (["a lock taken exclusive"] as const) : [])
+	...(Arr.some(call, (l) => l.exclusive) ? (["a lock taken exclusive"] as const) : []),
+	...(new Set(Arr.map(call, (l) => kindOf(l.id))).size > 1 ? (["keys of two kinds"] as const) : [])
 ]
 
-/** The call's two arguments as SQL: its ids' and its modes' arrays, each typed. */
+/** The call's arguments as SQL: its ids' and its modes' arrays, each typed, and a reserve of none. */
 const argumentsSql = (call: FunctionCall): string =>
 	`'{${Arr.join(
 		Arr.map(call, (l) => String(l.id)),
@@ -53,10 +73,10 @@ const argumentsSql = (call: FunctionCall): string =>
 	)}}'::pg_catalog.int8[], '{${Arr.join(
 		Arr.map(call, (l) => String(l.exclusive)),
 		","
-	)}}'::pg_catalog.bool[]`
+	)}}'::pg_catalog.bool[], 0::pg_catalog.int8`
 
 /** The advisory locks a backend holds, granted, each `<id> <mode>`, by id. */
-const heldSql = `SELECT ((l.classid::pg_catalog.int8 << 32) | l.objid::pg_catalog.int8)::pg_catalog.text || ' ' || l.mode FROM pg_catalog.pg_locks AS l WHERE l.pid = $1::pg_catalog.int4 AND l.locktype = 'advisory' AND l.granted ORDER BY ((l.classid::pg_catalog.int8 << 32) | l.objid::pg_catalog.int8)`
+const heldSql = `SELECT (CASE WHEN l.objsubid = 2 THEN l.objid::pg_catalog.int8 << 48 ELSE (l.classid::pg_catalog.int8 << 32) | l.objid::pg_catalog.int8 END)::pg_catalog.text || ' ' || l.mode FROM pg_catalog.pg_locks AS l WHERE l.pid = $1::pg_catalog.int4 AND l.locktype = 'advisory' AND l.granted ORDER BY (CASE WHEN l.objsubid = 2 THEN l.objid::pg_catalog.int8 << 48 ELSE (l.classid::pg_catalog.int8 << 32) | l.objid::pg_catalog.int8 END)`
 
 /** The executions of statements below the top level in the database $1, as pg_stat_statements counts them. */
 const nestedSql =
@@ -76,8 +96,9 @@ const okRows = (outcome: ScheduleOutcome, what: string) =>
 /**
  * Runs `call` on `installed`: a session of the installation's role, connected after the counting settings, calls the
  * borrow function in a transaction, then reads what it holds and what ran in the call, counted from after its BEGIN,
- * whose entry into the role runs statements of its own. Its problems: the advisory locks it holds
- * other than each of the call's ids at its mode (none at empty arrays), and any statement executed below the top level,
+ * whose entry into the role runs statements of its own. Its problems: the advisory locks it holds other than each of
+ * the call's kinds' own locks shared and each of its ids at its mode (none at empty arrays), and any statement
+ * executed below the top level,
  * which a body of no query never executes.
  */
 export const runFunctionCall = (
@@ -121,9 +142,17 @@ export const runFunctionCall = (
 			const held = Arr.map(heldRows, (row) => String(row[0]))
 			const after = yield* nested
 			yield* caller.perform({ _tag: "Rollback" })
+			/** Each kind's own lock shared, then each key at its mode, every kind within the budget of a reserve of none. */
 			const expected = Arr.map(
-				Arr.sort(call, (a: FunctionLock, b: FunctionLock): -1 | 0 | 1 =>
-					a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+				Arr.sort(
+					[
+						...Arr.map([...new Set(Arr.map(call, (l) => kindOf(l.id)))], (id) => ({
+							id,
+							exclusive: false
+						})),
+						...call
+					],
+					(a: FunctionLock, b: FunctionLock): -1 | 0 | 1 => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 				),
 				(l) => `${l.id} ${l.exclusive ? "ExclusiveLock" : "ShareLock"}`
 			)

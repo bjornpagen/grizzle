@@ -63,8 +63,8 @@ const Judged = schema(
 	"JudgedContainment",
 	[T, A, B, C, D, E, F, G],
 	[
-		unit("Tu", { t: int4 }, "keyed"),
-		unit("Cu", { c: int4 }, "keyed"),
+		unit("Tu", { t: int4 }),
+		unit("Cu", { c: int4 }),
 		mutable(T),
 		mutable(C),
 		key(on(T, "name")),
@@ -673,7 +673,7 @@ const Referenced = schema(
 	"ReferencedTwenty",
 	[Test, ...children],
 	[
-		unit("Exam", { test: int4 }, "keyed"),
+		unit("Exam", { test: int4 }),
 		mutable(Test),
 		...Arr.map(children, (child) => mutable(child)),
 		...Arr.flatMap(children, (child) => [key(on(child, "n", "test"))]),
@@ -890,7 +890,7 @@ const Standing = schema(
 	"StandingOfNews",
 	[StandingTest, StandingChild],
 	[
-		unit("Exam", { test: int4 }, "keyed"),
+		unit("Exam", { test: int4 }),
 		mutable(StandingTest),
 		contained(on(StandingChild, "test"), on(StandingTest, "test"))
 	]

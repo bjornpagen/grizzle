@@ -33,11 +33,7 @@ export const movedLookups = (name: string) => {
 	const base = schema(
 		name,
 		[Account, Need, Gate, Latch],
-		[
-			unit("Desk", { clerk: int4 }, "keyed"),
-			unit("Person", { person: int4 }, "keyed"),
-			mutable(Account)
-		]
+		[unit("Desk", { clerk: int4 }), unit("Person", { person: int4 }), mutable(Account)]
 	)
 	const writer = role(
 		base,

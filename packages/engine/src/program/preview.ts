@@ -12,7 +12,7 @@
  * rosters' declared-order codes (ir/codes.ts firstCodebook), no statement built, kept for every later call that writes
  * the same families. A family no call writes compiles nothing, so a call's compile is the insert of what it previews,
  * whatever else the schema holds. Each preview is that write's binding of the call's rows (runtime/write/bind.ts
- * bindRows), the one every application of the write runs before any SQL, under the transport the caller names; its rows
+ * bindRows), the one every application of the write runs before any SQL; its rows
  * are the rows the bound write inserts (BoundRows `inserted`). Rows of no other family are any write's of them: none.
  * An insert whose host half refuses as it compiles refuses each call that writes its families (Uncompiled).
  *
@@ -46,7 +46,6 @@ import { bindRows, type HostBinding, type InsertedRow } from "#compiler/runtime/
 import type { CountedFamily } from "#compiler/runtime/write/binding.ts"
 import { type ArrayMember, memberFactsOf } from "#compiler/runtime/write/members.ts"
 import type { MemberFacts } from "#compiler/runtime/write/normalize.ts"
-import type { Transport } from "#compiler/runtime/write/transport.ts"
 import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { writesOf } from "#compiler/schema/reach.ts"
@@ -262,14 +261,13 @@ type PreviewAnswer = Result.Result<PreviewRowsByName, PreviewRefusal>
 
 /**
  * The preview of `schema`'s insertions over its law model `model` (see the header), each call's rows bound by the write
- * `writeFor` gives for the relations it states rows of, in the members' order, under `transport`: a preview's own, the
+ * `writeFor` gives for the relations it states rows of, in the members' order: a preview's own, the
  * insert of the families those rows write (`previewOver`), or any write over every relation it states rows of, a
  * served insertAll's among them.
  */
 export const previewThrough = (
 	schema: AnySchema,
 	model: LawModel,
-	transport: Transport,
 	writeFor: (stated: ReadonlyArray<string>) => Result.Result<PreviewWrite, CompileError>
 ): ((rows: unknown) => PreviewAnswer) => {
 	const members: ReadonlyArray<ArrayMember> = insertAllSlots(insertableNamesOf(schema)).map(
@@ -312,7 +310,7 @@ export const previewThrough = (
 			return Result.err({ _tag: "Uncompiled", error: compiled.error })
 		}
 		const { host, fields } = compiled.value
-		const bound = bindRows(host, { members: call.value.facts, params: {}, transport })
+		const bound = bindRows(host, { members: call.value.facts, params: {} })
 		if (!bound.ok) {
 			return Result.err({ _tag: "InputRefused", failure: bound.error })
 		}
@@ -423,34 +421,30 @@ const familyInsertsMade = (schema: AnySchema, model: LawModel): FamilyInserts =>
 }
 
 /**
- * insertPreview over `transport` for a caller whose schema is known only at run time (see the header): `schema`'s law
+ * insertPreview for a caller whose schema is known only at run time (see the header): `schema`'s law
  * model compiled, or the schema's CompileError; each call reads its rows off the caller's record (`callFactsOf`), and
  * binds them by the insert of the families it writes, compiled where a reader of the schema value first writes them
- * (`familyInsertsOf`), under `transport`, the message bound of the wire the write would go over, so the preview
- * refuses what the write would (InputRefused), and gives every writable relation's rows by name. insertPreviewOver is
+ * (`familyInsertsOf`), so the preview refuses what the write would before any SQL (InputRefused), and gives every writable relation's rows by name. insertPreviewOver is
  * this one under S's types.
  */
 export const previewOver = (
-	schema: AnySchema,
-	transport: Transport
+	schema: AnySchema
 ): Result.Result<(rows: unknown) => PreviewAnswer, CompileError> =>
 	Result.map(
 		Result.flatMap(parseBuiltSchema(schema, captureLoc("insertPreview", [])), compiledSchema),
-		(compiled) =>
-			previewThrough(schema, compiled.model, transport, familyInsertsOf(schema, compiled).writeOf)
+		(compiled) => previewThrough(schema, compiled.model, familyInsertsOf(schema, compiled).writeOf)
 	)
 
 /**
- * insertPreview over `transport` (see the header), the shell's (packages/grizzle adapter/public/host.ts): `previewOver`
+ * insertPreview (see the header), the shell's (packages/grizzle adapter/public/host.ts): `previewOver`
  * under S's types, its rows read as InsertAllRowsOf<S> and its rows by name given as PreviewRows<S> (`isPreviewRowsOf`),
  * each preview answered as `answer`, the shell's spelling of a caller's Result, makes it.
  */
 export const insertPreviewOver = <S extends AnySchema>(
 	schema: S,
-	transport: Transport,
 	answer: PublicResult
 ): Result.Result<InsertPreview<S>, CompileError> =>
-	Result.map(previewOver(schema, transport), (preview): InsertPreview<S> => {
+	Result.map(previewOver(schema), (preview): InsertPreview<S> => {
 		const names: ReadonlyArray<string> = writableNamesOf(schema)
 		return (rows) =>
 			answer(

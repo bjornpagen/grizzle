@@ -8,7 +8,6 @@
  * data by the constructors the compile path runs it through too. Every application loads its write so, a write compiled
  * in process as much as a served one, so what the file holds is exactly what an application reads.
  */
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { CopyRows } from "#compiler/codec/binary.ts"
 import type { Advice } from "#compiler/core/advice.ts"
@@ -17,8 +16,13 @@ import type { Codebook } from "#compiler/ir/codes.ts"
 import type { NeededInput } from "#compiler/ir/needs.ts"
 import type { ValueParamDecl, WriteSlot } from "#compiler/ir/products.ts"
 import type { ClosedTable } from "#compiler/ir/rel.ts"
-import type { LockRank, ServedSlot, WriteParamSlot } from "#compiler/lower/conservative/types.ts"
-import { writeSlotOf } from "#compiler/runtime/lower/slots.ts"
+import type {
+	LockRank,
+	ServedSlot,
+	StageFill,
+	WriteParamSlot
+} from "#compiler/lower/conservative/types.ts"
+import { type StageSlot, stageSlotOf, writeSlotOf } from "#compiler/runtime/lower/slots.ts"
 import {
 	type Binding,
 	type PreparedBinding,
@@ -37,7 +41,7 @@ import {
 } from "#compiler/runtime/write/parted.ts"
 import type { SingleStep, WholeStep } from "#compiler/runtime/write/steps.ts"
 import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
-import type { EmittedText, InputTransport, StageTexts } from "#compiler/sql/ast.ts"
+import type { EmittedText, StageTexts } from "#compiler/sql/ast.ts"
 
 /**
  * A statement's form as data: its text by its units, each placeholder's slot as data (parted.ts): a single statement's
@@ -136,11 +140,9 @@ export interface ServedWrite {
 	readonly ranks: ReadonlyArray<LockRank>
 	/**
 	 * The entries of the server's lock table one call's transaction holds beside its borrows (program/planned.ts
-	 * writeReserve), which its borrow statement hands the escalating borrow function (write/borrow/function.ts).
+	 * writeReserve), which its borrow statement hands the borrow function (write/borrow/function.ts).
 	 */
 	readonly reserve: number
-	/** The units declared "bulk" its flight borrows (write/program/compile.ts CompiledWrite `bulk`). */
-	readonly bulk: ReadonlyArray<string>
 	readonly statements: ReadonlyArray<ServedStatement>
 	/**
 	 * The statements one call sends inside its transaction, its frame aside (BEGIN, the prologue and COMMIT), as the compiler states them (write/program/served.ts projectWrite): each of its statements once, its
@@ -157,43 +159,40 @@ export interface ServedWrite {
 	readonly nothingRecorded: NothingRecorded
 	readonly written: ReadonlyArray<WrittenHeading>
 	/**
-	 * What its transaction is planned under, by its call's transport (sql/advice.ts transportAdvice): the plan of every
-	 * statement its flight may send, each form of each, the read-backs' and the admission among them, a single
-	 * statement's every unit, one scope's, printed for a call that binds its inputs and for one that stages them.
+	 * What its transaction is planned under (sql/advice.ts transactionAdvice): the plan of every statement its flight may
+	 * send, the read-backs' and the admission among them, a single statement's every unit, one scope's, each staged
+	 * input's read of its stage among them.
 	 */
-	readonly advice: WriteAdvice
-	/** The stage of each relation input its statements read, which a call that stages its inputs copies (ServedStage). */
+	readonly advice: Advice
+	/** The stage of each relation input its statements read, which every call copies (ServedStage). */
 	readonly stages: ReadonlyArray<ServedStage>
 }
-
-/** A write's advice by its call's transport (ServedWrite `advice`). */
-export type WriteAdvice = { readonly [T in InputTransport]: Advice }
 
 /**
  * A relation input's copy into its stage, of a served write (write/program/stages.ts): its stage's name, its texts, the
  * stage's creation and its copy's COPY, printed at generate (sql/emit.ts stageTexts), its input as a refusal names it,
- * and the placeholder that fills each field the stage holds, in the copy's order, by its statement's position among
- * the served statements and its own among that statement's, whose encoder writes that field's columns of the call's
- * rows (write/program/artifact.ts StagedInput).
+ * and what fills each field the stage holds, in the copy's order, as data (lower/conservative/types.ts StageFill), whose
+ * encoder writes that field's columns of the call's rows (write/program/artifact.ts StagedInput).
  */
 export interface ServedStage {
 	readonly stage: string
 	readonly texts: StageTexts
 	readonly input: string
-	readonly fills: NonEmptyReadonlyArray<{ readonly statement: number; readonly param: number }>
+	readonly fills: NonEmptyReadonlyArray<ServedSlot<StageFill>>
 }
 
-/** A stage of a loaded write (ServedStage): its texts, its input's name, and each column's placeholder with its encoder. */
+/** A stage of a loaded write (ServedStage): its texts, its input's name, and what fills each column, with its encoder
+ * (runtime/lower/slots.ts stageSlotOf). */
 export interface FlightStage {
 	readonly texts: StageTexts
 	readonly input: string
-	readonly fills: NonEmptyReadonlyArray<WriteSlot>
+	readonly fills: NonEmptyReadonlyArray<StageSlot>
 }
 
 /**
  * A form of a statement as an application sends it: its named text, the encoder of each placeholder, and the names of
- * the stages it reads (parted.ts assembled), each of the loaded write's (FlightWrite `stages`), whose rows a call that
- * stages its inputs copies before the first statement that reads it.
+ * the stages it reads (parted.ts assembled), each of the loaded write's (FlightWrite `stages`), whose rows a call
+ * copies before the first statement that reads it.
  */
 export interface FlightForm {
 	readonly text: Prepared<WriteText>
@@ -202,47 +201,37 @@ export interface FlightForm {
 }
 
 /**
- * A statement's form loaded: the form a call sends under its transport where `holdsFact` says which of its inputs hold
- * a fact, of the units it sends (parted.ts sentUnits), none where it sends none.
+ * A statement's form loaded: the form a call sends where `holdsFact` says which of its inputs hold a fact, of the units
+ * it sends (parted.ts sentUnits), none where it sends none.
  */
 interface PartedFlight {
-	/** Every placeholder of the statement, its units' in order, each with its encoder. */
-	readonly slots: ReadonlyArray<WriteSlot>
-	readonly sentFor: (
-		holdsFact: (input: NeededInput) => boolean,
-		transport: InputTransport
-	) => FlightForm | undefined
+	readonly sentFor: (holdsFact: (input: NeededInput) => boolean) => FlightForm | undefined
 }
 
 /**
  * The loaded form of `parted`, its units each placeholder with its encoder: each set of units a call sends assembles
- * under each transport into its form (parted.ts assembled), named as every served text is (core/prepared.ts), once,
- * the first time a call sends it, and kept for every later call that sends the same units under the same transport.
+ * into its form (parted.ts assembled), named as every served text is (core/prepared.ts), once, the first time a call
+ * sends it, and kept for every later call that sends the same units.
  */
 const partedFlight = (parted: Parted<WriteSlot>): PartedFlight => {
 	const forms = new Map<string, FlightForm>()
 	return Object.freeze({
-		slots: parted.units.flatMap((unit) => unit.params),
-		sentFor: (
-			holdsFact: (input: NeededInput) => boolean,
-			transport: InputTransport
-		): FlightForm | undefined => {
+		sentFor: (holdsFact: (input: NeededInput) => boolean): FlightForm | undefined => {
 			const sent = sentUnits(parted, holdsFact)
 			if (sent === undefined) {
 				return undefined
 			}
-			const key = `${transport}:${sent.key}`
-			const known = forms.get(key)
+			const known = forms.get(sent.key)
 			if (known !== undefined) {
 				return known
 			}
-			const sentText = assembled(sent.units, transport)
+			const sentText = assembled(sent.units)
 			const form: FlightForm = Object.freeze({
 				text: prepared(sentText),
 				paramSlots: sentText.params,
 				stages: sentText.stages
 			})
-			forms.set(key, form)
+			forms.set(sent.key, form)
 			return form
 		}
 	})
@@ -270,8 +259,6 @@ export type FlightStatement =
  */
 export interface FlightWrite {
 	readonly params: ReadonlyArray<ValueParamDecl>
-	/** How one call holds the server's lock table (CallLocks). */
-	readonly locks: CallLocks
 	readonly binding: Binding
 	readonly immediate: WriteImmediate
 	/** What a loader's call runs first (ServedWrite `counts`). */
@@ -283,26 +270,11 @@ export interface FlightWrite {
 	readonly sends: number
 	/** What an explain sends before its statements (ServedWrite `nothingRecorded`). */
 	readonly nothingRecorded: NothingRecorded
-	/** What its transaction is planned under by its call's transport (ServedWrite `advice`), which every call's prologue
-	 * sets. */
-	readonly advice: WriteAdvice
+	/** What its transaction is planned under (ServedWrite `advice`), which every call's prologue sets. */
+	readonly advice: Advice
 	/** Its stages by their names (ServedStage). */
 	readonly stages: ReadonlyMap<string, FlightStage>
 	readonly outcome: OutcomeContext
-}
-
-/**
- * How one call of a write holds the server's lock table (PostgreSQL 19 lock.c, max_locks_per_transaction entries for
- * every backend): `reserve`, the entries its transaction holds beside its borrows (ServedWrite `reserve`), and `bulk`,
- * the declared bulk units it borrows (ServedWrite `bulk`), in name order. Its borrow
- * statement takes each bulk unit's own lock shared before its n keys while `(n + 1) × bulk.length <= M - reserve - P`,
- * M the server's max_locks_per_transaction and P the keys it takes of its other units, else that unit's lock exclusive
- * alone (write/borrow/function.ts): a loader keeps each call's keys of each bulk unit within that bound
- * (adapter/migrate/locks.ts bulkKeys) so no call of it escalates.
- */
-export interface CallLocks {
-	readonly reserve: number
-	readonly bulk: ReadonlyArray<string>
 }
 
 /** A served write as an application runs it under the installation's codes, closed table and patterns: its binding's
@@ -315,6 +287,7 @@ export const loadWrite = (
 	patterns: PatternReads
 ): FlightWrite => {
 	const slotOf = writeSlotOf(codes, served.ranks, served.reserve)
+	const fillOf = stageSlotOf(codes)
 	const loadedParted = (form: ServedPartedForm): PartedFlight =>
 		partedFlight(
 			Object.freeze({
@@ -345,10 +318,6 @@ export const loadWrite = (
 	const statements = Object.freeze(served.statements.map(loadedStatement))
 	return Object.freeze({
 		params: served.params,
-		locks: Object.freeze({
-			reserve: served.reserve,
-			bulk: served.bulk
-		}),
 		binding: served.binding,
 		immediate: served.immediate,
 		counts: served.counts,
@@ -364,12 +333,7 @@ export const loadWrite = (
 				Object.freeze({
 					texts: stage.texts,
 					input: stage.input,
-					fills: mapNonEmpty(stage.fills, ({ statement, param }) =>
-						defined(
-							statements[statement]?.form.slots[param],
-							"a stage's fill is a placeholder of its write's statement"
-						)
-					)
+					fills: mapNonEmpty(stage.fills, fillOf)
 				})
 			])
 		),
