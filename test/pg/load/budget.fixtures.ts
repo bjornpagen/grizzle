@@ -13,7 +13,8 @@ import { shelfAt } from "#test/pg/load/shelf.fixtures.ts"
 import { pgCluster } from "#test/support/env.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import { ownerLoad } from "#test/support/load/open.ts"
+import { loginLoad } from "#test/support/load/open.ts"
+import { servedFixture } from "#test/support/served-db.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
 import { superuserClient } from "#test/support/substrate/shared.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -133,8 +134,9 @@ export interface Counted {
  * on one load session,
  * `warming` then `counted`, each storing every document, the statement statistics reset between them; then every
  * statement of the clone's the counted apply ran, as PostgreSQL counts it, read as the bootstrap superuser, each under
- * its query id; and the texts of the replay a refused document's own call sends (its call's `enter` and `immediate`,
- * adapter/load/run.ts calledRefusal), which no apply that stores every document sends.
+ * its query id; and the text of the replay's end, the ROLLBACK a refused document's own call ends with and an apply,
+ * which ends in COMMIT, never sends (the login's served session's `rollback`, adapter/load/run.ts calledRefusal), so
+ * no apply that stores every document sends it.
  */
 export const loadCounted = (installed: Installed) =>
 	Effect.gen(function* () {
@@ -159,7 +161,7 @@ export const loadCounted = (installed: Installed) =>
 		for (const setting of tracked) {
 			yield* s.admin.query(`ALTER DATABASE ${quoteIdent(s.database)} SET ${setting}`, [])
 		}
-		const loading = yield* ownerLoad(s).pipe(withLayer(NodeFileSystem.layer))
+		const loading = yield* loginLoad(installed, shelf.login).pipe(withLayer(NodeFileSystem.layer))
 		const statistics = yield* Effect.orDie(
 			superuserClient(s.cluster, pgCluster.owner, "load statement statistics")
 		)
@@ -199,6 +201,6 @@ export const loadCounted = (installed: Installed) =>
 				ms: Number(row[3]),
 				text: String(row[4])
 			})),
-			replay: [served.call.enter.sql, served.call.immediate]
+			replay: [(yield* servedFixture(installed, shelf.login)).login.file.session.rollback]
 		}
 	})

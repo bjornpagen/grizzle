@@ -275,6 +275,16 @@ const spelledText = (text: string, spelled: SpelledTypes): string =>
 			})
 		: text
 
+/** `text` as a routine's body holds it: each placeholder spelled `$n::type` (`spelledText`), and each relation input its
+ * staged fill, since a routine is sent no Bind arrays and reads each input from its stage (`cutSpelling`). */
+const routineText = (text: string, spelled: SpelledTypes): string =>
+	text.includes("\u0000")
+		? cutSpelling(cutAt(text), (number, type) => {
+				spelled.spelled(number, type)
+				return `$${number}::${type}`
+			})
+		: text
+
 /** `cut` as PostgreSQL reads it: each placeholder as `spell` spells its number and type, and each input hole its
  * staged read (CutHole `input`). */
 export const cutSpelling = (
@@ -2997,6 +3007,26 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 			out.line("RETURN QUERY")
 			selectBlock(out, statement.query)
 			return out.line(";")
+		case "createSessionTable": {
+			const t = statement.table
+			switch (t.kind) {
+				case "added":
+					return out.line(
+						`CREATE TEMP TABLE ${addedTable(t.added)} (${printAddedColumns(t.added)}) ${heapAccess} ON COMMIT DELETE ROWS;`
+					)
+				case "carrier":
+					return out.line(
+						`CREATE TEMP TABLE ${carrierTable(t.carrier)} (${printCarrierColumns(t.carrier)}) ${heapAccess} ON COMMIT DELETE ROWS;`
+					)
+				case "stage":
+					out.line(
+						`CREATE TEMP TABLE ${stageTable(t.copy)} (${printStageColumns(t.copy)}) ${heapAccess} ON COMMIT DELETE ROWS;`
+					)
+					return out.line(
+						`GRANT INSERT ON ${stageTable(t.copy)} TO ${statement.inserters.map(printRole).join(", ")};`
+					)
+			}
+		}
 		case "setConstraints":
 			return out.line(
 				`SET CONSTRAINTS ${statement.constraints === "all" ? "ALL" : statement.constraints.map(printObjectName).join(", ")} ${statement.timing === "deferred" ? "DEFERRED" : "IMMEDIATE"};`
@@ -3017,6 +3047,12 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 			return out.line("END IF;")
 		case "wholeReads":
 			return plStatements(out, statement.body)
+		case "guarded":
+			out.line("BEGIN")
+			levelStatements(out.nested(), statement.body)
+			out.line(`EXCEPTION WHEN SQLSTATE ${quoteString(statement.sqlstate)} THEN`)
+			levelStatements(out.nested(), statement.handler)
+			return out.line("END;")
 		case "case": {
 			out.line(`CASE ${exprText(statement.operand)}`)
 			const arms = out.nested()
@@ -3033,10 +3069,29 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 	}
 }
 
-/** The statements of a nested body, none a deleteEach, whose cursor only a block's top level declares. */
+/** The statements of a block's level (sql/ast.ts PlStatement `guarded`), whose deleteEach cursors the block declares. */
+const levelStatements = (out: Lines, statements: ReadonlyArray<PlStatement>): void => {
+	for (const statement of statements) {
+		plStatement(out, statement)
+	}
+}
+
+/** The deleteEach statements of a block's level: its top level and each `guarded` there, body and handler. */
+const levelCursors = (
+	statements: ReadonlyArray<PlStatement>
+): ReadonlyArray<Extract<PlStatement, { readonly kind: "deleteEach" }>> =>
+	statements.flatMap((s) =>
+		s.kind === "deleteEach"
+			? [s]
+			: s.kind === "guarded"
+				? [...levelCursors(s.body), ...levelCursors(s.handler)]
+				: []
+	)
+
+/** The statements of a nested body, none a deleteEach, whose cursor only a block's level declares. */
 const plStatements = (out: Lines, statements: ReadonlyArray<PlStatement>): void => {
 	for (const statement of statements) {
-		if (statement.kind === "deleteEach") {
+		if (levelCursors([statement]).length > 0) {
 			defect(
 				"a deleteEach nested in a PL/pgSQL statement's body, where its block declares no cursor of it"
 			)
@@ -3088,11 +3143,11 @@ const deleteEachRow = (statement: Extract<PlStatement, { readonly kind: "deleteE
 	`${statement.cursor}_row`
 
 /**
- * A PL/pgSQL block: its declarations, each deleteEach of its top level's cursor and row among them (sql/ast.ts
+ * A PL/pgSQL block: its declarations, each deleteEach of its level's cursor and row among them (sql/ast.ts
  * PlStatement `deleteEach`), then its statements. A name declared twice is an internal error.
  */
 const plBlock = (out: Lines, block: PlBlock): void => {
-	const cursors = block.body.flatMap((s) => (s.kind === "deleteEach" ? [s] : []))
+	const cursors = levelCursors(block.body)
 	const names = [
 		...block.declare.map((d) => d.name),
 		...cursors.flatMap((c) => [c.cursor, deleteEachRow(c)])
@@ -3160,7 +3215,7 @@ const sourceLines = (fn: PlFunction): ReadonlyArray<string> => {
 	if (known !== undefined) {
 		return known
 	}
-	const lines = blockLines(form.body).map((line) => spelledText(line, new SpelledTypes()))
+	const lines = blockLines(form.body).map((line) => routineText(line, new SpelledTypes()))
 	sourceLinesOf.set(form, lines)
 	return lines
 }
@@ -3759,9 +3814,11 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			return out.line(
 				`GRANT ${printRole(statement.role)} TO CURRENT_USER WITH INHERIT TRUE, SET TRUE`
 			)
-		case "revokeLoginGrants":
+		case "databaseGrants":
 			return out.line(
-				`REVOKE ${loginDatabaseGrants.join(", ")} ON DATABASE :${quoteIdent(databaseVariable)} FROM ${printRole(statement.role)}`
+				statement.action === "grant"
+					? `GRANT ${statement.privileges.join(", ")} ON DATABASE :${quoteIdent(databaseVariable)} TO ${printRole(statement.role)}`
+					: `REVOKE ${statement.privileges.join(", ")} ON DATABASE :${quoteIdent(databaseVariable)} FROM ${printRole(statement.role)}`
 			)
 		case "endHolders":
 			return writeEndHolders(out, mapNonEmpty(statement.roles, printRoleName))
@@ -3923,7 +3980,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 	switch (statement.kind) {
 		case "alterDefaultPrivileges":
 		case "createExtension":
-		case "revokeLoginGrants":
+		case "databaseGrants":
 			return databaseWide(command)
 		case "grant":
 		case "revoke":

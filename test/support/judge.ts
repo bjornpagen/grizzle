@@ -312,7 +312,8 @@ const judgeKinds: ReadonlyArray<IdentityKind> = [
 
 /**
  * The statements `s` holds, each body's in its order: an IF's branches' and its ELSE's, a CASE's WHENs', a loop's, a
- * whenFound's and a wholeReads' (sql/ast.ts PlStatement); none of a statement that holds none.
+ * whenFound's, a wholeReads' and a guarded's body's then handler's (sql/ast.ts PlStatement); none of a statement that
+ * holds none.
  */
 const childStatementsOf = (s: PlStatement): ReadonlyArray<PlStatement> => {
 	switch (s.kind) {
@@ -325,6 +326,8 @@ const childStatementsOf = (s: PlStatement): ReadonlyArray<PlStatement> => {
 		case "whenFound":
 		case "wholeReads":
 			return s.body
+		case "guarded":
+			return [...s.body, ...s.handler]
 		case "assign":
 		case "perform":
 		case "raise":
@@ -456,6 +459,7 @@ const setBy = (s: PlStatement): ReadonlyArray<string> => {
 		case "case":
 		case "whenFound":
 		case "wholeReads":
+		case "guarded":
 		case "perform":
 		case "raise":
 		case "return":
@@ -895,6 +899,7 @@ const upkeepRunsIn = (routine: JudgeFunction): ReadonlyArray<UpkeepRun> => {
 			case "returnQuery":
 			case "setConstraints":
 			case "deleteEach":
+			case "guarded":
 				return assert.fail(`${name}, an upkeep's function, runs its writes and their measure alone, not a ${s.kind}`)
 		}
 	}
@@ -1442,8 +1447,8 @@ const givenIn = (name: string, type: TypeRef, text: string): PlStatement => ({
 
 /**
  * What the judge runs where it judges (physical/ddl/rules.ts judgeRun): the ELSE of its body's IF whose branch, its
- * firing nested inside a capture, judges nothing, the IF past the prologue by which it yields to the owner's apply
- * (physical/ddl/definer.ts yieldToOwnerApply), whose ELSE is none.
+ * firing nested inside a capture, judges nothing, the IF past the prologue by which it yields to a load's apply
+ * (physical/ddl/definer.ts yieldToApply), whose ELSE is none.
  */
 const judgingOf = (judge: JudgeFunction): ReadonlyArray<PlStatement> => {
 	const run = Arr.findFirst(judge.created.body.body, (s) => s.kind === "if" && s.else.length > 0)

@@ -27,7 +27,7 @@ import { creditAt, type CreditShape, creditTemplates } from "#test/pg/load/credi
 import { isRefusal } from "#test/support/calls.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
-import { ownerLoad } from "#test/support/load/open.ts"
+import { loginLoad } from "#test/support/load/open.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
 import { ownerSession, Substrate, type SubstrateCase } from "#test/support/substrate/substrate.ts"
@@ -120,7 +120,7 @@ const appliedPath = (
 		const loads = yield* servedLoadsOf(installed, at.login, at.login.workload)
 		const load = Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))
 		const outcome = yield* Effect.gen(function* () {
-			const session = yield* ownerLoad(s)
+			const session = yield* loginLoad(installed, at.login)
 			return yield* apply(
 				session,
 				load,

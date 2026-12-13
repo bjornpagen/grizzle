@@ -397,18 +397,10 @@ export const aBulkLoadStoresAndRefusesExactlyWhatTheServedPathDoesInItsBatchsSer
 				why: "A replayed call that skips its write's own SET CONSTRAINTS fires the whole deferred queue in queue order at ALL IMMEDIATE, a stored derivation's upkeep before its deferred key: an unedited send that also breaks Few_uses is refused by Few_uses where its served call meets Sent in Edition (the rotating stream's case 463)."
 			},
 			{
-				file: "packages/engine/src/physical/ddl/startup.ts",
-				original: '\trow_security: "on"',
-				replacement: '\trow_security: "off"',
-				why: "A replayed call under the owner's row security off meets a login statement over a table whose policies narrow it as 42501 where its served call meets the key's 23000: a text restated against an earlier document is refused by no law the served path names (the replay sets each startup setting a login's session holds apart from an owner's, loginStartupDifference)."
-			},
-			{
-				file: "packages/engine/src/load/apply.ts",
-				original:
-					'): ReadonlyArray<ApplyStep<St, Gd, Sr, Rf, Ck>> => [\n\t{ kind: "commit" },\n\t{ kind: "call", document: refused }',
-				replacement:
-					'): ReadonlyArray<ApplyStep<St, Gd, Sr, Rf, Ck>> => [\n\t{ kind: "call", document: refused }',
-				why: "A refused document's call replayed inside its apply's transaction meets a sealed unit an earlier document of the apply founded as its own (its founder is the transaction's id), refuses nothing, and the load ends LoadDefect where the serial call refuses the line added to that text."
+				file: "packages/grizzle/src/adapter/load/run.ts",
+				original: '\t\t\t["commit", commitQuery]\n',
+				replacement: "",
+				why: "A refused document's call replayed inside its apply's transaction, the apply never committed: it meets a sealed unit an earlier document of the apply founded as its own (its founder is the transaction's id), refuses nothing, and the load ends LoadDefect where the serial call refuses the line added to that text."
 			}
 		]
 	})

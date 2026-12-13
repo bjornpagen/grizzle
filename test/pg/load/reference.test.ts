@@ -30,7 +30,7 @@ import { isRefusal } from "#test/support/calls.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import { ownerLoad } from "#test/support/load/open.ts"
+import { loginLoad } from "#test/support/load/open.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -113,7 +113,7 @@ export const aLoadStoresAChildWhoseParentItsOwnStatementInserts = property.exhau
 								: "each document founds its parent and its child"
 						)
 						const outcome = yield* Effect.gen(function* () {
-							const session = yield* ownerLoad(s)
+							const session = yield* loginLoad(side.value, lineageAt(side.value.declared).login)
 							return yield* apply(
 								session,
 								load,
@@ -250,7 +250,7 @@ export const aRefusedDocumentNamesTheLawItsOwnCallRaises = property.exhaust(fini
 							const loads = yield* servedLoadsOf(side.value, at.login, at.login.workload)
 							const load = Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))
 							return yield* Effect.gen(function* () {
-								const session = yield* ownerLoad(s)
+								const session = yield* loginLoad(side.value, lineageAt(side.value.declared).login)
 								return yield* apply(
 									session,
 									load,

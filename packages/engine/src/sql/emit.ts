@@ -47,7 +47,7 @@ import {
 	printedStatement,
 	printStageCreate,
 	printStatementCut,
-	stagedSpelling
+	cutSpelling
 } from "#compiler/sql/print.ts"
 import { disjointUpdates } from "#compiler/sql/regions.ts"
 
@@ -281,7 +281,7 @@ export const emitStaged = (
 	const sent = emitText(statement, nameMap, binding)
 	const cut = printStatementCut(dmlOf(sent.bound))
 	const types = new Map<number, string>()
-	const text = stagedSpelling(cut, (number, type) => {
+	const text = cutSpelling(cut, (number, type) => {
 		types.set(number, type)
 		return `$${number}::${type}`
 	})

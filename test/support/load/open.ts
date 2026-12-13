@@ -1,17 +1,27 @@
 /**
- * A load session of a test's substrate as a deploying program opens one (adapter/load/run.ts openLoad): the
- * installation owner's, over the substrate's migration connection, on the machine grizzle's one reader of it states
- * (cli/machine.ts loadMachine), for the scope.
+ * A load session of a test's installation as a deploying program opens one (adapter/load/run.ts openLoad): the login's,
+ * over the DbConfig its served fixture's layer reads (served-db.ts servedFixture, worlds.ts servedConfigOf), on the
+ * machine grizzle's one reader of it states (cli/machine.ts loadMachine), for the scope.
  */
 import { Effect } from "effect"
 import { openLoad } from "#adapter/load/run.ts"
 import { loadMachine } from "#cli/machine.ts"
-import { migrationConnection } from "#test/support/pg/migrate/support.ts"
-import { ownerCredentials } from "#test/support/substrate/session.ts"
-import type { SubstrateShape } from "#test/support/substrate/substrate.ts"
+import type { AnyLogin } from "#compiler/public/schema.ts"
+import type { Installed } from "#test/support/install-migrate.ts"
+import { clusterConnection } from "#test/support/pg.ts"
+import { servedFixture } from "#test/support/served-db.ts"
+import { servedConfigOf } from "#test/support/worlds.ts"
 
-/** The owner's load session of `s`, on the machine the test runs on. */
-export const ownerLoad = (s: SubstrateShape) =>
-	Effect.flatMap(loadMachine, (machine) =>
-		openLoad(migrationConnection(s, ownerCredentials(s.cluster)), machine)
-	)
+/** `login`'s load session over `installed`, on the machine the test runs on. */
+export const loginLoad = <L extends AnyLogin>(installed: Installed, login: L) =>
+	Effect.gen(function* () {
+		const served = yield* servedFixture(installed, login)
+		const machine = yield* loadMachine
+		return yield* openLoad(
+			servedConfigOf(
+				clusterConnection(installed.cluster, installed.database, installed.as(login).password),
+				served.login
+			),
+			machine
+		)
+	})

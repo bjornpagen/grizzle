@@ -1,11 +1,9 @@
 /**
- * The engine as a load's runner reads it (adapter/load/run.ts): a load file's form (load/served.ts), its passes'
- * order (load/apply.ts), its documents' ingest (load/ingest.ts) and the member's per-call write loaded
+ * The engine as a load's runner reads it (adapter/load/run.ts): a load file's form (load/served.ts), its documents'
+ * ingest (load/ingest.ts) and the member's per-call write loaded
  * (runtime/write/flight.ts loadWrite), each value from a module that loads no compiler, so `@bjornpagen/grizzle/deploy`
  * stays a deploy entry (test/unit/entry/deploy-graph.test.ts). Types are read from any facade: a type loads no module.
  */
-export { closing, opening, prefix, refusedClosing, writing } from "#compiler/load/apply.ts"
-export type { ApplyStep, Over, Parts } from "#compiler/load/apply.ts"
 export { bindDocument, copyStages, creditMapMostBytes } from "#compiler/load/ingest.ts"
 export type {
 	BindRefusal,
