@@ -48,8 +48,7 @@ mutual
   nullableAt _ e Eol = e
   nullableAt s e (Seq xs) = contNullable s e xs
   nullableAt s e (Alt xs) = anyNullable s e xs
-  nullableAt _ _ (Repeat _ Z _) = True
-  nullableAt s e (Repeat b (S _) _) = nullableAt s e b
+  nullableAt s e (Repeat b m _) = if m == 0 then True else nullableAt s e b
 
   ||| Whether a continuation matches the empty string at such a position.
   public export
@@ -63,13 +62,18 @@ mutual
   anyNullable s e (x :: xs) = orB (nullableAt s e x) (anyNullable s e xs)
 
 public export
-predNat : Nat -> Nat
-predNat Z = Z
-predNat (S k) = k
+predCount : Count -> Count
+predCount k = if k == 0 then 0 else k - 1
+
+-- A repetition with no iteration left to take.
+public export
+isSpent : RepeatMax -> Bool
+isSpent (UpTo n) = n == 0
+isSpent NoLimit = False
 
 public export
 decMax : RepeatMax -> RepeatMax
-decMax (UpTo n) = UpTo (predNat n)
+decMax (UpTo n) = UpTo (predCount n)
 decMax NoLimit = NoLimit
 
 mutual
@@ -86,9 +90,9 @@ mutual
   derive _ _ Eol = []
   derive s c (Seq xs) = deriveCont s c xs
   derive s c (Alt xs) = deriveAny s c xs
-  derive _ _ (Repeat _ _ (UpTo Z)) = []
   derive s c (Repeat b m x) =
-    let left = Repeat b (if nullableAt s False b then Z else predNat m) (decMax x) in
+    if isSpent x then [] else
+    let left = Repeat b (if nullableAt s False b then 0 else predCount m) (decMax x) in
     map (\k => k ++ [left]) (derive s c b)
 
   ||| The continuations after consuming c from a continuation.
@@ -243,7 +247,7 @@ mutual
   contBound Eol = 0
   contBound (Seq xs) = contBoundAll xs
   contBound (Alt xs) = contBoundAll xs
-  contBound (Repeat b m x) = contBound b * S m * (case x of { UpTo n => S n; NoLimit => 1 })
+  contBound (Repeat b m x) = contBound b * S (cast m) * (case x of { UpTo n => S (cast n); NoLimit => 1 })
 
   public export
   contBoundAll : List Regex -> Nat

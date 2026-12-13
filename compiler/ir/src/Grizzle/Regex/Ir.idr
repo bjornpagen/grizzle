@@ -202,10 +202,23 @@ dotSet = csComplement (MkCharSet [MkInterval 0x0A 0x0A, MkInterval 0x0D 0x0D, Mk
 -- The IR
 --------------------------------------------------------------------------------
 
+||| A repetition's count. Read from its numeral exactly up to 2^53 and held at 2^53 past it: no text has 2^53 code
+||| points (PostgreSQL holds at most 1 GB), and a body that matches the empty string repeats as at most as many
+||| consuming iterations as the text has code points, so the language is the same. A machine word, so the automata
+||| advance in constant time per count in compiled code and in Idris's normaliser alike (a Nat literal unfolds there).
+public export
+Count : Type
+Count = Bits64
+
+||| The count a numeral reads as: its value, held at 2^53.
+public export
+countOf : Nat -> Count
+countOf n = let i = the Integer (cast n) in if i > 9007199254740992 then 9007199254740992 else fromInteger i
+
 ||| The greatest count of a repetition: a whole number, or none.
 public export
 data RepeatMax : Type where
-  UpTo : Nat -> RepeatMax
+  UpTo : Count -> RepeatMax
   NoLimit : RepeatMax
 
 public export
@@ -234,7 +247,7 @@ data Regex : Type where
   Seq : List Regex -> Regex
   Alt : List Regex -> Regex
   ||| The body repeated min to max times, greedy.
-  Repeat : Regex -> Nat -> RepeatMax -> Regex
+  Repeat : Regex -> Count -> RepeatMax -> Regex
 
 mutual
   public export
@@ -431,41 +444,16 @@ public export
 eolSummary : Summary
 eolSummary = [MkPathClass (MkProfile False False True) 0 (AtMostBytes 0)]
 
--- Half of a number, and whether it is odd: both structural, so the binary digits below are total.
+-- The binary digits of a count, least significant first: at most 64, so 64 is the fuel.
 public export
-half : Nat -> Nat
-half Z = Z
-half (S Z) = Z
-half (S (S k)) = S (half k)
-
-public export
-isOdd : Nat -> Bool
-isOdd Z = False
-isOdd (S Z) = True
-isOdd (S (S k)) = isOdd k
-
-public export
-0 halfLe : (k : Nat) -> (half k <= k) = True
-halfLe Z = Refl
-halfLe (S Z) = Refl
-halfLe (S (S k)) = natLeSuccR (halfLe k)
-
-public export
-0 halfSuccLe : (j : Nat) -> (half (S j) <= j) = True
-halfSuccLe Z = Refl
-halfSuccLe (S k) = halfLe k
-
--- The binary digits of k, least significant first. The fuel bounds k from above, so it never runs out first.
-public export
-bitsOf : (fuel : Nat) -> (k : Nat) -> (0 _ : (k <= fuel) = True) -> List Bool
-bitsOf _ Z _ = []
-bitsOf Z (S _) Refl impossible
-bitsOf (S f) (S j) prf = isOdd (S j) :: bitsOf f (half (S j)) (natLeTrans (halfSuccLe j) prf)
+bitsOf : Nat -> Count -> List Bool
+bitsOf Z _ = []
+bitsOf (S f) k = if k == 0 then [] else (k `mod` 2 == 1) :: bitsOf f (k `div` 2)
 
 -- s^k by its binary digits: square-and-multiply, O(log k) concatenations however large the count.
 public export
-powerSummary : Summary -> Nat -> Summary
-powerSummary s k = go (bitsOf k k (natLeRefl k)) s epsSummary
+powerSummary : Summary -> Count -> Summary
+powerSummary s k = go (bitsOf 64 k) s epsSummary
   where
     go : List Bool -> Summary -> Summary -> Summary
     go [] _ acc = acc
@@ -508,8 +496,9 @@ starSummary s = go 8 epsSummary
     go (S k) t = go k (relax t t)
 
 public export
-repeatSummary : Summary -> Nat -> RepeatMax -> Summary
-repeatSummary s m (UpTo n) = catSummary (powerSummary s m) (powerSummary (altSummary epsSummary s) (minus n m))
+repeatSummary : Summary -> Count -> RepeatMax -> Summary
+repeatSummary s m (UpTo n) =
+  if n < m then [] else catSummary (powerSummary s m) (powerSummary (altSummary epsSummary s) (n - m))
 repeatSummary s m NoLimit = catSummary (powerSummary s m) (starSummary s)
 
 mutual
@@ -701,22 +690,26 @@ altNode ns =
 ||| The body repeated min to max times. {0,1} is the alternation with the empty string, {1,1} the body, {0,0} and a
 ||| body of Eps the empty string, a body of no text the empty string when min is 0 and the empty language otherwise.
 public export
-repeatNode : Node -> Nat -> RepeatMax -> Node
-repeatNode b m x = case (b.regex, m, x) of
-  (Never, Z, _) => epsNode
-  (Never, S _, _) => neverNode
-  (Eps, _, _) => epsNode
-  (_, Z, UpTo Z) => epsNode
-  (_, S Z, UpTo (S Z)) => b
-  (_, Z, UpTo (S Z)) => altNode [epsNode, b]
-  (r, _, _) => if outOfOrder m x then neverNode
-               else let paths = repeatSummary b.paths m x in
-                    if null paths then neverNode else MkNode (Repeat r m x) paths
+repeatNode : Node -> Count -> RepeatMax -> Node
+repeatNode b m x =
+  if isNever b.regex then (if m == 0 then epsNode else neverNode)
+  else if isEps b.regex then epsNode
+  else case x of
+    UpTo n =>
+      if n < m then neverNode
+      else if n == 0 then epsNode
+      else if andB (m == 1) (n == 1) then b
+      else if andB (m == 0) (n == 1) then altNode [epsNode, b]
+      else repeated
+    NoLimit => repeated
   where
-    -- A least count past the greatest: no count of copies, the empty language.
-    outOfOrder : Nat -> RepeatMax -> Bool
-    outOfOrder k (UpTo n) = n < k
-    outOfOrder _ NoLimit = False
+    isEps : Regex -> Bool
+    isEps Eps = True
+    isEps _ = False
+
+    repeated : Node
+    repeated = let paths = repeatSummary b.paths m x in
+               if null paths then neverNode else MkNode (Repeat b.regex m x) paths
 
 public export
 seqOf : List Regex -> Regex
@@ -727,7 +720,7 @@ altOf : List Regex -> Regex
 altOf xs = (altNode (map nodeOf xs)).regex
 
 public export
-repeatOf : Regex -> Nat -> RepeatMax -> Regex
+repeatOf : Regex -> Count -> RepeatMax -> Regex
 repeatOf b m x = (repeatNode (nodeOf b) m x).regex
 
 --------------------------------------------------------------------------------
@@ -790,7 +783,7 @@ data Token : Type where
   TClose : Nat -> Token
   TBar : Nat -> Token
   ||| A quantifier: its offset, its text, its counts, and whether a lazy `?` follows it.
-  TQuant : Nat -> String -> Nat -> RepeatMax -> Bool -> Token
+  TQuant : Nat -> String -> Count -> RepeatMax -> Bool -> Token
 
 -- What a piece of the lexer read from `cs`: a value and the code points after it, no more than cs holds.
 public export
@@ -1035,18 +1028,18 @@ classToken srcLen at cs = case classBody srcLen at (len cs) csEmpty cs (leSelf c
 
 -- After `{m,` (cs follows the comma's digits).
 public export
-maxEnd : Nat -> Nat -> Nat -> Nat -> (cs : List Char) -> Read cs (String, Nat, RepeatMax)
+maxEnd : Nat -> Nat -> Nat -> Nat -> (cs : List Char) -> Read cs (String, Count, RepeatMax)
 maxEnd at m x k ('}' :: r) =
   if k == 0 then fault at "{" IncompleteQuantifier
-  else if m <= x then ReadOk ("{" ++ show m ++ "," ++ show x ++ "}", m, UpTo x) r (leDrop ['}'] r)
+  else if m <= x then ReadOk ("{" ++ show m ++ "," ++ show x ++ "}", countOf m, UpTo (countOf x)) r (leDrop ['}'] r)
   else fault at ("{" ++ show m ++ "," ++ show x ++ "}") QuantifierOutOfOrder
 maxEnd at _ _ _ _ = fault at "{" IncompleteQuantifier
 
 -- After `{m` (cs follows its digits).
 public export
-minEnd : Nat -> Nat -> (cs : List Char) -> Read cs (String, Nat, RepeatMax)
-minEnd at m ('}' :: r) = ReadOk ("{" ++ show m ++ "}", m, UpTo m) r (leDrop ['}'] r)
-minEnd at m (',' :: '}' :: r) = ReadOk ("{" ++ show m ++ ",}", m, NoLimit) r (leDrop [',', '}'] r)
+minEnd : Nat -> Nat -> (cs : List Char) -> Read cs (String, Count, RepeatMax)
+minEnd at m ('}' :: r) = ReadOk ("{" ++ show m ++ "}", countOf m, UpTo (countOf m)) r (leDrop ['}'] r)
+minEnd at m (',' :: '}' :: r) = ReadOk ("{" ++ show m ++ ",}", countOf m, NoLimit) r (leDrop [',', '}'] r)
 minEnd at m (',' :: r) =
   let MkDigits x k r' p = readDigits r in
   liftRead (natLeTrans p (leDrop [','] r)) (maxEnd at m x k r')
@@ -1054,14 +1047,14 @@ minEnd at _ _ = fault at "{" IncompleteQuantifier
 
 -- `{` (cs follows it): `{m}`, `{m,}` or `{m,n}`; anything else is malformed under the flag `u`.
 public export
-braceQuantifier : Nat -> (cs : List Char) -> Read cs (String, Nat, RepeatMax)
+braceQuantifier : Nat -> (cs : List Char) -> Read cs (String, Count, RepeatMax)
 braceQuantifier at cs =
   let MkDigits m n r p = readDigits cs in
   if n == 0 then fault at "{" IncompleteQuantifier else liftRead p (minEnd at m r)
 
 -- A quantifier and whether the lazy suffix `?` follows it (refused once the parser knows it quantifies an atom).
 public export
-greedyOnly : Nat -> String -> Nat -> RepeatMax -> (rest : List Char) -> (0 _ : (len rest <= len cs) = True)
+greedyOnly : Nat -> String -> Count -> RepeatMax -> (rest : List Char) -> (0 _ : (len rest <= len cs) = True)
           -> Read cs Token
 greedyOnly at text m x ('?' :: r) p = ReadOk (TQuant at text m x True) r (natLeTrans (leDrop ['?'] r) p)
 greedyOnly at text m x rest p = ReadOk (TQuant at text m x False) rest p
