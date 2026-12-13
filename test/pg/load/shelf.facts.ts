@@ -4,6 +4,7 @@
  * (`textOfDocument`), read back into its call's input as shelf.fixtures.ts documentOf states it, so a load's documents
  * are exactly the per-call path's.
  */
+import type { LoadDocuments } from "#adapter/load/run.ts"
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import { type Document, documentOf, faults } from "#test/pg/load/shelf.documents.ts"
 
@@ -46,5 +47,5 @@ export const facts = (text: string) => {
 	})
 }
 
-/** This module's specifier, which every load of Shelf names as its facts module. */
-export const shelfFactsModule = import.meta.url
+/** This module's facts reader as a load takes it: its `facts`, and its specifier, which each ingest child imports. */
+export const shelfFacts: LoadDocuments["facts"] = { specifier: import.meta.url, read: facts }

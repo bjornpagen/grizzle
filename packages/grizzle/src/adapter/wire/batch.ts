@@ -577,7 +577,7 @@ export const byDeadline = <A, E, T>(
 const beginOf = (transaction: Transaction): TxControl =>
 	transaction.access === "readOnly"
 		? { kind: "begin", access: "readOnly" }
-		: { kind: "begin", access: "readWrite", snapshot: transaction.snapshot }
+		: { kind: "begin", access: "readWrite", snapshot: transaction.snapshot, tables: [] }
 
 /** A statement of a transaction as planned: its index among the transaction's statements. */
 interface PlannedStatement {

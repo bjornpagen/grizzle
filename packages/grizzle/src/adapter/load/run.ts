@@ -11,8 +11,8 @@
  *   run the login's SLA carries at the pace the session's last apply measured; an apply ends early where the server's
  *   cut finds two of its documents writing one key of a mutable or upkeep unit (ApplyOutcome `ended`), the rest the
  *   next apply's.
- * - Flights. An apply is the passes of load/apply.ts, each a flight of one write, the session's own tables made once
- *   before its first: `opening` (BEGIN, the admission, the borrow, the claims, the owner-apply mark, the COPYs, the cut,
+ * - Flights. An apply is the passes of load/apply.ts, each a flight of one write, each session table its statements
+ *   name made by its session once, before the first flight that names it (wire/session.ts `ahead`): `opening` (BEGIN, the admission, the COPYs, the owner-apply mark, the borrow, the claims, the cut,
  *   which deletes the stages' rows of the documents from the one it answers on, and the guards); `writing` over the
  *   documents before the least a guard answered (a savepoint, the strata, the refills, the checks); where a check
  *   answers a document, `prefix` (back to the savepoint, the documents from it dropped, the writes again); then
@@ -29,8 +29,7 @@
  *
  * @module
  */
-import { availableParallelism } from "node:os"
-import { Array as Arr, Brand, Clock, Data, Effect, type FileSystem, Ref, Result, type Scope } from "effect"
+import { Array as Arr, Brand, Clock, Data, Effect, Ref, Result, type Scope } from "effect"
 import { installedEntry, type WriteEntry } from "#adapter/apply/entry.ts"
 import { readBacks } from "#adapter/apply/readback.ts"
 import {
@@ -55,7 +54,6 @@ import {
 	loadForm
 } from "#adapter/load/bind.ts"
 import { type IngestExit, ingestPool } from "#adapter/load/ingest-pool.ts"
-import { memoryRoom } from "#adapter/load/room.ts"
 import { loadLoop } from "#adapter/load/loop.ts"
 import { servedWitness } from "#adapter/witness/index.ts"
 import { type KeyLaws, noLevelAbove } from "#adapter/witness/keylaw.ts"
@@ -95,6 +93,7 @@ import {
 	enterOf,
 	immediateQueries,
 	oneShotStatement,
+	type SessionTable,
 	preparedStatement,
 	prologueOf,
 	sessionStatement,
@@ -174,6 +173,19 @@ interface LoadState {
 	readonly pace: Ref.Ref<Pace>
 	/** The installation's role space, its connection's (MigrationConnection `roles`), which names the roles a replay enters. */
 	readonly roles: RoleSpace
+	/** The machine its ingest runs on, its caller's (LoadMachine). */
+	readonly machine: LoadMachine
+}
+
+/**
+ * The machine a load's ingest runs on, its caller's to state (cli/machine.ts loadMachine reads it, as the command line
+ * and a deploying program do): the processors its ingest children may take, the memory they may hold between them in
+ * bytes, and the exec arguments each child is forked with beside its heap bound (ingest-pool.ts IngestRoom).
+ */
+export interface LoadMachine {
+	readonly processors: number
+	readonly memoryBytes: number
+	readonly execArgv: ReadonlyArray<string>
 }
 
 /** The one minting of a LoadSession, `openLoad`'s. */
@@ -420,7 +432,7 @@ const sentOf =
 		copies: ReadonlyMap<EmittedText, WireQuery>
 	) =>
 	(
-		step: ApplyStep<ServedLoadStage, ServedCheck, Statements, Text, ServedCheck>
+		step: ApplyStep<ServedLoadStage, ServedCheck, Statements, ServedLoadStatement, ServedCheck>
 	): ReadonlyArray<Sent> => {
 		const prepared = (statement: ServedLoadStatement, read: Sent["read"]): Sent => ({
 			query: sessionStatement(statement.text, [], statement.tables),
@@ -436,7 +448,7 @@ const sentOf =
 			case "begin":
 				return [
 					{
-						query: beginQuery,
+						query: beginQuery(tablesOf(form)),
 						step: step.kind,
 						read: unread
 					},
@@ -461,7 +473,7 @@ const sentOf =
 				return copy === undefined ? [] : [{ query: copy, step: step.kind, read: unread }]
 			}
 			case "mark":
-				return [oneShot(load.mark)]
+				return [{ query: preparedStatement(load.mark, []), step: step.kind, read: unread }]
 			case "cut":
 				return form.cut.kind === "query" ? [prepared(form.cut, { kind: "cut" })] : []
 			case "guard":
@@ -497,6 +509,29 @@ const sentOf =
 		}
 	}
 
+/**
+ * Every session table an apply of `form` names, each once (by its CREATE, SessionTable's first command): its stages',
+ * its twins', its refusals' and its refills' deltas and staged rows, as its guards, strata, refills, checks, cut and
+ * truncate name them. An apply states them at its BEGIN (wire/session.ts TxControl `tables`), so its session makes
+ * each before the apply's first flight, once a session, and no flight of the apply after it, all inside its
+ * transaction, names a table its session has not made.
+ */
+const tablesOf = (form: ServedLoadForm): ReadonlyArray<SessionTable> =>
+	Arr.dedupeWith(
+		Arr.flatMap(
+			[
+				...form.guards,
+				...Arr.flatten(form.strata),
+				...form.refills,
+				...form.checks,
+				...(form.cut.kind === "query" ? [form.cut] : []),
+				form.truncate
+			],
+			(statement) => statement.tables
+		),
+		(a, b) => a[0] === b[0]
+	)
+
 /** Under an installation that pins plan advice, the statement setting the form's advice as the transaction's. */
 const adviseOf = (load: ServedLoad, form: ServedLoadForm, step: Sent["step"]): ReadonlyArray<Sent> => {
 	switch (load.advise.kind) {
@@ -514,8 +549,7 @@ const adviseOf = (load: ServedLoad, form: ServedLoadForm, step: Sent["step"]): R
 }
 
 /** A served text of a load file, and a stratum's statements (load/served.ts ServedLoad's Parts). */
-type Text = ServedLoadStatement
-type Statements = Arr.NonEmptyReadonlyArray<Text>
+type Statements = Arr.NonEmptyReadonlyArray<ServedLoadStatement>
 
 /** The claims a load enters for its statements (db/claims.ts EnteredClaims). */
 type ClaimsParams = ReturnType<typeof claimsOf>["entered"]
@@ -523,11 +557,14 @@ type ClaimsParams = ReturnType<typeof claimsOf>["entered"]
 /** The ROLLBACK that ends an apply a refused statement aborted. */
 const rollbackQuery: WireQuery = { _tag: "control", control: { kind: "end", end: "ROLLBACK" } }
 
-/** A write transaction's BEGIN, at statement snapshots: an apply's, and a refused document's own call's. */
-const beginQuery: WireQuery = {
+/**
+ * A write transaction's BEGIN, at statement snapshots, stating the session tables it names (`tables`): an apply's, every
+ * table of its form (tablesOf), and a refused document's own call's, none but the stages its COPYs name.
+ */
+const beginQuery = (tables: ReadonlyArray<SessionTable>): WireQuery => ({
 	_tag: "control",
-	control: { kind: "begin", access: "readWrite", snapshot: "statement" }
-}
+	control: { kind: "begin", access: "readWrite", snapshot: "statement", tables }
+})
 
 /**
  * Runs `steps` as one flight, and answers the refusals the steps it reads answered (`read: rows`): the least by
@@ -588,7 +625,9 @@ const runFlight = (
 							cutAt = cutAt === undefined || at < cutAt ? at : cutAt
 						}
 					} else {
-						refusals.push(...refusalsOf(s.read.answers, answer))
+						for (const refusal of refusalsOf(s.read.answers, answer)) {
+							refusals.push(refusal)
+						}
 					}
 				}
 				return { cut: cutAt, refused: leastRefusals(refusals), secret }
@@ -680,7 +719,7 @@ const applyBatch = (
 		if (checked !== undefined) {
 			within(checked[0].document, "check")
 		}
-		const closingSteps = Arr.flatMap(closing<ServedLoadStage, ServedCheck, Statements, Text, ServedCheck>(), send)
+		const closingSteps = Arr.flatMap(closing<ServedLoadStage, ServedCheck, Statements, ServedLoadStatement, ServedCheck>(), send)
 		/** The least document a set check refused (a check of the writes, else a guard), whose own call decides its refusal. */
 		const refused = checked?.[0].document ?? (guarded.kind === "refused" ? guarded.at : undefined)
 		if (refused === undefined) {
@@ -696,7 +735,7 @@ const applyBatch = (
 		 * transaction of its own. */
 		const stored =
 			checked === undefined
-				? refusedClosing<ServedLoadStage, ServedCheck, Statements, Text, ServedCheck>(refused)
+				? refusedClosing<ServedLoadStage, ServedCheck, Statements, ServedLoadStatement, ServedCheck>(refused)
 				: prefix(form, refused)
 		yield* runFlight(
 			session,
@@ -781,7 +820,7 @@ const calledRefusal = (
 		const opened = yield* runFlight(
 			session,
 			[
-				{ query: beginQuery, step: "call", read: unread },
+				{ query: beginQuery([]), step: "call", read: unread },
 				{ query: preparedStatement(call.enter, [textParam(replay.installed.login)]), step: "call", read: unread },
 				{ query: oneShotStatement(call.prologue.seal, []), step: "call", read: { kind: "secret" } }
 			],
@@ -813,8 +852,9 @@ const calledRefusal = (
 		const answered = yield* flight(session, queries)
 		const answerAt = (index: number): Answer => defined(answered.answers[index], "an answer of each query")
 		const lost = (): LoadLost => new LoadLost({ applied, committing: false })
-		/** The entry's two statements, the fence's and the admission's, which run as the login before the call's. */
-		for (const at of [0, 1]) {
+		/** The entry's two statements' positions, the fence's and the admission's, which run as the login before the call's. */
+		const entered = [0, 1] as const
+		for (const at of entered) {
 			const answer = answerAt(at)
 			if (answer._tag === "refused") {
 				return yield* new LoadFailed({ applied, step: "call", error: answer.error })
@@ -857,10 +897,12 @@ interface Measured {
 
 /**
  * Opens the installation owner's load session for the scope (LoadSession): the migration identity's connection
- * (connection/config.ts MigrationConnection), and the server's max_locks_per_transaction, read once.
+ * (connection/config.ts MigrationConnection), the server's max_locks_per_transaction, read once, and the machine its
+ * ingest runs on (`machine`).
  */
 export const openLoad = (
-	connection: MigrationConnection
+	connection: MigrationConnection,
+	machine: LoadMachine
 ): Effect.Effect<LoadSession, MigrateError<ConnectRefused> | LoadFailed | LoadStale | LoadLost, Scope.Scope> =>
 	Effect.gen(function* () {
 		const session = yield* connectMigration(connection)
@@ -874,7 +916,7 @@ export const openLoad = (
 		}
 		const pace = yield* Ref.make<Pace>(unmeasured)
 		const handle = loadSession(Object.freeze({}))
-		states.set(handle, { session, maxLocksPerTransaction, pace, roles: connection.roles })
+		states.set(handle, { session, maxLocksPerTransaction, pace, roles: connection.roles, machine })
 		return handle
 	})
 
@@ -921,11 +963,12 @@ const boundRefusal = (laws: KeyLaws, refusal: LoadBindRefusal): ApplyError => {
 }
 
 /**
- * A load's documents: each its caller's text of one call of the loaded member, read into its call's input by the
- * module `facts` exports (bind.ts FactsOf, a module specifier each ingest worker imports).
+ * A load's documents: each its caller's text of one call of the loaded member, read into its call's input by its
+ * caller's facts reader (bind.ts FactsOf): `read`, which the load reads a refused document's input by, and the module
+ * that exports it as `facts`, by its `specifier`, which each ingest child imports, a child taking no function.
  */
 export interface LoadDocuments {
-	readonly facts: string
+	readonly facts: { readonly specifier: string; readonly read: FactsOf }
 	readonly documents: ReadonlyArray<string>
 }
 
@@ -954,8 +997,7 @@ export const apply = (
 	| LoadLocksShort
 	| AttestationRefused
 	| InputTooLarge
-	| DbConfigRefused,
-	FileSystem.FileSystem
+	| DbConfigRefused
 > =>
 	Effect.gen(function* () {
 		const loading = stateOf(handle)
@@ -969,7 +1011,6 @@ export const apply = (
 		const attested = yield* Effect.fromResult(attestedFacts(contexts, claims))
 		const held = claimsOf(contexts, noFacts, attested, noExpiry)
 		const loaded = loadForm(load, held.present)
-		const { facts: factsOf }: { readonly facts: FactsOf } = yield* Effect.promise(() => import(input.facts))
 		const login = yield* Effect.fromResult(installedRoleOf(loading.roles, load.call.loginRole))
 		const world = yield* Effect.fromResult(installedRoleOf(loading.roles, load.call.worldRole))
 		const replay: Replay = {
@@ -982,21 +1023,21 @@ export const apply = (
 				codecs: paramCodecs(loaded.form.write.params, codes),
 				bind: { names: codeNames(codes) }
 			})),
-			factsOf,
+			factsOf: input.facts.read,
 			documents
 		}
 		const fits = locksFit(load.member, loaded.form.borrow.entries, loading.maxLocksPerTransaction)
 		if (fits.kind === "short") {
 			return yield* fits.refusal
 		}
-		const start: IngestStart = { load, present: [...held.present], facts: input.facts }
-		const room = yield* memoryRoom.pipe(Effect.orDie)
+		const start: IngestStart = { load, present: [...held.present], facts: input.facts.specifier }
+		const machine = loading.machine
 		const pool = yield* Effect.acquireRelease(
 			ingestPool<LoadBindRefusal>(new URL("./ingest-worker.ts", import.meta.url), start, {
-				processors: availableParallelism(),
+				processors: machine.processors,
 				documents: documents.length,
-				bytes: room,
-				execArgv: process.execArgv
+				bytes: machine.memoryBytes,
+				execArgv: machine.execArgv
 			}),
 			(p) => p.close
 		)

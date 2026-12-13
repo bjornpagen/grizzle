@@ -25,6 +25,7 @@ const DICTIONARY_MINTS = [
 	"test/pg/adapter/copy-stage.dictionary.ts",
 	"test/pg/adapter/stage-checks.dictionary.ts",
 	"test/types/examples/planned-statements.dictionary.ts",
+	"test/types/api/load-session.dictionary.ts",
 	"test/types/served/ddl.dictionary.ts",
 	"test/types/schema/closed-subset.dictionary.ts",
 	"test/types/schema/signatures.dictionary.ts",
@@ -677,13 +678,17 @@ export default defineConfig(
 			/**
 			 * The connection's one reader of the environment, which refuses the variables node-postgres would send at a
 			 * session's startup; the command line's bin, which reads its own arguments to answer the usage before it loads
-			 * the command line; and the command line's module, which its bin loads, and which reads its own arguments and
-			 * working directory and passes them on as its program's input.
+			 * the command line; the command line's module, which its bin loads, and which reads its own arguments and
+			 * working directory and passes them on as its program's input; the one reader of the machine a load's ingest
+			 * runs on (its processors, memory room and exec arguments), which the command line and a deploying program read
+			 * it by; and a load's ingest child, its own process's entry, which reads its own heap to state its need.
 			 */
 			readers: [
 				"packages/grizzle/src/adapter/connection/environment.ts",
 				"packages/grizzle/src/cli/bin.ts",
-				"packages/grizzle/src/cli/main.ts"
+				"packages/grizzle/src/cli/main.ts",
+				"packages/grizzle/src/cli/machine.ts",
+				"packages/grizzle/src/adapter/load/ingest-worker.ts"
 			]
 		},
 		ceremony: [
@@ -867,6 +872,7 @@ export default defineConfig(
 				allowed: [
 					{ file: "packages/grizzle/src/cli/bin.ts", specifier: "#cli/main.ts" },
 					{ file: "packages/grizzle/src/cli/main.ts", specifier: "grizzle:config" },
+					{ file: "packages/grizzle/src/adapter/load/ingest-worker.ts", specifier: "grizzle:facts" },
 					{ file: "packages/grizzle/src/cli/run.ts", specifier: "#cli/compile-commands.ts" },
 					{ file: "packages/grizzle/src/cli/run.ts", specifier: "#cli/migrate.ts" },
 					{

@@ -17,17 +17,16 @@ import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { Array as Arr, Effect, Fiber, Option, String as Str } from "effect"
-import { apply, openLoad } from "#adapter/load/run.ts"
+import { apply } from "#adapter/load/run.ts"
 import type { ServedLoad } from "#compiler/plan/load.ts"
 import type { Variants } from "#compiler/served/variants.ts"
 import type { Document } from "#test/pg/load/shelf.documents.ts"
-import { shelfFactsModule, textOfDocument } from "#test/pg/load/shelf.facts.ts"
+import { shelfFacts, textOfDocument } from "#test/pg/load/shelf.facts.ts"
 import { shelfAt, shelfTemplate, shelvingOf } from "#test/pg/load/shelf.fixtures.ts"
 import { bounded } from "#test/support/deadline.ts"
+import { ownerLoad } from "#test/support/load/open.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
-import { migrationConnection } from "#test/support/pg/migrate/support.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
-import { ownerCredentials } from "#test/support/substrate/session.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
@@ -102,12 +101,12 @@ export const anApplyWaitingOnTheStoreHasItsBatchStagedAndWaitsInItsBorrow = prop
 							yield* holder.begin
 							yield* holder.query(firstForm(load.variants).borrow.text.sql, [])
 							const flight = yield* Effect.gen(function* () {
-								const session = yield* openLoad(migrationConnection(s, ownerCredentials(s.cluster)))
+								const session = yield* ownerLoad(s)
 								return yield* apply(
 									session,
 									load,
 									{
-										facts: shelfFactsModule,
+										facts: shelfFacts,
 										documents: Arr.map(
 											[edition(1, 0), edition(2, 0), edition(3, 0)],
 											textOfDocument

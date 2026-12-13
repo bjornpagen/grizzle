@@ -208,7 +208,7 @@ export const said = (sql: string): WireQuery => ({ _tag: "oneShot", sql: testSql
 
 export const begin: WireQuery = {
 	_tag: "control",
-	control: { kind: "begin", access: "readWrite", snapshot: "statement" }
+	control: { kind: "begin", access: "readWrite", snapshot: "statement", tables: [] }
 }
 
 export const commit: WireQuery = { _tag: "control", control: { kind: "end", end: "COMMIT" } }

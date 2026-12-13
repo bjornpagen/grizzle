@@ -296,7 +296,17 @@ export interface SessionSpec extends Omit<ParsedConnection, "roles"> {
  */
 export type TxControl =
 	| { readonly kind: "begin"; readonly access: "readOnly" }
-	| { readonly kind: "begin"; readonly access: "readWrite"; readonly snapshot: TransactionSnapshot }
+	| {
+			readonly kind: "begin"
+			readonly access: "readWrite"
+			readonly snapshot: TransactionSnapshot
+			/**
+			 * The session tables the transaction names across all its flights (SessionTable), stated at its BEGIN: the
+			 * session makes each it has not made before the flight that begins the transaction, outside it (makeSession
+			 * `ahead`), so no later flight of the transaction, which runs inside it, names one the session has not made.
+			 */
+			readonly tables: ReadonlyArray<SessionTable>
+	  }
 	| { readonly kind: "end"; readonly end: Transaction["end"] }
 
 /** The value of `control` among `table`'s: its text among a session's control texts, its Query's bytes among theirs. */
@@ -1608,8 +1618,9 @@ const tablesOf = (query: WireQuery): ReadonlyArray<SessionTable> => {
 			return [[query.step.stage.create]]
 		case "prepared":
 			return query.tables
-		case "oneShot":
 		case "control":
+			return query.control.kind === "begin" && query.control.access === "readWrite" ? query.control.tables : []
+		case "oneShot":
 			return []
 	}
 }
