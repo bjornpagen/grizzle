@@ -14,16 +14,21 @@
  * decision is made twice and none by a watch.
  *
  * A fresh slot streams only what commits after its consistent point; the snapshot CREATE_REPLICATION_SLOT exports
- * shows everything before it, transactions still leaving the proc array among them. The leader holds every watch
- * (Hub.ready) until an ordinary snapshot covers that exported one (covers), so a watch's snapshot shows everything the
- * slot will never stream. A slot that already stands was confirmed only up to what this or an earlier leader handed
- * over, so nothing before its position is unshown.
+ * shows everything before it, transactions still leaving the proc array among them (as PostgreSQL 19 does when a
+ * commit lands between snapbuild's last wait and its consistent point). So a slot is armed (arm) before it stands: it
+ * stands only once an ordinary snapshot covers that exported one (covers), and no watch subscribes before it stands. A
+ * slot that already stands was confirmed only up to what this or an earlier leader handed over, so nothing before its
+ * position is unshown.
  *
  * Only once the hand-over is done is the transaction's end position confirmed to the server; a keepalive's position is
  * confirmed when nothing decoded waits at the gate and no transaction is open, so the slot never forgets a change no
- * watch was told of. A transaction the gate holds is checked again at the stream's next message, a change or a
- * keepalive, which the server sends at least every half wal_sender_timeout; a server that sends none (a timeout of 0)
- * is refused at start, since a held transaction would then wait for the next change.
+ * watch was told of. A transaction the gate holds is read again at once, read after read, until a read shows it: it
+ * holds a COMMIT already flushed, so it leaves the proc array by its own completion (microseconds), or when its
+ * synchronous standby answers; no message of the stream need follow (a quiet database sends a keepalive only each half
+ * wal_sender_timeout). PostgreSQL 19 offers a login without pg_read_all_stats no way to wait on another transaction's
+ * end, nor to tell a commit held for a standby from one completing (pg_stat_activity's wait_event,
+ * pgstatfuncs.c HAS_PGSTAT_PERMISSIONS; XactLockTableWait reached only by row locks, index inserts, DDL and slot
+ * creation), so while a standby holds a commit the gate reads at its round-trip rate.
  *
  * A walsender takes simple queries alone, so the slot and the publication are named in the command's text: both are
  * the compiler's identifiers (Login.live), checked to be plain lower-case identifiers before they are printed.
@@ -167,25 +172,16 @@ const shownNow = (gate: Pg.Client): Promise<Result.Result<Snapshot, string>> =>
 		(cause: unknown) => Result.fail(String(cause))
 	)
 
-/** A replication connection whose server sends keepalives (see the header). */
+/** A replication connection (`replication=database`). */
 const replicationConnection = (
 	connection: Pg.ClientConfig
-): Effect.Effect<Pg.Client, LeaderFailed, Scope.Scope> =>
-	Effect.gen(function* () {
-		const replicating: Pg.ClientConfig & { readonly replication: "database" } = {
-			...connection,
-			replication: "database"
-		}
-		const client = yield* connected(replicating, "replication")
-		const timeout = yield* queried(client, "SHOW wal_sender_timeout", "wal_sender_timeout")
-		if (timeout[0]?.[0] === "0") {
-			return yield* new LeaderFailed({
-				reason:
-					"wal_sender_timeout is 0: the server sends no keepalive, so a held transaction waits for the next change"
-			})
-		}
-		return client
-	})
+): Effect.Effect<Pg.Client, LeaderFailed, Scope.Scope> => {
+	const replicating: Pg.ClientConfig & { readonly replication: "database" } = {
+		...connection,
+		replication: "database"
+	}
+	return connected(replicating, "replication")
+}
 
 /** What a stream's follower may do: end the stream with a value or a failure, or send a Standby Status Update now. */
 interface Control<A> {
@@ -288,7 +284,8 @@ const stream = <A>(
 /**
  * The gate, one read at a time: each `review` while `due` takes a read now, or, while one is out, one more after it,
  * so every message is followed by a read taken after it, and reads number the stream's bursts, not its messages. Each
- * read is passed to `decide`; a read that fails fails the stream.
+ * read is passed to `decide`; while `due` still holds after it (a transaction still unshown), the next read follows at
+ * once (see the header). A read that fails fails the stream.
  */
 const reviewer = <A>(
 	gate: Pg.Client,
@@ -313,7 +310,7 @@ const reviewer = <A>(
 				return
 			}
 			decide(read.success, control)
-			if (state.again) {
+			if (state.again || due()) {
 				review(control)
 			}
 		})
@@ -352,11 +349,13 @@ const arm = (
 		const exportedRows = yield* queried(gate, gateRead, "the arming slot's snapshot")
 		const exported = yield* snapshotIn(exportedRows, "the arming slot's snapshot")
 		yield* queried(gate, "COMMIT", "the arming slot's snapshot")
+		const armed = { covered: false }
 		const review = reviewer<void>(
 			gate,
-			() => true,
+			() => !armed.covered,
 			(shownAt, control) => {
-				if (covers(shownAt, exported)) {
+				armed.covered = covers(shownAt, exported)
+				if (armed.covered) {
 					control.finish(undefined)
 				}
 			}
