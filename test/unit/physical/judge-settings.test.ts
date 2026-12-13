@@ -108,6 +108,7 @@ const foldable = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> 
 			case "case":
 			case "whenFound":
 			case "wholeReads":
+			case "guarded":
 			case "perform":
 			case "raise":
 			case "return":

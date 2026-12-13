@@ -1420,6 +1420,10 @@ class ScopeWalk {
 			case "wholeReads":
 				this.#plStatements(statement.body, "body")
 				return
+			case "guarded":
+				this.#plStatements(statement.body, "body")
+				this.#plStatements(statement.handler, "handler")
+				return
 			case "forRange": {
 				this.#at("from", () => {
 					this.#expr(statement.from, query)

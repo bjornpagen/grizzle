@@ -512,6 +512,14 @@ const bodiesOf = (s: PlStatement): ReadonlyArray<PlBody> => {
 					rebuild: (at, statement) => ({ ...s, body: replacedAt(s.body, at, statement) })
 				}
 			]
+		case "guarded":
+			return [
+				{ body: s.body, rebuild: (at, statement) => ({ ...s, body: replacedAt(s.body, at, statement) }) },
+				{
+					body: s.handler,
+					rebuild: (at, statement) => ({ ...s, handler: replacedAt(s.handler, at, statement) })
+				}
+			]
 		case "case":
 			return Arr.map(s.whens, (when, i): PlBody => ({
 				body: when.body,

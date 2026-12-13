@@ -1414,6 +1414,11 @@ export class Transform {
 				const body = mapNonEmptyKept(s.body, (b) => this.plStatement(b))
 				return body === s.body ? s : { ...s, body }
 			}
+			case "guarded": {
+				const body = mapNonEmptyKept(s.body, (b) => this.plStatement(b))
+				const handler = mapNonEmptyKept(s.handler, (b) => this.plStatement(b))
+				return body === s.body && handler === s.handler ? s : { ...s, body, handler }
+			}
 			case "case": {
 				const operand = this.expr(s.operand)
 				const whens = mapNonEmptyKept(s.whens, (w) => {

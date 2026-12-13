@@ -1143,6 +1143,9 @@ const outlineOf = (
 					return statements(s.body)
 				case "wholeReads":
 					return statements(s.body)
+				case "guarded":
+					statements(s.body)
+					return statements(s.handler)
 				case "case": {
 					const at = cases
 					cases += 1

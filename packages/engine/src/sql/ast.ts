@@ -14,6 +14,7 @@ import type { BuiltinTypeName, LiteralValue, TypeRef, TypeSchema } from "#compil
 import type { Direction } from "#compiler/core/order.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import type { Sla } from "#compiler/core/sla.ts"
+import type { Sqlstate } from "#compiler/core/sqlstate.ts"
 import type { Assignments } from "#compiler/sql/generation.ts"
 import type { NameMap } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
@@ -748,7 +749,11 @@ export type Expr =
 	| { readonly kind: "domainValue" }
 	| User
 	| PlRecord
-	| { readonly kind: "plSpecial"; readonly name: "TG_TABLE_NAME" | "TG_TABLE_SCHEMA" | "TG_OP" }
+	| {
+			/** A PL/pgSQL special variable: a trigger's TG_ variables, or FOUND, whether the statement before it found a row. */
+			readonly kind: "plSpecial"
+			readonly name: "TG_TABLE_NAME" | "TG_TABLE_SCHEMA" | "TG_OP" | "FOUND"
+	  }
 	| { readonly kind: "field"; readonly record: PlRecord; readonly field: string }
 	| RegclassRef
 	| {
@@ -3274,7 +3279,7 @@ export type PlStatement =
 			 * DELETE FROM <table> WHERE CURRENT OF <cursor>; END LOOP` (sql/print.ts, its block's one place to spell them). A
 			 * DELETE WHERE CURRENT OF plans one Tid Scan, no choice (PostgreSQL 19 allpaths.c, a CurrentOfExpr's relation
 			 * reads by its tid alone), so the delete reads `table` only at the rows the cursor reached by its keys. Only a
-			 * block's top level holds one; CURRENT OF and FOR UPDATE are spelled nowhere else.
+			 * block's level holds one, its top level and a `guarded` there; CURRENT OF and FOR UPDATE are spelled nowhere else.
 			 */
 			readonly kind: "deleteEach"
 			readonly cursor: string
@@ -3339,6 +3344,19 @@ export type PlStatement =
 			 */
 			readonly kind: "wholeReads"
 			readonly body: NonEmptyReadonlyArray<PlStatement>
+	  }
+	| {
+			/**
+			 * BEGIN <body> EXCEPTION WHEN SQLSTATE '<sqlstate>' THEN <handler> END: `body` run in a subtransaction of its own,
+			 * which an error of `sqlstate` raised in it rolls back, every write of `body` undone, before `handler` runs; an
+			 * error of any other state propagates (PostgreSQL 19 documentation, "Trapping Errors"). A load's apply guards its
+			 * writes so (load/compile.ts): a check's refusal undoes them and the handler writes the prefix that admits. Its
+			 * body and handler are its block's level, so a deleteEach in either is declared by the block.
+			 */
+			readonly kind: "guarded"
+			readonly body: NonEmptyReadonlyArray<PlStatement>
+			readonly sqlstate: Sqlstate
+			readonly handler: NonEmptyReadonlyArray<PlStatement>
 	  }
 	| {
 			/** An exhaustive CASE: no ELSE, so a value no WHEN lists raises CASE_NOT_FOUND. */

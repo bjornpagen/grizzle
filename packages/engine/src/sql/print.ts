@@ -274,6 +274,16 @@ const spelledText = (text: string, spelled: SpelledTypes): string =>
 			})
 		: text
 
+/** `text` as a routine's body holds it: each placeholder spelled `$n::type` (`spelledText`), and each relation input its
+ * staged fill, since a routine is sent no Bind arrays and reads each input from its stage (`stagedSpelling`). */
+const routineText = (text: string, spelled: SpelledTypes): string =>
+	text.includes("\u0000")
+		? stagedSpelling(cutAt(text), (number, type) => {
+				spelled.spelled(number, type)
+				return `$${number}::${type}`
+			})
+		: text
+
 /** `cut` as its Bind form spells it: each placeholder as `spell` spells its number and type, and each input hole its
  * Bind fill (CutHole `input`). */
 export const boundSpelling = (
@@ -286,6 +296,21 @@ export const boundSpelling = (
 				return `${out}${spell(hole.number, hole.type)}${hole.after}`
 			case "input":
 				return `${out}${placeholderSpelling(hole.bound, spell)}${hole.after}`
+		}
+	}, cut.head)
+
+/** `cut` as a staged call or a routine's body spells it: each placeholder as `spell` spells its number and type, and
+ * each input hole its staged fill (CutHole `input`), the read of the stage its rows were copied into. */
+export const stagedSpelling = (
+	cut: CutPrint,
+	spell: (number: number, type: string) => string
+): string =>
+	cut.holes.reduce((out, hole) => {
+		switch (hole.kind) {
+			case "placeholder":
+				return `${out}${spell(hole.number, hole.type)}${hole.after}`
+			case "input":
+				return `${out}${hole.staged}${hole.after}`
 		}
 	}, cut.head)
 
@@ -3058,6 +3083,12 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 			return out.line("END IF;")
 		case "wholeReads":
 			return plStatements(out, statement.body)
+		case "guarded":
+			out.line("BEGIN")
+			levelStatements(out.nested(), statement.body)
+			out.line(`EXCEPTION WHEN SQLSTATE ${quoteString(statement.sqlstate)} THEN`)
+			levelStatements(out.nested(), statement.handler)
+			return out.line("END;")
 		case "case": {
 			out.line(`CASE ${exprText(statement.operand)}`)
 			const arms = out.nested()
@@ -3074,10 +3105,29 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 	}
 }
 
-/** The statements of a nested body, none a deleteEach, whose cursor only a block's top level declares. */
+/** The statements of a block's level (sql/ast.ts PlStatement `guarded`), whose deleteEach cursors the block declares. */
+const levelStatements = (out: Lines, statements: ReadonlyArray<PlStatement>): void => {
+	for (const statement of statements) {
+		plStatement(out, statement)
+	}
+}
+
+/** The deleteEach statements of a block's level: its top level and each `guarded` there, body and handler. */
+const levelCursors = (
+	statements: ReadonlyArray<PlStatement>
+): ReadonlyArray<Extract<PlStatement, { readonly kind: "deleteEach" }>> =>
+	statements.flatMap((s) =>
+		s.kind === "deleteEach"
+			? [s]
+			: s.kind === "guarded"
+				? [...levelCursors(s.body), ...levelCursors(s.handler)]
+				: []
+	)
+
+/** The statements of a nested body, none a deleteEach, whose cursor only a block's level declares. */
 const plStatements = (out: Lines, statements: ReadonlyArray<PlStatement>): void => {
 	for (const statement of statements) {
-		if (statement.kind === "deleteEach") {
+		if (levelCursors([statement]).length > 0) {
 			defect("a deleteEach nested in a PL/pgSQL statement's body, where its block declares no cursor of it")
 		}
 		plStatement(out, statement)
@@ -3127,11 +3177,11 @@ const deleteEachRow = (statement: Extract<PlStatement, { readonly kind: "deleteE
 	`${statement.cursor}_row`
 
 /**
- * A PL/pgSQL block: its declarations, each deleteEach of its top level's cursor and row among them (sql/ast.ts
+ * A PL/pgSQL block: its declarations, each deleteEach of its level's cursor and row among them (sql/ast.ts
  * PlStatement `deleteEach`), then its statements. A name declared twice is an internal error.
  */
 const plBlock = (out: Lines, block: PlBlock): void => {
-	const cursors = block.body.flatMap((s) => (s.kind === "deleteEach" ? [s] : []))
+	const cursors = levelCursors(block.body)
 	const names = [
 		...block.declare.map((d) => d.name),
 		...cursors.flatMap((c) => [c.cursor, deleteEachRow(c)])
@@ -3199,7 +3249,7 @@ const sourceLines = (fn: PlFunction): ReadonlyArray<string> => {
 	if (known !== undefined) {
 		return known
 	}
-	const lines = blockLines(form.body).map((line) => spelledText(line, new SpelledTypes()))
+	const lines = blockLines(form.body).map((line) => routineText(line, new SpelledTypes()))
 	sourceLinesOf.set(form, lines)
 	return lines
 }

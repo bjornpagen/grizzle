@@ -2125,6 +2125,14 @@ class StatementAuditor {
 					this.plStatements(statement.body)
 				})
 				return
+			case "guarded":
+				this.at("body", () => {
+					this.plStatements(statement.body)
+				})
+				this.at("handler", () => {
+					this.plStatements(statement.handler)
+				})
+				return
 			case "modify":
 				this.at("statement", () => {
 					this.embedded(() => {

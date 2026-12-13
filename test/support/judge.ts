@@ -311,7 +311,8 @@ const judgeKinds: ReadonlyArray<IdentityKind> = [
 
 /**
  * The statements `s` holds, each body's in its order: an IF's branches' and its ELSE's, a CASE's WHENs', a loop's, a
- * whenFound's and a wholeReads' (sql/ast.ts PlStatement); none of a statement that holds none.
+ * whenFound's, a wholeReads' and a guarded's body's then handler's (sql/ast.ts PlStatement); none of a statement that
+ * holds none.
  */
 const childStatementsOf = (s: PlStatement): ReadonlyArray<PlStatement> => {
 	switch (s.kind) {
@@ -324,6 +325,8 @@ const childStatementsOf = (s: PlStatement): ReadonlyArray<PlStatement> => {
 		case "whenFound":
 		case "wholeReads":
 			return s.body
+		case "guarded":
+			return [...s.body, ...s.handler]
 		case "assign":
 		case "perform":
 		case "raise":
@@ -455,6 +458,7 @@ const setBy = (s: PlStatement): ReadonlyArray<string> => {
 		case "case":
 		case "whenFound":
 		case "wholeReads":
+		case "guarded":
 		case "perform":
 		case "raise":
 		case "return":
@@ -828,6 +832,7 @@ const upkeepRunOf = (routine: JudgeFunction, s: PlStatement): UpkeepRun => {
 		case "perform":
 		case "whenFound":
 		case "wholeReads":
+		case "guarded":
 		case "case":
 		case "raise":
 		case "return":

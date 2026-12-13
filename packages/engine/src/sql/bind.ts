@@ -10958,6 +10958,15 @@ class Binder {
 				this.#whole = whole
 				return { ...s, body }
 			}
+			case "guarded": {
+				const [b0, ...bs] = s.body
+				const [h0, ...hs] = s.handler
+				return {
+					...s,
+					body: [this.pl(b0), ...bs.map((x) => this.pl(x))],
+					handler: [this.pl(h0), ...hs.map((x) => this.pl(x))]
+				}
+			}
 			case "case": {
 				const [w0, ...ws] = s.whens
 				const when = (w: typeof w0) => ({
@@ -11217,6 +11226,9 @@ export const plannedOf = (
 			if (x.name === "TG_OP") {
 				return at(x.name, types.text)
 			}
+			if (x.name === "FOUND") {
+				return at(x.name, types.boolean)
+			}
 			return x.name === "TG_TABLE_NAME" || x.name === "TG_TABLE_SCHEMA"
 				? at(x.name, builtinType("name"))
 				: defect(`the row ${x.name} whole in a query of ${fn.name.name}`)
@@ -11276,6 +11288,10 @@ export const plannedOf = (
 				}
 				case "wholeReads":
 					walk(s.body)
+					break
+				case "guarded":
+					walk(s.body)
+					walk(s.handler)
 					break
 				case "case":
 					expr(s.operand)

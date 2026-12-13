@@ -145,6 +145,10 @@ const plWrites = (statements: ReadonlyArray<PlStatement>, into: Names): void => 
 			case "wholeReads":
 				plWrites(s.body, into)
 				break
+			case "guarded":
+				plWrites(s.body, into)
+				plWrites(s.handler, into)
+				break
 			case "case":
 				for (const w of s.whens) {
 					plWrites(w.body, into)
