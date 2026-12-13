@@ -26,8 +26,8 @@
 			"dependsOn": ["^source"]
 		},
 		"typecheck": {
-			"description": "Every task's key holds every file its command reads: its package's files, its dependencies' keys, the root's configurations and the tools it runs (globalDependencies): the toolchain's packages (vendor/toolchain/packages, the checker toolchain-typecheck and the lint's preset and plugins among them, its .turbo logs aside) and .gitmodules, which the toolchain reads to tell the submodules' files from the repository's; the compiler and every other package the lockfile resolves turbo keys by itself (the root's external dependencies are in every task's key, a package's own in its tasks'). A key that left out the checker replayed a package's pass after the toolchain moved (TURBO-STALE-PASS, 2026-12-11). pnpm types and pnpm check's typecheck: each project checked from scratch by toolchain-typecheck, which reads no build info (TypeScript 7.1.0-beta's incremental check passed an unused import over an earlier version's build info, METIS-BOOT 2026-11-20; microsoft/TypeScript#64386, #64591). A composite package removes its types/ and checks its own project alone (tsrs -p), against the declarations its references' checks wrote, so it runs after theirs and writes nothing of theirs. Its outputs are the declarations it writes, so a cache hit restores exactly this tree's.",
-			"dependsOn": ["^typecheck"],
+			"description": "Every task's key holds every file its command reads: its package's files, its dependencies' keys, the root's configurations and the tools it runs (globalDependencies): the toolchain's packages (vendor/toolchain/packages, the checker toolchain-typecheck and the lint's preset and plugins among them, its .turbo logs aside) and .gitmodules, which the toolchain reads to tell the submodules' files from the repository's; the compiler and every other package the lockfile resolves turbo keys by itself (the root's external dependencies are in every task's key, a package's own in its tasks'). A key that left out the checker replayed a package's pass after the toolchain moved (TURBO-STALE-PASS, 2026-12-11). pnpm types and pnpm check's typecheck: each project checked from scratch by toolchain-typecheck, which reads no build info (TypeScript 7.1.0-beta's incremental check passed an unused import over an earlier version's build info, METIS-BOOT 2026-11-20; microsoft/TypeScript#64386, #64591). A composite package removes its types/ and checks its own project alone (tsrs -p), against the declarations its references' checks wrote, so it runs after theirs and writes nothing of theirs. Its outputs are the declarations it writes, so a cache hit restores exactly this tree's. A package with schema modules generates first (its own generate task), so the generated declarations its check reads are current; the TypeScript check daemon's verify runs the same task.",
+			"dependsOn": ["^typecheck", "generate"],
 			"outputs": ["types/**"]
 		},
 		"@bjornpagen/grizzle-oracle#typecheck": {
@@ -41,24 +41,23 @@
 			"outputs": []
 		},
 		"generate": {
-			"description": "`grizzle generate`, the compiler run over a package's schema modules: it runs each schema module (src/**/*.schema.ts, and what it imports among the package's sources), hands its Desc to grizzle-compile, and writes the generated pair beside it (<m>.schema.g.js, <m>.schema.g.d.ts) and the installation's migrations, snapshot and documents, all committed. Its key is its inputs: the package's sources less what it writes, its grizzle.config.ts, its committed migrations (the snapshot it diffs against), and the engine (the compiler's sources here; a consumer's lockfile names its version), so an unchanged schema reruns nothing. A package with schema modules declares a `generate` script; until one does, the task runs nowhere.",
+			"description": "`grizzle generate` (docs/engine.md): runs the package's schema modules, sends their compile inputs and committed snapshots to grizzle-compile, and writes the generated pair beside each module (<m>.schema.g.js, <m>.schema.g.d.ts) and the openapi/ and mcp/ documents, deleting the generated files the answer no longer names; it never writes migrations/. Its key holds every input of the request: the package's files but those it writes (its schema modules and what they import, grizzle.config.ts, migrations/ with each snapshot), the packages it depends on (^source: the TypeScript API and the command line), and the engine (the compiler's sources here; a consumer's lockfile holds @bjornpagen/grizzle-engine's version and integrity). A cache hit restores the generated files and deletes none; the generated task refuses a file a restore left stale. A package with schema modules declares a `generate` script; until one does, the task runs nowhere.",
 			"dependsOn": ["^source"],
 			"inputs": [
-				"src/**",
-				"!src/**/*.schema.g.js",
-				"!src/**/*.schema.g.d.ts",
-				"grizzle.config.ts",
-				"migrations/**",
+				"$TURBO_DEFAULT$",
+				"!**/*.schema.g.js",
+				"!**/*.schema.g.d.ts",
+				"!openapi/**",
+				"!mcp/**",
 				"$TURBO_ROOT$/compiler/**"
 			],
-			"outputs": [
-				"src/**/*.schema.g.js",
-				"src/**/*.schema.g.d.ts",
-				"migrations/**",
-				"openapi/**",
-				"mcp/**",
-				"admin/**"
-			]
+			"outputs": ["**/*.schema.g.js", "**/*.schema.g.d.ts", "openapi/**", "mcp/**"]
+		},
+		"generated": {
+			"description": "`grizzle check` (docs/engine.md): the same compile as generate, writing nothing, failing when a generated file is missing, differs or is no longer answered. Its key holds generate's inputs and every generated file, so it reruns whenever either changes. A package with schema modules declares a `generated` script.",
+			"dependsOn": ["^source"],
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/compiler/**"],
+			"outputs": []
 		},
 		"oxlint": {
 			"dependsOn": ["^source"]

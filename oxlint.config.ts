@@ -299,8 +299,8 @@ export default defineConfig(
 		unassignedImports: ["@bjornpagen/testing/calls-start"],
 		environment: {
 			/** The runtime's source, which reads no environment: a deployment passes what it needs as configuration. */
-			library: ["packages/run/src", "packages/edge/src"],
-			readers: []
+			library: ["packages/run/src", "packages/edge/src", "packages/cli/src", "packages/engine/src"],
+			readers: ["packages/cli/src/bin.ts"]
 		},
 		ceremony: ["test/**", "scripts/**", "packages/pg/**"],
 		plugin: {
@@ -355,7 +355,12 @@ export default defineConfig(
 				dictionaries: DICTIONARY_DOORS
 			},
 			"single-permit-owners": { owners: [] },
-			"no-dynamic-imports": { allowed: [] },
+			"no-dynamic-imports": {
+				allowed: [
+					{ file: "packages/cli/src/project.ts", specifier: "grizzle:config" },
+					{ file: "packages/cli/src/describe.ts", specifier: "grizzle:schemas" }
+				]
+			},
 			"test-no-prose-search": {
 				fields: ["capability", "what"],
 				textHelpers: ["containsText", "lacksText", "contains", "lacks"],

@@ -2,9 +2,9 @@
 
 Normative. This is the contract between `grizzle` (the TypeScript command line, `packages/cli`) and `grizzle-compile`
 (the engine, Idris, `compiler/compile`): what the command line sends the engine, what the engine answers, and how the
-command line finds the engine. Where the code and this page differ, this page is right and the code is the bug.
+command line locates the engine. Where the code and this page differ, this page is right and the code is the bug.
 
-The split is one rule: **the engine is a pure function from requests to answers; the command line does every read and
+The split is plain: **the engine is a pure function from requests to answers; the command line does every read and
 every write.** The engine reads one request at a time from its standard input and writes one answer to its standard
 output; it opens no file, reads no environment variable and writes nothing else (it has no file-writing module). The
 command line runs the schema modules, reads the committed snapshots, sends the request, checks the whole answer, and
@@ -26,7 +26,7 @@ sends one request and closes the input; the editor's resident loop keeps the pip
 
 Exit 0 at the end of input having answered each request with one line is the engine's whole protocol; any other exit,
 or output that is not one answer line per request, is an engine fault: the command line reports it with the engine's
-standard error (`GZ0920`) and exits 70. The command line starts the engine with an empty environment.
+standard error (`GZ0920`) and exits 70. The command line starts the engine with no environment variable.
 
 ## 2. The request
 
@@ -53,7 +53,7 @@ of request) is the only writer of the folders and the snapshot.
 | `ModuleOutput` | `module` (a schema module some input's `EmitMap` names, `<m>.ts`), `js` (the text of `<m>.g.js`), `dts` (the text of `<m>.g.d.ts`) |
 | `Document` | `kind: "openapi" \| "mcp"`, `root` (an installation of the request), `name` (a login, one path segment), `text`: the file `<kind>/<root>/<name>.json` |
 | `Refused` | `kind: "refused"`, `refusals: Refusal[]+` **seq** |
-| `Refusal` | `code` (`GZ` and four digits), `root` (an installation of the request), `node` (a node of its `desc`, by preorder index), `message` |
+| `Refusal` | `code` (`GZ` and four digits), `root` (an installation of the request), `node` (a node of its `description`, by preorder index), `message` |
 | `Unreadable` | `kind: "unreadable"`, `code: "GZ0001" \| "GZ0002"`, `path` (the JSON path of the first offending node of the request), `message` |
 | `Ice` | `kind: "ice"`, `message` |
 
@@ -112,7 +112,7 @@ architecture Node reports (any other pair is refused by name), reads the manifes
 digest holds; a missing artifact, a malformed manifest or a digest that does not hold is `GZ0920`.
 
 The artifact runs on a stock system of its target with nothing installed: `entry` is a native executable (never a
-script) that finds its boot files and libraries beside itself through any symbolic links pnpm puts before it, linked
+script) that locates its boot files and libraries beside itself through any symbolic links pnpm puts before it, linked
 against no shared library but the platform's C library; on macOS it is signed (ad hoc at least); every executable keeps
 mode 0755 in the published package.
 

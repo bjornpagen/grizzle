@@ -219,6 +219,8 @@
 	],
 	"include": [
 		"test",
+		"packages/cli/src/config-module.d.ts",
+		"packages/cli/src/schemas-module.d.ts",
 		"scripts/gen",
 		"scripts/dev",
 		"oxlint.config.ts",
