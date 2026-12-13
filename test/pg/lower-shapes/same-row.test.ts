@@ -66,19 +66,6 @@ export const aFilterOfAPagesOwnRowReadsNoRelationPerKey = property.exhaust(finit
 				"\t\tcatalog.table(table)?.keys.some((key) => key.every((c) => columns.has(c))) === true\n",
 			replacement: "\t\tfalse\n",
 			why: "A unique key the test's equalities hold ignored: the creation arm, which reads a column past the key, reads Live again at each key."
-		},
-		{
-			file: "packages/engine/src/sql/same-row.ts",
-			original: "\t\t\t\t\tfolding.equal(a, other, { table: o.alias, column: driven.name })\n",
-			replacement: "\t\t\t\t\tother.table === o.alias && other.column === driven.name\n",
-			why: "A leaf equated to the walked row only through a derived table's output taken for another row: the owner arm's entry, read at the matched clause's key, reads Live again at each key."
-		},
-		{
-			file: "packages/engine/src/sql/same-row.ts",
-			original: '\tconst folded = foldedLeaf(core, folding, "exact")\n',
-			replacement:
-				'\tconst folded = core.among.length < 0 ? foldedLeaf(core, folding, "exact") : undefined\n',
-			why: "A leaf keyed at the walked row folded only under a test read for existence: the owner arm's entry, beneath its clause's derived rows, reads Live again at each key."
 		}
 	]
 })

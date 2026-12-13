@@ -61,6 +61,8 @@ export const shapes = [
 	"sought",
 	"twice",
 	"gatedLeaf",
+	"throughDerived",
+	"keyedCounted",
 	"inWrite",
 	"unequated",
 	"notIdentical",
@@ -89,7 +91,9 @@ export const folds = (shape: Shape): boolean =>
 	shape === "listed" ||
 	shape === "sought" ||
 	shape === "twice" ||
-	shape === "gatedLeaf"
+	shape === "gatedLeaf" ||
+	shape === "throughDerived" ||
+	shape === "keyedCounted"
 
 export type SameRowFeature = `the ${Shape} shape`
 
@@ -163,6 +167,21 @@ const gate: Expr = exists(writtenSublink, () =>
 	)
 )
 
+/**
+ * A row of `u` behind a fence (`throughDerived`), its `id` (a stored column's, so its equality is identity) equated to `o`'s by the
+ * test's level: `a`, an EXISTS beneath it, is equated to `o` only through this output, as qti-pie's owner arm reads its
+ * entry at a matched clause row's key.
+ */
+const viaOf = (): FromItem =>
+	derived(
+		{
+			...operandSelect(core([targetAs(col("v", "id"), "id")], [table(schema, "u", "v")], [])),
+			fence: "barrier"
+		},
+		"m",
+		false
+	)
+
 /** A match of `alias`'s `x` against the list's pattern (`listed`). */
 const matchOn = (alias: string): Expr => binary("~", col(alias, "x"), col("c", "p"))
 
@@ -195,11 +214,18 @@ const unsoughtLeafOf = (shape: Shape, extra: ReadonlyArray<Expr>): SelectCore =>
 		[
 			...(shape === "fixedOnly"
 				? []
-				: [eq(col("a", "id"), col(shape === "negatedFact" ? "b" : "o", "id"))]),
+				: shape === "throughDerived"
+					? [eq(col("a", "id"), col("m", "id"))]
+					: [eq(col("a", "id"), col(shape === "negatedFact" ? "b" : "o", "id"))]),
 			...(shape === "twice" ? [eq(col("a", "id"), col("b", "id"))] : []),
 			eq(col("a", "k"), shape === "otherValue" ? param(2, types.smallint) : kind),
 			...(shape === "notIdentical" ? [eq(col("a", "f"), col("o", "f"))] : []),
-			...(shape === "keyed" || shape === "listed" ? [eq(col("a", "at"), col("o", "at"))] : []),
+			...(shape === "keyed" ||
+			shape === "listed" ||
+			shape === "keyedCounted" ||
+			shape === "throughDerived"
+				? [eq(col("a", "at"), col("o", "at"))]
+				: []),
 			...(shape === "listed" ? [matchOn("a")] : []),
 			...(shape === "gatedLeaf" ? [gate] : []),
 			...extra
@@ -208,7 +234,7 @@ const unsoughtLeafOf = (shape: Shape, extra: ReadonlyArray<Expr>): SelectCore =>
 
 /** The condition the test asks of `a`'s row, on `a` or, folded, on `o`. */
 const conditionOn = (shape: Shape, alias: string): Expr =>
-	shape === "unequated" || shape === "keyed"
+	shape === "unequated" || shape === "keyed" || shape === "keyedCounted"
 		? binary(">", col(alias, "x"), one)
 		: shape === "notIdentical"
 			? binary(">", col(alias, "f"), one)
@@ -253,7 +279,16 @@ const testQuery = (shape: Shape): OperandSelect => {
 					)
 				])
 			)
+		case "throughDerived":
+			return operandSelect(
+				core(
+					[target(one)],
+					[viaOf()],
+					[eq(col("m", "id"), col("o", "id")), exists(writtenSublink, () => operandSelect(leaf))]
+				)
+			)
 		case "counted":
+		case "keyedCounted":
 			return operandSelect(
 				core([target(countStar())], [derived(operandSelect(leaf), "d", false)], [])
 			)
@@ -396,6 +431,37 @@ export const foldedByHand = (shape: Shape): Select => {
 				)
 			case "gatedLeaf":
 				return { kind: "case", whens: [{ when: gate, result: holds }], else: lit.bool(false) }
+			case "throughDerived":
+				return exists(writtenSublink, () =>
+					operandSelect(
+						core(
+							[target(one)],
+							[viaOf()],
+							[
+								eq(col("m", "id"), col("o", "id")),
+								exists(writtenSublink, () =>
+									operandSelect(core([targetAs(col("o", "id"), "id")], [], [holds]))
+								)
+							]
+						)
+					)
+				)
+			case "keyedCounted":
+				return exists(writtenSublink, () =>
+					operandSelect(
+						core(
+							[target(countStar())],
+							[
+								derived(
+									operandSelect(core([targetAs(col("o", "id"), "id")], [], [holds])),
+									"d",
+									false
+								)
+							],
+							[]
+						)
+					)
+				)
 			case "direct":
 			case "sought":
 			case "twice":

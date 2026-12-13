@@ -12,7 +12,9 @@
  * test kept a sub-link so the placeholder stays in the text), `a` sought at `o`'s id and kind as the binding binds it
  * (its correlation its seek's, no conjunct of its WHERE), `a` beside a gate reading no column of the level (folded, the
  * gate deciding first, CASE WHEN gate THEN test ELSE false), `a` at `o`'s id and at a second item `b`'s (folded, `o.id =
- * b.id` kept), `a` beside a call's list of patterns (its leaf folded to
+ * b.id` kept), `a` keyed at `o`'s row beneath a count (folded, by its key, though no existence test reads it), `a` keyed
+ * at `o`'s row through a derived table's output its enclosing level equates to `o`'s id (folded, by the classes of the
+ * level's equalities), `a` beside a call's list of patterns (its leaf folded to
  * the list alone, `o`'s own column matched against it, qti-pie's per-key `~` rule); and kept for one reason
  * each: a column of `a` no equality ties to `o`, an equality that is not identity (a float's), `a` fixed at another
  * value than `o`'s level fixes, `a` tied to `o` by no column, `a` at `b`'s id where only a NOT EXISTS beside it states
@@ -67,6 +69,19 @@ export const anExistenceTestOfALevelsOwnRowIsFoldedOntoItExactlyWhereTheLawHolds
 		box: "one level's test of each shape, folded or kept for one reason each",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original: "\t\t\t\t\tfolding.equal(a, other, { table: o.alias, column: driven.name })\n",
+				replacement: "\t\t\t\t\tother.table === o.alias && other.column === driven.name\n",
+				why: "A leaf equated to the walked row only through a derived table's output is not folded (throughDerived): qti-pie's owner arm reads its entry at a matched clause row's key, its relation again at each key."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original: '\tconst folded = foldedLeaf(core, folding, "exact")\n',
+				replacement:
+					'\tconst folded = core.among.length < 0 ? foldedLeaf(core, folding, "exact") : undefined\n',
+				why: "A leaf keyed at the walked row is folded only under a test read for existence (keyedCounted, throughDerived): a keyed read beneath a count or a clause's rows reads its relation again at each key."
+			},
 			{
 				file: "packages/engine/src/sql/same-row.ts",
 				original:
