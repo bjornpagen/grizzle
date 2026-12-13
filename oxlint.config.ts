@@ -281,7 +281,13 @@ const ASSERTIONS_MESSAGE =
 /** grizzle's lists for the shared standard; everything else comes from the dev tools' preset. */
 export default defineConfig(
 	lintConfig({
-		ignorePatterns: ["packages/*/types/**", "vendor/**", "upstream/**", "**/*.schema.g.js", "**/*.schema.g.d.ts"],
+		ignorePatterns: [
+			"packages/*/types/**",
+			"vendor/**",
+			"upstream/**",
+			"**/*.schema.g.js",
+			"**/*.schema.g.d.ts"
+		],
 		restrictedImports: { paths: [], patterns: [] },
 		restrictedGlobals: [],
 		restrictedProperties: [],

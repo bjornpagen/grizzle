@@ -178,10 +178,35 @@ const retiredTermsOf = (names: string): ReadonlyArray<RetiredTerm> => {
  */
 export const ordinaryVerbs: ReadonlyArray<string> = ["match", "find"]
 
-/** Every term the table retires, read from the checkout's docs/names.md once. */
-const tableTerms: ReadonlyArray<RetiredTerm> = retiredTermsOf(
-	await Effect.runPromise(fileText(joinPath(repoRoot, "docs/names.md")))
-)
+/** docs/names.md, read from the checkout once. */
+const namesText: string = await Effect.runPromise(fileText(joinPath(repoRoot, "docs/names.md")))
+
+/** Every term the table retires. */
+const tableTerms: ReadonlyArray<RetiredTerm> = retiredTermsOf(namesText)
+
+/**
+ * The names of several words the table gives: every bold or backticked name of its semantic and PostgreSQL columns,
+ * a name of alternatives (`a / b`, `a | b`) each alternative. Such a name is never a retired use, whatever retired word
+ * it holds (the staging table, whose `staging` the law would otherwise read as `stage`). A one-word name needs no
+ * entry: a retired term the table's columns name is no retired term at all (retiredTermsOf).
+ */
+const namesOf = (names: string): ReadonlyArray<ReadonlyArray<string>> =>
+	Arr.filter(
+		Arr.flatMap(tableRows(names), (cells) =>
+			Arr.flatMap(
+				Arr.fromIterable(
+					Str.matchAll(regex("\\*\\*([^*]+)\\*\\*|`([^`]+)`", "g"))(
+						`${cells[1] ?? ""} ${cells[2] ?? ""}`
+					)
+				),
+				(m) => Arr.map(Str.split(m[1] ?? m[2] ?? "", regex("\\s*[/|]\\s*")), wordsOf)
+			)
+		),
+		(words) => words.length > 1
+	)
+
+/** The names the table gives, read from the checkout's docs/names.md once. */
+const tableNames: ReadonlyArray<ReadonlyArray<string>> = namesOf(namesText)
 
 /** The retired terms the law refuses: the table's, its ordinary verbs apart. */
 const retiredTerms: ReadonlyArray<RetiredTerm> = Arr.filter(
@@ -203,7 +228,8 @@ const unitWord =
 	"a UTF-16 code unit, a systemd unit or the unit test tier (test/unit), never a lock group"
 const gitTree = "git's tree, a checkout's working tree or a build's tree, never a hierarchy"
 const placeWord = "English's place (in place, its place), never a position"
-const scopeWord = "Effect's Scope or a lexical scope, never a policy"
+const scopeWord =
+	"Effect's Scope, a lexical or async scope, a test's scope or a bound's @scope tag, never a policy"
 const recordsWord =
 	"English's verb, or the plain records of a run, never a materialized nested result"
 const toolchainDoor =
@@ -215,15 +241,19 @@ const killWitness =
 const drawnCase = "a value a property draws from its generator"
 const raceWord = "English's race, a landing that loses to another, never a first-writer-wins key"
 const stepWord =
-	"English's step, a numbered part of a lane's work or a reader stepping over bytes, never a transition"
+	"English's step (a numbered part of the work, step by step, a reader stepping over bytes), never a transition"
 const inFlight = "English's in-flight, work under way, never a transaction"
 const mesonStage = "meson's install staging directory (--destdir), never a staging table"
-const stagingTable =
-	"the staging table, PostgreSQL's name for the table a load COPYs into (docs/names.md), never a retired stage"
 const levelWord = "English's block-level, a statement's nesting, never a schema layer"
 const effectDiagnostic =
 	"the Effect language service's diagnostic names (promiseRaceInEffect, raceFirstWithSleepToTimeout)"
 const lintRule = "a lint rule's name (unicorn/consistent-function-scoping), never a policy"
+const testingWords =
+	"the testing library's own vocabulary (its assert door, its rosters and dictionaries, cases drawn and judged, a kill's witnesses)"
+const bTree = "a B-tree, git's tree or a checkout's working tree, never a hierarchy"
+const typeRecords = "TypeScript's records, a type's members, never a materialized nested result"
+const moduleLevel =
+	"English's module-level, a declaration's place in its module, never a schema layer"
 const provenance =
 	"a bound's measured provenance, which names the v1 test files it was measured on (test/pg/laws)"
 
@@ -232,24 +262,25 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "packages/text/src/json.ts", phrase: "step", why: stepWord },
 	{ file: "packages/text/src/json.ts", phrase: "unit", why: unitWord },
 	{ file: "packages/run/src/live/leader.ts", phrase: "scope", why: scopeWord },
-	{
-		file: "packages/run/test/fixtures/web.schema.g.js",
-		phrase: "staging table",
-		why: stagingTable
-	},
 	{ file: "test/unit/run/kit.test.ts", phrase: "drawn", why: drawnCase },
-	{ file: "docs/generated-module.md", phrase: "staging table", why: stagingTable },
-	{ file: "packages/run/src/program.ts", phrase: "staging table", why: stagingTable },
-	{ file: "packages/run/src/run.ts", phrase: "staging table", why: stagingTable },
-	{
-		file: "packages/run/test/fixtures/web.program.json",
-		phrase: "staging table",
-		why: stagingTable
-	},
 	{ file: "packages/run/src/layers.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/unit/run/protocol.fixtures.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/run/protocol.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/run/protocol.test.ts", phrase: "unit", why: unitWord },
+	{ file: "AGENTS.md", phrase: "tree", why: bTree },
+	{ file: "AGENTS.md", phrase: "unit", why: unitWord },
+	{ file: "CONTRIBUTING.md", phrase: "door", why: testingWords },
+	{ file: "CONTRIBUTING.md", phrase: "drawn", why: testingWords },
+	{ file: "CONTRIBUTING.md", phrase: "judged", why: testingWords },
+	{ file: "CONTRIBUTING.md", phrase: "roster", why: testingWords },
+	{ file: "CONTRIBUTING.md", phrase: "witness", why: testingWords },
+	{ file: "CONTRIBUTING.md", phrase: "evidence", why: evidenceTag },
+	{ file: "CONTRIBUTING.md", phrase: "module level", why: moduleLevel },
+	{ file: "CONTRIBUTING.md", phrase: "total records", why: typeRecords },
+	{ file: "CONTRIBUTING.md", phrase: "scope", why: scopeWord },
+	{ file: "CONTRIBUTING.md", phrase: "step", why: stepWord },
+	{ file: "CONTRIBUTING.md", phrase: "tree", why: bTree },
+	{ file: "CONTRIBUTING.md", phrase: "unit", why: unitWord },
 	{ file: ".fallowrc.json", phrase: "records", why: recordsWord },
 	{ file: ".fallowrc.json", phrase: "tree", why: gitTree },
 	{ file: "compiler/README.md", phrase: "tree", why: gitTree },
@@ -323,7 +354,6 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/unit/dev/references.dictionary.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/dev/references.fixtures.ts", phrase: "door", why: toolchainDoor },
 	{ file: "test/unit/dev/references.fixtures.ts", phrase: "unit", why: unitWord },
-	{ file: "test/unit/dev/references.test.ts", phrase: "place", why: placeWord },
 	{ file: "test/unit/dev/references.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/substrate/postmasters.fixtures.ts", phrase: "records", why: recordsWord },
 	{ file: "test/unit/substrate/postmasters.fixtures.ts", phrase: "tree", why: gitTree },
@@ -341,6 +371,40 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "turbo.json", phrase: "tree", why: gitTree }
 ]
 
+/** A scan of a markdown text's lines: the lines so far, and whether it stands in a fence or a verbatim quotation. */
+interface QuoteScan {
+	readonly out: ReadonlyArray<string>
+	readonly fenced: boolean
+	readonly quoting: boolean
+}
+
+/**
+ * A markdown text with its verbatim quotations blanked, each line kept so the lines after it keep their numbers. A
+ * verbatim quotation is a block quote that follows, past blank lines, an attribution line naming it verbatim and ending
+ * in a colon (`Bjorn, verbatim, 2026-12-09:`): a person's words quoted byte for byte, which no rename may touch. Any
+ * other block quote is prose the law reads, and a fenced code block is code it reads, whatever its lines begin with.
+ */
+const unquoted = (text: string): string => {
+	const lines = Str.split(text, "\n")
+	const fenceAt = (i: number): boolean => regex("^\\s*(```|~~~)").test(lines[i] ?? "")
+	const isQuote = (line: string): boolean => regex("^\\s{0,5}>").test(line)
+	const attribution = (line: string): boolean => regex("\\bverbatim\\b.*:\\s*$").test(line)
+	const start: QuoteScan = { out: [], fenced: false, quoting: false }
+	const kept = Arr.reduce(lines, start, (state: QuoteScan, line, i): QuoteScan => {
+		const fenced = fenceAt(i) ? !state.fenced : state.fenced
+		const blank = Str.isEmpty(Str.trim(line))
+		const quoting =
+			!state.fenced && !fenceAt(i) && isQuote(line)
+				? state.quoting
+				: blank
+					? state.quoting
+					: !state.fenced && attribution(line)
+		const blanked = !state.fenced && isQuote(line) && state.quoting
+		return { out: [...state.out, blanked ? "" : line], fenced, quoting }
+	})
+	return Arr.join(kept.out, "\n")
+}
+
 /**
  * Each retired term `text` holds outside the allowances of `admitted`, by its line: the file is one stream of words, an
  * allowed phrase's words masked, and a term is admitted only where every word of it is masked.
@@ -350,13 +414,19 @@ const hitsIn = (
 	text: string,
 	admitted: ReadonlyArray<Allowance>
 ): ReadonlyArray<string> => {
-	const stream = wordsAt(text)
+	const stream = wordsAt(Str.endsWith(".md")(file) ? unquoted(text) : text)
 	const words = Arr.map(stream, (w) => w.word)
 	const masked = new Set(
 		Arr.flatMap(
-			Arr.filter(admitted, (a) => a.file === file),
-			(a: Allowance) =>
-				Arr.flatMap(occurrences(words, wordsOf(a.phrase)), ({ at, length }) =>
+			[
+				...tableNames,
+				...Arr.map(
+					Arr.filter(admitted, (a) => a.file === file),
+					(a: Allowance) => wordsOf(a.phrase)
+				)
+			],
+			(phrase: ReadonlyArray<string>) =>
+				Arr.flatMap(occurrences(words, phrase), ({ at, length }) =>
 					Array.from({ length }, (_, i) => at + i)
 				)
 		)

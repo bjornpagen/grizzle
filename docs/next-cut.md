@@ -37,7 +37,7 @@ compiler, what imports it, or what only tests or measures it. A file is the comp
 | `scripts/land-push.sh` | KEEP, changed | On `next` it lands on `next`, and runs no consumer leg: no consumer pins `next` before the cutover. |
 | `scripts/dev/shared/native-syntax.ts`, `scripts/dev/toolchain-imports.ts` | KEEP | The optional-members law reads sources through the first; the toolchain's import check is the second. |
 | `scripts/consumer-*`, `scripts/intake.sh`, `scripts/replay-set.sh`, `scripts/dev/{profile,plan-census.ts,connective-list*,star-imports*}`, `scripts/gen/allen` | DELETE | Consumer legs, codemods, profilers and generators of v1's compiler and its consumers' v1 schemas. |
-| `docs/` | KEEP | The rules prose v2 still holds (keys and limits, the schema's semantics, errors and concurrency); each page is rewritten as v2's surface lands. `docs/next-cut.md` is this page. |
+| `docs/` (v1's pages: schema, open-work, reads-and-writes, errors-and-concurrency, operations, access, limits) | DELETE | They describe the deleted compiler. v2's docs are written by the lane that owns each part, against `docs/names.md`; `docs/next-cut.md` is this page. |
 | `README.md` | KEEP, replaced | States v2's layout; v1's examples go with their tests. |
 | `upstream/`, `patches/`, `handoff/`, `research/` | KEEP | Upstream drafts, the arkregex patch (arkregex is `packages/pg`'s and the tests' dependency), and records. |
 | `vendor/toolchain` | KEEP | The toolchain submodule: typecheck, lint, format, test runner. |
