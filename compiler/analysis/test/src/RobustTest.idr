@@ -95,6 +95,7 @@ checkName : PlanCheck cat plan -> String
 checkName (PlanHolds _ _) = "holds"
 checkName (NotRobust _) = "not robust"
 checkName (RowOrderBroken _ _) = "row order broken"
+checkName (Malformed f) = "malformed: " ++ planFaultText f
 
 ||| The plan holds, and every single dropped lock is caught.
 negativeControls : (cat : Catalogue) -> RobustPlan cat -> List String
@@ -165,6 +166,13 @@ expectProbe name cat c want =
         Found (RowLockEPQ ForShare _) => "for share"
         _ => "no row lock"
    in [MkOutcome (name ++ ": " ++ c ++ "'s probe is " ++ want) (got == want) got]
+
+||| A recorded plan that is not its catalogue's is refused before anything is proved of it.
+expectMalformed : String -> Catalogue -> LockPlan -> List Outcome
+expectMalformed name cat plan =
+  let got = checkPlan cat plan
+      ok = case got of { Malformed _ => True; _ => False }
+   in [MkOutcome (name ++ ": refused as malformed") ok (checkName got)]
 
 -- Cases ---------------------------------------------------------------------------------------------------
 
@@ -418,6 +426,10 @@ cases =
   ++ expectPlan "write skew, no group" writeSkewNoGroup [(0, "relation oncall")]
   ++ expectEnforcement "inclusion" inclusion "fk" "row lock"
   ++ expectPlan "inclusion" inclusion []
+  ++ expectMalformed "a point past the programs" counter (recordedPlan noHoldings (insertMap 5 1 emptyMap))
+  ++ expectMalformed "a late point without split reads" counter (recordedPlan noHoldings (insertMap 0 1 emptyMap))
+  ++ expectMalformed "a snapshot read holding a lock" writeSkew
+       (recordedPlan (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "oncall")) SharedLock] emptyMap)) emptyMap)
   ++ expectProbe "inclusion" inclusion "fk" "for key share"
   ++ expectProbe "inclusion into open parents" inclusionOpen "fk" "for share"
   ++ expectEnforcement "confluent read orders" confluentReadOrders "fk" "confluent"

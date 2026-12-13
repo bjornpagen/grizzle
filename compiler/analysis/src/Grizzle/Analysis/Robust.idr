@@ -286,12 +286,34 @@ export
 data DeadlockFree : (cat : Catalogue) -> (plan : LockPlan) -> Type where
   MkDeadlockFree : DeadlockFree cat plan
 
+||| What makes a plan not a plan of its catalogue, whatever its locks prove: a recorded plan read back from a
+||| snapshot, or a stale one, is refused here before anything is proved of it.
+public export
+data PlanFault : Type where
+  ||| A lock point for a program the catalogue does not have.
+  PointPastPrograms : (program : Nat) -> PlanFault
+  ||| A late lock point that is not right after the program's split reads (or a program with none).
+  PointNotAfterSplitReads : (program : Nat) -> (point : Nat) -> PlanFault
+  ||| Locks held by a program the catalogue does not have.
+  HeldPastPrograms : (program : Nat) -> PlanFault
+  ||| A single-snapshot read holding a lock (reads never lock).
+  SnapshotReadHolds : (program : Nat) -> PlanFault
+  ||| A program holding one lock twice.
+  HeldTwice : (program : Nat) -> PlanFault
+  ||| A held lock whose key reads a split read the program has not run at its lock point.
+  KeyUnreadAtPoint : (program : Nat) -> PlanFault
+  ||| A rank table that is not the held groups', ascending.
+  RanksNotHeld : PlanFault
+  ||| A relation ranked twice among the row ranks.
+  RowRankRepeats : (rel : RelRef) -> PlanFault
+
 ||| What `checkPlan` finds.
 public export
 data PlanCheck : (cat : Catalogue) -> (plan : LockPlan) -> Type where
   PlanHolds : (0 robust : RobustRC cat plan) -> (0 deadlockFree : DeadlockFree cat plan) -> PlanCheck cat plan
   NotRobust : (cycle : DangerousCycle) -> PlanCheck cat plan
   RowOrderBroken : (from : RelRef) -> (to : RelRef) -> PlanCheck cat plan
+  Malformed : (fault : PlanFault) -> PlanCheck cat plan
 
 rankIn : List RelRef -> RelRef -> Lookup Nat
 rankIn rs r = indexWhere (== r) rs
@@ -301,18 +323,65 @@ ascends rs (a, b) = case (rankIn rs a, rankIn rs b) of
   (Found i, Found j) => i < j
   _ => False
 
-||| Check a plan against the catalogue: rebuild its summary graph, find no dangerous cycle under the held locks,
-||| and find every exposed row lock taken in strictly ascending relation rank.
+||| Every fault of a plan for its catalogue (`PlanFault`), each program's facts read once.
+planFaults : Catalogue -> LockPlan -> List PlanFault
+planFaults cat plan =
+  let facts = numbered 0 cat.programs emptyMap
+      points = planPoints plan
+      h = planHoldings plan
+      pointFaults = concatMap (pointFault facts) (mapToList points)
+      heldFaults = concatMap (heldFault facts points) (mapToList h.held)
+      ranks = if map snd (rankedGroups (planRanks plan)) == map snd (rankedGroups (rankTableOf h)) then [] else [RanksNotHeld]
+      rows = map RowRankRepeats (repeats (planRowRanks plan))
+   in pointFaults ++ heldFaults ++ ranks ++ rows
+  where
+    numbered : Nat -> List ProgramFacts -> TotalMap Nat ProgramFacts -> TotalMap Nat ProgramFacts
+    numbered _ [] m = m
+    numbered i (p :: ps) m = numbered (S i) ps (insertMap i p m)
+
+    -- one program's locks are few: each against the ones after it
+    heldTwice : List LockTarget -> Bool
+    heldTwice [] = False
+    heldTwice (t :: ts) = orB (elem t ts) (heldTwice ts)
+
+    -- the relations ranked more than once, each once
+    repeats : List RelRef -> List RelRef
+    repeats rs = map fst (filter (\(_, n) => n > 1) (mapToList (foldl (\m, r => insertWithMap (+) r (the Nat 1) m) emptyMap rs)))
+
+    pointFault : TotalMap Nat ProgramFacts -> (Nat, Nat) -> List PlanFault
+    pointFault facts (p, n) = case lookupMap p facts of
+      Missing => [PointPastPrograms p]
+      Found f => case f.body of
+        WriteBody rs _ => if andB (n > 0) (n == length rs) then [] else [PointNotAfterSplitReads p n]
+        SnapshotRead _ => [PointNotAfterSplitReads p n]
+
+    heldFault : TotalMap Nat ProgramFacts -> TotalMap Nat Nat -> (Nat, List Held) -> List PlanFault
+    heldFault facts points (p, xs) = case lookupMap p facts of
+      Missing => [HeldPastPrograms p]
+      Found f =>
+        if andB (isSnapshotRead f) (not (isNil xs)) then [SnapshotReadHolds p]
+        else
+          let point = case lookupMap p points of { Found n => n; Missing => 0 }
+              twice = if heldTwice (map (\x => x.target) xs) then [HeldTwice p] else []
+              unread = if any (\x => case x.target of { GroupAt _ k => keyNeedsRead k > point; RelationLock _ => False }) xs
+                         then [KeyUnreadAtPoint p] else []
+           in twice ++ unread
+
+||| Check a plan against the catalogue: refuse a plan that is not one of the catalogue (`PlanFault`), rebuild its
+||| summary graph, find no dangerous cycle under the held locks, and find every exposed row lock taken in
+||| strictly ascending relation rank.
 export
 checkPlan : (cat : Catalogue) -> (plan : LockPlan) -> PlanCheck cat plan
-checkPlan cat plan =
-  let ctx = contextOf cat (planPoints plan)
-      h = planHoldings plan
-   in case dangerousCycles h ctx.graph of
-        (c :: _) => NotRobust c
-        [] => case findFirst (\e => not (ascends (planRowRanks plan) e)) (precedence ctx.lockers h) of
-          Found (a, b) => RowOrderBroken a b
-          Missing => PlanHolds MkRobustRC MkDeadlockFree
+checkPlan cat plan = case planFaults cat plan of
+  (f :: _) => Malformed f
+  [] =>
+    let ctx = contextOf cat (planPoints plan)
+        h = planHoldings plan
+     in case dangerousCycles h ctx.graph of
+          (c :: _) => NotRobust c
+          [] => case findFirst (\e => not (ascends (planRowRanks plan) e)) (precedence ctx.lockers h) of
+            Found (a, b) => RowOrderBroken a b
+            Missing => PlanHolds MkRobustRC MkDeadlockFree
 
 -- ===========================================================================================================
 -- Planning
@@ -468,11 +537,23 @@ export
 coarsePlan : Catalogue -> LockPlan
 coarsePlan cat = let ctx = contextOf cat emptyMap in finish ctx (coarseHoldings ctx)
 
+export
+planFaultText : PlanFault -> String
+planFaultText (PointPastPrograms p) = "a lock point for program " ++ show p ++ ", which the catalogue does not have"
+planFaultText (PointNotAfterSplitReads p n) = "program " ++ show p ++ "'s lock point " ++ show n ++ " is not right after its split reads"
+planFaultText (HeldPastPrograms p) = "locks held by program " ++ show p ++ ", which the catalogue does not have"
+planFaultText (SnapshotReadHolds p) = "the single-snapshot read " ++ show p ++ " holds a lock"
+planFaultText (HeldTwice p) = "program " ++ show p ++ " holds one lock twice"
+planFaultText (KeyUnreadAtPoint p) = "program " ++ show p ++ " locks a key read after its lock point"
+planFaultText RanksNotHeld = "the rank table is not the held groups'"
+planFaultText (RowRankRepeats r) = "the row ranks hold " ++ r.relName.name ++ " twice"
+
 faultOf : PlanCheck cat pl -> String
 faultOf (PlanHolds _ _) = "the plan holds"
 faultOf (NotRobust c) =
   "lock planning left a dangerous cycle over programs " ++ show c.component ++ " (site at program " ++ show c.site
     ++ "): a counterflow link on " ++ c.writerLinks.neHead.linkFrom.ofClass.sample.rel.relName.name
+faultOf (Malformed f) = "lock planning made a plan that is not its catalogue's: " ++ planFaultText f
 faultOf (RowOrderBroken a b) =
   "lock planning left exposed row locks of " ++ a.relName.name ++ " before " ++ b.relName.name
 
@@ -594,7 +675,7 @@ checkAcross old oldPlan rp =
 ||| A plan with one lock removed, for the negative controls: `checkPlan` must refuse it.
 export
 dropLock : LockPlan -> Nat -> Held -> LockPlan
-dropLock (MkLockPlan h lp r rr) p x = MkLockPlan (withoutHeld p x h) lp r rr
+dropLock (MkLockPlan h lp _ rr) p x = let h' = withoutHeld p x h in MkLockPlan h' lp (rankTableOf h') rr
 
 ||| Every lock of a plan, by program.
 export
