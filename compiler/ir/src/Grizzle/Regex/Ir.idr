@@ -1190,7 +1190,7 @@ data Lexed : Type where
 public export
 tokens : CharSet -> Nat -> (fuel : Nat) -> (xs : List Char) -> (0 _ : (len xs <= fuel) = True) -> List Token -> Lexed
 tokens _ _ _ [] _ acc = LexedTokens (reverse acc)
-tokens _ _ Z (_ :: _) Refl impossible
+tokens _ _ Z (_ :: _) Refl _ impossible
 tokens dot srcLen (S f) (c :: cs) fp acc = case token dot srcLen c cs of
   ReadFault e => LexFault e
   ReadOk t r p => tokens dot srcLen f r (natLeTrans p fp) (t :: acc)
