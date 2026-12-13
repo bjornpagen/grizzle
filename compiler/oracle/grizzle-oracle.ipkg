@@ -8,5 +8,6 @@ depends = grizzle-core
         , grizzle-ir
         , grizzle-analysis
         , grizzle-plan
+opts = "--total"
 sourcedir = "src"
 modules = Grizzle.Oracle.Semantics

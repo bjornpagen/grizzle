@@ -9,6 +9,7 @@ depends = grizzle-core
         , grizzle-analysis
         , grizzle-plan
         , grizzle-ddl
+opts = "--total"
 sourcedir = "src"
 modules = Grizzle.Emit.Codecs
         , Grizzle.Emit.Dts

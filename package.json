@@ -36,6 +36,7 @@
 		"load": "toolchain-test load",
 		"documents": "toolchain-test run test/unit/dev/references.test.ts test/unit/dev/optional-members.test.ts test/unit/dev/retired-names.test.ts",
 		"engine:pack": "node scripts/dev/pack-engine.ts",
+		"idris": "compiler/test/build.sh",
 		"pg:build": "scripts/pg/build.sh",
 		"pg:source": "scripts/pg/source.sh"
 	},

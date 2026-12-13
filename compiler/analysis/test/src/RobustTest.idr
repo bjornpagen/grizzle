@@ -3,7 +3,7 @@
 ||| Each case is a hand-checked catalogue: whether it is robust without locks, which locks the minimal plan takes,
 ||| that no read program ever takes a lock, and that dropping any one lock of a plan fails `checkPlan` (the
 ||| negative control of architecture section 2.14).
-module Main
+module RobustTest
 
 import Data.List
 import System

@@ -84,6 +84,12 @@
 			"description": "The toolchain's repository-wide checks (workspace-gate): every tsconfig's Effect plugin block and diagnostics, the Effect-free package's tsconfig and manifest, and the tree's file names, read as JSON and git's file list, never a TypeScript program. Uncached: it reads the whole tree in about a second, which a cache would have to hash.",
 			"cache": false
 		},
+		"//#idris": {
+			"description": "The Idris gate (compiler/test/build.sh): every package of compiler/ built and installed in dependency order with every module --total, every test package built; the structural rules (no package cycle, 350-line modules, the core/ir freeze) first. land-push runs it, so no landing leaves next uncompilable. Its key is the compiler's sources and its scripts; the pinned Idris 2 lives outside the repository (compiler/test/idris2.sh names it).",
+			"inputs": ["compiler/**", "!compiler/**/build/**"],
+			"outputs": [],
+			"passThroughEnv": ["HOME"]
+		},
 		"//#format": {},
 		"//#load": {
 			"description": "toolchain-test load: every test module the runner includes loaded, together in a few processes and alone wherever a shared process cannot vouch for it (a closure holding an import cycle, an import that moved global state, a failure), failing on one that throws as it loads (a const read in its temporal dead zone, an initializer that throws, an export that is no property). Uncached by turbo: toolchain-test keeps each module's pass by its closure hash, so a check loads only what changed.",

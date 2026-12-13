@@ -4,6 +4,7 @@ package grizzle-analysis-test
 -- lock caught), the coarse plan as oracle, and the planner's budget.
 -- `idris2 --build grizzle-analysis-test.ipkg && build/exec/grizzle-analysis-test`.
 depends = grizzle-core, grizzle-ir, grizzle-analysis
+opts = "--total"
 sourcedir = "src"
 main = RobustTest
 executable = grizzle-analysis-test

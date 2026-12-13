@@ -6,6 +6,7 @@ package grizzle-analysis
 
 depends = grizzle-core
         , grizzle-ir
+opts = "--total"
 sourcedir = "src"
 modules = Grizzle.Access.Endpoint
         , Grizzle.Access.ErrorChannel

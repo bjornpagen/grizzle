@@ -7,6 +7,7 @@ package grizzle-ddl
 depends = grizzle-core
         , grizzle-ir
         , grizzle-analysis
+opts = "--total"
 sourcedir = "src"
 modules = Grizzle.Migrate.Auth
         , Grizzle.Migrate.Kinds

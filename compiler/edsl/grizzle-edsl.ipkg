@@ -6,4 +6,5 @@ package grizzle-edsl
 
 depends = grizzle-core
         , grizzle-ir
+opts = "--total"
 sourcedir = "src"
