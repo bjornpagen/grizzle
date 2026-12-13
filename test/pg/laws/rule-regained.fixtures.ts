@@ -16,7 +16,7 @@ import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { capturedDeltaOf, judgedStatementsOf } from "#test/support/judge.ts"
+import { deltaOfSide, judgedStatementsOf } from "#test/support/judge.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { refusalOf } from "#test/support/substrate.ts"
@@ -296,7 +296,7 @@ export const coverage = (installed: Installed) => {
 	const installation = installed.installation
 	const reads = judgedStatementsOf(installation)
 	const news = (relation: string) =>
-		capturedDeltaOf(installation, relation, "added").pipe(Option.map((d) => d.name))
+		deltaOfSide(installation, relation, "added").pipe(Option.map((d) => d.name))
 	const laws = lawNamesOf(Regained)
 	const ruleInto = (target: keyof typeof into) => {
 		const law = laws.lawOf(into[target])

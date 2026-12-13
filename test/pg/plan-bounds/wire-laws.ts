@@ -51,10 +51,14 @@ export const planOnce = (o: Observed): ReadonlyArray<string> => [
 /**
  * C6, statements per action: a call sends the statements its action's shape needs and no more: its Db's prologue (the
  * ledger's fence and the snapshot's guard), a write's borrow statement (`borrowCount`), one statement per stratum its
- * program orders, and one fill for each binding it carries past its stratum, a read one statement in all. A stand-up is a session's,
- * sent at its first call of a write alone; a delta's bookkeeping and a judge run inside the statements and the COMMIT,
- * never as statements of their own; and a borrow reads the facts' keys through arrays of its own, so no member's facts
- * are staged for it (write/program/slot-carriers.ts).
+ * program orders, and one fill for each binding it carries past its stratum, then its frame's trail (wire/batch.ts
+ * frameNames): a write's Immediate where its program states one and its xid read, which every committing transaction
+ * sends before its COMMIT (engine runtime/settle.ts xidRead), a read none; a read one statement in all. A stand-up is
+ * a session's, sent at its first call of a write alone; a delta's bookkeeping and a judge run inside the statements and
+ * the COMMIT, never as statements of their own; and a borrow reads the facts' keys through arrays of its own, so no
+ * member's facts are staged for it (write/program/slot-carriers.ts). The statements past its frame are exactly those
+ * its compiler states (runtime/write/flight.ts ServedWrite `sends`), which counts the program's own and never a frame
+ * step.
  */
 export const statementsPerAction = (o: Observed): ReadonlyArray<string> =>
 	Arr.flatMap(o.calls, (call) => {
@@ -62,13 +66,17 @@ export const statementsPerAction = (o: Observed): ReadonlyArray<string> =>
 			2 +
 			(call.kind === "read"
 				? 1
-				: borrowCount + strataCount(call.program) + carriedCount(call.program))
-		const sent = call.prologue + call.sent.length
+				: borrowCount +
+					strataCount(call.program) +
+					carriedCount(call.program) +
+					(call.immediate === "set" ? 1 : 0) +
+					xidReadCount)
+		const sent = call.prologue + call.sent.length + call.trail
 		return [
 			...(call.sent.length === call.stated
 				? []
 				: [
-						`${call.program} sent ${call.sent.length} statements past its prologue, where its compiler states ${call.stated}`
+						`${call.program} sent ${call.sent.length} statements past its frame, where its compiler states ${call.stated}`
 					]),
 			...(sent <= bound
 				? []
@@ -80,6 +88,9 @@ export const statementsPerAction = (o: Observed): ReadonlyArray<string> =>
 					])
 		]
 	})
+
+/** The xid read a committing transaction sends before its COMMIT (engine runtime/settle.ts xidRead): one. */
+const xidReadCount = 1
 
 /** The distinct placeholders a statement's text names. */
 const placeholders = (text: string): number =>

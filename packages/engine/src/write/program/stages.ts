@@ -283,6 +283,7 @@ interface FieldRead {
 
 /** An input's fields as its statements read them, by name, and the input as a refusal names it. */
 interface InputFields {
+	readonly key: InputKey
 	readonly label: string
 	readonly fields: Map<string, FieldRead>
 }
@@ -391,6 +392,7 @@ export const stagedFlight = (
 				for (const column of arrays.columns) {
 					const read = arrayRead(p.spec.paramSlots, column)
 					const { fields } = inputs.getOrInsertComputed(read.input, (): InputFields => ({
+						key: read.key,
 						label: read.label,
 						fields: new Map()
 					}))
@@ -426,7 +428,7 @@ export const stagedFlight = (
 	/** Each input's copy into its stage, each field's staged read, and what fills each field (StageFill). */
 	const copies = new Map(
 		[...inputs.keys()].toSorted(compareStrings).map((input) => {
-			const { label, fields } = defined(inputs.get(input), "a read input's fields")
+			const { key, label, fields } = defined(inputs.get(input), "a read input's fields")
 			const reads = [...fields.entries()].toSorted(([a], [b]) => compareStrings(a, b))
 			const columns: Array<StageKind> = []
 			const checks: Array<StageCheck> = []
@@ -453,7 +455,7 @@ export const stagedFlight = (
 				checks
 			}
 			const fills = reads.map(([, read]) => read.fill)
-			return [input, { copy, at, label, fills }] as const
+			return [input, { copy, at, key, label, fills }] as const
 		})
 	)
 	return {
@@ -492,6 +494,10 @@ export const stagedFlight = (
 		}),
 		stages: [...copies.values()].map((s): StagedInput => ({
 			copy: s.copy,
+			of: s.key,
+			fields: ((fields) => (isNonEmpty(fields) ? fields : defect("a copy fills a column")))(
+				[...s.at.entries()].map(([field, read]) => ({ field, read }))
+			),
 			input: s.label,
 			fills: isNonEmpty(s.fills) ? s.fills : defect("a copy fills a column")
 		}))

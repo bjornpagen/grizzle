@@ -8,15 +8,26 @@ import type {
 } from "#compiler/types/db/workload.ts"
 
 export type { ClockUnit } from "#compiler/core/clock.ts"
+export type {
+	AppCspField,
+	CspSource,
+	McpAppPermission,
+	McpVisibility
+} from "#compiler/core/door.ts"
 export type { WriteEffect } from "#compiler/core/effect.ts"
 export { mcp } from "#compiler/program/workload/mcp.ts"
 export type {
 	AnyMcpLogin,
 	McpAdmission,
+	McpAppCsp,
+	McpAppsCall,
+	McpConfirm,
+	McpConfirmField,
 	McpLogin,
 	McpProtectedResource,
 	McpResource,
 	McpResources,
+	McpToolUi,
 	ReadTool,
 	WriteTool
 } from "#compiler/types/db/mcp.ts"

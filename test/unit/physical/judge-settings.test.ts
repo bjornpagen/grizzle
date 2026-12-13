@@ -30,7 +30,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Order, String as Str } from "effect"
-import { identifierOf, identity, ownerApplySetting } from "#compiler/core/identity.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Expr, PlStatement } from "#compiler/sql/ast.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import {
@@ -125,19 +125,10 @@ const foldable = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> 
  * Every name the judge's functions give set_config or current_setting is one, or, in the judge's own body (`judged`), a
  * name its clearing composes from a tag's value (test/support/judge.ts isClearedName), which sets back only a setting
  * another function set and names none of its own, so it is none: any other expression fails the property loudly rather
- * than going uncounted. The owner's apply marker (core/identity.ts ownerApplySetting), which a function of the judge's
- * reads to yield to an owner's apply (physical/ddl/definer.ts yieldToOwnerApply) and never sets, is no setting of the
- * judge's: its name is fixed, the owner's session states it, and it names none either.
+ * than going uncounted.
  */
 const suffixOf = (name: Expr | undefined, judged: boolean): ReadonlyArray<string> => {
 	if (judged && name !== undefined && isClearedName(name)) {
-		return []
-	}
-	if (
-		name?.kind === "literal" &&
-		name.value.kind === "text" &&
-		name.value.value === ownerApplySetting.name
-	) {
 		return []
 	}
 	const suffix = name === undefined ? undefined : settingSuffixOf(name)

@@ -5,7 +5,7 @@
  * notes, the person the token names, and one JSON-RPC message, with the model of each answer.
  */
 
-import { element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
+import { constant, element, type Gen, int, shuffled, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic } from "#compiler/public/compute.ts"
@@ -27,13 +27,62 @@ const Person = context.claim("Person", "person", { sub: int4 })
 export const resource = "https://desk.example/m/mcp"
 const issuer = "https://clerk.desk.example"
 
-/** The resource the door lists, which read_resource and resources/read read by its name and its URI. */
+/** The text resource the door lists, which read_resource and resources/read read by its name and its URI. */
 export const skill = {
+	kind: "text",
 	name: "SKILL.md",
 	title: "The desk's skill",
 	description: "How an agent keeps the desk's notes.",
 	mimeType: "text/markdown",
 	text: "# Desk\n\nAdd a note only when your person asks.\n"
+} as const
+
+/** The setting the view's media origin is bound by, and the origin the handler's config binds it to. */
+export const deskSettings = { mediaOrigin: "https://media.desk.example" } as const
+
+/**
+ * The app the door lists, the view its read `notes` shows its rows in: it connects to the desk alone, and loads media
+ * from the origin its setting `mediaOrigin` is bound to.
+ */
+export const deskView = {
+	kind: "app",
+	name: "desk-view",
+	title: "The desk",
+	description: "Shows the desk's notes.",
+	html: "<!doctype html><html><head><title>Desk</title></head><body><main></main></body></html>",
+	csp: {
+		connectDomains: [{ kind: "origin", origin: "https://desk.example" }],
+		resourceDomains: [{ kind: "setting", name: "mediaOrigin" }],
+		frameDomains: [],
+		baseUriDomains: []
+	},
+	permissions: [],
+	prefersBorder: false
+} as const
+
+/**
+ * The view's `_meta` as MCP Apps (SEP-1865, `UIResourceMeta`) states it for deskView under deskSettings, which its
+ * listing and its read both carry: its two CSP lists that name an origin, its media setting bound, no permission, no
+ * border.
+ */
+export const deskViewMeta = {
+	ui: {
+		csp: {
+			connectDomains: ["https://desk.example"],
+			resourceDomains: [deskSettings.mediaOrigin]
+		},
+		permissions: {},
+		prefersBorder: false
+	}
+} as const
+
+/** The confirmation the write addNotes asks its person for: one yes or no. */
+export const addNotesConfirm = {
+	kind: "elicit",
+	message: "Add these notes?",
+	fields: [
+		{ kind: "boolean", name: "sure", title: "Sure", description: "Whether the notes are right." }
+	]
 } as const
 
 /** The desk under `name`: its schema, its login and the door that serves it, built once per call as a template builds it. */
@@ -76,13 +125,28 @@ export const deskAt = (name: string) => {
 	const door = mcp(deskLogin, {
 		title: "Desk agent",
 		instructions: "Do only what your person asked.",
-		resources: { kind: "listed", items: [skill] },
+		apps: "readsAndWrites",
+		resources: { kind: "listed", items: [skill, deskView] },
 		resource: { uri: resource, authorizationServers: [issuer], scopes: ["profile"] },
 		admission: admitted,
 		tools: {
-			notes: { title: "Notes", description: "Every note." },
-			notesFrom: { title: "Notes from", description: "Every note from an id on." },
-			addNotes: { title: "Add notes", description: "Adds notes.", effect: "additive" }
+			notes: {
+				title: "Notes",
+				description: "Every note.",
+				ui: { kind: "app", resource: deskView.name, visibility: ["model", "app"] }
+			},
+			notesFrom: {
+				title: "Notes from",
+				description: "Every note from an id on.",
+				ui: { kind: "none" }
+			},
+			addNotes: {
+				title: "Add notes",
+				description: "Adds notes.",
+				effect: "additive",
+				confirm: addNotesConfirm,
+				ui: { kind: "none" }
+			}
 		}
 	})
 	return { schema: desk, login: deskLogin, door }
@@ -116,9 +180,16 @@ export const modern = "2026-07-28"
 export const supported = [modern, "2025-11-25", "2025-06-18"] as const
 
 /**
+ * The elicitation a modern request's `_meta` declares among its client's capabilities: its form mode, an `elicitation`
+ * of no mode (form mode, client/elicitation.md), its URL mode alone, or none.
+ */
+export type Elicits = "form" | "bare" | "url" | "none"
+
+/**
  * What a request's headers state: a legacy revision, or none, as an `initialize` sends; the modern revision, its other
  * headers stating what its body does, or one of them (its `_meta`'s revision, its Mcp-Method, its Mcp-Name, written
- * plain or in its Base64 sentinel) stating something else; or a revision the door does not speak.
+ * plain or in its Base64 sentinel) stating something else, with the elicitation its `_meta` declares; or a revision the
+ * door does not speak.
  */
 type Stated =
 	| { readonly kind: "legacy"; readonly header: "none" | "2025-11-25" | "2025-06-18" }
@@ -126,8 +197,15 @@ type Stated =
 			readonly kind: "modern"
 			readonly headers: "matching" | "meta" | "method" | "name"
 			readonly encoded: boolean
+			readonly elicits: Elicits
 	  }
 	| { readonly kind: "unsupported" }
+
+/** The elicitation a modern request declares, drawn, form mode most often. */
+const elicitsGen: Gen<Elicits> = weighted<Elicits>([
+	[3, constant("form")],
+	[1, element(["bare", "url", "none"] as const)]
+])
 
 /** The methods whose request names its target in an Mcp-Name header, by the message kinds that call them. */
 const named: ReadonlySet<string> = new Set([
@@ -160,12 +238,36 @@ const statedGen =
 								: (["matching", "meta", "method"] as const)
 						)
 					),
-					encoded: source.draw(element([true, false] as const))
+					encoded: source.draw(element([true, false] as const)),
+					elicits: source.draw(elicitsGen)
 				}
 			case "unsupported":
 				return { kind: "unsupported" }
 		}
 	}
+
+/**
+ * The step of a confirmed write a call is: its first call, answering no form; or its call repeated with its person's
+ * answer, an accept whose content its form takes or one it does not, a decline or a cancel.
+ */
+type ConfirmStep =
+	| { readonly kind: "ask" }
+	| { readonly kind: "answer"; readonly action: "accept"; readonly content: "valid" | "invalid" }
+	| { readonly kind: "answer"; readonly action: "decline" | "cancel" }
+
+/** A confirmed write's step, drawn, an accept of valid content most often. */
+const confirmStepGen: Gen<ConfirmStep> = weighted<ConfirmStep>([
+	[3, constant({ kind: "answer", action: "accept", content: "valid" })],
+	[
+		2,
+		element<ConfirmStep>([
+			{ kind: "ask" },
+			{ kind: "answer", action: "accept", content: "invalid" },
+			{ kind: "answer", action: "decline" },
+			{ kind: "answer", action: "cancel" }
+		])
+	]
+])
 
 /** One JSON-RPC message a case posts once admitted. */
 export type Message =
@@ -175,11 +277,15 @@ export type Message =
 	| { readonly kind: "tools/list" }
 	| { readonly kind: "notes" }
 	| { readonly kind: "notesFrom"; readonly from: number }
-	| { readonly kind: "addNotes"; readonly notes: ReadonlyArray<NoteFact> }
+	| {
+			readonly kind: "addNotes"
+			readonly notes: ReadonlyArray<NoteFact>
+			readonly confirm: ConfirmStep
+	  }
 	| { readonly kind: "input fault" }
 	| { readonly kind: "unknown tool" }
 	| { readonly kind: "resources/list" }
-	| { readonly kind: "resources/read"; readonly known: boolean }
+	| { readonly kind: "resources/read"; readonly target: "skill" | "view" | "unknown" }
 	| { readonly kind: "read_resource" }
 	| { readonly kind: "notification" }
 	| { readonly kind: "unknown method" }
@@ -207,6 +313,7 @@ export type Feature =
 	| "an unknown tool"
 	| "resources/list"
 	| "resources/read"
+	| "resources/read of an app"
 	| "resources/read of an unknown resource"
 	| "read_resource"
 	| "a notification"
@@ -221,6 +328,14 @@ export type Feature =
 	| "a _meta that states another revision than its header"
 	| "an Mcp-Method that states another method"
 	| "an Mcp-Name that states another target"
+	| "a legacy write"
+	| "a write whose client declares URL elicitation alone"
+	| "a write whose client declares no elicitation"
+	| "a write asking its person"
+	| "a write its person declines"
+	| "a write its person cancels"
+	| "a write accepted with content its form does not take"
+	| "a client declaring elicitation of no mode"
 
 const people = Object.freeze(Arr.range(1, 3))
 const ids = Object.freeze(Arr.range(1, 5))
@@ -251,6 +366,16 @@ const kinds = [
 	"unknown method"
 ] as const
 
+/** A call of the write addNotes, its notes among the stored ones and others, its step drawn. */
+const writeGen =
+	(stored: ReadonlyArray<NoteFact>): Gen<Extract<Message, { readonly kind: "addNotes" }>> =>
+	(source) => {
+		const fresh = source.draw(notesGen(1, 3))
+		const repeated = source.draw(shuffled(stored, { min: 0, max: stored.length }))
+		const notes = Arr.dedupeWith([...repeated, ...fresh], (a, b) => a.id === b.id)
+		return { kind: "addNotes", notes, confirm: source.draw(confirmStepGen) }
+	}
+
 /** A message of `kind`, its values drawn, a write's notes among the stored ones and others. */
 const messageGen =
 	(kind: (typeof kinds)[number], stored: ReadonlyArray<NoteFact>): Gen<Message> =>
@@ -260,14 +385,10 @@ const messageGen =
 				return { kind, revision: source.draw(element(asked)) }
 			case "notesFrom":
 				return { kind, from: source.draw(int(0, 6)) }
-			case "addNotes": {
-				const fresh = source.draw(notesGen(1, 3))
-				const repeated = source.draw(shuffled(stored, { min: 0, max: stored.length }))
-				const notes = Arr.dedupeWith([...repeated, ...fresh], (a, b) => a.id === b.id)
-				return { kind, notes }
-			}
+			case "addNotes":
+				return source.draw(writeGen(stored))
 			case "resources/read":
-				return { kind, known: source.draw(element([true, false] as const)) }
+				return { kind, target: source.draw(element(["skill", "view", "unknown"] as const)) }
 			case "ping":
 			case "server/discover":
 			case "tools/list":
@@ -315,7 +436,7 @@ export const caseGen: Gen<DoorCase> = caseOf(
 )
 
 /** The write's verdict on `stored`: refused where a note's id holds another body, unchanged where every note is stored. */
-export const writeVerdict = (
+const writeVerdict = (
 	stored: ReadonlyArray<NoteFact>,
 	notes: ReadonlyArray<NoteFact>
 ): "accepted" | "unchanged" | "refused" =>
@@ -324,6 +445,57 @@ export const writeVerdict = (
 		: Arr.every(notes, (n) => Arr.some(stored, (s) => s.id === n.id))
 			? "unchanged"
 			: "accepted"
+
+/**
+ * How the door answers a call of the confirmed write addNotes, by its era, the elicitation its request declares and its
+ * step: refused (-32021) where its client cannot be asked to fill a form (a legacy request, or a modern one declaring
+ * no form mode); asking its person, its form unanswered; unconfirmed, its person declining, cancelling, or accepting
+ * content the form does not take; or committed, its outcome the write's verdict on the stored notes.
+ */
+type WriteAnswer =
+	| { readonly kind: "unaskable"; readonly client: "legacy" | "url" | "none" }
+	| { readonly kind: "asking" }
+	| { readonly kind: "unconfirmed"; readonly why: "decline" | "cancel" | "content" }
+	| { readonly kind: "committed"; readonly verdict: "accepted" | "unchanged" | "refused" }
+
+export const writeAnswerOf = (
+	c: DoorCase,
+	m: Extract<Message, { readonly kind: "addNotes" }>
+): WriteAnswer => {
+	const stated = c.stated
+	if (stated.kind !== "modern") {
+		return { kind: "unaskable", client: "legacy" }
+	}
+	if (stated.elicits === "url" || stated.elicits === "none") {
+		return { kind: "unaskable", client: stated.elicits }
+	}
+	const step = m.confirm
+	if (step.kind === "ask") {
+		return { kind: "asking" }
+	}
+	switch (step.action) {
+		case "accept":
+			return step.content === "valid"
+				? { kind: "committed", verdict: writeVerdict(c.notes, m.notes) }
+				: { kind: "unconfirmed", why: "content" }
+		case "decline":
+		case "cancel":
+			return { kind: "unconfirmed", why: step.action }
+	}
+}
+
+/** The feature of each way a confirmed write is answered but committed. */
+const writeFeature = {
+	legacy: "a legacy write",
+	url: "a write whose client declares URL elicitation alone",
+	none: "a write whose client declares no elicitation",
+	asking: "a write asking its person",
+	decline: "a write its person declines",
+	cancel: "a write its person cancels",
+	content: "a write accepted with content its form does not take"
+} as const satisfies {
+	readonly [W in "legacy" | "url" | "none" | "asking" | "decline" | "cancel" | "content"]: Feature
+}
 
 /** Whether a message is a notification, which no header's mismatch refuses. */
 export const isNotification = (message: Message): boolean => message.kind === "notification"
@@ -364,14 +536,29 @@ const messageFeature = (c: DoorCase, era: "legacy" | "modern"): Feature => {
 			return "a read with no argument"
 		case "notesFrom":
 			return "a read of an argument"
-		case "addNotes":
-			return `a write ${writeVerdict(c.notes, m.notes)}`
+		case "addNotes": {
+			const answer = writeAnswerOf(c, m)
+			switch (answer.kind) {
+				case "unaskable":
+					return writeFeature[answer.client]
+				case "asking":
+					return writeFeature[answer.kind]
+				case "unconfirmed":
+					return writeFeature[answer.why]
+				case "committed":
+					return `a write ${answer.verdict}`
+			}
+		}
 		case "input fault":
 			return "an input fault"
 		case "unknown tool":
 			return "an unknown tool"
 		case "resources/read":
-			return m.known ? "resources/read" : "resources/read of an unknown resource"
+			return m.target === "skill"
+				? "resources/read"
+				: m.target === "view"
+					? "resources/read of an app"
+					: "resources/read of an unknown resource"
 		case "notification":
 			return "a notification"
 		case "unknown method":
@@ -406,6 +593,11 @@ export const featuresOf = (c: DoorCase): ReadonlyArray<Feature> => {
 						messageFeature(c, "modern"),
 						...(stated.encoded && named.has(c.message.kind)
 							? (["a modern request's name in its Base64 sentinel"] as const)
+							: []),
+						...(stated.elicits === "bare" &&
+						c.message.kind === "addNotes" &&
+						writeAnswerOf(c, c.message).kind !== "unaskable"
+							? (["a client declaring elicitation of no mode"] as const)
 							: [])
 					]
 	}
@@ -421,8 +613,22 @@ const legacyGen: Gen<Stated> = (source) => ({
 const matchingGen: Gen<Stated> = (source) => ({
 	kind: "modern",
 	headers: "matching",
-	encoded: source.draw(element([true, false] as const))
+	encoded: source.draw(element([true, false] as const)),
+	elicits: source.draw(elicitsGen)
 })
+
+/** What a modern request whose headers state its body states, its client declaring `elicits`. */
+const elicitingGen =
+	(elicits: Elicits): Gen<Stated> =>
+	(source) => ({
+		kind: "modern",
+		headers: "matching",
+		encoded: source.draw(element([true, false] as const)),
+		elicits
+	})
+
+/** The step of a write its person confirms with content its form takes. */
+const accepted: ConfirmStep = { kind: "answer", action: "accept", content: "valid" }
 
 /** A request answered in either era, its era drawn. */
 const answeredGen = (): Gen<Stated> => (source) =>
@@ -498,10 +704,17 @@ export const aims: ReadonlyArray<readonly [Feature, Gen<DoorCase>]> = [
 			0
 		)
 	],
-	["resources/read", aimed(() => () => ({ kind: "resources/read", known: true }), answeredGen, 0)],
+	[
+		"resources/read",
+		aimed(() => () => ({ kind: "resources/read", target: "skill" }), answeredGen, 0)
+	],
+	[
+		"resources/read of an app",
+		aimed(() => () => ({ kind: "resources/read", target: "view" }), answeredGen, 0)
+	],
 	[
 		"resources/read of an unknown resource",
-		aimed(() => () => ({ kind: "resources/read", known: false }), answeredGen, 0)
+		aimed(() => () => ({ kind: "resources/read", target: "unknown" }), answeredGen, 0)
 	],
 	[
 		"a write accepted",
@@ -509,25 +722,78 @@ export const aims: ReadonlyArray<readonly [Feature, Gen<DoorCase>]> = [
 			(stored) => (source) => {
 				const free = Arr.filter(ids, (id) => !Arr.some(stored, (n) => n.id === id))
 				const id = source.draw(element(Arr.isReadonlyArrayNonEmpty(free) ? free : ids))
-				return { kind: "addNotes", notes: [{ id, body: source.draw(int(0, 2)) }] }
+				return {
+					kind: "addNotes",
+					notes: [{ id, body: source.draw(int(0, 2)) }],
+					confirm: accepted
+				}
 			},
-			answeredGen,
+			() => elicitingGen("form"),
 			0
 		)
 	],
 	[
 		"a write unchanged",
-		aimed((stored) => () => ({ kind: "addNotes", notes: Arr.take(stored, 2) }), answeredGen, 1)
+		aimed(
+			(stored) => () => ({ kind: "addNotes", notes: Arr.take(stored, 2), confirm: accepted }),
+			() => elicitingGen("form"),
+			1
+		)
 	],
 	[
 		"a write refused",
 		aimed(
 			(stored) => () => ({
 				kind: "addNotes",
-				notes: Arr.map(Arr.take(stored, 1), (n) => ({ id: n.id, body: (n.body + 1) % 3 }))
+				notes: Arr.map(Arr.take(stored, 1), (n) => ({ id: n.id, body: (n.body + 1) % 3 })),
+				confirm: accepted
 			}),
-			answeredGen,
+			() => elicitingGen("form"),
 			1
+		)
+	],
+	...Arr.map(
+		[
+			["a legacy write", legacyGen],
+			["a write whose client declares URL elicitation alone", elicitingGen("url")],
+			["a write whose client declares no elicitation", elicitingGen("none")]
+		] as const satisfies ReadonlyArray<readonly [Feature, Gen<Stated>]>,
+		([feature, stated]) =>
+			[
+				feature,
+				aimed(
+					(stored) => (source) => ({ ...source.draw(writeGen(stored)), confirm: accepted }),
+					() => stated,
+					0
+				)
+			] as const
+	),
+	...Arr.map(
+		[
+			["a write asking its person", { kind: "ask" }],
+			["a write its person declines", { kind: "answer", action: "decline" }],
+			["a write its person cancels", { kind: "answer", action: "cancel" }],
+			[
+				"a write accepted with content its form does not take",
+				{ kind: "answer", action: "accept", content: "invalid" }
+			]
+		] as const satisfies ReadonlyArray<readonly [Feature, ConfirmStep]>,
+		([feature, confirm]) =>
+			[
+				feature,
+				aimed(
+					(stored) => (source) => ({ ...source.draw(writeGen(stored)), confirm }),
+					() => elicitingGen("form"),
+					0
+				)
+			] as const
+	),
+	[
+		"a client declaring elicitation of no mode",
+		aimed(
+			(stored) => (source) => ({ ...source.draw(writeGen(stored)), confirm: accepted }),
+			() => elicitingGen("bare"),
+			0
 		)
 	],
 	[
@@ -550,7 +816,7 @@ export const aims: ReadonlyArray<readonly [Feature, Gen<DoorCase>]> = [
 		"a modern request's name in its Base64 sentinel",
 		aimed(
 			(stored) => messageGen("read_resource", stored),
-			() => () => ({ kind: "modern", headers: "matching", encoded: true }),
+			() => () => ({ kind: "modern", headers: "matching", encoded: true, elicits: "form" }),
 			0
 		)
 	],
@@ -572,7 +838,8 @@ export const aims: ReadonlyArray<readonly [Feature, Gen<DoorCase>]> = [
 					() => (source) => ({
 						kind: "modern",
 						headers,
-						encoded: source.draw(element([true, false] as const))
+						encoded: source.draw(element([true, false] as const)),
+						elicits: "form"
 					}),
 					0
 				)

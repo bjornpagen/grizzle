@@ -13,7 +13,7 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { pgCluster } from "#test/support/env.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { capturedDeltaOf } from "#test/support/judge.ts"
+import { deltaOfSide } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
@@ -251,7 +251,7 @@ export const runWrites = (
 			label: "statement statistics"
 		})
 		const session = yield* substrate.session({ ...ownerSession(), label: "delta reads" })
-		const delta = capturedDeltaOf(installed.installation, "T", "added").pipe(
+		const delta = deltaOfSide(installed.installation, "T", "added").pipe(
 			Option.map((d) => d.name),
 			Option.getOrUndefined
 		)

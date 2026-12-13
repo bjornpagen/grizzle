@@ -24,7 +24,7 @@ import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { capturedDeltaOf } from "#test/support/judge.ts"
+import { deltaOfSide } from "#test/support/judge.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { refusalOf } from "#test/support/substrate.ts"
@@ -339,8 +339,8 @@ export const coverage = (installed: Installed) => {
 		"Assignment ⊆ Started reads the rows Event loses: its root requires no row of Event"
 	)
 	assert.ok(
-		Option.isNone(capturedDeltaOf(installation, "Assignment", "removed")),
-		"no capture writes Assignment's removed rows"
+		Option.isNone(deltaOfSide(installation, "Assignment", "removed")),
+		"the judge holds no delta of Assignment's removed rows"
 	)
 }
 

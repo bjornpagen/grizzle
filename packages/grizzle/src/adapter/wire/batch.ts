@@ -2436,6 +2436,52 @@ export const framedFit = (
 }
 
 /**
+ * The prepared names of the statements a Db transaction in `frame` sends around a call's own, in the order it sends
+ * them, read off the flight runEntered sends (planOf over none of the call's statements, as framedFit plans it):
+ * `prologue`, the prologue's (the fence, the entry and a loader's counts), and `trail`, what follows the call's
+ * statements before the end (the frame's Immediate, and the xid read of a committing transaction). A call's flight is
+ * the prologue, its own statements, which its compiler states (engine runtime/write/flight.ts ServedWrite `sends`),
+ * then the trail, so a reader that strips these as the flight's exact prefix and suffix never counts a frame step as
+ * the call's, nor a call's statement as the frame's.
+ */
+export interface FrameNames {
+	readonly prologue: ReadonlyArray<string>
+	readonly trail: ReadonlyArray<string>
+}
+
+/** The frame names of `frame` (FrameNames). */
+export const frameNames = (frame: Frame): FrameNames => {
+	const plan = planOf([], asDb(sizingSecret, frame), [], frame, "whole")
+	if (plan.steps.length !== plan.pipeline.length) {
+		return defect("a flight of no statement alone holds a step per query")
+	}
+	const prologue: Array<string> = []
+	const trail: Array<string> = []
+	for (const [at, step] of plan.steps.entries()) {
+		const query = plan.pipeline[at] ?? defect("a step's query")
+		switch (step.kind) {
+			case "begin":
+			case "end":
+				break
+			case "statement":
+				return defect("a frame planned over none of a call's statements holds one")
+			case "prologue":
+				prologue.push(preparedName(query))
+				break
+			case "immediate":
+			case "xid":
+				trail.push(preparedName(query))
+				break
+		}
+	}
+	return { prologue, trail }
+}
+
+/** The name of a frame step's query, each a named prepared statement (Prologue, Immediate, xidStatement). */
+const preparedName = (query: WireQuery): string =>
+	query._tag === "prepared" ? query.text.name : defect(`a frame step sent as ${query._tag}`)
+
+/**
  * The first of `statements` whose Bind message would be longer than `limit`, the longest message the session's server
  * reads (Session.messageMaxBytes), as the InputTooLarge of its position and length, or none.
  * PostgreSQL answers a longer message by ending the connection without an ErrorResponse ("invalid message length",

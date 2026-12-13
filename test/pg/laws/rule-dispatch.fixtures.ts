@@ -21,7 +21,7 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import {
-	capturedDeltaOf,
+	deltaOfSide,
 	filledBy,
 	judgeStatementsOf,
 	nettedValue,
@@ -312,10 +312,10 @@ export const runWrites = (
 			...Arr.flatMap(statements, (s) => [...s.stored])
 		])
 		const values = (sql: string, params: ReadonlyArray<unknown>) => session.values(sql, params)
-		/** The sides of olds among them: every relation's whose capture logs the rows it loses (judge.ts capturedDeltaOf). */
+		/** The sides of olds among them: each relation's delta of the rows it loses, as the installation declares it (judge.ts deltaOfSide). */
 		const olds = new Set(
 			Arr.flatMap([...tables, Documented], (r) =>
-				capturedDeltaOf(installed.installation, r.name, "removed").pipe(
+				deltaOfSide(installed.installation, r.name, "removed").pipe(
 					Option.toArray,
 					Arr.map((d) => d.name)
 				)

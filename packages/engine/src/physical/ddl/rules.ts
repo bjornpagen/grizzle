@@ -120,7 +120,7 @@ import {
 	selectionsMade,
 	weightsOf
 } from "#compiler/physical/ddl/deltas.ts"
-import { entryBytes, type Measured } from "#compiler/physical/ddl/measure.ts"
+import { canonicalKey, entryBytes, type Measured } from "#compiler/physical/ddl/measure.ts"
 import { arrayTypeOf, foundingProbesOf } from "#compiler/physical/ddl/seal.ts"
 import {
 	tidDeleted,
@@ -1979,7 +1979,8 @@ export const addRules = (
 		/** S as its upkeep measures and deletes the rows it changes (DerivedMeasure). */
 		const derivedMeasure: DerivedMeasure = {
 			measured: {
-				key: mapNonEmpty(kept.primary.fields, (f) => ({ column: columnOf(f.name) })),
+				relation: u.relation,
+				key: mapNonEmpty(kept.primary.fields, (f) => canonicalKey(columnOf(f.name), f.type, b.names.codes)),
 				heading: mapNonEmpty(kept.heading, (f) => ({ column: columnOf(f.name) }))
 			},
 			table,

@@ -81,7 +81,10 @@ import { writtenSublink } from "#compiler/sql/written.ts"
  * The stem of the name of a delta of each side (identity.ruleDelta): the side of what a transaction adds is `news` and
  * of what it removes `olds`, as every capture and the judge name them.
  */
-const deltaStem = { added: "news", removed: "olds" } as const satisfies Record<ProbeSide, string>
+export const deltaStem = { added: "news", removed: "olds" } as const satisfies Record<
+	ProbeSide,
+	string
+>
 
 /**
  * A delta of one side of a table (`addRules`): its identity and name, which its row type and every variable that holds

@@ -26,7 +26,7 @@ import { derivedBuilder, relationBuilder } from "#compiler/schema/relation.ts"
 import { schemaBuilder } from "#compiler/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
-import { capturedDeltaOf, type JudgeStatement } from "#test/support/judge.ts"
+import { deltaOfSide, type JudgeStatement } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The parent: whether it is mutable inside the unit. */
@@ -171,8 +171,8 @@ export const installationOf = (s: LawShape): Installation => {
 type Side = "news" | "olds"
 
 /**
- * The deltas of each relation the law reads, by its name and side, from the relation's capture (support/judge.ts
- * capturedDeltaOf): its news the delta of the rows it adds, its olds of the rows it removes; a side the capture writes no
+ * The deltas of each relation the law reads, by its name and side, as the installation declares them (support/judge.ts
+ * deltaOfSide): its news the delta of the rows it adds, its olds of the rows it removes; a side the judge holds no
  * delta of is none, as a closed relation's olds are.
  */
 export const deltasOf = (
@@ -191,8 +191,8 @@ export const deltasOf = (
 								["news", "added"],
 								["olds", "removed"]
 							] as const,
-							([side, captured]) =>
-								Option.match(capturedDeltaOf(installation, name, captured), {
+							([side, probed]) =>
+								Option.match(deltaOfSide(installation, name, probed), {
 									onNone: () => [],
 									onSome: (d) => [[side, d.name] as const]
 								})

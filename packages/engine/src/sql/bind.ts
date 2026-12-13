@@ -213,6 +213,7 @@ import {
 	foldedCore,
 	passesThrough,
 	printExpr,
+	printObjectName,
 	printPlannedQuery,
 	printStatement
 } from "#compiler/sql/print.ts"

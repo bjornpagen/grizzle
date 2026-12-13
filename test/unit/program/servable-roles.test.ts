@@ -68,6 +68,7 @@ const servableFields = fieldsOf({
 	params: true,
 	plan: true,
 	ranks: true,
+	bulk: true,
 	reach: true,
 	readBacks: true,
 	repeat: true,

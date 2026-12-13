@@ -71,15 +71,44 @@ export const resource = "https://desk.example/m/mcp"
 export const metadataPath = "/.well-known/oauth-protected-resource/m/mcp"
 const issuer = "https://clerk.desk.example"
 
+/** The setting the door's app takes its media origin from, which the handler's config binds. */
+export const mediaSetting = "mediaOrigin"
+
 const door = mcp(deskLogin, {
 	title: "Desk agent",
 	instructions: "Do only what your person asked.",
-	resources: { kind: "none" },
+	apps: "readsAndWrites",
+	resources: {
+		kind: "listed",
+		items: [
+			{
+				kind: "app",
+				name: "desk-view",
+				title: "The desk",
+				description: "Shows the desk's notes.",
+				html: "<!doctype html><html><body></body></html>",
+				csp: {
+					connectDomains: [],
+					resourceDomains: [{ kind: "setting", name: mediaSetting }],
+					frameDomains: [],
+					baseUriDomains: []
+				},
+				permissions: [],
+				prefersBorder: false
+			}
+		]
+	},
 	resource: { uri: resource, authorizationServers: [issuer], scopes: ["profile"] },
 	admission: admitted,
 	tools: {
-		notes: { title: "Notes", description: "Every note." },
-		addNote: { title: "Add a note", description: "Adds a note.", effect: "additive" }
+		notes: { title: "Notes", description: "Every note.", ui: { kind: "none" } },
+		addNote: {
+			title: "Add a note",
+			description: "Adds a note.",
+			effect: "additive",
+			confirm: { kind: "none" },
+			ui: { kind: "none" }
+		}
 	}
 })
 

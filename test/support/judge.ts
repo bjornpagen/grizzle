@@ -11,18 +11,20 @@ import {
 	storedScan
 } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
+import type { ProbeSide } from "#compiler/analysis/theory/query.ts"
 import {
 	conversionOf,
 	type Identity,
 	identifierOf,
 	identity,
+	isRuleDeltaOf,
 	type UpkeepPart,
 	upkeepParts
 } from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { countColumn } from "#compiler/physical/ddl/deltas.ts"
+import { countColumn, deltaStem } from "#compiler/physical/ddl/deltas.ts"
 import { judgeNames } from "#compiler/physical/ddl/rules.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import {
@@ -471,10 +473,10 @@ const sets = (body: ReadonlyArray<PlStatement>, variable: string): boolean =>
 	Arr.some(statementsIn(body), (s) => Arr.contains(setBy(s), variable))
 
 /**
- * A delta a table's capture logs (physical/ddl/rules.ts addCapture): its name, and the attributes of its row type, a side
- * of news's count among them.
+ * A delta of a table the judge holds (physical/ddl/deltas.ts deltaOf): its name, and the attributes of its row type, a
+ * side of news's count among them.
  */
-interface CapturedDelta {
+interface JudgedDelta {
 	readonly name: string
 	readonly columns: ReadonlyArray<string>
 }
@@ -532,7 +534,7 @@ export const deltaRowTypesOf = (installation: Installation): DeltaRowTypes =>
 export const capturedDeltasOf = (
 	installation: Installation,
 	relation: string
-): ReadonlyArray<CapturedDelta> => {
+): ReadonlyArray<JudgedDelta> => {
 	const attributes = deltaRowTypesOf(installation)
 	const captures = new Set<string>(
 		Arr.map(transitionEvents, (event) => identifierOf(identity.ruleCapture(relation, event)))
@@ -552,19 +554,42 @@ export const capturedDeltasOf = (
 }
 
 /**
- * The delta of `relation`'s side `side` its capture logs (`capturedDeltasOf`), by its definition: the side of what a
- * transaction adds is the one whose row counts each image (physical/ddl/deltas.ts countColumn), the side of what it
- * removes the one that does not; none where no rule or upkeep reads that side.
+ * The delta of `relation`'s side `side` as the installation declares it (physical/ddl/deltas.ts deltaOf): the one
+ * ruleDelta identity it minted of the relation and the side's stem (core/identity.ts isRuleDeltaOf), with its row
+ * type's attributes, which hold news's count exactly on the side of news (deltas.ts countColumn); none where the judge
+ * holds no delta of that side, as a closed relation's olds. Read off the declaration, never off the captures: olds that
+ * nets from news's weights is filled by its netting from news's captured rows, and no capture sets it (deltas.ts
+ * capturedSides), so a reader of the sides a capture logs would find no olds of a table whose olds the judge holds and
+ * reads.
  */
-export const capturedDeltaOf = (
+export const deltaOfSide = (
 	installation: Installation,
 	relation: string,
-	side: "added" | "removed"
-): Option.Option<CapturedDelta> =>
-	Arr.findFirst(
-		capturedDeltasOf(installation, relation),
-		(d) => Arr.contains(d.columns, countColumn) === (side === "added")
+	side: ProbeSide
+): Option.Option<JudgedDelta> => {
+	/** Its identity's names, each once: an installation lists an identity as often as its compile minted it. */
+	const declared = Arr.dedupe(
+		Arr.flatMap(installation.identities, (i) =>
+			isRuleDeltaOf(i, relation, deltaStem[side]) ? [identifierOf(i)] : []
+		)
 	)
+	assert.ok(
+		declared.length <= 1,
+		`one delta of ${relation}'s ${deltaStem[side]} at most: ${Arr.join(declared, ", ")}`
+	)
+	return Option.map(Arr.head(declared), (name) => {
+		const columns = defined(
+			deltaRowTypesOf(installation).get(name),
+			`the row type of delta ${name}`
+		)
+		assert.equal(
+			Arr.contains(columns, countColumn),
+			side === "added",
+			`delta ${name} of ${relation}'s ${deltaStem[side]} counts its images exactly on the side of news`
+		)
+		return { name, columns }
+	})
+}
 
 /** A RAISE of PL/pgSQL. */
 type Raise = Extract<PlStatement, { readonly kind: "raise" }>

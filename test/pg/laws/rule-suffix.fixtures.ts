@@ -16,7 +16,7 @@ import { param, tableCol, types } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { suffixRange } from "#compiler/sql/suffix.ts"
 import { heldTransaction, lawsHold, routineScopes } from "#test/support/advice.ts"
-import { capturedDeltaOf, judgedStatementsOf, judgeRun } from "#test/support/judge.ts"
+import { deltaOfSide, judgedStatementsOf, judgeRun } from "#test/support/judge.ts"
 import { type Seat, type SeatTemplate, seatTemplate } from "#test/support/pg/fin/installed.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -122,7 +122,7 @@ const footprintOf = (seat: Seat, key: number) =>
 		const substrate = yield* Substrate
 		const session = yield* substrate.session({ ...ownerSession(), label: "rule suffix locality" })
 		const news = Option.map(
-			capturedDeltaOf(seat.installed.installation, "Forbidden", "added"),
+			deltaOfSide(seat.installed.installation, "Forbidden", "added"),
 			(d) => d.name
 		)
 		const reads = Arr.filter(judgedStatementsOf(seat.installed.installation), (r) =>

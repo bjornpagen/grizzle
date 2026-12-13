@@ -31,6 +31,8 @@ import {
 	type CopyRows,
 	columnSend,
 	copyRows,
+	encodedCopyRows,
+	encodedRows,
 	measuredArray,
 	type StagedDocument
 } from "#compiler/codec/binary.ts"
