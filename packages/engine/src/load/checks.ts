@@ -60,9 +60,9 @@ import type { DeltaSide } from "#compiler/ir/rel.ts"
 import { baseOf, closedHandles } from "#compiler/ir/scalar.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { RuleTrigger } from "#compiler/laws/model/model.ts"
-import { throughDocuments } from "#compiler/load/decorrelate.ts"
-import { canonicalKey, inKeySet, keySet } from "#compiler/load/visible.ts"
-import { type LoadAdmission, unitKeyColumn, withStep } from "#compiler/load/stage.ts"
+import { throughDocuments, visibleOf } from "#compiler/load/decorrelate.ts"
+import { canonicalKey, inKeySet, keySet, standsAt } from "#compiler/load/visible.ts"
+import { type LoadAdmission, unitKeyColumn } from "#compiler/load/stage.ts"
 import {
 	type Answers,
 	type LoadInsert,
@@ -98,7 +98,6 @@ import {
 	type Cte,
 	type Expr,
 	type FromItem,
-	type FromSource,
 	nameKey,
 	type NameKey,
 	type ObjectName,
@@ -106,8 +105,7 @@ import {
 	type SelectCore,
 	type StagedRead,
 	type JoinStep,
-	type TableConstraint,
-	type Target
+	type TableConstraint
 } from "#compiler/sql/ast.ts"
 import type { BindColumn, BindTable, ReadCatalog, SessionTable } from "#compiler/sql/bind.ts"
 import {
@@ -128,7 +126,6 @@ import {
 	imageDiffers,
 	lit,
 	lt,
-	le,
 	not,
 	notExists,
 	operandSelect,
@@ -325,7 +322,7 @@ export const loadChecks = (
 					? []
 					: standsChecks(b, installed, inserted, twinsOf(inserted), at.stage, at.relation)
 			),
-			...[...insertedOf.values()].flatMap((w) => foreignKeyChecks(installed, insertedOf, w)),
+			...[...insertedOf.values()].flatMap((w) => foreignKeyChecks(b, installed, insertedOf, w)),
 			...sealedChecks(b, insertedOf),
 			...refusedRefills(
 				installed,
@@ -1545,12 +1542,13 @@ const standsChecks = (
 /**
  * The foreign keys of an inserted relation's table (sql/ast.ts TableConstraint `foreignKey`), each as a load's check
  * after its inserts, in the witness order: the least document a row credited to which (`LoadInsert` added) references
- * no row of its target visible at it (`visibleAt`'s rule: a target row an inserted relation's twin credits to a later
- * document is not), one probe of the target's referenced key's index per row:
+ * no row of its target standing at it (load/visible.ts standsAt: a target row the target's twin credits to a later
+ * document does not), one probe of the target's referenced key's index per row and one lookup of the target's credit
+ * map, built once a statement, per row it finds, no read of the target beyond its referenced rows and no sort:
  *
  *   SELECT c.load_document, … FROM <twin> AS c JOIN <R> AS r ON r.<k> = c.<k> AND …
- *     WHERE r.<f> IS NOT NULL AND … AND NOT EXISTS (SELECT FROM <U> AS u WHERE u.<g> = r.<f> AND …
- *       AND NOT EXISTS (SELECT FROM <U's twin> AS v WHERE v.<U's k> = u.<U's k> AND … AND v.load_document > c.load_document))
+ *     WHERE r.<f> IS NOT NULL AND … AND NOT EXISTS (SELECT FROM <U> AS t WHERE t.<g> = r.<f> AND …
+ *       [AND NOT COALESCE((<U's credit map> ->> <key text of t>)::int4 > c.load_document, false)])
  *
  * A row null in a referencing column references nothing (MATCH SIMPLE). Each foreign key is checked here whatever its
  * deferral: a deferred one holds at COMMIT only of the documents the apply keeps, and an immediate one meets no row its
@@ -1558,6 +1556,7 @@ const standsChecks = (
  * document, as the per-call path's 23503 does, naming the key and its table.
  */
 const foreignKeyChecks = (
+	b: LoadSource,
 	installed: Installed,
 	inserted: ReadonlyMap<string, InsertedRelation>,
 	w: InsertedRelation
@@ -1565,9 +1564,7 @@ const foreignKeyChecks = (
 	const byTable = new Map([...inserted.values()].map((x) => [nameKey(x.table), x] as const))
 	const credited = "load_c"
 	const row = "load_r"
-	const referenced = "load_u"
-	const later = "load_l"
-	const document = col(credited, documentColumn)
+	const at = "load_t"
 	return installed.constraints(w.table).flatMap((c): ReadonlyArray<SetCheck> => {
 		if (c.kind !== "foreignKey") {
 			return []
@@ -1575,154 +1572,24 @@ const foreignKeyChecks = (
 		if (c.columns.some((k) => k.period)) {
 			return defect(`the PERIOD foreign key ${c.name} of ${w.table.name}, checked by a load`)
 		}
-		const pairs = c.columns.map((k, i) => ({
+		const pairs = mapNonEmpty(c.columns, (k, i) => ({
 			from: k.column,
 			to: defined(c.referencedColumns[i], "a referenced column").column
 		}))
 		const targetTwin = byTable.get(nameKey(c.references))
-		const visible = "load_v"
-		const given = "load_g"
-		const among = "load_a"
-		const amongRow = "load_ar"
-		const visibleFrom = "d"
-		const [p0, ...ps] = pairs
-		if (p0 === undefined) {
-			return defect(`the columns of the foreign key ${c.name} of ${w.table.name}`)
-		}
-		const keyed = [p0, ...ps] as const
-		/** The referencing row's twin joined to its table: the rows the apply inserted, credited each to a document. */
-		const creditedRows = (twinAlias: string, rowAlias: string): FromItem => ({
-			kind: "joins",
-			first: { kind: "table", table: w.twin, alias: twinAlias },
-			steps: [
-				{
-					kind: "on",
-					source: { kind: "table", table: w.table, alias: rowAlias },
-					on: and(mapNonEmpty(w.key, (k) => eq(col(rowAlias, k), col(twinAlias, k))))
-				}
-			]
-		})
-		/**
-		 * The target rows the inserted rows name, each with the document it is visible from: one stored before the apply
-		 * from every document (-1), one the apply inserted from the document its twin credits it to, never past it
-		 * (`visibleAt`'s rule): the distinct referenced values, the target joined at them, its twin left-joined whole.
-		 */
-		/** A referencing column's place among the key's, and a referenced one's: names two pairs of one column never share. */
-		const referencing = (i: number): string => `f${String(i + 1)}`
-		const named = (i: number): string => `t${String(i + 1)}`
-		const candidates: FromSource = {
-			kind: "derived",
-			alias: given,
-			lateral: false,
-			query: select(
-				distinctCore(
-					mapNonEmpty(keyed, (p, i) => targetAs(col(amongRow, p.from), referencing(i))),
-					[creditedRows(among, amongRow)],
-					keyed.map((p): Expr => ({ kind: "isNotNull", expr: col(amongRow, p.from) }))
-				)
-			)
-		}
-		/** The target's rows at the referenced values, read under `at`, each as `outputs`. */
-		const atReferenced = (at: string, outputs: NonEmptyReadonlyArray<Target>): SelectCore =>
-			distinctCore(
-				outputs,
+		/** The target row at the referencing row's values, which stands at its document where the apply inserted it. */
+		const stands = notExists(writtenSublink, () =>
+			simpleSelect(
+				[],
+				[{ kind: "table", table: c.references, alias: at }],
 				[
-					{
-						kind: "joins",
-						first: structuredClone(candidates),
-						steps: [
-							{
-								kind: "on",
-								source: { kind: "table", table: c.references, alias: at },
-								on: and(mapNonEmpty(keyed, (p, i) => eq(col(at, p.to), col(given, referencing(i)))))
-							}
-						]
-					}
-				],
-				[]
+					...pairs.map((p) => eq(col(at, p.to), col(row, p.from))),
+					...(targetTwin === undefined
+						? []
+						: [standsAt(visibleOf(b.names, targetTwin), at, { alias: credited, column: documentColumn })])
+				]
 			)
-		const toColumns = mapNonEmpty(keyed, (p) => p.to)
-		/**
-		 * The target rows the inserted rows name, each with the document it is visible from (`visibleAt`'s rule): one
-		 * stored before the apply from every document (-1), one the apply inserted from the document its twin credits it
-		 * to. Each set read whole: the target at the referenced values less the apply's rows (EXCEPT), and the apply's
-		 * rows, its twin joined to the target first.
-		 */
-		const targets: OperandSelect = (() => {
-			if (targetTwin === undefined) {
-				return operandSelect(
-					atReferenced(
-						referenced,
-						appendNonEmpty(
-							mapNonEmpty(toColumns, (t, i) => targetAs(col(referenced, t), named(i))),
-							targetAs(lit.int(-1, types.integer), visibleFrom)
-						)
-					)
-				)
-			}
-			const both = [...new Set([...targetTwin.key, ...toColumns])]
-			const [b0, ...bs] = both
-			if (b0 === undefined) {
-				return defect(`the key of ${c.references.name}`)
-			}
-			const bothColumns = [b0, ...bs] as const
-			const ourRows = (at: string, outputs: NonEmptyReadonlyArray<Target>): SelectCore =>
-				distinctCore(
-					outputs,
-					[
-						{
-							kind: "joins",
-							first: { kind: "table", table: targetTwin.twin, alias: later },
-							steps: [
-								{
-									kind: "on",
-									source: { kind: "table", table: c.references, alias: at },
-									on: and(mapNonEmpty(targetTwin.key, (k) => eq(col(at, k), col(later, k))))
-								}
-							]
-						}
-					],
-					[]
-				)
-			const storedBefore = "load_b"
-			return operandSelect(
-				setOp("UNION", [
-					distinctCore(
-						appendNonEmpty(
-							mapNonEmpty(toColumns, (t, i) => targetAs(col(storedBefore, t), named(i))),
-							targetAs(lit.int(-1, types.integer), visibleFrom)
-						),
-						[
-							{
-								kind: "derived",
-								alias: storedBefore,
-								lateral: false,
-								query: operandSelect(
-									setOp("EXCEPT", [
-										atReferenced(
-											referenced,
-											mapNonEmpty(bothColumns, (k) => targetAs(col(referenced, k), k))
-										),
-										ourRows(
-											"load_q",
-											mapNonEmpty(bothColumns, (k) => targetAs(col("load_q", k), k))
-										)
-									])
-								)
-							}
-						],
-						[]
-					),
-					ourRows(
-						"load_p",
-						appendNonEmpty(
-							mapNonEmpty(toColumns, (t, i) => targetAs(col("load_p", t), named(i))),
-							targetAs(col(later, documentColumn), visibleFrom)
-						)
-					)
-				])
-			)
-		})()
+		)
 		return [
 			{
 				answers: "native",
@@ -1730,7 +1597,7 @@ const foreignKeyChecks = (
 					"native",
 					simpleSelect(
 						[
-							targetAs(document, "document"),
+							targetAs(col(credited, documentColumn), "document"),
 							targetAs(text(sqlstates.foreignKeyViolation), "state"),
 							targetAs(text(w.table.name), "owner"),
 							targetAs(text(c.name), "constraint"),
@@ -1740,19 +1607,19 @@ const foreignKeyChecks = (
 							)
 						],
 						[
-							withStep(creditedRows(credited, row), {
-								kind: "left",
-								source: { kind: "derived", alias: visible, lateral: false, query: targets },
-								on: and([
-									...mapNonEmpty(keyed, (p, i) => eq(col(visible, named(i)), col(row, p.from))),
-									le(col(visible, visibleFrom), document)
-								])
-							})
+							{
+								kind: "joins",
+								first: { kind: "table", table: w.twin, alias: credited },
+								steps: [
+									{
+										kind: "on",
+										source: { kind: "table", table: w.table, alias: row },
+										on: and(mapNonEmpty(w.key, (k) => eq(col(row, k), col(credited, k))))
+									}
+								]
+							}
 						],
-						[
-							...pairs.map((p): Expr => ({ kind: "isNotNull", expr: col(row, p.from) })),
-							not({ kind: "isNotNull", expr: col(visible, named(0)) })
-						]
+						[...pairs.map((p): Expr => ({ kind: "isNotNull", expr: col(row, p.from) })), stands]
 					)
 				)
 			}
