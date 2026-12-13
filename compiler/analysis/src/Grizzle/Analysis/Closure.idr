@@ -19,13 +19,14 @@
 ||| (Beeri and Bernstein 1979) what a set of classes determines; `UniqueOutput`, `TotalOrder`, key shrinking and
 ||| `sameRow` are read from that. Every proof term here has a private constructor: only this module mints it.
 |||
-||| The region is this module's input contract; the reader of Logical.Rel's region views lands with Logical.Rel.
+||| The region is this module's input contract; `closeView` reads Logical.Rel's region views into it.
 module Grizzle.Analysis.Closure
 
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Logical.Rel
 
 %default total
 
@@ -56,7 +57,7 @@ record Slot where
   slotAtom : Bits32
   slotCol : Bits32
 
-||| A term of the region. `TParam name` is a program parameter (by its name and type key), `TClaim claims field` a
+||| A term of the region. `TParam name tyKey` is a program parameter (by its name and type key), `TClaim claims field` a
 ||| claim, `TOuter row col` column `col` of the correlated outer row `row`: each fixed for one evaluation of the region.
 ||| `TApp fn args` applies an immutable scalar function, named by its canonical key (Scalar.Registry's `fnKey`).
 ||| `TOpaque key` is any other term (a stable call, a term the analyses do not read), by its expression key: equal keys
@@ -65,7 +66,7 @@ public export
 data Term : Type where
   TSlot : Slot -> Term
   TConst : Constant -> Term
-  TParam : (name : String) -> Term
+  TParam : (name : String) -> (tyKey : String) -> Term
   TClaim : (claims : String) -> (field : String) -> Term
   TOuter : (row : Bits32) -> (col : Bits32) -> Term
   TOpaque : (key : String) -> Term
@@ -100,21 +101,27 @@ data AtomSize : Type where
   Unbounded : AtomSize
 
 ||| What an atom reads: a base or stored relation's table, a let binding (by its environment position), a rows
-||| parameter (by name), or an anonymous source (a VALUES list or a call), which is one atom's own: no other atom reads it.
+||| parameter (by name), a constant relation (by its rows' canonical key) or a call (by its function and arguments' key).
 public export
 data AtomSource : Type where
   Table : QualName -> AtomSource
   LetBound : Nat -> AtomSource
   RowsParam : String -> AtomSource
-  Anonymous : (atom : Nat) -> AtomSource
+  ConstantRows : (rowsKey : String) -> AtomSource
+  CallRows : (fn : String) -> (argsKey : String) -> AtomSource
+
+-- A text framed by its length, so concatenated frames decode one way.
+framed : String -> String
+framed s = show (length s) ++ ":" ++ s
 
 ||| The identity of a source, equal exactly for two atoms reading one relation.
 export
 sourceKey : AtomSource -> String
-sourceKey (Table q) = "t:" ++ q.schema.schemaText ++ "." ++ q.name
-sourceKey (LetBound n) = "l:" ++ show n
-sourceKey (RowsParam p) = "p:" ++ p
-sourceKey (Anonymous a) = "a:" ++ show a
+sourceKey (Table q) = "t" ++ framed q.schema.schemaText ++ framed q.name
+sourceKey (LetBound n) = "l" ++ framed (show n)
+sourceKey (RowsParam p) = "p" ++ framed p
+sourceKey (ConstantRows k) = "v" ++ framed k
+sourceKey (CallRows fn k) = "c" ++ framed fn ++ framed k
 
 ||| An atom: one occurrence of a relation. `keys` are its keys, each a non-empty list of column positions (its primary
 ||| key, then its unique constraints, every one immediate; none for a let binding, a rows parameter, a VALUES list or a
@@ -150,7 +157,7 @@ public export
 data Bound : Type where
   Free : Bound
   Const : Constant -> Bound
-  Param : String -> Bound
+  Param : (name : String) -> (tyKey : String) -> Bound
   Claim : (claims : String) -> (field : String) -> Bound
   Outer : (row : Bits32) -> (col : Bits32) -> Bound
 
@@ -181,7 +188,7 @@ Ord ClassId where
 data NodeKey : Type where
   KSlot : Bits32 -> Bits32 -> NodeKey
   KConst : Nat -> String -> NodeKey
-  KParam : String -> NodeKey
+  KParam : String -> String -> NodeKey
   KClaim : String -> String -> NodeKey
   KOuter : Bits32 -> Bits32 -> NodeKey
   KOpaque : String -> NodeKey
@@ -190,7 +197,7 @@ data NodeKey : Type where
 keyTag : NodeKey -> Bits8
 keyTag (KSlot _ _) = 0
 keyTag (KConst _ _) = 1
-keyTag (KParam _) = 2
+keyTag (KParam _ _) = 2
 keyTag (KClaim _ _) = 3
 keyTag (KOuter _ _) = 4
 keyTag (KApp _ _) = 5
@@ -203,7 +210,7 @@ thenCompare o _ = o
 compareKey : NodeKey -> NodeKey -> Ordering
 compareKey (KSlot a b) (KSlot c d) = thenCompare (compare a c) (compare b d)
 compareKey (KConst a b) (KConst c d) = thenCompare (compare a c) (compare b d)
-compareKey (KParam a) (KParam b) = compare a b
+compareKey (KParam a b) (KParam c d) = thenCompare (compare a c) (compare b d)
 compareKey (KClaim a b) (KClaim c d) = thenCompare (compare a c) (compare b d)
 compareKey (KOpaque a) (KOpaque b) = compare a b
 compareKey (KOuter a b) (KOuter c d) = thenCompare (compare a c) (compare b d)
@@ -297,7 +304,7 @@ mutual
       Found n => InternedAt n it
       Missing => BadSlotAt s
   intern (TConst l) it = let (n, it') = fresh (KConst (constTag l) (constText l)) it in InternedAt n it'
-  intern (TParam p) it = let (n, it') = fresh (KParam p) it in InternedAt n it'
+  intern (TParam p t) it = let (n, it') = fresh (KParam p t) it in InternedAt n it'
   intern (TClaim c f) it = let (n, it') = fresh (KClaim c f) it in InternedAt n it'
   intern (TOuter s c) it = let (n, it') = fresh (KOuter s c) it in InternedAt n it'
   intern (TOpaque k) it = let (n, it') = fresh (KOpaque k) it in InternedAt n it'
@@ -321,7 +328,7 @@ mutual
   nodeOfTerm : TotalMap NodeKey Bits32 -> Term -> Lookup Bits32
   nodeOfTerm m (TSlot s) = mapGet (KSlot s.slotAtom s.slotCol) m
   nodeOfTerm m (TConst l) = mapGet (KConst (constTag l) (constText l)) m
-  nodeOfTerm m (TParam p) = mapGet (KParam p) m
+  nodeOfTerm m (TParam p t) = mapGet (KParam p t) m
   nodeOfTerm m (TClaim c f) = mapGet (KClaim c f) m
   nodeOfTerm m (TOuter s c) = mapGet (KOuter s c) m
   nodeOfTerm m (TOpaque k) = mapGet (KOpaque k) m
@@ -509,7 +516,7 @@ data Closure : Type where
 
 boundRank : Bound -> Nat
 boundRank (Const _) = 4
-boundRank (Param _) = 3
+boundRank (Param _ _) = 3
 boundRank (Claim _ _) = 2
 boundRank (Outer _ _) = 1
 boundRank Free = 0
@@ -521,7 +528,7 @@ data BoundsOutcome : Type where
 boundOfKey : NodeKey -> Bound
 boundOfKey (KConst 0 k) = Const (Canonical k)
 boundOfKey (KConst _ k) = Const (Syntactic k)
-boundOfKey (KParam p) = Param p
+boundOfKey (KParam p t) = Param p t
 boundOfKey (KClaim c f) = Claim c f
 boundOfKey (KOuter r c) = Outer r c
 boundOfKey _ = Free
@@ -891,3 +898,86 @@ shrinkKey f ts = go [] (map (\t => (t, termClass f t)) ts)
     go kept ((t, Missing) :: rest) = go ((t, Missing) :: kept) rest
     go kept ((t, Found c) :: rest) =
       if inClassSet c (determined f (known kept ++ known rest)) then go kept rest else go ((t, Found c) :: kept) rest
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Logical.Rel's regions
+
+cast32 : Nat -> Bits32
+cast32 = cast
+
+||| A view term as the closure's term.
+export
+termOfView : ViewTerm -> Term
+termOfView (ViewSlot a c) = TSlot (MkSlot (cast32 a) (cast32 c))
+termOfView (ViewOuter r c) = TOuter (cast32 r) (cast32 c)
+termOfView (ViewConst k True) = TConst (Canonical k)
+termOfView (ViewConst k False) = TConst (Syntactic k)
+termOfView (ViewParam n t) = TParam n t
+termOfView (ViewClaim c f) = TClaim c f
+termOfView (ViewApp fn args) = TApp fn (termsOfView args)
+  where
+    termsOfView : List ViewTerm -> List Term
+    termsOfView [] = []
+    termsOfView (t :: ts) = termOfView t :: termsOfView ts
+termOfView (ViewOpaque k) = TOpaque k
+
+||| A view atom as the closure's atom: a relation's rows are distinct (it has a key) and number at most
+||| its table's; a VALUES list's may repeat (nothing compares them) and are counted as unbounded until the view carries
+||| their number; a let binding's without a key, a rows parameter's and a call's may repeat and are unbounded.
+atomOfView : ViewAtom -> RegionAtom
+atomOfView v =
+  let keys = map (neMap cast32) v.declaredKeys
+   in case v.identity of
+        OfRelation q => MkRegionAtom (Table q) (cast32 v.arity) keys Distinct Unbounded
+        OfLet n => MkRegionAtom (LetBound n) (cast32 v.arity) keys (if isNil keys then Duplicates else Distinct) Unbounded
+        OfRows p => MkRegionAtom (RowsParam p) (cast32 v.arity) keys Duplicates Unbounded
+        OfValues k => MkRegionAtom (ConstantRows k) (cast32 v.arity) keys Duplicates Unbounded
+        OfCall fn k => MkRegionAtom (CallRows fn k) (cast32 v.arity) keys Duplicates Unbounded
+
+-- The largest position Bits32 holds is 2^32 - 1; a view naming a position past it (never one Logical.Rel builds) is
+-- refused, never wrapped onto another column.
+past32 : Nat -> Bool
+past32 n = n >= 4294967296
+
+mutual
+  termPast32 : ViewTerm -> Bool
+  termPast32 (ViewSlot a c) = past32 a || past32 c
+  termPast32 (ViewOuter r c) = past32 r || past32 c
+  termPast32 (ViewApp _ args) = termsPast32 args
+  termPast32 _ = False
+
+  termsPast32 : List ViewTerm -> Bool
+  termsPast32 [] = False
+  termsPast32 (t :: ts) = termPast32 t || termsPast32 ts
+
+viewPast32 : RegionView -> Bool
+viewPast32 v =
+  past32 (length v.viewAtoms)
+    || any (\a => past32 a.arity || any (\k => any past32 (neToList k)) a.declaredKeys) v.viewAtoms
+    || termsPast32 (concatMap (\(a, b) => [a, b]) v.equalities ++ v.mentioned)
+
+||| Closes a region view (Logical.Rel's `regionView` of a Join's parts); atom positions are the view's. A view naming
+||| a position past Bits32 is `BadSlot` at the last position.
+export
+closeView : RegionView -> Closure
+closeView v =
+  if viewPast32 v
+    then BadSlot (MkSlot 4294967295 4294967295)
+    else closeRegion (MkRegion (map atomOfView v.viewAtoms) (map (\(a, b) => (termOfView a, termOfView b)) v.equalities)
+                               (map termOfView v.mentioned))
+
+mutual
+  ||| Every match region of a term, nested and correlated ones included, as views.
+  export
+  regionsOf : Rel renv cenv h -> List RegionView
+  regionsOf (Join _ atoms sel proj _ _) = [regionView atoms sel proj]
+  regionsOf (GroupBy _ r _ _) = regionsOf r
+  regionsOf (OrderLimit _ r _ _ _) = regionsOf r
+  regionsOf (FacetUnion a b cs _) = regionsOf a ++ regionsOf b ++ regionsOfAll cs
+  regionsOf (Fix base arm _) = regionsOf base ++ regionsOf arm
+  regionsOf (Let bound body _) = regionsOf bound ++ regionsOf body
+  regionsOf (DJoin _ l r _ _) = regionsOf l ++ regionsOf r
+
+  regionsOfAll : List (Rel renv cenv h) -> List RegionView
+  regionsOfAll [] = []
+  regionsOfAll (r :: rs) = regionsOf r ++ regionsOfAll rs

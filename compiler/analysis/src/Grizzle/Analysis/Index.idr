@@ -25,6 +25,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
+import Grizzle.Logical.Rel
 
 %default total
 
@@ -341,7 +342,18 @@ demandsOfRegion origin f = concatMap atomDemands atoms
                in map (\cs => MkSeekDemand rel cs [] origin) eqs
             _ => []
 
-||| Whether a plan already holds an index covering a demand (for storage decisions that compare a reader's seeks).
+||| The keyed reads of every region of a program's term.
+export
+demandsOfRel : DeclPath -> Rel renv cenv h -> List SeekDemand
+demandsOfRel origin r = concatMap regionDemands (regionsOf r)
+  where
+    regionDemands : RegionView -> List SeekDemand
+    regionDemands v = case closeView v of
+                        Consistent f => demandsOfRegion origin f
+                        Empty _ _ => []
+                        BadSlot _ => []
+
+||| Whether a plan already holds an index serving a demand (for storage decisions that compare a reader's seeks).
 export
 coveredByPlan : IndexPlan -> SeekDemand -> Bool
 coveredByPlan plan d = isFound (indexServing plan.indexes (shapeOf d))
