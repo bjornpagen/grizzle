@@ -2,14 +2,16 @@
  * A load's loop (adapter/load/loop.ts) answers each document exactly as its documents applied one by one in order
  * would: stored, refused by its binding or by an apply, or skipped where it writes a key a document refused before it
  * writes; every report of it states the serial order's verdicts before it; an apply said to reach the input leaves no
- * document after it to apply; and it progresses by construction: each apply answers at least one document, so a load of
- * n documents takes at most n applies.
+ * document after it to apply; an apply cut again (`recut`, its change's map past jsonb's bound) is followed by one of
+ * exactly its documents before the one its measure passed the bound at; and it progresses by construction: each apply
+ * answers at least one document or is so cut, so a load of n documents takes at most 2n applies.
  *
  * Box: 1 to 12 documents of 0 to 20 bytes and of no map bytes, more than half jsonb's or all of it, each stored,
  * refused by its binding or refused by its apply, each writing one of 4 keys of a mutable unit (a key an earlier
  * document of the same apply writes ends that apply before it, the server's cut, and a refused document's key skips
- * every later document of it); each round's bytes one document or 0
- * to 60 bytes; each binding of 1 to 3 documents.
+ * every later document of it), each a share of 1 to 7 bytes of its change's map against a bound of 12 (`derivedBound`,
+ * so no document passes it alone, two may and three may first); each round's bytes one document or 0 to 60 bytes; each binding of 1 to 3
+ * documents.
  * Oracle: specification, the serial order (`serial`).
  */
 import { assert } from "@bjornpagen/testing/assert"
@@ -27,13 +29,22 @@ type Situation =
 	| "skipped behind a refused unit"
 	| "an apply after a refusal"
 	| "an apply ended by the server's cut"
+	| "an apply cut again at its measure"
+	| "an apply cut again past its second document"
 	| "more than one apply"
 
-/** One document: its bytes, its map bytes, its key, and its fate when applied alone after the ones before it. */
+/** The bound of an apply's change's map in the box: more than any one document's share (`Doc` derived). */
+const derivedBound = 12
+
+/**
+ * One document: its bytes, its map bytes, its key, its share of its apply's change's map (`derived`), and its fate when
+ * applied alone after the ones before it.
+ */
 interface Doc {
 	readonly bytes: number
 	readonly mapBytes: number
 	readonly key: number
+	readonly derived: number
 	readonly fate: "stored" | "bound" | "applied"
 }
 
@@ -52,6 +63,7 @@ const docGen: Gen<Doc> = (source) => ({
 		[1, constant(creditMapMostBytes)]
 	])(source),
 	key: int(0, 3)(source),
+	derived: int(1, 7)(source),
 	fate: weighted<Doc["fate"]>([
 		[4, constant("stored")],
 		[1, constant("bound")],
@@ -93,6 +105,10 @@ const serial = (documents: ReadonlyArray<Doc>): ReadonlyArray<Verdict<"bound", "
 	})
 }
 
+/** The place in `run` of the document at `at`, the documents a recut there retakes. */
+const upToRecut = (run: ReadonlyArray<{ readonly at: number }>, at: number): number =>
+	Arr.takeWhile(run, (b) => b.at !== at).length
+
 /** A bound document: its ordinal, bytes and map bytes. */
 interface Bound {
 	readonly at: number
@@ -102,10 +118,12 @@ interface Bound {
 
 /**
  * One apply of `run` as its server answers it: the least document refused by its apply, unless the server's cut, the
- * least document after the first whose key an earlier document of the apply writes, comes before it.
+ * least document after the first whose key an earlier document of the apply writes, or its measure, the least document
+ * at which the run's shares pass `derivedBound` (a recut), comes before it.
  */
 const served = (documents: ReadonlyArray<Doc>, run: ReadonlyArray<Bound>): Round<"applied"> => {
 	const keys = new Set<number>()
+	let derived = 0
 	for (const b of run) {
 		const d = documents[b.at]
 		if (d === undefined) {
@@ -113,6 +131,10 @@ const served = (documents: ReadonlyArray<Doc>, run: ReadonlyArray<Bound>): Round
 		}
 		if (keys.has(d.key)) {
 			return { kind: "ended", at: docOrdinal(b.at) }
+		}
+		derived += d.derived
+		if (derived > derivedBound) {
+			return { kind: "recut", at: docOrdinal(b.at) }
 		}
 		if (d.fate === "applied") {
 			return { kind: "refused", at: docOrdinal(b.at), refusal: "applied" }
@@ -133,6 +155,8 @@ export const aLoadsLoopAnswersAsItsDocumentsInSerialOrderAndEveryApplyProgresses
 			"skipped behind a refused unit",
 			"an apply after a refusal",
 			"an apply ended by the server's cut",
+			"an apply cut again at its measure",
+			"an apply cut again past its second document",
 			"more than one apply"
 		],
 		check: (_, c: Case<Situation>) => (loop: LoopCase) =>
@@ -151,6 +175,12 @@ export const aLoadsLoopAnswersAsItsDocumentsInSerialOrderAndEveryApplyProgresses
 				const stored: Array<number> = []
 				let applies = 0
 				let refusals = 0
+				/** After a recut, the documents the next apply takes, exactly: the recut's before its measure's place. */
+				let retake:
+					| { readonly kind: "none" }
+					| { readonly kind: "retake"; readonly ats: ReadonlyArray<number> } = {
+					kind: "none"
+				}
 				let round = 0
 				let binding = 0
 				const verdicts = yield* loadLoop<Bound, number, "bound", "applied", never>({
@@ -190,9 +220,17 @@ export const aLoadsLoopAnswersAsItsDocumentsInSerialOrderAndEveryApplyProgresses
 						Effect.sync(() => {
 							applies += 1
 							assert.ok(
-								applies <= loop.documents.length,
+								applies <= 2 * loop.documents.length,
 								`apply ${applies} of a load of ${loop.documents.length} documents: every apply moves the load on`
 							)
+							const taken: ReadonlyArray<number> = Arr.map(run, (b) => b.at)
+							if (retake.kind === "retake") {
+								assert.deepEqual(
+									taken,
+									retake.ats,
+									"an apply after a recut takes exactly the documents before its measure's place"
+								)
+							}
 							if (refusals > 0) {
 								c.note("an apply after a refusal")
 							}
@@ -222,7 +260,29 @@ export const aLoadsLoopAnswersAsItsDocumentsInSerialOrderAndEveryApplyProgresses
 									? run.length
 									: Arr.findFirstIndex(run, (b) => b.at === answer.at)
 							const upTo =
-								typeof place === "number" ? place : place._tag === "Some" ? place.value : 0
+								answer.kind === "recut"
+									? 0
+									: typeof place === "number"
+										? place
+										: place._tag === "Some"
+											? place.value
+											: 0
+							retake =
+								answer.kind === "recut"
+									? {
+											kind: "retake",
+											ats: Arr.map(
+												Arr.takeWhile(run, (b) => b.at !== answer.at),
+												(b) => b.at
+											)
+										}
+									: { kind: "none" }
+							if (answer.kind === "recut") {
+								c.note("an apply cut again at its measure")
+								if (upToRecut(run, answer.at) >= 2) {
+									c.note("an apply cut again past its second document")
+								}
+							}
 							for (const b of Arr.take(run, upTo)) {
 								stored.push(b.at)
 							}
@@ -272,14 +332,26 @@ export const aLoadsLoopAnswersAsItsDocumentsInSerialOrderAndEveryApplyProgresses
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/load/loop.ts",
+				original: '\t\t\t\t? { kind: "recut", most: at }',
+				replacement: '\t\t\t\t? { kind: "recut", most: Math.max(1, Math.floor(at / 2)) }',
+				why: "A recut that halves where its measure gives the exact cut: the next apply takes fewer documents than fit; the property sees an apply after a recut take other than the documents before its measure's place."
+			},
+			{
+				file: "packages/grizzle/src/adapter/load/loop.ts",
+				original: '\t\t\t\t? { kind: "recut", most: at }',
+				replacement: '\t\t\t\t? { kind: "recut", most: at + 1 }',
+				why: "A recut off by one: the next apply takes the document its measure passed the bound at, and is cut again at it, for ever; the property sees an apply after a recut take one document too many."
+			},
+			{
+				file: "packages/grizzle/src/adapter/load/loop.ts",
 				original: '\t\t\t\t? { kind: "stored", stored: at }',
 				replacement: '\t\t\t\t? { kind: "stored", stored: at - 1 }',
 				why: "An apply the server's cut ended answers one document fewer than it stored: a cut at its second document moves the load nowhere, and the next apply resends the same documents, for ever; the property sees more applies than documents."
 			},
 			{
 				file: "packages/grizzle/src/adapter/load/loop.ts",
-				original: "queue.slice(0, cut(bytes, queue))",
-				replacement: "queue.slice(0, cut(bytes, queue) - 1)",
+				original: ": cut(bytes, queue))",
+				replacement: ": cut(bytes, queue) - 1)",
 				why: "A cut that may take no document: an unmeasured round's apply of one document takes none; the property sees the loop's defect, a cut of no document of those bound."
 			},
 			{

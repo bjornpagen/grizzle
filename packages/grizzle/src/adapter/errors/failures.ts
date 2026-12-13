@@ -1087,6 +1087,8 @@ export class InputTooLarge extends Data.TaggedError("InputTooLarge")<{
 				return `input ${bound.input} would stage ${bound.count} rows, past the ${bound.limit} its stage's int4 ordinal numbers; split the input across calls`
 			case "keys":
 				return `document ${bound.document} of the load writes keys that would take ${bound.bytes} bytes of its apply's credit map, one jsonb object, past the ${bound.limit} one holds; split the document's facts across documents`
+			case "derived":
+				return `document ${bound.document} would change ${bound.bytes} bytes of a stored relation, past the ${bound.limit} one map of its rows holds; the write derives too much from one document, a modelling bug, like a key too wide to index`
 		}
 	}
 }

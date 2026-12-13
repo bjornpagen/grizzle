@@ -60,6 +60,16 @@ export interface ServedLoadStatement {
 }
 
 /**
+ * A refill of a load file (load/types.ts SetRefill): its two statements, sent in order, its removal then its addition,
+ * and its measure (load/apply.ts `measure`), read once both have ended: rows (load_document, load_side, bytes), each
+ * document's bytes of each side of the refill's change, by which the runner decides the apply (core/wire.ts derivedFit).
+ */
+export interface ServedLoadRefill {
+	readonly statements: readonly [removal: ServedLoadStatement, addition: ServedLoadStatement]
+	readonly measure: ServedLoadStatement
+}
+
+/**
  * A pre-insert check or a check of a load file (load/types.ts StageGuard, SetCheck), printed (ServedLoadStatement), and
  * the layout of the refusals it answers (load/types.ts Answers, refusalColumns), which its runner reads its rows by.
  */
@@ -81,7 +91,7 @@ export interface ServedBorrow {
  * A loaded member compiled for one set of its fill contexts (served/variants.ts Variants), as a ChangeSet's per-call
  * variants are (served/forms.ts ServedVariants): its parts (load/apply.ts Parts) printed: `stages` (ServedLoadStage);
  * `guards`, each pre-insert check over the stages (ServedCheck); `strata`, each stratum's statements, in order;
- * `refills`, each stored relation's refill, in upkeep order, its removal then its addition; and `checks`, each law's check over the apply's writes
+ * `refills`, each stored relation's refill, in upkeep order (ServedLoadRefill); and `checks`, each law's check over the apply's writes
  * (ServedCheck), the load's refusals' read among them; each check and guard answering in its layout (load/types.ts
  * refusalColumns), the refusing object classified into its law by the file's `refusals`. Beside them:
  *
@@ -107,7 +117,7 @@ export interface ServedLoadForm
 		ServedLoadStage,
 		ServedCheck,
 		NonEmptyReadonlyArray<ServedLoadStatement>,
-		ServedLoadStatement,
+		ServedLoadRefill,
 		ServedCheck
 	> {
 	readonly write: ServedWrite

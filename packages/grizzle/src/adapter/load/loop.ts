@@ -7,9 +7,11 @@
  *
  * Progress is the loop's invariant, held by construction (`advanced`): every round answers at least one document of its
  * apply, every one stored (`applied`), those before the one its server's cut answered (`ended`, a document after the
- * apply's first), or those before the one it refused and that one; a cut of no document, an `ended` at the apply's first
- * or an answer naming a document outside the apply is a defect, so no load repeats an apply. So a load of n documents
- * ends within n applies.
+ * apply's first), or those before the one it refused and that one; or, where a map of its change passes jsonb's bound
+ * though no document's share of it does (`recut`, core/wire.ts derivedFit), none, its next apply exactly its documents
+ * before the one at which a map's bytes first pass the bound, a document after its first; a cut of no document, an
+ * `ended` or a `recut` at the apply's first or an answer naming a document outside the apply is a defect. So a load of
+ * n documents ends within 2n applies: each recut is followed by an apply its measure fits.
  *
  * @module
  */
@@ -27,12 +29,18 @@ export type Binding<D, B> =
 
 /**
  * What one apply answered: every document of it stored; the documents before `at` stored, `at` the first of the next
- * apply (`ended`, the server's cut); or the documents before `at` stored and `at` refused (`A`, why).
+ * apply (`ended`, the server's cut); the documents before `at` stored and `at` refused (`A`, why); or none, rolled back,
+ * a map of its change past jsonb's bound at `at` though no document's share of it is (`recut`), so the next apply is
+ * its documents before `at`.
  */
 export type Round<A> =
 	| { readonly kind: "applied" }
 	| { readonly kind: "ended"; readonly at: DocOrdinal }
 	| { readonly kind: "refused"; readonly at: DocOrdinal; readonly refusal: A }
+	| { readonly kind: "recut"; readonly at: DocOrdinal }
+
+/** What takes the next apply's run: its bytes (size.ts cut), or, after a recut, exactly its first `documents`. */
+type RunBound = { readonly kind: "bytes" } | { readonly kind: "most"; readonly documents: number }
 
 /**
  * What a load answers of one document (the module's doc): stored; refused by its binding (`bound`, B why) or by an
@@ -104,8 +112,9 @@ const enough = (bytes: ApplyBytes, bound: ReadonlyArray<DocumentSize>): boolean 
 /**
  * How many documents of a run of `taken` an apply answered for (the module's doc): every one (`applied`); those before
  * the one its server's cut answered (`ended`), at a place after the first within the run; or those before the one it
- * refused and that one (`refused`), within the run. Any other answer is a defect, so every round answers at least one
- * document.
+ * refused and that one (`refused`), within the run; or none, the run cut again before the one its measure passed the
+ * bound at (`recut`), after the first. Any other answer is a defect, so every round answers at least one document or
+ * cuts its run to the documents its measure fits.
  */
 export const advanced = <D, A>(
 	run: Arr.NonEmptyReadonlyArray<D>,
@@ -113,7 +122,8 @@ export const advanced = <D, A>(
 	round: Round<A>
 ):
 	| { readonly kind: "stored"; readonly stored: number }
-	| { readonly kind: "refused"; readonly stored: number; readonly refusal: A } => {
+	| { readonly kind: "refused"; readonly stored: number; readonly refusal: A }
+	| { readonly kind: "recut"; readonly most: number } => {
 	const placeOf = (at: DocOrdinal): number =>
 		Arr.findFirstIndex(run, (d) => ordinalOf(d) === at).pipe((found) =>
 			found._tag === "Some" ? found.value : -1
@@ -135,13 +145,21 @@ export const advanced = <D, A>(
 				? { kind: "refused", stored: at, refusal: round.refusal }
 				: defect(`a load's apply refused ${round.at}, no document of its apply`)
 		}
+		case "recut": {
+			const at = placeOf(round.at)
+			return at > 0
+				? { kind: "recut", most: at }
+				: defect(
+						`a load's apply cut again at ${round.at}, not a document of it after its first ${ordinalOf(run[0])}, whose share alone its refusal decides`
+					)
+		}
 	}
 }
 
 /**
  * The load the parts state (the module's doc): every document's verdict, in order. Every round answers at least one
- * document of its apply (`advanced`), and every document is answered once, by its binding, a skip or an apply, so a
- * load of n documents ends within n applies.
+ * document of its apply or cuts it to the documents its measure fits (`advanced`), and every document is answered once,
+ * by its binding, a skip or an apply, so a load of n documents ends within 2n applies.
  */
 export const loadLoop = <D extends DocumentSize, K, B, A, E>(
 	parts: LoopParts<D, K, B, A, E>
@@ -172,6 +190,7 @@ export const loadLoop = <D extends DocumentSize, K, B, A, E>(
 				)
 			})
 		const none: ReadonlySet<DocOrdinal> = new Set()
+		let bound: RunBound = { kind: "bytes" }
 		while (verdicts.size < parts.count) {
 			const bytes = yield* parts.bytes
 			while (bindAt < parts.count && !enough(bytes, queue)) {
@@ -195,7 +214,8 @@ export const loadLoop = <D extends DocumentSize, K, B, A, E>(
 					}
 				}
 			}
-			const run = queue.slice(0, cut(bytes, queue))
+			/** After a recut, exactly the documents its measure fits, which its bytes' cut took already; else the bytes' cut. */
+			const run = queue.slice(0, bound.kind === "most" ? bound.documents : cut(bytes, queue))
 			if (!Arr.isReadonlyArrayNonEmpty(run)) {
 				if (queue.length > 0 || bindAt < parts.count) {
 					return defect("a load's cut took no document of those bound")
@@ -209,6 +229,11 @@ export const loadLoop = <D extends DocumentSize, K, B, A, E>(
 				(at) => answeredTo(at, inRun)
 			)
 			const answered = advanced(run, parts.ordinalOf, round)
+			if (answered.kind === "recut") {
+				bound = { kind: "most", documents: answered.most }
+				continue
+			}
+			bound = { kind: "bytes" }
 			for (const document of Arr.take(run, answered.stored)) {
 				verdicts.set(parts.ordinalOf(document), stored_)
 			}

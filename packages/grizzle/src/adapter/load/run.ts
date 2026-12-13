@@ -56,7 +56,7 @@ import {
 	noFacts
 } from "#adapter/db/claims.ts"
 import { toResult } from "#adapter/engine.ts"
-import { type ApplyError } from "#adapter/errors/execution.ts"
+import { type ApplyError, ExecutionFailure } from "#adapter/errors/execution.ts"
 import {
 	type AttestationRefused,
 	CallInputRefused,
@@ -74,7 +74,7 @@ import {
 	loadForm
 } from "#adapter/load/bind.ts"
 import { type IngestExit, type IngestPool, ingestPool } from "#adapter/load/ingest-pool.ts"
-import { loadLoop, type Verdict } from "#adapter/load/loop.ts"
+import { loadLoop, type Reach, type Verdict } from "#adapter/load/loop.ts"
 import {
 	applyBytes,
 	type ApplyBudget,
@@ -132,6 +132,7 @@ import {
 	type ServedCheck,
 	type ServedLoadForm,
 	type ServedLoadStage,
+	type ServedLoadRefill,
 	type ServedLoadStatement,
 	writing
 } from "#compiler/plan/load.ts"
@@ -142,6 +143,8 @@ import {
 	rosterCodebook,
 	codeNames,
 	memberFactsOf,
+	type DerivedBytes,
+	derivedFit,
 	type RoleSpace,
 	textParam
 } from "#compiler/plan/runtime.ts"
@@ -311,14 +314,16 @@ export type LoadVerdict =
 
 /**
  * How one apply ended: its run held the input's last document (`input`); the server's cut ended it before `at`, the
- * next apply's first (`cut`); its bytes cut it (`sized`); or it refused `at`, the documents of it before `at` stored
- * (`refused`).
+ * next apply's first (`cut`); its bytes cut it (`sized`); it refused `at`, the documents of it before `at` stored
+ * (`refused`); or a map of its change passed jsonb's bound at `at` though no document's share did, so it rolled back
+ * whole and the next apply is its documents before `at` (`recut`).
  */
 export type LoadApplyEnd =
 	| { readonly kind: "input" }
 	| { readonly kind: "cut"; readonly at: DocOrdinal }
 	| { readonly kind: "sized" }
 	| { readonly kind: "refused"; readonly at: DocOrdinal }
+	| { readonly kind: "recut"; readonly at: DocOrdinal }
 
 /**
  * One apply of a load: its first document, how many documents its run held, how it ended, and its milliseconds: binding
@@ -381,6 +386,7 @@ interface Sent {
 	readonly read:
 		| { readonly kind: "none" }
 		| { readonly kind: "cut" }
+		| { readonly kind: "measure" }
 		| { readonly kind: "refusals"; readonly answers: Answers }
 		| { readonly kind: "secret" }
 }
@@ -508,7 +514,7 @@ const sentOf =
 		copies: ReadonlyMap<EmittedText, WireQuery>
 	) =>
 	(
-		step: ApplyStep<ServedLoadStage, ServedCheck, Statements, ServedLoadStatement, ServedCheck>
+		step: ApplyStep<ServedLoadStage, ServedCheck, Statements, ServedLoadRefill, ServedCheck>
 	): ReadonlyArray<Sent> => {
 		const prepared = (statement: ServedLoadStatement, read: Sent["read"]): Sent => ({
 			query: sessionStatement(statement.text, [], statement.tables),
@@ -577,7 +583,9 @@ const sentOf =
 			case "stratum":
 				return Arr.map(step.stratum, (statement) => prepared(statement, unread))
 			case "refill":
-				return [prepared(step.refill, unread)]
+				return Arr.map(step.refill.statements, (statement) => prepared(statement, unread))
+			case "measure":
+				return [prepared(step.refill.measure, { kind: "measure" })]
 			case "check":
 				return [prepared(step.check, { kind: "refusals", answers: step.check.answers })]
 			case "commit":
@@ -604,12 +612,15 @@ const tablesOf = (form: ServedLoadForm): ReadonlyArray<SessionTable> =>
 			[
 				...form.guards,
 				...Arr.flatten(form.strata),
-				...form.refills,
+				...Arr.flatMap(form.refills, (r): ReadonlyArray<ServedLoadStatement> => [
+					...r.statements,
+					r.measure
+				]),
 				...form.checks,
 				...(form.cut.kind === "query" ? [form.cut] : []),
 				form.truncate
 			],
-			(statement) => statement.tables
+			(statement: ServedLoadStatement) => statement.tables
 		),
 		(a, b) => a[0] === b[0]
 	)
@@ -653,6 +664,32 @@ const beginQuery = (tables: ReadonlyArray<SessionTable>): WireQuery => ({
 })
 
 /**
+ * A refill's measure's rows (load/types.ts SetRefill `measure`: load_document, load_side, bytes) as its maps, one a
+ * side (core/wire.ts derivedFit), each document's bytes of it.
+ */
+const measuredMaps = (rows: OutputRows): ReadonlyArray<ReadonlyArray<DerivedBytes>> => {
+	const sides = new Map<string, Array<DerivedBytes>>()
+	for (const row of rows) {
+		const [document, side, bytes] = row
+		if (row.length !== 3 || side === undefined || bytes === undefined) {
+			return defect(
+				`a load's measure answered a row of ${row.length} columns, not its document, side and bytes`
+			)
+		}
+		const counted = Number(bytes)
+		sides
+			.getOrInsertComputed(side, () => [])
+			.push({
+				document: documentOf(document),
+				bytes: Number.isSafeInteger(counted)
+					? counted
+					: defect(`a load's measure answered ${bytes} bytes, no count`)
+			})
+	}
+	return [...sides.values()]
+}
+
+/**
  * Runs `steps` as one flight, and answers the refusals the steps it reads answered (`read: rows`): the least by
  * document, every refusal of a cut its own kind. A refused statement ends the transaction by a ROLLBACK flight, then
  * fails the apply.
@@ -667,6 +704,7 @@ const runFlight = (
 		readonly cut: DocOrdinal | undefined
 		readonly refused: Arr.NonEmptyReadonlyArray<AnsweredRefusal> | undefined
 		readonly secret: SessionSecret | undefined
+		readonly measures: ReadonlyArray<ReadonlyArray<DerivedBytes>>
 	},
 	LoadFailed | LoadStale | LoadLost | LoadDefect
 > =>
@@ -693,6 +731,7 @@ const runFlight = (
 					let cutAt: DocOrdinal | undefined
 					let secret: SessionSecret | undefined
 					const refusals: Array<AnsweredRefusal> = []
+					const measures: Array<ReadonlyArray<DerivedBytes>> = []
 					for (const [index, s] of sent.entries()) {
 						if (s.read.kind === "none") {
 							continue
@@ -705,6 +744,12 @@ const runFlight = (
 								row?.length === 1 && more.length === 0 && text !== undefined && text !== ""
 									? sessionSecret(text)
 									: defect(`a load's seal answered ${answer.length} rows, not its secret`)
+							continue
+						}
+						if (s.read.kind === "measure") {
+							for (const map of measuredMaps(answer)) {
+								measures.push(map)
+							}
 							continue
 						}
 						if (s.read.kind === "cut") {
@@ -721,7 +766,7 @@ const runFlight = (
 							}
 						}
 					}
-					return { cut: cutAt, refused: leastRefusals(refusals), secret }
+					return { cut: cutAt, refused: leastRefusals(refusals), secret, measures }
 				})
 			)
 	)
@@ -731,6 +776,7 @@ type ApplyEnd =
 	| { readonly kind: "applied" }
 	| { readonly kind: "ended"; readonly applied: DocOrdinal }
 	| { readonly kind: "refused"; readonly document: DocOrdinal; readonly refusal: ApplyError }
+	| { readonly kind: "recut"; readonly at: DocOrdinal }
 
 /**
  * One apply of `batch`, bound documents in order (the module's doc, Flights): `opening`, then `writing` over the
@@ -833,11 +879,75 @@ const applyBatch = (
 			within(checked[0].document, "check")
 		}
 		const closingSteps = Arr.flatMap(
-			closing<ServedLoadStage, ServedCheck, Statements, ServedLoadStatement, ServedCheck>(),
+			closing<ServedLoadStage, ServedCheck, Statements, ServedLoadRefill, ServedCheck>(),
 			send
 		)
 		/** The least document a set check refused (a check of the writes, else a guard), whose own call decides its refusal. */
-		const refused = checked?.[0].document ?? (guarded.kind === "refused" ? guarded.at : undefined)
+		const called = checked?.[0].document ?? (guarded.kind === "refused" ? guarded.at : undefined)
+		/**
+		 * The refills' measures decided (core/wire.ts derivedFit), each against the least document a check refused: a map
+		 * past jsonb's bound at a document before it cuts the apply again, rolled back whole, its next apply its documents
+		 * before that one; a document whose own share passes the bound before it is refused as InputTooLarge `derived`.
+		 */
+		const fit = derivedFit(wrote.measures)
+		if (
+			fit.kind === "recut" &&
+			(called === undefined || within(docOrdinal(fit.at), "measure") < called)
+		) {
+			const rolledBack = yield* flight(session, [rollbackQuery])
+			if (rolledBack.answers[0]?._tag !== "result") {
+				return yield* new LoadLost({ answered: applied, committing: false })
+			}
+			ended()
+			const done = yield* Clock.currentTimeNanos
+			return {
+				end: { kind: "recut", at: docOrdinal(fit.at) },
+				nanos: done - started,
+				phases: {
+					opening: openedAt - started,
+					writing: wroteAt - openedAt,
+					commit: done - wroteAt,
+					replay: 0n
+				}
+			} satisfies Measured
+		}
+		const sized =
+			fit.kind === "refused" &&
+			(called === undefined || within(docOrdinal(fit.document), "measure") < called)
+				? fit
+				: undefined
+		if (sized !== undefined) {
+			const at = docOrdinal(sized.document)
+			yield* runFlight(
+				session,
+				Arr.flatMap(
+					Arr.filter(prefix(form, at), (step) => step.kind !== "call"),
+					send
+				),
+				applied,
+				ended
+			)
+			const done = yield* Clock.currentTimeNanos
+			return {
+				end: {
+					kind: "refused",
+					document: at,
+					refusal: new ExecutionFailure({
+						reason: new InputTooLarge({
+							bound: { kind: "derived", document: at, bytes: sized.bytes, limit: sized.limit }
+						})
+					})
+				},
+				nanos: done - started,
+				phases: {
+					opening: openedAt - started,
+					writing: wroteAt - openedAt,
+					commit: done - wroteAt,
+					replay: 0n
+				}
+			} satisfies Measured
+		}
+		const refused = called
 		if (refused === undefined) {
 			yield* runFlight(session, closingSteps, applied, ended)
 			const done = yield* Clock.currentTimeNanos
@@ -858,13 +968,9 @@ const applyBatch = (
 		 * transaction of its own. */
 		const stored =
 			checked === undefined
-				? refusedClosing<
-						ServedLoadStage,
-						ServedCheck,
-						Statements,
-						ServedLoadStatement,
-						ServedCheck
-					>(refused)
+				? refusedClosing<ServedLoadStage, ServedCheck, Statements, ServedLoadRefill, ServedCheck>(
+						refused
+					)
 				: prefix(form, refused)
 		yield* runFlight(
 			session,
@@ -1046,6 +1152,20 @@ const calledRefusal = (
 		transaction.ended()
 		return refusal ?? (yield* new LoadDefect({ document }))
 	})
+
+/** How an apply ended as its report states it (LoadApplyEnd), `reach` how far its run reached where it stored all. */
+const applyEnd = (end: ApplyEnd, reach: Reach): LoadApplyEnd => {
+	switch (end.kind) {
+		case "applied":
+			return { kind: reach }
+		case "ended":
+			return { kind: "cut", at: end.applied }
+		case "refused":
+			return { kind: "refused", at: end.document }
+		case "recut":
+			return { kind: "recut", at: end.at }
+	}
+}
 
 /**
  * An apply's end; its round trip in nanoseconds, from its opening's write to its COMMIT's answer, the session's pace
@@ -1324,18 +1444,15 @@ export const apply = (
 						(at) => outcomeOf(answeredTo(at))
 					)
 					const sent = Arr.reduce(run, 0, (n, d) => n + d.bytes)
-					if (sent > 0) {
+					/** Whether the apply wrote what it sent: a recut rolled it back, so its time is no pace of the session's. */
+					const paced = sent > 0 && end.kind !== "recut"
+					if (paced) {
 						yield* Ref.set(loading.pace, paceOf({ bytes: sent, nanos }))
 					}
 					applies.push({
 						first,
 						documents: run.length,
-						end:
-							end.kind === "applied"
-								? { kind: reach }
-								: end.kind === "ended"
-									? { kind: "cut", at: end.applied }
-									: { kind: "refused", at: end.document },
+						end: applyEnd(end, reach),
 						millis: {
 							bind: millis(binding),
 							opening: millis(phases.opening),
@@ -1352,6 +1469,8 @@ export const apply = (
 							return { kind: "ended", at: end.applied } as const
 						case "refused":
 							return { kind: "refused", at: end.document, refusal: end.refusal } as const
+						case "recut":
+							return { kind: "recut", at: end.at } as const
 					}
 				})
 		})

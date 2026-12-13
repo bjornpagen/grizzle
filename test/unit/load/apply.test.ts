@@ -70,6 +70,8 @@ const nameOf = (step: ApplyStep<string, string, string, string, string>): string
 			return `stratum ${step.stratum}`
 		case "refill":
 			return `refill ${step.refill}`
+		case "measure":
+			return `measure ${step.refill}`
 		case "truncate":
 			return `truncate ${step.from}`
 		case "call":
@@ -139,11 +141,15 @@ export const anApplySendsItsPassesInTheOneOrderTheDesignProves = property.exhaus
 				...Arr.map(parts.guards, (g) => `guard ${g}`)
 			])
 			const checks = Arr.map(parts.checks, (k) => `check ${k}`)
-			assert.deepEqual(names(writing(parts, { kind: "all" })), ["savepoint", ...writes, ...checks])
+			const measured = [
+				...Arr.map(parts.strata, (s) => `stratum ${s}`),
+				...Arr.flatMap(parts.refills, (r) => [`refill ${r}`, `measure ${r}`])
+			]
+			assert.deepEqual(names(writing(parts, { kind: "all" })), ["savepoint", ...measured, ...checks])
 			assert.deepEqual(names(writing(parts, { kind: "before", refused })), [
 				`truncate ${box.refused}`,
 				"savepoint",
-				...writes,
+				...measured,
 				...checks
 			])
 			const attributed = ["commit", `call ${box.refused}`]
@@ -166,6 +172,12 @@ export const anApplySendsItsPassesInTheOneOrderTheDesignProves = property.exhaus
 	box: "0-2 stages, guards, refills and checks, 1-2 strata, a refused document 0 or 1",
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/load/apply.ts",
+			original: '\t\t{ kind: "refill", refill },\n\t\t{ kind: "measure", refill }\n',
+			replacement: '\t\t{ kind: "refill", refill }\n',
+			why: "A refill's change never measured, so no document's map past jsonb's bound is cut again or refused before its apply commits."
+		},
 		{
 			file: "packages/engine/src/load/apply.ts",
 			original: "\t...writes(load),\n\t...refusedClosing<St, Gd, Sr, Rf, Ck>(refused)\n]",

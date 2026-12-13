@@ -63,8 +63,8 @@ export const aFilterOfAPagesOwnRowReadsNoRelationPerKey = property.exhaust(finit
 		{
 			file: "packages/engine/src/sql/bind.ts",
 			original:
-				"\t\tcatalog.table(table)?.keys.some((key) => key.every((c) => columns.has(c))) === true\n",
-			replacement: "\t\tfalse\n",
+				"\t\treturn held !== undefined && keysOf(held).some((key) => key.every((c) => columns.has(c)))\n",
+			replacement: "\t\treturn false\n",
 			why: "A unique key the test's equalities hold ignored: the creation arm, which reads a column past the key, reads Live again at each key."
 		},
 		{

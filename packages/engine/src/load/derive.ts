@@ -52,12 +52,13 @@ import { sessionTypeRef } from "#compiler/ir/physical.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import { type SetRefill, stageOrdinals, type Twin } from "#compiler/load/types.ts"
+import { entryBytes, type Measured } from "#compiler/load/visible.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import { installedTexts } from "#compiler/physical/ddl/context.ts"
 import {
 	type Dropped,
 	type HeadedRows,
-	refillOf,
+	keyedRefillOf,
 	refillReturning,
 	refillSides,
 	type TouchedUnits
@@ -84,10 +85,12 @@ import {
 	cUtf8Collation,
 	derived,
 	eq,
+	grouped,
 	lit,
 	notExists,
 	operandSelect,
 	operandUnionAll,
+	or,
 	provedCore,
 	select,
 	simpleSelect,
@@ -530,7 +533,7 @@ const refillAt = (
 	/** The refill's delta (load/types.ts RefillDelta): its least document, its side (refill.ts refillSides), then S's columns, each at its
 	 * session type (ir/physical.ts sessionTypeRef), a pg_catalog base as the judge's deltas hold them, so a session that
 	 * holds it holds no installation type. */
-	const sessionColumns = create.columns.map((c) => {
+	const sessionColumns = mapNonEmpty(create.columns, (c) => {
 		const field = defined(
 			stored.heading.find((f) => f.column === c.name),
 			`the field of ${u.relation} its column ${c.name} holds`
@@ -554,8 +557,7 @@ const refillAt = (
 	if (restricted.derived === "none") {
 		defect(`stored relation ${u.relation}'s rows at a load's touched keys, a query of rows`)
 	}
-	const { merge, staging, dropped, refused } = refillOf(create, key, {
-		kind: "keys",
+	const { upsert, staging, dropped, refused } = keyedRefillOf(create, key, {
 		derived: restricted.derived,
 		dropped: restricted.dropped,
 		units: touchedUnits(b, u, twins),
@@ -563,37 +565,43 @@ const refillAt = (
 		admits,
 		staged: stagedTable
 	})
-	if (staging.kind === "none") {
-		defect(
-			`stored relation ${u.relation}'s refill at a load's touched keys, a staging of its derived rows`
-		)
-	}
-	/** The MERGE's RETURNING as its CTE names it: the document, each old column o<i>, each new column n<i>. */
+	/** The upsert's RETURNING as its CTE names it: each old column o<i>, each new column n<i>. */
 	const refilled = "load_refilled"
-	const returned = [
-		"document",
-		...columns.map((_, i) => `o${i + 1}`),
-		...columns.map((_, i) => `n${i + 1}`)
-	]
-	/** The rows of one side of the MERGE's changes: its new rows, added, where a column of S's key is present among them,
-	 * an insert's or an update's; its old rows, removed, where one is present among those, an update's or a
-	 * delete's. */
+	const returned = [...columns.map((_, i) => `o${i + 1}`), ...columns.map((_, i) => `n${i + 1}`)]
+	/** The staged row at a changed row's key, which credits it to its document (refill.ts keyedRefillOf). */
+	const credit = "load_credit"
+	/** The rows of one side of the upsert's changes, each credited to its staged row's document by its new key, which an
+	 * insert and an update both hold: its new rows, added, where a column of S's key is present among them, an insert's
+	 * or an update's; its old rows, removed, where one is present among those, an update's. */
 	const sideOf = (side: "added" | "removed") => {
 		const prefix = side === "added" ? "n" : "o"
-		const at = (column: string): string => `${prefix}${columns.indexOf(column) + 1}`
-		const [first] = key
-		if (first === undefined) {
-			defect(`the key of stored relation ${u.relation}`)
+		const at = (prefixed: string, column: string): string =>
+			`${prefixed}${columns.indexOf(column) + 1}`
+		if (!isNonEmpty(key)) {
+			return defect(`the key of stored relation ${u.relation}`)
 		}
+		const [first] = key
 		return provedCore(
 			"keyed",
 			[
-				target(col(refilled, "document")),
+				target(col(credit, documentColumn)),
 				target(lit.text(refillSides[side], types.text)),
-				...columns.map((c) => target(col(refilled, at(c))))
+				...columns.map((c) => target(col(refilled, at(prefix, c))))
 			],
-			[{ kind: "cte", name: refilled, alias: { kind: "own" }, rows: "operand" }],
-			[{ kind: "isNotNull", expr: col(refilled, at(first)) }]
+			[
+				{
+					kind: "joins",
+					first: { kind: "cte", name: refilled, alias: { kind: "own" }, rows: "operand" },
+					steps: [
+						{
+							kind: "on",
+							source: { kind: "table", table: stagedTable, alias: credit },
+							on: and(mapNonEmpty(key, (c) => eq(col(credit, c), col(refilled, at("n", c)))))
+						}
+					]
+				}
+			],
+			[{ kind: "isNotNull", expr: col(refilled, at(prefix, first)) }]
 		)
 	}
 	/** The refused rows (refill.ts Refilled `refused`): each one's document, `refused`, then its columns. */
@@ -611,19 +619,18 @@ const refillAt = (
 			[]
 		)
 	}
-	/** The DELETE's RETURNING as its CTE names it: the document, then each column d<i> of the row it removed. */
-	const removedName = "load_dropped"
-	const droppedNames = ["document", ...columns.map((_, i) => `d${i + 1}`)]
-	/** The rows the DELETE removed (refill.ts Refilled `dropped`): each one's document, `removed`, its columns, its
-	 * statement's one arm. */
+	/** The dropped rows as the removal names them (refill.ts Refilled `dropped` `rows`), its DELETE's and its delta
+	 * record's one read of them. */
+	const goneName = "load_gone"
+	/** The dropped rows recorded in the delta: each one's document, `removed`, its columns, as the DELETE removes it. */
 	const droppedArm = provedCore(
 		"keyed",
 		[
-			target(col(removedName, "document")),
+			target(col(goneName, refillReturning.document)),
 			target(lit.text(refillSides.removed, types.text)),
-			...columns.map((_, i) => target(col(removedName, `d${i + 1}`)))
+			...columns.map((c) => target(col(goneName, c)))
 		],
-		[{ kind: "cte", name: removedName, alias: { kind: "own" }, rows: "operand" }],
+		[{ kind: "cte", name: goneName, alias: { kind: "own" }, rows: "operand" }],
 		[]
 	)
 	/** The delta's arms before the MERGE's removed rows: the DELETE's first, then the MERGE's added rows; the refused
@@ -632,7 +639,8 @@ const refillAt = (
 	 * The removal: the derived rows staged into `staged`, computed once here, and, where the refill drops any, the
 	 * DELETE of the dropped rows with its rows recorded in the delta, each a statement part the other does not read:
 	 *
-	 *   WITH <sides>, d, u, gone AS (DELETE … RETURNING …), logged AS (INSERT INTO <delta> SELECT … FROM gone)
+	 *   WITH <sides>, d, u, gone AS MATERIALIZED (<dropped rows>), DELETE … WHERE ctid = ANY (ARRAY(… gone)),
+	 *     logged AS (INSERT INTO <delta> SELECT … FROM gone)
 	 *   INSERT INTO <staged> SELECT u.document, d.* FROM d, u WHERE …
 	 */
 	const removal: Insert = {
@@ -645,10 +653,11 @@ const refillAt = (
 						kind: "ctes",
 						recursive: false,
 						ctes: [
+							{ name: goneName, materialized: "MATERIALIZED", query: dropped.rows },
 							{
-								name: removedName,
+								name: "load_dropped",
 								materialized: "planner",
-								query: namedBody(dropped.statement, droppedNames)
+								query: dropped.statement(goneName)
 							},
 							{
 								name: "load_logged",
@@ -675,10 +684,10 @@ const refillAt = (
 		source: { kind: "query", query: staging.rows }
 	}
 	/**
-	 * The addition, after the removal's statement has ended: the MERGE of the staged rows, its added rows, its updates'
-	 * old rows and the refused staged rows into the delta. Two statements, so a unique key a dropped row held is free for
-	 * the row the MERGE writes there, the order an upkeep removes then inserts in (physical/ddl/rules.ts upkeepBlock, its
-	 * removals' statements before its additions').
+	 * The addition, after the removal's statement has ended: the upsert of the staged rows (refill.ts keyedRefillOf), its
+	 * added rows, its updates' old rows and the refused staged rows into the delta. Two statements, so a unique key a
+	 * dropped row held is free for the row the upsert writes there, the order an upkeep removes then inserts in
+	 * (physical/ddl/rules.ts upkeepBlock, its removals' statements before its additions').
 	 */
 	const addition: Insert = {
 		kind: "insert",
@@ -689,7 +698,7 @@ const refillAt = (
 				{
 					name: refilled,
 					materialized: "planner",
-					query: namedBody({ ...merge, with: { kind: "none" } }, returned)
+					query: namedBody(upsert, returned)
 				}
 			]
 		},
@@ -712,9 +721,41 @@ const refillAt = (
 		}
 	}
 	/** The refill's statements in the order a load sends them, the one place it is stated (load/types.ts SetRefill
-	 * `statements`): the removal's statement has ended, its DELETE done, before the addition's MERGE writes a row. */
+	 * `statements`): the removal's statement has ended, its DELETE done, before the addition's upsert writes a row. */
 	const statements: SetRefill["statements"] = [removal, addition]
-	return { relation: u.relation, delta, staged, statements }
+	/**
+	 * The refill's change as its maps hold it (load/visible.ts entryBytes), measured once both statements have ended:
+	 * each document's bytes of each side, a map's share, which the runner decides the apply by (core/wire.ts
+	 * derivedFit):
+	 *
+	 *   SELECT p.load_document, p.load_side, sum(<entry bytes of p>) FROM <delta> AS p
+	 *     WHERE p.load_side IN ('added', 'removed') GROUP BY p.load_document, p.load_side
+	 */
+	const measuredChange: Measured = {
+		key: mapNonEmpty(stored.primary.fields, (f) => ({ column: f.column })),
+		heading: mapNonEmpty(sessionColumns, (c) => ({ column: c.name }))
+	}
+	const measured = "load_p"
+	const measure = select(
+		grouped(
+			core(
+				[
+					target(col(measured, documentColumn)),
+					target(col(measured, refillReturning.side)),
+					target(call("sum", [entryBytes(measuredChange, measured)]))
+				],
+				[{ kind: "table", table: deltaTable, alias: measured }],
+				[
+					or([
+						eq(col(measured, refillReturning.side), lit.text(refillSides.added, types.text)),
+						eq(col(measured, refillReturning.side), lit.text(refillSides.removed, types.text))
+					])
+				]
+			),
+			[col(measured, documentColumn), col(measured, refillReturning.side)]
+		)
+	)
+	return { relation: u.relation, delta, staged, statements, measure }
 }
 
 /** A unit form's region (UnitForm `region`), each unit key's values in the key's order, headed by S's unit columns

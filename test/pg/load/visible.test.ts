@@ -31,6 +31,7 @@ export const aWrittenRelationReadAtEveryDocumentIsTheRelationAsThePerCallPathLea
 			"a row withdrawn at document 0",
 			"a refused row beside its stored row",
 			"a key credited twice",
+			"a map measured",
 			"a key of int2",
 			"a key of int4",
 			"a key of int8",
@@ -78,15 +79,15 @@ export const aWrittenRelationReadAtEveryDocumentIsTheRelationAsThePerCallPathLea
 			},
 			{
 				file: "packages/engine/src/load/visible.ts",
-				original: "\t\t\t\t\t[sideIs(change, side)]\n",
-				replacement: "\t\t\t\t\t[]\n",
-				why: "A delta's two sides in one map: a key changed holds two entries (22030), a key added one it never withdrew."
+				original: "\t\t\t[sideIs(change, side)]\n",
+				replacement: "\t\t\t[]\n",
+				why: "A delta's two sides in one map: a key changed reads its old row and its new one at each side."
 			},
 			{
 				file: "packages/engine/src/load/visible.ts",
-				original: '\t\t\t[firstNonNull([binary("?", e, text(entryDocument)), lit.bool(false)])]\n',
-				replacement: "\t\t\t[lit.bool(true)]\n",
-				why: "A key the map does not hold read as a row: a row of no value stands for every key."
+				original: '\t\t\t\t\t\t\tlit.text("[]", types.jsonb)\n',
+				replacement: '\t\t\t\t\t\t\tlit.text("[{}]", types.jsonb)\n',
+				why: "A key the map does not hold read as a row of no value: a row of no columns stands for every key."
 			},
 			{
 				file: "packages/engine/src/load/visible.ts",

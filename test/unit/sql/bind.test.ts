@@ -595,8 +595,8 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\tif (c.kind !== "exists" || !c.not) {\n',
-				replacement: '\t\tif (c.kind !== "exists" || c.not) {\n',
+				original: '\t\tif (stated.kind !== "exists" || !stated.not) {\n',
+				replacement: '\t\tif (stated.kind !== "exists" || stated.not) {\n',
 				why: "A NOT EXISTS PostgreSQL makes an anti join of its level names no item there: its set is joined by a hash the advice carries no JOIN_ORDER or HASH_JOIN of (LAWS' Law 1 on existence-witness's fold by count, JOIN_ORDER(v1 r6), HASH_JOIN(r6))."
 			},
 			{

@@ -111,8 +111,8 @@ export const aKeyWiderThanAFunctionsArgumentsHasNoMap = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/load/visible.ts",
-				original: "\tw.key.length > keyTextColumns\n",
-				replacement: "\tw.key.length > keyTextColumns + 1\n",
+				original: "\tat.length > keyTextColumns\n",
+				replacement: "\tat.length > keyTextColumns + 1\n",
 				why: "A key of 101 columns rendered: PostgreSQL refuses the statement (54023) where it is installed."
 			}
 		]

@@ -16,7 +16,14 @@ import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { Carrier } from "#compiler/ir/scalar.ts"
-import { canonicalKey, rowsAt, standsAt, type Visible } from "#compiler/load/visible.ts"
+import {
+	canonicalKey,
+	entryBytes,
+	rowsAt,
+	sideMap,
+	standsAt,
+	type Visible
+} from "#compiler/load/visible.ts"
 import type { Expr, FromSource, ObjectName } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -32,7 +39,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
-import { printStatement } from "#compiler/sql/print.ts"
+import { printExpr, printStatement } from "#compiler/sql/print.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import type { RolledBack } from "#test/support/substrate/substrate.ts"
 
@@ -148,6 +155,7 @@ export type VisibleFeature =
 	| "a row withdrawn at document 0"
 	| "a refused row beside its stored row"
 	| "a key credited twice"
+	| "a map measured"
 	| `a key of ${KeyType}`
 
 const rowGen: Gen<Row> = (s) => ({ g: s.draw(int(0, 2)), v: s.draw(int(0, 3)) })
@@ -202,6 +210,10 @@ const stateAfter = (k: KeyCase): State => (k.change.kind === "changed" ? k.chang
 
 const documentsOf = (c: VisibleCase): ReadonlyArray<number> =>
 	Array.from({ length: c.documents }, (_, d) => d)
+
+/** A map's own header and its alignment, past its entries the measure counts (load/visible.ts entryBytes): a varlena
+ * header, a container header, and padding to a 4-byte boundary. */
+const mapHeaderBytes = 16
 
 /** A cell of a read's row as text: an int4's number, or a text's string. */
 const cell = (row: Readonly<Record<string, unknown>>, column: string): string => {
@@ -450,6 +462,21 @@ export const visibleRun = (
 			),
 			"the row each key's change wrote, credited to the document that wrote it, read at every document alike"
 		)
+		if (w.kind === "refilled") {
+			for (const side of ["added", "removed"] as const) {
+				for (const by of [w.key, [w.key[0]]] as const) {
+					const measured = yield* q(
+						`SELECT pg_catalog.pg_column_size(${printExpr(sideMap(w, side, by))}) AS held, (SELECT COALESCE(sum(${printExpr(entryBytes(w, "load_q"))}), 0) FROM ${at("delta")} AS load_q WHERE load_q.load_side = '${side}') AS measured`
+					)
+					const row = measured.rows[0] ?? {}
+					assert.ok(
+						Number(cell(row, "held")) <= Number(cell(row, "measured")) + mapHeaderBytes,
+						`the ${side} map by ${by.length} key columns holds no more bytes than its rows' measure: ${cell(row, "held")} > ${cell(row, "measured")} + ${mapHeaderBytes}`
+					)
+					reached.note("a map measured")
+				}
+			}
+		}
 		const plan = yield* q(`EXPLAIN (COSTS OFF) ${standing}`)
 		const lines = Arr.map(plan.rows, (r) => cell(r, "QUERY PLAN"))
 		const text = Arr.join(lines, "\n")
