@@ -7,6 +7,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Sql.Ast
 import Grizzle.Migrate.Locks
 import Grizzle.Migrate.Kinds
+import Grizzle.Migrate.Axioms
 
 %default total
 
@@ -48,20 +49,46 @@ data CostObservation : Type where
   ||| without the counterexample, so its statement succeeds and its transaction can still read `pg_locks`.
   CounterexampleRow : (counterexample : List String) -> (sqlstate : String) -> CostObservation
 
-||| How a probe reads the locks of a statement. A table name is resolved to its OID before the statement runs where the
-||| table exists then (so a statement that renames, moves or drops its table is read by the table it started on), and
-||| after it otherwise (a table or view the statement creates). `relfilenode` is compared for the tables that exist
-||| both before and after.
+||| How a probe reads the locks of a statement. Each names the fixture table every subject of the statement's row falls
+||| on; the modes it must observe are the row's (`expectedLocks`), never restated here, so a probe tests the row. A table
+||| name is resolved to its OID before the statement runs where the table exists then (a statement that renames, moves
+||| or drops its table is read by the table it started on), and after it otherwise. `relfilenode` is compared for every
+||| table and index that exists both before and after.
 public export
 data LockObservation : Type where
   ||| `BEGIN; <statement>;` then, in the same transaction, the `pg_locks` rows of its own pid on relations: each named
-  ||| table holds its expected mode, every other mode held on it is covered by that mode, and no table of the fixture
-  ||| not named is locked beyond ACCESS SHARE.
-  SameTransaction : (expect : List (String, TableLockMode)) -> LockObservation
+  ||| table holds the mode `expectedLocks` gives it, every other mode held on it is covered by that mode, and no
+  ||| relation of the fixture not named is locked beyond ACCESS SHARE.
+  SameTransaction : (subjects : List (LockSubject, String)) -> LockObservation
   ||| For a statement that runs outside a transaction: a holder session opens a transaction holding `holder` on
   ||| `probe_t`; the statement runs in a second session and, past its own lock, waits for the holder; a third session
-  ||| reads the second's granted `pg_locks` rows, which must be exactly `expect`.
-  WhileWaiting : (holder : TableLockMode) -> (expect : List (String, TableLockMode)) -> LockObservation
+  ||| reads every `pg_locks` row of the second, granted or waiting: the granted ones must be exactly `expectedLocks`,
+  ||| and no waiting request may be on a relation's lock.
+  WhileWaiting : (holder : TableLockMode) -> (subjects : List (LockSubject, String)) -> LockObservation
+
+mergeMode : String -> TableLockMode -> List (String, TableLockMode) -> List (String, TableLockMode)
+mergeMode t m [] = [(t, m)]
+mergeMode t m ((u, n) :: rest) = if t == u then (u, lockJoin m n) :: rest else (u, n) :: mergeMode t m rest
+
+lookupName : LockSubject -> List (LockSubject, String) -> List String
+lookupName _ [] = []
+lookupName x ((y, t) :: rest) = if x == y then [t] else lookupName x rest
+
+||| The modes a statement of `kind` must hold on each fixture table, read off its row: each effect's mode on the table
+||| its subject falls on, a table named by two subjects at the join of both.
+export
+expectedLocks : DdlOpKind -> List (LockSubject, String) -> List (String, TableLockMode)
+expectedLocks kind subjects =
+  foldl (\acc, e => case lookupName e.subject subjects of
+                       [t] => mergeMode t e.mode acc
+                       _   => acc) [] (axiomOf kind).effects
+
+||| What every probe run leaves behind it: the roles and publications it may create are cluster-wide or outlive a
+||| rolled-back probe's database, so the harness runs these after each probe, whatever it did.
+export
+probeTeardown : List String
+probeTeardown =
+  [ "DROP ROLE IF EXISTS probe_r", "DROP ROLE IF EXISTS probe_l" ]
 
 ||| The probe of one row of the table.
 public export
@@ -73,7 +100,7 @@ record DdlProbe where
   probeCost      : CostObservation
 
 sameTx : String -> TableLockMode -> List String -> String -> CostObservation -> DdlProbe
-sameTx tbl m setup stmt c = MkDdlProbe setup stmt (SameTransaction [(tbl, m)]) c
+sameTx tbl _ setup stmt c = MkDdlProbe setup stmt (SameTransaction [(Target, tbl)]) c
 
 onT : TableLockMode -> String -> DdlProbe
 onT m stmt = sameTx "probe_t" m [] stmt RelfilenodeOnly
@@ -85,8 +112,8 @@ ddlProbe : DdlOpKind -> DdlProbe
 ddlProbe CreateTable =
   sameTx "probe_n" AccessExclusive [] "CREATE TABLE probe_n (k int8 NOT NULL PRIMARY KEY)" RelfilenodeOnly
 ddlProbe DropTable =
-  MkDdlProbe [] "DROP TABLE probe_t CASCADE"
-    (SameTransaction [("probe_t", AccessExclusive), ("probe_p", AccessExclusive), ("probe_v", AccessExclusive)])
+  MkDdlProbe ["DROP VIEW probe_v"] "DROP TABLE probe_t"
+    (SameTransaction [(Target, "probe_t"), (Referenced, "probe_p")])
     RelfilenodeOnly
 ddlProbe RenameTable = onT AccessExclusive "ALTER TABLE probe_t RENAME TO probe_t2"
 ddlProbe SetSchema = onT AccessExclusive "ALTER TABLE probe_t SET SCHEMA probe_s"
@@ -124,12 +151,12 @@ ddlProbe (AddCheck Validated) =
 ddlProbe (AddForeignKey NotValid) =
   MkDdlProbe []
     "ALTER TABLE probe_t ADD CONSTRAINT probe_t_a_fk FOREIGN KEY (a) REFERENCES probe_p (k) NOT VALID"
-    (SameTransaction [("probe_t", ShareRowExclusive), ("probe_p", ShareRowExclusive)])
+    (SameTransaction [(Target, "probe_t"), (Referenced, "probe_p")])
     (CounterexampleRow ["INSERT INTO probe_t VALUES (5000, 5000, 5000, 1, 'x')"] "00000")
 ddlProbe (AddForeignKey Validated) =
   MkDdlProbe []
     "ALTER TABLE probe_t ADD CONSTRAINT probe_t_a_fk FOREIGN KEY (a) REFERENCES probe_p (k)"
-    (SameTransaction [("probe_t", ShareRowExclusive), ("probe_p", ShareRowExclusive)])
+    (SameTransaction [(Target, "probe_t"), (Referenced, "probe_p")])
     (CounterexampleRow ["INSERT INTO probe_t VALUES (5000, 5000, 5000, 1, 'x')"] "23503")
 ddlProbe ValidateCheck =
   sameTx "probe_t" ShareUpdateExclusive
@@ -140,7 +167,7 @@ ddlProbe ValidateForeignKey =
   MkDdlProbe
     [ "ALTER TABLE probe_t ADD CONSTRAINT probe_t_a_fk FOREIGN KEY (a) REFERENCES probe_p (k) NOT VALID" ]
     "ALTER TABLE probe_t VALIDATE CONSTRAINT probe_t_a_fk"
-    (SameTransaction [("probe_t", ShareUpdateExclusive), ("probe_p", RowShare)])
+    (SameTransaction [(Target, "probe_t"), (Referenced, "probe_p")])
     (CounterexampleRow ["INSERT INTO probe_t VALUES (5000, 5000, 5000, 1, 'x')"] "23503")
 ddlProbe (AddNotNull NotValid) =
   sameTx "probe_t" AccessExclusive ["ALTER TABLE probe_t ADD COLUMN n int8 GENERATED ALWAYS AS (NULLIF(a, 5000)) VIRTUAL"]
@@ -168,17 +195,17 @@ ddlProbe AddKeyBuildingIndex =
 ddlProbe DropConstraint = onT AccessExclusive "ALTER TABLE probe_t DROP CONSTRAINT probe_t_a_bound"
 ddlProbe DropForeignKey =
   MkDdlProbe [] "ALTER TABLE probe_t DROP CONSTRAINT probe_t_r_fk"
-    (SameTransaction [("probe_t", AccessExclusive), ("probe_p", AccessExclusive)]) RelfilenodeOnly
+    (SameTransaction [(Target, "probe_t"), (Referenced, "probe_p")]) RelfilenodeOnly
 ddlProbe RenameConstraint =
   onT AccessExclusive "ALTER TABLE probe_t RENAME CONSTRAINT probe_t_a_bound TO probe_t_a_positive"
 ddlProbe CreateIndex = onT Share "CREATE INDEX probe_t_d ON probe_t (d)"
 ddlProbe CreateIndexConcurrently =
   MkDdlProbe [] "CREATE INDEX CONCURRENTLY probe_t_d ON probe_t (d)"
-    (WhileWaiting RowExclusive [("probe_t", ShareUpdateExclusive)]) RelfilenodeOnly
+    (WhileWaiting RowExclusive [(Target, "probe_t")]) RelfilenodeOnly
 ddlProbe DropIndex = onT AccessExclusive "DROP INDEX probe_t_a"
 ddlProbe DropIndexConcurrently =
   MkDdlProbe [] "DROP INDEX CONCURRENTLY probe_t_a"
-    (WhileWaiting RowExclusive [("probe_t", ShareUpdateExclusive)]) RelfilenodeOnly
+    (WhileWaiting RowExclusive [(Target, "probe_t")]) RelfilenodeOnly
 ddlProbe RenameIndex =
   MkDdlProbe [] "ALTER INDEX probe_t_a RENAME TO probe_t_a2" (SameTransaction []) RelfilenodeOnly
 ddlProbe CreateTrigger =
@@ -191,10 +218,10 @@ ddlProbe DisableRowSecurity =
 ddlProbe ForceRowSecurity = onT AccessExclusive "ALTER TABLE probe_t FORCE ROW LEVEL SECURITY"
 ddlProbe CreatePolicy =
   MkDdlProbe [] "CREATE POLICY probe_t_write ON probe_t FOR UPDATE USING (EXISTS (SELECT FROM probe_p WHERE probe_p.k = r))"
-    (SameTransaction [("probe_t", AccessExclusive), ("probe_p", AccessShare)]) RelfilenodeOnly
+    (SameTransaction [(Target, "probe_t"), (Source, "probe_p")]) RelfilenodeOnly
 ddlProbe AlterPolicy =
   MkDdlProbe [] "ALTER POLICY probe_t_read ON probe_t USING (EXISTS (SELECT FROM probe_p WHERE probe_p.k = r))"
-    (SameTransaction [("probe_t", AccessExclusive), ("probe_p", AccessShare)]) RelfilenodeOnly
+    (SameTransaction [(Target, "probe_t"), (Source, "probe_p")]) RelfilenodeOnly
 ddlProbe DropPolicy = onT AccessExclusive "DROP POLICY probe_t_read ON probe_t"
 ddlProbe GrantOnTable = onT AccessShare "GRANT SELECT ON probe_t TO PUBLIC"
 ddlProbe RevokeOnTable = onT AccessShare "REVOKE SELECT ON probe_t FROM PUBLIC"
@@ -204,12 +231,12 @@ ddlProbe RevokeOnSchema =
   MkDdlProbe [] "REVOKE USAGE ON SCHEMA probe_s FROM PUBLIC" (SameTransaction []) RelfilenodeOnly
 ddlProbe CreateView =
   MkDdlProbe [] "CREATE VIEW probe_w AS SELECT k FROM probe_t"
-    (SameTransaction [("probe_w", AccessExclusive), ("probe_t", AccessShare)]) RelfilenodeOnly
+    (SameTransaction [(Target, "probe_w"), (Source, "probe_t")]) RelfilenodeOnly
 ddlProbe ReplaceView =
   MkDdlProbe [] "CREATE OR REPLACE VIEW probe_v AS SELECT k, a FROM probe_t WHERE a > 0"
-    (SameTransaction [("probe_v", AccessExclusive), ("probe_t", AccessShare)]) RelfilenodeOnly
+    (SameTransaction [(Target, "probe_v"), (Source, "probe_t")]) RelfilenodeOnly
 ddlProbe DropView =
-  MkDdlProbe [] "DROP VIEW probe_v" (SameTransaction [("probe_v", AccessExclusive)]) RelfilenodeOnly
+  MkDdlProbe [] "DROP VIEW probe_v" (SameTransaction [(Target, "probe_v")]) RelfilenodeOnly
 ddlProbe CreateDomain =
   MkDdlProbe [] "CREATE DOMAIN probe_q AS int8 CHECK (VALUE < 1000)" (SameTransaction []) RelfilenodeOnly
 ddlProbe DropDomain =
@@ -219,11 +246,11 @@ ddlProbe (AddDomainCheck NotValid) =
     (SameTransaction []) (CounterexampleRow ["INSERT INTO probe_t VALUES (5000, 5000, 5000, 1, 'x')"] "00000")
 ddlProbe (AddDomainCheck Validated) =
   MkDdlProbe [] "ALTER DOMAIN probe_pos ADD CONSTRAINT probe_pos_small CHECK (VALUE < 1000)"
-    (SameTransaction [("probe_t", Share)]) (CounterexampleRow ["INSERT INTO probe_t VALUES (5000, 5000, 5000, 1, 'x')"] "23514")
+    (SameTransaction [(TablesUsingDomain, "probe_t")]) (CounterexampleRow ["INSERT INTO probe_t VALUES (5000, 5000, 5000, 1, 'x')"] "23514")
 ddlProbe ValidateDomainCheck =
   MkDdlProbe ["ALTER DOMAIN probe_pos ADD CONSTRAINT probe_pos_small CHECK (VALUE < 1000) NOT VALID"]
     "ALTER DOMAIN probe_pos VALIDATE CONSTRAINT probe_pos_small"
-    (SameTransaction [("probe_t", Share)]) (CounterexampleRow ["INSERT INTO probe_t VALUES (5000, 5000, 5000, 1, 'x')"] "23514")
+    (SameTransaction [(TablesUsingDomain, "probe_t")]) (CounterexampleRow ["INSERT INTO probe_t VALUES (5000, 5000, 5000, 1, 'x')"] "23514")
 ddlProbe DropDomainCheck =
   MkDdlProbe [] "ALTER DOMAIN probe_pos DROP CONSTRAINT probe_pos_check" (SameTransaction []) RelfilenodeOnly
 ddlProbe CreateCompositeType =
@@ -232,11 +259,11 @@ ddlProbe DropCompositeType =
   MkDdlProbe ["CREATE TYPE probe_c AS (k int8, a int8)"] "DROP TYPE probe_c" (SameTransaction []) RelfilenodeOnly
 ddlProbe CreateFunction =
   MkDdlProbe [] "CREATE FUNCTION probe_f() RETURNS int8 LANGUAGE sql AS $$DELETE FROM probe_t WHERE false RETURNING k$$"
-    (SameTransaction [("probe_t", RowExclusive)]) RelfilenodeOnly
+    (SameTransaction [(Source, "probe_t")]) RelfilenodeOnly
 ddlProbe ReplaceFunction =
   MkDdlProbe ["CREATE FUNCTION probe_f() RETURNS int8 LANGUAGE sql AS $$SELECT 1::int8$$"]
     "CREATE OR REPLACE FUNCTION probe_f() RETURNS int8 LANGUAGE sql AS $$DELETE FROM probe_t WHERE false RETURNING k$$"
-    (SameTransaction [("probe_t", RowExclusive)]) RelfilenodeOnly
+    (SameTransaction [(Source, "probe_t")]) RelfilenodeOnly
 ddlProbe DropFunction =
   MkDdlProbe ["CREATE FUNCTION probe_g() RETURNS int8 LANGUAGE sql AS $$SELECT 1::int8$$"] "DROP FUNCTION probe_g()"
     (SameTransaction []) RelfilenodeOnly
@@ -263,15 +290,15 @@ ddlProbe RevokeMembership =
 ddlProbe CreatePublication =
   onT ShareUpdateExclusive "CREATE PUBLICATION probe_pub FOR TABLE probe_t"
 ddlProbe AlterPublication =
-  sameTx "probe_t" ShareUpdateExclusive ["CREATE PUBLICATION probe_pub FOR TABLE probe_p"]
-    "ALTER PUBLICATION probe_pub SET TABLE probe_t" RelfilenodeOnly
+  MkDdlProbe ["CREATE PUBLICATION probe_pub FOR TABLE probe_p"] "ALTER PUBLICATION probe_pub SET TABLE probe_t"
+    (SameTransaction [(Target, "probe_t"), (Departing, "probe_p")]) RelfilenodeOnly
 ddlProbe DropPublication =
   MkDdlProbe ["CREATE PUBLICATION probe_pub FOR TABLE probe_t"] "DROP PUBLICATION probe_pub"
     (SameTransaction []) RelfilenodeOnly
 ddlProbe UpdateRows =
   MkDdlProbe [] "UPDATE probe_t SET v = 'y' WHERE k IN (SELECT k FROM probe_p WHERE k < 10)"
-    (SameTransaction [("probe_t", RowExclusive), ("probe_p", AccessShare)]) RelfilenodeOnly
+    (SameTransaction [(Target, "probe_t"), (Source, "probe_p")]) RelfilenodeOnly
 ddlProbe InsertSelect =
   MkDdlProbe ["CREATE TABLE probe_n (k int8 NOT NULL PRIMARY KEY)"]
     "INSERT INTO probe_n SELECT k FROM probe_t"
-    (SameTransaction [("probe_n", RowExclusive), ("probe_t", AccessShare)]) RelfilenodeOnly
+    (SameTransaction [(Target, "probe_n"), (Source, "probe_t")]) RelfilenodeOnly

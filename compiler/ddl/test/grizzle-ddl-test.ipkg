@@ -8,3 +8,4 @@ sourcedir = "src"
 main = DdlTest
 executable = grizzle-ddl-test
 modules = DdlTest
+        , MigrateDemandTest

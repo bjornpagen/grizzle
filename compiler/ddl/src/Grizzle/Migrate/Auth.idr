@@ -16,6 +16,8 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Json
 import Grizzle.Refusal
+import Grizzle.Base.Collections
+import Grizzle.Name
 
 %default total
 
@@ -145,11 +147,12 @@ stringAt p k ms =
 
 ||| Whether a name part is spelled as a schema's own unquoted identifier: letters, digits and '_', not starting with
 ||| a digit (Name refuses the rest of what it does not spell).
+||| Whether a name part is an author's name as Name spells one (letters, digits and '_', within PostgreSQL's
+||| identifier length, no reserved prefix).
 identifierLike : String -> Bool
-identifierLike s =
-  case unpack s of
-    [] => False
-    (c :: cs) => (isAlpha c || c == '_') && all (\x => isAlphaNum x || x == '_') cs
+identifierLike s = case userName s of
+  IsUserName _    => True
+  NotUserName _ _ => False
 
 partsLike : QualifiedName -> Bool
 partsLike q =
@@ -193,7 +196,9 @@ dropEntry (p, JString s) = mapOutcome (MkDropEntry p) (nameAt p s)
 dropEntry (p, _) = refuse p (AuthorizationMalformed "a drop is a string")
 
 fillValue : JsonPath -> String -> Json -> Outcome FillValue
-fillValue _ _ (JString s) = Done (FillText s)
+fillValue p c (JString s) =
+  if any (== '\0') (unpack s) then refuse p (AuthorizationMalformed ("the fill of " ++ c ++ " holds NUL, which no text column stores"))
+  else Done (FillText s)
 fillValue _ _ (JInt i)    = Done (FillInteger i)
 fillValue _ _ (JBool b)   = Done (FillBoolean b)
 fillValue p c _           = refuse p (FillNotScalar c)
@@ -207,41 +212,62 @@ fillEntry (p, j) =
     (Attribute _, Missing) => refuse p (AuthorizationMalformed "value")
     (WholeRelation, _) => refuse (p ++ [AtKey "column"]) (AuthorizationMalformed "a fill names a column")
 
-||| A name given twice within `names` (each with its path), the later one refused.
+||| A name given twice within `names` (each with its path), the later one refused. O(n log n).
 twice : String -> List (JsonPath, String) -> List Refusal
-twice member = go []
+twice member = go emptyMap
   where
-    go : List String -> List (JsonPath, String) -> List Refusal
+    go : TotalMap String () -> List (JsonPath, String) -> List Refusal
     go _ [] = []
     go seen ((p, n) :: rest) =
-      if any (== n) seen
+      if memberMap n seen
          then MkRefusal (InAuthorization p) (AuthorizationNameTwice member n) :: go seen rest
-         else go (n :: seen) rest
+         else go (insertMap n () seen) rest
 
-||| A drop names the previous snapshot's relation or column, a fill the next snapshot's column, a rename one of each
-||| (its `from` the previous name, its `to` the next). They conflict when two of them name one thing in one
-||| snapshot: a drop and a rename's `from`, a fill and a rename's `to`, a drop and a fill of one column, a relation
-||| dropped and a column of it dropped, filled or renamed.
+setOf : List String -> TotalMap String ()
+setOf xs = mapFromList (map (\x => (x, ())) xs)
+
+||| Drops name the previous snapshot (a column by its table's previous name), fills the next, a relation rename one of
+||| each, a column rename its table by the next name. Each name is carried into the space it is compared in: a
+||| dropped column's table forward through the relation renames, so a column is never both dropped and filled or
+||| renamed. They conflict when: a relation is both dropped and renamed; a column is dropped and renamed, or dropped
+||| and filled; a filled column is a column rename's `to`; a dropped relation keeps a column dropped, renamed or
+||| filled (unless another relation is renamed to its name). O(n log n) in the entries.
 conflicts : MigrationAuth -> List Refusal
 conflicts a =
-  let froms = map (\e => fst (renameTexts e.target)) a.renames
-      tos   = map (\e => snd (renameTexts e.target)) a.renames
-      columnRenameRelations = concatMap (\e => case e.target of
+  let relRenames = concatMap (\e => case e.target of
+                                      RenameRelationTo f t => [(relationText f, relationText t)]
+                                      RenameColumnTo _ _ _ => []) a.renames
+      forward = mapFromList relRenames
+      fwd = \r => case lookupMap r forward of { Found t => t; Missing => r }
+      relFroms = setOf (map fst relRenames)
+      relTos = setOf (map snd relRenames)
+      colFroms = setOf (concatMap (\e => case e.target of
+                                          RenameColumnTo r f _ => [relationText r ++ "." ++ f]
+                                          RenameRelationTo _ _ => []) a.renames)
+      colTos = setOf (concatMap (\e => case e.target of
+                                        RenameColumnTo r _ t => [relationText r ++ "." ++ t]
+                                        RenameRelationTo _ _ => []) a.renames)
+      colRenameTables = setOf (concatMap (\e => case e.target of
                                                  RenameColumnTo r _ _ => [relationText r]
-                                                 RenameRelationTo _ _ => []) a.renames
-      droppedRelations = concatMap (\d => case qualifiedPart d.name of
-                                            WholeRelation => [relationText (qualifiedRelation d.name)]
-                                            Attribute _ => []) a.drops
-      fillTexts = map fillColumnText a.fills
+                                                 RenameRelationTo _ _ => []) a.renames)
+      droppedRels = setOf (concatMap (\d => case qualifiedPart d.name of
+                                              WholeRelation => [relationText (qualifiedRelation d.name)]
+                                              Attribute _ => []) a.drops)
+      droppedCols = setOf (concatMap (\d => case qualifiedPart d.name of
+                                              Attribute c => [fwd (relationText (qualifiedRelation d.name)) ++ "." ++ c]
+                                              WholeRelation => []) a.drops)
+      goneUnderName = \r => memberMap r droppedRels && not (memberMap r relTos)
       refuse = \p, n => MkRefusal (InAuthorization p) (AuthorizationConflict n) in
-  concatMap (\d => let n = qualifiedText d.name in
-                   if any (== n) froms || any (== n) fillTexts
-                        || (case qualifiedPart d.name of
-                              Attribute _ => any (== relationText (qualifiedRelation d.name)) droppedRelations
-                              WholeRelation => any (== n) columnRenameRelations)
-                      then [refuse d.dropAt n] else []) a.drops
+  concatMap (\d => let n = qualifiedText d.name
+                       rel = relationText (qualifiedRelation d.name) in
+                   case qualifiedPart d.name of
+                     WholeRelation =>
+                       if memberMap rel relFroms || memberMap rel colRenameTables then [refuse d.dropAt n] else []
+                     Attribute c =>
+                       let next = fwd rel ++ "." ++ c in
+                       if memberMap next colFroms || memberMap rel droppedRels then [refuse d.dropAt n] else []) a.drops
   ++ concatMap (\f => let n = fillColumnText f in
-                      if any (== n) tos || any (== relationText f.relation) droppedRelations
+                      if memberMap n colTos || memberMap n droppedCols || goneUnderName (relationText f.relation)
                          then [refuse f.fillAt n] else []) a.fills
 
 memberArray : JsonPath -> List (String, Json) -> String -> Outcome (List (JsonPath, Json))

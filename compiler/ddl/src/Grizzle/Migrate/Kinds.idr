@@ -3,6 +3,7 @@
 ||| (Migrate.Probes) are total over one closed list.
 module Grizzle.Migrate.Kinds
 
+import Data.List.Elem
 import Grizzle.Base.Prelude
 
 %default total
@@ -441,97 +442,83 @@ allDdlOpKinds =
   , UpdateRows
   , InsertSelect ]
 
-public export
-memOp : DdlOpKind -> List DdlOpKind -> Bool
-memOp _ []        = False
-memOp k (x :: xs) = if ddlOpNumber k == ddlOpNumber x then True else memOp k xs
-
-||| Every statement kind is in `allDdlOpKinds` (and, `ddlOpNumber` being injective, as itself), so a probe suite over
-||| the list covers the whole table.
+||| Every statement kind is in `allDdlOpKinds`, as itself (a membership proof), so a probe suite over the list covers
+||| the whole table; with `fromOpNumberLeftInverse` (each kind has its own number) the list's 75 entries are the 75
+||| kinds, each once.
 export
-0 allDdlOpKindsComplete : (k : DdlOpKind) -> memOp k Kinds.allDdlOpKinds = True
-allDdlOpKindsComplete CreateTable                       = Refl
-allDdlOpKindsComplete DropTable                         = Refl
-allDdlOpKindsComplete RenameTable                       = Refl
-allDdlOpKindsComplete SetSchema                         = Refl
-allDdlOpKindsComplete (AddColumn MissingValueDefault)   = Refl
-allDdlOpKindsComplete (AddColumn VirtualGenerated)      = Refl
-allDdlOpKindsComplete (AddColumn StoredGenerated)       = Refl
-allDdlOpKindsComplete DropColumn                        = Refl
-allDdlOpKindsComplete RenameColumn                      = Refl
-allDdlOpKindsComplete (AlterColumnType BinaryCoercible) = Refl
-allDdlOpKindsComplete (AlterColumnType Rewritten)       = Refl
-allDdlOpKindsComplete SetDefault                        = Refl
-allDdlOpKindsComplete DropDefault                       = Refl
-allDdlOpKindsComplete (SetExpression VirtualExpression) = Refl
-allDdlOpKindsComplete (SetExpression StoredExpression)  = Refl
-allDdlOpKindsComplete (AddCheck NotValid)               = Refl
-allDdlOpKindsComplete (AddCheck Validated)              = Refl
-allDdlOpKindsComplete (AddForeignKey NotValid)          = Refl
-allDdlOpKindsComplete (AddForeignKey Validated)         = Refl
-allDdlOpKindsComplete ValidateCheck                     = Refl
-allDdlOpKindsComplete ValidateForeignKey                = Refl
-allDdlOpKindsComplete (AddNotNull NotValid)             = Refl
-allDdlOpKindsComplete (AddNotNull Validated)            = Refl
-allDdlOpKindsComplete ValidateNotNull                   = Refl
-allDdlOpKindsComplete AddUniqueUsingIndex               = Refl
-allDdlOpKindsComplete AddPrimaryKeyUsingIndex           = Refl
-allDdlOpKindsComplete AddKeyBuildingIndex               = Refl
-allDdlOpKindsComplete DropConstraint                    = Refl
-allDdlOpKindsComplete DropForeignKey                    = Refl
-allDdlOpKindsComplete RenameConstraint                  = Refl
-allDdlOpKindsComplete CreateIndex                       = Refl
-allDdlOpKindsComplete CreateIndexConcurrently           = Refl
-allDdlOpKindsComplete DropIndex                         = Refl
-allDdlOpKindsComplete DropIndexConcurrently             = Refl
-allDdlOpKindsComplete RenameIndex                       = Refl
-allDdlOpKindsComplete CreateTrigger                     = Refl
-allDdlOpKindsComplete DropTrigger                       = Refl
-allDdlOpKindsComplete EnableRowSecurity                 = Refl
-allDdlOpKindsComplete DisableRowSecurity                = Refl
-allDdlOpKindsComplete ForceRowSecurity                  = Refl
-allDdlOpKindsComplete CreatePolicy                      = Refl
-allDdlOpKindsComplete AlterPolicy                       = Refl
-allDdlOpKindsComplete DropPolicy                        = Refl
-allDdlOpKindsComplete GrantOnTable                      = Refl
-allDdlOpKindsComplete RevokeOnTable                     = Refl
-allDdlOpKindsComplete GrantOnSchema                     = Refl
-allDdlOpKindsComplete RevokeOnSchema                    = Refl
-allDdlOpKindsComplete CreateView                        = Refl
-allDdlOpKindsComplete ReplaceView                       = Refl
-allDdlOpKindsComplete DropView                          = Refl
-allDdlOpKindsComplete CreateDomain                      = Refl
-allDdlOpKindsComplete DropDomain                        = Refl
-allDdlOpKindsComplete (AddDomainCheck NotValid)         = Refl
-allDdlOpKindsComplete (AddDomainCheck Validated)        = Refl
-allDdlOpKindsComplete ValidateDomainCheck               = Refl
-allDdlOpKindsComplete DropDomainCheck                   = Refl
-allDdlOpKindsComplete CreateCompositeType               = Refl
-allDdlOpKindsComplete DropCompositeType                 = Refl
-allDdlOpKindsComplete CreateFunction                    = Refl
-allDdlOpKindsComplete ReplaceFunction                   = Refl
-allDdlOpKindsComplete DropFunction                      = Refl
-allDdlOpKindsComplete GrantOnFunction                   = Refl
-allDdlOpKindsComplete RevokeOnFunction                  = Refl
-allDdlOpKindsComplete CreateSchema                      = Refl
-allDdlOpKindsComplete DropSchema                        = Refl
-allDdlOpKindsComplete CreateRole                        = Refl
-allDdlOpKindsComplete AlterRole                         = Refl
-allDdlOpKindsComplete DropRole                          = Refl
-allDdlOpKindsComplete GrantMembership                   = Refl
-allDdlOpKindsComplete RevokeMembership                  = Refl
-allDdlOpKindsComplete CreatePublication                 = Refl
-allDdlOpKindsComplete AlterPublication                  = Refl
-allDdlOpKindsComplete DropPublication                   = Refl
-allDdlOpKindsComplete UpdateRows                        = Refl
-allDdlOpKindsComplete InsertSelect                      = Refl
-
-public export
-ascending : List Bits32 -> Bool
-ascending (a :: b :: rest) = if a < b then ascending (b :: rest) else False
-ascending _ = True
-
-||| The list holds each kind once: its numbers ascend strictly.
-export
-0 allDdlOpKindsDistinct : ascending (map Kinds.ddlOpNumber Kinds.allDdlOpKinds) = True
-allDdlOpKindsDistinct = Refl
+0 allDdlOpKindsElem : (k : DdlOpKind) -> Elem k Kinds.allDdlOpKinds
+allDdlOpKindsElem CreateTable                       = Here
+allDdlOpKindsElem DropTable                         = There (Here)
+allDdlOpKindsElem RenameTable                       = There (There (Here))
+allDdlOpKindsElem SetSchema                         = There (There (There (Here)))
+allDdlOpKindsElem (AddColumn MissingValueDefault)   = There (There (There (There (Here))))
+allDdlOpKindsElem (AddColumn VirtualGenerated)      = There (There (There (There (There (Here)))))
+allDdlOpKindsElem (AddColumn StoredGenerated)       = There (There (There (There (There (There (Here))))))
+allDdlOpKindsElem DropColumn                        = There (There (There (There (There (There (There (Here)))))))
+allDdlOpKindsElem RenameColumn                      = There (There (There (There (There (There (There (There (Here))))))))
+allDdlOpKindsElem (AlterColumnType BinaryCoercible) = There (There (There (There (There (There (There (There (There (Here)))))))))
+allDdlOpKindsElem (AlterColumnType Rewritten)       = There (There (There (There (There (There (There (There (There (There (Here))))))))))
+allDdlOpKindsElem SetDefault                        = There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))
+allDdlOpKindsElem DropDefault                       = There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))
+allDdlOpKindsElem (SetExpression VirtualExpression) = There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))
+allDdlOpKindsElem (SetExpression StoredExpression)  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))
+allDdlOpKindsElem (AddCheck NotValid)               = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))
+allDdlOpKindsElem (AddCheck Validated)              = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))
+allDdlOpKindsElem (AddForeignKey NotValid)          = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))
+allDdlOpKindsElem (AddForeignKey Validated)         = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))
+allDdlOpKindsElem ValidateCheck                     = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))
+allDdlOpKindsElem ValidateForeignKey                = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))
+allDdlOpKindsElem (AddNotNull NotValid)             = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))
+allDdlOpKindsElem (AddNotNull Validated)            = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))
+allDdlOpKindsElem ValidateNotNull                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))
+allDdlOpKindsElem AddUniqueUsingIndex               = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))
+allDdlOpKindsElem AddPrimaryKeyUsingIndex           = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))
+allDdlOpKindsElem AddKeyBuildingIndex               = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))
+allDdlOpKindsElem DropConstraint                    = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))
+allDdlOpKindsElem DropForeignKey                    = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))
+allDdlOpKindsElem RenameConstraint                  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))
+allDdlOpKindsElem CreateIndex                       = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))
+allDdlOpKindsElem CreateIndexConcurrently           = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
+allDdlOpKindsElem DropIndex                         = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
+allDdlOpKindsElem DropIndexConcurrently             = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))
+allDdlOpKindsElem RenameIndex                       = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem CreateTrigger                     = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem DropTrigger                       = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem EnableRowSecurity                 = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem DisableRowSecurity                = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem ForceRowSecurity                  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem CreatePolicy                      = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem AlterPolicy                       = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem DropPolicy                        = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem GrantOnTable                      = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem RevokeOnTable                     = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem GrantOnSchema                     = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem RevokeOnSchema                    = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem CreateView                        = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem ReplaceView                       = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem DropView                          = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem CreateDomain                      = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem DropDomain                        = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem (AddDomainCheck NotValid)         = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem (AddDomainCheck Validated)        = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem ValidateDomainCheck               = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem DropDomainCheck                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem CreateCompositeType               = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem DropCompositeType                 = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem CreateFunction                    = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem ReplaceFunction                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem DropFunction                      = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem GrantOnFunction                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem RevokeOnFunction                  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem CreateSchema                      = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem DropSchema                        = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem CreateRole                        = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem AlterRole                         = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem DropRole                          = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem GrantMembership                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem RevokeMembership                  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem CreatePublication                 = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem AlterPublication                  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem DropPublication                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem UpdateRows                        = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem InsertSelect                      = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))

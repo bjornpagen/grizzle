@@ -18,6 +18,7 @@ module Grizzle.Migrate.Axioms
 import Grizzle.Base.Prelude
 import Grizzle.PgAxiom
 import Grizzle.Sql.Ast
+import Grizzle.Name
 import Grizzle.Migrate.Locks
 import Grizzle.Migrate.Kinds
 
@@ -254,8 +255,8 @@ axiomOf CreatePublication =
   inTx [eff Target ShareUpdateExclusive CatalogOnly]
     "commands/publicationcmds.c OpenTableList: table_openrv(..., ShareUpdateExclusiveLock) on every listed table"
 axiomOf AlterPublication =
-  inTx [eff Target ShareUpdateExclusive CatalogOnly]
-    "commands/publicationcmds.c AlterPublicationTables -> OpenTableList: ShareUpdateExclusiveLock on every listed table"
+  inTx [eff Target ShareUpdateExclusive CatalogOnly, eff Departing ShareUpdateExclusive CatalogOnly]
+    "commands/publicationcmds.c AlterPublicationTables -> OpenTableList: ShareUpdateExclusiveLock on every listed table, and on every table SET TABLE removes (PublicationDropTables)"
 axiomOf DropPublication =
   inTx []
     "catalog/dependency.c performDeletion of a publication: pg_publication rows only"
@@ -268,93 +269,182 @@ axiomOf InsertSelect =
 
 -- The gate
 
-||| Whether the table under a lock existed before the transaction that runs the statement (so other sessions use it)
-||| or was created in that same transaction (so no other session sees it before COMMIT).
+||| What one lock of a statement falls on.
 public export
-data TableState = NewInTransaction | Existing
+data SubjectTable : Type where
+  ||| The statement names no table for this subject (a domain no column uses): nothing is locked.
+  NoTable              : SubjectTable
+  ||| A table created in the transaction that runs the statement: no other session sees it before COMMIT.
+  CreatedInTransaction : QualIdent -> SubjectTable
+  ||| A table that existed before that transaction: other sessions use it.
+  ExistingTable        : QualIdent -> SubjectTable
 
-||| The state of each table a statement locks, by its subject. A subject a statement has no table for (a domain no
-||| column uses) is `NewInTransaction`: nothing to protect. A self-referencing foreign key's referenced table is its
-||| target, in the target's state.
+||| A statement as the gate decides it: its kind in the table, and the table each subject of its row falls on (a
+||| self-referencing foreign key names its table as both target and referenced).
 public export
-record SubjectStates where
-  constructor MkSubjectStates
-  target            : TableState
-  referenced        : TableState
-  tablesUsingDomain : TableState
-  source            : TableState
+record DdlStatement where
+  constructor MkDdlStatement
+  kind   : DdlOpKind
+  tables : List (LockSubject, QualIdent)
 
-public export
-stateOf : SubjectStates -> LockSubject -> TableState
-stateOf st Target            = st.target
-stateOf st Referenced        = st.referenced
-stateOf st TablesUsingDomain = st.tablesUsingDomain
-stateOf st Source            = st.source
+memTable : QualIdent -> List QualIdent -> Bool
+memTable _ [] = False
+memTable q (x :: xs) = if q == x then True else memTable q xs
 
-||| Whether one lock of a statement is safe on a table in state `s`: the table is new in the transaction, or the
-||| statement only changes the catalog there, or its lock lets application traffic run beside it.
+tablesOf : LockSubject -> List (LockSubject, QualIdent) -> List QualIdent
+tablesOf _ [] = []
+tablesOf x ((y, t) :: rest) = if x == y then t :: tablesOf x rest else tablesOf x rest
+
+||| Where each table a subject falls on stands, `created` being the tables the statement's transaction creates (a
+||| subject may name several tables: every table using a domain); a subject naming none is `NoTable`.
 public export
-effectSafe : TableState -> Effect -> Bool
-effectSafe NewInTransaction _ = True
-effectSafe Existing e =
+subjectTables : (created : List QualIdent) -> List (LockSubject, QualIdent) -> LockSubject -> List SubjectTable
+subjectTables created ts s =
+  case tablesOf s ts of
+    [] => [NoTable]
+    us => map (\t => if memTable t created then CreatedInTransaction t else ExistingTable t) us
+
+||| Whether one lock of a statement is safe where it falls: nothing locked, a table new in the transaction, a catalog
+||| change only, or a lock application traffic runs beside.
+public export
+effectSafe : SubjectTable -> Effect -> Bool
+effectSafe NoTable _ = True
+effectSafe (CreatedInTransaction _) _ = True
+effectSafe (ExistingTable _) e =
   case e.cost of
     CatalogOnly => True
     _           => online e.mode
-
-public export
-allEffects : (Effect -> Bool) -> List Effect -> Bool
-allEffects _ []        = True
-allEffects p (e :: es) = if p e then allEffects p es else False
 
 public export
 heldIn : List Precondition -> Precondition -> Bool
 heldIn [] _ = False
 heldIn (h :: hs) p = if preconditionNumber h == preconditionNumber p then True else heldIn hs p
 
+||| What makes a statement unsafe.
 public export
-allHeld : List Precondition -> List Precondition -> Bool
-allHeld _ [] = True
-allHeld held (p :: ps) = if heldIn held p then allHeld held ps else False
+data Unsafety : Type where
+  ||| A lock that stops application traffic on an existing table while the statement touches its rows.
+  LockStopsTraffic    : (table : QualIdent) -> Effect -> Unsafety
+  ||| A precondition of the row the scheduler did not establish.
+  PreconditionNotHeld : Precondition -> Unsafety
+  ||| The row locks the statement's target, and no table is named for it.
+  TargetNotNamed      : Effect -> Unsafety
 
-||| Every lock of the row safe on its table, and every precondition of the row among those the scheduler `held`.
+||| A statement's target must be named: a row locking its target with no table given fails closed.
+missingTarget : List (LockSubject, QualIdent) -> Effect -> List Unsafety
+missingTarget ts e = case (e.subject, tablesOf Target ts) of
+  (Target, []) => [TargetNotNamed e]
+  _ => []
+
+unsafeLocks : List QualIdent -> List (LockSubject, QualIdent) -> List Effect -> List Unsafety
+unsafeLocks _ _ [] = []
+unsafeLocks created ts (e :: es) =
+  missingTarget ts e
+  ++ concatMap (\st => case st of
+                         ExistingTable t => if effectSafe (ExistingTable t) e then [] else [LockStopsTraffic t e]
+                         _ => []) (subjectTables created ts e.subject)
+  ++ unsafeLocks created ts es
+
+||| Every reason the statement is unsafe, in its transaction (`created`) under the preconditions the scheduler `held`.
 public export
-statementSafe : SubjectStates -> List Precondition -> DdlOpKind -> Bool
-statementSafe st held op =
-  allEffects (\e => effectSafe (stateOf st e.subject) e) (axiomOf op).effects
-    && allHeld held (axiomOf op).preconditions
+failures : (created : List QualIdent) -> (held : List Precondition) -> DdlStatement -> List Unsafety
+failures created held s =
+  unsafeLocks created s.tables (axiomOf s.kind).effects
+    ++ map PreconditionNotHeld (filter (\p => not (heldIn held p)) (axiomOf s.kind).preconditions)
 
-||| The proof term that a statement of kind `op` on tables in states `st` reads, rebuilds or rewrites rows of an
-||| existing table only under a lock application traffic runs beside. Its constructor is private: `decideLockScanSafe` is
-||| the one way to make it, and its soundness rests on the DDL axiom AxDdlLockTable, which it takes at quantity 0.
+||| The proof term that statement `s`, run in a transaction creating `created`, reads, rebuilds or rewrites rows of an
+||| existing table only under a lock application traffic runs beside, every precondition of its row `held`. The
+||| statement's tables and their states are its own (`subjectTables`), never a caller's claim. Its constructor is
+||| private: `decideLockScanSafe` is the one way to make it, and its soundness rests on the DDL axiom AxDdlLockTable,
+||| which it takes at quantity 0.
 export
-data LockScanSafe : SubjectStates -> List Precondition -> DdlOpKind -> Type where
+data LockScanSafe : (created : List QualIdent) -> (held : List Precondition) -> DdlStatement -> Type where
   MkLockScanSafe : (0 table : Holds AxDdlLockTable)
-                -> (0 safe : statementSafe st held op = True)
-                -> LockScanSafe st held op
+                -> (0 safe : failures created held s = [])
+                -> LockScanSafe created held s
 
-unsafeEffects : SubjectStates -> List Effect -> List Effect
-unsafeEffects _ [] = []
-unsafeEffects st (e :: es) =
-  if effectSafe (stateOf st e.subject) e
-     then unsafeEffects st es
-     else e :: unsafeEffects st es
-
-||| The gate's answer: the proof term, or what breaks it: the row's unsafe locks and its preconditions not held (not
-||| both empty when the answer is `Unsafe`).
+||| The gate's answer: the proof term, or every reason against it (never none).
 public export
-data LockScanDecision : SubjectStates -> List Precondition -> DdlOpKind -> Type where
-  Safe   : (0 ev : LockScanSafe st held op) -> LockScanDecision st held op
-  Unsafe : (because : List Effect) -> (missing : List Precondition)
-        -> (0 unsafe : statementSafe st held op = False) -> LockScanDecision st held op
+data LockScanDecision : (created : List QualIdent) -> (held : List Precondition) -> DdlStatement -> Type where
+  Safe   : (0 ev : LockScanSafe created held s) -> LockScanDecision created held s
+  Unsafe : (because : NonEmpty Unsafety) -> LockScanDecision created held s
 
-||| Decide the gate for one statement. O(effects + preconditions x held) per statement, each a handful.
+||| Decide the gate for one statement. O(effects x created + preconditions x held) per statement, each a handful.
 export
 decideLockScanSafe : (0 table : Holds AxDdlLockTable)
-                  -> (st : SubjectStates)
+                  -> (created : List QualIdent)
                   -> (held : List Precondition)
-                  -> (op : DdlOpKind)
-                  -> LockScanDecision st held op
-decideLockScanSafe table st held op with (statementSafe st held op) proof p
-  _ | True  = Safe (MkLockScanSafe table p)
-  _ | False = Unsafe (unsafeEffects st (axiomOf op).effects)
-                     (filter (\x => not (heldIn held x)) (axiomOf op).preconditions) p
+                  -> (s : DdlStatement)
+                  -> LockScanDecision created held s
+decideLockScanSafe table created held s with (failures created held s) proof p
+  _ | []        = Safe (MkLockScanSafe table p)
+  _ | (f :: fs) = Unsafe (MkNonEmpty f fs)
+
+-- The transaction
+
+||| Whether a statement's lock on a table that existed before its transaction stops application traffic (conflicts
+||| with ACCESS SHARE, ROW SHARE or ROW EXCLUSIVE); PostgreSQL holds it until COMMIT.
+public export
+stopsTraffic : List QualIdent -> DdlStatement -> Bool
+stopsTraffic created s =
+  any (\e => any (\st => case st of
+                         ExistingTable _ => not (online e.mode)
+                         _ => False) (subjectTables created s.tables e.subject)) (axiomOf s.kind).effects
+
+||| Whether a statement reads, builds, rewrites or writes rows of a table that existed before its transaction.
+public export
+touchesRows : List QualIdent -> DdlStatement -> Bool
+touchesRows created s =
+  any (\e => any (\st => case (st, e.cost) of
+                         (ExistingTable _, CatalogOnly) => False
+                         (ExistingTable _, _) => True
+                         _ => False) (subjectTables created s.tables e.subject)) (axiomOf s.kind).effects
+
+public export
+outsideTransaction : DdlStatement -> Bool
+outsideTransaction s = case (axiomOf s.kind).txMode of
+  OutsideTransaction => True
+  InTransaction      => False
+
+||| What makes a transaction unsafe, beyond its statements' own reasons.
+public export
+data TransactionFault : Type where
+  ||| A statement that cannot run in a transaction block shares one with another statement, or a table it locks is
+  ||| claimed created in its transaction (none can be: it runs alone).
+  RunsAlone : DdlOpKind -> TransactionFault
+  ||| The transaction holds a lock stopping traffic on an existing table while a statement of it touches rows of an
+  ||| existing table: the lock is held through the scan, build or write.
+  StopsTrafficWhileTouchingRows : TransactionFault
+
+||| Every reason a transaction of `stmts`, creating `created`, is unsafe as a whole.
+public export
+transactionFaults : (created : List QualIdent) -> List DdlStatement -> List TransactionFault
+transactionFaults created stmts =
+  concatMap (\s => if outsideTransaction s && (length stmts > 1 || not (null created))
+                      then [RunsAlone s.kind] else []) stmts
+  ++ (if any (stopsTraffic created) stmts && any (touchesRows created) stmts
+         then [StopsTrafficWhileTouchingRows] else [])
+
+||| The proof term that one transaction's statements, creating `created`, never hold a traffic-stopping lock on an
+||| existing table while one of them touches rows, and that a statement which must run alone does. Made only by
+||| `decideTransactionSafe`; each statement still carries its own `LockScanSafe`.
+export
+data TransactionSafe : (created : List QualIdent) -> List DdlStatement -> Type where
+  MkTransactionSafe : (0 table : Holds AxDdlLockTable)
+                   -> (0 safe : transactionFaults created stmts = [])
+                   -> TransactionSafe created stmts
+
+public export
+data TransactionDecision : (created : List QualIdent) -> List DdlStatement -> Type where
+  TransactionIsSafe : (0 ev : TransactionSafe created stmts) -> TransactionDecision created stmts
+  TransactionUnsafe : (because : NonEmpty TransactionFault) -> TransactionDecision created stmts
+
+||| Decide the gate over a whole transaction. O(statements x effects x created).
+export
+decideTransactionSafe : (0 table : Holds AxDdlLockTable)
+                     -> (created : List QualIdent)
+                     -> (stmts : List DdlStatement)
+                     -> TransactionDecision created stmts
+decideTransactionSafe table created stmts with (transactionFaults created stmts) proof p
+  _ | []        = TransactionIsSafe (MkTransactionSafe table p)
+  _ | (f :: fs) = TransactionUnsafe (MkNonEmpty f fs)

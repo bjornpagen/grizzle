@@ -113,11 +113,39 @@ ownContent o =
 contentKeys : List StoredObject -> TotalMap ObjKey ()
 contentKeys os = mapFromList (map (\o => (o.key, ())) (filter ownContent os))
 
-||| Content-addressed when named by content, or attached to an object that is (a grant, index, policy, row security,
-||| foreign key on it): it lives and goes with that object.
+take2 : List String -> List String
+take2 (a :: b :: _) = [a, b]
+take2 xs = xs
+
+isRole : ObjKey -> Bool
+isRole k = case k.objClass of
+  KeyRole => True
+  _       => False
+
+||| The object an attached object lives and goes with: a foreign key's, a policy's or row security's table (the first
+||| two parts of its key), a grant's target (its dependency that is not its grantee role), an index's table (a
+||| relation it depends on). Every other object is its own.
+ownerOf : StoredObject -> Lookup ObjKey
+ownerOf o = case o.kind of
+  KForeignKey => Found (MkObjKey KeyTypeRel (take2 o.key.parts))
+  KPolicy     => Found (MkObjKey KeyTypeRel (take2 o.key.parts))
+  KRlsEnable  => Found (MkObjKey KeyTypeRel o.key.parts)
+  KGrant      => case filter (not . isRole) o.deps of
+                   (k :: _) => Found k
+                   []       => Missing
+  KIndex      => case filter (\k => case k.objClass of { KeyTypeRel => True; _ => False }) o.deps of
+                   (k :: _) => Found k
+                   []       => Missing
+  _ => Missing
+
+||| Content-addressed when named by content, or attached to an object that is (its owner, `ownerOf`): it lives and goes
+||| with that object. A view, policy or publication that merely reads a content table stays nominal.
 addressingIn : TotalMap ObjKey () -> StoredObject -> Addressing
 addressingIn cs o =
-  if ownContent o || any (\d => memberMap d cs) o.deps then ContentAddressed else Nominal
+  if ownContent o then ContentAddressed
+  else case ownerOf o of
+         Found k => if memberMap k cs then ContentAddressed else Nominal
+         Missing => Nominal
 
 export
 addressingOf : List StoredObject -> StoredObject -> Addressing
@@ -151,13 +179,11 @@ data GraphFault : Type where
   ||| A content-addressed key holds two different definitions.
   ContentDiffers : ObjKey -> GraphFault
 
-||| The diff of two snapshots.
+||| The diff of two snapshots, or what makes the pair malformed (never both).
 public export
-record GraphDiff where
-  constructor MkGraphDiff
-  nominalChanges : List NominalChange
-  contentChanges : List ContentChange
-  faults         : List GraphFault
+data GraphDiff : Type where
+  Diffed : (nominalChanges : List NominalChange) -> (contentChanges : List ContentChange) -> GraphDiff
+  Malformed : (faults : NonEmpty GraphFault) -> GraphDiff
 
 kindTag : ObjKind -> String
 kindTag = kindText
@@ -192,7 +218,7 @@ mergeContent (o :: olds) (n :: news) =
     LT => let (cs, fs) = mergeContent olds (n :: news) in (Unreferenced o :: cs, fs)
     GT => let (cs, fs) = mergeContent (o :: olds) news in (Install n :: cs, fs)
     EQ => let (cs, fs) = mergeContent olds news in
-          if sameObject o n then (cs, fs) else (cs, ContentDiffers o.key :: fs)
+          if sameObject o n && kindTag o.kind == kindTag n.kind then (cs, fs) else (cs, ContentDiffers o.key :: fs)
 
 split : TotalMap ObjKey () -> List StoredObject -> (List StoredObject, List StoredObject)
 split cs [] = ([], [])
@@ -215,10 +241,14 @@ diffStored olds news =
       crossed = map (\o => AddressingChanged o.key)
                     (filter (\o => memberMap o.key newKeysC) oldN ++ filter (\o => memberMap o.key newKeysN) oldC)
       (contentCs, contentFaults) = mergeContent oldC newC in
-  MkGraphDiff (mergeNominal oldN newN) contentCs
-    (twiceIn (keyed olds) ++ twiceIn (keyed news) ++ crossed ++ contentFaults)
+  case twiceIn (keyed olds) ++ twiceIn (keyed news) ++ crossed ++ contentFaults of
+    [] => Diffed (mergeNominal oldN newN) contentCs
+    (f :: fs) => Malformed (MkNonEmpty f fs)
 
 -- Which bindings apply
+
+qualText : QualIdent -> String
+qualText q = identText q.schema ++ "." ++ identText q.name
 
 relationKind : ObjKind -> Bool
 relationKind KTable = True
@@ -229,7 +259,7 @@ relationKind _      = False
 export
 previousName : List RelationRename -> QualIdent -> Lookup QualIdent
 previousName rs t =
-  case filter (\r => r.toRelation == t) rs of
+  case filter (\r => qualText r.toRelation == qualText t) rs of
     (r :: _) => Found r.fromRelation
     []       => Missing
 
@@ -242,30 +272,51 @@ once m x = case lookupMap x m of
   Found 1 => True
   _       => False
 
-qualText : QualIdent -> String
-qualText q = identText q.schema ++ "." ++ identText q.name
+
+||| A relation binding's own conditions: no other binding shares its `from` or `to`, it renames to another name, both
+||| ends are tables (or both views) of one kind, neither content-addressed, the previous snapshot holds its `from`
+||| and the next its `to`.
+locallyApplicable : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> TotalMap ObjKey ()
+                 -> TotalMap ObjKey () -> TotalMap String Nat -> TotalMap String Nat -> RelationRename -> BindingUse RelationRename
+locallyApplicable olds news oldCs newCs froms tos r =
+  let f = typeRelKey r.fromRelation
+      t = typeRelKey r.toRelation in
+  if not (once froms (qualText r.fromRelation) && once tos (qualText r.toRelation)) then Conflicting r
+  else if qualText r.fromRelation == qualText r.toRelation then Unmatched r
+  else case (lookupMap f olds, lookupMap t news) of
+    (Found o, Found n) =>
+      if relationKind o.kind && kindText o.kind == kindText n.kind
+           && not (memberMap f oldCs) && not (memberMap t newCs)
+         then Applied r else Unmatched r
+    _ => Unmatched r
+
+||| Whether an applied binding's names are free in the set `kept`: its `to` stands in the previous snapshot only if a
+||| kept binding renames that name away, its `from` in the next only if a kept binding renames into it.
+freeIn : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> List RelationRename -> RelationRename -> Bool
+freeIn olds news kept r =
+  (not (memberMap (typeRelKey r.toRelation) olds) || any (\k => qualText k.fromRelation == qualText r.toRelation) kept)
+    && (not (memberMap (typeRelKey r.fromRelation) news) || any (\k => qualText k.toRelation == qualText r.fromRelation) kept)
+
+||| The greatest set of bindings closed under `freeIn`: drop every binding whose names rest on one not kept, until
+||| none does (each round keeps fewer, so at most one round per binding).
+greatest : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> Nat -> List RelationRename
+        -> List RelationRename
+greatest _ _ Z kept = kept
+greatest olds news (S fuel) kept =
+  let kept' = filter (freeIn olds news kept) kept in
+  if length kept' == length kept then kept else greatest olds news fuel kept'
 
 relationUses : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> TotalMap ObjKey () -> TotalMap ObjKey ()
             -> List RelationRename -> List (BindingUse RelationRename)
 relationUses olds news oldCs newCs rs =
   let froms = counts (map (\r => qualText r.fromRelation) rs)
       tos   = counts (map (\r => qualText r.toRelation) rs)
-      fromSet = mapFromList (map (\r => (qualText r.fromRelation, ())) rs)
-      toSet   = mapFromList (map (\r => (qualText r.toRelation, ())) rs) in
-  map (\r =>
-    let f = typeRelKey r.fromRelation
-        t = typeRelKey r.toRelation in
-    if not (once froms (qualText r.fromRelation) && once tos (qualText r.toRelation)) then Conflicting r
-    else case (lookupMap f olds, lookupMap t news) of
-      (Found o, Found n) =>
-        if relationKind o.kind && kindText o.kind == kindText n.kind
-             && not (memberMap f oldCs) && not (memberMap t newCs)
-             -- the `to` may stand in the previous snapshot only if a binding renames it away, the `from` in the
-             -- next only if a binding renames into it (swaps and chains)
-             && (not (memberMap t olds) || memberMap (qualText r.toRelation) fromSet)
-             && (not (memberMap f news) || memberMap (qualText r.fromRelation) toSet)
-           then Applied r else Unmatched r
-      _ => Unmatched r) rs
+      local = map (locallyApplicable olds news oldCs newCs froms tos) rs
+      kept  = greatest olds news (length rs) (applied local) in
+  map (\u => case u of
+               Applied r => if any (\k => qualText k.fromRelation == qualText r.fromRelation) kept
+                               then Applied r else Unmatched r
+               other => other) local
 
 columnsOf : Lookup StoredObject -> Lookup (List String)
 columnsOf (Found o) = case o.parts of

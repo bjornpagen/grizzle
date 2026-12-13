@@ -145,6 +145,8 @@ data LockSubject : Type where
   TablesUsingDomain : LockSubject
   ||| A table the statement reads rows from (a backfill's source, a view's base table).
   Source : LockSubject
+  ||| A table a publication's SET TABLE removes from it (publicationcmds.c PublicationDropTables opens it too).
+  Departing : LockSubject
 
 public export
 subjectNumber : LockSubject -> Bits8
@@ -152,8 +154,9 @@ subjectNumber Target            = 0
 subjectNumber Referenced        = 1
 subjectNumber TablesUsingDomain = 2
 subjectNumber Source            = 3
+subjectNumber Departing         = 4
 
-export
+public export
 Eq LockSubject where
   a == b = subjectNumber a == subjectNumber b
 
