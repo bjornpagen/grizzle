@@ -32,6 +32,7 @@ import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { messageMaxBytes } from "#compiler/core/wire.ts"
 import { forEachAggregateCall } from "#compiler/sql/aggregates.ts"
 import {
+	isOwnerSetting,
 	type AlterDomainAction,
 	type AlterRoleAction,
 	type AlterTableAction,
@@ -765,7 +766,7 @@ export const printStartupOptions = (settings: NonEmptyReadonlyArray<StartupSetti
 	settings
 		.map(
 			(s) =>
-				`-c ${optionArgument(`${s.parameter}=${s.parameter === "row_security" ? s.value : storedSettingValue(s)}`)}`
+				`-c ${optionArgument(`${s.parameter}=${isOwnerSetting(s) ? s.value : storedSettingValue(s)}`)}`
 		)
 		.join(" ")
 

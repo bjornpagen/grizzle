@@ -1,7 +1,13 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Sla } from "#compiler/core/sla.ts"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import type { OwnerSetting, RoleSetting, SlaSetting, StartupSetting } from "#compiler/sql/ast.ts"
+import {
+	isOwnerSetting,
+	type OwnerSetting,
+	type RoleSetting,
+	type SlaSetting,
+	type StartupSetting
+} from "#compiler/sql/ast.ts"
 import { printStartupOptions, storedSettingValue } from "#compiler/sql/print.ts"
 
 /**
@@ -80,15 +86,28 @@ const readCommittedDefault = {
 const rowSecurityOff = { parameter: "row_security", value: "off" } as const satisfies OwnerSetting
 
 /**
+ * Heap as the access method of every table an owner's session creates, whatever default the database or the cluster
+ * states: a stored relation's deleter (physical/ddl/tid-delete.ts) deletes each row WHERE CURRENT OF its cursor, which
+ * assumes a heap table, as the stored table's CREATE TABLE states no access method of its own (sql/print.ts). A stored
+ * table is unpartitioned by construction: its statement (sql/ast.ts CreateStoredTable) has no partition clause.
+ */
+const heapTables = {
+	parameter: "default_table_access_method",
+	value: "heap"
+} as const satisfies OwnerSetting
+
+/**
  * The startup packet's `options` of every owner's session (wire/session.ts): the migration identity's, every command
  * line's, the drift check's, the live leader's and a listener's. An owner stores none of a login's defaults and states
  * none of them; it starts under generic plans (genericPlans), the one setting every session grizzle opens starts under,
- * READ COMMITTED as its default level (readCommittedDefault), and row security off (rowSecurityOff).
+ * READ COMMITTED as its default level (readCommittedDefault), row security off (rowSecurityOff), and heap tables
+ * (heapTables).
  */
 const ownerStartupSettings = [
 	genericPlans,
 	readCommittedDefault,
-	rowSecurityOff
+	rowSecurityOff,
+	heapTables
 ] as const satisfies NonEmptyReadonlyArray<StartupSetting>
 
 export const ownerStartupOptions: string = printStartupOptions(ownerStartupSettings)
@@ -102,13 +121,14 @@ type OwnerOnly = Exclude<
 /**
  * The value a login's session holds each parameter its startup leaves to the server and an owner's states
  * (`OwnerOnly`), which no login role stores: row security PostgreSQL's own, on, so a login's statement meets each
- * policy and a check's refusal as itself; and READ COMMITTED, the level every BEGIN a login's session sends names
- * (sql/ast.ts TransactionSnapshot). A setting added to an owner's startup alone is a type error here until it states
+ * policy and a check's refusal as itself; READ COMMITTED, the level every BEGIN a login's session sends names
+ * (sql/ast.ts TransactionSnapshot); and heap, PostgreSQL's own default, a login creating no table. A setting added to an owner's startup alone is a type error here until it states
  * the login's value.
  */
 const loginHolds: { readonly [P in OwnerOnly]: string } = {
 	default_transaction_isolation: "read committed",
-	row_security: "on"
+	row_security: "on",
+	default_table_access_method: "heap"
 }
 
 /** A parameter at a value, as `set_config` takes them. */
@@ -128,7 +148,7 @@ export const loginStartupDifference: NonEmptyReadonlyArray<SettingValue> = (() =
 	const owner = new Map<string, string>(
 		ownerStartupSettings.map((s) => [
 			s.parameter,
-			s.parameter === "row_security" ? s.value : storedSettingValue(s)
+			isOwnerSetting(s) ? s.value : storedSettingValue(s)
 		])
 	)
 	const login = roleDefaultSettings
