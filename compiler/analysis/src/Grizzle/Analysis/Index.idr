@@ -32,14 +32,15 @@ import Grizzle.Logical.Rel
 -- ---------------------------------------------------------------------------------------------------------------
 -- Demands and indexes
 
-||| A keyed read of `demandRel`: equality on `eqCols`, then `orderCols` in order; `origin` is the program or constraint
-||| asking, for the index report.
+||| A keyed read of `demandRel`: equality on `eqCols`, then `orderCols` in order, returning the columns `returnCols`;
+||| `origin` is the program or constraint asking, for the index report.
 public export
 record SeekDemand where
   constructor MkSeekDemand
   demandRel : QualName
   eqCols : List Bits32
   orderCols : List Bits32
+  returnCols : List Bits32
   origin : DeclPath
 
 ||| Why an index exists: a key's constraint, or the demands it serves.
@@ -48,7 +49,9 @@ data IndexKind : Type where
   KeyIndex : IndexKind
   PlannedIndex : (origins : List DeclPath) -> IndexKind
 
-||| A btree index: its relation, its key columns in order, and why it exists.
+||| A btree index: its relation, its key columns in order, and why it exists. No index stores INCLUDE columns: a
+||| column in an INCLUDE list that a write updates turns every such update from a heap-only one into one btree insert
+||| per index of the relation, and INCLUDE turns off btree deduplication.
 public export
 record Index where
   constructor MkIndex
@@ -310,8 +313,36 @@ planIndexes deps ds =
       plan = MkIndexPlan (chosen ++ map ownIndex missed)
    in MkPlanned plan (seeksFor plan ds)
 
+||| Proof that a demand's seek can be answered from its index alone (an Index Only Scan): every column the demand
+||| binds, orders by or returns is a key column of the plan's index serving it (a btree returns its key columns). Heap
+||| visits for visibility remain wherever a page is not all-visible; that is a cost, never a wrong row. Minted only by
+||| `indexOnlyCovers`.
+export
+data IndexOnlyCovers : IndexPlan -> SeekDemand -> Type where
+  MkIndexOnlyCovers : IndexOnlyCovers p d
+
+export
+indexOnlyCovers : (plan : IndexPlan) -> (d : SeekDemand) -> Lookup (IndexOnlyCovers plan d)
+indexOnlyCovers plan d =
+  case indexServing plan.indexes (shapeOf d) of
+    Missing => Missing
+    Found (ix, _, _) =>
+      if all (\c => elem c ix.indexCols) (d.eqCols ++ d.orderCols ++ d.returnCols)
+        then Found MkIndexOnlyCovers
+        else Missing
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- Demands of a region
+
+-- What a region's read of an atom returns: every column. A column the region names is read, and so may be one a
+-- correlated region or an enclosing operator reads through the atom's row, which this region does not see; every
+-- column is the set that never misses one.
+allColumns : RegionAtom -> List Bits32
+allColumns atom = go (cast atom.arity) 0
+  where
+    go : Nat -> Bits32 -> List Bits32
+    go Z _ = []
+    go (S k) x = x :: go k (x + 1)
 
 ||| The keyed reads a region's atoms can make: each atom probed with the columns its bound classes fix, and with the
 ||| columns each other atom's row fixes (an index nested loop from that atom). Only tables have indexes: atoms of let
@@ -339,7 +370,7 @@ demandsOfRegion origin f = concatMap atomDemands atoms
                   -- the bound-only probe always (with no column bound it is a full walk of an index), and each
                   -- other atom's probe that binds some column
                   eqs = mapKeys (mapFromList (map (\cs => (sortedSet cs, ())) (fromBound :: filter (not . isNil) fromOthers)))
-               in map (\cs => MkSeekDemand rel cs [] origin) eqs
+               in map (\cs => MkSeekDemand rel cs [] (allColumns atom) origin) eqs
             _ => []
 
 ||| The keyed reads of every region of a program's term.

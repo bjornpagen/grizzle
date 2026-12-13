@@ -21,7 +21,10 @@ import Data.List
 import Data.Nat
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
+import Grizzle.Types
 import Grizzle.Analysis.Closure
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
 
 %default total
 
@@ -140,11 +143,17 @@ export
 boundProduct : CardBound -> CardBound -> CardBound
 boundProduct (MkCardBound f1 a1 t1) (MkCardBound f2 a2 t2) = MkCardBound (f1 * f2) (a1 ++ a2) (addExponent t1 t2)
 
-||| The bound of a concatenation: (c1 + c2) N^max over every array of either (each length counted at least 1).
+||| The bound of a concatenation: (c1 + c2) N^max over every array of either, each as often as either side repeats it
+||| (each length counted at least 1).
 export
 boundSum : CardBound -> CardBound -> CardBound
 boundSum (MkCardBound f1 a1 t1) (MkCardBound f2 a2 t2) =
-  MkCardBound (f1 + f2) (mapKeys (mapFromList (map (\a => (a, ())) (a1 ++ a2)))) (maxExponent t1 t2)
+  MkCardBound (f1 + f2) (concatMap (\(a, n) => replicate n a) (mapToList (unionMapWith max (counts a1) (counts a2))))
+              (maxExponent t1 t2)
+  where
+    -- arrays are a multiset (a product repeats one): each array as often as either side repeats it
+    counts : List Bits32 -> TotalMap Bits32 Nat
+    counts = foldl (\m, a => insertWithMap (+) a 1 m) emptyMap
 
 ||| The tighter of two bounds on one relation, by `compareBound` (each is sound; the slower-growing one is kept).
 export
@@ -403,3 +412,79 @@ seekVisits f a bound =
     cols : Bits32 -> List ClassId -> List Bits32
     cols _ [] = []
     cols i (_ :: rest) = i :: cols (i + 1) rest
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- The bound of a term
+
+limitCap : Limit cenv -> Lookup Nat
+limitCap (LimitTo (ELit _ (LitInteger n))) = if n >= 0 then Found (cast n) else Found 0
+limitCap _ = Missing
+
+||| A term's bound, or none: a term reading a let binding, a recursive rule's rows, a relation parameter or a call has
+||| rows no table bounds, and this pass does not bound them.
+public export
+data TermBound : Type where
+  Bounded : CardBound -> TermBound
+  NotBounded : TermBound
+
+||| Whether an atom's rows are at most the largest table's (a table) or a known count; a let binding, a relation
+||| parameter and a call are neither.
+tableSized : ViewAtom -> Bool
+tableSized v = case v.identity of
+  OfRelation _ => True
+  OfValues _ => True
+  _ => False
+
+viewBound : RegionView -> TermBound
+viewBound v =
+  if not (all tableSized v.viewAtoms) then NotBounded
+    else case closeView v of
+           Consistent f => Bounded (regionBound f)
+           Empty _ _ => Bounded (atMost 0)
+           -- a view the closure refuses (never one Logical.Rel builds): each atom read in full
+           BadSlot _ => Bounded (MkCardBound 1 [] (MkExponent (length v.viewAtoms) 1))
+
+both : (CardBound -> CardBound -> CardBound) -> TermBound -> TermBound -> TermBound
+both f (Bounded x) (Bounded y) = Bounded (f x y)
+both _ _ _ = NotBounded
+
+mutual
+  ||| A worst-case bound on a term's rows, or none: a match region's AGM bound when every atom is table-sized; a
+  ||| grouping's its input's plus one (a grouping by no term is one row even over no input); an order's its input's,
+  ||| capped by a literal limit; a union's the sum of its arms'; a semijoin's, an antijoin's and a one-row dependent
+  ||| join's their left side's; an inner dependent join's the product. A let and a recursive rule have none (their
+  ||| bindings' rows are not table-sized and a recursive rule can compute new values).
+  export
+  relBound : Rel renv cenv h -> TermBound
+  relBound (Join _ atoms sel proj _ _) = viewBound (regionView atoms sel proj)
+  relBound (GroupBy _ r _ _) = both boundSum (relBound r) (Bounded (atMost 1))
+  relBound (OrderLimit _ r _ lim _) = case (limitCap lim, relBound r) of
+                                        (Found n, Bounded b) => Bounded (boundLimit n b)
+                                        (Found n, NotBounded) => Bounded (atMost n)
+                                        (Missing, b) => b
+  relBound (FacetUnion a b cs _) = foldl (both boundSum) (both boundSum (relBound a) (relBound b)) (relBounds cs)
+  relBound (Fix _ _ _) = NotBounded
+  relBound (Let _ _ _) = NotBounded
+  relBound (DJoin DSemi l _ _ _) = relBound l
+  relBound (DJoin DAnti l _ _ _) = relBound l
+  relBound (DJoin DOne l _ _ _) = relBound l
+  relBound (DJoin DInner l r _ _) = both boundProduct (relBound l) (relBound r)
+
+  relBounds : List (Rel renv cenv h) -> List TermBound
+  relBounds [] = []
+  relBounds (r :: rs) = relBound r :: relBounds rs
+
+||| Whether a term has a constant cap (a bound independent of every table and array): a dependent join stays correlated
+||| only under one (Opt.Decorrelate).
+public export
+data CapDecision : Type where
+  ProvedCap : (n : Nat) -> CapDecision
+  NoCap : CapDecision
+
+export
+outerCap : Rel renv cenv h -> CapDecision
+outerCap r = case relBound r of
+  Bounded b => case constantCap b of
+                 Found n => ProvedCap n
+                 Missing => NoCap
+  NotBounded => NoCap
