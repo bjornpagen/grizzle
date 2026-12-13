@@ -14,7 +14,9 @@
  * Every phase is distinct. A phase runs when every phase it needs passed. Otherwise it is "not reached", naming the
  * failed phase it needed. A phase that runs either passes or fails with its exact error (its command's own output),
  * never a skip. Each phase's full output is in the run directory's logs/<phase>.log. The verdicts go to
- * <status directory>/status.txt, and to status-<commit>.txt beside it. The run exits 0 when every phase passed, else 1.
+ * <status directory>/status.txt, and to status-<commit>.txt beside it. The run exits 0 when every phase passed, else 1,
+ * and writes its verdict last, to <run directory>/verdict: "pass" when every phase passed, "fail" otherwise, then the
+ * count; scripts/e2e.sh answers by that file alone.
  */
 
 import { DevtoolFailure } from "@bjornpagen/devtools/devtool"
@@ -1034,7 +1036,14 @@ const main = Effect.gen(function* () {
 		.writeFileString(`${statusDir}/status-${commit}.txt`, text)
 		.pipe(Effect.mapError(io("status")))
 	yield* fs.writeFileString(`${statusDir}/status.txt`, text).pipe(Effect.mapError(io("status")))
-	return passed === phaseNames.length ? 0 : 1
+	const allPassed = passed === phaseNames.length
+	yield* fs
+		.writeFileString(
+			`${dir}/verdict`,
+			`${allPassed ? "pass" : "fail"} ${passed} of ${phaseNames.length} phases passed\n`
+		)
+		.pipe(Effect.mapError(io("verdict")))
+	return allPassed ? 0 : 1
 })
 
 runDevtool(main)
