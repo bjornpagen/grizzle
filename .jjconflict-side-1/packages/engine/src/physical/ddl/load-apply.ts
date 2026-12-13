@@ -36,7 +36,7 @@ import type { RoleGrants, TableHeld, TablePrivilege } from "#compiler/core/privi
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { derivedMapMaxBytes } from "#compiler/core/wire.ts"
 import { type ApplyParts, applyBlock, applyVariables, type RefillBody } from "#compiler/load/body.ts"
-import type { CompiledLoad, CompiledLoadForm } from "#compiler/load/compile.ts"
+import { type CompiledLoad, type CompiledLoadForm, withTemporary } from "#compiler/load/compile.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { applyMark, revokeExecute } from "#compiler/physical/ddl/definer.ts"
 import { grantStatement, type TableGrant } from "#compiler/physical/ddl/roles.ts"
@@ -44,14 +44,16 @@ import { prefixAt, secretRead, secretRowAt } from "#compiler/physical/ddl/secret
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { type HeldContext, variantPaths } from "#compiler/served/variants.ts"
-import type {
-	Expr,
-	ObjectName,
-	SessionTable,
-	PlFunction,
-	PlStatement,
-	Select,
-	SqlStatement
+import {
+	type Expr,
+	type NameKey,
+	nameKey,
+	type ObjectName,
+	type PlFunction,
+	type PlStatement,
+	type Select,
+	type SessionTable,
+	type SqlStatement
 } from "#compiler/sql/ast.ts"
 import type { ReadCatalog } from "#compiler/sql/bind.ts"
 import {
@@ -225,8 +227,16 @@ const stageOwned = (name: string): ReadonlyArray<PlStatement> => [
 ]
 
 /** A session table's name in pg_temp (sql/ast.ts SessionTable). */
-export const sessionTableName = (t: SessionTable): string =>
-	t.kind === "stage" ? t.copy.stage : t.added.name
+export const sessionTableName = (t: SessionTable): string => {
+	switch (t.kind) {
+		case "stage":
+			return t.copy.stage
+		case "added":
+			return t.added.name
+		case "carrier":
+			return t.carrier.name
+	}
+}
 
 /**
  * The open of a variant (the module's doc) named `name`, making each of `tables` once a session: where none of its name
@@ -490,16 +500,15 @@ export const applyFunction = (
 }
 
 /**
- * The grants of the apply role (the module's doc): what every statement of `bodies` needs of each stored table that
- * `catalog` binds (sql/grants.ts statementNeeds), unioned, a table's privilege where any needs the table's, else the
+ * The grants of the apply role (the module's doc): what every statement of `bodies` needs of each stored table its
+ * catalog binds (an apply's the installation's with its session's tables, `withTemporary`, which are none of the role's) (sql/grants.ts statementNeeds), unioned, a table's privilege where any needs the table's, else the
  * columns each needs; nothing else.
  */
 export const applyNeeds = (
-	bodies: ReadonlyArray<SqlStatement>,
-	catalog: ReadCatalog
+	bodies: ReadonlyArray<{ readonly statement: SqlStatement; readonly catalog: ReadCatalog }>
 ): RoleGrants => {
 	const out = new Map<string, Map<TablePrivilege, TableHeld>>()
-	for (const statement of bodies) {
+	for (const { statement, catalog } of bodies) {
 		for (const [relation, needed] of statementNeeds(statement, catalog)) {
 			const held = out.getOrInsertComputed(relation, () => new Map())
 			for (const [privilege, need] of needed) {
@@ -559,7 +568,9 @@ export interface ApplyEntry {
  * Every loaded member of `loads`, installed (the module's doc): the apply role and the end type once, where any member
  * is loaded, then each variant's open and apply, created as the owner, handed to the apply role (sql/ast.ts
  * HandOverFunction) and callable by the member's loading role alone; then the apply role's grants, exactly what every
- * body needs (`applyNeeds`, `applyGrants`, printed by roles.ts grantStatement). Each variant's entry is `entryOf`'s.
+ * body needs (`applyNeeds`, `applyGrants`, printed by roles.ts grantStatement). Each variant's entry is `entryOf`'s. The
+ * catalog each apply binds over, by its name, the installation's with the session's tables its form binds
+ * (load/compile.ts withTemporary), which the installation's routine binding reads it by.
  */
 export const addLoadApplies = (
 	b: InstallBuilder,
@@ -569,15 +580,16 @@ export const addLoadApplies = (
 		form: CompiledLoadForm,
 		args: { readonly fingerprint: Expr; readonly reserve: Expr }
 	) => ApplyEntry
-): void => {
+): ReadonlyMap<NameKey, ReadCatalog> => {
+	const bound = new Map<NameKey, ReadCatalog>()
 	const [first] = loads
 	if (first === undefined) {
-		return
+		return bound
 	}
 	const role = addApplyRole(b)
 	const end = addLoadEnd(b)
 	const secret = b.secret
-	const bodies: Array<SqlStatement> = []
+	const bodies: Array<PlFunction> = []
 	const functions: Array<Node<"validate">> = []
 	for (const load of loads) {
 		/** The role the login's calls run as, its one world role, which every statement of its flight runs under after its
@@ -595,7 +607,8 @@ export const addLoadApplies = (
 			const key = variantKey(contexts)
 			const tables: ReadonlyArray<SessionTable> = [
 				...form.stages.map((s): SessionTable => ({ kind: "stage", copy: s.copy })),
-				...form.tables.map((added): SessionTable => ({ kind: "added", added }))
+				...form.tables.map((added): SessionTable => ({ kind: "added", added })),
+				...form.carriers.map((carrier): SessionTable => ({ kind: "carrier", carrier }))
 			]
 			const openNamed = identity.loadOpen(load.member, key)
 			const applyNamed = identity.loadApply(load.member, key)
@@ -616,6 +629,7 @@ export const addLoadApplies = (
 				secret.secret
 			)
 			bodies.push(open, apply)
+			bound.set(nameKey(apply.name), withTemporary(catalog, form.temporary))
 			for (const [named, fn, args] of [
 				[openNamed, open, []],
 				[applyNamed, apply, applyArgs]
@@ -640,7 +654,9 @@ export const addLoadApplies = (
 			}
 		}
 	}
-	const grants = applyGrants(applyNeeds(bodies, catalog)).map(grantStatement(b, role.role))
+	const grants = applyGrants(
+		applyNeeds(bodies.map((fn) => ({ statement: fn, catalog: bound.get(nameKey(fn.name)) ?? catalog })))
+	).map(grantStatement(b, role.role))
 	const [g0, ...gs] = grants
 	if (g0 !== undefined) {
 		b.add(

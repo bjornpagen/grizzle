@@ -3477,11 +3477,12 @@ export interface PlBlock {
 
 /**
  * A load's session table (PlStatement `createSessionTable`): a stage, which the login COPYs a relation input's rows into
- * (StageCopy), or an added table the apply writes and reads alone (AddedTable).
+ * (StageCopy), or an added table or a carrier table the apply writes and reads alone (AddedTable, CarrierTable).
  */
 export type SessionTable =
 	| { readonly kind: "stage"; readonly copy: StageCopy }
 	| { readonly kind: "added"; readonly added: AddedTable }
+	| { readonly kind: "carrier"; readonly carrier: CarrierTable }
 
 /** One argument of a function: the refusal function's three texts (write/refusal.ts). A trigger function takes none. */
 export interface FunctionParam {

@@ -117,12 +117,12 @@ import {
 	type StageCopy,
 	type StagedArray,
 	type AddedTable,
+	type CarrierTable,
 	loadSavepoint,
 	type StagedRead,
 	type StageKind,
 	type StageType,
 	type InputArrays,
-	boundArraysOf,
 	type StartupSetting,
 	type StoredGeneration,
 	type StubConstant,
@@ -138,6 +138,7 @@ import {
 	type WindowSpec,
 	type With,
 	type StorageParameter,
+	stageTypeRef,
 	storageKeyName,
 	storageKeyOf
 } from "#compiler/sql/ast.ts"
@@ -268,7 +269,7 @@ class SpelledTypes {
  * type recorded in `types`. */
 const spelledText = (text: string, spelled: SpelledTypes): string =>
 	text.includes("\u0000")
-		? boundSpelling(cutAt(text), (number, type) => {
+		? cutSpelling(cutAt(text), (number, type) => {
 				spelled.spelled(number, type)
 				return `$${number}::${type}`
 			})
@@ -285,7 +286,7 @@ export const boundSpelling = (
 			case "placeholder":
 				return `${out}${spell(hole.number, hole.type)}${hole.after}`
 			case "input":
-				return `${out}${placeholderSpelling(hole.bound, spell)}${hole.after}`
+				return `${out}${hole.staged}${hole.after}`
 		}
 	}, cut.head)
 
@@ -324,22 +325,21 @@ const spelledLines = (out: Lines): Lines =>
 	out instanceof SpelledLines ? out : new SpelledLines(out, new SpelledTypes())
 
 /**
- * A relation input's FROM item as the printer writes it (sql/ast.ts ArraysSource `input`), before any text leaves it: its
- * two fills, the staged one, which holds no placeholder, and the Bind one, with its placeholders marked, between marks
- * of the placeholder's shape no other printed text holds (`placeholder`): an opening mark whose number is `<` and the
- * stage's name and whose type is the staged fill, then the Bind fill, then a closing mark whose number is `>`. A text spelled whole spells the
- * Bind fill (`spelledText`); a cut keeps both (`cutAt`).
+ * A relation input's FROM item as the printer writes it (sql/ast.ts ArraysSource `input`), before any text leaves it:
+ * its staged read, which holds no placeholder, between the marks of one triple of the placeholder's shape no other
+ * printed text holds (`placeholder`): a number that is `<` and the stage's name, and a type that is the staged read. A
+ * text spelled whole spells the staged read (`spelledText`); a cut keeps the stage's name beside it (`cutAt`), so a
+ * call knows each stage the units it sends read.
  */
-const inputHole = (stage: string, staged: string, bound: string): string =>
-	`\u0000${inputOpens}${stage}\u0000${staged}\u0000${bound}\u0000${inputCloses}\u0000\u0000`
+const inputHole = (stage: string, staged: string): string =>
+	`\u0000${inputMark}${stage}\u0000${staged}\u0000`
 
-const inputOpens = "<"
-const inputCloses = ">"
+const inputMark = "<"
 
 /**
  * A printed text cut at its holes: `head`, then each hole in the order it is printed with the text after it, up to the
  * next: a placeholder, its number and the type it is cast to there; or a relation input's FROM item (`inputHole`), its
- * stage's name, its staged fill and its Bind fill, cut at its placeholders (PlaceholderCut), which holds no input hole.
+ * stage's name and its staged read.
  */
 export interface CutPrint {
 	readonly head: string
@@ -354,12 +354,6 @@ export interface PlaceholderHole {
 	readonly after: string
 }
 
-/** A printed text holding placeholders and no input hole, cut at them: an input's Bind fill. */
-export interface PlaceholderCut {
-	readonly head: string
-	readonly holes: ReadonlyArray<PlaceholderHole>
-}
-
 /** One hole of a cut text (CutPrint). */
 export type CutHole =
 	| PlaceholderHole
@@ -367,14 +361,12 @@ export type CutHole =
 			readonly kind: "input"
 			readonly stage: string
 			readonly staged: string
-			readonly bound: PlaceholderCut
 			readonly after: string
 	  }
 
 /**
  * `text`, its placeholders and input holes marked (`placeholder`, `inputHole`), cut at each: its marks are triples of
- * number, type and the text after, whole, and an input hole opens only in the text itself and closes before the next
- * opens, so its Bind fill holds placeholders alone.
+ * number, type and the text after, whole.
  */
 const cutAt = (text: string): CutPrint => {
 	const [head, ...rest] = text.split("\u0000")
@@ -382,52 +374,15 @@ const cutAt = (text: string): CutPrint => {
 		return defect("a printed text's marks are whole")
 	}
 	const holes: Array<CutHole> = []
-	/** The input hole being read: its stage, its staged fill, the head of its Bind fill and its placeholders so far. */
-	let open:
-		| {
-				readonly stage: string
-				readonly staged: string
-				readonly head: string
-				readonly holes: Array<PlaceholderHole>
-		  }
-		| undefined
 	for (let i = 0; i < rest.length; i += 3) {
 		const mark = defined(rest[i], "a mark's number")
 		const field = defined(rest[i + 1], "a mark's type")
 		const after = defined(rest[i + 2], "the text after a mark")
-		if (mark.startsWith(inputOpens)) {
-			if (open !== undefined) {
-				return defect("an input hole opens inside another's Bind fill")
-			}
-			open = { stage: mark.slice(inputOpens.length), staged: field, head: after, holes: [] }
-		} else if (mark === inputCloses) {
-			if (open === undefined) {
-				return defect("an input hole closes where none is open")
-			}
-			holes.push({
-				kind: "input",
-				stage: open.stage,
-				staged: open.staged,
-				bound: { head: open.head, holes: open.holes },
-				after
-			})
-			open = undefined
-		} else {
-			const hole: PlaceholderHole = {
-				kind: "placeholder",
-				number: Number(mark),
-				type: field,
-				after
-			}
-			if (open === undefined) {
-				holes.push(hole)
-			} else {
-				open.holes.push(hole)
-			}
-		}
-	}
-	if (open !== undefined) {
-		return defect("an input hole of a printed text is closed")
+		holes.push(
+			mark.startsWith(inputMark)
+				? { kind: "input", stage: mark.slice(inputMark.length), staged: field, after }
+				: { kind: "placeholder", number: Number(mark), type: field, after }
+		)
 	}
 	return { head, holes }
 }
@@ -1540,11 +1495,7 @@ const printArrays = (source: ArraysSource, alias: string): string => {
 		case "columns":
 			return printBoundArrays(source, alias)
 		case "input":
-			return inputHole(
-				source.stage,
-				printStaged(source.arrays, source.stage, source.scan, alias),
-				printBoundArrays(boundArraysOf(source.arrays), alias)
-			)
+			return inputHole(source.stage, printStaged(source.arrays, source.stage, source.scan, alias))
 		case "carried":
 			return `(SELECT ${source.columns.map(printCarriedColumn).join(", ")}) AS ${quoteIdent(alias)}`
 		case "setting":
@@ -1578,20 +1529,7 @@ export const stageDocument = "load_document"
 export const stageColumn = (index: number): string => `c${index + 1}`
 
 /** A stage column's type as its CREATE TABLE writes it (sql/ast.ts StageType): its builtin, or the extension's vector. */
-const printStageType = (type: StageType): string => {
-	switch (type.kind) {
-		case "catalog":
-			return printType(type.type)
-		case "vector":
-			return printType({
-				kind: "named",
-				schema: type.schema,
-				name: "vector",
-				typmod: [type.dims],
-				array: false
-			})
-	}
-}
+const printStageType = (type: StageType): string => printType(stageTypeRef(type))
 
 /** A stage column's kind as its CREATE TABLE writes it (sql/ast.ts StageKind): its type, then its collation, if any. */
 const printStageKind = (kind: StageKind): string =>
@@ -1605,8 +1543,8 @@ export const printStageHeading = (columns: NonEmptyReadonlyArray<StageKind>): st
 	columns.map(printStageKind).join(", ")
 
 /**
- * A stage's columns as its CREATE TABLE lists them (sql/ast.ts StageCopy): its ordinal `o`, int4 as generate_subscripts
- * delivers a Bind input's, its document's `load_document`, int4, then `c1` to `ck`, each of its kind (printStageKind).
+ * A stage's columns as its CREATE TABLE lists them (sql/ast.ts StageCopy): its ordinal `o`, int4, its document's
+ * `load_document`, int4, then `c1` to `ck`, each of its kind (printStageKind).
  */
 const printStageColumns = (copy: StageCopy): string =>
 	[
@@ -1616,11 +1554,11 @@ const printStageColumns = (copy: StageCopy): string =>
 	].join(", ")
 
 /**
- * A relation input's rows as its stage holds them (sql/ast.ts StageCopy), planned apart under the alias its Bind form
- * reads (`printBoundArrays`), each column delivered as its Bind form delivers it (StagedRead): the stage's column, its
+ * A write's relation input's rows as its stage holds them (sql/ast.ts StageCopy), planned apart under the input's
+ * alias, each column delivered at its definition's type (StagedRead): the stage's column, its
  * pg_catalog base cast to the element type, or a variant's attributes built back into its row, a refined column's
- * domain checked as its stage's COPY received it. The ordinal is the stage's `o`, int4 as generate_subscripts delivers
- * it. No placeholder: the call copies the input's rows into the stage before the statement runs.
+ * domain checked as its stage's COPY received it. The ordinal is the stage's `o`, int4, from 1. No placeholder: the call
+ * copies the input's rows into the stage before the statement runs.
  *
  *   (SELECT "s"."c1", "s"."c2"::schema."bits", "s"."o" FROM pg_temp."grizzle_s_..." AS "s" OFFSET 0)
  *     AS "r1"("c1", "c2", "ord")
@@ -1634,7 +1572,7 @@ const printStaged = (
 	const scan = quoteIdent(stageAlias)
 	const column = (name: string) => `${scan}.${quoteIdent(name)}`
 	const targets = source.columns.map(({ read }) => stagedTarget(read, column))
-	const names = source.columns.map(({ array }) => array.definition.name)
+	const names = source.columns.map(({ definition }) => definition.name)
 	const [ordinalTargets, ordinalNames] =
 		source.ordinal === undefined ? [[], []] : [[column(stageOrdinal)], [source.ordinal]]
 	return plannedApart(
@@ -2259,6 +2197,14 @@ export const printCut = (
 	arms: arms.map((core) => cutAt(markedText((out) => coreClauses(out, core, "SELECT", "named"))))
 })
 
+/**
+ * The access method every CREATE TABLE grizzle prints states, whatever default the database, a role or a session
+ * states: heap. A stored relation's deleter (physical/ddl/tid-delete.ts) deletes WHERE CURRENT OF its cursor, which
+ * assumes a heap table, and no table grizzle creates is of another method. Every table grizzle creates is
+ * unpartitioned: no CREATE TABLE it builds holds a partition clause (sql/ast.ts CreateTable, CreateStoredTable).
+ */
+const heapAccess = "USING heap"
+
 /** The word CREATE TABLE prints a table's persistence by (sql/ast.ts TablePersistence), none for a logged table. */
 const persistenceWords: { readonly [P in TablePersistence]: string } = {
 	logged: "",
@@ -2731,6 +2677,7 @@ const catalogScopes = {
 	createStage: "own",
 	copyStage: "own",
 	createAdded: "own",
+	createCarrier: "own",
 	listen: "own",
 	vacuum: "own",
 	databaseStats: "own",
@@ -2759,7 +2706,7 @@ export type OwnCatalogStatement = Exclude<
  */
 type ManyCommands = Extract<
 	CatalogStatement,
-	{ readonly kind: "dropOwned" | "createStage" | "createAdded" }
+	{ readonly kind: "dropOwned" | "createStage" | "createAdded" | "createCarrier" }
 >
 
 /** A catalog statement that is one command (writeCatalogStatement): every one but those of several (ManyCommands). */
@@ -2782,7 +2729,7 @@ const ownCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<Command
 					(out) => writeCommand(out, statement.fence),
 					(out) =>
 						out.line(
-							`CREATE TEMP TABLE IF NOT EXISTS ${stageTable(statement.copy)} (${printStageColumns(statement.copy)}) ON COMMIT DELETE ROWS`
+							`CREATE TEMP TABLE IF NOT EXISTS ${stageTable(statement.copy)} (${printStageColumns(statement.copy)}) ${heapAccess} ON COMMIT DELETE ROWS`
 						),
 					(out) => out.line(`GRANT INSERT, SELECT ON ${stageTable(statement.copy)} TO PUBLIC`)
 				]
@@ -2790,11 +2737,20 @@ const ownCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<Command
 				? [
 						(out) =>
 							out.line(
-								`CREATE TEMP TABLE IF NOT EXISTS ${addedTable(statement.added)} (${printAddedColumns(statement.added)}) ON COMMIT DELETE ROWS`
+								`CREATE TEMP TABLE IF NOT EXISTS ${addedTable(statement.added)} (${printAddedColumns(statement.added)}) ${heapAccess} ON COMMIT DELETE ROWS`
 							),
 						(out) => out.line(`GRANT INSERT, SELECT ON ${addedTable(statement.added)} TO PUBLIC`)
 					]
-				: [(out) => writeCatalogStatement(out, statement)]
+				: statement.kind === "createCarrier"
+					? [
+							(out) =>
+								out.line(
+									`CREATE TEMP TABLE IF NOT EXISTS ${carrierTable(statement.carrier)} (${printCarrierColumns(statement.carrier)}) ${heapAccess} ON COMMIT DELETE ROWS`
+								),
+							(out) =>
+								out.line(`GRANT INSERT, SELECT ON ${carrierTable(statement.carrier)} TO PUBLIC`)
+						]
+					: [(out) => writeCatalogStatement(out, statement)]
 
 /** A load's added table, in the session's own temporary schema (sql/ast.ts AddedTable). */
 const addedTable = (added: AddedTable): string =>
@@ -2810,6 +2766,14 @@ const printAddedColumns = (added: AddedTable): string =>
 		...added.columns.map((c) => `${quoteIdent(c.name)} ${printStageKind(c.kind)}`)
 	].join(", ")
 
+/** A load's carrier table, in the session's own temporary schema (sql/ast.ts CarrierTable). */
+const carrierTable = (carrier: CarrierTable): string =>
+	printObjectName({ schema: "pg_temp", name: carrier.name })
+
+/** A carrier table's columns (sql/ast.ts CarrierTable): each carrier column of its kind, none for a carrier of none. */
+const printCarrierColumns = (carrier: CarrierTable): string =>
+	carrier.columns.map((c) => `${quoteIdent(c.name)} ${printStageKind(c.kind)}`).join(", ")
+
 /** A stage's table, in the session's own temporary schema (sql/catalog.ts StageStatement). */
 const stageTable = (copy: StageCopy): string =>
 	printObjectName({ schema: "pg_temp", name: copy.stage })
@@ -2822,10 +2786,10 @@ const stageColumnNames = (copy: StageCopy): ReadonlyArray<string> => [
 ]
 
 /**
- * What a stage's COPY admits each row by (sql/ast.ts StageCheck), as a Bind admits each element of its arrays:
+ * What a stage's COPY admits each row by (sql/ast.ts StageCheck):
  * `WHERE pg_catalog.num_nulls(...) >= 0` over every check's cast, a call per funcMaxArgs of them joined by AND, a column to its domain or a variant's columns built
  * back into its row, true of every row whose casts succeed, so a value a cast refuses refuses the COPY with the
- * cast's own error, as its Bind's cast would refuse the call; none where it checks nothing.
+ * cast's own error; none where it checks nothing.
  */
 const stageWhere = (copy: StageCopy): string => {
 	const column = (index: number) =>
@@ -3010,7 +2974,9 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 		case "assign":
 			return out.line(`${quoteIdent(statement.target)} := ${exprText(statement.value)};`)
 		case "deleteEach":
-			out.line(`FOR ${quoteIdent(deleteEachRow(statement))} IN ${quoteIdent(statement.cursor)} LOOP`)
+			out.line(
+				`FOR ${quoteIdent(deleteEachRow(statement))} IN ${quoteIdent(statement.cursor)} LOOP`
+			)
 			out
 				.nested()
 				.line(
@@ -3038,6 +3004,26 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 			out.line("RETURN QUERY")
 			selectBlock(out, statement.query)
 			return out.line(";")
+		case "createSessionTable": {
+			const t = statement.table
+			switch (t.kind) {
+				case "added":
+					return out.line(
+						`CREATE TEMP TABLE ${addedTable(t.added)} (${printAddedColumns(t.added)}) ${heapAccess} ON COMMIT DELETE ROWS;`
+					)
+				case "carrier":
+					return out.line(
+						`CREATE TEMP TABLE ${carrierTable(t.carrier)} (${printCarrierColumns(t.carrier)}) ${heapAccess} ON COMMIT DELETE ROWS;`
+					)
+				case "stage":
+					out.line(
+						`CREATE TEMP TABLE ${stageTable(t.copy)} (${printStageColumns(t.copy)}) ${heapAccess} ON COMMIT DELETE ROWS;`
+					)
+					return out.line(
+						`GRANT INSERT ON ${stageTable(t.copy)} TO ${statement.inserters.map(printRole).join(", ")};`
+					)
+			}
+		}
 		case "setConstraints":
 			return out.line(
 				`SET CONSTRAINTS ${statement.constraints === "all" ? "ALL" : statement.constraints.map(printObjectName).join(", ")} ${statement.timing === "deferred" ? "DEFERRED" : "IMMEDIATE"};`
@@ -3058,6 +3044,12 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 			return out.line("END IF;")
 		case "wholeReads":
 			return plStatements(out, statement.body)
+		case "guarded":
+			out.line("BEGIN")
+			levelStatements(out.nested(), statement.body)
+			out.line(`EXCEPTION WHEN SQLSTATE ${quoteString(statement.sqlstate)} THEN`)
+			levelStatements(out.nested(), statement.handler)
+			return out.line("END;")
 		case "case": {
 			out.line(`CASE ${exprText(statement.operand)}`)
 			const arms = out.nested()
@@ -3074,7 +3066,26 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 	}
 }
 
-/** The statements of a nested body, none a deleteEach, whose cursor only a block's top level declares. */
+/** The statements of a block's level (sql/ast.ts PlStatement `guarded`), whose deleteEach cursors the block declares. */
+const levelStatements = (out: Lines, statements: ReadonlyArray<PlStatement>): void => {
+	for (const statement of statements) {
+		plStatement(out, statement)
+	}
+}
+
+/** The deleteEach statements of a block's level: its top level and each `guarded` there, body and handler. */
+const levelCursors = (
+	statements: ReadonlyArray<PlStatement>
+): ReadonlyArray<Extract<PlStatement, { readonly kind: "deleteEach" }>> =>
+	statements.flatMap((s) =>
+		s.kind === "deleteEach"
+			? [s]
+			: s.kind === "guarded"
+				? [...levelCursors(s.body), ...levelCursors(s.handler)]
+				: []
+	)
+
+/** The statements of a nested body, none a deleteEach, whose cursor only a block's level declares. */
 const plStatements = (out: Lines, statements: ReadonlyArray<PlStatement>): void => {
 	for (const statement of statements) {
 		if (statement.kind === "deleteEach") {
@@ -3127,11 +3138,11 @@ const deleteEachRow = (statement: Extract<PlStatement, { readonly kind: "deleteE
 	`${statement.cursor}_row`
 
 /**
- * A PL/pgSQL block: its declarations, each deleteEach of its top level's cursor and row among them (sql/ast.ts
+ * A PL/pgSQL block: its declarations, each deleteEach of its level's cursor and row among them (sql/ast.ts
  * PlStatement `deleteEach`), then its statements. A name declared twice is an internal error.
  */
 const plBlock = (out: Lines, block: PlBlock): void => {
-	const cursors = block.body.flatMap((s) => (s.kind === "deleteEach" ? [s] : []))
+	const cursors = levelCursors(block.body)
 	const names = [
 		...block.declare.map((d) => d.name),
 		...cursors.flatMap((c) => [c.cursor, deleteEachRow(c)])
@@ -3199,7 +3210,7 @@ const sourceLines = (fn: PlFunction): ReadonlyArray<string> => {
 	if (known !== undefined) {
 		return known
 	}
-	const lines = blockLines(form.body).map((line) => spelledText(line, new SpelledTypes()))
+	const lines = blockLines(form.body).map((line) => routineText(line, new SpelledTypes()))
 	sourceLinesOf.set(form, lines)
 	return lines
 }
@@ -3659,7 +3670,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 				...statement.columns.map(printColumnDef),
 				...tableConstraints(statement).map(printConstraint)
 			])
-			return out.line(")")
+			return out.line(`) ${heapAccess}`)
 		case "alterTable": {
 			const head = `ALTER TABLE ${printObjectName(statement.table)}`
 			if (statement.actions.length === 1) {
@@ -3687,6 +3698,19 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 				case "DOMAIN":
 					return out.line(
 						`ALTER ${statement.object} ${printObjectName(statement.name)} RENAME TO ${quoteIdent(statement.to)}`
+					)
+			}
+		case "setSchema":
+			switch (statement.object) {
+				case "FUNCTION":
+					return out.line(
+						`ALTER FUNCTION ${printObjectName(statement.name)}(${statement.args.map(printType).join(", ")}) SET SCHEMA ${quoteIdent(statement.to)}`
+					)
+				case "TABLE":
+				case "TYPE":
+				case "DOMAIN":
+					return out.line(
+						`ALTER ${statement.object} ${printObjectName(statement.name)} SET SCHEMA ${quoteIdent(statement.to)}`
 					)
 			}
 		case "replaceConstant":
@@ -3728,7 +3752,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		case "storedTableShape":
 			out.line(`CREATE TABLE ${printObjectName(statement.name)} (`)
 			listed(out.nested(), statement.columns.map(storedColumnText))
-			return out.line(")")
+			return out.line(`) ${heapAccess}`)
 		case "createView":
 			out.line(
 				`CREATE VIEW ${printObjectName(statement.name)} (${printIdentList(statement.columns)})${statement.barrier ? " WITH (security_barrier)" : ""} AS`
@@ -3785,9 +3809,11 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			return out.line(
 				`GRANT ${printRole(statement.role)} TO CURRENT_USER WITH INHERIT TRUE, SET TRUE`
 			)
-		case "revokeLoginGrants":
+		case "databaseGrants":
 			return out.line(
-				`REVOKE ${loginDatabaseGrants.join(", ")} ON DATABASE :${quoteIdent(databaseVariable)} FROM ${printRole(statement.role)}`
+				statement.action === "grant"
+					? `GRANT ${statement.privileges.join(", ")} ON DATABASE :${quoteIdent(databaseVariable)} TO ${printRole(statement.role)}`
+					: `REVOKE ${statement.privileges.join(", ")} ON DATABASE :${quoteIdent(databaseVariable)} FROM ${printRole(statement.role)}`
 			)
 		case "endHolders":
 			return writeEndHolders(out, mapNonEmpty(statement.roles, printRoleName))
@@ -3825,7 +3851,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		}
 		case "createJudgeMarker":
 			return out.line(
-				`CREATE UNLOGGED TABLE ${printObjectName(statement.table)} (${quoteIdent(judgeMarkerColumn)} pg_catalog.uuid NOT NULL) WITH (vacuum_truncate = false)`
+				`CREATE UNLOGGED TABLE ${printObjectName(statement.table)} (${quoteIdent(judgeMarkerColumn)} pg_catalog.uuid NOT NULL) ${heapAccess} WITH (vacuum_truncate = false)`
 			)
 		case "createTransitionTrigger": {
 			out.line(`CREATE TRIGGER ${quoteIdent(statement.name)}`)
@@ -3860,7 +3886,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		case "createSecret": {
 			const draw = `${inCatalog("uuid_send")}(${inCatalog("gen_random_uuid")}())`
 			return out.line(
-				`CREATE TABLE ${printObjectName(statement.table)} (${quoteIdent(secretColumn)}) AS SELECT ${inCatalog("sha256")}(${draw} || ${draw})`
+				`CREATE TABLE ${printObjectName(statement.table)} (${quoteIdent(secretColumn)}) ${heapAccess} AS SELECT ${inCatalog("sha256")}(${draw} || ${draw})`
 			)
 		}
 		case "guardBracket":
@@ -3949,7 +3975,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 	switch (statement.kind) {
 		case "alterDefaultPrivileges":
 		case "createExtension":
-		case "revokeLoginGrants":
+		case "databaseGrants":
 			return databaseWide(command)
 		case "grant":
 		case "revoke":
@@ -3965,6 +3991,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "createTable":
 		case "alterTable":
 		case "rename":
+		case "setSchema":
 		case "replaceConstant":
 		case "renameColumn":
 		case "renameConstraint":
@@ -4371,7 +4398,7 @@ const writeCatalogStatement = (out: Lines, statement: OneCommandCatalogStatement
 			return out.line(`DROP DATABASE ${quoteIdent(statement.name)}`)
 		case "createSignInCarrier":
 			return out.line(
-				`CREATE TABLE ${printObjectName(signInCarrier)} (${signInColumns.map((c) => `${quoteIdent(c)} "pg_catalog"."text"`).join(", ")}) ON COMMIT DROP`
+				`CREATE TABLE ${printObjectName(signInCarrier)} (${signInColumns.map((c) => `${quoteIdent(c)} "pg_catalog"."text"`).join(", ")}) ${heapAccess} ON COMMIT DROP`
 			)
 		case "copySignIns":
 			return out.line(
@@ -4431,7 +4458,10 @@ export const printCatalogCommands = (statement: CatalogStatement): NonEmptyReado
  * session holds the stage granted or not at all.
  */
 export const printStageCreate = (
-	statement: Extract<StageStatement, { readonly kind: "createStage" | "createAdded" }>
+	statement: Extract<
+		StageStatement,
+		{ readonly kind: "createStage" | "createAdded" | "createCarrier" }
+	>
 ): string => printCatalogCommands(statement).join(";\n")
 
 /**
