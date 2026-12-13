@@ -193,13 +193,18 @@ check("a load streams PGCOPY, each column checked", () => {
 	])
 })
 
-check("each role decodes its own claims", () => {
-	const payload = (o) => ({ tag: "JsonObject", members: new Map(Object.entries(o)) })
-	const author = m.web.roles.author.claims(payload({ sub: "u", org: payload({ id: "o" }) }))
+check("each role decodes its own claims from the principal payload's token", () => {
+	const object = (o) => ({ tag: "JsonObject", members: new Map(Object.entries(o)) })
+	// packages/edge oauth/attest.ts principalPayload: { token, attested: { memberships } }
+	const payload = (token, attested = object({ memberships: [] })) =>
+		object({ token: object(token), attested })
+	const author = m.web.roles.author.claims(payload({ sub: "u", org: object({ id: "o" }) }))
 	assert.deepEqual(encoded(author), { sub: "u", org: "o" })
 	assert.equal(m.web.roles.author.json({ sub: "u", org: "o" }), '{"org":"o","sub":"u"}')
-	refused(m.web.roles.author.claims(payload({ sub: "u" })), ["org"])
+	refused(m.web.roles.author.claims(payload({ sub: "u" })), ["token", "org"])
 	assert.deepEqual(encoded(m.web.roles.reader.claims(payload({ sub: "u" }))), { sub: "u" })
+	// a token claim is never read from the attestation
+	refused(m.web.roles.reader.claims(payload({}, object({ sub: "u" }))), ["token", "sub"])
 })
 
 check("a verifier case decides an EXPLAIN document", () => {

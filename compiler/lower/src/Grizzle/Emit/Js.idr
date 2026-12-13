@@ -53,35 +53,11 @@ cardinalityText Many = "Many"
 -- ---------------------------------------------------------------------------------------------------------------
 -- Programs
 
-||| A program's value: its case's members in the contract's order (docs/generated-module.md "The five cases"). The
-||| one check left to run is a write's or load's calls against its roles (one call per role).
+||| A program's value: its case's members in the contract's order (docs/generated-module.md "The five cases"). Its
+||| roles are a map, each once, and a write's or load's calls are that map's values, one per role by type.
 export
 programValue : ProgramSpec -> Outcome TsExpr
-programValue p =
-  if length (nub (roles p)) /= length (roles p) then ice ("Emit.Js: program " ++ programName p ++ " names a role twice") else
-  case shape p of
-    ReadCase card ps =>
-      Done (EObject (common "Read" ++
-        [("prepared", prepared m ps), ("cardinality", str (cardinalityText card)), ("decode", rowsDecoder card src out)]))
-    PageCase form =>
-      Done (EObject (common "Page" ++ [("form", pageForm form), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
-    WriteCase calls refusals =>
-      mapOutcome (\cs => EObject (common "Write" ++
-          [("calls", cs), ("outcome", rowsDecoder One src out), ("refusals", EArray (map refusal refusals))]))
-        (byRole calls)
-    LoadCase copies calls refusals =>
-      andThen (gatherAll copyTable (forget copies)) (\tables =>
-        mapOutcome
-          (\cs => EObject (common "Load" ++
-             [ ("stagingTables", EArray tables), ("calls", cs), ("outcome", rowsDecoder One src out)
-             , ("refusals", EArray (map refusal refusals)) ]))
-          (byRole calls))
-    WatchCase ps liveKey relation keyPositions refresh =>
-      Done (EObject (common "Watch" ++
-        [ ("snapshot", prepared m ps), ("decode", rowDecoder src out), ("keyOf", keyEncoder LiveKeyForm liveKey)
-        , ("live", EObject [ ("relation", str relation)
-                           , ("key", EArray (map (EInteger . natToInteger) (forget keyPositions)))
-                           , ("refresh", prepared m refresh) ]) ]))
+programValue p = valueOf (shape p) (roles p)
   where
     prog : String
     prog = programName p
@@ -96,7 +72,11 @@ programValue p =
     out = output p
 
     common : String -> List (String, TsExpr)
-    common tag = [("tag", str tag), ("name", str prog), ("roles", strs (roles p))]
+    common tag = [("tag", str tag), ("name", str prog), ("roles", strs (roleNames p))]
+
+    ||| Each role's call of its own function, keyed by role (`RoleCalls<I, R>`).
+    byRole : TotalMap String (PreparedSpec WholeInput) -> TsExpr
+    byRole calls = EObject (map (\(r, ps) => (r, prepared m ps)) (mapToList calls))
 
     ||| A keyset page's cursor holds its key; a positioned page's the next position.
     pageCursor : PageSpec -> TsExpr
@@ -112,14 +92,6 @@ programValue p =
       EObject [ ("tag", str "Bidirectional"), ("first", prepared m first), ("after", prepared m after)
               , ("last", prepared m last), ("before", prepared m before) ]
     pageForm (PositionedSpec at _ _ _) = EObject [("tag", str "Positioned"), ("at", prepared m at)]
-
-    ||| Each role's call of its own function, keyed by role (`RoleCalls<I, R>`): its keys are exactly the program's
-    ||| roles, each once, or it is an ICE (a role without a call, or a call without a role).
-    byRole : List1 (String, PreparedSpec WholeInput) -> Outcome TsExpr
-    byRole (c ::: cs) =
-      if sort (map fst (c :: cs)) == sort (roles p) && length (nub (map fst (c :: cs))) == length (c :: cs)
-        then Done (EObject (map (\(r, ps) => (r, prepared m ps)) (c :: cs)))
-        else ice ("Emit.Js: the calls of program " ++ prog ++ " are not one per role")
 
     ||| A refusal: `{ sqlstate, constraint, id, violating }`, its violating keys from DETAIL or by a read after the
     ||| rollback under the same principal.
@@ -139,6 +111,29 @@ programValue p =
       mapOutcome (\e => EObject [("copy", str (copy c)), ("columns", jsonExpr (columns c)), ("encode", e)])
         (copyEncoder m (inputPath c) (fields c))
 
+    ||| The value of a program of each case, its roles' map typed by the case (a write's or load's role holds its call).
+    valueOf : (sh : CaseSpec) -> TotalMap String (CallOf sh) -> Outcome TsExpr
+    valueOf (ReadCase card ps) _ =
+      Done (EObject (common "Read" ++
+        [("prepared", prepared m ps), ("cardinality", str (cardinalityText card)), ("decode", rowsDecoder card src out)]))
+    valueOf (PageCase form) _ =
+      Done (EObject (common "Page" ++ [("form", pageForm form), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
+    valueOf (WriteCase refusals) calls =
+      Done (EObject (common "Write" ++
+          [("calls", byRole calls), ("outcome", rowsDecoder One src out), ("refusals", EArray (map refusal refusals))]))
+    valueOf (LoadCase copies refusals) calls =
+      mapOutcome
+        (\tables => EObject (common "Load" ++
+           [ ("stagingTables", EArray tables), ("calls", byRole calls), ("outcome", rowsDecoder One src out)
+           , ("refusals", EArray (map refusal refusals)) ]))
+        (gatherAll copyTable (forget copies))
+    valueOf (WatchCase ps liveKey relation keyPositions refresh) _ =
+      Done (EObject (common "Watch" ++
+        [ ("snapshot", prepared m ps), ("decode", rowDecoder src out), ("keyOf", keyEncoder LiveKeyForm liveKey)
+        , ("live", EObject [ ("relation", str relation)
+                           , ("key", EArray (map (EInteger . natToInteger) (forget keyPositions)))
+                           , ("refresh", prepared m refresh) ]) ]))
+
 export
 programDecl : ProgramSpec -> Outcome TsDecl
 programDecl p =
@@ -149,10 +144,11 @@ programDecl p =
 
 ||| A role: `{ name, dbRole, claims, json }`, its claims decoded from a verified Clerk payload and printed as the
 ||| canonical JSON the prologue sets.
-roleValue : RoleSpec -> TsExpr
-roleValue r =
-  EObject [ ("name", str (roleName r)), ("dbRole", str (dbRole r))
-          , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r)) ]
+roleValue : (String, RoleSpec) -> (String, TsExpr)
+roleValue (name, r) =
+  ( name
+  , EObject [ ("name", str name), ("dbRole", str (dbRole r))
+            , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r)) ] )
 
 ||| One verifier case: `{ statement, prepare, explain, verdictOf }`, its verdict the runtime's judgement of an EXPLAIN
 ||| document against the plan the compiler chose (`R.kit.verdictOf(expected)`).
@@ -163,32 +159,18 @@ verifyCaseValue v =
           , ("verdictOf", ERun KitVerdictOf [jsonValue (expected v)]) ]
 
 ||| A login's value: its name, its data members (Emit.Contract's JSON, in the contract's order), the verifier with its
-||| cases, and its roles by name, each once (two roles of one name are an ICE).
-||| A claim's wire is a scalar, a text, bytes, or a refinement type over one: claims are flat token members.
-scalarClaim : Wire -> Bool
-scalarClaim w = case readScalar w of
-  IsScalar _  => True
-  NotScalar _ => False
-
+||| cases, and its roles by name. Every member is the record's, each once, and every claim flat, by type.
 export
-loginValue : LoginSpec -> Outcome TsExpr
+loginValue : LoginSpec -> TsExpr
 loginValue l =
-  let names = map roleName (loginRoles l) in
-  if length (nub names) /= length names
-    then ice ("Emit.Js: login " ++ loginName l ++ " has two roles of one name")
-    else if any (\(k, _) => elem k (the (List String) ["name", "verifier", "roles"])) (loginMembers l)
-            || length (nub (map fst (loginMembers l))) /= length (loginMembers l)
-    then ice ("Emit.Js: login " ++ loginName l ++ "'s data members hold one this module prints itself")
-    else if any (\r => any (not . scalarClaim . wire) (claims r)) (loginRoles l)
-    then ice ("Emit.Js: login " ++ loginName l ++ " has a claim that is no scalar (claims' JSON is canonical only flat)")
-    else Done (EObject (("name", str (loginName l)) :: map (\(k, j) => (k, jsonExpr j)) (loginMembers l)
-       ++ [ ("verifier", EObject [ ("lockKey", str (verifierLockKey l)), ("record", jsonExpr (verifierRecord l))
-                                 , ("cases", EArray (map verifyCaseValue (verifyCases l))) ])
-          , ("roles", EObject (map (\r => (roleName r, roleValue r)) (loginRoles l))) ]))
+  EObject (("name", str (loginName l)) :: map (\(k, j) => (k, jsonExpr j)) (loginDataMembers (loginData l))
+    ++ [ ("verifier", EObject [ ("lockKey", str (verifierLockKey l)), ("record", jsonExpr (verifierRecord l))
+                              , ("cases", EArray (map verifyCaseValue (verifyCases l))) ])
+       , ("roles", EObject (map roleValue (mapToList (loginRoles l)))) ])
 
 export
 loginDecl : LoginSpec -> Outcome TsDecl
-loginDecl l = andThen (exportedName (loginExport l)) (\n => mapOutcome (DConst n (loginType l) . frozen) (loginValue l))
+loginDecl l = mapOutcome (\n => DConst n (loginType l) (frozen (loginValue l))) (exportedName (loginExport l))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One module's values

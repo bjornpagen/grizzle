@@ -103,7 +103,7 @@ public export
 data RouteCase : CaseSpec -> Type where
   RouteRead  : RouteCase (ReadCase c ps)
   RoutePage  : RouteCase (PageCase f)
-  RouteWrite : RouteCase (WriteCase cs rs)
+  RouteWrite : RouteCase (WriteCase rs)
 
 ||| One route: a program an endpoint serves, which is a read, a page or a write by type.
 public export
@@ -231,7 +231,7 @@ authorizeOf l role p routable = go (shape p) routable
     go (PageCase f) RoutePage =
       ERun AuthorizePage
         [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (input p), ERun JsonPage [rowOut]]
-    go (WriteCase _ _) RouteWrite =
+    go (WriteCase _) RouteWrite =
       ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (input p), rowOut]
 
 ||| The most bytes a route's JSON body may hold: its input within the encoder's budget at its worst-case JSON, a
@@ -285,7 +285,7 @@ checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)
       let path = routePath l (roleOf e) (program r) in
       if login e /= loginName l
         then Internal (MkIce ("Emit.Http: endpoint " ++ name (declName (endpoint e)) ++ " is not login " ++ loginName l ++ "'s"))
-        else if not (elem (roleOf e) (roles (program r)))
+        else if not (elem (roleOf e) (roleNames (program r)))
           then Internal (MkIce ("Emit.Http: program " ++ programName (program r) ++ " may not run as " ++ roleOf e))
           else case lookupMap path seen of
             Found () => go seen rest

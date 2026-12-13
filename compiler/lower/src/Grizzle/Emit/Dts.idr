@@ -54,10 +54,12 @@ programInterfaces p =
   , namedRecord (rowTypeName p) (fieldTypes (output p)) ]
 
 claimsInterfaces : LoginSpec -> List TsDecl
-claimsInterfaces l = map claimsInterface (loginRoles l)
+claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))
   where
-    claimsInterface : RoleSpec -> TsDecl
-    claimsInterface r = namedRecord (claimsTypeName l r) (map (\c => MkTsField (member c) (wireType (wire c))) (claims r))
+    claimsInterface : (String, RoleSpec) -> TsDecl
+    claimsInterface (name, r) =
+      namedRecord (claimsTypeName l name)
+        (map (\(m, c) => MkTsField m (wireType (scalarWire (wire c)))) (mapToList (claims r)))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One module's declarations

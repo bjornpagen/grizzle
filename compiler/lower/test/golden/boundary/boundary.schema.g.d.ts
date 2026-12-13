@@ -65,8 +65,8 @@ export interface LoadItemsRow {
 }
 
 export interface Web_AuthorClaims {
-	readonly sub: string;
 	readonly org: string;
+	readonly sub: string;
 }
 
 export interface Web_ReaderClaims {

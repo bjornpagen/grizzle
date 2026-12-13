@@ -61,7 +61,7 @@ data ConfirmField : Type where
 public export
 data Confirm : CaseSpec -> Type where
   NoConfirm : Confirm c
-  Elicit    : (message : String) -> (fields : List ConfirmField) -> Confirm (WriteCase cs rs)
+  Elicit    : (message : String) -> (fields : List ConfirmField) -> Confirm (WriteCase rs)
 
 ||| A tool: its name, the route it calls (as the MCP endpoint's principal), how it meets MCP Apps, its confirmation.
 public export

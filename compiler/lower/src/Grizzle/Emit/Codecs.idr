@@ -512,13 +512,31 @@ violatingRow (_ ::: cols) = EArrow [param "r"] (ERun KitKeyText [EArray (go 0 ((
 -- ---------------------------------------------------------------------------------------------------------------
 -- JSON: claims, and an endpoint's body and answer
 
-||| A claim: its member name in the claims record, its JSON path in a verified Clerk payload, its wire type.
+||| Where a claim is read in the payload every role decodes (packages/edge oauth/attest.ts `principalPayload`,
+||| `{ token, attested }`): the credential's verified claims, or the server's attestation (Desc ClaimsSource
+||| `attested`, the caller's Clerk memberships read on every call), so nothing a token states can pass for an attested
+||| fact.
+public export
+data ClaimSource : Type where
+  FromToken    : ClaimSource
+  FromAttested : ClaimSource
+
+||| The payload member a claim source reads.
+export
+sourceMember : ClaimSource -> String
+sourceMember FromToken    = "token"
+sourceMember FromAttested = "attested"
+
+||| A claim, by its member name in the claims record (a role's `TotalMap`, so each name once): its source, its JSON
+||| path under that source's member, and its wire type, a scalar, a text, bytes or a refinement type over one, so the
+||| claims' canonical JSON is flat by type. The path names at least the attribute, so a claim never reads its source's
+||| whole member.
 public export
 record Claim where
   constructor MkClaim
-  member : String
-  jsonPath : List String
-  wire : Wire
+  source : ClaimSource
+  jsonPath : List1 String
+  wire : ScalarWire
 
 ||| Who supplied a JSON value: a caller's body (its refinement types and texts are checked by PostgreSQL when the call
 ||| binds them: the domain CHECK, DomainRefused), or a verified token's claims, which no statement binds as a domain
@@ -610,26 +628,32 @@ export
 clerkTokenBytes : Bits64
 clerkTokenBytes = 4096
 
-||| A role's claims decoder: a verified Clerk payload (`JsonObject`) to the role's typed claims, each claim read at its
-||| JSON path by its wire type's reader and refused with that path, under the token's byte bound.
+||| A role's claims decoder: the edge's principal payload (`JsonObject`, `{ token, attested }`) to the role's typed
+||| claims, each claim read at its source's member and JSON path by its wire type's reader and refused with that path,
+||| under the token's byte bound.
 export
-claimsDecoder : List Claim -> TsExpr
-claimsDecoder cs =
+claimsDecoder : TotalMap String Claim -> TsExpr
+claimsDecoder claims =
+  let cs = mapToList claims in
   EArrow [paramFor cs "p"]
     (ERun JsonDecode [bits64Expr clerkTokenBytes, EKitArrow [] (kitUseFor cs) [] (EObject (map claimMember cs))])
   where
-    claimMember : Claim -> (String, TsExpr)
-    claimMember (MkClaim m path w) = (m, jsonRead FromClaims w (EKit JAt [local "p", strings path]) path)
+    claimMember : (String, Claim) -> (String, TsExpr)
+    claimMember (m, MkClaim src path w) =
+      let at = sourceMember src :: forget path in
+      (m, jsonRead FromClaims (scalarWire w) (EKit JAt [local "p", strings at]) at)
 
-||| The claims' canonical JSON for the prologue (`grizzle_r.claims`): members in ascending order of their UTF-8 bytes,
-||| as docs/desc.md's canonical JSON (`R.json.canonical` writes them without whitespace).
+||| The claims' canonical JSON for the prologue (`grizzle_r.claims`): members in ascending order of their UTF-8 bytes
+||| (the map's own order, code points ordering as UTF-8 bytes do), as docs/desc.md's canonical JSON
+||| (`R.json.canonical` writes them without whitespace).
 export
-claimsJson : List Claim -> TsExpr
-claimsJson cs =
-  EArrow [paramFor cs "k"] (ERun JsonCanonical [EArray (map entry (sortBy (\a, b => compare (member a) (member b)) cs))])
+claimsJson : TotalMap String Claim -> TsExpr
+claimsJson claims =
+  let cs = mapToList claims in
+  EArrow [paramFor cs "k"] (ERun JsonCanonical [EArray (map entry cs)])
   where
-    entry : Claim -> TsExpr
-    entry (MkClaim m _ w) = EArray [EString m, jsonWrite w (EProp (local "k") m)]
+    entry : (String, Claim) -> TsExpr
+    entry (m, MkClaim _ _ w) = EArray [EString m, jsonWrite (scalarWire w) (EProp (local "k") m)]
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The program view Emit.Dts and Emit.Js print from
@@ -719,18 +743,29 @@ public export
 data CaseSpec : Type where
   ReadCase  : Cardinality -> PreparedSpec WholeInput -> CaseSpec
   PageCase  : PageSpec -> CaseSpec
-  ||| A write: each role's call of its own write function (the role's writer owns it), and its refusals.
-  WriteCase : (calls : List1 (String, PreparedSpec WholeInput)) -> List RefusalSpec -> CaseSpec
-  ||| A load: its COPYs, each role's call of its own apply function, and its refusals.
-  LoadCase  : List1 CopySpec -> (calls : List1 (String, PreparedSpec WholeInput)) -> List RefusalSpec -> CaseSpec
+  ||| A write: its refusals (each role's call of its own write function is the program's `roles`, `CallOf`).
+  WriteCase : List RefusalSpec -> CaseSpec
+  ||| A load: its COPYs and its refusals (each role's call of its own apply function is the program's `roles`).
+  LoadCase  : List1 CopySpec -> List RefusalSpec -> CaseSpec
   ||| A watch: its snapshot, the row members of its live key, its relation (`schema.table`), its key columns'
   ||| positions in a pgoutput tuple, and the statement that re-reads rows by changed key.
   WatchCase : PreparedSpec WholeInput -> (liveKey : List1 (String, ScalarWire)) -> (relation : String)
            -> (keyPositions : List1 Nat) -> (refresh : PreparedSpec RefreshInput) -> CaseSpec
 
+||| What a role holds in a program of a case: a write's or a load's role its call of its own function (the role's
+||| writer owns it), any other case's role nothing.
+public export
+CallOf : CaseSpec -> Type
+CallOf (WriteCase _)  = PreparedSpec WholeInput
+CallOf (LoadCase _ _) = PreparedSpec WholeInput
+CallOf (ReadCase _ _)  = ()
+CallOf (PageCase _)    = ()
+CallOf (WatchCase _ _ _ _ _) = ()
+
 ||| One program of a generated module: its declaration and (erased) the digest of the IR it was lowered from (the
-||| access proofs' index), its export name, its program name, the roles that may run it, its input and
-||| output fields, where its result fields come from, its input's byte budget and its case.
+||| access proofs' index), its export name, its program name, its input and output fields, where its result fields
+||| come from, its input's byte budget, its case, and the roles that may run it, each once by the map, a write's or
+||| load's each with its call, so a role without a call or a call without a role is not expressible.
 public export
 record ProgramSpec where
   constructor MkProgramSpec
@@ -738,20 +773,24 @@ record ProgramSpec where
   0 programDigest : Digest
   exportName : String
   programName : String
-  roles : List String
   input : List (String, Wire)
   output : List (String, Wire)
   source : RowSource
   maxInputBytes : Bits64
   shape : CaseSpec
+  roles : TotalMap String (CallOf shape)
 
-||| A role of a login: its name, the PostgreSQL role its calls `SET ROLE` to, its claims.
+||| The names of the roles that may run a program, ascending.
+export
+roleNames : ProgramSpec -> List String
+roleNames p = mapKeys (roles p)
+
+||| A role of a login, by its name (the login's `TotalMap`): the PostgreSQL role its calls `SET ROLE` to, its claims.
 public export
 record RoleSpec where
   constructor MkRoleSpec
-  roleName : String
   dbRole : String
-  claims : List Claim
+  claims : TotalMap String Claim
 
 ||| One plan the elected verifier checks: its statement's name, its PREPARE and EXPLAIN texts, and the plan it is
 ||| decided against (the chosen plan's nodes as EXPLAIN names them, data `R.kit.verdictOf` reads).
@@ -764,26 +803,54 @@ record VerifySpec where
   verifyExplainOn : String
   expected : Json
 
-||| A login: its export name, the login role's name, its data members but `name`, `verifier` and `roles`
-||| (Emit.Contract's JSON, in the contract's member order; `name` is printed from `loginName`, so the value and its
-||| type cannot disagree), the verifier's lock key, record statement and cases, and its roles.
+||| A login's data members, each Emit.Contract's JSON (`loginJson`), printed in this order, the contract's: every
+||| member but `name` (printed from `loginName`, so the value and its type cannot disagree), `verifier` and `roles`,
+||| which the login prints itself, so no member can be missing, repeated or one of those three.
+public export
+record LoginData where
+  constructor MkLoginData
+  bindingFormatVersion : Json
+  fingerprint : Json
+  contractId : Json
+  connections : Json
+  loadConnections : Json
+  slaMillis : Json
+  fence : Json
+  domains : Json
+  prologue : Json
+  handshake : Json
+  cacheProbe : Json
+  lease : Json
+  live : Json
+
+||| A login's data members as `(name, value)`, in the contract's order.
+export
+loginDataMembers : LoginData -> List (String, Json)
+loginDataMembers d =
+  [ ("bindingFormatVersion", bindingFormatVersion d), ("fingerprint", fingerprint d), ("contractId", contractId d)
+  , ("connections", connections d), ("loadConnections", loadConnections d), ("slaMillis", slaMillis d)
+  , ("fence", fence d), ("domains", domains d), ("prologue", prologue d), ("handshake", handshake d)
+  , ("cacheProbe", cacheProbe d), ("lease", lease d), ("live", live d) ]
+
+||| A login: its export name, the login role's name, its data members, the verifier's lock key, record statement and
+||| cases, and its roles by name, each once by the map.
 public export
 record LoginSpec where
   constructor MkLoginSpec
   loginExport : String
   loginName : String
-  loginMembers : List (String, Json)
+  loginData : LoginData
   verifierLockKey : String
   verifierRecord : Json
   verifyCases : List VerifySpec
-  loginRoles : List RoleSpec
+  loginRoles : TotalMap String RoleSpec
 
 ||| Whether a program writes: a write or a load (an endpoint's route is a read, a page or a write by type; see
 ||| Emit.Http's `RouteCase`).
 export
 caseWrites : CaseSpec -> Bool
-caseWrites (WriteCase _ _)  = True
-caseWrites (LoadCase _ _ _) = True
+caseWrites (WriteCase _)  = True
+caseWrites (LoadCase _ _) = True
 caseWrites _                = False
 
 ||| The TypeScript name of a declaration derived from an export name (`titles`, `Input` -> `TitlesInput`).
@@ -805,8 +872,8 @@ rowTypeName : ProgramSpec -> TsName
 rowTypeName p = typeNameOf (exportName p) "Row"
 
 export
-claimsTypeName : LoginSpec -> RoleSpec -> TsName
-claimsTypeName l r = typeNameOf (loginExport l) ("_" ++ capitalized (roleName r) ++ "Claims")
+claimsTypeName : LoginSpec -> (role : String) -> TsName
+claimsTypeName l r = typeNameOf (loginExport l) ("_" ++ capitalized r ++ "Claims")
 
 named : TsName -> TsType
 named n = TRef n []
@@ -825,25 +892,25 @@ programType : ProgramSpec -> TsType
 programType p =
   let i = named (inputTypeName p)
       row = named (rowTypeName p)
-      rs = literals (roles p)
+      rs = literals (roleNames p)
   in case shape p of
        ReadCase One _         => TRun TyRead [i, row, rs]
        ReadCase Many _        => TRun TyRead [i, TArray row, rs]
        PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", rs]
        PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", rs]
        PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", rs]
-       WriteCase _ refusals   => TRun TyWrite [i, row, literals (map constraintId refusals), rs]
-       LoadCase _ _ refusals  => TRun TyLoad [i, row, literals (map constraintId refusals), rs]
+       WriteCase refusals     => TRun TyWrite [i, row, literals (map constraintId refusals), rs]
+       LoadCase _ refusals    => TRun TyLoad [i, row, literals (map constraintId refusals), rs]
        WatchCase _ _ _ _ _    => TRun TyWatch [i, row, rs]
 
 ||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"role", <Login><Role>Claims>; ... }>`.
 export
 loginType : LoginSpec -> TsType
 loginType l =
-  TRun TyLogin [TLitString (loginName l), TRecord (map roleField (loginRoles l))]
+  TRun TyLogin [TLitString (loginName l), TRecord (map roleField (mapKeys (loginRoles l)))]
   where
-    roleField : RoleSpec -> TsField
-    roleField r = MkTsField (roleName r) (TRun TyRole [TLitString (roleName r), named (claimsTypeName l r)])
+    roleField : String -> TsField
+    roleField r = MkTsField r (TRun TyRole [TLitString r, named (claimsTypeName l r)])
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Refinement types a module names
@@ -898,12 +965,12 @@ mutual
 export
 moduleRefinements : List ProgramSpec -> List LoginSpec -> Refinements
 moduleRefinements ps ls =
-  foldl (\acc, l => foldl roleRefinements acc (loginRoles l))
+  foldl (\acc, l => foldl roleRefinements acc (map snd (mapToList (loginRoles l))))
         (foldl (\acc, p => fieldRefinements (fieldRefinements acc (input p)) (output p)) (Distinct emptyMap) ps)
         ls
   where
     roleRefinements : Refinements -> RoleSpec -> Refinements
-    roleRefinements acc r = foldl (\a, c => refinementsOf a (wire c)) acc (claims r)
+    roleRefinements acc r = foldl (\a, (_, c) => refinementsOf a (scalarWire (wire c))) acc (mapToList (claims r))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- An endpoint body's bound

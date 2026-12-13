@@ -66,6 +66,10 @@ meta = Record "\"qti\".\"meta\"" [("lang", text 8), ("tags", Array (text 16))]
 part : Wire
 part = Record "\"qti\".\"part\"" [("n", Scalar WInt4), ("body", Bytea 64)]
 
+||| Roles that run a program of a case with no call each (a read, a page, a watch).
+readers : List String -> TotalMap String ()
+readers = foldl (\m, r => insertMap r () m) emptyMap
+
 shape : Wire
 shape = Sum (("Circle", [("radius", Scalar WFloat8)]) ::: [("Square", [("side", Scalar WInt4)]), ("Dot", [])])
 
@@ -75,7 +79,7 @@ shape = Sum (("Circle", [("radius", Scalar WFloat8)]) ::: [("Square", [("side", 
 ||| A nested result: each row holds a composite and an array of composites, read in result-key order.
 nested : ProgramSpec
 nested =
-  MkProgramSpec (path DeclQuery "nested") ir "nested" "nested" ["author", "reader"]
+  MkProgramSpec (path DeclQuery "nested") ir "nested" "nested"
     [("org", text 64)]
     [("id", itemIdWire), ("title", text 128), ("meta", meta), ("parts", Array part), ("at", Scalar WTimestamp)]
     Columns 1024
@@ -83,11 +87,12 @@ nested =
        [column "id" "\"qti\".\"ItemId\"", column "title" "text", column "meta" "\"qti\".\"meta\""
        , column "parts" "\"qti\".\"part\"[]", column "at" "timestamp"]
        [Member ["org"] (text 64)]))
+    (readers ["author", "reader"])
 
 ||| A positioned page: a seek on an int8 position from the first position or the cursor's, never OFFSET.
 itemsAt : ProgramSpec
 itemsAt =
-  MkProgramSpec (path DeclQuery "itemsAt") ir "itemsAt" "itemsAt" ["reader"]
+  MkProgramSpec (path DeclQuery "itemsAt") ir "itemsAt" "itemsAt"
     [("org", text 64)]
     [("position", Scalar WInt8), ("title", text 128)]
     Columns 256
@@ -95,24 +100,25 @@ itemsAt =
        (prepared "s_itemsAt" ["text", "int8", "int8"] [column "position" "int8", column "title" "text"]
           [Member ["org"] (text 64), PositionFrom 1, LimitPlusOne])
        "position" (ScalarOf WInt8) Int8Position))
+    (readers ["reader"])
 
 ||| A write of an array of one-byte texts (each element checked), refused by its key's SQLSTATE and constraint.
 tagItem : ProgramSpec
 tagItem =
-  MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" "tagItem" ["author"]
+  MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" "tagItem"
     [("item", itemIdWire), ("tags", Array (text 1))]
     [("item", itemIdWire), ("tags", Array (text 1))]
     OneRecord 64
-    (WriteCase
-       (("author", prepared "s_tagItem" ["\"qti\".\"ItemId\"", "text[]"] [column "tagItem" "\"qti\".\"tagItemRow\""]
-          [Member ["item"] itemIdWire, Member ["tags"] (Array (text 1))]) ::: [])
-       [MkRefusalSpec "23505" "Tag_pkey" "Tag.key" ViolatingFromDetail])
+    (WriteCase [MkRefusalSpec "23505" "Tag_pkey" "Tag.key" ViolatingFromDetail])
+    (singletonMap "author"
+       (prepared "s_tagItem" ["\"qti\".\"ItemId\"", "text[]"] [column "tagItem" "\"qti\".\"tagItemRow\""]
+          [Member ["item"] itemIdWire, Member ["tags"] (Array (text 1))]))
 
 ||| A sum in the input and in the result, and a numeric(5,2) input checked against its typmod, and an
 ||| integral numeric exact past 2^53 both ways.
 measure : ProgramSpec
 measure =
-  MkProgramSpec (path DeclQuery "measure") ir "measure" "measure" ["reader"]
+  MkProgramSpec (path DeclQuery "measure") ir "measure" "measure"
     [("shape", shape), ("factor", Scalar (WNumeric (NumericFixed 5 2))), ("copies", Scalar (WNumeric NumericIntegral))]
     [("shape", shape), ("area", Scalar (WNumeric NumericAny)), ("copies", Scalar (WNumeric NumericIntegral))]
     Columns 128
@@ -120,11 +126,12 @@ measure =
        [column "shape" "\"qti\".\"shape\"", column "area" "numeric", column "copies" "numeric"]
        [ Member ["shape"] shape, Member ["factor"] (Scalar (WNumeric (NumericFixed 5 2)))
        , Member ["copies"] (Scalar (WNumeric NumericIntegral)) ]))
+    (readers ["reader"])
 
 ||| A live read: a keyed snapshot and its refresh by changed keys.
 itemsLive : ProgramSpec
 itemsLive =
-  MkProgramSpec (path DeclQuery "itemsLive") ir "itemsLive" "itemsLive" ["reader"]
+  MkProgramSpec (path DeclQuery "itemsLive") ir "itemsLive" "itemsLive"
     [("org", text 64)]
     [("id", itemIdWire), ("title", text 128)]
     Columns 128
@@ -133,11 +140,12 @@ itemsLive =
        (("id", DomainOf itemId (TextOf (MkTextFacts 34 CheckNfc))) ::: []) "qti.Item" (0 ::: [])
        (prepared "s_itemsLive_refresh" ["text", "text[]"] [column "id" "\"qti\".\"ItemId\"", column "title" "text"]
           [Member ["org"] (text 64), LiveKeys]))
+    (readers ["reader"])
 
 ||| A load: one staging table streamed by COPY, then the apply call.
 loadItems : ProgramSpec
 loadItems =
-  MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" "loadItems" ["author"]
+  MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" "loadItems"
     [("items", Array (Record "\"qti\".\"t_items\"" [("id", itemIdWire), ("rank", Scalar WInt8)]))]
     [("loaded", Scalar WInt8)]
     OneRecord 4096
@@ -145,8 +153,8 @@ loadItems =
        (MkCopySpec "COPY \"qti\".\"t_items\" (\"id\", \"rank\") FROM STDIN (FORMAT binary)"
           (JArray [column "id" "\"qti\".\"ItemId\"", column "rank" "int8"]) ["items"]
           (("id", DomainOf itemId (TextOf (MkTextFacts 34 CheckNfc))) ::: [("rank", ScalarOf WInt8)]) ::: [])
-       (("author", prepared "s_loadItems" [] [column "loadItems" "\"qti\".\"loadItemsRow\""] []) ::: [])
        [])
+    (singletonMap "author" (prepared "s_loadItems" [] [column "loadItems" "\"qti\".\"loadItemsRow\""] []))
 
 programs : List ProgramSpec
 programs = [nested, itemsAt, tagItem, measure, itemsLive, loadItems]
@@ -160,19 +168,21 @@ simple n = statement n ("SELECT " ++ n) [] []
 web : LoginSpec
 web =
   MkLoginSpec "web" "web"
-    [ ("bindingFormatVersion", JInt 1), ("fingerprint", JString "f_1"), ("contractId", JString "c_1")
-    , ("connections", JInt 2), ("loadConnections", JInt 1), ("slaMillis", JInt 5000)
-    , ("fence", JObject [("sqlstate", JString "GZ001"), ("constraint", JString "grizzle_fence"), ("diagnose", simple "s_diagnose")])
-    , ("domains", JArray [JObject [("constraint", JString "ItemId_check"), ("domain", JString "ItemId")]])
-    , ("prologue", simple "s_prologue"), ("cacheProbe", JObject [("read", simple "s_read"), ("bump", simple "s_bump")])
-    , ("handshake", simple "s_handshake")
-    , ("lease", JObject [("statement", simple "s_lease"), ("ttlMillis", JInt 30000)])
-    , ("live", JObject [("slot", JString "grizzle_qti"), ("publication", JString "grizzle_qti")]) ]
+    (MkLoginData (JInt 1) (JString "f_1") (JString "c_1") (JInt 2) (JInt 1) (JInt 5000)
+       (JObject [("sqlstate", JString "GZ001"), ("constraint", JString "grizzle_fence"), ("diagnose", simple "s_diagnose")])
+       (JArray [JObject [("constraint", JString "ItemId_check"), ("domain", JString "ItemId")]])
+       (simple "s_prologue") (simple "s_handshake")
+       (JObject [("read", simple "s_read"), ("bump", simple "s_bump")])
+       (JObject [("statement", simple "s_lease"), ("ttlMillis", JInt 30000)])
+       (JObject [("slot", JString "grizzle_qti"), ("publication", JString "grizzle_qti")]))
     "42" (simple "s_record")
     [MkVerifySpec "s_nested" "PREPARE v_nested AS SELECT 1" "EXPLAIN (FORMAT JSON) EXECUTE v_nested"
        "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v_nested" (JObject [("Node Type", JString "Index Scan")])]
-    [ MkRoleSpec "author" "r_author" [MkClaim "sub" ["sub"] (text 64), MkClaim "org" ["org", "id"] (text 64)]
-    , MkRoleSpec "reader" "r_reader" [MkClaim "sub" ["sub"] (text 64)] ]
+    (insertMap "author"
+       (MkRoleSpec "r_author"
+          (insertMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))
+             (singletonMap "org" (MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc))))))
+       (singletonMap "reader" (MkRoleSpec "r_reader" (singletonMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))))))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The files
