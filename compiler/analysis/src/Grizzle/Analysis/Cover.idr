@@ -25,6 +25,8 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Analysis.Closure
+import Grizzle.Desc.Ast
+import Grizzle.Check.Schema
 
 %default total
 
@@ -86,6 +88,56 @@ record Dependencies where
   constructor MkDependencies
   relations : TotalMap QualName RelDeps
   inclusions : List Inclusion
+
+||| The dependencies a checked schema declares: each relation's column count and keys (its primary key, then each
+||| declared key), and its inclusion dependencies. An inclusion is recorded `AtCommit`: this pass does not read how it is
+||| enforced, and `AtCommit` is the premise that holds either way. Computed attributes contribute no dependency yet (a
+||| missing dependency proves less, never something false).
+export
+dependenciesOf : CheckedSchema -> Dependencies
+dependenciesOf c =
+  let rels = concatMap (\sd => map (\r => MkQualName (MkSchemaName sd.name.text) r.name.text) sd.relations)
+                       (neToList (checkedDesc c).schemas)
+   in MkDependencies (mapFromList (map (\q => (q, relDeps q)) rels)) (concatMap inclusionsOut rels)
+  where
+    position : List String -> String -> Lookup Bits32
+    position names n = go 0 names
+      where
+        go : Bits32 -> List String -> Lookup Bits32
+        go _ [] = Missing
+        go i (m :: ms) = if m == n then Found i else go (i + 1) ms
+
+    positions : List String -> List String -> Lookup (List Bits32)
+    positions _ [] = Found []
+    positions names (n :: ns) = case position names n of
+                                  Missing => Missing
+                                  Found p => mapLookup (p ::) (positions names ns)
+
+    keysOf : List String -> List SchemaConstraint -> List (NonEmpty Bits32)
+    keysOf _ [] = []
+    keysOf names (KeyOf _ cols :: rest) =
+      case positions names cols of
+        Found ps => case neFromList ps of
+                      HasElements k => k :: keysOf names rest
+                      EmptyList => keysOf names rest
+        Missing => keysOf names rest
+    keysOf names (_ :: rest) = keysOf names rest
+
+    relDeps : QualName -> RelDeps
+    relDeps q = let names = columnNamesOf c q
+                 in MkRelDeps (cast (length names)) (keysOf names (relationConstraints c q)) []
+
+    inclusionsOut : QualName -> List Inclusion
+    inclusionsOut q = concatMap out (relationConstraints c q)
+      where
+        out : SchemaConstraint -> List Inclusion
+        out (InclusionOut _ parent pairs) =
+          case (positions (columnNamesOf c q) (map fst pairs), positions (columnNamesOf c parent) (map snd pairs)) of
+            (Found fs, Found ts) => case neFromList (zip fs ts) of
+                                      HasElements ps => [MkInclusion q parent ps AtCommit]
+                                      EmptyList => []
+            _ => []
+        out _ = []
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Goals and their proofs

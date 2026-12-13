@@ -24,6 +24,8 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
+import Grizzle.Check.Schema
+import Grizzle.Logical.Build
 
 %default total
 
@@ -202,6 +204,12 @@ constraintPlans : Dependencies -> List WriteEffects -> List DeclaredConstraint -
 constraintPlans deps writes cs =
   let decided = redundancy deps cs
    in MkConstraintPlans (mapFromList (concatMap (\w => map (\(c, r) => ((w.writePath, c.constraintPath), planOne c r w)) decided) writes))
+
+||| The pass the pipeline runs on the optimized programs. Until the effects of a LogicalSet's writes are read (15-16
+||| Dec), every constraint is `Checked` for every write: checking a provable constraint is slow, never wrong.
+export
+entailConstraints : CheckedSchema -> LogicalSet -> ConstraintPlans
+entailConstraints _ _ = MkConstraintPlans emptyMap
 
 ||| The decision for one write and one constraint; `Checked` for a pair no proof was found for.
 export

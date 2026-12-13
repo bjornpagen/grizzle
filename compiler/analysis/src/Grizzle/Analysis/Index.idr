@@ -26,6 +26,7 @@ import Grizzle.Types
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
 import Grizzle.Logical.Rel
+import Grizzle.Logical.Build
 
 %default total
 
@@ -388,3 +389,11 @@ demandsOfRel origin r = concatMap regionDemands (regionsOf r)
 export
 coveredByPlan : IndexPlan -> SeekDemand -> Bool
 coveredByPlan plan d = isFound (indexServing plan.indexes (shapeOf d))
+
+||| The keyed reads of every program of an installation (INTERFACES-V1 section 7).
+export
+demandsOf : LogicalSet -> List SeekDemand
+demandsOf set = concatMap programDemands (logicalPrograms set)
+  where
+    programDemands : LogicalProgram -> List SeekDemand
+    programDemands p = concatMap (\t => demandsOfRel (programPath p) t.someRel) (programTerms p)
