@@ -21,6 +21,7 @@
 		"./internal/plan/common.ts": "./src/plan/common.ts",
 		"./internal/plan/domain.ts": "./src/plan/domain.ts",
 		"./internal/plan/decode.ts": "./src/plan/decode.ts",
+		"./internal/plan/load.ts": "./src/plan/load.ts",
 		"./internal/plan/migrate.ts": "./src/plan/migrate.ts",
 		"./internal/plan/migration.ts": "./src/plan/migration.ts",
 		"./internal/plan/openapi.ts": "./src/plan/openapi.ts",

@@ -131,7 +131,7 @@ const noRows: OutputRows = []
  * (runtime/write/witness.ts statementRelations, hostJudgement), or of its own CHECKs where a level above's refused it
  * (aboveJudgement).
  */
-interface WitnessContext {
+export interface WitnessContext {
 	readonly violation: WriteEntry["witness"]["classify"]
 	readonly statement: (at: StatementAt) => WrittenAt
 }
@@ -195,7 +195,7 @@ const collectParam = (
  * The values of the declared parameters by name: a ChangeSet.bind value under its private name, else the caller's,
  * which the call's boundary read (HostCall `params`).
  */
-const declaredParams = (
+export const declaredParams = (
 	declared: ReadonlyArray<CallerParamDecl>,
 	params: ParamValues,
 	bindings: ReadonlyMap<string, ParamValue>
@@ -405,6 +405,8 @@ const measuredStatements = (
 export interface EncodedInputs extends ExecutionInputs {
 	readonly kind: "encoded"
 	readonly written: WrittenStatements
+	/** How its inputs travel (MeasuredWrite `transport`), which its frame's advice is read by. */
+	readonly transport: MeasuredWrite["transport"]
 	readonly again: () => BoundWrite
 }
 
@@ -423,6 +425,7 @@ const writtenInputs = (
 	Result.map(writtenStatements(measured), (written) => ({
 		kind: "encoded",
 		written,
+		transport: measured.transport,
 		again: againOf(entry, params, Arr.map(admitted, admittedSnapshot)),
 		...params.ready
 	}))
@@ -483,7 +486,7 @@ export const encodedInputs = (
  * The failure a classified refusal is: the laws' refusal (InvariantRejected), a fact outside the world relation
  * (OutsideWorld), any other failure as itself, and a defect as a defect.
  */
-const classifiedFailure = (classified: Classified): Effect.Effect<never, ApplyError> => {
+export const classifiedFailure = (classified: Classified): Effect.Effect<never, ApplyError> => {
 	switch (classified.kind) {
 		case "rejected":
 			return Effect.fail(
@@ -503,7 +506,7 @@ const classifiedFailure = (classified: Classified): Effect.Effect<never, ApplyEr
  * execution is: the statement itself, one of its staged carriers' fills, or the COPY of a stage it is the first to read,
  * sent right before it (`copy`), whose refusal is its reader's.
  */
-interface SentStatement {
+export interface SentStatement {
 	readonly statement: FlightStatement
 	readonly part: ExecutionPart | "staging"
 }
@@ -519,7 +522,7 @@ const executed = (one: SentStatement): boolean => one.part !== "staging"
  * The origin of the write's statement at `index`: the statement sent there, or a read-back, whose statements follow
  * every sent one.
  */
-const statementOrigin = (sent: ReadonlyArray<SentStatement>, index: number): FailureOrigin => {
+export const statementOrigin = (sent: ReadonlyArray<SentStatement>, index: number): FailureOrigin => {
 	const one = sent[index]
 	return one === undefined
 		? { kind: "readBack", index }
@@ -559,6 +562,18 @@ const sessionFailure = (
 }
 
 /**
+ * The meaning of the server's refusal `failure` of a write's statement at `origin` (outcomes classifyServerError), over
+ * the rows the write states (WitnessContext): the one classification of a write's refusal, which a call's refused
+ * statement (`flightFailure`) and COMMIT (`commitRefusal`) read, and a load's replay of its least refused document
+ * (adapter/load/run.ts) reads alike.
+ */
+export const refusalOf = (
+	failure: ServerError,
+	origin: FailureOrigin,
+	context: WitnessContext
+): Classified => classifyServerError(failure, { ...context, origin })
+
+/**
  * What a write's failed flight means, but a refusal at COMMIT (`commitRefusal`): a refused statement is classified at
  * its origin; the fence's refusal is StaleSnapshot; any other refused prologue, which only a login that lost the role's membership meets, is the server's.
  */
@@ -570,10 +585,7 @@ const flightFailure = (
 	switch (failure._tag) {
 		case "BatchRefused":
 			return classifiedFailure(
-				classifyServerError(failure.failure, {
-					...context,
-					origin: statementOrigin(sent, failure.index)
-				})
+				refusalOf(failure.failure, statementOrigin(sent, failure.index), context)
 			)
 		case "CommitLost":
 			return Effect.fail(new CommitUnknown({ why: failure.why, standing: failure.standing }))
@@ -599,13 +611,13 @@ const flightFailure = (
  * unmatched, a refusal `entry`'s witness reads as unmatched, has the witness `diagnose` reads of it
  * (`unmatchedWitness`), where the server reports none.
  */
-const commitRefusal = (
+export const commitRefusal = (
 	failure: ServerError,
 	context: WitnessContext,
 	entry: WriteEntry,
 	diagnose: (unmatched: Unmatched) => Effect.Effect<Witness, ApplyError>
 ): Effect.Effect<never, ApplyError> => {
-	const classified = classifyServerError(failure, { ...context, origin: { kind: "commit" } })
+	const classified = refusalOf(failure, { kind: "commit" }, context)
 	const unmatched = entry.witness.unmatched(failure)
 	return classified.kind === "rejected" && unmatched !== undefined
 		? Effect.flatMap(diagnose(unmatched), (witness) =>
@@ -853,7 +865,7 @@ export const writeStatements = (
  * How a refusal of a write's statement is judged on the host, over the rows the statements fill (bind.ts BoundWrite
  * `stated`), which `stated` gives the first time a refusal is judged: its witness the stated row that breaks the law.
  */
-const witnessContext = (entry: WriteEntry, stated: () => StatedRows): WitnessContext => {
+export const witnessContext = (entry: WriteEntry, stated: () => StatedRows): WitnessContext => {
 	const rows = once(stated)
 	return {
 		violation: entry.witness.classify,
