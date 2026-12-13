@@ -1,6 +1,6 @@
 #!/bin/bash
 # Lane KILLS' observers: each directory under compiler/test/kills/ holding an .ipkg is an independent observer of one
-# claim (cover/: Analysis.Cover's inclusion timing; utf8/: the byte boundary's UTF-8 decoder). This installs the grizzle packages the observer's manifest depends
+# claim (utf8/: the byte boundary's UTF-8 decoder). This installs the grizzle packages the observer's manifest depends
 # on, in compiler/test/build.sh's order and environment, into a scratch prefix, builds the observer and runs it; its exit
 # is the observer's. Run compiler/test/build.sh first (it leaves each package's build/ directory behind).
 #

@@ -8,9 +8,9 @@
 # (compiler/core/test/run.sh) and each of lane KILLS' observers (compiler/test/kills/<name>/, by observe.sh). A red
 # observer is one that exits non-zero or prints a line starting FAIL.
 #
-# First the baseline (no break): the observers red there are named, and count for no control. Then for each control:
-# KILLED when the gate (build.sh) fails, naming its failing line; else SURVIVED, with the observers that turn red under
-# it (green at the baseline). A SURVIVED control is a hole in the gate; one no observer detects is a claim nothing checks.
+# First the baseline (no break): the observers red there are named. Then each control, one after another: KILLED when
+# the gate (build.sh) fails, naming its failing line; else SURVIVED, with the observers that detect it: those reporting
+# a failure the baseline did not (verdict's signature). A SURVIVED control is a hole in the gate; one no observer detects is a claim nothing checks.
 # An observer that detects no control another observer misses adds no distinct detection: the census names each.
 # A census, not a gate: land-push does not run it. It exits 1 while any control survives the gate.
 #
@@ -24,9 +24,9 @@ scratch="${XDG_CACHE_HOME:-$HOME/.cache}/grizzle/kills-gate"
 mkdir -p "$scratch"
 
 controls=(engine-absent engine-main-broken test-import-missing library-import-missing test-fails test-package-deleted
-	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested
+	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
-	merge-unordered output-column-erased utf8-surrogate utf8-overlong)
+	merge-unordered output-column-erased utf8-surrogate utf8-overlong utf8-beyond-max)
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -70,8 +70,7 @@ mutate_test-package-deleted() { rm -r "$1/compiler/plan/test"; }
 
 # A test prints a failure and exits 0 (LogicalTest's failing arm returned `pure ()` at f381f9ad).
 mutate_printed-failure-exit-0() {
-	edit "$1/compiler/ir/test/src/LogicalTest.idr" \
-		's/^  let failures = maskFailures ++ equalityFailures ++ renameFailures$/  let failures = [MkFailure "kills" "a check made to fail"] ++ maskFailures ++ equalityFailures ++ renameFailures/' '"kills"'
+	edit "$1/compiler/ir/test/src/LogicalTest.idr" 's/^  let failures = maskFailures/  let failures = [MkFailure "kills" "a check made to fail"] ++ maskFailures/' '"kills"'
 }
 # Its observer: the executable's exit status alone (a FAIL line under exit 0 is the hole).
 expect_printed-failure-exit-0() { (cd "$1/compiler/ir/test" && ./build/exec/grizzle-logical-test); }
@@ -88,6 +87,17 @@ mutate_package-emptied() {
 
 # The same with its test package deleted: the gate's synthetic empty binary directory installs a package of no modules.
 mutate_package-emptied-untested() { mutate_package-emptied "$1" && rm -r "$1/compiler/oracle/test"; }
+
+# A checkout copy that is not a git repository (an export): build.sh's key lists sources by git ls-files, which then
+# lists none, so every key is source-free. A first gate of the unbroken copy stores its builds under those keys; then a
+# test module imports a missing module, and the gate takes the stored build of its test package, which it never
+# rebuilds on a cache hit (a library package is reinstalled, so Idris rechecks its changed module: K-GATE-13, found by
+# C-PLAN).
+mutate_keys-degenerate() {
+	rm -rf "$1/.git"
+	"$1/compiler/test/build.sh" > /dev/null 2>&1 || true
+	mutate_test-import-missing "$1"
+}
 
 # --- The compiler's claims -----------------------------------------------------------------------------------------
 
@@ -133,16 +143,15 @@ mutate_mixed-delta-dropped() {
 		'(map (withOld (changedOf b.positions)) a.terms'
 }
 
-# Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' orders
-# unread (Plan.Enumerate's viableMethods).
+# Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered
+# orders unread (Plan.Node's methodViable, which both the enumeration and validatePlan read).
 mutate_merge-unordered() {
-	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^      ordered = any (\\e => let ks = orientedKeys o.rels \[e\]$/      ordered = not (isNil mergeEdges) || any (\\e => let ks = orientedKeys o.rels [e]/' \
-		'ordered = not (isNil mergeEdges)'
+	edit "$1/compiler/plan/src/Grizzle/Plan/Node.idr" 's/^      ordered = any (inKeyOrderOf r o i (relsOf o)) .*$/      ordered = mergeOk/' '      ordered = mergeOk'
 }
 
 # Erase an output column: every printed SELECT block drops its first select-list item (Sql.Print's core).
 mutate_output-column-erased() {
-	edit "$1/compiler/ir/src/Grizzle/Sql/Print.idr" 's/commaSep (items1 sub is)/commaSep (drop 1 (items1 sub is))/' 'drop 1 (items1 sub is)'
+	edit "$1/compiler/ir/src/Grizzle/Sql/Print.idr" 's/"SELECT " ++ distinctText d ++ commaSep (items1 is)/"SELECT " ++ distinctText d ++ commaSep (drop 1 (items1 is))/' 'drop 1 (items1 is)'
 }
 
 # Feed invalid UTF-8 to the engine: the byte boundary's decoder accepts encoded surrogates (ED A0..BF ..)
@@ -157,15 +166,24 @@ mutate_utf8-overlong() {
 	edit "$1/compiler/core/src/Grizzle/Base/Bytes.idr" 's/else if b0 < 0xC2 then IllFormed/else if b0 < 0xC0 then IllFormed/' 'b0 < 0xC0 then IllFormed'
 }
 
+# The same with four-byte leads past F4 (code points above U+10FFFF).
+mutate_utf8-beyond-max() {
+	edit "$1/compiler/core/src/Grizzle/Base/Bytes.idr" 's/else if b0 < 0xF5 then case rest of/else if b0 < 0xF8 then case rest of/' 'b0 < 0xF8 then case rest of'
+}
+
 # --- Running -------------------------------------------------------------------------------------------------------
 
-# observers <root>: each independent observer of the copy, one line `<name> green|red`, its output in <root>.observers.
+# observers <root>: each independent observer of the copy, one line `<name> green|red`, its output in <root>.observers
+# and its signature in <root>.sig/<name>.
 observers() {
 	local root=$1 ipkg dir exe name args out status
 	: > "$root.observers"
+	mkdir -p "$root.sig"
 	for ipkg in "$root"/compiler/*/test/*.ipkg; do
 		dir=$(dirname "$ipkg")
 		exe=$(sed -n 's/^executable[ \t]*=[ \t]*//p' "$ipkg")
+		# A test package of compile-time proofs alone (no executable) is observed by the gate's build of it.
+		[ -n "$exe" ] || continue
 		name=$exe
 		args=()
 		[ "$exe" = grizzle-core-desc-test ] && args=(desc-corpus)
@@ -187,12 +205,20 @@ observers() {
 	done
 }
 
-# verdict <name> <status> <output> <root>: red when the status is non-zero or a line starts FAIL.
+# verdict <name> <status> <output> <root>: red when the status is non-zero or a line starts FAIL. Its signature is the
+# set of what it reported: `exit non-zero` when it did, and each FAIL line with its digits read as # (a measured
+# number is no new failure). A control is detected by an observer whose signature under it holds a line the baseline's
+# does not, so an observer already red at the baseline (a budget over its bound) still detects a new failure.
 verdict() {
 	{
 		echo "=== $1 exit $2"
-		echo "$3" | tail -n 40
+		grep '^FAIL' <<< "$3" | head -n 40
+		echo "$3" | tail -n 20
 	} >> "$4.observers"
+	{
+		[ "$2" = 0 ] || echo "exit non-zero"
+		grep '^FAIL' <<< "$3" | sed 's/[0-9][0-9]*/#/g' || true
+	} | sort -u > "$4.sig/$1"
 	if [ "$2" != 0 ] || grep -q '^FAIL' <<< "$3"; then echo "$1 red"; else echo "$1 green"; fi
 }
 
@@ -201,15 +227,16 @@ copy() {
 	local dir
 	dir=$(mktemp -d "$scratch/$1.XXXXXX")
 	mkdir -p "$dir/compiler"
-	(cd "$compiler" && git ls-files -co --exclude-standard -z . | tar --null -T - -cf -) | tar -xf - -C "$dir/compiler"
+	(cd "$compiler" && git ls-files -co --exclude-standard -z . | tar --null --ignore-failed-read -T - -cf - 2> /dev/null) | tar -xf - -C "$dir/compiler"
 	git -C "$dir" init -q
 	cp "$compiler/../.gitignore" "$dir/.gitignore" 2> /dev/null || true
 	echo "$dir"
 }
 
-# run <control> <baseline reds>: the control's verdict line; 1 when it survives the gate.
+# run <control>: the control's verdict line; 1 when it survives the gate. The baseline keeps its observers'
+# signatures in $scratch/baseline.sig, which each control's are read against.
 run() {
-	local name=$1 reds=$2 dir log status observed o detected
+	local name=$1 dir log status observed o detected
 	dir=$(copy "$name")
 	log="$dir.log"
 	if [ "$name" != baseline ] && ! "mutate_$name" "$dir" > "$log" 2>&1; then
@@ -228,11 +255,19 @@ run() {
 	cat "$dir.observers" >> "$log"
 	rm -f "$dir.observers"
 	if [ "$name" = baseline ]; then
+		rm -rf "$scratch/baseline.sig"
+		mv "$dir.sig" "$scratch/baseline.sig"
 		rm -rf "$dir"
 		echo "baseline gate passes; observers red without any break: $(awk '$2 == "red" {printf "%s ", $1}' <<< "$observed")(green: $(awk '$2 == "green" {printf "%s ", $1}' <<< "$observed")), log $log"
 		return 0
 	fi
-	detected=$(awk -v reds=" $reds " '$2 == "red" && index(reds, " " $1 " ") == 0 {printf "%s ", $1}' <<< "$observed")
+	detected=
+	for o in $(awk '{print $1}' <<< "$observed"); do
+		if [ -n "$(comm -13 "$scratch/baseline.sig/$o" "$dir.sig/$o" 2> /dev/null || cat "$dir.sig/$o")" ]; then
+			detected="$detected$o "
+		fi
+	done
+	rm -rf "$dir.sig"
 	if declare -F "expect_$name" > /dev/null; then
 		echo "--- observer expect_$name" >> "$log"
 		"expect_$name" "$dir" >> "$log" 2>&1 || detected="${detected}expect_$name "
@@ -250,20 +285,13 @@ for name in "${selected[@]}"; do
 		exit 2
 	}
 done
-base=$(run baseline "")
-echo "$base"
-reds=$(sed -n 's/^baseline gate passes; observers red without any break: \(.*\)(green:.*/\1/p' <<< "$base")
+run baseline
+# The controls run one after another: a census is read once, never waited on, so it takes no more of the machine than
+# one gate does.
 survived=0
-pids=()
 for name in "${selected[@]}"; do
-	run "$name" "$reds" > "$scratch/$name.verdict" &
-	pids+=("$!")
-done
-i=0
-for name in "${selected[@]}"; do
-	wait "${pids[$i]}" || survived=1
+	run "$name" > "$scratch/$name.verdict" || survived=1
 	cat "$scratch/$name.verdict"
-	i=$((i + 1))
 done
 # Each observer's distinct detections: the controls it alone detects. An observer with none adds no distinct detection
 # over this census (a retirement candidate once the census holds every claim the observer was written for).
