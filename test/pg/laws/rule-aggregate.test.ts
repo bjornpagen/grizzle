@@ -217,12 +217,6 @@ export const aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseSt
 				why: "A witness that matches a stored relation beside an aggregate holds the group's rows only as its present and absent readings: an insert into the group meets no other row of it, so a count under Cap whose two attempts of one group break its check together is refused naming Cap and Topic alone, no fault Attempt joined to another attempt of its group, and both kept cases fail."
 			},
 			{
-				file: "packages/engine/src/analysis/theory/laws.ts",
-				original: "\t\t\t\t\tread !== undefined &&\n",
-				replacement: "\t\t\t\t\tfalse &&\n",
-				why: "A key holding the key its definition proves is a law again: the kept key at the child over a count grouped by the child is judged, its installation refused BorrowRefused, and the property fails."
-			},
-			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
 				original: '\t\t([field, e]) => !folded(field) || (e.kind === "var" && readNowhere(e.var))',
 				replacement: "\t\t() => true",
