@@ -19,6 +19,7 @@ import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { loadForm } from "#adapter/load/bind.ts"
 import type { ServedLoad } from "#compiler/plan/load.ts"
+import { elderAnalysed, elderSizingOf, generationsAt, generationsTemplate } from "#test/pg/load/generations.fixtures.ts"
 import { loadStores } from "#test/pg/load/plans.dictionary.ts"
 import {
 	drawnLoadInstall,
@@ -111,19 +112,41 @@ const storeOf = (situation: Situation, installed: Installed): Store => {
 			}
 		case "Lineage's load file over an empty store":
 			return { sizing: [], premises: [], seeks: "unjudged" }
+		case "Generations' load file over Elder sized and analysed":
+			return { sizing: elderSizingOf(installed), premises: [elderAnalysed(installed)], seeks: "judged" }
 	}
 }
 
-/** Whether a situation's load file is Shelf's. */
-const shelved = (situation: Situation): boolean =>
-	situation !== "Lineage's load file over an empty store"
+/** The test schema whose load file a situation plans: Shelf's, Lineage's or Generations'. */
+const schemaOf = (situation: Situation): "shelf" | "lineage" | "generations" => {
+	switch (situation) {
+		case "Lineage's load file over an empty store":
+			return "lineage"
+		case "Generations' load file over Elder sized and analysed":
+			return "generations"
+		case "Shelf's load file over an empty store":
+		case "Shelf's load file over Head and Page sized past the crossover":
+		case "Shelf's load file over Head and Page sized and analysed":
+			return "shelf"
+	}
+}
 
-/** The loaded member of `installed`'s login: Shelf's `load`, Lineage's one loaded member. */
+/** The login of `installed` a situation's schema loads by. */
+const loginOf = (situation: Situation, installed: Installed) => {
+	switch (schemaOf(situation)) {
+		case "shelf":
+			return shelfAt(installed.declared).login
+		case "lineage":
+			return lineageAt(installed.declared).login
+		case "generations":
+			return generationsAt(installed.declared).login
+	}
+}
+
+/** The loaded member of `installed`'s login: Shelf's `load`, Lineage's and Generations' one loaded member. */
 const loadOf = (situation: Situation, installed: Installed) =>
 	Effect.gen(function* () {
-		const login = shelved(situation)
-			? shelfAt(installed.declared).login
-			: lineageAt(installed.declared).login
+		const login = loginOf(situation, installed)
 		const loads = yield* servedLoadsOf(installed, login, login.workload)
 		return Option.getOrThrow(Arr.head(loads))
 	})
@@ -210,19 +233,23 @@ const probedIn = (situation: Situation, side: SubstrateCase<Installed>) =>
 export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.exhaust(
 	finite(word(loadStores)),
 	{
-		needs: { shelf: Substrate.fresh(shelfTemplate), lineage: Substrate.fresh(lineageTemplate) },
-		box: "the generic plan of every statement of each test schema's load file, no plan advice, over an empty store and Shelf's over Head and Page sized past the crossover",
+		needs: {
+			shelf: Substrate.fresh(shelfTemplate),
+			lineage: Substrate.fresh(lineageTemplate),
+			generations: Substrate.fresh(generationsTemplate)
+		},
+		box: "the generic plan of every statement of each test schema's load file, no plan advice, over an empty store, Shelf's over Head and Page sized past the crossover and analysed, and Generations' over Elder sized and analysed",
 		situations: [...loadStores],
 		check:
-			({ shelf, lineage }, c: Case<Situation>) =>
+			(sides, c: Case<Situation>) =>
 			(situation) =>
 				Effect.gen(function* () {
 					c.note(situation)
-					const side = yield* shelved(situation) ? shelf : lineage
+					const side = yield* sides[schemaOf(situation)]
 					const found = yield* probedIn(situation, side)
 					assertLaw(found)
 					assert.ok(
-						!shelved(situation) || Arr.isReadonlyArrayNonEmpty(found.deletes),
+						schemaOf(situation) !== "shelf" || Arr.isReadonlyArrayNonEmpty(found.deletes),
 						"Shelf's load file deletes Head's dropped rows by tuple id"
 					)
 				}),
@@ -238,7 +265,7 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 					"\t\t\t\t\t: { when: [...when.when, when.expr, ...expr.when], expr: stored(expr.expr) }\n",
 				replacement:
 					"\t\t\t\t\t: { when: [...when.when, when.expr, ...expr.when], expr: expr.expr }\n",
-				why: "An admit that reads a partial generated column (Edition's pred(n)) as its generation's own type, numeric, not the column's, binds the referenced key's column through a cast no index of it seeks: the store probe seeks a prefix of the key and filters the rest."
+				why: "An admit that reads a partial generated column (a heir's pred(n), Generations') as its generation's own type, numeric, not the column's, binds the referenced key's column through a cast no index of it seeks: the store probe seeks a prefix of the key and filters the rest."
 			},
 			{
 				file: "packages/engine/src/load/derive.ts",
