@@ -12,7 +12,8 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, String as Str } from "effect"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { capabilitiesOf, type ScalarType, wildcardText } from "#compiler/ir/scalar.ts"
-import { canonicalKey, standsAt, type Visible } from "#compiler/load/visible.ts"
+import { canonicalKey } from "#compiler/physical/ddl/measure.ts"
+import { standsAt, type Visible } from "#compiler/load/visible.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import { col, objectName, types } from "#compiler/sql/build.ts"
@@ -69,7 +70,7 @@ export const aLoadsMapKeysEveryKeyColumnByItsImageUnderEquality = property.exhau
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/load/visible.ts",
+				file: "packages/engine/src/physical/ddl/measure.ts",
 				original: "\timage: (value) => lockKey(value, type, codes).image\n",
 				replacement: "\timage: (value) => cast(value, types.text)\n",
 				why: "A key's map text its value's text: a numeric 1.0 and 1.00 key two rows, a float's -0 and 0 two, where SQL equality holds one."
@@ -120,7 +121,7 @@ export const aKeyWiderThanAFunctionsArgumentsHasNoMap = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/load/visible.ts",
+				file: "packages/engine/src/physical/ddl/measure.ts",
 				original: "\tat.length > keyTextColumns\n",
 				replacement: "\tat.length > keyTextColumns + 1\n",
 				why: "A key of 101 columns rendered: PostgreSQL refuses the statement (54023) where it is installed."

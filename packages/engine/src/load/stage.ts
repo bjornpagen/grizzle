@@ -39,15 +39,8 @@ import { sessionTypeRef } from "#compiler/ir/physical.ts"
 import { int8Exact } from "#compiler/ir/carriers.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { ColumnRead, KeyRead } from "#compiler/load/ingest.ts"
-import {
-	canonicalKey,
-	inKeySet,
-	type KeyColumn,
-	type KeySet,
-	type KeyValues,
-	keyValues,
-	valueAt
-} from "#compiler/load/visible.ts"
+import { canonicalKey, type KeyColumn } from "#compiler/physical/ddl/measure.ts"
+import { inKeySet, type KeySet, type KeyValues, keyValues, valueAt } from "#compiler/load/visible.ts"
 import type { RelationLaws } from "#compiler/laws/model/uniques.ts"
 import {
 	type RowLineage,
@@ -93,6 +86,7 @@ import {
 	type Target,
 	selectNames,
 	targetColumnName,
+	type With,
 	type WithClause
 } from "#compiler/sql/ast.ts"
 import {
@@ -2099,19 +2093,21 @@ export const loadStageOf = (
  * A stratum of a load as its flight sends it, whose rows a load never reads (its refusals are recorded and read by its
  * checks, LoadStatement `refusals`): the CTEs its writes run in, every data-modifying one, a carrier's fill among them
  * (`carriersInserted`), and each CTE one of them reads, and nothing else, so no outcome or read-back rider stands in it,
- * sent as WITH those SELECT of no rows (`stratumStatement`), a statement whose writes are its own top level its one CTE,
- * `load_w`.
+ * run as its last write (`write`, the write no CTE reads, its RETURNING none) with every CTE before it (`with`), so the
+ * stratum is a statement that writes at its top level, which a PL/pgSQL block runs as itself (load/body.ts), where a
+ * SELECT would have no destination for its rows; a statement whose writes are its own top level is its one CTE, `load_w`.
  */
 export interface StratumWrites {
-	readonly with: WithClause
+	readonly with: With
+	readonly write: StratumWrite
 	readonly names: NameMap
 }
 
-/** The statement a load sends for `stratum`: its writes' CTEs, then a select of no rows, no column and no FROM. */
-export const stratumStatement = (stratum: StratumWrites): Select => ({
-	...select(provedCore("oneRow", [], [], [lit.bool(false)])),
-	with: stratum.with
-})
+/** A data-modifying statement of a stratum (StratumWrites `write`). */
+export type StratumWrite = Exclude<CteBody, OperandSelect>
+
+/** The statement a load runs for `stratum`: its last write, every other CTE of it its WITH. */
+export const stratumStatement = (stratum: StratumWrites): StratumWrite => ({ ...stratum.write, with: stratum.with })
 
 /**
  * The stratum of the load-form statement `ast` (StratumWrites): its writes as CTEs, a top-level write the last of them,
@@ -2186,13 +2182,22 @@ const stratumOf = (ast: Dml, names: NameMap): StratumWrites => {
 			`a load's stratum drops a select no write reads that calls a VOLATILE function, whose effect it would lose: ${exprText(lost)}`
 		)
 	}
-	const [first, ...rest] = ctes.filter((c) => kept.has(c.name))
-	return first === undefined
-		? defect(`a load's stratum writes nothing: ${printStatement(ast)}`)
-		: {
-				with: { kind: "ctes", recursive: ast.with.kind === "ctes" && ast.with.recursive, ctes: [first, ...rest] },
-				names
-			}
+	const writes = ctes.filter((c) => kept.has(c.name))
+	const last = writes.at(-1)
+	if (last === undefined) {
+		return defect(`a load's stratum writes nothing: ${printStatement(ast)}`)
+	}
+	/** The last CTE kept is a write: a select is kept only where a later write reads it. */
+	const write = last.query.kind === "select" ? defect("a load's stratum's last CTE is a write") : last.query
+	const [first, ...rest] = writes.slice(0, -1)
+	return {
+		with:
+			first === undefined
+				? { kind: "none" }
+				: { kind: "ctes", recursive: ast.with.kind === "ctes" && ast.with.recursive, ctes: [first, ...rest] },
+		write: { ...write, returning: [] },
+		names
+	}
 }
 
 /**

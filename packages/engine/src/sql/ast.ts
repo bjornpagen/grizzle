@@ -3433,11 +3433,11 @@ export type PlStatement =
 			/**
 			 * A load's session table made by its open (physical/ddl/load-apply.ts openFunction), as the open's owner, the
 			 * apply role: `CREATE TEMP TABLE pg_temp.<name> (<columns>) ON COMMIT DELETE ROWS`, no constraint and no index
-			 * (SessionTable), and, of a stage, `GRANT INSERT ON pg_temp.<name> TO <inserters>`, the one privilege the
+			 * (LoadSessionTable), and, of a stage, `GRANT INSERT ON pg_temp.<name> TO <inserters>`, the one privilege the
 			 * login's world roles hold of it, by which their COPY fills it. Static SQL of its block, a utility statement PL/pgSQL runs as it is.
 			 */
 			readonly kind: "createSessionTable"
-			readonly table: SessionTable
+			readonly table: LoadSessionTable
 			/** The roles a stage's INSERT is granted to: the world roles the login's flight runs as after its prologue's
 			 * SET ROLE, whose COPY fills it. An added table grants none. */
 			readonly inserters: NonEmptyReadonlyArray<string>
@@ -3479,7 +3479,7 @@ export interface PlBlock {
  * A load's session table (PlStatement `createSessionTable`): a stage, which the login COPYs a relation input's rows into
  * (StageCopy), or an added table or a carrier table the apply writes and reads alone (AddedTable, CarrierTable).
  */
-export type SessionTable =
+export type LoadSessionTable =
 	| { readonly kind: "stage"; readonly copy: StageCopy }
 	| { readonly kind: "added"; readonly added: AddedTable }
 	| { readonly kind: "carrier"; readonly carrier: CarrierTable }

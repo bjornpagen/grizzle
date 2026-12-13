@@ -274,16 +274,6 @@ const spelledText = (text: string, spelled: SpelledTypes): string =>
 			})
 		: text
 
-/** `text` as a routine's body holds it: each placeholder spelled `$n::type` (`spelledText`), and each relation input its
- * staged fill, since a routine is sent no Bind arrays and reads each input from its stage (`cutSpelling`). */
-const routineText = (text: string, spelled: SpelledTypes): string =>
-	text.includes("\u0000")
-		? cutSpelling(cutAt(text), (number, type) => {
-				spelled.spelled(number, type)
-				return `$${number}::${type}`
-			})
-		: text
-
 /** `cut` as PostgreSQL reads it: each placeholder as `spell` spells its number and type, and each input hole its
  * staged read (CutHole `input`). */
 export const cutSpelling = (
@@ -3214,7 +3204,7 @@ const sourceLines = (fn: PlFunction): ReadonlyArray<string> => {
 	if (known !== undefined) {
 		return known
 	}
-	const lines = blockLines(form.body).map((line) => routineText(line, new SpelledTypes()))
+	const lines = blockLines(form.body).map((line) => spelledText(line, new SpelledTypes()))
 	sourceLinesOf.set(form, lines)
 	return lines
 }

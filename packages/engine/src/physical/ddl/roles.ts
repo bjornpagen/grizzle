@@ -73,7 +73,7 @@ import {
 } from "#compiler/physical/access/world-views.ts"
 import { namesConstant } from "#compiler/physical/ddl/constants.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/revoke.ts"
 import {
 	emptyUse,
 	structuralRegex,
@@ -792,7 +792,7 @@ const entryDeletes: Readonly<Record<EntryDeletes, ReadonlyArray<"DELETE">>> = {
  * alone. The one derivation of what a role holds on a table: its GRANTs (`writePlan`, `addRole`) print it, and its
  * RoleGrants (`roleGrants`) fold it.
  */
-export type TableGrant =
+type TableGrant =
 	| {
 			readonly kind: "table"
 			readonly relation: string
@@ -838,7 +838,7 @@ const unitedColumnGrants = (
 }
 
 /** The statement of a TableGrant to the role `to`, its relation by its installed table. */
-export const grantStatement =
+const grantStatement =
 	(b: InstallBuilder, to: string) =>
 	(g: TableGrant): Grant | GrantColumns => {
 		const installed = b.names.relation(g.relation)

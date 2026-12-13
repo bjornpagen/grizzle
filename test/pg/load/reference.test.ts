@@ -97,10 +97,10 @@ export const aLoadStoresAChildWhoseParentItsOwnStatementInserts = property.exhau
 						const reader = yield* s.session({ ...ownerSession(), label: "the apply's reader" })
 						/** Each form's installed apply function's body, read from the catalog by the name its call names. */
 						const bodies = yield* Effect.forEach(formsOf(load.variants), (form) => {
-							const called = defined(
-								regex('FROM "([^"]+)"\\."([^"]+)"\\(').exec(form.apply.sql),
-								"the installed function a form's apply calls"
-							)
+							const called = regex('FROM "([^"]+)"\\."([^"]+)"\\(').exec(form.apply.sql)
+							if (called === null) {
+								return Effect.die(`a form's apply calls no installed function: ${form.apply.sql}`)
+							}
 							return reader.values(
 								"SELECT pg_catalog.pg_get_functiondef(p.oid) FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.proname = $2",
 								[defined(called[1], "its schema"), defined(called[2], "its name")]

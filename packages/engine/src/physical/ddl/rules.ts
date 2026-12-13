@@ -84,19 +84,14 @@ import type { Unit } from "#compiler/ir/unit.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { LawModel, RuleTable, RuleTrigger } from "#compiler/laws/model/model.ts"
 import { installedLaw } from "#compiler/laws/model/restate.ts"
-import { entryBytes, type Measured } from "#compiler/load/visible.ts"
+import { canonicalKey, entryBytes, type Measured } from "#compiler/physical/ddl/measure.ts"
 import { loweringEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { needsOf } from "#compiler/logical/needs.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import { lowerComposed, optimizedInput } from "#compiler/lower/optimize/pipeline.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import {
-	definerTrigger,
-	revokedFromPublic,
-	revokeExecute,
-	triggerRefusal,
-	yieldsIn
-} from "#compiler/physical/ddl/definer.ts"
+import { definerTrigger, triggerRefusal, yieldsIn } from "#compiler/physical/ddl/definer.ts"
+import { revokedFromPublic, revokeExecute } from "#compiler/physical/ddl/revoke.ts"
 import {
 	type CapturedRead,
 	captured,
@@ -1987,7 +1982,8 @@ export const addRules = (
 		/** S as its upkeep measures and deletes the rows it changes (DerivedMeasure). */
 		const derivedMeasure: DerivedMeasure = {
 			measured: {
-				key: mapNonEmpty(kept.primary.fields, (f) => ({ column: columnOf(f.name) })),
+				relation: u.relation,
+				key: mapNonEmpty(kept.primary.fields, (f) => canonicalKey(columnOf(f.name), f.type, b.names.codes)),
 				heading: mapNonEmpty(kept.heading, (f) => ({ column: columnOf(f.name) }))
 			},
 			table,

@@ -9,7 +9,7 @@ import {
 import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num, Order } from "effect"
-import { definerTrigger } from "#compiler/physical/ddl/definer.ts"
+import { acts, definerTrigger } from "#compiler/physical/ddl/definer.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { Expr, ObjectName, PlFunction, PlStatement, SqlStatement } from "#compiler/sql/ast.ts"
 import {
@@ -274,7 +274,7 @@ const attachedOf = (t: number, k: number, a: Attachment): ReadonlyArray<SqlState
 
 /** The statements of the installation `sketch` states: its functions, then each relation's triggers. */
 export const statementsOf = (sketch: Sketch): ReadonlyArray<SqlStatement> => [
-	...Arr.flatMap(sketch.triggers, (b, k) => definerTrigger(triggerName(k), [], blockOf(b), "acts")),
+	...Arr.flatMap(sketch.triggers, (b, k) => definerTrigger(triggerName(k), [], blockOf(b), acts)),
 	...(sketch.routine === undefined ? [] : [routineOf(sketch.routine)]),
 	...Arr.flatMap(sketch.tables, (attachments, t) =>
 		Arr.flatMap(attachments, (a, k) => attachedOf(t, k, a))
