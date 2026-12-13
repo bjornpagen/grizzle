@@ -4792,12 +4792,54 @@ const levelJoins = (
 	for (let at = joinCollapseLimit; at < chain.length; at += joinCollapseLimit - 1) {
 		built = problem([{ kind: "unit", unit: built }, ...chain.slice(at, at + joinCollapseLimit - 1)])
 	}
-	return sessionsHashed(built.member, [
+	const sessions = [
 		...new Set([
 			...bound.flatMap((b) => (session(b) ? [b.item.alias] : [])),
 			...antis.flatMap((a) => (a.session ? [a.item.alias] : []))
 		])
-	])
+	]
+	sessionsUnparameterized(
+		[...clauses, ...antis.flatMap((a) => a.on)],
+		sessions,
+		items,
+		classes
+	)
+	return sessionsHashed(built.member, sessions)
+}
+
+/**
+ * Whether every session table of a level (`sessions`, their aliases) is read free of any parameter: no clause reads one
+ * (a sub-link's held at its own levels) beside values of enclosing levels alone (no other item of the level, `items`), and no column of one is in a class an
+ * enclosing level's value fixes (`classes`); a literal or a statement's parameter, the same at every rescan, is none. PostgreSQL applies such a clause, or the class's equality with its value, to the session
+ * table's own scan (initsplan.c distribute_qual_to_rels; equivclass.c generate_base_implied_equalities_const), which
+ * then changes at each value: the hash built of it is built again at every rescan of a LATERAL or a sub-link that holds
+ * it (nodeHashjoin.c ExecReScanHashJoin keeps it only where its inner side's parameters are unchanged), the session
+ * table read whole for each row before the level. An internal compiler error naming it.
+ */
+const sessionsUnparameterized = (
+	clauses: ReadonlyArray<Expr>,
+	sessions: ReadonlyArray<string>,
+	items: ReadonlySet<string>,
+	classes: LevelClasses
+): void => {
+	for (const c of clauses.filter((x) => !sublinked(x))) {
+		const read = [...qualifiersOf(c)]
+		const session = read.find((a) => sessions.includes(a))
+		if (session !== undefined && read.some((a) => !items.has(a)) && read.every((a) => a === session || !items.has(a))) {
+			defect(
+				`the session table ${session} read at a value of an enclosing level, a parameter of its scan, which a hash of it is built again at: state the value as a column of an item of its level, a join clause (sql/bind.ts SessionTable)`
+			)
+		}
+	}
+	for (const [m, read] of classes.reads) {
+		const session = [...read].find((a) => sessions.includes(a))
+		const values = classes.fixed.get(classes.root(m)) ?? []
+		if (session !== undefined && values.some((v) => qualifiersOf(v).size > 0)) {
+			defect(
+				`the session table ${session} read at a value of an enclosing level its class fixes, a parameter of its scan (sql/bind.ts SessionTable)`
+			)
+		}
+	}
 }
 
 /** The aliases of the items a join member joins. */
@@ -7828,15 +7870,12 @@ class Binder {
 	}
 
 	/**
-	 * Whether `source`, read on a join's inner side, would read a session table (SessionTable) again for each row before
-	 * it: the session table itself, or a LATERAL derived table whose query reads one, which PostgreSQL derives again for
-	 * each row. A derived table of no LATERAL is derived once (a one-row fold of a stage among them).
+	 * Whether `source` reads a session table (SessionTable) as itself, which a nested loop never puts on its inner side.
+	 * A derived table reading one, LATERAL or not, is held at its own levels: each session table of them leads its join
+	 * or is hashed, free of any parameter (`sessionsUnparameterized`), so a rescan of the table keeps its hash.
 	 */
 	#session(source: FromSource): boolean {
-		return (
-			((source.kind === "read" || source.kind === "table") && this.#sessionTable(source.table)) ||
-			(source.kind === "derived" && source.lateral !== false && this.#readsSession(source.query))
-		)
+		return (source.kind === "read" || source.kind === "table") && this.#sessionTable(source.table)
 	}
 
 	/**

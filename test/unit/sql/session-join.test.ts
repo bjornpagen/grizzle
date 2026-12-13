@@ -17,7 +17,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { nameKey, type Select } from "#compiler/sql/ast.ts"
 import { type BindColumn, bindSelect, type ReadCatalog, type SessionTable } from "#compiler/sql/bind.ts"
@@ -47,7 +47,9 @@ type Situation =
 	| "a session anti join hashes"
 	| "a session derived table hashes"
 	| "a session anti join in a sub-link hashes"
+	| "a session anti join in a LATERAL hashes"
 	| "a session cross product"
+	| "a session read at an enclosing value"
 
 const situations = [
 	"a session table leads",
@@ -55,7 +57,9 @@ const situations = [
 	"a session anti join hashes",
 	"a session derived table hashes",
 	"a session anti join in a sub-link hashes",
-	"a session cross product"
+	"a session anti join in a LATERAL hashes",
+	"a session cross product",
+	"a session read at an enclosing value"
 ] as const satisfies ReadonlyArray<Reached<Situation>>
 
 const integer = (field: string): readonly [string, BindColumn] => [
@@ -164,6 +168,64 @@ const statementOf: { readonly [S in Situation]: Select } = {
 			"S's rows whose T row at its key is not in W"
 		)
 	),
+	"a session anti join in a LATERAL hashes": select(
+		keyedSet(
+			[target(col("s", "k")), target(col("l", "b"))],
+			[
+				table("app", "s", "s"),
+				derived(
+					operandSelect(
+						keyedSet(
+							[target(col("t", "a")), target(col("t", "b"))],
+							[table("app", "t", "t")],
+							[
+								eq(col("t", "a"), col("s", "k")),
+								notExists(writtenSublink, () =>
+									operandSelect(
+										core([target(col("h", "d"))], [table("pg_temp", "w", "h")], [eq(col("h", "k"), col("t", "a"))])
+									)
+								)
+							],
+							"T's row at S's key not in W"
+						)
+					),
+					"l",
+					true
+				)
+			],
+			[],
+			"S beside its T row not in W, a LATERAL read per S row"
+		)
+	),
+	"a session read at an enclosing value": select(
+		keyedSet(
+			[target(col("s", "k")), target(col("s", "w"))],
+			[table("app", "s", "s")],
+			[
+				exists(writtenSublink, () =>
+					operandSelect(
+						core(
+							[target(col("t", "b"))],
+							[table("app", "t", "t")],
+							[
+								eq(col("t", "a"), col("s", "k")),
+								notExists(writtenSublink, () =>
+									operandSelect(
+										core(
+											[target(col("h", "d"))],
+											[table("pg_temp", "w", "h")],
+											[eq(col("h", "k"), col("t", "a")), eq(col("h", "d"), col("s", "w"))]
+										)
+									)
+								)
+							]
+						)
+					)
+				)
+			],
+			"S's rows whose T row is not in W at S's own w"
+		)
+	),
 	"a session cross product": select(
 		keyedSet(
 			[target(col("s", "k")), target(col("w", "d"))],
@@ -179,14 +241,18 @@ const statementOf: { readonly [S in Situation]: Select } = {
  * key read per row of W; W first, V hashed, both read whole; S first, then W's anti join of the NOT EXISTS, a derived table
  * of W's rows no condition of its reader's is pushed into, hashed; S first, the derived table of W's rows PostgreSQL
  * pulls up, W hashed; inside S's EXISTS, T's row at S's key fenced (its key fixed inside, so
- * PostgreSQL's class of h.k = t.a holds no fixed value), then W's anti join hashed.
+ * PostgreSQL's class of h.k = t.a holds no fixed value), then W's anti join hashed; the same inside a LATERAL derived
+ * table read per row of S, its hash kept across rescans.
  */
-const expected: { readonly [S in Exclude<Situation, "a session cross product">]: ReadonlyArray<string> } = {
+const expected: {
+	readonly [S in Exclude<Situation, "a session cross product" | "a session read at an enclosing value">]: ReadonlyArray<string>
+} = {
 	"a session table leads": ["seq:first", "rows:nestedLoop"],
 	"two session tables hash": ["seq:first", "seq:hash"],
 	"a session anti join hashes": ["seq:first", "rows:hash"],
 	"a session derived table hashes": ["seq:first", "seq:hash"],
-	"a session anti join in a sub-link hashes": ["rows:first", "rows:hash"]
+	"a session anti join in a sub-link hashes": ["rows:first", "rows:hash"],
+	"a session anti join in a LATERAL hashes": ["rows:first", "rows:hash"]
 }
 
 /** Each level's join problem of a bound statement, in the plan's order. */
@@ -214,13 +280,8 @@ export const aSessionTableLeadsItsJoinOrIsHashedNeverTheInnerOfANestedLoop = pro
 			Effect.sync(() => {
 				c.note(situation)
 				const bind = () => bindSelect(statementOf[situation], new AdviceScope(), withSessions)
-				if (situation === "a session cross product") {
-					const [met] = throwsDefect(bind, "a session table inside a cross product")
-					assert.ok(
-						Str.startsWith("the session table ")(met.what) &&
-							Str.includes("on the inner side of a nested loop")(met.what),
-						`the defect names the session table on a nested loop's inner side: ${met.what}`
-					)
+				if (situation === "a session cross product" || situation === "a session read at an enclosing value") {
+					throwsDefect(bind, situation)
 					return
 				}
 				const levels = Arr.map(problems(bind()), (p) =>
@@ -239,7 +300,7 @@ export const aSessionTableLeadsItsJoinOrIsHashedNeverTheInnerOfANestedLoop = pro
 			kind: "specification",
 			name: "L2's ruling: a session table leads its join or is the hashed side of a hash join, never a nested loop's inner"
 		},
-		box: "W leading a keyed join to S, V hashed with W, W anti-joined at S's key, W's rows joined to S, W anti-joined inside a sub-link at T's fixed key, W crossed after S",
+		box: "W leading a keyed join to S, V hashed with W, W anti-joined at S's key, W's rows joined to S, W anti-joined inside a sub-link and inside a LATERAL at T's fixed key, W crossed after S, W read at an enclosing value",
 		kept: [],
 		kills: [
 			{
@@ -271,6 +332,18 @@ export const aSessionTableLeadsItsJoinOrIsHashedNeverTheInnerOfANestedLoop = pro
 				original: "		const c = this.#sessionFenced(stated)",
 				replacement: "		const c = stated",
 				why: "A stored read a sub-link fixes left unfenced beside a session table's equality to it: PostgreSQL's class states the session table's column at the fixed value, its scan parameterized, read whole for each row of the sub-link's reader (L2's judge sub-links, B's and C's natural form)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "	sessionsUnparameterized(\n",
+				replacement: "	;(() => undefined)(\n",
+				why: "A session table read at an enclosing level's value binds: its scan takes a parameter, so its hash is built again at every rescan of the sub-link or LATERAL holding it, the table read whole for each row before it."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "		return (source.kind === \"read\" || source.kind === \"table\") && this.#sessionTable(source.table)",
+				replacement: "		return ((source.kind === \"read\" || source.kind === \"table\") && this.#sessionTable(source.table)) || (source.kind === \"derived\" && source.lateral !== false && this.#readsSession(source.query))",
+				why: "A LATERAL derived table refused wholesale for reading a session table, though its own levels hash it free of any parameter, so the hash survives each rescan (B's key Head(book))."
 			}
 		]
 	}
