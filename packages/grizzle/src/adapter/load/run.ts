@@ -68,12 +68,14 @@ import {
 import {
 	type AttestationRefused,
 	CallInputRefused,
+	type DbConfigRefused,
 	factsBound,
 	type InputTooLarge,
 	type ServerError,
 	stageBound
 } from "#adapter/errors/failures.ts"
 import { connectMigration } from "#adapter/migrate/session.ts"
+import { installedRoleOf } from "#adapter/served/load.ts"
 import type { ConnectRefused, MigrateError } from "#adapter/migrate/errors.ts"
 import type { MigrationConnection } from "#adapter/connection/config.ts"
 import {
@@ -135,6 +137,7 @@ import {
 	rosterCodebook,
 	codeNames,
 	memberFactsOf,
+	type RoleSpace,
 	textParam
 } from "#compiler/plan/runtime.ts"
 import type { OutputRows } from "#compiler/plan/common.ts"
@@ -168,6 +171,8 @@ interface LoadState {
 	readonly pace: Ref.Ref<Pace>
 	/** The session's own tables beside its stages made so far (ServedLoadForm `creates`), each made once. */
 	readonly made: Set<EmittedText>
+	/** The installation's role space, its connection's (MigrationConnection `roles`), which names the roles a replay enters. */
+	readonly roles: RoleSpace
 }
 
 /** The one minting of a LoadSession, `openLoad`'s. */
@@ -745,6 +750,8 @@ interface Replay {
 	readonly entry: WriteEntry
 	readonly factsOf: FactsOf
 	readonly documents: ReadonlyArray<string>
+	/** The roles the call enters as the installation installs them (served/load.ts installedRoleOf): the login's, its world's. */
+	readonly installed: { readonly login: string; readonly world: string }
 }
 
 /**
@@ -797,7 +804,7 @@ const calledRefusal = (
 				...before,
 				frameText(call.savepoint),
 				frameText(call.unmark),
-				frameText(call.enter),
+				{ query: preparedStatement(call.enter, [textParam(replay.installed.login)]), step: "call", read: unread },
 				{ query: oneShotStatement(call.prologue.seal, []), step: "call", read: { kind: "secret" } }
 			],
 			applied,
@@ -805,7 +812,7 @@ const calledRefusal = (
 		)
 		const secret = defined(opened.secret, "the seal's secret, which its flight reads")
 		const frame = writeFrame(
-			prologueOf(call.prologue, call.worldRole, { text: held.text, entered: held.entered }, load.fingerprint),
+			prologueOf(call.prologue, replay.installed.world, { text: held.text, entered: held.entered }, load.fingerprint),
 			nothingImmediate,
 			form.write.advice[inputs.transport]
 		)
@@ -885,7 +892,7 @@ export const openLoad = (
 		}
 		const pace = yield* Ref.make<Pace>(unmeasured)
 		const handle = loadSession(Object.freeze({}))
-		states.set(handle, { session, maxLocksPerTransaction, pace, made: new Set() })
+		states.set(handle, { session, maxLocksPerTransaction, pace, made: new Set(), roles: connection.roles })
 		return handle
 	})
 
@@ -957,7 +964,15 @@ export const apply = (
 	claims: Readonly<Record<string, unknown>>
 ): Effect.Effect<
 	LoadOutcome,
-	LoadFailed | LoadStale | LoadLost | LoadDefect | LoadIngestDied | LoadLocksShort | AttestationRefused | InputTooLarge,
+	| LoadFailed
+	| LoadStale
+	| LoadLost
+	| LoadDefect
+	| LoadIngestDied
+	| LoadLocksShort
+	| AttestationRefused
+	| InputTooLarge
+	| DbConfigRefused,
 	FileSystem.FileSystem
 > =>
 	Effect.gen(function* () {
@@ -973,7 +988,10 @@ export const apply = (
 		const held = claimsOf(contexts, noFacts, attested, noExpiry)
 		const loaded = loadForm(load, held.present)
 		const { facts: factsOf }: { readonly facts: FactsOf } = yield* Effect.promise(() => import(input.facts))
+		const login = yield* Effect.fromResult(installedRoleOf(loading.roles, load.call.loginRole))
+		const world = yield* Effect.fromResult(installedRoleOf(loading.roles, load.call.worldRole))
 		const replay: Replay = {
+			installed: { login, world },
 			loaded,
 			entry: installedEntry({ kind: "load", form: loaded.form }, () => ({
 				program: loaded.write,

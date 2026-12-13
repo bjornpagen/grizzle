@@ -421,26 +421,28 @@ const loadRole = (
 const refusedFile = (reason: ServedLoginRefused): OpenError => new OpenError({ reason })
 
 /**
- * The PostgreSQL role the installation of role space `roles`, its DbConfig's (connection/config.ts ParsedConnection
- * `roles`), installs for the stem a served file names, or the DbConfig's refusal at its role prefix, which takes the
- * role past PostgreSQL's identifier limit (core/identity.ts roleInSpace).
+ * The PostgreSQL role the installation of role space `roles` installs for `stem` (core/identity.ts roleInSpace), as a
+ * served session logs in as it and a load's replay enters it (load/run.ts), or the refusal at the connection's role
+ * prefix, which takes the role past PostgreSQL's identifier limit: the one naming of an installed role by a connection.
  */
-const installedRole = (roles: RoleSpace, stem: string): Result.Result<string, OpenError> => {
+export const installedRoleOf = (roles: RoleSpace, stem: string): Result.Result<string, DbConfigRefused> => {
 	const role = roleInSpace(roles, stem)
 	return role.ok
 		? Result.succeed(role.value)
 		: Result.fail(
-				new OpenError({
-					reason: new DbConfigRefused(
-						faultAt(["DbConfig", "roleSpace"], "prefix", {
-							kind: "installedRole",
-							role: role.error.role,
-							limit: role.error.limit
-						})
-					)
-				})
+				new DbConfigRefused(
+					faultAt(["DbConfig", "roleSpace"], "prefix", {
+						kind: "installedRole",
+						role: role.error.role,
+						limit: role.error.limit
+					})
+				)
 			)
 }
+
+/** installedRoleOf's refusal as the served file's open refuses it. */
+const installedRole = (roles: RoleSpace, stem: string): Result.Result<string, OpenError> =>
+	Result.mapError(installedRoleOf(roles, stem), (reason) => new OpenError({ reason }))
 
 /**
  * Every role of `file`, loaded in its order (loadRole), each installed under `installed`, under the file's one Loading:
