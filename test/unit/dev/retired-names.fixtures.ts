@@ -310,6 +310,11 @@ const allowances: ReadonlyArray<Allowance> = [
 		why: rowSecurity
 	},
 	{
+		file: "compiler/ddl/src/Grizzle/Ddl/Drop.idr",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
 		file: "compiler/ddl/src/Grizzle/Migrate/Axioms.idr",
 		phrase: "AlterTableGetLockLevel",
 		why: pgLockLevel

@@ -95,7 +95,7 @@ columnsRefs (XactColumn _ _ :: cs)                      acc = columnsRefs cs acc
 constraintsRefs : List TableConstraint -> Acc
 constraintsRefs []                                acc = acc
 constraintsRefs (RowCheck _ e :: cs)              acc = exprRefs e (constraintsRefs cs acc)
-constraintsRefs (RefinementCheck _ _ _ p :: cs)   acc = checkRefs p (constraintsRefs cs acc)
+constraintsRefs (ColumnCheck _ _ _ p :: cs)   acc = checkRefs p (constraintsRefs cs acc)
 constraintsRefs (UniqueKey _ _ :: cs)             acc = constraintsRefs cs acc
 
 indexKeysRefs : List IndexKey -> Acc

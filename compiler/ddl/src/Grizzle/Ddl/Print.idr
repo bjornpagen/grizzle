@@ -134,7 +134,7 @@ export
 printTableConstraint : TableConstraint -> String
 printTableConstraint (UniqueKey n k)             = "CONSTRAINT " ++ printIdent n ++ " UNIQUE " ++ parens (keyColumns k)
 printTableConstraint (RowCheck n e)              = "CONSTRAINT " ++ printIdent n ++ " CHECK " ++ parens (printExpr e)
-printTableConstraint (RefinementCheck n col _ p) = namedCheck n (EUnqualCol col) p
+printTableConstraint (ColumnCheck n col _ p) = namedCheck n (EUnqualCol col) p
 
 printTable : TableObj -> String
 printTable t =
@@ -152,6 +152,7 @@ refColumns (PeriodRef ps p tp _) =
   ( commaSep (map (printIdent . fst) ps ++ ["PERIOD " ++ printIdent p])
   , commaSep (map (printIdent . snd) ps ++ ["PERIOD " ++ printIdent tp]), "" )
 
+export
 printForeignKey : ForeignKeyObj -> String
 printForeignKey fk =
   let (cs, ts, act) = refColumns fk.shape in
@@ -180,9 +181,11 @@ includeWords cs = " INCLUDE " ++ parens (identList cs)
 keysWords : NonEmpty IndexKey -> String
 keysWords ks = parens (commaSep (map indexKey (neToList ks)))
 
-printIndex : IndexObj -> String
-printIndex i =
-  let on = printIdent i.name ++ " ON " ++ printQual i.table
+||| An index's CREATE, or its CREATE ... CONCURRENTLY (outside a transaction, no write blocked).
+export
+printIndexWith : (concurrently : Bool) -> IndexObj -> String
+printIndexWith conc i =
+  let on = (if conc then "CONCURRENTLY " else "") ++ printIdent i.name ++ " ON " ++ printQual i.table
       rows = case i.rows of { AllRows => ""; Partial e => " WHERE " ++ printExpr e } in
   case i.spec of
     BtreeIndex u ks inc _ =>
@@ -192,9 +195,11 @@ printIndex i =
     GistIndex ks inc _ => "CREATE INDEX " ++ on ++ " USING gist " ++ keysWords ks ++ includeWords inc ++ rows
     GinIndex ks _ => "CREATE INDEX " ++ on ++ " USING gin " ++ keysWords ks ++ rows
 
-printView : ViewObj -> String
-printView v =
-  "CREATE VIEW " ++ printQual v.name ++ " WITH (security_invoker = true, security_barrier = true) AS " ++ printSelect v.query
+||| A view's CREATE, or its CREATE OR REPLACE.
+export
+printViewWith : (replace : Bool) -> ViewObj -> String
+printViewWith rep v =
+  (if rep then "CREATE OR REPLACE VIEW " else "CREATE VIEW ") ++ printQual v.name ++ " WITH (security_invoker = true, security_barrier = true) AS " ++ printSelect v.query
 
 -- Functions ---------------------------------------------------------------------------------------------------------
 
@@ -224,6 +229,7 @@ returnsWords ReturnsVoid      = "RETURNS void"
 returnsWords (Returns t)      = "RETURNS " ++ printType t
 returnsWords (ReturnsSetOf q) = "RETURNS SETOF " ++ printQual q
 
+export
 signatureOf : QualIdent -> List FnParam -> String
 signatureOf n ps = printQual n ++ parens (commaSep (map (\p => printType p.type) ps))
 
@@ -245,13 +251,15 @@ securityWords : FnSecurity -> (String, List SqlIdent)
 securityWords (DefinerOwnedBy o) = (definerConfig, [o])
 securityWords Invoker            = ("SECURITY INVOKER", [])
 
-printFunction : FunctionObj -> NonEmpty String
-printFunction f =
+||| A function's statements, its CREATE or CREATE OR REPLACE first.
+export
+printFunctionWith : (replace : Bool) -> FunctionObj -> NonEmpty String
+printFunctionWith rep f =
   let sig = signatureOf (fnName f) (fnParams f)
       (lang, text) = sourceWords (fnSource f)
       (sec, owner) = securityWords (fnSecurity f)
       create = unwords
-        [ "CREATE FUNCTION " ++ printQual (fnName f) ++ parens (commaSep (map paramDef (fnParams f)))
+        [ (if rep then "CREATE OR REPLACE FUNCTION " else "CREATE FUNCTION ") ++ printQual (fnName f) ++ parens (commaSep (map paramDef (fnParams f)))
         , resultWords (fnResult f), "LANGUAGE", lang, volatilityWord (fnVolatility f), sec, "AS", printTextLiteral text ]
    in functionStatements create sig owner (fnCallers f)
 
@@ -288,12 +296,14 @@ printGrant (GrantInsert _ t cs r)           = columnGrant "INSERT" t cs (roleIde
 printGrant (GrantUpdate _ t cs r)           = columnGrant "UPDATE" t cs (roleIdent r)
 printGrant (GrantDelete _ t r)              = "GRANT DELETE ON TABLE " ++ printQual t ++ " TO " ++ printIdent (roleIdent r)
 
+export
 commandWord : PolicyCommand -> String
 commandWord ForSelect = "SELECT"
 commandWord ForInsert = "INSERT"
 commandWord ForUpdate = "UPDATE"
 commandWord ForDelete = "DELETE"
 
+export
 clauseWords : RlsClauses c -> String
 clauseWords (SelectUsing u)        = "USING " ++ parens (printExpr u)
 clauseWords (InsertCheck c)        = "WITH CHECK " ++ parens (printExpr c)
@@ -317,9 +327,9 @@ printDdl (DbDomain d)        = neSingleton (printDomain d)
 printDdl (DbComposite c)     = neSingleton (printComposite c)
 printDdl (DbTable t)         = neSingleton (printTable t)
 printDdl (DbForeignKey fk)   = neSingleton (printForeignKey fk)
-printDdl (DbIndex i)         = neSingleton (printIndex i)
-printDdl (DbView v)          = neSingleton (printView v)
-printDdl (DbFunction f)      = printFunction f
+printDdl (DbIndex i)         = neSingleton (printIndexWith False i)
+printDdl (DbView v)          = neSingleton (printViewWith False v)
+printDdl (DbFunction f)      = printFunctionWith False f
 printDdl (DbWriteFunction w) = printWriteFunction w
 printDdl (DbGrant _ g)       = neSingleton (printGrant g)
 printDdl (DbRlsEnable t)     = neSingleton ("ALTER TABLE " ++ printQual t ++ " ENABLE ROW LEVEL SECURITY")

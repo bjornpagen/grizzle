@@ -80,14 +80,20 @@ data KeyShape : Type where
   PlainKey    : (cols : NonEmpty SqlIdent) -> (0 fits : (neLength cols <= 32) = True) -> KeyShape
   TemporalKey : (cols : List SqlIdent) -> (period : SqlIdent) -> (0 fits : (S (length cols) <= 32) = True) -> KeyShape
 
--- A table's other constraints; its primary key is a field of the table, so it has exactly one. A refined column
--- holds its base type and each refinement check stands on the table as a CHECK named from the refinement (a 23514
--- maps back to it), VALUE read as the column, so columns and refinements change online.
+-- Where a column's check comes from: its refinement type (a 23514 maps back to it) or its attribute's own type.
+public export
+data CheckOrigin : Type where
+  FromRefinement    : QualIdent -> CheckOrigin
+  FromAttributeType : CheckOrigin
+
+-- A table's other constraints; its primary key is a field of the table, so it has exactly one. A column holds its
+-- base type and each check of its type stands on the table as a named CHECK, VALUE read as the column, so columns
+-- and refinements change online.
 public export
 data TableConstraint : Type where
-  UniqueKey       : (name : SqlIdent) -> KeyShape -> TableConstraint
-  RowCheck        : (name : SqlIdent) -> SqlExpr NotNull -> TableConstraint
-  RefinementCheck : (name : SqlIdent) -> (column : SqlIdent) -> (refinement : QualIdent) -> CheckPred -> TableConstraint
+  UniqueKey   : (name : SqlIdent) -> KeyShape -> TableConstraint
+  RowCheck    : (name : SqlIdent) -> SqlExpr NotNull -> TableConstraint
+  ColumnCheck : (name : SqlIdent) -> (column : SqlIdent) -> CheckOrigin -> CheckPred -> TableConstraint
 
 -- Every table is a heap table (the printer prints USING heap).
 public export

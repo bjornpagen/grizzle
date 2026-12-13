@@ -4,7 +4,7 @@ module Grizzle.Ddl.Codec
 -- or rebuild orders by them), the statements that created it (the printed DDL is the one equality between an
 -- installed object and a planned one) and the parts a migration diffs by name: a table's persistence, columns
 -- (type, NOT NULL name, fill), primary key and constraints; a domain's base and checks; a function's signature and
--- callers. A stored object holds text, never the AST, so nothing read back can enter an install plan.
+-- callers, and the statement that drops it. A stored object holds text, never the AST, so nothing read back can enter an install plan.
 
 import Data.List
 import Data.String
@@ -21,6 +21,7 @@ import Grizzle.Ddl.Object
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Graph
 import Grizzle.Ddl.Print
+import Grizzle.Ddl.Drop
 
 %default total
 
@@ -69,6 +70,7 @@ record StoredObject where
   kind       : ObjKind
   deps       : List ObjKey
   statements : NonEmpty String
+  drop       : String
   parts      : StoredParts
 
 -- From an object ----------------------------------------------------------------------------------------------------
@@ -82,7 +84,7 @@ storedColumn (XactColumn n nn) = MkStoredColumn (identText n) "xid8" (identText 
 storedConstraint : TableConstraint -> StoredConstraint
 storedConstraint c@(UniqueKey n _)            = MkStoredConstraint UniqueConstraint (MkStoredPart (identText n) (printTableConstraint c))
 storedConstraint c@(RowCheck n _)             = MkStoredConstraint CheckConstraint (MkStoredPart (identText n) (printTableConstraint c))
-storedConstraint c@(RefinementCheck n col _ _) =
+storedConstraint c@(ColumnCheck n col _ _) =
   MkStoredConstraint (RefinementConstraint (identText col)) (MkStoredPart (identText n) (printTableConstraint c))
 
 paramTypes : List FnParam -> List String
@@ -113,7 +115,7 @@ kindAndParts (DbPublication _)   = (KPublication, NoParts)
 ||| The stored form of an object; its dependencies sorted and without repeats.
 export
 storedOf : DbObject lockEv -> StoredObject
-storedOf o = let (k, ps) = kindAndParts o in MkStoredObject (objKey o) k (sort (nub (objDeps o))) (printDdl o) ps
+storedOf o = let (k, ps) = kindAndParts o in MkStoredObject (objKey o) k (sort (nub (objDeps o))) (printDdl o) (printDrop o) ps
 
 -- Text forms of the closed sums, and their inverses by match (no list to drift) ---------------------------------------
 
@@ -229,5 +231,5 @@ partsJson (FunctionParts ts cs) = JObject [("callers", strs cs), ("kind", str "f
 export
 storedJson : StoredObject -> Json
 storedJson s =
-  JObject [ ("deps", JArray (map keyJson s.deps)), ("key", keyJson s.key), ("kind", str (kindText s.kind))
+  JObject [ ("deps", JArray (map keyJson s.deps)), ("drop", str s.drop), ("key", keyJson s.key), ("kind", str (kindText s.kind))
           , ("parts", partsJson s.parts), ("statements", strs (neToList s.statements)) ]

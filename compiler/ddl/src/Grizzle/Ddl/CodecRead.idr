@@ -145,10 +145,11 @@ export
 readStored : JsonPath -> Json -> StoredRead StoredObject
 readStored p v =
   let rp = reverse p in
-  bind (exactly rp ["deps", "key", "kind", "parts", "statements"] v) (\ms =>
+  bind (exactly rp ["deps", "drop", "key", "kind", "parts", "statements"] v) (\ms =>
   bind (field rp ms "deps" (elements readKey)) (\ds =>
+  bind (field rp ms "drop" text) (\dr =>
   bind (field rp ms "key" readKey) (\k =>
   bind (field rp ms "kind" (lookupText kindOf "an object kind")) (\kd =>
   bind (field rp ms "parts" readParts) (\ps =>
   bind (field rp ms "statements" (elements text)) (\ss =>
-  bind (nonEmpty (AtKey "statements" :: rp) "statement" ss) (\ss1 => StoredIs (MkStoredObject k kd ds ss1 ps))))))))
+  bind (nonEmpty (AtKey "statements" :: rp) "statement" ss) (\ss1 => StoredIs (MkStoredObject k kd ds ss1 dr ps)))))))))
