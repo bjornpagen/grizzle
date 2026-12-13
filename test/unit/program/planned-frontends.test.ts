@@ -259,9 +259,10 @@ export const aLoginsFootprintsReadAsItsWorkloadsPlanReadsThemCompileNoChangeSets
 		kills: [
 			{
 				file: "packages/engine/src/program/workload/compile.ts",
-				original: '\t\tcase "answered":\n\t\tcase "changeSet":\n\t\t\treturn Result.ok([])\n',
+				original:
+					'\t\tcase "answered":\n\t\tcase "changeSet":\n\t\tcase "loaded":\n\t\t\treturn Result.ok([])\n',
 				replacement:
-					'\t\tcase "answered":\n\t\t\treturn Result.ok([])\n\t\tcase "changeSet":\n\t\t\treturn Result.map(changeSetIr(program.changeSet, reads.world.kind === "role" ? reads.world.checked : reads.artifacts.checked, reads, clock), () => [])\n',
+					'\t\tcase "answered":\n\t\tcase "loaded":\n\t\t\treturn Result.ok([])\n\t\tcase "changeSet":\n\t\t\treturn Result.map(changeSetIr(program.changeSet, reads.world.kind === "role" ? reads.world.checked : reads.artifacts.checked, reads, clock), () => [])\n',
 				why: "The footprint plan compiles each ChangeSet's front end, as the whole workload plan did for the footprints it read, so the footprints' analyses are one per ChangeSet, and the search fails."
 			}
 		]
