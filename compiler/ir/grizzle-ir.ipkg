@@ -17,4 +17,8 @@ modules = Grizzle.Name,
           Grizzle.Sql.Print,
           Grizzle.Program,
           Grizzle.Emit.Contract,
-          Grizzle.Emit.TsAst
+          Grizzle.Emit.TsAst,
+          Grizzle.Logical.Expr,
+          Grizzle.Logical.Rel,
+          Grizzle.Logical.Write,
+          Grizzle.Logical.Sql
