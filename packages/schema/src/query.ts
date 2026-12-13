@@ -8,6 +8,7 @@ import type * as D from "#schema/desc.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	appendAll,
+	attributesOf,
 	type Bool,
 	type Decl,
 	type Expr,
@@ -16,6 +17,7 @@ import {
 	type Free,
 	freeLeaf,
 	type Heading,
+	headingOf,
 	here,
 	leaf,
 	type Lower,
@@ -33,6 +35,26 @@ export interface Readable<S extends string, H extends Heading> extends Decl {
 	readonly heading: H
 	readonly schema: S
 }
+
+/** The key of a relation parameter's declaration on its handle: this module's alone, so no other code builds one. */
+const declaredParam: unique symbol = Symbol("relationParam")
+
+/**
+ * A relation parameter as a rule reads it: the handle q.relationParam returns, which atom and atomOn read like a
+ * relation. Its declaration (the parameter's name, a frozen copy of its heading as declared, the program declaring it)
+ * sits under a key only this module holds, so no object built or changed elsewhere reads as one.
+ */
+export interface RelationParam<H extends Heading> {
+	readonly [declaredParam]: {
+		readonly name: string
+		readonly heading: H
+		readonly owner: Params
+	}
+}
+
+const isRelationParam = <S extends string, H extends Heading>(
+	r: Readable<S, H> | RelationParam<H>
+): r is RelationParam<H> => declaredParam in r
 
 /** A claims record as a rule reads it. */
 export interface ClaimsOf<S extends string, C extends Heading> extends Decl {
@@ -102,6 +124,11 @@ const isAggregate = (v: HeadValue): v is Aggregate => "aggregate" in v
 /** Parameters a program declares, by name: one type each. */
 export interface Params {
 	readonly add: (name: string, type: (l: Lower) => D.ParamType, span: SourceSpan) => void
+	/**
+	 * Takes `name` for a parameter whose own declaration is refused (a relation parameter of no attribute): the name is
+	 * checked like any declaration's, and nothing is lowered for it.
+	 */
+	readonly claim: (name: string, span: SourceSpan) => void
 	readonly lower: (l: Lower) => ReadonlyArray<D.Param>
 	readonly refusals: () => ReadonlyArray<Refusal>
 }
@@ -110,28 +137,46 @@ export interface Params {
 export const paramsOf = (admits: "parameters" | "none"): Params => {
 	const declared = new Map<
 		string,
-		{ readonly type: (l: Lower) => D.ParamType; readonly span: SourceSpan }
+		| {
+				readonly kind: "typed"
+				readonly type: (l: Lower) => D.ParamType
+				readonly span: SourceSpan
+		  }
+		| { readonly kind: "refused" }
 	>()
 	const refusals: Array<Refusal> = []
+	const take = (name: string, span: SourceSpan): boolean => {
+		appendAll(refusals, [
+			...refusedWhen(
+				declared.has(name),
+				"GZ0104",
+				span,
+				`parameter ${JSON.stringify(name)} is declared twice`
+			),
+			...refusedWhen(
+				admits === "none",
+				"GZ0102",
+				span,
+				`a derived relation takes no parameter (${JSON.stringify(name)})`
+			)
+		])
+		return !declared.has(name)
+	}
 	return {
 		add: (name, type, span) => {
-			appendAll(refusals, [
-				...refusedWhen(
-					declared.has(name),
-					"GZ0104",
-					span,
-					`parameter ${JSON.stringify(name)} is declared twice`
-				),
-				...refusedWhen(
-					admits === "none",
-					"GZ0102",
-					span,
-					`a derived relation takes no parameter (${JSON.stringify(name)})`
-				)
-			])
-			declared.set(name, { type, span })
+			if (take(name, span)) {
+				declared.set(name, { kind: "typed", type, span })
+			}
 		},
-		lower: (l) => [...declared].map(([name, p]) => l.spanned({ name, type: p.type(l) }, p.span)),
+		claim: (name, span) => {
+			if (take(name, span)) {
+				declared.set(name, { kind: "refused" })
+			}
+		},
+		lower: (l) =>
+			[...declared].flatMap(([name, p]) =>
+				p.kind === "typed" ? [l.spanned({ name, type: p.type(l) }, p.span)] : []
+			),
 		refusals: () => refusals
 	}
 }
@@ -194,10 +239,10 @@ export const lookupsOf = <S extends string>(): Lookups<S> => ({
 
 export interface RuleBuilder<S extends string> extends Lookups<S> {
 	/** An atom reading every tuple of `r`. */
-	readonly atom: <H extends Heading>(r: Readable<S, H>) => Row<H>
+	readonly atom: <H extends Heading>(r: Readable<S, H> | RelationParam<H>) => Row<H>
 	/** An atom reading the tuples of `r` meeting the filter's equalities. */
 	readonly atomOn: <H extends Heading>(
-		r: Readable<S, H>,
+		r: Readable<S, H> | RelationParam<H>,
 		filter: (f: Filter<H>) => Filter<H>
 	) => Row<H>
 	/** An atom reading the tuples a set-returning function returns for `args`, each argument a term. */
@@ -209,6 +254,11 @@ export interface RuleBuilder<S extends string> extends Lookups<S> {
 	readonly select: (predicate: Expr<Bool>) => void
 	/** A scalar parameter of the program, by name. */
 	readonly param: <T extends Ty>(name: string, type: FieldType<T>) => Expr<T>
+	/**
+	 * The program's relation parameter `name` of heading `heading`, a set of tuples the caller sends, declared once; `atom`
+	 * and `atomOn` read it like a relation, as often as the rule (or a nested rule) needs.
+	 */
+	readonly relationParam: <H extends Heading>(name: string, heading: H) => RelationParam<H>
 	readonly count: () => Aggregate
 	readonly sum: (arg: Expr<Ty>) => Aggregate
 	readonly mean: (arg: Expr<Ty>) => Aggregate
@@ -269,15 +319,39 @@ export const ruleExpr = <S extends string>(
 	const ordering: Array<D.Ordering & { readonly span: SourceSpan }> = []
 	const takes: Array<{ readonly span: SourceSpan; readonly count: D.Count }> = []
 	const refusals: Array<Refusal> = []
-	const atomOf = <H extends Heading>(r: Readable<S, H>, filter: Filter<H>): Row<H> => {
+	const atomOf = <H extends Heading>(
+		r: Readable<S, H> | RelationParam<H>,
+		filter: (f: Filter<H>) => Filter<H>
+	): Row<H> => {
 		const index = atoms.length
-		atoms.push({
-			span: here(),
-			source: (l) => ({ kind: "relation", name: l.ref(r) }),
-			bindings: filter.bindings
-		})
-		appendAll(refusals, filter.refusals)
-		return rowOfHeading(r.heading, (attribute) => ({ kind: "attribute", atom: index, attribute }))
+		const at = here()
+		const heading = isRelationParam(r) ? r[declaredParam].heading : r.heading
+		const f = filter(filterOf(heading, [], []))
+		if (isRelationParam(r)) {
+			const declared = r[declaredParam]
+			atoms.push({
+				span: at,
+				source: () => ({ kind: "relationParam", name: declared.name }),
+				bindings: f.bindings
+			})
+			appendAll(
+				refusals,
+				refusedWhen(
+					declared.owner !== params,
+					"GZ0103",
+					at,
+					`the relation parameter ${JSON.stringify(declared.name)} is another program's`
+				)
+			)
+		} else {
+			atoms.push({
+				span: at,
+				source: (l) => ({ kind: "relation", name: l.ref(r) }),
+				bindings: f.bindings
+			})
+		}
+		appendAll(refusals, f.refusals)
+		return rowOfHeading(heading, (attribute) => ({ kind: "attribute", atom: index, attribute }))
 	}
 	const aggregate = (fn: D.AggregateFn, arg: Expr<Ty>): Aggregate => ({
 		aggregate: (l) => ({ kind: "aggregate", fn, arg: arg.expr(l) }),
@@ -289,7 +363,7 @@ export const ruleExpr = <S extends string>(
 	}
 	const q: RuleBuilder<S> = {
 		...lookupsOf<S>(),
-		atom: (r) => atomOf(r, filterOf(r.heading, [], [])),
+		atom: (r) => atomOf(r, (f) => f),
 		callAtom: (f, args) => {
 			const at = here()
 			const index = atoms.length
@@ -325,10 +399,28 @@ export const ruleExpr = <S extends string>(
 			])
 			return rowOfHeading(f.heading, (attribute) => ({ kind: "attribute", atom: index, attribute }))
 		},
-		atomOn: (r, filter) => atomOf(r, filtered(r.heading, filter)),
+		atomOn: (r, filter) => atomOf(r, filter),
 		select: (predicate) => {
 			selection.push({ span: here(), predicate })
 			appendAll(refusals, predicate.refusals)
+		},
+		relationParam: (name, heading) => {
+			const at = here()
+			const h = headingOf(heading, at, `the relation parameter ${name}`)
+			if (h.entries.kind === "nonEmpty") {
+				const items = h.entries.items
+				params.add(name, (l) => ({ kind: "relation", heading: attributesOf(items, l) }), at)
+			} else {
+				params.claim(name, at)
+			}
+			appendAll(refusals, h.refusals)
+			return {
+				[declaredParam]: Object.freeze({
+					name,
+					heading: Object.freeze({ ...heading }),
+					owner: params
+				})
+			}
 		},
 		param: (name, type) => {
 			params.add(name, (l) => ({ kind: "scalar", type: type.type(l) }), here())

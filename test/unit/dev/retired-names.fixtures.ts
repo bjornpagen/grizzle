@@ -305,6 +305,18 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/pg/run/runtime.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/run/runtime.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "packages/run/src/live/handoff.ts", phrase: "unit", why: unitWord },
+	{ file: "packages/oracle/src/matrix/qti.ts", phrase: "unit", why: unitWord },
+	{
+		file: "packages/oracle/src/matrix/qti.ts",
+		phrase: "roster",
+		why: "qti-pie's file rosters.ts, in a caller's path, never an enumerated type"
+	},
+	{
+		file: "packages/oracle/src/matrix/qti.ts",
+		phrase: "ledger",
+		why: "qti-pie's package named ledger, in a caller's path, never a migration history"
+	},
+	{ file: "test/unit/schema/qti.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/run/handoff.test.ts", phrase: "unit", why: unitWord },
 	{ file: "packages/run/src/live/leader.ts", phrase: "level", why: isolationLevel },
 	{ file: "packages/run/src/run.ts", phrase: "scope", why: scopeWord },

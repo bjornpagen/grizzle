@@ -47,6 +47,7 @@ export type {
 	SchemaToken,
 	Sum
 } from "#schema/schema.ts"
+export type { RelationParam } from "#schema/query.ts"
 export type { Expr, FieldType, Literal, Refusal, Row } from "#schema/value.ts"
 
 /** A type and its literals. */
