@@ -1,5 +1,6 @@
 import { nominal } from "#compiler/core/brand.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
+import type { SettleText } from "#compiler/runtime/settle.ts"
 import type { WriteText } from "#compiler/runtime/write/parted.ts"
 
 declare const explainTextBrand: unique symbol
@@ -33,7 +34,7 @@ const explainedName = "grizzle_explained"
  * which PostgreSQL folds as constants (postgres.c exec_bind_message marks them PARAM_FLAG_CONST), even under
  * GENERIC_PLAN, which only admits a text whose parameters are unbound.
  */
-export const preparedOf = (statement: WriteText): ExplainText =>
+export const preparedOf = (statement: WriteText | SettleText): ExplainText =>
 	explained(`PREPARE ${explainedName} AS ${statement}`)
 
 /**

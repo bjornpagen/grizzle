@@ -110,6 +110,12 @@ export type BatchStatement = PreparedStatement | OneShotStatement
 export type FramedStatement = BatchStatement | CopyStatement
 
 /**
+ * The text of a named prepared statement: a served login's (WriteText), or the xid read every committing flight ends
+ * with (engine runtime/settle.ts xidRead).
+ */
+export type PreparedText = WriteText | SettleText
+
+/**
  * A served statement: its text runs as its named prepared statement (core/prepared.ts), which pg parses on the
  * session's first use of its name and binds on every use after, so PostgreSQL parses and plans it once per session.
  * Its text is named where generate serves it, so nothing names it per call. Its rows go to its intake as they arrive
@@ -117,7 +123,7 @@ export type FramedStatement = BatchStatement | CopyStatement
  */
 export interface PreparedStatement {
 	readonly _tag: "prepared"
-	readonly text: Prepared<WriteText>
+	readonly text: Prepared<PreparedText>
 	readonly params: ReadonlyArray<Param>
 	readonly intake: RowIntake
 }
@@ -165,7 +171,7 @@ export const copyStatement = (step: StageStep): CopyStatement => ({ _tag: "copy"
 
 /** The served statement of `text` over `params`, its rows kept for its outcome. */
 export const preparedStatement = (
-	text: Prepared<WriteText>,
+	text: Prepared<PreparedText>,
 	params: ReadonlyArray<Param>
 ): PreparedStatement => ({ _tag: "prepared", text, params, intake: keptRows })
 
@@ -571,8 +577,8 @@ const immediateStep: Position<never> = { kind: "immediate" }
  */
 const xidStep: Position<never> = { kind: "xid" }
 
-/** The statement of xidStep. */
-const xidStatement: OneShotStatement = oneShotStatement(xidRead, [])
+/** The statement of xidStep: the xid read's named prepared statement, planned once a session. */
+const xidStatement: PreparedStatement = preparedStatement(xidRead, [])
 
 const endStep: Position<never> = { kind: "end" }
 
@@ -1694,8 +1700,8 @@ const expiredBy = <T>(transaction: Transaction, expiry: FlightExpiry<T>): Effect
  *   CommitRefused nor CommitLost (`AloneFailure`).
  * - A flight ends when every query has been answered and the ReadyForQuery after the last one has been read, so a
  *   session is never handed on with an answer still to come.
- * - Statements. A served statement runs as its named prepared statement (PreparedStatement): pg sends its Parse,
- *   inside the flight's one write, right before its Bind, only where its connection has not parsed the name yet, and
+ * - Statements. A served statement, and a committing flight's xid read, runs as its named prepared statement
+ *   (PreparedStatement): pg sends its Parse, inside the flight's one write, right before its Bind, only where its connection has not parsed the name yet, and
  *   pg's own record of each connection's names (parsedStatements, set at ParseComplete, and submittedNamedStatements,
  *   dropped with an ErrorResponse to the query that sent its Parse) decides it, so a new or recycled connection parses
  *   each name again on its first use and nothing outlives its connection. A name used twice in one flight is parsed
