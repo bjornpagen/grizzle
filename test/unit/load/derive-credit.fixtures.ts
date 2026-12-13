@@ -49,6 +49,7 @@ const refillsOver = (top: FixtureSchema): Result.Result<() => number, CompileErr
 						Arr.map(["Edition", "Text", "TextLine"], (name) => [name, twin(name)] as const)
 					),
 					delta: (relation) => objectName("pg_temp", `delta_${relation}`),
+					staged: (relation) => objectName("pg_temp", `staged_${relation}`),
 					admits: () => () => []
 				}).length
 			}

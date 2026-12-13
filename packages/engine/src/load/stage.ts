@@ -1269,6 +1269,80 @@ const refusalSites = (statement: Dml): ReadonlyMap<string, RefusalSite> => {
 			)
 }
 
+/**
+ * The CTE `e` gates on, where it is a statement-wide gate: NOT EXISTS over every row of one CTE, no condition and no outer column (the
+ * per-call write's refusals, write/insert/protocol.ts `refusals`, among them its unique probe's), which holds back every
+ * row of a per-call statement where its call refuses any. A load's statement is many calls: it decides each document
+ * apart (its key's and each unique's least-document rows, `admitted`; the refusals it records, `recorded`) and refuses
+ * a document for its own rows, so the gate holds there, where it would hold back every document's rows for one's.
+ */
+const gateOf = (e: Expr): string | undefined => {
+	if (e.kind !== "exists" || !e.not || e.query.body.kind !== "core") {
+		return undefined
+	}
+	const [source, ...others] = e.query.body.from
+	return others.length === 0 && source?.kind === "cte" && e.query.body.where.length === 0
+		? source.name
+		: undefined
+}
+
+/**
+ * The CTEs whose rows the refusals of `statement` read (every CTE a sub-link that calls the refusal function reads,
+ * through the CTEs those read): a gate over one of them (`gateOf`) folds, its rows judged per document by the load (a
+ * site's arm recorded, or decided by its least-document rows and the stands check); a gate over any other is an
+ * internal error, since folding it would write every document's rows past a condition nothing refuses a document for.
+ */
+const judgedCtes = (statement: Dml, ctes: ReadonlyMap<string, CteBody>): ReadonlySet<string> => {
+	const judged = new Set<string>()
+	const reach = (name: string): void => {
+		const body = ctes.get(name)
+		if (judged.has(name) || body === undefined) {
+			return
+		}
+		judged.add(name)
+		readsOf(body)
+	}
+	const readsOf = (body: CteBody | OperandSelect): void => {
+		const visit = new Transform({
+			...identityHooks,
+			fromSource: (source) => {
+				if (source.kind === "cte") {
+					reach(source.name)
+				}
+				return source
+			}
+		})
+		if (body.kind === "select") {
+			visit.select(body)
+		} else {
+			visit.cteBody(body)
+		}
+	}
+	new Transform({
+		...identityHooks,
+		expr: (e) => {
+			if ((e.kind === "exists" || e.kind === "subquery") && callsRefusal(e)) {
+				readsOf(e.query)
+			}
+			return e
+		}
+	}).dml(statement)
+	return judged
+}
+
+/** Whether `e` calls the installation's refusal function anywhere in it (`refuses`). */
+const callsRefusal = (e: Expr): boolean => {
+	let found = false
+	new Transform({
+		...identityHooks,
+		expr: (x) => {
+			found = found || refuses(x)
+			return x
+		}
+	}).expr(e)
+	return found
+}
+
 /** Whether `e` calls the installation's refusal function (write/refusal.ts refusalRef). */
 const refuses = (e: Expr): boolean =>
 	e.kind === "call" && e.fn.kind === "qualified" && e.fn.name === refusalFunctionName
@@ -1382,6 +1456,7 @@ export const loadStatement = (
 		)
 	})
 	const sites = refusalSites(statement)
+	const judged = judgedCtes(statement, statedCtes(statement))
 	const inserts: Array<LoadInsert> = []
 	let records = 0
 	/** The relations this statement inserts into from the stage `stage`, by their inserts' row lineage. */
@@ -1657,7 +1732,20 @@ export const loadStatement = (
 	}
 	const transformed = new Transform({
 		...identityHooks,
-		expr: (e) => (refuses(e) ? lit.bool(false) : e),
+		expr: (e) => {
+			if (refuses(e)) {
+				return lit.bool(false)
+			}
+			const gate = gateOf(e)
+			if (gate === undefined) {
+				return e
+			}
+			return judged.has(gate)
+				? lit.bool(true)
+				: defect(
+						`a statement-wide gate over ${gate}, whose rows no refusal of the statement reads: a load would write every document's rows past it, none of them refused for it`
+					)
+		},
 		fromSource: (source) =>
 			source.kind === "arrays" && source.source.kind === "input"
 				? normalRead(

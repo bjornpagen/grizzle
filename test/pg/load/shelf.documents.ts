@@ -26,6 +26,9 @@ export type SentFault = (typeof sentFaults)[number]
  * - `ordinal taken`: a book's first edition states the ordinal of the next book (`takenOrdinalOf`), a non-key UNIQUE
  *   (Book's key on ordinal): whichever of it and that book's first edition comes second, in the store, in an apply or
  *   in the serial order, is refused by that unique's law; a later edition of its kind states no Book;
+ * - `lead claimed`: a later edition's citation of its book's source claims the lead, which the book's second edition
+ *   holds (the guarded UNIQUE of Citation's lead citations): refused where that edition came first, in the store or
+ *   its apply; every other citation of the source is unled and stands beside it;
  * - `uncontained text`: an edition of a text no document states (the containment into Text);
  * - `cited forward`: it cites a source of its own that only a later document of another book states, so the serial path
  *   refuses it at its COMMIT (the deferred FK into Source, its witness the documents before it);
@@ -41,6 +44,7 @@ export const faults = [
 	"text restated",
 	"book restated",
 	"ordinal taken",
+	"lead claimed",
 	"uncontained text",
 	"text extended",
 	"cited forward",
@@ -121,7 +125,12 @@ export const statedTextsOf = (
 export const factsOf = (d: Document) => ({
 	Book:
 		d.n === 0
-			? [{ book: d.book, ordinal: d.kind === "ordinal taken" ? takenOrdinalOf(d.book) : ordinalOf(d.book) }]
+			? [
+					{
+						book: d.book,
+						ordinal: d.kind === "ordinal taken" ? takenOrdinalOf(d.book) : ordinalOf(d.book)
+					}
+				]
 			: d.kind === "book restated"
 				? [{ book: d.book, ordinal: ordinalOf(d.book) + 1 }]
 				: [],
@@ -138,9 +147,15 @@ export const factsOf = (d: Document) => ({
 	],
 	Citation:
 		d.kind === "cited forward"
-			? [{ cite: citeOf(d), source: forwardSourceOf(d.book) }]
+			? [{ cite: citeOf(d), source: forwardSourceOf(d.book), lead: false }]
 			: d.n > 0
-				? [{ cite: citeOf(d), source: bookSourceOf(d.book) }]
+				? [
+						{
+							cite: citeOf(d),
+							source: bookSourceOf(d.book),
+							lead: d.n === 1 || d.kind === "lead claimed"
+						}
+					]
 				: [],
 	Stamp: [{ book: d.book, n: BigInt(d.n) }],
 	Text: statedTextsOf(d),

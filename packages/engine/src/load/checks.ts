@@ -64,6 +64,7 @@ import {
 	type LoadInsert,
 	type LoadStage,
 	refusalColumns,
+	type RefillDelta,
 	type SetCheck,
 	type SetRefill,
 	type Stage,
@@ -141,8 +142,9 @@ import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 import { raised } from "#compiler/write/refusal.ts"
 
-/** A stored relation a load refills, as its checks read it (load/types.ts SetRefill): its name and its net change. */
-type Refilled = Pick<SetRefill, "relation" | "delta">
+/** A stored relation a load refills, as its checks read it (load/types.ts SetRefill): its name, its net change, and the
+ * table its removal stages its derived rows in for its addition. */
+type Refilled = Pick<SetRefill, "relation" | "delta" | "staged">
 
 /**
  * A relation the apply inserts into as a check reads it (`LoadInsert`): its table, its twin and its key's columns.
@@ -1990,10 +1992,10 @@ const sealedChecks = (
 /**
  * The tables a load's statements read beyond the installation's catalog, as the binding reads them (sql/bind.ts BindTable), each by its name's
  * key: beside the installation's catalog (physical/access/catalog.ts installCatalog), which holds none of them, its
- * session's stages, twins and refills' deltas (load/types.ts Stage, Twin, RefillDelta). A twin's key columns and a
- * delta's columns of its stored relation are that relation's table's own (`catalog`), so a read of them binds as a read
- * of the table's; each twin is keyed by its relation's primary key and each delta by its side and the relation's
- * primary key, as the session creates them; a stage is keyed by nothing, read whole, as its normal form reads it; the
+ * session's stages, twins, and refills' deltas and staged rows (load/types.ts Stage, Twin, RefillDelta, SetRefill
+ * `staged`). A twin's key columns and a delta's or a staged table's columns of its stored relation are that relation's
+ * table's own (`catalog`), so a read of them binds as a read of the table's; each twin and each staged table is keyed by
+ * its relation's primary key and each delta by its side and the relation's primary key, as the session creates them; a stage is keyed by nothing, read whole, as its normal form reads it; the
  * ordinals and a delta's side are plain scalars of their types; and each table of `keyless`, read whole, a session's
  * table of no key whose columns are plain scalars of their types (the load's recorded refusals among them).
  */
@@ -2061,23 +2063,27 @@ export const temporaryTables = (
 				[key]
 			)
 		}),
-		...refilled.map((r) => {
+		...refilled.flatMap((r) => {
 			const table = own(r.relation)
 			const key = defined(
 				table.keys[0],
 				`the primary key of the stored relation ${r.relation} in the installation's catalog`
 			)
-			return temporary(
-				r.delta.table,
-				[
-					plainColumn(documentColumn, types.integer),
-					plainColumn(sideColumn, types.text),
-					...r.delta.columns
-						.filter((c) => c.name !== documentColumn && c.name !== sideColumn)
-						.map((c) => columnOf(r.relation, table, c.name))
-				],
-				[[sideColumn, ...key]]
-			)
+			/** A table of the refill's of its stored relation's columns (RefillDelta): load_document, then `beside`, then
+			 * each other column as the relation's table holds it, keyed by `beside` and the relation's primary key. */
+			const ofRelation = (delta: RefillDelta, beside: ReadonlyArray<string>) =>
+				temporary(
+					delta.table,
+					[
+						plainColumn(documentColumn, types.integer),
+						...beside.map((c) => plainColumn(c, types.text)),
+						...delta.columns
+							.filter((c) => c.name !== documentColumn && !beside.includes(c.name))
+							.map((c) => columnOf(r.relation, table, c.name))
+					],
+					[[...beside, ...key]]
+				)
+			return [ofRelation(r.delta, [sideColumn]), ofRelation(r.staged, [])]
 		}),
 		...keyless.map((t) =>
 			temporary(
