@@ -65,50 +65,66 @@ export interface ClaimsOf<S extends string, C extends Heading> extends Decl {
 
 type Binding = readonly [string, Expr<Ty>]
 
-/** Equalities binding an atom's attributes, chained one attribute at a time. */
+const filterBindings: unique symbol = Symbol("filterBindings")
+
+/** One equality a filter states: the attribute, its value, and the call that stated it. */
+interface FilterBinding {
+	readonly attribute: string
+	readonly value: Expr<Ty>
+	readonly span: SourceSpan
+}
+
+/**
+ * Equalities binding an atom's attributes, chained one attribute at a time. Its bindings sit under a key only this
+ * module holds, so a filter is only ever one `on` built; every refusal is derived from them where the filter is used,
+ * against the heading of the relation it filters.
+ */
 export interface Filter<H extends Heading> {
 	readonly on: <K extends keyof H & string>(
 		attribute: K,
 		value: Expr<H[K]["ty"]> | Expr<Free>
 	) => Filter<H>
+	readonly [filterBindings]: ReadonlyArray<FilterBinding>
+}
+
+const filterOf = <H extends Heading>(bindings: ReadonlyArray<FilterBinding>): Filter<H> =>
+	Object.freeze<Filter<H>>({
+		[filterBindings]: Object.freeze(bindings),
+		on: (attribute, value) =>
+			filterOf([...bindings, Object.freeze({ attribute, value, span: here() })])
+	})
+
+/** A filter's bindings over `heading`, and its refusals: a value's own, an attribute outside it, one bound twice. */
+interface Filtered {
 	readonly bindings: ReadonlyArray<Binding>
 	readonly refusals: ReadonlyArray<Refusal>
 }
 
-const filterOf = <H extends Heading>(
-	heading: H,
-	bindings: ReadonlyArray<Binding>,
-	refusals: ReadonlyArray<Refusal>
-): Filter<H> => ({
-	bindings,
-	refusals,
-	on: (attribute, value) => {
-		const span = here()
-		return filterOf(
-			heading,
-			[...bindings, [attribute, value]],
-			[
-				...refusals,
-				...value.refusals,
-				...refusedWhen(
-					!Object.hasOwn(heading, attribute),
-					"GZ0103",
-					span,
-					`no attribute ${JSON.stringify(attribute)} to bind`
-				),
-				...refusedWhen(
-					bindings.some(([a]) => a === attribute),
-					"GZ0104",
-					span,
-					`attribute ${JSON.stringify(attribute)} is bound twice`
-				)
-			]
-		)
+const filtered = <H extends Heading>(heading: H, filter: (f: Filter<H>) => Filter<H>): Filtered => {
+	const bindings = Array.from(filter(filterOf([]))[filterBindings], (b) => ({
+		attribute: b.attribute,
+		value: b.value,
+		span: b.span
+	}))
+	return {
+		bindings: bindings.map((b): Binding => [b.attribute, b.value]),
+		refusals: bindings.flatMap((b, i) => [
+			...b.value.refusals,
+			...refusedWhen(
+				!Object.hasOwn(heading, b.attribute),
+				"GZ0103",
+				b.span,
+				`no attribute ${JSON.stringify(b.attribute)} to bind`
+			),
+			...refusedWhen(
+				bindings.some((o, k) => k < i && o.attribute === b.attribute),
+				"GZ0104",
+				b.span,
+				`attribute ${JSON.stringify(b.attribute)} is bound twice`
+			)
+		])
 	}
-})
-
-const filtered = <H extends Heading>(heading: H, filter: (f: Filter<H>) => Filter<H>): Filter<H> =>
-	filter(filterOf(heading, [], []))
+}
 
 /** An aggregate over a rule's tuples, a projected attribute's value. */
 export interface Aggregate {
@@ -183,11 +199,7 @@ export const paramsOf = (admits: "parameters" | "none"): Params => {
 
 const bool: Bool = ["prim", "bool"]
 
-const joined = (
-	kind: "semijoin" | "antijoin",
-	source: Decl,
-	filter: { readonly bindings: ReadonlyArray<Binding>; readonly refusals: ReadonlyArray<Refusal> }
-): Expr<Bool> =>
+const joined = (kind: "semijoin" | "antijoin", source: Decl, filter: Filtered): Expr<Bool> =>
 	expr(
 		bool,
 		(l) => ({
@@ -326,7 +338,7 @@ export const ruleExpr = <S extends string>(
 		const index = atoms.length
 		const at = here()
 		const heading = isRelationParam(r) ? r[declaredParam].heading : r.heading
-		const f = filter(filterOf(heading, [], []))
+		const f = filtered(heading, filter)
 		if (isRelationParam(r)) {
 			const declared = r[declaredParam]
 			atoms.push({
