@@ -1144,7 +1144,10 @@ ever wrapped. pred reads a natural alone.
   its parent's start in its own tree, and `[start, end)` is each row's pre-order interval. PostgreSQL's own constraints
   keep each tree one tree, every row reachable and none on a cycle, each constraint led by the root fields. The primary
   key `(doc, start)` is the document order: a document in order is one scan of it, and a row's descendants, its tree's
-  rows whose `start` lies in its interval, one range scan, with no recursion. A fold over the tree steps on
+  rows whose `start` lies in its interval, one range scan, with no recursion. A row is a place in its tree, never an
+  identity: a natural identity, such as a standard's `(release, id)`, is the key of a relation of its own, which a field
+  of the tree references, so one identity may stand at many places, and a forest is one tree per value of its root
+  fields, `["release", "framework", "start"]`. A fold over the tree steps on
   `on(T, "doc", "parent", …)` and ends on `on(T, "doc", "start", …)`; a copy down the tree is
   `contained(on(select(T, (t) => Logic.gt(t.start, 0n)), "doc", "parent", "x"), on(T, "doc", "start", "y"))`, `x`
   accumulated: the root, which has no parent, holds `x`'s start.

@@ -320,6 +320,83 @@ export type FolderSizesParams = Expect<
 	Equals<g.ParamsOf<typeof folderSizes>, { readonly root: g.ParamType<string, "text"> }>
 >
 
+const StandardId = g.str.regex("^[A-Za-z0-9.-]{1,64}$")
+const FrameworkId = g.str.regex("^[a-z0-9-]{1,32}$")
+
+export const Standard = g.relation("Standard", { release: g.int4, id: StandardId, rank: g.int4 }, [
+	"release",
+	"id"
+])
+/** An edge of a release's standards: its parent's rank is below its child's, so no edges close a cycle. */
+export const StandardChild = g.relation(
+	"StandardChild",
+	{
+		release: g.int4,
+		parent: StandardId,
+		child: StandardId,
+		parentRank: g.int4,
+		childRank: g.int4
+	},
+	["release", "parent", "child"]
+)
+/** Each framework's outline in a release, one tree: a standard at each place, each place keyed by its pre-order start. */
+export const Outline = g.relation(
+	"Outline",
+	{
+		release: g.int4,
+		framework: FrameworkId,
+		start: g.drawn(g.natural),
+		end: g.drawn(g.natural),
+		parent: g.drawn(g.natural),
+		at: g.drawn(g.natural),
+		children: g.drawn(g.natural),
+		standard: StandardId
+	},
+	["release", "framework", "start"]
+)
+export const Standards = g.schema(
+	"Standards",
+	[Standard, StandardChild, Outline],
+	[
+		g.tree(Outline, "parent", "at", "children"),
+		g.contained(g.on(Outline, "release", "standard"), g.on(Standard, "release", "id")),
+		g.contained(
+			g.on(StandardChild, "release", "parent", "parentRank"),
+			g.on(Standard, "release", "id", "rank")
+		),
+		g.contained(
+			g.on(StandardChild, "release", "child", "childRank"),
+			g.on(Standard, "release", "id", "rank")
+		),
+		g.check("EdgesDescend", StandardChild, (e) => g.Logic.lt(e.parentRank, e.childRank))
+	]
+)
+
+/** The standards below a place of an outline, in pre-order: one range scan of the outline's primary key. */
+export const below = g.query(Standards).rule((r) => {
+	const release = g.param("release", g.int4)
+	const framework = g.param("framework", FrameworkId)
+	const place = g.param("place", g.natural)
+	const { end } = g.v(Outline, "place")
+	const { start, standard } = g.v(Outline, "below")
+	return r
+		.match(Outline, { release, framework, start: place, end })
+		.match(Outline, { release, framework, start, standard })
+		.where(g.Logic.and([g.Logic.gt(start, place), g.Logic.lt(start, end)]))
+		.find({ start, standard })
+})
+
+export const StandardsReader = g.role(Standards, "standards_reader", g.wholeEntriesOf(Standards), {
+	writes: {},
+	contexts: [],
+	scope: {}
+})
+export const StandardsApp = g.login(Standards, "standards", [StandardsReader], {
+	connections: 20,
+	sla: { millis: 600_000 },
+	workload: [g.workload(StandardsReader, { below: g.answered(below) })]
+})
+
 const minuteKey = Symbol("Minute")
 /** Minutes since the epoch. */
 const Minute = g.domain(minuteKey, "Minute", g.int8)
