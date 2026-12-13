@@ -10,3 +10,6 @@ depends = grizzle-core
         , grizzle-plan
         , grizzle-ddl
 sourcedir = "src"
+modules = Grizzle.Emit.Codecs
+        , Grizzle.Emit.Dts
+        , Grizzle.Emit.Js
