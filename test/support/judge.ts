@@ -1240,8 +1240,11 @@ const runWalked = (run: UpkeepRun, t: Transform): void => {
 const removalQuery = (run: Extract<UpkeepRun, { readonly kind: "removal" }>): OperandSelect => {
 	const gather = run.gather.statement
 	const read = variablesRead(run.deleted)
-	const at = run.gather.into.findIndex((v) => read.has(v))
-	const gone = defined(run.gather.into[at], "the array a removal gathers its rows into, which its deletion reads")
+	const at = defined(
+		Arr.findFirstIndex(run.gather.into, (v) => read.has(v)).pipe(Option.getOrUndefined),
+		"the array a removal gathers its rows into, which its deletion reads"
+	)
+	const gone = defined(run.gather.into[at], "the variable at its place")
 	if (gather.kind !== "select" || gather.body.kind !== "core") {
 		return assert.fail(`the gathering of ${gone}, a SELECT of one core`)
 	}
