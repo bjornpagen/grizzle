@@ -1,5 +1,5 @@
 /**
- * The schema description's shape as data: every node of docs/desc.md, member by member, each array a set or a
+ * The schema description's shape as data: every node of desc.ts, member by member, each array a set or a
  * sequence. The one statement of the format the reader checks against (wire.ts decodeInput) and the writer
  * normalizes by (wire.ts encodeInput, sortDesc), so the two cannot disagree on a member or on which arrays are sets.
  */

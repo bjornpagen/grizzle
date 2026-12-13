@@ -1,5 +1,5 @@
 /**
- * descOf: a schema module's exports to the compile inputs of the installations they declare (docs/desc.md), or every
+ * descOf: a schema module's exports to the compile inputs of the installations they declare (desc.ts), or every
  * refusal the exports hold and their lowering meets, each at its span. Every exported declaration that holds no
  * refusal is lowered once, through one Lower that resolves what it names (a declaration no module exports is GZ0105)
  * and notes where each node was built; the description's sets are put in canonical order, the spans indexed by the

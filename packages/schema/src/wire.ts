@@ -1,5 +1,5 @@
 /**
- * The compile input's wire form (docs/desc.md section 1): the canonical JSON writer, the strict reader, the preorder index the
+ * The compile input's wire form (desc.ts, its header): the canonical JSON writer, the strict reader, the preorder index the
  * SpanTable names nodes by, and descDigest. One walk serves both directions: `canonical` checks a value against its
  * shape and writes its canonical text, sorting every set by its elements' texts; the reader parses JSON, writes what
  * it parsed, and accepts the input only if that text is the input byte for byte.
@@ -238,7 +238,7 @@ const sortedValue = (
 }
 
 /**
- * The preorder index of every object of `v` (docs/desc.md 1.10): the order of their `{` in the canonical text, each
+ * The preorder index of every object of `v` (desc.ts, wire rule 10): the order of their `{` in the canonical text, each
  * record's members walked in name order, each array in order. `v` is in canonical order.
  */
 export const preorder = (shape: Shape, v: unknown): ReadonlyMap<object, number> => {

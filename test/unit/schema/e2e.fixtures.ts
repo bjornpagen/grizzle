@@ -1,4 +1,4 @@
-/** What e2e.test.ts reads: the first end-to-end request (docs/engine.md version 1) the command line sends the engine. */
+/** What e2e.test.ts reads: the first end-to-end request (engine request version 1) the command line sends the engine. */
 
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { compileInputShape } from "@bjornpagen/grizzle-schema/shape"

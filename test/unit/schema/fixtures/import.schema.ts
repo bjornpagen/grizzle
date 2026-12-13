@@ -1,4 +1,4 @@
-/** The architecture's example den flow (architecture.md section 2.8), in the TypeScript API: a fixture of the description tests. */
+/** An example den flow, in the TypeScript API: a fixture of the description tests. */
 
 import * as g from "@bjornpagen/grizzle-schema"
 import * as den from "@bjornpagen/grizzle-schema/flow"

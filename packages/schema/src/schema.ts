@@ -96,7 +96,7 @@ const keyRefusals = (
 
 export type WriteMode = "insertOnly" | "mutable" | "derived"
 
-/** Whether a write refused by a constraint may disclose that a tuple its caller cannot read exists (docs/desc.md 2.4). */
+/** Whether a write refused by a constraint may disclose that a tuple its caller cannot read exists. */
 export type Disclosure = "hidden" | "disclosed"
 
 export interface Relation<

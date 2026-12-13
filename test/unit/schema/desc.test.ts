@@ -1,7 +1,7 @@
 /**
- * The schema description's wire form and the TypeScript API's boundary (docs/desc.md, packages/schema).
+ * The schema description's wire form and the TypeScript API's boundary (packages/schema/src/desc.ts).
  *
- * - Round trip: the compile input of the fixture schema modules (architecture.md 2.8's schema, update program,
+ * - Round trip: the compile input of the fixture schema modules (an example schema, update program,
  *   principal, policies, MCP endpoint and den flow) reads back as itself, byte for byte, and is the same text and digest
  *   whatever order the modules list their exports in.
  * - Spans: a value's span is the file and line of the call that built it; a malformed value (a key or a binding naming
@@ -10,7 +10,7 @@
  *   unknown kind, a member missing or extra, a string not NFC, a fraction, another version, a span past the last
  *   node) is refused with its code.
  *
- * Oracle: the specification, docs/desc.md section 1, for the canonical text; the fixtures' own source lines for spans.
+ * Oracle: the specification, desc.ts's wire rules, for the canonical text; the fixtures' own source lines for spans.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
@@ -38,7 +38,7 @@ export const aCompileInputReadsBackAsItselfAndTheOrderOfAModulesExportsIsNoPartO
 		check: (_, c) => (m) => roundTrips(m, c),
 		oracle: {
 			kind: "specification",
-			name: "docs/desc.md section 1: one canonical text, read back byte for byte"
+			name: "desc.ts wire rules: one canonical text, read back byte for byte"
 		},
 		box: "the fixture modules, with and without the flow module, in declared and reversed order",
 		kept: [],
@@ -96,7 +96,7 @@ export const everyTextThatIsNoCanonicalCompileInputIsRefusedWithItsCode = proper
 			"a span past the last node"
 		] satisfies ReadonlyArray<Reached<Mutation>>,
 		check: (_, c) => (m) => malformedTextsAreRefused(m, c),
-		oracle: { kind: "specification", name: "docs/desc.md section 1, Reading" },
+		oracle: { kind: "specification", name: "desc.ts, Reading" },
 		box: "every mutation",
 		kept: [],
 		kills: [

@@ -1,4 +1,4 @@
-/** The architecture's example schema (architecture.md section 2.8), in the TypeScript API: a fixture of the description tests. */
+/** An example schema, in the TypeScript API: a fixture of the description tests. */
 
 import * as g from "@bjornpagen/grizzle-schema"
 import { regex } from "arkregex"

@@ -1,6 +1,6 @@
 /**
  * den's flow constructors (`@bjornpagen/den/flow` re-exports them): tasks, task groups, roots, the edges between them,
- * resources and pause handles, as plain values in a schema layer's description (docs/desc.md 2.10). Spawns and their
+ * resources and pause handles, as plain values in a schema layer's description. Spawns and their
  * inputs are a small total projection language over the payloads: each spawned input attribute a term over the
  * spawning context's `input` and a finished task's `output` (and a sequence's `element`), never an arbitrary function.
  * Every member is stated: no default stands for an absent one.

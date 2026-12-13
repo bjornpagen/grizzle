@@ -2,7 +2,7 @@
  * `@bjornpagen/grizzle/schema`, imported as `g` by schema modules only: the schema token (`g.schema`, `g.layer`),
  * field types, how a base attribute is written, literals, operators, and the small values the token's constructors
  * take. Every value is plain; the command line runs the schema modules and describes what they export
- * (desc-of.ts descOf) for the engine (docs/desc.md).
+ * (desc-of.ts descOf) for the engine (desc.ts).
  */
 
 import type { Regex } from "arkregex"
@@ -419,7 +419,7 @@ export const isIn = (arg: Expr<Ty>, first: Literal, ...rest: ReadonlyArray<Liter
 export const cast = <T extends Ty>(to: FieldType<T>, arg: Expr<Ty>): Expr<T> =>
 	expr(to.ty, (l) => ({ kind: "cast", to: to.type(l), arg: arg.expr(l) }), [to, arg], [])
 
-/** A function of the scalar catalogue (docs/desc.md 2.5), its arguments in order; typed by the engine. */
+/** A function of the scalar catalogue (desc.ts computeFns), its arguments in order; typed by the engine. */
 export const compute = (fn: D.ComputeFn, ...args: ReadonlyArray<Expr<Ty>>): Expr<Free> =>
 	freeExpr((l) => ({ kind: "compute", fn, args: args.map((a) => a.expr(l)) }), args, [])
 

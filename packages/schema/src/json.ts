@@ -1,5 +1,5 @@
 /**
- * The JSON text a compile input may be: JSON with no insignificant whitespace and integers only (docs/desc.md 1),
+ * The JSON text a compile input may be: JSON with no insignificant whitespace and integers only (desc.ts, wire rules 1 to 6),
  * read into plain values, or refused where it is not. A canonical text is always such a text; anything wider (spaces,
  * fractions, exponents) is no compile input, so the reader refuses it here rather than reading it and refusing it as
  * non-canonical after. Strings are read with JSON's escapes; a repeated member name is kept, last value wins, so the

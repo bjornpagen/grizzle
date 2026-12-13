@@ -1,19 +1,68 @@
 /**
- * The schema description: the description of one installation, the one input of grizzle's engine and the contract
- * between the two APIs (TypeScript, Idris) and the engine. docs/desc.md is its normative specification; these types
- * are that specification's TypeScript form, member for member, in the semantic vocabulary of architecture 1.4 (base
- * and derived relations, inclusion dependencies, refinement, sum and enumerated types, atoms, selections and
- * projections, semijoins and antijoins, update programs, principals and policies over claims). Nothing here is
- * optional and nothing is null: every absence is an arm of a sum that names it, or an empty array where an array may
- * be empty. The semantic description holds no span, path or module, so one schema written in TypeScript and in Idris
- * is one text and one digest; where each node was built rides beside it (CompileInput's SpanTable).
+ * The schema description: the description of one installation, the one input of grizzle's engine (`grizzle-compile`)
+ * and the contract between the two APIs that write it (this TypeScript API and the Idris API, `grizzle-edsl`) and the
+ * engine that reads it (`Grizzle.Desc.Decode.decodeDesc`; `Grizzle.Desc.Encode.encodeDesc` and `descDigest` write it
+ * back and hash it). This file is its normative statement: these types, member for member, with shape.ts (which marks
+ * every array a set or a sequence, and every NonEmpty one), and the rules below. Its names are the semantic vocabulary:
+ * base and derived relations, keys, inclusion dependencies, tuple constraints, refinement, sum and enumerated types,
+ * Datalog rules of atoms, selections and projections, semijoins and antijoins, nested relations, update programs,
+ * principals and policies over claims.
  *
- * Arrays are of two kinds, which docs/desc.md "2. The nodes" marks member by member: sets, which the canonical form
- * sorts by each element's canonical text and holds without duplicates, and sequences, whose order is meaning (a key's
- * attributes, a rule's atoms, a call's arguments). A NonEmpty array holds at least one element.
+ * The semantic description holds no span, path or module, so one schema written in TypeScript and in Idris is one text
+ * and one digest; where each node was built, and which module exports each declaration, ride beside it in the compile
+ * input's two sidecars (SpanTable, EmitMap), so every refusal of the engine still names a line of the author's code.
+ *
+ * Its one wire format is canonical JSON, UTF-8, with no byte order mark and no trailing newline:
+ * 1. Values: objects, arrays, strings, booleans and integers; no null, no fraction, no exponent, no number outside
+ *    [-(2^53 - 1), 2^53 - 1], and -0 is no number of the format. Exact values of any size (an int8, a numeric) are
+ *    strings inside Value nodes, never JSON numbers.
+ * 2. Every member present, no other member: nothing is optional and nothing is null; an absence is an arm of a sum that
+ *    names it (`{"kind":"none"}`, `{"kind":"unbounded"}`), or an empty array where an array may be empty.
+ * 3. Member names are ASCII, and an object's members are written sorted by the bytes of their names.
+ * 4. No whitespace outside strings.
+ * 5. Strings are NFC with no lone surrogate, written as ECMAScript's JSON.stringify writes them: `"` and `\` escaped,
+ *    U+0008, U+0009, U+000A, U+000C and U+000D as `\b \t \n \f \r`, every other code point below U+0020 as `\u00xx`
+ *    (lowercase hex), every other code point as itself.
+ * 6. Integers in decimal, a leading `-` for a negative one, no leading zero (but 0 itself).
+ * 7. Every array is a set or a sequence (shape.ts says which, member by member). A sequence is written in its order,
+ *    which is meaning (a key's attributes, a rule's atoms, a function's parameters). A set is written sorted ascending by the
+ *    bytes of each element's canonical text, and holds no two equal elements. A NonEmpty array holds at least one.
+ * 8. An installation's identity is descDigest, the lowercase hexadecimal SHA-256 of the bytes `grizzle.desc.v<version>`,
+ *    one 0x00 byte, then the canonical text of `description`. The sidecars are never hashed: a description moved to
+ *    other lines, files or modules has the same digest, and one whose sets were built in another order has the same
+ *    text and digest.
+ * 9. Member names are ASCII and every number a safe integer, so the canonical text is the JCS (RFC 8785) text of the
+ *    same value: any JCS writer writes it.
+ * 10. The nodes of `description` are its JSON objects, numbered 0, 1, 2, ... in the order their `{` occurs in its
+ *    canonical text (`description` itself is 0). A NodeSpan names a node by that number; a node with no span is
+ *    located by its nearest spanned ancestor and its path from it.
+ *
+ * Reading: a reader (wire.ts decodeInput) accepts a text exactly when it is the canonical text of a compile input of
+ * this version: it parses the JSON, checks every node against these types and shape.ts, writes the canonical text of
+ * what it read, and requires it byte-identical to its input (GZ0001). It refuses, naming the JSON path of the first
+ * offending node, a text that is not JSON of this form; an unknown format or version (GZ0002); a missing, extra or
+ * mistyped member; an unknown kind; an empty NonEmpty array; a set out of order or holding a duplicate; members out of
+ * order; whitespace; a string not NFC; a NodeSpan naming no node of `description` or no file. Every such refusal is a
+ * writer's bug, never the author's: an author's mistakes are refused by the writers and the engine's checker, at the
+ * author's span.
+ *
+ * A name is a non-empty string; its admissible spelling (an identifier PostgreSQL holds) is the checker's to refuse, at
+ * the node's span. A path is `/`-separated, from the directory of `grizzle.config.ts`, with no `.` segment and `..`
+ * segments only first.
+ *
+ * The TypeScript writer spans every declaration (schema layer, refinement, enumerated and sum type, relation,
+ * constraint, lock group, function, claims, policy, query, update program, principal, login role, endpoint, flow,
+ * task, task group, root), every rule, atom and selection conjunct of a query, every change and read-back of an update
+ * program, and every edge and spawn of a flow: the calls an author writes. An expression inside them is located by its
+ * spanned ancestor and its path. The Idris writer spans declarations alone.
  */
 
-/** The format's name and version. A change to any shape below is a new version, stated in docs/desc.md. */
+/**
+ * The format's name and version. Any change to a node (a member, an arm, a set or sequence ruling) is a new version,
+ * in the same change; a reader reads exactly its own version. No installation holds a description: every
+ * `grizzle generate` writes it afresh from the schema modules, so the writer of a new version is its whole format
+ * migration.
+ */
 export const descFormat = "grizzle.desc"
 export const descVersion = 3
 
@@ -82,13 +131,20 @@ export const declKinds = [
 ] as const
 export type DeclKind = (typeof declKinds)[number]
 
-/** One installation: its root schema layer and every layer below it, root last. Hashed: no span, path or module. */
+/**
+ * One installation: its root schema layer's name, and every layer the root reaches, each once, each after all its
+ * bases, the root last; among layers that may come next, the least name first. Hashed: no span, path or module.
+ */
 export interface SemanticDesc {
 	readonly root: string
 	readonly schemas: NonEmpty<Schema>
 }
 
-/** A schema layer: its name, the layers it extends (a set, by name), and its declarations (each a set). */
+/**
+ * A schema layer: its name, the layers it extends (a set, by name; none for a root layer), and its declarations (each a
+ * set). A declaration belongs to the layer its author declared it on. Names are unique per kind across the whole
+ * description; relations, queries and update programs share one namespace (a principal names each by name).
+ */
 export interface Schema {
 	readonly name: string
 	readonly bases: ReadonlyArray<string>
@@ -109,7 +165,14 @@ export interface Schema {
 	readonly flows: ReadonlyArray<Flow>
 }
 
-/** The types an attribute, a parameter or a literal has. Named types (refinement, sum, enum, set) refer by name. */
+/**
+ * The types an attribute, a parameter or a literal has. A scalar kind is PostgreSQL's type of that name, but `natural`
+ * is an int8 at least 0, `timestamp` a timestamptz in microseconds and `sha256` a 32-byte digest. `text` matches every
+ * pattern and holds at most `bytes` UTF-8 bytes, NFC always. `bytea` holds at most `bytes` bytes (PostgreSQL's
+ * octet_length CHECK), stored exactly as given, its content any bytes or valid UTF-8. `range` is a range over its
+ * endpoint type, `vector` vector(dimensions), `search` a text search document. Named types (refinement, sum, enum, set)
+ * refer by name: an `enum` is one value of the enumerated type (of `only` its values), a `set` a set of its values.
+ */
 export type Type =
 	| { readonly kind: ScalarKind }
 	| { readonly kind: "numeric"; readonly precision: NumericPrecision }
@@ -141,7 +204,10 @@ export const scalarKinds = [
 ] as const
 export type ScalarKind = (typeof scalarKinds)[number]
 
-/** numeric with no typmod, holding every numeric value; one holding only integers, of any size; or numeric(precision, scale). */
+/**
+ * numeric with no typmod, holding every numeric value; one holding only integers, of any size (PostgreSQL holds it as
+ * numeric with a CHECK that its scale is 0, so a fraction is refused, never rounded); or numeric(precision, scale).
+ */
 export type NumericPrecision =
 	| { readonly kind: "any" }
 	| { readonly kind: "integral" }
@@ -162,10 +228,13 @@ export interface Pattern {
 export const patternFlags = ["s", "u"] as const
 export type PatternFlag = (typeof patternFlags)[number]
 
-/** The most UTF-8 bytes a text holds: none but its patterns', or a stated bound. */
-/** What a bytea's bytes are: any bytes, or a valid UTF-8 encoding (stored exactly as given, never normalized). */
+/**
+ * What a bytea's bytes are: any bytes, or a valid UTF-8 encoding, PostgreSQL's CHECK refusing any other, stored exactly
+ * as given and never normalized; text functions read its decode.
+ */
 export type ByteContent = { readonly kind: "opaque" } | { readonly kind: "utf8" }
 
+/** The most bytes a value holds: for a text none but its patterns', for a bytea its longest value; or a stated bound. */
 export type ByteBound =
 	| { readonly kind: "unbounded" }
 	| { readonly kind: "atMost"; readonly bytes: number }
@@ -322,7 +391,11 @@ export interface LockGroup {
 	readonly locking: "keyed" | "bulk"
 }
 
-/** A declared PostgreSQL function: its typed signature, volatility and body, the author's trusted text. */
+/**
+ * A declared PostgreSQL function: its typed signature, volatility and body, the author's trusted text. A function
+ * returning a relation states `rows`, the most tuples one call returns (at least 1): the optimizer keeps a correlated
+ * call under a proved outer cap by it, and a call that returns more is an error at run time.
+ */
 export interface Fn {
 	readonly name: string
 	readonly args: ReadonlyArray<Attribute>
@@ -345,7 +418,19 @@ export type Value =
 export const compareOps = ["eq", "ne", "lt", "le", "gt", "ge"] as const
 export type CompareOp = (typeof compareOps)[number]
 
-/** The scalar catalogue: each a function of PostgreSQL's or grizzle's, typed by the engine's registry. */
+/**
+ * The scalar catalogue: each a function of PostgreSQL's or grizzle's, typed by the engine's registry, taking its
+ * arguments positionally. `round` and `trunc` take the scale as their second argument and `allen` its mask between its
+ * two ranges (int4 literals). `plusMillis(timestamp, int8)` is a timestamp that many milliseconds later;
+ * `utcHour(timestamp)` its UTC hour, an int4. `framedSha256(a1, ..., an)` is a sha256: the SHA-256 of the
+ * concatenation, in argument order and with no separator, of each argument's frame, its canonical text's UTF-8 byte
+ * length as an 8-byte big-endian unsigned integer and then that text in UTF-8; an argument's canonical text is
+ * PostgreSQL's `::text` of it under DateStyle `ISO, YMD`, IntervalStyle `postgres`, TimeZone `UTC`,
+ * extra_float_digits 1 and bytea_output `hex` (a text is itself, an integer its decimal digits). It is an explicit
+ * digest the schema states, never one the engine derives. `shard(s, a1, ..., an)` is the int4 in [0, s) that is the
+ * first eight bytes of framedSha256(a1, ..., an), read big-endian and unsigned, modulo `s`, an int4 literal of at
+ * least 1: a shard the schema declares, its count stated.
+ */
 export const computeFns = [
 	"add",
 	"sub",
@@ -571,7 +656,8 @@ export interface Ordering {
 /**
  * A relational expression, innermost first: a union of rules, fixed tuples (`values`, a set, each a value per heading
  * attribute in the heading's canonical order), or a recursive rule (its least fixpoint); then nested relations, order,
- * take, nearest, page.
+ * take, nearest, page. A result leaving the database is ordered by its key ascending unless an `order` or `page`
+ * expression states otherwise (the canonical result order); a query states no order it does not need.
  */
 export type RelationExpr =
 	| { readonly kind: "rules"; readonly arms: NonEmpty<Rule> }
@@ -641,8 +727,9 @@ export interface ReadBack {
 }
 
 /**
- * An update program: one installed function, called once (`call`), or loaded by COPY into tables of its own and then
- * one apply call (`load`). Its parameters, changes and read-backs are sets.
+ * An update program: one SECURITY DEFINER PL/pgSQL function, called once (`call`), or its relation parameters copied
+ * by COPY into tables of its own and applied in one call (`load`). Its parameters, changes, read-backs and expected
+ * constraints are sets; no two expected entries share an arm or a constraint.
  */
 export interface UpdateProgram {
 	readonly name: string
@@ -653,7 +740,10 @@ export interface UpdateProgram {
 	readonly expected: ReadonlyArray<Expected>
 }
 
-/** A constraint a program's changes may raise as one of its outcomes, not a refusal: the constraint, by name, and the success arm it answers as. */
+/**
+ * A key or inclusion constraint the program can name, which one of its changes can raise, answered as the success arm
+ * `arm` beside the call's refusals. Every other constraint the program can raise is a refusal.
+ */
 export interface Expected {
 	readonly constraint: string
 	readonly arm: string
@@ -697,7 +787,9 @@ export type PolicyRule =
 
 /**
  * A policy, an authorization view: for one principal and relation, one operation's rule. A (principal, relation,
- * operation) no policy names is no access. A set.
+ * operation) no policy names is no access. The engine proves every program a principal names, and every endpoint
+ * serving it, inside the principal's policies (reads determined by its policy views, update programs inside each
+ * operation's policy, no escalation, the error channel included), and emits RLS and grants from the same policies.
  */
 export interface Policy {
 	readonly principal: string
@@ -734,6 +826,10 @@ export interface LoginRole {
 	readonly slaMillis: number
 }
 
+/**
+ * An endpoint serving one principal under one login role: an MCP endpoint (its title, description, tools and resources;
+ * under `apps: "reads"`, an app-visible tool whose program writes is refused), or HTTP routes.
+ */
 export type Endpoint =
 	| {
 			readonly kind: "mcp"
@@ -990,6 +1086,10 @@ export type Spawn =
 			readonly arms: NonEmpty<{ readonly tag: string; readonly spawns: ReadonlyArray<Spawn> }>
 	  }
 
+/**
+ * An edge: from a task or task group kind to another (never a root), and the spawns it makes. A start's context is its
+ * task group's or root's input; an edge's the `from` kind's input and output.
+ */
 export interface Edge {
 	readonly name: string
 	readonly from: string
