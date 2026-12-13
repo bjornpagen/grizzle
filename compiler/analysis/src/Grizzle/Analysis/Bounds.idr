@@ -33,6 +33,7 @@ import Data.Nat
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Logical.Rel
 import Grizzle.Analysis.Closure
 
 %default total
@@ -261,14 +262,13 @@ data Unsized : Type where
 
 ||| What an estimate rests on that nothing enforces: a call's declared row bound no emitted check holds; a VALUES list
 ||| whose row count its atom does not carry (ranked as a table); a let whose bound relation has no bound (ranked as a
-||| table); an atom the region does not hold, or one of unknown size (each ranked as a table).
+||| table); an input of unknown size (ranked as a table).
 public export
 data Unproved : Type where
   PromisedCallRows : (fn : String) -> (rows : Nat) -> Unproved
   UncountedValues : (rowsKey : String) -> Unproved
   UnboundedLet : (position : Nat) -> Unproved
   UnboundedCall : (fn : String) -> Unproved
-  AtomOutsideRegion : AtomId -> Unproved
   UnsizedInput : Unsized -> Unproved
 
 ||| A proved worst-case bound and every fact it rests on. Minted only here.
@@ -362,8 +362,8 @@ sizeLimit n s =
 ||| A variable of the region's hypergraph: a class, or an atom's private row (for an atom that can repeat a row).
 public export
 data Var : Type where
-  ClassVar : ClassId -> Var
-  RowVar : AtomId -> Var
+  ClassVar : Bits32 -> Var
+  RowVar : Bits32 -> Var
 
 compareVar : Var -> Var -> Ordering
 compareVar (ClassVar a) (ClassVar b) = compare a b
@@ -578,46 +578,36 @@ keyBasisOf atom = case atom.atomSource of
   Table q => map (KeyOf q) atom.keys
   _ => []
 
-boundFrom : Seed -> AtomSizes -> RegionFacts -> (atoms : List AtomId) -> (given : ClassSet) -> Size
+boundFrom : Seed -> AtomSizes -> Facts q at -> (atoms : List (AtomAt q at)) -> (given : ClassesAt q at) -> Size
 boundFrom seedMode sizes f atoms0 given =
-  let atoms = mapKeys (foldl (\m, a => insertMap a () m) emptyMap atoms0)
-      known = determinedWithin seedMode f atoms (classSetToList given)
-   in case resolve atoms of
-        Left a => Estimated (MkCardBound 1 [] (exponentNat (length atoms))) (MkNonEmpty (AtomOutsideRegion a) [])
-        Right present =>
-          let es = map (edgeOf atoms known) present
-              vars = mapKeys (foldl (\m, e => foldl (\acc, v => insertMap v () acc) m e.vars) emptyMap es)
-           in if any (\e => isEmpty e.size) es then emptyJoin es else certify vars es
+  let atoms = nubBy (==) atoms0
+      known = determinedWithinAtoms seedMode f atoms (classesToList given)
+      es = map (edgeOf atoms known) atoms
+      vars = mapKeys (foldl (\m, e => foldl (\acc, v => insertMap v () acc) m e.vars) emptyMap es)
+   in case findFirst (\e => isEmpty e.size) es of
+        Found e => emptyJoin e.size
+        Missing => certify vars es
   where
-    resolve : List AtomId -> Either AtomId (List (AtomId, RegionAtom, List ClassId))
-    resolve [] = Right []
-    resolve (a :: rest) = case (atomAt f a.atomIx, atomClasses f a.atomIx) of
-      (Found atom, Found cls) => map ((a, atom, cls) ::) (resolve rest)
-      _ => Left a
-
-    edgeOf : List AtomId -> ClassSet -> (AtomId, RegionAtom, List ClassId) -> Edge
-    edgeOf atoms known (a, atom, cls) =
-      let own = determinedWithin seedMode f atoms (cls ++ classSetToList given)
-          free = filter (\c => not (inClassSet c known)) (classSetToList own)
+    edgeOf : List (AtomAt q at) -> ClassesAt q at -> AtomAt q at -> Edge
+    edgeOf atoms known a =
+      let atom = atomOf a
+          own = determinedWithinAtoms seedMode f atoms (columnClasses f a ++ classesToList given)
+          free = filter (\c => not (memberOf c known)) (classesToList own)
           row = case atom.distinctRows of
-                  Duplicates => [RowVar a]
+                  Duplicates => [RowVar (atomPosition a)]
                   Distinct => []
-       in MkEdge (map ClassVar free ++ row) (atomSize sizes atom) (keyBasisOf atom)
+       in MkEdge (map (ClassVar . classKey) free ++ row) (atomSize sizes atom) (keyBasisOf atom)
 
     -- an atom whose size is 0 rows makes the join empty
     isEmpty : Size -> Bool
-    isEmpty s = case s of
-      Proved c => c.value.factor == 0
-      Estimated b _ => b.factor == 0
-      Unknown _ => False
+    isEmpty (Proved c) = c.value.factor == 0
+    isEmpty (Estimated b _) = b.factor == 0
+    isEmpty (Unknown _) = False
 
-    emptyJoin : List Edge -> Size
-    emptyJoin es = case findFirst (\e => isEmpty e.size) es of
-      Found e => case e.size of
-                   Proved c => Proved (MkCertified (atMost 0) c.restsOn)
-                   Estimated _ rs => Estimated (atMost 0) rs
-                   Unknown r => Unknown r
-      Missing => Unknown NotComputed
+    emptyJoin : Size -> Size
+    emptyJoin (Proved c) = Proved (MkCertified (atMost 0) c.restsOn)
+    emptyJoin (Estimated _ rs) = Estimated (atMost 0) rs
+    emptyJoin (Unknown r) = Unknown r
 
     certify : List Var -> List Edge -> Size
     certify vars es =
@@ -635,30 +625,30 @@ boundFrom seedMode sizes f atoms0 given =
 ||| The size of the join of `atoms` (positions in the region), given the classes `given` and the region's bound
 ||| classes (its constants, parameters, claims and outer columns).
 export
-regionSizeOf : AtomSizes -> RegionFacts -> (atoms : List AtomId) -> (given : ClassSet) -> Size
+regionSizeOf : AtomSizes -> Facts q at -> (atoms : List (AtomAt q at)) -> (given : ClassesAt q at) -> Size
 regionSizeOf = boundFrom WithBound
 
 ||| A proof that the join of some atoms holds at most one row for each value of the given classes: a certified bound
 ||| of a constant at most 1, resting on the keys' unique indexes (or literals) its basis names. Minted only here.
 export
-data OneRowPer : Type where
-  MkOneRowPer : Certified -> OneRowPer
+data OneRowPer : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> (0 atoms : List (AtomAt q at)) -> Type where
+  MkOneRowPer : Certified -> OneRowPer q at atoms
 
 ||| What an `OneRowPer` rests on.
 export
-oneRowBasis : OneRowPer -> List Basis
+oneRowBasis : OneRowPer q at atoms -> List Basis
 oneRowBasis (MkOneRowPer c) = certifiedBasis c
 
 ||| Whether the join of `atoms` holds at most one row per value of `given` (and the region's bound classes), decided from
 ||| the region's certified size, never from an estimate: the proof, or the size that does not give it. A planner's key
 ||| edge.
 public export
-data OneRowDecision : Type where
-  IsOneRowPer : OneRowPer -> OneRowDecision
-  NotOneRowPer : Size -> OneRowDecision
+data OneRowDecision : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> (0 atoms : List (AtomAt q at)) -> Type where
+  IsOneRowPer : OneRowPer q at atoms -> OneRowDecision q at atoms
+  NotOneRowPer : Size -> OneRowDecision q at atoms
 
 export
-oneRowPer : AtomSizes -> RegionFacts -> (atoms : List AtomId) -> (given : ClassSet) -> OneRowDecision
+oneRowPer : AtomSizes -> Facts q at -> (atoms : List (AtomAt q at)) -> (given : ClassesAt q at) -> OneRowDecision q at atoms
 oneRowPer sizes f atoms given = case regionSizeOf sizes f atoms given of
   Proved c => case constantCap (certifiedValue c) of
                 Found k => if k <= 1 then IsOneRowPer (MkOneRowPer c) else NotOneRowPer (Proved c)
@@ -667,15 +657,8 @@ oneRowPer sizes f atoms given = case regionSizeOf sizes f atoms given of
 
 ||| The size of a whole region, given its bound classes alone.
 export
-regionSize : AtomSizes -> RegionFacts -> Size
-regionSize sizes f = regionSizeOf sizes f (map MkAtomId (range (atomCount f))) (classSetFromList [])
-  where
-    range : Nat -> List Bits32
-    range n = go n 0
-      where
-        go : Nat -> Bits32 -> List Bits32
-        go Z _ = []
-        go (S k) x = x :: go k (x + 1)
+regionSize : AtomSizes -> Facts q at -> Size
+regionSize sizes f = regionSizeOf sizes f (atomsOf f) noClasses
 
 -- A ranking value for a planner: the size's value; an unknown size ranks as each atom read in full.
 rankOf : Nat -> Size -> CardBound
@@ -686,7 +669,7 @@ rankOf atoms (Unknown _) = MkCardBound 1 [] (exponentNat atoms)
 ||| The planner's ranking value for the join of `atoms` given the classes `given`: the proved bound, or the estimate
 ||| (never a guarantee; `regionSizeOf` says which).
 export
-boundOf : AtomSizes -> RegionFacts -> (atoms : List AtomId) -> (given : ClassSet) -> CardBound
+boundOf : AtomSizes -> Facts q at -> (atoms : List (AtomAt q at)) -> (given : ClassesAt q at) -> CardBound
 boundOf sizes f atoms given = rankOf (length atoms) (regionSizeOf sizes f atoms given)
 
 ||| The planner's ranking value for the rows one probe of atom `a` visits when only the columns `bound` are bound (an
@@ -694,10 +677,8 @@ boundOf sizes f atoms given = rankOf (length atoms) (regionSizeOf sizes f atoms 
 ||| the atom's size otherwise. Residual equalities the closure merged into those columns filter after the visit, so
 ||| the key test reads the columns themselves, never their classes.
 export
-seekVisits : AtomSizes -> RegionFacts -> AtomId -> (bound : List Bits32) -> CardBound
+seekVisits : AtomSizes -> Facts q at -> AtomAt q at -> (bound : List Bits32) -> CardBound
 seekVisits sizes f a bound =
-  case atomAt f a.atomIx of
-    Found atom => if any (\k => all (\c => elem c bound) (neToList k)) atom.keys
-                    then atMost 1
-                    else rankOf 1 (boundFrom GivenOnly sizes f [a] (classSetFromList []))
-    Missing => rankOf 1 (boundFrom GivenOnly sizes f [a] (classSetFromList []))
+  if any (\k => all (\c => elem c bound) (neToList k)) (atomOf a).keys
+    then atMost 1
+    else rankOf 1 (boundFrom GivenOnly sizes f [a] noClasses)

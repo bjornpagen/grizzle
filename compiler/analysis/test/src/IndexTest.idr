@@ -8,7 +8,9 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
-import Grizzle.Analysis.Closure
+import Grizzle.Scalar.Registry
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
 import Grizzle.Analysis.Cover
 import Grizzle.Analysis.Index
 
@@ -64,34 +66,89 @@ orderedTextRefused = case planIndexes deps [MkSeekDemand item [] [1] (ReadsColum
   Refused (MkNonEmpty r []) => if isUndigested r then [] else [MkFailure "ORDER BY title refused, but not as UndigestedText title"]
   _ => [MkFailure "ORDER BY title alone must be refused UndigestedText"]
 
--- Tag(tid, item) joined to Item on Tag.item = Item.id, with Tag.tid = $1 and Item.title = $2: Item is reached by its
--- key from Tag's row, so the title is a filter after a keyed seek; nothing is refused and no index holds title.
+-- Regions as Logical.Rel builds them. Item(id int8, sku text, title text) keyed by id and by sku, title of no byte
+-- bound; Tag(item int8, tid int8) keyed by tid. (A heading's attributes ascend by name.)
 tag : QualName
 tag = MkQualName (MkSchemaName "s") "Tag"
 
-joinDeps : Dependencies
-joinDeps = MkDependencies
-  (mapFromList [ (item, MkRelDeps ["id", "title", "sku"] (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 2 []]) [1])
-               , (tag, MkRelDeps ["tid", "item"] (MkNonEmpty (MkNonEmpty 0 []) []) []) ])
+relDeps : Dependencies
+relDeps = MkDependencies
+  (mapFromList [ (item, MkRelDeps ["id", "sku", "title"] (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 1 []]) [2])
+               , (tag, MkRelDeps ["item", "tid"] (MkNonEmpty (MkNonEmpty 1 []) []) []) ])
   []
 
-joinRegion : Region
-joinRegion = MkRegion
-  [ MkRegionAtom (Table tag) 2 [MkNonEmpty 0 []] Distinct Unbounded
-  , MkRegionAtom (Table item) 3 [MkNonEmpty 0 [], MkNonEmpty 2 []] Distinct Unbounded ]
-  [ (TSlot (MkSlot 0 1), TSlot (MkSlot 1 0))
-  , (TSlot (MkSlot 0 0), TParam "tid" "int8")
-  , (TSlot (MkSlot 1 1), TParam "title" "text") ]
-  []
+HeadItem : Heading
+HeadItem = MkHeading item [MkAttribute "id" TyInt8, MkAttribute "sku" TyText, MkAttribute "title" TyText] Refl
+
+HeadTag : Heading
+HeadTag = MkHeading tag [MkAttribute "item" TyInt8, MkAttribute "tid" TyInt8] Refl
+
+RefItem : RelRef HeadItem
+RefItem = MkRelRef item HeadItem (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 1 []])
+
+RefTag : RelRef HeadTag
+RefTag = MkRelRef tag HeadTag (MkNonEmpty (MkNonEmpty 1 []) [])
+
+eqOf : (t : ScalarTy) -> Expr ctx t -> Expr ctx t -> Expr ctx TyBool
+eqOf t a b = case applyFn (FnCompare CmpEq t) [MkAnyExpr t a, MkAnyExpr t b] of
+  Found x => case asTyped TyBool x of
+    IsTyped e => e
+    NotTyped _ => ELit TyBool (LitBool False)
+  Missing => ELit TyBool (LitBool False)
+
+-- Item's columns at row 0.
+itemId : Expr (HeadItem :: ctx) TyInt8
+itemId = ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)
+
+itemSku : Expr (HeadItem :: ctx) TyText
+itemSku = ECol (MkRowIx 0 Refl) (MkColIx 1 TyText Refl)
+
+itemTitle : Expr (HeadItem :: ctx) TyText
+itemTitle = ECol (MkRowIx 0 Refl) (MkColIx 2 TyText Refl)
+
+itemHead : Proj (HeadItem :: ctx) (attributes HeadItem)
+itemHead = ProjCons (itemId) (ProjCons (itemSku) (ProjCons (itemTitle) ProjNil))
+
+-- Item alone, read under the given selection.
+itemRead : List (Expr [HeadItem] TyBool) -> Rel [] [] HeadItem
+itemRead sel = mkJoin HeadItem (AtomsSnoc AtomsNil (AtomRel RefItem)) sel itemHead SetHead
+
+planRel : Rel [] [] h -> Outcome (Planned [])
+planRel r = andThen (demandsOfRel relDeps origin nodeAt r) (\ds => mapOutcome (\p => MkPlanned p.plan []) (planIndexes relDeps ds))
+
+-- The same rule through a region: Item.title = $1 alone is refused at the read's node.
+regionUndigestedRefused : List Failure
+regionUndigestedRefused = case demandsOfRel relDeps origin nodeAt (itemRead [eqOf TyText (itemTitle) (EParam "title" TyText)]) of
+  Refused (MkNonEmpty r []) => if isUndigested r then [] else [MkFailure "a region binding Item.title alone was refused, but not as UndigestedText title"]
+  _ => [MkFailure "a region binding Item.title alone must be refused UndigestedText"]
+
+-- Tag joined to Item on Tag.item = Item.id, with Tag.tid = $1 and Item.title = $2: Item is reached by its key from
+-- Tag's row, so the title is a filter after a keyed seek; nothing is refused and no index holds title.
+joinRead : Rel [] [] HeadItem
+joinRead =
+  mkJoin HeadItem (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefTag)) (AtomRel RefItem))
+    [ eqOf TyInt8 (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl)) (itemId)
+    , eqOf TyInt8 (ECol (MkRowIx 1 Refl) (MkColIx 1 TyInt8 Refl)) (EParam "tid" TyInt8)
+    , eqOf TyText (itemTitle) (EParam "title" TyText) ]
+    itemHead SetHead
 
 joinPlanned : List Failure
-joinPlanned = case closeRegion joinRegion of
-  Consistent f => case demandsOfRegion joinDeps origin nodeAt f of
-    Done ds => case planIndexes joinDeps ds of
-      Done p => if noTitleIndex p then [] else [MkFailure "the join planned an index holding Item.title"]
-      _ => [MkFailure "Item reached by its key from Tag must not be refused UndigestedText"]
-    _ => [MkFailure "the join's demands must not be refused: Item is reached by its key"]
-  _ => [MkFailure "the join region did not close consistently"]
+joinPlanned = case planRel joinRead of
+  Done p => if noTitleIndex' p then [] else [MkFailure "the join planned an index holding Item.title"]
+  _ => [MkFailure "Item reached by its key from Tag must not be refused UndigestedText"]
+  where
+    noTitleIndex' : Planned [] -> Bool
+    noTitleIndex' p = all (\ix => not (ix.indexRel == item && elem 2 (neToList ix.indexCols))) p.plan.indexes
+
+-- A region proved empty (Item.id = 1 and Item.id = 2) still runs: Item is walked, one demand binding no column.
+emptyWalked : List Failure
+emptyWalked =
+  case demandsOfRel relDeps origin nodeAt
+         (itemRead [ eqOf TyInt8 (itemId) (ELit TyInt8 (LitInteger 1))
+                   , eqOf TyInt8 (itemId) (ELit TyInt8 (LitInteger 2)) ]) of
+    Done [d] => if d.demandRel == item && isNil d.eqCols then [] else [MkFailure "the empty region's demand is not a walk of Item"]
+    Done _ => [MkFailure "the empty region must ask exactly one walk of Item"]
+    _ => [MkFailure "the empty region's walk must not be refused"]
 
 -- A bounded column is never refused.
 boundedPlanned : List Failure
@@ -100,7 +157,8 @@ boundedPlanned = case planIndexes deps [demand [0]] of
   _ => [MkFailure "id = $1 is a bounded key: it must be planned"]
 
 allChecks : List Failure
-allChecks = undigestedRefused ++ keyedTextPlanned ++ orderedTextRefused ++ joinPlanned ++ boundedPlanned
+allChecks = undigestedRefused ++ keyedTextPlanned ++ orderedTextRefused ++ regionUndigestedRefused ++ joinPlanned ++ emptyWalked
+         ++ boundedPlanned
 
 main : IO ()
 main = case allChecks of

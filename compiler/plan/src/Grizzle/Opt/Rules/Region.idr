@@ -15,6 +15,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+import Grizzle.Refusal
 import Grizzle.Analysis.Closure
 import Grizzle.Opt.Rewrite
 
@@ -151,38 +152,33 @@ mergeAtoms (AtomsSnoc rest x) (S ix) a b =
       else Missing
 
 ||| The first pair of atoms (a < b, rule order) the closure proves one row, with the proofs.
-data SameRowPair : RegionFacts -> Type where
-  Pair    : (a, b : Bits32) -> (0 ordered : (a < b) = True) -> (0 same : SameRow f a b) -> SameRowPair f
-  NoPair  : SameRowPair f
-
-||| Each atom's index (rule order) and its heading's relation, latest first, and how many atoms there are.
-atomRelations : Atoms renv cenv out -> (Nat, List (Nat, QualName))
-atomRelations AtomsNil = (0, [])
-atomRelations (AtomsSnoc rest a) = case atomRelations rest of
-  (n, ks) => case atomHeadingOf a of
-    MkHeadingOf h => (S n, (n, h.relation) :: ks)
+data SameRowPair : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
+  Pair    : (a, b : AtomAt q at) -> (0 ordered : (atomPosition a < atomPosition b) = True) -> (0 same : SameRow q at a b)
+         -> SameRowPair q at
+  NoPair  : SameRowPair q at
 
 ||| The first pair (b ascending, then a ascending) the closure proves one row. Two atoms that are one row read one
-||| heading, so only atoms of one relation are paired: each atom is tried against the earlier atoms of its relation,
-||| O(n log n) for the grouping plus the pairs within each relation.
-firstSameRow : (f : RegionFacts) -> List (Nat, QualName) -> SameRowPair f
-firstSameRow f = go emptyMap
+||| source, so only atoms of one source are paired: each atom is tried against the earlier atoms of its source,
+||| O(n log n) for the grouping plus the pairs within each source.
+firstSameRow : Facts q at -> SameRowPair q at
+firstSameRow f = go emptyMap (atomsOf f)
   where
-    probe : List Nat -> Nat -> SameRowPair f
+    probe : List (AtomAt q at) -> AtomAt q at -> SameRowPair q at
     probe [] _ = NoPair
-    probe (a :: as) b = case (checkBool (the Bits32 (cast a) < cast b), sameRowOf f (cast a) (cast b)) of
-      (IsTrue ordered, Found same) => Pair (cast a) (cast b) ordered same
-      _                            => probe as b
+    probe (a :: as) b = case (checkBool (atomPosition a < atomPosition b), sameRowOf f a b) of
+      (IsTrue ordered, IsSameRow same) => Pair a b ordered same
+      _                                => probe as b
 
-    ||| The earlier atoms of a relation (none before its first).
-    earlierOf : Lookup (List Nat) -> List Nat
+    ||| The earlier atoms of a source (none before its first).
+    earlierOf : Lookup (List (AtomAt q at)) -> List (AtomAt q at)
     earlierOf (Found as) = as
     earlierOf Missing    = []
 
-    go : TotalMap QualName (List Nat) -> List (Nat, QualName) -> SameRowPair f
+    go : TotalMap String (List (AtomAt q at)) -> List (AtomAt q at) -> SameRowPair q at
     go _ [] = NoPair
-    go seen ((b, k) :: rest) =
-      let earlier = earlierOf (lookupMap k seen) in
+    go seen (b :: rest) =
+      let k = sourceKey (atomOf b).atomSource
+          earlier = earlierOf (lookupMap k seen) in
       case probe (reverse earlier) b of
         NoPair => go (insertMap k (b :: earlier) seen) rest
         found  => found
@@ -196,17 +192,18 @@ firstSameRow f = go emptyMap
 ||| elimination then has nothing left to remove, so no advised alias vanishes. Measure: one atom fewer.
 export
 selfJoinCollapse : (q : Rel renv cenv h) -> Contract renv cenv h
-selfJoinCollapse (Join hd atoms sel p sb _) =
-  case closeView (regionView atoms sel p) of
-    Consistent f =>
-      let (n, keys) = atomRelations atoms in
-      case firstSameRow f (reverse keys) of
+selfJoinCollapse (Join hd atoms sel p sb m) =
+  case closureAt hd atoms sel p sb m AtRoot of
+    Done (Consistent f) =>
+      case firstSameRow f of
         NoPair => NoRedex
-        Pair a b ordered same => case mergeAtoms atoms n (cast a) (cast b) of
+        Pair a b ordered same => case mergeAtoms atoms (atomsCount atoms) (cast (atomPosition a)) (cast (atomPosition b)) of
           Found (MkMerged _ atoms' s) =>
             Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb)
           Missing => Inconsistent "two atoms the closure proves one row with no common heading"
-    _ => NoRedex
+    Done (EmptyRegion _) => NoRedex
+    Refused _ => Inconsistent "the closure refused a region Logical.Rel built"
+    Internal (MkIce why) => Inconsistent why
 selfJoinCollapse _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -256,17 +253,27 @@ groupHead (f :: fs) s (GroupAgg fn (MkAnyExpr t e) rest) =
 ||| which the set head keeps distinct. Measure: the aggregation node goes.
 export
 keyedAggregation : (q : Rel renv cenv h) -> Contract renv cenv h
-keyedAggregation (GroupBy hd (Join l atoms sel p sb _) g _) =
+keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) =
   let s = throughHead atoms p
       n = atomsCount atoms
-      terms = map termOfView (groupingViews n s g)
-  in case checkBool (length terms > 0) of
-    IsFalse _   => NoRedex
-    IsTrue some => case closeView (regionView atoms sel p) of
-      Consistent f => case uniqueOutput f terms of
-        Found key => case groupHead (attributes hd) s g of
-          Found head => Contractum (mkJoin hd atoms sel head SetHead)
-          Missing    => NoRedex
+      views = groupingViews n s g
+  in if null views then NoRedex else
+    case closureAt l atoms sel p sb m AtRoot of
+      Done (Consistent f) => case regionTerms f views of
+        Found terms => case uniqueOutput f terms of
+          IsUnique _ => case groupHead (attributes hd) s g of
+            Found head => Contractum (mkJoin hd atoms sel head SetHead)
+            Missing    => NoRedex
+          NotUnique _ => NoRedex
         Missing => NoRedex
-      _ => NoRedex
+      Done (EmptyRegion _) => NoRedex
+      Refused _ => Inconsistent "the closure refused a region Logical.Rel built"
+      Internal (MkIce why) => Inconsistent why
+  where
+    -- every grouping term as the region holds it; one it does not (a term composed over the region's) fixes nothing
+    regionTerms : Facts q' at -> List ViewTerm -> Lookup (List (RegionTerm q' at))
+    regionTerms _ [] = Found []
+    regionTerms f (v :: vs) = case viewTermIn f v of
+      InRegion t => mapLookup (t ::) (regionTerms f vs)
+      NotInRegion => Missing
 keyedAggregation _ = NoRedex

@@ -22,6 +22,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+import Grizzle.Refusal
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
@@ -92,13 +93,24 @@ liftAtoms hl (AtomsSnoc rest a) = case (liftAtoms hl rest, liftAtom a) of
 
 ||| Whether a region's rows are one per binding: a bag head, or a set head whose terms determine every atom (no two
 ||| bindings give one row, so removing duplicates removes none; the closure's `uniqueOutput`, resting on `AxUniqueKey`).
-oneRowPerBinding : Atoms renv cenv out -> List (Expr out TyBool) -> Proj out fs -> SetOrBag -> Bool
-oneRowPerBinding _ _ _ BagHead = True
-oneRowPerBinding atoms sel p SetHead =
-  let terms = map termOfView (projViewTerms (atomsCount atoms) p) in
-  case closeView (regionView atoms sel p) of
-    Consistent f => isFound (uniqueOutput f terms)
-    _            => False
+data RowsPerBinding : Type where
+  OneRowPerBinding : RowsPerBinding
+  ||| Two bindings may give one row (or the region is proved empty: nothing to fuse).
+  MayRepeat : RowsPerBinding
+  ||| The closure refused a region Logical.Rel built: an internal error, never a decline.
+  Broken : String -> RowsPerBinding
+
+oneRowPerBinding : (hd : Heading) -> Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) -> SetOrBag
+                -> ThinMask -> RowsPerBinding
+oneRowPerBinding _ _ _ _ BagHead _ = OneRowPerBinding
+oneRowPerBinding hd atoms sel p SetHead m =
+  case closureAt hd atoms sel p SetHead m AtRoot of
+    Done (Consistent f) => case uniqueOutput f (headTerms f) of
+      IsUnique _  => OneRowPerBinding
+      NotUnique _ => MayRepeat
+    Done (EmptyRegion _) => MayRepeat
+    Refused _ => Broken "the closure refused a region Logical.Rel built"
+    Internal (MkIce why) => Broken why
 
 ||| Lateral region fusion: left djoin R(left) = one region over the left side and R's atoms, R's selection, and the
 ||| dependent join's projection read through R's head. For each left row the region's bindings with that row are R's
@@ -107,14 +119,17 @@ oneRowPerBinding atoms sel p SetHead =
 ||| dependent join evaluated R at no row, the region may evaluate its atoms; and the region may skip the left side where
 ||| R's atoms are empty).
 lateralRegion : (hd : Heading) -> Rel renv cenv l -> Rel renv (l :: cenv) r
-             -> Proj (r :: l :: cenv) (attributes hd) -> Lookup (Rel renv cenv hd)
+             -> Proj (r :: l :: cenv) (attributes hd) -> Contract renv cenv hd
 lateralRegion hd left (Join r atoms sel rhead sb m) p =
-  if mayRaise left || mayRaise (Join r atoms sel rhead sb m) || not (oneRowPerBinding atoms sel rhead sb) then Missing
-  else case liftAtoms (headingOfRel left) atoms of
-    Found atoms' =>
-      Found (mkLet left (mkJoin hd atoms' sel (substProj (SubstRow rhead (SubstThin (atomsThin atoms))) p) BagHead))
-    Missing => Missing
-lateralRegion _ _ _ _ = Missing
+  if mayRaise left || mayRaise (Join r atoms sel rhead sb m) then NoRedex
+  else case oneRowPerBinding r atoms sel rhead sb m of
+    MayRepeat => NoRedex
+    Broken why => Inconsistent why
+    OneRowPerBinding => case liftAtoms (headingOfRel left) atoms of
+      Found atoms' =>
+        Contractum (mkLet left (mkJoin hd atoms' sel (substProj (SubstRow rhead (SubstThin (atomsThin atoms))) p) BagHead))
+      Missing => NoRedex
+lateralRegion _ _ _ _ = NoRedex
 
 ||| DecorrelateLateral: an inner or exactly-one dependent join over a left side with no proved cap, whose right side is a
 ||| region, is unnested (`lateralRegion`). Under a proved cap it is left correlated, a constant number of probes.
@@ -123,12 +138,8 @@ decorrelateLateral : (calls : String -> String -> CallRows) -> (lets : Bindings 
                  -> Contract renv cenv h
 decorrelateLateral calls lets (DJoin DInner left right (InnerOut hd p) _) = case outerCap calls lets left of
   ProvedCap _ => NoRedex
-  NoCap => case lateralRegion hd left right p of
-    Found q' => Contractum q'
-    Missing  => NoRedex
+  NoCap => lateralRegion hd left right p
 decorrelateLateral calls lets (DJoin DOne left right (OneOut hd p) _) = case outerCap calls lets left of
   ProvedCap _ => NoRedex
-  NoCap => case lateralRegion hd left right p of
-    Found q' => Contractum q'
-    Missing  => NoRedex
+  NoCap => lateralRegion hd left right p
 decorrelateLateral _ _ _ = NoRedex

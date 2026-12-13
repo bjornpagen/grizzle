@@ -172,13 +172,24 @@ findSeek (d :: ds) (s :: ss) rel eqs =
 ||| The accesses of table atom `i` (relation `rel`, heading `hd`, occurrence `occ`): the seek bound by the region's
 ||| bound classes alone, and each other atom's index nested-loop seek, each one Analysis.Index planned; its shape from
 ||| its serving and the atom's own non-equality conjuncts (a residual filter).
+||| The region's atom at position `i`.
+export
+atomAt : Facts q at -> Nat -> Lookup (AtomAt q at)
+atomAt f i = findFirst (\a => atomPosition a == toB32 i) (atomsOf f)
+
+||| The classes of every column of the region's atoms at the given positions.
+classesOfAtoms : Facts q at -> List Nat -> List (ClassAt q at)
+classesOfAtoms f is = concatMap (\b => case atomAt f b of
+                                         Found a => columnClasses f a
+                                         Missing => []) is
+
 export
 tableAccesses :
-  PlanInputs -> RegionFacts -> Nat -> List AtomRead -> Nat -> QualName -> Heading -> Bits32 -> (filtered : Bool) ->
-  List Access
-tableAccesses inp f n reads i rel hd occ filtered =
-  concatMap accessFor ((noRels, fixedColumns f [] (MkAtomId (toB32 i)))
-                       :: map (\b => (single b, fixedColumns f (lookupOr [] (atomClasses f (toB32 b))) (MkAtomId (toB32 i))))
+  PlanInputs -> Facts q at -> AtomAt q at -> Nat -> List AtomRead -> Nat -> QualName -> Heading -> Bits32 ->
+  (filtered : Bool) -> List Access
+tableAccesses inp f ai n reads i rel hd occ filtered =
+  concatMap accessFor ((noRels, fixedColumns f [] ai)
+                       :: map (\b => (single b, fixedColumns f (classesOfAtoms f [b]) ai))
                               (filter (\b => not (b == i)) (natsBelow n)))
   where
     colRef : Bits32 -> ColRef
@@ -198,7 +209,7 @@ tableAccesses inp f n reads i rel hd occ filtered =
                         ExactPrefix => if isNil eqs then IndexWalk else (if filtered then FilteredSeek else PrefixSeek)
               order = map (\c => MkSortKey (colRef c) SortAsc) (drop fs.eqPrefix (neToList fs.index.indexCols))
            in [MkAccess (IndexScan fs.index (inp.indexIdent fs.index) SortAsc) (SeekPlanned fs.seekProof) shape needs
-                        (seekVisits inp.sizes f (MkAtomId (toB32 i)) eqs) order]
+                        (seekVisits inp.sizes f ai eqs) order]
 
 ||| The SortKeys of an order over a region's output, each key a plain column of the output that the projection takes
 ||| from an atom's column; anything else this slice refuses.
@@ -240,16 +251,13 @@ selectList r n occOf columnsOf hd p = go hd.attributes p
 ||| (an equality of two atoms' columns a hashable, mergeable key) and constant predicates, its accesses from the planned
 ||| seeks, its row bounds from Analysis.Bounds, then fences and selection.
 planRegionOf :
-  PlanInputs -> (hd : Heading) -> Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) ->
+  {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} ->
+  PlanInputs -> Facts q at -> (hd : Heading) -> Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) ->
   SetOrBag -> Lookup (OrderBy (hd :: cenv)) -> RowLimit -> Either PlanRefusal (PlannedRel hd)
-planRegionOf inp hd atoms sel proj sob order limit =
+planRegionOf inp facts hd atoms sel proj sob order limit =
   let reads = atomReads atoms
       n = length reads
-   in case closeView (regionView atoms sel proj) of
-        Empty _ _ => Left RegionUnclosed
-        BadSlot _ => Left RegionUnclosed
-        Consistent facts =>
-          let occOf = \i => inp.firstFree + toB32 i
+   in     let occOf = \i => inp.firstFree + toB32 i
               conjs = concatMap conjuncts sel
               classified = zip (natsBelow (length conjs)) conjs
               locals = concatMap (localOf n) classified
@@ -261,8 +269,8 @@ planRegionOf inp hd atoms sel proj sob order limit =
                   case wantOf rels of
                     Left why => Left why
                     Right want =>
-                      let rowsOf = \s, p => boundOf inp.sizes facts (map (MkAtomId . toB32) (members s))
-                                               (classSetFromList (concatMap (\b => lookupOr [] (atomClasses facts (toB32 b))) (members p)))
+                      let rowsOf = \s, p => boundOf inp.sizes facts (filterMapLookup (atomAt facts) (members s))
+                                               (classesOf (classesOfAtoms facts (members p)))
                           next = inp.firstFree + toB32 n
                           columnsOf = \i => case indexList i rels of
                                                 Found rr => map snd rr.columns
@@ -274,11 +282,11 @@ planRegionOf inp hd atoms sel proj sob order limit =
                               finishRegion (MkJoinRegion hd rowsOf rels edges locals constants want limit BagRows)
                                 sqlParts next RowsMayRepeat
                             SetHead =>
-                              case uniqueOutput facts (map termOfView (projViewTerms n proj)) of
-                                Missing => Left (FormNotPlanned "a set head without a key of its output (needs DISTINCT)")
-                                Found u =>
+                              case uniqueOutput facts (headTerms facts) of
+                                NotUnique _ => Left (FormNotPlanned "a set head without a key of its output (needs DISTINCT)")
+                                IsUnique u =>
                                   finishRegion (MkJoinRegion hd rowsOf rels edges locals constants want limit SetRows)
-                                    sqlParts next (RowsAreDistinct (MkDistinctProof facts _ u))
+                                    sqlParts next (RowsAreDistinct (MkDistinctProof _ _ _ _ u))
   where
     localOf : Nat -> (Nat, Expr out TyBool) -> List LocalPred
     localOf n (k, c) = case atomsReadBy n (exprMask c) of
@@ -326,7 +334,7 @@ planRegionOf inp hd atoms sel proj sob order limit =
         lastOf x [] = x
         lastOf _ (y :: ys) = lastOf y ys
 
-    relOf : RegionFacts -> Nat -> List AtomRead -> List LocalPred -> List (Expr out TyBool) -> (Nat -> Bits32) ->
+    relOf : Facts q at -> Nat -> List AtomRead -> List LocalPred -> List (Expr out TyBool) -> (Nat -> Bits32) ->
             (Nat, AtomRead) -> Either PlanRefusal RegionRel
     relOf f n reads locals conjs occOf (i, TableRead rel h) =
       let occ = occOf i
@@ -335,13 +343,15 @@ planRegionOf inp hd atoms sel proj sob order limit =
                                   Found c => not (isEqualityConjunct c)
                                   Missing => False) own
           cols = map (\a => (occ, catAttribute inp.render.catalogue a.attributeName)) h.attributes
-       in case tableAccesses inp f n reads i rel h occ filtered of
+       in case (case atomAt f i of
+                  Found ai => tableAccesses inp f ai n reads i rel h occ filtered
+                  Missing => []) of
             [] => Left (SeekNotPlanned i)
             (a :: as) => Right (MkRegionRel (TableRel occ rel (catTable inp.render.catalogue rel)) h cols (MkNonEmpty a as))
     relOf f n reads locals conjs occOf (i, RowsRead p h) =
       let occ = occOf i
           cols = map (\a => (occ, catAttribute inp.render.catalogue a.attributeName)) h.attributes
-          visits = boundOf inp.sizes f [MkAtomId (toB32 i)] (classSetFromList [])
+          visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
        in Right (MkRegionRel (ParamArrays occ (inp.rowsArrays p h)) h cols
                    (MkNonEmpty (MkAccess ValuesScan ValuesOk WholeRows noRels visits []) []))
     relOf _ _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
@@ -359,22 +369,37 @@ planRegionOf inp hd atoms sel proj sob order limit =
             Left why => Left why
             Right e => Right (MkPlannedRel (replace {p = PlanEntry} out e) (next + toB32 (length p.fences)))
 
-||| The plan of an optimized term, its statement's aliases and plan names numbered from `firstFree`: one match region,
-||| optionally ordered and limited. Every other form (aggregation, recursion, let bindings, dependent joins, unions) is
-||| refused by name until the second slice.
-export
-planRel : PlanInputs -> Rel renv cenv h -> Either PlanRefusal (PlannedRel h)
-planRel inp (Join hd atoms sel proj sob _) = planRegionOf inp hd atoms sel proj sob Missing AllRows
-planRel inp (OrderLimit ExactOrder (Join hd atoms sel proj sob _) ob lim _) =
+||| The plan of a term whose one region's facts are `facts`: one match region, optionally ordered and limited. Every
+||| other form (aggregation, recursion, let bindings, dependent joins, unions) is refused by name until the second
+||| slice.
+planShape :
+  {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} -> PlanInputs -> Facts q at -> Rel renv cenv h ->
+  Either PlanRefusal (PlannedRel h)
+planShape inp facts (Join hd atoms sel proj sob _) = planRegionOf inp facts hd atoms sel proj sob Missing AllRows
+planShape inp facts (OrderLimit ExactOrder (Join hd atoms sel proj sob _) ob lim _) =
   case lim of
-    Unlimited => planRegionOf inp hd atoms sel proj sob (Found ob) AllRows
+    Unlimited => planRegionOf inp facts hd atoms sel proj sob (Found ob) AllRows
     LimitTo e => case spelled (exprSql inp.render e) of
       Left why => Left why
-      Right x => planRegionOf inp hd atoms sel proj sob (Found ob) (FirstRows x)
-planRel _ (OrderLimit NearestFirst _ _ _ _) = Left (FormNotPlanned "a nearest-first order")
-planRel _ (OrderLimit _ _ _ _ _) = Left (FormNotPlanned "an order over a term other than one match region")
-planRel _ (GroupBy _ _ _ _) = Left (FormNotPlanned "an aggregation")
-planRel _ (FacetUnion _ _ _ _) = Left (FormNotPlanned "a union")
-planRel _ (Fix _ _ _) = Left (FormNotPlanned "a recursive rule")
-planRel _ (Let _ _ _) = Left (FormNotPlanned "a let binding")
-planRel _ (DJoin _ _ _ _ _) = Left (FormNotPlanned "a dependent join")
+      Right x => planRegionOf inp facts hd atoms sel proj sob (Found ob) (FirstRows x)
+planShape _ _ (OrderLimit NearestFirst _ _ _ _) = Left (FormNotPlanned "a nearest-first order")
+planShape _ _ (OrderLimit _ _ _ _ _) = Left (FormNotPlanned "an order over a term other than one match region")
+planShape _ _ (GroupBy _ _ _ _) = Left (FormNotPlanned "an aggregation")
+planShape _ _ (FacetUnion _ _ _ _) = Left (FormNotPlanned "a union")
+planShape _ _ (Fix _ _ _) = Left (FormNotPlanned "a recursive rule")
+planShape _ _ (Let _ _ _) = Left (FormNotPlanned "a let binding")
+planShape _ _ (DJoin _ _ _ _ _) = Left (FormNotPlanned "a dependent join")
+
+||| The plan of an optimized term, its statement's aliases and plan names numbered from `firstFree`: its regions
+||| (Analysis.Closure.decompose, every token indexed by the term), this slice planning a term of one region.
+export
+planRel : PlanInputs -> Rel renv cenv h -> Either PlanRefusal (PlannedRel h)
+planRel inp q =
+  case decompose q of
+    Refused rs => Left (TermRefused rs)
+    Internal ice => Left (TermBroken ice)
+    Done rs => case rs.regions of
+      [e] => case e.closure of
+        EmptyRegion _ => Left RegionUnclosed
+        Consistent facts => planShape inp facts q
+      _ => Left (FormNotPlanned "a term of more than one region")

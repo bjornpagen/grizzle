@@ -236,7 +236,7 @@ record Matching where
 mutual
   augment : TotalMap Nat (List Nat) -> Nat -> Nat -> Matching -> (Bool, Matching)
   augment _ Z _ m = (False, m)
-  augment adj (S k) u m = tryEach adj k (lookupOr [] (lookupMap u adj)) u m
+  augment adj (S k) u m = tryEach adj k (entriesAt u adj) u m
 
   tryEach : TotalMap Nat (List Nat) -> Nat -> List Nat -> Nat -> Matching -> (Bool, Matching)
   tryEach _ _ [] _ m = (False, m)
@@ -413,78 +413,54 @@ allColumns atom = go (cast atom.arity) 0
 ||| probe binds a key (the text then filters after a keyed seek); it leaves the other probes of an atom that has such a
 ||| keyed probe (they become walks), and an atom with none is refused UndigestedText at the read's node.
 export
-demandsOfRegion : Dependencies -> DeclPath -> JsonPath -> RegionFacts -> Outcome (List SeekDemand)
-demandsOfRegion deps origin at f = mapOutcome concat (gatherAll atomDemands atoms)
+demandsOfRegion : Dependencies -> DeclPath -> JsonPath -> Facts q at -> Outcome (List SeekDemand)
+demandsOfRegion deps origin node f = mapOutcome concat (gatherAll atomDemands (atomsOf f))
   where
-    atoms : List AtomId
-    atoms = map MkAtomId (go (atomCount f) 0)
-      where
-        go : Nat -> Bits32 -> List Bits32
-        go Z _ = []
-        go (S k) x = x :: go k (x + 1)
-
     ice : String -> Outcome a
     ice what = Internal (MkIce ("Analysis.Index.demandsOf: " ++ what))
 
-    classesOf : AtomId -> Outcome (List ClassId)
-    classesOf b = case atomClasses f b.atomIx of
-      Found cs => Done cs
-      Missing => ice ("atom " ++ show b.atomIx ++ " is past its region")
-
-    atomDemands : AtomId -> Outcome (List SeekDemand)
+    atomDemands : AtomAt q at -> Outcome (List SeekDemand)
     atomDemands a =
-      case atomAt f a.atomIx of
-        Missing => ice ("atom " ++ show a.atomIx ++ " is past its region")
-        Found atom =>
-          case atom.atomSource of
-            Table rel =>
-              case lookupMap rel deps.relations of
-                Missing => ice (rel.name ++ " is read but no dependency holds it")
-                Found rd =>
-                  andThen (gatherAll (\b => mapOutcome (\cs => fixedColumns f cs a) (classesOf b)) (filter (/= a) atoms)) (\fromOthers =>
-                    let probes = map sortedSet (fixedColumns f [] a :: filter (not . isNil) fromOthers)
-                        keyed : List Bits32 -> Bool
-                        keyed cs = any (\k => all (\c => elem c cs) (neToList k)) (neToList rd.relKeys)
-                        bare : List Bits32 -> List Bits32
-                        bare cs = filter (\c => not (elem c rd.noByteBound)) cs
-                        texts = filter (\c => elem c rd.noByteBound) (concat probes)
-                        anyKeyed = any keyed probes
-                        shaped = map (\cs => if keyed cs then cs else bare cs) probes
-                        eqs = mapKeys (mapFromList (map (\cs => (cs, ())) shaped))
-                     in if not (isNil texts) && not anyKeyed
-                          then andThen (gatherAll (columnName rd) (sortedSet texts)) (\names =>
-                                 case map (\n => MkRefusal (InDescription at) (UndigestedText rel n)) names of
-                                   [] => Done []
-                                   (r :: rs) => Refused (MkNonEmpty r rs))
-                          else Done (map (\cs => MkSeekDemand rel cs [] (ReadsColumns (allColumns atom)) origin at) eqs))
-            _ => Done []
+      case (atomOf a).atomSource of
+        Table rel =>
+          case lookupMap rel deps.relations of
+            Missing => ice (rel.name ++ " is read but no dependency holds it")
+            Found rd =>
+              let fromOthers = map (\b => fixedColumns f (columnClasses f b) a) (filter (/= a) (atomsOf f))
+                  probes = map sortedSet (fixedColumns f [] a :: filter (not . isNil) fromOthers)
+                  keyed : List Bits32 -> Bool
+                  keyed cs = any (\k => all (\c => elem c cs) (neToList k)) (neToList rd.relKeys)
+                  bare : List Bits32 -> List Bits32
+                  bare cs = filter (\c => not (elem c rd.noByteBound)) cs
+                  texts = filter (\c => elem c rd.noByteBound) (concat probes)
+                  shaped = map (\cs => if keyed cs then cs else bare cs) probes
+                  eqs = mapKeys (mapFromList (map (\cs => (cs, ())) shaped))
+               in if not (isNil texts) && not (any keyed probes)
+                    then andThen (gatherAll (columnName rd) (sortedSet texts)) (\names =>
+                           case map (\n => MkRefusal (InDescription node) (UndigestedText rel n)) names of
+                             [] => Done []
+                             (r :: rs) => Refused (MkNonEmpty r rs))
+                    else Done (map (\cs => MkSeekDemand rel cs [] (ReadsColumns (allColumns (atomOf a))) origin node) eqs)
+        _ => Done []
+
+-- Each table of a region proved empty, walked: the region still runs, no column bound.
+walks : DeclPath -> JsonPath -> List RegionAtom -> List SeekDemand
+walks origin at = concatMap (\atom => case atom.atomSource of
+                                         Table q => [MkSeekDemand q [] [] (ReadsColumns (allColumns atom)) origin at]
+                                         _ => [])
 
 ||| The keyed reads of every region of a program's term. A region proved empty still runs, each of its tables walked
 ||| (no column bound); a region the closure refuses (a view naming no slot of its own, never one Logical.Rel builds) is
 ||| an internal error: dropping its reads would leave them without an index.
 export
 demandsOfRel : Dependencies -> DeclPath -> JsonPath -> Rel renv cenv h -> Outcome (List SeekDemand)
-demandsOfRel deps origin at r = mapOutcome concat (gatherAll regionDemands (regionsOf r))
+demandsOfRel deps origin at r =
+  andThen (decompose r) (\rs => mapOutcome concat (gatherAll entryDemands rs.regions))
   where
-    walks : RegionView -> List SeekDemand
-    walks v = concatMap (\va => case va.identity of
-                                   OfRelation q => [MkSeekDemand q [] [] (ReadsColumns (map cast (natsBelow va.arity))) origin at]
-                                   _ => []) v.viewAtoms
-      where
-        natsBelow : Nat -> List Nat
-        natsBelow n = go n 0
-          where
-            go : Nat -> Nat -> List Nat
-            go Z _ = []
-            go (S k) i = i :: go k (S i)
-
-    regionDemands : RegionView -> Outcome (List SeekDemand)
-    regionDemands v = case closeView v of
-                        Consistent f => demandsOfRegion deps origin at f
-                        Empty _ _ => Done (walks v)
-                        BadSlot sl => Internal (MkIce ("Analysis.Index.demandsOf: a region of " ++ show origin.declName.name
-                                                       ++ " names slot " ++ show sl.slotAtom ++ "." ++ show sl.slotCol
-                                                       ++ ", past its atoms"))
+    entryDemands : RegionEntry (whole r) -> Outcome (List SeekDemand)
+    entryDemands e = case e.closure of
+      Consistent f => demandsOfRegion deps origin at f
+      EmptyRegion e => Done (walks origin at (emptyAtoms e))
 
 ||| Whether a plan already holds an index serving a demand (for storage decisions that compare a reader's seeks).
 export

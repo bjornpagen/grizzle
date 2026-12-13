@@ -23,9 +23,12 @@
 module Grizzle.Analysis.Closure
 
 import Data.List
+import Data.List.Elem
+import Grizzle.Refusal
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 
 %default total
@@ -169,17 +172,14 @@ isFree : Bound -> Bool
 isFree Free = True
 isFree _ = False
 
-||| A class of the closure, named by its root in the disjoint-set forest.
-public export
+-- A class of the closure, named by its root in the disjoint-set forest (raw; exported as `ClassAt q at`).
 record ClassId where
   constructor MkClassId
   classRoot : Bits32
 
-export
 Eq ClassId where
   MkClassId a == MkClassId b = a == b
 
-export
 Ord ClassId where
   compare (MkClassId a) (MkClassId b) = compare a b
 
@@ -496,8 +496,7 @@ record Rule where
   ruleDeps : List Bits32
   ruleYields : List Bits32
 
-||| The closed region. Opaque: read through the functions below.
-export
+||| The closed region (internal: read through Facts q at).
 record RegionFacts where
   constructor MkRegionFacts
   region : Region
@@ -511,11 +510,10 @@ record RegionFacts where
 
 ||| The outcome of closing a region: its facts; or proof that it has no row, two distinct canonical constants in one class; or a
 ||| slot naming no column of the region (a producer's bug, reported, never dropped).
-public export
-data Closure : Type where
-  Consistent : RegionFacts -> Closure
-  Empty : (left : Constant) -> (right : Constant) -> Closure
-  BadSlot : Slot -> Closure
+data Closed : Type where
+  ClosedFacts : RegionFacts -> Closed
+  ClosedEmpty : (left : Constant) -> (right : Constant) -> Closed
+  ClosedBad : Slot -> Closed
 
 boundRank : Bound -> Nat
 boundRank (Const _) = 4
@@ -571,7 +569,7 @@ indexRules rs = go 0 rs emptyMap emptyMap
   where
     addOn : Nat -> List Bits32 -> TotalMap Bits32 (List Nat) -> TotalMap Bits32 (List Nat)
     addOn _ [] m = m
-    addOn i (d :: ds) m = addOn i ds (insertMap d (i :: mapGetOr [] d m) m)
+    addOn i (d :: ds) m = addOn i ds (insertMap d (i :: entriesAt d m) m)
 
     go : Nat -> List Rule -> TotalMap Nat Rule -> TotalMap Bits32 (List Nat) -> (TotalMap Nat Rule, TotalMap Bits32 (List Nat))
     go _ [] byIx on = (byIx, on)
@@ -609,7 +607,7 @@ usersOfNodes nodes infos = foldl add emptyMap (concatMap appUses nodes ++ concat
     add m (n, u) = let (c, us) = mapGetOr (0, []) n m in insertMap n (S c, u :: us) m
 
 ||| Closes interned pairs over the interned region.
-closeInterned : Region -> List AtomInfo -> List (Bits32, Bits32) -> Interner -> Closure
+closeInterned : Region -> List AtomInfo -> List (Bits32, Bits32) -> Interner -> Closed
 closeInterned reg infos pairs it =
   let nodes = mapToList it.keyAt
       uses = usersOfNodes nodes infos
@@ -619,17 +617,16 @@ closeInterned reg infos pairs it =
       cc = propagate it.keyAt infos (cast it.nextNode) (congruences ++ pairs) cc1
       root = rootOf cc
    in case classBounds root nodes of
-        BoundsClash l r => Empty l r
+        BoundsClash l r => ClosedEmpty l r
         BoundsOk bs =>
           let (byIx, on) = indexRules (rulesOf root nodes infos)
-           in Consistent (MkRegionFacts reg it.nodeOf infos cc.forest it.nextNode bs byIx on)
+           in ClosedFacts (MkRegionFacts reg it.nodeOf infos cc.forest it.nextNode bs byIx on)
 
 ||| Closes a region (see the module header).
-export
-closeRegion : Region -> Closure
+closeRegion : Region -> Closed
 closeRegion reg =
   case keyPastArity 0 reg.atoms of
-    Found s => BadSlot s
+    Found s => ClosedBad s
     Missing => closeValid
   where
     -- a key column at or past its atom's column count names another atom's slot: the producer's bug, reported
@@ -640,113 +637,42 @@ closeRegion reg =
         Found c => Found (MkSlot i c)
         Missing => keyPastArity (i + 1) rest
 
-    closeValid : Closure
+    -- slots, then the head's terms, then the equalities' others
+    closeValid : Closed
     closeValid =
       let (infos, it0) = internAtoms reg.atoms
-       in case internPairs reg.equalities it0 of
-            BadPairs s => BadSlot s
-            Pairs pairs it1 =>
-              case internAll reg.mentioned it1 of
-                BadSlotIn s => BadSlot s
-                InternedNodes _ it2 => closeInterned reg infos pairs it2
-
-||| The region with one more equality, closed again (a new equality can make it empty).
-export
-assumeEq : RegionFacts -> Term -> Term -> Closure
-assumeEq f a b = closeRegion ({ equalities $= ((a, b) ::) } f.region)
+       in case internAll reg.mentioned it0 of
+            BadSlotIn s => ClosedBad s
+            InternedNodes _ it1 =>
+              case internPairs reg.equalities it1 of
+                BadPairs s => ClosedBad s
+                Pairs pairs it2 => closeInterned reg infos pairs it2
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Reading the facts
 
-||| The region the facts close.
-export
-factsRegion : RegionFacts -> Region
-factsRegion f = f.region
-
-||| The class of a term the region interned (its equalities' and mentioned terms, and every slot).
-export
-termClass : RegionFacts -> Term -> Lookup ClassId
-termClass f t = mapLookup (\n => MkClassId (forestRoot f.closed n)) (nodeOfTerm f.nodeIndex t)
-
-export
-slotClass : RegionFacts -> Slot -> Lookup ClassId
-slotClass f s = termClass f (TSlot s)
-
 ||| What binds a class for one evaluation.
-export
 classBound : RegionFacts -> ClassId -> Bound
 classBound f (MkClassId r) = mapGetOr Free r f.bounds
-
-||| The atom at an index.
-export
-atomAt : RegionFacts -> Bits32 -> Lookup RegionAtom
-atomAt f a = indexList (cast a) f.region.atoms
-
-export
-atomCount : RegionFacts -> Nat
-atomCount f = length f.region.atoms
-
-||| The classes of an atom's columns, in column order.
-export
-atomClasses : RegionFacts -> Bits32 -> Lookup (List ClassId)
-atomClasses f a =
-  mapLookup (\info => map (\c => MkClassId (forestRoot f.closed (info.offset + c))) (range32 0 info.infoArity))
-            (atomInfoAt f.atomInfos a)
-
-||| Proof that two terms are equal in every row of the region. Minted only by `equalTerms`.
-export
-data EqProof : RegionFacts -> Term -> Term -> Type where
-  MkEqProof : EqProof f a b
-
-export
-equalTerms : (f : RegionFacts) -> (a : Term) -> (b : Term) -> Lookup (EqProof f a b)
-equalTerms f a b =
-  case (termClass f a, termClass f b) of
-    (Found x, Found y) => if x == y then Found MkEqProof else Missing
-    _ => Missing
-
-||| Two distinct atoms that are one row in every row of the region: one relation holding each row once, every column
-||| in one class. Self-join elimination reads it.
-export
-sameRow : RegionFacts -> Bits32 -> Bits32 -> Bool
-sameRow f a b =
-  case (atomAt f a, atomAt f b, atomClasses f a, atomClasses f b) of
-    (Found (MkRegionAtom sa _ _ Distinct _), Found (MkRegionAtom sb _ _ Distinct _), Found ca, Found cb) =>
-      a /= b && sourceKey sa == sourceKey sb && ca == cb
-    _ => False
-
-||| Proof that two distinct atoms are one row in every row of the region (`sameRow`). Minted only by `sameRowOf`.
-export
-data SameRow : RegionFacts -> Bits32 -> Bits32 -> Type where
-  MkSameRow : SameRow f a b
-
-export
-sameRowOf : (f : RegionFacts) -> (a : Bits32) -> (b : Bits32) -> Lookup (SameRow f a b)
-sameRowOf f a b = if sameRow f a b then Found MkSameRow else Missing
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Determination: the functional-dependency closure of a set of classes
 
-||| A set of classes.
-public export
+-- A set of classes (raw; exported as `ClassesAt q at`).
 record ClassSet where
   constructor MkClassSet
   members : TotalMap ClassId ()
 
-export
 classSetFromList : List ClassId -> ClassSet
 classSetFromList cs = MkClassSet (mapFromList (map (\c => (c, ())) cs))
 
-export
 inClassSet : ClassId -> ClassSet -> Bool
 inClassSet c s = memberMap c s.members
 
-export
 classSetToList : ClassSet -> List ClassId
 classSetToList s = mapKeys s.members
 
 ||| The classes bound for one evaluation (a constant, a parameter or an outer column).
-export
 boundClasses : RegionFacts -> List ClassId
 boundClasses f = map (MkClassId . fst) (filter (\(_, b) => not (isFree b)) (mapToList f.bounds))
 
@@ -831,90 +757,19 @@ closeOver = closeOverFrom WithBound
 
 ||| Every class the given classes determine, with the bound classes, under the region's keys and applications: the
 ||| functional-dependency closure (Beeri and Bernstein's counters, linear in the rules' sizes).
-export
 determined : RegionFacts -> List ClassId -> ClassSet
 determined f start = closeOver f AllRules start
 
 ||| Every class the given classes (and, `WithBound`, the bound ones) determine in the join of the atoms `within` alone: applications, and the keys of
 ||| those atoms only (a key of an atom outside the join constrains none of its rows). Bounds of sub-joins read it.
-export
 determinedWithin : Seed -> RegionFacts -> (within : List AtomId) -> List ClassId -> ClassSet
 determinedWithin seedMode f within start =
   closeOverFrom seedMode f (KeysOf (mapFromList (map (\a => (a.atomIx, ())) within))) start
 
 ||| Every class whose value is available from the given classes and the bound ones: closed under applications only, so
 ||| a class another atom's key determines counts only once that atom's row is read. An index seek reads it.
-export
 available : RegionFacts -> List ClassId -> ClassSet
 available f start = closeOver f ApplicationsOnly start
-
-||| Whether a set of classes determines every column of every atom, every atom holding each row once (so one row of
-||| the region per value of the set).
-export
-determinesAllAtoms : RegionFacts -> ClassSet -> Bool
-determinesAllAtoms f s =
-  all (\a => distinctAtom a && lookupOr False (mapLookup (all (\c => inClassSet c s)) (atomClasses f a)))
-      (range32 0 (cast (atomCount f)))
-  where
-    -- an atom that can hold one row twice has two region rows agreeing on every class
-    distinctAtom : Bits32 -> Bool
-    distinctAtom a = case atomAt f a of
-                       Found (MkRegionAtom _ _ _ Distinct _) => True
-                       _ => False
-
-classesOfTerms : RegionFacts -> List Term -> Lookup (List ClassId)
-classesOfTerms _ [] = Found []
-classesOfTerms f (t :: ts) =
-  case termClass f t of
-    Missing => Missing
-    Found c => mapLookup (c ::) (classesOfTerms f ts)
-
-||| Proof that the terms `outs` identify a row of the region: no two of its rows agree on them. Minted only by
-||| `uniqueOutput`.
-export
-data UniqueOutput : RegionFacts -> List Term -> Type where
-  MkUniqueOutput : UniqueOutput f outs
-
-export
-uniqueOutput : (f : RegionFacts) -> (outs : List Term) -> Lookup (UniqueOutput f outs)
-uniqueOutput f outs =
-  case classesOfTerms f outs of
-    Missing => Missing
-    Found cs => if determinesAllAtoms f (determined f cs) then Found MkUniqueOutput else Missing
-
-||| Proof that ordering by `ts` orders the region's rows totally: rows equal on `ts` are one row. Minted only by
-||| `totalOrder`. (The comparison of each term is total under its type's ordering, C.UTF-8 for text; the producer of
-||| the order states it.)
-export
-data TotalOrder : RegionFacts -> List Term -> Type where
-  MkTotalOrder : TotalOrder f ts
-
-export
-totalOrder : (f : RegionFacts) -> (ts : List Term) -> Lookup (TotalOrder f ts)
-totalOrder f ts =
-  case classesOfTerms f ts of
-    Missing => Missing
-    Found cs => if determinesAllAtoms f (determined f cs) then Found MkTotalOrder else Missing
-
-||| Proof that the region has at most one row per evaluation: its bound classes determine every atom.
-export
-atMostOneRow : (f : RegionFacts) -> Lookup (UniqueOutput f [])
-atMostOneRow f = uniqueOutput f []
-
-||| A key shrunk to a minimal one: each term, left to right, is dropped when the others left determine it.
-export
-shrinkKey : RegionFacts -> List Term -> List Term
-shrinkKey f ts = go [] (map (\t => (t, termClass f t)) ts)
-  where
-    -- the classes of the terms the region interned (a term it did not intern is kept and determines nothing)
-    known : List (Term, Lookup ClassId) -> List ClassId
-    known = concatMap (\(_, l) => lookupElim [] (\c => [c]) l)
-
-    go : List (Term, Lookup ClassId) -> List (Term, Lookup ClassId) -> List Term
-    go kept [] = map fst (reverse kept)
-    go kept ((t, Missing) :: rest) = go ((t, Missing) :: kept) rest
-    go kept ((t, Found c) :: rest) =
-      if inClassSet c (determined f (known kept ++ known rest)) then go kept rest else go ((t, Found c) :: kept) rest
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Logical.Rel's regions
@@ -923,7 +778,6 @@ cast32 : Nat -> Bits32
 cast32 = cast
 
 ||| A view term as the closure's term.
-export
 termOfView : ViewTerm -> Term
 termOfView (ViewSlot a c) = TSlot (MkSlot (cast32 a) (cast32 c))
 termOfView (ViewOuter r c) = TOuter (cast32 r) (cast32 c)
@@ -989,27 +843,404 @@ viewPast32 v =
     || termsPast32 (concatMap (\(a, b) => [a, b]) v.equalities ++ v.mentioned)
 
 ||| Closes a region view (Logical.Rel's `regionView` of a Join's parts); atom positions are the view's. A view naming
-||| a position past Bits32 is `BadSlot` at the last position.
-export
-closeView : RegionView -> Closure
+||| a position past Bits32 is refused at the last position.
+closeView : RegionView -> Closed
 closeView v =
   if viewPast32 v
-    then BadSlot (MkSlot 4294967295 4294967295)
+    then ClosedBad (MkSlot 4294967295 4294967295)
     else closeRegion (MkRegion (map atomOfView v.viewAtoms) (map (\(a, b) => (termOfView a, termOfView b)) v.equalities)
                                (map termOfView v.mentioned))
 
-mutual
-  ||| Every match region of a term, nested and correlated ones included, as views.
-  export
-  regionsOf : Rel renv cenv h -> List RegionView
-  regionsOf (Join _ atoms sel proj _ _) = [regionView atoms sel proj]
-  regionsOf (GroupBy _ r _ _) = regionsOf r
-  regionsOf (OrderLimit _ r _ _ _) = regionsOf r
-  regionsOf (FacetUnion a b cs _) = regionsOf a ++ regionsOf b ++ regionsOfAll cs
-  regionsOf (Fix base arm _) = regionsOf base ++ regionsOf arm
-  regionsOf (Let bound body _) = regionsOf bound ++ regionsOf body
-  regionsOf (DJoin _ l r _ _) = regionsOf l ++ regionsOf r
+-- ---------------------------------------------------------------------------------------------------------------
+-- The regions of a term, and their facts indexed by the term and the region's path
 
-  regionsOfAll : List (Rel renv cenv h) -> List RegionView
-  regionsOfAll [] = []
-  regionsOfAll (r :: rs) = regionsOf r ++ regionsOfAll rs
+||| A term as the index of its regions' facts.
+public export
+whole : {renv, cenv : List Heading} -> {h : Heading} -> Rel renv cenv h -> SomeRel
+whole q = MkSomeRel renv cenv h q
+
+||| A structural path from a term `q` to one of its subterms: the term itself, or a child of a node on the path (a
+||| grouping's or an order's input, a union's arm, a recursive rule's base or arm, a let's definition or body, a
+||| dependent join's left or right side). A region's facts and every proof about it are indexed by `q` and this path,
+||| so two passes that reach one region agree by unification, and a proof about one region never serves another.
+public export
+data RegionAt : (0 q : SomeRel) -> (0 sub : SomeRel) -> Type where
+  AtRoot : RegionAt q q
+  AtGroupInput : RegionAt q (MkSomeRel renv cenv hd (GroupBy hd r g m)) -> RegionAt q (MkSomeRel renv cenv l r)
+  AtOrderInput : RegionAt q (MkSomeRel renv cenv h (OrderLimit o r k l m)) -> RegionAt q (MkSomeRel renv cenv h r)
+  AtUnionFirst : RegionAt q (MkSomeRel renv cenv h (FacetUnion a b cs m)) -> RegionAt q (MkSomeRel renv cenv h a)
+  AtUnionSecond : RegionAt q (MkSomeRel renv cenv h (FacetUnion a b cs m)) -> RegionAt q (MkSomeRel renv cenv h b)
+  AtUnionMore : Elem c cs -> RegionAt q (MkSomeRel renv cenv h (FacetUnion a b cs m)) -> RegionAt q (MkSomeRel renv cenv h c)
+  AtFixBase : RegionAt q (MkSomeRel renv cenv h (Fix base arm m)) -> RegionAt q (MkSomeRel renv cenv h base)
+  AtFixArm : RegionAt q (MkSomeRel renv cenv h (Fix base arm m)) -> RegionAt q (MkSomeRel (h :: renv) cenv h arm)
+  AtLetDef : RegionAt q (MkSomeRel renv cenv h (Let {l} d body m)) -> RegionAt q (MkSomeRel renv cenv l d)
+  AtLetBody : RegionAt q (MkSomeRel renv cenv h (Let {l} d body m)) -> RegionAt q (MkSomeRel (l :: renv) cenv h body)
+  AtDJoinLeft : RegionAt q (MkSomeRel renv cenv h (DJoin {l} {r} k lt rt o m)) -> RegionAt q (MkSomeRel renv cenv l lt)
+  AtDJoinRight : RegionAt q (MkSomeRel renv cenv h (DJoin {l} {r} k lt rt o m)) -> RegionAt q (MkSomeRel renv (l :: cenv) r rt)
+
+||| One atom of the region at `at`: its position, what the region states of it, and its columns' nodes. Made only by the
+||| region's own facts, so its position is one of the region's atoms.
+export
+data AtomAt : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
+  MkAtomAt : (position : Bits32) -> RegionAtom -> (offset : Bits32) -> (arity : Bits32) -> AtomAt q at
+
+export
+Eq (AtomAt q at) where
+  MkAtomAt a _ _ _ == MkAtomAt b _ _ _ = a == b
+
+||| The atom's position in its region (the rule's order).
+export
+atomPosition : AtomAt q at -> Bits32
+atomPosition (MkAtomAt p _ _ _) = p
+
+||| What the region states of the atom: its source, column count, keys, distinctness and size.
+export
+atomOf : AtomAt q at -> RegionAtom
+atomOf (MkAtomAt _ a _ _) = a
+
+||| A term of the region at `at` (a column of one of its atoms, or a term its head states) with its node. Made only by
+||| the region's own facts, so it is always one the region interned.
+export
+data RegionTerm : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
+  MkRegionTerm : Term -> (node : Bits32) -> RegionTerm q at
+
+||| The term itself.
+export
+termOf : RegionTerm q at -> Term
+termOf (MkRegionTerm t _) = t
+
+||| The atom's columns, in column order.
+export
+atomColumns : AtomAt q at -> List (RegionTerm q at)
+atomColumns (MkAtomAt a _ off n) = map (\c => MkRegionTerm (TSlot (MkSlot a c)) (off + c)) (range32 0 n)
+
+||| The closed facts of the region at `at` in `q`: its closure, the terms its head states and its atoms. Made only by
+||| `decompose` and `closureAt`.
+export
+data Facts : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
+  MkFacts : RegionFacts -> (heads : List (RegionTerm q at)) -> (atoms : List (AtomAt q at)) -> Facts q at
+
+||| The region's atoms, in the rule's order.
+export
+atomsOf : Facts q at -> List (AtomAt q at)
+atomsOf (MkFacts _ _ as) = as
+
+||| A term of Logical.Rel's view of the region, if the region holds it: every slot of its atoms and every term its
+||| selection's equalities or its head state are; a term composed over them (a grouping read through the head, say) is
+||| not, and fixes nothing.
+public export
+data ViewTermIn : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
+  InRegion : RegionTerm q at -> ViewTermIn q at
+  NotInRegion : ViewTermIn q at
+
+export
+viewTermIn : Facts q at -> ViewTerm -> ViewTermIn q at
+viewTermIn (MkFacts f _ _) v =
+  let t = termOfView v in
+  case nodeOfTerm f.nodeIndex t of
+    Found n => InRegion (MkRegionTerm t n)
+    Missing => NotInRegion
+
+||| The terms the region's head states, in head order.
+export
+headTerms : Facts q at -> List (RegionTerm q at)
+headTerms (MkFacts _ hs _) = hs
+
+||| A class of the region at `at`. Made only from that region's facts, so a class of one region is never read against
+||| another's.
+export
+data ClassAt : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
+  MkClassAt : ClassId -> ClassAt q at
+
+export
+Eq (ClassAt q at) where
+  MkClassAt a == MkClassAt b = a == b
+
+export
+Ord (ClassAt q at) where
+  compare (MkClassAt a) (MkClassAt b) = compare a b
+
+||| The class's number, for a map keyed by the classes of one region.
+export
+classKey : ClassAt q at -> Bits32
+classKey (MkClassAt c) = c.classRoot
+
+||| A set of classes of the region at `at`.
+export
+data ClassesAt : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
+  MkClassesAt : ClassSet -> ClassesAt q at
+
+export
+noClasses : ClassesAt q at
+noClasses = MkClassesAt (classSetFromList [])
+
+export
+classesOf : List (ClassAt q at) -> ClassesAt q at
+classesOf cs = MkClassesAt (classSetFromList (map (\(MkClassAt c) => c) cs))
+
+export
+memberOf : ClassAt q at -> ClassesAt q at -> Bool
+memberOf (MkClassAt c) (MkClassesAt s) = inClassSet c s
+
+export
+classesToList : ClassesAt q at -> List (ClassAt q at)
+classesToList (MkClassesAt s) = map MkClassAt (classSetToList s)
+
+rawClasses : List (ClassAt q at) -> List ClassId
+rawClasses = map (\(MkClassAt c) => c)
+
+||| Why a region has no row: two distinct canonical constants in one class.
+export
+data Contradiction : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
+  MkContradiction : Constant -> Constant -> Contradiction q at
+
+||| A region proved to have no row, with the proof and its atoms: an empty region still runs, and its reads (each
+||| table walked, no column bound) still need an index. Made only by the closure, so its atoms are the region's.
+export
+data EmptyFacts : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
+  MkEmptyFacts : (atoms : List RegionAtom) -> (0 why : Contradiction q at) -> EmptyFacts q at
+
+||| The atoms of a region proved empty.
+export
+emptyAtoms : EmptyFacts q at -> List RegionAtom
+emptyAtoms (MkEmptyFacts atoms _) = atoms
+
+||| A region's closure: its facts, or proof it has no row.
+public export
+data Closure : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
+  Consistent : Facts q at -> Closure q at
+  EmptyRegion : EmptyFacts q at -> Closure q at
+
+||| One region of a term: its path and its closure.
+public export
+record RegionEntry (0 q : SomeRel) where
+  constructor MkRegionEntry
+  0 sub : SomeRel
+  at : RegionAt q sub
+  closure : Closure q at
+
+||| Every region of a term, each with its closure, in one pass.
+public export
+record Regions (0 q : SomeRel) where
+  constructor MkRegions
+  regions : List (RegionEntry q)
+
+-- The facts of a closed region, every head term and atom column with its node. The closure interned every one, so a
+-- head term it did not intern, or an atom without its column offsets, is an internal error.
+closureOf : RegionFacts -> Outcome (Facts q at)
+closureOf f =
+  andThen (gatherAll headTerm f.region.mentioned) (\hs =>
+    if length f.region.atoms /= length f.atomInfos
+      then Internal (MkIce "Analysis.Closure: a closed region has a different number of atoms and column offsets")
+      else Done (MkFacts f hs (zipWith (\info, atom => MkAtomAt info.atomPos atom info.offset info.infoArity)
+                                       f.atomInfos f.region.atoms)))
+  where
+    headTerm : Term -> Outcome (RegionTerm q at)
+    headTerm t = case nodeOfTerm f.nodeIndex t of
+      Found n => Done (MkRegionTerm t n)
+      Missing => Internal (MkIce "Analysis.Closure: a closed region did not intern a term its head states")
+
+closedOf : List RegionAtom -> Closed -> Outcome (Closure q at)
+closedOf _ (ClosedFacts f) = mapOutcome Consistent (closureOf f)
+closedOf atoms (ClosedEmpty l r) = Done (EmptyRegion (MkEmptyFacts atoms (MkContradiction l r)))
+closedOf _ (ClosedBad sl) =
+  Internal (MkIce ("Analysis.Closure: a region names slot " ++ show sl.slotAtom ++ "." ++ show sl.slotCol ++ ", past its atoms"))
+
+closeJoinView : RegionView -> Outcome (Closure q at)
+closeJoinView v = closedOf (map atomOfView v.viewAtoms) (closeView v)
+
+||| The closure of one match region of `q`, at its path: for a pass that walks `q` itself (a Join where a rule stands,
+||| at `AtRoot` of the Join's own term, or a region a structural walk reaches). The same facts `decompose` gives there.
+export
+closureAt : (hd : Heading) -> (atoms : Atoms renv cenv out) -> (sel : List (Expr out TyBool))
+         -> (p : Proj out (attributes hd)) -> (sb : SetOrBag) -> (m : ThinMask)
+         -> (0 at : RegionAt q (MkSomeRel renv cenv hd (Join hd atoms sel p sb m))) -> Outcome (Closure q at)
+closureAt hd atoms sel p sb m _ = closeJoinView (regionView atoms sel p)
+
+mutual
+  regionsUnder : (0 q : SomeRel) -> (sub : Rel r' c' h') -> RegionAt q (MkSomeRel r' c' h' sub) -> Outcome (List (RegionEntry q))
+  regionsUnder q (Join hd atoms sel proj sb m) at =
+    mapOutcome (\c => [MkRegionEntry _ at c]) (closureAt hd atoms sel proj sb m at)
+  regionsUnder q (GroupBy hd r g m) at = regionsUnder q r (AtGroupInput at)
+  regionsUnder q (OrderLimit o r k l m) at = regionsUnder q r (AtOrderInput at)
+  regionsUnder q (FacetUnion a b cs m) at =
+    andThen (regionsUnder q a (AtUnionFirst at)) (\xs =>
+    andThen (regionsUnder q b (AtUnionSecond at)) (\ys =>
+    mapOutcome (\zs => xs ++ ys ++ zs) (moreArms q cs (\e => AtUnionMore e at))))
+  regionsUnder q (Fix base arm m) at =
+    andThen (regionsUnder q base (AtFixBase at)) (\xs => mapOutcome (xs ++) (regionsUnder q arm (AtFixArm at)))
+  regionsUnder q (Let d body m) at =
+    andThen (regionsUnder q d (AtLetDef at)) (\xs => mapOutcome (xs ++) (regionsUnder q body (AtLetBody at)))
+  regionsUnder q (DJoin k l r o m) at =
+    andThen (regionsUnder q l (AtDJoinLeft at)) (\xs => mapOutcome (xs ++) (regionsUnder q r (AtDJoinRight at)))
+
+  moreArms : (0 q : SomeRel) -> (cs : List (Rel r' c' h')) -> ({0 c : Rel r' c' h'} -> Elem c cs -> RegionAt q (MkSomeRel r' c' h' c))
+          -> Outcome (List (RegionEntry q))
+  moreArms q [] _ = Done []
+  moreArms q (c :: rest) mk =
+    andThen (regionsUnder q c (mk Here)) (\xs => mapOutcome (xs ++) (moreArms q rest (\e => mk (There e))))
+
+||| Every region of `q` with its closure (Logical.Rel's regions, closed). A region naming a slot of no atom of its own
+||| (never one Logical.Rel builds) is an internal error.
+export
+decompose : (q : Rel renv cenv h) -> Outcome (Regions (whole q))
+decompose q = mapOutcome MkRegions (regionsUnder (whole q) q AtRoot)
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Queries over a region's facts
+
+classOfNode : RegionFacts -> Bits32 -> ClassId
+classOfNode f n = MkClassId (forestRoot f.closed n)
+
+||| A term's class.
+export
+termClassOf : Facts q at -> RegionTerm q at -> ClassAt q at
+termClassOf (MkFacts f _ _) (MkRegionTerm _ n) = MkClassAt (classOfNode f n)
+
+||| The classes of an atom's columns, in column order.
+export
+columnClasses : Facts q at -> AtomAt q at -> List (ClassAt q at)
+columnClasses fs a = map (termClassOf fs) (atomColumns a)
+
+||| Every class the given classes (and the region's bound ones) determine, under its keys.
+export
+determinedBy : Facts q at -> List (ClassAt q at) -> ClassesAt q at
+determinedBy (MkFacts f _ _) cs = MkClassesAt (determined f (rawClasses cs))
+
+||| Every class whose value is available from the given classes and the bound ones before a further row is read
+||| (the given and bound classes alone): what an index seek can bind.
+export
+availableFrom : Facts q at -> List (ClassAt q at) -> ClassesAt q at
+availableFrom (MkFacts f _ _) cs = MkClassesAt (available f (rawClasses cs))
+
+||| Every class the given classes determine in the join of `within` alone (those atoms' keys only).
+export
+determinedWithinAtoms : Seed -> Facts q at -> (within : List (AtomAt q at)) -> List (ClassAt q at) -> ClassesAt q at
+determinedWithinAtoms seed (MkFacts f _ _) within cs =
+  MkClassesAt (determinedWithin seed f (map (MkAtomId . atomPosition) within) (rawClasses cs))
+
+||| What binds a class for one evaluation.
+export
+boundOfClass : Facts q at -> ClassAt q at -> Bound
+boundOfClass (MkFacts f _ _) (MkClassAt c) = classBound f c
+
+||| The region's bound classes (a constant, a parameter, a claim or an outer column fixes each).
+export
+boundClassesOf : Facts q at -> List (ClassAt q at)
+boundClassesOf (MkFacts f _ _) = map MkClassAt (boundClasses f)
+
+columnsIn : Facts q at -> ClassesAt q at -> AtomAt q at -> List Bits32
+columnsIn fs s a =
+  map fst (filter (\(_, c) => memberOf c s) (zip (range32 0 (cast (length (columnClasses fs a)))) (columnClasses fs a)))
+
+||| The columns of atom `a` whose values are available from `given` (and the bound classes) before `a` is read: the
+||| columns an index seek on `a` can bind by equality.
+export
+fixedColumns : Facts q at -> (given : List (ClassAt q at)) -> AtomAt q at -> List Bits32
+fixedColumns fs given a = columnsIn fs (availableFrom fs given) a
+
+||| The columns of atom `a` that `given` (and the bound classes) determine, under every key.
+export
+determinedColumns : Facts q at -> (given : List (ClassAt q at)) -> AtomAt q at -> List Bits32
+determinedColumns fs given a = columnsIn fs (determinedBy fs given) a
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Proofs about a region, each indexed by the term and the region's path, each with the decision that made it
+
+||| Proof that two terms of the region are equal in every row of it: one class. Made only by `equalTerms`.
+export
+data EqProof : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> RegionTerm q at -> RegionTerm q at -> Type where
+  MkEqProof : EqProof q at a b
+
+public export
+data EqDecision : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> RegionTerm q at -> RegionTerm q at -> Type where
+  Equal : EqProof q at a b -> EqDecision q at a b
+  ||| The region's equalities do not put them in one class.
+  NotProvedEqual : EqDecision q at a b
+
+export
+equalTerms : Facts q at -> (a : RegionTerm q at) -> (b : RegionTerm q at) -> EqDecision q at a b
+equalTerms fs a b = if termClassOf fs a == termClassOf fs b then Equal MkEqProof else NotProvedEqual
+
+||| Proof that two atoms of the region are one row in every row of it (one relation holding each row once, every
+||| column in one class). Made only by `sameRowOf`.
+export
+data SameRow : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> AtomAt q at -> AtomAt q at -> Type where
+  MkSameRow : SameRow q at x y
+
+public export
+data SameRowDecision : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> AtomAt q at -> AtomAt q at -> Type where
+  IsSameRow : SameRow q at x y -> SameRowDecision q at x y
+  ||| Different sources, an atom that can hold a row twice, or a column pair in two classes.
+  DistinctRows : SameRowDecision q at x y
+
+export
+sameRowOf : Facts q at -> (x : AtomAt q at) -> (y : AtomAt q at) -> SameRowDecision q at x y
+sameRowOf fs x y =
+  case ((atomOf x).distinctRows, (atomOf y).distinctRows) of
+    (Distinct, Distinct) =>
+      if atomPosition x /= atomPosition y && sourceKey (atomOf x).atomSource == sourceKey (atomOf y).atomSource
+           && columnClasses fs x == columnClasses fs y
+        then IsSameRow MkSameRow else DistinctRows
+    _ => DistinctRows
+
+data Fixing : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
+  AllFixed : Fixing q at
+  Unfixed : AtomAt q at -> Fixing q at
+
+-- The first atom whose row the classes do not fix: one that can hold a row twice, or one with a column outside them.
+firstUnfixed : Facts q at -> ClassesAt q at -> List (AtomAt q at) -> Fixing q at
+firstUnfixed fs s [] = AllFixed
+firstUnfixed fs s (a :: as) =
+  case (atomOf a).distinctRows of
+    Distinct => if all (\c => memberOf c s) (columnClasses fs a) then firstUnfixed fs s as else Unfixed a
+    Duplicates => Unfixed a
+
+||| Proof that the terms `outs` identify a row of the region: no two of its rows agree on them (every atom holds each
+||| row once and every column of every atom is determined by them and the bound classes). Made only by `uniqueOutput`.
+export
+data UniqueOutput : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> List (RegionTerm q at) -> Type where
+  MkUniqueOutput : UniqueOutput q at outs
+
+public export
+data UniqueDecision : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> List (RegionTerm q at) -> Type where
+  IsUnique : UniqueOutput q at outs -> UniqueDecision q at outs
+  ||| An atom whose row the terms do not fix (one that can hold a row twice, or a column they do not determine).
+  NotUnique : (unfixed : AtomAt q at) -> UniqueDecision q at outs
+
+export
+uniqueOutput : Facts q at -> (outs : List (RegionTerm q at)) -> UniqueDecision q at outs
+uniqueOutput fs outs =
+  case firstUnfixed fs (determinedBy fs (map (termClassOf fs) outs)) (atomsOf fs) of
+    AllFixed => IsUnique MkUniqueOutput
+    Unfixed a => NotUnique a
+
+||| Proof that ordering by `ts` orders the region's rows totally: rows equal on `ts` are one row (each term's order is
+||| total under its type's ordering, C.UTF-8 for text). Made only by `totalOrder`.
+export
+data TotalOrder : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> List (RegionTerm q at) -> Type where
+  MkTotalOrder : TotalOrder q at ts
+
+public export
+data OrderDecision : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> List (RegionTerm q at) -> Type where
+  IsTotal : TotalOrder q at ts -> OrderDecision q at ts
+  ||| An atom two rows equal on `ts` can differ in.
+  NotTotal : (unfixed : AtomAt q at) -> OrderDecision q at ts
+
+export
+totalOrder : Facts q at -> (ts : List (RegionTerm q at)) -> OrderDecision q at ts
+totalOrder fs ts =
+  case firstUnfixed fs (determinedBy fs (map (termClassOf fs) ts)) (atomsOf fs) of
+    AllFixed => IsTotal MkTotalOrder
+    Unfixed a => NotTotal a
+
+||| A key shrunk to a minimal one: each term, left to right, is dropped when the others left determine it.
+export
+shrinkKey : Facts q at -> List (RegionTerm q at) -> List (RegionTerm q at)
+shrinkKey fs ts = go [] ts
+  where
+    go : List (RegionTerm q at) -> List (RegionTerm q at) -> List (RegionTerm q at)
+    go kept [] = reverse kept
+    go kept (t :: rest) =
+      if memberOf (termClassOf fs t) (determinedBy fs (map (termClassOf fs) (kept ++ rest))) then go kept rest
+        else go (t :: kept) rest

@@ -4,9 +4,11 @@
 module Grizzle.Analysis.Bounds.Term
 
 import Data.List
+import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Refusal
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
 import Grizzle.Logical.Expr
@@ -33,32 +35,36 @@ bindingAt NoBindings _ = Unknown UnreadableView
 bindingAt (Binds s _) Z = s
 bindingAt (Binds _ rest) (S k) = bindingAt rest k
 
-viewSize : (String -> String -> CallRows) -> Bindings renv -> RegionView -> Size
-viewSize calls env v = case closeView v of
-  Consistent f => regionSize (MkAtomSizes (bindingAt env) calls) f
-  -- two distinct canonical constants in one class: the region has no row (its class's equality fails on every row)
-  Empty _ _ => noRows
-  BadSlot _ => Unknown UnreadableView
+-- A region's size from its closure at its path.
+regionAt : (String -> String -> CallRows) -> Bindings renv -> Outcome (Closure q at) -> Size
+regionAt calls env (Done (Consistent f)) = regionSize (MkAtomSizes (bindingAt env) calls) f
+-- two distinct canonical constants in one class: the region has no row
+regionAt _ _ (Done (EmptyRegion _)) = noRows
+regionAt _ _ _ = Unknown UnreadableView
 
 mutual
-  sizeIn : (String -> String -> CallRows) -> Bindings renv -> Rel renv cenv h -> Size
-  sizeIn calls env (Join _ atoms sel proj _ _) = viewSize calls env (regionView atoms sel proj)
-  sizeIn calls env (GroupBy _ r _ _) = sizeGrouped (sizeIn calls env r)
-  sizeIn calls env (OrderLimit _ r _ lim _) = case limitCap lim of
-                                                Found n => sizeLimit n (sizeIn calls env r)
-                                                Missing => sizeIn calls env r
-  sizeIn calls env (FacetUnion a b cs _) =
-    foldl sizeSum (sizeSum (sizeIn calls env a) (sizeIn calls env b)) (sizesIn calls env cs)
-  sizeIn _ _ (Fix _ _ _) = Unknown RecursiveRows
-  sizeIn calls env (Let def body _) = sizeIn calls (Binds (sizeIn calls env def) env) body
-  sizeIn calls env (DJoin DSemi l _ _ _) = sizeIn calls env l
-  sizeIn calls env (DJoin DAnti l _ _ _) = sizeIn calls env l
-  sizeIn calls env (DJoin DOne l _ _ _) = sizeIn calls env l
-  sizeIn calls env (DJoin DInner l r _ _) = sizeProduct (sizeIn calls env l) (sizeIn calls env r)
+  sizeAt : (String -> String -> CallRows) -> Bindings renv -> (r : Rel renv cenv h)
+        -> (0 at : RegionAt q (MkSomeRel renv cenv h r)) -> Size
+  sizeAt calls env (Join hd atoms sel p sb m) at = regionAt calls env (closureAt hd atoms sel p sb m at)
+  sizeAt calls env (GroupBy hd r g m) at = sizeGrouped (sizeAt calls env r (AtGroupInput at))
+  sizeAt calls env (OrderLimit o r k lim m) at = case limitCap lim of
+    Found n => sizeLimit n (sizeAt calls env r (AtOrderInput at))
+    Missing => sizeAt calls env r (AtOrderInput at)
+  sizeAt calls env (FacetUnion a b cs m) at =
+    foldl sizeSum (sizeSum (sizeAt calls env a (AtUnionFirst at)) (sizeAt calls env b (AtUnionSecond at)))
+          (sizesAt calls env cs (\e => AtUnionMore e at))
+  sizeAt _ _ (Fix _ _ _) _ = Unknown RecursiveRows
+  sizeAt calls env (Let d body m) at = sizeAt calls (Binds (sizeAt calls env d (AtLetDef at)) env) body (AtLetBody at)
+  sizeAt calls env (DJoin DSemi l _ _ _) at = sizeAt calls env l (AtDJoinLeft at)
+  sizeAt calls env (DJoin DAnti l _ _ _) at = sizeAt calls env l (AtDJoinLeft at)
+  sizeAt calls env (DJoin DOne l _ _ _) at = sizeAt calls env l (AtDJoinLeft at)
+  sizeAt calls env (DJoin DInner l r _ _) at =
+    sizeProduct (sizeAt calls env l (AtDJoinLeft at)) (sizeAt calls env r (AtDJoinRight at))
 
-  sizesIn : (String -> String -> CallRows) -> Bindings renv -> List (Rel renv cenv h) -> List Size
-  sizesIn _ _ [] = []
-  sizesIn calls env (r :: rs) = sizeIn calls env r :: sizesIn calls env rs
+  sizesAt : (String -> String -> CallRows) -> Bindings renv -> (cs : List (Rel renv cenv h))
+         -> (0 path : {c : Rel renv cenv h} -> Elem c cs -> RegionAt q (MkSomeRel renv cenv h c)) -> List Size
+  sizesAt _ _ [] _ = []
+  sizesAt calls env (c :: cs) path = sizeAt calls env c (path Here) :: sizesAt calls env cs (\e => path (There e))
 
 ||| A term's size under its enclosing relation bindings (`lets`, one per binding of its relation environment,
 ||| innermost first): a match region's certified size (each let binding's atom sized by its bound relation's size,
@@ -69,7 +75,7 @@ mutual
 ||| can compute values no table holds.
 export
 relSize : (calls : String -> String -> CallRows) -> (lets : Bindings renv) -> Rel renv cenv h -> Size
-relSize = sizeIn
+relSize calls lets r = sizeAt calls lets r (AtRoot {q = whole r})
 
 ||| Whether a term has a proved constant cap (a certified bound independent of every table and array): a dependent
 ||| join stays correlated only under one (Opt.Decorrelate). An estimate never basis.

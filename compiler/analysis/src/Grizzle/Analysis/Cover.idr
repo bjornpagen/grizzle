@@ -23,16 +23,12 @@
 |||
 ||| A path the search returns is replayed forward by `replayPath`, a separate small checker, against the live
 ||| declarations; only a replayed path becomes an `Implication`. `NotProved` means not proved, never false.
-|||
-||| A region's facts reach a seek through `fixedColumns` (the columns of one atom whose classes are available) and
-||| `determinedColumns`.
 module Grizzle.Analysis.Cover
 
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
-import Grizzle.Analysis.Closure
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
 import Grizzle.Refusal
@@ -501,26 +497,3 @@ implies ps goal =
     checked path with (replayPath (premiseLive ps) goal path) proof replayed
       _ | True = Proved (Implied path replayed)
       _ | False = Malformed "Analysis.Cover.implies: a search path the replay refuses"
-
--- ---------------------------------------------------------------------------------------------------------------
--- From a region's facts to a goal's columns
-
-columnsIn : RegionFacts -> ClassSet -> AtomId -> List Bits32
-columnsIn f s (MkAtomId a) =
-  let cls = lookupOr [] (atomClasses f a)
-   in map fst (filter (\(_, c) => inClassSet c s) (zip (colsFrom 0 cls) cls))
-  where
-    colsFrom : Bits32 -> List ClassId -> List Bits32
-    colsFrom _ [] = []
-    colsFrom i (_ :: rest) = i :: colsFrom (i + 1) rest
-
-||| The columns of atom `a` whose values are available from `given` (and the bound classes) before `a` is read: the
-||| columns an index seek on `a` can bind by equality.
-export
-fixedColumns : RegionFacts -> (given : List ClassId) -> AtomId -> List Bits32
-fixedColumns f given a = columnsIn f (available f given) a
-
-||| The columns of atom `a` that `given` (and the bound classes) determine, under every key and application.
-export
-determinedColumns : RegionFacts -> (given : List ClassId) -> AtomId -> List Bits32
-determinedColumns f given a = columnsIn f (determined f given) a

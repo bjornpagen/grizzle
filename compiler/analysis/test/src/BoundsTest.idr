@@ -15,9 +15,13 @@ import System
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Scalar.Registry
+import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
+import Grizzle.Analysis.Bounds.Term
 
 %default total
 
@@ -62,12 +66,19 @@ Show Query where
 schema : SchemaName
 schema = MkSchemaName "t"
 
-viewAtomOf : QAtom -> ViewAtom
-viewAtomOf (MkQAtom KeyBoth r) = MkViewAtom (OfRelation (MkQualName schema r)) 2 [MkNonEmpty 0 [1]]
-viewAtomOf (MkQAtom Key0 r) = MkViewAtom (OfRelation (MkQualName schema r)) 2 [MkNonEmpty 0 []]
-viewAtomOf (MkQAtom Key1 r) = MkViewAtom (OfRelation (MkQualName schema r)) 2 [MkNonEmpty 1 []]
-viewAtomOf (MkQAtom Param r) = MkViewAtom (OfRows r) 2 []
-viewAtomOf (MkQAtom Lit r) = MkViewAtom (OfValues r 3) 2 []
+||| Every atom's heading: two int8 attributes a and b (a heading's attributes ascend by name).
+H : Heading
+H = MkHeading (MkQualName schema "r") [MkAttribute "a" TyInt8, MkAttribute "b" TyInt8] Refl
+
+litRow : Integer -> Integer -> LitRow (attributes H)
+litRow x y = LitCons (LitInteger x) (LitCons (LitInteger y) LitNil)
+
+atomOfQ : QAtom -> Atom [] [] H
+atomOfQ (MkQAtom KeyBoth r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 0 [1]) []))
+atomOfQ (MkQAtom Key0 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 0 []) []))
+atomOfQ (MkQAtom Key1 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 1 []) []))
+atomOfQ (MkQAtom Param r) = AtomRows r H
+atomOfQ (MkQAtom Lit _) = AtomValues H [litRow 0 0, litRow 0 0, litRow 1 0]
 
 indexed : List a -> List (Nat, a)
 indexed = go 0
@@ -76,22 +87,70 @@ indexed = go 0
     go _ [] = []
     go i (x :: xs) = (i, x) :: go (S i) xs
 
-slotTerm : Nat -> ViewTerm
-slotTerm s = ViewSlot (divNatNZ s 2 ItIsSucc) (modNatNZ s 2 ItIsSucc)
-
 firstSlot : Nat -> List Nat -> Lookup Nat
 firstSlot v vs = mapLookup fst (findFirst (\(_, w) => w == v) (indexed vs))
 
-||| The region view: each slot equated with its variable's first slot, a constant variable's first slot with 0.
-viewOf : Query -> RegionView
-viewOf q =
+eqOf : Expr ctx TyInt8 -> Expr ctx TyInt8 -> Lookup (Expr ctx TyBool)
+eqOf a b = case applyFn (FnCompare CmpEq TyInt8) [MkAnyExpr TyInt8 a, MkAnyExpr TyInt8 b] of
+  Found x => case asTyped TyBool x of
+    IsTyped e => Found e
+    NotTyped _ => Missing
+  Missing => Missing
+
+colA : RowIx ctx H -> Expr ctx TyInt8
+colA r = ECol r (MkColIx 0 TyInt8 Refl)
+
+colB : RowIx ctx H -> Expr ctx TyInt8
+colB r = ECol r (MkColIx 1 TyInt8 Refl)
+
+-- Atom i of n is context row n - 1 - i.
+rows1 : Nat -> Lookup (RowIx [H] H)
+rows1 0 = Found (MkRowIx 0 Refl)
+rows1 _ = Missing
+
+rows2 : Nat -> Lookup (RowIx [H, H] H)
+rows2 0 = Found (MkRowIx 1 Refl)
+rows2 1 = Found (MkRowIx 0 Refl)
+rows2 _ = Missing
+
+rows3 : Nat -> Lookup (RowIx [H, H, H] H)
+rows3 0 = Found (MkRowIx 2 Refl)
+rows3 1 = Found (MkRowIx 1 Refl)
+rows3 2 = Found (MkRowIx 0 Refl)
+rows3 _ = Missing
+
+slotExpr : (Nat -> Lookup (RowIx ctx H)) -> Nat -> Lookup (Expr ctx TyInt8)
+slotExpr rows s = mapLookup (\r => if modNatNZ s 2 ItIsSucc == 0 then colA r else colB r) (rows (divNatNZ s 2 ItIsSucc))
+
+all' : List (Lookup a) -> Lookup (List a)
+all' [] = Found []
+all' (Found x :: xs) = mapLookup (x ::) (all' xs)
+all' (Missing :: _) = Missing
+
+||| The region as Logical.Rel builds it: each slot equated with its variable's first slot, a constant variable's first
+||| slot with 0, the head atom 0's two columns, a bag.
+joinOf : (Nat -> Lookup (RowIx ctx H)) -> Atoms [] [] ctx -> Query -> Lookup (Rel [] [] H)
+joinOf rows atoms q =
   let eqs = concatMap (\(s, v) => case firstSlot v q.slots of
-                                     Found f => if f == s then [] else [(slotTerm f, slotTerm s)]
+                                     Found f => if f == s then [] else [both (slotExpr rows f) (slotExpr rows s)]
                                      Missing => []) (indexed q.slots)
       cs = concatMap (\v => case firstSlot v q.slots of
-                              Found f => [(slotTerm f, ViewConst "0" True)]
-                              Missing => []) q.consts
-   in MkRegionView (map viewAtomOf q.atoms) (eqs ++ cs) (map slotTerm (map fst (indexed q.slots)))
+                               Found f => [both (slotExpr rows f) (Found (ELit TyInt8 (LitInteger 0)))]
+                               Missing => []) q.consts
+   in case (all' (eqs ++ cs), rows 0) of
+        (Found sel, Found r0) => Found (mkJoin H atoms sel (ProjCons (colA r0) (ProjCons (colB r0) ProjNil)) BagHead)
+        _ => Missing
+  where
+    both : Lookup (Expr ctx TyInt8) -> Lookup (Expr ctx TyInt8) -> Lookup (Expr ctx TyBool)
+    both (Found x) (Found y) = eqOf x y
+    both _ _ = Missing
+
+relOfQuery : Query -> Lookup (Rel [] [] H)
+relOfQuery q = case q.atoms of
+  [a] => joinOf rows1 (AtomsSnoc AtomsNil (atomOfQ a)) q
+  [a, b] => joinOf rows2 (AtomsSnoc (AtomsSnoc AtomsNil (atomOfQ a)) (atomOfQ b)) q
+  [a, b, c] => joinOf rows3 (AtomsSnoc (AtomsSnoc (AtomsSnoc AtomsNil (atomOfQ a)) (atomOfQ b)) (atomOfQ c)) q
+  _ => Missing
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Databases
@@ -160,14 +219,12 @@ count q db = go [] (map (\a => relOf db a.relName) q.atoms)
 -- ---------------------------------------------------------------------------------------------------------------
 -- Checking
 
-noSizes : AtomSizes
-noSizes = MkAtomSizes (\_ => Unknown NotComputed) (\_, _ => NoRowBound)
+noCalls : String -> String -> CallRows
+noCalls _ _ = NoRowBound
 
-sizeOfQuery : AtomSizes -> Query -> Lookup Size
-sizeOfQuery sizes q = case closeView (viewOf q) of
-  Consistent f => Found (regionSize sizes f)
-  Empty _ _ => Found noRows
-  BadSlot _ => Missing
+||| The query's size, end to end: Logical.Rel's term, Closure's closureAt at the root, Bounds' certified size.
+sizeOfQuery : (String -> String -> CallRows) -> Query -> Lookup Size
+sizeOfQuery calls q = mapLookup (relSize calls NoBindings) (relOfQuery q)
 
 record Tally where
   constructor MkTally
@@ -188,8 +245,8 @@ tableRows atoms db = foldl max 0 (map (\a => case a.kind of
                                                 _ => length (relOf db a.relName)) atoms)
 
 checkQuery : Tally -> Query -> Tally
-checkQuery t q = case sizeOfQuery noSizes q of
-  Missing => { queries $= S, violations $= (("unreadable view: " ++ show q) ::) } t
+checkQuery t q = case sizeOfQuery noCalls q of
+  Missing => { queries $= S, violations $= (("query not built: " ++ show q) ::) } t
   Found (Estimated _ _) => { queries $= S, estimated $= S } t
   Found (Unknown _) => { queries $= S, violations $= (("unknown size: " ++ show q) ::) } t
   Found (Proved c) =>
@@ -243,45 +300,39 @@ withConstants =
 -- ---------------------------------------------------------------------------------------------------------------
 -- The arms that must not be proved, and the tight triangle
 
-namedSizes : AtomSizes
-namedSizes = MkAtomSizes (\_ => Unknown NotComputed)
-                         (\fn, _ => if fn == "checked" then Checked 2 else Declared 2)
+namedCalls : String -> String -> CallRows
+namedCalls fn _ = if fn == "checked" then Checked 2 else if fn == "declared" then Declared 2 else NoRowBound
 
-singleAtom : ViewAtom -> RegionView
-singleAtom a = MkRegionView [a] [] [ViewSlot 0 0]
+||| A one-atom region over the atom, its head the atom's two columns.
+single : Atom renv [] H -> Rel renv [] H
+single a = let r = MkRowIx 0 Refl in mkJoin H (AtomsSnoc AtomsNil a) [] (ProjCons (colA r) (ProjCons (colB r) ProjNil)) BagHead
 
-expectEstimated : String -> AtomSizes -> ViewAtom -> List String
-expectEstimated what sizes a = case closeView (singleAtom a) of
-  Consistent f => case regionSize sizes f of
-                    Estimated _ _ => []
-                    _ => [what ++ ": proved or unknown where only an estimate holds"]
-  _ => [what ++ ": view refused"]
+expectEstimated : String -> Size -> List String
+expectEstimated _ (Estimated _ _) = []
+expectEstimated what _ = [what ++ ": proved or unknown where only an estimate holds"]
 
-expectProvedConstant : String -> AtomSizes -> ViewAtom -> Nat -> List String
-expectProvedConstant what sizes a n = case closeView (singleAtom a) of
-  Consistent f => case regionSize sizes f of
-                    Proved c => case constantCap (certifiedValue c) of
-                                  Found k => if k == n then [] else [what ++ ": proved " ++ show k ++ ", expected " ++ show n]
-                                  Missing => [what ++ ": proved bound is not constant"]
-                    _ => [what ++ ": not proved"]
-  _ => [what ++ ": view refused"]
+expectProvedConstant : String -> Size -> Nat -> List String
+expectProvedConstant what (Proved c) n = case constantCap (certifiedValue c) of
+  Found k => if k == n then [] else [what ++ ": proved " ++ show k ++ ", expected " ++ show n]
+  Missing => [what ++ ": proved bound is not constant"]
+expectProvedConstant what _ _ = [what ++ ": not proved"]
 
 arms : List String
 arms =
-  -- a VALUES list of three rows: proved by its count (ranked as a table it claimed 1 row over empty tables, N = 1)
-  expectProvedConstant "VALUES of three rows" namedSizes (MkViewAtom (OfValues "abc" 3) 1 []) 3
-  ++ expectEstimated "call with a declared row bound" namedSizes (MkViewAtom (OfCall "declared" "") 1 [])
-  ++ expectProvedConstant "call with a checked row bound" namedSizes (MkViewAtom (OfCall "checked" "") 1 []) 2
-  ++ expectEstimated "let of unknown size" namedSizes (MkViewAtom (OfLet 0) 1 [])
-  ++ expectEstimated "call with no row bound" namedSizes (MkViewAtom (OfCall "none" "") 1 [])
-       -- callRows answers Declared for any name but "checked"; NoRowBound is the default sizes'
-  ++ expectEstimated "call under no row bound" noSizes (MkViewAtom (OfCall "none" "") 1 [])
+  -- three literal rows: proved by their count (ranked as a table they claimed 1 row over empty tables, N = 1)
+  expectProvedConstant "VALUES of three rows" (relSize noCalls NoBindings (single (AtomValues H [litRow 0 0, litRow 0 0, litRow 1 0]))) 3
+  ++ expectEstimated "call with a declared row bound" (relSize namedCalls NoBindings (single (AtomCall "declared" H NamedNil)))
+  ++ expectProvedConstant "call with a checked row bound" (relSize namedCalls NoBindings (single (AtomCall "checked" H NamedNil))) 2
+  ++ expectEstimated "call with no row bound" (relSize namedCalls NoBindings (single (AtomCall "none" H NamedNil)))
+  ++ expectEstimated "let of unknown size"
+       (relSize noCalls (Binds (Unknown NotComputed) NoBindings) (single (AtomLet H (MkLetIx 0 Refl))))
+  ++ expectProvedConstant "let of a proved size" (relSize noCalls (Binds (literalRows 5) NoBindings) (single (AtomLet H (MkLetIx 0 Refl)))) 5
 
 ||| The triangle R(x,y), S(y,z), T(z,x), each keyed by both columns: AGM N^(3/2), reached by the full relations.
 triangle : List String
 triangle =
   let q = MkQuery [MkQAtom KeyBoth "r0", MkQAtom KeyBoth "r1", MkQAtom KeyBoth "r2"] [0, 1, 1, 2, 2, 0] []
-   in case sizeOfQuery noSizes q of
+   in case sizeOfQuery noCalls q of
         Found (Proved c) =>
           let b = certifiedValue c in
           if b.tables.num * 2 == 3 * b.tables.den && b.factor == 1 && isNil b.arrays
@@ -298,19 +349,21 @@ keyEdges = check "key(a) given a" (MkQAtom Key0 "r0") True
            ++ check "key(a,b) given a" (MkQAtom KeyBoth "r0") False
            ++ check "bag given a" (MkQAtom Param "p0") False
   where
-    isOne : OneRowDecision -> Bool
+    isOne : OneRowDecision q at atoms -> Bool
     isOne (IsOneRowPer _) = True
     isOne (NotOneRowPer _) = False
 
     check : String -> QAtom -> Bool -> List String
-    check what a expected =
-      let v = MkRegionView [viewAtomOf a] [] [ViewSlot 0 0, ViewSlot 0 1] in
-      case closeView v of
-        Consistent f => case termClass f (TSlot (MkSlot 0 0)) of
-          Found c => if isOne (oneRowPer noSizes f [MkAtomId 0] (classSetFromList [c])) == expected then []
-                       else [what ++ ": expected " ++ show expected]
-          Missing => [what ++ ": no class"]
-        _ => [what ++ ": view refused"]
+    check what a expected = case single (atomOfQ a) of
+      Join _ as sel p sb m => case closureAt H as sel p sb m (AtRoot {q = whole (Join H as sel p sb m)}) of
+        Done (Consistent f) => case atomsOf f of
+          [x] => case columnClasses f x of
+            (c :: _) => if isOne (oneRowPer (MkAtomSizes (const (Unknown NotComputed)) noCalls) f [x] (classesOf [c])) == expected
+                          then [] else [what ++ ": expected " ++ show expected]
+            [] => [what ++ ": no class"]
+          _ => [what ++ ": not one atom"]
+        _ => [what ++ ": region not closed"]
+      _ => [what ++ ": not a join"]
 
 main : IO ()
 main = do

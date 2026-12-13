@@ -16,6 +16,7 @@ import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Refusal
+import Grizzle.Logical.Rel
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Index
@@ -41,9 +42,11 @@ record SeekProof (ix : Index) where
 public export
 record DistinctProof where
   constructor MkDistinctProof
-  0 facts : RegionFacts
-  0 outs : List Term
-  0 unique : UniqueOutput facts outs
+  0 q : SomeRel
+  0 sub : SomeRel
+  0 at : RegionAt q sub
+  0 outs : List (RegionTerm q at)
+  0 unique : UniqueOutput q at outs
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Relation sets: bit i stands for the region's relation i, over an Integer, so a region of any width (before fencing)
