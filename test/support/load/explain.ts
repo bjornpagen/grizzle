@@ -269,3 +269,26 @@ const deleterPlans = (
 
 /** A session table of a load: its stages and added tables, each `grizzle_` in the session's temporary schema. */
 export const sessional = (relation: string): boolean => Str.startsWith("grizzle_")(relation)
+
+/**
+ * Each stored relation's unique keys as its catalog holds them, by its table's name: the columns of every unique index
+ * over plain columns and no predicate, in index order, the keys a read of it may seek a row by (probes.ts seekBreaksOf).
+ */
+export const uniqueKeysOf = (
+	session: RawSession
+): Effect.Effect<ReadonlyMap<string, ReadonlyArray<ReadonlyArray<string>>>, SqlError> =>
+	Effect.map(
+		session.values(
+			"SELECT c.relname::text, pg_catalog.to_json(ARRAY(SELECT a.attname::text FROM pg_catalog.unnest(i.indkey) WITH ORDINALITY AS k(attnum, o) JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid AND a.attnum = k.attnum ORDER BY k.o)) FROM pg_catalog.pg_index AS i JOIN pg_catalog.pg_class AS c ON c.oid = i.indrelid JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE i.indisunique AND i.indpred IS NULL AND i.indexprs IS NULL AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%'",
+			[]
+		),
+		(rows) => {
+			const keyed = new Map<string, Array<ReadonlyArray<string>>>()
+			for (const [relation, key] of trusted<
+				ReadonlyArray<readonly [string, ReadonlyArray<string>]>
+			>(rows)) {
+				keyed.set(relation, [...(keyed.get(relation) ?? []), key])
+			}
+			return keyed
+		}
+	)

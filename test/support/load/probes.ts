@@ -274,3 +274,103 @@ export const cursorBreaksOf = (plan: Read, relation: string): ReadonlyArray<stri
 	const reads = Arr.filter(nodesOf(plan), (n) => n["Relation Name"] === relation && scans(n))
 	return [...(reads.length === 0 ? [`no read of ${relation}`] : []), ...walk(plan, [])]
 }
+
+/** The conjuncts of a condition PostgreSQL prints, `((a) AND (b))` or `(a)`: each at depth 0 of its outer parentheses. */
+const conjunctsOf = (condition: string): ReadonlyArray<string> => {
+	const inner = (text: string): string =>
+		Str.startsWith("(")(text) && Str.endsWith(")")(text) && closesAtEnd(text)
+			? inner(Str.slice(1, -1)(text))
+			: text
+	const parts: Array<string> = []
+	let depth = 0
+	let start = 0
+	const text = inner(condition)
+	for (const [i, ch] of Arr.fromIterable(text).entries()) {
+		depth += ch === "(" ? 1 : ch === ")" ? -1 : 0
+		if (depth === 0 && Str.startsWith(" AND ")(Str.slice(i)(text))) {
+			parts.push(Str.slice(start, i)(text))
+			start = i + " AND ".length
+		}
+	}
+	parts.push(Str.slice(start)(text))
+	return Arr.map(parts, inner)
+}
+
+/** Whether the parenthesis opening `text` closes at its last character. */
+const closesAtEnd = (text: string): boolean => {
+	const depths = Arr.scan(
+		Arr.fromIterable(text),
+		0,
+		(d, ch) => d + (ch === "(" ? 1 : ch === ")" ? -1 : 0)
+	)
+	return Arr.every(Arr.drop(Arr.dropRight(depths, 1), 1), (d) => d > 0)
+}
+
+/** A side of an equality as its column, where it is one of `alias`'s or unqualified: its casts and parentheses aside. */
+const columnOfSide = (side: string, alias: string): ReadonlyArray<string> => {
+	const bare = Str.trim(side)
+	const uncast = Str.includes(")::")(bare)
+		? Str.slice(0, Str.lastIndexOf(")::")(bare).pipe(Option.getOrElse(() => 0)) + 1)(bare)
+		: Str.includes("::")(bare)
+			? Str.slice(0, Str.indexOf("::")(bare).pipe(Option.getOrElse(() => 0)))(bare)
+			: bare
+	const plain =
+		Str.startsWith("(")(uncast) && Str.endsWith(")")(uncast) && closesAtEnd(uncast)
+			? Str.slice(1, -1)(uncast)
+			: uncast
+	const named = Str.startsWith(`${alias}.`)(plain) ? Str.slice(alias.length + 1)(plain) : plain
+	const unquoted =
+		Str.startsWith('"')(named) && Str.endsWith('"')(named) ? Str.slice(1, -1)(named) : named
+	const word = (ch: string): boolean =>
+		(ch >= "a" && ch <= "z") ||
+		(ch >= "A" && ch <= "Z") ||
+		(ch >= "0" && ch <= "9") ||
+		ch === "_" ||
+		ch === "$"
+	return Arr.isReadonlyArrayNonEmpty(Arr.fromIterable(unquoted)) &&
+		Arr.every(Arr.fromIterable(unquoted), word) &&
+		!Arr.some(Arr.fromIterable("0123456789"), (digit) => Str.startsWith(digit)(unquoted))
+		? [unquoted]
+		: []
+}
+
+/** The columns of `alias` a condition binds by equality, each side of each `=` conjunct read as a column of it. */
+const equatedOf = (condition: string, alias: string): ReadonlySet<string> =>
+	new Set(
+		Arr.flatMap(conjunctsOf(condition), (conjunct) => {
+			const sides = Str.split(conjunct, " = ")
+			return sides.length === 2 ? Arr.flatMap(sides, (side) => columnOfSide(side, alias)) : []
+		})
+	)
+
+/**
+ * How a plan seeks stored relations short of their keys, each naming the relation and the columns left out of its
+ * index condition: a read by an index (keyedScans) of a stored relation whose conditions bind by equality every column
+ * of one of its unique keys (`keys`, by relation name) while its index condition binds no unique key whole, a column of
+ * the key left to its Filter: the index seeks a prefix and reads every row under it, where the statement states the row.
+ */
+export const seekBreaksOf = (
+	plan: Read,
+	keys: ReadonlyMap<string, ReadonlyArray<ReadonlyArray<string>>>
+): ReadonlyArray<string> =>
+	Arr.flatMap(nodesOf(plan), (n) => {
+		const relation = n["Relation Name"] ?? ""
+		const alias = n.Alias ?? relation
+		const uniques = keys.get(relation) ?? []
+		if (!keyedScans.has(n["Node Type"]) || sessional(relation) || uniques.length === 0) {
+			return []
+		}
+		const seeks = equatedOf(n["Index Cond"] ?? n["Recheck Cond"] ?? "", alias)
+		const filtered = equatedOf(n.Filter ?? "", alias)
+		const bound = new Set([...seeks, ...filtered])
+		const covers = (set: ReadonlySet<string>) =>
+			Arr.some(uniques, (key) => Arr.every(key, (c) => set.has(c)))
+		return covers(bound) && !covers(seeks)
+			? [
+					`${relation} sought by ${Arr.join([...seeks], ", ")}, its key's ${Arr.join(
+						Arr.filter([...filtered], (c) => !seeks.has(c)),
+						", "
+					)} filtered`
+				]
+			: []
+	})
