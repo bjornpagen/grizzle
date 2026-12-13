@@ -5,6 +5,8 @@
 		"packages/pg/src/foreign-postmasters.ts",
 		"scripts/dev/toolchain-imports.ts",
 		"scripts/dev/pack-engine.ts",
+		// The e2e harness, which scripts/e2e.sh runs.
+		"test/e2e/run.ts",
 		// The command line's tests run the stand-in engine as a program and the fixture project as a project the command
 		// line loads by path.
 		"test/unit/cli/stand-in-engine.ts",
@@ -25,7 +27,9 @@
 		"vendor/**",
 		// Reports for other projects and review records: no part of grizzle.
 		"upstream/**",
-		"research/**"
+		"research/**",
+		// The e2e consumer, an application outside grizzle that the e2e harness installs and checks in a directory of its own.
+		"test/e2e/consumer/**"
 	],
 	"boundaries": {
 		// One zone a package, each lane's package joining with its first source: grizzle-text and the PostgreSQL pin import

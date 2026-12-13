@@ -286,7 +286,8 @@ export default defineConfig(
 			"vendor/**",
 			"upstream/**",
 			"**/*.schema.g.js",
-			"**/*.schema.g.d.ts"
+			"**/*.schema.g.d.ts",
+			"test/e2e/consumer/**"
 		],
 		restrictedImports: { paths: [], patterns: [] },
 		restrictedGlobals: [],

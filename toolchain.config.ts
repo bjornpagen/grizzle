@@ -120,6 +120,18 @@ export default toolchain({
 				"upstream/v8-unicode-end-anchor-astral-class/repro.js",
 				"packages/run/test/fixtures/web.schema.g.js"
 			]
+		},
+		{
+			rule: "root-files",
+			files: [
+				"test/e2e/consumer/v1/grizzle.config.ts",
+				"test/e2e/consumer/v1/main.ts",
+				"test/e2e/consumer/v1/refused.config.ts",
+				"test/e2e/consumer/v1/shop.schema.ts",
+				"test/e2e/consumer/v1/wide.schema.ts",
+				"test/e2e/consumer/v2/main.ts",
+				"test/e2e/consumer/v2/shop.schema.ts"
+			]
 		}
 	],
 	effectFree: ["packages/schema", "packages/text"],
