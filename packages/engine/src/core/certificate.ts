@@ -306,14 +306,12 @@ export type LockFact = (typeof lockFactRoster)[number]
  * kind's identity, which its ids are named under and which no order reads. A call takes every lock it borrows in one
  * statement, ordered by its kind's rank, then its id, so its locks come in rank order and no edge orders two of one
  * statement. Certification refuses an installation whose edges cycle (LockOrderCycle), so the order exists; the lock
- * plan reads a kind's rank and class and orders by nothing else. And the kinds a call may escalate (`escalable`,
- * analysis/isolation/borrows.ts escalableKinds), in name order, every served write's own, which the installation's
- * escalating borrow function takes a kind's own lock of in place of keys past a call's budget.
+ * plan reads a kind's rank and class and orders by nothing else. Every kind may escalate: the borrow function takes a
+ * kind's own lock exclusive in place of its keys past a call's budget (write/borrow/function.ts).
  */
 export interface LockOrder {
 	readonly ranked: ReadonlyArray<BorrowLock>
 	readonly classes: LockClasses
-	readonly escalable: ReadonlyArray<BorrowLock>
 }
 
 /** The site of a fault in a member's flight: a statement by its place, and the relation it reads, writes or checks. */

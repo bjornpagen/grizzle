@@ -37,7 +37,7 @@ const statementsOf = (past: boolean): ReadonlyArray<string> => {
 			"owed_bound",
 			[X, Ref],
 			[
-				unit("U", { u: int8 }, "keyed"),
+				unit("U", { u: int8 }),
 				mutable(X),
 				mutable(Ref),
 				key(on(X, "u", "g")),

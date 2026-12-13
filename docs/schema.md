@@ -672,7 +672,7 @@ export const BoxOffice = g.schema(
 		g.key(g.on(Ticket, "show", "holder")),
 		g.check("SomeSeats", Show, (s) => Logic.ge(s.seats, 1n)),
 		g.check("NoOversell", Show, (s) => Logic.le(s.tickets, s.seats)),
-		g.unit("Show", { id: ShowCode }, "keyed"),
+		g.unit("Show", { id: ShowCode }),
 		g.mutable(Show)
 	]
 )
@@ -1342,7 +1342,7 @@ A unit is the key a family of rows sits under: a sitting, a learner, a package, 
 it is one lock: a ChangeSet that writes a unit's rows holds their key exclusively, from before its first read until it
 commits; one that reads a unit's rows and writes none of them holds the key shared; and calls of different keys never
 meet. That is what lets every write run READ COMMITTED: a read inside a unit the call holds sees each earlier holder's
-commit and no concurrent writer, and a law whose rows stay inside one unit is judged with none. `unit(name, heading, borrows)`
+commit and no concurrent writer, and a law whose rows stay inside one unit is judged with none. `unit(name, heading)`
 among a schema's statements declares one:
 
 ```ts
@@ -1367,7 +1367,7 @@ export const Assignments = g.schema(
 	"Assignments",
 	[Assigned, ClockOpened, Invalidated],
 	[
-		g.unit("Sitting", { number: AssignmentNo }, "keyed"),
+		g.unit("Sitting", { number: AssignmentNo }),
 		g.contained(g.on(ClockOpened, "number"), g.on(Assigned, "number")),
 		g.contained(g.on(Invalidated, "number"), g.on(Assigned, "number"))
 	]
@@ -1420,18 +1420,18 @@ export const Assignments = g.schema(
   by their units' ranks, each unit's place in the one order generate gives every unit and series, then by id, each with
   its mode, it takes them in that order, so a call that waits holds only locks before the one it waits for, and no two
   calls ever wait on each other in a cycle. The order is a fact of its own: a class names a unit and orders nothing.
-- **Every unit states how its calls borrow it: `"keyed"` or `"bulk"`.** `g.unit(name, heading, borrows)` and
-  `g.unit.sealed(name, heading, borrows)` take it as their third argument. A `"keyed"` unit's calls take its keys
-  alone, one lock each, with no lock of the unit beside them, as a student's calls of one key do: the hot path pays no
-  lock every writer of its unit contends for. A unit some call writes at many keys at once, a bulk load of 850,000
-  rows, is `"bulk"`: `g.unit("Key", { identifier: KeyId }, "bulk")`. A call takes a bulk unit's own lock shared before
-  its keys where its keys fit its budget: the server's max_locks_per_transaction, less what the call's transaction may
-  hold beside its borrows (each relation its statements, triggers, judge and upkeeps reach, with its indexes and TOAST
-  relations, and the server's own locks of a transaction), less what its transaction's borrows already took and the
-  keys of its other units, split evenly over its bulk units. Past it, the call takes the unit's own lock exclusive
-  alone, which holds every key of the unit, so a bulk call of 850,000 keys holds one lock and every other writer of the
-  unit waits for it; no transaction then holds more of the server's lock table than max_locks_per_transaction for its
-  bulk units, and the table holds that many for every backend. A derived unit and a series take their keys alone.
+- **Every unit is borrowed one way.** A call takes each unit's own lock shared, then each key of it the call writes or
+  reads, one lock each, in its mode; where its keys pass its budget, the unit's own lock exclusive alone in their place,
+  which holds every key of the unit, so a call of 850,000 keys holds one lock and every other writer of the unit waits
+  for it. The budget is the server's max_locks_per_transaction, less what the call's transaction may hold beside its
+  borrows (each relation its statements, triggers, judge and upkeeps reach, with its indexes and TOAST relations, and
+  the server's own locks of a transaction), less what its transaction's borrows already took, split evenly over the
+  units whose keys it takes; no transaction then holds more of the server's lock table than max_locks_per_transaction
+  for its units, and the table holds that many for every backend. A unit the transaction holds shared already is never
+  escalated, and one it holds exclusive covers every key of it, so a judge at COMMIT takes none of them again. A load's
+  apply takes every unit it writes whole, its own lock exclusive, and every unit it only reads whole and shared, so it
+  holds the store alone: it waits for each call holding a key of them, and each call after waits for it. A derived unit
+  and a series are borrowed the same way.
 - **A sealed unit's committed founding is borrowed by no call.** A sealed unit founded by served writes alone, no
   relation of it updated or deleted, holds at a key once founded every row its founding wrote there, none of which
   changes after. So a call that inserts a relation of it at a key it holds by its own values, or reads one there, takes
@@ -1512,7 +1512,7 @@ export const Flows = g.schema(
 	"Flows",
 	[Flow, FlowLease],
 	[
-		g.unit("Run", { flow: RunKey }, "keyed"),
+		g.unit("Run", { flow: RunKey }),
 		g.mutable(FlowLease),
 		g.contained(g.on(FlowLease, "flow"), g.on(Flow, "flow"))
 	]
@@ -1523,15 +1523,15 @@ export const finished = g.ChangeSet.empty(Flows).delete(FlowLease, [])
 
 What the consumers' shapes come to:
 
-- **A release's loads** (learning-commons): `unit("Release", { release: ReleaseId }, "keyed")`, the load keyed `(release, attempt)`
+- **A release's loads** (learning-commons): `unit("Release", { release: ReleaseId })`, the load keyed `(release, attempt)`
   with `attempt: place`, stamped one past the release's last under the release's exclusive borrow, and every loaded row
   keyed `(release, attempt, …)`. A superseded attempt's rows are deleted under the release's borrow; the release and its
   attempt numbers stay, so a new load is a new attempt, never a revived one.
-- **A package's content** (pantry, a publisher): `unit("Package", { package: PackageName }, "keyed")` over every content relation
+- **A package's content** (pantry, a publisher): `unit("Package", { package: PackageName })` over every content relation
   keyed `(package, …)`. A removal deletes the package's rows under the package's exclusive borrow; a
   learner's write that references the content borrows the package shared, so a removal waits for it, and an insert that
   references removed content after the removal commits is refused by its foreign key.
-- **A workflow's run** (den): `unit("FanRoot", { root: DenScope }, "keyed")`, every relation of a flow keyed `(root, …)`; a finished
+- **A workflow's run** (den): `unit("FanRoot", { root: DenScope })`, every relation of a flow keyed `(root, …)`; a finished
   run's leases and claims are deleted under the root's exclusive borrow, its root row kept, so its idempotency key never
   starts a fresh run.
 
@@ -1555,7 +1555,7 @@ export const Signs = g.schema(
 	"Signs",
 	[LiveSign],
 	[
-		g.unit("Learner", { child: Child }, "keyed"),
+		g.unit("Learner", { child: Child }),
 		g.mutable(LiveSign),
 		g.empty("SignsNeverWithdrawn", g.exited(LiveSign))
 	]
@@ -1606,7 +1606,7 @@ export const Signs = g.schema(
 	"Signs",
 	[Sign, Open],
 	[
-		g.unit("Learner", { child: Child }, "keyed"),
+		g.unit("Learner", { child: Child }),
 		g.mutable(Sign),
 		g.empty("SignsKept", g.exited(Sign)),
 		g.check("StartsAtZero", g.entered(Sign), (s) => g.Logic.eq(s.n, 0n)),

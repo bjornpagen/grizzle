@@ -56,8 +56,8 @@ const Base = schema(
 	"derived_region_keys",
 	[Account, Clock, Budget, Win],
 	[
-		unit("Learner", { child: int8 }, "keyed"),
-		unit("User", { user: int8 }, "keyed"),
+		unit("Learner", { child: int8 }),
+		unit("User", { user: int8 }),
 		mutable(Account),
 		mutable(Clock),
 		mutable(Budget),

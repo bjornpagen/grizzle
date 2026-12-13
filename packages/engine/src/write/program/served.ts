@@ -167,7 +167,6 @@ const servedStatements = (s: ArtifactStatement): ReadonlyArray<ServedStatement> 
 export interface ServableWrite {
 	readonly locks: LockProof
 	readonly ranks: ReadonlyArray<LockRank>
-	readonly bulk: ReadonlyArray<string>
 	readonly immediate: WriteImmediate
 	/** What a loader's call of it runs first where its installation holds counts (write/program/compile.ts HeldCounts). */
 	readonly counts: HeldCounts
@@ -271,7 +270,6 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 	return Object.freeze({
 		locks: compiled.locks,
 		ranks: compiled.ranks,
-		bulk: compiled.bulk,
 		immediate: compiled.immediate,
 		counts: compiled.counts,
 		statements: Object.freeze(artifact.statements.flatMap(servedStatements)),
@@ -330,7 +328,6 @@ export const projectWrite = (
 		counts,
 		ranks: compiled.ranks,
 		reserve: reserve + countHolds(counts),
-		bulk: compiled.bulk,
 		statements: compiled.statements,
 		sends:
 			compiled.statements.length +

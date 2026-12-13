@@ -129,7 +129,6 @@ import type { MonoidName } from "#compiler/core/writings.ts"
 import {
 	declaredNaming,
 	derivedRosterNaming,
-	type UnitBorrows,
 	type RelationNaming,
 	type RosterNaming
 } from "#compiler/ir/desc.ts"
@@ -922,51 +921,47 @@ type UnitFields<Heading> = [Exclude<keyof Heading, KeyFieldOf<Heading>>] extends
 	: Refusal<"a unit's field is of a type a key holds, one with equality">
 
 /**
- * unit(name, heading, borrows): a unit, the key a family of rows sits under, each value of it one lock. Every stored
+ * unit(name, heading): a unit, the key a family of rows sits under, each value of it one lock. Every stored
  * relation of the schema whose primary key leads with the heading's fields, by name and type in order, sits under it:
- * `unit("Learner", { child: LearnerId }, "keyed")` holds every relation keyed (child, …), at any level at or above the
+ * `unit("Learner", { child: LearnerId })` holds every relation keyed (child, …), at any level at or above the
  * unit's own, a level above stating nothing. A write of a unit's rows borrows the unit at their key exclusively, and a
  * read of a unit it does not write borrows it shared, as the isolation checker derives from what each ChangeSet writes
  * and reads: no borrow is written. A unit's key is a named domain, a domain or a bounded text of its own, so no field
  * of another meaning leads a key with it.
  *
- * `borrows` states how its calls borrow it (ir/desc.ts UnitBorrows): `"keyed"`, each key alone, one lock each, as a
- * student's calls of one key do; or `"bulk"`, a unit some call writes at many keys at once, atomically, as a content
- * load does, whose calls take the unit's own lock shared before their keys, or exclusive in their place where they pass
- * the call's budget, max_locks_per_transaction less what its transaction holds beside its borrows, so a call of 850,000
- * keys holds one lock and every other writer of the unit waits for it (write/borrow/function.ts).
+ * Every call borrows a unit one way (write/borrow/function.ts): the unit's own lock shared, then each key it writes or
+ * reads in its mode, one lock each; or, where its keys pass the call's budget, max_locks_per_transaction less what its
+ * transaction holds beside its borrows, the unit's own lock exclusive in their place, so a call of 850,000 keys holds
+ * one lock and every other writer of the unit waits for it; and a load's apply takes it exclusive whole.
  */
 const openUnit = builder(
 	"unit",
-	[3, 3],
+	[2, 2],
 	<const Name extends string, const Heading extends Record<string, FieldBase>>(
 		name: Name,
 		heading: Heading & NamedIds<Heading> & UnitFields<Heading>,
-		borrows: UnitBorrows,
 		...extra: readonly []
 	): Unit<Name, Heading, false> =>
-		unitBuilder<Name, Heading, false>(name, heading, false, borrows, extra)
+		unitBuilder<Name, Heading, false>(name, heading, false, extra)
 )
 
 /**
- * unit.sealed(name, heading, borrows): a unit sealed at founding, listed among the statements in its place as an
+ * unit.sealed(name, heading): a unit sealed at founding, listed among the statements in its place as an
  * unsealed one is: every row of every relation under it at a key is inserted by one transaction, the one that inserts
  * the first of them there and so founds the unit at the key, a law PostgreSQL holds against every insert, a role's
  * direct SQL's included (physical/ddl/seal.ts). Every relation under it is closed, so its rows at a key are its
  * founding transaction's and stay as it wrote them: a package put whole, say. A founding write still borrows its unit,
- * as `borrows` states (unit). Its seal is its law, whose catalog entry law(entry, unit.sealed(name, heading, borrows))
- * declares.
+ * as any write does (unit). Its seal is its law, whose catalog entry law(entry, unit.sealed(name, heading)) declares.
  */
 const sealedUnit = builder(
 	"unit.sealed",
-	[3, 3],
+	[2, 2],
 	<const Name extends string, const Heading extends Record<string, FieldBase>>(
 		name: Name,
 		heading: Heading & NamedIds<Heading> & UnitFields<Heading>,
-		borrows: UnitBorrows,
 		...extra: readonly []
 	): Unit<Name, Heading, true> =>
-		unitBuilder<Name, Heading, true>(name, heading, true, borrows, extra)
+		unitBuilder<Name, Heading, true>(name, heading, true, extra)
 )
 
 export const unit: typeof openUnit & { readonly sealed: typeof sealedUnit } = Object.freeze(
@@ -1313,12 +1308,12 @@ type LawDeclaration =
 	| LawfulField
 
 /**
- * An unsealed unit states no law: the seal is a sealed unit's law, law(entry, unit.sealed(name, heading, borrows)); nor does a
+ * An unsealed unit states no law: the seal is a sealed unit's law, law(entry, unit.sealed(name, heading)); nor does a
  * field the database writes (types/fields DatabaseWrittenField): its type's law is the one its entry is declared at.
  */
 type StatesLaw<S> =
 	S extends Unit<string, unknown, false>
-		? Refusal<"an unsealed unit states no law: the seal is a sealed unit's, law(entry, unit.sealed(name, heading, borrows))">
+		? Refusal<"an unsealed unit states no law: the seal is a sealed unit's, law(entry, unit.sealed(name, heading))">
 		: S extends DatabaseWrittenField
 			? Refusal<"a field the database writes states no law of its own: its type's is the law, law(entry, natural) or law(entry, instant.stored)">
 			: unknown

@@ -106,7 +106,7 @@ const fieldsSchema = (name: string) =>
 	schema(
 		name,
 		[Item, Session, OutA, OutB, OutC, machine],
-		[unit("Sitting", { session: int4 }, "keyed")]
+		[unit("Sitting", { session: int4 })]
 	)
 
 /** The programs over a schema of `name`. */

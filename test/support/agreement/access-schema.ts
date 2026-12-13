@@ -85,7 +85,7 @@ const noIds = fn(
 export const Work = schema(
 	"Work",
 	[Tier, TierInfo, Account, Task, idsOf, noIds],
-	[contained(on(Task, "account"), on(Account, "id")), unit("Entity", { id: Id }, "keyed")]
+	[contained(on(Task, "account"), on(Account, "id")), unit("Entity", { id: Id })]
 )
 
 /** A program over the base reading its ordinary relations alone. */

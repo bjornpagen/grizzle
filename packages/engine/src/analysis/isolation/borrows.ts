@@ -205,7 +205,6 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import { rosterCodes } from "#compiler/ir/cells.ts"
-import type { UnitBorrows } from "#compiler/ir/desc.ts"
 import type { StatedStatement } from "#compiler/schema/own.ts"
 
 /**
@@ -4799,23 +4798,6 @@ export const ranksByClass = (order: LockOrder): ReadonlyArray<number> => {
 }
 
 /**
- * The lock kinds a call may escalate, in name order: each unit of `units` declared bulk (unit(name, heading, "bulk"), ir/desc.ts
- * UnitBorrows `bulk`), by its name (lockName). A call borrowing such a kind takes its kind's own lock
- * (write/borrow/lock.ts kindOfId) shared before its keys, or exclusive in their place where its keys pass its budget
- * (write/borrow/function.ts), so no call holds more of the server's lock table than max_locks_per_transaction however
- * many keys it borrows. Every other unit, a derived unit and a series take their keys alone, as many as the call
- * states or finds.
- */
-export const escalableKinds = (
-	units: ReadonlyMap<string, { readonly borrows: UnitBorrows }>
-): ReadonlyArray<BorrowLock> =>
-	[...units.entries()]
-		.filter(([, u]) => u.borrows === "bulk")
-		.map(([unit]) => unit)
-		.toSorted(compareStrings)
-		.map((unit): BorrowLock => ({ kind: "unit", unit }))
-
-/**
  * The one order every call of an installation takes its locks in (core/certificate.ts LockOrder): over `members`, every
  * served write's borrows, each by its login, role and member, and the judge's kinds of the model's `upkeeps`
  * (judgeLocks), which no edge of the judge's own constrains (lockOrder); then every declared unit and every declared
@@ -4835,7 +4817,7 @@ export const installationOrder = (
 			}>
 		}
 		readonly owned: {
-			readonly units: ReadonlyMap<string, { readonly borrows: UnitBorrows }>
+			readonly units: ReadonlyMap<string, unknown>
 			readonly statements: ReadonlyArray<StatedStatement>
 		}
 	},
@@ -4865,10 +4847,6 @@ export const installationOrder = (
 					.filter((lock) => !placed.has(lockName(lock)))
 					.toSorted((a, b) => compareStrings(lockName(a), lockName(b)))
 			]
-			return Result.map(lockClasses(history, ranked), (classes) => ({
-				ranked,
-				classes,
-				escalable: escalableKinds(model.owned.units)
-			}))
+			return Result.map(lockClasses(history, ranked), (classes) => ({ ranked, classes }))
 		}
 	)

@@ -44,7 +44,7 @@ const build = (name: string) =>
 		name,
 		[Item, Tag, First, Stay],
 		[
-			unit("Child", { child: int8 }, "keyed"),
+			unit("Child", { child: int8 }),
 			mutable(Item),
 			mutable(Stay),
 			race(First),

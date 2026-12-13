@@ -88,7 +88,7 @@ import {
 	transformExpr,
 	transformStatement
 } from "#compiler/sql/transform.ts"
-import { borrowFunctionDdl, escalatingBorrowFunctionDdl } from "#compiler/write/borrow/function.ts"
+import { borrowFunctionDdl } from "#compiler/write/borrow/function.ts"
 import { refusalFunctionDdl } from "#compiler/write/refusal.ts"
 
 export interface InstallSettings {
@@ -465,17 +465,6 @@ export class InstallBuilder {
 				ident: this.qualified("function", identity.borrow()),
 				ddl: borrowFunctionDdl(this.schema),
 				reasons: [enforcement(`the borrows of schema ${input.owned.name}`)],
-				phase: "setup"
-			},
-			[this.schemaNode]
-		)
-		this.name(identity.borrowEscalating())
-		this.add(
-			{
-				kind: "borrowFunction",
-				ident: this.qualified("function", identity.borrowEscalating()),
-				ddl: escalatingBorrowFunctionDdl(this.schema),
-				reasons: [enforcement(`the escalating borrows of schema ${input.owned.name}`)],
 				phase: "setup"
 			},
 			[this.schemaNode]

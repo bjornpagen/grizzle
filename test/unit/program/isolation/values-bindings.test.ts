@@ -186,8 +186,8 @@ const loginOf = (write: Write) => {
 		[Doc, Note],
 		[
 			contained(on(Note, "doc"), on(Doc, "id")),
-			unit("Docs", { id: int4 }, "keyed"),
-			unit("Nos", { no: natural }, "keyed"),
+			unit("Docs", { id: int4 }),
+			unit("Nos", { no: natural }),
 			mutable(Doc),
 			mutable(Note)
 		]

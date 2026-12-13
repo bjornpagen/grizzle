@@ -139,7 +139,7 @@ const curriculumLevels = (name: string, homed: boolean) => {
 	const Content = schema(
 		name,
 		[Package, Node],
-		[mutable(Node), unit("Bundle", { package: PackageName }, "keyed")]
+		[mutable(Node), unit("Bundle", { package: PackageName })]
 	)
 	const Registry = schema.extend(
 		[Content],
@@ -152,7 +152,7 @@ const curriculumLevels = (name: string, homed: boolean) => {
 			mutable(Assessment),
 			mutable(PackageCourse),
 			mutable(PackageAssessment),
-			unit("Listing", { slug: Slug }, "keyed")
+			unit("Listing", { slug: Slug })
 		]
 	)
 	const claimRule = (kind: HomeKind) => (r: Rule<typeof Content>) => {

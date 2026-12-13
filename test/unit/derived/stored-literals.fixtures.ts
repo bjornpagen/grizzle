@@ -90,8 +90,8 @@ export const installationOf = (
 	])
 	const Held = relation("Held", { child: int8, number: int8 }, ["child", "number"])
 	const kid = shape.sealed
-		? unit.sealed("Kid", { child: int8 }, "keyed")
-		: unit("Kid", { child: int8 }, "keyed")
+		? unit.sealed("Kid", { child: int8 })
+		: unit("Kid", { child: int8 })
 	const base = schema("Base", [Change, Lifted, Held], stored ? [kid] : [])
 	const literal = shape.column.literal
 	const termArm = (r: RuleValue) => {

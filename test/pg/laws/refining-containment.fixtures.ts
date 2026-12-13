@@ -203,7 +203,7 @@ const Refining = schema(
 		LowInUnitProbed
 	],
 	[
-		unit("G", { g: int4 }, "keyed"),
+		unit("G", { g: int4 }),
 		mutable(BigTarget),
 		mutable(NaturalTarget),
 		mutable(LowTarget),

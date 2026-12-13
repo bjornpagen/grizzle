@@ -25,7 +25,7 @@ const Stay = relation("Stay", { room: int4, during: range(int4), ref: int4 }, ["
 
 /** Stay, mutable, in the unit of its room. */
 const build = (name: string) =>
-	schema(name, [Stay], [unit("Room", { room: int4 }, "keyed"), mutable(Stay)])
+	schema(name, [Stay], [unit("Room", { room: int4 }), mutable(Stay)])
 
 type Schema = ReturnType<typeof build>
 

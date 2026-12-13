@@ -171,7 +171,7 @@ const ledgerOf = (storage: Storage, name: string) => {
 		],
 		[
 			key(on(Assignment, "number")),
-			...(storage === "stored" ? [unit("Learner", { child: Learner }, "keyed")] : []),
+			...(storage === "stored" ? [unit("Learner", { child: Learner })] : []),
 			contained(on(Grant, "person"), on(People, "person")),
 			contained(on(ClerkAccount, "person"), on(People, "person")),
 			contained(on(Assignment, "child"), on(People, "person")),

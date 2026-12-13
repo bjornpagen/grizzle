@@ -85,7 +85,7 @@ const upkeepShape = (cast: Cast) => (name: string) => {
 		name,
 		[Answer, Key],
 		[
-			unit("Learner", { child: LearnerId }, "keyed"),
+			unit("Learner", { child: LearnerId }),
 			...(cast === "learnerBesideGrader" ? [mutable(Key)] : [])
 		]
 	)

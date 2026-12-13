@@ -87,8 +87,8 @@ const schemaOf = (shape: Shape) => {
 		[T, S, W],
 		probed
 			? [
-					unit("Document", { doc: int4 }, "keyed"),
-					unit("Ws", { wdoc: int4 }, "keyed"),
+					unit("Document", { doc: int4 }),
+					unit("Ws", { wdoc: int4 }),
 					mutable(T),
 					mutable(S),
 					mutable(W)

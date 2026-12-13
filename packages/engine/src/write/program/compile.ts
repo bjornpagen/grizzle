@@ -8,7 +8,6 @@ import {
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	type BorrowInstallation,
-	escalableKinds,
 	lockClasses,
 	lockOrder,
 	memberBorrows
@@ -350,12 +349,6 @@ export interface CompiledWrite extends ProgramArtifacts<WriteParamSlot> {
 	 * them (write/borrow/plan.ts lockRanks).
 	 */
 	readonly ranks: ReadonlyArray<LockRank>
-	/**
-	 * The units declared "bulk" its flight borrows (ir/desc.ts UnitBorrows), in name order: none where its borrow
-	 * statement calls the plain borrow function, else the units the escalating one may take whole (runtime/write/flight.ts
-	 * CallLocks `bulk`).
-	 */
-	readonly bulk: ReadonlyArray<string>
 	/** What its flight sends last, before COMMIT (runtime/write/flight.ts WriteImmediate, `immediateOf`). */
 	readonly immediate: WriteImmediate
 	/** What a loader's call of it runs first where its installation holds counts (runtime/write/flight.ts WriteCounts,
@@ -1473,10 +1466,6 @@ const keyBindings = (frontend: RestatedFrontend, installation: BorrowInstallatio
 			`the field ${relationName}.${name}`
 		).type
 	return {
-		bulk: (lock) =>
-			lock.kind === "unit" &&
-			defined(frontend.schema.owned.units.get(lock.unit), `the declared unit ${lock.unit}`)
-				.borrows === "bulk",
 		/** A unit's key fields, typed by a relation under it that the write's own laws hold: the installation's units
 		 * reach every level, and the write's laws know the relations of its own. Every relation under a unit holds its
 		 * key fields at the unit's heading's types, so any of them types it. */
@@ -2486,24 +2475,11 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 	}
 	const own: LockOrder = {
 		ranked: ownOrder.value,
-		classes: unwrap(lockClasses(noHistory.locks, ownOrder.value)),
-		escalable: escalableKinds(schema.owned.units)
+		classes: unwrap(lockClasses(noHistory.locks, ownOrder.value))
 	}
 	const program: CompiledWrite = {
 		locks: proof,
 		ranks: unwrap(lockRanks(proof.borrows, own)),
-		bulk: [
-			...new Set(
-				proof.borrows.flatMap((b) =>
-					b.at === "flight" &&
-					b.lock.kind === "unit" &&
-					defined(schema.owned.units.get(b.lock.unit), `the declared unit ${b.lock.unit}`)
-						.borrows === "bulk"
-						? [b.lock.unit]
-						: []
-				)
-			)
-		].toSorted(compareStrings),
 		immediate: immediateOf(frontend, options.names),
 		counts: heldCountsOf(proof.written, options.names),
 		kind: "write",

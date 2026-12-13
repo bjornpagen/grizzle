@@ -123,7 +123,6 @@ export type { ExecutionPart } from "#compiler/runtime/write/executions.ts"
 export type { ClosedRows, ClosedTable } from "#compiler/ir/rel.ts"
 export { closedNamed } from "#compiler/runtime/write/fill.ts"
 export {
-	type CallLocks,
 	type FlightStatement,
 	type FlightWrite,
 	loadWrite,

@@ -62,8 +62,8 @@ const revocationShape = (name: string): Shape => {
 		name,
 		[CoachOf, Tag, Note],
 		[
-			unit("Learner", { child: Name }, "keyed"),
-			unit("Coaching", { coach: Name }, "keyed"),
+			unit("Learner", { child: Name }),
+			unit("Coaching", { coach: Name }),
 			mutable(CoachOf),
 			contained(on(Note, "tag"), on(Tag, "t"))
 		]
