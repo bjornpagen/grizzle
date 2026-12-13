@@ -34,6 +34,7 @@ import {
 	catalogDeparted,
 	compileReasonText,
 	formatRefusal,
+	internalsSchema,
 	quoteIdent,
 	recordedFormatText,
 	sqlstates
@@ -1078,6 +1079,8 @@ export class FolderRefused extends Data.TaggedError("FolderRefused")<{
 				return `folder ${this.folder} has an ordinal at or before the applied folder ${refusal.applied}'s; a new folder follows every applied one`
 			case "source":
 				return `folder ${this.folder} starts from snapshot ${refusal.source}, but the database's latest applied target is ${refusal.latest}`
+			case "rootedUncrossed":
+				return `the database holds this installation's ledger in its root schema, where a grizzle before the internals schema laid it, and folder ${this.folder} does not move it into ${internalsSchema(this.schema)}: run grizzle generate with this grizzle, which drafts the folder that carries the installation across, and migrate that folder first`
 		}
 	}
 }
@@ -1274,6 +1277,37 @@ export class BracketFailed extends Data.TaggedError("BracketFailed")<{
 	override get message(): string {
 		return `the guard bracket of ${this.folder}/${this.file} could not lift the guards of ${this.schema}'s levels, or create them again: ${failureText(this.failure)}`
 	}
+}
+
+/**
+ * The file at `at` could not take the locks its first statement takes at once (LOCK TABLE ... NOWAIT, the crossing's,
+ * deploy/diff/relocate.ts) within the run's lock wait, `waitedMillis`: each try was refused 55P03 holding nothing, and
+ * `holders` are the sessions that held a lock on the installation's tables at the last one.
+ */
+export class LockWaitExpired extends Data.TaggedError("LockWaitExpired")<{
+	readonly schema: string
+	readonly at: RecordPlace
+	readonly waitedMillis: number
+	readonly holders: ReadonlyArray<LockHolder>
+}> {
+	override get message(): string {
+		const held = Arr.join(
+			Arr.map(
+				this.holders,
+				(h) => `pid ${h.pid} (${h.user}, ${h.application === "" ? "no application name" : h.application}, ${h.state})`
+			),
+			"; "
+		)
+		return `the locks a file of ${this.schema} takes first were held past the run's lock wait of ${this.waitedMillis} ms${held === "" ? "" : `, by ${held}`}: end those sessions' transactions (drain the writers), or give migrate a longer --lock-wait, then run it again`
+	}
+}
+
+/** A session that held a lock on an installation's table (LockWaitExpired). */
+export interface LockHolder {
+	readonly pid: number
+	readonly user: string
+	readonly application: string
+	readonly state: string
 }
 
 /** The lock every ledger write takes first, the ledger's ACCESS EXCLUSIVE, was refused or failed. */
@@ -1587,6 +1621,7 @@ export type ApplyReason =
 	| TransactionFailed
 	| BracketFailed
 	| LedgerUnlocked
+	| LockWaitExpired
 	| AdviceRefused
 	| RecordFailed
 	| FileCommitRefused
@@ -1663,6 +1698,7 @@ const stageOf = {
 	TransactionFailed: "statement",
 	BracketFailed: "record",
 	LedgerUnlocked: "record",
+	LockWaitExpired: "record",
 	AdviceRefused: "record",
 	RecordFailed: "record",
 	FileCommitRefused: "commit",
@@ -1828,6 +1864,8 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "LedgerUnlocked":
 		case "AdviceRefused":
 			return failureFix(reason.failure, "record")
+		case "LockWaitExpired":
+			return "busy"
 		case "RecordFailed":
 			return failureFix(reason.failure, reason.ledgerAbsent ? "noLedger" : "record")
 		case "FileCommitLost":
@@ -1941,6 +1979,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "TransactionFailed":
 			case "BracketFailed":
 			case "LedgerUnlocked":
+			case "LockWaitExpired":
 			case "AdviceRefused":
 			case "RecordFailed":
 			case "FileCommitRefused":
@@ -1980,6 +2019,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "FileCommitRefused":
 				return fileOf(reason)
 			case "LedgerUnlocked":
+			case "LockWaitExpired":
 			case "AdviceRefused":
 			case "RecordFailed":
 			case "FileCommitLost":
@@ -2089,6 +2129,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "FolderRefused":
 			case "SnapshotUnreached":
 			case "FileCommitLost":
+			case "LockWaitExpired":
 			case "Drifted":
 			case "SignInRefused":
 			case "SignInUnalterable":

@@ -63,7 +63,7 @@ export interface InstallNames extends PhysicalNames {
 	 */
 	readonly claims: VerifiedReading
 	/**
-	 * The identity of the installation's internals schema, `grizzle_<root>` (identity.internals), which holds what is
+	 * The identity of the installation's internals schema, `__grizzle_<root>` (identity.internals), which holds what is
 	 * the installation's own, every level's alike: its migrations ledger, its refusal, isolation and snapshot functions,
 	 * its constants, its domain and text domains and its rules' functions. No declared object stands in it, and no other
 	 * installation's.

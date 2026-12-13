@@ -437,9 +437,9 @@ export type NameFault =
 
 /**
  * How a schema's declared name breaks its rule: as any declared name does (NameFault); by a conversion that is `pg` or
- * starts with `pg_`, which PostgreSQL reserves, or is `grizzle` or starts with `grizzle_`, which an installation's
- * internals schema is (`internalsPrefix`); or by a conversion longer than schemaNameMaxBytes, past which its
- * installation's internals schema, `grizzle_` and the conversion, would pass maxIdentifierBytes.
+ * starts with `pg_`, which PostgreSQL reserves, or is grizzle's word or starts with it and `_` (`internalsWord`), which
+ * every schema grizzle names leads with; or by a conversion longer than schemaNameMaxBytes, past which its
+ * installation's internals schema, internalsPrefix and the conversion, would pass maxIdentifierBytes.
  */
 export type SchemaNameFault =
 	| NameFault
@@ -447,28 +447,32 @@ export type SchemaNameFault =
 	| { readonly kind: "internals"; readonly conversion: string }
 	| { readonly kind: "internalsTooLong"; readonly conversion: string; readonly bytes: number }
 
+/** The word every schema grizzle names for itself carries, which no declared schema's conversion is or leads with. */
+const internalsWord = "grizzle"
+
 /**
- * The lead of an installation's internals schema, `grizzle_<root>`: the one PostgreSQL schema that holds everything
+ * The lead of an installation's internals schema, `__grizzle_<root>`: the one PostgreSQL schema that holds everything
  * grizzle makes for the installation that PostgreSQL does not bind to a declared table (identity.internals), so one
- * database holds any number of installations, each with its own ledger, guard, functions and locks.
+ * database holds any number of installations, each with its own ledger, guard, functions and locks. Its spelling is
+ * this constant's alone.
  */
-export const internalsPrefix = "grizzle_"
+export const internalsPrefix = `__${internalsWord}_`
 
 /**
  * The most bytes a schema's conversion takes: maxIdentifierBytes less internalsPrefix, so every schema, which may be
- * an installation's root, names its installation's internals schema `grizzle_<root>` whole.
+ * an installation's root, names its installation's internals schema `__grizzle_<root>` whole.
  *
  * @limitKind derived
  * @owner PostgreSQL 19.0
  * @unit bytes
  * @scope one declared schema's conversion, any level's
- * @derivation maxIdentifierBytes less the internals schema's lead, `grizzle_`
+ * @derivation maxIdentifierBytes less the internals schema's lead (internalsPrefix)
  * @from {@link maxIdentifierBytes}
  */
 export const schemaNameMaxBytes: number = maxIdentifierBytes - internalsPrefix.length
 
 /**
- * The internals schema of the installation whose root level's PostgreSQL schema is `root`, `grizzle_<root>`: the
+ * The internals schema of the installation whose root level's PostgreSQL schema is `root`, `__grizzle_<root>`: the
  * identifier identity.internals mints, which the apply runner names the installation's ledger, run, proofs and guard
  * by from the root its snapshot records.
  */
@@ -501,7 +505,7 @@ export const nameFaultText = (fault: SchemaNameFault): string => {
 		case "reserved":
 			return `a name whose conversion is not pg and does not start with pg_, either of which leads its schema's roles with pg_, which PostgreSQL reserves; its conversion is ${fault.conversion}`
 		case "internals":
-			return `a name whose conversion is not grizzle and does not start with ${internalsPrefix}, which names an installation's internals schema; its conversion is ${fault.conversion}`
+			return `a name whose conversion is not ${internalsWord} and does not start with ${internalsWord}_, which leads every schema grizzle names; its conversion is ${fault.conversion}`
 		case "internalsTooLong":
 			return `a name whose conversion fits ${schemaNameMaxBytes} bytes, so its installation's internals schema, ${internalsPrefix} and the conversion, fits ${maxIdentifierBytes}; its conversion ${fault.conversion} takes ${fault.bytes}`
 	}
@@ -593,7 +597,7 @@ const reservedLead = (lead: string): boolean => lead === "pg" || lead.startsWith
  * The rule a schema's declared name keeps: `parseDeclaredName`'s, and a conversion that leads no name with `pg_`
  * (reservedLead), which PostgreSQL reserves in the two namespaces the conversion leads in, its schemas' (the installed
  * schema, each role's schema) and its roles' (each login's and role's `<schema>__<name>`, which `pg` would lead as
- * `pg__`); that is not `grizzle` and does not start with `grizzle_` (internalsPrefix), the internals schemas'; and that
+ * `pg__`); that is not grizzle's word and does not lead with it and `_` (internalsWord); and that
  * fits schemaNameMaxBytes, so the installation it roots names its internals schema whole. The name, parsed, or how it
  * breaks the rule.
  */
@@ -603,7 +607,7 @@ export const parseSchemaName = (name: string): Result.Result<SchemaName, SchemaN
 		({ name: declared, conversion }): Result.Result<SchemaName, SchemaNameFault> =>
 			reservedLead(conversion)
 				? Result.err({ kind: "reserved", conversion })
-				: conversion === "grizzle" || conversion.startsWith(internalsPrefix)
+				: conversion === internalsWord || conversion.startsWith(`${internalsWord}_`)
 					? Result.err({ kind: "internals", conversion })
 					: utf8Length(conversion) > schemaNameMaxBytes
 						? Result.err({
@@ -1633,7 +1637,7 @@ export const identity = Object.freeze({
 	/** A schema, by its declared name, or the unique name a test installs a schema under, either parsed. */
 	schema: (name: SchemaName): Identity<"schema"> => readableAs("schema", name, `schema ${name}`),
 	/**
-	 * The internals schema of the installation rooted at `root`: `grizzle_` and the root's identifier, which
+	 * The internals schema of the installation rooted at `root`: internalsPrefix and the root's identifier, which
 	 * parseSchemaName holds within maxIdentifierBytes and no declared schema is; the one schema of every object grizzle
 	 * makes for the installation that PostgreSQL does not bind to a declared table.
 	 */

@@ -1,7 +1,7 @@
 /**
  * The relocation of what the record a draft starts from holds in another schema than the target places it in: an object
  * grizzle made that PostgreSQL does not bind to a declared table, which this grizzle lays in the installation's
- * internals schema, `grizzle_<root>` (core/identity.ts identity.internals), and a record crossed from before it holds in
+ * internals schema, `__grizzle_<root>` (core/identity.ts identity.internals), and a record crossed from before it holds in
  * its root's or its levels' schemas (core/crossing.ts). The draft moves it, never drops and creates it: the first
  * statements of its folder are the CREATE SCHEMA of the internals schema where the record holds none, and one ALTER ...
  * SET SCHEMA of each such object, so each keeps its name and its OID, and every view, CHECK, column type, default,
@@ -16,6 +16,8 @@
  * type or a function. A record whose every such object stands where the target places it relocates nothing.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { compareStrings } from "#compiler/core/order.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { installed } from "#compiler/deploy/snapshot/objects.ts"
 import {
@@ -37,7 +39,6 @@ import {
 	type SetSchema,
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
-import { functionNameOf } from "#compiler/sql/build.ts"
 import {
 	type AstHooks,
 	identityHooks,
@@ -75,28 +76,26 @@ const moveOf = (o: RecordedObject, kind: string, name: ObjectName, to: string): 
 	return { kind: "setSchema", object: "FUNCTION", name, args: functionArgs(o), to }
 }
 
-/** The argument types of the function object `o` creates, read from its record (snapshot/objects.ts installed). */
+/**
+ * The argument types of the function the record object `o` creates, read off its first statement: a CREATE FUNCTION's or
+ * a recorded header's parameters (a function, a declared function, a constant, a head's stamp, every kind alike), none
+ * for a literal pack's.
+ */
 const functionArgs = (o: RecordedObject): ReadonlyArray<TypeRef> => {
-	const v = installed(o)
-	switch (v.kind) {
-		case "refusalFunction":
-		case "borrowFunction":
-		case "clockMoved":
-		case "snapshotGuard":
-		case "sessionFunction":
-		case "ruleJudge":
-		case "lawFunction":
-		case "immutableGuard":
-		case "worldFunction":
-		case "clockNow":
-		case "lockProtocol":
-		case "declaredFunction":
-		case "constant":
-			return functionNameOf(v.create).args
+	const [s] = o.ddl
+	switch (s?.kind) {
+		case "createFunction":
+		case "createConstant":
+			return s.params.map((p) => p.type)
+		case "recordedFunction":
+		case "recordedDeclaredFunction":
+		case "recordedConstant":
+		case "crossedConstant":
+			return s.header.params.map((p) => p.type)
+		case "recordedPack":
+			return []
 		default:
-			return defect(
-				`the record's function ${o.ident} is of a kind that creates no function: ${v.kind}`
-			)
+			return defect(`the record's function ${o.ident} leads with no function's statement`)
 	}
 }
 
@@ -253,7 +252,7 @@ export const relocated = (
 				publicRevokes: transformStatements(previous.manifest.publicRevokes, hooks)
 			}
 		},
-		statements: [...schema.map((c) => c.create), ...moves]
+		statements: [...upFront(moves), ...schema.map((c) => c.create), ...moves]
 	}
 }
 
@@ -264,3 +263,18 @@ const recordedObject = (o: SnapshotContent["manifest"]["objects"][number]): Reco
 	ddl: recordedDdl(o),
 	unnamed: []
 })
+
+/**
+ * The relocation's first statement: every table it moves locked ACCESS EXCLUSIVE at once, in name order, NOWAIT. The
+ * folder never waits while it holds a lock, so it forms no cycle with a writer holding one of them and reaching for
+ * another: where any is held, the statement is refused (55P03) holding nothing, and the apply runner rolls the file back
+ * and tries again until its lock wait ends (adapter/migrate/apply.ts). None where no table moves.
+ */
+const upFront = (moves: ReadonlyArray<Move>): ReadonlyArray<SqlStatement> => {
+	const tables = moves
+		.flatMap((m) => (m.object === "TABLE" ? [m.name] : []))
+		.toSorted((a, b) => compareStrings(nameKey(a), nameKey(b)))
+	return isNonEmpty(tables)
+		? [{ kind: "lockTable", tables, mode: "ACCESS EXCLUSIVE", wait: "nowait" }]
+		: []
+}

@@ -1357,7 +1357,7 @@ export const signIn = g.ChangeSet.empty(Auth)
 - **The stamp.** The call's instant at a key is `greatest(c, h + 1)`: `c` the call's reading of the database's clock in
   microseconds, `transaction_timestamp()`, and `h` the key's head, the last instant ever stamped in the scope there.
   Each scope keeps its keys' heads in a table of its own, one row a key, which no role reads or writes, in the
-  installation's internals schema, `grizzle_<root>`. The statement that stamps calls the scope's stamp
+  installation's internals schema, `__grizzle_<root>`. The statement that stamps calls the scope's stamp
   function, which advances each key's row by one `INSERT ... ON CONFLICT DO UPDATE` and returns it. A ChangeSet that
   stamps runs READ COMMITTED, as every write does ([READ COMMITTED
   writes](errors-and-concurrency.md#read-committed-writes)).

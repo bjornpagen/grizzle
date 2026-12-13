@@ -9,6 +9,7 @@ import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "
 import { rolePrefixOf } from "#adapter/served/served.ts"
 import {
 	conversionOf,
+	internalsPrefix,
 	maxIdentifierBytes,
 	parseRolePrefix,
 	parseSchemaName,
@@ -281,7 +282,7 @@ export const schemaNameCase = (name: string, c: Case<SchemaNameFeature>) =>
 /**
  * A schema's declared name about the internals schema's lead and the bound it leaves: `grizzle` itself, led by
  * `grizzle_` in any case, led by `grizzle` and more (`grizzlers`, which is no internals schema), led by `grizz_le`, or a
- * run of `q` of 53 to 58 bytes, about schemaNameMaxBytes (55), each spelled as a declared name is.
+ * run of `q` of 51 to 56 bytes, about schemaNameMaxBytes (53), each spelled as a declared name is.
  */
 export const internalsNameGen: Gen<string> = (source) => {
 	const lead = source.draw(element(["grizzle", "Grizzle", "GRIZZLE"]))
@@ -296,7 +297,7 @@ export const internalsNameGen: Gen<string> = (source) => {
 		case 3:
 			return `${lead}${word}`
 		default:
-			return Str.repeat(source.draw(int(53, 58)))("q")
+			return Str.repeat(source.draw(int(51, 56)))("q")
 	}
 }
 
@@ -308,17 +309,17 @@ export type InternalsNameFeature =
 	| "past the bound"
 
 /**
- * The internals schema of the installation a schema roots is `grizzle_` and its conversion, so a schema's name is
- * refused as the internals' exactly when its conversion is `grizzle` or starts with `grizzle_`, and as too long exactly
- * when its conversion takes more than 63 - 8 = 55 bytes: `grizzle_` and it would pass PostgreSQL's 63. Every other name
- * of this draw is admitted.
+ * The internals schema of the installation a schema roots is internalsPrefix, `__grizzle_`, and its conversion, so a
+ * schema's name is refused as grizzle's exactly when its conversion is `grizzle` or starts with `grizzle_`, and as too
+ * long exactly when its conversion takes more than 63 - 10 = 53 bytes: the prefix and it would pass PostgreSQL's 63.
+ * Every other name of this draw is admitted.
  */
 export const internalsNameCase = (name: string, c: Case<InternalsNameFeature>) =>
 	Effect.sync(() => {
 		const conversion = conversionOf(name)
 		const internals = conversion === "grizzle" || Str.startsWith("grizzle_")(conversion)
 		const bytes = utf8Length(conversion)
-		const tooLong = !internals && bytes > 63 - "grizzle_".length
+		const tooLong = !internals && bytes > 63 - internalsPrefix.length
 		c.note(
 			conversion === "grizzle"
 				? "grizzle alone"

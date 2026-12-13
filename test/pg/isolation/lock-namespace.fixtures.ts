@@ -76,7 +76,7 @@ export type NamespaceFeature =
 	| "the second installation's keys taken exclusive"
 	| "the two installations' keys at equal values"
 
-/** One installation of the case: its internals schema, `grizzle_<root>`, its draft and Key's key prefix under its lock
+/** One installation of the case: its internals schema, `__grizzle_<root>`, its draft and Key's key prefix under its lock
  * order. */
 interface Root {
 	readonly root: string

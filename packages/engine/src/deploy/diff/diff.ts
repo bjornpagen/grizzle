@@ -1180,7 +1180,7 @@ const stepsOf = (
 class Differ {
 	readonly input: DiffInput
 	readonly schema: string
-	/** The installation's internals schema, `grizzle_<root>`, which holds every object of its own (core/identity.ts
+	/** The installation's internals schema, `__grizzle_<root>`, which holds every object of its own (core/identity.ts
 	 * identity.internals): its rosters' constants among them. */
 	readonly internals: string
 	/** The PostgreSQL schemas of the installation's levels, the previous's and the target's, the root's among them. */

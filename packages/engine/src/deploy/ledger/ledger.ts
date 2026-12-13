@@ -8,7 +8,7 @@ import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import { movedClockSetting } from "#compiler/core/clock.ts"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
-import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
+import { type Identity, identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -1416,3 +1416,25 @@ export const ledgerState = (
 		}
 		return { kind: "complete", latest: complete.at(-1)?.target ?? empty, complete }
 	})
+
+/**
+ * Whether a file's statements `statements`, as its text splits them, move the ledger of the installation rooted at
+ * `root` out of the root schema into its internals schema (core/identity.ts internalsSchema): the first file of the
+ * folder that carries an installation laid out before the internals schema across (deploy/diff/relocate.ts), the one
+ * folder the apply runs against a ledger standing in the root schema itself (adapter/migrate/apply.ts LedgerAt
+ * `rooted`). A statement is compared as the drafter prints it, its whitespace runs and a closing semicolon aside.
+ */
+export const movesRootedLedger = (root: string, statements: ReadonlyArray<string>): boolean => {
+	const moved = normalized(
+		emitted({
+			kind: "setSchema",
+			object: "TABLE",
+			name: { schema: root, name: ledgerTableName },
+			to: internalsSchema(root)
+		}).text
+	)
+	return statements.some((s) => normalized(s) === moved)
+}
+
+/** A statement's text with each run of whitespace one space, and no closing semicolon. */
+const normalized = (text: string): string => text.replace(/\s+/gu, " ").trim().replace(/;$/u, "")

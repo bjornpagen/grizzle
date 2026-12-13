@@ -51,6 +51,8 @@ import {
 	type ConnectRefused,
 	type DriftCheckReason,
 	type DriftReason,
+	FolderRefused,
+	LedgerDamaged,
 	MigratorPreloads,
 	OrphansUnadopted,
 	OwnedByAnother,
@@ -95,6 +97,9 @@ import {
 	ledgerPresence,
 	ledgerRowsRead,
 	ledgerStateOf,
+	rootedLedgerRead,
+	rootedRunRead,
+	rootedStatementsFor,
 	runExistsRead,
 	runPresence,
 	runRecord,
@@ -178,7 +183,9 @@ import {
 	statementOrigin,
 	textArrayParam,
 	textParam,
-	internalsSchema
+	internalsSchema,
+	malformedArtifact,
+	movesRootedLedger
 } from "#compiler/plan/migrate.ts"
 import type {
 	FolderLaws,
@@ -490,6 +497,9 @@ interface Planned {
 	readonly plan: ApplyPlan
 	/** Whether the ledger existed when the apply read it, under its apply lock. */
 	readonly ledger: LedgerTable
+	/** Where the ledger stood when the apply read it (LedgerAt): its root schema's, `rooted`, only before the crossing
+	 * carries it into the internals schema. */
+	readonly at: LedgerAt
 	/** Whether the ledger's run existed when the apply read it (Standing `run`). */
 	readonly run: "absent" | "present"
 	/**
@@ -513,6 +523,9 @@ interface Planned {
  */
 export interface Checked extends ParsedTarget {
 	readonly statements: LedgerStatements
+	/** The ledger's statements over its tables in the root schema itself (ledger.ts rootedStatementsFor), where an
+	 * installation laid out before the internals schema holds them: what the crossing reads and fences (LedgerAt). */
+	readonly rooted: LedgerStatements
 	readonly proofs: ProofStatements
 	readonly decoder: LiveDecoder
 	/** Every login its snapshot creates, by its role under the installation's role space (sign-in.ts snapshotLogins). */
@@ -525,6 +538,7 @@ export const checkTarget = (
 ): Result.Result<Checked, MigrateError<TargetReason>> =>
 	Result.flatMap(filledTarget(target, installation), (parsed) =>
 		Result.flatMap(statementsFor(parsed.schema), (statements) =>
+			Result.flatMap(rootedStatementsFor(parsed.schema), (rooted) =>
 			toResult(proofStatements(internalsSchema(parsed.schema))).pipe(
 				Result.mapError((error) => stopped(new LedgerUncompiled({ schema: parsed.schema, error }))),
 				Result.flatMap((proofs) =>
@@ -535,12 +549,14 @@ export const checkTarget = (
 						Result.map((logins) => ({
 							...parsed,
 							statements,
+							rooted,
 							proofs,
 							decoder: decoderRole(parsed.snapshot, installation.roles),
 							logins
 						}))
 					)
 				)
+			)
 			)
 		)
 	)
@@ -577,7 +593,7 @@ const checkTargets = (
  * counted from the schema's first answer, every schema sending each. A ledger's rows and whether the proofs hold one are
  * read in the step after, where each table exists (standingReads).
  */
-const schemaReadOrder = ["owner", "ledger", "proofs", "run"] as const
+const schemaReadOrder = ["owner", "ledger", "proofs", "run", "rootedLedger", "rootedRun"] as const
 type SchemaRead = (typeof schemaReadOrder)[number]
 
 /** The statements of a schema's survey reads, in schemaReadOrder. */
@@ -587,7 +603,9 @@ const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
 		oneShotStatement(schemaOwner.sql, [textParam(schema)]),
 		ledgerExistsRead(schema),
 		proofsExistRead(schema),
-		runExistsRead(schema)
+		runExistsRead(schema),
+		rootedLedgerRead(schema),
+		rootedRunRead(schema)
 	]
 }
 
@@ -672,10 +690,18 @@ const readAnswer = (
 	read: SchemaRead
 ): ApartAnswer => sentAnswer(answers, at + schemaReadOrder.indexOf(read))
 
-/** What a schema's survey found standing under its apply lock: whether its ledger exists, its proofs' table, and its
- * ledger's run (ledger/ledger.ts runTable), which an installation an earlier grizzle made holds none of. */
+/**
+ * Where a schema's ledger stands: nowhere, before its first migration; in its internals schema, as this grizzle lays it
+ * out; or in its root schema itself, `rooted`, where a grizzle before the internals schema laid it, which only the
+ * crossing's folder reads and carries into the internals schema (runPlan): the survey's one reading of that layout.
+ */
+type LedgerAt = "absent" | "internals" | "rooted"
+
+/** What a schema's survey found standing under its apply lock: where its ledger stands (LedgerAt), its proofs' table,
+ * and its ledger's run where the ledger stands (ledger/ledger.ts runTable), which an installation an earlier grizzle made
+ * holds none of. */
 interface Standing {
-	readonly ledger: LedgerTable
+	readonly ledger: LedgerAt
 	readonly proofs: "absent" | "present"
 	readonly run: "absent" | "present"
 }
@@ -701,15 +727,37 @@ const surveySchema = (
 			return yield* new OwnedByAnother({ schema, owner, user }).pipe(stopped, Result.fail)
 		}
 		yield* lockHeld(lock)
-		const ledger = yield* Result.mapError(
+		const internals = yield* Result.mapError(
 			ledgerPresence(schema, readAnswer(answers, at, "ledger")),
+			stopped
+		)
+		const rooted = yield* Result.mapError(
+			ledgerPresence(schema, readAnswer(answers, at, "rootedLedger")),
 			stopped
 		)
 		const proofs = yield* readAnswer(answers, at, "proofs").pipe(
 			proofsPresence,
 			Result.mapError((failure) => stopped(new LedgerUnread({ schema, failure })))
 		)
-		const run = yield* Result.mapError(runPresence(schema, readAnswer(answers, at, "run")), stopped)
+		if (internals === "installed" && rooted === "installed") {
+			return yield* new LedgerDamaged({
+				schema,
+				error: malformedArtifact(
+					"ledger",
+					["schema"],
+					`one ledger of ${schema}; it stands both in ${internalsSchema(schema)} and in ${schema} itself`
+				)
+			}).pipe(stopped, Result.fail)
+		}
+		const ledger: LedgerAt =
+			internals === "installed" ? "internals" : rooted === "installed" ? "rooted" : "absent"
+		const run = yield* Result.mapError(
+			runPresence(
+				schema,
+				readAnswer(answers, at, ledger === "rooted" ? "rootedRun" : "run")
+			),
+			stopped
+		)
 		return { ledger, proofs, run }
 	})
 
@@ -722,17 +770,25 @@ const surveySchema = (
 type StandingRead = "folders" | "files" | "proofs"
 
 const standingReads = (standing: Standing): ReadonlyArray<StandingRead> => [
-	...(standing.ledger === "installed" ? (["folders", "files"] as const) : []),
+	...(standing.ledger !== "absent" ? (["folders", "files"] as const) : []),
 	...(standing.proofs === "present" ? (["proofs"] as const) : [])
 ]
 
+/** The ledger's statements where `standing` finds it: its root schema's for a rooted ledger, else its internals'. */
+const standingLedger = (checked: Checked, standing: Standing): LedgerStatements =>
+	standing.ledger === "rooted" ? checked.rooted : checked.statements
+
 /** The statement of a schema's read `read` of what stands. */
-const standingStatement = (checked: Checked, read: StandingRead): BatchStatement => {
+const standingStatement = (
+	checked: Checked,
+	standing: Standing,
+	read: StandingRead
+): BatchStatement => {
 	switch (read) {
 		case "folders":
-			return ledgerRowsRead(checked.statements)[0]
+			return ledgerRowsRead(standingLedger(checked, standing))[0]
 		case "files":
-			return ledgerRowsRead(checked.statements)[1]
+			return ledgerRowsRead(standingLedger(checked, standing))[1]
 		case "proofs":
 			return proofRowsRead(checked.proofs)
 	}
@@ -742,6 +798,7 @@ const standingStatement = (checked: Checked, read: StandingRead): BatchStatement
 const planSchema = (
 	checked: Checked,
 	read: LedgerRead,
+	at: LedgerAt,
 	run: "absent" | "present",
 	proofs: ReadonlyMap<string, ProofRow>,
 	replay: number
@@ -750,6 +807,7 @@ const planSchema = (
 		checked,
 		plan,
 		ledger: read.kind,
+		at,
 		run,
 		proofs,
 		replay
@@ -837,7 +895,9 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		surveyed,
 		([c, standing]) => [c, standing, standingReads(standing)] as const
 	)
-	const sent = Arr.flatMap(reads, ([c, , names]) => Arr.map(names, (n) => standingStatement(c, n)))
+	const sent = Arr.flatMap(reads, ([c, standing, names]) =>
+		Arr.map(names, (n) => standingStatement(c, standing, n))
+	)
 	const stood = Arr.isReadonlyArrayNonEmpty(sent)
 		? yield* Effect.mapError(session.apart(sent), (failure) =>
 				stopped(new SurveyFailed({ failure }))
@@ -866,6 +926,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 			planSchema(
 				c,
 				read,
+				standing.ledger,
 				standing.run,
 				proofs,
 				replayLocks(c.snapshot, (ident) => replayed.has(ident))
@@ -1094,6 +1155,7 @@ const runFile = (
 	schema: string,
 	planAdvice: PlanAdvice,
 	statements: LedgerStatements,
+	fenced: LedgerStatements,
 	folder: ParsedFolder,
 	file: ParsedFile,
 	ledger: FolderLedger,
@@ -1174,7 +1236,7 @@ const runFile = (
 			Arr.map(texts, (sql) => ({ stage, statement: oneShotStatement(sql, []) }))
 		const staged: ReadonlyArray<FileStatement> = [
 			...advise(file.standing.advice),
-			...fenceOf(statements, ledger),
+			...fenceOf(fenced, ledger),
 			...Arr.flatMap(steps, (step): ReadonlyArray<FileStatement> => {
 				switch (step.kind) {
 					case "advise":
@@ -1527,6 +1589,28 @@ const runPlan = Effect.fn("runPlan")(function* (
 ): Effect.fn.Return<SchemaApplyReport, MigrateError<ApplyReason>> {
 	const { plan } = planned
 	const { statements, snapshot } = planned.checked
+	/**
+	 * The ledger's statements whose fence the next file's transaction takes: a rooted ledger's (LedgerAt `rooted`),
+	 * in the root schema itself, for the crossing's first file alone, which moves the ledger into the internals schema
+	 * before its rows are written there (movesRootedLedger); the internals schema's for every file after it.
+	 */
+	let fenced = planned.at === "rooted" ? planned.checked.rooted : statements
+	if (planned.at === "rooted") {
+		const [first] = plan.runs
+		const [file] = first === undefined ? [] : runFiles(first)
+		if (
+			first === undefined ||
+			file === undefined ||
+			file.standing.mode !== "transaction" ||
+			!movesRootedLedger(plan.schema, file.statements)
+		) {
+			return yield* new FolderRefused({
+				schema: plan.schema,
+				folder: first === undefined ? "none" : first.folder.name,
+				refusal: { kind: "rootedUncrossed" }
+			}).pipe(stopped, Effect.fail)
+		}
+	}
 	/** The ledger exists once any transaction of the apply committed: the schema's first file creates it. */
 	let ledger = planned.ledger
 	/** The ledger's run stands once a folder that creates it ran (RunRow). */
@@ -1562,6 +1646,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 				plan.schema,
 				snapshot.planAdvice,
 				statements,
+				fenced,
 				r.folder,
 				f,
 				held,
@@ -1570,6 +1655,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 			)
 			held = "open"
 			ledger = "installed"
+			fenced = statements
 		}
 	}
 	return {
@@ -1780,26 +1866,32 @@ const driftAlongside = Effect.fn("driftAlongside")(function* (
 
 /**
  * `schema`'s ledger as an apply reads it (ledger.ts ledgerStateOf), in steps of statements apart: whether the ledger
- * exists, then, only where it does, its rows. A step the server does not answer is LedgerUnread.
+ * exists, in the internals schema or, laid out before it, in the root schema itself (`rooted`, LedgerAt), then, only
+ * where it does, its rows, by the statements of where it stands. A step the server does not answer is LedgerUnread.
  */
 export const readLedger = Effect.fn("readLedger")(function* (
 	session: MigrationSession,
 	schema: string,
 	statements: LedgerStatements
 ): Effect.fn.Return<LedgerState, MigrateError<ApplyReason>> {
+	const rooted = yield* Effect.fromResult(rootedStatementsFor(schema))
 	const apart = (read: readonly [BatchStatement, ...Array<BatchStatement>]) =>
 		Effect.mapError(session.apart(read), (failure) =>
 			stopped(new LedgerUnread({ schema, failure }))
 		)
-	const present = yield* apart([ledgerExistsRead(schema)])
-	const ledger = yield* ledgerPresence(schema, sentAnswer(present, 0)).pipe(
+	const present = yield* apart([ledgerExistsRead(schema), rootedLedgerRead(schema)])
+	const internals = yield* ledgerPresence(schema, sentAnswer(present, 0)).pipe(
 		Effect.fromResult,
 		Effect.mapError(stopped)
 	)
-	if (ledger === "absent") {
+	const inRoot = yield* ledgerPresence(schema, sentAnswer(present, 1)).pipe(
+		Effect.fromResult,
+		Effect.mapError(stopped)
+	)
+	if (internals === "absent" && inRoot === "absent") {
 		return ledgerStateOf(schema, { kind: "absent" })
 	}
-	const rows = yield* apart(ledgerRowsRead(statements))
+	const rows = yield* apart(ledgerRowsRead(internals === "installed" ? statements : rooted))
 	const read = yield* installedLedger(schema, [sentAnswer(rows, 0), sentAnswer(rows, 1)]).pipe(
 		Effect.fromResult,
 		Effect.mapError(stopped)

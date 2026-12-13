@@ -339,7 +339,7 @@ export class InstallBuilder {
 	readonly settings: InstallSettings
 	/** Every native object of the law model, by kind. */
 	readonly natives: ReadonlyArray<NamedNative>
-	/** The internals schema, `grizzle_<root>`, which every object of the installation's own is created after. */
+	/** The internals schema, `__grizzle_<root>`, which every object of the installation's own is created after. */
 	readonly schemaNode: Node<"setup">
 	/** Each level's schema, root first, by level index: every object of a level's relations is created after its own. */
 	readonly levelNodes: NonEmptyReadonlyArray<Node<"setup">>

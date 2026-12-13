@@ -86,6 +86,7 @@ export { decideFolder } from "#compiler/deploy/ledger/decide.ts"
 export {
 	ledgerState,
 	ledgerStatements,
+	movesRootedLedger,
 	proofsIdent,
 	proofStatements
 } from "#compiler/deploy/ledger/ledger.ts"

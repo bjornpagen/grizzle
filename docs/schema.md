@@ -2174,14 +2174,14 @@ export const AuthorApp = g.login(Qti, "author_app", [QtiAuthor], { connections: 
   tables and rosters' domains live in its own schema. A login or role is named
   by the level it is over, `roleNameOf(LedgerApp, { kind: "stems" })` is `ledger__app` and `roleNameOf(AuthorApp, { kind: "stems" })` is `qti__author_app`.
 - **One internals schema per installation.** Everything grizzle makes for an installation that PostgreSQL does not
-  bind to a declared table lives in `grizzle_<root>`, `grizzle_qti` for an installation rooted at `qti`: the
+  bind to a declared table lives in `__grizzle_<root>`, `__grizzle_qti` for an installation rooted at `qti`: the
   migrations ledger, its run and head, the drift proofs, the sealed sessions, the judges' marker and secret, every
   function grizzle installs (judges, captures, upkeeps, probes, guards, borrows, the clock, the refusal, the snapshot
   guard), its domains and composite types, the founding and head tables of units and clocks, and the tables of stored
   derived relations. A declared table's constraints, indexes, triggers and policies stay on the table, in its level's
   schema, as PostgreSQL binds them. So one database holds any number of installations, each with migrations of its
   own, and no two share anything grizzle writes or reads. A schema's declared name is refused where its conversion
-  is `grizzle` or starts with `grizzle_`, and where it takes more than 55 bytes, so that `grizzle_` and it fit
+  is `grizzle` or starts with `grizzle_`, and where it takes more than 53 bytes, so that `__grizzle_` and it fit
   PostgreSQL's 63. Every reference across schemas is qualified. A dump of one client schema alone does not restore
   without its installation's internals schema: dump the installation's schemas together.
 - **Levels over several bases.** A level's bases are an antichain over one root: each level once, none a level of

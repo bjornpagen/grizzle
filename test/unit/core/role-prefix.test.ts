@@ -184,7 +184,7 @@ export const aSchemaNameIsRefusedAsReservedExactlyWhenItsConversionLeadsItsRoles
 
 /**
  * A schema's name is refused as an installation's internals schema exactly when its conversion is grizzle or starts
- * with grizzle_, and as too long exactly when its conversion passes 55 bytes, so the internals schema `grizzle_<root>`
+ * with grizzle_, and as too long exactly when its conversion passes 53 bytes, so the internals schema `__grizzle_<root>`
  * of every installation it may root fits PostgreSQL's 63 and is no declared schema.
  */
 export const aSchemaNameIsRefusedAsAnInternalsSchemasOrTooLongForItsOwnExactlyWhenItIs =
@@ -207,16 +207,17 @@ export const aSchemaNameIsRefusedAsAnInternalsSchemasOrTooLongForItsOwnExactlyWh
 		kills: [
 			{
 				file: "packages/engine/src/core/identity.ts",
-				original: '\t\t\t\t: conversion === "grizzle" || conversion.startsWith(internalsPrefix)',
-				replacement: "\t\t\t\t: conversion.startsWith(internalsPrefix)",
-				why: "A schema named grizzle is admitted, beside the internals schemas every installation names grizzle_<root>; the property fails at grizzle alone."
+				original:
+					"\t\t\t\t: conversion === internalsWord || conversion.startsWith(`${internalsWord}_`)",
+				replacement: "\t\t\t\t: conversion.startsWith(`${internalsWord}_`)",
+				why: "A schema named grizzle is admitted, beside the internals schemas every installation names __grizzle_<root>; the property fails at grizzle alone."
 			},
 			{
 				file: "packages/engine/src/core/identity.ts",
 				original:
 					"export const schemaNameMaxBytes: number = maxIdentifierBytes - internalsPrefix.length",
 				replacement: "export const schemaNameMaxBytes: number = maxIdentifierBytes",
-				why: "A schema name of 56 to 63 bytes is admitted, so grizzle_ and it pass 63 bytes and PostgreSQL cuts its internals schema's name short; the property fails past the bound."
+				why: "A schema name of 54 to 63 bytes is admitted, so __grizzle_ and it pass 63 bytes and PostgreSQL cuts its internals schema's name short; the property fails past the bound."
 			}
 		]
 	})

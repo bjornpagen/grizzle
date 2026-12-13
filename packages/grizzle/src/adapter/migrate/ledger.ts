@@ -140,6 +140,27 @@ export const ledgerExistsRead = (schema: string): BatchStatement =>
 		textParam(ledgerTableName)
 	])
 
+/**
+ * The catalog read of whether the ledger stands in the root schema `root` itself, where a grizzle before the internals
+ * schema laid it: the one read of that layout, the survey's, which an installation crossed into its internals schema
+ * answers absent (apply.ts LedgerAt `rooted`, the crossing's).
+ */
+export const rootedLedgerRead = (root: string): BatchStatement =>
+	oneShotStatement(tableExists.sql, [textParam(root), textParam(ledgerTableName)])
+
+/** The catalog read of whether the ledger's run stands in the root schema `root` itself (rootedLedgerRead). */
+export const rootedRunRead = (root: string): BatchStatement =>
+	oneShotStatement(tableExists.sql, [textParam(root), textParam(ledgerRunTableName)])
+
+/** The ledger's statements over its tables in the root schema `root` itself (rootedLedgerRead): the reads of its rows
+ * and the fence the crossing's first file takes before it moves them into the internals schema. */
+export const rootedStatementsFor = (
+	root: string
+): Result.Result<LedgerStatements, MigrateError<LedgerUncompiled>> =>
+	Result.mapError(toResult(ledgerStatements(root)), (error) =>
+		stopped(new LedgerUncompiled({ schema: root, error }))
+	)
+
 /** The reads of a schema's ledger rows, its folders' then its files', sent only where its catalog read found the ledger
  * (see the header). */
 export const ledgerRowsRead = (

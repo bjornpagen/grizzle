@@ -89,6 +89,7 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 		case "TransactionFailed":
 		case "BracketFailed":
 		case "LedgerUnlocked":
+		case "LockWaitExpired":
 		case "AdviceRefused":
 		case "RecordFailed":
 		case "FileCommitRefused":
