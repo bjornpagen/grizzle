@@ -52,7 +52,7 @@ export const trigrams = Qti.relationFn(
 	"trigrams",
 	{ text: g.str.bytes(2000) },
 	{ trigram: g.str.bytes(12) },
-	{ kind: "atMost", rows: 1998 },
+	1998,
 	"sql",
 	"immutable",
 	"select distinct unnest(show_trgm(text))"

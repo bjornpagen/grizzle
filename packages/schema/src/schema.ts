@@ -322,7 +322,7 @@ export interface SchemaToken<S extends string> extends Decl {
 		name: string,
 		args: A,
 		returns: H,
-		rows: D.RowBound,
+		rows: number,
 		language: D.Fn["language"],
 		volatility: D.Fn["volatility"],
 		body: string
@@ -799,7 +799,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 				...Object.values(args).flatMap((t) => t.refusals),
 				...h.refusals,
 				...refusedWhen(
-					rows.kind === "atMost" && (!Number.isSafeInteger(rows.rows) || rows.rows < 1),
+					!Number.isSafeInteger(rows) || rows < 1,
 					"GZ0103",
 					span,
 					`function ${n}'s row bound is no whole number of at least 1`

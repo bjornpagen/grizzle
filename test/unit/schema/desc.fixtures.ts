@@ -139,15 +139,7 @@ const S = g.schema("SpanProbe")
 const Thing = S.relation("Thing", { id: g.int8, note: g.str.bytes(10) }, ["id"])
 const wide: Readonly<Record<string, g.FieldType<readonly ["prim", "int8"]>>> = { id: g.int8 }
 const Wide = S.relation("Wide", wide, ["id"])
-const spread = S.relationFn(
-	"spread",
-	wide,
-	{ id: g.int8 },
-	{ kind: "unbounded" },
-	"sql",
-	"immutable",
-	"select id"
-)
+const spread = S.relationFn("spread", wide, { id: g.int8 }, 1, "sql", "immutable", "select id")
 
 const builds: Readonly<Record<SpanCase, () => unknown>> = {
 	"a relation": () => Thing,

@@ -319,17 +319,12 @@ export interface LockGroup {
 }
 
 /** A declared PostgreSQL function: its typed signature, volatility and body, the author's trusted text. */
-/** The most tuples one call of a relation-returning function returns, as its author declares it (docs/desc.md 2.4). */
-export type RowBound =
-	| { readonly kind: "atMost"; readonly rows: number }
-	| { readonly kind: "unbounded" }
-
 export interface Fn {
 	readonly name: string
 	readonly args: ReadonlyArray<Attribute>
 	readonly returns:
 		| { readonly kind: "scalar"; readonly type: Type }
-		| { readonly kind: "relation"; readonly heading: NonEmpty<Attribute>; readonly rows: RowBound }
+		| { readonly kind: "relation"; readonly heading: NonEmpty<Attribute>; readonly rows: number }
 	readonly language: "sql" | "plpgsql"
 	readonly volatility: "immutable" | "stable" | "volatile"
 	readonly body: string
