@@ -78,33 +78,36 @@ fuseAtoms batoms bhead (AtomsSnoc rest a) =
 ||| bound region read by a bag-headed reader (the fused atoms would hold a row once per binding, where the set held
 ||| it once).
 data Keeps : Type where
-  KeepsBy      : FusionKeeps -> Keeps
-  WouldRepeat  : Keeps
+  ||| The reader's head is a set: duplicates of the bound region vanish either way.
+  ReaderIsSet : Keeps
+  ||| The bound region's head is a bag: it holds one row per binding, as the fused atoms do.
+  BoundIsBag  : Keeps
+  WouldRepeat : Keeps
 
 keepsOf : (reader : SetOrBag) -> (bound : SetOrBag) -> Keeps
-keepsOf SetHead _       = KeepsBy ReaderIsSet
-keepsOf BagHead BagHead = KeepsBy BoundIsBag
+keepsOf SetHead _       = ReaderIsSet
+keepsOf BagHead BagHead = BoundIsBag
 keepsOf BagHead SetHead = WouldRepeat
 
 ||| RegionFusion: `let x = σ_b π_bh (B) in σ_r π_rh (R, x)`, x read once, by an atom of the reading region, is one region
-||| over R's other atoms and B's atoms, under both selections, the reader's terms reading x's columns through B's head.
+||| over R's other atoms and B's atoms, under both selections (B's first: the inner selection's conjuncts stay ahead of
+||| the reader's, as a guard stays ahead of what it guards), the reader's terms reading x's columns through B's head.
 ||| A region's rows are the head of its bindings, so substituting the head for the atom's columns is exact, provided
 ||| multiplicities agree: the reader's head is a set (duplicates in x vanish either way), or B's head is a bag (x holds
 ||| one row per binding of B, as the fused atoms do). A set-headed B read by a bag-headed reader stays a let. Measure:
 ||| the let, the bound region's node and one atom go.
 export
-regionFusion : (q : Rel renv cenv h) -> Attempt RegionFusion q
+regionFusion : (q : Rel renv cenv h) -> Contract renv cenv h
 regionFusion (Let (Join l batoms bsel bhead bsb _) (Join hd ratoms rsel rhead rsb rm) _) =
   case letUses (Join hd ratoms rsel rhead rsb rm) of
     Once => case keepsOf rsb bsb of
-      WouldRepeat  => NotApplicable
-      KeepsBy keeps => case fuseAtoms batoms bhead ratoms of
+      WouldRepeat => NoRedex
+      _           => case fuseAtoms batoms bhead ratoms of
         Missing => Inconsistent "a let read once whose read is not one atom of the reading region"
         Found (MkFused _ atoms s tb) =>
-          Proposes (MkProposal (mkJoin hd atoms (substList s rsel ++ thinList tb bsel) (substProj s rhead) rsb)
-                               (Fusion keeps))
-    _ => NotApplicable
-regionFusion _ = NotApplicable
+          Contractum (mkJoin hd atoms (thinList tb bsel ++ substList s rsel) (substProj s rhead) rsb)
+    _ => NoRedex
+regionFusion _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
 -- SelfJoinCollapse
@@ -171,10 +174,15 @@ firstSameRow f = go emptyMap
       (IsTrue ordered, Found same) => Pair (cast a) (cast b) ordered same
       _                            => probe as b
 
+    ||| The earlier atoms of a relation (none before its first).
+    earlierOf : Lookup (List Nat) -> List Nat
+    earlierOf (Found as) = as
+    earlierOf Missing    = []
+
     go : TotalMap QualName (List Nat) -> List (Nat, QualName) -> SameRowPair f
     go _ [] = NoPair
     go seen ((b, k) :: rest) =
-      let earlier = lookupOr [] (lookupMap k seen) in
+      let earlier = earlierOf (lookupMap k seen) in
       case probe (reverse earlier) b of
         NoPair => go (insertMap k (b :: earlier) seen) rest
         found  => found
@@ -187,19 +195,19 @@ firstSameRow f = go emptyMap
 ||| with it, one for one: bags are kept. The second atom's columns are read as the first's. PostgreSQL's own self-join
 ||| elimination then has nothing left to remove, so no advised alias vanishes. Measure: one atom fewer.
 export
-selfJoinCollapse : (q : Rel renv cenv h) -> Attempt SelfJoinCollapse q
+selfJoinCollapse : (q : Rel renv cenv h) -> Contract renv cenv h
 selfJoinCollapse (Join hd atoms sel p sb _) =
   case closeView (regionView atoms sel p) of
     Consistent f =>
       let (n, keys) = atomRelations atoms in
       case firstSameRow f (reverse keys) of
-        NoPair => NotApplicable
+        NoPair => NoRedex
         Pair a b ordered same => case mergeAtoms atoms n (cast a) (cast b) of
           Found (MkMerged _ atoms' s) =>
-            Proposes (MkProposal (mkJoin hd atoms' (substList s sel) (substProj s p) sb) (SameRowAtoms f a b ordered same))
+            Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb)
           Missing => Inconsistent "two atoms the closure proves one row with no common heading"
-    _ => NotApplicable
-selfJoinCollapse _ = NotApplicable
+    _ => NoRedex
+selfJoinCollapse _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
 -- KeyedAggregation
@@ -247,18 +255,18 @@ groupHead (f :: fs) s (GroupAgg fn (MkAnyExpr t e) rest) =
 ||| that reads each grouping term and each aggregate at its one row. Distinct groups are distinct grouping values,
 ||| which the set head keeps distinct. Measure: the aggregation node goes.
 export
-keyedAggregation : (q : Rel renv cenv h) -> Attempt KeyedAggregation q
+keyedAggregation : (q : Rel renv cenv h) -> Contract renv cenv h
 keyedAggregation (GroupBy hd (Join l atoms sel p sb _) g _) =
   let s = throughHead atoms p
       n = atomsCount atoms
       terms = map termOfView (groupingViews n s g)
   in case checkBool (length terms > 0) of
-    IsFalse _   => NotApplicable
+    IsFalse _   => NoRedex
     IsTrue some => case closeView (regionView atoms sel p) of
       Consistent f => case uniqueOutput f terms of
         Found key => case groupHead (attributes hd) s g of
-          Found head => Proposes (MkProposal (mkJoin hd atoms sel head SetHead) (GroupsByKey f terms some key))
-          Missing    => NotApplicable
-        Missing => NotApplicable
-      _ => NotApplicable
-keyedAggregation _ = NotApplicable
+          Found head => Contractum (mkJoin hd atoms sel head SetHead)
+          Missing    => NoRedex
+        Missing => NoRedex
+      _ => NoRedex
+keyedAggregation _ = NoRedex

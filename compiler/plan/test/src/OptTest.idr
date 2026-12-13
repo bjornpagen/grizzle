@@ -1,7 +1,9 @@
-||| Checks of the optimizer's rules on hand-built instances: each rule fires on its instance and leaves the shape it
-||| states, each rewritten term's stored masks are its recomputed ones (`masksCorrect`), each rule lowers its pass's
-||| measure, and each rule leaves alone the near miss its precondition excludes (the kill of that precondition). The
-||| oracle's translation validation of every fired instance (`Oracle.Validate`) runs on the corpus beside these.
+||| Checks of the optimizer's rules on hand-built instances, through `Opt.Rules.fire`, the one path a pass takes: each
+||| rule fires on its instance and leaves the shape it states, each rewritten term's stored masks are its recomputed ones
+||| (`masksCorrect`), each rule lowers its pass's measure, and each rule leaves alone the near miss its body excludes (the
+||| kill of that condition), the call-bearing near misses among them (a discarded or newly evaluated call). Every logged
+||| instance replays to a contractum. The mechanized bag algebra and its wrong constructions are `BagTheory`; the
+||| wrong constructions of an IR contraction are below (`contractionFunctional`, and `failing` blocks).
 module OptTest
 
 import Grizzle.Base.Prelude
@@ -11,11 +13,10 @@ import Grizzle.Refusal
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Opt.Rewrite
+import Grizzle.Opt.Rules
 import Grizzle.Opt.Rules.Simplify
-import Grizzle.Opt.Rules.Region
-import Grizzle.Opt.Rules.Existence
-import Grizzle.Opt.Decorrelate
 import Grizzle.Opt.Passes
+import BagTheory
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
 import System
@@ -149,19 +150,35 @@ record Failure where
 expect : Bool -> String -> List Failure
 expect ok name = if ok then [] else [MkFailure name]
 
-||| A proposal's term, its masks correct, its pass measure lowered, and a predicate of its shape.
-fires : String -> PassId -> (q : Rel [] [] h) -> Attempt r q -> (Rel [] [] h -> Bool) -> List Failure
-fires name p q NotApplicable _ = [MkFailure (name ++ ": did not fire")]
-fires name p q (Inconsistent why) _ = [MkFailure (name ++ ": inconsistent: " ++ why)]
-fires name p q (Proposes (MkProposal q' _)) shape =
-  expect (masksCorrect q') (name ++ ": masks") ++
-  expect (measureOf p q' < measureOf p q) (name ++ ": measure") ++
-  expect (shape q') (name ++ ": shape")
+||| The environment the checks fire rules under (no let encloses a fixture).
+env0 : RuleEnv []
+env0 = MkRuleEnv noCalls ReadBounds NoBindings
 
-leaves : String -> Attempt r q -> List Failure
-leaves name NotApplicable = []
-leaves name (Proposes _)  = [MkFailure (name ++ ": fired on its near miss")]
-leaves name (Inconsistent why) = [MkFailure (name ++ ": inconsistent on its near miss: " ++ why)]
+||| A rule fired at its instance: its term's masks correct, its pass measure lowered, and a predicate of its shape.
+fires : String -> PassId -> RuleId -> (q : Rel [] [] h) -> (Rel [] [] h -> Bool) -> List Failure
+fires name p r q shape = case fire env0 r q of
+  Declined         => [MkFailure (name ++ ": did not fire")]
+  Broke _ why      => [MkFailure (name ++ ": inconsistent: " ++ why)]
+  Rewrote _ q' _   =>
+    expect (masksCorrect q') (name ++ ": masks") ++
+    expect (measureOf p q' < measureOf p q) (name ++ ": measure") ++
+    expect (shape q') (name ++ ": shape")
+
+||| A rule left alone at its near miss.
+leaves : String -> RuleId -> (q : Rel [] [] h) -> List Failure
+leaves name r q = case fire env0 r q of
+  Declined       => []
+  Rewrote _ _ _  => [MkFailure (name ++ ": fired on its near miss")]
+  Broke _ why    => [MkFailure (name ++ ": inconsistent on its near miss: " ++ why)]
+
+||| A region over one call f() of t's heading, under a selection.
+callRegion : List (Expr (HeadT :: cenv) TyBool) -> Rel renv cenv HeadT
+callRegion sel = mkJoin HeadT (AtomsSnoc AtomsNil (AtomCall "f" HeadT NamedNil)) sel idT SetHead
+
+||| A region over an empty constant atom and a call f(): empty by its form, its call still evaluated by the term.
+emptyWithCall : Rel renv cenv HeadT
+emptyWithCall = mkJoin HeadT (AtomsSnoc (AtomsSnoc AtomsNil (AtomValues HeadT [])) (AtomCall "f" HeadT NamedNil)) []
+                  (thinProj (Drop ThinId) idT) BagHead
 
 --------------------------------------------------------------------------------------------------------------------
 -- Simplify
@@ -172,21 +189,21 @@ simplifyChecks =
       withFalse = regionT {renv = []} {cenv = []} [flag0, lit False] BagHead
       twice = regionT {renv = []} {cenv = []} [flag0, flag0] BagHead
       plain = regionT {renv = []} {cenv = []} [flag0] BagHead
-  in fires "SelectTrue" Simplify withTrue (selectTrue withTrue) (\r => selectionOf r == 1)
-  ++ fires "SelectFalse" Simplify withFalse (selectFalse withFalse) isEmpty
-  ++ fires "SelectDuplicate" Simplify twice (selectDuplicate twice) (\r => selectionOf r == 1)
-  ++ leaves "SelectTrue" (selectTrue plain)
-  ++ leaves "SelectFalse" (selectFalse plain)
-  ++ leaves "SelectDuplicate" (selectDuplicate plain)
-  ++ leaves "EmptyRegion" (emptyRegion plain)
-  ++ fires "ConstantRow" Simplify withConstant (constantRow {renv = []} {cenv = []} withConstant) (\r => atomsOf r == 1)
-  ++ fires "EmptyArm lone bag arm" Simplify bagAndEmpty (emptyArm bagAndEmpty) setHeaded
-  ++ leaves "EmptyArm lone bag non-region" (emptyArm productAndEmpty)
-  ++ fires "EmptyDependentJoin exactly-one" Simplify oneEmpty (emptyDependentJoin oneEmpty) isEmpty
-  ++ fires "KeyedAggregation max" Keys (grouped AggMax) (keyedAggregation (grouped AggMax)) (\r => atomsOf r == 1)
-  ++ leaves "KeyedAggregation mean" (keyedAggregation (grouped AggMean))
-  ++ fires "SelfJoinCollapse" Keys (selfJoin True) (selfJoinCollapse (selfJoin True)) (\r => atomsOf r == 2)
-  ++ leaves "SelfJoinCollapse unkeyed" (selfJoinCollapse (selfJoin False))
+  in fires "SelectTrue" Simplify SelectTrue withTrue (\r => selectionOf r == 1)
+  ++ fires "SelectFalse" Simplify SelectFalse withFalse isEmpty
+  ++ fires "SelectDuplicate" Simplify SelectDuplicate twice (\r => selectionOf r == 1)
+  ++ leaves "SelectTrue" SelectTrue plain
+  ++ leaves "SelectFalse" SelectFalse plain
+  ++ leaves "SelectDuplicate" SelectDuplicate plain
+  ++ leaves "EmptyRegion" EmptyRegion plain
+  ++ fires "ConstantRow" Simplify ConstantRow withConstant (\r => atomsOf r == 1)
+  ++ fires "EmptyArm lone bag arm" Simplify EmptyArm bagAndEmpty setHeaded
+  ++ leaves "EmptyArm lone bag non-region" EmptyArm productAndEmpty
+  ++ fires "EmptyDependentJoin exactly-one" Simplify EmptyDependentJoin oneEmpty isEmpty
+  ++ fires "KeyedAggregation max" Keys KeyedAggregation (grouped AggMax) (\r => atomsOf r == 1)
+  ++ leaves "KeyedAggregation mean" KeyedAggregation (grouped AggMean)
+  ++ fires "SelfJoinCollapse" Keys SelfJoinCollapse (selfJoin True) (\r => atomsOf r == 2)
+  ++ leaves "SelfJoinCollapse unkeyed" SelfJoinCollapse (selfJoin False)
   where
     oneEmpty : Rel [] [] HeadT
     oneEmpty = mkDJoin DOne (regionT [] BagHead) (emptyOf HeadT) (OneOut HeadT idT)
@@ -211,15 +228,15 @@ existenceChecks =
       anti = mkDJoin DAnti left (rowTest [flag0]) AntiOut
       arms = mkDJoin DSemi left (mkFacetUnion (rowTest [flag0]) (rowTest [exprNot flag0]) []) SemiOut
       readsT = mkDJoin DSemi left (regionT [flag0] SetHead) SemiOut
-  in fires "SemijoinOneRow" Existence semi (semijoinOneRow semi) (\r => isRegion r && selectionOf r == 1)
-  ++ fires "SemijoinOneRow antijoin" Existence anti (semijoinOneRow anti) (\r => isRegion r && selectionOf r == 1)
-  ++ fires "SemijoinOverArms" Existence arms (semijoinOverArms arms) (\r => isRegion r && selectionOf r == 1)
-  ++ leaves "SemijoinOneRow" (semijoinOneRow readsT)
-  ++ leaves "SemijoinOverArms" (semijoinOverArms semi)
-  ++ fires "SemijoinGate" Existence gated (semijoinGate gated) (semiSelecting 1 1)
-  ++ leaves "SemijoinGate antijoin" (semijoinGate gatedAnti)
-  ++ leaves "SemijoinOneRow false over a call" (semijoinOneRow callFalse)
-  ++ fires "SemijoinOneRow false" Existence plainFalse (semijoinOneRow plainFalse) isEmpty
+  in fires "SemijoinOneRow" Existence SemijoinOneRow semi (\r => isRegion r && selectionOf r == 1)
+  ++ fires "SemijoinOneRow antijoin" Existence SemijoinOneRow anti (\r => isRegion r && selectionOf r == 1)
+  ++ fires "SemijoinOverArms" Existence SemijoinOverArms arms (\r => isRegion r && selectionOf r == 1)
+  ++ leaves "SemijoinOneRow" SemijoinOneRow readsT
+  ++ leaves "SemijoinOverArms" SemijoinOverArms semi
+  ++ fires "SemijoinGate" Existence SemijoinGate gated (semiSelecting 1 1)
+  ++ leaves "SemijoinGate antijoin" SemijoinGate gatedAnti
+  ++ leaves "SemijoinOneRow false over a call" SemijoinOneRow callFalse
+  ++ fires "SemijoinOneRow false" Existence SemijoinOneRow plainFalse isEmpty
   where
     -- f() semijoin (a region of no atom selecting false): emptying the left side would drop f's error.
     callFalse : Rel [] [] HeadT
@@ -242,12 +259,12 @@ existenceChecks =
 letChecks : List Failure
 letChecks =
   let dead = mkLet (regionT {renv = []} {cenv = []} [] BagHead) (regionT [] BagHead)
-  in fires "LetDead" Simplify dead (letDead dead) isRegion
-  ++ fires "RegionFusion" Simplify (fusable BagHead BagHead) (regionFusion (fusable BagHead BagHead))
+  in fires "LetDead" Simplify LetDead dead isRegion
+  ++ fires "RegionFusion" Simplify RegionFusion (fusable BagHead BagHead)
        (\r => atomsOf r == 1 && selectionOf r == 2)
-  ++ fires "RegionFusion set reader" Simplify (fusable SetHead SetHead) (regionFusion (fusable SetHead SetHead))
+  ++ fires "RegionFusion set reader" Simplify RegionFusion (fusable SetHead SetHead)
        (\r => atomsOf r == 1 && setHeaded r)
-  ++ leaves "RegionFusion bag reader over a set" (regionFusion (fusable BagHead SetHead))
+  ++ leaves "RegionFusion bag reader over a set" RegionFusion (fusable BagHead SetHead)
   where
     ||| let x = t where flag in (x where x.flag), the reader's head the identity.
     fusable : SetOrBag -> SetOrBag -> Rel [] [] HeadT
@@ -266,9 +283,9 @@ decorrelationChecks =
                      (mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [ECol (MkRowIx 1 Refl) (MkColIx 0 TyBool Refl)]
                              idT BagHead)
                      (InnerOut HeadT pairHead)
-  in fires "DecorrelateIndependent" Decorrelation dj (decorrelateIndependent dj) pairOfLets
-  ++ leaves "DecorrelateIndependent" (decorrelateIndependent correlated)
-  ++ fires "DecorrelateDomain" Decorrelation correlated (decorrelateDomain noCalls NoBindings correlated)
+  in fires "DecorrelateIndependent" Decorrelation DecorrelateIndependent dj pairOfLets
+  ++ leaves "DecorrelateIndependent" DecorrelateIndependent correlated
+  ++ fires "DecorrelateLateral" Decorrelation DecorrelateLateral correlated
        (letOfRegion 2)
 
 
@@ -280,15 +297,77 @@ passChecks : List Failure
 passChecks =
   let left = regionT {renv = []} {cenv = []} [lit True] SetHead
       q = mkDJoin DSemi left (rowTest [flag0, flag0]) SemiOut
-  in case optimizeRel (MkOptEnv noCalls) q of
-       Done (q', log) => expect (isRegion q' && selectionOf q' == 1 && setHeaded q') "optimizeRel: shape"
+  in case optimizeRel noCalls q of
+       Done o => let q' = optimizedTerm o; log = optimizingLog o in expect (isRegion q' && selectionOf q' == 1 && setHeaded q') "optimizeRel: shape"
                       ++ expect (masksCorrect q') "optimizeRel: masks"
                       ++ expect (length log >= 2) "optimizeRel: log"
+                      ++ expect (all replays log) "optimizeRel: every logged instance replays to a contractum"
        Internal ice => [MkFailure ("optimizeRel: internal compiler error: " ++ ice.iceMessage)]
        Refused rs   => [MkFailure ("optimizeRel: refused, " ++ show (length (neToList rs)) ++ " refusals")]
+  where
+    replays : Replay -> Bool
+    replays i = case replay i of
+      Contractum _ => True
+      _            => False
+
+--------------------------------------------------------------------------------------------------------------------
+-- Calls: no rule drops, adds or repeats a call's evaluation
+
+||| Each rule that discards a subterm, or evaluates one where the term did not, declines where that subterm may call.
+callChecks : List Failure
+callChecks =
+     leaves "SelectFalse over a call" SelectFalse (callRegion {renv = []} {cenv = []} [lit False])
+  ++ leaves "EmptyRegion over a call" EmptyRegion (emptyWithCall {renv = []} {cenv = []})
+  ++ leaves "LetDead over a call" LetDead (mkLet (callRegion {renv = []} {cenv = []} []) (regionT [] BagHead))
+  ++ leaves "EmptyArm over a call" EmptyArm (mkFacetUnion (regionT {renv = []} {cenv = []} [] SetHead) emptyWithCall [])
+  ++ leaves "EmptyDependentJoin antijoin over a call" EmptyDependentJoin
+       (mkDJoin DAnti (regionT {renv = []} {cenv = []} [] SetHead) emptyWithCall AntiOut)
+  ++ leaves "EmptyDependentJoin empty left, a call right" EmptyDependentJoin
+       (mkDJoin DSemi (emptyOf {renv = []} {cenv = []} HeadT) (callRegion []) SemiOut)
+  ++ leaves "DecorrelateIndependent over a call" DecorrelateIndependent
+       (mkDJoin DInner (regionT {renv = []} {cenv = []} [] BagHead) (callRegion []) (InnerOut HeadT idT))
+  ++ leaves "DecorrelateLateral over a call" DecorrelateLateral
+       (mkDJoin DInner (regionT {renv = []} {cenv = []} [] BagHead) (callRegion [outerFlag]) (InnerOut HeadT idT))
+  ++ leaves "DecorrelateIndependent, a call left" DecorrelateIndependent
+       (mkDJoin DInner (callRegion {renv = []} {cenv = []} []) (regionT [] BagHead) (InnerOut HeadT idT))
+  ++ leaves "DecorrelateLateral, a call left" DecorrelateLateral
+       (mkDJoin DInner (callRegion {renv = []} {cenv = []} []) (regionT [outerFlag] BagHead) (InnerOut HeadT idT))
+  ++ leaves "SelectFalse over a scalar call" SelectFalse (regionT {renv = []} {cenv = []} [lit False, scalarCall] BagHead)
+  ++ leaves "LetDead over a scalar call" LetDead (mkLet (regionT {renv = []} {cenv = []} [scalarCall] BagHead) (regionT [] BagHead))
+  ++ leaves "EmptyInput under a negative limit" EmptyInput (limited (-1))
+  ++ leaves "EmptyInput under a parameter limit" EmptyInput
+       (mkOrderLimit ExactOrder (emptyOf {renv = []} {cenv = []} HeadT) byKey (LimitTo (EParam "n" TyInt8)))
+  ++ fires "EmptyInput under a limit of five" Simplify EmptyInput (limited 5) isEmpty
+  where
+    ||| A declared scalar function g() of no argument.
+    scalarCall : Expr ctx TyBool
+    scalarCall = ECall "g" TyBool NamedNil
+    byKey : OrderBy (HeadT :: [])
+    byKey = MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 key0) Asc) []
+    ||| The empty relation of t's heading ordered by k, at most n rows.
+    limited : Integer -> Rel [] [] HeadT
+    limited n = mkOrderLimit ExactOrder (emptyOf HeadT) byKey (LimitTo (ELit TyInt8 (LitInteger n)))
+
+--------------------------------------------------------------------------------------------------------------------
+-- Wrong constructions of an IR contraction
+
+||| One rule at one term has one result: two contractions by one rule from one redex name one contractum.
+0 oneResult : (a, b : Rel [] [] HeadT) -> Contraction OptTest.env0 SelectTrue (regionT [lit True] BagHead) a
+           -> Contraction OptTest.env0 SelectTrue (regionT [lit True] BagHead) b -> a = b
+oneResult _ _ = contractionFunctional
+
+-- A contraction is no free pairing of a rule with a result: the only constructor takes the equation the body's evaluation
+-- gives, so a contraction to a result the body did not compute (here the empty relation of the redex's heading) is refused.
+failing "Contractum"
+  forged : Contraction OptTest.env0 SelectTrue (regionT [lit True] BagHead) (emptyOf HeadT)
+  forged = ByBody Refl
+
+-- A contraction's two terms have one heading.
+failing "Mismatch between"
+  wrongHeading : Contraction OptTest.env0 SelectTrue (regionT {renv = []} {cenv = []} [lit True] BagHead) (emptyOf HeadG)
 
 allChecks : List Failure
-allChecks = simplifyChecks ++ existenceChecks ++ letChecks ++ decorrelationChecks ++ passChecks
+allChecks = simplifyChecks ++ existenceChecks ++ letChecks ++ decorrelationChecks ++ callChecks ++ passChecks
 
 main : IO ()
 main = case allChecks of

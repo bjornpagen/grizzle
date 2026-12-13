@@ -75,35 +75,6 @@ unionView a b rest = case (armPredicate a, armPredicate b, restReduce rest) of
 --------------------------------------------------------------------------------------------------------------------
 -- Selections of the left side
 
-||| Whether an atom may read a set-returning call: a call is a declared function whose totality the registry does not
-||| state, so a rewrite that stops evaluating it at some row moves its error (Neon r22's "no error moved" holds of
-||| scalars, not of declared calls). A let atom's binding is not in view here, so it counts as one that may.
-atomMayCall : Atom renv cenv h -> Bool
-atomMayCall (AtomRel _)        = False
-atomMayCall (AtomLet _ _)      = True
-atomMayCall (AtomRows _ _)     = False
-atomMayCall (AtomValues _ _)   = False
-atomMayCall (AtomCall _ _ _)   = True
-
-hasCall : Atoms renv cenv out -> Bool
-hasCall AtomsNil          = False
-hasCall (AtomsSnoc rest a) = atomMayCall a || hasCall rest
-
-mutual
-  ||| Whether a relation may read a set-returning call anywhere in it.
-  mayCall : Rel renv cenv h -> Bool
-  mayCall (Join _ atoms _ _ _ _)       = hasCall atoms
-  mayCall (GroupBy _ input _ _)        = mayCall input
-  mayCall (OrderLimit _ input _ _ _)   = mayCall input
-  mayCall (FacetUnion a b rest _)      = mayCall a || mayCall b || armsMayCall rest
-  mayCall (Fix base arm _)             = mayCall base || mayCall arm
-  mayCall (Let bound body _)           = mayCall bound || mayCall body
-  mayCall (DJoin _ left right _ _)     = mayCall left || mayCall right
-
-  armsMayCall : List (Rel renv cenv h) -> Bool
-  armsMayCall []        = False
-  armsMayCall (a :: as) = mayCall a || armsMayCall as
-
 ||| What a test's left side becomes under a predicate of its row, or that the test stands.
 public export
 data Restriction : List Heading -> List Heading -> Heading -> Type where
@@ -119,43 +90,42 @@ export
 restrict : Rel renv cenv l -> Expr (l :: cenv) TyBool -> Restriction renv cenv l
 restrict left pr = case exprConst pr of
   Found True  => Restricted left
-  Found False => if mayCall left then TestStands else case headingOfRel left of
+  Found False => if mayRaise left then TestStands else case headingOfRel left of
     MkHeadingOf l => Restricted (emptyOf l)
   Missing => case left of
     Join hd atoms sel p sb _ => Restricted (mkJoin hd atoms (substExpr (throughHead atoms p) pr :: sel) p sb)
     _                        => TestStands
 
-proposeRestrict : (0 pre : RulePrecond r) -> {0 q : Rel renv cenv l} -> Rel renv cenv l -> Expr (l :: cenv) TyBool
-               -> Attempt r q
-proposeRestrict pre left pr = case restrict left pr of
-  Restricted q' => Proposes (MkProposal q' pre)
-  TestStands    => NotApplicable
+proposeRestrict : Rel renv cenv l -> Expr (l :: cenv) TyBool -> Contract renv cenv l
+proposeRestrict left pr = case restrict left pr of
+  Restricted q' => Contractum q'
+  TestStands    => NoRedex
 
 ||| SemijoinOneRow: left semijoin R, R holding a row exactly where p holds of the left row, is the selection of the left
 ||| side by p; the antijoin, by not p. Each left row is kept by the selection exactly where the test kept it.
 export
-semijoinOneRow : (q : Rel renv cenv h) -> Attempt SemijoinOneRow q
+semijoinOneRow : (q : Rel renv cenv h) -> Contract renv cenv h
 semijoinOneRow (DJoin DSemi left right SemiOut _) = case armPredicate right of
-  Reduces p => proposeRestrict OneRowRight left p
-  Stands    => NotApplicable
+  Reduces p => proposeRestrict left p
+  Stands    => NoRedex
 semijoinOneRow (DJoin DAnti left right AntiOut _) = case armPredicate right of
-  Reduces p => proposeRestrict OneRowRight left (exprNot p)
-  Stands    => NotApplicable
-semijoinOneRow _ = NotApplicable
+  Reduces p => proposeRestrict left (exprNot p)
+  Stands    => NoRedex
+semijoinOneRow _ = NoRedex
 
 ||| SemijoinOverArms: left semijoin (A union B ...) keeps a left row exactly where some arm holds a row for it, so where
 ||| every arm reduces it is the selection by the disjunction of their predicates; the antijoin, by its negation. A union
 ||| with an arm that stands is left: the lowering prints a reduced arm as its predicate beside the standing arms' tests,
 ||| so no set operation is sent under the test either way.
 export
-semijoinOverArms : (q : Rel renv cenv h) -> Attempt SemijoinOverArms q
+semijoinOverArms : (q : Rel renv cenv h) -> Contract renv cenv h
 semijoinOverArms (DJoin DSemi left (FacetUnion a b rest _) SemiOut _) = case unionView a b rest of
-  AllReduce p p' ps => proposeRestrict (ArmsReduce (length ps)) left (anyOf (MkNonEmpty p (p' :: ps)))
-  SomeArmStands     => NotApplicable
+  AllReduce p p' ps => proposeRestrict left (anyOf (MkNonEmpty p (p' :: ps)))
+  SomeArmStands     => NoRedex
 semijoinOverArms (DJoin DAnti left (FacetUnion a b rest _) AntiOut _) = case unionView a b rest of
-  AllReduce p p' ps => proposeRestrict (ArmsReduce (length ps)) left (exprNot (anyOf (MkNonEmpty p (p' :: ps))))
-  SomeArmStands     => NotApplicable
-semijoinOverArms _ = NotApplicable
+  AllReduce p p' ps => proposeRestrict left (exprNot (anyOf (MkNonEmpty p (p' :: ps))))
+  SomeArmStands     => NoRedex
+semijoinOverArms _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
 -- Gates
@@ -175,17 +145,17 @@ partitionGates t (e :: es) =
 ||| them holds one, so they are a selection of the left side (main's gated tests: a sub-plan is never started at a row
 ||| its own one-time condition already rejects). A semijoin keeps or drops each left row, so bags are kept. An antijoin's
 ||| gates are a disjunction with its test, not a selection, and stay. Applies where the region has an atom (with none,
-||| `SemijoinOneRow` takes the whole test) and a gate, and may read no set-returning call (`hasCall`: a gate would then
-||| skip its evaluation at rows it rejects).
+||| `SemijoinOneRow` takes the whole test) and a gate, and may not raise (`mayRaise`: a gate would then
+||| skip its evaluation at rows it rejects, or evaluate a gate where the region's atoms held no row).
 export
-semijoinGate : (q : Rel renv cenv h) -> Attempt SemijoinGate q
-semijoinGate (DJoin DSemi left (Join r AtomsNil sel p sb _) SemiOut _) = NotApplicable
-semijoinGate (DJoin DSemi left (Join r atoms sel p sb _) SemiOut _) =
-  if hasCall atoms then NotApplicable
+semijoinGate : (q : Rel renv cenv h) -> Contract renv cenv h
+semijoinGate (DJoin DSemi left (Join r AtomsNil sel p sb _) SemiOut _) = NoRedex
+semijoinGate (DJoin DSemi left (Join r atoms sel p sb m) SemiOut _) =
+  if mayRaise (Join r atoms sel p sb m) then NoRedex
   else case partitionGates (atomsThin atoms) sel of
-    ([], _)          => NotApplicable
+    ([], _)          => NoRedex
     (g :: gs, kept)  => case restrict left (conjoin (g :: gs)) of
       Restricted left' =>
-        Proposes (MkProposal (mkDJoin DSemi left' (mkJoin r atoms kept p sb) SemiOut) (Gates (length gs)))
-      TestStands => NotApplicable
-semijoinGate _ = NotApplicable
+        Contractum (mkDJoin DSemi left' (mkJoin r atoms kept p sb) SemiOut)
+      TestStands => NoRedex
+semijoinGate _ = NoRedex

@@ -1,10 +1,12 @@
 ||| Decorrelation: a dependent join whose right side reads nothing of the left row is an ordinary join, and one over a
-||| left side with no proved cap is unnested by Neumann's domain rule (Neumann and Kemper, BTW 2015; Neumann, BTW 2025),
-||| so no right side is evaluated once per row of an unbounded left side (architecture v6 section 2.1 "Optimizer": a
-||| correlated evaluation is kept only under a proved outer cap, where every inner probe is planned as an indexed seek).
+||| left side with no proved cap whose right side is a region is unnested by lateral region fusion, so no right side is
+||| evaluated once per row of an unbounded left side (architecture v6 section 2.1 "Optimizer": a correlated evaluation
+||| is kept only under a proved outer cap, where every inner probe is planned as an indexed seek). Lateral region fusion
+||| is not Neumann's domain rule (Neumann and Kemper, BTW 2015: the right side over D = the distinct left columns it
+||| reads, joined back): it needs no domain, and for bags m(x) = sum over left rows l of m_left(l) * m_R[l](x), given R
+||| has one row per binding (`oneRowPerBinding`).
 |||
-||| On the region IR the domain rule is one rewrite for the common case, a lateral region: the left side becomes one
-||| more atom of the right side's region, first in rule order. A region's row context ends with its correlation context,
+||| The left side becomes one more atom of the right side's region, first in rule order. A region's row context ends with its correlation context,
 ||| so the left row, correlation row 0 of the right side, is at the same position of the new region's row context as the
 ||| new atom: the selection and the head are read unchanged, and only the atoms move to the let's environment.
 |||
@@ -25,6 +27,7 @@ import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
 import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules.Region
+import Grizzle.Opt.Rules.Simplify
 
 %default total
 
@@ -46,26 +49,27 @@ independentPair hd left right p = case (headingOfRel left, headingOfRel right) o
 ||| term, so it alone decides. A right side whose stored mask does not hold the left row but which reads it is a stale
 ||| mask, the builder's error.
 pairIfIndependent : (hd : Heading) -> Rel renv cenv l -> Rel renv (l :: cenv) r
-                 -> Proj (r :: l :: cenv) (attributes hd) -> {0 q : Rel renv cenv hd}
-                 -> Attempt DecorrelateIndependent q
+                 -> Proj (r :: l :: cenv) (attributes hd) -> Contract renv cenv hd
 pairIfIndependent hd left right p = case strengthenRel (Drop ThinId) right of
-  StrongRel right' => Proposes (MkProposal (independentPair hd left right' p) Independent)
+  StrongRel right' => if mayRaise left || mayRaise right' then NoRedex else Contractum (independentPair hd left right' p)
   RelReadsDropped  =>
-    if maskHas (relMask right) 0 then NotApplicable
+    if maskHas (relMask right) 0 then NoRedex
     else Inconsistent "a right side whose mask does not hold the left row reads it"
 
 ||| DecorrelateIndependent: an inner or exactly-one dependent join whose right side reads no left row is the projected
-||| product of the two (`strengthenRel` moves the right side out of the left row's context). A
+||| product of the two (`strengthenRel` moves the right side out of the left row's context), where neither side may
+||| raise: over an empty left side the join evaluated the right side at no row, the product may evaluate it once; and
+||| the product may skip the left side where the right one is empty, where the join evaluated it whole. A
 ||| dependent semijoin or antijoin over an independent right side is left: the lowering prints it as an uncorrelated
 ||| EXISTS, which PostgreSQL evaluates once, as a one-time filter (an InitPlan).
 export
-decorrelateIndependent : (q : Rel renv cenv h) -> Attempt DecorrelateIndependent q
+decorrelateIndependent : (q : Rel renv cenv h) -> Contract renv cenv h
 decorrelateIndependent (DJoin DInner left right (InnerOut hd p) _) = pairIfIndependent hd left right p
 decorrelateIndependent (DJoin DOne left right (OneOut hd p) _)     = pairIfIndependent hd left right p
-decorrelateIndependent _ = NotApplicable
+decorrelateIndependent _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
--- Neumann's domain rule
+-- Lateral region fusion
 
 ||| The right side's atoms with the left side as their first atom, in the let's environment: the left row moves from
 ||| correlation row 0 to an atom row at the same position of the row context, so the row context is unchanged. An atom
@@ -86,45 +90,45 @@ liftAtoms hl (AtomsSnoc rest a) = case (liftAtoms hl rest, liftAtom a) of
       StrongNamed args' => Found (AtomCall fn hd args')
       NamedReadDropped  => Missing
 
-||| Why a region's rows are one per binding: a bag head, or a set head whose terms determine every atom (no two bindings
-||| give one row, so removing duplicates removes none), with the closure's proof.
-oneRowPerBinding : Atoms renv cenv out -> List (Expr out TyBool) -> Proj out fs -> SetOrBag -> Lookup OneRowPerBinding
-oneRowPerBinding _ _ _ BagHead = Found BagRight
+||| Whether a region's rows are one per binding: a bag head, or a set head whose terms determine every atom (no two
+||| bindings give one row, so removing duplicates removes none; the closure's `uniqueOutput`, resting on `AxUniqueKey`).
+oneRowPerBinding : Atoms renv cenv out -> List (Expr out TyBool) -> Proj out fs -> SetOrBag -> Bool
+oneRowPerBinding _ _ _ BagHead = True
 oneRowPerBinding atoms sel p SetHead =
   let terms = map termOfView (projViewTerms (atomsCount atoms) p) in
   case closeView (regionView atoms sel p) of
-    Consistent f => case uniqueOutput f terms of
-      Found key => Found (DistinctRight f terms key)
-      Missing   => Missing
-    _            => Missing
+    Consistent f => isFound (uniqueOutput f terms)
+    _            => False
 
-||| The domain rule over a lateral region: left djoin R(left) = one region over the left side and R's atoms, R's
-||| selection, and the dependent join's projection read through R's head. For each left row the region's bindings
-||| with that row are R's bindings under it, so the bag of projected rows is the same, given R has one row per binding
-||| (`oneRowPerBinding`; a set-headed R that could merge two bindings is left).
-domainRegion : (hd : Heading) -> Rel renv cenv l -> Rel renv (l :: cenv) r
-            -> Proj (r :: l :: cenv) (attributes hd) -> Lookup (Rel renv cenv hd, OneRowPerBinding)
-domainRegion hd left (Join r atoms sel rhead sb _) p = case oneRowPerBinding atoms sel rhead sb of
-  Missing => Missing
-  Found why => case liftAtoms (headingOfRel left) atoms of
+||| Lateral region fusion: left djoin R(left) = one region over the left side and R's atoms, R's selection, and the
+||| dependent join's projection read through R's head. For each left row the region's bindings with that row are R's
+||| bindings under it, so the bag of projected rows is the same, given R has one row per binding (`oneRowPerBinding`; a
+||| set-headed R that could merge two bindings is left) and neither side may raise (over an empty left side the
+||| dependent join evaluated R at no row, the region may evaluate its atoms; and the region may skip the left side where
+||| R's atoms are empty).
+lateralRegion : (hd : Heading) -> Rel renv cenv l -> Rel renv (l :: cenv) r
+             -> Proj (r :: l :: cenv) (attributes hd) -> Lookup (Rel renv cenv hd)
+lateralRegion hd left (Join r atoms sel rhead sb m) p =
+  if mayRaise left || mayRaise (Join r atoms sel rhead sb m) || not (oneRowPerBinding atoms sel rhead sb) then Missing
+  else case liftAtoms (headingOfRel left) atoms of
     Found atoms' =>
-      Found (mkLet left (mkJoin hd atoms' sel (substProj (SubstRow rhead (SubstThin (atomsThin atoms))) p) BagHead), why)
+      Found (mkLet left (mkJoin hd atoms' sel (substProj (SubstRow rhead (SubstThin (atomsThin atoms))) p) BagHead))
     Missing => Missing
-domainRegion _ _ _ _ = Missing
+lateralRegion _ _ _ _ = Missing
 
-||| DecorrelateDomain: an inner or exactly-one dependent join over a left side with no proved cap, whose right side is a
-||| region, is unnested (`domainRegion`). Under a proved cap it is left correlated, a constant number of probes.
+||| DecorrelateLateral: an inner or exactly-one dependent join over a left side with no proved cap, whose right side is a
+||| region, is unnested (`lateralRegion`). Under a proved cap it is left correlated, a constant number of probes.
 export
-decorrelateDomain : (calls : String -> String -> CardBound) -> (lets : Bindings renv) -> (q : Rel renv cenv h)
-                 -> Attempt DecorrelateDomain q
-decorrelateDomain calls lets (DJoin DInner left right (InnerOut hd p) _) = case outerCap calls lets left of
-  ProvedCap _ => NotApplicable
-  NoCap => case domainRegion hd left right p of
-    Found (q', why) => Proposes (MkProposal q' (Unbounded why))
-    Missing  => NotApplicable
-decorrelateDomain calls lets (DJoin DOne left right (OneOut hd p) _) = case outerCap calls lets left of
-  ProvedCap _ => NotApplicable
-  NoCap => case domainRegion hd left right p of
-    Found (q', why) => Proposes (MkProposal q' (Unbounded why))
-    Missing  => NotApplicable
-decorrelateDomain _ _ _ = NotApplicable
+decorrelateLateral : (calls : String -> String -> CardBound) -> (lets : Bindings renv) -> (q : Rel renv cenv h)
+                 -> Contract renv cenv h
+decorrelateLateral calls lets (DJoin DInner left right (InnerOut hd p) _) = case outerCap calls lets left of
+  ProvedCap _ => NoRedex
+  NoCap => case lateralRegion hd left right p of
+    Found q' => Contractum q'
+    Missing  => NoRedex
+decorrelateLateral calls lets (DJoin DOne left right (OneOut hd p) _) = case outerCap calls lets left of
+  ProvedCap _ => NoRedex
+  NoCap => case lateralRegion hd left right p of
+    Found q' => Contractum q'
+    Missing  => NoRedex
+decorrelateLateral _ _ _ = NoRedex

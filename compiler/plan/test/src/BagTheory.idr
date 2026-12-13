@@ -1,0 +1,572 @@
+||| The optimizer's first mechanized theory (directive section 6, first formal milestone): selection, projection,
+||| inner join and union-all rewrites preserve every row's multiplicity, for arbitrary finite inputs.
+|||
+||| A query of the theory (`Q env a`) reads the base relations of a database (`Env env`, one list per relation) and
+||| denotes a bag, written as a list (`eval`). Bag equality is permutation (`Perm`); a permutation keeps every row's
+||| count (`permCount`, the direction used here; the converse is not proved). `Rewrite q q'` is the theory's
+||| derivation: one constructor per rule, each indexed by its redex and its exact contractum, plus congruence under every
+||| operator and transitivity, nothing else. `sound` proves every derivation preserves the bag at every database, so
+||| `multiplicities` holds for arbitrary finite inputs.
+|||
+||| Assumptions, named: a predicate and a projection are total pure functions of their row (`holds`: no failure, no
+||| call, no volatility), so neither evaluation order nor the number of evaluations is observable here; row equality is
+||| Idris's propositional equality (`DecEq` for counting), standing for a value equality with no scale, collation or
+||| NaN subtlety; counts are unbounded `Nat`. The IR's terms meet these only where `Opt.Rewrite` states them of the IR
+||| (every scalar total, every discarded subterm call-free). The theory has no order, no NULL and no failure: a proof
+||| about it covers no SQL construct outside it. A conjunction is kept guard first (`SelectFuse` puts the inner
+||| selection's predicate first), as the IR's fusion does.
+|||
+||| Beyond the milestone: existence by support (a semijoin or antijoin reads only which rows its right side holds, so
+||| any two right sides of one support agree), one aggregate (count over union-all is the sum, a global count over no
+||| row is one row holding zero), one order-sensitive rule (a limit of a limit, `limitOfLimit`, a sequence equality),
+||| and where the bag proof stops: `take` (LIMIT) is not a congruence of bag equality (`limitBreaksBags`), so no rewrite
+||| proved here may be applied under an order and limit unless no two distinct rows tie on the order.
+module BagTheory
+
+import Data.List
+import Data.List.Elem
+import Data.Nat
+import Decidable.Equality
+
+%default total
+
+--------------------------------------------------------------------------------------------------------------------
+-- Bags
+
+||| Bag equality: one list a permutation of the other (`permCount`: it keeps every row's count).
+public export
+data Perm : List a -> List a -> Type where
+  PNil   : Perm [] []
+  PSkip  : (x : a) -> Perm xs ys -> Perm (x :: xs) (x :: ys)
+  PSwap  : (x, y : a) -> (zs : List a) -> Perm (x :: y :: zs) (y :: x :: zs)
+  PTrans : Perm xs ys -> Perm ys zs -> Perm xs zs
+
+export
+0 permRefl : (xs : List a) -> Perm xs xs
+permRefl []        = PNil
+permRefl (x :: xs) = PSkip x (permRefl xs)
+
+export
+0 permSym : Perm xs ys -> Perm ys xs
+permSym PNil           = PNil
+permSym (PSkip x p)    = PSkip x (permSym p)
+permSym (PSwap x y zs) = PSwap y x zs
+permSym (PTrans p q)   = PTrans (permSym q) (permSym p)
+
+0 permAppLeft : Perm xs ys -> (zs : List a) -> Perm (xs ++ zs) (ys ++ zs)
+permAppLeft PNil zs           = permRefl zs
+permAppLeft (PSkip x p) zs    = PSkip x (permAppLeft p zs)
+permAppLeft (PSwap x y ws) zs = PSwap x y (ws ++ zs)
+permAppLeft (PTrans p q) zs   = PTrans (permAppLeft p zs) (permAppLeft q zs)
+
+0 permAppRight : (zs : List a) -> Perm xs ys -> Perm (zs ++ xs) (zs ++ ys)
+permAppRight []        p = p
+permAppRight (z :: zs) p = PSkip z (permAppRight zs p)
+
+||| Union-all is a congruence of bag equality.
+export
+0 permApp : {a', b : List x} -> Perm a a' -> Perm b b' -> Perm (a ++ b) (a' ++ b')
+permApp p q = PTrans (permAppLeft p b) (permAppRight a' q)
+
+0 permMiddle : (x : a) -> (xs, ys : List a) -> Perm (x :: (xs ++ ys)) (xs ++ (x :: ys))
+permMiddle x []        ys = permRefl (x :: ys)
+permMiddle x (z :: zs) ys = PTrans (PSwap x z (zs ++ ys)) (PSkip z (permMiddle x zs ys))
+
+||| Union-all is commutative on bags.
+export
+0 permAppComm : (xs, ys : List a) -> Perm (xs ++ ys) (ys ++ xs)
+permAppComm [] ys = rewrite appendNilRightNeutral ys in permRefl ys
+permAppComm (x :: xs) ys = PTrans (PSkip x (permAppComm xs ys)) (permMiddle x ys xs)
+
+||| One more occurrence where the row matches.
+public export
+bump : Dec p -> Nat -> Nat
+bump (Yes _) n = S n
+bump (No _)  n = n
+
+||| A row's multiplicity in a bag.
+public export
+count : DecEq a => a -> List a -> Nat
+count x []        = 0
+count x (y :: ys) = bump (decEq x y) (count x ys)
+
+0 bumpSwap : (d : Dec p) -> (e : Dec q) -> (n : Nat) -> bump d (bump e n) = bump e (bump d n)
+bumpSwap (Yes _) (Yes _) n = Refl
+bumpSwap (Yes _) (No _)  n = Refl
+bumpSwap (No _)  (Yes _) n = Refl
+bumpSwap (No _)  (No _)  n = Refl
+
+||| Bag equality keeps every row's multiplicity.
+export
+0 permCount : DecEq a => (v : a) -> Perm xs ys -> count v xs = count v ys
+permCount v PNil           = Refl
+permCount v (PSkip x p)    = cong (bump (decEq v x)) (permCount v p)
+permCount v (PSwap x y zs) = bumpSwap (decEq v x) (decEq v y) (count v zs)
+permCount v (PTrans p q)   = trans (permCount v p) (permCount v q)
+
+--------------------------------------------------------------------------------------------------------------------
+-- The theory
+
+||| A predicate of a row, by its form: the two literals, a total pure test, a conjunction, a predicate of a pair's left
+||| or right row, and a predicate read through a projection.
+public export
+data Pred : Type -> Type where
+  PTrue  : Pred a
+  PFalse : Pred a
+  PAtom  : (a -> Bool) -> Pred a
+  PAnd   : Pred a -> Pred a -> Pred a
+  PLeft  : Pred a -> Pred (a, b)
+  PRight : Pred b -> Pred (a, b)
+  PComap : (a -> b) -> Pred b -> Pred a
+
+public export
+holds : Pred a -> a -> Bool
+holds PTrue        _      = True
+holds PFalse       _      = False
+holds (PAtom f)    x      = f x
+holds (PAnd p q)   x      = holds p x && holds q x
+holds (PLeft p)    (x, _) = holds p x
+holds (PRight p)   (_, y) = holds p y
+holds (PComap f p) x      = holds p (f x)
+
+||| A database: one bag per base relation of its schema `env` (the row type of each).
+public export
+data Env : List Type -> Type where
+  ENil  : Env []
+  ECons : List a -> Env as -> Env (a :: as)
+
+||| The bag a database holds for one of its relations.
+public export
+lookupEnv : Elem a env -> Env env -> List a
+lookupEnv Here      (ECons xs _)    = xs
+lookupEnv (There i) (ECons _ rest)  = lookupEnv i rest
+
+||| A query of the theory over the relations of `env`: a base relation, a selection, a projection (the select list),
+||| a product (an inner join is a selection of one), a union-all and the empty bag.
+public export
+data Q : List Type -> Type -> Type where
+  Base     : Elem a env -> Q env a
+  Select   : Pred a -> Q env a -> Q env a
+  Project  : (a -> b) -> Q env a -> Q env b
+  Product  : Q env a -> Q env b -> Q env (a, b)
+  UnionAll : Q env a -> Q env a -> Q env a
+  Empty    : Q env a
+
+public export
+pairs : List a -> List b -> List (a, b)
+pairs []        _  = []
+pairs (x :: xs) ys = map (\y => (x, y)) ys ++ pairs xs ys
+
+||| The bag a query denotes at a database.
+public export
+eval : Env env -> Q env a -> List a
+eval db (Base i)       = lookupEnv i db
+eval db (Select p q)   = filter (holds p) (eval db q)
+eval db (Project f q)  = map f (eval db q)
+eval db (Product a b)  = pairs (eval db a) (eval db b)
+eval db (UnionAll a b) = eval db a ++ eval db b
+eval db Empty          = []
+
+--------------------------------------------------------------------------------------------------------------------
+-- Derivations
+
+||| A rewrite of the theory. Each rule constructor fixes its redex and its exact contractum in its indices, so no rule
+||| can be paired with another result; congruence carries a rewrite under each operator, and transitivity chains them.
+public export
+data Rewrite : Q env a -> Q env a -> Type where
+  ||| σ_true q = q
+  SelectTrue    : Rewrite (Select PTrue q) q
+  ||| σ_false q = ∅ (the theory has no failure, so dropping q's evaluation drops nothing observable)
+  SelectFalse   : Rewrite (Select PFalse q) Empty
+  ||| σ_p σ_p' q = σ_(p' ∧ p) q: the inner predicate, a guard of the outer one, stays first
+  SelectFuse    : Rewrite (Select p (Select p' q)) (Select (PAnd p' p) q)
+  ||| σ_(p ∧ p') q = σ_p' σ_p q: a conjunction split, its first conjunct inner
+  SelectSplit   : Rewrite (Select (PAnd p p') q) (Select p' (Select p q))
+  ||| σ_p (a ⊎ b) = σ_p a ⊎ σ_p b
+  SelectUnion   : Rewrite (Select p (UnionAll a b)) (UnionAll (Select p a) (Select p b))
+  ||| σ_(p of the left row) (a × b) = σ_p a × b
+  SelectLeft    : Rewrite (Select (PLeft p) (Product a b)) (Product (Select p a) b)
+  ||| σ_(p of the right row) (a × b) = a × σ_p b
+  SelectRight   : Rewrite (Select (PRight p) (Product a b)) (Product a (Select p b))
+  ||| σ_p π_f q = π_f σ_(p ∘ f) q
+  SelectProject : Rewrite (Select p (Project f q)) (Project f (Select (PComap f p) q))
+  ||| π_f π_g q = π_(f ∘ g) q
+  ProjectFuse   : Rewrite (Project f (Project g q)) (Project (f . g) q)
+  ||| π_f (a ⊎ b) = π_f a ⊎ π_f b
+  ProjectUnion  : Rewrite (Project f (UnionAll a b)) (UnionAll (Project f a) (Project f b))
+  ||| (a ⊎ b) × c = (a × c) ⊎ (b × c)
+  ProductUnion  : Rewrite (Product (UnionAll a b) c) (UnionAll (Product a c) (Product b c))
+  ||| ∅ × b = ∅
+  ProductEmpty  : Rewrite (Product Empty b) Empty
+  ||| a ⊎ b = b ⊎ a (bags only: the order of the rows changes)
+  UnionComm     : Rewrite (UnionAll a b) (UnionAll b a)
+  ||| (a ⊎ b) ⊎ c = a ⊎ (b ⊎ c)
+  UnionAssoc    : Rewrite (UnionAll (UnionAll a b) c) (UnionAll a (UnionAll b c))
+  ||| ∅ ⊎ a = a
+  UnionEmpty    : Rewrite (UnionAll Empty a) a
+  Done          : Rewrite q q
+  Then          : Rewrite q q' -> Rewrite q' q'' -> Rewrite q q''
+  UnderSelect   : Rewrite q q' -> Rewrite (Select p q) (Select p q')
+  UnderProject  : Rewrite q q' -> Rewrite (Project f q) (Project f q')
+  UnderProductL : Rewrite a a' -> Rewrite (Product a b) (Product a' b)
+  UnderProductR : Rewrite b b' -> Rewrite (Product a b) (Product a b')
+  UnderUnionL   : Rewrite a a' -> Rewrite (UnionAll a b) (UnionAll a' b)
+  UnderUnionR   : Rewrite b b' -> Rewrite (UnionAll a b) (UnionAll a b')
+
+--------------------------------------------------------------------------------------------------------------------
+-- Lemmas over lists
+
+0 filterApp : (p : a -> Bool) -> (xs, ys : List a) -> filter p (xs ++ ys) = filter p xs ++ filter p ys
+filterApp p []        ys = Refl
+filterApp p (x :: xs) ys with (p x)
+  filterApp p (x :: xs) ys | True  = cong (x ::) (filterApp p xs ys)
+  filterApp p (x :: xs) ys | False = filterApp p xs ys
+
+0 filterAnd : (p, q : a -> Bool) -> (xs : List a) -> filter p (filter q xs) = filter (\x => q x && p x) xs
+filterAnd p q [] = Refl
+filterAnd p q (x :: xs) with (q x)
+  filterAnd p q (x :: xs) | True with (p x)
+    filterAnd p q (x :: xs) | True | True  = cong (x ::) (filterAnd p q xs)
+    filterAnd p q (x :: xs) | True | False = filterAnd p q xs
+  filterAnd p q (x :: xs) | False = filterAnd p q xs
+
+0 filterTrue : (xs : List a) -> filter (\_ => True) xs = xs
+filterTrue []        = Refl
+filterTrue (x :: xs) = cong (x ::) (filterTrue xs)
+
+0 filterFalse : (xs : List a) -> filter (\_ => False) xs = []
+filterFalse []        = Refl
+filterFalse (x :: xs) = filterFalse xs
+
+0 filterMap : (p : b -> Bool) -> (f : a -> b) -> (xs : List a) -> filter p (map f xs) = map f (filter (p . f) xs)
+filterMap p f [] = Refl
+filterMap p f (x :: xs) with (p (f x))
+  filterMap p f (x :: xs) | True  = cong (f x ::) (filterMap p f xs)
+  filterMap p f (x :: xs) | False = filterMap p f xs
+
+0 mapApp : (f : a -> b) -> (xs, ys : List a) -> map f (xs ++ ys) = map f xs ++ map f ys
+mapApp f []        ys = Refl
+mapApp f (x :: xs) ys = cong (f x ::) (mapApp f xs ys)
+
+0 mapFuse : (f : b -> c) -> (g : a -> b) -> (xs : List a) -> map f (map g xs) = map (f . g) xs
+mapFuse f g []        = Refl
+mapFuse f g (x :: xs) = cong (f (g x) ::) (mapFuse f g xs)
+
+0 appAssoc : (xs, ys, zs : List a) -> (xs ++ ys) ++ zs = xs ++ (ys ++ zs)
+appAssoc xs ys zs = sym (appendAssociative xs ys zs)
+
+0 pairsApp : (xs, ys : List a) -> (zs : List b) -> pairs (xs ++ ys) zs = pairs xs zs ++ pairs ys zs
+pairsApp []        ys zs = Refl
+pairsApp (x :: xs) ys zs =
+  rewrite pairsApp xs ys zs in appendAssociative (map (\y => (x, y)) zs) (pairs xs zs) (pairs ys zs)
+
+||| A predicate of the left row keeps a row's whole block of pairs or none of it.
+0 filterLeftBlock : (p : Pred a) -> (x : a) -> (ys : List b)
+                 -> filter (holds (PLeft p)) (map (\y => (x, y)) ys) = (if holds p x then map (\y => (x, y)) ys else [])
+filterLeftBlock p x [] with (holds p x)
+  filterLeftBlock p x [] | True  = Refl
+  filterLeftBlock p x [] | False = Refl
+filterLeftBlock p x (y :: ys) with (holds p x) proof hx
+  filterLeftBlock p x (y :: ys) | True  =
+    cong ((x, y) ::) (trans (filterLeftBlock p x ys) (rewrite hx in Refl))
+  filterLeftBlock p x (y :: ys) | False = trans (filterLeftBlock p x ys) (rewrite hx in Refl)
+
+0 filterLeft : (p : Pred a) -> (xs : List a) -> (ys : List b)
+            -> filter (holds (PLeft p)) (pairs xs ys) = pairs (filter (holds p) xs) ys
+filterLeft p []        ys = Refl
+filterLeft p (x :: xs) ys with (holds p x) proof hx
+  filterLeft p (x :: xs) ys | True =
+    rewrite filterApp (holds (PLeft p)) (map (\y => (x, y)) ys) (pairs xs ys) in
+    rewrite filterLeftBlock p x ys in
+    rewrite hx in cong (map (\y => (x, y)) ys ++) (filterLeft p xs ys)
+  filterLeft p (x :: xs) ys | False =
+    rewrite filterApp (holds (PLeft p)) (map (\y => (x, y)) ys) (pairs xs ys) in
+    rewrite filterLeftBlock p x ys in
+    rewrite hx in filterLeft p xs ys
+
+0 filterRightBlock : (p : Pred b) -> (x : a) -> (ys : List b)
+                  -> filter (holds (PRight p)) (map (\y => (x, y)) ys) = map (\y => (x, y)) (filter (holds p) ys)
+filterRightBlock p x [] = Refl
+filterRightBlock p x (y :: ys) with (holds p y)
+  filterRightBlock p x (y :: ys) | True  = cong ((x, y) ::) (filterRightBlock p x ys)
+  filterRightBlock p x (y :: ys) | False = filterRightBlock p x ys
+
+0 filterRight : (p : Pred b) -> (xs : List a) -> (ys : List b)
+             -> filter (holds (PRight p)) (pairs xs ys) = pairs xs (filter (holds p) ys)
+filterRight p []        ys = Refl
+filterRight p (x :: xs) ys =
+  rewrite filterApp (holds (PRight p)) (map (\y => (x, y)) ys) (pairs xs ys) in
+  rewrite filterRightBlock p x ys in cong (map (\y => (x, y)) (filter (holds p) ys) ++) (filterRight p xs ys)
+
+0 permOfEq : xs = ys -> Perm xs ys
+permOfEq Refl = permRefl _
+
+--------------------------------------------------------------------------------------------------------------------
+-- Congruence of the operators on bags
+
+0 permFilter : (p : a -> Bool) -> Perm xs ys -> Perm (filter p xs) (filter p ys)
+permFilter p PNil = PNil
+permFilter p (PSkip x q) with (p x)
+  permFilter p (PSkip x q) | True  = PSkip x (permFilter p q)
+  permFilter p (PSkip x q) | False = permFilter p q
+permFilter p (PSwap x y zs) with (p x) proof px
+  permFilter p (PSwap x y zs) | True with (p y)
+    permFilter p (PSwap x y zs) | True | True  = rewrite px in PSwap x y (filter p zs)
+    permFilter p (PSwap x y zs) | True | False = rewrite px in permRefl _
+  permFilter p (PSwap x y zs) | False with (p y)
+    permFilter p (PSwap x y zs) | False | True  = rewrite px in permRefl _
+    permFilter p (PSwap x y zs) | False | False = rewrite px in permRefl _
+permFilter p (PTrans q r) = PTrans (permFilter p q) (permFilter p r)
+
+0 permMap : (f : a -> b) -> Perm xs ys -> Perm (map f xs) (map f ys)
+permMap f PNil           = PNil
+permMap f (PSkip x q)    = PSkip (f x) (permMap f q)
+permMap f (PSwap x y zs) = PSwap (f x) (f y) (map f zs)
+permMap f (PTrans q r)   = PTrans (permMap f q) (permMap f r)
+
+0 swapBlocks : (bx, by, rest : List c) -> Perm (bx ++ (by ++ rest)) (by ++ (bx ++ rest))
+swapBlocks bx by rest =
+  rewrite appendAssociative bx by rest in rewrite appendAssociative by bx rest in permAppLeft (permAppComm bx by) rest
+
+0 permPairsLeft : (zs : List b) -> Perm xs ys -> Perm (pairs xs zs) (pairs ys zs)
+permPairsLeft zs PNil = PNil
+permPairsLeft zs (PSkip x q) = permAppRight (map (\y => (x, y)) zs) (permPairsLeft zs q)
+permPairsLeft zs (PSwap x y ws) = swapBlocks (map (\z => (x, z)) zs) (map (\z => (y, z)) zs) (pairs ws zs)
+permPairsLeft zs (PTrans q r) = PTrans (permPairsLeft zs q) (permPairsLeft zs r)
+
+0 permPairsRight : (xs : List a) -> Perm ys zs -> Perm (pairs xs ys) (pairs xs zs)
+permPairsRight []        p = PNil
+permPairsRight (x :: xs) p = permApp (permMap (\y => (x, y)) p) (permPairsRight xs p)
+
+--------------------------------------------------------------------------------------------------------------------
+-- Soundness
+
+||| Every derivation preserves the bag its query denotes, at every database.
+export
+0 sound : (db : Env env) -> Rewrite q q' -> Perm (eval db q) (eval db q')
+sound db (SelectTrue {q})            = permOfEq (filterTrue (eval db q))
+sound db (SelectFalse {q})           = permOfEq (filterFalse (eval db q))
+sound db (SelectFuse {p} {p'} {q})   = permOfEq (filterAnd (holds p) (holds p') (eval db q))
+sound db (SelectSplit {p} {p'} {q})  = permOfEq (sym (filterAnd (holds p') (holds p) (eval db q)))
+sound db (SelectUnion {p} {a} {b})   = permOfEq (filterApp (holds p) (eval db a) (eval db b))
+sound db (SelectLeft {p} {a} {b})    = permOfEq (filterLeft p (eval db a) (eval db b))
+sound db (SelectRight {p} {a} {b})   = permOfEq (filterRight p (eval db a) (eval db b))
+sound db (SelectProject {p} {f} {q}) = permOfEq (filterMap (holds p) f (eval db q))
+sound db (ProjectFuse {f} {g} {q})   = permOfEq (mapFuse f g (eval db q))
+sound db (ProjectUnion {f} {a} {b})  = permOfEq (mapApp f (eval db a) (eval db b))
+sound db (ProductUnion {a} {b} {c})  = permOfEq (pairsApp (eval db a) (eval db b) (eval db c))
+sound db ProductEmpty                = PNil
+sound db (UnionComm {a} {b})         = permAppComm (eval db a) (eval db b)
+sound db (UnionAssoc {a} {b} {c})    = permOfEq (appAssoc (eval db a) (eval db b) (eval db c))
+sound db UnionEmpty                  = permRefl _
+sound db Done                        = permRefl _
+sound db (Then r s)                  = PTrans (sound db r) (sound db s)
+sound db (UnderSelect {p} r)         = permFilter (holds p) (sound db r)
+sound db (UnderProject {f} r)        = permMap f (sound db r)
+sound db (UnderProductL {b} r)       = permPairsLeft (eval db b) (sound db r)
+sound db (UnderProductR {a} r)       = permPairsRight (eval db a) (sound db r)
+sound db (UnderUnionL r)             = permApp (sound db r) (permRefl _)
+sound db (UnderUnionR {a} r)         = permAppRight (eval db a) (sound db r)
+
+||| The milestone: a derivation preserves the multiplicity of every row at every database, so for arbitrary finite
+||| inputs.
+export
+0 multiplicities : DecEq a => {q, q' : Q env a} -> Rewrite q q' -> (db : Env env) -> (x : a)
+                -> count x (eval db q) = count x (eval db q')
+multiplicities r db x = permCount x (sound db r)
+
+--------------------------------------------------------------------------------------------------------------------
+-- Wrong constructions: each is rejected by the checker (a `failing` block, with the error it must fail with) or proved
+-- uninhabited (soundness at one database, then a row whose count differs). The schema: two relations of booleans.
+
+Two : List Type
+Two = [Bool, Bool]
+
+||| The first relation holds True, the second False.
+db1 : Env Two
+db1 = ECons [True] (ECons [False] ENil)
+
+-- Wrong output of the same heading: selection elimination paired with another relation's bag.
+failing "Mismatch between: There Here and Here"
+  wrongOutput : Rewrite {env = Two} (Select PTrue (Base Here)) (Base (There Here))
+  wrongOutput = SelectTrue
+
+-- Wrong heading: a rewrite between queries of two row types is not a type.
+failing "Mismatch between: Nat and Bool"
+  wrongHeading : Type
+  wrongHeading = Rewrite {env = Two} (Select PTrue (Base Here)) (Project (const Z) (Base Here))
+
+-- Wrong input: a rule applied at a redex it does not match.
+failing "Mismatch between: PTrue and PFalse"
+  wrongInput : Rewrite {env = Two} (Select PFalse (Base Here)) (Base Here)
+  wrongInput = SelectTrue
+
+-- Wrong environment: a rewrite relates queries over one schema; a query over another is not its argument.
+failing "Mismatch between: [Bool] and []"
+  wrongEnvironment : Type
+  wrongEnvironment = Rewrite {env = Two} (Select PTrue (Base Here)) (Base {env = [Bool]} Here)
+
+||| No derivation of any shape (congruence and transitivity included) relates σ_true R1 to R2: at `db1` R1 holds True
+||| once and R2 never.
+export
+0 noWrongOutput : Not (Rewrite {env = Two} (Select PTrue (Base Here)) (Base (There Here)))
+noWrongOutput r = case the (1 = 0) (multiplicities r db1 True) of Refl impossible
+
+||| Nor σ_false R1 to R1: emptying is not the identity.
+export
+0 noWrongInput : Not (Rewrite {env = Two} (Select PFalse (Base Here)) (Base Here))
+noWrongInput r = case the (0 = 1) (multiplicities r db1 True) of Refl impossible
+
+||| Nor a union-all to its set union: a duplicate counts (a bag rewrite is no set rewrite in reverse).
+export
+0 noSetCollapse : Not (Rewrite {env = Two} (UnionAll (Base Here) (Base Here)) (Base Here))
+noSetCollapse r = case the (2 = 1) (multiplicities r db1 True) of Refl impossible
+
+--------------------------------------------------------------------------------------------------------------------
+-- Beyond the milestone: existence by support, one aggregate, and where bags stop
+
+||| The rows of `a` whose pair with some row of `b` satisfies `p` (EXISTS).
+public export
+semijoin : (p : a -> b -> Bool) -> List a -> List b -> List a
+semijoin p xs ys = filter (\x => any (p x) ys) xs
+
+||| The rows of `a` whose pair with no row of `b` satisfies `p` (NOT EXISTS).
+public export
+antijoin : (p : a -> b -> Bool) -> List a -> List b -> List a
+antijoin p xs ys = filter (\x => not (any (p x) ys)) xs
+
+||| Two right sides of one support: each row of either is a row of the other.
+public export
+SameSupport : {b : Type} -> List b -> List b -> Type
+SameSupport ys zs = ((y : b) -> Elem y ys -> Elem y zs, (z : b) -> Elem z zs -> Elem z ys)
+
+0 anyElem : (f : b -> Bool) -> (ys : List b) -> any f ys = True -> (y ** (Elem y ys, f y = True))
+anyElem f [] prf = absurd prf
+anyElem f (y :: ys) prf with (f y) proof fy
+  anyElem f (y :: ys) prf | True  = (y ** (Here, fy))
+  anyElem f (y :: ys) prf | False = case anyElem f ys prf of
+    (w ** (el, fw)) => (w ** (There el, fw))
+
+0 elemAny : (f : b -> Bool) -> Elem y ys -> f y = True -> any f ys = True
+elemAny f {ys = y :: _} Here fy = rewrite fy in Refl
+elemAny f {ys = z :: _} (There el) fy with (f z)
+  elemAny f (There el) fy | True  = Refl
+  elemAny f (There el) fy | False = elemAny f el fy
+
+0 anySupport : (f : b -> Bool) -> SameSupport ys zs -> any f ys = any f zs
+anySupport f (to, from) with (any f ys) proof py
+  anySupport f (to, from) | True = case anyElem f ys py of
+    (y ** (el, fy)) => sym (elemAny f (to y el) fy)
+  anySupport f (to, from) | False with (any f zs) proof pz
+    anySupport f (to, from) | False | False = Refl
+    anySupport f (to, from) | False | True = case anyElem f zs pz of
+      (z ** (el, fz)) => absurd (trans (sym py) (elemAny f (from z el) fz))
+
+0 filterExt : {f, g : a -> Bool} -> ((x : a) -> f x = g x) -> (xs : List a) -> filter f xs = filter g xs
+filterExt fg [] = Refl
+filterExt fg (x :: xs) with (f x) proof fx
+  filterExt fg (x :: xs) | True  = rewrite trans (sym (fg x)) fx in cong (x ::) (filterExt fg xs)
+  filterExt fg (x :: xs) | False = rewrite trans (sym (fg x)) fx in filterExt fg xs
+
+||| A semijoin reads only its right side's support: duplicates there, or any other right side of the same support,
+||| keep every left row's multiplicity. (So a set rewrite of a semijoin's right side is sound; one of its left side is
+||| not, `noSetCollapse`.)
+export
+0 semijoinSupport : (p : a -> b -> Bool) -> (xs : List a) -> SameSupport ys zs
+                 -> semijoin p xs ys = semijoin p xs zs
+semijoinSupport p xs s = filterExt (\x => anySupport (p x) s) xs
+
+export
+0 antijoinSupport : (p : a -> b -> Bool) -> (xs : List a) -> SameSupport ys zs
+                 -> antijoin p xs ys = antijoin p xs zs
+antijoinSupport p xs s = filterExt (\x => cong not (anySupport (p x) s)) xs
+
+0 bumpYes : (d : Dec (x = x)) -> (n : Nat) -> bump d n = S n
+bumpYes (Yes _) n = Refl
+bumpYes (No ne) n = absurd (ne Refl)
+
+0 bumpNo : Not (x = z) -> (d : Dec (x = z)) -> (n : Nat) -> bump d n = n
+bumpNo ne (Yes eq) n = absurd (ne eq)
+bumpNo ne (No _)   n = Refl
+
+||| A row's multiplicity kept where a predicate holds of it, none elsewhere.
+public export
+keepCount : Bool -> Nat -> Nat
+keepCount True  n = n
+keepCount False _ = 0
+
+||| A selection keeps a row's whole multiplicity where its predicate holds of the row and none of it elsewhere.
+export
+0 countFilter : DecEq a => (f : a -> Bool) -> (x : a) -> (xs : List a) -> count x (filter f xs) = keepCount (f x) (count x xs)
+countFilter f x [] with (f x)
+  countFilter f x [] | True  = Refl
+  countFilter f x [] | False = Refl
+countFilter f x (z :: zs) with (decEq x z)
+  countFilter f x (x :: zs) | Yes Refl with (f x) proof fx
+    countFilter f x (x :: zs) | Yes Refl | True =
+      rewrite bumpYes (decEq x x) (count x (filter f zs)) in cong S (trans (countFilter f x zs) (rewrite fx in Refl))
+    countFilter f x (x :: zs) | Yes Refl | False =
+      trans (countFilter f x zs) (rewrite fx in Refl)
+  countFilter f x (z :: zs) | No ne with (f z)
+    countFilter f x (z :: zs) | No ne | True =
+      rewrite bumpNo ne (decEq x z) (count x (filter f zs)) in countFilter f x zs
+    countFilter f x (z :: zs) | No ne | False =
+      countFilter f x zs
+
+||| A semijoin keeps a left row's whole multiplicity where some right row matches it and drops it otherwise: it never
+||| repeats a row (unlike a join, which repeats it once per match).
+export
+0 semijoinCount : DecEq a => (p : a -> b -> Bool) -> (x : a) -> (xs : List a) -> (ys : List b)
+               -> count x (semijoin p xs ys) = keepCount (any (p x) ys) (count x xs)
+semijoinCount p x xs ys = countFilter _ x xs
+
+||| count(*) over a union-all is the sum of the arms' counts, and a bag's count is its own (`Perm` keeps length).
+export
+0 countUnion : (xs, ys : List a) -> length (xs ++ ys) = length xs + length ys
+countUnion []        ys = Refl
+countUnion (x :: xs) ys = cong S (countUnion xs ys)
+
+export
+0 countBag : Perm xs ys -> length xs = length ys
+countBag PNil           = Refl
+countBag (PSkip _ q)    = cong S (countBag q)
+countBag (PSwap _ _ _)  = Refl
+countBag (PTrans q r)   = trans (countBag q) (countBag r)
+
+||| A global aggregate (no grouping term) is exactly one row at every input, holding 0 over no input; a grouped one
+||| (one row per distinct key) is no row over no input. So "empty in, empty out" holds of the grouped form only.
+public export
+globalCount : List a -> List Nat
+globalCount xs = [length xs]
+
+public export
+groupedCount : DecEq k => (a -> k) -> List a -> List (k, Nat)
+groupedCount key []        = []
+groupedCount key (x :: xs) = (key x, S (count (key x) (map key xs))) :: groupedCount key xs
+
+export
+0 globalCountOneRow : (xs : List a) -> length (globalCount xs) = 1
+globalCountOneRow _ = Refl
+
+export
+0 globalCountOfNothing : globalCount (the (List a) []) = [0]
+globalCountOfNothing = Refl
+
+export
+0 groupedCountOfNothing : DecEq k => (key : a -> k) -> groupedCount key [] = []
+groupedCountOfNothing _ = Refl
+
+||| One order-sensitive rule, a sequence equality (not a bag one): a limit of a limit is the smaller limit.
+export
+0 limitOfLimit : (k, j : Nat) -> (xs : List a) -> take k (take j xs) = take (minimum k j) xs
+limitOfLimit Z     j     xs        = Refl
+limitOfLimit (S k) Z     xs        = Refl
+limitOfLimit (S k) (S j) []        = Refl
+limitOfLimit (S k) (S j) (x :: xs) = cong (x ::) (limitOfLimit k j xs)
+
+||| Where bags stop: LIMIT is not a congruence of bag equality. Two orders of one bag keep different first rows, so a
+||| bag rewrite under an order and limit is unsound unless no two distinct rows tie on the order (two equal rows may
+||| tie: they are interchangeable).
+export
+0 limitBreaksBags : Not ((xs, ys : List Bool) -> Perm xs ys -> Perm (take 1 xs) (take 1 ys))
+limitBreaksBags f = case the (1 = 0) (permCount True (f [True, False] [False, True] (PSwap True False []))) of Refl impossible
