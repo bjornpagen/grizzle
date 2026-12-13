@@ -42,7 +42,7 @@ branch=next
 # ls-tree, which let 8456487c, 22,197 such paths, through on 2026-12-10), -z keeps git from quoting a path, -t lists
 # the side directories themselves, --full-tree lists the whole tree from any directory, and only a count of exactly 0
 # passes.
-# A commit that touches packages/*/src lands only with a Neon review of it: each `Neon-review: <path>` trailer its
+# A commit that touches packages/*/src or anything under compiler/ lands only with a Neon review of it: each `Neon-review: <path>` trailer its
 # message carries (git's trailers; one or more, every one must pass) names, relative to ~/.cache/grizzle/research and
 # without `..`, one of:
 # - an answered review: a non-empty review.md whose directory's call.log (neon-call's `<dir> <finish_reason> <chars>
@@ -51,7 +51,7 @@ branch=next
 # - an exhausted record, a file named exhausted.md (the neon-review skill's status=exhausted: the slice stayed empty
 #   after recovery), whose first line is `Status: exhausted` and which names the tests that cover its question, one
 #   `Covered-by: <path>` line each, at least one, every path a *.test.ts file in the commit's tree.
-# A commit that touches no packages/*/src path (docs, tests, formatting) needs no trailer.
+# A commit that touches no packages/*/src path and nothing under compiler/ (docs, tests, formatting) needs no trailer.
 research="$HOME/.cache/grizzle/research"
 # answered <call.log>: the call it records ended `stop` with an answer.
 answered() {
@@ -276,11 +276,11 @@ checked() {
 				exit 1
 			fi
 			changed=$(git diff-tree --root --no-commit-id --name-only -r "$c")
-			touched=$(grep -c -E '^packages/[^/]+/src/' <<< "$changed" || true)
+			touched=$(grep -c -E '^(packages/[^/]+/src/|compiler/)' <<< "$changed" || true)
 			if [ "$touched" != 0 ]; then
 				reviews=$(git log -1 --format='%(trailers:key=Neon-review,valueonly)' "$c")
 				if [ -z "$(tr -d '[:space:]' <<< "$reviews")" ]; then
-					echo "land-push: $(git rev-parse --short "$c") touches packages/*/src and carries no Neon-review trailer: review the diff with Neon (the neon-review skill), add \`Neon-review: <path>\` (relative to $research) to its message, then retry" >&2
+					echo "land-push: $(git rev-parse --short "$c") touches packages/*/src or compiler/ and carries no Neon-review trailer: review the diff with Neon (the neon-review skill), add \`Neon-review: <path>\` (relative to $research) to its message, then retry" >&2
 					exit 1
 				fi
 				while IFS= read -r r; do
@@ -294,17 +294,18 @@ checked() {
 		done
 	done
 	owned
-	# Every package's typecheck, every package's lint, the dead-code scan, the format check and the Idris gate (every
-	# compiler package built --total, its structural rules held) hold the tree that lands,
+	# Every package's typecheck, every package's lint, the dead-code scan, the format check, the workspace gate (every
+	# tsconfig's plugin block, the Effect-free packages, the tree's file names) and the Idris gate (every compiler package
+	# built --total and its tests run, its structural rules held) hold the tree that lands,
 	# so no lane lands a lint red by running one package's lint alone (2026-12-11: ca8d8066 landed an engine no-shadow red
 	# that root oxlint does not see), nor a type error past a provisional check (2026-12-11: f5278a42 landed three unused
 	# imports the types daemon's /check passed). Turbo's shared cache answers at once for a tree any run already checked,
 	# and a rebased tree's checks rerun only what next's commits changed: every task's key holds every file its command
 	# reads, the toolchain and the lockfile's tools among them (turbo.json typecheck's description), so a cache hit is the
 	# pass of this tree under these tools.
-	if ! "$top/node_modules/.bin/toolchain-turbo" run typecheck oxlint dead-code format idris --filter='./packages/*' --filter=// \
-		--continue=dependencies-successful --output-logs=errors-only; then
-		echo "land-push: typecheck, lint, dead-code, format or the Idris gate (compiler/test/build.sh) fails on $(git rev-parse --short "$sha"): fix it, then retry" >&2
+	if ! "$top/node_modules/.bin/toolchain-turbo" run typecheck oxlint dead-code format workspace-gate idris --filter='./packages/*' \
+		--filter=// --continue=dependencies-successful --output-logs=errors-only; then
+		echo "land-push: typecheck, lint, dead-code, format, the workspace gate or the Idris gate (compiler/test/build.sh) fails on $(git rev-parse --short "$sha"): fix it, then retry" >&2
 		exit 1
 	fi
 	# Every repository property holds the tree that lands: every property of test/unit/dev, the rules the settled decisions
