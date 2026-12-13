@@ -579,10 +579,10 @@ const installedTrigger = (model: LawModel, rule: RuleTrigger): Identity<"lawTrig
  */
 const unitLead = (
 	by: Requester,
-	target: TheoryTable,
+	requested: TheoryTable,
 	keys: NonEmptyReadonlyArray<LawEqualityKey>
 ): NonEmptyReadonlyArray<LawKeyBlock> => {
-	const relation = target.name
+	const relation = requested.name
 	const holder =
 		by.references.includes(relation) || by.unit === "probed"
 			? undefined
@@ -621,8 +621,8 @@ export const routineRequests = (
 	requests: ReadonlyArray<AccessIndexRequest>
 ): ReadonlyArray<IndexRequest> =>
 	requests.flatMap((request): ReadonlyArray<IndexRequest> => {
-		const target = b.model.theory.relations[request.relation]
-		if (target === undefined || target.kind === "closed") {
+		const requested = b.model.theory.relations[request.relation]
+		if (requested === undefined || requested.kind === "closed") {
 			return []
 		}
 		const lawKey = (k: IndexKey): ReadonlyArray<LawIndexKey> => {
@@ -635,7 +635,7 @@ export const routineRequests = (
 					if (c.kind === "law") {
 						return c
 					}
-					const field = target.fields.find((f) => f.name === c.field)
+					const field = requested.fields.find((f) => f.name === c.field)
 					return field === undefined
 						? defect(
 								`the field ${c.field} of ${request.relation} its computed key ${keyTermText(term)} reads`
@@ -654,7 +654,7 @@ export const routineRequests = (
 			if (of.kind === "law") {
 				return defect(`a suffix key of the law column ${of.column}, which no read ranges`)
 			}
-			const field = target.fields.find((f) => f.name === of.field)
+			const field = requested.fields.find((f) => f.name === of.field)
 			if (field === undefined) {
 				return []
 			}
@@ -676,10 +676,10 @@ export const routineRequests = (
 			)
 		const bound = request.keys.equality.flatMap(equalityKey)
 		const ranged = request.keys.ordered.flatMap(lawKey)
-		const fixed = isNonEmpty(bound) ? unitLead(by, target, bound) : []
+		const fixed = isNonEmpty(bound) ? unitLead(by, requested, bound) : []
 		const asked = (keys: LawIndexKeys): ReadonlyArray<IndexRequest> => [
 			{
-				relation: target.name,
+				relation: requested.name,
 				keys,
 				method: request.method,
 				role: "lawMaintenance",
@@ -823,7 +823,10 @@ const goneVariable = "__gone"
 const removing = (
 	d: DerivedMeasure,
 	r: Removal
-): { readonly declare: ReadonlyArray<PlDeclaration>; readonly statements: ReadonlyArray<PlStatement> } => {
+): {
+	readonly declare: ReadonlyArray<PlDeclaration>
+	readonly statements: ReadonlyArray<PlStatement>
+} => {
 	const goneType: TypeRef = { ...d.row, array: true }
 	const read = r.kind === "kept" ? r.alias : "__removed"
 	const gathered: PlStatement = {
@@ -2520,7 +2523,11 @@ export const addRules = (
 								target(storedRow("r1"))
 							],
 							[
-								derived(namedQuery(headed(change, selections), columnsAt(width)), changeAlias, false),
+								derived(
+									namedQuery(headed(change, selections), columnsAt(width)),
+									changeAlias,
+									false
+								),
 								{ kind: "table", table, alias: "r1" }
 							],
 							atGroups("r1")

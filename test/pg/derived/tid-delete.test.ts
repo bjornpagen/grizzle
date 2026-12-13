@@ -20,6 +20,7 @@ import { quoteIdent } from "#compiler/core/text.ts"
 import { tidDeleterFunction } from "#compiler/physical/ddl/tid-delete.ts"
 import { objectName } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
+import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 type Size = "empty" | "one page" | "sized"
@@ -95,7 +96,13 @@ export const aStoredRelationsDeleterDeletesExactlyTheRowsItIsHandedByATidScanAtE
 								tidDeleterFunction(
 									fn,
 									objectName(schema, "s"),
-									{ kind: "named", schema: schema as never, name: "s", typmod: [], array: false },
+									{
+										kind: "named",
+										schema: installedTypes(schema),
+										name: "s",
+										typmod: [],
+										array: false
+									},
 									["k1", "k2"]
 								)
 							)
