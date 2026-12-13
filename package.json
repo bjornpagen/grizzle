@@ -16,6 +16,7 @@
 		"#pg/*": "./packages/pg/src/*",
 		"#cli/*": "./packages/cli/src/*",
 		"#pg.config.ts": "./pg.config.ts",
+		"#test.config.ts": "./test.config.ts",
 		"#oxlint.config.ts": "./oxlint.config.ts",
 		"#toolchain.config.ts": "./toolchain.config.ts",
 		"#run/*": "./packages/run/src/*",

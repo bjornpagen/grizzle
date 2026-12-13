@@ -5,8 +5,9 @@
  * `loginDescOf`), and prints one JSON text: `roots`, the installation's root layers by name; `layers`, every layer the
  * roots reach, each after its bases, its bases by name; and `logins`. JavaScript's values JSON has no form for are
  * written as objects that name them (`{"$bigint": "<decimal>"}`, `{"$undefined": true}`, `{"$map": [[k, v], …]}`,
- * `{"$set": […]}`), a value met again inside itself as `{"$cycle": true}`, and every source location left out, so the
- * dump is the description alone. It is a test tool: nothing in it is any deployment's.
+ * `{"$set": […]}`). Every object and list is written once, numbered by `$id` (a list as `{"$id": n, "$array": […]}`),
+ * and each later meeting of it as `{"$ref": n}`, so a description that shares a value writes it once; every source
+ * location is left out, so the dump is the description alone. It is a test tool: nothing in it is any deployment's.
  */
 export const dumperText = `import { pathToFileURL } from "node:url"
 const [configPath, engine] = process.argv.slice(2)
@@ -14,7 +15,7 @@ const config = (await import(pathToFileURL(configPath).href)).default
 const installation = await config.installations()
 const { schemaDescOf } = await import(pathToFileURL(engine + "/schema/schema.ts").href)
 const { loginDescOf } = await import(pathToFileURL(engine + "/schema/world.ts").href)
-const open = new Set()
+const ids = new Map()
 const plain = (v) => {
 	if (typeof v === "bigint") return { $bigint: v.toString() }
 	if (typeof v === "function") return { $function: v.name }
@@ -22,19 +23,16 @@ const plain = (v) => {
 	if (v === undefined) return { $undefined: true }
 	if (typeof v === "number" && !Number.isFinite(v)) return { $number: String(v) }
 	if (v === null || typeof v !== "object") return v
-	if (open.has(v)) return { $cycle: true }
-	open.add(v)
-	try {
-		if (Array.isArray(v)) return v.map(plain)
-		if (v instanceof Map) return { $map: [...v].map(([k, x]) => [plain(k), plain(x)]) }
-		if (v instanceof Set) return { $set: [...v].map(plain) }
-		if (v instanceof RegExp) return { $regex: v.source, flags: v.flags }
-		const o = {}
-		for (const [k, x] of Object.entries(v)) if (k !== "loc") o[k] = plain(x)
-		return o
-	} finally {
-		open.delete(v)
-	}
+	if (ids.has(v)) return { $ref: ids.get(v) }
+	const id = ids.size
+	ids.set(v, id)
+	if (Array.isArray(v)) return { $id: id, $array: v.map(plain) }
+	if (v instanceof Map) return { $id: id, $map: [...v].map(([k, x]) => [plain(k), plain(x)]) }
+	if (v instanceof Set) return { $id: id, $set: [...v].map(plain) }
+	if (v instanceof RegExp) return { $id: id, $regex: v.source, flags: v.flags }
+	const o = { $id: id }
+	for (const [k, x] of Object.entries(v)) if (k !== "loc") o[k] = plain(x)
+	return o
 }
 const layers = new Map()
 const collect = (d) => {
@@ -46,6 +44,6 @@ for (const s of installation.schemas) collect(schemaDescOf(s))
 process.stdout.write(JSON.stringify({
 	roots: installation.schemas.map((s) => schemaDescOf(s).name),
 	layers: [...layers.values()].map((d) => plain({ ...d, bases: d.bases.map((b) => b.name) })),
-	logins: installation.logins.map((l) => plain(loginDescOf(l) ?? { name: l.name }))
+	logins: installation.logins.map((l) => plain({ name: l.name, login: loginDescOf(l), workload: l.workload }))
 }))
 `

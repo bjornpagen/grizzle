@@ -1,5 +1,13 @@
-import { Array as Arr } from "effect"
-import { isArray, isNumber, isObject, type Json, jsonNull } from "#oracle/json.ts"
+import { Array as Arr, Result } from "effect"
+import {
+	isArray,
+	isNumber,
+	isObject,
+	type Json,
+	jsonArray,
+	jsonNull,
+	jsonObject
+} from "#oracle/json.ts"
 
 /**
  * What the importer could not carry into a v2 description: the declaration it stands in, by kind and name, and the v1
@@ -76,3 +84,39 @@ export const bigintText = (node: Json): string => textAt(node, "$bigint")
 
 /** A JSON number's text, where the node is one; else the empty string. */
 export const numberText = (node: Json): string => (isNumber(node) ? node.text : "")
+
+/**
+ * A dump with its sharing undone: the dumper writes each object and list once, numbered (`$id`; a list as `$array`),
+ * and each later meeting as `{"$ref": n}`, so every `$ref` here becomes the value it numbers (the one value, shared, not
+ * a copy), and the numbering is dropped. A `$ref` to a value still open around it (a cycle) is `{"$cycle": true}`.
+ */
+export const unshared = (dump: Json): Json => {
+	const numbered = new Map<string, Json>()
+	const walk = (node: Json): Json => {
+		if (isArray(node)) {
+			return jsonArray(Arr.map(node.items, walk))
+		}
+		if (!isObject(node)) {
+			return node
+		}
+		const ref = node.members.get("$ref")
+		if (ref !== undefined && isNumber(ref)) {
+			return numbered.get(ref.text) ?? jsonObject([["$cycle", true]])
+		}
+		const items = node.members.get("$array")
+		const value =
+			items !== undefined && isArray(items)
+				? jsonArray(Arr.map(items.items, walk))
+				: jsonObject(
+						Arr.filterMap(Arr.fromIterable(node.members), ([key, member]) =>
+							key === "$id" ? Result.failVoid : Result.succeed([key, walk(member)] as const)
+						)
+					)
+		const id = node.members.get("$id")
+		if (id !== undefined && isNumber(id)) {
+			numbered.set(id.text, value)
+		}
+		return value
+	}
+	return walk(dump)
+}

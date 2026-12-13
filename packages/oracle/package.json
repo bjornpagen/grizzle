@@ -18,6 +18,7 @@
 		"./call": "./src/workload/call.ts",
 		"./routes": "./src/workload/routes.ts",
 		"./import": "./src/import/desc.ts",
+		"./matrix": "./src/matrix/index.ts",
 		"./databases": "./src/databases.ts",
 		"./explain": "./src/explain.ts",
 		"./package.json": "./package.json"

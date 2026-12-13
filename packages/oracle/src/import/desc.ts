@@ -44,6 +44,7 @@ import {
 	listAt,
 	textAt,
 	textsAt,
+	unshared,
 	within
 } from "#oracle/import/read.ts"
 import { isArray, isObject, type Json } from "#oracle/json.ts"
@@ -479,7 +480,8 @@ const headingOf = (g: Gather, heading: ReadonlyArray<Attribute>): NonEmpty<Attri
 }
 
 /** The import of one dumped v1 installation (the dump the oracle's dumper writes: its roots and every layer, bases first). */
-export const importDesc = (dump: Json): Imported => {
+export const importDesc = (shared: Json): Imported => {
+	const dump = unshared(shared)
 	const gaps: Array<Gap> = []
 	const approximations: Array<Gap> = []
 	const named: Named = { refinements: new Map(), sums: new Map() }
