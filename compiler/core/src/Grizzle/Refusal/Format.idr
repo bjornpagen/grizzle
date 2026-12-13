@@ -44,7 +44,7 @@ hex4 : Int -> List Char
 hex4 n = [hexDigit ((n `div` 4096) `mod` 16), hexDigit ((n `div` 256) `mod` 16), hexDigit ((n `div` 16) `mod` 16), hexDigit (n `mod` 16)]
 
 ||| An author's text as a message shows it: quoted, ASCII, every character that is not printable ASCII (a control
-||| character, NUL, a combining mark, any non-ASCII code point) written as \uXXXX (\u{XXXXX} past U+FFFF), and
+||| character, NUL, a combining mark, any non-ASCII code point) written as \uXXXX (\u{XXXXXX} past U+FFFF), and
 ||| `"` and `\` escaped. So a message stays one line of ASCII, and a text that is not NFC shows what it holds.
 public export
 shown : String -> String
@@ -59,7 +59,7 @@ shown t = pack ('"' :: escape (unpack t))
           else if n < 0x20 then '\\' :: 'u' :: hex4 n ++ escape cs
           else if n < 0x7F then c :: escape cs
           else if n <= 0xFFFF then '\\' :: 'u' :: hex4 n ++ escape cs
-          else '\\' :: 'u' :: '{' :: hexDigit (n `div` 65536) :: hex4 (n `mod` 65536) ++ '}' :: escape cs
+          else '\\' :: 'u' :: '{' :: hexDigit (n `div` 1048576) :: hexDigit ((n `div` 65536) `mod` 16) :: hex4 (n `mod` 65536) ++ '}' :: escape cs
 
 public export
 nearest : Nearest -> String
@@ -186,6 +186,7 @@ formatRefusalKind (NameTooLong n) =
   quoted n ++ " is " ++ show (utf8Length n) ++ " bytes; PostgreSQL keeps at most 63 bytes of a name, so shorten it"
 formatRefusalKind (ReservedName n EngineIdentifier) = quoted n ++ " is spelt like a name the engine makes; rename the declaration"
 formatRefusalKind (ReservedName n GeneratedProgram) = quoted n ++ " is the name of a program generated from a policy; rename the declaration"
+formatRefusalKind (ReservedName n SystemColumn) = quoted n ++ " is a PostgreSQL system column's name, which no attribute may take; rename the attribute"
 formatRefusalKind (DeclaredTwice k n first) =
   declKindWord k ++ " " ++ qual n ++ " is declared twice: first in schema layer " ++ quoted (schemaText first) ++ "; rename one"
 formatRefusalKind (UnknownBaseLayer b) = "extends schema layer " ++ quoted b ++ ", which the description does not hold; declare it, or drop it from the bases"
@@ -219,6 +220,11 @@ formatRefusalKind (UnboundedKeyText r a) =
 formatRefusalKind (KeyRepeatsAttribute r a) = "the key of " ++ qual r ++ " names " ++ quoted a ++ " twice; drop the second"
 formatRefusalKind (KeyTooManyAttributes r n limit _) =
   "the key of " ++ qual r ++ " has " ++ show n ++ " attributes; an index holds at most " ++ show limit ++ ", so key by fewer"
+formatRefusalKind (UndigestedText r a) =
+  "a read binds the text " ++ quoted a ++ " of " ++ qual r ++ " by equality, but it has no byte bound, " ++ qual r
+    ++ " declares no digest of it and the read binds no key; declare a SHA-256 digest field beside it and read by it"
+formatRefusalKind (KeyOverFloat r a) =
+  quoted a ++ " of " ++ qual r ++ " is a float, whose = holds -0 equal to 0, so it cannot be a key; key by a numeric or an integer"
 formatRefusalKind (InclusionDependencyUnindexed from to) =
   "the inclusion dependency from " ++ qual from ++ " to " ++ qual to ++ " names attributes no key of " ++ qual to ++ " covers; declare that key"
 formatRefusalKind (InclusionDependencyTypes from to a) =

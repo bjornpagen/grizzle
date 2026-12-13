@@ -20,6 +20,7 @@ import Grizzle.Encoding.Text
 import Grizzle.Encoding.Nfc
 import Grizzle.Encoding.UnicodeTables
 import Grizzle.Json
+import Grizzle.Refusal.Format
 import Grizzle.Types
 
 %default total
@@ -239,7 +240,10 @@ checkJson t =
       t19 = expect "a trailing comma refused at its array" (refusedAt "{\"a\":[1,]}" [AtKey "a"]) t18
       t20 = expect "member order checked before the colon" (refusedAt "{\"b\":1,\"a\" :2}" [AtKey "a"]) t19
       t21 = expect "a short escape written as \\u refused" (refused "\"\\u0022\"") t20
-   in t21
+      t22 = expect "NUL refused (no text of PostgreSQL's holds it)" (refusedAt "{\"a\":\"x\\u0000\"}" [AtKey "a"]) t21
+      t23 = expect "a lone surrogate escape refused" (refused "\"\\udfff\"") t22
+      t24 = expect "a code point past U+FFFF shown with six digits" (shown "\x10FFFF\x1F600" == "\"\\u{10ffff}\\u{01f600}\"") t23
+   in t24
 
 ------------------------------------------------------------------------------
 -- Collections

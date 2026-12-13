@@ -170,6 +170,10 @@ data PgAxiomId : Type where
   AxDdlLockTable : PgAxiomId
   ||| No two distinct inputs of SHA-256 are known to collide (the one cryptographic assumption, not PostgreSQL's).
   AxSha256CollisionResistant : PgAxiomId
+  ||| A non-partial, non-deferrable UNIQUE or PRIMARY KEY constraint (a btree over its full column list) holds after
+  ||| every statement: no two rows of its table agree on all its columns, and a write that would make two fails with
+  ||| 23505. grizzle's columns are NOT NULL, so no NULL escapes the comparison.
+  AxUniqueKey : PgAxiomId
 
 ||| Each assumption's position in `allPgAxioms`.
 public export
@@ -203,6 +207,7 @@ pgAxiomIndex AxRoleSettingsSurviveReset = 25
 pgAxiomIndex AxPolicyBarrierOrder = 26
 pgAxiomIndex AxDdlLockTable = 27
 pgAxiomIndex AxSha256CollisionResistant = 28
+pgAxiomIndex AxUniqueKey = 29
 
 ||| Every assumption, in index order.
 public export
@@ -214,6 +219,7 @@ allPgAxioms =
   , AxBuiltinNullity, AxSqlStateMapping, AxSecurityDefinerSettings, AxRcSingleStmtSnapshot, AxEpqRecheckQuals
   , AxLockStatementOrder, AxFkImplicitLockMode, AxRlsSemantics, AxLeakproofCatalog, AxCompositeArrayText
   , AxRoleSettingsSurviveReset, AxPolicyBarrierOrder, AxDdlLockTable, AxSha256CollisionResistant
+  , AxUniqueKey
   ]
 
 export
@@ -264,6 +270,7 @@ allPgAxiomsAtIndex AxRoleSettingsSurviveReset = Refl
 allPgAxiomsAtIndex AxPolicyBarrierOrder = Refl
 allPgAxiomsAtIndex AxDdlLockTable = Refl
 allPgAxiomsAtIndex AxSha256CollisionResistant = Refl
+allPgAxiomsAtIndex AxUniqueKey = Refl
 
 ------------------------------------------------------------------------------
 -- Using an assumption
@@ -329,6 +336,7 @@ axiomStatement AxRoleSettingsSurviveReset = Behaviour
 axiomStatement AxPolicyBarrierOrder = Behaviour
 axiomStatement AxDdlLockTable = Behaviour
 axiomStatement AxSha256CollisionResistant = Behaviour
+axiomStatement AxUniqueKey = Behaviour
 
 ||| The proposition an assumption makes available: the assumption, with its statement fixed. Made only by `useAxiom`.
 export
@@ -378,7 +386,8 @@ public export
 data AxiomProbe : Type where
   ||| A limit, two-sided: after `setup`, `atLimit` succeeds and `pastLimit` fails with `sqlstate`.
   LimitProbe : (setup : List String) -> (atLimit : String) -> (pastLimit : String) -> (sqlstate : String) -> AxiomProbe
-  ||| After `setup`, `sql` returns one row whose one column prints as `expected`.
+  ||| After `setup`, `sql` returns rows, the first column of the first of which prints as `expected` (an EXPLAIN's
+  ||| first row is its top plan node).
   ResultProbe : (setup : List String) -> (sql : String) -> (expected : String) -> AxiomProbe
   ||| After `setup`, `sql` fails with `sqlstate`.
   ErrorProbe : (setup : List String) -> (sql : String) -> (sqlstate : String) -> AxiomProbe
@@ -700,3 +709,19 @@ axiomTest AxDdlLockTable = Probed
     "SELECT relfilenode = (SELECT relfilenode FROM before) FROM pg_class WHERE oid = 't'::regclass"
     "t")
 axiomTest AxSha256CollisionResistant = Cryptographic "FIPS 180-4; NIST SP 800-107 Rev. 1 (128-bit collision resistance)"
+axiomTest AxUniqueKey = Probed
+  "src/backend/access/nbtree/nbtinsert.c _bt_check_unique; src/backend/executor/execIndexing.c ExecInsertIndexTuples"
+  (AllProbes (MkNonEmpty
+    (ErrorProbe
+      ["CREATE TABLE t (a int4 NOT NULL, b int4 NOT NULL, PRIMARY KEY (a, b))", "INSERT INTO t VALUES (1, 1), (1, 2)"]
+      "INSERT INTO t VALUES (1, 1)"
+      "23505")
+    [ ErrorProbe
+        ["CREATE TABLE t (a int4 NOT NULL, b int4 NOT NULL, UNIQUE (a, b))"]
+        "INSERT INTO t VALUES (1, 1), (1, 1)"
+        "23505"
+    , ErrorProbe
+        ["CREATE TABLE t (a int4 NOT NULL, b int4 NOT NULL, UNIQUE (a, b))", "INSERT INTO t VALUES (1, 1), (1, 2)"]
+        "UPDATE t SET b = 1"
+        "23505"
+    ]))

@@ -171,6 +171,8 @@ public export
 data Reserved : Type where
   EngineIdentifier : Reserved
   GeneratedProgram : Reserved
+  ||| A PostgreSQL system column's name (xmin, xmax, cmin, cmax, ctid, tableoid), which no table's attribute may take.
+  SystemColumn : Reserved
 
 ||| Every refusal of an author's schema description.
 public export
@@ -230,6 +232,11 @@ data RefusalKind : Type where
   KeyRepeatsAttribute : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| More key attributes than an index holds.
   KeyTooManyAttributes : (relation : QualName) -> (count : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit count) -> RefusalKind
+  ||| A read that binds a text of no byte bound by equality, binds no key, and whose relation declares no digest of
+  ||| the text to seek by; the fix is a SHA-256 digest field beside it, read by it.
+  UndigestedText : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A key over a float, whose equality holds -0 equal to 0; the fix is a numeric or an integer.
+  KeyOverFloat : (relation : QualName) -> (attribute : String) -> RefusalKind
   -- GZ04xx: constraints
   ||| An inclusion dependency whose referenced side no key or unique constraint covers.
   InclusionDependencyUnindexed : (from : QualName) -> (to : QualName) -> RefusalKind
@@ -352,6 +359,8 @@ refusalCodeNumber (KeyTooWide _ _ _ _ _) = MkBelow32 301 Refl
 refusalCodeNumber (UnboundedKeyText _ _) = MkBelow32 302 Refl
 refusalCodeNumber (KeyRepeatsAttribute _ _) = MkBelow32 303 Refl
 refusalCodeNumber (KeyTooManyAttributes _ _ _ _) = MkBelow32 304 Refl
+refusalCodeNumber (UndigestedText _ _) = MkBelow32 305 Refl
+refusalCodeNumber (KeyOverFloat _ _) = MkBelow32 306 Refl
 refusalCodeNumber (InclusionDependencyUnindexed _ _) = MkBelow32 401 Refl
 refusalCodeNumber (InclusionDependencyTypes _ _ _) = MkBelow32 402 Refl
 refusalCodeNumber (KeyOutsideLockGroup _ _) = MkBelow32 403 Refl

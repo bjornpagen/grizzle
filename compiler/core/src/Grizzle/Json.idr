@@ -242,7 +242,9 @@ strictString revPath input start = go input start []
       (Found a, Found b, Found c, Found d) =>
         let n = ((a * 16 + b) * 16 + c) * 16 + d in
         -- decided on the number: a surrogate is no character, and JSON.stringify writes every other as itself
-        if orB (n == 0x22) (n == 0x5C) then refuseAt revPath off "an escape JSON.stringify writes short"
+        if n == 0 then refuseAt revPath off "NUL, which no text of PostgreSQL's holds"
+        else if orB (n == 0x22) (n == 0x5C) then refuseAt revPath off "an escape JSON.stringify writes short"
+        else if inRange 0xD800 0xDFFF n then refuseAt revPath off "a \\u escape of a surrogate, which is no character"
         else if n >= 0x20 then refuseAt revPath off "an escape of a character JSON.stringify writes as itself"
         else case stringifyEscape (chr n) of
           UnicodeEscape => go rest (off + 6) (chr n :: acc)
