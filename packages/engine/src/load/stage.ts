@@ -37,7 +37,8 @@ import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { sessionTypeRef } from "#compiler/ir/physical.ts"
-import { baseOf } from "#compiler/ir/scalar.ts"
+import { int8Exact } from "#compiler/ir/carriers.ts"
+import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { ColumnRead, KeyRead } from "#compiler/load/ingest.ts"
 import {
 	canonicalKey,
@@ -174,6 +175,11 @@ export interface LoadRelation {
 	) => ReadonlyArray<LoadAdmission>
 	/** The names of the fields it states, which a stage column of its input is one of, or else a law's drawn column. */
 	readonly fields: ReadonlySet<string>
+	/**
+	 * The bytes of each of its columns' values whose declared type is of one width (`fixedValueBytes`), by the column's
+	 * name: what a map counts a column its insert computes rather than reads off a stage at (`keyReadsOf`).
+	 */
+	readonly widths: ReadonlyMap<string, number>
 	/**
 	 * Whether the apply's cut separates any two documents stating one of its keys (`separated`: it is a member of a unit
 	 * no seal holds, whose keys the cut reads) or not (`shared`): a refusal of its key credited to the least document
@@ -2070,10 +2076,10 @@ const stratumOf = (ast: Dml, names: NameMap): StratumWrites => {
 
 /**
  * How each insert whose key reads the stage `stage` reads it (load/ingest.ts KeyRead), the inserts of the load
- * (`inserts`, each with its RowLineage) over the relations it inserts into (`relations`, by their tables): each column of the insert's
- * key, the stage column its value is, through casts, or, a value no stage column is, its fixed bytes: a digest's 32 (a
- * sha256 call over the row), or its type's typlen (schema/representability.ts typlens). A key column of neither is an
- * internal compiler error naming it, since no credit map's bound could count it.
+ * (`inserts`, each with its RowLineage) over the relations it inserts into (`relations`, by their tables): each column of
+ * the insert's key and image, the stage column its value is, through casts, or, a value no stage column is, the width
+ * its declared type fixes (LoadRelation `widths`): a SHA-256 digest's 32 bytes, a fixed-width builtin's typlen. A column
+ * of neither is an internal compiler error naming it, since no map's bound could count it.
  */
 export const keyReadsOf = (
 	stage: LoadStage,
@@ -2088,24 +2094,18 @@ export const keyReadsOf = (
 			return []
 		}
 		const relation = defined(byName.get(insert.relation), `the relation ${insert.relation} a load inserts into`)
-		/** How a map reads the traced column `name`, its value `expr`: its stage column, a digest's or a fixed type's
-		 * bytes; a key column's type its key's, another's none, so only a stage column or a digest reads it. */
+		/** How a map reads the traced column `name`, its value `expr`: its stage column, or its declared width. */
 		const readOf = (name: string, expr: Expr): ColumnRead => {
 			const value = peeled(expr)
 			const column = value.kind === "column" && value.table === lineageAlias ? columns.get(value.column) : undefined
 			if (column !== undefined) {
 				return { kind: "column", column }
 			}
-			if (value.kind === "call" && value.fn.kind === "builtin" && value.fn.name === "sha256") {
-				return { kind: "fixed", bytes: sha256Octets }
-			}
-			const type = relation.key.find((c) => c.column === name)?.kind.type
-			const bytes =
-				type === undefined ? undefined : fixedSizes.get(type.kind === "catalog" ? type.type.name : "vector")
+			const bytes = relation.widths.get(name)
 			return bytes !== undefined
 				? { kind: "fixed", bytes }
 				: defect(
-						`the column ${name} of ${insert.relation}, which a load inserts from stage ${stage.table.name}, is neither a stage column, a digest nor a key column of a fixed size, so no map's bound counts it`
+						`the column ${name} of ${insert.relation}, which a load inserts from stage ${stage.table.name}, is neither a stage column nor of a type of one width, so no map's bound counts it`
 					)
 		}
 		return [
@@ -2120,8 +2120,53 @@ export const keyReadsOf = (
 	})
 }
 
-/** The typlen of each fixed-size builtin type (schema/representability.ts typlens), by its name. */
-const fixedSizes: ReadonlyMap<string, number> = new Map(Object.entries(typlens))
+/**
+ * The bytes every value of `t` takes, by its base carrier, where all take one count: a fixed-width builtin's typlen
+ * (schema/representability.ts typlens), a closed id's code a smallint's, an exact integer within bigint a bigint's, and
+ * a SHA-256 digest its sha256Octets, the one length its domain admits; none for a type whose values vary in length.
+ */
+const fixedValueBytes = (t: ScalarType): number | undefined => {
+	const b = baseOf(t)
+	switch (b.carrier) {
+		case "int2":
+		case "code":
+			return typlens.int2
+		case "int4":
+			return typlens.int4
+		case "int8":
+			return typlens.int8
+		case "float4":
+			return typlens.float4
+		case "float8":
+			return typlens.float8
+		case "money":
+			return typlens.money
+		case "bool":
+			return typlens.bool
+		case "uuid":
+			return typlens.uuid
+		case "date":
+			return typlens.date
+		case "sha256":
+			return sha256Octets
+		case "exactInteger":
+			return int8Exact(b.digits) ? typlens.int8 : undefined
+		case "vector":
+		case "numeric":
+		case "exactMoney":
+		case "inet":
+		case "cidr":
+		case "text":
+		case "bytes":
+		case "bits":
+		case "range4":
+		case "range8":
+		case "rangeDate":
+		case "tsvector":
+		case "variant":
+			return undefined
+	}
+}
 
 /** A load's flight: its per-call statements in the load's form, each with the inserts it holds, and its stages. */
 export interface LoadFlight {
@@ -2237,6 +2282,12 @@ export const loadRelationOf = (
 						]
 		),
 		fields: new Set(relation.fields.map((f) => f.name)),
+		widths: new Map(
+			relation.fields.flatMap((field) => {
+				const bytes = fixedValueBytes(field.type)
+				return bytes === undefined ? [] : [[field.column, bytes] as const]
+			})
+		),
 		keyed: mapNonEmpty(relation.primary.fields, (field) =>
 			canonicalKey(relation.name, field.column, baseOf(field.type).carrier)
 		),
