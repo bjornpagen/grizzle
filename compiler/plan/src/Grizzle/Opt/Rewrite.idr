@@ -228,14 +228,14 @@ allRulesComplete DecorrelateDomain      = Refl
 |||
 ||| - `AxBuiltinNullity`: a built-in operator over non-NULL operands is non-NULL, so a predicate an existence test
 |||   becomes is two-valued wherever it is printed, under NOT and OR alike (Neon r22, precondition 4);
-||| - `AxBtreeLeadingPrefix`: a key the rule reads is enforced by a unique btree index, so no two rows share it
-|||   (`SelfJoinCollapse`, `KeyedAggregation`, and `DecorrelateDomain` where a set-headed right side is read as one row
-|||   per binding because its head determines a key of every atom).
+||| - `AxUniqueKey`: a key the rule reads is enforced by a non-partial, non-deferrable UNIQUE or PRIMARY KEY btree over
+|||   its full column list, so no two rows share it (`SelfJoinCollapse`, `KeyedAggregation`, and `DecorrelateDomain`
+|||   where a set-headed right side is read as one row per binding because its head determines a key of every atom).
 public export
 ruleAxioms : RuleId -> List PgAxiomId
-ruleAxioms SelfJoinCollapse = [AxBtreeLeadingPrefix]
-ruleAxioms KeyedAggregation = [AxBtreeLeadingPrefix]
-ruleAxioms DecorrelateDomain = [AxBtreeLeadingPrefix]
+ruleAxioms SelfJoinCollapse = [AxUniqueKey]
+ruleAxioms KeyedAggregation = [AxUniqueKey]
+ruleAxioms DecorrelateDomain = [AxUniqueKey]
 ruleAxioms SemijoinOneRow   = [AxBuiltinNullity]
 ruleAxioms SemijoinOverArms = [AxBuiltinNullity]
 ruleAxioms SelectTrue       = []
@@ -271,7 +271,7 @@ data ArmsLeft : Type where
   ArmsRemain   : ArmsLeft
 
 ||| Why a dependent join's right region has one row per binding: its head is a bag, or a set whose terms determine a
-||| key of every atom (the closure's proof; it rests on `AxBtreeLeadingPrefix`).
+||| key of every atom (the closure's proof; it rests on `AxUniqueKey`).
 public export
 data OneRowPerBinding : Type where
   BagRight      : OneRowPerBinding

@@ -171,10 +171,15 @@ firstSameRow f = go emptyMap
       (IsTrue ordered, Found same) => Pair (cast a) (cast b) ordered same
       _                            => probe as b
 
+    ||| The earlier atoms of a relation (none before its first).
+    earlierOf : Lookup (List Nat) -> List Nat
+    earlierOf (Found as) = as
+    earlierOf Missing    = []
+
     go : TotalMap QualName (List Nat) -> List (Nat, QualName) -> SameRowPair f
     go _ [] = NoPair
     go seen ((b, k) :: rest) =
-      let earlier = lookupOr [] (lookupMap k seen) in
+      let earlier = earlierOf (lookupMap k seen) in
       case probe (reverse earlier) b of
         NoPair => go (insertMap k (b :: earlier) seen) rest
         found  => found

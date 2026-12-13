@@ -15,6 +15,7 @@
 module Grizzle.Opt.Passes
 
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Logical.Expr
@@ -319,15 +320,26 @@ mutual
   atomCalls (AtomsSnoc rest (AtomRows _ _))     = atomCalls rest
   atomCalls (AtomsSnoc rest (AtomValues _ _))   = atomCalls rest
 
+||| A call's row bound: its function's declared one, whatever its arguments; for a function that declares none (the
+||| checker refuses every such call, and `envFor` refuses a program holding one), a factor no constant bounds, named
+||| for the function, so no cap is ever proved over it.
+callBound : TotalMap String Nat -> String -> String -> CardBound
+callBound declared fn _ = case lookupMap fn declared of
+  Found n => atMost n
+  Missing => MkCardBound 1 ["call " ++ fn] (MkExponent 0 1)
+
 ||| The passes' environment of an installation's declared call bounds, once every call a program reads has one: the
 ||| checker refuses a call to a function that declares no row bound, so a call without one here is the engine's own
 ||| error. The bound handed to Analysis.Bounds.outerCap is the function's declared one, whatever its arguments.
 envFor : CallBounds -> LogicalProgram -> Outcome OptEnv
 envFor cb prog =
-  andThen (traverseProgramRels (\r => Done (r, callsIn r)) prog) (\(_, fns) =>
-    case filter (\fn => isMissing (callRowBound cb fn)) fns of
-      []        => Done (MkOptEnv (\fn, _ => atMost (lookupOr 0 (callRowBound cb fn))))
-      (fn :: _) => Internal (MkIce ("the optimizer met a call to " ++ fn ++ ", which declares no row bound")))
+  andThen (traverseProgramRels (\r => Done (r, callsIn r)) prog) (\(_, fns) => resolve emptyMap fns)
+  where
+    resolve : TotalMap String Nat -> List String -> Outcome OptEnv
+    resolve declared [] = Done (MkOptEnv (callBound declared))
+    resolve declared (fn :: fns) = case callRowBound cb fn of
+      Found n => resolve (insertMap fn n declared) fns
+      Missing => Internal (MkIce ("the optimizer met a call to " ++ fn ++ ", which declares no row bound"))
 
 ||| An optimized program and the rule instances fired in it, which oracle builds validate (`Oracle.Validate`). Its
 ||| constructor is private: `optimizeProgram` alone builds one, so a log is always the one its program's passes fired.
