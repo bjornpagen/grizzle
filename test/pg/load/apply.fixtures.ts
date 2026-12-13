@@ -322,7 +322,9 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 		let at = 0
 		while (pending.length > 0) {
 			const run = packedOf(pending, batch)
-			let done: { readonly kind: "none" } | { readonly kind: "done"; readonly outcome: LoadOutcome } = {
+			let done:
+				| { readonly kind: "none" }
+				| { readonly kind: "done"; readonly outcome: LoadOutcome } = {
 				kind: "none"
 			}
 			const first = defined(run[0], "an index within its array")
@@ -347,7 +349,8 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 					continue
 				}
 				/** A call done before it waited applied the run already: its outcome is the run's, never sent again. */
-				done = { kind: "done", outcome: yield* ended }
+				const finished = yield* Effect.fromResult(ended)
+				done = { kind: "done", outcome: finished }
 			}
 			const racing = done.kind === "none" && killed.has(first) && !raced.has(first)
 			if (racing) {
@@ -357,10 +360,13 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 				done.kind === "done"
 					? done.outcome
 					: racing
-						? yield* Effect.map(racedBy(installed, batch, first, call(run)), ({ race, outcome }) => {
-								races.push(race)
-								return outcome
-							})
+						? yield* Effect.map(
+								racedBy(installed, batch, first, call(run)),
+								({ race, outcome }) => {
+									races.push(race)
+									return outcome
+								}
+							)
 						: yield* call(run)
 			Arr.forEach(run, (i, j) => {
 				const verdict = defined(outcome.verdicts[j], "each document of the call's verdict")
