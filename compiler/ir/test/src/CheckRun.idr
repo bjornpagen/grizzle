@@ -7,6 +7,7 @@ import System
 import Grizzle.Base.Prelude
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
+import ElabRun
 
 %default total
 
@@ -34,6 +35,7 @@ check what ok = do
   putStrLn ((if ok then "ok   " else "FAIL ") ++ what)
   pure ok
 
+covering
 main : IO ()
 main = do
   b <- check "ReadingAttempt key text: two patterns, unbounded alone, bound 245 together" (case patternsBound attemptPatterns of
@@ -53,4 +55,5 @@ main = do
           (not (typeWithin [] (TypeEnum partKind SubsetEvery) (TypeEnum partKind (SubsetSome (MkNonEmpty testKind [])))))
   i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits [] [TypeText [pat "^.{1,255}$"] BytesUnbounded])
   i2 <- check "no index can probe an unbounded text" (not (probeIndexFits [] [TypeText [] BytesUnbounded]))
-  if all id [b, t1, t2, e1, e2, i1, i2] then exitSuccess else exitWith (ExitFailure 1)
+  el <- elabChecks
+  if all id [b, t1, t2, e1, e2, i1, i2, el] then exitSuccess else exitWith (ExitFailure 1)

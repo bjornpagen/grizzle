@@ -2,10 +2,12 @@
 ||| node's path under `description`.
 |||
 ||| This is the first slice (the generate spine's). A query is a union of Datalog rules over base and derived
-||| relations, its selection's conjuncts comparisons of attributes and parameters of one type, its projection terms;
+||| relations, its selection's conjuncts comparisons of attributes and parameters, its projection terms;
 ||| an update program is a call whose changes insert a relation parameter's tuples, one change a relation. Everything
 ||| else is refused NotImplemented at its node (an ordering, a nested relation, a recursive rule, a literal's typing,
-||| an aggregation, `one` cardinality, guards, read-backs, loads), so an admission claims only what it decided.
+||| an aggregation, `one` cardinality, guards, read-backs, loads), so an admission claims only what it decided. Types
+||| are not decided here: Logical.Build elaborates each admitted program, the one typing, and refuses a term's type at
+||| its node.
 module Grizzle.Check.Program
 
 import Data.List
@@ -32,126 +34,101 @@ indexed = go 0
     go n (x :: xs) = (n, x) :: go (S n) xs
 
 --------------------------------------------------------------------------------
--- Expressions of a rule: typed, or refused
+-- The slice: which expressions a rule may hold
 --------------------------------------------------------------------------------
 
--- A type whose `=` is its btree equality: a scalar, a numeric, a text, a refinement type or an enumerated type.
-
+-- This module decides only the slice's shape, by constructor: what a rule's terms are typed as, and every refusal a
+-- type makes (an unknown attribute or parameter, a comparison of two types, an equality that is not identity), is
+-- Logical.Build's elaborator, the one typing.
 
 repeatedNames : List String -> List Nat
 repeatedNames xs = map fst (filter (\(j, x) => elem x (take j xs)) (indexed xs))
 
-||| What an expression of the slice is: a term of a type, a predicate, or refused (its refusals).
-data Typed : Type where
-  Term : TypeDesc -> Typed
-  Predicate : Typed
-  Untyped : List Refusal -> Typed
+||| An expression of the slice by its shape: a leaf term (an attribute or a parameter), a predicate (a comparison, a
+||| conjunction, a disjunction, a negation), or outside the slice (its refusals).
+data Shape : Type where
+  LeafShape : Shape
+  PredicateShape : Shape
+  Outside : List Refusal -> Shape
 
-refusalsOf : Typed -> List Refusal
-refusalsOf (Untyped rs) = rs
+refusalsOf : Shape -> List Refusal
+refusalsOf (Outside rs) = rs
 refusalsOf _ = []
 
-||| What a rule's expressions may name: its atoms' headings, in order, and the program's parameters.
-record RuleEnv where
-  constructor MkRuleEnv
-  atoms : List (QualName, List (String, TypeDesc))
-  params : List ParamDesc
-  refinements : List RefinementDesc
-
 mutual
-  typeOf : RuleEnv -> JsonPath -> ExprDesc -> Typed
-  typeOf sc p (ExprAttribute i a) = case indexList i sc.atoms of
-    Missing => Untyped (notYet p "an attribute of an atom the rule does not hold")
-    Found (rel, heading) => case lookupAssoc a.text heading of
-      Found t => Term t
-      Missing => Untyped [refuseAt p (UnknownAttribute rel a.text NoNearest)]
-  typeOf sc p (ExprParam n) = case findFirst (\q => q.name == n) sc.params of
-    Found q => case q.type of
-      ParamScalar t => Term t
-      _ => Untyped (notYet p "a relation or pattern parameter as a term")
-    Missing => Untyped [refuseAt p (UnknownDeclaration DeclQuery n.text NoNearest)]
-  typeOf sc p (ExprCompare op l r) = case (typeOf sc (p ++ [AtKey "left"]) l, typeOf sc (p ++ [AtKey "right"]) r) of
-    (Term a, Term b) =>
-      if not (typeEq a b) then Untyped (notYet p "a comparison of two types")
-      else case op of
-        CompareEq => if equalityIsIdentity sc.refinements a then Predicate else Untyped (notYet p "an equality of this type")
-        CompareNe => if equalityIsIdentity sc.refinements a then Predicate else Untyped (notYet p "an equality of this type")
-        _ => Untyped (notYet p "an ordering comparison")
-    (x, y) => Untyped (refusalsOf x ++ refusalsOf y ++ (case (x, y) of
-                (Untyped _, _) => []
-                (_, Untyped _) => []
+  shapeOf : JsonPath -> ExprDesc -> Shape
+  shapeOf _ (ExprAttribute _ _) = LeafShape
+  shapeOf _ (ExprParam _) = LeafShape
+  shapeOf p (ExprCompare _ l r) = case (shapeOf (p ++ [AtKey "left"]) l, shapeOf (p ++ [AtKey "right"]) r) of
+    (LeafShape, LeafShape) => PredicateShape
+    (x, y) => Outside (refusalsOf x ++ refusalsOf y ++ (case (x, y) of
+                (Outside _, _) => []
+                (_, Outside _) => []
                 _ => notYet p "a comparison of predicates"))
-  typeOf sc p (ExprAnd (MkNonEmpty a as)) = conjunction sc (p ++ [AtKey "args"]) 0 a as
-  typeOf sc p (ExprOr (MkNonEmpty a as)) = conjunction sc (p ++ [AtKey "args"]) 0 a as
-  typeOf sc p (ExprNot a) = case typeOf sc (p ++ [AtKey "arg"]) a of
-    Predicate => Predicate
-    Untyped rs => Untyped rs
-    Term _ => Untyped (notYet p "a negation of a term")
-  typeOf _ p _ = Untyped (notYet p "this expression")
+  shapeOf p (ExprAnd (MkNonEmpty a as)) = conjunction (p ++ [AtKey "args"]) 0 a as
+  shapeOf p (ExprOr (MkNonEmpty a as)) = conjunction (p ++ [AtKey "args"]) 0 a as
+  shapeOf p (ExprNot a) = case shapeOf (p ++ [AtKey "arg"]) a of
+    PredicateShape => PredicateShape
+    Outside rs => Outside rs
+    LeafShape => Outside (notYet p "a negation of a term")
+  shapeOf p _ = Outside (notYet p "this expression")
 
-  conjunction : RuleEnv -> JsonPath -> Nat -> ExprDesc -> List ExprDesc -> Typed
-  conjunction sc p j e [] = conjunct (typeOf sc (p ++ [AtIndex j]) e) (p ++ [AtIndex j]) Predicate
-  conjunction sc p j e (x :: xs) = conjunct (typeOf sc (p ++ [AtIndex j]) e) (p ++ [AtIndex j]) (conjunction sc p (S j) x xs)
+  conjunction : JsonPath -> Nat -> ExprDesc -> List ExprDesc -> Shape
+  conjunction p j e [] = conjunct (shapeOf (p ++ [AtIndex j]) e) (p ++ [AtIndex j]) PredicateShape
+  conjunction p j e (x :: xs) = conjunct (shapeOf (p ++ [AtIndex j]) e) (p ++ [AtIndex j]) (conjunction p (S j) x xs)
 
-  conjunct : Typed -> JsonPath -> Typed -> Typed
-  conjunct Predicate _ Predicate = Predicate
-  conjunct (Term _) at r = Untyped (notYet at "a term as a conjunct" ++ refusalsOf r)
-  conjunct x _ r = Untyped (refusalsOf x ++ refusalsOf r)
-
-asPredicate : Typed -> JsonPath -> List Refusal
-asPredicate Predicate _ = []
-asPredicate (Term _) p = notYet p "a term as a predicate"
-asPredicate (Untyped rs) _ = rs
+  conjunct : Shape -> JsonPath -> Shape -> Shape
+  conjunct PredicateShape _ PredicateShape = PredicateShape
+  conjunct LeafShape at r = Outside (notYet at "a term as a conjunct" ++ refusalsOf r)
+  conjunct x _ r = Outside (refusalsOf x ++ refusalsOf r)
 
 --------------------------------------------------------------------------------
 -- Rules and queries
 --------------------------------------------------------------------------------
 
-atomEnv : CheckedSchema -> JsonPath -> List (Nat, AtomDesc) -> (List (QualName, List (String, TypeDesc)), List Refusal)
-atomEnv _ _ [] = ([], [])
-atomEnv c p ((j, a) :: rest) =
-  let (more, rs) = atomEnv c p rest
-      at = p ++ [AtIndex j, AtKey "source"]
-  in case a.source of
-       SourceRelation n => case relationNamed c n.text of
-         Found (q, r) => ((q, headingOf r) :: more, rs)
-         Missing => (more, refuseAt at (UnknownDeclaration DeclRelation n.text NoNearest) :: rs)
-       _ => (more, notYet at "an atom over a query, a parameter, the rule itself or a function" ++ rs)
+atomRefusals : CheckedSchema -> JsonPath -> (Nat, AtomDesc) -> List Refusal
+atomRefusals c p (j, a) =
+  let at = p ++ [AtIndex j, AtKey "source"] in
+  case a.source of
+    SourceRelation n => case relationNamed c n.text of
+      Found _ => []
+      Missing => [refuseAt at (UnknownDeclaration DeclRelation n.text NoNearest)]
+    _ => notYet at "an atom over a query, a parameter, the rule itself or a function"
 
-bindingRefusals : RuleEnv -> JsonPath -> Nat -> List BindingDesc -> List Refusal
-bindingRefusals sc p i bs = concatMap check (indexed bs)
+bindingRefusals : JsonPath -> List BindingDesc -> List Refusal
+bindingRefusals p bs = concatMap check (indexed bs)
   where
     check : (Nat, BindingDesc) -> List Refusal
-    check (k, MkBinding a v) =
+    check (k, MkBinding _ v) =
       let at = p ++ [AtIndex k] in
-      case typeOf sc (at ++ [AtKey "value"]) v of
-        Term t => case typeOf sc at (ExprAttribute i a) of
-          Term u => if typeEq t u then [] else notYet at "a binding of two types"
-          x => refusalsOf x
+      case shapeOf (at ++ [AtKey "value"]) v of
+        LeafShape => []
         x => refusalsOf x ++ notYet at "a binding to a predicate"
 
-ruleRefusals : CheckedSchema -> List ParamDesc -> JsonPath -> RuleDesc -> List Refusal
-ruleRefusals c params p r =
-  let (envAtoms, atomRefusals) = atomEnv c (p ++ [AtKey "atoms"]) (indexed r.atoms)
-      sc = MkRuleEnv envAtoms params (concatMap (.refinements) (neToList (checkedDesc c).schemas))
-  in if not (null atomRefusals) then atomRefusals
-     else concatMap (\(i, a) => bindingRefusals sc (p ++ [AtKey "atoms", AtIndex i, AtKey "bindings"]) i a.bindings)
-                    (indexed r.atoms)
-          ++ concatMap (\(j, e) => let at = p ++ [AtKey "selection", AtIndex j] in asPredicate (typeOf sc at e) at)
-                       (indexed r.selection)
-          ++ map (\j => refuseAt (p ++ [AtKey "projection", AtIndex j]) (NotImplemented "a projection naming an attribute twice"))
-                 (repeatedNames (map (.name.text) (neToList r.projection)))
-          ++ concatMap (\(j, h) => let at = p ++ [AtKey "projection", AtIndex j, AtKey "head"] in case h.head of
-                          HeadTerm e => case typeOf sc (at ++ [AtKey "value"]) e of
-                            Term _ => []
-                            x => refusalsOf x ++ (case x of { Predicate => notYet at "a predicate as a term"; _ => [] })
-                          _ => notYet at "an aggregation")
-                       (indexed (neToList r.projection))
+ruleRefusals : CheckedSchema -> JsonPath -> RuleDesc -> List Refusal
+ruleRefusals c p r =
+  let atomRs = concatMap (atomRefusals c (p ++ [AtKey "atoms"])) (indexed r.atoms) in
+  if not (null atomRs) then atomRs
+  else concatMap (\(i, a) => bindingRefusals (p ++ [AtKey "atoms", AtIndex i, AtKey "bindings"]) a.bindings) (indexed r.atoms)
+       ++ concatMap (\(j, e) => let at = p ++ [AtKey "selection", AtIndex j] in case shapeOf at e of
+                       PredicateShape => []
+                       LeafShape => notYet at "a term as a predicate"
+                       Outside rs => rs)
+                    (indexed r.selection)
+       ++ map (\j => refuseAt (p ++ [AtKey "projection", AtIndex j]) (NotImplemented "a projection naming an attribute twice"))
+              (repeatedNames (map (.name.text) (neToList r.projection)))
+       ++ concatMap (\(j, h) => let at = p ++ [AtKey "projection", AtIndex j, AtKey "head"] in case h.head of
+                       HeadTerm e => case shapeOf (at ++ [AtKey "value"]) e of
+                         LeafShape => []
+                         PredicateShape => notYet at "a predicate as a term"
+                         Outside rs => rs
+                       _ => notYet at "an aggregation")
+                    (indexed (neToList r.projection))
 
-bodyRefusals : CheckedSchema -> List ParamDesc -> JsonPath -> RelationExprDesc -> List Refusal
-bodyRefusals c params p (RelRules (MkNonEmpty r [])) = ruleRefusals c params (p ++ [AtKey "arms", AtIndex 0]) r
-bodyRefusals _ _ p (RelRules _) = notYet (p ++ [AtKey "arms"]) "a union of several rules"
-bodyRefusals _ _ p _ = notYet p "a relation expression other than a union of rules"
+bodyRefusals : CheckedSchema -> JsonPath -> RelationExprDesc -> List Refusal
+bodyRefusals c p (RelRules (MkNonEmpty r [])) = ruleRefusals c (p ++ [AtKey "arms", AtIndex 0]) r
+bodyRefusals _ p (RelRules _) = notYet (p ++ [AtKey "arms"]) "a union of several rules"
+bodyRefusals _ p _ = notYet p "a relation expression other than a union of rules"
 
 ||| Proof that a query's every node is decided well formed. Decided only by admitPrograms.
 export
@@ -188,7 +165,7 @@ queryRefusals c p q =
                (indexed q.params)
   ++ map (\j => refuseAt (p ++ [AtKey "params", AtIndex j]) (NotImplemented "two parameters of one name"))
          (repeatedNames (map (.name.text) q.params))
-  ++ bodyRefusals c q.params (p ++ [AtKey "body"]) q.body
+  ++ bodyRefusals c (p ++ [AtKey "body"]) q.body
 
 --------------------------------------------------------------------------------
 -- Update programs
