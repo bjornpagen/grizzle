@@ -36,13 +36,7 @@ indexed = go 0
 --------------------------------------------------------------------------------
 
 -- A type whose `=` is its btree equality: a scalar, a numeric, a text, a refinement type or an enumerated type.
-plainEquality : TypeDesc -> Bool
-plainEquality (TypeScalar _) = True
-plainEquality (TypeNumeric _) = True
-plainEquality (TypeText _ _) = True
-plainEquality (TypeRefinement _) = True
-plainEquality (TypeEnum _ _) = True
-plainEquality _ = False
+
 
 repeatedNames : List String -> List Nat
 repeatedNames xs = map fst (filter (\(j, x) => elem x (take j xs)) (indexed xs))
@@ -62,6 +56,7 @@ record RuleEnv where
   constructor MkRuleEnv
   atoms : List (QualName, List (String, TypeDesc))
   params : List ParamDesc
+  refinements : List RefinementDesc
 
 mutual
   typeOf : RuleEnv -> JsonPath -> ExprDesc -> Typed
@@ -79,8 +74,8 @@ mutual
     (Term a, Term b) =>
       if not (typeEq a b) then Untyped (notYet p "a comparison of two types")
       else case op of
-        CompareEq => if plainEquality a then Predicate else Untyped (notYet p "an equality of this type")
-        CompareNe => if plainEquality a then Predicate else Untyped (notYet p "an equality of this type")
+        CompareEq => if equalityIsIdentity sc.refinements a then Predicate else Untyped (notYet p "an equality of this type")
+        CompareNe => if equalityIsIdentity sc.refinements a then Predicate else Untyped (notYet p "an equality of this type")
         _ => Untyped (notYet p "an ordering comparison")
     (x, y) => Untyped (refusalsOf x ++ refusalsOf y ++ (case (x, y) of
                 (Untyped _, _) => []
@@ -138,7 +133,7 @@ bindingRefusals sc p i bs = concatMap check (indexed bs)
 ruleRefusals : CheckedSchema -> List ParamDesc -> JsonPath -> RuleDesc -> List Refusal
 ruleRefusals c params p r =
   let (envAtoms, atomRefusals) = atomEnv c (p ++ [AtKey "atoms"]) (indexed r.atoms)
-      sc = MkRuleEnv envAtoms params
+      sc = MkRuleEnv envAtoms params (concatMap (.refinements) (neToList (checkedDesc c).schemas))
   in if not (null atomRefusals) then atomRefusals
      else concatMap (\(i, a) => bindingRefusals sc (p ++ [AtKey "atoms", AtIndex i, AtKey "bindings"]) i a.bindings)
                     (indexed r.atoms)

@@ -7,4 +7,5 @@ opts = "--total"
 sourcedir = "src"
 main = IrTest
 executable = grizzle-ir-test
-modules = IrTest
+modules = IrTest,
+          CheckTest

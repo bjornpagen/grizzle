@@ -97,7 +97,10 @@ mutual
   typeRefusals ds p (TypeSum n) = known ds p DeclSum n ++ [refuseAt p (NotImplemented "a sum-typed value")]
   typeRefusals ds p (TypeEnum n _) = known ds p DeclEnumeration n
   typeRefusals ds p (TypeSet n) = known ds p DeclEnumeration n
-  typeRefusals _ _ _ = []
+  typeRefusals _ _ (TypeScalar _) = []
+  typeRefusals _ _ (TypeNumeric _) = []
+  typeRefusals _ _ (TypeVector _) = []
+  typeRefusals _ _ (TypeSearch _) = []
 
   known : List Declared -> JsonPath -> DeclKind -> Name -> List Refusal
   known ds p k n = case lookupDecl k n.text ds of
@@ -110,8 +113,18 @@ mutual
 
 ||| The most bytes a datum of a key column takes in an index entry, and its alignment: PostgreSQL's typlen and
 ||| typalign, a varlena counted with its 4-byte header at its longest, uncompressed.
+||| A type's alignment (PostgreSQL's typalign): char, short, int or double.
+data Align = Align1 | Align2 | Align4 | Align8
+
+-- The most padding a datum of the alignment takes before it.
+alignPad : Align -> Nat
+alignPad Align1 = 0
+alignPad Align2 = 1
+alignPad Align4 = 3
+alignPad Align8 = 7
+
 data KeyDatum : Type where
-  Datum : (bytes : Nat) -> (align : Nat) -> KeyDatum
+  Datum : (bytes : Nat) -> Align -> KeyDatum
   ||| A text of no byte bound.
   UnboundedText : KeyDatum
   ||| A column the first slice does not size yet.
@@ -122,11 +135,11 @@ data KeyDatum : Type where
 mutual
   plainDatum : TypeDesc -> KeyDatum
   plainDatum (TypeScalar k) = scalarDatum k
-  plainDatum (TypeNumeric (PrecisionFixed p _)) = Datum (8 + 2 * (cast (p.value `div` 4) + 2)) 4
+  plainDatum (TypeNumeric (PrecisionFixed p _)) = Datum (8 + 2 * (cast (p.value `div` 4) + 2)) Align4
   plainDatum (TypeNumeric PrecisionAny) = Unsized "a numeric of no precision"
   plainDatum (TypeText patterns bytes) = textDatum patterns bytes
   plainDatum (TypeRefinement _) = Unsized "a refinement type over a refinement type"
-  plainDatum (TypeEnum _ _) = Datum 4 4
+  plainDatum (TypeEnum _ _) = Datum 4 Align4
   plainDatum (TypeRange _) = Unsized "a range"
   plainDatum (TypeVector _) = Unsized "a vector"
   plainDatum (TypeSearch _) = Unsized "a text search document"
@@ -134,25 +147,25 @@ mutual
   plainDatum (TypeSet _) = Unsized "a set"
 
   scalarDatum : ScalarKind -> KeyDatum
-  scalarDatum ScalarBool = Datum 1 1
-  scalarDatum ScalarInt2 = Datum 2 2
-  scalarDatum ScalarInt4 = Datum 4 4
-  scalarDatum ScalarInt8 = Datum 8 8
-  scalarDatum ScalarNatural = Datum 8 8
-  scalarDatum ScalarFloat4 = Datum 4 4
-  scalarDatum ScalarFloat8 = Datum 8 8
-  scalarDatum ScalarMoney = Datum 8 8
-  scalarDatum ScalarDate = Datum 4 4
-  scalarDatum ScalarTimestamp = Datum 8 8
-  scalarDatum ScalarUuid = Datum 16 1
+  scalarDatum ScalarBool = Datum 1 Align1
+  scalarDatum ScalarInt2 = Datum 2 Align2
+  scalarDatum ScalarInt4 = Datum 4 Align4
+  scalarDatum ScalarInt8 = Datum 8 Align8
+  scalarDatum ScalarNatural = Datum 8 Align8
+  scalarDatum ScalarFloat4 = Datum 4 Align4
+  scalarDatum ScalarFloat8 = Datum 8 Align8
+  scalarDatum ScalarMoney = Datum 8 Align8
+  scalarDatum ScalarDate = Datum 4 Align4
+  scalarDatum ScalarTimestamp = Datum 8 Align8
+  scalarDatum ScalarUuid = Datum 16 Align1
   scalarDatum ScalarBytea = Unsized "a bytea of no byte bound"
-  scalarDatum ScalarSha256 = Datum 36 4
-  scalarDatum ScalarInet = Datum 23 4
-  scalarDatum ScalarCidr = Datum 23 4
+  scalarDatum ScalarSha256 = Datum 36 Align4
+  scalarDatum ScalarInet = Datum 23 Align4
+  scalarDatum ScalarCidr = Datum 23 Align4
 
   -- A text: its stated bound, or the bound its patterns prove, with its varlena header.
   textDatum : List PatternDesc -> ByteBoundDesc -> KeyDatum
-  textDatum _ (BytesAtMost n) = Datum (4 + cast n.value) 4
+  textDatum _ (BytesAtMost n) = Datum (4 + cast n.value) Align4
   textDatum patterns BytesUnbounded = tightest NoMaxBytes patterns
     where
       narrower : MaxBytes -> MaxBytes -> MaxBytes
@@ -160,25 +173,60 @@ mutual
       narrower NoMaxBytes b = b
       narrower a NoMaxBytes = a
       tightest : MaxBytes -> List PatternDesc -> KeyDatum
-      tightest (AtMostBytes m) [] = Datum (4 + m) 4
+      tightest (AtMostBytes m) [] = Datum (4 + m) Align4
       tightest NoMaxBytes [] = UnboundedText
       tightest acc (pat :: rest) = case parseRegex pat.flags pat.source of
         ParsedRegex r => tightest (narrower acc (maxUtf8Bytes r)) rest
-        RefusedPattern _ => tightest acc rest
+        RefusedPattern _ => Unresolved
 
+
+||| A refinement type's declaration by its name.
+public export
+refinementNamed : String -> List RefinementDesc -> Lookup RefinementDesc
+refinementNamed _ [] = Missing
+refinementNamed n (r :: rs) = if r.name.text == n then Found r else refinementNamed n rs
+
+-- A scalar whose `=` is value identity: not a float, whose `=` holds -0 equal to 0 and so loses a value grizzle keeps.
+public export
+scalarIdentity : ScalarKind -> Bool
+scalarIdentity ScalarFloat4 = False
+scalarIdentity ScalarFloat8 = False
+scalarIdentity _ = True
+
+||| Whether a type's `=` is its btree equality and value identity, a refinement type by its base: what a key and an
+||| equality fact need. Floats are not (-0 = 0); ranges, vectors, search documents, sums and sets are not decided here.
+public export
+baseIdentity : TypeDesc -> Bool
+baseIdentity (TypeScalar k) = scalarIdentity k
+baseIdentity (TypeNumeric _) = True
+baseIdentity (TypeText _ _) = True
+baseIdentity (TypeEnum _ _) = True
+baseIdentity (TypeRefinement _) = False
+baseIdentity (TypeRange _) = False
+baseIdentity (TypeVector _) = False
+baseIdentity (TypeSearch _) = False
+baseIdentity (TypeSum _) = False
+baseIdentity (TypeSet _) = False
+
+public export
+equalityIsIdentity : List RefinementDesc -> TypeDesc -> Bool
+equalityIsIdentity rs (TypeRefinement n) = case refinementNamed n.text rs of
+  Found r => baseIdentity r.base
+  Missing => False
+equalityIsIdentity _ t = baseIdentity t
 
 -- A key column's datum: a refinement type's by its base.
 keyDatum : List RefinementDesc -> TypeDesc -> KeyDatum
-keyDatum rs (TypeRefinement n) = case findFirst (\r => r.name.text == n.text) rs of
+keyDatum rs (TypeRefinement n) = case refinementNamed n.text rs of
   Found r => plainDatum r.base
   Missing => Unresolved
 keyDatum _ t = plainDatum t
 
 -- The name of the widest sized column.
-widestName : List (Name, Nat, Nat) -> String
+widestName : List (Name, Nat, Align) -> String
 widestName xs = go "" 0 xs
   where
-    go : String -> Nat -> List (Name, Nat, Nat) -> String
+    go : String -> Nat -> List (Name, Nat, Align) -> String
     go best _ [] = best
     go best w ((k, b, _) :: rest) = if b > w then go k.text b rest else go best w rest
 
@@ -186,11 +234,23 @@ widestName xs = go "" 0 xs
 saturate : Nat -> Bits32
 saturate n = let i = the Integer (cast n) in if i > 4294967295 then 4294967295 else fromInteger i
 
+-- A float, or a refinement type over one.
+isFloat : TypeDesc -> Bool
+isFloat (TypeScalar ScalarFloat4) = True
+isFloat (TypeScalar ScalarFloat8) = True
+isFloat _ = False
+
+isFloatBased : List RefinementDesc -> TypeDesc -> Bool
+isFloatBased rs (TypeRefinement n) = case refinementNamed n.text rs of
+  Found r => isFloat r.base
+  Missing => False
+isFloatBased _ t = isFloat t
+
 -- The entry's bytes in its worst column order: the 8-byte index tuple header, each datum after at most its
 -- alignment's padding, the whole MAXALIGNed to 8.
-entryBytes : List Nat -> List Nat -> Nat
-entryBytes widths aligns =
-  let raw = cast pgIndexTupleHeaderBytes + sum widths + sum (map (\a => minus a 1) aligns)
+entryBytes : List (Nat, Align) -> Nat
+entryBytes cols =
+  let raw = cast pgIndexTupleHeaderBytes + sum (map (\(b, a) => b + alignPad a) cols)
       r = (the Integer (cast raw)) `mod` 8
   in if r == 0 then raw else raw + cast (8 - r)
 
@@ -210,19 +270,24 @@ keyRefusals rs rel p attrs key =
       datums = concatMap (\(j, k, l) => case l of
                  Found a => [(j, k, keyDatum rs a.type)]
                  Missing => []) found
+      floats = concatMap (\(j, k, l) => case l of
+                 Found a => if isFloatBased rs a.type
+                              then [refuseAt (keyPath ++ [AtIndex j]) (NotImplemented ("a key over the float " ++ k.text ++ " (-0 and 0 are one value of =)"))]
+                              else []
+                 Missing => []) found
       sizing = concatMap (\(j, k, d) => case d of
                  UnboundedText => [refuseAt (keyPath ++ [AtIndex j]) (UnboundedKeyText rel k.text)]
                  Unsized what => [refuseAt (keyPath ++ [AtIndex j]) (NotImplemented ("a key over " ++ what))]
                  Datum _ _ => []
                  Unresolved => []) datums
       sized = concatMap (\(_, k, d) => case d of { Datum b a => [(k, b, a)]; _ => [] }) datums
-      bytes = entryBytes (map (\(_, b, _) => b) sized) (map (\(_, _, a) => a) sized)
+      bytes = entryBytes (map (\(_, b, a) => (b, a)) sized)
       tooWide = if null sizing
                   then (case checkBool (pgBtreeMaxItemBytes < saturate bytes) of
                           IsTrue past => [refuseAt keyPath (KeyTooWide rel (widestName sized) (saturate bytes) pgBtreeMaxItemBytes past)]
                           IsFalse _ => [])
                   else []
-  in unknown ++ repeated ++ tooMany ++ sizing ++ tooWide
+  in unknown ++ repeated ++ tooMany ++ floats ++ sizing ++ tooWide
 
 --------------------------------------------------------------------------------
 -- Relations
@@ -336,7 +401,7 @@ sameSet a b = andB (all (\x => elem x b) a) (all (\x => elem x a) b)
 
 -- A side's relation, its attributes and their types, or its refusals.
 data SideCheck : Type where
-  SideOk : QualName -> List String -> List TypeDesc -> RelationDesc -> SideCheck
+  SideOk : QualName -> NonEmpty (String, TypeDesc) -> RelationDesc -> SideCheck
   SideRefused : List Refusal -> SideCheck
 
 sideCheck : List (Nat, SchemaDesc) -> JsonPath -> SideDesc -> SideCheck
@@ -352,8 +417,9 @@ sideCheck layers p s = case relationIn layers s.relation.text of
             unknown = concatMap (\(j, (a, t)) => case t of
                         Found _ => []
                         Missing => [refuseAt (p ++ [AtKey "terms", AtIndex j]) (UnknownAttribute rel a NoNearest)]) (indexed typed)
-        in if null unknown then SideOk rel as (concatMap (\(_, t) => case t of { Found x => [x]; Missing => [] }) typed) r
-           else SideRefused unknown
+        in case concatMap (\(a, t) => case t of { Found x => [(a, x)]; Missing => [] }) typed of
+             (c :: cs) => if null unknown then SideOk rel (MkNonEmpty c cs) r else SideRefused unknown
+             [] => SideRefused unknown
 
 -- An insert-only base relation: an inclusion dependency between two is a native FOREIGN KEY PostgreSQL checks itself.
 insertOnlyBase : RelationDesc -> Bool
@@ -367,9 +433,14 @@ constraintRefusals layers p k =
   case k.rule of
     RuleKey s => case sideCheck layers (rp ++ [AtKey "side"]) s of
       SideRefused rs => rs
-      SideOk _ _ _ _ => [refuseAt rp (NotImplemented "a declared key beside the primary key")]
+      SideOk _ _ _ => [refuseAt rp (NotImplemented "a declared key beside the primary key")]
     RuleInclusion f t => case (sideCheck layers (rp ++ [AtKey "from"]) f, sideCheck layers (rp ++ [AtKey "to"]) t) of
-      (SideOk fr fas fts frel, SideOk tr tas tts trel) =>
+      (SideOk fr fcols frel, SideOk tr tcols trel) =>
+        let fas = map fst (neToList fcols)
+            fts = map snd (neToList fcols)
+            tas = map fst (neToList tcols)
+            tts = map snd (neToList tcols)
+        in
         if not (andB (insertOnlyBase frel) (insertOnlyBase trel))
           then [refuseAt rp (NotImplemented "an inclusion dependency over a mutable or derived relation (a set-wise check)")]
         else if length fts /= length tts
@@ -567,3 +638,66 @@ declaredCallBounds _ = MkCallBounds []
 export
 callRowBound : CallBounds -> String -> Lookup Nat
 callRowBound b n = lookupAssoc n b.bounds
+
+||| When an inclusion dependency is enforced: by a native FOREIGN KEY at each statement, or by a set-wise check at
+||| commit.
+public export
+data InclusionEnforcement = Immediate | AtCommit
+
+||| An admitted inclusion dependency's enforcement, by its constraint's path: every one the first slice admits is a native
+||| FOREIGN KEY (NOT DEFERRABLE, C-DDL), so Immediate. Missing: no admitted inclusion dependency of that path.
+export
+inclusionEnforcementOf : CheckedSchema -> DeclPath -> Lookup InclusionEnforcement
+inclusionEnforcementOf c (MkDeclPath DeclConstraint q) =
+  case firstFound (\s => if s.name.text == q.schema.schemaText
+                           then findFirst (\k => k.name.text == q.name) s.constraints
+                           else Missing) (neToList c.desc.schemas) of
+    Found k => case k.rule of
+      RuleInclusion _ _ => Found Immediate
+      _ => Missing
+    Missing => Missing
+inclusionEnforcementOf _ _ = Missing
+
+||| A computed attribute's input attributes, by relation and attribute. The first slice refuses computed attributes, so
+||| every attribute answers Missing (not computed).
+export
+computedInputs : CheckedSchema -> QualName -> String -> Lookup (List String)
+computedInputs _ _ _ = Missing
+
+||| What bounds a column's value in UTF-8 bytes: not a text, a text of at most n bytes (stated, or proved by its
+||| patterns), or a text of no byte bound (exactly what key sizing refuses as UnboundedKeyText).
+public export
+data TextBound = NotText | BytesAtMostOf Nat | NoByteBound
+
+-- A type's text bound, a refinement type by its base.
+baseTextBound : TypeDesc -> TextBound
+baseTextBound (TypeText _ (BytesAtMost n)) = BytesAtMostOf (cast n.value)
+baseTextBound (TypeText patterns BytesUnbounded) = go NoMaxBytes patterns
+  where
+    narrower : MaxBytes -> MaxBytes -> MaxBytes
+    narrower (AtMostBytes a) (AtMostBytes b) = AtMostBytes (min a b)
+    narrower NoMaxBytes b = b
+    narrower a NoMaxBytes = a
+
+    go : MaxBytes -> List PatternDesc -> TextBound
+    go (AtMostBytes m) [] = BytesAtMostOf m
+    go NoMaxBytes [] = NoByteBound
+    go acc (pat :: rest) = case parseRegex pat.flags pat.source of
+      ParsedRegex r => go (narrower acc (maxUtf8Bytes r)) rest
+      RefusedPattern _ => go acc rest
+baseTextBound _ = NotText
+
+textBoundOfType : List RefinementDesc -> TypeDesc -> TextBound
+textBoundOfType rs (TypeRefinement n) = case refinementNamed n.text rs of
+  Found r => baseTextBound r.base
+  Missing => NotText
+textBoundOfType _ t = baseTextBound t
+
+||| A column's text bound, by relation and attribute. Missing: no such column.
+export
+textBoundOf : CheckedSchema -> QualName -> String -> Lookup TextBound
+textBoundOf c q a = case relationOf c q of
+  Found r => case lookupAssoc a (headingOf r) of
+    Found t => Found (textBoundOfType (concatMap (.refinements) (neToList c.desc.schemas)) t)
+    Missing => Missing
+  Missing => Missing
