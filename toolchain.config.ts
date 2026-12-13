@@ -1,23 +1,6 @@
 import { toolchain } from "@bjornpagen/devtools/config"
 
 /**
- * Every experiment, a package of its own of scripts run by hand that nothing type-checks, until its verdict deletes it
- * (packages/experiments/<name>/README.md): the one plugin block's tsconfig is a package's to have, and an experiment has
- * none.
- */
-const experiments = { rule: "effect-plugin-block", files: ["packages/experiments/"] } as const
-
-/**
- * consumer-dump.sh's rewriters of a consumer copy's sources (scripts/consumer-dump/), JavaScript run by node over the
- * TypeScript 5 parser they load by path (TypeScript 7 ships no JavaScript API): another program's syntax read by its own
- * untyped API, nothing grizzle's typecheck could read, as the upstream repro is.
- */
-const consumerDumpRewriters = {
-	rule: "ts-only-extensions",
-	files: ["scripts/consumer-dump/"]
-} as const
-
-/**
  * grizzle's toolchain: the rules and diagnostics it rejects, the workspace gate's exceptions, its Effect-free packages
  * and its packs. The grizzle pack's names, and every lint rule's exceptions, are oxlint.config.ts's.
  */
@@ -129,11 +112,9 @@ export default toolchain({
 		}
 	},
 	exceptions: [
-		{ rule: "ts-only-extensions", files: ["upstream/v8-unicode-end-anchor-astral-class/repro.js"] },
-		experiments,
-		consumerDumpRewriters
+		{ rule: "ts-only-extensions", files: ["upstream/v8-unicode-end-anchor-astral-class/repro.js"] }
 	],
-	effectFree: ["packages/engine", "packages/openapi", "packages/text"],
+	effectFree: ["packages/schema", "packages/text"],
 	packs: { grizzle: true },
 	bannedPackages: []
 })

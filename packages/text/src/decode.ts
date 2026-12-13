@@ -5,10 +5,8 @@
  * character of the text, never stripped (`ignoreBOM`). U+FEFF is a scalar like any other, which a stored text, a JSON
  * body or a token may begin with, and a TextDecoder's defaults would drop it from the start of every decode, so the
  * text read would be another value than the one the bytes hold. It imports nothing and runs wherever JavaScript does, a
- * browser included: the CLI generator carries it into every package it emits as the generated runtime's
- * `runtime/utf8.ts` (packages/cli-generator/src/emit/runtime.ts), where no other module of grizzle-text is, so it is
- * written to the generated runtime's standard, Effect's diagnostics among it. grizzle-text's UTF-8 codec (utf8.ts)
- * writes the texts it reads, and mints the texts it makes by `proved`.
+ * browser included. grizzle-text's UTF-8 codec (utf8.ts) writes the texts it reads, and mints the texts it makes by
+ * `proved`.
  */
 
 declare const wellFormedBrand: unique symbol

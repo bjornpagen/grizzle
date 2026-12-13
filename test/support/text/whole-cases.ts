@@ -84,7 +84,7 @@ export const realPatterns: Arr.NonEmptyReadonlyArray<{
 const mebibyte = 1_048_576
 
 /** A pattern its whole automaton passes a bound of, and the bound. */
-export interface Refused {
+interface Refused {
 	readonly kind: "refused"
 	readonly label: string
 	readonly xsd: string
@@ -97,7 +97,7 @@ export interface Refused {
 }
 
 /** An admitted pattern, a text, whether the pattern holds it, and whether its count is past the states. */
-export interface Admitted {
+interface Admitted {
 	readonly kind: "admitted"
 	readonly label: string
 	readonly xsd: string

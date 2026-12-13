@@ -2,40 +2,31 @@
 
 The code and the tests are the specification. A behaviour is defined by what the packages' sources do and what
 `test/` checks against PostgreSQL. A change that alters a documented behaviour changes the test that pins it in the same
-commit. A consumer takes four packages, `@bjornpagen/grizzle`, `@bjornpagen/grizzle-engine`, `@bjornpagen/grizzle-openapi`
-and `@bjornpagen/grizzle-text`, from the repository itself; none is published.
+commit. Branch `next` is grizzle v2 (docs/next-cut.md): the compiler is Idris, under `compiler/`; the API, the runtime,
+the edge and the oracle are TypeScript, under `packages/`.
 
 ## Layout
 
-The repository is a pnpm workspace of the four packages a consumer takes, a text package, an engine, the OpenAPI
-document's package and a shell, the local cluster's package, the dev tools and the testing library, with the tests, benches and scripts at its root:
+The repository is a pnpm workspace of grizzle's packages, every directory under `packages/`, with the Idris compiler,
+the dev tools and the testing library beside them and the tests and scripts at its root:
 
+- **`compiler/`** is the compiler, in Idris 2: one directory per Idris package (`compiler/README.md`). It reads a
+  `Desc` and writes an installation's migrations, snapshot, generated modules and documents.
 - **`packages/text`** (`@bjornpagen/grizzle-text`) is grizzle's text primitives and its one regex engine,
-  dependency-free and browser-safe: code point order, UTF-8, XML's whiteSpace collapse and replace, the regex IR, its
-  parsers, automata and printer, and the base they stand on. The engine and the shell depend on it.
-
-- **`packages/engine`** (`@bjornpagen/grizzle-engine`) is the pure engine: the authoring API, checking, analysis,
-  lowering, the installation and the migrations it plans. It has no runtime Effect: it imports from `effect` only with
-  `import type`, loads no Node module but `node:crypto`, and reads no clock, randomness, environment or I/O, and nothing
-  in it is async. Absence is `T | undefined`, or a named variant where the absence means something; never a sentinel.
-  A pass's expected failure is the engine's Result (`packages/text/src/base/result.ts`, re-exported by `packages/engine/src/plan/common.ts`), and the public builders
-  throw the one plain `CompileError`.
-- **`packages/openapi`** (`@bjornpagen/grizzle-openapi`) is a login's OpenAPI 3.2 document, the one owner of its
-  format: its writer (`src/openapi.ts`), which reads the login's served file and whose text `grizzle generate` writes
-  as `openapi/<login>.json` and `grizzle check` compares, and its reader (`src/document.ts`), the client's reading of
-  the login's wire back from the document's `x-grizzle-wire`, browser-safe. It reads the engine through the engine's
-  facades, `plan/openapi.ts` and `plan/client.ts`, holds to the engine's rules (no runtime Effect, no Node module), and
-  the shell depends on it; the engine imports nothing of it.
-- **`packages/grizzle`** (`@bjornpagen/grizzle`) is the Effect shell: the adapter (`src/adapter`: the Db, the
-  DbLayer, which compiles the login's workloads once at startup and checks their access paths against the snapshot,
-  the wire, admission, the migration runner), the command line (`src/cli`), and `src/index.ts`, which
-  re-exports the engine's authoring API so an application imports from one place. Its `skills/grizzle/SKILL.md` is the
-  agent skill a consumer copies from its submodule.
-- **`packages/cli-generator`** (`@bjornpagen/grizzle-cli-generator`) is the CLI generator: an OpenAPI 3.0, 3.1 or 3.2
-  document, a login's `openapi/<login>.json` among them, to the source of a standalone Effect CLI. It is a package of
-  its own that nothing imports (`.fallowrc.json`'s `cli-generator` zones), held to every rule of grizzle's; its pipeline
-  stages, its generated runtime (`src/runtime-src`, which it writes verbatim into each package it emits, and which
-  therefore imports no grizzle package) and its tests are its README's. Its code keeps its MIT license.
+  dependency-free and browser-safe: code point order, UTF-8, NFC, SHA-256, XML's whiteSpace collapse and replace, the
+  regex IR, its parsers, automata and printer, and the base they stand on. It loads no Effect at run time and no Node
+  module, and reads no clock, randomness, environment or I/O.
+- **`packages/pg`** (`@bjornpagen/grizzle-pg`) is the PostgreSQL 19 pin and its build, and the postmasters the test
+  clusters run.
+- **`packages/run`** (`@bjornpagen/grizzle-run`) is the runtime: a thin Effect layer over node-postgres that runs the
+  programs a generated `<m>.schema.g.js` exports. A write is one call of its installed function.
+- **The API, the edge and the oracle** (`packages/schema`, `packages/edge`, `packages/oracle`) join the workspace with
+  their first sources: each package's `package.json`, its `tsconfig.json` extending the root's (as `packages/run`'s
+  does), its zone in `.fallowrc.json` and its line in the root `tsconfig.json`'s references when it is composite.
+- **`grizzle generate`** is the Turbo task `generate` (`turbo.json`): a package with schema modules declares a
+  `generate` script, and the task's key holds its sources, its `grizzle.config.ts`, its committed migrations and the
+  compiler, so an unchanged schema reruns nothing; its outputs, the generated pairs, migrations and documents, are
+  committed.
 - **`vendor/toolchain`** is the [toolchain](https://github.com/bjornpagen/toolchain), every repository's one copy of
   the dev tools and the testing library, a git submodule pinned by commit (`git submodule update --init` after a clone
   or a pull that moves it). Its two packages join the workspace and run from source: `@bjornpagen/devtools`
@@ -48,40 +39,16 @@ document's package and a shell, the local cluster's package, the dev tools and t
   Effect-free package and its packs; the plugin's names for grizzle, and every lint rule's exceptions, are
   `oxlint.config.ts`'s. A fix to either goes to the toolchain repository, and grizzle takes it by moving the
   submodule.
-- **`test/`, `bench/` and `scripts/`** reach the engine's and the shell's modules through the root's `#` subpath
-  imports: `#compiler/*` is the engine's `src`, `#adapter/*` and `#cli/*` the shell's, `#index.ts` the shell's entry
-  point; the text package and the OpenAPI document's package they import by their names.
-- **Test layering.** The test tiers, `test/unit`, `test/pg`, `test/types` and `test/schedules`, each import their own
-  tier and the shared layer alone: `test/support`, and bench's shared harness, the modules a test reads beside a bench
-  (`oxlint.config.ts` SHARED_BENCH), which measure time, as bench's own code does and test scope's lint refuses, so
-  they stay under `bench/`. `test/support`, `bench/` and `scripts/` import no tier, and a test imports no other bench
-  module. A test directory, `test/<tier>/<directory>`, reads its own modules and the shared layer's: a module two
-  directories or two tiers read is shared test code, and lives in `test/support`, under its tier's name when it came
-  from one (`test/support/unit/compute/support.ts`, `test/support/pg/cli/support.ts`). The root lint holds the
-  tiers (`oxlint.config.ts` TEST_TIERS, `tierLayering`: an import of another tier's module, or of a bench module
-  outside SHARED_BENCH, is `no-restricted-imports`).
-
-  The root's typecheck is one program, checked by one checker (the toolchain's ONE_CHECKER), so each type it needs is
-  built once: `pnpm types` took 97 s at 2.5 GB where 7 checkers took 54 to 63 s at 3.1 GB, with the same CPU, 88 s
-  against 90 (TYPECOST, 2026-11-27). Its wall time would come back by programs checked side by side, one for each group
-  of test directories, each reading `test/support` as declarations, which no program would then check again; but
-  `test/support` emits no declarations today. Built as a composite project it refused 126 of them: 102 TS4023, an
-  inferred type naming an engine type that is not exported (ArrayMember 22, Attachment 17, ParamValue 15, Fixed 15,
-  UnionArm 11, NodeInspectSymbol 6, and about 20 more names once each: the scalar descriptors' `*Type` and
-  `*Descriptor`, Lost, KeyNeeds, HeadEntry, Dep, DescTypes, LiteralRefusal, Migrated); 7 TS5088, an inferred type of
-  cyclic structure (batch.ts checkedBatch, measured.ts measuredEach, cli/support.ts memberAt, fixtures/api/queue.ts
-  queueQueries, substrate.ts lentLayer and isolatedLayer); 5 TS7056, an inferred type longer than the compiler
-  serializes (fixtures/api/platform.ts's schema and programs); 2 TS4026; 2 TS6307 (env.ts reads `pg.config.ts` and
-  `packages/pg/src/pin.ts`, outside the project); and 8 others (TS2305, TS2527). Without declarations each program
-  checks again the support it reads: a split by tier made 39.5 million instantiations where the one program makes
-  23.7 million, about 73 s and 4.3 GB side by side. The fix is grizzle's exported type surface, a design item after
-  PIN 3: no inferred type that names an unexported internal (TS4023), and named level and program types where an
-  inferred one cannot be written (TS7056, TS5088). It is a consumer's fix too: a package such as qti-pie's pantry could
-  then emit declarations, so the ledger reads its level chain once rather than deriving it again in every program.
-- **`.agents/skills/`** is the one agent skills folder: `.claude/skills` and `.cursor/skills` link to it, its `grizzle`
-  links the shell's shipped skill, its `indefensible-numbers` the toolchain's
-  (`vendor/toolchain/packages/devtools/skills/indefensible-numbers`), pnpm links approved dependencies' skills into it (`skills.dirs` and `permissions` in
-  `pnpm-workspace.yaml`) behind its own `.gitignore` there, and a personal skill is `local-<name>`, ignored.
+- **`test/` and `scripts/`** reach the packages by their names, and the root's own modules through its `#` subpath
+  imports (`#test/*`, `#scripts/*`).
+- **Test layering.** Each test tier, a directory of `test/` (`test/unit` today; the runtime's and the oracle's database
+  tiers as they land), imports its own tier and the shared layer alone, `test/support`; `test/support` and `scripts/`
+  import no tier. A module two directories or two tiers read is shared test code, and lives in `test/support`. The root
+  lint holds the tiers (`oxlint.config.ts` TEST_TIERS, `tierLayering`).
+- **`.agents/skills/`** is the one agent skills folder: `.claude/skills` and `.cursor/skills` link to it, its
+  `indefensible-numbers` links the toolchain's (`vendor/toolchain/packages/devtools/skills/indefensible-numbers`), pnpm
+  links approved dependencies' skills into it (`skills.dirs` and `permissions` in `pnpm-workspace.yaml`) behind its own
+  `.gitignore` there, and a personal skill is `local-<name>`, ignored.
 
 ## Development environment
 

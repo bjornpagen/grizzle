@@ -19,10 +19,10 @@ import { sourcePackages } from "#test/unit/dev/optional-members.dictionary.ts"
 import { optionalMembersOf } from "#test/unit/dev/optional-members.fixtures.ts"
 
 /**
- * The members each package still holds, measured on 2026-12-11, which the cutover lanes cut to zero.
- * A bound only ever goes down.
+ * The members each package still holds: none, since the cut deleted the last package that held any (packages/engine,
+ * 333 on 2026-12-11). A bound only ever goes down.
  */
-const remaining: ReadonlyMap<string, number> = new Map([["engine", 333]])
+const remaining: ReadonlyMap<string, number> = new Map()
 
 export const noPackageSourceHoldsAnOptionTypedMember = property.exhaust(sourcePackages, {
 	box: "every package with a source, each module of it read whole",
@@ -46,24 +46,24 @@ export const noPackageSourceHoldsAnOptionTypedMember = property.exhaust(sourcePa
 	kept: [],
 	kills: [
 		{
-			file: "packages/grizzle/src/adapter/db/token.ts",
-			original: 'export const anonymous: Credential = Object.freeze({ kind: "anonymous" })',
+			file: "packages/text/src/base/nonempty.ts",
+			original: "export type NonEmptyReadonlyArray<A> = readonly [A, ...Array<A>]",
 			replacement:
-				'export const anonymous: Credential = Object.freeze({ kind: "anonymous" })\nexport type Presented = Token | undefined',
+				"export type NonEmptyReadonlyArray<A> = readonly [A, ...Array<A>]\nexport type Presented = string | undefined",
 			why: "A type alias names a value that may be absent (`| undefined`), so any field typed by it holds one under another name."
 		},
 		{
-			file: "packages/grizzle/src/adapter/db/token.ts",
-			original: 'export const anonymous: Credential = Object.freeze({ kind: "anonymous" })',
+			file: "packages/text/src/base/nonempty.ts",
+			original: "export type NonEmptyReadonlyArray<A> = readonly [A, ...Array<A>]",
 			replacement:
-				'export const anonymous: Credential = Object.freeze({ kind: "anonymous" })\nexport interface Presented {\n\treadonly token?: Token\n}',
+				"export type NonEmptyReadonlyArray<A> = readonly [A, ...Array<A>]\nexport interface Presented {\n\treadonly token?: string\n}",
 			why: "A field a caller may leave out (`?`): a reader branches on a maybe the domain names no state for."
 		},
 		{
-			file: "packages/grizzle/src/adapter/db/token.ts",
-			original: 'export const anonymous: Credential = Object.freeze({ kind: "anonymous" })',
+			file: "packages/text/src/base/nonempty.ts",
+			original: "export type NonEmptyReadonlyArray<A> = readonly [A, ...Array<A>]",
 			replacement:
-				'export const anonymous: Credential = Object.freeze({ kind: "anonymous" })\nexport const presented = (token: import("effect").Option.Option<Token>): boolean => token._tag === "Some"',
+				'export type NonEmptyReadonlyArray<A> = readonly [A, ...Array<A>]\nexport const presented = (token: import("effect").Option.Option<string>): boolean => token._tag === "Some"',
 			why: "A parameter takes an Option: its caller hands on a maybe instead of the variant of what it holds."
 		}
 	]

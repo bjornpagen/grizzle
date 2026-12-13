@@ -1,7 +1,7 @@
 # The cut: what branch `next` keeps of grizzle v1
 
 Branch `next` forks from main at 79640e5b. grizzle v2 (the architecture's sections 2 and 6) writes the compiler in
-Idris under `compiler/`; the TypeScript side is three things: the API (`packages/api`, schemas and queries as plain
+Idris under `compiler/`; the TypeScript side is three things: the API (`packages/schema`, schemas and queries as plain
 values that run to a `Desc`), the runtime (`packages/run`, a thin Effect layer over node-postgres) and the HTTP edge
 (`packages/edge`). The v1 TypeScript compiler is deleted whole, with its tests and benches. Main keeps every file at
 the fork; a lane that wants v1's code reads it there (`git show 79640e5b:<path>`), never restores it.
@@ -16,12 +16,12 @@ compiler, what imports it, or what only tests or measures it. A file is the comp
 | Directory | Verdict | Reason |
 |---|---|---|
 | `packages/engine` | DELETE | The v1 compiler entire: the type-level DSL (`types/`), the schema and query builders (`schema/`, `query/`, `write/`, `public/`), the checker (`check/`), analyses (`analysis/`, `logical/`, `allen/`, `laws/`), the optimizer and lowering (`lower/`, `program/`, `physical/`), the SQL printer (`sql/`), deploy and diff planning (`deploy/`, `plan/`), and the IR, codecs and live plans they share (`ir/`, `scalar/`, `codec/`, `live/`, `runtime/`, `served/`, `core/`, `domain/`, `text/`). v2's engine is `compiler/`; its codecs are generated per program. |
-| `packages/grizzle` | DELETE | The v1 adapter, CLI, HTTP, MCP and client, each built on the engine's plan IR. One file is carried, not deleted: `src/adapter/live/pgoutput.ts`, the pgoutput decoder the architecture keeps as today's (section 2.5, Live streams), moves to `packages/run/src/live/pgoutput.ts`. The v1 skill (`skills/grizzle`, linked from `.agents/skills/grizzle`) goes with it. |
+| `packages/grizzle` | DELETE | The v1 adapter, CLI, HTTP, MCP and client, each built on the engine's plan IR, and with them v1's client-pipelined writes: a v2 write is one call of its installed function from the first release (Bjorn, 13 Dec), so no write machinery of v1's is kept. One file is carried, not deleted: `src/adapter/live/pgoutput.ts`, the pgoutput decoder the architecture keeps as today's (section 2.5, Live streams), moves to `packages/run/src/live/pgoutput.ts`. The v1 skill (`skills/grizzle`, linked from `.agents/skills/grizzle`) goes with it. |
 | `packages/openapi` | DELETE | Generates OpenAPI from the engine's served plans; v2's engine emits `openapi/<login>.json` itself. |
 | `packages/experiments/ssi-summary` | DELETE | A SERIALIZABLE experiment; v2 bans SERIALIZABLE (architecture section 1.5). |
-| `packages/text` | KEEP | Dependency-free NFC, UTF-8, SHA-256, URI and the regex engine: the runtime's boundary decoders (NFC with an ASCII fast path, byte bounds, shapes) and the API's patterns. The runtime lane reduces it to what it uses (es2026 deletes `base64.ts`). |
+| `packages/text` | KEEP, to reduce | Dependency-free NFC, UTF-8, SHA-256 and URI: the runtime's boundary decoders (NFC with an ASCII fast path, byte bounds, shapes). Its regex engine (`src/regex`, with `base/graph.ts` and `base/tuple-map.ts`, which only it uses) is the v1 compiler's analyses (inclusion, intersection, preimage, ARE and XSD lowering), which v2 writes in Idris: it goes, with its tests and `scripts/gen/ctype`, once the runtime lane settles whether a boundary decoder matches a pattern by a native RegExp the compiler prints (then all of it) or by a carried matcher (then all but that matcher). es2026 deletes `base64.ts`. |
 | `packages/pg` | KEEP | The PostgreSQL 19 pin and build, and the postmasters the test clusters run: the runtime's and the oracle's database tests need them. |
-| `packages/cli-generator` | KEEP | OpenAPI documents to standalone Effect CLIs; it imports nothing of the compiler. Its grizzle tier (`test/grizzle`, which drove v1's CLI) is deleted, with its dev dependency on `@bjornpagen/grizzle`. |
+| `packages/cli-generator` | DELETE | OpenAPI documents to standalone Effect CLIs. psql replaces the CLI (Bjorn, 13 Dec: "hard-delete the OpenAI one because PSQL fully replaces the CLI. We don't need a CLI anymore."). |
 
 ## The rest of the tree
 
@@ -39,19 +39,48 @@ compiler, what imports it, or what only tests or measures it. A file is the comp
 | `scripts/consumer-*`, `scripts/intake.sh`, `scripts/replay-set.sh`, `scripts/dev/{profile,plan-census.ts,connective-list*,star-imports*}`, `scripts/gen/allen` | DELETE | Consumer legs, codemods, profilers and generators of v1's compiler and its consumers' v1 schemas. |
 | `docs/` | KEEP | The rules prose v2 still holds (keys and limits, the schema's semantics, errors and concurrency); each page is rewritten as v2's surface lands. `docs/next-cut.md` is this page. |
 | `README.md` | KEEP, replaced | States v2's layout; v1's examples go with their tests. |
-| `upstream/`, `patches/`, `handoff/`, `research/` | KEEP | Upstream drafts, the arkregex patch (`packages/text`'s and the generator's dependency), and records. |
+| `upstream/`, `patches/`, `handoff/`, `research/` | KEEP | Upstream drafts, the arkregex patch (arkregex is `packages/pg`'s and the tests' dependency), and records. |
 | `vendor/toolchain` | KEEP | The toolchain submodule: typecheck, lint, format, test runner. |
 
 ## v2's layout
 
 | Directory | Owner | What it is |
 |---|---|---|
-| `compiler/` | IDRIS-NEON-FILES | The Idris compiler (`grizzle.ipkg`); `grizzle-compile` reads a `Desc` and writes the generated modules and SQL. |
-| `packages/api` | NEXT-API | `@bjornpagen/grizzle`: the TypeScript API, plain constructors whose values a schema module exports; running it writes the `Desc`. |
-| `packages/run` | NEXT-RUN | `@bjornpagen/grizzle-run`: the runtime over `pg`, imported by generated modules and apps. |
+| `compiler/` | IDRIS-NEON-FILES | The Idris compiler, one directory per Idris package (`compiler/README.md`: `core`, `edsl`, `analyze`, `plan`, `emit`, `den`, `compile`); `compiler/compile/grizzle-compile.ipkg`, the executable, reads a `Desc` and writes the generated modules and SQL. |
+| `packages/schema` | NEXT-API | `@bjornpagen/grizzle-schema`: the TypeScript API, plain constructors whose values a schema module exports; running it writes the `Desc`. |
+| `packages/run` | NEXT-RUN | `@bjornpagen/grizzle-run`: the runtime over `pg`, imported by generated modules and apps; a write is one call of its installed function. |
 | `packages/edge` | NEXT-EDGE | `@bjornpagen/grizzle-edge`: the Effect HTTP server on Cloudflare Workers, Clerk claims. |
 | `packages/oracle` | NEXT-ORACLE | `@bjornpagen/grizzle-oracle`: the differential harness, v1's frozen pin against v2. |
 
-`grizzle generate` is the Turbo task `generate`: inputs are the schema modules (`src/**/*.schema.ts` and what they
-import), `grizzle.config.ts` and the engine's version; outputs are the committed `src/**/*.schema.g.js`,
-`src/**/*.schema.g.d.ts` and `migrations/**`.
+A package joins the workspace (`packages/*`) with its first source, never before: the workspace gate refuses a
+`tsconfig.json` that roots no file, and a package without one. It brings its `package.json`, its `tsconfig.json`
+extending the root's (as `packages/run`'s does; a package for Cloudflare Workers overrides its `lib` and `types`), its zone and rule in `.fallowrc.json` (every file must lie in a zone),
+and its reference in the root `tsconfig.json` when it is composite.
+
+`grizzle generate` is a Turbo task in a consumer's pipeline, the task `generate` (`turbo.json`, which states it once
+for every package): inputs are the package's sources (its schema modules and what they import), its
+`grizzle.config.ts`, its committed migrations (the snapshot among them) and the engine (here the compiler's sources; a
+consumer's lockfile names the engine's version); outputs are the committed `src/**/*.schema.g.js`,
+`src/**/*.schema.g.d.ts`, `migrations/**` (the snapshot among them), `openapi/**`, `mcp/**` and `admin/**`.
+`grizzle check` proves them current in CI.
+
+## What a lane reads from main
+
+Main keeps v1 whole at 79640e5b. The pieces of it the architecture keeps "as today" are built on the v1 compiler's plan
+IR, so they are ported, not carried; each lane reads them there (`git show 79640e5b:<path>`):
+
+- The live replication client, its leader and fan-out: `packages/grizzle/src/adapter/live/{source,leader,listen}.ts`,
+  `packages/grizzle/src/adapter/pool/live.ts`, `packages/engine/src/live/notify.ts`.
+- Transports, TLS, routing and credentials: `packages/grizzle/src/adapter/wire/{websocket,fetch-websocket}.ts`,
+  `packages/grizzle/src/adapter/connection/{config,environment,routing,tls-policy}.ts`,
+  `packages/grizzle/src/adapter/errors/credential.ts`.
+- Deadlines, sessions, pipelines and plans: `packages/grizzle/src/adapter/deadline.ts`,
+  `packages/grizzle/src/adapter/wire/{batch,failure,pool,reap,session,settle,statement}.ts`,
+  `packages/grizzle/src/adapter/explain/plan.ts`.
+- COPY and the binary codecs: `packages/engine/src/codec/{binary,read,scalar,row,recordset}.ts`.
+- HTTP, SSE and MCP: `packages/grizzle/src/http/{sse,events,request,node}.ts`, `packages/grizzle/src/client/sse.ts`,
+  `packages/grizzle/src/mcp/{handler,index}.ts`.
+- The test clusters and their faults: `test/support/{cluster,pg,substrate,memory-tls,wire,wire-tap}.ts`,
+  `test/support/substrate/`, and the OpenAPI 3.2 validator, `test/support/openapi/`.
+
+The oracle reads v1 from a checkout of main at its frozen pin, outside the workspace.

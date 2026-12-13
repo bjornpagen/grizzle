@@ -26,63 +26,6 @@ export type UriFeature =
 /** The RFC's example base (§5.4). */
 const rfcBase = "http://a/b/c/d;p?q"
 
-/**
- * RFC 3986 §5.4's 42 examples, each a reference against the example base and its target: §5.4.1's 23 normal ones and
- * §5.4.2's 19 abnormal ones, the last the strict resolver's reading of a reference that states the base's own scheme.
- *
- * @see {@link https://www.rfc-editor.org/rfc/rfc3986#section-5.4 | RFC 3986, §5.4 Reference Resolution Examples}
- */
-const examples: Arr.NonEmptyReadonlyArray<readonly [reference: string, target: string]> = [
-	["g:h", "g:h"],
-	["g", "http://a/b/c/g"],
-	["./g", "http://a/b/c/g"],
-	["g/", "http://a/b/c/g/"],
-	["/g", "http://a/g"],
-	["//g", "http://g"],
-	["?y", "http://a/b/c/d;p?y"],
-	["g?y", "http://a/b/c/g?y"],
-	["#s", "http://a/b/c/d;p?q#s"],
-	["g#s", "http://a/b/c/g#s"],
-	["g?y#s", "http://a/b/c/g?y#s"],
-	[";x", "http://a/b/c/;x"],
-	["g;x", "http://a/b/c/g;x"],
-	["g;x?y#s", "http://a/b/c/g;x?y#s"],
-	["", "http://a/b/c/d;p?q"],
-	[".", "http://a/b/c/"],
-	["./", "http://a/b/c/"],
-	["..", "http://a/b/"],
-	["../", "http://a/b/"],
-	["../g", "http://a/b/g"],
-	["../..", "http://a/"],
-	["../../", "http://a/"],
-	["../../g", "http://a/g"],
-	["../../../g", "http://a/g"],
-	["../../../../g", "http://a/g"],
-	["/./g", "http://a/g"],
-	["/../g", "http://a/g"],
-	["g.", "http://a/b/c/g."],
-	[".g", "http://a/b/c/.g"],
-	["g..", "http://a/b/c/g.."],
-	["..g", "http://a/b/c/..g"],
-	["./../g", "http://a/b/g"],
-	["./g/.", "http://a/b/c/g/"],
-	["g/./h", "http://a/b/c/g/h"],
-	["g/../h", "http://a/b/c/h"],
-	["g;x=1/./y", "http://a/b/c/g;x=1/y"],
-	["g;x=1/../y", "http://a/b/c/y"],
-	["g?y/./x", "http://a/b/c/g?y/./x"],
-	["g?y/../x", "http://a/b/c/g?y/../x"],
-	["g#s/./x", "http://a/b/c/g#s/./x"],
-	["g#s/../x", "http://a/b/c/g#s/../x"],
-	["http:g", "http:g"]
-]
-
-export const rfcExamples: Arr.NonEmptyReadonlyArray<{
-	readonly base: string
-	readonly reference: string
-	readonly target: string
-}> = Arr.map(examples, ([reference, target]) => ({ base: rfcBase, reference, target }))
-
 /** A path's segment: empty, a dot segment, a name, a name of dots, or percent-encoded dots, which are no dot segment. */
 const segment = element([
 	"",
@@ -181,7 +124,7 @@ const referenceGen: Gen<string> = (source) =>
 	)
 
 /** The situations a reference against a base reaches, read from their texts. */
-export const referenceFeatures = (base: string, reference: string): ReadonlyArray<UriFeature> => {
+const referenceFeatures = (base: string, reference: string): ReadonlyArray<UriFeature> => {
 	const r = partsOf(reference)
 	const reached: ReadonlyArray<readonly [UriFeature, boolean]> = [
 		["a reference with a scheme", r.scheme !== undefined],
@@ -309,7 +252,7 @@ const refusedGen: Gen<Token> = weighted<Token>([
 ])
 
 /** A written path: its tokens, up to five plain ones and, half the time, one refused token among them. */
-export interface DrawnPath {
+interface DrawnPath {
 	readonly tokens: ReadonlyArray<Token>
 }
 

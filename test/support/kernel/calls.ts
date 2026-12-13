@@ -1,6 +1,6 @@
 import { CallCounter, type Coverage } from "@bjornpagen/testing/calls"
 import { Effect } from "effect"
-import { type CountedFunction, keptCounts, siteCounts } from "#test/support/kernel/coverage.ts"
+import { type CountedFunction, siteCounts } from "#test/support/kernel/coverage.ts"
 
 /**
  * The counts of `effect` alone, with its exit: one synchronous block from the counts' restart to their take, in which
@@ -40,18 +40,4 @@ export const callCounts = <A, E, R, K extends string>(
 	effect.pipe(
 		counted,
 		Effect.map(([value, scripts]) => [value, siteCounts(scripts, sites)] as const)
-	)
-
-/**
- * How many times every function of the modules `kept` keeps was called while `effect` ran, with its value: callCounts'
- * counts, of every function rather than of named sites (kernel/coverage.ts keptCounts), in the same one synchronous
- * block (`counted`). A module is kept by its path from the packages' directory.
- */
-export const everyCallCount = <A, E, R>(
-	effect: Effect.Effect<A, E, R>,
-	kept: (file: string) => boolean
-): Effect.Effect<readonly [A, ReadonlyMap<string, number>], E, R | CallCounter> =>
-	effect.pipe(
-		counted,
-		Effect.map(([value, scripts]) => [value, keptCounts(scripts, kept)] as const)
 	)

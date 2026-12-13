@@ -1,28 +1,7 @@
 import type { MatchFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import { defined } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
-import { Array as Arr, Number as Num, Option, Result, String as Str } from "effect"
-
-/** RegExp's flags in the order RegExp.prototype.flags spells them. */
-const FLAG_ORDER = "dgimsuvy"
-
-/** A flags text in that order, each flag at most once and never both u and v: the flags arkregex takes. */
-const orderedFlags = regex("^d?g?i?m?s?[uv]?y?$")
-
-/**
- * A pattern compiled from a source and flags a value holds, its flags read in RegExp's own order. Flags RegExp refuses
- * (a flag twice, an unknown one, both u and v) are refused here with the SyntaxError RegExp throws.
- */
-export const compiledPattern = (source: string, flags: string): RegExp => {
-	const ordered = Arr.join(
-		Arr.filter(Str.split("")(FLAG_ORDER), (flag) => Str.includes(flag)(flags)),
-		""
-	)
-	if (ordered.length !== flags.length || !orderedFlags.test(ordered)) {
-		throw new SyntaxError(`Invalid flags supplied to RegExp constructor '${flags}'`)
-	}
-	return regex.as(source, ordered)
-}
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 
 /**
  * The source with each identity escape of an ASCII punctuation character, which grizzle's grammar reads as ARE does,
@@ -50,16 +29,6 @@ const identityEscapesAsHex = (source: string): string => {
 	}
 	return out
 }
-
-/**
- * Whether ECMAScript compiles the source as a pattern of the u flag, whose unicode flag its RegExp then carries, its
- * identity escapes of ASCII punctuation, which grizzle's grammar admits as ARE does, read as their hex escapes.
- */
-export const jsValid = (source: string): boolean =>
-	Result.getOrElse(
-		Result.try(() => regex.as(identityEscapesAsHex(source), "u").unicode),
-		() => false
-	)
 
 /**
  * ECMAScript's own reading of grizzle's patterns, the development oracle every regex property and the reference
@@ -133,7 +102,3 @@ export const jsMatcher = (source: string, flags: MatchFlags): ((value: string) =
 	)
 	return (value) => compiled.test(value)
 }
-
-/** Whether ECMAScript's test finds a match of `source` under `flags` in `text` (jsMatcher). */
-export const ecmaMatches = (source: string, flags: MatchFlags, text: string): boolean =>
-	jsMatcher(source, flags)(text)

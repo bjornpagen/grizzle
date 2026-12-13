@@ -13,12 +13,16 @@
 	},
 	"exports": {
 		".": "./src/index.ts",
+		"./live/pgoutput": "./src/live/pgoutput.ts",
 		"./package.json": "./package.json"
 	},
 	"sideEffects": false,
 	"scripts": {
 		"typecheck": "rm -rf types && toolchain-typecheck -p tsconfig.json",
 		"oxlint": "toolchain-oxlint"
+	},
+	"dependencies": {
+		"@bjornpagen/grizzle-text": "workspace:*"
 	},
 	"devDependencies": {
 		"@types/pg": "catalog:",

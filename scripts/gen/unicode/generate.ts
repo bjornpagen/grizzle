@@ -71,7 +71,7 @@ const unicodeVersion = (): string =>
  * The runs of the partition as one text: each run its category's index in generalCategories as one letter (a to z,
  * then A to D) and its length in base 36, the runs joined by commas, in code point order from U+0000.
  */
-export const runsOfRunningNode = (): string => {
+const runsOfRunningNode = (): string => {
 	const of = categoryOf()
 	const runs: Array<string> = []
 	let start = 0

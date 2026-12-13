@@ -1,7 +1,6 @@
-import { type CharSet, charSet } from "@bjornpagen/grizzle-text/regex/charset"
+import { charSet } from "@bjornpagen/grizzle-text/regex/charset"
 import { lookOutsideCall } from "@bjornpagen/grizzle-text/regex/ir"
 import { RegexBuilder, type RegexNode, seq, set } from "@bjornpagen/grizzle-text/regex/ir"
-import { follow, type Nfa } from "@bjornpagen/grizzle-text/regex/nfa"
 import { codePointsText } from "@bjornpagen/grizzle-text/text"
 import {
 	array,
@@ -15,20 +14,18 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num, Option, pipe, String as Str } from "effect"
-import { pickGen, pickIndex } from "#test/support/pick.ts"
-import { upTo } from "#test/support/up-to.ts"
 
 /**
  * Generators for the regex differential tests: admitted patterns written in every spelling the grammar
  * accepts, and strings over alphabets chosen to probe one semantic edge each. ECMAScript RegExp appears only in the
  * tests that import these, as the development oracle; it never appears under src/.
  */
-export type Flags = "u" | "su"
+type Flags = "u" | "su"
 
 /**
  * One family: an alphabet the strings and pattern literals draw from, and handwritten patterns that aim at the edge.
  */
-export interface Family {
+interface Family {
 	readonly name: string
 	readonly alphabet: Arr.NonEmptyReadonlyArray<number>
 	readonly patterns: ReadonlyArray<readonly [source: string, flags: Flags]>
@@ -210,14 +207,6 @@ export const families = [
  * A handwritten pattern's label: a family's name, a source and its flags, each of the roster `families` spells, so
  * the labels a property notes are a closed union, every one of which a family's name, source and flags could spell.
  */
-/** A family of the roster, as it spells it. */
-export type FamilyEntry = (typeof families)[number]
-
-/** A handwritten pattern of the roster: its source and its flags. */
-export type FamilyPattern = FamilyEntry["patterns"][number]
-
-export type FamilyPatternLabel = `${FamilyEntry["name"]} /${FamilyPattern[0]}/${FamilyPattern[1]}`
-
 /** Strings over a family's characters, plus arbitrary admitted scalars, empty included. */
 export const stringsOver = (character: Gen<number>, maxLength: number): Gen<string> =>
 	map(
@@ -517,18 +506,6 @@ export const admittedPatternOver = (alphabet: Arr.NonEmptyReadonlyArray<number>)
 	return map(array(arm, { min: 1, max: 3 }), (arms) => Arr.join(arms, "|"))
 }
 
-/** A finite language as a pattern spells it, with its members, which the pattern's construction gives. */
-export interface FiniteLanguage {
-	readonly source: string
-	readonly members: Arr.NonEmptyReadonlyArray<string>
-}
-
-/** A spelled part of a pattern, with every string it matches. */
-interface Spelled {
-	readonly spelling: string
-	readonly matches: ReadonlyArray<string>
-}
-
 /** The one string a sequence of no pieces matches. */
 const emptySequence: ReadonlyArray<string> = [""]
 
@@ -537,279 +514,6 @@ const stringsOf = (points: ReadonlyArray<string>, length: number): ReadonlyArray
 	length === 0
 		? emptySequence
 		: Arr.flatMap(stringsOf(points, length - 1), (prefix) => Arr.map(points, (p) => prefix + p))
-
-/**
- * The bounds of a finite pattern's construction: the most code points a piece's class holds, the most times a piece
- * repeats, the most pieces an arm holds, and the most arms a pattern alternates.
- */
-const finiteShape = { chars: 3, repeats: 2, pieces: 3, arms: 3 } as const
-
-/** How many strings `k` distinct code points spell from `min` to `max` times over: each length's k^n. */
-const stringsCounted = (k: number, min: number, max: number): number =>
-	Num.sumAll(upTo(max - min + 1, (i) => k ** (min + i)))
-
-/**
- * The most members a finite language of the construction holds: every arm at its most, each piece a class of the most
- * code points repeated from none to the most times. finiteLanguageOver draws every language below it when given it.
- */
-export const mostFiniteMembers =
-	finiteShape.arms * stringsCounted(finiteShape.chars, 0, finiteShape.repeats) ** finiteShape.pieces
-
-/** The repetitions after `min`, each the next count past it up to the most: none when `min` is the most. */
-const countsAfter = (min: number): ReadonlyArray<number> =>
-	upTo(finiteShape.repeats - min, (i) => min + 1 + i)
-
-/**
- * How many times a piece of `k` distinct code points repeats, at least and at most: once, mostly, or counted, from none
- * to twice, among the counts whose strings number at most `fits`. Once always fits, as `k` does, and none at all is one
- * string, so every choice has a count.
- */
-const repetition = (k: number, fits: number): Gen<readonly [min: number, max: number]> =>
-	weighted<readonly [min: number, max: number]>([
-		[3, constant([1, 1] as const)],
-		[
-			1,
-			(source) => {
-				const min = source.draw(
-					element([0, ...Arr.filter(countsAfter(0), (m) => stringsCounted(k, m, m) <= fits)])
-				)
-				const max = source.draw(
-					element([min, ...Arr.filter(countsAfter(min), (m) => stringsCounted(k, min, m) <= fits)])
-				)
-				return [min, max] as const
-			}
-		]
-	])
-
-/**
- * A code point of the alphabet, or a class of up to three, repeated: one piece of a finite pattern's arm, matching at
- * most `fits` strings, so its class holds no more code points than fit once and its count is one whose strings fit.
- */
-const finitePiece =
-	(alphabet: Arr.NonEmptyReadonlyArray<number>, fits: number): Gen<Spelled> =>
-	(source) => {
-		const first = source.draw(element(alphabet))
-		const more = source.draw(
-			array(element(alphabet), { min: 0, max: Math.min(finiteShape.chars, fits) - 1 })
-		)
-		const points: Arr.NonEmptyReadonlyArray<number> = [first, ...more]
-		const chars = Arr.dedupe(Arr.map(points, (c) => String.fromCodePoint(c)))
-		const [min, max] = source.draw(repetition(chars.length, fits))
-		const atom =
-			more.length === 0
-				? source.draw(spelled(first))
-				: `[${Arr.join(Arr.map(points, classChar), "")}]`
-		const count = min === 1 && max === 1 ? "" : min === max ? `{${min}}` : `{${min},${max}}`
-		return {
-			spelling: `${atom}${count}`,
-			matches: Arr.flatMap(
-				upTo(max - min + 1, (i) => min + i),
-				(n) => stringsOf(chars, n)
-			)
-		}
-	}
-
-/** The spellings of a pattern's parts, joined by `separator`. */
-const spellingsOf = (parts: ReadonlyArray<Spelled>, separator: string): string =>
-	Arr.join(
-		Arr.map(parts, (part) => part.spelling),
-		separator
-	)
-
-/**
- * A sequence of up to three pieces: one arm of a finite pattern, matching each concatenation of its pieces' strings,
- * at most `budget` of them, each piece drawn within what the pieces before it left of the budget.
- */
-const finiteArm =
-	(alphabet: Arr.NonEmptyReadonlyArray<number>, budget: number): Gen<Spelled> =>
-	(source) => {
-		let product = 1
-		const pieces = source.draw(
-			array(
-				(inner) => {
-					const piece = inner.draw(finitePiece(alphabet, Math.floor(budget / product)))
-					product *= piece.matches.length
-					return piece
-				},
-				{ min: 0, max: finiteShape.pieces }
-			)
-		)
-		return {
-			spelling: spellingsOf(pieces, ""),
-			matches: Arr.reduce(pieces, emptySequence, (prefixes, p) =>
-				Arr.flatMap(prefixes, (prefix) => Arr.map(p.matches, (m) => prefix + m))
-			)
-		}
-	}
-
-/**
- * Anchored alternations of up to three arms over an alphabet, each a sequence of code points and classes counted up to
- * twice: a finite language of at most `most` members, constructed within it, each arm within what the arms before it
- * left, keeping one for each arm after it. patternOver, whose anchors fall anywhere among its unbounded quantifiers,
- * draws such a language about once in thousands of cases. Given mostFiniteMembers, it draws every language it can.
- */
-export const finiteLanguageOver =
-	(alphabet: Arr.NonEmptyReadonlyArray<number>, most: number): Gen<FiniteLanguage> =>
-	(source) => {
-		const count = source.draw(int(1, Math.min(finiteShape.arms, most)))
-		let left = most
-		const arms: Array<Spelled> = []
-		for (let at = 0; at < count; at += 1) {
-			const arm = source.draw(finiteArm(alphabet, left - (count - 1 - at)))
-			left -= arm.matches.length
-			arms.push(arm)
-		}
-		const members = Arr.dedupe(Arr.flatMap(arms, (arm) => arm.matches))
-		if (!Arr.isReadonlyArrayNonEmpty(members)) {
-			throw new Error("every arm of a finite pattern matches a string")
-		}
-		return { source: `^(?:${spellingsOf(arms, "|")})$`, members }
-	}
-
-export const flagsGen: Gen<Flags> = element<Flags>(["u", "su"])
-
-/**
- * The weight of a nested pattern's atom by its depth, as a term's plain option weighs (TERM_FIRST) over options weighing
- * 2 in all; at the last depth a node is an atom.
- */
-const NESTED_FIRST = [1, 1, 3] as const
-
-/**
- * Patterns that probe PostgreSQL's regex compile space: counted repetitions nested up to three deep,
- * with counts up to 255, over atoms that are nullable, anchored, alternations with an empty arm, or wide classes. These
- * are the shapes PostgreSQL's NFA optimizer grows on (empty-arc removal, constraint elimination), unlike patternOver,
- * whose star height is one. Most exceed the compiler's budgets; the ones it admits must compile on PostgreSQL.
- */
-export const nestedPattern: Gen<string> = (() => {
-	const atom = element([
-		"a",
-		"a?",
-		"(?:a|)",
-		"^",
-		"$",
-		"[a-z]",
-		".",
-		"(?:ab|c)",
-		"(?:a|b?)",
-		"a*",
-		"(?:$|a|)",
-		"(?:^|a)",
-		"\\d",
-		"[^a]",
-		"(?:.{1,50}|^)"
-	])
-	const count = element([1, 2, 3, 8, 16, 50, 100, 200, 255])
-	const repetition = oneOf<string>([
-		element(["?", "*", "+"]),
-		map(count, (n) => `{${n}}`),
-		(source) => {
-			const n = source.draw(count)
-			const f = source.draw(element([0, 0.5, 1]))
-			return `{${Math.floor(n * f)},${n}}`
-		},
-		map(count, (n) => `{${n},}`)
-	])
-	const node = (depth: number): Gen<string> => {
-		const first = NESTED_FIRST[depth]
-		if (first === undefined) {
-			return atom
-		}
-		const inner = node(depth + 1)
-		return weighted<string>([
-			[first, atom],
-			[
-				1,
-				(source) => {
-					const parts = source.draw(
-						array((s) => [s.draw(inner), s.draw(repetition)] as const, { min: 1, max: 3 })
-					)
-					const alternate = source.draw(boolean)
-					return Arr.join(
-						Arr.map(parts, ([body, q]) => `(?:${body})${q}`),
-						alternate ? "|" : ""
-					)
-				}
-			]
-		])
-	}
-	return map(node(0), (body) => `${body}b`)
-})()
-
-/**
- * One code point of a set, from three picks: an interval endpoint half the time, which reaches the edges of ranges,
- * else uniform within the interval.
- */
-const codePointOf = (set: CharSet, interval: number, edge: number, within: number): number => {
-	const [lo, hi] = defined(set[pickIndex(interval, set.length)], "an interval")
-	const side = pickIndex(edge, 4)
-	if (side === 0) {
-		return lo
-	}
-	if (side === 1) {
-		return hi
-	}
-	return lo + pickIndex(within, hi - lo + 1)
-}
-
-/**
- * One walk over a pattern's host NFA, its configurations' counters moved as its edges move them (nfa.ts follow), its
- * choices read from the tape in order (0 once it runs out): the string it accepts, or undefined when it ends stuck
- * outside the accepting state. A walk consumes the whole string from offset 0:
- * a start edge is followed only before the first code point, and after an end edge no code point follows.
- */
-export const walk = (
-	nfa: Nfa,
-	tape: ReadonlyArray<number>,
-	maxLength: number
-): string | undefined => {
-	let consumed = 0
-	const next = (): number => tape[consumed++] ?? 0
-	const codePoints: Array<number> = []
-	let state = nfa.start
-	let counters: ReadonlyArray<number> = []
-	let ended = false
-	for (let step = 0; step < 400; step++) {
-		if (state === nfa.accept && (pickIndex(next(), 5) < 2 || codePoints.length >= maxLength)) {
-			return codePointsText(codePoints)
-		}
-		const allowed = Arr.flatMap(defined(nfa.edges[state], `the edges of state ${state}`), (e) => {
-			const moved = follow(nfa, counters, e.counts)
-			return moved !== undefined &&
-				(e.kind === "eps" ||
-					e.kind === "end" ||
-					(e.kind === "start" && codePoints.length === 0) ||
-					(e.kind === "set" && !ended && codePoints.length < maxLength))
-				? [{ edge: e, moved }]
-				: []
-		})
-		if (allowed.length === 0) {
-			return state === nfa.accept ? codePointsText(codePoints) : undefined
-		}
-		const { edge, moved } = defined(allowed[pickIndex(next(), allowed.length)], "an edge")
-		if (edge.kind === "set") {
-			codePoints.push(codePointOf(edge.set, next(), next(), next()))
-		}
-		if (edge.kind === "end") {
-			ended = true
-		}
-		state = edge.to
-		counters = moved
-	}
-	return undefined
-}
-
-/** The longest walk a witness takes, in code points. */
-export const walkLength = 12
-
-/** The picks a walk of walkLength code points can consume: its 400 steps' edges and code-point picks, cut at 240. */
-export const walkTape = 240
-
-/**
- * A walk over a pattern's host NFA, its tape drawn, the picks shrinking toward the first edge: a string in the pattern's
- * own language, or undefined for a walk that got stuck.
- */
-export const walkGen = (nfa: Nfa): Gen<string | undefined> =>
-	map(array(pickGen, { min: 0, max: walkTape }), (tape) => walk(nfa, tape, walkLength))
 
 /** A set of `alphabet`'s code points: one, or a few of them. */
 const wholeSetGen =

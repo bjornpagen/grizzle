@@ -1,10 +1,8 @@
 import { Array as Arr, Formatter, Record as Rec, String as Str } from "effect"
-import { isCompileError } from "#compiler/core/errors.ts"
 
 /**
  * What a property threw, as a report's error line, followed by the chain of errors its `cause` names, each on a line of
- * its own below the one it caused: a CompileError (every variant) by its reason, location and capability, which its
- * empty message lacks; any other Error by its message, or, when that is empty, by its tag (a Data.TaggedError) or its
+ * its own below the one it caused: an Error by its message, or, when that is empty, by its tag (a Data.TaggedError) or its
  * name and its own fields, an Error among them stated the same way, so no tag or field is lost to an empty message;
  * anything else, which is no Error (an Effect.flip of a success fails with the success's value), by its value as
  * Effect's Formatter renders it, said to be no Error.
@@ -23,9 +21,6 @@ const chainOf = (thrown: unknown, depth: number, above: ReadonlySet<unknown>): s
 
 /** One error of a chain, as messageOf states it. */
 const errorLine = (thrown: unknown): string => {
-	if (isCompileError(thrown)) {
-		return `CompileError ${thrown.message}`
-	}
 	if (!Error.isError(thrown)) {
 		return `a value that is no Error: ${Formatter.format(thrown)}`
 	}

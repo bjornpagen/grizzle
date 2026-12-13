@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# scripts/land-push.sh <commit>: land <commit> on main at hub then origin, fast-forward only. The one way a commit
-# lands on main: plain `git push` refuses a non-fast-forward; `jj git push` does not (it force-pushes a bookmark that
+# scripts/land-push.sh <commit>: land <commit> on next (grizzle v2's branch) at hub then origin, fast-forward only.
+# The one way a commit lands on next: plain `git push` refuses a non-fast-forward; `jj git push` does not (it force-pushes a bookmark that
 # moved sideways, which dropped four landed commits on 2026-12-10). Run it from the lane's own workspace, whose
 # scripts/ holds it: it reads and pushes the repository of the current directory, never the store checkout its
 # workspaces are linked to (scripts/tree.sh laneTree).
-# Main moves faster than one round of checks, so a landing that loses the race lands anyway: when main has moved past
+# next moves faster than one round of checks, so a landing that loses the race lands anyway: when next has moved past
 # the commit's base, land-push rebases the lane's commits onto it in the lane's working tree, checks the rebased tree
 # whole again, and pushes that, round after round until a push lands. A rebase that conflicts stops it: the working tree
 # is left at the lane's commit as it was, the conflicting files are named, and it exits 1. Only a tree every check judged
@@ -19,10 +19,13 @@ set -euo pipefail
 laneTree land-push.sh
 sha=$(git rev-parse --verify "$1^{commit}")
 remotes=(hub origin)
+# The branch it lands on: next, grizzle v2's, which no consumer pins before the cutover, so a landing runs no consumer
+# leg.
+branch=next
 # Each round, every remote is fetched and every check passes before any push, so a refusal leaves both remotes as they
 # were.
 # A jj-conflicted commit materializes in git as a tree of .jjconflict-* side directories; never land one, nor any
-# commit between a remote's main and <commit> (2026-12-10: 2d3a3fb7 landed with 18,977 such files). Each listing and
+# commit between a remote's next and <commit> (2026-12-10: 2d3a3fb7 landed with 18,977 such files). Each listing and
 # count is a plain assignment, never a condition or a loop's word list, so under set -e a failing git aborts the landing
 # rather than reading as "none": grep reads the whole listing (no -q: under pipefail, grep -q exiting early SIGPIPEs
 # ls-tree, which let 8456487c, 22,197 such paths, through on 2026-12-10), -z keeps git from quoting a path, -t lists
@@ -38,8 +41,6 @@ remotes=(hub origin)
 #   after recovery), whose first line is `Status: exhausted` and which names the tests that cover its question, one
 #   `Covered-by: <path>` line each, at least one, every path a *.test.ts file in the commit's tree.
 # A commit that touches no packages/*/src path (docs, tests, formatting) needs no trailer.
-# A tree that changes a packages/*/src path or the toolchain's gitlink over main lands only past its consumers' generate:
-# the consumer leg (legged).
 research="$HOME/.cache/grizzle/research"
 # answered <call.log>: the call it records ended `stop` with an answer.
 answered() {
@@ -73,20 +74,20 @@ reviewed() {
 	*) return 1 ;;
 	esac
 }
-# fetched: every remote's main read into its tracking ref by an explicit refspec and named by its full ref, so neither a
-# remote's fetch configuration nor a local branch or tag named <remote>/main can stand in for it; and `tip`, the newest
-# of them, which every other descends to. Remotes whose mains have diverged are refused: no rebase serves both.
+# fetched: every remote's next read into its tracking ref by an explicit refspec and named by its full ref, so neither a
+# remote's fetch configuration nor a local branch or tag named <remote>/next can stand in for it; and `tip`, the newest
+# of them, which every other descends to. Remotes whose next branches have diverged are refused: no rebase serves both.
 fetched() {
 	local remote base
 	tip=
 	for remote in "${remotes[@]}"; do
 		git remote get-url "$remote" > /dev/null
-		git fetch -q "$remote" "+refs/heads/main:refs/remotes/$remote/main"
-		base=$(git rev-parse --verify "refs/remotes/$remote/main^{commit}")
+		git fetch -q "$remote" "+refs/heads/$branch:refs/remotes/$remote/$branch"
+		base=$(git rev-parse --verify "refs/remotes/$remote/$branch^{commit}")
 		if [ -z "$tip" ] || git merge-base --is-ancestor "$tip" "$base"; then
 			tip=$base
 		elif ! git merge-base --is-ancestor "$base" "$tip"; then
-			echo "land-push: ${remotes[*]} hold mains that have diverged (at $(git rev-parse --short "$tip") and $(git rev-parse --short "$base")): no rebase lands on both; tell main" >&2
+			echo "land-push: ${remotes[*]} hold $branch branches that have diverged (at $(git rev-parse --short "$tip") and $(git rev-parse --short "$base")): no rebase lands on both; tell the main session" >&2
 			exit 1
 		fi
 	done
@@ -104,7 +105,7 @@ owned() {
 	fi
 }
 # rebased: the lane's commits (tip..sha) replayed onto tip in the working tree, `sha` the result, its submodules and
-# dependencies installed as it holds them when main moved them. A conflict aborts the rebase, which leaves the working
+# dependencies installed as it holds them when next moved them. A conflict aborts the rebase, which leaves the working
 # tree at the lane's commit as it was, and hands the change back to the lane, naming the conflicting files.
 rebased() {
 	local old=$sha conflicts paths p
@@ -113,15 +114,15 @@ rebased() {
 	if ! git -C "$top" rebase -q "$tip" >&2; then
 		conflicts=$(git -C "$top" diff --name-only --diff-filter=U)
 		git -C "$top" rebase --abort
-		echo "land-push: main moved to $(git rev-parse --short "$tip"), and rebasing $(git rev-parse --short "$old") onto it conflicts in:" >&2
+		echo "land-push: $branch moved to $(git rev-parse --short "$tip"), and rebasing $(git rev-parse --short "$old") onto it conflicts in:" >&2
 		while IFS= read -r p; do
 			echo "  $p" >&2
 		done <<< "$conflicts"
-		echo "land-push: the working tree is $(git rev-parse --short "$old")'s again: resolve it in jj (jj git fetch; jj rebase -b @ -o main@origin), gate, then retry" >&2
+		echo "land-push: the working tree is $(git rev-parse --short "$old")'s again: resolve it in jj (jj git fetch; jj rebase -b @ -o next@origin), gate, then retry" >&2
 		exit 1
 	fi
 	sha=$(git -C "$top" rev-parse HEAD)
-	echo "land-push: main moved to $(git rev-parse --short "$tip"): rebased $(git rev-parse --short "$old") onto it as $(git rev-parse --short "$sha"), judging it again" >&2
+	echo "land-push: $branch moved to $(git rev-parse --short "$tip"): rebased $(git rev-parse --short "$old") onto it as $(git rev-parse --short "$sha"), judging it again" >&2
 	paths=$(git config -f "$top/.gitmodules" --get-regexp '\.path$' 2> /dev/null | cut -d ' ' -f 2 || true)
 	# shellcheck disable=SC2086 # paths: each submodule path, one word each
 	if ! git diff --quiet "$old" "$sha" -- pnpm-lock.yaml $paths; then
@@ -234,20 +235,20 @@ unreverted() {
 		unrevertedSilently "$c" "$stack"
 	done
 	if [ "$silent" != 0 ]; then
-		echo "land-push: a rebase or a restore undid landed work above: put it back (jj restore --from main@origin <file>, then redo your own edit), or, if the undo is meant, add one \`Undoes: <commit>\` trailer per commit named, then retry" >&2
+		echo "land-push: a rebase or a restore undid landed work above: put it back (jj restore --from next@origin <file>, then redo your own edit), or, if the undo is meant, add one \`Undoes: <commit>\` trailer per commit named, then retry" >&2
 		exit 1
 	fi
 }
-# judged: every commit between each remote's main and sha carries its message, holds no jj conflict side and, touching
+# judged: every commit between each remote's next and sha carries its message, holds no jj conflict side and, touching
 # packages/*/src, names its Neon review; the working tree is the commit's; and every package's typecheck, every
-# package's lint, the dead-code scan, the format check and every repository law (test/unit/dev) pass on it. Every remote's main is an ancestor of sha, so the
+# package's lint, the dead-code scan, the format check and every repository law (test/unit/dev) pass on it. Every remote's next is an ancestor of sha, so the
 # push is a fast-forward of what was judged.
 judged() {
 	local remote base commits c message listing n changed touched reviews r
 	for remote in "${remotes[@]}"; do
-		base=$(git rev-parse --verify "refs/remotes/$remote/main^{commit}")
+		base=$(git rev-parse --verify "refs/remotes/$remote/$branch^{commit}")
 		if ! git merge-base --is-ancestor "$base" "$sha"; then
-			echo "land-push: $remote/main ($(git rev-parse --short "$base")) is not an ancestor of $(git rev-parse --short "$sha"): fetch, rebase onto it, gate, retry" >&2
+			echo "land-push: $remote/$branch ($(git rev-parse --short "$base")) is not an ancestor of $(git rev-parse --short "$sha"): fetch, rebase onto it, gate, retry" >&2
 			exit 1
 		fi
 		commits=$(git rev-list "$base..$sha")
@@ -286,7 +287,7 @@ judged() {
 	# so no lane lands a lint red by running one package's lint alone (2026-12-11: ca8d8066 landed an engine no-shadow red
 	# that root oxlint does not see), nor a type error past a provisional check (2026-12-11: f5278a42 landed three unused
 	# imports the types daemon's /check passed). Turbo's shared cache answers at once for a tree any run already judged,
-	# and a rebased tree's checks rerun only what main's commits changed: every task's key holds every file its command
+	# and a rebased tree's checks rerun only what next's commits changed: every task's key holds every file its command
 	# reads, the toolchain and the lockfile's tools among them (turbo.json typecheck's description), so a cache hit is the
 	# pass of this tree under these tools.
 	if ! "$top/node_modules/.bin/toolchain-turbo" run typecheck oxlint dead-code format --filter='./packages/*' --filter=// \
@@ -303,111 +304,33 @@ judged() {
 		echo "land-push: a repository law (test/unit/dev) fails on $(git rev-parse --short "$sha"), its property named above: fix it, then retry" >&2
 		exit 1
 	fi
-	legged
 }
-# The bytes a consumer leg of qti-pie and metis holds at its peak on the disk of its copies ($XDG_CACHE_HOME, /nvme here):
-# measured, not chosen: the leg of grizzle cbc8f277 over qti-pie 926e7ddb and metis cacfe84d (2026-12-12), its copies and
-# logs summed every 5 s, peaked at 4,035,006,530 bytes. Remeasure it when a consumer's tree or install grows.
-legBytes=4035006530
-# Every scratch path this landing made, deleted however it ends; and the legs running, stopped first.
+# Every scratch path this landing made, deleted however it ends.
 scratch=()
-legs=()
 scrub() {
 	local p
-	for p in "${legs[@]}"; do
-		kill -TERM "$p" 2> /dev/null || true
-		wait "$p" 2> /dev/null || true
-	done
 	for p in "${scratch[@]}"; do
 		[ ! -e "$p" ] || rm -r -f -- "$p"
 	done
 }
 trap scrub EXIT
 trap 'exit 143' HUP INT TERM
-# legged: where the tree changes a packages/*/src path or the toolchain's gitlink over main (tip), the consumer leg
-# (scripts/consumer-leg.sh, the tree's own) generates every config of qti-pie at its hub's newest main and metis at its
-# repin with this tree laid over each, and again with main's, the two legs at once: any config this tree's leg refuses or
-# fails refuses the landing (2026-12-11: 4dd7351c landed before its leg, which qti-pie's Timeback and metis's analytics
-# refused, and was reverted); a config main's own leg fails is named and refuses nothing; and each config's generated
-# output is compared with main's, its diff stat printed, never a refusal. Two legs need 2 * legBytes on the copies'
-# disk: less free there refuses the landing as infra (exit 3) before either starts, as does a leg whose disk filled or
-# whose unit never started, so no landing is blamed for the machine. A tree changing neither runs no leg. It reruns on every round, on the tree that
-# round judges.
-legged() {
-	local changed n cache free need dir leg baseLeg shaLeg baseLogs shaLogs out name
-	changed=$(git diff --name-only "$tip" "$sha")
-	n=$(grep -c -E '^(packages/[^/]+/src/|vendor/toolchain$)' <<< "$changed" || true)
-	if [ "$n" = 0 ]; then
-		echo "land-push: $(git rev-parse --short "$sha") changes no packages/*/src path and not the toolchain over main: no consumer leg" >&2
-		return
-	fi
-	cache=${XDG_CACHE_HOME:-$HOME/.cache}
-	mkdir -p "$cache"
-	free=$(df -B1 --output=avail "$cache" | tail -n 1 | tr -d ' ')
-	need=$((2 * legBytes))
-	if ((free < need)); then
-		echo "land-push: INFRA: $cache's disk has $free bytes free, and the consumer legs need $need: free space there (no landing is refused for it), then retry" >&2
-		exit 3
-	fi
-	dir=$(mktemp -d "$cache/land-push-legs.XXXXXX")
-	scratch+=("$dir")
-	echo "land-push: $(git rev-parse --short "$sha") changes packages/*/src or the toolchain: the consumer leg of it and of main ($(git rev-parse --short "$tip")), at once" >&2
-	"$top/scripts/consumer-leg.sh" "$tip" qti-pie@trunk metis@trunk > "$dir/main.out" 2>&1 &
-	legs+=("$!")
-	baseLeg=$!
-	"$top/scripts/consumer-leg.sh" "$sha" qti-pie@trunk metis@trunk > "$dir/tree.out" 2>&1 &
-	legs+=("$!")
-	shaLeg=$!
-	wait "$shaLeg" && leg=0 || leg=$?
-	wait "$baseLeg" && baseLeg=0 || baseLeg=$?
-	legs=()
-	baseLogs=$(sed -n 's/.*, every log in //p' "$dir/main.out" | head -n 1)
-	shaLogs=$(sed -n 's/.*, every log in //p' "$dir/tree.out" | head -n 1)
-	sed 's/^/  /' "$dir/tree.out" >&2
-	if [ "$leg" = 3 ]; then
-		echo "land-push: INFRA: the consumer leg failed for the machine (its disk filled, or a unit never started): see INFRA above, then retry; its logs: $shaLogs" >&2
-		exit 3
-	fi
-	if [ "$leg" != 0 ]; then
-		echo "land-push: the consumer leg refuses $(git rev-parse --short "$sha") (every config above that FAILs): fix it, then retry; its logs: $shaLogs" >&2
-		[ -z "$baseLogs" ] || scratch+=("$baseLogs")
-		exit 1
-	fi
-	if [ "$baseLeg" != 0 ]; then
-		echo "land-push: main's own consumer leg fails (it refuses nothing here):" >&2
-		grep -E '^(FAIL|  INFRA)' "$dir/main.out" | sed 's/^/  /' >&2 || true
-	fi
-	for out in "$shaLogs"/out-*; do
-		[ -d "$out" ] || continue
-		name=$(basename "$out")
-		if [ ! -d "$baseLogs/$name" ]; then
-			echo "land-push: ${name#out-}: main's leg generated none to compare" >&2
-		elif git diff --no-index --quiet "$baseLogs/$name" "$out"; then
-			echo "land-push: ${name#out-}: byte-identical to main's" >&2
-		else
-			echo "land-push: ${name#out-}: moves from main's:" >&2
-			git diff --no-index --stat "$baseLogs/$name" "$out" | sed 's/^/  /' >&2 || true
-		fi
-	done
-	[ -z "$baseLogs" ] || scratch+=("$baseLogs")
-	[ -z "$shaLogs" ] || scratch+=("$shaLogs")
-}
-# pushed: sha pushed to every remote's main in order, fast-forward only, `landed` set to 1. A push refused because that
-# remote's main moved meanwhile (another lane landed between the checks and the push) sets it to 0, for another round;
-# any other failure leaves the remote's main an ancestor of sha and exits. It is never called as a condition, so set -e
+# pushed: sha pushed to every remote's next in order, fast-forward only, `landed` set to 1. A push refused because that
+# remote's next moved meanwhile (another lane landed between the checks and the push) sets it to 0, for another round;
+# any other failure leaves the remote's next an ancestor of sha and exits. It is never called as a condition, so set -e
 # holds in it.
 pushed() {
 	local remote base
 	landed=0
 	for remote in "${remotes[@]}"; do
-		if ! git push "$remote" "$sha:refs/heads/main"; then
-			git fetch -q "$remote" "+refs/heads/main:refs/remotes/$remote/main"
-			base=$(git rev-parse --verify "refs/remotes/$remote/main^{commit}")
+		if ! git push "$remote" "$sha:refs/heads/$branch"; then
+			git fetch -q "$remote" "+refs/heads/$branch:refs/remotes/$remote/$branch"
+			base=$(git rev-parse --verify "refs/remotes/$remote/$branch^{commit}")
 			if git merge-base --is-ancestor "$base" "$sha"; then
-				echo "land-push: pushing $(git rev-parse --short "$sha") to $remote failed, and not because its main moved: retry" >&2
+				echo "land-push: pushing $(git rev-parse --short "$sha") to $remote failed, and not because its $branch moved: retry" >&2
 				exit 1
 			fi
-			echo "land-push: $remote's main moved to $(git rev-parse --short "$base") during the checks: rebasing onto it" >&2
+			echo "land-push: $remote's $branch moved to $(git rev-parse --short "$base") during the checks: rebasing onto it" >&2
 			return
 		fi
 	done
@@ -428,7 +351,7 @@ while :; do
 	fi
 done
 if [ "$sha" = "$landing" ]; then
-	echo "land-push: main is $(git rev-parse --short "$sha") on ${remotes[*]}"
+	echo "land-push: $branch is $(git rev-parse --short "$sha") on ${remotes[*]}"
 else
-	echo "land-push: main is $(git rev-parse --short "$sha") on ${remotes[*]}, $(git rev-parse --short "$landing") rebased onto the main that moved: start again from jj new main@origin"
+	echo "land-push: $branch is $(git rev-parse --short "$sha") on ${remotes[*]}, $(git rev-parse --short "$landing") rebased onto the $branch that moved: start again from jj new next@origin"
 fi
