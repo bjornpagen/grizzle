@@ -36,6 +36,7 @@ const DICTIONARY_MINTS = [
 	"test/types/schema/variant-subset.dictionary.ts",
 	"test/types/schema/whole-writes.dictionary.ts",
 	"test/pg/served/absent-claims.dictionary.ts",
+	"test/pg/served/deleter-plans.dictionary.ts",
 	"test/pg/served/sealed-claims.dictionary.ts",
 	"test/pg/lower-conservative/vocabulary.dictionary.ts",
 	"test/pg/scalar/registry.dictionary.ts",
