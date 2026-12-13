@@ -8,8 +8,9 @@
  * as `grizzle generate` drafts the installation, with no database (test/support/compiled-served.ts
  * compiledInstallation).
  *
- * Oracle: the specification: `contained` and `chained` compiled; `uncontained` and `key dropped` refused at compile,
- * naming TextLine and Texts.
+ * Oracle: the specification: `contained` and `chained` compiled; `partitioned` not refused by rootOf (its compile meets
+ * the load's check of its selected containments after it, BULK-B's); `uncontained`, `key dropped` and `arm missing`
+ * refused at compile, naming TextLine and Texts, and for `arm missing` the kind no arm holds.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -19,28 +20,68 @@ import { Cause, Effect, Exit, Option, String as Str } from "effect"
 import { builtLogin } from "#adapter/served/login.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { int4 } from "#compiler/public/fields.ts"
-import { contained, login, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
+import { Logic } from "#compiler/public/compute.ts"
+import { closedId, int4 } from "#compiler/public/fields.ts"
+import {
+	closed,
+	contained,
+	login,
+	on,
+	relation,
+	role,
+	schema,
+	select,
+	unit
+} from "#compiler/public/schema.ts"
 import { loaded, workload } from "#compiler/public/workload.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledInstallation } from "#test/support/compiled-served.ts"
 
-const situations = ["contained", "uncontained", "chained", "key dropped"] as const
+const situations = [
+	"contained",
+	"uncontained",
+	"chained",
+	"key dropped",
+	"partitioned",
+	"arm missing"
+] as const
 type Situation = (typeof situations)[number]
 
 /**
  * The login of one loaded member inserting texts, their parts and their lines, the sealed unit Texts: a line contained
  * in its text (`contained`), in nothing (`uncontained`), in its part, which is contained in its text (`chained`, two
- * hops each carrying the text), or in a part at a field other than its text (`key dropped`).
+ * hops each carrying the text), in a part at a field other than its text (`key dropped`), or by its kind, a closed id:
+ * a prose line in its part and a verse line in its text (`partitioned`, one arm each of the kind's handles), or prose
+ * alone (`arm missing`, no arm holding verse).
  */
 const loginOf = (situation: Situation) => {
 	const Text = relation("Text", { text: int4, body: int4 }, ["text"])
 	const TextPart = relation("TextPart", { text: int4, part: int4 }, ["text", "part"])
-	const TextLine = relation("TextLine", { text: int4, part: int4, line: int4, other: int4 }, [
-		"text",
-		"line"
-	])
+	const LineKind = closed.unordered("LineKind", ["prose", "verse"])
+	const TextLine = relation(
+		"TextLine",
+		{ text: int4, part: int4, line: int4, other: int4, kind: closedId(LineKind) },
+		[
+			"text",
+			"line"
+		]
+	)
+	const prose = contained(
+		on(
+			select(TextLine, (l) => Logic.eq(l.kind, "prose")),
+			"text",
+			"part"
+		),
+		on(TextPart, "text", "part")
+	)
+	const verse = contained(
+		on(
+			select(TextLine, (l) => Logic.eq(l.kind, "verse")),
+			"text"
+		),
+		on(Text, "text")
+	)
 	const lineIn =
 		situation === "contained"
 			? [contained(on(TextLine, "text"), on(Text, "text"))]
@@ -48,10 +89,14 @@ const loginOf = (situation: Situation) => {
 				? [contained(on(TextLine, "text", "part"), on(TextPart, "text", "part"))]
 				: situation === "key dropped"
 					? [contained(on(TextLine, "other", "part"), on(TextPart, "text", "part"))]
-					: []
+					: situation === "partitioned"
+						? [prose, verse]
+						: situation === "arm missing"
+							? [prose]
+							: []
 	const base = schema(
 		`sealed_root_${Str.replace(" ", "_")(situation)}`,
-		[Text, TextPart, TextLine],
+		[LineKind, Text, TextPart, TextLine],
 		[
 			unit.sealed("Texts", { text: int4 }),
 			contained(on(TextPart, "text"), on(Text, "text")),
@@ -99,6 +144,13 @@ export const aLoadReadsASealedUnitsFoundedKeysAtItsRootOrDoesNotCompile = proper
 			Effect.sync(() => {
 				c.note(situation)
 				const defect = compileDefect(situation)
+				if (situation === "partitioned") {
+					assert.ok(
+						!Option.exists(defect, Str.includes("is contained in its root")),
+						`a member a partition of selections holds in its root is not refused by rootOf: ${Option.getOrElse(defect, () => "compiled")}`
+					)
+					return
+				}
 				if (situation === "contained" || situation === "chained") {
 					assert.deepEqual(defect, Option.none(), "a unit whose members its root contains compiles")
 					return
@@ -110,6 +162,13 @@ export const aLoadReadsASealedUnitsFoundedKeysAtItsRootOrDoesNotCompile = proper
 						)(defect.value),
 					`a member its root does not contain is refused at compile: ${Option.getOrElse(defect, () => "compiled")}`
 				)
+				if (situation === "arm missing") {
+					assert.ok(
+						Option.isSome(defect) &&
+							Str.includes("selecting by kind hold no arm for verse")(defect.value),
+						`a partition missing an arm is refused naming it: ${Option.getOrElse(defect, () => "compiled")}`
+					)
+				}
 			}),
 		oracle: {
 			kind: "specification",
@@ -127,10 +186,21 @@ export const aLoadReadsASealedUnitsFoundedKeysAtItsRootOrDoesNotCompile = proper
 			},
 			{
 				file: "packages/engine/src/load/checks.ts",
-				original:
-					"\t\t\t\t!covered.has(m.relation) &&\n\t\t\t\tunit.members.some((t) => covered.has(t.relation) && carries(m, t))\n",
-				replacement: "\t\t\t\t!covered.has(m.relation) &&\n\t\t\t\tcarries(m, root)\n",
+				original: "\t\t\t\t\t\tcovered.has(t.relation) &&\n",
+				replacement: "\t\t\t\t\t\tt.relation === root.relation &&\n",
 				why: "Only a containment straight into the root covers a member, so a unit whose lines reach the root through their part (pantry's AdaptivePoolItem through its section) does not compile."
+			},
+			{
+				file: "packages/engine/src/load/checks.ts",
+				original: "\t\tpartitions(m).some((p) => p.missing.length === 0)\n",
+				replacement: "\t\tfalse\n",
+				why: "A member held in the root only by a partition of selections, one arm for each value of a closed id, is refused: timeback's StructureAttribute, by its scopeKind's part, section and member arms, does not compile."
+			},
+			{
+				file: "packages/engine/src/load/checks.ts",
+				original: "\t\tpartitions(m).some((p) => p.missing.length === 0)\n",
+				replacement: "\t\tpartitions(m).length > 0\n",
+				why: "A partition missing an arm covers its member: a key another transaction founded by a verse line alone, which no containment holds in the root, is admitted, and the load inserts a second founding of it."
 			}
 		]
 	}

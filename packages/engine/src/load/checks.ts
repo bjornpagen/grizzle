@@ -57,6 +57,7 @@ import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
 import type { InferredQuery } from "#compiler/ir/desc.ts"
 import type { TheoryTable } from "#compiler/ir/law.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
+import { closedHandles } from "#compiler/ir/scalar.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { RuleTrigger } from "#compiler/laws/model/model.ts"
 import { throughDocuments } from "#compiler/load/decorrelate.ts"
@@ -1660,16 +1661,18 @@ const foreignKeyChecks = (
  * contained in it at the unit key (analysis/theory/theory.ts TheoryEvidence `containments`), directly or through other
  * members, a chain of containments each pairing the unit key's fields onward, so a key of the unit is founded
  * exactly where the root holds a row at it, whatever member another transaction founded it by, and a load reads the
- * root alone for it. A unit with no such root, or a member no such containment holds in it, is an internal compiler
- * error naming them. Every containment holds of committed rows, immediate or deferred, and a founding another
- * transaction committed is what the admit asks of.
+ * root alone for it. A hop holds a member's rows by one containment of all of them, or by a partition of them: one
+ * containment for each value its type gives one of its fields (a closed id's every handle, a boolean's two), each
+ * selecting the rows at that value (timeback's StructureAttribute, by its scopeKind's part, section and member) into a
+ * member already held. A unit with no such root, or a member no such chain holds in it, is an internal compiler error
+ * naming them, and the values its arms leave out where it has some. Every containment holds of committed rows,
+ * immediate or deferred, and a founding another transaction committed is what the admit asks of.
  */
 const rootOf = (b: LoadSource, unit: SealedUnit): UnitMember => {
+	const relationOf = (m: UnitMember) =>
+		defined(b.model.relations.get(m.relation), `the laws of ${m.relation}, a member of unit ${unit.name}`).relation
 	const keyed = (m: UnitMember): boolean => {
-		const primary = defined(
-			b.model.relations.get(m.relation),
-			`the laws of ${m.relation}, a member of unit ${unit.name}`
-		).relation.primary.fields.map((f) => f.name)
+		const primary = relationOf(m).primary.fields.map((f) => f.name)
 		return primary.length === m.fields.length && m.fields.every((f) => primary.includes(f))
 	}
 	const root = unit.members.find(keyed)
@@ -1678,32 +1681,59 @@ const rootOf = (b: LoadSource, unit: SealedUnit): UnitMember => {
 			`the sealed unit ${unit.name}, which a load inserts into, has no member keyed by its key alone`
 		)
 	}
-	const containments = b.model.theory.evidence.containments.filter(
-		(c) => c.from.selection.length === 0
-	)
+	const containments = b.model.theory.evidence.containments
 	/**
-	 * The members whose rows cannot stand without the root's at their unit key: the root, and each member a containment
-	 * holds in a member already covered, pairing each field of the member's unit key with the covered member's field of
+	 * The members whose rows cannot stand without the root's at their unit key: the root, and each member held in
+	 * members already covered (`holds`), pairing each field of the member's unit key with the covered member's field of
 	 * that place, so the unit key is carried at every hop of a chain to the root. A fixpoint over the unit's members.
 	 */
 	const covered = new Set([root.relation])
-	const carries = (from: UnitMember, to: UnitMember): boolean =>
-		containments.some(
+	/** The containments of `m`'s rows, of the selection each states, into a covered member, carrying `m`'s unit key. */
+	const into = (m: UnitMember) =>
+		containments.filter(
 			(c) =>
-				c.from.relation === from.relation &&
-				c.to.relation === to.relation &&
-				from.fields.every((field, j) => {
-					const at = c.to.fields.indexOf(defined(to.fields[j], "a field of a member's unit key"))
-					return at >= 0 && c.from.fields[at] === field
-				})
+				c.from.relation === m.relation &&
+				unit.members.some(
+					(t) =>
+						covered.has(t.relation) &&
+						c.to.relation === t.relation &&
+						m.fields.every((field, j) => {
+							const at = c.to.fields.indexOf(defined(t.fields[j], "a field of a member's unit key"))
+							return at >= 0 && c.from.fields[at] === field
+						})
+				)
 		)
+	/**
+	 * Each field of `m` of finitely many values the containments `into` it select by alone, one arm a value: every value
+	 * its type gives it (a closed id's handles, read through its domains and subset, ir/scalar.ts closedHandles; a
+	 * boolean's two), and those no arm selects.
+	 */
+	const partitions = (m: UnitMember) =>
+		relationOf(m).heading.flatMap((f) => {
+			const every = f.type.carrier === "bool" ? ["true", "false"] : (closedHandles(f.type) ?? [])
+			const armed = new Set(
+				into(m).flatMap((c) => {
+					const [only, ...more] = c.from.selection
+					return only === undefined || more.length > 0 || only.column !== f.name
+						? []
+						: only.value.kind === "handle"
+							? [only.value.handle]
+							: only.value.kind === "bool"
+								? [String(only.value.value)]
+								: []
+				})
+			)
+			return every.length === 0 || armed.size === 0
+				? []
+				: [{ field: f.name, missing: every.filter((v) => !armed.has(v)) }]
+		})
+	const holds = (m: UnitMember): boolean =>
+		into(m).some((c) => c.from.selection.length === 0) ||
+		partitions(m).some((p) => p.missing.length === 0)
 	for (let grew = true; grew;) {
 		grew = false
 		for (const m of unit.members) {
-			if (
-				!covered.has(m.relation) &&
-				unit.members.some((t) => covered.has(t.relation) && carries(m, t))
-			) {
+			if (!covered.has(m.relation) && holds(m)) {
 				covered.add(m.relation)
 				grew = true
 			}
@@ -1711,8 +1741,11 @@ const rootOf = (b: LoadSource, unit: SealedUnit): UnitMember => {
 	}
 	const uncovered = unit.members.find((m) => !covered.has(m.relation))
 	if (uncovered !== undefined) {
+		const arms = partitions(uncovered).map(
+			(p) => `; its containments selecting by ${p.field} hold no arm for ${p.missing.join(", ")}`
+		)
 		return defect(
-			`the member ${uncovered.relation} of the sealed unit ${unit.name} is contained in its root ${root.relation} by no chain of containments carrying its unit key, so a load cannot read the root alone for the keys the unit's members found`
+			`the member ${uncovered.relation} of the sealed unit ${unit.name} is contained in its root ${root.relation} by no chain of containments carrying its unit key, so a load cannot read the root alone for the keys the unit's members found${arms.join("")}`
 		)
 	}
 	return root
