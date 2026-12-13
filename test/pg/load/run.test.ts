@@ -454,7 +454,12 @@ export const aLoadUnderARolePrefixEntersTheRolesItsInstallationInstalled = prope
 						})
 						const generated = yield* cliOver(dir, config, ["generate", configName])
 						assert.equal(generated.code, 0, `grizzle generate: ${generated.stderr}`)
-						const migrated = yield* cliOver(dir, config, ["migrate", configName])
+						const migrated = yield* cliOver(dir, config, [
+							"migrate",
+							configName,
+							"--lock-wait",
+							"0"
+						])
 						assert.equal(migrated.code, 0, `grizzle migrate: ${migrated.stderr}`)
 						const text = yield* fs.readFileString(
 							`${dir}/migrations/${w.schema}/${loadPath(loadStem(shelf.login.name, "load"))}`

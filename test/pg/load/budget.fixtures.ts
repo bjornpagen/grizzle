@@ -133,7 +133,8 @@ export interface Counted {
  * on one load session,
  * `warming` then `counted`, each storing every document, the statement statistics reset between them; then every
  * statement of the clone's the counted apply ran, as PostgreSQL counts it, read as the bootstrap superuser, each under
- * its query id.
+ * its query id; and the texts of the replay a refused document's own call sends (its call's `enter` and `immediate`,
+ * adapter/load/run.ts calledRefusal), which no apply that stores every document sends.
  */
 export const loadCounted = (installed: Installed) =>
 	Effect.gen(function* () {
@@ -191,10 +192,13 @@ export const loadCounted = (installed: Installed) =>
 			Arr.every(rows, (row) => row[0] !== null),
 			"every statement of the clone's is counted under its query id"
 		)
-		return Arr.map(rows, (row): Counted => ({
-			calls: Number(row[1]),
-			plans: Number(row[2]),
-			ms: Number(row[3]),
-			text: String(row[4])
-		}))
+		return {
+			statements: Arr.map(rows, (row): Counted => ({
+				calls: Number(row[1]),
+				plans: Number(row[2]),
+				ms: Number(row[3]),
+				text: String(row[4])
+			})),
+			replay: [served.call.enter.sql, served.call.immediate]
+		}
 	})
