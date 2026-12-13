@@ -7,7 +7,7 @@ import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import { emptySnapshot, installedState } from "#compiler/deploy/snapshot/read.ts"
 import { recordedDdl } from "#compiler/deploy/snapshot/recorded.ts"
-import { definerTrigger } from "#compiler/physical/ddl/definer.ts"
+import { acts, definerTrigger } from "#compiler/physical/ddl/definer.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	CreateStoredTable,
@@ -285,7 +285,7 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 						}
 					}
 				],
-				"acts"
+				acts
 			)[0],
 			rows: []
 		},
