@@ -868,12 +868,8 @@ const installedOf = (b: LoadSource): Installed => {
  * is one of it. The cast a call's COPY admits a row by (sql/print.ts stageWhere) raises exactly where one of them holds,
  * naming its domain and constraint.
  */
-const typeRefusers = (
-	installed: Installed,
-	value: Expr,
-	type: TypeRef,
-	attributes: ReadonlyArray<Expr> | undefined
-): ReadonlyArray<Refuser> => {
+const typeRefusers = (installed: Installed, staged: StagedValue, type: TypeRef): ReadonlyArray<Refuser> => {
+	const value = staged.value
 	if (type.kind === "builtin") {
 		return []
 	}
@@ -884,7 +880,7 @@ const typeRefusers = (
 	const domain = installed.domains.get(named)
 	if (domain !== undefined) {
 		return [
-			...typeRefusers(installed, value, domain.base, attributes),
+			...typeRefusers(installed, staged, domain.base),
 			...domain.constraints.map((c): Refuser => ({
 				state: sqlstates.checkViolation,
 				when: () =>
@@ -907,13 +903,26 @@ const typeRefusers = (
 	if (row === undefined) {
 		return defect(`the type ${type.name} a load stages, a domain or a row type of the installation`)
 	}
-	if (attributes === undefined || attributes.length !== row.attributes.length) {
+	if (staged.kind !== "row" || staged.attributes.length !== row.attributes.length) {
 		return defect(`the attributes of the row type ${type.name}, each a staged value`)
 	}
+	const { attributes } = staged
 	return row.attributes.flatMap((a, i) =>
-		typeRefusers(installed, defined(attributes[i], "an attribute's value"), a.type, undefined)
+		typeRefusers(
+			installed,
+			{ kind: "scalar", value: defined(attributes[i], "an attribute's value") },
+			a.type
+		)
 	)
 }
+
+/**
+ * A staged value as a type's refusers read it: one value (`scalar`), or a row type's, the row of its attributes'
+ * values (`value`, the row as its domain reads it) and each attribute's value in order (`attributes`).
+ */
+type StagedValue =
+	| { readonly kind: "scalar"; readonly value: Expr }
+	| { readonly kind: "row"; readonly value: Expr; readonly attributes: ReadonlyArray<Expr> }
 
 /**
  * The checks a stage's COPY admits a call's rows by (sql/ast.ts StageCheck), as a load's check before its inserts: the
@@ -928,21 +937,25 @@ const stageTypeChecks = (installed: Installed, stage: LoadStage): ReadonlyArray<
 	const refusers = stage.checks.flatMap((check): ReadonlyArray<Refuser> => {
 		switch (check.kind) {
 			case "domain":
-				return typeRefusers(installed, column(check.column), check.domain, undefined)
+				return typeRefusers(installed, { kind: "scalar", value: column(check.column) }, check.domain)
 			case "row": {
 				const attributes = check.columns.map(column)
 				const domain =
 					check.type.kind === "named"
 						? installed.domains.get(nameKey({ schema: check.type.schema, name: check.type.name }))
 						: undefined
-				return domain === undefined
-					? typeRefusers(installed, lit.bool(true), check.type, attributes)
-					: typeRefusers(
-							installed,
-							composite(mapNonEmpty(check.columns, column), domain.base),
-							check.type,
-							attributes
-						)
+				return typeRefusers(
+					installed,
+					{
+						kind: "row",
+						value: composite(
+							mapNonEmpty(check.columns, column),
+							domain === undefined ? check.type : domain.base
+						),
+						attributes
+					},
+					check.type
+				)
 			}
 		}
 	})
@@ -1131,13 +1144,15 @@ const generatedOver = (
 		}).expr(e)
 		return unheld.length === 0 ? { when, expr } : undefined
 	}
-	/** A value never NULL: none of a guarded one. */
-	const total = (v: Guarded | undefined): Expr | undefined =>
-		v?.when.length === 0 ? v.expr : undefined
+	/** The value never NULL of a value read: none of a guarded one, nor of none. */
+	const total = (reading: () => Guarded | undefined): Expr | undefined => {
+		const v = reading()
+		return v?.when.length === 0 ? v.expr : undefined
+	}
 	return {
 		guarded,
-		value: (column) => total(guarded(column)),
-		over: (e) => total(read(e))
+		value: (column) => total(() => guarded(column)),
+		over: (e) => total(() => read(e))
 	}
 }
 

@@ -217,7 +217,11 @@ const creditedByUnit = (b: DeriveSource, u: StoredUpkeep): void => {
 	const containments = b.model.theory.evidence.containments.filter(
 		(c) => c.from.selection.length === 0
 	)
-	const varOf = (e: ExprDesc | undefined): unknown => (e?.kind === "var" ? e.var : undefined)
+	/** The variable a read binds `field` to, where it binds it to one. */
+	const varOf = (bindings: { readonly [field: string]: ExprDesc }, field: string): unknown => {
+		const e = bindings[field]
+		return e?.kind === "var" ? e.var : undefined
+	}
 	const refused = (read: string, why: string): never =>
 		defect(
 			`a load's refill of stored relation ${u.relation} credits its rows to their unit's document, but its read of ${read} ${why}`
@@ -271,12 +275,12 @@ const creditedByUnit = (b: DeriveSource, u: StoredUpkeep): void => {
 									defined(into.fields[j], "a unit key field of the containment's target")
 								)
 								const from = c.from.fields[at]
-								const bound = varOf(read_.bindings[field])
+								const bound = varOf(read_.bindings, field)
 								return (
 									at >= 0 &&
 									from !== undefined &&
 									bound !== undefined &&
-									varOf(h.bindings[from]) === bound
+									varOf(h.bindings, from) === bound
 								)
 							})
 						})

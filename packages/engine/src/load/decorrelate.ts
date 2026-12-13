@@ -53,6 +53,7 @@ import {
 	type Expr,
 	type FromItem,
 	type FromSource,
+	type JoinStep,
 	type NameKey,
 	nameKey,
 	type Cte,
@@ -99,11 +100,28 @@ export interface Carried {
  * statement reads a delta.
  */
 export const throughDocuments = (statement: OperandSelect, c: Carried): OperandSelect => {
-	const carried = new Carrier(c).select(statement, undefined, "delivered", noPush)
+	const carried = new Carrier(c).select(statement, top, "delivered", noPush)
 	return carried.held
 		? carried.select
 		: defect("a judge's statement that reads a delta at its top level")
 }
+
+/**
+ * The level a query is carried under: the statement's top, which holds no document but its own, or a level within an
+ * enclosing one whose document (`document`, an expression of the enclosing level) it reads where it holds none.
+ */
+type Outer = { readonly kind: "top" } | { readonly kind: "within"; readonly document: Expr }
+
+/** The statement's top level (`Outer`). */
+const top: Outer = { kind: "top" }
+
+/** A level within one whose document is `document` (`Outer`). */
+const within = (document: Expr): Outer => ({ kind: "within", document })
+
+/** The refilled relation a level reads, where it reads one: its read's alias and the relation. */
+type Refilled =
+	| { readonly kind: "none" }
+	| { readonly kind: "one"; readonly alias: string; readonly w: Written }
 
 /** Whether a carried query's reader reads its document after its columns: a FROM item's and the statement's do, a
  * sub-link's never. */
@@ -133,7 +151,7 @@ class Carrier {
 	 */
 	select(
 		s: OperandSelect,
-		outer: Expr | undefined,
+		outer: Outer,
 		deliver: Deliver,
 		pushed: Pushed
 	): Held<OperandSelect> {
@@ -147,7 +165,7 @@ class Carrier {
 	 * and read thereafter as a delta is, its readers' levels taking their document from it; a CTE writing rows, which no
 	 * judge's statement states, an internal error.
 	 */
-	#with(w: With, outer: Expr | undefined): With {
+	#with(w: With, outer: Outer): With {
 		if (w.kind === "none") {
 			return w
 		}
@@ -168,7 +186,7 @@ class Carrier {
 
 	#body(
 		body: OperandBody,
-		outer: Expr | undefined,
+		outer: Outer,
 		deliver: Deliver,
 		pushed: Pushed
 	): Held<OperandBody> {
@@ -226,7 +244,7 @@ class Carrier {
 
 	#arm(
 		arm: SetOperand,
-		outer: Expr | undefined,
+		outer: Outer,
 		deliver: Deliver,
 		pushed: Pushed
 	): Held<SetOperand> {
@@ -247,12 +265,12 @@ class Carrier {
 	 */
 	#core(
 		core: SelectCore,
-		outer: Expr | undefined,
+		outer: Outer,
 		deliver: Deliver,
 		pushed: Pushed
 	): Held<OperandBody> {
 		const kept = this.#level(core, outer, deliver, { kind: "none" }, pushed)
-		if (kept.refilled === undefined) {
+		if (kept.refilled.kind === "none") {
 			return { select: kept.select, held: kept.held }
 		}
 		if (core.groupBy.length > 0 || aggregates(core)) {
@@ -284,17 +302,17 @@ class Carrier {
 	 */
 	#level(
 		core: SelectCore,
-		outer: Expr | undefined,
+		outer: Outer,
 		deliver: Deliver,
 		withdrawn: { readonly kind: "none" } | { readonly kind: "read"; readonly alias: string },
 		pushed: Pushed
 	): Held<SelectCore> & {
-		readonly refilled: { readonly alias: string; readonly w: Written } | undefined
+		readonly refilled: Refilled
 	} {
 		const own: Array<LevelColumn> = []
 		/** The aliases this level's own FROM names, whose columns are its own and no enclosing level's. */
 		const local0 = new Set(core.from.flatMap(aliasesOf))
-		const atHere = (): Expr | undefined => (own[0] === undefined ? outer : columnOf(own[0]))
+		const atHere = (): Outer => (own[0] === undefined ? outer : within(columnOf(own[0])))
 		/** The written relations this level reads, each by its read's alias, which stand at its document. */
 		const standing: Array<{
 			readonly alias: string
@@ -315,7 +333,7 @@ class Carrier {
 			readonly at: "document" | "before"
 		}> = []
 		/** Whether a delta already drives this level: a level of no enclosing one is driven by its first delta. */
-		let driven = outer !== undefined
+		let driven = outer.kind === "within"
 		const source = (s: FromSource, on: "left" | "level"): FromSource => {
 			switch (s.kind) {
 				case "cte": {
@@ -390,7 +408,7 @@ class Carrier {
 		const [firstOwn, ...othersOwn] = own
 		const first = firstOwn === undefined ? undefined : columnOf(firstOwn)
 		const others = othersOwn.map(columnOf)
-		const here = first ?? outer
+		const here: Outer = first === undefined ? outer : within(first)
 		/** The equalities an enclosing level states of this level's outputs, stated here of the expressions they name. */
 		const pushedHere = core.targets.flatMap((t) => {
 			const name = targetColumnName(t)
@@ -400,7 +418,10 @@ class Carrier {
 		const document =
 			first === undefined
 				? []
-				: [...others.map((d) => eq(first, d)), ...(outer === undefined ? [] : [eq(first, outer)])]
+				: [
+						...others.map((d) => eq(first, d)),
+						...(outer.kind === "top" ? [] : [eq(first, outer.document)])
+					]
 		const conditions = [...core.where, ...pushedHere, ...document]
 		/**
 		 * The document this level's written reads stand at, as a column of an item of the level: its own document's
@@ -408,8 +429,8 @@ class Carrier {
 		 * (`(SELECT <document> OFFSET 0) AS load_dN`), where it reads a written relation; else none.
 		 */
 		const carrier =
-			first === undefined && outer !== undefined && (standing.length > 0 || lookups.length > 0)
-				? this.#carrierOf(outer)
+			first === undefined && outer.kind === "within" && (standing.length > 0 || lookups.length > 0)
+				? this.#carrierOf(outer.document)
 				: undefined
 		const levelDocument: LevelColumn | undefined = firstOwn ?? carrier?.document
 		const atDocument = (what: string): LevelColumn =>
@@ -527,16 +548,20 @@ class Carrier {
 				`a judge's statement level reading two refilled relations, ${refilled.map((r) => r.w.table.name).join(" and ")}, carried through a load's documents`
 			)
 		}
-		return { select: carried, held: first !== undefined, refilled: one }
+		return {
+			select: carried,
+			held: first !== undefined,
+			refilled: one === undefined ? { kind: "none" } : { kind: "one", ...one }
+		}
 	}
 }
 
 /** The sub-links of one level, each query carried with the level's document as its enclosing one. */
 class SubLinks extends Transform {
 	readonly #carrier: Carrier
-	readonly #at: Expr | undefined
+	readonly #at: Outer
 
-	constructor(carrier: Carrier, at: Expr | undefined) {
+	constructor(carrier: Carrier, at: Outer) {
 		super(identityHooks)
 		this.#carrier = carrier
 		this.#at = at
@@ -713,8 +738,7 @@ export const visibleOf = (names: PhysicalNames, w: Written): Visible => {
 }
 
 /** A join step's ON, a conjunct of its level's conditions where it joins inner rows, none of a LEFT step's. */
-const onOf = (step: { readonly kind: string; readonly on?: Expr }): ReadonlyArray<Expr> =>
-	step.kind === "on" && step.on !== undefined ? [step.on] : []
+const onOf = (step: JoinStep): ReadonlyArray<Expr> => (step.kind === "on" ? [step.on] : [])
 
 /** An expression's conjuncts: an AND's, each in turn; any other expression itself. */
 const conjunctsOf = (e: Expr): ReadonlyArray<Expr> =>
