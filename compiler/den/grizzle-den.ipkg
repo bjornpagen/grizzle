@@ -14,3 +14,4 @@ opts = "--total"
 sourcedir = "src"
 modules = Den.Flow
         , Den.Check
+        , Den.Lower.Programs
