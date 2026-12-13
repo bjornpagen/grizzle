@@ -15,13 +15,20 @@
  */
 import { availableParallelism } from "node:os"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import * as NodePath from "@effect/platform-node/NodePath"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Clock, Effect, Fiber, Option } from "effect"
+import { Array as Arr, Clock, Effect, Fiber, FileSystem, Layer, Option } from "effect"
 import { apply, LoadIngestDied, type LoadOutcome, LoadLost, openLoad } from "#adapter/load/run.ts"
 import { Db } from "#adapter/public/db.ts"
-import type { ServedLoad } from "#compiler/plan/load.ts"
+import { loadFile, type ServedLoad } from "#compiler/plan/load.ts"
+import { loadPath, loadStem } from "#compiler/plan/migrate.ts"
+import { openLoad as openDeployedLoad } from "#cli/load.ts"
+import { defineConfig } from "#index.ts"
+import { trustedJson } from "#compiler/core/trusted.ts"
+import { cliOver, configName, connectionOf, ownerOn, workspace } from "#test/support/pg/cli/support.ts"
+import { placedIn, prefixBytesOf, walkSpaceOf } from "#test/support/pg/migrate-env/role-space.ts"
 import { clockOf, tablesOf } from "#test/pg/load/apply.fixtures.ts"
 import { dyingBook, dyingFactsModule } from "#test/pg/load/shelf-dying.facts.ts"
 import { shelfFactsModule, textOfDocument } from "#test/pg/load/shelf.facts.ts"
@@ -32,7 +39,7 @@ import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import { migrationConnection } from "#test/support/pg/migrate/support.ts"
-import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
+import { baseSubstrate, ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { ownerCredentials } from "#test/support/substrate/session.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
@@ -445,3 +452,91 @@ const lockWaiter = (admin: PgConnection): Effect.Effect<string, SqlError> =>
 			yield* Effect.sleep("2 millis")
 		}
 	})
+
+/** The prefixed case's one situation. */
+const prefixedCaseGen: Gen<"a load under a role prefix replays its refused document as the login's installed role"> =
+	element(["a load under a role prefix replays its refused document as the login's installed role"] as const)
+
+/**
+ * A load of an installation under a role prefix enters the roles the installation installed: Shelf generated and
+ * migrated by grizzle's command line under a short prefix (test/support/pg/migrate-env/role-space.ts), its load file
+ * the one `grizzle generate` wrote, the load opened as a deployment opens it (cli/load.ts openLoad, the configuration's
+ * connection placed in the prefixed space), and its first document refused by its role's precheck (no book shelved), so
+ * its replay enters the login's role and its world's as the installation named them (`<prefix>__<stem>`), and the
+ * document is refused as its served call refuses it, OutsideWorld at ShelvedEdition, not by a role the cluster lacks.
+ */
+export const aLoadUnderARolePrefixEntersTheRolesItsInstallationInstalled = property.exhaust(finite(prefixedCaseGen), {
+	needs: { substrate: Substrate.fresh(baseSubstrate) },
+	box: "one installation under a short role prefix, generated and migrated by the command line, and a load of it",
+	situations: ["a load under a role prefix replays its refused document as the login's installed role"],
+	check:
+		({ substrate }, c: Case<"a load under a role prefix replays its refused document as the login's installed role">) =>
+		(situation) =>
+			Effect.provideServiceEffect(
+				Effect.gen(function* () {
+					c.note(situation)
+					const s = yield* Substrate
+					const fs = yield* FileSystem.FileSystem
+					const w = yield* walkSpaceOf({ kind: "prefixed", bytes: "short" }, "ldp")
+					const shelf = shelfAt(w.schema)
+					const dir = yield* workspace("loadprefix")
+					const deployment = {
+						rolePrefixBytes: prefixBytesOf(w),
+						connection: Effect.succeed({
+							...connectionOf(s.cluster, ownerOn(s.cluster, w.database)),
+							...placedIn(w)
+						})
+					}
+					const config = defineConfig({
+						installations: () => Promise.resolve({ schemas: [shelf.schema], logins: [shelf.login] }),
+						migrations: "migrations",
+						planAdvice: "pinned",
+						...deployment
+					})
+					const generated = yield* cliOver(dir, config, ["generate", configName])
+					assert.equal(generated.code, 0, `grizzle generate: ${generated.stderr}`)
+					const migrated = yield* cliOver(dir, config, ["migrate", configName])
+					assert.equal(migrated.code, 0, `grizzle migrate: ${migrated.stderr}`)
+					const text = yield* fs.readFileString(
+						`${dir}/migrations/${w.schema}/${loadPath(loadStem(shelf.login.name, "load"))}`
+					)
+					const read = loadFile(trustedJson<unknown>(text))
+					assert.ok(read.ok, "the load file grizzle generate wrote is a load file")
+					const load = read.value
+					const documents = [edition(1, 0), edition(2, 0)]
+					const outcome = yield* Effect.gen(function* () {
+						const session = yield* openDeployedLoad(deployment)
+						return yield* apply(
+							session,
+							load,
+							{ facts: shelfFactsModule, documents: Arr.map(documents, textOfDocument) },
+							{}
+						)
+					}).pipe(Effect.scoped)
+					assert.deepEqual(
+						outcome.kind === "refused" && outcome.refusal._tag === "OutsideWorld"
+							? { document: Number(outcome.document), relation: outcome.refusal.relation }
+							: { document: -1, relation: `${outcome.kind}` },
+						{ document: 0, relation: "ShelvedEdition" },
+						"the first document, its book unshelved, refused by its role's precheck as the login's installed role meets it"
+					)
+					const uninstalled = yield* cliOver(dir, config, ["uninstall", configName])
+					assert.equal(uninstalled.code, 0, `grizzle uninstall: ${uninstalled.stderr}`)
+				}).pipe(Effect.scoped, withLayer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)), bounded),
+				Substrate,
+				Effect.map(substrate, (taken) => taken.substrate)
+			),
+	oracle: {
+		kind: "specification",
+		name: "the served call's refusal of a document whose book is unshelved: OutsideWorld at ShelvedEdition"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/load/project.ts",
+			original: '{ parameter: "role", value: param(1, types.text) }',
+			replacement: '{ parameter: "role", value: lit.text("literal_role", types.text) }',
+			why: "A replay that enters a role its load file names, not the one its installation installed, meets a role the cluster lacks under a prefix: the load fails (LoadFailed) where the served call refuses the document."
+		}
+	]
+})
