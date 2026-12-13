@@ -210,8 +210,11 @@ data MultiplicityRep : Type where
   ||| An aggregate's groups carry their row count (`__cnt`); a group leaves when it reaches zero.
   GroupCount : MultiplicityRep
   ||| A projection drops every key, or a union is not disjoint: each row carries its multiplicity
-  ||| (`__cnt int8 CHECK (__cnt > 0)`), applied by the three-statement kernel (delete at zero, update, insert), whose
-  ||| presence changes are the delta downstream (H).
+  ||| (`__cnt int8 CHECK (__cnt >= 0)`), applied by the three-statement kernel, in this order: UPDATE adding each
+  ||| row's weight (its row lock serializes writers, EvalPlanQual re-applies the weight to the latest count); DELETE the
+  ||| updated rows at zero (rechecked); INSERT the positive rows no update reached, ON CONFLICT adding to the first
+  ||| inserter. A zero exists only between the first two statements, under the writer's own row lock, so no committed
+  ||| state holds one and no lock group is needed. Its presence changes are the delta downstream (H).
   Multiplicity : MultiplicityRep
 
 export
