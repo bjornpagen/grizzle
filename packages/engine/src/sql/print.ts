@@ -119,7 +119,7 @@ import {
 	type StageCopy,
 	type StagedArray,
 	type AddedTable,
-	savepointNames,
+	loadSavepoint,
 	type StagedRead,
 	type StageKind,
 	type StageType,
@@ -3894,11 +3894,9 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		case "rollback":
 			return out.line("ROLLBACK")
 		case "savepoint":
-			return out.line(`SAVEPOINT ${quoteIdent(savepointNames[statement.name])}`)
+			return out.line(`SAVEPOINT ${quoteIdent(loadSavepoint)}`)
 		case "rollbackToSavepoint":
-			return out.line(`ROLLBACK TO SAVEPOINT ${quoteIdent(savepointNames[statement.name])}`)
-		case "setConstraintsDeferred":
-			return out.line("SET CONSTRAINTS ALL DEFERRED")
+			return out.line(`ROLLBACK TO SAVEPOINT ${quoteIdent(loadSavepoint)}`)
 		case "setConstraintsImmediate":
 			return out.line(
 				`SET CONSTRAINTS ${statement.constraints === "all" ? "ALL" : statement.constraints.map(printObjectName).join(", ")} IMMEDIATE`
@@ -3989,7 +3987,6 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "rollback":
 		case "savepoint":
 		case "rollbackToSavepoint":
-		case "setConstraintsDeferred":
 		case "setConstraintsImmediate":
 		case "fillStored":
 			return own(command)

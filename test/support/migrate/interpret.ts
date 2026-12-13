@@ -4124,7 +4124,6 @@ class Model {
 			case "rollback":
 			case "savepoint":
 			case "rollbackToSavepoint":
-			case "setConstraintsDeferred":
 				throw new Error(`the model of a migration's DDL has no ${s.kind} statement`)
 		}
 	}

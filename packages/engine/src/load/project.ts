@@ -235,15 +235,9 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 				closed: input.closed,
 				variants: variantsZip(input.installed.variants, input.writes, formOf),
 				mark: sent(markOf()),
-				savepoint: sent({ kind: "savepoint", name: "load" }),
-				rollback: sent({ kind: "rollbackToSavepoint", name: "load" }),
+				savepoint: sent({ kind: "savepoint" }),
+				rollback: sent({ kind: "rollbackToSavepoint" }),
 				call: {
-					flush: [
-						sent({ kind: "setConstraintsImmediate", constraints: "all" }),
-						sent({ kind: "setConstraintsDeferred" })
-					],
-					savepoint: sent({ kind: "savepoint", name: "call" }),
-					unmark: sent(settingOf(ownerApplySetting.name, "")),
 					enter: (() => {
 						const entered = emitText(enterOf(), emptyNameMap, costChosen)
 						return prepared({ text: entered.text, types: entered.types })
@@ -251,8 +245,7 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 					loginRole: input.installed.role,
 					worldRole: input.worldRole,
 					prologue: input.prologue,
-					immediate: sent({ kind: "setConstraintsImmediate", constraints: "all" }),
-					rollback: sent({ kind: "rollbackToSavepoint", name: "call" })
+					immediate: sent({ kind: "setConstraintsImmediate", constraints: "all" })
 				}
 			}
 		})

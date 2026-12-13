@@ -203,7 +203,6 @@ const created = (s: SqlStatement): ReadonlyArray<Created> => {
 		case "rollback":
 		case "savepoint":
 		case "rollbackToSavepoint":
-		case "setConstraintsDeferred":
 		case "setConstraintsImmediate":
 		case "fillStored":
 		case "comment":

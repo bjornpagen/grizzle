@@ -431,7 +431,6 @@ const readsRows = (statement: SqlStatement): boolean => {
 		case "rollback":
 		case "savepoint":
 		case "rollbackToSavepoint":
-		case "setConstraintsDeferred":
 		case "setConstraintsImmediate":
 		case "stubConstant":
 			return false
