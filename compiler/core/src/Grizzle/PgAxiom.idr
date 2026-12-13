@@ -1,3 +1,10 @@
+||| PostgreSQL 19.0's facts the engine relies on: its numeric limits, defined once here, and the table of its
+||| assumptions, each named, cited, visible in the signature of every proof or rule that relies on it,
+||| and held by an executable test on stock PostgreSQL 19.0 (`axiomTest`).
+|||
+||| An assumption is used as an erased `Holds a`. The only way to obtain one is `axiomHolds`, which needs the token
+||| `assumePg19` yields in `IO`: the compiler's entry assumes PostgreSQL 19.0 once and passes the token, at quantity
+||| 0, to whatever needs an axiom, so every reliance on PostgreSQL shows in a signature and costs nothing at run time.
 module Grizzle.PgAxiom
 
 import Data.List
@@ -5,458 +12,691 @@ import Grizzle.Base.Prelude
 
 %default total
 
--- PostgreSQL 19.0 numeric limits (defined once; imported by compiler and probes)
+------------------------------------------------------------------------------
+-- Numeric limits (PostgreSQL 19.0, 8 KiB blocks)
+------------------------------------------------------------------------------
 
+||| The major version every installation runs.
 public export
-pgVersionMajor : Bits32
-pgVersionMajor = 19
+pgMajorVersion : Bits32
+pgMajorVersion = 19
 
+||| BLCKSZ.
 public export
 pgBlockSize : Bits32
 pgBlockSize = 8192
 
+||| BTMaxItemSize on 8 KiB pages: the most bytes a btree index tuple takes, MAXALIGNed, header included.
 public export
-pgMaxBtreeEntryBytes : Bits32
-pgMaxBtreeEntryBytes = 2704
+pgBtreeMaxItemBytes : Bits32
+pgBtreeMaxItemBytes = 2704
 
+||| The bytes of an index tuple's header (IndexTupleData).
 public export
-pgMaxIndexCols : Bits32
-pgMaxIndexCols = 32
+pgIndexTupleHeaderBytes : Bits32
+pgIndexTupleHeaderBytes = 8
 
+||| INDEX_MAX_KEYS: the most columns an index holds.
+public export
+pgIndexMaxKeys : Bits32
+pgIndexMaxKeys = 32
+
+||| NAMEDATALEN.
 public export
 pgNameDataLen : Bits32
 pgNameDataLen = 64
 
+||| The most bytes an identifier keeps (NAMEDATALEN - 1); a longer one is truncated.
 public export
-pgMaxNameBytes : Bits32
-pgMaxNameBytes = 63
+pgMaxIdentifierBytes : Bits32
+pgMaxIdentifierBytes = 63
 
+||| MaxHeapAttributeNumber: the most columns a table holds.
 public export
-pgMaxTableCols : Bits32
-pgMaxTableCols = 1600
+pgMaxTableColumns : Bits32
+pgMaxTableColumns = 1600
 
+||| MaxTupleAttributeNumber: the most columns a result row holds.
 public export
-pgMaxTupleCols : Bits32
-pgMaxTupleCols = 1664
+pgMaxTupleColumns : Bits32
+pgMaxTupleColumns = 1664
 
+||| The most parameters one Bind message carries (an Int16 count in the protocol).
 public export
-pgMaxBindParams : Bits32
-pgMaxBindParams = 65535
+pgMaxBindParameters : Bits32
+pgMaxBindParameters = 65535
 
+||| FUNC_MAX_ARGS.
 public export
-pgMaxFuncArgs : Bits32
-pgMaxFuncArgs = 100
+pgMaxFunctionArgs : Bits32
+pgMaxFunctionArgs = 100
 
+||| DUPMAX of the regular-expression engine: the largest bound of a `{m,n}` quantifier.
 public export
-pgMaxExprDepth : Bits32
-pgMaxExprDepth = 1000
+pgRegexMaxRepeat : Bits32
+pgRegexMaxRepeat = 255
 
+||| The most dimensions a `vector` holds (pgvector's VECTOR_MAX_DIM).
 public export
-pgAreMaxDup : Bits32
-pgAreMaxDup = 255
+pgVectorMaxDimensions : Bits32
+pgVectorMaxDimensions = 16000
 
+||| The largest precision of `numeric(p, s)` (NUMERIC_MAX_PRECISION).
 public export
-pgAreMaxStates : Bits32
-pgAreMaxStates = 10000
+pgNumericMaxPrecision : Bits32
+pgNumericMaxPrecision = 1000
 
-public export
-pgAreMaxPatternBytes : Bits32
-pgAreMaxPatternBytes = 4096
+||| The identifier keeps fewer bytes than NAMEDATALEN, by the one terminating byte.
+export
+0 identifierBelowNameDataLen : (Grizzle.PgAxiom.pgMaxIdentifierBytes < Grizzle.PgAxiom.pgNameDataLen) = True
+identifierBelowNameDataLen = Refl
 
-public export
-pgAdvisoryLockKeyBits : Bits32
-pgAdvisoryLockKeyBits = 64
+||| A table's columns fit a result row.
+export
+0 tableColumnsFitTuple : (Grizzle.PgAxiom.pgMaxTableColumns <= Grizzle.PgAxiom.pgMaxTupleColumns) = True
+tableColumnsFitTuple = Refl
 
--- Closed catalogue of PostgreSQL 19.0 behavioural assumptions
+------------------------------------------------------------------------------
+-- The assumptions
+------------------------------------------------------------------------------
 
+||| Every PostgreSQL 19.0 behaviour the engine assumes.
 public export
 data PgAxiomId : Type where
-  AxBtreeEntryLimit        : PgAxiomId
-  AxBtreeLeadingPrefix     : PgAxiomId
-  AxNameDataLen            : PgAxiomId
-  AxStmtLimits             : PgAxiomId
+  ||| A btree index tuple of at most `pgBtreeMaxItemBytes` (MAXALIGNed) inserts; a larger one fails with 54000.
+  AxBtreeEntryLimit : PgAxiomId
+  ||| A btree index serves an equality or a range on any leading prefix of its columns.
+  AxBtreeLeadingPrefix : PgAxiomId
+  ||| At most `pgIndexMaxKeys` columns make one index; one more fails with 54011.
+  AxIndexMaxKeys : PgAxiomId
+  ||| An identifier keeps `pgMaxIdentifierBytes` bytes; past that PostgreSQL truncates it.
+  AxNameDataLen : PgAxiomId
+  ||| A table holds at most `pgMaxTableColumns` columns, a result row `pgMaxTupleColumns`, and a function takes at
+  ||| most `pgMaxFunctionArgs` arguments; one more of each fails with 54011 or 54023.
+  AxStmtLimits : PgAxiomId
+  ||| `numeric` takes a precision up to `pgNumericMaxPrecision` and `vector` (pgvector) up to `pgVectorMaxDimensions`
+  ||| dimensions; one more fails with 22023.
+  AxTypeLimits : PgAxiomId
+  ||| Under `plan_cache_mode = force_generic_plan` a prepared statement runs its generic plan.
   AxForceGenericPlanAdvice : PgAxiomId
-  AxAdvisoryAndRowLocksRC  : PgAxiomId
-  AxDeferredTriggerCommit  : PgAxiomId
-  AxAreEngineLimits        : PgAxiomId
-  AxIsNormalizedUAX15      : PgAxiomId
-  AxRecursiveUnionSet      : PgAxiomId
-  AxCaseEvalOrder          : PgAxiomId
-  AxCUtf8Order             : PgAxiomId
-  AxBuiltinNullity         : PgAxiomId
-  AxSqlStateMapping        : PgAxiomId
-  AxSqlFnPlanCache         : PgAxiomId
-  AxRlsSemantics           : PgAxiomId
-  AxLeakproofCatalog       : PgAxiomId
-  AxDdlLockModes           : PgAxiomId
-  AxDdlTableRewrite        : PgAxiomId
+  ||| With pg_plan_advice loaded, an advised generic plan is the plan the advice names.
+  AxAdviceTargets : PgAxiomId
+  ||| Under READ COMMITTED an advisory lock taken for the transaction is held to the end of the transaction: an exclusive one
+  ||| blocks every other request for the key, a shared one blocks only exclusive requests; a row lock (FOR UPDATE)
+  ||| likewise blocks a conflicting row lock until its transaction ends.
+  AxAdvisoryAndRowLocksRC : PgAxiomId
+  ||| A statement of a PL/pgSQL function sees every row the earlier statements of its transaction wrote (each
+  ||| statement runs after CommandCounterIncrement): a constraint check inside the write function sees the writes
+  ||| before it.
+  AxDeferredTriggerCommit : PgAxiomId
+  ||| A regular expression's repeat bound is at most `pgRegexMaxRepeat`; a larger one fails with 2201B.
+  AxAreEngineLimits : PgAxiomId
+  ||| `is_normalized(t, NFC)` decides Unicode Normalization Form C (UAX #15) at PostgreSQL's Unicode version.
+  AxIsNormalizedUAX15 : PgAxiomId
+  ||| `WITH RECURSIVE ... UNION` computes the least fixpoint as a set.
+  AxRecursiveUnionSet : PgAxiomId
+  ||| `CASE` evaluates its arms in order and does not evaluate an arm it does not select.
+  AxCaseEvalOrder : PgAxiomId
+  ||| Text under the C.UTF-8 collation orders as its UTF-8 bytes, unsigned.
+  AxCUtf8Order : PgAxiomId
+  ||| The built-in operators the engine prints yield a non-null value from non-null arguments.
+  AxBuiltinNullity : PgAxiomId
+  ||| An error raised with a custom SQLSTATE reaches the client with that SQLSTATE.
+  AxSqlStateMapping : PgAxiomId
+  ||| A SECURITY DEFINER function runs with its owner's rights and its own `search_path` setting, and the caller's
+  ||| settings return when it ends.
+  AxSqlFnPlanCache : PgAxiomId
+  ||| Under READ COMMITTED each statement reads one snapshot, taken when it starts.
+  AxRcSingleStmtSnapshot : PgAxiomId
+  ||| Under READ COMMITTED an UPDATE or DELETE that waited on a row lock rechecks its quals on the row's newest
+  ||| version (EvalPlanQual) and only those.
+  AxEpqRecheckQuals : PgAxiomId
+  ||| A statement taking several advisory locks takes them in the order it evaluates them.
+  AxLockStatementOrder : PgAxiomId
+  ||| A foreign key check takes FOR KEY SHARE on the referenced row.
+  AxFkImplicitLockMode : PgAxiomId
+  ||| Row security applies a policy's USING and WITH CHECK expressions per command as documented.
+  AxRlsSemantics : PgAxiomId
+  ||| The operators the scalar registry marks leakproof are leakproof in `pg_proc`.
+  AxLeakproofCatalog : PgAxiomId
+  ||| A composite or array value's text form is `record_out`'s and `array_out`'s, quoting as documented.
+  AxCompositeArrayText : PgAxiomId
+  ||| A login role's settings (`ALTER ROLE ... SET`) survive `DISCARD ALL` and `RESET ALL`.
+  AxRoleSettingsSurviveReset : PgAxiomId
+  ||| A security-barrier qual is evaluated before any user qual of the same scan that is not leakproof.
+  AxPolicyBarrierOrder : PgAxiomId
+  ||| Each DDL operation the migration printer emits takes the lock mode and rewrites the table (or not) as the
+  ||| DDL table of `Grizzle.Ddl` states, each row of it probed by `pg_locks` and `relfilenode`.
+  AxDdlLockTable : PgAxiomId
+  ||| No two distinct inputs of SHA-256 are known to collide (the one cryptographic assumption, not PostgreSQL's).
+  AxSha256CollisionResistant : PgAxiomId
 
+||| Each assumption's position in `allPgAxioms`.
 public export
-pgAxiomTag : PgAxiomId -> Bits32
-pgAxiomTag AxBtreeEntryLimit        = 0
-pgAxiomTag AxBtreeLeadingPrefix     = 1
-pgAxiomTag AxNameDataLen            = 2
-pgAxiomTag AxStmtLimits             = 3
-pgAxiomTag AxForceGenericPlanAdvice = 4
-pgAxiomTag AxAdvisoryAndRowLocksRC  = 5
-pgAxiomTag AxDeferredTriggerCommit  = 6
-pgAxiomTag AxAreEngineLimits        = 7
-pgAxiomTag AxIsNormalizedUAX15      = 8
-pgAxiomTag AxRecursiveUnionSet      = 9
-pgAxiomTag AxCaseEvalOrder          = 10
-pgAxiomTag AxCUtf8Order             = 11
-pgAxiomTag AxBuiltinNullity         = 12
-pgAxiomTag AxSqlStateMapping        = 13
-pgAxiomTag AxSqlFnPlanCache         = 14
-pgAxiomTag AxRlsSemantics           = 15
-pgAxiomTag AxLeakproofCatalog       = 16
-pgAxiomTag AxDdlLockModes           = 17
-pgAxiomTag AxDdlTableRewrite        = 18
+pgAxiomIndex : PgAxiomId -> Bits32
+pgAxiomIndex AxBtreeEntryLimit = 0
+pgAxiomIndex AxBtreeLeadingPrefix = 1
+pgAxiomIndex AxIndexMaxKeys = 2
+pgAxiomIndex AxNameDataLen = 3
+pgAxiomIndex AxStmtLimits = 4
+pgAxiomIndex AxTypeLimits = 5
+pgAxiomIndex AxForceGenericPlanAdvice = 6
+pgAxiomIndex AxAdviceTargets = 7
+pgAxiomIndex AxAdvisoryAndRowLocksRC = 8
+pgAxiomIndex AxDeferredTriggerCommit = 9
+pgAxiomIndex AxAreEngineLimits = 10
+pgAxiomIndex AxIsNormalizedUAX15 = 11
+pgAxiomIndex AxRecursiveUnionSet = 12
+pgAxiomIndex AxCaseEvalOrder = 13
+pgAxiomIndex AxCUtf8Order = 14
+pgAxiomIndex AxBuiltinNullity = 15
+pgAxiomIndex AxSqlStateMapping = 16
+pgAxiomIndex AxSqlFnPlanCache = 17
+pgAxiomIndex AxRcSingleStmtSnapshot = 18
+pgAxiomIndex AxEpqRecheckQuals = 19
+pgAxiomIndex AxLockStatementOrder = 20
+pgAxiomIndex AxFkImplicitLockMode = 21
+pgAxiomIndex AxRlsSemantics = 22
+pgAxiomIndex AxLeakproofCatalog = 23
+pgAxiomIndex AxCompositeArrayText = 24
+pgAxiomIndex AxRoleSettingsSurviveReset = 25
+pgAxiomIndex AxPolicyBarrierOrder = 26
+pgAxiomIndex AxDdlLockTable = 27
+pgAxiomIndex AxSha256CollisionResistant = 28
 
-public export
-pgAxiomName : PgAxiomId -> String
-pgAxiomName AxBtreeEntryLimit        = "AxBtreeEntryLimit"
-pgAxiomName AxBtreeLeadingPrefix     = "AxBtreeLeadingPrefix"
-pgAxiomName AxNameDataLen            = "AxNameDataLen"
-pgAxiomName AxStmtLimits             = "AxStmtLimits"
-pgAxiomName AxForceGenericPlanAdvice = "AxForceGenericPlanAdvice"
-pgAxiomName AxAdvisoryAndRowLocksRC  = "AxAdvisoryAndRowLocksRC"
-pgAxiomName AxDeferredTriggerCommit  = "AxDeferredTriggerCommit"
-pgAxiomName AxAreEngineLimits        = "AxAreEngineLimits"
-pgAxiomName AxIsNormalizedUAX15      = "AxIsNormalizedUAX15"
-pgAxiomName AxRecursiveUnionSet      = "AxRecursiveUnionSet"
-pgAxiomName AxCaseEvalOrder          = "AxCaseEvalOrder"
-pgAxiomName AxCUtf8Order             = "AxCUtf8Order"
-pgAxiomName AxBuiltinNullity         = "AxBuiltinNullity"
-pgAxiomName AxSqlStateMapping        = "AxSqlStateMapping"
-pgAxiomName AxSqlFnPlanCache         = "AxSqlFnPlanCache"
-pgAxiomName AxRlsSemantics           = "AxRlsSemantics"
-pgAxiomName AxLeakproofCatalog       = "AxLeakproofCatalog"
-pgAxiomName AxDdlLockModes           = "AxDdlLockModes"
-pgAxiomName AxDdlTableRewrite        = "AxDdlTableRewrite"
-
-public export
-eqPgAxiomId : PgAxiomId -> PgAxiomId -> Bool
-eqPgAxiomId a b = pgAxiomTag a == pgAxiomTag b
-
-export
-Eq PgAxiomId where
-  a == b = eqPgAxiomId a b
-
-export
-Ord PgAxiomId where
-  compare a b = compare (pgAxiomTag a) (pgAxiomTag b)
-
-public export
-memPgAxiom : PgAxiomId -> List PgAxiomId -> Bool
-memPgAxiom _ [] = False
-memPgAxiom x (y :: ys) = if eqPgAxiomId x y then True else memPgAxiom x ys
-
+||| Every assumption, in index order.
 public export
 allPgAxioms : List PgAxiomId
 allPgAxioms =
-  [ AxBtreeEntryLimit
-  , AxBtreeLeadingPrefix
-  , AxNameDataLen
-  , AxStmtLimits
-  , AxForceGenericPlanAdvice
-  , AxAdvisoryAndRowLocksRC
-  , AxDeferredTriggerCommit
-  , AxAreEngineLimits
-  , AxIsNormalizedUAX15
-  , AxRecursiveUnionSet
-  , AxCaseEvalOrder
-  , AxCUtf8Order
-  , AxBuiltinNullity
-  , AxSqlStateMapping
-  , AxSqlFnPlanCache
-  , AxRlsSemantics
-  , AxLeakproofCatalog
-  , AxDdlLockModes
-  , AxDdlTableRewrite
+  [ AxBtreeEntryLimit, AxBtreeLeadingPrefix, AxIndexMaxKeys, AxNameDataLen, AxStmtLimits
+  , AxTypeLimits, AxForceGenericPlanAdvice, AxAdviceTargets, AxAdvisoryAndRowLocksRC, AxDeferredTriggerCommit
+  , AxAreEngineLimits, AxIsNormalizedUAX15, AxRecursiveUnionSet, AxCaseEvalOrder, AxCUtf8Order
+  , AxBuiltinNullity, AxSqlStateMapping, AxSqlFnPlanCache, AxRcSingleStmtSnapshot, AxEpqRecheckQuals
+  , AxLockStatementOrder, AxFkImplicitLockMode, AxRlsSemantics, AxLeakproofCatalog, AxCompositeArrayText
+  , AxRoleSettingsSurviveReset, AxPolicyBarrierOrder, AxDdlLockTable, AxSha256CollisionResistant
   ]
 
 export
-0 allPgAxiomsComplete : (a : PgAxiomId) -> memPgAxiom a allPgAxioms = True
-allPgAxiomsComplete AxBtreeEntryLimit        = Refl
-allPgAxiomsComplete AxBtreeLeadingPrefix     = Refl
-allPgAxiomsComplete AxNameDataLen            = Refl
-allPgAxiomsComplete AxStmtLimits             = Refl
-allPgAxiomsComplete AxForceGenericPlanAdvice = Refl
-allPgAxiomsComplete AxAdvisoryAndRowLocksRC  = Refl
-allPgAxiomsComplete AxDeferredTriggerCommit  = Refl
-allPgAxiomsComplete AxAreEngineLimits        = Refl
-allPgAxiomsComplete AxIsNormalizedUAX15      = Refl
-allPgAxiomsComplete AxRecursiveUnionSet      = Refl
-allPgAxiomsComplete AxCaseEvalOrder          = Refl
-allPgAxiomsComplete AxCUtf8Order             = Refl
-allPgAxiomsComplete AxBuiltinNullity         = Refl
-allPgAxiomsComplete AxSqlStateMapping        = Refl
-allPgAxiomsComplete AxSqlFnPlanCache         = Refl
-allPgAxiomsComplete AxRlsSemantics           = Refl
-allPgAxiomsComplete AxLeakproofCatalog       = Refl
-allPgAxiomsComplete AxDdlLockModes           = Refl
-allPgAxiomsComplete AxDdlTableRewrite        = Refl
+Eq PgAxiomId where
+  a == b = pgAxiomIndex a == pgAxiomIndex b
 
--- Erased axiom proof tokens and proposition projections
+export
+Ord PgAxiomId where
+  compare a b = compare (pgAxiomIndex a) (pgAxiomIndex b)
 
-||| Erased assumption token: constructor private so axioms are discharged only at compiler entry.
+||| The assumption at a position of a list.
+public export
+axiomAt : Bits32 -> List PgAxiomId -> Lookup PgAxiomId
+axiomAt _ [] = Missing
+axiomAt 0 (a :: _) = Found a
+axiomAt i (_ :: as) = axiomAt (i - 1) as
+
+||| Each assumption stands in `allPgAxioms` at its own index: so the list holds every assumption, and no two share
+||| an index (`pgAxiomIndex` is injective, which makes `Eq` and `Ord` sound).
+export
+0 allPgAxiomsAtIndex : (a : PgAxiomId) -> axiomAt (pgAxiomIndex a) Grizzle.PgAxiom.allPgAxioms = Found a
+allPgAxiomsAtIndex AxBtreeEntryLimit = Refl
+allPgAxiomsAtIndex AxBtreeLeadingPrefix = Refl
+allPgAxiomsAtIndex AxIndexMaxKeys = Refl
+allPgAxiomsAtIndex AxNameDataLen = Refl
+allPgAxiomsAtIndex AxStmtLimits = Refl
+allPgAxiomsAtIndex AxTypeLimits = Refl
+allPgAxiomsAtIndex AxForceGenericPlanAdvice = Refl
+allPgAxiomsAtIndex AxAdviceTargets = Refl
+allPgAxiomsAtIndex AxAdvisoryAndRowLocksRC = Refl
+allPgAxiomsAtIndex AxDeferredTriggerCommit = Refl
+allPgAxiomsAtIndex AxAreEngineLimits = Refl
+allPgAxiomsAtIndex AxIsNormalizedUAX15 = Refl
+allPgAxiomsAtIndex AxRecursiveUnionSet = Refl
+allPgAxiomsAtIndex AxCaseEvalOrder = Refl
+allPgAxiomsAtIndex AxCUtf8Order = Refl
+allPgAxiomsAtIndex AxBuiltinNullity = Refl
+allPgAxiomsAtIndex AxSqlStateMapping = Refl
+allPgAxiomsAtIndex AxSqlFnPlanCache = Refl
+allPgAxiomsAtIndex AxRcSingleStmtSnapshot = Refl
+allPgAxiomsAtIndex AxEpqRecheckQuals = Refl
+allPgAxiomsAtIndex AxLockStatementOrder = Refl
+allPgAxiomsAtIndex AxFkImplicitLockMode = Refl
+allPgAxiomsAtIndex AxRlsSemantics = Refl
+allPgAxiomsAtIndex AxLeakproofCatalog = Refl
+allPgAxiomsAtIndex AxCompositeArrayText = Refl
+allPgAxiomsAtIndex AxRoleSettingsSurviveReset = Refl
+allPgAxiomsAtIndex AxPolicyBarrierOrder = Refl
+allPgAxiomsAtIndex AxDdlLockTable = Refl
+allPgAxiomsAtIndex AxSha256CollisionResistant = Refl
+
+------------------------------------------------------------------------------
+-- Using an assumption
+------------------------------------------------------------------------------
+
+||| The assumption holds. Its constructor is private: `axiomHolds` is the one way to obtain one.
 export
 data Holds : PgAxiomId -> Type where
-  MkHolds : (0 ax : PgAxiomId) -> Holds ax
+  MkHolds : Holds a
 
-||| Monomorphic witness bundle for a list of required axioms.
+||| The token of the one decision that the installation runs PostgreSQL 19.0, made at the compiler's entry.
 export
-data HoldsList : List PgAxiomId -> Type where
-  HoldsNil  : HoldsList []
-  HoldsCons : (0 h : Holds a) -> (0 hs : HoldsList as) -> HoldsList (a :: as)
+data Pg19Assumed : Type where
+  MkPg19Assumed : Pg19Assumed
 
-||| Compiler-entry axiom context discharging all PostgreSQL 19.0 axioms at quantity 0.
+||| The compiler's entry assumes PostgreSQL 19.0: a `Pg19Assumed` is made here and nowhere else.
 export
-record PgAxiomBundle where
-  constructor MkPgAxiomBundle
-  0 holdsAxiom : (a : PgAxiomId) -> Holds a
+assumePg19 : IO Pg19Assumed
+assumePg19 = pure MkPg19Assumed
 
+||| An assumption, from the entry's token.
 export
-0 pg19Axioms : PgAxiomBundle
-pg19Axioms = MkPgAxiomBundle (\a => MkHolds a)
+0 axiomHolds : (0 _ : Pg19Assumed) -> (a : PgAxiomId) -> Holds a
+axiomHolds _ _ = MkHolds
 
-export
-0 dischargeAxioms : PgAxiomBundle -> (axs : List PgAxiomId) -> HoldsList axs
-dischargeAxioms _ [] = HoldsNil
-dischargeAxioms b (a :: as) = HoldsCons (holdsAxiom b a) (dischargeAxioms b as)
-
+||| What an assumption states: a limit PostgreSQL refuses past, a limit it truncates past, or a behaviour (named by
+||| its assumption).
 public export
-record LimitProp (bound : Bits32) (ax : PgAxiomId) where
-  constructor MkLimitProp
-  0 axiomHolds : Holds ax
+data AxiomStatement : Type where
+  RefusesPast : (bound : Bits32) -> AxiomStatement
+  TruncatesPast : (bound : Bits32) -> AxiomStatement
+  Behaviour : AxiomStatement
 
+||| The statement of each assumption.
 public export
-record BehaviorProp (ax : PgAxiomId) where
-  constructor MkBehaviorProp
-  0 axiomHolds : Holds ax
+axiomStatement : PgAxiomId -> AxiomStatement
+axiomStatement AxBtreeEntryLimit = RefusesPast pgBtreeMaxItemBytes
+axiomStatement AxBtreeLeadingPrefix = Behaviour
+axiomStatement AxIndexMaxKeys = RefusesPast pgIndexMaxKeys
+axiomStatement AxNameDataLen = TruncatesPast pgMaxIdentifierBytes
+axiomStatement AxStmtLimits = RefusesPast pgMaxTableColumns
+axiomStatement AxTypeLimits = RefusesPast pgNumericMaxPrecision
+axiomStatement AxForceGenericPlanAdvice = Behaviour
+axiomStatement AxAdviceTargets = Behaviour
+axiomStatement AxAdvisoryAndRowLocksRC = Behaviour
+axiomStatement AxDeferredTriggerCommit = Behaviour
+axiomStatement AxAreEngineLimits = RefusesPast pgRegexMaxRepeat
+axiomStatement AxIsNormalizedUAX15 = Behaviour
+axiomStatement AxRecursiveUnionSet = Behaviour
+axiomStatement AxCaseEvalOrder = Behaviour
+axiomStatement AxCUtf8Order = Behaviour
+axiomStatement AxBuiltinNullity = Behaviour
+axiomStatement AxSqlStateMapping = Behaviour
+axiomStatement AxSqlFnPlanCache = Behaviour
+axiomStatement AxRcSingleStmtSnapshot = Behaviour
+axiomStatement AxEpqRecheckQuals = Behaviour
+axiomStatement AxLockStatementOrder = Behaviour
+axiomStatement AxFkImplicitLockMode = Behaviour
+axiomStatement AxRlsSemantics = Behaviour
+axiomStatement AxLeakproofCatalog = Behaviour
+axiomStatement AxCompositeArrayText = Behaviour
+axiomStatement AxRoleSettingsSurviveReset = Behaviour
+axiomStatement AxPolicyBarrierOrder = Behaviour
+axiomStatement AxDdlLockTable = Behaviour
+axiomStatement AxSha256CollisionResistant = Behaviour
 
-public export
-AxiomProp : PgAxiomId -> Type
-AxiomProp AxBtreeEntryLimit        = LimitProp pgMaxBtreeEntryBytes AxBtreeEntryLimit
-AxiomProp AxBtreeLeadingPrefix     = LimitProp pgMaxIndexCols AxBtreeLeadingPrefix
-AxiomProp AxNameDataLen            = LimitProp pgMaxNameBytes AxNameDataLen
-AxiomProp AxStmtLimits             = LimitProp pgMaxTableCols AxStmtLimits
-AxiomProp AxAreEngineLimits        = LimitProp pgAreMaxDup AxAreEngineLimits
-AxiomProp AxForceGenericPlanAdvice = BehaviorProp AxForceGenericPlanAdvice
-AxiomProp AxAdvisoryAndRowLocksRC  = BehaviorProp AxAdvisoryAndRowLocksRC
-AxiomProp AxDeferredTriggerCommit  = BehaviorProp AxDeferredTriggerCommit
-AxiomProp AxIsNormalizedUAX15      = BehaviorProp AxIsNormalizedUAX15
-AxiomProp AxRecursiveUnionSet      = BehaviorProp AxRecursiveUnionSet
-AxiomProp AxCaseEvalOrder          = BehaviorProp AxCaseEvalOrder
-AxiomProp AxCUtf8Order             = BehaviorProp AxCUtf8Order
-AxiomProp AxBuiltinNullity         = BehaviorProp AxBuiltinNullity
-AxiomProp AxSqlStateMapping        = BehaviorProp AxSqlStateMapping
-AxiomProp AxSqlFnPlanCache         = BehaviorProp AxSqlFnPlanCache
-AxiomProp AxRlsSemantics           = BehaviorProp AxRlsSemantics
-AxiomProp AxLeakproofCatalog       = BehaviorProp AxLeakproofCatalog
-AxiomProp AxDdlLockModes           = BehaviorProp AxDdlLockModes
-AxiomProp AxDdlTableRewrite        = BehaviorProp AxDdlTableRewrite
-
+||| The proposition an assumption makes available: the assumption, with its statement fixed. Made only by `useAxiom`.
 export
-useAxiom : (a : PgAxiomId) -> (0 _ : Holds a) -> AxiomProp a
-useAxiom AxBtreeEntryLimit        h = MkLimitProp h
-useAxiom AxBtreeLeadingPrefix     h = MkLimitProp h
-useAxiom AxNameDataLen            h = MkLimitProp h
-useAxiom AxStmtLimits             h = MkLimitProp h
-useAxiom AxAreEngineLimits        h = MkLimitProp h
-useAxiom AxForceGenericPlanAdvice h = MkBehaviorProp h
-useAxiom AxAdvisoryAndRowLocksRC  h = MkBehaviorProp h
-useAxiom AxDeferredTriggerCommit  h = MkBehaviorProp h
-useAxiom AxIsNormalizedUAX15      h = MkBehaviorProp h
-useAxiom AxRecursiveUnionSet      h = MkBehaviorProp h
-useAxiom AxCaseEvalOrder          h = MkBehaviorProp h
-useAxiom AxCUtf8Order             h = MkBehaviorProp h
-useAxiom AxBuiltinNullity         h = MkBehaviorProp h
-useAxiom AxSqlStateMapping        h = MkBehaviorProp h
-useAxiom AxSqlFnPlanCache         h = MkBehaviorProp h
-useAxiom AxRlsSemantics           h = MkBehaviorProp h
-useAxiom AxLeakproofCatalog       h = MkBehaviorProp h
-useAxiom AxDdlLockModes           h = MkBehaviorProp h
-useAxiom AxDdlTableRewrite        h = MkBehaviorProp h
+record AxiomProp (a : PgAxiomId) where
+  constructor MkAxiomProp
+  0 holds : Holds a
+  0 statementIs : AxiomStatement
 
--- Executable PostgreSQL 19.0 axiom probes (exhaustive; adding an axiom demands a probe)
+||| Use an assumption: its proposition, from its `Holds`, erased.
+export
+0 useAxiom : (0 a : PgAxiomId) -> (0 _ : Holds a) -> AxiomProp a
+useAxiom a h = MkAxiomProp h (axiomStatement a)
 
+------------------------------------------------------------------------------
+-- The tests: each assumption's citation and its executable probe on stock PostgreSQL 19.0
+------------------------------------------------------------------------------
+
+||| The two sessions of a probe.
+public export
+data ProbeSession = First | Second
+
+||| What a statement does when it runs: completes (a command), returns one row whose one column prints as a text, or
+||| fails with a SQLSTATE.
+public export
+data Immediate : Type where
+  Completes : Immediate
+  Returns : String -> Immediate
+  FailsWith : String -> Immediate
+
+||| What a statement of a two-session probe does: at once, or it blocks until a later statement of the other session
+||| ends its transaction, and then does what it does.
+public export
+data StatementOutcome : Type where
+  Now : Immediate -> StatementOutcome
+  BlocksThen : Immediate -> StatementOutcome
+
+||| One statement of a two-session probe, in the session that runs it.
+public export
+record ProbeStatement where
+  constructor MkProbeStatement
+  session : ProbeSession
+  sql : String
+  outcome : StatementOutcome
+
+||| How an assumption is tested on a fresh database of stock PostgreSQL 19.0.
 public export
 data AxiomProbe : Type where
-  TwoSidedLimit : (limit : Bits32)
-               -> (okSql : String)
-               -> (failSql : String)
-               -> (expectedSqlState : String)
-               -> AxiomProbe
-  BehaviorProbe : (setupSql : List String)
-               -> (probeSql : String)
-               -> (expectedResult : String)
-               -> AxiomProbe
-  ErrorProbe    : (setupSql : List String)
-               -> (probeSql : String)
-               -> (expectedSqlState : String)
-               -> AxiomProbe
+  ||| A limit, two-sided: after `setup`, `atLimit` succeeds and `pastLimit` fails with `sqlstate`.
+  LimitProbe : (setup : List String) -> (atLimit : String) -> (pastLimit : String) -> (sqlstate : String) -> AxiomProbe
+  ||| After `setup`, `sql` returns one row whose one column prints as `expected`.
+  ResultProbe : (setup : List String) -> (sql : String) -> (expected : String) -> AxiomProbe
+  ||| After `setup`, `sql` fails with `sqlstate`.
+  ErrorProbe : (setup : List String) -> (sql : String) -> (sqlstate : String) -> AxiomProbe
+  ||| After `setup`, two sessions run the statements in order, each with its outcome.
+  SessionsProbe : (setup : List String) -> (statements : NonEmpty ProbeStatement) -> AxiomProbe
+  ||| Every probe holds, each on its own fresh database.
+  AllProbes : NonEmpty AxiomProbe -> AxiomProbe
 
+||| An assumption's test: its citation, and its probe or the ground it stands on without one.
 public export
-record AxiomSpec where
-  constructor MkAxiomSpec
-  axiomId    : PgAxiomId
-  pgCitation : String
-  summary    : String
-  probe      : AxiomProbe
+data AxiomSpec : Type where
+  Probed : (citation : String) -> AxiomProbe -> AxiomSpec
+  ||| The one assumption PostgreSQL cannot test: SHA-256's collision resistance.
+  Cryptographic : (citation : String) -> AxiomSpec
 
+||| `n` incompressible bytes: SHA-256 digests of 1, 2, 3, ... concatenated and cut to `n`.
+incompressible : Bits32 -> String
+incompressible n =
+  "substr((SELECT string_agg(sha256(int4send(i::int4)), ''::bytea ORDER BY i) FROM unnest(array_fill(0, ARRAY["
+    ++ show ((n `div` 32) + 1) ++ "])) WITH ORDINALITY AS a (z, i)), 1, " ++ show n ++ ")"
+
+||| A comma-separated list of `n` copies of a text.
+copies : String -> Bits32 -> String
+copies x n = fastConcat (intersperse ", " (replicate (cast n) x))
+
+||| `n` copies of a text joined without a separator.
+repeated : String -> Bits32 -> String
+repeated x n = fastConcat (replicate (cast n) x)
+
+||| A DO block executing a statement built by string_agg over `n` items: `before`, the items `item` (an SQL
+||| expression over i = 1 .. n) separated by commas, then `after`.
+built : String -> String -> String -> Bits32 -> String
+built before item after n =
+  "DO $$ BEGIN EXECUTE '" ++ before ++ "' || (SELECT string_agg(" ++ item ++ ", ', ' ORDER BY i) FROM unnest(array_fill(0, ARRAY["
+    ++ show n ++ "])) WITH ORDINALITY AS a (z, i)) || '" ++ after ++ "'; END $$"
+
+stmt : ProbeSession -> String -> StatementOutcome -> ProbeStatement
+stmt = MkProbeStatement
+
+||| The btree entry probe's key length at the limit: the tuple header and a 4-byte varlena header leave the rest.
+btreeKeyBytes : Bits32
+btreeKeyBytes = pgBtreeMaxItemBytes - pgIndexTupleHeaderBytes - 4
+
+||| Each assumption's test.
 export
-axiomTest : (a : PgAxiomId) -> AxiomSpec
-axiomTest AxBtreeEntryLimit =
-  MkAxiomSpec AxBtreeEntryLimit
-    "PG 19.0 src/include/access/nbtree.h (BTMaxItemSize on 8 KiB pages)"
-    "Uncompressed B-tree index tuple fits up to 2704 bytes; 2705 bytes fails with program_limit_exceeded."
-    (TwoSidedLimit pgMaxBtreeEntryBytes
-      "CREATE TEMP TABLE t (k bytea); CREATE INDEX ON t (k); INSERT INTO t VALUES (repeat('a', 2690)::bytea);"
-      "CREATE TEMP TABLE t (k bytea); CREATE INDEX ON t (k); INSERT INTO t VALUES (repeat('a', 2705)::bytea);"
-      "54000")
-axiomTest AxBtreeLeadingPrefix =
-  MkAxiomSpec AxBtreeLeadingPrefix
-    "PG 19.0 src/include/pg_config_manual.h (INDEX_MAX_KEYS) & src/backend/access/nbtree/nbtsearch.c"
-    "Composite B-tree index supports up to 32 key columns with leftmost-prefix index scans; 33 columns fails."
-    (TwoSidedLimit pgMaxIndexCols
-      "SELECT current_setting('max_index_keys')::int = 32;"
-      "CREATE TEMP TABLE t (c int); CREATE INDEX ON t (c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c);"
+axiomTest : PgAxiomId -> AxiomSpec
+axiomTest AxBtreeEntryLimit = Probed
+  "src/include/access/nbtree.h BTMaxItemSize; src/backend/access/nbtree/nbtutils.c _bt_check_third_page"
+  (LimitProbe ["CREATE TABLE t (k bytea NOT NULL)", "CREATE INDEX ON t (k)"]
+    ("INSERT INTO t VALUES (" ++ incompressible btreeKeyBytes ++ ")")
+    ("INSERT INTO t VALUES (" ++ incompressible (btreeKeyBytes + 1) ++ ")")
+    "54000")
+axiomTest AxBtreeLeadingPrefix = Probed
+  "src/backend/access/nbtree/nbtsearch.c _bt_first; src/backend/optimizer/path/indxpath.c"
+  (ResultProbe
+    [ "CREATE TABLE t (a int4 NOT NULL, b int4 NOT NULL, c int4 NOT NULL)"
+    , "CREATE INDEX t_abc ON t (a, b, c)"
+    , "SET enable_seqscan = off"
+    , "SET enable_bitmapscan = off"
+    ]
+    "EXPLAIN (COSTS OFF) SELECT c FROM t WHERE a = 1 AND b > 2"
+    "Index Only Scan using t_abc on t")
+axiomTest AxIndexMaxKeys = Probed
+  "src/include/pg_config_manual.h INDEX_MAX_KEYS; src/backend/commands/indexcmds.c"
+  (LimitProbe ["CREATE TABLE t (c int4 NOT NULL)"]
+    ("CREATE INDEX ON t (" ++ copies "c" pgIndexMaxKeys ++ ")")
+    ("CREATE INDEX ON t (" ++ copies "c" (pgIndexMaxKeys + 1) ++ ")")
+    "54011")
+axiomTest AxNameDataLen = Probed
+  "src/include/pg_config_manual.h NAMEDATALEN; src/backend/parser/scansup.c truncate_identifier"
+  (ResultProbe
+    ["CREATE TABLE " ++ repeated "a" (pgMaxIdentifierBytes + 1) ++ " (k int4 NOT NULL)"]
+    ("SELECT octet_length(relname) = " ++ show pgMaxIdentifierBytes ++ " AND octet_length(repeat('a', " ++ show pgNameDataLen
+      ++ ")::name) = " ++ show pgMaxIdentifierBytes ++ " FROM pg_class WHERE relname LIKE 'aaaa%'")
+    "t")
+axiomTest AxStmtLimits = Probed
+  "src/include/access/htup_details.h MaxHeapAttributeNumber, MaxTupleAttributeNumber; src/include/pg_config_manual.h FUNC_MAX_ARGS"
+  (AllProbes (MkNonEmpty
+    (LimitProbe []
+      (built "CREATE TABLE t (" "'c' || i || ' int4'" ")" pgMaxTableColumns)
+      (built "CREATE TABLE u (" "'c' || i || ' int4'" ")" (pgMaxTableColumns + 1))
       "54011")
-axiomTest AxNameDataLen =
-  MkAxiomSpec AxNameDataLen
-    "PG 19.0 src/include/pg_config_manual.h (NAMEDATALEN = 64)"
-    "SQL identifiers preserve up to 63 UTF-8 bytes without truncation; 64-byte names truncate to 63 bytes."
-    (TwoSidedLimit pgMaxNameBytes
-      "SELECT octet_length(repeat('a', 63)::name) = 63;"
-      "SELECT octet_length(repeat('a', 64)::name) = 64;"
-      "00000")
-axiomTest AxStmtLimits =
-  MkAxiomSpec AxStmtLimits
-    "PG 19.0 src/include/access/htup_details.h (MaxHeapAttributeNumber = 1600, MaxTupleAttributeNumber = 1664)"
-    "Tables allow at most 1600 columns, tuples 1664 attributes, bind protocol 65535 parameters, functions 100 args."
-    (TwoSidedLimit pgMaxTableCols
-      "SELECT current_setting('max_function_args')::int = 100;"
-      "DO $$ BEGIN EXECUTE 'CREATE TEMP TABLE t (' || (SELECT string_agg('c' || i || ' int', ',') FROM generate_series(1, 1601) i) || ')'; END $$;"
-      "54011")
-axiomTest AxForceGenericPlanAdvice =
-  MkAxiomSpec AxForceGenericPlanAdvice
-    "PG 19.0 src/backend/utils/cache/plancache.c & contrib/pg_plan_advice"
-    "plan_cache_mode = force_generic_plan builds a generic plan and honours pg_plan_advice when enabled."
-    (BehaviorProbe
-      ["SET LOCAL plan_cache_mode = 'force_generic_plan';"]
-      "SELECT current_setting('plan_cache_mode');"
-      "force_generic_plan")
-axiomTest AxAdvisoryAndRowLocksRC =
-  MkAxiomSpec AxAdvisoryAndRowLocksRC
-    "PG 19.0 src/backend/storage/lmgr/lock.c & src/backend/executor/execMain.c (EvalPlanQual)"
-    "Transaction-scoped advisory locks serialize conflicting transactions under READ COMMITTED and release on commit."
-    (BehaviorProbe
-      []
-      "SELECT pg_try_advisory_xact_lock(42);"
-      "t")
-axiomTest AxDeferredTriggerCommit =
-  MkAxiomSpec AxDeferredTriggerCommit
-    "PG 19.0 src/backend/commands/trigger.c (AfterTriggerEndXact)"
-    "Statement-level set-wise checks inside the write function see all prior DML in the same transaction immediately."
-    (BehaviorProbe
-      ["CREATE TEMP TABLE t (x int NOT NULL); INSERT INTO t VALUES (1);"]
-      "SELECT count(*) FROM t WHERE x = 1;"
-      "1")
-axiomTest AxAreEngineLimits =
-  MkAxiomSpec AxAreEngineLimits
-    "PG 19.0 src/backend/regex/regcomp.c (DUPMAX = 255)"
-    "PostgreSQL ARE regex quantifier bounds accept counts up to 255; 256 fails with invalid_regular_expression."
-    (TwoSidedLimit pgAreMaxDup
-      "SELECT 'a' ~ '^a{1,255}$';"
-      "SELECT 'a' ~ '^a{1,256}$';"
-      "2201B")
-axiomTest AxIsNormalizedUAX15 =
-  MkAxiomSpec AxIsNormalizedUAX15
-    "PG 19.0 src/common/unicode_norm.c (unicode_is_normalized)"
-    "is_normalized(text, NFC) accepts NFC U+00E9 and rejects NFD U+0065 U+0301 per Unicode UAX #15."
-    (BehaviorProbe
-      []
-      "SELECT is_normalized(U&'\\00E9', NFC) AND NOT is_normalized(U&'e\\0301', NFC);"
-      "t")
-axiomTest AxRecursiveUnionSet =
-  MkAxiomSpec AxRecursiveUnionSet
-    "PG 19.0 src/backend/executor/nodeWorktablescan.c"
-    "WITH RECURSIVE ... UNION computes the least fixpoint with set deduplication and terminates on finite cycles."
-    (BehaviorProbe
-      []
-      "WITH RECURSIVE r(n) AS (SELECT 1 UNION SELECT (n % 3) + 1 FROM r) SELECT count(*) FROM r;"
-      "3")
-axiomTest AxCaseEvalOrder =
-  MkAxiomSpec AxCaseEvalOrder
-    "PG 19.0 src/backend/executor/execExpr.c (EEOP_CASE_TESTVAL)"
-    "CASE evaluates WHEN clauses in source order and skips non-selected THEN branches."
-    (BehaviorProbe
-      []
-      "SELECT CASE WHEN true THEN 1 ELSE 1 / 0 END;"
-      "1")
-axiomTest AxCUtf8Order =
-  MkAxiomSpec AxCUtf8Order
-    "PG 19.0 src/backend/utils/adt/varlena.c (varstr_cmp under C.UTF-8)"
-    "C.UTF-8 collation orders UTF-8 strings identically to unsigned byte-wise lexicographic comparison."
-    (BehaviorProbe
-      []
-      "SELECT ('B' COLLATE \"C.UTF-8\" < 'a' COLLATE \"C.UTF-8\") AND ('z' COLLATE \"C.UTF-8\" < U&'\\00E9' COLLATE \"C.UTF-8\");"
-      "t")
-axiomTest AxBuiltinNullity =
-  MkAxiomSpec AxBuiltinNullity
-    "PG 19.0 src/include/catalog/pg_proc.dat"
-    "Non-NULL-preserving built-in operators produce non-NULL results on valid non-NULL inputs."
-    (BehaviorProbe
-      []
-      "SELECT (1 + 2) IS NOT NULL AND ('a' || 'b') IS NOT NULL;"
-      "t")
-axiomTest AxSqlStateMapping =
-  MkAxiomSpec AxSqlStateMapping
-    "PG 19.0 src/backend/utils/errcodes.txt"
-    "RAISE EXCEPTION USING ERRCODE = 'GZ001' surfaces exact custom SQLSTATE GZ001 to clients."
-    (ErrorProbe
-      []
-      "DO $$ BEGIN RAISE EXCEPTION 'fence' USING ERRCODE = 'GZ001'; END $$;"
-      "GZ001")
-axiomTest AxSqlFnPlanCache =
-  MkAxiomSpec AxSqlFnPlanCache
-    "PG 19.0 src/pl/plpgsql/src/pl_exec.c"
-    "SECURITY DEFINER PL/pgSQL functions bind fixed search_path and execute under their owner role."
-    (BehaviorProbe
-      ["CREATE FUNCTION pg_temp.f_test() RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN RETURN current_setting('search_path'); END $$;"]
-      "SELECT pg_temp.f_test();"
-      "pg_catalog, pg_temp")
-axiomTest AxRlsSemantics =
-  MkAxiomSpec AxRlsSemantics
-    "PG 19.0 src/backend/rewrite/rowsecurity.c"
-    "FORCE ROW LEVEL SECURITY applies policy USING and WITH CHECK quals to non-BYPASSRLS roles."
-    (BehaviorProbe
-      ["CREATE TEMP TABLE t (k int NOT NULL); ALTER TABLE t ENABLE ROW LEVEL SECURITY;"]
-      "SELECT relrowsecurity FROM pg_class WHERE oid = 'pg_temp.t'::regclass;"
-      "t")
-axiomTest AxLeakproofCatalog =
-  MkAxiomSpec AxLeakproofCatalog
-    "PG 19.0 src/backend/optimizer/util/clauses.c (contain_leaked_vars)"
-    "pg_proc.proleakproof accurately marks equality operators safe to evaluate alongside RLS quals."
-    (BehaviorProbe
-      []
-      "SELECT proleakproof FROM pg_proc WHERE proname = 'int4eq' AND pronamespace = 'pg_catalog'::regnamespace;"
-      "t")
-axiomTest AxDdlLockModes =
-  MkAxiomSpec AxDdlLockModes
-    "PG 19.0 src/backend/commands/tablecmds.c (ATExecValidateConstraint)"
-    "ALTER TABLE VALIDATE CONSTRAINT acquires SHARE UPDATE EXCLUSIVE rather than ACCESS EXCLUSIVE."
-    (BehaviorProbe
-      ["CREATE TEMP TABLE t (x int NOT NULL); ALTER TABLE t ADD CONSTRAINT c CHECK (x > 0) NOT VALID; ALTER TABLE t VALIDATE CONSTRAINT c;"]
-      "SELECT convalidated FROM pg_constraint WHERE conname = 'c' AND conrelid = 'pg_temp.t'::regclass;"
-      "t")
-axiomTest AxDdlTableRewrite =
-  MkAxiomSpec AxDdlTableRewrite
-    "PG 19.0 src/backend/commands/tablecmds.c (ATRewriteTables)"
-    "Adding a NOT NULL column with a non-volatile constant default keeps relfilenode unchanged (no table rewrite)."
-    (BehaviorProbe
-      ["CREATE TEMP TABLE t (id int NOT NULL);"]
-      "DO $$ DECLARE r1 oid; r2 oid; BEGIN SELECT relfilenode INTO r1 FROM pg_class WHERE oid = 'pg_temp.t'::regclass; ALTER TABLE t ADD COLUMN v int NOT NULL DEFAULT 0; SELECT relfilenode INTO r2 FROM pg_class WHERE oid = 'pg_temp.t'::regclass; IF r1 <> r2 THEN RAISE EXCEPTION 'rewrote'; END IF; END $$;"
-      "OK")
+    [ LimitProbe []
+        ("SELECT " ++ copies "1" pgMaxTupleColumns)
+        ("SELECT " ++ copies "1" (pgMaxTupleColumns + 1))
+        "54011"
+    , LimitProbe []
+        (built "CREATE FUNCTION f (" "'int4'" ") RETURNS int4 LANGUAGE sql AS ''SELECT 1''" pgMaxFunctionArgs)
+        (built "CREATE FUNCTION g (" "'int4'" ") RETURNS int4 LANGUAGE sql AS ''SELECT 1''" (pgMaxFunctionArgs + 1))
+        "54023"
+    ]))
+axiomTest AxTypeLimits = Probed
+  "src/backend/utils/adt/numeric.c NUMERIC_MAX_PRECISION; pgvector src/vector.h VECTOR_MAX_DIM"
+  (AllProbes (MkNonEmpty
+    (LimitProbe []
+      ("SELECT 1::numeric(" ++ show pgNumericMaxPrecision ++ ", 0)")
+      ("SELECT 1::numeric(" ++ show (pgNumericMaxPrecision + 1) ++ ", 0)")
+      "22023")
+    [ LimitProbe ["CREATE EXTENSION vector"]
+        ("CREATE TABLE t (v vector(" ++ show pgVectorMaxDimensions ++ ") NOT NULL)")
+        ("CREATE TABLE u (v vector(" ++ show (pgVectorMaxDimensions + 1) ++ ") NOT NULL)")
+        "22023"
+    ]))
+axiomTest AxForceGenericPlanAdvice = Probed
+  "src/backend/utils/cache/plancache.c choose_custom_plan"
+  (ResultProbe
+    [ "CREATE TABLE t (k int4 NOT NULL PRIMARY KEY)"
+    , "SET plan_cache_mode = force_generic_plan"
+    , "PREPARE p (int4) AS SELECT k FROM t WHERE k = $1"
+    , "EXECUTE p (1)"
+    ]
+    "SELECT generic_plans FROM pg_prepared_statements WHERE name = 'p'"
+    "1")
+axiomTest AxAdviceTargets = Probed
+  "contrib/pg_plan_advice (PostgreSQL 19.0 documentation, pg_plan_advice: How It Works)"
+  -- the generic plan of a keyed read is an Index Scan; advised SEQ_SCAN, it is the advised Seq Scan
+  (ResultProbe
+    [ "LOAD 'pg_plan_advice'"
+    , "CREATE TABLE t (k int4 NOT NULL PRIMARY KEY, v int4 NOT NULL)"
+    , "INSERT INTO t SELECT i, i FROM unnest(array_fill(0, ARRAY[1000])) WITH ORDINALITY AS a (z, i)"
+    , "ANALYZE t"
+    , "SET plan_cache_mode = force_generic_plan"
+    , "SET pg_plan_advice.advice = 'SEQ_SCAN(t)'"
+    , "PREPARE q (int4) AS SELECT v FROM t WHERE k = $1"
+    ]
+    "EXPLAIN (COSTS OFF) EXECUTE q (5)"
+    "Seq Scan on t")
+axiomTest AxAdvisoryAndRowLocksRC = Probed
+  "src/backend/utils/adt/lockfuncs.c pg_advisory_xact_lock; src/backend/storage/lmgr/lock.c; src/backend/access/heap/heapam.c heap_lock_tuple"
+  (SessionsProbe ["CREATE TABLE t (k int4 NOT NULL PRIMARY KEY)", "INSERT INTO t VALUES (1)"] (MkNonEmpty
+    (stmt First "BEGIN" (Now Completes))
+    [ stmt First "SELECT pg_advisory_xact_lock_shared(7)" (Now Completes)
+    , stmt Second "BEGIN" (Now Completes)
+    , stmt Second "SELECT pg_try_advisory_xact_lock_shared(7)" (Now (Returns "t"))
+    , stmt Second "SELECT pg_try_advisory_xact_lock(7)" (Now (Returns "f"))
+    , stmt First "SELECT pg_advisory_xact_lock(42)" (Now Completes)
+    , stmt First "SELECT k FROM t WHERE k = 1 FOR UPDATE" (Now (Returns "1"))
+    , stmt Second "SELECT k FROM t WHERE k = 1 FOR UPDATE" (BlocksThen (Returns "1"))
+    , stmt First "COMMIT" (Now Completes)
+    , stmt Second "SELECT pg_try_advisory_xact_lock(42)" (Now (Returns "t"))
+    , stmt Second "COMMIT" (Now Completes)
+    ]))
+axiomTest AxDeferredTriggerCommit = Probed
+  "src/backend/access/transam/xact.c CommandCounterIncrement; src/pl/plpgsql/src/pl_exec.c exec_stmts"
+  (ResultProbe
+    [ "CREATE TABLE t (x int4 NOT NULL)"
+    , "CREATE FUNCTION w() RETURNS int8 LANGUAGE plpgsql AS $$ DECLARE n int8; BEGIN INSERT INTO t VALUES (1); SELECT count(*) INTO n FROM t; RETURN n; END $$"
+    ]
+    "SELECT w()"
+    "1")
+axiomTest AxAreEngineLimits = Probed
+  "src/backend/regex/regcomp.c DUPMAX"
+  (LimitProbe []
+    ("SELECT 'a' ~ '^a{1," ++ show pgRegexMaxRepeat ++ "}$'")
+    ("SELECT 'a' ~ '^a{1," ++ show (pgRegexMaxRepeat + 1) ++ "}$'")
+    "2201B")
+axiomTest AxIsNormalizedUAX15 = Probed
+  "src/common/unicode_norm.c unicode_is_normalized; src/include/common/unicode_version.h"
+  (ResultProbe []
+    ("SELECT unicode_version() = '17.0' AND is_normalized(U&'\\00E9', 'NFC') AND NOT is_normalized(U&'e\\0301', 'NFC')"
+      ++ " AND is_normalized(U&'\\AC00', 'NFC') AND NOT is_normalized(U&'\\1100\\1161', 'NFC')"
+      ++ " AND is_normalized(U&'x\\0323\\0301', 'NFC') AND NOT is_normalized(U&'x\\0301\\0323', 'NFC')"
+      ++ " AND NOT is_normalized(U&'\\212B', 'NFC')")
+    "t")
+axiomTest AxRecursiveUnionSet = Probed
+  "src/backend/executor/nodeRecursiveunion.c"
+  (ResultProbe []
+    "WITH RECURSIVE r (n) AS (SELECT 1 UNION SELECT n % 3 + 1 FROM r) SELECT count(*) FROM r"
+    "3")
+axiomTest AxCaseEvalOrder = Probed
+  "src/backend/executor/execExpr.c ExecInitExprRec T_CaseExpr; documentation 9.18.1"
+  (ResultProbe
+    ["CREATE TABLE t (x int4 NOT NULL)", "INSERT INTO t VALUES (0)"]
+    "SELECT CASE WHEN x = 0 THEN 1 WHEN 1 / x = 1 THEN 2 WHEN x >= 0 THEN 3 ELSE 1 / x END FROM t"
+    "1")
+axiomTest AxCUtf8Order = Probed
+  "src/backend/utils/adt/pg_locale_builtin.c (the builtin C.UTF-8 collation compares by code point)"
+  (ResultProbe []
+    "SELECT 'B' COLLATE pg_c_utf8 < 'a' COLLATE pg_c_utf8 AND 'z' COLLATE pg_c_utf8 < U&'\\00E9' COLLATE pg_c_utf8 AND U&'\\FFFD' COLLATE pg_c_utf8 < U&'\\+01F600' COLLATE pg_c_utf8"
+    "t")
+axiomTest AxBuiltinNullity = Probed
+  "src/include/catalog/pg_proc.dat (proisstrict; the three array concatenations, not strict, yield an array from arrays)"
+  (ResultProbe []
+    "SELECT bool_and(p.proisstrict) AND (ARRAY[1] || ARRAY[2]) IS NOT NULL AND (ARRAY[1] || 2) IS NOT NULL AND (1 || ARRAY[2]) IS NOT NULL FROM pg_operator AS o JOIN pg_proc AS p ON p.oid = o.oprcode WHERE o.oprname IN ('+', '-', '*', '/', '%', '=', '<>', '<', '<=', '>', '>=', '||') AND o.oprnamespace = 'pg_catalog'::regnamespace AND p.proname NOT IN ('array_append', 'array_prepend', 'array_cat')"
+    "t")
+axiomTest AxSqlStateMapping = Probed
+  "src/pl/plpgsql/src/pl_exec.c exec_stmt_raise; src/backend/utils/errcodes.txt"
+  (ErrorProbe [] "DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = 'GZ001', MESSAGE = 'probe'; END $$" "GZ001")
+axiomTest AxSqlFnPlanCache = Probed
+  "src/backend/utils/fmgr/fmgr.c fmgr_security_definer"
+  -- the caller may not read t; the function, its owner's, may; its search_path is its own and the caller's returns
+  (ResultProbe
+    [ "CREATE TABLE t (k int4 NOT NULL)"
+    , "INSERT INTO t VALUES (5)"
+    , "CREATE ROLE probe_caller"
+    , "CREATE FUNCTION f() RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN RETURN (SELECT k FROM public.t)::text || current_setting('search_path'); END $$"
+    , "GRANT EXECUTE ON FUNCTION f() TO probe_caller"
+    , "SET ROLE probe_caller"
+    , "SET search_path = public"
+    ]
+    "SELECT f() || current_setting('search_path')"
+    "5pg_catalog, pg_temppublic")
+axiomTest AxRcSingleStmtSnapshot = Probed
+  "src/backend/tcop/pquery.c; documentation 13.2.1 (READ COMMITTED)"
+  (SessionsProbe
+    ["CREATE TABLE t (x int4 NOT NULL)", "INSERT INTO t VALUES (1)"] (MkNonEmpty
+    (stmt First "BEGIN READ WRITE" (Now Completes))
+    [ stmt First "SELECT count(*) FROM t" (Now (Returns "1"))
+    , stmt Second "BEGIN" (Now Completes)
+    , stmt Second "INSERT INTO t VALUES (2)" (Now Completes)
+    , stmt First "SELECT count(*) FROM t" (Now (Returns "1"))
+    , stmt Second "COMMIT" (Now Completes)
+    , stmt First "SELECT count(*) FROM t" (Now (Returns "2"))
+    , stmt First "COMMIT" (Now Completes)
+    ]))
+axiomTest AxEpqRecheckQuals = Probed
+  "src/backend/executor/execMain.c EvalPlanQual; documentation 13.2.1"
+  (SessionsProbe
+    ["CREATE TABLE t (k int4 NOT NULL PRIMARY KEY, v int4 NOT NULL)", "INSERT INTO t VALUES (1, 0), (2, 0)"] (MkNonEmpty
+    (stmt First "BEGIN" (Now Completes))
+    [ stmt First "UPDATE t SET v = 1 WHERE k IN (1, 2)" (Now Completes)
+    , stmt Second "UPDATE t SET v = v + 10 WHERE k = 1 AND v = 0" (BlocksThen Completes)
+    , stmt First "COMMIT" (Now Completes)
+    , stmt Second "SELECT v FROM t WHERE k = 1" (Now (Returns "1"))
+    , stmt First "BEGIN" (Now Completes)
+    , stmt First "UPDATE t SET v = 5 WHERE k = 2" (Now Completes)
+    , stmt Second "UPDATE t SET v = v + 10 WHERE k = 2 AND v >= 1" (BlocksThen Completes)
+    , stmt First "COMMIT" (Now Completes)
+    , stmt Second "SELECT v FROM t WHERE k = 2" (Now (Returns "15"))
+    ]))
+axiomTest AxLockStatementOrder = Probed
+  "src/backend/executor/nodeAgg.c (an aggregate's input is read row by row, in the order its subquery yields)"
+  (SessionsProbe [] (MkNonEmpty
+    (stmt First "BEGIN" (Now Completes))
+    [ stmt First "SELECT pg_advisory_xact_lock(2)" (Now Completes)
+    , stmt Second "BEGIN" (Now Completes)
+    , stmt Second "WITH ordered AS MATERIALIZED (SELECT k FROM unnest(ARRAY[2, 1]::int8[]) AS a (k) ORDER BY k) SELECT count(pg_advisory_xact_lock(k)) FROM ordered" (BlocksThen (Returns "2"))
+    , stmt First "SELECT pg_try_advisory_xact_lock(1)" (Now (Returns "f"))
+    , stmt First "COMMIT" (Now Completes)
+    , stmt Second "COMMIT" (Now Completes)
+    ]))
+axiomTest AxFkImplicitLockMode = Probed
+  "src/backend/utils/adt/ri_triggers.c RI_FKey_check (SELECT ... FOR KEY SHARE)"
+  (SessionsProbe
+    [ "CREATE TABLE p (k int4 NOT NULL PRIMARY KEY)"
+    , "CREATE TABLE c (k int4 NOT NULL REFERENCES p)"
+    , "INSERT INTO p VALUES (1)"
+    ] (MkNonEmpty
+    (stmt First "BEGIN" (Now Completes))
+    [ stmt First "INSERT INTO c VALUES (1)" (Now Completes)
+    , stmt Second "SELECT k FROM p WHERE k = 1 FOR NO KEY UPDATE NOWAIT" (Now (Returns "1"))
+    , stmt Second "SELECT k FROM p WHERE k = 1 FOR UPDATE NOWAIT" (Now (FailsWith "55P03"))
+    , stmt First "COMMIT" (Now Completes)
+    ]))
+axiomTest AxRlsSemantics = Probed
+  "src/backend/rewrite/rowsecurity.c; documentation 5.9 (Row Security Policies)"
+  (AllProbes (MkNonEmpty
+    (ResultProbe (rls "probe_rls1") "SELECT count(*) FROM t" "1")
+    [ ErrorProbe (rls "probe_rls2") "INSERT INTO t VALUES (3)" "42501"
+    , ResultProbe (rls "probe_rls3" ++ ["UPDATE t SET k = k"]) "SELECT 1" "1"
+    , ErrorProbe (rls "probe_rls4") "UPDATE t SET k = 3 WHERE k = 1" "42501"
+    , ResultProbe (rls "probe_rls5" ++ ["DELETE FROM t"]) "SELECT 1" "1"
+    , ResultProbe (rls "probe_rls6" ++ ["RESET ROLE"]) "SELECT count(*) FROM t" "2"
+    ]))
+  where
+    -- the role sees, updates and deletes only k = 1, and writes only k in (1, 2)
+    rls : String -> List String
+    rls r =
+      [ "CREATE TABLE t (k int4 NOT NULL)"
+      , "INSERT INTO t VALUES (1), (2)"
+      , "CREATE ROLE " ++ r
+      , "GRANT SELECT, INSERT, UPDATE, DELETE ON t TO " ++ r
+      , "ALTER TABLE t ENABLE ROW LEVEL SECURITY"
+      , "CREATE POLICY p ON t TO " ++ r ++ " USING (k = 1) WITH CHECK (k IN (1, 2))"
+      , "SET ROLE " ++ r
+      ]
+axiomTest AxLeakproofCatalog = Probed
+  "src/include/catalog/pg_proc.dat proleakproof; src/backend/optimizer/util/clauses.c contain_leaked_vars"
+  (ResultProbe []
+    "SELECT bool_and(proleakproof) FROM pg_proc WHERE oid IN ('int4eq'::regproc, 'int8eq'::regproc, 'texteq'::regproc, 'int4lt'::regproc, 'int8lt'::regproc)"
+    "t")
+axiomTest AxCompositeArrayText = Probed
+  "src/backend/utils/adt/rowtypes.c record_out; src/backend/utils/adt/arrayfuncs.c array_out"
+  (ResultProbe []
+    "SELECT ROW(1, 'a b', '', 'q\"r', 's\\t', 'u,v')::text || ARRAY['x', 'y z', '\"', '', 'NULL', 'w\\v']::text"
+    "(1,\"a b\",\"\",\"q\"\"r\",\"s\\\\t\",\"u,v\"){x,\"y z\",\"\\\"\",\"\",\"NULL\",\"w\\\\v\"}")
+axiomTest AxRoleSettingsSurviveReset = Probed
+  "src/backend/utils/misc/guc.c ResetAllOptions (a reset returns each setting to the role's own value)"
+  (ResultProbe
+    [ "CREATE ROLE probe_login LOGIN"
+    , "ALTER ROLE probe_login SET statement_timeout = '7s'"
+    ]
+    "SELECT setconfig::text FROM pg_db_role_setting WHERE setrole = 'probe_login'::regrole"
+    "{statement_timeout=7s}")
+axiomTest AxPolicyBarrierOrder = Probed
+  "src/backend/optimizer/plan/createplan.c order_qual_clauses (security barrier quals before cost order)"
+  -- the policy's qual costs far more than the user's, so only the barrier order runs it first and avoids 1 / 0
+  (ResultProbe
+    [ "CREATE TABLE t (k int4 NOT NULL)"
+    , "INSERT INTO t VALUES (0), (1)"
+    , "CREATE FUNCTION nonzero(x int4) RETURNS bool LANGUAGE plpgsql COST 10000 AS $$ BEGIN RETURN x <> 0; END $$"
+    , "CREATE FUNCTION inverse(x int4) RETURNS int4 LANGUAGE plpgsql COST 1 AS $$ BEGIN RETURN 1 / x; END $$"
+    , "CREATE ROLE probe_barrier"
+    , "GRANT SELECT ON t TO probe_barrier"
+    , "GRANT EXECUTE ON FUNCTION nonzero(int4), inverse(int4) TO probe_barrier"
+    , "ALTER TABLE t ENABLE ROW LEVEL SECURITY"
+    , "CREATE POLICY p ON t FOR SELECT TO probe_barrier USING (nonzero(k))"
+    , "SET ROLE probe_barrier"
+    ]
+    "SELECT count(*) FROM t WHERE inverse(k) = 1"
+    "1")
+axiomTest AxDdlLockTable = Probed
+  "src/backend/commands/tablecmds.c ATRewriteTables and the lock mode of each subcommand (each row of Grizzle.Ddl's table)"
+  (ResultProbe
+    [ "CREATE TABLE t (k int4 NOT NULL)"
+    , "CREATE TEMP TABLE before AS SELECT relfilenode FROM pg_class WHERE oid = 't'::regclass"
+    , "ALTER TABLE t ADD COLUMN v int4 NOT NULL DEFAULT 0"
+    ]
+    "SELECT relfilenode = (SELECT relfilenode FROM before) FROM pg_class WHERE oid = 't'::regclass"
+    "t")
+axiomTest AxSha256CollisionResistant = Cryptographic "FIPS 180-4; NIST SP 800-107 Rev. 1 (128-bit collision resistance)"

@@ -1,0 +1,274 @@
+||| The one message text of every refusal and internal compiler error, shared by the engine and the Idris API. A
+||| message names the declaration, the attribute and the fix; the code and the location are the caller's to print.
+module Grizzle.Refusal.Format
+
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.Refusal
+
+%default total
+
+public export
+quoted : String -> String
+quoted s = "`" ++ s ++ "`"
+
+public export
+qual : QualName -> String
+qual (MkQualName (MkSchemaName s) n) = quoted (s ++ "." ++ n)
+
+||| The texts with a separator between each two (pure, so it reduces while Idris type-checks).
+public export
+joinWith : String -> List String -> String
+joinWith _ [] = ""
+joinWith sep (x :: xs) = x ++ rest xs
+  where
+    rest : List String -> String
+    rest [] = ""
+    rest (y :: ys) = sep ++ y ++ rest ys
+
+public export
+quotedList : List String -> String
+quotedList xs = joinWith ", " (map quoted xs)
+
+public export
+quotedNames : NonEmpty String -> String
+quotedNames ne = quotedList (neToList ne)
+
+public export
+hexDigit : Int -> Char
+hexDigit n = if n < 10 then chr (n + 48) else chr (n + 87)
+
+public export
+hex4 : Int -> List Char
+hex4 n = [hexDigit ((n `div` 4096) `mod` 16), hexDigit ((n `div` 256) `mod` 16), hexDigit ((n `div` 16) `mod` 16), hexDigit (n `mod` 16)]
+
+||| An author's text as a message shows it: quoted, ASCII, every character that is not printable ASCII (a control
+||| character, NUL, a combining mark, any non-ASCII code point) written as \uXXXX (\u{XXXXX} past U+FFFF), and
+||| `"` and `\` escaped. So a message stays one line of ASCII, and a text that is not NFC shows what it holds.
+public export
+shown : String -> String
+shown t = pack ('"' :: escape (unpack t))
+  where
+    escape : List Char -> List Char
+    escape [] = ['"']
+    escape (c :: cs) =
+      let n = ord c
+       in if c == '"' then '\\' :: '"' :: escape cs
+          else if c == '\\' then '\\' :: '\\' :: escape cs
+          else if n < 0x20 then '\\' :: 'u' :: hex4 n ++ escape cs
+          else if n < 0x7F then c :: escape cs
+          else if n <= 0xFFFF then '\\' :: 'u' :: hex4 n ++ escape cs
+          else '\\' :: 'u' :: '{' :: hexDigit (n `div` 65536) :: hex4 (n `mod` 65536) ++ '}' :: escape cs
+
+public export
+nearest : Nearest -> String
+nearest (NearestName n) = "; did you mean " ++ quoted n ++ "?"
+nearest NoNearest = ""
+
+public export
+writeWord : WriteOp -> String
+writeWord WriteInsert = "insert"
+writeWord WriteUpdate = "update"
+writeWord WriteDelete = "delete"
+
+public export
+decl : DeclPath -> String
+decl (MkDeclPath k n) = declKindWord k ++ " " ++ qual n
+
+public export
+conditions : NonEmpty String -> String
+conditions (MkNonEmpty c []) = "the condition " ++ c
+conditions ne = "the conditions " ++ joinWith " and " (neToList ne)
+
+public export
+widen : String
+widen = "; widen a policy of the role, or narrow the program"
+
+||| What a pattern construct's refusal says.
+public export
+patternReasonText : PatternReason -> String
+patternReasonText UnmatchedClose = "unmatched ')'"
+patternReasonText UnterminatedGroup = "unterminated group"
+patternReasonText UnterminatedClass = "unterminated character class"
+patternReasonText NothingToRepeat = "nothing to repeat"
+patternReasonText IncompleteQuantifier = "incomplete quantifier; write a literal { as \\{"
+patternReasonText LoneBracket = "a lone ] or } is a syntax error under flag u; write \\] or \\}"
+patternReasonText QuantifierOutOfOrder = "numbers out of order in the quantifier"
+patternReasonText TrailingBackslash = "\\ at end of pattern"
+patternReasonText InvalidEscape = "invalid escape under flag u (only syntax characters and / are escaped as themselves, and - inside a class)"
+patternReasonText InvalidUnicodeEscape = "invalid Unicode escape"
+patternReasonText InvalidHexEscape = "invalid hexadecimal escape (\\x takes exactly two hex digits)"
+patternReasonText InvalidControlEscape = "invalid control escape (\\c takes an ASCII letter)"
+patternReasonText InvalidGroup = "invalid group"
+patternReasonText ClassRangeOutOfOrder = "range out of order in character class"
+patternReasonText ClassRangeOfSet = "a class escape cannot bound a range"
+patternReasonText Lookahead = "lookahead assertions are outside grizzle's pattern grammar"
+patternReasonText Lookbehind = "lookbehind assertions are outside grizzle's pattern grammar"
+patternReasonText NamedGroup = "named groups are outside grizzle's pattern grammar; write (...) or (?:...)"
+patternReasonText InlineModifiers = "inline modifiers are outside grizzle's pattern grammar"
+patternReasonText LazyQuantifier = "lazy quantifiers are outside grizzle's pattern grammar; a match test means the same with the greedy one"
+patternReasonText Backreference = "backreferences are outside grizzle's pattern grammar (no regular language)"
+patternReasonText NamedBackreference = "named backreferences are outside grizzle's pattern grammar"
+patternReasonText PropertyEscape = "Unicode property escapes are outside grizzle's pattern grammar; write the class's ranges"
+patternReasonText WhitespaceClass = "\\s and \\S are outside grizzle's pattern grammar; write the class, e.g. [ \\t\\n]"
+patternReasonText WordBoundary = "word-boundary assertions are outside grizzle's pattern grammar"
+patternReasonText NulCharacter = "NUL is no admitted text, so a pattern may not spell it"
+patternReasonText LoneSurrogate = "a lone surrogate is no admitted text, so a pattern may not spell it"
+patternReasonText FlagOutsideGrammar = "the flag is outside grizzle's pattern grammar: `i` would need case-insensitive matching on both sides, `m` makes ^ and $ line anchors, `v` changes the class syntax"
+patternReasonText UnicodeFlagMissing = "a pattern needs the flag u"
+
+public export
+accessText : AccessReason -> String
+accessText (ReadOutsideView r (MissingAttributes cols) branch) =
+  "reads " ++ qual r ++ " outside every view: the nearest policy branch (" ++ show branch ++ ") does not show " ++ quotedNames cols ++ widen
+accessText (ReadOutsideView r (MissingConditions conds) branch) =
+  "reads " ++ qual r ++ " outside every view: for the nearest policy branch (" ++ show branch ++ ") the read lacks " ++ conditions conds ++ widen
+accessText (ReadOutsideView r (MissingAttributesAndConditions cols conds) branch) =
+  "reads " ++ qual r ++ " outside every view: the nearest policy branch (" ++ show branch ++ ") does not show " ++ quotedNames cols
+    ++ ", and the read lacks " ++ conditions conds ++ widen
+accessText (NoReadPolicy r) = "reads " ++ qual r ++ ", which no policy of the role lets it read; declare one"
+accessText (NoWritePolicy r op) = writeWord op ++ "s " ++ qual r ++ ", which no policy of the role lets it " ++ writeWord op ++ "; declare one"
+accessText (ImageOutside r InsertedRow conds) = "inserts rows into " ++ qual r ++ " the policy does not admit: they lack " ++ conditions conds ++ widen
+accessText (ImageOutside r DeletedRow conds) = "deletes rows of " ++ qual r ++ " the policy does not let it see: they lack " ++ conditions conds ++ widen
+accessText (ImageOutside r (UpdatedRow OldImage) conds) = "updates rows of " ++ qual r ++ " the policy does not let it see before the change: they lack " ++ conditions conds ++ widen
+accessText (ImageOutside r (UpdatedRow NewImage) conds) = "updates rows of " ++ qual r ++ " into a state the policy does not admit: it lacks " ++ conditions conds ++ widen
+accessText (AttributesOutside r InsertAttributes cols) = "inserts the attributes " ++ quotedNames cols ++ " of " ++ qual r ++ ", which the policy does not cover" ++ widen
+accessText (AttributesOutside r UpdateAttributes cols) = "updates the attributes " ++ quotedNames cols ++ " of " ++ qual r ++ ", which the policy does not cover" ++ widen
+accessText (CascadeOutside p c conds) = "cascades from " ++ qual p ++ " into rows of " ++ qual c ++ " the role may not write: they lack " ++ conditions conds ++ widen
+accessText (ExistenceChannel con r) =
+  "would learn whether hidden rows of " ++ qual r ++ " exist when " ++ decl con
+    ++ " refuses it; key the relation by a claim-bound attribute, by an explicit SHA-256 digest over a claim, or declare the disclosure"
+accessText (ConflictSelectUnsafe con SelectDisclosed) = "reads the conflicting row of " ++ decl con ++ ", which the role may not see; declare the disclosure, or key by a claim-bound attribute"
+accessText (ConflictSelectUnsafe con SelectOutsideLockGroup) = "reads the conflicting row of " ++ decl con ++ " outside its lock group; put the relations in one lock group"
+accessText (AppToolWrites tool) =
+  "writes, and " ++ decl tool ++ " lets its apps call it, but its apps may call only reads; declare apps `readsAndWrites`, or drop the tool from the apps"
+accessText (UndeclaredRelease r) = "reads " ++ qual r ++ ", whose rows the role's views of its inputs do not determine; declare the release"
+accessText (UnguardedRelease r) = "could probe hidden rows through the release of " ++ qual r ++ ", whose inputs it writes; make the release interactive, or drop the role's writes of its inputs"
+
+public export
+flowText : FlowRefusal -> String
+flowText (BadName what name) = what ++ " " ++ quoted name ++ " is not a name den lowers (letters and digits, at most 63 bytes)"
+flowText (Twice what name) = what ++ " " ++ quoted name ++ " is declared twice"
+flowText NoRoot = "no root starts it: a graph begins only at a root"
+flowText (UnknownKind site kind) = site ++ " names " ++ quoted kind ++ ", which the flow does not declare"
+flowText (SpawnsRoot site root) = site ++ " spawns the root " ++ quoted root ++ ": only a trigger starts a root"
+flowText (StartsItself g) = "the group " ++ quoted g ++ " starts itself through its start"
+flowText (DeadEdge e) = "the edge " ++ quoted e ++ " spawns nothing"
+flowText (EdgeSpawnsOther e k) = "the edge " ++ quoted e ++ " spawns " ++ quoted k ++ ", not the kind it leads to"
+flowText (Unowned k) = quoted k ++ " has no owning group: no start spawns it and no edge spawns it"
+flowText (FinishReadsAlien g k) = "the finish of " ++ quoted g ++ " reads " ++ quoted k ++ ", which " ++ quoted g ++ " never holds"
+flowText (UnknownUse k u) = quoted k ++ " uses " ++ quoted u ++ ", no resource or pause handle of the flow"
+flowText (NoSeats p) = "the resource " ++ quoted p ++ " has no seat"
+flowText (BadWindow r) = "the window of " ++ quoted r ++ " is empty, passes a day, or holds no census tick"
+flowText (BadCron r f) = "the schedule of " ++ quoted r ++ " is out of range at " ++ f
+flowText (ScheduleNotDerived r) = "the scheduled root " ++ quoted r ++ " derives its input from no schedule key (at, member)"
+flowText (BadDue t) = "the due of " ++ quoted t ++ " is no timestamp field of its input, or passes den's longest delay"
+flowText (BadProjection site what) = site ++ ": " ++ what
+flowText (BadArm site f) = site ++ " spawns by the arms of " ++ quoted f ++ ", no such tagged output field or tag"
+flowText (BadAwait t rel) = quoted t ++ " awaits " ++ quoted rel ++ " by a key no flat input field binds once"
+flowText (StemsMeet a b) = "the flows " ++ quoted a ++ " and " ++ quoted b ++ " would name one relation alike"
+flowText (BadPrecondition r g) = "the precondition of " ++ quoted r ++ " names " ++ quoted g ++ ", no other flow or a cycle"
+
+||| A refusal's message, without its location: what Idris's macros report at their call.
+public export
+formatRefusalKind : RefusalKind -> String
+formatRefusalKind (NotImplemented construct) = "this engine does not implement " ++ construct ++ " yet"
+formatRefusalKind (NothingGiven what) = "nothing is given for " ++ what ++ "; it needs at least one"
+formatRefusalKind (InvalidLiteral what (IntegerOutsideSafeRange v)) =
+  "the " ++ what ++ " " ++ show v ++ " is outside the safe integer range -(2^53 - 1) to 2^53 - 1; write it as an exact value"
+formatRefusalKind (InvalidLiteral what (NotADecimal t)) =
+  "the " ++ what ++ " " ++ show t ++ " is no decimal: write an optional minus, digits, and an optional point and digits"
+formatRefusalKind (InclusionDependencyArity from to) =
+  "the sides of this inclusion dependency name " ++ show from ++ " and " ++ show to ++ " attributes; they need one arity"
+formatRefusalKind (UnknownDeclaration k n near) = "no " ++ declKindWord k ++ " is named " ++ quoted n ++ nearest near
+formatRefusalKind (NameTooLong n) =
+  quoted n ++ " is " ++ show (utf8Length n) ++ " bytes; PostgreSQL keeps at most 63 bytes of a name, so shorten it"
+formatRefusalKind (ReservedName n EngineIdentifier) = quoted n ++ " is spelt like a name the engine makes; rename the declaration"
+formatRefusalKind (ReservedName n GeneratedProgram) = quoted n ++ " is the name of a program generated from a policy; rename the declaration"
+formatRefusalKind (DeclaredTwice k n first) =
+  declKindWord k ++ " " ++ qual n ++ " is declared twice: first in schema layer " ++ quoted (schemaText first) ++ "; rename one"
+formatRefusalKind (UnknownBaseLayer b) = "extends schema layer " ++ quoted b ++ ", which the description does not hold; declare it, or drop it from the bases"
+formatRefusalKind (UnreachableLayer l) =
+  "the installation lists the schema layer " ++ quoted l ++ ", which its root does not reach through its bases; drop it, or make a base of it"
+formatRefusalKind (LayerCycle cyc) =
+  "schema layers extend each other in a cycle: " ++ joinWith " -> " (map (\l => quoted (schemaText l)) (neToList cyc)) ++ "; drop one base of the cycle"
+formatRefusalKind (UnknownAttribute r a near) = qual r ++ " has no attribute " ++ quoted a ++ nearest near
+formatRefusalKind (DuplicateAttribute r a) = qual r ++ " names the attribute " ++ quoted a ++ " twice; drop the second"
+formatRefusalKind (AttributeNotCallerWritten r a) =
+  "the attribute " ++ quoted a ++ " of " ++ qual r ++ " is not the caller's to give: the engine fills it; drop it from the write"
+formatRefusalKind (AttributeNotUpdatable r a) =
+  "the attribute " ++ quoted a ++ " of " ++ qual r ++ " cannot be updated: it is part of the key or not the caller's; drop it from the update"
+formatRefusalKind (RelationNotMutable r) =
+  qual r ++ " is not mutable, so its rows cannot be updated or deleted; declare it mutable, or write new rows"
+formatRefusalKind (TypeMismatch expected found) =
+  "expected a value of type " ++ quoted (scalarTyKey expected) ++ ", found " ++ quoted (scalarTyKey found)
+formatRefusalKind (LiteralOutsideRefinement r lit) = "the literal " ++ shown lit ++ " is not a value of " ++ qual r
+formatRefusalKind (LiteralNotNfc lit) =
+  "the literal " ++ shown lit ++ " is not in Unicode Normalization Form C; write it normalized (grizzle never normalizes)"
+formatRefusalKind (PatternRefused pat (MkPatternFault off construct reason)) =
+  shown construct ++ " at code point " ++ show off ++ " of the pattern " ++ shown pat ++ ": " ++ patternReasonText reason
+formatRefusalKind (NumericTypmodOutOfRange p s) =
+  "numeric(" ++ show p ++ ", " ++ show s ++ ") is not a PostgreSQL type: precision is 1 to 1000 and scale -1000 to 1000"
+formatRefusalKind (VectorDimensionsOutOfRange d) = "vector(" ++ show d ++ ") is not a type: dimensions are 1 to 16000"
+formatRefusalKind (KeyTooWide r a bytes limit _) =
+  "a key entry of " ++ qual r ++ " can take " ++ show bytes ++ " bytes, past the btree limit of " ++ show limit
+    ++ " because of " ++ quoted a ++ "; bound its bytes, or key by an explicit SHA-256 digest of it"
+formatRefusalKind (UnboundedKeyText r a) =
+  "the key of " ++ qual r ++ " holds the text " ++ quoted a ++ ", which has no byte bound; give it one, or key by an explicit SHA-256 digest of it"
+formatRefusalKind (KeyRepeatsAttribute r a) = "the key of " ++ qual r ++ " names " ++ quoted a ++ " twice; drop the second"
+formatRefusalKind (KeyTooManyAttributes r n limit _) =
+  "the key of " ++ qual r ++ " has " ++ show n ++ " attributes; an index holds at most " ++ show limit ++ ", so key by fewer"
+formatRefusalKind (InclusionDependencyUnindexed from to) =
+  "the inclusion dependency from " ++ qual from ++ " to " ++ qual to ++ " names attributes no key of " ++ qual to ++ " covers; declare that key"
+formatRefusalKind (InclusionDependencyTypes from to a) =
+  "the inclusion dependency from " ++ qual from ++ " to " ++ qual to ++ " pairs " ++ quoted a ++ " with an attribute of another type; give both one type"
+formatRefusalKind (ConstraintCheckScans c program rels) =
+  decl program ++ " would check " ++ qual c ++ " by reading " ++ joinWith ", " (map qual (neToList rels))
+    ++ " at no attribute of its changed rows; give them an index from the changed rows, or store the relation the check reads"
+formatRefusalKind (ConstraintCheckNotIncremental c program) =
+  decl program ++ " cannot check " ++ qual c ++ " incrementally: its violation query has no delta in this program; restate the constraint"
+formatRefusalKind (KeyOutsideLockGroup r g) =
+  "the key of " ++ qual r ++ " does not lead with the key of its lock group " ++ quoted g ++ "; lead the key with the lock group's key"
+formatRefusalKind (NotStratified cyc) =
+  "these relations depend on each other through negation, so no stratification exists: " ++ joinWith " -> " (map qual (neToList cyc))
+    ++ "; break the cycle through the antijoin"
+formatRefusalKind (NotExactlyOne q) =
+  qual q ++ " is declared to yield exactly one row, which the engine cannot prove; declare it to yield many, or key the read"
+formatRefusalKind (EmptyGroup q) =
+  qual q ++ " aggregates a group the engine cannot prove non-empty"
+formatRefusalKind (TwoMembersOneKey r) = "two members of this write write " ++ qual r ++ " by its key; make them one"
+formatRefusalKind (NotRobust ws) =
+  "these writes are not robust against READ COMMITTED (a dangerous cycle in their summary graph): " ++ joinWith ", " (map qual (neToList ws))
+    ++ "; put their relations in one lock group"
+formatRefusalKind (AccessRefused role program reason) = decl program ++ " of " ++ decl role ++ " " ++ accessText reason
+formatRefusalKind (ClaimNotDeclared c claim) = "the claims " ++ quoted c ++ " hold no claim " ++ quoted claim ++ "; declare it in " ++ quoted c
+formatRefusalKind (EndpointPathTwice p) = "two endpoints are at the path " ++ quoted p ++ "; give each its own path"
+formatRefusalKind (FlowRefused flow r) = "the flow " ++ quoted flow ++ ": " ++ flowText r
+formatRefusalKind (DropNotAuthorized r WholeRelation) =
+  "the next snapshot loses " ++ qual r ++ "; name it with --drop to drop it"
+formatRefusalKind (DropNotAuthorized r (Attribute a)) =
+  "the next snapshot loses the attribute " ++ quoted a ++ " of " ++ qual r ++ "; name it with --drop to drop it"
+formatRefusalKind (RenameUnused from to) = "--rename " ++ from ++ "=" ++ to ++ " names no rename of this migration; drop the flag"
+formatRefusalKind (DropUnused n) = "--drop " ++ n ++ " names nothing this migration drops; drop the flag"
+formatRefusalKind (FillUnused c) = "--fill " ++ c ++ " names no attribute this migration adds; drop the flag"
+formatRefusalKind (AttributeNeedsFill r a) =
+  "the attribute " ++ quoted a ++ " added to " ++ qual r ++ " needs a value for the rows it holds: give it a constant, a computed value, or --fill"
+formatRefusalKind (AuthorizationNameTwice m n) = quoted n ++ " is given twice among the " ++ m ++ "; give it once"
+formatRefusalKind (AuthorizationConflict n) = quoted n ++ " is both renamed and dropped or filled; give it one of them"
+formatRefusalKind (RenameToItself n) = "--rename renames " ++ quoted n ++ " to itself; drop it"
+formatRefusalKind (AuthorizationMalformed d) = "this authorization is malformed: " ++ d
+formatRefusalKind (FillNotScalar c) = "--fill " ++ c ++ " gives an object or an array; a fill is one string, integer or boolean"
+formatRefusalKind (RenameAcrossClasses from to) = "--rename " ++ from ++ "=" ++ to ++ " renames across classes (a relation and an attribute); rename within one class"
+formatRefusalKind (ChangeNotOnline r a change) =
+  "changing " ++ quoted a ++ " of " ++ qual r ++ " (" ++ change ++ ") rewrites the table under ACCESS EXCLUSIVE; add a new attribute and fill it instead"
+
+||| A refusal's message.
+public export
+formatRefusal : Refusal -> String
+formatRefusal r = formatRefusalKind (kind r)
+
+||| An internal compiler error's message.
+public export
+formatIce : Ice -> String
+formatIce (MkIce m) = "internal compiler error: " ++ m

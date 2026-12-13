@@ -2,7 +2,7 @@ module Grizzle.Base.Prelude
 
 %default total
 
--- Closed result for key/element lookups; replaces optional types compiler-wide.
+-- The result of a key or element lookup: found, or missing (the compiler has no optional type).
 public export
 data Lookup : Type -> Type where
   Found   : a -> Lookup a
@@ -30,9 +30,9 @@ Show a => Show (Lookup a) where
   show Missing   = "Missing"
 
 export
-lookupMap : (a -> b) -> Lookup a -> Lookup b
-lookupMap f (Found x) = Found (f x)
-lookupMap _ Missing   = Missing
+mapLookup : (a -> b) -> Lookup a -> Lookup b
+mapLookup f (Found x) = Found (f x)
+mapLookup _ Missing   = Missing
 
 export
 lookupBind : Lookup a -> (a -> Lookup b) -> Lookup b
@@ -45,14 +45,20 @@ lookupOr _ (Found x) = x
 lookupOr d Missing   = d
 
 export
-lookupFold : b -> (a -> b) -> Lookup a -> b
-lookupFold _ f (Found x) = f x
-lookupFold d _ Missing   = d
+lookupElim : b -> (a -> b) -> Lookup a -> b
+lookupElim _ f (Found x) = f x
+lookupElim d _ Missing   = d
 
 export
 lookupAlt : Lookup a -> Lookup a -> Lookup a
 lookupAlt (Found x) _   = Found x
 lookupAlt Missing   alt = alt
+
+-- Structural length that reduces in erased index bounds.
+public export
+listLen : List a -> Nat
+listLen []        = Z
+listLen (_ :: xs) = S (listLen xs)
 
 -- Non-empty sequence with O(1) head, tail, and List conversion.
 public export
@@ -65,22 +71,26 @@ mapList : (a -> b) -> List a -> List b
 mapList _ []        = []
 mapList f (x :: xs) = f x :: mapList f xs
 
-foldlList : (acc -> a -> acc) -> acc -> List a -> acc
-foldlList _ z []        = z
-foldlList f z (x :: xs) = foldlList f (f z x) xs
+reduceLeftList : (acc -> a -> acc) -> acc -> List a -> acc
+reduceLeftList _ z []        = z
+reduceLeftList f z (x :: xs) = reduceLeftList f (f z x) xs
 
-foldrList : (a -> acc -> acc) -> acc -> List a -> acc
-foldrList _ z []        = z
-foldrList f z (x :: xs) = f x (foldrList f z xs)
+reduceRightList : (a -> acc -> acc) -> acc -> List a -> acc
+reduceRightList _ z []        = z
+reduceRightList f z (x :: xs) = f x (reduceRightList f z xs)
 
 flattenNE : List (NonEmpty a) -> List a
 flattenNE []                        = []
 flattenNE (MkNonEmpty y ys :: rest) = y :: (ys ++ flattenNE rest)
 
+eqList : Eq a => List a -> List a -> Bool
+eqList [] [] = True
+eqList (x :: xs) (y :: ys) = if x == y then eqList xs ys else False
+eqList _ _ = False
+
 export
 Eq a => Eq (NonEmpty a) where
-  MkNonEmpty x xs == MkNonEmpty y ys =
-    if x == y then xs == ys else False
+  MkNonEmpty x xs == MkNonEmpty y ys = if x == y then eqList xs ys else False
 
 export
 Show a => Show (NonEmpty a) where
@@ -105,7 +115,7 @@ neFromList (x :: xs) = Found (MkNonEmpty x xs)
 
 public export
 neLength : NonEmpty a -> Nat
-neLength (MkNonEmpty _ xs) = S (length xs)
+neLength (MkNonEmpty _ xs) = S (listLen xs)
 
 export
 neCons : a -> NonEmpty a -> NonEmpty a
@@ -140,26 +150,21 @@ neMap : (a -> b) -> NonEmpty a -> NonEmpty b
 neMap f (MkNonEmpty x xs) = MkNonEmpty (f x) (mapList f xs)
 
 export
-neFoldl : (acc -> a -> acc) -> acc -> NonEmpty a -> acc
-neFoldl f init (MkNonEmpty x xs) = foldlList f (f init x) xs
+neReduceLeft : (acc -> a -> acc) -> acc -> NonEmpty a -> acc
+neReduceLeft f init (MkNonEmpty x xs) = reduceLeftList f (f init x) xs
 
 export
-neFoldl1 : (a -> a -> a) -> NonEmpty a -> a
-neFoldl1 f (MkNonEmpty x xs) = foldlList f x xs
+neReduce1 : (a -> a -> a) -> NonEmpty a -> a
+neReduce1 f (MkNonEmpty x xs) = reduceLeftList f x xs
 
 export
-neFoldr : (a -> acc -> acc) -> acc -> NonEmpty a -> acc
-neFoldr f init (MkNonEmpty x xs) = f x (foldrList f init xs)
+neReduceRight : (a -> acc -> acc) -> acc -> NonEmpty a -> acc
+neReduceRight f init (MkNonEmpty x xs) = f x (reduceRightList f init xs)
 
 export
 neConcat : NonEmpty (NonEmpty a) -> NonEmpty a
 neConcat (MkNonEmpty (MkNonEmpty x xs) xss) = MkNonEmpty x (xs ++ flattenNE xss)
 
--- Structural length that reduces in erased index bounds.
-public export
-listLen : List a -> Nat
-listLen []        = Z
-listLen (_ :: xs) = S (listLen xs)
 
 export
 indexBelow : (xs : List a) -> (i : Nat) -> (0 _ : (i < listLen xs) = True) -> a
@@ -209,10 +214,13 @@ lookupAssoc k ((k', v) :: xs) = if k == k' then Found v else lookupAssoc k xs
 
 export
 filterMapLookup : (a -> Lookup b) -> List a -> List b
-filterMapLookup _ []        = []
-filterMapLookup f (x :: xs) = case f x of
-  Found y => y :: filterMapLookup f xs
-  Missing => filterMapLookup f xs
+filterMapLookup f = go []
+  where
+    go : List b -> List a -> List b
+    go acc [] = reverse acc
+    go acc (x :: xs) = case f x of
+      Found y => go (y :: acc) xs
+      Missing => go acc xs
 
 export
 firstFound : (a -> Lookup b) -> List a -> Lookup b
@@ -244,11 +252,11 @@ checkBool True  = IsTrue Refl
 checkBool False = IsFalse Refl
 
 export
-boolTrueNotFalse : True = False -> Void
+0 boolTrueNotFalse : True = False -> Void
 boolTrueNotFalse Refl impossible
 
 export
-boolFalseNotTrue : False = True -> Void
+0 boolFalseNotTrue : False = True -> Void
 boolFalseNotTrue Refl impossible
 
 export
@@ -447,7 +455,7 @@ natLeMultMono {a = S k} {b = S m} {c} {d} p  q = natLeAddMono q (natLeMultMono {
 
 export
 0 neLengthPos : (xs : NonEmpty a) -> (1 <= neLength xs) = True
-neLengthPos (MkNonEmpty _ ys) = natLeZero (length ys)
+neLengthPos (MkNonEmpty _ ys) = natLeZero (listLen ys)
 
 -- Inclusive upper-bounded numbers with erased proof (zero runtime overhead).
 public export
@@ -525,71 +533,71 @@ Ord a => Ord (NonEmpty a) where
 public export
 data BoundedCheck : Nat -> Type where
   FitsBounded    : Bounded n -> BoundedCheck n
-  ExceedsBounded : Nat -> BoundedCheck n
+  ExceedsBounded : (x : Nat) -> (0 _ : (x <= n) = False) -> BoundedCheck n
 
 public export
 data Bounded32Check : Bits32 -> Type where
   FitsBounded32    : Bounded32 n -> Bounded32Check n
-  ExceedsBounded32 : Bits32 -> Bounded32Check n
+  ExceedsBounded32 : (x : Bits32) -> (0 _ : (x <= n) = False) -> Bounded32Check n
 
 public export
 data Bounded64Check : Bits64 -> Type where
   FitsBounded64    : Bounded64 n -> Bounded64Check n
-  ExceedsBounded64 : Bits64 -> Bounded64Check n
+  ExceedsBounded64 : (x : Bits64) -> (0 _ : (x <= n) = False) -> Bounded64Check n
 
 public export
 data BelowCheck : Nat -> Type where
   FitsBelow    : Below n -> BelowCheck n
-  ExceedsBelow : Nat -> BelowCheck n
+  ExceedsBelow : (x : Nat) -> (0 _ : (x < n) = False) -> BelowCheck n
 
 public export
 data Below32Check : Bits32 -> Type where
   FitsBelow32    : Below32 n -> Below32Check n
-  ExceedsBelow32 : Bits32 -> Below32Check n
+  ExceedsBelow32 : (x : Bits32) -> (0 _ : (x < n) = False) -> Below32Check n
 
 public export
 data Below64Check : Bits64 -> Type where
   FitsBelow64    : Below64 n -> Below64Check n
-  ExceedsBelow64 : Bits64 -> Below64Check n
+  ExceedsBelow64 : (x : Bits64) -> (0 _ : (x < n) = False) -> Below64Check n
 
 export
 mkBounded : (x : Nat) -> (limit : Nat) -> BoundedCheck limit
 mkBounded x limit = case checkBool (x <= limit) of
   IsTrue prf => FitsBounded (MkBounded x prf)
-  IsFalse _  => ExceedsBounded x
+  IsFalse prf => ExceedsBounded x prf
 
 export
 mkBounded32 : (x : Bits32) -> (limit : Bits32) -> Bounded32Check limit
 mkBounded32 x limit = case checkBool (x <= limit) of
   IsTrue prf => FitsBounded32 (MkBounded32 x prf)
-  IsFalse _  => ExceedsBounded32 x
+  IsFalse prf => ExceedsBounded32 x prf
 
 export
 mkBounded64 : (x : Bits64) -> (limit : Bits64) -> Bounded64Check limit
 mkBounded64 x limit = case checkBool (x <= limit) of
   IsTrue prf => FitsBounded64 (MkBounded64 x prf)
-  IsFalse _  => ExceedsBounded64 x
+  IsFalse prf => ExceedsBounded64 x prf
 
 export
 mkBelow : (x : Nat) -> (limit : Nat) -> BelowCheck limit
 mkBelow x limit = case checkBool (x < limit) of
   IsTrue prf => FitsBelow (MkBelow x prf)
-  IsFalse _  => ExceedsBelow x
+  IsFalse prf => ExceedsBelow x prf
 
 export
 mkBelow32 : (x : Bits32) -> (limit : Bits32) -> Below32Check limit
 mkBelow32 x limit = case checkBool (x < limit) of
   IsTrue prf => FitsBelow32 (MkBelow32 x prf)
-  IsFalse _  => ExceedsBelow32 x
+  IsFalse prf => ExceedsBelow32 x prf
 
 export
 mkBelow64 : (x : Bits64) -> (limit : Bits64) -> Below64Check limit
 mkBelow64 x limit = case checkBool (x < limit) of
   IsTrue prf => FitsBelow64 (MkBelow64 x prf)
-  IsFalse _  => ExceedsBelow64 x
+  IsFalse prf => ExceedsBelow64 x prf
 
 export
-boundedZero : (limit : Nat) -> Bounded limit
+boundedZero : (0 limit : Nat) -> Bounded limit
 boundedZero limit = MkBounded Z (natLeZero limit)
 
 export
@@ -615,3 +623,26 @@ belowToBoundedPred (MkBelow x p) = MkBounded x (natLtSuccToLe p)
 export
 boundedToBelowSucc : Bounded n -> Below (S n)
 boundedToBelowSucc (MkBounded x p) = MkBelow x (natLeToLtSucc p)
+
+-- List membership and set operations over lists, by an equality (for the short lists of a declaration; sets of
+-- schema scale are TotalMap or BitSet).
+
+||| Whether the list holds the element; stops at the first match.
+export
+memberOf : Eq a => a -> List a -> Bool
+memberOf _ [] = False
+memberOf x (y :: ys) = if x == y then True else memberOf x ys
+
+||| The elements of the first list the second lacks, each once, in their first order.
+export
+missingFrom : Eq a => List a -> List a -> List a
+missingFrom xs ys = go [] xs
+  where
+    go : List a -> List a -> List a
+    go acc [] = reverse acc
+    go acc (x :: rest) = if memberOf x ys then go acc rest else if memberOf x acc then go acc rest else go (x :: acc) rest
+
+||| The second list, then each element of the first it lacks, each once, in order.
+export
+unionInto : Eq a => List a -> List a -> List a
+unionInto xs ys = ys ++ missingFrom xs ys

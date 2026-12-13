@@ -1,3 +1,9 @@
+||| Collections every pass shares: ordered finite maps (`TotalMap`), explicit memo state (`Memo`), disjoint sets
+||| (`DisjointSet`), and directed graphs with a deterministic topological order (`topoSort`) and strongly connected
+||| components (`scc`).
+|||
+||| Every traversal is deterministic: maps iterate in ascending key order, graphs visit neighbours in ascending
+||| order. No module state: memo tables travel in an explicit `Memo s` state.
 module Grizzle.Base.Collections
 
 import Data.List
@@ -5,104 +11,98 @@ import Grizzle.Base.Prelude
 
 %default total
 
--- Total AVL-balanced finite map (no optional wrapper; lookups return Lookup)
+------------------------------------------------------------------------------
+-- Ordered finite maps (AVL-balanced)
+------------------------------------------------------------------------------
 
-data MapTree : Type -> Type -> Type where
-  Tip : MapTree k v
-  Bin : (height : Nat) -> MapTree k v -> k -> v -> MapTree k v -> MapTree k v
+data Avl : Type -> Type -> Type where
+  Tip : Avl k v
+  Node : (height : Nat) -> Avl k v -> k -> v -> Avl k v -> Avl k v
 
-treeHeight : MapTree k v -> Nat
-treeHeight Tip = 0
-treeHeight (Bin h _ _ _ _) = h
+height : Avl k v -> Nat
+height Tip = 0
+height (Node h _ _ _ _) = h
 
-mkBin : MapTree k v -> k -> v -> MapTree k v -> MapTree k v
-mkBin l k v r = Bin (S (max (treeHeight l) (treeHeight r))) l k v r
+node : Avl k v -> k -> v -> Avl k v -> Avl k v
+node l k v r = Node (S (max (height l) (height r))) l k v r
 
-rotLeft : MapTree k v -> k -> v -> MapTree k v -> MapTree k v
-rotLeft l k v (Bin _ rl rk rv rr) = mkBin (mkBin l k v rl) rk rv rr
-rotLeft l k v Tip = mkBin l k v Tip
+rotateLeft : Avl k v -> k -> v -> Avl k v -> Avl k v
+rotateLeft l k v (Node _ rl rk rv rr) = node (node l k v rl) rk rv rr
+rotateLeft l k v Tip = node l k v Tip
 
-rotRight : MapTree k v -> k -> v -> MapTree k v -> MapTree k v
-rotRight (Bin _ ll lk lv lr) k v r = mkBin ll lk lv (mkBin lr k v r)
-rotRight Tip k v r = mkBin Tip k v r
+rotateRight : Avl k v -> k -> v -> Avl k v -> Avl k v
+rotateRight (Node _ ll lk lv lr) k v r = node ll lk lv (node lr k v r)
+rotateRight Tip k v r = node Tip k v r
 
-balance : MapTree k v -> k -> v -> MapTree k v -> MapTree k v
+balance : Avl k v -> k -> v -> Avl k v -> Avl k v
 balance l k v r =
-  let hl = treeHeight l
-      hr = treeHeight r
+  let hl = height l
+      hr = height r
    in if hl > S hr
         then case l of
-          Bin _ ll lk lv lr =>
-            if treeHeight lr > treeHeight ll
-              then rotRight (rotLeft ll lk lv lr) k v r
-              else rotRight l k v r
-          Tip => mkBin l k v r
+          Node _ ll lk lv lr =>
+            if height lr > height ll then rotateRight (rotateLeft ll lk lv lr) k v r else rotateRight l k v r
+          Tip => node l k v r
         else if hr > S hl
           then case r of
-            Bin _ rl rk rv rr =>
-              if treeHeight rl > treeHeight rr
-                then rotLeft l k v (rotRight rl rk rv rr)
-                else rotLeft l k v r
-            Tip => mkBin l k v r
-          else mkBin l k v r
+            Node _ rl rk rv rr =>
+              if height rl > height rr then rotateLeft l k v (rotateRight rl rk rv rr) else rotateLeft l k v r
+            Tip => node l k v r
+          else node l k v r
 
-treeLookup : Ord k => k -> MapTree k v -> Lookup v
-treeLookup _ Tip = Missing
-treeLookup target (Bin _ l k v r) =
-  case compare target k of
-    LT => treeLookup target l
-    GT => treeLookup target r
-    EQ => Found v
+avlLookup : Ord k => k -> Avl k v -> Lookup v
+avlLookup _ Tip = Missing
+avlLookup x (Node _ l k v r) = case compare x k of
+  LT => avlLookup x l
+  GT => avlLookup x r
+  EQ => Found v
 
-treeInsert : Ord k => (v -> v -> v) -> k -> v -> MapTree k v -> (Bool, MapTree k v)
-treeInsert _ target val Tip = (True, Bin 1 Tip target val Tip)
-treeInsert combine target val (Bin _ l k v r) =
-  case compare target k of
-    LT => let (added, l') = treeInsert combine target val l
-           in (added, balance l' k v r)
-    GT => let (added, r') = treeInsert combine target val r
-           in (added, balance l k v r')
-    EQ => (False, mkBin l k (combine val v) r)
+||| Insert, combining with the stored value (new first) when the key is present; whether the key was new.
+avlInsert : Ord k => (v -> v -> v) -> k -> v -> Avl k v -> (Bool, Avl k v)
+avlInsert _ x y Tip = (True, Node 1 Tip x y Tip)
+avlInsert f x y (Node h l k v r) = case compare x k of
+  LT => let (added, l') = avlInsert f x y l in (added, balance l' k v r)
+  GT => let (added, r') = avlInsert f x y r in (added, balance l k v r')
+  EQ => (False, Node h l k (f y v) r)
 
-removeMin : MapTree k v -> k -> v -> MapTree k v -> (k, v, MapTree k v)
-removeMin Tip k v r = (k, v, r)
-removeMin (Bin _ ll lk lv lr) k v r =
-  let (mk, mv, l') = removeMin ll lk lv lr
-   in (mk, mv, balance l' k v r)
+avlRemoveMin : Avl k v -> k -> v -> Avl k v -> (k, v, Avl k v)
+avlRemoveMin Tip k v r = (k, v, r)
+avlRemoveMin (Node _ ll lk lv lr) k v r = let (mk, mv, l') = avlRemoveMin ll lk lv lr in (mk, mv, balance l' k v r)
 
-treeDelete : Ord k => k -> MapTree k v -> (Bool, MapTree k v)
-treeDelete _ Tip = (False, Tip)
-treeDelete target (Bin _ l k v r) =
-  case compare target k of
-    LT => let (removed, l') = treeDelete target l
-           in (removed, if removed then balance l' k v r else mkBin l k v r)
-    GT => let (removed, r') = treeDelete target r
-           in (removed, if removed then balance l k v r' else mkBin l k v r)
-    EQ => case r of
-            Tip => (True, l)
-            Bin _ rl rk rv rr =>
-              let (sk, sv, r') = removeMin rl rk rv rr
-               in (True, balance l sk sv r')
+avlDelete : Ord k => k -> Avl k v -> (Bool, Avl k v)
+avlDelete _ Tip = (False, Tip)
+avlDelete x (Node h l k v r) = case compare x k of
+  LT => let (removed, l') = avlDelete x l in (removed, balance l' k v r)
+  GT => let (removed, r') = avlDelete x r in (removed, balance l k v r')
+  EQ => case r of
+    Tip => (True, l)
+    Node _ rl rk rv rr => let (sk, sv, r') = avlRemoveMin rl rk rv rr in (True, balance l sk sv r')
 
-treeMap : (a -> b) -> MapTree k a -> MapTree k b
-treeMap _ Tip = Tip
-treeMap f (Bin h l k v r) = Bin h (treeMap f l) k (f v) (treeMap f r)
+avlMap : (a -> b) -> Avl k a -> Avl k b
+avlMap _ Tip = Tip
+avlMap f (Node h l k v r) = Node h (avlMap f l) k (f v) (avlMap f r)
 
-treeToListOnto : MapTree k v -> List (k, v) -> List (k, v)
-treeToListOnto Tip acc = acc
-treeToListOnto (Bin _ l k v r) acc = treeToListOnto l ((k, v) :: treeToListOnto r acc)
+avlKeysOnto : Avl k v -> List k -> List k
+avlKeysOnto Tip acc = acc
+avlKeysOnto (Node _ l k _ r) acc = avlKeysOnto l (k :: avlKeysOnto r acc)
 
-treeFoldl : (acc -> k -> v -> acc) -> acc -> MapTree k v -> acc
-treeFoldl _ acc Tip = acc
-treeFoldl f acc (Bin _ l k v r) =
-  let acc1 = treeFoldl f acc l
-      acc2 = f acc1 k v
-   in treeFoldl f acc2 r
+avlMin : Avl k v -> Lookup (k, v)
+avlMin Tip = Missing
+avlMin (Node _ Tip k v _) = Found (k, v)
+avlMin (Node _ l@(Node _ _ _ _ _) _ _ _) = avlMin l
 
-||| Total ordered finite map backed by an AVL tree.
+avlToListOnto : Avl k v -> List (k, v) -> List (k, v)
+avlToListOnto Tip acc = acc
+avlToListOnto (Node _ l k v r) acc = avlToListOnto l ((k, v) :: avlToListOnto r acc)
+
+avlReduce : (acc -> k -> v -> acc) -> acc -> Avl k v -> acc
+avlReduce _ acc Tip = acc
+avlReduce f acc (Node _ l k v r) = avlReduce f (f (avlReduce f acc l) k v) r
+
+||| An ordered finite map: lookups return `Lookup`, iteration is in ascending key order.
 export
 data TotalMap : Type -> Type -> Type where
-  MkTotalMap : (sz : Nat) -> (tree : MapTree k v) -> TotalMap k v
+  MkTotalMap : (size : Nat) -> Avl k v -> TotalMap k v
 
 export
 emptyMap : TotalMap k v
@@ -110,66 +110,64 @@ emptyMap = MkTotalMap 0 Tip
 
 export
 singletonMap : k -> v -> TotalMap k v
-singletonMap k v = MkTotalMap 1 (Bin 1 Tip k v Tip)
+singletonMap k v = MkTotalMap 1 (Node 1 Tip k v Tip)
 
 export
 mapSize : TotalMap k v -> Nat
-mapSize (MkTotalMap sz _) = sz
-
-export
-mapIsEmpty : TotalMap k v -> Bool
-mapIsEmpty (MkTotalMap Z _) = True
-mapIsEmpty (MkTotalMap (S _) _) = False
+mapSize (MkTotalMap n _) = n
 
 export
 lookupMap : Ord k => k -> TotalMap k v -> Lookup v
-lookupMap k (MkTotalMap _ t) = treeLookup k t
-
-export
-lookupMapOr : Ord k => v -> k -> TotalMap k v -> v
-lookupMapOr def k m =
-  case lookupMap k m of
-    Found v => v
-    Missing => def
+lookupMap k (MkTotalMap _ t) = avlLookup k t
 
 export
 memberMap : Ord k => k -> TotalMap k v -> Bool
-memberMap k m =
-  case lookupMap k m of
-    Found _ => True
-    Missing => False
+memberMap k m = isFound (lookupMap k m)
 
+||| Insert, combining with the present value (`f new old`) when the key is present.
 export
 insertWithMap : Ord k => (v -> v -> v) -> k -> v -> TotalMap k v -> TotalMap k v
-insertWithMap combine k v (MkTotalMap sz t) =
-  let (added, t') = treeInsert combine k v t
-   in MkTotalMap (if added then S sz else sz) t'
+insertWithMap f k v (MkTotalMap n t) = let (added, t') = avlInsert f k v t in MkTotalMap (if added then S n else n) t'
 
+||| Insert, replacing a present value.
 export
 insertMap : Ord k => k -> v -> TotalMap k v -> TotalMap k v
-insertMap = insertWithMap (\newVal, _ => newVal)
+insertMap = insertWithMap const
 
 export
 deleteMap : Ord k => k -> TotalMap k v -> TotalMap k v
-deleteMap k (MkTotalMap sz t) =
-  let (removed, t') = treeDelete k t
-   in MkTotalMap (if removed then minus sz 1 else sz) t'
+deleteMap k (MkTotalMap n t) = let (removed, t') = avlDelete k t in MkTotalMap (if removed then minus n 1 else n) t'
 
 export
 mapValues : (a -> b) -> TotalMap k a -> TotalMap k b
-mapValues f (MkTotalMap sz t) = MkTotalMap sz (treeMap f t)
+mapValues f (MkTotalMap n t) = MkTotalMap n (avlMap f t)
 
+||| The entries, ascending by key.
 export
 mapToList : TotalMap k v -> List (k, v)
-mapToList (MkTotalMap _ t) = treeToListOnto t []
+mapToList (MkTotalMap _ t) = avlToListOnto t []
 
+||| The keys, ascending.
 export
 mapKeys : TotalMap k v -> List k
-mapKeys m = map fst (mapToList m)
+mapKeys (MkTotalMap _ t) = avlKeysOnto t []
 
+||| The least entry: O(log n).
 export
-mapVals : TotalMap k v -> List v
-mapVals m = map snd (mapToList m)
+lookupMinMap : TotalMap k v -> Lookup (k, v)
+lookupMinMap (MkTotalMap _ t) = avlMin t
+
+||| A map split at its least entry.
+public export
+data MinView : Type -> Type -> Type where
+  EmptyMap : MinView k v
+  MinEntry : k -> v -> TotalMap k v -> MinView k v
+
+||| The least entry and the map without it: O(log n).
+export
+popMinMap : TotalMap k v -> MinView k v
+popMinMap (MkTotalMap _ Tip) = EmptyMap
+popMinMap (MkTotalMap n (Node _ l k v r)) = let (mk, mv, t) = avlRemoveMin l k v r in MinEntry mk mv (MkTotalMap (minus n 1) t)
 
 export
 mapFromList : Ord k => List (k, v) -> TotalMap k v
@@ -179,61 +177,57 @@ mapFromList = go emptyMap
     go acc [] = acc
     go acc ((k, v) :: rest) = go (insertMap k v acc) rest
 
+||| Reduce the entries in ascending key order.
 export
-foldlMap : (acc -> k -> v -> acc) -> acc -> TotalMap k v -> acc
-foldlMap f acc (MkTotalMap _ t) = treeFoldl f acc t
+reduceMap : (acc -> k -> v -> acc) -> acc -> TotalMap k v -> acc
+reduceMap f acc (MkTotalMap _ t) = avlReduce f acc t
 
+||| Union, combining the values of a key both hold (`f left right`): the smaller map is inserted into the larger,
+||| O(m log (n + m)) for the smaller size m.
 export
 unionMapWith : Ord k => (v -> v -> v) -> TotalMap k v -> TotalMap k v -> TotalMap k v
-unionMapWith combine m1 m2 =
-  foldlMap (\acc, k, v => insertWithMap (\oldV, newV => combine oldV newV) k v acc) m1 m2
+unionMapWith f left right =
+  if mapSize left >= mapSize right
+    then reduceMap (\acc, k, v => insertWithMap (\new, old => f old new) k v acc) left right
+    else reduceMap (\acc, k, v => insertWithMap (\new, old => f new old) k v acc) right left
 
--- Explicit state-threaded memoization (no module-level state)
+------------------------------------------------------------------------------
+-- Explicit memo state
+------------------------------------------------------------------------------
 
-public export
-data MemoRes : Type -> Type -> Type where
-  MkMemoRes : (state : s) -> (val : a) -> MemoRes s a
-
-public export
-record Memo (s : Type) (a : Type) where
-  constructor MkMemo
-  runMemo : s -> MemoRes s a
-
+||| A computation over an explicit state `s` (a pass's memo tables), yielding an `a`.
 export
-evalMemo : s -> Memo s a -> a
-evalMemo s m =
-  let MkMemoRes _ v = runMemo m s
-   in v
+data Memo : Type -> Type -> Type where
+  MkMemo : (s -> (s, a)) -> Memo s a
 
+||| Run a computation from a state: the final state and the result.
 export
-execMemo : s -> Memo s a -> s
-execMemo s m =
-  let MkMemoRes s' _ = runMemo m s
-   in s'
+runMemo : s -> Memo s a -> (s, a)
+runMemo s (MkMemo f) = f s
 
 export
 pureMemo : a -> Memo s a
-pureMemo x = MkMemo (\s => MkMemoRes s x)
-
-export
-mapMemo : (a -> b) -> Memo s a -> Memo s b
-mapMemo f m = MkMemo (\s => let MkMemoRes s' a = runMemo m s in MkMemoRes s' (f a))
+pureMemo x = MkMemo (\s => (s, x))
 
 export
 bindMemo : Memo s a -> (a -> Memo s b) -> Memo s b
-bindMemo m k = MkMemo (\s => let MkMemoRes s' a = runMemo m s in runMemo (k a) s')
+bindMemo m f = MkMemo (\s => let (s', x) = runMemo s m in runMemo s' (f x))
+
+export
+mapMemo : (a -> b) -> Memo s a -> Memo s b
+mapMemo f m = MkMemo (\s => let (s', x) = runMemo s m in (s', f x))
 
 export
 getMemo : Memo s s
-getMemo = MkMemo (\s => MkMemoRes s s)
+getMemo = MkMemo (\s => (s, s))
 
 export
 putMemo : s -> Memo s ()
-putMemo s = MkMemo (\_ => MkMemoRes s ())
+putMemo s = MkMemo (\_ => (s, ()))
 
 export
-modifyMemo : (s -> s) -> Memo s ()
-modifyMemo f = MkMemo (\s => MkMemoRes (f s) ())
+evalMemo : s -> Memo s a -> a
+evalMemo s m = snd (runMemo s m)
 
 export
 Functor (Memo s) where
@@ -242,150 +236,119 @@ Functor (Memo s) where
 export
 Applicative (Memo s) where
   pure = pureMemo
-  mf <*> ma = bindMemo mf (\f => mapMemo f ma)
+  mf <*> mx = bindMemo mf (\f => mapMemo f mx)
 
 export
 Monad (Memo s) where
   (>>=) = bindMemo
 
+||| A memoized computation: the table's value for the key, or else the computation's (built only then, from its
+||| thunk, since evaluation is eager), stored in the table.
 export
-memoize : Ord k
-       => (s -> TotalMap k v)
-       -> (TotalMap k v -> s -> s)
-       -> k
-       -> Memo s v
-       -> Memo s v
-memoize getTbl setTbl key compute =
-  bindMemo getMemo (\st =>
-    case lookupMap key (getTbl st) of
-      Found v => pureMemo v
-      Missing =>
-        bindMemo compute (\v =>
-          bindMemo getMemo (\st' =>
-            bindMemo (putMemo (setTbl (insertMap key v (getTbl st')) st')) (\_ =>
-              pureMemo v))))
+memoize : Ord k => (s -> TotalMap k v) -> (TotalMap k v -> s -> s) -> k -> (() -> Memo s v) -> Memo s v
+memoize getTable setTable key compute = MkMemo (\st => case lookupMap key (getTable st) of
+  Found v => (st, v)
+  Missing =>
+    let (st', v) = runMemo st (compute ())
+     in (setTable (insertMap key v (getTable st')) st', v))
 
+||| Run a computation for each element in order, threading the state.
 export
 traverseMemo : (a -> Memo s b) -> List a -> Memo s (List b)
-traverseMemo _ [] = pureMemo []
-traverseMemo f (x :: xs) =
-  bindMemo (f x) (\y =>
-    bindMemo (traverseMemo f xs) (\ys =>
-      pureMemo (y :: ys)))
+traverseMemo f xs = MkMemo (\s => go s xs [])
+  where
+    go : s -> List a -> List b -> (s, List b)
+    go st [] acc = (st, reverse acc)
+    go st (x :: rest) acc = let (st', y) = runMemo st (f x) in go st' rest (y :: acc)
 
+------------------------------------------------------------------------------
+-- Disjoint sets
+------------------------------------------------------------------------------
+
+||| A partition of the elements 0 .. size - 1 into classes (union by rank, path compression). Every parent stored
+||| is an element below the size, and every chain ends at a root, so a chain is at most `size` long.
 export
-foldMemo : (acc -> a -> Memo s acc) -> acc -> List a -> Memo s acc
-foldMemo _ acc [] = pureMemo acc
-foldMemo f acc (x :: xs) =
-  bindMemo (f acc x) (\acc' => foldMemo f acc' xs)
+data DisjointSet : Bits32 -> Type where
+  MkDisjointSet : (parents : TotalMap Bits32 Bits32) -> (ranks : TotalMap Bits32 Bits32) -> DisjointSet size
 
--- Disjoint-set forest (union by rank, path compression, explicit fuel for totality)
-
-||| Equivalence-class partition over dense Bits32 element identifiers.
+||| Every element its own class.
 export
-data DisjointSet : Type where
-  MkDisjointSet : (size : Bits32)
-               -> (parents : TotalMap Bits32 Bits32)
-               -> (ranks : TotalMap Bits32 Bits32)
-               -> DisjointSet
+disjointSet : (size : Bits32) -> DisjointSet size
+disjointSet _ = MkDisjointSet emptyMap emptyMap
 
-public export
-data FindRes : Type where
-  MkFindRes : (root : Bits32) -> (ds : DisjointSet) -> FindRes
+-- fuel: a parent chain is at most `size` long
+findRoot : Nat -> Bits32 -> TotalMap Bits32 Bits32 -> Bits32
+findRoot Z x _ = x
+findRoot (S f) x ps = case lookupMap x ps of
+  Missing => x
+  Found p => if p == x then x else findRoot f p ps
 
-public export
-data UnionRes : Type where
-  AlreadySame : (root : Bits32) -> (ds : DisjointSet) -> UnionRes
-  Merged      : (newRoot : Bits32) -> (oldRoot : Bits32) -> (ds : DisjointSet) -> UnionRes
+compress : Nat -> Bits32 -> Bits32 -> TotalMap Bits32 Bits32 -> TotalMap Bits32 Bits32
+compress Z _ _ ps = ps
+compress (S f) root x ps = case lookupMap x ps of
+  Missing => ps
+  Found p => if p == root then ps else compress f root p (insertMap x root ps)
 
-public export
-data SameRes : Type where
-  SameClass : (root : Bits32) -> (ds : DisjointSet) -> SameRes
-  DiffClass : (rootA : Bits32) -> (rootB : Bits32) -> (ds : DisjointSet) -> SameRes
-
-public export
-data AddElemRes : Type where
-  MkAddElemRes : (elemId : Bits32) -> (ds : DisjointSet) -> AddElemRes
-
+||| The representative of an element's class, and the set with the element's chain compressed.
 export
-emptyDisjointSet : DisjointSet
-emptyDisjointSet = MkDisjointSet 0 emptyMap emptyMap
+classOf : {size : Bits32} -> Below32 size -> DisjointSet size -> (Below32 size, DisjointSet size)
+classOf (MkBelow32 x prf) (MkDisjointSet ps rs) =
+  let fuel = S (cast size)
+      root = findRoot fuel x ps
+   in case mkBelow32 root size of
+        FitsBelow32 r => (r, MkDisjointSet (compress fuel (value r) x ps) rs)
+        ExceedsBelow32 _ _ => (MkBelow32 x prf, MkDisjointSet ps rs)
 
+||| Merge the classes of two elements; the representative of the merged class.
 export
-initDisjointSet : (count : Bits32) -> DisjointSet
-initDisjointSet count = MkDisjointSet count emptyMap emptyMap
-
-export
-dsSize : DisjointSet -> Bits32
-dsSize (MkDisjointSet sz _ _) = sz
-
-export
-dsAddElem : DisjointSet -> AddElemRes
-dsAddElem (MkDisjointSet sz ps rs) = MkAddElemRes sz (MkDisjointSet (sz + 1) ps rs)
-
-findFuel : Nat -> Bits32 -> TotalMap Bits32 Bits32 -> (Bits32, TotalMap Bits32 Bits32)
-findFuel Z x ps = (x, ps)
-findFuel (S fuel) x ps =
-  case lookupMap x ps of
-    Missing => (x, ps)
-    Found p =>
-      if p == x
-        then (x, ps)
+unionClasses : {size : Bits32} -> Below32 size -> Below32 size -> DisjointSet size -> (Below32 size, DisjointSet size)
+unionClasses a b ds0 =
+  let (ra, ds1) = classOf a ds0
+      (rb, MkDisjointSet ps rs) = classOf b ds1
+      x = value ra
+      y = value rb
+   in if x == y
+        then (ra, MkDisjointSet ps rs)
         else
-          let (root, ps1) = findFuel fuel p ps
-           in (root, insertMap x root ps1)
+          let rankX = lookupElim 0 id (lookupMap x rs)
+              rankY = lookupElim 0 id (lookupMap y rs)
+           in if rankX < rankY then (rb, MkDisjointSet (insertMap x y ps) rs)
+              else if rankY < rankX then (ra, MkDisjointSet (insertMap y x ps) rs)
+              else (ra, MkDisjointSet (insertMap y x ps) (insertMap x (rankX + 1) rs))
 
-findPureFuel : Nat -> Bits32 -> TotalMap Bits32 Bits32 -> Bits32
-findPureFuel Z x _ = x
-findPureFuel (S fuel) x ps =
-  case lookupMap x ps of
-    Missing => x
-    Found p => if p == x then x else findPureFuel fuel p ps
-
+||| Whether two elements are in one class.
 export
-dsFind : Bits32 -> DisjointSet -> FindRes
-dsFind x (MkDisjointSet sz ps rs) =
-  let (root, ps') = findFuel (S (cast sz)) x ps
-   in MkFindRes root (MkDisjointSet sz ps' rs)
+sameClass : {size : Bits32} -> Below32 size -> Below32 size -> DisjointSet size -> Bool
+sameClass (MkBelow32 a _) (MkBelow32 b _) (MkDisjointSet ps _) =
+  findRoot (S (cast size)) a ps == findRoot (S (cast size)) b ps
 
+||| The classes, each its members ascending (the least first), ordered by least member.
 export
-dsFindReadOnly : Bits32 -> DisjointSet -> Bits32
-dsFindReadOnly x (MkDisjointSet sz ps _) = findPureFuel (S (cast sz)) x ps
+classes : {size : Bits32} -> DisjointSet size -> List (NonEmpty Bits32)
+classes (MkDisjointSet ps _) =
+  let fuel = S (cast size)
+      byRoot = elements (cast size) 0 emptyMap fuel
+      groups = map (\(_, ne) => neReverse ne) (mapToList byRoot)
+   in map snd (mapToList (mapFromList (map (\g => (head g, g)) groups)))
+  where
+    -- each element joins its root's class; members arrive ascending, so each class is kept reversed
+    elements : Nat -> Bits32 -> TotalMap Bits32 (NonEmpty Bits32) -> Nat -> TotalMap Bits32 (NonEmpty Bits32)
+    elements Z _ acc _ = acc
+    elements (S k) x acc fuel =
+      let root = findRoot fuel x ps
+       in elements k (x + 1) (insertWithMap (\_, old => neCons x old) root (singletonNE x) acc) fuel
+      where
+        singletonNE : Bits32 -> NonEmpty Bits32
+        singletonNE e = MkNonEmpty e []
 
-export
-dsUnion : Bits32 -> Bits32 -> DisjointSet -> UnionRes
-dsUnion a b ds0 =
-  let MkFindRes ra ds1 = dsFind a ds0
-      MkFindRes rb (MkDisjointSet sz ps rs) = dsFind b ds1
-   in if ra == rb
-        then AlreadySame ra (MkDisjointSet sz ps rs)
-        else
-          let rankA = lookupMapOr 0 ra rs
-              rankB = lookupMapOr 0 rb rs
-           in if rankA < rankB
-                then Merged rb ra (MkDisjointSet sz (insertMap ra rb ps) rs)
-                else if rankA > rankB
-                  then Merged ra rb (MkDisjointSet sz (insertMap rb ra ps) rs)
-                  else Merged ra rb (MkDisjointSet sz (insertMap rb ra ps) (insertMap ra (rankA + 1) rs))
+------------------------------------------------------------------------------
+-- Directed graphs
+------------------------------------------------------------------------------
 
-export
-dsSame : Bits32 -> Bits32 -> DisjointSet -> SameRes
-dsSame a b ds0 =
-  let MkFindRes ra ds1 = dsFind a ds0
-      MkFindRes rb ds2 = dsFind b ds1
-   in if ra == rb then SameClass ra ds2 else DiffClass ra rb ds2
-
-export
-dsClasses : DisjointSet -> List (Bits32, List Bits32)
--- HOLE dsClasses_group: group all element ids 0..dsSize-1 by their canonical root in ascending root and member order
-dsClasses ds = ?dsClasses_group
-
--- Directed graphs, topological ordering, and strongly connected components
-
-||| Directed graph stored as an ordered adjacency map (deterministic traversal).
+||| A directed graph: each vertex and the set of its successors.
 export
 data Graph : Type -> Type where
-  MkGraph : (adj : TotalMap v (List v)) -> Graph v
+  MkGraph : TotalMap v (TotalMap v ()) -> Graph v
 
 export
 emptyGraph : Graph v
@@ -393,72 +356,169 @@ emptyGraph = MkGraph emptyMap
 
 export
 addVertex : Ord v => v -> Graph v -> Graph v
-addVertex v (MkGraph adj) =
-  case lookupMap v adj of
-    Found _ => MkGraph adj
-    Missing => MkGraph (insertMap v [] adj)
+addVertex x (MkGraph adj) = MkGraph (insertWithMap (\_, old => old) x emptyMap adj)
 
+||| Add an edge (and its vertices): O(log V).
 export
-addEdge : Ord v => (src : v) -> (dst : v) -> Graph v -> Graph v
-addEdge src dst g0 =
-  let MkGraph adj1 = addVertex dst (addVertex src g0)
-      cur = lookupMapOr [] src adj1
-   in MkGraph (insertMap src (dst :: cur) adj1)
+addEdge : Ord v => (from : v) -> (to : v) -> Graph v -> Graph v
+addEdge a b (MkGraph adj) =
+  let adj' = insertWithMap (\_, old => old) b emptyMap adj
+   in MkGraph (insertWithMap (\_, old => insertMap b () old) a (singletonMap b ()) adj')
 
 export
 graphFromEdges : Ord v => List v -> List (v, v) -> Graph v
-graphFromEdges vs es =
-  let g1 = foldl (\g, v => addVertex v g) emptyGraph vs
-   in foldl (\g, (s, d) => addEdge s d g) g1 es
+graphFromEdges vs es = goE es (goV vs emptyGraph)
+  where
+    goV : List v -> Graph v -> Graph v
+    goV [] g = g
+    goV (x :: xs) g = goV xs (addVertex x g)
+    goE : List (v, v) -> Graph v -> Graph v
+    goE [] g = g
+    goE ((a, b) :: rest) g = goE rest (addEdge a b g)
+
+||| The vertices, ascending.
+export
+vertices : Graph v -> List v
+vertices (MkGraph adj) = mapKeys adj
 
 export
-graphVertices : Graph v -> List v
-graphVertices (MkGraph adj) = mapKeys adj
+hasVertex : Ord v => v -> Graph v -> Bool
+hasVertex x (MkGraph adj) = memberMap x adj
+
+||| A vertex's successors, ascending; missing for a vertex the graph does not hold.
+export
+lookupSuccessors : Ord v => v -> Graph v -> Lookup (List v)
+lookupSuccessors x (MkGraph adj) = mapLookup mapKeys (lookupMap x adj)
+
+-- the successors of a vertex the traversal took from the graph itself
+successorsOf : Ord v => v -> TotalMap v (TotalMap v ()) -> List v
+successorsOf x adj = case lookupMap x adj of
+  Found ss => mapKeys ss
+  Missing => []
+
+hasEdge : Ord v => v -> v -> TotalMap v (TotalMap v ()) -> Bool
+hasEdge a b adj = case lookupMap a adj of
+  Found ss => memberMap b ss
+  Missing => False
 
 export
-graphNeighbors : Ord v => v -> Graph v -> List v
-graphNeighbors v (MkGraph adj) = lookupMapOr [] v adj
+edgeCount : Graph v -> Nat
+edgeCount (MkGraph adj) = reduceMap (\n, _, ss => n + mapSize ss) 0 adj
 
-export
-graphVertexCount : Graph v -> Nat
-graphVertexCount (MkGraph adj) = mapSize adj
-
+||| The graph with every edge reversed: O((V + E) log V).
 export
 reverseGraph : Ord v => Graph v -> Graph v
 reverseGraph (MkGraph adj) =
-  let base = foldl (\g, v => addVertex v g) emptyGraph (mapKeys adj)
-   in foldlMap (\g, src, dsts => foldl (\acc, dst => addEdge dst src acc) g dsts) base adj
+  MkGraph (reduceMap (\acc, a, ss => reduceMap (\acc', b, _ => insertWithMap (\_, old => insertMap a () old) b (singletonMap a ()) acc') acc ss)
+    (mapValues (const emptyMap) adj) adj)
 
+||| A topological order (every edge from earlier to later, least vertex first among the ready), or a cycle.
 public export
-data TopoResult : Type -> Type where
-  TopoOrder : (ordered : List v) -> TopoResult v
-  TopoCycle : (cycleHead : v) -> (cycleTail : List v) -> TopoResult v
+data TopoOrder : Type -> Type where
+  Ordered : List v -> TopoOrder v
+  ||| A cycle: each vertex has an edge to the next, and the last to the first.
+  Cyclic : NonEmpty v -> TopoOrder v
 
+||| Kahn's algorithm, the ready vertices taken least first: O((V + E) log V).
+export
+topoSort : Ord v => Graph v -> TopoOrder v
+topoSort (MkGraph adj) =
+  let indegree = reduceMap (\m, _, ss => reduceMap (\m', b, _ => insertWithMap (\_, old => S old) b 1 m') m ss) (mapValues (const 0) adj) adj
+      ready = reduceMap (\m, x, d => if d == 0 then insertMap x () m else m) emptyMap indegree
+   in kahn (S (mapSize adj)) ready indegree []
+  where
+    release : List v -> TotalMap v Nat -> TotalMap v () -> (TotalMap v Nat, TotalMap v ())
+    release [] d r = (d, r)
+    release (s :: ss) d r = case lookupMap s d of
+      Found (S Z) => release ss (insertMap s 0 d) (insertMap s () r)
+      Found (S k) => release ss (insertMap s k d) r
+      _ => release ss d r
+    -- Walk predecessors inside the vertices Kahn could not order (each has a predecessor among them, since its
+    -- in-degree stayed positive) until one repeats; the path then holds the cycle in edge order.
+    walk : Nat -> TotalMap v (TotalMap v ()) -> v -> List v -> TotalMap v Nat -> Nat -> NonEmpty v
+    walk Z _ x _ _ _ = MkNonEmpty x []
+    walk (S f) preds x path seen i = case lookupMap x seen of
+      Found j => case neFromList (take (minus i j) path) of
+        Found c => c
+        Missing => MkNonEmpty x []
+      Missing => case successorsOf x preds of
+        [] => MkNonEmpty x []
+        (p :: _) => walk f preds p (x :: path) (insertMap x i seen) (S i)
+    -- fuel: one vertex leaves `ready` each time round
+    kahn : Nat -> TotalMap v () -> TotalMap v Nat -> List v -> TopoOrder v
+    kahn Z _ _ acc = Ordered (reverse acc)
+    kahn (S f) ready d acc = case popMinMap ready of
+      MinEntry x _ ready' =>
+        let (d', ready'') = release (successorsOf x adj) d ready'
+         in kahn f ready'' d' (x :: acc)
+      EmptyMap =>
+        let left = reduceMap (\m, x, k => if k > 0 then insertMap x () m else m) emptyMap d
+         in case lookupMinMap left of
+              Missing => Ordered (reverse acc)
+              Found (x, _) =>
+                let preds = reduceMap (\m, a, ss => if memberMap a left
+                                                      then reduceMap (\m', b, _ => if memberMap b left then insertWithMap (\_, old => insertMap a () old) b (singletonMap a ()) m' else m') m ss
+                                                      else m) emptyMap adj
+                 in Cyclic (walk (S (mapSize left)) preds x [] emptyMap 0)
+
+||| Depth-first finishing order of every vertex, roots taken ascending.
+finishOrder : Ord v => TotalMap v (TotalMap v ()) -> List v
+finishOrder adj = go (S (2 * mapSize adj + reduceMap (\n, _, ss => n + mapSize ss) 0 adj)) (mapKeys adj) [] emptyMap []
+  where
+    -- the stack holds each unfinished vertex and the successors it has yet to visit
+    go : Nat -> List v -> List (v, List v) -> TotalMap v () -> List v -> List v
+    go Z _ _ _ out = out
+    go (S f) roots [] seen out = case roots of
+      [] => out
+      (r :: rs) => if memberMap r seen then go f rs [] seen out else go f rs [(r, successorsOf r adj)] (insertMap r () seen) out
+    go (S f) roots ((x, []) :: stack) seen out = go f roots stack seen (x :: out)
+    go (S f) roots ((x, s :: ss) :: stack) seen out =
+      if memberMap s seen then go f roots ((x, ss) :: stack) seen out
+      else go f roots ((s, successorsOf s adj) :: (x, ss) :: stack) (insertMap s () seen) out
+
+||| A strongly connected component: one vertex with no edge to itself, or a cycle (its vertices ascending).
 public export
-data SccKind : Type where
-  AcyclicSingleton : SccKind
-  CyclicComponent  : SccKind
+data Component : Type -> Type where
+  Acyclic : v -> Component v
+  CyclicComponent : NonEmpty v -> Component v
 
-public export
-record Scc (v : Type) where
-  constructor MkScc
-  sccKind : SccKind
-  sccHead : v
-  sccRest : List v
-
+||| A component's vertices, ascending.
 export
-topoSort : Ord v => Graph v -> TopoResult v
--- HOLE topoSort_kahn: deterministic Kahn topological sort (sources before targets, lowest Ord vertex first); on cycle return a non-empty directed cycle in TopoCycle, O((V + E) log V)
-topoSort g = ?topoSort_kahn
+componentMembers : Component v -> NonEmpty v
+componentMembers (Acyclic x) = MkNonEmpty x []
+componentMembers (CyclicComponent ne) = ne
 
+||| The strongly connected components (Kosaraju), in topological order of the condensation: an edge from one
+||| component to another puts the first earlier. O((V + E) log V).
 export
-scc : Ord v => Graph v -> List (Scc v)
--- HOLE scc_tarjan: deterministic Tarjan strongly connected components in reverse condensation order (dependencies before dependents), marking self-loops or multi-node SCCs as CyclicComponent, O((V + E) log V)
-scc g = ?scc_tarjan
-
-export
-hasCycle : Ord v => Graph v -> Bool
-hasCycle g =
-  case topoSort g of
-    TopoOrder _   => False
-    TopoCycle _ _ => True
+scc : Ord v => Graph v -> List (Component v)
+scc g@(MkGraph adj) =
+  let MkGraph rev = reverseGraph g
+      order = finishOrder adj
+   in reverse (collect (S (2 * length order + edgeCount g)) rev order emptyMap [])
+  where
+    -- gather the vertices reachable in the reverse graph from a root, not yet assigned
+    gather : Nat -> TotalMap v (TotalMap v ()) -> List v -> TotalMap v () -> TotalMap v () -> (TotalMap v (), TotalMap v ())
+    gather Z _ _ seen acc = (acc, seen)
+    gather (S f) rev [] seen acc = (acc, seen)
+    gather (S f) rev (x :: todo) seen acc =
+      let fresh = filter (\s => not (memberMap s seen)) (successorsOf x rev)
+          seen' = reduceList fresh seen
+       in gather f rev (fresh ++ todo) seen' (insertMap x () acc)
+      where
+        reduceList : List v -> TotalMap v () -> TotalMap v ()
+        reduceList [] m = m
+        reduceList (y :: ys) m = reduceList ys (insertMap y () m)
+    component : TotalMap v () -> v -> Component v
+    component members r = case mapKeys members of
+      [x] => if hasEdge x x adj then CyclicComponent (MkNonEmpty x []) else Acyclic x
+      (x :: xs) => CyclicComponent (MkNonEmpty x xs)
+      [] => Acyclic r
+    collect : Nat -> TotalMap v (TotalMap v ()) -> List v -> TotalMap v () -> List (Component v) -> List (Component v)
+    collect Z _ _ _ acc = acc
+    collect (S f) rev [] seen acc = acc
+    collect (S f) rev (r :: rs) seen acc =
+      if memberMap r seen then collect f rev rs seen acc
+      else
+        let (members, seen') = gather f rev [r] (insertMap r () seen) emptyMap
+         in collect f rev rs seen' (component members r :: acc)

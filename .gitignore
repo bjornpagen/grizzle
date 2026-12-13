@@ -11,3 +11,6 @@ packages/*/types/
 packages/*/out/
 packages/cli-generator/work/
 test/*/.layering/
+
+# Idris build outputs
+compiler/**/build/

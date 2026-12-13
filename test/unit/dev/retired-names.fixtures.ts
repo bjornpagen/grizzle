@@ -245,6 +245,8 @@ const stepWord =
 const inFlight = "English's in-flight, work under way, never a transaction"
 const mesonStage = "meson's install staging directory (--destdir), never a staging table"
 const levelWord = "English's block-level, a statement's nesting, never a schema layer"
+const rowSecurity =
+	"PostgreSQL's command ALTER TABLE ... ENABLE ROW LEVEL SECURITY, never a schema layer"
 const effectDiagnostic =
 	"the Effect language service's diagnostic names (promiseRaceInEffect, raceFirstWithSleepToTimeout)"
 const lintRule = "a lint rule's name (unicorn/consistent-function-scoping), never a policy"
@@ -284,6 +286,7 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: ".fallowrc.json", phrase: "records", why: recordsWord },
 	{ file: ".fallowrc.json", phrase: "tree", why: gitTree },
 	{ file: "compiler/README.md", phrase: "tree", why: gitTree },
+	{ file: "compiler/core/src/Grizzle/PgAxiom.idr", phrase: "row level security", why: rowSecurity },
 	{ file: "oxlint.config.ts", phrase: "door", why: toolchainDoor },
 	{ file: "oxlint.config.ts", phrase: "place", why: placeWord },
 	{ file: "oxlint.config.ts", phrase: "scope", why: scopeWord },
