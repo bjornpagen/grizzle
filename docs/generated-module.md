@@ -145,7 +145,7 @@ interface Login {
   parameters, in order: `$1` the role's
   `dbRole` (`set_config('role', $1, true)`: `SET LOCAL ROLE` into the role's read role, a NOLOGIN role granted to the
   login), `$2` the call's remaining deadline in whole milliseconds, at least 1 (`statement_timeout`,
-  `transaction_timeout`, `lock_timeout`, all local), `$3` the claims' JSON (`grizzle_r.claims`, which the role's
+  `lock_timeout`, both local; no `transaction_timeout`, whose expiry would end the session), `$3` the claims' JSON (`grizzle_r.claims`, which the role's
   policies read), `$4` the statement's advice (`pg_plan_advice.advice`; inert under mode `Off`, so the same text runs
   in both modes), `$5` the contract id, which the fence checks, raising GZ001 / `grizzle_fence` on a mismatch only.
 - `fence.diagnose($1 contract)` answers one `text` column: `Behind`, `Migrating`, `Migrated` or `Incompatible`.

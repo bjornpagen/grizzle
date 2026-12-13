@@ -352,6 +352,7 @@ data FixedObj
   | MigrationHistoryTable | FenceConstraint | XactColumn | MultiplicityColumn | WeightColumn | CacheProbeCount
   | HelperCollapse | HelperResolveReference | HelperIsXsdPattern | HelperUtf16Length | HelperCutBefore
   | HelperCutFrom | HelperAllen | HelperWall | HelperSetUnion | HelperSetIntersection | HelperSetDifference
+  | HelperUtf8Bytes | HelperUtf8Text
 
 export
 fixedText : FixedObj -> String
@@ -383,6 +384,8 @@ fixedText HelperWall = "wall"
 fixedText HelperSetUnion = "set_union"
 fixedText HelperSetIntersection = "set_intersection"
 fixedText HelperSetDifference = "set_difference"
+fixedText HelperUtf8Bytes = "utf8_bytes"
+fixedText HelperUtf8Text = "utf8_text"
 
 allFixed : List FixedObj
 allFixed =
@@ -390,7 +393,7 @@ allFixed =
   , CacheProbeTable, BindingLeaseTable, PlanVerdictTable, BindingManifestTable, MigrationHistoryTable
   , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, HelperCollapse
   , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
-  , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference ]
+  , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text ]
 
 fixedTag : FixedObj -> Nat
 fixedTag FenceFn = 0
@@ -421,6 +424,8 @@ fixedTag HelperWall = 24
 fixedTag HelperSetUnion = 25
 fixedTag HelperSetIntersection = 26
 fixedTag HelperSetDifference = 27
+fixedTag HelperUtf8Bytes = 28
+fixedTag HelperUtf8Text = 29
 
 export
 Eq FixedObj where
@@ -649,6 +654,8 @@ fixedSpace HelperWall = InternalFunctionSpace
 fixedSpace HelperSetUnion = InternalFunctionSpace
 fixedSpace HelperSetIntersection = InternalFunctionSpace
 fixedSpace HelperSetDifference = InternalFunctionSpace
+fixedSpace HelperUtf8Bytes = InternalFunctionSpace
+fixedSpace HelperUtf8Text = InternalFunctionSpace
 
 contentSpace : ContentKind -> Space
 contentSpace WriteFn = InternalFunctionSpace

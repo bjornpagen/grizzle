@@ -22,6 +22,7 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Print
 import Grizzle.Program
 import Grizzle.Emit.Contract
+import Grizzle.Scalar.Registry
 
 %default covering
 
@@ -148,6 +149,25 @@ isolationChecks : List (String, Bool)
 isolationChecks =
   [ ("no printed transaction names another isolation",
       all (\t => not (isInfixOf "SERIALIZABLE" t) && not (isInfixOf "REPEATABLE" t)) isolationText) ]
+
+observes : ScalarFn -> Bool
+observes f = case fnCongruence f of
+  ObservesRepresentation => True
+  Congruent => False
+
+-- 1.0 = 1.00 but their texts differ; -0 = 0 but 1 / -0 and 1 / 0 differ; integers' `=` is their value.
+congruenceChecks : List (String, Bool)
+congruenceChecks =
+  [ ("a numeric's text observes its display scale", observes (FnCast (TyNumeric NumericAny) TyText))
+  , ("a float's text observes a zero's sign", observes (FnCast TyFloat8 TyText))
+  , ("a float's bits observe a zero's sign", observes FnFloatBits)
+  , ("a numeric division's precision follows its operands' scale", observes (FnArith Div (TyNumeric NumericAny)))
+  , ("an integer's text is congruent", not (observes (FnCast TyInt4 TyText)))
+  , ("numeric addition is congruent", not (observes (FnArith Add (TyNumeric NumericAny))))
+  , ("integer division is congruent", not (observes (FnArith Div TyInt8)))
+  , ("a dollar tag never closes across the body's end", dollarTag "x $g" == "$g1$")
+  , ("a dollar tag skips one the body holds", dollarTag "a $g$ b" == "$g1$")
+  , ("a plain body takes the first tag", dollarTag "BEGIN END" == "$g$") ]
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The web fixture
@@ -310,7 +330,7 @@ runChecks : IO ()
 runChecks = do
   n1 <- report nameChecks
   n2 <- report (map (\(n, got, want) => (n ++ ": " ++ got, got == want)) printerGoldens)
-  n3 <- report (isolationChecks ++ adviceChecks)
+  n3 <- report (isolationChecks ++ adviceChecks ++ congruenceChecks)
   r <- readFile goldenPath
   n4 <- goldenCheck r
   finish (n1 + n2 + n3 + n4)

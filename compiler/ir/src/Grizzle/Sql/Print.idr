@@ -659,4 +659,6 @@ dollarTag b = go (S (length b)) 0
 
     go : Nat -> Nat -> String
     go Z n = tagOf n
-    go (S k) n = if isInfixOf (tagOf n) b then go k (S n) else tagOf n
+    -- The tag may not occur anywhere but at the close: not in the body, and not across the body's end (a body
+    -- ending in `$g` would close at `$g$`'s second character).
+    go (S k) n = let t = tagOf n in if isInfixOf t (b ++ substr 0 (minus (length t) 1) t) then go k (S n) else t

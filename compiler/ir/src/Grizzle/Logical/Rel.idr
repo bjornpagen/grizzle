@@ -519,9 +519,11 @@ mutual
   viewTerm _ (ELit t v) = ViewConst (litKey t v) (litKeyCanonical t v)
   viewTerm _ (EParam nm t) = ViewParam nm (scalarTyKey t)
   viewTerm _ (EClaim c f _) = ViewClaim c f
-  viewTerm n e@(EApply f as) = case fnVolatility f of
-    Immutable => ViewApp (fnKey f) (viewArgs n as)
-    Stable => ViewOpaque (exprKey e)
+  -- Congruence closure relates an application by its arguments only where the function is immutable and congruent
+  -- under `=` (Registry.fnCongruence): `a = b` says nothing of `a::text` and `b::text` when a is 1.0 and b 1.00.
+  viewTerm n e@(EApply f as) = case (fnVolatility f, fnCongruence f) of
+    (Immutable, Congruent) => ViewApp (fnKey f) (viewArgs n as)
+    _ => ViewOpaque (exprKey e)
   viewTerm _ e = ViewOpaque (exprKey e)
 
   viewArgs : (n : Nat) -> Args ctx ts -> List ViewTerm

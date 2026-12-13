@@ -87,7 +87,7 @@ data SqlType : Type where
 
 public export
 data Setting
-  = SetRole | StatementTimeout | TransactionTimeout | LockTimeout | ClaimsRead | ClaimsWrite | PlanAdvice
+  = SetRole | StatementTimeout | LockTimeout | ClaimsRead | ClaimsWrite | PlanAdvice
   | AlwaysStoreAdviceDetails | FeedbackWarnings | SearchPath | RowSecurity | PlanCacheMode
   | ServerVersionNum | Jit | Geqo | GeqoThreshold | JoinCollapseLimit | FromCollapseLimit | StashName
   | TransactionIsolation
@@ -96,7 +96,6 @@ export
 settingName : Setting -> String
 settingName SetRole = "role"
 settingName StatementTimeout = "statement_timeout"
-settingName TransactionTimeout = "transaction_timeout"
 settingName LockTimeout = "lock_timeout"
 settingName ClaimsRead = "grizzle_r.claims"
 settingName ClaimsWrite = "grizzle_w.claims"
@@ -120,7 +119,6 @@ public export
 data Assignable : Setting -> Type where
   AssignRole : Assignable SetRole
   AssignStatementTimeout : Assignable StatementTimeout
-  AssignTransactionTimeout : Assignable TransactionTimeout
   AssignLockTimeout : Assignable LockTimeout
   AssignClaimsRead : Assignable ClaimsRead
   AssignClaimsWrite : Assignable ClaimsWrite

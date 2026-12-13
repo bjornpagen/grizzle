@@ -431,7 +431,8 @@ canOverflow TyNatural = True
 canOverflow TyMoney = True
 canOverflow TyFloat4 = True
 canOverflow TyFloat8 = True
-canOverflow (TyNumeric (NumericFixed _ _)) = True
+-- an unconstrained numeric overflows too (numeric.c "value overflows numeric format"), through Mul, Power, Lcm
+canOverflow (TyNumeric _) = True
 canOverflow _ = False
 
 overflowOn : ScalarTy -> List Precondition
@@ -569,6 +570,39 @@ fnVolatility : ScalarFn -> Volatility
 fnVolatility (FnCast from to) = if stableCast from to then Stable else Immutable
 fnVolatility _ = Immutable
 
+||| Whether a function maps arguments PostgreSQL's `=` equates to results its `=` equates (a = b implies
+||| f(a) = f(b)), which congruence closure assumes of every function it relates. Some types' `=` is coarser than their
+||| value: numeric's ignores the display scale (1.0 = 1.00) and float's the sign of zero (-0 = 0), and so does `=` on
+||| the vectors and ranges over them. A function that reads what `=` ignores observes the representation: their text,
+||| float bits, numeric division, root and power (whose result precision follows the operands' display scale), and
+||| float division and power (whose sign follows a zero's).
+public export
+data Congruence = Congruent | ObservesRepresentation
+
+-- Whether `=` at a type is coarser than its value. A refinement or sum of one is decided by its base, which the
+-- registry does not see, so it counts as coarse.
+coarseEq : ScalarTy -> Bool
+coarseEq (TyNumeric _) = True
+coarseEq TyFloat4 = True
+coarseEq TyFloat8 = True
+coarseEq (TyVector _) = True
+coarseEq (TyRange t) = coarseEq t
+coarseEq (TyRefinement _) = True
+coarseEq (TySum _) = True
+coarseEq _ = False
+
+observesOn : ScalarTy -> Congruence
+observesOn t = if coarseEq t then ObservesRepresentation else Congruent
+
+export
+fnCongruence : ScalarFn -> Congruence
+fnCongruence FnFloatBits = ObservesRepresentation
+fnCongruence (FnCast from TyText) = observesOn from
+fnCongruence (FnArith Div t) = observesOn t
+fnCongruence (FnArith Power t) = observesOn t
+fnCongruence (FnArith Sqrt t) = observesOn t
+fnCongruence _ = Congruent
+
 public export
 data Leakproof = IsLeakproof | NotLeakproof
 
@@ -581,7 +615,6 @@ leakproofCmp TyInt8 = True
 leakproofCmp TyNatural = True
 leakproofCmp TyFloat4 = True
 leakproofCmp TyFloat8 = True
-leakproofCmp (TyNumeric _) = True
 leakproofCmp TyMoney = True
 leakproofCmp TyText = True
 leakproofCmp TyBytea = True

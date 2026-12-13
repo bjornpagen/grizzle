@@ -146,9 +146,11 @@ textSql _ Replace [a, f, t] = cat FnReplace [a, f, t]
 textSql ns IsXsdPattern [a] = help ns HelperIsXsdPattern [a]
 textSql _ ParseFloat8 [a] = ECast a (TyBuiltin TFloat8)
 textSql _ ParseNumeric [a] = ECast a (TyBuiltin TNumeric)
-textSql _ Utf8Text [a] = cat FnConvertFrom [a, text "UTF8"]
+-- convert_from and convert_to are STABLE in pg_proc; the installed helpers are IMMUTABLE over the database's fixed
+-- UTF8 encoding, so a generated digest column can use them.
+textSql ns Utf8Text [a] = help ns HelperUtf8Text [a]
 textSql _ FromBase64 [a] = cat FnDecode [a, text "base64"]
-textSql _ Sha256Text [a] = cat FnSha256 [cat FnConvertTo [a, text "UTF8"]]
+textSql ns Sha256Text [a] = cat FnSha256 [help ns HelperUtf8Bytes [a]]
 textSql _ Sha256Bytes [a] = cat FnSha256 [a]
 
 searchSql : (op : SearchOp) -> SearchConfig -> Vect (searchArity op) (SqlExpr NotNull) -> SqlExpr NotNull

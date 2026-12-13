@@ -310,7 +310,9 @@ internalFn : RootName -> FixedObj -> FnRef
 internalFn root f = Installed (spellIn (InternalsSchema root) (Fixed f))
 
 ||| The prologue: the one SELECT after BEGIN of every call, run as the login: `$1` the role (SET ROLE into its read
-||| role), `$2` the remaining deadline in whole milliseconds (statement, transaction and lock timeouts), `$3` the
+||| role), `$2` the remaining deadline in whole milliseconds (statement and lock timeouts: no transaction_timeout,
+||| because PostgreSQL 19 arms the statement timer only below the transaction's, and the transaction's expiry is a FATAL
+||| that kills the pooled connection where the statement's is a 57014 cancel), `$3` the
 ||| claims' JSON, `$4` the statement's advice, `$5` the contract id, which the fence (last) checks, raising GZ001.
 ||| A plain SELECT of set_config calls, never one SECURITY DEFINER function: PostgreSQL refuses SET ROLE inside one.
 export
@@ -320,13 +322,12 @@ prologueStmt root =
     (selectOnly
       (setConfig SetRole AssignRole (param 0) :::
         [ setConfig StatementTimeout AssignStatementTimeout (param 1)
-        , setConfig TransactionTimeout AssignTransactionTimeout (param 1)
         , setConfig LockTimeout AssignLockTimeout (param 1)
         , setConfig ClaimsRead AssignClaimsRead (param 2), setConfig PlanAdvice AssignPlanAdvice (param 3)
         , SelectExpr (EFnCall (internalFn root FenceFn) [param 4]) DerivedLabel ]))
     noAdvice [text, text, text, text, text]
     [ MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text
-    , MkColumn "set_config" text, MkColumn "set_config" text, MkColumn (fixedColumn FenceFn) (TyBuiltin TBool) ]
+    , MkColumn "set_config" text, MkColumn (fixedColumn FenceFn) (TyBuiltin TBool) ]
 
 ||| `diagnose($1 contract)`: one text column, Behind | Migrating | Migrated | Incompatible.
 export
