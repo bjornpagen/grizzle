@@ -38,10 +38,13 @@
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { baseOf } from "#compiler/ir/scalar.ts"
 import type { Written } from "#compiler/load/checks.ts"
 import { stageOrdinals } from "#compiler/load/types.ts"
 import {
+	canonicalKey,
 	type LevelColumn,
+	type Visible,
 	standsAt,
 	withdrawn as withdrawnRows,
 	withdrawnStandsAt
@@ -364,7 +367,7 @@ class Carrier {
 						refilled.push({ alias: s.alias, w })
 						if (withdrawn.kind === "read" && s.alias === withdrawn.alias) {
 							withdrew.push(s.alias)
-							return derived(withdrawnRows(w), s.alias, false)
+							return derived(withdrawnRows(refilledOf(w)), s.alias, false)
 						}
 					}
 					standing.push({ alias: s.alias, w, on })
@@ -437,7 +440,7 @@ class Carrier {
 		const atDocument = (what: string): LevelColumn =>
 			levelDocument ?? defect(`${this.#c.law}'s statement reading ${what} at no document`)
 		const standsOf = (alias: string, w: Written): Expr =>
-			standsAt(w, alias, atDocument(w.table.name))
+			standsAt(visibleOf(w), alias, atDocument(w.table.name))
 		/** A read that is a LEFT join step's source stands in that step's ON, where its rows are the join's. */
 		const placed = from.map((item): FromItem => {
 			if (item.kind !== "joins") {
@@ -718,3 +721,31 @@ const equalitiesOf = (
 			? [{ column: mine.column, equals: { alias: other.table, column: other.column } }]
 			: []
 	})
+
+/**
+ * `w` as its map reads it (load/visible.ts Visible): its key's columns, each at its field's base carrier, whose jsonb
+ * text is canonical (canonicalKey, an internal error naming the column where it is not).
+ */
+const visibleOf = (w: Written): Visible => {
+	const key = mapNonEmpty(w.relation.primary.fields, (f) =>
+		canonicalKey(w.relation.name, f.column, baseOf(f.type).carrier)
+	)
+	return w.kind === "inserted"
+		? { kind: "inserted", relation: w.relation.name, table: w.table, key, twin: w.twin }
+		: {
+				kind: "refilled",
+				relation: w.relation.name,
+				table: w.table,
+				key,
+				heading: mapNonEmpty(w.relation.heading, (f) => f.column),
+				delta: w.delta
+			}
+}
+
+/** A refilled relation as its withdrawn rows' read takes it. */
+const refilledOf = (w: Written): Extract<Visible, { readonly kind: "refilled" }> => {
+	const v = visibleOf(w)
+	return v.kind === "refilled"
+		? v
+		: defect(`the refilled relation ${w.relation.name}, read withdrawn`)
+}
