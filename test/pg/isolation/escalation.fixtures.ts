@@ -99,8 +99,8 @@ export const escalationCases: Gen<EscalationCase> = (s) => {
 		])
 	)
 	const plainCount = s.draw(element([0, 1, 3] as const))
-	/** The keys either side of the bound bulkKeys states for the drawn budget over the kinds that hold keys. */
-	const bound = Math.floor(budget / (plainCount > 0 ? 2 : 1)) - 1
+	/** The keys either side of the bound bulkKeys states for the drawn budget beside the other kind's keys and lock. */
+	const bound = budget - plainCount - (plainCount > 0 ? 1 : 0) - 1
 	const escalating = s.draw(
 		modesGen(
 			bound >= 1
@@ -143,6 +143,8 @@ export type EscalationFeature =
 	| "a bulk call of thousands of keys holding one lock of its kind"
 	| "a kind borrowed shared and exclusive past its budget taken exclusive once"
 	| "two kinds sharing one budget"
+	| "the larger kind escalated, the smaller keeping its keys"
+	| "the second kind escalated first, the larger"
 	| "a small call waiting on an escalated kind"
 	| "a small call waiting on a key a call within its budget holds"
 	| "a small call beside a call within its budget"
@@ -153,8 +155,9 @@ export type EscalationFeature =
 
 /**
  * The locks a call of keys `escalating` of the first kind and `plain` of the other takes under `budget`, in order
- * (write/borrow/function.ts): each kind that holds keys, of `kinds` such kinds, its own lock shared then its keys where
- * (n + 1) × kinds <= budget, else its own lock exclusive alone.
+ * (write/borrow/function.ts): each kind that holds keys needs its own lock and its keys; while their sum passes the
+ * budget, the kind of the most keys not yet escalated, the first on a tie, takes its own lock exclusive alone in their
+ * place (the water-fill); every other kind its own lock shared, then its keys.
  */
 const modelled = (
 	budget: number,
@@ -168,13 +171,29 @@ const modelled = (
 		],
 		(k) => k.keys.length > 0
 	)
+	const escalated = new Set<number>()
+	let need = Arr.reduce(held, 0, (sum, k) => sum + k.keys.length + 1)
+	for (const _ of held) {
+		if (need <= budget) {
+			break
+		}
+		const pick = Arr.reduce(held, Option.none<(typeof held)[number]>(), (best, k) =>
+			escalated.has(k.lockClass) || Option.exists(best, (b) => b.keys.length >= k.keys.length)
+				? best
+				: Option.some(k)
+		)
+		if (Option.isSome(pick)) {
+			escalated.add(pick.value.lockClass)
+			need -= pick.value.keys.length
+		}
+	}
 	return Arr.flatMap(held, ({ lockClass, keys }) =>
-		(keys.length + 1) * held.length <= budget
-			? [
+		escalated.has(lockClass)
+			? [{ id: kindLock(lockClass), exclusive: true }]
+			: [
 					{ id: kindLock(lockClass), exclusive: false },
 					...Arr.map(keys, (exclusive, key) => ({ id: keyLock(lockClass, key), exclusive }))
 				]
-			: [{ id: kindLock(lockClass), exclusive: true }]
 	)
 }
 
@@ -327,11 +346,16 @@ export const runEscalation = (installed: Installed, c: EscalationCase) =>
 			const mostKeys = defined(
 				bulkKeys(
 					{ reserve, bulk: c.plain.length > 0 ? ["Escalating", "Plain"] : ["Escalating"] },
-					most
+					most,
+					c.plain.length
 				).get("Escalating"),
 				"the first kind's keys"
 			)
-			if (c.escalating.length > 0 && escalated !== c.escalating.length > mostKeys) {
+			if (
+				c.escalating.length > 0 &&
+				c.escalating.length >= c.plain.length &&
+				escalated !== c.escalating.length > mostKeys
+			) {
 				problems.push(
 					`bulkKeys gives ${mostKeys} keys of the first kind beside ${c.plain.length} of the other under max_locks_per_transaction ${most} and reserve ${reserve}, where the borrow function ${escalated ? "escalates" : "takes"} ${c.escalating.length}`
 				)
@@ -413,6 +437,13 @@ export const runEscalation = (installed: Installed, c: EscalationCase) =>
 			}
 			if (c.plain.length > 0 && c.escalating.length > 0) {
 				features.add("two kinds sharing one budget")
+				const plainEscalated = Arr.some(first, (l) => l.id === kindLock(plainClass) && l.exclusive)
+				if (escalated !== plainEscalated) {
+					features.add("the larger kind escalated, the smaller keeping its keys")
+				}
+				if (plainEscalated && !escalated) {
+					features.add("the second kind escalated first, the larger")
+				}
 			}
 			const small = [{ id: keyLock(escalatingClass, c.small.key), exclusive: c.small.exclusive }]
 			const second = Arr.map(modelled(budget, [c.small.exclusive], []), (l) =>

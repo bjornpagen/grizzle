@@ -1,7 +1,7 @@
 /**
  * The borrow function against PostgreSQL 19 (write/borrow/function.ts __borrow): every kind a call borrows keys of
- * takes its own lock shared before its keys where they fit its share of the call's budget, else its own lock exclusive
- * alone; a kind its transaction holds shared is never escalated, and one it
+ * takes its own lock shared before its keys, unless its water-fill escalates it, its own lock exclusive alone: the
+ * fewest kinds, the largest first, only until the rest fit the call's budget; a kind its transaction holds shared is never escalated, and one it
  * holds exclusive covers every key of it, so a later borrow of the transaction, its judge's, takes none of its keys
  * again; so no call holds more than its budget of the server's lock table, which holds max_locks_per_transaction
  * entries for every backend, and however many calls run at once none runs out of it (53200); and a call sized by
@@ -14,9 +14,9 @@
  * first call's transaction borrowing again, all its keys past its budget or its first key alone, as its judge does at
  * COMMIT.
  *
- * Oracle: specification, the borrow function's claim (write/borrow/function.ts): the first call holds, of each kind of
- * the k it borrows keys of, its own lock shared and its n keys where `(n + 1) × k <= budget`, else its own lock exclusive
- * alone; it records the count it took; the second call, by the same rule, holds its locks below the first that conflicts
+ * Oracle: specification, the borrow function's claim (write/borrow/function.ts): the first call holds, of each kind it
+ * borrows keys of, its own lock shared and its keys, but for the kinds the water-fill escalates, each its own lock
+ * exclusive alone: while the kinds' keys and own locks pass the budget, the one of the most keys, the first on a tie; it records the count it took; the second call, by the same rule, holds its locks below the first that conflicts
  * with the first call's and waits for that one, a kind's shared lock waiting on its exclusive one, then holds them all
  * once the first commits; and a later borrow of the first
  * transaction holds what it held, never escalating a kind it holds shared, never taking a key of a kind it holds
@@ -26,7 +26,8 @@
  * keys, a bulk call of thousands of keys holding one lock of its kind, a kind borrowed shared and exclusive past its
  * budget taken exclusive once, two kinds sharing one budget, a small call waiting on an escalated kind, one waiting on a
  * key a call within its budget holds, and one beside a call within its budget; a later borrow keeping a kind held
- * shared, and one taking nothing of a kind held exclusive; and a call of exactly bulkKeys' keys, and of one more.
+ * shared, and one taking nothing of a kind held exclusive; a call of exactly bulkKeys' keys, and of one more; the larger
+ * kind escalated with the smaller keeping its keys, and the second kind escalated first where it is the larger.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
@@ -40,8 +41,8 @@ import {
 } from "#test/pg/isolation/escalation.fixtures.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
-/** A call holds at most its budget of the lock table: past its share, a kind's own lock exclusive alone; within it, the kind's lock shared before its keys, as many as bulkKeys states; a later borrow takes nothing a kind held exclusive covers; and a small call waits on what conflicts. */
-export const aCallHoldsAtMostItsBudgetOfTheLockTableEachKindExclusiveAlonePastItsShareAndSharedBeforeItsKeysWithinItAndALaterCallWaitsOnWhatConflicts =
+/** A call holds at most its budget of the lock table: the fewest kinds escalated, the largest first, each its own lock exclusive alone; every other kind its own lock shared before its keys, as many as bulkKeys states; a later borrow takes nothing a kind held exclusive covers; and a small call waits on what conflicts. */
+export const aCallHoldsAtMostItsBudgetOfTheLockTableEscalatingTheFewestKindsLargestFirstAndALaterCallWaitsOnWhatConflicts =
 	property.explore(escalationCases, {
 		needs: { fresh: Substrate.fresh(escalationTemplate) },
 		situations: [
@@ -56,7 +57,9 @@ export const aCallHoldsAtMostItsBudgetOfTheLockTableEachKindExclusiveAlonePastIt
 			"a later borrow past its budget keeping a kind its transaction holds shared",
 			"a later borrow of a key of a kind its transaction holds exclusive taking nothing",
 			"a call of bulkKeys' keys taking its kind shared",
-			"a call one key past bulkKeys taking its kind exclusive"
+			"a call one key past bulkKeys taking its kind exclusive",
+			"the larger kind escalated, the smaller keeping its keys",
+			"the second kind escalated first, the larger"
 		] satisfies ReadonlyArray<Reached<EscalationFeature>>,
 		check:
 			({ fresh }, c: Case<EscalationFeature>) =>
@@ -82,7 +85,7 @@ export const aCallHoldsAtMostItsBudgetOfTheLockTableEachKindExclusiveAlonePastIt
 				}).pipe(Effect.scoped),
 		oracle: {
 			kind: "specification",
-			name: "the borrow function's claim: each kind's own lock exclusive alone past its share of the budget, shared before its keys within it, a kind held shared never escalated and one held exclusive covering its keys, at most the budget, bulkKeys its keys before it escalates, its recorded count what it took, and a second call waiting on the first lock that conflicts"
+			name: "the borrow function's claim: the fewest kinds escalated, the largest first, each its own lock exclusive alone, every other kind its own lock shared before its keys, a kind held shared never escalated and one held exclusive covering its keys, at most the budget, bulkKeys its keys before it escalates, its recorded count what it took, and a second call waiting on the first lock that conflicts"
 		},
 		budget: { floor: 1, steered: 80 },
 		kept: [],
@@ -95,7 +98,7 @@ export const aCallHoldsAtMostItsBudgetOfTheLockTableEachKindExclusiveAlonePastIt
 			},
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
-				original: "\t\t\t\t\tamong(kindAt, v(vars.shared.name)),\n",
+				original: "\tnot(among(kindJ, v(vars.shared.name))),\n",
 				replacement: "",
 				why: "A later borrow escalates a kind its flight took shared: two transactions holding it shared each wait for the other's shared lock to take it exclusive, a deadlock the lock order never forbids."
 			},
@@ -127,10 +130,23 @@ export const aCallHoldsAtMostItsBudgetOfTheLockTableEachKindExclusiveAlonePastIt
 			{
 				file: "packages/grizzle/src/adapter/migrate/locks.ts",
 				original:
-					"\t\t\t\t\tMath.floor((maxLocksPerTransaction - locks.reserve) / locks.bulk.length) - 1\n",
+					"\t\t\t\t\tmaxLocksPerTransaction - locks.reserve - otherKeys - (locks.bulk.length - 1) - 1\n",
 				replacement:
-					"\t\t\t\t\tMath.floor((maxLocksPerTransaction - locks.reserve) / locks.bulk.length)\n",
-				why: "A loader sized by bulkKeys puts one key past the bound in each call: the borrow function takes the bulk unit's lock exclusive, and the loader's parallel calls wait on each other one at a time."
+					"\t\t\t\t\tmaxLocksPerTransaction - locks.reserve - otherKeys - (locks.bulk.length - 1)\n",
+				why: "A loader sized by bulkKeys puts one key past the bound in each call: the borrow function takes the kind's lock exclusive, and the loader's parallel calls wait on each other one at a time."
+			},
+			{
+				file: "packages/engine/src/write/borrow/function.ts",
+				original: '\t\t\t\t\t\t\tand([openJ, binary(">", countJ, v(vars.bestKeys.name))]),\n',
+				replacement: "\t\t\t\t\t\t\tand([openJ, eq(v(vars.best.name), int(0))]),\n",
+				why: "The fill escalates the first open kind in the order, not the one of the most keys: a call whose second kind holds most of its keys escalates the first, a smaller one, and then the second too, two kinds exclusive where one would fit the rest."
+			},
+			{
+				file: "packages/engine/src/write/borrow/function.ts",
+				original:
+					'\t\t\telse: [assign(vars.need, binary("+", binary("+", v(vars.need.name), countJ), int(1)))]\n',
+				replacement: '\t\t\telse: [assign(vars.need, binary("+", v(vars.need.name), countJ))]\n',
+				why: "The fill counts each kind's keys without its own lock: a call of exactly the room's keys takes them all beside the kinds' locks, past max_locks_per_transaction by one entry a kind."
 			}
 		]
 	})

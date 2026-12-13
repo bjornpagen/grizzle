@@ -1430,13 +1430,14 @@ export const Assignments = g.schema(
   its mode, it takes them in that order, so a call that waits holds only locks before the one it waits for, and no two
   calls ever wait on each other in a cycle. The order is a fact of its own: a class names a unit and orders nothing.
 - **Every unit is borrowed one way.** A call takes each unit's own lock shared, then each key of it the call writes or
-  reads, one lock each, in its mode; where its keys pass its budget, the unit's own lock exclusive alone in their place,
-  which holds every key of the unit, so a call of 850,000 keys holds one lock and every other writer of the unit waits
-  for it. The budget is the server's max_locks_per_transaction, less what the call's transaction may hold beside its
-  borrows (each relation its statements, triggers, judge and upkeeps reach, with its indexes and TOAST relations, and
-  the server's own locks of a transaction), less what its transaction's borrows already took, split evenly over the
-  units whose keys it takes; no transaction then holds more of the server's lock table than max_locks_per_transaction
-  for its units, and the table holds that many for every backend. A unit the transaction holds shared already is never
+  reads, one lock each, in its mode. Where the units' keys and own locks pass the call's budget, the unit of the most
+  keys takes its own lock exclusive alone in their place, which holds every key of the unit, then the next largest,
+  only until the rest fit: the fewest units escalate, so a call of 850,000 keys of one unit holds one lock of it and
+  every other writer of the unit waits for it, while its small units keep their keys. The budget is the server's
+  max_locks_per_transaction, less what the call's transaction may hold beside its borrows (each relation its
+  statements, triggers, judge and upkeeps reach, with its indexes and TOAST relations, and the server's own locks of a
+  transaction), less what its transaction's borrows already took; no transaction then holds more of the server's lock
+  table than max_locks_per_transaction for its units, and the table holds that many for every backend. A unit the transaction holds shared already is never
   escalated, and one it holds exclusive covers every key of it, so a judge at COMMIT takes none of them again. A loader
   sizes its calls under that budget by its member's `locks` and `bulkKeys` (`@bjornpagen/grizzle/locks`), so none
   escalates. A derived unit and a series are borrowed the same way.
