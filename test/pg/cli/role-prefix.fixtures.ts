@@ -12,6 +12,7 @@ import {
 	admittedIdentifier,
 	identifierOf,
 	identity,
+	internalsSchema,
 	liveSlotOf,
 	maxIdentifierBytes
 } from "#compiler/core/identity.ts"
@@ -269,7 +270,11 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 				lines(uninstalled),
 				setOf([
 					...Arr.map(
-						[schema, identifierOf(identity.wholeSchema(admittedIdentifier<"schema">(schema)))],
+						[
+							schema,
+							internalsSchema(schema),
+							identifierOf(identity.wholeSchema(admittedIdentifier<"schema">(schema)))
+						],
 						(n) => `dropped schema ${n}`
 					),
 					...Arr.map(installedFirst, (r) => `dropped role ${r}`)

@@ -4,7 +4,7 @@ import type { SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
@@ -261,15 +261,15 @@ export const noObservation: Option.Option<Observe> = Option.none()
 /** The placeholder value of a migration whose options say it has none: a placeholder is a defect of the test. */
 /**
  * A reserved word as the declared name: whatever an earlier installation of it left is dropped before and after, its
- * roles' schemas and its roles with it.
+ * internals schema, its roles' schemas and its roles with it.
  */
 const reservedSchema = (word: string) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const clear = Effect.gen(function* () {
 			const worlds = yield* substrate.admin.queryValues(
-				"SELECT nspname::text FROM pg_catalog.pg_namespace WHERE starts_with(nspname::text, $1::text) ORDER BY nspname",
-				[`${word}__`]
+				"SELECT nspname::text FROM pg_catalog.pg_namespace WHERE starts_with(nspname::text, $1::text) OR nspname::text = $2::text ORDER BY nspname",
+				[`${word}__`, internalsSchema(word)]
 			)
 			for (const [world] of worlds) {
 				yield* substrate.admin.query(

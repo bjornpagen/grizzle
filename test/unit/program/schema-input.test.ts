@@ -6,6 +6,7 @@ import { corrupted, corruptedFeature, type CorruptedFeature } from "@bjornpagen/
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { internalsSchema } from "#compiler/core/identity.ts"
 import { formatLoc, formatPath } from "#compiler/core/loc.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
@@ -147,7 +148,8 @@ export const theArtifactsOfASchemaAreOneValueWhicheverInputReachesTheSchemaUnder
 							`${s.label} through ${first}: artifacts of another Owned`
 						)
 						const declared = installOptions(owned, "pinned")
-						assert.equal(a.names.schema, declared.levels[0].identifier)
+						assert.equal(a.names.root, declared.levels[0].identifier)
+						assert.equal<string>(a.names.schema, internalsSchema(declared.levels[0].identifier))
 						assert.equal<string>(a.names.vectorSchema, declared.vectorSchema)
 					}),
 			oracle: {

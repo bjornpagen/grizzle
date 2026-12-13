@@ -243,7 +243,7 @@ const build = (input: FixtureSchema, options: RealPlanOptions): RealInstallPlan 
 	checkedStatements(installation.statements, "installation statement")
 	const { owned, names, laws } = installation
 	const theory = laws.theory
-	const schema = installation.names.schema
+	const schema = installation.names.root
 	const at = (what: string) => `real install of ${owned.name}: ${what}`
 
 	/**
@@ -267,7 +267,7 @@ const build = (input: FixtureSchema, options: RealPlanOptions): RealInstallPlan 
 	 */
 	const installedRoster = (roster: RosterCodec): OracleRoster => ({
 		closed: roster.roster,
-		names: { schema, name: identifierOf(rosterNamesIdentity(roster)) },
+		names: { schema: installation.names.schema, name: identifierOf(rosterNamesIdentity(roster)) },
 		domain: names.rosterDomain(roster.roster),
 		codes: roster
 	})

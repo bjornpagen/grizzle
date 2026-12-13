@@ -19,7 +19,7 @@ import { boolean, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Layer, Option, Stream } from "effect"
 import { Db } from "#adapter/public/db.ts"
-import { admittedIdentifier, identifierOf, identity, liveSlotOf } from "#compiler/core/identity.ts"
+import { identifierOf, identity, liveSlotOf } from "#compiler/core/identity.ts"
 import { admitInet } from "#compiler/scalar/values/net.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { perTestRead } from "#test/support/deadline.ts"
@@ -66,7 +66,7 @@ export const eachDatabaseOfOneInstallationHoldsTheSlotOfItsOwnLeader = property.
 							)
 						}
 						const stem = identifierOf(
-							identity.liveSource(admittedIdentifier<"schema">(clones[0].value.installed.schema))
+							identity.liveSource(clones[0].value.installed.installation.names.root)
 						)
 						const slots = yield* Effect.forEach(clones, (taken) =>
 							taken.substrate.admin.queryValues(

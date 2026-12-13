@@ -4,7 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { admittedIdentifier, identifierOf, identity, liveSlotOf } from "#compiler/core/identity.ts"
+import { identifierOf, identity, liveSlotOf } from "#compiler/core/identity.ts"
 import { quoteString } from "#compiler/core/text.ts"
 import { leastLive } from "#test/pg/live/slot-wait.fixtures.ts"
 import { marked } from "#test/pg/live/text-keys.fixtures.ts"
@@ -52,7 +52,7 @@ export const slotFailoverCase = (value: SlotFailoverCase, c: Case<SlotFailoverFe
 			const substrate = yield* Substrate
 			const live = yield* installLive(value.world, "slot_failover")
 			const slot = liveSlotOf(
-				identifierOf(identity.liveSource(admittedIdentifier<"schema">(live.installed.schema))),
+				identifierOf(identity.liveSource(live.installed.installation.names.root)),
 				live.installed.database
 			)
 			if (value.found === "a slot standing without failover") {

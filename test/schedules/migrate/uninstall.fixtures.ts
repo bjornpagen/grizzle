@@ -9,7 +9,7 @@ import type { MigrateError } from "#adapter/migrate/errors.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { installationRoles, uninstallOnSession } from "#adapter/migrate/uninstall.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
@@ -18,6 +18,7 @@ import { Id } from "#test/support/ids.ts"
 import { generatedDraft, noPlaceholders } from "#test/support/install-migrate.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import {
 	migrationConnection,
 	openMigrator,
@@ -25,7 +26,6 @@ import {
 	parsedTarget
 } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
-import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 
 /** The two commands a case races: `grizzle migrate`'s first install of the installation, and `grizzle uninstall` of it. */
 type Actor = "migrate" | "uninstall"
@@ -273,7 +273,7 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 		const roles = yield* installationRoles({ connection, targets: [installed] })
 		const [standing] = yield* substrate.admin.queryValues(
 			"SELECT count(*)::int4 FROM pg_catalog.pg_namespace WHERE nspname = ANY($1::text[])",
-			[[root, identifierOf(identity.wholeSchema(root))]]
+			[[root, internalsSchema(root), identifierOf(identity.wholeSchema(root))]]
 		)
 		const schemas = Number(defined(standing, "the installation's schemas")[0])
 		if (expected === "gone") {

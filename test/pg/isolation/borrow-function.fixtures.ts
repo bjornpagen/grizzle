@@ -114,7 +114,7 @@ export const runFunctionCall = (
 			const before = yield* nested
 			const called = yield* caller.perform({
 				_tag: "Sql",
-				sql: `SELECT ${quoteIdent(installed.schema)}.${quoteIdent(borrowFunctionName)}(${argumentsSql(call)})::pg_catalog.text`
+				sql: `SELECT ${quoteIdent(installed.installation.names.schema)}.${quoteIdent(borrowFunctionName)}(${argumentsSql(call)})::pg_catalog.text`
 			})
 			yield* okRows(called, "the borrow function's call")
 			const heldRows = yield* env.observer.queryValues(heldSql, [caller.pid])

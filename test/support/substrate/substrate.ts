@@ -36,6 +36,7 @@ import {
 	identifierOf,
 	identity,
 	installationRoleOf,
+	internalsSchema,
 	liveSlotLead,
 	liveSlotOf
 } from "#compiler/core/identity.ts"
@@ -667,9 +668,10 @@ const build = Effect.fnUntraced(function* (
 		})
 
 	/**
-	 * What `name` names in the cluster and the substrate's database, in the order its drop takes them (`dropped`): each
-	 * schema of views its installation creates (each role's, `<schema>__*`, and each level's of whole views, `__<schema>`
-	 * and `__<schema>_*`), which the migration identity owns, so neither releasing its role nor dropping the base schema
+	 * What `name` names in the cluster and the substrate's database, in the order its drop takes them (`dropped`): its
+	 * installation's internals schema, `grizzle_<schema>`, and each schema of views its installation creates (each
+	 * role's, `<schema>__*`, and each level's of whole views, `__<schema>` and `__<schema>_*`), which the migration
+	 * identity owns, so neither releasing its role nor dropping the base schema
 	 * drops it, and which grants USAGE to roles, so it goes before them; the slot a leader of its live source created and
 	 * its publication; every role its installation creates at its stems (core/identity.ts installationRoleOf: its decoder
 	 * login and its function owner among them) and every role named `<schema>__*`; then the schema. One statement, one
@@ -688,8 +690,8 @@ const build = Effect.fnUntraced(function* (
 				)
 			const views = yield* found(
 				"schema",
-				"SELECT nspname::text FROM pg_catalog.pg_namespace WHERE starts_with(nspname::text, $1::text) OR starts_with(nspname::text, $2::text) OR nspname::text = $3::text ORDER BY nspname",
-				[prefix, `__${prefix}`, identifierOf(identity.wholeSchema(level))]
+				"SELECT nspname::text FROM pg_catalog.pg_namespace WHERE starts_with(nspname::text, $1::text) OR starts_with(nspname::text, $2::text) OR nspname::text = ANY (ARRAY[$3::text, $4::text]) ORDER BY nspname",
+				[prefix, `__${prefix}`, identifierOf(identity.wholeSchema(level)), internalsSchema(name)]
 			)
 			const slots = yield* found(
 				"slot",

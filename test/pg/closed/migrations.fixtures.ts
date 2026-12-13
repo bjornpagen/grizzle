@@ -736,7 +736,7 @@ export const sameAsModel = (sys: System, after: Model) =>
 			}
 			sys.constants.set(state.closed, { name: live.name, bits })
 		}
-		const names = yield* namesConstantsOf(owner, sys.m.schema)
+		const names = yield* namesConstantsOf(owner, sys.m.installation.names.schema)
 		unorderedEqual(
 			Arr.map(names, (held) => Arr.join(held, "\u0000")),
 			Arr.map(rosters, (state) => Arr.join(modelNames(state), "\u0000")),

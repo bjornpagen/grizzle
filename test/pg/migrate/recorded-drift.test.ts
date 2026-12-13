@@ -105,9 +105,14 @@ export const recordedDrift = property.exhaust(caseSpace, {
 				switch (kase.plant) {
 					case "nothing planted": {
 						yield* m.reapply
-						const held = yield* substrate.admin.queryValues(installedSourcesQuery, [m.schema])
+						const held = yield* substrate.admin.queryValues(installedSourcesQuery, [
+							m.installation.names.schema
+						])
 						const expected = Arr.map(
-							Arr.filter(recordedSources(m.snapshot), (r) => r.function.schema === m.schema),
+							Arr.filter(
+								recordedSources(m.snapshot),
+								(r) => r.function.schema === m.installation.names.schema
+							),
 							(r) => [r.function.name, r.source]
 						)
 						assertThat(
@@ -203,14 +208,14 @@ export const recordedDrift = property.exhaust(caseSpace, {
 						return
 					}
 					case "a stray constant": {
-						yield* substrate.admin.query(constantPlants.stray(m.schema), [])
+						yield* substrate.admin.query(constantPlants.stray(m.installation.names.schema), [])
 						const failure = yield* refusal(m.reapply)
 						const mismatches = driftedOf(failure)
 						assert.ok(
 							names(
 								mismatches,
 								"unexpected",
-								qualifiedIdent("function", m.schema, "__stray_constant")
+								qualifiedIdent("function", m.installation.names.schema, "__stray_constant")
 							),
 							"the stray constant is unexpected"
 						)

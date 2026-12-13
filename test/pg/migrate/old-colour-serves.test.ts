@@ -23,7 +23,7 @@
 
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	type OldColourFeature,
@@ -54,7 +54,16 @@ export const anOldColourServesAcrossACompatibleFolder = property.exhaust(finite(
 		name: "the folders' shapes, migrate's steps, extensions, indexes and run, and the old colour's admission and answers before and after"
 	},
 	box: "Timeback's store at the deployed pin, its rows, a count, a page and a key read, then the folders this tree drafts, alone and with a custom folder of a CREATE OR REPLACE after them",
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"test/pg/migrate/old-colour-serves.test.ts#anOldColourServesAcrossACompatibleFolder:-:0"
+			),
+			reason:
+				"Red by design across SCHEMA-195's crossing: the deployed pin, 88385f90, installs the ledger, guard and helpers in the root, and this tree's next folder is the crossing that moves them into grizzle_<root>, a BREAKING relocation, never a compatible folder of index builds, so no old colour of the pin serves across it. Green again once QTI-service deploys the cut pin and deployedPin moves to it, as each deploy moves it.",
+			since: "2026-12-13"
+		}
+	],
 	kills: [
 		{
 			file: "packages/engine/src/deploy/ledger/compat.ts",
