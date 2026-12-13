@@ -72,7 +72,6 @@ import {
 	type ObjectName,
 	type OperandSelect,
 	type Select,
-	type SqlStatement,
 	type StageCopy,
 	type StageKind,
 	stageTypeRef
@@ -230,8 +229,8 @@ export interface CompiledApply
 export interface CompiledLoad {
 	readonly login: LoginName
 	/**
-	 * The login's installed role, which a replay of a refused document as one call (ServedLoad `call`) enters as the
-	 * login's session does: the installation adopts it to its owner (sql/ast.ts AdoptRole), so the owner's apply may.
+	 * The login's installed role (`loginRoleOf`), which its apply is callable by and its replay of a refused document
+	 * (ServedLoad `call`) runs as, in the login's own session.
 	 */
 	readonly role: string
 	readonly member: ProgramName
@@ -768,7 +767,7 @@ export const compiledLoads = (
 ): ReadonlyArray<CompiledLoad> =>
 	programs.map((p) => ({
 		login: p.login,
-		role: adoptedRole(b.graph.statements(), logins, p.login),
+		role: loginRoleOf(logins, p.login),
 		member: p.member,
 		desc: p.desc,
 		variants: variantsMap(p.variants, (write) => compiledForm(b, derive, catalog, write))
@@ -804,21 +803,16 @@ export const applyEntryOf = (
 })
 
 /**
- * The installed role of the login `login` among `logins`, proved adopted to the installation's owner by the
- * installation's `statements` (sql/ast.ts AdoptRole), so the owner's apply may enter it to replay a refused document as
- * the login's call; an internal error where none adopts it.
+ * The installed role of the login `login` among `logins`: the role its apply is callable by (physical/ddl/load-apply.ts)
+ * and its replay of a refused document runs as, in the login's own session; an internal error where the installation
+ * installs no such login.
  */
-export const adoptedRole = (
-	statements: ReadonlyArray<SqlStatement>,
+export const loginRoleOf = (
 	logins: ReadonlyArray<{ readonly name: string; readonly role: string }>,
 	login: LoginName
-): string => {
-	const role = defined(
+): string =>
+	defined(
 		logins.find((l) => l.name === login),
 		`the installed login ${login}, which a loaded member's workload is of`
 	).role
-	return statements.some((s) => s.kind === "adoptRole" && s.role === role)
-		? role
-		: defect(`the load's owner is no member of login ${role}: no adoptRole`)
-}
 

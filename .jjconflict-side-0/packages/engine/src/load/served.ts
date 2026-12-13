@@ -115,22 +115,15 @@ export interface ServedLoad {
 }
 
 /**
- * The replay of a refused document as one call, a transaction of its own after the apply's prefix commits (load/apply.ts
- * `call`), what the login's served session sends of it, verbatim, the per-call path its oracle; the owner-apply marker,
- * local to the apply's transaction, is not set in it, so the installation's guards, captures and judge act as for a
- * call: `enter`, the login's role, its one parameter, `$1`, the role its runner names for the login's stem (`loginRole`) in its installation's
- * role space, as a served session names its role (core/identity.ts roleInSpace), and every startup setting a login's session holds at another value than an owner's
- * (physical/ddl/startup.ts loginStartupDifference: row security on and its fixed defaults), each local to the
- * transaction, as the login's session connects, the role one the installation adopts to its owner (compile refuses a
- * load whose login it does not); `prologue`, the login's served prologue (served/
+ * The replay of a refused document as one call, a transaction of its own after the apply commits, what the login's
+ * served session sends of it, verbatim, the per-call path its oracle, in the login's own session: `prologue`, the
+ * login's served prologue (served/
  * forms.ts ServedPrologue), whose entry takes the role of the member's world as a call's does, the runner naming it from its stem (`worldRole`) in its role space as a served role's (served/forms.ts ServedRoleForm `installed`); then the
  * document's own COPYs and statements, its runner's, of the form's served write; `immediate`, SET CONSTRAINTS ALL
  * IMMEDIATE, the call's deferred judge and probes fired at once, so its refusal is the call's before its transaction
- * ends; the transaction's end undoes the role and every setting `enter` made.
+ * ends.
  */
 export interface ServedLoadCall {
-	readonly enter: Prepared<EmittedText>
-	readonly loginRole: string
 	readonly worldRole: string
 	readonly prologue: ServedPrologue
 	readonly immediate: ControlText

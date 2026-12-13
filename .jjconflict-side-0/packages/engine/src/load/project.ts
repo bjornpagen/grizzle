@@ -10,7 +10,6 @@
  * @module
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
@@ -27,19 +26,16 @@ import { applyVariables } from "#compiler/load/body.ts"
 import { type CompiledLoad, type CompiledLoadForm, unitsOf } from "#compiler/load/compile.ts"
 import type { ControlText, ServedLoad, ServedLoadForm } from "#compiler/load/served.ts"
 import { variantKey } from "#compiler/physical/ddl/load-apply.ts"
-import { loginStartupDifference } from "#compiler/physical/ddl/startup.ts"
 import type { PlannedGraph } from "#compiler/physical/planned/graph.ts"
 import type { ServedWrite } from "#compiler/runtime/write/flight.ts"
 import type { ArrayMember } from "#compiler/runtime/write/members.ts"
 import type { ServedMatchers } from "#compiler/scalar/regex/matcher.ts"
 import type { ServedContext, ServedPrologue, ServedRefusals } from "#compiler/served/forms.ts"
 import type { HeldContext, Variants } from "#compiler/served/variants.ts"
-import type { EmittedText, Expr, SqlStatement, TransactionControl } from "#compiler/sql/ast.ts"
+import type { EmittedText, SqlStatement, TransactionControl } from "#compiler/sql/ast.ts"
 import { costChosen, emitText, stageCopy } from "#compiler/sql/emit.ts"
 import {
-	call,
 	col,
-	lit,
 	param,
 	provedSelect,
 	qualifiedCall,
@@ -105,35 +101,6 @@ const variantsZip = <A, B, C>(
 	}
 	return defect("a load's installed forms and its served writes split over the same contexts")
 }
-
-/** Each setting set local to the transaction, in order, one statement (`set_config(parameter, value, true)` each). */
-const settingsOf = (
-	settings: NonEmptyReadonlyArray<{ readonly parameter: string; readonly value: Expr }>
-): SqlStatement =>
-	provedSelect(
-		"oneRow",
-		settings.map((s, i) =>
-			targetAs(
-				call("set_config", [lit.text(s.parameter, types.text), s.value, lit.bool(true)]),
-				`c${i + 1}`
-			)
-		),
-		[],
-		[]
-	)
-
-/**
- * A replay's entry into the login's session (ServedLoadCall `enter`): the login's role, its one parameter, `$1`, which
- * the runner names in its installation's role space as a served session names its role (the login's stem `loginRole`,
- * core/identity.ts roleInSpace), so no role's text is in the file; then every setting a login's session starts under at
- * another value than the owner's (physical/ddl/startup.ts loginStartupDifference), row security on among them, each
- * local to the transaction, so the replayed call meets what its served session would.
- */
-const enterOf = (): SqlStatement =>
-	settingsOf([
-		{ parameter: "role", value: param(1, types.text) },
-		...loginStartupDifference.map((s) => ({ parameter: s.parameter, value: lit.text(s.value, types.text) }))
-	])
 
 /** A statement a load sends per apply, which PostgreSQL plans, named (core/prepared.ts) so a session plans it once. */
 const preparedOf = (statement: SqlStatement): Prepared<EmittedText> => {
@@ -256,8 +223,6 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 				closed: input.closed,
 				variants: variantsZip(input.installed.variants, input.writes, formOf, []),
 				call: {
-					enter: preparedOf(enterOf()),
-					loginRole: input.installed.role,
 					worldRole: input.worldRole,
 					prologue: input.prologue,
 					immediate: control({ kind: "setConstraintsImmediate", constraints: "all" })
