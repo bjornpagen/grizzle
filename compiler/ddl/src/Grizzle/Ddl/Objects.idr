@@ -40,7 +40,7 @@ userAt : JsonPath -> String -> Outcome UserName
 userAt p s = case userName s of
   IsUserName u                => Done u
   NotUserName _ (TooLong _)   => refuseAt p (NameTooLong s)
-  NotUserName _ ContentPrefix => refuseAt p (ReservedName s EngineIdentifier)
+  NotUserName _ ReservedPrefix => refuseAt p (ReservedName s EngineIdentifier)
   NotUserName _ _             => notYet p ("the name " ++ s)
 
 -- A name refused at its own declaration if Name cannot spell it: reaching DDL unspellable is an internal error.
