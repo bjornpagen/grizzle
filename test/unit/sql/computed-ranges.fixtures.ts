@@ -40,6 +40,7 @@ const dDomain: TypeRef = namedType(installedTypes("app"), "d_domain", [])
  * and d's cast to integer its base, which PostgreSQL makes no conversion of (sql/uncast.ts).
  */
 const rTable: BindTable = {
+	kind: "stored",
 	relation: "R",
 	columns: new Map([
 		[
