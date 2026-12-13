@@ -231,6 +231,7 @@ const vector: TypeRef = namedType(vectorTypes("vector_ext"), "vector", [])
  * `bytes` unbounded), of no digest; S(k, w) keyed by k, both integers.
  */
 const tTable: BindTable = {
+	kind: "stored",
 	relation: "T",
 	columns: new Map([
 		[
@@ -327,6 +328,7 @@ const tTable: BindTable = {
 }
 
 const sTable: BindTable = {
+	kind: "stored",
 	relation: "S",
 	columns: new Map([
 		[
@@ -362,6 +364,7 @@ const sTable: BindTable = {
  * values holds.
  */
 const qTable: BindTable = {
+	kind: "stored",
 	relation: "Q",
 	columns: new Map([
 		[
@@ -398,6 +401,7 @@ const qTable: BindTable = {
  * integer.
  */
 const uTable: BindTable = {
+	kind: "stored",
 	relation: "U",
 	columns: new Map([
 		[
@@ -446,6 +450,7 @@ const uTable: BindTable = {
  * generated column, `c1`; s a search document, which a GIN index serves.
  */
 const xTable: BindTable = {
+	kind: "stored",
 	relation: "X",
 	columns: new Map<string, BindColumn>([
 		...Arr.map(

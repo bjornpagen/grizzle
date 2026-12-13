@@ -49,6 +49,7 @@ const scalar = (field: string) =>
 	] as const
 
 const tableOf = (relation: string, value: string): BindTable => ({
+	kind: "stored",
 	relation,
 	columns: new Map([scalar("k"), scalar(value)]),
 	keys: [["k"]],

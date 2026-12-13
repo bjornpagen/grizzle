@@ -97,6 +97,7 @@ import {
 	oneShotStatement,
 	preparedStatement,
 	prologueOf,
+	sessionStatement,
 	writeFrame,
 	writeImmediate
 } from "#adapter/wire/batch.ts"
@@ -117,7 +118,6 @@ import {
 	type EmittedText,
 	EncodingFailure,
 	opening,
-	type Prepared,
 	prefix,
 	refusedClosing,
 	type Answers,
@@ -127,6 +127,7 @@ import {
 	type ServedCheck,
 	type ServedLoadForm,
 	type ServedLoadStage,
+	type ServedLoadStatement,
 	writing
 } from "#compiler/plan/load.ts"
 import {
@@ -136,7 +137,6 @@ import {
 import {
 	defect,
 	defined,
-	noCopyRows,
 	rosterCodebook,
 	codeNames,
 	memberFactsOf,
@@ -172,8 +172,6 @@ interface LoadState {
 	readonly maxLocksPerTransaction: number
 	/** The pace its last apply measured (size.ts Pace), which sizes its next. */
 	readonly pace: Ref.Ref<Pace>
-	/** The session's own tables beside its stages made so far (ServedLoadForm `creates`), each made once. */
-	readonly made: Set<EmittedText>
 	/** The installation's role space, its connection's (MigrationConnection `roles`), which names the roles a replay enters. */
 	readonly roles: RoleSpace
 }
@@ -419,13 +417,13 @@ const sentOf =
 		load: ServedLoad,
 		form: ServedLoadForm,
 		claims: ClaimsParams,
-		copies: ReadonlyMap<string, WireQuery>
+		copies: ReadonlyMap<EmittedText, WireQuery>
 	) =>
 	(
 		step: ApplyStep<ServedLoadStage, ServedCheck, Statements, Text, ServedCheck>
 	): ReadonlyArray<Sent> => {
-		const prepared = (text: Prepared<EmittedText>, read: Sent["read"]): Sent => ({
-			query: preparedStatement(text, []),
+		const prepared = (statement: ServedLoadStatement, read: Sent["read"]): Sent => ({
+			query: sessionStatement(statement.text, [], statement.tables),
 			step: step.kind,
 			read
 		})
@@ -451,27 +449,23 @@ const sentOf =
 				]
 			case "borrow":
 				return [
-					prepared(form.borrow.text, unread),
+					{ query: preparedStatement(form.borrow.text, []), step: step.kind, read: unread },
 					{
 						query: preparedStatement(load.claims, [claims.settings, claims.arrays]),
 						step: step.kind,
 						read: unread
 					},
 				]
-			case "copy":
-				return [
-					{
-						query: defined(copies.get(step.stage.stage), "a COPY of each stage"),
-						step: step.kind,
-						read: unread
-					}
-				]
+			case "copy": {
+				const copy = copies.get(step.stage.texts.copy)
+				return copy === undefined ? [] : [{ query: copy, step: step.kind, read: unread }]
+			}
 			case "mark":
 				return [oneShot(load.mark)]
 			case "cut":
-				return form.cut.kind === "query" ? [prepared(form.cut.text, { kind: "cut" })] : []
+				return form.cut.kind === "query" ? [prepared(form.cut, { kind: "cut" })] : []
 			case "guard":
-				return [prepared(step.guard.text, { kind: "refusals", answers: step.guard.answers })]
+				return [prepared(step.guard, { kind: "refusals", answers: step.guard.answers })]
 			case "savepoint":
 				return [oneShot(load.savepoint)]
 			case "rollback":
@@ -481,17 +475,17 @@ const sentOf =
 			case "truncate":
 				return [
 					{
-						query: preparedStatement(form.truncate, [textParam(String(step.from))]),
+						query: sessionStatement(form.truncate.text, [textParam(String(step.from))], form.truncate.tables),
 						step: step.kind,
 						read: unread
 					}
 				]
 			case "stratum":
-				return Arr.map(step.stratum, (text) => prepared(text, unread))
+				return Arr.map(step.stratum, (statement) => prepared(statement, unread))
 			case "refill":
 				return [prepared(step.refill, unread)]
 			case "check":
-				return [prepared(step.check.text, { kind: "refusals", answers: step.check.answers })]
+				return [prepared(step.check, { kind: "refusals", answers: step.check.answers })]
 			case "commit":
 				return [
 					{
@@ -520,7 +514,7 @@ const adviseOf = (load: ServedLoad, form: ServedLoadForm, step: Sent["step"]): R
 }
 
 /** A served text of a load file, and a stratum's statements (load/served.ts ServedLoad's Parts). */
-type Text = Prepared<EmittedText>
+type Text = ServedLoadStatement
 type Statements = Arr.NonEmptyReadonlyArray<Text>
 
 /** The claims a load enters for its statements (db/claims.ts EnteredClaims). */
@@ -640,12 +634,10 @@ const applyBatch = (
 				defined(texts.get(name), `the load texts of stage ${name}`)
 			)
 		).pipe(Effect.fromResult, Effect.mapError(stageBound))
-		const copied = new Map(Arr.map(steps, (step) => [step.stage.copy, step] as const))
+		/** The COPY of each stage the batch has rows for (copyStages), by its COPY's text; a stage of none is copied into by none,
+		 * its table, which a statement names, made by its session as every session table is (wire/session.ts `ahead`). */
 		const copies = new Map(
-			Arr.map(form.stages, (s): readonly [string, WireQuery] => [
-				s.stage,
-				copyStatement(copied.get(s.texts.copy) ?? { stage: s.texts, rows: noCopyRows })
-			])
+			Arr.map(steps, (step): readonly [EmittedText, WireQuery] => [step.stage.copy, copyStatement(step)])
 		)
 		const send = sentOf(load, form, claims, copies)
 		const first = batch[0].document
@@ -656,24 +648,7 @@ const applyBatch = (
 				? at
 				: defect(`a load's ${what} answered the document ${at}, outside its apply's ${first} to ${past - 1}`)
 		const started = yield* Clock.currentTimeNanos
-		/** The session's own tables this form needs and the session has not made, each of its commands a statement of its
-		 * own before the apply's BEGIN, each its own implicit transaction (ServedLoadForm `creates`). */
-		const unmade = Arr.filter(Arr.flatten(form.creates), (text) => !loading.made.has(text))
-		const opened = yield* runFlight(
-			session,
-			[
-				...Arr.map(
-					unmade,
-					(text): Sent => ({ query: oneShotStatement(text, []), step: "create", read: unread })
-				),
-				...Arr.flatMap(opening(form), send)
-			],
-			applied,
-			ended
-		)
-		for (const text of unmade) {
-			loading.made.add(text)
-		}
+		const opened = yield* runFlight(session, Arr.flatMap(opening(form), send), applied, ended)
 		if (opened.cut !== undefined && opened.cut <= first) {
 			return defect(`a load's cut answered the apply's first document ${opened.cut}, which no earlier document precedes`)
 		}
@@ -899,7 +874,7 @@ export const openLoad = (
 		}
 		const pace = yield* Ref.make<Pace>(unmeasured)
 		const handle = loadSession(Object.freeze({}))
-		states.set(handle, { session, maxLocksPerTransaction, pace, made: new Set(), roles: connection.roles })
+		states.set(handle, { session, maxLocksPerTransaction, pace, roles: connection.roles })
 		return handle
 	})
 

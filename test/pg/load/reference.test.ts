@@ -101,7 +101,7 @@ export const aLoadStoresAChildWhoseParentItsOwnStatementInserts = property.exhau
 								Arr.some(
 									stratum,
 									(statement) =>
-										Str.includes(parent)(statement.sql) && Str.includes(child)(statement.sql)
+										Str.includes(parent)(statement.text.sql) && Str.includes(child)(statement.text.sql)
 								)
 							)
 						)

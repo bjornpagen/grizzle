@@ -189,6 +189,7 @@ import type {
 	OneShotStatement,
 	PreparedStatement,
 	RowIntake,
+	SessionTable,
 	Transaction
 } from "#adapter/wire/batch.ts"
 import { type ServerAnswer, serverFailure } from "#adapter/wire/failure.ts"
@@ -1594,11 +1595,24 @@ const sync = bodiless(0x53)
 
 /**
  * What a session writes ahead of a flight, answered to none of its queries (makeSession `ahead`): a zero-row COPY that
- * empties a stage a flight that did not commit filled, or the text that makes a stage.
+ * empties a stage a flight that did not commit filled, or the commands that make a session table (SessionTable).
  */
 type SessionStep =
 	| { readonly _tag: "empty"; readonly stage: StageTexts }
-	| { readonly _tag: "make"; readonly create: EmittedText }
+	| { readonly _tag: "make"; readonly table: SessionTable }
+
+/** The session tables a query names: a COPY's stage, a statement's own (PreparedStatement `tables`); a control's none. */
+const tablesOf = (query: WireQuery): ReadonlyArray<SessionTable> => {
+	switch (query._tag) {
+		case "copy":
+			return [[query.step.stage.create]]
+		case "prepared":
+			return query.tables
+		case "oneShot":
+		case "control":
+			return []
+	}
+}
 
 /** The intake of a query whose outcome holds its rows: every query's but a served statement's that takes them. */
 export const keptRows: RowIntake = { kind: "kept" }
@@ -1673,7 +1687,8 @@ const makeSession = (
 		Effect.onInterrupt(() => Effect.sync(destroy))
 	)
 	const CopyQuery = copyQueryClass(spec.driver)
-	/** The stages the session made, by their texts (Stage `create`): each made once, outside any transaction. */
+	/** The session tables the session made, by their CREATE (SessionTable's first command): each made once, outside any
+	 * transaction. */
 	const made = new Set<EmittedText>()
 	/**
 	 * The stages the session copied into since its last COMMIT that committed, by their texts: a COMMIT empties each
@@ -1705,19 +1720,16 @@ const makeSession = (
 			filled.clear()
 		}
 		const making = new Set<EmittedText>()
-		for (const query of pipeline) {
-			if (query._tag !== "copy") {
-				continue
-			}
-			const create = query.step.stage.create
+		for (const table of pipeline.flatMap(tablesOf)) {
+			const create = table[0]
 			if (made.has(create) || making.has(create)) {
 				continue
 			}
 			if (!idle) {
-				defect("a COPY into a stage its session has not made, in a flight inside a transaction")
+				defect("a flight inside a transaction names a session table its session has not made")
 			}
 			making.add(create)
-			steps.push({ _tag: "make", create })
+			steps.push({ _tag: "make", table })
 		}
 		return steps
 	}
@@ -1840,15 +1852,19 @@ const makeSession = (
 						return copying(step.stage.copy, noCopyRows, unread, () => {
 							writeFrom(position + 1)
 						})
-					case "make":
-						submitConfig(client, spec, controlQuery(step.create), keptRows, (answer) => {
-							if (answer._tag === "result") {
-								made.add(step.create)
-							} else {
-								unmade.set(step.create, answer)
-							}
-						})
+					case "make": {
+						const create = step.table[0]
+						for (const [at, command] of step.table.entries()) {
+							submitConfig(client, spec, controlQuery(command), keptRows, (answer) => {
+								if (answer._tag !== "result") {
+									unmade.set(create, unmade.get(create) ?? answer)
+								} else if (at === step.table.length - 1 && !unmade.has(create)) {
+									made.add(create)
+								}
+							})
+						}
 						return true
+					}
 				}
 			}
 			const index = position - steps.length
