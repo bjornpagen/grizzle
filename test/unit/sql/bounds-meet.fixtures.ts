@@ -39,6 +39,7 @@ const columns: ReadonlyArray<readonly [string, TypeRef]> = [
 ]
 
 const rTable: BindTable = {
+	kind: "stored",
 	relation: "R",
 	columns: new Map(
 		Arr.map(columns, ([c, type]) => [

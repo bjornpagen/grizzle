@@ -60,6 +60,7 @@ import type { DeltaSide } from "#compiler/ir/rel.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { RuleTrigger } from "#compiler/laws/model/model.ts"
 import { throughDocuments } from "#compiler/load/decorrelate.ts"
+import { type LoadAdmission, unitKeyColumn, withStep } from "#compiler/load/stage.ts"
 import {
 	type Answers,
 	type LoadInsert,
@@ -93,15 +94,19 @@ import {
 	ctesBefore,
 	type Cte,
 	type Expr,
+	type FromItem,
+	type FromSource,
 	nameKey,
 	type NameKey,
 	type ObjectName,
 	type OperandSelect,
 	type SelectCore,
 	type StagedRead,
-	type TableConstraint
+	type JoinStep,
+	type TableConstraint,
+	type Target
 } from "#compiler/sql/ast.ts"
-import type { BindColumn, BindTable, ReadCatalog } from "#compiler/sql/bind.ts"
+import type { BindColumn, BindTable, ReadCatalog, SessionTable } from "#compiler/sql/bind.ts"
 import {
 	and,
 	asc,
@@ -116,10 +121,10 @@ import {
 	domainPredicate,
 	eq,
 	exists,
-	gt,
 	imageDiffers,
 	lit,
 	lt,
+	le,
 	not,
 	notExists,
 	operandSelect,
@@ -716,7 +721,8 @@ const firstRefuser = (
 const stageCheck = (
 	stage: LoadStage,
 	refusers: NonEmptyReadonlyArray<Refuser>,
-	met: Expr | "first"
+	met: Expr | "first",
+	joins: ReadonlyArray<JoinStep>
 ): OperandSelect => {
 	/** The row as the stage holds it, each column at its pg_catalog base: no cast a refused value would raise at. */
 	const row = mapNonEmpty(stage.columns, (c) => col(stageAlias, c.name))
@@ -731,7 +737,15 @@ const stageCheck = (
 				targetAs(refusal.constraint, "constraint"),
 				targetAs(cast(rowJson(row), types.text), "witness")
 			],
-			[{ kind: "table", table: stage.table, alias: stageAlias }],
+			[
+				isNonEmpty(joins)
+					? {
+							kind: "joins",
+							first: { kind: "table", table: stage.table, alias: stageAlias },
+							steps: joins
+						}
+					: { kind: "table", table: stage.table, alias: stageAlias }
+			],
 			[met === "first" ? refusal.met : met]
 		)
 	)
@@ -884,7 +898,7 @@ const stageTypeChecks = (installed: Installed, stage: LoadStage): ReadonlyArray<
 		}
 	})
 	return isNonEmpty(refusers)
-		? [{ answers: "native", query: stageCheck(stage, refusers, "first") }]
+		? [{ answers: "native", query: stageCheck(stage, refusers, "first", []) }]
 		: []
 }
 
@@ -1055,7 +1069,7 @@ const stageTableChecks = (
 	})
 	return {
 		guards: isNonEmpty(refusers)
-			? [{ answers: "native", query: stageCheck(stage, refusers, "first") }]
+			? [{ answers: "native", query: stageCheck(stage, refusers, "first", []) }]
 			: [],
 		covered: refusers.map((r) => r.constraint)
 	}
@@ -1214,6 +1228,62 @@ const standsChecks = (
 		)
 	}
 	const twin = twins.get(relation)
+	/**
+	 * Where the key holds a stamped instant, the row the apply inserted as the staged one (`landed`): its twin's key
+	 * joined to the table, held at the staged row's held key and images, one hash join of the apply's rows, never a
+	 * correlated read of the twin. A stored row is the staged one where it is that row (`isStaged`).
+	 */
+	const landed = "load_landed"
+	const landedColumns = [...new Set([...primary, ...held])]
+	const landedJoin: ReadonlyArray<JoinStep> =
+		stamped.length === 0
+			? []
+			: [
+					{
+						kind: "left",
+						source: {
+							kind: "derived",
+							alias: landed,
+							lateral: false,
+							query: simpleSelect(
+								landedColumns.map((c) => targetAs(col("load_r", c), c)),
+								[
+									{
+										kind: "joins",
+										first: {
+											kind: "table",
+											table: defined(
+												twin,
+												`the twin of ${relation}, a relation a load inserts into`
+											).table,
+											alias: "load_i"
+										},
+										steps: [
+											{
+												kind: "on",
+												source: { kind: "table", table, alias: "load_r" },
+												on: and(mapNonEmpty(primary, (c) => eq(col("load_r", c), col("load_i", c))))
+											}
+										]
+									}
+								],
+								[]
+							)
+						},
+						on: and([
+							not(
+								imageDiffers(
+									mapNonEmpty(
+										held,
+										(column) =>
+											[asBase(column, col(landed, column)), asBase(column, value(column))] as const
+									)
+								)
+							),
+							...heldKey.map((c) => eq(col(landed, c), value(c)))
+						])
+					}
+				]
 	const isStaged = (at: string): Expr =>
 		and([
 			not(
@@ -1225,24 +1295,7 @@ const standsChecks = (
 				)
 			),
 			...heldKey.map((c) => eq(col(at, c), value(c))),
-			...(stamped.length === 0
-				? []
-				: [
-						exists(writtenSublink, () =>
-							simpleSelect(
-								[],
-								[
-									{
-										kind: "table",
-										table: defined(twin, `the twin of ${relation}, a relation a load inserts into`)
-											.table,
-										alias: "load_i"
-									}
-								],
-								primary.map((c) => eq(col("load_i", c), col(at, c)))
-							)
-						)
-					])
+			...stamped.map((c) => eq(col(at, c), col(landed, c)))
 		])
 	/** Where the table holds a row other than the staged one meeting it at the key `columns`. */
 	const meetsOther = (
@@ -1305,8 +1358,34 @@ const standsChecks = (
 	 * A row an admission of the insert reads past (`admissionsOf`): its object's refusal, read after the writes, where
 	 * every row the apply inserted stands in its table (`writtenAlready`).
 	 */
-	const admitted = admissionsOf(b, installed, twins, relation, writtenAlready).flatMap(
-		(a): ReadonlyArray<Refuser> => {
+	const admissions = admissionsOf(b, installed, twins, relation, writtenAlready)
+	/** Each sealed unit's keys another transaction founded among the stage's (`admissionsOf` `unfounded`), joined. */
+	const founded = admissions.flatMap((a, i) =>
+		a.kind === "unfounded" && holds(a.key) ? [{ ...a, alias: `load_f${String(i)}` }] : []
+	)
+	const foundedJoins = founded.map((a): JoinStep => ({
+		kind: "left",
+		source: {
+			kind: "derived",
+			alias: a.alias,
+			lateral: false,
+			query: a.founded(
+				select(
+					distinctCore(
+						mapNonEmpty(a.key, (k, i) => targetAs(value(k), unitKeyColumn(i))),
+						[{ kind: "table", table: stage.table, alias: stageAlias }],
+						[]
+					)
+				)
+			)
+		},
+		on: and(mapNonEmpty(a.key, (k, i) => eq(col(a.alias, unitKeyColumn(i)), value(k))))
+	}))
+	const admitted = [
+		...admissions.flatMap((a): ReadonlyArray<Refuser> => {
+			if (a.kind !== "holds") {
+				return []
+			}
 			const unheld: Array<string> = []
 			a.admits((c) => {
 				const v = staged.value(c)
@@ -1326,8 +1405,14 @@ const standsChecks = (
 						}
 					]
 				: []
-		}
-	)
+		}),
+		...founded.map((a): Refuser => ({
+			when: () => ({ kind: "isNotNull", expr: col(a.alias, unitKeyColumn(0)) }),
+			state: sqlstates.foreignKeyViolation,
+			owner: table.name,
+			constraint: a.constraint
+		}))
+	]
 	const refusers: NonEmptyReadonlyArray<Refuser> = appendNonEmpty(
 		[...keys.flatMap(refuserOf), ...admitted],
 		{
@@ -1345,7 +1430,8 @@ const standsChecks = (
 				refusers,
 				notExists(writtenSublink, () =>
 					simpleSelect([], [{ kind: "table", table, alias: row }], [isStaged(row)])
-				)
+				),
+				[...landedJoin, ...foundedJoins]
 			)
 		}
 	]
@@ -1389,21 +1475,149 @@ const foreignKeyChecks = (
 			to: defined(c.referencedColumns[i], "a referenced column").column
 		}))
 		const targetTwin = byTable.get(nameKey(c.references))
-		const visible: ReadonlyArray<Expr> =
-			targetTwin === undefined
-				? []
-				: [
-						notExists(writtenSublink, () =>
-							simpleSelect(
-								[],
-								[{ kind: "table", table: targetTwin.twin, alias: later }],
-								[
-									...targetTwin.key.map((k) => eq(col(later, k), col(referenced, k))),
-									gt(col(later, documentColumn), document)
-								]
-							)
+		const visible = "load_v"
+		const given = "load_g"
+		const among = "load_a"
+		const amongRow = "load_ar"
+		const visibleFrom = "d"
+		const [p0, ...ps] = pairs
+		if (p0 === undefined) {
+			return defect(`the columns of the foreign key ${c.name} of ${w.table.name}`)
+		}
+		const keyed = [p0, ...ps] as const
+		/** The referencing row's twin joined to its table: the rows the apply inserted, credited each to a document. */
+		const creditedRows = (twinAlias: string, rowAlias: string): FromItem => ({
+			kind: "joins",
+			first: { kind: "table", table: w.twin, alias: twinAlias },
+			steps: [
+				{
+					kind: "on",
+					source: { kind: "table", table: w.table, alias: rowAlias },
+					on: and(mapNonEmpty(w.key, (k) => eq(col(rowAlias, k), col(twinAlias, k))))
+				}
+			]
+		})
+		/**
+		 * The target rows the inserted rows name, each with the document it is visible from: one stored before the apply
+		 * from every document (-1), one the apply inserted from the document its twin credits it to, never past it
+		 * (`visibleAt`'s rule): the distinct referenced values, the target joined at them, its twin left-joined whole.
+		 */
+		/** A referencing column's place among the key's, and a referenced one's: names two pairs of one column never share. */
+		const referencing = (i: number): string => `f${String(i + 1)}`
+		const named = (i: number): string => `t${String(i + 1)}`
+		const candidates: FromSource = {
+			kind: "derived",
+			alias: given,
+			lateral: false,
+			query: select(
+				distinctCore(
+					mapNonEmpty(keyed, (p, i) => targetAs(col(amongRow, p.from), referencing(i))),
+					[creditedRows(among, amongRow)],
+					keyed.map((p): Expr => ({ kind: "isNotNull", expr: col(amongRow, p.from) }))
+				)
+			)
+		}
+		/** The target's rows at the referenced values, read under `at`, each as `outputs`. */
+		const atReferenced = (at: string, outputs: NonEmptyReadonlyArray<Target>): SelectCore =>
+			distinctCore(
+				outputs,
+				[
+					{
+						kind: "joins",
+						first: structuredClone(candidates),
+						steps: [
+							{
+								kind: "on",
+								source: { kind: "table", table: c.references, alias: at },
+								on: and(mapNonEmpty(keyed, (p, i) => eq(col(at, p.to), col(given, referencing(i)))))
+							}
+						]
+					}
+				],
+				[]
+			)
+		const toColumns = mapNonEmpty(keyed, (p) => p.to)
+		/**
+		 * The target rows the inserted rows name, each with the document it is visible from (`visibleAt`'s rule): one
+		 * stored before the apply from every document (-1), one the apply inserted from the document its twin credits it
+		 * to. Each set read whole: the target at the referenced values less the apply's rows (EXCEPT), and the apply's
+		 * rows, its twin joined to the target first.
+		 */
+		const targets: OperandSelect = (() => {
+			if (targetTwin === undefined) {
+				return operandSelect(
+					atReferenced(
+						referenced,
+						appendNonEmpty(
+							mapNonEmpty(toColumns, (t, i) => targetAs(col(referenced, t), named(i))),
+							targetAs(lit.int(-1, types.integer), visibleFrom)
 						)
-					]
+					)
+				)
+			}
+			const both = [...new Set([...targetTwin.key, ...toColumns])]
+			const [b0, ...bs] = both
+			if (b0 === undefined) {
+				return defect(`the key of ${c.references.name}`)
+			}
+			const bothColumns = [b0, ...bs] as const
+			const ourRows = (at: string, outputs: NonEmptyReadonlyArray<Target>): SelectCore =>
+				distinctCore(
+					outputs,
+					[
+						{
+							kind: "joins",
+							first: { kind: "table", table: targetTwin.twin, alias: later },
+							steps: [
+								{
+									kind: "on",
+									source: { kind: "table", table: c.references, alias: at },
+									on: and(mapNonEmpty(targetTwin.key, (k) => eq(col(at, k), col(later, k))))
+								}
+							]
+						}
+					],
+					[]
+				)
+			const storedBefore = "load_b"
+			return operandSelect(
+				setOp("UNION", [
+					distinctCore(
+						appendNonEmpty(
+							mapNonEmpty(toColumns, (t, i) => targetAs(col(storedBefore, t), named(i))),
+							targetAs(lit.int(-1, types.integer), visibleFrom)
+						),
+						[
+							{
+								kind: "derived",
+								alias: storedBefore,
+								lateral: false,
+								query: operandSelect(
+									setOp("EXCEPT", [
+										atReferenced(
+											referenced,
+											mapNonEmpty(bothColumns, (k) => targetAs(col(referenced, k), k))
+										),
+										ourRows(
+											"load_q",
+											mapNonEmpty(bothColumns, (k) => targetAs(col("load_q", k), k))
+										)
+									])
+								)
+							}
+						],
+						[]
+					),
+					ourRows(
+						"load_p",
+						appendNonEmpty(
+							mapNonEmpty(toColumns, (t, i) => targetAs(col("load_p", t), named(i))),
+							targetAs(col(later, documentColumn), visibleFrom)
+						)
+					)
+				])
+			)
+		})()
 		return [
 			{
 				answers: "native",
@@ -1421,33 +1635,72 @@ const foreignKeyChecks = (
 							)
 						],
 						[
-							{
-								kind: "joins",
-								first: { kind: "table", table: w.twin, alias: credited },
-								steps: [
-									{
-										kind: "on",
-										source: { kind: "table", table: w.table, alias: row },
-										on: and(mapNonEmpty(w.key, (k) => eq(col(row, k), col(credited, k))))
-									}
-								]
-							}
+							withStep(creditedRows(credited, row), {
+								kind: "left",
+								source: { kind: "derived", alias: visible, lateral: false, query: targets },
+								on: and([
+									...mapNonEmpty(keyed, (p, i) => eq(col(visible, named(i)), col(row, p.from))),
+									le(col(visible, visibleFrom), document)
+								])
+							})
 						],
 						[
 							...pairs.map((p): Expr => ({ kind: "isNotNull", expr: col(row, p.from) })),
-							notExists(writtenSublink, () =>
-								simpleSelect(
-									[],
-									[{ kind: "table", table: c.references, alias: referenced }],
-									[...pairs.map((p) => eq(col(referenced, p.to), col(row, p.from))), ...visible]
-								)
-							)
+							not({ kind: "isNotNull", expr: col(visible, named(0)) })
 						]
 					)
 				)
 			}
 		]
 	})
+}
+
+/**
+ * The root of the sealed unit `unit`: its member whose primary key is the unit's key, every other member's rows
+ * contained in it at the unit key (analysis/theory/theory.ts TheoryEvidence `containments`, a containment from the
+ * member into the root pairing each field of the member's unit key with the root's), so a key of the unit is founded
+ * exactly where the root holds a row at it, whatever member another transaction founded it by, and a load reads the
+ * root alone for it. A unit with no such root, or a member no such containment holds in it, is an internal compiler
+ * error naming them. Every containment holds of committed rows, immediate or deferred, and a founding another
+ * transaction committed is what the admit asks of.
+ */
+const rootOf = (b: LoadSource, unit: SealedUnit): UnitMember => {
+	const keyed = (m: UnitMember): boolean => {
+		const primary = defined(
+			b.model.relations.get(m.relation),
+			`the laws of ${m.relation}, a member of unit ${unit.name}`
+		).relation.primary.fields.map((f) => f.name)
+		return primary.length === m.fields.length && m.fields.every((f) => primary.includes(f))
+	}
+	const root = unit.members.find(keyed)
+	if (root === undefined) {
+		return defect(
+			`the sealed unit ${unit.name}, which a load inserts into, has no member keyed by its key alone`
+		)
+	}
+	const containments = b.model.theory.evidence.containments.filter(
+		(c) => c.from.selection.length === 0
+	)
+	for (const m of unit.members) {
+		if (m.relation === root.relation) {
+			continue
+		}
+		const held = containments.some(
+			(c) =>
+				c.from.relation === m.relation &&
+				c.to.relation === root.relation &&
+				m.fields.every((field, j) => {
+					const at = c.to.fields.indexOf(defined(root.fields[j], "a field of the root's unit key"))
+					return at >= 0 && c.from.fields[at] === field
+				})
+		)
+		if (!held) {
+			return defect(
+				`the member ${m.relation} of the sealed unit ${unit.name} is contained in its root ${root.relation} at no containment of its unit key, so a load cannot read the root alone for the keys the unit's members found`
+			)
+		}
+	}
+	return root
 }
 
 /**
@@ -1468,14 +1721,12 @@ const admissionsOf = (
 	twins: ReadonlyMap<string, Twin>,
 	relation: string,
 	statement: StatementInserts
-): ReadonlyArray<{
-	readonly constraint: string
-	readonly admits: (column: (name: string) => Expr) => Expr
-}> => [
-	...installed.constraints(b.names.relation(relation)).flatMap((c) =>
+): ReadonlyArray<Admitting> => [
+	...installed.constraints(b.names.relation(relation)).flatMap((c): ReadonlyArray<Admitting> =>
 		c.kind === "foreignKey" && c.deferrable !== "INITIALLY DEFERRED"
 			? [
 					{
+						kind: "holds",
 						constraint: c.name,
 						admits: (column: (name: string) => Expr) =>
 							visibleTarget(
@@ -1491,49 +1742,63 @@ const admissionsOf = (
 				]
 			: []
 	),
-	...sealedUnitsOf(b, relation).map(({ unit, member }) => ({
+	...sealedUnitsOf(b, relation).map(({ unit, member }): Admitting => ({
+		kind: "unfounded",
 		constraint: sealTriggerName,
-		admits: (column: (name: string) => Expr): Expr => {
-			const key = unitKeyColumns(b, member)
-			const founded = unit.members.map((m, i) => {
-				const stood = `load_s${i + 1}`
-				const ours = `load_w${i + 1}`
-				const twin = twins.get(m.relation)
-				const mine = unitKeyColumns(b, m)
-				const primary = defined(
-					installed.tables.get(nameKey(b.names.relation(m.relation))),
-					`the table of the sealed unit's member ${m.relation}`
-				).primaryKey.columns.map((k) => k.column)
-				return exists(writtenSublink, () =>
-					simpleSelect(
-						[],
-						[{ kind: "table", table: b.names.relation(m.relation), alias: stood }],
-						[
-							...mine.map((c, j) =>
-								eq(col(stood, c), column(defined(key[j], "a unit key column")))
-							),
-							...(twin === undefined
-								? []
-								: [
-										notExists(writtenSublink, () =>
-											simpleSelect(
-												[],
-												[{ kind: "table", table: twin.table, alias: ours }],
-												primary.map((k) => eq(col(ours, k), col(stood, k)))
-											)
-										)
-									])
+		key: unitKeyColumns(b, member),
+		founded: (candidates: OperandSelect): OperandSelect => {
+			const root = rootOf(b, unit)
+			const given = "load_c"
+			const stood = "load_s"
+			const ours = "load_w"
+			const twin = twins.get(root.relation)
+			const key = unitKeyColumns(b, root)
+			/** The root's rows at the candidate keys, each its unit key, its primary key whole. */
+			const stoodAt = distinctCore(
+				mapNonEmpty(key, (c, j) => targetAs(col(stood, c), unitKeyColumn(j))),
+				[
+					{
+						kind: "joins",
+						first: { kind: "derived", query: candidates, alias: given, lateral: false },
+						steps: [
+							{
+								kind: "on",
+								source: { kind: "table", table: b.names.relation(root.relation), alias: stood },
+								on: and(mapNonEmpty(key, (c, j) => eq(col(stood, c), col(given, unitKeyColumn(j)))))
+							}
 						]
+					}
+				],
+				[]
+			)
+			return twin === undefined
+				? operandSelect(stoodAt)
+				: operandSelect(
+						setOp("EXCEPT", [
+							stoodAt,
+							distinctCore(
+								mapNonEmpty(key, (c, j) => targetAs(col(ours, c), unitKeyColumn(j))),
+								[{ kind: "table", table: twin.table, alias: ours }],
+								[]
+							)
+						])
 					)
-				)
-			})
-			const [first, ...rest] = founded
-			return first === undefined
-				? defect(`a member of the sealed unit ${unit.name}`)
-				: not(or([first, ...rest]))
 		}
 	}))
 ]
+
+/**
+ * What a load's insert of `relation` reads past (`admissionsOf`), and the constraint its refusal names: a predicate over
+ * the row (`holds`), or a sealed unit's keys another transaction founded (`unfounded`, load/stage.ts LoadAdmission).
+ */
+type Admitting = { readonly constraint: string } & (
+	| { readonly kind: "holds"; readonly admits: (column: (name: string) => Expr) => Expr }
+	| {
+			readonly kind: "unfounded"
+			readonly key: NonEmptyReadonlyArray<string>
+			readonly founded: (candidates: OperandSelect) => OperandSelect
+	  }
+)
 
 /**
  * The predicates a load's insert of `relation` admits its rows by (`admissionsOf`), for lane BULK-A's LoadRelation
@@ -1549,9 +1814,12 @@ export const loadAdmits =
 		inserted: ReadonlyArray<Pick<LoadInsert, "relation" | "added">>,
 		relation: string
 	) =>
-	(column: (name: string) => Expr, statement: StatementInserts): ReadonlyArray<Expr> =>
-		admissionsOf(b, installedOf(b), twinsOf(inserted), relation, statement).map((a) =>
-			a.admits(column)
+	(column: (name: string) => Expr, statement: StatementInserts): ReadonlyArray<LoadAdmission> =>
+		admissionsOf(b, installedOf(b), twinsOf(inserted), relation, statement).map(
+			(a): LoadAdmission =>
+				a.kind === "holds"
+					? { kind: "holds", expr: a.admits(column) }
+					: { kind: "unfounded", key: a.key, founded: a.founded }
 		)
 
 /**
@@ -1853,7 +2121,7 @@ export const temporaryTables = (
 		readonly table: ObjectName
 		readonly columns: ReadonlyArray<StageColumn>
 	}>
-): ReadonlyMap<NameKey, BindTable> => {
+): ReadonlyMap<NameKey, SessionTable> => {
 	const own = (relation: string): BindTable =>
 		defined(
 			catalog.table(nameKey(b.names.relation(relation))),
@@ -1870,13 +2138,13 @@ export const temporaryTables = (
 	const temporary = (
 		name: ObjectName,
 		columns: ReadonlyArray<readonly [string, BindColumn]>
-	): readonly [NameKey, BindTable] => [
+	): readonly [NameKey, SessionTable] => [
 		nameKey(name),
 		{
+			kind: "session",
 			relation: name.name,
 			columns: new Map(columns),
 			computed: new Map(),
-			keys: [],
 			hashRow: { kind: "none" },
 			owed: new Map(),
 			namedFamilies: new Map()
