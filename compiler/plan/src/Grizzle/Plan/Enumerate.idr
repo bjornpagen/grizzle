@@ -180,61 +180,68 @@ record Cand where
   rows : CardBound
   ordering : List SortKey
   cost : PlanCost
+  ||| The alternative each fence its fenced scans read takes, by (fence, alternative): the fence's own plan is chosen
+  ||| with the plan reading it, from the fence's frontier.
+  fenceChoice : List (Nat, Nat)
 
 ||| The rows of a candidate over `s`, given `p`, that consumed `c`: semijoins and antijoins only remove rows, so the
 ||| join of the relations it outputs bounds it.
 rowsOfCand : JoinRegion -> RelSet -> RelSet -> RelSet -> CardBound
 rowsOfCand r s p c = r.rowsOf (without s c) p
 
-||| The candidate scanning relation `i` by its access number `k`. A fenced scan costs its fence's chosen plan (run once
-||| for a materialized fence, once per probe for a lateral one); a fence with no plan yields none.
-leafCand : JoinRegion -> List PlanCost -> Nat -> Nat -> Access -> Lookup Cand
-leafCand r fenceCosts i k a =
+||| A fenced scan's cost under a fence alternative of cost `fc`: the fence's plan run once (materialized) or once per
+||| probe (lateral), its worst rows at least the scan's, its code the scan's followed by the fence plan's (both
+||| prefix-free, so two alternatives never tie).
+fencedCost : CardBound -> JoinPlan -> PlanCost -> PlanCost
+fencedCost rows plan fc = { worstRows := largerBound fc.worstRows rows, tieBreak := planCode plan ++ fc.tieBreak } fc
+
+||| The candidates scanning relation `i` by its access number `k`: one, or for a fenced scan one per alternative of
+||| its fence's frontier (`fenceAlts` by fence index; a fence with none yields none).
+leafCand : JoinRegion -> List (List PlanCost) -> Nat -> Nat -> Access -> List Cand
+leafCand r fenceAlts i k a =
   let rows = r.rowsOf (single i) a.needs
       plan = Scan i k
-      mk = \c => Found (MkCand plan (single i) a.needs noRels rows a.order c)
+      mk = \c, ch => MkCand plan (single i) a.needs noRels rows a.order c ch
    in case a.method of
-        FencedScan f => case indexList f fenceCosts of
-          Found fc => mk ({ worstRows := largerBound fc.worstRows rows, tieBreak := planCode plan } fc)
-          Missing => Missing
+        FencedScan f => case indexList f fenceAlts of
+          Found fcs => zipWith (\j, fc => mk (fencedCost rows plan fc) [(f, j)]) (natsBelow (length fcs)) fcs
+          Missing => []
         _ =>
           let g = accessGrowth OConst a
-           in mk (MkPlanCost g (largerBound a.visits rows) (if g == OFullScan then 1 else 0) 0
-                    (if fetchesHeap a then 1 else 0) 0 0 (planCode plan))
+           in [mk (MkPlanCost g (largerBound a.visits rows) (if g == OFullScan then 1 else 0) 0
+                     (if fetchesHeap a then 1 else 0) 0 0 (planCode plan)) []]
 
-||| The scan candidates of relation `i`: one per planned access.
-leafCands : JoinRegion -> List PlanCost -> Nat -> List Cand
-leafCands r fenceCosts i =
+||| The scan candidates of relation `i`: one per planned access and fence alternative.
+leafCands : JoinRegion -> List (List PlanCost) -> Nat -> List Cand
+leafCands r fenceAlts i =
   case indexList i r.rels of
     Missing => []
-    Found rr => go 0 (neToList rr.accesses)
-  where
-    go : Nat -> List Access -> List Cand
-    go _ [] = []
-    go k (a :: as) = case leafCand r fenceCosts i k a of
-      Found c => c :: go (S k) as
-      Missing => go (S k) as
+    Found rr => concat (zipWith (leafCand r fenceAlts i) (natsBelow (length (neToList rr.accesses))) (neToList rr.accesses))
 
-||| The class of a join of `o` (outer) and `i` (inner) by method `m`; `probed` holds when `i` is a parameterized probe
-||| of `o`'s rows.
-joinGrowth : JoinMethod -> Bool -> Cand -> Cand -> Growth
-joinGrowth m probed o i =
-  let go = o.cost.growth
-      gi = i.cost.growth
-      both = maxGrowth go gi
+||| The class of a join by method `m` of an outer side of class `go` whose rows are bounded when `outerBounded`, and an
+||| inner side of class `gi` whose rows are bounded when `innerBounded`; `probed` holds when the inner side is a
+||| parameterized probe of the outer side's rows. Monotone in `go` and `gi` for every fixed method and flags
+||| (PlanSearchTest checks every case), which the frontier's dominance rests on.
+export
+joinGrowthOf : JoinMethod -> (probed : Bool) -> (outerBounded : Bool) -> (innerBounded : Bool) -> Growth -> Growth -> Growth
+joinGrowthOf m probed outerBounded innerBounded go gi =
+  let both = maxGrowth go gi
    in case m of
         HashJoin => both
         MergeJoinPlain => both
         MergeJoinMaterialize => both
         _ =>
-          if isBounded o.rows then both
+          if outerBounded then both
           else if probed then
             (if growthRank gi >= growthRank OFullScan then OSuperLinear
              else if growthRank go <= growthRank OOutputSeek then maxGrowth OOutputSeek both
              else maxGrowth go (if growthRank gi >= growthRank OLogSeek then ONLogN else gi))
-          else if andB (isBounded i.rows) (orB (m == NestedLoopMaterialize) (growthRank gi <= growthRank OOutputSeek))
+          else if andB innerBounded (orB (m == NestedLoopMaterialize) (growthRank gi <= growthRank OOutputSeek))
             then both
           else OSuperLinear
+
+joinGrowth : JoinMethod -> Bool -> Cand -> Cand -> Growth
+joinGrowth m probed o i = joinGrowthOf m probed (isBounded o.rows) (isBounded i.rows) o.cost.growth i.cost.growth
 
 materializes : JoinMethod -> Nat
 materializes HashJoin = 1
@@ -257,31 +264,6 @@ joinCost plan m sh probed rows o i =
 
 ascending : List ColRef -> List SortKey
 ascending = map (\c => MkSortKey c SortAsc)
-
-||| The equi-join keys of the edges between `o` and `i`, oriented (outer column, inner column).
-orientedKeys : RelSet -> List Edge -> List (ColRef, ColRef)
-orientedKeys so es = concatMap orient es
-  where
-    orient : Edge -> List (ColRef, ColRef)
-    orient e = if subsetOf e.left so then e.keys else map (\kv => (snd kv, fst kv)) e.keys
-
-||| The six methods' viability: a parameterized inner side runs only below a plain or memoizing nested loop (Memoize
-||| only with a hashable key); otherwise a hash join needs a hashable equi-join key, a merge join a mergeable key with
-||| both sides delivered in its order (no sort is ever relied on), and a plain merge join an inner side that supports
-||| mark and restore.
-viableMethods : JoinRegion -> Bool -> List Edge -> Cand -> Cand -> List JoinMethod
-viableMethods r probed conn o i =
-  let memoOk = andB probed (subsetOf i.params o.rels) in
-  let hashOk = any (\e => andB e.hashable (not (isNil e.keys))) conn
-      mergeEdges = filter (\e => andB e.mergeable (not (isNil e.keys))) conn
-      ordered = any (\e => let ks = orientedKeys o.rels [e]
-                            in andB (isOrderPrefix (ascending (map fst ks)) o.ordering)
-                                    (isOrderPrefix (ascending (map snd ks)) i.ordering)) mergeEdges
-   in if probed
-        then NestedLoopPlain :: (if andB memoOk hashOk then [NestedLoopMemoize] else [])
-        else [NestedLoopPlain, NestedLoopMaterialize]
-             ++ (if hashOk then [HashJoin] else [])
-             ++ (if ordered then MergeJoinMaterialize :: (if restorableInner r i.plan then [MergeJoinPlain] else []) else [])
 
 ||| A join shape the edges between `o` (outer) and `i` (inner) admit, with the predicates it applies and the relations
 ||| it consumes. A semijoin or antijoin runs only with its whole inner side as the join's inner side; a semijoin whose
@@ -327,6 +309,7 @@ joinWith r m sh o i =
       rows = rowsOfCand r s params consumed
       plan = Join m sh.shape sh.preds o.plan i.plan
    in MkCand plan s params consumed rows (deliveredOrder r plan) (joinCost plan m sh.shape probed rows o i)
+        (o.fenceChoice ++ i.fenceChoice)
 
 ||| Every candidate joining `o` (outer) to `i` (inner).
 joinCands : JoinRegion -> Cand -> Cand -> List Cand
@@ -334,21 +317,22 @@ joinCands r o i =
   if not (disjoint o.params i.rels) then [] else concatMap byShape (shapes r o.rels i.rels)
   where
     byShape : Shaped -> List Cand
-    byShape sh =
-      let probed = not (disjoint i.params o.rels)
-          conn = filter (\e => crosses e o.rels i.rels) (properEdges r.edges)
-       in if andB (sh.shape == ShapeSemiUniqueInner) probed then []
-          else map (\m => joinWith r m sh o i) (viableMethods r probed conn o i)
+    byShape sh = map (\m => joinWith r m sh o i) (filter (\m => methodViable r m sh.shape o.plan i.plan) joinMethods)
 
-||| The candidate of a given join plan, computed afresh by the same rules the enumeration used: Plan.Select takes a
-||| chosen plan's rows, order and cost from here, never from the enumeration's copy.
+||| The candidate of a given join plan under fence choice `choice`, computed afresh by the same rules the enumeration
+||| used: Plan.Select takes a chosen plan's rows, order and cost from here, never from the enumeration's copy.
 export
-candOf : JoinRegion -> List PlanCost -> JoinPlan -> Lookup Cand
-candOf r fenceCosts (Scan i k) = case accessOf r i k of
-  Found a => leafCand r fenceCosts i k a
+candOf : JoinRegion -> List (List PlanCost) -> List (Nat, Nat) -> JoinPlan -> Lookup Cand
+candOf r fenceAlts choice (Scan i k) = case accessOf r i k of
+  Found a => case filter chosen (leafCand r fenceAlts i k a) of
+    [c] => Found c
+    _ => Missing
   Missing => Missing
-candOf r fenceCosts (Join m sh ps o i) =
-  case (candOf r fenceCosts o, candOf r fenceCosts i) of
+  where
+    chosen : Cand -> Bool
+    chosen c = all (\fj => elem fj choice) c.fenceChoice
+candOf r fenceAlts choice (Join m sh ps o i) =
+  case (candOf r fenceAlts choice o, candOf r fenceAlts choice i) of
     (Found co, Found ci) => Found (joinWith r m (MkShaped sh ps (consumesOf sh co ci)) co ci)
     _ => Missing
   where
@@ -376,16 +360,58 @@ orderTag ints c = go 0 ints
     go _ [] = []
     go k (o :: os) = if isOrderPrefix o c.ordering then k :: go (S k) os else go (S k) os
 
-sameCandClass : List (List SortKey) -> Cand -> Cand -> Bool
-sameCandClass ints a b = andB (a.params == b.params) (orderTag ints a == orderTag ints b)
+||| `a` may stand wherever `b` stands: every fact a parent's legality or cost reads of a child is as good for `a`. The
+||| relations whose columns it still needs (its parameters) and those it consumed (semijoin and antijoin inner sides;
+||| its rows and output relations follow from these and its relation set) are equal; it delivers every interesting order
+||| `b` delivers (merge joins and the final sort read nothing else of an order); and it may be a plain merge join's inner
+||| side wherever `b` may (a restorable scan).
+substitutes : JoinRegion -> List (List SortKey) -> Cand -> Cand -> Bool
+substitutes r ints a b =
+  andB (a.params == b.params)
+    (andB (a.consumed == b.consumed)
+      (andB (all (\k => elem k (orderTag ints a)) (orderTag ints b))
+        (orB (not (restorableInner r b.plan)) (restorableInner r a.plan))))
 
-||| Keep a candidate unless one of its class (same parameters, same interesting orders) costs no more; drop those
-||| of its class it beats.
-keepBest : List (List SortKey) -> List Cand -> Cand -> List Cand
-keepBest ints cs c =
-  if any (\d => andB (sameCandClass ints d c) (not (compareCost d.cost c.cost == GT))) cs
+compareNats' : List Nat -> List Nat -> Ordering
+compareNats' [] [] = EQ
+compareNats' [] (_ :: _) = LT
+compareNats' (_ :: _) [] = GT
+compareNats' (p :: ps) (q :: qs) = case compare p q of
+  EQ => compareNats' ps qs
+  o => o
+
+||| Cost `x` dominates cost `y` (of a plan `x`'s plan substitutes for): in every parent context the parent over `a` costs no more at the root.
+||| Growth and worst rows are combined by monotone maxima (joinGrowthOf, checked case by case in PlanSearchTest, and
+||| largerBound under compareBound), so `a` must be no worse in each; the counts (passes, capped work, heap fetches,
+||| materializations, method rank) are combined by adding the parent's own, which depend only on facts `substitutes`
+||| fixes, and lexicographic order on them is invariant under adding one vector to both, so `a` must be no worse
+||| lexicographically; the root compares growth, then worst rows, then the counts, then the structural code, so `a` is
+||| no worse there. Where the counts are equal the code must be no greater too, even when growth or worst rows are
+||| strictly better: a parent's maxima can erase that advantage and leave the root to the code (prefix-free, so a
+||| parent's code orders as its children's do).
+export
+costDominates : PlanCost -> PlanCost -> Bool
+costDominates x y =
+  andB (growthRank x.growth <= growthRank y.growth)
+    (andB (not (compareBound x.worstRows y.worstRows == GT))
+      (case compareNats' (tail x) (tail y) of
+         LT => True
+         GT => False
+         EQ => not (compareNats' x.tieBreak y.tieBreak == GT)))
+  where
+    tail : PlanCost -> List Nat
+    tail c = [c.unboundedPasses, c.cappedWork, c.heapFetches, c.materializations, c.methodRank]
+
+dominates : Cand -> Cand -> Bool
+dominates a b = costDominates a.cost b.cost
+
+||| The exact nondominated frontier: a candidate is kept unless a candidate that substitutes for it dominates it, and
+||| it removes those it substitutes for and dominates. Incomparable candidates are both kept.
+keepBest : JoinRegion -> List (List SortKey) -> List Cand -> Cand -> List Cand
+keepBest r ints cs c =
+  if any (\d => andB (substitutes r ints d c) (dominates d c)) cs
     then cs
-    else c :: filter (\d => not (andB (sameCandClass ints d c) (compareCost c.cost d.cost == LT))) cs
+    else c :: filter (\d => not (andB (substitutes r ints c d) (dominates c d))) cs
 
 ||| One csg-cmp pair: every join of its two sides' candidates, both ways round, into the table at their union.
 combinePair : JoinRegion -> List (List SortKey) -> TotalMap Integer (List Cand) -> (RelSet, RelSet) -> TotalMap Integer (List Cand)
@@ -394,23 +420,29 @@ combinePair r ints m (s1, s2) =
       c2 = findOr [] s2.mask m
       made = concatMap (\a => concatMap (\b => joinCands r a b ++ joinCands r b a) c2) c1
       key = (union s1 s2).mask
-   in insertMap key (foldl (keepBest ints) (findOr [] key m) made) m
+   in insertMap key (foldl (keepBest r ints) (findOr [] key m) made) m
 
 pairSize : (RelSet, RelSet) -> Nat
 pairSize p = setSize (union (fst p) (snd p))
 
-||| DPhyp over one region of at most eight relations: the candidates for all its relations, `fenceCosts` holding
-||| each fence's chosen plan's cost by fence index. A candidate with parameters left is not a plan of the region.
+||| DPhyp's table over one region of at most eight relations: each connected relation set's frontier, `fenceAlts`
+||| holding each fence's frontier of plan costs by fence index.
 export
-dphyp : (r : JoinRegion) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List PlanCost -> List Cand
-dphyp r _ fenceCosts =
+dphypTable : (r : JoinRegion) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List (List PlanCost) -> TotalMap Integer (List Cand)
+dphypTable r _ fenceAlts =
   let n = regionWidth r
       ints = interestingOrders r
-      start = foldl (\m, i => insertMap (single i).mask (foldl (keepBest ints) [] (leafCands r fenceCosts i)) m)
+      start = foldl (\m, i => insertMap (single i).mask (foldl (keepBest r ints) [] (leafCands r fenceAlts i)) m)
                     emptyMap (natsBelow n)
       pairs = sortBy (\a, b => compare (pairSize a) (pairSize b)) (csgCmpPairs r)
-      table = foldl (combinePair r ints) start pairs
-   in filter (\c => isNone c.params) (findOr [] (allRels n).mask table)
+   in foldl (combinePair r ints) start pairs
+
+||| DPhyp over one region: the frontier of all its relations. A candidate with parameters left is not a plan of the
+||| region.
+export
+dphyp : (r : JoinRegion) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List (List PlanCost) -> List Cand
+dphyp r fits fenceAlts =
+  filter (\c => isNone c.params) (findOr [] (allRels (regionWidth r)).mask (dphypTable r fits fenceAlts))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Fences.

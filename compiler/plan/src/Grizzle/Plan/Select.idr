@@ -1,6 +1,6 @@
-||| Plan selection: each statement's join problems are planned bottom-up (fences first, each fence's cost read by the
-||| regions that scan it), each region's cheapest complete DPhyp candidate is taken, a sort is added only where no join
-||| order delivers the wanted order, and every chosen plan is validated against its region before it can be printed.
+||| Plan selection: each statement's join problems are planned bottom-up (fences first, each fence's frontier of plans
+||| read by the region that scans it, which chooses among them), the least of the top's frontier is taken (for a union,
+||| the least combination of its arms' frontiers), a sort is added only where no join order delivers the wanted order, and every chosen plan is validated against its region before it can be printed.
 |||
 ||| DPhyp is untrusted: `validatePlan` checks every chosen plan (its leaves and their accesses, where each predicate is
 ||| applied, semijoin and antijoin shapes, method viability, probe binding), the problem itself is checked once (its
@@ -179,55 +179,100 @@ finish r c =
       else if c.rows.tables.num > c.rows.tables.den then OSuperLinear
       else maxGrowth c.cost.growth ONLogN
 
-||| The cheapest finished candidate (PlanCost ends in the plan's structural code, so no two plans tie).
-cheapest : JoinRegion -> List Cand -> Lookup (Cand, (TopSort, List SortKey, PlanCost))
-cheapest r = foldl pick Missing
+||| The frontier of a region's finished candidates: each complete plan's cost after `finish`, kept unless another's
+||| dominates it (Plan.Enumerate.costDominates). Every complete plan of a region may stand for any other above it (a
+||| fence's scan delivers no order and reads nothing of its plan but its cost), so the root is one class.
+finishedFrontier : JoinRegion -> List Cand -> List (Cand, PlanCost)
+finishedFrontier r = foldl keep []
   where
-    costOf : (Cand, (TopSort, List SortKey, PlanCost)) -> PlanCost
-    costOf (_, (_, _, k)) = k
+    keep : List (Cand, PlanCost) -> Cand -> List (Cand, PlanCost)
+    keep fr c =
+      let (_, _, k) = finish r c
+       in if any (\d => costDominates (snd d) k) fr then fr
+          else (c, k) :: filter (\d => not (costDominates k (snd d))) fr
 
-    pick : Lookup (Cand, (TopSort, List SortKey, PlanCost)) -> Cand -> Lookup (Cand, (TopSort, List SortKey, PlanCost))
-    pick Missing c = Found (c, finish r c)
-    pick (Found best) c =
-      let x = (c, finish r c) in if compareCost (costOf x) (costOf best) == LT then Found x else Found best
-
-||| A region's plan, with the fact that it plans that region.
+||| One alternative of a region's frontier: its plan, of that region, and the alternative each fence it reads takes.
 public export
-record PlannedRegion (r : JoinRegion) where
-  constructor MkPlannedRegion
+record Alternative (r : JoinRegion) where
+  constructor MkAlternative
   chosen : RegionPlan
   0 isOf : chosen.region = r
+  choice : List (Nat, Nat)
 
-||| Plan one region of at most eight relations, `fenceCosts` holding the chosen cost of each fence below it. The chosen
-||| plan's rows, order and cost are recomputed from the plan itself (Plan.Enumerate.candOf).
+||| The least of a frontier by the root comparison (PlanCost ends in the plan's structural code).
+leastOf : (a -> PlanCost) -> List1 a -> a
+leastOf costOf (x ::: xs) = foldl (\b, y => if compareCost (costOf y) (costOf b) == LT then y else b) x xs
+
+||| Plan one region of at most eight relations, `fenceAlts` holding the frontier costs of each fence below it: the
+||| frontier of its finished plans, each plan's rows, order and cost recomputed from the plan itself
+||| (Plan.Enumerate.candOf) and the plan validated.
 export
-planRegion : ProblemSpot -> (r : JoinRegion) -> List PlanCost -> Either PlanRefusal (PlannedRegion r)
-planRegion spot r fenceCosts =
+planAlternatives : ProblemSpot -> (r : JoinRegion) -> List (List PlanCost) -> Either PlanRefusal (List1 (Alternative r))
+planAlternatives spot r fenceAlts =
   case checkBool (regionWidth r <= joinProblemCap) of
     IsFalse _ => Left (RegionTooWide spot (regionWidth r))
     IsTrue fits =>
-      case cheapest r (dphyp r fits fenceCosts) of
-        Missing => Left (NoCompletePlan spot)
-        Found (picked, _) =>
-          case candOf r fenceCosts picked.plan of
-            Missing => Left (NoCompletePlan spot)
-            Found c =>
-              let (sort, ordering, cost) = finish r c
-               in case validatePlan r c.plan of
-                    Invalid found => Left (PlanInvalid spot found)
-                    Valid ok => Right (MkPlannedRegion (MkRegionPlan r c.plan ok sort c.rows ordering cost) Refl)
-
-||| Plan every fence of a problem in order, each reading only fences below it, with its SQL, accumulating in reverse.
-planFences : List Fence -> List RegionSql -> Either PlanRefusal (List FencePlan)
-planFences fs sqls = go 0 fs sqls [] []
+      case finishedFrontier r (dphyp r fits fenceAlts) of
+        [] => Left (NoCompletePlan spot)
+        (c :: cs) => realizeAll (c ::: cs)
   where
-    go : Nat -> List Fence -> List RegionSql -> List FencePlan -> List PlanCost -> Either PlanRefusal (List FencePlan)
-    go _ [] [] done _ = Right (reverse done)
-    go k (f :: rest) (sql :: sqlRest) done costs =
-      case planRegion (FenceRegion k) f.region (reverse costs) of
+    realize : (Cand, PlanCost) -> Either PlanRefusal (Alternative r)
+    realize (picked, _) =
+      case candOf r fenceAlts picked.fenceChoice picked.plan of
+        Missing => Left (NoCompletePlan spot)
+        Found c =>
+          let (sort, ordering, cost) = finish r c
+           in case validatePlan r c.plan of
+                Invalid found => Left (PlanInvalid spot found)
+                Valid ok => Right (MkAlternative (MkRegionPlan r c.plan ok sort c.rows ordering cost) Refl c.fenceChoice)
+
+    realizeAll : List1 (Cand, PlanCost) -> Either PlanRefusal (List1 (Alternative r))
+    realizeAll (x ::: xs) =
+      case (realize x, realizeRest xs) of
+        (Right a, Right as) => Right (a ::: as)
+        (Left why, _) => Left why
+        (_, Left why) => Left why
+      where
+        realizeRest : List (Cand, PlanCost) -> Either PlanRefusal (List (Alternative r))
+        realizeRest [] = Right []
+        realizeRest (y :: ys) = case (realize y, realizeRest ys) of
+          (Right a, Right as) => Right (a :: as)
+          (Left why, _) => Left why
+          (_, Left why) => Left why
+
+||| A fence's frontier: each alternative's plan and the alternatives of the fences below it that it reads.
+record FenceAlts where
+  constructor MkFenceAlts
+  fence : Fence
+  sql : RegionSql
+  alts : List1 (RegionPlan, List (Nat, Nat))
+
+||| Plan every fence of a problem in order, each reading only fences below it, as its frontier.
+planFences : List Fence -> List RegionSql -> Either PlanRefusal (List FenceAlts)
+planFences fs sqls = go 0 fs sqls []
+  where
+    go : Nat -> List Fence -> List RegionSql -> List FenceAlts -> Either PlanRefusal (List FenceAlts)
+    go _ [] [] done = Right (reverse done)
+    go k (f :: rest) (sql :: sqlRest) done =
+      case planAlternatives (FenceRegion k) f.region (map (\fa => map (\a => (fst a).cost) (forget fa.alts)) (reverse done)) of
         Left why => Left why
-        Right pr => go (S k) rest sqlRest (MkFencePlan f sql pr.chosen :: done) (pr.chosen.cost :: costs)
-    go _ _ _ _ _ = Left (FenceSqlCount (length fs) (length sqls))
+        Right as => go (S k) rest sqlRest (MkFenceAlts f sql (map (\a => (a.chosen, a.choice)) as) :: done)
+    go _ _ _ _ = Left (FenceSqlCount (length fs) (length sqls))
+
+||| Each fence's plan under a top alternative's choice: fences resolved from the last down (each is read only by a
+||| region above it, already resolved), each taking the alternative its reader chose and adding that alternative's own
+||| choices.
+resolveFences : List FenceAlts -> List (Nat, Nat) -> Either PlanRefusal (List FencePlan)
+resolveFences fas topChoice = go (reverse (zip (natsBelow (length fas)) fas)) topChoice []
+  where
+    go : List (Nat, FenceAlts) -> List (Nat, Nat) -> List FencePlan -> Either PlanRefusal (List FencePlan)
+    go [] _ done = Right done
+    go ((k, fa) :: rest) choice done =
+      case map snd (filter (\fj => fst fj == k) choice) of
+        [j] => case indexList j (forget fa.alts) of
+          Found (rp, below) => go rest (below ++ choice) (MkFencePlan fa.fence fa.sql rp :: done)
+          Missing => Left (NoCompletePlan (FenceRegion k))
+        _ => Left (NoCompletePlan (FenceRegion k))
 
 ||| The index seeks of a statement's plan.
 seeksOf : RegionPlan -> List FencePlan -> List SeekRef
@@ -241,22 +286,42 @@ record PlannedProblem (p : Problem) where
   planned : ProblemPlan p.top.output
   0 isTop : planned.top.region = p.top
 
-||| Plan one problem: its fences in order, then its top region.
+||| Plan one problem: its fences in order as frontiers, then its top region's frontier, each top alternative with the
+||| fence plans it chose.
 export
-planProblem : (p : Problem) -> RegionSql -> (fenceSql : List RegionSql) -> Either PlanRefusal (PlannedProblem p)
+planProblem : (p : Problem) -> RegionSql -> (fenceSql : List RegionSql) -> Either PlanRefusal (List1 (PlannedProblem p))
 planProblem p sql fenceSql =
   case problemFaults p sql fenceSql of
     (f :: fs) => Left (ProblemMalformed (f ::: fs))
     [] =>
       case planFences p.fences fenceSql of
         Left why => Left why
-        Right fps =>
-          case planRegion TopRegion p.top (map (\fp => fp.chosen.cost) fps) of
+        Right fas =>
+          case planAlternatives TopRegion p.top (map (\fa => map (\a => (fst a).cost) (forget fa.alts)) fas) of
             Left why => Left why
-            Right pr => Right (MkPlannedProblem (MkProblemPlan pr.chosen (cong (.output) pr.isOf) sql fps) pr.isOf)
+            Right tops => withFences fas tops
+  where
+    one : List FenceAlts -> Alternative p.top -> Either PlanRefusal (PlannedProblem p)
+    one fas a = case resolveFences fas a.choice of
+      Left why => Left why
+      Right fps => Right (MkPlannedProblem (MkProblemPlan a.chosen (cong (.output) a.isOf) sql fps) a.isOf)
+
+    withFences : List FenceAlts -> List1 (Alternative p.top) -> Either PlanRefusal (List1 (PlannedProblem p))
+    withFences fas (x ::: xs) = case (one fas x, rest xs) of
+        (Right a, Right as) => Right (a ::: as)
+        (Left why, _) => Left why
+        (_, Left why) => Left why
+      where
+        rest : List (Alternative p.top) -> Either PlanRefusal (List (PlannedProblem p))
+        rest [] = Right []
+        rest (y :: ys) = case (one fas y, rest ys) of
+          (Right a, Right as) => Right (a :: as)
+          (Left why, _) => Left why
+          (_, Left why) => Left why
 
 ||| Choose the plan of a statement: its fenced problem, the top region's SQL and each fence's SQL (by fence index), and,
-||| at quantity 0, the proof that its rows are a set where its top region's rows are one.
+||| at quantity 0, the proof that its rows are a set where its top region's rows are one. The least of the top's
+||| frontier by the root comparison.
 export
 selectPlan :
   (p : Problem) -> RegionSql -> (fenceSql : List RegionSql) -> (0 d : RowsDistinct p.top.rowsKind) ->
@@ -264,8 +329,9 @@ selectPlan :
 selectPlan p sql fenceSql d =
   case planProblem p sql fenceSql of
     Left why => Left why
-    Right pp =>
-      let top = pp.planned.top
+    Right pps =>
+      let pp = leastOf (\x => x.planned.top.cost) pps
+          top = pp.planned.top
        in Right (MkPlanEntry (OneProblem pp.planned) top.rows top.ordering top.cost (seeksOf top pp.planned.fences)
                    (rewrite cong (.rowsKind) pp.isTop in d))
 
@@ -280,21 +346,24 @@ record ArmInput (h : Heading) where
   sql : RegionSql
   fenceSql : List RegionSql
 
-||| The cost of a union of planned arms: the largest class and worst rows of any arm, the other counts summed, the arms'
-||| structural codes in order; a sort to the union's wanted order above it (n log n over unbounded rows).
+||| Two arms' costs side by side: the larger class and worst rows, the other counts summed, the structural codes in
+||| order. Monotone in each argument under Plan.Enumerate.costDominates (maxima, sums, and a concatenation of
+||| prefix-free codes), so a combination of arms dominated by another is never the least union.
+addArm : PlanCost -> PlanCost -> PlanCost
+addArm a b =
+  MkPlanCost (maxGrowth a.growth b.growth) (largerBound a.worstRows b.worstRows)
+    (a.unboundedPasses + b.unboundedPasses) (a.cappedWork + b.cappedWork) (a.heapFetches + b.heapFetches)
+    (a.materializations + b.materializations) (a.methodRank + b.methodRank) (a.tieBreak ++ b.tieBreak)
+
+||| The cost of a union of planned arms: the arms' costs side by side over the union's rows; a sort to the union's
+||| wanted order above it (n log n over unbounded rows).
 unionCost : List PlanCost -> CardBound -> Bool -> PlanCost
 unionCost cs rows sorted =
-  let base = foldl join1 (MkPlanCost OConst rows 0 0 0 0 0 []) cs
+  let base = foldl addArm (MkPlanCost OConst rows 0 0 0 0 0 []) cs
    in if andB sorted (not (isBounded rows))
         then { growth := maxGrowth base.growth ONLogN, unboundedPasses := S base.unboundedPasses
              , materializations := S base.materializations } base
         else base
-  where
-    join1 : PlanCost -> PlanCost -> PlanCost
-    join1 a b =
-      MkPlanCost (maxGrowth a.growth b.growth) (largerBound a.worstRows b.worstRows)
-        (a.unboundedPasses + b.unboundedPasses) (a.cappedWork + b.cappedWork) (a.heapFetches + b.heapFetches)
-        (a.materializations + b.materializations) (a.methodRank + b.methodRank) (a.tieBreak ++ b.tieBreak)
 
 ||| The plan of a semijoin over a union split into disjoint arms (C-OPT's split, printed as UNION ALL): each arm planned
 ||| alone, every plan name across the arms and their fences distinct; the union's rows bounded by the sum of the arms'
@@ -311,16 +380,25 @@ selectArms h arms order rk d =
     [] => case planArms (forget arms) of
         Left why => Left why
         Right [] => Left (NoCompletePlan TopRegion)
-        Right (first :: rest) =>
-          let planned = first ::: rest
-              names = concatMap (\np => fst np :: map (\fp => fp.fence.name) (snd np).fences) (first :: rest)
-           in case filter (\nm => length (filter (== nm) names) > 1) names of
-                (nm :: _) => Left (ProblemMalformed (PlanNameTwice nm ::: []))
-                [] =>
-                  let bound = foldl (\b, np => boundSum b (snd np).top.rows) (snd first).top.rows rest
-                      cost = unionCost (map (\np => (snd np).top.cost) (first :: rest)) bound (not (isNil order))
-                   in Right (MkPlanEntry (UnionAllArms planned order rk) bound [] cost
-                              (concatMap (\np => seeksOf (snd np).top (snd np).fences) (first :: rest)) d)
+        Right (firstArm :: restArms) =>
+          let rowsOfArm = \fr : List1 (Bits32, ProblemPlan h) => (snd (head fr)).top.rows
+              bound = foldl (\b, fr => boundSum b (rowsOfArm fr)) (rowsOfArm firstArm) restArms
+              combos = foldl extend (map (\np => ([np], (snd np).top.cost)) (forget firstArm)) restArms
+           in case combos of
+                [] => Left (NoCompletePlan TopRegion)
+                (c :: cs) =>
+                  let finalCost = \combo : (List (Bits32, ProblemPlan h), PlanCost) =>
+                                    unionCost (map (\np => (snd np).top.cost) (fst combo)) bound (not (isNil order))
+                      best = leastOf finalCost (c ::: cs)
+                   in case fst best of
+                        [] => Left (NoCompletePlan TopRegion)
+                        (first :: rest) =>
+                          let planned = first ::: rest
+                              names = concatMap (\np => fst np :: map (\fp => fp.fence.name) (snd np).fences) (first :: rest)
+                           in case filter (\nm => length (filter (== nm) names) > 1) names of
+                                (nm :: _) => Left (ProblemMalformed (PlanNameTwice nm ::: []))
+                                [] => Right (MkPlanEntry (UnionAllArms planned order rk) bound [] (finalCost best)
+                                              (concatMap (\np => seeksOf (snd np).top (snd np).fences) (first :: rest)) d)
   where
     labelsOf : ArmInput h -> List SqlIdent
     labelsOf a = map fst a.sql.select
@@ -334,14 +412,27 @@ selectArms h arms order rk d =
                             ++ (if isNil a.problem.top.want then [] else [ArmOrdered a.name])) (forget arms)
           ++ (if all (\od => elem (fst od) first) order then [] else [OrderLabelUnknown])
 
-    planArms : List (ArmInput h) -> Either PlanRefusal (List (Bits32, ProblemPlan h))
+    ||| Each arm's frontier of plans.
+    planArms : List (ArmInput h) -> Either PlanRefusal (List (List1 (Bits32, ProblemPlan h)))
     planArms [] = Right []
     planArms (a :: as) =
       case planProblem a.problem a.sql a.fenceSql of
         Left why => Left why
-        Right pp => case planArms as of
+        Right pps => case planArms as of
           Left why => Left why
-          Right ps => Right ((a.name, replace {p = ProblemPlan} a.outIs pp.planned) :: ps)
+          Right ps => Right (map (\pp => (a.name, replace {p = ProblemPlan} a.outIs pp.planned)) pps :: ps)
+
+    ||| The combinations of the arms so far extended by one more arm's frontier, each combination's cost the arms' side
+    ||| by side, those another dominates dropped (addArm is monotone, and the union's sort depends only on its rows).
+    extend : List (List (Bits32, ProblemPlan h), PlanCost) -> List1 (Bits32, ProblemPlan h)
+          -> List (List (Bits32, ProblemPlan h), PlanCost)
+    extend combos arm =
+      foldl keep [] [ (fst c ++ [np], addArm (snd c) (snd np).top.cost) | c <- combos, np <- forget arm ]
+      where
+        keep : List (List (Bits32, ProblemPlan h), PlanCost) -> (List (Bits32, ProblemPlan h), PlanCost)
+            -> List (List (Bits32, ProblemPlan h), PlanCost)
+        keep fr x = if any (\y => costDominates (snd y) (snd x)) fr then fr
+                    else x :: filter (\y => not (costDominates (snd x) (snd y))) fr
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Narrow and wide plans.

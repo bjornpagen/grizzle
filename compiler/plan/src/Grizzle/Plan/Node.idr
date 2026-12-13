@@ -472,6 +472,11 @@ methodCost NestedLoopMemoize = 3
 methodCost NestedLoopMaterialize = 4
 methodCost MergeJoinMaterialize = 5
 
+||| Every join method, the list the enumeration filters by `methodViable`.
+public export
+joinMethods : List JoinMethod
+joinMethods = [NestedLoopPlain, HashJoin, MergeJoinPlain, NestedLoopMemoize, NestedLoopMaterialize, MergeJoinMaterialize]
+
 export
 Eq JoinMethod where
   a == b = methodCost a == methodCost b
@@ -693,20 +698,24 @@ inKeyOrderOf r o i so e =
    in andB (isOrderPrefix (map (\c => MkSortKey c SortAsc) (map fst ks)) (deliveredOrder r o))
            (isOrderPrefix (map (\c => MkSortKey c SortAsc) (map snd ks)) (deliveredOrder r i))
 
-||| The viability of a method: a probed inner side only below a plain or memoizing nested loop (Memoize only with a
-||| hashable key, every parameter from the outer side, and no made-unique inner side, which PostgreSQL never
-||| parameterizes); a hash join only with a hashable equi-join key; a merge join only with a mergeable one; a plain merge
+||| The viability of a method, the one test the enumeration generates by and the validator checks by: no made-unique
+||| inner side is probed (PostgreSQL never parameterizes one); a probed inner side only below a plain or memoizing
+||| nested loop (Memoize only with a hashable key and every parameter of the inner side, the relations its probes read
+||| outside itself, from the outer side's output); a hash join only
+||| with a hashable equi-join key; a merge join only with a mergeable one whose order both sides deliver; a plain merge
 ||| join only over a restorable inner scan.
-methodViable : JoinRegion -> JoinMethod -> JoinShape -> Bool -> JoinPlan -> JoinPlan -> Bool
-methodViable r m sh probed o i =
-  let across = edgesAcross r (relsOf o) (relsOf i)
+export
+methodViable : JoinRegion -> JoinMethod -> JoinShape -> JoinPlan -> JoinPlan -> Bool
+methodViable r m sh o i =
+  let params = without (needsOf r i) (relsOf i)
+      probed = not (disjoint params (relsOf o))
+      across = edgesAcross r (relsOf o) (relsOf i)
       hashOk = any (\e => andB e.hashable (not (isNil e.keys))) across
       mergeOk = any (\e => andB e.mergeable (not (isNil e.keys))) across
       ordered = any (inKeyOrderOf r o i (relsOf o)) (filter (\e => andB e.mergeable (not (isNil e.keys))) across)
-   in case m of
+   in if andB (sh == ShapeSemiUniqueInner) probed then False else case m of
         NestedLoopPlain => True
-        NestedLoopMemoize =>
-          andB probed (andB hashOk (andB (subsetOf (needsOf r i) (outputRels o)) (not (sh == ShapeSemiUniqueInner))))
+        NestedLoopMemoize => andB probed (andB hashOk (subsetOf params (outputRels o)))
         NestedLoopMaterialize => not probed
         HashJoin => andB (not probed) hashOk
         MergeJoinMaterialize => andB (not probed) (andB mergeOk ordered)
@@ -714,6 +723,7 @@ methodViable r m sh probed o i =
 
 ||| A join's shape is one its edges admit: a semijoin or antijoin shape only where such an edge applies, an inner
 ||| shape only where none does.
+export
 shapeAdmitted : JoinRegion -> JoinShape -> RelSet -> RelSet -> Bool
 shapeAdmitted r sh so si =
   let special = filter (\e => not (e.kind == JoinInner)) (edgesAcross r so si)
@@ -736,14 +746,13 @@ mismatchesBelow r avail (Scan rel k) =
 mismatchesBelow r avail (Join m sh ps o i) =
   let so = relsOf o
       si = relsOf i
-      probed = not (disjoint (needsOf r i) so)
       (mo, po) = mismatchesBelow r avail o
       (mi, pi) = mismatchesBelow r (if orB (m == NestedLoopPlain) (m == NestedLoopMemoize) then union avail (outputRels o) else avail) i
       here = concatMap (\k => case edgeOf r k of
                                 Found e => if appliesHere e sh so si then [] else [PredicateAtWrongJoin k]
                                 Missing => [PredicateAtWrongJoin k]) ps
       shaped = if shapeAdmitted r sh so si then [] else [JoinShapeWrong ps]
-      viable = if methodViable r m sh probed o i then [] else [MethodNotViable m]
+      viable = if methodViable r m sh o i then [] else [MethodNotViable m]
    in (mo ++ mi ++ here ++ shaped ++ viable, po ++ pi ++ ps)
 
 ||| Every mismatch of a join plan against its region: its leaves are the region's relations, once each, each scanned by
