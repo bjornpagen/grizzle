@@ -283,13 +283,20 @@ export const cUtf8Collation: Collation = { schema: "pg_catalog", name: "pg_c_utf
 export const baseCheck: ArrayCheck = Object.freeze({ kind: "base" })
 
 /**
+ * The collation a column or a domain of `type` states: builtin text the fixed one (cUtf8Collation), as every stored
+ * text, and no other type any.
+ */
+export const collationOf = (type: TypeRef): Collation | "default" =>
+	type.kind === "builtin" && type.name === "text" ? cUtf8Collation : "default"
+
+/**
  * A column of a relation input, a context source or a write's carrier: builtin text names the fixed collation like a
- * stored column, and no other type takes one.
+ * stored column, and no other type takes one (`collationOf`).
  */
 export const columnDefinition = (name: string, type: TypeRef): ColumnDefinition => ({
 	name,
 	type,
-	collation: type.kind === "builtin" && type.name === "text" ? cUtf8Collation : "default"
+	collation: collationOf(type)
 })
 
 /**
