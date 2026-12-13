@@ -3,11 +3,14 @@
  * `t` as `o` whose EXISTS reads `t` again as `a`, every column of `a` it reads equated to `o`'s same one (directly, or
  * by the value `o`'s level fixes) by an equality that is identity, through derived tables and UNION arms read for
  * existence alone, reads `o`'s row: its leaf is printed of no FROM item, `a` read as `o`, and a test reduced to such a
- * core is its WHERE, read as a WHERE reads it (`IS TRUE`, NULL as false) wherever a NULL and a false differ: under a
+ * core is its WHERE (a UNION's arm so reduced its WHERE, ORed with a test of each arm that is not), read as a WHERE reads it (`IS TRUE`, NULL as false) wherever a NULL and a false differ: under a
  * NOT or an OR, or negated (Neon n2 q1-q3, research/SEMI-JOIN). Every other test stands as it was built.
  *
  * Box: one level, its test of each shape: folded directly, negated, as an OR's arm, through a derived table, as a
- * UNION ALL arm beside an arm of another table, nested (a test of `a`'s own row inside `a`'s), reading a column no
+ * UNION ALL arm beside an arm of another table (that arm's gate, a test of the call's own rows, decided first by a CASE
+ * around its own test), as a LATERAL derived table beside another table's row read by the
+ * targets alone (a test of its own, collapsed to its WHERE) or by the WHERE too (standing), as a UNION ALL arm beside an
+ * arm calling a VOLATILE function (folded, never collapsed), nested (a test of `a`'s own row inside `a`'s), reading a column no
  * equality ties where the equalities hold a unique key of `t`, a target reading a placeholder (its leaf folded, the
  * test kept a sub-link so the placeholder stays in the text), `a` sought at `o`'s id and kind as the binding binds it
  * (its correlation its seek's, no conjunct of its WHERE), `a` beside a gate reading no column of the level (folded, the
@@ -97,8 +100,8 @@ export const anExistenceTestOfALevelsOwnRowIsFoldedOntoItExactlyWhereTheLawHolds
 			},
 			{
 				file: "packages/engine/src/sql/same-row.ts",
-				original: "\treadsOnly(statement)\n",
-				replacement: "\ttrue\n",
+				original: "\tif (!readsOnly(statement)) {\n\t\treturn statement\n",
+				replacement: "\tif (false) {\n\t\treturn statement\n",
 				why: "A write's level is folded: under EvalPlanQual a concurrent update swaps the row's new version into o while a's scan reads the snapshot's."
 			},
 			{
@@ -177,9 +180,47 @@ export const anExistenceTestOfALevelsOwnRowIsFoldedOntoItExactlyWhereTheLawHolds
 			},
 			{
 				file: "packages/engine/src/sql/same-row.ts",
-				original: "\tconst where = collapsed(query)\n",
-				replacement: "\tconst where = undefined\n",
+				original: "\t\t: collapsed(query, (arm) => ({\n",
+				replacement: "\t\t: undefined && collapsed(query, (arm) => ({\n",
 				why: "A folded test left a sub-link of a FROM-less core where its WHERE alone is the test."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original: "\t\tconst holds = collapsed(source.query, inside)\n",
+				replacement: "\t\tconst holds = undefined\n",
+				why: "A derived table an existence test reads by its targets alone kept a table: the LATERAL arm's sub-select of no FROM item runs at each row beside it."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original: "\t\tif (readAliases(rest).has(source.alias)) {\n",
+				replacement: '\t\tif (rest.kind === "other") {\n',
+				why: "A derived table the WHERE reads made a test of its own: the condition on its output reads an alias no source declares."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original: "\treturn isNonEmpty(gates)\n",
+				replacement: "\treturn false && isNonEmpty(gates)\n",
+				why: "No gate decided first: each arm whose clause kind the call sends no row of starts its sub-plan at every row to find its one-time filter false."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original: "\tconst where = callsVolatile(query)\n",
+				replacement: "\tconst where = false\n",
+				why: "A test of a VOLATILE call collapsed: its arms' OR runs the call as often as the order PostgreSQL picks, where the UNION ran it once an arm."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original: "\t\t\t\t\t\t\t? truthOf(and(where))\n",
+				replacement: "\t\t\t\t\t\t\t? and(where)\n",
+				why: "A set operation's arm collapsed to its bare WHERE under the OR: a NULL condition makes the OR NULL where the EXISTS was false, so a NOT keeps no row it kept."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original:
+					"\t\t\tif (!rowPerRow(body) || body.among.length > 0 || !dropsNoPlaceholder(body)) {\n\t\t\t\treturn undefined\n\t\t\t}\n\t\t\tif (body.from.length === 0) {\n",
+				replacement:
+					"\t\t\tif (body.among.length > 0 || !dropsNoPlaceholder(body)) {\n\t\t\t\treturn undefined\n\t\t\t}\n\t\t\tif (body.from.length === 0) {\n",
+				why: "A count over a folded row collapsed to the row's WHERE: the count's one row stands where the WHERE fails, so the test holds where it must not."
 			}
 		]
 	}

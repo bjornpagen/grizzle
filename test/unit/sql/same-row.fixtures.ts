@@ -54,6 +54,9 @@ export const shapes = [
 	"orArm",
 	"wrapped",
 	"unionArm",
+	"gatedArm",
+	"lateralArm",
+	"lateralRead",
 	"nested",
 	"keyed",
 	"placeheld",
@@ -73,7 +76,8 @@ export const shapes = [
 	"negatedFact",
 	"counted",
 	"limited",
-	"volatile"
+	"volatile",
+	"volatileArm"
 ] as const
 
 export type Shape = (typeof shapes)[number]
@@ -85,6 +89,10 @@ export const folds = (shape: Shape): boolean =>
 	shape === "orArm" ||
 	shape === "wrapped" ||
 	shape === "unionArm" ||
+	shape === "gatedArm" ||
+	shape === "lateralArm" ||
+	shape === "lateralRead" ||
+	shape === "volatileArm" ||
 	shape === "nested" ||
 	shape === "keyed" ||
 	shape === "placeheld" ||
@@ -221,6 +229,8 @@ const unsoughtLeafOf = (shape: Shape, extra: ReadonlyArray<Expr>): SelectCore =>
 			eq(col("a", "k"), shape === "otherValue" ? param(2, types.smallint) : kind),
 			...(shape === "notIdentical" ? [eq(col("a", "f"), col("o", "f"))] : []),
 			...(shape === "keyed" ||
+			shape === "lateralArm" ||
+			shape === "lateralRead" ||
 			shape === "listed" ||
 			shape === "keyedCounted" ||
 			shape === "throughDerived"
@@ -262,6 +272,26 @@ const levelFrom = (shape: Shape): ReadonlyArray<FromItem> =>
 					]
 				: [table(schema, "t", "o")]
 
+/**
+ * `u`'s row at `o`'s id beside a LATERAL derived table of `leaf` (`lateralArm`), its output read by the targets alone, an
+ * existence test's own of `leaf` once folded; or by the WHERE too (`lateralRead`), so the table stands.
+ */
+const lateralCore = (shape: "lateralArm" | "lateralRead", leaf: OperandSelect): SelectCore =>
+	core(
+		[targetAs(col("d", "id"), "id")],
+		[
+			{
+				kind: "joins",
+				first: table(schema, "u", "b"),
+				steps: [{ kind: "cross", source: derived(leaf, "d", true) }]
+			}
+		],
+		[
+			eq(col("b", "id"), col("o", "id")),
+			...(shape === "lateralRead" ? [eq(col("d", "id"), col("b", "id"))] : [])
+		]
+	)
+
 /** The test's query, `a`'s leaf under the shape's wrappers. */
 const testQuery = (shape: Shape): OperandSelect => {
 	const leaf = leafOf(shape, [conditionOn(shape, "a")])
@@ -269,16 +299,20 @@ const testQuery = (shape: Shape): OperandSelect => {
 		case "wrapped":
 			return operandSelect(core([target(one)], [derived(operandSelect(leaf), "d", false)], []))
 		case "unionArm":
+		case "gatedArm":
 			return operandSelect(
 				operandUnionAll([
 					leaf,
 					core(
 						[targetAs(col("b", "id"), "id")],
 						[table(schema, "u", "b")],
-						[eq(col("b", "id"), col("o", "id"))]
+						[eq(col("b", "id"), col("o", "id")), ...(shape === "gatedArm" ? [gate] : [])]
 					)
 				])
 			)
+		case "lateralArm":
+		case "lateralRead":
+			return operandSelect(lateralCore(shape, operandSelect(leaf)))
 		case "throughDerived":
 			return operandSelect(
 				core(
@@ -294,6 +328,17 @@ const testQuery = (shape: Shape): OperandSelect => {
 			)
 		case "limited":
 			return { ...operandSelect(leaf), limit: { kind: "count", count: one } }
+		case "volatileArm":
+			return operandSelect(
+				operandUnionAll([
+					leaf,
+					core(
+						[targetAs(col("o", "id"), "id")],
+						[],
+						[eq(call("pg_try_advisory_xact_lock", [lit.int(5, types.bigint)]), lit.bool(true))]
+					)
+				])
+			)
 		case "volatile":
 			return operandSelect(
 				leafOf(shape, [
@@ -407,16 +452,73 @@ export const foldedByHand = (shape: Shape): Select => {
 			case "orArm":
 				return { kind: "or", args: [truth, eq(col("o", "id"), lit.int(7, types.integer))] }
 			case "unionArm":
+				return {
+					kind: "or",
+					args: [
+						truth,
+						exists(writtenSublink, () =>
+							operandSelect(
+								core(
+									[targetAs(col("b", "id"), "id")],
+									[table(schema, "u", "b")],
+									[eq(col("b", "id"), col("o", "id"))]
+								)
+							)
+						)
+					]
+				}
+			case "gatedArm":
+				return {
+					kind: "or",
+					args: [
+						truth,
+						{
+							kind: "case",
+							whens: [
+								{
+									when: gate,
+									result: exists(writtenSublink, () =>
+										operandSelect(
+											core(
+												[targetAs(col("b", "id"), "id")],
+												[table(schema, "u", "b")],
+												[eq(col("b", "id"), col("o", "id"))]
+											)
+										)
+									)
+								}
+							],
+							else: lit.bool(false)
+						}
+					]
+				}
+			case "lateralArm":
+				return exists(writtenSublink, () =>
+					operandSelect(
+						core(
+							[target(one)],
+							[table(schema, "u", "b")],
+							[eq(col("b", "id"), col("o", "id")), holds]
+						)
+					)
+				)
+			case "volatileArm":
 				return exists(writtenSublink, () =>
 					operandSelect(
 						operandUnionAll([
 							core([targetAs(col("o", "id"), "id")], [], [holds]),
 							core(
-								[targetAs(col("b", "id"), "id")],
-								[table(schema, "u", "b")],
-								[eq(col("b", "id"), col("o", "id"))]
+								[targetAs(col("o", "id"), "id")],
+								[],
+								[eq(call("pg_try_advisory_xact_lock", [lit.int(5, types.bigint)]), lit.bool(true))]
 							)
 						])
+					)
+				)
+			case "lateralRead":
+				return exists(writtenSublink, () =>
+					operandSelect(
+						lateralCore(shape, operandSelect(core([targetAs(col("o", "id"), "id")], [], [holds])))
 					)
 				)
 			case "nested":
@@ -433,18 +535,7 @@ export const foldedByHand = (shape: Shape): Select => {
 				return { kind: "case", whens: [{ when: gate, result: holds }], else: lit.bool(false) }
 			case "throughDerived":
 				return exists(writtenSublink, () =>
-					operandSelect(
-						core(
-							[target(one)],
-							[viaOf()],
-							[
-								eq(col("m", "id"), col("o", "id")),
-								exists(writtenSublink, () =>
-									operandSelect(core([targetAs(col("o", "id"), "id")], [], [holds]))
-								)
-							]
-						)
-					)
+					operandSelect(core([target(one)], [viaOf()], [eq(col("m", "id"), col("o", "id")), holds]))
 				)
 			case "keyedCounted":
 				return exists(writtenSublink, () =>

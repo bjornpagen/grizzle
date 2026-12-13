@@ -12,7 +12,9 @@
  *
  * Oracle: specification, the rules over the stored rows (held-row.fixtures.ts `expected`): the window holds the first
  * ten keys no required clause fails and some alternative holds of, or every such key where none is sent, a key of no
- * Doc row failing nothing and holding nothing; and Doc read at most twice a walked facet row, once a test.
+ * Doc row failing nothing and holding nothing; Doc read at most twice a walked facet row, once a test; and no set
+ * operation run a walked row, each arm of a test an expression of the held row (qti-pie TIMEBACK-PERF at afa4dc6a: a
+ * Sort, a Unique and an Append over a Result an arm, at each of 3,437,991 driven keys).
  *
  * Features: each pg_class state; a required clause, an alternative, no clause sent.
  */
@@ -51,7 +53,7 @@ export const aWalksTestsReadTheirOneRowOnceATestAndAgreeWithTheRules = property.
 			}),
 	oracle: {
 		kind: "specification",
-		name: "the rules over the stored rows, a key of no Doc row failing and holding nothing; Doc read at most once a test a walked row, with no advice in force, in any pg_class state"
+		name: "the rules over the stored rows, a key of no Doc row failing and holding nothing; Doc read at most once a test a walked row and no set operation run a walked row, with no advice in force, in any pg_class state"
 	},
 	kept: [],
 	kills: [
@@ -66,6 +68,13 @@ export const aWalksTestsReadTheirOneRowOnceATestAndAgreeWithTheRules = property.
 			original: "\t\t\t\tconst query = ctes.get(source.name)\n",
 			replacement: "\t\t\t\tconst query = undefined\n",
 			why: "A CTE's column taken for no identity: the walk's key, read through the page's CTE of facet rows, equates no arm to the held read, and each arm reads Doc again."
+		},
+		{
+			file: "packages/engine/src/sql/same-row.ts",
+			original:
+				'\t\t\tif (body.op !== "UNION" && body.op !== "UNION ALL") {\n\t\t\t\treturn undefined\n',
+			replacement: "\t\t\tif (body.arms.length > 0) {\n\t\t\t\treturn undefined\n",
+			why: "A required clause's UNION of arms, each folded to a sub-select of no FROM item, kept whole: each walked row runs an Append, a Sort and a Unique over a Result an arm."
 		}
 	]
 })
