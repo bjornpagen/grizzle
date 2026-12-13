@@ -21,8 +21,6 @@ modules = Grizzle.Access.Endpoint
         , Grizzle.Analysis.Cover
         , Grizzle.Analysis.Cycles
         , Grizzle.Analysis.Delta
-        , Grizzle.Analysis.Delta.Block
-        , Grizzle.Analysis.Delta.Seeks
         , Grizzle.Analysis.Delta.Shape
         , Grizzle.Analysis.Delta.Term
         , Grizzle.Analysis.Entails
@@ -34,5 +32,4 @@ modules = Grizzle.Access.Endpoint
         , Grizzle.Analysis.Storage
         , Grizzle.Analysis.Storage.Decide
         , Grizzle.Analysis.Storage.Input
-        , Grizzle.Analysis.Storage.Query
         , Grizzle.Analysis.SummaryGraph

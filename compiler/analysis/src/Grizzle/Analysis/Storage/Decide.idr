@@ -11,7 +11,6 @@ import Grizzle.Refusal
 import Grizzle.Analysis.Delta.Shape
 import Grizzle.Analysis.Delta.Term
 import Grizzle.Analysis.Delta
-import Grizzle.Analysis.Delta.Seeks
 import Grizzle.Analysis.Storage.Input
 
 %default total
@@ -36,7 +35,6 @@ data ComputedReason : Type where
   ||| A distinct at its output would key each row's multiplicity by the whole row, too wide for an index entry.
   RowTooWideForMultiplicity : ComputedReason
   NotIncrementalIn : (program : DeclPath) -> NonEmpty Gap -> ComputedReason
-  DeltaScansIn : (program : DeclPath) -> NonEmpty Unreached -> ComputedReason
 
 ||| A stored relation's maintenance in one program.
 public export
@@ -44,9 +42,8 @@ record ProgramDelta where
   constructor MkProgramDelta
   program : DeclPath
   delta : Delta
-  seeks : List SeekNeed
 
-||| Every program that changes what a stored relation reads has its delta, every statement of it a seek.
+||| Every program that changes what a stored relation reads has its delta.
 public export
 record BoundedDeltaPlan where
   constructor MkBoundedDeltaPlan
@@ -72,12 +69,10 @@ data Storage : Type where
 public export
 data MaintenanceAction : Type where
   ||| Apply a stored relation's delta by its representation's kernel.
-  Maintain : (rel : QualName) -> (at : JsonPath) -> MultiplicityRep -> Delta -> (seeks : List SeekNeed)
-          -> MaintenanceAction
+  Maintain : (rel : QualName) -> (at : JsonPath) -> MultiplicityRep -> Delta -> MaintenanceAction
   ||| Check a denial constraint on the delta of its violation query (the shape and its delta): the consolidated rows
-  ||| of positive weight are none. Only an incremental check whose every read is a seek is one; any other is refused.
-  CheckDenial : (constraint : DeclPath) -> (at : JsonPath) -> OpShape -> Delta -> (seeks : List SeekNeed)
-             -> MaintenanceAction
+  ||| of positive weight are none. Only an incremental check is one; any other is refused.
+  CheckDenial : (constraint : DeclPath) -> (at : JsonPath) -> OpShape -> Delta -> MaintenanceAction
 
 ||| One statement of a stored relation's kernel, each taking its rows in key order (so two writers of one relation
 ||| never wait on each other both ways).
@@ -106,19 +101,17 @@ kernelOf Multiplicity = MkNonEmpty AddWeights [DropZeros, InsertNew]
 ||| The node of the description an action serves.
 export
 actionAt : MaintenanceAction -> JsonPath
-actionAt (Maintain _ at _ _ _) = at
-actionAt (CheckDenial _ at _ _ _) = at
+actionAt (Maintain _ at _ _) = at
+actionAt (CheckDenial _ at _ _) = at
 
 public export
 MaintenancePlan : Type
 MaintenancePlan = List MaintenanceAction
 
-||| Why a checked constraint cannot be checked in a write program within the bound: a statement of its delta reads
-||| these relations at no column of the changed rows (a scan on the write path), or its violation query has no
-||| incremental form there. A compile refusal at the constraint's node, never a whole-query check.
+||| Why a checked constraint cannot be checked in a write program: its violation query has no incremental form there.
+||| A compile refusal at the constraint's node, never a whole-query check.
 public export
 data CheckFault : Type where
-  CheckScans : (relations : NonEmpty QualName) -> CheckFault
   CheckNotIncremental : NonEmpty Gap -> CheckFault
 
 public export
@@ -209,20 +202,9 @@ maintainable rep shape (p :: ps) =
   case deltaOf (StoredAs rep) p.effects shape of
     Unaffected => maintainable rep shape ps
     NotIncremental gs => Unbounded (NotIncrementalIn p.path gs)
-    Incremental d => case deltaSeeks (StoredAs rep) shape d of
-      Scans us => Unbounded (DeltaScansIn p.path us)
-      Seeked seeks => case maintainable rep shape ps of
-        AllBounded rest => AllBounded (MkProgramDelta p.path d seeks :: rest)
-        other => other
-
-||| The seeks a stored relation's own maintenance makes on its table: an aggregate's affected group row, by its group
-||| columns (its key); a top-k's affected group's rows, by its group columns, to delete before the recompute.
-ownSeeks : DerivedInput -> OpShape -> List SeekNeed
-ownSeeks d shape = case outputNode shape of
-  -- (An aggregate over no group reads its one row: the table holds no other.)
-  Aggregate _ group _ _ => [MkSeekNeed d.name (map fst group) [] (map fst d.outputs) AtMostOne]
-  TopK _ group _ _ => [MkSeekNeed d.name (map fst group) [] (map fst d.outputs) ByDegree]
-  _ => []
+    Incremental d => case maintainable rep shape ps of
+      AllBounded rest => AllBounded (MkProgramDelta p.path d :: rest)
+      other => other
 
 decideOne : StorageInput -> DerivedInput -> OpShape -> Storage
 decideOne input d shape =
@@ -239,10 +221,7 @@ decideOne input d shape =
             (Multiplicity, RowTooWide) => Computed RowTooWideForMultiplicity
             _ => case maintainable rep shape input.programs of
               Unbounded reason => Computed reason
-              AllBounded deltas =>
-                let own = ownSeeks d shape
-                    plan = MkBoundedDeltaPlan (map (\x => { seeks $= (own ++) } x) deltas)
-                in Stored (MkStoredPlan d.at (MkNonEmpty b bs) rep d.keys plan)
+              AllBounded deltas => Stored (MkStoredPlan d.at (MkNonEmpty b bs) rep d.keys (MkBoundedDeltaPlan deltas))
 
 ||| How the definitions after a decision read the relation: its table, its definition inline, or, where it equals
 ||| another relation, however that one is read (a base relation's table, or a derived one's own reading, decided
@@ -336,7 +315,7 @@ maintenanceIn derived input done p = do
   where
     maintainAction : (QualName, Storage) -> MaintenancePlan
     maintainAction (rel, Stored plan) =
-      concatMap (\x => if x.program == p.path then [Maintain rel plan.at plan.rep x.delta x.seeks] else [])
+      concatMap (\x => if x.program == p.path then [Maintain rel plan.at plan.rep x.delta] else [])
                 plan.plan.perProgram
     maintainAction _ = []
 
@@ -350,21 +329,13 @@ maintenanceIn derived input done p = do
     refuse : ConstraintInput -> CheckFault -> Either Ice (MaintenancePlan, List CheckRefusal)
     refuse c fault = Right ([], [MkCheckRefusal c.path c.at p.path fault])
 
-    scanned : OpShape -> Unreached -> List QualName
-    scanned s u = map (.rel) (concatMap tableLeaves (nodeOf u.position s ++ inputOf u.position s))
-
     checkAction : ConstraintInput -> Either Ice (MaintenancePlan, List CheckRefusal)
     checkAction c = do
       shape <- resolve derived done.resolved c.violation
       eff <- effects
       case violationDelta eff shape of
         ImpliedByPolarity => Right ([], [])
-        CheckDelta s d => case deltaSeeks NotStored s d of
-          Seeked seeks => Right ([CheckDenial c.path c.at s d seeks], [])
-          Scans us => case neFromList (concatMap (scanned s) (neToList us)) of
-            HasElements rels => refuse c (CheckScans rels)
-            EmptyList =>
-              Left (MkIce ("the delta check of " ++ c.path.declName.name ++ " scans a position that reads no relation"))
+        CheckDelta s d => Right ([CheckDenial c.path c.at s d], [])
         CheckWhole _ gaps => refuse c (CheckNotIncremental gaps)
 
 ||| The storage of every derived relation and every write program's maintenance, over the decision's reading of the

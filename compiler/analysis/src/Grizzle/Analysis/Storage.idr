@@ -3,7 +3,7 @@
 |||
 ||| First run (research/NEXT/E2E-SLICE.md, the stub rule): `decideStorage` decides no storage. Every derived relation
 ||| is `Computed`, which equals its definition in every state, so it states no fact it has not established; no write
-||| maintains anything and no seek is demanded. A denial constraint is refused before this pass (Check.Schema) until
+||| maintains anything. A denial constraint is refused before this pass (Check.Schema) until
 ||| the real decision reads the logical IR, since a constraint this pass does not check would be one no write checks.
 module Grizzle.Analysis.Storage
 
@@ -13,10 +13,8 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Check.Schema
 import Grizzle.Analysis.Entails
-import Grizzle.Analysis.Index
 import Grizzle.Logical.Build
 import Grizzle.Analysis.Delta.Shape
-import Grizzle.Analysis.Delta.Seeks
 import Grizzle.Analysis.Storage.Decide
 
 %default total
@@ -46,7 +44,6 @@ refusalOf : CheckRefusal -> Refusal
 refusalOf r = MkRefusal (InDescription r.at) (kindOf r.fault)
   where
     kindOf : CheckFault -> RefusalKind
-    kindOf (CheckScans rels) = ConstraintCheckScans r.constraint.declName r.program rels
     kindOf (CheckNotIncremental _) = ConstraintCheckNotIncremental r.constraint.declName r.program
 
 ||| Each decision with its proof, or the refusals of the constraints no write can check within the bound.
@@ -82,18 +79,3 @@ maintenanceOf plan path = go plan.maintenance
     go : List (DeclPath, MaintenancePlan) -> MaintenancePlan
     go [] = []
     go ((p, m) :: ms) = if p == path then m else go ms
-
-export
-actionNeeds : MaintenanceAction -> List SeekNeed
-actionNeeds (Maintain _ _ _ _ seeks) = seeks
-actionNeeds (CheckDenial _ _ _ _ seeks) = seeks
-
-||| Every seek the maintenance and the delta checks make, as the index planner's demands, each with the program it
-||| serves; the planner owes each a cover. (A stored relation's own key is its table's primary key.)
-export
-storageNeeds : StoragePlan -> List SeekDemand
-storageNeeds plan =
-  concatMap (\m => concatMap (\a => map (demandOf (fst m) (actionAt a)) (actionNeeds a)) (snd m)) plan.maintenance
-  where
-    demandOf : DeclPath -> JsonPath -> SeekNeed -> SeekDemand
-    demandOf origin at n = MkSeekDemand n.rel (map cast n.bound) (map cast n.ordered) (ReadsColumns (map cast n.returns)) origin at
