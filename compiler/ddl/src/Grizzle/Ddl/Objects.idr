@@ -193,11 +193,7 @@ constraintsOf cs tc q t tq pk = go [pk] (relationConstraints cs q)
       else andThen (traverseO user cols) (\us => andThen (keyShape (map (spell . UserColumn) us)) (\shape =>
              mapOutcome (\(ks, fs) => (UniqueKey (uniqueIdent t us) shape :: ks, fs)) (go (cols :: seen) rest)))
     go seen (InclusionOut k _ _ :: rest) = case findFirst (\i => i.path == k) (resolvedInclusions cs) of
-      Found i => case i.enforcement of
-        Immediate => foreignKey seen i rest
-        -- No native key can reference a non-key target (42830): a constraint check probes an index at commit (not built).
-        AtCommit  => mapOutcome snd (both (andThen (constraintPath cs k) (\p => the (Outcome ()) (notYet p
-                       ("an inclusion dependency onto a non-key target, checked at commit: " ++ k.declName.name)))) (go seen rest))
+      Found i => foreignKey seen i rest
       Missing => ice ("an inclusion dependency the checker did not resolve: " ++ k.declName.name)
     go seen (InclusionIn _ _ _ _ :: rest)   = go seen rest
     go seen (DenseSequenceOf _ _ :: rest)    = ice "a dense sequence reached DDL (Check.Schema refuses it)"
@@ -205,6 +201,9 @@ constraintsOf cs tc q t tq pk = go [pk] (relationConstraints cs q)
       Found sql => andThen (user k.declName.name) (\kn =>
         mapOutcome (\(ks, fs) => (RowCheck (tupleCheckIdent t kn) sql :: ks, fs)) (go seen rest))
       Missing => ice ("tuple constraint " ++ declKey k ++ " has no built check")
+    -- No native key states it (a selected side, or a non-key target: 42830): a check at commit probes an index (not built).
+    go seen (CommitInclusionOf k _ _ _ at :: rest) = mapOutcome snd (both (the (Outcome ()) (notYet at
+      ("an inclusion dependency no FOREIGN KEY states (a selected side, or a target that is not the parent's key), checked at commit: " ++ k.declName.name))) (go seen rest))
 
     foreignKey seen i rest =
       andThen (traverseO (\(c, pc) => andThen (user c) (\cu => mapOutcome (\pu => (cu, pu)) (user pc))) (neToList i.columns)) (\ups =>

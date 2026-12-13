@@ -1,11 +1,19 @@
 ||| The checker's decisions on metis's real schemas (metis 2d2ed40e, NEXT-ORACLE's audit), run: the bound of analytics'
 ||| ReadingAttempt key text by the product of its two patterns, an inclusion of a text whose language lies inside its target's,
-||| an enumeration subset inside its full enumeration, and an index probing a non-key target. Exits 1 on any failure.
+||| an enumeration subset inside its full enumeration, and an index probing a non-key target; and on QTI's pantry
+||| (qti-pie 59868524, CONSUMER-QTI's import, cases/qti-pantry.desc): no constraint side's selection is refused, and an
+||| unknown attribute in a selection is. Exits 1 on any failure.
 module CheckRun
 
 import System
+import System.File
 import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.Json
+import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Decode
 import Grizzle.Check.Schema
 import ElabRun
 
@@ -35,6 +43,37 @@ check what ok = do
   putStrLn ((if ok then "ok   " else "FAIL ") ++ what)
   pure ok
 
+-- Whether a path passes through a side's `where`.
+inWhere : JsonPath -> Bool
+inWhere [] = False
+inWhere (AtKey "where" :: _) = True
+inWhere (_ :: rest) = inWhere rest
+
+refusalsOf : Outcome a -> List Refusal
+refusalsOf (Refused (MkNonEmpty r rs)) = r :: rs
+refusalsOf _ = []
+
+pathOf : Refusal -> JsonPath
+pathOf r = case r.at of
+  InDescription p => p
+  _ => []
+
+-- QTI pantry: six inclusion dependencies select their child side (`where`); none is refused there.
+covering
+pantry : IO Bool
+pantry = do
+  Right text <- readFile "cases/qti-pantry.desc"
+    | Left _ => check "cases/qti-pantry.desc reads" False
+  case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded _ => check "cases/qti-pantry.desc decodes" False
+    Decoded i => do
+      let rs = refusalsOf (checkSchema i.description)
+      traverse_ (\r => putStrLn ("     " ++ printJsonPath (pathOf r))) (filter (inWhere . pathOf) rs)
+      check "QTI pantry: no refusal inside a constraint side's selection" (not (any (inWhere . pathOf) rs))
+
+person : QualName
+person = MkQualName (MkSchemaName "Qti") "Document"
+
 covering
 main : IO ()
 main = do
@@ -55,5 +94,14 @@ main = do
           (not (typeWithin [] (TypeEnum partKind SubsetEvery) (TypeEnum partKind (SubsetSome (MkNonEmpty testKind [])))))
   i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits [] [TypeText [pat "^.{1,255}$"] BytesUnbounded])
   i2 <- check "no index can probe an unbounded text" (not (probeIndexFits [] [TypeText [] BytesUnbounded]))
+  w1 <- check "a selection over its side's own attribute and a literal is no refusal"
+          (null (selectionRefusals person ["root"] [] (ExprCompare CompareEq (ExprField (MkName "root" Refl)) (ExprLiteral (ValueBoolean True)))))
+  w2 <- check "a selection naming an attribute its side lacks is UnknownAttribute at the leaf"
+          (case selectionRefusals person ["root"] [] (ExprCompare CompareEq (ExprField (MkName "kind" Refl)) (ExprLiteral (ValueBoolean True))) of
+             [r] => case r.kind of { UnknownAttribute _ "kind" _ => pathOf r == [AtKey "left"]; _ => False }
+             _ => False)
+  w3 <- check "a selection's semijoin is refused, naming the construct"
+          (length (selectionRefusals person ["root"] [] (ExprSemijoin (SourceRelation (MkName "Document" Refl)) [])) == 1)
+  q <- pantry
   el <- elabChecks
-  if all id [b, t1, t2, e1, e2, i1, i2, el] then exitSuccess else exitWith (ExitFailure 1)
+  if all id [b, t1, t2, e1, e2, i1, i2, w1, w2, w3, q, el] then exitSuccess else exitWith (ExitFailure 1)
