@@ -32,6 +32,8 @@ record SeekNeed where
   rel : QualName
   bound : List Col
   ordered : List Col
+  ||| The columns the statement reads from each row the seek finds.
+  returns : List Col
   fanOut : FanOut
 
 ||| A position no equality from a term's delta rows reaches: its statement would scan it.
@@ -100,8 +102,8 @@ mutual
   ||| fuel running out reports the position unreached, never reached.
   seekPos : Nat -> List ColRef -> Pos -> List Col -> Reach
   seekPos _ _ (PLeaf _ Constant _) _ = noReach
-  seekPos _ order (PLeaf n (Table rel keys) _) bound =
-    MkReach [MkSeekNeed rel bound (orderAt order n) (fanOutOf keys bound)] []
+  seekPos _ order (PLeaf n (Table rel keys) reads) bound =
+    MkReach [MkSeekNeed rel bound (orderAt order n) reads (fanOutOf keys bound)] []
   seekPos fuel order (PInner _ cols input) bound = seekInput fuel order input (mappedCols cols bound)
   seekPos _ _ (PUse n _ _) _ = MkReach [] [n]
 

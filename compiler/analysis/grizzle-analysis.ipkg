@@ -17,5 +17,6 @@ modules = Grizzle.Analysis.Bounds
         , Grizzle.Analysis.Delta.Term
         , Grizzle.Analysis.Entails
         , Grizzle.Analysis.Index
+        , Grizzle.Analysis.Storage
         , Grizzle.Analysis.Storage.Decide
         , Grizzle.Analysis.Storage.Input

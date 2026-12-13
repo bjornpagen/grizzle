@@ -184,10 +184,10 @@ maintainable rep shape (p :: ps) =
 
 ||| The seeks a stored relation's own maintenance makes on its table: an aggregate's affected group row, by its group
 ||| columns (its key); a top-k's affected group's rows, by its group columns, to delete before the recompute.
-ownSeeks : QualName -> OpShape -> List SeekNeed
-ownSeeks rel shape = case outputNode shape of
-  Aggregate _ group _ _ => [MkSeekNeed rel (map fst group) [] AtMostOne]
-  TopK _ group _ _ => [MkSeekNeed rel (map fst group) [] ByDegree]
+ownSeeks : DerivedInput -> OpShape -> List SeekNeed
+ownSeeks d shape = case outputNode shape of
+  Aggregate _ group _ _ => [MkSeekNeed d.name (map fst group) [] (map fst d.outputs) AtMostOne]
+  TopK _ group _ _ => [MkSeekNeed d.name (map fst group) [] (map fst d.outputs) ByDegree]
   _ => []
 
 decideOne : StorageInput -> DerivedInput -> OpShape -> Storage
@@ -206,7 +206,7 @@ decideOne input d shape =
             _ => case maintainable rep shape input.programs of
               Unbounded reason => Computed reason
               AllBounded deltas =>
-                let own = ownSeeks d.name shape
+                let own = ownSeeks d shape
                     plan = MkBoundedDeltaPlan (map (\x => { seeks $= (own ++) } x) deltas)
                 in Stored (MkStoredPlan (MkNonEmpty b bs) rep d.keys plan)
 
