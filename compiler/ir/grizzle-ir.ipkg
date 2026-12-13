@@ -6,3 +6,8 @@ package grizzle-ir
 
 depends = grizzle-core
 sourcedir = "src"
+opts = "--total"
+
+modules = Grizzle.Name,
+          Grizzle.Sql.Ast,
+          Grizzle.Scalar.Registry
