@@ -22,7 +22,8 @@ import type {
 	PlStatement,
 	Select,
 	StageCopy,
-	AddedTable
+	AddedTable,
+	CarrierTable
 } from "#compiler/sql/ast.ts"
 import { transitionTables } from "#compiler/sql/ast.ts"
 import {
@@ -550,6 +551,13 @@ export type StageStatement =
 			 * runs alone, before the session's first apply (load/served.ts ServedLoadForm `creates`). */
 			readonly kind: "createAdded"
 			readonly added: AddedTable
+	  }
+	| {
+			/** A load's carrier table (sql/ast.ts CarrierTable): its CREATE TEMP TABLE IF NOT EXISTS ... ON COMMIT DELETE
+			 * ROWS, of its columns alone, no constraint and no index, and INSERT and SELECT on it granted to PUBLIC, as an
+			 * added table's (`createAdded`), sent as its commands are, before the session's first apply. */
+			readonly kind: "createCarrier"
+			readonly carrier: CarrierTable
 	  }
 
 /** The columns of the sign-in carrier, each text: a login's role, and the SCRAM verifier it signs in by. */

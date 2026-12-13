@@ -32,7 +32,6 @@ import {
 import type { InputKey } from "#compiler/core/certificate.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { artifactFormat } from "#compiler/core/format-version.ts"
-import type { TypeRef } from "#compiler/core/literal.ts"
 import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
@@ -69,6 +68,7 @@ import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { typlens } from "#compiler/schema/representability.ts"
 import {
 	type AddedTable,
+	type CarrierTable,
 	type Cte,
 	type CteBody,
 	ctesOfWith,
@@ -88,6 +88,7 @@ import {
 	type StageCopy,
 	type StagedRead,
 	type StageKind,
+	stageTypeRef,
 	type Target,
 	selectNames,
 	targetColumnName,
@@ -115,13 +116,15 @@ import {
 	notExists,
 	or,
 	provedCore,
+	provedSelect,
 	select,
 	target,
 	targetAs,
 	types,
 	withOf
 } from "#compiler/sql/build.ts"
-import type { NameMap } from "#compiler/sql/naming.ts"
+import { carrierSetting, settingCarrier, settingRead } from "#compiler/sql/carriers.ts"
+import type { CarrierName, NameMap } from "#compiler/sql/naming.ts"
 import {
 	printObjectName,
 	printStatement,
@@ -580,7 +583,7 @@ const carrierFills = (statement: Dml, lineage: Lineage, carriers: Map<string, Tr
 		core: (level) => {
 			for (const t of level.targets) {
 				const fill = carrierFill(t.expr)
-				if (fill !== undefined) {
+				if (fill?.kind === "column") {
 					carriers.set(fill.setting, lineage.expr(fill.value, level, top))
 				}
 			}
@@ -589,26 +592,127 @@ const carrierFills = (statement: Dml, lineage: Lineage, carriers: Map<string, Tr
 	}).dml(statement)
 }
 
-/** The setting and the aggregated value of a carrier's fill (carrierFills), none for any other expression. */
-const carrierFill = (e: Expr): { readonly setting: string; readonly value: Expr } | undefined => {
+/**
+ * What a target of a carrier's fill sets (write/carriers/carriers.ts carrierStash, emptyStash): a column's setting, to
+ * the array of `value` over its core's rows (`column`); a carrier of no column's count, to its core's count of rows
+ * (`count`); or a setting, to its text over no row (`empty`).
+ */
+type CarrierFill =
+	| { readonly kind: "column"; readonly setting: string; readonly value: Expr }
+	| { readonly kind: "count"; readonly setting: string }
+	| { readonly kind: "empty"; readonly setting: string }
+
+/** The carrier's fill a target's expression `e` is (CarrierFill), none for any other expression. */
+const carrierFill = (e: Expr): CarrierFill | undefined => {
 	if (e.kind !== "call" || e.fn.kind !== "builtin" || e.fn.name !== "set_config") {
 		return undefined
 	}
-	const [name, aggregated] = e.args
-	if (name?.kind !== "literal" || name.value.kind !== "text" || aggregated === undefined) {
+	const [name, set] = e.args
+	if (name?.kind !== "literal" || name.value.kind !== "text" || set === undefined) {
 		return undefined
 	}
-	let value: Expr | undefined
+	const setting = name.value.value
+	if (set.kind === "literal") {
+		return { kind: "empty", setting }
+	}
+	const calls: Array<Extract<Expr, { readonly kind: "call" }>> = []
 	new Transform({
 		...identityHooks,
 		expr: (x) => {
-			if (value === undefined && x.kind === "call" && x.fn.kind === "arrayAgg") {
-				value = x.args[0]
+			if (x.kind === "call") {
+				calls.push(x)
 			}
 			return x
 		}
-	}).expr(aggregated)
-	return value === undefined ? undefined : { setting: name.value.value, value }
+	}).expr(set)
+	const value = calls.find((x) => x.fn.kind === "arrayAgg")?.args[0]
+	if (value !== undefined) {
+		return { kind: "column", setting, value }
+	}
+	return calls.some((x) => x.star)
+		? { kind: "count", setting }
+		: defect(`a carrier's fill of ${setting} sets neither an array of its rows nor their count`)
+}
+
+/**
+ * `statement` with every carrier's fill (CarrierFill) turned into the insert of its rows into the carrier's table
+ * (sql/ast.ts CarrierTable, by its carrier, `tables`): each core of fills, the one row a carrier's stash aggregates its
+ * source into (write/carriers/carriers.ts carrierStash, its riding form ridingStash among them), becomes, for each
+ * carrier it fills, a data-modifying CTE of the statement's own WITH, after every CTE it states, `INSERT INTO
+ * pg_temp.<table> (<columns>) SELECT <each column's value, at the table's type> FROM <the core's source>`, of no column
+ * for a carrier of none, a row per row of its source, as many as its count counted, and none for an emptied fill, whose
+ * table its transaction finds empty already (ON COMMIT DELETE ROWS); and the core itself the same targets, each `true`,
+ * over no row, so no select of the statement calls set_config and its stratum is its writes alone (`stratumOf`). A core
+ * of fills and other targets, a fill of a carrier no table holds, or a fill missing a column of its carrier's, is an
+ * internal compiler error.
+ */
+const carriersInserted = (statement: Dml, tables: ReadonlyMap<CarrierName, CarrierTable>): Dml => {
+	const inserts: Array<Cte> = []
+	const filled = new Transform({
+		...identityHooks,
+		core: (level) => {
+			const fills = level.targets.map((t) => carrierFill(t.expr))
+			if (fills.every((f) => f === undefined)) {
+				return level
+			}
+			const each = fills.map((f) => f ?? defect("a core of a carrier's fill sets carriers alone"))
+			const byCarrier = new Map<CarrierName, Array<CarrierFill>>()
+			for (const fill of each) {
+				const carrier = defined(
+					settingCarrier(fill.setting),
+					`the carrier of setting ${fill.setting}`
+				)
+				byCarrier.getOrInsertComputed(carrier, () => []).push(fill)
+			}
+			for (const [carrier, own] of byCarrier) {
+				if (own.every((f) => f.kind === "empty")) {
+					continue
+				}
+				const table = defined(
+					tables.get(carrier),
+					`the table of carrier ${carrier}, which a load fills`
+				)
+				const values = table.columns.map((c) => {
+					const setting = carrierSetting(carrier, c.name)
+					const fill = own.find((f) => f.setting === setting)
+					const value =
+						fill?.kind === "column"
+							? fill.value
+							: defect(`carrier ${carrier}'s fill sets its column ${c.name} to its rows`)
+					const travelled = value.kind === "cast" ? value.expr : value
+					return target(cast(travelled, stageTypeRef(c.kind.type)))
+				})
+				if (
+					!isNonEmpty(table.columns) &&
+					!own.some((f) => f.kind === "count" && f.setting === carrierSetting(carrier, undefined))
+				) {
+					defect(`carrier ${carrier} of no column is filled with its count of rows`)
+				}
+				inserts.push(
+					cte(`load_carrier${String(inserts.length + 1)}`, {
+						kind: "insert",
+						with: { kind: "none" },
+						table: { schema: "pg_temp", name: table.name },
+						alias: { kind: "table" },
+						onConflict: { kind: "none" },
+						returning: [],
+						columns: table.columns.map((c) => c.name),
+						source: { kind: "query", query: provedSelect("keyed", values, level.from, level.where) }
+					})
+				)
+			}
+			return provedCore(
+				"oneRow",
+				level.targets.map((t) => ({ ...t, expr: lit.bool(true) })),
+				[],
+				[lit.bool(false)]
+			)
+		}
+	}).dml(statement)
+	const [first, ...rest] = [...ctesOfWith(filled.with), ...inserts]
+	return first === undefined || !isNonEmpty(inserts)
+		? filled
+		: { ...filled, with: withOf([first, ...rest]) }
 }
 
 /** A query of one core, its rows as they come (OperandSelect). */
@@ -643,19 +747,6 @@ const documentsOf = (stages: ReadonlyArray<string>, at: string): OperandSelect =
 			? first
 			: { kind: "setOp", op: "UNION ALL", rows: "operand", arms: [first, second, ...rest] }
 	)
-}
-
-/**
- * The name of the setting a carrier's array reads (sql/carriers.ts carrierReading): `current_setting('<name>')` cast to
- * its array type; none for any other array.
- */
-const settingRead = (array: Expr): string | undefined => {
-	const read = array.kind === "cast" ? array.expr : array
-	if (read.kind !== "call" || read.fn.kind !== "builtin" || read.fn.name !== "current_setting") {
-		return undefined
-	}
-	const [name] = read.args
-	return name?.kind === "literal" && name.value.kind === "text" ? name.value.value : undefined
 }
 
 /**
@@ -1918,22 +2009,6 @@ export const loadStatement = (
 	return { statement: transformed, inserts, refusals: records > 0 ? "recorded" : "none" }
 }
 
-/** A stage column's type as a lineage and a check read it (load/types.ts StageColumn): its builtin, or the vector. */
-const stageColumnType = (kind: StageKind): TypeRef => {
-	switch (kind.type.kind) {
-		case "catalog":
-			return kind.type.type
-		case "vector":
-			return {
-				kind: "named",
-				schema: kind.type.schema,
-				name: "vector",
-				typmod: [kind.type.dims],
-				array: false
-			}
-	}
-}
-
 /**
  * The load's stage of the input `staged` (LoadStage): its COPY admitting every row, its checks the guards', each column
  * a field of its input (StageField `field`: a relation parameter's or a member slot's own, the slot of a relation or of
@@ -1951,7 +2026,7 @@ export const loadStageOf = (
 		table: { schema: "pg_temp", name: staged.copy.stage },
 		columns: mapNonEmpty(staged.copy.columns, (kind, i) => ({
 			name: stageColumn(i),
-			type: stageColumnType(kind)
+			type: stageTypeRef(kind.type)
 		})),
 		of,
 		fields: mapNonEmpty(staged.fields, ({ field, read }) => ({
@@ -1968,29 +2043,28 @@ export const loadStageOf = (
 
 /**
  * A stratum of a load as its flight sends it, whose rows a load never reads (its refusals are recorded and read by its
- * checks, LoadStatement `refusals`): `writes`, the CTEs its writes run in, every data-modifying one and each CTE one of
- * them reads, and nothing else, so no outcome or read-back rider stands in it, sent as WITH those SELECT of no rows
- * (`stratumStatement`), a statement whose writes are its own top level its one CTE, `load_w`; or `effects`, a select
- * whose own top level calls a VOLATILE function (a carrier's fill, set_config, write/program/slot-carriers.ts), which
- * it is sent for, whole.
+ * checks, LoadStatement `refusals`): the CTEs its writes run in, every data-modifying one, a carrier's fill among them
+ * (`carriersInserted`), and each CTE one of them reads, and nothing else, so no outcome or read-back rider stands in it,
+ * sent as WITH those SELECT of no rows (`stratumStatement`), a statement whose writes are its own top level its one CTE,
+ * `load_w`.
  */
-export type StratumWrites =
-	| { readonly kind: "writes"; readonly with: WithClause; readonly names: NameMap }
-	| { readonly kind: "effects"; readonly statement: Select; readonly names: NameMap }
+export interface StratumWrites {
+	readonly with: WithClause
+	readonly names: NameMap
+}
 
-/** The statement a load sends for `stratum`: its writes' CTEs, then a select of no rows, no column and no FROM; or its
- * effects' select. */
-export const stratumStatement = (stratum: StratumWrites): Select =>
-	stratum.kind === "effects"
-		? stratum.statement
-		: { ...select(provedCore("oneRow", [], [], [lit.bool(false)])), with: stratum.with }
+/** The statement a load sends for `stratum`: its writes' CTEs, then a select of no rows, no column and no FROM. */
+export const stratumStatement = (stratum: StratumWrites): Select => ({
+	...select(provedCore("oneRow", [], [], [lit.bool(false)])),
+	with: stratum.with
+})
 
 /**
- * The stratum of the load-form statement `ast` (StratumWrites): a select whose own top level calls a VOLATILE function,
- * its effects, whole; else its writes as CTEs, a top-level write the last of them, and the CTEs they read, through the
- * CTEs those read. Every other part of it, an outcome's select and its arms and the CTEs only they read, is dropped,
- * none of them calling a VOLATILE function, the refusal function among them, whose effect a load never drops (an
- * internal compiler error names one that would).
+ * The stratum of the load-form statement `ast` (StratumWrites): its writes as CTEs, a top-level write the last of them,
+ * and the CTEs they read, through the CTEs those read. Every other part of it, an outcome's select and its arms and
+ * the CTEs only they read, is dropped, none of them calling a VOLATILE function, the refusal function among them, whose
+ * effect a load never drops (an internal compiler error names one that would): every carrier's fill is a write of its
+ * table already (`carriersInserted`).
  */
 const stratumOf = (ast: Dml, names: NameMap): StratumWrites => {
 	const volatileIn = (visit: (t: Transform) => void): ReadonlyArray<Expr> => {
@@ -2007,9 +2081,6 @@ const stratumOf = (ast: Dml, names: NameMap): StratumWrites => {
 			})
 		)
 		return found
-	}
-	if (ast.kind === "select" && volatileIn((t) => t.dml({ ...ast, with: { kind: "none" } })).length > 0) {
-		return { kind: "effects", statement: ast, names }
 	}
 	const written: ReadonlyArray<Cte> =
 		ast.kind === "select"
@@ -2044,25 +2115,27 @@ const stratumOf = (ast: Dml, names: NameMap): StratumWrites => {
 			keep(c.name)
 		}
 	}
-	const [lost] = ctes.flatMap((c) =>
-		!kept.has(c.name) && c.query.kind === "select"
-			? volatileIn((t) => {
-					if (c.query.kind === "select") {
-						t.select(c.query)
-					}
-				})
-			: []
-	)
+	const [lost] = [
+		...(ast.kind === "select" ? volatileIn((t) => t.dml({ ...ast, with: { kind: "none" } })) : []),
+		...ctes.flatMap((c) =>
+			!kept.has(c.name) && c.query.kind === "select"
+				? volatileIn((t) => {
+						if (c.query.kind === "select") {
+							t.select(c.query)
+						}
+					})
+				: []
+		)
+	]
 	if (lost !== undefined) {
 		return defect(
-			`a load's stratum drops a CTE no write reads that calls a VOLATILE function, whose effect it would lose: ${exprText(lost)}`
+			`a load's stratum drops a select no write reads that calls a VOLATILE function, whose effect it would lose: ${exprText(lost)}`
 		)
 	}
 	const [first, ...rest] = ctes.filter((c) => kept.has(c.name))
 	return first === undefined
-		? defect(`a load's stratum neither writes nor has an effect: ${printStatement(ast)}`)
+		? defect(`a load's stratum writes nothing: ${printStatement(ast)}`)
 		: {
-				kind: "writes",
 				with: { kind: "ctes", recursive: ast.with.kind === "ctes" && ast.with.recursive, ctes: [first, ...rest] },
 				names
 			}
@@ -2135,13 +2208,15 @@ export interface LoadFlight {
 
 /**
  * The load's flight of a per-call flight `flight` and its stages `staged` (write/program/stages.ts stagedFlight): each
- * statement of its own in the load's form (`loadStatement`) as the stratum it sends (`stratumOf`), a read-back dropped
- * (a load answers no read), and each input's load stage.
+ * statement of its own in the load's form (`loadStatement`), each carrier's fill the insert of its rows into its table
+ * of `carrierTables` (`carriersInserted`), as the stratum it sends (`stratumOf`), a read-back dropped (a load answers no
+ * read), and each input's load stage.
  */
 export const loadFlight = (
 	flight: ReadonlyArray<PlacedStatement>,
 	staged: ReadonlyArray<StagedInput>,
-	relations: ReadonlyMap<string, LoadRelation>
+	relations: ReadonlyMap<string, LoadRelation>,
+	carrierTables: ReadonlyMap<CarrierName, CarrierTable>
 ): LoadFlight => {
 	const copies = new Map(staged.map((s) => [s.copy.stage, s.copy] as const))
 	const inputs = new Map(staged.map((s) => [s.copy.stage, s.of.kind] as const))
@@ -2180,7 +2255,13 @@ export const loadFlight = (
 				return statement.kind === "select" ? statement : defect("a select stays a select")
 			}
 		})
-		return [{ stratum: stratumOf(placed.ast, placed.names), inserts, refusals }]
+		return [
+			{
+				stratum: stratumOf(carriersInserted(placed.ast, carrierTables), placed.names),
+				inserts,
+				refusals
+			}
+		]
 	})
 	const byName = new Map([...relations.values()].map((r) => [r.relation, r.fields] as const))
 	return {

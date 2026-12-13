@@ -60,10 +60,13 @@ import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import type { InstalledLogin } from "#compiler/physical/ddl/roles.ts"
 import { foundingTableOf } from "#compiler/physical/ddl/seal.ts"
 import { tableKeyRef } from "#compiler/physical/indexes/engine.ts"
+import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { transactionAdvice } from "#compiler/sql/advice.ts"
 import {
 	type AddedTable,
+	type CarrierTable,
+	type ColumnDefinition,
 	type Delete,
 	type Dml,
 	type EmittedText,
@@ -74,7 +77,9 @@ import {
 	type OperandSelect,
 	type Select,
 	type SqlStatement,
-	type StageCopy
+	type StageCopy,
+	type StageKind,
+	stageTypeRef
 } from "#compiler/sql/ast.ts"
 import type { BindTable, ReadCatalog } from "#compiler/sql/bind.ts"
 import {
@@ -92,23 +97,27 @@ import {
 	operandUnionAll,
 	param,
 	provedCore,
+	sameTypeRef,
 	select,
 	subquery,
 	targetAs,
 	types,
 	withOf
 } from "#compiler/sql/build.ts"
+import { carrierReadOf, carrierTable, carrierTableReading } from "#compiler/sql/carriers.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 import { emitStaged, emitText, type Emitting } from "#compiler/sql/emit.ts"
 import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
-import { AdviceScope, emptyNameMap, type NameMap } from "#compiler/sql/naming.ts"
+import { AdviceScope, type CarrierName, emptyNameMap, type NameMap } from "#compiler/sql/naming.ts"
 import { planRequests, type ReadPlan } from "#compiler/sql/plan.ts"
 import { printObjectName, printType } from "#compiler/sql/print.ts"
 import { ReachOf } from "#compiler/sql/reach.ts"
+import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { type Variants, variantsMap, variantsTraverse } from "#compiler/served/variants.ts"
 import { rowUnitLockId } from "#compiler/write/borrow/apply.ts"
 import type { PlacedStatement, StagedInput } from "#compiler/write/program/artifact.ts"
+import { stageTypeOf } from "#compiler/write/program/stages.ts"
 import type { LockProof } from "#compiler/write/program/compile.ts"
 
 /**
@@ -207,6 +216,9 @@ export interface CompiledLoadForm {
 		readonly cutKeys: ReadonlyArray<CutKeyRead>
 	}>
 	readonly tables: ReadonlyArray<AddedTable>
+	/** The session's table of each carrier its statements fill or read (sql/ast.ts CarrierTable, `carrierTablesOf`),
+	 * whose commands a load file prints beside its added tables'. */
+	readonly carriers: ReadonlyArray<CarrierTable>
 	readonly guards: ReadonlyArray<LoadCheckText>
 	readonly strata: ReadonlyArray<NonEmptyReadonlyArray<LoadStatementText>>
 	readonly refills: ReadonlyArray<LoadRefillText>
@@ -321,6 +333,84 @@ const keylessOf = (
 		)
 	]
 })
+
+/**
+ * The kind a carrier table's column of `definition` holds its values at (sql/ast.ts StageKind), under `names`: a
+ * stage's (write/program/stages.ts stageTypeOf), its collation the definition's; but a variant's row, an installation's
+ * composite no session table may hold, held as its text, which a reader casts back to the row, as a call's carrier
+ * reads each element of its setting's text (sql/print.ts printSettingRows).
+ */
+const carrierKind = (names: PhysicalNames, definition: ColumnDefinition): StageKind => {
+	const type = definition.type
+	return type.kind === "named" && !(type.schema === names.vectorSchema && type.name === "vector")
+		? {
+				type: { kind: "catalog", type: { kind: "builtin", name: "text", array: false } },
+				collation: "default"
+			}
+		: { type: stageTypeOf(names, type), collation: definition.collation }
+}
+
+/**
+ * The table of each carrier the per-call flight `flight` reads (sql/carriers.ts carrierTable), under `names`: each
+ * column any statement of it reads the carrier as, a read-back's among them (sql/carriers.ts carrierReadOf), in the
+ * order the flight first reads them, of its kind (`carrierKind`). Two reads of one column as two definitions is an
+ * internal compiler error.
+ */
+const carrierTablesOf = (
+	names: PhysicalNames,
+	flight: ReadonlyArray<PlacedStatement>
+): ReadonlyMap<CarrierName, CarrierTable> => {
+	const read = new Map<CarrierName, Map<string, ColumnDefinition>>()
+	const visit = new Transform({
+		...identityHooks,
+		fromSource: (source) => {
+			const carrier = carrierReadOf(source)
+			if (carrier !== undefined) {
+				const columns = read.getOrInsertComputed(carrier.carrier, () => new Map())
+				for (const column of carrier.columns) {
+					const known = columns.getOrInsert(column.name, column)
+					if (!sameTypeRef(known.type, column.type) || known.collation !== column.collation) {
+						defect(
+							`every read of carrier ${carrier.carrier} reads its column ${column.name} as one type`
+						)
+					}
+				}
+			}
+			return source
+		}
+	})
+	for (const p of flight) {
+		visit.dml(p.ast)
+	}
+	return new Map(
+		[...read].map(([carrier, columns]) => [
+			carrier,
+			carrierTable(
+				carrier,
+				[...columns.values()].map((c) => ({ name: c.name, kind: carrierKind(names, c) }))
+			)
+		])
+	)
+}
+
+/** `statement` with every read of a carrier a read of its table of `tables` (sql/carriers.ts carrierTableReading). */
+const carriersReadIn = (tables: ReadonlyMap<CarrierName, CarrierTable>, statement: Dml): Dml =>
+	new Transform({
+		...identityHooks,
+		fromSource: (source) => {
+			const carrier = carrierReadOf(source)
+			return carrier === undefined
+				? source
+				: carrierTableReading(
+						defined(
+							tables.get(carrier.carrier),
+							`the table of carrier ${carrier.carrier}, which a load reads`
+						),
+						carrier.columns,
+						carrier.alias
+					)
+		}
+	}).dml(statement)
 
 /**
  * Each stored relation the apply's inserts into `twins` reach refilled (load/derive.ts setRefills), over the
@@ -599,7 +689,8 @@ const compiledForm = (
 			return [printObjectName(relation.table), relation] as const
 		})
 	)
-	const flight = loadFlight(write.load.flight, write.load.stages, relations)
+	const carriers = carrierTablesOf(b.names, write.load.flight)
+	const flight = loadFlight(write.load.flight, write.load.stages, relations, carriers)
 	const stages: NonEmptyReadonlyArray<LoadStage> = isNonEmpty(flight.stages)
 		? flight.stages
 		: defect("a loaded member's flight stages an input")
@@ -616,7 +707,13 @@ const compiledForm = (
 	}))
 	const checked = loadChecks(b, stages, insertsOnce, refilled)
 	const temporary = temporaryTables(catalog, b, stages, insertsOnce, refilled, [
-		keylessOf(loadRefusals)
+		keylessOf(loadRefusals),
+		...[...carriers.values()].map((t) => ({
+			table: { schema: "pg_temp", name: t.name },
+			columns: t.columns.map(
+				(c): StageColumn => ({ name: c.name, type: stageTypeRef(c.kind.type) })
+			)
+		}))
 	])
 	const binding: Emitting = {
 		kind: "advised",
@@ -630,7 +727,11 @@ const compiledForm = (
 	]
 	/** Each session table, a stage or one of `tables`, by its printed name, to its own name. */
 	const session = new Map(
-		[...stages.map((s) => s.table.name), ...tables.map((t) => t.name)].map(
+		[
+			...stages.map((s) => s.table.name),
+			...tables.map((t) => t.name),
+			...[...carriers.values()].map((t) => t.name)
+		].map(
 			(name) => [printObjectName({ schema: "pg_temp", name }), name] as const
 		)
 	)
@@ -643,13 +744,13 @@ const compiledForm = (
 			return name === undefined ? [] : [name]
 		})
 	}
-	const bound = (statement: SqlStatement, names: NameMap): LoadStatementText => {
-		const emitted = emitText(statement, names, binding)
+	const bound = (statement: Dml, names: NameMap): LoadStatementText => {
+		const emitted = emitText(carriersReadIn(carriers, statement), names, binding)
 		return { text: emitted.text, types: emitted.types, plan: emitted.plan, tables: named(emitted.bound) }
 	}
 	/** A per-call statement of the flight, every input of it read from its stage (sql/emit.ts emitStaged). */
 	const staged = (statement: Dml, names: NameMap): LoadStatementText => {
-		const sent = emitStaged(statement, names, binding)
+		const sent = emitStaged(carriersReadIn(carriers, statement), names, binding)
 		return { text: sent.text, types: sent.types, plan: sent.emitted.plan, tables: named(sent.emitted.bound) }
 	}
 	const form = {
@@ -662,6 +763,7 @@ const compiledForm = (
 				cutKeys: cutKeys.get(s.table.name) ?? []
 			})))(cutKeysOf(b, inserts, stages)),
 		tables,
+		carriers: [...carriers.values()],
 		guards: checked.guards.map((g) => ({
 			...bound(checkQuery(g.query), emptyNameMap),
 			answers: g.answers
@@ -703,7 +805,11 @@ const compiledForm = (
 		reached: [...reached.relations]
 			.filter(
 				(relation) =>
-					![...form.stages.map((t) => t.stage), ...form.tables.map((t) => t.name)].some(
+					![
+						...form.stages.map((t) => t.stage),
+						...form.tables.map((t) => t.name),
+						...form.carriers.map((t) => t.name)
+					].some(
 						(name) => printObjectName({ schema: "pg_temp", name }) === relation
 					)
 			)

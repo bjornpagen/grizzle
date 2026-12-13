@@ -930,6 +930,22 @@ export type StageType =
 	  }
 	| { readonly kind: "vector"; readonly schema: TypeSchema; readonly dims: number }
 
+/** The type a stage column of `type` is (StageType): its builtin, or the extension's vector of its dimensions. */
+export const stageTypeRef = (type: StageType): TypeRef => {
+	switch (type.kind) {
+		case "catalog":
+			return type.type
+		case "vector":
+			return {
+				kind: "named",
+				schema: type.schema,
+				name: "vector",
+				typmod: [type.dims],
+				array: false
+			}
+	}
+}
+
 /** A column of a stage past its ordinal (StageCopy): its type and its collation. */
 export interface StageKind {
 	readonly type: StageType
@@ -975,6 +991,20 @@ export interface AddedTable {
 	/** Its leading column's name, each row's document's ordinal: a twin's `load_document`, the refusals' `document`. */
 	readonly document: string
 	readonly columns: NonEmptyReadonlyArray<{ readonly name: string; readonly kind: StageKind }>
+}
+
+/**
+ * A load's table of one write carrier (write/carriers/carriers.ts WriteCarrier, sql/carriers.ts carrierTable): the
+ * temporary table, ON COMMIT DELETE ROWS, its `name` in pg_temp, that the load's statement filling the carrier inserts
+ * its rows into and every later statement of the apply reads them from, in place of the transaction's settings a call's
+ * carrier travels in, since a load's rows already stand in its session's tables. Each column is the carrier column of
+ * its name, of a pg_catalog kind as a stage's (StageKind), so a session holding it holds no installation type; a carrier
+ * of no column, the unit relation's, is a table of no column, a row per row its fill makes. It holds no index, as an
+ * added table holds none (AddedTable): every read of it is whole.
+ */
+export interface CarrierTable {
+	readonly name: string
+	readonly columns: ReadonlyArray<{ readonly name: string; readonly kind: StageKind }>
 }
 
 /**

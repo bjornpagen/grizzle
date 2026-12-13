@@ -35,7 +35,13 @@ import type { ServedMatchers } from "#compiler/scalar/regex/matcher.ts"
 import type { ServedContext, ServedPrologue, ServedRefusals } from "#compiler/served/forms.ts"
 import type { Variants } from "#compiler/served/variants.ts"
 import type { EmittedText, Expr, SqlStatement, TransactionControl } from "#compiler/sql/ast.ts"
-import { addedCommands, costChosen, emitText, stageTexts } from "#compiler/sql/emit.ts"
+import {
+	addedCommands,
+	carrierCommands,
+	costChosen,
+	emitText,
+	stageTexts
+} from "#compiler/sql/emit.ts"
 import { call, lit, param, provedSelect, targetAs, types } from "#compiler/sql/build.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
 import type { ParamValue } from "#compiler/types/core/phantom.ts"
@@ -155,8 +161,9 @@ const named = (statement: LoadStatementText) =>
 /**
  * The entries of the server's lock table an apply of `form` holds beside its borrow's locks: each installed relation its
  * statements reach (CompiledLoadForm `reached`), its indexes, and the TOAST relations of one it writes, as the
- * installation plans them (`planned`); each stage; each of the session's tables beside them, none indexed (sql/print.ts
- * printAddedColumns), at most three: itself, its TOAST relation and that relation's index; and the server's own locks of a transaction (write/borrow/function.ts
+ * installation plans them (`planned`); each stage; each of the session's tables beside them, an added table's or a
+ * carrier's, none indexed (sql/print.ts printAddedColumns, printCarrierColumns), at most three: itself, its TOAST
+ * relation and that relation's index; and the server's own locks of a transaction (write/borrow/function.ts
  * transactionLocks).
  */
 export const loadReserve = (form: CompiledLoadForm, planned: PlannedGraph): number =>
@@ -167,7 +174,7 @@ export const loadReserve = (form: CompiledLoadForm, planned: PlannedGraph): numb
 			: sum + 1 + locks.indexes + (written ? locks.toast : 0)
 	}, 0) +
 	form.stages.length +
-	form.tables.length * 3 +
+	(form.tables.length + form.carriers.length) * 3 +
 	transactionLocks
 
 /** The units a form's flight borrows (CompiledLoadForm `locks`): those it borrows exclusive, its written, and the rest. */
@@ -206,10 +213,12 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 					cutKeys: s.cutKeys
 				}))
 				/** Each session table of the form by its name, as the commands that make it: a stage's CREATE (one simple
-				 * Query, its fence among it), an added table's commands (sql/emit.ts addedCommands). */
+				 * Query, its fence among it), an added table's commands (sql/emit.ts addedCommands), a carrier table's
+				 * (sql/emit.ts carrierCommands). */
 				const made = new Map<string, NonEmptyReadonlyArray<EmittedText>>([
 					...stages.map((s) => [s.stage, [s.texts.create]] as const),
-					...form.tables.map((t) => [t.name, addedCommands(t)] as const)
+					...form.tables.map((t) => [t.name, addedCommands(t)] as const),
+					...form.carriers.map((t) => [t.name, carrierCommands(t)] as const)
 				])
 				/** A statement of the form, named, with the session tables it names as the commands that make them. */
 				const statementOf = (statement: LoadStatementText): ServedLoadStatement => ({

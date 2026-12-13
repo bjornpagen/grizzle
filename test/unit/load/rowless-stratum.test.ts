@@ -1,15 +1,14 @@
 /**
  * A load's stratum answers no rows (load/stage.ts StratumWrites): its statement is its writes' CTEs, each CTE that is no
  * write read by a later one, then a select of no rows, so no outcome select, count arm or read-back rider is sent in it,
- * which a load never reads; or a select sent for its effect, a carrier's fill (set_config), whole.
+ * which a load never reads.
  *
  * Each case, a login of one loaded member inserting texts and their lines (`lines`), or texts alone (`texts`). Compiled
  * as `grizzle generate` drafts the installation, with no database (test/support/compiled-served.ts
  * compiledInstallation).
  *
  * Oracle: the specification: every stratum's text ends in the select of no rows (load/stage.ts stratumStatement), and
- * every CTE it states that is no write is read by name in it; or it fills a carrier (set_config), at least one stratum
- * of each case ending so.
+ * every CTE it states that is no write is read by name in it.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -104,15 +103,14 @@ export const aLoadsStratumAnswersNoRows = property.exhaust(
 			Effect.sync(() => {
 				c.note(situation)
 				const strata = strataOf(situation)
-				const writes = Arr.filter(strata, (text) => Str.endsWith(noRows)(Str.trimEnd(text)))
-				assert.ok(writes.length > 0, "a load sends a stratum of writes")
+				assert.ok(strata.length > 0, "a load sends a stratum of writes")
 				for (const text of strata) {
 					assert.ok(
-						Str.endsWith(noRows)(Str.trimEnd(text)) || Str.includes("set_config(")(text),
-						`a stratum ends in the select of no rows, or fills a carrier: ${Str.slice(-400)(text)}`
+						Str.endsWith(noRows)(Str.trimEnd(text)),
+						`a stratum ends in the select of no rows: ${Str.slice(-400)(text)}`
 					)
 				}
-				for (const text of writes) {
+				for (const text of strata) {
 					for (const cte of ctesOf(text)) {
 						assert.ok(
 							cte.write || Str.includes(`"${cte.name}" AS "`)(text),
@@ -136,9 +134,8 @@ export const aLoadsStratumAnswersNoRows = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/load/stage.ts",
-				original:
-					'\t\t: { ...select(provedCore("oneRow", [], [], [lit.bool(false)])), with: stratum.with }\n',
-				replacement: '\t\t: { ...select(provedCore("oneRow", [], [], [])), with: stratum.with }\n',
+				original: '\t...select(provedCore("oneRow", [], [], [lit.bool(false)])),\n',
+				replacement: '\t...select(provedCore("oneRow", [], [], [])),\n',
 				why: "The stratum answers a row, which no load reads."
 			}
 		]

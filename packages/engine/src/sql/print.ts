@@ -117,6 +117,7 @@ import {
 	type StageCopy,
 	type StagedArray,
 	type AddedTable,
+	type CarrierTable,
 	loadSavepoint,
 	type StagedRead,
 	type StageKind,
@@ -137,6 +138,7 @@ import {
 	type WindowSpec,
 	type With,
 	type StorageParameter,
+	stageTypeRef,
 	storageKeyName,
 	storageKeyOf
 } from "#compiler/sql/ast.ts"
@@ -1520,20 +1522,7 @@ export const stageDocument = "load_document"
 export const stageColumn = (index: number): string => `c${index + 1}`
 
 /** A stage column's type as its CREATE TABLE writes it (sql/ast.ts StageType): its builtin, or the extension's vector. */
-const printStageType = (type: StageType): string => {
-	switch (type.kind) {
-		case "catalog":
-			return printType(type.type)
-		case "vector":
-			return printType({
-				kind: "named",
-				schema: type.schema,
-				name: "vector",
-				typmod: [type.dims],
-				array: false
-			})
-	}
-}
+const printStageType = (type: StageType): string => printType(stageTypeRef(type))
 
 /** A stage column's kind as its CREATE TABLE writes it (sql/ast.ts StageKind): its type, then its collation, if any. */
 const printStageKind = (kind: StageKind): string =>
@@ -2681,6 +2670,7 @@ const catalogScopes = {
 	createStage: "own",
 	copyStage: "own",
 	createAdded: "own",
+	createCarrier: "own",
 	listen: "own",
 	vacuum: "own",
 	databaseStats: "own",
@@ -2709,7 +2699,7 @@ export type OwnCatalogStatement = Exclude<
  */
 type ManyCommands = Extract<
 	CatalogStatement,
-	{ readonly kind: "dropOwned" | "createStage" | "createAdded" }
+	{ readonly kind: "dropOwned" | "createStage" | "createAdded" | "createCarrier" }
 >
 
 /** A catalog statement that is one command (writeCatalogStatement): every one but those of several (ManyCommands). */
@@ -2744,7 +2734,16 @@ const ownCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<Command
 							),
 						(out) => out.line(`GRANT INSERT, SELECT ON ${addedTable(statement.added)} TO PUBLIC`)
 					]
-				: [(out) => writeCatalogStatement(out, statement)]
+				: statement.kind === "createCarrier"
+					? [
+							(out) =>
+								out.line(
+									`CREATE TEMP TABLE IF NOT EXISTS ${carrierTable(statement.carrier)} (${printCarrierColumns(statement.carrier)}) ${heapAccess} ON COMMIT DELETE ROWS`
+								),
+							(out) =>
+								out.line(`GRANT INSERT, SELECT ON ${carrierTable(statement.carrier)} TO PUBLIC`)
+						]
+					: [(out) => writeCatalogStatement(out, statement)]
 
 /** A load's added table, in the session's own temporary schema (sql/ast.ts AddedTable). */
 const addedTable = (added: AddedTable): string =>
@@ -2759,6 +2758,14 @@ const printAddedColumns = (added: AddedTable): string =>
 		`${quoteIdent(added.document)} ${printCatalogType("integer")} NOT NULL`,
 		...added.columns.map((c) => `${quoteIdent(c.name)} ${printStageKind(c.kind)}`)
 	].join(", ")
+
+/** A load's carrier table, in the session's own temporary schema (sql/ast.ts CarrierTable). */
+const carrierTable = (carrier: CarrierTable): string =>
+	printObjectName({ schema: "pg_temp", name: carrier.name })
+
+/** A carrier table's columns (sql/ast.ts CarrierTable): each carrier column of its kind, none for a carrier of none. */
+const printCarrierColumns = (carrier: CarrierTable): string =>
+	carrier.columns.map((c) => `${quoteIdent(c.name)} ${printStageKind(c.kind)}`).join(", ")
 
 /** A stage's table, in the session's own temporary schema (sql/catalog.ts StageStatement). */
 const stageTable = (copy: StageCopy): string =>
@@ -4399,7 +4406,10 @@ export const printCatalogCommands = (statement: CatalogStatement): NonEmptyReado
  * session holds the stage granted or not at all.
  */
 export const printStageCreate = (
-	statement: Extract<StageStatement, { readonly kind: "createStage" | "createAdded" }>
+	statement: Extract<
+		StageStatement,
+		{ readonly kind: "createStage" | "createAdded" | "createCarrier" }
+	>
 ): string => printCatalogCommands(statement).join(";\n")
 
 /**

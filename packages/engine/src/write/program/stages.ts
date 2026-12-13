@@ -299,7 +299,7 @@ interface StagedField {
 }
 
 /** The stage type a value held as `held` is a column of (sql/ast.ts StageType): a pg_catalog builtin or a vector. */
-const stageTypeOf = (names: PhysicalNames, held: TypeRef): StageType => {
+export const stageTypeOf = (names: PhysicalNames, held: TypeRef): StageType => {
 	if (held.array) {
 		return defect("a stage column holds an element, never an array")
 	}
