@@ -109,6 +109,24 @@ data ConflictSelectReason : Type where
   SelectDisclosed : ConflictSelectReason
   SelectOutsideLockGroup : ConflictSelectReason
 
+||| What a tuple constraint's predicate reads that its own row does not hold. A tuple constraint is a table CHECK, an
+||| immutable predicate over the row's attributes alone, so each of these is refused at its term.
+public export
+data RowForeign : Type where
+  ReadsParameter : RowForeign
+  ReadsClaim : RowForeign
+  ReadsTransactionTime : RowForeign
+  ||| A rule's atom or a nested relation's parent row: a term of a query, not of a row.
+  ReadsRuleTerm : RowForeign
+  ||| A refinement's checked value or a flow's input, output or element.
+  ReadsForeignContext : RowForeign
+  ||| A declared function, by name (its body reads what it reads).
+  CallsFunction : (function : String) -> RowForeign
+  ||| Another relation's rows: a semijoin or an antijoin.
+  ReadsRelation : (relation : String) -> RowForeign
+  ||| A built-in function PostgreSQL holds stable, not immutable (a cast through the session's time zone).
+  CallsStable : (function : String) -> RowForeign
+
 ||| Why a program of a role is refused by the access proofs.
 public export
 data AccessReason : Type where
@@ -304,6 +322,8 @@ data RefusalKind : Type where
   ConstraintCheckScans : (constraint : QualName) -> (program : DeclPath) -> (relations : NonEmpty QualName) -> RefusalKind
   ||| A constraint whose violation query has no incremental form in the program (a recursion that loses rows).
   ConstraintCheckNotIncremental : (constraint : QualName) -> (program : DeclPath) -> RefusalKind
+  ||| A tuple constraint's predicate reading what its own row does not hold.
+  TupleNotRowLocal : (constraint : QualName) -> (reads : RowForeign) -> RefusalKind
   ||| A mutable relation's key that does not lead with its lock group's key.
   KeyOutsideLockGroup : (relation : QualName) -> (lockGroup : String) -> RefusalKind
   -- GZ05xx: queries
@@ -432,6 +452,7 @@ refusalCodeNumber (KeyOutsideLockGroup _ _) = MkBelow32 403 Refl
 refusalCodeNumber (InclusionDependencyArity _ _) = MkBelow32 404 Refl
 refusalCodeNumber (ConstraintCheckScans _ _ _) = MkBelow32 405 Refl
 refusalCodeNumber (ConstraintCheckNotIncremental _ _) = MkBelow32 406 Refl
+refusalCodeNumber (TupleNotRowLocal _ _) = MkBelow32 407 Refl
 refusalCodeNumber (NotStratified _) = MkBelow32 501 Refl
 refusalCodeNumber (NotExactlyOne _) = MkBelow32 502 Refl
 refusalCodeNumber (EmptyGroup _) = MkBelow32 503 Refl

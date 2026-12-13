@@ -274,8 +274,14 @@ const effectRace = "Effect's raceFirst combinator, never a first-writer-wins key
 const v1Desc =
 	"v1's description vocabulary (its node kinds and members: stage, variant, roster, closed relation, unit, sealed, borrows, place, instant, series, attachment, tree, scope, contexts, topLevel, ChangeSet), which the importer reads to translate a v1 description into v2's"
 
+const metisNames =
+	"metis's own constraint names, quoted verbatim as its schema declares them (PersonEmailFolded: an e-mail lowered to ASCII; UserSeriesWithinPlaces), never the retired concepts"
+
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
+	{ file: "compiler/ddl/test/tuple/tuple.sh", phrase: "fold", why: metisNames },
+	{ file: "compiler/ddl/test/tuple/tuple.sh", phrase: "series", why: metisNames },
+	{ file: "compiler/ddl/test/tuple/tuple.sh", phrase: "place", why: metisNames },
 	{
 		file: "compiler/ir/test/src/CheckRun.idr",
 		phrase: "unit",

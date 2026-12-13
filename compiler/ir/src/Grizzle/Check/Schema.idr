@@ -447,6 +447,83 @@ sideCheck layers p s = case relationIn layers s.relation.text of
              (c :: cs) => if null unknown then SideOk rel (MkNonEmpty c cs) r else SideRefused unknown
              [] => SideRefused unknown
 
+-- An attribute a tuple constraint's predicate reads: one its row holds.
+rowAttribute : QualName -> List String -> JsonPath -> Name -> List Refusal
+rowAttribute rel hd p a = if elem a.text hd then [] else [refuseAt (p ++ [AtKey "attribute"]) (UnknownAttribute rel a.text NoNearest)]
+
+-- The relation a source reads, by name (`self` is the constraint's own relation).
+sourceName : QualName -> SourceDesc -> String
+sourceName _ (SourceRelation n) = n.text
+sourceName _ (SourceQuery n _) = n.text
+sourceName _ (SourceRelationParam n) = n.text
+sourceName rel SourceSelf = rel.name
+sourceName _ (SourceCall n _) = n.text
+
+-- A tuple constraint's predicate is a table CHECK: every term it reads is an attribute of its own row, a literal, or
+-- a built-in function of those (Build refuses a stable one once the terms are typed). Each other term is refused at
+-- its node, naming what it reads; an attribute the row does not hold is refused as unknown.
+mutual
+  rowLocalRefusals : (constraint : QualName) -> (rel : QualName) -> (heading : List String) -> JsonPath -> ExprDesc
+                  -> List Refusal
+  rowLocalRefusals c rel hd p (ExprField a) = rowAttribute rel hd p a
+  rowLocalRefusals c rel hd p (ExprRow a) = rowAttribute rel hd p a
+  rowLocalRefusals c rel hd p (ExprLiteral _) = []
+  rowLocalRefusals c rel hd p (ExprParam _) = [refuseAt p (TupleNotRowLocal c ReadsParameter)]
+  rowLocalRefusals c rel hd p (ExprClaim _ _) = [refuseAt p (TupleNotRowLocal c ReadsClaim)]
+  rowLocalRefusals c rel hd p ExprTransactionTime = [refuseAt p (TupleNotRowLocal c ReadsTransactionTime)]
+  rowLocalRefusals c rel hd p (ExprAttribute _ _) = [refuseAt p (TupleNotRowLocal c ReadsRuleTerm)]
+  rowLocalRefusals c rel hd p (ExprOuter _) = [refuseAt p (TupleNotRowLocal c ReadsRuleTerm)]
+  rowLocalRefusals c rel hd p ExprValue = [refuseAt p (TupleNotRowLocal c ReadsForeignContext)]
+  rowLocalRefusals c rel hd p (ExprInput _) = [refuseAt p (TupleNotRowLocal c ReadsForeignContext)]
+  rowLocalRefusals c rel hd p (ExprOutput _) = [refuseAt p (TupleNotRowLocal c ReadsForeignContext)]
+  rowLocalRefusals c rel hd p ExprElement = [refuseAt p (TupleNotRowLocal c ReadsForeignContext)]
+  rowLocalRefusals c rel hd p (ExprElementAttribute _) = [refuseAt p (TupleNotRowLocal c ReadsForeignContext)]
+  rowLocalRefusals c rel hd p (ExprCall f _) = [refuseAt p (TupleNotRowLocal c (CallsFunction f.text))]
+  rowLocalRefusals c rel hd p (ExprSemijoin src _) = [refuseAt p (TupleNotRowLocal c (ReadsRelation (sourceName rel src)))]
+  rowLocalRefusals c rel hd p (ExprAntijoin src _) = [refuseAt p (TupleNotRowLocal c (ReadsRelation (sourceName rel src)))]
+  rowLocalRefusals c rel hd p (ExprCompute _ args) = rowLocalList c rel hd (p ++ [AtKey "args"]) 0 args
+  rowLocalRefusals c rel hd p (ExprCompare _ l r) =
+    rowLocalRefusals c rel hd (p ++ [AtKey "left"]) l ++ rowLocalRefusals c rel hd (p ++ [AtKey "right"]) r
+  rowLocalRefusals c rel hd p (ExprAnd (MkNonEmpty x xs)) =
+    rowLocalRefusals c rel hd (p ++ [AtKey "args", AtIndex 0]) x ++ rowLocalList c rel hd (p ++ [AtKey "args"]) 1 xs
+  rowLocalRefusals c rel hd p (ExprOr (MkNonEmpty x xs)) =
+    rowLocalRefusals c rel hd (p ++ [AtKey "args", AtIndex 0]) x ++ rowLocalList c rel hd (p ++ [AtKey "args"]) 1 xs
+  rowLocalRefusals c rel hd p (ExprNot x) = rowLocalRefusals c rel hd (p ++ [AtKey "arg"]) x
+  rowLocalRefusals c rel hd p (ExprCond x a b) =
+    rowLocalRefusals c rel hd (p ++ [AtKey "pred"]) x ++ rowLocalRefusals c rel hd (p ++ [AtKey "whenTrue"]) a
+      ++ rowLocalRefusals c rel hd (p ++ [AtKey "whenFalse"]) b
+  rowLocalRefusals c rel hd p (ExprBetween x lo hi) =
+    rowLocalRefusals c rel hd (p ++ [AtKey "arg"]) x ++ rowLocalRefusals c rel hd (p ++ [AtKey "low"]) lo
+      ++ rowLocalRefusals c rel hd (p ++ [AtKey "high"]) hi
+  rowLocalRefusals c rel hd p (ExprIn x _) = rowLocalRefusals c rel hd (p ++ [AtKey "arg"]) x
+  rowLocalRefusals c rel hd p (ExprCast _ x) = rowLocalRefusals c rel hd (p ++ [AtKey "arg"]) x
+  rowLocalRefusals c rel hd p (ExprConstantAt _ _ (MkNonEmpty x xs)) =
+    rowLocalRefusals c rel hd (p ++ [AtKey "key", AtIndex 0]) x ++ rowLocalList c rel hd (p ++ [AtKey "key"]) 1 xs
+  rowLocalRefusals c rel hd p (ExprConstantHas _ (MkNonEmpty x xs)) =
+    rowLocalRefusals c rel hd (p ++ [AtKey "key", AtIndex 0]) x ++ rowLocalList c rel hd (p ++ [AtKey "key"]) 1 xs
+  rowLocalRefusals c rel hd p (ExprSumTag x) = rowLocalRefusals c rel hd (p ++ [AtKey "arg"]) x
+  rowLocalRefusals c rel hd p (ExprSumAttribute x _ _) = rowLocalRefusals c rel hd (p ++ [AtKey "arg"]) x
+  rowLocalRefusals c rel hd p (ExprSumMake _ _ args) = rowLocalArgs c rel hd (p ++ [AtKey "attributes"]) 0 args
+  rowLocalRefusals c rel hd p (ExprCases x (MkNonEmpty a as)) =
+    rowLocalRefusals c rel hd (p ++ [AtKey "subject"]) x ++ rowLocalArm c rel hd (p ++ [AtKey "arms"]) 0 a
+      ++ rowLocalArms c rel hd (p ++ [AtKey "arms"]) 1 as
+
+  rowLocalList : QualName -> QualName -> List String -> JsonPath -> Nat -> List ExprDesc -> List Refusal
+  rowLocalList _ _ _ _ _ [] = []
+  rowLocalList c rel hd p i (x :: xs) = rowLocalRefusals c rel hd (p ++ [AtIndex i]) x ++ rowLocalList c rel hd p (S i) xs
+
+  rowLocalArgs : QualName -> QualName -> List String -> JsonPath -> Nat -> List ArgumentDesc -> List Refusal
+  rowLocalArgs _ _ _ _ _ [] = []
+  rowLocalArgs c rel hd p i (MkArgument _ v :: xs) =
+    rowLocalRefusals c rel hd (p ++ [AtIndex i, AtKey "value"]) v ++ rowLocalArgs c rel hd p (S i) xs
+
+  rowLocalArms : QualName -> QualName -> List String -> JsonPath -> Nat -> List CaseArmDesc -> List Refusal
+  rowLocalArms _ _ _ _ _ [] = []
+  rowLocalArms c rel hd p i (x :: xs) = rowLocalArm c rel hd p i x ++ rowLocalArms c rel hd p (S i) xs
+
+  rowLocalArm : QualName -> QualName -> List String -> JsonPath -> Nat -> CaseArmDesc -> List Refusal
+  rowLocalArm c rel hd p i (MkCaseArm _ v) = rowLocalRefusals c rel hd (p ++ [AtIndex i, AtKey "value"]) v
+
 -- An insert-only base relation: an inclusion dependency between two is a native FOREIGN KEY PostgreSQL checks itself.
 insertOnlyBase : RelationDesc -> Bool
 insertOnlyBase r = case r.definition of
@@ -538,15 +615,34 @@ zipNe : NonEmpty a -> NonEmpty b -> NonEmpty (a, b)
 zipNe (MkNonEmpty a as) (MkNonEmpty b bs) = MkNonEmpty (a, b) (zip as bs)
 
 -- A constraint's check: its refusals, or the inclusion dependency it admits.
-data ConstraintCheck = ConstraintRefused (List Refusal) | InclusionAdmitted ResolvedInclusion
+||| A tuple constraint the checker admitted: its declaration, the base relation it constrains, where it stands, and its
+||| predicate (every term of it its row's, checked by rowLocalRefusals; Logical.Build types it).
+public export
+record ResolvedTuple where
+  constructor MkResolvedTuple
+  tuplePath : DeclPath
+  tupleRel : QualName
+  tupleAt : JsonPath
+  tuplePredicate : ExprDesc
+
+data ConstraintCheck
+  = ConstraintRefused (List Refusal)
+  | InclusionAdmitted ResolvedInclusion
+  | TupleAdmitted ResolvedTuple
 
 constraintRefusalsOf : ConstraintCheck -> List Refusal
 constraintRefusalsOf (ConstraintRefused rs) = rs
 constraintRefusalsOf (InclusionAdmitted _) = []
+constraintRefusalsOf (TupleAdmitted _) = []
 
 admittedOf : ConstraintCheck -> List ResolvedInclusion
 admittedOf (ConstraintRefused _) = []
 admittedOf (InclusionAdmitted i) = [i]
+admittedOf (TupleAdmitted _) = []
+
+tupleOf : ConstraintCheck -> List ResolvedTuple
+tupleOf (TupleAdmitted t) = [t]
+tupleOf _ = []
 
 checkConstraint : List (Nat, SchemaDesc) -> SchemaName -> JsonPath -> ConstraintDesc -> ConstraintCheck
 checkConstraint layers l p k =
@@ -577,6 +673,16 @@ checkConstraint layers l p k =
                                      (if onKey then Immediate else AtCommit) RestrictChildren)
           rs => ConstraintRefused rs
       (x, y) => ConstraintRefused (sideRefusals x ++ sideRefusals y)
+    RuleTuple r pr => case relationIn layers r.text of
+      Missing => ConstraintRefused [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
+      Found (rel, rd) => case rd.definition of
+        DefinitionDerived _ _ =>
+          ConstraintRefused [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented "a tuple constraint over a derived relation")]
+        DefinitionBase _ _ =>
+          let c = MkQualName l k.name.text in
+          case rowLocalRefusals c rel (map fst (headingIn rd)) (rp ++ [AtKey "predicate"]) pr of
+            [] => TupleAdmitted (MkResolvedTuple (MkDeclPath DeclConstraint c) rel p pr)
+            rs => ConstraintRefused rs
     RuleDenial _ => ConstraintRefused [refuseAt rp (NotImplemented "denial constraint")]
     _ => ConstraintRefused [refuseAt rp (NotImplemented "a constraint other than a key or an inclusion dependency")]
   where
@@ -632,6 +738,7 @@ record CheckedSchema where
   declared : List Declared
   inclusions : List ResolvedInclusion
   keys : List ResolvedKey
+  tuples : List ResolvedTuple
 
 export
 checkedDesc : CheckedSchema -> SemanticDesc
@@ -672,7 +779,7 @@ checkSchema d =
              refuseAt (layerPath i ++ [AtKey "claims", AtIndex j]) (NotImplemented "a claims declaration")) (indexed s.claims)) layers
         ++ concatMap constraintRefusalsOf constraints
   in case refusals of
-       [] => andThen (resolveKeys layers) (\ks => Done (MkCheckedSchema d ds (concatMap admittedOf constraints) ks))
+       [] => andThen (resolveKeys layers) (\ks => Done (MkCheckedSchema d ds (concatMap admittedOf constraints) ks (concatMap tupleOf constraints)))
        (x :: xs) => Refused (MkNonEmpty x xs)
 
 relationOf : CheckedSchema -> QualName -> Lookup RelationDesc
@@ -747,11 +854,17 @@ resolvedKeys c q = case findFirst (\k => k.keyRelation == q) c.keys of
   Found k => Found (MkNonEmpty k [])
   Missing => Missing
 
+||| Every tuple constraint the checker admitted, in declaration order.
+export
+resolvedTuples : CheckedSchema -> List ResolvedTuple
+resolvedTuples c = c.tuples
+
 ||| A relation's constraints: its primary key, its declared keys, and the inclusion dependencies out of and into it.
 export
 relationConstraints : CheckedSchema -> QualName -> List SchemaConstraint
 relationConstraints c q = case relationOf c q of
   Found r => KeyOf (MkDeclPath DeclRelation q) (map (.text) (neToList r.key)) :: concatMap side c.inclusions
+               ++ map (\t => TupleOf t.tuplePath) (filter (\t => t.tupleRel == q) c.tuples)
   Missing => []
   where
     side : ResolvedInclusion -> List SchemaConstraint

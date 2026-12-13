@@ -201,6 +201,17 @@ flowText (BadAwait t rel) = quoted t ++ " awaits " ++ quoted rel ++ " by a key n
 flowText (StemsMeet a b) = "the flows " ++ quoted a ++ " and " ++ quoted b ++ " would name one relation alike"
 flowText (BadPrecondition r g) = "the precondition of " ++ quoted r ++ " names " ++ quoted g ++ ", no other flow or a cycle"
 
+public export
+rowForeign : RowForeign -> String
+rowForeign ReadsParameter = "a parameter"
+rowForeign ReadsClaim = "a claim"
+rowForeign ReadsTransactionTime = "the transaction time"
+rowForeign ReadsRuleTerm = "a rule's term"
+rowForeign ReadsForeignContext = "a term of another context (a refinement's value or a flow's)"
+rowForeign (CallsFunction f) = "the declared function " ++ quoted f
+rowForeign (ReadsRelation r) = "the rows of " ++ quoted r
+rowForeign (CallsStable f) = "the stable function " ++ quoted f
+
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
 formatRefusalKind : RefusalKind -> String
@@ -281,6 +292,9 @@ formatRefusalKind (ConstraintCheckScans c program rels) =
     ++ " at no attribute of its changed rows; give them an index from the changed rows, or store the relation the check reads"
 formatRefusalKind (ConstraintCheckNotIncremental c program) =
   decl program ++ " cannot check " ++ qual c ++ " incrementally: its violation query has no delta in this program; restate the constraint"
+formatRefusalKind (TupleNotRowLocal c reads) =
+  "the tuple constraint " ++ qual c ++ " reads " ++ rowForeign reads
+    ++ ", which its row does not hold; a tuple constraint is an immutable predicate over its own row's attributes"
 formatRefusalKind (KeyOutsideLockGroup r g) =
   "the key of " ++ qual r ++ " does not lead with the key of its lock group " ++ quoted g ++ "; lead the key with the lock group's key"
 formatRefusalKind (NotStratified cyc) =

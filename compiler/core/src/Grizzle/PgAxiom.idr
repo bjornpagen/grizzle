@@ -183,6 +183,11 @@ data PgAxiomId : Type where
   AxCanonicalLockBytes : PgAxiomId
   ||| A partial unique index constrains only the rows its predicate holds of: rows outside it may repeat its key.
   AxPartialIndexPredicate : PgAxiomId
+  ||| A table CHECK constraint (not NOT VALID) is evaluated on every row an INSERT or UPDATE writes, within that
+  ||| statement, and the statement fails with 23514 exactly when the expression is false for some row it writes (a NULL
+  ||| result passes, which AxBuiltinNullity excludes for the built-in terms the engine prints over NOT NULL columns); an
+  ||| expression that raises (an overflow, 22003) fails the statement with its own SQLSTATE, admitting no row either.
+  AxCheckPerRow : PgAxiomId
 
 ||| Each assumption's position in `allPgAxioms`.
 public export
@@ -220,6 +225,7 @@ pgAxiomIndex AxUniqueKey = 29
 pgAxiomIndex AxExclusionArbitration = 30
 pgAxiomIndex AxCanonicalLockBytes = 31
 pgAxiomIndex AxPartialIndexPredicate = 32
+pgAxiomIndex AxCheckPerRow = 33
 
 ||| Every assumption, in index order.
 public export
@@ -232,6 +238,7 @@ allPgAxioms =
   , AxLockStatementOrder, AxFkImplicitLockMode, AxRlsSemantics, AxLeakproofCatalog, AxCompositeArrayText
   , AxRoleSettingsSurviveReset, AxPolicyBarrierOrder, AxDdlLockTable, AxSha256CollisionResistant
   , AxUniqueKey, AxExclusionArbitration, AxCanonicalLockBytes, AxPartialIndexPredicate
+  , AxCheckPerRow
   ]
 
 export
@@ -286,6 +293,7 @@ allPgAxiomsAtIndex AxUniqueKey = Refl
 allPgAxiomsAtIndex AxExclusionArbitration = Refl
 allPgAxiomsAtIndex AxCanonicalLockBytes = Refl
 allPgAxiomsAtIndex AxPartialIndexPredicate = Refl
+allPgAxiomsAtIndex AxCheckPerRow = Refl
 
 ------------------------------------------------------------------------------
 -- Using an assumption
@@ -355,6 +363,7 @@ axiomStatement AxUniqueKey = Behaviour
 axiomStatement AxExclusionArbitration = Behaviour
 axiomStatement AxCanonicalLockBytes = Behaviour
 axiomStatement AxPartialIndexPredicate = Behaviour
+axiomStatement AxCheckPerRow = Behaviour
 
 ||| The proposition an assumption makes available: the assumption, with its statement fixed. Made only by `useAxiom`.
 export
@@ -776,4 +785,20 @@ axiomTest AxPartialIndexPredicate = Probed
         ]
         "INSERT INTO t VALUES (1, true)"
         "23505"
+    ]))
+axiomTest AxCheckPerRow = Probed
+  "src/backend/executor/execMain.c ExecConstraints, ExecRelCheck (ExecCheck: a NULL result passes)"
+  (AllProbes (MkNonEmpty
+    (ErrorProbe
+      ["CREATE TABLE t (a int4 NOT NULL, b int4 NOT NULL, CONSTRAINT c CHECK (b > a))"]
+      "INSERT INTO t VALUES (1, 2), (2, 2)"
+      "23514")
+    [ ErrorProbe
+        ["CREATE TABLE t (a int4 NOT NULL, b int4 NOT NULL, CONSTRAINT c CHECK (b > a))", "INSERT INTO t VALUES (1, 2), (3, 4)"]
+        "UPDATE t SET b = 3"
+        "23514"
+    , ResultProbe
+        ["CREATE TABLE t (a int4 NOT NULL, b int4 NOT NULL, CONSTRAINT c CHECK (b > a))", "INSERT INTO t VALUES (1, 2)", "UPDATE t SET b = b + 1"]
+        "SELECT a::text || ',' || b::text FROM t"
+        "1,3"
     ]))

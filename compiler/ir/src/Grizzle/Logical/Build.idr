@@ -15,6 +15,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Sql
+import Grizzle.Logical.Tuple
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Scalar.Sql
@@ -1496,14 +1497,33 @@ record RelationIR where
   relKeys : NonEmpty (NonEmpty Nat)
   relDefinition : Definition relHeading
   relAt : JsonPath
+  ||| Its tuple constraints, each a predicate over one of its rows (Check.Schema admits them on base relations only).
+  relChecks : List (TupleCheck relHeading)
 
-buildRelation : Catalog -> RelEntry -> Outcome RelationIR
-buildRelation cat (MkRelEntry h _ ks md def at) = case def of
-  DefinitionBase _ _ => Done (MkRelationIR (relation h) h ks (Extensional md) at)
+||| The schema's admitted tuple constraints, by the qualified name of the relation each constrains.
+tuplesByRelation : CheckedSchema -> TotalMap String (List ResolvedTuple)
+tuplesByRelation cs = foldl (\m, t => insertWithMap (++) (qualText t.tupleRel) [t] m) emptyMap (resolvedTuples cs)
+
+||| A tuple constraint's predicate, typed at Boolean over one row of its relation's heading (the checked row, as a
+||| policy's), and the proof that it reads that row alone; a stable built-in is refused here, where the terms are
+||| typed (Check.Schema refused every other foreign term at its node).
+buildTuple : Catalog -> (h : Heading) -> ResolvedTuple -> Outcome (TupleCheck h)
+buildTuple cat h t =
+  let at = t.tupleAt ++ [AtKey "rule", AtKey "predicate"]
+      env = MkEnv cat (schemaText (schema (relation h))) NoAtoms Missing (Found 0) emptyMap emptyMap Missing at in
+  andThen (checkTerm env [h] TyBool t.tuplePredicate) (\p => case tupleCheck t.tuplePath t.tupleAt p of
+    Right c => Done c
+    Left why => Refused (MkNonEmpty (MkRefusal (InDescription at) (TupleNotRowLocal t.tuplePath.declName why)) []))
+
+buildRelation : Catalog -> TotalMap String (List ResolvedTuple) -> RelEntry -> Outcome RelationIR
+buildRelation cat tuples (MkRelEntry h _ ks md def at) = case def of
+  DefinitionBase _ _ =>
+    mapOutcome (MkRelationIR (relation h) h ks (Extensional md) at)
+      (gatherAll (buildTuple cat h) (lookupMapOr [] (qualText (relation h)) tuples))
   DefinitionDerived _ body =>
     let env = MkEnv cat (schemaText (schema (relation h))) NoAtoms Missing Missing emptyMap emptyMap Missing at in
     andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared h) body) (\sh => andThen (flatRel sh) (\o => case atHeading h o of
-      Found r => Done (MkRelationIR (relation h) h ks (Intensional r) at)
+      Found r => Done (MkRelationIR (relation h) h ks (Intensional r) at [])
       Missing => ice ("derived relation " ++ qualText (relation h) ++ " computes another heading")))
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1567,7 +1587,7 @@ programPrincipals s p = case programPath p of
 export
 restrictedDefinition : LogicalSet -> DeclPath -> QualName -> Lookup SomeRel
 restrictedDefinition s who rel = case (filter isRel (setRelations s), filter isRead (setPolicies s)) of
-    (MkRelationIR _ h _ (Intensional r) _ :: _, MkBuiltPolicy _ _ (ReadArm _ rows) _ :: _) => restrict h r rows
+    (MkRelationIR _ h _ (Intensional r) _ _ :: _, MkBuiltPolicy _ _ (ReadArm _ rows) _ :: _) => restrict h r rows
     _ => Missing
   where
     isRel : RelationIR -> Bool
@@ -1634,7 +1654,7 @@ buildLogical cs _ ap cb =
   let desc = checkedDesc cs
       nodes = declNodes desc in
   andThen (catalogOf desc) (\cat =>
-    andThen (gatherAll (buildRelation cat) (mapVals (catRelations cat))) (\rels =>
+    andThen (gatherAll (buildRelation cat (tuplesByRelation cs)) (mapVals (catRelations cat))) (\rels =>
       andThen (gatherAll (query cat nodes) (admittedQueries ap)) (\qs =>
         andThen (gatherAll (write cat nodes) (admittedWrites ap)) (\ws =>
           andThen (gatherAll (\(layer, at, p) => buildPolicy cat layer at p) (policyNodes desc)) (\ps =>
