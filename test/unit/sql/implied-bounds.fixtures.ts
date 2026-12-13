@@ -35,6 +35,7 @@ const keyedTable = (
 	columns: ReadonlyArray<string>,
 	typeOf: (column: string) => TypeRef
 ): BindTable => ({
+	kind: "stored",
 	relation,
 	columns: new Map(
 		Arr.map(columns, (c) => [

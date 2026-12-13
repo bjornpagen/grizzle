@@ -19,21 +19,20 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { Array as Arr, Effect, Option, Predicate, String as Str } from "effect"
 import type { ApplyError } from "#adapter/errors/execution.ts"
-import { apply, openLoad } from "#adapter/load/run.ts"
+import { apply } from "#adapter/load/run.ts"
 import { Db } from "#adapter/public/db.ts"
 import type { CallError } from "#compiler/live/index.ts"
 import type { ServedLoad } from "#compiler/plan/load.ts"
 import { documentOf, type Lineage, type LineageFault } from "#test/pg/load/reference.documents.ts"
-import { lineageFactsModule, textOfLineage } from "#test/pg/load/reference.facts.ts"
+import { lineageFacts, textOfLineage } from "#test/pg/load/reference.facts.ts"
 import { lineageAt, lineageTemplate } from "#test/pg/load/reference.fixtures.ts"
 import { isRefusal } from "#test/support/calls.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import { migrationConnection } from "#test/support/pg/migrate/support.ts"
+import { ownerLoad } from "#test/support/load/open.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
-import { ownerCredentials } from "#test/support/substrate/session.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
@@ -101,7 +100,7 @@ export const aLoadStoresAChildWhoseParentItsOwnStatementInserts = property.exhau
 								Arr.some(
 									stratum,
 									(statement) =>
-										Str.includes(parent)(statement.sql) && Str.includes(child)(statement.sql)
+										Str.includes(parent)(statement.text.sql) && Str.includes(child)(statement.text.sql)
 								)
 							)
 						)
@@ -113,11 +112,11 @@ export const aLoadStoresAChildWhoseParentItsOwnStatementInserts = property.exhau
 								: "each document founds its parent and its child"
 						)
 						const outcome = yield* Effect.gen(function* () {
-							const session = yield* openLoad(migrationConnection(s, ownerCredentials(s.cluster)))
+							const session = yield* ownerLoad(s)
 							return yield* apply(
 								session,
 								load,
-								{ facts: lineageFactsModule, documents: Arr.map(documents, textOfLineage) },
+								{ facts: lineageFacts, documents: Arr.map(documents, textOfLineage) },
 								{}
 							)
 						}).pipe(Effect.scoped, withLayer(NodeFileSystem.layer))
@@ -246,11 +245,11 @@ export const aRefusedDocumentNamesTheLawItsOwnCallRaises = property.exhaust(fini
 							const loads = yield* servedLoadsOf(side.value, at.login, at.login.workload)
 							const load = Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))
 							return yield* Effect.gen(function* () {
-								const session = yield* openLoad(migrationConnection(s, ownerCredentials(s.cluster)))
+								const session = yield* ownerLoad(s)
 								return yield* apply(
 									session,
 									load,
-									{ facts: lineageFactsModule, documents: Arr.map(documents, textOfLineage) },
+									{ facts: lineageFacts, documents: Arr.map(documents, textOfLineage) },
 									{}
 								)
 							}).pipe(Effect.scoped, withLayer(NodeFileSystem.layer))

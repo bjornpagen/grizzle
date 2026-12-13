@@ -541,8 +541,9 @@ export type StageStatement =
 	  }
 	| { readonly kind: "copyStage"; readonly copy: StageCopy }
 	| {
-			/** A load's added table (sql/ast.ts AddedTable): its CREATE TEMP TABLE IF NOT EXISTS ... ON COMMIT DELETE ROWS
-			 * keyed by its key, its index on load_document, and INSERT and SELECT on it granted to PUBLIC, as a stage's; no
+			/** A load's added table (sql/ast.ts AddedTable): its CREATE TEMP TABLE IF NOT EXISTS ... ON COMMIT DELETE ROWS,
+			 * with no constraint and no index (sql/print.ts printAddedColumns), and INSERT and SELECT on it granted to
+			 * PUBLIC, as a stage's; no
 			 * fence, since the owner's load session that makes it serves no Db and reads no ledger, and each of its commands
 			 * runs alone, before the session's first apply (load/served.ts ServedLoadForm `creates`). */
 			readonly kind: "createAdded"

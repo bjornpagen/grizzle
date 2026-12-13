@@ -8,7 +8,7 @@ export { closing, opening, prefix, refusedClosing, writing } from "#compiler/loa
 export type { ApplyStep, Over, Parts } from "#compiler/load/apply.ts"
 export { bindDocument, copyStages } from "#compiler/load/ingest.ts"
 export type { BindRefusal, BoundDocument } from "#compiler/load/ingest.ts"
-export type { ServedBorrow, ServedCheck, ServedLoad, ServedLoadForm, ServedLoadStage } from "#compiler/load/served.ts"
+export type { ServedBorrow, ServedCheck, ServedLoad, ServedLoadForm, ServedLoadStage, ServedLoadStatement } from "#compiler/load/served.ts"
 export { docOrdinal, refusalColumns } from "#compiler/load/types.ts"
 export { loadFile } from "#compiler/load/json.ts"
 export type { Answers, ApplyOutcome, DocOrdinal, Refusal } from "#compiler/load/types.ts"

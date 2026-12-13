@@ -4,18 +4,17 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
-import { apply, openLoad } from "#adapter/load/run.ts"
+import { apply } from "#adapter/load/run.ts"
 import { servedCompiler } from "#adapter/public/compile.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { type Document, factsOf } from "#test/pg/load/shelf.documents.ts"
-import { shelfFactsModule, textOfDocument } from "#test/pg/load/shelf.facts.ts"
+import { shelfFacts, textOfDocument } from "#test/pg/load/shelf.facts.ts"
 import { shelfAt } from "#test/pg/load/shelf.fixtures.ts"
 import { pgCluster } from "#test/support/env.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import { migrationConnection } from "#test/support/pg/migrate/support.ts"
+import { ownerLoad } from "#test/support/load/open.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
-import { ownerCredentials } from "#test/support/substrate/session.ts"
 import { superuserClient } from "#test/support/substrate/shared.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -68,6 +67,12 @@ const tracked = [
  * over CROSSING's 55.7 rows a document (T1's tables, 9,106 documents, 507,000 rows). A Shelf document states fewer
  * rows, so the bar is held per row: each document's milliseconds over its rows, the work a load does growing with its
  * rows.
+ *
+ * The bar is reachable, as measured: CROSSING's real12 run (tree d0ce0c1d, advice absent, 7,671 documents attempted)
+ * executed in 1.72 server ms a document, its laws in 0.78, before its stages' COPY; its 658 ms a document were its
+ * plans, every statement planned again at every call (167,334 calls, 214,631 plans), which planning once a session
+ * removes. The floor under it, CROSSING's rows COPYed and inserted into T1's indexed tables with no law, is 0.50 ms a
+ * document.
  *
  * @limitKind ruling
  * @unit server milliseconds (pg_stat_statements' execution and planning) a row a document states
@@ -153,7 +158,7 @@ export const loadCounted = (installed: Installed) =>
 		for (const setting of tracked) {
 			yield* s.admin.query(`ALTER DATABASE ${quoteIdent(s.database)} SET ${setting}`, [])
 		}
-		const loading = yield* openLoad(migrationConnection(s, ownerCredentials(s.cluster)))
+		const loading = yield* ownerLoad(s).pipe(withLayer(NodeFileSystem.layer))
 		const statistics = yield* Effect.orDie(
 			superuserClient(s.cluster, pgCluster.owner, "load statement statistics")
 		)
@@ -162,7 +167,7 @@ export const loadCounted = (installed: Installed) =>
 				apply(
 					loading,
 					served,
-					{ facts: shelfFactsModule, documents: Arr.map(documents, textOfDocument) },
+					{ facts: shelfFacts, documents: Arr.map(documents, textOfDocument) },
 					{}
 				).pipe(withLayer(NodeFileSystem.layer)),
 				(outcome) => {

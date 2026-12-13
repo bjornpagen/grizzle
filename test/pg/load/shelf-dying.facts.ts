@@ -4,6 +4,7 @@
  * document reads as shelf.facts.ts reads it. Only an ingest child reads a document's facts before its apply, so the load
  * whose documents hold one sees its pool's child die mid-bind.
  */
+import type { LoadDocuments } from "#adapter/load/run.ts"
 import { String as Str } from "effect"
 import { facts as shelfFacts } from "#test/pg/load/shelf.facts.ts"
 
@@ -18,5 +19,5 @@ export const facts = (text: string) => {
 	return shelfFacts(text)
 }
 
-/** This module's specifier, which a load whose child dies names as its facts module. */
-export const dyingFactsModule = import.meta.url
+/** This module's facts reader as a load takes it: its `facts`, and its specifier, which each ingest child imports. */
+export const dyingFacts: LoadDocuments["facts"] = { specifier: import.meta.url, read: facts }

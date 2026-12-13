@@ -23,7 +23,7 @@ const admitted = { kind: "admitted" } as const
 const boxCases: ReadonlyArray<LoadSessionCase> = [
 	{
 		what: "an apply of a load file's documents under typed claims",
-		statement: 'apply(session, load, { facts: "./facts.ts", documents: ["a document"] }, { Course: { course: 1 } })',
+		statement: 'apply(session, load, { facts, documents: ["a document"] }, { Course: { course: 1 } })',
 		verdict: admitted
 	},
 	{
@@ -38,7 +38,7 @@ const boxCases: ReadonlyArray<LoadSessionCase> = [
 	},
 	{
 		what: "a statement's text in place of the load file",
-		statement: 'apply(session, "SELECT 1", { facts: "./facts.ts", documents: [] }, {})',
+		statement: 'apply(session, "SELECT 1", { facts, documents: [] }, {})',
 		verdict: { kind: "refused", why: "apply takes a load file, never a statement" }
 	},
 	{
@@ -48,7 +48,7 @@ const boxCases: ReadonlyArray<LoadSessionCase> = [
 	},
 	{
 		what: "a statement beside the documents",
-		statement: 'apply(session, load, { facts: "./facts.ts", documents: [], sql: "SELECT 1" }, {})',
+		statement: 'apply(session, load, { facts, documents: [], sql: "SELECT 1" }, {})',
 		verdict: { kind: "refused", why: "apply's documents hold their texts and their facts module alone" }
 	}
 ]
@@ -79,9 +79,10 @@ const caseBlock = (c: LoadSessionCase, index: number): ReadonlyArray<string> => 
 /** The program's prelude (test/support/programs/load-session.ts). */
 const prelude = await Effect.runPromise(preludeAt("test/support/programs/load-session.ts"))
 
-/** A LoadSession and a load file, as a caller holds them. */
+/** A LoadSession, a load file and a facts reader, as a caller holds them. */
 const loadSessionHeader = `declare const session: LoadSession
 declare const load: ServedLoad
+declare const facts: LoadDocuments["facts"]
 `
 
 /** The program over a batch's cells, its imports read through its prelude as `entry` reaches it. */

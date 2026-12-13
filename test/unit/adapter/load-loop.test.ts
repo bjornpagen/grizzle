@@ -10,7 +10,7 @@
  * Oracle: specification, the serial order (`serial`).
  */
 import { assert } from "@bjornpagen/testing/assert"
-import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { array, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { type Binding, type LoopEnd, loadLoop, type Round } from "#adapter/load/loop.ts"
@@ -41,7 +41,11 @@ interface LoopCase {
 const docGen: Gen<Doc> = (source) => ({
 	bytes: int(0, 20)(source),
 	key: int(0, 3)(source),
-	fate: element(["stored", "stored", "stored", "stored", "bound", "applied"] as const)(source)
+	fate: weighted<Doc["fate"]>([
+		[4, constant("stored")],
+		[1, constant("bound")],
+		[1, constant("applied")]
+	])(source)
 })
 
 const bytesGen: Gen<ApplyBytes> = (source) =>
@@ -123,7 +127,7 @@ export const aLoadsLoopEndsAsItsDocumentsInSerialOrderAndEveryApplyProgresses = 
 				bind: (from, count) =>
 					Effect.sync(() =>
 						Arr.map(
-							Arr.range(from, Math.min(from + count, loop.documents.length) - 1),
+							Array.from({ length: Math.min(from + count, loop.documents.length) - from }, (_, i) => from + i),
 							(at): Binding<Bound, "bound"> => {
 								const d = loop.documents[at]
 								return d?.fate === "bound"
@@ -144,7 +148,9 @@ export const aLoadsLoopEndsAsItsDocumentsInSerialOrderAndEveryApplyProgresses = 
 						const before =
 							answer.kind === "applied" ? run.length : Arr.findFirstIndex(run, (b) => b.at === answer.at)
 						const upTo = typeof before === "number" ? before : before._tag === "Some" ? before.value : 0
-						stored.push(...Arr.map(Arr.take(run, upTo), (b) => b.at))
+						for (const b of Arr.take(run, upTo)) {
+							stored.push(b.at)
+						}
 						if (answer.kind === "ended") {
 							c.note("an apply ended by the server's cut")
 						}
@@ -154,7 +160,11 @@ export const aLoadsLoopEndsAsItsDocumentsInSerialOrderAndEveryApplyProgresses = 
 			const expected = serial(loop.documents)
 			assert.deepEqual(ended, expected, "the loop ends as the documents in serial order")
 			const storedBefore = expected.kind === "applied" ? loop.documents.length : expected.at
-			assert.deepEqual(stored, Arr.range(0, storedBefore - 1).slice(0, storedBefore), "every document before its end stored once, in order")
+			assert.deepEqual(
+				stored,
+				Array.from({ length: storedBefore }, (_, i) => i),
+				"every document before its end stored once, in order"
+			)
 			switch (expected.kind) {
 				case "applied":
 					c.note("every document stored")

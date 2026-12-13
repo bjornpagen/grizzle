@@ -96,7 +96,7 @@ import { emitStaged, emitText, type Emitting } from "#compiler/sql/emit.ts"
 import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
 import { AdviceScope, emptyNameMap, type NameMap } from "#compiler/sql/naming.ts"
 import { planRequests, type ReadPlan } from "#compiler/sql/plan.ts"
-import { addedKeyName, printObjectName } from "#compiler/sql/print.ts"
+import { printObjectName } from "#compiler/sql/print.ts"
 import { ReachOf } from "#compiler/sql/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { type Variants, variantsMap, variantsTraverse } from "#compiler/served/variants.ts"
@@ -152,6 +152,8 @@ export interface LoadStatementText {
 	readonly text: EmittedText
 	readonly types: PlaceholderTypes
 	readonly plan: ReadPlan<AccessIndexRequest>
+	/** Each session table it names (a stage's, CompiledLoadForm `stages`, or one of `tables`), by its name in pg_temp. */
+	readonly tables: ReadonlyArray<string>
 }
 
 /** A check of a load bound over the installation (LoadStatementText), with the layout of the refusals it answers. */
@@ -188,14 +190,14 @@ export interface CompiledLoadForm {
 	readonly locks: LockProof
 	/**
 	 * The relations its statements read that no index planning serves, by the name a request names each by: the apply's
-	 * tables of the session and each sealed unit's founding table (load/checks.ts temporaryTables), each read by the key
-	 * it is created with, its twin's and delta's their relation's, a founding table's its unit's.
+	 * tables of the session, each read whole, and each sealed unit's founding table (load/checks.ts temporaryTables), read
+	 * by its unit's key.
 	 */
 	readonly unplanned: ReadonlySet<string>
 	/**
 	 * The key each keyed table of `unplanned` is created with, by the relation a request names it by (physical/indexes
-	 * engine.ts tableKeyRef): each added table's (sql/ast.ts addedKeyName), each sealed unit's founding table's: what a
-	 * load's advice pins a keyed read of one to (`advisedLoads`).
+	 * engine.ts tableKeyRef): each sealed unit's founding table's, what a load's advice pins a keyed read of one to
+	 * (`advisedLoads`); no session table is keyed.
 	 */
 	readonly keys: ReadonlyMap<string, IndexRef>
 	/**
@@ -312,16 +314,13 @@ const checkQuery = (query: OperandSelect): Select =>
 	isSetQuery(query) ? query : defect("a load's check is a query of a set body")
 
 /**
- * The key of each table a load reads that no index planning plans but a stage, by the relation its reads name it by
- * (CompiledLoadForm `keys`): each of `tables`, the session's, by its key's name (sql/ast.ts addedKeyName), and each
- * sealed unit's founding table of the installation of builder `b`, by its key's (physical/ddl/seal.ts foundingTable).
+ * The key of each keyed table a load reads that no index planning plans, by the relation its reads name it by
+ * (CompiledLoadForm `keys`): each sealed unit's founding table of the installation of builder `b`, by its key's
+ * (physical/ddl/seal.ts foundingTable). No session table is keyed (sql/print.ts printAddedColumns): each is read whole.
  */
-const tableKeys = (b: InstallBuilder, tables: ReadonlyArray<AddedTable>): ReadonlyMap<string, IndexRef> =>
-	new Map([
-		...tables.map(
-			(t) => [t.name, tableKeyRef({ schema: "pg_temp", name: addedKeyName(t) }, t.key)] as const
-		),
-		...[...b.checked.owned.units.values()].flatMap((unit) => {
+const tableKeys = (b: InstallBuilder): ReadonlyMap<string, IndexRef> =>
+	new Map(
+		[...b.checked.owned.units.values()].flatMap((unit) => {
 			const [first] = unit.members
 			if (!unit.sealed || first === undefined) {
 				return []
@@ -343,7 +342,7 @@ const tableKeys = (b: InstallBuilder, tables: ReadonlyArray<AddedTable>): Readon
 				] as const
 			]
 		})
-	])
+	)
 
 /**
  * Each unit the cut keys a row of `relation` by (`cutOf`), with `relation`'s membership of it: every unit `relation` is a
@@ -518,23 +517,35 @@ const compiledForm = (
 		scope: new AdviceScope(),
 		catalog: withTemporary(catalog, temporary)
 	}
-	const reach = new ReachOf()
-	const bound = (statement: SqlStatement, names: NameMap): LoadStatementText => {
-		const emitted = emitText(statement, names, binding)
-		reach.statement(emitted.bound)
-		return { text: emitted.text, types: emitted.types, plan: emitted.plan }
-	}
-	/** A per-call statement of the flight, every input of it read from its stage (sql/emit.ts emitStaged). */
-	const staged = (statement: Dml, names: NameMap): LoadStatementText => {
-		const sent = emitStaged(statement, names, binding)
-		reach.statement(sent.emitted.bound)
-		return { text: sent.text, types: sent.types, plan: sent.emitted.plan }
-	}
 	const tables: ReadonlyArray<AddedTable> = [
 		...[...relations.values()].filter((r) => twins.has(r.relation)).map(addedTableOf),
 		loadRefusals,
 		...refills.flatMap((r) => [deltaAdded(derive, r), stagedAdded(derive, r)])
 	]
+	/** Each session table, a stage or one of `tables`, by its printed name, to its own name. */
+	const session = new Map(
+		[...stages.map((s) => s.table.name), ...tables.map((t) => t.name)].map(
+			(name) => [printObjectName({ schema: "pg_temp", name }), name] as const
+		)
+	)
+	const reach = new ReachOf()
+	/** The session tables a bound statement names (LoadStatementText `tables`), each once, in the order it names them. */
+	const named = (statement: SqlStatement): ReadonlyArray<string> => {
+		reach.statement(statement)
+		return [...new ReachOf().statement(statement).reach().relations].flatMap((relation) => {
+			const name = session.get(relation)
+			return name === undefined ? [] : [name]
+		})
+	}
+	const bound = (statement: SqlStatement, names: NameMap): LoadStatementText => {
+		const emitted = emitText(statement, names, binding)
+		return { text: emitted.text, types: emitted.types, plan: emitted.plan, tables: named(emitted.bound) }
+	}
+	/** A per-call statement of the flight, every input of it read from its stage (sql/emit.ts emitStaged). */
+	const staged = (statement: Dml, names: NameMap): LoadStatementText => {
+		const sent = emitStaged(statement, names, binding)
+		return { text: sent.text, types: sent.types, plan: sent.emitted.plan, tables: named(sent.emitted.bound) }
+	}
 	const form = {
 		stages: stages.map((s) => ({ stage: s.table.name, input: s.input, copy: s.copy })),
 		tables,
@@ -563,7 +574,7 @@ const compiledForm = (
 				: { kind: "query" as const, query: bound(cut.query, emptyNameMap) })(cutOf(b, inserts, stages.map((s) => s.table))),
 		locks: write.locks,
 		unplanned: new Set([...temporary.values()].map((table) => table.relation)),
-		keys: tableKeys(b, tables)
+		keys: tableKeys(b)
 	}
 	const reached = reach.reach()
 	const written = new Set(reached.writes.map((w) => w.relation))

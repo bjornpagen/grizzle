@@ -151,7 +151,8 @@ export const runInterrupted = (stop: Stop, c: Case<StopFeature>) =>
 							params: [],
 							intake: takenRows(() => {
 								Deferred.doneUnsafe(answered, Exit.void)
-							})
+							}),
+							tables: []
 						}
 					]
 				case "while its COMMIT runs":

@@ -594,36 +594,21 @@ interface FileRosters {
 	readonly handles: ReadonlyMap<HeldName, ReadonlyArray<string>>
 }
 
-/** Where a file read back is not the form `what` states (unread), which its reader refuses as its kind's. */
-class Unread {
-	readonly at: Path
-	readonly what: string
-	constructor(at: Path, what: string) {
-		this.at = at
-		this.what = what
-	}
-}
-
 /**
  * A file read back that is not the form `what` states, which `grizzle generate` writes: refused at `at` inside the
- * file, its rosters, the table entry a form was read in, or none for a form read in its members, as the file's kind
- * (unreadAs). A function declaration, so that control flow knows a call never returns.
+ * file, its rosters, the table entry a form was read in, or none for a form read in its members, as a served file's
+ * frame, the one every rostered file shares (rosteredFile), whose reader names the refusal its own file's kind
+ * (`ofKind`). A function declaration, so that control flow knows a call never returns.
  */
 function unread(at: Path, what: string): never {
-	throw new Unread(at, what)
+	throw new Refusal(malformedArtifact("served", at, what))
 }
 
-/** `read`'s value, a form it reads that is not what it states refused as a MalformedArtifact of the file `kind`. */
-const unreadAs = <A>(kind: RosteredFile, read: () => A): A => {
-	try {
-		return read()
-	} catch (cause) {
-		if (cause instanceof Unread) {
-			throw new Refusal(malformedArtifact(kind, cause.at, cause.what))
-		}
-		throw cause
-	}
-}
+/** A refusal of a rostered file's frame (`unread`) named as the file `kind`'s; any other refusal as it stands. */
+const ofKind =
+	(kind: RosteredFile) =>
+	(error: CompileError): CompileError =>
+		error.reason._tag === "MalformedArtifact" ? malformedArtifact(kind, error.reason.at, error.reason.what) : error
 
 /** A RosterWire's slot: a live code's handle, or a hole. */
 const isRosterSlot = (slot: unknown): slot is string | false =>
@@ -863,12 +848,10 @@ const revivedOf = <A, E>(result: Result.Result<A, E>, within: Path, text: string
  */
 export const servedFile = (json: unknown): Result.Result<ServedFile, CompileError> =>
 	Result.flatMap(rosteredFile("served", json), (read) =>
-		catchRefusal(() =>
-			unreadAs("served", () => {
-				fileRoles(read["roles"])
-				return trusted<ServedFile>(read)
-			})
-		)
+		catchRefusal(() => {
+			fileRoles(read["roles"])
+			return trusted<ServedFile>(read)
+		})
 	)
 
 /**
@@ -910,8 +893,8 @@ export const rosteredFile = (
 			)
 		)
 	}
-	return catchRefusal(() =>
-		unreadAs(kind, () => {
+	return Result.mapError(
+		catchRefusal(() => {
 			const { codes, handles } = fileRosters(rosters)
 			const table: Array<unknown> = []
 			const reader = new ServedReader(table, handles, texts)
@@ -923,7 +906,8 @@ export const rosteredFile = (
 				return unread([], "a file's members, a record")
 			}
 			return { ...read, rosters: codes }
-		})
+		}),
+		ofKind(kind)
 	)
 }
 

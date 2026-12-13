@@ -76,7 +76,7 @@ const openTransaction = (session: SealedSession): Effect.Effect<string> =>
 		const answers: Array<Answer> = []
 		session.send(
 			[
-				{ _tag: "control", control: { kind: "begin", access: "readWrite", snapshot: "statement" } },
+				{ _tag: "control", control: { kind: "begin", access: "readWrite", snapshot: "statement", tables: [] } },
 				oneShotStatement(xidAssigned, [])
 			],
 			(index, answer) => {

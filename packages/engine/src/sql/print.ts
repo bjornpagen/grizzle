@@ -14,7 +14,6 @@ import { Refusal } from "#compiler/core/canonical.ts"
 import { type ClockUnit, postgresEpochMicros } from "#compiler/core/clock.ts"
 import type { ConnectionLimit } from "#compiler/core/connections.ts"
 import { resourceBound } from "#compiler/core/errors.ts"
-import { artifactFormat } from "#compiler/core/format-version.ts"
 import {
 	BlockLines,
 	CommentedLines,
@@ -28,9 +27,8 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { indexStorage } from "#compiler/core/opclass.ts"
 import { claimSetting } from "#compiler/core/parameters.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
-import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { transactionTimeoutMillis } from "#compiler/core/sla.ts"
-import { quoteIdent, quoteString, wellFormed } from "#compiler/core/text.ts"
+import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { messageMaxBytes } from "#compiler/core/wire.ts"
 import { forEachAggregateCall } from "#compiler/sql/aggregates.ts"
 import {
@@ -2794,27 +2792,9 @@ const ownCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<Command
 							out.line(
 								`CREATE TEMP TABLE IF NOT EXISTS ${addedTable(statement.added)} (${printAddedColumns(statement.added)}) ON COMMIT DELETE ROWS`
 							),
-						(out) =>
-							out.line(
-								`CREATE INDEX IF NOT EXISTS ${quoteIdent(addedDocumentIndexName(statement.added))} ON ${addedTable(statement.added)} (${quoteIdent(statement.added.document)})`
-							),
 						(out) => out.line(`GRANT INSERT, SELECT ON ${addedTable(statement.added)} TO PUBLIC`)
 					]
 				: [(out) => writeCatalogStatement(out, statement)]
-
-/**
- * An added table's own object name for `role` (its primary key's constraint, `k`; its document's index, `d`):
- * `grizzle_<role>_<base32 SHA-256 of the format, the role and the table's name>`, 62 bytes, within PostgreSQL's 63 as
- * the table's own name is, never a suffix of the table's name, which leaves no byte for one.
- */
-const addedObjectName = (added: AddedTable, role: "k" | "d"): string =>
-	`grizzle_${role}_${sha256Base32(wellFormed(`${artifactFormat}\n${role}\n${added.name}`))}`
-
-/** The name of an added table's primary key's constraint, which a load's advice names its keyed reads' index by. */
-export const addedKeyName = (added: AddedTable): string => addedObjectName(added, "k")
-
-/** The name of an added table's index on its document's ordinal. */
-const addedDocumentIndexName = (added: AddedTable): string => addedObjectName(added, "d")
 
 /** A load's added table, in the session's own temporary schema (sql/ast.ts AddedTable). */
 const addedTable = (added: AddedTable): string =>
@@ -2822,13 +2802,12 @@ const addedTable = (added: AddedTable): string =>
 
 /**
  * An added table's columns (sql/ast.ts AddedTable): its document's ordinal, `load_document`, int4, then each key column
- * of its kind, then its primary key, the key's columns, named `addedKeyName`.
+ * of its kind, and no key or index (AddedTable).
  */
 const printAddedColumns = (added: AddedTable): string =>
 	[
 		`${quoteIdent(added.document)} ${printCatalogType("integer")} NOT NULL`,
-		...added.columns.map((c) => `${quoteIdent(c.name)} ${printStageKind(c.kind)}`),
-		`CONSTRAINT ${quoteIdent(addedKeyName(added))} PRIMARY KEY (${printIdentList(added.key)})`
+		...added.columns.map((c) => `${quoteIdent(c.name)} ${printStageKind(c.kind)}`)
 	].join(", ")
 
 /** A stage's table, in the session's own temporary schema (sql/catalog.ts StageStatement). */

@@ -174,6 +174,7 @@ import {
 	nestedConjuncts,
 	noNegativeZero,
 	not,
+	keyedSet,
 	operandSelect,
 	operandUnionAll,
 	or,
@@ -213,6 +214,7 @@ import {
 	foldedCore,
 	passesThrough,
 	printExpr,
+	printObjectName,
 	printPlannedQuery,
 	printStatement
 } from "#compiler/sql/print.ts"
@@ -405,15 +407,39 @@ const keyColumnOf = (table: BindTable, column: string): IndexColumn | ComputedKe
  * read's conjuncts bind or range that an index holds (`withComputedKeys`), by the name its bindings bind it by
  * (`computedName`), which no column bears (HeldComputedKey): none in the catalog's table, which no read has bound.
  */
-export interface BindTable {
+export type BindTable = StoredTable | SessionTable
+
+/** What every table the binding reads holds, a stored one and a session's alike (BindTable). */
+interface TableShape {
 	readonly relation: string
 	readonly columns: ReadonlyMap<string, BindColumn>
 	readonly computed: ReadonlyMap<string, HeldComputedKey>
-	readonly keys: ReadonlyArray<ReadonlyArray<string>>
 	readonly hashRow: HashRow
 	readonly owed: ReadonlyMap<string, OwedColumn>
 	readonly namedFamilies: ReadonlyMap<string, string>
 }
+
+/** An installation's stored table (BindTable): its unique keys, each its installed columns, a read binding one whole
+ * reaching one row. */
+export interface StoredTable extends TableShape {
+	readonly kind: "stored"
+	readonly keys: ReadonlyArray<ReadonlyArray<string>>
+}
+
+/**
+ * A table of a load's session (load/checks.ts temporaryTables: a stage, a twin, the refusals, a refill's delta or staged
+ * rows), which holds no key and no index (sql/print.ts printAddedColumns): emptied at every COMMIT, an indexed one would
+ * rebuild its indexes there and invalidate every cached plan over it. So no read binds it as a probe, and it is never
+ * the inner side of a nested loop (`levelJoins`): it leads its join, driving probes into stored relations, or is the
+ * hashed side of a hash join.
+ */
+export interface SessionTable extends TableShape {
+	readonly kind: "session"
+}
+
+/** The unique keys of `table`, a session's none (SessionTable). */
+const keysOf = (table: BindTable): ReadonlyArray<ReadonlyArray<string>> =>
+	table.kind === "stored" ? table.keys : []
 
 /**
  * A computed key a table holds for its read (BindTable `computed`): the key its index request asks (requests.ts
@@ -1968,7 +1994,7 @@ const owedEqualities = (
 
 /** Whether a set of bound columns holds a unique key of `table` whole, so its read reaches one row at most. */
 const holdsKey = (table: BindTable, bound: ReadonlySet<string>): boolean =>
-	holdsKeyOf(table.keys, (c) => bound.has(c))
+	holdsKeyOf(keysOf(table), (c) => bound.has(c))
 
 /**
  * What equalities binding the columns `bound` of `table` reach of its rows (sql/read-reach.ts Reach): `key` where they
@@ -2671,7 +2697,7 @@ const fewKeyWalkOrder = (
 	if (shaping.kind !== "whole") {
 		return undefined
 	}
-	const past = (table.keys[0] ?? []).filter((k) => !equal.some((b) => b.column === k))
+	const past = (keysOf(table)[0] ?? []).filter((k) => !equal.some((b) => b.column === k))
 	return isNonEmpty(past) ? past : undefined
 }
 
@@ -4420,6 +4446,8 @@ const leastPlace = (places: Iterable<number>): number => {
 interface AntiJoin {
 	readonly item: PlanItem<AccessIndexRequest>
 	readonly on: ReadonlyArray<Expr>
+	/** Whether the item reads a session table (SessionTable), which a nested loop never puts on its inner side. */
+	readonly session: boolean
 }
 
 /** What a level's join tree orders (`levelJoins`): the entries of the level at `places`, joined as `member`. */
@@ -4462,7 +4490,8 @@ const levelJoins = (
 	bound: NonEmptyReadonlyArray<BoundEntry>,
 	where: ReadonlyArray<Expr>,
 	antis: ReadonlyArray<AntiJoin>,
-	hashes: (equality: Expr) => boolean
+	hashes: (equality: Expr) => boolean,
+	session: (entry: BoundEntry) => boolean
 ): JoinMember<AccessIndexRequest> => {
 	const aliases = bound.map((b) => writtenOf(b.source))
 	const placeOf = new Map(
@@ -4764,7 +4793,97 @@ const levelJoins = (
 	for (let at = joinCollapseLimit; at < chain.length; at += joinCollapseLimit - 1) {
 		built = problem([{ kind: "unit", unit: built }, ...chain.slice(at, at + joinCollapseLimit - 1)])
 	}
-	return built.member
+	const sessions = [
+		...new Set([
+			...bound.flatMap((b) => (session(b) ? [b.item.alias] : [])),
+			...antis.flatMap((a) => (a.session ? [a.item.alias] : []))
+		])
+	]
+	/** Each item of the level named for a refusal: its alias, and what it reads, a stored or session table by name. */
+	const named = new Map<string, string>([
+		...bound.map((b): readonly [string, string] => [b.item.alias, `${b.item.alias} (${sourceNamed(b.source)})`]),
+		...antis.map((a): readonly [string, string] => [a.item.alias, `${a.item.alias} (an anti join's item)`])
+	])
+	const name = (alias: string): string => named.get(alias) ?? alias
+	const site = `, at the level of ${[...named.values()].join(", ")}`
+	sessionsUnparameterized([...clauses, ...antis.flatMap((a) => a.on)], sessions, items, classes, name, site)
+	return sessionsHashed(built.member, sessions, name, site)
+}
+
+/** What a bound source reads, as a refusal names it: a table by its name, else its kind. */
+const sourceNamed = (source: FromSource): string =>
+	source.kind === "read" || source.kind === "table" || source.kind === "probe"
+		? printObjectName(source.table)
+		: `a ${source.kind}`
+
+/**
+ * Whether every session table of a level (`sessions`, their aliases) is read free of any parameter: no clause reads one
+ * (a sub-link's held at its own levels) beside values of enclosing levels alone (no other item of the level, `items`), and no column of one is in a class an
+ * enclosing level's value fixes (`classes`); a literal or a statement's parameter, the same at every rescan, is none. PostgreSQL applies such a clause, or the class's equality with its value, to the session
+ * table's own scan (initsplan.c distribute_qual_to_rels; equivclass.c generate_base_implied_equalities_const), which
+ * then changes at each value: the hash built of it is built again at every rescan of a LATERAL or a sub-link that holds
+ * it (nodeHashjoin.c ExecReScanHashJoin keeps it only where its inner side's parameters are unchanged), the session
+ * table read whole for each row before the level. An internal compiler error naming it.
+ */
+const sessionsUnparameterized = (
+	clauses: ReadonlyArray<Expr>,
+	sessions: ReadonlyArray<string>,
+	items: ReadonlySet<string>,
+	classes: LevelClasses,
+	name: (alias: string) => string,
+	site: string
+): void => {
+	for (const c of clauses.filter((x) => !sublinked(x))) {
+		const read = [...qualifiersOf(c)]
+		const session = read.find((a) => sessions.includes(a))
+		if (session !== undefined && read.some((a) => !items.has(a)) && read.every((a) => a === session || !items.has(a))) {
+			defect(
+				`the session table ${name(session)} read at a value of an enclosing level, a parameter of its scan, which a hash of it is built again at: state the value as a column of an item of its level, a join clause (sql/bind.ts SessionTable)${site}`
+			)
+		}
+	}
+	for (const [m, read] of classes.reads) {
+		const session = [...read].find((a) => sessions.includes(a))
+		const values = classes.fixed.get(classes.root(m)) ?? []
+		if (session !== undefined && values.some((v) => qualifiersOf(v).size > 0)) {
+			defect(
+				`the session table ${name(session)} read at a value of an enclosing level its class fixes, a parameter of its scan (sql/bind.ts SessionTable)${site}`
+			)
+		}
+	}
+}
+
+/** The aliases of the items a join member joins. */
+const memberAliases = (member: JoinMember<AccessIndexRequest>): ReadonlyArray<string> =>
+	member.kind === "item"
+		? [member.item.alias]
+		: [member.tree.first, ...member.tree.joined.map((j) => j.member)].flatMap(memberAliases)
+
+/**
+ * `member`, every session table of which (`sessions`, their aliases) leads its join or is the hashed side of a hash
+ * join: a session table on the inner side of a nested loop, plain or memoized, is read whole again for each row before
+ * it, O(rows × rows), where it holds no index to probe (SessionTable), so the binding that puts one there is an internal
+ * compiler error naming it.
+ */
+const sessionsHashed = (
+	member: JoinMember<AccessIndexRequest>,
+	sessions: ReadonlyArray<string>,
+	name: (alias: string) => string,
+	site: string
+): JoinMember<AccessIndexRequest> => {
+	if (member.kind === "tree") {
+		sessionsHashed(member.tree.first, sessions, name, site)
+		for (const j of member.tree.joined) {
+			sessionsHashed(j.member, sessions, name, site)
+			const inner = memberAliases(j.member).filter((a) => sessions.includes(a))
+			if (j.join !== "hash" && isNonEmpty(inner)) {
+				return defect(
+					`the session table ${inner.map(name).join(", ")} on the inner side of a ${j.join === "memoize" ? "memoized " : ""}nested loop, read whole for each row before it: a session table leads its join or is the hashed side of a hash join, joined to an item of its level by an equality (sql/bind.ts SessionTable)${site}`
+				)
+			}
+		}
+	}
+	return member
 }
 
 /** A query's ORDER BY, LIMIT and OFFSET, which read its body's FROM. */
@@ -7603,7 +7722,7 @@ class Binder {
 	 * conjuncts that may bind it, moved into its read, and the rest of the level is read under every entry's new alias.
 	 */
 	core(
-		c: SelectCore,
+		stated: SelectCore,
 		env: Env,
 		name: PlanName | undefined,
 		order: OrderIntent | undefined
@@ -7614,6 +7733,7 @@ class Binder {
 		/** The items its ORDER BY states first: its ordered read's leading columns (LevelAccess `ordered`). */
 		readonly leading: ReadonlyArray<OrderItem>
 	} {
+		const c = this.#sessionFenced(stated)
 		const depth = env.depth + 1
 		/**
 		 * A level PostgreSQL plans as a query of its own (PlanName: the statement's top level, or a level planned apart,
@@ -7763,6 +7883,284 @@ class Binder {
 	}
 
 	/**
+	 * Whether `source` reads a session table (SessionTable) as itself, which a nested loop never puts on its inner side.
+	 * A derived table reading one, LATERAL or not, is held at its own levels: each session table of them leads its join
+	 * or is hashed, free of any parameter (`sessionsUnparameterized`), so a rescan of the table keeps its hash.
+	 */
+	#session(source: FromSource): boolean {
+		return (source.kind === "read" || source.kind === "table") && this.#sessionTable(source.table)
+	}
+
+	/**
+	 * The level `c` with each stored table its conditions fix where a session table joins it read through a fenced derived
+	 * table of the columns the level reads of it, its fixing conditions inside: `(SELECT … FROM t WHERE t.k = $v OFFSET 0)
+	 * AS t`. PostgreSQL puts `t.k = $v` and a session table's `h.k = t.k` in one equivalence class and states each member's
+	 * equality with the value, dropping the join clause (equivclass.c generate_base_implied_equalities_const), so the
+	 * session table would be read at the value for each row before it, its scan parameterized; fenced, the level's class is
+	 * {h.k, t.k} of no fixed value, `h.k = t.k` its hash join's clause, the session table hashed once (SessionTable), and t
+	 * still read through its index at the value inside the fence. A session table joins t where the level equates one of
+	 * its columns with t's (its WHERE), or a NOT EXISTS of the level whose one entry is a session table does (its WHERE);
+	 * t is fixed where a conjunct of the level equates that column with a term reading no entry of the level.
+	 */
+	#sessionFenced(stated: SelectCore): SelectCore {
+		const c = this.#sessionJoined(stated)
+		const entries = entriesOf(c.from)
+		const aliases = writtenAliases(entries)
+		const sessions = new Set(
+			entries.flatMap((e) =>
+				(e.source.kind === "table" && this.#sessionTable(e.source.table)) ||
+				(e.source.kind === "derived" && e.source.lateral === false && this.#readsSession(e.source.query))
+					? [e.source.alias]
+					: []
+			)
+		)
+		/** The columns of the level's entries an equality joins to a session table's, `alias.column`. */
+		const joined = new Set<string>()
+		const equated = (x: Expr, sessionsOf: ReadonlySet<string>) => {
+			if (x.kind !== "binary" || x.op !== "=") {
+				return
+			}
+			const [l, r] = [columnOf(x.left), columnOf(x.right)]
+			if (l === undefined || r === undefined) {
+				return
+			}
+			if (sessionsOf.has(l.table) && aliases.has(r.table) && !sessionsOf.has(r.table)) {
+				joined.add(`${r.table}.${r.column}`)
+			}
+			if (sessionsOf.has(r.table) && aliases.has(l.table) && !sessionsOf.has(l.table)) {
+				joined.add(`${l.table}.${l.column}`)
+			}
+		}
+		const conjuncts = conjunctsOf(c.where)
+		for (const x of conjuncts) {
+			equated(x, sessions)
+			if (x.kind === "exists" && x.not && x.query.body.kind === "core") {
+				const [only, ...others] = entriesOf(x.query.body.from)
+				if (
+					only !== undefined &&
+					others.length === 0 &&
+					only.source.kind === "table" &&
+					this.#sessionTable(only.source.table)
+				) {
+					for (const y of conjunctsOf(x.query.body.where)) {
+						equated(y, new Set([only.source.alias]))
+					}
+				}
+			}
+		}
+		/** The conjuncts fixing each joined column: an equality of it with a term that reads no entry of the level. */
+		const fixing = (x: Expr): { readonly table: string; readonly conjunct: Expr } | undefined => {
+			if (x.kind !== "binary" || x.op !== "=" || volatile(x)) {
+				return undefined
+			}
+			for (const [side, other] of [
+				[x.left, x.right],
+				[x.right, x.left]
+			] as const) {
+				const column = columnOf(side)
+				if (
+					column !== undefined &&
+					joined.has(`${column.table}.${column.column}`) &&
+					![...qualifiersOf(other)].some((a) => aliases.has(a))
+				) {
+					return { table: column.table, conjunct: x }
+				}
+			}
+			return undefined
+		}
+		const fixed = new Map<string, Array<Expr>>()
+		for (const x of conjuncts) {
+			const f = fixing(x)
+			if (f !== undefined) {
+				fixed.getOrInsertComputed(f.table, () => []).push(f.conjunct)
+			}
+		}
+		const fenceable = entries.flatMap((e) =>
+			e.join !== "left" &&
+			e.source.kind === "table" &&
+			fixed.has(e.source.alias) &&
+			!this.#sessionTable(e.source.table)
+				? [e.source]
+				: []
+		)
+		if (!isNonEmpty(fenceable)) {
+			return c
+		}
+		/** The columns the level reads of `alias`, each once. */
+		const levelReads = (alias: string): ReadonlyArray<string> => {
+			const columns = new Set<string>()
+			new Transform({
+				...identityHooks,
+				expr: (x) => {
+					if (x.kind === "column" && x.table === alias) {
+						columns.add(x.column)
+					}
+					return x
+				}
+			}).core({ ...c, from: [] })
+			return [...columns]
+		}
+		const moved = new Set(fenceable.flatMap((source) => fixed.get(source.alias) ?? []))
+		const fencedOf = new Map<FromSource, FromSource>(
+			fenceable.map((source) => {
+				const held = this.#catalog.table(nameKey(source.table))
+				const key = held === undefined ? [] : (keysOf(held)[0] ?? [])
+				const read = [...new Set([...key, ...levelReads(source.alias)])]
+				const query = operandSelect(
+					keyedSet(
+						read.map((column) => targetAs(col(source.alias, column), column)),
+						[source],
+						fixed.get(source.alias) ?? [],
+						`the fenced read of ${source.alias}, which a session table joins`
+					)
+				)
+				return [
+					source,
+					{
+						kind: "derived",
+						query: fenced(query, this.#fence),
+						alias: source.alias,
+						lateral: false
+					} satisfies FromSource
+				] as const
+			})
+		)
+		const from = new Transform({
+			...identityHooks,
+			fromSource: (source) => fencedOf.get(source) ?? source
+		}).fromItems(c.from)
+		return { ...c, from, where: conjuncts.filter((x) => !moved.has(x)) }
+	}
+
+	/**
+	 * The level `c` with each EXISTS conjunct whose one entry is a session table `h`, correlated to the level by equalities
+	 * of h's columns alone, read as a join: the session table's rows at those columns, `(SELECT DISTINCT <its columns>
+	 * FROM h WHERE <its own conditions> OFFSET 0) AS h`, an item of the level, its correlations the level's join clauses,
+	 * so the level semi-joins it by a hash built once (SessionTable), where an EXISTS PostgreSQL keeps a subplan of
+	 * (Binder `existing`) would read the session table again for each row; distinct at its columns, so no row of the level
+	 * is repeated. The NOT EXISTS of one is its anti join (`#sessionDerived`): one construction for either polarity. An
+	 * EXISTS correlated by anything but an equality of a column of h stays a sub-link, whose scan takes a parameter
+	 * (`sessionsUnparameterized`).
+	 */
+	#sessionJoined(c: SelectCore): SelectCore {
+		const joined: Array<FromSource> = []
+		const taken = new Set(writtenAliases(entriesOf(c.from)))
+		const where = conjunctsOf(c.where).flatMap((x): ReadonlyArray<Expr> => {
+			if (x.kind !== "exists" || x.not || x.query.body.kind !== "core") {
+				return [x]
+			}
+			const body = x.query.body
+			const [only, ...others] = body.from
+			if (
+				only?.kind !== "table" ||
+				others.length > 0 ||
+				!this.#sessionTable(only.table) ||
+				taken.has(only.alias) ||
+				x.query.with.kind !== "none" ||
+				body.groupBy.length > 0 ||
+				body.having.length > 0 ||
+				body.among.length > 0
+			) {
+				return [x]
+			}
+			const h = only.alias
+			const own = (y: Expr) => [...qualifiersOf(y)].every((a) => a === h)
+			const correlated = conjunctsOf(body.where).filter((y) => !own(y))
+			const columns = correlated.flatMap((y) => {
+				if (y.kind !== "binary" || y.op !== "=" || volatile(y)) {
+					return []
+				}
+				const sides = [
+					[columnOf(y.left), y.right],
+					[columnOf(y.right), y.left]
+				] as const
+				return sides.flatMap(([column, other]) =>
+					column?.table === h && !qualifiersOf(other).has(h) ? [column.column] : []
+				)
+			})
+			const [c0, ...cs] = [...new Set(columns)]
+			if (c0 === undefined || columns.length !== correlated.length) {
+				return [x]
+			}
+			taken.add(h)
+			joined.push({
+				kind: "derived",
+				query: fenced(
+					operandSelect(
+						distinctCore(
+							[targetAs(col(h, c0), c0), ...cs.map((column) => targetAs(col(h, column), column))],
+							[only],
+							conjunctsOf(body.where).filter(own)
+						)
+					),
+					this.#fence
+				),
+				alias: h,
+				lateral: false
+			})
+			return correlated
+		})
+		return isNonEmpty(joined) ? { ...c, from: [...c.from, ...joined], where } : c
+	}
+
+	/** Whether the table `name` is a session table (SessionTable). */
+	#sessionTable(name: ObjectName): boolean {
+		return this.#catalog.table(nameKey(name))?.kind === "session"
+	}
+
+	/** Whether the query `q` reads a session table anywhere beneath it (SessionTable). */
+	#readsSession(q: OperandSelect): boolean {
+		let reads = false
+		new Transform({
+			...identityHooks,
+			fromSource: (source) => {
+				reads ||= (source.kind === "table" || source.kind === "read") && this.#sessionTable(source.table)
+				return source
+			}
+		}).select(q)
+		return reads
+	}
+
+	/**
+	 * A NOT EXISTS's query whose one entry is a session table read as itself, `t`, read instead through a derived table
+	 * of all its columns, `(SELECT … FROM t) AS <its alias>`, which PostgreSQL makes the anti join of its level
+	 * (`#joinedBy`, which a stored read's NOT EXISTS is not, PostgreSQL's plan of it a subplan probing that read per row):
+	 * its correlation then a join clause, the session table hashed (SessionTable), never read whole again for each row.
+	 * Any other query as it stands.
+	 */
+	#sessionDerived(q: OperandSelect): OperandSelect {
+		const body = q.body
+		if (body.kind !== "core" || body.from.length !== 1) {
+			return q
+		}
+		const [only] = body.from
+		if (only?.kind !== "table" || !this.#sessionTable(only.table)) {
+			return q
+		}
+		const columns = [...defined(this.#catalog.table(nameKey(only.table)), "a session table").columns.keys()]
+		return {
+			...q,
+			body: {
+				...body,
+				from: [
+					{
+						kind: "derived",
+						query: operandSelect(
+							core(
+								columns.map((c) => targetAs(col(only.alias, c), c)),
+								[only],
+								[]
+							)
+						),
+						alias: only.alias,
+						lateral: false
+					}
+				]
+			}
+		}
+	}
+
+	/**
 	 * A level's plan, where the scope names it: its join problem over its bound entries (`levelJoins`), under `where`,
 	 * the conditions its WHERE states beside its bound reads', then the items of the anti joins PostgreSQL makes of its
 	 * NOT EXISTS conjuncts (`#anti`).
@@ -7786,7 +8184,7 @@ class Binder {
 			kind: "joins",
 			name,
 			parallelism: this.#parallelism,
-			problem: levelJoins(bound, where, antis, this.#boundHashes),
+			problem: levelJoins(bound, where, antis, this.#boundHashes, (b) => this.#session(b.source)),
 			appended: bound.flatMap((b) => b.appended)
 		})
 	}
@@ -7842,10 +8240,11 @@ class Binder {
 	 * its key pushed into the fold, which the level's advice joined by a hash that matched nothing). None for any other
 	 * conjunct.
 	 */
-	#anti(c: Expr, here: Env, antis: Array<AntiJoin>): Expr | undefined {
-		if (c.kind !== "exists" || !c.not) {
+	#anti(stated: Expr, here: Env, antis: Array<AntiJoin>): Expr | undefined {
+		if (stated.kind !== "exists" || !stated.not) {
 			return undefined
 		}
+		const c = { ...stated, query: rewrittenInside(stated.query, (q) => this.#sessionDerived(q)) }
 		const entry = this.#joinedBy(c.query, here)
 		const written = entry === undefined ? undefined : writtenOf(entry.source)
 		if (entry === undefined || written === undefined) {
@@ -7862,7 +8261,13 @@ class Binder {
 			body.kind === "core" &&
 			![...namedBy((t) => t.fromItems(body.from)).keys()].some((a) => seen.has(a))
 		) {
-			antis.push({ item, on: conjunctsOf(body.where) })
+			antis.push({
+				item,
+				on: conjunctsOf(body.where),
+				session:
+					this.#session(entry.source) ||
+					(entry.source.kind === "derived" && this.#readsSession(entry.source.query))
+			})
 		}
 		return { ...c, query: rewrittenInside(c.query, () => bound.query) }
 	}
@@ -8405,7 +8810,7 @@ class Binder {
 		 * loop filters by the `<>` after joining (Law 2).
 		 */
 		const driven =
-			table === undefined || isNonEmpty(restricted)
+			table === undefined || table.kind === "session" || isNonEmpty(restricted)
 				? undefined
 				: drivenSplit(
 						table,
@@ -8422,6 +8827,7 @@ class Binder {
 		}
 		if (
 			table !== undefined &&
+			table.kind !== "session" &&
 			(ownRange !== undefined || reachOf(table, columnsOf(owned)) !== "few") &&
 			[...owned.map((b) => b.conjunct), ...(ownRange?.conjuncts ?? [])].some(drives)
 		) {
@@ -8446,7 +8852,9 @@ class Binder {
 		 * its GiST index, as a range an earlier item drives makes it one through its B-tree.
 		 */
 		const allen =
-			table === undefined ? undefined : drivenAllen(table, written, stated.flat(), before, drives)
+			table === undefined || table.kind === "session"
+				? undefined
+				: drivenAllen(table, written, stated.flat(), before, drives)
 		if (table !== undefined && allen !== undefined) {
 			this.#ownRows.set(alias, "sought")
 			return this.probeEntry(
@@ -8606,9 +9014,22 @@ class Binder {
 		 * page walks, fenced (`walk`): a scan of every row the filter rejects reads each as the walk does, and sorts the
 		 * rest, where the walk stops once k rows are out.
 		 */
-		const ordered = reach(order)
+		/**
+		 * A session table's read is whole, always (SessionTable): it holds no index, so its equalities stay its level's
+		 * join clauses, which hash it, and its own conditions filter its one sequential scan.
+		 */
+		const sessionRead = {
+			access: { kind: "whole" },
+			shaping: { kind: "whole" },
+			points: [],
+			split: undefined,
+			apart: undefined,
+			walk: undefined
+		} as const satisfies ReturnType<typeof reach>
+		const ordered = table?.kind === "session" ? sessionRead : reach(order)
 		const { access, shaping, points, split, apart, walk } =
 			table !== undefined &&
+			table.kind !== "session" &&
 			ordered.walk === undefined &&
 			ordered.split === undefined &&
 			unboundedWalk(table, written, ordered.access, pools.flat(), enclosing) &&
@@ -8618,7 +9039,7 @@ class Binder {
 		this.#ownRows.set(alias, accessRows(shaping))
 		const after = this.#rowsAfter.get(written) ?? new Set<string>()
 		const unboundAfter =
-			table === undefined || shaping.kind !== "whole" || this.#whole
+			table === undefined || table.kind === "session" || shaping.kind !== "whole" || this.#whole
 				? undefined
 				: btreeBindings(untaken, written, table).find(
 						(b) =>
@@ -8680,7 +9101,7 @@ class Binder {
 		 */
 		const setRead = this.#unordered.get(alias)
 		const walkOrder =
-			table === undefined || restricted.length > 0 || setRead === undefined
+			table === undefined || table.kind === "session" || restricted.length > 0 || setRead === undefined
 				? undefined
 				: fewKeyWalkOrder(table, shaping, own, setRead)
 		if (walkOrder !== undefined) {
@@ -8848,7 +9269,7 @@ class Binder {
 					 * A whole read of a predicate reads every row it admits and no other, through the partial B-tree of its
 					 * table's first key (AccessUse `predicate scan`); a table of no key, the judge's marker, has none.
 					 */
-					const key = table.keys.find(isNonEmpty)
+					const key = keysOf(table).find(isNonEmpty)
 					return predicate === undefined || key === undefined
 						? { source: read({ kind: "whole" }), scan: { kind: "seq" } }
 						: indexed(
@@ -9339,7 +9760,7 @@ class Binder {
 			)
 		)
 		const columns = new Set(key.map((b) => b.column))
-		const order = table.keys.find(
+		const order = keysOf(table).find(
 			(k): k is NonEmptyReadonlyArray<string> => k[0] !== undefined && columns.has(k[0])
 		)
 		return this.#catalog.keyCarrier === "shape" && isNonEmpty(key) && listed && order !== undefined
@@ -9855,9 +10276,16 @@ class Binder {
 		const earlier = earlierIn(here, place)
 		const enclosing = enclosingIn(here)
 		const folds = !(this.#scope instanceof ViewScope)
-		/** Whether `c` reads the table beside values its place fixes and earlier items `admitted` names alone. */
+		/**
+		 * Whether `c` reads the table beside values its place fixes and earlier items `admitted` names alone; of a table
+		 * whose query reads a session table, the table alone (SessionTable): a conjunct reading another item pushed in
+		 * would read the session table again for each of that item's rows, where it holds no index to probe.
+		 */
+		const sessioned = this.#readsSession(source.query)
 		const placed = (c: Expr, admitted: (a: string) => boolean): boolean =>
-			[...qualifiersOf(c)].every((a) => a === written || enclosing(a) || admitted(a))
+			[...qualifiersOf(c)].every(
+				(a) => a === written || (!sessioned && (enclosing(a) || admitted(a)))
+			)
 		/** The query with each conjunct `admitted` places pushed in, and the conjuncts pushed. */
 		const pushing = (admitted: (a: string) => boolean) => {
 			let query = source.query
@@ -10886,8 +11314,10 @@ const identicalIn =
 /** Whether columns hold a unique key of a stored table (sql/same-row.ts Keyed), as `catalog` holds its keys. */
 const keyedIn =
 	(catalog: ReadCatalog): Keyed =>
-	(table, columns) =>
-		catalog.table(table)?.keys.some((key) => key.every((c) => columns.has(c))) === true
+	(table, columns) => {
+		const held = catalog.table(table)
+		return held !== undefined && keysOf(held).some((key) => key.every((c) => columns.has(c)))
+	}
 
 /**
  * A statement no advice holds (sql/emit.ts Emitting `costChosen`), as its logical rewrites leave it, no binding having
