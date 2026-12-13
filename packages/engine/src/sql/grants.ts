@@ -161,8 +161,10 @@ class NamingWalk extends Transform {
  * What `statement`, a statement that `catalog` binds, needs of each stored table it names, by the table's relation, in
  * the form a role's grants hold them (core/privilege.ts RoleGrants): SELECT of each column it reads, and the table's
  * SELECT where it reads a system column (core/identity.ts systemColumns), which no column grant extends to; INSERT and
- * UPDATE of each column it writes; and the table's DELETE. A view's columns and a table no catalog entry binds (a CTE,
- * a function's rows, a session's own table) are none of its needs. The one reading of what a statement needs: the
+ * UPDATE of each column it writes; and the table's DELETE. A view's columns, a table no catalog entry binds (a CTE, a
+ * function's rows) and a session's table (sql/bind.ts SessionTable) are none of its needs: a session's table is its
+ * maker's, a served stage the login made and granted PUBLIC, a load's the apply role's open made and owns, so no role
+ * is granted one. The one reading of what a statement needs: the
  * grants law compares a served statement's with its role's grants (`ungrantedColumns`), and a load's apply role is
  * granted exactly its bodies' (physical/ddl/load-apply.ts applyGrants).
  */
@@ -237,8 +239,6 @@ export const statementNeeds = (statement: SqlStatement, catalog: ReadCatalog): S
 		}
 		switch (table.kind) {
 			case "session":
-				// A session's table is its maker's (sql/bind.ts SessionTable): a served stage the login made and granted
-				// PUBLIC, a load's the apply role's open made and owns. No role is granted one.
 				continue
 			case "stored":
 				for (const c of n.read) {
