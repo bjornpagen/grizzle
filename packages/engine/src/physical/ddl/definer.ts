@@ -1,39 +1,16 @@
 /**
- * What the installation's own objects share as their DDL states them: the REVOKE that takes PUBLIC's privileges on an
- * object no role reads but through grizzle, the SECURITY DEFINER trigger function a guard or a judge runs as and the
- * load's mark it stands aside under, the refusal such a trigger raises, and the transaction id a guard compares a stamp
- * with.
+ * What the installation's own objects share as their DDL states them: the SECURITY DEFINER trigger function a guard or
+ * a judge runs as and the load's mark it stands aside under, the refusal such a trigger raises, and the transaction id a
+ * guard compares a stamp with.
  */
-import { appendNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { TypeRef } from "#compiler/core/literal.ts"
+import { appendNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { type InstallationSecret, prefixAt, secretRead, secretRowAt } from "#compiler/physical/ddl/secret.ts"
+import { revokeExecute } from "#compiler/physical/ddl/revoke.ts"
 import type { Node } from "#compiler/physical/obligations/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
-import type {
-	Expr,
-	GrantObjects,
-	ObjectName,
-	PlDeclaration,
-	PlFunction,
-	PlStatement,
-	Privilege,
-	Revoke
-} from "#compiler/sql/ast.ts"
+import type { Expr, ObjectName, PlDeclaration, PlFunction, PlStatement, Revoke } from "#compiler/sql/ast.ts"
 import { binary, call, eq, lit, provedSelect, types } from "#compiler/sql/build.ts"
-
-/**
- * REVOKE <privileges> ON <on> FROM PUBLIC: PUBLIC holds EXECUTE on every new function and USAGE on every new type, so
- * an object of the installation's own takes them away, and a role is granted what it uses.
- */
-export const revokedFromPublic = (
-	privileges: NonEmptyReadonlyArray<Privilege>,
-	on: GrantObjects
-): Revoke => ({ kind: "revoke", privileges, on, from: [{ kind: "PUBLIC" }] })
-
-/** REVOKE EXECUTE ON FUNCTION <fn>(<args>) FROM PUBLIC. */
-export const revokeExecute = (fn: ObjectName, args: ReadonlyArray<TypeRef>): Revoke =>
-	revokedFromPublic(["EXECUTE"], { kind: "FUNCTION", names: [{ ...fn, args }] })
 
 /**
  * Whether a trigger stands aside under a load's apply (`markedApply`): `yields`, a capture, a guard of a closed

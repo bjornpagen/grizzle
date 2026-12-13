@@ -23,7 +23,7 @@ import type { DeployPhase, PhysicalReason } from "#compiler/ir/products.ts"
 import type { KeySet } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
-import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/revoke.ts"
 import {
 	digestDomainDdl,
 	ledgerRunKeyName,

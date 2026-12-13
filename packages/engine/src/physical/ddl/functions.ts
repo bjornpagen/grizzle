@@ -30,7 +30,7 @@ import {
 import { baseOf, rosterOf } from "#compiler/ir/scalar.ts"
 import { negativeZeroTest } from "#compiler/lower/conservative/expr/variant.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/revoke.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import type { OwnedFunction } from "#compiler/schema/function-own.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"

@@ -76,14 +76,8 @@ import { lawColumnType, scalarCompression } from "#compiler/ir/physical.ts"
 import type { PhysicalReason } from "#compiler/ir/products.ts"
 import type { TableConstraintLaw } from "#compiler/laws/model/model.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import {
-	acts,
-	definerTrigger,
-	revokedFromPublic,
-	revokeExecute,
-	thisTransaction,
-	triggerRefusal
-} from "#compiler/physical/ddl/definer.ts"
+import { acts, definerTrigger, thisTransaction, triggerRefusal } from "#compiler/physical/ddl/definer.ts"
+import { revokedFromPublic, revokeExecute } from "#compiler/physical/ddl/revoke.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import { recordedLaw } from "#compiler/runtime/law-entry.ts"
 import type { Owned, SealedUnit, UnitMember } from "#compiler/schema/own.ts"

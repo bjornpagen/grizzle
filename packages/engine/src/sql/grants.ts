@@ -166,7 +166,7 @@ class NamingWalk extends Transform {
  * grants law compares a served statement's with its role's grants (`ungrantedColumns`), and a load's apply role is
  * granted exactly its bodies' (physical/ddl/load-apply.ts applyGrants).
  */
-export const statementNeeds = (statement: SqlStatement, catalog: ReadCatalog): RoleGrants => {
+export const statementNeeds = (statement: SqlStatement, catalog: ReadCatalog): StatementNeeds => {
 	const named = new Map<string, Named>()
 	const at = (alias: string, table: ObjectName): Named =>
 		named.getOrInsertComputed(alias, () => ({ table, read: new Set(), written: new Map() }))
@@ -208,12 +208,21 @@ export const statementNeeds = (statement: SqlStatement, catalog: ReadCatalog): R
 			}
 		}
 	}
-	const out = new Map<string, Map<TablePrivilege, TableHeld>>()
-	const need = (relation: string, privilege: TablePrivilege, column: string | "table"): void => {
-		const held = out.getOrInsertComputed(relation, () => new Map())
+	const out = new Map<string, { readonly table: ObjectName; readonly held: Map<TablePrivilege, TableHeld> }>()
+	/** What `relation`, installed as `table`, needs so far. */
+	const heldOf = (relation: string, table: ObjectName): Map<TablePrivilege, TableHeld> =>
+		out.getOrInsertComputed(relation, () => ({ table, held: new Map() })).held
+	/** The table's `privilege` needed of `relation` (TableHeld `table`). */
+	const needTable = (relation: string, table: ObjectName, privilege: TablePrivilege): void => {
+		heldOf(relation, table).set(privilege, { kind: "table" })
+	}
+	/** `privilege` of `column` of `relation` needed: the table's where it is a system column, which no column grant
+	 * extends to. */
+	const need = (relation: string, table: ObjectName, privilege: TablePrivilege, column: string): void => {
+		const held = heldOf(relation, table)
 		const now = held.get(privilege)
-		if (column === "table" || systemColumns.has(column)) {
-			held.set(privilege, { kind: "table" })
+		if (systemColumns.has(column)) {
+			needTable(relation, table, privilege)
 		} else if (now === undefined) {
 			held.set(privilege, { kind: "columns", columns: new Set([column]) })
 		} else if (now.kind === "columns") {
@@ -226,21 +235,38 @@ export const statementNeeds = (statement: SqlStatement, catalog: ReadCatalog): R
 		if (table === undefined || catalog.view(key) !== undefined) {
 			continue
 		}
-		for (const c of n.read) {
-			need(table.relation, "SELECT", c)
-		}
-		for (const [privilege, columns] of n.written) {
-			if (privilege === "DELETE") {
-				need(table.relation, "DELETE", "table")
+		switch (table.kind) {
+			case "session":
+				// A session's table is its maker's (sql/bind.ts SessionTable): a served stage the login made and granted
+				// PUBLIC, a load's the apply role's open made and owns. No role is granted one.
 				continue
-			}
-			for (const c of columns) {
-				need(table.relation, privilege, c)
-			}
+			case "stored":
+				for (const c of n.read) {
+					need(table.relation, n.table, "SELECT", c)
+				}
+				for (const [privilege, columns] of n.written) {
+					if (privilege === "DELETE") {
+						needTable(table.relation, n.table, "DELETE")
+						continue
+					}
+					for (const c of columns) {
+						need(table.relation, n.table, privilege, c)
+					}
+				}
 		}
 	}
 	return out
 }
+
+/**
+ * What a statement needs of each stored table it names (`statementNeeds`), by the table's relation: the table as the
+ * statement names it, and each privilege it needs of it, its table's or its columns'. A session's table is none of
+ * them: no grant of one exists, its maker owning it.
+ */
+export type StatementNeeds = ReadonlyMap<
+	string,
+	{ readonly table: ObjectName; readonly held: ReadonlyMap<TablePrivilege, TableHeld> }
+>
 
 /**
  * The columns of `statement`, a statement served under a role that `catalog` binds, that `grants` do not cover, each as
@@ -254,7 +280,7 @@ export const ungrantedColumns = (
 ): ReadonlyArray<string> => {
 	const out: Array<string> = []
 	for (const [relation, needed] of statementNeeds(statement, catalog)) {
-		for (const [privilege, held] of needed) {
+		for (const [privilege, held] of needed.held) {
 			const granted = grants.get(relation)?.get(privilege)
 			if (held.kind === "table") {
 				if (granted?.kind !== "table") {

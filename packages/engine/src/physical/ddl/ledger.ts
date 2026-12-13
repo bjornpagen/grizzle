@@ -13,7 +13,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import type { KeyedTable } from "#compiler/physical/ddl/context.ts"
-import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/revoke.ts"
 import { bareEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {

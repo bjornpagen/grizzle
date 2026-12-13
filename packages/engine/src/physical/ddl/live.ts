@@ -4,7 +4,7 @@ import { identifierOf, identity, liveSlotLead } from "#compiler/core/identity.ts
 import type { Identifier } from "#compiler/core/ids.ts"
 import type { LivePlan, LiveTable } from "#compiler/live/notify.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
+import { revokedFromPublic } from "#compiler/physical/ddl/revoke.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import type { ObjectName, PublishedTable, Select } from "#compiler/sql/ast.ts"
 import {
