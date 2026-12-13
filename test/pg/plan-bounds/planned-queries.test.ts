@@ -281,9 +281,9 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 /**
  * Every statement one call runs as its role at the top level is one statementsOf gives its member, its frame's aside:
  * a call that succeeds, a session's first and a later one, runs each by the query id of a statement of one of its
- * member's ways (adapter/public/compile.ts statementsOf), or its login's prologue, or COMMIT, a SET CONSTRAINTS
- * IMMEDIATE, a utility statement, by its text; and every other statement statementsOf gives is one PostgreSQL prepares
- * and plans, its EXPLAIN stating its query id. A paged read's ways are its windows', each the one statement a call of
+ * member's ways (adapter/public/compile.ts statementsOf), or its login's prologue, or a committing write's xid read
+ * (engine runtime/settle.ts xidRead), or COMMIT, a SET CONSTRAINTS IMMEDIATE, a utility statement, by its text; and
+ * every other statement statementsOf gives is one PostgreSQL prepares and plans, its EXPLAIN stating its query id. A paged read's ways are its windows', each the one statement a call of
  * that window sends (adapter page/execute.ts windowStatement), no whole read of its query among them. So a budget
  * that plans or counts what a call sends reads statementsOf and misses no statement: its read's, its stratum's writes
  * and fills, its borrow and guard, its read-backs and its SET CONSTRAINTS IMMEDIATE.
@@ -306,7 +306,11 @@ export const aCallRunsAsItsRoleOnlyTheStatementsStatementsOfGivesItsMember = pro
 				Effect.gen(function* () {
 					const calls = yield* measured(s, c.note)
 					for (const call of calls) {
-						const stated = new Set([call.frame.enter, ...Arr.flatMap(call.ways, (w) => w.queryIds)])
+						const stated = new Set([
+							call.frame.enter,
+							call.frame.xid,
+							...Arr.flatMap(call.ways, (w) => w.queryIds)
+						])
 						assert.ok(
 							!stated.has(undefined),
 							`${call.program}'s every statement is planned with a query id`

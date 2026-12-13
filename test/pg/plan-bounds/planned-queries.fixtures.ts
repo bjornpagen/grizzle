@@ -13,6 +13,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, boolean, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, type Scope, String as Str } from "effect"
+import { dbChangeFrame, type ServedDbContext } from "#adapter/db/context.ts"
 import { memberCalls, variantOf } from "#adapter/db/handles.ts"
 import {
 	type CallStatements,
@@ -22,7 +23,8 @@ import {
 	realizedQueriesOf,
 	statementsOf
 } from "#adapter/public/compile.ts"
-import type { LoadedMember } from "#adapter/served/load.ts"
+import type { LoadedChange, LoadedMember } from "#adapter/served/load.ts"
+import { frameNames, transactionFrameClock } from "#adapter/wire/batch.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -47,11 +49,8 @@ import { paged } from "#compiler/public/workload.ts"
 import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
-import {
-	noImmediate,
-	type NothingRecorded,
-	type WriteImmediate
-} from "#compiler/runtime/write/flight.ts"
+import { xidRead } from "#compiler/runtime/settle.ts"
+import type { NothingRecorded } from "#compiler/runtime/write/flight.ts"
 import { derivedBuilder, relationBuilder } from "#compiler/schema/relation.ts"
 import { checkBuilder } from "#compiler/schema/statements.ts"
 import type { FieldBase, GeneratedField } from "#compiler/types/fields/field.ts"
@@ -486,8 +485,13 @@ interface Measured {
 		readonly queryIds: ReadonlyArray<string | undefined>
 	}>
 	/** The login's frame as its role runs it (served/forms.ts ServedPrologue, ServedSession): its prologue's entering
-	 * of the role, by the query id EXPLAIN gives it, and its COMMIT's text. */
-	readonly frame: { readonly enter: string | undefined; readonly commit: string }
+	 * of the role and a committing write's xid read (engine runtime/settle.ts xidRead), each by the query id EXPLAIN
+	 * gives it, and its COMMIT's text. */
+	readonly frame: {
+		readonly enter: string | undefined
+		readonly xid: string | undefined
+		readonly commit: string
+	}
 }
 
 /**
@@ -540,20 +544,29 @@ const explainedId = (
 /**
  * The texts a write's own statements sent in its transaction, each prepared statement's once, read off the frontend
  * messages of its session (`frontend`): the statements it binds by name after its prologue's entering of the role
- * (`enter`), the last transaction's, but its SET CONSTRAINTS IMMEDIATE (`immediate`), a step of its frame. A session's
- * first lease's reap window read and seal, and a stand-up's transaction, come before it.
+ * (`enter`), the last transaction's, but its frame's trail (`trail`, wire/batch.ts frameNames: its SET CONSTRAINTS
+ * IMMEDIATE and its xid read), steps of its frame. A session's first lease's reap window read and seal, and a
+ * stand-up's transaction, come before it.
  */
 const ownTexts = (
 	frontend: ReadonlyArray<FrontendMessage>,
 	enter: string,
-	immediate: WriteImmediate
+	trail: ReadonlySet<string>
 ): number => {
 	const bound = Arr.flatMap(frontend, (m) => (m.type === "B" && m.name !== "" ? [m.name] : []))
 	const own = bound.slice(bound.lastIndexOf(enter) + 1)
-	return new Set(
-		Arr.filter(own, (name) => immediate.kind === "none" || name !== immediate.text.name)
-	).size
+	return new Set(Arr.filter(own, (name) => !trail.has(name))).size
 }
+
+/**
+ * The prepared names of the statements the variant `change` sends after its own before COMMIT, its frame's trail
+ * (wire/batch.ts frameNames): its Immediate where it states one, and its xid read.
+ */
+const trailOf = (ctx: ServedDbContext, change: LoadedChange): ReadonlyArray<string> =>
+	frameNames({
+		...dbChangeFrame(ctx, change.entry.program.immediate, transactionFrameClock),
+		advice: change.entry.program.advice.bound
+	}).trail
 
 /**
  * What the variant `way` runs of `loaded` sets before its statements are planned apart (runtime/write/flight.ts
@@ -715,6 +728,7 @@ export const measuredWorld = <F extends string>(
 		}
 		const frame = {
 			enter: yield* explainedId(substrate.admin, file.value.prologue.enter.sql, { kind: "none" }),
+			xid: yield* explainedId(substrate.admin, xidRead.sql, { kind: "none" }),
 			commit: file.value.session.commit
 		}
 		const enterName = file.value.prologue.enter.name
@@ -736,12 +750,13 @@ export const measuredWorld = <F extends string>(
 					})
 					const loadedMember = member(loaded, call.program)
 					const calls = memberCalls({ ...db.ctx, pool }, loadedMember)
-					/** The statement a write sends last before COMMIT, a step of its frame (runtime/write/flight.ts
-					 * WriteImmediate); none of a read. */
-					const immediate =
+					/** The statements a write sends after its own before COMMIT, its frame's trail (wire/batch.ts
+					 * frameNames): its Immediate and its xid read; none of a read. */
+					const trail: ReadonlySet<string> = new Set(
 						loadedMember.kind === "change"
-							? variantOf(db.ctx, loadedMember.variants).entry.program.immediate
-							: noImmediate
+							? trailOf(db.ctx, variantOf(db.ctx, loadedMember.variants))
+							: []
+					)
 					const bound = defined(bounds.get(call.program), `the bound of ${call.program}`)
 					/** The call's entries, the database's reset before it, and its count as it ran. */
 					const once = (of: "first" | "warm") =>
@@ -795,7 +810,7 @@ export const measuredWorld = <F extends string>(
 												: {
 														outcome,
 														writes: writesOf(before, after),
-														texts: ownTexts(tap.since(mark).frontend, enterName, immediate)
+														texts: ownTexts(tap.since(mark).frontend, enterName, trail)
 													}
 										)
 							return {

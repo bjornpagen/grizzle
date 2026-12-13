@@ -16,8 +16,9 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
  * - its session's read of its reap window and its seal (deploy/ledger/ledger.ts sealQuery), as the login's own user, the
  *   session's (served/forms.ts ServedSession), the seal's queries as the installation's owner, its definer;
  * - BEGIN and the ledger's fence (deploy/ledger/ledger.ts fenceQuery), as the login, before its prologue enters the role; the prologue's
- *   statement, run as the role it enters (deploy/ledger/ledger.ts enterQuery); COMMIT, as the
- *   role, and a write's ROLLBACK, as the login, which its failed flight sends, a read's one flight sending none; a
+ *   statement, run as the role it enters (deploy/ledger/ledger.ts enterQuery); a committing write's xid read right
+ *   before its COMMIT (runtime/settle.ts xidRead), as the role, a named prepared statement executed at every call;
+ *   COMMIT, as the role, and a write's ROLLBACK, as the login, which its failed flight sends, a read's one flight sending none; a
  *   stand-up's transaction sends the same texts; and a
  *   refused write's diagnosis (adapter apply/run.ts diagnosedWitness), its statements again, its witness query and the
  *   ROLLBACK that ends it, both as the role;
@@ -179,6 +180,24 @@ const refusedLoginFrame = [utilityStatement("a failed flight's ROLLBACK")] as co
 /** The statements every call's frame sends at the top level as the role: the prologue's run and COMMIT. */
 const roleFrame = [queryStatement("the prologue's run"), utilityStatement("COMMIT")] as const
 
+/**
+ * The statement a write's frame sends as the role right before its COMMIT, where its flight commits: the xid read
+ * (runtime/settle.ts xidRead), the one fact a doubted COMMIT is settled by (adapter wire/settle.ts). It is a statement of
+ * its own, never a column of the call's last statement: a write's Immediate, a utility statement, fires its deferred
+ * triggers after every statement the call sends, and a trigger's write is what assigns the xid where the call's own
+ * wrote nothing, so the read follows the Immediate. A named prepared statement, it is planned once a session and its
+ * every run is a call. A refused write's flight ends at its RAISE, before it.
+ */
+const committedFrame = [queryStatement("the xid read")] as const
+
+/** The statements each frame sends as the role before its COMMIT where its flight commits: a write's `committedFrame`,
+ * a read's none, its transaction holding nothing to settle. */
+const committedOf: { readonly [K in PlannedCall["frame"]["kind"]]: ReadonlyArray<FrameStatement> } =
+	{
+		read: [],
+		write: committedFrame
+	}
+
 /** The statements a refused write sends as the role beside the frame's: its diagnosis query and the ROLLBACK that ends
  * its flight (adapter apply/run.ts diagnosedWitness). */
 const refusedFrame = [
@@ -196,8 +215,8 @@ export type CallOf = "first" | "warm"
  * The top-level entries a call's frame makes, one a statement it runs whose run pg_stat_statements counts (see the
  * header): as the login, `loginFrame`'s, a first call's `sessionFrame`'s and `preparedLoginFrame`'s, and a refused
  * write's `refusedLoginFrame`'s; as the role, `roleFrame`'s, a write's first call's SET CONSTRAINTS IMMEDIATE where it
- * sends one, a prepared utility statement counted at its first run alone as the fence is, and a refused write's
- * `refusedFrame`'s.
+ * sends one, a prepared utility statement counted at its first run alone as the fence is, and a write's
+ * `committedFrame`'s where it commits, a refused one's `refusedFrame`'s.
  */
 const frameEntries = (
 	frame: PlannedCall["frame"],
@@ -216,7 +235,7 @@ const frameEntries = (
 				role:
 					roleFrame.length +
 					(first && frame.immediate ? 1 : 0) +
-					(refused ? refusedFrame.length : 0)
+					(refused ? refusedFrame.length : committedOf.write.length)
 			}
 		}
 	}
@@ -1049,7 +1068,8 @@ const bodyPlans = (body: PlannedBody): number => {
 /**
  * What a session's first call of `call` makes PostgreSQL compile and plan under the installation's planned queries
  * `graph`, whose Db's own statements are `session` (docs/reads-and-writes.md "A call's first plans are counted"): the
- * queries of its frame (FrameStatement `query`: the reap window's read, the seal, the prologue's run), each text its own
+ * queries of its frame (FrameStatement `query`: the reap window's read, the seal, the prologue's run, a write's xid
+ * read), each text its own
  * statements send, and each body the walk of a session's first call runs (Walk `bodies`), every write of the call
  * counted as one that wrote rows: a PL/pgSQL body compiled once (pl_comp.c plpgsql_compile, funccache.c), a trigger's
  * per trigger, each of its expressions planned at its first evaluation (pl_exec.c exec_prepare_plan), and an SQL
@@ -1073,7 +1093,8 @@ export const coldPlans = (
 		queriesOf(loginFrame) +
 		queriesOf(sessionFrame) +
 		queriesOf(preparedLoginFrame) +
-		queriesOf(roleFrame)
+		queriesOf(roleFrame) +
+		queriesOf(committedOf[call.frame.kind])
 	return {
 		kind: "counted",
 		plans: frame + call.texts + bodies.reduce((sum, body) => sum + bodyPlans(body), 0),

@@ -65,9 +65,9 @@ const planContexts = [
 /** How many of each of `planContexts` the case's warmed session holds, at the commit that stated it. */
 const held: { readonly [N in (typeof planContexts)[number]]: number } = {
 	CachedExpression: 1,
-	CachedPlan: 223,
-	CachedPlanQuery: 223,
-	CachedPlanSource: 223,
+	CachedPlan: 224,
+	CachedPlanQuery: 224,
+	CachedPlanSource: 224,
 	"PL/pgSQL function": 26,
 	"SPI Plan": 207
 }
