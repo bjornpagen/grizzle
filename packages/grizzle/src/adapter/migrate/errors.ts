@@ -1294,7 +1294,8 @@ export class LockWaitExpired extends Data.TaggedError("LockWaitExpired")<{
 		const held = Arr.join(
 			Arr.map(
 				this.holders,
-				(h) => `pid ${h.pid} (${h.user}, ${h.application === "" ? "no application name" : h.application}, ${h.state})`
+				(h) =>
+					`pid ${h.pid} (${h.user}, ${h.application === "" ? "no application name" : h.application}, ${h.state})`
 			),
 			"; "
 		)

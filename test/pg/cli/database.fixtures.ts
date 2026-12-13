@@ -8,6 +8,7 @@ import { Array as Arr, Effect, Option, Redacted, Result, String as Str } from "e
 import { ChildProcess } from "effect/process"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { pgPin } from "#test/support/env.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import {
 	cli,
 	commandConnections,
@@ -19,7 +20,6 @@ import {
 } from "#test/support/pg/cli/support.ts"
 import { openSession } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
-import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 
 /** Which of the template and its copy a case drops first. */
 interface DatabaseCase {

@@ -71,6 +71,7 @@ import {
 } from "#test/support/kernel/naming.ts"
 import { decodersIn, type SourcedLayer, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { draftedAt, fromEmpty, generate, noDeclarations } from "#test/support/migrate/kit.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import {
@@ -158,7 +159,6 @@ import type {
 	SnapshotRef,
 	WorldFunction
 } from "#test/support/worlds/model/types.ts"
-import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 
 /**
  * The real system a worlds model is checked against: an InstallSpec built through grizzle's builders, installed through

@@ -16,7 +16,12 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, int, weighted } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect, Option, Result, String as Str } from "effect"
-import { identifierOf, identity, maxIdentifierBytes, schemaNameMaxBytes } from "#compiler/core/identity.ts"
+import {
+	identifierOf,
+	identity,
+	maxIdentifierBytes,
+	schemaNameMaxBytes
+} from "#compiler/core/identity.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import {
 	allocatingPid,

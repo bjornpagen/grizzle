@@ -73,7 +73,10 @@ export const aRunWaitsOutAStrayHolderOfATableItsFolderLocksAtOnceAndAppliesOrPas
 					const table = printObjectName(m.names.relation("Sets"))
 					const id = quoteIdent(m.names.column("Sets", "id"))
 					const members = quoteIdent(m.names.column("Sets", "members"))
-					yield* m.owner.query(`INSERT INTO ${table} (${id}, ${members}) VALUES (1, X'C0'::bit(8))`, [])
+					yield* m.owner.query(
+						`INSERT INTO ${table} (${id}, ${members}) VALUES (1, X'C0'::bit(8))`,
+						[]
+					)
 					/** The installation's sealed sessions' table, in its internals schema, which no statement of the folder
 					 * but its NOWAIT lock and no bracket of its guards reaches, so only that lock meets the stray's hold. */
 					const heldTable = printObjectName({
@@ -103,7 +106,8 @@ export const aRunWaitsOutAStrayHolderOfATableItsFolderLocksAtOnceAndAppliesOrPas
 						assert.ok(outcome._tag === "Failure", "the run is refused past its wait")
 						const reason = outcome.failure.reason
 						assert.ok(
-							reason._tag === "LockWaitExpired" && Arr.some(reason.holders, (h) => h.pid === strayPid),
+							reason._tag === "LockWaitExpired" &&
+								Arr.some(reason.holders, (h) => h.pid === strayPid),
 							`the refusal is LockWaitExpired naming the stray's pid ${strayPid}: ${outcome.failure.message}`
 						)
 						yield* stray.commit

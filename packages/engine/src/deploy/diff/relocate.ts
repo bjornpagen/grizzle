@@ -17,11 +17,12 @@
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import { compareStrings } from "#compiler/core/order.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import { installed } from "#compiler/deploy/snapshot/objects.ts"
 import {
 	type RecordedObject,
+	type RecordedStatement,
 	recordedDdl,
 	transformRecorded
 } from "#compiler/deploy/snapshot/recorded.ts"
@@ -219,7 +220,7 @@ export const relocated = (
 	const object = (o: RecordedObject): RecordedObject => ({
 		...o,
 		ident: ident(o.ident),
-		ddl: transformRecorded(o.ddl, hooks),
+		ddl: transformRecorded(o.ddl, hooks).map((s, i) => twinAsStanding(s, o.ddl[i])),
 		unnamed: o.unnamed.map(ident).toSorted()
 	})
 	const schemaIdent = namedIdent("schema", internals)
@@ -230,7 +231,10 @@ export const relocated = (
 	 * ReplaceConstant), as a declared rename that moves a type it names replaces it (deploy/diff/declared.ts
 	 * pairedConstants); its record the target's own, so the diff after finds it standing.
 	 */
-	const restated = new Map<string, { readonly object: RecordedObject; readonly replace: SqlStatement }>()
+	const restated = new Map<
+		string,
+		{ readonly object: RecordedObject; readonly replace: SqlStatement }
+	>()
 	for (const o of previous.manifest.objects) {
 		const moved = ident(o.ident)
 		const now = targetObjects.get(moved)
@@ -245,9 +249,7 @@ export const relocated = (
 			})
 		}
 	}
-	const objects = previous.manifest.objects.map(
-		(o) => restated.get(o.ident)?.object ?? object(o)
-	)
+	const objects = previous.manifest.objects.map((o) => restated.get(o.ident)?.object ?? object(o))
 	/** The internals schema, created first where the record holds none, so every move has a schema to move into. */
 	const schema: ReadonlyArray<{ readonly object: RecordedObject; readonly create: SqlStatement }> =
 		objects.some((o) => o.ident === schemaIdent)
@@ -318,3 +320,17 @@ const movesInOrder = (moves: ReadonlyArray<Move>): ReadonlyArray<Move> => [
 	...moves.filter((m) => m.object === "TABLE"),
 	...moves.filter((m) => m.object === "TYPE" || m.object === "DOMAIN")
 ]
+
+/**
+ * A recorded statement as the database still holds it after the moves, where PostgreSQL follows no move: a transition
+ * trigger's twin, which it names as its one argument, a text (sql/ast.ts TriggerTwin), keeps the name it was created
+ * with, so the record differs from the target's there and the diff creates the trigger again over its twin's new place;
+ * every other statement as the moves rename it.
+ */
+const twinAsStanding = (
+	moved: RecordedStatement,
+	standing: RecordedStatement | undefined
+): RecordedStatement =>
+	moved.kind === "createTransitionTrigger" && standing?.kind === "createTransitionTrigger"
+		? { ...moved, twin: standing.twin }
+		: moved

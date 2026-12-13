@@ -95,6 +95,7 @@ import {
 } from "#test/schedules/migrate/validate.fixtures.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { statementLawId, lawNamesOf } from "#test/support/kernel/naming.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { committedOf, statementRows, type TextTarget } from "#test/support/pg/migrate/support.ts"
 import { type GrizzleActor, openActors } from "#test/support/schedules/actors.ts"
@@ -109,7 +110,6 @@ import {
 } from "#test/support/schedules/interleave.ts"
 import { beginReadCommittedAction } from "#test/support/schedules/types.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
-import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 
 /** How a statement ended: the SQLSTATE the server refused it with, or "succeeded", or "no server error". */
 const endedWith = (ran: Result.Result<unknown, SqlError>): string =>
@@ -283,7 +283,9 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
 					const refused: Array<string> = []
 					for (let round = 0; round <= fixes.length + 1; round++) {
 						const before = yield* x.contents
-						const result = yield* Effect.result(applyOnSession(x.migrator, [committedOf(target)], noLockWait))
+						const result = yield* Effect.result(
+							applyOnSession(x.migrator, [committedOf(target)], noLockWait)
+						)
 						if (result._tag === "Success") {
 							break
 						}

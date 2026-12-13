@@ -1,4 +1,5 @@
 import { Array as Arr, Option, Result, String as Str } from "effect"
+import type { LockWait } from "#adapter/migrate/apply.ts"
 import {
 	ArgumentsRefused,
 	type CliError,
@@ -15,7 +16,6 @@ import {
 } from "#cli/errors.ts"
 import { DeclarationRefused, parseDeclarations } from "#cli/renames.ts"
 import { helpAsked } from "#cli/usage.ts"
-import type { LockWait } from "#adapter/migrate/apply.ts"
 import { noDeclarations, parseMigrationName } from "#compiler/plan/migrate.ts"
 import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/migration.ts"
 

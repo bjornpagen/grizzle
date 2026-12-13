@@ -508,7 +508,11 @@ const deadlockTimeoutRead: CatalogQuery<number> = (() => {
 	const st = C.from("pg_settings", "s")
 	return {
 		sql: emitCatalog(
-			C.query([C.asText(st.col("setting"))], [st.item], [C.eq(st.col("name"), C.text("deadlock_timeout"))])
+			C.query(
+				[C.asText(st.col("setting"))],
+				[st.item],
+				[C.eq(st.col("name"), C.text("deadlock_timeout"))]
+			)
 		),
 		what: "the server's deadlock_timeout",
 		row: ([setting]) => (setting === undefined ? undefined : Number(setting))
@@ -593,24 +597,26 @@ export const checkTarget = (
 	Result.flatMap(filledTarget(target, installation), (parsed) =>
 		Result.flatMap(statementsFor(parsed.schema), (statements) =>
 			Result.flatMap(rootedStatementsFor(parsed.schema), (rooted) =>
-			toResult(proofStatements(internalsSchema(parsed.schema))).pipe(
-				Result.mapError((error) => stopped(new LedgerUncompiled({ schema: parsed.schema, error }))),
-				Result.flatMap((proofs) =>
-					snapshotLogins(parsed.snapshot, installation.roles).pipe(
-						Result.mapError((error) =>
-							stopped(new SignInUnplanned({ schema: parsed.schema, error }))
-						),
-						Result.map((logins) => ({
-							...parsed,
-							statements,
-							rooted,
-							proofs,
-							decoder: decoderRole(parsed.snapshot, installation.roles),
-							logins
-						}))
+				toResult(proofStatements(internalsSchema(parsed.schema))).pipe(
+					Result.mapError((error) =>
+						stopped(new LedgerUncompiled({ schema: parsed.schema, error }))
+					),
+					Result.flatMap((proofs) =>
+						snapshotLogins(parsed.snapshot, installation.roles).pipe(
+							Result.mapError((error) =>
+								stopped(new SignInUnplanned({ schema: parsed.schema, error }))
+							),
+							Result.map((logins) => ({
+								...parsed,
+								statements,
+								rooted,
+								proofs,
+								decoder: decoderRole(parsed.snapshot, installation.roles),
+								logins
+							}))
+						)
 					)
 				)
-			)
 			)
 		)
 	)
@@ -806,10 +812,7 @@ const surveySchema = (
 		const ledger: LedgerAt =
 			internals === "installed" ? "internals" : rooted === "installed" ? "rooted" : "absent"
 		const run = yield* Result.mapError(
-			runPresence(
-				schema,
-				readAnswer(answers, at, ledger === "rooted" ? "rootedRun" : "run")
-			),
+			runPresence(schema, readAnswer(answers, at, ledger === "rooted" ? "rootedRun" : "run")),
 			stopped
 		)
 		return { ledger, proofs, run }
@@ -1327,65 +1330,71 @@ const runFile = (
 			...record(ledger)
 		]
 		/** The sessions holding the installation's tables, read where the wait ends. */
-		const holders = session.apart([oneShotStatement(lockHoldersRead.sql, [textArrayParam(levels)])]).pipe(
-			Effect.flatMap((answers) => Effect.fromResult(apartRows(lockHoldersRead, sentAnswer(answers, 0)))),
-			Effect.mapError((failure) => stopped(new LedgerUnread({ schema, failure })))
-		)
+		const holders = session
+			.apart([oneShotStatement(lockHoldersRead.sql, [textArrayParam(levels)])])
+			.pipe(
+				Effect.flatMap((answers) =>
+					Effect.fromResult(apartRows(lockHoldersRead, sentAnswer(answers, 0)))
+				),
+				Effect.mapError((failure) => stopped(new LedgerUnread({ schema, failure })))
+			)
 		/** The server's deadlock_timeout, the interval a refused NOWAIT lock is tried again at (LockWait). */
 		const interval = session.apart([oneShotStatement(deadlockTimeoutRead.sql, [])]).pipe(
-			Effect.flatMap((answers) => Effect.fromResult(apartRow(deadlockTimeoutRead, sentAnswer(answers, 0)))),
+			Effect.flatMap((answers) =>
+				Effect.fromResult(apartRow(deadlockTimeoutRead, sentAnswer(answers, 0)))
+			),
 			Effect.mapError((failure) => stopped(new LedgerUnread({ schema, failure })))
 		)
 		/** The file's transaction, tried again after a refusal of its NOWAIT lock (55P03) until `lockWait` ends, having
 		 * waited `waited` milliseconds so far; it holds nothing between tries, the refusal having rolled it back. */
 		const tried = (waited: number): Effect.Effect<void, MigrateError<ApplyReason>> =>
 			Effect.catch(
-			session.transaction(staged),
-			(failure: BatchFailure | InputTooLarge | StatementTooLarge) => {
-				switch (failure._tag) {
-					case "BatchRefused": {
-						const { stage } = defined(staged[failure.index], "the statement the server refused")
-						if (
-							stage.kind === "statement" &&
-							failure.failure.sqlstate === sqlstates.lockNotAvailable
-						) {
-							return Effect.flatMap(interval, (step) =>
-								waited + step > lockWait.millis
-									? Effect.flatMap(holders, (held) =>
-											new LockWaitExpired({
-												schema,
-												at,
-												waitedMillis: waited,
-												holders: Arr.dedupeWith(held, (x, y) => x.pid === y.pid)
-											}).pipe(stopped, Effect.fail)
-										)
-									: Effect.sleep(step).pipe(Effect.andThen(tried(waited + step)))
+				session.transaction(staged),
+				(failure: BatchFailure | InputTooLarge | StatementTooLarge) => {
+					switch (failure._tag) {
+						case "BatchRefused": {
+							const { stage } = defined(staged[failure.index], "the statement the server refused")
+							if (
+								stage.kind === "statement" &&
+								failure.failure.sqlstate === sqlstates.lockNotAvailable
+							) {
+								return Effect.flatMap(interval, (step) =>
+									waited + step > lockWait.millis
+										? Effect.flatMap(holders, (held) =>
+												new LockWaitExpired({
+													schema,
+													at,
+													waitedMillis: waited,
+													holders: Arr.dedupeWith(held, (x, y) => x.pid === y.pid)
+												}).pipe(stopped, Effect.fail)
+											)
+										: Effect.sleep(step).pipe(Effect.andThen(tried(waited + step)))
+								)
+							}
+							return Effect.flatMap(refusalOf(session, failure.failure), (refusal) =>
+								Effect.fail(refusedAt(stage, refusal))
 							)
 						}
-						return Effect.flatMap(refusalOf(session, failure.failure), (refusal) =>
-							Effect.fail(refusedAt(stage, refusal))
-						)
+						case "CommitRefused":
+							return failure.failure.pipe(lawsFailed, Effect.fail)
+						case "CommitLost":
+							return new FileCommitLost({ schema, at }).pipe(stopped, Effect.fail)
+						case "BeginRefused":
+						case "RollbackRefused":
+						case "ConnectionLost":
+						case "DriverFailure":
+						case "UnreadableAnswer":
+						case "InputTooLarge":
+						case "StatementTooLarge":
+							return new TransactionFailed({
+								schema,
+								folder: folder.name,
+								file: file.name,
+								failure
+							}).pipe(stopped, Effect.fail)
 					}
-					case "CommitRefused":
-						return failure.failure.pipe(lawsFailed, Effect.fail)
-					case "CommitLost":
-						return new FileCommitLost({ schema, at }).pipe(stopped, Effect.fail)
-					case "BeginRefused":
-					case "RollbackRefused":
-					case "ConnectionLost":
-					case "DriverFailure":
-					case "UnreadableAnswer":
-					case "InputTooLarge":
-					case "StatementTooLarge":
-						return new TransactionFailed({
-							schema,
-							folder: folder.name,
-							file: file.name,
-							failure
-						}).pipe(stopped, Effect.fail)
 				}
-			}
-		)
+			)
 		return tried(0)
 	}
 	switch (file.standing.mode) {

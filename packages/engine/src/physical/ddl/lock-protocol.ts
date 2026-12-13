@@ -50,10 +50,7 @@ export const addLockProtocol = (b: InstallBuilder): void => {
 		{
 			kind: "lockProtocol",
 			ident: b.qualified("function", named),
-			ddl: [
-				protocolFunction(name, protocolDigest(b.order)),
-				revokeExecute(name, [])
-			],
+			ddl: [protocolFunction(name, protocolDigest(b.order)), revokeExecute(name, [])],
 			reasons: [enforcement(`the lock protocol of schema ${b.owned.name}`)],
 			phase: "setup"
 		},

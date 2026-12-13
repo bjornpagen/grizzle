@@ -4,6 +4,7 @@ import * as gDeploy from "@bjornpagen/grizzle/deploy"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, FileSystem, Result, String as Str } from "effect"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import {
 	cli,
 	commandConnections,
@@ -15,7 +16,6 @@ import {
 	writeConfig
 } from "#test/support/pg/cli/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
-import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 
 /** Which of a case's two installations it uninstalls, and how it names it: by its declared name or its schema. */
 interface DeployCase {
