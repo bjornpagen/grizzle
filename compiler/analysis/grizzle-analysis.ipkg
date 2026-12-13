@@ -8,8 +8,11 @@ depends = grizzle-core
         , grizzle-ir
 sourcedir = "src"
 modules = Grizzle.Analysis.Bounds
+        , Grizzle.Analysis.Catalogue
         , Grizzle.Analysis.Closure
+        , Grizzle.Analysis.Confluence
         , Grizzle.Analysis.Cover
+        , Grizzle.Analysis.Cycles
         , Grizzle.Analysis.Delta
         , Grizzle.Analysis.Delta.Block
         , Grizzle.Analysis.Delta.Seeks
@@ -17,6 +20,9 @@ modules = Grizzle.Analysis.Bounds
         , Grizzle.Analysis.Delta.Term
         , Grizzle.Analysis.Entails
         , Grizzle.Analysis.Index
+        , Grizzle.Analysis.Robust
+        , Grizzle.Analysis.RowOrder
         , Grizzle.Analysis.Storage
         , Grizzle.Analysis.Storage.Decide
         , Grizzle.Analysis.Storage.Input
+        , Grizzle.Analysis.SummaryGraph
