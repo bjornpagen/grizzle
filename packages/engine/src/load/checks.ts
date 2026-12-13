@@ -61,7 +61,8 @@ import { closedHandles } from "#compiler/ir/scalar.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { RuleTrigger } from "#compiler/laws/model/model.ts"
 import { throughDocuments, visibleOf } from "#compiler/load/decorrelate.ts"
-import { canonicalKey, inKeySet, type KeySet, keySet, standsAt } from "#compiler/load/visible.ts"
+import { canonicalKey } from "#compiler/physical/ddl/measure.ts"
+import { inKeySet, type KeySet, keySet, standsAt } from "#compiler/load/visible.ts"
 import { type LoadAdmission, unitKeyColumn } from "#compiler/load/stage.ts"
 import {
 	type Answers,

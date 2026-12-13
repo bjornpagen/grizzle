@@ -41,13 +41,8 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { type PhysicalNames, sessionTypeRef } from "#compiler/ir/physical.ts"
 import type { Written } from "#compiler/load/checks.ts"
 import { stageOrdinals } from "#compiler/load/types.ts"
-import {
-	canonicalKey,
-	type LevelColumn,
-	type Visible,
-	standsAt,
-	rowsAt
-} from "#compiler/load/visible.ts"
+import { canonicalKey } from "#compiler/physical/ddl/measure.ts"
+import { type LevelColumn, rowsAt, standsAt, type Visible } from "#compiler/load/visible.ts"
 import {
 	type Expr,
 	type FromItem,

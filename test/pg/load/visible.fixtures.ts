@@ -17,14 +17,8 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { type Carrier, capabilitiesOf, type ScalarType, wildcardText } from "#compiler/ir/scalar.ts"
-import {
-	canonicalKey,
-	entryBytes,
-	rowsAt,
-	sideMap,
-	standsAt,
-	type Visible
-} from "#compiler/load/visible.ts"
+import { canonicalKey, entryBytes } from "#compiler/physical/ddl/measure.ts"
+import { rowsAt, sideMap, standsAt, type Visible } from "#compiler/load/visible.ts"
 import { plainBytes, plainType } from "#compiler/scalar/native.ts"
 import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import type { Expr, FromSource, ObjectName } from "#compiler/sql/ast.ts"

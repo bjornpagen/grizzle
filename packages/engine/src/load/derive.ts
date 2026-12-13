@@ -45,7 +45,7 @@ import { sessionTypeRef } from "#compiler/ir/physical.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import { type SetRefill, stageOrdinals, type Twin } from "#compiler/load/types.ts"
-import { canonicalKey, entryBytes, type Measured } from "#compiler/load/visible.ts"
+import { canonicalKey, entryBytes, type Measured } from "#compiler/physical/ddl/measure.ts"
 import { tidDeleterOf } from "#compiler/physical/ddl/tid-delete.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
@@ -605,7 +605,17 @@ const refillAt = (
 	 *     WHERE p.load_side IN ('added', 'removed') GROUP BY p.load_document, p.load_side
 	 */
 	const measuredChange: Measured = {
-		key: mapNonEmpty(stored.primary.fields, (f) => ({ column: f.column })),
+		relation: u.relation,
+		key: mapNonEmpty(stored.primary.fields, (f) =>
+			canonicalKey(
+				f.column,
+				defined(
+					stored.heading.find((h) => h.column === f.column),
+					`the field of ${u.relation} its key's column ${f.column} holds`
+				).type,
+				b.names.codes
+			)
+		),
 		heading: mapNonEmpty(sessionColumns, (c) => ({ column: c.name }))
 	}
 	const measured = "load_p"

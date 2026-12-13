@@ -39,15 +39,8 @@ import { sessionTypeRef } from "#compiler/ir/physical.ts"
 import { int8Exact } from "#compiler/ir/carriers.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { ColumnRead, KeyRead } from "#compiler/load/ingest.ts"
-import {
-	canonicalKey,
-	inKeySet,
-	type KeyColumn,
-	type KeySet,
-	type KeyValues,
-	keyValues,
-	valueAt
-} from "#compiler/load/visible.ts"
+import { canonicalKey, type KeyColumn } from "#compiler/physical/ddl/measure.ts"
+import { inKeySet, type KeySet, type KeyValues, keyValues, valueAt } from "#compiler/load/visible.ts"
 import type { RelationLaws } from "#compiler/laws/model/uniques.ts"
 import {
 	type RowLineage,

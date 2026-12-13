@@ -12,7 +12,8 @@ import {
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { lastNumbered, shifted } from "#compiler/physical/ddl/rules.ts"
 import { tidDeleted } from "#compiler/physical/ddl/tid-delete.ts"
-import { inKeySet, type KeyColumn, keyValues, valueAt } from "#compiler/load/visible.ts"
+import type { KeyColumn } from "#compiler/physical/ddl/measure.ts"
+import { inKeySet, keyValues, valueAt } from "#compiler/load/visible.ts"
 import {
 	ctesBefore,
 	type CreateStoredTable,

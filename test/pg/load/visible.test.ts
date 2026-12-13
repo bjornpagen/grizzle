@@ -14,7 +14,7 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { type VisibleFeature, visibleGen, visibleRun } from "#test/pg/load/visible.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -50,8 +50,24 @@ export const aWrittenRelationReadAtEveryDocumentIsTheRelationAsThePerCallPathLea
 			kind: "second-implementation",
 			name: "the per-call model: each key's state before the apply until the document that changes it, its new state from that document on"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/load/visible.test.ts#aWrittenRelationReadAtEveryDocumentIsTheRelationAsThePerCallPathLeavesItThere:-:1.c.0.1.2.0.1.0.0.1.0.0.1.0.1.0.1.0.1.0.1.0.0"
+				),
+				reason:
+					"a float8-keyed refilled relation over 2 documents, whose added map by 2 key columns holds each key's bits, longer than its value's text",
+				since: "2026-12-13"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/measure.ts",
+				original: '\t\t\tcast(call("octet_length", [keyText(m.relation, m.key, read)]), types.bigint),\n',
+				replacement:
+					'\t\t\tcast(call("octet_length", [cast(call("jsonb_build_array", m.key.map((k) => read(k.column))), types.text)]), types.bigint),\n',
+				why: "The measure counts a key by its values' text, not the images its maps hold: a float's bits, a date's or a money's sent bytes outgrow it, and a map passes the bound its measure said it fit."
+			},
 			{
 				file: "packages/engine/src/load/visible.ts",
 				original: '\t\t\t\t\tw.kind === "inserted" ? [] : [sideIs(held, "added")]\n',
