@@ -91,12 +91,13 @@ record Fn (0 sn : SchemaName) where
 public export
 data Returns : Type where
   ReturnsOne : FieldType t -> Returns
-  ReturnsTuples : (h : Heading) -> TypeSpecs (headingAttributes h) -> Returns
+  ||| `rows`: the most tuples one call returns.
+  ReturnsTuples : (h : Heading) -> TypeSpecs (headingAttributes h) -> (rows : PositiveInt) -> Returns
 
 returnsDesc : DeclPath -> Returns -> Outcome FnReturnsDesc
 returnsDesc at (ReturnsOne t) = mapOutcome ReturnsScalar (typeDesc at t)
-returnsDesc at (ReturnsTuples _ ts) =
-  mapOutcome ReturnsRelation (nonEmptyAttributes at "the tuples a function returns" ts)
+returnsDesc at (ReturnsTuples _ ts rows) =
+  mapOutcome (\as => ReturnsRelation as rows) (nonEmptyAttributes at "the tuples a function returns" ts)
 
 ||| `fn Qti "slugOf" ArgsH (anyText &&: NoTypes) (ReturnsOne anyText) LanguageSql VolatilityImmutable "select ..."`.
 export

@@ -396,7 +396,7 @@ fn f =
   where
     returns : FnReturnsDesc -> Json
     returns (ReturnsScalar t) = arm "scalar" [("type", type t)]
-    returns (ReturnsRelation h) = arm "relation" [("heading", attributesSeqNE h)]
+    returns (ReturnsRelation h r) = arm "relation" [("heading", attributesSeqNE h), ("rows", JInt r.value)]
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.7 Update programs, 2.8 access, 2.9 endpoints

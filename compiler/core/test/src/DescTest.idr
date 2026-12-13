@@ -398,6 +398,11 @@ si n = case mkSafeInt n of
   IsSafeInt i => i
   OutOfRange => MkSafeInt 0 Refl
 
+pos : Integer -> PositiveInt
+pos n = case mkPositiveInt n of
+  IsPositiveInt p => p
+  NotPositiveInt => MkPositiveInt 1 Refl
+
 ne : a -> List a -> Prelude.NonEmpty a
 ne = MkNonEmpty
 
@@ -586,7 +591,7 @@ schema n bases =
     relations constraints
     [MkLockGroup (nm "G") heading FirstInsertWriteOnce LockingKeyed, MkLockGroup (nm "G2") heading FirstInsertAny LockingBulk]
     [ MkFn (nm "fn") (neToList heading) (ReturnsScalar text) LanguageSql VolatilityImmutable "select 1"
-    , MkFn (nm "fn2") [] (ReturnsRelation heading) LanguagePlpgsql VolatilityStable "begin end"
+    , MkFn (nm "fn2") [] (ReturnsRelation heading (pos 7)) LanguagePlpgsql VolatilityStable "begin end"
     , MkFn (nm "fn3") [] (ReturnsScalar text) LanguageSql VolatilityVolatile "select 1" ]
     [ MkClaims (nm "C") heading (SourceToken AtPayload), MkClaims (nm "C2") heading (SourceToken (AtClaim (nm "org")))
     , MkClaims (nm "C3") heading SourceAttested ]

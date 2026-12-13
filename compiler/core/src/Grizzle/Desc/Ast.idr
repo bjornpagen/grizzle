@@ -78,6 +78,28 @@ export
 Eq SafeInt where
   a == b = a.value == b.value
 
+public export
+isPositiveSafe : Integer -> Bool
+isPositiveSafe n = andB (1 <= n) (n <= safeMax)
+
+||| A positive integer of the format: in [1, 2^53 - 1].
+public export
+record PositiveInt where
+  constructor MkPositiveInt
+  value : Integer
+  0 positive : isPositiveSafe value = True
+
+public export
+data PositiveIntCheck : Type where
+  IsPositiveInt : PositiveInt -> PositiveIntCheck
+  NotPositiveInt : PositiveIntCheck
+
+export
+mkPositiveInt : Integer -> PositiveIntCheck
+mkPositiveInt n with (checkBool (isPositiveSafe n))
+  mkPositiveInt n | IsTrue prf = IsPositiveInt (MkPositiveInt n prf)
+  mkPositiveInt n | IsFalse _ = NotPositiveInt
+
 isDigit' : Char -> Bool
 isDigit' c = andB ('0' <= c) (c <= '9')
 
@@ -299,7 +321,7 @@ data ComputeFn
   | FnCosineDistance | FnTextDocument | FnWebsearchMatches | FnPlainMatches | FnWebsearchRank | FnPlainRank
   | FnWebsearchRankCd | FnPlainRankCd | FnUnion | FnIntersection | FnDifference | FnCardinality | FnSubset | FnDisjoint
   | FnSingleton | FnNetWithin | FnNetStrictlyWithin | FnNetContains | FnNetStrictlyContains | FnNetOverlaps | FnWall
-  | FnEpochDay | FnDateOfEpochDay | FnPointIn | FnAllen | FnPlusMillis | FnUtcHour | FnFramedSha256
+  | FnEpochDay | FnDateOfEpochDay | FnPointIn | FnAllen | FnPlusMillis | FnUtcHour | FnFramedSha256 | FnShard
 
 public export
 computeFns : List ComputeFn
@@ -312,7 +334,7 @@ computeFns =
   , FnCosineDistance, FnTextDocument, FnWebsearchMatches, FnPlainMatches, FnWebsearchRank, FnPlainRank
   , FnWebsearchRankCd, FnPlainRankCd, FnUnion, FnIntersection, FnDifference, FnCardinality, FnSubset, FnDisjoint
   , FnSingleton, FnNetWithin, FnNetStrictlyWithin, FnNetContains, FnNetStrictlyContains, FnNetOverlaps, FnWall
-  , FnEpochDay, FnDateOfEpochDay, FnPointIn, FnAllen, FnPlusMillis, FnUtcHour, FnFramedSha256 ]
+  , FnEpochDay, FnDateOfEpochDay, FnPointIn, FnAllen, FnPlusMillis, FnUtcHour, FnFramedSha256, FnShard ]
 
 public export
 computeFnText : ComputeFn -> String
@@ -392,6 +414,7 @@ computeFnText FnAllen = "allen"
 computeFnText FnPlusMillis = "plusMillis"
 computeFnText FnUtcHour = "utcHour"
 computeFnText FnFramedSha256 = "framedSha256"
+computeFnText FnShard = "shard"
 
 mutual
   ||| A term or predicate (docs/desc.md 2.5). Leaves name what a context binds.
@@ -748,8 +771,8 @@ record LockGroupDesc where
 public export
 data FnReturnsDesc : Type where
   ReturnsScalar : (type : TypeDesc) -> FnReturnsDesc
-  ||| `heading` a sequence.
-  ReturnsRelation : (heading : NonEmpty AttributeDesc) -> FnReturnsDesc
+  ||| `heading` a sequence; `rows` the most tuples one call returns (a call returning more is an error at run time).
+  ReturnsRelation : (heading : NonEmpty AttributeDesc) -> (rows : PositiveInt) -> FnReturnsDesc
 
 public export
 data Language = LanguageSql | LanguagePlpgsql

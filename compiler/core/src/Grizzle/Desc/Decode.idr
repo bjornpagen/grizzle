@@ -125,6 +125,13 @@ safeInt h (JInt n) = case mkSafeInt n of
   OutOfRange => bad h "is outside the safe integer range"
 safeInt h _ = bad h "not an integer"
 
+positiveInt : Here -> Json -> Reading PositiveInt
+positiveInt h j = do
+  i <- safeInt h j
+  case mkPositiveInt i.value of
+    IsPositiveInt p => Got p
+    NotPositiveInt => bad h "is not at least 1"
+
 nat : Here -> Json -> Reading Nat
 nat h j = do
   i <- safeInt h j
@@ -612,7 +619,7 @@ fn f h j = do
       k <- kindOf h' ms'
       case k of
         "scalar" => ReturnsScalar <$> field ms' h' "type" (type f)
-        "relation" => ReturnsRelation <$> field ms' h' "heading" (elementsNE (attribute f))
+        "relation" => [| ReturnsRelation (field ms' h' "heading" (elementsNE (attribute f))) (field ms' h' "rows" positiveInt) |]
         _ => unknownKind h' k
 
 ------------------------------------------------------------------------------------------------------------------------
