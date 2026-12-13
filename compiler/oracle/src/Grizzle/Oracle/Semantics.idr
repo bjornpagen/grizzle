@@ -14,9 +14,7 @@ import Grizzle.Base.Prelude
 
 %default total
 
-------------------------------------------------------------------------------------------------------------------------
 -- Multiplicities
-------------------------------------------------------------------------------------------------------------------------
 
 ||| A positive multiplicity, held as its predecessor so that a zero multiplicity cannot be written: a row of
 ||| multiplicity zero is a row the relation does not hold, and the canonical form never lists it.
@@ -34,11 +32,6 @@ multiplicityNat m = S m.predecessor
 public export
 once : Multiplicity
 once = MkMultiplicity Z
-
-||| The multiplicity of n + 1 copies.
-public export
-copies : Nat -> Multiplicity
-copies n = MkMultiplicity n
 
 ||| Addition, the semiring's sum (bag union): (1 + a) + (1 + b) = 1 + (a + b + 1).
 public export
@@ -74,9 +67,7 @@ export
 Eq Multiplicity where
   a == b = a.predecessor == b.predecessor
 
-------------------------------------------------------------------------------------------------------------------------
 -- List helpers (stated here so the module depends on Prelude's interfaces alone, with no name shared with Data.List)
-------------------------------------------------------------------------------------------------------------------------
 
 -- The elements a predicate holds of, in order.
 keepIf : (e -> Bool) -> List e -> List e
@@ -88,15 +79,7 @@ copiesOf : Nat -> e -> List e
 copiesOf Z _ = []
 copiesOf (S n) x = x :: copiesOf n x
 
--- The first n elements.
-prefixOf : Nat -> List e -> List e
-prefixOf Z _ = []
-prefixOf _ [] = []
-prefixOf (S n) (x :: xs) = x :: prefixOf n xs
-
-------------------------------------------------------------------------------------------------------------------------
 -- The canonical form
-------------------------------------------------------------------------------------------------------------------------
 
 ||| One row of a relation and how many times the relation holds it.
 public export
@@ -118,39 +101,49 @@ export
 entriesOf : NRel a -> List (Entry a)
 entriesOf r = r.entries
 
--- Merging two canonical entry lists, adding the multiplicities of a row both hold. The result is canonical when both
--- inputs are: it emits the smaller head each time, and a row both hold once.
-mergeSum : Ord a => List (Entry a) -> List (Entry a) -> List (Entry a)
-mergeSum [] ys = ys
-mergeSum xs [] = xs
-mergeSum (x :: xs) (y :: ys) =
-  case compare x.row y.row of
-    LT => x :: mergeSum xs (y :: ys)
-    GT => y :: mergeSum (x :: xs) ys
-    EQ => MkEntry x.row (multPlus x.multiplicity y.multiplicity) :: mergeSum xs ys
+-- A stable merge of two lists sorted by `cmp`: among elements `cmp` ties, the left list's first.
+mergeBy : (e -> e -> Ordering) -> List e -> List e -> List e
+mergeBy _ [] ys = ys
+mergeBy _ xs [] = xs
+mergeBy cmp (x :: xs) (y :: ys) =
+  case cmp x y of
+    GT => y :: mergeBy cmp (x :: xs) ys
+    _ => x :: mergeBy cmp xs (y :: ys)
 
--- One pass of a bottom-up merge sort: neighbouring runs merged pairwise, so the number of runs halves (rounding up).
-mergePairs : Ord a => List (List (Entry a)) -> List (List (Entry a))
-mergePairs (r :: s :: rest) = mergeSum r s :: mergePairs rest
-mergePairs runs = runs
+mergePairs : (e -> e -> Ordering) -> List (List e) -> List (List e)
+mergePairs cmp (r :: s :: rest) = mergeBy cmp r s :: mergePairs cmp rest
+mergePairs _ runs = runs
 
--- Passes until one run is left. The run count halves each pass, so `length runs` passes are always enough; the
--- exhausted-budget arm merges the rest one run at a time, which gives the same canonical list, so the result never
--- depends on the budget.
-mergeRuns : Ord a => (budget : Nat) -> List (List (Entry a)) -> List (Entry a)
-mergeRuns _ [] = []
-mergeRuns _ [r] = r
-mergeRuns Z (r :: rest) = mergeSum r (mergeRuns Z rest)
-mergeRuns (S k) runs = mergeRuns k (mergePairs runs)
+-- Bottom-up passes until one run is left. The run count halves each pass, so `length runs` passes always suffice; the
+-- spent-budget arm merges the rest one run at a time, which gives the same stable order, so the result never depends
+-- on the budget.
+mergeRuns : (e -> e -> Ordering) -> (budget : Nat) -> List (List e) -> List e
+mergeRuns _ _ [] = []
+mergeRuns _ _ [r] = r
+mergeRuns cmp Z (r :: rest) = mergeBy cmp r (mergeRuns cmp Z rest)
+mergeRuns cmp (S n) runs = mergeRuns cmp n (mergePairs cmp runs)
 
-singletonRun : Entry a -> List (Entry a)
-singletonRun e = [e]
+-- The one sort of this module: a stable merge sort, O(n log n) comparisons.
+sortStable : (e -> e -> Ordering) -> List e -> List e
+sortStable cmp xs = mergeRuns cmp (length xs) (map (\x => [x]) xs)
 
-||| The relation holding each given row with the given multiplicity, multiplicities of a repeated row added, in
-||| O(n log n) comparisons.
+-- Entries sorted by row, neighbours of one row merged into one entry with the summed multiplicity: canonical.
+combineFrom : Eq a => Entry a -> List (Entry a) -> List (Entry a)
+combineFrom current [] = [current]
+combineFrom current (y :: ys) =
+  if current.row == y.row
+    then combineFrom (MkEntry current.row (multPlus current.multiplicity y.multiplicity)) ys
+    else current :: combineFrom y ys
+
+combineSorted : Eq a => List (Entry a) -> List (Entry a)
+combineSorted [] = []
+combineSorted (x :: xs) = combineFrom x xs
+
+||| The relation holding each given row with the given multiplicity, multiplicities of a repeated row added. Every
+||| relation of this module is built here or by an operator that keeps the canonical form. O(n log n).
 export
 fromEntries : Ord a => List (Entry a) -> NRel a
-fromEntries es = MkNRel (mergeRuns (length es) (map singletonRun es))
+fromEntries es = MkNRel (combineSorted (sortStable (\x, y => compare x.row y.row) es))
 
 ||| The relation holding each listed row once per occurrence (a bag read off a result set), in O(n log n).
 export
@@ -220,19 +213,17 @@ export
 Eq a => Eq (NRel a) where
   r == s = eqEntries r.entries s.entries
 
-------------------------------------------------------------------------------------------------------------------------
 -- The operators of bag relational algebra
-------------------------------------------------------------------------------------------------------------------------
 
-||| Bag union (⊎, PostgreSQL's UNION ALL): multiplicities add. O(n + m).
+||| Bag union (⊎, PostgreSQL's UNION ALL): multiplicities add. O((n + m) log (n + m)).
 export
 union : Ord a => NRel a -> NRel a -> NRel a
-union r s = MkNRel (mergeSum r.entries s.entries)
+union r s = fromEntries (r.entries ++ s.entries)
 
-||| The bag union of many relations. O(N log k) for k relations of N entries in all.
+||| The bag union of k relations. O(k + N log N) for N entries in all.
 export
 unionAll : Ord a => List (NRel a) -> NRel a
-unionAll rs = MkNRel (mergeRuns (length rs) (map (.entries) rs))
+unionAll rs = fromEntries (concatMap (.entries) rs)
 
 ||| Bag difference (PostgreSQL's EXCEPT ALL): multiplicities subtract, truncated at zero. O(n + m).
 export
@@ -309,8 +300,8 @@ relatedToAny : (a -> b -> Bool) -> a -> List (Entry b) -> Bool
 relatedToAny _ _ [] = False
 relatedToAny related x (y :: ys) = if related x y.row then True else relatedToAny related x ys
 
-||| The semijoin (⋉, EXISTS): the left rows related to some right row, each with its own multiplicity, however many right
-||| rows it is related to. O(n·m).
+||| The semijoin (⋉, EXISTS): the left rows related to some right row, each with its own multiplicity, however many
+||| right rows it is related to. O(n·m).
 export
 semijoin : (a -> b -> Bool) -> NRel a -> NRel b -> NRel a
 semijoin related r s = MkNRel (keepIf (\x => relatedToAny related x.row s.entries) r.entries)
@@ -340,29 +331,6 @@ gatherSorted ((key, e) :: rest) = joinGroup (gatherSorted rest)
         else MkGroup key (neSingleton e) :: MkGroup next es :: groups
     joinGroup [] = [MkGroup key (neSingleton e)]
 
--- A stable merge of key-sorted lists (the left list first among equal keys), so the members of a group stay in
--- ascending row order.
-mergeByKey : Ord k => List (k, e) -> List (k, e) -> List (k, e)
-mergeByKey [] ys = ys
-mergeByKey xs [] = xs
-mergeByKey ((kx, ex) :: xs) ((ky, ey) :: ys) =
-  case compare kx ky of
-    GT => (ky, ey) :: mergeByKey ((kx, ex) :: xs) ys
-    _ => (kx, ex) :: mergeByKey xs ((ky, ey) :: ys)
-
-mergeKeyPairs : Ord k => List (List (k, e)) -> List (List (k, e))
-mergeKeyPairs (r :: s :: rest) = mergeByKey r s :: mergeKeyPairs rest
-mergeKeyPairs runs = runs
-
-mergeKeyRuns : Ord k => (budget : Nat) -> List (List (k, e)) -> List (k, e)
-mergeKeyRuns _ [] = []
-mergeKeyRuns _ [r] = r
-mergeKeyRuns Z (r :: rest) = mergeByKey r (mergeKeyRuns Z rest)
-mergeKeyRuns (S n) runs = mergeKeyRuns n (mergeKeyPairs runs)
-
-singletonKeyRun : (k, e) -> List (k, e)
-singletonKeyRun p = [p]
-
 ||| The groups of an aggregation (γ, GROUP BY): the held rows partitioned by their key, groups in ascending key order,
 ||| each group's members in ascending row order with their multiplicities. Only keys some row has form a group, as in
 ||| PostgreSQL's GROUP BY, so an empty relation has no group. An aggregation with no grouping columns is one row
@@ -371,55 +339,31 @@ export
 groupBy : Ord k => (a -> k) -> NRel a -> List (Group k a)
 groupBy key r =
   let keyed = map (\e => (key e.row, e)) r.entries in
-  gatherSorted (mergeKeyRuns (length keyed) (map singletonKeyRun keyed))
+  gatherSorted (sortStable (\x, y => compare (fst x) (fst y)) keyed)
 
-------------------------------------------------------------------------------------------------------------------------
 -- Order and limit
-------------------------------------------------------------------------------------------------------------------------
-
--- A stable merge of rows by a comparison: among rows the comparison ties, the left list first.
-mergeOrdered : (a -> a -> Ordering) -> List a -> List a -> List a
-mergeOrdered _ [] ys = ys
-mergeOrdered _ xs [] = xs
-mergeOrdered cmp (x :: xs) (y :: ys) =
-  case cmp x y of
-    GT => y :: mergeOrdered cmp (x :: xs) ys
-    _ => x :: mergeOrdered cmp xs (y :: ys)
-
-mergeOrderedPairs : (a -> a -> Ordering) -> List (List a) -> List (List a)
-mergeOrderedPairs cmp (r :: s :: rest) = mergeOrdered cmp r s :: mergeOrderedPairs cmp rest
-mergeOrderedPairs _ runs = runs
-
-mergeOrderedRuns : (a -> a -> Ordering) -> (budget : Nat) -> List (List a) -> List a
-mergeOrderedRuns _ _ [] = []
-mergeOrderedRuns _ _ [r] = r
-mergeOrderedRuns cmp Z (r :: rest) = mergeOrdered cmp r (mergeOrderedRuns cmp Z rest)
-mergeOrderedRuns cmp (S n) runs = mergeOrderedRuns cmp n (mergeOrderedPairs cmp runs)
-
-singletonList : a -> List a
-singletonList x = [x]
 
 ||| The rows of a relation, multiplicities spelled out, in the order `cmp` gives (ORDER BY), rows `cmp` ties left in
 ||| ascending row order. A query's order is total on its result (`TotalOrder`), so ties occur only between copies of
 ||| one row, and the sequence is the one PostgreSQL returns. O(N log N) for N rows with multiplicity.
 export
 ordered : (a -> a -> Ordering) -> NRel a -> List a
-ordered cmp r = let rows = expand r in mergeOrderedRuns cmp (length rows) (map singletonList rows)
+ordered cmp r = sortStable cmp (expand r)
 
 ||| The first n rows of the ordered sequence (ORDER BY ... LIMIT n).
 export
 limit : Nat -> List a -> List a
-limit = prefixOf
+limit Z _ = []
+limit _ [] = []
+limit (S n) (x :: xs) = x :: limit n xs
 
-------------------------------------------------------------------------------------------------------------------------
 -- The least fixpoint (μ, WITH RECURSIVE ... UNION)
-------------------------------------------------------------------------------------------------------------------------
 
 ||| The outcome of iterating a recursive rule: its least fixpoint, or the iteration budget spent before the iterates
 ||| stopped growing (a recursion whose fixpoint is infinite, or a budget too small for the data), which the evaluator
 ||| reports rather than guesses.
 public export
-data Fixpoint a : Type where
+data Fixpoint : Type -> Type where
   Reached : NRel a -> Fixpoint a
   BudgetSpent : (lastIterate : NRel a) -> Fixpoint a
 
@@ -428,7 +372,8 @@ data Fixpoint a : Type where
 ||| iterates ascend, and they are equal to PostgreSQL's working-table (semi-naive) iterates' running union for the
 ||| linear recursion PostgreSQL admits. That agreement needs `recur` strict (`recur` of the empty relation is empty),
 ||| which a recursive rule whose self atom is joined (never negated, aggregated or outer-joined) is: PostgreSQL stops
-||| when its working table is empty, so a base of no rows gives no rows in both. Each iterate is compared with the one before; equal iterates are the fixpoint.
+||| when its working table is empty, so a base of no rows gives no rows in both. Each
+||| iterate is compared with the one before; equal iterates are the fixpoint.
 ||| At most `budget` applications of `recur`.
 export
 leastFixpoint : Ord a => (budget : Nat) -> (base : NRel a) -> (recur : NRel a -> NRel a) -> Fixpoint a
