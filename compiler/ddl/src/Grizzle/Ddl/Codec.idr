@@ -62,6 +62,9 @@ data StoredParts : Type where
                -> StoredParts
   DomainParts   : (base : String) -> List StoredPart -> StoredParts
   FunctionParts : (paramTypes : List String) -> (callers : List String) -> StoredParts
+  ||| A foreign key's columns and the referenced columns, pairwise (a PERIOD key's period last), so a migration can
+  ||| tell which columns a stored foreign key holds.
+  ForeignKeyParts : (cols : List String) -> (targetCols : List String) -> StoredParts
 
 public export
 record StoredObject where
@@ -72,6 +75,12 @@ record StoredObject where
   statements : NonEmpty String
   drop       : String
   parts      : StoredParts
+
+||| A foreign key's column pairs, own and referenced, a PERIOD key's period last.
+export
+refPairs : RefShape -> List (SqlIdent, SqlIdent)
+refPairs (PlainRef ps _ _)     = neToList ps
+refPairs (PeriodRef ps p tp _) = ps ++ [(p, tp)]
 
 -- From an object ----------------------------------------------------------------------------------------------------
 
@@ -101,7 +110,9 @@ kindAndParts (DbTable t)         =
   ( KTable
   , TableParts (case t.persistence of { Logged => True; Unlogged => False }) (neMap storedColumn t.columns)
       (MkStoredPart (identText (fst t.primaryKey)) (printPrimaryKey t.primaryKey)) (map storedConstraint t.constraints) )
-kindAndParts (DbForeignKey _)    = (KForeignKey, NoParts)
+kindAndParts (DbForeignKey fk)   =
+  let pairs = refPairs fk.shape in
+  (KForeignKey, ForeignKeyParts (map (identText . fst) pairs) (map (identText . snd) pairs))
 kindAndParts (DbIndex _)         = (KIndex, NoParts)
 kindAndParts (DbView _)          = (KView, NoParts)
 kindAndParts (DbFunction f)      = (KFunction, FunctionParts (paramTypes (fnParams f)) (map identText (fnCallers f)))
@@ -226,6 +237,7 @@ partsJson (TableParts l cs pk ks) =
           , ("kind", str "table"), ("logged", JBool l), ("primaryKey", partJson pk) ]
 partsJson (DomainParts b cs) = JObject [("base", str b), ("checks", JArray (map partJson cs)), ("kind", str "domain")]
 partsJson (FunctionParts ts cs) = JObject [("callers", strs cs), ("kind", str "function"), ("paramTypes", strs ts)]
+partsJson (ForeignKeyParts cs ts) = JObject [("columns", strs cs), ("kind", str "foreignKey"), ("targetColumns", strs ts)]
 
 ||| A stored object as canonical JSON (members in name order, as printJson prints them).
 export

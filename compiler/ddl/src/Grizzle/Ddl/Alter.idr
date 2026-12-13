@@ -40,9 +40,32 @@ isCheck : TableConstraint -> Bool
 isCheck (UniqueKey _ _) = False
 isCheck _               = True
 
--- Where a change runs: inside the migration's transaction, or alone outside one (CONCURRENTLY).
+||| A constraint added NOT VALID: PostgreSQL enforces it on every write from the ADD's commit and verifies the rows
+||| written before only at its VALIDATE. The VALIDATE carries the same value, so what it validates (and so what it
+||| locks: a foreign key's validation also takes ROW SHARE on the table it references, tablecmds.c ATRewriteTables
+||| opening it for validateForeignKeyConstraint) is read off the constraint itself, never a tag beside its name.
 public export
-data TxMode = InTransaction | OutsideTransaction
+data NotValidAdd : Type where
+  CheckAdd      : (table : QualIdent) -> (c : TableConstraint) -> (0 check : isCheck c = True) -> NotValidAdd
+  ForeignKeyAdd : ForeignKeyObj -> NotValidAdd
+  NotNullAdd    : (table : QualIdent) -> (name : SqlIdent) -> (column : SqlIdent) -> NotValidAdd
+
+public export
+addedTable : NotValidAdd -> QualIdent
+addedTable (CheckAdd t _ _)    = t
+addedTable (ForeignKeyAdd fk)  = fk.table
+addedTable (NotNullAdd t _ _)  = t
+
+constraintName : TableConstraint -> SqlIdent
+constraintName (UniqueKey n _)       = n
+constraintName (RowCheck n _)        = n
+constraintName (ColumnCheck n _ _ _) = n
+
+export
+addedName : NotValidAdd -> SqlIdent
+addedName (CheckAdd _ c _)    = constraintName c
+addedName (ForeignKeyAdd fk)  = fk.name
+addedName (NotNullAdd _ n _)  = n
 
 public export
 data DdlChange : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
@@ -50,11 +73,9 @@ data DdlChange : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   Create                   : (o : DbObject lockEv) -> (0 online : createsOnline o = True) -> DdlChange lockEv
   ||| An installed object no longer planned, by its stored DROP.
   DropStored               : StoredObject -> DdlChange lockEv
-  ||| A CHECK added NOT VALID (no scan), then validated.
-  AddCheckNotValid         : (table : QualIdent) -> (c : TableConstraint) -> (0 check : isCheck c = True) -> DdlChange lockEv
-  AddForeignKeyNotValid    : ForeignKeyObj -> DdlChange lockEv
-  AddNotNullNotValid       : (table : QualIdent) -> (name : SqlIdent) -> (column : SqlIdent) -> DdlChange lockEv
-  ValidateConstraint       : (table : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
+  ||| A CHECK, foreign key or NOT NULL added NOT VALID (no scan), then validated in a later transaction.
+  AddNotValid              : NotValidAdd -> DdlChange lockEv
+  ValidateConstraint       : NotValidAdd -> DdlChange lockEv
   DropConstraint           : (table : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
   ||| A key's unique index built CONCURRENTLY, then the key added over it (USING INDEX takes it over by name).
   CreateKeyIndex           : (table : QualIdent) -> (index : SqlIdent) -> (cols : NonEmpty SqlIdent)
@@ -75,18 +96,11 @@ data DdlChange : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   ||| A caller a replaced function no longer has (CREATE OR REPLACE keeps every grant it had).
   RevokeExecute            : FunctionObj -> (role : SqlIdent) -> DdlChange lockEv
   AlterPolicy              : RlsPolicyObj -> DdlChange lockEv
-  PublicationTables     : PublicationObj -> DdlChange lockEv
+  ||| A publication's table list set; `departing` the tables it no longer holds (SET TABLE locks them too).
+  PublicationTables        : PublicationObj -> (departing : List QualIdent) -> DdlChange lockEv
   AlterDomainAddNotValid   : (domain : QualIdent) -> NamedCheck -> DdlChange lockEv
   AlterDomainValidate      : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
   AlterDomainDropCheck     : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
-
-||| Where a change runs: CONCURRENTLY forms (and the stored drop of an index) alone, outside a transaction.
-export
-changeMode : DdlChange lockEv -> TxMode
-changeMode (CreateKeyIndex _ _ _ _)    = OutsideTransaction
-changeMode (CreateIndexConcurrently _) = OutsideTransaction
-changeMode (DropStored s)              = case s.kind of { KIndex => OutsideTransaction; _ => InTransaction }
-changeMode _                           = InTransaction
 
 alterTable : QualIdent -> String -> String
 alterTable t rest = "ALTER TABLE " ++ printQual t ++ " " ++ rest
@@ -97,11 +111,12 @@ export
 printChange : DdlChange lockEv -> NonEmpty String
 printChange (Create o _)                = printDdl o
 printChange (DropStored s)              = neSingleton s.drop
-printChange (AddCheckNotValid t c _)    = neSingleton (alterTable t ("ADD " ++ printTableConstraint c ++ " NOT VALID"))
-printChange (AddForeignKeyNotValid fk)  = neSingleton (printForeignKey fk ++ " NOT VALID")
-printChange (AddNotNullNotValid t n c)  =
+printChange (AddNotValid (CheckAdd t c _)) = neSingleton (alterTable t ("ADD " ++ printTableConstraint c ++ " NOT VALID"))
+printChange (AddNotValid (ForeignKeyAdd fk)) = neSingleton (printForeignKey fk ++ " NOT VALID")
+printChange (AddNotValid (NotNullAdd t n c)) =
   neSingleton (alterTable t ("ADD CONSTRAINT " ++ printIdent n ++ " NOT NULL " ++ printIdent c ++ " NOT VALID"))
-printChange (ValidateConstraint t n)    = neSingleton (alterTable t ("VALIDATE CONSTRAINT " ++ printIdent n))
+printChange (ValidateConstraint a)      =
+  neSingleton (alterTable (addedTable a) ("VALIDATE CONSTRAINT " ++ printIdent (addedName a)))
 printChange (DropConstraint t n)        = neSingleton (alterTable t ("DROP CONSTRAINT " ++ printIdent n))
 printChange (CreateKeyIndex t ix cs _)  =
   neSingleton ("CREATE UNIQUE INDEX CONCURRENTLY " ++ printIdent ix ++ " ON " ++ printQual t ++ " ("
@@ -123,7 +138,7 @@ printChange (RevokeExecute f r)         =
   neSingleton ("REVOKE EXECUTE ON FUNCTION " ++ signatureOf (fnName f) (fnParams f) ++ " FROM " ++ printIdent r)
 printChange (AlterPolicy (MkRlsPolicyObj n t _ _ _ r cl)) =
   neSingleton ("ALTER POLICY " ++ printIdent n ++ " ON " ++ printQual t ++ " TO " ++ printIdent (roleIdent r) ++ " " ++ clauseWords cl)
-printChange (PublicationTables p)    =
+printChange (PublicationTables p _)  =
   neSingleton ("ALTER PUBLICATION " ++ printIdent p.name ++ " SET TABLE " ++ joinBy ", " (map printQual (neToList p.tables)))
 printChange (AlterDomainAddNotValid d c) = neSingleton ("ALTER DOMAIN " ++ printQual d ++ " ADD " ++ printDomainCheck c ++ " NOT VALID")
 printChange (AlterDomainValidate d n)   = neSingleton ("ALTER DOMAIN " ++ printQual d ++ " VALIDATE CONSTRAINT " ++ printIdent n)

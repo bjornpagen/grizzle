@@ -137,7 +137,11 @@ readParts rp v@(JObject ms) = case member "kind" ms of
     bind (exactly rp ["callers", "kind", "paramTypes"] v) (\ms' =>
     bind (field rp ms' "callers" (elements text)) (\cs =>
     bind (field rp ms' "paramTypes" (elements text)) (\ts => StoredIs (FunctionParts ts cs))))
-  _ => refuse (AtKey "kind" :: rp) "\"none\", \"table\", \"domain\" or \"function\""
+  Found (JString "foreignKey") =>
+    bind (exactly rp ["columns", "kind", "targetColumns"] v) (\ms' =>
+    bind (field rp ms' "columns" (elements text)) (\cs =>
+    bind (field rp ms' "targetColumns" (elements text)) (\ts => StoredIs (ForeignKeyParts cs ts))))
+  _ => refuse (AtKey "kind" :: rp) "\"none\", \"table\", \"domain\", \"function\" or \"foreignKey\""
 readParts rp _ = refuse rp "an object"
 
 ||| Reads one stored object strictly, at the given path (the snapshot's `objects[i]`).
