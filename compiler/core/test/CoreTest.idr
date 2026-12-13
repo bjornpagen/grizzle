@@ -198,32 +198,48 @@ checkEncodings t =
     reduceList _ acc [] = acc
     reduceList f acc (x :: xs) = reduceList f (f acc x) xs
 
+readText : String -> CanonicalRead
+readText s = readCanonical (bytesFromUtf8 s)
+
 canonical : String -> Bool
-canonical s = case parseJson s of
-  Parsed v => printJson v == s
-  NotJson _ => False
+canonical s = case readText s of
+  Canonical v => printJson v == s
+  NotCanonical _ => False
+
+refusedAt : String -> JsonPath -> Bool
+refusedAt s p = case readText s of
+  Canonical _ => False
+  NotCanonical u => path u == p
 
 refused : String -> Bool
-refused s = case parseJson s of
-  Parsed _ => False
-  NotJson _ => True
+refused s = case readText s of
+  Canonical _ => False
+  NotCanonical _ => True
 
 checkJson : Tally -> Tally
 checkJson t =
   let t1 = expect "canonical object" (canonical "{\"a\":[1,-2,true,false,\"x\\n\\u001f\"],\"b\":{}}") t
-      t2 = expect "members are sorted when printed" (case parseJson "{\"b\":1,\"a\":2}" of { Parsed v => printJson v == "{\"a\":2,\"b\":1}"; _ => False }) t1
+      t2 = expect "members out of order refused at the member" (refusedAt "{\"b\":1,\"a\":2}" [AtKey "a"]) t1
       t3 = expect "null refused" (refused "null") t2
       t4 = expect "fraction refused" (refused "1.5") t3
       t5 = expect "-0 refused" (refused "-0") t4
       t6 = expect "leading zero refused" (refused "01") t5
-      t7 = expect "duplicate member refused" (refused "{\"a\":1,\"a\":2}") t6
-      t8 = expect "lone surrogate refused" (refused "\"\\ud800\"") t7
-      t9 = expect "surrogate pair read" (case parseJson "\"\\ud83d\\ude00\"" of { Parsed (JString s) => s == "\x1F600"; _ => False }) t8
+      t7 = expect "duplicate member refused at the member" (refusedAt "{\"a\":1,\"a\":2}" [AtKey "a"]) t6
+      t8 = expect "a surrogate escape refused (JSON.stringify writes the character)" (refused "\"\\ud83d\\ude00\"") t7
+      t9 = expect "a character read as itself" (case readText "\"\x1F600\"" of { Canonical (JString s) => s == "\x1F600"; _ => False }) t8
       t10 = expect "past the safe range refused" (refused "9007199254740992") t9
       t11 = expect "the safe maximum read" (canonical "9007199254740991") t10
-      t12 = expect "trailing text refused" (refused "1 2") t11
+      t12 = expect "whitespace refused" (refusedAt "[1, 2]" []) t11
       t13 = expect "path printed" (printJsonPath [AtKey "request", AtKey "installations", AtIndex 0, AtKey "a b"] == "$.request.installations[0][\"a b\"]") t12
-   in t13
+      t14 = expect "a text not NFC refused at its element" (refusedAt "[\"a\",\"e\x0301\"]" [AtIndex 1]) t13
+      t15 = expect "an escape JSON.stringify does not write refused" (refused "\"\\/\"") t14
+      t16 = expect "uppercase hexadecimal in an escape refused" (refused "\"\\u001F\"") t15
+      t17 = expect "a fraction refused at its member" (refusedAt "{\"a\":1.5}" [AtKey "a"]) t16
+      t18 = expect "a bare word refused at its element" (refusedAt "[true0]" [AtIndex 0]) t17
+      t19 = expect "a trailing comma refused at its array" (refusedAt "{\"a\":[1,]}" [AtKey "a"]) t18
+      t20 = expect "member order checked before the colon" (refusedAt "{\"b\":1,\"a\" :2}" [AtKey "a"]) t19
+      t21 = expect "a short escape written as \\u refused" (refused "\"\\u0022\"") t20
+   in t21
 
 ------------------------------------------------------------------------------
 -- Collections
@@ -285,6 +301,14 @@ classesOk = case (below 5 0, below 5 4, below 5 1, below 5 3) of
      in map neToList (classes ds) == the (List (List Bits32)) [[0, 4], [1, 3], [2]]
   _ => False
 
+bitSetOk : Bool
+bitSetOk = case (below 70 3, below 70 65, below 70 64) of
+  (Found a, Found b, Found c) =>
+    let s1 = bitSetInsert b (bitSetInsert a (emptyBitSet 70))
+        s2 = bitSetInsert c (emptyBitSet 70)
+     in andB (map value (bitSetMembers (bitSetUnion s1 s2)) == [3, 64, 65]) (andB (bitSetCount s1 == 2) (bitSetSubset s2 (bitSetUnion s1 s2)))
+  _ => False
+
 sampleMap : TotalMap Int String
 sampleMap = insertMap 3 "c" (insertMap 1 "a" (insertMap 2 "b" emptyMap))
 
@@ -304,7 +328,7 @@ checkCollections t =
       t7 = expect "disjoint-set classes" classesOk t6
       t8 = expect "map iterates ascending" (mapToList (deleteMap 2 sampleMap) == [(1, "a"), (3, "c")]) t7
       t9 = expect "least entry" popsLeast t8
-      t10 = expect "a union keeps no member past the capacity" (bitSetIsEmpty (bitSetUnion (emptyBitSet 10) (bitSetInsert 15 (emptyBitSet 20)))) t9
+      t10 = expect "bit set members" bitSetOk t9
    in t10
 
 ------------------------------------------------------------------------------
@@ -328,9 +352,9 @@ roundTripMillis text = go 3 (-1) True
     once : IO (Integer, Bool)
     once = do
       t0 <- clockTime Monotonic
-      let ok = case parseJson text of
-            Parsed v => printJson v == text
-            NotJson _ => False
+      let ok = case readCanonical (bytesFromUtf8 text) of
+            Canonical v => printJson v == text
+            NotCanonical _ => False
       t1 <- if ok then clockTime Monotonic else clockTime Monotonic
       pure (toNano (timeDifference t1 t0) `div` 1000000, ok)
     go : Nat -> Integer -> Bool -> IO (Integer, Bool)

@@ -124,11 +124,11 @@ data PgAxiomId : Type where
   ||| Under READ COMMITTED an advisory lock taken for the transaction is held to the end of the transaction: an exclusive one
   ||| blocks every other request for the key, a shared one blocks only exclusive requests; a row lock (FOR UPDATE)
   ||| likewise blocks a conflicting row lock until its transaction ends.
-  AxAdvisoryAndRowLocksRC : PgAxiomId
+  AxLocksHeldToCommit : PgAxiomId
   ||| A statement of a PL/pgSQL function sees every row the earlier statements of its transaction wrote (each
   ||| statement runs after CommandCounterIncrement): a constraint check inside the write function sees the writes
   ||| before it.
-  AxDeferredTriggerCommit : PgAxiomId
+  AxEarlierWritesVisible : PgAxiomId
   ||| A regular expression's repeat bound is at most `pgRegexMaxRepeat`; a larger one fails with 2201B.
   AxAreEngineLimits : PgAxiomId
   ||| `is_normalized(t, NFC)` decides Unicode Normalization Form C (UAX #15) at PostgreSQL's Unicode version.
@@ -145,7 +145,7 @@ data PgAxiomId : Type where
   AxSqlStateMapping : PgAxiomId
   ||| A SECURITY DEFINER function runs with its owner's rights and its own `search_path` setting, and the caller's
   ||| settings return when it ends.
-  AxSqlFnPlanCache : PgAxiomId
+  AxSecurityDefinerSettings : PgAxiomId
   ||| Under READ COMMITTED each statement reads one snapshot, taken when it starts.
   AxRcSingleStmtSnapshot : PgAxiomId
   ||| Under READ COMMITTED an UPDATE or DELETE that waited on a row lock rechecks its quals on the row's newest
@@ -182,8 +182,8 @@ pgAxiomIndex AxStmtLimits = 4
 pgAxiomIndex AxTypeLimits = 5
 pgAxiomIndex AxForceGenericPlanAdvice = 6
 pgAxiomIndex AxAdviceTargets = 7
-pgAxiomIndex AxAdvisoryAndRowLocksRC = 8
-pgAxiomIndex AxDeferredTriggerCommit = 9
+pgAxiomIndex AxLocksHeldToCommit = 8
+pgAxiomIndex AxEarlierWritesVisible = 9
 pgAxiomIndex AxAreEngineLimits = 10
 pgAxiomIndex AxIsNormalizedUAX15 = 11
 pgAxiomIndex AxRecursiveUnionSet = 12
@@ -191,7 +191,7 @@ pgAxiomIndex AxCaseEvalOrder = 13
 pgAxiomIndex AxCUtf8Order = 14
 pgAxiomIndex AxBuiltinNullity = 15
 pgAxiomIndex AxSqlStateMapping = 16
-pgAxiomIndex AxSqlFnPlanCache = 17
+pgAxiomIndex AxSecurityDefinerSettings = 17
 pgAxiomIndex AxRcSingleStmtSnapshot = 18
 pgAxiomIndex AxEpqRecheckQuals = 19
 pgAxiomIndex AxLockStatementOrder = 20
@@ -209,9 +209,9 @@ public export
 allPgAxioms : List PgAxiomId
 allPgAxioms =
   [ AxBtreeEntryLimit, AxBtreeLeadingPrefix, AxIndexMaxKeys, AxNameDataLen, AxStmtLimits
-  , AxTypeLimits, AxForceGenericPlanAdvice, AxAdviceTargets, AxAdvisoryAndRowLocksRC, AxDeferredTriggerCommit
+  , AxTypeLimits, AxForceGenericPlanAdvice, AxAdviceTargets, AxLocksHeldToCommit, AxEarlierWritesVisible
   , AxAreEngineLimits, AxIsNormalizedUAX15, AxRecursiveUnionSet, AxCaseEvalOrder, AxCUtf8Order
-  , AxBuiltinNullity, AxSqlStateMapping, AxSqlFnPlanCache, AxRcSingleStmtSnapshot, AxEpqRecheckQuals
+  , AxBuiltinNullity, AxSqlStateMapping, AxSecurityDefinerSettings, AxRcSingleStmtSnapshot, AxEpqRecheckQuals
   , AxLockStatementOrder, AxFkImplicitLockMode, AxRlsSemantics, AxLeakproofCatalog, AxCompositeArrayText
   , AxRoleSettingsSurviveReset, AxPolicyBarrierOrder, AxDdlLockTable, AxSha256CollisionResistant
   ]
@@ -243,8 +243,8 @@ allPgAxiomsAtIndex AxStmtLimits = Refl
 allPgAxiomsAtIndex AxTypeLimits = Refl
 allPgAxiomsAtIndex AxForceGenericPlanAdvice = Refl
 allPgAxiomsAtIndex AxAdviceTargets = Refl
-allPgAxiomsAtIndex AxAdvisoryAndRowLocksRC = Refl
-allPgAxiomsAtIndex AxDeferredTriggerCommit = Refl
+allPgAxiomsAtIndex AxLocksHeldToCommit = Refl
+allPgAxiomsAtIndex AxEarlierWritesVisible = Refl
 allPgAxiomsAtIndex AxAreEngineLimits = Refl
 allPgAxiomsAtIndex AxIsNormalizedUAX15 = Refl
 allPgAxiomsAtIndex AxRecursiveUnionSet = Refl
@@ -252,7 +252,7 @@ allPgAxiomsAtIndex AxCaseEvalOrder = Refl
 allPgAxiomsAtIndex AxCUtf8Order = Refl
 allPgAxiomsAtIndex AxBuiltinNullity = Refl
 allPgAxiomsAtIndex AxSqlStateMapping = Refl
-allPgAxiomsAtIndex AxSqlFnPlanCache = Refl
+allPgAxiomsAtIndex AxSecurityDefinerSettings = Refl
 allPgAxiomsAtIndex AxRcSingleStmtSnapshot = Refl
 allPgAxiomsAtIndex AxEpqRecheckQuals = Refl
 allPgAxiomsAtIndex AxLockStatementOrder = Refl
@@ -308,8 +308,8 @@ axiomStatement AxStmtLimits = RefusesPast pgMaxTableColumns
 axiomStatement AxTypeLimits = RefusesPast pgNumericMaxPrecision
 axiomStatement AxForceGenericPlanAdvice = Behaviour
 axiomStatement AxAdviceTargets = Behaviour
-axiomStatement AxAdvisoryAndRowLocksRC = Behaviour
-axiomStatement AxDeferredTriggerCommit = Behaviour
+axiomStatement AxLocksHeldToCommit = Behaviour
+axiomStatement AxEarlierWritesVisible = Behaviour
 axiomStatement AxAreEngineLimits = RefusesPast pgRegexMaxRepeat
 axiomStatement AxIsNormalizedUAX15 = Behaviour
 axiomStatement AxRecursiveUnionSet = Behaviour
@@ -317,7 +317,7 @@ axiomStatement AxCaseEvalOrder = Behaviour
 axiomStatement AxCUtf8Order = Behaviour
 axiomStatement AxBuiltinNullity = Behaviour
 axiomStatement AxSqlStateMapping = Behaviour
-axiomStatement AxSqlFnPlanCache = Behaviour
+axiomStatement AxSecurityDefinerSettings = Behaviour
 axiomStatement AxRcSingleStmtSnapshot = Behaviour
 axiomStatement AxEpqRecheckQuals = Behaviour
 axiomStatement AxLockStatementOrder = Behaviour
@@ -506,7 +506,7 @@ axiomTest AxAdviceTargets = Probed
     ]
     "EXPLAIN (COSTS OFF) EXECUTE q (5)"
     "Seq Scan on t")
-axiomTest AxAdvisoryAndRowLocksRC = Probed
+axiomTest AxLocksHeldToCommit = Probed
   "src/backend/utils/adt/lockfuncs.c pg_advisory_xact_lock; src/backend/storage/lmgr/lock.c; src/backend/access/heap/heapam.c heap_lock_tuple"
   (SessionsProbe ["CREATE TABLE t (k int4 NOT NULL PRIMARY KEY)", "INSERT INTO t VALUES (1)"] (MkNonEmpty
     (stmt First "BEGIN" (Now Completes))
@@ -521,7 +521,7 @@ axiomTest AxAdvisoryAndRowLocksRC = Probed
     , stmt Second "SELECT pg_try_advisory_xact_lock(42)" (Now (Returns "t"))
     , stmt Second "COMMIT" (Now Completes)
     ]))
-axiomTest AxDeferredTriggerCommit = Probed
+axiomTest AxEarlierWritesVisible = Probed
   "src/backend/access/transam/xact.c CommandCounterIncrement; src/pl/plpgsql/src/pl_exec.c exec_stmts"
   (ResultProbe
     [ "CREATE TABLE t (x int4 NOT NULL)"
@@ -567,7 +567,7 @@ axiomTest AxBuiltinNullity = Probed
 axiomTest AxSqlStateMapping = Probed
   "src/pl/plpgsql/src/pl_exec.c exec_stmt_raise; src/backend/utils/errcodes.txt"
   (ErrorProbe [] "DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = 'GZ001', MESSAGE = 'probe'; END $$" "GZ001")
-axiomTest AxSqlFnPlanCache = Probed
+axiomTest AxSecurityDefinerSettings = Probed
   "src/backend/utils/fmgr/fmgr.c fmgr_security_definer"
   -- the caller may not read t; the function, its owner's, may; its search_path is its own and the caller's returns
   (ResultProbe

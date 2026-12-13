@@ -215,7 +215,9 @@ contentText : ContentName -> String
 contentText (MkContentName v) = pack (map b32Char (toList v))
 
 parseContent : String -> Lookup ContentName
-parseContent s = if length s /= 52 then Missing else lookupBind (exactly 52 (unpack s)) checkLast
+parseContent s = if length s /= 52 then Missing else case exactly 52 (unpack s) of
+  Found v => checkLast v
+  Missing => Missing
   where
     exactly : (n : Nat) -> List Char -> Lookup (Vect n B32)
     exactly Z [] = Found []
@@ -687,7 +689,9 @@ lowered : UserName -> String
 lowered r = pack (concatMap (\c => if andB (c >= 'A') (c <= 'Z') then ['_', toLower c] else [c]) (unpack (userNameText r)))
 
 unlowered : String -> Lookup UserName
-unlowered t = lookupBind (go (unpack t)) (\cs => userSeg' (pack cs))
+unlowered t = case go (unpack t) of
+  Found cs => userSeg' (pack cs)
+  Missing => Missing
   where
     go : List Char -> Lookup (List Char)
     go [] = Found []
@@ -888,14 +892,13 @@ parse RoleSpace t = case segments t of
   ["r", u] => mapLookup ReadRole (userSeg u)
   ["w", u] => mapLookup WriterRole (userSeg u)
   _ => Missing
-parse RelationSpace t = lookupAlt (derivedIn RelationSpace (segments t)) (mapLookup UserRelation (userSeg t))
-parse InternalRelationSpace t = lookupAlt (fixedIn InternalRelationSpace t) (contentIn InternalRelationSpace (segments t))
-parse ConstraintSpace t = lookupAlt (fixedIn ConstraintSpace t) (derivedIn ConstraintSpace (segments t))
+parse RelationSpace t = firstFound id [derivedIn RelationSpace (segments t), mapLookup UserRelation (userSeg t)]
+parse InternalRelationSpace t = firstFound id [fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t)]
+parse ConstraintSpace t = firstFound id [fixedIn ConstraintSpace t, derivedIn ConstraintSpace (segments t)]
 parse FunctionSpace t = mapLookup UserFunction (userSeg t)
 parse InternalFunctionSpace t =
-  lookupAlt (fixedIn InternalFunctionSpace t)
-    (lookupAlt (contentIn InternalFunctionSpace (segments t)) (accessorIn (segments t)))
-parse ColumnSpace t = lookupAlt (fixedIn ColumnSpace t) (mapLookup UserColumn (userSeg t))
+  firstFound id [fixedIn InternalFunctionSpace t, contentIn InternalFunctionSpace (segments t), accessorIn (segments t)]
+parse ColumnSpace t = firstFound id [fixedIn ColumnSpace t, mapLookup UserColumn (userSeg t)]
 parse LocalSpace t = localIn (segments t)
 parse StatementSpace t = contentIn StatementSpace (segments t)
 parse PreparedSpace t = contentIn PreparedSpace (segments t)

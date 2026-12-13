@@ -59,17 +59,17 @@ data ChangeOp : Type where
 ||| the database (transaction time, a computed attribute, a position), or kept as stored (an update's unset
 ||| attributes; a delete keeps every attribute but its key, which locates the row).
 public export
-data Assignment : List Heading -> List FieldSpec -> Type where
+data Assignment : List Heading -> List Attribute -> Type where
   AssignNil : Assignment ctx []
-  AssignFrom : Expr ctx (fieldTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
+  AssignFrom : Expr ctx (attributeTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
   AssignFilled : Assignment ctx fs -> Assignment ctx (f :: fs)
   AssignKept : Assignment ctx fs -> Assignment ctx (f :: fs)
 
 ||| The attribute names an assignment writes from the input.
 export
-assignedNames : (fs : List FieldSpec) -> Assignment ctx fs -> List String
+assignedNames : (fs : List Attribute) -> Assignment ctx fs -> List String
 assignedNames [] AssignNil = []
-assignedNames (f :: fs) (AssignFrom _ rest) = fieldName f :: assignedNames fs rest
+assignedNames (f :: fs) (AssignFrom _ rest) = attributeName f :: assignedNames fs rest
 assignedNames (_ :: fs) (AssignFilled rest) = assignedNames fs rest
 assignedNames (_ :: fs) (AssignKept rest) = assignedNames fs rest
 
@@ -161,7 +161,7 @@ keyNames h ref = case relRefKeys ref of
   MkNonEmpty pk _ => namesAt (neToList pk)
   where
     byPos : TotalMap Nat String
-    byPos = mapFromList (zip [0 .. length (attributes h)] (map fieldName (attributes h)))
+    byPos = mapFromList (zip [0 .. length (attributes h)] (map attributeName (attributes h)))
     namesAt : List Nat -> List String
     namesAt [] = []
     namesAt (p :: ps) = case lookupMap p byPos of
@@ -170,15 +170,15 @@ keyNames h ref = case relRefKeys ref of
 
 -- The attributes a change writes: every non-key attribute it does not keep (from the input, or filled by the
 -- database), in one pass over the heading with the key's positions as a set.
-setNames : (fs : List FieldSpec) -> Assignment ctx fs -> List Nat -> List String
+setNames : (fs : List Attribute) -> Assignment ctx fs -> List Nat -> List String
 setNames fs asg key = go Z fs asg
   where
     keySet : TotalMap Nat ()
     keySet = mapFromList (map (\k => (k, ())) key)
-    go : Nat -> (gs : List FieldSpec) -> Assignment ctx gs -> List String
+    go : Nat -> (gs : List Attribute) -> Assignment ctx gs -> List String
     go _ [] AssignNil = []
-    go i (f :: gs) (AssignFrom _ rest) = if memberMap i keySet then go (S i) gs rest else fieldName f :: go (S i) gs rest
-    go i (f :: gs) (AssignFilled rest) = if memberMap i keySet then go (S i) gs rest else fieldName f :: go (S i) gs rest
+    go i (f :: gs) (AssignFrom _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
+    go i (f :: gs) (AssignFilled rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
     go i (_ :: gs) (AssignKept rest) = go (S i) gs rest
 
 primaryPositions : RelRef h -> List Nat

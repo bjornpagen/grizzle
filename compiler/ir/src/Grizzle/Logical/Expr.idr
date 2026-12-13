@@ -28,9 +28,9 @@ headingAt (_ :: hs) (S n) = headingAt hs n
 
 ||| The type of the field at a position of a heading's field list.
 public export
-fieldTyAt : List FieldSpec -> Nat -> Lookup ScalarTy
+fieldTyAt : List Attribute -> Nat -> Lookup ScalarTy
 fieldTyAt [] _ = Missing
-fieldTyAt (f :: _) Z = Found (fieldTy f)
+fieldTyAt (f :: _) Z = Found (attributeTy f)
 fieldTyAt (_ :: fs) (S n) = fieldTyAt fs n
 
 ||| A row of the context: its position, and an erased proof that the context holds `h` there.
@@ -72,9 +72,9 @@ data ColLookup : Heading -> Type where
   ColFound : (tp : ScalarTy) -> ColIx h tp -> ColLookup h
   ColMissing : ColLookup h
 
-fieldPosOf : String -> List FieldSpec -> Nat -> Lookup Nat
+fieldPosOf : String -> List Attribute -> Nat -> Lookup Nat
 fieldPosOf _ [] _ = Missing
-fieldPosOf target (f :: fs) n = if fieldName f == target then Found n else fieldPosOf target fs (S n)
+fieldPosOf target (f :: fs) n = if attributeName f == target then Found n else fieldPosOf target fs (S n)
 
 ||| The field at a position of a heading, with its proof.
 export
@@ -744,9 +744,9 @@ mutual
 ||| computed exactly when its projection exists, so a head, a join's output or a grouping can never drop or mistype a
 ||| field.
 public export
-data Proj : List Heading -> List FieldSpec -> Type where
+data Proj : List Heading -> List Attribute -> Type where
   ProjNil : Proj ctx []
-  ProjCons : Expr ctx (fieldTy f) -> Proj ctx fs -> Proj ctx (f :: fs)
+  ProjCons : Expr ctx (attributeTy f) -> Proj ctx fs -> Proj ctx (f :: fs)
 
 ||| The term a projection gives the field at a position.
 export
@@ -774,7 +774,7 @@ thinProj _ ProjNil = ProjNil
 thinProj t (ProjCons e rest) = ProjCons (thinExpr t e) (thinProj t rest)
 
 public export
-data StrongProjR : List Heading -> List FieldSpec -> Type where
+data StrongProjR : List Heading -> List Attribute -> Type where
   StrongProj : Proj xs fs -> StrongProjR xs fs
   ProjReadsDropped : StrongProjR xs fs
 
@@ -787,20 +787,20 @@ strengthenProj t (ProjCons e rest) = case (strengthenExpr t e, strengthenProj t 
 
 -- A field list without its first n attributes.
 public export
-dropFields : Nat -> List FieldSpec -> List FieldSpec
+dropFields : Nat -> List Attribute -> List Attribute
 dropFields Z fs = fs
 dropFields (S _) [] = []
 dropFields (S n) (_ :: fs) = dropFields n fs
 
 -- The attribute after `n` dropped is `f`: then `f` is the attribute at position `n` (erased lemmas, by induction).
-0 dropAt : {0 f : FieldSpec} -> {0 fs : List FieldSpec} -> (all : List FieldSpec) -> (n : Nat)
-         -> dropFields n all = f :: fs -> fieldTyAt all n = Found (fieldTy f)
+0 dropAt : {0 f : Attribute} -> {0 fs : List Attribute} -> (all : List Attribute) -> (n : Nat)
+         -> dropFields n all = f :: fs -> fieldTyAt all n = Found (attributeTy f)
 dropAt [] Z Refl impossible
 dropAt [] (S _) Refl impossible
 dropAt (_ :: _) Z Refl = Refl
 dropAt (_ :: as) (S n) prf = dropAt as n prf
 
-0 dropNext : {0 f : FieldSpec} -> {0 fs : List FieldSpec} -> (all : List FieldSpec) -> (n : Nat)
+0 dropNext : {0 f : Attribute} -> {0 fs : List Attribute} -> (all : List Attribute) -> (n : Nat)
            -> dropFields n all = f :: fs -> dropFields (S n) all = fs
 dropNext [] Z Refl impossible
 dropNext [] (S _) Refl impossible
@@ -813,10 +813,10 @@ export
 identityProj : (h : Heading) -> Proj (h :: ctx) (attributes h)
 identityProj h = go Z (attributes h) Refl
   where
-    go : (n : Nat) -> (fs : List FieldSpec) -> (0 prf : dropFields n (attributes h) = fs) -> Proj (h :: ctx) fs
+    go : (n : Nat) -> (fs : List Attribute) -> (0 prf : dropFields n (attributes h) = fs) -> Proj (h :: ctx) fs
     go _ [] _ = ProjNil
     go n (f :: fs) prf =
-      ProjCons (ECol (MkRowIx Z Refl) (MkColIx n (fieldTy f) (dropAt {f} {fs} (attributes h) n prf)))
+      ProjCons (ECol (MkRowIx Z Refl) (MkColIx n (attributeTy f) (dropAt {f} {fs} (attributes h) n prf)))
         (go (S n) fs (dropNext {f} {fs} (attributes h) n prf))
 
 ||| A substitution of one row context by another: rows of the source context are either kept (by a thinning into the target) or
@@ -897,7 +897,7 @@ substProj s (ProjCons e rest) = ProjCons (substExpr s e) (substProj s rest)
 ||| A constant row: one literal per attribute of a field list, so its arity is the heading's by construction; each
 ||| literal stands at its attribute's type.
 public export
-data LitRow : List FieldSpec -> Type where
+data LitRow : List Attribute -> Type where
   LitNil : LitRow []
   LitCons : Literal -> LitRow fs -> LitRow (f :: fs)
 
@@ -909,6 +909,6 @@ litRowLiterals (LitCons l rest) = l :: litRowLiterals rest
 ||| A constant row as a projection of literals at its attributes' types: `substExpr (SubstRow p (SubstThin ThinId))`
 ||| then reads a predicate over that row as a closed term (for Scalar.Eval to decide).
 export
-literalRow : {fs : List FieldSpec} -> LitRow fs -> Proj ctx fs
+literalRow : {fs : List Attribute} -> LitRow fs -> Proj ctx fs
 literalRow {fs = []} LitNil = ProjNil
-literalRow {fs = f :: _} (LitCons l rest) = ProjCons (ELit (fieldTy f) l) (literalRow rest)
+literalRow {fs = f :: _} (LitCons l rest) = ProjCons (ELit (attributeTy f) l) (literalRow rest)

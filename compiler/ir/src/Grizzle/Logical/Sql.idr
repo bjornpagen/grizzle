@@ -91,7 +91,7 @@ underAtom : SqlRender -> SqlIdent -> Heading -> SqlRender
 underAtom r a h = withColumns r col
   where
     byPos : TotalMap Nat SqlIdent
-    byPos = mapFromList (zip [0 .. length (attributes h)] (map (renderAttribute r . fieldName) (attributes h)))
+    byPos = mapFromList (zip [0 .. length (attributes h)] (map (renderAttribute r . attributeName) (attributes h)))
     col : Nat -> Nat -> SqlExpr NotNull
     col Z p = case lookupMap p byPos of
       Found i => ECol a i

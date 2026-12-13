@@ -343,11 +343,13 @@ joinCands r o i =
 ||| chosen plan's rows, order and cost from here, never from the enumeration's copy.
 export
 candOf : JoinRegion -> List PlanCost -> JoinPlan -> Lookup Cand
-candOf r fenceCosts (Scan i k) = lookupBind (accessOf r i k) (leafCand r fenceCosts i k)
+candOf r fenceCosts (Scan i k) = case accessOf r i k of
+  Found a => leafCand r fenceCosts i k a
+  Missing => Missing
 candOf r fenceCosts (Join m sh ps o i) =
-  lookupBind (candOf r fenceCosts o) (\co =>
-  lookupBind (candOf r fenceCosts i) (\ci =>
-    Found (joinWith r m (MkShaped sh ps (consumesOf sh co ci)) co ci)))
+  case (candOf r fenceCosts o, candOf r fenceCosts i) of
+    (Found co, Found ci) => Found (joinWith r m (MkShaped sh ps (consumesOf sh co ci)) co ci)
+    _ => Missing
   where
     consumesOf : JoinShape -> Cand -> Cand -> RelSet
     consumesOf ShapeInner _ _ = noRels
@@ -483,12 +485,20 @@ reAccess : (Nat -> Nat) -> (RelSet -> RelSet) -> Access -> Access
 reAccess f fs a = { needs := fs a.needs, order := map (reKey f) a.order } a
 
 ||| Why a region could not be fenced: a relation of a materialized fence whose every planned access reads a relation
-||| outside the fence (it needs a lateral fence its boundary edges do not admit).
+||| outside the fence (it needs a lateral fence its boundary edges do not admit); two exposed columns of one name (an
+||| occurrence exposing one column twice).
 public export
-data FenceRefusal = NoAccessInsideFence Nat
+data FenceRefusal = NoAccessInsideFence Nat | ExposedTwice String
 
 public export
 data FenceResult = Fenced Problem | FenceRefused FenceRefusal
+
+||| A fence's output attributes: each exposed column named by its occurrence and column, typed by its relation's
+||| heading (columns are in the heading's attribute order).
+exposedAttributes : RegionRel -> List Attribute
+exposedAttributes rr =
+  zipWith (\col, at => MkAttribute (show (fst col) ++ "_" ++ identText (snd col)) at.attributeTy)
+          rr.columns rr.heading.attributes
 
 ||| The occurrences and columns a fenced relation exposes.
 exposedOf : RegionRel -> List (Bits32, SqlIdent)
@@ -542,9 +552,11 @@ buildFence : JoinRegion -> List RelSet -> Nat -> Bits32 -> RelSet -> Either Fenc
 buildFence r cs k nm c =
   case traverseEither innerRel ms of
     Left why => Left why
-    Right rels =>
+    Right rels => case mkHeading r.output.relation (concatMap exposedAttributes rels) of
+     AttributeTwice name => Left (ExposedTwice name)
+     HeadingOk heading =>
       let region = MkJoinRegion
-                     (MkHeading r.output.relation (concatMap (\rr => rr.heading.attributes) rels))
+                     heading
                      (\s, p => r.rowsOf (lift s) (union (lift p) providers))
                      rels
                      (map (reEdge into intoSet) within)
@@ -596,8 +608,8 @@ buildFence r cs k nm c =
     innerRel : Nat -> Either FenceRefusal RegionRel
     innerRel i = case indexList i r.rels of
       Found rr => case neFromList (filter keepAccess (neToList rr.accesses)) of
-        Found kept => Right ({ accesses := neMap (reAccess into intoSet) kept } rr)
-        Missing => Left (NoAccessInsideFence i)
+        HasElements kept => Right ({ accesses := neMap (reAccess into intoSet) kept } rr)
+        EmptyList => Left (NoAccessInsideFence i)
       Missing => Left (NoAccessInsideFence i)
 
     lateralLocals : List LocalPred
@@ -615,7 +627,7 @@ buildFence r cs k nm c =
 lateralEdge : Nat -> RegionRel -> FenceKind -> List Edge
 lateralEdge pos rr LateralOffsetZero =
   map (\p => MkEdge JoinInner (single p) (single pos) LateralReference [] False False False)
-      (members rr.accesses.head.needs)
+      (members rr.accesses.neHead.needs)
 lateralEdge _ _ MaterializedCte = []
 
 ||| The parent's relations, fences, inlined boundary edges and lateral reference edges, laid out from the clusters: a
@@ -631,8 +643,11 @@ layClusters : Bits32 -> JoinRegion -> List RelSet -> Nat -> List RelSet -> Laid 
 layClusters _ _ _ _ [] acc = Right acc
 layClusters firstName r cs fencesBefore (c :: rest) acc =
   let n = regionWidth r
+      relOfCluster = case leastMember c of
+                       Found i => indexList i r.rels
+                       Missing => Missing
    in if setSize c == 1
-        then case lookupBind (leastMember c) (\i => indexList i r.rels) of
+        then case relOfCluster of
                Found rr => layClusters firstName r cs fencesBefore rest
                              ({ rels := acc.rels ++ [{ accesses := neMap (reAccess (landing n cs) (landSet n cs)) rr.accesses } rr] } acc)
                Missing => layClusters firstName r cs fencesBefore rest acc

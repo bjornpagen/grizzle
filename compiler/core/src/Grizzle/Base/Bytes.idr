@@ -338,43 +338,31 @@ Ord IdentBytes where
 -- Bit sets
 ------------------------------------------------------------------------------
 
-||| A set of the naturals below a capacity, as 64-bit words, lowest first.
+||| A set of the naturals below its capacity, as 64-bit words, lowest first: as many words as the capacity needs, no
+||| bit at or past the capacity set. Made only here, so every operation keeps both.
 export
-data BitSet : Type where
-  MkBitSet : (capacity : Bits32) -> (words : List Bits64) -> BitSet
+data BitSet : (capacity : Bits32) -> Type where
+  MkBitSet : (capacity : Bits32) -> (words : List Bits64) -> BitSet capacity
 
 ||| The words a capacity needs (no 32-bit overflow near the top of the range).
 wordsFor : Bits32 -> Nat
 wordsFor 0 = 0
 wordsFor c = S (cast ((c - 1) `shiftR` 6))
 
-||| The mask of the bits of the last word below the capacity (all ones when the capacity fills it).
-lastWordMask : Bits32 -> Bits64
-lastWordMask c = let r = c .&. 63 in if r == 0 then complement 0 else prim__shl_Bits64 1 (cast r) - 1
-
-||| Combine the left's words with the right's, word by word, for the left's word count only; the last word is masked
-||| to the capacity, so no member at or past it survives.
-combineWords : Bits32 -> (Bits64 -> Bits64 -> Bits64) -> List Bits64 -> List Bits64 -> List Bits64
-combineWords c f a b = go (wordsFor c) a b []
+||| Combine two sets' words, word by word (the operations keep no bit at or past the capacity, since 0 op 0 = 0).
+combineWords : (Bits64 -> Bits64 -> Bits64) -> List Bits64 -> List Bits64 -> List Bits64
+combineWords f a b = go a b []
   where
-    go : Nat -> List Bits64 -> List Bits64 -> List Bits64 -> List Bits64
-    go Z _ _ acc = reverse acc
-    go (S Z) (x :: _) (y :: _) acc = reverse ((f x y .&. lastWordMask c) :: acc)
-    go (S Z) (x :: _) [] acc = reverse ((f x 0 .&. lastWordMask c) :: acc)
-    go (S k) (x :: xs) (y :: ys) acc = go k xs ys (f x y :: acc)
-    go (S k) (x :: xs) [] acc = go k xs [] (f x 0 :: acc)
-    go (S _) [] _ acc = reverse acc
+    go : List Bits64 -> List Bits64 -> List Bits64 -> List Bits64
+    go (x :: xs) (y :: ys) acc = go xs ys (f x y :: acc)
+    go _ _ acc = reverse acc
 
 bitOf : Bits32 -> Bits64
 bitOf i = prim__shl_Bits64 1 (cast (i .&. 63))
 
 export
-emptyBitSet : (capacity : Bits32) -> BitSet
+emptyBitSet : (capacity : Bits32) -> BitSet capacity
 emptyBitSet c = MkBitSet c (replicate (wordsFor c) 0)
-
-export
-bitSetCapacity : BitSet -> Bits32
-bitSetCapacity (MkBitSet c _) = c
 
 updateWord : Nat -> (Bits64 -> Bits64) -> List Bits64 -> List Bits64
 updateWord _ _ [] = []
@@ -386,37 +374,33 @@ wordAt _ [] = 0
 wordAt Z (w :: _) = w
 wordAt (S k) (_ :: ws) = wordAt k ws
 
-||| The set with one more member; a member at or past the capacity is not added.
+||| The set with one more member.
 export
-bitSetInsert : Bits32 -> BitSet -> BitSet
-bitSetInsert i s@(MkBitSet c ws) =
-  if i < c then MkBitSet c (updateWord (cast (shiftR i 6)) (.|. bitOf i) ws) else s
+bitSetInsert : Below32 capacity -> BitSet capacity -> BitSet capacity
+bitSetInsert (MkBelow32 i _) (MkBitSet c ws) = MkBitSet c (updateWord (cast (shiftR i 6)) (.|. bitOf i) ws)
 
 export
-bitSetRemove : Bits32 -> BitSet -> BitSet
-bitSetRemove i s@(MkBitSet c ws) =
-  if i < c then MkBitSet c (updateWord (cast (shiftR i 6)) (.&. complement (bitOf i)) ws) else s
+bitSetRemove : Below32 capacity -> BitSet capacity -> BitSet capacity
+bitSetRemove (MkBelow32 i _) (MkBitSet c ws) = MkBitSet c (updateWord (cast (shiftR i 6)) (.&. complement (bitOf i)) ws)
 
 export
-bitSetMember : Bits32 -> BitSet -> Bool
-bitSetMember i (MkBitSet c ws) = if i < c then (wordAt (cast (shiftR i 6)) ws .&. bitOf i) /= 0 else False
-
-||| Union, intersection and difference keep the left operand's capacity: members of the right at or past it are
-||| dropped.
-export
-bitSetUnion : BitSet -> BitSet -> BitSet
-bitSetUnion (MkBitSet c a) (MkBitSet _ b) = MkBitSet c (combineWords c (.|.) a b)
+bitSetMember : Below32 capacity -> BitSet capacity -> Bool
+bitSetMember (MkBelow32 i _) (MkBitSet _ ws) = (wordAt (cast (shiftR i 6)) ws .&. bitOf i) /= 0
 
 export
-bitSetIntersect : BitSet -> BitSet -> BitSet
-bitSetIntersect (MkBitSet c a) (MkBitSet _ b) = MkBitSet c (combineWords c (.&.) a b)
+bitSetUnion : BitSet capacity -> BitSet capacity -> BitSet capacity
+bitSetUnion (MkBitSet c a) (MkBitSet _ b) = MkBitSet c (combineWords (.|.) a b)
 
 export
-bitSetDifference : BitSet -> BitSet -> BitSet
-bitSetDifference (MkBitSet c a) (MkBitSet _ b) = MkBitSet c (combineWords c (\x, y => x .&. complement y) a b)
+bitSetIntersect : BitSet capacity -> BitSet capacity -> BitSet capacity
+bitSetIntersect (MkBitSet c a) (MkBitSet _ b) = MkBitSet c (combineWords (.&.) a b)
 
 export
-bitSetIsEmpty : BitSet -> Bool
+bitSetDifference : BitSet capacity -> BitSet capacity -> BitSet capacity
+bitSetDifference (MkBitSet c a) (MkBitSet _ b) = MkBitSet c (combineWords (\x, y => x .&. complement y) a b)
+
+export
+bitSetIsEmpty : BitSet capacity -> Bool
 bitSetIsEmpty (MkBitSet _ ws) = go ws
   where
     go : List Bits64 -> Bool
@@ -425,13 +409,12 @@ bitSetIsEmpty (MkBitSet _ ws) = go ws
 
 ||| Whether every member of the left is a member of the right.
 export
-bitSetSubset : BitSet -> BitSet -> Bool
+bitSetSubset : BitSet capacity -> BitSet capacity -> Bool
 bitSetSubset (MkBitSet _ a) (MkBitSet _ b) = go a b
   where
     go : List Bits64 -> List Bits64 -> Bool
-    go [] _ = True
-    go (x :: xs) [] = if x == 0 then go xs [] else False
     go (x :: xs) (y :: ys) = if (x .&. complement y) == 0 then go xs ys else False
+    go _ _ = True
 
 popCount64 : Bits64 -> Bits32
 popCount64 x =
@@ -441,30 +424,36 @@ popCount64 x =
    in cast (shiftR (x3 * 0x0101010101010101) 56)
 
 export
-bitSetCount : BitSet -> Bits32
+bitSetCount : BitSet capacity -> Bits32
 bitSetCount (MkBitSet _ ws) = go ws 0
   where
     go : List Bits64 -> Bits32 -> Bits32
     go [] n = n
     go (w :: rest) n = go rest (n + popCount64 w)
 
-||| The members, ascending.
+||| The members, ascending, each below the capacity: each set bit found by isolating the lowest, O(words + members).
 export
-bitSetMembers : BitSet -> List Bits32
-bitSetMembers (MkBitSet _ ws) = reverse (words 0 ws [])
+bitSetMembers : BitSet capacity -> List (Below32 capacity)
+bitSetMembers (MkBitSet c ws) = reverse (words 0 ws [])
   where
-    bits : Bits32 -> Nat -> Bits64 -> List Bits32 -> List Bits32
+    member : Bits32 -> List (Below32 c) -> List (Below32 c)
+    member i acc = case mkBelow32 i c of
+      FitsBelow32 b => b :: acc
+      ExceedsBelow32 _ _ => acc
+    bits : Bits32 -> Nat -> Bits64 -> List (Below32 c) -> List (Below32 c)
     bits _ Z _ acc = acc
-    bits i (S k) w acc =
+    bits base (S k) w acc =
       if w == 0 then acc
-      else bits (i + 1) k (shiftR w 1) (if (w .&. 1) /= 0 then i :: acc else acc)
-    words : Bits32 -> List Bits64 -> List Bits32 -> List Bits32
+      else
+        let lowest = w .&. (0 - w)
+         in bits base k (w .&. (w - 1)) (member (base + popCount64 (lowest - 1)) acc)
+    words : Bits32 -> List Bits64 -> List (Below32 c) -> List (Below32 c)
     words _ [] acc = acc
     words base (w :: rest) acc = words (base + 64) rest (bits base 64 w acc)
 
 export
-Eq BitSet where
-  MkBitSet c1 a == MkBitSet c2 b = if c1 == c2 then sameWords a b else False
+Eq (BitSet capacity) where
+  MkBitSet _ a == MkBitSet _ b = sameWords a b
     where
       sameWords : List Bits64 -> List Bits64 -> Bool
       sameWords [] [] = True

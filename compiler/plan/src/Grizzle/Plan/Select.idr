@@ -91,10 +91,15 @@ regionFaults fs spot below r sql =
   ++ concatMap escapes (fenceReads r)
   ++ map (PredicateUnwritten spot) (filter (\k => not (k < length sql.preds)) (ordinalsOf r))
   where
+    firstAccess : Nat -> Lookup Access
+    firstAccess rel = case indexList rel r.rels of
+      Found rr => Found rr.accesses.neHead
+      Missing => Missing
+
     order : (Nat, Nat) -> List ProblemFault
     order (rel, f) =
       if f < below
-        then case (indexList f fs, lookupBind (indexList rel r.rels) (\rr => Found rr.accesses.head)) of
+        then case (indexList f fs, firstAccess rel) of
                (Found fence, Found a) => case fence.kind of
                  LateralOffsetZero => if isNone a.needs then [FenceProvidersDiffer spot rel] else []
                  MaterializedCte => if isNone a.needs then [] else [FenceProvidersDiffer spot rel]
@@ -112,7 +117,9 @@ regionFaults fs spot below r sql =
     escapes (rel, f) = case indexList f fs of
       Found fence => case fence.kind of
         LateralOffsetZero =>
-          let ps = lookupOr noRels (lookupBind (indexList rel r.rels) (\rr => Found rr.accesses.head.needs)) in
+          let ps = case firstAccess rel of
+                     Found a => a.needs
+                     Missing => noRels in
           if all (\e => orB (e.kind == JoinInner) (orB (not (member rel e.right)) (subsetOf ps e.right))) r.edges
             then [] else [LateralEscapesExists spot rel]
         MaterializedCte => []

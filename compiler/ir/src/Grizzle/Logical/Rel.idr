@@ -132,9 +132,9 @@ Eq AggFn where
 ||| term over the group's rows. An aggregate's result type is its attribute's; the builder checks it against
 ||| PostgreSQL's (count is int8, sum of int4 is int8, ...).
 public export
-data Grouping : List Heading -> List FieldSpec -> Type where
+data Grouping : List Heading -> List Attribute -> Type where
   GroupNil : Grouping ctx []
-  GroupKey : Expr ctx (fieldTy f) -> Grouping ctx fs -> Grouping ctx (f :: fs)
+  GroupKey : Expr ctx (attributeTy f) -> Grouping ctx fs -> Grouping ctx (f :: fs)
   GroupAgg : AggFn -> AnyExpr ctx -> Grouping ctx fs -> Grouping ctx (f :: fs)
 
 export
@@ -648,7 +648,7 @@ strengthenAtoms t (AtomsSnoc rest a) = case (strengthenAtoms t rest, strengthenA
   (StrongAtoms rest' tl, StrongAtom a') => StrongAtoms (AtomsSnoc rest' a') (Keep tl)
   _ => AtomsReadDropped
 
-data StrongGroupingR : List Heading -> List FieldSpec -> Type where
+data StrongGroupingR : List Heading -> List Attribute -> Type where
   StrongGrouping : Grouping xs fs -> StrongGroupingR xs fs
   GroupingReadsDropped : StrongGroupingR xs fs
 

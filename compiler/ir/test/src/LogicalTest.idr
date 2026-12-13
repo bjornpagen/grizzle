@@ -28,13 +28,13 @@ qual n = MkQualName (MkSchemaName "Test") n
 
 -- Two headings: P (a int8, b int8) and Q (c int8).
 hP : Heading
-hP = MkHeading (qual "P") [MkFieldSpec "a" TyInt8 Caller, MkFieldSpec "b" TyInt8 Caller]
+hP = MkHeading (qual "P") [MkAttribute "a" TyInt8, MkAttribute "b" TyInt8] Refl
 
 hQ : Heading
-hQ = MkHeading (qual "Q") [MkFieldSpec "c" TyInt8 Caller]
+hQ = MkHeading (qual "Q") [MkAttribute "c" TyInt8] Refl
 
 hT : Heading
-hT = MkHeading (qual "T") []
+hT = MkHeading (qual "T") [] Refl
 
 refP : RelRef LogicalTest.hP
 refP = MkRelRef (qual "P") hP (MkNonEmpty (MkNonEmpty 0 []) [])

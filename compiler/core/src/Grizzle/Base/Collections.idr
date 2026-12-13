@@ -329,7 +329,7 @@ classes (MkDisjointSet ps _) =
   let fuel = S (cast size)
       byRoot = elements (cast size) 0 emptyMap fuel
       groups = map (\(_, ne) => neReverse ne) (mapToList byRoot)
-   in map snd (mapToList (mapFromList (map (\g => (head g, g)) groups)))
+   in map snd (mapToList (mapFromList (map (\g => (neHead g, g)) groups)))
   where
     -- each element joins its root's class; members arrive ascending, so each class is kept reversed
     elements : Nat -> Bits32 -> TotalMap Bits32 (NonEmpty Bits32) -> Nat -> TotalMap Bits32 (NonEmpty Bits32)
@@ -439,8 +439,8 @@ topoSort (MkGraph adj) =
     walk Z _ x _ _ _ = MkNonEmpty x []
     walk (S f) preds x path seen i = case lookupMap x seen of
       Found j => case neFromList (take (minus i j) path) of
-        Found c => c
-        Missing => MkNonEmpty x []
+        HasElements c => c
+        EmptyList => MkNonEmpty x []
       Missing => case successorsOf x preds of
         [] => MkNonEmpty x []
         (p :: _) => walk f preds p (x :: path) (insertMap x i seen) (S i)

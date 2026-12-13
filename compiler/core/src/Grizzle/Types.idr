@@ -344,7 +344,7 @@ data FieldMode : Type where
   ||| The caller gives it.
   Caller : FieldMode
   ||| The transaction-time timestamp of the writing transaction.
-  CommitTimestamp : FieldMode
+  TransactionTimestamp : FieldMode
   ||| A computed attribute: an expression over the row's other attributes.
   Computed : FieldMode
   ||| Kept by the update program's delta rules.
@@ -357,7 +357,7 @@ data FieldMode : Type where
 export
 eqFieldMode : FieldMode -> FieldMode -> Bool
 eqFieldMode Caller Caller = True
-eqFieldMode CommitTimestamp CommitTimestamp = True
+eqFieldMode TransactionTimestamp TransactionTimestamp = True
 eqFieldMode Computed Computed = True
 eqFieldMode Maintained Maintained = True
 eqFieldMode MaintainedAggregate MaintainedAggregate = True
@@ -372,7 +372,7 @@ Eq FieldMode where
 public export
 callerWrites : FieldMode -> Bool
 callerWrites Caller = True
-callerWrites CommitTimestamp = False
+callerWrites TransactionTimestamp = False
 callerWrites Computed = False
 callerWrites Maintained = False
 callerWrites MaintainedAggregate = False
@@ -395,36 +395,114 @@ export
 Eq FieldSpec where
   (==) = eqFieldSpec
 
-||| A relation's heading: its qualified name and its attributes, in the order of their names' bytes.
+||| An attribute of a heading: its name and its type.
+public export
+record Attribute where
+  constructor MkAttribute
+  attributeName : String
+  attributeTy : ScalarTy
+
+||| A declared attribute as a heading holds it: its name and type.
+public export
+attributeOf : FieldSpec -> Attribute
+attributeOf (MkFieldSpec n t _) = MkAttribute n t
+
+||| Whether attributes' names strictly ascend (in code point order, which is the order of their UTF-8 bytes): sorted
+||| and distinct.
+public export
+ascendingAttributes : List Attribute -> Bool
+ascendingAttributes (a :: rest@(b :: _)) = if attributeName a < attributeName b then ascendingAttributes rest else False
+ascendingAttributes _ = True
+
+||| A relation's heading: its qualified name and its attributes, their names strictly ascending. A base relation's
+||| declared attributes (`FieldSpec`) say how each gets its value; a heading, of any relation, says only what it holds.
 public export
 record Heading where
   constructor MkHeading
   relation : QualName
-  attributes : List FieldSpec
+  attributes : List Attribute
+  0 ascending : ascendingAttributes attributes = True
 
-eqFieldSpecs : List FieldSpec -> List FieldSpec -> Bool
-eqFieldSpecs [] [] = True
-eqFieldSpecs (x :: xs) (y :: ys) = if eqFieldSpec x y then eqFieldSpecs xs ys else False
-eqFieldSpecs _ _ = False
+eqAttributes : List Attribute -> List Attribute -> Bool
+eqAttributes [] [] = True
+eqAttributes (MkAttribute n1 t1 :: xs) (MkAttribute n2 t2 :: ys) =
+  if n1 == n2 then (if eqScalarTy t1 t2 then eqAttributes xs ys else False) else False
+eqAttributes _ _ = False
 
 export
 eqHeading : Heading -> Heading -> Bool
-eqHeading (MkHeading q1 a1) (MkHeading q2 a2) = if eqQualName q1 q2 then eqFieldSpecs a1 a2 else False
+eqHeading (MkHeading q1 a1 _) (MkHeading q2 a2 _) = if eqQualName q1 q2 then eqAttributes a1 a2 else False
 
 export
 Eq Heading where
   (==) = eqHeading
 
-||| The attribute of a name in a list of attributes.
+||| A heading built from attributes in any order, or the name given twice.
+public export
+data HeadingCheck : Type where
+  HeadingOk : Heading -> HeadingCheck
+  AttributeTwice : String -> HeadingCheck
+
+||| Sort attributes by name (a stable merge sort).
+sortAttributes : List Attribute -> List Attribute
+sortAttributes xs = mergeAll (length xs) (map (\x => [x]) xs)
+  where
+    merge : Nat -> List Attribute -> List Attribute -> List Attribute
+    merge Z as bs = as ++ bs
+    merge (S f) [] bs = bs
+    merge (S f) as [] = as
+    merge (S f) (a :: as) (b :: bs) =
+      if attributeName b < attributeName a then b :: merge f (a :: as) bs else a :: merge f as (b :: bs)
+    pairs : List (List Attribute) -> List (List Attribute)
+    pairs (a :: b :: rest) = merge (length a + length b) a b :: pairs rest
+    pairs rest = rest
+    -- fuel: the number of runs halves each round
+    mergeAll : Nat -> List (List Attribute) -> List Attribute
+    mergeAll _ [] = []
+    mergeAll _ [run] = run
+    mergeAll Z runs = concat runs
+    mergeAll (S f) runs = mergeAll f (pairs runs)
+
+||| Attributes checked to ascend, or the first name at which they do not (in a sorted list: a name given twice).
+data AscendingCheck : List Attribute -> Type where
+  Ascends : (0 prf : ascendingAttributes xs = True) -> AscendingCheck xs
+  NameTwice : String -> AscendingCheck xs
+
+checkFrom : (a : Attribute) -> (rest : List Attribute) -> AscendingCheck (a :: rest)
+checkFrom a [] = Ascends Refl
+checkFrom a (b :: rest) = case checkBool (attributeName a < attributeName b) of
+  IsTrue lt => case checkFrom b rest of
+    Ascends prf => Ascends (rewrite lt in prf)
+    NameTwice n => NameTwice n
+  IsFalse _ => NameTwice (attributeName a)
+
+checkAscending : (xs : List Attribute) -> AscendingCheck xs
+checkAscending [] = Ascends Refl
+checkAscending (a :: rest) = checkFrom a rest
+
+||| A heading from attributes in any order: sorted by name, refused when a name is given twice. O(n log n).
+export
+mkHeading : QualName -> List Attribute -> HeadingCheck
+mkHeading q attrs =
+  let sorted = sortAttributes attrs
+   in case checkAscending sorted of
+        Ascends prf => HeadingOk (MkHeading q sorted prf)
+        NameTwice n => AttributeTwice n
+
+||| The attribute of a name in a heading.
+public export
+headingAttribute : Heading -> String -> Lookup Attribute
+headingAttribute h n = go (attributes h)
+  where
+    go : List Attribute -> Lookup Attribute
+    go [] = Missing
+    go (a :: as) = if attributeName a == n then Found a else go as
+
+||| The declared attribute of a name.
 public export
 lookupAttribute : String -> List FieldSpec -> Lookup FieldSpec
 lookupAttribute _ [] = Missing
 lookupAttribute n (f :: fs) = if fieldName f == n then Found f else lookupAttribute n fs
-
-||| The attribute of a name in a heading.
-public export
-headingAttribute : Heading -> String -> Lookup FieldSpec
-headingAttribute h n = lookupAttribute n (attributes h)
 
 ||| Whether a list of names holds no name twice: sorted (a stable merge sort), then each name compared with the next,
 ||| O(n log n).
@@ -667,25 +745,66 @@ declKindWord DeclEndpoint = "endpoint"
 declKindWord DeclFlow = "flow"
 
 ||| The namespaces of declaration names: relations, queries and update programs share one (a principal names each
-||| by name);
-||| every other kind is its own.
+||| by name); every other kind has its own.
 public export
 data Namespace : Type where
   ProgramsAndRelations : Namespace
-  OwnNamespace : DeclKind -> Namespace
+  SchemaLayers : Namespace
+  Refinements : Namespace
+  Enumerations : Namespace
+  Sums : Namespace
+  Constraints : Namespace
+  LockGroups : Namespace
+  Functions : Namespace
+  ClaimsDeclarations : Namespace
+  Policies : Namespace
+  Principals : Namespace
+  LoginRoles : Namespace
+  Endpoints : Namespace
+  Flows : Namespace
 
 export
 declNamespace : DeclKind -> Namespace
+declNamespace DeclSchema = SchemaLayers
+declNamespace DeclRefinement = Refinements
+declNamespace DeclEnumeration = Enumerations
+declNamespace DeclSum = Sums
 declNamespace DeclRelation = ProgramsAndRelations
+declNamespace DeclConstraint = Constraints
+declNamespace DeclLockGroup = LockGroups
+declNamespace DeclFunction = Functions
+declNamespace DeclClaims = ClaimsDeclarations
+declNamespace DeclPolicy = Policies
 declNamespace DeclQuery = ProgramsAndRelations
 declNamespace DeclUpdateProgram = ProgramsAndRelations
-declNamespace k = OwnNamespace k
+declNamespace DeclPrincipal = Principals
+declNamespace DeclLoginRole = LoginRoles
+declNamespace DeclEndpoint = Endpoints
+declNamespace DeclFlow = Flows
+
+namespaceIndex : Namespace -> Bits8
+namespaceIndex ProgramsAndRelations = 0
+namespaceIndex SchemaLayers = 1
+namespaceIndex Refinements = 2
+namespaceIndex Enumerations = 3
+namespaceIndex Sums = 4
+namespaceIndex Constraints = 5
+namespaceIndex LockGroups = 6
+namespaceIndex Functions = 7
+namespaceIndex ClaimsDeclarations = 8
+namespaceIndex Policies = 9
+namespaceIndex Principals = 10
+namespaceIndex LoginRoles = 11
+namespaceIndex Endpoints = 12
+namespaceIndex Flows = 13
 
 export
 Eq Namespace where
-  ProgramsAndRelations == ProgramsAndRelations = True
-  OwnNamespace a == OwnNamespace b = a == b
-  _ == _ = False
+  a == b = namespaceIndex a == namespaceIndex b
+
+export
+Ord Namespace where
+  compare a b = compare (namespaceIndex a) (namespaceIndex b)
 
 ||| One segment of a path from a JSON value down to a value inside it: a member of an object, by its name, or an element of an
 ||| array, by its position.
@@ -735,52 +854,48 @@ record SourceSpan where
   file : String
   line : Bits32
   column : Bits32
+  0 linePositive : Lt32 0 line
+  0 columnPositive : Lt32 0 column
 
 export
 Eq SourceSpan where
-  MkSourceSpan f1 l1 c1 == MkSourceSpan f2 l2 c2 = if l1 == l2 then (if c1 == c2 then f1 == f2 else False) else False
+  MkSourceSpan f1 l1 c1 _ _ == MkSourceSpan f2 l2 c2 _ _ = if l1 == l2 then (if c1 == c2 then f1 == f2 else False) else False
 
-||| Propositional equality of two headings, decided: the qualified name, then each attribute's name, type and mode.
+||| Propositional equality of two headings, decided: the qualified name, then each attribute's name and type.
 public export
 data SameHeading : Heading -> Heading -> Type where
   HeadingsEqual : (0 prf : a = b) -> SameHeading a b
   HeadingsDiffer : SameHeading a b
 
-data SameFieldMode : FieldMode -> FieldMode -> Type where
-  FieldModesEqual : (0 prf : a = b) -> SameFieldMode a b
-  FieldModesDiffer : SameFieldMode a b
+data SameAttributes : List Attribute -> List Attribute -> Type where
+  AttributesEqual : (0 prf : a = b) -> SameAttributes a b
+  AttributesDiffer : SameAttributes a b
 
-sameFieldMode : (a, b : FieldMode) -> SameFieldMode a b
-sameFieldMode Caller Caller = FieldModesEqual Refl
-sameFieldMode CommitTimestamp CommitTimestamp = FieldModesEqual Refl
-sameFieldMode Computed Computed = FieldModesEqual Refl
-sameFieldMode Maintained Maintained = FieldModesEqual Refl
-sameFieldMode MaintainedAggregate MaintainedAggregate = FieldModesEqual Refl
-sameFieldMode Position Position = FieldModesEqual Refl
-sameFieldMode _ _ = FieldModesDiffer
-
-data SameFields : List FieldSpec -> List FieldSpec -> Type where
-  FieldsEqual : (0 prf : a = b) -> SameFields a b
-  FieldsDiffer : SameFields a b
-
-sameFields : (a, b : List FieldSpec) -> SameFields a b
-sameFields [] [] = FieldsEqual Refl
-sameFields (MkFieldSpec n1 t1 m1 :: xs) (MkFieldSpec n2 t2 m2 :: ys) =
+sameAttributes : (a, b : List Attribute) -> SameAttributes a b
+sameAttributes [] [] = AttributesEqual Refl
+sameAttributes (MkAttribute n1 t1 :: xs) (MkAttribute n2 t2 :: ys) =
   case sameString n1 n2 of
-    StringsDiffer => FieldsDiffer
+    StringsDiffer => AttributesDiffer
     StringsEqual pn => case sameScalarTy t1 t2 of
-      ScalarTysDiffer => FieldsDiffer
-      ScalarTysEqual pt => case sameFieldMode m1 m2 of
-        FieldModesDiffer => FieldsDiffer
-        FieldModesEqual pm => case sameFields xs ys of
-          FieldsDiffer => FieldsDiffer
-          FieldsEqual pr => FieldsEqual (rewrite pn in rewrite pt in rewrite pm in rewrite pr in Refl)
-sameFields _ _ = FieldsDiffer
+      ScalarTysDiffer => AttributesDiffer
+      ScalarTysEqual pt => case sameAttributes xs ys of
+        AttributesDiffer => AttributesDiffer
+        AttributesEqual pr => AttributesEqual (rewrite pn in rewrite pt in rewrite pr in Refl)
+sameAttributes _ _ = AttributesDiffer
+
+||| Any two proofs that a Bool is True are one.
+0 trueProofsAgree : (p, q : b = True) -> p = q
+trueProofsAgree Refl Refl = Refl
 
 export
 sameHeading : (a, b : Heading) -> SameHeading a b
-sameHeading (MkHeading q1 f1) (MkHeading q2 f2) = case sameQualName q1 q2 of
+sameHeading (MkHeading q1 f1 p1) (MkHeading q2 f2 p2) = case sameQualName q1 q2 of
   QualNamesDiffer => HeadingsDiffer
-  QualNamesEqual pq => case sameFields f1 f2 of
-    FieldsDiffer => HeadingsDiffer
-    FieldsEqual pf => HeadingsEqual (rewrite pq in rewrite pf in Refl)
+  QualNamesEqual pq => case sameAttributes f1 f2 of
+    AttributesDiffer => HeadingsDiffer
+    AttributesEqual pf => HeadingsEqual (same pq pf p1 p2)
+  where
+    0 same : {0 q1, q2 : QualName} -> {0 f1, f2 : List Attribute} -> (0 _ : q1 = q2) -> (0 _ : f1 = f2) ->
+             (0 p1 : ascendingAttributes f1 = True) -> (0 p2 : ascendingAttributes f2 = True) ->
+             MkHeading q1 f1 p1 = MkHeading q2 f2 p2
+    same Refl Refl p1 p2 = rewrite trueProofsAgree p1 p2 in Refl

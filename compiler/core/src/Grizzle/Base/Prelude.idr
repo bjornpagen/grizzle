@@ -35,11 +35,6 @@ mapLookup f (Found x) = Found (f x)
 mapLookup _ Missing   = Missing
 
 export
-lookupBind : Lookup a -> (a -> Lookup b) -> Lookup b
-lookupBind (Found x) f = f x
-lookupBind Missing   _ = Missing
-
-export
 lookupOr : a -> Lookup a -> a
 lookupOr _ (Found x) = x
 lookupOr d Missing   = d
@@ -48,11 +43,6 @@ export
 lookupElim : b -> (a -> b) -> Lookup a -> b
 lookupElim _ f (Found x) = f x
 lookupElim d _ Missing   = d
-
-export
-lookupAlt : Lookup a -> Lookup a -> Lookup a
-lookupAlt (Found x) _   = Found x
-lookupAlt Missing   alt = alt
 
 -- Structural length that reduces in erased index bounds.
 public export
@@ -64,8 +54,8 @@ listLen (_ :: xs) = S (listLen xs)
 public export
 record NonEmpty (a : Type) where
   constructor MkNonEmpty
-  head : a
-  tail : List a
+  neHead : a
+  neTail : List a
 
 mapList : (a -> b) -> List a -> List b
 mapList _ []        = []
@@ -108,10 +98,16 @@ public export
 neToList : NonEmpty a -> List a
 neToList (MkNonEmpty x xs) = x :: xs
 
+||| A list checked to be non-empty: empty, or its elements as a non-empty sequence.
+public export
+data NonEmptyCheck : Type -> Type where
+  EmptyList : NonEmptyCheck a
+  HasElements : NonEmpty a -> NonEmptyCheck a
+
 export
-neFromList : List a -> Lookup (NonEmpty a)
-neFromList []        = Missing
-neFromList (x :: xs) = Found (MkNonEmpty x xs)
+neFromList : List a -> NonEmptyCheck a
+neFromList []        = EmptyList
+neFromList (x :: xs) = HasElements (MkNonEmpty x xs)
 
 public export
 neLength : NonEmpty a -> Nat
@@ -195,17 +191,17 @@ findFirst _ []        = Missing
 findFirst p (x :: xs) = if p x then Found x else findFirst p xs
 
 export
-findIndex : (a -> Bool) -> List a -> Lookup Nat
-findIndex p = go 0
+indexWhere : (a -> Bool) -> List a -> Lookup Nat
+indexWhere p = go 0
   where
     go : Nat -> List a -> Lookup Nat
     go _ []        = Missing
     go i (x :: xs) = if p x then Found i else go (S i) xs
 
 export
-lookupBy : (k -> k -> Bool) -> k -> List (k, v) -> Lookup v
-lookupBy _  _ []              = Missing
-lookupBy eq k ((k', v) :: xs) = if eq k k' then Found v else lookupBy eq k xs
+lookupAssocBy : (k -> k -> Bool) -> k -> List (k, v) -> Lookup v
+lookupAssocBy _  _ []              = Missing
+lookupAssocBy eq k ((k', v) :: xs) = if eq k k' then Found v else lookupAssocBy eq k xs
 
 export
 lookupAssoc : Eq k => k -> List (k, v) -> Lookup v
@@ -646,3 +642,8 @@ missingFrom xs ys = go [] xs
 export
 unionInto : Eq a => List a -> List a -> List a
 unionInto xs ys = ys ++ missingFrom xs ys
+
+||| Whether a number lies in a closed range: lo <= n <= hi (strict, short-circuiting).
+public export
+inRange : Int -> Int -> Int -> Bool
+inRange lo hi n = if n >= lo then n <= hi else False

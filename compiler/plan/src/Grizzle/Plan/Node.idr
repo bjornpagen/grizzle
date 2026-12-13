@@ -431,7 +431,9 @@ regionWidth r = length r.rels
 ||| The access `k` of relation `rel`.
 export
 accessOf : JoinRegion -> Nat -> Nat -> Lookup Access
-accessOf r rel k = lookupBind (indexList rel r.rels) (\rr => indexList k (neToList rr.accesses))
+accessOf r rel k = case indexList rel r.rels of
+  Found rr => indexList k (neToList rr.accesses)
+  Missing => Missing
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Fences: a region past eight relations is split into fenced sub-problems, each its own join problem planned under its

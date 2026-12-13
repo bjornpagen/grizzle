@@ -105,10 +105,6 @@ public export
 hangulSCount : Int
 hangulSCount = 11172
 
-public export
-inRange : Int -> Int -> Int -> Bool
-inRange lo hi n = if n >= lo then n <= hi else False
-
 ||| A code point's canonical combining class (0 below U+0300: no mark is there).
 public export
 combiningClass : Int -> Int
