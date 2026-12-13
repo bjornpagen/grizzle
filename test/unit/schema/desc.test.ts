@@ -32,15 +32,17 @@ import {
 export const aCompileInputReadsBackAsItselfAndTheOrderOfAModulesExportsIsNoPartOfIt =
 	property.exhaust(finite(moduleSets), {
 		needs: {},
-		situations: ["the exports listed in reverse", "a den flow"] satisfies ReadonlyArray<
-			Reached<RoundTripSituation>
-		>,
+		situations: [
+			"the exports listed in reverse",
+			"a den flow",
+			"a layer over two bases"
+		] satisfies ReadonlyArray<Reached<RoundTripSituation>>,
 		check: (_, c) => (m) => roundTrips(m, c),
 		oracle: {
 			kind: "specification",
 			name: "desc.ts wire rules: one canonical text, read back byte for byte"
 		},
-		box: "the fixture modules, with and without the flow module, in declared and reversed order",
+		box: "the fixture modules (qti, qti with its flow, a layer over two bases), in declared and reversed order",
 		kept: [],
 		kills: [
 			{

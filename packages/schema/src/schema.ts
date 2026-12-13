@@ -232,9 +232,11 @@ export interface Endpoint<S extends string> extends Decl {
 	readonly schema: S
 }
 
-export interface SchemaToken<S extends string> extends Decl {
+export interface SchemaToken<S extends string, R extends string> extends Decl {
 	readonly name: S
 	readonly info: SchemaInfo
+	/** The layers whose declarations its builders read: itself and every layer below it, by name. */
+	readonly readable: ReadonlyArray<R>
 
 	readonly refinement: <const N extends string, V>(
 		name: N,
@@ -264,7 +266,7 @@ export interface SchemaToken<S extends string> extends Decl {
 		key: ReadonlyArray<keyof H & string>
 	) => Relation<S, H, "insertOnly">
 	readonly mutable: <H extends Heading>(
-		group: LockGroup<S>,
+		group: LockGroup<R>,
 		name: string,
 		attributes: H,
 		key: ReadonlyArray<keyof H & string>
@@ -273,7 +275,7 @@ export interface SchemaToken<S extends string> extends Decl {
 		name: string,
 		heading: H,
 		key: ReadonlyArray<keyof H & string>,
-		body: (d: RuleBuilder<S>) => Projection
+		body: (d: RuleBuilder<R>) => Projection
 	) => Relation<S, H, "derived">
 	readonly constant: <H extends Heading>(
 		name: string,
@@ -288,33 +290,33 @@ export interface SchemaToken<S extends string> extends Decl {
 		firstInsert: "writeOnce" | "any",
 		locking: "keyed" | "bulk"
 	) => LockGroup<S>
-	readonly key: (name: string, disclosure: Disclosure, columns: Columns<S>) => Constraint<S>
+	readonly key: (name: string, disclosure: Disclosure, columns: Columns<R>) => Constraint<S>
 	readonly inclusion: (
 		name: string,
 		disclosure: Disclosure,
-		from: Columns<S>,
-		to: Columns<S>
+		from: Columns<R>,
+		to: Columns<R>
 	) => Constraint<S>
 	readonly tupleConstraint: <H extends Heading>(
 		name: string,
 		disclosure: Disclosure,
-		r: Relation<S, H, WriteMode>,
+		r: Relation<R, H, WriteMode>,
 		predicate: (row: Row<H>) => Expr<Bool>
 	) => Constraint<S>
 	readonly denial: (
 		name: string,
 		disclosure: Disclosure,
-		violations: (q: RuleBuilder<S>) => Projection
+		violations: (q: RuleBuilder<R>) => Projection
 	) => Constraint<S>
 	readonly firstWriterWinsKey: <H extends Heading>(
 		name: string,
 		disclosure: Disclosure,
-		r: Relation<S, H, "insertOnly" | "mutable">
+		r: Relation<R, H, "insertOnly" | "mutable">
 	) => Constraint<S>
 	readonly denseSequence: <H extends Heading>(
 		name: string,
 		disclosure: Disclosure,
-		r: Relation<S, H, "insertOnly" | "mutable">,
+		r: Relation<R, H, "insertOnly" | "mutable">,
 		attribute: keyof H & string
 	) => Constraint<S>
 
@@ -341,52 +343,52 @@ export interface SchemaToken<S extends string> extends Decl {
 		source: D.ClaimsSource
 	) => Claims<S, C>
 
-	readonly query: (name: string, body: (q: RuleBuilder<S>) => Projection) => Program<S>
-	readonly queryOne: (name: string, body: (q: RuleBuilder<S>) => Projection) => Program<S>
+	readonly query: (name: string, body: (q: RuleBuilder<R>) => Projection) => Program<S>
+	readonly queryOne: (name: string, body: (q: RuleBuilder<R>) => Projection) => Program<S>
 	readonly updateProgram: (
 		name: string,
 		mode: "call" | "load",
-		body: (u: UpdateBuilder<S>) => ReadonlyArray<Change<S> | ReadBack<S>>,
-		expected: ReadonlyArray<ExpectedOutcome<S>>
+		body: (u: UpdateBuilder<R>) => ReadonlyArray<Change<R> | ReadBack<R>>,
+		expected: ReadonlyArray<ExpectedOutcome<R>>
 	) => Program<S>
 
 	readonly principal: (
 		name: string,
-		claims: ReadonlyArray<Claims<S, Heading>>,
-		reads: ReadonlyArray<Program<S> | Readable<S, Heading>>,
-		updates: ReadonlyArray<Program<S>>,
+		claims: ReadonlyArray<Claims<R, Heading>>,
+		reads: ReadonlyArray<Program<R> | Readable<R, Heading>>,
+		updates: ReadonlyArray<Program<R>>,
 		releases: ReadonlyArray<{
-			readonly relation: Readable<S, Heading>
+			readonly relation: Readable<R, Heading>
 			readonly kind: "guarded" | "interactive"
 		}>,
-		hiddenReads: ReadonlyArray<Readable<S, Heading>>
+		hiddenReads: ReadonlyArray<Readable<R, Heading>>
 	) => Principal<S>
 	readonly readPolicy: <H extends Heading>(
-		principal: Principal<S>,
-		r: Relation<S, H, WriteMode>,
+		principal: Principal<R>,
+		r: Relation<R, H, WriteMode>,
 		attributes: ReadonlyArray<keyof H & string>,
-		using: PolicyTuples<S, H>
+		using: PolicyTuples<R, H>
 	) => Constraint<S>
 	readonly insertPolicy: <H extends Heading>(
-		principal: Principal<S>,
-		r: Relation<S, H, WriteMode>,
-		check: PolicyTuples<S, H>
+		principal: Principal<R>,
+		r: Relation<R, H, WriteMode>,
+		check: PolicyTuples<R, H>
 	) => Constraint<S>
 	readonly updatePolicy: <H extends Heading>(
-		principal: Principal<S>,
-		r: Relation<S, H, WriteMode>,
+		principal: Principal<R>,
+		r: Relation<R, H, WriteMode>,
 		attributes: ReadonlyArray<keyof H & string>,
-		using: PolicyTuples<S, H>,
-		check: PolicyTuples<S, H>
+		using: PolicyTuples<R, H>,
+		check: PolicyTuples<R, H>
 	) => Constraint<S>
 	readonly deletePolicy: <H extends Heading>(
-		principal: Principal<S>,
-		r: Relation<S, H, WriteMode>,
-		using: PolicyTuples<S, H>
+		principal: Principal<R>,
+		r: Relation<R, H, WriteMode>,
+		using: PolicyTuples<R, H>
 	) => Constraint<S>
 	readonly loginRole: (
 		name: string,
-		principals: ReadonlyArray<Principal<S>>,
+		principals: ReadonlyArray<Principal<R>>,
 		connections: number,
 		slaMillis: number
 	) => LoginRole<S>
@@ -394,18 +396,18 @@ export interface SchemaToken<S extends string> extends Decl {
 	readonly mcp: (
 		name: string,
 		title: string,
-		loginRole: LoginRole<S>,
-		principal: Principal<S>,
+		loginRole: LoginRole<R>,
+		principal: Principal<R>,
 		description: string,
 		apps: "reads" | "readsAndWrites",
-		tools: ReadonlyArray<Tool<S>>,
+		tools: ReadonlyArray<Tool<R>>,
 		resources: ReadonlyArray<D.McpResource>
 	) => Endpoint<S>
 	readonly http: (
 		name: string,
-		loginRole: LoginRole<S>,
-		principal: Principal<S>,
-		routes: ReadonlyArray<Route<S>>
+		loginRole: LoginRole<R>,
+		principal: Principal<R>,
+		routes: ReadonlyArray<Route<R>>
 	) => Endpoint<S>
 }
 
@@ -424,7 +426,11 @@ const sideOf = (c: Columns<string>, l: Lower, attributes: D.NonEmpty<string>): D
 const fieldRow = <H extends Heading>(heading: H): Row<H> =>
 	rowOfHeading(heading, (attribute) => ({ kind: "field", attribute }))
 
-const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S> => {
+const builtSchema = <S extends R, R extends string>(
+	name: S,
+	info: SchemaInfo,
+	readable: ReadonlyArray<R>
+): SchemaToken<S, R> => {
 	const relationValue = <H extends Heading, M extends WriteMode>(
 		span: SourceSpan,
 		n: string,
@@ -488,8 +494,8 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 		)
 	})
 	const policyValue = (
-		principal: Principal<S>,
-		r: Readable<S, Heading>,
+		principal: Principal<R>,
+		r: Readable<R, Heading>,
 		span: SourceSpan,
 		refusals: ReadonlyArray<Refusal>,
 		rule: Lowering<(l: Lower) => D.PolicyRule>
@@ -517,10 +523,10 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 		span: SourceSpan,
 		n: string,
 		cardinality: "many" | "one",
-		body: (q: RuleBuilder<S>) => Projection
+		body: (q: RuleBuilder<R>) => Projection
 	): Program<S> => {
 		const params = paramsOf("parameters")
-		const e = ruleExpr<S>(span, params, body)
+		const e = ruleExpr<R>(span, params, body)
 		return {
 			name: n,
 			schema: name,
@@ -537,9 +543,10 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 			)
 		}
 	}
-	const self: SchemaToken<S> = {
+	const self: SchemaToken<S, R> = {
 		name,
 		info,
+		readable,
 		decl: declInfo("schema", info, info.name, info.span, [], refusedLowering),
 
 		refinement: (n, base) => refinementValue(name, info, here(), n, base, { kind: "none" }),
@@ -609,7 +616,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 		derived: (n, heading, key, body) => {
 			const span = here()
 			const params = paramsOf("none")
-			const e = ruleExpr<S>(span, params, body)
+			const e = ruleExpr<R>(span, params, body)
 			return relationValue(
 				span,
 				n,
@@ -738,7 +745,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 		denial: (n, disclosure, violations) => {
 			const span = here()
 			const params = paramsOf("none")
-			const e = ruleExpr<S>(span, params, violations)
+			const e = ruleExpr<R>(span, params, violations)
 			return constraintValue(
 				n,
 				disclosure,
@@ -876,7 +883,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 		updateProgram: (n, mode, body, expected) => {
 			const span = here()
 			const params = paramsOf("parameters")
-			const items = body(updateBuilder<S>(name, params))
+			const items = body(updateBuilder<R>(name, params))
 			const changes = items.filter(isChange)
 			const lowerable = nonEmptyOf(
 				changes.flatMap((c) => (c.change.kind === "lowers" ? [c.change.lower] : []))
@@ -1170,7 +1177,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 					],
 					ts.kind === "nonEmpty"
 						? lowers((l) => {
-								const tool = (t: Tool<S>): D.Tool => ({
+								const tool = (t: Tool<R>): D.Tool => ({
 									program: l.ref(t.program),
 									title: t.title,
 									confirm: t.confirm,
@@ -1218,7 +1225,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 					),
 					rs.kind === "nonEmpty"
 						? lowers((l) => {
-								const route = (r: Route<S>): D.Route => ({
+								const route = (r: Route<R>): D.Route => ({
 									method: r.method,
 									path: r.path,
 									program: l.ref(r.program)
@@ -1495,13 +1502,28 @@ const updateBuilder = <S extends string>(
 }
 
 /** A root schema layer named `name`. */
-export const schema = <const S extends string>(name: S): SchemaToken<S> =>
-	builtSchema(name, { name, bases: [], span: here() })
+export const schema = <const S extends string>(name: S): SchemaToken<S, S> =>
+	builtSchema(name, { name, bases: [], span: here() }, [name])
 
-/** A schema layer named `name` over `bases`, at least one. */
-export const layer = <const S extends string>(
+/** What a layer reads of a base: its description and the layers its declarations come from. */
+export interface Base<R extends string> {
+	readonly info: SchemaInfo
+	readonly readable: ReadonlyArray<R>
+}
+
+/**
+ * A schema layer named `name` over `bases`, at least one. Its declarations are its own (tagged `name`); its builders
+ * read its own and every base's, so a layer over several bases reads each, and a base's declaration never takes a
+ * layer's tag.
+ */
+export const layer = <
+	const S extends string,
+	const Bs extends readonly [Base<string>, ...Array<Base<string>>]
+>(
 	name: S,
-	first: SchemaToken<string>,
-	...rest: ReadonlyArray<SchemaToken<string>>
-): SchemaToken<S> =>
-	builtSchema(name, { name, bases: [first.info, ...rest.map((b) => b.info)], span: here() })
+	...bases: Bs
+): SchemaToken<S, S | Bs[number]["readable"][number]> =>
+	builtSchema(name, { name, bases: bases.map((b) => b.info), span: here() }, [
+		name,
+		...bases.flatMap((b): ReadonlyArray<Bs[number]["readable"][number]> => b.readable)
+	])

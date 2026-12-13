@@ -565,10 +565,10 @@ export interface FlowDeclaration<S extends string> {
 }
 
 /** A flow of `schema`. */
-export const flow = <S extends string>(
-	schema: SchemaToken<S>,
+export const flow = <S extends string, R extends string>(
+	schema: SchemaToken<S, R>,
 	name: string,
-	f: FlowDeclaration<S>
+	f: FlowDeclaration<R>
 ): Decl => {
 	const span = here()
 	const refusals = [
