@@ -111,9 +111,10 @@ export const canonicalTextIsOneTextForEitherMemberOrder = property.explore(order
 	kept: [],
 	kills: [
 		{
-			file: "packages/oracle/src/json.ts",
-			original: "\t\t\tconst keys = Arr.sort([...value.members.keys()], Order.String)",
-			replacement: "\t\t\tconst keys = [...value.members.keys()]",
+			file: "packages/text/src/json.ts",
+			original:
+				'\t\t\t\t\torder === "built" ? v.members : [...v.members].sort(([a], [b]) => compareCodePoints(a, b))',
+			replacement: "\t\t\t\t\tv.members",
 			why: "Members print in the order they were built, so one object's two orders print as two texts."
 		}
 	]

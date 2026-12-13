@@ -352,8 +352,39 @@ export const readJson = (text: string): JsonRead => {
 	return at === text.length ? read(done) : fail("text follows the JSON value")
 }
 
+/**
+ * Code point order of two strings: the order of their UTF-8 bytes where both are well-formed (UTF-16 order differs past
+ * U+FFFF); a lone surrogate orders as its own code unit.
+ */
+export const compareCodePoints = (a: string, b: string): number => {
+	const n = Math.min(a.length, b.length)
+	for (let i = 0; i < n; i++) {
+		const x = a.codePointAt(i) ?? 0
+		const y = b.codePointAt(i) ?? 0
+		if (x !== y) {
+			return x - y
+		}
+		if (x > 0xffff) {
+			i++
+		}
+	}
+	return a.length - b.length
+}
+
 /** The JSON text of a value: strings escaped as JSON.stringify escapes them, numbers as their text. */
-export const writeJson = (value: Json): string => {
+export const writeJson = (value: Json): string => written(value, "built")
+
+/**
+ * A value's canonical text: writeJson's, with every object's members in code point order of their keys, so two equal
+ * values print alike whatever order their members were built in, and two numbers that differ in any digit print
+ * differently.
+ */
+export const canonicalJson = (value: Json): string => written(value, "codePoint")
+
+/** The order a written object's members take: as the object holds them, or by their keys' code points. */
+type MemberOrder = "built" | "codePoint"
+
+const written = (value: Json, order: MemberOrder): string => {
 	const parts: Array<string> = []
 	const write = (v: Json): void => {
 		if (typeof v === "boolean") {
@@ -384,7 +415,9 @@ export const writeJson = (value: Json): string => {
 			case "JsonObject": {
 				parts.push("{")
 				let first = true
-				for (const [key, member] of v.members) {
+				const members =
+					order === "built" ? v.members : [...v.members].sort(([a], [b]) => compareCodePoints(a, b))
+				for (const [key, member] of members) {
 					if (!first) {
 						parts.push(",")
 					}

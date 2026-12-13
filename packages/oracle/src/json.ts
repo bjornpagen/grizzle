@@ -1,4 +1,5 @@
 import {
+	canonicalJson as canonical,
 	isArray,
 	isNumber,
 	isObject,
@@ -10,9 +11,10 @@ import {
 	jsonObject,
 	readJson
 } from "@bjornpagen/grizzle-text/json"
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Option, String as Str } from "effect"
 
 export {
+	canonical,
 	isArray,
 	isNumber,
 	isObject,
@@ -54,50 +56,3 @@ export const resolve = (root: Json, ref: string): Option.Option<Json> => {
 
 /** A JSON value's items, where it is an array; else none. */
 export const itemsOf = (value: Json): ReadonlyArray<Json> => (isArray(value) ? value.items : [])
-
-/** A JSON string's text, quoted and escaped as RFC 8259 writes it. */
-const quote = (text: string): string => {
-	let out = '"'
-	for (const ch of text) {
-		const code = Option.getOrElse(Str.codePointAt(0)(ch), () => 0)
-		if (ch === '"') {
-			out += '\\"'
-		} else if (ch === "\\") {
-			out += "\\\\"
-		} else if (code < 0x20) {
-			out += `\\u${Str.padStart(4, "0")(code.toString(16))}`
-		} else {
-			out += ch
-		}
-	}
-	return `${out}"`
-}
-
-/**
- * A JSON value's canonical text: no whitespace, every object's members in code point order of their keys, each number
- * as its own text, so two equal values print alike whatever order their members were built in, and two numbers that
- * differ in any digit print differently.
- */
-export const canonical = (value: Json): string => {
-	if (typeof value === "boolean") {
-		return value ? "true" : "false"
-	}
-	if (typeof value === "string") {
-		return quote(value)
-	}
-	switch (value.tag) {
-		case "JsonNull":
-			return "null"
-		case "JsonNumber":
-			return value.text
-		case "JsonArray":
-			return `[${Arr.join(Arr.map(value.items, canonical), ",")}]`
-		case "JsonObject": {
-			const keys = Arr.sort([...value.members.keys()], Order.String)
-			return `{${Arr.join(
-				Arr.map(keys, (key) => `${quote(key)}:${canonical(value.members.get(key) ?? jsonNull)}`),
-				","
-			)}}`
-		}
-	}
-}
