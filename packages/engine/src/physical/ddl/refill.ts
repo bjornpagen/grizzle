@@ -11,6 +11,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { lastNumbered, shifted } from "#compiler/physical/ddl/rules.ts"
+import { tidDelete } from "#compiler/physical/ddl/tid-delete.ts"
 import {
 	ctesBefore,
 	type CreateStoredTable,
@@ -33,7 +34,6 @@ import {
 	and,
 	cast,
 	col,
-	core,
 	cteRefAs,
 	distinctCore,
 	derived,
@@ -44,6 +44,7 @@ import {
 	operandSelect,
 	operandUnionAll,
 	provedSelect,
+	select,
 	simpleSelect,
 	target
 } from "#compiler/sql/build.ts"
@@ -131,7 +132,11 @@ export interface Refilled {
 	readonly staging: { readonly with: With; readonly rows: Select }
 	readonly dropped:
 		| { readonly kind: "none" }
-		| { readonly kind: "rows"; readonly statement: Delete }
+		| {
+				readonly kind: "rows"
+				readonly rows: OperandSelect
+				readonly statement: (gone: string) => Delete
+		  }
 	readonly refused:
 		| { readonly kind: "none" }
 		| { readonly kind: "rows"; readonly query: OperandSelect }
@@ -260,8 +265,7 @@ export const keyedRefillOf = (
 	restriction: Restriction
 ): Refilled => {
 	const { columns, keyed, rest, typeOf } = refillColumns(create, key)
-	const generated = (column: string): string => `c${columns.indexOf(column) + 1}`
-	const source = keyedSource(create, columns, keyed, generated, restriction)
+	const source = keyedSource(create, columns, keyed, restriction)
 	const upserted = source.target
 	const excluded = (column: string): Expr => ({ kind: "excluded", column })
 	const typed = (column: string): TypeRef => defined(typeOf.get(column), "a stored column's type")
@@ -313,8 +317,8 @@ export const keyedRefillOf = (
 /** A target of `expr`, its name derived. */
 const target_ = (expr: Expr): Target => target(expr)
 
-/** The dropped rows' column of a row's least document (Restriction): past S's columns, c<n+1>. */
-const generatedDocument = (columns: ReadonlyArray<string>): string => `c${columns.length + 1}`
+/** The column of a dropped row (Refilled `dropped` `rows`) holding its tuple id in S, which its DELETE removes it by. */
+export const tupleColumn = "load_tid"
 
 /** The whole refill's source (`refillOf`): the definition itself, its columns c1, … in S's order, read under r<n+1>,
  * and the target's alias. */
@@ -367,7 +371,6 @@ const keyedSource = (
 	create: CreateStoredTable,
 	columns: NonEmptyReadonlyArray<string>,
 	keyed: NonEmptyReadonlyArray<string>,
-	generated: (column: string) => string,
 	r: Restriction
 ): KeyedSource => {
 	/** `rows` shifted past every name defined before it, and the next free number past its own. */
@@ -416,22 +419,6 @@ const keyedSource = (
 	/** The touched unit `u` at the row `alias` reads, whose column of each unit field `columnOf` names. */
 	const atUnit = (u: string, columnOf: (column: string) => Expr): ReadonlyArray<Expr> =>
 		r.units.columns.map((c, j) => eq(columnOf(c), col(u, `c${j + 1}`)))
-	/** An arm: the rows `from` reads, `columnOf` each of S's columns, credited to its unit's least document, held or not. */
-	const arm = (
-		from: ReadonlyArray<FromSource>,
-		where: ReadonlyArray<Expr>,
-		columnOf: (column: string) => Expr,
-		held: boolean
-	): SetOperand => {
-		const u = fresh()
-		const targets: NonEmptyReadonlyArray<Target> = [
-			...mapNonEmpty(columns, (c) => target(columnOf(c))),
-			target(col(u, unitDocument))
-		]
-		const reads = [...from, cteRefAs(uName, u)]
-		const conditions = [...where, ...atUnit(u, columnOf)]
-		return held ? core(targets, reads, conditions) : distinctCore(targets, reads, conditions)
-	}
 	/**
 	 * That no derived row holds the key of the row whose column of each of S's key columns `columnOf` names: a dropped
 	 * row the derived rows hold a row at is that row's update, never a delete beside it, so each target row meets one
@@ -483,19 +470,67 @@ const keyedSource = (
 			)
 		}
 	})()
+	/**
+	 * S's rows a dropped arm reads, by a keyed probe of S at each of its reader's rows: a LATERAL read fenced by OFFSET 0
+	 * (sql/ast.ts Fence `barrier`), so PostgreSQL pulls none of it up and plans it only as a scan parameterized by its
+	 * reader's row (allpaths.c set_subquery_pathlist, its lateral references), each S's index at the columns `at` binds;
+	 * each row's columns and its tuple id (`tupleColumn`).
+	 */
+	const probed = (alias: string, at: (column: string) => Expr | undefined): FromSource => {
+		const e = fresh()
+		return derived(
+			{
+				...namedQuery(
+					simpleSelect(
+						[...columns.map((c) => target(col(e, c))), target(col(e, "ctid"))],
+						[{ kind: "table", table: create.name, alias: e }],
+						columns.flatMap((c) => {
+							const value = at(c)
+							return value === undefined ? [] : [eq(col(e, c), value)]
+						})
+					),
+					[...columns, tupleColumn]
+				),
+				fence: "barrier"
+			},
+			alias,
+			true
+		)
+	}
+	/** The dropped rows (Dropped): S's rows each arm's probe reads, each with its tuple id, credited to its unit's least
+	 * document; none for `none`. */
 	const droppedArms = ((): ReadonlyArray<SetOperand> => {
+		const withTid = (
+			from: ReadonlyArray<FromSource>,
+			where: ReadonlyArray<Expr>,
+			e: string
+		): SetOperand => {
+			const u = fresh()
+			return distinctCore(
+				[
+					...mapNonEmpty(columns, (c) => target(col(e, c))),
+					target(col(u, unitDocument)),
+					target(col(e, tupleColumn))
+				],
+				[...from, cteRefAs(uName, u)],
+				[...where, ...atUnit(u, (c) => col(e, c))]
+			)
+		}
 		switch (dropped.kind) {
 			case "none":
 				return []
 			case "facts": {
 				const f = fresh()
+				const e = fresh()
 				const rows = dropped.rows
 				return [
-					arm(
-						[derived(namedQuery(rows.query, positional(rows.heading.length)), f, false)],
-						[unheld((c) => col(f, at(rows, c)))],
-						(c) => col(f, at(rows, c)),
-						false
+					withTid(
+						[
+							derived(namedQuery(rows.query, positional(rows.heading.length)), f, false),
+							probed(e, (c) => (keyed.includes(c) ? col(f, at(rows, c)) : undefined))
+						],
+						[unheld((c) => col(e, c))],
+						e
 					)
 				]
 			}
@@ -504,64 +539,48 @@ const keyedSource = (
 				const e = fresh()
 				const region = dropped.region
 				return [
-					arm(
+					withTid(
 						[
 							derived(namedQuery(region.query, positional(region.heading.length)), g, false),
-							{ kind: "table", table: create.name, alias: e }
+							probed(e, (c) => (r.units.columns.includes(c) ? col(g, at(region, c)) : undefined))
 						],
-						[
-							...r.units.columns.map((c) => eq(col(e, c), col(g, at(region, c)))),
-							unheld((c) => col(e, c))
-						],
-						(c) => col(e, c),
-						false
+						[unheld((c) => col(e, c))],
+						e
 					)
 				]
 			}
 		}
 	})()
 	/**
-	 * The DELETE of the dropped rows, each once by S's key:
+	 * The dropped rows and their DELETE, by S's tuple ids (Refilled `dropped`): `rows`, each dropped row's columns, its
+	 * document and its tuple id, found by a keyed probe of S (`probed`), which a statement names as a CTE; `statement`,
+	 * given that CTE's name, the DELETE of those rows at their ids, the one tuple-id DELETE a served upkeep makes too
+	 * (physical/ddl/tid-delete.ts):
 	 *
-	 *   DELETE FROM <S> AS t USING (<dropped>) AS s (c1, …, cn, document) WHERE t.<key> = s.<key>
-	 *     RETURNING s.document, t.*
+	 *   DELETE FROM <S> AS r1 USING (SELECT DISTINCT g.load_tid FROM <gone> AS g) AS <ids> (c1) WHERE r1.ctid = <ids>.c1
 	 */
 	const droppedStatement = ((): Refilled["dropped"] => {
 		const [first, ...rest] = droppedArms
 		if (first === undefined) {
 			return { kind: "none" }
 		}
-		const s = fresh()
-		const t = fresh()
-		const typeOf = new Map(create.columns.map((c) => [c.name, c.type] as const))
+		const g = fresh()
+		const ids = fresh()
 		return {
 			kind: "rows",
-			statement: {
-				kind: "delete",
-				with: { kind: "none" },
-				table: create.name,
-				alias: t,
-				using: [
-					derived(
-						namedQuery(operandSelect(operandUnionAll([first, ...rest])), [
-							...columns.map(generated),
-							generatedDocument(columns)
-						]),
-						s,
-						false
-					)
-				],
-				where: keyed.map((c) =>
-					eq(
-						col(t, c),
-						cast(col(s, generated(c)), defined(typeOf.get(c), "a stored column's type"))
-					)
-				),
-				returning: [
-					target(col(s, generatedDocument(columns))),
-					...columns.map((c) => target(col(t, c)))
-				]
-			}
+			rows: namedQuery(operandSelect(operandUnionAll([first, ...rest])), [
+				...columns,
+				refillReturning.document,
+				tupleColumn
+			]),
+			statement: (gone) =>
+				tidDelete(
+					create.name,
+					namedQuery(select(distinctCore([target(col(g, tupleColumn))], [cteRefAs(gone, g)], [])), [
+						"c1"
+					]),
+					ids
+				)
 		}
 	})()
 	return {

@@ -120,6 +120,7 @@ import {
 	weightsOf
 } from "#compiler/physical/ddl/deltas.ts"
 import { arrayTypeOf, foundingProbesOf } from "#compiler/physical/ddl/seal.ts"
+import { tidDelete } from "#compiler/physical/ddl/tid-delete.ts"
 import { unaliased } from "#compiler/physical/derived/definition.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import {
@@ -1853,15 +1854,7 @@ export const addRules = (
 		 */
 		const removal = (tids: Select, ids: string): Removal => ({
 			kind: "dropped",
-			statement: {
-				kind: "delete",
-				with: { kind: "none" },
-				table,
-				alias: "r1",
-				using: [derived(namedQuery(headed(tids, selections), columnsAt(1)), ids, false)],
-				where: [eq(col("r1", "ctid"), col(ids, "c1"))],
-				returning: []
-			}
+			statement: tidDelete(table, namedQuery(headed(tids, selections), columnsAt(1)), ids)
 		})
 		/** A unit form's and a founded form's requester: their reads stand in the stored relation's unit, each request
 		 * led by its unit's key (`unitLead`). */

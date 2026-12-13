@@ -616,19 +616,18 @@ const refillAt = (
 			[]
 		)
 	}
-	/** The DELETE's RETURNING as its CTE names it: the document, then each column d<i> of the row it removed. */
-	const removedName = "load_dropped"
-	const droppedNames = ["document", ...columns.map((_, i) => `d${i + 1}`)]
-	/** The rows the DELETE removed (refill.ts Refilled `dropped`): each one's document, `removed`, its columns, its
-	 * statement's one arm. */
+	/** The dropped rows as the removal names them (refill.ts Refilled `dropped` `rows`), its DELETE's and its delta
+	 * record's one read of them. */
+	const goneName = "load_gone"
+	/** The dropped rows recorded in the delta: each one's document, `removed`, its columns, as the DELETE removes it. */
 	const droppedArm = provedCore(
 		"keyed",
 		[
-			target(col(removedName, "document")),
+			target(col(goneName, refillReturning.document)),
 			target(lit.text(refillSides.removed, types.text)),
-			...columns.map((_, i) => target(col(removedName, `d${i + 1}`)))
+			...columns.map((c) => target(col(goneName, c)))
 		],
-		[{ kind: "cte", name: removedName, alias: { kind: "own" }, rows: "operand" }],
+		[{ kind: "cte", name: goneName, alias: { kind: "own" }, rows: "operand" }],
 		[]
 	)
 	/** The delta's arms before the MERGE's removed rows: the DELETE's first, then the MERGE's added rows; the refused
@@ -637,7 +636,8 @@ const refillAt = (
 	 * The removal: the derived rows staged into `staged`, computed once here, and, where the refill drops any, the
 	 * DELETE of the dropped rows with its rows recorded in the delta, each a statement part the other does not read:
 	 *
-	 *   WITH <sides>, d, u, gone AS (DELETE … RETURNING …), logged AS (INSERT INTO <delta> SELECT … FROM gone)
+	 *   WITH <sides>, d, u, gone AS MATERIALIZED (<dropped rows>), DELETE … WHERE ctid = ANY (ARRAY(… gone)),
+	 *     logged AS (INSERT INTO <delta> SELECT … FROM gone)
 	 *   INSERT INTO <staged> SELECT u.document, d.* FROM d, u WHERE …
 	 */
 	const removal: Insert = {
@@ -650,10 +650,11 @@ const refillAt = (
 						kind: "ctes",
 						recursive: false,
 						ctes: [
+							{ name: goneName, materialized: "MATERIALIZED", query: dropped.rows },
 							{
-								name: removedName,
+								name: "load_dropped",
 								materialized: "planner",
-								query: namedBody(dropped.statement, droppedNames)
+								query: dropped.statement(goneName)
 							},
 							{
 								name: "load_logged",

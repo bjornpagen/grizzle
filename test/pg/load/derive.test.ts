@@ -65,8 +65,10 @@ export const aLoadsRefillsLeaveEveryStoredRelationItsDefinitionsRowsAndEachDelta
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/refill.ts",
-				original: "\t\t\t\t\t\t\tunheld((c) => col(e, c))\n",
-				replacement: "",
+				original:
+					"\t\t\t\t\t\t\tprobed(e, (c) => (r.units.columns.includes(c) ? col(g, at(region, c)) : undefined))\n\t\t\t\t\t\t],\n\t\t\t\t\t\t[unheld((c) => col(e, c))],\n",
+				replacement:
+					"\t\t\t\t\t\t\tprobed(e, (c) => (r.units.columns.includes(c) ? col(g, at(region, c)) : undefined))\n\t\t\t\t\t\t],\n\t\t\t\t\t\t[],\n",
 				why: "A refill dropping every stored row of a touched unit, its derived rows' keys among them: each is deleted and inserted again, a net change of nothing recorded twice."
 			},
 			{
