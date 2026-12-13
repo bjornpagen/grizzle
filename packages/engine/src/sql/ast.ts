@@ -3267,6 +3267,22 @@ export type PlStatement =
 	  }
 	| { readonly kind: "assign"; readonly target: string; readonly value: Expr }
 	| {
+			/**
+			 * The rows of `table` that `query` reads, each deleted at its tuple id: a cursor `cursor` over `query` FOR UPDATE OF
+			 * `lockOf` (a read of `table` at its top level, or a fenced LATERAL derived table there whose one FROM item reads
+			 * it, into which PostgreSQL carries the row mark), declared in its block, and `FOR <cursor>_row IN <cursor> LOOP
+			 * DELETE FROM <table> WHERE CURRENT OF <cursor>; END LOOP` (sql/print.ts, its block's one place to spell them). A
+			 * DELETE WHERE CURRENT OF plans one Tid Scan, no choice (PostgreSQL 19 allpaths.c, a CurrentOfExpr's relation
+			 * reads by its tid alone), so the delete reads `table` only at the rows the cursor reached by its keys. Only a
+			 * block's top level holds one; CURRENT OF and FOR UPDATE are spelled nowhere else.
+			 */
+			readonly kind: "deleteEach"
+			readonly cursor: string
+			readonly query: Select
+			readonly lockOf: string
+			readonly table: ObjectName
+	  }
+	| {
 			/** FOR <variables> IN <query> LOOP <body> END LOOP: each row's columns into the variables, in order. */
 			readonly kind: "forQuery"
 			readonly variables: NonEmptyReadonlyArray<string>

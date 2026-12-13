@@ -1371,6 +1371,11 @@ export class Transform {
 				const value = this.expr(s.value)
 				return value === s.value ? s : { ...s, value }
 			}
+			case "deleteEach": {
+				const query = this.setQuery(s.query)
+				const table = this.name(s.table, "relation")
+				return query === s.query && table === s.table ? s : { ...s, query, table }
+			}
 			case "forQuery": {
 				const query = this.setQuery(s.query)
 				const body = this.plStatements(s.body)

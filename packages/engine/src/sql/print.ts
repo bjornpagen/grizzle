@@ -3009,6 +3009,14 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 		}
 		case "assign":
 			return out.line(`${quoteIdent(statement.target)} := ${exprText(statement.value)};`)
+		case "deleteEach":
+			out.line(`FOR ${quoteIdent(deleteEachRow(statement))} IN ${quoteIdent(statement.cursor)} LOOP`)
+			out
+				.nested()
+				.line(
+					`DELETE FROM ${printObjectName(statement.table)} WHERE CURRENT OF ${quoteIdent(statement.cursor)};`
+				)
+			return out.line("END LOOP;")
 		case "forQuery":
 			out.line(
 				`FOR ${statement.variables.map(quoteIdent).join(", ")} IN ${printSelectInline(statement.query, "named")} LOOP`
@@ -3066,8 +3074,12 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 	}
 }
 
+/** The statements of a nested body, none a deleteEach, whose cursor only a block's top level declares. */
 const plStatements = (out: Lines, statements: ReadonlyArray<PlStatement>): void => {
 	for (const statement of statements) {
+		if (statement.kind === "deleteEach") {
+			defect("a deleteEach nested in a PL/pgSQL statement's body, where its block declares no cursor of it")
+		}
 		plStatement(out, statement)
 	}
 }
@@ -3089,14 +3101,18 @@ const proceduralBlock = <S>(
 	out: Lines,
 	declare: ReadonlyArray<PlDeclaration>,
 	body: ReadonlyArray<S>,
-	statement: (out: Lines, s: S) => void
+	statement: (out: Lines, s: S) => void,
+	cursors: ReadonlyArray<string>
 ): void => {
 	if (declare.length > 0) {
 		out.line("DECLARE")
-		const declarations = out.nested()
-		for (const d of declare) {
-			declarations.line(`${quoteIdent(d.name)} ${printType(d.type)};`)
-		}
+	}
+	const declarations = out.nested()
+	for (const d of declare) {
+		declarations.line(`${quoteIdent(d.name)} ${printType(d.type)};`)
+	}
+	for (const c of cursors) {
+		declarations.line(c)
 	}
 	out.line("BEGIN")
 	const statements = out.nested()
@@ -3106,8 +3122,37 @@ const proceduralBlock = <S>(
 	out.line("END")
 }
 
-const plBlock = (out: Lines, block: PlBlock): void =>
-	proceduralBlock(out, block.declare, block.body, plStatement)
+/** The record a deleteEach's loop reads each row of its cursor into (sql/ast.ts PlStatement `deleteEach`). */
+const deleteEachRow = (statement: Extract<PlStatement, { readonly kind: "deleteEach" }>): string =>
+	`${statement.cursor}_row`
+
+/**
+ * A PL/pgSQL block: its declarations, each deleteEach of its top level's cursor and row among them (sql/ast.ts
+ * PlStatement `deleteEach`), then its statements. A name declared twice is an internal error.
+ */
+const plBlock = (out: Lines, block: PlBlock): void => {
+	const cursors = block.body.flatMap((s) => (s.kind === "deleteEach" ? [s] : []))
+	const names = [
+		...block.declare.map((d) => d.name),
+		...cursors.flatMap((c) => [c.cursor, deleteEachRow(c)])
+	]
+	if (new Set(names).size !== names.length) {
+		defect(`a PL/pgSQL block declaring a name twice: ${names.join(", ")}`)
+	}
+	if (cursors.length > 0 && block.declare.length === 0) {
+		out.line("DECLARE")
+	}
+	proceduralBlock(
+		out,
+		block.declare,
+		block.body,
+		plStatement,
+		cursors.flatMap((c) => [
+			`${quoteIdent(c.cursor)} CURSOR FOR ${printSelectInline(c.query, "named")} FOR UPDATE OF ${quoteIdent(c.lockOf)};`,
+			`${quoteIdent(deleteEachRow(c))} record;`
+		])
+	)
+}
 
 /**
  * The dollar-quote tag for a body's lines: `$$` unless a line holds it, then `$gz$`, `$gz1$`, …. No tag holds a
@@ -4279,7 +4324,7 @@ const doStatements = (out: Lines, statements: ReadonlyArray<DoStatement>): void 
 /** DO and a catalog-language block, dollar-quoted under a tag its body does not hold. */
 const writeDo = (out: Lines, block: DoBlock): void => {
 	const body: Array<string> = []
-	proceduralBlock(new BlockLines(body, sqlUnit, ""), block.declare, block.body, doStatement)
+	proceduralBlock(new BlockLines(body, sqlUnit, ""), block.declare, block.body, doStatement, [])
 	quotedLines(out, "DO", body)
 }
 
