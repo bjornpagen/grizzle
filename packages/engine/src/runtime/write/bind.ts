@@ -1050,8 +1050,8 @@ const boundStatements = (
 	const transport = transportOf(measured.value, inputs.transport)
 	/**
 	 * A stage's step (flight.ts StageStep): its texts, and the call's rows of its input, each column its fill's array
-	 * (FlightStage `fills`) streamed element by element (codec/binary.ts copyRows); refused as StageBound past the rows
-	 * its ordinal numbers.
+	 * (FlightStage `fills`) streamed element by element (codec/binary.ts copyRows), the call the load of one document;
+	 * refused as StageBound past the rows its ordinal numbers.
 	 */
 	const stageStep = (name: string): Result.Result<StageStep, StageBound | EncodingFailure> => {
 		const stage = defined(flight.stages.get(name), `stage ${name} of the write`)
@@ -1063,11 +1063,13 @@ const boundStatements = (
 		return Result.flatMap(columnOf(first), (head) =>
 			Result.flatMap(Result.each(rest, columnOf), (tail) =>
 				Result.map(
-					copyRows(
-						stage.input,
-						head.measure.count,
-						[head, ...tail].flatMap((c) => c.staged)
-					),
+					copyRows(stage.input, [
+						{
+							document: 0,
+							count: head.measure.count,
+							columns: [head, ...tail].flatMap((c) => c.staged)
+						}
+					]),
 					(rows): StageStep => ({ stage: stage.texts, rows })
 				)
 			)

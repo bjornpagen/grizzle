@@ -29,7 +29,7 @@ import type {
 } from "#compiler/sql/ast.ts"
 import { namedType } from "#compiler/sql/build.ts"
 import { stageTexts } from "#compiler/sql/emit.ts"
-import { printObjectName, stageColumn, stageOrdinal } from "#compiler/sql/print.ts"
+import { printObjectName, stageColumn, stageDocument, stageOrdinal } from "#compiler/sql/print.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { binaryCases, type BinaryLabel, columnArray } from "#test/pg/codec/binary.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -292,19 +292,21 @@ export const bindsPositive = (drawn: DrawnStage): boolean => admissions[drawn.ad
 /** The drawn rows as the stage's COPY streams them, ordinal first, each column as a Bind array of it is staged. */
 export const copiedRowsOf = (drawn: DrawnStage): CopyRows =>
 	succeeded(
-		copyRows(
-			"Case",
-			drawn.rows,
-			Arr.flatMap(drawn.columns, (c) => {
-				const scalar = scalarOf(c.kind.label).type
-				const spec = carrierSpecOf(scalar, kindRosterCodes)
-				return measuredArray(
-					columnSend(scalar, kindRosterCodes),
-					"Case",
-					Arr.map(c.values, (v) => succeeded(parseValue(spec, v)))
-				).staged
-			})
-		)
+		copyRows("Case", [
+			{
+				document: 0,
+				count: drawn.rows,
+				columns: Arr.flatMap(drawn.columns, (c) => {
+					const scalar = scalarOf(c.kind.label).type
+					const spec = carrierSpecOf(scalar, kindRosterCodes)
+					return measuredArray(
+						columnSend(scalar, kindRosterCodes),
+						"Case",
+						Arr.map(c.values, (v) => succeeded(parseValue(spec, v)))
+					).staged
+				})
+			}
+		])
 	)
 
 /**
@@ -426,7 +428,8 @@ export const stageName = (name: string): string => `pg_temp.${quoteIdent(name)}`
 export const columnsRead = (name: string, drawn: DrawnStage): string => {
 	const stated = Arr.join(
 		[
-			`SELECT ${quoteString(stageOrdinal)} AS n, 'integer'::pg_catalog.regtype::pg_catalog.oid AS t, -1 AS m, 0::pg_catalog.oid AS c, 0 AS i`,
+			`SELECT ${quoteString(stageOrdinal)} AS n, 'integer'::pg_catalog.regtype::pg_catalog.oid AS t, -1 AS m, 0::pg_catalog.oid AS c, -1 AS i`,
+			`SELECT ${quoteString(stageDocument)}, 'integer'::pg_catalog.regtype::pg_catalog.oid, -1, 0::pg_catalog.oid, 0`,
 			...Arr.map(drawn.columns, (c, i) => {
 				const type = `${quoteString(c.kind.regtype)}::pg_catalog.regtype::pg_catalog.oid`
 				const collation =

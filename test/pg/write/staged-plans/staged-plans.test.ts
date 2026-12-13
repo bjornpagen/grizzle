@@ -128,13 +128,15 @@ const fillOf = (
 	const values = Arr.map(columns, ([name, category, base]) =>
 		name === "o"
 			? "g"
-			: base === "bytea"
-				? "pg_catalog.sha256(pg_catalog.convert_to(g::text, 'UTF8'))"
-				: category === "B"
-					? "(g % 2 = 1)"
-					: category === "N"
-						? "g"
-						: "g::text"
+			: name === "load_document"
+				? "0"
+				: base === "bytea"
+					? "pg_catalog.sha256(pg_catalog.convert_to(g::text, 'UTF8'))"
+					: category === "B"
+						? "(g % 2 = 1)"
+						: category === "N"
+							? "g"
+							: "g::text"
 	)
 	return `INSERT INTO pg_temp.${quoteIdent(stage)} SELECT ${Arr.join(values, ", ")} FROM pg_catalog.generate_series(1, ${String(rows)}) AS g`
 }

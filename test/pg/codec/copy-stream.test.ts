@@ -8,8 +8,10 @@
  *   takes them whole); the last piece alone says it is last.
  * - Bytes: the whole stream parses as PostgreSQL's binary COPY reads it (copyfromparse.c ReceiveCopyBinaryHeader,
  *   CopyFromBinaryOneRow): its signature, flags 0 and no header extension, then each row its field count, its int4
- *   ordinal from 1, and each column's length and bytes, those of the element at that place of the column's Bind array
- *   (codec/binary.ts binaryArray, read as array_recv reads it), then the trailer -1 and nothing after it.
+ *   ordinal from 1 over the whole stream, its document's int4 ordinal, and each column's length and bytes, those of the
+ *   element at that place of the column's Bind array (codec/binary.ts binaryArray, read as array_recv reads it), then the
+ *   trailer -1 and nothing after it. The rows are cut into drawn documents, each its own columns (codec/binary.ts
+ *   StagedDocument), some of no row and ordinals skipped, as a load's are; a call is one, ordinal 0.
  *
  * Carriers: every carrier the binary round trip sends (test/pg/codec/binary.fixtures.ts binaryCases, each drawn at its
  * edges: NaN, infinities, -0, U+10FFFF, combining marks), a bytea of every byte value, and a text of 4-byte code points
@@ -29,7 +31,8 @@ import {
 	type CopyRows,
 	columnSend,
 	copyRows,
-	measuredArray
+	measuredArray,
+	type StagedDocument
 } from "#compiler/codec/binary.ts"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import type { ParamBinary, StagedColumn } from "#compiler/core/wire.ts"
@@ -50,6 +53,8 @@ type StreamFeature =
 	| "a value longer than a frame"
 	| "a frame shorter than the header"
 	| "no row"
+	| "rows of several documents"
+	| "a document of no row"
 
 /** One column of a drawn stream: its label, its type and its values, one per row, as a caller states them. */
 interface DrawnColumn {
@@ -58,12 +63,43 @@ interface DrawnColumn {
 	readonly values: ReadonlyArray<unknown>
 }
 
-/** A drawn stream: its rows' count, its columns and the frame a session reads it at. */
+/** A drawn stream: its rows' count, its columns, its documents and the frame a session reads it at. */
 interface DrawnStream {
 	readonly rows: number
 	readonly columns: Arr.NonEmptyReadonlyArray<DrawnColumn>
+	readonly documents: ReadonlyArray<DrawnDocument>
 	readonly frame: number
 }
+
+/** A drawn document of a stream: its ordinal, and its rows', `count` of them from the stream's row `start`. */
+interface DrawnDocument {
+	readonly document: number
+	readonly start: number
+	readonly count: number
+}
+
+/**
+ * The stream's `rows` cut into documents in order: one, ordinal 0, as a call is, or several, each of a drawn count,
+ * none among them, and each ordinal past the one before by one or more, as a load's documents of no row of a stage
+ * are skipped.
+ */
+const documentsGen =
+	(rows: number): Gen<ReadonlyArray<DrawnDocument>> =>
+	(source) => {
+		if (source.draw(element([false, true]))) {
+			return [{ document: 0, start: 0, count: rows }]
+		}
+		const documents: Array<DrawnDocument> = []
+		let start = 0
+		let document = source.draw(int(0, 3))
+		while (start < rows || documents.length === 0) {
+			const count = source.draw(int(0, Math.max(0, rows - start)))
+			documents.push({ document, start, count })
+			start += count
+			document += source.draw(int(1, 3))
+		}
+		return documents
+	}
 
 /** A bytea of the 256 byte values, in a drawn rotation. */
 const everyByte: Gen<Uint8Array> = (source) => {
@@ -119,7 +155,7 @@ const streamGen: Gen<DrawnStream> = (source) => {
 	if (first === undefined) {
 		throw new Error("a drawn stream of no column")
 	}
-	return { rows, columns: [first, ...rest], frame }
+	return { rows, columns: [first, ...rest], documents: source.draw(documentsGen(rows)), frame }
 }
 
 /** Each column's values as its carrier's spec admits them, a bytea's held with its digest (AdmittedBytes). */
@@ -138,6 +174,33 @@ const copyColumnsOf = (stream: DrawnStream): ReadonlyArray<StagedColumn> =>
 		stream.columns,
 		(c) => measuredArray(columnSend(c.type, kindRosterCodes), "Case", admittedOf(c)).staged
 	)
+
+/**
+ * The drawn stream's documents as copyRows reads them (codec/binary.ts StagedDocument): each its ordinal, its count and
+ * the stream's columns read from its first row, so the value at a document's place is the column's at the stream's.
+ */
+const stagedDocumentsOf = (
+	stream: DrawnStream,
+	columns: ReadonlyArray<StagedColumn>
+): ReadonlyArray<StagedDocument> =>
+	Arr.map(stream.documents, (d) => ({
+		document: d.document,
+		count: d.count,
+		columns: Arr.map(columns, (c): StagedColumn => ({
+			length: (at) => c.length(d.start + at),
+			write: (at, out) => c.write(d.start + at, out)
+		}))
+	}))
+
+/** The document ordinal of the stream's row `row`, as its drawn documents cut it. */
+const documentOfRow = (stream: DrawnStream, row: number): number => {
+	for (const d of stream.documents) {
+		if (row >= d.start && row < d.start + d.count) {
+			return d.document
+		}
+	}
+	throw new Error(`row ${row} of no document`)
+}
 
 /** The pieces of `rows`' stream read at `frame`, every one until the last. */
 const piecesOf = (
@@ -222,12 +285,15 @@ export const aStagesCopyStreamIsTheSameBytesAtAnyFrameAndEachFieldIsItsBindArray
 			"a bytea of every byte value",
 			"a value longer than a frame",
 			"a frame shorter than the header",
-			"no row"
+			"no row",
+			"rows of several documents",
+			"a document of no row"
 		] satisfies ReadonlyArray<Reached<StreamFeature>>,
 		check: (_, c: Case<StreamFeature>) => (drawn) =>
 			Effect.sync(() => {
 				const columns = copyColumnsOf(drawn)
-				const rows = succeeded(copyRows("Case", drawn.rows, columns))
+				const rows = succeeded(copyRows("Case", stagedDocumentsOf(drawn, columns)))
+				assert.equal(rows.count, drawn.rows, "the stream counts every document's rows")
 				const pieces = piecesOf(rows, drawn.frame)
 				const bytes = joined(Arr.map(pieces, (p) => p.bytes))
 				const whole = piecesOf(rows, Math.max(bytes.length, headerBytes + trailerBytes))
@@ -262,9 +328,11 @@ export const aStagesCopyStreamIsTheSameBytesAtAnyFrameAndEachFieldIsItsBindArray
 				assert.equal(r.int32(), 0, "no flag")
 				assert.equal(r.int32(), 0, "no header extension")
 				for (let row = 0; row < drawn.rows; row += 1) {
-					assert.equal(r.int16(), 1 + drawn.columns.length, `row ${row}'s field count`)
+					assert.equal(r.int16(), 2 + drawn.columns.length, `row ${row}'s field count`)
 					assert.equal(r.int32(), 4, `row ${row}'s ordinal is an int4`)
 					assert.equal(r.int32(), row + 1, `row ${row}'s ordinal`)
+					assert.equal(r.int32(), 4, `row ${row}'s document is an int4`)
+					assert.equal(r.int32(), documentOfRow(drawn, row), `row ${row}'s document`)
 					for (const [i, column] of elements.entries()) {
 						const length = r.int32()
 						assert.deepEqual(
@@ -297,6 +365,12 @@ export const aStagesCopyStreamIsTheSameBytesAtAnyFrameAndEachFieldIsItsBindArray
 				if (drawn.rows === 0) {
 					c.note("no row")
 				}
+				if (Arr.filter(drawn.documents, (d) => d.count > 0).length > 1) {
+					c.note("rows of several documents")
+				}
+				if (drawn.documents.length > 1 && Arr.some(drawn.documents, (d) => d.count === 0)) {
+					c.note("a document of no row")
+				}
 			}),
 		oracle: {
 			kind: "specification",
@@ -309,6 +383,18 @@ export const aStagesCopyStreamIsTheSameBytesAtAnyFrameAndEachFieldIsItsBindArray
 				original: "\t\tout.int32(place + 1)",
 				replacement: "\t\tout.int32(place)",
 				why: "A stage's ordinals start at 0 where the Bind form's start at 1."
+			},
+			{
+				file: "packages/engine/src/codec/binary.ts",
+				original: "\t\tout.int32(d.document)",
+				replacement: "\t\tout.int32(at)",
+				why: "A row carries its document's place among the stream's documents, not its ordinal: a load's documents of no row skip ordinals."
+			},
+			{
+				file: "packages/engine/src/codec/binary.ts",
+				original: "\t\trow += 1\n\t\tplace += 1",
+				replacement: "\t\trow += 1\n\t\tplace = row",
+				why: "A row's ordinal restarts at each document, so two rows of one stage share an ordinal."
 			}
 		]
 	})
@@ -397,7 +483,7 @@ export const aStagedVariantsColumnsAreItsBindRecordsAttributes = property.explor
 				const admitted = Arr.map(values, (v) => succeeded(parseValue(spec, v)))
 				const send = columnSend(variantType, variantCodes)
 				const columns = measuredArray(send, "Case", admitted).staged
-				const rows = succeeded(copyRows("Case", admitted.length, columns))
+				const rows = succeeded(copyRows("Case", [{ document: 0, count: admitted.length, columns }]))
 				const bytes = joined(Arr.map(piecesOf(rows, 7), (p) => p.bytes))
 				const records = recordsOf(succeeded(binaryArray(send, "Case", "v", admitted)))
 				const r = new Reader(bytes)
@@ -413,11 +499,13 @@ export const aStagedVariantsColumnsAreItsBindRecordsAttributes = property.explor
 					)
 					assert.equal(
 						r.int16(),
-						1 + record.length,
-						`row ${row}'s fields are the ordinal and each attribute`
+						2 + record.length,
+						`row ${row}'s fields are the ordinals and each attribute`
 					)
 					r.int32()
 					assert.equal(r.int32(), row + 1, `row ${row}'s ordinal`)
+					r.int32()
+					assert.equal(r.int32(), 0, `row ${row}'s document, a call's one`)
 					for (const [i, attribute] of record.entries()) {
 						const length = r.int32()
 						assert.deepEqual(

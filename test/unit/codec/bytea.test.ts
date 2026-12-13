@@ -144,7 +144,7 @@ export const aStagedBytesColumnRefusesAValueItsCallerChangedSinceAdmissionWherev
 					"Input",
 					Arr.map(arrays, (a) => new AdmittedBytes(a))
 				).staged
-				const rows = copyRows("Input", arrays.length, columns)
+				const rows = copyRows("Input", [{ document: 0, count: arrays.length, columns }])
 				assert.ok(rows.ok, "the stage numbers every row")
 				const last = defined(arrays[arrays.length - 1], "the last value")
 				if (feature === "a byte changed before the stream") {

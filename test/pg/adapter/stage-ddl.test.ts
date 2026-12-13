@@ -355,9 +355,10 @@ export const aStagesTextsMakeThePgCatalogTableItsCopyStatesGrantedToPublicAdmitt
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: "\tstageOrdinal,\n\t...copy.columns.map((_, i) => stageColumn(i))",
+				original:
+					"\tstageOrdinal,\n\tstageDocument,\n\t...copy.columns.map((_, i) => stageColumn(i))",
 				replacement: "\t...copy.columns.map((_, i) => stageColumn(i))",
-				why: "The COPY names no ordinal column, so the server reads each row's ordinal as its first column (22P03 or a wrong row)."
+				why: "The COPY names no ordinal columns, so the server reads each row's ordinals as its first columns (22P03 or a wrong row)."
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",
