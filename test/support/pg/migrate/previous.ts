@@ -12,7 +12,15 @@
  * those of a schema module written as text, `schema.ts`, in the spelling of that tree's grizzle.
  */
 import os from "node:os"
-import { Array as Arr, Effect, FileSystem, type PlatformError, type Scope, Stream } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	type PlatformError,
+	type Scope,
+	Stream,
+	String as Str
+} from "effect"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { repoRoot } from "#test/support/files.ts"
@@ -148,12 +156,37 @@ export const writeTreeConfig = (
  * the checkout a process runs in, which this repository's toolchain settled, and a configuration's directories are its
  * file's. The member's CA is named by `caFile` for the spec's reads.
  */
+/**
+ * The lock wait a tree's `grizzle migrate` is given (cli/args.ts, `--lock-wait`): none, as every test's run holds no
+ * stray session over the installation's tables (test/support/migrate/lock-wait.ts), where the tree's command line takes
+ * the flag, as its own cli/args.ts states it: this grizzle's and a pin's from SCHEMA-195 on; a tree of an earlier pin,
+ * whose migrate takes no such flag, is given nothing.
+ */
+const lockWaitOf = (
+	root: string,
+	argv: ReadonlyArray<string>
+): Effect.Effect<ReadonlyArray<string>, PlatformError.PlatformError, FileSystem.FileSystem> =>
+	argv[0] !== "migrate"
+		? Effect.succeed([])
+		: FileSystem.FileSystem.pipe(
+				Effect.flatMap((fs) => fs.readFileString(`${root}packages/grizzle/src/cli/args.ts`)),
+				Effect.map((args) =>
+					Str.includes("grizzle migrate <config> --lock-wait")(args) ? ["--lock-wait", "0"] : []
+				)
+			)
+
 export const treeBin = (
 	root: string,
 	dir: string,
 	argv: ReadonlyArray<string>,
 	caFile: string
-): Effect.Effect<BinRun, PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner> =>
-	binOf(root, repoRoot, [...argv, `${dir}/${configName}`], [], {
-		[harnessCaVariable]: caFile
-	})
+): Effect.Effect<
+	BinRun,
+	PlatformError.PlatformError,
+	ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
+> =>
+	Effect.flatMap(lockWaitOf(root, argv), (lockWait) =>
+		binOf(root, repoRoot, [...argv, `${dir}/${configName}`, ...lockWait], [], {
+			[harnessCaVariable]: caFile
+		})
+	)

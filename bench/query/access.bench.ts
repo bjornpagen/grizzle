@@ -60,7 +60,6 @@ import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import {
 	type BinaryOperator,
-	boundArraysOf,
 	type Expr,
 	type FromSource,
 	functionColumnNames,
@@ -270,8 +269,7 @@ const definedBy = (
 					item.source.kind === "count"
 						? []
 						: Arr.map(
-								(item.source.kind === "input" ? boundArraysOf(item.source.arrays) : item.source)
-									.columns,
+								(item.source.kind === "input" ? item.source.arrays : item.source).columns,
 								(c) => c.definition.name
 							)
 			}

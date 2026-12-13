@@ -28,6 +28,7 @@ import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { InstallExtension } from "#compiler/physical/install/extension.ts"
 import type { AnySchema } from "#compiler/public/schema.ts"
+import type { AnyMcpLogin } from "#compiler/types/db/mcp.ts"
 import type { AnyLogin, AnyRole } from "#compiler/types/schema/world.ts"
 import { defineConfig } from "#index.ts"
 import {
@@ -84,6 +85,7 @@ import {
 
 import { silentPhases } from "#compiler/core/phase.ts"
 import { templateNeedBudget } from "#test/support/budgets.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 /**
  * Installing a compiled schema into the test file's database through its migrations.
  *
@@ -139,7 +141,9 @@ export interface Installed {
 	readonly cluster: BudgetedCluster
 	/** The substrate database the installation was migrated in. */
 	readonly database: string
-	/** The PostgreSQL schema the installation lives in: the identifier the naming door mints from `declared`. */
+	/** The PostgreSQL schema of the installation's root level: the identifier the naming door mints from `declared`. Its
+	 * internals schema, `grizzle_<schema>`, which holds its functions, domains and bookkeeping, is
+	 * `installation.names.schema`. */
 	readonly schema: string
 	/**
 	 * The name the installation's schema identity is minted from (the substrate's allocation): the declared name of the
@@ -312,7 +316,8 @@ export const migrateFolders = (
 				{ database, roles: { kind: "stems" } },
 				clusterSignIns(substrate.cluster, database, owner.credentials)
 			),
-			[target]
+			[target],
+			noLockWait
 		)
 	}).pipe(Effect.scoped)
 
@@ -472,11 +477,12 @@ interface MigratedOptions {
 	readonly compile: InstallCompile
 }
 
-/** The schemas an installation creates, its own first, then each role's: the grizzle-first path's schemas. */
+/** The schemas an installation creates, its root's first, then its internals schema's and each role's, as it creates
+ * them: the grizzle-first path's schemas. */
 export const installedSchemas = (installation: Installation): Arr.NonEmptyReadonlyArray<string> => [
-	installation.names.schema,
+	installation.names.root,
 	...Arr.flatMap(installation.statements, (s) =>
-		s.kind === "createSchema" && s.name !== installation.names.schema ? [s.name] : []
+		s.kind === "createSchema" && s.name !== installation.names.root ? [s.name] : []
 	)
 ]
 
@@ -881,6 +887,8 @@ export const seededTemplate = <E>(spec: {
 export interface Generated {
 	readonly installed: Installed
 	readonly served: ReadonlyMap<string, unknown>
+	/** Each MCP catalogue generate wrote beside a door login's served file (mcp/<login>.json), by its login's declared name. */
+	readonly catalogues: ReadonlyMap<string, unknown>
 }
 
 /**
@@ -889,7 +897,7 @@ export interface Generated {
  */
 export interface Version {
 	readonly schema: AnySchema
-	readonly logins: ReadonlyArray<AnyLogin>
+	readonly logins: ReadonlyArray<AnyLogin | AnyMcpLogin>
 }
 
 /**
@@ -923,6 +931,7 @@ export interface GeneratedDraft {
 	readonly folder: FolderTexts
 	readonly snapshot: DeploySnapshot
 	readonly served: ReadonlyMap<string, unknown>
+	readonly catalogues: ReadonlyMap<string, unknown>
 }
 
 /** Where a generated installation's configuration stands, for its directories alone: nothing is read from it. */
@@ -981,7 +990,12 @@ const draftedCompiled = (
 		return {
 			plan,
 			generated,
-			served: new Map(Arr.map(entries, (e) => [e.login, jsonOf(e.text)] as const))
+			served: new Map(Arr.map(entries, (e) => [e.login, jsonOf(e.text)] as const)),
+			catalogues: new Map(
+				Arr.flatMap(entries, (e) =>
+					e.mcp.kind === "text" ? [[e.login, jsonOf(e.mcp.text)] as const] : []
+				)
+			)
 		}
 	})
 
@@ -1095,7 +1109,7 @@ const generatedAt = (
 			...input
 		})
 		yield* checkInstallation(installed)
-		return { installed, served: drafted.served }
+		return { installed, served: drafted.served, catalogues: drafted.catalogues }
 	})
 
 /**
@@ -1305,7 +1319,8 @@ export const templateGenerated = (
 			},
 			binding
 		),
-		served: last.served
+		served: last.served,
+		catalogues: last.catalogues
 	}
 }
 

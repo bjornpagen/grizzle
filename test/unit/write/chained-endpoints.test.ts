@@ -16,14 +16,12 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { domain, int4, range } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import { prepareBinding } from "#compiler/runtime/write/binding.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import { hostJudgement } from "#compiler/runtime/write/witness.ts"
 import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
@@ -66,8 +64,7 @@ export const anEndpointOutsideAnInnerDomainIsJudgedAgainstTheOuterDomainsOwnChec
 					const bound = succeeded(
 						bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 							members: collectInputs(program.binding.groups, parsedOf(value).inputs),
-							params: {},
-							transport: inForce(bindFrame)
+							params: {}
 						}),
 						"the insert binds"
 					)

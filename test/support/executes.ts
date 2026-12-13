@@ -472,7 +472,12 @@ export const reachableConstants = (
 	follow: Follow
 ): ReadonlySet<string> => {
 	const installed = installedRole(i, r.name)
-	const schema: string = i.names.schema
+	/** The installation's schemas: its levels', which hold its tables and rosters' domains, and its internals schema,
+	 * which holds its constants and its other domains. */
+	const schemas: ReadonlySet<string> = new Set([
+		i.names.schema,
+		...Arr.map(i.names.levels, (level) => level.identifier)
+	])
 	const constants = new Map(
 		Arr.flatMap(i.statements, (s) =>
 			s.kind === "createConstant" ? [[s.name.name, s] as const] : []
@@ -503,13 +508,13 @@ export const reachableConstants = (
 	const hooks = (types: boolean): AstHooks => ({
 		...identityHooks,
 		functionRef: (fn) => {
-			if (fn.schema === schema) {
+			if (schemas.has(fn.schema)) {
 				constant(fn.name)
 			}
 			return fn
 		},
 		typeRef: (type) => {
-			if (types && type.kind === "named" && type.schema === schema) {
+			if (types && type.kind === "named" && schemas.has(type.schema)) {
 				domain(type.name)
 			}
 			return type
@@ -520,7 +525,7 @@ export const reachableConstants = (
 		i.statements,
 		(s) =>
 			(s.kind === "createTable" || s.kind === "alterTable" || s.kind === "createIndex") &&
-			s.table.schema === schema &&
+			schemas.has(s.table.schema) &&
 			written.has(s.table.name)
 	)
 	/** The views it reads: those it is granted SELECT on, its relations' whole views and its query entries' own. */

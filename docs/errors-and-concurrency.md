@@ -524,14 +524,14 @@ that refusal's.
 **`InputTooLarge`** is found on the host before the call's flight is sent. Its `bound`, which never counts rows:
 
 - `message`: one statement's Bind message is longer than PostgreSQL reads (1,073,741,822 bytes,
-  `PQ_LARGE_MESSAGE_LIMIT`), with the statement and its length. Split the input across calls. Every statement of a
-  call is one execution over every fact of the call; the largest real call, pantry's QTI publish at 161.8 MB, is about
-  6 times under it.
-- `literal`: one column of a relation input is a binary array longer than the message limit, with the input and its
-  column. Split the input across calls.
-- `input`: a ChangeSet member's arrays, or one row of a nested write, would make a Bind message past that limit, with
-  the input and the least length its statement would take. It is counted from your values' lengths before any of
-  their bytes is read or copied. Split the input across calls.
+  `PQ_LARGE_MESSAGE_LIMIT`), with the statement and its length. A write's Bind carries its scalar parameters alone:
+  every relation input of a write travels by COPY into its session's stage. Split the input across calls.
+- `literal`, `elements`, `memory`: one column of a read's relation parameter is a binary array past the message
+  limit, the elements PostgreSQL receives in one array, or its largest allocation, with the input and its column.
+  Split the input across calls.
+- `stage`: a write's relation input holds more rows than its stage numbers by its int4 ordinal, with the input. It is
+  counted from your rows before any of their bytes is read or copied. Split the input across calls.
+- `facts`: the call states more facts than the host deduplicates in one call. Split the input across calls.
 - `flight`: the call's flight, every byte the driver writes for it in its one write, is longer than one write over
   TLS carries (1,908,342,784 bytes), with its length. Nothing was sent, so nothing ran. Split the input across calls.
 

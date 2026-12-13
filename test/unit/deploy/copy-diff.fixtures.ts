@@ -33,7 +33,13 @@ import {
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
-import { catalogOf, installState, interpret, type State } from "#test/support/migrate/interpret.ts"
+import {
+	catalogOf,
+	installationSchemas,
+	installState,
+	interpret,
+	type State
+} from "#test/support/migrate/interpret.ts"
 import {
 	asDrafted,
 	compile,
@@ -610,7 +616,10 @@ const drafted = (c: CopyCase): Drafted => {
 
 /** The model state of an installation installed from nothing. */
 const freshState = (installation: Installation): State => {
-	const state = installState(installation.names.schema, installedStatements(installation))
+	const state = installState(
+		installationSchemas(installation.names),
+		installedStatements(installation)
+	)
 	assert.ok(Result.isSuccess(state), "the installation installs on the model")
 	return state.success
 }
@@ -840,9 +849,14 @@ const judgedAtTheRoot = (c: CopyCase): void => {
 	const d = drafted(c)
 	const first = catalogFor(d.first)
 	const second = catalogFor(d.second)
-	const run = interpret(d.second.names.schema, freshState(d.first), plainPlan(d.draft), (p) => {
-		throw new Error(`the migration asks no placeholder, but drafted a ${p.kind}`)
-	})
+	const run = interpret(
+		installationSchemas(d.second.names),
+		freshState(d.first),
+		plainPlan(d.draft),
+		(p) => {
+			throw new Error(`the migration asks no placeholder, but drafted a ${p.kind}`)
+		}
+	)
 	if (Result.isFailure(run)) {
 		return assert.fail(
 			`the migration fails on the model: ${run.failure.file} #${run.failure.action}, ${run.failure.reason}`

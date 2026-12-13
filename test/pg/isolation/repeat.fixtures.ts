@@ -121,10 +121,11 @@ const titleOf = (w: Witness): Uint8Array => new TextEncoder().encode(`the ${w} t
 
 /**
  * The advisory locks of keys backend $1 holds, granted: those whose id sets the key bit, bit 47 (core/certificate.ts
- * keyPrefix), bit 15 of pg_locks' classid, the id's high word; a kind's own lock, which every borrow takes shared before
+ * keyPrefix), bit 15 of pg_locks' classid, the id's high word, of the one-key form (objsubid 1); a kind's own lock, the
+ * two-key form (objsubid 2), which every borrow takes shared before
  * its keys (write/borrow/function.ts), is none of them.
  */
-const advisoryHeld = `SELECT count(*)::int4 FROM pg_catalog.pg_locks WHERE locktype = 'advisory' AND granted AND pid = $1::int4 AND (classid::pg_catalog.int8 & 32768) <> 0`
+const advisoryHeld = `SELECT count(*)::int4 FROM pg_catalog.pg_locks WHERE locktype = 'advisory' AND granted AND pid = $1::int4 AND objsubid = 1 AND (classid::pg_catalog.int8 & 32768) <> 0`
 
 /** Runs witness `w` over `s` (see `witnesses`); `note` sees what it reached. Dies where a claim fails. */
 export const runRepeat = (s: InstalledShape, w: Witness, note: (f: RepeatFeature) => void) =>

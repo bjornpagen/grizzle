@@ -59,7 +59,7 @@ import {
 	clauseFree,
 	policyFilters
 } from "#compiler/sql/ast.ts"
-import { boundArraysOf, presentItems } from "#compiler/sql/ast.ts"
+import { presentItems } from "#compiler/sql/ast.ts"
 import { amongCondition, amongRows, domainPredicate, types } from "#compiler/sql/build.ts"
 import { type Lexed, lex, type Token } from "#compiler/sql/lexer.ts"
 import { operandsAlias } from "#compiler/sql/operands.ts"
@@ -1471,9 +1471,25 @@ class StatementAuditor {
 					this.defineRelation(item.alias, "alias")
 					return
 				}
-				const arrays = source.kind === "input" ? boundArraysOf(source.arrays) : source
+				if (source.kind === "input") {
+					this.at("source", () => {
+						for (const [i, { definition }] of source.arrays.columns.entries()) {
+							this.at(i, () => {
+								this.type(definition.type)
+								this.collatable(definition.type, definition.collation, "column definition")
+							})
+						}
+						return this.columnList(
+							Arr.map(source.arrays.columns, (column) => column.definition.name),
+							"staged input",
+							true
+						)
+					})
+					this.defineRelation(item.alias, "alias")
+					return
+				}
 				this.at("source", () => {
-					for (const [i, { definition, array }] of arrays.columns.entries()) {
+					for (const [i, { definition, array }] of source.columns.entries()) {
 						this.at(i, () => {
 							this.type(definition.type)
 							this.collatable(definition.type, definition.collation, "column definition")
@@ -1489,7 +1505,7 @@ class StatementAuditor {
 						})
 					}
 					return this.columnList(
-						Arr.map(arrays.columns, (column) => column.definition.name),
+						Arr.map(source.columns, (column) => column.definition.name),
 						"input arrays",
 						true
 					)
@@ -2300,6 +2316,7 @@ class StatementAuditor {
 			case "alterDefaultPrivileges":
 			case "createExtension":
 			case "lockTable":
+			case "setSchema":
 			case "comment":
 				this.withoutParams(() => {
 					this.ddl(statement)
@@ -2844,6 +2861,10 @@ class StatementAuditor {
 				for (const [i, t] of statement.tables.entries()) {
 					this.objectName(t, "table", i)
 				}
+				return
+			case "setSchema":
+				this.objectName(statement.name, "moved object", "name")
+				this.ident(statement.to, "schema", "to")
 				return
 		}
 	}
@@ -3983,6 +4004,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "fillStored":
 		case "createSchema":
 		case "rename":
+		case "setSchema":
 		case "replaceConstant":
 		case "renameColumn":
 		case "renameConstraint":

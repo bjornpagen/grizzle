@@ -53,7 +53,7 @@ import {
 	type Target
 } from "#compiler/sql/ast.ts"
 import { composite, lit, target, types } from "#compiler/sql/build.ts"
-import { boundSpelling, type CutPrint, printStatementCut } from "#compiler/sql/print.ts"
+import { cutSpelling, type CutPrint, printStatementCut } from "#compiler/sql/print.ts"
 import type { ArtifactStatement } from "#compiler/write/program/artifact.ts"
 import { partedOf } from "#compiler/write/program/single.ts"
 
@@ -117,7 +117,7 @@ const inputRead = (input: FlightInput, type: string): string =>
 
 /** `cut` with each placeholder spelled `$n::type`, as the statement is sent alone. */
 const spelledAgain = (cut: CutPrint): string =>
-	boundSpelling(cut, (number, type) => `$${String(number)}::${type}`)
+	cutSpelling(cut, (number, type) => `$${String(number)}::${type}`)
 
 /** `cut` with each placeholder spelled as a read of its input, the statement's slots `slots` ($n is slots[n - 1]). */
 const spelledAsInputs = (
@@ -125,7 +125,7 @@ const spelledAsInputs = (
 	slots: ReadonlyArray<WriteParamSlot>,
 	inputs: Inputs
 ): string =>
-	boundSpelling(cut, (number, type) => {
+	cutSpelling(cut, (number, type) => {
 		const slot =
 			slots[number - 1] ??
 			defect(`placeholder $${String(number)} of a flight statement holds a slot`)

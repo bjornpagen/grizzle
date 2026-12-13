@@ -17,9 +17,9 @@ export const rangeCoverageRaces = raceSuite(
 		{
 			file: "packages/engine/src/write/borrow/function.ts",
 			original:
-				'\t\t\t\twhens: [{ when: exclusive, result: call("pg_advisory_xact_lock", [id]) }],\n',
+				'\t\t\t\twhens: [{ when: exclusive, result: call("pg_advisory_xact_lock", key) }],\n',
 			replacement:
-				'\t\t\t\twhens: [{ when: exclusive, result: call("pg_advisory_xact_lock_shared", [id]) }],\n',
+				'\t\t\t\twhens: [{ when: exclusive, result: call("pg_advisory_xact_lock_shared", key) }],\n',
 			why: "Every borrow is taken shared, the borrow function's exclusive branch taking pg_advisory_xact_lock_shared, so two writes of one site's rota no longer exclude each other: each withdrawing one of two adjacent ranges that cover a visit only together, each checks under READ COMMITTED that the visit stays covered while the other's range still stands, both commit, and the visit is covered by neither."
 		}
 	]

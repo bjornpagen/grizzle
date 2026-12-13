@@ -104,21 +104,21 @@ export const aCallHoldsAtMostItsBudgetOfTheLockTableEachKindExclusiveAlonePastIt
 			},
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
-				original: "\t\t\t\t\t...lock(kindAt, lit.bool(false)),\n",
+				original: "\t\t\t\t\t...lock(kindLockKey(kindAt, schema), lit.bool(false)),\n",
 				replacement: "",
 				why: "A call takes its keys with no lock of their kind: a load apply that takes the kind exclusive runs beside a call writing one of its keys, and the apply no longer holds the store alone."
 			},
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
-				original: "\t\telse: [\n\t\t\t...lock(kindAt, lit.bool(true)),\n",
-				replacement: "\t\telse: [\n\t\t\t...lock(kindAt, lit.bool(false)),\n",
+				original: "\t\telse: [\n\t\t\t...lock(kindLockKey(kindAt, schema), lit.bool(true)),\n",
+				replacement: "\t\telse: [\n\t\t\t...lock(kindLockKey(kindAt, schema), lit.bool(false)),\n",
 				why: "A call past its budget takes its kind's lock shared in place of its keys: a small writer of one of them takes the kind's lock shared too and writes beside it."
 			},
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
 				original:
-					"\twhen(and([v(vars.takesKeys.name), ne(idAt, v(vars.kind.name))]), lock(idAt, exclusiveAt), [])",
-				replacement: "\twhen(ne(idAt, v(vars.kind.name)), lock(idAt, exclusiveAt), [])",
+					"\t\twhen(and([v(vars.takesKeys.name), ne(idAt, v(vars.kind.name))]), lock([idAt], exclusiveAt), [])",
+				replacement: "\t\twhen(ne(idAt, v(vars.kind.name)), lock([idAt], exclusiveAt), [])",
 				why: "A call takes every key of a kind past its budget beside its kind's lock: a bulk call holds a lock for each of its thousands of keys, and two of them exhaust the server's lock table (53200)."
 			},
 			{

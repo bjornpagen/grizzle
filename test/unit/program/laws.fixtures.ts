@@ -862,6 +862,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 					: []
 			case "alterRowType":
 			case "rename":
+			case "setSchema":
 			case "replaceConstant":
 			case "renameColumn":
 			case "renameConstraint":

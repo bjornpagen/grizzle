@@ -7,7 +7,6 @@ import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import type { Advice, RoutineAdvice } from "#compiler/core/advice.ts"
 import type { IndexMethod } from "#compiler/core/identity.ts"
-import type { InputTransport } from "#compiler/sql/ast.ts"
 import { indexRef, type IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import type { Alias } from "#compiler/sql/naming.ts"
@@ -425,10 +424,7 @@ const joinTag: Readonly<Record<JoinMethod, string>> = {
  * its index returns what it stores and stores every column the read needs; and for every item, an append relation's
  * members among them, no Gather.
  */
-export const statedAtoms = (
-	plan: ReadPlan<IndexRef>,
-	transport: InputTransport
-): ReadonlyArray<Atom> =>
+export const statedAtoms = (plan: ReadPlan<IndexRef>): ReadonlyArray<Atom> =>
 	Arr.flatMap(plan.levels, (level) => {
 		const named = (a: Alias): string => (level.name.kind === "top" ? a : `${a}@${level.name.name}`)
 		const targetOf = (item: PlanItem<IndexRef>): string => named(item.alias)
@@ -511,7 +507,7 @@ export const statedAtoms = (
 					: []
 			),
 			...Arr.flatMap(scanned, (item): ReadonlyArray<Atom> => {
-				if (transport === "bound" || item.scan.kind !== "input") {
+				if (item.scan.kind !== "input") {
 					return []
 				}
 				const stage: Atom = {
@@ -536,7 +532,7 @@ export const pinnedAdvice = (advice: RoutineAdvice): Advice =>
 /**
  * `plan` with every item of rows no stored relation holds (PlanScan `rows`) read as a write's relation input instead
  * (PlanScan `input`), its stage scanned under an alias of its own, `s<n>` by its place: the plan a write of those
- * inputs binds, whose staged advice names each stage's scan (sql/advice.ts printStagedAdvice).
+ * inputs binds, whose advice names each stage's scan (sql/advice.ts stagedAtoms).
  */
 export const withInputs = (plan: ReadPlan<IndexRef>): ReadPlan<IndexRef> => {
 	const scope = new AdviceScope()

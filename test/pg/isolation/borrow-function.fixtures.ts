@@ -76,7 +76,7 @@ const argumentsSql = (call: FunctionCall): string =>
 	)}}'::pg_catalog.bool[], 0::pg_catalog.int8`
 
 /** The advisory locks a backend holds, granted, each `<id> <mode>`, by id. */
-const heldSql = `SELECT ((l.classid::pg_catalog.int8 << 32) | l.objid::pg_catalog.int8)::pg_catalog.text || ' ' || l.mode FROM pg_catalog.pg_locks AS l WHERE l.pid = $1::pg_catalog.int4 AND l.locktype = 'advisory' AND l.granted ORDER BY ((l.classid::pg_catalog.int8 << 32) | l.objid::pg_catalog.int8)`
+const heldSql = `SELECT (CASE WHEN l.objsubid = 2 THEN l.objid::pg_catalog.int8 << 48 ELSE (l.classid::pg_catalog.int8 << 32) | l.objid::pg_catalog.int8 END)::pg_catalog.text || ' ' || l.mode FROM pg_catalog.pg_locks AS l WHERE l.pid = $1::pg_catalog.int4 AND l.locktype = 'advisory' AND l.granted ORDER BY (CASE WHEN l.objsubid = 2 THEN l.objid::pg_catalog.int8 << 48 ELSE (l.classid::pg_catalog.int8 << 32) | l.objid::pg_catalog.int8 END)`
 
 /** The executions of statements below the top level in the database $1, as pg_stat_statements counts them. */
 const nestedSql =
@@ -135,7 +135,7 @@ export const runFunctionCall = (
 			const before = yield* nested
 			const called = yield* caller.perform({
 				_tag: "Sql",
-				sql: `SELECT ${quoteIdent(installed.schema)}.${quoteIdent(borrowFunctionName)}(${argumentsSql(call)})::pg_catalog.text`
+				sql: `SELECT ${quoteIdent(installed.installation.names.schema)}.${quoteIdent(borrowFunctionName)}(${argumentsSql(call)})::pg_catalog.text`
 			})
 			yield* okRows(called, "the borrow function's call")
 			const heldRows = yield* env.observer.queryValues(heldSql, [caller.pid])

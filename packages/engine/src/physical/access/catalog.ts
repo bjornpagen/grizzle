@@ -87,7 +87,6 @@ import {
 	keyTermText,
 	unhashedType
 } from "#compiler/sql/requests.ts"
-import { installationTypes } from "#compiler/sql/type-schemas.ts"
 
 /** What a column's kind reads of the installation (`columnOf`): the vector extension's schema, and each named type's
  * base (ReadCatalog `namedBase`). */
@@ -191,7 +190,7 @@ const apartView: BindView = { kind: "apart" }
  * level each relation is installed in, which holds the row type of a hash index over its byte strings; and the types its
  * columns are declared by (`fieldTypes`, `lawTypes`).
  */
-type CatalogNames = PhysicalNames & Pick<InstallNames, "levelOf" | "head" | "levels">
+type CatalogNames = PhysicalNames & Pick<InstallNames, "levelOf" | "head" | "levels" | "types">
 
 /**
  * The stored tables of a law model under its installed names, each by its name's key
@@ -354,7 +353,7 @@ const lawCatalogOf = (
 						kind: "typed",
 						type: (bound) =>
 							namedType(
-								installationTypes(names.levelOf(relation)),
+								names.types,
 								identifierOf(
 									identity.hashRow(
 										relation,

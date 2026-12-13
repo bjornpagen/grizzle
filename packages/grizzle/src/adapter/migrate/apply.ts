@@ -1,5 +1,5 @@
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { Array as Arr, Effect, Option, Order, Result, type Scope } from "effect"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { Array as Arr, Clock, Effect, Option, Order, Result, type Scope } from "effect"
 import {
 	driftCheck,
 	type DriftFolder,
@@ -51,6 +51,10 @@ import {
 	type ConnectRefused,
 	type DriftCheckReason,
 	type DriftReason,
+	FolderRefused,
+	LedgerDamaged,
+	type LockHolder,
+	LockWaitExpired,
 	MigratorPreloads,
 	OrphansUnadopted,
 	OwnedByAnother,
@@ -95,6 +99,9 @@ import {
 	ledgerPresence,
 	ledgerRowsRead,
 	ledgerStateOf,
+	rootedLedgerRead,
+	rootedRunRead,
+	rootedStatementsFor,
 	runExistsRead,
 	runPresence,
 	runRecord,
@@ -167,6 +174,7 @@ import {
 	type RunVerdict,
 	runStep,
 	ledgerRunTableName,
+	ledgerTableName,
 	loadedModuleColumns,
 	planAdviceModule,
 	type PlanAdvice,
@@ -177,7 +185,11 @@ import {
 	sqlstates,
 	statementOrigin,
 	textArrayParam,
-	textParam
+	textParam,
+	internalsSchema,
+	malformedArtifact,
+	movesRootedLedger,
+	autovacuumProbe
 } from "#compiler/plan/migrate.ts"
 import type {
 	FolderLaws,
@@ -453,6 +465,189 @@ const guardedTables: CatalogQuery<string> = (() => {
 	}
 })()
 
+/** A table of the installation a session other than the runner's holds a granted lock on, in the lock's mode as
+ * pg_locks names it (lockHoldersRead). */
+interface HeldTable {
+	readonly holder: LockHolder
+	readonly table: ObjectName
+	readonly mode: string
+}
+
+/**
+ * Each table of the schemas $1 a session other than this one holds a granted lock on, with the lock's mode and that
+ * session: its pid, its backend's type, its role, its application name and its state, what LockWaitExpired names it
+ * by. Read as the migrating role: pg_locks shows it every lock and its mode, and pg_stat_activity every session's pid,
+ * but the rest of a session another role runs only under pg_read_all_stats (utils/adt/pgstatfuncs.c), an autovacuum
+ * worker's among them, which reads as empty; so the runner probes a table by the mode it is held in, never by who
+ * holds it (underLockWait).
+ */
+const lockHoldersRead: CatalogQuery<HeldTable> = (() => {
+	const l = C.from("pg_locks", "l")
+	const c = C.from("pg_class", "c")
+	const n = C.from("pg_namespace", "n")
+	const a = C.from("pg_stat_activity", "a")
+	return {
+		sql: emitCatalog(
+			C.query(
+				[
+					C.asText(a.col("pid")),
+					C.coalesce([C.asText(a.col("backend_type")), C.text("")]),
+					C.coalesce([C.asText(a.col("usename")), C.text("")]),
+					C.coalesce([C.asText(a.col("application_name")), C.text("")]),
+					C.coalesce([C.asText(a.col("state")), C.text("")]),
+					C.asText(n.col("nspname")),
+					C.asText(c.col("relname")),
+					C.asText(l.col("mode"))
+				],
+				[l.item, c.item, n.item, a.item],
+				[
+					C.eq(l.col("relation"), c.col("oid")),
+					C.eq(c.col("relnamespace"), n.col("oid")),
+					C.eq(l.col("pid"), a.col("pid")),
+					C.eq(l.col("granted"), C.bool(true)),
+					C.ne(a.col("pid"), C.catalogCall("pg_backend_pid", [])),
+					C.any(n.col("nspname"), C.arrayParam(1, "text"))
+				]
+			)
+		),
+		what: "a session holding a lock on the installation's tables",
+		row: ([pid, backend, user, application, state, schema, name, mode]) =>
+			pid === undefined ||
+			backend === undefined ||
+			user === undefined ||
+			application === undefined ||
+			state === undefined ||
+			schema === undefined ||
+			name === undefined ||
+			mode === undefined
+				? undefined
+				: {
+						holder: { pid: Number(pid), backend, user, application, state },
+						table: { schema, name },
+						mode
+					}
+	}
+})()
+
+/**
+ * The server's deadlock_timeout in milliseconds, pg_settings' own unit for it: how long PostgreSQL lets a lock wait
+ * before it checks the wait for a cycle, the interval the apply runner tries a refused NOWAIT lock again at (runFile).
+ */
+const deadlockTimeoutRead: CatalogQuery<number> = (() => {
+	const st = C.from("pg_settings", "s")
+	return {
+		sql: emitCatalog(
+			C.query(
+				[C.asText(st.col("setting"))],
+				[st.item],
+				[C.eq(st.col("name"), C.text("deadlock_timeout"))]
+			)
+		),
+		what: "the server's deadlock_timeout",
+		row: ([setting]) => (setting === undefined ? undefined : Number(setting))
+	}
+})()
+
+/** The mode an autovacuum worker holds its table in, as pg_locks names it (VACUUM's and ANALYZE's lock). */
+const autovacuumMode = "ShareUpdateExclusiveLock"
+
+/**
+ * A transaction of the apply runner, `attempt`, under the run's lock wait (LockWait). It takes every lock it needs
+ * first, NOWAIT, the ledger's and a crossing's (relocate.ts upFront): a conflict refuses it at once (55P03,
+ * `lockRefused`), rolled back holding nothing, so it never waits in a lock's queue, where every Db transaction's fence
+ * (ACCESS SHARE NOWAIT) behind it would be refused; and it is tried again each deadlock_timeout until the wait ends,
+ * then refused LockWaitExpired naming the sessions holding the installation's tables (the schemas `levels`). Any other
+ * failure is `failed`'s.
+ *
+ * A NOWAIT request never waits, so PostgreSQL never cancels an autovacuum worker for it: only a waiter's deadlock check
+ * does, once it has waited deadlock_timeout on a worker that blocks it directly and is not preventing wraparound
+ * (storage/lmgr/proc.c ProcSleep). So after a refusal, every table held in an autovacuum worker's mode, SHARE UPDATE
+ * EXCLUSIVE, is probed, in a transaction of the runner's own that holds no other lock (deploy/ledger/ledger.ts
+ * autovacuumProbe): that same mode, which waits on the holder and conflicts with no read or write, so no Db transaction
+ * is refused while it waits, bounded by a lock_timeout of twice deadlock_timeout, the check's own interval and one more
+ * for the worker's abort; the attempt is then tried again at once. The probe reads the holder by its mode alone
+ * (lockHoldersRead), so PostgreSQL decides what it cancels: an autovacuum worker not preventing wraparound; any other
+ * holder (one preventing wraparound, a VACUUM a person runs) outlasts the probe, which ends refused holding nothing,
+ * and the tries go on, the holder named where the wait ends.
+ */
+const underLockWait = <E>(
+	session: MigrationSession,
+	schema: string,
+	at: RecordPlace,
+	levels: ReadonlyArray<string>,
+	lockWait: LockWait,
+	attempt: Effect.Effect<void, E>,
+	lockRefused: (failure: E) => boolean,
+	failed: (failure: E) => Effect.Effect<never, MigrateError<ApplyReason>>
+): Effect.Effect<void, MigrateError<ApplyReason>> => {
+	const unread = (failure: StatementFailure) => stopped(new LedgerUnread({ schema, failure }))
+	/** The installation's tables other sessions hold a lock on, read once a try is refused. */
+	const held = session
+		.apart([oneShotStatement(lockHoldersRead.sql, [textArrayParam(levels)])])
+		.pipe(
+			Effect.flatMap((answers) =>
+				Effect.fromResult(apartRows(lockHoldersRead, sentAnswer(answers, 0)))
+			),
+			Effect.mapError(unread)
+		)
+	/** The server's deadlock_timeout, the interval a refused try is tried again at. */
+	const interval = session.apart([oneShotStatement(deadlockTimeoutRead.sql, [])]).pipe(
+		Effect.flatMap((answers) =>
+			Effect.fromResult(apartRow(deadlockTimeoutRead, sentAnswer(answers, 0)))
+		),
+		Effect.mapError(unread)
+	)
+	/** The probe of each table held in an autovacuum's mode (see above), one transaction a table, in name order, so it
+	 * never holds one table's lock while it waits on another's; refused or granted alike. */
+	const probe = (workers: Arr.NonEmptyReadonlyArray<HeldTable>, step: number) =>
+		Effect.forEach(
+			Arr.dedupeWith(
+				Arr.sort(
+					Arr.map(workers, (w) => w.table),
+					Order.mapInput(Order.String, (t: ObjectName) => `${t.schema}.${t.name}`)
+				),
+				(a, b) => a.schema === b.schema && a.name === b.name
+			),
+			(table) =>
+				Effect.ignore(
+					session.transaction(
+						Arr.map(autovacuumProbe(table, 2 * step), (sql) => ({
+							stage: lockStage,
+							statement: oneShotStatement(sql.text, [])
+						}))
+					)
+				),
+			{ discard: true }
+		)
+	/** The attempt, tried since `started` (the clock's milliseconds), waited the time since then. */
+	const tried = (started: number): Effect.Effect<void, MigrateError<ApplyReason>> =>
+		Effect.catch(attempt, (failure: E) =>
+			lockRefused(failure)
+				? Effect.flatMap(
+						Effect.all([interval, held, Clock.currentTimeMillis]),
+						([step, tables, now]) => {
+							const waited = now - started
+							const workers = Arr.filter(tables, (t) => t.mode === autovacuumMode)
+							return waited + step > lockWait.millis
+								? new LockWaitExpired({
+										schema,
+										at,
+										waitedMillis: waited,
+										holders: Arr.dedupeWith(
+											Arr.map(tables, (t) => t.holder),
+											(x, y) => x.pid === y.pid
+										)
+									}).pipe(stopped, Effect.fail)
+								: Arr.isReadonlyArrayNonEmpty(workers)
+									? probe(workers, step).pipe(Effect.andThen(tried(started)))
+									: Effect.sleep(step).pipe(Effect.andThen(tried(started)))
+						}
+					)
+				: failed(failure)
+		)
+	return Effect.flatMap(Clock.currentTimeMillis, tried)
+}
+
 /**
  * The re-checks of a data step in the schemas $1, by schema and name: each function named $2 (core/identity.ts
  * dataStepRecheckName; physical/ddl/recheck.ts), one a level at most. What a custom migration's data step calls after
@@ -489,6 +684,9 @@ interface Planned {
 	readonly plan: ApplyPlan
 	/** Whether the ledger existed when the apply read it, under its apply lock. */
 	readonly ledger: LedgerTable
+	/** Where the ledger stood when the apply read it (LedgerAt): its root schema's, `rooted`, only before the crossing
+	 * carries it into the internals schema. */
+	readonly at: LedgerAt
 	/** Whether the ledger's run existed when the apply read it (Standing `run`). */
 	readonly run: "absent" | "present"
 	/**
@@ -512,6 +710,9 @@ interface Planned {
  */
 export interface Checked extends ParsedTarget {
 	readonly statements: LedgerStatements
+	/** The ledger's statements over its tables in the root schema itself (ledger.ts rootedStatementsFor), where an
+	 * installation laid out before the internals schema holds them: what the crossing reads and fences (LedgerAt). */
+	readonly rooted: LedgerStatements
 	readonly proofs: ProofStatements
 	readonly decoder: LiveDecoder
 	/** Every login its snapshot creates, by its role under the installation's role space (sign-in.ts snapshotLogins). */
@@ -524,20 +725,25 @@ export const checkTarget = (
 ): Result.Result<Checked, MigrateError<TargetReason>> =>
 	Result.flatMap(filledTarget(target, installation), (parsed) =>
 		Result.flatMap(statementsFor(parsed.schema), (statements) =>
-			toResult(proofStatements(parsed.schema)).pipe(
-				Result.mapError((error) => stopped(new LedgerUncompiled({ schema: parsed.schema, error }))),
-				Result.flatMap((proofs) =>
-					snapshotLogins(parsed.snapshot, installation.roles).pipe(
-						Result.mapError((error) =>
-							stopped(new SignInUnplanned({ schema: parsed.schema, error }))
-						),
-						Result.map((logins) => ({
-							...parsed,
-							statements,
-							proofs,
-							decoder: decoderRole(parsed.snapshot, installation.roles),
-							logins
-						}))
+			Result.flatMap(rootedStatementsFor(parsed.schema), (rooted) =>
+				toResult(proofStatements(internalsSchema(parsed.schema))).pipe(
+					Result.mapError((error) =>
+						stopped(new LedgerUncompiled({ schema: parsed.schema, error }))
+					),
+					Result.flatMap((proofs) =>
+						snapshotLogins(parsed.snapshot, installation.roles).pipe(
+							Result.mapError((error) =>
+								stopped(new SignInUnplanned({ schema: parsed.schema, error }))
+							),
+							Result.map((logins) => ({
+								...parsed,
+								statements,
+								rooted,
+								proofs,
+								decoder: decoderRole(parsed.snapshot, installation.roles),
+								logins
+							}))
+						)
 					)
 				)
 			)
@@ -576,7 +782,7 @@ const checkTargets = (
  * counted from the schema's first answer, every schema sending each. A ledger's rows and whether the proofs hold one are
  * read in the step after, where each table exists (standingReads).
  */
-const schemaReadOrder = ["owner", "ledger", "proofs", "run"] as const
+const schemaReadOrder = ["owner", "ledger", "proofs", "run", "rootedLedger", "rootedRun"] as const
 type SchemaRead = (typeof schemaReadOrder)[number]
 
 /** The statements of a schema's survey reads, in schemaReadOrder. */
@@ -586,7 +792,9 @@ const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
 		oneShotStatement(schemaOwner.sql, [textParam(schema)]),
 		ledgerExistsRead(schema),
 		proofsExistRead(schema),
-		runExistsRead(schema)
+		runExistsRead(schema),
+		rootedLedgerRead(schema),
+		rootedRunRead(schema)
 	]
 }
 
@@ -671,10 +879,18 @@ const readAnswer = (
 	read: SchemaRead
 ): ApartAnswer => sentAnswer(answers, at + schemaReadOrder.indexOf(read))
 
-/** What a schema's survey found standing under its apply lock: whether its ledger exists, its proofs' table, and its
- * ledger's run (ledger/ledger.ts runTable), which an installation an earlier grizzle made holds none of. */
+/**
+ * Where a schema's ledger stands: nowhere, before its first migration; in its internals schema, as this grizzle lays it
+ * out; or in its root schema itself, `rooted`, where a grizzle before the internals schema laid it, which only the
+ * crossing's folder reads and carries into the internals schema (runPlan): the survey's one reading of that layout.
+ */
+type LedgerAt = "absent" | "internals" | "rooted"
+
+/** What a schema's survey found standing under its apply lock: where its ledger stands (LedgerAt), its proofs' table,
+ * and its ledger's run where the ledger stands (ledger/ledger.ts runTable), which an installation an earlier grizzle made
+ * holds none of. */
 interface Standing {
-	readonly ledger: LedgerTable
+	readonly ledger: LedgerAt
 	readonly proofs: "absent" | "present"
 	readonly run: "absent" | "present"
 }
@@ -700,15 +916,34 @@ const surveySchema = (
 			return yield* new OwnedByAnother({ schema, owner, user }).pipe(stopped, Result.fail)
 		}
 		yield* lockHeld(lock)
-		const ledger = yield* Result.mapError(
+		const internals = yield* Result.mapError(
 			ledgerPresence(schema, readAnswer(answers, at, "ledger")),
+			stopped
+		)
+		const rooted = yield* Result.mapError(
+			ledgerPresence(schema, readAnswer(answers, at, "rootedLedger")),
 			stopped
 		)
 		const proofs = yield* readAnswer(answers, at, "proofs").pipe(
 			proofsPresence,
 			Result.mapError((failure) => stopped(new LedgerUnread({ schema, failure })))
 		)
-		const run = yield* Result.mapError(runPresence(schema, readAnswer(answers, at, "run")), stopped)
+		if (internals === "installed" && rooted === "installed") {
+			return yield* new LedgerDamaged({
+				schema,
+				error: malformedArtifact(
+					"ledger",
+					["schema"],
+					`one ledger of ${schema}; it stands both in ${internalsSchema(schema)} and in ${schema} itself`
+				)
+			}).pipe(stopped, Result.fail)
+		}
+		const ledger: LedgerAt =
+			internals === "installed" ? "internals" : rooted === "installed" ? "rooted" : "absent"
+		const run = yield* Result.mapError(
+			runPresence(schema, readAnswer(answers, at, ledger === "rooted" ? "rootedRun" : "run")),
+			stopped
+		)
 		return { ledger, proofs, run }
 	})
 
@@ -721,26 +956,45 @@ const surveySchema = (
 type StandingRead = "folders" | "files" | "proofs"
 
 const standingReads = (standing: Standing): ReadonlyArray<StandingRead> => [
-	...(standing.ledger === "installed" ? (["folders", "files"] as const) : []),
+	...(standing.ledger !== "absent" ? (["folders", "files"] as const) : []),
 	...(standing.proofs === "present" ? (["proofs"] as const) : [])
 ]
 
+/** The ledger's statements where `standing` finds it: its root schema's for a rooted ledger, else its internals'. */
+const standingLedger = (checked: Checked, standing: Standing): LedgerStatements =>
+	standing.ledger === "rooted" ? checked.rooted : checked.statements
+
 /** The statement of a schema's read `read` of what stands. */
-const standingStatement = (checked: Checked, read: StandingRead): BatchStatement => {
+const standingStatement = (
+	checked: Checked,
+	standing: Standing,
+	read: StandingRead
+): BatchStatement => {
 	switch (read) {
 		case "folders":
-			return ledgerRowsRead(checked.statements)[0]
+			return ledgerRowsRead(standingLedger(checked, standing))[0]
 		case "files":
-			return ledgerRowsRead(checked.statements)[1]
+			return ledgerRowsRead(standingLedger(checked, standing))[1]
 		case "proofs":
 			return proofRowsRead(checked.proofs)
 	}
+}
+
+/**
+ * How long a migrate run waits for the locks a file takes at once (a crossing's LOCK TABLE ... NOWAIT,
+ * deploy/diff/relocate.ts): the operator's window, stated for each run (`grizzle migrate --lock-wait <seconds>`), never a
+ * number of grizzle's. A file refused 55P03 holds nothing; the runner tries it again each deadlock_timeout until the wait
+ * ends, then refuses it (LockWaitExpired), naming the sessions that held the installation's tables.
+ */
+export interface LockWait {
+	readonly millis: number
 }
 
 /** One schema's plan from its ledger and its proofs as the survey read them, its replay's locks `replay`. */
 const planSchema = (
 	checked: Checked,
 	read: LedgerRead,
+	at: LedgerAt,
 	run: "absent" | "present",
 	proofs: ReadonlyMap<string, ProofRow>,
 	replay: number
@@ -749,6 +1003,7 @@ const planSchema = (
 		checked,
 		plan,
 		ledger: read.kind,
+		at,
 		run,
 		proofs,
 		replay
@@ -836,7 +1091,9 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		surveyed,
 		([c, standing]) => [c, standing, standingReads(standing)] as const
 	)
-	const sent = Arr.flatMap(reads, ([c, , names]) => Arr.map(names, (n) => standingStatement(c, n)))
+	const sent = Arr.flatMap(reads, ([c, standing, names]) =>
+		Arr.map(names, (n) => standingStatement(c, standing, n))
+	)
 	const stood = Arr.isReadonlyArrayNonEmpty(sent)
 		? yield* Effect.mapError(session.apart(sent), (failure) =>
 				stopped(new SurveyFailed({ failure }))
@@ -865,6 +1122,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 			planSchema(
 				c,
 				read,
+				standing.ledger,
 				standing.run,
 				proofs,
 				replayLocks(c.snapshot, (ident) => replayed.has(ident))
@@ -1093,19 +1351,22 @@ const runFile = (
 	schema: string,
 	planAdvice: PlanAdvice,
 	statements: LedgerStatements,
+	fenced: LedgerStatements,
 	folder: ParsedFolder,
 	file: ParsedFile,
 	ledger: FolderLedger,
 	run: RunRow,
-	broken: (failure: StatementFailure) => ReadonlyArray<LawId>
+	broken: (failure: StatementFailure) => ReadonlyArray<LawId>,
+	lockWait: LockWait
 ): Effect.Effect<void, MigrateError<ApplyReason>> => {
 	const at: FilePlace = { kind: "file", folder: folder.name, file: file.name }
 	/**
-	 * The level schemas of the snapshot the folder installs, root first (FolderLaws `schemas`): a custom folder's, the
+	 * The installation's internals schema, which holds its stored and unit tables and its data step's re-check, then the
+	 * level schemas of the snapshot the folder installs, root first (FolderLaws `schemas`): a custom folder's, the
 	 * snapshot it was written at, whose levels stand while it runs, never the apply's last target's, which a folder after
 	 * it may drop or add to.
 	 */
-	const levels = folder.meta.laws.schemas
+	const levels = [internalsSchema(schema), ...folder.meta.laws.schemas]
 	const advise = advised[planAdvice](statements)
 	const statementFailed = (index: number) => (failure: StatementFailure) =>
 		stopped(
@@ -1172,7 +1433,7 @@ const runFile = (
 			Arr.map(texts, (sql) => ({ stage, statement: oneShotStatement(sql, []) }))
 		const staged: ReadonlyArray<FileStatement> = [
 			...advise(file.standing.advice),
-			...fenceOf(statements, ledger),
+			...fenceOf(fenced, ledger),
 			...Arr.flatMap(steps, (step): ReadonlyArray<FileStatement> => {
 				switch (step.kind) {
 					case "advise":
@@ -1197,35 +1458,54 @@ const runFile = (
 			}),
 			...record(ledger)
 		]
-		return Effect.catch(
-			session.transaction(staged),
-			(failure: BatchFailure | InputTooLarge | StatementTooLarge) => {
-				switch (failure._tag) {
-					case "BatchRefused": {
-						const { stage } = defined(staged[failure.index], "the statement the server refused")
-						return Effect.flatMap(refusalOf(session, failure.failure), (refusal) =>
-							Effect.fail(refusedAt(stage, refusal))
-						)
-					}
-					case "CommitRefused":
-						return failure.failure.pipe(lawsFailed, Effect.fail)
-					case "CommitLost":
-						return new FileCommitLost({ schema, at }).pipe(stopped, Effect.fail)
-					case "BeginRefused":
-					case "RollbackRefused":
-					case "ConnectionLost":
-					case "DriverFailure":
-					case "UnreadableAnswer":
-					case "InputTooLarge":
-					case "StatementTooLarge":
-						return new TransactionFailed({
-							schema,
-							folder: folder.name,
-							file: file.name,
-							failure
-						}).pipe(stopped, Effect.fail)
+		/** A refusal of the file's transaction as the run states it, by the stage of the statement the server refused
+		 * (`refusedAt`), its COMMIT's, or the session's. */
+		const settled = (
+			failure: BatchFailure | InputTooLarge | StatementTooLarge
+		): Effect.Effect<never, MigrateError<ApplyReason>> => {
+			switch (failure._tag) {
+				case "BatchRefused": {
+					const { stage } = defined(staged[failure.index], "the statement the server refused")
+					return Effect.flatMap(refusalOf(session, failure.failure), (refusal) =>
+						Effect.fail(refusedAt(stage, refusal))
+					)
 				}
+				case "CommitRefused":
+					return failure.failure.pipe(lawsFailed, Effect.fail)
+				case "CommitLost":
+					return new FileCommitLost({ schema, at }).pipe(stopped, Effect.fail)
+				case "BeginRefused":
+				case "RollbackRefused":
+				case "ConnectionLost":
+				case "DriverFailure":
+				case "UnreadableAnswer":
+				case "InputTooLarge":
+				case "StatementTooLarge":
+					return new TransactionFailed({
+						schema,
+						folder: folder.name,
+						file: file.name,
+						failure
+					}).pipe(stopped, Effect.fail)
 			}
+		}
+		/** The NOWAIT locks the file's transaction takes first refused (55P03): the ledger's, or a statement's of its own,
+		 * a crossing's up-front lock (underLockWait). */
+		const lockRefused = (failure: BatchFailure | InputTooLarge | StatementTooLarge): boolean =>
+			failure._tag === "BatchRefused" &&
+			failure.failure.sqlstate === sqlstates.lockNotAvailable &&
+			(defined(staged[failure.index], "the statement the server refused").stage.kind === "lock" ||
+				defined(staged[failure.index], "the statement the server refused").stage.kind ===
+					"statement")
+		return underLockWait(
+			session,
+			schema,
+			at,
+			levels,
+			lockWait,
+			session.transaction(staged),
+			lockRefused,
+			settled
 		)
 	}
 	switch (file.standing.mode) {
@@ -1249,7 +1529,8 @@ const runFile = (
 					...runRows(statements, run),
 					recordOf("head", headRecord(statements, folder, filesBefore(folder, file)))
 				],
-				recorded: record("open")
+				recorded: record("open"),
+				lockWait
 			})
 	}
 }
@@ -1277,6 +1558,7 @@ const runApart = (
 		) => (failure: StatementFailure) => MigrateError<ApplyReason>
 		readonly entered: ReadonlyArray<FileStatement>
 		readonly recorded: ReadonlyArray<FileStatement>
+		readonly lockWait: LockWait
 	}
 ): Effect.Effect<void, MigrateError<ApplyReason>> =>
 	Effect.gen(function* () {
@@ -1289,7 +1571,9 @@ const runApart = (
 			statements,
 			{ kind: "folder", folder: of.at.folder },
 			of.entered,
-			ledger === "open" ? "installed" : ledger
+			ledger === "open" ? "installed" : ledger,
+			of.levels,
+			of.lockWait
 		)
 		for (const [index, sql] of file.statements.entries()) {
 			const answers = yield* Effect.mapError(
@@ -1302,7 +1586,16 @@ const runApart = (
 				return yield* aloneFailed(schema, of.at, index, guarded, refusal, of)
 			}
 		}
-		yield* recordAlone(session, schema, statements, of.at, of.recorded, "installed")
+		yield* recordAlone(
+			session,
+			schema,
+			statements,
+			of.at,
+			of.recorded,
+			"installed",
+			of.levels,
+			of.lockWait
+		)
 	})
 
 /** No guarded table: a no-transaction file no person wrote a statement of, whose statements the draft wrote. */
@@ -1478,10 +1771,11 @@ const bracketFailed = (
 	stopped(new BracketFailed({ schema, folder: at.folder, file: at.file, failure }))
 
 /**
- * Rows of the ledger, `rows`, at `at`, in a transaction of their own under the ledger's lock: a folder without files,
- * its row and its head, none of its files recorded; a no-transaction file entered before its first statement runs, so
- * the ledger holds the folder unfinished, stopped within the file, while its statements run alone and no Db runs then;
- * and that file's rows once its last statement ran.
+ * Rows of the ledger, `rows`, at `at`, in a transaction of their own under the ledger's lock, taken NOWAIT within the
+ * run's lock wait `lockWait` (underLockWait), the holders of the schemas `levels` named where it ends: a folder without
+ * files, its row and its head, none of its files recorded; a no-transaction file entered before its first statement
+ * runs, so the ledger holds the folder unfinished, stopped within the file, while its statements run alone and no Db
+ * runs then; and that file's rows once its last statement ran.
  */
 const recordAlone = (
 	session: MigrationSession,
@@ -1489,22 +1783,35 @@ const recordAlone = (
 	statements: LedgerStatements,
 	at: RecordPlace,
 	rows: ReadonlyArray<FileStatement>,
-	ledger: LedgerTable
+	ledger: LedgerTable,
+	levels: ReadonlyArray<string>,
+	lockWait: LockWait
 ): Effect.Effect<void, MigrateError<ApplyReason>> => {
 	const fence = fenceOf(statements, ledger)
 	const failed = (failure: StatementFailure) => stopped(new RecordFailed({ schema, at, failure }))
-	return Effect.mapError(
+	return underLockWait(
+		session,
+		schema,
+		at,
+		levels,
+		lockWait,
 		session.transaction([...fence, ...rows]),
+		(failure) =>
+			failure._tag === "BatchRefused" &&
+			failure.index < fence.length &&
+			failure.failure.sqlstate === sqlstates.lockNotAvailable,
 		(failure: BatchFailure | InputTooLarge | StatementTooLarge) => {
 			switch (failure._tag) {
 				case "BatchRefused":
-					return failure.index < fence.length
-						? lockFailed(schema, at, failure.failure)
-						: failed(failure.failure)
+					return Effect.fail(
+						failure.index < fence.length
+							? lockFailed(schema, at, failure.failure)
+							: failed(failure.failure)
+					)
 				case "CommitRefused":
-					return failed(failure.failure)
+					return failure.failure.pipe(failed, Effect.fail)
 				case "CommitLost":
-					return stopped(new FileCommitLost({ schema, at }))
+					return new FileCommitLost({ schema, at }).pipe(stopped, Effect.fail)
 				case "BeginRefused":
 				case "RollbackRefused":
 				case "ConnectionLost":
@@ -1512,29 +1819,108 @@ const recordAlone = (
 				case "UnreadableAnswer":
 				case "InputTooLarge":
 				case "StatementTooLarge":
-					return failed(failure)
+					return failure.pipe(failed, Effect.fail)
 			}
 		}
 	)
 }
 
+/** Where an installation's ledger stands: in its root schema, laid out before the internals schema, or in the internals
+ * schema (core/identity.ts internalsSchema). */
+type LedgerPlace = "rooted" | "internals"
+
+/** Where one file of a plan reads and writes the ledger: the place its fence locks, and the place its rows are written. */
+interface FilePlaces {
+	readonly fence: LedgerPlace
+	readonly records: LedgerPlace
+}
+
+/** Where one run of a plan stands: the ledger's place as it starts (a fileless folder's rows are written there), and
+ * each of its files' (FilePlaces), in order. */
+interface RunPlaces {
+	readonly before: LedgerPlace
+	readonly files: ReadonlyArray<FilePlaces>
+}
+
+/**
+ * Where each folder of `plan` records, read off the history it applies, one reading for a fresh installation and one
+ * laid out before the internals schema: the ledger stands where the folders before put it. It starts where the apply
+ * found it (`found`, LedgerAt); absent, where the plan's first folder creates it, its root schema for a folder drafted
+ * before the internals schema, else the internals schema. A file that moves a rooted ledger (movesRootedLedger), the
+ * crossing's first, takes the rooted ledger's fence and writes its rows into the internals schema, its own transaction
+ * having moved the ledger first; every file after it reads the internals schema. A plan whose history leaves the
+ * ledger in the root schema is `uncrossed`, naming its last folder: this grizzle reads the internals schema alone once
+ * the apply ends, so it runs none of it. A move outside one transaction is a defect of the draft (relocate.ts).
+ */
+const ledgerPlaces = (
+	plan: ApplyPlan,
+	found: LedgerAt
+):
+	| { readonly kind: "placed"; readonly runs: ReadonlyArray<RunPlaces> }
+	| { readonly kind: "uncrossed"; readonly folder: string } => {
+	const [first] = plan.runs
+	let place: LedgerPlace =
+		found === "absent"
+			? first !== undefined && createsTable(first.folder.files, plan.schema, ledgerTableName)
+				? "rooted"
+				: "internals"
+			: found
+	const runs: Array<RunPlaces> = []
+	for (const r of plan.runs) {
+		const before = place
+		const files = Arr.map(runFiles(r), (f): FilePlaces => {
+			const fence = place
+			if (fence === "rooted" && movesRootedLedger(plan.schema, f.statements)) {
+				if (f.standing.mode !== "transaction") {
+					return defect(
+						`the file ${r.folder.name}/${f.name} moves the ledger outside one transaction`
+					)
+				}
+				place = "internals"
+			}
+			return { fence, records: place }
+		})
+		runs.push({ before, files })
+	}
+	return place === "rooted"
+		? { kind: "uncrossed", folder: plan.runs.at(-1)?.folder.name ?? "none" }
+		: { kind: "placed", runs }
+}
+
 /** Runs a schema's plan. */
 const runPlan = Effect.fn("runPlan")(function* (
 	session: MigrationSession,
-	planned: Planned
+	planned: Planned,
+	lockWait: LockWait
 ): Effect.fn.Return<SchemaApplyReport, MigrateError<ApplyReason>> {
 	const { plan } = planned
-	const { statements, snapshot } = planned.checked
+	const { snapshot } = planned.checked
+	const history = ledgerPlaces(plan, planned.at)
+	if (history.kind === "uncrossed") {
+		return yield* new FolderRefused({
+			schema: plan.schema,
+			folder: history.folder,
+			refusal: { kind: "rootedUncrossed" }
+		}).pipe(stopped, Effect.fail)
+	}
+	/** The ledger's statements where it stands at `place` (LedgerPlace): the root schema's, or the internals schema's. */
+	const at = (place: LedgerPlace): LedgerStatements =>
+		place === "rooted" ? planned.checked.rooted : planned.checked.statements
 	/** The ledger exists once any transaction of the apply committed: the schema's first file creates it. */
 	let ledger = planned.ledger
 	/** The ledger's run stands once a folder that creates it ran (RunRow). */
 	let runStands = planned.run === "present"
 	const steps: Array<FolderStep> = []
-	for (const r of plan.runs) {
+	for (const [i, r] of plan.runs.entries()) {
+		const places = defined(history.runs[i], "the run's ledger places")
+		const statements = at(places.before)
 		const step = folderStep(r.folder.files)
 		steps.push(step)
 		const run: RunRow = runStands ? { kind: "kept", step } : { kind: "unmade" }
-		runStands = runStands || createsTable(r.folder.files, plan.schema, ledgerRunTableName)
+		runStands =
+			runStands ||
+			createsTable(r.folder.files, internalsSchema(plan.schema), ledgerRunTableName) ||
+			createsTable(r.folder.files, plan.schema, ledgerRunTableName)
 		if (r.folder.files.length === 0) {
 			yield* recordAlone(
 				session,
@@ -1546,24 +1932,29 @@ const runPlan = Effect.fn("runPlan")(function* (
 					...runRows(statements, run),
 					recordOf("head", headRecord(statements, r.folder, 0))
 				],
-				ledger
+				ledger,
+				[internalsSchema(plan.schema), ...r.folder.meta.laws.schemas],
+				lockWait
 			)
 			ledger = "installed"
 		}
 		/** A resumed or redrafted folder's row is the ledger's already; a started one's once its first file commits. */
 		let held: FolderLedger = r.kind === "start" ? ledger : "open"
 		const broken = brokenLaws(r.folder.meta.laws)
-		for (const f of runFiles(r)) {
+		for (const [j, f] of runFiles(r).entries()) {
+			const file = defined(places.files[j], "the file's ledger places")
 			yield* runFile(
 				session,
 				plan.schema,
 				snapshot.planAdvice,
-				statements,
+				at(file.records),
+				at(file.fence),
 				r.folder,
 				f,
 				held,
 				run,
-				broken
+				broken,
+				lockWait
 			)
 			held = "open"
 			ledger = "installed"
@@ -1777,26 +2168,32 @@ const driftAlongside = Effect.fn("driftAlongside")(function* (
 
 /**
  * `schema`'s ledger as an apply reads it (ledger.ts ledgerStateOf), in steps of statements apart: whether the ledger
- * exists, then, only where it does, its rows. A step the server does not answer is LedgerUnread.
+ * exists, in the internals schema or, laid out before it, in the root schema itself (`rooted`, LedgerAt), then, only
+ * where it does, its rows, by the statements of where it stands. A step the server does not answer is LedgerUnread.
  */
 export const readLedger = Effect.fn("readLedger")(function* (
 	session: MigrationSession,
 	schema: string,
 	statements: LedgerStatements
 ): Effect.fn.Return<LedgerState, MigrateError<ApplyReason>> {
+	const rooted = yield* Effect.fromResult(rootedStatementsFor(schema))
 	const apart = (read: readonly [BatchStatement, ...Array<BatchStatement>]) =>
 		Effect.mapError(session.apart(read), (failure) =>
 			stopped(new LedgerUnread({ schema, failure }))
 		)
-	const present = yield* apart([ledgerExistsRead(schema)])
-	const ledger = yield* ledgerPresence(schema, sentAnswer(present, 0)).pipe(
+	const present = yield* apart([ledgerExistsRead(schema), rootedLedgerRead(schema)])
+	const internals = yield* ledgerPresence(schema, sentAnswer(present, 0)).pipe(
 		Effect.fromResult,
 		Effect.mapError(stopped)
 	)
-	if (ledger === "absent") {
+	const inRoot = yield* ledgerPresence(schema, sentAnswer(present, 1)).pipe(
+		Effect.fromResult,
+		Effect.mapError(stopped)
+	)
+	if (internals === "absent" && inRoot === "absent") {
 		return ledgerStateOf(schema, { kind: "absent" })
 	}
-	const rows = yield* apart(ledgerRowsRead(statements))
+	const rows = yield* apart(ledgerRowsRead(internals === "installed" ? statements : rooted))
 	const read = yield* installedLedger(schema, [sentAnswer(rows, 0), sentAnswer(rows, 1)]).pipe(
 		Effect.fromResult,
 		Effect.mapError(stopped)
@@ -1819,7 +2216,7 @@ const recordProofs = (
 	const { schema, snapshot, proofs } = target
 	if (
 		held.kind === "held" ||
-		!Arr.some(snapshot.manifest.objects, (o) => o.ident === proofsIdent(schema))
+		!Arr.some(snapshot.manifest.objects, (o) => o.ident === proofsIdent(internalsSchema(schema)))
 	) {
 		return Effect.void
 	}
@@ -1853,10 +2250,11 @@ const recordProofs = (
  */
 export const applyOnSession = Effect.fn("applyOnSession")(function* (
 	session: MigrationSession,
-	targets: ReadonlyArray<CommittedTarget>
+	targets: ReadonlyArray<CommittedTarget>,
+	lockWait: LockWait
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
 	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation))
-	return yield* applyChecked(session, checked)
+	return yield* applyChecked(session, checked, lockWait)
 }, Effect.scoped)
 
 /** States every committed target's apply on a session as `grizzle plan` does (planChecked): binds every target
@@ -1891,7 +2289,8 @@ export const driftOnSession = Effect.fn("driftOnSession")(function* (
  */
 const applyChecked = Effect.fn("applyChecked")(function* (
 	session: MigrationSession,
-	checked: ReadonlyArray<Checked>
+	checked: ReadonlyArray<Checked>,
+	lockWait: LockWait
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
 	const { planned, given, signIn, orphans } = yield* surveyAll(session, checked)
 	const signIns = yield* resolveSignIns(
@@ -1908,7 +2307,7 @@ const applyChecked = Effect.fn("applyChecked")(function* (
 	).pipe(Effect.mapError((failure) => stopped(new OrphansUnadopted({ orphans: failure }))))
 	const reports: Array<SchemaApplyReport> = []
 	for (const p of planned) {
-		const report = yield* runPlan(session, p)
+		const report = yield* runPlan(session, p, lockWait)
 		reports.push(report)
 	}
 	yield* applySignIns(session, signIns)
@@ -2035,7 +2434,10 @@ export const planMigrations = Effect.fn("planMigrations")(function* (
 
 /** `grizzle migrate`: binds every target, then connects as the migration identity and applies every target. */
 export const applyMigrations = Effect.fn("applyMigrations")(function* (
-	input: MigrationInput
+	input: MigrationInput,
+	lockWait: LockWait
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
-	return yield* withCheckedSession(input, applyChecked)
+	return yield* withCheckedSession(input, (session, checked) =>
+		applyChecked(session, checked, lockWait)
+	)
 }, Effect.scoped)

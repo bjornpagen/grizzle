@@ -153,11 +153,26 @@ export const constantForms = [
 	"a crossed SQL constant",
 	"a crossed literal pack",
 	"a crossed PL/pgSQL constant",
-	"a crossed PL/pgSQL constant held under its name"
+	"a crossed PL/pgSQL constant held under its name",
+	"an installation at afa4dc6a, its unit bulk"
 ] as const
 
-/** What the crossing property reaches: each case, and each form of constant the cutover's record crossed. */
-export type CrossingFeature = CrossingCase | (typeof constantForms)[number]
+/**
+ * How a case's installation meets the crossing: installed at the cutover and holding its items there, then migrated by
+ * this grizzle; or installed fresh by this grizzle from the same history, the cutover's folder then the crossing, on an
+ * empty database, its items written once it stands.
+ */
+export const crossingPaths = [
+	"an installation at the cutover crossed",
+	"a fresh installation through the crossing"
+] as const
+
+/** A path of the crossing property (crossingPaths). */
+export type CrossingPath = (typeof crossingPaths)[number]
+
+/** What the crossing property reaches: each case, each form of constant the cutover's record crossed, and a unit's
+ * recorded borrows the crossing drops. */
+export type CrossingFeature = CrossingCase | CrossingPath | (typeof constantForms)[number]
 
 /** Every node of a committed manifest (`manifest`, its text), depth first: the JSON grizzle wrote, which it trusts. */
 const nodesOf = (manifest: string): ReadonlyArray<{ readonly [x: PropertyKey]: unknown }> => {
@@ -221,3 +236,60 @@ export const plConstantNames = (manifest: string): ReadonlySet<string> =>
 /** Whether a committed manifest (`manifest`, its text) holds a crossed constant. */
 export const holdsCrossedConstant = (manifest: string): boolean =>
 	Arr.some(nodesOf(manifest), (node) => node["kind"] === "crossedConstant")
+
+/**
+ * The grizzle commit whose format a recorded unit states how its calls borrow it: SCHEMA-195 Phase A, afa4dc6a, the last
+ * commit before every borrow became one form and g.unit lost its third argument. Its record holds Item's unit with its
+ * `borrows`, which the crossing's step drops (core/crossing.ts unitsBorrowedOneWay), the arm no earlier cutover, whose
+ * units state none, reaches.
+ */
+export const borrowsPin = "afa4dc6ac220f8b75df3ccfbe263890cdb866a51"
+
+/**
+ * The schema module's text under `name` as grizzle afa4dc6a spells it (borrowsPin): the crossing property's schema as this
+ * grizzle states it, Item's unit declared "bulk", a borrows its record states and this grizzle's does not.
+ */
+export const borrowsPinText = (name: string): string => `import * as g from "@bjornpagen/grizzle"
+const ItemId = g.str.regex("^it_[a-z0-9]{1,32}$")
+export const Kind = g.closed.unordered("Kind", ["choice", "text"])
+export const Item = g.relation(
+	"Item",
+	{ id: ItemId, kind: g.closedId(Kind), weight: g.numeric, step: g.numeric },
+	["id"]
+)
+export const Heft = g.closed.relation("Heft", { kind: g.closedId(Kind), w: g.int4 }, ["kind"], [
+	{ kind: "choice", w: 1 },
+	{ kind: "text", w: 2 }
+])
+const base = g.schema(${jsonText(name)}, [Kind, Heft, Item], [
+	g.unit("Item", { id: ItemId }, "bulk"),
+	g.mutable(Item),
+	g.check("Heavy", Item, (r) => g.Logic.ge(Heft.at("w", r.kind), 1))
+])
+const weights = g.query(base).rule((r) => {
+	const { id, weight, step } = g.v(Item, "item")
+	return r.match(Item, { id, weight, step }).find({ id, weight, step })
+})
+export const Weights = g.derived("Weights", weights)
+export const s = g.schema.extend([base], ${jsonText(`${name}_1`)}, [Weights], [
+	g.check("Bounded", Weights, (w) => g.Logic.ge(g.Num.round(w.weight, 0), g.Num.trunc(w.step, 0)))
+])
+const reader = g.role(s, "reader", g.wholeEntriesOf(s), { writes: {}, contexts: [], scope: {} })
+const writer = g.role(s, "writer", g.wholeEntriesOf(s), { writes: g.wholeWritesOf(s), contexts: [], scope: {} })
+const scaled = g.query(s).rule((r) => {
+	const { id, weight, step } = g.v(Item, "item")
+	return r
+		.match(Item, { id, weight, step })
+		.where(
+			g.Logic.eq(g.Num.round(weight, 0), g.param("rounded", g.numeric)),
+			g.Logic.eq(g.Num.trunc(step, 0), g.param("cut", g.numeric))
+		)
+		.find({ id, bucket: g.Logic.when(g.Num.nonzero(step), (k) => g.Num.mod(weight, k), weight) })
+})
+const server = g.login(s, "server", [reader, writer], {
+	connections: 1000,
+	sla: { millis: 600_000 },
+	workload: [g.workload(s, { item: Item, scaled })]
+})
+export const installations = { schemas: [s], logins: [server] }
+`

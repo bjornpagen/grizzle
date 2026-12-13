@@ -185,7 +185,7 @@ export const sentOf = (cleared: Cleared): Sent => {
 			)
 		),
 		advice: Arr.join(
-			Arr.flatMap(changes, (change) => [change.program.advice.bound, change.program.advice.staged]),
+			Arr.map(changes, (change) => change.program.advice),
 			" "
 		)
 	}

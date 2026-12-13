@@ -648,10 +648,9 @@ export const addStamps = (
 		const params = stampParams(head, (f) => fieldColumnType(b.names, f.type).type)
 		const fn = stampFunction(b.names, clock, head, fnName, tableName, key, params)
 		const relations = headSources(instants, head).map((s) => s.relation)
-		const { level: at } = named
 		const ident = (kind: "table" | "function", of: typeof named.table | typeof named.stamp) =>
-			at.kind === "root" ? b.qualified(kind, of) : b.qualifiedOf(kind, at.relation, of)
-		const level = at.kind === "root" ? b.schemaNode : b.levelNode(at.relation)
+			b.qualified(kind, of)
+		const level = b.schemaNode
 		const revokeTable: Revoke = revokedFromPublic(["ALL"], { kind: "TABLE", names: [tableName] })
 		const revokeFunction: Revoke = revokedFromPublic(["EXECUTE"], {
 			kind: "FUNCTION",

@@ -172,6 +172,7 @@ export type IdentityKind =
 	| "functionOwner"
 	| "clockNow"
 	| "clockMoved"
+	| "lockProtocol"
 
 declare const identifierBrand: unique symbol
 /**

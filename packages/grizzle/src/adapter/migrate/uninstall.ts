@@ -34,6 +34,7 @@ import {
 	type Identifier,
 	identifierOf,
 	identity,
+	internalsSchema,
 	liveSlotOf,
 	textArrayParam
 } from "#compiler/plan/migrate.ts"
@@ -300,6 +301,7 @@ export const uninstallOnSession = Effect.fn("uninstallOnSession")(function* (
 	const published = Arr.dedupe(publications)
 	const candidates = [
 		...namespace.levels,
+		...Arr.map(targets, (t) => internalsSchema(targetSchema(t))),
 		...Arr.map([...namespace.levels], (level) => identifierOf(identity.wholeSchema(level))),
 		...Arr.flatMap(roles, (r) => (r.is.kind === "stem" ? [r.is.stem] : []))
 	]

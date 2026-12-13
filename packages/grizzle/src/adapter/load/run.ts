@@ -43,8 +43,7 @@ import {
 	inputApplyError,
 	refusalOf,
 	statementOrigin,
-	witnessContext,
-	wireTransport
+	witnessContext
 } from "#adapter/apply/run.ts"
 import type { MigrationConnection } from "#adapter/connection/config.ts"
 import {
@@ -1055,8 +1054,7 @@ const calledRefusal = (
 		}
 		const inputs = yield* encodedInputs(
 			entry,
-			{ params: read.success, bound: form.bound, members: members.success },
-			wireTransport
+			{ params: read.success, bound: form.bound, members: members.success }
 		).pipe(
 			Effect.catch((failure) =>
 				Effect.die(
@@ -1091,7 +1089,7 @@ const calledRefusal = (
 				load.fingerprint
 			),
 			writeImmediate(loaded.write.immediate),
-			form.write.advice[inputs.transport]
+			form.write.advice
 		)
 		const statements = inputs.written.statements
 		/**

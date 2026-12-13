@@ -16,7 +16,8 @@
  * - any other kind: its own lock shared, then each key in its mode, where its keys are at most K; else its own lock
  *   exclusive alone, which covers every key of it in either mode, so no key of it is taken.
  *
- * So every key a call takes stands under its kind's own lock, shared: a load apply that takes the kind exclusive waits
+ * A kind's own lock is the two-key form (write/borrow/lock.ts kindLockKey), so no other installation of the database
+ * takes it. So every key a call takes stands under its kind's own lock, shared: a load apply that takes the kind exclusive waits
  * for every call holding a key of it and every call after waits for the apply, and the apply holds the store alone.
  * K is the transaction's budget split over the kinds that may escalate: max_locks_per_transaction, less the reserve it
  * is handed (`reserveParam`), the entries of the server's table its transaction may hold beside its borrows, less the
@@ -69,7 +70,7 @@ import {
 	or,
 	types
 } from "#compiler/sql/build.ts"
-import { kindOfId } from "#compiler/write/borrow/lock.ts"
+import { kindLockKey, kindOfId } from "#compiler/write/borrow/lock.ts"
 
 export const borrowFunctionName: string = identifierOf(identity.borrow())
 
@@ -206,15 +207,20 @@ const record = (name: string, value: Expr): PlStatement =>
 		call("set_config", [lit.text(name, types.text), cast(value, types.text), lit.bool(true)])
 	)
 
-/** The lock `id` in the mode `exclusive`, one simple expression whatever the mode, counted among those taken. */
-const lock = (id: Expr, exclusive: Expr): ReadonlyArray<PlStatement> => [
+/**
+ * The lock of `key` in the mode `exclusive`, one simple expression whatever the mode, counted among those taken: a key's
+ * id, the one-key form, or a kind's own lock, the two-key form keyed by the oid of the root's ledger head and the kind's
+ * class (write/borrow/lock.ts kindLockKey), which no other installation of the database takes, however it numbers its
+ * classes, so a bulk call or a load apply of one installation never waits on, or holds up, another's.
+ */
+const lock = (key: ReadonlyArray<Expr>, exclusive: Expr): ReadonlyArray<PlStatement> => [
 	assign(
 		vars.taken,
 		cast(
 			{
 				kind: "case",
-				whens: [{ when: exclusive, result: call("pg_advisory_xact_lock", [id]) }],
-				else: call("pg_advisory_xact_lock_shared", [id])
+				whens: [{ when: exclusive, result: call("pg_advisory_xact_lock", key) }],
+				else: call("pg_advisory_xact_lock_shared", key)
 			},
 			types.text
 		)
@@ -317,7 +323,7 @@ const budgetWalk: PlStatement = {
  * transaction's settings say it holds is taken again in that mode, which adds no entry where it is held and takes it
  * where a setting was set by hand, so nothing the function reads decides a lock it skips.
  */
-const entered: ReadonlyArray<PlStatement> = [
+const entered = (schema: string): ReadonlyArray<PlStatement> => [
 	assign(vars.at, binary("+", v(vars.at.name), int(1))),
 	{
 		kind: "if",
@@ -328,7 +334,7 @@ const entered: ReadonlyArray<PlStatement> = [
 					eq(at(v(vars.wholes.name), v(vars.at.name)), int(whole.exclusive))
 				]),
 				body: [
-					...lock(kindAt, lit.bool(true)),
+					...lock(kindLockKey(kindAt, schema), lit.bool(true)),
 					appended(vars.ownedNow, kindAt),
 					assign(vars.takesKeys, lit.bool(false))
 				]
@@ -347,14 +353,14 @@ const entered: ReadonlyArray<PlStatement> = [
 					)
 				]),
 				body: [
-					...lock(kindAt, lit.bool(false)),
+					...lock(kindLockKey(kindAt, schema), lit.bool(false)),
 					appended(vars.sharedNow, kindAt),
 					assign(vars.takesKeys, lit.bool(true))
 				]
 			}
 		],
 		else: [
-			...lock(kindAt, lit.bool(true)),
+			...lock(kindLockKey(kindAt, schema), lit.bool(true)),
 			appended(vars.ownedNow, kindAt),
 			assign(vars.takesKeys, lit.bool(false))
 		]
@@ -362,11 +368,12 @@ const entered: ReadonlyArray<PlStatement> = [
 ]
 
 /** The second walk: each kind's own lock as it enters it, then each of its keys it takes, in order. */
-const locksWalk: PlStatement = eachId([
-	assign(vars.kind, kindOfId(idAt)),
-	when(or([eq(v(vars.at.name), int(0)), ne(v(vars.kind.name), kindAt)]), entered, []),
-	when(and([v(vars.takesKeys.name), ne(idAt, v(vars.kind.name))]), lock(idAt, exclusiveAt), [])
-])
+const locksWalk = (schema: string): PlStatement =>
+	eachId([
+		assign(vars.kind, kindOfId(idAt)),
+		when(or([eq(v(vars.at.name), int(0)), ne(v(vars.kind.name), kindAt)]), entered(schema), []),
+		when(and([v(vars.takesKeys.name), ne(idAt, v(vars.kind.name))]), lock([idAt], exclusiveAt), [])
+	])
 
 const emptyIds = lit.text("{}", arrayType(types.bigint))
 
@@ -422,7 +429,7 @@ export const borrowFunctionDdl = (schema: string): readonly [CreateFunction, Rev
 				assign(vars.took, int(0)),
 				assign(vars.at, int(0)),
 				assign(vars.takesKeys, lit.bool(false)),
-				locksWalk,
+				locksWalk(schema),
 				record(borrowedSettings.held, binary("+", v(vars.held.name), v(vars.took.name))),
 				record(
 					borrowedSettings.sharedKinds,

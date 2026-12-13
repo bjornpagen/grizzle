@@ -96,8 +96,7 @@ import {
 	isValuesTarget,
 	isVolatileCall,
 	overRowsOf,
-	presentItems,
-	boundArraysOf
+	presentItems
 } from "#compiler/sql/ast.ts"
 import { arrayOf, rewrittenInside, types } from "#compiler/sql/build.ts"
 import { type Assignments, mapValues } from "#compiler/sql/generation.ts"
@@ -630,8 +629,8 @@ export class Transform {
 					}
 					case "input": {
 						const columns = mapNonEmptyKept(source.arrays.columns, (c) => {
-							const array = this.arrayColumn(c.array)
-							return array === c.array ? c : { ...c, array }
+							const definition = this.columnDefinition(c.definition)
+							return definition === c.definition ? c : { ...c, definition }
 						})
 						return columns === source.arrays.columns
 							? item
@@ -1371,6 +1370,11 @@ export class Transform {
 				const value = this.expr(s.value)
 				return value === s.value ? s : { ...s, value }
 			}
+			case "deleteEach": {
+				const query = this.setQuery(s.query)
+				const table = this.name(s.table, "relation")
+				return query === s.query && table === s.table ? s : { ...s, query, table }
+			}
 			case "forQuery": {
 				const query = this.setQuery(s.query)
 				const body = this.plStatements(s.body)
@@ -1591,6 +1595,14 @@ export class Transform {
 					return name === s.name && to === s.to && args === s.args ? s : { ...s, name, to, args }
 				}
 				return name === s.name && to === s.to ? s : { ...s, name, to }
+			}
+			case "setSchema": {
+				const name = this.name(s.name, objectSpace(s.object))
+				if (s.object === "FUNCTION") {
+					const args = mapList(s.args, (t) => this.type(t))
+					return name === s.name && args === s.args ? s : { ...s, name, args }
+				}
+				return name === s.name ? s : { ...s, name }
 			}
 			case "replaceConstant": {
 				const constant = this.createConstant(s.constant)
@@ -1991,12 +2003,11 @@ const placeholderHooks = (note: (p: PlaceholderReading) => void): AstHooks => ({
 					})
 					break
 				case "columns":
-				case "input":
-					for (const c of (arrays.kind === "input" ? boundArraysOf(arrays.arrays) : arrays)
-						.columns) {
+					for (const c of arrays.columns) {
 						note({ number: c.array.number, read: arrayReading(c) })
 					}
 					break
+				case "input":
 				case "carried":
 				case "setting":
 					break

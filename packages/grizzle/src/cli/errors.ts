@@ -246,7 +246,9 @@ export const generateFlags = {
 	repeated: ["rename", "drop", "writes"]
 } as const
 export type SwitchFlag = (typeof generateFlags.switches)[number]
-export type ValuedFlag = (typeof generateFlags.valued)[number]
+/** The valued flag only `grizzle migrate` takes: `--lock-wait <seconds>`, the run's lock wait (apply.ts LockWait). */
+export const lockWaitFlag = "lock-wait"
+export type ValuedFlag = (typeof generateFlags.valued)[number] | typeof lockWaitFlag
 export type RepeatedFlag = (typeof generateFlags.repeated)[number]
 type Flag = SwitchFlag | ValuedFlag
 
@@ -270,7 +272,7 @@ export const commandFlags: { readonly [C in CommandName]: Flags } = {
 	"draft-key": generateFlags,
 	check: { switches: ["phases"], valued: [], repeated: [] },
 	plan: deployFlags,
-	migrate: deployFlags,
+	migrate: { switches: [], valued: ["schema", lockWaitFlag], repeated: [] },
 	drift: deployFlags,
 	"vacuum-analyze": deployFlags,
 	reindex: deployFlags,
@@ -307,6 +309,8 @@ type ArgumentFault =
 	| { readonly kind: "repeatedFlag"; readonly flag: Flag }
 	| { readonly kind: "flagWithoutValue"; readonly flag: ValuedFlag | RepeatedFlag }
 	| { readonly kind: "unnamedCustom"; readonly command: DraftingCommand }
+	| { readonly kind: "noLockWait" }
+	| { readonly kind: "badLockWait"; readonly value: string }
 
 /** The command line does not parse, for `fault` (args.ts). */
 export class ArgumentsRefused extends Data.TaggedError("ArgumentsRefused")<{
@@ -338,6 +342,10 @@ export class ArgumentsRefused extends Data.TaggedError("ArgumentsRefused")<{
 				return `--${fault.flag} needs a value`
 			case "unnamedCustom":
 				return `grizzle ${fault.command} --custom needs --name: a custom migration is named by its data step`
+			case "noLockWait":
+				return `grizzle migrate needs --lock-wait <seconds>: how long it waits for the locks a folder takes at once, the window the run may hold the installation's writers off`
+			case "badLockWait":
+				return `--lock-wait takes a whole number of seconds, 0 or more, not ${Formatter.format(fault.value)}`
 		}
 	}
 }

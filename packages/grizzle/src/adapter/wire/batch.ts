@@ -25,7 +25,6 @@ import {
 	sqlstateClass,
 	sqlstates,
 	type StatementName,
-	statementNameBytes,
 	textParam,
 	type WriteText,
 	xidRead
@@ -73,7 +72,7 @@ import {
 	unsettled,
 	type XidSeen
 } from "#adapter/wire/session.ts"
-import type { BindFrame, StageStep, WriteImmediate } from "#compiler/plan/change.ts"
+import type { StageStep, WriteImmediate } from "#compiler/plan/change.ts"
 import type {
 	EmittedText,
 	EncodingFailure,
@@ -110,6 +109,12 @@ export type BatchStatement = PreparedStatement | OneShotStatement
 export type FramedStatement = BatchStatement | CopyStatement
 
 /**
+ * The text of a named prepared statement: a served login's (WriteText), or the xid read every committing flight ends
+ * with (engine runtime/settle.ts xidRead).
+ */
+export type PreparedText = WriteText | SettleText
+
+/**
  * A served statement: its text runs as its named prepared statement (core/prepared.ts), which pg parses on the
  * session's first use of its name and binds on every use after, so PostgreSQL parses and plans it once per session.
  * Its text is named where generate serves it, so nothing names it per call. Its rows go to its intake as they arrive
@@ -117,7 +122,7 @@ export type FramedStatement = BatchStatement | CopyStatement
  */
 export interface PreparedStatement {
 	readonly _tag: "prepared"
-	readonly text: Prepared<WriteText>
+	readonly text: Prepared<PreparedText>
 	readonly params: ReadonlyArray<Param>
 	readonly intake: RowIntake
 	/** The session tables it names (SessionTable), which its session makes before the flight that sends it. */
@@ -179,7 +184,7 @@ export const copyStatement = (step: StageStep): CopyStatement => ({ _tag: "copy"
  * login's, whose stages its flight's COPYs name, and the ledger's and a load's own of the store alone.
  */
 export const preparedStatement = (
-	text: Prepared<WriteText>,
+	text: Prepared<PreparedText>,
 	params: ReadonlyArray<Param>
 ): PreparedStatement => ({ _tag: "prepared", text, params, intake: keptRows, tables: [] })
 
@@ -380,8 +385,8 @@ const clockText = (clock: FrameClock): string => {
 
 /**
  * A Db's transaction before the advice it is planned under: framed as a transaction is, begun by the Db's prologue (see
- * the header), its prologue stating `clock` for the installation's clock. A change's is this until its call's
- * transport is measured, which decides its advice (engine runtime/write/flight.ts WriteAdvice, apply/run.ts
+ * the header), its prologue stating `clock` for the installation's clock. A change's is this until its call is
+ * measured, then planned under its write's advice (engine runtime/write/flight.ts ServedWrite `advice`, apply/run.ts
  * fittedMeasured).
  */
 export type UnadvisedFrame = Transaction & {
@@ -433,7 +438,8 @@ export type FenceStep = "lock" | "guard"
 /**
  * Why the fence refused, from the server's refusal of its `step`, or none for any other refusal: the lock refused at once
  * (55P03) while a migration holds or awaits it; the guard's 55Z02, a folder unfinished, and 55Z01, another latest
- * target. The one reading of a fence's refusal, every Db transaction's (asDb).
+ * target. The one reading of a fence's refusal, every Db transaction's (asDb). A session reaches the fence only past its
+ * seal (wire/pool.ts sealRefused), which found the internals schema, so the fence's ledger absent is no Behind.
  */
 export const fenceReason = (step: FenceStep, failure: ServerError): Option.Option<StaleReason> => {
 	switch (step) {
@@ -608,8 +614,8 @@ const immediateStep: Position<never> = { kind: "immediate" }
  */
 const xidStep: Position<never> = { kind: "xid" }
 
-/** The statement of xidStep. */
-const xidStatement: OneShotStatement = oneShotStatement(xidRead, [])
+/** The statement of xidStep: the xid read's named prepared statement, planned once a session. */
+const xidStatement: PreparedStatement = preparedStatement(xidRead, [])
 
 const endStep: Position<never> = { kind: "end" }
 
@@ -1733,8 +1739,8 @@ const expiredBy = <T>(transaction: Transaction, expiry: FlightExpiry<T>): Effect
  *   CommitRefused nor CommitLost (`AloneFailure`).
  * - A flight ends when every query has been answered and the ReadyForQuery after the last one has been read, so a
  *   session is never handed on with an answer still to come.
- * - Statements. A served statement runs as its named prepared statement (PreparedStatement): pg sends its Parse,
- *   inside the flight's one write, right before its Bind, only where its connection has not parsed the name yet, and
+ * - Statements. A served statement, and a committing flight's xid read, runs as its named prepared statement
+ *   (PreparedStatement): pg sends its Parse, inside the flight's one write, right before its Bind, only where its connection has not parsed the name yet, and
  *   pg's own record of each connection's names (parsedStatements, set at ParseComplete, and submittedNamedStatements,
  *   dropped with an ErrorResponse to the query that sent its Parse) decides it, so a new or recycled connection parses
  *   each name again on its first use and nothing outlives its connection. A name used twice in one flight is parsed
@@ -2157,18 +2163,6 @@ const bindFixedBytes =
 
 /** Every fixed field of one parameter of a Bind message (bindParamFields) summed: its bytes besides its value's. */
 const bindParamFixedBytes = bindParamFields.format + bindParamFields.length
-
-/**
- * The bytes of a Bind message beside its parameters' texts, as the engine measures the statements it cuts by
- * (runtime/write/transport.ts inForce, BindFrame): `statement`, its fields of fixed size (bindFields) and a served
- * statement's name (core/prepared.ts statementNameBytes), since every statement it cuts is one;
- * `parameter`, each parameter's fields of fixed size (bindParamFields). A Bind message bindLength measures is never
- * longer than the frame and its texts.
- */
-export const bindFrame: BindFrame = {
-	statement: bindFixedBytes + statementNameBytes,
-	parameter: bindParamFixedBytes
-}
 
 /**
  * The bytes of the name `statement` runs under, as its Parse and Bind carry it: a served statement's, ASCII, and none

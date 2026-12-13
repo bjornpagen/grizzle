@@ -164,10 +164,8 @@ export const aSingleStatementSendsExactlyThePartsItsCallsInputsMayGiveRowsAssemb
 			},
 			{
 				file: "packages/engine/src/runtime/write/parted.ts",
-				original:
-					'\t\tconst number = this.#before + defined(this.#ranks.get(hole.hole), "a read placeholder\'s rank")',
-				replacement:
-					'\t\tconst number = defined(this.#ranks.get(hole.hole), "a read placeholder\'s rank")',
+				original: "\t\tconst number = this.#before + hole.hole",
+				replacement: "\t\tconst number = hole.hole",
 				why: "Each unit's placeholders numbered from $1 in every call, so a later unit's text names an earlier unit's values."
 			},
 			{

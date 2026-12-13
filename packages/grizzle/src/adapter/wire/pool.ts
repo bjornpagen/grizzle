@@ -63,14 +63,16 @@
 import { Array as Arr, Cause, Clock, Deferred, Effect, Exit, Option, Result } from "effect"
 import type { Scope } from "effect"
 import { type Deadline, passed, type Sla, transactionTimeoutOf } from "#adapter/deadline.ts"
-import { AdviceUnloaded } from "#adapter/errors/execution.ts"
+import { AdviceUnloaded, StaleSnapshot } from "#adapter/errors/execution.ts"
 import {
 	type AcquireRefusal,
 	AcquireTimedOut,
+	Behind,
 	ConnectionClosed,
 	LayerReleased,
 	type LeaseStage,
 	NoCancelKey,
+	SealBehind,
 	type ServerError
 } from "#adapter/errors/failures.ts"
 import { ownServices, type Runner } from "#adapter/services.ts"
@@ -178,10 +180,16 @@ interface Opened {
 /**
  * The seal's refusal as the lease reads it: the seal's 55Z04, a session whose backend did not load pg_plan_advice under
  * an installation whose advice is pinned (engine physical/ddl/session.ts libraryRefusals), is AdviceUnloaded, which
- * no session of the server can lease, and any other refusal the server's.
+ * no session of the server can lease; its function's schema absent (3F000), an installation not yet migrated to the
+ * layout the served file places its internals in, is SealBehind, which no session leases until a migration places them;
+ * and any other refusal the server's, the seal's function missing from a schema that stands (42883) among them.
  */
-export const sealRefused = (failure: ServerError): AdviceUnloaded | ServerError =>
-	failure.sqlstate === sqlstates.grizzleAdviceUnloaded ? new AdviceUnloaded() : failure
+export const sealRefused = (failure: ServerError): AdviceUnloaded | SealBehind | ServerError =>
+	failure.sqlstate === sqlstates.grizzleAdviceUnloaded
+		? new AdviceUnloaded()
+		: failure.sqlstate === sqlstates.invalidSchemaName
+			? new SealBehind({ error: failure })
+			: failure
 
 /**
  * A session's first lease's read: its reap window and its seal (engine physical/ddl/session.ts), in one flight, before
@@ -198,7 +206,7 @@ const firstRead = (
 	transactionTimeout: Sla
 ): Effect.Effect<
 	Option.Option<Opened>,
-	ApartFailure | ServerError | AdviceUnloaded | AcquireTimedOut
+	ApartFailure | ServerError | AdviceUnloaded | SealBehind | AcquireTimedOut
 > =>
 	Effect.flatMap(
 		byDeadline(
@@ -232,20 +240,26 @@ const firstRead = (
 	)
 
 /**
- * Why a lease handed no session: no session was acquired (AcquireRefusal), or the seal refused the one acquired, its
- * backend without pg_plan_advice under an installation whose advice is pinned (sealRefused), which a call surfaces as
- * itself, AdviceUnloaded, as it did when every transaction's guard refused it.
+ * Why a lease handed no session: no session was acquired (AcquireRefusal), or the seal refused the one acquired (sealRefused):
+ * its backend without pg_plan_advice under an installation whose advice is pinned, which a call surfaces as itself,
+ * AdviceUnloaded, as it did when every transaction's guard refused it; or the installation's internals absent where the
+ * served file places them (SealBehind).
  */
-export type LeaseRefusal = AcquireRefusal | AdviceUnloaded
+export type LeaseRefusal = AcquireRefusal | AdviceUnloaded | SealBehind
 
 /**
- * A lease's refusal as a call surfaces it: AdviceUnloaded as itself, and the acquisition's refusal as `wrapped` wraps it,
- * a read's ReadFailure or a write's TransportFailure.
+ * A lease's refusal as a call surfaces it: AdviceUnloaded as itself; SealBehind as StaleSnapshot whose reason is Behind,
+ * at the Db's snapshot `snapshot`; and the
+ * acquisition's refusal as `wrapped` wraps it, a read's ReadFailure or a write's TransportFailure.
  */
 export const leaseRefused =
-	<W>(wrapped: (reason: AcquireRefusal) => W) =>
-	(refusal: LeaseRefusal): W | AdviceUnloaded =>
-		refusal._tag === "AdviceUnloaded" ? refusal : wrapped(refusal)
+	<W>(snapshot: string, wrapped: (reason: AcquireRefusal) => W) =>
+	(refusal: LeaseRefusal): W | AdviceUnloaded | StaleSnapshot =>
+		refusal._tag === "AdviceUnloaded"
+			? refusal
+			: refusal._tag === "SealBehind"
+				? new StaleSnapshot({ reason: new Behind(), snapshot, error: refusal.error })
+				: wrapped(refusal)
 
 /**
  * What a first read or a probe failed with that refuses its lease as itself: the seal's refusal of the session's
@@ -253,14 +267,16 @@ export const leaseRefused =
  * failure, a dead session's among them.
  */
 const leaseRefusalIn = (
-	cause: Cause.Cause<ApartFailure | ServerError | AdviceUnloaded | AcquireTimedOut>
-): Option.Option<AdviceUnloaded | AcquireTimedOut> => {
+	cause: Cause.Cause<ApartFailure | ServerError | AdviceUnloaded | SealBehind | AcquireTimedOut>
+): Option.Option<AdviceUnloaded | SealBehind | AcquireTimedOut> => {
 	const failure = Cause.findError(cause)
 	if (Result.isFailure(failure)) {
 		return Option.none()
 	}
 	const found = failure.success
-	return found._tag === "AdviceUnloaded" || found._tag === "AcquireTimedOut"
+	return found._tag === "AdviceUnloaded" ||
+		found._tag === "SealBehind" ||
+		found._tag === "AcquireTimedOut"
 		? Option.some(found)
 		: Option.none()
 }

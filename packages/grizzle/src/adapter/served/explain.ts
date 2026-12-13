@@ -24,7 +24,7 @@ import {
 } from "#adapter/wire/batch.ts"
 import { leaseRefused } from "#adapter/wire/pool.ts"
 import { keptRows, type Session } from "#adapter/wire/session.ts"
-import type { FlightWrite, Transport } from "#compiler/plan/change.ts"
+import type { FlightWrite } from "#compiler/plan/change.ts"
 import type { OutputRows } from "#compiler/plan/common.ts"
 import {
 	type Advice,
@@ -171,7 +171,7 @@ const plansOf = Effect.fn("plansOf")(function* <R>(
 	const deadline = yield* dbCallDeadline(ctx)
 	const session = yield* Effect.mapError(
 		ctx.pool.lease(deadline),
-		leaseRefused((reason) => new ReadFailure({ reason }))
+		leaseRefused(ctx.prologue.snapshot, (reason) => new ReadFailure({ reason }))
 	)
 	const statements = yield* Effect.fromResult(made(session))
 	const outcomes = yield* runFramed(
@@ -244,7 +244,7 @@ export const explainChange = (
 	change: LoadedChange,
 	host: HostCall
 ): Effect.Effect<ReadonlyArray<StatementPlan>, ReadError, CallDeadline> =>
-	Effect.flatMap(boundChange(change, host, ctx.wire.transport), ({ inputs, backs }) => {
+	Effect.flatMap(boundChange(change, host), ({ inputs, backs }) => {
 		const entry = change.entry
 		/**
 		 * The write's statements as apply sends them (apply/run.ts writeStatements), after what they record is set to
@@ -263,17 +263,12 @@ export const explainChange = (
 					...Arr.flatMap(backs, (back) => explainedBy(estimate, back))
 				]
 			})
-		return plansOf(
-			ctx,
-			changeFrame,
-			entry.program.advice.bound,
-			explainedOf,
-			(statements, outcomes) =>
-				Result.all(
-					Arr.flatMap(statements, (e, index) =>
-						e.kind === "planned" ? [decodedAt(estimate, installed, e, index, outcomes)] : []
-					)
+		return plansOf(ctx, changeFrame, entry.program.advice, explainedOf, (statements, outcomes) =>
+			Result.all(
+				Arr.flatMap(statements, (e, index) =>
+					e.kind === "planned" ? [decodedAt(estimate, installed, e, index, outcomes)] : []
 				)
+			)
 		)
 	})
 
@@ -290,12 +285,11 @@ export interface BoundChange {
  */
 export const boundChange = (
 	change: LoadedChange,
-	host: HostCall,
-	transport: Transport
+	host: HostCall
 ): Effect.Effect<BoundChange, ReadError> =>
 	Effect.gen(function* () {
 		const inputs = yield* Effect.mapError(
-			hostInputs(change.entry, host, transport),
+			hostInputs(change.entry, host),
 			(reason) => new ReadFailure({ reason })
 		)
 		if (inputs.kind === "rejected") {

@@ -8,7 +8,7 @@ import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import { movedClockSetting } from "#compiler/core/clock.ts"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
-import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
+import { type Identity, identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -69,6 +69,7 @@ import type {
 	ManifestAlterTable,
 	Revoke
 } from "#compiler/sql/ast.ts"
+import { lex, type Token } from "#compiler/sql/lexer.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 
 import {
@@ -682,6 +683,39 @@ const emitted = (statement: SqlStatement): EmittedSql => {
 	return unwrap(emit(statement, emptyNameMap, costChosen))
 }
 
+/**
+ * The probe of the table `held` an autovacuum worker holds, one transaction of the apply runner's own for the one
+ * table, so it holds no other lock while it waits: the transaction's lock_timeout set to `timeoutMillis`, then the
+ * table's SHARE UPDATE EXCLUSIVE, which waits. The mode is the worker's own and conflicts with itself, so the probe waits on the worker directly, and the
+ * deadlock check PostgreSQL runs once the probe has waited deadlock_timeout cancels a worker that is not preventing
+ * wraparound (storage/lmgr/proc.c ProcSleep, deadlock.c FindLockCycleRecurseMember); it conflicts with no read or write
+ * (ACCESS SHARE, ROW EXCLUSIVE), so no Db transaction's fence is refused while it waits. Its end, granted or refused
+ * past its timeout, holds nothing (adapter/migrate/apply.ts underLockWait).
+ */
+export const autovacuumProbe = (
+	held: ObjectName,
+	timeoutMillis: number
+): ReadonlyArray<EmittedSql> => [
+	emitted(
+		provedSelect(
+			"oneRow",
+			[
+				targetAs(
+					call("set_config", [
+						lit.text("lock_timeout", types.text),
+						lit.text(`${timeoutMillis}ms`, types.text),
+						lit.bool(true)
+					]),
+					"c1"
+				)
+			],
+			[],
+			[]
+		)
+	),
+	emitted({ kind: "lockTable", tables: [held], mode: "SHARE UPDATE EXCLUSIVE", wait: "wait" })
+]
+
 /** The INSERT of one row of `columns` into `into`, its parameters `p` (parameterRow), `onConflict` its handling of a
  * key it repeats. */
 const insertRow = <C extends string>(
@@ -908,10 +942,12 @@ const resetRun = (schema: string): Delete => ({
 	returning: []
 })
 
-/** The runner's statements of `schema` (RunnerStatements): the ledger's ACCESS EXCLUSIVE, then the folder's and the
- * file's rows, the folder's row as the file enters (enterFile), and the ledger's head. */
+/** The runner's statements of `schema` (RunnerStatements): the ledger's ACCESS EXCLUSIVE, NOWAIT, so a transaction of
+ * the runner never waits in the ledger's queue, where every Db transaction's fence behind it is refused (the apply runner
+ * tries it again within its lock wait, adapter/migrate/apply.ts underLockWait); then the folder's and the file's rows,
+ * the folder's row as the file enters (enterFile), and the ledger's head. */
 const runnerAst = (schema: string): RunnerStatements<SqlStatement> => ({
-	exclusive: ledgerLock(schema, "ACCESS EXCLUSIVE", "wait"),
+	exclusive: ledgerLock(schema, "ACCESS EXCLUSIVE", "nowait"),
 	recordFolder: insertRow(ledgerName(schema), ledgerFolderColumns, folderParameters, {
 		kind: "columns",
 		columns: ["folder"],
@@ -1454,3 +1490,53 @@ export const ledgerState = (
 		}
 		return { kind: "complete", latest: complete.at(-1)?.target ?? empty, complete }
 	})
+
+/**
+ * Whether a file's statements `statements`, as its text splits them, move the ledger of the installation rooted at
+ * `root` out of the root schema into its internals schema (core/identity.ts internalsSchema): the first file of the
+ * folder that carries an installation laid out before the internals schema across (deploy/diff/relocate.ts), the one
+ * folder the apply runs against a ledger standing in the root schema itself (adapter/migrate/apply.ts LedgerAt
+ * `rooted`). A statement is compared by the tokens PostgreSQL's scanner reads in it (sql/lexer.ts lex), a closing
+ * semicolon aside, so its whitespace and comments never decide.
+ */
+export const movesRootedLedger = (root: string, statements: ReadonlyArray<string>): boolean => {
+	const moved = normalized(
+		emitted({
+			kind: "setSchema",
+			object: "TABLE",
+			name: { schema: root, name: ledgerTableName },
+			to: internalsSchema(root)
+		}).text
+	)
+	return statements.some((s) => normalized(s) === moved)
+}
+
+/**
+ * A statement's tokens as PostgreSQL's scanner reads them (sql/lexer.ts lex), each by its kind and its text, a word by
+ * the case PostgreSQL folds it to, and a closing semicolon dropped; a text the scanner refuses is never the move.
+ */
+const normalized = (text: string): string => {
+	const { tokens, error } = lex(text)
+	const last = tokens.at(-1)
+	const body = last?.kind === "punct" && last.text === ";" ? tokens.slice(0, -1) : tokens
+	return error === undefined ? JSON.stringify(body.map(tokenKey)) : `refused ${text}`
+}
+
+/** A token by what PostgreSQL reads it as: its kind and its text, a word's case folded, its place in the text aside. */
+const tokenKey = (t: Token): string => {
+	switch (t.kind) {
+		case "word":
+			return `word ${t.upper}`
+		case "dollar":
+			return `dollar ${t.tag} ${t.body}`
+		case "param":
+			return `param ${t.index}`
+		case "string":
+			return `string ${t.prefix ?? ""} ${t.text}`
+		case "quotedIdent":
+		case "number":
+		case "operator":
+		case "punct":
+			return `${t.kind} ${t.text}`
+	}
+}

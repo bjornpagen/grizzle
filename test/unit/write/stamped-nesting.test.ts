@@ -31,11 +31,9 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import { fieldColumnKey } from "#compiler/ir/law.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import type { JudgedRow } from "#compiler/runtime/write/witness.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
@@ -145,8 +143,7 @@ export const aNestedWriteUnderAStampedOwnerBindsEveryMemberWithItsOwnersStampLef
 				const bound = succeeded(
 					bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 						members,
-						params: {},
-						transport: inForce(bindFrame)
+						params: {}
 					}),
 					"the write binds"
 				)

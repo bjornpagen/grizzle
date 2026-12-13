@@ -11,7 +11,7 @@ import type { AppliedEdit, MigrateError } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { sha256ChunksHex } from "#compiler/core/sha256.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
@@ -530,7 +530,7 @@ const guardOf = (schema: string, fingerprint: string) =>
 		const substrate = yield* Substrate
 		const answered = yield* Effect.result(
 			substrate.admin.queryValues(
-				`SELECT ${quoteIdent(schema)}.${quoteIdent(snapshotGuardName)}($1::text)::text`,
+				`SELECT ${quoteIdent(internalsSchema(schema))}.${quoteIdent(snapshotGuardName)}($1::text)::text`,
 				[fingerprint]
 			)
 		)

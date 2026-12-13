@@ -14,7 +14,7 @@ import {
 	type ServedInput,
 	workloadReach
 } from "#adapter/served/login.ts"
-import { type CompiledServed, loadFilesOf, servedFileOf } from "#adapter/served/project.ts"
+import { type CompiledServed, loadFilesOf, servedFileOf, workloadRepeats } from "#adapter/served/project.ts"
 import {
 	type BorrowInstallation,
 	type ChangeRefused,
@@ -311,9 +311,9 @@ export const servedEntryOf = Effect.fn("servedEntryOf")(function* (
 	const mcp: LoginFile =
 		surface.kind === "plain"
 			? { kind: "none" }
-			: yield* fromEngine(mcpCatalogueText(file, surface.mcp)).pipe(
-					Effect.mapBoth({ onSuccess: textFile, onFailure: atLogin })
-				)
+			: yield* fromEngine(
+					mcpCatalogueText(file, surface.mcp, workloadRepeats(compiled.roles))
+				).pipe(Effect.mapBoth({ onSuccess: textFile, onFailure: atLogin }))
 	const served =
 		from.kind === "snapshot"
 			? []

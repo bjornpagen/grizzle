@@ -1224,9 +1224,9 @@ const namesOver = (installation: Installation, schema: string): Names => {
 	}
 }
 
-/** The names of a compiled installation under its declared schema. */
+/** The names of a compiled installation under its declared schema, its root level's. */
 export const installationNamesOf = (installation: Installation): Names =>
-	namesOver(installation, installation.names.schema)
+	namesOver(installation, installation.names.root)
 
 /**
  * An installed installation's names, under its installed schema: a migrated database holds the names a fresh

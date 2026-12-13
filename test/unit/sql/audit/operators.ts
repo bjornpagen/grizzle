@@ -38,7 +38,7 @@ import {
 	type WindowSpec,
 	ctesOfWith
 } from "#compiler/sql/ast.ts"
-import { boundArraysOf, functionColumnNames, isSetQuery, presentItems } from "#compiler/sql/ast.ts"
+import { functionColumnNames, isSetQuery, presentItems } from "#compiler/sql/ast.ts"
 import {
 	amongInside,
 	amongArray,
@@ -501,6 +501,8 @@ const bodiesOf = (s: PlStatement): ReadonlyArray<PlBody> => {
 			return [
 				{ body: s.body, rebuild: (at, statement) => ({ ...s, body: s.body.with(at, statement) }) }
 			]
+		case "deleteEach":
+			return []
 		case "forRange":
 		case "whenFound":
 		case "wholeReads":
@@ -2052,8 +2054,8 @@ const columnOfItem = (item: FromItem): Expr | undefined => {
 				item.alias,
 				item.source.kind === "count"
 					? undefined
-					: (item.source.kind === "input" ? boundArraysOf(item.source.arrays) : item.source)
-							.columns[0].definition.name
+					: (item.source.kind === "input" ? item.source.arrays : item.source).columns[0].definition
+							.name
 			)
 		case "context":
 			return at(item.alias, item.columns[0].column.name)

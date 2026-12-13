@@ -1,10 +1,6 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import {
-	headNonEmpty,
-	mapNonEmpty,
-	type NonEmptyReadonlyArray
-} from "@bjornpagen/grizzle-text/base/nonempty"
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { type QueryColumns, queryColumns } from "#compiler/analysis/theory/columns.ts"
 import type { PlanAdvice } from "#compiler/core/advice.ts"
@@ -361,7 +357,7 @@ export class InstallBuilder {
 	readonly settings: InstallSettings
 	/** Every native object of the law model, by kind. */
 	readonly natives: ReadonlyArray<NamedNative>
-	/** The root's schema, which every object of the installation's own is created after. */
+	/** The internals schema, `__grizzle_<root>`, which every object of the installation's own is created after. */
 	readonly schemaNode: Node<"setup">
 	/** Each level's schema, root first, by level index: every object of a level's relations is created after its own. */
 	readonly levelNodes: NonEmptyReadonlyArray<Node<"setup">>
@@ -464,7 +460,18 @@ export class InstallBuilder {
 			)
 		}
 		this.levelNodes = mapNonEmpty(input.owned.levels, levelNode)
-		this.schemaNode = headNonEmpty(this.levelNodes)
+		this.schemaNode = this.add(
+			{
+				kind: "schema",
+				ident: { kind: "schema", name: input.names.installation },
+				ddl: [{ kind: "createSchema", name: this.name(input.names.installation) }],
+				reasons: [
+					enforcement(`the internals of the installation rooted at schema ${input.owned.name}`)
+				],
+				phase: "setup"
+			},
+			[]
+		)
 		this.name(identity.refusal())
 		this.refusal = this.add(
 			{
@@ -605,7 +612,7 @@ export class InstallBuilder {
 		return [...this.#named]
 	}
 
-	/** The graph identity of an object `name` names in the root's schema. */
+	/** The graph identity of an object `name` names in the installation's internals schema. */
 	qualified(kind: QualifiedKind, name: Identity<IdentityKind>): NodeIdent {
 		return { kind, schema: this.names.installation, name }
 	}

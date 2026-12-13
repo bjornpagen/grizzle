@@ -245,8 +245,9 @@ grizzle check <config> [--phases]
     generated, resolved and untampered? (offline)
 grizzle plan <config> [--schema <schema>]
     what migrate would apply, one line a schema ending COMPATIBLE or BREAKING (applies nothing; exit 3 on BREAKING)
-grizzle migrate <config> [--schema <schema>]
-    apply pending migrations, then check the database against the snapshot as drift does
+grizzle migrate <config> --lock-wait <seconds> [--schema <schema>]
+    apply pending migrations, waiting at most <seconds> for a folder's locks taken at once, then check the
+    database against the snapshot as drift does
 grizzle drift <config> [--schema <schema>]
     does the database match the snapshot? (applies nothing; migrate ends with this check)
 grizzle vacuum-analyze <config> [--schema <schema>]
@@ -323,7 +324,7 @@ the run on stderr as it starts and ends, and changes nothing else the command wr
 refused, 2 usage error, 130 interrupted.
 
 The loop: change the schema in code, run `grizzle generate grizzle.config.ts`, read the SQL it drafts and resolve its
-markers, run `grizzle check grizzle.config.ts`, commit, and run `grizzle migrate grizzle.config.ts` from CI or the
+markers, run `grizzle check grizzle.config.ts`, commit, and run `grizzle migrate grizzle.config.ts --lock-wait <seconds>` from CI or the
 deploy.
 
 - **Drafted from a snapshot, never from a live database.** `generate` compares your schemas, their roles and logins,
@@ -817,7 +818,11 @@ any target of the run of compatible folders that ends at the latest one stays ad
 so the tasks of a blue/green deploy that still serve the previous served files keep running across an index build. A
 breaking folder refuses every `Db` while it runs and admits only its own target after it. A release that installs a
 new extension other than pg_trgm, or changes what earlier statements read, is a breaking one: ship it apart from the
-releases that only add indexes. A migration that
+releases that only add indexes. A change of the lock protocol, the order every call takes its locks in (each lock
+kind's rank, its class and whether it escalates past a call's budget), is breaking even where the schema change behind
+it installs nothing else: the installation holds the protocol's digest as the body of `grizzle_<root>.__lock_protocol()`,
+which no statement calls, and a migration that moves the protocol replaces it, a `CREATE OR REPLACE`, so no client of
+the old protocol runs beside one of the new. A migration that
 drops a role, a login, the decoder login or the function owner ends, right before its DROP ROLE, every session that
 holds a temporary object of it, and waits for each to exit: grizzle's own transactions make none, since a write's
 carriers travel in its transaction's settings, and no role or login holds `TEMPORARY` on the database, but a session

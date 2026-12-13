@@ -179,7 +179,7 @@ export const sealConstraintLaws = (owned: Owned): ReadonlyArray<TableConstraintL
 		}))
 	)
 
-/** The founding table of the sealed unit `unit`, in the installation's root schema. */
+/** The founding table of the sealed unit `unit`, in the installation's internals schema. */
 export const foundingTableOf = (names: InstallNames, unit: string): ObjectName =>
 	objectName(names.schema, identifierOf(identity.founding(unit)))
 

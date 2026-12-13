@@ -204,6 +204,7 @@ const lockNames = (names: BorrowNames) => {
  * rank, and its group by id and rank is its group by id.
  */
 const takenLocks = (
+	root: string,
 	arms: NonEmptyReadonlyArray<BorrowArm>,
 	terms: LockTerms,
 	{ id, exclusive, rank, each, locks }: ReturnType<typeof lockNames>,
@@ -214,14 +215,14 @@ const takenLocks = (
 		switch (a.kind) {
 			case "keyed":
 				return core(
-					[targetAs(keyedId(a, terms), id), mode, targetAs(terms(a.lock, "rank"), rank)],
+					[targetAs(keyedId(a, terms, root), id), mode, targetAs(terms(a.lock, "rank"), rank)],
 					a.keys.from,
 					a.keys.where
 				)
 			case "series":
 				return core(
 					[
-						targetAs(lockId(terms(a, "prefix"), a.relation, []), id),
+						targetAs(lockId(terms(a, "prefix"), root, a.relation, []), id),
 						mode,
 						targetAs(terms(a, "rank"), rank)
 					],
@@ -281,10 +282,11 @@ const takenLocks = (
 	}
 }
 
-/** The lock id of a keyed arm's key, under its kind's class field. */
-const keyedId = (a: KeyedArm, terms: LockTerms): Expr =>
+/** The lock id of a keyed arm's key, under its kind's class field, in the installation whose root is `root`. */
+const keyedId = (a: KeyedArm, terms: LockTerms, root: string): Expr =>
 	lockId(
 		terms(a.lock, "prefix"),
+		root,
 		a.lock.kind === "unit" ? a.lock.unit : a.lock.relation,
 		a.keys.fields
 	)
@@ -320,7 +322,7 @@ export const borrowQuery = (
 ): Select => {
 	const named = lockNames(names)
 	const carried = names.column(internal("the locks' one group"))
-	const taken = takenLocks(arms, terms, named, { kind: "carried", column: carried })
+	const taken = takenLocks(schema, arms, terms, named, { kind: "carried", column: carried })
 	return select(
 		grouped(
 			core(
@@ -352,7 +354,7 @@ const recordedBorrowQuery = (
 	borrowing: BorrowCall,
 	names: BorrowNames
 ): Select => {
-	const { ids, exclusive, from } = takenLocks(arms, terms, lockNames(names), {
+	const { ids, exclusive, from } = takenLocks(schema, arms, terms, lockNames(names), {
 		kind: "ungrouped"
 	})
 	const recorded = (setting: string, array: Expr, label: string) =>
@@ -471,7 +473,11 @@ export const buildGuard = (
 		)
 		const arm = (a: GuardArm): SourcedArm => {
 			const at = w.cx.supply.relation(internal("guarded keys"))
-			const site = core([targetAs(keyedId(a, lockTermsOf(params)), id)], a.keys.from, a.keys.where)
+			const site = core(
+				[targetAs(keyedId(a, lockTermsOf(params), w.names.schema), id)],
+				a.keys.from,
+				a.keys.where
+			)
 			const held = core(
 				[target(col(borrowed, id))],
 				[cteRef(borrowed)],

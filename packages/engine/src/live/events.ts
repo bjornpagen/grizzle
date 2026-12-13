@@ -219,18 +219,18 @@ export type InputBound =
 			readonly limit: number
 	  }
 	| {
-			readonly kind: "keys"
-			readonly document: number
-			readonly bytes: number
-			readonly limit: number
-	  }
-	| {
 			/**
 			 * A write's change of a stored relation past what one map of its rows holds (core/wire.ts
 			 * derivedMapMaxBytes): `document`, the write's place among a load's documents (0 for a served write's call),
 			 * and `bytes`, its change's measure (load/visible.ts entryBytes).
 			 */
 			readonly kind: "derived"
+			readonly document: number
+			readonly bytes: number
+			readonly limit: number
+	  }
+	| {
+			readonly kind: "keys"
 			readonly document: number
 			readonly bytes: number
 			readonly limit: number

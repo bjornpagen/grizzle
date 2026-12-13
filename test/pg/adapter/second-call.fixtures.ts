@@ -32,7 +32,7 @@ import { installFullWorld } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { refusedLaws } from "#test/support/refused.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
-import { openSession } from "#test/support/substrate/session.ts"
+import { superuserClient } from "#test/support/substrate/shared.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { fullWorld } from "#test/support/worlds.ts"
 
@@ -126,7 +126,10 @@ const tracked = [
 
 /**
  * What the cluster's statement statistics count of the case's database: every statement's plans and calls, and each
- * statement's plans by its query id, whether it ran in a function and its text, which a failure names.
+ * statement's plans by its role and query id, whether it ran in a function, and its role and text, which a failure
+ * names. They are read as the bootstrap superuser: pg_stat_statements shows a role without pg_read_all_stats another
+ * role's rows with no query id and no text, so the owner's read folded every row of the served login into one, and a
+ * statement the login planned again was counted and never named.
  */
 interface Counted {
 	readonly plans: number
@@ -218,14 +221,12 @@ export const runCalls = (calls: Calls, c: Case<SecondCallFeature>) =>
 				[]
 			)
 		}
-		const statistics = yield* openSession(substrate.cluster, {
-			database: pgCluster.owner,
-			credentials: substrate.owner,
-			label: "statement statistics"
-		})
+		const statistics = yield* Effect.orDie(
+			superuserClient(substrate.cluster, pgCluster.owner, "statement statistics")
+		)
 		const counted = Effect.map(
-			statistics.values(
-				"SELECT s.queryid::text || ' ' || s.toplevel::text, s.plans::int8, s.calls::int8, pg_catalog.left(s.query, 200), s.toplevel, EXISTS (SELECT FROM pg_catalog.pg_proc AS p WHERE p.proowner = s.userid AND p.proname LIKE '\\_\\_judge\\_%') FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text",
+			statistics.query(
+				"SELECT s.userid::text || ' ' || s.queryid::text || ' ' || s.toplevel::text, s.plans::int8, s.calls::int8, pg_catalog.pg_get_userbyid(s.userid)::text || ': ' || pg_catalog.left(s.query, 200), s.toplevel, EXISTS (SELECT FROM pg_catalog.pg_proc AS p WHERE p.proowner = s.userid AND p.proname LIKE '\\_\\_judge\\_%') FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text",
 				[substrate.database]
 			),
 			(rows): Counted => ({
@@ -241,8 +242,8 @@ export const runCalls = (calls: Calls, c: Case<SecondCallFeature>) =>
 									plans: Number(row[1]),
 									calls: Number(row[2]),
 									text: textOf(row[3]),
-									client: row[4] === true,
-									judge: row[5] === true
+									client: row[4] === "t",
+									judge: row[5] === "t"
 								}
 							] as const
 					)

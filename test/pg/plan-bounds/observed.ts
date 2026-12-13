@@ -35,6 +35,7 @@ import {
 } from "#adapter/wire/batch.ts"
 import type { Advice } from "#compiler/core/advice.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
 import type { NothingRecorded } from "#compiler/runtime/write/flight.ts"
 import {
 	bindsDoc,
@@ -62,6 +63,7 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { readOnce, writeAnswerOf, writeOnce } from "#test/support/calls.ts"
 import { bounded, framedNow, leaseOf } from "#test/support/deadline.ts"
+import { pgCluster } from "#test/support/env.ts"
 import { type Installed, installGenerated } from "#test/support/install-migrate.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { defaultPool, poolFor } from "#test/support/pg/adapter/support.ts"
@@ -69,6 +71,7 @@ import { lawPlanOf } from "#test/support/planner.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import type { RoleSetupError } from "#test/support/served-role.ts"
 import { testSql } from "#test/support/sql.ts"
+import { superuserClient } from "#test/support/substrate/shared.ts"
 import { Substrate, type SubstrateShape } from "#test/support/substrate/substrate.ts"
 import { makeTap } from "#test/support/wire-tap.ts"
 import { paramText } from "#test/support/wire.ts"
@@ -104,6 +107,19 @@ export interface Called {
 export interface Observed {
 	readonly installed: Installed
 	readonly calls: ReadonlyArray<Called>
+	/**
+	 * Each statement text the case's sessions ran under more than one query id, with how many (`entriesAcross`): every
+	 * write's call run again on a session of a second Db, compiled apart, pg_stat_statements tracking all.
+	 */
+	readonly splitTexts: ReadonlyArray<{ readonly text: string; readonly ids: number }>
+	/**
+	 * Each write whose call on the second Db's session sent other statements than its warm call on the first's: the
+	 * prepared names, each its text's digest (core/prepared.ts), one session sent and the other did not.
+	 */
+	readonly drifted: ReadonlyArray<{
+		readonly program: string
+		readonly names: ReadonlyArray<string>
+	}>
 	/** The same calls' statements replanned with every table that holds a page at scale (`atScale`). */
 	readonly scaled: ReadonlyArray<Called>
 }
@@ -191,6 +207,12 @@ const observed = (
 		const b = built(s, installed.declared)
 		const role = b.world.server.roles.app
 		const substrate = yield* Substrate
+		for (const setting of tracked) {
+			yield* substrate.admin.query(
+				`ALTER DATABASE ${quoteIdent(substrate.database)} SET ${setting}`,
+				[]
+			)
+		}
 		const tap = makeTap(substrate.cluster)
 		const db = yield* Effect.orDie(openServedDb(installed, role, {}))
 		const pool = yield* poolFor(installed.as(b.world.server), {
@@ -203,26 +225,31 @@ const observed = (
 		const loaded = yield* Effect.orDie(db.load(b.programs))
 		const texts = new Map<string, string>()
 		/** The statements `call` executes on the tapped session, each by its prepared name and the text parsed under it. */
-		const executedBy = <A, E>(call: Effect.Effect<A, E>) =>
-			Effect.gen(function* () {
-				const mark = tap.mark()
-				yield* Effect.orDie(call)
-				const window = tap.since(mark)
-				const executed: Array<Sent> = []
-				for (const m of window.frontend) {
-					if (m.type === "P") {
-						texts.set(m.name, m.text)
+		const executedOn =
+			(on: typeof tap) =>
+			<A, E>(call: Effect.Effect<A, E>) =>
+				Effect.gen(function* () {
+					const mark = on.mark()
+					yield* Effect.orDie(call)
+					const window = on.since(mark)
+					const executed: Array<Sent> = []
+					for (const m of window.frontend) {
+						if (m.type === "P") {
+							texts.set(m.name, m.text)
+						}
+						if (m.type === "B" && m.name !== "") {
+							executed.push({
+								name: m.name,
+								text: defined(texts.get(m.name), `the text of ${m.name}`),
+								params: m.params.length
+							})
+						}
 					}
-					if (m.type === "B" && m.name !== "") {
-						executed.push({
-							name: m.name,
-							text: defined(texts.get(m.name), `the text of ${m.name}`),
-							params: m.params.length
-						})
-					}
-				}
-				return executed
-			})
+					return executed
+				})
+		const executedBy = executedOn(tap)
+		/** Each write's warm call's statements on the first Db's session, by their prepared names. */
+		const warmNames = new Map<string, ReadonlySet<string>>()
 		const prologue: ReadonlySet<string> = new Set([
 			ctx.prologue.fence.text.name,
 			ctx.prologue.enter.name
@@ -296,17 +323,15 @@ const observed = (
 			 * (runtime/write/flight.ts WriteImmediate), a step of its frame as BEGIN and COMMIT are. */
 			const immediate = program.immediate.kind === "set" ? program.immediate.text.name : undefined
 			const executedAll = yield* executedBy(call(1).pipe(bounded))
+			warmNames.set(write.program, new Set(Arr.map(executedAll, (e) => e.name)))
 			const executed = Arr.filter(executedAll, (e) => e.name !== immediate)
-			/** A call of one row binds its inputs (engine runtime/write/transport.ts transportOf), so its advice is
-			 * the bound transport's. */
-			const advice = program.advice.bound
+			const advice = program.advice
 			const scope = yield* servedWrite(
 				installed,
 				role,
 				b.programs[write.program],
 				write.program,
-				advice,
-				"bound"
+				advice
 			)
 			const { prologue: inPrologue, sent } = pastPrologue(write.program, executed)
 			judged.push({
@@ -372,10 +397,75 @@ const observed = (
 				Effect.scoped
 			)
 		const calls = yield* framed()
+		/**
+		 * Every write's call once more, on a session of a second Db of the same login, compiled apart as another process's
+		 * would be, its facts its own, its statements read off a tap of its own.
+		 */
+		const other = yield* Effect.orDie(openServedDb(installed, role, {}))
+		const otherTap = makeTap(substrate.cluster)
+		const second = yield* poolFor(installed.as(b.world.server), {
+			...defaultPool,
+			seal: other.ctx.pool.seal,
+			transport: { kind: "given", transport: otherTap.transport },
+			pool: { kind: "kept", max: 1 }
+		})
+		const otherLoaded = yield* Effect.orDie(other.load(b.programs))
+		const writes = writeCalls(s)
+		const drifted: Array<{ readonly program: string; readonly names: ReadonlyArray<string> }> = []
+		for (const [at, write] of writes.entries()) {
+			const otherCall = writeOnce(
+				memberCalls({ ...other.ctx, pool: second }, member(otherLoaded, write.program))
+			)
+			const executed = yield* executedOn(otherTap)(
+				otherCall({
+					params: write.params(2 * writes.length + at),
+					facts: write.facts(2 * writes.length + at)
+				}).pipe(writeAnswerOf, bounded)
+			)
+			const names = new Set(Arr.map(executed, (e) => e.name))
+			const warm = defined(warmNames.get(write.program), `the warm call of ${write.program}`)
+			const apart = [
+				...Arr.filter([...names], (name) => !warm.has(name)),
+				...Arr.filter([...warm], (name) => !names.has(name))
+			]
+			if (apart.length > 0) {
+				drifted.push({ program: write.program, names: apart })
+			}
+		}
+		const splitTexts = yield* entriesAcross(substrate)
 		yield* atScale(substrate, installed.schema)
 		const scaled = yield* framed()
-		return { installed, calls, scaled }
+		return { installed, calls, splitTexts, drifted, scaled }
 	})
+
+/** The settings that turn pg_stat_statements on in the case's database alone, each the owner's to set. */
+const tracked = ["compute_query_id = 'on'", "pg_stat_statements.track = 'all'"] as const
+
+/**
+ * Each statement text the case's database ran at the top level, as a call sends it, under more than one query id, by
+ * user, with how many (the planner's own EXPLAINs, which the plan laws run nested, are none of a call's):
+ * pg_stat_statements keys an entry by its query id (REL_19_0 contrib/pg_stat_statements pgssHashKey), and PostgreSQL 19
+ * jumbles a relation by its name, never its OID (src/include/nodes/parsenodes.h RangeTblEntry `relid`
+ * query_jumble_ignore, src/backend/nodes/queryjumblefuncs.c _jumbleRangeTblEntry_eref), so a text that names one
+ * temporary relation, another on every session, is one entry on all of them. Read as the bootstrap superuser, the one
+ * reader pg_stat_statements shows every user's query id; an entry of no query id is one too many, so the law never
+ * reads as held over entries it cannot see.
+ */
+const entriesAcross = (substrate: SubstrateShape) =>
+	superuserClient(substrate.cluster, pgCluster.owner, "statement statistics").pipe(
+		Effect.flatMap((statistics) =>
+			statistics.query(
+				"SELECT coalesce(s.query, ''), pg_catalog.count(DISTINCT s.queryid)::text, pg_catalog.count(*) FILTER (WHERE s.queryid IS NULL)::text FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text AND s.toplevel GROUP BY s.userid, s.query HAVING pg_catalog.count(DISTINCT s.queryid) <> 1 OR pg_catalog.count(*) FILTER (WHERE s.queryid IS NULL) > 0",
+				[substrate.database]
+			)
+		),
+		Effect.map((rows) =>
+			Arr.map(rows, (row) => ({
+				text: String(row[0]),
+				ids: Number(row[1]) + Number(row[2])
+			}))
+		)
+	)
 
 /** The situations a case reaches, which each bound's property requires the ones it judges among. */
 export type BoundFeature =

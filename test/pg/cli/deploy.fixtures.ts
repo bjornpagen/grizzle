@@ -4,6 +4,7 @@ import * as gDeploy from "@bjornpagen/grizzle/deploy"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, FileSystem, Result, String as Str } from "effect"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import {
 	cli,
 	commandConnections,
@@ -85,7 +86,7 @@ export const deployOne = (c: DeployCase) =>
 		const file = `${ws}/migrations/${first}/${folder}/${sql}`
 		const text = yield* fs.readFileString(file)
 		yield* fs.writeFileString(file, `${text}\nCOMMIT;\n`)
-		const tamperedRun = yield* Effect.result(gDeploy.migrate(deployment, first))
+		const tamperedRun = yield* Effect.result(gDeploy.migrate(deployment, first, noLockWait))
 		const tampered = failureOf(tamperedRun, "migrate over a file holding a COMMIT")
 		assert.ok(
 			tampered instanceof gDeploy.CliError &&
@@ -108,7 +109,7 @@ export const deployOne = (c: DeployCase) =>
 		)
 		yield* fs.writeFileString(file, text)
 		const applied = yield* Effect.forEach(names, (name) =>
-			Effect.orDie(gDeploy.migrate(deployment, name))
+			Effect.orDie(gDeploy.migrate(deployment, name, noLockWait))
 		)
 		assert.deepEqual(
 			Arr.map(Arr.flatten(applied), (r) => ({ schema: r.schema, applied: r.applied.length > 0 })),

@@ -208,7 +208,7 @@ export const logins = [Web] as const
 ```sh
 pnpm exec grizzle generate grizzle.config.ts
 pnpm exec grizzle check grizzle.config.ts
-pnpm exec grizzle migrate grizzle.config.ts
+pnpm exec grizzle migrate grizzle.config.ts --lock-wait 30
 ```
 
 `generate` deterministically writes:
@@ -1123,7 +1123,7 @@ grizzle generate <config> --custom --name <name> [--schema <schema>] [--phases]
 grizzle draft-key <config> [generate's options]
 grizzle check <config> [--phases]
 grizzle plan <config> [--schema <schema>]
-grizzle migrate <config> [--schema <schema>]
+grizzle migrate <config> --lock-wait <seconds> [--schema <schema>]
 grizzle drift <config> [--schema <schema>]
 grizzle vacuum-analyze <config> [--schema <schema>]
 grizzle reindex <config> [--schema <schema>]

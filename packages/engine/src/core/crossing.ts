@@ -134,22 +134,6 @@ const tablesLogged = everyNode((node) =>
 		: { ...node, persistence: "logged" }
 )
 
-/** Each recorded unit statement states no borrows (ir/desc.ts StatementDesc `unit`): every unit is borrowed one way, its
- * own lock shared before its keys or exclusive in their place past a call's budget (write/borrow/function.ts), so the
- * "keyed" or "bulk" a format before it recorded of each unit is dropped. A node of this format, which states none, as it
- * stands. */
-const unitsBorrowedOneWay = everyNode((node) => {
-	if (
-		node["kind"] !== "unit" ||
-		!Object.hasOwn(node, "borrows") ||
-		!Object.hasOwn(node, "heading")
-	) {
-		return node
-	}
-	const { borrows: _, ...unit } = node
-	return unit
-})
-
 /** Each recorded call of array_agg names it by its own reference (sql/ast.ts ArrayAggregateRef), where its `fn` was the
  * builtin of that name, which the builtin roster no longer holds; every other node, a type's among them, as it stands. */
 const arrayAggregates = everyNode((node) => {
@@ -1899,10 +1883,18 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 	{
 		pin: "17bb173f3ddc9f993420e8ac389f1630e74e9279",
 		from: "14:ba4b9a812d7619ee6027fa6b4f054d3c70463c41659d5330e7973ee3c6915e04",
-		to: "14:5dbac34bf662be049f0723374d1c48448eca4b920eb18990635e8be6d090d62d",
+		to: "14:2508bc41174c31eba782a32eb8010959068fd8166d7d53bc94c65bf7e5225d86",
 		change:
-			"lane BULK-F made every borrow one form, each kind's own lock shared before its keys or exclusive in their place past a call's budget, and deleted g.unit's third argument, how a unit's calls borrow it (ir/desc.ts UnitBorrows): each recorded unit statement's borrows is dropped by unitsBorrowedOneWay",
-		step: unitsBorrowedOneWay
+			"lane SCHEMA-195 gave every installation its internals schema, `__grizzle_<root>` (core/identity.ts identity.internals), holding everything grizzle makes for it that PostgreSQL does not bind to a declared table, a statement that moves an object there (sql/ast.ts SetSchema), the lock protocol's function (physical/ddl/lock-protocol.ts, PhysicalKind `lockProtocol`, its CreateFunction form): kinds no committed record holds, so the record is unchanged; the draft from it moves each object the record holds in the root's or a level's schema that the target places in the internals schema (deploy/diff/relocate.ts), and migrate reads the ledger where that record's installation holds it, in the root schema itself, once, for the folder that moves it (adapter/migrate/apply.ts LedgerAt `rooted`)",
+		step: unchanged
+	},
+	{
+		pin: "afa4dc6ac220f8b75df3ccfbe263890cdb866a51",
+		from: "14:2508bc41174c31eba782a32eb8010959068fd8166d7d53bc94c65bf7e5225d86",
+		to: "14:0796beb2e4d732baee908d59a710c9095dc56465703c2d56c747383c5e1db62d",
+		change:
+			"the BULK-SET landing: lane BULK-F made every borrow one form, each kind's own lock shared before its keys or exclusive in their place past a call's budget, and deleted g.unit's third argument (ir/desc.ts UnitBorrows) and LockOrder's `escalable`, which moved the record's type and no record: no committed record holds a unit statement, and the kinds a call escalates were a derived fact (derived.borrows.order) generate writes again; lane BIND-CUT gave a write's ArraysSource `input` its InputKey and its StagedArray {definition, field, read} for the Bind placeholder it held, a source only a served write's statement holds, which no installed object records; lane BULK-H added the `loaded` ProgramDesc variant, which no committed record holds, and the load file, which generate writes and no installation's data holds; and the load's statements gave the SQL AST the binary operators ?, -> and ->>, the builtins jsonb_object_agg, jsonb_object_agg_unique, jsonb_build_array, jsonb_build_object and jsonb_array_elements, and an index request's ? predicate, which only a load's statements emit, never recorded in a snapshot, so no record holds them; and lane BULK-C added InputBound's `derived` arm {document, bytes, limit}, the refusal of a write's change past what one map of a stored relation's rows holds, a new arm of a refusal's type that no record holds: the snapshot, served, openapi and mcp shapes are unchanged; and lane BULK-H added the PL/pgSQL statement deleteEach to the SQL AST (a block's cursor over a query, FOR UPDATE OF one table, each row deleted WHERE CURRENT OF), which first appears in this pin, emitted only by the __tid_delete_<S> functions this pin installs, so no record committed before it holds one",
+		step: unchanged
 	}
 ]
 

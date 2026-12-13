@@ -281,8 +281,9 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: "\tconst levels = folder.meta.laws.schemas\n",
-				replacement: "\tconst levels = folder.meta.laws.schemas.slice(0, 1)\n",
+				original: "\tconst levels = [internalsSchema(schema), ...folder.meta.laws.schemas]\n",
+				replacement:
+					"\tconst levels = [internalsSchema(schema), ...folder.meta.laws.schemas.slice(0, 1)]\n",
 				why: "A custom folder brackets the root's level alone, as the apply's last target holds it: Sets' guard stands over the data step, which is refused 42501, and the level's drop never runs."
 			},
 			{
@@ -305,10 +306,9 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original:
-					'\t\tyield* recordAlone(session, schema, statements, of.at, of.recorded, "installed")\n',
+				original: '\t\t\tof.recorded,\n\t\t\t"installed",\n',
 				replacement:
-					'\t\tyield* recordAlone(session, schema, statements, of.at, [{ stage: adviceStage, statement: adviceSet(statements, "") }, ...of.recorded], "installed")\n',
+					'\t\t\t[{ stage: adviceStage, statement: adviceSet(statements, "") }, ...of.recorded],\n\t\t\t"installed",\n',
 				why: "A no-transaction file's rows are recorded under an advice set, as a file's transaction is, though they run none of its statements."
 			},
 			{

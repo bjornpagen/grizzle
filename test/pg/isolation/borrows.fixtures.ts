@@ -233,6 +233,12 @@ interface BorrowCall {
  * as soon as its borrows are through, a session waiting on another taking its turn once that one ended.
  */
 interface BorrowRace {
+	/**
+	 * Which pair the first call holds: `drawn`, its borrows as drawn; or `greatest`, of the pairs the second call borrows,
+	 * the one of the greatest lock id, resolved once the ids are read (`heldResolved`), so the second call waits on it
+	 * holding every other pair it borrows, below it.
+	 */
+	readonly held: "drawn" | "greatest"
 	readonly before: number
 	readonly order: Arr.NonEmptyReadonlyArray<KindName>
 	readonly firstClass: number
@@ -308,6 +314,7 @@ const borrowRaces: Gen<BorrowRace> = (s) => {
 		"a race's sessions"
 	)
 	return {
+		held: "drawn",
 		before: s.draw(beforeGen),
 		order: nonEmptyList(s.draw(shuffled(kindNames, whole(kindNames.length))), "the lock order"),
 		firstClass: s.draw(firstClassGen),
@@ -330,6 +337,7 @@ const borrow = (kind: KindName, key: number, exclusive: boolean): DrawnBorrow =>
  * borrower of it queued behind that waiter. Its sessions end in a drawn order.
  */
 const queuedRace: Gen<BorrowRace> = (s) => ({
+	held: "drawn",
 	before: s.draw(beforeGen),
 	order: ["series", "pair", "amount", "level", "day", "blob", "cash"],
 	firstClass: s.draw(firstClassGen),
@@ -358,6 +366,7 @@ const queuedRace: Gen<BorrowRace> = (s) => ({
  * drawn order.
  */
 const besideRace: Gen<BorrowRace> = (s) => ({
+	held: "drawn",
 	before: s.draw(beforeGen),
 	order: ["pair", "amount", "level", "day", "blob", "cash", "series"],
 	firstClass: s.draw(firstClassGen),
@@ -390,6 +399,7 @@ const besideRace: Gen<BorrowRace> = (s) => ({
  * waits on the first of them; the box's classes straddle 2^15 or end the class field. Its sessions end in a drawn order.
  */
 const settingsRace: Gen<BorrowRace> = (s) => ({
+	held: "drawn",
 	before: s.draw(beforeGen),
 	order: nonEmptyList(s.draw(shuffled(kindNames, whole(kindNames.length))), "the lock order"),
 	firstClass: s.draw(element([2 ** 15 - 3, 2 ** 16 - kindNames.length] as const)),
@@ -426,18 +436,20 @@ const settingsRace: Gen<BorrowRace> = (s) => ({
 })
 
 /**
- * A race that reaches a waiter holding a lock of the kind it waits on: a call holds one of the three pairs exclusive,
- * drawn, and another borrows all three, so it waits on that one holding every pair of a lower id, which an order of a
+ * A race that reaches a waiter holding a lock of the kind it waits on: a call holds, of the three pairs another borrows,
+ * the one of the greatest lock id, exclusive (`held` `greatest`), so the other waits on it holding both pairs of a lower
+ * id, which an order of a
  * kind's locks other than by id would not hold. Its sessions end in a drawn order.
  */
 const kindRace: Gen<BorrowRace> = (s) => ({
+	held: "greatest",
 	before: s.draw(beforeGen),
 	order: nonEmptyList(s.draw(shuffled(kindNames, whole(kindNames.length))), "the lock order"),
 	firstClass: s.draw(firstClassGen),
 	classes: s.draw(classesGen),
 	calls: [
 		{
-			borrows: [borrow("pair", s.draw(element([0, 1, 2] as const)), true)],
+			borrows: [borrow("pair", 0, true)],
 			settings: servedSettings,
 			ends: "commit"
 		},
@@ -564,14 +576,15 @@ const borrowSql = (race: BorrowRace, call: BorrowCall, installedSchema: string):
 	return emitText(ast, supply.map(), costChosen).text
 }
 
-/** One statement reading every borrow's lock id (write/borrow/lock.ts lockId), in the race's calls' borrows' order. */
-const idsSql = (race: BorrowRace): string => {
+/** One statement reading every borrow's lock id (write/borrow/lock.ts lockId) in the installation whose internals schema
+ * is `schema`, in the race's calls' borrows' order. */
+const idsSql = (race: BorrowRace, schema: string): string => {
 	const supply = new NameSupply(ownStatement)
 	const targets = Arr.flatMap(race.calls, (call) =>
 		Arr.map(call.borrows, (b) =>
 			targetAs(
 				cast(
-					lockId(lockTerms(race)(lockKindOf(b.kind), "prefix"), b.kind, lockKeys(b)),
+					lockId(lockTerms(race)(lockKindOf(b.kind), "prefix"), schema, b.kind, lockKeys(b)),
 					types.text
 				),
 				supply.column({ kind: "internal", purpose: "lock id" })
@@ -597,8 +610,9 @@ interface Locks {
 	readonly waiting: HeldLock | undefined
 }
 
-/** A backend's advisory locks as pg_locks shows them, each by its int8 key, its high half classid and its low objid. */
-const locksSql = `SELECT ((l.classid::pg_catalog.int8 << 32) | l.objid::pg_catalog.int8)::pg_catalog.text, l.mode, l.granted::pg_catalog.text FROM pg_catalog.pg_locks AS l WHERE l.pid = $1::pg_catalog.int4 AND l.locktype = 'advisory' ORDER BY 1`
+/** A backend's advisory locks as pg_locks shows them, each by its int8 key: a key's its high half classid and its low
+ * objid, a kind's own two-key lock (write/borrow/lock.ts kindLockKey, objsubid 2) its class above 48 bits, its kind's id. */
+const locksSql = `SELECT (CASE WHEN l.objsubid = 2 THEN l.objid::pg_catalog.int8 << 48 ELSE (l.classid::pg_catalog.int8 << 32) | l.objid::pg_catalog.int8 END)::pg_catalog.text, l.mode, l.granted::pg_catalog.text FROM pg_catalog.pg_locks AS l WHERE l.pid = $1::pg_catalog.int4 AND l.locktype = 'advisory' ORDER BY 1`
 
 const lockText = (l: HeldLock): string => `${l.id} ${l.exclusive ? "exclusive" : "shared"}`
 
@@ -688,6 +702,26 @@ const idProblems = (race: BorrowRace, ids: ReadonlyArray<bigint>): ReadonlyArray
 }
 
 /**
+ * `race` with its first call's pair resolved where it is `held` `greatest` (BorrowRace `held`): of the pairs its second
+ * call borrows, the one whose lock id, `idOf` its place among them, is the greatest.
+ */
+const heldResolved = (race: BorrowRace, idOf: (at: number) => bigint): BorrowRace => {
+	if (race.held === "drawn") {
+		return race
+	}
+	const [first, second, ...rest] = race.calls
+	const waiter = defined(second, "the second call of a race held at its greatest pair")
+	const at = Arr.reduce(Arr.range(0, waiter.borrows.length - 1), 0, (most, i) =>
+		idOf(i) > idOf(most) ? i : most
+	)
+	const greatest = defined(waiter.borrows[at], "a pair the waiter borrows")
+	return {
+		...race,
+		calls: [{ ...first, borrows: [borrow(greatest.kind, greatest.key, true)] }, waiter, ...rest]
+	}
+}
+
+/**
  * Runs `race` (BorrowRace) over `installed` and judges it against the model. Its ids first (idProblems). Then each call
  * in `starts`' order: it takes its locks ordered by their kinds' ranks, then their ids, each at the strongest mode its
  * borrows name it at,
@@ -697,17 +731,31 @@ const idProblems = (race: BorrowRace, ids: ReadonlyArray<bigint>): ReadonlyArray
  * each lock read from pg_locks. Then the sessions end in `ends`' order, the first whose borrows are through, each then
  * holding every one of its locks, none refused, so none deadlocked (40P01).
  */
-export const runRace = (installed: Installed, race: BorrowRace) =>
+export const runRace = (installed: Installed, drawn: BorrowRace) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const substrate = yield* Substrate
 			const env = yield* exploreEnv(substrate)
+			/** The lock ids of `of`'s borrows, read from PostgreSQL, in its calls' borrows' order. */
+			const idsOf = (of: BorrowRace) =>
+				Effect.map(
+					env.observer.queryValues(idsSql(of, installed.installation.names.schema), []),
+					([row]) => Arr.map(defined(row, "the ids' row"), (v) => BigInt(String(textOfValue(v))))
+				)
+			const waiterIds =
+				drawn.held === "drawn"
+					? []
+					: yield* idsOf({ ...drawn, calls: [defined(drawn.calls[1], "the race's second call")] })
+			const race = heldResolved(drawn, (at) => defined(waiterIds[at], "a waiter's id"))
 			const features = new Set<BorrowFeature>(drawnFeatures(race))
 			const done = (problems: ReadonlyArray<string>): BorrowRun => ({
 				problems,
 				features: [...features]
 			})
-			const [idRow] = yield* env.observer.queryValues(idsSql(race), [])
+			const [idRow] = yield* env.observer.queryValues(
+				idsSql(race, installed.installation.names.schema),
+				[]
+			)
 			const ids = Arr.map(defined(idRow, "the ids' row"), (v) => BigInt(String(textOfValue(v))))
 			const wrongIds = idProblems(race, ids)
 			if (wrongIds.length > 0) {
@@ -812,7 +860,11 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 					onNone: () => ({ granted: Arr.sort(own, byId), waiting: undefined }),
 					onSome: (at) => ({ granted: Arr.sort(Arr.take(own, at), byId), waiting: own[at] })
 				})
-				const sql = borrowSql(race, defined(race.calls[i], `call ${i}`), installed.schema)
+				const sql = borrowSql(
+					race,
+					defined(race.calls[i], `call ${i}`),
+					installed.installation.names.schema
+				)
 				const fiber = yield* Effect.forkChild(actorOf(i).perform({ _tag: "Sql", sql }))
 				fibers.set(i, fiber)
 				for (;;) {

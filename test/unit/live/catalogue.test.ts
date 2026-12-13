@@ -19,7 +19,7 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { finite } from "@bjornpagen/testing/gen"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import type { Json } from "#compiler/core/canonical.ts"
@@ -34,7 +34,12 @@ import {
 	doorOf,
 	drawnDoorGen,
 	generatedDoor,
-	referencesOf
+	generatedLedger,
+	type RepeatWay,
+	referencesOf,
+	repeatOfWay,
+	repeatProgram,
+	repeatWays
 } from "#test/unit/live/catalogue.fixtures.ts"
 import { validToolNames, validTools } from "#test/unit/workload/mcp.fixtures.ts"
 
@@ -63,9 +68,9 @@ export const aDoorsCatalogueStatesExactlyItsDoorAndItsServedFile = property.exha
 			({ generatedDoor: generated }, c: Case<CatalogueFeature>) =>
 			(drawn) =>
 				Effect.gen(function* () {
-					const { file, catalogue: written, door: servedDoor } = yield* generated
+					const { file, catalogue: written, door: servedDoor, repeats } = yield* generated
 					const door = doorOf(drawn)
-					const built = mcpCatalogue(file, door)
+					const built = mcpCatalogue(file, door, repeats)
 					assert.ok(built.ok, "the catalogue of a valid door over its served file")
 					const catalogue = built.value
 					const [role] = file.roles
@@ -103,10 +108,10 @@ export const aDoorsCatalogueStatesExactlyItsDoorAndItsServedFile = property.exha
 								: {
 										readOnlyHint: false,
 										destructiveHint: final,
-										idempotentHint: false,
+										idempotentHint: name === "addNote",
 										openWorldHint: false
 									},
-							`${name}'s annotations, its kind's and its effect's`
+							`${name}'s annotations, its kind's, its effect's and its repeat's (addNote inserts the call's facts, switchToManual puts a query's rows)`
 						)
 					}
 					unorderedEqual(
@@ -153,7 +158,7 @@ export const aDoorsCatalogueStatesExactlyItsDoorAndItsServedFile = property.exha
 					assert.ok(!envelope, "a read's arguments are its parameters, never the envelope")
 					assert.ok(written.kind === "text", "generate writes a door's login its catalogue")
 					const text = joined(written.text)
-					const servedBuilt = mcpCatalogue(file, servedDoor)
+					const servedBuilt = mcpCatalogue(file, servedDoor, repeats)
 					assert.ok(servedBuilt.ok, "the served door's catalogue")
 					const back = readMcpCatalogue(trustedJson<unknown>(text))
 					assert.ok(back.ok, "the written catalogue reads back")
@@ -177,8 +182,8 @@ export const aDoorsCatalogueStatesExactlyItsDoorAndItsServedFile = property.exha
 		kills: [
 			{
 				file: "packages/engine/src/served/catalogue.ts",
-				original: '\t\t\t\tdestructiveHint: tool.effect === "final",',
-				replacement: "\t\t\t\tdestructiveHint: false,",
+				original: '\t\tdestructiveHint: tool.effect === "final",',
+				replacement: "\t\tdestructiveHint: false,",
 				why: "A final write is stated to the agent as harmless."
 			},
 			{
@@ -209,3 +214,84 @@ export const aDoorsCatalogueStatesExactlyItsDoorAndItsServedFile = property.exha
 		]
 	}
 )
+
+/**
+ * A write's tool is stated idempotent exactly where a repeat of its call changes nothing: generate's catalogue of the
+ * ledger's door (catalogue.fixtures.ts) states each write's idempotentHint as its compile read its repeat
+ * (write/program/repeat.ts), and that repeat is the rule's for each way a write is repeated: an insert, a put and a
+ * delete of the call's facts, and a delete of a selection by its values, change nothing again; an insert stamping a
+ * place, alone or beside an insert of facts, or an owner stamping one with counted members that reference it (G7's
+ * place references, whose stamps a family statement fills), stamps anew; a clocked insert reads the clock anew; and an insert of a
+ * query's rows reads them anew.
+ * Oracle: specification, the rule in write/program/repeat.ts's header, each way's cause.
+ */
+export const aWritesToolIsStatedIdempotentExactlyWhereARepeatOfItsCallChangesNothing =
+	property.exhaust(
+		finite((source) => source.draw(element(repeatWays))),
+		{
+			box: "each way a write's call is repeated, a write tool of the ledger's door",
+			needs: { generatedLedger },
+			situations: [...repeatWays] satisfies ReadonlyArray<Reached<RepeatWay>>,
+			check:
+				({ generatedLedger: generated }, c: Case<RepeatWay>) =>
+				(way) =>
+					Effect.gen(function* () {
+						const { catalogue, repeats } = yield* generated
+						assert.ok(catalogue.kind === "text", "generate writes the ledger's door its catalogue")
+						const read = readMcpCatalogue(trustedJson<unknown>(joined(catalogue.text)))
+						assert.ok(read.ok, "the ledger's catalogue reads back")
+						const name = repeatProgram[way]
+						const tool = Option.getOrThrow(Arr.findFirst(read.value.tools, (t) => t.name === name))
+						const want = repeatOfWay[way]
+						const repeat = repeats.get(name)
+						assert.deepEqual(
+							repeat,
+							want === "unchanged" ? { kind: "unchanged" } : { kind: "more", cause: want },
+							`${way}: what a repeat of its call does`
+						)
+						assert.equal(
+							tool.annotations.idempotentHint,
+							want === "unchanged",
+							`${way}: its tool is idempotent exactly where a repeat changes nothing`
+						)
+						c.note(way)
+					}),
+			oracle: {
+				kind: "specification",
+				name: "the rule of write/program/repeat.ts's header, each way's cause"
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/write/program/repeat.ts",
+					original: '\t\tif (s.stamp.kind !== "call") {',
+					replacement: "\t\tif (false) {",
+					why: "An insert stamping a place is stated idempotent, where its repeat adds a row one place on."
+				},
+				{
+					file: "packages/engine/src/write/program/repeat.ts",
+					original: "\tif (compiled.clocked.length > 0) {",
+					replacement: "\tif (false) {",
+					why: "A clocked insert is stated idempotent, where its repeat reads the clock anew."
+				},
+				{
+					file: "packages/engine/src/write/program/repeat.ts",
+					original: '\t\t\t\t\tmember.member.kind === "query" &&',
+					replacement: "\t\t\t\t\tfalse &&",
+					why: "An insert of a query's rows is stated idempotent, where its repeat reads them in the state the first left."
+				},
+				{
+					file: "packages/engine/src/write/program/repeat.ts",
+					original: '\t\t\t\t\t\tmember.op === "delete" &&',
+					replacement: '\t\t\t\t\t\tmember.op === "insert" &&',
+					why: "A delete of a selection by the call's values is stated to read anew, where its repeat finds nothing left."
+				},
+				{
+					file: "packages/engine/src/served/catalogue.ts",
+					original: '\t\tidempotentHint: repeat.kind === "unchanged",',
+					replacement: "\t\tidempotentHint: false,",
+					why: "No write's tool is stated idempotent, whatever its repeat does."
+				}
+			]
+		}
+	)

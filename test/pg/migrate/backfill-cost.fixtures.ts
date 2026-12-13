@@ -14,6 +14,7 @@ import {
 	type PlanNode,
 	rowsTouched
 } from "#bench/harness/explain.ts"
+import { internalsSchema } from "#compiler/core/identity.ts"
 import type { Draft } from "#compiler/deploy/diff/plan.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { checkpoint } from "#compiler/physical/ddl/immutable.ts"
@@ -152,7 +153,7 @@ export const costAt = (shape: Shape, size: number) =>
 			yield* Effect.addFinalizer(() =>
 				Effect.orDie(
 					substrate.admin.query(
-						`DROP SCHEMA IF EXISTS ${q(levelsRoot(tree.snapshot.levels).schema)} CASCADE`,
+						`DROP SCHEMA IF EXISTS ${q(levelsRoot(tree.snapshot.levels).schema)}, ${q(internalsSchema(levelsRoot(tree.snapshot.levels).schema))} CASCADE`,
 						[]
 					)
 				)

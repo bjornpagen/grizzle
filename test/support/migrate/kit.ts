@@ -331,7 +331,7 @@ export const generate = (input: DraftInput): Result.Result<GenerateResult, Compi
 					? input.previous.snapshot
 					: emptySnapshot({
 							schemaName: input.installation.owned.name,
-							schema: input.installation.names.schema
+							schema: input.installation.names.root
 						}),
 			installation: input.installation,
 			declared: input.declared,

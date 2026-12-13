@@ -12,6 +12,7 @@ import { param, query } from "#compiler/public/query.ts"
 import { key, login, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { defineConfig } from "#index.ts"
+import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import {
 	cliOver,
 	configName,
@@ -115,7 +116,7 @@ export const runHistory = (history: ReadonlyArray<HeadsVersion>) =>
 			})
 			const runs: Array<VersionRun["runs"][number]> = []
 			for (const command of ["generate", "migrate", "drift", "migrate"]) {
-				const ran = yield* cliOver(ws, config, [command, configName])
+				const ran = yield* cliOver(ws, config, [command, configName, ...noLockWaitArgs(command)])
 				runs.push({ command, code: ran.code, printed: `${ran.stdout}${ran.stderr}` })
 			}
 			out.push({ version, runs })

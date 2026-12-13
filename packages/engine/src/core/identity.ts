@@ -435,9 +435,48 @@ export type NameFault =
 	| { readonly kind: "characters"; readonly why: string }
 	| { readonly kind: "length"; readonly conversion: string; readonly bytes: number }
 
-/** How a schema's declared name breaks its rule: as any declared name does (NameFault), or by a conversion starting
- * with `pg_`, which PostgreSQL reserves. */
-export type SchemaNameFault = NameFault | { readonly kind: "reserved"; readonly conversion: string }
+/**
+ * How a schema's declared name breaks its rule: as any declared name does (NameFault); by a conversion that is `pg` or
+ * starts with `pg_`, which PostgreSQL reserves, or is grizzle's word or starts with it and `_` (`internalsWord`), which
+ * every schema grizzle names leads with; or by a conversion longer than schemaNameMaxBytes, past which its
+ * installation's internals schema, internalsPrefix and the conversion, would pass maxIdentifierBytes.
+ */
+export type SchemaNameFault =
+	| NameFault
+	| { readonly kind: "reserved"; readonly conversion: string }
+	| { readonly kind: "internals"; readonly conversion: string }
+	| { readonly kind: "internalsTooLong"; readonly conversion: string; readonly bytes: number }
+
+/** The word every schema grizzle names for itself carries, which no declared schema's conversion is or leads with. */
+const internalsWord = "grizzle"
+
+/**
+ * The lead of an installation's internals schema, `__grizzle_<root>`: the one PostgreSQL schema that holds everything
+ * grizzle makes for the installation that PostgreSQL does not bind to a declared table (identity.internals), so one
+ * database holds any number of installations, each with its own ledger, guard, functions and locks. Its spelling is
+ * this constant's alone.
+ */
+export const internalsPrefix = `__${internalsWord}_`
+
+/**
+ * The most bytes a schema's conversion takes: maxIdentifierBytes less internalsPrefix, so every schema, which may be
+ * an installation's root, names its installation's internals schema `__grizzle_<root>` whole.
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0
+ * @unit bytes
+ * @scope one declared schema's conversion, any level's
+ * @derivation maxIdentifierBytes less the internals schema's lead (internalsPrefix)
+ * @from {@link maxIdentifierBytes}
+ */
+export const schemaNameMaxBytes: number = maxIdentifierBytes - internalsPrefix.length
+
+/**
+ * The internals schema of the installation whose root level's PostgreSQL schema is `root`, `__grizzle_<root>`: the
+ * identifier identity.internals mints, which the apply runner names the installation's ledger, run, proofs and guard
+ * by from the root its snapshot records.
+ */
+export const internalsSchema = (root: string): string => `${internalsPrefix}${root}`
 
 /**
  * The declared-name rule, the one judgement of a name every declaration of one reads (`parseDeclaredName`,
@@ -465,6 +504,10 @@ export const nameFaultText = (fault: SchemaNameFault): string => {
 			return `a name whose conversion fits ${maxIdentifierBytes} bytes; its conversion ${fault.conversion} takes ${fault.bytes}`
 		case "reserved":
 			return `a name whose conversion is not pg and does not start with pg_, either of which leads its schema's roles with pg_, which PostgreSQL reserves; its conversion is ${fault.conversion}`
+		case "internals":
+			return `a name whose conversion is not ${internalsWord} and does not start with ${internalsWord}_, which leads every schema grizzle names; its conversion is ${fault.conversion}`
+		case "internalsTooLong":
+			return `a name whose conversion fits ${schemaNameMaxBytes} bytes, so its installation's internals schema, ${internalsPrefix} and the conversion, fits ${maxIdentifierBytes}; its conversion ${fault.conversion} takes ${fault.bytes}`
 	}
 }
 
@@ -473,17 +516,28 @@ export const nameFaultText = (fault: SchemaNameFault): string => {
  * IdentifierTooLong, naming the identifier PostgreSQL would cut short and its bytes, for a conversion past
  * maxIdentifierBytes; MalformedDescription, the rule's statement of it, for any other.
  */
-const faultRefusal = (fault: SchemaNameFault, declaration: string, loc: SourceLoc): CompileError =>
-	fault.kind === "length"
-		? CompileError.make({
+const faultRefusal = (
+	fault: SchemaNameFault,
+	declaration: string,
+	loc: SourceLoc
+): CompileError => {
+	switch (fault.kind) {
+		case "length":
+		case "internalsTooLong":
+			return CompileError.make({
 				_tag: "IdentifierTooLong",
 				at: loc,
 				declaration,
 				identifier: fault.conversion,
 				bytes: fault.bytes,
-				limit: maxIdentifierBytes
+				limit: fault.kind === "length" ? maxIdentifierBytes : schemaNameMaxBytes
 			})
-		: malformedDescription(loc, `the declared ${declaration} as ${nameFaultText(fault)}`)
+		case "characters":
+		case "reserved":
+		case "internals":
+			return malformedDescription(loc, `the declared ${declaration} as ${nameFaultText(fault)}`)
+	}
+}
 
 /**
  * The rule a declared name keeps: its characters' (parseNameCharacters), and a conversion (its segments, lowercased,
@@ -543,7 +597,9 @@ const reservedLead = (lead: string): boolean => lead === "pg" || lead.startsWith
  * The rule a schema's declared name keeps: `parseDeclaredName`'s, and a conversion that leads no name with `pg_`
  * (reservedLead), which PostgreSQL reserves in the two namespaces the conversion leads in, its schemas' (the installed
  * schema, each role's schema) and its roles' (each login's and role's `<schema>__<name>`, which `pg` would lead as
- * `pg__`). The name, parsed, or how it breaks the rule.
+ * `pg__`); that is not grizzle's word and does not lead with it and `_` (internalsWord); and that
+ * fits schemaNameMaxBytes, so the installation it roots names its internals schema whole. The name, parsed, or how it
+ * breaks the rule.
  */
 export const parseSchemaName = (name: string): Result.Result<SchemaName, SchemaNameFault> =>
 	Result.flatMap(
@@ -551,7 +607,15 @@ export const parseSchemaName = (name: string): Result.Result<SchemaName, SchemaN
 		({ name: declared, conversion }): Result.Result<SchemaName, SchemaNameFault> =>
 			reservedLead(conversion)
 				? Result.err({ kind: "reserved", conversion })
-				: Result.ok(schemaName(declared))
+				: conversion === internalsWord || conversion.startsWith(`${internalsWord}_`)
+					? Result.err({ kind: "internals", conversion })
+					: utf8Length(conversion) > schemaNameMaxBytes
+						? Result.err({
+								kind: "internalsTooLong",
+								conversion,
+								bytes: utf8Length(conversion)
+							})
+						: Result.ok(schemaName(declared))
 	)
 
 /**
@@ -1572,6 +1636,19 @@ const derivedAs = <K extends IdentityKind>(
 export const identity = Object.freeze({
 	/** A schema, by its declared name, or the unique name a test installs a schema under, either parsed. */
 	schema: (name: SchemaName): Identity<"schema"> => readableAs("schema", name, `schema ${name}`),
+	/**
+	 * The internals schema of the installation rooted at `root`: internalsPrefix and the root's identifier, which
+	 * parseSchemaName holds within maxIdentifierBytes and no declared schema is; the one schema of every object grizzle
+	 * makes for the installation that PostgreSQL does not bind to a declared table.
+	 */
+	internals: (root: Identity<"schema">): Identity<"schema"> =>
+		mint(
+			"schema",
+			[root],
+			["grizzle", ...root.segments],
+			`the internals of the installation rooted at ${root.identifier}`,
+			readable(internalsSchema(root.identifier))
+		),
 	/** A stored relation's table, by its declared name. */
 	table: (relation: DeclaredName): Identity<"table"> =>
 		readableAs("table", relation, `relation ${relation}`),
@@ -2614,6 +2691,19 @@ export const identity = Object.freeze({
 	 */
 	clockNow: (): Identity<"clockNow"> =>
 		mint("clockNow", [], ["now"], "the clock", readable("__now")),
+	/**
+	 * The installation's lock protocol, the digest of its lock order (core/certificate.ts LockOrder: every lock kind's
+	 * rank, its class and whether it escalates) as the body of one function no statement calls
+	 * (physical/ddl/lock-protocol.ts): a migration that moves the protocol replaces it, so its folder is breaking.
+	 */
+	lockProtocol: (): Identity<"lockProtocol"> =>
+		mint(
+			"lockProtocol",
+			[],
+			["lock", "protocol"],
+			"the lock protocol",
+			readable("__lock_protocol")
+		),
 	/** The clock's reading where a session states a moved clock, which honours it for a mover alone (physical/ddl/clock.ts). */
 	clockMoved: (): Identity<"clockMoved"> =>
 		mint("clockMoved", [], ["now", "moved"], "the moved clock", readable("__now_moved")),

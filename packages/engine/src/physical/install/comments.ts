@@ -174,6 +174,7 @@ const created = (s: SqlStatement): ReadonlyArray<Created> => {
 		case "delete":
 		case "merge":
 		case "rename":
+		case "setSchema":
 		case "replaceConstant":
 		case "renameColumn":
 		case "renameConstraint":

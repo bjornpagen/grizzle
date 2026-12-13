@@ -839,9 +839,7 @@ export const watchRun = (
 		if (Arr.some(plan.tables, (t) => t.routes.length > 1)) {
 			reached.note("a stored table published whole")
 		}
-		const publication = identifierOf(
-			identity.liveSource(admittedIdentifier<"schema">(installed.schema))
-		)
+		const publication = identifierOf(identity.liveSource(installed.installation.names.root))
 		/** Named by the case's clone, which no other case's holds, where every clone holds the template's schema name. */
 		const slot = `${s.database}_decoded`
 		const decoder = yield* s.session(roleSession(installed.decoder()))

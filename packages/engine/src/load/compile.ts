@@ -498,6 +498,7 @@ const cutOf = (
 					rowUnitLockId(
 						b.order,
 						b.names.codes,
+						b.schema,
 						arm.unit,
 						arm.fields,
 						(name) => defined(arm.fields.find((f) => f.field === name), `the key field ${name}`).value

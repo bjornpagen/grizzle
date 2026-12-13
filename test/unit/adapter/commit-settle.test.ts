@@ -113,7 +113,9 @@ export const aWriteWhoseCommitWentUnansweredEndsAsItsSettleProves = property.exh
 					{
 						...answeringScript,
 						statement: (query) =>
-							sentSql(query) === xidRead ? xidAnswer(settled) : answeringScript.statement(query),
+							sentSql(query) === xidRead.sql
+								? xidAnswer(settled)
+								: answeringScript.statement(query),
 						commit: () => "lose"
 					},
 					immediateDelivery

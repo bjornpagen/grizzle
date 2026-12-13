@@ -368,7 +368,7 @@ export const roleOf =
 		if (query._tag === "control") {
 			return { role: "control", control: query.control }
 		}
-		if (query._tag === "oneShot" && query.sql === xidRead) {
+		if (query._tag === "prepared" && query.text === xidRead) {
 			return { role: "xid" }
 		}
 		const planned = sent.planned.get(query)
@@ -468,7 +468,7 @@ const framedSlot = (frame: Transaction, end: Transaction["end"], slot: Slot): Fr
 		case "end":
 			return { kind: "text", text: end }
 		case "xid":
-			return { kind: "text", text: xidRead }
+			return { kind: "text", text: xidRead.sql }
 		case "alone":
 		case "statement":
 			return { kind: "statement", label: slot.planned.label }
@@ -623,7 +623,7 @@ export const framedOf =
 			case "statement":
 				return { kind: "statement", label: role.planned.label }
 			case "xid":
-				return { kind: "text", text: xidRead }
+				return { kind: "text", text: xidRead.sql }
 			case "prologue":
 				return {
 					kind: "prologue",

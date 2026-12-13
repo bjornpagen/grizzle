@@ -91,6 +91,12 @@ export const aServedStatementIsPlannedOnceASessionAndIsOneStatementInEverySessio
 				replacement:
 					'\tout.line("BEGIN CREATE TEMPORARY TABLE IF NOT EXISTS __stood (c1 pg_catalog.int4) ON COMMIT PRESERVE ROWS;")\n\tconst statements = out.nested()',
 				why: "One stand-up put back: every function of the installation stands a session table up at its session's first call, as each capture stood its deltas up before, so a brand-new backend's first call makes a relation of its temporary schema; the property fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/wire/batch.ts",
+				original: "const xidStatement: PreparedStatement = preparedStatement(xidRead, [])",
+				replacement: "const xidStatement: BatchStatement = oneShotStatement(xidRead.sql, [])",
+				why: "The xid read every committing flight ends with sent as the unnamed statement again, as COMMIT-SETTLE first sent it: PostgreSQL parses and plans it at every call, so each call after a backend's first plans one statement; the property fails."
 			}
 		]
 	})

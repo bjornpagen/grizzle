@@ -545,6 +545,7 @@ export const installedScope = (
 				),
 				...functionsOf("immutableGuard", { kind: "immutableGuard" }),
 				...functionsOf("snapshotGuard", { kind: "snapshotGuard" }),
+				...functionsOf("lockProtocol", { kind: "lockProtocol" }),
 				...Arr.map(
 					[...created(snapshot, "sessionFunction", functionOf)],
 					(name): readonly [string, InstalledFunction] => [

@@ -1,7 +1,7 @@
 import { regex } from "arkregex"
 import { Formatter, Option, String as Str } from "effect"
 import { Hex } from "effect/encoding"
-import { maxIdentifierBytes } from "#compiler/core/identity.ts"
+import { maxIdentifierBytes, schemaNameMaxBytes } from "#compiler/core/identity.ts"
 /** Lowercase ASCII letter words joined by single underscores: a schema label, and a role name roleName takes. */
 const word = regex("^[a-z]+(?:_[a-z]+)*$")
 
@@ -53,14 +53,14 @@ export const defaultSchemaLabel = "gzs"
  * unique schema name, the declared name its fixture is installed under, and every role the installation or the test
  * creates starts with rolePrefix(name). `allocationNumber` is the allocation's number, which its substrate counts, so
  * no two allocations of one substrate share a name. Every name it makes is one the naming door admits for a schema:
- * the word rule admits the label, the lead keeps it off `pg_`, and assertIdentifier holds it within maxIdentifierBytes.
+ * the word rule admits the label, the lead keeps it off `pg_`, and assertSchemaName holds it within schemaNameMaxBytes.
  */
 export const uniqueSchemaName = (label: string, allocationNumber: number): string => {
 	if (!word.test(label)) {
 		throw new Error(`schema label ${Formatter.format(label)} is not a lowercase letter word`)
 	}
 	const name = `${allocationLead}_${label}_${process.pid}_${allocationNumber}_${random32()}`
-	assertIdentifier(name)
+	assertSchemaName(name)
 	return name
 }
 
@@ -74,7 +74,7 @@ export const schemaNameOfLength = (allocated: string, bytes: number): string => 
 		throw new Error(`the allocation ${allocated} leaves no room for a name of ${bytes} bytes`)
 	}
 	const name = `${allocated}_${Str.repeat(room)("s")}`
-	assertIdentifier(name)
+	assertSchemaName(name)
 	return name
 }
 
@@ -92,7 +92,7 @@ export const templateSchemaName = (digest: string, label: string): string => {
 	if (!templateAllocation.test(name)) {
 		throw new Error(`template digest ${Formatter.format(digest)} is no run of decimal digits`)
 	}
-	assertIdentifier(name)
+	assertSchemaName(name)
 	return name
 }
 
@@ -149,13 +149,21 @@ export const ownerLoginName = (allocationNumber: number): string =>
  * under it. */
 export const rolePrefix = (schema: string): string => `${schema}_`
 
-export const assertIdentifier = (name: string): void => {
+/** `name`, a plain lowercase identifier of at most `bytes` bytes, `what` it is, or a thrown refusal. */
+const assertPlain = (name: string, bytes: number, what: string): void => {
 	if (!regex("^[a-z_][a-z0-9_]*$").test(name)) {
 		throw new Error(`${Formatter.format(name)} is not a plain lowercase identifier`)
 	}
-	if (Buffer.byteLength(name, "utf8") > maxIdentifierBytes) {
-		throw new Error(
-			`${Formatter.format(name)} exceeds ${maxIdentifierBytes} bytes and would be truncated`
-		)
+	if (Buffer.byteLength(name, "utf8") > bytes) {
+		throw new Error(`${Formatter.format(name)} exceeds the ${bytes} bytes ${what}`)
 	}
 }
+
+/** A role's or an object's name: within maxIdentifierBytes, which PostgreSQL would cut it short past. */
+export const assertIdentifier = (name: string): void =>
+	assertPlain(name, maxIdentifierBytes, "an identifier holds, and would be truncated")
+
+/** A schema an installation may be declared under: within schemaNameMaxBytes, so its internals schema,
+ * `grizzle_<name>`, fits maxIdentifierBytes too (core/identity.ts parseSchemaName). */
+const assertSchemaName = (name: string): void =>
+	assertPlain(name, schemaNameMaxBytes, "a schema whose internals schema fits holds")

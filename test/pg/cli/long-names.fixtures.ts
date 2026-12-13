@@ -14,7 +14,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, Option, Record as Rec, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
-import { maxIdentifierBytes, conversionOf } from "#compiler/core/identity.ts"
+import { conversionOf, maxIdentifierBytes, schemaNameMaxBytes } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -36,6 +36,7 @@ import { throwsRefused } from "#test/support/assert.ts"
 import { readCatalog } from "#test/support/catalog/read.ts"
 import { Id } from "#test/support/ids.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
+import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import {
 	cliOver,
 	configName,
@@ -75,9 +76,16 @@ const spell = (allocated: string, spellings: Arr.NonEmptyReadonlyArray<Spelling>
 		"_"
 	)
 
+/**
+ * The fewest letters a name's head takes: a role `<schema>__<name>` one byte past maxIdentifierBytes leaves its schema at
+ * most schemaNameMaxBytes, the longest a schema whose internals schema, `grizzle_<schema>`, fits takes, so the case's
+ * schema is admitted and only its role is past the limit.
+ */
+const headMin = maxIdentifierBytes - 2 + 1 - schemaNameMaxBytes
+
 /** A declared name: lowercase letters, then maybe a capitalized word, which the naming door converts with `_`. */
 const nameGen: Gen<string> = (source) => {
-	const head = source.draw(string(codePoint(0x61, 0x7a), { min: 1, max: 10 }))
+	const head = source.draw(string(codePoint(0x61, 0x7a), { min: headMin, max: headMin + 9 }))
 	const tail = source.draw(option(string(codePoint(0x61, 0x7a), { min: 1, max: 6 })))
 	return Option.match(tail, {
 		onNone: () => head,
@@ -185,7 +193,8 @@ export const limitCase = (n: Names, c: Case<LimitFeature>) =>
 					connectionOf(substrate.cluster, ownerOn(substrate.cluster, substrate.database))
 				)
 			})
-			const run = (command: string) => cliOver(dir, config, [command, configName])
+			const run = (command: string) =>
+				cliOver(dir, config, [command, configName, ...noLockWaitArgs(command)])
 			if (n.past) {
 				const ran = yield* run("generate")
 				const report = ran.report

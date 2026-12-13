@@ -21,7 +21,7 @@ import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { StagedStatement } from "#adapter/migrate/session.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
 import { ledgerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import {
 	adviceAtLastStatement,
@@ -93,7 +93,7 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 						)
 						const g = defined(chain.at(-1), "the migration that adds Ones")
 						const schemaIdent = identifierOf(identity.schema(parsedSchemaName(allocated)))
-						const ledger = succeeded(ledgerStatements(schemaIdent))
+						const ledger = succeeded(ledgerStatements(internalsSchema(schemaIdent)))
 						const reviewer = reviewerStatement(schemaIdent)
 						const writes =
 							migration === "a reviewer's statement among the recorded ones"

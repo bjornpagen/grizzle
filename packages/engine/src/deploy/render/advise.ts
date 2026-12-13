@@ -423,6 +423,7 @@ const readsRows = (statement: SqlStatement): boolean => {
 		case "lockTable":
 		case "packConstant":
 		case "rename":
+		case "setSchema":
 		case "renameColumn":
 		case "renameConstraint":
 		case "replaceConstant":

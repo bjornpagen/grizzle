@@ -399,7 +399,7 @@ class Lineage {
 				if (column === arrays.arrays.ordinal) {
 					return traced(col(lineageAlias, stageOrdinal))
 				}
-				const staged = arrays.arrays.columns.find((c) => c.array.definition.name === column)
+				const staged = arrays.arrays.columns.find((c) => c.definition.name === column)
 				const value = staged === undefined ? undefined : stagedValue(staged.read)
 				return value === undefined
 					? { kind: "untraced", why: `column ${column} of stage ${arrays.stage}` }
@@ -1039,8 +1039,8 @@ const normalRead = (
 	}
 	const [first, ...rest] = source.arrays.columns
 	const targets = [
-		targetAs(delivered(first.read), first.array.definition.name),
-		...rest.map(({ array, read }) => targetAs(delivered(read), array.definition.name)),
+		targetAs(delivered(first.read), first.definition.name),
+		...rest.map(({ definition, read }) => targetAs(delivered(read), definition.name)),
 		...(source.arrays.ordinal === undefined
 			? []
 			: [targetAs(col(scan, stageOrdinal), source.arrays.ordinal)])

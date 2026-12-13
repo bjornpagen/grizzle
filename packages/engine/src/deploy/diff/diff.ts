@@ -374,6 +374,7 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	refusalFunction: 11,
 	borrowFunction: 11,
 	clockNow: 11,
+	lockProtocol: 11,
 	clockMoved: 11,
 	head: 14,
 	sessions: 14,
@@ -1179,6 +1180,9 @@ const stepsOf = (
 class Differ {
 	readonly input: DiffInput
 	readonly schema: string
+	/** The installation's internals schema, `__grizzle_<root>`, which holds every object of its own (core/identity.ts
+	 * identity.internals): its rosters' constants among them. */
+	readonly internals: string
 	/** The PostgreSQL schemas of the installation's levels, the previous's and the target's, the root's among them. */
 	readonly levelSchemas: ReadonlySet<string>
 	/** The plan's steps as the visits draft them, each table's alteration in a slot that alters each table once at the
@@ -1289,6 +1293,7 @@ class Differ {
 	constructor(input: DiffInput) {
 		this.input = input
 		this.schema = levelsRoot(input.target.levels).schema
+		this.internals = input.installation.names.schema
 		this.drawn = drawnColumns(input.installation)
 		this.stamped = stampedFieldsOf(input.installation)
 		this.heads = new Map(
@@ -1313,11 +1318,11 @@ class Differ {
 		this.nextParts = partsByTable(this.next.values(), this.next)
 		this.prevDomains = domainsOf(
 			{ objects: previousObjects, edges: recordedEdges(input.previous.manifest, this.prevAfter) },
-			rosterConstantsOf(this.schema, input.rosters)
+			rosterConstantsOf(this.internals, input.rosters)
 		)
 		this.nextDomains = domainsOf(
 			input.target.manifest,
-			rosterConstantsOf(this.schema, keptRosters(input.installation.names.codes))
+			rosterConstantsOf(this.internals, keptRosters(input.installation.names.codes))
 		)
 		this.levelSchemas = new Set([
 			...input.target.levels.map((l) => l.schema),
@@ -1950,7 +1955,7 @@ class Differ {
 	 * it was installed, so a regenerate checks nothing, and a roster's handles changed are a new constant, checked once.
 	 */
 	zoneChecks(): void {
-		const { installation, target } = this.input
+		const { installation } = this.input
 		for (const roster of rostersOf(installation.owned)) {
 			const codec = installation.names.codes.rosters.get(roster.closed)
 			if (roster.order !== "zones" || codec === undefined || !isNonEmpty(roster.handles)) {
@@ -1958,7 +1963,7 @@ class Differ {
 			}
 			const names = qualifiedIdent(
 				"function",
-				levelsRoot(target.levels).schema,
+				this.internals,
 				identifierOf(rosterConstants(codec).names)
 			)
 			if (!this.prev.has(names)) {
@@ -2467,6 +2472,7 @@ class Differ {
 				this.schemaObject(o, before)
 				return
 			case "clockNow":
+			case "lockProtocol":
 				if (before === "anew" || !sameRecord(before, o)) {
 					this.sql("setup", o.ddl)
 				}
@@ -4317,7 +4323,10 @@ class Differ {
 		}
 		switch (v.kind) {
 			case "schema":
-				if (o.ident === namedIdent("schema", this.schema)) {
+				if (
+					o.ident === namedIdent("schema", this.schema) ||
+					o.ident === namedIdent("schema", this.internals)
+				) {
 					refuseUnsupported({
 						loc: SourceLoc(`object ${o.ident}`, []),
 						migration: { kind: "removing", object: "schema" }
@@ -4395,6 +4404,7 @@ class Differ {
 			case "refusalFunction":
 			case "borrowFunction":
 			case "clockNow":
+			case "lockProtocol":
 			case "clockMoved":
 			case "snapshotGuard":
 			case "sessionFunction":
@@ -5836,6 +5846,7 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		case "refusalFunction":
 		case "borrowFunction":
 		case "clockNow":
+		case "lockProtocol":
 		case "clockMoved":
 		case "snapshotGuard":
 		case "sessionFunction":

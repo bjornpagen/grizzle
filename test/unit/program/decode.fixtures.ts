@@ -18,7 +18,6 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Predicate, Record as Rec, String as Str } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { slotPlace } from "#compiler/codec/fault.ts"
 import type { EncodingPlace } from "#compiler/core/errors.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
@@ -48,7 +47,6 @@ import { bindWrite, type InsertedStratum } from "#compiler/runtime/write/bind.ts
 import { keptReadings } from "#compiler/runtime/write/decoded.ts"
 import type { FlightWrite } from "#compiler/runtime/write/flight.ts"
 import { levelNormalizer } from "#compiler/runtime/write/nesting.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import type { FactsRefused } from "#compiler/types/changeset/decode.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
@@ -135,8 +133,8 @@ export const stored = [
 	["Node", Node]
 ] as const
 
-/** The preview every case's rows are bound by, the schema compiled once, under the wire's transport. */
-export const preview = succeeded(previewOver(Decoded, inForce(bindFrame)), "the schema compiles")
+/** The preview every case's rows are bound by, the schema compiled once. */
+export const preview = succeeded(previewOver(Decoded), "the schema compiles")
 
 /** A row as a case writes it, a planted fault's value among its fields. */
 type Row = Readonly<Record<string, unknown>>
@@ -653,9 +651,6 @@ export const flights: Readonly<Record<(typeof codings)[number], FlightWrite>> = 
 	"other codes": offlineFlight(servableWrite(insertAll), shifted(insertAll.frontend.codes))
 }
 
-/** The transport every insert is bound under: the wire's. */
-const transport = inForce(bindFrame)
-
 /**
  * What binding `ChangeSet.empty(Decoded).insertAll(rows)` under `flight` gives before any SQL (runtime/write/bind.ts
  * bindWrite), the write every application runs: every statement's executions, none of one the write skips, or the
@@ -667,7 +662,7 @@ export const outcomeOf = (flight: FlightWrite, rows: ArrayRows) =>
 			insertAll.binding.groups,
 			parsedOf(changeSetOver.empty(Decoded).insertAll(rows)).inputs
 		)
-		const bound = bindWrite(flight, { members, params: {}, transport })
+		const bound = bindWrite(flight, { members, params: {} })
 		if (!bound.ok) {
 			return { outcome: { kind: "refused", refusal: bound.error }, inserted: [] } as const
 		}

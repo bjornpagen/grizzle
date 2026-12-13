@@ -170,6 +170,7 @@ const DICTIONARY_MINTS = [
 	"test/pg/migrate/kept-logins.dictionary.ts",
 	"test/pg/migrate/branch-routing.dictionary.ts",
 	"test/pg/adapter/commit-severed.dictionary.ts",
+	"test/pg/migrate/lock-wait.dictionary.ts",
 	"test/pg/migrate/sign-in.dictionary.ts",
 	"test/pg/migrate/database-access.dictionary.ts",
 	"test/pg/fields/nfc-cost.dictionary.ts",
@@ -706,6 +707,7 @@ export default defineConfig(
 					"packages/grizzle/src/client/call.ts",
 					"packages/grizzle/src/mcp/handler.ts",
 					"test/pg/live/errors.test.ts",
+					"test/pg/mcp/answers.test.ts",
 					"test/unit/mcp/door.test.ts",
 					"packages/cli-generator/src/runtime-src/runtime/auth.ts"
 				]

@@ -4,6 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, FileSystem, Order, String as Str } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
+import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import { hardenedNode, probedRun, probedRunIn, run } from "#test/support/process.ts"
 
 /** The command line's two modules a script may run: the bin, its entry point, and the module the bin loads. */
@@ -18,7 +19,7 @@ const commandLines: Arr.NonEmptyReadonlyArray<ReadonlyArray<string>> = [
 	["--help"],
 	["generate", "grizzle.config.ts"],
 	["check", "grizzle.config.ts"],
-	["migrate", "grizzle.config.ts"],
+	["migrate", "grizzle.config.ts", "--lock-wait", "0"],
 	["frobnicate"]
 ]
 
@@ -95,8 +96,8 @@ export const probedBin = (checkout: string, argv: ReadonlyArray<string>) =>
  * configuration file probedDeploy writes: names, which connects nowhere, and the six that connect, each refused at
  * the configuration's connection, which throws, once its command's module is loaded.
  */
-export const deployLineGen: Gen<ReadonlyArray<string>> = (source) => [
-	source.draw(
+export const deployLineGen: Gen<ReadonlyArray<string>> = (source) => {
+	const command = source.draw(
 		element([
 			"names",
 			"migrate",
@@ -106,9 +107,9 @@ export const deployLineGen: Gen<ReadonlyArray<string>> = (source) => [
 			"roles",
 			"uninstall"
 		] as const)
-	),
-	"grizzle.config.ts"
-]
+	)
+	return [command, "grizzle.config.ts", ...noLockWaitArgs(command)]
+}
 
 /** The installations module probedDeploy's configuration names, which throws as it loads: no command here may load it. */
 const installationsFile = "installations.ts"
@@ -163,6 +164,7 @@ const committedZones = [
 	"live-model",
 	"live-served",
 	"live-wire",
+	"mcp-catalogue",
 	"openapi",
 	"openapi-document",
 	"plan-client",

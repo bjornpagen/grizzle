@@ -170,7 +170,7 @@ const limitCase = (limits: Limits, c: Case<LimitFeature>) =>
 				const tap = makeTap(substrate.cluster)
 				const pool = yield* poolFor(credentials, {
 					...defaultPool,
-					seal: sealText(m.schema),
+					seal: sealText(m.installation.names.schema),
 					transport: { kind: "given", transport: tap.transport },
 					pool: { kind: "kept", max: 1 }
 				})
@@ -203,7 +203,7 @@ const limitCase = (limits: Limits, c: Case<LimitFeature>) =>
 				const pool = yield* Scope.provide(
 					poolFor(credentials, {
 						...defaultPool,
-						seal: sealText(m.schema),
+						seal: sealText(m.installation.names.schema),
 						transport: { kind: "given", transport: tap.transport },
 						pool: { kind: "kept", max: 1 }
 					}),

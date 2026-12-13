@@ -872,7 +872,7 @@ export const metaEdited = (edit: MetaEdit, e: MetaEditCase, decided: string) =>
 					`${edit}: ${reader}`
 				)
 			}
-			const migrated = (yield* cli(ws, ["migrate", configName])).report
+			const migrated = (yield* cli(ws, ["migrate", configName, "--lock-wait", "0"])).report
 			assert.ok(migrated.outcome === "refused", `${edit}: migrate ${migrated.outcome}`)
 			const committedRefusal = migrated.refusal
 			assert.ok(

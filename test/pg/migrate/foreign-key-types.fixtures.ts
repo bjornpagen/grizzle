@@ -218,7 +218,7 @@ const asFile = (name: string, statements: ReadonlyArray<SqlStatement>): ModelFil
 /** The model's verdict: the case's statements after the setup's, refused with 42804 at a statement or not refused. */
 export const modelVerdict = (schema: string, statements: ReadonlyArray<SqlStatement>): Verdict => {
 	const ran = interpret(
-		schema,
+		new Set([schema]),
 		emptyState,
 		[asFile("setup", setup(schema)), asFile("case", statements)],
 		() => {

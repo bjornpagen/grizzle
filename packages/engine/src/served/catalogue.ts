@@ -11,6 +11,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { type Json, writeArtifactJson } from "#compiler/core/canonical.ts"
 import { admissionProgram, readResourceTool } from "#compiler/core/door.ts"
+import type { Repeat } from "#compiler/core/effect.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { formatOf } from "#compiler/core/format-version.ts"
 import { formatKey } from "#compiler/core/format.ts"
@@ -52,16 +53,33 @@ const toolSchema = (referencing: ReferencingSchema): WireSchema => {
 		: { ...schema, $defs: shared.definitions }
 }
 
-/** The annotations of a tool (ToolAnnotations). */
-const annotationsOf = (tool: ParsedMcpTool): ToolAnnotations =>
-	tool.kind === "read"
-		? { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
-		: {
-				readOnlyHint: false,
-				destructiveHint: tool.effect === "final",
-				idempotentHint: false,
-				openWorldHint: false
-			}
+/**
+ * The annotations of a tool (ToolAnnotations): a write's idempotent exactly where a repeat of its call changes nothing
+ * (write/program/repeat.ts), `repeats` holding each write program's.
+ */
+const annotationsOf = (
+	tool: ParsedMcpTool,
+	repeats: ReadonlyMap<string, Repeat>
+): ToolAnnotations => {
+	if (tool.kind === "read") {
+		return {
+			readOnlyHint: true,
+			destructiveHint: false,
+			idempotentHint: true,
+			openWorldHint: false
+		}
+	}
+	const repeat = repeats.get(tool.name)
+	if (repeat === undefined) {
+		return defect(`the repeat of the door's write ${tool.name}`)
+	}
+	return {
+		readOnlyHint: false,
+		destructiveHint: tool.effect === "final",
+		idempotentHint: repeat.kind === "unchanged",
+		openWorldHint: false
+	}
+}
 
 /** The URI a door's resource is listed and read by: `grizzle://<login>/<name>`, its name a URI segment as it is. */
 const resourceUri = (login: string, name: string): string => `grizzle://${login}/${name}`
@@ -108,12 +126,14 @@ const memberNamed = (members: ReadonlyArray<ServedMember>, name: string): Served
 }
 
 /**
- * The catalogue of a door `mcp` over its login's served file `file` (see the module's header); a member whose wire
+ * The catalogue of a door `mcp` over its login's served file `file` (see the module's header), `repeats` what a repeat
+ * of each of its write programs' calls does, as their compile read it (write/program/repeat.ts); a member whose wire
  * shape is refused refuses it, as it refuses the login's OpenAPI document.
  */
 export const mcpCatalogue = (
 	file: ServedFile,
-	mcp: ParsedMcp
+	mcp: ParsedMcp,
+	repeats: ReadonlyMap<string, Repeat>
 ): Result.Result<McpCatalogue, CompileError> => {
 	const [role] = file.roles
 	const leaves = new LeafSchemas(file.schema)
@@ -128,7 +148,7 @@ export const mcpCatalogue = (
 					argumentsSchema(shape.input, tool.name, leaves.of, pointerReference(defsPointer))
 				),
 				outputSchema: toolSchema({ schema: answerSchema(shape, leaves.of), named: [] }),
-				annotations: annotationsOf(tool)
+				annotations: annotationsOf(tool, repeats)
 			} satisfies CatalogueTool,
 			wire: member.wire.digest
 		}))
@@ -170,8 +190,9 @@ export const mcpCatalogue = (
 /** The catalogue's text: canonical JSON, keys in code-unit order, and a final newline, as a served file's. */
 export const mcpCatalogueText = (
 	file: ServedFile,
-	mcp: ParsedMcp
+	mcp: ParsedMcp,
+	repeats: ReadonlyMap<string, Repeat>
 ): Result.Result<TextChunks, CompileError> =>
-	Result.flatMap(mcpCatalogue(file, mcp), (catalogue) =>
+	Result.flatMap(mcpCatalogue(file, mcp, repeats), (catalogue) =>
 		writeArtifactJson(trusted<Json>(catalogue))
 	)

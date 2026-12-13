@@ -12,6 +12,7 @@ import {
 	admittedIdentifier,
 	identifierOf,
 	identity,
+	internalsSchema,
 	liveSlotOf,
 	maxIdentifierBytes
 } from "#compiler/core/identity.ts"
@@ -21,6 +22,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { writeAnswerOf, oneOf } from "#test/support/calls.ts"
 import { type IdValue, toId } from "#test/support/ids.ts"
 import { decodersIn, servedSourcedLayer } from "#test/support/live-layer.ts"
+import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import { clusterConnection, clusterPool, freshDatabase } from "#test/support/pg.ts"
 import { shopV1 } from "#test/support/pg/cli/fixture.ts"
 import {
@@ -116,7 +118,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 					})
 				})
 			const run = (i: Installation, command: string) =>
-				cliOver(dir, configFor(i), [command, configName])
+				cliOver(dir, configFor(i), [command, configName, ...noLockWaitArgs(command)])
 			for (const command of ["generate", "check"]) {
 				const ran = yield* run(first, command)
 				assert.equal(ran.code, 0, `grizzle ${command}: ${ran.stderr}`)
@@ -269,7 +271,11 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 				lines(uninstalled),
 				setOf([
 					...Arr.map(
-						[schema, identifierOf(identity.wholeSchema(admittedIdentifier<"schema">(schema)))],
+						[
+							schema,
+							internalsSchema(schema),
+							identifierOf(identity.wholeSchema(admittedIdentifier<"schema">(schema)))
+						],
 						(n) => `dropped schema ${n}`
 					),
 					...Arr.map(installedFirst, (r) => `dropped role ${r}`)

@@ -782,9 +782,10 @@ export const versionInstallation = (
 	codes: Codebook
 ): Installation => {
 	const owned = owning(version.schema)
-	const logins = Arr.map(version.logins, (l) =>
-		succeeded(ownLogin(defined(loginDescOf(l), `login ${l.name}, built by login(...)`)))
-	)
+	const logins = Arr.map(version.logins, (entry) => {
+		const l = entry.kind === "mcp" ? entry.login : entry
+		return succeeded(ownLogin(defined(loginDescOf(l), `login ${l.name}, built by login(...)`)))
+	})
 	return succeeded(
 		fixtureInstallation(
 			owned,

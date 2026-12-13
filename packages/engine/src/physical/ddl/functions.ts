@@ -112,7 +112,8 @@ const valueType = (b: InstallBuilder, desc: FieldDesc, at: OwnedFunction): TypeR
 
 const why = (fn: OwnedFunction) => enforcement(`function ${fn.name}`)
 
-/** The function owner's object: its role, its membership in the migration identity and its USAGE on every level. */
+/** The function owner's object: its role, its membership in the migration identity and its USAGE on every level and on
+ * the internals schema, whose domains and types a declared function's signature and body may name. */
 const addOwner = (b: InstallBuilder, owner: Identity<"functionOwner">): Node<"setup"> => {
 	const role = b.name(owner)
 	return b.add(
@@ -125,14 +126,17 @@ const addOwner = (b: InstallBuilder, owner: Identity<"functionOwner">): Node<"se
 				{
 					kind: "grant",
 					privileges: ["USAGE"],
-					on: { kind: "SCHEMA", names: mapNonEmpty(b.names.levels, identifierOf) },
+					on: {
+						kind: "SCHEMA",
+						names: [b.schema, ...mapNonEmpty(b.names.levels, identifierOf)]
+					},
 					to: [{ kind: "role", name: role }]
 				}
 			],
 			reasons: [enforcement(`the owner of schema ${b.owned.name}'s declared functions`)],
 			phase: "setup"
 		},
-		b.levelNodes
+		[b.schemaNode, ...b.levelNodes]
 	)
 }
 

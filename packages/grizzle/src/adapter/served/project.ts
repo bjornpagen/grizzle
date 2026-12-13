@@ -12,7 +12,8 @@ import {
 	countsUnder,
 	guardedRelations,
 	projectWrite,
-	type WriteAdvice,
+	type Repeat,
+	repeatOfVariants,
 	type ReadCalled,
 	type ServableVariants,
 	type ServableWrite,
@@ -62,6 +63,7 @@ import {
 	writeReserve
 } from "#compiler/plan/migration.ts"
 import {
+	type Advice,
 	pageKey,
 	type QueryTemplate,
 	readAdvice,
@@ -181,7 +183,7 @@ const readOf = (
 const variantsOf = (
 	variants: ServableVariants<InstalledSource>,
 	resolve: IndexResolver,
-	projected: (compiled: ServableWrite, advice: WriteAdvice) => ServedWrite
+	projected: (compiled: ServableWrite, advice: Advice) => ServedWrite
 ): Result.Result<ServedVariants, UnservedMember | CompileError> =>
 	toResult(
 		variantsTraverse(variants, ({ entry, decoder }) => {
@@ -216,7 +218,7 @@ const memberOf = (
 	footprints: ProgramFootprints,
 	names: SchemaArtifacts["names"],
 	resolve: IndexResolver,
-	projected: (compiled: ServableWrite, advice: WriteAdvice) => ServedWrite
+	projected: (compiled: ServableWrite, advice: Advice) => ServedWrite
 ): Result.Result<ServedMemberForm, UnservedMember | CompileError> => {
 	const { name } = member
 	const liveOf = (called: ReadCalled): ServedReadLive => {
@@ -291,6 +293,27 @@ const roleVariants = (role: LayerRole): ReadonlyArray<ServableVariants<Installed
 const variantsWrites = (
 	variants: ServableVariants<InstalledSource>
 ): ReadonlyArray<ServableWrite> => Arr.map(variantsEntries(variants), (entry) => entry.compiled)
+
+/**
+ * What a repeat of a call of each ChangeSet of `roles`' workloads does, by its program's name, over every variant it
+ * compiled to (write/program/repeat.ts repeatOfVariants): what an MCP door, whose login serves one role, states of
+ * each write tool.
+ */
+export const workloadRepeats = (roles: ReadonlyArray<LayerRole>): ReadonlyMap<string, Repeat> =>
+	new Map(
+		Arr.flatMap(
+			Arr.flatMap(roles, (role) => role.workload),
+			(member: WorkloadForm): ReadonlyArray<readonly [string, Repeat]> =>
+				member.kind === "change"
+					? [
+							[
+								member.name,
+								repeatOfVariants(Arr.map(variantsWrites(member.variants), (w) => w.repeat))
+							] as const
+						]
+					: []
+		)
+	)
 
 /**
  * The closed relations a login's served writes evaluate, each once by name (served/forms.ts ServedFile closed): every
@@ -411,7 +434,7 @@ const memberClocked = (member: WorkloadForm): ReadonlyArray<ClockParamDecl> => {
  */
 const projectedUnder =
 	(role: LayerRole, snapshot: ServedSnapshot) =>
-	(compiled: ServableWrite, advice: WriteAdvice): ServedWrite => {
+	(compiled: ServableWrite, advice: Advice): ServedWrite => {
 		const schema = role.artifacts.names.schema
 		const session: PlannedSession = {
 			seal: sealQuery(schema),
@@ -622,6 +645,7 @@ const liveReadsOf = (roles: ReadonlyArray<ServedRoleForm>): ReadonlyArray<LiveRe
 const loginLive = (
 	reads: ReadonlyArray<LiveRead>,
 	root: Identifier<"schema">,
+	internals: Identifier<"schema">,
 	source: ServedSnapshot["derived"]["live"]
 ): Result.Result<ServedLive, UnsourcedLogin | RefusedProgram> => {
 	const [first] = reads
@@ -642,7 +666,7 @@ const loginLive = (
 			)
 		}
 	}
-	return Result.succeed(servedLiveOf(root, source))
+	return Result.succeed(servedLiveOf(root, internals, source))
 }
 
 /**
@@ -677,7 +701,7 @@ export const servedFileOf = (
 			...Arr.map(rest, (layered) => roleOf(layered, compiled.footprints, snapshot))
 		])
 		const used = servedRosters(roles)
-		const live = yield* loginLive(liveReadsOf(roles), root, snapshot.derived.live)
+		const live = yield* loginLive(liveReadsOf(roles), root, schema, snapshot.derived.live)
 		return {
 			login: login.name,
 			fingerprint: snapshot.fingerprint,

@@ -122,7 +122,6 @@ import {
 	type StageKind,
 	type StageType,
 	type InputArrays,
-	boundArraysOf,
 	type StartupSetting,
 	type StoredGeneration,
 	type StubConstant,
@@ -268,15 +267,15 @@ class SpelledTypes {
  * type recorded in `types`. */
 const spelledText = (text: string, spelled: SpelledTypes): string =>
 	text.includes("\u0000")
-		? boundSpelling(cutAt(text), (number, type) => {
+		? cutSpelling(cutAt(text), (number, type) => {
 				spelled.spelled(number, type)
 				return `$${number}::${type}`
 			})
 		: text
 
-/** `cut` as its Bind form spells it: each placeholder as `spell` spells its number and type, and each input hole its
- * Bind fill (CutHole `input`). */
-export const boundSpelling = (
+/** `cut` as PostgreSQL reads it: each placeholder as `spell` spells its number and type, and each input hole its
+ * staged read (CutHole `input`). */
+export const cutSpelling = (
 	cut: CutPrint,
 	spell: (number: number, type: string) => string
 ): string =>
@@ -285,16 +284,9 @@ export const boundSpelling = (
 			case "placeholder":
 				return `${out}${spell(hole.number, hole.type)}${hole.after}`
 			case "input":
-				return `${out}${placeholderSpelling(hole.bound, spell)}${hole.after}`
+				return `${out}${hole.staged}${hole.after}`
 		}
 	}, cut.head)
-
-/** A Bind fill (PlaceholderCut) with each placeholder as `spell` spells it. */
-const placeholderSpelling = (
-	cut: PlaceholderCut,
-	spell: (number: number, type: string) => string
-): string =>
-	cut.holes.reduce((out, hole) => `${out}${spell(hole.number, hole.type)}${hole.after}`, cut.head)
 
 /**
  * Lines into `out`, each with its placeholders spelled (`spelledText`), their types recorded in `types`. A view of
@@ -324,22 +316,21 @@ const spelledLines = (out: Lines): Lines =>
 	out instanceof SpelledLines ? out : new SpelledLines(out, new SpelledTypes())
 
 /**
- * A relation input's FROM item as the printer writes it (sql/ast.ts ArraysSource `input`), before any text leaves it: its
- * two fills, the staged one, which holds no placeholder, and the Bind one, with its placeholders marked, between marks
- * of the placeholder's shape no other printed text holds (`placeholder`): an opening mark whose number is `<` and the
- * stage's name and whose type is the staged fill, then the Bind fill, then a closing mark whose number is `>`. A text spelled whole spells the
- * Bind fill (`spelledText`); a cut keeps both (`cutAt`).
+ * A relation input's FROM item as the printer writes it (sql/ast.ts ArraysSource `input`), before any text leaves it:
+ * its staged read, which holds no placeholder, between the marks of one triple of the placeholder's shape no other
+ * printed text holds (`placeholder`): a number that is `<` and the stage's name, and a type that is the staged read. A
+ * text spelled whole spells the staged read (`spelledText`); a cut keeps the stage's name beside it (`cutAt`), so a
+ * call knows each stage the units it sends read.
  */
-const inputHole = (stage: string, staged: string, bound: string): string =>
-	`\u0000${inputOpens}${stage}\u0000${staged}\u0000${bound}\u0000${inputCloses}\u0000\u0000`
+const inputHole = (stage: string, staged: string): string =>
+	`\u0000${inputMark}${stage}\u0000${staged}\u0000`
 
-const inputOpens = "<"
-const inputCloses = ">"
+const inputMark = "<"
 
 /**
  * A printed text cut at its holes: `head`, then each hole in the order it is printed with the text after it, up to the
  * next: a placeholder, its number and the type it is cast to there; or a relation input's FROM item (`inputHole`), its
- * stage's name, its staged fill and its Bind fill, cut at its placeholders (PlaceholderCut), which holds no input hole.
+ * stage's name and its staged read.
  */
 export interface CutPrint {
 	readonly head: string
@@ -354,12 +345,6 @@ export interface PlaceholderHole {
 	readonly after: string
 }
 
-/** A printed text holding placeholders and no input hole, cut at them: an input's Bind fill. */
-export interface PlaceholderCut {
-	readonly head: string
-	readonly holes: ReadonlyArray<PlaceholderHole>
-}
-
 /** One hole of a cut text (CutPrint). */
 export type CutHole =
 	| PlaceholderHole
@@ -367,14 +352,12 @@ export type CutHole =
 			readonly kind: "input"
 			readonly stage: string
 			readonly staged: string
-			readonly bound: PlaceholderCut
 			readonly after: string
 	  }
 
 /**
  * `text`, its placeholders and input holes marked (`placeholder`, `inputHole`), cut at each: its marks are triples of
- * number, type and the text after, whole, and an input hole opens only in the text itself and closes before the next
- * opens, so its Bind fill holds placeholders alone.
+ * number, type and the text after, whole.
  */
 const cutAt = (text: string): CutPrint => {
 	const [head, ...rest] = text.split("\u0000")
@@ -382,52 +365,15 @@ const cutAt = (text: string): CutPrint => {
 		return defect("a printed text's marks are whole")
 	}
 	const holes: Array<CutHole> = []
-	/** The input hole being read: its stage, its staged fill, the head of its Bind fill and its placeholders so far. */
-	let open:
-		| {
-				readonly stage: string
-				readonly staged: string
-				readonly head: string
-				readonly holes: Array<PlaceholderHole>
-		  }
-		| undefined
 	for (let i = 0; i < rest.length; i += 3) {
 		const mark = defined(rest[i], "a mark's number")
 		const field = defined(rest[i + 1], "a mark's type")
 		const after = defined(rest[i + 2], "the text after a mark")
-		if (mark.startsWith(inputOpens)) {
-			if (open !== undefined) {
-				return defect("an input hole opens inside another's Bind fill")
-			}
-			open = { stage: mark.slice(inputOpens.length), staged: field, head: after, holes: [] }
-		} else if (mark === inputCloses) {
-			if (open === undefined) {
-				return defect("an input hole closes where none is open")
-			}
-			holes.push({
-				kind: "input",
-				stage: open.stage,
-				staged: open.staged,
-				bound: { head: open.head, holes: open.holes },
-				after
-			})
-			open = undefined
-		} else {
-			const hole: PlaceholderHole = {
-				kind: "placeholder",
-				number: Number(mark),
-				type: field,
-				after
-			}
-			if (open === undefined) {
-				holes.push(hole)
-			} else {
-				open.holes.push(hole)
-			}
-		}
-	}
-	if (open !== undefined) {
-		return defect("an input hole of a printed text is closed")
+		holes.push(
+			mark.startsWith(inputMark)
+				? { kind: "input", stage: mark.slice(inputMark.length), staged: field, after }
+				: { kind: "placeholder", number: Number(mark), type: field, after }
+		)
 	}
 	return { head, holes }
 }
@@ -1540,11 +1486,7 @@ const printArrays = (source: ArraysSource, alias: string): string => {
 		case "columns":
 			return printBoundArrays(source, alias)
 		case "input":
-			return inputHole(
-				source.stage,
-				printStaged(source.arrays, source.stage, source.scan, alias),
-				printBoundArrays(boundArraysOf(source.arrays), alias)
-			)
+			return inputHole(source.stage, printStaged(source.arrays, source.stage, source.scan, alias))
 		case "carried":
 			return `(SELECT ${source.columns.map(printCarriedColumn).join(", ")}) AS ${quoteIdent(alias)}`
 		case "setting":
@@ -1605,8 +1547,8 @@ export const printStageHeading = (columns: NonEmptyReadonlyArray<StageKind>): st
 	columns.map(printStageKind).join(", ")
 
 /**
- * A stage's columns as its CREATE TABLE lists them (sql/ast.ts StageCopy): its ordinal `o`, int4 as generate_subscripts
- * delivers a Bind input's, its document's `load_document`, int4, then `c1` to `ck`, each of its kind (printStageKind).
+ * A stage's columns as its CREATE TABLE lists them (sql/ast.ts StageCopy): its ordinal `o`, int4, its document's
+ * `load_document`, int4, then `c1` to `ck`, each of its kind (printStageKind).
  */
 const printStageColumns = (copy: StageCopy): string =>
 	[
@@ -1616,11 +1558,11 @@ const printStageColumns = (copy: StageCopy): string =>
 	].join(", ")
 
 /**
- * A relation input's rows as its stage holds them (sql/ast.ts StageCopy), planned apart under the alias its Bind form
- * reads (`printBoundArrays`), each column delivered as its Bind form delivers it (StagedRead): the stage's column, its
+ * A write's relation input's rows as its stage holds them (sql/ast.ts StageCopy), planned apart under the input's
+ * alias, each column delivered at its definition's type (StagedRead): the stage's column, its
  * pg_catalog base cast to the element type, or a variant's attributes built back into its row, a refined column's
- * domain checked as its stage's COPY received it. The ordinal is the stage's `o`, int4 as generate_subscripts delivers
- * it. No placeholder: the call copies the input's rows into the stage before the statement runs.
+ * domain checked as its stage's COPY received it. The ordinal is the stage's `o`, int4, from 1. No placeholder: the call
+ * copies the input's rows into the stage before the statement runs.
  *
  *   (SELECT "s"."c1", "s"."c2"::schema."bits", "s"."o" FROM pg_temp."grizzle_s_..." AS "s" OFFSET 0)
  *     AS "r1"("c1", "c2", "ord")
@@ -1634,7 +1576,7 @@ const printStaged = (
 	const scan = quoteIdent(stageAlias)
 	const column = (name: string) => `${scan}.${quoteIdent(name)}`
 	const targets = source.columns.map(({ read }) => stagedTarget(read, column))
-	const names = source.columns.map(({ array }) => array.definition.name)
+	const names = source.columns.map(({ definition }) => definition.name)
 	const [ordinalTargets, ordinalNames] =
 		source.ordinal === undefined ? [[], []] : [[column(stageOrdinal)], [source.ordinal]]
 	return plannedApart(
@@ -2822,10 +2764,10 @@ const stageColumnNames = (copy: StageCopy): ReadonlyArray<string> => [
 ]
 
 /**
- * What a stage's COPY admits each row by (sql/ast.ts StageCheck), as a Bind admits each element of its arrays:
+ * What a stage's COPY admits each row by (sql/ast.ts StageCheck):
  * `WHERE pg_catalog.num_nulls(...) >= 0` over every check's cast, a call per funcMaxArgs of them joined by AND, a column to its domain or a variant's columns built
  * back into its row, true of every row whose casts succeed, so a value a cast refuses refuses the COPY with the
- * cast's own error, as its Bind's cast would refuse the call; none where it checks nothing.
+ * cast's own error; none where it checks nothing.
  */
 const stageWhere = (copy: StageCopy): string => {
 	const column = (index: number) =>
@@ -3009,6 +2951,14 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 		}
 		case "assign":
 			return out.line(`${quoteIdent(statement.target)} := ${exprText(statement.value)};`)
+		case "deleteEach":
+			out.line(`FOR ${quoteIdent(deleteEachRow(statement))} IN ${quoteIdent(statement.cursor)} LOOP`)
+			out
+				.nested()
+				.line(
+					`DELETE FROM ${printObjectName(statement.table)} WHERE CURRENT OF ${quoteIdent(statement.cursor)};`
+				)
+			return out.line("END LOOP;")
 		case "forQuery":
 			out.line(
 				`FOR ${statement.variables.map(quoteIdent).join(", ")} IN ${printSelectInline(statement.query, "named")} LOOP`
@@ -3066,8 +3016,12 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 	}
 }
 
+/** The statements of a nested body, none a deleteEach, whose cursor only a block's top level declares. */
 const plStatements = (out: Lines, statements: ReadonlyArray<PlStatement>): void => {
 	for (const statement of statements) {
+		if (statement.kind === "deleteEach") {
+			defect("a deleteEach nested in a PL/pgSQL statement's body, where its block declares no cursor of it")
+		}
 		plStatement(out, statement)
 	}
 }
@@ -3089,14 +3043,18 @@ const proceduralBlock = <S>(
 	out: Lines,
 	declare: ReadonlyArray<PlDeclaration>,
 	body: ReadonlyArray<S>,
-	statement: (out: Lines, s: S) => void
+	statement: (out: Lines, s: S) => void,
+	cursors: ReadonlyArray<string>
 ): void => {
 	if (declare.length > 0) {
 		out.line("DECLARE")
-		const declarations = out.nested()
-		for (const d of declare) {
-			declarations.line(`${quoteIdent(d.name)} ${printType(d.type)};`)
-		}
+	}
+	const declarations = out.nested()
+	for (const d of declare) {
+		declarations.line(`${quoteIdent(d.name)} ${printType(d.type)};`)
+	}
+	for (const c of cursors) {
+		declarations.line(c)
 	}
 	out.line("BEGIN")
 	const statements = out.nested()
@@ -3106,8 +3064,37 @@ const proceduralBlock = <S>(
 	out.line("END")
 }
 
-const plBlock = (out: Lines, block: PlBlock): void =>
-	proceduralBlock(out, block.declare, block.body, plStatement)
+/** The record a deleteEach's loop reads each row of its cursor into (sql/ast.ts PlStatement `deleteEach`). */
+const deleteEachRow = (statement: Extract<PlStatement, { readonly kind: "deleteEach" }>): string =>
+	`${statement.cursor}_row`
+
+/**
+ * A PL/pgSQL block: its declarations, each deleteEach of its top level's cursor and row among them (sql/ast.ts
+ * PlStatement `deleteEach`), then its statements. A name declared twice is an internal error.
+ */
+const plBlock = (out: Lines, block: PlBlock): void => {
+	const cursors = block.body.flatMap((s) => (s.kind === "deleteEach" ? [s] : []))
+	const names = [
+		...block.declare.map((d) => d.name),
+		...cursors.flatMap((c) => [c.cursor, deleteEachRow(c)])
+	]
+	if (new Set(names).size !== names.length) {
+		defect(`a PL/pgSQL block declaring a name twice: ${names.join(", ")}`)
+	}
+	if (cursors.length > 0 && block.declare.length === 0) {
+		out.line("DECLARE")
+	}
+	proceduralBlock(
+		out,
+		block.declare,
+		block.body,
+		plStatement,
+		cursors.flatMap((c) => [
+			`${quoteIdent(c.cursor)} CURSOR FOR ${printSelectInline(c.query, "named")} FOR UPDATE OF ${quoteIdent(c.lockOf)};`,
+			`${quoteIdent(deleteEachRow(c))} record;`
+		])
+	)
+}
 
 /**
  * The dollar-quote tag for a body's lines: `$$` unless a line holds it, then `$gz$`, `$gz1$`, …. No tag holds a
@@ -3644,6 +3631,19 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 						`ALTER ${statement.object} ${printObjectName(statement.name)} RENAME TO ${quoteIdent(statement.to)}`
 					)
 			}
+		case "setSchema":
+			switch (statement.object) {
+				case "FUNCTION":
+					return out.line(
+						`ALTER FUNCTION ${printObjectName(statement.name)}(${statement.args.map(printType).join(", ")}) SET SCHEMA ${quoteIdent(statement.to)}`
+					)
+				case "TABLE":
+				case "TYPE":
+				case "DOMAIN":
+					return out.line(
+						`ALTER ${statement.object} ${printObjectName(statement.name)} SET SCHEMA ${quoteIdent(statement.to)}`
+					)
+			}
 		case "replaceConstant":
 			return writeConstant(out, statement.constant, "CREATE OR REPLACE FUNCTION")
 		case "renameColumn":
@@ -3920,6 +3920,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "createTable":
 		case "alterTable":
 		case "rename":
+		case "setSchema":
 		case "replaceConstant":
 		case "renameColumn":
 		case "renameConstraint":
@@ -4279,7 +4280,7 @@ const doStatements = (out: Lines, statements: ReadonlyArray<DoStatement>): void 
 /** DO and a catalog-language block, dollar-quoted under a tag its body does not hold. */
 const writeDo = (out: Lines, block: DoBlock): void => {
 	const body: Array<string> = []
-	proceduralBlock(new BlockLines(body, sqlUnit, ""), block.declare, block.body, doStatement)
+	proceduralBlock(new BlockLines(body, sqlUnit, ""), block.declare, block.body, doStatement, [])
 	quotedLines(out, "DO", body)
 }
 

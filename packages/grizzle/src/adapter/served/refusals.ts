@@ -26,7 +26,7 @@ import type { ServedKeyLaws, ServedRefusals } from "#compiler/plan/serve.ts"
 interface KeyLawInput {
 	readonly names: Pick<
 		InstallNames,
-		"levels" | "relation" | "codes" | "rosterDomain" | "bitsDomain"
+		"schema" | "levels" | "relation" | "codes" | "rosterDomain" | "bitsDomain"
 	>
 	readonly constraintLaws: SchemaArtifacts["constraintLaws"]
 	readonly theoryLaws: SchemaArtifacts["theoryLaws"]
@@ -36,11 +36,12 @@ interface KeyLawInput {
 
 /**
  * The key-law tables of an installation (served/forms.ts ServedKeyLaws, which witness/keylaw.ts keyLawsOf reads), drawn
- * from its compile: each of `rosters` with its two domains, in the codebook's order, and each relation's NFC CHECKs on
- * its table.
+ * from its compile: its schemas, the internals schema, whose domains and stored tables a refusal may name, and each
+ * level's; each of `rosters` with its two domains, in the codebook's order, and each relation's NFC CHECKs on its
+ * table.
  */
 export const keyLawsData = (input: KeyLawInput): ServedKeyLaws => ({
-	schemas: Arr.map(input.names.levels, identifierOf),
+	schemas: [input.names.schema, ...Arr.map(input.names.levels, identifierOf)],
 	constraintLaws: input.constraintLaws,
 	theoryLaws: input.theoryLaws,
 	tables: new Map(

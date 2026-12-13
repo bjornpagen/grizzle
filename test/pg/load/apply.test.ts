@@ -20,7 +20,7 @@
  * Oracle: the served per-call path (QTI's P2 loader), each document its own call in the batch's serial order, through the
  * same role, the per-call program compiled unloaded.
  */
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Equal, Option, Record as Rec, String as Str } from "effect"
@@ -92,20 +92,14 @@ const reachedBy = (
 	/** The texts stored by the documents before `i` of other applies, and stated by its own apply's before it. */
 	const storedBefore = (i: number, text: number) =>
 		Arr.some(
-			Arr.range(0, i),
-			(j) =>
-				j < i &&
-				stored(j) &&
-				applies[j] !== applies[i] &&
-				Arr.some(statedTextsOf(batch[j]!), (t) => t.text === text)
+			Arr.take(batch, i),
+			(e, j) =>
+				stored(j) && applies[j] !== applies[i] && Arr.some(statedTextsOf(e), (t) => t.text === text)
 		)
 	const statedInApplyBefore = (i: number, text: number) =>
 		Arr.some(
-			Arr.range(0, i),
-			(j) =>
-				j < i &&
-				applies[j] === applies[i] &&
-				Arr.some(statedTextsOf(batch[j]!), (t) => t.text === text)
+			Arr.take(batch, i),
+			(e, j) => applies[j] === applies[i] && Arr.some(statedTextsOf(e), (t) => t.text === text)
 		)
 	Arr.forEach(batch, (d, i) => {
 		const v = verdicts[i]
@@ -119,10 +113,7 @@ const reachedBy = (
 			v?.kind === "stored" &&
 			d.n > 1 &&
 			d.kind === "edition" &&
-			Arr.some(
-				Arr.range(0, i),
-				(j) => j < i && stored(j) && batch[j]!.book === d.book && batch[j]!.n === 1
-			)
+			Arr.some(Arr.take(batch, i), (e, j) => stored(j) && e.book === d.book && e.n === 1)
 		) {
 			c.note("unled rows sharing a guarded unique's terms stored beside its one led row")
 		}
@@ -131,13 +122,8 @@ const reachedBy = (
 			d.n > 0 &&
 			d.kind !== "repeat" &&
 			Arr.some(
-				Arr.range(0, i),
-				(j) =>
-					j < i &&
-					stored(j) &&
-					applies[j] !== applies[i] &&
-					batch[j]!.book === d.book &&
-					batch[j]!.n === d.n - 1
+				Arr.take(batch, i),
+				(e, j) => stored(j) && applies[j] !== applies[i] && e.book === d.book && e.n === d.n - 1
 			)
 		) {
 			c.note("a stored head moved at its second key by a later apply")
@@ -156,12 +142,9 @@ const reachedBy = (
 		}
 		if (Arr.some(v.laws, Str.includes("book_key_ordinal"))) {
 			const ordinals = Arr.map(factsOf(d).Book, (b) => b.ordinal)
-			const holder = Arr.findFirst(
-				Arr.range(0, i),
-				(j) =>
-					j < i &&
-					stored(j) &&
-					Arr.some(factsOf(batch[j]!).Book, (b) => Arr.contains(ordinals, b.ordinal))
+			const holder = Arr.findFirstIndex(
+				Arr.take(batch, i),
+				(e, j) => stored(j) && Arr.some(factsOf(e).Book, (b) => Arr.contains(ordinals, b.ordinal))
 			)
 			if (Option.isSome(holder)) {
 				c.note(
@@ -171,12 +154,10 @@ const reachedBy = (
 				)
 			}
 		}
-		const states = (j: number, text: number) =>
-			Arr.some(statedTextsOf(batch[j]!), (t) => t.text === text)
-		const indices = Arr.range(0, batch.length - 1)
+		const states = (e: Drawn, text: number) => Arr.some(statedTextsOf(e), (t) => t.text === text)
 		if (
-			!Arr.some(indices, (j: number) => j < i && stored(j) && states(j, textOf(d))) &&
-			Arr.some(indices, (j: number) => j > i && stored(j) && states(j, textOf(d)))
+			!Arr.some(Arr.take(batch, i), (e, j) => stored(j) && states(e, textOf(d))) &&
+			Arr.some(batch, (e, j) => j > i && stored(j) && states(e, textOf(d)))
 		) {
 			c.note("a refused document's text founded by a later document")
 		}
@@ -196,9 +177,9 @@ const reachedBy = (
 			case "ordinal taken":
 				return
 			case "lead claimed": {
-				const leader = Arr.findFirst(
-					Arr.range(0, i),
-					(j) => j < i && stored(j) && batch[j]!.book === d.book && batch[j]!.n === 1
+				const leader = Arr.findFirstIndex(
+					Arr.take(batch, i),
+					(e, j) => stored(j) && e.book === d.book && e.n === 1
 				)
 				return Option.isSome(leader) && Arr.some(v.laws, Str.includes("citation_lead_key"))
 					? c.note(
@@ -225,7 +206,7 @@ const reachedBy = (
 					? c.note("a document refused by a deferred FK to a later document's row")
 					: undefined
 			case "text extended":
-				return Arr.some(Arr.range(0, i), (j: number) => j < i && stored(j) && states(j, d.text))
+				return Arr.some(Arr.take(batch, i), (e, j) => stored(j) && states(e, d.text))
 					? c.note(
 							"a document refused by its sealed unit, a new row at a key another document founded"
 						)
@@ -255,15 +236,23 @@ const reachedBy = (
 		}
 	})
 	const byApply = Arr.groupBy(
-		Arr.filter(Arr.range(0, batch.length - 1), (i) => i < batch.length && stored(i)),
+		Arr.filter(
+			Arr.map(batch, (_, i) => i),
+			stored
+		),
 		(i) => String(applies[i])
 	)
 	Arr.forEach(Rec.values(byApply), (members) => {
-		const texts = Arr.flatMap(members, (i) => Arr.map(statedTextsOf(batch[i]!), (t) => t.text))
+		const texts = Arr.flatMap(members, (i) =>
+			Arr.map(statedTextsOf(defined(batch[i], "an index within its array")), (t) => t.text)
+		)
 		if (texts.length > new Set(texts).size) {
 			c.note("a sealed unit founded by two documents of one apply")
 		}
-		if (Arr.filter(members, (i) => batch[i]!.pages > 0).length > 1) {
+		if (
+			Arr.filter(members, (i) => defined(batch[i], "an index within its array").pages > 0).length >
+			1
+		) {
 			c.note("a counted family appended by documents of two owners in one apply")
 		}
 	})
@@ -394,9 +383,8 @@ export const aBulkLoadStoresAndRefusesExactlyWhatTheServedPathDoesInItsBatchsSer
 			{
 				file: "packages/grizzle/src/adapter/load/run.ts",
 				original:
-					"const ending: ReadonlyArray<WireQuery> = [...immediateQueries(frame.immediate), oneShotStatement(call.immediate, [])]",
-				replacement:
-					"const ending: ReadonlyArray<WireQuery> = [oneShotStatement(call.immediate, [])]",
+					"\t\t\t...immediateQueries(frame.immediate),\n\t\t\toneShotStatement(call.immediate, [])\n\t\t]",
+				replacement: "\t\t\toneShotStatement(call.immediate, [])\n\t\t]",
 				why: "A replayed call that skips its write's own SET CONSTRAINTS fires the whole deferred queue in queue order at ALL IMMEDIATE, a stored derivation's upkeep before its deferred key: an unedited send that also breaks Few_uses is refused by Few_uses where its served call meets Sent in Edition (the rotating stream's case 463)."
 			},
 			{

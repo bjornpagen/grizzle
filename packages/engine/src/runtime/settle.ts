@@ -1,16 +1,20 @@
 import { nominal } from "#compiler/core/brand.ts"
+import { type Prepared, prepared } from "#compiler/core/prepared.ts"
 
 declare const settleTextBrand: unique symbol
 
 /**
  * What a write's doubted COMMIT is settled by, and what every committing flight reads its transaction id with, each
- * grizzle's own text, sent as the unnamed statement (adapter wire/settle.ts, wire/batch.ts xidStep). Minted here alone,
- * so a text a settle sends is one of these, every value of it a parameter.
+ * grizzle's own text (adapter wire/settle.ts, wire/batch.ts xidStep). Minted here alone, so a text a settle sends is
+ * one of these, every value of it a parameter.
  *
  * - xidRead. A committing flight's last statement before its COMMIT: the transaction's top-level xid, one row, where
  *   it has one (pg_current_xact_id_if_assigned, REL_19_0 src/backend/utils/adt/xid8funcs.c), and no row where it has
  *   none, so absence is a row that is not there, never a NULL cell. It assigns no xid: a transaction that wrote nothing
- *   still commits nothing and flushes no WAL.
+ *   still commits nothing and flushes no WAL. Every committing call of every session sends it, so it is a named
+ *   prepared statement (core/prepared.ts), parsed and planned once a session like every served statement, where the
+ *   unnamed statement was parsed and planned again at every call (test/pg/adapter/second-call.test.ts). The others run
+ *   once a doubt, on the settle's own session, as the unnamed statement.
  * - statusSettled. The settle of an xid the flight read, `$1`: its backend, `$2`, terminated and awaited `$3`
  *   milliseconds (src/backend/storage/ipc/signalfuncs.c pg_terminate_backend, pg_wait_until_termination) only while the
  *   xid is still in progress, then the xid's status (pg_xact_status), in this order, the target list's
@@ -38,10 +42,13 @@ export type SettleText = string & { readonly [settleTextBrand]: true }
 
 const settled = nominal<string, SettleText>()
 
-/** The transaction's top-level xid as text, one row, or no row where none is assigned. */
-export const xidRead: SettleText = settled(
-	"SELECT t.xid::pg_catalog.text FROM pg_catalog.pg_current_xact_id_if_assigned() AS t(xid) WHERE t.xid IS NOT NULL"
-)
+/** The transaction's top-level xid as text, one row, or no row where none is assigned: a prepared statement. */
+export const xidRead: Prepared<SettleText> = prepared({
+	text: settled(
+		"SELECT t.xid::pg_catalog.text FROM pg_catalog.pg_current_xact_id_if_assigned() AS t(xid) WHERE t.xid IS NOT NULL"
+	),
+	types: []
+})
 
 /** `$1`, an xid, settled: its backend `$2` terminated within `$3` ms while it holds it, then the xid's status. */
 export const statusSettled: SettleText = settled(

@@ -21,6 +21,7 @@ import pgDriver from "pg"
 import { applyMigrations, checkDriftOf } from "#adapter/migrate/apply.ts"
 import { type CommittedTarget, committedTarget } from "#adapter/migrate/input.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import { parsedConnection } from "#test/support/pg.ts"
 import { firstShop } from "#test/unit/adapter/migrate.fixtures.ts"
 
@@ -49,7 +50,9 @@ const repeated = (): ReadonlyArray<CommittedTarget> => {
 
 const run = (entry: Entry) => {
 	const input = { connection: nowhere, targets: repeated() }
-	return entry === "migrate" ? Effect.asVoid(applyMigrations(input)) : checkDriftOf(input)
+	return entry === "migrate"
+		? Effect.asVoid(applyMigrations(input, noLockWait))
+		: checkDriftOf(input)
 }
 
 /** Each entrypoint refuses a target set its parse refuses as that input, before it connects. */

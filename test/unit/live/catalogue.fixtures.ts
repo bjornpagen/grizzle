@@ -9,12 +9,29 @@ import { constant, element, type Gen, uniqueArray } from "@bjornpagen/testing/ge
 import type { Need } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import type { LoginFile } from "#adapter/served/compile.ts"
+import { workloadRepeats } from "#adapter/served/project.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { WireSchema } from "#compiler/live/wire.ts"
+import type { Repeat } from "#compiler/plan/change.ts"
 import { type ParsedMcp, parseMcpLogin } from "#compiler/program/workload/mcp.ts"
-import { query, v } from "#compiler/public/query.ts"
-import { answered, mcp } from "#compiler/public/workload.ts"
+import { ChangeSet } from "#compiler/public/changeset.ts"
+import { drawn, int4, int8, natural, place } from "#compiler/public/fields.ts"
+import { param, query, v } from "#compiler/public/query.ts"
+import {
+	contained,
+	counted,
+	fin,
+	login,
+	mutable,
+	on,
+	relation,
+	role,
+	schema,
+	unit,
+	wholeEntriesOf
+} from "#compiler/public/schema.ts"
+import { answered, clocked, mcp, workload } from "#compiler/public/workload.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import * as W from "#test/support/fixtures/api/work.ts"
@@ -92,11 +109,13 @@ const servedDoor: DrawnDoor = {
 	resources: []
 }
 
-/** The agent login's served file, served through a door, and the catalogue generate writes beside it. */
+/** The agent login's served file, served through a door, the catalogue generate writes beside it, and what its compile
+ * read of each write's repeat. */
 interface GeneratedDoor {
 	readonly file: ServedFile
 	readonly catalogue: LoginFile
 	readonly door: ParsedMcp
+	readonly repeats: ReadonlyMap<string, Repeat>
 }
 
 /** The agent login served through `servedDoor`, compiled as generate compiles it, once for every case. */
@@ -110,7 +129,8 @@ export const generatedDoor = {
 			Effect.succeed<GeneratedDoor>({
 				file: generated.back,
 				catalogue: generated.entry.mcp,
-				door: doorOf(servedDoor)
+				door: doorOf(servedDoor),
+				repeats: workloadRepeats(generated.compiled.roles)
 			})
 		)
 	)
@@ -138,3 +158,181 @@ export const definedNames = (schema: WireSchema): ReadonlyArray<string> => {
 		? Rec.keys(trusted<Readonly<Record<string, Json>>>(defs))
 		: []
 }
+
+const Ledger = {
+	/** A sheet's numbered line: its place, which an insert stamps one past its sheet's greatest. */
+	Line: relation("Line", { sheet: int4, line: place, body: int4 }, ["sheet", "line"]),
+	Mark: relation("Mark", { id: int4, body: int4 }, ["id"]),
+	/** A lease, until an instant its insert computes from the call's reading of the database's clock. */
+	Lease: relation("Lease", { id: int4, until: int8 }, ["id"]),
+	Copy: relation("Copy", { id: int4, body: int4 }, ["id"]),
+	/** A blueprint's numbered version, counting its frameworks, which reference its place. */
+	Version: relation("Version", { blueprint: int4, version: place, frameworks: drawn(natural) }, [
+		"blueprint",
+		"version"
+	]),
+	VersionFramework: relation(
+		"VersionFramework",
+		{ blueprint: int4, version: place, framework: int4 },
+		["blueprint", "version", "framework"]
+	)
+} as const
+
+/**
+ * The ways a write's call is repeated, each a program of the ledger's door: what a repeat does is the module header's
+ * rule in write/program/repeat.ts, each way a cause of it, or a write whose repeat changes nothing.
+ */
+export const repeatWays = [
+	"an insert of facts",
+	"a put of facts",
+	"a delete of facts",
+	"a delete of a selection",
+	"an insert stamping a place",
+	"an insert and an insert stamping a place",
+	"an owner stamping a place, its members referencing it",
+	"a clocked insert",
+	"an insert of a query's rows"
+] as const
+
+export type RepeatWay = (typeof repeatWays)[number]
+
+/** What a repeat of each way's call does, by the rule: nothing, or more for its cause. */
+export const repeatOfWay: { readonly [W in RepeatWay]: "unchanged" | "clock" | "stamp" | "reads" } =
+	{
+		"an insert of facts": "unchanged",
+		"a put of facts": "unchanged",
+		"a delete of facts": "unchanged",
+		"a delete of a selection": "unchanged",
+		"an insert stamping a place": "stamp",
+		"an insert and an insert stamping a place": "stamp",
+		"an owner stamping a place, its members referencing it": "stamp",
+		"a clocked insert": "clock",
+		"an insert of a query's rows": "reads"
+	}
+
+const ledger = schema(
+	"Ledger",
+	[Ledger.Line, Ledger.Mark, Ledger.Lease, Ledger.Copy, Ledger.Version, Ledger.VersionFramework],
+	[
+		mutable(Ledger.Mark),
+		unit("Marked", { id: int4 }),
+		unit("Blueprint", { blueprint: int4 }),
+		counted(on(Ledger.VersionFramework, "blueprint", "version"), fin(Ledger.Version, "frameworks")),
+		contained(
+			on(Ledger.VersionFramework, "blueprint", "version"),
+			on(Ledger.Version, "blueprint", "version")
+		)
+	]
+)
+
+/** The program of each way, a tool's name. */
+export const repeatProgram = {
+	"an insert of facts": "insertFacts",
+	"a put of facts": "putFacts",
+	"a delete of facts": "deleteFacts",
+	"a delete of a selection": "deleteSelection",
+	"an insert stamping a place": "insertPlace",
+	"an insert and an insert stamping a place": "insertBoth",
+	"an owner stamping a place, its members referencing it": "insertVersion",
+	"a clocked insert": "insertClocked",
+	"an insert of a query's rows": "insertQueried"
+} as const satisfies { readonly [W in RepeatWay]: string }
+
+const empty = ChangeSet.empty(ledger)
+
+const ledgerPrograms = Object.freeze({
+	insertFacts: empty.insert(Ledger.Mark, []),
+	putFacts: empty.put(Ledger.Mark, []),
+	deleteFacts: empty.delete(Ledger.Mark, []),
+	deleteSelection: empty.deleteWhere({ Mark: { id: param("id", int4) } }),
+	insertPlace: empty.insert(Ledger.Line, []),
+	insertBoth: empty.insert(Ledger.Mark, []).insert(Ledger.Line, []),
+	insertVersion: empty.insert(Ledger.Version, []).insert(Ledger.VersionFramework, []),
+	insertClocked: clocked(empty.insertAllComputed({ Lease: [] }, { until: param("now", int8) }), {
+		now: "micros"
+	}),
+	insertQueried: empty.insert(
+		Ledger.Copy,
+		query(ledger).rule((r) => {
+			const { body } = v(Ledger.Mark, "mark")
+			return r
+				.match(Ledger.Mark, { id: param("id", int4), body })
+				.find({ id: param("id", int4), body })
+		})
+	)
+})
+
+const ledgerLogin = login(
+	ledger,
+	"ledger_app",
+	[
+		role(ledger, "clerk", wholeEntriesOf(ledger), {
+			writes: {
+				Line: "insert",
+				Mark: "write",
+				Lease: "insert",
+				Copy: "insert",
+				Version: "insert",
+				VersionFramework: "insert"
+			},
+			contexts: [],
+			scope: {}
+		})
+	],
+	{ connections: 4, sla: { millis: 600_000 }, workload: [workload(ledger, ledgerPrograms)] }
+)
+
+/** A write tool of a way: its prose, and its effect, final where it puts or deletes. */
+const toolOf = (way: RepeatWay, effect: "additive" | "final") => ({
+	title: way,
+	description: `A write: ${way}.`,
+	effect
+})
+
+/** The ledger's door: each way's program a write tool. */
+const ledgerDoor = mcp(ledgerLogin, {
+	title: "Ledger",
+	instructions: "Keep the ledger.",
+	resources: { kind: "none" },
+	resource: {
+		uri: "https://ledger.example/m/mcp",
+		authorizationServers: ["https://clerk.ledger.example"],
+		scopes: ["profile"]
+	},
+	admission: answered(
+		query(ledger).rule((r) => {
+			const { id, body } = v(Ledger.Mark, "mark")
+			return r.match(Ledger.Mark, { id, body }).find({ id })
+		})
+	),
+	tools: {
+		insertFacts: toolOf("an insert of facts", "additive"),
+		putFacts: toolOf("a put of facts", "final"),
+		deleteFacts: toolOf("a delete of facts", "final"),
+		deleteSelection: toolOf("a delete of a selection", "final"),
+		insertPlace: toolOf("an insert stamping a place", "additive"),
+		insertBoth: toolOf("an insert and an insert stamping a place", "additive"),
+		insertVersion: toolOf("an owner stamping a place, its members referencing it", "additive"),
+		insertClocked: toolOf("a clocked insert", "additive"),
+		insertQueried: toolOf("an insert of a query's rows", "additive")
+	}
+})
+
+/** The ledger's door compiled as generate compiles it: its catalogue, and what its compile read of each write's repeat. */
+export const generatedLedger = {
+	key: "test/unit/live/catalogue.fixtures.ts generatedLedger",
+	budget: fixtureNeedBudget,
+	runNeeds: [],
+	open: compiledLogin(ledgerDoor, firstCodes).pipe(
+		Effect.orDie,
+		Effect.map((generated) =>
+			Effect.succeed({
+				catalogue: generated.entry.mcp,
+				repeats: workloadRepeats(generated.compiled.roles)
+			})
+		)
+	)
+} as const satisfies Need<{
+	readonly catalogue: LoginFile
+	readonly repeats: ReadonlyMap<string, Repeat>
+}>

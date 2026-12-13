@@ -10,7 +10,7 @@
  * @module
  */
 import { Array as Arr, Cause, Effect, Exit, Result } from "effect"
-import { declaredParams, wireTransport } from "#adapter/apply/run.ts"
+import { declaredParams } from "#adapter/apply/run.ts"
 import { toResult } from "#adapter/engine.ts"
 import { readParams } from "#adapter/reader/params.ts"
 import {
@@ -146,12 +146,7 @@ export const bindLoadDocument = (
 			: params.cause.pipe(Effect.failCause, Effect.runSync)
 	}
 	const bound = toResult(
-		bindDocument(
-			write,
-			{ params: params.value, members: members.success, transport: wireTransport },
-			document,
-			keys
-		)
+		bindDocument(write, { params: params.value, members: members.success }, document, keys)
 	)
 	if (Result.isSuccess(bound)) {
 		return keysWithin(bound.success, creditMapMostBytes)

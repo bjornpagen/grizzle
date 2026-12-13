@@ -4,12 +4,16 @@ import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { transientReason } from "#adapter/errors/execution.ts"
 import * as Execution from "#adapter/errors/execution.ts"
+import * as Failures from "#adapter/errors/failures.ts"
 import { deadlockRefusal, writeOutcome } from "#adapter/outcomes/index.ts"
 import { fenceReason } from "#adapter/wire/batch.ts"
+import { leaseRefused, sealRefused } from "#adapter/wire/pool.ts"
 import type { WriteOutcome } from "#compiler/live/index.ts"
 import {
 	adapterBound,
+	adviceUnloaded,
 	allFeatures,
+	invalidSchemaName,
 	canonicalOf,
 	constructorCases,
 	type Feature,
@@ -78,6 +82,29 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 							assert.equal<string>(snapshot.snapshot, drawnCase.snapshot)
 							assert.equal(snapshot.reason, stale)
 							assert.equal(snapshot.error, error)
+						}
+						const sealed = sealRefused(error)
+						const behind = error.sqlstate === invalidSchemaName
+						assert.equal(
+							sealed._tag,
+							behind
+								? "SealBehind"
+								: error.sqlstate === adviceUnloaded
+									? "AdviceUnloaded"
+									: "ServerError",
+							`the seal's refusal ${error.sqlstate}`
+						)
+						if (sealed._tag === "SealBehind") {
+							c.note("report behind at the seal")
+							const surfaced = leaseRefused(drawnCase.snapshot, () => "acquire" as const)(sealed)
+							assert.deepEqual(
+								surfaced,
+								new Execution.StaleSnapshot({
+									reason: new Failures.Behind(),
+									snapshot: drawnCase.snapshot,
+									error
+								})
+							)
 						}
 						return
 					}
@@ -167,6 +194,12 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 			}
 		],
 		kills: [
+			{
+				file: "packages/grizzle/src/adapter/wire/pool.ts",
+				original: "\t\t\t? new SealBehind({ error: failure })\n",
+				replacement: "\t\t\t? failure\n",
+				why: "The seal refused for the internals schema absent is the server's error, which the lease dies on: every call of a Db opened before its installation's migration fails as a defect, never StaleSnapshot Behind."
+			},
 			{
 				file: "packages/grizzle/src/adapter/errors/failures.ts",
 				original:

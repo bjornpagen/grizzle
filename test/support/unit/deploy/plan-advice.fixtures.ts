@@ -136,7 +136,7 @@ export const judgedAdvice = (c: AdviceCase, note: (feature: AdviceFeature) => vo
 	const after = installationOf(c.spec, second)
 	const first = draftOf(
 		before,
-		emptySnapshot({ schemaName: before.owned.name, schema: before.names.schema })
+		emptySnapshot({ schemaName: before.owned.name, schema: before.names.root })
 	)
 	holdsTheLibrary(c.first, first, before, `the first migration under ${c.first}`)
 	const turned = draftOf(after, first.snapshot)

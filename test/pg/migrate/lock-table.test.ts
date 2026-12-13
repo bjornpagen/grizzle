@@ -46,7 +46,7 @@ import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { migrationSession, proofsStage, type StagedStatement } from "#adapter/migrate/session.ts"
 import { uninstallOnSession } from "#adapter/migrate/uninstall.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { proofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import { replayLocks } from "#compiler/deploy/locks/demand.ts"
@@ -74,6 +74,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import { specifiedReplay } from "#test/support/migrate/proofs.ts"
 import { standingOfText } from "#test/support/migrate/review.ts"
 import {
@@ -107,7 +108,7 @@ export const lockTable = property.explore(lockSpace, {
 							const allocated = yield* substrate.schema({ create: false, label: "locks" })
 							const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
 							const ledgerStatements = succeeded(statementsFor(schema))
-							const proofs = succeeded(proofStatements(schema))
+							const proofs = succeeded(proofStatements(internalsSchema(schema)))
 							const tapped = yield* tappedSession({
 								cluster: substrate.cluster,
 								database: substrate.database,
@@ -140,7 +141,7 @@ export const lockTable = property.explore(lockSpace, {
 									folders: sources.slice(0, n)
 								})
 							if (x.versions === 2 || atReplay(x)) {
-								yield* applyOnSession(m, [target(1)])
+								yield* applyOnSession(m, [target(1)], noLockWait)
 							}
 							const relations = () =>
 								substrate.admin.queryValues(
@@ -183,7 +184,7 @@ export const lockTable = property.explore(lockSpace, {
 										)
 									)
 								: yield* Effect.flip(
-										applyOnSession(refusingTransaction(m, pick), [target(x.versions)])
+										applyOnSession(refusingTransaction(m, pick), [target(x.versions)], noLockWait)
 									)
 							const exhausted = defined(
 								exhaustedOf(failed),
@@ -283,7 +284,7 @@ export const uninstallLockTable = property.exhaust(finite(int(0, 3)), {
 				const g = defined(drafted, "the drafted folder")
 				const texts = { snapshot: g.snapshot, folders: [reviewedSource(g, kept)] }
 				const target = parsedTarget(texts)
-				yield* applyOnSession(m, [committedOf(texts)])
+				yield* applyOnSession(m, [committedOf(texts)], noLockWait)
 				const relations = () =>
 					substrate.admin.queryValues(
 						"SELECT count(*)::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1",
@@ -390,10 +391,10 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 				/** The version the case's apply reaches: the first over nothing, the second over the first. */
 				const reached = x.history === "a first install" ? 1 : 2
 				if (x.history !== "a first install") {
-					yield* applyOnSession(m, [target(1)])
+					yield* applyOnSession(m, [target(1)], noLockWait)
 					yield* proofsHeld(
 						m,
-						succeeded(proofStatements(schema)),
+						succeeded(proofStatements(internalsSchema(schema))),
 						x.history === "an installation holding no proof"
 							? []
 							: [{ object: "nothing", ddl: Str.repeat(64)("0"), description: Str.repeat(64)("0") }]
@@ -426,7 +427,7 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 					)
 				const before = yield* relations()
 				const outcome = yield* Effect.result(
-					applyOnSession(answeringLockTable(m, held, settings), [target(reached)])
+					applyOnSession(answeringLockTable(m, held, settings), [target(reached)], noLockWait)
 				)
 				const after = yield* relations()
 				if (x.at === "the demand") {

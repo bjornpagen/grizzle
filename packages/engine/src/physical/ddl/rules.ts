@@ -4322,6 +4322,7 @@ export const addRules = (
 									return rowUnitLockId(
 										b.order,
 										b.names.codes,
+										b.schema,
 										j.lock.unit,
 										mapNonEmpty(j.fields, (field) => ({ field, type: fieldOf(field).type })),
 										(field) => col(alias, fieldOf(field).column)

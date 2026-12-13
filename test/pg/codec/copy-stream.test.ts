@@ -1,5 +1,5 @@
 /**
- * A stage's binary COPY stream (codec/binary.ts copyRows, CopyRows `open`) is the same bytes however a session cuts it
+ * A stage's binary COPY stream (codec/binary.ts encodedRows and encodedCopyRows, CopyRows `open`) is the same bytes however a session cuts it
  * into CopyData, and those bytes are binary COPY's rows of the very elements a Bind array of the same values carries:
  *
  * - Framing: read at a drawn frame (one byte up, the frames that cut a 4-byte code point or a long value at every
@@ -294,7 +294,12 @@ export const aStagesCopyStreamIsTheSameBytesAtAnyFrameAndEachFieldIsItsBindArray
 		check: (_, c: Case<StreamFeature>) => (drawn) =>
 			Effect.sync(() => {
 				const columns = copyColumnsOf(drawn)
-				const rows = succeeded(copyRows("Case", stagedDocumentsOf(drawn, columns)))
+				const rows = succeeded(
+					encodedCopyRows(
+						"Case",
+						Arr.map(stagedDocumentsOf(drawn, columns), (d) => succeeded(encodedRows(d)))
+					)
+				)
 				assert.equal(rows.count, drawn.rows, "the stream counts every document's rows")
 				const pieces = piecesOf(rows, drawn.frame)
 				const bytes = joined(Arr.map(pieces, (p) => p.bytes))
@@ -382,75 +387,16 @@ export const aStagesCopyStreamIsTheSameBytesAtAnyFrameAndEachFieldIsItsBindArray
 		kills: [
 			{
 				file: "packages/engine/src/codec/binary.ts",
-				original: "\t\tout.int32(place + 1)",
-				replacement: "\t\tout.int32(place)",
+				original: "\t\tout.int32(row + 1)",
+				replacement: "\t\tout.int32(row)",
 				why: "A stage's ordinals start at 0 where the Bind form's start at 1."
 			},
 			{
 				file: "packages/engine/src/codec/binary.ts",
-				original: "\t\tout.int32(d.document)",
-				replacement: "\t\tout.int32(at)",
-				why: "A row carries its document's place among the stream's documents, not its ordinal: a load's documents of no row skip ordinals."
+				original: "\t\tout.int32(rows.document)",
+				replacement: "\t\tout.int32(0)",
+				why: "Every row carries document 0, so a load's rows of a later document are credited to its first."
 			},
-			{
-				file: "packages/engine/src/codec/binary.ts",
-				original: "\t\trow += 1\n\t\tplace += 1",
-				replacement: "\t\trow += 1\n\t\tplace = row",
-				why: "A row's ordinal restarts at each document, so two rows of one stage share an ordinal."
-			}
-		]
-	})
-
-/**
- * A document's rows written apart (codec/binary.ts encodedRows, as a load's worker thread writes them) and streamed
- * together (encodedCopyRows) are copyRows's stream of the same documents, byte for byte, read at any frame: each row's
- * ordinal rewritten to its place over the whole stream.
- */
-export const aStagesRowsWrittenPerDocumentStreamAsCopyRowsStreamsThem = property.explore(
-	streamGen,
-	{
-		needs: {},
-		situations: [
-			"rows of several documents",
-			"a document of no row",
-			"a frame shorter than the header"
-		] satisfies ReadonlyArray<Reached<StreamFeature>>,
-		check: (_, c: Case<StreamFeature>) => (drawn) =>
-			Effect.sync(() => {
-				const columns = copyColumnsOf(drawn)
-				const documents = stagedDocumentsOf(drawn, columns)
-				const whole = joined(
-					Arr.map(piecesOf(succeeded(copyRows("Case", documents)), drawn.frame), (p) => p.bytes)
-				)
-				const encoded = Arr.map(documents, (d) => succeeded(encodedRows(d)))
-				const rows = succeeded(encodedCopyRows("Case", encoded))
-				assert.equal(rows.count, drawn.rows, "the encoded stream counts every document's rows")
-				const pieces = piecesOf(rows, drawn.frame)
-				const bound = Math.max(drawn.frame, headerBytes + trailerBytes)
-				for (const [i, piece] of pieces.entries()) {
-					assert.ok(
-						piece.bytes.length > 0 && piece.bytes.length <= bound,
-						`piece ${i} holds one byte to a frame`
-					)
-				}
-				assert.deepEqual(
-					joined(Arr.map(pieces, (p) => p.bytes)),
-					whole,
-					"the encoded stream is copyRows's"
-				)
-				if (Arr.filter(drawn.documents, (d) => d.count > 0).length > 1) {
-					c.note("rows of several documents")
-				}
-				if (drawn.documents.length > 1 && Arr.some(drawn.documents, (d) => d.count === 0)) {
-					c.note("a document of no row")
-				}
-				if (drawn.frame < headerBytes) {
-					c.note("a frame shorter than the header")
-				}
-			}),
-		oracle: { kind: "second-implementation", name: "copyRows's stream of the same documents" },
-		kept: [],
-		kills: [
 			{
 				file: "packages/engine/src/codec/binary.ts",
 				original:
@@ -460,8 +406,7 @@ export const aStagesRowsWrittenPerDocumentStreamAsCopyRowsStreamsThem = property
 				why: "Each document's rows keep their ordinals from 1, so two rows of one stage share an ordinal."
 			}
 		]
-	}
-)
+	})
 
 /** A variant of four arms: none, an int4, a float8 (its zero sign an attribute beside it), and a text and a bigint domain. */
 const variantType = scalarOf(
@@ -547,7 +492,7 @@ export const aStagedVariantsColumnsAreItsBindRecordsAttributes = property.explor
 				const admitted = Arr.map(values, (v) => succeeded(parseValue(spec, v)))
 				const send = columnSend(variantType, variantCodes)
 				const columns = measuredArray(send, "Case", admitted).staged
-				const rows = succeeded(copyRows("Case", [{ document: 0, count: admitted.length, columns }]))
+				const rows = succeeded(copyRows("Case", { document: 0, count: admitted.length, columns }))
 				const bytes = joined(Arr.map(piecesOf(rows, 7), (p) => p.bytes))
 				const records = recordsOf(succeeded(binaryArray(send, "Case", "v", admitted)))
 				const r = new Reader(bytes)

@@ -43,6 +43,7 @@ import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import type { StagedStatement } from "#adapter/migrate/session.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
+import { internalsSchema } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import { type RunnerRow, runnerRows } from "#compiler/deploy/ledger/ledger.ts"
@@ -133,11 +134,16 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 					const schema = levelsRoot(step.generated.snapshot.levels).schema
 					const files = planFiles(step.generated.plan)
 					/** The targets the count states of the transaction of the file `name` recording the ledger's rows `rows`
-					 * (fileLockSets): every row the runner may record (runnerRows), as its meta states it, or those a run
-					 * recorded. */
+					 * (fileLockSets), the ledger in the installation's internals schema: every row the runner may record
+					 * (runnerRows), as its meta states it, or those a run recorded. */
 					const countedOf = (name: string, rows: ReadonlyArray<RunnerRow>) => {
 						const set = Arr.findFirst(
-							fileLockSets({ schema, catalog: migrationCatalog(previous), files, rows }),
+							fileLockSets({
+								schema: internalsSchema(schema),
+								catalog: migrationCatalog(previous),
+								files,
+								rows
+							}),
 							(f) => f.file.name === name
 						)
 						return set._tag === "Some" ? Arr.map([...set.value.locks], lockTargetText) : []

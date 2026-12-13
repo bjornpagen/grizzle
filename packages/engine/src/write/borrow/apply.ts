@@ -126,12 +126,13 @@ export const applyBorrow = (
  * The lock id of the key of unit `unit` a row of a relation under it holds, as every borrow of that key names it
  * (write/borrow/lock.ts lockId): its key prefix under `order`, a literal, over each of `fields`, the relation's own
  * fields the unit's key fields are, in the unit's key order, each with its type, read by `read` and imaged under
- * `codes`. What a load's opening statement compares its documents' rows by, so the apply ends before the least document
+ * `codes`, in the installation whose root is `root`. What a load's opening statement compares its documents' rows by, so the apply ends before the least document
  * that writes a key of a unit an earlier one of it writes (the load program's `cut`), every unit but a sealed one.
  */
 export const rowUnitLockId = (
 	order: LockOrder,
 	codes: Codebook,
+	root: string,
 	unit: string,
 	fields: NonEmptyReadonlyArray<{ readonly field: string; readonly type: ScalarType }>,
 	read: (field: string) => Expr
@@ -142,6 +143,7 @@ export const rowUnitLockId = (
 				.prefix,
 			types.bigint
 		),
+		root,
 		unit,
 		fields.map((f) => lockKey(read(f.field), f.type, codes))
 	)
