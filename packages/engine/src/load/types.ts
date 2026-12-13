@@ -192,14 +192,18 @@ export interface RefillDelta {
 }
 
 /**
- * A stored relation's refill over an apply's touched keys: one statement whose MERGE makes the relation's rows at those
- * keys its definition's (physical/ddl/refill.ts refillOf, restricted) and records its net change in `delta`, so one apply
- * derives each stored relation once.
+ * A stored relation's refill over an apply's touched keys (physical/ddl/refill.ts refillOf, restricted), its two
+ * `statements`, sent in their order, which load/derive.ts states once where it builds the refill: the removal, which computes the relation's derived rows at those keys once, staging them into `staged`,
+ * and deletes the rows the refill drops, recording them in `delta`; then the addition, the MERGE of the staged rows, which
+ * makes the relation's rows at those keys its definition's and records the rest of its net change in `delta`. The
+ * removal's statement ends before the addition's begins, so a unique key a dropped row held is free when the MERGE
+ * writes.
  */
 export interface SetRefill {
 	readonly relation: string
-	readonly statement: Insert
+	readonly statements: readonly [removal: Insert, addition: Insert]
 	readonly delta: RefillDelta
+	readonly staged: RefillDelta
 }
 
 /**

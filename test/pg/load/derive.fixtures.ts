@@ -14,7 +14,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { ownerApplySetting } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { deltaAdded, deriveSourceOf, setRefills } from "#compiler/load/derive.ts"
+import { deltaAdded, deriveSourceOf, setRefills, stagedAdded } from "#compiler/load/derive.ts"
 import type { SetRefill } from "#compiler/load/types.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -58,10 +58,7 @@ const PullTest = relation("PullTest", { store: int4, source: int4, test: int4, k
 const Base = schema(
 	"LoadDerive",
 	[Session, Answer, Pull, PullTest],
-	[
-		unit("Learner", { child: int4 }),
-		unit("PullUnit", { store: int4, source: int4 })
-	]
+	[unit("Learner", { child: int4 }), unit("PullUnit", { store: int4, source: int4 })]
 )
 
 /** Each session's last answer: a unit form at (child, s), the Latest head a later answer moves. */
@@ -210,6 +207,7 @@ const refillsOf = (installed: Installed): ReadonlyArray<SetRefill> => {
 	return setRefills(deriveSourceOf(installation), {
 		twins,
 		delta: twinTable,
+		staged: (relation) => objectName("pg_temp", `load_staged_${relation}`),
 		admits: (relation) => (column) =>
 			relation === "SessionLast"
 				? [
@@ -423,10 +421,11 @@ export const deriveRun = (
 							)
 						}
 						for (const r of refills) {
-							for (const statement of addedCommands(
-								deltaAdded(deriveSourceOf(installed.installation), r)
-							)) {
-								yield* session.query(statement, [])
+							const source = deriveSourceOf(installed.installation)
+							for (const table of [deltaAdded(source, r), stagedAdded(source, r)]) {
+								for (const statement of addedCommands(table)) {
+									yield* session.query(statement, [])
+								}
 							}
 						}
 						for (const [document, rows] of c.documents.entries()) {
@@ -441,7 +440,9 @@ export const deriveRun = (
 							}
 						}
 						for (const r of refills) {
-							yield* session.query(emitText(r.statement, emptyNameMap, costChosen).text, [])
+							for (const statement of r.statements) {
+								yield* session.query(emitText(statement, emptyNameMap, costChosen).text, [])
+							}
 						}
 						const out = new Map<string, Read>()
 						for (const name of storedNames) {

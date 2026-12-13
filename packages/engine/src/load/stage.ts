@@ -86,6 +86,7 @@ import {
 	cte,
 	cteRefAs,
 	cUtf8Collation,
+	distinctCore,
 	distinctOnCore,
 	eq,
 	exprText,
@@ -175,8 +176,7 @@ export interface LoadUnique {
 export const addedTableOf = (r: LoadRelation): AddedTable => ({
 	name: `grizzle_a_${sha256Base32(wellFormed(`${artifactFormat}\n${printObjectName(r.table)}`))}`,
 	document: stageDocument,
-	columns: mapNonEmpty(r.key, (k) => ({ name: k.column, kind: k.kind })),
-	key: mapNonEmpty(r.key, (k) => k.column)
+	columns: mapNonEmpty(r.key, (k) => ({ name: k.column, kind: k.kind }))
 })
 
 /** A relation's twin, its table in pg_temp and its key's columns. */
@@ -972,8 +972,8 @@ const normalRead = (
  * statements recorded where its per-call statement raises: the least document stating its witness, by one read of the
  * site (an arm of it, through one staged read: `document`), and the three texts its per-call statement raises it with
  * (write/refusal.ts refusalGuard): its SQLSTATE, its constraint and its DETAIL, which the snapshot reads its law from as
- * it reads a call's refusal. Its key is all four, so two reads of one refusal by two sites or arms both stand, and the
- * apply's least document is the least of every row.
+ * it reads a call's refusal. Two reads of one refusal by two sites or arms both record it, and its check reads each once
+ * (DISTINCT); the apply's least document is the least of every row. It holds no key (sql/ast.ts AddedTable).
  */
 /** The column of the load's refusals naming the flight statement whose refusal site recorded a row (LoadFlight). */
 const refusalStatement = "statement"
@@ -981,13 +981,6 @@ const refusalStatement = "statement"
 export const loadRefusals: AddedTable = {
 	name: `grizzle_r_${sha256Base32(wellFormed(`${artifactFormat}\nrefusals`))}`,
 	document: refusalColumns.law[0],
-	key: [
-		refusalColumns.law[0],
-		refusalStatement,
-		refusalColumns.law[1],
-		refusalColumns.law[2],
-		refusalColumns.law[3]
-	],
 	columns: [
 		{
 			name: refusalStatement,
@@ -1199,9 +1192,8 @@ export const loadRefusalsCheck = (at: number): SetCheck => {
 	return {
 		answers: "law",
 		query: select(
-			provedCore(
-				"keyed",
-				refusalColumns.law.map((name) => target(col(alias, name))),
+			distinctCore(
+				mapNonEmpty(refusalColumns.law, (name) => target(col(alias, name))),
 				[{ kind: "table", table: { schema: "pg_temp", name: loadRefusals.name }, alias }],
 				[eq(col(alias, refusalStatement), lit.int(at, types.integer))]
 			)
@@ -1267,6 +1259,80 @@ const refusalSites = (statement: Dml): ReadonlyMap<string, RefusalSite> => {
 		: defect(
 				`a statement calls the refusal function ${calls} times, at ${sites.size} refusal sites`
 			)
+}
+
+/**
+ * The CTE `e` gates on, where it is a statement-wide gate: NOT EXISTS over every row of one CTE, no condition and no outer column (the
+ * per-call write's refusals, write/insert/protocol.ts `refusals`, among them its unique probe's), which holds back every
+ * row of a per-call statement where its call refuses any. A load's statement is many calls: it decides each document
+ * apart (its key's and each unique's least-document rows, `admitted`; the refusals it records, `recorded`) and refuses
+ * a document for its own rows, so the gate holds there, where it would hold back every document's rows for one's.
+ */
+const gateOf = (e: Expr): string | undefined => {
+	if (e.kind !== "exists" || !e.not || e.query.body.kind !== "core") {
+		return undefined
+	}
+	const [source, ...others] = e.query.body.from
+	return others.length === 0 && source?.kind === "cte" && e.query.body.where.length === 0
+		? source.name
+		: undefined
+}
+
+/**
+ * The CTEs whose rows the refusals of `statement` read (every CTE a sub-link that calls the refusal function reads,
+ * through the CTEs those read): a gate over one of them (`gateOf`) folds, its rows judged per document by the load (a
+ * site's arm recorded, or decided by its least-document rows and the stands check); a gate over any other is an
+ * internal error, since folding it would write every document's rows past a condition nothing refuses a document for.
+ */
+const judgedCtes = (statement: Dml, ctes: ReadonlyMap<string, CteBody>): ReadonlySet<string> => {
+	const judged = new Set<string>()
+	const reach = (name: string): void => {
+		const body = ctes.get(name)
+		if (judged.has(name) || body === undefined) {
+			return
+		}
+		judged.add(name)
+		readsOf(body)
+	}
+	const readsOf = (body: CteBody | OperandSelect): void => {
+		const visit = new Transform({
+			...identityHooks,
+			fromSource: (source) => {
+				if (source.kind === "cte") {
+					reach(source.name)
+				}
+				return source
+			}
+		})
+		if (body.kind === "select") {
+			visit.select(body)
+		} else {
+			visit.cteBody(body)
+		}
+	}
+	new Transform({
+		...identityHooks,
+		expr: (e) => {
+			if ((e.kind === "exists" || e.kind === "subquery") && callsRefusal(e)) {
+				readsOf(e.query)
+			}
+			return e
+		}
+	}).dml(statement)
+	return judged
+}
+
+/** Whether `e` calls the installation's refusal function anywhere in it (`refuses`). */
+const callsRefusal = (e: Expr): boolean => {
+	let found = false
+	new Transform({
+		...identityHooks,
+		expr: (x) => {
+			found = found || refuses(x)
+			return x
+		}
+	}).expr(e)
+	return found
 }
 
 /** Whether `e` calls the installation's refusal function (write/refusal.ts refusalRef). */
@@ -1382,6 +1448,7 @@ export const loadStatement = (
 		)
 	})
 	const sites = refusalSites(statement)
+	const judged = judgedCtes(statement, statedCtes(statement))
 	const inserts: Array<LoadInsert> = []
 	let records = 0
 	/** The relations this statement inserts into from the stage `stage`, by their inserts' row lineage. */
@@ -1500,7 +1567,7 @@ export const loadStatement = (
 					with: { kind: "none" },
 					table: { schema: "pg_temp", name: loadRefusals.name },
 					alias: { kind: "table" },
-					onConflict: { kind: "columns", columns: loadRefusals.key, action: { kind: "doNothing" } },
+					onConflict: { kind: "none" },
 					returning: [],
 					columns: [loadRefusals.document, ...loadRefusals.columns.map((key) => key.name)],
 					source: {
@@ -1657,7 +1724,20 @@ export const loadStatement = (
 	}
 	const transformed = new Transform({
 		...identityHooks,
-		expr: (e) => (refuses(e) ? lit.bool(false) : e),
+		expr: (e) => {
+			if (refuses(e)) {
+				return lit.bool(false)
+			}
+			const gate = gateOf(e)
+			if (gate === undefined) {
+				return e
+			}
+			return judged.has(gate)
+				? lit.bool(true)
+				: defect(
+						`a statement-wide gate over ${gate}, whose rows no refusal of the statement reads: a load would write every document's rows past it, none of them refused for it`
+					)
+		},
 		fromSource: (source) =>
 			source.kind === "arrays" && source.source.kind === "input"
 				? normalRead(

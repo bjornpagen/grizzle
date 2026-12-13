@@ -19,7 +19,7 @@ import * as NodePath from "@effect/platform-node/NodePath"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Clock, Effect, Fiber, FileSystem, Layer, Option, String as Str } from "effect"
+import { Array as Arr, Clock, Effect, Fiber, FileSystem, Layer, Option, Result, String as Str } from "effect"
 import { apply, LoadIngestDied, type LoadOutcome, LoadLost, openLoad } from "#adapter/load/run.ts"
 import { Db } from "#adapter/public/db.ts"
 import { loadFile, type ServedLoad } from "#compiler/plan/load.ts"
@@ -27,8 +27,13 @@ import { loadPath, loadStem } from "#compiler/plan/migrate.ts"
 import { openLoad as openDeployedLoad } from "#cli/load.ts"
 import { defineConfig } from "#index.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
+import { pgCluster } from "#test/support/env.ts"
+import { openSession } from "#test/support/substrate/session.ts"
 import { cliOver, configName, connectionOf, ownerOn, workspace } from "#test/support/pg/cli/support.ts"
 import { placedIn, prefixBytesOf, walkSpaceOf } from "#test/support/pg/migrate-env/role-space.ts"
+import { loadForm } from "#adapter/load/bind.ts"
+import { loadPlans, type PlanNode, scannedOf, sessional } from "#test/support/load/explain.ts"
 import { clockOf, tablesOf } from "#test/pg/load/apply.fixtures.ts"
 import { dyingBook, dyingFactsModule } from "#test/pg/load/shelf-dying.facts.ts"
 import { shelfFactsModule, textOfDocument } from "#test/pg/load/shelf.facts.ts"
@@ -590,3 +595,146 @@ export const aLoadUnderARolePrefixEntersTheRolesItsInstallationInstalled = prope
 		}
 	]
 })
+
+/** The warm case's one situation. */
+const warmCaseGen: Gen<"a full-size apply after a one-document apply on the load's session"> = element([
+	"a full-size apply after a one-document apply on the load's session"
+] as const)
+
+/** The settings that turn pg_stat_statements on in the case's database alone, plans counted (second-call.fixtures.ts). */
+const tracked = [
+	"compute_query_id = 'on'",
+	"pg_stat_statements.track = 'all'",
+	"pg_stat_statements.track_planning = 'on'"
+] as const
+
+/** The documents of the full-size apply: editions of every shelved book, one text an edition (textOfEdition). */
+const fullSize = 400
+
+/** Every Nested Loop of a plan whose two sides scan session tables alone: a loop whose cost grows with both. */
+const sessionLoopsOf = (node: PlanNode): ReadonlyArray<string> => [
+	...(node["Node Type"] === "Nested Loop" &&
+	(node.Plans ?? []).length === 2 &&
+	Arr.every(node.Plans ?? [], (side) => {
+		const scanned = scannedOf(side)
+		return scanned.length > 0 && Arr.every(scanned, sessional)
+	})
+		? [Arr.join(Arr.map(node.Plans ?? [], (side) => Arr.join(scannedOf(side), "+")), " x ")]
+		: []),
+	...Arr.flatMap(node.Plans ?? [], sessionLoopsOf)
+]
+
+/**
+ * A load whose installation pins no plan advice (ServedLoad `advise` absent, as an installation of a provider without
+ * pg_plan_advice runs it) plans each statement once a session, and no plan of it loops over two session tables: Shelf
+ * loaded on one owner's session, first an apply of one document, whose statements' generic plans the session keeps
+ * (force_generic_plan, ownerStartupOptions), then a full-size apply, the database counting every statement's plans
+ * (pg_stat_statements, track_planning on). The full-size apply plans no statement, and no session table's catalog row
+ * changes; and the generic plan of every statement of the load file over its session tables as a session's first apply
+ * finds them (a second owner's session making them as the load's does, EXPLAIN (GENERIC_PLAN)) holds no Nested Loop
+ * whose two sides scan session tables alone: PostgreSQL plans a never-analysed table at ten pages at least
+ * (tableam.c table_block_relation_estimate_size), which no load declares otherwise. Each statement's loops are
+ * reported.
+ */
+export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables = property.exhaust(
+	finite(warmCaseGen),
+	{
+		needs: { shelf: Substrate.fresh(shelfTemplate) },
+		box: "a one-document apply, then a full-size one, on one owner's session, every statement's plans counted",
+		situations: ["a full-size apply after a one-document apply on the load's session"],
+		check:
+			({ shelf }, c: Case<"a full-size apply after a one-document apply on the load's session">) =>
+			(situation) =>
+				Effect.flatMap(shelf, (side) =>
+					Effect.provideService(
+						Effect.gen(function* () {
+							c.note(situation)
+							const s = yield* Substrate
+							const installed = side.value
+							const owner = yield* s.session({ ...ownerSession(), label: "the owner" })
+							yield* owner.query(shelvingOf(installed), [])
+							const login = shelfAt(installed.declared).login
+							const loads = yield* servedLoadsOf(installed, login, login.workload)
+							const served = Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))
+							const load: ServedLoad = { ...served, advise: { kind: "absent" } }
+							for (const setting of tracked) {
+								yield* s.admin.query(`ALTER DATABASE ${quoteIdent(s.database)} SET ${setting}`, [])
+							}
+							const statistics = yield* openSession(s.cluster, {
+								database: pgCluster.owner,
+								credentials: s.owner,
+								label: "statement statistics"
+							})
+							const planned = Effect.map(
+								statistics.values(
+									"SELECT s.queryid::text || ' ' || s.toplevel::text, s.plans::int8, pg_catalog.left(s.query, 160) FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text",
+									[s.database]
+								),
+								(rows) =>
+									new Map(
+										Arr.map(rows, (row) => [String(row[0]), { plans: Number(row[1]), text: String(row[2]) }] as const)
+									)
+							)
+							const catalog = Effect.map(
+								s.admin.queryValues(
+									"SELECT COALESCE(pg_catalog.string_agg(r.row, ';' ORDER BY r.row), '') FROM (SELECT c.relname || ':' || c.relfilenode::text || ':' || c.relpages::text || ':' || c.reltuples::text || ':' || c.xmin::text AS row FROM pg_catalog.pg_class AS c WHERE c.relpersistence = 't') AS r",
+									[]
+								),
+								(rows) => String(rows[0]?.[0])
+							)
+							const outcomes = yield* Effect.gen(function* () {
+								const session = yield* openLoad(migrationConnection(s, ownerCredentials(s.cluster)))
+								const once = (documents: ReadonlyArray<Document>) =>
+									apply(session, load, { facts: shelfFactsModule, documents: Arr.map(documents, textOfDocument) }, {})
+								const first = yield* once([edition(1, 0, "edition", 5)])
+								const before = yield* planned
+								const catalogBefore = yield* catalog
+								const second = yield* once(
+									Arr.makeBy(fullSize, (i) =>
+										edition(1 + (i % 4), 1 + Math.floor(i / 4), "edition", textOfEdition(1 + Math.floor(i / 4)))
+									)
+								)
+								const after = yield* planned
+								const catalogAfter = yield* catalog
+								const replanned = Arr.filterMap([...after], ([id, counts]) => {
+									const then = before.get(id)?.plans ?? 0
+									return counts.plans > then ? Result.succeed(`${counts.plans - then}x ${counts.text}`) : Result.failVoid
+								})
+								return { first, second, replanned, catalogBefore, catalogAfter }
+							}).pipe(Effect.scoped, withLayer(NodeFileSystem.layer))
+							assert.deepEqual(outcomes.first, { kind: "applied", documents: 1 })
+							assert.deepEqual(outcomes.second, { kind: "applied", documents: fullSize })
+							const explainer = yield* s.session({ ...ownerSession(), label: "the explainer" })
+							const plans = yield* loadPlans(explainer, loadForm(load, new Set()).form)
+							const loops = Arr.flatMap(plans, ({ text, plan }) => {
+								const found = sessionLoopsOf(plan)
+								return found.length === 0 ? [] : [`${Arr.join(found, "; ")} in ${Str.slice(0, 200)(text)}`]
+							})
+							assert.deepEqual(
+								outcomes.catalogAfter,
+								outcomes.catalogBefore,
+								"the full-size apply changes no catalog row of the session's own relations"
+							)
+							assert.deepEqual(outcomes.replanned, [], "the full-size apply plans no statement")
+							assert.deepEqual(loops, [], "no statement's plan loops over two session tables")
+						}),
+						Substrate,
+						side.substrate
+					).pipe(Effect.scoped, bounded)
+				),
+		oracle: {
+			kind: "specification",
+			name: "pg_stat_statements' plans of the database, its temporary relations' catalog rows, and EXPLAIN (GENERIC_PLAN) of the load file's statements"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/print.ts",
+				original: "\t\t\t\t\t\t(out) => out.line(`GRANT INSERT, SELECT ON ${addedTable(statement.added)} TO PUBLIC`)",
+				replacement:
+					"\t\t\t\t\t\t(out) => out.line(`GRANT INSERT, SELECT ON ${addedTable(statement.added)} TO PUBLIC`),\n\t\t\t\t\t\t(out) => out.line(`CREATE INDEX IF NOT EXISTS ${quoteIdent(`${statement.added.name}_i`)} ON ${addedTable(statement.added)} (${quoteIdent(statement.added.document)})`)",
+				why: "A session table with an index has it rebuilt at every COMMIT (heap.c RelationTruncateIndexes, index.c index_update_stats' relcache invalidation), so every cached plan over it is stale and the full-size apply plans again."
+			}
+		]
+	}
+)

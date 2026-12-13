@@ -1,3 +1,4 @@
+import { element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 /**
  * What apply.test.ts draws and runs over Shelf (shelf.fixtures.ts): a load program's documents loaded in bulk by the
  * runner (adapter/load/run.ts), each packed run of them one call, against the same documents written by the served per-call
@@ -7,10 +8,9 @@
  * @module
  */
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
-import { element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Equal, Fiber, Option, String as Str } from "effect"
 import type { CallDeadline } from "#adapter/deadline.ts"
-import type { ApplyError } from "#adapter/errors/execution.ts"
+import { applyCallError } from "#adapter/live/call-error.ts"
 import { apply, openLoad } from "#adapter/load/run.ts"
 import { Db } from "#adapter/public/db.ts"
 import type { CallError } from "#compiler/live/index.ts"
@@ -145,9 +145,8 @@ export type Verdict =
 	| { readonly kind: "refused"; readonly laws: ReadonlyArray<string> }
 	| { readonly kind: "skipped" }
 
-/** The laws a refusal names, the served call's or the one a load replays in its apply, by their ids, sorted, or its tag
- * where it names none (a precheck's). */
-const lawsOf = (refusal: CallError | ApplyError): ReadonlyArray<string> => {
+/** The laws a call's refusal names, by their ids, sorted, or its kind where it names none (a precheck's). */
+const lawsOf = (refusal: CallError): ReadonlyArray<string> => {
 	const refused = (
 		refusal as { readonly refused?: { readonly laws?: ReadonlyArray<{ readonly id: string }> } }
 	).refused
@@ -334,7 +333,9 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 			if (outcome.kind === "refused") {
 				const i = run[stored]!
 				refusedBooks.add(batch[i]!.book)
-				verdicts[i] = { kind: "refused", laws: lawsOf(outcome.refusal) }
+				/** The refusal as the served call answers it, the one reading both paths' verdicts take. */
+				const answered = applyCallError(outcome.refusal)
+				verdicts[i] = { kind: "refused", laws: lawsOf(answered) }
 			}
 			const done = outcome.kind === "refused" ? stored + 1 : stored
 			pending = Arr.filter(Arr.drop(pending, done), (i) => !refusedBooks.has(batch[i]!.book))
@@ -552,13 +553,60 @@ const takenInApplyGen: Gen<ReadonlyArray<Drawn>> = (s) => {
 	return s.draw(element([true, false])) ? [taking, taken] : [taken, taking]
 }
 
-/** A batch: a drawn one, or one in ten each the two documents of `restatedInApplyGen` or of `takenInApplyGen`. */
+/**
+ * One book's first three editions, its second holding its source's lead citation and its third claiming it too
+ * (shelf.documents.ts `lead claimed`), the third in the second's apply or cut into an apply after it: so the third is
+ * refused by Citation's guarded UNIQUE against an earlier document of its apply or against the store, while the unled
+ * citations beside it are not.
+ */
+const leadGen: Gen<ReadonlyArray<Drawn>> = (s) => {
+	const cutThird = s.draw(element([true, false]))
+	const edition = (n: number, kind: Document["kind"]): Drawn => ({
+		crash: false,
+		cut: n === 2 && cutThird,
+		book: 1,
+		n,
+		text: s.draw(int(1, 4)),
+		pages: s.draw(int(0, 3)),
+		states: [],
+		sources: [],
+		kind
+	})
+	return [edition(0, "edition"), edition(1, "edition"), edition(2, "lead claimed")]
+}
+
+/**
+ * An edition whose sends restate its note (shelf.documents.ts `note restated`) and its exact repeat, which sends the
+ * edition's own note, in one apply or cut into the next: the repeat is refused by Sent's key, the relation parameter's,
+ * against an earlier document of its apply or against the store.
+ */
+const noteGen: Gen<ReadonlyArray<Drawn>> = (s) => {
+	const first: Drawn = {
+		crash: false,
+		cut: false,
+		book: 1,
+		n: 0,
+		text: s.draw(int(1, 4)),
+		pages: s.draw(int(0, 3)),
+		states: [],
+		sources: [],
+		kind: "note restated"
+	}
+	return [first, { ...first, cut: s.draw(element([true, false])), kind: "repeat" }]
+}
+
+/**
+ * A batch: a drawn one, or one in eleven each the documents of `restatedInApplyGen`, `takenInApplyGen`, `leadGen` or
+ * `noteGen`.
+ */
 export const batchGen: Gen<ReadonlyArray<Drawn>> = (s) =>
 	s.draw(
 		weighted<ReadonlyArray<Drawn>>([
-			[8, drawnBatchGen],
+			[7, drawnBatchGen],
 			[1, restatedInApplyGen],
-			[1, takenInApplyGen]
+			[1, takenInApplyGen],
+			[1, leadGen],
+			[1, noteGen]
 		])
 	)
 

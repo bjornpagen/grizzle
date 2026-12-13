@@ -49,6 +49,7 @@ const refillsOver = (top: FixtureSchema): Result.Result<() => number, CompileErr
 						Arr.map(["Edition", "Text", "TextLine"], (name) => [name, twin(name)] as const)
 					),
 					delta: (relation) => objectName("pg_temp", `delta_${relation}`),
+					staged: (relation) => objectName("pg_temp", `staged_${relation}`),
 					admits: () => () => []
 				}).length
 			}
@@ -66,8 +67,8 @@ const plain = (read: Exclude<CreditRead, "on its deferred containment">) => {
 		"Credit",
 		[Edition, Text, TextLine],
 		[
-			unit("Books", { book: int4 }, "keyed"),
-			unit.sealed("Texts", { text: int4 }, "keyed"),
+			unit("Books", { book: int4 }),
+			unit.sealed("Texts", { text: int4 }),
 			...(read === "on no containment" ? [] : [contained(on(Edition, "text"), on(Text, "text"))])
 		]
 	)
@@ -97,8 +98,8 @@ const shelf = () => {
 		"Credit",
 		[Edition, Page, Text, TextLine],
 		[
-			unit("Books", { book: int4 }, "keyed"),
-			unit.sealed("Texts", { text: int4 }, "keyed"),
+			unit("Books", { book: int4 }),
+			unit.sealed("Texts", { text: int4 }),
 			counted(on(Page, "book", "n"), fin(Edition, "pages")),
 			contained(on(Edition, "text"), on(Text, "text")),
 			contained(on(TextLine, "text"), on(Text, "text"))

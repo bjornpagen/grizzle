@@ -33,7 +33,7 @@ import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import type { ProgramDesc } from "#compiler/ir/desc.ts"
 import { loadAdmits, loadChecks, refillAdmits, temporaryTables } from "#compiler/load/checks.ts"
-import { deltaAdded, type DeriveSource, setRefills } from "#compiler/load/derive.ts"
+import { deltaAdded, type DeriveSource, setRefills, stagedAdded } from "#compiler/load/derive.ts"
 import {
 	addedTableOf,
 	type LoadRelation,
@@ -96,7 +96,7 @@ import { emitStaged, emitText, type Emitting } from "#compiler/sql/emit.ts"
 import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
 import { AdviceScope, emptyNameMap, type NameMap } from "#compiler/sql/naming.ts"
 import { planRequests, type ReadPlan } from "#compiler/sql/plan.ts"
-import { addedKeyName, printObjectName } from "#compiler/sql/print.ts"
+import { printObjectName } from "#compiler/sql/print.ts"
 import { ReachOf } from "#compiler/sql/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { type Variants, variantsMap, variantsTraverse } from "#compiler/served/variants.ts"
@@ -162,9 +162,10 @@ export interface LoadCheckText extends LoadStatementText {
 /**
  * A loaded member compiled for one set of its fill contexts by the installation: its stages, each by its name and
  * input with its copy, whose COPY admits every row (load/types.ts LoadStage); the session's tables beside them, each an
- * added table (sql/ast.ts AddedTable: the twins and the load's refusals), whose CREATE a load file prints under its
- * login's fence; its statements, bound (LoadStatementText): its pre-insert checks, its strata, one statement each, in its
- * flight's order, its refills, in upkeep order, its checks, and the dropping of every stage's rows of documents from
+ * added table (sql/ast.ts AddedTable: the twins, the load's refusals and each refill's delta and staged rows), whose
+ * commands a load file prints; its statements, bound (LoadStatementText): its pre-insert checks, its strata, one
+ * statement each, in its flight's order, its refills, in upkeep order, each its removal then its addition (load/types.ts
+ * SetRefill `statements`), its checks, and the dropping of every stage's rows of documents from
  * `$1` on; and what its flight was proved by, whose units its borrow takes whole.
  */
 export interface CompiledLoadForm {
@@ -187,14 +188,14 @@ export interface CompiledLoadForm {
 	readonly locks: LockProof
 	/**
 	 * The relations its statements read that no index planning serves, by the name a request names each by: the apply's
-	 * tables of the session and each sealed unit's founding table (load/checks.ts temporaryTables), each read by the key
-	 * it is created with, its twin's and delta's their relation's, a founding table's its unit's.
+	 * tables of the session, each read whole, and each sealed unit's founding table (load/checks.ts temporaryTables), read
+	 * by its unit's key.
 	 */
 	readonly unplanned: ReadonlySet<string>
 	/**
 	 * The key each keyed table of `unplanned` is created with, by the relation a request names it by (physical/indexes
-	 * engine.ts tableKeyRef): each added table's (sql/ast.ts addedKeyName), each sealed unit's founding table's: what a
-	 * load's advice pins a keyed read of one to (`advisedLoads`).
+	 * engine.ts tableKeyRef): each sealed unit's founding table's, what a load's advice pins a keyed read of one to
+	 * (`advisedLoads`); no session table is keyed.
 	 */
 	readonly keys: ReadonlyMap<string, IndexRef>
 	/**
@@ -229,6 +230,13 @@ export interface InstalledLoad {
 const deltaTable = (table: ObjectName): ObjectName => ({
 	schema: "pg_temp",
 	name: `grizzle_d_${sha256Base32(wellFormed(`${artifactFormat}\n${printObjectName(table)}`))}`
+})
+
+/** The temporary table a refill of the stored relation of table `table` stages its derived rows in (SetRefill
+ * `staged`), which its removal fills and its addition MERGEs. */
+const stagedTable = (table: ObjectName): ObjectName => ({
+	schema: "pg_temp",
+	name: `grizzle_r_${sha256Base32(wellFormed(`${artifactFormat}\n${printObjectName(table)}`))}`
 })
 
 /**
@@ -295,6 +303,7 @@ const setRefillsOver = (
 	setRefills(derive, {
 		twins,
 		delta: (relation) => deltaTable(b.names.relation(relation)),
+		staged: (relation) => stagedTable(b.names.relation(relation)),
 		admits: (relation) => refillAdmits(b, relation)
 	})
 
@@ -303,15 +312,12 @@ const checkQuery = (query: OperandSelect): Select =>
 	isSetQuery(query) ? query : defect("a load's check is a query of a set body")
 
 /**
- * The key of each table a load reads that no index planning plans but a stage, by the relation its reads name it by
- * (CompiledLoadForm `keys`): each of `tables`, the session's, by its key's name (sql/ast.ts addedKeyName), and each
- * sealed unit's founding table of the installation of builder `b`, by its key's (physical/ddl/seal.ts foundingTable).
+ * The key of each keyed table a load reads that no index planning plans, by the relation its reads name it by
+ * (CompiledLoadForm `keys`): each sealed unit's founding table of the installation of builder `b`, by its key's
+ * (physical/ddl/seal.ts foundingTable). No session table is keyed (sql/print.ts printAddedColumns): each is read whole.
  */
-const tableKeys = (b: InstallBuilder, tables: ReadonlyArray<AddedTable>): ReadonlyMap<string, IndexRef> =>
+const tableKeys = (b: InstallBuilder): ReadonlyMap<string, IndexRef> =>
 	new Map([
-		...tables.map(
-			(t) => [t.name, tableKeyRef({ schema: "pg_temp", name: addedKeyName(t) }, t.key)] as const
-		),
 		...[...b.checked.owned.units.values()].flatMap((unit) => {
 			const [first] = unit.members
 			if (!unit.sealed || first === undefined) {
@@ -495,7 +501,11 @@ const compiledForm = (
 		? inserts
 		: defect("a loaded member's flight inserts into a relation")
 	const refills = setRefillsOver(b, derive, twins)
-	const refilled = refills.map((r) => ({ relation: r.relation, delta: r.delta }))
+	const refilled = refills.map((r) => ({
+		relation: r.relation,
+		delta: r.delta,
+		staged: r.staged
+	}))
 	const checked = loadChecks(b, stages, insertsOnce, refilled)
 	const temporary = temporaryTables(catalog, b, stages, insertsOnce, refilled, [
 		keylessOf(loadRefusals)
@@ -520,7 +530,7 @@ const compiledForm = (
 	const tables: ReadonlyArray<AddedTable> = [
 		...[...relations.values()].filter((r) => twins.has(r.relation)).map(addedTableOf),
 		loadRefusals,
-		...refills.map((r) => deltaAdded(derive, r))
+		...refills.flatMap((r) => [deltaAdded(derive, r), stagedAdded(derive, r)])
 	]
 	const form = {
 		stages: stages.map((s) => ({ stage: s.table.name, input: s.input, copy: s.copy })),
@@ -530,7 +540,7 @@ const compiledForm = (
 			answers: g.answers
 		})),
 		strata: flight.statements.map((s) => [staged(s.placed.ast, s.placed.names)] as const),
-		refills: refills.map((r) => bound(r.statement, emptyNameMap)),
+		refills: refills.flatMap((r) => r.statements.map((s) => bound(s, emptyNameMap))),
 		checks: [
 			...checked.checks,
 			...flight.statements.flatMap((s, k) =>
@@ -550,7 +560,7 @@ const compiledForm = (
 				: { kind: "query" as const, query: bound(cut.query, emptyNameMap) })(cutOf(b, inserts, stages.map((s) => s.table))),
 		locks: write.locks,
 		unplanned: new Set([...temporary.values()].map((table) => table.relation)),
-		keys: tableKeys(b, tables)
+		keys: tableKeys(b)
 	}
 	const reached = reach.reach()
 	const written = new Set(reached.writes.map((w) => w.relation))
