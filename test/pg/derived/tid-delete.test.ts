@@ -127,7 +127,7 @@ export const aStoredRelationsDeleterDeletesExactlyTheRowsItIsHandedByATidScanAtE
 						const gone = new Set(Arr.map(handed, ([k1, k2]) => `${k1}:${k2}`))
 						assertThat(
 							left,
-							setOf([...heldKeys].filter((key) => !gone.has(key))),
+							setOf(Arr.filter([...heldKeys], (key) => !gone.has(key))),
 							"S holds its rows less the handed rows it held"
 						)
 						yield* q(
