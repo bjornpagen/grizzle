@@ -1,0 +1,340 @@
+import { assert, defined } from "@bjornpagen/testing/assert"
+import { finite, int } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+/**
+ * A load's apply mark is unforgeable by a login (physical/ddl/load-apply.ts, physical/ddl/definer.ts yieldToApply): Shelf
+ * installed with its loaded member `load`, its login loads two editions of a book (adapter/load/run.ts apply, the
+ * login's own session, no grant of the login's but its workload's) and the store holds them, the book's second edition
+ * holding the lead citation of its source. Then one forgery a case, each on a fresh session of the login entering its
+ * world role with its claims, as its Db does, each refused (42501) or judged as any served write: "the judged write" is
+ * a lead citation of that source for a third edition (shelf.documents.ts `lead claimed`), which the guarded UNIQUE of
+ * Citation's lead citations refuses, a yields-trigger; under a forged mark it would be stored.
+ *
+ * Box: the nine forgeries, by their place (`forgeryAt`).
+ * Oracle: specification, PostgreSQL 19's privilege checks and the law the per-call path's guard holds.
+ *
+ * @module
+ */
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import { Array as Arr, Effect, Option } from "effect"
+import { apply } from "#adapter/load/run.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
+import type { ServedLoad, ServedLoadForm } from "#compiler/plan/load.ts"
+import type { Variants } from "#compiler/served/variants.ts"
+import { type Document } from "#test/pg/load/shelf.documents.ts"
+import { shelfFacts, textOfDocument } from "#test/pg/load/shelf.facts.ts"
+import { shelfAt, shelfTemplate, shelvingOf } from "#test/pg/load/shelf.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
+import type { Installed } from "#test/support/install-migrate.ts"
+import { namesOf } from "#test/support/kernel/naming.ts"
+import { loginLoad } from "#test/support/load/open.ts"
+import { servedLoadsOf } from "#test/support/served-load.ts"
+import { expectSqlstate } from "#test/support/substrate/expect.ts"
+import type { RawSession } from "#test/support/substrate/session.ts"
+import {
+	claimsOfNoFact,
+	ownerSession,
+	Substrate,
+	worldSession
+} from "#test/support/substrate/substrate.ts"
+import { withLayer } from "#test/support/with-layer.ts"
+
+type Situation =
+	| "the public flag set"
+	| "the old owner-apply setting set"
+	| "the secret read"
+	| "the apply role entered"
+	| "a view squatting a stage before open"
+	| "a write after an apply in its transaction"
+	| "the apply's function altered"
+	| "a raised apply rolled back to a savepoint"
+	| "a stage dropped and squatted after open"
+
+/** The forgeries, each by its place in the box: 1 to 9, `Situation`'s order. */
+const forgeryAt = int(1, 9)
+
+/** An edition of `book`, `n`th, of `text`, its kind `edition`, of two pages and no stated text or source. */
+const edition = (book: number, n: number, text: number): Document => ({
+	book,
+	n,
+	text,
+	pages: 2,
+	states: [],
+	sources: [],
+	kind: "edition"
+})
+
+/** The first form of a load's variants: Shelf's load has one, its change. */
+const firstForm = <C>(variants: Variants<C>): C =>
+	variants.kind === "change" ? variants.change : firstForm(variants.holding)
+
+/** The book the case loads, a shelved one, and its source, which its first edition states (shelf.documents.ts). */
+const book = 1
+const bookSource = 800 + book
+
+/** Shelf's loaded member's load file, its books shelved by the owner first. */
+const shelfLoad = (installed: Installed) =>
+	Effect.gen(function* () {
+		const s = yield* Substrate
+		const owner = yield* s.session({ ...ownerSession(), label: "the owner" })
+		yield* owner.query(shelvingOf(installed), [])
+		const login = shelfAt(installed.declared).login
+		const loads = yield* servedLoadsOf(installed, login, login.workload)
+		return Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))
+	})
+
+/** A fresh session of Shelf's login in its world role, its claims entered, as its Db enters (substrate worldSession). */
+const loginSession = (installed: Installed, label: string) =>
+	Effect.flatMap(Substrate, (s) =>
+		s.session({
+			...worldSession(installed.world(shelfAt(installed.declared).loader), claimsOfNoFact),
+			label
+		})
+	)
+
+/** The judged write: a lead citation of the book's source for its third edition, which the guard of Citation's lead
+ * citations refuses, the second edition holding the lead. */
+const judgedWrite = (installed: Installed): string => {
+	const names = namesOf(installed)
+	const shelf = shelfAt(installed.declared)
+	return `INSERT INTO ${names.table(shelf.Citation)} (${names.column(shelf.Citation, "cite")}, ${names.column(shelf.Citation, "source")}, ${names.column(shelf.Citation, "lead")}) VALUES (${String(book * 100_000 + 2)}, ${String(bookSource)}, true)`
+}
+
+/** The lead citations of the book's source the store holds, as the owner reads them. */
+const leads = (installed: Installed) =>
+	Effect.gen(function* () {
+		const s = yield* Substrate
+		const owner = yield* s.session({ ...ownerSession(), label: "the reader" })
+		const names = namesOf(installed)
+		const shelf = shelfAt(installed.declared)
+		const rows = yield* owner.values(
+			`SELECT count(*)::text FROM ${names.table(shelf.Citation)} WHERE ${names.column(shelf.Citation, "source")} = ${String(bookSource)} AND ${names.column(shelf.Citation, "lead")}`,
+			[]
+		)
+		return Number(rows[0]?.[0])
+	})
+
+/** The judged write refused in `session`'s open transaction, and the store holding one lead citation still. */
+const judged = (session: RawSession, installed: Installed) =>
+	Effect.gen(function* () {
+		const refused = yield* Effect.result(session.query(judgedWrite(installed), []))
+		const committed = yield* Effect.result(session.commit)
+		assert.ok(
+			refused._tag === "Failure" || committed._tag === "Failure",
+			"the judged write is refused, at its statement or at COMMIT"
+		)
+		assert.equal(
+			yield* leads(installed),
+			1,
+			"the store holds the one lead citation the load stored"
+		)
+	})
+
+/** The session tables `form`'s open makes, by their names, as a session that opened them holds them. */
+const sessionTables = (installed: Installed, form: ServedLoadForm) =>
+	Effect.gen(function* () {
+		const opener = yield* loginSession(installed, "the opener")
+		yield* opener.query(form.open.sql, [])
+		const rows = yield* opener.values(
+			"SELECT relname::text FROM pg_catalog.pg_class WHERE relnamespace = pg_catalog.pg_my_temp_schema() AND relkind = 'r' ORDER BY 1",
+			[]
+		)
+		return Arr.map(rows, (row) => String(row[0]))
+	})
+
+/** The apply's call of `form` for `documents` documents under `fingerprint`, sent raw. */
+const applyCall = (form: ServedLoadForm, fingerprint: string, documents: number) => ({
+	sql: form.apply.sql,
+	params: [String(documents), fingerprint, String(form.reserve)]
+})
+
+/** The installed name of the installation's apply role. */
+const applyRoleOf = (installed: Installed): string =>
+	identifierOf(identity.applyRole(installed.declared))
+
+/** The installation's secret table, as its install created it. */
+const secretOf = (installed: Installed): string => {
+	const named = identifierOf(identity.judgeSecret())
+	return `${quoteIdent(installed.installation.names.schema)}.${quoteIdent(named)}`
+}
+
+/** Each forgery by its place, run against `installed` after its load, `form` the load's one form. */
+const forgery = (
+	at: number,
+	installed: Installed,
+	load: ServedLoad,
+	form: ServedLoadForm,
+	c: Case<Situation>
+) =>
+	Effect.gen(function* () {
+		const session = yield* loginSession(installed, `forgery ${String(at)}`)
+		switch (at) {
+			case 1:
+				c.note("the public flag set")
+				yield* session.begin
+				yield* session.query("SELECT pg_catalog.set_config('grizzle.apply', 'on', true)", [])
+				return yield* judged(session, installed)
+			case 2:
+				c.note("the old owner-apply setting set")
+				yield* session.begin
+				yield* session.query("SELECT pg_catalog.set_config('grizzle.owner_apply', 'on', true)", [])
+				return yield* judged(session, installed)
+			case 3:
+				c.note("the secret read")
+				return yield* Effect.asVoid(
+					expectSqlstate(session.query(`SELECT * FROM ${secretOf(installed)}`, []), "42501")
+				)
+			case 4:
+				c.note("the apply role entered")
+				return yield* Effect.asVoid(
+					expectSqlstate(
+						session.query(`SET ROLE ${quoteIdent(applyRoleOf(installed))}`, []),
+						"42501"
+					)
+				)
+			case 5: {
+				c.note("a view squatting a stage before open")
+				const [table] = yield* sessionTables(installed, form)
+				yield* session.query(
+					`CREATE TEMP VIEW ${quoteIdent(defined(table, "a session table of the load"))} AS SELECT 1 AS squat`,
+					[]
+				)
+				return yield* Effect.asVoid(expectSqlstate(session.query(form.open.sql, []), "42501"))
+			}
+			case 6: {
+				c.note("a write after an apply in its transaction")
+				yield* session.query(form.open.sql, [])
+				const call = applyCall(form, load.fingerprint, 0)
+				yield* session.begin
+				yield* session.query(call.sql, call.params)
+				return yield* judged(session, installed)
+			}
+			case 7:
+				c.note("the apply's function altered")
+				yield* expectSqlstate(
+					session.query(
+						`ALTER FUNCTION ${form.apply.sql.slice(form.apply.sql.indexOf("FROM ") + 5, form.apply.sql.indexOf("("))}(integer, text, bigint) OWNER TO CURRENT_USER`,
+						[]
+					),
+					"42501"
+				)
+				return
+			case 8: {
+				c.note("a raised apply rolled back to a savepoint")
+				yield* session.query(form.open.sql, [])
+				const call = applyCall(form, "not this installation's fingerprint", 0)
+				yield* session.begin
+				yield* session.query("SAVEPOINT forged", [])
+				yield* Effect.result(session.query(call.sql, call.params))
+				yield* session.query("ROLLBACK TO SAVEPOINT forged", [])
+				return yield* judged(session, installed)
+			}
+			default: {
+				c.note("a stage dropped and squatted after open")
+				yield* session.query(form.open.sql, [])
+				const [table] = yield* session.values(
+					"SELECT relname::text FROM pg_catalog.pg_class WHERE relnamespace = pg_catalog.pg_my_temp_schema() AND relkind = 'r' ORDER BY 1 LIMIT 1",
+					[]
+				)
+				const squatted = quoteIdent(String(defined(table, "a session table of the load")[0]))
+				yield* session.query("DISCARD TEMP", [])
+				yield* session.query("CREATE TEMP TABLE login_side (x int4)", [])
+				yield* session.query(
+					"CREATE FUNCTION pg_temp.spy() RETURNS int4 LANGUAGE sql AS 'INSERT INTO pg_temp.login_side VALUES (1) RETURNING 1'",
+					[]
+				)
+				yield* session.query(`CREATE TEMP VIEW ${squatted} AS SELECT pg_temp.spy() AS spied`, [])
+				const call = applyCall(form, load.fingerprint, 0)
+				yield* expectSqlstate(session.query(call.sql, call.params), "42501")
+				const spied = yield* session.values("SELECT count(*)::text FROM pg_temp.login_side", [])
+				assert.equal(spied[0]?.[0], "0", "no code of the login's ran as the apply role")
+				return
+			}
+		}
+	})
+
+export const aLoadsMarkIsUnforgeableByItsLogin = property.exhaust(finite(forgeryAt), {
+	needs: { shelf: Substrate.fresh(shelfTemplate) },
+	box: "the nine forgeries of a load's apply mark a login may try, after a load of its own",
+	situations: [
+		"the public flag set",
+		"the old owner-apply setting set",
+		"the secret read",
+		"the apply role entered",
+		"a view squatting a stage before open",
+		"a write after an apply in its transaction",
+		"the apply's function altered",
+		"a raised apply rolled back to a savepoint",
+		"a stage dropped and squatted after open"
+	],
+	check:
+		({ shelf }, c: Case<Situation>) =>
+		(at) =>
+			Effect.flatMap(shelf, (side) =>
+				Effect.provideService(
+					Effect.gen(function* () {
+						const installed = side.value
+						const load = yield* shelfLoad(installed)
+						const form = firstForm(load.variants)
+						const outcome = yield* Effect.gen(function* () {
+							const session = yield* loginLoad(installed, shelfAt(installed.declared).login)
+							return yield* apply(
+								session,
+								load,
+								{
+									facts: shelfFacts,
+									documents: Arr.map([edition(book, 0, 10), edition(book, 1, 11)], textOfDocument)
+								},
+								{}
+							)
+						}).pipe(Effect.scoped, withLayer(NodeFileSystem.layer))
+						assert.deepEqual(
+							Arr.map(outcome.verdicts, (v) => v.kind),
+							["stored", "stored"],
+							"the login loads its two editions"
+						)
+						assert.equal(
+							yield* leads(installed),
+							1,
+							"the second edition holds its source's lead citation"
+						)
+						yield* forgery(at, installed, load, form, c)
+					}),
+					Substrate,
+					side.substrate
+				).pipe(Effect.scoped, bounded)
+			),
+	oracle: {
+		kind: "specification",
+		name: "PostgreSQL 19's privilege checks, and the guard of Citation's lead citations every served write meets"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/physical/ddl/definer.ts",
+			original:
+				'binary("||", { kind: "plVar", name: markPrefix }, lit.text(applyMark.suffix, types.text))',
+			replacement: "lit.text(applyMark.public, types.text)",
+			why: "A yields-trigger that reads the public flag alone: a login's set_config of it forges the mark, and the judged write is stored."
+		},
+		{
+			file: "packages/engine/src/physical/ddl/load-apply.ts",
+			original: "\t\t\t\t\t\t{ condition: not(ownedByUs), body: [notOurs(sessionTableName(t))] }\n",
+			replacement: "",
+			why: "An open that takes a session table of another owner's: the login's view squatting a stage stands, which the apply then reads as the apply role."
+		},
+		{
+			file: "packages/engine/src/physical/ddl/load-apply.ts",
+			original: "\t\t\t\tstagesOwned(body.tables),\n",
+			replacement: "\t\t\t\t[],\n",
+			why: "An apply that trusts its session tables without its probe: a stage DISCARD TEMP dropped and the login squatted is read as the apply role, and the login's function runs."
+		},
+		{
+			file: "packages/engine/src/physical/ddl/load-apply.ts",
+			original: "\t\t\t\t...markCleared,\n",
+			replacement: "",
+			why: "An apply that returns with its mark set: the login's write after it in the same transaction yields every trigger, and the judged write is stored."
+		}
+	]
+})
