@@ -297,6 +297,10 @@ formatRefusalKind (NotRobust ws) =
 formatRefusalKind (AccessRefused role program reason) = decl program ++ " of " ++ decl role ++ " " ++ accessText reason
 formatRefusalKind (ClaimNotDeclared c claim) = "the claims " ++ quoted c ++ " hold no claim " ++ quoted claim ++ "; declare it in " ++ quoted c
 formatRefusalKind (EndpointPathTwice p) = "two endpoints are at the path " ++ quoted p ++ "; give each its own path"
+formatRefusalKind (EndpointProgramOutsidePrincipal e pr p) =
+  decl e ++ " calls " ++ decl p ++ ", which its principal " ++ decl pr ++ " does not name; name it in the principal's reads or updates, or call another"
+formatRefusalKind (EndpointPrincipalNotInLogin e pr l) =
+  decl e ++ " answers for " ++ decl pr ++ ", which its login role " ++ decl l ++ " does not hold; grant the principal to the login, or use one it holds"
 formatRefusalKind (FlowRefused flow r) = "the flow " ++ quoted flow ++ ": " ++ flowText r
 formatRefusalKind (DropNotAuthorized r WholeRelation) =
   "the next snapshot loses " ++ qual r ++ "; name it with --drop to drop it"

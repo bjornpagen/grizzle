@@ -328,6 +328,10 @@ data RefusalKind : Type where
   FlowRefused : (flow : String) -> (refusal : FlowRefusal) -> RefusalKind
   ||| Two endpoints at one path.
   EndpointPathTwice : (path : String) -> RefusalKind
+  ||| A route or tool calling a program its endpoint's principal does not name (no read or update entry of it).
+  EndpointProgramOutsidePrincipal : (endpoint : DeclPath) -> (principal : DeclPath) -> (program : DeclPath) -> RefusalKind
+  ||| An endpoint whose login role does not hold its principal.
+  EndpointPrincipalNotInLogin : (endpoint : DeclPath) -> (principal : DeclPath) -> (login : DeclPath) -> RefusalKind
   -- GZ10xx: migrations
   ||| A relation or attribute the next snapshot loses that no `--drop` names.
   DropNotAuthorized : (relation : QualName) -> (part : AttributePart) -> RefusalKind
@@ -446,6 +450,8 @@ refusalCodeNumber (AccessRefused _ _ (UndeclaredRelease _)) = MkBelow32 710 Refl
 refusalCodeNumber (AccessRefused _ _ (UnguardedRelease _)) = MkBelow32 711 Refl
 refusalCodeNumber (ClaimNotDeclared _ _) = MkBelow32 712 Refl
 refusalCodeNumber (EndpointPathTwice _) = MkBelow32 801 Refl
+refusalCodeNumber (EndpointProgramOutsidePrincipal _ _ _) = MkBelow32 802 Refl
+refusalCodeNumber (EndpointPrincipalNotInLogin _ _ _) = MkBelow32 803 Refl
 refusalCodeNumber (FlowRefused _ _) = MkBelow32 810 Refl
 refusalCodeNumber (DropNotAuthorized _ _) = MkBelow32 1001 Refl
 refusalCodeNumber (RenameUnused _ _) = MkBelow32 1002 Refl
