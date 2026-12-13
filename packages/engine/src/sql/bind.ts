@@ -174,6 +174,7 @@ import {
 	nestedConjuncts,
 	noNegativeZero,
 	not,
+	keyedSet,
 	operandSelect,
 	operandUnionAll,
 	or,
@@ -7666,7 +7667,7 @@ class Binder {
 	 * conjuncts that may bind it, moved into its read, and the rest of the level is read under every entry's new alias.
 	 */
 	core(
-		c: SelectCore,
+		stated: SelectCore,
 		env: Env,
 		name: PlanName | undefined,
 		order: OrderIntent | undefined
@@ -7677,6 +7678,7 @@ class Binder {
 		/** The items its ORDER BY states first: its ordered read's leading columns (LevelAccess `ordered`). */
 		readonly leading: ReadonlyArray<OrderItem>
 	} {
+		const c = this.#sessionFenced(stated)
 		const depth = env.depth + 1
 		/**
 		 * A level PostgreSQL plans as a query of its own (PlanName: the statement's top level, or a level planned apart,
@@ -7835,6 +7837,143 @@ class Binder {
 			((source.kind === "read" || source.kind === "table") && this.#sessionTable(source.table)) ||
 			(source.kind === "derived" && source.lateral !== false && this.#readsSession(source.query))
 		)
+	}
+
+	/**
+	 * The level `c` with each stored table its conditions fix where a session table joins it read through a fenced derived
+	 * table of the columns the level reads of it, its fixing conditions inside: `(SELECT … FROM t WHERE t.k = $v OFFSET 0)
+	 * AS t`. PostgreSQL puts `t.k = $v` and a session table's `h.k = t.k` in one equivalence class and states each member's
+	 * equality with the value, dropping the join clause (equivclass.c generate_base_implied_equalities_const), so the
+	 * session table would be read at the value for each row before it, its scan parameterized; fenced, the level's class is
+	 * {h.k, t.k} of no fixed value, `h.k = t.k` its hash join's clause, the session table hashed once (SessionTable), and t
+	 * still read through its index at the value inside the fence. A session table joins t where the level equates one of
+	 * its columns with t's (its WHERE), or a NOT EXISTS of the level whose one entry is a session table does (its WHERE);
+	 * t is fixed where a conjunct of the level equates that column with a term reading no entry of the level.
+	 */
+	#sessionFenced(c: SelectCore): SelectCore {
+		const entries = entriesOf(c.from)
+		const aliases = writtenAliases(entries)
+		const sessions = new Set(
+			entries.flatMap((e) =>
+				e.source.kind === "table" && this.#sessionTable(e.source.table) ? [e.source.alias] : []
+			)
+		)
+		/** The columns of the level's entries an equality joins to a session table's, `alias.column`. */
+		const joined = new Set<string>()
+		const equated = (x: Expr, sessionsOf: ReadonlySet<string>) => {
+			if (x.kind !== "binary" || x.op !== "=") {
+				return
+			}
+			const [l, r] = [columnOf(x.left), columnOf(x.right)]
+			if (l === undefined || r === undefined) {
+				return
+			}
+			if (sessionsOf.has(l.table) && aliases.has(r.table) && !sessionsOf.has(r.table)) {
+				joined.add(`${r.table}.${r.column}`)
+			}
+			if (sessionsOf.has(r.table) && aliases.has(l.table) && !sessionsOf.has(l.table)) {
+				joined.add(`${l.table}.${l.column}`)
+			}
+		}
+		const conjuncts = conjunctsOf(c.where)
+		for (const x of conjuncts) {
+			equated(x, sessions)
+			if (x.kind === "exists" && x.not && x.query.body.kind === "core") {
+				const [only, ...others] = entriesOf(x.query.body.from)
+				if (
+					only !== undefined &&
+					others.length === 0 &&
+					only.source.kind === "table" &&
+					this.#sessionTable(only.source.table)
+				) {
+					for (const y of conjunctsOf(x.query.body.where)) {
+						equated(y, new Set([only.source.alias]))
+					}
+				}
+			}
+		}
+		/** The conjuncts fixing each joined column: an equality of it with a term that reads no entry of the level. */
+		const fixing = (x: Expr): { readonly table: string; readonly conjunct: Expr } | undefined => {
+			if (x.kind !== "binary" || x.op !== "=" || volatile(x)) {
+				return undefined
+			}
+			for (const [side, other] of [
+				[x.left, x.right],
+				[x.right, x.left]
+			] as const) {
+				const column = columnOf(side)
+				if (
+					column !== undefined &&
+					joined.has(`${column.table}.${column.column}`) &&
+					![...qualifiersOf(other)].some((a) => aliases.has(a))
+				) {
+					return { table: column.table, conjunct: x }
+				}
+			}
+			return undefined
+		}
+		const fixed = new Map<string, Array<Expr>>()
+		for (const x of conjuncts) {
+			const f = fixing(x)
+			if (f !== undefined) {
+				fixed.getOrInsertComputed(f.table, () => []).push(f.conjunct)
+			}
+		}
+		const fenceable = entries.flatMap((e) =>
+			e.join !== "left" &&
+			e.source.kind === "table" &&
+			fixed.has(e.source.alias) &&
+			!this.#sessionTable(e.source.table)
+				? [e.source]
+				: []
+		)
+		if (!isNonEmpty(fenceable)) {
+			return c
+		}
+		/** The columns the level reads of `alias`, each once. */
+		const readOf = (alias: string): ReadonlyArray<string> => {
+			const columns = new Set<string>()
+			new Transform({
+				...identityHooks,
+				expr: (x) => {
+					if (x.kind === "column" && x.table === alias) {
+						columns.add(x.column)
+					}
+					return x
+				}
+			}).core({ ...c, from: [] })
+			return [...columns]
+		}
+		const moved = new Set(fenceable.flatMap((source) => fixed.get(source.alias) ?? []))
+		const fencedOf = new Map<FromSource, FromSource>(
+			fenceable.map((source) => {
+				const held = this.#catalog.table(nameKey(source.table))
+				const key = held === undefined ? [] : (keysOf(held)[0] ?? [])
+				const read = [...new Set([...key, ...readOf(source.alias)])]
+				const query = operandSelect(
+					keyedSet(
+						read.map((column) => targetAs(col(source.alias, column), column)),
+						[source],
+						fixed.get(source.alias) ?? [],
+						`the fenced read of ${source.alias}, which a session table joins`
+					)
+				)
+				return [
+					source,
+					{
+						kind: "derived",
+						query: fenced(query, this.#fence),
+						alias: source.alias,
+						lateral: false
+					} satisfies FromSource
+				] as const
+			})
+		)
+		const from = new Transform({
+			...identityHooks,
+			fromSource: (source) => fencedOf.get(source) ?? source
+		}).fromItems(c.from)
+		return { ...c, from, where: conjuncts.filter((x) => !moved.has(x)) }
 	}
 
 	/** Whether the table `name` is a session table (SessionTable). */

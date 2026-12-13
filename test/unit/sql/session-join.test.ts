@@ -13,7 +13,7 @@
  *
  * Oracle: L2's ruling on the per-apply re-plan, a session table leads or is hashed.
  */
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -26,6 +26,7 @@ import {
 	core,
 	derived,
 	eq,
+	exists,
 	keyedSet,
 	notExists,
 	operandSelect,
@@ -45,6 +46,7 @@ type Situation =
 	| "two session tables hash"
 	| "a session anti join hashes"
 	| "a session derived table hashes"
+	| "a session anti join in a sub-link hashes"
 	| "a session cross product"
 
 const situations = [
@@ -52,6 +54,7 @@ const situations = [
 	"two session tables hash",
 	"a session anti join hashes",
 	"a session derived table hashes",
+	"a session anti join in a sub-link hashes",
 	"a session cross product"
 ] as const satisfies ReadonlyArray<Reached<Situation>>
 
@@ -136,6 +139,31 @@ const statementOf: { readonly [S in Situation]: Select } = {
 			"S joined to W's rows at S's key"
 		)
 	),
+	"a session anti join in a sub-link hashes": select(
+		keyedSet(
+			[target(col("s", "k")), target(col("s", "w"))],
+			[table("app", "s", "s")],
+			[
+				exists(writtenSublink, () =>
+					operandSelect(
+						core(
+							[target(col("t", "b"))],
+							[table("app", "t", "t")],
+							[
+								eq(col("t", "a"), col("s", "k")),
+								notExists(writtenSublink, () =>
+									operandSelect(
+										core([target(col("h", "d"))], [table("pg_temp", "w", "h")], [eq(col("h", "k"), col("t", "a"))])
+									)
+								)
+							]
+						)
+					)
+				)
+			],
+			"S's rows whose T row at its key is not in W"
+		)
+	),
 	"a session cross product": select(
 		keyedSet(
 			[target(col("s", "k")), target(col("w", "d"))],
@@ -150,23 +178,20 @@ const statementOf: { readonly [S in Situation]: Select } = {
  * Each case's top level, its items in join order, each its scan and how it joins: W first, read whole, then S, a fenced
  * key read per row of W; W first, V hashed, both read whole; S first, then W's anti join of the NOT EXISTS, a derived table
  * of W's rows no condition of its reader's is pushed into, hashed; S first, the derived table of W's rows PostgreSQL
- * pulls up, W hashed.
+ * pulls up, W hashed; inside S's EXISTS, T's row at S's key fenced (its key fixed inside, so
+ * PostgreSQL's class of h.k = t.a holds no fixed value), then W's anti join hashed.
  */
 const expected: { readonly [S in Exclude<Situation, "a session cross product">]: ReadonlyArray<string> } = {
 	"a session table leads": ["seq:first", "rows:nestedLoop"],
 	"two session tables hash": ["seq:first", "seq:hash"],
 	"a session anti join hashes": ["seq:first", "rows:hash"],
-	"a session derived table hashes": ["seq:first", "seq:hash"]
+	"a session derived table hashes": ["seq:first", "seq:hash"],
+	"a session anti join in a sub-link hashes": ["rows:first", "rows:hash"]
 }
 
-/** The top level's join problem of a bound statement. */
-const topProblem = (bound: ReturnType<typeof bindSelect>): JoinMember<unknown> => {
-	const top = Arr.findFirst(bound.plan.levels, (l) => l.kind === "joins" && l.name.kind === "top")
-	return defined(
-		top._tag === "Some" && top.value.kind === "joins" ? top.value.problem : undefined,
-		"the top level's join problem"
-	)
-}
+/** Each level's join problem of a bound statement, in the plan's order. */
+const problems = (bound: ReturnType<typeof bindSelect>): ReadonlyArray<JoinMember<unknown>> =>
+	Arr.flatMap(bound.plan.levels, (l) => (l.kind === "joins" ? [l.problem] : []))
 
 /** The items of a join member, in its order, each with the method it joins by ("first" for a join's first). */
 const joinedItems = (
@@ -198,14 +223,23 @@ export const aSessionTableLeadsItsJoinOrIsHashedNeverTheInnerOfANestedLoop = pro
 					)
 					return
 				}
-				const items = Arr.map(joinedItems(topProblem(bind()), "first"), (i) => `${i.item.scan.kind}:${i.join}`)
-				assert.deepEqual(items, [...expected[situation]], "the top level's items, each its scan and its join")
+				const levels = Arr.map(problems(bind()), (p) =>
+					Arr.join(
+						Arr.map(joinedItems(p, "first"), (i) => `${i.item.scan.kind}:${i.join}`),
+						" "
+					)
+				)
+				const wanted = Arr.join(expected[situation], " ")
+				assert.ok(
+					Arr.contains(levels, wanted),
+					`a level joins ${wanted}; the levels join ${Arr.join(levels, " | ")}`
+				)
 			}),
 		oracle: {
 			kind: "specification",
 			name: "L2's ruling: a session table leads its join or is the hashed side of a hash join, never a nested loop's inner"
 		},
-		box: "W leading a keyed join to S, V hashed with W, W anti-joined at S's key, W's rows joined to S, W crossed after S",
+		box: "W leading a keyed join to S, V hashed with W, W anti-joined at S's key, W's rows joined to S, W anti-joined inside a sub-link at T's fixed key, W crossed after S",
 		kept: [],
 		kills: [
 			{
@@ -231,6 +265,12 @@ export const aSessionTableLeadsItsJoinOrIsHashedNeverTheInnerOfANestedLoop = pro
 				original: "		const c = { ...stated, query: rewrittenInside(stated.query, (q) => this.#sessionDerived(q)) }",
 				replacement: "		const c = stated",
 				why: "A NOT EXISTS of a session table left a subplan, the table read whole again for each row of its reader (B's Lineage, C's kept arm)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "		const c = this.#sessionFenced(stated)",
+				replacement: "		const c = stated",
+				why: "A stored read a sub-link fixes left unfenced beside a session table's equality to it: PostgreSQL's class states the session table's column at the fixed value, its scan parameterized, read whole for each row of the sub-link's reader (L2's judge sub-links, B's and C's natural form)."
 			}
 		]
 	}
