@@ -14,7 +14,7 @@
  * @module
  */
 import { regex } from "arkregex"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import { type PlanNode, sessional } from "#test/support/load/explain.ts"
 
 /** The conditions EXPLAIN (FORMAT JSON) states beside a node, each a text over the aliases its relations are scanned as. */
@@ -254,30 +254,23 @@ const keyedScans: ReadonlySet<string> = new Set([
 	"Bitmap Heap Scan"
 ])
 
-/** The nodes a cursor's plan may hold between its LockRows and its read of the relation: the join and its fence. */
-const passing: ReadonlySet<string> = new Set(["Nested Loop", "Subquery Scan"])
-
 /**
- * How a deleter's cursor plan breaks its shape, each a path of node types: its top a LockRows, and every read of
- * `relation` under it an index's (keyedScans) with no node but a Nested Loop or its probe's fence (a Subquery Scan)
- * between them, so the rows it locks are read by their keys, each where the cursor stands, never materialized, sorted or
- * hashed first; and at least one such read.
+ * How a deleter's cursor plan breaks its shape, each the path of node types to a read of `relation`: every read of it an
+ * index's (keyedScans) directly under a LockRows, which locks each row the index reaches where the cursor stands (the
+ * row mark of FOR UPDATE OF the probe's alias, carried into its fenced LATERAL read, so the LockRows stands inside it),
+ * never a row materialized, sorted or hashed first; and at least one such read.
  */
 export const cursorBreaksOf = (plan: Read, relation: string): ReadonlyArray<string> => {
 	const walk = (n: Read, path: ReadonlyArray<string>): ReadonlyArray<string> => {
 		const here = [...path, n["Node Type"]]
 		const own =
 			n["Relation Name"] === relation && scans(n)
-				? keyedScans.has(n["Node Type"]) && Arr.every(path, (t) => passing.has(t))
+				? keyedScans.has(n["Node Type"]) && Option.exists(Arr.last(path), (t) => t === "LockRows")
 					? []
 					: [Arr.join(here, " > ")]
 				: []
 		return [...own, ...Arr.flatMap(n.Plans ?? [], (child) => walk(child, here))]
 	}
 	const reads = Arr.filter(nodesOf(plan), (n) => n["Relation Name"] === relation && scans(n))
-	return [
-		...(plan["Node Type"] === "LockRows" ? [] : [`${plan["Node Type"]} at the top, not LockRows`]),
-		...(reads.length === 0 ? [`no read of ${relation}`] : []),
-		...Arr.flatMap(plan.Plans ?? [], (child) => walk(child, []))
-	]
+	return [...(reads.length === 0 ? [`no read of ${relation}`] : []), ...walk(plan, [])]
 }
