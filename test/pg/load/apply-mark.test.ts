@@ -449,6 +449,12 @@ export const theApplyRolesGrantsAreExactlyItsBodiesNeeds = property.exhaust(
 				original: "\t\t\t\t\t\t\tprivileges: [privilege],\n",
 				replacement: '\t\t\t\t\t\t\tprivileges: [privilege, "TRUNCATE"],\n',
 				why: "An apply role granted TRUNCATE beside each table privilege its bodies need: it holds what no body of it states, which the grants law refuses."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/load-apply.ts",
+				original: "\t\t\t\treturn c0 === undefined\n",
+				replacement: '\t\t\t\treturn c0 === undefined || privilege === "INSERT"\n',
+				why: "An apply role granted no column's INSERT: its strata insert columns it holds no privilege on, so the catalog lacks what its bodies need."
 			}
 		]
 	}
