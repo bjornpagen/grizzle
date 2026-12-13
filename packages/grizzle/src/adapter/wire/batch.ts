@@ -2345,6 +2345,9 @@ const accountFlight = (
 			bytes += ofControl(controls, query.control).bytes
 			continue
 		}
+		if (query._tag === "make") {
+			continue
+		}
 		bytes += executionBytes(query)
 		if (query._tag === "prepared") {
 			if (named.has(query.text.name)) {
