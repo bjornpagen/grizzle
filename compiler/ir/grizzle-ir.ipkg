@@ -10,4 +10,11 @@ opts = "--total"
 
 modules = Grizzle.Name,
           Grizzle.Sql.Ast,
-          Grizzle.Scalar.Registry
+          Grizzle.Sql.Advice,
+          Grizzle.Sql.PlPgSql,
+          Grizzle.Scalar.Registry,
+          Grizzle.Scalar.Sql,
+          Grizzle.Sql.Print,
+          Grizzle.Program,
+          Grizzle.Emit.Contract,
+          Grizzle.Emit.TsAst

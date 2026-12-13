@@ -287,6 +287,11 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: ".fallowrc.json", phrase: "tree", why: gitTree },
 	{ file: "compiler/README.md", phrase: "tree", why: gitTree },
 	{ file: "compiler/core/src/Grizzle/PgAxiom.idr", phrase: "row level security", why: rowSecurity },
+	{
+		file: "compiler/ir/src/Grizzle/Sql/Print.idr",
+		phrase: "isolation level",
+		why: "PostgreSQL's BEGIN ISOLATION LEVEL clause, which the printer writes, never a schema layer"
+	},
 	{ file: "oxlint.config.ts", phrase: "door", why: toolchainDoor },
 	{ file: "oxlint.config.ts", phrase: "place", why: placeWord },
 	{ file: "oxlint.config.ts", phrase: "scope", why: scopeWord },
