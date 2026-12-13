@@ -13,7 +13,7 @@ import { shelfAt } from "#test/pg/load/shelf.fixtures.ts"
 import { pgCluster } from "#test/support/env.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import { ownerLoad } from "#test/support/load/open.ts"
+import { loginLoad } from "#test/support/load/open.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
 import { superuserClient } from "#test/support/substrate/shared.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -159,7 +159,7 @@ export const loadCounted = (installed: Installed) =>
 		for (const setting of tracked) {
 			yield* s.admin.query(`ALTER DATABASE ${quoteIdent(s.database)} SET ${setting}`, [])
 		}
-		const loading = yield* ownerLoad(s).pipe(withLayer(NodeFileSystem.layer))
+		const loading = yield* loginLoad(installed, shelf.login).pipe(withLayer(NodeFileSystem.layer))
 		const statistics = yield* Effect.orDie(
 			superuserClient(s.cluster, pgCluster.owner, "load statement statistics")
 		)

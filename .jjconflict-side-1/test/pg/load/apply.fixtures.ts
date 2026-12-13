@@ -32,7 +32,7 @@ import { isRefusal } from "#test/support/calls.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import { ownerLoad } from "#test/support/load/open.ts"
+import { loginLoad } from "#test/support/load/open.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
@@ -297,7 +297,7 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 		if (served === undefined) {
 			return yield* Effect.die(new Error("Shelf's login serves its loaded member's load file"))
 		}
-		const opened = () => ownerLoad(s)
+		const opened = () => loginLoad(installed, shelf.login)
 		let loading = yield* opened()
 		const call = (run: ReadonlyArray<number>) =>
 			apply(

@@ -51,7 +51,7 @@ import { pgCluster } from "#test/support/env.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { loadPlans, routinesOf } from "#test/support/load/explain.ts"
-import { ownerLoad } from "#test/support/load/open.ts"
+import { loginLoad } from "#test/support/load/open.ts"
 import { probesOf } from "#test/support/load/probes.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import {
@@ -131,15 +131,15 @@ const stated = (documents: ReadonlyArray<Document>): ReadonlyArray<string> =>
 const storedAll = (outcome: LoadOutcome, count: number): boolean =>
 	outcome.verdicts.length === count && Arr.every(outcome.verdicts, (v) => v.kind === "stored")
 
-/** A load of `documents` on a new owner's session of the substrate, each read by the facts reader `facts`. */
+/** A load of `documents` on a new session of Shelf's login over `installed`, each read by the facts reader `facts`. */
 const loaded = (
+	installed: Installed,
 	load: ServedLoad,
 	documents: ReadonlyArray<Document>,
 	facts: LoadDocuments["facts"]
 ) =>
 	Effect.gen(function* () {
-		const s = yield* Substrate
-		const session = yield* ownerLoad(s)
+		const session = yield* loginLoad(installed, shelfAt(installed.declared).login)
 		return yield* apply(session, load, { facts, documents: Arr.map(documents, textOfDocument) }, {})
 	}).pipe(Effect.scoped, withLayer(NodeFileSystem.layer))
 
@@ -204,7 +204,7 @@ export const aLoadWhoseIngestChildDiesFailsAtOnceWithTheDocumentsBeforeItStored 
 							const documents = Arr.map(editions(drawn.count, noEditions), (d, i) =>
 								i === drawn.dying ? edition(dyingBook, 0, "edition", dyingBook) : d
 							)
-							const ended = yield* loaded(load, documents, dyingFacts).pipe(Effect.result)
+							const ended = yield* loaded(installed, load, documents, dyingFacts).pipe(Effect.result)
 							assert.ok(
 								ended._tag === "Failure" && ended.failure instanceof LoadIngestDied,
 								"a load whose ingest child is killed fails with LoadIngestDied"
@@ -283,7 +283,7 @@ export const aRefusedDocumentSkipsItsUnitsLaterDocumentsAndNoneSharingASealedUni
 							const own = edition(3, 0, "edition", 12)
 							const documents =
 								bookAt === 1 ? [refused, ofBook, ofText, own] : [refused, ofText, ofBook, own]
-							const outcome = yield* loaded(load, documents, shelfFacts)
+							const outcome = yield* loaded(side.value, load, documents, shelfFacts)
 							assert.equal(outcome.verdicts[0]?.kind, "refused", "the negative page refused")
 							assert.deepEqual(
 								Arr.drop(outcome.verdicts, 1),
@@ -376,7 +376,7 @@ export const aPerDocumentCreditCutsEachToucherAndARefusedToucherSkipsNoOtherUnit
 								...Arr.drop(editionsOf, orphanAt)
 							]
 							const outcome = yield* Effect.gen(function* () {
-								const session = yield* ownerLoad(s)
+								const session = yield* loginLoad(side.value, at.login)
 								return yield* apply(
 									session,
 									load,
@@ -460,6 +460,7 @@ export const aServedReadNeverWaitsOnAnApplyHoldingItsLocks = property.exhaust(fi
 								[]
 							)
 							const flight = yield* loaded(
+								installed,
 								load,
 								[edition(drawn.book, 0, "edition", 5), edition(drawn.book, 1, "edition", 6)],
 								shelfFacts
@@ -647,7 +648,7 @@ export const aLoadSessionStartsItsIngestOnceForEveryCallOfOneLoad = property.exh
 							const load = yield* shelfLoad(installed)
 							const documents = editions(drawn.first + drawn.second, noEditions)
 							const seen = yield* Effect.gen(function* () {
-								const session = yield* ownerLoad(s)
+								const session = yield* loginLoad(installed, shelfAt(installed.declared).login)
 								const once = (part: ReadonlyArray<Document>) =>
 									apply(
 										session,
@@ -752,7 +753,7 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 							const s = yield* Substrate
 							const installed = side.value
 							const served = yield* shelfLoad(installed)
-							const load: ServedLoad = { ...served, advise: { kind: "absent" } }
+							const load: ServedLoad = served
 							for (const setting of tracked) {
 								yield* s.admin.query(`ALTER DATABASE ${quoteIdent(s.database)} SET ${setting}`, [])
 							}
@@ -783,7 +784,7 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 								(rows) => String(rows[0]?.[0])
 							)
 							const outcomes = yield* Effect.gen(function* () {
-								const session = yield* ownerLoad(s)
+								const session = yield* loginLoad(installed, shelfAt(installed.declared).login)
 								const once = (documents: ReadonlyArray<Document>) =>
 									apply(
 										session,
@@ -855,17 +856,10 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/sql/print.ts",
-				original: `\t\t\t\t\t\t(out) => out.line(\`GRANT INSERT, SELECT ON \${addedTable(statement.added)} TO PUBLIC\`)`,
-				replacement: `\t\t\t\t\t\t(out) => out.line(\`GRANT INSERT, SELECT ON \${addedTable(statement.added)} TO PUBLIC\`),\n\t\t\t\t\t\t(out) => out.line(\`CREATE INDEX IF NOT EXISTS \${quoteIdent(\`\${statement.added.name}_i\`)} ON \${addedTable(statement.added)} (\${quoteIdent(statement.added.document)})\`)`,
-				why: "A session table with an index has it rebuilt at every COMMIT (heap.c RelationTruncateIndexes, index.c index_update_stats' relcache invalidation), so every cached plan over it is stale and the full-size apply plans again."
-			},
-			{
 				file: "packages/grizzle/src/adapter/load/run.ts",
-				original:
-					"\t\t\t\treturn [{ query: preparedStatement(load.mark, []), step: step.kind, read: unread }]",
-				replacement: "\t\t\t\treturn [oneShot(load.mark.sql)]",
-				why: "The owner's mark sent one-shot, PostgreSQL's unnamed statement, is parsed and planned at every apply: the full-size apply plans it once an apply."
+				original: "\t\t\t\tpreparedStatement(form.apply, [",
+				replacement: "\t\t\t\toneShotStatement(form.apply.sql, [",
+				why: "The apply's call sent one-shot, PostgreSQL's unnamed statement, is parsed and planned at every apply: the full-size apply plans it once an apply."
 			}
 		]
 	}

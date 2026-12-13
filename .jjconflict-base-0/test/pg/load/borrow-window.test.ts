@@ -25,7 +25,7 @@ import type { Document } from "#test/pg/load/shelf.documents.ts"
 import { shelfFacts, textOfDocument } from "#test/pg/load/shelf.facts.ts"
 import { shelfAt, shelfTemplate, shelvingOf } from "#test/pg/load/shelf.fixtures.ts"
 import { bounded } from "#test/support/deadline.ts"
-import { ownerLoad } from "#test/support/load/open.ts"
+import { loginLoad } from "#test/support/load/open.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -96,7 +96,7 @@ export const anApplyWaitingOnTheStoreHasItsBatchStagedAndWaitsInItsBorrow = prop
 							yield* holder.begin
 							yield* holder.query(firstForm(load.variants).borrow.text.sql, [])
 							const flight = yield* Effect.gen(function* () {
-								const session = yield* ownerLoad(s)
+								const session = yield* loginLoad(installed, login)
 								return yield* apply(
 									session,
 									load,
