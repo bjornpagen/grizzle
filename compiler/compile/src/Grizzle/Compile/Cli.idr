@@ -15,7 +15,6 @@ import Grizzle.Base.Collections
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Json
-import Grizzle.Encoding.Nfc
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
@@ -116,16 +115,14 @@ exactly at names ms =
   if map fst ms == names then Ok () else nonCanonical at ("not exactly the members " ++ joinNames names)
 
 -- The envelope's `format` and `version`, read before its shape: a request of another format or version may have
--- other members, and is refused for its format (GZ0002). A `format` that is no NFC string, or a `version` that is no
+-- other members, and is refused for its format (GZ0002). A `format` that is no string, or a `version` that is no
 -- integer, is no request of any version (GZ0001).
 envelope : List (String, Json) -> Reading ()
 envelope ms = do
   format <- required [] "format" ms
   case format of
     JString "grizzle.engine.request" => Ok ()
-    JString f =>
-      if isNfc f then unknownFormat [AtKey "format"] "not the format grizzle.engine.request"
-                 else nonCanonical [AtKey "format"] "a string not in NFC"
+    JString _ => unknownFormat [AtKey "format"] "not the format grizzle.engine.request"
     _ => nonCanonical [AtKey "format"] "not a string"
   version <- required [] "version" ms
   case version of
