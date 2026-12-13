@@ -58,6 +58,7 @@ import {
 	plantsFeatures
 } from "#test/pg/cli/drift.fixtures.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import { worlds } from "#test/support/pg/cli/fixture.ts"
 import {
 	cliOver,
@@ -110,7 +111,8 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 							connectionOf(substrate.cluster, ownerOn(substrate.cluster, substrate.database))
 						)
 					})
-					const run = (command: string) => cliOver(ws, config, [command, configName])
+					const run = (command: string) =>
+						cliOver(ws, config, [command, configName, ...noLockWaitArgs(command)])
 					const fresh = yield* Effect.forEach(["generate", "migrate", "drift"], (command) =>
 						Effect.map(run(command), (ran) => ({ command, ran }))
 					)

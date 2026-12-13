@@ -36,6 +36,7 @@ import { throwsRefused } from "#test/support/assert.ts"
 import { readCatalog } from "#test/support/catalog/read.ts"
 import { Id } from "#test/support/ids.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
+import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import {
 	cliOver,
 	configName,
@@ -192,7 +193,8 @@ export const limitCase = (n: Names, c: Case<LimitFeature>) =>
 					connectionOf(substrate.cluster, ownerOn(substrate.cluster, substrate.database))
 				)
 			})
-			const run = (command: string) => cliOver(dir, config, [command, configName])
+			const run = (command: string) =>
+				cliOver(dir, config, [command, configName, ...noLockWaitArgs(command)])
 			if (n.past) {
 				const ran = yield* run("generate")
 				const report = ran.report
