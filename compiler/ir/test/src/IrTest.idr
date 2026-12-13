@@ -258,7 +258,7 @@ webCase = case verifyCase titles [LitText "S.1" Refl] of
 webLogin : Login
 webLogin =
   mkLogin qti
-    (MkLoginDecl (user "web") "f_1" "c_1" 2 1 2000 86400000 7368
+    (MkLoginDecl (user "web") "f_1" (sha256 (bytesFromUtf8 "web contract")) 2 1 2000 86400000 7368
       [ MkDomainCheck (spell (Derived CheckName (OnUser (user "ItemId") []))) (spell (UserRelation (user "ItemId")))
       , MkDomainCheck (spell (Derived CheckName (OnUser (user "StandardId") []))) (spell (UserRelation (user "StandardId"))) ]
       webCase [user "author"])

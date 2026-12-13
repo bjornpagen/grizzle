@@ -20,28 +20,34 @@ data StoredRead : Type -> Type where
   StoredIs         : a -> StoredRead a
   StoredUnreadable : JsonPath -> String -> StoredRead a
 
+export
 bind : StoredRead a -> (a -> StoredRead b) -> StoredRead b
 bind (StoredIs x) f           = f x
 bind (StoredUnreadable p m) _ = StoredUnreadable p m
 
+export
 refuse : List JsonSegment -> String -> StoredRead a
 refuse rp m = StoredUnreadable (reverse rp) m
 
+public export
 Members : Type
 Members = List (String, Json)
 
 -- An object node holding exactly the members named (the canonical text holds each once).
+export
 exactly : List JsonSegment -> List String -> Json -> StoredRead Members
 exactly rp names (JObject ms) =
   if (if length ms == length names then all (\n => isFound (member n ms)) names else False)
     then StoredIs ms else refuse rp ("an object of exactly the members " ++ joinBy ", " names)
 exactly rp _ _ = refuse rp "an object"
 
+export
 field : List JsonSegment -> Members -> String -> (List JsonSegment -> Json -> StoredRead a) -> StoredRead a
 field rp ms n read = case member n ms of
   Found v => read (AtKey n :: rp) v
   Missing => refuse (AtKey n :: rp) "a member"
 
+export
 text : List JsonSegment -> Json -> StoredRead String
 text _  (JString s) = StoredIs s
 text rp _           = refuse rp "a string"
@@ -51,6 +57,7 @@ bool _  (JBool b) = StoredIs b
 bool rp _         = refuse rp "a boolean"
 
 -- Each element read in order, the results kept reversed and turned around once at the end.
+export
 elements : (List JsonSegment -> Json -> StoredRead a) -> List JsonSegment -> Json -> StoredRead (List a)
 elements read rp (JArray vs) = go 0 vs []
   where
@@ -65,6 +72,7 @@ nonEmpty : List JsonSegment -> String -> List a -> StoredRead (NonEmpty a)
 nonEmpty rp what []        = refuse rp ("at least one " ++ what)
 nonEmpty _  _    (x :: xs) = StoredIs (MkNonEmpty x xs)
 
+export
 lookupText : (String -> Lookup a) -> String -> List JsonSegment -> Json -> StoredRead a
 lookupText of_ what rp v = bind (text rp v) (\t => case of_ t of
   Found x => StoredIs x

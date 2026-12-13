@@ -197,7 +197,7 @@ loginJson l =
     [ ("name", jstr (identText (name l)))
     , ("bindingFormatVersion", JInt 1)
     , ("fingerprint", jstr (fingerprint l))
-    , ("contractId", jstr (contractId l))
+    , ("contractId", jstr (digestHex (contractId l)))
     , ("connections", jbits32 (connections l))
     , ("loadConnections", jbits32 (loadConnections l))
     , ("slaMillis", jbits32 (slaMillis l))

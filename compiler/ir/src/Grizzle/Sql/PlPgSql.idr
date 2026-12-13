@@ -159,10 +159,10 @@ fnReturns b = case result b of
 
 ||| A generated function: its kind, the program's path (its lock proof is that program's), its content-addressed name
 ||| in the internals schema, its parameters (the call's
-||| inputs; claims are never parameters, they come from the prologue), at most FUNC_MAX_ARGS (100) of them, its body,
-||| the writer role `w_<role>` that owns it and the one read role `r_<role>` granted EXECUTE. One function per
-||| (program, role): its owner's RLS policies are that role's. Its header (SECURITY DEFINER and the fixed settings) is
-||| printed by Ddl.Print.
+||| inputs; claims are never parameters, they come from the prologue), at most FUNC_MAX_ARGS (100) of them, and its
+||| body. Its owner (the writer role `w_<role>`) and its one caller (the read role `r_<role>`) are the role objects
+||| Ddl.Function.mintWriteFunction takes, and its header (SECURITY DEFINER and the fixed settings) is printed by
+||| Ddl.Print.
 public export
 record FnSpec (0 lockEv : DeclPath -> List LockKey -> Type) where
   constructor MkFnSpec
@@ -172,8 +172,6 @@ record FnSpec (0 lockEv : DeclPath -> List LockKey -> Type) where
   params : List FnParam
   0 argsFit : (length params <= 100) = True
   body : FnBody lockEv path
-  writer : SqlIdent
-  caller : SqlIdent
 
 ||| A body's lock keys, for the lock report.
 export

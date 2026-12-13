@@ -20,3 +20,4 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Ddl.Functions
         , Grizzle.Ddl.Codec
         , Grizzle.Ddl.CodecRead
+        , Grizzle.Ddl.Snapshot

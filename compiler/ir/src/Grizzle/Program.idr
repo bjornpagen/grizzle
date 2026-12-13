@@ -271,7 +271,7 @@ record Login where
   constructor MkLogin
   name : SqlIdent
   fingerprint : String
-  contractId : String
+  contractId : Digest
   connections : Bits32
   loadConnections : Bits32
   slaMillis : Bits32
@@ -387,7 +387,7 @@ record LoginDecl where
   constructor MkLoginDecl
   name : UserName
   fingerprint : String
-  contractId : String
+  contractId : Digest
   connections : Bits32
   loadConnections : Bits32
   slaMillis : Bits32
