@@ -4,9 +4,15 @@
  * runner (the adapter's, the proof harness's) sends exactly it, over the compiled Load or the served file's printing of
  * it alike (`Parts`).
  *
- * - `opening`: BEGIN, the borrow, the owner's mark, the stages' COPYs, the cut and the pre-insert checks over the stages,
+ * - `opening`: BEGIN, the stages' COPYs, the owner's mark, the borrow, the cut and the pre-insert checks over the stages,
  *   whose answers its runner reads before any insert, so no native constraint can fire on a document a check refuses: the least
- *   document any answers, where one does, is refused.
+ *   document any answers, where one does, is refused. Its COPYs, its session's own tables alone, run before the borrow,
+ *   so an apply waiting on another's units waits with its rows staged.
+ *
+ * The invariant of the order: the store-alone window starts at the borrow. Nothing before it reads a unit's rows (a COPY
+ * writes its session's stage, the mark sets a transaction-local setting), and every statement from it on that reads the
+ * store reads the units the borrow locked, so what an apply reads of the store is what its borrow holds, from the
+ * borrow to its COMMIT.
  * - `writing(d)`: the stages' rows of documents from d on dropped where a pre-insert check refused d, then a savepoint,
  *   the strata, the refills and the checks, whose answers its runner reads: the least document any answers is refused.
  * - `prefix(d)`: where a check of `writing` answered d: back to the savepoint, the stages' rows of documents d and after
@@ -95,9 +101,9 @@ export const opening = <St, Gd, Sr, Rf, Ck>(
 	load: Parts<St, Gd, Sr, Rf, Ck>
 ): ReadonlyArray<ApplyStep<St, Gd, Sr, Rf, Ck>> => [
 	{ kind: "begin" },
-	{ kind: "borrow" },
-	{ kind: "mark" },
 	...load.stages.map((stage): ApplyStep<St, Gd, Sr, Rf, Ck> => ({ kind: "copy", stage })),
+	{ kind: "mark" },
+	{ kind: "borrow" },
 	{ kind: "cut" },
 	...load.guards.map((guard): ApplyStep<St, Gd, Sr, Rf, Ck> => ({ kind: "guard", guard }))
 ]

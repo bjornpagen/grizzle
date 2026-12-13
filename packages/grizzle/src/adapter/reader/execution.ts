@@ -191,7 +191,7 @@ const executionOf = <Slot, E>(
 		}
 		encoded.push(bound.success)
 	}
-	return Result.succeed({ _tag: "prepared", text: form.spec.text, params: encoded, intake })
+	return Result.succeed({ _tag: "prepared", text: form.spec.text, params: encoded, intake, tables: [] })
 }
 
 /** One execution of `form`, its parameters encoded, its rows going to `intake`. */

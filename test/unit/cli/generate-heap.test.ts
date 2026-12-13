@@ -105,8 +105,8 @@ export const generatesLiveHeapHoldsItsCompileAndOneArtifactInFlightAndItsFolderR
 		kills: [
 			{
 				file: "packages/grizzle/src/cli/generate.ts",
-				original: "\t\t\treturn {\n\t\t\t\tlogin: entry.login,\n",
-				replacement: "\t\t\treturn {\n\t\t\t\tentry,\n\t\t\t\tlogin: entry.login,\n",
+				original: "\t\t\treturn { login: entry.login, files: yield* Effect.forEach(files, staged) }",
+				replacement: "\t\t\treturn { entry, login: entry.login, files: yield* Effect.forEach(files, staged) }",
 				why: "Each login's staged record keeps its served file's and OpenAPI document's texts, so every login's are held until the last has compiled, as every entry was."
 			}
 		]

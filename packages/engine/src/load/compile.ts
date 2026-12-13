@@ -155,6 +155,8 @@ export interface LoadStatementText {
 	readonly text: EmittedText
 	readonly types: PlaceholderTypes
 	readonly plan: ReadPlan<AccessIndexRequest>
+	/** Each session table it names (a stage's, CompiledLoadForm `stages`, or one of `tables`), by its name in pg_temp. */
+	readonly tables: ReadonlyArray<string>
 }
 
 /** A check of a load bound over the installation (LoadStatementText), with the layout of the refusals it answers. */
@@ -323,8 +325,8 @@ const checkQuery = (query: OperandSelect): Select =>
  * (physical/ddl/seal.ts foundingTable). No session table is keyed (sql/print.ts printAddedColumns): each is read whole.
  */
 const tableKeys = (b: InstallBuilder): ReadonlyMap<string, IndexRef> =>
-	new Map([
-		...[...b.checked.owned.units.values()].flatMap((unit) => {
+	new Map(
+		[...b.checked.owned.units.values()].flatMap((unit) => {
 			const [first] = unit.members
 			if (!unit.sealed || first === undefined) {
 				return []
@@ -346,7 +348,7 @@ const tableKeys = (b: InstallBuilder): ReadonlyMap<string, IndexRef> =>
 				] as const
 			]
 		})
-	])
+	)
 
 /**
  * Each unit the cut keys a row of `relation` by (`cutOf`), with `relation`'s membership of it: every unit `relation` is a
@@ -521,23 +523,35 @@ const compiledForm = (
 		scope: new AdviceScope(),
 		catalog: withTemporary(catalog, temporary)
 	}
-	const reach = new ReachOf()
-	const bound = (statement: SqlStatement, names: NameMap): LoadStatementText => {
-		const emitted = emitText(statement, names, binding)
-		reach.statement(emitted.bound)
-		return { text: emitted.text, types: emitted.types, plan: emitted.plan }
-	}
-	/** A per-call statement of the flight, every input of it read from its stage (sql/emit.ts emitStaged). */
-	const staged = (statement: Dml, names: NameMap): LoadStatementText => {
-		const sent = emitStaged(statement, names, binding)
-		reach.statement(sent.emitted.bound)
-		return { text: sent.text, types: sent.types, plan: sent.emitted.plan }
-	}
 	const tables: ReadonlyArray<AddedTable> = [
 		...[...relations.values()].filter((r) => twins.has(r.relation)).map(addedTableOf),
 		loadRefusals,
 		...refills.flatMap((r) => [deltaAdded(derive, r), stagedAdded(derive, r)])
 	]
+	/** Each session table, a stage or one of `tables`, by its printed name, to its own name. */
+	const session = new Map(
+		[...stages.map((s) => s.table.name), ...tables.map((t) => t.name)].map(
+			(name) => [printObjectName({ schema: "pg_temp", name }), name] as const
+		)
+	)
+	const reach = new ReachOf()
+	/** The session tables a bound statement names (LoadStatementText `tables`), each once, in the order it names them. */
+	const named = (statement: SqlStatement): ReadonlyArray<string> => {
+		reach.statement(statement)
+		return [...new ReachOf().statement(statement).reach().relations].flatMap((relation) => {
+			const name = session.get(relation)
+			return name === undefined ? [] : [name]
+		})
+	}
+	const bound = (statement: SqlStatement, names: NameMap): LoadStatementText => {
+		const emitted = emitText(statement, names, binding)
+		return { text: emitted.text, types: emitted.types, plan: emitted.plan, tables: named(emitted.bound) }
+	}
+	/** A per-call statement of the flight, every input of it read from its stage (sql/emit.ts emitStaged). */
+	const staged = (statement: Dml, names: NameMap): LoadStatementText => {
+		const sent = emitStaged(statement, names, binding)
+		return { text: sent.text, types: sent.types, plan: sent.emitted.plan, tables: named(sent.emitted.bound) }
+	}
 	const form = {
 		stages: stages.map((s) => ({
 			stage: s.table.name,

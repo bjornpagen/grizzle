@@ -73,7 +73,7 @@ import {
 	unsettled,
 	type XidSeen
 } from "#adapter/wire/session.ts"
-import type { BindFrame, StageStep } from "#compiler/plan/change.ts"
+import type { BindFrame, StageStep, WriteImmediate } from "#compiler/plan/change.ts"
 import type {
 	EmittedText,
 	EncodingFailure,
@@ -120,7 +120,18 @@ export interface PreparedStatement {
 	readonly text: Prepared<WriteText>
 	readonly params: ReadonlyArray<Param>
 	readonly intake: RowIntake
+	/** The session tables it names (SessionTable), which its session makes before the flight that sends it. */
+	readonly tables: ReadonlyArray<SessionTable>
 }
+
+/**
+ * A table of a session's own, in its temporary schema, ON COMMIT DELETE ROWS: its create commands, in order, each one
+ * command, the first its CREATE TEMP TABLE, by which its session knows it made it. A session makes each once, outside
+ * any transaction, before the first flight a statement of which names it (wire/session.ts `ahead`): a write's stage,
+ * which its COPY names (CopyStatement), and a load's stages and added tables, which each statement of its load file names
+ * (engine load/served.ts).
+ */
+export type SessionTable = Arr.NonEmptyReadonlyArray<EmittedText>
 
 /**
  * Where a served statement's rows go as the server sends them, each admitted as texts (wire/session.ts): kept for its
@@ -163,11 +174,21 @@ export interface CopyStatement {
 /** The COPY of `step` (CopyStatement). */
 export const copyStatement = (step: StageStep): CopyStatement => ({ _tag: "copy", step })
 
-/** The served statement of `text` over `params`, its rows kept for its outcome. */
+/**
+ * The served statement of `text` over `params`, its rows kept for its outcome, naming no session table: a served
+ * login's, whose stages its flight's COPYs name, and the ledger's and a load's own of the store alone.
+ */
 export const preparedStatement = (
 	text: Prepared<WriteText>,
 	params: ReadonlyArray<Param>
-): PreparedStatement => ({ _tag: "prepared", text, params, intake: keptRows })
+): PreparedStatement => ({ _tag: "prepared", text, params, intake: keptRows, tables: [] })
+
+/** A load's statement of `text` over `params`, its rows kept, naming the session tables `tables` (SessionTable). */
+export const sessionStatement = (
+	text: Prepared<WriteText>,
+	params: ReadonlyArray<Param>,
+	tables: ReadonlyArray<SessionTable>
+): PreparedStatement => ({ _tag: "prepared", text, params, intake: keptRows, tables })
 
 /** The one-shot statement of `sql` over `params`. */
 export const oneShotStatement = (
@@ -303,6 +324,22 @@ export type Immediate =
 
 /** A transaction that defers no foreign key check of its own: every read's. */
 export const nothingImmediate: Immediate = { kind: "none" }
+
+/**
+ * The Immediate of a write (engine runtime/write/flight.ts WriteImmediate): its SET CONSTRAINTS of the deferrable keys
+ * its rows touch, prepared, or nothing; the one reading of it, a served change's frame's (db/context.ts dbChangeFrame)
+ * and a load's replayed call's (load/run.ts calledRefusal).
+ */
+export const writeImmediate = (immediate: WriteImmediate): Immediate =>
+	immediate.kind === "set" ? { kind: "set", statement: preparedStatement(immediate.text, []) } : nothingImmediate
+
+/**
+ * What a write transaction sends after its statements and before its end (`immediate`): its Immediate's statement, or
+ * nothing; the one ending of a write's statements, its served flight's (planOf) and a load's replayed call's, which
+ * then sends the load file's SET CONSTRAINTS ALL IMMEDIATE in place of the COMMIT it never sends.
+ */
+export const immediateQueries = (immediate: Immediate): ReadonlyArray<WireQuery> =>
+	immediate.kind === "set" ? [immediate.statement] : []
 
 /**
  * What a Db transaction runs right after its prologue: nothing, or a loader's call's hold of the counts of the tables
@@ -540,7 +577,7 @@ export const byDeadline = <A, E, T>(
 const beginOf = (transaction: Transaction): TxControl =>
 	transaction.access === "readOnly"
 		? { kind: "begin", access: "readOnly" }
-		: { kind: "begin", access: "readWrite", snapshot: transaction.snapshot }
+		: { kind: "begin", access: "readWrite", snapshot: transaction.snapshot, tables: [] }
 
 /** A statement of a transaction as planned: its index among the transaction's statements. */
 interface PlannedStatement {
@@ -721,9 +758,11 @@ const planOf = <P, F>(
 		steps.push({ kind: "statement", at })
 		pipeline.push(statement)
 	}
-	if (begins(carried) && principal.immediate.kind === "set") {
-		steps.push(immediateStep)
-		pipeline.push(principal.immediate.statement)
+	if (begins(carried)) {
+		for (const statement of immediateQueries(principal.immediate)) {
+			steps.push(immediateStep)
+			pipeline.push(statement)
+		}
 	}
 	if (ends(carried) && committing(transaction)) {
 		steps.push(xidStep)

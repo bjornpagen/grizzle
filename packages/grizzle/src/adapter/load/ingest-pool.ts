@@ -9,10 +9,12 @@
  * never cross a process.
  *
  * Processes, not threads: each child's heap is its own, bounded by its own old-generation limit
- * (`--max-old-space-size`), where every thread of one process shares that process's pointer cage. The pool is
- * `min(processors, documents)` children (`IngestRoom`), each bounded to an equal share of the memory the load may take;
- * where the first child's first run measures one document's need (its heap once loaded plus a document's growth) above
- * that share, it shrinks to as many children as the room holds such needs, each a larger share. A child that exits
+ * (`--max-old-space-size`), where every thread of one process shares that process's pointer cage. The pool starts one
+ * child and grows one only for a bind whose documents more children would share: a bind of n documents runs on
+ * `min(n, processors, room / need)` children (`IngestRoom`), each bounded to an equal share of the memory the load may
+ * take, `need` one document's, which the first child's first run measures (its heap once loaded plus a document's
+ * growth); so a load of one document starts one child, whatever the machine. Where that need is above the share the
+ * first child was started at, the room over the processors, the first child is replaced at the larger share. A child that exits
  * (any code or signal, its heap's limit among them) fails every run it holds and every bind after it with `IngestDied`:
  * a load whose child died ends.
  */
@@ -58,12 +60,11 @@ export type IngestMessage<R> =
 	| IngestAnswer<R>
 
 /**
- * What a load gives its pool: the processors its process may use (`processors`), its documents (`documents`), and the
- * memory its children's heaps may take together (`bytes`), each read where the caller reads its environment.
+ * What a load gives its pool: the processors its process may use (`processors`) and the memory its children's heaps may
+ * take together (`bytes`), each read where the caller reads its environment.
  */
 export interface IngestRoom {
 	readonly processors: number
-	readonly documents: number
 	readonly bytes: number
 	/** The Node options each child runs under besides its heap's bound: its caller's own (process.execArgv). */
 	readonly execArgv: ReadonlyArray<string>
@@ -121,6 +122,7 @@ class PoolChild<R> {
 	readonly #child: ReturnType<typeof forked>
 	readonly #pending = new Map<number, (answer: Resumed<R>) => void>()
 	readonly #ready = Promise.withResolvers<number>()
+	readonly #exited = Promise.withResolvers<void>()
 	#next = 0
 	#died: { readonly kind: "running" } | { readonly kind: "died"; readonly exit: IngestExit } = {
 		kind: "running"
@@ -141,6 +143,7 @@ class PoolChild<R> {
 			const exit: IngestExit =
 				signal === null ? { kind: "code", code: code ?? 0 } : { kind: "signal", signal }
 			this.#died = { kind: "died", exit }
+			this.#exited.resolve()
 			this.#ready.reject(new IngestDied({ exit, runs: this.#pending.size }))
 			for (const resume of this.#pending.values()) {
 				resume(new IngestDied({ exit, runs: this.#pending.size }).pipe(Effect.fail))
@@ -173,10 +176,11 @@ class PoolChild<R> {
 			this.#child.send({ kind: "run", id, first, documents } satisfies IngestRequest)
 		})
 	}
-	/** Ends the child. */
+	/** Ends the child, once it has exited. */
 	get close(): Effect.Effect<void> {
-		return Effect.sync(() => {
+		return Effect.promise(() => {
 			this.#child.kill()
+			return this.#exited.promise
 		})
 	}
 }
@@ -220,11 +224,12 @@ const runsOf = (
 
 /**
  * A pool (see the header) of children, each running `entry` (ingest-worker.ts) started with `start`, its load and its
- * caller's facts module; `R` is what its children refuse a document by. Its size is `min(processors, documents)` of `room`, each child
- * bounded to the room over that; the first child starts alone and binds the first bind's documents, which measures one
- * document's need (its heap once loaded, and its growth over its run, a document's share); where a share is below that
- * need, the pool is as many children as the room holds needs, each its share, the first ended and replaced, since its
- * bound is the smaller share. A bind made while the first runs waits for the pool to grow.
+ * caller's facts module; `R` is what its children refuse a document by. It starts one child, bounded to the room over
+ * the processors, which binds the first bind's documents alone and measures one document's need (its heap once loaded,
+ * and its growth over its run, a document's share); the pool's widest is then `min(processors, room / need)` children,
+ * each the room over that, the first ended and replaced where its bound is the smaller share. Each later bind of n
+ * documents runs on `min(n, widest)` children, the pool starting the ones it lacks then, so it is never wider than a
+ * bind has needed. A bind made while the first runs waits for its measure.
  */
 export const ingestPool = <R>(
 	entry: URL,
@@ -232,50 +237,50 @@ export const ingestPool = <R>(
 	room: IngestRoom
 ): Effect.Effect<IngestPool<R>> =>
 	Effect.sync(() => {
-		const widest = Num.clamp(room.documents, { minimum: 1, maximum: Math.max(1, room.processors) })
-		const first = new PoolChild<R>(entry, start, room.execArgv, room.bytes / widest)
-		/** The pool's children once the first's first run has sized it. */
-		const grown = Deferred.makeUnsafe<ReadonlyArray<PoolChild<R>>, IngestDied>()
-		const state: { children: ReadonlyArray<PoolChild<R>>; sizing: boolean } = {
+		const processors = Math.max(1, room.processors)
+		const first = new PoolChild<R>(entry, start, room.execArgv, room.bytes / processors)
+		/** The pool's widest, in children, once the first's first run has measured a document's need. */
+		const measured = Deferred.makeUnsafe<number, IngestDied>()
+		const state: { children: Array<PoolChild<R>>; sizing: boolean } = {
 			children: [first],
 			sizing: false
 		}
 		const spread = (
-			children: ReadonlyArray<PoolChild<R>>,
+			widest: number,
 			from: DocOrdinal,
 			documents: ReadonlyArray<string>
 		): Effect.Effect<IngestAnswer<R>["documents"], IngestDied> =>
-			Effect.map(
-				Effect.forEach(
-					Arr.zip(runsOf(documents, children.length), children),
-					([run, child]) => child.run(docOrdinal(from + run.at), run.texts),
-					{ concurrency: "unbounded" }
-				),
-				(answers) => Arr.flatMap(answers, (a) => a.documents)
-			)
-		/** The first bind: the first child alone; its run measures a document's need, the pool sized and grown. */
+			Effect.suspend(() => {
+				const wanted = Num.clamp(documents.length, { minimum: 1, maximum: widest })
+				while (state.children.length < wanted) {
+					state.children.push(new PoolChild<R>(entry, start, room.execArgv, room.bytes / widest))
+				}
+				const children = state.children.slice(0, wanted)
+				return Effect.map(
+					Effect.forEach(
+						Arr.zip(runsOf(documents, children.length), children),
+						([run, child]) => child.run(docOrdinal(from + run.at), run.texts),
+						{ concurrency: "unbounded" }
+					),
+					(answers) => Arr.flatMap(answers, (a) => a.documents)
+				)
+			})
+		/** The first bind: the first child alone; its run measures a document's need, and so the pool's widest. */
 		const sizing = (from: DocOrdinal, documents: ReadonlyArray<string>) =>
 			Effect.gen(function* () {
 				const base = yield* first.ready
 				const answer = yield* first.run(from, documents)
 				const need = base + Math.max(0, answer.heapBytes - base) / Math.max(1, documents.length)
-				const size = Num.clamp(Math.floor(room.bytes / need), { minimum: 1, maximum: widest })
-				if (size < widest) {
+				const widest = Num.clamp(Math.floor(room.bytes / need), { minimum: 1, maximum: processors })
+				if (widest < processors) {
 					yield* first.close
+					state.children = [new PoolChild<R>(entry, start, room.execArgv, room.bytes / widest)]
 				}
-				const children = [
-					...(size < widest ? [] : [first]),
-					...Array.from(
-						{ length: size < widest ? size : size - 1 },
-						() => new PoolChild<R>(entry, start, room.execArgv, room.bytes / size)
-					)
-				]
-				state.children = children
-				Deferred.doneUnsafe(grown, Effect.succeed(children))
+				Deferred.doneUnsafe(measured, Effect.succeed(widest))
 				return answer.documents
 			}).pipe(
 				Effect.onError((cause) =>
-					Effect.sync(() => Deferred.doneUnsafe(grown, Effect.failCause(cause)))
+					Effect.sync(() => Deferred.doneUnsafe(measured, Effect.failCause(cause)))
 				)
 			)
 		return {
@@ -285,8 +290,8 @@ export const ingestPool = <R>(
 						state.sizing = true
 						return sizing(from, documents)
 					}
-					return Deferred.await(grown).pipe(
-						Effect.flatMap((children) => spread(children, from, documents))
+					return Deferred.await(measured).pipe(
+						Effect.flatMap((widest) => spread(widest, from, documents))
 					)
 				}),
 			close: Effect.suspend(() =>

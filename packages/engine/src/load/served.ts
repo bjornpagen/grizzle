@@ -44,11 +44,22 @@ export interface ServedLoadStage {
 }
 
 /**
- * A pre-insert check or a check of a load file (load/types.ts StageGuard, SetCheck), printed: its query, and the layout
- * of the refusals it answers (load/types.ts Answers, refusalColumns), which its runner reads its rows by.
+ * A statement of a load file: its text, named (core/prepared.ts), and each session table it reads or writes (a stage, a
+ * twin, the refusals, a refill's delta or staged rows) as the commands that make it (`ServedLoadForm` `stages` texts'
+ * CREATE, sql/emit.ts addedCommands), each sent alone, outside any transaction, before the first statement that names
+ * it, once a session: the session makes what each statement it sends names, so no statement reads a table nobody made,
+ * and no apply's transaction holds DDL.
  */
-export interface ServedCheck {
+export interface ServedLoadStatement {
 	readonly text: Prepared<EmittedText>
+	readonly tables: ReadonlyArray<NonEmptyReadonlyArray<EmittedText>>
+}
+
+/**
+ * A pre-insert check or a check of a load file (load/types.ts StageGuard, SetCheck), printed (ServedLoadStatement), and
+ * the layout of the refusals it answers (load/types.ts Answers, refusalColumns), which its runner reads its rows by.
+ */
+export interface ServedCheck extends ServedLoadStatement {
 	readonly answers: Answers
 }
 
@@ -66,7 +77,7 @@ export interface ServedBorrow {
  * A loaded member compiled for one set of its fill contexts (served/variants.ts Variants), as a ChangeSet's per-call
  * variants are (served/forms.ts ServedVariants): its parts (load/apply.ts Parts) printed: `stages` (ServedLoadStage);
  * `guards`, each pre-insert check over the stages (ServedCheck); `strata`, each stratum's statements, in order;
- * `refills`, each stored relation's refill, in upkeep order; and `checks`, each law's check over the apply's writes
+ * `refills`, each stored relation's refill, in upkeep order, its removal then its addition; and `checks`, each law's check over the apply's writes
  * (ServedCheck), the load's refusals' read among them; each check and guard answering in its layout (load/types.ts
  * refusalColumns), the refusing object classified into its law by the file's `refusals`. Beside them:
  *
@@ -80,30 +91,27 @@ export interface ServedBorrow {
  *   writes too, every stage's rows of it and after it dropped in the same statement, and none where none does, which
  *   the apply ends before (its documents before it committed, it and those
  *   after it its caller's next apply); none where the load writes no unit but sealed ones;
- * - `creates`: the session's temporary tables beside the stages, each CREATE ... IF NOT EXISTS, emptied at COMMIT, as
- *   its commands, each sent alone, unfenced, once per session before its first BEGIN: each inserted relation's added
- *   twin (load/types.ts Twin), the load's refusals and each refill's delta (RefillDelta);
  * - `truncate`: one statement dropping every stage's rows of documents from its one parameter, `$1`, a DocOrdinal, on;
  * - `advice`: its transaction's plan advice, printed of every statement's plan (sql/advice.ts transactionAdvice), which
  *   the file's `advise` sets where its installation pins advice.
  *
- * Every statement an apply may send more than once a session is named (Prepared).
+ * Every statement an apply may send more than once a session is named (Prepared), and carries the session tables it
+ * names (ServedLoadStatement `tables`).
  */
 export interface ServedLoadForm
 	extends Parts<
 		ServedLoadStage,
 		ServedCheck,
-		NonEmptyReadonlyArray<Prepared<EmittedText>>,
-		Prepared<EmittedText>,
+		NonEmptyReadonlyArray<ServedLoadStatement>,
+		ServedLoadStatement,
 		ServedCheck
 	> {
 	readonly write: ServedWrite
 	readonly bound: ReadonlyMap<string, ParamValue>
 	readonly members: ReadonlyArray<ArrayMember>
 	readonly borrow: ServedBorrow
-	readonly cut: { readonly kind: "none" } | { readonly kind: "query"; readonly text: Prepared<EmittedText> }
-	readonly creates: ReadonlyArray<NonEmptyReadonlyArray<EmittedText>>
-	readonly truncate: Prepared<EmittedText>
+	readonly cut: { readonly kind: "none" } | ({ readonly kind: "query" } & ServedLoadStatement)
+	readonly truncate: ServedLoadStatement
 	readonly advice: Advice
 }
 
@@ -127,13 +135,24 @@ export interface ServedLoadForm
  *   classifier (ServedRefusals), which names the law of each refusal a check answers;
  * - `rosters`, `matchers`, `closed`: what each form's write is loaded under, as a served file's (served/forms.ts
  *   ServedFile);
- * - `mark`: the apply's owner-apply marker, a setting local to its transaction, under which the installation's guards,
+ * - `mark`: the apply's owner-apply marker, a setting local to its transaction, named (Prepared) as every statement
+ *   an apply sends that PostgreSQL plans, under which the installation's guards,
  *   captures and judge stand aside for the owner's session (BULK-SET's ruling: a load issues no DDL), every law held by
  *   the load's own checks instead;
  * - `savepoint` and `rollback`: the savepoint a prefix pass rolls back to, and its rollback;
  * - `call`: the replay of a refused document, a transaction of its own after the prefix commits, as the one call the per-call path would make of it (ServedLoadCall), which
  *   names its refusal as that call's.
  */
+/**
+ * A transaction control a load sends (SAVEPOINT, ROLLBACK TO SAVEPOINT, SET CONSTRAINTS): a utility statement,
+ * which PostgreSQL never plans, so it goes one-shot. Minted only by printing a TransactionControl (load/project.ts
+ * `control`), so every statement a load sends per apply that PostgreSQL plans is a Prepared one: no field of a load
+ * file can hold a planned statement one-shot.
+ */
+export type ControlText = EmittedText & { readonly [controlBrand]: true }
+
+declare const controlBrand: unique symbol
+
 export interface ServedLoad {
 	readonly login: string
 	readonly member: string
@@ -151,9 +170,9 @@ export interface ServedLoad {
 	readonly matchers: ServedMatchers
 	readonly closed: ReadonlyMap<string, ClosedRows>
 	readonly variants: Variants<ServedLoadForm>
-	readonly mark: EmittedText
-	readonly savepoint: EmittedText
-	readonly rollback: EmittedText
+	readonly mark: Prepared<EmittedText>
+	readonly savepoint: ControlText
+	readonly rollback: ControlText
 	readonly call: ServedLoadCall
 }
 
@@ -176,5 +195,5 @@ export interface ServedLoadCall {
 	readonly loginRole: string
 	readonly worldRole: string
 	readonly prologue: ServedPrologue
-	readonly immediate: EmittedText
+	readonly immediate: ControlText
 }

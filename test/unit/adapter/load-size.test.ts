@@ -16,18 +16,19 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, finite, followed, int, map } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, Number as Num, String as Str } from "effect"
+import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import {
 	applyBytes,
-	applyMostBytes,
 	applyPasses,
 	cut,
+	type DocumentSize,
 	LoadLocksShort,
 	locksFit,
 	type Pace,
 	paceOf,
 	unmeasured
 } from "#adapter/load/size.ts"
+import { creditMapMostBytes } from "#compiler/plan/load.ts"
 import {
 	type CutFeature,
 	cutCase,
@@ -53,14 +54,14 @@ const applies = 140
 const nanosOf = (millis: number): bigint => BigInt(Math.ceil(millis * 1_000_000))
 
 /**
- * The documents a paced load offers each apply, by their bytes: two past the fixed point's, each of the server's
+ * The documents a paced load offers each apply, of no map bytes: two past the fixed point's, each of the server's
  * bytes, so an apply the pace sizes within its share never reads them all.
  */
-const documents = (server: PacedServer): ReadonlyArray<number> =>
-	Array.from(
-		{ length: Math.floor(fixedPointBytes(server) / server.documentBytes) + 2 },
-		() => server.documentBytes
-	)
+const documents = (server: PacedServer): ReadonlyArray<DocumentSize> =>
+	Array.from({ length: Math.floor(fixedPointBytes(server) / server.documentBytes) + 2 }, () => ({
+		bytes: server.documentBytes,
+		mapBytes: 0
+	}))
 
 /**
  * A load paced by its own applies keeps each apply's pass within half its SLA, wherever it holds more than one
@@ -142,14 +143,14 @@ export const aCutTakesTheLongestRunOfDocumentsWithinItsBytesAndAtLeastOne = prop
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/load/size.ts",
-				original: '\t\tif (taken > 0 && (bytes.kind === "one" || sum + size > bytes.bytes)) {',
-				replacement: '\t\tif (bytes.kind === "one" || sum + size > bytes.bytes) {',
+				original: "\t\t\ttaken > 0 &&\n",
+				replacement: "\t\t\ttrue &&\n",
 				why: "A first document past the budget is cut to no apply at all, and the load never moves; the cut takes 0 where the brute force takes 1."
 			},
 			{
 				file: "packages/grizzle/src/adapter/load/size.ts",
-				original: '\t\tif (taken > 0 && (bytes.kind === "one" || sum + size > bytes.bytes)) {',
-				replacement: '\t\tif (taken > 0 && (bytes.kind === "one" || sum + size >= bytes.bytes)) {',
+				original: "\t\t\t\tsum + size.bytes > bytes.bytes ||\n",
+				replacement: "\t\t\t\tsum + size.bytes >= bytes.bytes ||\n",
 				why: "A run whose bytes are exactly the budget is cut one document short; the cut disagrees with the brute force."
 			}
 		]
@@ -157,14 +158,23 @@ export const aCutTakesTheLongestRunOfDocumentsWithinItsBytesAndAtLeastOne = prop
 )
 
 /**
- * An apply's cut bytes stay within jsonb's bound for the keys its checks gather (applyMostBytes), whatever its SLA and
- * pace: the bytes applyBytes gives never pass it, and a cut of more than one document holds at most that many bytes.
+ * No apply's checks gather a jsonb past its bound (creditMapMostBytes), whatever its SLA and pace: every cut of more than
+ * one document holds at most that many map bytes between them, each document holding at most that many alone (ingest
+ * refuses one that holds more).
  */
-export const anApplyNeverCarriesMoreThanJsonbsBoundForItsKeysWhateverItsSlaAndPace =
+export const anApplysDocumentsNeverHoldMoreMapBytesThanJsonbsBoundWhateverItsSlaAndPace =
 	property.explore(
 		map(
 			followed(int(1, 2_147_483_646), () =>
-				followed(int(0, 1_000_000_000), () => array(int(0, 50_000_000), { min: 1, max: 6 }))
+				followed(int(0, 1_000_000_000), () =>
+					array(
+						map(
+							followed(int(0, 50_000_000), () => int(0, creditMapMostBytes)),
+							([bytes, mapBytes]): DocumentSize => ({ bytes, mapBytes })
+						),
+						{ min: 1, max: 6 }
+					)
+				)
 			),
 			([slaMillis, [bytesPerMilli, sizes]]) => ({ slaMillis, bytesPerMilli, sizes })
 		),
@@ -173,32 +183,30 @@ export const anApplyNeverCarriesMoreThanJsonbsBoundForItsKeysWhateverItsSlaAndPa
 			situations: [],
 			check: () => (given) =>
 				Effect.sync(() => {
-					const bytes = applyBytes(
-						{ slaNanos: BigInt(given.slaMillis) * 1_000_000n },
-						{ kind: "paced", bytesPerMilli: given.bytesPerMilli }
+					const taken = cut(
+						applyBytes(
+							{ slaNanos: BigInt(given.slaMillis) * 1_000_000n },
+							{ kind: "paced", bytesPerMilli: given.bytesPerMilli }
+						),
+						given.sizes
 					)
+					const held = Num.sumAll(Arr.map(given.sizes.slice(0, taken), (d) => d.mapBytes))
 					assert.ok(
-						bytes.kind === "bytes" && bytes.bytes <= applyMostBytes,
-						`${bytes.kind === "bytes" ? bytes.bytes : "one"} bytes within ${applyMostBytes}`
-					)
-					const taken = cut(bytes, given.sizes)
-					const sum = Num.sumAll(given.sizes.slice(0, taken))
-					assert.ok(
-						taken === 1 || sum <= applyMostBytes,
-						`a cut of ${taken} documents holds ${sum} bytes, within ${applyMostBytes}`
+						taken === 1 || held <= creditMapMostBytes,
+						`a cut of ${taken} documents holds ${held} map bytes, within ${creditMapMostBytes}`
 					)
 				}),
 			oracle: {
 				kind: "specification",
-				name: "jsonb's 2^28 - 1 bytes over JSON's 6 bytes a control character"
+				name: "jsonb's bound, 2^28 - 1 bytes a value (JENTRY_OFFLENMASK)"
 			},
 			kept: [],
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/load/size.ts",
-					original: "\t\t\t\tbytes: Math.min(\n\t\t\t\t\tapplyMostBytes,\n",
-					replacement: "\t\t\t\tbytes: Math.max(\n\t\t\t\t\t0,\n",
-					why: "An apply carries whatever its SLA and pace allow: a fast server's apply gathers its keys into a jsonb past 2^28 - 1 bytes, and the statement fails."
+					original: "\t\t\t\tmapSum + size.mapBytes > creditMapMostBytes)",
+					replacement: "\t\t\t\tfalse)",
+					why: "An apply's documents hold map bytes past jsonb's bound between them: its checks gather a credit map past 2^28 - 1 bytes, and the statement fails."
 				}
 			]
 		}

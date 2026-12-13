@@ -12,15 +12,11 @@
  * @module
  */
 import { Array as Arr, Effect } from "effect"
-import type { ApplyBytes } from "#adapter/load/size.ts"
+import type { ApplyBytes, DocumentSize } from "#adapter/load/size.ts"
 import { cut } from "#adapter/load/size.ts"
 import { type DocOrdinal, docOrdinal } from "#compiler/plan/load.ts"
+import { creditMapMostBytes } from "#compiler/plan/load.ts"
 import { defect } from "#compiler/plan/runtime.ts"
-
-/** A document as the loop reads it: its bytes, as its apply sends them. */
-export interface Sized {
-	readonly bytes: number
-}
 
 /** One document's binding: bound, or refused at its ordinal before any SQL (`B`, why). */
 export type Binding<D, B> =
@@ -47,24 +43,30 @@ export type LoopEnd<B, A> =
  * `toBind`, how many documents from `from` to bind next, at least one, given the bytes already bound ahead; `bind`, a
  * run of documents bound, in order; and `apply`, one apply of a run, the first's ordinal `first`.
  */
-export interface LoopParts<D extends Sized, B, A, E> {
+export interface LoopParts<D extends DocumentSize, B, A, E> {
 	readonly count: number
 	readonly bytes: Effect.Effect<ApplyBytes, E>
 	readonly toBind: (bytes: ApplyBytes, ahead: number, from: number) => number
 	readonly bind: (from: DocOrdinal, count: number) => Effect.Effect<ReadonlyArray<Binding<D, B>>, E>
-	readonly apply: (run: Arr.NonEmptyReadonlyArray<D>, first: DocOrdinal) => Effect.Effect<Round<A>, E>
+	readonly apply: (
+		run: Arr.NonEmptyReadonlyArray<D>,
+		first: DocOrdinal
+	) => Effect.Effect<Round<A>, E>
 }
 
-/** Whether `bound`'s bytes reach past `bytes`, so the cut ends inside them (size.ts cut reads one past it). */
-const enough = (bytes: ApplyBytes, bound: ReadonlyArray<Sized>): boolean => {
+/** Whether `bound`'s bytes or map bytes reach past the cut's, so the cut ends inside them (size.ts cut reads one past
+ * it). */
+const enough = (bytes: ApplyBytes, bound: ReadonlyArray<DocumentSize>): boolean => {
 	switch (bytes.kind) {
 		case "one":
 			return bound.length >= 1
 		case "bytes": {
 			let sum = 0
+			let mapSum = 0
 			for (const d of bound) {
 				sum += d.bytes
-				if (sum > bytes.bytes) {
+				mapSum += d.mapBytes
+				if (sum > bytes.bytes || mapSum > creditMapMostBytes) {
 					return true
 				}
 			}
@@ -82,7 +84,9 @@ export const advanced = <A>(
 	next: number,
 	taken: number,
 	round: Round<A>
-): { readonly kind: "next"; readonly next: number } | { readonly kind: "refused"; readonly at: DocOrdinal; readonly refusal: A } => {
+):
+	| { readonly kind: "next"; readonly next: number }
+	| { readonly kind: "refused"; readonly at: DocOrdinal; readonly refusal: A } => {
 	if (taken < 1) {
 		return defect(`a load's apply took ${taken} documents`)
 	}
@@ -92,16 +96,22 @@ export const advanced = <A>(
 		case "ended":
 			return round.at > next && round.at < next + taken
 				? { kind: "next", next: round.at }
-				: defect(`a load's cut answered ${round.at}, not a document after its apply's first ${next} within its ${taken}`)
+				: defect(
+						`a load's cut answered ${round.at}, not a document after its apply's first ${next} within its ${taken}`
+					)
 		case "refused":
 			return round.at >= next && round.at < next + taken
 				? { kind: "refused", at: round.at, refusal: round.refusal }
-				: defect(`a load's apply refused ${round.at}, outside its documents ${next} to ${next + taken - 1}`)
+				: defect(
+						`a load's apply refused ${round.at}, outside its documents ${next} to ${next + taken - 1}`
+					)
 	}
 }
 
 /** The load the parts state (the module's doc). */
-export const loadLoop = <D extends Sized, B, A, E>(parts: LoopParts<D, B, A, E>): Effect.Effect<LoopEnd<B, A>, E> =>
+export const loadLoop = <D extends DocumentSize, B, A, E>(
+	parts: LoopParts<D, B, A, E>
+): Effect.Effect<LoopEnd<B, A>, E> =>
 	Effect.gen(function* () {
 		const bound: Array<D> = []
 		let refused: { readonly at: DocOrdinal; readonly refusal: B } | undefined
@@ -124,13 +134,7 @@ export const loadLoop = <D extends Sized, B, A, E>(parts: LoopParts<D, B, A, E>)
 					}
 				}
 			}
-			const run = bound.slice(
-				0,
-				cut(
-					bytes,
-					Arr.map(bound, (d) => d.bytes)
-				)
-			)
+			const run = bound.slice(0, cut(bytes, bound))
 			if (!Arr.isReadonlyArrayNonEmpty(run)) {
 				if (bound.length > 0) {
 					return defect("a load's cut took no document of those bound")

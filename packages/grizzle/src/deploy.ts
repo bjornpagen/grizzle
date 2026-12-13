@@ -43,6 +43,7 @@ export {
 export type { UninstallReport } from "#adapter/migrate/uninstall.ts"
 export { CliError, CommittedFilesRefused, SchemaChoiceRefused } from "#cli/errors.ts"
 export { openLoad } from "#cli/load.ts"
+export { loadMachine } from "#cli/machine.ts"
 export {
 	apply,
 	type LoadDocuments,
@@ -50,6 +51,7 @@ export {
 	LoadIngestDied,
 	LoadFailed,
 	LoadLost,
+	type LoadMachine,
 	type LoadOutcome,
 	LoadStale,
 	type LoadSession
