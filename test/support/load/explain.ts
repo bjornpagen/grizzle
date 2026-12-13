@@ -1,19 +1,19 @@
 /**
- * The generic plans of a load file's statements as a session's first apply plans them (adapter/load/run.ts): on a
- * session of the test's own, the session tables its statements name made by the load file's own commands
- * (ServedLoadStatement `tables`), each once, empty and never analysed, as a load's session holds them when it plans its first statement, then
- * EXPLAIN (GENERIC_PLAN, FORMAT JSON) of each guard, its parameters bound NULL on the extended protocol (a generic plan
- * reads none of them), its json answer parsed by the driver,, stratum, refill and check, the cut and the truncate: each
- * statement's parameters left unbound, as a generic plan leaves them. A load whose installation pins no advice
- * (ServedLoad `advise` absent) plans them so; the caller asserts its law over each tree. `store` states the store a case
- * plans over (Store), made and held first in the planning transaction, rolled back with it.
+ * The generic plans of a load's apply as a session's first apply plans them (adapter/load/run.ts): on a session of the
+ * test's own, the session tables made by the form's open, empty and never analysed, as a load's session holds them when
+ * its first apply plans, then EXPLAIN (GENERIC_PLAN, FORMAT JSON) of every statement the installed apply hands the
+ * planner and of every routine it calls (a deleter's cursor and its DELETE WHERE CURRENT OF among them), each in each of
+ * its routine's advice modes: none, as stock PostgreSQL runs it, and its own advice where it carries one. Each
+ * statement's parameters are bound NULL on the extended protocol, as a generic plan reads none of them; the caller
+ * asserts its law over each tree. `store` states the store a case plans over (Store), made and held first in the
+ * planning transaction, rolled back with it.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import type { ServedLoadForm, ServedLoadStatement } from "#compiler/plan/load.ts"
+import type { ServedLoadForm } from "#compiler/plan/load.ts"
 import type { PlFunction, PlStatement } from "#compiler/sql/ast.ts"
 import { plannedOf } from "#compiler/sql/bind.ts"
 import { adviceSettingName, printObjectName } from "#compiler/sql/print.ts"
@@ -42,44 +42,6 @@ export type LoadPlan =
 			readonly plan: PlanNode
 			readonly table: string
 	  }
-
-/** Every statement of `form` a load plans: its guards, strata, refills (each its two statements, then its measure),
- * checks, cut and truncate, in that order. */
-const loadStatements = (form: ServedLoadForm): ReadonlyArray<ServedLoadStatement> => [
-	...form.guards,
-	...Arr.flatten(form.strata),
-	...Arr.flatMap(form.refills, (r): ReadonlyArray<ServedLoadStatement> => [
-		...r.statements,
-		r.measure
-	]),
-	...form.checks,
-	...(form.cut.kind === "query" ? [form.cut] : []),
-	form.truncate
-]
-
-/** The carrier settings (sql/naming.ts carrierPrefix) a statement reads, which an earlier statement of its flight sets. */
-const carrierPattern = "grizzle.__carrier_"
-
-/**
- * Each carrier setting `text` reads by name, `grizzle.__carrier_<k>_c<n>`: set, empty, in the transaction it is planned
- * in, as a flight sets it before the statement that reads it, so planning a read of it finds it.
- */
-const carriersOf = (text: string): ReadonlyArray<string> =>
-	Arr.map(Arr.drop(Str.split(text, carrierPattern), 1), (rest) => {
-		const named = Arr.takeWhile(Arr.fromIterable(rest), nameCharacter)
-		return `${carrierPattern}${Arr.join(named, "")}`
-	})
-
-/** A character of a carrier's name past its prefix: a lowercase letter, a digit or `_`. */
-const nameCharacter = (ch: string): boolean =>
-	(ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9") || ch === "_"
-
-/**
- * The commands of a session table's command text, one each: a stage's is one simple Query of its fence, its CREATE and
- * its GRANT, joined by `;\n` as sql/print.ts printStageCreate joins them, which this test's session, on the extended
- * protocol alone, sends one at a time, inside a transaction, as the fence's LOCK takes one.
- */
-const commandsOf = (text: string): ReadonlyArray<string> => Str.split(text, ";\n")
 
 /** A fact of a store a law's plans rest on: its name, and the query answering whether it holds (one boolean). */
 export interface Premise {
@@ -125,9 +87,11 @@ const explained = (
 	)
 
 /**
- * The generic plan of every statement of `form`, on `session`, which makes the form's session tables first, and of
- * every statement of each of the installation's `routines` (routinesOf) they call, at any depth (calledFrom,
- * routinePlans).
+ * The generic plan of every statement of `form`'s apply, on `session`: its session tables made once by the form's open
+ * (ServedLoadForm `open`, physical/ddl/load-apply.ts openFunction), as a load's session makes them before its first
+ * apply, then, in one transaction rolled back after, the store sized and its premises held (Store), and every statement
+ * of the installed apply its call names (ServedLoadForm `apply`, applyFunction) and of each routine of `routines`
+ * (routinesOf) it calls, at any depth (calledFrom), planned in each of the routine's advice modes (routinePlans).
  */
 export const loadPlans = (
 	session: RawSession,
@@ -136,17 +100,8 @@ export const loadPlans = (
 	routines: ReadonlyArray<PlFunction>
 ): Effect.Effect<ReadonlyArray<LoadPlan>, SqlError> =>
 	Effect.gen(function* () {
-		const statements = loadStatements(form)
-		const made = new Set<string>()
 		yield* session.begin
-		for (const table of Arr.flatMap(statements, (statement) => statement.tables)) {
-			if (!made.has(table[0])) {
-				made.add(table[0])
-				for (const command of Arr.flatMap(table, commandsOf)) {
-					yield* session.query(command, [])
-				}
-			}
-		}
+		yield* session.query(form.open.sql, [])
 		yield* Effect.orDie(session.commit)
 		yield* session.begin
 		for (const statement of store.sizing) {
@@ -156,23 +111,9 @@ export const loadPlans = (
 			const held = yield* session.values(premise.sql, [])
 			assert.ok(held[0]?.[0] === true, `the plans' premise: ${premise.name}`)
 		}
-		for (const carrier of Arr.dedupe(
-			Arr.flatMap(statements, (statement) => carriersOf(statement.text.sql))
-		)) {
-			yield* session.query("SELECT pg_catalog.set_config($1::text, '{}', true)", [carrier])
-		}
-		const plans = yield* Effect.forEach(statements, ({ text }) =>
-			explained(session, text.sql, text.types.length)
-		)
-		const called = yield* routinePlans(
-			session,
-			calledFrom(
-				Arr.map(statements, ({ text }) => text.sql),
-				routines
-			)
-		)
+		const plans = yield* routinePlans(session, calledFrom([form.apply.sql], routines))
 		yield* session.rollback
-		return [...plans, ...called]
+		return plans
 	})
 
 /** A deleteEach of a PL/pgSQL function's body (sql/ast.ts PlStatement): its cursor, query, locked alias and table. */

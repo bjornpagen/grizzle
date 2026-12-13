@@ -1,4 +1,4 @@
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, finite, int, type Space } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -17,12 +17,13 @@ import { type Case, property } from "@bjornpagen/testing/property"
  * parent and child stored.
  */
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Predicate, String as Str } from "effect"
 import type { ApplyError } from "#adapter/errors/execution.ts"
 import { apply } from "#adapter/load/run.ts"
 import { Db } from "#adapter/public/db.ts"
 import type { CallError } from "#compiler/live/index.ts"
-import type { ServedLoad } from "#compiler/plan/load.ts"
+import type { Variants } from "#compiler/served/variants.ts"
 import { documentOf, type Lineage, type LineageFault } from "#test/pg/load/reference.documents.ts"
 import { lineageFacts, textOfLineage } from "#test/pg/load/reference.facts.ts"
 import { lineageAt, lineageTemplate } from "#test/pg/load/reference.fixtures.ts"
@@ -44,9 +45,7 @@ type Attributed =
 	| "both, the note's CHECK met first"
 
 /** Each compiled form of a load, every variant of it. */
-const formsOf = (
-	variants: ServedLoad["variants"]
-): ReadonlyArray<Extract<ServedLoad["variants"], { readonly kind: "change" }>["change"]> =>
+const formsOf = <C>(variants: Variants<C>): ReadonlyArray<C> =>
 	variants.kind === "change"
 		? [variants.change]
 		: [...formsOf(variants.holding), ...formsOf(variants.lacking)]
@@ -95,17 +94,25 @@ export const aLoadStoresAChildWhoseParentItsOwnStatementInserts = property.exhau
 						const load = Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))
 						const parent = `INSERT INTO ${names.table(at.Parent)}`
 						const child = `INSERT INTO ${names.table(at.Child)}`
-						const merged = Arr.some(formsOf(load.variants), (form) =>
-							Arr.some(form.strata, (stratum) =>
-								Arr.some(
-									stratum,
-									(statement) =>
-										Str.includes(parent)(statement.text.sql) &&
-										Str.includes(child)(statement.text.sql)
-								)
+						const reader = yield* s.session({ ...ownerSession(), label: "the apply's reader" })
+						/** Each form's installed apply function's body, read from the catalog by the name its call names. */
+						const bodies = yield* Effect.forEach(formsOf(load.variants), (form) => {
+							const called = defined(
+								regex('FROM "([^"]+)"\\."([^"]+)"\\(').exec(form.apply.sql),
+								"the installed function a form's apply calls"
+							)
+							return reader.values(
+								"SELECT pg_catalog.pg_get_functiondef(p.oid) FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.proname = $2",
+								[defined(called[1], "its schema"), defined(called[2], "its name")]
+							)
+						})
+						const merged = Arr.some(Arr.flatten(bodies), (row) =>
+							Arr.some(
+								Str.split(";")(String(row[0])),
+								(statement) => Str.includes(parent)(statement) && Str.includes(child)(statement)
 							)
 						)
-						assert.ok(merged, "the load's flight writes a parent and its child in one statement")
+						assert.ok(merged, "the load's apply writes a parent and its child in one statement")
 						const documents = documentsOf(box)
 						c.note(
 							box.laterChild === 1
@@ -245,7 +252,6 @@ export const aRefusedDocumentNamesTheLawItsOwnCallRaises = property.exhaust(fini
 				const outcome = yield* Effect.flatMap(bulk, (side) =>
 					Effect.provideService(
 						Effect.gen(function* () {
-							const s = yield* Substrate
 							const at = lineageAt(side.value.declared)
 							const loads = yield* servedLoadsOf(side.value, at.login, at.login.workload)
 							const load = Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))
@@ -282,8 +288,9 @@ export const aRefusedDocumentNamesTheLawItsOwnCallRaises = property.exhaust(fini
 		{
 			file: "packages/grizzle/src/adapter/load/run.ts",
 			original:
-				"\t\tfor (let at = 0; at < statements.length + ending.length && refusal === undefined; at += 1) {",
-			replacement: "\t\tfor (let at = 0; at < statements.length + ending.length; at += 1) {",
+				'\t\tconst refusedAt = Arr.findFirstIndex(answers, (answer) => answer._tag !== "result")\n',
+			replacement:
+				'\t\tconst refusedAt = Arr.findLastIndex(answers, (answer) => answer._tag !== "result")\n',
 			why: "A replay read past its first refused statement names no refusal its call raises: the server answers nothing after it, so the load is lost, where the served call's first refusal is the document's."
 		}
 	]

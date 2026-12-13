@@ -1,15 +1,17 @@
 /**
- * A load's apply holds the store alone only from its borrow (engine load/apply.ts `opening`): its BEGIN, its admission
- * and every stage's COPY run before the borrow, reading no unit's rows, so an apply waiting on another's store lock has
- * its batch staged already, and the store-alone window is its writes' alone, never its COPYs'.
+ * A load's apply holds the store alone only from its borrow: its flight sends the stages' rows by COPY into its
+ * session's tables, then the call of its variant's installed apply, whose block takes the borrow after the snapshot's
+ * admission (engine load/body.ts applyBlock), so an apply waiting on another's store lock has its batch staged already,
+ * and the store-alone window is its writes' alone, never its COPYs'.
  *
- * The box: Shelf (shelf.fixtures.ts), one apply of 1 to 4 editions run while the owner's other session holds the load's
- * own borrow, the store-alone lock an apply before it would hold, so the apply waits on it.
+ * The box: Shelf (shelf.fixtures.ts), one apply of 1 to 4 editions run while the owner's other session holds the
+ * apply's own borrow, the one statement the installed apply takes it by (write/borrow/apply.ts applyBorrow over its
+ * form's units, engine load/compile.ts unitsOf), so the apply waits on it.
  *
  * Oracle: the specification, PostgreSQL's own report of the waiting backend: pg_stat_activity names it waiting on an
- * advisory lock in its borrow statement, and the temporary relations of the database, its session's alone, hold the
- * stages' rows already (pg_relation_size > 0), where an apply that borrowed before its COPYs would wait with its stages
- * empty; once the holder ends, the apply stores its documents.
+ * advisory lock in the call of its installed apply, and the temporary relations of the database, its session's alone,
+ * hold the stages' rows already (pg_relation_size > 0), where an apply that borrowed before its COPYs would wait with its
+ * stages empty; once the holder ends, the apply stores its documents.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -19,8 +21,12 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { Array as Arr, Effect, Fiber, Option, String as Str } from "effect"
 import { apply } from "#adapter/load/run.ts"
+import { unitsOf } from "#compiler/load/compile.ts"
 import type { ServedLoad } from "#compiler/plan/load.ts"
 import type { Variants } from "#compiler/served/variants.ts"
+import { lit, types } from "#compiler/sql/build.ts"
+import { printStatement } from "#compiler/sql/print.ts"
+import { applyBorrow } from "#compiler/write/borrow/apply.ts"
 import type { Document } from "#test/pg/load/shelf.documents.ts"
 import { shelfFacts, textOfDocument } from "#test/pg/load/shelf.facts.ts"
 import { shelfAt, shelfTemplate, shelvingOf } from "#test/pg/load/shelf.fixtures.ts"
@@ -94,7 +100,20 @@ export const anApplyWaitingOnTheStoreHasItsBatchStagedAndWaitsInItsBorrow = prop
 							const load = Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))
 							const holder = yield* s.session({ ...ownerSession(), label: "the store's holder" })
 							yield* holder.begin
-							yield* holder.query(firstForm(load.variants).borrow.text.sql, [])
+							const compiled = Option.getOrThrow(
+								Arr.findFirst(installed.installation.loads, (l) => l.member === "load")
+							)
+							yield* holder.query(
+								printStatement(
+									applyBorrow(
+										installed.installation.names.schema,
+										installed.installation.borrows.order,
+										unitsOf(firstForm(compiled.variants)),
+										lit.int(firstForm(load.variants).reserve, types.bigint)
+									).statement
+								),
+								[]
+							)
 							const flight = yield* Effect.gen(function* () {
 								const session = yield* loginLoad(installed, login)
 								return yield* apply(
@@ -120,8 +139,8 @@ export const anApplyWaitingOnTheStoreHasItsBatchStagedAndWaitsInItsBorrow = prop
 							yield* holder.rollback
 							const ended = yield* Fiber.join(flight)
 							assert.ok(
-								Str.includes("__borrow")(query),
-								`the apply waits on the store in its borrow statement: ${query}`
+								Str.includes("__load_apply")(query),
+								`the apply waits on the store in the call of its installed apply: ${query}`
 							)
 							assert.ok(
 								staged > 0,
@@ -143,12 +162,12 @@ export const anApplyWaitingOnTheStoreHasItsBatchStagedAndWaitsInItsBorrow = prop
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/load/apply.ts",
+				file: "packages/grizzle/src/adapter/load/run.ts",
 				original:
-					'\t{ kind: "begin" },\n\t...load.stages.map((stage): ApplyStep<St, Gd, Sr, Rf, Ck> => ({ kind: "copy", stage })),\n\t{ kind: "mark" },\n\t{ kind: "borrow" },\n',
+					'\t\t\t...Arr.map(steps, (step): readonly [FlightStep, WireQuery] => ["copy", copyStatement(step)]),\n\t\t\t[\n\t\t\t\t"apply",\n\t\t\t\tpreparedStatement(form.apply, [\n\t\t\t\t\tcountParam(batch.length),\n\t\t\t\t\ttextParam(load.fingerprint),\n\t\t\t\t\tcountParam(form.reserve)\n\t\t\t\t])\n\t\t\t],\n',
 				replacement:
-					'\t{ kind: "begin" },\n\t{ kind: "borrow" },\n\t...load.stages.map((stage): ApplyStep<St, Gd, Sr, Rf, Ck> => ({ kind: "copy", stage })),\n\t{ kind: "mark" },\n',
-				why: "The borrow taken before the stages' COPYs: an apply holds the store alone while its whole batch crosses the wire, and every apply waiting behind it waits with its stages empty; the waiter's temporary tables hold 0 bytes."
+					'\t\t\t[\n\t\t\t\t"apply",\n\t\t\t\tpreparedStatement(form.apply, [\n\t\t\t\t\tcountParam(batch.length),\n\t\t\t\t\ttextParam(load.fingerprint),\n\t\t\t\t\tcountParam(form.reserve)\n\t\t\t\t])\n\t\t\t],\n\t\t\t...Arr.map(steps, (step): readonly [FlightStep, WireQuery] => ["copy", copyStatement(step)]),\n',
+				why: "The apply's call sent before the stages' COPYs: its installed apply takes the borrow and holds the store while its batch has not crossed the wire, and an apply waiting behind another waits with its stages empty; the waiter's temporary tables hold 0 bytes."
 			}
 		]
 	}
