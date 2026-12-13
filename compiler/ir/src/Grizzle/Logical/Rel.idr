@@ -456,8 +456,9 @@ data AtomIdentity : Type where
   OfRelation : QualName -> AtomIdentity
   OfLet : Nat -> AtomIdentity
   OfRows : String -> AtomIdentity
-  ||| A constant relation, by the canonical key of its rows (two equal constant relations are one).
-  OfValues : (rowsKey : String) -> AtomIdentity
+  ||| A constant relation, by the canonical key of its rows (two equal constant relations are one), and how many rows
+  ||| it lists.
+  OfValues : (rowsKey : String) -> (rows : Nat) -> AtomIdentity
   ||| A call, by its function and the canonical key of its arguments.
   OfCall : (fn : String) -> (argsKey : String) -> AtomIdentity
 
@@ -498,7 +499,8 @@ viewAtom : Atom renv cenv h -> ViewAtom
 viewAtom (AtomRel (MkRelRef q hd ks)) = MkViewAtom (OfRelation q) (length (attributes hd)) (neToList ks)
 viewAtom (AtomLet hd ix) = MkViewAtom (OfLet (letPos ix)) (length (attributes hd)) []
 viewAtom (AtomRows p hd) = MkViewAtom (OfRows p) (length (attributes hd)) []
-viewAtom (AtomValues hd rows) = MkViewAtom (OfValues (fastConcat (map (literalsKey . litRowLiterals) rows))) (length (attributes hd)) []
+viewAtom (AtomValues hd rows) =
+  MkViewAtom (OfValues (fastConcat (map (literalsKey . litRowLiterals) rows)) (length rows)) (length (attributes hd)) []
 viewAtom (AtomCall fn hd args) = MkViewAtom (OfCall fn (namedArgsKey args)) (length (attributes hd)) []
 
 viewAtoms : Atoms renv cenv out -> List ViewAtom

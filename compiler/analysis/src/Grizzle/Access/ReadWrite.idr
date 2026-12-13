@@ -148,7 +148,7 @@ readsWithin : CheckedSchema -> PolicyViews -> (principal : DeclPath) -> (ir : Re
 readsWithin cs views principal ir = case viewsOf views principal of
   Missing => ReadsRefused (ByUnknownPrincipal principal)
   Found rv =>
-    let rels = relsOf [readRoot ir] in
+    let rels = relsOf (programTerms (ReadLogical ir)) in
     case firstRefusal (readsWhole cs rv) rels of
       Found why => ReadsRefused why
       Missing => ReadsProved MkReadsWithin (MkReadReport [] rels (readTouches cs rels))
@@ -244,7 +244,7 @@ writesWithin cs views principal ir = case viewsOf views principal of
   where
     proveWrite : RoleViews -> WritesDecision principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir))
     proveWrite rv =
-      let reads = relsOf (writeReads ir ++ readBackRoots ir)
+      let reads = relsOf (programTerms (WriteLogical ir))
           sites = writeSites ir in
       case firstRefusal (readsWhole cs rv) reads of
         Found why => WritesRefused why

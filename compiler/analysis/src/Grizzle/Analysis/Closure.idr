@@ -954,8 +954,7 @@ termOfView (ViewApp fn args) = TOpaque (termKey (ViewApp fn args))
 termOfView (ViewOpaque k) = TOpaque ("x" ++ framed k)
 
 ||| A view atom as the closure's atom: a relation's rows are distinct (it has a key) and number at most
-||| its table's; a VALUES list's may repeat (nothing compares them) and are counted as a table's until the view carries
-||| their number; a let binding's without a key, a rows parameter's and a call's may repeat, sized by their bindings and declarations.
+||| its table's; a VALUES list's may repeat (nothing compares them) and number exactly the rows it lists; a let binding's without a key, a rows parameter's and a call's may repeat, sized by their bindings and declarations.
 atomOfView : ViewAtom -> RegionAtom
 atomOfView v =
   let keys = map (neMap cast32) v.declaredKeys
@@ -964,7 +963,7 @@ atomOfView v =
         OfLet n => MkRegionAtom (LetBound n) (cast32 v.arity) keys (if isNil keys then Duplicates else Distinct)
                                 (LetRows n)
         OfRows p => MkRegionAtom (RowsParam p) (cast32 v.arity) keys Duplicates (ParamRows p)
-        OfValues k => MkRegionAtom (ConstantRows k) (cast32 v.arity) keys Duplicates Unbounded
+        OfValues k n => MkRegionAtom (ConstantRows k) (cast32 v.arity) keys Duplicates (Rows n)
         OfCall fn k => MkRegionAtom (CallRows fn k) (cast32 v.arity) keys Duplicates (DeclaredRows fn k)
 
 -- The largest position Bits32 holds is 2^32 - 1; a view naming a position past it (never one Logical.Rel builds) is

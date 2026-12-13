@@ -207,11 +207,3 @@ writeReads w = concatMap reads (writeChanges w)
     reads : Change -> List SomeRel
     reads c = MkSomeRel [] [] (inputHeading c) (input c)
            :: map (\g => MkSomeRel [] [checked g] (predHeading g) (predBody g)) (guards c)
-
-||| The roots of the program's read-backs (their nested children read under them).
-export
-readBackRoots : WriteIR -> List SomeRel
-readBackRoots w = map root (readBacks w)
-  where
-    root : ReadBack -> SomeRel
-    root (MkReadBack _ (OutNode h _) (MkNestedPlan r _ _)) = MkSomeRel [] [] h r

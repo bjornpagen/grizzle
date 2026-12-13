@@ -1153,16 +1153,6 @@ programAt (ReadLogical r) = readAt r
 programAt (WriteLogical w) = at w
 programAt (WatchLogical w) = readAt (watchRead w)
 
-||| A read's root relation (its children read under it).
-export
-readRoot : ReadIR -> SomeRel
-readRoot (MkReadIR _ _ _ _ (OutNode h _) (MkNestedPlan root _ _) _) = MkSomeRel [] [] h root
-
-||| A watched read's root relation.
-export
-watchRoot : WatchIR -> SomeRel
-watchRoot (MkWatchIR r) = readRoot r
-
 mutual
   ||| Every relation of a nested plan, each under the rows of its ancestors.
   export
