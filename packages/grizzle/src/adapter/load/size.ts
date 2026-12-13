@@ -80,25 +80,23 @@ export interface ApplyBudget {
 }
 
 /**
- * The most bytes one apply carries, whatever its pace: an apply's stages hold its documents' bytes, of which the keys its
- * checks gather into one jsonb value per statement (engine load/checks.ts, the credit map of the apply's twin keys) are
- * a part, and a jsonb value holds at most 268,435,455 bytes (PostgreSQL 19 src/include/utils/jsonb.h JENTRY_OFFLENMASK,
- * 2^28 - 1), so the apply's bytes times the most a byte of a key's text spells in JSON, 6 (`\u00XX`, a control
- * character's escape), stay within it: 268,435,455 / 6, 44,739,242 bytes. A run of documents is cut there whatever
- * the SLA carries, so no apply's keys can pass jsonb's bound, however fast its server.
+ * The most bytes one jsonb value holds: an apply's checks gather the keys its documents write into one jsonb per
+ * statement (engine load/checks.ts, the credit map of its twin keys), each document's share of it its map bytes
+ * (DocumentSize `mapBytes`, ingest's count of the entries it adds), so the documents of one apply hold at most this many
+ * map bytes between them, and no statement's map can pass jsonb's bound.
  *
- * @limitKind derived
- * @owner PostgreSQL 19.0 (jsonb's JENTRY_OFFLENMASK) and JSON's escape of a control character
- * @unit bytes of an apply's documents
- * @scope one apply (`cut`)
- * @derivation floor((2^28 - 1) / 6)
+ * @limitKind published
+ * @owner PostgreSQL 19.0 (jsonb's JENTRY_OFFLENMASK)
+ * @unit bytes of one jsonb value
+ * @scope the map bytes of one apply's documents (`cut`)
+ * @constraint 2^28 - 1
  * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/utils/jsonb.h
  */
-export const applyMostBytes = Math.floor((2 ** 28 - 1) / 6)
+export const jsonbMostBytes = 2 ** 28 - 1
 
 /**
  * The bytes the next apply may carry: none to state where the session is unmeasured (`one`, a single document), else
- * the SLA's share of one pass (`applyPasses`) in milliseconds times the last pace, at most `applyMostBytes`.
+ * the SLA's share of one pass (`applyPasses`) in milliseconds times the last pace.
  */
 export type ApplyBytes =
 	| { readonly kind: "one" }
@@ -111,27 +109,44 @@ export const applyBytes = (budget: ApplyBudget, pace: Pace): ApplyBytes => {
 		case "paced":
 			return {
 				kind: "bytes",
-				bytes: Math.min(
-					applyMostBytes,
-					Math.floor((Number(budget.slaNanos) / nanosPerMilli / applyPasses) * pace.bytesPerMilli)
+				bytes: Math.floor(
+					(Number(budget.slaNanos) / nanosPerMilli / applyPasses) * pace.bytesPerMilli
 				)
 			}
 	}
 }
 
 /**
- * How many of the next documents, `sizes` their bytes in order, as their apply sends them, the next apply takes: the
- * longest run whose bytes are within `bytes`, and at least the first, so a load always moves; one where `bytes` is
- * `one`. `sizes` is read only as far as the cut and one past it, so a caller sizes no document beyond.
+ * A document as an apply cuts by it: `bytes`, what its apply sends of it, and `mapBytes`, its share of the jsonb its
+ * apply's checks gather its keys into (ingest's exact count; a document whose own share passes `jsonbMostBytes` is
+ * refused at ingest, so every document here holds at most that).
  */
-export const cut = (bytes: ApplyBytes, sizes: Iterable<number>): number => {
+export interface DocumentSize {
+	readonly bytes: number
+	readonly mapBytes: number
+}
+
+/**
+ * How many of the next documents, `sizes` in order, the next apply takes: the longest run whose bytes are within
+ * `bytes` and whose map bytes are within `jsonbMostBytes`, and at least the first, so a load always moves; one where
+ * `bytes` is `one`. `sizes` is read only as far as the cut and one past it, so a caller sizes no document beyond. So no
+ * apply's checks gather a jsonb past its bound, whatever its SLA and pace.
+ */
+export const cut = (bytes: ApplyBytes, sizes: Iterable<DocumentSize>): number => {
 	let taken = 0
 	let sum = 0
+	let mapSum = 0
 	for (const size of sizes) {
-		if (taken > 0 && (bytes.kind === "one" || sum + size > bytes.bytes)) {
+		if (
+			taken > 0 &&
+			(bytes.kind === "one" ||
+				sum + size.bytes > bytes.bytes ||
+				mapSum + size.mapBytes > jsonbMostBytes)
+		) {
 			return taken
 		}
-		sum += size
+		sum += size.bytes
+		mapSum += size.mapBytes
 		taken += 1
 	}
 	return taken
