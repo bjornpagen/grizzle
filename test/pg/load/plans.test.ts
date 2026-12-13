@@ -20,7 +20,14 @@ import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { loadForm } from "#adapter/load/bind.ts"
 import type { ServedLoad } from "#compiler/plan/load.ts"
 import { loadStores } from "#test/pg/load/plans.dictionary.ts"
-import { lawPlans, modelRefusedOf, planGen, relationOfRead } from "#test/pg/load/plans.fixtures.ts"
+import {
+	drawnLoadInstall,
+	drawnSchemaGen,
+	lawPlans,
+	modelRefusedOf,
+	planGen,
+	relationOfRead
+} from "#test/pg/load/plans.fixtures.ts"
 import { lineageAt, lineageTemplate } from "#test/pg/load/reference.fixtures.ts"
 import {
 	headNeverAnalysed,
@@ -29,6 +36,7 @@ import {
 	shelfAt,
 	shelfTemplate
 } from "#test/pg/load/shelf.fixtures.ts"
+import { ordinarySession } from "#test/support/ambient.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { deletersOf, loadPlans, type Store } from "#test/support/load/explain.ts"
@@ -39,7 +47,12 @@ import {
 	refusedReadsOf
 } from "#test/support/load/probes.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
-import { ownerSession, Substrate, type SubstrateCase } from "#test/support/substrate/substrate.ts"
+import {
+	baseSubstrate,
+	ownerSession,
+	Substrate,
+	type SubstrateCase
+} from "#test/support/substrate/substrate.ts"
 
 /** A load file and the store it plans over (plans.dictionary.ts loadStores). */
 type Situation = (typeof loadStores)[number]
@@ -83,42 +96,62 @@ const loadOf = (situation: Situation, installed: Installed) =>
 	})
 
 /**
- * The law over one installation's load file, at the situation's store: every statement's refused reads, by its text,
- * and how each DELETE of a stored relation reads its target.
+ * The law over a load file's plans at a store, on the substrate in scope: every statement's refused reads, by its
+ * text, how each DELETE of a stored relation reads its target, and how each deleter's cursor plan breaks its shape.
  */
-const probedIn = (situation: Situation, side: SubstrateCase<Installed>) =>
-	Effect.provideService(
-		Effect.gen(function* () {
-			const s = yield* Substrate
-			const load = yield* loadOf(situation, side.value)
-			const explainer = yield* s.session({ ...ownerSession(), label: "the explainer" })
-			const plans = yield* loadPlans(
-				explainer,
-				loadForm(load, new Set()).form,
-				storeOf(situation, side.value),
-				deletersOf(side.value.installation)
+const lawOver = (load: ServedLoad, installed: Installed, store: Store) =>
+	Effect.gen(function* () {
+		const s = yield* Substrate
+		const explainer = yield* s.session({ ...ownerSession(), label: "the explainer" })
+		const plans = yield* loadPlans(
+			explainer,
+			loadForm(load, new Set()).form,
+			store,
+			deletersOf(installed.installation)
+		)
+		return {
+			refused: Arr.flatMap(plans, ({ text, plan }) => {
+				const probes = refusedReadsOf(plan)
+				return probes.length === 0
+					? []
+					: [`${Arr.join(probes, "; ")} in ${Str.slice(0, 240)(text)}`]
+			}),
+			deletes: Arr.flatMap(plans, ({ plan }) => deleteTargetReadsOf(plan)),
+			cursors: Arr.flatMap(plans, (p) =>
+				p.kind === "cursor"
+					? Arr.map(cursorBreaksOf(p.plan, p.table), (b) => `${b} in ${Str.slice(0, 240)(p.text)}`)
+					: []
 			)
-			return {
-				refused: Arr.flatMap(plans, ({ text, plan }) => {
-					const probes = refusedReadsOf(plan)
-					return probes.length === 0
-						? []
-						: [`${Arr.join(probes, "; ")} in ${Str.slice(0, 240)(text)}`]
-				}),
-				deletes: Arr.flatMap(plans, ({ plan }) => deleteTargetReadsOf(plan)),
-				cursors: Arr.flatMap(plans, (p) =>
-					p.kind === "cursor"
-						? Arr.map(
-								cursorBreaksOf(p.plan, p.table),
-								(b) => `${b} in ${Str.slice(0, 240)(p.text)}`
-							)
-						: []
-				)
-			}
-		}),
-		Substrate,
-		side.substrate
-	).pipe(Effect.scoped, bounded)
+		}
+	})
+
+/** The law's verdict over what lawOver found: its DELETEs by tuple id, its cursors' shape, then its reads. */
+const assertLaw = (found: Effect.Success<ReturnType<typeof lawOver>>): void => {
+	assert.deepEqual(
+		Arr.filter(found.deletes, (read) => !Str.startsWith("Tid Scan of ")(read)),
+		[],
+		"every DELETE of a stored relation reads its target by tuple id"
+	)
+	assert.deepEqual(
+		found.cursors,
+		[],
+		"every deleter's cursor locks the rows an index read of its relation reaches, nothing between them but its join and its fence"
+	)
+	assert.deepEqual(
+		found.refused,
+		[],
+		"no statement probes a session table once a row of another relation or reads a stored relation whole"
+	)
+}
+
+/** The law over one test schema's installation's load file, at the situation's store. */
+const probedIn = (situation: Situation, side: SubstrateCase<Installed>) =>
+	loadOf(situation, side.value).pipe(
+		Effect.flatMap((load) => lawOver(load, side.value, storeOf(situation, side.value))),
+		Effect.provideService(Substrate, side.substrate),
+		Effect.scoped,
+		bounded
+	)
 
 export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.exhaust(
 	finite(word(loadStores)),
@@ -132,24 +165,10 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 				Effect.gen(function* () {
 					c.note(situation)
 					const side = yield* shelved(situation) ? shelf : lineage
-					const { refused, deletes, cursors } = yield* probedIn(situation, side)
-					assert.deepEqual(
-						Arr.filter(deletes, (read) => !Str.startsWith("Tid Scan of ")(read)),
-						[],
-						"every DELETE of a stored relation reads its target by tuple id"
-					)
-					assert.deepEqual(
-						cursors,
-						[],
-						"every deleter's cursor locks the rows an index read of its relation reaches, nothing between them but its join and its fence"
-					)
-					assert.deepEqual(
-						refused,
-						[],
-						"no statement probes a session table once a row of another relation or reads a stored relation whole"
-					)
+					const found = yield* probedIn(situation, side)
+					assertLaw(found)
 					assert.ok(
-						!shelved(situation) || Arr.isReadonlyArrayNonEmpty(deletes),
+						!shelved(situation) || Arr.isReadonlyArrayNonEmpty(found.deletes),
 						"Shelf's load file deletes Head's dropped rows by tuple id"
 					)
 				}),
@@ -201,6 +220,59 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 				replacement:
 					'\t\t\tusing: [cteRefAs(cut, "c")],\n\t\t\twhere: [ge(col("s", stageOrdinals.document), col("c", "document"))],',
 				why: "The cut's DELETE of each stage joined to the cut's one row puts each stage on a nested loop's inner side, read once a row of the cut."
+			}
+		]
+	}
+)
+
+/** What a drawn schema's load file reaches: one relation loaded, or several, one of them a reference's. */
+type DrawnSituation = "a schema of one relation" | "a schema of several relations"
+
+/**
+ * The law over drawn schemas' load files: each a schema the write oracle draws (oracle/write/schema.ts schemaSketchGen,
+ * resolved), installed as `grizzle generate` drafts it, its whole role's one loaded member inserting into every
+ * relation it holds (plans.fixtures.ts drawnLoadInstall), every statement of its load file and of each deleter it
+ * calls planned with advice absent over its empty store, held to the law property 1 holds the test schemas to.
+ */
+export const aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow = property.explore(
+	drawnSchemaGen,
+	{
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: ["a schema of one relation", "a schema of several relations"],
+		check:
+			({ substrate }, c: Case<DrawnSituation>) =>
+			(schema) =>
+				Effect.gen(function* () {
+					const side = yield* substrate
+					c.note(
+						Arr.flatMap(schema.groups, (g) => g.relations).length === 1
+							? "a schema of one relation"
+							: "a schema of several relations"
+					)
+					const found = yield* Effect.gen(function* () {
+						const { installed, login } = yield* drawnLoadInstall(schema, ordinarySession)
+						const loads = yield* servedLoadsOf(installed, login, login.workload)
+						const served = Option.getOrThrow(Arr.head(loads))
+						return yield* lawOver({ ...served, advise: { kind: "absent" } }, installed, {
+							sizing: [],
+							premises: []
+						})
+					}).pipe(Effect.provideService(Substrate, side.substrate), Effect.scoped, bounded)
+					assertLaw(found)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "EXPLAIN (GENERIC_PLAN, FORMAT JSON) of a drawn schema's load file's statements over its session tables"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/load/compile.ts",
+				original:
+					'\t\t\tusing: [],\n\t\t\twhere: [\n\t\t\t\tge(\n\t\t\t\t\tcol("s", stageOrdinals.document),\n\t\t\t\t\tsubquery(writtenSublink, () =>\n\t\t\t\t\t\toperandSelect(\n\t\t\t\t\t\t\tprovedCore("oneRow", [targetAs(col("c", "document"), "document")], [cteRefAs(cut, "c")], [])\n\t\t\t\t\t\t)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t],',
+				replacement:
+					'\t\t\tusing: [cteRefAs(cut, "c")],\n\t\t\twhere: [ge(col("s", stageOrdinals.document), col("c", "document"))],',
+				why: "The cut's DELETE of each stage joined to the cut's one row puts each stage on a nested loop's inner side, read once a row of the cut, in every drawn schema's load file."
 			}
 		]
 	}
