@@ -40,13 +40,13 @@ export interface ApplyUnits {
 }
 
 /**
- * A load apply's borrow statement and the entries of the server's lock table its transaction holds: `reserve`, what
- * its transaction holds beside its borrows (its relations, their indexes and TOAST relations, and the server's own
- * locks of a transaction), and one lock for each unit it borrows.
+ * A load apply's borrow statement and how many units it borrows, one lock of the server's lock table each, beside the
+ * reserve its statement hands the borrow function (what its transaction holds beside its borrows: its relations, their
+ * indexes and TOAST relations, and the server's own locks of a transaction).
  */
 export interface ApplyBorrow {
 	readonly statement: Select
-	readonly entries: number
+	readonly borrows: number
 }
 
 /** One unit's own lock, its rank and whether the apply takes it exclusive. */
@@ -58,14 +58,15 @@ interface UnitLock {
 
 /**
  * The borrow of a load apply of `units` in the installation of schema `schema` under `order`, its transaction holding
- * `reserve` entries beside it: each written unit exclusive, each unit read and not written shared, ordered by rank, then
+ * `reserve` entries beside it, a bigint the apply's caller hands it as a served call hands its own (BULK-SET LANDING 2,
+ * L2's ruling: the planned graph that counts it is built after the installation the apply is part of): each written unit exclusive, each unit read and not written shared, ordered by rank, then
  * id, as every borrow statement orders its locks.
  */
 export const applyBorrow = (
 	schema: string,
 	order: LockOrder,
 	units: ApplyUnits,
-	reserve: number
+	reserve: Expr
 ): ApplyBorrow => {
 	const written = new Set(units.written.map(lockName))
 	const locks: ReadonlyArray<UnitLock> = [
@@ -108,7 +109,7 @@ export const applyBorrow = (
 									locks.map((l) => (l.exclusive ? "t" : "f")),
 									types.boolean
 								),
-								lit.int(reserve, types.bigint)
+								reserve
 							]
 						),
 						types.text
@@ -118,7 +119,7 @@ export const applyBorrow = (
 			[],
 			[]
 		),
-		entries: reserve + locks.length
+		borrows: locks.length
 	}
 }
 

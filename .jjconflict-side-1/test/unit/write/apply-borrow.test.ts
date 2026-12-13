@@ -1,8 +1,8 @@
 /**
  * A load apply's borrow (write/borrow/apply.ts applyBorrow): one call of the borrow function handing each unit the apply
  * borrows once, its own lock (write/borrow/lock.ts kindLockOf of its key prefix), exclusive where the apply writes it and
- * shared where it only reads it, in the installation's lock order, by rank, with the apply's reserve; its lock table
- * entries the reserve and one for each unit.
+ * shared where it only reads it, in the installation's lock order, by rank, with the reserve its caller hands it; one
+ * lock table entry borrowed for each unit.
  *
  * Box: installations of two to five units in a drawn order and drawn classes, an apply writing and reading drawn units
  * of them, a unit among both, and a reserve of 0 to 40.
@@ -17,6 +17,7 @@ import type { Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { type BorrowLock, classPrefix, type LockOrder } from "#compiler/core/certificate.ts"
+import { lit, types } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { applyBorrow } from "#compiler/write/borrow/apply.ts"
 
@@ -108,7 +109,7 @@ export const aLoadApplyBorrowsEachUnitOnceItsOwnLockWrittenExclusiveReadSharedBy
 					"gz",
 					order,
 					{ written: Arr.map(given.written, unit), read: Arr.map(given.read, unit) },
-					given.reserve
+					lit.int(given.reserve, types.bigint)
 				)
 				const { ids, modes } = specified(given)
 				const text = printStatement(borrow.statement)
@@ -118,11 +119,9 @@ export const aLoadApplyBorrowsEachUnitOnceItsOwnLockWrittenExclusiveReadSharedBy
 				)
 				assert.ok(Str.includes(`${given.reserve}`)(text), `its reserve ${given.reserve}: ${text}`)
 				assert.equal(
-					borrow.entries,
-					given.reserve +
-						Arr.filter(given.ranked, (u) => given.written.includes(u) || given.read.includes(u))
-							.length,
-					"its entries are its reserve and one lock for each unit"
+					borrow.borrows,
+					Arr.filter(given.ranked, (u) => given.written.includes(u) || given.read.includes(u)).length,
+					"it borrows one lock for each unit"
 				)
 			}),
 		oracle: {

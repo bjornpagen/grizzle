@@ -198,11 +198,12 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 		catchRefusal((): ServedLoad => {
 			const fence = fenceQuery(input.schema)
 			const formOf = (form: InstalledForm, served: LoadWriteServed): ServedLoadForm => {
+				const reserve = loadReserve(form, input.planned)
 				const borrow = applyBorrow(
 					input.schema,
 					input.order,
 					unitsOf(form),
-					loadReserve(form, input.planned)
+					lit.int(reserve, types.bigint)
 				)
 				const emitted = emitText(borrow.statement, emptyNameMap, costChosen)
 				const stages = form.stages.map((s) => ({
@@ -244,7 +245,7 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 					checks: form.checks.map((c) => ({ ...statementOf(c), answers: c.answers })),
 					borrow: {
 						text: prepared({ text: emitted.text, types: emitted.types }),
-						entries: borrow.entries
+						entries: reserve + borrow.borrows
 					},
 					cut:
 						form.cut.kind === "none"
