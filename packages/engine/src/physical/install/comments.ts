@@ -147,6 +147,7 @@ const created = (s: SqlStatement): ReadonlyArray<Created> => {
 		case "createTransitionTrigger":
 			return [{ on: { kind: "TRIGGER", name: s.name, on: s.table }, identifier: s.name }]
 		case "repointTrigger":
+		case "replaceFunction":
 			return []
 		case "createRole":
 			return [{ on: { kind: "ROLE", name: s.name }, identifier: s.name }]

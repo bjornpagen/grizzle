@@ -1704,6 +1704,10 @@ export class Transform {
 			}
 			case "createFunction":
 				return this.createFunction(s)
+			case "replaceFunction": {
+				const replaced = this.createFunction(s.function)
+				return replaced === s.function ? s : { ...s, function: replaced }
+			}
 			case "createDeclaredFunction":
 				return this.createDeclaredFunction(s)
 			case "handOverFunction": {

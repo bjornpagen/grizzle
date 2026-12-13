@@ -3300,9 +3300,13 @@ const settingsClause = (settings: FunctionSettings): string => {
 	}
 }
 
-const createFunctionBlock = (out: Lines, fn: CreateFunction): void => {
+const createFunctionBlock = (
+	out: Lines,
+	fn: CreateFunction,
+	head: "CREATE FUNCTION" | "CREATE OR REPLACE FUNCTION"
+): void => {
 	out.line(
-		`CREATE OR REPLACE FUNCTION ${printObjectName(fn.name)}(${fn.params.map((p) => `${quoteIdent(p.name)} ${printType(p.type)}`).join(", ")}) RETURNS ${printReturns(fn.returns)}`
+		`${head} ${printObjectName(fn.name)}(${fn.params.map((p) => `${quoteIdent(p.name)} ${printType(p.type)}`).join(", ")}) RETURNS ${printReturns(fn.returns)}`
 	)
 	if (fn.security === "INVOKER") {
 		out.line(
@@ -3733,7 +3737,9 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 				`DROP TRIGGER ${statement.ifExists ? "IF EXISTS " : ""}${quoteIdent(statement.name)} ON ${printObjectName(statement.table)}`
 			)
 		case "createFunction":
-			return createFunctionBlock(out, statement)
+			return createFunctionBlock(out, statement, "CREATE FUNCTION")
+		case "replaceFunction":
+			return createFunctionBlock(out, statement.function, "CREATE OR REPLACE FUNCTION")
 		case "createDeclaredFunction":
 			return createDeclaredFunction(out, statement)
 		case "handOverFunction":
@@ -3945,6 +3951,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "createJudgeMarker":
 		case "createTransitionTrigger":
 		case "repointTrigger":
+		case "replaceFunction":
 		case "createPublication":
 		case "dropPublication":
 		case "alterPublication":

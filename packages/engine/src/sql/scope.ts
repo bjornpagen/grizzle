@@ -1685,6 +1685,7 @@ class ScopeWalk {
 			case "createJudgeMarker":
 			case "createTransitionTrigger":
 			case "repointTrigger":
+			case "replaceFunction":
 			case "createPublication":
 			case "dropPublication":
 			case "alterPublication":
@@ -1826,6 +1827,7 @@ const headOf = (subject: Walked): string => {
 		case "createJudgeMarker":
 		case "createTransitionTrigger":
 		case "repointTrigger":
+		case "replaceFunction":
 		case "createPublication":
 		case "dropPublication":
 		case "alterPublication":

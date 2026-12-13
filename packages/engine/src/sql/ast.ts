@@ -2896,6 +2896,18 @@ export interface CreateTransitionTrigger {
 }
 
 /**
+ * CREATE OR REPLACE FUNCTION of `function`, a function a migration redefines in place, under its name and signature:
+ * what the diff drafts for a function whose definition is the installation's protocol and lock protocol, which every
+ * Db reads, so the folder is breaking by construction (deploy/ledger/compat.ts `replace`). Every other changed function
+ * is a new version under a new name, created by plain CREATE FUNCTION (CreateFunction, deploy/ledger/compat.ts
+ * `functionCreated`). No installation records one: a migration drafts it alone.
+ */
+export interface ReplaceFunction {
+	readonly kind: "replaceFunction"
+	readonly function: CreateFunction
+}
+
+/**
  * CREATE OR REPLACE TRIGGER of `trigger`, a trigger that stands moved onto a function the migration creates, every other
  * part of it as it stands (deploy/ledger/compat.ts `repoint`): it takes the table's SHARE ROW EXCLUSIVE lock, as CREATE
  * TRIGGER does, which waits out every transaction that wrote the table, so none fires the old function and the new one.
@@ -3923,6 +3935,7 @@ export type Ddl =
 	| CreateJudgeMarker
 	| CreateTransitionTrigger
 	| RepointTrigger
+	| ReplaceFunction
 	| CreatePublication
 	| DropPublication
 	| AlterPublication

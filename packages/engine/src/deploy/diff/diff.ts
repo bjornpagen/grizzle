@@ -178,6 +178,9 @@ import {
 	type FunctionName,
 	type Grant,
 	heldDefinition,
+	type CreateConstraintTrigger,
+	type CreateImmutableGuardTrigger,
+	type CreateTransitionTrigger,
 	type GrantColumns,
 	type Grantee,
 	type GrantRole,
@@ -1251,6 +1254,9 @@ class Differ {
 	readonly recreatedFunctions = new Set<NameKey>()
 	/** Each head's stamp function, by its identity, its head's change dropped (`head`), which its visit creates again. */
 	readonly headsDropped = new Set<string>()
+	/** Each trigger this migration moves onto a new version of its function (repoint), drafted together in
+	 * validate.retrigger once every object is visited (repoints). */
+	readonly repointed: Array<Repoint> = []
 	/** Each table this migration creates, new or dropped and created again, by its name, with the slot its creation is
 	 * drafted in: the slot its TRUNCATE guard is created in, right after it (truncateGuard). */
 	readonly tablesCreated = new Map<NameKey, Slot>()
@@ -1888,6 +1894,7 @@ class Differ {
 		}
 		this.ruleChecks(checks.rules, rechecked, written)
 		this.validations()
+		this.repoints()
 		for (const p of this.previous.toReversed()) {
 			if (p.fate.kind === "removed") {
 				this.remove(p.object, p.order)
@@ -2468,8 +2475,10 @@ class Differ {
 				return
 			case "clockNow":
 			case "lockProtocol":
-				if (before === "anew" || !sameRecord(before, o)) {
+				if (before === "anew") {
 					this.sql("setup", o.ddl)
+				} else if (!sameRecord(before, o)) {
+					this.sql("setup", replacedInPlace(o.ddl))
 				}
 				return
 			case "refusalFunction":
@@ -2828,16 +2837,24 @@ class Differ {
 		])
 	}
 
-	/** A trigger of a table that may hold rows, a rule's or a guard's: created in Validate where it is new, and where it
-	 * changes, dropped and created again under its table's SHARE ROW EXCLUSIVE, taken first in Validate. */
-	trigger(
-		o: ManifestObject,
-		create: { readonly name: string; readonly table: ObjectName },
-		before: Prior
-	): void {
+	/** A trigger of a table that may hold rows, a rule's or a guard's: created in Validate where it is new; moved onto
+	 * its function's new version where that alone changes (repoint); and where anything else of it changes, dropped and
+	 * created again under its table's SHARE ROW EXCLUSIVE, taken first in Validate. */
+	trigger(o: ManifestObject, create: RepointedTrigger, before: Prior): void {
 		if (before === "anew") {
 			this.sql("validate", o.ddl)
 		} else if (!sameRecord(before, o)) {
+			const was = installed(before)
+			const wasCreate =
+				was.kind === "lawTrigger" || was.kind === "immutableTrigger" ? was.create : create
+			if (
+				wasCreate.kind === create.kind &&
+				!canonicalEquals(wasCreate.function, create.function) &&
+				canonicalEquals({ ...wasCreate, function: create.function }, create)
+			) {
+				this.repointed.push(repointOf(create))
+				return
+			}
 			this.sql("validate", [
 				{
 					kind: "lockTable",
@@ -2850,6 +2867,24 @@ class Differ {
 				{ kind: "dropTrigger", name: create.name, table: create.table, ifExists: false },
 				...o.ddl
 			])
+		}
+	}
+
+	/**
+	 * Every trigger this migration moves onto its function's new version (repointed), in validate.retrigger, the end of
+	 * Validate's transaction, after every function it creates: first each trigger PostgreSQL replaces, by CREATE OR
+	 * REPLACE TRIGGER under its table's SHARE ROW EXCLUSIVE, which no read waits on; then each constraint trigger of a
+	 * client table, by DROP TRIGGER and CREATE CONSTRAINT TRIGGER (PostgreSQL 19 replaces none), whose DROP takes its
+	 * table's ACCESS EXCLUSIVE, so its readers wait from there to the commit; last those of the internals schema, the
+	 * judge's marker, which a writer locks after the tables it writes, so the folder takes its locks in a writer's
+	 * order. One transaction holds them all to its commit, so every writer runs wholly before the folder or wholly after
+	 * it (deploy/ledger/compat.ts `repoint`, test/pg/isolation/repoint.test.ts).
+	 */
+	repoints(): void {
+		const rank = (r: Repoint): number =>
+			r.kind === "replaced" ? 0 : r.table.schema === this.input.installation.names.schema ? 2 : 1
+		for (const r of this.repointed.toSorted((a, b) => rank(a) - rank(b))) {
+			this.sql("validate.retrigger", r.statements)
 		}
 	}
 
@@ -2950,10 +2985,15 @@ class Differ {
 	}
 
 	/**
-	 * An internal function whose definition changed: replaced in place by CREATE OR REPLACE where its parameter types
-	 * and return type stand; where its parameter types changed, CREATE OR REPLACE creates the new overload beside the
-	 * old one while Publish drops the old signature (zero-downtime across Validate -> Publish); where only its return
-	 * type changed, DROP FUNCTION precedes CREATE OR REPLACE in the same slot (PostgreSQL 42P13).
+	 * An internal function whose definition changed. A versioned one (core/naming.ts Naming version) is a new function
+	 * under its next version's name, created by plain CREATE FUNCTION, which no statement compiled at an earlier snapshot
+	 * names (deploy/ledger/compat.ts `functionCreated`); the version it supersedes stands, still called by earlier
+	 * snapshots' statements, until the first breaking folder drops it (supersededDrops), and the triggers that ran it
+	 * move to the new one (trigger, repoint). One of a fixed name, the lock protocol or the clock, is replaced in place
+	 * by CREATE OR REPLACE where its parameter types and return type stand (ReplaceFunction, a breaking folder by
+	 * construction); where its parameter types changed, CREATE FUNCTION creates the new overload beside the old one
+	 * while Publish drops the old signature; where only its return type changed, DROP FUNCTION precedes it in the same
+	 * slot (PostgreSQL 42P13).
 	 */
 	internalFunction(
 		slot: "setup" | "validate",
@@ -2976,6 +3016,10 @@ class Differ {
 			return
 		}
 		const prevName = functionNameOf(previous.create)
+		if (prevName.name !== create.name.name) {
+			this.sql(slot, ddl)
+			return
+		}
 		const sameArgs = canonicalEquals(prevName, functionNameOf(create))
 		if (!sameArgs) {
 			this.recreatedFunctions.add(nameKey(create.name))
@@ -2994,7 +3038,7 @@ class Differ {
 		}
 		this.sql(slot, [
 			...(sameReturns ? [] : [{ kind: "dropFunction", name: prevName, ifExists: false } as const]),
-			...ddl
+			...(sameReturns ? replacedInPlace(ddl) : ddl)
 		])
 	}
 
@@ -3024,10 +3068,10 @@ class Differ {
 							kind: "dropFunction",
 							name: functionNameOf(previous.create),
 							ifExists: false
-						} as const
+						} as const,
+						...ddl
 					]
-				: []),
-			...ddl
+				: replacedInPlace(ddl))
 		])
 	}
 
@@ -4823,6 +4867,46 @@ interface Unsupported {
 	readonly loc: SourceLoc
 	readonly migration: DraftRefusal
 }
+
+/** A trigger the diff may move onto its function's new version (Diff trigger): a rule's or a guard's. */
+type RepointedTrigger = CreateConstraintTrigger | CreateTransitionTrigger | CreateImmutableGuardTrigger
+
+/**
+ * A trigger moved onto its function's new version (deploy/ledger/compat.ts `repoint`): one PostgreSQL replaces, by
+ * CREATE OR REPLACE TRIGGER (`replaced`); or a constraint trigger, which PostgreSQL 19 cannot replace (gram.y,
+ * trigger.c CreateTriggerFiringOn), dropped and created again in one transaction (`recreated`), its table's ACCESS
+ * EXCLUSIVE held from the DROP to the commit.
+ */
+type Repoint =
+	| { readonly kind: "replaced"; readonly table: ObjectName; readonly statements: ReadonlyArray<SqlStatement> }
+	| { readonly kind: "recreated"; readonly table: ObjectName; readonly statements: ReadonlyArray<SqlStatement> }
+
+/** The repoint of `trigger` onto the function it now names (Repoint). */
+const repointOf = (trigger: RepointedTrigger): Repoint => {
+	switch (trigger.kind) {
+		case "createTransitionTrigger":
+		case "createImmutableGuardTrigger":
+			return {
+				kind: "replaced",
+				table: trigger.table,
+				statements: [{ kind: "repointTrigger", trigger }]
+			}
+		case "createConstraintTrigger":
+			return {
+				kind: "recreated",
+				table: trigger.table,
+				statements: [
+					{ kind: "dropTrigger", name: trigger.name, table: trigger.table, ifExists: false },
+					trigger
+				]
+			}
+	}
+}
+
+/** `ddl` with each function it creates replaced in place instead (ReplaceFunction): the redefinition of a function
+ * that stands under its name and signature. */
+const replacedInPlace = (ddl: ReadonlyArray<SqlStatement>): ReadonlyArray<SqlStatement> =>
+	ddl.map((s): SqlStatement => (s.kind === "createFunction" ? { kind: "replaceFunction", function: s } : s))
 
 /** A function declaration, so that control flow knows a call never returns. */
 function refuseUnsupported(u: Unsupported): never {
