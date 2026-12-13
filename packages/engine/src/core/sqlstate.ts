@@ -103,12 +103,6 @@ export const sqlstates = {
 	/** A subquery used as an expression returned more than one row. */
 	cardinalityViolation: brand("21000"),
 	/**
-	 * A jsonb_object_agg_unique over two rows of one key: a load's rule check reads a relation's rows by key through one
-	 * (load/visible.ts rowAt), over a side that holds at most one row a key by construction, so it is a broken invariant
-	 * of the load, never a document's refusal (adapter/load/run.ts LoadDefect).
-	 */
-	duplicateJsonObjectKeyValue: brand("22030"),
-	/**
 	 * A NULL a declared function returned where grizzle holds a value, a value, a row's field or a field's row, which a
 	 * query's read of its call raises through the installation's refusal function (lower/conservative/call).
 	 */

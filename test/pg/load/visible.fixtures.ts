@@ -1,5 +1,8 @@
 /**
- * The box of visible.test.ts: one relation T (k int4 key, g int4, v int4) an apply of up to three documents writes, as
+ * The box of visible.test.ts: one relation T (key (a int4, x <a key type>), g int4, v int4), its key type one of every
+ * carrier a load's map keys by (load/visible.ts canonicalBases), each key's x one of six values of that type its
+ * jsonb text renders hardest (int8 at 2^53 and 2^53 + 1, texts with quotes, backslashes, spaces and non-ASCII, bytea of
+ * equal bytes in differing lengths), that an apply of up to three documents writes, as
  * an inserted relation (its twin crediting each inserted key to its document) or as a refilled one (its delta holding
  * each changed key's row as the refill wrote it, `added`, and as it stood, `removed`, and a refused row beside a key's
  * stored row, `refused`), every table built by hand in the case's schema, so the reads of load/visible.ts are judged
@@ -9,11 +12,26 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Gen, int } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { standsAt, type Visible, withdrawn, withdrawnStandsAt } from "#compiler/load/visible.ts"
+import type { Carrier } from "#compiler/ir/scalar.ts"
+import { canonicalKey, rowsAt, standsAt, type Visible } from "#compiler/load/visible.ts"
 import type { Expr, FromSource, ObjectName } from "#compiler/sql/ast.ts"
-import { col, derived, distinctCore, eq, objectName, select, target } from "#compiler/sql/build.ts"
+import {
+	and,
+	col,
+	derived,
+	distinctCore,
+	eq,
+	gt,
+	lit,
+	objectName,
+	select,
+	target,
+	targetAs,
+	types
+} from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import type { RolledBack } from "#test/support/substrate/substrate.ts"
@@ -42,11 +60,85 @@ interface KeyCase {
 	readonly change: Change
 }
 
+/** The carriers a load's map keys by, each by the SQL type of T's x column and six distinct values' literals. */
+const keyTypes = {
+	int2: { sql: "int2", type: types.smallint, values: ["-32768", "32767", "0", "1", "-1", "7"] },
+	int4: {
+		sql: "int4",
+		type: types.integer,
+		values: ["-2147483648", "2147483647", "0", "1", "-1", "10"]
+	},
+	int8: {
+		sql: "int8",
+		type: types.bigint,
+		values: [
+			"9007199254740992",
+			"9007199254740993",
+			"-9223372036854775808",
+			"9223372036854775807",
+			"0",
+			"1"
+		]
+	},
+	bool: {
+		sql: "bool",
+		type: types.boolean,
+		values: ["false", "false", "false", "true", "true", "true"]
+	},
+	uuid: {
+		sql: "uuid",
+		type: types.uuid,
+		values: [
+			"'00000000-0000-0000-0000-000000000000'",
+			"'00000000-0000-0000-0000-000000000001'",
+			"'ffffffff-ffff-ffff-ffff-ffffffffffff'",
+			"'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'",
+			"'10000000-0000-0000-0000-000000000000'",
+			"'01000000-0000-0000-0000-000000000000'"
+		]
+	},
+	text: {
+		sql: "text",
+		type: types.text,
+		values: ["'a'", "'a '", "'\"q\"'", "'b\\c'", "'é'", "'1'"]
+	},
+	bytes: {
+		sql: "bytea",
+		type: types.bytea,
+		values: ["'\\x00'", "'\\x0000'", "'\\xff'", "'\\x'", "'\\x0a'", "'\\x5c'"]
+	},
+	sha256: {
+		sql: "bytea",
+		type: types.bytea,
+		values: Arr.map(["00", "01", "10", "ff", "5c", "22"], (b) => `'\\x${Str.repeat(32)(b)}'`)
+	},
+	code: { sql: "int2", type: types.smallint, values: ["0", "1", "2", "3", "4", "5"] }
+} as const satisfies Partial<
+	Record<
+		Carrier,
+		{ readonly sql: string; readonly type: TypeRef; readonly values: ReadonlyArray<string> }
+	>
+>
+
+type KeyType = keyof typeof keyTypes
+
+const keyTypeNames = Rec.keys(keyTypes)
+
 export interface VisibleCase {
 	readonly kind: "inserted" | "refilled"
+	readonly keyType: KeyType
 	readonly documents: number
 	readonly keys: ReadonlyArray<KeyCase>
+	/** Whether each inserted key's twin also credits it to every document before its own, as a twin keyed by
+	 * (document, key) may: the map must keep its greatest credit. */
+	readonly echoes: boolean
 }
+
+/** The key (a, x) of the key numbered `key`: a = key mod 3, x its type's key-th value, so every key is distinct. */
+const keyOf = (c: VisibleCase, key: number): readonly [string, string] => [
+	String(key % 3),
+	`(${keyTypes[c.keyType].values[key] ?? "0"})::${keyTypes[c.keyType].sql}`
+]
 
 export type VisibleFeature =
 	| "an inserted row"
@@ -55,6 +147,8 @@ export type VisibleFeature =
 	| "a row changed"
 	| "a row withdrawn at document 0"
 	| "a refused row beside its stored row"
+	| "a key credited twice"
+	| `a key of ${KeyType}`
 
 const rowGen: Gen<Row> = (s) => ({ g: s.draw(int(0, 2)), v: s.draw(int(0, 3)) })
 
@@ -68,6 +162,8 @@ const sameState = (a: State, b: State): boolean =>
 
 export const visibleGen: Gen<VisibleCase> = (s) => {
 	const kind = s.draw(int(0, 1)) === 0 ? "inserted" : "refilled"
+	const keyType = keyTypeNames[s.draw(int(0, keyTypeNames.length - 1))] ?? "int4"
+	const echoes = s.draw(int(0, 1)) === 1
 	const documents = s.draw(int(1, 3))
 	const count = s.draw(int(1, 6))
 	const keys = Array.from({ length: count }, (_, key): KeyCase => {
@@ -94,7 +190,7 @@ export const visibleGen: Gen<VisibleCase> = (s) => {
 		}
 		return { key, before, change: { kind: "kept" } }
 	})
-	return { kind, documents, keys }
+	return { kind, keyType, documents, keys, echoes }
 }
 
 /** A key's state at document `d` as the per-call path leaves it: its write's from its document on, else as it stood. */
@@ -115,11 +211,15 @@ const cell = (row: Readonly<Record<string, unknown>>, column: string): string =>
 }
 
 const notes = (c: VisibleCase, reached: Case<VisibleFeature>): void => {
+	reached.note(`a key of ${c.keyType}`)
 	for (const k of c.keys) {
 		const change = k.change
 		if (change.kind === "changed") {
 			if (c.kind === "inserted") {
 				reached.note("an inserted row")
+				if (c.echoes && change.at > 0) {
+					reached.note("a key credited twice")
+				}
 			}
 			if (change.at > 0 && change.after.kind === "present") {
 				reached.note("a row written at a later document")
@@ -137,40 +237,21 @@ const notes = (c: VisibleCase, reached: Case<VisibleFeature>): void => {
 	}
 }
 
-const values = (rows: ReadonlyArray<ReadonlyArray<number | string>>): string =>
+/** The rows `rows` as a VALUES list, each cell a SQL literal's text. */
+const values = (rows: ReadonlyArray<ReadonlyArray<string>>): string =>
 	Arr.join(
-		Arr.map(
-			rows,
-			(r) =>
-				`(${Arr.join(
-					Arr.map(r, (x) => (typeof x === "string" ? `'${x}'` : String(x))),
-					", "
-				)})`
-		),
+		Arr.map(rows, (r) => `(${Arr.join(r, ", ")})`),
 		", "
 	)
-
-/**
- * The nodes of an EXPLAIN (COSTS OFF) plan's text, each its lines: a node's line (the plan's first, or one holding
- * "->") then its own properties' lines ("Hash Cond: …", "Join Filter: …"), which precede its children's.
- */
-const noNodes: ReadonlyArray<ReadonlyArray<string>> = []
-
-const nodesOf = (lines: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<string>> =>
-	Arr.reduce(lines, noNodes, (nodes, line) => {
-		const last = Arr.last(nodes)
-		return Str.includes("->")(line) || last._tag === "None"
-			? [...nodes, [line]]
-			: [...Arr.dropRight(nodes, 1), [...last.value, line]]
-	})
 
 /**
  * The case's tables built in its schema, then each read of load/visible.ts against the per-call model:
  *
  * - every (document, key) pair probed: the table's row of the key standing at the document (`standsAt`), and of a
- *   refilled relation its withdrawn row standing there (`withdrawnStandsAt`), each joined on the key's equality, are
+ *   relation its change's withdrawn row (`rowsAt` removed) withdrawn past the document, each read at the key, are
  *   together the key's state at that document (`stateAt`), never two rows of one key;
- * - the plan reads the change by a hash anti join on the key, the document in its join filter alone.
+ * - each key's change's written row (`rowsAt` added) is the row the change wrote, credited to the document that wrote it;
+ * - the plan reads the change once, in an InitPlan, and by no join or sub-plan beside the table's read.
  */
 export const visibleRun = (
 	c: VisibleCase,
@@ -184,39 +265,72 @@ export const visibleRun = (
 		const name = (table: string): ObjectName => objectName(schema, table)
 		const at = (table: string): string => `${quoteIdent(schema)}.${quoteIdent(table)}`
 		yield* q(`CREATE SCHEMA ${quoteIdent(schema)}`)
-		yield* q(`CREATE TABLE ${at("t")} (k int4 PRIMARY KEY, g int4 NOT NULL, v int4 NOT NULL)`)
-		yield* q(`CREATE TABLE ${at("twin")} (load_document int4 NOT NULL, k int4 NOT NULL)`)
+		const x = keyTypes[c.keyType].sql
 		yield* q(
-			`CREATE TABLE ${at("delta")} (load_document int4 NOT NULL, load_side text NOT NULL, k int4 NOT NULL, g int4 NOT NULL, v int4 NOT NULL)`
+			`CREATE TABLE ${at("t")} (a int4, x ${x}, g int4 NOT NULL, v int4 NOT NULL, PRIMARY KEY (a, x))`
 		)
-		yield* q(`CREATE TABLE ${at("probes")} (load_document int4 NOT NULL, k int4 NOT NULL)`)
+		yield* q(
+			`CREATE TABLE ${at("twin")} (load_document int4 NOT NULL, a int4 NOT NULL, x ${x} NOT NULL)`
+		)
+		yield* q(
+			`CREATE TABLE ${at("delta")} (load_document int4 NOT NULL, load_side text NOT NULL, a int4 NOT NULL, x ${x} NOT NULL, g int4 NOT NULL, v int4 NOT NULL)`
+		)
+		yield* q(
+			`CREATE TABLE ${at("probes")} (load_document int4 NOT NULL, k int4 NOT NULL, a int4 NOT NULL, x ${x} NOT NULL)`
+		)
+		const n = (value: number): string => String(value)
 		const stored = Arr.flatMap(c.keys, (k) => {
 			const after = stateAfter(k)
-			return after.kind === "present" ? [[k.key, after.row.g, after.row.v]] : []
+			return after.kind === "present" ? [[...keyOf(c, k.key), n(after.row.g), n(after.row.v)]] : []
 		})
 		const twin = Arr.flatMap(c.keys, (k) =>
-			k.change.kind === "changed" ? [[k.change.at, k.key]] : []
+			k.change.kind === "changed"
+				? Arr.map(
+						c.echoes ? Array.from({ length: k.change.at + 1 }, (_, d) => d) : [k.change.at],
+						(d) => [n(d), ...keyOf(c, k.key)]
+					)
+				: []
 		)
-		const delta = Arr.flatMap(c.keys, (k): ReadonlyArray<ReadonlyArray<number | string>> => {
+		const delta = Arr.flatMap(c.keys, (k): ReadonlyArray<ReadonlyArray<string>> => {
 			const change = k.change
 			switch (change.kind) {
 				case "kept":
 					return []
 				case "refused":
-					return [[change.at, "refused", k.key, change.image.g, change.image.v]]
+					return [
+						[n(change.at), "'refused'", ...keyOf(c, k.key), n(change.image.g), n(change.image.v)]
+					]
 				case "changed":
 					return [
 						...(change.after.kind === "present"
-							? [[change.at, "added", k.key, change.after.row.g, change.after.row.v]]
+							? [
+									[
+										n(change.at),
+										"'added'",
+										...keyOf(c, k.key),
+										n(change.after.row.g),
+										n(change.after.row.v)
+									]
+								]
 							: []),
 						...(k.before.kind === "present"
-							? [[change.at, "removed", k.key, k.before.row.g, k.before.row.v]]
+							? [
+									[
+										n(change.at),
+										"'removed'",
+										...keyOf(c, k.key),
+										n(k.before.row.g),
+										n(k.before.row.v)
+									]
+								]
 							: [])
 					]
 			}
 		})
 		const documents = documentsOf(c)
-		const probes = Arr.flatMap(documents, (d) => Arr.map(c.keys, (k) => [d, k.key]))
+		const probes = Arr.flatMap(documents, (d) =>
+			Arr.map(c.keys, (k) => [n(d), n(k.key), ...keyOf(c, k.key)])
+		)
 		for (const [table, rows] of [
 			["t", stored],
 			["twin", c.kind === "inserted" ? twin : []],
@@ -227,16 +341,27 @@ export const visibleRun = (
 				yield* q(`INSERT INTO ${at(table)} VALUES ${values(rows)}`)
 			}
 		}
-		const base = { table: name("t"), key: ["k"] as const }
+		const base = {
+			relation: "T",
+			table: name("t"),
+			key: [canonicalKey("T", "a", "int4"), canonicalKey("T", "x", c.keyType)] as const,
+			heading: [
+				{ column: "a", type: types.integer },
+				{ column: "x", type: keyTypes[c.keyType].type },
+				{ column: "g", type: types.integer },
+				{ column: "v", type: types.integer }
+			] as const
+		}
 		const w: Visible =
 			c.kind === "inserted"
 				? { kind: "inserted", ...base, twin: name("twin") }
-				: {
-						kind: "refilled",
-						...base,
-						relation: { heading: [{ column: "k" }, { column: "g" }, { column: "v" }] as const },
-						delta: name("delta")
-					}
+				: { kind: "refilled", ...base, delta: name("delta") }
+		const boundKey = [
+			{ column: "a", equals: col("p", "a") },
+			{ column: "x", equals: col("p", "x") }
+		] as const
+		const keyed = (alias: string): Expr =>
+			and([eq(col(alias, "a"), col("p", "a")), eq(col(alias, "x"), col("p", "x"))])
 		const probed = (
 			source: FromSource,
 			alias: string,
@@ -250,7 +375,13 @@ export const visibleRun = (
 							target(col("p", "load_document")),
 							target(col("p", "k")),
 							target(col(alias, "g")),
-							target(col(alias, "v"))
+							target(col(alias, "v")),
+							targetAs(
+								source.kind === "derived"
+									? col(alias, "load_document")
+									: lit.int(-1, types.integer),
+								"d"
+							)
 						],
 						[
 							{
@@ -263,26 +394,14 @@ export const visibleRun = (
 					)
 				)
 			)
-		const standing = probed(
-			{ kind: "table", table: name("t"), alias: "t" },
-			"t",
-			eq(col("t", "k"), col("p", "k")),
-			[standsAt(w, "t", { alias: "p", column: "load_document" })]
-		)
+		const standing = probed({ kind: "table", table: name("t"), alias: "t" }, "t", keyed("t"), [
+			standsAt(w, "t", { alias: "p", column: "load_document" })
+		])
+		const sided = (side: "added" | "removed", stands: ReadonlyArray<Expr>): string =>
+			probed(derived(rowsAt(w, side, boundKey), "r", true), "r", lit.bool(true), stands)
 		const reads = [
 			standing,
-			...(w.kind === "refilled"
-				? [
-						probed(
-							derived(withdrawn(w), "r", false),
-							"r",
-							withdrawnStandsAt("r", { alias: "p", column: "load_document" }, [
-								{ column: "k", equals: { alias: "p", column: "k" } }
-							]),
-							[]
-						)
-					]
-				: [])
+			sided("removed", [gt(col("r", "load_document"), col("p", "load_document"))])
 		]
 		const read: Array<string> = []
 		for (const text of reads) {
@@ -312,29 +431,32 @@ export const visibleRun = (
 			read.length,
 			"no key stands twice at a document: the table's row and a withdrawn row of one key never both"
 		)
+		const added = yield* q(sided("added", []))
+		assertThat(
+			Arr.dedupe(
+				Arr.map(added.rows, (r) =>
+					Arr.join(
+						Arr.map(["k", "g", "v", "d"], (c_) => cell(r, c_)),
+						":"
+					)
+				)
+			),
+			setOf(
+				Arr.flatMap(c.keys, (k) =>
+					k.change.kind === "changed" && k.change.after.kind === "present"
+						? [`${k.key}:${k.change.after.row.g}:${k.change.after.row.v}:${k.change.at}`]
+						: []
+				)
+			),
+			"the row each key's change wrote, credited to the document that wrote it, read at every document alike"
+		)
 		const plan = yield* q(`EXPLAIN (COSTS OFF) ${standing}`)
 		const lines = Arr.map(plan.rows, (r) => cell(r, "QUERY PLAN"))
-		const anti = Arr.filter(nodesOf(lines), (node) =>
-			Arr.some(node, (l) => Str.includes("Anti Join")(l))
-		)
+		const text = Arr.join(lines, "\n")
 		assert.ok(
-			Arr.isReadonlyArrayNonEmpty(anti),
-			`the change is read by an anti join:\n${Arr.join(lines, "\n")}`
+			Str.includes("InitPlan")(text) &&
+				!Str.includes("SubPlan")(text) &&
+				!Str.includes("Anti Join")(text),
+			`the change is read once, in an InitPlan, by no join or sub-plan beside the table:\n${text}`
 		)
-		for (const node of anti) {
-			const hashCond = Arr.findFirst(node, (l) => Str.includes("Hash Cond:")(l))
-			const joinFilter = Arr.findFirst(node, (l) => Str.includes("Join Filter:")(l))
-			assert.ok(
-				Arr.some(
-					Arr.take(node, 1),
-					(l) => Str.includes("Hash ")(l) && Str.includes("Anti Join")(l)
-				) &&
-					hashCond._tag === "Some" &&
-					Str.includes(".k")(hashCond.value) &&
-					!Str.includes("load_document")(hashCond.value) &&
-					joinFilter._tag === "Some" &&
-					Str.includes("load_document")(joinFilter.value),
-				`the anti join hashes the change on the key, the document in its join filter alone:\n${Arr.join(lines, "\n")}`
-			)
-		}
 	})

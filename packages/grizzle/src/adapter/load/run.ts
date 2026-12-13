@@ -33,17 +33,7 @@
  *
  * @module
  */
-import {
-	Array as Arr,
-	Brand,
-	Clock,
-	Data,
-	Effect,
-	Ref,
-	Result,
-	type Scope,
-	String as Str
-} from "effect"
+import { Array as Arr, Brand, Clock, Data, Effect, Ref, Result, type Scope } from "effect"
 import { installedEntry, type WriteEntry } from "#adapter/apply/entry.ts"
 import { readBacks } from "#adapter/apply/readback.ts"
 import {
@@ -153,8 +143,6 @@ import {
 	codeNames,
 	memberFactsOf,
 	type RoleSpace,
-	type Sqlstate,
-	sqlstates,
 	textParam
 } from "#compiler/plan/runtime.ts"
 
@@ -275,76 +263,27 @@ export class LoadIngestDied extends Data.TaggedError("LoadIngestDied")<{
 }
 
 /**
- * A defect of grizzle's in a load, the apply rolled back (LoadDefect): a set check refused a document whose own call,
- * replayed as its own transaction (calledRefusal), the server refused nothing of, the check wrong about it
- * (`unrefused`, the document); or a statement of the load broke an invariant its construction holds (`broken`: its
- * step, its statement's name and the head of its text, the SQLSTATE it raised), which no document can cause.
+ * A defect of grizzle's in a load, the apply rolled back: a set check refused `document`, whose own call, replayed as
+ * its own transaction (calledRefusal), the server refused nothing of, the check wrong about it. Report it.
  */
-export type LoadDefectReason =
-	| { readonly kind: "unrefused"; readonly document: DocOrdinal }
-	| {
-			readonly kind: "broken"
-			readonly step: Sent["step"]
-			readonly statement: string
-			readonly sqlstate: Sqlstate
-	  }
-
-/** A defect of grizzle's in a load (LoadDefectReason), the apply rolled back: report it. */
 export class LoadDefect extends Data.TaggedError("LoadDefect")<{
-	readonly reason: LoadDefectReason
+	readonly document: DocOrdinal
 }> {
 	override get message(): string {
-		switch (this.reason.kind) {
-			case "unrefused":
-				return `a load's set check refused document ${this.reason.document}, whose own call the server refuses nothing of: a defect of grizzle's check, report it`
-			case "broken":
-				return `a load's ${this.reason.step} statement ${this.reason.statement} raised ${this.reason.sqlstate}, an invariant its construction holds: a defect of grizzle's, report it`
-		}
+		return `a load's set check refused document ${this.document}, whose own call the server refuses nothing of: a defect of grizzle's check, report it`
 	}
 }
 
-/**
- * The SQLSTATEs a load's statement raises only where an invariant of its construction breaks, never at a document:
- * 22030, a jsonb_object_agg_unique over two rows of one key (load/visible.ts rowAt, over a side of at most one row a key).
- */
-const brokenInvariants: ReadonlyArray<Sqlstate> = [sqlstates.duplicateJsonObjectKeyValue]
-
-/** A statement as a defect names it: a served statement by its name and its text's head, any other by its text's head. */
-const statementName = (query: WireQuery): string => {
-	switch (query._tag) {
-		case "prepared":
-			return `${query.text.name} (${Str.slice(0, 120)(query.text.sql)})`
-		case "oneShot":
-			return Str.slice(0, 120)(query.sql)
-		case "copy":
-			return Str.slice(0, 120)(query.step.stage.copy)
-		case "control":
-			return query.control.kind
-	}
-}
-
-/**
- * What a statement of a load the server refused fails the load with: a broken invariant (brokenInvariants) a defect
- * naming it (LoadDefect `broken`); an admission's refusal the load file stale (LoadStale); any other the apply
- * failed whole (LoadFailed).
- */
-export const refusedStatement = (
+/** What a statement of a load the server refused fails the load with: an admission's refusal the load file stale
+ * (LoadStale); any other the apply failed whole (LoadFailed). */
+const refusedStatement = (
 	sent: Sent,
 	error: ServerError,
 	answered: LoadOutcome
-): LoadFailed | LoadStale | LoadDefect =>
-	Arr.contains(brokenInvariants, error.sqlstate)
-		? new LoadDefect({
-				reason: {
-					kind: "broken",
-					step: sent.step,
-					statement: statementName(sent.query),
-					sqlstate: error.sqlstate
-				}
-			})
-		: sent.step === "admit"
-			? new LoadStale({ answered, error })
-			: new LoadFailed({ answered, step: sent.step, error })
+): LoadFailed | LoadStale =>
+	sent.step === "admit"
+		? new LoadStale({ answered, error })
+		: new LoadFailed({ answered, step: sent.step, error })
 
 /** The load's session failed with an apply in flight (LoadFailed's doc). */
 export class LoadLost extends Data.TaggedError("LoadLost")<{
@@ -431,7 +370,7 @@ const maxLocksRead = emitCatalog(
 )
 
 /** What the session sends: a step's text, and whether its answer is read (a guard's, a check's, the cut's rows). */
-export interface Sent {
+interface Sent {
 	readonly query: WireQuery
 	readonly step:
 		| ApplyStep<unknown, unknown, unknown, unknown, unknown>["kind"]
@@ -1105,7 +1044,7 @@ const calledRefusal = (
 			return yield* lost()
 		}
 		transaction.ended()
-		return refusal ?? (yield* new LoadDefect({ reason: { kind: "unrefused", document } }))
+		return refusal ?? (yield* new LoadDefect({ document }))
 	})
 
 /**

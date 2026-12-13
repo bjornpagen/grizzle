@@ -504,7 +504,7 @@ const ruleChecks = (
 	/** Each statement once: a law two rules hold, its own part and an axis riding it, may probe one relation alike. */
 	const checks = new Map<string, SetCheck>()
 	for (const j of b.model.rules.flatMap(judgedOf)) {
-		const query = wholeDocuments(j, written, cteOf)
+		const query = wholeDocuments(b, j, written, cteOf)
 		checks.set(canonicalTextOf(query), { answers: "native", query })
 	}
 	return [...checks.values()]
@@ -577,6 +577,7 @@ const deltaCte = (read: DeltaRead, name: string): Cte => {
  *   SELECT v.load_document, <state>, <owner>, <constraint>, to_jsonb((v.c1, …))::text FROM (<carried>) AS v
  */
 const wholeDocuments = (
+	b: LoadSource,
 	j: Judged,
 	written: ReadonlyMap<string, Written>,
 	cteOf: (read: DeltaRead) => string
@@ -588,7 +589,8 @@ const wholeDocuments = (
 		throughDocuments(statement, {
 			law: j.rule.law.named.display,
 			written: new Map([...written.values()].map((w) => [nameKey(w.table), w])),
-			deltas: new Set(j.reads.map(cteOf))
+			names: b.names,
+			deltas: new Map(j.reads.map((read) => [cteOf(read), read] as const))
 		}),
 		[...outputs, documentColumn]
 	)
