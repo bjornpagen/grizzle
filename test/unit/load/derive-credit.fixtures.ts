@@ -56,7 +56,7 @@ const refillsOver = (
 		Result.map(fixtureInstallation(owned, installOptions(owned, "pinned")), (installation) => ({
 			lines: defined(installation.checked.holding("Lines"), "the installation's holding of Lines"),
 			refills: () => {
-				assertExercises(installation, { fixture: "derive-credit", stored })
+				assertExercises(installation, { fixture: "derive-credit", stored, live: [] })
 				const twin = (name: string): Twin => ({
 					table: objectName("pg_temp", `twin_${name}`),
 					key: [
