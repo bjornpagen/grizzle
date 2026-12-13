@@ -13,3 +13,4 @@ sourcedir = "src"
 modules = Grizzle.Emit.Codecs
         , Grizzle.Emit.Dts
         , Grizzle.Emit.Js
+        , Grizzle.Lower.Locks
