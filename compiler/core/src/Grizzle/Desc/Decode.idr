@@ -1,4 +1,4 @@
-||| The strict reader of the compile input (docs/desc.md section 1, "Reading"): it reads a parsed value node by node,
+||| The strict reader of the compile input: it reads a parsed value node by node,
 ||| then writes the canonical value of what it read (`Grizzle.Desc.Encode`) and requires it to equal its input, so every
 ||| rule of the canonical form (members exactly the node's, sets sorted without duplicates, `schemas` in its one order,
 ||| integers canonical) is held by one writer, never restated here. What the writer cannot restate is checked here: an
@@ -216,6 +216,15 @@ byteBound h j = do
     "atMost" => BytesAtMost <$> field ms h "bytes" safeInt
     _ => unknownKind h k
 
+byteContent : Here -> Json -> Reading ByteContent
+byteContent h j = do
+  ms <- object h j
+  k <- kindOf h ms
+  case k of
+    "opaque" => Got ContentOpaque
+    "utf8" => Got ContentUtf8
+    _ => unknownKind h k
+
 enumSubset : Here -> Json -> Reading EnumSubsetDesc
 enumSubset h j = do
   ms <- object h j
@@ -256,6 +265,7 @@ type (S f) h j = do
       "text" => [| TypeText (field ms h "patterns" (elements pattern)) (field ms h "bytes" byteBound) |]
       "range" => TypeRange <$> field ms h "endpoint" (type f)
       "vector" => TypeVector <$> field ms h "dimensions" safeInt
+      "bytea" => [| TypeBytea (field ms h "bytes" byteBound) (field ms h "content" byteContent) |]
       "search" => TypeSearch <$> field ms h "configuration" (word [SearchSimple, SearchEnglish] searchConfigText)
       "refinement" => TypeRefinement <$> field ms h "name" name
       "sum" => TypeSum <$> field ms h "name" name
@@ -711,7 +721,7 @@ policy f h j = do
 principal : Here -> Json -> Reading PrincipalDesc
 principal h j = do
   ms <- object h j
-  [| MkPrincipal (field ms h "name" name) (field ms h "claims" cl) (field ms h "reads" (elements name))
+  [| MkPrincipal (field ms h "name" name) (field ms h "claims" (elements name)) (field ms h "reads" (elements name))
                  (field ms h "updates" (elements name)) (field ms h "releases" (elements release))
                  (field ms h "hiddenReads" (elements name)) |]
   where
@@ -720,14 +730,6 @@ principal h j = do
       ms' <- object h' j'
       [| MkRelease (field ms' h' "relation" name)
                    (field ms' h' "kind" (word [ReleaseGuarded, ReleaseInteractive] releaseKindText)) |]
-    cl : Here -> Json -> Reading PrincipalClaimsDesc
-    cl h' j' = do
-      ms' <- object h' j'
-      k <- kindOf h' ms'
-      case k of
-        "anonymous" => Got ClaimsAnonymous
-        "token" => ClaimsToken <$> field ms' h' "claims" name
-        _ => unknownKind h' k
 
 loginRole : Here -> Json -> Reading LoginRoleDesc
 loginRole h j = do
@@ -741,8 +743,32 @@ visibility = word [VisibleModel, VisibleApp, VisibleBoth] visibilityText
 tool : Here -> Json -> Reading ToolDesc
 tool h j = do
   ms <- object h j
-  [| MkTool (field ms h "program" name) (field ms h "ui" ui) |]
+  [| MkTool (field ms h "program" name) (field ms h "title" string) (field ms h "confirm" confirm) (field ms h "ui" ui) |]
   where
+    option : Here -> Json -> Reading ConfirmOptionDesc
+    option h' j' = do
+      ms' <- object h' j'
+      [| MkConfirmOption (field ms' h' "value" string) (field ms' h' "title" string) |]
+    confirmField : Here -> Json -> Reading ConfirmFieldDesc
+    confirmField h' j' = do
+      ms' <- object h' j'
+      k <- kindOf h' ms'
+      case k of
+        "boolean" => [| FieldBoolean (field ms' h' "name" name) (field ms' h' "title" string)
+                                     (field ms' h' "description" string) |]
+        "text" => [| FieldText (field ms' h' "name" name) (field ms' h' "title" string)
+                               (field ms' h' "description" string) |]
+        "choice" => [| FieldChoice (field ms' h' "name" name) (field ms' h' "title" string)
+                                   (field ms' h' "description" string) (field ms' h' "options" (elementsNE option)) |]
+        _ => unknownKind h' k
+    confirm : Here -> Json -> Reading ConfirmDesc
+    confirm h' j' = do
+      ms' <- object h' j'
+      k <- kindOf h' ms'
+      case k of
+        "none" => Got ConfirmNone
+        "elicit" => [| ConfirmElicit (field ms' h' "message" string) (field ms' h' "fields" (elements confirmField)) |]
+        _ => unknownKind h' k
     ui : Here -> Json -> Reading ToolUiDesc
     ui h' j' = do
       ms' <- object h' j'
@@ -782,7 +808,7 @@ endpoint h j = do
   k <- kindOf h ms
   case k of
     "mcp" =>
-      [| EndpointMcp (field ms h "name" name) (field ms h "loginRole" name) (field ms h "principal" name)
+      [| EndpointMcp (field ms h "name" name) (field ms h "title" string) (field ms h "loginRole" name) (field ms h "principal" name)
                      (field ms h "description" string) (field ms h "apps" (word [AppsReads, AppsReadsAndWrites] appsText))
                      (field ms h "tools" (elementsNE tool)) (field ms h "resources" (elements mcpResource)) |]
     "http" =>
@@ -1117,7 +1143,7 @@ valueAt (JArray js) (AtIndex i :: rest) = inElements i js
     inElements (S n) (_ :: more) = inElements n more
 valueAt _ _ = Missing
 
-||| The longest prefix of a path naming an object of `j`: the node (docs/desc.md 1, item 10) a difference lies in.
+||| The longest prefix of a path naming an object of `j`: the node a difference lies in.
 nodeOf : Json -> JsonPath -> JsonPath
 nodeOf j p = go [] [] j p
   where
@@ -1140,7 +1166,7 @@ canonicalText Missing = "(no such node)"
 cut : String -> String
 cut s = if length s <= 200 then s else substr 0 200 s ++ "..."
 
-||| The layers' structure (docs/desc.md 2.1): names distinct, each base an earlier layer, the root the last layer and
+||| The layers' structure: names distinct, each base an earlier layer, the root the last layer and
 ||| reaching every layer. Paths are relative to the compile input.
 layers : SemanticDesc -> Reading ()
 layers d = do
@@ -1231,7 +1257,7 @@ read j = do
   t <- field ms [] "spans" spanTable
   pure (MkCompileInput d t e)
 
-||| Reads a compile input from its parsed value (docs/desc.md 1, "Reading"): `GZ0002` for another format or version,
+||| Reads a compile input from its parsed value: `GZ0002` for another format or version,
 ||| `GZ0001` for anything else that is not the canonical value of a compile input of this version.
 export
 decodeDesc : Json -> DescRead

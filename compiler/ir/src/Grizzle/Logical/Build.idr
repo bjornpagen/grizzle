@@ -133,6 +133,7 @@ mutual
   scalarOf _ (TypeText _ _) = Done TyText
   scalarOf cat (TypeRange e) = mapOutcome TyRange (scalarOf cat e)
   scalarOf _ (TypeVector d) = Done (TyVector (fromInteger (safeInteger d)))
+  scalarOf _ (TypeBytea _ _) = Done TyBytea
   scalarOf _ (TypeSearch c) = Done (TySearch c)
   scalarOf cat (TypeRefinement n) = andThen (typeEntry cat (nameText n)) (\te => case te of
     RefinementEntry l _ => Done (TyRefinement (MkQualName l (nameText n)))
@@ -159,7 +160,6 @@ mutual
   kindTy ScalarDate = TyDate
   kindTy ScalarTimestamp = TyTimestamp
   kindTy ScalarUuid = TyUuid
-  kindTy ScalarBytea = TyBytea
   kindTy ScalarSha256 = TySha256
   kindTy ScalarInet = TyInet
   kindTy ScalarCidr = TyCidr

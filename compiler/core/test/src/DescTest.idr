@@ -1,5 +1,5 @@
-||| C-DESC's acceptance (docs/desc.md, "Reading" and section 4), on every compile input of the corpus (desc-corpus/,
-||| written by the TypeScript writer, packages/schema, from its fixture modules and docs/desc.md's example):
+||| C-DESC's acceptance, on every compile input of the corpus (desc-corpus/,
+||| written by the TypeScript writer, packages/schema, from its fixture modules and the wire's example):
 |||
 ||| - Round trip: each text reads, and writes back byte-identical, its digest the TypeScript writer's.
 ||| - Permutation: the description with every set reversed writes the same text and the same digest.
@@ -186,7 +186,7 @@ rUpdate u =
     change c = MkChange c.op c.relation (tuples c.tuples) (reverse (rExprs c.guards))
 
 rEndpoint : EndpointDesc -> EndpointDesc
-rEndpoint (EndpointMcp n l p d a ts rs) = EndpointMcp n l p d a (revNE ts) (reverse (map res rs))
+rEndpoint (EndpointMcp n t l p d a ts rs) = EndpointMcp n t l p d a (revNE ts) (reverse (map res rs))
   where
     res : McpResourceDesc -> McpResourceDesc
     res (ResourceApp n' h c b) = ResourceApp n' h (MkCsp (reverse c.connect) (reverse c.resource) (reverse c.frame) (reverse c.baseUri)) b
@@ -251,7 +251,7 @@ rSchema s =
     (reverse (map rPolicy s.policies))
     (reverse (map (\q => MkQuery q.name q.cardinality (reverse (map rParam q.params)) (rRel q.body)) s.queries))
     (reverse (map rUpdate s.updatePrograms))
-    (reverse (map (\p => MkPrincipal p.name p.claims (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads)) s.principals))
+    (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads)) s.principals))
     (reverse (map (\l => MkLoginRole l.name (revNE l.principals) l.connections l.slaMillis) s.loginRoles))
     (reverse (map rEndpoint s.endpoints)) (reverse (map rFlow s.flows))
   where
@@ -374,7 +374,7 @@ refusals file text t =
                   (andB (refusedWith NonCanonical d) (refusedAt [AtKey "emit", AtKey "exports", AtIndex 0] d)) t10
   in t11
 
-||| docs/desc.md's example names nodes 1, 2 and 7 by their spans.
+||| The wire's example names nodes 1, 2 and 7 by their spans.
 preorder : String -> Tally -> Tally
 preorder text t = case decodeText text of
   NotDecoded _ => check "doc example: reads" False t
@@ -441,7 +441,7 @@ types : List TypeDesc
 types =
   map TypeScalar scalarKinds ++
   [ TypeNumeric PrecisionAny, TypeNumeric PrecisionIntegral, TypeNumeric (PrecisionFixed (si 12) (si (-2))), text, TypeText [] BytesUnbounded
-  , TypeRange (TypeScalar ScalarTimestamp), TypeVector (si 3), TypeSearch SearchSimple, TypeSearch SearchEnglish
+  , TypeRange (TypeScalar ScalarTimestamp), TypeVector (si 3), TypeBytea BytesUnbounded ContentOpaque, TypeBytea (BytesAtMost (si 16)) ContentUtf8, TypeSearch SearchSimple, TypeSearch SearchEnglish
   , TypeRefinement (nm "R"), TypeSum (nm "S"), TypeEnum (nm "E") SubsetEvery, TypeEnum (nm "E") (SubsetSome (ne (nm "b") [nm "a"]))
   , TypeSet (nm "E") ]
 
@@ -608,14 +608,18 @@ schema n bases =
             , MkChange ChangeDelete (nm "B") (TuplesParam (nm "rows")) [] ])
         [MkReadBack (nm "back") body] [MkExpected (nm "c1") (nm "taken"), MkExpected (nm "c0") (nm "missing")]
     , MkUpdateProgram (nm "L") ModeLoad [] (ne (MkChange ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] ]
-    [ MkPrincipal (nm "P") (ClaimsToken (nm "C")) [nm "Q0", nm "B"] [nm "U"]
+    [ MkPrincipal (nm "P") [nm "C", nm "C0"] [nm "Q0", nm "B"] [nm "U"]
                   [MkRelease (nm "D") ReleaseGuarded, MkRelease (nm "D2") ReleaseInteractive] [nm "I"]
-    , MkPrincipal (nm "A") ClaimsAnonymous [] [] [] [] ]
+    , MkPrincipal (nm "A") [] [] [] [] [] ]
     [MkLoginRole (nm "web") (ne (nm "P") [nm "A"]) (si 20) (si 5000)]
-    [ EndpointMcp (nm "m") (nm "web") (nm "P") "an endpoint" AppsReads
-        (ne (MkTool (nm "Q0") UiNone) [MkTool (nm "Q1") (UiApp (nm "view") VisibleApp), MkTool (nm "Q2") (UiViewless VisibleBoth), MkTool (nm "U") (UiViewless VisibleModel)])
+    [ EndpointMcp (nm "m") "M" (nm "web") (nm "P") "an endpoint" AppsReads
+        (ne (MkTool (nm "Q0") "q0" ConfirmNone UiNone)
+           [ MkTool (nm "Q1") "q1" ConfirmNone (UiApp (nm "view") VisibleApp), MkTool (nm "Q2") "q2" ConfirmNone (UiViewless VisibleBoth)
+           , MkTool (nm "U") "u" (ConfirmElicit "sure?" [ FieldText (nm "why") "Why" "a reason", FieldBoolean (nm "ok") "OK" ""
+                                                        , FieldChoice (nm "k") "Kind" "" (ne (MkConfirmOption "b" "B") [MkConfirmOption "a" "A"]) ])
+               (UiViewless VisibleModel) ])
         [ResourceText (nm "doc") "hi", ResourceApp (nm "view") "<p>" csp BorderPrefers, ResourceApp (nm "v2") "<p>" csp BorderNone]
-    , EndpointMcp (nm "m2") (nm "web") (nm "P") "" AppsReadsAndWrites (ne (MkTool (nm "U") UiNone) []) []
+    , EndpointMcp (nm "m2") "" (nm "web") (nm "P") "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (ConfirmElicit "" []) UiNone) []) []
     , EndpointHttp (nm "h") (nm "web") (nm "P") (ne (MkRoute MethodPost "/u" (nm "U")) [MkRoute MethodGet "/q" (nm "Q0")]) ]
     [flow]
 
@@ -678,7 +682,7 @@ main = do
       t1 = foldl (\t, (n, text, digest) => refusals n text (roundTrip n text digest t)) t0 corpus
       t2 = sinkRoundTrip (case filter (\(n, _, _) => isPrefixOf "doc-example" n) corpus of
         ((_, text, _) :: _) => preorder text t1
-        [] => check "the corpus holds docs/desc.md's example" False t1)
+        [] => check "the corpus holds the wire's example" False t1)
   case args of
     (_ :: _ :: out :: _) => ignore (writeFile out (encodeInput sink))
     _ => pure ()

@@ -112,10 +112,9 @@ policyTwice ps = go [] ps
 
 principalRefusals : CheckedSchema -> JsonPath -> PrincipalDesc -> List Refusal
 principalRefusals c p pr =
-  (case pr.claims of
-     ClaimsAnonymous => []
-     ClaimsToken n => if isClaims c n then []
-                      else [refuseAt (p ++ [AtKey "claims"]) (UnknownDeclaration DeclClaims n.text NoNearest)])
+  concatMap (\(j, n) => if isClaims c n then []
+                        else [refuseAt (p ++ [AtKey "claims", AtIndex j]) (UnknownDeclaration DeclClaims n.text NoNearest)])
+            (indexed pr.claims)
   ++ concatMap (\(j, n) => if orB (isDeclared c DeclQuery n.text) (isDeclared c DeclRelation n.text) then []
                            else [refuseAt (p ++ [AtKey "reads", AtIndex j]) (UnknownDeclaration DeclQuery n.text NoNearest)])
                (indexed pr.reads)

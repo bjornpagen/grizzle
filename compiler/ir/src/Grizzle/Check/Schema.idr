@@ -102,6 +102,7 @@ mutual
   typeRefusals _ _ (TypeScalar _) = []
   typeRefusals _ _ (TypeNumeric _) = []
   typeRefusals _ _ (TypeVector _) = []
+  typeRefusals _ _ (TypeBytea _ _) = []
   typeRefusals _ _ (TypeSearch _) = []
 
   known : List Declared -> JsonPath -> DeclKind -> Name -> List Refusal
@@ -174,6 +175,8 @@ mutual
   plainDatum (TypeEnum _ _) = Datum 4 Align4
   plainDatum (TypeRange _) = Unsized "a range"
   plainDatum (TypeVector _) = Unsized "a vector"
+  plainDatum (TypeBytea (BytesAtMost n) _) = Datum (4 + cast n.value) Align4
+  plainDatum (TypeBytea BytesUnbounded _) = Unsized "a bytea of no byte bound"
   plainDatum (TypeSearch _) = Unsized "a text search document"
   plainDatum (TypeSum _) = Unsized "a sum type"
   plainDatum (TypeSet _) = Unsized "a set"
@@ -190,7 +193,6 @@ mutual
   scalarDatum ScalarDate = Datum 4 Align4
   scalarDatum ScalarTimestamp = Datum 8 Align8
   scalarDatum ScalarUuid = Datum 16 Align1
-  scalarDatum ScalarBytea = Unsized "a bytea of no byte bound"
   scalarDatum ScalarSha256 = Datum 36 Align4
   scalarDatum ScalarInet = Datum 23 Align4
   scalarDatum ScalarCidr = Datum 23 Align4
@@ -228,6 +230,7 @@ baseIdentity (TypeEnum _ _) = True
 baseIdentity (TypeRefinement _) = False
 baseIdentity (TypeRange _) = False
 baseIdentity (TypeVector _) = False
+baseIdentity (TypeBytea _ _) = True
 baseIdentity (TypeSearch _) = False
 baseIdentity (TypeSum _) = False
 baseIdentity (TypeSet _) = False
@@ -370,6 +373,8 @@ mutual
   typeEq (TypeText ps a) (TypeText qs b) = andB (patternsEq ps qs) (boundEq a b)
   typeEq (TypeRange a) (TypeRange b) = typeEq a b
   typeEq (TypeVector a) (TypeVector b) = a == b
+  typeEq (TypeBytea a ContentOpaque) (TypeBytea b ContentOpaque) = boundEq a b
+  typeEq (TypeBytea a ContentUtf8) (TypeBytea b ContentUtf8) = boundEq a b
   typeEq (TypeSearch a) (TypeSearch b) = searchConfigText a == searchConfigText b
   typeEq (TypeRefinement a) (TypeRefinement b) = a == b
   typeEq (TypeSum a) (TypeSum b) = a == b

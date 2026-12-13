@@ -170,9 +170,18 @@ align =
       [])
     []
 
+public export
+StaffH : Heading
+StaffH = MkHeading (qti "Staff") [MkAttribute "role" TyText] Refl
+
+||| The server's attested staff role, beside the token's subject: a request with no attestation holds no Staff tuple.
+export
+Staff : Claims QtiName StaffH
+Staff = claims StaffH Qti (textBytes 32 &&: NoTypes) SourceAttested
+
 export
 Author : Principal QtiName
-Author = principal Qti "author" (ByToken Session) [ReadsQuery itemsByStandard] [MkUpdates align] [] []
+Author = principal Qti "author" [ReadsClaims Session, ReadsClaims Staff] [ReadsQuery itemsByStandard] [MkUpdates align] [] []
 
 export
 authorReadsItems : Policy QtiName
@@ -197,8 +206,14 @@ Web = loginRole Qti "web" (MkNonEmpty (MkAnyPrincipal Author) []) 20 2000
 export
 QtiMcp : Endpoint QtiName
 QtiMcp =
-  mcp Qti "qti" Web Author "Find QTI items by standard and align your own items." AppsReadsAndWrites
-    (MkNonEmpty (MkToolOf (QueryProgram itemsByStandard) UiNone) [MkToolOf (UpdateProgramOf align) UiNone])
+  mcp Qti "qti" "QTI items" Web Author "Find QTI items by standard and align your own items." AppsReadsAndWrites
+    (MkNonEmpty (MkToolOf (QueryProgram itemsByStandard) "Items by standard" Unconfirmed UiNone)
+      [MkToolOf (UpdateProgramOf align) "Align an item"
+         (Elicit "Align this item to the standard?"
+           [ChoiceField "reason" "Reason" "Why the item is aligned"
+             (MkNonEmpty (MkConfirmOption "teaches" "It teaches the standard")
+               [MkConfirmOption "assesses" "It assesses the standard"])])
+         UiNone])
     []
 
 ||| The installation: one layer, every declaration of the fixture.
@@ -210,7 +225,7 @@ installation =
     , DeclaresRelation Featured, DeclaresRelation Item, DeclaresRelation Alignment
     , DeclaresConstraint alignedItem
     , DeclaresQuery itemsByStandard
-    , DeclaresClaims Session
+    , DeclaresClaims Session, DeclaresClaims Staff
     , DeclaresUpdateProgram align
     , DeclaresPrincipal Author
     , DeclaresPolicy authorReadsItems, DeclaresPolicy authorReadsAlignments, DeclaresPolicy authorAligns

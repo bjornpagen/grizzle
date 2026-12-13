@@ -125,7 +125,8 @@ data FieldType : ScalarTy -> Type where
   FDate : FieldType TyDate
   FTimestamp : FieldType TyTimestamp
   FUuid : FieldType TyUuid
-  FBytea : FieldType TyBytea
+  ||| A bytea within the byte bound, any bytes or a valid UTF-8 encoding, stored exactly as given.
+  FBytea : (bytes : MaxBytes) -> (content : ByteContent) -> FieldType TyBytea
   FSha256 : FieldType TySha256
   FInet : FieldType TyInet
   FCidr : FieldType TyCidr
@@ -198,7 +199,7 @@ typeDesc _ FMoney = Done (TypeScalar ScalarMoney)
 typeDesc _ FDate = Done (TypeScalar ScalarDate)
 typeDesc _ FTimestamp = Done (TypeScalar ScalarTimestamp)
 typeDesc _ FUuid = Done (TypeScalar ScalarUuid)
-typeDesc _ FBytea = Done (TypeScalar ScalarBytea)
+typeDesc at (FBytea bytes content) = mapOutcome (\b => TypeBytea b content) (boundDesc at bytes)
 typeDesc _ FSha256 = Done (TypeScalar ScalarSha256)
 typeDesc _ FInet = Done (TypeScalar ScalarInet)
 typeDesc _ FCidr = Done (TypeScalar ScalarCidr)

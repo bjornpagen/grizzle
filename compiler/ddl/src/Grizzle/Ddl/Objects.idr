@@ -74,7 +74,6 @@ scalarType _ ScalarFloat8    = Done (TyBuiltin TFloat8)
 scalarType _ ScalarDate      = Done (TyBuiltin TDate)
 scalarType _ ScalarTimestamp = Done (TyBuiltin TTimestamptz)
 scalarType _ ScalarUuid      = Done (TyBuiltin TUuid)
-scalarType _ ScalarBytea     = Done (TyBuiltin TBytea)
 scalarType _ ScalarInet      = Done (TyBuiltin TInet)
 scalarType _ ScalarCidr      = Done (TyBuiltin TCidr)
 scalarType p k               = notYet p ("the scalar type " ++ scalarKindText k)
@@ -83,6 +82,11 @@ scalarType p k               = notYet p ("the scalar type " ++ scalarKindText k)
 textChecks : ByteBoundDesc -> List (String, CheckPred)
 textChecks BytesUnbounded  = [("nfc", NfcCheck)]
 textChecks (BytesAtMost n) = [("bytes", ByteBoundCheck (integerToNat n.value)), ("nfc", NfcCheck)]
+
+-- A bytea's byte bound, when it has one, is a CHECK.
+byteaChecks : ByteBoundDesc -> List (String, CheckPred)
+byteaChecks BytesUnbounded  = []
+byteaChecks (BytesAtMost n) = [("bytes", ByteBoundCheck (integerToNat n.value))]
 
 -- Every refinement type by name: its layer and its own path.
 Refinements : Type
@@ -100,6 +104,8 @@ resolveBase p (TypeText (_ :: _) _)          = notYet p "a text pattern"
 resolveBase p (TypeRefinement _)             = notYet p "a refinement type over a refinement type"
 resolveBase p (TypeRange _)                  = notYet p "a range type"
 resolveBase p (TypeVector _)                 = notYet p "a vector type"
+resolveBase _ (TypeBytea b ContentOpaque)    = Done (MkResolved (TyBuiltin TBytea) (byteaChecks b) FromAttributeType)
+resolveBase p (TypeBytea _ ContentUtf8)      = notYet p "a UTF-8 bytea's validity check"
 resolveBase p (TypeSearch _)                 = notYet p "a text search type"
 resolveBase p (TypeSum _)                    = notYet p "a sum-typed value"
 resolveBase p (TypeEnum _ _)                 = notYet p "an enumeration-typed value"

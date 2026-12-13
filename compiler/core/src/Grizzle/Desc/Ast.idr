@@ -1,4 +1,4 @@
-||| The schema description (`SemanticDesc`) and its compile input, node for node as docs/desc.md states them
+||| The schema description (`SemanticDesc`) and its compile input, node for node as packages/schema's desc.ts states them
 ||| (format `grizzle.desc`, version 3). Every node of the document is one type here, named `<node>Desc`; a record keeps
 ||| the document's member names (`modulePath`, `exportName` and `whereConjuncts` stand for `module`, `export` and
 ||| `where`, which Idris reserves), and a sum has one constructor per `kind`, its members in the document's order.
@@ -200,14 +200,14 @@ Eq ProjectPath where
 public export
 data ScalarKind
   = ScalarBool | ScalarInt2 | ScalarInt4 | ScalarInt8 | ScalarNatural | ScalarFloat4 | ScalarFloat8 | ScalarMoney
-  | ScalarDate | ScalarTimestamp | ScalarUuid | ScalarBytea | ScalarSha256 | ScalarInet | ScalarCidr
+  | ScalarDate | ScalarTimestamp | ScalarUuid | ScalarSha256 | ScalarInet | ScalarCidr
 
-||| Every scalar kind, in docs/desc.md's order.
+||| Every scalar kind, in packages/schema's desc.ts order.
 public export
 scalarKinds : List ScalarKind
 scalarKinds =
   [ ScalarBool, ScalarInt2, ScalarInt4, ScalarInt8, ScalarNatural, ScalarFloat4, ScalarFloat8, ScalarMoney
-  , ScalarDate, ScalarTimestamp, ScalarUuid, ScalarBytea, ScalarSha256, ScalarInet, ScalarCidr ]
+  , ScalarDate, ScalarTimestamp, ScalarUuid, ScalarSha256, ScalarInet, ScalarCidr ]
 
 public export
 scalarKindText : ScalarKind -> String
@@ -222,7 +222,6 @@ scalarKindText ScalarMoney = "money"
 scalarKindText ScalarDate = "date"
 scalarKindText ScalarTimestamp = "timestamp"
 scalarKindText ScalarUuid = "uuid"
-scalarKindText ScalarBytea = "bytea"
 scalarKindText ScalarSha256 = "sha256"
 scalarKindText ScalarInet = "inet"
 scalarKindText ScalarCidr = "cidr"
@@ -234,6 +233,10 @@ data NumericPrecisionDesc = PrecisionAny | PrecisionIntegral | PrecisionFixed Sa
 
 public export
 data ByteBoundDesc = BytesUnbounded | BytesAtMost SafeInt
+
+||| What a bytea holds: any bytes, or a valid UTF-8 encoding (refused otherwise, never normalized).
+public export
+data ByteContent = ContentOpaque | ContentUtf8
 
 ||| A text search configuration is Grizzle.Types' `SearchConfig`.
 public export
@@ -272,6 +275,8 @@ data TypeDesc : Type where
   TypeText : (patterns : List PatternDesc) -> (bytes : ByteBoundDesc) -> TypeDesc
   TypeRange : (endpoint : TypeDesc) -> TypeDesc
   TypeVector : (dimensions : SafeInt) -> TypeDesc
+  ||| At most `bytes` bytes, stored exactly as given.
+  TypeBytea : (bytes : ByteBoundDesc) -> (content : ByteContent) -> TypeDesc
   TypeSearch : (configuration : SearchConfig) -> TypeDesc
   TypeRefinement : (name : Name) -> TypeDesc
   TypeSum : (name : Name) -> TypeDesc
@@ -312,7 +317,7 @@ public export
 compareOps : List CompareOp
 compareOps = [CompareEq, CompareNe, CompareLt, CompareLe, CompareGt, CompareGe]
 
-||| The scalar catalogue, in docs/desc.md's order.
+||| The scalar catalogue, in packages/schema's desc.ts order.
 public export
 data ComputeFn
   = FnAdd | FnSub | FnMul | FnDiv | FnMod | FnNeg | FnQuot | FnAbs | FnSign | FnRound | FnTrunc | FnCeil | FnFloor
@@ -419,7 +424,7 @@ computeFnText FnFramedSha256 = "framedSha256"
 computeFnText FnShard = "shard"
 
 mutual
-  ||| A term or predicate (docs/desc.md 2.5). Leaves name what a context binds.
+  ||| A term or predicate. Leaves name what a context binds.
   public export
   data ExprDesc : Type where
     ExprAttribute : (atom : Nat) -> (attribute : Name) -> ExprDesc
@@ -482,7 +487,7 @@ mutual
   data CaseArmDesc : Type where
     MkCaseArm : (tag : Name) -> (value : ExprDesc) -> CaseArmDesc
 
-  ||| What an atom reads (docs/desc.md 2.6).
+  ||| What an atom reads.
   public export
   data SourceDesc : Type where
     SourceRelation : (name : Name) -> SourceDesc
@@ -704,7 +709,7 @@ record SideDesc where
   relation : Name
   ||| A sequence.
   terms : NonEmpty TermDesc
-  ||| docs/desc.md's `where`: its conjuncts, a set.
+  ||| The wire's `where`: its conjuncts, a set.
   whereConjuncts : List ExprDesc
 
 public export
@@ -907,9 +912,6 @@ record PolicyDesc where
   rule : PolicyRuleDesc
 
 public export
-data PrincipalClaimsDesc = ClaimsAnonymous | ClaimsToken Name
-
-public export
 data ReleaseKind = ReleaseGuarded | ReleaseInteractive
 
 public export
@@ -928,7 +930,8 @@ public export
 record PrincipalDesc where
   constructor MkPrincipal
   name : Name
-  claims : PrincipalClaimsDesc
+  ||| The claims declarations it reads, each by its own source (a set; none for an anonymous principal).
+  claims : List Name
   ||| A set (queries and relations).
   reads : List Name
   ||| A set (update programs).
@@ -966,10 +969,35 @@ data ToolUiDesc : Type where
   UiApp : (resource : Name) -> (visibility : Visibility) -> ToolUiDesc
   UiViewless : (visibility : Visibility) -> ToolUiDesc
 
+||| One option of a choice: its value and the title a person sees.
+public export
+record ConfirmOptionDesc where
+  constructor MkConfirmOption
+  value : String
+  title : String
+
+||| A field a person fills to confirm a call (every one required).
+public export
+data ConfirmFieldDesc : Type where
+  FieldBoolean : (name : Name) -> (title : String) -> (description : String) -> ConfirmFieldDesc
+  FieldText : (name : Name) -> (title : String) -> (description : String) -> ConfirmFieldDesc
+  ||| `options` a sequence.
+  FieldChoice : (name : Name) -> (title : String) -> (description : String) -> (options : NonEmpty ConfirmOptionDesc)
+             -> ConfirmFieldDesc
+
+||| Whether a person confirms each call of a write's tool over MCP's form elicitation: no, or by a form stating
+||| `message` and the call's arguments and asking `fields` (a sequence) in order.
+public export
+data ConfirmDesc : Type where
+  ConfirmNone : ConfirmDesc
+  ConfirmElicit : (message : String) -> (fields : List ConfirmFieldDesc) -> ConfirmDesc
+
 public export
 record ToolDesc where
   constructor MkTool
   program : Name
+  title : String
+  confirm : ConfirmDesc
   ui : ToolUiDesc
 
 public export
@@ -1022,7 +1050,7 @@ record RouteDesc where
 public export
 data EndpointDesc : Type where
   ||| `tools` and `resources` sets.
-  EndpointMcp : (name : Name) -> (loginRole : Name) -> (principal : Name) -> (description : String) -> (apps : Apps)
+  EndpointMcp : (name : Name) -> (title : String) -> (loginRole : Name) -> (principal : Name) -> (description : String) -> (apps : Apps)
              -> (tools : NonEmpty ToolDesc) -> (resources : List McpResourceDesc) -> EndpointDesc
   ||| `routes` a set.
   EndpointHttp : (name : Name) -> (loginRole : Name) -> (principal : Name) -> (routes : NonEmpty RouteDesc)
@@ -1319,7 +1347,7 @@ public export
 formatVersion : Integer
 formatVersion = 3
 
-||| Whether the emit map names declarations of a kind (docs/desc.md's `DeclKind`): every kind of Grizzle.Types' but
+||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.
 public export
 isExportKind : DeclKind -> Bool
@@ -1340,7 +1368,7 @@ isExportKind DeclLoginRole = True
 isExportKind DeclEndpoint = True
 isExportKind DeclFlow = True
 
-||| The kinds the emit map names, in docs/desc.md's order.
+||| The kinds the emit map names, in desc.ts's order.
 public export
 exportKinds : List DeclKind
 exportKinds =
@@ -1374,9 +1402,9 @@ record Export where
   kind : DeclKind
   0 exportable : isExportKind kind = True
   name : Name
-  ||| docs/desc.md's `module`.
+  ||| The wire's `module`.
   modulePath : ProjectPath
-  ||| docs/desc.md's `export`.
+  ||| The wire's `export`.
   exportName : Name
 
 public export
@@ -1385,7 +1413,7 @@ record EmitMap where
   ||| A set.
   exports : List Export
 
-||| Where one node was built: its preorder index in the description (docs/desc.md 1.10), its file's index in `files`,
+||| Where one node was built: its preorder index in the description, its file's index in `files`,
 ||| and a 1-based line and column.
 public export
 record NodeSpan where

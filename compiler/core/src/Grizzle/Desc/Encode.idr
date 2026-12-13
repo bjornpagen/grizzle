@@ -1,4 +1,4 @@
-||| The canonical writer of the schema description (docs/desc.md section 1): every node to its one `Json` value, every
+||| The canonical writer of the schema description: every node to its one `Json` value, every
 ||| object's members sorted by their names' bytes, every set sorted by its elements' canonical text without duplicates,
 ||| `schemas` in its one admissible order; `printJson` then writes the one text. The description alone is hashed
 ||| (`descDigest`); the compile input's sidecars are written beside it and never hashed.
@@ -101,6 +101,11 @@ type (TypeNumeric p) = arm "numeric" [("precision", numericPrecision p)]
 type (TypeText ps b) = arm "text" [("patterns", set (map pattern ps)), ("bytes", byteBound b)]
 type (TypeRange e) = arm "range" [("endpoint", type e)]
 type (TypeVector d) = arm "vector" [("dimensions", int d)]
+type (TypeBytea b c) = arm "bytea" [("bytes", byteBound b), ("content", content c)]
+  where
+    content : ByteContent -> Json
+    content ContentOpaque = arm "opaque" []
+    content ContentUtf8 = arm "utf8" []
 type (TypeSearch c) = arm "search" [("configuration", str (searchConfigText c))]
 type (TypeRefinement n) = arm "refinement" [("name", name n)]
 type (TypeSum n) = arm "sum" [("name", name n)]
@@ -447,14 +452,11 @@ policy p = obj [("principal", name p.principal), ("relation", name p.relation), 
 
 principal : PrincipalDesc -> Json
 principal p =
-  obj [ ("name", name p.name), ("claims", cl p.claims), ("reads", names p.reads), ("updates", names p.updates)
+  obj [ ("name", name p.name), ("claims", names p.claims), ("reads", names p.reads), ("updates", names p.updates)
       , ("releases", set (map release p.releases)), ("hiddenReads", names p.hiddenReads) ]
   where
     release : ReleaseDesc -> Json
     release r = obj [("relation", name r.relation), ("kind", str (releaseKindText r.kind))]
-    cl : PrincipalClaimsDesc -> Json
-    cl ClaimsAnonymous = arm "anonymous" []
-    cl (ClaimsToken n) = arm "token" [("claims", name n)]
 
 loginRole : LoginRoleDesc -> Json
 loginRole l =
@@ -462,8 +464,18 @@ loginRole l =
       , ("slaMillis", int l.slaMillis) ]
 
 tool : ToolDesc -> Json
-tool t = obj [("program", name t.program), ("ui", ui t.ui)]
+tool t = obj [("program", name t.program), ("title", str t.title), ("confirm", confirm t.confirm), ("ui", ui t.ui)]
   where
+    option : ConfirmOptionDesc -> Json
+    option o = obj [("value", str o.value), ("title", str o.title)]
+    field : ConfirmFieldDesc -> Json
+    field (FieldBoolean n ti d) = arm "boolean" [("name", name n), ("title", str ti), ("description", str d)]
+    field (FieldText n ti d) = arm "text" [("name", name n), ("title", str ti), ("description", str d)]
+    field (FieldChoice n ti d os) =
+      arm "choice" [("name", name n), ("title", str ti), ("description", str d), ("options", seqNE (mapNE option os))]
+    confirm : ConfirmDesc -> Json
+    confirm ConfirmNone = arm "none" []
+    confirm (ConfirmElicit m fs) = arm "elicit" [("message", str m), ("fields", seq (map field fs))]
     ui : ToolUiDesc -> Json
     ui UiNone = arm "none" []
     ui (UiApp r v) = arm "app" [("resource", name r), ("visibility", str (visibilityText v))]
@@ -484,8 +496,8 @@ route : RouteDesc -> Json
 route r = obj [("method", str (methodText r.method)), ("path", str r.path), ("program", name r.program)]
 
 endpoint : EndpointDesc -> Json
-endpoint (EndpointMcp n l p d a ts rs) =
-  arm "mcp" [ ("name", name n), ("loginRole", name l), ("principal", name p), ("description", str d)
+endpoint (EndpointMcp n ti l p d a ts rs) =
+  arm "mcp" [ ("name", name n), ("title", str ti), ("loginRole", name l), ("principal", name p), ("description", str d)
             , ("apps", str (appsText a)), ("tools", setNE (mapNE tool ts)), ("resources", set (map mcpResource rs)) ]
 endpoint (EndpointHttp n l p rs) =
   arm "http" [("name", name n), ("loginRole", name l), ("principal", name p), ("routes", setNE (mapNE route rs))]
@@ -678,7 +690,7 @@ order (S k) all' written ls =
     Found (i, s) => s :: order k all' (s.name.text :: written) (removeAt i ls)
     Missing => map snd (sortBy (\a, b => compare (snd a).name.text (snd b).name.text) ls)
 
-||| The layers in their one admissible order (docs/desc.md 2.1): each after all its bases, the least name first among
+||| The layers in their one admissible order: each after all its bases, the least name first among
 ||| the layers that may come next. O(n^2 (1 + b)) for n layers of at most b bases: a description has a few layers.
 export
 canonicalSchemas : NonEmpty SchemaDesc -> NonEmpty SchemaDesc
@@ -704,7 +716,7 @@ export
 descDigestDomain : DigestDomain
 descDigestDomain = digestDomain "grizzle.desc.v3" Refl
 
-||| The installation's identity (docs/desc.md 1, item 8): SHA-256 of `grizzle.desc.v3`, one 0x00 byte, and the
+||| The installation's identity: SHA-256 of `grizzle.desc.v3`, one 0x00 byte, and the
 ||| description's canonical text. The sidecars are never hashed.
 export
 descDigest : SemanticDesc -> Digest
@@ -756,7 +768,7 @@ emitMap m = obj [("exports", set (map export' m.exports))]
     export' e = obj [ ("kind", str (declKindText e.kind)), ("name", name e.name), ("module", str e.modulePath.text)
                     , ("export", name e.exportName) ]
 
-||| The compile input's member holding the description (docs/desc.md section 1).
+||| The compile input's member holding the description.
 export
 descriptionMember : String
 descriptionMember = "description"
@@ -774,7 +786,7 @@ encodeInput : CompileInput -> String
 encodeInput i = printJson (encodeInputJson i)
 
 ------------------------------------------------------------------------------------------------------------------------
--- Preorder indices (docs/desc.md 1, item 10)
+-- Preorder indices
 ------------------------------------------------------------------------------------------------------------------------
 
 mutual
@@ -865,7 +877,7 @@ mutual
         (c', as') = walkElements (at + c) (S i) js later
     in (c + c', map missing none ++ as ++ as')
 
-||| The preorder indices (docs/desc.md 1, item 10) of the description's nodes at `paths` (each relative to the
+||| The preorder indices of the description's nodes at `paths` (each relative to the
 ||| description, which is node 0), in the paths' order: one walk of the description's canonical value. Missing where a
 ||| path names no object.
 export

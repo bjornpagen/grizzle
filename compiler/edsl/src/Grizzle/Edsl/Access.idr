@@ -50,15 +50,13 @@ data Release : Type where
 releaseDesc : Release -> Outcome ReleaseDesc
 releaseDesc (ReleaseOf r k) = mapOutcome (\n => MkRelease n k) (relationName r)
 
-||| Whose claims a principal reads: none (anonymous), or a claims record's.
+||| A claims record a principal reads (a principal reading none is anonymous).
 public export
 data PrincipalClaims : Type where
-  Anonymous : PrincipalClaims
-  ByToken : Claims sn ch -> PrincipalClaims
+  ReadsClaims : Claims sn ch -> PrincipalClaims
 
-principalClaimsDesc : PrincipalClaims -> Outcome PrincipalClaimsDesc
-principalClaimsDesc Anonymous = Done ClaimsAnonymous
-principalClaimsDesc (ByToken c) = mapOutcome ClaimsToken (claimsName c)
+principalClaimsName : PrincipalClaims -> Outcome Name
+principalClaimsName (ReadsClaims c) = claimsName c
 
 ||| A principal of a layer.
 public export
@@ -72,16 +70,16 @@ public export
 data Updates : Type where
   MkUpdates : UpdateProgram sn p -> Updates
 
-||| `principal Qti "author" (ByToken Session) [ReadsQuery itemsByStandard] [MkUpdates align] [] []`.
+||| `principal Qti "author" [ReadsClaims Session] [ReadsQuery itemsByStandard] [MkUpdates align] [] []`.
 export
 principal :
-  {sn : SchemaName} -> Layer sn -> String -> PrincipalClaims -> List Readable -> List Updates ->
+  {sn : SchemaName} -> Layer sn -> String -> List PrincipalClaims -> List Readable -> List Updates ->
   List Release -> List Readable -> Principal sn
 principal _ s cl reads updates releases hidden =
   let at = MkDeclPath DeclPrincipal (MkQualName sn s)
       n = nameOf at "a principal" s in
   MkPrincipalDecl n
-    (lift3 (\nm, c, (rs, (us, (rel, hid))) => MkPrincipal nm c rs us rel hid) n (principalClaimsDesc cl)
+    (lift3 (\nm, c, (rs, (us, (rel, hid))) => MkPrincipal nm c rs us rel hid) n (gatherAll principalClaimsName cl)
       (both (gatherAll readableName reads)
         (both (gatherAll (\(MkUpdates u) => programName u) updates)
           (both (gatherAll releaseDesc releases) (gatherAll readableName hidden)))))
@@ -164,10 +162,33 @@ programNameOf : Program -> Outcome Name
 programNameOf (QueryProgram q) = queryName q
 programNameOf (UpdateProgramOf u) = programName u
 
-||| An MCP tool: a program and the view it shows.
+||| A field a confirmation form asks, by its name, title and description: a yes or no, a text, or one of its options.
+public export
+data ConfirmField : Type where
+  BooleanField : (name : String) -> (title : String) -> (description : String) -> ConfirmField
+  TextField : (name : String) -> (title : String) -> (description : String) -> ConfirmField
+  ChoiceField : (name : String) -> (title : String) -> (description : String) -> NonEmpty ConfirmOptionDesc ->
+                ConfirmField
+
+||| Whether a person confirms each call of a tool: no, or by a form stating a message and asking its fields in order.
+public export
+data Confirm : Type where
+  Unconfirmed : Confirm
+  Elicit : (message : String) -> List ConfirmField -> Confirm
+
+confirmDesc : DeclPath -> Confirm -> Outcome ConfirmDesc
+confirmDesc _ Unconfirmed = Done ConfirmNone
+confirmDesc at (Elicit m fs) = mapOutcome (ConfirmElicit m) (gatherAll field fs)
+  where
+    field : ConfirmField -> Outcome ConfirmFieldDesc
+    field (BooleanField n t d) = mapOutcome (\x => FieldBoolean x t d) (nameOf at "a confirmation field" n)
+    field (TextField n t d) = mapOutcome (\x => FieldText x t d) (nameOf at "a confirmation field" n)
+    field (ChoiceField n t d os) = mapOutcome (\x => FieldChoice x t d os) (nameOf at "a confirmation field" n)
+
+||| An MCP tool: a program, its title, whether a person confirms each call, and the view it shows.
 public export
 data Tool : Type where
-  MkToolOf : Program -> ToolUiDesc -> Tool
+  MkToolOf : Program -> (title : String) -> Confirm -> ToolUiDesc -> Tool
 
 ||| An HTTP route: a path and a program; a GET runs a query, a POST any program.
 public export
@@ -188,14 +209,14 @@ record Endpoint (0 sn : SchemaName) where
 ||| An MCP endpoint serving `tools` (and `resources`) to `principal` through `loginRole`.
 export
 mcp :
-  {sn : SchemaName} -> Layer sn -> String -> LoginRole lr -> Principal ps -> (description : String) -> Apps ->
-  NonEmpty Tool -> List McpResourceDesc -> Endpoint sn
-mcp _ s lr p description apps tools resources =
+  {sn : SchemaName} -> Layer sn -> String -> (title : String) -> LoginRole lr -> Principal ps -> (description : String) ->
+  Apps -> NonEmpty Tool -> List McpResourceDesc -> Endpoint sn
+mcp _ s title lr p description apps tools resources =
   let at = MkDeclPath DeclEndpoint (MkQualName sn s) in
   MkEndpointDecl
-    (lift3 (\nm, (l, pr), ts => EndpointMcp nm l pr description apps ts resources)
+    (lift3 (\nm, (l, pr), ts => EndpointMcp nm title l pr description apps ts resources)
       (nameOf at "an endpoint" s) (both (loginRoleName lr) (principalName p))
-      (gatherNE (\(MkToolOf prog ui) => mapOutcome (\pn => MkTool pn ui) (programNameOf prog)) tools))
+      (gatherNE (\(MkToolOf prog ti c ui) => lift2 (\pn, cd => MkTool pn ti cd ui) (programNameOf prog) (confirmDesc at c)) tools))
 
 ||| An HTTP endpoint serving `routes` to `principal` through `loginRole`.
 export
