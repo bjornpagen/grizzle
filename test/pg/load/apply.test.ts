@@ -22,7 +22,7 @@
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Equal, Option, Record as Rec, String as Str } from "effect"
 import {
 	appliedPath,
@@ -372,7 +372,16 @@ export const aBulkLoadStoresAndRefusesExactlyWhatTheServedPathDoesInItsBatchsSer
 			kind: "second-implementation",
 			name: "the served per-call path in the batch's serial order through the same role (QTI's P2 loader), the program compiled unloaded"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/load/apply.test.ts#aBulkLoadStoresAndRefusesExactlyWhatTheServedPathDoesInItsBatchsSerialOrder:-:0.1.1.0.0.0.0.1.3.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1"
+				),
+				reason:
+					"doc0 book 1 ordinal taken, doc1 book 2 crash and cut, doc2 book 1 n 1 (G's wave 1 on real14-H): doc1's call, refused at its ordinal guard, was done before it waited on the kill's blocker, and the driver sent the run again, doc2's Stamp stored twice; a call done first is the run's outcome (apply.fixtures appliedPath)",
+				since: "2026-12-13"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/load/derive.ts",
