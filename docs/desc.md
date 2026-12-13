@@ -1,4 +1,4 @@
-# The schema description (format `grizzle.desc`, version 2)
+# The schema description (format `grizzle.desc`, version 3)
 
 This is the normative specification of the schema description (`SemanticDesc`), the one input of grizzle's engine
 (`grizzle-compile`) and the contract between the two APIs that write it (the TypeScript API,
@@ -20,7 +20,7 @@ The engine reads one **compile input** per installation:
 
 | Node | Members |
 |---|---|
-| `CompileInput` | `format: "grizzle.desc"`, `version: 2`, `description: SemanticDesc`, `spans: SpanTable`, `emit: EmitMap` |
+| `CompileInput` | `format: "grizzle.desc"`, `version: 3`, `description: SemanticDesc`, `spans: SpanTable`, `emit: EmitMap` |
 | `SpanTable` | `files: string[]` **set** (every file a span names, by its path from the project root), `spans: NodeSpan[]` **seq** (ascending by `node`, each node once) |
 | `NodeSpan` | `node: int` (a node's preorder index in `description`, item 10), `file: int` (an index into `files`), `line: int`, `column: int` (1-based) |
 | `EmitMap` | `exports: Export[]` **set** |
@@ -48,7 +48,7 @@ Its one wire format is **canonical JSON**, UTF-8, with no byte order mark and no
    is written in its order, which is meaning. A set is written sorted ascending by the bytes of each element's
    canonical text, and holds no two equal elements.
 8. **Digest.** An installation's identity is `descDigest`, the lowercase hexadecimal SHA-256 of the bytes
-   `grizzle.desc.v2`, one 0x00 byte, then the canonical text of `description`. The sidecars are never hashed: a
+   `grizzle.desc.v3`, one 0x00 byte, then the canonical text of `description`. The sidecars are never hashed: a
    description moved to other lines, files or modules has the same digest, and one whose sets were built in another
    order has the same text and the same digest.
 9. **JCS.** Every member name is ASCII and every number an integer in the safe range, so the canonical text is the
@@ -67,7 +67,8 @@ file. Every such refusal is a writer's bug, never the author's: an author's mist
 the engine's checker, at the author's span.
 
 **Version.** Any change to a node of this document (a member, an arm, a set or sequence ruling) is a new version,
-stated here in the same change; a reader reads exactly its own version.
+stated here in the same change; a reader reads exactly its own version. No installation holds a description: every `grizzle generate`
+writes it afresh from the schema modules, so the writer of the new version is its whole format migration.
 
 **What the TypeScript writer spans.** Every declaration (schema layer, refinement, enumerated and sum type, relation,
 constraint, lock group, function, claims, policy, query, update program, principal, login role, endpoint, flow, task,
@@ -238,7 +239,8 @@ A result leaving the database is ordered by its key ascending unless an `order` 
 
 | Node | Arms / members |
 |---|---|
-| `UpdateProgram` | `name`, `mode: "call" \| "load"`, `params: Param[]` **set**, `changes` (a NonEmpty **set** of `Change`), `reads: ReadBack[]` **set** |
+| `UpdateProgram` | `name`, `mode: "call" \| "load"`, `params: Param[]` **set**, `changes` (a NonEmpty **set** of `Change`), `reads: ReadBack[]` **set**, `expected: Expected[]` **set** (no two of one `arm` or one `constraint`) |
+| `Expected` | `constraint: string` (a key or inclusion constraint the program can name, which one of the program's changes can raise), `arm: string` (the success arm the call answers with when it is raised, beside its refusals; every other constraint the program can raise is a refusal) |
 | `Change` | `op: "insert" \| "put" \| "update" \| "delete"`, `relation`, `tuples: Tuples`, `guards: Expr[]` **set** (leaves: `row`, `param`, `claim`; the call is refused unless every guard holds of every tuple) |
 | `Tuples` | `{kind:"param", name}` (a relation parameter) \| `{kind:"expr", body: RelationExpr}` |
 | `ReadBack` | `name`, `body: RelationExpr` |
@@ -322,7 +324,7 @@ export const Item = Qti.relation("Item", { id: ItemId, title: g.str.bytes(200) }
 Its compile input, as the TypeScript writer writes it (its canonical text is this, on one line, with no whitespace):
 
 ```json
-{"description":{"root":"Qti","schemas":[{"bases":[],"claims":[],"constraints":[],"endpoints":[],"enumerations":[],"flows":[],"functions":[],"lockGroups":[],"loginRoles":[],"name":"Qti","policies":[],"principals":[],"queries":[],"refinements":[{"base":{"bytes":{"kind":"unbounded"},"kind":"text","patterns":[{"flags":["u"],"source":"^i_[0-9a-z]{1,32}$"}]},"check":{"kind":"none"},"name":"ItemId"}],"relations":[{"definition":{"attributes":[{"name":"id","type":{"kind":"refinement","name":"ItemId"},"writing":{"kind":"caller"}},{"name":"title","type":{"bytes":{"bytes":200,"kind":"atMost"},"kind":"text","patterns":[]},"writing":{"kind":"caller"}}],"kind":"base","writeMode":{"kind":"insertOnly"}},"key":["id"],"name":"Item"}],"sums":[],"updatePrograms":[]}]},"emit":{"exports":[{"export":"Item","kind":"relation","module":"src/qti.schema.ts","name":"Item"},{"export":"ItemId","kind":"refinement","module":"src/qti.schema.ts","name":"ItemId"},{"export":"Qti","kind":"schema","module":"src/qti.schema.ts","name":"Qti"}]},"format":"grizzle.desc","spans":{"files":["src/qti.schema.ts"],"spans":[{"column":22,"file":0,"line":4,"node":1},{"column":27,"file":0,"line":5,"node":2},{"column":25,"file":0,"line":6,"node":7}]},"version":2}
+{"description":{"root":"Qti","schemas":[{"bases":[],"claims":[],"constraints":[],"endpoints":[],"enumerations":[],"flows":[],"functions":[],"lockGroups":[],"loginRoles":[],"name":"Qti","policies":[],"principals":[],"queries":[],"refinements":[{"base":{"bytes":{"kind":"unbounded"},"kind":"text","patterns":[{"flags":["u"],"source":"^i_[0-9a-z]{1,32}$"}]},"check":{"kind":"none"},"name":"ItemId"}],"relations":[{"definition":{"attributes":[{"name":"id","type":{"kind":"refinement","name":"ItemId"},"writing":{"kind":"caller"}},{"name":"title","type":{"bytes":{"bytes":200,"kind":"atMost"},"kind":"text","patterns":[]},"writing":{"kind":"caller"}}],"kind":"base","writeMode":{"kind":"insertOnly"}},"key":["id"],"name":"Item"}],"sums":[],"updatePrograms":[]}]},"emit":{"exports":[{"export":"Item","kind":"relation","module":"src/qti.schema.ts","name":"Item"},{"export":"ItemId","kind":"refinement","module":"src/qti.schema.ts","name":"ItemId"},{"export":"Qti","kind":"schema","module":"src/qti.schema.ts","name":"Qti"}]},"format":"grizzle.desc","spans":{"files":["src/qti.schema.ts"],"spans":[{"column":22,"file":0,"line":4,"node":1},{"column":27,"file":0,"line":5,"node":2},{"column":25,"file":0,"line":6,"node":7}]},"version":3}
 ```
 
 ## 4. Who writes and reads it

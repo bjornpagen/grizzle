@@ -312,7 +312,8 @@ const schema = rec({
 					guards: set(expr)
 				})
 			),
-			reads: set(rec({ name: str, body: relationExpr }))
+			reads: set(rec({ name: str, body: relationExpr })),
+			expected: set(rec({ arm: str, constraint: str }))
 		})
 	),
 	principals: set(

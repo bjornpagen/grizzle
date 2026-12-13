@@ -23,9 +23,12 @@ export const itemsByTag = Web.query("itemsByTag", (q) => {
 })
 
 /** Tags items. */
-export const tagItems = Web.updateProgram("tagItems", "call", (u) => [
-	u.insert(Tag).fromInput("tags")
-])
+export const tagItems = Web.updateProgram(
+	"tagItems",
+	"call",
+	(u) => [u.insert(Tag).fromInput("tags")],
+	[]
+)
 
 export const Visitor = Web.principal("visitor", "anonymous", [itemsByTag], [tagItems], [], [])
 export const visitorReadsItems = Web.readPolicy(Visitor, Item, ["id", "title"], g.allTuples)

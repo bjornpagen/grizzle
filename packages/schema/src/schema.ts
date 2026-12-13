@@ -157,6 +157,12 @@ export interface Constraint<S extends string> extends Decl {
 	readonly schema: S
 }
 
+/** A key or inclusion constraint a program's changes may raise, answered as the named success arm, not refused. */
+export interface ExpectedOutcome<S extends string> {
+	readonly constraint: Constraint<S>
+	readonly arm: string
+}
+
 /** A relation's attributes, for a key or inclusion dependency: the relation and its attributes, in order. */
 export interface Columns<S extends string> {
 	readonly relation: Readable<S, Heading>
@@ -338,7 +344,8 @@ export interface SchemaToken<S extends string> extends Decl {
 	readonly updateProgram: (
 		name: string,
 		mode: "call" | "load",
-		body: (u: UpdateBuilder<S>) => ReadonlyArray<Change<S> | ReadBack<S>>
+		body: (u: UpdateBuilder<S>) => ReadonlyArray<Change<S> | ReadBack<S>>,
+		expected: ReadonlyArray<ExpectedOutcome<S>>
 	) => Program<S>
 
 	readonly principal: (
@@ -863,7 +870,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 
 		query: (n, body) => queryValue(here(), n, "many", body),
 		queryOne: (n, body) => queryValue(here(), n, "one", body),
-		updateProgram: (n, mode, body) => {
+		updateProgram: (n, mode, body, expected) => {
 			const span = here()
 			const params = paramsOf("parameters")
 			const items = body(updateBuilder<S>(name, params))
@@ -888,6 +895,20 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 							"GZ0101",
 							span,
 							`update program ${n} needs at least one change`
+						),
+						...expected.flatMap((e, i) =>
+							refusedWhen(
+								expected.some(
+									(o, j) =>
+										j < i &&
+										(o.arm === e.arm ||
+											(o.constraint.decl.schema.name === e.constraint.decl.schema.name &&
+												o.constraint.decl.name === e.constraint.decl.name))
+								),
+								"GZ0104",
+								span,
+								`update program ${n} names the arm ${JSON.stringify(e.arm)} or its constraint twice`
+							)
 						)
 					],
 					lowerable.kind === "nonEmpty"
@@ -910,7 +931,11 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 															)
 														]
 													: []
-											)
+											),
+											expected: expected.map((e) => ({
+												constraint: l.ref(e.constraint),
+												arm: e.arm
+											}))
 										},
 										span
 									)

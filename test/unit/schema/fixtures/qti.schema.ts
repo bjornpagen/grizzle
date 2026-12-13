@@ -88,14 +88,19 @@ export const TrigramCount = Qti.derived(
 export const Session = Qti.claims("Session", { sub: UserId }, g.claimsFrom.token)
 
 /** An author aligns their own item to a standard. */
-export const align = Qti.updateProgram("align", "call", (u) => [
-	u
-		.insert(Alignment)
-		.fromInput("tuples")
-		.where((t, s) =>
-			s.semijoin(Item, (m) => m.on("id", t.item).on("author", s.claim(Session, "sub")))
-		)
-])
+export const align = Qti.updateProgram(
+	"align",
+	"call",
+	(u) => [
+		u
+			.insert(Alignment)
+			.fromInput("tuples")
+			.where((t, s) =>
+				s.semijoin(Item, (m) => m.on("id", t.item).on("author", s.claim(Session, "sub")))
+			)
+	],
+	[{ constraint: alignedItem, arm: "unknownItem" }]
+)
 
 export const Author = Qti.principal("author", Session, [itemsByStandard], [align], [], [])
 export const authorReadsItems = Qti.readPolicy(Author, Item, ["id", "title"], g.allTuples)

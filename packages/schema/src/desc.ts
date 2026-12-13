@@ -15,7 +15,7 @@
 
 /** The format's name and version. A change to any shape below is a new version, stated in docs/desc.md. */
 export const descFormat = "grizzle.desc"
-export const descVersion = 2
+export const descVersion = 3
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -647,6 +647,13 @@ export interface UpdateProgram {
 	readonly params: ReadonlyArray<Param>
 	readonly changes: NonEmpty<Change>
 	readonly reads: ReadonlyArray<ReadBack>
+	readonly expected: ReadonlyArray<Expected>
+}
+
+/** A constraint a program's changes may raise as one of its outcomes, not a refusal: the constraint, by name, and the success arm it answers as. */
+export interface Expected {
+	readonly constraint: string
+	readonly arm: string
 }
 
 /** Where a claims record's facts come from: a verified Clerk token (its whole payload, or one claim's object), or the server's attestation. */
