@@ -34,7 +34,7 @@ import {
 } from "#compiler/ir/products.ts"
 import type { RegexRef } from "#compiler/ir/scalar.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
-import { type HeapBound, heapBoundsOf } from "#compiler/laws/model/rows.ts"
+import { type HeapBound, heapBoundsOf } from "#compiler/laws/model/heap-bounds.ts"
 import type { LivePlan } from "#compiler/live/notify.ts"
 import {
 	applyEntryOf,
@@ -184,8 +184,9 @@ export interface Installation extends InstallPlan {
 	 * its requests read it by: the table a request on one of them reads, which no relation's installed name is. */
 	readonly keyedTables: ReadonlyArray<KeyedTable>
 	/**
-	 * Each stored table whose keys' finite domains bound its rows, with the most bytes a row takes (laws/model/rows.ts
-	 * heapBoundsOf): what a reader prices a whole read of such a table by, at most its rows times its row bytes.
+	 * Each stored table whose keys' finite domains bound its rows, with the most bytes a row takes
+	 * (laws/model/heap-bounds.ts heapBoundsOf): what a reader prices a whole read of such a table by, at most its rows
+	 * times its row bytes.
 	 */
 	readonly heapBounds: ReadonlyArray<HeapBound>
 	/** What its planned graph decides the rule judge's and its captures' tests by (physical/ddl/rules.ts addRules
