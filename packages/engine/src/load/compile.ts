@@ -33,13 +33,7 @@ import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import type { ProgramDesc } from "#compiler/ir/desc.ts"
 import { loadAdmits, loadChecks, refillAdmits, temporaryTables } from "#compiler/load/checks.ts"
-import {
-	deltaAdded,
-	type DeriveSource,
-	refillStatements,
-	setRefills,
-	stagedAdded
-} from "#compiler/load/derive.ts"
+import { deltaAdded, type DeriveSource, setRefills, stagedAdded } from "#compiler/load/derive.ts"
 import {
 	addedTableOf,
 	type LoadRelation,
@@ -171,7 +165,7 @@ export interface LoadCheckText extends LoadStatementText {
  * added table (sql/ast.ts AddedTable: the twins, the load's refusals and each refill's delta and staged rows), whose
  * commands a load file prints; its statements, bound (LoadStatementText): its pre-insert checks, its strata, one
  * statement each, in its flight's order, its refills, in upkeep order, each its removal then its addition (load/types.ts
- * SetRefill), its checks, and the dropping of every stage's rows of documents from
+ * SetRefill `statements`), its checks, and the dropping of every stage's rows of documents from
  * `$1` on; and what its flight was proved by, whose units its borrow takes whole.
  */
 export interface CompiledLoadForm {
@@ -549,7 +543,7 @@ const compiledForm = (
 			answers: g.answers
 		})),
 		strata: flight.statements.map((s) => [staged(s.placed.ast, s.placed.names)] as const),
-		refills: refills.flatMap((r) => refillStatements(r).map((s) => bound(s, emptyNameMap))),
+		refills: refills.flatMap((r) => r.statements.map((s) => bound(s, emptyNameMap))),
 		checks: [
 			...checked.checks,
 			...flight.statements.flatMap((s, k) =>
