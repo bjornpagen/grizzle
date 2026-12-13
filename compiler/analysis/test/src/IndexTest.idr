@@ -24,7 +24,7 @@ item = MkQualName (MkSchemaName "s") "Item"
 
 deps : Dependencies
 deps = MkDependencies
-  (mapFromList [(item, MkRelDeps ["id", "title", "sku"] (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 2 []]) [] [1])])
+  (mapFromList [(item, MkRelDeps ["id", "title", "sku"] (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 2 []]) [1])])
   []
 
 nodeAt : JsonPath
@@ -71,8 +71,8 @@ tag = MkQualName (MkSchemaName "s") "Tag"
 
 joinDeps : Dependencies
 joinDeps = MkDependencies
-  (mapFromList [ (item, MkRelDeps ["id", "title", "sku"] (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 2 []]) [] [1])
-               , (tag, MkRelDeps ["tid", "item"] (MkNonEmpty (MkNonEmpty 0 []) []) [] []) ])
+  (mapFromList [ (item, MkRelDeps ["id", "title", "sku"] (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 2 []]) [1])
+               , (tag, MkRelDeps ["tid", "item"] (MkNonEmpty (MkNonEmpty 0 []) []) []) ])
   []
 
 joinRegion : Region

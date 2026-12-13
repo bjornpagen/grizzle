@@ -91,11 +91,12 @@ mutate_package-emptied-untested() { mutate_package-emptied "$1" && rm -r "$1/com
 
 # --- The compiler's claims -----------------------------------------------------------------------------------------
 
-# Move a premise past its timing boundary: every declared inclusion is a premise at every boundary, a deferred one
-# included at statement time (Analysis.Cover's implies).
+# Move a premise past its timing boundary: a statement-time goal is asked at the transaction's end, so a deferred
+# declaration becomes its premise (Analysis.Cover's boundaryOf; a Premise StatementEnd of a deferred declaration has no
+# value, so this is the well-typed form of the break).
 mutate_premise-timing-ignored() {
 	edit "$1/compiler/analysis/src/Grizzle/Analysis/Cover.idr" \
-		's/^    decl = filter (\\i => holdsAsLong i.incEnforcement goal.incEnforcement) decl0$/    decl = decl0/' '    decl = decl0'
+		's/^boundaryOf Immediate = StatementEnd$/boundaryOf Immediate = TransactionEnd/' 'boundaryOf Immediate = TransactionEnd'
 }
 
 # Erase a lock the robustness planner adds: a counterflow link inside a dangerous cycle takes no lock

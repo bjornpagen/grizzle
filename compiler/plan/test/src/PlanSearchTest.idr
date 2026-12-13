@@ -39,7 +39,7 @@ colOf i = MkColRef i (fromInteger (natToInteger i)) (spell (FenceColumn 0))
 probeOf : Nat -> RelSet -> List Access
 probeOf i needs =
   let d = MkSeekDemand (qn i) [] [] (ReadsColumns [0]) (MkDeclPath DeclSchema (qn i)) []
-      deps = MkDependencies (mapFromList [(qn i, MkRelDeps ["a"] (MkNonEmpty (MkNonEmpty 0 []) []) [] [])]) []
+      deps = MkDependencies (mapFromList [(qn i, MkRelDeps ["a"] (MkNonEmpty (MkNonEmpty 0 []) []) [])]) []
    in case planIndexes deps [d] of
         Done (MkPlanned ip (s :: [])) =>
           [MkAccess (IndexScan (seekIndex s) (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger i)))))

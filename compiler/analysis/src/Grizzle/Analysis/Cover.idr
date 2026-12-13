@@ -1,22 +1,30 @@
-||| The one prover, with an explicit goal.
+||| Inclusion implication, indexed by the boundary it is asked at.
 |||
-||| Every implication question the analyses ask of the schema's dependencies is one `Goal`, and `cover deps g` answers
-||| it with a proof `Cover deps g` (private constructors, minted here only, indexed by the dependencies it holds under)
-||| or `Missing`:
+||| `implies (premisesFor b decls) goal` answers whether the inclusion dependency `goal` holds at boundary `b` (the end of every
+||| statement, or the end of the transaction) in every state where the declarations due at `b` hold: an
+||| `Immediate` one is due at both boundaries, one enforced `AtCommit` only at the transaction's end. A `Premise b`
+||| carries that proof (`Due`), so a path for a statement-time goal cannot hold a deferred declaration: the type has
+||| no value for it.
 |||
-|||   - `KeyGoal rel cols`: the columns `cols` of `rel` contain a key of `rel` once closed under its functional
-|||     dependencies (attribute closure, Beeri and Bernstein 1979: each dependency counts down its distinct left-hand
-|||     columns);
-|||   - `InclusionGoal inc`: the inclusion dependency follows from the declared ones holding at least as long as it does
-|||     (an `Immediate` goal from `Immediate` ones alone) by reflexivity, projection and permutation, and transitivity,
-|||     the axioms Casanova, Fagin and Papadimitriou (1984) prove complete for inclusion dependencies; decided by a
-|||     breadth-first search over (relation, column sequence) states, each enqueued once;
-|||   - `PrefixGoal rel fixed order`: the longest leading run of distinct columns of `order` inside `fixed`, at least one.
+||| The search runs backwards. A declaration's target positions are distinct (a referenced key, checked by
+||| `mkInclusion`), so pulling the goal's whole target sequence back through one incoming declaration has one
+||| preimage or none, every repeated source position kept; the forward direction would carry a repeated source to
+||| every image, k^k sequences at width k. The incoming declarations due at `b` are indexed once, before the search,
+||| and passed to it; states are keyed by (qualified relation, ordered column sequence) and enqueued once. Each
+||| declaration composes projection, permutation and repetition of columns and transitivity (Casanova, Fagin and
+||| Papadimitriou 1984: complete for inclusion dependencies whose sides have distinct columns; with a repeated column
+||| on a goal's side or a declaration's source, sound, and completeness is not claimed).
 |||
-||| Keys and inclusion dependencies together have an undecidable implication problem; `cover` never mixes them, so a
-||| `Missing` means "not proved", never "false", and every proof is sound.
+||| Cost: the index is O(P log n) for declarations of total width P; a question pops each of its S states once, scans
+||| the premises into its relation (a pullback stops at the first column no target holds) and files each new state
+||| in a map keyed by (relation, k columns): O(S log R + E k log S) for E pullbacks tried, and the replay O(L (W log W))
+||| for a path of L hops of width W. The bound counts states, never declarations alone: a relation many declarations
+||| enter is scanned whole at each of its states.
 |||
-||| A region's facts reach a goal through `fixedColumns` (the columns of one atom whose classes are available) and
+||| A path the search returns is replayed forward by `replayPath`, a separate small checker, against the live
+||| declarations; only a replayed path becomes an `Implication`. `NotProved` means not proved, never false.
+|||
+||| A region's facts reach a seek through `fixedColumns` (the columns of one atom whose classes are available) and
 ||| `determinedColumns`.
 module Grizzle.Analysis.Cover
 
@@ -34,21 +42,13 @@ import Grizzle.Refusal
 -- ---------------------------------------------------------------------------------------------------------------
 -- Dependencies
 
-||| A functional dependency of one relation: `lhs` determines `rhs` (a computed attribute's inputs determine it).
-public export
-record Fd where
-  constructor MkFd
-  lhs : List Bits32
-  rhs : List Bits32
-
 ||| What one relation declares: its columns' names (in heading order), its keys (the primary key first, so never none),
-||| its other functional dependencies, and its columns whose values have no byte bound (a text no btree entry holds).
+||| and its columns whose values have no byte bound (a text no btree entry holds).
 public export
 record RelDeps where
   constructor MkRelDeps
   columnNames : List String
   relKeys : NonEmpty (NonEmpty Bits32)
-  relFds : List Fd
   noByteBound : List Bits32
 
 ||| A relation's column count.
@@ -56,33 +56,70 @@ export
 relArity : RelDeps -> Bits32
 relArity rd = cast (length rd.columnNames)
 
+||| A inclusion dependency `from[f1, f2, ..] ⊆ to[t1, t2, ..]`, its column pairs `(f_i, t_i)` in order (one list, so the two
+||| sides have one length by construction; a column may repeat on either side).
+public export
+record InclusionDep where
+  constructor MkInclusionDep
+  from : QualName
+  to : QualName
+  pairs : NonEmpty (Bits32, Bits32)
+
+export
+fromCols : InclusionDep -> List Bits32
+fromCols c = map fst (neToList c.pairs)
+
+export
+toCols : InclusionDep -> List Bits32
+toCols c = map snd (neToList c.pairs)
+
+export
+Eq InclusionDep where
+  MkInclusionDep a b ps == MkInclusionDep c d qs = a == c && b == d && neToList ps == neToList qs
+
+||| Whether no target position repeats.
+public export
+distinctTargets : NonEmpty (Bits32, Bits32) -> Bool
+distinctTargets ps = go (map snd (neToList ps)) emptyMap
+  where
+    go : List Bits32 -> TotalMap Bits32 () -> Bool
+    go [] _ = True
+    go (t :: ts) seen = if memberMap t seen then False else go ts (insertMap t () seen)
+
+||| A declared inclusion dependency: its constraint's path, its inclusion dependency, when it is enforced and what deleting a
+||| referenced row does. Its target positions are distinct (a referenced key is a permutation of distinct columns).
+public export
+record Inclusion where
+  constructor MkInclusion
+  incPath : DeclPath
+  incDep : InclusionDep
+  incEnforcement : InclusionEnforcement
+  incAction : InclusionAction
+  0 targetsDistinct : distinctTargets (pairs incDep) = True
+
+public export
+data InclusionCheck = IsInclusion Inclusion | TargetRepeats
+
+||| An inclusion dependency, or the refusal of one whose target positions repeat.
+export
+mkInclusion : DeclPath -> (c : InclusionDep) -> InclusionEnforcement -> InclusionAction -> InclusionCheck
+mkInclusion p c e a with (distinctTargets (pairs c)) proof distinct
+  _ | True = IsInclusion (MkInclusion p c e a distinct)
+  _ | False = TargetRepeats
+
 enforcementTag : InclusionEnforcement -> Nat
 enforcementTag Immediate = 0
 enforcementTag AtCommit = 1
 
-||| An inclusion dependency `incFrom[f1, f2, ..] ⊆ incTo[t1, t2, ..]`, its column pairs `(f_i, t_i)` in order (one list,
-||| so the two sides have one length by construction), and when it holds (Check.Schema's InclusionEnforcement: at
-||| every statement, or only at commit, when inside a transaction it is no premise).
-public export
-record Inclusion where
-  constructor MkInclusion
-  incFrom : QualName
-  incTo : QualName
-  incPairs : NonEmpty (Bits32, Bits32)
-  incEnforcement : InclusionEnforcement
-
-export
-fromCols : Inclusion -> List Bits32
-fromCols i = map fst (neToList i.incPairs)
-
-export
-toCols : Inclusion -> List Bits32
-toCols i = map snd (neToList i.incPairs)
+actionTag : InclusionAction -> Nat
+actionTag RestrictChildren = 0
+actionTag CascadeChildren = 1
 
 export
 Eq Inclusion where
-  MkInclusion a b ps t == MkInclusion c d qs u =
-    a == c && b == d && neToList ps == neToList qs && enforcementTag t == enforcementTag u
+  a == b = a.incPath == b.incPath && a.incDep == b.incDep
+           && enforcementTag a.incEnforcement == enforcementTag b.incEnforcement
+           && actionTag a.incAction == actionTag b.incAction
 
 ||| The schema's dependencies: each relation's, and the declared inclusion dependencies.
 public export
@@ -92,17 +129,19 @@ record Dependencies where
   inclusions : List Inclusion
 
 ||| The dependencies a checked schema declares: each relation's columns, keys (its primary key, then each declared
-||| key), its columns of no byte bound, and its inclusion dependencies with their enforcement. A computed attribute
-||| states no functional dependency here: inputs equal under PostgreSQL's `=` need not give equal outputs (numeric
-||| 1.0 = 1.00, yet their text differs), so its dependency waits on a proof its expression respects `=`. Every name a constraint states resolves (Check.Schema checked it), so one that
-||| does not is an internal compiler error, never a dependency quietly dropped.
+||| key) and columns of no byte bound, and its inclusion dependencies as Check.Schema resolved them (positions,
+||| enforcement and delete action, never looked up again). A
+||| computed attribute states no functional dependency: inputs equal under PostgreSQL's `=` need not give equal outputs
+||| (numeric 1.0 = 1.00, yet their text differs). Every name a key states resolves (Check.Schema checked it), so one
+||| that does not, or a referenced side whose positions repeat, is an internal compiler error, never a dependency
+||| quietly dropped.
 export
 dependenciesOf : CheckedSchema -> Outcome Dependencies
 dependenciesOf c =
   let rels = concatMap (\sd => map (\r => MkQualName (MkSchemaName sd.name.text) r.name.text) sd.relations)
                        (neToList (checkedDesc c).schemas)
    in andThen (gatherAll (\q => mapOutcome (\rd => (q, rd)) (relDeps q)) rels) (\entries =>
-        mapOutcome (\incs => MkDependencies (mapFromList entries) (concat incs)) (gatherAll inclusionsOut rels))
+        mapOutcome (MkDependencies (mapFromList entries)) (gatherAll inclusionOf (resolvedInclusions c)))
   where
     ice : String -> Outcome a
     ice what = Internal (MkIce ("Analysis.Cover.dependenciesOf: " ++ what))
@@ -116,17 +155,12 @@ dependenciesOf c =
 
     positions : QualName -> List String -> List String -> Outcome (NonEmpty Bits32)
     positions q names cols =
-      case neFromList cols of
-        EmptyList => ice ("a constraint of " ++ q.name ++ " names no column")
-        HasElements ne => gatherNe (neToList ne)
-      where
-        gatherNe : List String -> Outcome (NonEmpty Bits32)
-        gatherNe ns = andThen (gatherAll (\n => case position names n of
-                                                  Found p => Done p
-                                                  Missing => ice (q.name ++ "." ++ n ++ " is no column")) ns)
-                              (\ps => case neFromList ps of
-                                        HasElements k => Done k
-                                        EmptyList => ice ("a constraint of " ++ q.name ++ " names no column"))
+      andThen (gatherAll (\n => case position names n of
+                                  Found p => Done p
+                                  Missing => ice (q.name ++ "." ++ n ++ " is no column")) cols)
+              (\ps => case neFromList ps of
+                        HasElements k => Done k
+                        EmptyList => ice ("a constraint of " ++ q.name ++ " names no column"))
 
     keysOf : QualName -> List String -> List SchemaConstraint -> Outcome (List (NonEmpty Bits32))
     keysOf q names cs = gatherAll (\cols => positions q names cols) (concatMap keyCols cs)
@@ -156,140 +190,230 @@ dependenciesOf c =
       andThen (unbounded q names) (\texts =>
         case ks of
           [] => ice (q.name ++ " has no primary key")
-          (k :: rest) => Done (MkRelDeps names (MkNonEmpty k rest) [] texts)))
+          (k :: rest) => Done (MkRelDeps names (MkNonEmpty k rest) texts)))
 
-    inclusionsOut : QualName -> Outcome (List Inclusion)
-    inclusionsOut q = gatherAll out (concatMap outgoing (relationConstraints c q))
-      where
-        outgoing : SchemaConstraint -> List (DeclPath, QualName, List (String, String))
-        outgoing (InclusionOut path parent pairs) = [(path, parent, pairs)]
-        outgoing _ = []
-
-        out : (DeclPath, QualName, List (String, String)) -> Outcome Inclusion
-        out (path, parent, pairs) =
-          andThen (positions q (columnNamesOf c q) (map fst pairs)) (\fs =>
-          andThen (positions parent (columnNamesOf c parent) (map snd pairs)) (\ts =>
-          case (inclusionEnforcementOf c path, neFromList (zip (neToList fs) (neToList ts))) of
-            (Found e, HasElements ps) =>
-              if length (neToList fs) == length (neToList ts) then Done (MkInclusion q parent ps e)
-                else ice ("an inclusion dependency of " ++ q.name ++ " pairs columns of two counts")
-            (Missing, _) => ice ("an inclusion dependency of " ++ q.name ++ " has no enforcement")
-            (_, EmptyList) => ice ("an inclusion dependency of " ++ q.name ++ " pairs no column")))
+    -- Check.Schema's resolved inclusion, as it is: positions, enforcement and action decided once there
+    inclusionOf : ResolvedInclusion -> Outcome Inclusion
+    inclusionOf r = case mkInclusion r.path (MkInclusionDep r.child r.parent r.pairs) r.enforcement r.action of
+      IsInclusion inc => Done inc
+      TargetRepeats => ice ("an inclusion dependency of " ++ r.child.name ++ " references a column twice")
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Goals and their proofs
+-- Boundaries and premises
+
+||| Where a inclusion dependency must hold: at the end of every statement, or at the end of the transaction.
+public export
+data Boundary = StatementEnd | TransactionEnd
+
+||| The boundary a declaration enforced so is checked at.
+public export
+boundaryOf : InclusionEnforcement -> Boundary
+boundaryOf Immediate = StatementEnd
+boundaryOf AtCommit = TransactionEnd
+
+||| A declaration enforced `e` is a premise at boundary `b`: an immediate one at either boundary, one checked at commit
+||| only at the transaction's end (inside a transaction it may be violated).
+public export
+data Due : InclusionEnforcement -> Boundary -> Type where
+  DueImmediate : Due Immediate b
+  DueAtCommit : Due AtCommit TransactionEnd
+
+export
+Uninhabited (Due AtCommit StatementEnd) where
+  uninhabited DueImmediate impossible
+  uninhabited DueAtCommit impossible
 
 public export
-data Goal : Type where
-  KeyGoal : (rel : QualName) -> (cols : List Bits32) -> Goal
-  InclusionGoal : Inclusion -> Goal
-  PrefixGoal : (rel : QualName) -> (fixed : List Bits32) -> (order : List Bits32) -> Goal
+data DueCheck : InclusionEnforcement -> Boundary -> Type where
+  IsDue : Due e b -> DueCheck e b
+  NotDue : (Due e b -> Void) -> DueCheck e b
 
-||| A proof that a goal holds under `deps`. Minted only by `cover`.
 export
-data Cover : Dependencies -> Goal -> Type where
-  ||| `key` is a key of `rel` inside the closure of `cols`.
-  KeyCovered : (key : NonEmpty Bits32) -> Cover deps (KeyGoal rel cols)
-  ||| The declared inclusion dependencies composed along `path` (empty: reflexivity) give the goal.
-  InclusionImplied : (path : List Inclusion) -> Cover deps (InclusionGoal inc)
-  ||| The first `S len` columns of `order` are distinct and fixed.
-  PrefixFixed : (len : Nat) -> Cover deps (PrefixGoal rel fixed order)
+dueAt : (e : InclusionEnforcement) -> (b : Boundary) -> DueCheck e b
+dueAt Immediate _ = IsDue DueImmediate
+dueAt AtCommit TransactionEnd = IsDue DueAtCommit
+dueAt AtCommit StatementEnd = NotDue absurd
 
-||| The key a `KeyGoal` was covered by.
-export
-coveringKey : Cover deps (KeyGoal rel cols) -> NonEmpty Bits32
-coveringKey (KeyCovered k) = k
+||| A declaration due at `b`.
+public export
+record Premise (b : Boundary) where
+  constructor MkPremise
+  decl : Inclusion
+  0 due : Due (incEnforcement decl) b
 
-||| The declared inclusion dependencies an `InclusionGoal`'s proof composes, in order.
-export
-inclusionPath : Cover deps (InclusionGoal inc) -> List Inclusion
-inclusionPath (InclusionImplied p) = p
+public export
+data PremiseCheck : Boundary -> Type where
+  IsPremise : Premise b -> PremiseCheck b
+  ||| A declaration enforced only at commit, asked at a statement's end.
+  NotDueAt : (d : Inclusion) -> PremiseCheck b
 
-||| The length of a `PrefixGoal`'s fixed prefix (at least 1).
+||| The declaration as a premise at `b`, or why it is none there.
 export
-prefixLength : Cover deps (PrefixGoal rel fixed order) -> Nat
-prefixLength (PrefixFixed n) = S n
+premiseAt : (b : Boundary) -> Inclusion -> PremiseCheck b
+premiseAt b d = case dueAt (incEnforcement d) b of
+  IsDue prf => IsPremise (MkPremise d prf)
+  NotDue _ => NotDueAt d
+
+||| One hop of a path: a premise, and for each position of the sequence entering it, the index of the premise's pair
+||| that carries it (so the hop's ordered pair mapping is explicit and replayable).
+public export
+record Hop (b : Boundary) where
+  constructor MkHop
+  premise : Premise b
+  picks : List Nat
+
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Attribute closure
+-- The checker
 
-colSet : List Bits32 -> TotalMap Bits32 ()
-colSet cs = mapFromList (map (\c => (c, ())) cs)
+||| The premises due at `b`, by their constraint's path.
+public export
+PremiseLive : Boundary -> Type
+PremiseLive b = TotalMap DeclPath (Premise b)
 
-subsetOf : List Bits32 -> TotalMap Bits32 () -> Bool
-subsetOf xs s = all (\x => memberMap x s) xs
-
-natsFrom : Nat -> Nat -> List Nat
-natsFrom _ Z = []
-natsFrom i (S k) = i :: natsFrom (S i) k
-
-||| The attribute closure of `start` under `fds` (Beeri and Bernstein's counters: each dependency waits on its distinct
-||| left-hand columns; a column learnt counts each waiting dependency down once). Each column enters the worklist once,
-||| so `fuel` (the start's columns plus every right-hand side's) is never reached first, and the set it would stop at is
-||| sound (only fired dependencies add to it).
+||| The declarations of `ds` due at `b`, by path (a later declaration of one path replaces an earlier one).
 export
-attributeClosure : List Fd -> List Bits32 -> List Bits32
-attributeClosure fds start =
-  let indexed = zip (natsFrom 0 (length fds)) (map (\fd => (mapKeys (colSet fd.lhs), fd)) fds)
-      waitingOn = foldl (\m, (i, (ls, _)) => foldl (\m', c => insertMap c (i :: lookupOr [] (lookupMap c m')) m') m ls)
-                        emptyMap indexed
-      counts = mapFromList (map (\(i, (ls, _)) => (i, length ls)) indexed)
-      byIx = mapFromList (map (\(i, (_, fd)) => (i, fd)) indexed)
-      nullary = concatMap (\(_, (ls, fd)) => if isNil ls then fd.rhs else []) indexed
-      seed = mapKeys (colSet (start ++ nullary))
-      fuel = S (length seed + sum (map (\fd => length fd.rhs) fds))
-   in mapKeys (go byIx waitingOn fuel seed (colSet seed) counts)
+liveAt : (b : Boundary) -> List Inclusion -> PremiseLive b
+liveAt b = foldl (\m, d => case premiseAt b d of { IsPremise p => insertMap d.incPath p m; NotDueAt _ => m }) emptyMap
+
+||| Replays `hops` forward from `goal`'s left side: each hop's declaration is the one `live` holds under its path (so
+||| due at `b`, the boundary `live` and the hops share), leaves the current relation, and each pick names a pair whose
+||| left column is the current one; the hop lands on the picked pairs' right columns. The path holds when it ends on
+||| `goal`'s right side. Independent of the search: it reads no index of it.
+export
+replayPath : PremiseLive b -> InclusionDep -> List (Hop b) -> Bool
+replayPath live goal = go goal.from (fromCols goal)
   where
-    learn : List Bits32 -> TotalMap Bits32 () -> List Bits32 -> (TotalMap Bits32 (), List Bits32)
-    learn [] s acc = (s, acc)
-    learn (c :: cs) s acc = if memberMap c s then learn cs s acc else learn cs (insertMap c () s) (c :: acc)
+    carried : TotalMap Nat (Bits32, Bits32) -> List Bits32 -> List Nat -> Lookup (List Bits32)
+    carried _ [] [] = Found []
+    carried ps (x :: xs) (p :: rest) = case lookupMap p ps of
+      Found (f, t) => if f == x then mapLookup (t ::) (carried ps xs rest) else Missing
+      Missing => Missing
+    carried _ _ _ = Missing
 
-    visit : TotalMap Nat Fd -> List Nat -> TotalMap Bits32 () -> TotalMap Nat Nat -> List Bits32
-         -> (TotalMap Bits32 (), TotalMap Nat Nat, List Bits32)
-    visit _ [] s counts acc = (s, counts, acc)
-    visit byIx (i :: is) s counts acc =
-      case lookupMap i counts of
-        Found (S Z) =>
-          case lookupMap i byIx of
-            Found fd => let (s', acc') = learn fd.rhs s acc in visit byIx is s' (insertMap i 0 counts) acc'
-            Missing => visit byIx is s (insertMap i 0 counts) acc
-        Found (S k) => visit byIx is s (insertMap i k counts) acc
-        _ => visit byIx is s counts acc
+    numbered : Nat -> List (Bits32, Bits32) -> List (Nat, (Bits32, Bits32))
+    numbered _ [] = []
+    numbered i (x :: xs) = (i, x) :: numbered (S i) xs
 
-    go : TotalMap Nat Fd -> TotalMap Bits32 (List Nat) -> (fuel : Nat) -> List Bits32 -> TotalMap Bits32 ()
-      -> TotalMap Nat Nat -> TotalMap Bits32 ()
-    go _ _ _ [] s _ = s
-    go _ _ Z _ s _ = s
-    go byIx waitingOn (S fuel) (c :: rest) s counts =
-      let (s', counts', work) = visit byIx (lookupOr [] (lookupMap c waitingOn)) s counts rest
-       in go byIx waitingOn fuel work s' counts'
+    isLive : Inclusion -> Bool
+    isLive d = case lookupMap d.incPath live of
+      Found p => p.decl == d
+      Missing => False
 
-coverKey : Dependencies -> QualName -> List Bits32 -> Lookup (NonEmpty Bits32)
-coverKey deps rel cols =
-  case lookupMap rel deps.relations of
-    Missing => Missing
-    Found rd =>
-      let closure = colSet (attributeClosure rd.relFds (filter (< (relArity rd)) cols))
-       in findFirst (\k => subsetOf (neToList k) closure) (neToList rd.relKeys)
+    go : QualName -> List Bits32 -> List (Hop b) -> Bool
+    go rel cols [] = rel == goal.to && cols == toCols goal
+    go rel cols (s :: ss) =
+      let d = s.premise.decl in
+      if isLive d && d.incDep.from == rel
+        then case carried (mapFromList (numbered 0 (neToList d.incDep.pairs))) cols s.picks of
+               Found next => go d.incDep.to next ss
+               Missing => False
+        else False
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Inclusion dependencies
+-- The premise index
 
-||| A search state: a relation and a column sequence of it.
-stateKey : QualName -> List Bits32 -> (String, String, List Bits32)
-stateKey q cs = (q.schema.schemaText, q.name, cs)
+targetIndex : Inclusion -> TotalMap Bits32 (Nat, Bits32)
+targetIndex d = go 0 (neToList d.incDep.pairs) emptyMap
+  where
+    go : Nat -> List (Bits32, Bits32) -> TotalMap Bits32 (Nat, Bits32) -> TotalMap Bits32 (Nat, Bits32)
+    go _ [] m = m
+    go i ((f, t) :: rest) m = go (S i) rest (insertMap t (i, f) m)
 
-||| Every image of the column sequence `cols` of `inc.incFrom` under `inc` (a column the inclusion lists twice on its
-||| left has each of its images), when every column is among its left columns.
-carry : Inclusion -> List Bits32 -> List (List Bits32)
-carry inc [] = [[]]
-carry inc (c :: cs) =
-  let images : List Bits32
-      images = map snd (filter (\(f, _) => f == c) (neToList inc.incPairs))
-      rests = carry inc cs
-   in concatMap (\t => map (t ::) rests) images
+||| The declarations due at `b`, indexed once, each held once under its path: the live premises (what the replay
+||| reads), each relation's incoming paths with their target index (target position to the index and source position
+||| of its pair, one pair per target), and the relations and columns any of them names (the search's state bound;
+||| dropping a declaration only shrinks the true count, so the bound stays one).
+export
+record Premises (b : Boundary) where
+  constructor MkPremises
+  live : PremiseLive b
+  incoming : TotalMap QualName (TotalMap DeclPath (TotalMap Bits32 (Nat, Bits32)))
+  relationsNamed : TotalMap QualName ()
+  columnsNamed : TotalMap Bits32 ()
 
-||| A first-in first-out queue as two lists (amortized O(1) per operation).
+||| The premises without the declaration of `path`.
+export
+dropPremise : DeclPath -> Premises b -> Premises b
+dropPremise path ps = case lookupMap path ps.live of
+  Missing => ps
+  Found p =>
+    let to = p.decl.incDep.to in
+    case lookupMap to ps.incoming of
+      Found paths => { live := deleteMap path ps.live, incoming := insertMap to (deleteMap path paths) ps.incoming } ps
+      Missing => { live := deleteMap path ps.live } ps
+
+||| The declarations of `ds` due at `b`, indexed (a later declaration of one path replaces an earlier one everywhere).
+export
+premisesFor : (b : Boundary) -> List Inclusion -> Premises b
+premisesFor b = foldl add (MkPremises emptyMap emptyMap emptyMap emptyMap)
+  where
+    add : Premises b -> Inclusion -> Premises b
+    add ps0 d = case premiseAt b d of
+      NotDueAt _ => ps0
+      IsPremise p =>
+        let ps = dropPremise d.incPath ps0
+            c = d.incDep
+            into = case lookupMap c.to ps.incoming of { Found m => m; Missing => emptyMap }
+         in MkPremises (insertMap d.incPath p ps.live)
+                       (insertMap c.to (insertMap d.incPath (targetIndex d) into) ps.incoming)
+                       (insertMap c.from () (insertMap c.to () ps.relationsNamed))
+                       (foldl (\m, x => insertMap x () m) ps.columnsNamed (fromCols c ++ toCols c))
+
+||| The live premises.
+export
+premiseLive : Premises b -> PremiseLive b
+premiseLive = live
+
+||| A proof that `goal` holds at `b` whenever the premises `ps` do: a path of them that replays forward against their
+||| live set (empty: the goal is reflexive), the replay's verdict carried in the type. Minted only by `implies`.
+export
+data Implication : {0 b : Boundary} -> Premises b -> InclusionDep -> Type where
+  Implied : {0 b : Boundary} -> {0 ps : Premises b} -> {0 goal : InclusionDep} -> (path : List (Hop b))
+         -> (0 replayed : replayPath (premiseLive ps) goal path = True) -> Implication ps goal
+
+||| The hops an implication composes, in order from the goal's left side to its right.
+export
+implicationPath : {0 b : Boundary} -> {0 ps : Premises b} -> Implication ps goal -> List (Hop b)
+implicationPath (Implied p _) = p
+
+||| The declarations an implication rests on (its surviving assumption set), in path order.
+export
+premisesOf : {0 b : Boundary} -> {0 ps : Premises b} -> Implication ps goal -> List Inclusion
+premisesOf (Implied p _) = map (\s => s.premise.decl) p
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- The search
+
+||| A search state: a relation and an ordered column sequence of it.
+State : Type
+State = (QualName, List Bits32)
+
+||| How a state was reached: it is the goal's right side, or it hops forward to `next` by a hop.
+data Pred : Boundary -> Type where
+  Origin : Pred b
+  Via : (next : State) -> Hop b -> Pred b
+
+||| The premises into `rel`, each with its target index (none: no declaration due at the boundary targets it).
+incomingInto : Premises b -> QualName -> List (Premise b, TotalMap Bits32 (Nat, Bits32))
+incomingInto ps rel = case lookupMap rel ps.incoming of
+  Missing => []
+  Found paths => concatMap (\(path, idx) => case lookupMap path ps.live of
+                                              Found p => [(p, idx)]
+                                              Missing => []) (mapToList paths)
+
+data Pullback = Preimage (List Bits32) (List Nat) | NoTarget Bits32
+
+||| The one preimage of a target sequence through a declaration's target index, with each position's pair, or the first
+||| column of the sequence that is no target of it.
+pullback : TotalMap Bits32 (Nat, Bits32) -> List Bits32 -> Pullback
+pullback _ [] = Preimage [] []
+pullback idx (y :: ys) = case lookupMap y idx of
+  Missing => NoTarget y
+  Found (p, x) => case pullback idx ys of
+    NoTarget z => NoTarget z
+    Preimage xs picks => Preimage (x :: xs) (p :: picks)
+
 record Queue a where
   constructor MkQueue
   front : List a
@@ -304,87 +428,79 @@ pop (MkQueue [] back) = case reverse back of
 pushAll : List a -> Queue a -> Queue a
 pushAll xs (MkQueue f b) = MkQueue f (reverse xs ++ b)
 
--- Whether a premise (first) holds whenever the goal (second) must: an immediate one at every statement, so for any
--- goal; one enforced only at commit, for a goal that holds only at commit (inside a transaction it is no premise).
-holdsAsLong : InclusionEnforcement -> InclusionEnforcement -> Bool
-holdsAsLong Immediate _ = True
-holdsAsLong AtCommit AtCommit = True
-holdsAsLong AtCommit Immediate = False
+||| The unvisited preimages of `st` through every premise into its relation, each recorded with its hop.
+expand : State -> List (Premise b, TotalMap Bits32 (Nat, Bits32)) -> TotalMap State (Pred b) -> List State
+      -> (List State, TotalMap State (Pred b))
+expand _ [] seen acc = (reverse acc, seen)
+expand st ((p, idx) :: rest) seen acc = case pullback idx (snd st) of
+  NoTarget _ => expand st rest seen acc
+  Preimage xs picks =>
+    let pre = (p.decl.incDep.from, xs) in
+    if memberMap pre seen then expand st rest seen acc
+      else expand st rest (insertMap pre (Via st (MkHop p picks)) seen) (pre :: acc)
 
-||| Breadth-first search from the goal's left side to its right side over the declared inclusions holding at least as
-||| long as the goal, each state enqueued once; returns the path. The states are at most the relations (two per
-||| inclusion, and the goal's) times w^k sequences (w the distinct columns any inclusion or the goal names, k the
-||| goal's width); `fuel` counts the pops, one per state, so it is never reached first, and running out would answer
-||| `Missing` (not proved), which is sound.
-implies : List Inclusion -> Inclusion -> Lookup (List Inclusion)
-implies decl0 goal =
-  if goal.incFrom == goal.incTo && fromCols goal == toCols goal
-    then Found []
-    else bfs fuel (MkQueue [(goal.incFrom, fromCols goal, [])] []) (insertMap (stateKey goal.incFrom (fromCols goal)) () emptyMap)
-  where
-    decl : List Inclusion
-    decl = filter (\i => holdsAsLong i.incEnforcement goal.incEnforcement) decl0
+data Search : Boundary -> Type where
+  Reached : TotalMap State (Pred b) -> Search b
+  Exhausted : Search b
+  ||| The bound ran out first: the bound is wrong, the engine's own fault, never "not implied".
+  OutOfFuel : Search b
 
-    natPow : Nat -> Nat -> Nat
-    natPow _ Z = 1
-    natPow b (S e) = b * natPow b e
+||| Breadth-first from the goal's right side until `source` (its left side) is popped. The premise index is an
+||| argument, built before the question and never per state. Each state is enqueued once and popped once, and `fuel`
+||| exceeds the number of states (the start, and relations named times columns named to the goal's width), so it
+||| never runs out first.
+bfs : Premises b -> (source : State) -> (fuel : Nat) -> Queue State -> TotalMap State (Pred b) -> Search b
+bfs _ _ Z _ _ = OutOfFuel
+bfs ps source (S k) queue seen = case pop queue of
+  Missing => Exhausted
+  Found (st, rest) =>
+    if st == source then Reached seen
+      else let (next, seen') = expand st (incomingInto ps (fst st)) seen [] in
+           bfs ps source k (pushAll next rest) seen'
 
-    alphabet : Nat
-    alphabet = length (mapKeys (colSet (concatMap (\i => fromCols i ++ toCols i) (goal :: decl))))
+||| The path from `st` forward to the goal's right side, by predecessor links (at most one per visited state).
+walk : TotalMap State (Pred b) -> (fuel : Nat) -> State -> Lookup (List (Hop b))
+walk _ Z _ = Missing
+walk seen (S k) st = case lookupMap st seen of
+  Missing => Missing
+  Found Origin => Found []
+  Found (Via next hop) => mapLookup (hop ::) (walk seen k next)
 
-    fuel : Nat
-    fuel = S (S (2 * length decl) * natPow alphabet (length (fromCols goal)))
+natPow : Nat -> Nat -> Nat
+natPow _ Z = 1
+natPow b (S e) = b * natPow b e
 
-    reached : QualName -> List Bits32 -> Bool
-    reached q cs = q == goal.incTo && cs == toCols goal
+||| Every state but the start names a relation and columns some premise names: the start, plus R * C^k, plus the
+||| final empty pop.
+stateBound : Premises b -> InclusionDep -> Nat
+stateBound ps goal = S (S (mapSize ps.relationsNamed * natPow (mapSize ps.columnsNamed) (length (neToList goal.pairs))))
 
-    nextStates : QualName -> List Bits32 -> List Inclusion -> List Inclusion
-              -> List (QualName, List Bits32, List Inclusion)
-    nextStates _ _ _ [] = []
-    nextStates q cs path (inc :: rest) =
-      if inc.incFrom == q
-        then map (\cs' => (inc.incTo, cs', inc :: path)) (carry inc cs) ++ nextStates q cs path rest
-        else nextStates q cs path rest
+||| The answer to an implication question.
+public export
+data Answer : {0 b : Boundary} -> Premises b -> InclusionDep -> Type where
+  Proved : {0 b : Boundary} -> {0 ps : Premises b} -> {0 goal : InclusionDep} -> Implication ps goal -> Answer ps goal
+  NotProved : {0 b : Boundary} -> {0 ps : Premises b} -> {0 goal : InclusionDep} -> Answer ps goal
+  ||| The search produced a path the replay refuses: the engine's own fault, never a proof.
+  Malformed : {0 b : Boundary} -> {0 ps : Premises b} -> {0 goal : InclusionDep} -> String -> Answer ps goal
 
-    enqueue : List (QualName, List Bits32, List Inclusion) -> TotalMap (String, String, List Bits32) ()
-           -> List (QualName, List Bits32, List Inclusion) -> (List (QualName, List Bits32, List Inclusion), TotalMap (String, String, List Bits32) ())
-    enqueue [] seen acc = (reverse acc, seen)
-    enqueue ((q, cs, p) :: rest) seen acc =
-      if memberMap (stateKey q cs) seen then enqueue rest seen acc
-        else enqueue rest (insertMap (stateKey q cs) () seen) ((q, cs, p) :: acc)
-
-    bfs : Nat -> Queue (QualName, List Bits32, List Inclusion) -> TotalMap (String, String, List Bits32) ()
-       -> Lookup (List Inclusion)
-    bfs Z _ _ = Missing
-    bfs (S k) queue seen =
-      case pop queue of
-        Missing => Missing
-        Found ((q, cs, path), queue') =>
-          if reached q cs
-            then Found (reverse path)
-            else let (next, seen') = enqueue (nextStates q cs path decl) seen []
-                  in bfs k (pushAll next queue') seen'
-
--- ---------------------------------------------------------------------------------------------------------------
--- The prover
-
-||| The leading run of distinct columns of `order` inside `fixed`.
-leadingFixed : TotalMap Bits32 () -> TotalMap Bits32 () -> List Bits32 -> Nat
-leadingFixed _ _ [] = Z
-leadingFixed fixed seen (c :: cs) =
-  if memberMap c fixed && not (memberMap c seen) then S (leadingFixed fixed (insertMap c () seen) cs) else Z
-
-||| Answers a goal under the schema's dependencies.
+||| Whether `goal` holds at `b` whenever the premises `ps` hold.
 export
-cover : (deps : Dependencies) -> (g : Goal) -> Lookup (Cover deps g)
-cover deps (KeyGoal rel cols) = mapLookup KeyCovered (coverKey deps rel cols)
-cover deps (InclusionGoal inc) = mapLookup InclusionImplied (implies deps.inclusions inc)
-cover deps (PrefixGoal rel fixed order) =
-  case lookupMap rel deps.relations of
-    Missing => Missing
-    Found rd => case leadingFixed (colSet (filter (< (relArity rd)) fixed)) emptyMap order of
-                  Z => Missing
-                  S n => Found (PrefixFixed n)
+implies : {b : Boundary} -> (ps : Premises b) -> (goal : InclusionDep) -> Answer ps goal
+implies ps goal =
+  let source = (goal.from, fromCols goal)
+      start = (goal.to, toCols goal)
+   in if start == source then checked [] else
+        case bfs ps source (stateBound ps goal) (MkQueue [start] []) (singletonMap start Origin) of
+          Exhausted => NotProved
+          OutOfFuel => Malformed "Analysis.Cover.implies: the state bound ran out before the search"
+          Reached seen => case walk seen (S (mapSize seen)) source of
+            Found path => checked path
+            Missing => Malformed "Analysis.Cover.implies: a reached state with no path back"
+  where
+    checked : List (Hop b) -> Answer ps goal
+    checked path with (replayPath (premiseLive ps) goal path) proof replayed
+      _ | True = Proved (Implied path replayed)
+      _ | False = Malformed "Analysis.Cover.implies: a search path the replay refuses"
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- From a region's facts to a goal's columns
