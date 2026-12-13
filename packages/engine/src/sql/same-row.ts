@@ -28,6 +28,7 @@ import {
 	lit,
 	not,
 	operandSelect,
+	or,
 	rewrittenInside,
 	target as targetOf,
 	targetAs,
@@ -48,7 +49,9 @@ import {
 	holdsPlaceholder,
 	holdsVolatile,
 	identityHooks,
+	callsVolatile,
 	Transform,
+	transformQuery,
 	transformStatement,
 	visitLevelExpr
 } from "#compiler/sql/transform.ts"
@@ -1152,35 +1155,193 @@ const dropsNoPlaceholder = (core: SelectCore): boolean =>
 	(typeof core.distinct === "boolean" || core.distinct.on.every((e) => !holdsPlaceholder(e)))
 
 /**
- * The WHERE a folded existence test's query states, where the query is a core of no FROM item under derived tables
- * of no condition, grouping or clause: its rows are one where its WHERE holds, none else. None for any other query.
+ * The conjuncts an existence test of `q` holds by, where its rows reduce, through fences (OFFSET 0 and an unread WITH
+ * keep every row) and derived tables of one item and no condition, grouping or clause, to WHEREs of cores of no FROM
+ * item or to a UNION or a UNION ALL. A core of no FROM item holds a row exactly where its WHERE holds (none, `true`); a
+ * set operation's test is its arms' tests ORed, `EXISTS (A UNION B)` being `EXISTS (A) OR EXISTS (B)`, each arm reduced
+ * in turn or standing as its own test (`inside`, the sub-link `q` stands in, rebuilt around the arm), so no existence
+ * test is ever sent over a set operation: its Append, Sort and Unique, which make a set of rows no test reads, run at
+ * every row of the test's level, where each arm's own test stops at its first row. None where `q` reduces to neither:
+ * its rows are read as they stand.
  */
-const collapsed = (q: OperandSelect): ReadonlyArray<Expr> | undefined => {
+const collapsed = (
+	q: OperandSelect,
+	inside: (arm: OperandSelect) => Expr
+): ReadonlyArray<Expr> | undefined => {
 	if (!existenceOnly(q)) {
 		return undefined
 	}
 	const body = q.body
 	switch (body.kind) {
 		case "select":
-			return collapsed(body)
-		case "setOp":
-			return undefined
+			return collapsed(body, inside)
+		case "setOp": {
+			if (body.op !== "UNION" && body.op !== "UNION ALL") {
+				return undefined
+			}
+			return [
+				or(
+					mapNonEmpty(body.arms, (arm) => {
+						const query = arm.kind === "select" ? arm : operandSelect(arm)
+						const where = collapsed(query, inside)
+						return where === undefined
+							? gatedTest(query, inside)
+							: isNonEmpty(where)
+								? truthOf(and(where))
+								: lit.bool(true)
+					})
+				)
+			]
+		}
 		case "core": {
 			if (!rowPerRow(body) || body.among.length > 0 || !dropsNoPlaceholder(body)) {
 				return undefined
 			}
-			const [only, ...more] = body.from
-			if (only === undefined) {
+			if (body.from.length === 0) {
 				return body.where
 			}
-			return more.length === 0 &&
-				only.kind === "derived" &&
-				only.lateral === false &&
-				body.where.length === 0
-				? collapsed(only.query)
-				: undefined
+			const tested = testedSource(body, inside)
+			if (tested === undefined) {
+				return undefined
+			}
+			const rest: SelectCore = {
+				...body,
+				targets: [targetOf(lit.int(1, types.integer))],
+				from: tested.from,
+				where: [...body.where, ...tested.holds]
+			}
+			return collapsed(operandSelect(rest), inside) ?? [gatedTest(operandSelect(rest), inside)]
 		}
 	}
+}
+
+/**
+ * The test of a query that stands as its own sub-link (`collapsed`'s arm or core), its gates decided first: each
+ * conjunct of its WHERE, or of a derived table of one item it reads whole, that reads no source outside itself
+ * (`gating`, a test of the call's own clause rows) is the WHEN of one CASE whose THEN is the test of the rest, ELSE
+ * false. PostgreSQL decides such a conjunct once (an InitPlan), and a CASE runs its THEN only where its WHEN holds
+ * (execExprInterp.c EEOP_JUMP_IF_NOT_TRUE), so an arm whose clause kind the call sends no row of starts no sub-plan at
+ * any row of its level, where beneath the sub-link it started one each row only to find its one-time filter false.
+ * Exact: a gate reads nothing the query's rows bind, so `EXISTS (SELECT … WHERE g AND r)` is `g AND EXISTS (SELECT …
+ * WHERE r)`, a NULL gate keeping no row either way, and only a query of one row per row it reads (`rowPerRow`) gives up
+ * a gate, as an aggregate's one row stands where its WHERE holds of none.
+ */
+const gatedTest = (q: OperandSelect, inside: (arm: OperandSelect) => Expr): Expr => {
+	const { gates, query } = ungated(q)
+	return isNonEmpty(gates)
+		? { kind: "case", whens: [{ when: and(gates), result: inside(query) }], else: lit.bool(false) }
+		: inside(q)
+}
+
+/** A query's gates (`gatedTest`) and the query without them; none, and the query as it stands, where it has none. */
+const ungated = (
+	q: OperandSelect
+): { readonly gates: ReadonlyArray<Expr>; readonly query: OperandSelect } => {
+	const none = { gates: [], query: q }
+	if (!existenceOnly(q)) {
+		return none
+	}
+	const body = q.body
+	switch (body.kind) {
+		case "select": {
+			const inner = ungated(body)
+			return inner.gates.length === 0
+				? none
+				: { gates: inner.gates, query: { ...q, body: inner.query } }
+		}
+		case "setOp":
+			return none
+		case "core": {
+			if (!rowPerRow(body)) {
+				return none
+			}
+			const gates = body.where.filter(gating)
+			const where = body.where.filter((c) => !gating(c))
+			const [only, ...more] = body.from
+			const through =
+				where.length === 0 &&
+				only !== undefined &&
+				more.length === 0 &&
+				only.kind === "derived" &&
+				only.lateral === false
+					? [{ source: only, ...ungated(only.query) }]
+					: []
+			const all = [...gates, ...through.flatMap((t) => t.gates)]
+			if (all.length === 0) {
+				return none
+			}
+			const from = through.flatMap((t): ReadonlyArray<FromItem> =>
+				t.gates.length === 0 ? [] : [{ ...t.source, query: t.query }]
+			)
+			return {
+				gates: all,
+				query: { ...q, body: { ...body, where, from: from.length === 0 ? body.from : from } }
+			}
+		}
+	}
+}
+
+/**
+ * A derived table of a core read for existence alone (`collapsed`) that no expression of the core reads but its targets,
+ * which an existence test drops, made a test of the core's WHERE: the core holds a row exactly where its other sources
+ * hold one whose derived table holds a row, so the table's rows are an existence test of its own, collapsed in turn
+ * (its WHERE where it is a core of no FROM item, read at the other sources' row through its LATERAL references). Only a
+ * table whose test collapses is taken, so no read of it is left unplanned beneath a sub-link of its own; only an item
+ * of the FROM list or a CROSS JOIN step, no chain's first, whose removal leaves every other source as it stood. The core's
+ * FROM without it, and the conjuncts its test holds by; none where the core holds no such table.
+ */
+const testedSource = (
+	core: SelectCore,
+	inside: (arm: OperandSelect) => Expr
+): { readonly from: ReadonlyArray<FromItem>; readonly holds: ReadonlyArray<Expr> } | undefined => {
+	const candidates = core.from.flatMap((item) =>
+		item.kind === "joins"
+			? item.steps.flatMap((step) => (step.kind === "cross" ? [step.source] : []))
+			: [item]
+	)
+	for (const source of candidates) {
+		if (source.kind !== "derived") {
+			continue
+		}
+		const from = withoutSource(core.from, source.alias)
+		const rest = operandSelect({ ...core, targets: [targetOf(lit.int(1, types.integer))], from })
+		if (readAliases(rest).has(source.alias)) {
+			continue
+		}
+		const holds = collapsed(source.query, inside)
+		if (holds !== undefined) {
+			return { from, holds }
+		}
+	}
+	return undefined
+}
+
+/** A FROM list without the item or CROSS JOIN step of the source `alias`, a chain left of its first alone that source. */
+const withoutSource = (from: ReadonlyArray<FromItem>, alias: string): ReadonlyArray<FromItem> =>
+	from.flatMap((item): ReadonlyArray<FromItem> => {
+		if (item.kind !== "joins") {
+			return item.kind === "derived" && item.alias === alias ? [] : [item]
+		}
+		const steps = item.steps.filter(
+			(step) =>
+				!(step.kind === "cross" && step.source.kind === "derived" && step.source.alias === alias)
+		)
+		return isNonEmpty(steps) ? [{ ...item, steps }] : [item.first]
+	})
+
+/** The aliases whose columns a query reads, at any of its levels. */
+const readAliases = (q: OperandSelect): ReadonlySet<string> => {
+	const read = new Set<string>()
+	transformQuery(q, {
+		...identityHooks,
+		expr: (e) => {
+			if (e.kind === "column" && e.table !== undefined) {
+				read.add(e.table)
+			}
+			return e
+		}
+	})
+	return read
 }
 
 /**
@@ -1205,37 +1366,56 @@ const truthOf = (e: Expr): Expr => (neverNull(e) ? e : { kind: "isTrue", expr: e
 type Standing = "kept" | "read"
 
 /**
- * An existence test of a level of `drivers`, folded (`foldedQuery`), and collapsed to its WHERE where it reduces to one:
- * EXISTS the WHERE's truth, NOT EXISTS its negation (`truthOf`), the WHERE itself where the test is a conjunct of its
- * level's (`kept`).
+ * An existence test of a level, folded onto its drivers where it has any (`foldedQuery`), and collapsed where its query
+ * reduces to WHEREs (`collapsed`): EXISTS their truth, NOT EXISTS its negation (`truthOf`), the WHERE itself where the
+ * test is a conjunct of its level's (`kept`). A collapsed test runs no subplan: each arm a sub-select of no FROM item,
+ * which PostgreSQL would start at each row of its level (a Result beneath a Subquery Scan, and a Sort and a Unique for a
+ * UNION), is an expression of the level's own row.
+ *
+ * The collapse is exact by what the statement already holds, each a fact, never a guess (Neon r22 a-exists-or):
+ * - two-valued: EXISTS is never NULL, and its collapse is read as a WHERE reads it everywhere but a WHERE's own
+ *   conjunct (`truthOf`), each arm of a set operation's OR so (`collapsed`), so no NOT, CASE or OR meets a NULL where
+ *   the test was false;
+ * - no error moved: every expression grizzle prints is total (scalar/compute/registry.ts Totality: total, exact, IEEE or
+ *   proved at its node), so an arm evaluated in another order, or where its sub-select ran on no row, raises nothing;
+ * - no VOLATILE call in the test (`callsVolatile`): its calls are run exactly as often under either form;
+ * - structure (`collapsed`, `existenceOnly`, `rowPerRow`): only fences that keep every row, derived tables of no
+ *   grouping, aggregate, window or set-returning target, and cores of no FROM item, one row each where their WHERE holds.
  */
 const foldedTest = (
 	e: Extract<Expr, { readonly kind: "exists" }>,
 	folding: Folding,
 	standing: Standing
 ): Expr => {
-	const query = foldedQuery(e.query, folding)
-	if (query === e.query) {
-		return e
-	}
-	const where = collapsed(query)
-	if (where !== undefined && isNonEmpty(where)) {
-		const holds = and(where)
+	const query = folding.drivers.length === 0 ? e.query : foldedQuery(e.query, folding)
+	const where = callsVolatile(query)
+		? undefined
+		: collapsed(query, (arm) => ({
+				kind: "exists",
+				query: rewrittenInside(e.query, () => arm),
+				not: false
+			}))
+	if (where !== undefined) {
+		const holds = isNonEmpty(where) ? and(where) : lit.bool(true)
 		return e.not ? not(truthOf(holds)) : standing === "kept" ? holds : truthOf(holds)
 	}
-	return { ...e, query: rewrittenInside(e.query, () => query) }
+	return query === e.query ? e : { ...e, query: rewrittenInside(e.query, () => query) }
 }
 
 /**
- * An expression of a level with each existence test standing at the level itself, under its ANDs, ORs and NOTs, folded
- * onto the level's drivers (`foldedTest`), where it stands (Standing); a test inside any other expression is left as it
- * stands.
+ * An expression of a level with each existence test standing at the level itself, under its ANDs, ORs, NOTs, tests of
+ * truth and CASE arms, folded onto the level's drivers and collapsed (`foldedTest`), where it stands (Standing); a test
+ * inside any other expression is left as it stands.
  */
 const levelTests = (e: Expr, folding: Folding, standing: Standing): Expr => {
 	if (e.kind === "exists") {
 		return foldedTest(e, folding, standing)
 	}
-	if (e.kind === "not") {
+	if (e.kind === "isTrue" && standing === "kept" && e.expr.kind === "exists") {
+		const test = foldedTest(e.expr, folding, "kept")
+		return test.kind === "exists" ? (test === e.expr ? e : { ...e, expr: test }) : apart(test)
+	}
+	if (e.kind === "not" || e.kind === "isTrue") {
 		const expr = levelTests(e.expr, folding, "read")
 		return expr === e.expr ? e : { ...e, expr }
 	}
@@ -1244,8 +1424,33 @@ const levelTests = (e: Expr, folding: Folding, standing: Standing): Expr => {
 		const args = mapNonEmpty(e.args, (a) => levelTests(a, folding, under))
 		return args.every((a, i) => a === e.args[i]) ? e : { ...e, args }
 	}
+	if (e.kind === "case") {
+		const whens = mapNonEmpty(e.whens, (w) => {
+			const when = levelTests(w.when, folding, "read")
+			const result = levelTests(w.result, folding, "read")
+			return when === w.when && result === w.result ? w : { when, result }
+		})
+		const otherwise = levelTests(e.else, folding, "read")
+		return otherwise === e.else && whens.every((w, i) => w === e.whens[i])
+			? e
+			: { ...e, whens, else: otherwise }
+	}
 	return e
 }
+
+/**
+ * A collapsed test standing as a conjunct of its level's WHERE in place of `(EXISTS (Q)) IS TRUE` (the held row's test,
+ * heldTest): the collapse itself, so each equality of it reads as the conjunct it is (an index condition of the level's
+ * read where its column is the read's key, as the held read's binding sought it), and each existence test among its
+ * conjuncts kept under its IS TRUE, as heldTest kept Q's, so PostgreSQL pulls none of them up and the plan's levels
+ * stand. `x IS TRUE` and `x` keep the same rows as a WHERE's conjunct.
+ */
+const apart = (holds: Expr): Expr =>
+	holds.kind === "and"
+		? { ...holds, args: mapNonEmpty(holds.args, apart) }
+		: holds.kind === "exists"
+			? { kind: "isTrue", expr: holds }
+			: holds
 
 /** A level's core with each existence test of its WHERE folded onto its drivers (`levelTests`). */
 const levelFolded =
@@ -1287,20 +1492,42 @@ const levelFolded =
 	}
 
 /**
+ * A level's core with each existence test of its WHERE collapsed where its query reduces to WHEREs (`foldedTest` of no
+ * driver): run over the whole statement once the fold is done, since a fold at an outer level (`foldedBeneath`) leaves
+ * a core of no FROM item in a level it has passed.
+ */
+const levelCollapsed =
+	(identical: Identical, keyed: Keyed, equal: Equal) =>
+	(core: SelectCore): SelectCore => {
+		const folding = { drivers: [], identical, keyed, equal }
+		const where = core.where.map((c) => levelTests(c, folding, "kept"))
+		return where.every((c, i) => c === core.where[i]) ? core : { ...core, where }
+	}
+
+/**
  * A bound statement with every existence test of a level's own row folded (the module header), by the identity of each
- * column's equality (`identical`) and the tables' unique keys (`keyed`).
+ * column's equality (`identical`) and the tables' unique keys (`keyed`), then every test whose query the fold reduced to
+ * cores of no FROM item collapsed to their WHEREs (`levelCollapsed`), so no test of a level's row starts a sub-select an
+ * arm at each of its rows.
  */
 export const sameRowFolded = <S extends SqlStatement>(
 	statement: S,
 	identical: Identical,
 	keyed: Keyed
-): S =>
-	readsOnly(statement)
-		? transformStatement(statement, {
-				...identityHooks,
-				core: levelFolded(identical, keyed, equalities(statement, identical))
-			})
-		: statement
+): S => {
+	if (!readsOnly(statement)) {
+		return statement
+	}
+	const equal = equalities(statement, identical)
+	const folded = transformStatement(statement, {
+		...identityHooks,
+		core: levelFolded(identical, keyed, equal)
+	})
+	return transformStatement(folded, {
+		...identityHooks,
+		core: levelCollapsed(identical, keyed, equal)
+	})
+}
 
 /**
  * The row a query's every row reads (`heldAt`): a read of the stored table `table` at a unique key of it, each key

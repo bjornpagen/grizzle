@@ -20,7 +20,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, String as Str } from "effect"
-import type { Expr, Select } from "#compiler/sql/ast.ts"
+import type { Expr, Select, SqlStatement } from "#compiler/sql/ast.ts"
 import { bindSelect } from "#compiler/sql/bind.ts"
 import {
 	binary,
@@ -41,6 +41,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { printStatement } from "#compiler/sql/print.ts"
+import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 import { catalog } from "#test/unit/sql/bind.fixtures.ts"
 
@@ -113,6 +114,75 @@ export const aTestReadsItsOneRowOnceAndACountIsHeldByNone = property.exhaust(
 				original: "\tconst bound = heldOnce(given, keyed, mint)\n",
 				replacement: "\tconst bound = given\n",
 				why: "No test held onto its row: each arm of the UNION reads T again at its key."
+			}
+		]
+	}
+)
+
+/**
+ * The sub-selects of no FROM item and the set operations a statement holds: each a plan node PostgreSQL starts at every
+ * row of the level that tests it (a Result beneath a Subquery Scan; an Append, a Sort and a Unique for a UNION).
+ */
+const perRowNodes = (statement: SqlStatement): ReadonlyArray<string> => {
+	const found: Array<string> = []
+	transformStatement(statement, {
+		...identityHooks,
+		core: (c) => {
+			if (c.from.length === 0) {
+				found.push("a sub-select of no FROM item")
+			}
+			return c
+		},
+		select: (q) => {
+			if (q.body.kind === "setOp") {
+				found.push(`a ${q.body.op}`)
+			}
+			return q
+		}
+	})
+	return found
+}
+
+/**
+ * A held test's arms, each read as the held row (the fold), are expressions of that row in its read's filter: the
+ * statement holds no sub-select of no FROM item and no UNION, so a walked key runs one subplan a test, its row's read,
+ * and no node an arm (qti-pie TIMEBACK-PERF: at afa4dc6a each of a facet walk's 24 arms a fenced sub-select of no FROM
+ * item under a UNION, started at each of 3,437,991 driven keys, 42.7 s where the arms' own reads took 22.2 s).
+ */
+export const aHeldTestsArmsAreExpressionsOfItsRow = property.exhaust(
+	finite((source) => source.draw(element(["held"] as const))),
+	{
+		needs: {},
+		situations: ["held"] satisfies ReadonlyArray<Reached<"held">>,
+		check: (_, c: Case<"held">) => (shape) =>
+			Effect.sync(() => {
+				c.note(shape)
+				const bound = bindSelect(statementOf(shape), new AdviceScope(), catalog).statement
+				assert.deepEqual(
+					perRowNodes(bound),
+					[],
+					`${shape}: the arms are expressions of the held row\n${printStatement(bound)}`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "no node an arm: no sub-select of no FROM item, no UNION"
+		},
+		box: "S's test of T at its key, a UNION ALL of two arms of T",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original:
+					'\t\t\tif (body.op !== "UNION" && body.op !== "UNION ALL") {\n\t\t\t\treturn undefined\n',
+				replacement: "\t\t\tif (body.arms.length > 0) {\n\t\t\t\treturn undefined\n",
+				why: "A UNION of arms each folded to a sub-select of no FROM item kept whole: each walked key starts an Append, a Sort and a Unique over a Result an arm."
+			},
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original: '\tif (e.kind === "not" || e.kind === "isTrue") {\n',
+				replacement: '\tif (e.kind === "not") {\n',
+				why: "The held read's test, `(EXISTS (Q)) IS TRUE`, never collapsed: its arms stay sub-selects of no FROM item beneath it."
 			}
 		]
 	}

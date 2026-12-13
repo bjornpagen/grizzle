@@ -209,11 +209,24 @@ const expected = (m: Mix): ReadonlyArray<number> =>
 	)
 
 /**
+ * The nodes of a set operation's rows: the Append of its arms, and the Sort and Unique (or SetOp) that make them a set.
+ * A test of a walked row runs one where its arms stand as sub-selects (a Result an arm, of no FROM item); a statement
+ * runs one once, a test none.
+ */
+const setOperationNodes: ReadonlyArray<string> = [
+	"Append",
+	"Merge Append",
+	"Sort",
+	"Unique",
+	"SetOp"
+]
+
+/**
  * One case in its one transaction: the keys stored, every table stood in the case's pg_class state, then the page's
  * first window read as the reader serves it. The window holds the first ten keys the rules admit, a key of no Doc row
  * among them where no alternative is sent (`expected`); and its plan with no advice in force reads Doc at most twice
  * for each facet row it walks, once a test: each node of Doc looped at most once a walked row, and at most two such
- * nodes.
+ * nodes; and runs no set operation more than once (`setOperationNodes`), each arm an expression of the held row.
  */
 export const runHeldRow = (
 	installed: Installed,
@@ -269,6 +282,15 @@ export const runHeldRow = (
 		assert.ok(
 			reads.length <= 2 && Arr.every(reads, (n) => n.actualLoops <= walked),
 			`${Formatter.format(m)}: Doc read ${String(reads.length)} times a walked facet row (at most 2, one a test), over ${String(walked)} walked rows\n${window.sql}\n${outline(plan, 0)}`
+		)
+		const perRow = Arr.filter(
+			nodes,
+			(n) => setOperationNodes.includes(n.nodeType) && n.actualLoops > 1
+		)
+		assert.deepEqual(
+			Arr.map(perRow, (n) => `${n.nodeType} loops=${String(n.actualLoops)}`),
+			[],
+			`${Formatter.format(m)}: no set operation runs a walked row, each arm of a test an expression of the held row\n${window.sql}\n${outline(plan, 0)}`
 		)
 		k.note(`with every table ${m.state}`)
 		k.note(
