@@ -13,6 +13,7 @@ import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { sameScalarType } from "#compiler/ir/scalar.ts"
 import { holdingKey } from "#compiler/logical/key-order.ts"
 import { fewestThenLeastNames } from "#compiler/logical/order.ts"
+import type { MemberParamSlot } from "#compiler/lower/conservative/types.ts"
 import { compileParsed, parsedChange } from "#compiler/plan/change.ts"
 import { parseRole, SourceLoc } from "#compiler/plan/common.ts"
 import { role, wholeEntriesOf, wholeWritesOf } from "#compiler/public/schema.ts"
@@ -91,9 +92,11 @@ import {
 	type WFacts
 } from "#test/support/oracle/write/facts.ts"
 
+import { readingDifferences, rawState } from "#test/support/oracle/write/readings.ts"
 import {
 	applyWith,
 	draftedAlone,
+	stagingTarget,
 	type GroupState,
 	type OutcomeWitness,
 	type WriteOutcome,
@@ -128,7 +131,7 @@ import {
 } from "#test/support/oracle/write/schema.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { pickFrom, pickGen } from "#test/support/pick.ts"
-import { type MemberFill, slotCarriers, slotsRead } from "#test/support/slot-carriers.ts"
+import { slotCarriers, slotsRead } from "#test/support/slot-carriers.ts"
 import { holdsCycle, printOrder } from "#test/support/stratum-order.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import type { Substrate } from "#test/support/substrate/substrate.ts"
@@ -859,7 +862,8 @@ export const judgeWrite = (
 
 /**
  * How many faults a case's expected refusal admits: the laws its refusal may name, a domain's beside them, the
- * parameters passed outside their fields; none where it applies: what a copied call's refusal is noted by.
+ * parameters passed outside their fields; none where it applies. A refusal of one fault is one the two transports must
+ * name alike whatever its server's report names; of several, each transport may meet another first.
  */
 const faultsOf = (expected: Expected): number => {
 	switch (expected.kind) {
@@ -1088,7 +1092,7 @@ const stagedBeside = (
  */
 const stagedBesideItsHeading = (artifact: WriteArtifact): boolean => {
 	const read = Arr.flatMap(artifact.statements, (st) => [...slotsRead(artifact, st).values()])
-	const alike = (a: MemberFill, b: MemberFill): boolean =>
+	const alike = (a: MemberParamSlot, b: MemberParamSlot): boolean =>
 		a.columns.length === b.columns.length &&
 		Arr.every(b.columns, (c) =>
 			Arr.some(a.columns, (k) => k.name === c.name && sameScalarType(k.type, c.type))
@@ -1430,23 +1434,50 @@ export const runCase = (
 				)
 				return {
 					outcome: applied.outcome,
-					flights: applied.flights,
 					copies: applied.copies,
+					temp: applied.temp,
 					problems: Arr.isReadonlyArrayNonEmpty(judged)
 						? [...judged, `${artifact} outcome: ${printOutcome(applied.outcome)}`]
 						: []
 				}
 			})
 		const optimized = yield* applyArtifact("optimized")
-		const after = yield* stageCensus
-		for (const p of [
-			...censusProblems(stages, run.ledger, after),
-			...(committed(optimized.outcome) ? emptiedProblems(after) : [])
-		]) {
-			problems.push(`optimized: ${p}`)
+		const bound = yield* rawState(t, group)
+		const afterBound = yield* stageCensus
+		if (committed(optimized.outcome)) {
+			for (const p of emptiedProblems(afterBound)) {
+				problems.push(`optimized, bound: ${p}`)
+			}
 		}
-		noteIf(optimized.copies > 0, "a call's inputs copied into stages")
-		if (optimized.copies > 0 && !committed(optimized.outcome)) {
+		yield* resetGroup(t, group, facts)
+		const staged = yield* applyWith(
+			stagingTarget(t),
+			entry.success.entry,
+			changes,
+			params,
+			perturbation
+		)
+		const stagedState = yield* readGroup(t, group)
+		const stagedRaw = yield* rawState(t, group)
+		const after = yield* stageCensus
+		const stagedProblems = [
+			...staged.flightProblems,
+			...judgeWrite(group, c, expected, staged.outcome, stagedState),
+			...readingDifferences(
+				["bound", { outcome: optimized.outcome, state: bound }],
+				["staged", { outcome: staged.outcome, state: stagedRaw }]
+			),
+			...censusProblems(stages, run.ledger, after),
+			...(committed(staged.outcome) ? emptiedProblems(after) : [])
+		]
+		for (const p of stagedProblems) {
+			problems.push(`optimized, staged: ${p}`)
+		}
+		if (stagedProblems.length > 0) {
+			problems.push(`optimized, staged outcome: ${printOutcome(staged.outcome)}`)
+		}
+		noteIf(staged.copies > 0, "a call's inputs copied into stages")
+		if (staged.copies > 0 && !committed(staged.outcome)) {
 			note(
 				faultsOf(expected) === 1
 					? "a copied call refused for one fault"
@@ -1454,15 +1485,15 @@ export const runCase = (
 			)
 		}
 		noteIf(
-			optimized.copies > 0 && run.uncommitted,
+			staged.copies > 0 && run.uncommitted,
 			"a copied call on a Db whose last copied call did not commit"
 		)
-		run.uncommitted = optimized.copies > 0 && !committed(optimized.outcome)
+		run.uncommitted = staged.copies > 0 && !committed(staged.outcome)
 		noteIf(holdsEveryPair(stages, after), "a session holding a stage of every (heading, rank) pair")
 		noteIf(
-			optimized.copies > 0 &&
-				Result.isSuccess(optimized.outcome) &&
-				optimized.outcome.success.kind === "invariant-rejected",
+			staged.copies > 0 &&
+				Result.isSuccess(staged.outcome) &&
+				staged.outcome.success.kind === "invariant-rejected",
 			"a copied call refused"
 		)
 		const conservative = yield* applyArtifact("conservative")
@@ -1472,17 +1503,27 @@ export const runCase = (
 				problems.push(`conservative: ${p}`)
 			}
 		}
-		for (const [reading, applied, artifact] of [
-			["optimized", optimized, entries.optimized],
-			["conservative", conservative, entries.conservative]
-		] as const) {
-			if (
-				applied.flights > 0 &&
-				artifact.program.artifact.stages.length > 0 &&
-				applied.copies === 0
-			) {
-				problems.push(`${reading}: a flight of a write that reads a stage sent no COPY`)
+		/**
+		 * A flight that stages nothing touches no temporary schema: no COPY, and no statement naming pg_temp, so its
+		 * COMMIT truncates no session's stage (PostgreSQL skips ON COMMIT DELETE ROWS for a transaction that accessed no
+		 * temporary relation, tablecmds.c PreCommit_on_commit_actions).
+		 */
+		const unstaged = [
+			["optimized, bound", optimized],
+			["conservative", conservative]
+		] as const
+		for (const [reading, applied] of unstaged) {
+			if (applied.copies > 0) {
+				problems.push(
+					`${reading}: ${applied.copies} COPYs under the transport in force, which carries the case's inputs as Bind arrays`
+				)
 			}
+			for (const sql of applied.temp) {
+				problems.push(`${reading}: a flight that stages nothing names pg_temp: ${sql}`)
+			}
+		}
+		if (staged.flights > 0 && program.artifact.stages.length > 0 && staged.copies === 0) {
+			problems.push("optimized, staged: a flight of a write that reads a stage sent no COPY")
 		}
 		appendAll(problems, optimized.problems)
 		appendAll(problems, conservative.problems)

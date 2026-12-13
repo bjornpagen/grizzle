@@ -96,7 +96,8 @@ import {
 	isValuesTarget,
 	isVolatileCall,
 	overRowsOf,
-	presentItems
+	presentItems,
+	boundArraysOf
 } from "#compiler/sql/ast.ts"
 import { arrayOf, rewrittenInside, types } from "#compiler/sql/build.ts"
 import { type Assignments, mapValues } from "#compiler/sql/generation.ts"
@@ -629,8 +630,8 @@ export class Transform {
 					}
 					case "input": {
 						const columns = mapNonEmptyKept(source.arrays.columns, (c) => {
-							const definition = this.columnDefinition(c.definition)
-							return definition === c.definition ? c : { ...c, definition }
+							const array = this.arrayColumn(c.array)
+							return array === c.array ? c : { ...c, array }
 						})
 						return columns === source.arrays.columns
 							? item
@@ -2001,11 +2002,12 @@ const placeholderHooks = (note: (p: PlaceholderReading) => void): AstHooks => ({
 					})
 					break
 				case "columns":
-					for (const c of arrays.columns) {
+				case "input":
+					for (const c of (arrays.kind === "input" ? boundArraysOf(arrays.arrays) : arrays)
+						.columns) {
 						note({ number: c.array.number, read: arrayReading(c) })
 					}
 					break
-				case "input":
 				case "carried":
 				case "setting":
 					break

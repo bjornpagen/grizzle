@@ -21,7 +21,9 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
+import { inForce } from "#compiler/runtime/write/transport.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
@@ -67,7 +69,8 @@ export const aNestedAdditionsFactsBindExactlyWhenEveryFactStatesItsCallersFields
 				const bound = withinMessage(
 					bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 						members,
-						params: {}
+						params: {},
+						transport: inForce(bindFrame)
 					})
 				)
 				const memberFacts = Arr.flatMap(owners, (o) => o.members)

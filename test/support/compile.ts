@@ -88,7 +88,6 @@ import {
 	type WorkloadPlan
 } from "#compiler/program/workload/compile.ts"
 import type { BoundStatement } from "#compiler/runtime/write/bind.ts"
-import type { FlightWrite } from "#compiler/runtime/write/flight.ts"
 import { type Owned, own, ownRole, rostersOf } from "#compiler/schema/own.ts"
 import type { ServedReach } from "#compiler/schema/reach.ts"
 import {
@@ -106,7 +105,7 @@ import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type { AnyRole } from "#compiler/types/schema/world.ts"
 import type { FrontendOptions } from "#compiler/write/frontend/compile.ts"
 import type { CompileWriteOptions, LockPlan } from "#compiler/write/program/compile.ts"
-import { sentParam, stageColumnTexts } from "#test/support/arrays.ts"
+import { paramArrayTexts, sentParam } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type OracleTemplate, withConservative } from "#test/support/conservative.ts"
 import { checkedLowering, templateLowering } from "#test/support/oracle/verify/index.ts"
@@ -855,30 +854,24 @@ export const catalogDispatch = (node: RelNode, cx: LowerContext, env: Env): Oper
 	catalogLowerer(node, cx, env)
 
 /**
- * The items a stratum's family additions statement reads of column `part` of a relation's nested rows
- * (write/family/nesting.ts sentLayout), as the call's COPY of their stage streams them (`flight`'s stage that column fills,
- * write/program/stages.ts), copied before the first statement of `sent` that reads it: the rows, in the order the walk
- * filled them.
+ * The items of the array a stratum's family additions statement carries column `part` of a relation's nested rows in
+ * (write/family/nesting.ts sentLayout), as its one execution sends it: the rows, in the order the walk filled them.
  */
 export const nestedRowsColumn = (
-	flight: FlightWrite,
 	sent: ReadonlyArray<BoundStatement>,
 	relation: string,
 	part: number
 ): ReadonlyArray<string> => {
-	for (const stage of flight.stages.values()) {
+	for (const { statement, form, execution } of sent) {
 		const at = Arr.findFirstIndex(
-			stage.fills,
-			(fill) => fill.kind === "nestedRows" && fill.relation === relation && fill.part === part
+			statement.kind === "whole" ? form.paramSlots : [],
+			(s) => s.kind === "nestedRows" && s.relation === relation && s.part === part
 		)
-		if (Option.isNone(at)) {
-			continue
-		}
-		for (const s of sent) {
-			const step = Arr.findFirst(succeeded(s.stages()), (one) => one.stage === stage.texts)
-			if (Option.isSome(step)) {
-				return stageColumnTexts(step.value, at.value)
-			}
+		if (Option.isSome(at)) {
+			const executed = succeeded(execution())
+			return paramArrayTexts(
+				defined(executed.params[at.value], `column ${part} of ${relation}'s nested rows`)
+			)
 		}
 	}
 	throw new Error(`no statement carries ${relation}'s nested rows`)

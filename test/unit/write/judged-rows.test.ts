@@ -28,6 +28,7 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Result } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
@@ -37,6 +38,7 @@ import { drawn, natural, int8 } from "#compiler/public/fields.ts"
 import { check, counted, fin, on, relation, schema, tree } from "#compiler/public/schema.ts"
 import { bindWrite, type InsertedRow } from "#compiler/runtime/write/bind.ts"
 import { keyWitness } from "#compiler/runtime/write/outcome.ts"
+import { inForce } from "#compiler/runtime/write/transport.ts"
 import { hostJudgement, type LawCheckData } from "#compiler/runtime/write/witness.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
@@ -220,7 +222,9 @@ export const aRefusedNestedOwnerIsNamedBreakingExactlyTheLawsAndItsWitnessIsExac
 				const program = succeeded(compileWrite(checking(Judged), descOf(value), reality))
 				const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
 				const flight = offlineFlight(servableWrite(program), program.frontend.codes)
-				const bound = succeeded(withinMessage(bindWrite(flight, { members, params: {} })))
+				const bound = succeeded(
+					withinMessage(bindWrite(flight, { members, params: {}, transport: inForce(bindFrame) }))
+				)
 				assertVariant(bound, "kind", "bound", "the tree and its members bind")
 				const [inserting, ...others] = Arr.filter(bound.inserted(), (s) => s.rows.has(tName))
 				const stratum = defined(inserting, "the stratum inserting T")

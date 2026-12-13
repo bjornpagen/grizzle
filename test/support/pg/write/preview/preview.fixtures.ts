@@ -30,6 +30,7 @@ import {
 } from "effect"
 import type { WrittenOutcome } from "#adapter/db/handles.ts"
 import { rowEvaluator } from "#adapter/public/host.ts"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import type { CallError, CallErrorOf } from "#compiler/live/index.ts"
 import { type PreviewRowsByName, previewOver } from "#compiler/program/preview.ts"
 import { Logic, Text, Type } from "#compiler/public/compute.ts"
@@ -60,6 +61,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { namedLaws } from "#compiler/runtime/law-entry.ts"
+import { inForce } from "#compiler/runtime/write/transport.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import type { PreviewRefusal } from "#compiler/types/changeset/preview.ts"
 import type { Unevaluated } from "#compiler/types/schema/evaluation.ts"
@@ -691,7 +693,10 @@ export const previewCase = (k: PreviewCase, c: Case<PreviewFeature>) =>
 				at.palette.Dab,
 				at.palette.Stroke
 			]
-			const preview = succeeded(previewOver(at.value), "the case's schema compiles")(facts)
+			const preview = succeeded(
+				previewOver(at.value, inForce(bindFrame)),
+				"the case's schema compiles"
+			)(facts)
 			const stored = yield* storedBy(installed, at.value, relations, Rec.keys(facts), facts)
 			judged(
 				at.value,

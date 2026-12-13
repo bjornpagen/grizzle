@@ -3,6 +3,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order, Record as Rec } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { param as queryParam, query, v } from "#compiler/public/query.ts"
@@ -10,6 +11,7 @@ import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import type { FlightForm, FlightWrite } from "#compiler/runtime/write/flight.ts"
+import { inForce } from "#compiler/runtime/write/transport.ts"
 import { lexemesOf } from "#compiler/sql/lexer.ts"
 import { compileWrite, type CompiledWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -159,7 +161,10 @@ export const sentOf = (
 > =>
 	Effect.sync(() => {
 		const members = collectInputs(program.binding.groups, parsedOf(changes).inputs)
-		const bound = succeeded(bindWrite(flight, { members, params: paramsOf(box) }), "the call binds")
+		const bound = succeeded(
+			bindWrite(flight, { members, params: paramsOf(box), transport: inForce(bindFrame) }),
+			"the call binds"
+		)
 		if (bound.kind !== "bound") {
 			throw new Error(`the call binds, not ${bound.kind}`)
 		}

@@ -83,16 +83,14 @@ export interface FrontendMessage {
 }
 
 /**
- * One backend message: its type byte, the transaction status of a ReadyForQuery, the SQLSTATE of an ErrorResponse,
- * what a NoticeResponse or an ErrorResponse said, every field's value (saidOf), and the command tag of a
- * CommandComplete, `COPY 15` a COPY's of fifteen rows (each "" for every other type).
+ * One backend message: its type byte, the transaction status of a ReadyForQuery, the SQLSTATE of an ErrorResponse, and
+ * what a NoticeResponse or an ErrorResponse said, every field's value (saidOf) (each "" for every other type).
  */
 interface BackendMessage {
 	readonly type: string
 	readonly status: string
 	readonly sqlstate: string
 	readonly said: string
-	readonly tag: string
 }
 
 /**
@@ -121,17 +119,6 @@ export interface WireWindow {
 	readonly frontend: ReadonlyArray<FrontendMessage>
 	readonly backend: ReadonlyArray<BackendMessage>
 }
-
-/**
- * The rows the COPYs of `window` copied, as the server counted them: the sum of every `COPY n` command tag its
- * CommandCompletes carry.
- */
-export const copiedRows = (window: WireWindow): number =>
-	Arr.reduce(window.backend, 0, (sum, message) =>
-		message.type === "C" && Str.startsWith("COPY ")(message.tag)
-			? sum + Number(Str.slice(5)(message.tag))
-			: sum
-	)
 
 export const backendCount = (window: WireWindow, type: string): number =>
 	Arr.filter(window.backend, (message) => message.type === type).length
@@ -185,6 +172,10 @@ export const flightsOf = (window: WireWindow): ReadonlyArray<WireWindow> => {
 	}
 	return Arr.map(flights, windowOf)
 }
+
+/** One window of `flights`, each a round trip of one window (flightsOf), in order: what they wrote and read together. */
+export const joinedFlights = (flights: ReadonlyArray<WireWindow>): WireWindow =>
+	windowOf(Arr.flatMap(flights, (flight) => flight.events))
 
 /** The C string at `offset` of `body`. */
 const cString = (body: Buffer, offset: number): string => {
@@ -1199,8 +1190,7 @@ const tapThrough = (cluster: BudgetedCluster, router: Router): Tap => {
 						type,
 						status: type === "Z" ? cString(body, 0) : "",
 						sqlstate: type === "E" ? errorCode(body) : "",
-						said: saidOf(type, body),
-						tag: type === "C" ? cString(body, 0) : ""
+						said: saidOf(type, body)
 					}
 				})
 				judge()

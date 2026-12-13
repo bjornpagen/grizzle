@@ -5,9 +5,8 @@
  * readings rebuild, so the bind again reads nothing the caller holds.
  *
  * - **Property:** a call of encoded-heap.fixtures.ts's writer, of text, bytes or nested facts, is readied for its flight
- *   (encodedInputs) and its flight sent; its caller then changes a fact's body, writes zeros into a bytes value, or adds
- *   a fact to its array; the write bound again (`again`) sends exactly the statements the flight sent, parameter by
- *   parameter and COPY by COPY.
+ *   (encodedInputs); its caller then changes a fact's body, writes zeros into a bytes value, or adds a fact to its
+ *   array; the write bound again (`again`) sends exactly the statements the flight sent, parameter by parameter.
  * - **Oracle:** the flight's own written statements, the rows the database was sent.
  * - **Features:** text facts, bytes facts, nested facts; a body changed, bytes overwritten, a fact added.
  */
@@ -17,7 +16,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Result } from "effect"
-import { encodedInputs, writeStatements } from "#adapter/apply/run.ts"
+import { encodedInputs, writeStatements, wireTransport } from "#adapter/apply/run.ts"
 import { type FramedStatement, parsedText } from "#adapter/wire/batch.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { factsOf, type HeapKind, heapChangeOf } from "#test/unit/write/encoded-heap.fixtures.ts"
@@ -134,16 +133,13 @@ export const aFittedCallsWitnessBindsTheRowsItsFlightSentWhateverItsCallerDoesTo
 				const { entry, call } = heapChangeOf(c.kind)
 				const facts = factsOf({ facts: 64, body: 8, kind: c.kind })
 				const host = Result.getOrThrow(call.call(facts, {}))
-				const inputs = Effect.runSync(encodedInputs(entry, host))
+				const inputs = Effect.runSync(encodedInputs(entry, host, wireTransport))
 				assert.ok(inputs.kind === "encoded", "the call is readied for its flight")
-				/** What the flight sends, read as it is sent, before the caller's change: its COPYs stream the call's
-				 * values as they are sent (codec/binary.ts copyRows). */
-				const sent = Arr.map(inputs.written.statements, sentOf)
 				mutate(facts, c.mutation)
 				const again = Result.getOrThrow(writeStatements(inputs.again()))
 				assert.deepEqual(
 					Arr.map(again.statements, sentOf),
-					sent,
+					Arr.map(inputs.written.statements, sentOf),
 					`${c.kind} facts, ${c.mutation}: the witness's bind sends what the flight sent`
 				)
 			}),

@@ -192,6 +192,7 @@ export { writtenCounts } from "#compiler/core/counts.ts"
 export { interpretRows, keyWitness, witnessDecoder } from "#compiler/runtime/write/outcome.ts"
 export { readChangeDetail, readLawDetail } from "#compiler/runtime/write/refusal.ts"
 export { usesLaws } from "#compiler/runtime/write/laws.ts"
+export { inForce } from "#compiler/runtime/write/transport.ts"
 export {
 	aboveJudgement,
 	type EntryKey,

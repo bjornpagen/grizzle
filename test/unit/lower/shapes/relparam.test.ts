@@ -1,21 +1,24 @@
 /**
- * A ChangeSet's enumerated members travel by their stages, one stage column per field, whatever their count
- * (write/program/stages.ts): an input drawn up to a quarter of a million facts binds every statement with no refusal,
- * each stage carrying every fact. No bound smaller than PostgreSQL's longest message refuses an input, and it is
+ * A ChangeSet's enumerated members travel as arrays, one placeholder per column, whatever their count
+ * (lower/shapes/relparam): an input drawn up to a quarter of a million facts binds every statement with no refusal,
+ * each member array carrying every fact. No bound smaller than PostgreSQL's longest message refuses an input, and it is
  * met by inputs far past what a unit test builds. Every label holds a quote, a backslash and braces.
  *
- * Oracle: the bounds' statement (a specification): no bound a unit test reaches refuses an input, and each stage
- * carries every fact. Features: a few facts, a hundred thousand or more.
+ * Oracle: the bounds' statement (a specification): only messageMaxBytes refuses an input, and each
+ * member array carries every fact. Features: a few facts, a hundred thousand or more.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
+import { inForce } from "#compiler/runtime/write/transport.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
+import { paramArrayTexts } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { offlineFlight } from "#test/support/offline-flight.ts"
 import { parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -30,13 +33,13 @@ import {
 } from "#test/unit/lower/shapes/relparam.fixtures.ts"
 
 /**
- * A write's enumerated members lower to stage columns, and an input of any count binds every statement with no refusal,
- * each stage carrying every fact.
+ * A write's enumerated members lower to arrays, and an input of any count binds every statement with no refusal, each
+ * array carrying every fact.
  *
  * Budget: 2 runs and 6 steered cases, what its suite stated before it became a property
  * (test/unit/lower/shapes/relparam.test.ts:66 at 8cad5bce, its runs and its coverage's cases).
  */
-export const aWritesEnumeratedMembersLowerToStageColumnsAndAnInputOfAnyCountBindsEveryStatementWithNoRefusalEachStageCarryingEveryFact =
+export const aWritesEnumeratedMembersLowerToArraysAndAnInputOfAnyCountBindsEveryStatementWithNoRefusalEachArrayCarryingEveryFact =
 	property.explore(factCount, {
 		needs: {},
 		budget: { floor: 1, steered: 6 },
@@ -52,29 +55,34 @@ export const aWritesEnumeratedMembersLowerToStageColumnsAndAnInputOfAnyCountBind
 				const compiled = program(changes)
 				const members = collectInputs(compiled.binding.groups, parsedOf(changes).inputs)
 				const flight = offlineFlight(servableWrite(compiled), compiled.frontend.codes)
-				const bound = succeeded(bindWrite(flight, { members, params: {} }))
+				const bound = succeeded(
+					bindWrite(flight, { members, params: {}, transport: inForce(bindFrame) })
+				)
 				if (bound.kind !== "bound") {
 					return assert.fail(`the input binds, not ${bound.kind}`)
 				}
+				let arraysSent = 0
 				for (const s of bound.sent) {
-					succeeded(s.execution())
-					for (const step of succeeded(s.stages())) {
-						assert.equal(step.rows.count, rows.length, "a stage carries every fact")
+					const form = s.form
+					const params = succeeded(s.execution()).params
+					assert.equal(params.length, form.paramSlots.length)
+					for (const [i, slot] of form.paramSlots.entries()) {
+						if (slot.kind !== "member") {
+							continue
+						}
+						arraysSent += 1
+						const elements = Arr.get(params, i).pipe(Option.getOrThrow, paramArrayTexts)
+						assert.equal(elements.length, rows.length, `placeholder ${i + 1} carries every fact`)
 					}
 				}
-				const columnsStaged = Arr.reduce(
-					[...flight.stages.values()],
-					0,
-					(n, stage) => n + Arr.filter(stage.fills, (fill) => fill.kind === "member").length
-				)
 				assert.ok(
-					columnsStaged >= Rec.keys(Item.fields).length,
-					`${columnsStaged} member columns staged, one per column`
+					arraysSent >= Rec.keys(Item.fields).length,
+					`${arraysSent} member arrays sent, one per column`
 				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "no bound a unit test reaches refuses an input, and its stages carry every fact"
+			name: "an input is bounded by messageMaxBytes alone, and its arrays carry every fact"
 		},
 		kept: [],
 		kills: [

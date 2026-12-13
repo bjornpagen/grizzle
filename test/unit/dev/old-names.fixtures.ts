@@ -20,11 +20,6 @@
  * configuration, Effect's tracer API, and the testing library's labelled region; and the command-line generator's
  * package, whose contract is an OpenAPI document's, holds its own word.
  *
- * A write's relation inputs travel one way, by COPY into their session's stage (write/program/stages.ts): the Bind
- * transport of a write's arrays and every form it took, its chooser, its bounds, its per-transport advice, an input
- * hole's Bind fill and a stage filled from a statement's placeholder (InputTransport, TransportBounds, WriteAdvice,
- * printStagedAdvice, boundArraysOf, PlaceholderAt and the rest of OLD_NAMES past AnyContract), is spelt nowhere again.
- *
  * No delivery, cardinality or value of grizzle's means a value that may be absent (AGENTS.md, "No optional"): the
  * attachment delivery that did, an option, is no literal anywhere the scan reads, in any quote, a document's code span
  * among them (optionalDeliveries), so no source, test or document states it again.
@@ -70,23 +65,7 @@ const OLD_NAMES = [
 	"contractParser",
 	"ContractParser",
 	"ContractRefused",
-	"AnyContract",
-	"InputTransport",
-	"TransportBounds",
-	"WriteAdvice",
-	"transportAdvice",
-	"printStagedAdvice",
-	"boundArraysOf",
-	"boundSpelling",
-	"PlaceholderAt",
-	"PlaceholderCut",
-	"PlaceholderText",
-	"BindFrame",
-	"bindFrame",
-	"wireTransport",
-	"stagingBounds",
-	"stagingTarget",
-	"readingDifferences"
+	"AnyContract"
 ] as const
 
 /** Old names that are words too (a text's bytes, a span of lines), old only where they name an export. */

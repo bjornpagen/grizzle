@@ -25,15 +25,15 @@
  *
  * Features: a join order, a hash join, an index-only scan, an index scan of a covering index that returns nothing, a
  * sequential scan, a tid scan, a named level, a quoted name, a tag's name, a member joining several items nested, and
- * one on a join's inner side named as its set; and a staged input (sql/advice.ts stagedAtoms), of a serial or a
- * parallel level.
+ * one on a join's inner side named as its set; and, of a staged call's advice (sql/advice.ts printStagedAdvice), a
+ * staged input, of a serial or a parallel level.
  */
 
 import { map } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { printAdvice } from "#compiler/sql/advice.ts"
+import { printAdvice, printStagedAdvice } from "#compiler/sql/advice.ts"
 import { type JoinedMember, type JoinMember, levelItems } from "#compiler/sql/plan.ts"
 import {
 	type AdviceFeature,
@@ -65,7 +65,7 @@ export const aPlansAdviceParsesAsPgPlanAdviceReadsItAndHoldsExactlyTheAtomsThePl
 				const advice = printAdvice(plan)
 				assertThat(
 					Arr.map(parsedAtoms(advice), atomText),
-					multisetOf(Arr.map(statedAtoms(plan), atomText))
+					multisetOf(Arr.map(statedAtoms(plan, "bound"), atomText))
 				)
 				for (const level of plan.levels) {
 					const items = levelItems(level)
@@ -231,19 +231,19 @@ export const aPlansAdviceParsesAsPgPlanAdviceReadsItAndHoldsExactlyTheAtomsThePl
 	})
 
 /**
- * A plan's advice over staged inputs (sql/advice.ts printAdvice) parses as pg_plan_advice reads it and holds exactly the
- * atoms the plan states: its items', and for each input item the stage's sequential scan at the level of the item's own
- * alias, with its NO_GATHER where the item's level plans in parallel.
+ * A plan's advice where its call stages its inputs (sql/advice.ts printStagedAdvice) parses as pg_plan_advice reads it
+ * and holds exactly the atoms the plan states under "staged": its Bind advice's, and for each input item the stage's
+ * sequential scan at the level of the item's own alias, with its NO_GATHER where the item's level plans in parallel.
  */
-export const aPlansAdviceOverStagedInputsHoldsItsItemsAtomsAndEachStagedInputsScanOfItsStage =
+export const aPlansStagedAdviceHoldsItsBindAtomsAndEachStagedInputsScanOfItsStage =
 	property.explore(map(planGen, withInputs), {
 		needs: {},
 		situations: ["a staged input", "a staged input of a parallel level"] as const,
 		check: (_, c: Case<"a staged input" | "a staged input of a parallel level">) => (plan) =>
 			Effect.sync(() => {
 				assertThat(
-					Arr.map(parsedAtoms(printAdvice(plan)), atomText),
-					multisetOf(Arr.map(statedAtoms(plan), atomText))
+					Arr.map(parsedAtoms(printStagedAdvice(plan)), atomText),
+					multisetOf(Arr.map(statedAtoms(plan, "staged"), atomText))
 				)
 				for (const level of plan.levels) {
 					const items =
@@ -259,7 +259,7 @@ export const aPlansAdviceOverStagedInputsHoldsItsItemsAtomsAndEachStagedInputsSc
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the domain's atoms of the plan over staged inputs, and pg_plan_advice's reading of the printed text"
+			name: "the domain's atoms of the plan under a staged call, and pg_plan_advice's reading of the printed text"
 		},
 		kept: [],
 		kills: [

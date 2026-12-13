@@ -10,11 +10,16 @@
  */
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Effect, Number as Num, Option, Result } from "effect"
-import { admittedFacts, callParams, type MeasuredWrite, measuredWrite } from "#adapter/apply/run.ts"
+import {
+	admittedFacts,
+	callParams,
+	type MeasuredWrite,
+	measuredWrite,
+	wireTransport
+} from "#adapter/apply/run.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import type { AdmittedFacts } from "#compiler/plan/change.ts"
 import { arrayBytes } from "#compiler/plan/runtime.ts"
-import { copyStreamBytes } from "#test/support/arrays.ts"
 import { retainedBy, snapshot } from "#test/support/heap-retained.ts"
 import {
 	callOf,
@@ -62,7 +67,7 @@ const change = (() => {
 const formedCall = (c: FormingCase) => {
 	const input = callOf(c)
 	const host = Result.getOrThrow(change.call.call(input.facts, input.params))
-	const params = Effect.runSync(callParams(change.entry, host))
+	const params = Effect.runSync(callParams(change.entry, host, wireTransport))
 	const admitted = Result.getOrThrow(admittedFacts(change.entry, host.members))
 	const measured = Result.getOrThrow(measuredWrite(change.entry, params, [admitted]))
 	if (measured.kind !== "measured") {
@@ -100,12 +105,11 @@ const report: FormingReport = {
 	held: held.bytes,
 	objects: held.nodes,
 	encoded: Num.sumAll(
-		Arr.flatMap(live.formed.measured.statements, (statement) => [
-			...Arr.map(statement.execution.params, (param) =>
+		Arr.flatMap(live.formed.measured.statements, (statement) =>
+			Arr.map(statement.execution.params, (param) =>
 				typeof param === "string" ? utf8Length(param) : arrayBytes(param.measure)
-			),
-			...Arr.map(statement.stages, (step) => copyStreamBytes(step.rows))
-		])
+			)
+		)
 	),
 	admitted
 }

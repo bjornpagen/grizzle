@@ -1,6 +1,5 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { InputKey } from "#compiler/core/certificate.ts"
 import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import type { StatementSpec } from "#compiler/ir/products.ts"
@@ -10,7 +9,6 @@ import type {
 	DeclaredParamSlot,
 	ProgramDelivery,
 	ReadBackAdmission,
-	StageFill,
 	WriteParamSlot
 } from "#compiler/lower/conservative/types.ts"
 import type { TaggedPart } from "#compiler/lower/parts.ts"
@@ -24,7 +22,7 @@ import type {
 	WriteStep
 } from "#compiler/runtime/write/steps.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import type { Dml, Select, SqlStatement, StageCopy, StagedRead } from "#compiler/sql/ast.ts"
+import type { Dml, Select, SqlStatement, StageCopy } from "#compiler/sql/ast.ts"
 import { emitSelect, emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { freshNames, type NameMap, namesPast, type NameSupplyStart } from "#compiler/sql/naming.ts"
 import type { WriteCarrier } from "#compiler/write/carriers/carriers.ts"
@@ -151,18 +149,22 @@ export interface WriteArtifact {
 
 /**
  * A relation input of a write and its copy into its stage (write/program/stages.ts): its copy (sql/ast.ts StageCopy),
- * the input it stages (core/certificate.ts InputKey) and each of its fields the stage holds, in the copy's order, with
- * its staged read over the stage's columns; the input as a refusal names it (`input`: a relation parameter's name, a
- * member slot's or a stratum's filled rows' relation); and what fills each of those fields (`fills`,
- * lower/conservative/types.ts StageFill), the array a statement of the write read it by before the write was staged,
- * whose encoder writes the field's columns of the call's rows, its own or a variant's attributes.
+ * the input as a refusal names it (`input`: a relation parameter's name, a member slot's or a stratum's filled rows'
+ * relation), and for each field the stage holds, in the copy's order, the placeholder of one statement of the write that
+ * carries that field of the input as an array (`fills`, PlaceholderAt), whose encoder writes the field's columns of the
+ * call's rows, its own or a variant's attributes, whether or not that statement is sent: the placeholder itself, so a
+ * call encodes it once for the statement and the stage alike.
  */
 export interface StagedInput {
 	readonly copy: StageCopy
-	readonly of: InputKey
-	readonly fields: NonEmptyReadonlyArray<{ readonly field: string; readonly read: StagedRead }>
 	readonly input: string
-	readonly fills: NonEmptyReadonlyArray<StageFill>
+	readonly fills: NonEmptyReadonlyArray<PlaceholderAt>
+}
+
+/** A placeholder of a write's statement: the statement's position among its write's, and the placeholder's, from 0. */
+export interface PlaceholderAt {
+	readonly statement: number
+	readonly param: number
 }
 
 /**

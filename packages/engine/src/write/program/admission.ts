@@ -27,10 +27,8 @@
  * ReadBackAdmission `own`).
  *
  * Each of the admission's placeholders is an admission slot (lower/conservative/types.ts AdmissionParamSlot), the
- * declared parameter's placeholder it admits: the statement's one execution binds a scalar whole, and its Bind admits
- * the parameter before anything of it runs; a relation parameter's arrays are its stage's (write/program/stages.ts),
- * whose COPY, right before the statement, checks each value by the domain the admission casts it to (sql/ast.ts
- * StageCheck), so a value outside its type is refused there, before the statement runs.
+ * declared parameter's placeholder it admits: the statement's one execution binds it whole, and its Bind admits the
+ * parameter before anything of it runs.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {

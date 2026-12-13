@@ -5,7 +5,9 @@ import { boolean, constant, element, type Gen, oneOf, type Steered } from "@bjor
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, type Result } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import { rowEvaluator } from "#adapter/public/host.ts"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import { previewOver } from "#compiler/program/preview.ts"
+import { inForce } from "#compiler/runtime/write/transport.ts"
 import { insertableNamesOf } from "#compiler/schema/world.ts"
 import type { Unevaluated } from "#compiler/types/schema/evaluation.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
@@ -1301,7 +1303,10 @@ export const checkCase = (
 					}
 				})
 			yield* stores(rows, "the first insert")
-			const preview = succeeded(previewOver(value), "the case's schema previews its insertions")
+			const preview = succeeded(
+				previewOver(value, inForce(bindFrame)),
+				"the case's schema previews its insertions"
+			)
 			const previewed = preview(
 				Rec.fromEntries(
 					Arr.map(insertableNamesOf(value), (name) => [name, firstInsert[name] ?? []] as const)

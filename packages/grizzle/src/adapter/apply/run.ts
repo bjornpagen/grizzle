@@ -51,6 +51,7 @@ import type { ExecutionInputs, HostParams } from "#adapter/reader/execution.ts"
 import { type ParamValues, relationStreams } from "#adapter/reader/params.ts"
 import { executionInputs } from "#adapter/reader/relations.ts"
 import {
+	bindFrame,
 	copyStatement,
 	type FlightFailure,
 	type Frame,
@@ -79,12 +80,14 @@ import type {
 	Execution,
 	ExecutionPart,
 	FlightStatement,
+	InputTransport,
 	MemberFacts,
 	NothingRecorded,
 	RefusedLaw,
 	StageStep,
 	StatedRows,
 	StatementAt,
+	Transport,
 	Witness
 } from "#compiler/plan/change.ts"
 import type {
@@ -110,6 +113,7 @@ import {
 	encodeFailure,
 	flightMaxBytes,
 	hostJudgement,
+	inForce,
 	interpretRows,
 	messageMaxBytes,
 	once,
@@ -279,18 +283,21 @@ const boundWrite = (
 export interface CallParams {
 	readonly host: HostParams
 	readonly ready: ExecutionInputs
+	/** What each of its statements carries (WireSession `transport`), which its bind stages its inputs by. */
+	readonly transport: Transport
 }
 
 /** A call's declared parameters read (CallParams), or the refusal of one of their values. */
 export const callParams = (
 	entry: WriteEntry,
-	call: Pick<HostCall, "params" | "bound">
+	call: Pick<HostCall, "params" | "bound">,
+	transport: Transport
 ): Effect.Effect<CallParams, InputFailure> =>
 	Effect.flatMap(declaredParams(entry.program.params, call.params, call.bound), (host) => {
 		const ready = executionInputs(entry.codecs, host)
 		return Result.isFailure(ready)
 			? Effect.fail(ready.failure)
-			: Effect.succeed({ host, ready: ready.success })
+			: Effect.succeed({ host, ready: ready.success, transport })
 	})
 
 /** The write of calls each admitted once (`admittedFacts`), settled as one call of their facts (bind.ts bindSettled). */
@@ -298,15 +305,17 @@ const settledWrite = (
 	entry: WriteEntry,
 	params: CallParams,
 	calls: Arr.NonEmptyReadonlyArray<AdmittedFacts>
-): ReturnType<typeof bindWrite> => bindSettled(entry.program, { calls, params: params.host })
+): ReturnType<typeof bindWrite> =>
+	bindSettled(entry.program, { calls, params: params.host, transport: params.transport })
 
 /** The first half of an application: everything before any SQL (see the header). */
 export const hostInputs = (
 	entry: WriteEntry,
-	call: HostCall
+	call: HostCall,
+	transport: Transport
 ): Effect.Effect<HostInputs, InputFailure> =>
 	Effect.gen(function* () {
-		const params = yield* callParams(entry, call)
+		const params = yield* callParams(entry, call, transport)
 		const admitted = yield* Effect.fromResult(admittedFacts(entry, call.members))
 		const bound = yield* Effect.fromResult(
 			boundWrite(entry, settledWrite(entry, params, [admitted]))
@@ -323,7 +332,10 @@ export const hostInputs = (
  */
 export interface MeasuredWrite {
 	readonly kind: "measured"
-	/** What a call that copies a stage sends first (engine runtime/write/bind.ts BoundWrite `nothingRecorded`). */
+	/** How the call delivers its inputs (engine runtime/write/transport.ts transportOf), whose advice its frame sets. */
+	readonly transport: InputTransport
+	/** What a call that stages its inputs sends before its first COPY (engine runtime/write/bind.ts BoundWrite
+	 * `nothingRecorded`). */
 	readonly nothingRecorded: NothingRecorded
 	readonly statements: ReadonlyArray<MeasuredStatement>
 }
@@ -355,6 +367,7 @@ export const measuredWrite = (
 				? Result.succeed(bound)
 				: Result.map(measuredStatements(bound.bound.sent), (statements): MeasuredWrite => ({
 						kind: "measured",
+						transport: bound.bound.transport,
 						nothingRecorded: bound.bound.nothingRecorded,
 						statements
 					}))
@@ -454,10 +467,11 @@ const boundAgain = (
  */
 export const encodedInputs = (
 	entry: WriteEntry,
-	call: HostCall
+	call: HostCall,
+	transport: Transport
 ): Effect.Effect<EncodedInputs | HostRejection, InputFailure> =>
 	Effect.gen(function* () {
-		const params = yield* callParams(entry, call)
+		const params = yield* callParams(entry, call, transport)
 		const admitted = yield* Effect.fromResult(admittedFacts(entry, call.members))
 		const measured = yield* Effect.fromResult(measuredWrite(entry, params, [admitted]))
 		return measured.kind === "rejected"
@@ -784,24 +798,26 @@ const settingsOverNothing = (recorded: NothingRecorded): ReadonlyArray<EmittedTe
  * A call's statements as its flight sends them (WrittenStatements), each its one execution over every fact of the call
  * (SentStatement), its measured values written (core/wire.ts MeasuredArray `write`): a bytes value its caller changed
  * since admission refused as it is written; each after the COPY of every stage it is the first to read, whose rows
- * stream as the flight is written (wire/session.ts). A flight that copies a stage sends its settings over nothing
- * (NothingRecorded) first, before its first statement, so the session, which plans the statements after its first COPY
- * there, plans none over a setting no statement has set yet (PostgreSQL evaluates it as it estimates the function scan
- * unnesting it), and no statement before that COPY has its setting set over again. The read-backs' follow every write.
+ * stream as the flight is written (wire/session.ts), the first COPY after the flight's settings over nothing
+ * (NothingRecorded), set before the session plans the statements after that COPY, so none is planned over a setting
+ * no statement has set yet (PostgreSQL evaluates it as it estimates the function scan unnesting it). The read-backs'
+ * follow every write.
  */
 const writtenStatements = (
 	measured: MeasuredWrite
 ): Result.Result<WrittenStatements, InputFailure> => {
 	const sent: Array<SentStatement> = []
 	const statements: Array<FramedStatement> = []
-	const [first] = measured.statements
-	if (first !== undefined && Arr.some(measured.statements, ({ stages }) => stages.length > 0)) {
-		for (const text of settingsOverNothing(measured.nothingRecorded)) {
-			sent.push({ statement: first.statement, part: "staging" })
-			statements.push(oneShotStatement(text, []))
-		}
-	}
+	/** What the flight still sends before its first COPY: its settings over nothing, where its statements set any. */
+	let beforeCopy = settingsOverNothing(measured.nothingRecorded)
 	for (const { statement, execution, stages } of measured.statements) {
+		if (stages.length > 0) {
+			for (const text of beforeCopy) {
+				sent.push({ statement, part: "staging" })
+				statements.push(oneShotStatement(text, []))
+			}
+			beforeCopy = []
+		}
 		for (const step of stages) {
 			sent.push({ statement, part: "staging" })
 			statements.push(copyStatement(step))
@@ -827,6 +843,7 @@ export const writeStatements = (
 	Result.flatMap(measuredStatements(bound.sent), (statements) =>
 		writtenStatements({
 			kind: "measured",
+			transport: bound.transport,
 			nothingRecorded: bound.nothingRecorded,
 			statements
 		})
@@ -896,7 +913,7 @@ export const fitWrite = <R>(
 	wire: WireSession
 ): Effect.Effect<FittedWrite<R> | HostRejection, ApplyError> =>
 	Effect.gen(function* () {
-		const params = yield* Effect.mapError(callParams(entry, call), inputApplyError)
+		const params = yield* Effect.mapError(callParams(entry, call, wire.transport), inputApplyError)
 		const admitted = yield* admittedFacts(entry, call.members).pipe(
 			Effect.fromResult,
 			Effect.mapError(inputApplyError)
@@ -926,8 +943,8 @@ export const fittedMeasured = <R>(
 	wire: WireSession
 ): Effect.Effect<FittedWrite<R>, ApplyError> =>
 	Effect.gen(function* () {
-		/** The call's frame planned under its write's advice (engine runtime/write/flight.ts ServedWrite `advice`). */
-		const frame = { ...base, advice: entry.program.advice }
+		/** The call's frame planned under its transport's advice (engine runtime/write/flight.ts WriteAdvice). */
+		const frame = { ...base, advice: entry.program.advice[measured.transport] }
 		const inputs = yield* writtenInputs(entry, params, measured, admitted).pipe(
 			Effect.fromResult,
 			Effect.mapError(inputApplyError)
@@ -983,7 +1000,15 @@ export const restOfFlight = <R>(
 export interface WireSession {
 	readonly limits: WireLimits
 	readonly controls: ControlTexts
+	/**
+	 * What each statement of its calls carries (runtime/write/transport.ts Transport): the bounds its server holds
+	 * (`wireTransport`), or a test's narrowed from them, never looser, which its binds stage inputs by.
+	 */
+	readonly transport: Transport
 }
+
+/** What each statement of a session's calls carries: the wire's Bind frame under PostgreSQL's bounds (inForce). */
+export const wireTransport: Transport = inForce(bindFrame)
 
 /** A write's read-backs sent behind its statements, and their statements as one flight (`sentReadBacks`). */
 interface SentReadBacks {
@@ -1046,7 +1071,7 @@ const readBackRows = (
 
 /**
  * The second half of an application: its statements in one transaction of `frame` on `session` (see the header), once
- * they are bound, so a call whose values its wire cannot carry is refused before any SQL.
+ * they are bound, so a call whose values no transport carries is refused before any SQL.
  */
 export const runWrite = <R>(
 	session: SealedSession,

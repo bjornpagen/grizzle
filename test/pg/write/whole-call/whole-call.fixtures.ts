@@ -13,10 +13,12 @@ import {
 	Result,
 	String as Str
 } from "effect"
+import { dbChangeFrame } from "#adapter/db/context.ts"
 import { memberCalls, variantOf } from "#adapter/db/handles.ts"
 import type { Deadline } from "#adapter/deadline.ts"
-import type { PreparedStatement } from "#adapter/wire/batch.ts"
+import { type PreparedStatement, transactionFrameClock } from "#adapter/wire/batch.ts"
 import type { SealedSession } from "#adapter/wire/session.ts"
+import type { WrittenAt } from "#adapter/witness/classify.ts"
 import {
 	attemptLabel,
 	explainedChange,
@@ -31,6 +33,7 @@ import { key, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { framedNow, leaseOf } from "#test/support/deadline.ts"
 import type { Generated } from "#test/support/install-migrate.ts"
 import { fixtureTemplate, openedIn } from "#test/support/pg/reads/support.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
@@ -250,21 +253,23 @@ export const admittedGen: Gen<AdmittedCall> = (s) => {
 }
 
 export type AdmittedFeature =
-	| "every fact inserted in one execution reading the whole parameter's stage"
-	| "an outside code refused at its stage's COPY"
+	| "every fact inserted in one execution binding the whole parameter"
+	| "an outside code refused at the execution's Bind"
 
 /** The prepared statements of a flight a session sent: each execution of a served statement, in order. */
 type Flight = ReadonlyArray<PreparedStatement>
 
 /**
  * One case on a clone of the admitted box: the call made once through a Db of its login's full role, every flight its
- * sessions send recorded (the prepared statements and the COPYs of each), and Wide's insert's executions read off them,
- * the statement whose step writes Wide, sent under its own text.
+ * sessions send recorded (the prepared statements of each), and Wide's insert's executions read off them, the
+ * statement whose step writes Wide, sent under its own text, its admission's placeholders those its served form marks
+ * (lower/conservative/types.ts AdmissionParamSlot).
  *
- * Inside Code, the write inserts every fact once and every code once, and the call sends its COPYs, its statements and
- * its end in one flight (adapter/wire/batch.ts runFramed), which copies `named` whole into its stage and sends Wide's
- * insert once, over every fact. Outside it, the call is refused as ParamRejected at `named`'s field, nothing written:
- * the stage's COPY admits the whole parameter by its domain (sql/ast.ts StageCheck), before anything of it runs.
+ * Inside Code, the write inserts every fact once and every code once, and the call sends its statements in one flight,
+ * its end alone after them (adapter/wire/batch.ts runCommitting), which sends Wide's insert once, over every fact, binding the whole parameter at its admission's placeholders. Outside it, the call is
+ * refused at bind as ParamRejected at `named`'s field, nothing written, and its one execution, sent again alone in a
+ * transaction of the write's frame that ends ROLLBACK, is refused by PostgreSQL, the loaded write's own classifier
+ * reading the refusal as the parameter's: the Bind admits the whole parameter, before anything of it runs.
  */
 export const runAdmitted = (
 	c: AdmittedCall,
@@ -293,11 +298,15 @@ export const runAdmitted = (
 			if (insert.kind !== "whole") {
 				return assert.fail("Wide's insert is a statement of its own")
 			}
-			/** Wide's insert's text's name. */
-			const insertName = wholeForm(insert).text.name
+			/** Wide's insert's form, by its text's name, with the positions of its admission's placeholders. */
+			const form = wholeForm(insert)
+			const forms = new Map([
+				[
+					form.text.name,
+					Arr.flatMap(form.paramSlots, (slot, at) => (slot.kind === "admission" ? [at] : []))
+				] as const
+			])
 			const flights: Array<Flight> = []
-			/** The COPYs every flight sent, counted as it is sent. */
-			let copies = 0
 			const ctx = {
 				...db.ctx,
 				pool: {
@@ -307,7 +316,6 @@ export const runAdmitted = (
 							...session,
 							send: (pipeline, onAnswer, onEnd, onCut, onNotice) => {
 								flights.push(Arr.flatMap(pipeline, (q) => (q._tag === "prepared" ? [q] : [])))
-								copies += Arr.filter(pipeline, (q) => q._tag === "copy").length
 								session.send(pipeline, onAnswer, onEnd, onCut, onNotice)
 							}
 						}))
@@ -315,7 +323,7 @@ export const runAdmitted = (
 			}
 			/** Wide's insert's executions in a flight. */
 			const executionsIn = (flight: Flight): Flight =>
-				Arr.filter(flight, (q) => q.text.name === insertName)
+				Arr.filter(flight, (q) => forms.has(q.text.name))
 			const facts = Arr.map(indices(c.facts), (i) => wideFact(c.body, i, BigInt(i)))
 			const applied = yield* writeOnce(memberCalls(ctx, loaded))({
 				params: { named: Arr.map(c.named, (code) => ({ code })) },
@@ -323,8 +331,8 @@ export const runAdmitted = (
 			}).pipe(writeAnswerOf, Effect.result)
 			assert.deepEqual(
 				Arr.map(flights, (flight) => flight.length > 0),
-				[true],
-				`${Formatter.format(c)}: the call sends its COPYs, its statements and its end in one flight, ${flights.length} sent`
+				[true, false],
+				`${Formatter.format(c)}: the call sends its statements in one flight, then its end alone, ${flights.length} sent`
 			)
 			const executions = Arr.flatMap(flights, executionsIn)
 			assert.equal(
@@ -358,8 +366,12 @@ export const runAdmitted = (
 					[[String(c.facts), String(new Set(c.named).size)]],
 					`${Formatter.format(c)}: Wide holds every fact once and Tag every code once`
 				)
-				assert.ok(copies > 0, `${Formatter.format(c)}: the call copies named into its stage`)
-				k.note("every fact inserted in one execution reading the whole parameter's stage")
+				const admitted = defined(forms.get(first.text.name), "the insert's form")
+				assert.ok(
+					admitted.length > 0,
+					`${Formatter.format(c)}: Wide's insert carries the admission of named`
+				)
+				k.note("every fact inserted in one execution binding the whole parameter")
 				return
 			}
 			if (Result.isSuccess(applied)) {
@@ -375,6 +387,46 @@ export const runAdmitted = (
 				"the refusal names the parameter's field"
 			)
 			assert.deepEqual(stored, [["0", "0"]], `${Formatter.format(c)}: nothing is written`)
-			k.note("an outside code refused at its stage's COPY")
+			for (const [at, execution] of executions.entries()) {
+				const alone = yield* leaseOf(db.ctx.pool).pipe(
+					Effect.orDie,
+					Effect.flatMap((session) =>
+						Effect.result(
+							framedNow(
+								session,
+								{
+									...dbChangeFrame(db.ctx, entry.program.immediate, transactionFrameClock),
+									advice: entry.program.advice.bound,
+									end: "ROLLBACK"
+								},
+								[execution]
+							)
+						)
+					),
+					Effect.scoped
+				)
+				if (Result.isSuccess(alone) || alone.failure._tag !== "BatchRefused") {
+					return assert.fail(
+						`${Formatter.format(c)}: execution ${at} alone is refused by PostgreSQL, not ${Result.isSuccess(alone) ? "run" : alone.failure._tag}`
+					)
+				}
+				const refusal = entry.witness.classify(alone.failure.failure, unwritten)
+				assert.deepEqual(
+					refusal?.kind === "param" ? refusal.param : refusal,
+					{ kind: "field", name: "named", field: "code" },
+					`${Formatter.format(c)}: execution ${at}'s refusal is the parameter's, ParamRejected at named's field`
+				)
+			}
+			k.note("an outside code refused at the execution's Bind")
 		})
 	)
+
+/**
+ * What a parameter's refusal is classified with of the statement that sent it: nothing, since a parameter's domain
+ * names its parameter alone (witness/classify.ts), so the classifier reads no fact the statement writes.
+ */
+const unwritten: WrittenAt = {
+	relations: [],
+	judge: () => assert.fail("a parameter's refusal reads no written fact"),
+	above: () => assert.fail("a parameter's refusal reads no written fact")
+}

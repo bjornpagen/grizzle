@@ -31,14 +31,15 @@ import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text
 import { nominal } from "#compiler/core/brand.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import { holds, type NeededInput, type Needs } from "#compiler/ir/needs.ts"
-import type { EmittedText } from "#compiler/sql/ast.ts"
+import type { EmittedText, InputTransport } from "#compiler/sql/ast.ts"
 
 /**
  * A unit's text with its holes cut out: `head`, then each hole with the text after it. A hole is a placeholder, the
  * index of the placeholder among its unit's own (PartedUnit `params`) and the type it is cast to there, so the text
- * numbers its placeholders after however many the units sent before it hold; or a relation input's FROM item, its
- * stage's name and its read of the stage (`staged`), printed where the write compiled (sql/print.ts inputHole), which
- * holds no placeholder: a call copies the stage of each input hole it sends before the statement.
+ * numbers its placeholders after however many the units sent before it hold; or a relation input's FROM item, with its
+ * two fills, printed where the write compiled (sql/print.ts inputHole): `staged`, the read of its stage, and `bound`, the
+ * read of its Bind arrays, cut at their placeholders. A call sends one fill for every input hole, by its transport
+ * (Transport).
  */
 export interface CutText {
 	readonly head: string
@@ -54,6 +55,12 @@ export interface PlaceholderTextHole {
 	readonly after: string
 }
 
+/** A text holding placeholders and no input hole, cut at them: an input's Bind fill. */
+export interface PlaceholderText {
+	readonly head: string
+	readonly holes: ReadonlyArray<PlaceholderTextHole>
+}
+
 /** One hole of a cut text (CutText). */
 export type CutTextHole =
 	| PlaceholderTextHole
@@ -61,6 +68,7 @@ export type CutTextHole =
 			readonly kind: "input"
 			readonly stage: string
 			readonly staged: string
+			readonly bound: PlaceholderText
 			readonly after: string
 	  }
 
@@ -103,37 +111,68 @@ const mint = nominal<string, AssembledText>()
  * of its printed units for the units a call sends. */
 export type WriteText = EmittedText | AssembledText
 
+/** The placeholders `cut` reads under `transport`, by their indexes among its unit's, into `read`. */
+const readHoles = (cut: CutText, transport: InputTransport, read: Set<number>): void => {
+	for (const hole of cut.holes) {
+		switch (hole.kind) {
+			case "placeholder":
+				read.add(hole.hole)
+				break
+			case "input":
+				switch (transport) {
+					case "bound":
+						for (const inner of hole.bound.holes) {
+							read.add(inner.hole)
+						}
+						break
+					case "staged":
+						break
+				}
+		}
+	}
+}
+
 /**
- * A unit's texts placed in a statement: each placeholder numbered by its index after `before` placeholders of the units
- * before it, the type of each its text casts first held in `types` at its number, and each stage its input holes read
- * added to `stages`. Its texts read every placeholder it holds.
+ * A unit's texts under `transport`: the placeholders they read, in index order, each numbered by its rank among them
+ * after `before` placeholders of the units before it, so a unit's every placeholder, which its texts read under
+ * "bound", is numbered as its index; and the stages its staged input holes read, each once. The type of each placeholder its text casts first is held in `types` at its number.
  */
-class Placing {
+class Placing<Slot> {
+	readonly #ranks: ReadonlyMap<number, number>
 	readonly #before: number
 	readonly #types: Map<number, string>
+	readonly #transport: InputTransport
 	readonly #stages: Set<string>
+	readonly #params: ReadonlyArray<Slot>
 
 	constructor(
 		cuts: ReadonlyArray<CutText>,
-		count: number,
+		params: ReadonlyArray<Slot>,
 		before: number,
 		types: Map<number, string>,
+		transport: InputTransport,
 		stages: Set<string>
 	) {
 		const read = new Set<number>()
 		for (const cut of cuts) {
-			for (const hole of cut.holes) {
-				if (hole.kind === "placeholder") {
-					read.add(hole.hole)
-				}
-			}
+			readHoles(cut, transport, read)
 		}
-		if (read.size !== count) {
+		if (transport === "bound" && read.size !== params.length) {
 			defect("a unit's texts read every placeholder it holds")
 		}
+		this.#ranks = new Map([...read].toSorted((x, y) => x - y).map((hole, rank) => [hole, rank]))
 		this.#before = before
 		this.#types = types
+		this.#transport = transport
 		this.#stages = stages
+		this.#params = params
+	}
+
+	/** The unit's placeholders its texts read, in number order. */
+	get params(): ReadonlyArray<Slot> {
+		return [...this.#ranks.keys()].map((hole) =>
+			defined(this.#params[hole], "a read placeholder's slot")
+		)
 	}
 
 	placed(cut: CutText): string {
@@ -144,16 +183,22 @@ class Placing {
 					text += `${this.#placeholder(hole)}${hole.after}`
 					break
 				case "input":
-					this.#stages.add(hole.stage)
-					text += `${hole.staged}${hole.after}`
+					switch (this.#transport) {
+						case "bound":
+							text += `${hole.bound.holes.reduce((out, inner) => `${out}${this.#placeholder(inner)}${inner.after}`, hole.bound.head)}${hole.after}`
+							break
+						case "staged":
+							this.#stages.add(hole.stage)
+							text += `${hole.staged}${hole.after}`
+					}
 			}
 		}
 		return text
 	}
 
-	/** A placeholder spelled `$n::type`, its number its index, its type recorded where its text casts it first. */
+	/** A placeholder spelled `$n::type`, its number its rank, its type recorded where its text casts it first. */
 	#placeholder(hole: PlaceholderTextHole): string {
-		const number = this.#before + hole.hole
+		const number = this.#before + defined(this.#ranks.get(hole.hole), "a read placeholder's rank")
 		this.#types.getOrInsert(number, hole.type)
 		return `$${number + 1}::${hole.type}`
 	}
@@ -185,14 +230,15 @@ export const sentUnits = <Slot>(
 }
 
 /**
- * The text of `units`, their placeholders in order, each placeholder's type (core/prepared.ts PlaceholderTypes) and the
- * names of the stages its input holes read, each once: their CTEs
+ * The text of `units` under `transport`, their placeholders in order, each placeholder's type (core/prepared.ts
+ * PlaceholderTypes) and the names of the stages its staged input holes read, each once: their CTEs
  * after one WITH, each unit's placeholders numbered after the units' before it, and their arms joined by UNION ALL, as
  * the printer joins a WITH's CTEs and a set operation's arms (see the header). A unit's CTEs precede its arms in the
  * text, so a placeholder's type is the cast its unit's first text of it holds, as the printer records it.
  */
 export const assembled = <Slot>(
-	units: NonEmptyReadonlyArray<PartedUnit<Slot>>
+	units: NonEmptyReadonlyArray<PartedUnit<Slot>>,
+	transport: InputTransport
 ): {
 	readonly text: AssembledText
 	readonly params: ReadonlyArray<Slot>
@@ -208,9 +254,10 @@ export const assembled = <Slot>(
 		const own = unit.kind === "part" ? [unit.arm] : unit.arms
 		const placing = new Placing(
 			[unit.ctes, ...own],
-			unit.params.length,
+			unit.params,
 			params.length,
 			types,
+			transport,
 			stages
 		)
 		const text = placing.placed(unit.ctes)
@@ -220,7 +267,7 @@ export const assembled = <Slot>(
 		for (const arm of own) {
 			arms.push(placing.placed(arm))
 		}
-		appendAll(params, unit.params)
+		appendAll(params, placing.params)
 	}
 	const head = ctes.length === 0 ? "" : `WITH ${ctes.join(",\n")}\n`
 	return {

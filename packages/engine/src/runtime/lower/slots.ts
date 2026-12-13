@@ -24,11 +24,9 @@ import type {
 	PageStatementSlot,
 	PatternParamSlot,
 	LockParamSlot,
-	RelationParamSlot,
 	SeekParamSlot,
 	ServedSlot,
 	SlotColumn,
-	StageFill,
 	WriteParamSlot
 } from "#compiler/lower/conservative/types.ts"
 import type { ValuePlaceholder } from "#compiler/sql/ast.ts"
@@ -75,28 +73,21 @@ export const declaredSlotOf =
 			case "seek":
 				return { kind: "scalar", param: slot.param, encode: seekEncoder }
 			case "relation":
-				return relationSlotOf(slot, codes)
+				return {
+					kind: "relation",
+					param: slot.param,
+					part: partIndex(slot.part),
+					encode: normalArray(placeholderSpec(slot.param, slot.columns, codes))
+				}
 		}
 	}
-
-/** What fills a relation parameter's array, with its array encoder over the array's columns (codec/recordset.ts
- * normalArray), which writes the array at its part of the parameter's input, normalized once per execution. */
-const relationSlotOf = (
-	slot: ServedSlot<Omit<RelationParamSlot, keyof ValuePlaceholder>>,
-	codes: Codebook
-): Extract<DeclaredSlot, { readonly kind: "relation" }> => ({
-	kind: "relation",
-	param: slot.param,
-	part: partIndex(slot.part),
-	encode: normalArray(placeholderSpec(slot.param, slot.columns, codes))
-})
 
 /**
  * What fills a member slot's placeholder, with its array encoder over the slot's normal facts: the host normalized them
  * already, so it writes the array at its part of their rows in its column order and refuses no same-key pair.
  */
 const memberSlotOf = (
-	slot: ServedSlot<Omit<MemberParamSlot, keyof ValuePlaceholder>>,
+	slot: ServedSlot<MemberParamSlot>,
 	codes: Codebook
 ): Extract<ParamSlot, { readonly kind: "member" }> => ({
 	kind: "member",
@@ -132,33 +123,6 @@ const lockSlotOf = (
 	return { kind: "lock", text: int8Param(ranked[slot.fact]) }
 }
 
-/** A stage's fill with its encoder (StageFill): a relation parameter's, a member slot's or a stratum's nested rows'. */
-export type StageSlot = Extract<WriteSlot, { readonly kind: "relation" | "member" | "nestedRows" }>
-
-/**
- * What fills a column of a write's input's stage under the installation's codes (lower/conservative/types.ts
- * StageFill): a relation parameter's array encoder, a member slot's, or a column of a stratum's nested rows, which the
- * binding encodes.
- */
-export const stageSlotOf =
-	(codes: Codebook) =>
-	(fill: ServedSlot<StageFill>): StageSlot => {
-		switch (fill.kind) {
-			case "relation":
-				return relationSlotOf(fill, codes)
-			case "member":
-				return memberSlotOf(fill, codes)
-			case "nestedRows":
-				return {
-					kind: "nestedRows",
-					stratum: fill.stratum,
-					relation: fill.relation,
-					rows: fill.rows,
-					part: partIndex(fill.part)
-				}
-		}
-	}
-
 /** What fills a write statement's placeholder under the installation's codes and the write's lock facts: a declared
  * parameter's or a member slot's, with its encoder, a column of a stratum's nested rows, which the binding encodes, the
  * admission's, the declared parameter's it admits, a lock kind's fact, or the write's reserve, as int8 texts both. */
@@ -171,8 +135,15 @@ export const writeSlotOf =
 			case "reserve":
 				return { kind: "lock", text: int8Param(BigInt(reserve)) }
 			case "member":
+				return memberSlotOf(slot, codes)
 			case "nestedRows":
-				return stageSlotOf(codes)(slot)
+				return {
+					kind: "nestedRows",
+					stratum: slot.stratum,
+					relation: slot.relation,
+					rows: slot.rows,
+					part: partIndex(slot.part)
+				}
 			case "admission":
 				return { kind: "admission", admits: declaredSlotOf(codes)(slot.admits) }
 			case "scalar":

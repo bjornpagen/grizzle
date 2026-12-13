@@ -51,7 +51,8 @@ import {
 	type PreviewCostFeature,
 	servedRelations,
 	servedWrite,
-	stampedRelations
+	stampedRelations,
+	transport
 } from "#test/unit/program/preview.fixtures.ts"
 
 /** An answer as the case compares it: every relation's rows as a set, each row by its text, or the refusal. */
@@ -89,14 +90,14 @@ export const eachCallsPreviewIsTheServedWritesBindingOfItsRowsRefusalsIncludedAn
 			Effect.sync(() => {
 				const { schema, facts } = caseSchema(k, "PreviewCost")
 				const model = modelOf(schema)
-				const preview = succeeded(previewOver(schema), "the case's schema compiles")
+				const preview = succeeded(previewOver(schema, transport), "the case's schema compiles")
 				const whole = servedWrite(schema, servedRelations(schema))
 				if (!whole.ok) {
 					return assert.fail(
 						`the served insertAll of ${Formatter.format(k)} compiles: ${Formatter.format(whole.error)}`
 					)
 				}
-				const served = previewThrough(schema, model, () => whole)
+				const served = previewThrough(schema, model, transport, () => whole)
 				const refusal =
 					k.stamps === "unstampable"
 						? servedWrite(schema, [...servedRelations(schema), "Stray"])
@@ -224,7 +225,7 @@ export const thePreviewOfThePalettesRowsDoesTheSameWorkOverThePaletteAloneAndBes
 						succeeded(rowEvaluator(s), "the case's schema compiles")
 						const [answer, counts] = yield* callCounts(
 							Effect.sync(() => {
-								const preview = succeeded(previewOver(s), "the case's schema compiles")
+								const preview = succeeded(previewOver(s, transport), "the case's schema compiles")
 								return { preview, answer: preview(call(facts)) }
 							}),
 							relationWork

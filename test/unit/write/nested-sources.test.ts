@@ -1,11 +1,10 @@
 /**
  * A write's nested sources (runtime/write/bind.ts, runtime/write/executions.ts NestedSource): every stratum's nested rows
- * of a relation that a statement of the flight sends are built once for the write, each column of them measured once and
- * streamed by its stage's COPY, and every statement that sends them reads that one source. Sharing is invisible on the
- * wire: each statement's execution, its Bind's text and parameters, and each stage it copies, its COPY's bytes, are
- * byte for byte the ones it sends as its flight's only statement, where no other statement's source exists to share,
- * so its cells, its columns and its measures are its own, built for it alone: the per-statement form the write's
- * sources replace.
+ * of a relation that a statement of the flight sends are built once for the write, each column of them written whole
+ * and measured once, and every statement that sends them reads that one source. Sharing is invisible on the wire: each
+ * statement's execution, its Bind's text and parameters, are byte for byte the ones it sends as its flight's only
+ * statement, where no other statement's source exists to share, so its cells, its arrays and its measures are its
+ * own, built for it alone: the per-statement form the write's sources replace.
  *
  * The schema holds pantry's import shape beside a ledger and a tree: a Package whose ordered Entry family carries bytes
  * and a path, each entry a counted member of a Bin the write inserts and of a mutable Shelf it does not, each folding
@@ -16,8 +15,8 @@
  * one source.
  *
  * Oracle: a second derivation, the per-statement form. The write is bound once, and each statement's execution
- * (BoundStatement `execution`) and each stage it copies (BoundStatement `stages`) must equal, refusals included, those
- * of the same statement bound alone in a flight of its own under the same inputs.
+ * (BoundStatement `execution`) must equal, refusals included, that of the same statement bound alone in a flight of
+ * its own under the same inputs.
  *
  * Features: several sources in one stratum, a statement inline, an owner of no member.
  */

@@ -1,5 +1,5 @@
 /**
- * A stage's binary COPY stream (codec/binary.ts encodedRows and encodedCopyRows, CopyRows `open`) is the same bytes however a session cuts it
+ * A stage's binary COPY stream (codec/binary.ts copyRows, CopyRows `open`) is the same bytes however a session cuts it
  * into CopyData, and those bytes are binary COPY's rows of the very elements a Bind array of the same values carries:
  *
  * - Framing: read at a drawn frame (one byte up, the frames that cut a 4-byte code point or a long value at every
@@ -31,8 +31,6 @@ import {
 	type CopyRows,
 	columnSend,
 	copyRows,
-	encodedCopyRows,
-	encodedRows,
 	measuredArray,
 	type StagedDocument
 } from "#compiler/codec/binary.ts"
@@ -294,12 +292,7 @@ export const aStagesCopyStreamIsTheSameBytesAtAnyFrameAndEachFieldIsItsBindArray
 		check: (_, c: Case<StreamFeature>) => (drawn) =>
 			Effect.sync(() => {
 				const columns = copyColumnsOf(drawn)
-				const rows = succeeded(
-					encodedCopyRows(
-						"Case",
-						Arr.map(stagedDocumentsOf(drawn, columns), (d) => succeeded(encodedRows(d)))
-					)
-				)
+				const rows = succeeded(copyRows("Case", stagedDocumentsOf(drawn, columns)))
 				assert.equal(rows.count, drawn.rows, "the stream counts every document's rows")
 				const pieces = piecesOf(rows, drawn.frame)
 				const bytes = joined(Arr.map(pieces, (p) => p.bytes))
@@ -387,23 +380,21 @@ export const aStagesCopyStreamIsTheSameBytesAtAnyFrameAndEachFieldIsItsBindArray
 		kills: [
 			{
 				file: "packages/engine/src/codec/binary.ts",
-				original: "\t\tout.int32(row + 1)",
-				replacement: "\t\tout.int32(row)",
+				original: "\t\tout.int32(place + 1)",
+				replacement: "\t\tout.int32(place)",
 				why: "A stage's ordinals start at 0 where the Bind form's start at 1."
 			},
 			{
 				file: "packages/engine/src/codec/binary.ts",
-				original: "\t\tout.int32(rows.document)",
-				replacement: "\t\tout.int32(0)",
-				why: "Every row carries document 0, so a load's rows of a later document are credited to its first."
+				original: "\t\tout.int32(d.document)",
+				replacement: "\t\tout.int32(at)",
+				why: "A row carries its document's place among the stream's documents, not its ordinal: a load's documents of no row skip ordinals."
 			},
 			{
 				file: "packages/engine/src/codec/binary.ts",
-				original:
-					"\t\t\tview.setInt32(defined(d.ordinals[row], \"a row's ordinal's place\"), base + row + 1)",
-				replacement:
-					"\t\t\tview.setInt32(defined(d.ordinals[row], \"a row's ordinal's place\"), row + 1)",
-				why: "Each document's rows keep their ordinals from 1, so two rows of one stage share an ordinal."
+				original: "\t\trow += 1\n\t\tplace += 1",
+				replacement: "\t\trow += 1\n\t\tplace = row",
+				why: "A row's ordinal restarts at each document, so two rows of one stage share an ordinal."
 			}
 		]
 	})
@@ -492,7 +483,7 @@ export const aStagedVariantsColumnsAreItsBindRecordsAttributes = property.explor
 				const admitted = Arr.map(values, (v) => succeeded(parseValue(spec, v)))
 				const send = columnSend(variantType, variantCodes)
 				const columns = measuredArray(send, "Case", admitted).staged
-				const rows = succeeded(copyRows("Case", { document: 0, count: admitted.length, columns }))
+				const rows = succeeded(copyRows("Case", [{ document: 0, count: admitted.length, columns }]))
 				const bytes = joined(Arr.map(piecesOf(rows, 7), (p) => p.bytes))
 				const records = recordsOf(succeeded(binaryArray(send, "Case", "v", admitted)))
 				const r = new Reader(bytes)

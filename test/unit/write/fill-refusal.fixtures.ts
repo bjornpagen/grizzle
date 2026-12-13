@@ -3,6 +3,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Effect } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import { Logic, Type } from "#compiler/public/compute.ts"
 import {
 	accumulated,
@@ -29,6 +30,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
+import { inForce } from "#compiler/runtime/write/transport.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
@@ -201,7 +203,8 @@ export const bindOutcome = (c: RefusalCase) =>
 		)
 		const bound = bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 			members: collectInputs(program.binding.groups, parsedOf(change.value).inputs),
-			params: {}
+			params: {},
+			transport: inForce(bindFrame)
 		})
 		if (!bound.ok) {
 			return bound.error._tag === "EncodingFailure"

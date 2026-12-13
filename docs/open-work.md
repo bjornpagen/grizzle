@@ -120,8 +120,9 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   reading each component once and crossing their rows needs a shape the chain does not have.
 
 - **NO-ADVICE-LAW-2 (staged inputs' residual plan choices).** A staged call reads each relation input as a
-  planned-apart select of its stage (sql/print.ts printStaged), so what the statement's shape fixes (a probe's nested
-  loop, a LATERAL's driver) it fixes. With no plan advice
+  planned-apart select of its stage (sql/print.ts printStaged) where its Bind form unnests its arrays, the statement's
+  shape otherwise one for both transports, so what that shape fixes (a probe's nested loop, a LATERAL's driver) it fixes
+  for both. With no plan advice
   (PlanetScale) three choices stay the planner's, and follow the stage's row estimate at the session's first generic
   planning, which follows the first call's size (PostgreSQL 19 tableam.c table_block_relation_estimate_size scales the
   density by the live block count): a Memoize over a LATERAL probe or a plain nested loop, the order of independent

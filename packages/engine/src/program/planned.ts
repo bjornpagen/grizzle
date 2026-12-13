@@ -21,8 +21,6 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
  *   stand-up's transaction sends the same texts; and a
  *   refused write's diagnosis (adapter apply/run.ts diagnosedWitness), its statements again, its witness query and the
  *   ROLLBACK that ends it, both as the role;
- * - a write's stages: each stage's creation and grant, as the login before its BEGIN, on a session's first call; each
- *   stage's COPY, as the role, on every call, and its settings over nothing first where its flight sets any;
  * - each statement it can send as the role: a write's stand-ups' calls, each of its statements in every form one call
  *   can send (`statementTexts`), and each read-back sent behind them; a read's one statement;
  * - every query the walk reaches from those statements: a definer function's as the installation's owner, an invoker's
@@ -123,14 +121,7 @@ export type PlannedQueries =
 export interface PlannedCall {
 	readonly frame:
 		| { readonly kind: "read" }
-		| {
-				readonly kind: "write"
-				readonly immediate: boolean
-				/** How many stages its statements read (ServableWrite `stages`), each copied once a call. */
-				readonly stages: number
-				/** Whether its flight sets its settings over nothing (ServableWrite `nothingRecorded`). */
-				readonly settings: boolean
-		  }
+		| { readonly kind: "write"; readonly immediate: boolean }
 	readonly texts: number
 	readonly reach: Reach
 	readonly pins: ScanPins
@@ -181,27 +172,6 @@ const preparedLoginFrame = [utilityStatement("the fence")] as const
  * (the shell's wire/batch.ts runFramed, reader/stream.ts). */
 const loginFrame = [utilityStatement("BEGIN")] as const
 
-/**
- * The statements a session's first call of a write sends at the top level as the login for each stage its statements
- * read, before its BEGIN (the shell's wire/session.ts): the stage's creation and its grant (sql/print.ts
- * printStageCreate), each a utility statement of its own text; the ledger's fence it runs first is the frame's
- * (`preparedLoginFrame`), one entry.
- */
-const stageFrame = [
-	utilityStatement("the stage's creation"),
-	utilityStatement("its grant")
-] as const
-
-/**
- * The statements every call of a write sends as the role for each stage its statements read: the stage's COPY, a
- * utility statement (the shell's apply/run.ts writtenStatements).
- */
-const stageCopy = [utilityStatement("the stage's COPY")] as const
-
-/** The statement a call of a write that copies a stage sends first as the role, where its flight sets any setting: its
- * settings over nothing (runtime/write/flight.ts NothingRecorded), a query. */
-const settingsFrame = [queryStatement("its settings over nothing")] as const
-
 /** The statements a refused write sends at the top level as the login beside the frame's: the ROLLBACK its diagnosis
  * flight ends its transaction with (the shell's apply/run.ts unmatchedWitness, hiddenOccupant). */
 const refusedLoginFrame = [utilityStatement("a failed flight's ROLLBACK")] as const
@@ -242,14 +212,9 @@ const frameEntries = (
 		case "write": {
 			const refused = outcome === "refused"
 			return {
-				login:
-					login +
-					(first ? frame.stages * stageFrame.length : 0) +
-					(refused ? refusedLoginFrame.length : 0),
+				login: login + (refused ? refusedLoginFrame.length : 0),
 				role:
 					roleFrame.length +
-					frame.stages * stageCopy.length +
-					(frame.settings && frame.stages > 0 ? settingsFrame.length : 0) +
 					(first && frame.immediate ? 1 : 0) +
 					(refused ? refusedFrame.length : 0)
 			}
@@ -301,12 +266,7 @@ export const writeReserve = (
 /** One call of a served write (see the header): its statements and its read-backs sent behind them, their scans pinned
  * by `pins`, its plan's (`servedPins`). */
 export const writeCall = (write: ServableWrite, pins: ScanPins): PlannedCall => ({
-	frame: {
-		kind: "write",
-		immediate: write.immediate.kind === "set",
-		stages: write.stages.length,
-		settings: write.nothingRecorded.kind === "set"
-	},
+	frame: { kind: "write", immediate: write.immediate.kind === "set" },
 	texts: write.statements.length + write.readBacks.filter((r) => r.carried.kind === "sent").length,
 	reach: write.reach,
 	pins
@@ -1113,10 +1073,7 @@ export const coldPlans = (
 		queriesOf(loginFrame) +
 		queriesOf(sessionFrame) +
 		queriesOf(preparedLoginFrame) +
-		queriesOf(roleFrame) +
-		(call.frame.kind === "write" && call.frame.settings && call.frame.stages > 0
-			? queriesOf(settingsFrame)
-			: 0)
+		queriesOf(roleFrame)
 	return {
 		kind: "counted",
 		plans: frame + call.texts + bodies.reduce((sum, body) => sum + bodyPlans(body), 0),

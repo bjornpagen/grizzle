@@ -254,10 +254,7 @@ const fillOf = (staged: StagedSlot): OwnPlaced => {
  * The numbering of a statement's placeholders `$1` to `$count` once the `moved` ones are gone, each other numbered again
  * in order: a defect for a moved one, which the FROM item that read it no longer does once it is replaced.
  */
-export const renumbering = (
-	count: number,
-	moved: ReadonlySet<number>
-): ((number: number) => number) => {
+const renumbering = (count: number, moved: ReadonlySet<number>): ((number: number) => number) => {
 	const kept = indices(count).flatMap((i) => (moved.has(i + 1) ? [] : [i + 1]))
 	const numbered = new Map(kept.map((number, i) => [number, i + 1] as const))
 	return (number) =>
@@ -304,6 +301,19 @@ export const renumberedForm = (
 				case "columns":
 					return { ...source, source: renumberedArrays(read, renumbered) }
 				case "input":
+					return {
+						...source,
+						source: {
+							...read,
+							arrays: {
+								...read.arrays,
+								columns: mapNonEmpty(read.arrays.columns, (c) => ({
+									...c,
+									array: { ...c.array, array: positionalValue(renumbered(c.array.array.number)) }
+								}))
+							}
+						}
+					}
 				case "carried":
 				case "setting":
 					return source

@@ -25,6 +25,7 @@ import { array, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Number as Num } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { noHistory } from "#compiler/ir/codes.ts"
 import { closedId, drawn, natural, int8 } from "#compiler/public/fields.ts"
@@ -39,6 +40,7 @@ import {
 	schema
 } from "#compiler/public/schema.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
+import { inForce } from "#compiler/runtime/write/transport.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
@@ -155,7 +157,9 @@ export const aWriteWorksOutEachNestedAndFreshValuesCanonicalTextOnceAtItsAdmissi
 				const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
 				const counting = countedCodes(program.frontend.codes)
 				const flight = offlineFlight(servableWrite(program), counting.codes)
-				const bound = succeeded(withinMessage(bindWrite(flight, { members, params: {} })))
+				const bound = succeeded(
+					withinMessage(bindWrite(flight, { members, params: {}, transport: inForce(bindFrame) }))
+				)
 				assertVariant(bound, "kind", "bound", "the docs and their attributes bind")
 				bound.inserted()
 				const nodes = Arr.flatten(docs)

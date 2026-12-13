@@ -24,7 +24,9 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
+import { inForce } from "#compiler/runtime/write/transport.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
@@ -88,7 +90,8 @@ export const anInsertComputingAFieldAKeyGenerationReadsBindsWhereTheCallComputes
 				const bound = succeeded(
 					bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 						members: collectInputs(program.binding.groups, parsedOf(value).inputs),
-						params: keyed.params
+						params: keyed.params,
+						transport: inForce(bindFrame)
 					}),
 					"the write binds"
 				)

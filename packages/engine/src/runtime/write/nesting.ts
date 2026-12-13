@@ -258,8 +258,8 @@ export interface Walked {
  * its levels read (`nestedReader`), or, where `facts` is an array decode admitted, its levels read under equal headings,
  * taken as decode read it at these levels re-keyed by decode's families (runtime/write/decoded.ts keptReadings), then
  * its levels admitted, before any is filled, then each is filled and cut into whole rows, the first fact a
- * fill refuses refusing the write (fill.ts filledEach), each row sent by its stage, as every input of a call is
- * (write/program/stages.ts). A walk reads no set: what it gives is a function of
+ * fill refuses refusing the write (fill.ts filledEach): a row past what one Bind message carries is sent by its stage,
+ * as every input of a call its Bind arrays do not fit (transport.ts transportOf). A walk reads no set: what it gives is a function of
  * the member's facts alone, so a call's walks are the walks of its parts', one after another.
  */
 export const walkedRoots = (

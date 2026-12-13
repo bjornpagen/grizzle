@@ -4,6 +4,7 @@ import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen, steeredAt, steeredAtList } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
@@ -16,6 +17,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import type { Cells } from "#compiler/runtime/write/cells.ts"
 import { normalizeChangeSet } from "#compiler/runtime/write/normalize.ts"
+import { inForce } from "#compiler/runtime/write/transport.ts"
 import { roleBuilder as role, wholeWritesOf } from "#compiler/schema/world.ts"
 import type { RoleWrites } from "#compiler/types/schema/world.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
@@ -667,7 +669,8 @@ export const property = (
 		const write = offlineFlight(servableWrite(program.value), program.value.frontend.codes)
 		const bound = bindWrite(write, {
 			members,
-			params: {}
+			params: {},
+			transport: inForce(bindFrame)
 		})
 		if (!bound.ok || bound.value.kind !== "bound") {
 			return assert.fail(

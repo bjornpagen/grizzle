@@ -444,7 +444,8 @@ const rowReading = (columns: Columns): EntryReading<NestedRow> => ({
  * the codec's fault at the member slot. The codec checks no key: normalization refuses a same-key pair itself (step 3).
  * Its facts are read first, none of their bytes read (codec/recordset.ts ReadRelation), or, where `facts` is an array
  * decode admitted, its facts read under an equal heading, taken as decode read them (runtime/write/decoded.ts
- * keptReads), then admitted: an input of any size, which its call sends by its stage (write/program/stages.ts).
+ * keptReads), then admitted: an input of any size, which its call sends by its Bind arrays or by its stage
+ * (transport.ts transportOf).
  *
  * The codec's identities are factIdentity's over the slot heading, the identity this module keys facts by.
  */
@@ -1321,7 +1322,7 @@ const admittedAt = <A>(of: ReadonlyArray<ReadonlyArray<A>>, at: number, member: 
  * member by member, call by call, which is the order one call of every call's facts concatenated admits them in, so the
  * sets, the nested sets with the order of their rows, and every refusal are the ones that call meets. A bulk loader's
  * run of units settles their admissions so, once each, and a unit alone settles its own. A member admitted by several
- * calls is measured once, by the stage that carries its rows (bind.ts BoundStatement `stages`).
+ * calls is measured once, by the statements that carry its arrays (transport.ts transportOf).
  */
 export const settledFacts = (
 	groups: ReadonlyArray<BindGroup>,

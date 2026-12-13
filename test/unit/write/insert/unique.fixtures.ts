@@ -3,9 +3,11 @@
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Effect } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import { range, int4 } from "#compiler/public/fields.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
+import { inForce } from "#compiler/runtime/write/transport.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
@@ -45,7 +47,8 @@ export const bind = (value: ReturnType<typeof ChangeSet.empty>) =>
 		return succeeded(
 			bindWrite(offlineFlight(servableWrite(p), p.frontend.codes), {
 				members,
-				params: {}
+				params: {},
+				transport: inForce(bindFrame)
 			})
 		)
 	})

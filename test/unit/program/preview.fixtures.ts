@@ -11,6 +11,7 @@ import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen, int, map, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
@@ -22,6 +23,7 @@ import { builtLawModel, schemaArtifacts } from "#compiler/program/schema.ts"
 import { compileParsed } from "#compiler/program/workload/change.ts"
 import { instant, place, int4 } from "#compiler/public/fields.ts"
 import { type AnySchema, contained, on, relation, schema } from "#compiler/public/schema.ts"
+import { inForce, type Transport } from "#compiler/runtime/write/transport.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { insertableNamesOf } from "#compiler/schema/world.ts"
 import { changeSetOver as ChangeSet, parseChangeSet } from "#compiler/write/changeset/value.ts"
@@ -176,6 +178,9 @@ export const modelOf = (s: AnySchema): LawModel => {
 	}
 	return model.value
 }
+
+/** What every preview of a case binds under: the wire's Bind frame. */
+export const transport: Transport = inForce(bindFrame)
 
 /** The relations of a case whose insert compiles: every top-level relation but Stray, which no clock stamps. */
 export const servedRelations = (s: AnySchema): ReadonlyArray<string> =>

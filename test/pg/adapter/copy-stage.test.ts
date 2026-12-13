@@ -151,8 +151,8 @@ export const aStagesRowsCopiedMidFlightReadBackAsTheSameValuesBoundAsBindArraysA
 		kills: [
 			{
 				file: "packages/engine/src/codec/binary.ts",
-				original: "\t\tout.int32(row + 1)",
-				replacement: "\t\tout.int32(row)",
+				original: "\t\tout.int32(place + 1)",
+				replacement: "\t\tout.int32(place)",
 				why: "A stage's ordinals start at 0 where the Bind form's start at 1, so every row is read at the wrong ordinal."
 			},
 			{

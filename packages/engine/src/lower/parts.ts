@@ -182,6 +182,16 @@ const renumberedArrays = (source: ArraysSource, number: Renumbering): ArraysSour
 		case "columns":
 			return renumberedColumns(source, number)
 		case "input":
+			return {
+				...source,
+				arrays: {
+					...source.arrays,
+					columns: mapNonEmpty(source.arrays.columns, (c) => ({
+						...c,
+						array: { ...c.array, array: renumberedSlot(c.array.array, number) }
+					}))
+				}
+			}
 		case "carried":
 		case "setting":
 			return source

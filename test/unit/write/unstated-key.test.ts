@@ -26,8 +26,10 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import { fin, mutable, on, ordered, schema } from "#compiler/public/schema.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
+import { inForce } from "#compiler/runtime/write/transport.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
@@ -100,7 +102,8 @@ export const aWriteThatNamesRowsByAPrimaryKeyRefusesAPutOrADeleteWhosePrimaryKey
 					const bound = succeeded(
 						bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 							members,
-							params: {}
+							params: {},
+							transport: inForce(bindFrame)
 						})
 					)
 					assertVariant(bound, "kind", "bound", "a write whose keys hold no index binds")

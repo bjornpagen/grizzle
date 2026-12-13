@@ -1,26 +1,22 @@
 /**
- * The stages of a write's relation inputs: every call delivers its inputs by copying their rows into temporary tables,
- * never by binding them as arrays. Each input of the write is copied once a call, into its stage, right before the first
- * statement that reads it, and every statement that reads it reads that stage (sql/ast.ts ArraysSource `input`): a
- * statement's placeholders are its scalars alone, its input arrays' placeholders gone, each other numbered again in
- * order.
+ * The stages of a write's relation inputs: where a call delivers its inputs by copying their rows into temporary
+ * tables rather than binding them as arrays (runtime/write/parted.ts InputTransport), each input of the write is copied
+ * once, into its stage, and every statement that reads it reads that stage (sql/ast.ts ArraysSource `input`), each
+ * statement printed once with both its fills (sql/print.ts inputHole).
  *
  * An input is a declared relation parameter, a member slot or a stratum's host-filled rows (core/certificate.ts
  * InputKey). Its stage holds the fields of it any statement of the write reads, ordered by name (core/order.ts
  * compareStrings), every reader of a field reading it as one type, each value held as its pg_catalog base (sql/ast.ts
  * StageKind, ir/physical.ts sessionTypeRef): the stage holds no installation's type, so migrate's ALTER and DROP of a
  * domain or a variant's row, and an uninstall, never wait on an idle session's stage. A staged read delivers each value
- * at its column's type (sql/ast.ts StagedRead): its column, its base cast back to a set's bits domain, or a variant's
- * attributes, a column each, built back into its row; and the stage's COPY checks each value by the domain its readers
- * check it by (sql/ast.ts StageCheck). Each field the stage holds is filled by the array its first reader's placeholder
- * carried (lower/conservative/types.ts StageFill), whose encoder writes the field's columns of the call's rows. The kinds
- * of its columns are its heading, H (sql/print.ts printStageHeading). Inputs of one heading are ranked by their identity
- * (ir/products.ts inputId), in the same order, k from 0, so two inputs of one write never share a stage, and the stage
- * of (H, k) is named by both and the format that lays it out: `grizzle_s_<base32 SHA-256 of format, k and H>`, as
- * core/prepared.ts names a statement, shorter than PostgreSQL's NAMEDATALEN. One session runs one call at a time, so the
- * writes a login serves share their stages: a session holds one stage per (H, k) its writes reach, and a COPY into it
- * admits its rows by its own copy's checks. A COPY targets a stage alone, a temporary table of the session's own, never
- * a stored relation: StageCopy names nothing else.
+ * as its Bind form does (sql/ast.ts StagedRead): its column, its base cast back to a set's bits domain, or a variant's
+ * attributes, a column each, built back into its row; and the stage's COPY checks each value by what its Bind casts it
+ * to (sql/ast.ts StageCheck). The kinds of its columns are its heading, H (sql/print.ts printStageHeading). Inputs of
+ * one heading are ranked by their identity (ir/products.ts inputId), in the same order, k from 0, so two inputs of one
+ * write never share a stage, and the stage of (H, k) is named by both and the format that lays it out:
+ * `grizzle_s_<base32 SHA-256 of format, k and H>`, as core/prepared.ts names a statement, shorter than PostgreSQL's
+ * NAMEDATALEN. One session runs one call at a time, so the writes a login serves share their stages: a session holds
+ * one stage per (H, k) its writes reach, and a COPY into it admits its rows by its own copy's checks.
  *
  * A read-back's statement is its own program's and keeps its arrays.
  */
@@ -44,7 +40,6 @@ import { baseOf, isFloatType, type ScalarType } from "#compiler/ir/scalar.ts"
 import type {
 	ArrayPart,
 	RelationColumn,
-	StageFill,
 	WriteParamSlot
 } from "#compiler/lower/conservative/types.ts"
 import type {
@@ -67,27 +62,22 @@ import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import {
 	type OwnPlaced,
 	type PlacedStatement,
-	respecified,
+	type PlaceholderAt,
 	rewritten,
 	type StagedInput
 } from "#compiler/write/program/artifact.ts"
-import { renumbering, renumberedForm } from "#compiler/write/program/slot-carriers.ts"
 
-/**
- * One array of an input: the input (core/certificate.ts InputKey), its columns and which of their arrays it is, and
- * what fills it in the input's stage (StageFill).
- */
+/** One array of an input: the input (core/certificate.ts InputKey), its columns and which of their arrays it is. */
 interface InputArray {
 	readonly input: InputKey
 	readonly columns: ReadonlyArray<RelationColumn>
 	readonly part: ArrayPart
-	readonly fill: StageFill
 }
 
 /**
  * The input array a statement's placeholder $`number` carries (`params[number - 1]`): a relation input's, or the
  * relation parameter's an admission admits (write/program/admission.ts), which reads the parameter's stage as every
- * other statement does, a copy into the stage admitting each value by the domain the admission checks it by.
+ * other statement does, a copy into the stage admitting each value as the admission's Bind does.
  */
 const inputArray = (params: ReadonlyArray<WriteParamSlot>, number: number): InputArray => {
 	const slot = defined(
@@ -99,35 +89,19 @@ const inputArray = (params: ReadonlyArray<WriteParamSlot>, number: number): Inpu
 			return {
 				input: { kind: "parameter", param: slot.param },
 				columns: slot.columns,
-				part: slot.part,
-				fill: { kind: "relation", param: slot.param, columns: slot.columns, part: slot.part }
+				part: slot.part
 			}
 		case "member":
 			return {
 				input: { kind: "member", slot: slot.slot, relation: slot.relation },
 				columns: slot.columns,
-				part: slot.part,
-				fill: {
-					kind: "member",
-					slot: slot.slot,
-					relation: slot.relation,
-					columns: slot.columns,
-					part: slot.part
-				}
+				part: slot.part
 			}
 		case "nestedRows":
 			return {
 				input: { kind: "filled", stratum: slot.stratum, relation: slot.relation, rows: slot.rows },
 				columns: slot.columns,
-				part: slot.part,
-				fill: {
-					kind: "nestedRows",
-					stratum: slot.stratum,
-					relation: slot.relation,
-					rows: slot.rows,
-					columns: slot.columns,
-					part: slot.part
-				}
+				part: slot.part
 			}
 		case "admission":
 			switch (slot.admits.kind) {
@@ -135,8 +109,7 @@ const inputArray = (params: ReadonlyArray<WriteParamSlot>, number: number): Inpu
 					return {
 						input: { kind: "parameter", param: slot.admits.param },
 						columns: slot.admits.columns,
-						part: slot.admits.part,
-						fill: slot.admits
+						part: slot.admits.part
 					}
 				case "scalar":
 					return defect(
@@ -159,8 +132,6 @@ const inputArray = (params: ReadonlyArray<WriteParamSlot>, number: number): Inpu
  * the reader delivers it, and the refinement's domain the reader checks it by, where it is one (sql/ast.ts ArrayCheck).
  */
 interface ArrayRead {
-	readonly key: InputKey
-	readonly fill: StageFill
 	readonly input: ParamId
 	readonly label: string
 	readonly field: string
@@ -189,8 +160,6 @@ const arrayRead = (params: ReadonlyArray<WriteParamSlot>, column: ArrayColumn): 
 		case "column": {
 			const carried = defined(array.columns[array.part.index], "the field an input's array carries")
 			return {
-				key: array.input,
-				fill: array.fill,
 				input: inputId(array.input),
 				label: inputLabel(array.input),
 				field: carried.name,
@@ -232,58 +201,19 @@ const withArrays = (p: OwnPlaced, visit: (arrays: ColumnArrays) => ArraysSource)
 }
 
 /**
- * `p` with each FROM item of an input's column arrays replaced by its staged read (`read`), the placeholders of those
- * arrays gone from its slots and every other placeholder numbered again in order (slot-carriers.ts renumbering): a
- * placeholder of an input's array anywhere but the FROM item of its arrays is a defect, as the renumbering finds it.
- */
-const readThroughStages = (
-	p: OwnPlaced,
-	read: (arrays: ColumnArrays) => Extract<ArraysSource, { readonly kind: "input" }>
-): OwnPlaced => {
-	const params = p.spec.paramSlots
-	if (!params.every((s, i) => s.number === i + 1)) {
-		defect("a statement's placeholder $n is its n-th slot")
-	}
-	const moved = new Set<number>()
-	withArrays(p, (arrays) => {
-		for (const column of arrays.columns) {
-			moved.add(column.array.number)
-		}
-		return arrays
-	})
-	if (moved.size === 0) {
-		return p
-	}
-	const renumbered = renumbering(params.length, moved)
-	const rewrite = renumberedForm(renumbered, (source) =>
-		source.kind === "arrays" && source.source.kind === "columns"
-			? { ...source, source: read(source.source) }
-			: undefined
-	)
-	return respecified(
-		rewritten(p, rewrite),
-		p.names,
-		Object.freeze(
-			params.flatMap((s) => (moved.has(s.number) ? [] : [{ ...s, number: renumbered(s.number) }]))
-		)
-	)
-}
-
-/**
- * A field of an input as the write's statements read it: its type and its column as every reader delivers it, what
- * fills it (its first reader's array), and the refinement's domain a reader checks it by, where one does. Every reader
- * delivers one column; every reader that checks it checks it by one domain, whose base the column is.
+ * A field of an input as the write's statements read it: its type and its column as every reader delivers it, and the
+ * refinement's domain a reader checks it by, where one does. Every reader delivers one column; every reader that checks
+ * it checks it by one domain, whose base the column is.
  */
 interface FieldRead {
 	readonly type: ScalarType
 	readonly definition: ColumnDefinition
-	readonly fill: StageFill
+	readonly fill: PlaceholderAt
 	check: ArrayCheck
 }
 
 /** An input's fields as its statements read them, by name, and the input as a refusal names it. */
 interface InputFields {
-	readonly key: InputKey
 	readonly label: string
 	readonly fields: Map<string, FieldRead>
 }
@@ -319,7 +249,7 @@ const stageTypeOf = (names: PhysicalNames, held: TypeRef): StageType => {
 
 /**
  * `read` as the stage holds it (StagedField): its value at its pg_catalog base (ir/physical.ts sessionTypeRef), cast
- * back to the column its readers deliver where that is an installation's domain, a set's bits domain, which its copy
+ * back to the column its Bind form delivers where that is an installation's domain, a set's bits domain, which its copy
  * checks as that cast does; its refinement's domain checked where a reader checks it, which checks the base's too; a
  * variant's attributes a column each (variantField).
  */
@@ -343,8 +273,8 @@ const stagedField = (names: PhysicalNames, read: FieldRead): StagedField => {
  * A variant field as the stage holds it (StagedField): its composite's attributes (ir/codes.ts variantLayout), a column
  * each, of the type its composite holds it at (ir/physical.ts variantAttributeType): the tag's code an int2, each arm's
  * fields, a float's zero sign a bool beside it, every attribute of an arm the value is not NULL; read back as the row
- * its readers deliver, `ROW(…)::<the variant's row>`, and checked by its refinement's domain where a reader checks
- * it; a variant's row itself, a composite, checks nothing a cast to it would refuse.
+ * its Bind form delivers, `ROW(…)::<the variant's row>`, and checked by its refinement's domain where a reader checks
+ * it, as the Bind form's cast does; a variant's row itself, a composite, checks nothing a cast to it would refuse.
  */
 const variantField = (names: PhysicalNames, read: FieldRead): StagedField => {
 	const base = baseOf(read.type)
@@ -386,20 +316,19 @@ export const stagedFlight = (
 	readonly stages: ReadonlyArray<StagedInput>
 } => {
 	const inputs = new Map<ParamId, InputFields>()
-	for (const p of flight) {
+	for (const [statement, p] of flight.entries()) {
 		if (p.kind === "own") {
 			withArrays(p, (arrays) => {
 				for (const column of arrays.columns) {
 					const read = arrayRead(p.spec.paramSlots, column)
 					const { fields } = inputs.getOrInsertComputed(read.input, (): InputFields => ({
-						key: read.key,
 						label: read.label,
 						fields: new Map()
 					}))
 					const known = fields.getOrInsert(read.field, {
 						type: read.type,
 						definition: read.definition,
-						fill: read.fill,
+						fill: { statement, param: column.array.number - 1 },
 						check: read.check
 					})
 					if (
@@ -425,10 +354,10 @@ export const stagedFlight = (
 		}
 	}
 	const ranks = new Map<string, number>()
-	/** Each input's copy into its stage, each field's staged read, and what fills each field (StageFill). */
+	/** Each input's copy into its stage, each field's staged read, and the placeholder filling each field. */
 	const copies = new Map(
 		[...inputs.keys()].toSorted(compareStrings).map((input) => {
-			const { key, label, fields } = defined(inputs.get(input), "a read input's fields")
+			const { label, fields } = defined(inputs.get(input), "a read input's fields")
 			const reads = [...fields.entries()].toSorted(([a], [b]) => compareStrings(a, b))
 			const columns: Array<StageKind> = []
 			const checks: Array<StageCheck> = []
@@ -455,7 +384,7 @@ export const stagedFlight = (
 				checks
 			}
 			const fills = reads.map(([, read]) => read.fill)
-			return [input, { copy, at, key, label, fills }] as const
+			return [input, { copy, at, label, fills }] as const
 		})
 	)
 	return {
@@ -464,16 +393,14 @@ export const stagedFlight = (
 				case "readBack":
 					return p
 				case "own":
-					return readThroughStages(p, (arrays) => {
+					return withArrays(p, (arrays) => {
 						const columns = mapNonEmpty(arrays.columns, (array) => {
 							const read = arrayRead(p.spec.paramSlots, array)
 							const copy = defined(copies.get(read.input), "an input's copy")
 							return {
 								stage: copy.copy.stage,
-								key: copy.key,
 								staged: {
-									definition: array.definition,
-									field: read.field,
+									array,
 									read: defined(copy.at.get(read.field), "the staged read of a read field")
 								} satisfies StagedArray
 							}
@@ -484,7 +411,6 @@ export const stagedFlight = (
 						}
 						return {
 							kind: "input",
-							input: first.key,
 							stage: first.stage,
 							scan: "stage",
 							arrays: { columns: mapNonEmpty(columns, (c) => c.staged), ordinal: arrays.ordinal }
@@ -494,10 +420,6 @@ export const stagedFlight = (
 		}),
 		stages: [...copies.values()].map((s): StagedInput => ({
 			copy: s.copy,
-			of: s.key,
-			fields: ((fields) => (isNonEmpty(fields) ? fields : defect("a copy fills a column")))(
-				[...s.at.entries()].map(([field, read]) => ({ field, read }))
-			),
 			input: s.label,
 			fills: isNonEmpty(s.fills) ? s.fills : defect("a copy fills a column")
 		}))

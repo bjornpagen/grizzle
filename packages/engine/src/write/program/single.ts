@@ -567,7 +567,13 @@ const cutTexts = (
 				case "placeholder":
 					return placeholderHole(hole)
 				case "input":
-					return { kind: "input", stage: hole.stage, staged: hole.staged, after: hole.after }
+					return {
+						kind: "input",
+						stage: hole.stage,
+						staged: hole.staged,
+						bound: { head: hole.bound.head, holes: hole.bound.holes.map(placeholderHole) },
+						after: hole.after
+					}
 			}
 		})
 	})

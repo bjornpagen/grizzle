@@ -4,7 +4,9 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { Array as Arr, Cause, Effect } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
+import { inForce } from "#compiler/runtime/write/transport.ts"
 import type { CompiledWrite } from "#compiler/write/program/compile.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
 import { sentParam } from "#test/support/arrays.ts"
@@ -41,7 +43,8 @@ export const bound = (name: string) =>
 		const b = succeeded(
 			bindWrite(flight, {
 				members,
-				params: { [name]: [fact(1), fact(2)] }
+				params: { [name]: [fact(1), fact(2)] },
+				transport: inForce(bindFrame)
 			})
 		)
 		if (b.kind !== "bound") {

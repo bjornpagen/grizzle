@@ -1,9 +1,11 @@
 import type { Result } from "effect"
 import { toResult } from "#adapter/engine.ts"
+import { bindFrame } from "#adapter/wire/batch.ts"
 import {
 	type FactsDecoder,
 	factsDecoderOver,
 	type InsertPreview,
+	inForce,
 	insertPreviewOver
 } from "#compiler/plan/change.ts"
 import {
@@ -33,11 +35,13 @@ import {
  * installation holding no row, closed relations aside, with no SQL sent: the schema's law model compiled, as a Result
  * whose error is its CompileError, then each call the write's own binding of its rows before any SQL, by the insert of
  * the families its rows write, compiled where a call first writes them, every writable relation's rows or the refusal
- * that write meets there (engine program/preview.ts).
+ * that write meets there (engine program/preview.ts). The binding runs under the transport of the wire the write would
+ * go over (wire/batch.ts bindFrame), so a call past its message bound is refused as the write is, InputTooLarge.
  */
 export const insertPreview = <S extends AnySchema>(
 	schema: S
-): Result.Result<InsertPreview<S>, CompileError> => toResult(insertPreviewOver(schema, toResult))
+): Result.Result<InsertPreview<S>, CompileError> =>
+	toResult(insertPreviewOver(schema, inForce(bindFrame), toResult))
 
 /**
  * factsDecoder(schema): the rows `ChangeSet.empty(schema).insertAll(rows)` takes of one top-level relation, decoded from

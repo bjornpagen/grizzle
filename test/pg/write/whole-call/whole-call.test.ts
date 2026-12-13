@@ -55,17 +55,17 @@ export const anInsertOfManyFactsIsOneExecutionInsertingEveryFactOnceOrRefusingAP
 
 /**
  * An insert of thousands of wide facts that carries the admission of a relation parameter is one execution in the
- * call's one flight, reading the whole parameter from its stage, whose COPY refuses a value outside the parameter's
- * type as ParamRejected, and inside it the write inserts every fact.
+ * call's one flight, binding the whole parameter at its admission's placeholders, so its Bind refuses a value outside
+ * the parameter's type as ParamRejected, and inside it the write inserts every fact.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const anInsertCarryingARelationParametersAdmissionIsOneExecutionInOneFlightItsStagesCopyAdmittingTheWholeParameter =
+export const anInsertCarryingARelationParametersAdmissionIsOneExecutionInOneFlightItsBindAdmittingTheWholeParameter =
 	property.explore(admittedGen, {
 		needs: { fixture: Substrate.fresh(admittedTemplate) },
 		situations: [
-			"every fact inserted in one execution reading the whole parameter's stage",
-			"an outside code refused at its stage's COPY"
+			"every fact inserted in one execution binding the whole parameter",
+			"an outside code refused at the execution's Bind"
 		] satisfies ReadonlyArray<Reached<AdmittedFeature>>,
 		check:
 			({ fixture }, k) =>
@@ -75,7 +75,7 @@ export const anInsertCarryingARelationParametersAdmissionIsOneExecutionInOneFlig
 				).pipe(bounded),
 		oracle: {
 			kind: "specification",
-			name: "Code restated over the call's codes: inside it, one flight sending one execution of the insert and every fact and code stored once; outside it, ParamRejected at named's field, nothing stored"
+			name: "Code restated over the call's codes: inside it, one flight sending one execution of the insert and every fact and code stored once; outside it, ParamRejected at named's field, nothing stored, and the execution, sent alone, refused as the parameter's"
 		},
 		kept: [],
 		kills: []

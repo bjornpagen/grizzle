@@ -292,19 +292,21 @@ export const bindsPositive = (drawn: DrawnStage): boolean => admissions[drawn.ad
 /** The drawn rows as the stage's COPY streams them, ordinal first, each column as a Bind array of it is staged. */
 export const copiedRowsOf = (drawn: DrawnStage): CopyRows =>
 	succeeded(
-		copyRows("Case", {
-			document: 0,
-			count: drawn.rows,
-			columns: Arr.flatMap(drawn.columns, (c) => {
-				const scalar = scalarOf(c.kind.label).type
-				const spec = carrierSpecOf(scalar, kindRosterCodes)
-				return measuredArray(
-					columnSend(scalar, kindRosterCodes),
-					"Case",
-					Arr.map(c.values, (v) => succeeded(parseValue(spec, v)))
-				).staged
-			})
-		})
+		copyRows("Case", [
+			{
+				document: 0,
+				count: drawn.rows,
+				columns: Arr.flatMap(drawn.columns, (c) => {
+					const scalar = scalarOf(c.kind.label).type
+					const spec = carrierSpecOf(scalar, kindRosterCodes)
+					return measuredArray(
+						columnSend(scalar, kindRosterCodes),
+						"Case",
+						Arr.map(c.values, (v) => succeeded(parseValue(spec, v)))
+					).staged
+				})
+			}
+		])
 	)
 
 /**

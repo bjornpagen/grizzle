@@ -25,6 +25,7 @@ import {
 	sqlstateClass,
 	sqlstates,
 	type StatementName,
+	statementNameBytes,
 	textParam,
 	type WriteText,
 	xidRead
@@ -72,7 +73,7 @@ import {
 	unsettled,
 	type XidSeen
 } from "#adapter/wire/session.ts"
-import type { StageStep } from "#compiler/plan/change.ts"
+import type { BindFrame, StageStep } from "#compiler/plan/change.ts"
 import type {
 	EmittedText,
 	EncodingFailure,
@@ -348,8 +349,8 @@ const clockText = (clock: FrameClock): string => {
 
 /**
  * A Db's transaction before the advice it is planned under: framed as a transaction is, begun by the Db's prologue (see
- * the header), its prologue stating `clock` for the installation's clock. A change's is this until its call is
- * measured, then planned under its write's advice (engine runtime/write/flight.ts ServedWrite `advice`, apply/run.ts
+ * the header), its prologue stating `clock` for the installation's clock. A change's is this until its call's
+ * transport is measured, which decides its advice (engine runtime/write/flight.ts WriteAdvice, apply/run.ts
  * fittedMeasured).
  */
 export type UnadvisedFrame = Transaction & {
@@ -2124,6 +2125,18 @@ const bindFixedBytes =
 
 /** Every fixed field of one parameter of a Bind message (bindParamFields) summed: its bytes besides its value's. */
 const bindParamFixedBytes = bindParamFields.format + bindParamFields.length
+
+/**
+ * The bytes of a Bind message beside its parameters' texts, as the engine measures the statements it cuts by
+ * (runtime/write/transport.ts inForce, BindFrame): `statement`, its fields of fixed size (bindFields) and a served
+ * statement's name (core/prepared.ts statementNameBytes), since every statement it cuts is one;
+ * `parameter`, each parameter's fields of fixed size (bindParamFields). A Bind message bindLength measures is never
+ * longer than the frame and its texts.
+ */
+export const bindFrame: BindFrame = {
+	statement: bindFixedBytes + statementNameBytes,
+	parameter: bindParamFixedBytes
+}
 
 /**
  * The bytes of the name `statement` runs under, as its Parse and Bind carry it: a served statement's, ASCII, and none
