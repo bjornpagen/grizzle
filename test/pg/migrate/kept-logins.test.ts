@@ -1,7 +1,7 @@
 /**
  * A migration that drops a login leaves every login it keeps able to connect at every point of its run, a run stopped
  * mid-folder included: no statement but a dropped login's own drop revokes a login's grants on the database
- * (deploy/diff/diff.ts dropRole, sql/ast.ts RevokeLoginGrants), in the transaction of its DROP ROLE, so the dropped
+ * (deploy/diff/diff.ts dropRole, sql/ast.ts DatabaseGrants), in the transaction of its DROP ROLE, so the dropped
  * login connects exactly until that transaction commits; and the drop revokes every grant the sign-in gave it, CONNECT
  * and TEMPORARY (sql/catalog.ts loginDatabaseGrants), so its DROP ROLE finds no grant of it standing.
  *
@@ -207,8 +207,8 @@ export const aLoginTheTargetKeepsConnectsAtEveryPointOfAMigrationThatDropsAnothe
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: `\`REVOKE \${loginDatabaseGrants.join(", ")} ON DATABASE`,
-				replacement: "`REVOKE CONNECT ON DATABASE",
+				original: '\t\t\t\t\tv.create.attributes.kind === "login" ? loginDatabaseGrants : []\n',
+				replacement: '\t\t\t\t\tv.create.attributes.kind === "login" ? (["CONNECT"] as const) : []\n',
 				why: "A dropped login's drop revokes its CONNECT alone, as 3efc649f left it, and its TEMPORARY, which the sign-in grants every login, stands: its DROP ROLE is refused (2BP01) and the migration rolls back."
 			}
 		]

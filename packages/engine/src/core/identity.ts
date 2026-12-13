@@ -2134,6 +2134,7 @@ export const identity = Object.freeze({
 			| "digestDomain"
 			| "ledgerFileName"
 			| "variantDomain"
+			| "loadEnd"
 		>
 	): Identity<"domainCheck"> =>
 		mint(

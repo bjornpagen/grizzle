@@ -124,6 +124,7 @@ const nameOf = (s: PlStatement): string => {
 		case "wholeReads":
 		case "case":
 		case "return":
+		case "createSessionTable":
 		case "setConstraints":
 		case "returnQuery":
 			return s.kind

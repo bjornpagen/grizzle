@@ -840,7 +840,7 @@ const unitedColumnGrants = (
 /** The statement of a TableGrant to the role `to`, its relation by its installed table. */
 export const grantStatement =
 	(b: InstallBuilder, to: string) =>
-	(g: TableGrant): SqlStatement => {
+	(g: TableGrant): Grant | GrantColumns => {
 		const installed = b.names.relation(g.relation)
 		switch (g.kind) {
 			case "table":

@@ -174,7 +174,6 @@ import {
 	transitionEventText,
 	transitionReferences,
 	guardTriggerClauses,
-	loginDatabaseGrants,
 	signInBlock,
 	signInCarrier,
 	signInColumns
@@ -3968,7 +3967,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
  * The commands `statement` is (Emitter): a statement that writes a catalog row another installation in the same
  * database writes too is the database lock's command and its own (databaseWide): every ALTER DEFAULT PRIVILEGES, every
  * CREATE EXTENSION, a GRANT or REVOKE on a schema (grantEmitter), and a REVOKE of a dropped login's CONNECT on the
- * database (revokeLoginGrants), whose ACL is one pg_database row every installation in the database writes.
+ * database (databaseGrants), whose ACL is one pg_database row every installation in the database writes.
  * Every other statement is its own command alone. A statement is printed as print once prints it (sql/print-once.ts
  * printedOnce): each CTE PostgreSQL would inline printed in place. The one source of a statement's commands: a drafted file writes
  * them (writeStatement, deploy/render/sql.ts), meta.json records them (deploy/render/sql.ts recordFile), and a driver

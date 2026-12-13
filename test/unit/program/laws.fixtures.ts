@@ -876,7 +876,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			case "createDeclaredFunction":
 			case "handOverFunction":
 			case "createRowType":
-			case "revokeLoginGrants":
+			case "databaseGrants":
 			case "adoptRole":
 			case "endHolders":
 			case "createStoredTable":

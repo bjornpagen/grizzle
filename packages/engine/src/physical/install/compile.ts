@@ -37,12 +37,10 @@ import type { LawModel } from "#compiler/laws/model/model.ts"
 import { type HeapBound, heapBoundsOf } from "#compiler/laws/model/rows.ts"
 import type { LivePlan } from "#compiler/live/notify.ts"
 import {
-	advisedLoads,
 	applyEntryOf,
+	type CompiledLoad,
 	compiledLoads,
-	type InstalledLoad,
 	type LoadProgram,
-	loadRequests
 } from "#compiler/load/compile.ts"
 import { deriveSourceOf } from "#compiler/load/derive.ts"
 import { installCatalog } from "#compiler/physical/access/catalog.ts"
@@ -71,7 +69,7 @@ import { addImmutableGuards, addTruncateGuards } from "#compiler/physical/ddl/im
 import { addLibrary } from "#compiler/physical/ddl/library.ts"
 import { addLiveSource } from "#compiler/physical/ddl/live.ts"
 import { addLockProtocol } from "#compiler/physical/ddl/lock-protocol.ts"
-import { addLoadApplies } from "#compiler/physical/ddl/load-apply.ts"
+import { addLoadApplies, appliedResolver } from "#compiler/physical/ddl/load-apply.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import { addDataStepRecheck, type InstalledRecheck } from "#compiler/physical/ddl/recheck.ts"
 import { addWorlds, type InstalledLogin } from "#compiler/physical/ddl/roles.ts"
@@ -118,7 +116,7 @@ import {
 	type BoundReads,
 	type ReadCatalog
 } from "#compiler/sql/bind.ts"
-import type { IndexRef } from "#compiler/sql/index-ref.ts"
+import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { planRequests, type ReadPlan, plannedPlan } from "#compiler/sql/plan.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
@@ -243,10 +241,10 @@ export interface Installation extends InstallPlan {
 		readonly requests: ReadonlyArray<AccessIndexRequest>
 	}>
 	/**
-	 * Each loaded member of its logins compiled to its load (load/compile.ts InstalledLoad), each form's statements bound
-	 * over its catalog and advised by its indexes, which generate prints into the member's load file.
+	 * Each loaded member of its logins compiled to its load (load/compile.ts CompiledLoad), whose applies the
+	 * installation installs as routines (physical/ddl/load-apply.ts), which generate prints into the member's load file.
 	 */
-	readonly loads: ReadonlyArray<InstalledLoad>
+	readonly loads: ReadonlyArray<CompiledLoad>
 	/** Its served programs' access as the snapshot records it, read once off `programAccess` (servedAccess). */
 	readonly served: {
 		readonly access: WorkloadAccess
@@ -637,19 +635,22 @@ export const installationOfPlan = (
 		)
 		/** Each loaded member's open and apply, installed as the apply role's (physical/ddl/load-apply.ts), before the
 		 * installation's routines are bound, so each is bound and advised as every routine is. */
-		addLoadApplies(b, loads, catalog, (form, args) => applyEntryOf(b, form, args))
+		const applied = addLoadApplies(b, loads, catalog, (form, args) => applyEntryOf(b, form, args))
 		const routines = new Map(
 			b.graph
 				.statements()
 				.flatMap((s) =>
 					s.kind === "createFunction"
-						? [[s, bindRoutine(s, new AdviceScope(), catalog)] as const]
+						? [[s, bindRoutine(s, new AdviceScope(), applied.get(nameKey(s.name))?.catalog ?? catalog)] as const]
 						: []
 				)
 		)
 		const routineAsks = [...routines].flatMap(([fn, bound]) => {
 			const by = rules.requesters.get(nameKey(fn.name))
-			const asked = planRequests(bound.kind === "bound" ? bound.routine.plan : bound.plan)
+			const unplanned = applied.get(nameKey(fn.name))?.unplanned
+			const asked = planRequests(bound.kind === "bound" ? bound.routine.plan : bound.plan).filter(
+				(r) => unplanned === undefined || !unplanned.has(r.relation)
+			)
 			return (by === undefined ? asked : routineRequests(b, by, asked)).map(
 				(request): AskedIndexRequest => ({
 					request,
@@ -667,12 +668,6 @@ export const installationOfPlan = (
 				desc: p.desc,
 				asked: p.plans.flatMap(planRequests)
 			})),
-			...loads.map((l) => ({
-				login: l.login,
-				program: l.member,
-				desc: l.desc,
-				asked: loadRequests(l)
-			}))
 		].map(({ login, program, desc, asked }) => ({
 			login,
 			program,
@@ -726,10 +721,15 @@ export const installationOfPlan = (
 								const request = askedAs(r)
 								return request !== undefined && serving(request) !== undefined
 							})
-				const resolved = plannedPlan(bound.plan, {
+				const installed: PlanResolver = {
 					index: (r, needs) => resolve.index(resolvedAs(r), needs),
 					pinned: (r, needs) => resolve.pinned(resolvedAs(r), needs)
-				})
+				}
+				const apply = applied.get(nameKey(fn.name))
+				const resolved = plannedPlan(
+					bound.plan,
+					apply === undefined ? installed : appliedResolver(apply, installed)
+				)
 				return [
 					fn,
 					{
@@ -804,7 +804,7 @@ export const installationOfPlan = (
 			judge: rules.judge,
 			programAccess: programAccess.map(({ desc: _desc, ...access }) => access),
 			served: servedAccess({ worlds: worlds.worlds, programAccess }),
-			loads: unwrap(advisedLoads(loads, resolve)),
+			loads,
 			recheck
 		}
 	})

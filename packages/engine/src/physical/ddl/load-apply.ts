@@ -27,7 +27,12 @@
  * @module
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	concatNonEmpty,
+	extendNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { RoutineAdvice } from "#compiler/core/advice.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -46,6 +51,7 @@ import { noAdvice } from "#compiler/sql/advice.ts"
 import { type HeldContext, variantPaths } from "#compiler/served/variants.ts"
 import {
 	type Expr,
+	type Grant,
 	type NameKey,
 	nameKey,
 	type ObjectName,
@@ -56,6 +62,7 @@ import {
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
 import type { ReadCatalog } from "#compiler/sql/bind.ts"
+import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
 import {
 	binary,
 	call,
@@ -63,7 +70,6 @@ import {
 	col,
 	eq,
 	firstNonNull,
-	fromTable,
 	lit,
 	namedType,
 	objectName,
@@ -72,9 +78,11 @@ import {
 	or,
 	provedCore,
 	provedSelect,
+	table as fromTable,
 	target,
 	types
 } from "#compiler/sql/build.ts"
+import { applyDatabaseGrants } from "#compiler/sql/catalog.ts"
 import { statementNeeds } from "#compiler/sql/grants.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 
@@ -108,7 +116,7 @@ export const addApplyRole = (b: InstallBuilder): ApplyRole => {
 					on: { kind: "SCHEMA", names: [b.schema, ...mapNonEmpty(b.names.levels, identifierOf)] },
 					to: [{ kind: "role", name: role }]
 				},
-				{ kind: "databaseGrant", action: "grant", privileges: ["TEMPORARY"], role }
+				{ kind: "databaseGrants", action: "grant", privileges: applyDatabaseGrants, role }
 			],
 			reasons: [enforcement(`the loads of schema ${b.owned.name}, which its logins call`)],
 			phase: "setup"
@@ -299,7 +307,7 @@ const secretMark: Expr = binary(
 )
 
 /** The mark (the module's doc): the prefix off the secret's row, then both settings on. */
-const markSet = (secret: ObjectName): ReadonlyArray<PlStatement> => [
+const markSet = (secret: ObjectName): NonEmptyReadonlyArray<PlStatement> => [
 	{
 		kind: "into",
 		statement: provedSelect(
@@ -468,9 +476,9 @@ export const applyFunction = (
 				{ name: v.sum, type: types.bigint },
 				{ name: v.current, type: types.text }
 			],
-			body: [
-				...stagesOwned(body.tables),
-				...markSet(secret),
+			body: concatNonEmpty(
+				stagesOwned(body.tables),
+				extendNonEmpty(markSet(secret), [
 				{
 					kind: "guarded",
 					body: block.body,
@@ -494,7 +502,8 @@ export const applyFunction = (
 						)
 					)
 				}
-			]
+			])
+			)
 		}
 	}
 }
@@ -548,7 +557,7 @@ export const applyGrants = (needs: RoleGrants): ReadonlyArray<TableGrant> =>
 		)
 
 /** The EXECUTE grant of a variant's open or apply `fn` to the world role `role` (its REVOKE from PUBLIC precedes it). */
-export const callable = (fn: ObjectName, args: ReadonlyArray<TypeRef>, role: string): ReadonlyArray<SqlStatement> => [
+export const callable = (fn: ObjectName, args: ReadonlyArray<TypeRef>, role: string): ReadonlyArray<Grant> => [
 	{
 		kind: "grant",
 		privileges: ["EXECUTE"],
@@ -556,6 +565,36 @@ export const callable = (fn: ObjectName, args: ReadonlyArray<TypeRef>, role: str
 		to: [{ kind: "role", name: role }]
 	}
 ]
+
+/**
+ * An apply as the installation's routine binding reads it (`addLoadApplies`): the catalog it binds over, the
+ * installation's with its form's session tables (load/compile.ts withTemporary), and the relations no index planning
+ * serves (CompiledLoadForm `unplanned`), each a session table it reads whole or a sealed unit's founding table it reads
+ * by the key it is created with (`keys`).
+ */
+export interface AppliedRoutine {
+	readonly catalog: ReadCatalog
+	readonly unplanned: ReadonlySet<string>
+	readonly keys: ReadonlyMap<string, IndexRef>
+}
+
+/**
+ * `resolve` for an apply's reads (AppliedRoutine): a read of a relation index planning serves resolved by it; a keyed
+ * read of a founding table landing on the key the table is created with, its search pinned there; a read of a session
+ * table, which no key serves, an internal error, since an apply reads each whole, the outer side of its joins.
+ */
+export const appliedResolver = (applied: AppliedRoutine, resolve: PlanResolver): PlanResolver => ({
+	index: (request, needs) => {
+		if (!applied.unplanned.has(request.relation)) {
+			return resolve.index(request, needs)
+		}
+		const key = applied.keys.get(request.relation)
+		return key === undefined
+			? defect(`a keyed read of ${request.relation}, a table of a load no key of which serves it`)
+			: { kind: "served", index: key }
+	},
+	pinned: (request, needs) => applied.unplanned.has(request.relation) || resolve.pinned(request, needs)
+})
 
 /** What a variant's apply opens with, which the load's compile states of its form (load/body.ts ApplyParts): its
  * snapshot's admission and its borrow. */
@@ -580,8 +619,8 @@ export const addLoadApplies = (
 		form: CompiledLoadForm,
 		args: { readonly fingerprint: Expr; readonly reserve: Expr }
 	) => ApplyEntry
-): ReadonlyMap<NameKey, ReadCatalog> => {
-	const bound = new Map<NameKey, ReadCatalog>()
+): ReadonlyMap<NameKey, AppliedRoutine> => {
+	const bound = new Map<NameKey, AppliedRoutine>()
 	const [first] = loads
 	if (first === undefined) {
 		return bound
@@ -629,7 +668,11 @@ export const addLoadApplies = (
 				secret.secret
 			)
 			bodies.push(open, apply)
-			bound.set(nameKey(apply.name), withTemporary(catalog, form.temporary))
+			bound.set(nameKey(apply.name), {
+				catalog: withTemporary(catalog, form.temporary),
+				unplanned: form.unplanned,
+				keys: form.keys
+			})
 			for (const [named, fn, args] of [
 				[openNamed, open, []],
 				[applyNamed, apply, applyArgs]
@@ -655,7 +698,9 @@ export const addLoadApplies = (
 		}
 	}
 	const grants = applyGrants(
-		applyNeeds(bodies.map((fn) => ({ statement: fn, catalog: bound.get(nameKey(fn.name)) ?? catalog })))
+		applyNeeds(
+			bodies.map((fn) => ({ statement: fn, catalog: bound.get(nameKey(fn.name))?.catalog ?? catalog }))
+		)
 	).map(grantStatement(b, role.role))
 	const [g0, ...gs] = grants
 	if (g0 !== undefined) {
@@ -679,4 +724,5 @@ export const addLoadApplies = (
 			[role.node, secret.node, ...functions]
 		)
 	}
+	return bound
 }

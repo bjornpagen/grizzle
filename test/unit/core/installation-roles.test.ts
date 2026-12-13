@@ -91,7 +91,7 @@ export const everyRoleAnInstallationCreatesIsItsOwnByTheOneReadingOfAnInstallati
 		kills: [
 			{
 				file: "packages/engine/src/core/identity.ts",
-				original: '\t\t\t["functionOwner", identity.functionOwner(level)]\n',
+				original: '\t\t\t["functionOwner", identity.functionOwner(level)],\n',
 				replacement: "",
 				why: "The one reading of an installation's roles reads no function owner, so uninstall and a template's sweep leave it behind and the next install meets it (42710); the property fails at an installation that declares a function."
 			}

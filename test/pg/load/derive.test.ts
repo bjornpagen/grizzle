@@ -127,9 +127,9 @@ export const theOwnerApplyMarkerLetsOnlyTheOwnersMarkedWritePastAClosedRelations
 			{
 				file: "packages/engine/src/physical/ddl/definer.ts",
 				original:
-					'\teq({ kind: "user", name: "SESSION_USER" }, { kind: "user", name: "CURRENT_USER" }),\n',
-				replacement: "",
-				why: "A marker any session may state: another superuser's marked write passes the guard."
+					'\t\t\t\t\t\t\t\tbinary("||", { kind: "plVar", name: markPrefix }, lit.text(applyMark.suffix, types.text))\n',
+				replacement: "\t\t\t\t\t\t\t\tlit.text(applyMark.public, types.text)\n",
+				why: "A mark any session may state: a write whose session set grizzle.apply itself passes the guard."
 			}
 		]
 	})

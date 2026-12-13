@@ -383,6 +383,7 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	snapshotGuard: 11,
 	sessionFunction: 11,
 	lawFunction: 11,
+	loadFunction: 11,
 	immutableGuard: 11,
 	declaredFunction: 11,
 	lawColumn: 12,

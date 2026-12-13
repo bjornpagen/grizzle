@@ -132,7 +132,8 @@ export const aLiveSourceRemovedAndAddedAgainLeavesItsDecoderLoginHoldingTheRepli
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
-				original: '\t\t\t\tdrop(kind, actionOf({ kind: "revokeLoginGrants", role: name }))\n',
+				original:
+					'\t\t\t\tdrop(kind, actionOf({ kind: "databaseGrants", action: "revoke", privileges: [h0, ...hs], role: name }))\n',
 				replacement: "",
 				why: "The decoder login keeps the CONNECT its sign-in granted it, so the drafted folder that removes the live source cannot drop it (2BP01)."
 			},

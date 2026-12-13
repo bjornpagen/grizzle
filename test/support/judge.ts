@@ -335,6 +335,7 @@ const childStatementsOf = (s: PlStatement): ReadonlyArray<PlStatement> => {
 		case "modify":
 		case "returnQuery":
 		case "into":
+		case "createSessionTable":
 		case "setConstraints":
 		case "deleteEach":
 			return []
@@ -465,6 +466,7 @@ const setBy = (s: PlStatement): ReadonlyArray<string> => {
 		case "return":
 		case "modify":
 		case "returnQuery":
+		case "createSessionTable":
 		case "setConstraints":
 			return []
 	}
@@ -897,6 +899,7 @@ const upkeepRunsIn = (routine: JudgeFunction): ReadonlyArray<UpkeepRun> => {
 			case "raise":
 			case "return":
 			case "returnQuery":
+			case "createSessionTable":
 			case "setConstraints":
 			case "deleteEach":
 			case "guarded":

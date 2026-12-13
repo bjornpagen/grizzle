@@ -2219,6 +2219,7 @@ class StatementAuditor {
 					})
 				})
 				return
+			case "createSessionTable":
 			case "setConstraints":
 				return
 			case "deleteEach":
@@ -2367,7 +2368,7 @@ class StatementAuditor {
 			case "handOverFunction":
 			case "createRowType":
 			case "alterRowType":
-			case "revokeLoginGrants":
+			case "databaseGrants":
 			case "adoptRole":
 			case "endHolders":
 			case "createConstant":
@@ -2760,7 +2761,7 @@ class StatementAuditor {
 				})
 				return
 			case "adoptRole":
-			case "revokeLoginGrants":
+			case "databaseGrants":
 				this.ident(statement.role, "role", "role")
 				return
 			case "createJudgeMarker":
@@ -4102,7 +4103,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "handOverFunction":
 		case "createRowType":
 		case "alterRowType":
-		case "revokeLoginGrants":
+		case "databaseGrants":
 		case "adoptRole":
 		case "endHolders":
 		case "createConstant":

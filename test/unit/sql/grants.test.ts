@@ -69,8 +69,8 @@ export const aServedStatementReadsAndWritesOnlyWhatItsRolesGrantsCover = propert
 			},
 			{
 				file: "packages/engine/src/sql/grants.ts",
-				original: '\t\t\t\tif (held?.get("DELETE")?.kind !== "table") {\n',
-				replacement: "\t\t\t\tif (held === undefined) {\n",
+				original: '\t\t\t\tif (granted?.kind !== "table") {\n',
+				replacement: "\t\t\t\tif (granted === undefined) {\n",
 				why: "A DELETE judged by whether the role holds anything of the table: a role holding no DELETE of it, but SELECT, deletes past the law."
 			},
 			{
