@@ -1633,6 +1633,23 @@ const derivedAs = <K extends IdentityKind>(
 ): Identity<K> => mint(kind, [name, spelling], spelling.flatMap(nameSegments), display, hashed)
 
 /** One constructor per kind: nothing else mints an identity. */
+/** Where a ruleDelta identity's parts hold its relation's conversion and its side's stem (identity.ruleDelta). */
+const ruleDeltaAt = { relation: 1, side: 2 } as const
+
+/**
+ * Whether `i` is the ruleDelta identity of `relation`'s side of stem `side` (identity.ruleDelta, which mints its parts
+ * at ruleDeltaAt), whatever its installation and its declaration: how a reader of an installation finds the delta the
+ * judge declares of a side, which no capture need set (physical/ddl/deltas.ts capturedSides).
+ */
+export const isRuleDeltaOf = (
+	i: Identity<IdentityKind>,
+	relation: string,
+	side: "news" | "olds"
+): boolean =>
+	i.kind === "ruleDelta" &&
+	i.parts[ruleDeltaAt.relation] === conversionOf(relation) &&
+	i.parts[ruleDeltaAt.side] === side
+
 export const identity = Object.freeze({
 	/** A schema, by its declared name, or the unique name a test installs a schema under, either parsed. */
 	schema: (name: SchemaName): Identity<"schema"> => readableAs("schema", name, `schema ${name}`),
@@ -2997,7 +3014,7 @@ export const identity = Object.freeze({
 	 * and the variable that holds its rows, by its installation, the identity of its root schema, by its relation's
 	 * conversion, its table's name, and by its declaration's canonical text, its attributes and their types, so a
 	 * migration that changes it names another, whose rows no capture of the old declaration writes, and an alike spelling
-	 * of the relation, which changes none of them, the same.
+	 * of the relation, which changes none of them, the same. Its parts stand at ruleDeltaAt, which isRuleDeltaOf reads.
 	 */
 	ruleDelta: (
 		installation: Identity<"schema">,

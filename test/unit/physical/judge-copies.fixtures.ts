@@ -12,7 +12,7 @@ import type { FromItem, FromSource, OperandSelect } from "#compiler/sql/ast.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type FixtureSchema, fixtureInstallation } from "#test/support/compile.ts"
-import { capturedDeltaOf, judgedStatementsOf } from "#test/support/judge.ts"
+import { deltaOfSide, judgedStatementsOf } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 import { tableOfSource } from "#test/support/sql.ts"
 
@@ -183,7 +183,7 @@ export const judgedOnce = (c: Budgets, note: (r: Reached) => void): void => {
 	/** The delta whose judge reads the limits at several sites: the budgets' added rows, or under `names` the assignments'. */
 	const relation = c.kind === "facts" ? "Budget" : "Assignment"
 	const over = defined(
-		Option.getOrUndefined(capturedDeltaOf(installation, relation, "added")),
+		Option.getOrUndefined(deltaOfSide(installation, relation, "added")),
 		`${relation}'s delta of added rows`
 	).name
 	const statements = Arr.filter(judgedStatementsOf(installation), (s) =>

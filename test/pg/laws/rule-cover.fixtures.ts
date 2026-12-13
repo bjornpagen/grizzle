@@ -27,7 +27,7 @@ import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { capturedDeltaOf, judgedStatementsOf } from "#test/support/judge.ts"
+import { deltaOfSide, judgedStatementsOf } from "#test/support/judge.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
@@ -930,9 +930,9 @@ const judged = (installed: Installed, session: RawSession, where: string) =>
 		})
 	})
 
-/** The name of the delta of `relation`'s side `side` its capture writes (judge.ts capturedDeltaOf). */
+/** The name of the delta of `relation`'s side `side` the judge holds (judge.ts deltaOfSide). */
 const deltaOf = (installation: Installation, relation: Written, side: "added" | "removed") =>
-	capturedDeltaOf(installation, relation, side).pipe(Option.map((d) => d.name))
+	deltaOfSide(installation, relation, side).pipe(Option.map((d) => d.name))
 
 /**
  * Which relations' added rows each rule's probes read, as a sibling's cover decides (analysis/theory/query.ts
