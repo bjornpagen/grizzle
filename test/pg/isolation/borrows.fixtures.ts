@@ -707,7 +707,10 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 				problems,
 				features: [...features]
 			})
-			const [idRow] = yield* env.observer.queryValues(idsSql(race, installed.schema), [])
+			const [idRow] = yield* env.observer.queryValues(
+				idsSql(race, installed.installation.names.schema),
+				[]
+			)
 			const ids = Arr.map(defined(idRow, "the ids' row"), (v) => BigInt(String(textOfValue(v))))
 			const wrongIds = idProblems(race, ids)
 			if (wrongIds.length > 0) {
@@ -800,7 +803,11 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 					onNone: () => ({ granted: Arr.sort(own, byId), waiting: undefined }),
 					onSome: (at) => ({ granted: Arr.sort(Arr.take(own, at), byId), waiting: own[at] })
 				})
-				const sql = borrowSql(race, defined(race.calls[i], `call ${i}`), installed.schema)
+				const sql = borrowSql(
+					race,
+					defined(race.calls[i], `call ${i}`),
+					installed.installation.names.schema
+				)
 				const fiber = yield* Effect.forkChild(actorOf(i).perform({ _tag: "Sql", sql }))
 				fibers.set(i, fiber)
 				for (;;) {
