@@ -114,6 +114,7 @@ export type Type =
 	| { readonly kind: ScalarKind }
 	| { readonly kind: "numeric"; readonly precision: NumericPrecision }
 	| { readonly kind: "text"; readonly patterns: ReadonlyArray<Pattern>; readonly bytes: ByteBound }
+	| { readonly kind: "bytea"; readonly bytes: ByteBound; readonly content: ByteContent }
 	| { readonly kind: "range"; readonly endpoint: Type }
 	| { readonly kind: "vector"; readonly dimensions: number }
 	| { readonly kind: "search"; readonly configuration: SearchConfiguration }
@@ -134,7 +135,6 @@ export const scalarKinds = [
 	"date",
 	"timestamp",
 	"uuid",
-	"bytea",
 	"sha256",
 	"inet",
 	"cidr"
@@ -163,6 +163,9 @@ export const patternFlags = ["s", "u"] as const
 export type PatternFlag = (typeof patternFlags)[number]
 
 /** The most UTF-8 bytes a text holds: none but its patterns', or a stated bound. */
+/** What a bytea's bytes are: any bytes, or a valid UTF-8 encoding (stored exactly as given, never normalized). */
+export type ByteContent = { readonly kind: "opaque" } | { readonly kind: "utf8" }
+
 export type ByteBound =
 	| { readonly kind: "unbounded" }
 	| { readonly kind: "atMost"; readonly bytes: number }
@@ -708,9 +711,8 @@ export interface Policy {
  */
 export interface Principal {
 	readonly name: string
-	readonly claims:
-		| { readonly kind: "anonymous" }
-		| { readonly kind: "token"; readonly claims: string }
+	/** The Claims declarations it reads, by name; none for an anonymous principal. A Claims whose source a request lacks holds no tuple. */
+	readonly claims: ReadonlyArray<string>
 	readonly reads: ReadonlyArray<string>
 	readonly updates: ReadonlyArray<string>
 	/** The derived relations it may read beyond its policies' views, each released guarded or interactive. */
@@ -736,6 +738,7 @@ export type Endpoint =
 	| {
 			readonly kind: "mcp"
 			readonly name: string
+			readonly title: string
 			readonly loginRole: string
 			readonly principal: string
 			readonly description: string
@@ -754,10 +757,46 @@ export type Endpoint =
 /** An MCP tool: a program of the endpoint's principal, and the view it shows (an MCP App resource), or none. A set. */
 export interface Tool {
 	readonly program: string
+	readonly title: string
+	readonly confirm: Confirm
 	readonly ui:
 		| { readonly kind: "none" }
 		| { readonly kind: "app"; readonly resource: string; readonly visibility: Visibility }
 		| { readonly kind: "viewless"; readonly visibility: Visibility }
+}
+
+/**
+ * Whether a person confirms each call of a tool before it runs: `none`; or `elicit`, a write's alone, over MCP's form
+ * elicitation: the form states `message` and the call's arguments, and asks `fields`, in order.
+ */
+export type Confirm =
+	| { readonly kind: "none" }
+	| {
+			readonly kind: "elicit"
+			readonly message: string
+			readonly fields: ReadonlyArray<ConfirmField>
+	  }
+
+/** A field a confirmation form asks, every one required: a yes or no, a text, or one of its options, in order. */
+export type ConfirmField =
+	| {
+			readonly kind: "boolean" | "text"
+			readonly name: string
+			readonly title: string
+			readonly description: string
+	  }
+	| {
+			readonly kind: "choice"
+			readonly name: string
+			readonly title: string
+			readonly description: string
+			readonly options: NonEmpty<ConfirmOption>
+	  }
+
+/** One option of a choice field: the value it answers and its title. */
+export interface ConfirmOption {
+	readonly value: string
+	readonly title: string
 }
 
 /** Who may call a tool: the model, the views, or both. */

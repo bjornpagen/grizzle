@@ -138,6 +138,10 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 			patterns: set(rec({ source: str, flags: set(oneOf(patternFlags)) })),
 			bytes: sum({ unbounded: {}, atMost: { bytes: int } })
 		},
+		bytea: {
+			bytes: sum({ unbounded: {}, atMost: { bytes: int } }),
+			content: sum({ opaque: {}, utf8: {} })
+		},
 		range: { endpoint: type },
 		vector: { dimensions: int },
 		search: { configuration: oneOf(searchConfigurations) },
@@ -319,7 +323,7 @@ const schema = rec({
 	principals: set(
 		rec({
 			name: str,
-			claims: sum({ anonymous: {}, token: { claims: str } }),
+			claims: set(str),
 			reads: set(str),
 			updates: set(str),
 			releases: set(rec({ relation: str, kind: oneOf(["guarded", "interactive"]) })),
@@ -331,6 +335,7 @@ const schema = rec({
 		sum({
 			mcp: {
 				name: str,
+				title: str,
 				loginRole: str,
 				principal: str,
 				description: str,
@@ -338,6 +343,25 @@ const schema = rec({
 				tools: set1(
 					rec({
 						program: str,
+						title: str,
+						confirm: sum({
+							none: {},
+							elicit: {
+								message: str,
+								fields: seq(
+									sum({
+										boolean: { name: str, title: str, description: str },
+										text: { name: str, title: str, description: str },
+										choice: {
+											name: str,
+											title: str,
+											description: str,
+											options: seq1(rec({ value: str, title: str }))
+										}
+									})
+								)
+							}
+						}),
 						ui: sum({ none: {}, app: { resource: str, visibility }, viewless: { visibility } })
 					})
 				),

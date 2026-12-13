@@ -87,7 +87,6 @@ export const money: Typed<readonly ["prim", "money"], string> = textual("money")
 export const date: Typed<readonly ["prim", "date"], string> = textual("date")
 export const timestamp: Typed<readonly ["prim", "timestamp"], string> = textual("timestamp")
 export const uuid: Typed<readonly ["prim", "uuid"], string> = textual("uuid")
-export const bytea: Typed<readonly ["prim", "bytea"], string> = textual("bytea")
 export const sha256: Typed<readonly ["prim", "sha256"], string> = textual("sha256")
 export const inet: Typed<readonly ["prim", "inet"], string> = textual("inet")
 export const cidr: Typed<readonly ["prim", "cidr"], string> = textual("cidr")
@@ -179,9 +178,47 @@ const atMost = (
 		!Number.isSafeInteger(bytes) || bytes < 1,
 		"GZ0102",
 		span,
-		"a text's byte bound is at least one byte"
+		"a byte bound is at least one byte"
 	)
 })
+
+export type Bytea = readonly ["prim", "bytea"]
+
+const byteaType = (
+	bytes: D.ByteBound,
+	content: D.ByteContent,
+	refusals: ReadonlyArray<Refusal>
+): Typed<Bytea, string> => ({
+	ty: ["prim", "bytea"],
+	type: () => ({ kind: "bytea", bytes, content }),
+	refusals,
+	of: (value) =>
+		literal(
+			() => ({ kind: "typed", type: { kind: "bytea", bytes, content }, text: value }),
+			refusals
+		)
+})
+
+/**
+ * Byte strings: any bytes, any bytes within a byte bound, or a valid UTF-8 encoding within one, stored exactly as given
+ * (never normalized); PostgreSQL's CHECKs refuse a value past the bound or not UTF-8. Literals are PostgreSQL's input
+ * texts of bytea.
+ */
+export const bytea: {
+	readonly any: Typed<Bytea, string>
+	readonly bytes: (bytes: number) => Typed<Bytea, string>
+	readonly utf8: (bytes: number) => Typed<Bytea, string>
+} = {
+	any: byteaType({ kind: "unbounded" }, { kind: "opaque" }, []),
+	bytes: (bytes) => {
+		const b = atMost(bytes, here())
+		return byteaType(b.bound, { kind: "opaque" }, b.refusals)
+	},
+	utf8: (bytes) => {
+		const b = atMost(bytes, here())
+		return byteaType(b.bound, { kind: "utf8" }, b.refusals)
+	}
+}
 
 /**
  * Text types: any text, by byte bound, matching an arkregex pattern, or both. Every text is NFC. A text matching a
@@ -428,9 +465,26 @@ export const tuplesWhere = <P>(
 })
 
 /** An MCP tool: a program and the view it shows. */
-export const tool = <S extends string>(program: Program<S>, ui: D.Tool["ui"]): Tool<S> => ({
+export const tool = <S extends string>(
+	program: Program<S>,
+	title: string,
+	confirm: D.Confirm,
+	ui: D.Tool["ui"]
+): Tool<S> => ({
 	program,
+	title,
+	confirm,
 	ui
+})
+
+/** A tool whose calls run unconfirmed. */
+export const unconfirmed: D.Confirm = { kind: "none" }
+
+/** A write tool whose every call a person confirms first, over MCP's form elicitation: its message and its fields, in order. */
+export const elicit = (message: string, fields: ReadonlyArray<D.ConfirmField>): D.Confirm => ({
+	kind: "elicit",
+	message,
+	fields
 })
 export const noView: D.Tool["ui"] = { kind: "none" }
 export const appView = (resource: string, visibility: D.Visibility): D.Tool["ui"] => ({

@@ -37,7 +37,7 @@ Its one wire format is **canonical JSON**, UTF-8, with no byte order mark and no
    `int8`, a `numeric`) are strings inside `Value` nodes (section 2.5), never JSON numbers.
 2. **Every member present, no other member.** Each object has exactly the members its node lists. No member is
    optional: an absence is an arm of a sum that names it (`{"kind":"none"}`, `{"kind":"unbounded"}`,
-   `{"kind":"anonymous"}`), or an empty array where the array may be empty.
+   `{"kind":"opaque"}`), or an empty array where the array may be empty.
 3. **Member order.** Every member name is ASCII. An object's members are written sorted by the bytes of their names.
 4. **Whitespace.** None outside strings.
 5. **Strings.** NFC, with no lone surrogate. Written as ECMAScript's `JSON.stringify` writes them: `"` and `\`
@@ -98,9 +98,10 @@ description; relations, queries and update programs share one namespace (a princ
 
 | kind | Members | Meaning |
 |---|---|---|
-| `bool`, `int2`, `int4`, `int8`, `natural`, `float4`, `float8`, `money`, `date`, `timestamp`, `uuid`, `bytea`, `sha256`, `inet`, `cidr` | none | PostgreSQL's type of that name; `natural` is an `int8` at least 0; `timestamp` a `timestamptz` in microseconds; `sha256` a 32-byte digest |
+| `bool`, `int2`, `int4`, `int8`, `natural`, `float4`, `float8`, `money`, `date`, `timestamp`, `uuid`, `sha256`, `inet`, `cidr` | none | PostgreSQL's type of that name; `natural` is an `int8` at least 0; `timestamp` a `timestamptz` in microseconds; `sha256` a 32-byte digest |
 | `numeric` | `precision: NumericPrecision` | `numeric` |
 | `text` | `patterns: Pattern[]` **set**, `bytes: ByteBound` | text matching every pattern, at most `bytes` UTF-8 bytes; NFC always |
+| `bytea` | `bytes: ByteBound`, `content: ByteContent` | `bytea` of at most `bytes` bytes (PostgreSQL's `octet_length` CHECK), stored exactly as given |
 | `range` | `endpoint: Type` | a range over `endpoint` |
 | `vector` | `dimensions: int` | `vector(dimensions)` |
 | `search` | `configuration: "simple" \| "english"` | a text search document |
@@ -113,7 +114,8 @@ description; relations, queries and update programs share one namespace (a princ
 |---|---|
 | `NumericPrecision` | `{kind:"any"}` (no typmod, every numeric value) \| `{kind:"integral"}` (no typmod, only integers, of any size: PostgreSQL holds it as `numeric` with a CHECK that its scale is 0, so a fraction is refused, never rounded) \| `{kind:"fixed", precision: int, scale: int}` |
 | `Pattern` | `source: string`, `flags: ("s" \| "u")[]` **set**, holding `u` always (an arkregex pattern's source and flags; the engine refuses a construct PostgreSQL's ARE reads otherwise, naming it, and at run time PostgreSQL's domain CHECK alone checks values) |
-| `ByteBound` | `{kind:"unbounded"}` (its patterns' bound, if any) \| `{kind:"atMost", bytes: int}` |
+| `ByteBound` | `{kind:"unbounded"}` (a text's patterns' bound, if any; a bytea's longest value) \| `{kind:"atMost", bytes: int}` |
+| `ByteContent` | `{kind:"opaque"}` (any bytes) \| `{kind:"utf8"}` (a valid UTF-8 encoding, PostgreSQL's CHECK refusing any other, never normalized; text functions read its decode) |
 | `EnumSubset` | `{kind:"every"}` \| `{kind:"some", values: string[]+ set}` |
 | `Attribute` | `name`, `type: Type` |
 | `Check` | `{kind:"none"}` \| `{kind:"check", predicate: Expr}` (leaves: `value`, and in a sum arm `field`) |
@@ -257,7 +259,7 @@ statements, and refuses two changes over one relation's key.
 | `PolicyTuples` | `{kind:"all"}` \| `{kind:"where", predicate: Expr}` (leaves: `field`, `claim`; joins by semijoins) |
 | `PolicyRule` | `{kind:"read", attributes: string[]+ set, using: PolicyTuples}` \| `{kind:"insert", check: PolicyTuples}` \| `{kind:"update", attributes: string[]+ set, using: PolicyTuples, check: PolicyTuples}` \| `{kind:"delete", using: PolicyTuples}` |
 | `Policy` | `principal`, `relation`, `rule: PolicyRule` |
-| `Principal` | `name`, `claims: {kind:"anonymous"} \| {kind:"token", claims: string}`, `reads: string[]` **set** (queries and relations), `updates: string[]` **set** (update programs), `releases: Release[]` **set**, `hiddenReads: string[]` **set** (relations its policies read outside its own read policies, through the policy reader's lookups) |
+| `Principal` | `name`, `claims: string[]` **set** (the `Claims` declarations it reads, each by its own source; none for an anonymous principal; a `Claims` whose source a request lacks holds no tuple), `reads: string[]` **set** (queries and relations), `updates: string[]` **set** (update programs), `releases: Release[]` **set**, `hiddenReads: string[]` **set** (relations its policies read outside its own read policies, through the policy reader's lookups) |
 | `Release` | `relation` (a derived relation it may read beyond its policies' views), `kind: "guarded" \| "interactive"` |
 | `LoginRole` | `name`, `principals: string[]+` **set**, `connections: int`, `slaMillis: int` |
 
@@ -273,8 +275,11 @@ included), and emits RLS and grants from the same policies.
 
 | Node | Arms / members |
 |---|---|
-| `Endpoint` | `{kind:"mcp", name, loginRole, principal, description, apps: "reads" \| "readsAndWrites", tools: Tool[]+ set, resources: McpResource[] set}` (under `reads`, an app-visible tool whose program writes is refused) \| `{kind:"http", name, loginRole, principal, routes: Route[]+ set}` |
-| `Tool` | `program`, `ui: {kind:"none"} \| {kind:"app", resource, visibility: Visibility} \| {kind:"viewless", visibility: Visibility}` |
+| `Endpoint` | `{kind:"mcp", name, title: string, loginRole, principal, description, apps: "reads" \| "readsAndWrites", tools: Tool[]+ set, resources: McpResource[] set}` (under `reads`, an app-visible tool whose program writes is refused) \| `{kind:"http", name, loginRole, principal, routes: Route[]+ set}` |
+| `Confirm` | `{kind:"none"}` \| `{kind:"elicit", message: string, fields: ConfirmField[]` **seq**`}` (a write's tool alone: a person confirms each call over MCP's form elicitation, the form stating `message` and the call's arguments and asking `fields` in order, every one required; no two fields of one `name`) |
+| `ConfirmField` | `{kind:"boolean", name, title, description}` \| `{kind:"text", name, title, description}` \| `{kind:"choice", name, title, description, options: ConfirmOption[]+` **seq**`}` (no two options of one `value`) |
+| `ConfirmOption` | `value: string`, `title: string` |
+| `Tool` | `program`, `title: string`, `confirm: Confirm`, `ui: {kind:"none"} \| {kind:"app", resource, visibility: Visibility} \| {kind:"viewless", visibility: Visibility}` |
 | `Visibility` | `"model"` \| `"app"` \| `"both"` |
 | `McpResource` | `{kind:"text", name, text}` \| `{kind:"app", name, html, csp: Csp, border: "prefers" \| "none"}` (an MCP App view, SEP-1865) |
 | `Csp` | `connect: string[]` **set**, `resource: string[]` **set**, `frame: string[]` **set**, `baseUri: string[]` **set** (origins) |

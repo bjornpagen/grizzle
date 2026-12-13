@@ -102,7 +102,9 @@ export const align = Qti.updateProgram(
 	[{ constraint: alignedItem, arm: "unknownItem" }]
 )
 
-export const Author = Qti.principal("author", Session, [itemsByStandard], [align], [], [])
+/** The server's attested staff role, beside the token's subject: a request with no attestation holds no Staff tuple. */
+export const Staff = Qti.claims("Staff", { role: g.str.bytes(32) }, g.claimsFrom.attested)
+export const Author = Qti.principal("author", [Session, Staff], [itemsByStandard], [align], [], [])
 export const authorReadsItems = Qti.readPolicy(Author, Item, ["id", "title"], g.allTuples)
 export const authorReadsAlignments = Qti.readPolicy(
 	Author,
@@ -121,10 +123,30 @@ export const Web = Qti.loginRole("web", [Author], 20, 2_000)
 
 export const QtiMcp = Qti.mcp(
 	"qti",
+	"QTI items",
 	Web,
 	Author,
 	"Find QTI items by standard and align your own items.",
 	"readsAndWrites",
-	[g.tool(itemsByStandard, g.noView), g.tool(align, g.noView)],
+	[
+		g.tool(itemsByStandard, "Items by standard", g.unconfirmed, g.noView),
+		g.tool(
+			align,
+			"Align an item",
+			g.elicit("Align this item to the standard?", [
+				{
+					kind: "choice",
+					name: "reason",
+					title: "Reason",
+					description: "Why the item is aligned",
+					options: [
+						{ value: "teaches", title: "It teaches the standard" },
+						{ value: "assesses", title: "It assesses the standard" }
+					]
+				}
+			]),
+			g.noView
+		)
+	],
 	[]
 )

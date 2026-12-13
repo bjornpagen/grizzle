@@ -508,7 +508,7 @@ export const currentRelease = LearningCommons.query("currentRelease", (q) => {
 
 export const ReleaseAdmin = LearningCommons.principal(
 	"releaseAdmin",
-	AdminSession,
+	[AdminSession],
 	[releases, activations, currentRelease],
 	[loadRelease, cutOver],
 	[],

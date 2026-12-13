@@ -216,6 +216,8 @@ export type PolicyTuples<S extends string, H extends Heading> =
 
 export interface Tool<S extends string> {
 	readonly program: Program<S>
+	readonly title: string
+	readonly confirm: D.Confirm
 	readonly ui: D.Tool["ui"]
 }
 
@@ -350,7 +352,7 @@ export interface SchemaToken<S extends string> extends Decl {
 
 	readonly principal: (
 		name: string,
-		claims: Claims<S, Heading> | "anonymous",
+		claims: ReadonlyArray<Claims<S, Heading>>,
 		reads: ReadonlyArray<Program<S> | Readable<S, Heading>>,
 		updates: ReadonlyArray<Program<S>>,
 		releases: ReadonlyArray<{
@@ -391,6 +393,7 @@ export interface SchemaToken<S extends string> extends Decl {
 
 	readonly mcp: (
 		name: string,
+		title: string,
 		loginRole: LoginRole<S>,
 		principal: Principal<S>,
 		description: string,
@@ -962,10 +965,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 						node: l.spanned(
 							{
 								name: n,
-								claims:
-									claims === "anonymous"
-										? { kind: "anonymous" }
-										: { kind: "token", claims: l.ref(claims) },
+								claims: claims.map((c) => l.ref(c)),
 								reads: reads.map((r) => l.ref(r)),
 								updates: updates.map((u) => l.ref(u)),
 								releases: releases.map((r) => ({ relation: l.ref(r.relation), kind: r.kind })),
@@ -1119,9 +1119,38 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 				)
 			}
 		},
-		mcp: (n, loginRole, principal, description, apps, tools, resources) => {
+		mcp: (n, title, loginRole, principal, description, apps, tools, resources) => {
 			const span = here()
 			const ts = nonEmptyOf(tools)
+			const confirmRefusals = tools.flatMap((t) => {
+				const fields = t.confirm.kind === "elicit" ? t.confirm.fields : []
+				return [
+					...refusedWhen(
+						t.confirm.kind === "elicit" && t.program.decl.kind !== "updateProgram",
+						"GZ0103",
+						span,
+						`tool ${t.title} confirms a call that only reads: a write's calls alone are confirmed`
+					),
+					...fields.flatMap((f, i) => [
+						...refusedWhen(
+							fields.some((o, j) => j < i && o.name === f.name),
+							"GZ0104",
+							span,
+							`tool ${t.title}'s confirmation asks ${JSON.stringify(f.name)} twice`
+						),
+						...(f.kind === "choice"
+							? f.options.flatMap((o, i2) =>
+									refusedWhen(
+										f.options.some((p, j) => j < i2 && p.value === o.value),
+										"GZ0104",
+										span,
+										`choice ${JSON.stringify(f.name)} offers ${JSON.stringify(o.value)} twice`
+									)
+								)
+							: [])
+					])
+				]
+			})
 			return {
 				name: n,
 				schema: name,
@@ -1130,15 +1159,23 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 					info,
 					n,
 					span,
-					refusedWhen(
-						ts.kind === "empty",
-						"GZ0101",
-						span,
-						`MCP endpoint ${n} needs at least one tool`
-					),
+					[
+						...refusedWhen(
+							ts.kind === "empty",
+							"GZ0101",
+							span,
+							`MCP endpoint ${n} needs at least one tool`
+						),
+						...confirmRefusals
+					],
 					ts.kind === "nonEmpty"
 						? lowers((l) => {
-								const tool = (t: Tool<S>): D.Tool => ({ program: l.ref(t.program), ui: t.ui })
+								const tool = (t: Tool<S>): D.Tool => ({
+									program: l.ref(t.program),
+									title: t.title,
+									confirm: t.confirm,
+									ui: t.ui
+								})
 								const [first, ...rest] = ts.items
 								return {
 									kind: "endpoint",
@@ -1146,6 +1183,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 										{
 											kind: "mcp",
 											name: n,
+											title,
 											loginRole: l.ref(loginRole),
 											principal: l.ref(principal),
 											description,

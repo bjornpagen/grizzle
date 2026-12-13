@@ -106,7 +106,7 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 		case "uuid":
 			return { kind: "uuid" }
 		case "bytea":
-			return { kind: "bytea" }
+			return { kind: "bytea", bytes: { kind: "unbounded" }, content: { kind: "opaque" } }
 		case "sha256":
 			return { kind: "sha256" }
 		case "text": {
