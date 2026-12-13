@@ -1,45 +1,40 @@
 ||| Exhaustive checks of Grizzle.Oracle.Semantics against the pointwise definitions of the ℕ-relation operators: every
-||| list of at most four rows over {0, 1, 2} (121 relations, 14,641 pairs) is built, and each operator's multiplicity
-||| at every row is compared with its definition (Green et al. 2007: union adds, join multiplies, ...). The recursive
-||| rule is checked against Warshall's transitive closure on every directed graph over three nodes.
+||| bag of at most four rows over {0, 1, 2} (35 bags, 1,225 pairs) is built, each operator's multiplicity at every row
+||| is compared with its definition (Green et al. 2007: union adds, join multiplies, ...), and every operator's result is
+||| checked canonical. The recursive rule is checked against Warshall's transitive closure on every directed graph over
+||| three nodes. Any failure exits 1.
 module SemanticsTest
 
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Oracle.Semantics
+import System
 
 %default total
-
--- Every list of length at most n over the values vs.
-listsUpTo : Nat -> List Int -> List (List Int)
-listsUpTo Z _ = [[]]
-listsUpTo (S n) vs = [] :: concatMap (\x => map (x ::) (listsUpTo n vs)) vs
 
 values : List Int
 values = [0, 1, 2]
 
-relations : List (List Int)
-relations = listsUpTo 4 values
+-- Every bag of at most four rows over the values, as its rows in ascending order: one list per multiplicity vector.
+bags : List (List Int)
+bags =
+  [ replicate c0 0 ++ replicate c1 1 ++ replicate c2 2
+  | c0 <- [0 .. 4], c1 <- [0 .. 4], c2 <- [0 .. 4], c0 + c1 + c2 <= 4 ]
+
+-- Each bag in two more orders, so building a relation is checked independent of its input order.
+orders : List Int -> List (List Int)
+orders xs = [xs, reverse xs, drop 1 xs ++ take 1 xs]
 
 occurrences : Int -> List Int -> Nat
 occurrences v xs = length (filter (== v) xs)
 
--- The rows the checks probe: every value, and one no relation holds.
+-- The rows the checks probe: every value, every join result, and rows no relation holds.
 probes : List Int
-probes = [-1, 0, 1, 2, 3]
+probes = [-1 .. 5]
 
--- Whether the entries are strictly ascending (the canonical form's invariant).
 strictlyAscending : List Int -> Bool
 strictlyAscending (x :: y :: rest) = if x < y then strictlyAscending (y :: rest) else False
 strictlyAscending _ = True
-
-insertSorted : Int -> List Int -> List Int
-insertSorted x [] = [x]
-insertSorted x (y :: ys) = if x <= y then x :: y :: ys else y :: insertSorted x ys
-
-insertionSort : List Int -> List Int
-insertionSort [] = []
-insertionSort (x :: xs) = insertSorted x (insertionSort xs)
 
 record Failure where
   constructor MkFailure
@@ -49,95 +44,104 @@ record Failure where
 failIf : Bool -> String -> String -> List Failure
 failIf bad property input = if bad then [MkFailure property input] else []
 
-pointwise : String -> String -> (Int -> Nat) -> (Int -> Nat) -> List Failure
+pointwise : String -> String -> NRel Int -> (Int -> Nat) -> List Failure
 pointwise property input got want =
-  concatMap (\v => failIf (got v /= want v) property (input ++ " at " ++ show v)) probes
+  failIf (not (strictlyAscending (support got))) (property ++ " is canonical") input
+  ++ concatMap (\v => failIf (mult got v /= want v) property (input ++ " at " ++ show v)) probes
+
+-- The groups of a relation are partitioned correctly: keys strictly ascending, each member has its group's key, and
+-- the members reassembled are the relation.
+checkGroups : String -> NRel Int -> List Failure
+checkGroups input r =
+  let groups = groupBy (\v => v < 2) r
+      keys = map (.groupKey) groups
+      members = concatMap (\g => neToList g.members) groups in
+  failIf (not (ascendingKeys keys)) "group keys ascend" input
+  ++ failIf (any (\g => any (\e => (e.row < 2) /= g.groupKey) (neToList g.members)) groups)
+       "members have their group's key" input
+  ++ failIf (fromEntries members /= r) "groups reassemble the relation" input
+  where
+    ascendingKeys : List Bool -> Bool
+    ascendingKeys (False :: True :: rest) = ascendingKeys (True :: rest)
+    ascendingKeys (_ :: _ :: _) = False
+    ascendingKeys _ = True
 
 checkOne : List Int -> List Failure
 checkOne xs =
   let r = fromRows xs
       input = show xs in
-  pointwise "fromRows counts occurrences" input (mult r) (\v => occurrences v xs)
-  ++ failIf (not (strictlyAscending (support r))) "support strictly ascending" input
-  ++ failIf (fromRows (reverse xs) /= r) "fromRows ignores order" input
-  ++ failIf (expand r /= insertionSort xs) "expand is the sorted bag" input
+  pointwise "fromRows counts occurrences" input r (\v => occurrences v xs)
+  ++ concatMap (\ys => failIf (fromRows ys /= r) "fromRows ignores order" (show ys)) (orders xs)
+  ++ failIf (expand r /= sort xs) "expand is the sorted bag" input
   ++ failIf (cardinality r /= length xs) "cardinality counts rows" input
-  ++ pointwise "distinct is the support" input (mult (distinct r)) (\v => if occurrences v xs == 0 then 0 else 1)
-  ++ pointwise "select keeps multiplicities" input (mult (select (/= 1) r))
-       (\v => if v == 1 then 0 else occurrences v xs)
-  ++ pointwise "image adds collapsed rows" input (mult (image (\v => if v == 2 then 0 else v) r))
+  ++ pointwise "distinct is the support" input (distinct r) (\v => if occurrences v xs == 0 then 0 else 1)
+  ++ pointwise "select keeps multiplicities" input (select (/= 1) r) (\v => if v == 1 then 0 else occurrences v xs)
+  ++ pointwise "image adds collapsed rows" input (image (\v => if v == 2 then 0 else v) r)
        (\v => if v == 0 then occurrences 0 xs + occurrences 2 xs else if v == 2 then 0 else occurrences v xs)
-  ++ failIf (ordered (\a, b => compare b a) r /= reverse (insertionSort xs)) "ordered descending" input
-  ++ failIf (limit 2 (ordered compare r) /= take 2 (insertionSort xs)) "limit takes a prefix" input
-  ++ failIf (sum (map (\g => sum (map (\e => multiplicityNat e.multiplicity) (neToList g.members))) (groupBy (\v => v < 2) r))
-       /= length xs) "groups partition the rows" input
+  ++ failIf (ordered (\a, b => compare b a) r /= reverse (sort xs)) "ordered descending" input
+  ++ failIf (limit 2 (ordered compare r) /= take 2 (sort xs)) "limit takes a prefix" input
+  ++ checkGroups input r
 
--- Pairs whose left row is at most the right, as one row.
-pairKeep : Int -> Int -> Lookup Int
-pairKeep a b = if a <= b then Found (a * 3 + b) else Missing
-
+-- The join's combiner is not injective (a + b), so pairs giving one row must add their multiplicities.
 checkPair : List Int -> List Int -> List Failure
 checkPair xs ys =
   let r = fromRows xs
       s = fromRows ys
-      input = show xs ++ " " ++ show ys in
-  pointwise "union adds" input (mult (union r s)) (\v => occurrences v xs + occurrences v ys)
-  ++ pointwise "difference subtracts" input (mult (difference r s)) (\v => minus (occurrences v xs) (occurrences v ys))
-  ++ pointwise "intersection is the minimum" input (mult (intersection r s))
-       (\v => min (occurrences v xs) (occurrences v ys))
-  ++ failIf (union r s /= union s r) "union commutes" input
-  ++ failIf (unionAll [r, s, r] /= union r (union s r)) "unionAll is iterated union" input
-  ++ failIf (thetaJoin pairKeep r s
-       /= fromRows (concatMap (\a => concatMap (\b => if a <= b then [a * 3 + b] else []) ys) xs))
-       "thetaJoin multiplies" input
-  ++ failIf (union (semijoin (==) r s) (antijoin (==) r s) /= r) "semijoin and antijoin partition" input
-  ++ pointwise "semijoin keeps related rows" input (mult (semijoin (==) r s))
+      input = show xs ++ " " ++ show ys
+      pairs = [a + b | a <- xs, b <- ys, a <= b]
+      inner = \a => fromRows (filter (>= a) ys)
+      lateral = [a + b | a <- xs, b <- ys, b >= a] in
+  pointwise "union adds" input (union r s) (\v => occurrences v xs + occurrences v ys)
+  ++ pointwise "unionAll adds" input (unionAll [r, s, r]) (\v => 2 * occurrences v xs + occurrences v ys)
+  ++ pointwise "difference subtracts" input (difference r s) (\v => minus (occurrences v xs) (occurrences v ys))
+  ++ pointwise "intersection is the minimum" input (intersection r s) (\v => min (occurrences v xs) (occurrences v ys))
+  ++ pointwise "thetaJoin multiplies and adds" input (thetaJoin (<=) (+) r s) (\v => occurrences v pairs)
+  ++ pointwise "semijoin keeps related rows" input (semijoin (==) r s)
        (\v => if occurrences v ys == 0 then 0 else occurrences v xs)
-  ++ failIf (dependentJoin (\a => fromRows (filter (>= a) ys)) (\a, b => a * 3 + b) r
-       /= fromRows (concatMap (\a => map (\b => a * 3 + b) (filter (>= a) ys)) xs))
-       "dependentJoin pairs each left row with its inner rows" input
+  ++ pointwise "antijoin keeps unrelated rows" input (antijoin (==) r s)
+       (\v => if occurrences v ys == 0 then occurrences v xs else 0)
+  ++ pointwise "dependentJoin pairs each left row with its inner rows" input (dependentJoin inner (+) r)
+       (\v => occurrences v lateral)
 
 -- A directed graph over nodes 0..2 as its edge list, encoded as rows a * 3 + b.
-edgesOf : List Int -> List (Int, Int)
-edgesOf rows = map (\e => (div e 3, mod e 3)) rows
-
 allEdges : List Int
-allEdges = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+allEdges = [0 .. 8]
 
 subsets : List Int -> List (List Int)
 subsets [] = [[]]
 subsets (x :: xs) = let rest = subsets xs in rest ++ map (x ::) rest
 
 -- Warshall's transitive closure, the reference for the recursive rule.
-warshall : List (Int, Int) -> List Int
+warshall : List Int -> List Int
 warshall es = [a * 3 + b | a <- [0, 1, 2], b <- [0, 1, 2], reach 3 a b]
   where
-    edge : Int -> Int -> Bool
-    edge a b = any (\e => fst e == a && snd e == b) es
-
     reach : Nat -> Int -> Int -> Bool
-    reach Z a b = edge a b
+    reach Z a b = elem (a * 3 + b) es
     reach (S k) a b = reach k a b || (reach k a (cast k) && reach k (cast k) b)
 
 -- Paths a->b and b->c composed into a->c.
-compose : Int -> Int -> Lookup Int
-compose p q = if mod p 3 == div q 3 then Found (div p 3 * 3 + mod q 3) else Missing
+composes : Int -> Int -> Bool
+composes p q = mod p 3 == div q 3
+
+compose : Int -> Int -> Int
+compose p q = div p 3 * 3 + mod q 3
 
 checkClosure : List Int -> List Failure
 checkClosure edges =
   let base = fromRows edges in
-  case leastFixpoint 20 base (\x => thetaJoin compose x base) of
-    Reached closure => failIf (closure /= fromRows (warshall (edgesOf edges))) "recursive rule is the closure" (show edges)
+  case leastFixpoint 20 base (\x => thetaJoin composes compose x base) of
+    Reached closure => failIf (closure /= fromRows (warshall edges)) "recursive rule is the closure" (show edges)
     BudgetSpent _ => [MkFailure "recursive rule converges" (show edges)]
 
 export
 main : IO ()
 main = do
-  let failures = concatMap checkOne relations
-        ++ concatMap (\xs => concatMap (checkPair xs) relations) relations
+  let failures = concatMap checkOne bags
+        ++ concatMap (\xs => concatMap (checkPair xs) bags) bags
         ++ concatMap checkClosure (subsets allEdges)
   case failures of
     [] => putStrLn "semantics: all checks hold"
     _ => do
       traverse_ (\f => putStrLn ("FAIL " ++ f.property ++ ": " ++ f.input)) failures
       putStrLn ("semantics: " ++ show (length failures) ++ " failures")
+      exitFailure

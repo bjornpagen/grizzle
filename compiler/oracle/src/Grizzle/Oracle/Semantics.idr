@@ -4,10 +4,14 @@
 ||| lists are equal: equality is structural, and the canonical form is the only form (the constructor is private and
 ||| every operation ends in it).
 |||
-||| Every operator here is stated as plainly as its definition in the literature, with no index, no hashing and no
-||| early exit, because it is the specification the optimizer, the lowering and PostgreSQL 19 are compared with. Costs
-||| are the naive ones and stated per operator; the oracle runs on generated corpora and small bounded domains, never on
-||| the hot path.
+||| Every operator here is stated as plainly as its definition in the literature, with no index and no hashing, because
+||| it is the specification the optimizer, the lowering and PostgreSQL 19 are compared with. Costs are stated per
+||| operator; the oracle runs on generated corpora and small bounded domains, never on the hot path.
+|||
+||| The precondition of every operator: `Ord a` is a lawful total order on a representation-canonical row type, whose
+||| EQ is PostgreSQL 19's equality and whose order is its default btree order under C.UTF-8 (numeric by value whatever
+||| its scale, float8 -0 equal to 0 and NaN greatest). Rows are tuples of Grizzle.Scalar.Eval's ScalarValue, whose Ord
+||| is that order; this module uses `compare` alone to decide equality of rows, never a second `==`.
 module Grizzle.Oracle.Semantics
 
 import Grizzle.Base.Prelude
@@ -110,40 +114,42 @@ mergeBy cmp (x :: xs) (y :: ys) =
     GT => y :: mergeBy cmp (x :: xs) ys
     _ => x :: mergeBy cmp xs (y :: ys)
 
-mergePairs : (e -> e -> Ordering) -> List (List e) -> List (List e)
-mergePairs cmp (r :: s :: rest) = mergeBy cmp r s :: mergePairs cmp rest
+-- The merge of two canonical entry lists into one: rows in ascending order, the multiplicities of a row both hold
+-- added where `compare` says EQ (the one equivalence of the module). O(n + m).
+mergeSum : Ord a => List (Entry a) -> List (Entry a) -> List (Entry a)
+mergeSum [] ys = ys
+mergeSum xs [] = xs
+mergeSum (x :: xs) (y :: ys) =
+  case compare x.row y.row of
+    LT => x :: mergeSum xs (y :: ys)
+    GT => y :: mergeSum (x :: xs) ys
+    EQ => MkEntry x.row (multPlus x.multiplicity y.multiplicity) :: mergeSum xs ys
+
+mergePairs : (List e -> List e -> List e) -> List (List e) -> List (List e)
+mergePairs merge (r :: s :: rest) = merge r s :: mergePairs merge rest
 mergePairs _ runs = runs
 
--- Bottom-up passes until one run is left. The run count halves each pass, so `length runs` passes always suffice; the
--- spent-budget arm merges the rest one run at a time, which gives the same stable order, so the result never depends
--- on the budget.
-mergeRuns : (e -> e -> Ordering) -> (budget : Nat) -> List (List e) -> List e
+-- Bottom-up passes of a merge until one run is left. The run count halves each pass, so `length runs` passes always
+-- suffice; the spent-budget arm merges the rest one run at a time, which gives the same list for an associative merge
+-- (both merges here are), so the result never depends on the budget.
+mergeRuns : (List e -> List e -> List e) -> (budget : Nat) -> List (List e) -> List e
 mergeRuns _ _ [] = []
 mergeRuns _ _ [r] = r
-mergeRuns cmp Z (r :: rest) = mergeBy cmp r (mergeRuns cmp Z rest)
-mergeRuns cmp (S n) runs = mergeRuns cmp n (mergePairs cmp runs)
+mergeRuns merge Z (r :: rest) = merge r (mergeRuns merge Z rest)
+mergeRuns merge (S n) runs = mergeRuns merge n (mergePairs merge runs)
 
--- The one sort of this module: a stable merge sort, O(n log n) comparisons.
+singletons : List e -> List (List e)
+singletons xs = map (\x => [x]) xs
+
+-- A stable merge sort by `cmp`, O(n log n) comparisons: the order of groups and of ORDER BY.
 sortStable : (e -> e -> Ordering) -> List e -> List e
-sortStable cmp xs = mergeRuns cmp (length xs) (map (\x => [x]) xs)
-
--- Entries sorted by row, neighbours of one row merged into one entry with the summed multiplicity: canonical.
-combineFrom : Eq a => Entry a -> List (Entry a) -> List (Entry a)
-combineFrom current [] = [current]
-combineFrom current (y :: ys) =
-  if current.row == y.row
-    then combineFrom (MkEntry current.row (multPlus current.multiplicity y.multiplicity)) ys
-    else current :: combineFrom y ys
-
-combineSorted : Eq a => List (Entry a) -> List (Entry a)
-combineSorted [] = []
-combineSorted (x :: xs) = combineFrom x xs
+sortStable cmp xs = mergeRuns (mergeBy cmp) (length xs) (singletons xs)
 
 ||| The relation holding each given row with the given multiplicity, multiplicities of a repeated row added. Every
 ||| relation of this module is built here or by an operator that keeps the canonical form. O(n log n).
 export
 fromEntries : Ord a => List (Entry a) -> NRel a
-fromEntries es = MkNRel (combineSorted (sortStable (\x, y => compare x.row y.row) es))
+fromEntries es = MkNRel (mergeRuns mergeSum (length es) (singletons es))
 
 ||| The relation holding each listed row once per occurrence (a bag read off a result set), in O(n log n).
 export
@@ -200,30 +206,30 @@ isEmpty r = case r.entries of
   [] => True
   _ :: _ => False
 
-eqEntries : Eq a => List (Entry a) -> List (Entry a) -> Bool
+eqEntries : Ord a => List (Entry a) -> List (Entry a) -> Bool
 eqEntries [] [] = True
 eqEntries (x :: xs) (y :: ys) =
-  if x.row == y.row
+  if compare x.row y.row == EQ
     then (if x.multiplicity == y.multiplicity then eqEntries xs ys else False)
     else False
 eqEntries _ _ = False
 
 ||| Equality of relations: equality of canonical forms, which is equality of `mult` at every row.
 export
-Eq a => Eq (NRel a) where
+Ord a => Eq (NRel a) where
   r == s = eqEntries r.entries s.entries
 
 -- The operators of bag relational algebra
 
-||| Bag union (⊎, PostgreSQL's UNION ALL): multiplicities add. O((n + m) log (n + m)).
+||| Bag union (⊎, PostgreSQL's UNION ALL): multiplicities add. O(n + m).
 export
 union : Ord a => NRel a -> NRel a -> NRel a
-union r s = fromEntries (r.entries ++ s.entries)
+union r s = MkNRel (mergeSum r.entries s.entries)
 
-||| The bag union of k relations. O(k + N log N) for N entries in all.
+||| The bag union of k relations. O(k + N log k) for N entries in all.
 export
 unionAll : Ord a => List (NRel a) -> NRel a
-unionAll rs = fromEntries (concatMap (.entries) rs)
+unionAll rs = MkNRel (mergeRuns mergeSum (length rs) (map (.entries) rs))
 
 ||| Bag difference (PostgreSQL's EXCEPT ALL): multiplicities subtract, truncated at zero. O(n + m).
 export
@@ -271,16 +277,15 @@ export
 image : Ord b => (a -> b) -> NRel a -> NRel b
 image f r = fromEntries (map (\e => MkEntry (f e.row) e.multiplicity) r.entries)
 
-||| The θ-join of two relations (⋈, and × when every pair is kept): each pair of rows the combiner keeps gives the
+||| The θ-join of two relations (⋈, and × when `related` holds of every pair): each related pair of rows gives the
 ||| combined row with the product of their multiplicities. O(n·m) combiner calls, O(k log k) for the k kept pairs.
 export
-thetaJoin : Ord c => (a -> b -> Lookup c) -> NRel a -> NRel b -> NRel c
-thetaJoin combine r s = fromEntries (concatMap pairsOf r.entries)
+thetaJoin : Ord c => (a -> b -> Bool) -> (a -> b -> c) -> NRel a -> NRel b -> NRel c
+thetaJoin related combine r s = fromEntries (concatMap pairsOf r.entries)
   where
     pairWith : Entry a -> Entry b -> List (Entry c)
-    pairWith x y = case combine x.row y.row of
-      Found row => [MkEntry row (multTimes x.multiplicity y.multiplicity)]
-      Missing => []
+    pairWith x y =
+      if related x.row y.row then [MkEntry (combine x.row y.row) (multTimes x.multiplicity y.multiplicity)] else []
 
     pairsOf : Entry a -> List (Entry c)
     pairsOf x = concatMap (pairWith x) s.entries
@@ -320,13 +325,13 @@ record Group k a where
   members : NonEmpty (Entry a)
 
 -- Grouping keyed entries that are sorted by key: neighbours with one key gathered, the key order kept.
-gatherSorted : Eq k => List (k, Entry a) -> List (Group k a)
+gatherSorted : Ord k => List (k, Entry a) -> List (Group k a)
 gatherSorted [] = []
 gatherSorted ((key, e) :: rest) = joinGroup (gatherSorted rest)
   where
     joinGroup : List (Group k a) -> List (Group k a)
     joinGroup (MkGroup next es :: groups) =
-      if key == next
+      if compare key next == EQ
         then MkGroup key (neCons e es) :: groups
         else MkGroup key (neSingleton e) :: MkGroup next es :: groups
     joinGroup [] = [MkGroup key (neSingleton e)]
