@@ -152,6 +152,7 @@ export type MigrateFix =
 	| "owner"
 	| "input"
 	| "busy"
+	| "held"
 	| "ledger"
 	| "compile"
 	| "edited"
@@ -1295,11 +1296,14 @@ export class LockWaitExpired extends Data.TaggedError("LockWaitExpired")<{
 			Arr.map(
 				this.holders,
 				(h) =>
-					`pid ${h.pid} (${h.user}, ${h.application === "" ? "no application name" : h.application}, ${h.state})`
+					`pid ${h.pid} (${Arr.join(
+						Arr.filter([h.user, h.application, h.state], (part) => part !== ""),
+						", "
+					)})`
 			),
 			"; "
 		)
-		return `the locks a file of ${this.schema} takes first were held past the run's lock wait of ${this.waitedMillis} ms${held === "" ? "" : `, by ${held}`}: end those sessions' transactions (drain the writers), or give migrate a longer --lock-wait, then run it again`
+		return `the locks a file of ${this.schema} takes first were held past the run's lock wait of ${this.waitedMillis} ms${held === "" ? "" : `, by ${held}`}`
 	}
 }
 
@@ -1866,7 +1870,7 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "AdviceRefused":
 			return failureFix(reason.failure, "record")
 		case "LockWaitExpired":
-			return "busy"
+			return "held"
 		case "RecordFailed":
 			return failureFix(reason.failure, reason.ledgerAbsent ? "noLedger" : "record")
 		case "FileCommitLost":
