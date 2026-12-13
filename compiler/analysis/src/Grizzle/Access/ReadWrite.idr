@@ -14,6 +14,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
 import Grizzle.Logical.Rel
+import Grizzle.Logical.Calls
 import Grizzle.Logical.Write
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
@@ -125,6 +126,10 @@ readsWhole cs rv rel = case (policyOf rv rel).read of
     _ => Found (ByNotYet "a read of a relation whose Read policy omits attributes")
   Granted (MkReadView _ (RowsWhere _)) => Found (ByNotYet "a restricted policy (a where clause)")
 
+orElse : Lookup Refusing -> Lookup Refusing -> Lookup Refusing
+orElse (Found r) _ = Found r
+orElse Missing next = next
+
 firstRefusal : (a -> Lookup Refusing) -> List a -> Lookup Refusing
 firstRefusal _ [] = Missing
 firstRefusal f (x :: xs) = case f x of
@@ -140,6 +145,17 @@ relsOf : List SomeRel -> List QualName
 relsOf [] = []
 relsOf (MkSomeRel _ _ _ r :: rs) = unionInto (relationsRead r) (relsOf rs)
 
+||| Whether any relation of a program calls a function (a set-returning call or a scalar call): its body's reads are
+||| not yet known to the access proofs, so no proof is stated for such a program in this slice.
+callsAny : List SomeRel -> Bool
+callsAny [] = False
+callsAny (MkSomeRel _ _ _ r :: rs) = case functionsCalled r of
+  [] => callsAny rs
+  (_ :: _) => True
+
+noCalls : List SomeRel -> Lookup Refusing
+noCalls terms = if callsAny terms then Found (ByNotYet "a function call (its reads are not yet known)") else Missing
+
 ||| Proves a read program for a principal, over the relations its IR reads: the proof is indexed by the program's own
 ||| path and digest, and the principal's views are the catalogue's (`viewsOf`), never a caller's.
 export
@@ -148,8 +164,8 @@ readsWithin : CheckedSchema -> PolicyViews -> (principal : DeclPath) -> (ir : Re
 readsWithin cs views principal ir = case viewsOf views principal of
   Missing => ReadsRefused (ByUnknownPrincipal principal)
   Found rv =>
-    let rels = relsOf [readRoot ir] in
-    case firstRefusal (readsWhole cs rv) rels of
+    let rels = relsOf (programTerms (ReadLogical ir)) in
+    case orElse (noCalls (programTerms (ReadLogical ir))) (firstRefusal (readsWhole cs rv) rels) of
       Found why => ReadsRefused why
       Missing => ReadsProved MkReadsWithin (MkReadReport [] rels (readTouches cs rels))
 
@@ -167,9 +183,6 @@ colsWithin rel setCols (Granted (MkUpdateView cols AllRows AllRows)) = case miss
 colsWithin _ _ (Granted _) = Found (ByNotYet "a restricted policy (a where clause)")
 colsWithin rel _ NoAccess = Found (ByAccess (NoWritePolicy rel WriteUpdate))
 
-orElse : Lookup Refusing -> Lookup Refusing -> Lookup Refusing
-orElse (Found r) _ = Found r
-orElse Missing next = next
 
 ||| One change against its operation's policy, the changed relation read in full besides: every row and attribute a
 ||| change can meet (an existing row a key meets, an old image, a check over unchanged attributes) is the writer's to
@@ -215,14 +228,9 @@ sitePlan cs views site plan =
   in { privilegeWrites := priv, touches $= (touchOf site ++), cascades $= (cascadePairs site ++),
        oldImages $= (oldOf site ++) } plan
   where
-    touchOf : WriteSite -> List Touch
-    touchOf (InsertSite r) = [MkTouch r Insert []]
-    touchOf (InsertOrSelectSite r _) = [MkTouch r Insert [], MkTouch r Read (columnNamesOf cs r)]
-    touchOf (PutSite r _ set) = [MkTouch r Insert [], MkTouch r Update set]
-    touchOf (UpdateSite r set _) = [MkTouch r Update set]
-    touchOf (DeleteSite r _) = [MkTouch r Delete []]
     oldOf : WriteSite -> List (QualName, OldImagePlan)
     oldOf (UpdateSite r _ _) = [(r, OldProved)]
+    oldOf (PutSite r _ _) = [(r, OldProved)]
     oldOf (DeleteSite r _) = [(r, OldProved)]
     oldOf _ = []
     cascadePairs : WriteSite -> List (QualName, QualName)
@@ -232,6 +240,12 @@ sitePlan cs views site plan =
         pair (InclusionIn _ child _ CascadeChildren) = [(r, child)]
         pair _ = []
     cascadePairs _ = []
+    touchOf : WriteSite -> List Touch
+    touchOf (InsertSite r) = [MkTouch r Insert []]
+    touchOf (InsertOrSelectSite r _) = [MkTouch r Insert [], MkTouch r Read (columnNamesOf cs r)]
+    touchOf (PutSite r _ set) = [MkTouch r Insert [], MkTouch r Update set]
+    touchOf (UpdateSite r set _) = [MkTouch r Update set]
+    touchOf (DeleteSite r _) = MkTouch r Delete [] :: map (\(_, child) => MkTouch child Delete []) (cascadePairs (DeleteSite r CountUnused))
 
 ||| Proves a write (a call or a load's apply) for a principal from its IR: every relation its inputs, guards and
 ||| read-backs read, read in full; every change within its operation's policy; every cascade within the child's.
@@ -244,9 +258,9 @@ writesWithin cs views principal ir = case viewsOf views principal of
   where
     proveWrite : RoleViews -> WritesDecision principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir))
     proveWrite rv =
-      let reads = relsOf (writeReads ir ++ readBackRoots ir)
+      let reads = relsOf (programTerms (WriteLogical ir))
           sites = writeSites ir in
-      case firstRefusal (readsWhole cs rv) reads of
+      case orElse (noCalls (programTerms (WriteLogical ir))) (firstRefusal (readsWhole cs rv) reads) of
         Found why => WritesRefused why
         Missing => case firstRefusal (siteWithin cs rv) sites of
           Found why => WritesRefused why
@@ -254,4 +268,8 @@ writesWithin cs views principal ir = case viewsOf views principal of
             Found why => WritesRefused why
             Missing =>
               let plan = foldl (\p, s => sitePlan cs views s p) (MkWritePlan [] [] [] [] [] (readTouches cs reads)) sites
-              in WritesProved MkWritesWithin MkNoEscalation MkCascadeWithin MkReadBackWithin MkWriteCountSafe plan
+              in case plan.privilegeWrites of
+                   -- No escalation is proved here only where no write reaches a relation a policy reads beside its
+                   -- own (in this slice every policy is unrestricted, so none does); a privilege write waits.
+                   [] => WritesProved MkWritesWithin MkNoEscalation MkCascadeWithin MkReadBackWithin MkWriteCountSafe plan
+                   (_ :: _) => WritesRefused (ByNotYet "a write to a relation a policy reads (a privilege write)")

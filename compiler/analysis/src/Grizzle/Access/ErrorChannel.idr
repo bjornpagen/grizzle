@@ -47,9 +47,14 @@ data KeyChannel : (principal : DeclPath) -> (constraint : DeclPath) -> Type wher
   Unguessable : (0 ok : HashedClaimKey p c) -> KeyChannel p c
   Disclosed : (0 ok : DeclaredChannel c) -> KeyChannel p c
 
+||| Entails proves the write cannot violate the constraint. Constructed here alone; this slice constructs none.
+export
+data ViolNever : (principal : DeclPath) -> (constraint : DeclPath) -> Type where
+  MkViolNever : ViolNever principal constraint
+
 public export
 data ConstraintChannel : (principal : DeclPath) -> (constraint : DeclPath) -> Type where
-  ProvablyNever : ConstraintChannel p c
+  ProvablyNever : (0 ok : ViolNever p c) -> ConstraintChannel p c
   Through : KeyChannel p c -> ConstraintChannel p c
 
 ||| A channel's kind as plain data, for the policy review report.
@@ -62,7 +67,7 @@ data ChannelKind : Type where
 
 export
 channelKind : ConstraintChannel p c -> ChannelKind
-channelKind ProvablyNever = KindNever
+channelKind (ProvablyNever _) = KindNever
 channelKind (Through (WithinView _)) = KindWithinView
 channelKind (Through (Unguessable _)) = KindUnguessable
 channelKind (Through (Disclosed _)) = KindDisclosed
@@ -86,6 +91,8 @@ data ChannelDecision : (principal : DeclPath) -> (path : DeclPath) -> (0 irDiges
   ChannelsRefused : AccessReason -> ChannelDecision p path d
   ||| The principal has no views: the pipeline's bug (an ICE).
   ChannelsUnknownPrincipal : ChannelDecision p path d
+  ||| An engine's bug found while deciding the channels (an ICE).
+  ChannelsInternal : String -> ChannelDecision p path d
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The cone over unrestricted views
@@ -98,6 +105,8 @@ data Reveal : Type where
   SelectedRow : (holder : QualName) -> (key : List String) -> Reveal
   ||| Nothing beyond the written row (a tuple constraint).
   OwnRowOnly : Reveal
+  ||| An ON CONFLICT DO SELECT whose key no key of its relation states: an ICE.
+  ConflictKeyUnknown : Reveal
 
 record Item where
   constructor MkItem
@@ -126,7 +135,7 @@ firsts = map fst
 
 ||| The constraints one change can violate, by its operation.
 itemsOf : CheckedSchema -> WriteSite -> List Item
-itemsOf cs site = concatMap one (relationConstraints cs (relationOf site))
+itemsOf cs site = conflictKeyItems ++ concatMap one (relationConstraints cs (relationOf site))
   where
     relationOf : WriteSite -> QualName
     relationOf (InsertSite r) = r
@@ -138,46 +147,39 @@ itemsOf cs site = concatMap one (relationConstraints cs (relationOf site))
     item : DeclPath -> Reveal -> List Item
     item c rv = [MkItem c (relationOf site) rv]
 
-    -- The columns a write assigns: every column of a new row, none for a delete.
-    newRow : Bool
-    newRow = case site of
-      InsertSite _ => True
-      InsertOrSelectSite _ _ => True
-      PutSite _ _ _ => True
-      _ => False
-    setCols : List String
-    setCols = case site of
-      PutSite _ _ s => s
-      UpdateSite _ s _ => s
-      _ => []
-    touches : List String -> Bool
-    touches cols = orB newRow (intersects cols setCols)
-
+    -- Every change but a delete counts as touching every constraint of its relation: a change may recompute filled
+    -- or computed attributes beside the ones it assigns, so no constraint is skipped by the columns it names.
     one : SchemaConstraint -> List Item
     one (KeyOf c cols) = case site of
       DeleteSite _ _ => []
-      InsertOrSelectSite r key => if sameNames cols key then item c (SelectedRow r key) else item c (RowsOf r)
-      PutSite r key _ => if sameNames cols key then [] else if touches cols then item c (RowsOf r) else []
-      _ => if touches cols then item c (RowsOf (relationOf site)) else []
-    one (InclusionOut c parent pairs) = case site of
+      InsertOrSelectSite r key => if sameNames cols key then item c (SelectedRow r cols) else item c (RowsOf r)
+      -- DO UPDATE absorbs a conflict on its own key (the existing row is the changed relation's, read in full).
+      PutSite r key _ => if sameNames cols key then [] else item c (RowsOf r)
+      _ => item c (RowsOf (relationOf site))
+    one (InclusionOut c parent _) = case site of
       DeleteSite _ _ => []
-      _ => if touches (firsts pairs) then item c (RowsOf parent) else []
-    one (InclusionIn c child pairs RestrictChildren) = case site of
-      DeleteSite _ _ => item c (RowsOf child)
-      UpdateSite _ s _ => if intersects (firsts pairs) s then item c (RowsOf child) else []
-      PutSite _ _ s => if intersects (firsts pairs) s then item c (RowsOf child) else []
-      _ => []
-    -- An update of referenced attributes under a cascading inclusion dependency changes or keeps back children too.
-    one (InclusionIn c child pairs CascadeChildren) = case site of
-      UpdateSite _ s _ => if intersects (firsts pairs) s then item c (RowsOf child) else []
-      PutSite _ _ s => if intersects (firsts pairs) s then item c (RowsOf child) else []
-      _ => []
-    -- A dense sequence's values count its group's rows whatever the change (an insert takes the next, a delete or an
-    -- update of a position can break density), so every site meets the whole relation's rows.
+      _ => item c (RowsOf parent)
+    -- A delete keeps back (RESTRICT) or removes (CASCADE) children; an update of a parent may change either way.
+    one (InclusionIn c child _ _) = case site of
+      InsertSite _ => []
+      InsertOrSelectSite _ _ => []
+      _ => item c (RowsOf child)
+    -- A dense sequence's values count its group's rows whatever the change.
     one (DenseSequenceOf c _) = item c (RowsOf (relationOf site))
     one (TupleOf c) = case site of
       DeleteSite _ _ => []
       _ => item c OwnRowOnly
+
+    keyed : List String -> SchemaConstraint -> Bool
+    keyed key (KeyOf _ cols) = sameNames cols key
+    keyed _ _ = False
+
+    -- ON CONFLICT DO SELECT names a key its relation holds; one it does not is the builder's bug.
+    conflictKeyItems : List Item
+    conflictKeyItems = case site of
+      InsertOrSelectSite r key =>
+        if any (keyed key) (relationConstraints cs r) then [] else [MkItem (MkDeclPath DeclRelation r) r ConflictKeyUnknown]
+      _ => []
 
 ||| Whether a relation's rows are all within the principal's view: a Read policy granting every attribute.
 wholeInView : CheckedSchema -> RoleViews -> QualName -> Bool
@@ -189,10 +191,12 @@ wholeInView cs rv rel = case (policyOf rv rel).read of
 data One : DeclPath -> DeclPath -> Type where
   OneOk : ConstraintChannel p c -> One p c
   OneOut : AccessReason -> One p c
+  OneIce : String -> One p c
 
 classify : CheckedSchema -> CheckedPolicies -> (rv : RoleViews) -> (it : Item) -> One rv.role it.constraint
 classify cs cp rv it = case it.reveal of
   OwnRowOnly => OneOk (Through (WithinView MkViolWithinView))
+  ConflictKeyUnknown => OneIce "an ON CONFLICT DO SELECT names no key of its relation"
   RowsOf holder => if wholeInView cs rv holder then OneOk (Through (WithinView MkViolWithinView)) else disclosed True
   SelectedRow holder key => case lockGroupKeyOf cs holder of
     NoLockGroup => OneOut (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
@@ -219,11 +223,12 @@ errorChannelWithin cs cp views principal ir = case viewsOf views principal of
     go _ acc [] = ChannelsProved MkErrorChannelWithin (reverse acc)
     go rv acc (it :: its) = case classify cs cp rv it of
       OneOut why => ChannelsRefused why
+      OneIce why => ChannelsInternal why
       OneOk ch => go rv (MkChannelEntry it.constraint (rebase ch) :: acc) its
       where
         -- A channel decided against the principal's views is the principal's.
         rebase : ConstraintChannel rv.role it.constraint -> ConstraintChannel principal it.constraint
-        rebase ProvablyNever = ProvablyNever
+        rebase (ProvablyNever _) = ProvablyNever MkViolNever
         rebase (Through (WithinView _)) = Through (WithinView MkViolWithinView)
         rebase (Through (Unguessable _)) = Through (Unguessable MkHashedClaimKey)
         rebase (Through (Disclosed ok)) = Through (Disclosed ok)

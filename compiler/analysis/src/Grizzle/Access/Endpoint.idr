@@ -164,7 +164,7 @@ proveProgram cs cp views ls prog =
   where
     one : DeclPath -> Outcome ProvedProgram
     one principal = case proveFor cs cp views principal prog of
-      ProgramProved pf => Done (MkProvedProgram principal pf)
+      ProgramProved access => Done (MkProvedProgram principal (MkProvedFor (MkProgramRef (programPath prog) (programDigest prog)) access))
       ProgramRefused k => refusedAt (programAt prog) k
       ProgramInternal why => Internal (MkIce why)
 
@@ -175,7 +175,7 @@ byPath = foldl (\m, pp => Collections.insertWithMap (++) pp.proved.ref.path [pp]
 export
 proveAccess : CheckedSchema -> CheckedPolicies -> ConstraintPlans -> StoragePlan -> LogicalSet -> Outcome AccessProofs
 proveAccess cs cp _ _ ls =
-  andThen (buildViews cp (builtPolicies ls) (map relName (derivedRelations ls))) $ \views =>
+  andThen (buildViews cp ls) $ \views =>
   andThen (both (gatherAll (proveProgram cs cp views ls) (logicalPrograms ls))
                 (gatherAll (\e => refusedAt {a = ProvedEndpoint} e.endpointAt (NotImplemented "an endpoint"))
                            (bindingEndpoints (bindingsOf ls)))) $ \(proved, eps) =>

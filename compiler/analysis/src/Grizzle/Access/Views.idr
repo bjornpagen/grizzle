@@ -50,15 +50,28 @@ record RelationPolicy where
   update : Grant UpdateView
   delete : Grant PolicyRows
 
+twice : Outcome a
+twice = Internal (MkIce "two policies of one (principal, relation, operation)")
+
 noPolicy : QualName -> RelationPolicy
 noPolicy rel = MkRelationPolicy rel NoAccess NoAccess NoAccess NoAccess
 
 ||| Adds one arm; `PolicyWellFormed` holds at most one policy per (principal, relation, operation).
-withArm : PolicyArm -> RelationPolicy -> RelationPolicy
-withArm (ReadArm cs p) rp = { read := Granted (MkReadView cs p) } rp
-withArm (InsertArm p) rp = { insert := Granted p } rp
-withArm (UpdateArm cs o n) rp = { update := Granted (MkUpdateView cs o n) } rp
-withArm (DeleteArm p) rp = { delete := Granted p } rp
+||| Adds one arm. Two arms of one operation are the checker's bug (`PolicyWellFormed` holds at most one), an ICE: never
+||| silently overwritten.
+withArm : PolicyArm -> RelationPolicy -> Outcome RelationPolicy
+withArm (ReadArm cs p) rp = case rp.read of
+  NoAccess => Done ({ read := Granted (MkReadView cs p) } rp)
+  Granted _ => twice
+withArm (InsertArm p) rp = case rp.insert of
+  NoAccess => Done ({ insert := Granted p } rp)
+  Granted _ => twice
+withArm (UpdateArm cs o n) rp = case rp.update of
+  NoAccess => Done ({ update := Granted (MkUpdateView cs o n) } rp)
+  Granted _ => twice
+withArm (DeleteArm p) rp = case rp.delete of
+  NoAccess => Done ({ delete := Granted p } rp)
+  Granted _ => twice
 
 ||| What makes a declared release of a derived relation safe against probing: the principal writes none of its
 ||| inputs, or the schema declares the release interactive.
@@ -72,12 +85,18 @@ export
 data DerivedDetermined : (role : DeclPath) -> (relation : QualName) -> Type where
   MkDerivedDetermined : DerivedDetermined role relation
 
+||| A declared release of a derived relation checked against probing (its guard holds). Constructed here alone; this
+||| slice constructs none (a Read policy on a derived relation is refused).
+export
+data ReleaseGuarded : (role : DeclPath) -> (relation : QualName) -> Type where
+  MkReleaseGuarded : ReleaseGuarded role relation
+
 ||| A derived relation's access for one principal.
 public export
 data DerivedAccess : (role : DeclPath) -> (relation : QualName) -> Type where
   NoDerivedRead : DerivedAccess role relation
   DerivedWithinView : (0 ok : DerivedDetermined role relation) -> DerivedAccess role relation
-  DerivedRelease : WriteProbeGuard -> DerivedAccess role relation
+  DerivedRelease : (0 ok : ReleaseGuarded role relation) -> WriteProbeGuard -> DerivedAccess role relation
 
 public export
 record DerivedEntry (role : DeclPath) where
@@ -148,21 +167,26 @@ admit derivedRels bp =
          then notYet bp.policyAt "a Read policy on a derived relation"
          else Done bp
 
-roleViewsOf : CheckedPolicies -> List BuiltPolicy -> DeclPath -> RoleViews
-roleViewsOf cp built role = MkRoleViews role (go Collections.emptyMap built) Collections.emptyMap [] (hiddenReadsOf cp role)
+roleViewsOf : CheckedPolicies -> List BuiltPolicy -> DeclPath -> Outcome RoleViews
+roleViewsOf cp built role =
+  mapOutcome (\m => MkRoleViews role m Collections.emptyMap [] (hiddenReadsOf cp role)) (go Collections.emptyMap built)
   where
-    go : TotalMap QualName RelationPolicy -> List BuiltPolicy -> TotalMap QualName RelationPolicy
-    go m [] = m
+    go : TotalMap QualName RelationPolicy -> List BuiltPolicy -> Outcome (TotalMap QualName RelationPolicy)
+    go m [] = Done m
     go m (bp :: bps) =
       if bp.principal == role
-        then go (Collections.insertMap bp.policyRelation
-                  (withArm bp.arm (lookupOr (noPolicy bp.policyRelation) (Collections.lookupMap bp.policyRelation m))) m) bps
+        then andThen (withArm bp.arm (lookupOr (noPolicy bp.policyRelation) (Collections.lookupMap bp.policyRelation m)))
+               (\rp => go (Collections.insertMap bp.policyRelation rp m) bps)
         else go m bps
 
-||| Every principal's views. In this slice no policy reads a relation beside the one it governs (each is `AllRows`),
-||| so no principal has ACL relations, and no principal holds a Read policy on a derived relation.
+||| Every principal's views, from the logical set itself (its policies and its derived relations, never a caller's
+||| lists). In this slice no policy reads a relation beside the one it governs (each is `AllRows`), so no principal has
+||| ACL relations, and no principal holds a Read policy on a derived relation.
 export
-buildViews : CheckedPolicies -> List BuiltPolicy -> (derivedRels : List QualName) -> Outcome PolicyViews
-buildViews cp built derivedRels =
-  mapOutcome (\ok => MkPolicyViews (Collections.mapFromList (map (\r => (r, roleViewsOf cp ok r)) (policyRoles cp))) [])
-             (gatherAll (admit derivedRels) built)
+buildViews : CheckedPolicies -> LogicalSet -> Outcome PolicyViews
+buildViews cp ls =
+  let built = builtPolicies ls
+      derivedRels = map relName (derivedRelations ls) in
+  andThen (gatherAll (admit derivedRels) built) $ \ok =>
+  mapOutcome (\rvs => MkPolicyViews (Collections.mapFromList (map (\rv => (rv.role, rv)) rvs)) [])
+             (gatherAll (roleViewsOf cp ok) (policyRoles cp))
