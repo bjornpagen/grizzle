@@ -1797,8 +1797,11 @@ export class LowerContext {
 		if (placed === undefined || restrictsInside(node)) {
 			return query
 		}
-		/** What a node under it holds already it holds, so its fence restates none of it (heldUnder). */
-		const held = heldBelow(env, node, placed)
+		/**
+		 * What a node under it holds already it holds, so its fence restates none of it (heldUnder); a node read from the
+		 * statement's one evaluation of it (`readsEvaluation`) lowers nothing under it here, so nothing under it holds any.
+		 */
+		const held = this.readsEvaluation(node) ? noRestriction : heldBelow(env, node, placed)
 		const restriction = placed.filter((e) => !held.includes(e))
 		if (restriction.length === 0) {
 			return query
