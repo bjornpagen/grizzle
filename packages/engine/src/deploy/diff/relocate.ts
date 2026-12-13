@@ -279,7 +279,7 @@ export const relocated = (
 		statements: [
 			...upFront(moves),
 			...schema.map((c) => c.create),
-			...moves,
+			...movesInOrder(moves),
 			...[...restated.values()].map((c) => c.replace)
 		]
 	}
@@ -307,3 +307,14 @@ const upFront = (moves: ReadonlyArray<Move>): ReadonlyArray<SqlStatement> => {
 		? [{ kind: "lockTable", tables, mode: "ACCESS EXCLUSIVE", wait: "nowait" }]
 		: []
 }
+
+/**
+ * The moves in the order PostgreSQL resolves each by the names standing before it: every function first, by the
+ * signature it names its argument types by where they still stand, then the tables, then the types and domains, whose
+ * moves each function's and table's dependence follows by OID.
+ */
+const movesInOrder = (moves: ReadonlyArray<Move>): ReadonlyArray<Move> => [
+	...moves.filter((m) => m.object === "FUNCTION"),
+	...moves.filter((m) => m.object === "TABLE"),
+	...moves.filter((m) => m.object === "TYPE" || m.object === "DOMAIN")
+]
