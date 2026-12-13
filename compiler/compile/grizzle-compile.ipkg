@@ -13,5 +13,10 @@ depends = grizzle-core
         , grizzle-den
 opts = "--total"
 sourcedir = "src"
+modules = Grizzle.Compile.Fixture
+        , Grizzle.Compile.Cli
+        , Grizzle.Compile.Answer
+        , Grizzle.Compile.Pipeline
+        , Main
 main = Main
 executable = grizzle-compile
