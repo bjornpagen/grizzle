@@ -18,7 +18,7 @@
  * would refuse without it, of a file the law reads, is itself refused, so the list never outlives the uses it admits.
  */
 import { regex } from "arkregex"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
 import {
 	directoryEntries,
 	directoryNames,
@@ -89,15 +89,6 @@ const exactly = (
 	Arr.filter(
 		Array.from({ length: Math.max(0, text.length - words.length + 1) }, (_, i) => i),
 		(i) => Arr.every(words, (word, j) => text[i + j] === word)
-	)
-
-/** Each place in `text` a term's words stand, in any of their sequences: its index and its length. */
-const occurrences = (
-	text: ReadonlyArray<string>,
-	words: ReadonlyArray<string>
-): ReadonlyArray<{ readonly at: number; readonly length: number }> =>
-	Arr.flatMap(sequencesOf(words), (sequence) =>
-		Arr.map(exactly(text, sequence), (at) => ({ at, length: sequence.length }))
 	)
 
 /** The cells of a row of a markdown table, an escaped `\|` kept inside its cell. */
@@ -456,9 +447,8 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "turbo.json", phrase: "tree", why: gitTree }
 ]
 
-/** A scan of a markdown text's lines: the lines so far, and whether it stands in a fence or a verbatim quotation. */
+/** Where a scan of a markdown text's lines stands: in a fence or not, in a verbatim quotation or not. */
 interface QuoteScan {
-	readonly out: ReadonlyArray<string>
 	readonly fenced: boolean
 	readonly quoting: boolean
 }
@@ -474,8 +464,8 @@ const unquoted = (text: string): string => {
 	const fenceAt = (i: number): boolean => regex("^\\s*(```|~~~)").test(lines[i] ?? "")
 	const isQuote = (line: string): boolean => regex("^\\s{0,5}>").test(line)
 	const attribution = (line: string): boolean => regex("\\bverbatim\\b.*:\\s*$").test(line)
-	const start: QuoteScan = { out: [], fenced: false, quoting: false }
-	const kept = Arr.reduce(lines, start, (state: QuoteScan, line, i): QuoteScan => {
+	const start: QuoteScan = { fenced: false, quoting: false }
+	const [, kept] = Arr.mapAccum(lines, start, (state: QuoteScan, line, i): [QuoteScan, string] => {
 		const fenced = fenceAt(i) ? !state.fenced : state.fenced
 		const blank = Str.isEmpty(Str.trim(line))
 		const quoting =
@@ -485,14 +475,74 @@ const unquoted = (text: string): string => {
 					? state.quoting
 					: !state.fenced && attribution(line)
 		const blanked = !state.fenced && isQuote(line) && state.quoting
-		return { out: [...state.out, blanked ? "" : line], fenced, quoting }
+		return [{ fenced, quoting }, blanked ? "" : line]
 	})
-	return Arr.join(kept.out, "\n")
+	return Arr.join(kept, "\n")
 }
 
 /**
- * Each retired term `text` holds outside the allowances of `admitted`, by its line: the file is one stream of words, an
- * allowed phrase's words masked, and a term is admitted only where every word of it is masked.
+ * A sequence of words the scan looks for: a retired term's (each of its sequences, sequencesOf), whose occurrence is a
+ * hit, or a mask's (a name the table gives, an allowance's phrase), whose occurrence admits the words it covers.
+ */
+type Pattern =
+	| { readonly kind: "term"; readonly sequence: ReadonlyArray<string>; readonly term: RetiredTerm }
+	| { readonly kind: "mask"; readonly sequence: ReadonlyArray<string> }
+
+/** Patterns by their first word, so a scan looks each word of a text up once and checks only what starts with it. */
+type PatternIndex = ReadonlyMap<string, ReadonlyArray<Pattern>>
+
+/** The index of `patterns`, by first word, built in one pass. */
+const indexOf = (patterns: ReadonlyArray<Pattern>): PatternIndex =>
+	new Map(Rec.toEntries(Arr.groupBy(patterns, (p) => p.sequence[0] ?? "")))
+
+/** The masks of a phrase: each of its sequences, inflections included. */
+const masksOf = (words: ReadonlyArray<string>): ReadonlyArray<Pattern> =>
+	Arr.map(sequencesOf(words), (sequence): Pattern => ({ kind: "mask", sequence }))
+
+/** Every retired term's sequences and every name the table gives, in one index: the scan's fixed dictionary. */
+const tableIndex: PatternIndex = indexOf([
+	...Arr.flatMap(retiredTerms, (term) =>
+		Arr.map(sequencesOf(term.words), (sequence): Pattern => ({ kind: "term", sequence, term }))
+	),
+	...Arr.flatMap(tableNames, masksOf)
+])
+
+/** A pattern found in a text: where its first word stands. */
+interface Found {
+	readonly at: number
+	readonly pattern: Pattern
+}
+
+/**
+ * Every pattern of `indexes` in `words`, in one pass: each word is looked up in each index once, and only the
+ * patterns that start with it are checked against the words after it, so the work is the text's words times the few
+ * patterns one word starts.
+ */
+const scan = (
+	words: ReadonlyArray<string>,
+	indexes: ReadonlyArray<PatternIndex>
+): ReadonlyArray<Found> =>
+	Arr.flatMap(words, (word, at) =>
+		Arr.flatMap(indexes, (index) => {
+			const starting = index.get(word)
+			return starting === undefined
+				? []
+				: Arr.flatMap(starting, (pattern): ReadonlyArray<Found> =>
+						Arr.every(pattern.sequence, (expected, j) => j === 0 || words[at + j] === expected)
+							? [{ at, pattern }]
+							: []
+					)
+		})
+	)
+
+/** The word positions `found` spans, from its first word. */
+const spanOf = ({ at, pattern }: Found): ReadonlyArray<number> =>
+	Array.from({ length: pattern.sequence.length }, (_, i) => at + i)
+
+/**
+ * Each retired term `text` holds outside the allowances of `admitted`, by its line: the file is one stream of words,
+ * scanned once against the table's index and the file's allowances, a name the table gives and an allowed phrase
+ * masking the words they cover, and a term is admitted only where every word of it is masked.
  */
 const hitsIn = (
 	file: string,
@@ -501,32 +551,22 @@ const hitsIn = (
 ): ReadonlyArray<string> => {
 	const stream = wordsAt(Str.endsWith(".md")(file) ? unquoted(text) : text)
 	const words = Arr.map(stream, (w) => w.word)
-	const masked = new Set(
+	const allowed = indexOf(
 		Arr.flatMap(
-			[
-				...tableNames,
-				...Arr.map(
-					Arr.filter(admitted, (a) => a.file === file),
-					(a: Allowance) => wordsOf(a.phrase)
-				)
-			],
-			(phrase: ReadonlyArray<string>) =>
-				Arr.flatMap(occurrences(words, phrase), ({ at, length }) =>
-					Array.from({ length }, (_, i) => at + i)
-				)
+			Arr.filter(admitted, (a) => a.file === file),
+			(a: Allowance) => masksOf(wordsOf(a.phrase))
 		)
 	)
-	return Arr.flatMap(retiredTerms, (term) =>
-		Arr.flatMap(occurrences(words, term.words), ({ at, length }) =>
-			Arr.every(
-				Array.from({ length }, (_, i) => at + i),
-				(i) => masked.has(i)
-			)
-				? []
-				: [
-						`${file}:${stream[at]?.line ?? 0}: "${term.spelled}" is retired; its names are ${Arr.join(term.replacements, "; or ")}`
-					]
-		)
+	const found = scan(words, [tableIndex, allowed])
+	const masked: ReadonlySet<number> = new Set(
+		Arr.flatMap(found, (f) => (f.pattern.kind === "mask" ? spanOf(f) : []))
+	)
+	return Arr.flatMap(found, (f) =>
+		f.pattern.kind === "term" && !Arr.every(spanOf(f), (i) => masked.has(i))
+			? [
+					`${file}:${stream[f.at]?.line ?? 0}: "${f.pattern.term.spelled}" is retired; its names are ${Arr.join(f.pattern.term.replacements, "; or ")}`
+				]
+			: []
 	)
 }
 

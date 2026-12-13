@@ -10,25 +10,60 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { allowanceKeys, treeFiles, verbs } from "#test/unit/dev/retired-names.dictionary.ts"
 import {
 	retiredUsesOf,
 	staleAllowanceOf,
-	tableRetires
+	tableRetires,
+	treeFilesItems
 } from "#test/unit/dev/retired-names.fixtures.ts"
 
-/** No file of the tree spells a retired term outside the allowances. */
-export const noFileSpellsARetiredTerm = property.exhaust(treeFiles, {
+/**
+ * The CPU the scan of the whole tree may spend, its one evaluation: every file read, split into words and looked up
+ * once against the table's index. The bound from first principles is one pass over the tree's words with a hash lookup
+ * each, milliseconds; a scan that checks each term at every position again (19 s on 245 files, retired-names before
+ * its index) fails it.
+ *
+ * @limitKind measured
+ * @owner the retired-names law (test/unit/dev/retired-names.test.ts)
+ * @unit milliseconds of CPU, the runner's case deadline over one batched evaluation
+ * @scope the one evaluation of noFileSpellsARetiredTerm, every file of the tree in one batch
+ * @evidence 202 ms of user CPU for the whole tree's scan, 245 files, read by process.cpuUsage around retiredUsesOf
+ *   over treeFilesItems in one Node process, where the scan before its index took 19,228 ms over the same tree for the
+ *   same hits, line for line (lane NEXT-CUT, its workspace at next 9a17e91c and its change)
+ * @observed 2026-12-13
+ * @environment metis-box, 64 arm64 CPUs, Node 26.15
+ * @decision about ten times the measure, the cache contention a loaded machine adds to user CPU (the testing
+ *   library's cpu.ts: 3.6 times) with the tree's growth beside it, far below the quadratic scan's seconds
+ * @revalidate the tree's words grow past twice today's, or the scan's index changes
+ */
+const scanBudgetMillis = 2_000
+
+/**
+ * No file of the tree spells a retired term outside the allowances. Every file is checked in one batch, each a case,
+ * so a failure names its file and, beside it, every hit of the whole tree, which a run reports at once.
+ */
+export const noFileSpellsARetiredTerm = property.exhaustBatched(treeFiles, {
 	box: "every file of the tree the law reads: the packages, the tests, the docs, the scripts, the compiler and the root's documents and configurations",
 	needs: { checkout: Checkout.dir },
 	situations: [],
-	check: (resources) => (file) =>
-		Effect.gen(function* () {
-			const checkout = yield* resources.checkout
-			const uses = yield* retiredUsesOf(checkout, file)
-			assert.deepEqual(uses, [])
-		}),
+	batchSize: treeFilesItems.length,
+	caseDeadline: scanBudgetMillis,
+	checkAll:
+		({ checkout }) =>
+		(files) =>
+			Effect.gen(function* () {
+				const tree = yield* checkout
+				const uses = yield* Effect.forEach(files, ([file]) => retiredUsesOf(tree, file))
+				const every = Arr.flatten(uses)
+				const report = `the batch's every retired term, ${every.length} in all (the batch is the whole tree):\n${Arr.join(every, "\n")}`
+				return Arr.map(uses, (own) =>
+					Effect.sync(() => {
+						assert.deepEqual(own, [], report)
+					})
+				)
+			}),
 	oracle: {
 		kind: "specification",
 		name: "docs/names.md's table of retired terms, read over the checkout's files"
