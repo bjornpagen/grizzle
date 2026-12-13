@@ -104,14 +104,14 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 					const side = yield* shelved(situation) ? shelf : lineage
 					const { refused, deletes } = yield* probedIn(situation, side)
 					assert.deepEqual(
-						refused,
-						[],
-						"no statement probes a session table once a row of another relation or reads a stored relation whole"
-					)
-					assert.deepEqual(
 						Arr.filter(deletes, (read) => !Str.startsWith("Tid Scan of ")(read)),
 						[],
 						"every DELETE of a stored relation reads its target by tuple id"
+					)
+					assert.deepEqual(
+						refused,
+						[],
+						"no statement probes a session table once a row of another relation or reads a stored relation whole"
 					)
 					assert.ok(
 						!shelved(situation) || Arr.isReadonlyArrayNonEmpty(deletes),
@@ -124,6 +124,14 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/load/derive.ts",
+				original:
+					'\t\t\t\t\t\t\t{ name: deletedName, materialized: "MATERIALIZED", query: dropped.deleted(goneName) },\n',
+				replacement:
+					'\t\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\tname: deletedName,\n\t\t\t\t\t\t\t\tmaterialized: "MATERIALIZED",\n\t\t\t\t\t\t\t\tquery: {\n\t\t\t\t\t\t\t\t\tkind: "delete",\n\t\t\t\t\t\t\t\t\twith: { kind: "none" },\n\t\t\t\t\t\t\t\t\ttable: create.name,\n\t\t\t\t\t\t\t\t\talias: "r1",\n\t\t\t\t\t\t\t\t\tusing: [cteRefAs(goneName, "g")],\n\t\t\t\t\t\t\t\t\twhere: columns.map((c) => eq(col("r1", c), col("g", c))),\n\t\t\t\t\t\t\t\t\treturning: columns.map((c) => target(col("r1", c)))\n\t\t\t\t\t\t\t\t}\n\t\t\t\t\t\t\t},\n',
+				why: "A refill that deletes Head's dropped rows inline, a DELETE of S USING the dropped rows joined by their columns (the join form the deleter's PERFORM replaced), keeps a stored DELETE in the load file whose target the planner reads by a scan, never by tuple id: the DELETE's target read is no Tid Scan."
+			},
 			{
 				file: "packages/engine/src/physical/ddl/tid-delete.ts",
 				original:
