@@ -296,6 +296,7 @@ export const metIn = (c: OccupantCase, world: "hidden" | "inside"): ReadonlyArra
 export const seatsTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "entry occupants",
+	stored: [],
 	options: {
 		label: "seats",
 		first: (name) => {
@@ -406,6 +407,7 @@ export const stayVerdictOf = (c: StayCase): StayVerdict => {
 export const staysTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "entry occupants at a range key",
+	stored: [],
 	options: {
 		label: "stays",
 		first: (name) => {

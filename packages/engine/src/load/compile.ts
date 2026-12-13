@@ -33,7 +33,13 @@ import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import type { ProgramDesc } from "#compiler/ir/desc.ts"
 import { loadAdmits, loadChecks, refillAdmits, temporaryTables } from "#compiler/load/checks.ts"
-import { deltaAdded, type DeriveSource, setRefills, stagedAdded } from "#compiler/load/derive.ts"
+import {
+	deltaAdded,
+	type DeriveSource,
+	perDocumentRelations,
+	setRefills,
+	stagedAdded
+} from "#compiler/load/derive.ts"
 import type { KeyRead } from "#compiler/load/ingest.ts"
 import {
 	addedTableOf,
@@ -87,6 +93,7 @@ import {
 	eq,
 	ge,
 	join,
+	lit,
 	lt,
 	operandSelect,
 	operandUnionAll,
@@ -157,7 +164,9 @@ export interface LoadProgram {
 /** A statement of a load bound over the installation: its text, its placeholders' types and its plan. */
 /**
  * How one unit's key reads a stage's rows (LoadStage `cutKeys`): the unit, and the index among the stage's columns of
- * each field of its key, in the key's order, which a runner reads a document's keys of the unit by.
+ * each field of its key, in the key's order, which a runner reads a document's keys of the unit by. A stored relation a
+ * load credits per document (CutArm `relation`) is the cut statement's alone: a runner skips the documents after a
+ * refused one by the unit keys it wrote, as a served write's borrow would wait on them, never by a relation it touched.
  */
 export interface CutKeyRead {
 	readonly unit: string
@@ -389,24 +398,46 @@ const cutUnits = (
 	})
 
 /**
- * One arm of a load's cut (`cutOf`, `cutKeysOf`): an insert reading its stage `stage` and a unit (`unit`) its relation is a
- * member of but a sealed one (`cutUnits`), each field of the unit's key with its type and its value over the stage's
- * row, by the insert's row lineage (load/types.ts RowLineage).
+ * One arm of a load's cut (`cutOf`, `cutKeysOf`), an insert reading its stage `stage`: at a unit (`unit`) its relation
+ * is a member of but a sealed one (`cutUnits`), each field of the unit's key with its type and its value over the
+ * stage's row, by the insert's row lineage (load/types.ts RowLineage); or at a stored relation a load credits per
+ * document whose writes its relation touches (`relation`, load/derive.ts perDocumentRelations, at its place `space`
+ * among them, from 1), every row of the stage one key of it.
  */
-interface CutArm {
-	readonly stage: ObjectName
-	readonly unit: string
-	readonly fields: NonEmptyReadonlyArray<{ readonly field: string; readonly type: ScalarType; readonly value: Expr }>
-}
+type CutArm =
+	| {
+			readonly kind: "unit"
+			readonly stage: ObjectName
+			readonly unit: string
+			readonly fields: NonEmptyReadonlyArray<{
+				readonly field: string
+				readonly type: ScalarType
+				readonly value: Expr
+			}>
+	  }
+	| { readonly kind: "relation"; readonly stage: ObjectName; readonly relation: string; readonly space: number }
 
-/** Every arm of the cut of `inserts` over the installation of builder `b` (CutArm): the one source of its keys. */
-const cutArmsOf = (b: InstallBuilder, inserts: ReadonlyArray<LoadInsert>): ReadonlyArray<CutArm> =>
-	inserts.flatMap((insert) => {
+/**
+ * Every arm of the cut of `inserts` over the installation of builder `b` (CutArm), the one source of its keys: each
+ * insert's units, then each stored relation of `perDocument` its relation touches.
+ */
+const cutArmsOf = (
+	b: InstallBuilder,
+	inserts: ReadonlyArray<LoadInsert>,
+	perDocument: ReturnType<typeof perDocumentRelations>
+): ReadonlyArray<CutArm> =>
+	inserts.flatMap((insert): ReadonlyArray<CutArm> => {
 		const laws = defined(
 			b.model.relations.get(insert.relation),
 			`the laws of ${insert.relation}, a relation a load inserts into`
 		)
-		return cutUnits(b, insert.relation).map(({ unit, member }): CutArm => ({
+		const relations = perDocument.flatMap((p, at): ReadonlyArray<CutArm> =>
+			p.touching.has(insert.relation)
+				? [{ kind: "relation", stage: insert.lineage.stage, relation: p.relation, space: at + 1 }]
+				: []
+		)
+		const units = cutUnits(b, insert.relation).map(({ unit, member }): CutArm => ({
+			kind: "unit",
 			stage: insert.lineage.stage,
 			unit: unit.name,
 			fields: mapNonEmpty(member.fields, (name) => {
@@ -424,6 +455,7 @@ const cutArmsOf = (b: InstallBuilder, inserts: ReadonlyArray<LoadInsert>): Reado
 				}
 			})
 		}))
+		return [...units, ...relations]
 	})
 
 /**
@@ -436,12 +468,16 @@ const cutArmsOf = (b: InstallBuilder, inserts: ReadonlyArray<LoadInsert>): Reado
 const cutKeysOf = (
 	b: InstallBuilder,
 	inserts: ReadonlyArray<LoadInsert>,
-	stages: ReadonlyArray<LoadStage>
+	stages: ReadonlyArray<LoadStage>,
+	perDocument: ReturnType<typeof perDocumentRelations>
 ): ReadonlyMap<string, ReadonlyArray<CutKeyRead>> => {
 	const peeled = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? peeled(e.expr) : e)
 	const typed = new Map<string, string>()
 	const keys = new Map<string, Array<CutKeyRead>>()
-	for (const arm of cutArmsOf(b, inserts)) {
+	for (const arm of cutArmsOf(b, inserts, perDocument)) {
+		if (arm.kind === "relation") {
+			continue
+		}
 		const stage = defined(
 			stages.find((s) => s.table.name === arm.stage.name),
 			`the stage ${arm.stage.name} of a cut's arm`
@@ -488,21 +524,26 @@ const cutKeysOf = (
 const cutOf = (
 	b: InstallBuilder,
 	inserts: ReadonlyArray<LoadInsert>,
-	stages: ReadonlyArray<ObjectName>
+	stages: ReadonlyArray<ObjectName>,
+	perDocument: ReturnType<typeof perDocumentRelations>
 ): { readonly kind: "none" } | { readonly kind: "query"; readonly query: Select } => {
-	const arms = cutArmsOf(b, inserts).map((arm) =>
+	const arms = cutArmsOf(b, inserts, perDocument).map((arm) =>
 		core(
 			[
 				targetAs(col(lineageAlias, stageOrdinals.document), "d"),
+				targetAs(lit.int(arm.kind === "unit" ? 0 : arm.space, types.integer), "s"),
 				targetAs(
-					rowUnitLockId(
-						b.order,
-						b.names.codes,
-						b.schema,
-						arm.unit,
-						arm.fields,
-						(name) => defined(arm.fields.find((f) => f.field === name), `the key field ${name}`).value
-					),
+					arm.kind === "unit"
+						? rowUnitLockId(
+								b.order,
+								b.names.codes,
+								b.schema,
+								arm.unit,
+								arm.fields,
+								(name) =>
+									defined(arm.fields.find((f) => f.field === name), `the key field ${name}`).value
+							)
+						: lit.int(0, types.bigint),
 					"id"
 				)
 			],
@@ -555,6 +596,7 @@ const cutOf = (
 									cteRefAs(ids, "earlier"),
 									cteRefAs(ids, "later"),
 									and([
+										eq(col("earlier", "s"), col("later", "s")),
 										eq(col("earlier", "id"), col("later", "id")),
 										lt(col("earlier", "d"), col("later", "d"))
 									])
@@ -604,6 +646,8 @@ const compiledForm = (
 		? flight.stages
 		: defect("a loaded member's flight stages an input")
 	const inserts = flight.statements.flatMap((s) => s.inserts)
+	/** The stored relations the load credits per document (load/derive.ts Credit), which its cut keeps one to an apply. */
+	const perDocument = perDocumentRelations(derive)
 	const twins = new Map(inserts.map((i) => [i.relation, i.added] as const))
 	const insertsOnce: NonEmptyReadonlyArray<LoadInsert> = isNonEmpty(inserts)
 		? inserts
@@ -660,7 +704,7 @@ const compiledForm = (
 				copy: s.copy,
 				keys: keyReadsOf(s, inserts, relations),
 				cutKeys: cutKeys.get(s.table.name) ?? []
-			})))(cutKeysOf(b, inserts, stages)),
+			})))(cutKeysOf(b, inserts, stages, perDocument)),
 		tables,
 		guards: checked.guards.map((g) => ({
 			...bound(checkQuery(g.query), emptyNameMap),
@@ -691,7 +735,14 @@ const compiledForm = (
 		cut: ((cut) =>
 			cut.kind === "none"
 				? cut
-				: { kind: "query" as const, query: bound(cut.query, emptyNameMap) })(cutOf(b, inserts, stages.map((s) => s.table))),
+				: { kind: "query" as const, query: bound(cut.query, emptyNameMap) })(
+			cutOf(
+				b,
+				inserts,
+				stages.map((s) => s.table),
+				perDocument
+			)
+		),
 		locks: write.locks,
 		unplanned: new Set([...temporary.values()].map((table) => table.relation)),
 		keys: tableKeys(b)

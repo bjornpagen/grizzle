@@ -196,8 +196,8 @@ export const aCountsUpkeepReadsEachWrittenRowOnceAndOneStoredRowPerGroupHoweverM
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t\t\twhere: atGroups("r1"),\n',
-				replacement: '\t\t\t\t\twhere: [headNonEmpty(atGroups("r1"))],\n',
+				original: '\t\t\t\t\t\t\tatGroups("r1")\n',
+				replacement: '\t\t\t\t\t\t\t[headNonEmpty(atGroups("r1"))]\n',
 				why: "A group's stored row read at its first field alone: the change of a pull's count reads, and takes out, every pull of the store, 2,049 rows a write where one bounds it."
 			}
 		]

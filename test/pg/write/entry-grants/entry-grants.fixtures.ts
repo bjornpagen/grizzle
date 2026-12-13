@@ -53,6 +53,7 @@ export const notesAt = (name: string) => {
 export const notesTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "entry grants",
+	stored: [],
 	options: {
 		label: "notes",
 		first: (name) => {

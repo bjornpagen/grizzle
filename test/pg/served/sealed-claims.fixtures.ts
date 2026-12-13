@@ -59,6 +59,7 @@ export const postsAt = (name: string) => {
 export const sealedTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "sealed claims",
+	stored: [],
 	options: {
 		label: "sealed",
 		first: (name) => {

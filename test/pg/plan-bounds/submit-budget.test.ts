@@ -50,8 +50,8 @@ export const aStagedSubmitAnswersWithinTheHotPathBudgetAndDoesItsMeasuredWork = 
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: "(statement.copy)}) ON COMMIT DELETE ROWS`",
-				replacement: "(statement.copy)}) ON COMMIT DROP`",
+				original: `(statement.copy)}) \${heapAccess} ON COMMIT DELETE ROWS\``,
+				replacement: `(statement.copy)}) \${heapAccess} ON COMMIT DROP\``,
 				why: "A stage dropped at every COMMIT: a session stands its stages up once, so the next submit on the session copies into a relation that no longer exists and is not accepted."
 			},
 			{

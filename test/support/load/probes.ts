@@ -14,7 +14,7 @@
  * @module
  */
 import { regex } from "arkregex"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import { type PlanNode, sessional } from "#test/support/load/explain.ts"
 
 /** The conditions EXPLAIN (FORMAT JSON) states beside a node, each a text over the aliases its relations are scanned as. */
@@ -30,7 +30,7 @@ const conditionKeys = [
 
 /**
  * A node of EXPLAIN (FORMAT JSON)'s plan as the probe law reads it: the fields explain.ts reads (PlanNode, which every
- * node of a loadPlans tree is), its alias, strategy, group key, CTE name and conditions, and its children as nodes of the
+ * node of a loadPlans tree is), its alias, strategy, group key, CTE name, operation and conditions, and its children as nodes of the
  * same reading.
  */
 export interface Read extends Omit<PlanNode, "Plans"> {
@@ -201,64 +201,196 @@ export const probesOf = (node: Read): ReadonlyArray<string> => {
 const catalogs: ReadonlySet<string> = new Set(["pg_catalog", "information_schema"])
 
 /**
- * The Seq Scans a keyed DELETE by tid may read whole: each scan of a DELETE's own target as the outer side of the Hash
- * Join directly under it, joined by its tid alone (`Hash Cond: (<alias>.ctid = <tid>)`; PostgreSQL parenthesizes a
- * conjunction whole, `((…) AND (…))`, so a condition that starts so is the tid's alone). Below PostgreSQL's crossover
- * (~10 * random_page_cost pages) the generic plan of `DELETE FROM S USING (<tids>) ids WHERE S.ctid = ids.c1` scans S
- * and hashes the tids, a bound as constant as a Tid Scan's; past it the same statement plans a Tid Scan (L2's ruling,
- * 13 Dec; item 206's sized fixture holds the side past it).
- */
-const tidDeleteScans = (plan: Read): ReadonlySet<Read> =>
-	new Set(
-		Arr.flatMap(nodesOf(plan), (node) => {
-			const target = node["Relation Name"]
-			const alias = node.Alias
-			return Arr.flatMap(node.Plans ?? [], (join, at) => {
-				const cond = join["Hash Cond"] ?? ""
-				return at === 0 &&
-					node["Node Type"] === "ModifyTable" &&
-					node.Operation === "Delete" &&
-					target !== undefined &&
-					alias !== undefined &&
-					join["Node Type"] === "Hash Join" &&
-					Str.startsWith(`(${alias}.ctid = `)(cond)
-					? Arr.filter(
-							join.Plans ?? [],
-							(c) =>
-								c["Parent Relationship"] === "Outer" &&
-								c["Node Type"] === "Seq Scan" &&
-								c["Relation Name"] === target &&
-								c.Alias === alias
-						)
-					: []
-			})
-		})
-	)
-
-/**
  * Every whole read of a stored relation in a plan: a Seq Scan of a relation that is neither a session table nor the
- * server's catalog (a Hash over one included), named by its relation, but for a keyed DELETE's scan of its own target
- * joined by its tid alone (tidDeleteScans). A load reads the store by its keys, each an index probe; a read of a whole
- * stored relation costs the relation's size, not the load's (L2's ruling: strict, no read whole by design until the
- * load file states one).
+ * server's catalog (a Hash over one included), named by its relation. A load reads the store by its keys, each an index
+ * probe; a read of a whole stored relation costs the relation's size, not the load's (L2's ruling: strict, no read
+ * whole by design until the load file states one).
  */
-export const wholeReadsOf = (plan: Read): ReadonlyArray<string> => {
-	const deleting = tidDeleteScans(plan)
-	return Arr.flatMap(nodesOf(plan), (n) => {
-		const relation = n["Relation Name"]
-		const schema = n.Schema
-		return n["Node Type"] === "Seq Scan" &&
-			relation !== undefined &&
-			!sessional(relation) &&
-			!(schema !== undefined && catalogs.has(schema)) &&
-			!deleting.has(n)
+export const wholeReadsOf = (node: Read): ReadonlyArray<string> => {
+	const relation = node["Relation Name"]
+	const schema = node.Schema
+	const own =
+		node["Node Type"] === "Seq Scan" &&
+		relation !== undefined &&
+		!sessional(relation) &&
+		!(schema !== undefined && catalogs.has(schema))
 			? [`whole read of ${relation}`]
 			: []
-	})
+	return [...own, ...Arr.flatMap(node.Plans ?? [], wholeReadsOf)]
 }
 
 /** A plan's reads the load laws refuse: its probes into session tables and its whole reads of stored relations. */
 export const refusedReadsOf = (node: Read): ReadonlyArray<string> => [
 	...probesOf(node),
 	...wholeReadsOf(node)
+]
+
+/**
+ * How each DELETE of a stored relation in a plan reads its target, by relation: the node type of the scan under it of
+ * its own target as its own alias (`Tid Scan` where it deletes WHERE CURRENT OF a cursor, as a stored relation's deleter
+ * does, physical/ddl/tid-delete.ts, which a refill and a served upkeep call).
+ */
+export const deleteTargetReadsOf = (plan: Read): ReadonlyArray<string> =>
+	Arr.flatMap(nodesOf(plan), (node) => {
+		const target = node["Relation Name"]
+		return node["Node Type"] === "ModifyTable" &&
+			node.Operation === "Delete" &&
+			target !== undefined &&
+			!sessional(target)
+			? Arr.map(
+					Arr.filter(
+						Arr.drop(nodesOf(node), 1),
+						(n) => scans(n) && n["Relation Name"] === target && n.Alias === node.Alias
+					),
+					(n) => `${n["Node Type"]} of ${target}`
+				)
+			: []
+	})
+
+/** The scans a deleter's cursor may read its relation by: an index's, alone or by a bitmap of it. */
+const keyedScans: ReadonlySet<string> = new Set([
+	"Index Scan",
+	"Index Only Scan",
+	"Bitmap Heap Scan"
+])
+
+/**
+ * How a deleter's cursor plan breaks its shape, each the path of node types to a read of `relation`: every read of it an
+ * index's (keyedScans) directly under a LockRows, which locks each row the index reaches where the cursor stands (the
+ * row mark of FOR UPDATE OF the probe's alias, carried into its fenced LATERAL read, so the LockRows stands inside it),
+ * never a row materialized, sorted or hashed first; and at least one such read.
+ */
+export const cursorBreaksOf = (plan: Read, relation: string): ReadonlyArray<string> => {
+	const walk = (n: Read, path: ReadonlyArray<string>): ReadonlyArray<string> => {
+		const here = [...path, n["Node Type"]]
+		const own =
+			n["Relation Name"] === relation && scans(n)
+				? keyedScans.has(n["Node Type"]) && Option.exists(Arr.last(path), (t) => t === "LockRows")
+					? []
+					: [Arr.join(here, " > ")]
+				: []
+		return [...own, ...Arr.flatMap(n.Plans ?? [], (child) => walk(child, here))]
+	}
+	const reads = Arr.filter(nodesOf(plan), (n) => n["Relation Name"] === relation && scans(n))
+	return [...(reads.length === 0 ? [`no read of ${relation}`] : []), ...walk(plan, [])]
+}
+
+/** The conjuncts of a condition PostgreSQL prints, `((a) AND (b))` or `(a)`: each at depth 0 of its outer parentheses. */
+const conjunctsOf = (condition: string): ReadonlyArray<string> => {
+	const inner = (text: string): string =>
+		Str.startsWith("(")(text) && Str.endsWith(")")(text) && closesAtEnd(text)
+			? inner(Str.slice(1, -1)(text))
+			: text
+	const parts: Array<string> = []
+	let depth = 0
+	let start = 0
+	const text = inner(condition)
+	for (const [i, ch] of Arr.fromIterable(text).entries()) {
+		depth += ch === "(" ? 1 : ch === ")" ? -1 : 0
+		if (depth === 0 && Str.startsWith(" AND ")(Str.slice(i)(text))) {
+			parts.push(Str.slice(start, i)(text))
+			start = i + " AND ".length
+		}
+	}
+	parts.push(Str.slice(start)(text))
+	return Arr.map(parts, inner)
+}
+
+/** Whether the parenthesis opening `text` closes at its last character. */
+const closesAtEnd = (text: string): boolean => {
+	const depths = Arr.scan(
+		Arr.fromIterable(text),
+		0,
+		(d, ch) => d + (ch === "(" ? 1 : ch === ")" ? -1 : 0)
+	)
+	return Arr.every(Arr.drop(Arr.dropRight(depths, 1), 1), (d) => d > 0)
+}
+
+/** A side of an equality as its column, where it is one of `alias`'s or unqualified: its casts and parentheses aside. */
+const columnOfSide = (side: string, alias: string): ReadonlyArray<string> => {
+	const bare = Str.trim(side)
+	const uncast = Str.includes(")::")(bare)
+		? Str.slice(0, Str.lastIndexOf(")::")(bare).pipe(Option.getOrElse(() => 0)) + 1)(bare)
+		: Str.includes("::")(bare)
+			? Str.slice(0, Str.indexOf("::")(bare).pipe(Option.getOrElse(() => 0)))(bare)
+			: bare
+	const plain =
+		Str.startsWith("(")(uncast) && Str.endsWith(")")(uncast) && closesAtEnd(uncast)
+			? Str.slice(1, -1)(uncast)
+			: uncast
+	const named = Str.startsWith(`${alias}.`)(plain) ? Str.slice(alias.length + 1)(plain) : plain
+	const unquoted =
+		Str.startsWith('"')(named) && Str.endsWith('"')(named) ? Str.slice(1, -1)(named) : named
+	const word = (ch: string): boolean =>
+		(ch >= "a" && ch <= "z") ||
+		(ch >= "A" && ch <= "Z") ||
+		(ch >= "0" && ch <= "9") ||
+		ch === "_" ||
+		ch === "$"
+	return Arr.isReadonlyArrayNonEmpty(Arr.fromIterable(unquoted)) &&
+		Arr.every(Arr.fromIterable(unquoted), word) &&
+		!Arr.some(Arr.fromIterable("0123456789"), (digit) => Str.startsWith(digit)(unquoted))
+		? [unquoted]
+		: []
+}
+
+/** The columns of `alias` a condition binds by equality, each side of each `=` conjunct read as a column of it. */
+const equatedOf = (condition: string, alias: string): ReadonlySet<string> =>
+	new Set(
+		Arr.flatMap(conjunctsOf(condition), (conjunct) => {
+			const sides = Str.split(conjunct, " = ")
+			return sides.length === 2 ? Arr.flatMap(sides, (side) => columnOfSide(side, alias)) : []
+		})
+	)
+
+/**
+ * How a plan seeks stored relations short of their keys, each naming the relation and the columns left out of its
+ * index condition: a read by an index (keyedScans) of a stored relation whose conditions bind by equality every column
+ * of one of its unique keys (`keys`, by relation name) while its index condition binds no unique key whole, a column of
+ * the key left to its Filter: the index seeks a prefix and reads every row under it, where the statement states the row.
+ */
+export const seekBreaksOf = (
+	plan: Read,
+	keys: ReadonlyMap<string, ReadonlyArray<ReadonlyArray<string>>>
+): ReadonlyArray<string> =>
+	Arr.flatMap(nodesOf(plan), (n) => {
+		const relation = n["Relation Name"] ?? ""
+		const alias = n.Alias ?? relation
+		const uniques = keys.get(relation) ?? []
+		if (!keyedScans.has(n["Node Type"]) || sessional(relation) || uniques.length === 0) {
+			return []
+		}
+		const seeks = equatedOf(n["Index Cond"] ?? n["Recheck Cond"] ?? "", alias)
+		const filtered = equatedOf(n.Filter ?? "", alias)
+		const bound = new Set([...seeks, ...filtered])
+		const covers = (set: ReadonlySet<string>) =>
+			Arr.some(uniques, (key) => Arr.every(key, (c) => set.has(c)))
+		return covers(bound) && !covers(seeks)
+			? [
+					`${relation} sought by ${Arr.join([...seeks], ", ")}, its key's ${Arr.join(
+						Arr.filter([...filtered], (c) => !seeks.has(c)),
+						", "
+					)} filtered`
+				]
+			: []
+	})
+
+/**
+ * How a statement removes a stored relation's rows other than by its deleter's DELETE WHERE CURRENT OF, each naming the
+ * relation: a MERGE into it with a DELETE action (`text`, the statement's, states one), or a DELETE of it whose target
+ * is read by anything but a Tid Scan (deleteTargetReadsOf). A stored row is removed by its relation's deleter alone
+ * (physical/ddl/tid-delete.ts), each where a cursor over its key stands.
+ */
+export const removalBreaksOf = (plan: Read, text: string): ReadonlyArray<string> => [
+	...Arr.flatMap(nodesOf(plan), (n) => {
+		const target = n["Relation Name"]
+		return n["Node Type"] === "ModifyTable" &&
+			n.Operation === "Merge" &&
+			target !== undefined &&
+			!sessional(target) &&
+			Str.includes(" THEN DELETE")(text)
+			? [`a MERGE removing rows of ${target}`]
+			: []
+	}),
+	...Arr.filter(deleteTargetReadsOf(plan), (read) => !Str.startsWith("Tid Scan of ")(read))
 ]

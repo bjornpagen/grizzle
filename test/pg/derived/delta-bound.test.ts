@@ -180,8 +180,8 @@ export const aLearnersWriteKeepsRelationsStoredByTheirDeltaFormsAtTheSittingItWr
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\tif (target === undefined || target.kind === "closed") {\n',
-				replacement: '\t\tif (target === undefined || target.kind !== "relation") {\n',
+				original: '\t\tif (requested === undefined || requested.kind === "closed") {\n',
+				replacement: '\t\tif (requested === undefined || requested.kind !== "relation") {\n',
 				why: "No index on a stored relation's table for the seeks the statements over it print (physical/ddl/rules.ts programRequests), each a missed index at the installation where it was a read of the table: a suspension's or an end's open snapshots read from TestSnapshot's key at the learner and filtered by the sitting, the learner's every later snapshot read for each, 7 rows of keyed work beside one sitting and 39 beside sixteen more (the first run of this property)."
 			},
 			{

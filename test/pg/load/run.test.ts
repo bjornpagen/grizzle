@@ -39,6 +39,9 @@ import { trustedJson } from "#compiler/core/trusted.ts"
 import { docOrdinal, loadFile, type ServedLoad } from "#compiler/plan/load.ts"
 import { loadPath, loadStem } from "#compiler/plan/migrate.ts"
 import { defineConfig } from "#index.ts"
+import { type CreditDocument } from "#test/pg/load/credit.documents.ts"
+import { creditFacts, textOfCredit } from "#test/pg/load/credit.facts.ts"
+import { creditAt, creditTemplates } from "#test/pg/load/credit.fixtures.ts"
 import { dyingBook, dyingFacts } from "#test/pg/load/shelf-dying.facts.ts"
 import { type Document, longestBody, shelvedBooks } from "#test/pg/load/shelf.documents.ts"
 import { shelfFacts, textOfDocument } from "#test/pg/load/shelf.facts.ts"
@@ -47,7 +50,7 @@ import { bounded } from "#test/support/deadline.ts"
 import { pgCluster } from "#test/support/env.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import { loadPlans } from "#test/support/load/explain.ts"
+import { loadPlans, routinesOf } from "#test/support/load/explain.ts"
 import { ownerLoad } from "#test/support/load/open.ts"
 import { probesOf } from "#test/support/load/probes.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
@@ -330,6 +333,92 @@ export const aRefusedDocumentSkipsItsUnitsLaterDocumentsAndNoneSharingASealedUni
 			}
 		]
 	})
+
+/** A per-document credit's case: the place, among the editions after the founding text, of the orphan its call refuses. */
+const touchingGen: Gen<number> = int(1, 3)
+
+/**
+ * A stored relation a load credits per document (C's total credit: credit.fixtures.ts `negated`, Lines over Edition and
+ * NOT TextLine) cuts every apply at the second document touching it, and a refused toucher skips no document of another
+ * unit: a text founded, then three editions of three books of it (three units, every one touching Lines) and an orphan
+ * among them, an edition of a text no document founds, refused by its own call (Edition's containment into Text). Every
+ * other document is stored, none skipped, and some apply ends at the server's cut.
+ */
+export const aPerDocumentCreditCutsEachToucherAndARefusedToucherSkipsNoOtherUnit = property.exhaust(
+	finite(touchingGen),
+	{
+		needs: { credit: Substrate.fresh(creditTemplates.negated) },
+		box: "a founded text, then three editions of it of three books and an orphan at each place among them",
+		situations: ["a refused toucher among the editions"],
+		check:
+			({ credit }, c: Case<"a refused toucher among the editions">) =>
+			(orphanAt) =>
+				Effect.flatMap(credit, (side) =>
+					Effect.provideService(
+						Effect.gen(function* () {
+							c.note("a refused toucher among the editions")
+							const s = yield* Substrate
+							const at = creditAt(side.value.declared, "negated")
+							const loads = yield* servedLoadsOf(side.value, at.login, at.login.workload)
+							const load = Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))
+							const editionsOf: ReadonlyArray<CreditDocument> = Arr.map([1, 2, 3], (book) => ({
+								kind: "edition",
+								book,
+								n: 0,
+								text: 1,
+								flag: false
+							}))
+							const orphan: CreditDocument = { kind: "edition", book: 4, n: 0, text: 9, flag: true }
+							const documents: ReadonlyArray<CreditDocument> = [
+								{ kind: "text", text: 1, lines: 1 },
+								...Arr.take(editionsOf, orphanAt),
+								orphan,
+								...Arr.drop(editionsOf, orphanAt)
+							]
+							const outcome = yield* Effect.gen(function* () {
+								const session = yield* ownerLoad(s)
+								return yield* apply(
+									session,
+									load,
+									{ facts: creditFacts, documents: Arr.map(documents, textOfCredit) },
+									{}
+								)
+							}).pipe(Effect.scoped, withLayer(NodeFileSystem.layer))
+							assert.deepEqual(
+								Arr.map(outcome.verdicts, (v) => v.kind),
+								Arr.map(documents, (d) => (d === orphan ? "refused" : "stored")),
+								"the orphan refused, every other document stored, none skipped"
+							)
+							assert.ok(
+								Arr.some(outcome.applies, (a) => a.end.kind === "cut"),
+								"an apply ends at the server's cut, at a second document touching Lines"
+							)
+						}),
+						Substrate,
+						side.substrate
+					).pipe(Effect.scoped, bounded)
+				),
+		oracle: {
+			kind: "specification",
+			name: "the per-call loader: an orphan refused, every other edition, of its own unit, stored"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/load/compile.ts",
+				original: "\t\t\tp.touching.has(insert.relation)\n",
+				replacement: "\t\t\tfalse\n",
+				why: "A per-document relation given no arm of the cut: two touchers share an apply, so no apply ends at the server's cut, and a later toucher's refill reads what the one before it wrote."
+			},
+			{
+				file: "packages/grizzle/src/adapter/load/loop.ts",
+				original: "(key) => marked.has(key))",
+				replacement: "() => marked.size > 0)",
+				why: "A refusal that skips every later document holding any key, as a relation-wide key would: the editions after the orphan, each of its own unit, are skipped where the per-call loader stores them."
+			}
+		]
+	}
+)
 
 /** A reader's case: the shelved book the held apply writes and the reader reads, and how many reads it makes. */
 interface Reading {
@@ -737,7 +826,12 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 								"the full-size call stores its documents"
 							)
 							const explainer = yield* s.session({ ...ownerSession(), label: "the explainer" })
-							const plans = yield* loadPlans(explainer, loadForm(load, new Set()).form)
+							const plans = yield* loadPlans(
+								explainer,
+								loadForm(load, new Set()).form,
+								{ sizing: [], premises: [], seeks: "unjudged" },
+								routinesOf(installed.installation)
+							)
 							const loops = Arr.flatMap(plans, ({ text, plan }) => {
 								const found = probesOf(plan)
 								return found.length === 0

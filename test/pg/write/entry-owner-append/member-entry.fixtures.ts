@@ -108,6 +108,7 @@ export const memberEntryAt = (name: string) => {
 export const memberEntryTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "member entry",
+	stored: [],
 	options: {
 		label: "member entry",
 		first: (name) => {

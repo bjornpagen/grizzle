@@ -1,10 +1,11 @@
 /**
- * A load's refill credits a stored row to its unit's least document only where that is proved (load/derive.ts
- * creditedByUnit): every read of a relation under a sealed unit is positive and stands on an immediate containment from a
- * holder of the row's unit into that sealed unit, immediate or deferred (Shelf's Read). A read on the containment derives the refills; a negated read is an
- * internal compiler error naming the relation and the read; a read on no containment is no read by reference, the stored
- * relation no refill a load derives. Oracle: the specification.
- * Features: each read.
+ * A load's refill credits a stored row to its unit's least document only where that is proved (load/derive.ts Credit):
+ * every read of a relation under a sealed unit is positive and stands on a containment from a holder of the row's unit,
+ * matched in the same rule, into that sealed unit, immediate or deferred (Shelf's Read), a stored relation of the unit
+ * a holder as any (its containment composed through its definition). Where it is not proved, a negated read, the
+ * relation is credited per document, its refills derived all the same, never refused at compile: a load cuts its
+ * touching documents one to an apply (load/compile.ts cutArmsOf). A read on no containment is no read by reference, the stored relation no refill a
+ * load derives. Oracle: the specification. Features: each read.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -12,11 +13,11 @@ import { word } from "@bjornpagen/testing/dictionary"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, String as Str } from "effect"
+import { Effect } from "effect"
 import { creditReads } from "#test/unit/load/derive-credit.dictionary.ts"
 import { type CreditRead, refillsOf } from "#test/unit/load/derive-credit.fixtures.ts"
 
-export const aLoadsRefillCreditsAStoredRowToItsUnitOnlyWhereEveryReferenceReadStandsOnAnImmediateContainment =
+export const aLoadsRefillCreditsAStoredRowToItsUnitOnlyWhereEveryReferenceReadStandsOnAHoldersContainmentAndPerDocumentElsewhere =
 	property.exhaust(finite(word(creditReads)), {
 		needs: {},
 		situations: creditReads satisfies ReadonlyArray<Reached<CreditRead>>,
@@ -27,36 +28,33 @@ export const aLoadsRefillCreditsAStoredRowToItsUnitOnlyWhereEveryReferenceReadSt
 				if (!compiled.ok) {
 					return assert.fail(`the case's schema compiles: ${compiled.error.message}`)
 				}
-				if (read === "on its containment" || read === "on its deferred containment") {
-					assert.ok(compiled.value() > 0, "the refills of Lines are derived")
-					return
-				}
+				const derived = compiled.value()
 				if (read === "on no containment") {
 					assert.equal(
-						compiled.value(),
+						derived.refills,
 						0,
 						"Lines reads TextLine by no reference, no holder of its unit inserted reaches it: no refill to credit"
 					)
 					return
 				}
-				assert.throws(
-					() => compiled.value(),
-					(e: unknown) =>
-						Str.includes("credits its rows to their unit's document, but its read of TextLine")(
-							String(e)
-						),
-					`a ${read} read of TextLine is refused at compile`
+				assert.ok(derived.refills > 0, "the refills of Lines are derived")
+				assert.deepEqual(
+					derived.perDocument,
+					read === "negated" ? ["Lines"] : [],
+					read === "negated"
+						? "Lines, its negated read of TextLine unproved, is credited per document"
+						: "Lines, every read of TextLine on a holder's containment, is credited by its unit"
 				)
 			}),
-		oracle: { kind: "specification", name: "load/derive.ts creditedByUnit" },
-		box: "a stored relation over a book's editions reading a sealed unit's lines on its containment, negated or on none",
+		oracle: { kind: "specification", name: "load/derive.ts Credit" },
+		box: "a stored relation over a book's editions reading a sealed unit's lines on its containment, negated, through a stored relation or on none",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/load/derive.ts",
-				original: "\t\tcreditedByUnit(b, u)\n",
-				replacement: "",
-				why: "A refill crediting a row to its unit whatever it reads by reference: a negated read compiles."
+				original: '\treturn first ?? { kind: "unit" }\n',
+				replacement: '\treturn { kind: "unit" }\n',
+				why: "A refill crediting a row to its unit whatever it reads by reference: Lines' negated read of TextLine claims its unit's credit, and a later document founding a text the apply's earlier edition reads is the same apply's."
 			}
 		]
 	})

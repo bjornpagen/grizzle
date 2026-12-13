@@ -337,8 +337,8 @@ export const aStagesTextsMakeThePgCatalogTableItsCopyStatesGrantedToPublicAdmitt
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: "(statement.copy)}) ON COMMIT DELETE ROWS`",
-				replacement: "(statement.copy)})`",
+				original: `(statement.copy)}) \${heapAccess} ON COMMIT DELETE ROWS\``,
+				replacement: `(statement.copy)}) \${heapAccess}\``,
 				why: "A stage keeps its rows past COMMIT, so the next call's statements read the last call's rows beside its own."
 			},
 			{

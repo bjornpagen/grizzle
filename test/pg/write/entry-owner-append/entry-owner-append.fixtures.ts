@@ -120,6 +120,7 @@ export const appendsAt = (name: string) => {
 export const appendsTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "entry owner append",
+	stored: [],
 	options: {
 		label: "appends",
 		first: (name) => {

@@ -1,3 +1,4 @@
+import { String as Str } from "effect"
 /**
  * A facts module whose ingest child dies on one book (adapter/load/bind.ts FactsOf): a document of `dyingBook` kills
  * the process that reads it, as an out-of-memory kill ends a child (SIGKILL, no answer, no cleanup); every other
@@ -5,7 +6,6 @@
  * whose documents hold one sees its pool's child die mid-bind.
  */
 import type { LoadDocuments } from "#adapter/load/run.ts"
-import { String as Str } from "effect"
 import { facts as shelfFacts } from "#test/pg/load/shelf.facts.ts"
 
 /** The book whose document kills the child that reads it. */

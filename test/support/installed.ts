@@ -45,6 +45,7 @@ import {
 	type Version
 } from "#test/support/install-migrate.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { assertExercises } from "#test/support/load/claims.ts"
 import { fromEmpty, fromSnapshot, type Previous } from "#test/support/migrate/kit.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -441,12 +442,15 @@ const foldersThrough = (
  * by every worker as it plans (migratedHistory), applied once per member by the real runner as the template's owner
  * login, as migrated applies them, each login given its password; each case's Installed the last version's in its
  * clone, every login logging in with the password the template derived (install-migrate.ts templateInstalledOf).
- * `name` tells it from its module's other templates.
+ * `name` tells it from its module's other templates; `stored` names each derived relation the fixture claims its
+ * installation stores, refused at planning, before any case, where the installation does not (load/claims.ts).
  */
 export const migratedOnceTemplate = (spec: {
 	readonly declaredIn: ImportMeta
 	readonly name: string
 	readonly options: MigratedDraft
+	/** Each derived relation the fixture claims its installation stores (load/claims.ts), held as the template is planned. */
+	readonly stored: ReadonlyArray<string>
 }): SubstrateTemplate<Installed> =>
 	installTemplate({
 		budget: templateNeedBudget,
@@ -454,7 +458,13 @@ export const migratedOnceTemplate = (spec: {
 		name: spec.name,
 		content: { label: spec.options.label },
 		plan: (names) =>
-			Effect.map(migratedHistory(spec.options, names.schema), (steps) => ({ names, steps })),
+			Effect.map(migratedHistory(spec.options, names.schema), (steps) => {
+				assertExercises(Arr.lastNonEmpty(steps).plan.installation, {
+					fixture: spec.options.label,
+					stored: spec.stored
+				})
+				return { names, steps }
+			}),
 		install: ({ names, steps }) =>
 			Effect.gen(function* () {
 				const substrate = yield* Substrate

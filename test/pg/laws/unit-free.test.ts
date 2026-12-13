@@ -67,8 +67,8 @@ export const aProbedLawOverADerivedRelationReadAtABindingThatLeavesItsUnitFreeRe
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\tif (target === undefined || target.kind === "closed") {\n',
-				replacement: '\t\tif (target === undefined || target.kind !== "relation") {\n',
+				original: '\t\tif (requested === undefined || requested.kind === "closed") {\n',
+				replacement: '\t\tif (requested === undefined || requested.kind !== "relation") {\n',
 				why: "A stored derived relation's table asks no index of the seeks the judge prints (physical/ddl/rules.ts programRequests): Submitted's table, keyed (child, number, at), has none led by number, so the judge's probe of a report's number is a missed index, an internal compiler error at the installation, where it scanned the table whole."
 			}
 		]

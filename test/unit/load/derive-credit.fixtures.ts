@@ -1,13 +1,13 @@
 /**
  * What derive-credit.test.ts reads: a shelf of editions in a book's unit, each of a text whose lines stand under a sealed
- * unit, and a stored relation over both read each way a load's refill credits or refuses (load/derive.ts
- * creditedByUnit), compiled, and its refills derived.
+ * unit, and a stored relation over both read each way a load's refill credits it (load/derive.ts Credit), compiled, its
+ * refills derived and the stored relations a load credits per document (perDocumentRelations).
  */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { deriveSourceOf, setRefills } from "#compiler/load/derive.ts"
+import { deriveSourceOf, perDocumentRelations, setRefills } from "#compiler/load/derive.ts"
 import type { Twin } from "#compiler/load/types.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { drawn, int4, natural } from "#compiler/public/fields.ts"
@@ -24,17 +24,27 @@ export type CreditRead =
 	| "on its containment"
 	| "on its deferred containment"
 	| "negated"
+	| "through a stored relation"
 	| "on no containment"
 
 const Text = relation("Text", { text: int4 }, ["text"])
 const TextLine = relation("TextLine", { text: int4, line: int4 }, ["text", "line"])
 
+/**
+ * What a load over a case's installation derives (`refillsOver`): its refills' count, and the stored relations it
+ * credits per document, by name.
+ */
+export interface Credited {
+	readonly refills: number
+	readonly perDocument: ReadonlyArray<string>
+}
+
 /** The refills of an installation of `top` over a load inserting Edition, Text and TextLine, derived when called. */
-const refillsOver = (top: FixtureSchema): Result.Result<() => number, CompileError> =>
+const refillsOver = (top: FixtureSchema): Result.Result<() => Credited, CompileError> =>
 	Result.flatMap(ownedInput(top), (owned) =>
 		Result.map(
 			fixtureInstallation(owned, installOptions(owned, "pinned")),
-			(installation) => () => {
+			(installation) => (): Credited => {
 				const twin = (name: string): Twin => ({
 					table: objectName("pg_temp", `twin_${name}`),
 					key: [
@@ -44,14 +54,18 @@ const refillsOver = (top: FixtureSchema): Result.Result<() => number, CompileErr
 						}
 					]
 				})
-				return setRefills(deriveSourceOf(installation), {
-					twins: new Map(
-						Arr.map(["Edition", "Text", "TextLine"], (name) => [name, twin(name)] as const)
-					),
-					delta: (relation) => objectName("pg_temp", `delta_${relation}`),
-					staged: (relation) => objectName("pg_temp", `staged_${relation}`),
-					admits: () => () => []
-				}).length
+				const source = deriveSourceOf(installation)
+				return {
+					refills: setRefills(source, {
+						twins: new Map(
+							Arr.map(["Edition", "Text", "TextLine"], (name) => [name, twin(name)] as const)
+						),
+						delta: (relation) => objectName("pg_temp", `delta_${relation}`),
+						staged: (relation) => objectName("pg_temp", `staged_${relation}`),
+						admits: () => () => []
+					}).length,
+					perDocument: Arr.map(perDocumentRelations(source), (p) => p.relation)
+				}
 			}
 		)
 	)
@@ -61,7 +75,9 @@ const refillsOver = (top: FixtureSchema): Result.Result<() => number, CompileErr
  * Edition's text within Text's where the case reads on a containment; and Lines, stored, each edition's lines read as the
  * case says.
  */
-const plain = (read: Exclude<CreditRead, "on its deferred containment">) => {
+const plain = (
+	read: Exclude<CreditRead, "on its deferred containment" | "through a stored relation">
+) => {
 	const Edition = relation("Edition", { book: int4, n: natural, text: int4 }, ["book", "n"])
 	const base = schema(
 		"Credit",
@@ -116,6 +132,43 @@ const shelf = () => {
 	return schema.extend([base], "CreditTop", [derivedBuilder("Lines", lines, [])], [])
 }
 
-/** The case's installation's refills (`refillsOver`): the setRefills call, which throws where the credit is unproved. */
-export const refillsOf = (read: CreditRead): Result.Result<() => number, CompileError> =>
-	read === "on its deferred containment" ? refillsOver(shelf()) : refillsOver(plain(read))
+/**
+ * Each book's texts (BookTexts, stored, no copy of Edition, its key (book, n) not delivered) and Lines reading each
+ * text's lines through it: a stored relation of Lines' unit, a holder of it, whose containment into Text the schema
+ * composes through BookTexts' definition, so Lines is credited by its unit.
+ */
+const throughStored = () => {
+	const Edition = relation("Edition", { book: int4, n: natural, text: int4 }, ["book", "n"])
+	const base = schema(
+		"Credit",
+		[Edition, Text, TextLine],
+		[
+			unit("Books", { book: int4 }),
+			unit.sealed("Texts", { text: int4 }),
+			contained(on(Edition, "text"), on(Text, "text"))
+		]
+	)
+	const texts = derivedBuilder(
+		"BookTexts",
+		queryOver(base).rule((r: RuleValue) => {
+			const { book, n, text } = varsOver(Edition, "e")
+			return r.match(Edition, { book, n, text }).find({ book, text })
+		}),
+		[]
+	)
+	const middle = schema.extend([base], "CreditMiddle", [texts], [])
+	const lines = queryOver(middle).rule((r: RuleValue) => {
+		const { book, text } = varsOver(texts, "t")
+		const { line } = varsOver(TextLine, "l")
+		return r.match(texts, { book, text }).match(TextLine, { text, line }).find({ book, line })
+	})
+	return schema.extend([middle], "CreditTop", [derivedBuilder("Lines", lines, [])], [])
+}
+
+/** The case's installation's refills and its per-document credits (`refillsOver`). */
+export const refillsOf = (read: CreditRead): Result.Result<() => Credited, CompileError> =>
+	read === "on its deferred containment"
+		? refillsOver(shelf())
+		: read === "through a stored relation"
+			? refillsOver(throughStored())
+			: refillsOver(plain(read))

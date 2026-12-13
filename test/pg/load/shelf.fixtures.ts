@@ -67,6 +67,7 @@ import { longestBody, shelvedBooks } from "#test/pg/load/shelf.documents.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { migratedOnceTemplate } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
+import type { Premise } from "#test/support/load/explain.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 
 const Book = relation("Book", { book: int4, ordinal: int4 }, ["book"])
@@ -198,6 +199,18 @@ export const shelfAt = (name: string) => {
 				return r.match(sends, { book, n, note }).find({ book, n, note, sent: Crypto.sha256(note) })
 			})
 		)
+	/**
+	 * The login's reader, reading the books and editions Head is defined over, and a book's head as it reads it: the
+	 * served program that keeps Head stored (analysis/derived/storage.ts: a derived relation no served program reaches
+	 * is live, no table), so a load refills Head and deletes its dropped rows; served by a login of its own
+	 * (`readers`), since a login serving a loaded member holds that member's role alone.
+	 */
+	const reader = role(full, "reader", { Book, Edition }, { writes: {}, contexts: [], scope: {} })
+	const heads = query(reader).rule((r) => {
+		const book = param("book", int4)
+		const { n, ordinal } = v(Head, "head")
+		return r.match(Head, { book, n, ordinal }).find({ book, n, ordinal })
+	})
 	const editions = query(loader).rule((r) => {
 		const book = param("book", int4)
 		const { n, text } = v(Edition, "edition")
@@ -213,11 +226,17 @@ export const shelfAt = (name: string) => {
 		Source,
 		Citation,
 		Shelved,
+		Head,
 		loader,
 		login: login(full, "shelf", [loader], {
 			connections: 1000,
 			sla: { millis: 600_000 },
 			workload: [workload(loader, { editions: answered(editions), load: loaded(load), once: load })]
+		}),
+		readers: login(full, "shelfreaders", [reader], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: [workload(reader, { heads: answered(heads) })]
 		})
 	}
 }
@@ -226,11 +245,12 @@ export const shelfAt = (name: string) => {
 export const shelfTemplate = migratedOnceTemplate({
 	declaredIn: import.meta,
 	name: "load apply",
+	stored: ["Head", "Read", "Uses"],
 	options: {
 		label: "shelf",
 		first: (name) => {
 			const s = shelfAt(name)
-			return { schema: s.schema, logins: [s.login] }
+			return { schema: s.schema, logins: [s.login, s.readers] }
 		},
 		later: [],
 		apply: { kind: "noPlaceholders" },
@@ -246,4 +266,121 @@ export const shelvingOf = (installed: Installed): string => {
 		Arr.map(shelvedBooks, (b) => `(${b})`),
 		", "
 	)}`
+}
+
+/**
+ * Twice PostgreSQL's crossover with advice absent, in bytes of its relation's file: the pages past which a DELETE of a
+ * stored relation's rows by a join would read it whole (~10 * random_page_cost pages, L2's ruling, 13 Dec; item 206),
+ * as its server measures pages (block_size) and prices a random one (random_page_cost).
+ */
+const pastCrossover =
+	"2 * pg_catalog.ceil(10 * pg_catalog.current_setting('random_page_cost')::float8) * pg_catalog.current_setting('block_size')::int8"
+
+/**
+ * The owner's statement that grows Head's store past the crossover (pastCrossover): rows of negative books, which no
+ * document names, each its own head, added one at a time until its file holds that many bytes. Run in the planning
+ * transaction and rolled back with it, so a plan of the load file meets a store of a real installation's size, never
+ * analysed, its pages its file's.
+ */
+export const headSizingOf = (installed: Installed): string => {
+	const names = namesOf(installed)
+	const s = shelfAt(installed.declared)
+	const head = names.table(s.Head)
+	const [book, n, ordinal] = [
+		names.column(s.Head, "book"),
+		names.column(s.Head, "n"),
+		names.column(s.Head, "ordinal")
+	]
+	return `DO $sizing$ DECLARE b int4 := 0; BEGIN WHILE pg_catalog.pg_relation_size('${head}'::pg_catalog.regclass) < ${pastCrossover} LOOP b := b - 1; INSERT INTO ${head} (${book}, ${n}, ${ordinal}) VALUES (b, 0, b); END LOOP; END $sizing$`
+}
+
+/**
+ * Head's store never analysed: its pg_class.reltuples below zero, which PostgreSQL reads as never vacuumed and so plans
+ * a store of fewer than 10 pages as 10 (PostgreSQL 19, src/backend/access/table/tableam.c 771-774,
+ * table_block_relation_estimate_size), outside the residue band of an analysed relation under about 3 pages
+ * (docs/limits.md).
+ */
+export const headNeverAnalysed = (installed: Installed): Premise => {
+	const head = namesOf(installed).table(shelfAt(installed.declared).Head)
+	return {
+		name: "Head's store is never analysed (reltuples < 0), so PostgreSQL plans it as at least 10 pages",
+		sql: `SELECT c.reltuples < 0 FROM pg_catalog.pg_class AS c WHERE c.oid = '${head}'::pg_catalog.regclass`
+	}
+}
+
+/** Head's store past the crossover (pastCrossover), its file's size, which a never-analysed store is planned by. */
+export const headPastCrossover = (installed: Installed): Premise => {
+	const head = namesOf(installed).table(shelfAt(installed.declared).Head)
+	return {
+		name: "Head's store holds twice ceil(10 * random_page_cost) pages",
+		sql: `SELECT pg_catalog.pg_relation_size('${head}'::pg_catalog.regclass) >= ${pastCrossover}`
+	}
+}
+
+/**
+ * The owner's statement that grows Page's store past the crossover (pastCrossover) as Head's sizing does Head's: pages
+ * of one edition of a negative book, which no document names, added one at a time, each its family's next (its index and
+ * its next index the counted family's columns, found by their prefixes, as the installation names them), every
+ * reference among them deferred to a COMMIT the planning transaction never reaches. Its three unique keys share the
+ * prefix (book, n), so a plan of it at its real size shows which one a read by a whole key seeks.
+ */
+export const pageSizingOf = (installed: Installed): string => {
+	const names = namesOf(installed)
+	const s = shelfAt(installed.declared)
+	const page = names.table(s.Page)
+	const [book, n, at, words] = [
+		names.column(s.Page, "book"),
+		names.column(s.Page, "n"),
+		names.column(s.Page, "page"),
+		names.column(s.Page, "words")
+	]
+	const family = (prefix: string) =>
+		`(SELECT pg_catalog.quote_ident(a.attname) FROM pg_catalog.pg_attribute AS a WHERE a.attrelid = '${page}'::pg_catalog.regclass AND a.attname LIKE '${prefix}%' AND a.attgenerated = '')`
+	return `DO $sizing$ DECLARE i int4 := 0; BEGIN WHILE pg_catalog.pg_relation_size('${page}'::pg_catalog.regclass) < ${pastCrossover} LOOP EXECUTE pg_catalog.format('INSERT INTO ${page} (${book}, ${n}, ${at}, ${words}, %s, %s) VALUES (-1, 0, $1, 0, $1, $1 + 1)', ${family("\\_\\_index\\_pages\\_")}, ${family("\\_\\_next\\_pages\\_")}) USING i; i := i + 1; END LOOP; END $sizing$`
+}
+
+/** Page's store never analysed (headNeverAnalysed's premise, of Page). */
+export const pageNeverAnalysed = (installed: Installed): Premise => {
+	const page = namesOf(installed).table(shelfAt(installed.declared).Page)
+	return {
+		name: "Page's store is never analysed (reltuples < 0)",
+		sql: `SELECT c.reltuples < 0 FROM pg_catalog.pg_class AS c WHERE c.oid = '${page}'::pg_catalog.regclass`
+	}
+}
+
+/** Page's store past the crossover (pastCrossover), its file's size. */
+export const pagePastCrossover = (installed: Installed): Premise => {
+	const page = namesOf(installed).table(shelfAt(installed.declared).Page)
+	return {
+		name: "Page's store holds twice ceil(10 * random_page_cost) pages",
+		sql: `SELECT pg_catalog.pg_relation_size('${page}'::pg_catalog.regclass) >= ${pastCrossover}`
+	}
+}
+
+/** The owner's ANALYZE of Page, its statistics as autoanalyze would gather them, in the planning transaction. */
+export const pageAnalysedOf = (installed: Installed): string =>
+	`ANALYZE ${namesOf(installed).table(shelfAt(installed.declared).Page)}`
+
+/** Page analysed: its pg_class.reltuples above zero. */
+export const pageAnalysed = (installed: Installed): Premise => {
+	const page = namesOf(installed).table(shelfAt(installed.declared).Page)
+	return {
+		name: "Page's store is analysed (reltuples > 0)",
+		sql: `SELECT c.reltuples > 0 FROM pg_catalog.pg_class AS c WHERE c.oid = '${page}'::pg_catalog.regclass`
+	}
+}
+
+/**
+ * The planner's estimate of Page's rows at one (book, n) above one row: its rows over the distinct values of book times
+ * those of n (pg_stats n_distinct, a negative one a fraction of the rows), the estimate a generic plan's two equalities
+ * give, so the prefix's index prices above the whole key's unique one (selfuncs.c 8042-8048 against 7505-7509).
+ */
+export const pagePrefixPastOneRow = (installed: Installed): Premise => {
+	const page = namesOf(installed).table(shelfAt(installed.declared).Page)
+	const distinct = (column: string) =>
+		`(SELECT CASE WHEN t.n_distinct < 0 THEN -t.n_distinct * c.reltuples ELSE t.n_distinct END FROM pg_catalog.pg_stats AS t WHERE t.schemaname = n.nspname AND t.tablename = c.relname AND t.attname = '${column}')`
+	return {
+		name: "the planner estimates more than one of Page's rows at one (book, n)",
+		sql: `SELECT c.reltuples / (${distinct("book")} * ${distinct("n")}) > 1 FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE c.oid = '${page}'::pg_catalog.regclass`
+	}
 }

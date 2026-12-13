@@ -3,7 +3,7 @@
  * and every stage's COPY run before the borrow, reading no unit's rows, so an apply waiting on another's store lock has
  * its batch staged already, and the store-alone window is its writes' alone, never its COPYs'.
  *
- * The box: Shelf (shelf.fixtures.ts), one apply of a few editions run while the owner's other session holds the load's
+ * The box: Shelf (shelf.fixtures.ts), one apply of 1 to 4 editions run while the owner's other session holds the load's
  * own borrow, the store-alone lock an apply before it would hold, so the apply waits on it.
  *
  * Oracle: the specification, PostgreSQL's own report of the waiting backend: pg_stat_activity names it waiting on an
@@ -13,7 +13,8 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { element, finite, type Gen } from "@bjornpagen/testing/gen"
+import { awaitFact } from "@bjornpagen/testing/fact"
+import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { Array as Arr, Effect, Fiber, Option, String as Str } from "effect"
@@ -30,7 +31,7 @@ import { servedLoadsOf } from "#test/support/served-load.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
-type Situation = "an apply waiting on the store has its batch staged"
+type Situation = "a batch of one edition" | "a batch of several editions"
 
 /** An edition of `book`, its `n`th, of its own text. */
 const edition = (book: number, n: number): Document => ({
@@ -49,43 +50,37 @@ const firstForm = <C>(variants: Variants<C>): C =>
 
 /** The backend waiting on an advisory lock, once one waits: its pid and its query. */
 const advisoryWaiter = (admin: PgConnection): Effect.Effect<readonly [string, string], SqlError> =>
-	Effect.gen(function* () {
-		while (true) {
-			const waiting = yield* admin.queryValues(
+	awaitFact(
+		admin
+			.queryValues(
 				"SELECT pid::text, query FROM pg_catalog.pg_stat_activity WHERE datname = pg_catalog.current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory'",
 				[]
 			)
-			const row = Arr.head(waiting)
-			if (Option.isSome(row)) {
-				return [String(row.value[0]), String(row.value[1])] as const
-			}
-			yield* Effect.sleep("2 millis")
-		}
-	})
+			.pipe(
+				Effect.map((waiting) =>
+					Option.map(Arr.head(waiting), (row) => [String(row[0]), String(row[1])] as const)
+				)
+			)
+	)
 
 /** The bytes of every temporary table of the database: the load session's stages and session tables, no other's. */
 const stagedBytes =
 	"SELECT COALESCE(pg_catalog.sum(pg_catalog.pg_relation_size(c.oid)), 0)::text FROM pg_catalog.pg_class AS c WHERE c.relpersistence = 't' AND c.relkind = 'r'"
 
-/** The case's one situation. */
-const situationGen: Gen<Situation> = element([
-	"an apply waiting on the store has its batch staged"
-] as const)
-
 /** An apply waiting on the store's lock has staged its batch: it waits in its borrow, after its COPYs. */
 export const anApplyWaitingOnTheStoreHasItsBatchStagedAndWaitsInItsBorrow = property.exhaust(
-	finite(situationGen),
+	finite(int(1, 4)),
 	{
 		needs: { shelf: Substrate.fresh(shelfTemplate) },
-		box: "one apply of Shelf's editions while the owner's other session holds the load's borrow",
-		situations: ["an apply waiting on the store has its batch staged"],
+		box: "one apply of 1 to 4 of Shelf's editions while the owner's other session holds the load's borrow",
+		situations: ["a batch of one edition", "a batch of several editions"],
 		check:
 			({ shelf }, c: Case<Situation>) =>
-			(situation) =>
+			(editions: number) =>
 				Effect.flatMap(shelf, (side) =>
 					Effect.provideService(
 						Effect.gen(function* () {
-							c.note(situation)
+							c.note(editions === 1 ? "a batch of one edition" : "a batch of several editions")
 							const s = yield* Substrate
 							const installed = side.value
 							const owner = yield* s.session({ ...ownerSession(), label: "the owner" })
@@ -107,9 +102,8 @@ export const anApplyWaitingOnTheStoreHasItsBatchStagedAndWaitsInItsBorrow = prop
 									load,
 									{
 										facts: shelfFacts,
-										documents: Arr.map(
-											[edition(1, 0), edition(2, 0), edition(3, 0)],
-											textOfDocument
+										documents: Array.from({ length: editions }, (_, i) =>
+											textOfDocument(edition(i + 1, 0))
 										)
 									},
 									{}

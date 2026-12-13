@@ -148,7 +148,8 @@ const LastSeen = derived(
 	})
 )
 
-const Top = schema.extend([Level1], "LoadDerive_2", [LastSeen], [])
+export const deriveSchema = schema.extend([Level1], "LoadDerive_2", [LastSeen], [])
+const Top = deriveSchema
 
 /** The stored relations a case compares, in the judge's upkeep order's levels. */
 const storedNames = [
@@ -179,7 +180,7 @@ const inserted = {
 const twinTable = (relation: string) => objectName("pg_temp", `load_twin_${relation}`)
 
 /** The box's compile: the serving installation, a read of each stored relation, so a table holds each. */
-const compile: InstallCompile = servingInstallation(
+export const deriveCompile: InstallCompile = servingInstallation(
 	readerLogin(Top, [SessionLast, Answered, Unanswered, Tally, SessionTally, TestTally, LastSeen])
 )
 
@@ -227,7 +228,7 @@ export const deriveTemplate = derivedTemplate(
 	"load_derive",
 	Top,
 	"load-derive",
-	compile
+	deriveCompile
 )
 
 /** Rows of each inserted relation, each its fields' values in `inserted`'s order. */

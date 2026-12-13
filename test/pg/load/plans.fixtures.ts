@@ -16,8 +16,21 @@
  */
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
+import { workload } from "#compiler/program/workload/value.ts"
+import { login, role, wholeEntriesOf, wholeWritesOf } from "#compiler/public/schema.ts"
+import { loaded } from "#compiler/public/workload.ts"
+import type { AnyLogin } from "#compiler/types/schema/world.ts"
+import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
+import type { AmbientSession } from "#test/support/ambient.ts"
+import { installGenerated } from "#test/support/install-migrate.ts"
 import type { Read } from "#test/support/load/probes.ts"
+import {
+	buildWSchema,
+	resolveSchema,
+	schemaSketchGen,
+	type WSchema
+} from "#test/support/oracle/write/schema.ts"
 
 /** A plan node of the law's alphabet: a node type, its relation and alias, its children and its relationship. */
 export const node = (
@@ -175,26 +188,6 @@ const runsOf = (plan: Read, k: number): ReadonlyArray<Run> => {
 				: []
 		})
 	)
-	const tidScans = new Set(
-		Arr.flatMap(allOf(plan), (n) => {
-			const [join] = n.Plans ?? []
-			const halves = Str.split(" = ")(join?.["Hash Cond"] ?? "")
-			return n["Node Type"] === "ModifyTable" &&
-				n.Operation === "Delete" &&
-				join?.["Node Type"] === "Hash Join" &&
-				halves.length === 2 &&
-				halves[0] === `(${n.Alias}.ctid`
-				? Arr.filter(
-						join.Plans ?? [],
-						(c) =>
-							c["Parent Relationship"] === "Outer" &&
-							c["Node Type"] === "Seq Scan" &&
-							c["Relation Name"] === n["Relation Name"] &&
-							c.Alias === n.Alias
-					)
-				: []
-		})
-	)
 	const visit = (n: Read, starts: number): ReadonlyArray<Run> => {
 		const relation = n["Relation Name"]
 		const scanning = Str.endsWith(" Scan")(n["Node Type"])
@@ -207,10 +200,7 @@ const runsOf = (plan: Read, k: number): ReadonlyArray<Run> => {
 							relation,
 							session: isSession(relation),
 							whole:
-								n["Node Type"] === "Seq Scan" &&
-								!isSession(relation) &&
-								n.Schema !== "pg_catalog" &&
-								!tidScans.has(n),
+								n["Node Type"] === "Seq Scan" && !isSession(relation) && n.Schema !== "pg_catalog",
 							runs: starts * perValue
 						}
 					]
@@ -644,20 +634,51 @@ export const lawPlans: Arr.NonEmptyReadonlyArray<Read> = [
 		scan("edition", "e", "Outer", { Filter: "(e.n > $1)" }),
 		node("Hash", { "Parent Relationship": "Inner" }, [scan("grizzle_s_stage", "s", "Outer", {})])
 	]),
-	...Arr.map(
-		["(r1.ctid = ids.c1)", "(r1.book = ids.c1)", "((r1.ctid = ids.c1) AND (r1.c = 1))"] as const,
-		(cond) =>
-			node("ModifyTable", { Operation: "Delete", "Relation Name": "edition", Alias: "r1" }, [
-				node("Hash Join", { "Parent Relationship": "Outer", "Hash Cond": cond }, [
-					node(
-						"Seq Scan",
-						{ "Relation Name": "edition", Alias: "r1", "Parent Relationship": "Outer" },
-						[]
-					),
-					node("Hash", { "Parent Relationship": "Inner" }, [
-						scan("grizzle_d_delta", "ids", "Outer", {})
-					])
-				])
+	node("ModifyTable", { Operation: "Delete", "Relation Name": "edition", Alias: "r1" }, [
+		node("Hash Join", { "Parent Relationship": "Outer", "Hash Cond": "(r1.ctid = ids.c1)" }, [
+			node(
+				"Seq Scan",
+				{ "Relation Name": "edition", Alias: "r1", "Parent Relationship": "Outer" },
+				[]
+			),
+			node("Hash", { "Parent Relationship": "Inner" }, [
+				scan("grizzle_d_delta", "ids", "Outer", {})
 			])
-	)
+		])
+	])
 ]
+
+/** A drawn schema, the write oracle's (oracle/write/schema.ts schemaSketchGen, resolved). */
+export const drawnSchemaGen: Gen<WSchema> = (s) => s.draw(resolveSchema(s.draw(schemaSketchGen)))
+
+/**
+ * `schema` installed as `grizzle generate` drafts it (install-migrate.ts installGenerated), its full role `writer` in
+ * the login `server` serving one loaded member, `load`, which inserts into every relation the schema holds: the load
+ * file whose statements the law reads, and the login that serves it.
+ */
+export const drawnLoadInstall = (schema: WSchema, ambient: AmbientSession) =>
+	Effect.gen(function* () {
+		const built = buildWSchema(schema, "Wl")
+		const logins: Array<AnyLogin> = []
+		const { installed } = yield* installGenerated(
+			(name) => {
+				const value = built.rename(name)
+				const writer = role(value, "writer", wholeEntriesOf(value), {
+					writes: wholeWritesOf(value),
+					contexts: [],
+					scope: {}
+				})
+				const load = ChangeSet.empty(value).insertAll(Rec.map(built.relations, () => []))
+				const server = login(value, "server", [writer], {
+					connections: 1000,
+					sla: { millis: 600_000 },
+					workload: [workload(writer, { load: loaded(load) })]
+				})
+				logins.push(server)
+				return { schema: value, logins: [server] }
+			},
+			{ ambient, label: "loadlaw" }
+		)
+		const server = Option.getOrThrow(Arr.last(logins))
+		return { installed, login: server }
+	})
