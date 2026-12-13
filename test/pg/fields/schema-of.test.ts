@@ -19,7 +19,6 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result, Schema } from "effect"
-import { quoteIdent } from "#compiler/core/text.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { type Drawn, domainsTemplate, schemas, space } from "#test/pg/fields/schema-of.fixtures.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -62,8 +61,7 @@ export const aDomainsSchemaDecodesExactlyWhatPostgreSQLsInputOfTheDomainAdmits =
 				Effect.gen(function* () {
 					const clone = yield* stored
 					const names = namesOf(clone.value.installed)
-					const typeOf = (d: Drawn): string =>
-						`${quoteIdent(names.schema)}.${quoteIdent(names.domain(d.domain).domain)}`
+					const typeOf = (d: Drawn): string => names.domain(d.domain).qualified
 					const rows = yield* clone.connection.queryValues(validity, [
 						jsonText(Arr.map(drawn, (d) => ({ v: String(d.value), t: typeOf(d) })))
 					])

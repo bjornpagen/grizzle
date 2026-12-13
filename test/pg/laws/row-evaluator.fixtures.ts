@@ -11,7 +11,6 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
 import { rowEvaluator } from "#adapter/public/host.ts"
-import { quoteIdent } from "#compiler/core/text.ts"
 import { constraintNamesOf } from "#compiler/program/laws.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { closedId, domain, mintOf, int4 } from "#compiler/public/fields.ts"
@@ -395,7 +394,6 @@ export const rowEvaluatorCase = (ec: EvalCase, k: Case<Feature>) =>
 		const names = namesOf(installed)
 		const substrate = yield* Substrate
 		const session = yield* substrate.session({ ...ownerSession(), label: "row evaluator writer" })
-		const domainOf = (domain: string) => `${quoteIdent(names.schema)}.${quoteIdent(domain)}`
 		const pattern = names.textDomain(Gen, "p")
 		const units = names.domain("Units")
 		if (units.kind !== "checked") {
@@ -448,7 +446,7 @@ export const rowEvaluatorCase = (ec: EvalCase, k: Case<Feature>) =>
 			}))
 			const domains = yield* session.values(
 				`SELECT pg_input_is_valid($1::text, $2::text), pg_input_is_valid($3::text, $4::text)`,
-				[row.p, domainOf(pattern.domain), `${row.u}`, domainOf(units.domain)]
+				[row.p, pattern.qualified, `${row.u}`, units.qualified]
 			)
 			const [valid] = domains
 			if (valid === undefined) {

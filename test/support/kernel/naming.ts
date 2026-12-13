@@ -385,10 +385,38 @@ type DomainNames =
 	  }
 	| { readonly kind: "brand"; readonly domain: DomainName; readonly law: LawId }
 
-/** The text refinement domain that types a column, and the CHECK constraint that holds the column's values to it. */
+/**
+ * A declared domain's names under an installation (Names `domain`): its DomainNames, and `qualified`, the name a
+ * statement spells it by in the schema that installation's own CREATE DOMAIN places it in (createdDomain). Only an
+ * installation's names hold it, so no spelling of a domain is made from a schema the caller chose.
+ */
+type InstalledDomainNames = DomainNames & { readonly qualified: string }
+
+/**
+ * The text refinement domain that types a column, `qualified` as a statement spells it in the schema the installation
+ * creates it in (createdDomain), and the CHECK constraint that holds the column's values to it.
+ */
 export interface ColumnTextDomain {
 	readonly domain: DomainName
+	readonly qualified: string
 	readonly constraint: ConstraintName
+}
+
+/**
+ * The domain `name` as a statement spells it, qualified by the schema the installation's own CREATE DOMAIN places it
+ * in, read off its statements rather than restated by a rule of where domains stand, so a test's cast to a domain
+ * names it wherever the installer puts it; a domain the installation does not create is the test's error.
+ */
+const createdDomain = (installation: Installation, name: DomainName): string => {
+	const [created, ...more] = Arr.flatMap(installation.statements, (s) =>
+		s.kind === "createDomain" && s.name.name === name ? [s.name] : []
+	)
+	if (created === undefined || more.length > 0) {
+		throw new Error(
+			`the test names the domain ${name}, which the installation creates ${more.length + (created === undefined ? 0 : 1)} times, not once`
+		)
+	}
+	return `${quoteIdent(created.schema)}.${quoteIdent(created.name)}`
 }
 
 type RangeCheck =
@@ -397,6 +425,8 @@ type RangeCheck =
 	| { readonly kind: "endpoint"; readonly domain: string }
 
 export interface Names extends LawNames {
+	/** A declared domain's names, `qualified` where this installation creates it (InstalledDomainNames). */
+	readonly domain: (domain: string) => InstalledDomainNames
 	readonly installation: Installation
 	/** A law of the installation as an outcome names it (types/changeset Law). */
 	readonly described: (law: LawId) => Law
@@ -1106,6 +1136,10 @@ const namesOver = (installation: Installation, schema: string): Names => {
 	}
 	return {
 		...laws,
+		domain: (domain) => {
+			const named = laws.domain(domain)
+			return { ...named, qualified: createdDomain(installation, named.domain) }
+		},
 		installation,
 		stampCall: stamp,
 		described: (law) => {
@@ -1148,7 +1182,11 @@ const namesOver = (installation: Installation, schema: string): Names => {
 				columnIdent(relation, field),
 				`${relation.name}.${field}`
 			)
-			return { domain: assigned.name, constraint: assigned.constraint }
+			return {
+				domain: assigned.name,
+				qualified: createdDomain(installation, assigned.name),
+				constraint: assigned.constraint
+			}
 		},
 		patternLaw: (relation, field) =>
 			identifierOf(
