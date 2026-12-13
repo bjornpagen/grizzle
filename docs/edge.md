@@ -115,9 +115,11 @@ is not the role's session (403).
 
 The module's `endpoints` export (packages/edge/src/generated.ts) lists each HTTP endpoint with its role, its program
 (a read, a page or a write), its JSON Schemas, its body's byte bound and `authorize`: the endpoint's whole typed path,
-printed by the engine, so the edge calls nothing at an unknown type. `authorize(payload)` decodes the role's claims
-from the verified session (refused: 403) and returns the call, its principal fixed (`R.principal`); the call's `run`
-decodes the body's JSON into the program's input (refused: `InputRefused` with the member's path), runs it (`R.read`,
+printed by the engine with the edge's helpers (`authorize.read`, `authorize.page`, `authorize.write`, each taking the
+program, its role and its JSON codecs), so the edge calls nothing at an unknown type and a generated module holds no
+Effect of its own. `authorize(payload)` decodes the role's claims
+from the verified session (refused: 403) and returns the call, its principal fixed (`R.principal`); the call's `input` decodes the body's JSON into the program's
+input (refused: `InputRefused` with the member's path) before anything runs, and its `run` runs it (`R.read`,
 `R.page`, `R.write`) and encodes its output. A module the engine never emits is refused when the Worker's module is
 evaluated, so it never deploys: an endpoint whose program its role may not run, two endpoints or MCP endpoints at one path, a
 tool naming no endpoint, two tools of one name, a view outside `ui://` or two at one URI, a tool rendering a view its
@@ -164,9 +166,22 @@ streams progress). It speaks MCP 2026-07-28 statelessly and, for plain tool call
   2025-06-18 where it asks for it); a client's error is a JSON-RPC error in a 200, as those revisions answer;
 - any other revision is 400 and `UnsupportedProtocolVersion` (-32022), listing the three;
 - a notification is 202 with no body; GET and DELETE are 405;
-- `tools/list` lists each tool with its endpoint's JSON Schemas; a tool rendering an MCP Apps view carries
-  `_meta.ui.resourceUri` and `visibility`; `resources/list` and `resources/read` serve the views as
-  `text/html;profile=mcp-app` with their `_meta.ui.csp` [mcp-apps];
+- `tools/list` lists each tool with its endpoint's JSON Schemas and its MCP Apps `_meta.ui`: a tool rendering an
+  app states `resourceUri` and `visibility`, a viewless tool `visibility` alone, a tool of no ui nothing [mcp-apps];
+- resources are a text (`grizzle://<login>/<name>`, `text/plain`) or an app (`ui://<login>/<name>`,
+  `text/html;profile=mcp-app`, an HTML5 document) whose `_meta.ui` states its CSP (connect, resource, frame and
+  base-URI domains, its empty lists left out), the permissions it asks and its border (`prefersBorder`, left out
+  where the host decides). A CSP source is an origin as written (`https://` and a DNS host, no address, path or port)
+  or a setting `mount`'s `mcpSettings` binds at deploy (a media host fixed per deployment); a setting left unbound,
+  bound to no origin, or bound where no app names it throws at mount, as do an app that is no HTML5 document and a
+  tool rendering an app its MCP endpoint lacks;
+- a write's tool may ask a person to confirm each call (`confirm: { kind: "elicit", message, fields }`): over
+  2026-07-28 to a client declaring form elicitation, the first call answers `input_required` with an
+  `elicitation/create` form whose message states the tool's words and the call's exact arguments, verbatim, and no
+  `requestState`; the retry carries the accept (`inputResponses.confirm`) and the arguments in one request, and the
+  write runs on exactly those. A decline, a cancel or content the form did not ask is the tool's error (`Unconfirmed`,
+  `why`); an answer that is no elicitation result is -32602; a 2025 request or a client without form elicitation is
+  -32021 naming the capability, and nothing runs. The input is decoded before anything is asked;
 - `tools/call` is the endpoint's call; a runtime error or a refused input is the tool's result with `isError: true`
   and the error as `structuredContent`; an unauthenticated call is the HTTP 401.
 

@@ -21,7 +21,7 @@ interface Serving<S> {
 }
 
 /** A Web request handler over an endpoints module: a request and how it is mounted, to its response. */
-type Handler<S> = (request: Request, serving: Serving<S>) => Promise<Response>
+export type Handler<S> = (request: Request, serving: Serving<S>) => Promise<Response>
 
 const toResponse = (answer: Answer): HttpServerResponse.HttpServerResponse =>
 	answer.body.kind === "json"
@@ -84,9 +84,12 @@ const route = <S>(tables: Tables<S>, serving: Serving<S>, request: Request): Rou
  * built; a routed one is mounted with its services (Serving.provide): its session verified before any byte of its body
  * is read, then its call or exchange.
  */
-export const handlerOf = <S>(module: Endpoints<S>): Handler<S> => {
+export const handlerOf = <S>(
+	module: Endpoints<S>,
+	mcpSettings: { readonly [name: string]: string }
+): Handler<S> => {
 	const tables = Result.getOrThrowWith(
-		tablesOf(module),
+		tablesOf(module, mcpSettings),
 		(fault) => new Error(`grizzle-edge: the endpoints module is not the engine's: ${fault}`)
 	)
 	const appFor = (serving: Serving<S>) =>

@@ -2,9 +2,10 @@ import * as R from "@bjornpagen/grizzle-run"
 import { Duration, Effect, Layer, type Scope } from "effect"
 import type { Signature } from "effect/crypto"
 import type * as Pg from "pg"
+import type { Query } from "#edge/authorize.ts"
 import { type ClerkConfig, type ClerkKeys, clerkCrypto } from "#edge/clerk.ts"
 import type { Endpoints } from "#edge/generated.ts"
-import { handlerOf, providing } from "#edge/host.ts"
+import { type Handler, handlerOf, providing } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
 import { listen } from "#edge/node.ts"
 import type { Hyperdrive, WorkerContext } from "#edge/runtime.ts"
@@ -59,9 +60,6 @@ export interface NodeMounted extends Mounted {
 	readonly listen: (port: number) => Effect.Effect<string, never, Scope.Scope>
 }
 
-/** What a mounted module's calls need: the runtime's QueryDb and the call's Deadline. */
-export type Query = R.QueryDb | R.Deadline
-
 const clerkKeys = <Env>(clerk: ClerkConfig<Env>, env: Env): ClerkKeys => ({
 	issuer: clerk.issuer,
 	pem: clerk.jwtKey(env),
@@ -71,10 +69,10 @@ const clerkKeys = <Env>(clerk: ClerkConfig<Env>, env: Env): ClerkKeys => ({
 
 const workers = <Env>(
 	module: Endpoints<Query>,
+	handler: Handler<Query | Signature.Signature>,
 	clerk: ClerkConfig<Env>,
 	host: WorkersHost<Env>
 ): Worker<Env> => {
-	const handler = handlerOf<Query | Signature.Signature>(module)
 	const sla = Duration.millis(module.login.slaMillis)
 	const isolates = new Map<string, R.CloudflareIsolate>()
 	return {
@@ -102,11 +100,11 @@ const workers = <Env>(
 /** A long-lived process's mount over its pools (built once, kept), every call within the login's SLA. */
 const pooled = <Env>(
 	module: Endpoints<Query>,
+	handler: Handler<Query | Signature.Signature>,
 	clerk: ClerkConfig<Env>,
 	env: Env,
 	pools: Layer.Layer<R.QueryDb | R.CopyDb>
 ): Mounted => {
-	const handler = handlerOf<Query | Signature.Signature>(module)
 	const sla = Duration.millis(module.login.slaMillis)
 	const services = kept(pools.pipe(Layer.merge(clerkCrypto)))
 	const sessions = clerkSessions(clerkKeys(clerk, env))
@@ -138,12 +136,14 @@ interface MountedBy<Env> {
 /** Each host's mount, by its kind. */
 const mounters = <Env>(
 	module: Endpoints<Query>,
+	handler: Handler<Query | Signature.Signature>,
 	clerk: ClerkConfig<Env>
 ): { readonly [K in keyof Hosts<Env>]: (host: Hosts<Env>[K]) => MountedBy<Env>[K] } => ({
-	workers: (host) => workers(module, clerk, host),
+	workers: (host) => workers(module, handler, clerk, host),
 	node: (host) => {
 		const mounted = pooled(
 			module,
+			handler,
 			clerk,
 			host.env,
 			R.NodeDb.layer({
@@ -157,6 +157,7 @@ const mounters = <Env>(
 	vercel: (host) =>
 		pooled(
 			module,
+			handler,
 			clerk,
 			host.env,
 			R.VercelDb.layer({
@@ -172,10 +173,22 @@ const mounters = <Env>(
 /**
  * Mounts an endpoints module on its host (Host), every request's session a verified Clerk session token, every call
  * run by grizzle's runtime within the login's SLA (R.Deadline), the module's tables built once (host.ts handlerOf).
+ * `mcpSettings` binds, at deploy, each CSP setting the module's apps name (an origin per deployment, such as a
+ * signed media host); a setting left unbound, bound to no origin, or bound where no app names it throws here.
  * The host's kind decides what it answers: a Worker (`workers`), a Node process's handler and server (`node`), a
  * Vercel function's handler (`vercel`).
  */
 export const mount = <Env, K extends keyof Hosts<Env>>(
 	module: Endpoints<Query>,
-	options: { readonly clerk: ClerkConfig<Env>; readonly kind: K; readonly host: Hosts<Env>[K] }
-): MountedBy<Env>[K] => mounters(module, options.clerk)[options.kind](options.host)
+	options: {
+		readonly clerk: ClerkConfig<Env>
+		readonly mcpSettings: { readonly [name: string]: string }
+		readonly kind: K
+		readonly host: Hosts<Env>[K]
+	}
+): MountedBy<Env>[K] =>
+	mounters(
+		module,
+		handlerOf<Query | Signature.Signature>(module, options.mcpSettings),
+		options.clerk
+	)[options.kind](options.host)

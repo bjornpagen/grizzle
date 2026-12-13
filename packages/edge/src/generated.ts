@@ -4,14 +4,14 @@ import type { Effect } from "effect"
 import type { CallError } from "#edge/errors.ts"
 
 /**
- * What the edge serves of a generated module (`<m>.schema.g.js`): its `endpoints` export, which the engine's
- * Grizzle.Emit.Endpoints emits only with each endpoint's access proofs (ReadsWithin, WritesWithin, ErrorChannelWithin):
+ * What the edge serves of a generated module (`<m>.schema.g.js`): one `<login>Endpoints` export per login it serves (a module may serve two logins), which the engine's
+ * Grizzle.Emit.Http and Grizzle.Emit.Mcp emit only with each endpoint's access proofs (ReadsWithin, WritesWithin, ErrorChannelWithin):
  * the login every endpoint is mounted under, its HTTP endpoints and its MCP endpoints. The edge serves exactly what it
  * lists, reads it as data and holds no compiler logic. `S` is what an endpoint's call needs: the runtime's
  * `QueryDb | Deadline` in a generated module, a model's in a test.
  *
  * PROVISIONAL (lane NEXT-EDGE's half of the generated-module contract, beside NEXT-RUN's docs/generated-module.md):
- * C-EMIT's Grizzle.Emit.Endpoints prints this shape; a change to it is made here and in that document together.
+ * C-EMIT's Grizzle.Emit.Http and Grizzle.Emit.Mcp print this shape; a change to it is made here and in that document together.
  */
 export interface Endpoints<S> {
 	readonly login: R.Login<string, unknown>
@@ -46,16 +46,24 @@ export interface HttpEndpoint<S> {
 	readonly authorize: (payload: JsonObject) => R.Encoded<EndpointCall<S>>
 }
 
-/** An authorized call of an endpoint: its body's JSON to its output's, or the call's error. */
+/**
+ * An authorized call of an endpoint: its body's JSON decoded into the program's input (refused with the member's
+ * path, before anything runs), and then, decoded, the call itself: the program run, its output as JSON.
+ */
 export interface EndpointCall<S> {
-	readonly run: (json: Json) => Effect.Effect<Json, CallError, S>
+	readonly input: (json: Json) => R.Encoded<PreparedCall<S>>
+}
+
+/** A call whose input decoded: run, it answers the program's output as JSON or the call's error. */
+export interface PreparedCall<S> {
+	readonly run: Effect.Effect<Json, CallError, S>
 }
 
 /**
  * An MCP endpoint: its name (its endpoint is `/mcp/<name>`), its description, what its MCP Apps views may call (`reads`:
  * only tools whose programs read, which the engine's Check.Access proves and the edge refuses otherwise at mount;
  * `readsAndWrites`: any of its tools), the most bytes one JSON-RPC request to it may hold (its tools' largest input
- * bound and the envelope's, which the engine sums), its tools and the MCP Apps views its tools render with. A tool is
+ * bound and the envelope's, which the engine sums), its tools and its resources (a text, or an MCP Apps view a tool renders with). A tool is
  * an HTTP endpoint of the module, called as its role.
  */
 export interface McpEndpoint {
@@ -64,39 +72,111 @@ export interface McpEndpoint {
 	readonly appAccess: "reads" | "readsAndWrites"
 	readonly maxRequestBytes: number
 	readonly tools: ReadonlyArray<McpTool>
-	readonly views: ReadonlyArray<McpView>
+	readonly resources: ReadonlyArray<McpResource>
 }
 
-/** A tool: its name, the HTTP endpoint it calls, by path, and whether it renders an MCP Apps view (McpToolUi). */
+/**
+ * A tool: its name, the HTTP endpoint it calls, by path, whether it renders an MCP Apps view (McpToolUi), and whether a
+ * person confirms each call before it runs (McpConfirm).
+ */
 export interface McpTool {
 	readonly name: string
 	readonly endpoint: string
 	readonly ui: McpToolUi
+	readonly confirm: McpConfirm
 }
 
 /**
- * How a tool shows its result: as content alone (`plain`, callable by the model and by apps, MCP Apps' default), or in
- * a view, the `ui://` resource it names, the tool callable by the model and the view or by the view alone (MCP Apps
- * `_meta.ui.visibility`).
+ * Whether a call is confirmed by a person before it runs: `none`; or `elicit`, a write's alone, asked over MCP
+ * 2026-07-28's form elicitation (MRTR): the form states `message` and the call's exact arguments, and asks `fields`;
+ * the accept and the arguments arrive in one request, and the write runs on exactly those arguments. A client of a 2025
+ * revision, or one that declares no form elicitation, is refused (-32021) and nothing runs.
  */
-export type McpToolUi =
-	| { readonly kind: "plain" }
+export type McpConfirm =
+	| { readonly kind: "none" }
 	| {
-			readonly kind: "view"
-			readonly resourceUri: string
-			readonly visibility: ReadonlyArray<"model" | "app">
+			readonly kind: "elicit"
+			readonly message: string
+			readonly fields: ReadonlyArray<McpConfirmField>
 	  }
 
+/** A field a confirmation form asks, every one required: a yes or no, a text, or one of its options. */
+export type McpConfirmField =
+	| {
+			readonly kind: "boolean" | "text"
+			readonly name: string
+			readonly title: string
+			readonly description: string
+	  }
+	| {
+			readonly kind: "choice"
+			readonly name: string
+			readonly title: string
+			readonly description: string
+			readonly options: readonly [McpConfirmOption, ...ReadonlyArray<McpConfirmOption>]
+	  }
+
+/** One option of a choice field: the value it answers and its title. */
+export interface McpConfirmOption {
+	readonly value: string
+	readonly title: string
+}
+
 /**
- * An MCP Apps view: a `ui://` resource whose text is one HTML5 document, its name, and the origins its content
- * security policy admits (MCP Apps `_meta.ui.csp`), each list possibly empty.
+ * How a tool meets MCP Apps (ext-apps 2026-01-26): `none`, content alone, callable by the model and by apps (MCP Apps'
+ * default); `app`, rendered in one of its MCP endpoint's app resources, by name, callable as `visibility` says; or
+ * `viewless`, no view of its own, callable by the model alone or by views alone (`visibility`).
  */
-export interface McpView {
-	readonly uri: string
-	readonly name: string
-	readonly html: string
-	readonly csp: {
-		readonly connectDomains: ReadonlyArray<string>
-		readonly resourceDomains: ReadonlyArray<string>
-	}
+export type McpToolUi =
+	| { readonly kind: "none" }
+	| { readonly kind: "app"; readonly resource: string; readonly visibility: McpVisibility }
+	| { readonly kind: "viewless"; readonly visibility: McpVisibility }
+
+/** Who may call a tool: the model, apps (views), or both; never neither. */
+export type McpVisibility = readonly ["model"] | readonly ["app"] | readonly ["model", "app"]
+
+/**
+ * A resource of an MCP endpoint, by name: a `text` (`grizzle://<login>/<name>`, plain text), or an `app`, an MCP Apps
+ * view (`ui://<login>/<name>`, `text/html;profile=mcp-app`): its HTML5 document, its content security policy's four
+ * lists of sources, the permissions it asks, and its border.
+ */
+export type McpResource =
+	| {
+			readonly kind: "text"
+			readonly name: string
+			readonly description: string
+			readonly text: string
+	  }
+	| {
+			readonly kind: "app"
+			readonly name: string
+			readonly description: string
+			readonly html: string
+			readonly csp: McpCsp
+			readonly permissions: McpPermissions
+			readonly border: "visible" | "none" | "host"
+	  }
+
+/** An app's content security policy (MCP Apps `_meta.ui.csp`): each list's sources, any list possibly empty. */
+export interface McpCsp {
+	readonly connectDomains: ReadonlyArray<CspSource>
+	readonly resourceDomains: ReadonlyArray<CspSource>
+	readonly frameDomains: ReadonlyArray<CspSource>
+	readonly baseUriDomains: ReadonlyArray<CspSource>
+}
+
+/**
+ * One source of a CSP list: an origin as the schema wrote it (`https://<dns host>`, no address, path or port), or a
+ * setting the mount binds at deploy (`mcpSettings`), an origin fixed per deployment, such as a signed media host.
+ */
+export type CspSource =
+	| { readonly kind: "origin"; readonly origin: string }
+	| { readonly kind: "setting"; readonly name: string }
+
+/** The device permissions an app asks (MCP Apps `_meta.ui.permissions`), each asked or not. */
+export interface McpPermissions {
+	readonly camera: boolean
+	readonly microphone: boolean
+	readonly geolocation: boolean
+	readonly clipboardWrite: boolean
 }

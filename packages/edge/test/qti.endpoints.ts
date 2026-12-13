@@ -78,7 +78,7 @@ export const insertItem: R.Write<Item, { readonly inserted: Item }, "Item.key", 
 }
 
 /** The author's claims: a verified payload's `sub`, a `user_` id. */
-const author: R.Role<"author", AuthorClaims> = {
+export const author: R.Role<"author", AuthorClaims> = {
 	name: "author",
 	dbRole: "qti_author",
 	json: (claims) => writeJson(jsonObject([["sub", claims.sub]])),
@@ -131,7 +131,7 @@ const itemJson = (item: Item): Json =>
 	])
 
 /** The JSON of an Item, or the member it fails at. */
-const itemOf = (json: Json): R.Encoded<Item> => {
+export const itemOf = (json: Json): R.Encoded<Item> => {
 	if (!isObject(json)) {
 		return refused([], "is no object")
 	}
@@ -163,6 +163,17 @@ const authorized =
 		return claims.tag === "Encoded" ? encoded(call(R.principal(author, claims.value))) : claims
 	}
 
+/** The list's input: none. */
+export const encodedEmpty: R.Encoded<Record<string, never>> = encoded({})
+
+/** The list's output as JSON. */
+export const listJson = (rows: ReadonlyArray<Item>): Json =>
+	jsonObject([["rows", jsonArray(Arr.map(rows, itemJson))]])
+
+/** The insert's output as JSON. */
+export const insertedJson = (outcome: { readonly inserted: Item }): Json =>
+	jsonObject([["inserted", itemJson(outcome.inserted)]])
+
 export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 	login: web,
 	http: [
@@ -173,10 +184,12 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 			program: listItems,
 			description: "The items, in key order.",
 			authorize: authorized((who) => ({
-				run: () =>
-					Effect.map(runs.list(who), (rows) =>
-						jsonObject([["rows", jsonArray(Arr.map(rows, itemJson))]])
-					)
+				input: () =>
+					encoded({
+						run: Effect.map(runs.list(who), (rows) =>
+							jsonObject([["rows", jsonArray(Arr.map(rows, itemJson))]])
+						)
+					})
 			})),
 			inputSchema: jsonObject([
 				["type", "object"],
@@ -208,13 +221,15 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 			program: insertItem,
 			description: "Insert an item.",
 			authorize: authorized((who) => ({
-				run: (json) => {
+				input: (json) => {
 					const item = itemOf(json)
 					return item.tag === "InputRefused"
-						? Effect.fail(new R.InputRefused({ fault: item.fault }))
-						: Effect.map(runs.insert(item.value, who), (outcome) =>
-								jsonObject([["inserted", itemJson(outcome.inserted)]])
-							)
+						? item
+						: encoded({
+								run: Effect.map(runs.insert(item.value, who), (outcome) =>
+									jsonObject([["inserted", itemJson(outcome.inserted)]])
+								)
+							})
 				}
 			})),
 			inputSchema: itemSchema,
@@ -237,16 +252,61 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 				{
 					name: "list_items",
 					endpoint: "/web/author/Item.list",
-					ui: { kind: "view", resourceUri: "ui://qti/items", visibility: ["model", "app"] }
+					ui: { kind: "app", resource: "items", visibility: ["model", "app"] },
+					confirm: { kind: "none" }
 				},
-				{ name: "insert_item", endpoint: "/web/author/Item.insert", ui: { kind: "plain" } }
-			],
-			views: [
 				{
-					uri: "ui://qti/items",
-					name: "Items",
+					name: "insert_item",
+					endpoint: "/web/author/Item.insert",
+					ui: { kind: "none" },
+					confirm: { kind: "none" }
+				},
+				{
+					name: "insert_item_confirmed",
+					endpoint: "/web/author/Item.insert",
+					ui: { kind: "none" },
+					confirm: {
+						kind: "elicit",
+						message: "Insert this item?",
+						fields: [
+							{
+								kind: "boolean",
+								name: "understood",
+								title: "I understand",
+								description: "The item is published."
+							}
+						]
+					}
+				}
+			],
+			resources: [
+				{
+					kind: "app",
+					name: "items",
+					description: "The items, as a list.",
 					html: "<!doctype html><html><body><ul id=items></ul></body></html>",
-					csp: { connectDomains: [], resourceDomains: [] }
+					csp: {
+						connectDomains: [],
+						resourceDomains: [
+							{ kind: "setting", name: "MEDIA_ORIGIN" },
+							{ kind: "origin", origin: "https://cdn.example.com" }
+						],
+						frameDomains: [],
+						baseUriDomains: []
+					},
+					permissions: {
+						camera: false,
+						microphone: false,
+						geolocation: false,
+						clipboardWrite: true
+					},
+					border: "visible"
+				},
+				{
+					kind: "text",
+					name: "guide",
+					description: "How items are written.",
+					text: "Write each item once."
 				}
 			]
 		}

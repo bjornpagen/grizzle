@@ -40,9 +40,10 @@ const oracleSessions: Sessions<never> = {
 export const serveOracle = <S>(
 	module: Endpoints<S>,
 	services: Kept<S>,
+	mcpSettings: { readonly [name: string]: string },
 	port: number
 ): Effect.Effect<{ readonly http: string; readonly mcp: string }, never, Scope.Scope> => {
-	const handler = handlerOf(module)
+	const handler = handlerOf(module, mcpSettings)
 	return Effect.map(
 		listen(
 			(request) =>

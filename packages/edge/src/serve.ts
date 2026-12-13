@@ -1,18 +1,28 @@
+import * as R from "@bjornpagen/grizzle-run"
 import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
-import { Array as Arr, Effect, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Record as Rec, Result } from "effect"
+import { appCallable, namedSettings, type MountedResource, mountedResource } from "#edge/apps.ts"
+import { confirmFieldsFault } from "#edge/confirm.ts"
 import { type CallError, RequestRefused } from "#edge/errors.ts"
-import type { Endpoints, HttpEndpoint, McpEndpoint, McpTool, McpView } from "#edge/generated.ts"
+import type {
+	Endpoints,
+	HttpEndpoint,
+	PreparedCall,
+	McpEndpoint,
+	McpTool
+} from "#edge/generated.ts"
 
 /** An HTTP endpoint as mounted. */
-interface Route<S> {
+export interface Route<S> {
 	readonly endpoint: HttpEndpoint<S>
 }
 
-/** An MCP endpoint as mounted: the mcp, its tools by name, each with the endpoint it calls, and its views by URI. */
+/** An MCP endpoint as mounted: the endpoint, its tools by name, each with the endpoint it calls, and its resources by URI. */
 export interface McpRoute<S> {
+	readonly login: string
 	readonly mcp: McpEndpoint
 	readonly tools: ReadonlyMap<string, { readonly tool: McpTool; readonly route: Route<S> }>
-	readonly views: ReadonlyMap<string, McpView>
+	readonly resources: ReadonlyMap<string, MountedResource>
 }
 
 /** An endpoints module as mounted: its login, its endpoints by path and its MCP endpoints by path (`/mcp/<name>`). */
@@ -32,7 +42,10 @@ const mcpPath = (mcp: McpEndpoint): string => `/mcp/${mcp.name}`
  * two tools of one name, a tool its MCP endpoint's apps may call (a plain tool, or one whose view's visibility holds `app`)
  * whose program writes, where the MCP endpoint lets its apps only read, a view outside `ui://`, two views of one URI, or a tool rendering a view its MCP endpoint lacks.
  */
-export const tablesOf = <S>(module: Endpoints<S>): Result.Result<Tables<S>, string> => {
+export const tablesOf = <S>(
+	module: Endpoints<S>,
+	settings: { readonly [name: string]: string }
+): Result.Result<Tables<S>, string> => {
 	const endpoints = new Map<string, Route<S>>()
 	for (const endpoint of module.http) {
 		if (!Arr.contains(endpoint.program.roles, endpoint.role)) {
@@ -51,15 +64,18 @@ export const tablesOf = <S>(module: Endpoints<S>): Result.Result<Tables<S>, stri
 		if (endpoints.has(path) || mcpEndpoints.has(path)) {
 			return Result.fail(`two endpoints or MCP endpoints are at ${path}`)
 		}
-		const views = new Map<string, McpView>()
-		for (const view of mcp.views) {
-			if (!Str.startsWith("ui://")(view.uri)) {
-				return Result.fail(`MCP endpoint ${mcp.name}'s view ${view.uri} is not a ui:// resource`)
+		const resources = new Map<string, MountedResource>()
+		const names = new Set<string>()
+		for (const resource of mcp.resources) {
+			if (names.has(resource.name)) {
+				return Result.fail(`MCP endpoint ${mcp.name} holds two resources named ${resource.name}`)
 			}
-			if (views.has(view.uri)) {
-				return Result.fail(`MCP endpoint ${mcp.name} holds two views at ${view.uri}`)
+			names.add(resource.name)
+			const mounted = mountedResource(module.login.name, resource, settings)
+			if (Result.isFailure(mounted)) {
+				return Result.fail(`MCP endpoint ${mcp.name}: ${mounted.failure}`)
 			}
-			views.set(view.uri, view)
+			resources.set(mounted.success.uri, mounted.success)
 		}
 		const tools = new Map<string, { readonly tool: McpTool; readonly route: Route<S> }>()
 		for (const tool of mcp.tools) {
@@ -75,35 +91,53 @@ export const tablesOf = <S>(module: Endpoints<S>): Result.Result<Tables<S>, stri
 			if (
 				mcp.appAccess === "reads" &&
 				endpoint.endpoint.program.tag === "Write" &&
-				(tool.ui.kind === "plain" || Arr.contains(tool.ui.visibility, "app"))
+				appCallable(tool.ui)
 			) {
 				return Result.fail(
 					`MCP endpoint ${mcp.name} lets its apps only read, and its tool ${tool.name} writes`
 				)
 			}
-			if (tool.ui.kind === "view" && !views.has(tool.ui.resourceUri)) {
+			const fieldsFault =
+				tool.confirm.kind === "elicit" ? confirmFieldsFault(tool.confirm.fields) : undefined
+			if (fieldsFault !== undefined) {
+				return Result.fail(`MCP endpoint ${mcp.name}'s tool ${tool.name}: ${fieldsFault}`)
+			}
+			if (tool.confirm.kind === "elicit" && endpoint.endpoint.program.tag !== "Write") {
 				return Result.fail(
-					`MCP endpoint ${mcp.name}'s tool ${tool.name} renders ${tool.ui.resourceUri}, which it holds no view of`
+					`MCP endpoint ${mcp.name}'s tool ${tool.name} asks a confirmation of a read`
+				)
+			}
+			if (
+				tool.ui.kind === "app" &&
+				resources.get(`ui://${module.login.name}/${tool.ui.resource}`)?.kind !== "app"
+			) {
+				return Result.fail(
+					`MCP endpoint ${mcp.name}'s tool ${tool.name} renders ${tool.ui.resource}, which is none of its apps`
 				)
 			}
 			tools.set(tool.name, { tool, route: endpoint })
 		}
-		mcpEndpoints.set(path, { mcp: mcp, tools, views })
+		mcpEndpoints.set(path, { login: module.login.name, mcp, tools, resources })
+	}
+	const named = namedSettings(Arr.flatMap(module.mcp, (mcp) => mcp.resources))
+	const unnamed = Arr.filter(Rec.keys(settings), (name) => !named.has(name))
+	if (unnamed.length > 0) {
+		return Result.fail(`the mount binds settings no app names: ${Arr.join(unnamed, ", ")}`)
 	}
 	return Result.succeed({ login: module.login, endpoints, mcpEndpoints })
 }
 
 /**
- * One call of an endpoint for a verified session's payload, its JSON input read by `json`, in this order, each refusal
- * before anything after it runs: the payload authorized as the endpoint's role (its claims decoded, refused as
- * `forbidden`); the body read (`json`); the call (the endpoint's `run`: its input decoded, refused as InputRefused with
- * the member's path, the program run, its output encoded).
+ * A call of an endpoint prepared for a verified session's payload, its JSON input read by `json`, in this order, each
+ * refusal before anything after it runs: the payload authorized as the endpoint's role (its claims decoded, refused as
+ * `forbidden`); the body read (`json`); the input decoded (refused as InputRefused with the member's path). Nothing has
+ * run: the prepared call's `run` runs the program.
  */
-export const callEndpoint = <S>(
+export const prepareEndpoint = <S>(
 	target: Route<S>,
 	payload: JsonObject,
 	json: Effect.Effect<Json, RequestRefused>
-): Effect.Effect<Json, RequestRefused | CallError, S> =>
+): Effect.Effect<PreparedCall<S>, RequestRefused | CallError> =>
 	Effect.gen(function* () {
 		const call = target.endpoint.authorize(payload)
 		if (call.tag === "InputRefused") {
@@ -113,5 +147,16 @@ export const callEndpoint = <S>(
 			})
 		}
 		const body = yield* json
-		return yield* call.value.run(body)
+		const prepared = call.value.input(body)
+		return prepared.tag === "InputRefused"
+			? yield* new R.InputRefused({ fault: prepared.fault })
+			: prepared.value
 	})
+
+/** One call of an endpoint: prepared (prepareEndpoint), then run. */
+export const callEndpoint = <S>(
+	target: Route<S>,
+	payload: JsonObject,
+	json: Effect.Effect<Json, RequestRefused>
+): Effect.Effect<Json, RequestRefused | CallError, S> =>
+	Effect.flatMap(prepareEndpoint(target, payload, json), (prepared) => prepared.run)

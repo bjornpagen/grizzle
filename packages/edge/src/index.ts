@@ -3,6 +3,7 @@
  * verified Clerk session whose typed claims are its programs' claims, each call run by grizzle's runtime over
  * node-postgres through a caching-disabled Hyperdrive.
  */
+export { type Authorize, authorize, type Query } from "#edge/authorize.ts"
 export type { ClerkConfig } from "#edge/clerk.ts"
 export { callStatus, refusalStatus, RequestRefused, type RefusalKind } from "#edge/errors.ts"
 export type * from "#edge/generated.ts"
@@ -13,7 +14,6 @@ export {
 	type VercelHost,
 	type WorkersHost,
 	type NodeMounted,
-	type Query,
 	type Mounted,
 	type Worker
 } from "#edge/mount.ts"

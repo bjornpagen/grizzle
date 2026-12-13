@@ -17,17 +17,23 @@ import type { Signature } from "effect/crypto"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { Jwk, Jws } from "effect/jose"
 import {
+	author,
+	encodedEmpty,
 	endpointsOver,
+	insertedJson,
 	insertItem,
 	type Item,
+	itemOf,
 	listItems,
+	listJson,
 	type Runs
 } from "#edge-test/qti.endpoints.ts"
+import { authorize, type Query } from "#edge/authorize.ts"
 import { clerkCrypto } from "#edge/clerk.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf, providing } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
-import { mount, type Query, type Mounted } from "#edge/mount.ts"
+import { mount, type Mounted } from "#edge/mount.ts"
 import { serveOracle } from "#edge/oracle.ts"
 import type { Hyperdrive } from "#edge/runtime.ts"
 import { clerkSessions } from "#edge/sessions.ts"
@@ -181,11 +187,14 @@ interface Env {
 	readonly HYPERDRIVE: Hyperdrive
 }
 
+/** The deploy-time settings the fixture's app names: its media origin. */
+const mcpSettings = { MEDIA_ORIGIN: "https://media.example.com" } as const
+
 /** A host serving `module` as a production mount does (Clerk's sessions), over the model's store. */
 const worker =
 	(store: Store, module: Endpoints<ModelDb>, lifetime: number) =>
 	(request: Request, env: Env): Promise<Response> =>
-		handlerOf<ModelDb | Signature.Signature>(module)(request, {
+		handlerOf<ModelDb | Signature.Signature>(module, mcpSettings)(request, {
 			sessions: clerkSessions({
 				issuer,
 				pem: env.CLERK_JWT_KEY,
@@ -278,7 +287,8 @@ const refusal = (kind: string): ((json: Json) => boolean) =>
 const always = (): boolean => true
 
 /** A modern MCP request to MCP endpoint qti, its headers mirroring its body (MCP 2026-07-28 streamable-http), then edited. */
-const modern =
+const modernAs =
+	(capabilities: Json) =>
 	(
 		method: string,
 		params: ReadonlyArray<readonly [string, Json]>,
@@ -312,7 +322,7 @@ const modern =
 							"_meta",
 							jsonObject([
 								["io.modelcontextprotocol/protocolVersion", "2026-07-28"],
-								["io.modelcontextprotocol/clientCapabilities", jsonObject([])]
+								["io.modelcontextprotocol/clientCapabilities", capabilities]
 							])
 						]
 					])
@@ -320,6 +330,30 @@ const modern =
 			])
 			return post("/mcp/qti", writeJson(body), edit(mirrored))
 		})
+
+const modern = modernAs(jsonObject([]))
+
+/** A modern request of a client that declares form elicitation. */
+const formClient = modernAs(jsonObject([["elicitation", jsonObject([["form", jsonObject([])]])]]))
+
+/** The confirmed tool's call of `args`, its answer `confirm` (none: the first round). */
+const confirmedCall = (args: Json, confirm: ReadonlyArray<readonly [string, Json]>) =>
+	formClient(
+		"tools/call",
+		[
+			["name", "insert_item_confirmed"],
+			["arguments", args],
+			...(confirm.length === 0
+				? []
+				: [["inputResponses", jsonObject([["confirm", jsonObject(confirm)]])] as const])
+		],
+		asIs
+	)
+
+const accepted = (content: Json): ReadonlyArray<readonly [string, Json]> => [
+	["action", "accept"],
+	["content", content]
+]
 
 const asIs = (
 	mirrored: ReadonlyArray<readonly [string, string]>
@@ -595,8 +629,8 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 			status: 200,
 			body: (json) =>
 				member(json, "result", "resultType") === "complete" &&
-				member(json, "result", "tools", 0, "_meta", "ui", "resourceUri") === "ui://qti/items",
-			holds: "list_items renders ui://qti/items"
+				member(json, "result", "tools", 0, "_meta", "ui", "resourceUri") === "ui://web/items",
+			holds: "list_items renders ui://web/items"
 		}
 	},
 	{
@@ -661,15 +695,177 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		}
 	},
 	{
-		name: "MCP resources/read of a view",
+		name: "a confirmed tool's first round: the form, the call's exact arguments in its message",
 		situation: "an MCP exchange",
 		...plain,
-		request: modern("resources/read", [["uri", "ui://qti/items"]], asIs),
+		request: confirmedCall(item("i_d", 'd "quoted"'), []),
 		expected: {
 			status: 200,
 			body: (json) =>
-				member(json, "result", "contents", 0, "mimeType") === "text/html;profile=mcp-app",
-			holds: "the view, text/html;profile=mcp-app"
+				member(json, "result", "resultType") === "input_required" &&
+				member(json, "result", "requestState") === undefined &&
+				member(json, "result", "inputRequests", "confirm", "params", "message") ===
+					`Insert this item?\n\ninsert_item_confirmed: ${writeJson(item("i_d", 'd "quoted"'))}`,
+			holds: "input_required, no requestState, the exact arguments"
+		}
+	},
+	{
+		name: "a confirmed tool accepted",
+		situation: "an MCP exchange",
+		...plain,
+		request: confirmedCall(item("i_e", "e"), accepted(jsonObject([["understood", true]]))),
+		expected: {
+			status: 200,
+			body: (json) =>
+				member(json, "result", "isError") === false &&
+				member(json, "result", "structuredContent", "inserted", "id") === "i_e",
+			holds: "inserted i_e"
+		}
+	},
+	{
+		name: "a confirmed tool declined",
+		situation: "an MCP exchange",
+		...plain,
+		request: confirmedCall(item("i_e", "e"), [["action", "decline"]]),
+		expected: {
+			status: 200,
+			body: (json) =>
+				member(json, "result", "isError") === true &&
+				member(json, "result", "structuredContent", "why") === "decline" &&
+				member(json, "result", "structuredContent", "retry") === "never",
+			holds: "Unconfirmed decline, retry never"
+		}
+	},
+	{
+		name: "a confirmed tool cancelled",
+		situation: "an MCP exchange",
+		...plain,
+		request: confirmedCall(item("i_e", "e"), [["action", "cancel"]]),
+		expected: {
+			status: 200,
+			body: (json) => member(json, "result", "structuredContent", "retry") === "safe",
+			holds: "Unconfirmed cancel, retry safe"
+		}
+	},
+	{
+		name: "a confirmed tool accepted with content the form did not ask",
+		situation: "an MCP exchange",
+		...plain,
+		request: confirmedCall(item("i_e", "e"), accepted(jsonObject([["understood", "yes"]]))),
+		expected: {
+			status: 200,
+			body: (json) => member(json, "result", "structuredContent", "why") === "content",
+			holds: "Unconfirmed content"
+		}
+	},
+	{
+		name: "a confirmed tool accepted with content that is no object",
+		situation: "an MCP exchange",
+		...plain,
+		request: confirmedCall(item("i_e", "e"), accepted(jsonNull)),
+		expected: { status: 400, body: rpcCode(-32602), holds: "Invalid params" }
+	},
+	{
+		name: "a confirmed tool called by a client whose form capability is null",
+		situation: "an MCP exchange",
+		...plain,
+		request: modernAs(jsonObject([["elicitation", jsonObject([["form", jsonNull]])]]))(
+			"tools/call",
+			[
+				["name", "insert_item_confirmed"],
+				["arguments", item("i_f", "f")]
+			],
+			asIs
+		),
+		expected: { status: 400, body: rpcCode(-32021), holds: "MissingRequiredClientCapability" }
+	},
+	{
+		name: "a confirmed tool answered with no elicitation result",
+		situation: "an MCP exchange",
+		...plain,
+		request: confirmedCall(item("i_e", "e"), [["action", "maybe"]]),
+		expected: { status: 400, body: rpcCode(-32602), holds: "Invalid params" }
+	},
+	{
+		name: "a confirmed tool's input refused before it is asked",
+		situation: "an MCP exchange",
+		...plain,
+		request: confirmedCall(item("bad id", "e"), []),
+		expected: {
+			status: 200,
+			body: (json) => member(json, "result", "structuredContent", "_tag") === "InputRefused",
+			holds: "InputRefused, never asked"
+		}
+	},
+	{
+		name: "a confirmed tool called by a client without form elicitation",
+		situation: "an MCP exchange",
+		...plain,
+		request: modern(
+			"tools/call",
+			[
+				["name", "insert_item_confirmed"],
+				["arguments", item("i_f", "f")]
+			],
+			asIs
+		),
+		expected: { status: 400, body: rpcCode(-32021), holds: "MissingRequiredClientCapability" }
+	},
+	{
+		name: "a confirmed tool called over a 2025 revision",
+		situation: "an MCP exchange",
+		...plain,
+		request: raw(
+			[
+				["id", jsonNumber("4")],
+				["method", "tools/call"],
+				[
+					"params",
+					jsonObject([
+						["name", "insert_item_confirmed"],
+						["arguments", item("i_f", "f")]
+					])
+				]
+			],
+			[["mcp-protocol-version", "2025-11-25"]]
+		),
+		expected: {
+			status: 200,
+			body: rpcCode(-32021),
+			holds: "MissingRequiredClientCapability, nothing run"
+		}
+	},
+	{
+		name: "MCP resources/read of a view",
+		situation: "an MCP exchange",
+		...plain,
+		request: modern("resources/read", [["uri", "ui://web/items"]], asIs),
+		expected: {
+			status: 200,
+			body: (json) =>
+				member(json, "result", "contents", 0, "mimeType") === "text/html;profile=mcp-app" &&
+				member(json, "result", "contents", 0, "_meta", "ui", "csp", "resourceDomains", 0) ===
+					"https://media.example.com" &&
+				member(json, "result", "contents", 0, "_meta", "ui", "csp", "connectDomains") ===
+					undefined &&
+				member(json, "result", "contents", 0, "_meta", "ui", "prefersBorder") === true &&
+				member(json, "result", "contents", 0, "_meta", "ui", "permissions", "clipboardWrite") !==
+					undefined &&
+				member(json, "result", "contents", 0, "_meta", "ui", "permissions", "camera") === undefined,
+			holds: "the view, its setting bound, its empty lists left out, its border and permissions"
+		}
+	},
+	{
+		name: "MCP resources/read of a text",
+		situation: "an MCP exchange",
+		...plain,
+		request: modern("resources/read", [["uri", "grizzle://web/guide"]], asIs),
+		expected: {
+			status: 200,
+			body: (json) =>
+				member(json, "result", "contents", 0, "mimeType") === "text/plain" &&
+				member(json, "result", "contents", 0, "text") === "Write each item once.",
+			holds: "the text, text/plain"
 		}
 	},
 	{
@@ -868,7 +1064,17 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 					module: {
 						...endpoints,
 						mcp: [
-							{ ...qtiMcp, tools: [{ name: "t", endpoint: "/nowhere", ui: { kind: "plain" } }] }
+							{
+								...qtiMcp,
+								tools: [
+									{
+										name: "t",
+										endpoint: "/nowhere",
+										ui: { kind: "none" },
+										confirm: { kind: "none" }
+									}
+								]
+							}
 						]
 					}
 				},
@@ -880,33 +1086,94 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 							{
 								...qtiMcp,
 								tools: [
-									{ name: "t", endpoint: list, ui: { kind: "plain" } },
-									{ name: "t", endpoint: insert, ui: { kind: "plain" } }
+									{ name: "t", endpoint: list, ui: { kind: "none" }, confirm: { kind: "none" } },
+									{ name: "t", endpoint: insert, ui: { kind: "none" }, confirm: { kind: "none" } }
 								]
 							}
 						]
 					}
 				},
 				{
-					name: "a view outside ui://",
+					name: "an app whose HTML is no document",
 					module: {
 						...endpoints,
 						mcp: [
 							{
 								...qtiMcp,
-								tools: [],
-								views: Arr.map(qtiMcp.views, (view) => ({ ...view, uri: "https://x/items" }))
+								resources: Arr.map(qtiMcp.resources, (r) =>
+									r.kind === "app" ? { ...r, html: "<ul></ul>" } : r
+								)
 							}
 						]
 					}
 				},
 				{
-					name: "a tool rendering a view its MCP endpoint lacks",
-					module: { ...endpoints, mcp: [{ ...qtiMcp, views: [] }] }
+					name: "an app whose CSP names no origin",
+					module: {
+						...endpoints,
+						mcp: [
+							{
+								...qtiMcp,
+								resources: Arr.map(qtiMcp.resources, (r) =>
+									r.kind === "app"
+										? {
+												...r,
+												csp: {
+													...r.csp,
+													connectDomains: [{ kind: "origin", origin: "https://10.0.0.1" }]
+												}
+											}
+										: r
+								)
+							}
+						]
+					}
+				},
+				{
+					name: "a tool rendering an app its MCP endpoint lacks",
+					module: { ...endpoints, mcp: [{ ...qtiMcp, resources: [] }] }
+				},
+				{
+					name: "a tool rendering a text resource",
+					module: {
+						...endpoints,
+						mcp: [
+							{
+								...qtiMcp,
+								tools: Arr.map(qtiMcp.tools, (t) =>
+									t.ui.kind === "app"
+										? { ...t, ui: { kind: "app", resource: "guide", visibility: ["model"] } }
+										: t
+								)
+							}
+						]
+					}
 				},
 				{
 					name: "an MCP endpoint whose apps may only read, with a tool that writes",
 					module: { ...endpoints, mcp: [{ ...qtiMcp, appAccess: "reads" }] }
+				},
+				{
+					name: "a confirmation asking one field twice",
+					module: {
+						...endpoints,
+						mcp: [
+							{
+								...qtiMcp,
+								tools: Arr.map(qtiMcp.tools, (t) =>
+									t.confirm.kind === "elicit"
+										? {
+												...t,
+												confirm: {
+													...t.confirm,
+													fields: [...t.confirm.fields, ...t.confirm.fields]
+												}
+											}
+										: t
+								)
+							}
+						]
+					}
 				},
 				{
 					name: "an MCP endpoint at an endpoint's path",
@@ -914,10 +1181,33 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 				}
 			]
 
+/** Settings a mount of the fixture module cannot bind: one left unbound, one bound to no origin, one no app names. */
+export const brokenSettings: ReadonlyArray<{
+	readonly name: string
+	readonly settings: { readonly [name: string]: string }
+}> = [
+	{ name: "MEDIA_ORIGIN unbound", settings: {} },
+	{
+		name: "MEDIA_ORIGIN bound to no origin",
+		settings: { MEDIA_ORIGIN: "http://media.example.com/path" }
+	},
+	{ name: "a setting no app names", settings: { ...mcpSettings, UNUSED: "https://x.example.com" } }
+]
+
+/** Whether mounting the fixture module with `settings` throws. */
+export const settingsRefused = (settings: { readonly [name: string]: string }): boolean => {
+	try {
+		handlerOf(endpoints, settings)
+		return false
+	} catch {
+		return true
+	}
+}
+
 /** Whether mounting `module` throws, as a Worker's module evaluation would. */
 export const mountRefuses = (module: Endpoints<ModelDb>): boolean => {
 	try {
-		handlerOf(module)
+		handlerOf(module, mcpSettings)
 		return false
 	} catch {
 		return true
@@ -956,7 +1246,7 @@ export const oracleAnswer = (c: OracleCase): Effect.Effect<number> =>
 		Effect.gen(function* () {
 			const services = kept(Layer.succeed(ModelDb, { items: new Map(), reachable: true }))
 			yield* Effect.addFinalizer(() => Effect.promise(() => services.dispose()))
-			const mounted = yield* serveOracle(endpoints, services, 0)
+			const mounted = yield* serveOracle(endpoints, services, mcpSettings, 0)
 			const headers: Record<string, string> =
 				c.claims.kind === "header" ? { "x-oracle-claims": c.claims.value } : {}
 			const response = yield* HttpClient.execute(
@@ -969,11 +1259,27 @@ export const oracleAnswer = (c: OracleCase): Effect.Effect<number> =>
 		})
 	)
 
-/** The fixture module over grizzle's runtime itself: its programs run by R.read and R.write. */
-const runtimeEndpoints: Endpoints<Query> = endpointsOver<Query>({
-	list: (who) => R.read(listItems, {}, who),
-	insert: (written, who) => R.write(insertItem, written, who)
-})
+/**
+ * The fixture module over grizzle's runtime itself, each endpoint's authorize built as a generated module builds it,
+ * by the edge's authorize helpers (authorize.read, authorize.write) over R.read and R.write.
+ */
+const runtimeEndpoints: Endpoints<Query> = ((): Endpoints<Query> => {
+	const over = endpointsOver<Query>({
+		list: (who) => R.read(listItems, {}, who),
+		insert: (written, who) => R.write(insertItem, written, who)
+	})
+	return {
+		...over,
+		http: Arr.map(over.http, (endpoint) =>
+			endpoint.path === list
+				? {
+						...endpoint,
+						authorize: authorize.read(listItems, author, () => encodedEmpty, listJson)
+					}
+				: { ...endpoint, authorize: authorize.write(insertItem, author, itemOf, insertedJson) }
+		)
+	}
+})()
 
 /** A database no host can reach: nothing listens on port 1. */
 const unreachable = "postgresql://web@127.0.0.1:1/qti"
@@ -1033,6 +1339,7 @@ export const hostAnswer = (
 				case "workers": {
 					const mounted = mount(runtimeEndpoints, {
 						clerk,
+						mcpSettings,
 						kind: "workers",
 						host: {
 							hyperdrive: () => ({ connectionString: unreachable }),
@@ -1048,6 +1355,7 @@ export const hostAnswer = (
 				case "node over HTTP": {
 					const node = mount(runtimeEndpoints, {
 						clerk,
+						mcpSettings,
 						kind: "node",
 						host: { env, connection: { connectionString: unreachable }, deploymentId: "test" }
 					})
@@ -1068,6 +1376,7 @@ export const hostAnswer = (
 				case "vercel": {
 					const vercel = mount(runtimeEndpoints, {
 						clerk,
+						mcpSettings,
 						kind: "vercel",
 						host: {
 							env,
@@ -1086,3 +1395,74 @@ export const hostAnswer = (
 			}
 		})
 	)
+
+/** Titles a confirmation form must show verbatim: quotes, a backslash, a control character, astral and combining text. */
+export const confirmTitles: ReadonlyArray<string> = [
+	"plain",
+	'a "quoted" title',
+	"back\\slash",
+	"tab\tand\nnewline",
+	"émoji 🐻 and é",
+	"<script>alert(1)</script>",
+	""
+]
+
+/**
+ * Two rounds of the confirmed tool for an item titled `title`: the first round's form message, and the store's item
+ * after the second round accepts the same arguments.
+ */
+export const confirmRoundTrip = (
+	title: string
+): Effect.Effect<{
+	readonly form: Json | undefined
+	readonly expected: string
+	readonly stored: Item | undefined
+}> =>
+	Effect.gen(function* () {
+		const k = yield* keys
+		const store: Store = { items: new Map(), reachable: true }
+		const args = item("i_round", title)
+		const ask = (request: Effect.Effect<Request>): Effect.Effect<Json> =>
+			Effect.gen(function* () {
+				const sent = yield* request
+				const response = yield* Effect.promise(() =>
+					worker(store, endpoints, farFuture)(sent, envOf(k))
+				)
+				const text = yield* Effect.promise(() => response.text())
+				const read = readJson(text)
+				return read.tag === "Read" ? read.value : jsonNull
+			})
+		const first = yield* ask(confirmedCall(args, [])(k))
+		yield* ask(confirmedCall(args, accepted(jsonObject([["understood", true]])))(k))
+		return {
+			form: member(first, "result", "inputRequests", "confirm", "params", "message"),
+			expected: `Insert this item?\n\ninsert_item_confirmed: ${writeJson(args)}`,
+			stored: store.items.get("i_round")
+		}
+	})
+
+/** Texts and whether each is a CSP origin as grizzle reads one (apps.ts isCspOrigin). */
+export const originCases: ReadonlyArray<{ readonly text: string; readonly origin: boolean }> = [
+	{ text: "https://media.example.com", origin: true },
+	{ text: "https://a-b.example.co", origin: true },
+	{ text: "https://xn--bcher-kva.example", origin: true },
+	{ text: "http://media.example.com", origin: false },
+	{ text: "https://*.example.com", origin: false },
+	{ text: "https://a;script-src.example.com", origin: false },
+	{ text: "https://a,b.example.com", origin: false },
+	{ text: "https://a'b.example.com", origin: false },
+	{ text: "https://a_b.example.com", origin: false },
+	{ text: "https://example.com.", origin: false },
+	{ text: "https://localhost", origin: false },
+	{ text: "https://127.0.0.1", origin: false },
+	{ text: "https://0x7f.0.0.1", origin: false },
+	{ text: "https://127.0.0.1..", origin: false },
+	{ text: "https://-example.com", origin: false },
+	{ text: "https://example-.com", origin: false },
+	{ text: `https://${Str.repeat(64)("a")}.example.com`, origin: false },
+	{ text: "https://example.com:8443", origin: false },
+	{ text: "https://example.com/", origin: false },
+	{ text: "https://user@example.com", origin: false },
+	{ text: "https://[::1]", origin: false },
+	{ text: "https://example..com", origin: false }
+]

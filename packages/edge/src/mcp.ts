@@ -12,10 +12,18 @@ import {
 } from "@bjornpagen/grizzle-text/json"
 import { regex } from "arkregex"
 import { Array as Arr, Effect } from "effect"
+import { toolUi } from "#edge/apps.ts"
 import { requestJson } from "#edge/body.ts"
+import {
+	confirmAnswered,
+	confirmMessage,
+	confirmSchema,
+	confirmationOf,
+	formElicitation
+} from "#edge/confirm.ts"
 import { type CallError, RequestRefused, errorJson, statusOf } from "#edge/errors.ts"
-import type { McpView } from "#edge/generated.ts"
-import { callEndpoint, type McpRoute } from "#edge/serve.ts"
+import type { McpTool } from "#edge/generated.ts"
+import { type McpRoute, prepareEndpoint, type Route } from "#edge/serve.ts"
 
 /** An answer as data: its status, its headers and its JSON body, or none (a 202). */
 export interface Answer {
@@ -60,9 +68,8 @@ const revisionOf = (header: string | null): Revision | undefined =>
 			? header
 			: undefined
 
-/** The MCP Apps extension's identifier and its views' MIME type (ext-apps specification 2026-01-26). */
+/** The MCP Apps extension's identifier (ext-apps specification 2026-01-26). */
 const appsExtension = "io.modelcontextprotocol/ui"
-const appMimeType = "text/html;profile=mcp-app"
 
 /** JSON-RPC and MCP error codes an MCP endpoint answers with (JSON-RPC 2.0; MCP 2026-07-28 schema). */
 const codes = {
@@ -70,7 +77,8 @@ const codes = {
 	methodNotFound: -32601,
 	invalidParams: -32602,
 	headerMismatch: -32020,
-	unsupportedVersion: -32022
+	unsupportedVersion: -32022,
+	missingCapability: -32021
 } as const
 
 /** A JSON-RPC request's id. */
@@ -231,17 +239,6 @@ const headerMismatch = (request: Request, message: Message): string | undefined 
 
 const strings = (values: ReadonlyArray<string>): Json => jsonArray(values)
 
-const viewMeta = (resourceUri: string, visibility: ReadonlyArray<string>): Json =>
-	jsonObject([
-		[
-			"ui",
-			jsonObject([
-				["resourceUri", resourceUri],
-				["visibility", strings(visibility)]
-			])
-		]
-	])
-
 /** An MCP endpoint's tools as `tools/list` lists them, each with its MCP Apps view where it renders one. */
 const toolList = <S>(route: McpRoute<S>): Json =>
 	jsonArray(
@@ -251,43 +248,10 @@ const toolList = <S>(route: McpRoute<S>): Json =>
 				["description", target.endpoint.description],
 				["inputSchema", target.endpoint.inputSchema],
 				["outputSchema", target.endpoint.outputSchema],
-				...(tool.ui.kind === "view"
-					? [["_meta", viewMeta(tool.ui.resourceUri, tool.ui.visibility)] as const]
-					: [])
+				...toolUi(route.login, tool.ui)
 			])
 		)
 	)
-
-const resourceOf = (view: McpView): ReadonlyArray<readonly [string, Json]> => [
-	["uri", view.uri],
-	["name", view.name],
-	["mimeType", appMimeType]
-]
-
-const viewContents = (view: McpView): Json =>
-	jsonArray([
-		jsonObject([
-			...resourceOf(view),
-			["text", view.html],
-			[
-				"_meta",
-				jsonObject([
-					[
-						"ui",
-						jsonObject([
-							[
-								"csp",
-								jsonObject([
-									["connectDomains", strings(view.csp.connectDomains)],
-									["resourceDomains", strings(view.csp.resourceDomains)]
-								])
-							]
-						])
-					]
-				])
-			]
-		])
-	])
 
 const capabilities = (): JsonObject =>
 	jsonObject([
@@ -407,26 +371,24 @@ const answerRequest = <S>(
 					[
 						"resources",
 						jsonArray(
-							Arr.map(Arr.fromIterable(route.views.values()), (view) =>
-								jsonObject(resourceOf(view))
-							)
+							Arr.map(Arr.fromIterable(route.resources.values()), (resource) => resource.listing)
 						)
 					]
 				])
 			)
 		case "resources/read": {
 			const uri = message.params.members.get("uri")
-			const view = typeof uri === "string" ? route.views.get(uri) : undefined
+			const resource = typeof uri === "string" ? route.resources.get(uri) : undefined
 			return Effect.succeed(
-				view === undefined
+				resource === undefined
 					? rpcError(
 							clientStatus,
 							to,
 							codes.invalidParams,
-							"no view of the MCP endpoint is at that uri",
+							"no resource of the MCP endpoint is at that uri",
 							null
 						)
-					: complete([["contents", viewContents(view)]])
+					: complete([["contents", resource.contents]])
 			)
 		}
 		case "tools/call": {
@@ -444,38 +406,7 @@ const answerRequest = <S>(
 				)
 			}
 			const args = message.params.members.get("arguments") ?? jsonObject([])
-			return callEndpoint(tool.route, payload, Effect.succeed(args)).pipe(
-				Effect.match({
-					onSuccess: (output) =>
-						complete([
-							[
-								"content",
-								jsonArray([
-									jsonObject([
-										["type", "text"],
-										["text", writeJson(output)]
-									])
-								])
-							],
-							["structuredContent", output],
-							["isError", false]
-						]),
-					onFailure: (error) =>
-						complete([
-							[
-								"content",
-								jsonArray([
-									jsonObject([
-										["type", "text"],
-										["text", error.message]
-									])
-								])
-							],
-							["structuredContent", errorJson(error)],
-							["isError", true]
-						])
-				})
-			)
+			return callTool(tool, payload, era, message.params, args, to, message.id, complete)
 		}
 		default:
 			return Effect.succeed(
@@ -488,6 +419,147 @@ const answerRequest = <S>(
 				)
 			)
 	}
+}
+
+/** A tool's result: its output as text and as structured content. */
+const toolOutput = (output: Json): ReadonlyArray<readonly [string, Json]> => [
+	[
+		"content",
+		jsonArray([
+			jsonObject([
+				["type", "text"],
+				["text", writeJson(output)]
+			])
+		])
+	],
+	["structuredContent", output],
+	["isError", false]
+]
+
+/** A tool's error: its words, and the error as structured content. */
+const toolError = (message: string, error: Json): ReadonlyArray<readonly [string, Json]> => [
+	[
+		"content",
+		jsonArray([
+			jsonObject([
+				["type", "text"],
+				["text", message]
+			])
+		])
+	],
+	["structuredContent", error],
+	["isError", true]
+]
+
+/** A confirmation refused: never run; a decline or a bad form is final, a cancel may be asked again. */
+const unconfirmed = (
+	why: "decline" | "cancel" | "content"
+): ReadonlyArray<readonly [string, Json]> =>
+	toolError(
+		`the call was not confirmed: ${why}`,
+		jsonObject([
+			["_tag", "Unconfirmed"],
+			["retry", why === "cancel" ? "safe" : "never"],
+			["why", why]
+		])
+	)
+
+const formCapability = (): JsonObject =>
+	jsonObject([
+		["requiredCapabilities", jsonObject([["elicitation", jsonObject([["form", jsonObject([])]])]])]
+	])
+
+/**
+ * A tool's call (MCP tools/call), in this order, nothing running before the last: a tool that asks a
+ * confirmation (McpConfirm `elicit`) is refused unless the request is 2026-07-28's and its client declares form
+ * elicitation (-32021, naming the capability); the call prepared (its claims and its input, a refusal the tool's
+ * error, never asked); then, for a confirmed tool, the request's answer read from `inputResponses.confirm`: none asks
+ * it, an `input_required` result whose form states the tool's message and this request's exact arguments (no
+ * requestState: the accept and the arguments arrive in one request, and the write runs on exactly those); an accept
+ * whose content is the form's fields runs the call; a decline, a cancel or a bad form is the tool's error; a malformed
+ * answer is -32602. Then the call runs, its output or error the tool's result.
+ */
+const callTool = <S>(
+	tool: { readonly tool: McpTool; readonly route: Route<S> },
+	payload: JsonObject,
+	era: Era,
+	params: JsonObject,
+	args: Json,
+	to: Answering,
+	id: Id,
+	complete: (members: ReadonlyArray<readonly [string, Json]>) => Answer
+): Effect.Effect<Answer, never, S> => {
+	const confirm = tool.tool.confirm
+	const clientStatus = era === "stateless" ? 400 : 200
+	if (confirm.kind === "elicit" && (era !== "stateless" || !formElicitation(params))) {
+		return Effect.succeed(
+			rpcError(
+				clientStatus,
+				to,
+				codes.missingCapability,
+				`tool ${tool.tool.name} is confirmed by a person, over MCP 2026-07-28's form elicitation`,
+				formCapability()
+			)
+		)
+	}
+	const asked = (message: string, fields: Parameters<typeof confirmSchema>[0]): Answer =>
+		rpcResult(
+			id,
+			jsonObject([
+				["resultType", "input_required"],
+				[
+					"inputRequests",
+					jsonObject([
+						[
+							"confirm",
+							jsonObject([
+								["method", "elicitation/create"],
+								[
+									"params",
+									jsonObject([
+										["mode", "form"],
+										["message", confirmMessage(message, tool.tool.name, args)],
+										["requestedSchema", confirmSchema(fields)]
+									])
+								]
+							])
+						]
+					])
+				]
+			])
+		)
+	return prepareEndpoint(tool.route, payload, Effect.succeed(args)).pipe(
+		Effect.flatMap((prepared): Effect.Effect<Answer, CallError | RequestRefused, S> => {
+			const ran = Effect.map(prepared.run, (output) => complete(toolOutput(output)))
+			if (confirm.kind === "none") {
+				return ran
+			}
+			const reply = confirmationOf(params)
+			switch (reply.kind) {
+				case "unasked":
+					return Effect.succeed(asked(confirm.message, confirm.fields))
+				case "malformed":
+					return Effect.succeed(
+						rpcError(
+							clientStatus,
+							to,
+							codes.invalidParams,
+							"inputResponses.confirm is no elicitation result",
+							null
+						)
+					)
+				case "accept":
+					return confirmAnswered(confirm.fields, reply.content)
+						? ran
+						: Effect.succeed(complete(unconfirmed("content")))
+				case "decline":
+					return Effect.succeed(complete(unconfirmed("decline")))
+				case "cancel":
+					return Effect.succeed(complete(unconfirmed("cancel")))
+			}
+		}),
+		Effect.catch((error) => Effect.succeed(complete(toolError(error.message, errorJson(error)))))
+	)
 }
 
 /** Whether a browser's Origin may reach a route: none stated, or one of the authorized parties. */

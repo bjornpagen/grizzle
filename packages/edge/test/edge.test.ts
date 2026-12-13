@@ -11,6 +11,7 @@
  * - Situations: a refusal at the mcp, a runtime error, a mounted answer, an MCP exchange.
  */
 
+import { writeJson } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
@@ -19,15 +20,21 @@ import { Array as Arr, Effect, String as Str } from "effect"
 import {
 	answered,
 	brokenModules,
+	brokenSettings,
+	settingsRefused,
 	endpoints,
+	confirmRoundTrip,
+	confirmTitles,
 	hostAnswer,
 	hostCases,
 	mountRefuses,
+	originCases,
 	oracleAnswer,
 	oracleCases,
 	requestCases,
 	type Situation
 } from "#edge-test/edge.fixtures.ts"
+import { isCspOrigin } from "#edge/apps.ts"
 
 /** A mounted Worker answers each request with its contract's status and body. */
 export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = property.exhaust(
@@ -175,6 +182,81 @@ export const mountServesOneModuleOnEveryHost = property.exhaust(
 			name: "docs/edge.md Hosts: 401 before services, the runtime's Unavailable after"
 		},
 		box: "every host, with and without a session",
+		kept: [],
+		kills: []
+	}
+)
+
+/**
+ * A confirmation's form shows the call's exact arguments, verbatim, and the accept runs the write on exactly those
+ * arguments: for every title of confirmTitles, round one's message is the tool's message, its name and the arguments'
+ * JSON text, and after round two's accept the store holds the item with that very title.
+ */
+export const aConfirmationShowsTheExactArgumentsAndTheWriteRunsOnThem = property.exhaust(
+	finite((source) => Arr.getUnsafe(confirmTitles, source.draw(int(0, confirmTitles.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (title) =>
+			Effect.map(confirmRoundTrip(title), (round) => {
+				assert.equal(round.form, round.expected, "the form's text: the exact arguments")
+				assert.equal(round.stored?.title, title, "the write ran on exactly the accepted arguments")
+			}),
+		show: (title) => writeJson(title),
+		oracle: {
+			kind: "specification",
+			name: "MCP-ELICIT's confirm: the message names the arguments verbatim"
+		},
+		box: "every title of confirmTitles",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/mcp.ts",
+				original: '["message", confirmMessage(message, tool.tool.name, args)]',
+				replacement: '["message", message]',
+				why: "The form no longer shows the arguments the write runs on."
+			}
+		]
+	}
+)
+
+/** A mount whose CSP settings cannot be bound throws: a setting left unbound, bound to no origin, or named by no app. */
+export const aMountRefusesSettingsItCannotBind = property.exhaust(
+	finite((source) => Arr.getUnsafe(brokenSettings, source.draw(int(0, brokenSettings.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.sync(() => {
+				assert.ok(settingsRefused(value.settings), `${value.name}: mount throws`)
+			}),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "apps.ts: settings bound at deploy, each an origin an app names"
+		},
+		box: "every broken binding of the fixture's settings",
+		kept: [],
+		kills: []
+	}
+)
+
+/** A CSP source is an origin exactly when it is https and an RFC 1123 DNS host, in canonical spelling (apps.ts). */
+export const aCspOriginIsAnHttpsDnsHostAlone = property.exhaust(
+	finite((source) => Arr.getUnsafe(originCases, source.draw(int(0, originCases.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.sync(() => {
+				assert.equal(isCspOrigin(value.text), value.origin, value.text)
+			}),
+		show: (value) => value.text,
+		oracle: {
+			kind: "specification",
+			name: "RFC 1123 host names; WHATWG URL's origin serialization"
+		},
+		box: "every text of originCases",
 		kept: [],
 		kills: []
 	}
