@@ -89,13 +89,22 @@ export interface Stage {
 }
 
 /**
+ * What a stage column holds (LoadStage `fields`): a field of the input's relation, by its name (`field`), or a column
+ * grizzle draws for a law of it that no field states, a counted family's index among them, by its column's name
+ * (`lawColumn`), which no field lookup names.
+ */
+export type StageField =
+	| { readonly kind: "field"; readonly field: string }
+	| { readonly kind: "lawColumn"; readonly column: string }
+
+/**
  * A load's stage of one input as its compile reads it (Stage, with what its checks read): the input it stages (`of`),
- * each field of it with its column's staged read (`fields`), the checks a call's COPY admits each row by (`checks`),
+ * each column of it, a field or a law's drawn column (StageField), with its staged read (`fields`), the checks a call's COPY admits each row by (`checks`),
  * which a load's pre-insert guards hold its documents to instead, and its COPY (`copy`), which admits every row.
  */
 export interface LoadStage extends Stage {
 	readonly of: InputKey
-	readonly fields: NonEmptyReadonlyArray<{ readonly field: string; readonly read: StagedRead }>
+	readonly fields: NonEmptyReadonlyArray<{ readonly of: StageField; readonly read: StagedRead }>
 	readonly checks: ReadonlyArray<StageCheck>
 	readonly copy: StageCopy
 }
