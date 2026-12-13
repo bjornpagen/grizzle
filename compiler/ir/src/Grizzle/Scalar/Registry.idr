@@ -653,7 +653,8 @@ fnCongruence _ = Congruent
 public export
 data Leakproof = IsLeakproof | NotLeakproof
 
--- The built-in types whose comparison operators pg_proc marks leakproof.
+||| The built-in types whose comparison operators pg_proc marks leakproof.
+export
 leakproofCmp : ScalarTy -> Bool
 leakproofCmp TyBool = True
 leakproofCmp TyInt2 = True

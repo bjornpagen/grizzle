@@ -71,6 +71,27 @@ pantry = do
       traverse_ (\r => putStrLn ("     " ++ printJsonPath (pathOf r))) (filter (inWhere . pathOf) rs)
       check "QTI pantry: no refusal inside a constraint side's selection" (not (any (inWhere . pathOf) rs))
 
+-- Inside a declaration's `claims`.
+inClaims : JsonPath -> Bool
+inClaims [] = False
+inClaims (AtKey "claims" :: _) = True
+inClaims (_ :: rest) = inClaims rest
+
+-- metis Blueprint's release admin (CONSUMER-BLUEPRINT's currentRelease): its AdminSession claims are admitted.
+covering
+release : IO Bool
+release = do
+  Right text <- readFile "cases/blueprint-release.desc"
+    | Left _ => check "cases/blueprint-release.desc reads" False
+  case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded _ => check "cases/blueprint-release.desc decodes" False
+    Decoded i => do
+      let rs = refusalsOf (checkSchema i.description)
+      traverse_ (\r => putStrLn ("     " ++ printJsonPath (pathOf r))) (filter (inClaims . pathOf) rs)
+      -- An enum claim stands or falls with the enum's `=` (Registry.leakproofCmp); no claims declaration is refused as one.
+      check "Blueprint release: no claims declaration is refused as one"
+        (not (any (\r => case r.kind of { NotImplemented "a claims declaration" => True; _ => False }) rs))
+
 -- QTI Timeback's CurrentChange (CONSUMER-QTI's smallest case): a derived relation is no longer refused as one.
 covering
 derived : IO Bool
@@ -117,7 +138,8 @@ main = do
           (length (selectionRefusals person ["root"] [] (ExprSemijoin (SourceRelation (MkName "Document" Refl)) [])) == 1)
   q <- pantry
   d <- derived
+  c <- release
   el <- elabChecks
   m1 <- check "two derived relations reading each other are a cycle" (inCycle [("A", ["B"]), ("B", ["A"]), ("C", ["A"])] "A")
   m2 <- check "a derived relation reading a cycle is not in it" (not (inCycle [("A", ["B"]), ("B", ["A"]), ("C", ["A"])] "C"))
-  if all id [b, t1, t2, e1, e2, i1, i2, w1, w2, w3, q, el, d, m1, m2] then exitSuccess else exitWith (ExitFailure 1)
+  if all id [b, t1, t2, e1, e2, i1, i2, w1, w2, w3, q, c, el, d, m1, m2] then exitSuccess else exitWith (ExitFailure 1)

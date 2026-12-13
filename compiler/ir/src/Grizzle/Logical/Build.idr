@@ -125,7 +125,7 @@ mutual
   ||| The scalar type of a Desc type, each named type qualified by the layer that declares it.
   export
   scalarOf : Catalog -> TypeDesc -> Outcome ScalarTy
-  scalarOf _ (TypeScalar k) = Done (kindTy k)
+  scalarOf _ (TypeScalar k) = Done (scalarKindTy k)
   scalarOf _ (TypeNumeric PrecisionAny) = Done (TyNumeric NumericAny)
   scalarOf _ (TypeNumeric PrecisionIntegral) = Done (TyNumeric NumericIntegral)
   scalarOf _ (TypeNumeric (PrecisionFixed p sc)) =
@@ -147,22 +147,6 @@ mutual
   scalarOf cat (TypeSet n) = andThen (typeEntry cat (nameText n)) (\te => case te of
     EnumEntry l _ => Done (TySet (MkQualName l (nameText n)))
     _ => ice (nameText n ++ " is not an enumerated type"))
-
-  kindTy : ScalarKind -> ScalarTy
-  kindTy ScalarBool = TyBool
-  kindTy ScalarInt2 = TyInt2
-  kindTy ScalarInt4 = TyInt4
-  kindTy ScalarInt8 = TyInt8
-  kindTy ScalarNatural = TyNatural
-  kindTy ScalarFloat4 = TyFloat4
-  kindTy ScalarFloat8 = TyFloat8
-  kindTy ScalarMoney = TyMoney
-  kindTy ScalarDate = TyDate
-  kindTy ScalarTimestamp = TyTimestamp
-  kindTy ScalarUuid = TyUuid
-  kindTy ScalarSha256 = TySha256
-  kindTy ScalarInet = TyInet
-  kindTy ScalarCidr = TyCidr
 
 ||| A sum type's qualified name.
 sumQual : Catalog -> String -> Outcome QualName

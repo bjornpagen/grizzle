@@ -17,6 +17,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Automata
 import Grizzle.Regex.Product
+import Grizzle.Scalar.Registry
 
 %default total
 
@@ -66,6 +67,7 @@ declarationsOf i s =
      ++ map (decl DeclQuery "queries") (map (\(j, d) => (j, d.name)) (indexed s.queries))
      ++ map (decl DeclUpdateProgram "updatePrograms") (map (\(j, d) => (j, d.name)) (indexed s.updatePrograms))
      ++ map (decl DeclConstraint "constraints") (map (\(j, d) => (j, d.name)) (indexed s.constraints))
+     ++ map (decl DeclClaims "claims") (map (\(j, d) => (j, d.name)) (indexed s.claims))
 
 -- Each declaration a former one of its namespace already names, refused at the later one.
 declaredTwice : List Declared -> List Refusal
@@ -241,6 +243,24 @@ equalityIsIdentity rs (TypeRefinement n) = case refinementNamed n.text rs of
   Found r => baseIdentity r.base
   Missing => False
 equalityIsIdentity _ t = baseIdentity t
+
+||| A Desc scalar kind's type.
+export
+scalarKindTy : ScalarKind -> ScalarTy
+scalarKindTy ScalarBool = TyBool
+scalarKindTy ScalarInt2 = TyInt2
+scalarKindTy ScalarInt4 = TyInt4
+scalarKindTy ScalarInt8 = TyInt8
+scalarKindTy ScalarNatural = TyNatural
+scalarKindTy ScalarFloat4 = TyFloat4
+scalarKindTy ScalarFloat8 = TyFloat8
+scalarKindTy ScalarMoney = TyMoney
+scalarKindTy ScalarDate = TyDate
+scalarKindTy ScalarTimestamp = TyTimestamp
+scalarKindTy ScalarUuid = TyUuid
+scalarKindTy ScalarSha256 = TySha256
+scalarKindTy ScalarInet = TyInet
+scalarKindTy ScalarCidr = TyCidr
 
 -- A key column's datum: a refinement type's by its base.
 keyDatum : List RefinementDesc -> TypeDesc -> KeyDatum
@@ -943,6 +963,40 @@ resolveKeys layers = go (concatMap (\(_, s) => map (\r => (MkQualName (MkSchemaN
     go [] = Done []
     go ((q, r) :: rest) = andThen (resolveKey q r) (\k => andThen (go rest) (\ks => Done (k :: ks)))
 
+-- A claims declaration's refusals: each field's type resolves and is one whose `=` is value identity and leakproof
+-- (every such built-in comparison is, AxLeakproofCatalog), so a policy binding a row's attribute to a claim by equality
+-- reveals rows by that equality alone; a field is named once.
+claimsRefusals : List Declared -> List RefinementDesc -> List EnumerationDesc -> SchemaName -> JsonPath -> ClaimsDesc
+              -> List Refusal
+claimsRefusals ds rs es layer p c = concatMap one (neIndexed c.attributes)
+  where
+    -- The scalar type a claim's `=` is at, a refinement by its base: Missing for one no claim compares by.
+    eqTy : TypeDesc -> Lookup ScalarTy
+    eqTy (TypeScalar k) = Found (scalarKindTy k)
+    eqTy (TypeNumeric PrecisionAny) = Found (TyNumeric NumericAny)
+    eqTy (TypeNumeric PrecisionIntegral) = Found (TyNumeric NumericIntegral)
+    eqTy (TypeNumeric (PrecisionFixed pr sc)) = Found (TyNumeric (NumericFixed (fromInteger pr.value) (fromInteger sc.value)))
+    eqTy (TypeText _ _) = Found TyText
+    eqTy (TypeBytea _ _) = Found TyBytea
+    eqTy (TypeEnum n _) = case (lookupDecl DeclEnumeration n.text ds, findFirst (\e => e.name.text == n.text) es) of
+      (Found d, Found e) => Found (TyEnum d.name (case e.values of { ValuesOrdered _ => Ordered; ValuesUnordered _ => Unordered }))
+      _ => Missing
+    eqTy _ = Missing
+    -- A claim is compared by `=`, which must be value identity and leakproof (Scalar.Registry's leakproofCmp, the one
+    -- list, AxLeakproofCatalog), so a claim-bound policy reveals rows by that equality alone.
+    claimEq : TypeDesc -> Bool
+    claimEq t = andB (equalityIsIdentity rs t) (case eqTy (unrefined rs t) of { Found ty => leakproofCmp ty; Missing => False })
+    one : (Nat, AttributeDesc) -> List Refusal
+    one (k, a) =
+      let ap = p ++ [AtKey "attributes", AtIndex k]
+          twice = if elem a.name.text (map (\x => x.name.text) (take k (neToList c.attributes)))
+                    then [refuseAt ap (DuplicateAttribute (MkQualName layer c.name.text) a.name.text)]
+                    else []
+      in twice ++ case typeRefusals ds (ap ++ [AtKey "type"]) a.type of
+           [] => if claimEq a.type then []
+                 else [refuseAt (ap ++ [AtKey "type"]) (NotImplemented "a claim of a type whose = is not value identity and leakproof (a float, a numeric, a range, a vector, a search, a sum or a set)")]
+           xs => xs
+
 ||| A description whose schema obligations hold: built only by checkSchema.
 export
 record CheckedSchema where
@@ -1001,8 +1055,8 @@ checkSchema d =
         ++ concatMap (\(i, s) => concatMap (\(j, g) => concatMap (\(k, a) =>
              typeRefusals ds (layerPath i ++ [AtKey "lockGroups", AtIndex j, AtKey "key", AtIndex k, AtKey "type"]) a.type)
              (neIndexed g.key)) (indexed s.lockGroups)) layers
-        ++ concatMap (\(i, s) => map (\(j, _) =>
-             refuseAt (layerPath i ++ [AtKey "claims", AtIndex j]) (NotImplemented "a claims declaration")) (indexed s.claims)) layers
+        ++ concatMap (\(i, s) => concatMap (\(j, c) =>
+             claimsRefusals ds rs (concatMap (\(_, l) => l.enumerations) layers) (MkSchemaName s.name.text) (layerPath i ++ [AtKey "claims", AtIndex j]) c) (indexed s.claims)) layers
         ++ concatMap constraintRefusalsOf constraints
   in case refusals of
        [] => andThen (resolveKeys layers) (\ks => Done (MkCheckedSchema d ds (concatMap admittedOf constraints) ks (concatMap tupleOf constraints)))
