@@ -131,6 +131,7 @@ export const auditRuleReason: {
 	checkWithoutIsTrue: "UnsupportedOperation",
 	domainCheckRefusingNull: "UnsupportedOperation",
 	caseWithoutElse: "UnsupportedOperation",
+	deleteEach: "UnsupportedOperation",
 	identifier: "MalformedDescription",
 	literal: "MalformedDescription",
 	type: "MalformedDescription",
@@ -1827,6 +1828,29 @@ const requiredBreakTable = breakTable([
 
 /** The statement breaks of a form only some installations hold, which a Live population may leave unreached. */
 const unrequiredBreakTable = breakTable([
+	{
+		name: "a deleteEach locking an alias its query does not read",
+		rule: "deleteEach",
+		holes: {
+			...noHoles,
+			statement: (s) =>
+				s.kind === "createFunction" &&
+				s.language === "plpgsql" &&
+				Arr.some(s.body.body, (p) => p.kind === "deleteEach")
+					? [
+							{
+								...s,
+								body: {
+									...s.body,
+									body: mapNonEmpty(s.body.body, (p) =>
+										p.kind === "deleteEach" ? { ...p, lockOf: `${p.lockOf}_unread` } : p
+									)
+								}
+							}
+						]
+					: []
+		}
+	},
 	{
 		name: "PERIOD on one side of a foreign key",
 		rule: "columnList",
