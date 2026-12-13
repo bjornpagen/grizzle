@@ -321,6 +321,18 @@ popsLeast = case popMinMap sampleMap of
   MinEntry k v rest => andB (k == 1) (andB (v == "a") (mapToList rest == [(2, "b"), (3, "c")]))
   EmptyMap => False
 
+||| Two thousand keys inserted in a scrambled order, the even ones deleted, the least popped: every rotation and
+||| every shrink of the balanced map runs, and the map still iterates ascending with its size.
+churned : Bool
+churned =
+  let keys = map (\i => (i * 769) `mod` 2003) [1 .. 2002]
+      full = foldl (\m, k => insertMap k k m) (the (TotalMap Int Int) emptyMap) keys
+      odd = foldl (\m, k => if k `mod` 2 == 0 then deleteMap k m else m) full keys
+      want = filter (\k => k `mod` 2 /= 0) [1 .. 2002]
+   in mapKeys odd == want && mapSize odd == length want && (case popMinMap odd of
+        MinEntry k _ rest => k == 1 && mapSize rest == minus (length want) 1
+        EmptyMap => False)
+
 checkCollections : Tally -> Tally
 checkCollections t =
   let t1 = expect "topoSort orders a graph without cycles, least first" ordersDag t
@@ -335,7 +347,8 @@ checkCollections t =
       t10 = expect "bit set members" bitSetOk t9
       t11 = expect "entries filed under a key, none under an absent one"
               (entriesAt 1 (insertMap 1 ["a", "b"] emptyMap) == ["a", "b"] && entriesAt 2 (insertMap 1 ["a"] emptyMap) == []) t10
-   in t11
+      t12 = expect "the balanced map through two thousand inserts and a thousand deletes" churned t11
+   in t12
 
 ------------------------------------------------------------------------------
 -- Scalar type keys: scalarTyFromKey is scalarTyKey's inverse

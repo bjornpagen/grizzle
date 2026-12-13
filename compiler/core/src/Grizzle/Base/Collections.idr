@@ -12,97 +12,173 @@ import Grizzle.Base.Prelude
 %default total
 
 ------------------------------------------------------------------------------
--- Ordered finite maps (AVL-balanced)
+-- Ordered finite maps (AVL-balanced, the balance in the type)
 ------------------------------------------------------------------------------
 
-data Avl : Type -> Type -> Type where
-  Tip : Avl k v
-  Node : (height : Nat) -> Avl k v -> k -> v -> Avl k v -> Avl k v
+||| A node's balance: its two subtrees' heights and the higher of them, which differ by at most one.
+data Balance : (left : Nat) -> (right : Nat) -> (higher : Nat) -> Type where
+  LeftHigh : Balance (S n) n (S n)
+  Even : Balance n n n
+  RightHigh : Balance n (S n) (S n)
 
-height : Avl k v -> Nat
-height Tip = 0
-height (Node h _ _ _ _) = h
+||| An AVL-balanced map of a height: every node's subtrees differ in height by at most one, by construction, so no rotation
+||| meets a shape it cannot rebalance.
+data Avl : (0 height : Nat) -> Type -> Type -> Type where
+  Tip : Avl 0 k v
+  Node : {0 hl, hr, h : Nat} -> Balance hl hr h -> Avl hl k v -> k -> v -> Avl hr k v -> Avl (S h) k v
 
-node : Avl k v -> k -> v -> Avl k v -> Avl k v
-node l k v r = Node (S (max (height l) (height r))) l k v r
+||| A balanced map after an insertion: as high as before, or one higher.
+data Inserted : Nat -> Type -> Type -> Type where
+  Same : Avl n k v -> Inserted n k v
+  Grew : Avl (S n) k v -> Inserted n k v
 
-rotateLeft : Avl k v -> k -> v -> Avl k v -> Avl k v
-rotateLeft l k v (Node _ rl rk rv rr) = node (node l k v rl) rk rv rr
-rotateLeft l k v Tip = node l k v Tip
+||| A balanced map after a deletion: as high as before, or one lower.
+data Deleted : Nat -> Type -> Type -> Type where
+  Kept : Avl n k v -> Deleted n k v
+  Shrunk : Avl n k v -> Deleted (S n) k v
 
-rotateRight : Avl k v -> k -> v -> Avl k v -> Avl k v
-rotateRight (Node _ ll lk lv lr) k v r = node ll lk lv (node lr k v r)
-rotateRight Tip k v r = node Tip k v r
+||| A node whose left subtree is two higher than its right, rotated: as high as the left subtree, or one higher when
+||| the left subtree is even (which only a deletion from the right makes).
+rotateRight : Avl (S (S n)) k v -> k -> v -> Avl n k v -> Inserted (S (S n)) k v
+rotateRight (Node LeftHigh ll lk lv lr) k v r = Same (Node Even ll lk lv (Node Even lr k v r))
+rotateRight (Node Even ll lk lv lr) k v r = Grew (Node RightHigh ll lk lv (Node LeftHigh lr k v r))
+rotateRight (Node RightHigh ll lk lv (Node LeftHigh lrl lrk lrv lrr)) k v r =
+  Same (Node Even (Node Even ll lk lv lrl) lrk lrv (Node RightHigh lrr k v r))
+rotateRight (Node RightHigh ll lk lv (Node Even lrl lrk lrv lrr)) k v r =
+  Same (Node Even (Node Even ll lk lv lrl) lrk lrv (Node Even lrr k v r))
+rotateRight (Node RightHigh ll lk lv (Node RightHigh lrl lrk lrv lrr)) k v r =
+  Same (Node Even (Node LeftHigh ll lk lv lrl) lrk lrv (Node Even lrr k v r))
 
-balance : Avl k v -> k -> v -> Avl k v -> Avl k v
-balance l k v r =
-  let hl = height l
-      hr = height r
-   in if hl > S hr
-        then case l of
-          Node _ ll lk lv lr =>
-            if height lr > height ll then rotateRight (rotateLeft ll lk lv lr) k v r else rotateRight l k v r
-          Tip => node l k v r
-        else if hr > S hl
-          then case r of
-            Node _ rl rk rv rr =>
-              if height rl > height rr then rotateLeft l k v (rotateRight rl rk rv rr) else rotateLeft l k v r
-            Tip => node l k v r
-          else node l k v r
+||| The mirror of `rotateRight`.
+rotateLeft : Avl n k v -> k -> v -> Avl (S (S n)) k v -> Inserted (S (S n)) k v
+rotateLeft l k v (Node RightHigh rl rk rv rr) = Same (Node Even (Node Even l k v rl) rk rv rr)
+rotateLeft l k v (Node Even rl rk rv rr) = Grew (Node LeftHigh (Node RightHigh l k v rl) rk rv rr)
+rotateLeft l k v (Node LeftHigh (Node RightHigh rll rlk rlv rlr) rk rv rr) =
+  Same (Node Even (Node LeftHigh l k v rll) rlk rlv (Node Even rlr rk rv rr))
+rotateLeft l k v (Node LeftHigh (Node Even rll rlk rlv rlr) rk rv rr) =
+  Same (Node Even (Node Even l k v rll) rlk rlv (Node Even rlr rk rv rr))
+rotateLeft l k v (Node LeftHigh (Node LeftHigh rll rlk rlv rlr) rk rv rr) =
+  Same (Node Even (Node Even l k v rll) rlk rlv (Node RightHigh rlr rk rv rr))
 
-avlLookup : Ord k => k -> Avl k v -> Lookup v
+||| A node whose left subtree grew.
+leftGrew : Balance hl hr h -> Avl (S hl) k v -> k -> v -> Avl hr k v -> Inserted (S h) k v
+leftGrew LeftHigh l k v r = rotateRight l k v r
+leftGrew Even l k v r = Grew (Node LeftHigh l k v r)
+leftGrew RightHigh l k v r = Same (Node Even l k v r)
+
+||| A node whose right subtree grew.
+rightGrew : Balance hl hr h -> Avl hl k v -> k -> v -> Avl (S hr) k v -> Inserted (S h) k v
+rightGrew RightHigh l k v r = rotateLeft l k v r
+rightGrew Even l k v r = Grew (Node RightHigh l k v r)
+rightGrew LeftHigh l k v r = Same (Node Even l k v r)
+
+||| A node whose left subtree shrank.
+leftShrank : Balance (S x) hr h -> Avl x k v -> k -> v -> Avl hr k v -> Deleted (S h) k v
+leftShrank LeftHigh l k v r = Shrunk (Node Even l k v r)
+leftShrank Even l k v r = Kept (Node RightHigh l k v r)
+leftShrank RightHigh l k v r = case rotateLeft l k v r of
+  Same t => Shrunk t
+  Grew t => Kept t
+
+||| A node whose right subtree shrank.
+rightShrank : Balance hl (S x) h -> Avl hl k v -> k -> v -> Avl x k v -> Deleted (S h) k v
+rightShrank RightHigh l k v r = Shrunk (Node Even l k v r)
+rightShrank Even l k v r = Kept (Node LeftHigh l k v r)
+rightShrank LeftHigh l k v r = case rotateRight l k v r of
+  Same t => Shrunk t
+  Grew t => Kept t
+
+||| A node whose left subtree was deleted from.
+leftDeleted : Balance hl hr h -> Deleted hl k v -> k -> v -> Avl hr k v -> Deleted (S h) k v
+leftDeleted b (Kept l) k v r = Kept (Node b l k v r)
+leftDeleted b (Shrunk l) k v r = leftShrank b l k v r
+
+||| A node whose right subtree was deleted from.
+rightDeleted : Balance hl hr h -> Avl hl k v -> k -> v -> Deleted hr k v -> Deleted (S h) k v
+rightDeleted b l k v (Kept r) = Kept (Node b l k v r)
+rightDeleted b l k v (Shrunk r) = rightShrank b l k v r
+
+avlLookup : Ord k => k -> Avl h k v -> Lookup v
 avlLookup _ Tip = Missing
 avlLookup x (Node _ l k v r) = case compare x k of
   LT => avlLookup x l
   GT => avlLookup x r
   EQ => Found v
 
-||| Insert, combining with the stored value (new first) when the key is present; whether the key was new.
-avlInsert : Ord k => (v -> v -> v) -> k -> v -> Avl k v -> (Bool, Avl k v)
-avlInsert _ x y Tip = (True, Node 1 Tip x y Tip)
-avlInsert f x y (Node h l k v r) = case compare x k of
-  LT => let (added, l') = avlInsert f x y l in (added, balance l' k v r)
-  GT => let (added, r') = avlInsert f x y r in (added, balance l k v r')
-  EQ => (False, Node h l k (f y v) r)
+||| What an insertion did: added a key, or combined with the value stored under it.
+data Insertion : Nat -> Type -> Type -> Type where
+  Added : Inserted h k v -> Insertion h k v
+  Combined : Avl h k v -> Insertion h k v
 
-avlRemoveMin : Avl k v -> k -> v -> Avl k v -> (k, v, Avl k v)
-avlRemoveMin Tip k v r = (k, v, r)
-avlRemoveMin (Node _ ll lk lv lr) k v r = let (mk, mv, l') = avlRemoveMin ll lk lv lr in (mk, mv, balance l' k v r)
+||| Insert, combining with the stored value (new first) when the key is present.
+avlInsert : Ord k => (v -> v -> v) -> k -> v -> Avl h k v -> Insertion h k v
+avlInsert _ x y Tip = Added (Grew (Node Even Tip x y Tip))
+avlInsert f x y (Node b l k v r) = case compare x k of
+  LT => case avlInsert f x y l of
+    Combined l' => Combined (Node b l' k v r)
+    Added (Same l') => Added (Same (Node b l' k v r))
+    Added (Grew l') => Added (leftGrew b l' k v r)
+  GT => case avlInsert f x y r of
+    Combined r' => Combined (Node b l k v r')
+    Added (Same r') => Added (Same (Node b l k v r'))
+    Added (Grew r') => Added (rightGrew b l k v r')
+  EQ => Combined (Node b l k (f y v) r)
 
-avlDelete : Ord k => k -> Avl k v -> (Bool, Avl k v)
-avlDelete _ Tip = (False, Tip)
-avlDelete x (Node h l k v r) = case compare x k of
-  LT => let (removed, l') = avlDelete x l in (removed, balance l' k v r)
-  GT => let (removed, r') = avlDelete x r in (removed, balance l k v r')
-  EQ => case r of
-    Tip => (True, l)
-    Node _ rl rk rv rr => let (sk, sv, r') = avlRemoveMin rl rk rv rr in (True, balance l sk sv r')
+||| The least entry of a node, and the node without it.
+avlRemoveMin : Balance hl hr h -> Avl hl k v -> k -> v -> Avl hr k v -> (k, v, Deleted (S h) k v)
+avlRemoveMin Even Tip k v r = (k, v, Shrunk r)
+avlRemoveMin RightHigh Tip k v r = (k, v, Shrunk r)
+avlRemoveMin b (Node bl ll lk lv lr) k v r =
+  let (mk, mv, l') = avlRemoveMin bl ll lk lv lr in (mk, mv, leftDeleted b l' k v r)
 
-avlMap : (a -> b) -> Avl k a -> Avl k b
+||| A node without its own entry: its left subtree when its right is empty, else its right subtree's least entry in
+||| its stead.
+withoutRoot : Balance hl hr h -> Avl hl k v -> Avl hr k v -> Deleted (S h) k v
+withoutRoot LeftHigh l Tip = Shrunk l
+withoutRoot Even l Tip = Shrunk l
+withoutRoot b l (Node br rl rk rv rr) = let (sk, sv, r') = avlRemoveMin br rl rk rv rr in rightDeleted b l sk sv r'
+
+||| What a deletion did: removed the key, or found it absent.
+data Deletion : Nat -> Type -> Type -> Type where
+  Removed : Deleted h k v -> Deletion h k v
+  Absent : Deletion h k v
+
+avlDelete : Ord k => k -> Avl h k v -> Deletion h k v
+avlDelete _ Tip = Absent
+avlDelete x (Node b l k v r) = case compare x k of
+  LT => case avlDelete x l of
+    Removed l' => Removed (leftDeleted b l' k v r)
+    Absent => Absent
+  GT => case avlDelete x r of
+    Removed r' => Removed (rightDeleted b l k v r')
+    Absent => Absent
+  EQ => Removed (withoutRoot b l r)
+
+avlMap : (a -> b) -> Avl h k a -> Avl h k b
 avlMap _ Tip = Tip
-avlMap f (Node h l k v r) = Node h (avlMap f l) k (f v) (avlMap f r)
+avlMap f (Node b l k v r) = Node b (avlMap f l) k (f v) (avlMap f r)
 
-avlKeysOnto : Avl k v -> List k -> List k
+avlKeysOnto : Avl h k v -> List k -> List k
 avlKeysOnto Tip acc = acc
 avlKeysOnto (Node _ l k _ r) acc = avlKeysOnto l (k :: avlKeysOnto r acc)
 
-avlMin : Avl k v -> Lookup (k, v)
+avlMin : Avl h k v -> Lookup (k, v)
 avlMin Tip = Missing
 avlMin (Node _ Tip k v _) = Found (k, v)
 avlMin (Node _ l@(Node _ _ _ _ _) _ _ _) = avlMin l
 
-avlToListOnto : Avl k v -> List (k, v) -> List (k, v)
+avlToListOnto : Avl h k v -> List (k, v) -> List (k, v)
 avlToListOnto Tip acc = acc
 avlToListOnto (Node _ l k v r) acc = avlToListOnto l ((k, v) :: avlToListOnto r acc)
 
-avlReduce : (acc -> k -> v -> acc) -> acc -> Avl k v -> acc
+avlReduce : (acc -> k -> v -> acc) -> acc -> Avl h k v -> acc
 avlReduce _ acc Tip = acc
 avlReduce f acc (Node _ l k v r) = avlReduce f (f (avlReduce f acc l) k v) r
 
 ||| An ordered finite map: lookups return `Lookup`, iteration is in ascending key order.
 export
 data TotalMap : Type -> Type -> Type where
-  MkTotalMap : (size : Nat) -> Avl k v -> TotalMap k v
+  MkTotalMap : (size : Nat) -> {0 h : Nat} -> Avl h k v -> TotalMap k v
 
 export
 emptyMap : TotalMap k v
@@ -110,7 +186,7 @@ emptyMap = MkTotalMap 0 Tip
 
 export
 singletonMap : k -> v -> TotalMap k v
-singletonMap k v = MkTotalMap 1 (Node 1 Tip k v Tip)
+singletonMap k v = MkTotalMap 1 (Node Even Tip k v Tip)
 
 export
 mapSize : TotalMap k v -> Nat
@@ -136,7 +212,10 @@ memberMap k m = isFound (lookupMap k m)
 ||| Insert, combining with the present value (`f new old`) when the key is present.
 export
 insertWithMap : Ord k => (v -> v -> v) -> k -> v -> TotalMap k v -> TotalMap k v
-insertWithMap f k v (MkTotalMap n t) = let (added, t') = avlInsert f k v t in MkTotalMap (if added then S n else n) t'
+insertWithMap f k v (MkTotalMap n t) = case avlInsert f k v t of
+  Added (Same t') => MkTotalMap (S n) t'
+  Added (Grew t') => MkTotalMap (S n) t'
+  Combined t' => MkTotalMap n t'
 
 ||| Insert, replacing a present value.
 export
@@ -145,7 +224,10 @@ insertMap = insertWithMap const
 
 export
 deleteMap : Ord k => k -> TotalMap k v -> TotalMap k v
-deleteMap k (MkTotalMap n t) = let (removed, t') = avlDelete k t in MkTotalMap (if removed then minus n 1 else n) t'
+deleteMap k m@(MkTotalMap n t) = case avlDelete k t of
+  Removed (Kept t') => MkTotalMap (minus n 1) t'
+  Removed (Shrunk t') => MkTotalMap (minus n 1) t'
+  Absent => m
 
 export
 mapValues : (a -> b) -> TotalMap k a -> TotalMap k b
@@ -176,7 +258,9 @@ data MinView : Type -> Type -> Type where
 export
 popMinMap : TotalMap k v -> MinView k v
 popMinMap (MkTotalMap _ Tip) = EmptyMap
-popMinMap (MkTotalMap n (Node _ l k v r)) = let (mk, mv, t) = avlRemoveMin l k v r in MinEntry mk mv (MkTotalMap (minus n 1) t)
+popMinMap (MkTotalMap n (Node b l k v r)) = case avlRemoveMin b l k v r of
+  (mk, mv, Kept t) => MinEntry mk mv (MkTotalMap (minus n 1) t)
+  (mk, mv, Shrunk t) => MinEntry mk mv (MkTotalMap (minus n 1) t)
 
 export
 mapFromList : Ord k => List (k, v) -> TotalMap k v
