@@ -1269,6 +1269,21 @@ const refusalSites = (statement: Dml): ReadonlyMap<string, RefusalSite> => {
 			)
 }
 
+/**
+ * Whether `e` is a statement-wide gate: NOT EXISTS over every row of one CTE, no condition and no outer column (the
+ * per-call write's refusals, write/insert/protocol.ts `refusals`, among them its unique probe's), which holds back every
+ * row of a per-call statement where its call refuses any. A load's statement is many calls: it decides each document
+ * apart (its key's and each unique's least-document rows, `admitted`; the refusals it records, `recorded`) and refuses
+ * a document for its own rows, so the gate holds there, where it would hold back every document's rows for one's.
+ */
+const gates = (e: Expr): boolean => {
+	if (e.kind !== "exists" || !e.not || e.query.body.kind !== "core") {
+		return false
+	}
+	const [source, ...others] = e.query.body.from
+	return others.length === 0 && source?.kind === "cte" && e.query.body.where.length === 0
+}
+
 /** Whether `e` calls the installation's refusal function (write/refusal.ts refusalRef). */
 const refuses = (e: Expr): boolean =>
 	e.kind === "call" && e.fn.kind === "qualified" && e.fn.name === refusalFunctionName
@@ -1657,7 +1672,7 @@ export const loadStatement = (
 	}
 	const transformed = new Transform({
 		...identityHooks,
-		expr: (e) => (refuses(e) ? lit.bool(false) : e),
+		expr: (e) => (refuses(e) ? lit.bool(false) : gates(e) ? lit.bool(true) : e),
 		fromSource: (source) =>
 			source.kind === "arrays" && source.source.kind === "input"
 				? normalRead(
