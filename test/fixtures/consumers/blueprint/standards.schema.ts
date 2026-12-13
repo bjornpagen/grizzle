@@ -569,3 +569,100 @@ export const builderReadsActivations = LearningCommons.readPolicy(
 	g.allTuples
 )
 export const BlueprintApp = LearningCommons.loginRole("blueprint_app", [Builder], 2, 800_000)
+
+/**
+ * metis standards src (flow module) line 142: the load's one commit, a whole release and its ReleaseLoaded at the
+ * transaction's timestamp, every relation insert-only; den runs it as the load's commit under the standardsLoader role
+ * (roles module line 11), loaded by COPY. A release committed twice is refused by ReleaseLoaded's key (graph,
+ * release).
+ */
+export const commitRelease = LearningCommons.updateProgram(
+	"commitRelease",
+	"load",
+	(u) => [
+		u.insert(Source).fromInput("sources"),
+		u.insert(Standard).fromInput("standards"),
+		u.insert(StandardChild).fromInput("edges"),
+		u.insert(Framework).fromInput("frameworks"),
+		u.insert(StandardItem).fromInput("items"),
+		u.insert(StandardItemDescription).fromInput("descriptions"),
+		u.insert(StandardItemCode).fromInput("codes"),
+		u.insert(Outline).fromInput("outlines"),
+		u.insert(OutlineMember).fromInput("members"),
+		u.insert(Placement).fromInput("placements"),
+		u.insert(FrameworkStandard).fromInput("frameworkStandards"),
+		u.insert(ReleaseLoaded).fromInput("loaded")
+	],
+	[{ constraint: loadedOnce, arm: "loadedTwice" }]
+)
+/** The load's role: den's service, which states no claims. */
+export const StandardsLoader = LearningCommons.principal(
+	"standardsLoader",
+	[],
+	[],
+	[commitRelease],
+	[],
+	[]
+)
+export const loaderInsertsSource = LearningCommons.insertPolicy(
+	StandardsLoader,
+	Source,
+	g.allTuples
+)
+export const loaderInsertsStandard = LearningCommons.insertPolicy(
+	StandardsLoader,
+	Standard,
+	g.allTuples
+)
+export const loaderInsertsStandardChild = LearningCommons.insertPolicy(
+	StandardsLoader,
+	StandardChild,
+	g.allTuples
+)
+export const loaderInsertsFramework = LearningCommons.insertPolicy(
+	StandardsLoader,
+	Framework,
+	g.allTuples
+)
+export const loaderInsertsStandardItem = LearningCommons.insertPolicy(
+	StandardsLoader,
+	StandardItem,
+	g.allTuples
+)
+export const loaderInsertsStandardItemDescription = LearningCommons.insertPolicy(
+	StandardsLoader,
+	StandardItemDescription,
+	g.allTuples
+)
+export const loaderInsertsStandardItemCode = LearningCommons.insertPolicy(
+	StandardsLoader,
+	StandardItemCode,
+	g.allTuples
+)
+export const loaderInsertsOutline = LearningCommons.insertPolicy(
+	StandardsLoader,
+	Outline,
+	g.allTuples
+)
+export const loaderInsertsOutlineMember = LearningCommons.insertPolicy(
+	StandardsLoader,
+	OutlineMember,
+	g.allTuples
+)
+export const loaderInsertsPlacement = LearningCommons.insertPolicy(
+	StandardsLoader,
+	Placement,
+	g.allTuples
+)
+export const loaderInsertsFrameworkStandard = LearningCommons.insertPolicy(
+	StandardsLoader,
+	FrameworkStandard,
+	g.allTuples
+)
+export const loaderInsertsReleaseLoaded = LearningCommons.insertPolicy(
+	StandardsLoader,
+	ReleaseLoaded,
+	g.allTuples
+)
+/** metis standards src (logins module) line 49: one connection, den's turn budget (740,000 ms). */
+export const Standards = LearningCommons.loginRole("standards", [StandardsLoader], 1, 740_000)
