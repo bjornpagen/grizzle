@@ -137,8 +137,8 @@ selfJoin keyed =
     idT BagHead
 
 ||| The fixtures read no call, so no call's bound is ever asked for.
-noCalls : String -> String -> CardBound
-noCalls _ _ = atMost 1
+noCalls : String -> String -> CallRows
+noCalls _ _ = Declared 1
 
 --------------------------------------------------------------------------------------------------------------------
 -- Reporting

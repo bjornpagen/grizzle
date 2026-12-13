@@ -37,7 +37,7 @@ q' : Rel [] [] HeadT
 q' = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [ELit TyBool (LitBool False)] idT BagHead
 
 env : RuleEnv []
-env = MkRuleEnv (\_, _ => atMost 1) IgnoreBounds NoBindings
+env = MkRuleEnv (\_, _ => Declared 1) IgnoreBounds NoBindings
 
 -- RESEARCH-A's forgery (RA-6-1, research/RESEARCH-A/forge/Forge.idr), verbatim: it compiled and ran at next 04b5a6cf13.
 failing "Undefined name applyRule"

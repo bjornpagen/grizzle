@@ -1,20 +1,31 @@
-||| Worst-case cardinality bounds, from structure alone.
+||| Worst-case cardinality bounds, from structure alone, each either proved, estimated or unknown.
 |||
 ||| A bound is symbolic: `factor * prod (max 1 (length a) | a <- arrays) * N ^ tables`, where N is the row count of the
-||| largest table (at least 1) and `arrays` are array parameters whose lengths multiply. No statistic enters it: it holds
-||| for every database the schema admits, so a plan chosen by it is the best one for every parameter value.
+||| largest stored table (at least 1) and `arrays` are array and relation parameters whose lengths multiply. A `Size`
+||| says what the bound is:
 |||
-||| `boundOf` bounds the join of any subset of a region's atoms, given the classes already bound, by the AGM bound
-||| (Atserias, Grohe and Marx 2008) over the region's classes with each atom's edge expanded by the functional
-||| dependencies its own row carries (the classes its row determines within the subset: its keys and applications).
-||| Every edge's projection of the join has at most the atom's rows, so Shearer's lemma bounds the join by
-||| prod |a| ^ x_a for any fractional edge cover x. The cover minimizing the exponent of N is found exactly: the linear
-||| program's dual (a fractional vertex packing, max sum y_v subject to sum over each edge <= its weight) is solved by
-||| the simplex method over exact rationals with Bland's rule, from the slack basis, which is feasible; the primal
-||| cover is read off the final objective row. Tables weigh 1; constant relations, VALUES lists and arrays weigh 0 and
-||| enter the factor or `arrays` when their cover weight is positive (n ^ x <= n for x <= 1, and a cover never needs
-||| more than 1). An atom that can hold a row twice carries a private class only its edge covers, so its weight is 1:
-||| the bound counts rows, duplicates included.
+||| - `Proved`: a `Certified` bound holds for every database the schema admits and every parameter value. Only this
+|||   module mints one, from facts the checked schema enforces (a table's rows, a key's unique index, a literal's
+|||   rows, a parameter's length, a literal LIMIT, a call's row bound that the emitted SQL checks as the call runs),
+|||   each named in its basis.
+||| - `Estimated`: a ranking input that rests on something nothing enforces (a call's declared but unchecked row
+|||   bound, a VALUES list whose row count the view does not carry, a let whose bound relation has no bound), each
+|||   named. It never becomes a proof.
+||| - `Unknown`: no bound, and why.
+|||
+||| A region's bound is the AGM bound (Atserias, Grohe and Marx 2008, Shearer's lemma) over its classes, each atom's
+||| edge expanded by the functional dependencies within the joined atoms (Gottlob, Lee, Valiant and Valiant 2012):
+||| every tuple's values on an atom's closure are a function of its values on the atom's own classes, so the join's
+||| projection onto the closure has at most the atom's rows, and for any fractional edge cover x,
+||| |join| <= prod_a |a| ^ x_a. Bags: an atom that can hold a row twice carries a private row variable only its own
+||| edge covers, so its weight is 1 and the bound counts its duplicates; a keyed atom's row is a function of its classes.
+|||
+||| The cover is a CERTIFICATE: the simplex below proposes one (the dual packing solved over exact rationals with
+||| Bland's rule), and `checkCover`, a single pass in exact arithmetic, accepts it (every weight in [0, 1], every
+||| variable covered) and computes the bound from the weights themselves. The simplex is outside the trusted base: a
+||| wrong proposal is refused and the integral cover (every weight 1), checked the same way, stands in. For x <= 1,
+||| b ^ x <= factor * prod arrays * N ^ (e x) when b <= factor * prod arrays * N ^ e (factor and lengths counted at
+||| least 1, or factor 0 and the join empty).
 module Grizzle.Analysis.Bounds
 
 import Data.List
@@ -27,9 +38,8 @@ import Grizzle.Analysis.Closure
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Exact rationals
+-- Exact rationals (this module's own; every one has a positive denominator)
 
-||| A rational in lowest terms, `den > 0`.
 record Q where
   constructor MkQ
   qNum : Integer
@@ -43,12 +53,12 @@ gcdInteger a b = go (S (cast (abs b))) (abs a) (abs b)
     go Z x _ = x
     go (S k) x y = if y == 0 then x else go k y (x `mod` y)
 
-mkQ : Integer -> Integer -> Q
-mkQ n d =
+-- n / d in lowest terms; every caller passes d > 0 (a product of positive denominators, or a checked divisor).
+normQ : Integer -> Integer -> Q
+normQ n d =
   let g = gcdInteger n d
       g' = if g == 0 then 1 else g
-      s = if d < 0 then -1 else 1
-   in MkQ (s * (n `div` g')) (s * (d `div` g'))
+   in MkQ (n `div` g') (d `div` g')
 
 qZero : Q
 qZero = MkQ 0 1
@@ -56,17 +66,21 @@ qZero = MkQ 0 1
 qOne : Q
 qOne = MkQ 1 1
 
+qInt : Integer -> Q
+qInt n = MkQ n 1
+
 qAdd : Q -> Q -> Q
-qAdd (MkQ a b) (MkQ c d) = mkQ (a * d + c * b) (b * d)
+qAdd (MkQ a b) (MkQ c d) = normQ (a * d + c * b) (b * d)
 
 qSub : Q -> Q -> Q
-qSub (MkQ a b) (MkQ c d) = mkQ (a * d - c * b) (b * d)
+qSub (MkQ a b) (MkQ c d) = normQ (a * d - c * b) (b * d)
 
 qMul : Q -> Q -> Q
-qMul (MkQ a b) (MkQ c d) = mkQ (a * c) (b * d)
+qMul (MkQ a b) (MkQ c d) = normQ (a * c) (b * d)
 
-qDiv : Q -> Q -> Q
-qDiv (MkQ a b) (MkQ c d) = if c == 0 then qZero else mkQ (a * d) (b * c)
+-- x / y for y positive (the simplex's pivots and ratios divide only by positive entries).
+qDivPositive : Q -> Q -> Lookup Q
+qDivPositive (MkQ a b) (MkQ c d) = if c > 0 then Found (normQ (a * d) (b * c)) else Missing
 
 qCompare : Q -> Q -> Ordering
 qCompare (MkQ a b) (MkQ c d) = compare (a * d) (c * b)
@@ -78,35 +92,60 @@ qNegative : Q -> Bool
 qNegative (MkQ a _) = a < 0
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Bounds
+-- Bound values
 
-||| A non-negative rational exponent in lowest terms, `den >= 1`.
+||| A non-negative rational exponent `num / den`, `den` positive.
 public export
 record Exponent where
   constructor MkExponent
   num : Nat
   den : Nat
+  0 denPositive : IsSucc den
+
+||| The exponent 0.
+export
+exponentZero : Exponent
+exponentZero = MkExponent 0 1 ItIsSucc
+
+||| The exponent 1.
+export
+exponentOne : Exponent
+exponentOne = MkExponent 1 1 ItIsSucc
+
+||| The exponent n.
+export
+exponentNat : Nat -> Exponent
+exponentNat n = MkExponent n 1 ItIsSucc
+
+-- A non-negative rational as an exponent (a negative one, which no caller forms, is not an exponent: 0).
+exponentOf : Q -> Exponent
+exponentOf (MkQ n d) =
+  if n <= 0 then exponentZero
+    else case cast {to = Nat} d of
+           Z => exponentZero
+           S k => MkExponent (cast n) (S k) ItIsSucc
+
+exponentQ : Exponent -> Q
+exponentQ (MkExponent n d _) = normQ (cast n) (cast d)
 
 export
 Eq Exponent where
-  MkExponent a b == MkExponent c d = a == c && b == d
-
-exponentOf : Q -> Exponent
-exponentOf (MkQ n d) = if n <= 0 then MkExponent 0 1 else MkExponent (cast n) (cast d)
+  MkExponent a b _ == MkExponent c d _ = a * d == c * b
 
 compareExponent : Exponent -> Exponent -> Ordering
-compareExponent (MkExponent a b) (MkExponent c d) = compare (a * d) (c * b)
+compareExponent (MkExponent a b _) (MkExponent c d _) = compare (a * d) (c * b)
 
 addExponent : Exponent -> Exponent -> Exponent
-addExponent (MkExponent a b) (MkExponent c d) = exponentOf (mkQ (cast (a * d + c * b)) (cast (b * d)))
+addExponent x y = exponentOf (qAdd (exponentQ x) (exponentQ y))
 
 maxExponent : Exponent -> Exponent -> Exponent
 maxExponent x y = case compareExponent x y of
                     LT => y
                     _ => x
 
-||| A worst-case row count: `factor * prod (max 1 (length p) | p <- arrays) * N ^ tables`, N the largest table's rows
-||| (at least 1) and `arrays` the array and relation parameters whose lengths multiply (each as often as it repeats).
+||| A worst-case row count's value: `factor * prod (max 1 (length p) | p <- arrays) * N ^ tables`, N the largest
+||| stored table's rows (at least 1) and `arrays` the array and relation parameters whose lengths multiply (each as
+||| often as it repeats). A value claims nothing by itself: a `Certified` bound or an estimate says what it is.
 public export
 record CardBound where
   constructor MkCardBound
@@ -114,18 +153,16 @@ record CardBound where
   arrays : List String
   tables : Exponent
 
-||| A worst-case count of the rows one probe of an atom returns, given the classes bound before it.
-public export
-record DegBound where
-  constructor MkDegBound
-  perProbe : CardBound
-
-||| The bound of exactly `n` rows at most, independent of every table and array.
+||| The value of exactly `n` rows at most, independent of every table and array.
 export
 atMost : Nat -> CardBound
-atMost n = MkCardBound n [] (MkExponent 0 1)
+atMost n = MkCardBound n [] exponentZero
 
-||| Bounds ordered by their growth: the exponent of N, then the arrays (by count, then ordinals), then the factor.
+-- A value whose factor is 0 is the empty relation's, whatever its arrays and exponent.
+normalBound : CardBound -> CardBound
+normalBound b = if b.factor == 0 then atMost 0 else b
+
+||| Values ordered by their growth: the exponent of N, then the arrays (by count, then names), then the factor.
 export
 compareBound : CardBound -> CardBound -> Ordering
 compareBound (MkCardBound f1 a1 t1) (MkCardBound f2 a2 t2) =
@@ -137,49 +174,49 @@ compareBound (MkCardBound f1 a1 t1) (MkCardBound f2 a2 t2) =
             o => o
     o => o
 
-||| The bound of a product (a join of independent parts, or a nested loop): every part's factor, array and exponent.
+||| The value of a product (a join of independent parts, or a nested loop).
 export
 boundProduct : CardBound -> CardBound -> CardBound
-boundProduct (MkCardBound f1 a1 t1) (MkCardBound f2 a2 t2) = MkCardBound (f1 * f2) (a1 ++ a2) (addExponent t1 t2)
+boundProduct (MkCardBound f1 a1 t1) (MkCardBound f2 a2 t2) =
+  normalBound (MkCardBound (f1 * f2) (a1 ++ a2) (addExponent t1 t2))
 
-||| The bound of a concatenation: (c1 + c2) N^max over every array of either, each as often as either side repeats it
-||| (each length counted at least 1).
+||| The value of a concatenation: (c1 + c2) N^max over every array of either, each as often as either side repeats it
+||| (c N^e <= c N^max, and each length counts at least 1).
 export
 boundSum : CardBound -> CardBound -> CardBound
-boundSum (MkCardBound f1 a1 t1) (MkCardBound f2 a2 t2) =
-  MkCardBound (f1 + f2) (concatMap (\(a, n) => replicate n a) (mapToList (unionMapWith max (counts a1) (counts a2))))
-              (maxExponent t1 t2)
+boundSum x y =
+  if x.factor == 0 then y else if y.factor == 0 then x
+    else MkCardBound (x.factor + y.factor)
+                     (concatMap (\(a, n) => replicate n a) (mapToList (unionCounts (counts x.arrays) (counts y.arrays))))
+                     (maxExponent x.tables y.tables)
   where
-    -- arrays are a multiset (a product repeats one): each array as often as either side repeats it
     counts : List String -> TotalMap String Nat
     counts = foldl (\m, a => insertWithMap (+) a 1 m) emptyMap
 
-||| The tighter of two bounds on one relation, by `compareBound` (each is sound; the slower-growing one is kept).
+    unionCounts : TotalMap String Nat -> TotalMap String Nat -> TotalMap String Nat
+    unionCounts m n = foldl (\acc, (a, k) => insertWithMap max a k acc) m (mapToList n)
+
+||| The tighter of two values on one relation, by `compareBound`.
 export
 boundMin : CardBound -> CardBound -> CardBound
 boundMin x y = case compareBound x y of
                  GT => y
                  _ => x
 
-||| The constant a bound reduces to, when it depends on no table and no array.
+||| The constant a value reduces to, when it depends on no table and no array.
 export
 constantCap : CardBound -> Lookup Nat
 constantCap b = if b.tables.num == 0 && isNil b.arrays then Found b.factor else Missing
 
-||| A bound under LIMIT n.
-export
-boundLimit : Nat -> CardBound -> CardBound
-boundLimit n b =
-  if b.tables.num == 0 && isNil b.arrays && b.factor <= n then b else atMost n
-
-||| A bound's value for a database whose largest table has `tableRows` rows and whose array parameters have the given
-||| lengths: ceil (factor * prod lengths * N ^ (num / den)). The oracle checks it never falls below an evaluator's count.
+||| A value's number for a database whose largest stored table has `tableRows` rows and whose array and relation
+||| parameters have the given lengths: factor * prod (max 1 length) * ceil (N ^ (num / den)), N = max 1 tableRows. It is
+||| at least the value's real number (the root is rounded up), which the exhaustive bound tests compare with a count.
 export
 evalBound : CardBound -> (tableRows : Nat) -> (arrayLength : String -> Nat) -> Nat
-evalBound (MkCardBound f as (MkExponent p q)) tableRows arrayLength =
+evalBound (MkCardBound f as (MkExponent p q _)) tableRows arrayLength =
   let n = max 1 tableRows
       lens = foldl (\acc, a => acc * max 1 (arrayLength a)) 1 as
-   in f * lens * ceilRoot (natPow n p) (max 1 q)
+   in f * lens * ceilRoot (natPow n p) q
   where
     natPow : Nat -> Nat -> Nat
     natPow _ Z = 1
@@ -197,16 +234,229 @@ evalBound (MkCardBound f as (MkExponent p q)) tableRows arrayLength =
                   in if natPow mid q' >= x then search k lo mid else search k (S mid) hi
 
 -- ---------------------------------------------------------------------------------------------------------------
--- The linear program
+-- What a bound rests on
+
+||| A fact a bound rests on, each enforced by the installation: a stored table holds at most N rows; a key's unique
+||| index (the rows of an atom of `relation` agreeing on it are one); a constant relation's row count; a parameter's
+||| length (exact per call); a literal LIMIT; a call's row bound, checked as the call runs; a grouping's one row over no
+||| input; two distinct canonical constants equated (no row satisfies the selection).
+public export
+data Basis : Type where
+  TableRows : (relation : QualName) -> Basis
+  KeyOf : (relation : QualName) -> (key : NonEmpty Bits32) -> Basis
+  LiteralRows : Nat -> Basis
+  ParamLength : (param : String) -> Basis
+  LimitRows : Nat -> Basis
+  CheckedCallRows : (fn : String) -> (rows : Nat) -> Basis
+  OneGroup : Basis
+  DistinctConstants : Basis
+
+||| Why a term has no bound: a recursive rule can compute values no table holds; a region view the closure refuses; a
+||| binding the pass did not compute (only decorrelation reads bounds).
+public export
+data Unsized : Type where
+  RecursiveRows : Unsized
+  UnreadableView : Unsized
+  NotComputed : Unsized
+
+||| What an estimate rests on that nothing enforces: a call's declared row bound no emitted check holds; a VALUES list
+||| whose row count its atom does not carry (ranked as a table); a let whose bound relation has no bound (ranked as a
+||| table); an atom the region does not hold, or one of unknown size (each ranked as a table).
+public export
+data Unproved : Type where
+  PromisedCallRows : (fn : String) -> (rows : Nat) -> Unproved
+  UncountedValues : (rowsKey : String) -> Unproved
+  UnboundedLet : (position : Nat) -> Unproved
+  UnboundedCall : (fn : String) -> Unproved
+  AtomOutsideRegion : AtomId -> Unproved
+  UnsizedInput : Unsized -> Unproved
+
+||| A proved worst-case bound and every fact it rests on. Minted only here.
+export
+record Certified where
+  constructor MkCertified
+  value : CardBound
+  restsOn : List Basis
+
+||| A certified bound's value.
+export
+certifiedValue : Certified -> CardBound
+certifiedValue = value
+
+||| The facts a certified bound rests on.
+export
+certifiedBasis : Certified -> List Basis
+certifiedBasis = restsOn
+
+||| A relation's size: proved, estimated (a ranking input, with what it rests on that nothing enforces), or unknown.
+public export
+data Size : Type where
+  Proved : Certified -> Size
+  Estimated : CardBound -> NonEmpty Unproved -> Size
+  Unknown : Unsized -> Size
+
+||| Exactly `n` rows at most, proved by a literal: a constant relation's count.
+export
+literalRows : Nat -> Size
+literalRows n = Proved (MkCertified (atMost n) [LiteralRows n])
+
+||| No row: the region equates two distinct canonical constants.
+export
+noRows : Size
+noRows = Proved (MkCertified (atMost 0) [DistinctConstants])
+
+||| The size of a call to `fn` from its row bound: proved when the emitted SQL checks it as the call runs, an estimate
+||| when it is only declared, ranked as a table when it declares none (Check refuses such a call). Who constructs `Checked` is a trust boundary: the producer of the call's run-time check.
+public export
+data CallRows : Type where
+  Checked : Nat -> CallRows
+  Declared : Nat -> CallRows
+  NoRowBound : CallRows
+
+export
+callSize : (fn : String) -> CallRows -> Size
+callSize fn (Checked n) = Proved (MkCertified (atMost n) [CheckedCallRows fn n])
+callSize fn (Declared n) = Estimated (atMost n) (MkNonEmpty (PromisedCallRows fn n) [])
+callSize fn NoRowBound = Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedCall fn) [])
+
+-- The two sizes' combination: proved when both are; an estimate when either is (both values known); unknown when
+-- either is.
+combine : (CardBound -> CardBound -> CardBound) -> Size -> Size -> Size
+combine f (Proved x) (Proved y) = Proved (MkCertified (f x.value y.value) (x.restsOn ++ y.restsOn))
+combine _ (Unknown r) _ = Unknown r
+combine _ _ (Unknown r) = Unknown r
+combine f (Proved x) (Estimated y ry) = Estimated (f x.value y) ry
+combine f (Estimated x rx) (Proved y) = Estimated (f x y.value) rx
+combine f (Estimated x rx) (Estimated y ry) = Estimated (f x y) (neAppend rx ry)
+
+||| The size of a product: a join of independent parts, a nested loop, an inner dependent join (its right side's
+||| size holding for every outer row).
+export
+sizeProduct : Size -> Size -> Size
+sizeProduct = combine boundProduct
+
+||| The size of a concatenation (a union of all rows).
+export
+sizeSum : Size -> Size -> Size
+sizeSum = combine boundSum
+
+||| The size of a grouping: its input's groups plus the one row a grouping by no term returns over no input.
+export
+sizeGrouped : Size -> Size
+sizeGrouped s = sizeSum s (Proved (MkCertified (atMost 1) [OneGroup]))
+
+||| The size under a literal LIMIT n: proved at most n whatever the input; a proved input below n keeps its own.
+export
+sizeLimit : Nat -> Size -> Size
+sizeLimit n s =
+  let capped = MkCertified (atMost n) [LimitRows n]
+   in case s of
+        Proved c => case constantCap c.value of
+                      Found k => if k <= n then Proved c else Proved capped
+                      Missing => Proved capped
+        _ => Proved capped
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- The cover certificate and its checker
+
+||| A variable of the region's hypergraph: a class, or an atom's private row (for an atom that can repeat a row).
+public export
+data Var : Type where
+  ClassVar : ClassId -> Var
+  RowVar : AtomId -> Var
+
+compareVar : Var -> Var -> Ordering
+compareVar (ClassVar a) (ClassVar b) = compare a b
+compareVar (RowVar a) (RowVar b) = compare a b
+compareVar (ClassVar _) (RowVar _) = LT
+compareVar (RowVar _) (ClassVar _) = GT
+
+export
+Eq Var where
+  x == y = compareVar x y == EQ
+
+export
+Ord Var where
+  compare = compareVar
+
+||| An atom's edge: the variables its rows determine within the joined atoms, its size, and the facts the edge rests
+||| on (its keys, read by the closure).
+record Edge where
+  constructor MkEdge
+  vars : List Var
+  size : Size
+  keyBasis : List Basis
+
+||| An edge's size as a weight: factor, arrays and N exponent, the facts it rests on, and what it rests on that
+||| nothing enforces. An unknown size ranks as a table (N rows) and leaves the bound an estimate.
+record EdgeWeight where
+  constructor MkEdgeWeight
+  bound : CardBound
+  proved : List Basis
+  unproved : List Unproved
+
+weightOf : Edge -> EdgeWeight
+weightOf e = case e.size of
+  Proved c => MkEdgeWeight c.value c.restsOn []
+  Estimated b rs => MkEdgeWeight b [] (neToList rs)
+  Unknown r => MkEdgeWeight (MkCardBound 1 [] exponentOne) [] [UnsizedInput r]
+
+||| Why a proposed cover is refused: a weight list of the wrong length, a weight outside [0, 1], or a variable whose
+||| edges' weights sum below 1.
+data CoverRefusal : Type where
+  WrongLength : CoverRefusal
+  OutOfRange : CoverRefusal
+  Uncovered : Var -> CoverRefusal
+
+data CoverCheck : Type where
+  CoverHolds : Size -> CoverCheck
+  CoverRefused : CoverRefusal -> CoverRefusal -> CoverCheck
+
+-- Each edge's variables once (a variable listed twice in one edge would count its weight twice).
+distinctVars : List Var -> List Var
+distinctVars vs = mapKeys (foldl (\m, v => insertMap v () m) emptyMap vs)
+
+||| Accepts a fractional edge cover `xs` (one weight per edge, in order) and computes its bound: N to sum e_a x_a, the
+||| factors and arrays of the edges it weighs positively, proved when every such edge is. An edge weighed 0 enters
+||| nothing, not even its unproved size. One pass over the incidences, exact arithmetic, no search.
+checkCover : List Edge -> List Q -> Either CoverRefusal Size
+checkCover es xs =
+  if length es /= length xs then Left WrongLength
+    else if not (all inRange xs) then Left OutOfRange
+    else let pairs = zip es xs
+             sums = foldl addEdge emptyMap pairs
+          in case findFirst (\(_, s) => qCompare s qOne == LT) (mapToList sums) of
+               Found (v, _) => Left (Uncovered v)
+               Missing => Right (sizeOf (filter (\(_, x) => qPositive x) pairs))
+  where
+    inRange : Q -> Bool
+    inRange x = x.qDen > 0 && not (qNegative x) && qCompare x qOne /= GT
+
+    addEdge : TotalMap Var Q -> (Edge, Q) -> TotalMap Var Q
+    addEdge m (e, x) = foldl (\acc, v => insertWithMap qAdd v x acc) m (distinctVars e.vars)
+
+    sizeOf : List (Edge, Q) -> Size
+    sizeOf used =
+      let ws = map (\(e, x) => (weightOf e, e.keyBasis, x)) used
+          expo = foldl (\acc, (w, _, x) => qAdd acc (qMul (exponentQ w.bound.tables) x)) qZero ws
+          fac = foldl (\acc, (w, _, _) => acc * w.bound.factor) 1 ws
+          arr = concatMap (\(w, _, _) => w.bound.arrays) ws
+          value = normalBound (MkCardBound fac arr (exponentOf expo))
+          unproved = concatMap (\(w, _, _) => w.unproved) ws
+       in case unproved of
+            [] => Proved (MkCertified value (concatMap (\(w, ks, _) => w.proved ++ ks) ws))
+            (r :: rs) => Estimated value (MkNonEmpty r rs)
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- The proposer: the dual packing LP by the simplex method (untrusted; checkCover accepts or refuses what it proposes)
 
 ||| A tableau: constraint rows (coefficients over the variables then the slacks, and the right-hand side), the basis
-||| (the variable each row holds), and the objective row (reduced costs, and the objective's value).
+||| (the variable each row holds), and the objective row (reduced costs).
 record Tableau where
   constructor MkTableau
   rows : List (List Q, Q)
   basis : List Nat
   objective : List Q
-  value : Q
 
 indexed : List a -> List (Nat, a)
 indexed = go 0
@@ -215,8 +465,11 @@ indexed = go 0
     go _ [] = []
     go i (x :: xs) = (i, x) :: go (S i) xs
 
+-- An entry of a row this module built at the tableau's width (a column past it is never asked; 0 if it were).
 entryAt : Nat -> List Q -> Q
-entryAt i xs = lookupOr qZero (indexList i xs)
+entryAt i xs = case indexList i xs of
+  Found q => q
+  Missing => qZero
 
 ||| Bland's entering column: the first with a negative reduced cost.
 entering : List Q -> Lookup Nat
@@ -228,183 +481,194 @@ leaving t col = mapLookup fst (foldl better Missing (indexed (zip t.rows t.basis
   where
     better : Lookup (Nat, Q, Nat) -> (Nat, ((List Q, Q), Nat)) -> Lookup (Nat, Q, Nat)
     better acc (i, ((coeffs, rhs), b)) =
-      let a = entryAt col coeffs
-       in if not (qPositive a) then acc
-            else let r = qDiv rhs a
-                  in case acc of
-                       Missing => Found (i, r, b)
-                       Found (_, r', b') => case qCompare r r' of
-                                              LT => Found (i, r, b)
-                                              EQ => if b < b' then Found (i, r, b) else acc
-                                              GT => acc
+      case qDivPositive rhs (entryAt col coeffs) of
+        Missing => acc
+        Found r => case acc of
+                     Missing => Found (i, r, b)
+                     Found (_, r', b') => case qCompare r r' of
+                                            LT => Found (i, r, b)
+                                            EQ => if b < b' then Found (i, r, b) else acc
+                                            GT => acc
 
-pivot : Tableau -> Nat -> Nat -> Tableau
-pivot t r col =
-  case indexList r t.rows of
-    Missing => t
-    Found (prow, prhs) =>
-      let a = entryAt col prow
-          nrow = map (\x => qDiv x a) prow
-          nrhs = qDiv prhs a
-          elim : (List Q, Q) -> (List Q, Q)
-          elim (coeffs, rhs) = let k = entryAt col coeffs
-                                in (zipWith (\x, y => qSub x (qMul k y)) coeffs nrow, qSub rhs (qMul k nrhs))
-          rows' = map (\(i, row) => if i == r then (nrow, nrhs) else elim row) (indexed t.rows)
-          k = entryAt col t.objective
-          obj' = zipWith (\x, y => qSub x (qMul k y)) t.objective nrow
-          val' = qSub t.value (qMul k nrhs)
-          basis' = map (\(i, b) => if i == r then col else b) (indexed t.basis)
-       in MkTableau rows' basis' obj' val'
+pivot : Tableau -> Nat -> Nat -> Lookup Tableau
+pivot t r col = case indexList r t.rows of
+  Missing => Missing
+  Found (prow, prhs) =>
+    let a = entryAt col prow in
+    case (traverseQ (\x => qDivPositive x a) prow, qDivPositive prhs a) of
+      (Found nrow, Found nrhs) =>
+        let elim : (List Q, Q) -> (List Q, Q)
+            elim (coeffs, rhs) = let k = entryAt col coeffs
+                                  in (zipWith (\x, y => qSub x (qMul k y)) coeffs nrow, qSub rhs (qMul k nrhs))
+            rows' = map (\(i, row) => if i == r then (nrow, nrhs) else elim row) (indexed t.rows)
+            k = entryAt col t.objective
+            obj' = zipWith (\x, y => qSub x (qMul k y)) t.objective nrow
+            basis' = map (\(i, b) => if i == r then col else b) (indexed t.basis)
+         in Found (MkTableau rows' basis' obj')
+      _ => Missing
+  where
+    traverseQ : (Q -> Lookup Q) -> List Q -> Lookup (List Q)
+    traverseQ _ [] = Found []
+    traverseQ g (y :: ys) = case (g y, traverseQ g ys) of
+                              (Found z, Found zs) => Found (z :: zs)
+                              _ => Missing
 
-data Solved : Type where
-  Optimal : Tableau -> Solved
-  NoOptimum : Solved
+||| Runs the simplex method with Bland's rule (which never cycles) for at most `fuel` pivots; the optimal tableau, or
+||| nothing (unbounded, out of fuel, or a malformed pivot), when the caller proposes the integral cover instead.
+simplex : Nat -> Tableau -> Lookup Tableau
+simplex fuel t = case entering t.objective of
+  Missing => Found t
+  Found col => case fuel of
+    Z => Missing
+    S k => case leaving t col of
+             Missing => Missing
+             Found r => case pivot t r col of
+                          Found t' => simplex k t'
+                          Missing => Missing
 
-||| Runs the simplex method with Bland's rule, which never cycles: `fuel` (the number of bases, at most 2^(m+n)) is
-||| never reached, and running out answers NoOptimum, which the caller meets with a sound integral cover.
-simplex : Nat -> Tableau -> Solved
-simplex Z _ = NoOptimum
-simplex (S fuel) t =
-  case entering t.objective of
-    Missing => Optimal t
-    Found col => case leaving t col of
-                   Missing => NoOptimum
-                   Found r => simplex fuel (pivot t r col)
+||| The cover the simplex proposes for edges over `vars`: the reduced costs of the slack columns of the optimal dual
+||| tableau (max sum y_v subject to, per edge, sum over its variables of y_v <= its N exponent).
+propose : List Var -> List Edge -> Lookup (List Q)
+propose vars es =
+  let nv = length vars
+      m = length es
+      slacks = map fst (indexed es)
+      row : (Nat, Edge) -> (List Q, Q)
+      row (i, e) = let own = foldl (\acc, v => insertMap v () acc) emptyMap e.vars
+                    in ( map (\v => if memberMap v own then qOne else qZero) vars
+                           ++ map (\j => if j == i then qOne else qZero) slacks
+                       , exponentQ (weightOf e).bound.tables )
+      t0 = MkTableau (map row (indexed es)) (map (\i => nv + i) slacks)
+                     (map (const (qInt (-1))) vars ++ map (const qZero) slacks)
+   in mapLookup (\t => map (\q => if qCompare q qOne == GT then qOne else q) (drop nv t.objective))
+                (simplex (power2 (nv + m)) t0)
+  where
+    -- the number of bases is at most 2 ^ (variables + slacks); Bland's rule visits none twice
+    power2 : Nat -> Nat
+    power2 Z = 1
+    power2 (S k) = 2 * power2 k
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The bound of a sub-join
 
-||| What an atom weighs in the cover: a table weighs 1 in the exponent; a constant relation and a parameter weigh 0
-||| and enter the factor or the arrays; an atom of its own bound weighs that bound's exponent and enters its factor and
-||| arrays (b ^ x <= factor * prod arrays * N ^ (exponent * x) for x <= 1).
-data Weight : Type where
-  TableWeight : Weight
-  RowsWeight : Nat -> Weight
-  ParamWeight : String -> Weight
-  SizedWeight : CardBound -> Weight
-
-||| The bounds of the atoms a region cannot size itself: a let binding's (by its environment position, innermost
-||| first), its bound relation's bound; and a call's (by function and arguments' key), the row bound its declaration
-||| states (Check refuses a call that declares none).
+||| The sizes of the atoms a region cannot size itself: a let binding's (by its environment position, innermost
+||| first), its bound relation's size; and a call's (by function and arguments' key), its row bound.
 public export
 record AtomSizes where
   constructor MkAtomSizes
-  letRows : Nat -> CardBound
-  callRows : String -> String -> CardBound
+  letRows : Nat -> Size
+  callRows : String -> String -> CallRows
 
-weightOf : AtomSizes -> AtomSize -> Weight
-weightOf _ Unbounded = TableWeight
-weightOf _ (Rows n) = RowsWeight n
-weightOf _ (ParamRows p) = ParamWeight p
-weightOf sizes (LetRows n) = SizedWeight (sizes.letRows n)
-weightOf sizes (DeclaredRows fn k) = SizedWeight (sizes.callRows fn k)
+atomSize : AtomSizes -> RegionAtom -> Size
+atomSize sizes atom = case (atom.atomSource, atom.size) of
+  (Table q, _) => Proved (MkCertified (MkCardBound 1 [] exponentOne) [TableRows q])
+  (_, Rows n) => literalRows n
+  (_, ParamRows p) => Proved (MkCertified (MkCardBound 1 [p] exponentZero) [ParamLength p])
+  (ConstantRows k, _) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UncountedValues k) [])
+  (_, LetRows n) => case sizes.letRows n of
+                      Unknown _ => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedLet n) [])
+                      s => s
+  (_, DeclaredRows fn k) => callSize fn (sizes.callRows fn k)
+  (CallRows fn _, Unbounded) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedCall fn) [])
+  (RowsParam p, Unbounded) => Proved (MkCertified (MkCardBound 1 [p] exponentZero) [ParamLength p])
+  (LetBound n, Unbounded) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedLet n) [])
 
-costOf : Weight -> Q
-costOf TableWeight = qOne
-costOf (SizedWeight b) = mkQ (cast b.tables.num) (cast (max 1 b.tables.den))
-costOf _ = qZero
+keyBasisOf : RegionAtom -> List Basis
+keyBasisOf atom = case atom.atomSource of
+  Table q => map (KeyOf q) atom.keys
+  _ => []
 
-||| A variable of the program: a class of the region, or an atom's private row class (for an atom with duplicates).
-data Var : Type where
-  ClassVar : ClassId -> Var
-  RowVar : AtomId -> Var
-
-compareVar : Var -> Var -> Ordering
-compareVar (ClassVar a) (ClassVar b) = compare a b
-compareVar (RowVar a) (RowVar b) = compare a b
-compareVar (ClassVar _) (RowVar _) = LT
-compareVar (RowVar _) (ClassVar _) = GT
-
-Eq Var where
-  x == y = compareVar x y == EQ
-
-Ord Var where
-  compare = compareVar
-
-||| The integral cover of every atom: x_a = 1 each. Sound always; the fallback.
-everyAtom : List (AtomId, Weight) -> CardBound
-everyAtom ws = foldl (\b, (_, w) => boundProduct b (atomBound w)) (atMost 1) ws
+boundFrom : Seed -> AtomSizes -> RegionFacts -> (atoms : List AtomId) -> (given : ClassSet) -> Size
+boundFrom seedMode sizes f atoms0 given =
+  let atoms = mapKeys (foldl (\m, a => insertMap a () m) emptyMap atoms0)
+      known = determinedWithin seedMode f atoms (classSetToList given)
+   in case resolve atoms of
+        Left a => Estimated (MkCardBound 1 [] (exponentNat (length atoms))) (MkNonEmpty (AtomOutsideRegion a) [])
+        Right present =>
+          let es = map (edgeOf atoms known) present
+              vars = mapKeys (foldl (\m, e => foldl (\acc, v => insertMap v () acc) m e.vars) emptyMap es)
+           in if any (\e => isEmpty e.size) es then emptyJoin es else certify vars es
   where
-    atomBound : Weight -> CardBound
-    atomBound TableWeight = MkCardBound 1 [] (MkExponent 1 1)
-    atomBound (RowsWeight n) = atMost n
-    atomBound (ParamWeight p) = MkCardBound 1 [p] (MkExponent 0 1)
-    atomBound (SizedWeight b) = b
+    resolve : List AtomId -> Either AtomId (List (AtomId, RegionAtom, List ClassId))
+    resolve [] = Right []
+    resolve (a :: rest) = case (atomAt f a.atomIx, atomClasses f a.atomIx) of
+      (Found atom, Found cls) => map ((a, atom, cls) ::) (resolve rest)
+      _ => Left a
 
-||| The bound read off a cover: N to the tables' weights, the factor and arrays of the weight-0 atoms it uses.
-fromCover : List (AtomId, Weight) -> List Q -> Q -> CardBound
-fromCover ws xs optimum =
-  let used = filter (\((_, _), x) => qPositive x) (zip ws xs)
-      fac = foldl (\acc, ((_, w), _) => case w of { RowsWeight n => acc * n; SizedWeight b => acc * b.factor; _ => acc }) 1 used
-      arr = concatMap (\((_, w), _) => case w of { ParamWeight p => [p]; SizedWeight b => b.arrays; _ => [] }) used
-   in MkCardBound fac arr (exponentOf optimum)
-
-boundFrom : Seed -> AtomSizes -> RegionFacts -> (atoms : List AtomId) -> (given : ClassSet) -> CardBound
-boundFrom seedMode sizes f atoms given =
-  let known = determinedWithin seedMode f atoms (classSetToList given)
-      sized = map (\a => (a, atomAt f a.atomIx)) atoms
-   in if any (\(_, l) => case l of { Found atom => isEmptyRows atom.size; Missing => False }) sized
-        then atMost 0
-        else solve (map (\(a, l) => (a, l)) sized) known
-  where
-    isEmptyRows : AtomSize -> Bool
-    isEmptyRows (Rows Z) = True
-    isEmptyRows _ = False
-
-    edgeOf : ClassSet -> AtomId -> RegionAtom -> List Var
-    edgeOf known a atom =
-      let own = determinedWithin seedMode f atoms (lookupOr [] (atomClasses f a.atomIx) ++ classSetToList given)
-          cls = filter (\c => not (inClassSet c known)) (classSetToList own)
+    edgeOf : List AtomId -> ClassSet -> (AtomId, RegionAtom, List ClassId) -> Edge
+    edgeOf atoms known (a, atom, cls) =
+      let own = determinedWithin seedMode f atoms (cls ++ classSetToList given)
+          free = filter (\c => not (inClassSet c known)) (classSetToList own)
           row = case atom.distinctRows of
                   Duplicates => [RowVar a]
                   Distinct => []
-       in map ClassVar cls ++ row
+       in MkEdge (map ClassVar free ++ row) (atomSize sizes atom) (keyBasisOf atom)
 
-    solve : List (AtomId, Lookup RegionAtom) -> ClassSet -> CardBound
-    solve sized known =
-      let present = concatMap (\(a, l) => case l of { Found atom => [(a, atom)]; Missing => [] }) sized
-          ws = map (\(a, atom) => (a, weightOf sizes atom.size)) present
-          edges = map (\(a, atom) => edgeOf known a atom) present
-          vars = mapKeys (mapFromList (map (\v => (v, ())) (concat edges)))
-          nv = length vars
-          m = length present
-          slacks = map fst (indexed present)
-          -- rows: one per atom: sum over its edge's variables of y_v, plus its slack, <= its weight
-          row : (Nat, (List Var, (AtomId, Weight))) -> (List Q, Q)
-          row (i, (edge, (_, w))) =
-            ( map (\v => if elem v edge then qOne else qZero) vars
-                ++ map (\j => if j == i then qOne else qZero) (slacks)
-            , costOf w )
-          t0 = MkTableau (map row (indexed (zip edges ws)))
-                         (map (\i => nv + i) (slacks))
-                         (map (const (MkQ (-1) 1)) vars ++ map (const qZero) (slacks))
-                         qZero
-       in if nv == 0
-            then atMost 1
-            else case simplex (power2 (nv + m)) t0 of
-                   NoOptimum => everyAtom ws
-                   Optimal t => fromCover ws (map (\i => entryAt (nv + i) t.objective) (slacks)) t.value
-      where
-        power2 : Nat -> Nat
-        power2 Z = 1
-        power2 (S k) = 2 * power2 k
+    -- an atom whose size is 0 rows makes the join empty
+    isEmpty : Size -> Bool
+    isEmpty s = case s of
+      Proved c => c.value.factor == 0
+      Estimated b _ => b.factor == 0
+      Unknown _ => False
 
-||| The AGM bound of the join of `atoms` (positions in the region), given the classes `given` and the region's bound
+    emptyJoin : List Edge -> Size
+    emptyJoin es = case findFirst (\e => isEmpty e.size) es of
+      Found e => case e.size of
+                   Proved c => Proved (MkCertified (atMost 0) c.restsOn)
+                   Estimated _ rs => Estimated (atMost 0) rs
+                   Unknown r => Unknown r
+      Missing => Unknown NotComputed
+
+    certify : List Var -> List Edge -> Size
+    certify vars es =
+      let integral = map (const qOne) es
+          proposal = case propose vars es of
+                       Found xs => xs
+                       Missing => integral
+       in case checkCover es proposal of
+            Right s => s
+            Left _ => case checkCover es integral of
+                        Right s => s
+                        -- every variable is in its own edge, so the integral cover is never refused
+                        Left _ => Unknown NotComputed
+
+||| The size of the join of `atoms` (positions in the region), given the classes `given` and the region's bound
 ||| classes (its constants, parameters, claims and outer columns).
 export
-boundOf : AtomSizes -> RegionFacts -> (atoms : List AtomId) -> (given : ClassSet) -> CardBound
-boundOf = boundFrom WithBound
+regionSizeOf : AtomSizes -> RegionFacts -> (atoms : List AtomId) -> (given : ClassSet) -> Size
+regionSizeOf = boundFrom WithBound
 
-||| The rows one probe of atom `a` returns given the classes bound before it: 1 when they fix a key of `a`, its size
-||| otherwise.
+||| A proof that the join of some atoms holds at most one row for each value of the given classes: a certified bound
+||| of a constant at most 1, resting on the keys' unique indexes (or literals) its basis names. Minted only here.
 export
-degreeOf : AtomSizes -> RegionFacts -> AtomId -> ClassSet -> DegBound
-degreeOf sizes f a given = MkDegBound (boundOf sizes f [a] given)
+data OneRowPer : Type where
+  MkOneRowPer : Certified -> OneRowPer
 
-||| The bound of a whole region, given its bound classes alone.
+||| What an `OneRowPer` rests on.
 export
-regionBound : AtomSizes -> RegionFacts -> CardBound
-regionBound sizes f = boundOf sizes f (map MkAtomId (range (atomCount f))) (classSetFromList [])
+oneRowBasis : OneRowPer -> List Basis
+oneRowBasis (MkOneRowPer c) = certifiedBasis c
+
+||| Whether the join of `atoms` holds at most one row per value of `given` (and the region's bound classes), decided from
+||| the region's certified size, never from an estimate: the proof, or the size that does not give it. A planner's key
+||| edge.
+public export
+data OneRowDecision : Type where
+  IsOneRowPer : OneRowPer -> OneRowDecision
+  NotOneRowPer : Size -> OneRowDecision
+
+export
+oneRowPer : AtomSizes -> RegionFacts -> (atoms : List AtomId) -> (given : ClassSet) -> OneRowDecision
+oneRowPer sizes f atoms given = case regionSizeOf sizes f atoms given of
+  Proved c => case constantCap (certifiedValue c) of
+                Found k => if k <= 1 then IsOneRowPer (MkOneRowPer c) else NotOneRowPer (Proved c)
+                Missing => NotOneRowPer (Proved c)
+  s => NotOneRowPer s
+
+||| The size of a whole region, given its bound classes alone.
+export
+regionSize : AtomSizes -> RegionFacts -> Size
+regionSize sizes f = regionSizeOf sizes f (map MkAtomId (range (atomCount f))) (classSetFromList [])
   where
     range : Nat -> List Bits32
     range n = go n 0
@@ -413,16 +677,27 @@ regionBound sizes f = boundOf sizes f (map MkAtomId (range (atomCount f))) (clas
         go Z _ = []
         go (S k) x = x :: go k (x + 1)
 
-||| The rows one probe of atom `a` visits when only the columns `bound` are bound (an index seek's equality columns),
-||| before any residual predicate: 1 when they hold a key of `a`, its size otherwise.
+-- A ranking value for a planner: the size's value; an unknown size ranks as each atom read in full.
+rankOf : Nat -> Size -> CardBound
+rankOf _ (Proved c) = c.value
+rankOf _ (Estimated b _) = b
+rankOf atoms (Unknown _) = MkCardBound 1 [] (exponentNat atoms)
+
+||| The planner's ranking value for the join of `atoms` given the classes `given`: the proved bound, or the estimate
+||| (never a guarantee; `regionSizeOf` says which).
+export
+boundOf : AtomSizes -> RegionFacts -> (atoms : List AtomId) -> (given : ClassSet) -> CardBound
+boundOf sizes f atoms given = rankOf (length atoms) (regionSizeOf sizes f atoms given)
+
+||| The planner's ranking value for the rows one probe of atom `a` visits when only the columns `bound` are bound (an
+||| index seek's equality columns), before any residual predicate: 1 when they hold a key of `a` (its unique index),
+||| the atom's size otherwise. Residual equalities the closure merged into those columns filter after the visit, so
+||| the key test reads the columns themselves, never their classes.
 export
 seekVisits : AtomSizes -> RegionFacts -> AtomId -> (bound : List Bits32) -> CardBound
 seekVisits sizes f a bound =
   case atomAt f a.atomIx of
-    Missing => boundFrom GivenOnly sizes f [a] (classSetFromList [])
-    Found atom =>
-      -- the index condition binds exactly these columns: a key among them fixes one row; otherwise the probe visits
-      -- the atom's rows (residual equalities merging other columns into theirs filter after the visit)
-      if any (\k => all (\c => elem c bound) (neToList k)) atom.keys
-        then atMost 1
-        else boundFrom GivenOnly sizes f [a] (classSetFromList [])
+    Found atom => if any (\k => all (\c => elem c bound) (neToList k)) atom.keys
+                    then atMost 1
+                    else rankOf 1 (boundFrom GivenOnly sizes f [a] (classSetFromList []))
+    Missing => rankOf 1 (boundFrom GivenOnly sizes f [a] (classSetFromList []))

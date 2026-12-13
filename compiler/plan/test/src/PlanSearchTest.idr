@@ -44,7 +44,7 @@ probeOf i needs =
         Done (MkPlanned ip (s :: [])) =>
           [MkAccess (IndexScan (seekIndex s) (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger i)))))
                       SortAsc)
-                    (SeekPlanned (MkSeekProof ip d s Refl)) IndexWalk needs (MkCardBound 1 [] (MkExponent 1 1)) []]
+                    (SeekPlanned (MkSeekProof ip d s Refl)) IndexWalk needs (MkCardBound 1 [] exponentOne) []]
         _ => []
 
 relNeeding : Nat -> RelSet -> Lookup RegionRel
@@ -59,7 +59,7 @@ relOf i = relNeeding i noRels
 
 ||| Unbounded rows: N to the number of relations output.
 unbounded : RelSet -> RelSet -> CardBound
-unbounded s _ = MkCardBound 1 [] (MkExponent (setSize s) 1)
+unbounded s _ = MkCardBound 1 [] (exponentNat (setSize s))
 
 regionOf : Nat -> List Edge -> JoinRegion
 regionOf n es =

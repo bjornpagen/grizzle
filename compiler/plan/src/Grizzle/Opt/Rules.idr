@@ -35,27 +35,27 @@ data LetBounds : Type where
   ReadBounds   : LetBounds
   IgnoreBounds : LetBounds
 
-||| What a rule reads besides the term: each call's declared row bound, by function and argument key, and the bounds of
-||| the lets enclosing the term (innermost first).
+||| What a rule reads besides the term: each call's row bound (checked as the call runs, or only declared), by function
+||| and argument key, and the sizes of the lets enclosing the term (innermost first).
 public export
 record RuleEnv (renv : List Heading) where
   constructor MkRuleEnv
-  calls     : String -> String -> CardBound
+  calls     : String -> String -> CallRows
   letBounds : LetBounds
   lets      : Bindings renv
 
-||| The environment a let's body is read under: the let's bound term's bound ahead of the enclosing ones, where bounds
-||| are read; none otherwise.
+||| The environment a let's body is read under: the let's bound term's size ahead of the enclosing ones, where bounds
+||| are read; an uncomputed size otherwise.
 public export
 underLet : RuleEnv renv -> Rel renv cenv l -> RuleEnv (l :: renv)
 underLet (MkRuleEnv calls ReadBounds lets) bound =
-  MkRuleEnv calls ReadBounds (Binds (bindingOf (relBound calls lets bound)) lets)
-underLet (MkRuleEnv calls IgnoreBounds lets) _ = MkRuleEnv calls IgnoreBounds (Binds NoBound lets)
+  MkRuleEnv calls ReadBounds (Binds (relSize calls lets bound) lets)
+underLet (MkRuleEnv calls IgnoreBounds lets) _ = MkRuleEnv calls IgnoreBounds (Binds (Unknown NotComputed) lets)
 
-||| The environment a recursive arm is read under: its own rows have no bound.
+||| The environment a recursive arm is read under: its own rows have no bound (they can be values no table holds).
 public export
 underFix : RuleEnv renv -> RuleEnv (h :: renv)
-underFix (MkRuleEnv calls lb lets) = MkRuleEnv calls lb (Binds NoBound lets)
+underFix (MkRuleEnv calls lb lets) = MkRuleEnv calls lb (Binds (Unknown RecursiveRows) lets)
 
 --------------------------------------------------------------------------------------------------------------------
 -- Rule bodies

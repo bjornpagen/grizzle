@@ -1,0 +1,326 @@
+||| Lane BOUNDS: Analysis.Bounds' certified region sizes against exhaustive small databases (exhaustive finite search).
+|||
+||| Every region of up to three binary atoms over the variables x, y, z (each slot's variable a restricted growth
+||| string, so no two queries differ by a renaming), each atom a keyed table (by both columns, by its first or by its
+||| second) or a rows parameter (a bag), and every database over the domain {0, 1} that satisfies the keys (bags of at
+||| most two rows): the region's bag count never exceeds `evalBound` of its size whenever that size is `Proved`. Then
+||| VALUES lists (three literal rows, one repeated), self-joins, constants, the AGM worst case of the triangle (tight),
+||| and the arms: a VALUES list proved by its count, a call proved only when its row bound is checked, a let of unknown
+||| size estimated.
+module BoundsTest
+
+import Data.List
+import Data.Nat
+import System
+import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
+import Grizzle.Types
+import Grizzle.Logical.Rel
+import Grizzle.Analysis.Closure
+import Grizzle.Analysis.Bounds
+
+%default total
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Queries
+
+data Kind = KeyBoth | Key0 | Key1 | Param | Lit
+
+Eq Kind where
+  KeyBoth == KeyBoth = True
+  Key0 == Key0 = True
+  Key1 == Key1 = True
+  Param == Param = True
+  Lit == Lit = True
+  _ == _ = False
+
+Show Kind where
+  show KeyBoth = "key(a,b)"
+  show Key0 = "key(a)"
+  show Key1 = "key(b)"
+  show Param = "bag"
+  show Lit = "values"
+
+||| An atom: its kind and the relation it reads (two table atoms of one relation are a self-join; a parameter atom's
+||| relation names the parameter).
+record QAtom where
+  constructor MkQAtom
+  kind : Kind
+  relName : String
+
+||| A query: atoms, each slot's variable (atom i's columns are slots 2i and 2i+1), and the variables a constant fixes.
+record Query where
+  constructor MkQuery
+  atoms : List QAtom
+  slots : List Nat
+  consts : List Nat
+
+Show Query where
+  show q = show (map (\a => show a.kind ++ " " ++ a.relName) q.atoms) ++ " vars " ++ show q.slots
+           ++ (if isNil q.consts then "" else " const " ++ show q.consts)
+
+schema : SchemaName
+schema = MkSchemaName "t"
+
+viewAtomOf : QAtom -> ViewAtom
+viewAtomOf (MkQAtom KeyBoth r) = MkViewAtom (OfRelation (MkQualName schema r)) 2 [MkNonEmpty 0 [1]]
+viewAtomOf (MkQAtom Key0 r) = MkViewAtom (OfRelation (MkQualName schema r)) 2 [MkNonEmpty 0 []]
+viewAtomOf (MkQAtom Key1 r) = MkViewAtom (OfRelation (MkQualName schema r)) 2 [MkNonEmpty 1 []]
+viewAtomOf (MkQAtom Param r) = MkViewAtom (OfRows r) 2 []
+viewAtomOf (MkQAtom Lit r) = MkViewAtom (OfValues r 3) 2 []
+
+indexed : List a -> List (Nat, a)
+indexed = go 0
+  where
+    go : Nat -> List a -> List (Nat, a)
+    go _ [] = []
+    go i (x :: xs) = (i, x) :: go (S i) xs
+
+slotTerm : Nat -> ViewTerm
+slotTerm s = ViewSlot (divNatNZ s 2 ItIsSucc) (modNatNZ s 2 ItIsSucc)
+
+firstSlot : Nat -> List Nat -> Lookup Nat
+firstSlot v vs = mapLookup fst (findFirst (\(_, w) => w == v) (indexed vs))
+
+||| The region view: each slot equated with its variable's first slot, a constant variable's first slot with 0.
+viewOf : Query -> RegionView
+viewOf q =
+  let eqs = concatMap (\(s, v) => case firstSlot v q.slots of
+                                     Found f => if f == s then [] else [(slotTerm f, slotTerm s)]
+                                     Missing => []) (indexed q.slots)
+      cs = concatMap (\v => case firstSlot v q.slots of
+                              Found f => [(slotTerm f, ViewConst "0" True)]
+                              Missing => []) q.consts
+   in MkRegionView (map viewAtomOf q.atoms) (eqs ++ cs) (map slotTerm (map fst (indexed q.slots)))
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Databases
+
+Tuple : Type
+Tuple = (Nat, Nat)
+
+allTuples : List Tuple
+allTuples = [(0, 0), (0, 1), (1, 0), (1, 1)]
+
+subsets : List a -> List (List a)
+subsets [] = [[]]
+subsets (x :: xs) = let r = subsets xs in r ++ map (x ::) r
+
+unique : (Tuple -> Nat) -> List Tuple -> Bool
+unique f ts = let ks = map f ts in length (nub ks) == length ks
+
+||| The relations a kind admits: every subset of the domain's tuples its key allows; a bag's multisets of at most two.
+relationsOf : Kind -> List (List Tuple)
+relationsOf KeyBoth = subsets allTuples
+relationsOf Key0 = filter (unique fst) (subsets allTuples)
+relationsOf Key1 = filter (unique snd) (subsets allTuples)
+relationsOf Lit = [[(0, 0), (0, 0), (1, 0)]]
+relationsOf Param = [[]] ++ map (\t => [t]) allTuples
+                    ++ concatMap (\(i, t) => map (\u => [t, u]) (drop i allTuples)) (indexed allTuples)
+
+
+||| Every database for a query's atoms: one relation per distinct relation name (a self-join reads one relation).
+databases : List QAtom -> List (List (String, List Tuple))
+databases atoms = go (nubBy (\a, b => a.relName == b.relName) atoms)
+  where
+    go : List QAtom -> List (List (String, List Tuple))
+    go [] = [[]]
+    go (a :: rest) = [ (a.relName, r) :: db | r <- relationsOf a.kind, db <- go rest ]
+
+relOf : List (String, List Tuple) -> String -> List Tuple
+relOf db n = case lookupAssoc n db of
+  Found r => r
+  Missing => []
+
+valueAt : List Tuple -> Nat -> Nat
+valueAt row s = case indexList (divNatNZ s 2 ItIsSucc) row of
+  Found (a, b) => if modNatNZ s 2 ItIsSucc == 0 then a else b
+  Missing => 0
+
+||| The bag count: every choice of one row per atom whose slots agree per variable and whose constant variables are 0.
+count : Query -> List (String, List Tuple) -> Nat
+count q db = go [] (map (\a => relOf db a.relName) q.atoms)
+  where
+    consistent : List Tuple -> Bool
+    consistent row =
+      let n = 2 * length row
+          known = filter (\(s, _) => s < n) (indexed q.slots)
+       in all (\(s, v) => case firstSlot v q.slots of
+                            Found f => valueAt row f == valueAt row s
+                            Missing => True) known
+          && all (\v => case firstSlot v q.slots of
+                          Found f => if f < n then valueAt row f == 0 else True
+                          Missing => True) q.consts
+
+    go : List Tuple -> List (List Tuple) -> Nat
+    go row [] = 1
+    go row (r :: rs) = foldl (\acc, t => let row' = row ++ [t] in
+                                          if consistent row' then acc + go row' rs else acc) 0 r
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Checking
+
+noSizes : AtomSizes
+noSizes = MkAtomSizes (\_ => Unknown NotComputed) (\_, _ => NoRowBound)
+
+sizeOfQuery : AtomSizes -> Query -> Lookup Size
+sizeOfQuery sizes q = case closeView (viewOf q) of
+  Consistent f => Found (regionSize sizes f)
+  Empty _ _ => Found noRows
+  BadSlot _ => Missing
+
+record Tally where
+  constructor MkTally
+  queries : Nat
+  proved : Nat
+  estimated : Nat
+  databases : Nat
+  tight : Nat
+  violations : List String
+
+emptyTally : Tally
+emptyTally = MkTally 0 0 0 0 0 []
+
+tableRows : List QAtom -> List (String, List Tuple) -> Nat
+tableRows atoms db = foldl max 0 (map (\a => case a.kind of
+                                                Param => 0
+                                                Lit => 0
+                                                _ => length (relOf db a.relName)) atoms)
+
+checkQuery : Tally -> Query -> Tally
+checkQuery t q = case sizeOfQuery noSizes q of
+  Missing => { queries $= S, violations $= (("unreadable view: " ++ show q) ::) } t
+  Found (Estimated _ _) => { queries $= S, estimated $= S } t
+  Found (Unknown _) => { queries $= S, violations $= (("unknown size: " ++ show q) ::) } t
+  Found (Proved c) =>
+    let b = certifiedValue c
+        dbs = databases q.atoms
+        tallyOne : Tally -> List (String, List Tuple) -> Tally
+        tallyOne acc db =
+          let actual = count q db
+              limit = evalBound b (tableRows q.atoms db) (\p => length (relOf db p))
+           in if actual > limit
+                then { violations $= (("under-bound " ++ show actual ++ " > " ++ show limit ++ " on " ++ show q
+                                       ++ " db " ++ show db) ::) } acc
+                else if actual == limit && actual > 1 then { tight $= S } acc else acc
+     in foldl tallyOne ({ queries $= S, proved $= S, databases $= (+ length dbs) } t) dbs
+
+-- Restricted growth strings of length n over at most k values: each new value one past the largest so far.
+growth : Nat -> Nat -> List (List Nat)
+growth n k = map reverse (go n [] 0)
+  where
+    go : Nat -> List Nat -> Nat -> List (List Nat)
+    go Z acc _ = [acc]
+    go (S m) acc next = concatMap (\v => go m (v :: acc) (if v == next then S next else next))
+                                  (filter (\v => v < k) [0 .. next])
+
+kinds : Nat -> List Kind -> List (List Kind)
+kinds Z _ = [[]]
+kinds (S n) ks = [ k :: rest | k <- ks, rest <- kinds n ks ]
+
+||| Queries of `n` atoms over distinct relations (r0, r1, r2; a parameter atom reads p0, p1, p2).
+family : Nat -> List Kind -> List Query
+family n ks =
+  [ MkQuery (map (\(i, k) => MkQAtom k (nameOf k i)) (indexed kk)) vs []
+  | kk <- kinds n ks, vs <- growth (2 * n) 3 ]
+  where
+    nameOf : Kind -> Nat -> String
+    nameOf Param i = "p" ++ show i
+    nameOf Lit i = "v" ++ show i
+    nameOf _ i = "r" ++ show i
+
+||| Self-joins: two or three occurrences of one keyed relation.
+selfJoins : List Query
+selfJoins =
+  [ MkQuery (replicate n (MkQAtom k "r")) vs [] | n <- [2, 3], k <- [KeyBoth, Key0, Key1], vs <- growth (2 * n) 3 ]
+
+||| Constants: a variable of a one- or two-atom query fixed to 0.
+withConstants : List Query
+withConstants =
+  [ { consts := [c] } q | q <- family 1 [KeyBoth, Key0, Param] ++ family 2 [KeyBoth, Key0, Key1, Param]
+                        , c <- nub q.slots ]
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- The arms that must not be proved, and the tight triangle
+
+namedSizes : AtomSizes
+namedSizes = MkAtomSizes (\_ => Unknown NotComputed)
+                         (\fn, _ => if fn == "checked" then Checked 2 else Declared 2)
+
+singleAtom : ViewAtom -> RegionView
+singleAtom a = MkRegionView [a] [] [ViewSlot 0 0]
+
+expectEstimated : String -> AtomSizes -> ViewAtom -> List String
+expectEstimated what sizes a = case closeView (singleAtom a) of
+  Consistent f => case regionSize sizes f of
+                    Estimated _ _ => []
+                    _ => [what ++ ": proved or unknown where only an estimate holds"]
+  _ => [what ++ ": view refused"]
+
+expectProvedConstant : String -> AtomSizes -> ViewAtom -> Nat -> List String
+expectProvedConstant what sizes a n = case closeView (singleAtom a) of
+  Consistent f => case regionSize sizes f of
+                    Proved c => case constantCap (certifiedValue c) of
+                                  Found k => if k == n then [] else [what ++ ": proved " ++ show k ++ ", expected " ++ show n]
+                                  Missing => [what ++ ": proved bound is not constant"]
+                    _ => [what ++ ": not proved"]
+  _ => [what ++ ": view refused"]
+
+arms : List String
+arms =
+  -- a VALUES list of three rows: proved by its count (ranked as a table it claimed 1 row over empty tables, N = 1)
+  expectProvedConstant "VALUES of three rows" namedSizes (MkViewAtom (OfValues "abc" 3) 1 []) 3
+  ++ expectEstimated "call with a declared row bound" namedSizes (MkViewAtom (OfCall "declared" "") 1 [])
+  ++ expectProvedConstant "call with a checked row bound" namedSizes (MkViewAtom (OfCall "checked" "") 1 []) 2
+  ++ expectEstimated "let of unknown size" namedSizes (MkViewAtom (OfLet 0) 1 [])
+  ++ expectEstimated "call with no row bound" namedSizes (MkViewAtom (OfCall "none" "") 1 [])
+       -- callRows answers Declared for any name but "checked"; NoRowBound is the default sizes'
+  ++ expectEstimated "call under no row bound" noSizes (MkViewAtom (OfCall "none" "") 1 [])
+
+||| The triangle R(x,y), S(y,z), T(z,x), each keyed by both columns: AGM N^(3/2), reached by the full relations.
+triangle : List String
+triangle =
+  let q = MkQuery [MkQAtom KeyBoth "r0", MkQAtom KeyBoth "r1", MkQAtom KeyBoth "r2"] [0, 1, 1, 2, 2, 0] []
+   in case sizeOfQuery noSizes q of
+        Found (Proved c) =>
+          let b = certifiedValue c in
+          if b.tables.num * 2 == 3 * b.tables.den && b.factor == 1 && isNil b.arrays
+            then let full = [("r0", allTuples), ("r1", allTuples), ("r2", allTuples)]
+                  in if count q full == 8 && evalBound b 4 (const 0) == 8 then []
+                       else ["triangle: count " ++ show (count q full) ++ " vs bound " ++ show (evalBound b 4 (const 0))]
+            else ["triangle: bound is not N^(3/2)"]
+        _ => ["triangle: not proved"]
+
+||| A planner's key edge: a table keyed by its first column is at most one row per value of that column; one keyed by
+||| both columns is not; a bag never is.
+keyEdges : List String
+keyEdges = check "key(a) given a" (MkQAtom Key0 "r0") True
+           ++ check "key(a,b) given a" (MkQAtom KeyBoth "r0") False
+           ++ check "bag given a" (MkQAtom Param "p0") False
+  where
+    isOne : OneRowDecision -> Bool
+    isOne (IsOneRowPer _) = True
+    isOne (NotOneRowPer _) = False
+
+    check : String -> QAtom -> Bool -> List String
+    check what a expected =
+      let v = MkRegionView [viewAtomOf a] [] [ViewSlot 0 0, ViewSlot 0 1] in
+      case closeView v of
+        Consistent f => case termClass f (TSlot (MkSlot 0 0)) of
+          Found c => if isOne (oneRowPer noSizes f [MkAtomId 0] (classSetFromList [c])) == expected then []
+                       else [what ++ ": expected " ++ show expected]
+          Missing => [what ++ ": no class"]
+        _ => [what ++ ": view refused"]
+
+main : IO ()
+main = do
+  let qs = family 1 [KeyBoth, Key0, Key1, Param] ++ family 2 [KeyBoth, Key0, Key1, Param, Lit]
+           ++ family 3 [KeyBoth, Key0, Param] ++ selfJoins ++ withConstants
+      t = foldl checkQuery emptyTally qs
+      fixed = arms ++ triangle ++ keyEdges
+  traverse_ putStrLn (take 20 (reverse t.violations))
+  traverse_ putStrLn fixed
+  putStrLn ("bounds: " ++ show t.queries ++ " queries (" ++ show t.proved ++ " proved, " ++ show t.estimated
+            ++ " estimated), " ++ show t.databases ++ " databases, " ++ show t.tight ++ " tight, "
+            ++ show (length t.violations) ++ " under-bounds; " ++ show (length fixed) ++ " fixed-case failures")
+  if isNil t.violations && isNil fixed then exitSuccess else exitFailure

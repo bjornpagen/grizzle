@@ -72,7 +72,7 @@ passRules Decorrelation = [DecorrelateIndependent, DecorrelateLateral]
 passRules Keys          = [SelfJoinCollapse, KeyedAggregation]
 
 ||| A pass's environment over a relation no binding encloses: only decorrelation reads the enclosing lets' bounds.
-passEnv : (String -> String -> CardBound) -> PassId -> RuleEnv []
+passEnv : (String -> String -> CallRows) -> PassId -> RuleEnv []
 passEnv calls Decorrelation = MkRuleEnv calls ReadBounds NoBindings
 passEnv calls Simplify      = MkRuleEnv calls IgnoreBounds NoBindings
 passEnv calls Existence     = MkRuleEnv calls IgnoreBounds NoBindings
@@ -343,7 +343,7 @@ runPass env p before (Access rec) q log = case sweep env p q log of
 ||| Every pass of the sequence over one relation: the result, its derivation from the original (erased) and the replay
 ||| log, latest first.
 export
-optimizeRel : (calls : String -> String -> CardBound) -> (q : Rel [] cenv h) -> Outcome (Optimizing q)
+optimizeRel : (calls : String -> String -> CallRows) -> (q : Rel [] cenv h) -> Outcome (Optimizing q)
 optimizeRel calls q0 = go passSequence q0 []
   where
     go : List PassId -> (q : Rel [] cenv h) -> List Replay -> Outcome (Optimizing q)
@@ -379,22 +379,22 @@ mutual
   atomCalls (AtomsSnoc rest (AtomRows _ _))     = atomCalls rest
   atomCalls (AtomsSnoc rest (AtomValues _ _))   = atomCalls rest
 
-||| A call's row bound: its function's declared one, whatever its arguments; for a function that declares none (the
-||| checker refuses every such call, and `callsFor` refuses a program holding one), a factor no constant bounds, named
-||| for the function, so no cap is ever proved over it.
-callBound : TotalMap String Nat -> String -> String -> CardBound
+||| A call's row bound: its function's declared one, whatever its arguments, only declared (an estimate, never a proved
+||| cap) until the emitted SQL checks it as the call runs; for a function that declares none (the checker refuses every
+||| such call, and `callsFor` refuses a program holding one), none.
+callBound : TotalMap String Nat -> String -> String -> CallRows
 callBound declared fn _ = case lookupMap fn declared of
-  Found n => atMost n
-  Missing => MkCardBound 1 ["call " ++ fn] (MkExponent 0 1)
+  Found n => Declared n
+  Missing => NoRowBound
 
 ||| The passes' environment of an installation's declared call bounds, once every call a program reads has one: the
 ||| checker refuses a call to a function that declares no row bound, so a call without one here is the engine's own
 ||| error. The bound handed to Analysis.Bounds.outerCap is the function's declared one, whatever its arguments.
-callsFor : CallBounds -> LogicalProgram -> Outcome (String -> String -> CardBound)
+callsFor : CallBounds -> LogicalProgram -> Outcome (String -> String -> CallRows)
 callsFor cb prog =
   andThen (traverseProgramRels (\r => Done (r, callsIn r)) prog) (\(_, fns) => resolve emptyMap fns)
   where
-    resolve : TotalMap String Nat -> List String -> Outcome (String -> String -> CardBound)
+    resolve : TotalMap String Nat -> List String -> Outcome (String -> String -> CallRows)
     resolve declared [] = Done (callBound declared)
     resolve declared (fn :: fns) = case callRowBound cb fn of
       Found n => resolve (insertMap fn n declared) fns
