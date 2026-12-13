@@ -45,7 +45,7 @@ mapNE f (MkNonEmpty x xs) = MkNonEmpty (f x) (map f xs)
 
 rType : TypeDesc -> TypeDesc
 rType (TypeText ps b) = TypeText (reverse ps) b
-rType (TypeRange e) = TypeRange (rType e)
+rType (TypeRange e) = TypeRange e
 rType (TypeEnum n (SubsetSome vs)) = TypeEnum n (SubsetSome (revNE vs))
 rType t = t
 
@@ -441,7 +441,7 @@ types : List TypeDesc
 types =
   map TypeScalar scalarKinds ++
   [ TypeNumeric PrecisionAny, TypeNumeric PrecisionIntegral, TypeNumeric (PrecisionFixed (si 12) (si (-2))), text, TypeText [] BytesUnbounded
-  , TypeRange (TypeScalar ScalarTimestamp), TypeVector (si 3), TypeBytea BytesUnbounded ContentOpaque, TypeBytea (BytesAtMost (si 16)) ContentUtf8, TypeSearch SearchSimple, TypeSearch SearchEnglish
+  , TypeRange (EndpointBase EndTimestamp), TypeVector (si 3), TypeBytea BytesUnbounded ContentOpaque, TypeBytea (BytesAtMost (si 16)) ContentUtf8, TypeSearch SearchSimple, TypeSearch SearchEnglish
   , TypeRefinement (nm "R"), TypeSum (nm "S"), TypeEnum (nm "E") SubsetEvery, TypeEnum (nm "E") (SubsetSome (ne (nm "b") [nm "a"]))
   , TypeSet (nm "E") ]
 

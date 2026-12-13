@@ -267,13 +267,21 @@ record PatternDesc where
   source : String
   flags : PatternFlags
 
+||| A range's endpoint as the description writes it: a base PostgreSQL ranges over, or a refinement by name (whose
+||| base the checker requires to be one).
+public export
+data RangeEndpointDesc : Type where
+  EndpointBase : RangeBase -> RangeEndpointDesc
+  EndpointRefinement : Name -> RangeEndpointDesc
+
 public export
 data TypeDesc : Type where
   TypeScalar : ScalarKind -> TypeDesc
   TypeNumeric : (precision : NumericPrecisionDesc) -> TypeDesc
   ||| `patterns` a set.
   TypeText : (patterns : List PatternDesc) -> (bytes : ByteBoundDesc) -> TypeDesc
-  TypeRange : (endpoint : TypeDesc) -> TypeDesc
+  ||| A range over one of the five types PostgreSQL ranges over, or over a refinement of one.
+  TypeRange : (endpoint : RangeEndpointDesc) -> TypeDesc
   TypeVector : (dimensions : SafeInt) -> TypeDesc
   ||| At most `bytes` bytes, stored exactly as given.
   TypeBytea : (bytes : ByteBoundDesc) -> (content : ByteContent) -> TypeDesc
@@ -1440,3 +1448,4 @@ record CompileInput where
   description : SemanticDesc
   spans : SpanTable
   emit : EmitMap
+

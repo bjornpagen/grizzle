@@ -96,14 +96,6 @@ safeInt32 i = safe32 (cast i)
 -- ---------------------------------------------------------------------------------------------------------------
 -- Attribute types
 
-||| The types a range is over: PostgreSQL 19's built-in range types' subtypes.
-public export
-data RangeEndpoint : ScalarTy -> Type where
-  OverInt4 : RangeEndpoint TyInt4
-  OverInt8 : RangeEndpoint TyInt8
-  OverNumeric : RangeEndpoint (TyNumeric NumericAny)
-  OverDate : RangeEndpoint TyDate
-  OverTimestamp : RangeEndpoint TyTimestamp
 
 ||| Which values of an enumerated type an attribute holds: every one, or some (at least one).
 public export
@@ -138,7 +130,7 @@ data FieldType : ScalarTy -> Type where
   FNumericFixed : (p : Bits32) -> (s : Int32) -> FieldType (TyNumeric (NumericFixed p s))
   ||| Text matching every pattern (each a `regexLit`), within the byte bound; NFC always.
   FText : (patterns : List Pattern) -> (bytes : MaxBytes) -> FieldType TyText
-  FRange : RangeEndpoint t -> FieldType (TyRange t)
+  FRange : (b : RangeBase) -> FieldType (TyRange (EndpointOf b))
   FVector : (dims : Bits32) -> FieldType (TyVector dims)
   FSearch : (config : SearchConfig) -> FieldType (TySearch config)
   ||| A refinement, sum or enumerated type, or a set of an enumerated type's values, by its qualified name; the
@@ -180,13 +172,6 @@ subsetDesc : DeclPath -> EnumOnly -> Outcome EnumSubsetDesc
 subsetDesc _ EveryValue = Done SubsetEvery
 subsetDesc at (OnlyValues vs) = mapOutcome SubsetSome (gatherNE (nameOf at "an enumerated type's value") vs)
 
-endpointDesc : RangeEndpoint t -> TypeDesc
-endpointDesc OverInt4 = TypeScalar ScalarInt4
-endpointDesc OverInt8 = TypeScalar ScalarInt8
-endpointDesc OverNumeric = TypeNumeric PrecisionAny
-endpointDesc OverDate = TypeScalar ScalarDate
-endpointDesc OverTimestamp = TypeScalar ScalarTimestamp
-
 ||| The description of an attribute type; `at` is the declaration it stands in, where its refusals are reported.
 export
 typeDesc : DeclPath -> FieldType t -> Outcome TypeDesc
@@ -209,7 +194,7 @@ typeDesc _ FNumeric = Done (TypeNumeric PrecisionAny)
 typeDesc _ FIntegral = Done (TypeNumeric PrecisionIntegral)
 typeDesc _ (FNumericFixed p s) = lift2 (\dp, ds => TypeNumeric (PrecisionFixed dp ds)) (safeBits32 p) (safeInt32 s)
 typeDesc at (FText ps bytes) = mapOutcome (TypeText (patternDescs ps)) (boundDesc at bytes)
-typeDesc _ (FRange e) = Done (TypeRange (endpointDesc e))
+typeDesc _ (FRange b) = Done (TypeRange (EndpointBase b))
 typeDesc _ (FVector d) = mapOutcome TypeVector (safeBits32 d)
 typeDesc _ (FSearch c) = Done (TypeSearch c)
 typeDesc at (FRefinement q) = mapOutcome TypeRefinement (qualDesc at "a refinement type" q)

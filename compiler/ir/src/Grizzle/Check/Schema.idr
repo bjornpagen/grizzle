@@ -87,23 +87,41 @@ lookupDecl k n = findFirst (\d => andB (d.kind == k) (d.name.name == n))
 -- Types: references and patterns
 --------------------------------------------------------------------------------
 
+||| The range base a refinement refines, through refinements of refinements (the fuel is the number of refinements,
+||| so a longer chain is a cycle and answers none).
+refinedBase : List RefinementDesc -> Nat -> TypeDesc -> Lookup RangeBase
+refinedBase _ _ (TypeScalar ScalarInt4) = Found EndInt4
+refinedBase _ _ (TypeScalar ScalarInt8) = Found EndInt8
+refinedBase _ _ (TypeNumeric PrecisionAny) = Found EndNumeric
+refinedBase _ _ (TypeScalar ScalarDate) = Found EndDate
+refinedBase _ _ (TypeScalar ScalarTimestamp) = Found EndTimestamp
+refinedBase rs (S f) (TypeRefinement n) = case findFirst (\r => r.name.text == n.text) rs of
+  Found r => refinedBase rs f r.base
+  Missing => Missing
+refinedBase _ _ _ = Missing
+
 mutual
-  typeRefusals : List Declared -> JsonPath -> TypeDesc -> List Refusal
-  typeRefusals ds p (TypeText patterns _) =
+  typeRefusals : List Declared -> List RefinementDesc -> JsonPath -> TypeDesc -> List Refusal
+  typeRefusals ds _ p (TypeText patterns _) =
     concatMap (\(j, pat) => case parseRegex pat.flags pat.source of
                  ParsedRegex _ => []
                  RefusedPattern f => [refuseAt (p ++ [AtKey "patterns", AtIndex j]) (PatternRefused pat.source f)])
               (indexed patterns)
-  typeRefusals ds p (TypeRange e) = typeRefusals ds (p ++ [AtKey "endpoint"]) e
-  typeRefusals ds p (TypeRefinement n) = known ds p DeclRefinement n
-  typeRefusals ds p (TypeSum n) = known ds p DeclSum n ++ [refuseAt p (NotImplemented "a sum-typed value")]
-  typeRefusals ds p (TypeEnum n _) = known ds p DeclEnumeration n
-  typeRefusals ds p (TypeSet n) = known ds p DeclEnumeration n
-  typeRefusals _ _ (TypeScalar _) = []
-  typeRefusals _ _ (TypeNumeric _) = []
-  typeRefusals _ _ (TypeVector _) = []
-  typeRefusals _ _ (TypeBytea _ _) = []
-  typeRefusals _ _ (TypeSearch _) = []
+  typeRefusals _ _ _ (TypeRange (EndpointBase _)) = []
+  typeRefusals ds rs p (TypeRange (EndpointRefinement n)) = case known ds (p ++ [AtKey "endpoint"]) DeclRefinement n of
+    [] => case refinedBase rs (length rs) (TypeRefinement n) of
+      Found _ => []
+      Missing => [refuseAt (p ++ [AtKey "endpoint"]) (RangeOverType n.text)]
+    unknown => unknown
+  typeRefusals ds _ p (TypeRefinement n) = known ds p DeclRefinement n
+  typeRefusals ds _ p (TypeSum n) = known ds p DeclSum n ++ [refuseAt p (NotImplemented "a sum-typed value")]
+  typeRefusals ds _ p (TypeEnum n _) = known ds p DeclEnumeration n
+  typeRefusals ds _ p (TypeSet n) = known ds p DeclEnumeration n
+  typeRefusals _ _ _ (TypeScalar _) = []
+  typeRefusals _ _ _ (TypeNumeric _) = []
+  typeRefusals _ _ _ (TypeVector _) = []
+  typeRefusals _ _ _ (TypeBytea _ _) = []
+  typeRefusals _ _ _ (TypeSearch _) = []
 
   known : List Declared -> JsonPath -> DeclKind -> Name -> List Refusal
   known ds p k n = case lookupDecl k n.text ds of
@@ -344,7 +362,7 @@ relationRefusals ds rs groups layer p r =
     DefinitionBase mode attrs =>
       let as = neToList attrs in
       attributeRefusals rel p as
-      ++ concatMap (\(j, a) => typeRefusals ds (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type)
+      ++ concatMap (\(j, a) => typeRefusals ds rs (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type)
                    (indexed as)
       ++ keyRefusals rs rel p as r.key
       ++ concatMap (\(j, a) => let at = p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "writing"] in
@@ -371,7 +389,8 @@ mutual
   typeEq (TypeNumeric PrecisionIntegral) (TypeNumeric PrecisionIntegral) = True
   typeEq (TypeNumeric (PrecisionFixed p s)) (TypeNumeric (PrecisionFixed q t)) = andB (p == q) (s == t)
   typeEq (TypeText ps a) (TypeText qs b) = andB (patternsEq ps qs) (boundEq a b)
-  typeEq (TypeRange a) (TypeRange b) = typeEq a b
+  typeEq (TypeRange (EndpointBase a)) (TypeRange (EndpointBase b)) = a == b
+  typeEq (TypeRange (EndpointRefinement a)) (TypeRange (EndpointRefinement b)) = a == b
   typeEq (TypeVector a) (TypeVector b) = a == b
   typeEq (TypeBytea a ContentOpaque) (TypeBytea b ContentOpaque) = boundEq a b
   typeEq (TypeBytea a ContentUtf8) (TypeBytea b ContentUtf8) = boundEq a b
@@ -769,7 +788,7 @@ checkSchema d =
              relationRefusals ds rs groups (MkSchemaName s.name.text) (layerPath i ++ [AtKey "relations", AtIndex j]) r)
              (indexed s.relations)) layers
         ++ concatMap (\(i, s) => concatMap (\(j, r) =>
-             typeRefusals ds (layerPath i ++ [AtKey "refinements", AtIndex j, AtKey "base"]) r.base)
+             typeRefusals ds rs (layerPath i ++ [AtKey "refinements", AtIndex j, AtKey "base"]) r.base)
              (indexed s.refinements)) layers
         ++ concatMap (\(i, s) => concatMap (\(j, r) => case r.check of
              CheckNone => []
@@ -778,7 +797,7 @@ checkSchema d =
         ++ concatMap (\(i, s) => map (\(j, _) =>
              refuseAt (layerPath i ++ [AtKey "sums", AtIndex j]) (NotImplemented "a sum type")) (indexed s.sums)) layers
         ++ concatMap (\(i, s) => concatMap (\(j, g) => concatMap (\(k, a) =>
-             typeRefusals ds (layerPath i ++ [AtKey "lockGroups", AtIndex j, AtKey "key", AtIndex k, AtKey "type"]) a.type)
+             typeRefusals ds rs (layerPath i ++ [AtKey "lockGroups", AtIndex j, AtKey "key", AtIndex k, AtKey "type"]) a.type)
              (neIndexed g.key)) (indexed s.lockGroups)) layers
         ++ concatMap (\(i, s) => map (\(j, _) =>
              refuseAt (layerPath i ++ [AtKey "claims", AtIndex j]) (NotImplemented "a claims declaration")) (indexed s.claims)) layers
@@ -889,7 +908,7 @@ digestSources _ _ _ = NotDigest
 ||| A type's refusals in the schema: its references resolved, its patterns in the grammar.
 export
 typeRefusalsIn : CheckedSchema -> JsonPath -> TypeDesc -> List Refusal
-typeRefusalsIn c p t = typeRefusals c.declared p t
+typeRefusalsIn c p t = typeRefusals c.declared (concatMap (\s => s.refinements) (neToList c.desc.schemas)) p t
 
 ||| The declared row bounds of the schema's relation-returning functions, by name: the most rows a call returns.
 export

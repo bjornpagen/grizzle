@@ -25,12 +25,12 @@ record SqlNames where
   root : RootName
   namedType : QualName -> QualIdent
 
-rangeTypeOf : ScalarTy -> BuiltinType
-rangeTypeOf TyInt4 = TInt4Range
-rangeTypeOf TyDate = TDateRange
-rangeTypeOf TyTimestamp = TTstzRange
-rangeTypeOf (TyNumeric _) = TNumRange
-rangeTypeOf _ = TInt8Range
+rangeTypeOf : RangeBase -> BuiltinType
+rangeTypeOf EndInt4 = TInt4Range
+rangeTypeOf EndInt8 = TInt8Range
+rangeTypeOf EndNumeric = TNumRange
+rangeTypeOf EndDate = TDateRange
+rangeTypeOf EndTimestamp = TTstzRange
 
 ||| A scalar type as SQL spells it.
 export
@@ -54,7 +54,7 @@ sqlTypeOf _ (TyNumeric NumericAny) = TyBuiltin TNumeric
 sqlTypeOf _ (TyNumeric NumericIntegral) = TyBuiltin TNumeric
 sqlTypeOf _ (TyNumeric (NumericFixed p s)) = TyNumeric p s
 sqlTypeOf _ TyText = TyBuiltin TText
-sqlTypeOf _ (TyRange t) = TyBuiltin (rangeTypeOf t)
+sqlTypeOf _ (TyRange e) = TyBuiltin (rangeTypeOf (rangeBase e))
 sqlTypeOf _ (TyVector d) = TyVector d
 sqlTypeOf _ (TySearch _) = TyBuiltin TTsvector
 sqlTypeOf ns (TyRefinement q) = TyNamed (namedType ns q)

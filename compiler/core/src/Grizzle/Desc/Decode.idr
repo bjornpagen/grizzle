@@ -253,6 +253,25 @@ pattern h j = do
       fs <- elements (word ["s", "u"] id) h' j'
       Got (MkPatternFlags (elem "s" fs))
 
+||| A range's endpoint: a type PostgreSQL ranges over (int4, int8, numeric of any precision, date or timestamp),
+||| written as that type.
+rangeEndpoint : Here -> Json -> Reading RangeEndpointDesc
+rangeEndpoint h j = do
+  ms <- object h j
+  k <- kindOf h ms
+  case k of
+    "int4" => Got (EndpointBase EndInt4)
+    "int8" => Got (EndpointBase EndInt8)
+    "date" => Got (EndpointBase EndDate)
+    "timestamp" => Got (EndpointBase EndTimestamp)
+    "refinement" => EndpointRefinement <$> field ms h "name" name
+    "numeric" => do
+      p <- field ms h "precision" numericPrecision
+      case p of
+        PrecisionAny => Got (EndpointBase EndNumeric)
+        _ => bad h "is not a type PostgreSQL ranges over: a numeric range's endpoints are numeric of any precision"
+    _ => bad h "is not a type PostgreSQL ranges over: int4, int8, numeric, date, timestamp or a refinement of one"
+
 type : Nat -> Here -> Json -> Reading TypeDesc
 type Z h _ = deep h
 type (S f) h j = do
@@ -263,7 +282,7 @@ type (S f) h j = do
     Missing => case k of
       "numeric" => TypeNumeric <$> field ms h "precision" numericPrecision
       "text" => [| TypeText (field ms h "patterns" (elements pattern)) (field ms h "bytes" byteBound) |]
-      "range" => TypeRange <$> field ms h "endpoint" (type f)
+      "range" => TypeRange <$> field ms h "endpoint" rangeEndpoint
       "vector" => TypeVector <$> field ms h "dimensions" safeInt
       "bytea" => [| TypeBytea (field ms h "bytes" byteBound) (field ms h "content" byteContent) |]
       "search" => TypeSearch <$> field ms h "configuration" (word [SearchSimple, SearchEnglish] searchConfigText)

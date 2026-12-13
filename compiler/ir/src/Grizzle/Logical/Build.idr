@@ -102,8 +102,9 @@ record RelEntry where
 
 ||| What a type name of the description declares, with the layer that declares it.
 data TypeEntry : Type where
-  ||| A refinement type, and whether its `=` is value identity (its base's, Check.Schema's `equalityIsIdentity`).
-  RefinementEntry : SchemaName -> (identity : Bool) -> TypeEntry
+  ||| A refinement type, whether its `=` is value identity (its base's, Check.Schema's `equalityIsIdentity`), and the
+  ||| type it refines.
+  RefinementEntry : SchemaName -> (identity : Bool) -> (base : TypeDesc) -> TypeEntry
   EnumEntry : SchemaName -> OrderState -> TypeEntry
   SumEntry : SchemaName -> List (String, List AttributeDesc) -> TypeEntry
 
@@ -121,6 +122,19 @@ record Catalog where
 typeEntry : Catalog -> String -> Outcome TypeEntry
 typeEntry cat n = lookupOr ("type " ++ n ++ " is not in the catalogue") (lookupMap n (catTypes cat))
 
+||| The range base a refinement's type is, through refinements of refinements (the fuel is the number of type
+||| names, so a chain longer than every name is a cycle, which the checker refuses).
+refinedBase : Catalog -> Nat -> TypeDesc -> Lookup RangeBase
+refinedBase _ _ (TypeScalar ScalarInt4) = Found EndInt4
+refinedBase _ _ (TypeScalar ScalarInt8) = Found EndInt8
+refinedBase _ _ (TypeNumeric PrecisionAny) = Found EndNumeric
+refinedBase _ _ (TypeScalar ScalarDate) = Found EndDate
+refinedBase _ _ (TypeScalar ScalarTimestamp) = Found EndTimestamp
+refinedBase cat (S f) (TypeRefinement n) = case lookupMap (nameText n) (catTypes cat) of
+  Found (RefinementEntry _ _ base) => refinedBase cat f base
+  _ => Missing
+refinedBase _ _ _ = Missing
+
 mutual
   ||| The scalar type of a Desc type, each named type qualified by the layer that declares it.
   export
@@ -131,12 +145,17 @@ mutual
   scalarOf _ (TypeNumeric (PrecisionFixed p sc)) =
     Done (TyNumeric (NumericFixed (fromInteger (safeInteger p)) (fromInteger (safeInteger sc))))
   scalarOf _ (TypeText _ _) = Done TyText
-  scalarOf cat (TypeRange e) = mapOutcome TyRange (scalarOf cat e)
+  scalarOf _ (TypeRange (EndpointBase b)) = Done (TyRange (EndpointOf b))
+  scalarOf cat (TypeRange (EndpointRefinement n)) = andThen (typeEntry cat (nameText n)) (\te => case te of
+    RefinementEntry l _ base => case refinedBase cat (length (mapKeys (catTypes cat))) base of
+      Found b => Done (TyRange (RefinedEndpoint (MkQualName l (nameText n)) b))
+      Missing => ice (nameText n ++ " refines no type PostgreSQL ranges over (the checker refuses it)")
+    _ => ice (nameText n ++ " is not a refinement type"))
   scalarOf _ (TypeVector d) = Done (TyVector (fromInteger (safeInteger d)))
   scalarOf _ (TypeBytea _ _) = Done TyBytea
   scalarOf _ (TypeSearch c) = Done (TySearch c)
   scalarOf cat (TypeRefinement n) = andThen (typeEntry cat (nameText n)) (\te => case te of
-    RefinementEntry l _ => Done (TyRefinement (MkQualName l (nameText n)))
+    RefinementEntry l _ _ => Done (TyRefinement (MkQualName l (nameText n)))
     _ => ice (nameText n ++ " is not a refinement type"))
   scalarOf cat (TypeSum n) = andThen (typeEntry cat (nameText n)) (\te => case te of
     SumEntry l _ => Done (TySum (MkQualName l (nameText n)))
@@ -270,7 +289,7 @@ modeFrom (DefinitionDerived _ _) = Derived
 typeEntries : SchemaDesc -> List (String, TypeEntry)
 typeEntries sd =
   let l = MkSchemaName (nameText sd.name) in
-  map (\r => (nameText r.name, RefinementEntry l (baseIdentity r.base))) sd.refinements
+  map (\r => (nameText r.name, RefinementEntry l (baseIdentity r.base) r.base)) sd.refinements
   ++ map (\(MkEnumeration n vs) => (nameText n, EnumEntry l (order vs))) sd.enumerations
   ++ map (\(MkSumType n arms) => (nameText n, SumEntry l (map (\(MkSumArm t as _) => (nameText t, as)) (neToList arms))))
        sd.sums
@@ -529,7 +548,7 @@ eqIdentity _ (TySearch _) = False
 eqIdentity _ (TySum _) = False
 eqIdentity _ (TySet _) = False
 eqIdentity cat (TyRefinement q) = case lookupMap (qualText q) (catTypes cat) of
-  Found (RefinementEntry _ identity) => identity
+  Found (RefinementEntry _ identity _) => identity
   _ => False
 eqIdentity _ _ = True
 

@@ -94,12 +94,21 @@ enumSubset (SubsetSome vs) = arm "some" [("values", namesNE vs)]
 pattern : PatternDesc -> Json
 pattern p = obj [("source", str p.source), ("flags", JArray (map str (patternFlagTexts p.flags)))]
 
+||| A range's endpoint, written as its type.
+rangeEndpoint : RangeEndpointDesc -> Json
+rangeEndpoint (EndpointBase EndInt4) = arm (scalarKindText ScalarInt4) []
+rangeEndpoint (EndpointBase EndInt8) = arm (scalarKindText ScalarInt8) []
+rangeEndpoint (EndpointBase EndNumeric) = arm "numeric" [("precision", numericPrecision PrecisionAny)]
+rangeEndpoint (EndpointBase EndDate) = arm (scalarKindText ScalarDate) []
+rangeEndpoint (EndpointBase EndTimestamp) = arm (scalarKindText ScalarTimestamp) []
+rangeEndpoint (EndpointRefinement n) = arm "refinement" [("name", name n)]
+
 export
 type : TypeDesc -> Json
 type (TypeScalar k) = arm (scalarKindText k) []
 type (TypeNumeric p) = arm "numeric" [("precision", numericPrecision p)]
 type (TypeText ps b) = arm "text" [("patterns", set (map pattern ps)), ("bytes", byteBound b)]
-type (TypeRange e) = arm "range" [("endpoint", type e)]
+type (TypeRange e) = arm "range" [("endpoint", rangeEndpoint e)]
 type (TypeVector d) = arm "vector" [("dimensions", int d)]
 type (TypeBytea b c) = arm "bytea" [("bytes", byteBound b), ("content", content c)]
   where

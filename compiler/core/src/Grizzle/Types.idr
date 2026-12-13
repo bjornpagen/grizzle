@@ -120,6 +120,41 @@ data SearchConfig : Type where
   SearchSimple : SearchConfig
   SearchEnglish : SearchConfig
 
+||| The endpoint types PostgreSQL 19 has a built-in range over (int4range, int8range, numrange, daterange, tstzrange):
+||| a range over anything else is not a type.
+public export
+data RangeBase = EndInt4 | EndInt8 | EndNumeric | EndDate | EndTimestamp
+
+public export
+Eq RangeBase where
+  EndInt4 == EndInt4 = True
+  EndInt8 == EndInt8 = True
+  EndNumeric == EndNumeric = True
+  EndDate == EndDate = True
+  EndTimestamp == EndTimestamp = True
+  _ == _ = False
+
+||| A range's endpoint type: a base PostgreSQL ranges over, or a refinement of one (by name, with the base it refines).
+public export
+data RangeEndpoint : Type where
+  EndpointOf : RangeBase -> RangeEndpoint
+  RefinedEndpoint : QualName -> RangeBase -> RangeEndpoint
+
+||| The base a range's endpoints are values of.
+public export
+rangeBase : RangeEndpoint -> RangeBase
+rangeBase (EndpointOf b) = b
+rangeBase (RefinedEndpoint _ b) = b
+
+||| The word of a range base in a type's key.
+public export
+rangeBaseWord : RangeBase -> String
+rangeBaseWord EndInt4 = "int4"
+rangeBaseWord EndInt8 = "int8"
+rangeBaseWord EndNumeric = "numeric"
+rangeBaseWord EndDate = "date"
+rangeBaseWord EndTimestamp = "timestamp"
+
 ||| Whether an enumerated type's handles are a sequence (declared comparison order) or a set.
 public export
 data OrderState : Type where
@@ -152,7 +187,7 @@ data ScalarTy : Type where
   TyNumeric : NumericPrecision -> ScalarTy
   TyText : ScalarTy
   ||| A range over its endpoint type.
-  TyRange : ScalarTy -> ScalarTy
+  TyRange : RangeEndpoint -> ScalarTy
   TyVector : (dimensions : Bits32) -> ScalarTy
   TySearch : SearchConfig -> ScalarTy
   ||| A refinement type `{ x : base | p }`, by name; its base and predicate are its declaration's.
@@ -163,6 +198,31 @@ data ScalarTy : Type where
   TyEnum : QualName -> OrderState -> ScalarTy
   ||| A set of an enumerated type's handles.
   TySet : QualName -> ScalarTy
+
+||| The type of a range base's values.
+public export
+baseTy : RangeBase -> ScalarTy
+baseTy EndInt4 = TyInt4
+baseTy EndInt8 = TyInt8
+baseTy EndNumeric = TyNumeric NumericAny
+baseTy EndDate = TyDate
+baseTy EndTimestamp = TyTimestamp
+
+||| The type of a range's endpoints.
+public export
+endpointTy : RangeEndpoint -> ScalarTy
+endpointTy (EndpointOf b) = baseTy b
+endpointTy (RefinedEndpoint q _) = TyRefinement q
+
+||| The range base a scalar type is: one of the five PostgreSQL ranges over, or none.
+public export
+endpointOf : ScalarTy -> Lookup RangeBase
+endpointOf TyInt4 = Found EndInt4
+endpointOf TyInt8 = Found EndInt8
+endpointOf (TyNumeric NumericAny) = Found EndNumeric
+endpointOf TyDate = Found EndDate
+endpointOf TyTimestamp = Found EndTimestamp
+endpointOf _ = Missing
 
 export
 eqNumericPrecision : NumericPrecision -> NumericPrecision -> Bool
@@ -202,7 +262,8 @@ eqScalarTy TyInet TyInet = True
 eqScalarTy TyCidr TyCidr = True
 eqScalarTy (TyNumeric a) (TyNumeric b) = eqNumericPrecision a b
 eqScalarTy TyText TyText = True
-eqScalarTy (TyRange a) (TyRange b) = eqScalarTy a b
+eqScalarTy (TyRange (EndpointOf a)) (TyRange (EndpointOf b)) = a == b
+eqScalarTy (TyRange (RefinedEndpoint q a)) (TyRange (RefinedEndpoint r b)) = if a == b then eqQualName q r else False
 eqScalarTy (TyVector a) (TyVector b) = a == b
 eqScalarTy (TySearch a) (TySearch b) = eqSearchConfig a b
 eqScalarTy (TyRefinement a) (TyRefinement b) = eqQualName a b
@@ -261,7 +322,8 @@ scalarTyKey (TyNumeric NumericAny) = "numeric"
 scalarTyKey (TyNumeric NumericIntegral) = "numeric(integral)"
 scalarTyKey (TyNumeric (NumericFixed p s)) = "numeric(" ++ show p ++ "," ++ show s ++ ")"
 scalarTyKey TyText = "text"
-scalarTyKey (TyRange t) = "range(" ++ scalarTyKey t ++ ")"
+scalarTyKey (TyRange (EndpointOf b)) = "range(" ++ rangeBaseWord b ++ ")"
+scalarTyKey (TyRange (RefinedEndpoint q b)) = "range(refinement(" ++ qualNameKey q ++ ")," ++ rangeBaseWord b ++ ")"
 scalarTyKey (TyVector n) = "vector(" ++ show n ++ ")"
 scalarTyKey (TySearch SearchSimple) = "search(simple)"
 scalarTyKey (TySearch SearchEnglish) = "search(english)"
@@ -372,7 +434,14 @@ readTy (S f) cs =
           _ => ReadTy (TyNumeric NumericAny) rest
         "range" => case rest of
           '(' :: r1 => case readTy f r1 of
-            ReadTy t (')' :: r2) => ReadTy (TyRange t) r2
+            ReadTy t (')' :: r2) => case endpointOf t of
+              Found b => ReadTy (TyRange (EndpointOf b)) r2
+              Missing => NoTy
+            ReadTy (TyRefinement q) (',' :: r2) => case readTy f r2 of
+              ReadTy t (')' :: r3) => case endpointOf t of
+                Found b => ReadTy (TyRange (RefinedEndpoint q b)) r3
+                Missing => NoTy
+              _ => NoTy
             _ => NoTy
           _ => NoTy
         "vector" => case rest of
@@ -426,6 +495,30 @@ sameNumeric _ _ = NumericDiffer
 lift1 : {0 f : a -> ScalarTy} -> {0 x, y : a} -> (0 prf : x = y) -> SameScalarTy (f x) (f y)
 lift1 Refl = ScalarTysEqual Refl
 
+data SameEndpoint : RangeEndpoint -> RangeEndpoint -> Type where
+  EndpointsEqual : (0 prf : a = b) -> SameEndpoint a b
+  EndpointsDiffer : SameEndpoint a b
+
+sameBase : (a, b : RangeBase) -> SameEndpoint (EndpointOf a) (EndpointOf b)
+sameBase EndInt4 EndInt4 = EndpointsEqual Refl
+sameBase EndInt8 EndInt8 = EndpointsEqual Refl
+sameBase EndNumeric EndNumeric = EndpointsEqual Refl
+sameBase EndDate EndDate = EndpointsEqual Refl
+sameBase EndTimestamp EndTimestamp = EndpointsEqual Refl
+sameBase _ _ = EndpointsDiffer
+
+sameEndpoint : (a, b : RangeEndpoint) -> SameEndpoint a b
+sameEndpoint (EndpointOf a) (EndpointOf b) = sameBase a b
+sameEndpoint (RefinedEndpoint q a) (RefinedEndpoint r b) = case sameQualName q r of
+  QualNamesDiffer => EndpointsDiffer
+  QualNamesEqual pq => case sameBase a b of
+    EndpointsEqual pb => EndpointsEqual (rewrite pq in rewrite baseOf pb in Refl)
+    EndpointsDiffer => EndpointsDiffer
+  where
+    0 baseOf : EndpointOf x = EndpointOf y -> x = y
+    baseOf Refl = Refl
+sameEndpoint _ _ = EndpointsDiffer
+
 export
 sameScalarTy : (a, b : ScalarTy) -> SameScalarTy a b
 sameScalarTy TyBool TyBool = ScalarTysEqual Refl
@@ -447,9 +540,9 @@ sameScalarTy (TyNumeric a) (TyNumeric b) = case sameNumeric a b of
   NumericEqual prf => lift1 {f = TyNumeric} prf
   NumericDiffer => ScalarTysDiffer
 sameScalarTy TyText TyText = ScalarTysEqual Refl
-sameScalarTy (TyRange a) (TyRange b) = case sameScalarTy a b of
-  ScalarTysEqual prf => lift1 {f = TyRange} prf
-  ScalarTysDiffer => ScalarTysDiffer
+sameScalarTy (TyRange a) (TyRange b) = case sameEndpoint a b of
+  EndpointsEqual prf => lift1 {f = TyRange} prf
+  EndpointsDiffer => ScalarTysDiffer
 sameScalarTy (TyVector a) (TyVector b) = case decEq a b of
   Yes prf => lift1 {f = TyVector} prf
   No _ => ScalarTysDiffer

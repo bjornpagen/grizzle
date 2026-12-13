@@ -271,7 +271,7 @@ admitPrograms c =
 -- The one typing of a Desc compute
 --------------------------------------------------------------------------------
 
-firstRange : List ScalarTy -> Lookup ScalarTy
+firstRange : List ScalarTy -> Lookup RangeEndpoint
 firstRange [] = Missing
 firstRange (TyRange e :: _) = Found e
 firstRange (_ :: ts) = firstRange ts
@@ -381,12 +381,8 @@ candidate fn args =
 
     range : RangeOp -> Lookup ScalarFn
     range op = case firstRange args of
-      Found TyInt4 => Found (FnRange op EndInt4)
-      Found TyInt8 => Found (FnRange op EndInt8)
-      Found (TyNumeric _) => Found (FnRange op EndNumeric)
-      Found TyDate => Found (FnRange op EndDate)
-      Found TyTimestamp => Found (FnRange op EndTimestamp)
-      _ => Missing
+      Found e => Found (FnRange op e)
+      Missing => Missing
 
     search : SearchOp -> Lookup ScalarFn
     search op = case firstSearch args of
