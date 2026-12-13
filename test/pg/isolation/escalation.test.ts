@@ -10,8 +10,7 @@
  * call's one borrow of a key of the kind that escalates, sent while the first holds its locks; and, drawn, the first
  * call's transaction borrowing its keys again past its budget, as its judge does at COMMIT.
  *
- * Oracle: specification, the borrow function's claim (write/borrow/function.ts), which bulkKeys
- * (adapter/migrate/locks.ts), a loader's bound, states too: the first call holds exactly its
+ * Oracle: specification, the borrow function's claim (write/borrow/function.ts): the first call holds exactly its
  * plain keys, and its kind's lock shared with its n keys where `(n + 1) × 1 <= budget - plain`, one kind escalating,
  * else its kind's lock exclusive alone; so at most its budget
  * wherever the budget holds its kind's lock and its plain keys; it records the count and the ids it took; and the second
@@ -23,7 +22,7 @@
  * keys, a bulk call of thousands of keys holding one lock of its kind, a kind borrowed shared and exclusive past its
  * budget taken exclusive once, a kind that never escalates taken by its keys alone, a small call waiting on an escalated
  * kind, one waiting on a key a call within its budget holds, and one beside a call within its budget; and a call of
- * exactly bulkKeys' keys, and of one more, either side of the bound a loader sizes its calls by.
+ * exactly its budget's most keys, and of one more, either side of the bound.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
@@ -51,8 +50,8 @@ export const aCallHoldsAtMostItsBudgetOfTheLockTableItsEscalatingKindExclusiveAl
 			"a small call waiting on a key a call within its budget holds",
 			"a small call beside a call within its budget",
 			"a later borrow past its budget keeping a kind its transaction holds shared",
-			"a call of bulkKeys' keys taking its kind shared",
-			"a call one key past bulkKeys taking its kind exclusive"
+			"a call of its budget's most keys taking its kind shared",
+			"a call one key past its budget taking its kind exclusive"
 		] satisfies ReadonlyArray<Reached<EscalationFeature>>,
 		check:
 			({ fresh }, c: Case<EscalationFeature>) =>
@@ -78,7 +77,7 @@ export const aCallHoldsAtMostItsBudgetOfTheLockTableItsEscalatingKindExclusiveAl
 				}).pipe(Effect.scoped),
 		oracle: {
 			kind: "specification",
-			name: "the borrow function's claim, bulkKeys' bound among it: a call's escalating kind's lock exclusive alone past its budget, shared before its keys within it, a kind that never escalates by its keys, at most the budget wherever it holds the kinds' locks and plain keys, its recorded count what it took, and a second call waiting on the first lock that conflicts"
+			name: "the borrow function's claim: a call's escalating kind's lock exclusive alone past its budget, shared before its keys within it, a kind that never escalates by its keys, at most the budget wherever it holds the kinds' locks and plain keys, its recorded count what it took, and a second call waiting on the first lock that conflicts"
 		},
 		budget: { floor: 1, steered: 40 },
 		kept: [],
@@ -115,14 +114,6 @@ export const aCallHoldsAtMostItsBudgetOfTheLockTableItsEscalatingKindExclusiveAl
 					'\t\t\t\t\t\t\t\t\tbinary("+", heldSoFar, call("cardinality", [v(variables.ids)]))',
 				replacement: '\t\t\t\t\t\t\t\t\tbinary("+", heldSoFar, lit.int(0, types.integer))',
 				why: "A borrow records no locks held: the transaction's next borrow, its judge's, sizes its budget as though the flight held none, and the two pass max_locks_per_transaction together."
-			},
-			{
-				file: "packages/grizzle/src/adapter/migrate/locks.ts",
-				original:
-					"\t\t\t\t\tMath.floor((maxLocksPerTransaction - locks.reserve - plainKeys) / locks.bulk.length) - 1\n",
-				replacement:
-					"\t\t\t\t\tMath.floor((maxLocksPerTransaction - locks.reserve - plainKeys) / locks.bulk.length)\n",
-				why: "A loader sized by bulkKeys puts one key past the bound in each call: the borrow function takes the bulk unit's lock exclusive, and the loader's parallel calls wait on each other one at a time."
 			}
 		]
 	})

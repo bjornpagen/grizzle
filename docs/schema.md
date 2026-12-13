@@ -1431,9 +1431,7 @@ export const Assignments = g.schema(
   keys of its other units, split evenly over its bulk units. Past it, the call takes the unit's own lock exclusive
   alone, which holds every key of the unit, so a bulk call of 850,000 keys holds one lock and every other writer of the
   unit waits for it; no transaction then holds more of the server's lock table than max_locks_per_transaction for its
-  bulk units, and the table holds that many for every backend. A loader sizes its calls under that budget by its
-  member's `locks` and `bulkKeys` (`@bjornpagen/grizzle/locks`), so none escalates. A derived unit and a series take
-  their keys alone.
+  bulk units, and the table holds that many for every backend. A derived unit and a series take their keys alone.
 - **A sealed unit's committed founding is borrowed by no call.** A sealed unit founded by served writes alone, no
   relation of it updated or deleted, holds at a key once founded every row its founding wrote there, none of which
   changes after. So a call that inserts a relation of it at a key it holds by its own values, or reads one there, takes

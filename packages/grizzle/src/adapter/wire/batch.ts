@@ -2161,46 +2161,6 @@ const paramBytes = (param: Param): number =>
 	typeof param === "string" ? utf8Length(param) : param.byteLength
 
 /**
- * A served statement as its flight's bytes read it, nothing of its values but their lengths: its name, the length of
- * its Parse (parseLength), and each parameter's bytes in its Bind (`params`).
- */
-export interface StatementSize {
-	readonly name: StatementName
-	readonly parse: number
-	readonly params: ReadonlyArray<number>
-}
-
-/** The length of the Parse of a served statement of `text` (parseLength), whatever its parameters. */
-export const statementParse = (text: Prepared<WriteText>): number =>
-	parseLength(preparedStatement(text, []))
-
-/** The length of a sized statement's Bind message, as bindLength counts a statement's. */
-export const sizedBind = (size: StatementSize): number => {
-	let length = bindFixedBytes + size.name.length
-	for (const bytes of size.params) {
-		length += bindParamFixedBytes + bytes
-	}
-	return length
-}
-
-/**
- * The bytes a flight writes for its sized statements, as accountFlight counts a pipeline's: each statement's Bind,
- * Describe, Execute and Sync, and the Parse of the first under each name; its controls and prologue not.
- */
-export const sizedStatementsBytes = (sizes: ReadonlyArray<StatementSize>): number => {
-	let bytes = 0
-	const named = new Set<StatementName>()
-	for (const size of sizes) {
-		bytes += executedBytes(sizedBind(size))
-		if (!named.has(size.name)) {
-			named.add(size.name)
-			bytes += parsedBytes(size.parse)
-		}
-	}
-	return bytes
-}
-
-/**
  * The bytes of the fields of fixed size of a flight's other messages, as pg 8.23 writes them (pg-protocol 1.16
  * serializer.ts): every message's type byte and Int32 length word; the NUL ending a name or a text; a Parse's Int16
  * count of parameter types, none; the kind byte of a Describe and of a Close; and an Execute's Int32 row limit.

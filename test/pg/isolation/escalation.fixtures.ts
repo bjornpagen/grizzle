@@ -3,7 +3,6 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Fiber, Option } from "effect"
-import { bulkKeys } from "#adapter/migrate/locks.ts"
 import { classPrefix, keyDigestBits } from "#compiler/core/certificate.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -95,7 +94,7 @@ export const escalationCases: Gen<EscalationCase> = (s) => {
 		])
 	)
 	const plainCount = s.draw(element([0, 1, 3] as const))
-	/** The keys either side of the bound bulkKeys states for the drawn budget and plain keys, where it holds one. */
+	/** The keys either side of the most the drawn budget holds beside the plain keys and its kind's lock, where it holds one. */
 	const bound = budget - plainCount - 1
 	const escalating = s.draw(
 		modesGen(
@@ -143,8 +142,8 @@ export type EscalationFeature =
 	| "a small call waiting on a key a call within its budget holds"
 	| "a small call beside a call within its budget"
 	| "a later borrow past its budget keeping a kind its transaction holds shared"
-	| "a call of bulkKeys' keys taking its kind shared"
-	| "a call one key past bulkKeys taking its kind exclusive"
+	| "a call of its budget's most keys taking its kind shared"
+	| "a call one key past its budget taking its kind exclusive"
 
 /** The locks a call of `escalating` and `plain` takes under `budget`, in order (write/borrow/function.ts). */
 const modelled = (
@@ -304,20 +303,18 @@ export const runEscalation = (installed: Installed, c: EscalationCase) =>
 				)
 			}
 			const escalated = Arr.some(first, (l) => l.id === kindLock(escalatingClass) && l.exclusive)
-			const mostKeys = defined(
-				bulkKeys({ reserve, bulk: ["Escalating"] }, most, c.plain.length).get("Escalating"),
-				"the bulk unit's keys"
-			)
+			/** The most keys of the kind its budget holds beside its plain keys and its kind's lock: (n + 1) <= budget - plain. */
+			const mostKeys = budget - c.plain.length - 1
 			if (c.escalating.length > 0 && escalated !== c.escalating.length > mostKeys) {
 				problems.push(
-					`bulkKeys gives ${mostKeys} keys of the bulk unit beside ${c.plain.length} plain keys under max_locks_per_transaction ${most} and reserve ${reserve}, where the borrow function ${escalated ? "escalates" : "takes"} ${c.escalating.length}`
+					`the budget holds ${mostKeys} keys of the escalating kind beside ${c.plain.length} plain keys under max_locks_per_transaction ${most} and reserve ${reserve}, where the borrow function ${escalated ? "escalates" : "takes"} ${c.escalating.length}`
 				)
 			}
 			if (c.escalating.length > 0 && c.escalating.length === mostKeys) {
-				features.add("a call of bulkKeys' keys taking its kind shared")
+				features.add("a call of its budget's most keys taking its kind shared")
 			}
 			if (c.escalating.length > 0 && c.escalating.length === mostKeys + 1) {
-				features.add("a call one key past bulkKeys taking its kind exclusive")
+				features.add("a call one key past its budget taking its kind exclusive")
 			}
 			if (
 				budget >= c.plain.length + (c.escalating.length > 0 ? 1 : 0) &&

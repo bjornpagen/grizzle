@@ -933,7 +933,7 @@ export const fitWrite = <R>(
  * leased session makes (wire/batch.ts framedFit), so a call past a bound of its wire is refused here, before any lease,
  * as the InputTooLarge or StatementTooLarge its flight would meet.
  */
-export const fittedMeasured = <R>(
+const fittedMeasured = <R>(
 	base: UnadvisedFrame,
 	entry: WriteEntry,
 	params: CallParams,
@@ -971,27 +971,6 @@ export const fittedMeasured = <R>(
 			}
 		}
 	})
-
-/**
- * The bytes of a call's flight under `params` beside its write statements (wire/batch.ts framedFit): its frame's and its
- * read-backs', which every call of the member under those parameters sends alike, whatever its facts, since the
- * read-backs read its parameters alone and their statements' names are none of the write's.
- */
-export const restOfFlight = <R>(
-	frame: Frame,
-	reads: BoundReads<R>,
-	params: CallParams,
-	wire: WireSession
-): Effect.Effect<number, ApplyError> =>
-	Effect.flatMap(sentReadBacks(reads, params.ready), (backs) =>
-		framedFit(frame, backs.backs.statements, wire.limits, wire.controls).pipe(
-			Effect.fromResult,
-			Effect.mapBoth({
-				onFailure: (reason) => new ExecutionFailure({ reason }),
-				onSuccess: (fit) => fit.bytes
-			})
-		)
-	)
 
 /**
  * What a call's flight is fitted under (`fitWrite`): the bounds of its wire, which every session of its pool holds
