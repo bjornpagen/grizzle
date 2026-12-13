@@ -33,6 +33,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
+import type { PlFunction, PlStatement, SqlStatement } from "#compiler/sql/ast.ts"
 import { borrowFunctionDdl } from "#compiler/write/borrow/function.ts"
 import { borrowStatementsName, warmedMemory, widestPlan } from "#test/pg/plan-bounds/warm-memory.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -63,14 +64,106 @@ const planContexts = [
 	"SPI Plan"
 ] as const
 
-/** How many of each of `planContexts` the case's warmed session holds, at the commit that stated it. */
-const held: { readonly [N in (typeof planContexts)[number]]: number } = {
+/** A count of each of `planContexts`. */
+type PlanCounts = { readonly [N in (typeof planContexts)[number]]: number }
+
+/** What the case's warmed session holds of `planContexts` past what the borrow function's body plans (`borrowPlans`)
+ * and what its stored relations' removals plan (`removalPlans`), at the commit that stated it. */
+const statedPlans: PlanCounts = {
 	CachedExpression: 1,
 	CachedPlan: 234,
 	CachedPlanQuery: 234,
 	CachedPlanSource: 234,
 	"PL/pgSQL function": 27,
 	"SPI Plan": 217
+}
+
+/** The PL/pgSQL statements of `body`, at every depth of its IFs, loops and guarded blocks. */
+const plStatements = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> =>
+	Arr.flatMap(body, (st): ReadonlyArray<PlStatement> => {
+		switch (st.kind) {
+			case "if":
+				return [st, ...Arr.flatMap(st.branches, (b) => plStatements(b.body)), ...plStatements(st.else)]
+			case "forQuery":
+				return [st, ...plStatements(st.body)]
+			case "assign":
+			case "case":
+			case "deleteEach":
+			case "into":
+			case "modify":
+			case "perform":
+			case "raise":
+			case "return":
+			case "returnQuery":
+			case "setConstraints":
+			case "whenFound":
+			case "wholeReads":
+				return [st]
+		}
+	})
+
+/**
+ * What the installation's removals of stored relations plan in a warmed session, from its `statements`: each stored
+ * relation's deleter (physical/ddl/tid-delete.ts) one PL/pgSQL function and two plans, its cursor's read and its DELETE
+ * WHERE CURRENT OF; and each upkeep body's call of a deleter one plan. Each plan a statement, its CachedPlanSource,
+ * CachedPlanQuery and CachedPlan beside its SPI Plan.
+ */
+const removalPlans = (statements: ReadonlyArray<SqlStatement>): PlanCounts => {
+	const functions = Arr.filter(
+		statements,
+		(st): st is PlFunction => st.kind === "createFunction" && st.language === "plpgsql"
+	)
+	const deleters = Arr.filter(functions, (f) => Arr.some(f.body.body, (st) => st.kind === "deleteEach"))
+	const names = new Set(Arr.map(deleters, (f) => f.name.name))
+	/** Whether `st` calls a deleter: a PERFORM of one call, the deleter's, alone (physical/ddl/rules.ts removing). */
+	const callsDeleter = (st: PlStatement): boolean =>
+		st.kind === "perform" &&
+		Arr.some(st.query.targets, (t) => t.expr.kind === "call" && t.expr.fn.kind === "qualified" && names.has(t.expr.fn.name))
+	const calls = Arr.reduce(functions, 0, (n, f) => n + Arr.filter(plStatements(f.body.body), callsDeleter).length)
+	const plans = 2 * deleters.length + calls
+	return {
+		CachedExpression: 0,
+		CachedPlan: plans,
+		CachedPlanQuery: plans,
+		CachedPlanSource: plans,
+		"PL/pgSQL function": deleters.length,
+		"SPI Plan": plans
+	}
+}
+
+/**
+ * What the installed borrow function plans in a warmed session, from its body (write/borrow/function.ts
+ * borrowFunctionDdl): one PL/pgSQL function, and a plan for each statement of its body, its CachedPlanSource,
+ * CachedPlanQuery and CachedPlan beside its SPI Plan.
+ */
+const borrowPlans = (): PlanCounts => {
+	const [borrowFunction] = borrowFunctionDdl("s")
+	const body = borrowFunction.body
+	const plans = "declare" in body ? body.body.length : 1
+	return {
+		CachedExpression: 0,
+		CachedPlan: plans,
+		CachedPlanQuery: plans,
+		CachedPlanSource: plans,
+		"PL/pgSQL function": borrowFunction.language === "plpgsql" ? 1 : 0,
+		"SPI Plan": plans
+	}
+}
+
+/** How many of each of `planContexts` the case's warmed session holds: what `statedPlans` states, what the borrow
+ * function plans (`borrowPlans`) and what its removals plan (`removalPlans`), each derived from the installation once. */
+const heldBy = (statements: ReadonlyArray<SqlStatement>): PlanCounts => {
+	const removals = removalPlans(statements)
+	const borrows = borrowPlans()
+	const sum = (name: (typeof planContexts)[number]): number => statedPlans[name] + borrows[name] + removals[name]
+	return {
+		CachedExpression: sum("CachedExpression"),
+		CachedPlan: sum("CachedPlan"),
+		CachedPlanQuery: sum("CachedPlanQuery"),
+		CachedPlanSource: sum("CachedPlanSource"),
+		"PL/pgSQL function": sum("PL/pgSQL function"),
+		"SPI Plan": sum("SPI Plan")
+	}
 }
 
 const widest: Gen<"widest"> = (source) => source.draw(element(["widest"] as const))
@@ -83,7 +176,9 @@ export const aWarmedSessionHoldsNoMoreThanItsBound = property.exhaust(finite(wid
 		({ substrate }) =>
 		() =>
 			Effect.gen(function* () {
-				const contexts = yield* warmedMemory(widestPlan)
+				const warmed = yield* warmedMemory(widestPlan)
+				const contexts = warmed.contexts
+				const held = heldBy(warmed.statements)
 				const total = Arr.reduce(contexts, 0, (n, c) => n + c.total)
 				const measured = Rec.fromEntries(
 					Arr.map(planContexts, (name) => {
@@ -134,6 +229,14 @@ export const aWarmedSessionHoldsNoMoreThanItsBound = property.exhaust(finite(wid
 	show: Formatter.format,
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/physical/ddl/rules.ts",
+			original:
+				"\t\t\t{\n\t\t\t\tkind: \"perform\",\n\t\t\t\tquery: core([target(tidDeleted(d.deleter, variable(goneVariable)))], [], [])\n",
+			replacement:
+				"\t\t\t{ kind: \"assign\", target: settingVariables.set, value: lit.text(\"\", types.text) },\n\t\t\t{\n\t\t\t\tkind: \"perform\",\n\t\t\t\tquery: core([target(tidDeleted(d.deleter, variable(goneVariable)))], [], [])\n",
+			why: "A removal plans a statement past its gathering and its deleter's call: the session holds a plan more than its removals derive."
+		},
 		{
 			file: "packages/engine/src/physical/ddl/startup.ts",
 			original: '\tvalue: "force_generic_plan"\n',
