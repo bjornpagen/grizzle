@@ -118,7 +118,6 @@ import {
 	type SqlStatement,
 	type StageCopy,
 	type StagedArray,
-	type StagedForm,
 	type AddedTable,
 	type StagedRead,
 	type StageKind,
@@ -1540,18 +1539,12 @@ const printArrays = (source: ArraysSource, alias: string): string => {
 		case "count":
 			return `${inCatalog("generate_series")}(1${castTo("bigint")}, ${placeholder(source.count.number, printCatalogType("bigint"))}) AS ${quoteIdent(alias)}`
 		case "columns":
-			return printBoundArrays(source, alias, [])
+			return printBoundArrays(source, alias)
 		case "input":
 			return inputHole(
 				source.stage,
-				printStaged(source.arrays, source.stage, source.scan, source.form, alias),
-				printBoundArrays(
-					boundArraysOf(source.arrays),
-					alias,
-					source.form.kind === "normal"
-						? [`0${castTo("integer")} AS ${quoteIdent(source.form.document)}`]
-						: []
-				)
+				printStaged(source.arrays, source.stage, source.scan, alias),
+				printBoundArrays(boundArraysOf(source.arrays), alias)
 			)
 		case "carried":
 			return `(SELECT ${source.columns.map(printCarriedColumn).join(", ")}) AS ${quoteIdent(alias)}`
@@ -1561,11 +1554,7 @@ const printArrays = (source: ArraysSource, alias: string): string => {
 }
 
 /** A relation input's arrays as its Bind delivers them: each column's unnest and its ordinal's subscripts, in one select list. */
-const printBoundArrays = (
-	source: ColumnArrays,
-	alias: string,
-	documents: ReadonlyArray<string>
-): string => {
+const printBoundArrays = (source: ColumnArrays, alias: string): string => {
 	const columns = source.columns.map(printArrayColumn)
 	const [first] = source.columns
 	const ordinal =
@@ -1574,7 +1563,7 @@ const printBoundArrays = (
 			: [
 					`${inCatalog("generate_subscripts")}(${placeholder(first.array.number, arrayOf(first.definition.type))}, 1) AS ${quoteIdent(source.ordinal)}`
 				]
-	return `(SELECT ${[...columns, ...ordinal, ...documents].join(", ")}) AS ${quoteIdent(alias)}`
+	return `(SELECT ${[...columns, ...ordinal].join(", ")}) AS ${quoteIdent(alias)}`
 }
 
 /** The column of a stage that holds its rows' ordinals (sql/ast.ts Stage), from 1 over every row it holds. */
@@ -1632,9 +1621,7 @@ const printStageColumns = (copy: StageCopy): string =>
  * reads (`printBoundArrays`), each column delivered as its Bind form delivers it (StagedRead): the stage's column, its
  * pg_catalog base cast to the element type, or a variant's attributes built back into its row, a refined column's
  * domain checked as its stage's COPY received it. The ordinal is the stage's `o`, int4 as generate_subscripts delivers
- * it. No placeholder: the call copies the input's rows into the stage before the statement runs. A load's read
- * (sql/ast.ts StagedForm `normal`) reads the input's normal form, the first row of each fact by its document, then its
- * ordinal: `SELECT DISTINCT ON ("s"."c1", …) … ORDER BY "s"."c1", …, "s"."load_document", "s"."o"`.
+ * it. No placeholder: the call copies the input's rows into the stage before the statement runs.
  *
  *   (SELECT "s"."c1", "s"."c2"::schema."bits", "s"."o" FROM pg_temp."grizzle_s_..." AS "s" OFFSET 0)
  *     AS "r1"("c1", "c2", "ord")
@@ -1643,7 +1630,6 @@ const printStaged = (
 	source: InputArrays<StagedArray>,
 	stage: string,
 	stageAlias: string,
-	form: StagedForm,
 	alias: string
 ): string => {
 	const scan = quoteIdent(stageAlias)
@@ -1652,22 +1638,11 @@ const printStaged = (
 	const names = source.columns.map(({ array }) => array.definition.name)
 	const [ordinalTargets, ordinalNames] =
 		source.ordinal === undefined ? [[], []] : [[column(stageOrdinal)], [source.ordinal]]
-	const from = `FROM ${printObjectName({ schema: "pg_temp", name: stage })} AS ${scan}`
-	switch (form.kind) {
-		case "asIs":
-			return plannedApart(`SELECT ${[...targets, ...ordinalTargets].join(", ")} ${from}`, alias, [
-				...names,
-				...ordinalNames
-			])
-		case "normal": {
-			const fact = form.columns.map(column).join(", ")
-			return plannedApart(
-				`SELECT DISTINCT ON (${fact}) ${[...targets, ...ordinalTargets, column(stageDocument)].join(", ")} ${from} ORDER BY ${fact}, ${column(stageDocument)}, ${column(stageOrdinal)}`,
-				alias,
-				[...names, ...ordinalNames, form.document]
-			)
-		}
-	}
+	return plannedApart(
+		`SELECT ${[...targets, ...ordinalTargets].join(", ")} FROM ${printObjectName({ schema: "pg_temp", name: stage })} AS ${scan}`,
+		alias,
+		[...names, ...ordinalNames]
+	)
 }
 
 /** One array's values as a staged read delivers them (sql/ast.ts StagedRead), each stage column named by `column`. */
@@ -2368,11 +2343,9 @@ const conflictLines = (out: Lines, conflict: OnConflict): void => {
 	}
 	const action = conflict.action
 	const head =
-		conflict.kind === "any"
-			? "ON CONFLICT"
-			: conflict.kind === "constraint"
-				? `ON CONFLICT ON CONSTRAINT ${quoteIdent(conflict.constraint)}`
-				: `ON CONFLICT (${printIdentList(conflict.columns)})`
+		conflict.kind === "constraint"
+			? `ON CONFLICT ON CONSTRAINT ${quoteIdent(conflict.constraint)}`
+			: `ON CONFLICT (${printIdentList(conflict.columns)})`
 	switch (action.kind) {
 		case "doNothing":
 			return out.line(`${head} DO NOTHING`)

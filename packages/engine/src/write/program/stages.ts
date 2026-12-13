@@ -309,7 +309,7 @@ const variantField = (names: PhysicalNames, read: FieldRead): StagedField => {
 
 /**
  * The statements of a flight with every array input of the write's own statements read through its stage (see the
- * header), each as a call reads it (sql/ast.ts StagedForm `asIs`), and each input's copy into it.
+ * header), and each input's copy into it.
  */
 export const stagedFlight = (
 	flight: ReadonlyArray<PlacedStatement>,
@@ -417,8 +417,7 @@ export const stagedFlight = (
 							kind: "input",
 							stage: first.stage,
 							scan: "stage",
-							arrays: { columns: mapNonEmpty(columns, (c) => c.staged), ordinal: arrays.ordinal },
-							form: { kind: "asIs" }
+							arrays: { columns: mapNonEmpty(columns, (c) => c.staged), ordinal: arrays.ordinal }
 						}
 					})
 			}

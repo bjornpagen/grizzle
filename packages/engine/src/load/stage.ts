@@ -48,6 +48,7 @@ import {
 	type Cte,
 	type CteBody,
 	type Dml,
+	type ArraysSource,
 	type Expr,
 	type FromItem,
 	type FromSource,
@@ -56,7 +57,6 @@ import {
 	type OperandSelect,
 	type SelectCore,
 	type StageCopy,
-	type StagedForm,
 	type StagedRead,
 	type StageKind,
 	type Target,
@@ -786,17 +786,53 @@ const statedCtes = (statement: Dml): ReadonlyMap<string, CteBody> => {
 }
 
 /**
- * The normal form a load reads the stage `copy` fills in (sql/ast.ts StagedForm `normal`): every row of one fact the
- * first document's, every stage column compared.
+ * The read of a load's input arrays `source` (sql/ast.ts ArraysSource `input`), aliased `alias`: the input's normal
+ * form, the stage `copy` fills in read as a table, one row per fact, the first document's (the least `load_document`,
+ * then `o`), every stage column compared, as the host's normalization compares whole facts, fenced apart (OFFSET 0) as
+ * a call's staged read is (sql/print.ts printStaged), each array delivered as that read delivers it (StagedRead), under
+ * its name. A session's stage is a table of pg_temp the load reads as any table, so the AST holds no load's form of an
+ * input: a statement installed is one of the AST a call's is.
  */
-const normalForm = (copy: StageCopy): StagedForm => ({
-	kind: "normal",
-	columns: mapNonEmpty(copy.columns, (_, i) => stageColumn(i)),
-	document: readDocument
-})
-
-/** The column a load's staged read delivers each row's document under (sql/ast.ts StagedForm `normal`). */
-const readDocument = "__load_document"
+const normalRead = (
+	source: Extract<ArraysSource, { readonly kind: "input" }>,
+	copy: StageCopy,
+	alias: string
+): FromSource => {
+	const scan = source.scan
+	const fact = mapNonEmpty(copy.columns, (_, i) => col(scan, stageColumn(i)))
+	const delivered = (read: StagedRead): Expr => {
+		switch (read.kind) {
+			case "column":
+				return col(scan, read.column)
+			case "cast":
+				return cast(col(scan, read.column), read.type)
+			case "row":
+				return {
+					kind: "composite",
+					items: mapNonEmpty(read.columns, (c) => col(scan, c)),
+					type: read.type
+				}
+		}
+	}
+	const [first, ...rest] = source.arrays.columns
+	const targets = [
+		targetAs(delivered(first.read), first.array.definition.name),
+		...rest.map(({ array, read }) => targetAs(delivered(read), array.definition.name)),
+		...(source.arrays.ordinal === undefined
+			? []
+			: [targetAs(col(scan, stageOrdinal), source.arrays.ordinal)])
+	] as const
+	return {
+		kind: "derived",
+		alias,
+		lateral: false,
+		query: {
+			...select(distinctOnCore(fact, targets, [stageRead(source.stage, scan)], [])),
+			orderBy: [...fact.map(asc), asc(col(scan, stageDocument)), asc(col(scan, stageOrdinal))],
+			fence: "apart"
+		}
+	}
+}
 
 /**
  * A load's refusals (see the header): the temporary table, emptied at COMMIT, each refusal a site of the load's
@@ -1303,7 +1339,7 @@ export const loadStatement = (
 					with: { kind: "none" },
 					table: { schema: "pg_temp", name: loadRefusals.name },
 					alias: { kind: "table" },
-					onConflict: { kind: "any", action: { kind: "doNothing" } },
+					onConflict: { kind: "columns", columns: loadRefusals.key, action: { kind: "doNothing" } },
 					returning: [],
 					columns: [loadRefusals.document, ...loadRefusals.columns.map((key) => key.name)],
 					source: {
@@ -1353,7 +1389,11 @@ export const loadStatement = (
 					: { kind: "least", lineage: keyLineage },
 				c.name
 			),
-			onConflict: { kind: "any", action: { kind: "doNothing" } },
+			onConflict: {
+				kind: "columns",
+				columns: mapNonEmpty(r.key, (k) => k.column),
+				action: { kind: "doNothing" }
+			},
 			returning: [
 				...body.returning,
 				...r.key.map((k, i) =>
@@ -1408,15 +1448,11 @@ export const loadStatement = (
 		expr: (e) => (refuses(e) ? lit.bool(false) : e),
 		fromSource: (source) =>
 			source.kind === "arrays" && source.source.kind === "input"
-				? {
-						...source,
-						source: {
-							...source.source,
-							form: normalForm(
-								defined(stages.get(source.source.stage), `stage ${source.source.stage}`)
-							)
-						}
-					}
+				? normalRead(
+						source.source,
+						defined(stages.get(source.source.stage), `stage ${source.source.stage}`),
+						source.alias
+					)
 				: source,
 		with: (w) => {
 			const ctes = w.ctes.flatMap(fills)

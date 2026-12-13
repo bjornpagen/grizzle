@@ -1642,9 +1642,6 @@ class StatementAuditor {
 					this.ident(conflict.constraint, "arbiter constraint", "constraint")
 					return
 				}
-				if (conflict.kind === "any") {
-					return
-				}
 				this.at("columns", () => {
 					this.baseColumns(conflict.columns, "arbiter column")
 				})

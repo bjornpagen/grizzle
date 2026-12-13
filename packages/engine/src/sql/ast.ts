@@ -1006,28 +1006,10 @@ export type ArraysSource =
 			/** The alias the staged read scans the stage under, inside its planned-apart select (sql/print.ts
 			 * printStaged), which the binding names and its plan's staged advice targets (sql/plan.ts PlanScan `input`). */
 			readonly scan: string
-			/** How the read reads the stage (StagedForm): a call's rows as they are, or a load's input's normal form. */
-			readonly form: StagedForm
 	  }
 	| { readonly kind: "count"; readonly count: ValuePlaceholder }
 	| { readonly kind: "carried"; readonly columns: NonEmptyReadonlyArray<CarriedColumn> }
 	| { readonly kind: "setting"; readonly columns: NonEmptyReadonlyArray<CarriedColumn> }
-
-/**
- * How a statement reads its input's stage (ArraysSource `input`): `asIs`, every row, a call's input being normalized on
- * the host (write/normalize), one fact a row; or `normal`, a load's, whose stage holds every document's rows of the
- * input, a fact two documents state twice: the input's normal form, one row per fact, the first document's (the least
- * `load_document`, then `o`), every stage column (`columns`, c1..ck) compared, as the host's normalization compares
- * whole facts (sql/print.ts printStaged), each row delivering that document's ordinal under `document`, a call's Bind
- * form its one document's, 0.
- */
-export type StagedForm =
-	| { readonly kind: "asIs" }
-	| {
-			readonly kind: "normal"
-			readonly columns: NonEmptyReadonlyArray<string>
-			readonly document: string
-	  }
 
 /**
  * One key of a probed table bound to a value of the row that drives the probe, a column of a source before it, and
@@ -1960,12 +1942,9 @@ export type ConflictAction =
  * An INSERT's ON CONFLICT: none, so a conflict raises, or the arbiter it names and what it does there, by its columns or
  * by its constraint's name. A PL/pgSQL function whose variables share a name with the arbiter's columns names it by its
  * constraint, which no variable shadows: a head's stamp, whose result columns are its head's own (physical/ddl/stamps.ts).
- * A load's insert (load/stage.ts) names none and does nothing (`any`): a row that meets any unique or exclusion
- * constraint of its table is not inserted, which the load's checks then judge (load/types.ts).
  */
 export type OnConflict =
 	| { readonly kind: "none" }
-	| { readonly kind: "any"; readonly action: DoNothing }
 	| {
 			readonly kind: "columns"
 			readonly columns: NonEmptyReadonlyArray<string>

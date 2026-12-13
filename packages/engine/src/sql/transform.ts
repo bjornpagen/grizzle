@@ -983,7 +983,6 @@ export class Transform {
 	onConflict(c: OnConflict, table: ObjectName): OnConflict {
 		switch (c.kind) {
 			case "none":
-			case "any":
 				return c
 			case "columns": {
 				const action = this.conflictAction(c.action)
