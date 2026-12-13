@@ -1563,8 +1563,14 @@ const printBoundArrays = (source: ColumnArrays, alias: string): string => {
 	return `(SELECT ${[...columns, ...ordinal].join(", ")}) AS ${quoteIdent(alias)}`
 }
 
-/** The column of a stage that holds its rows' ordinals (sql/ast.ts Stage). */
+/** The column of a stage that holds its rows' ordinals (sql/ast.ts Stage), from 1 over every row it holds. */
 export const stageOrdinal = "o"
+
+/**
+ * The column of a stage that holds each row's document's ordinal in its load (load/types.ts DocOrdinal): a call is the
+ * load of one document, 0, so a stage is laid out alike whoever fills it, and a load's statements are its call's.
+ */
+export const stageDocument = "load_document"
 
 /** The column of a stage that holds the input's array at `index`, from 0 (sql/ast.ts Stage). */
 export const stageColumn = (index: number): string => `c${index + 1}`
@@ -1598,11 +1604,12 @@ export const printStageHeading = (columns: NonEmptyReadonlyArray<StageKind>): st
 
 /**
  * A stage's columns as its CREATE TABLE lists them (sql/ast.ts StageCopy): its ordinal `o`, int4 as generate_subscripts
- * delivers a Bind input's, then `c1` to `ck`, each of its kind (printStageKind).
+ * delivers a Bind input's, its document's `load_document`, int4, then `c1` to `ck`, each of its kind (printStageKind).
  */
 const printStageColumns = (copy: StageCopy): string =>
 	[
 		`${quoteIdent(stageOrdinal)} ${printCatalogType("integer")}`,
+		`${quoteIdent(stageDocument)} ${printCatalogType("integer")}`,
 		...copy.columns.map((kind, i) => `${quoteIdent(stageColumn(i))} ${printStageKind(kind)}`)
 	].join(", ")
 
@@ -2779,9 +2786,10 @@ const ownCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<Command
 const stageTable = (copy: StageCopy): string =>
 	printObjectName({ schema: "pg_temp", name: copy.stage })
 
-/** The columns a stage's COPY fills, its ordinal and then each column in order (printStageColumns). */
+/** The columns a stage's COPY fills, its ordinal, its document's and then each column in order (printStageColumns). */
 const stageColumnNames = (copy: StageCopy): ReadonlyArray<string> => [
 	stageOrdinal,
+	stageDocument,
 	...copy.columns.map((_, i) => stageColumn(i))
 ]
 

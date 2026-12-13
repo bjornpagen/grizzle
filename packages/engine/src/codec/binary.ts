@@ -1311,61 +1311,96 @@ export interface CopyRows {
 }
 
 /**
- * The binary COPY stream (copyfromparse.c CopyReadBinaryData) of `count` rows of `input`, or, before any byte of it is
- * written, its StageBound where `count` passes the int4 its ordinal is: each row its place among them, from 1, as an
- * int4, the type generate_subscripts gives the ordinal the Bind form reads, then each column's value at that place in
- * its element's binary format, NULL where a variant's arm holds no attribute there, the same bytes its array's element holds (`writtenArray`). The stream's bytes do not
- * depend on how it is cut: a COPY reads them as one stream, whatever its CopyData messages' bounds (copyfromparse.c
- * CopyGetData). A bytes value its caller changed since admission is refused as its column's write refuses it
- * (core/wire.ts StagedColumn).
+ * One document's rows of a stage (copyRows): its ordinal in its load (load/types.ts DocOrdinal), `count` rows, and each
+ * of the stage's columns over them, the value at a row its place among the document's rows, from 0. A call is the load
+ * of one document, ordinal 0.
+ */
+export interface StagedDocument {
+	readonly document: number
+	readonly count: number
+	readonly columns: ReadonlyArray<StagedColumn>
+}
+
+/**
+ * The binary COPY stream (copyfromparse.c CopyReadBinaryData) of `documents`' rows of `input`, document after document,
+ * or, before any byte of it is written, its StageBound where their rows, or the documents' ordinals, pass the int4 a
+ * stage numbers them by: each row its place among every row of the stream, from 1, as an int4, the type
+ * generate_subscripts gives the ordinal the Bind form reads (sql/print.ts stageOrdinal), then its document's ordinal
+ * as an int4 (stageDocument), then each column's value at the row's place in its document in its element's binary
+ * format, NULL where a variant's arm holds no attribute there, the same bytes its array's element holds
+ * (`writtenArray`). The stream's bytes do not depend on how it is cut: a COPY reads them as one stream, whatever its
+ * CopyData messages' bounds (copyfromparse.c CopyGetData). A bytes value its caller changed since admission is refused
+ * as its column's write refuses it (core/wire.ts StagedColumn).
  */
 export const copyRows = (
 	input: string,
-	count: number,
-	columns: ReadonlyArray<StagedColumn>
-): Result.Result<CopyRows, StageBound> =>
-	count > int4Max
-		? Result.err({ _tag: "StageBound", input, count, limit: int4Max })
-		: Result.ok({ count, open: () => copyStream(count, columns) })
+	documents: ReadonlyArray<StagedDocument>
+): Result.Result<CopyRows, StageBound> => {
+	let count = 0
+	let ordinals = 0
+	for (const d of documents) {
+		count += d.count
+		ordinals = Math.max(ordinals, d.document + 1)
+	}
+	const past = Math.max(count, ordinals)
+	return past > int4Max
+		? Result.err({ _tag: "StageBound", input, count: past, limit: int4Max })
+		: Result.ok({ count, open: () => copyStream(documents) })
+}
 
 /** A stage's rows of none: its stream the header and the trailer, which a COPY of any stage reads as no row. */
-export const noCopyRows: CopyRows = { count: 0, open: () => copyStream(0, []) }
+export const noCopyRows: CopyRows = { count: 0, open: () => copyStream([]) }
+
+/** The fields of a stage's row before its columns: its ordinal and its document's (copyRows). */
+const ordinalFields = 2
 
 /** One reading of copyRows's stream (CopyStream), from its header on. */
-const copyStream = (count: number, columns: ReadonlyArray<StagedColumn>): CopyStream => {
-	const fields = 1 + columns.length
-	/** Each column's element length at the row being measured, so a row's lengths are counted once. */
-	const lengths = new Int32Array(columns.length)
+const copyStream = (documents: ReadonlyArray<StagedDocument>): CopyStream => {
+	/** The document being written, its place among `documents`, and the next row's place in it and in the stream. */
+	let at = 0
 	let row = 0
+	let place = 0
 	let started = false
 	let ended = false
+	/** Each column's element length at the row being measured, so a row's lengths are counted once. */
+	let lengths = new Int32Array(0)
 	/** A row longer than a frame, written whole, and how much of it has been read. */
 	let long: { readonly bytes: Uint8Array; at: number } | undefined
-	const rowBytes = (place: number): number => {
-		let n = int16Bytes + int32Bytes + int32Bytes
+	const rowBytes = (columns: ReadonlyArray<StagedColumn>): number => {
+		if (lengths.length < columns.length) {
+			lengths = new Int32Array(columns.length)
+		}
+		let n = int16Bytes + ordinalFields * (int32Bytes + int32Bytes)
 		for (let c = 0; c < columns.length; c += 1) {
-			const length = defined(columns[c], "a stage's column").length(place)
+			const length = defined(columns[c], "a stage's column").length(row)
 			lengths[c] = length
 			n += int32Bytes + Math.max(length, 0)
 		}
 		return n
 	}
-	/** Writes the row at `place`, its lengths the ones rowBytes just counted. */
-	const writeRow = (place: number, out: WireOut): Result.Result<void, EncodingFailure> => {
-		out.int16(fields)
+	/** Writes document `d`'s row at `row`, its lengths the ones rowBytes just counted. */
+	const writeRow = (d: StagedDocument, out: WireOut): Result.Result<void, EncodingFailure> => {
+		out.int16(ordinalFields + d.columns.length)
 		out.int32(int32Bytes)
 		out.int32(place + 1)
-		for (let c = 0; c < columns.length; c += 1) {
+		out.int32(int32Bytes)
+		out.int32(d.document)
+		for (let c = 0; c < d.columns.length; c += 1) {
 			const length = defined(lengths[c], "each element's length counted")
 			out.int32(length)
 			if (length >= 0) {
-				const refused = defined(columns[c], "a stage's column").write(place, out)
+				const refused = defined(d.columns[c], "a stage's column").write(row, out)
 				if (!refused.ok) {
 					return refused
 				}
 			}
 		}
 		return Result.ok(undefined)
+	}
+	/** Moves past the row just written, in its document and in the stream. */
+	const advance = (): void => {
+		row += 1
+		place += 1
 	}
 	const fromLong = (held: { readonly bytes: Uint8Array; at: number }, frame: number): CopyChunk => {
 		const bytes = held.bytes.subarray(held.at, held.at + frame)
@@ -1390,25 +1425,31 @@ const copyStream = (count: number, columns: ReadonlyArray<StagedColumn>): CopySt
 				out.int32(0)
 				started = true
 			}
-			while (row < count) {
-				const n = rowBytes(row)
+			while (at < documents.length) {
+				const d = defined(documents[at], "a stage's document")
+				if (row === d.count) {
+					at += 1
+					row = 0
+					continue
+				}
+				const n = rowBytes(d.columns)
 				if (out.at + n <= out.bytes.length) {
-					const wrote = writeRow(row, out)
+					const wrote = writeRow(d, out)
 					if (!wrote.ok) {
 						return wrote
 					}
-					row += 1
+					advance()
 					continue
 				}
 				if (out.at > 0) {
 					return Result.ok({ bytes: out.bytes.subarray(0, out.at), last: false })
 				}
 				const whole = new BinaryOut(n)
-				const wrote = writeRow(row, whole)
+				const wrote = writeRow(d, whole)
 				if (!wrote.ok) {
 					return wrote
 				}
-				row += 1
+				advance()
 				long = { bytes: whole.bytes, at: 0 }
 				return Result.ok(fromLong(long, frame))
 			}
