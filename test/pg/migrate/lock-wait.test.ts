@@ -53,7 +53,11 @@ const signalling = (m: MigrationSession, refused: Deferred.Deferred<void>): Migr
 export const aRunWaitsOutAStrayHolderOfATableItsFolderLocksAtOnceAndAppliesOrPastItsWaitIsRefusedNamingTheHolder =
 	property.exhaust(finite(word(waits)), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: ["waited out", "past its wait"] satisfies ReadonlyArray<Reached<Wait>>,
+		situations: [
+			"waited out",
+			"past its wait",
+			"the ledger held, the fence served"
+		] satisfies ReadonlyArray<Reached<Wait>>,
 		check:
 			({ substrate }, c: Case<Wait>) =>
 			(wait) =>
@@ -87,9 +91,17 @@ export const aRunWaitsOutAStrayHolderOfATableItsFolderLocksAtOnceAndAppliesOrPas
 						`LOCK TABLE ${heldTable} IN ACCESS EXCLUSIVE MODE NOWAIT;`,
 						`UPDATE ${table} SET ${members} = X'00'::bit(8) WHERE ${id} = 1;`
 					])
+					/** The installation's ledger, which every transaction of the run locks first, NOWAIT. */
+					const ledger = printObjectName({
+						schema: m.installation.names.schema,
+						name: identifierOf(identity.ledger())
+					})
 					const stray = yield* taken.session({ ...ownerSession(), label: "stray" })
 					yield* stray.begin
-					yield* stray.query(`SELECT 1 FROM ${heldTable}`, [])
+					yield* stray.query(
+						`SELECT 1 FROM ${wait === "the ledger held, the fence served" ? ledger : heldTable}`,
+						[]
+					)
 					const [pidRow] = yield* stray.values("SELECT pg_catalog.pg_backend_pid()::text", [])
 					const strayPid = Number(pidRow?.[0])
 					const refused = yield* Deferred.make<void>()
@@ -119,6 +131,27 @@ export const aRunWaitsOutAStrayHolderOfATableItsFolderLocksAtOnceAndAppliesOrPas
 						Effect.result,
 						Effect.forkChild
 					)
+					if (wait === "the ledger held, the fence served") {
+						/** A Db transaction's fence, ACCESS SHARE NOWAIT on the ledger, granted while the run waits: the run's
+						 * own lock never queues, so nothing waits ahead of the fence. Taken until the run is first refused, and
+						 * once after. */
+						const fence = yield* taken.session({ ...ownerSession(), label: "fence" })
+						const fenced = Effect.gen(function* () {
+							yield* fence.begin
+							const granted = yield* Effect.result(
+								fence.query(`LOCK TABLE ${ledger} IN ACCESS SHARE MODE NOWAIT`, [])
+							)
+							yield* fence.rollback
+							assert.ok(
+								granted._tag === "Success",
+								"a Db transaction's fence is granted while the run waits on the ledger's holder"
+							)
+						})
+						while (!(yield* Deferred.isDone(refused))) {
+							yield* fenced
+						}
+						yield* fenced
+					}
 					yield* Deferred.await(refused)
 					yield* stray.commit
 					const outcome = yield* Fiber.join(run)
@@ -140,9 +173,17 @@ export const aRunWaitsOutAStrayHolderOfATableItsFolderLocksAtOnceAndAppliesOrPas
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/deploy/ledger/ledger.ts",
+				original: '\texclusive: ledgerLock(schema, "ACCESS EXCLUSIVE", "nowait"),\n',
+				replacement: '\texclusive: ledgerLock(schema, "ACCESS EXCLUSIVE", "wait"),\n',
+				why: "The run's ledger lock waits in the ledger's queue behind a session reading it, and every Db transaction's fence behind it is refused 55P03 for as long as that session lives: served reads and writes stop while the run waits."
+			},
+			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: "\t\t\t\t\t\t\tfailure.failure.sqlstate === sqlstates.lockNotAvailable\n",
-				replacement: "\t\t\t\t\t\t\tfailure.failure.sqlstate === sqlstates.deadlockDetected\n",
+				original:
+					"\t\t\tfailure.failure.sqlstate === sqlstates.lockNotAvailable &&\n\t\t\t(defined(",
+				replacement:
+					"\t\t\tfailure.failure.sqlstate === sqlstates.deadlockDetected &&\n\t\t\t(defined(",
 				why: "A refused NOWAIT lock is never tried again: the run stops at its first 55P03 as a failed statement, never applying after the stray commits, nor refused as LockWaitExpired naming it; the property fails at both cases."
 			}
 		]

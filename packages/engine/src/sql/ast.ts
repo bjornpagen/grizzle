@@ -3222,12 +3222,19 @@ export type ExtensionVersion =
 	| { readonly kind: "pinned"; readonly version: string }
 	| { readonly kind: "controlDefault" }
 
-type LockMode = "ACCESS SHARE" | "SHARE" | "SHARE ROW EXCLUSIVE" | "EXCLUSIVE" | "ACCESS EXCLUSIVE"
+type LockMode =
+	| "ACCESS SHARE"
+	| "SHARE UPDATE EXCLUSIVE"
+	| "SHARE"
+	| "SHARE ROW EXCLUSIVE"
+	| "EXCLUSIVE"
+	| "ACCESS EXCLUSIVE"
 
 /**
  * LOCK TABLE: the Validate phase's lock excluding every writer to a law's participating tables, and the ledger's fence
- * (deploy/ledger/ledger.ts): a migration file's ACCESS EXCLUSIVE, which waits, and a Db transaction's ACCESS SHARE,
- * which a conflict refuses at once (NOWAIT).
+ * (deploy/ledger/ledger.ts): a migration file's ACCESS EXCLUSIVE and a Db transaction's ACCESS SHARE, each refused at
+ * once by a conflict (NOWAIT); and the runner's probe of an autovacuum worker's table, SHARE UPDATE EXCLUSIVE, which
+ * waits (deploy/ledger/ledger.ts autovacuumProbe).
  */
 export interface LockTable {
 	readonly kind: "lockTable"

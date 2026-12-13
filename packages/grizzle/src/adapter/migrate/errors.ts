@@ -1297,7 +1297,7 @@ export class LockWaitExpired extends Data.TaggedError("LockWaitExpired")<{
 				this.holders,
 				(h) =>
 					`pid ${h.pid} (${Arr.join(
-						Arr.filter([h.user, h.application, h.state], (part) => part !== ""),
+						Arr.filter([h.backend, h.user, h.application, h.state], (part) => part !== ""),
 						", "
 					)})`
 			),
@@ -1307,9 +1307,11 @@ export class LockWaitExpired extends Data.TaggedError("LockWaitExpired")<{
 	}
 }
 
-/** A session that held a lock on an installation's table (LockWaitExpired). */
+/** A session that held a lock on an installation's table (LockWaitExpired): its pid, its backend's type
+ * (pg_stat_activity.backend_type: a client backend, an autovacuum worker), its role, its application and its state. */
 export interface LockHolder {
 	readonly pid: number
+	readonly backend: string
 	readonly user: string
 	readonly application: string
 	readonly state: string

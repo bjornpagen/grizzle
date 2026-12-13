@@ -306,10 +306,9 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original:
-					'\t\tyield* recordAlone(session, schema, statements, of.at, of.recorded, "installed")\n',
+				original: '\t\t\tof.recorded,\n\t\t\t"installed",\n',
 				replacement:
-					'\t\tyield* recordAlone(session, schema, statements, of.at, [{ stage: adviceStage, statement: adviceSet(statements, "") }, ...of.recorded], "installed")\n',
+					'\t\t\t[{ stage: adviceStage, statement: adviceSet(statements, "") }, ...of.recorded],\n\t\t\t"installed",\n',
 				why: "A no-transaction file's rows are recorded under an advice set, as a file's transaction is, though they run none of its statements."
 			},
 			{

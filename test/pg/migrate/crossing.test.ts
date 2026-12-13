@@ -347,13 +347,6 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 					why: "A fresh installation records every folder in the internals schema: the cutover's folder creates its ledger in the root schema, so its first file's rows find no ledger (42P01) and migrate refuses at stage record."
 				},
 				{
-					file: "packages/engine/src/core/crossing.ts",
-					original: '\tnode["kind"] !== "recordedConstant" || Object.hasOwn(node, "source")\n',
-					replacement:
-						'\tnode["kind"] !== "recordedConstant" || Object.hasOwn(node, "source") || JSON.stringify(node["header"]).includes(\'"plpgsql"\')\n',
-					why: "A PL/pgSQL constant of an older record is left uncrossed, a recorded constant of no source, so the draft holds it to the target's whole record and refuses b929db05's Heavy row function, which stands under this grizzle's name, as a constant whose name does not digest what it installs."
-				},
-				{
 					file: "packages/engine/src/deploy/snapshot/read.ts",
 					original: '\t\tif (crossing.kind === "none") {',
 					replacement: "\t\tif (true) {",

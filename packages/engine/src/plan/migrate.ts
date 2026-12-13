@@ -84,6 +84,7 @@ export {
 } from "#compiler/deploy/ledger/compat.ts"
 export { decideFolder } from "#compiler/deploy/ledger/decide.ts"
 export {
+	autovacuumProbe,
 	ledgerState,
 	ledgerStatements,
 	movesRootedLedger,

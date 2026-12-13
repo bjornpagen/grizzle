@@ -1,5 +1,5 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { Array as Arr, Effect, Option, Order, Result, type Scope } from "effect"
+import { Array as Arr, Clock, Effect, Option, Order, Result, type Scope } from "effect"
 import {
 	driftCheck,
 	type DriftFolder,
@@ -188,7 +188,8 @@ import {
 	textParam,
 	internalsSchema,
 	malformedArtifact,
-	movesRootedLedger
+	movesRootedLedger,
+	autovacuumProbe
 } from "#compiler/plan/migrate.ts"
 import type {
 	FolderLaws,
@@ -464,11 +465,23 @@ const guardedTables: CatalogQuery<string> = (() => {
 	}
 })()
 
+/** A table of the installation a session other than the runner's holds a granted lock on, in the lock's mode as
+ * pg_locks names it (lockHoldersRead). */
+interface HeldTable {
+	readonly holder: LockHolder
+	readonly table: ObjectName
+	readonly mode: string
+}
+
 /**
- * The sessions other than this one that hold a lock on a table of the schemas $1, each once: its pid, its role, its
- * application name and its state, what LockWaitExpired names them by.
+ * Each table of the schemas $1 a session other than this one holds a granted lock on, with the lock's mode and that
+ * session: its pid, its backend's type, its role, its application name and its state, what LockWaitExpired names it
+ * by. Read as the migrating role: pg_locks shows it every lock and its mode, and pg_stat_activity every session's pid,
+ * but the rest of a session another role runs only under pg_read_all_stats (utils/adt/pgstatfuncs.c), an autovacuum
+ * worker's among them, which reads as empty; so the runner probes a table by the mode it is held in, never by who
+ * holds it (underLockWait).
  */
-const lockHoldersRead: CatalogQuery<LockHolder> = (() => {
+const lockHoldersRead: CatalogQuery<HeldTable> = (() => {
 	const l = C.from("pg_locks", "l")
 	const c = C.from("pg_class", "c")
 	const n = C.from("pg_namespace", "n")
@@ -478,9 +491,13 @@ const lockHoldersRead: CatalogQuery<LockHolder> = (() => {
 			C.query(
 				[
 					C.asText(a.col("pid")),
+					C.coalesce([C.asText(a.col("backend_type")), C.text("")]),
 					C.coalesce([C.asText(a.col("usename")), C.text("")]),
 					C.coalesce([C.asText(a.col("application_name")), C.text("")]),
-					C.coalesce([C.asText(a.col("state")), C.text("")])
+					C.coalesce([C.asText(a.col("state")), C.text("")]),
+					C.asText(n.col("nspname")),
+					C.asText(c.col("relname")),
+					C.asText(l.col("mode"))
 				],
 				[l.item, c.item, n.item, a.item],
 				[
@@ -494,10 +511,21 @@ const lockHoldersRead: CatalogQuery<LockHolder> = (() => {
 			)
 		),
 		what: "a session holding a lock on the installation's tables",
-		row: ([pid, user, application, state]) =>
-			pid === undefined || user === undefined || application === undefined || state === undefined
+		row: ([pid, backend, user, application, state, schema, name, mode]) =>
+			pid === undefined ||
+			backend === undefined ||
+			user === undefined ||
+			application === undefined ||
+			state === undefined ||
+			schema === undefined ||
+			name === undefined ||
+			mode === undefined
 				? undefined
-				: { pid: Number(pid), user, application, state }
+				: {
+						holder: { pid: Number(pid), backend, user, application, state },
+						table: { schema, name },
+						mode
+					}
 	}
 })()
 
@@ -519,6 +547,106 @@ const deadlockTimeoutRead: CatalogQuery<number> = (() => {
 		row: ([setting]) => (setting === undefined ? undefined : Number(setting))
 	}
 })()
+
+/** The mode an autovacuum worker holds its table in, as pg_locks names it (VACUUM's and ANALYZE's lock). */
+const autovacuumMode = "ShareUpdateExclusiveLock"
+
+/**
+ * A transaction of the apply runner, `attempt`, under the run's lock wait (LockWait). It takes every lock it needs
+ * first, NOWAIT, the ledger's and a crossing's (relocate.ts upFront): a conflict refuses it at once (55P03,
+ * `lockRefused`), rolled back holding nothing, so it never waits in a lock's queue, where every Db transaction's fence
+ * (ACCESS SHARE NOWAIT) behind it would be refused; and it is tried again each deadlock_timeout until the wait ends,
+ * then refused LockWaitExpired naming the sessions holding the installation's tables (the schemas `levels`). Any other
+ * failure is `failed`'s.
+ *
+ * A NOWAIT request never waits, so PostgreSQL never cancels an autovacuum worker for it: only a waiter's deadlock check
+ * does, once it has waited deadlock_timeout on a worker that blocks it directly and is not preventing wraparound
+ * (storage/lmgr/proc.c ProcSleep). So after a refusal, every table held in an autovacuum worker's mode, SHARE UPDATE
+ * EXCLUSIVE, is probed, in a transaction of the runner's own that holds no other lock (deploy/ledger/ledger.ts
+ * autovacuumProbe): that same mode, which waits on the holder and conflicts with no read or write, so no Db transaction
+ * is refused while it waits, bounded by a lock_timeout of twice deadlock_timeout, the check's own interval and one more
+ * for the worker's abort; the attempt is then tried again at once. The probe reads the holder by its mode alone
+ * (lockHoldersRead), so PostgreSQL decides what it cancels: an autovacuum worker not preventing wraparound; any other
+ * holder (one preventing wraparound, a VACUUM a person runs) outlasts the probe, which ends refused holding nothing,
+ * and the tries go on, the holder named where the wait ends.
+ */
+const underLockWait = <E>(
+	session: MigrationSession,
+	schema: string,
+	at: RecordPlace,
+	levels: ReadonlyArray<string>,
+	lockWait: LockWait,
+	attempt: Effect.Effect<void, E>,
+	lockRefused: (failure: E) => boolean,
+	failed: (failure: E) => Effect.Effect<never, MigrateError<ApplyReason>>
+): Effect.Effect<void, MigrateError<ApplyReason>> => {
+	const unread = (failure: StatementFailure) => stopped(new LedgerUnread({ schema, failure }))
+	/** The installation's tables other sessions hold a lock on, read once a try is refused. */
+	const held = session
+		.apart([oneShotStatement(lockHoldersRead.sql, [textArrayParam(levels)])])
+		.pipe(
+			Effect.flatMap((answers) =>
+				Effect.fromResult(apartRows(lockHoldersRead, sentAnswer(answers, 0)))
+			),
+			Effect.mapError(unread)
+		)
+	/** The server's deadlock_timeout, the interval a refused try is tried again at. */
+	const interval = session.apart([oneShotStatement(deadlockTimeoutRead.sql, [])]).pipe(
+		Effect.flatMap((answers) =>
+			Effect.fromResult(apartRow(deadlockTimeoutRead, sentAnswer(answers, 0)))
+		),
+		Effect.mapError(unread)
+	)
+	/** The probe of each table held in an autovacuum's mode (see above), one transaction a table, in name order, so it
+	 * never holds one table's lock while it waits on another's; refused or granted alike. */
+	const probe = (workers: Arr.NonEmptyReadonlyArray<HeldTable>, step: number) =>
+		Effect.forEach(
+			Arr.dedupeWith(
+				Arr.sort(
+					Arr.map(workers, (w) => w.table),
+					Order.mapInput(Order.String, (t: ObjectName) => `${t.schema}.${t.name}`)
+				),
+				(a, b) => a.schema === b.schema && a.name === b.name
+			),
+			(table) =>
+				Effect.ignore(
+					session.transaction(
+						Arr.map(autovacuumProbe(table, 2 * step), (sql) => ({
+							stage: lockStage,
+							statement: oneShotStatement(sql.text, [])
+						}))
+					)
+				),
+			{ discard: true }
+		)
+	/** The attempt, tried since `started` (the clock's milliseconds), waited the time since then. */
+	const tried = (started: number): Effect.Effect<void, MigrateError<ApplyReason>> =>
+		Effect.catch(attempt, (failure: E) =>
+			lockRefused(failure)
+				? Effect.flatMap(
+						Effect.all([interval, held, Clock.currentTimeMillis]),
+						([step, tables, now]) => {
+							const waited = now - started
+							const workers = Arr.filter(tables, (t) => t.mode === autovacuumMode)
+							return waited + step > lockWait.millis
+								? new LockWaitExpired({
+										schema,
+										at,
+										waitedMillis: waited,
+										holders: Arr.dedupeWith(
+											Arr.map(tables, (t) => t.holder),
+											(x, y) => x.pid === y.pid
+										)
+									}).pipe(stopped, Effect.fail)
+								: Arr.isReadonlyArrayNonEmpty(workers)
+									? probe(workers, step).pipe(Effect.andThen(tried(started)))
+									: Effect.sleep(step).pipe(Effect.andThen(tried(started)))
+						}
+					)
+				: failed(failure)
+		)
+	return Effect.flatMap(Clock.currentTimeMillis, tried)
+}
 
 /**
  * The re-checks of a data step in the schemas $1, by schema and name: each function named $2 (core/identity.ts
@@ -1330,73 +1458,55 @@ const runFile = (
 			}),
 			...record(ledger)
 		]
-		/** The sessions holding the installation's tables, read where the wait ends. */
-		const holders = session
-			.apart([oneShotStatement(lockHoldersRead.sql, [textArrayParam(levels)])])
-			.pipe(
-				Effect.flatMap((answers) =>
-					Effect.fromResult(apartRows(lockHoldersRead, sentAnswer(answers, 0)))
-				),
-				Effect.mapError((failure) => stopped(new LedgerUnread({ schema, failure })))
-			)
-		/** The server's deadlock_timeout, the interval a refused NOWAIT lock is tried again at (LockWait). */
-		const interval = session.apart([oneShotStatement(deadlockTimeoutRead.sql, [])]).pipe(
-			Effect.flatMap((answers) =>
-				Effect.fromResult(apartRow(deadlockTimeoutRead, sentAnswer(answers, 0)))
-			),
-			Effect.mapError((failure) => stopped(new LedgerUnread({ schema, failure })))
-		)
-		/** The file's transaction, tried again after a refusal of its NOWAIT lock (55P03) until `lockWait` ends, having
-		 * waited `waited` milliseconds so far; it holds nothing between tries, the refusal having rolled it back. */
-		const tried = (waited: number): Effect.Effect<void, MigrateError<ApplyReason>> =>
-			Effect.catch(
-				session.transaction(staged),
-				(failure: BatchFailure | InputTooLarge | StatementTooLarge) => {
-					switch (failure._tag) {
-						case "BatchRefused": {
-							const { stage } = defined(staged[failure.index], "the statement the server refused")
-							if (
-								stage.kind === "statement" &&
-								failure.failure.sqlstate === sqlstates.lockNotAvailable
-							) {
-								return Effect.flatMap(interval, (step) =>
-									waited + step > lockWait.millis
-										? Effect.flatMap(holders, (held) =>
-												new LockWaitExpired({
-													schema,
-													at,
-													waitedMillis: waited,
-													holders: Arr.dedupeWith(held, (x, y) => x.pid === y.pid)
-												}).pipe(stopped, Effect.fail)
-											)
-										: Effect.sleep(step).pipe(Effect.andThen(tried(waited + step)))
-								)
-							}
-							return Effect.flatMap(refusalOf(session, failure.failure), (refusal) =>
-								Effect.fail(refusedAt(stage, refusal))
-							)
-						}
-						case "CommitRefused":
-							return failure.failure.pipe(lawsFailed, Effect.fail)
-						case "CommitLost":
-							return new FileCommitLost({ schema, at }).pipe(stopped, Effect.fail)
-						case "BeginRefused":
-						case "RollbackRefused":
-						case "ConnectionLost":
-						case "DriverFailure":
-						case "UnreadableAnswer":
-						case "InputTooLarge":
-						case "StatementTooLarge":
-							return new TransactionFailed({
-								schema,
-								folder: folder.name,
-								file: file.name,
-								failure
-							}).pipe(stopped, Effect.fail)
-					}
+		/** A refusal of the file's transaction as the run states it, by the stage of the statement the server refused
+		 * (`refusedAt`), its COMMIT's, or the session's. */
+		const settled = (
+			failure: BatchFailure | InputTooLarge | StatementTooLarge
+		): Effect.Effect<never, MigrateError<ApplyReason>> => {
+			switch (failure._tag) {
+				case "BatchRefused": {
+					const { stage } = defined(staged[failure.index], "the statement the server refused")
+					return Effect.flatMap(refusalOf(session, failure.failure), (refusal) =>
+						Effect.fail(refusedAt(stage, refusal))
+					)
 				}
-			)
-		return tried(0)
+				case "CommitRefused":
+					return failure.failure.pipe(lawsFailed, Effect.fail)
+				case "CommitLost":
+					return new FileCommitLost({ schema, at }).pipe(stopped, Effect.fail)
+				case "BeginRefused":
+				case "RollbackRefused":
+				case "ConnectionLost":
+				case "DriverFailure":
+				case "UnreadableAnswer":
+				case "InputTooLarge":
+				case "StatementTooLarge":
+					return new TransactionFailed({
+						schema,
+						folder: folder.name,
+						file: file.name,
+						failure
+					}).pipe(stopped, Effect.fail)
+			}
+		}
+		/** The NOWAIT locks the file's transaction takes first refused (55P03): the ledger's, or a statement's of its own,
+		 * a crossing's up-front lock (underLockWait). */
+		const lockRefused = (failure: BatchFailure | InputTooLarge | StatementTooLarge): boolean =>
+			failure._tag === "BatchRefused" &&
+			failure.failure.sqlstate === sqlstates.lockNotAvailable &&
+			(defined(staged[failure.index], "the statement the server refused").stage.kind === "lock" ||
+				defined(staged[failure.index], "the statement the server refused").stage.kind ===
+					"statement")
+		return underLockWait(
+			session,
+			schema,
+			at,
+			levels,
+			lockWait,
+			session.transaction(staged),
+			lockRefused,
+			settled
+		)
 	}
 	switch (file.standing.mode) {
 		case "transaction": {
@@ -1419,7 +1529,8 @@ const runFile = (
 					...runRows(statements, run),
 					recordOf("head", headRecord(statements, folder, filesBefore(folder, file)))
 				],
-				recorded: record("open")
+				recorded: record("open"),
+				lockWait
 			})
 	}
 }
@@ -1447,6 +1558,7 @@ const runApart = (
 		) => (failure: StatementFailure) => MigrateError<ApplyReason>
 		readonly entered: ReadonlyArray<FileStatement>
 		readonly recorded: ReadonlyArray<FileStatement>
+		readonly lockWait: LockWait
 	}
 ): Effect.Effect<void, MigrateError<ApplyReason>> =>
 	Effect.gen(function* () {
@@ -1459,7 +1571,9 @@ const runApart = (
 			statements,
 			{ kind: "folder", folder: of.at.folder },
 			of.entered,
-			ledger === "open" ? "installed" : ledger
+			ledger === "open" ? "installed" : ledger,
+			of.levels,
+			of.lockWait
 		)
 		for (const [index, sql] of file.statements.entries()) {
 			const answers = yield* Effect.mapError(
@@ -1472,7 +1586,16 @@ const runApart = (
 				return yield* aloneFailed(schema, of.at, index, guarded, refusal, of)
 			}
 		}
-		yield* recordAlone(session, schema, statements, of.at, of.recorded, "installed")
+		yield* recordAlone(
+			session,
+			schema,
+			statements,
+			of.at,
+			of.recorded,
+			"installed",
+			of.levels,
+			of.lockWait
+		)
 	})
 
 /** No guarded table: a no-transaction file no person wrote a statement of, whose statements the draft wrote. */
@@ -1648,10 +1771,11 @@ const bracketFailed = (
 	stopped(new BracketFailed({ schema, folder: at.folder, file: at.file, failure }))
 
 /**
- * Rows of the ledger, `rows`, at `at`, in a transaction of their own under the ledger's lock: a folder without files,
- * its row and its head, none of its files recorded; a no-transaction file entered before its first statement runs, so
- * the ledger holds the folder unfinished, stopped within the file, while its statements run alone and no Db runs then;
- * and that file's rows once its last statement ran.
+ * Rows of the ledger, `rows`, at `at`, in a transaction of their own under the ledger's lock, taken NOWAIT within the
+ * run's lock wait `lockWait` (underLockWait), the holders of the schemas `levels` named where it ends: a folder without
+ * files, its row and its head, none of its files recorded; a no-transaction file entered before its first statement
+ * runs, so the ledger holds the folder unfinished, stopped within the file, while its statements run alone and no Db
+ * runs then; and that file's rows once its last statement ran.
  */
 const recordAlone = (
 	session: MigrationSession,
@@ -1659,22 +1783,35 @@ const recordAlone = (
 	statements: LedgerStatements,
 	at: RecordPlace,
 	rows: ReadonlyArray<FileStatement>,
-	ledger: LedgerTable
+	ledger: LedgerTable,
+	levels: ReadonlyArray<string>,
+	lockWait: LockWait
 ): Effect.Effect<void, MigrateError<ApplyReason>> => {
 	const fence = fenceOf(statements, ledger)
 	const failed = (failure: StatementFailure) => stopped(new RecordFailed({ schema, at, failure }))
-	return Effect.mapError(
+	return underLockWait(
+		session,
+		schema,
+		at,
+		levels,
+		lockWait,
 		session.transaction([...fence, ...rows]),
+		(failure) =>
+			failure._tag === "BatchRefused" &&
+			failure.index < fence.length &&
+			failure.failure.sqlstate === sqlstates.lockNotAvailable,
 		(failure: BatchFailure | InputTooLarge | StatementTooLarge) => {
 			switch (failure._tag) {
 				case "BatchRefused":
-					return failure.index < fence.length
-						? lockFailed(schema, at, failure.failure)
-						: failed(failure.failure)
+					return Effect.fail(
+						failure.index < fence.length
+							? lockFailed(schema, at, failure.failure)
+							: failed(failure.failure)
+					)
 				case "CommitRefused":
-					return failed(failure.failure)
+					return failure.failure.pipe(failed, Effect.fail)
 				case "CommitLost":
-					return stopped(new FileCommitLost({ schema, at }))
+					return new FileCommitLost({ schema, at }).pipe(stopped, Effect.fail)
 				case "BeginRefused":
 				case "RollbackRefused":
 				case "ConnectionLost":
@@ -1682,7 +1819,7 @@ const recordAlone = (
 				case "UnreadableAnswer":
 				case "InputTooLarge":
 				case "StatementTooLarge":
-					return failed(failure)
+					return failure.pipe(failed, Effect.fail)
 			}
 		}
 	)
@@ -1795,7 +1932,9 @@ const runPlan = Effect.fn("runPlan")(function* (
 					...runRows(statements, run),
 					recordOf("head", headRecord(statements, r.folder, 0))
 				],
-				ledger
+				ledger,
+				[internalsSchema(plan.schema), ...r.folder.meta.laws.schemas],
+				lockWait
 			)
 			ledger = "installed"
 		}

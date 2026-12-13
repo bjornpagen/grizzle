@@ -683,6 +683,39 @@ const emitted = (statement: SqlStatement): EmittedSql => {
 	return unwrap(emit(statement, emptyNameMap, costChosen))
 }
 
+/**
+ * The probe of the table `held` an autovacuum worker holds, one transaction of the apply runner's own for the one
+ * table, so it holds no other lock while it waits: the transaction's lock_timeout set to `timeoutMillis`, then the
+ * table's SHARE UPDATE EXCLUSIVE, which waits. The mode is the worker's own and conflicts with itself, so the probe waits on the worker directly, and the
+ * deadlock check PostgreSQL runs once the probe has waited deadlock_timeout cancels a worker that is not preventing
+ * wraparound (storage/lmgr/proc.c ProcSleep, deadlock.c FindLockCycleRecurseMember); it conflicts with no read or write
+ * (ACCESS SHARE, ROW EXCLUSIVE), so no Db transaction's fence is refused while it waits. Its end, granted or refused
+ * past its timeout, holds nothing (adapter/migrate/apply.ts underLockWait).
+ */
+export const autovacuumProbe = (
+	held: ObjectName,
+	timeoutMillis: number
+): ReadonlyArray<EmittedSql> => [
+	emitted(
+		provedSelect(
+			"oneRow",
+			[
+				targetAs(
+					call("set_config", [
+						lit.text("lock_timeout", types.text),
+						lit.text(`${timeoutMillis}ms`, types.text),
+						lit.bool(true)
+					]),
+					"c1"
+				)
+			],
+			[],
+			[]
+		)
+	),
+	emitted({ kind: "lockTable", tables: [held], mode: "SHARE UPDATE EXCLUSIVE", wait: "wait" })
+]
+
 /** The INSERT of one row of `columns` into `into`, its parameters `p` (parameterRow), `onConflict` its handling of a
  * key it repeats. */
 const insertRow = <C extends string>(
@@ -909,10 +942,12 @@ const resetRun = (schema: string): Delete => ({
 	returning: []
 })
 
-/** The runner's statements of `schema` (RunnerStatements): the ledger's ACCESS EXCLUSIVE, then the folder's and the
- * file's rows, the folder's row as the file enters (enterFile), and the ledger's head. */
+/** The runner's statements of `schema` (RunnerStatements): the ledger's ACCESS EXCLUSIVE, NOWAIT, so a transaction of
+ * the runner never waits in the ledger's queue, where every Db transaction's fence behind it is refused (the apply runner
+ * tries it again within its lock wait, adapter/migrate/apply.ts underLockWait); then the folder's and the file's rows,
+ * the folder's row as the file enters (enterFile), and the ledger's head. */
 const runnerAst = (schema: string): RunnerStatements<SqlStatement> => ({
-	exclusive: ledgerLock(schema, "ACCESS EXCLUSIVE", "wait"),
+	exclusive: ledgerLock(schema, "ACCESS EXCLUSIVE", "nowait"),
 	recordFolder: insertRow(ledgerName(schema), ledgerFolderColumns, folderParameters, {
 		kind: "columns",
 		columns: ["folder"],
