@@ -122,7 +122,11 @@ import {
 	weightsOf
 } from "#compiler/physical/ddl/deltas.ts"
 import { arrayTypeOf, foundingProbesOf } from "#compiler/physical/ddl/seal.ts"
-import { tidDelete } from "#compiler/physical/ddl/tid-delete.ts"
+import {
+	tidDeleted,
+	tidDeleterFunction,
+	tidDeleterIdentity
+} from "#compiler/physical/ddl/tid-delete.ts"
 import { unaliased } from "#compiler/physical/derived/definition.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import {
@@ -200,6 +204,7 @@ import {
 	select,
 	setOperation,
 	simpleSelect,
+	target,
 	targetAs,
 	types,
 	whenExists,
@@ -574,10 +579,10 @@ const installedTrigger = (model: LawModel, rule: RuleTrigger): Identity<"lawTrig
  */
 const unitLead = (
 	by: Requester,
-	target: TheoryTable,
+	requested: TheoryTable,
 	keys: NonEmptyReadonlyArray<LawEqualityKey>
 ): NonEmptyReadonlyArray<LawKeyBlock> => {
-	const relation = target.name
+	const relation = requested.name
 	const holder =
 		by.references.includes(relation) || by.unit === "probed"
 			? undefined
@@ -616,8 +621,8 @@ export const routineRequests = (
 	requests: ReadonlyArray<AccessIndexRequest>
 ): ReadonlyArray<IndexRequest> =>
 	requests.flatMap((request): ReadonlyArray<IndexRequest> => {
-		const target = b.model.theory.relations[request.relation]
-		if (target === undefined || target.kind === "closed") {
+		const requested = b.model.theory.relations[request.relation]
+		if (requested === undefined || requested.kind === "closed") {
 			return []
 		}
 		const lawKey = (k: IndexKey): ReadonlyArray<LawIndexKey> => {
@@ -630,7 +635,7 @@ export const routineRequests = (
 					if (c.kind === "law") {
 						return c
 					}
-					const field = target.fields.find((f) => f.name === c.field)
+					const field = requested.fields.find((f) => f.name === c.field)
 					return field === undefined
 						? defect(
 								`the field ${c.field} of ${request.relation} its computed key ${keyTermText(term)} reads`
@@ -649,7 +654,7 @@ export const routineRequests = (
 			if (of.kind === "law") {
 				return defect(`a suffix key of the law column ${of.column}, which no read ranges`)
 			}
-			const field = target.fields.find((f) => f.name === of.field)
+			const field = requested.fields.find((f) => f.name === of.field)
 			if (field === undefined) {
 				return []
 			}
@@ -671,10 +676,10 @@ export const routineRequests = (
 			)
 		const bound = request.keys.equality.flatMap(equalityKey)
 		const ranged = request.keys.ordered.flatMap(lawKey)
-		const fixed = isNonEmpty(bound) ? unitLead(by, target, bound) : []
+		const fixed = isNonEmpty(bound) ? unitLead(by, requested, bound) : []
 		const asked = (keys: LawIndexKeys): ReadonlyArray<IndexRequest> => [
 			{
-				relation: target.name,
+				relation: requested.name,
 				keys,
 				method: request.method,
 				role: "lawMaintenance",
@@ -792,21 +797,28 @@ interface PartStatements {
  * alone (`removing`).
  */
 type Removal =
-	| { readonly kind: "dropped"; readonly statement: Delete }
+	| { readonly kind: "dropped"; readonly rows: OperandSelect }
 	| {
 			readonly kind: "kept"
-			readonly statement: Delete
+			/** Each row removed and the row kept for it: `c1`, the kept row (its count moved), `c2`, S's row as stored. */
+			readonly rows: OperandSelect
 			readonly into: PlDeclaration
-			/** The CTE the DELETE is, and its read, by the statement that aggregates its rows: names past the DELETE's. */
-			readonly cte: string
+			/** The read of `rows` by the statement that aggregates them: a name past its own. */
 			readonly alias: string
 	  }
 
+/** The variable holding the rows of S a removal deletes (`removing`), an array of S's row type. */
+const goneVariable = "__gone"
+
 /**
- * A removal's statements and the variables they fill, each measured (`measuredWrite`, `derivedCounted`): a dropped
- * one's DELETE, its rows' bytes summed; a kept one's rows aggregated into its array, the empty array where it deletes
- * none, beside its rows' bytes, `WITH <cte> AS (<delete> RETURNING …, <S's columns>) SELECT coalesce(array_agg(<alias>.c1),
- * '{}'), coalesce(sum(<entry bytes>), 0) FROM <cte> AS <alias> INTO <into>, __derived`, so no array of the judge is NULL.
+ * A removal's statements and the variables they fill: the rows of S it removes aggregated into `__gone` (and a kept
+ * one's kept rows into its array beside them), the empty array where it removes none, so no array of the judge is
+ * NULL; their bytes measured and counted (`derivedCounted`); then S's deleter called over them (physical/ddl/
+ * tid-delete.ts), which deletes each where a cursor over its keyed read stands, a Tid Scan at any size of S:
+ *
+ *   SELECT coalesce(array_agg(x.c1), '{}') [, coalesce(array_agg(x.c2), '{}')] FROM (<rows>) AS x INTO [<into>,] __gone;
+ *   SELECT coalesce(sum(<entry bytes of g>), 0)::int8 FROM unnest(__gone) AS g INTO __derived; …
+ *   PERFORM <deleter>(__gone);
  */
 const removing = (
 	d: DerivedMeasure,
@@ -815,53 +827,56 @@ const removing = (
 	readonly declare: ReadonlyArray<PlDeclaration>
 	readonly statements: ReadonlyArray<PlStatement>
 } => {
-	switch (r.kind) {
-		case "dropped":
-			return {
-				declare: [],
-				statements: measuredWrite(d, "removed", r.statement, "__derived_rows", "__derived_row")
-			}
-		case "kept":
-			return {
-				declare: [r.into],
-				statements: [
-					{
-						kind: "into",
-						statement: {
-							...select(
-								provedCore(
-									"oneRow",
-									[
-										targetAs(
-											rowsArray(col(r.alias, "c1"), r.into.type, { kind: "unordered" }),
-											"c1"
-										),
-										targetAs(derivedSum(d, r.alias), "c2")
-									],
-									[cteRefAs(r.cte, r.alias)],
-									[]
-								)
-							),
-							with: {
-								kind: "ctes",
-								recursive: false,
-								ctes: [
-									{
-										name: r.cte,
-										materialized: "planner",
-										query: {
-											...r.statement,
-											returning: [...r.statement.returning, ...derivedReturning(d)]
-										}
-									}
-								]
+	const goneType: TypeRef = { ...d.row, array: true }
+	const read = r.kind === "kept" ? r.alias : "__removed"
+	const gathered: PlStatement = {
+		kind: "into",
+		statement: select(
+			provedCore(
+				"oneRow",
+				r.kind === "kept"
+					? [
+							targetAs(rowsArray(col(read, "c1"), r.into.type, { kind: "unordered" }), "c1"),
+							targetAs(rowsArray(col(read, "c2"), goneType, { kind: "unordered" }), "c2")
+						]
+					: [targetAs(rowsArray(col(read, "c1"), goneType, { kind: "unordered" }), "c1")],
+				[derived(r.rows, read, false)],
+				[]
+			)
+		),
+		into: r.kind === "kept" ? [r.into.name, goneVariable] : [goneVariable]
+	}
+	return {
+		declare: [...(r.kind === "kept" ? [r.into] : []), { name: goneVariable, type: goneType }],
+		statements: [
+			gathered,
+			{
+				kind: "into",
+				statement: select(
+					provedCore(
+						"oneRow",
+						[targetAs(derivedSum(d, "__gone_row"), "c1")],
+						[
+							{
+								kind: "function",
+								call: call("unnest", [variable(goneVariable)]),
+								alias: "__gone_row",
+								columns: { kind: "named", names: [], ordinality: false },
+								lateral: false,
+								rows: "operand"
 							}
-						},
-						into: [r.into.name, derivedVariables.bytes]
-					},
-					...derivedCounted(d, "removed")
-				]
+						],
+						[]
+					)
+				),
+				into: [derivedVariables.bytes]
+			},
+			...derivedCounted(d, "removed"),
+			{
+				kind: "perform",
+				query: core([target(tidDeleted(d.deleter, variable(goneVariable)))], [], [])
 			}
+		]
 	}
 }
 
@@ -876,6 +891,10 @@ interface DerivedMeasure {
 	readonly measured: Measured
 	/** The installed table of S, which names its running totals' settings and its refusal. */
 	readonly table: ObjectName
+	/** S's row type, its table's. */
+	readonly row: Extract<TypeRef, { readonly kind: "named" }>
+	/** S's deleter (physical/ddl/tid-delete.ts), which every removal of S's rows calls. */
+	readonly deleter: ObjectName
 }
 
 /** The variables of a part that measures its writes (`measuredWrite`): one statement's bytes, and its side's total. */
@@ -1911,13 +1930,46 @@ export const addRules = (
 			kind: "enforcement",
 			of: kept.name
 		} as const satisfies Requester["justification"]
-		/** S as its upkeep measures the rows it changes (DerivedMeasure): its key's and its heading's columns. */
+		/** S's row type, its table's, whose fields are S's heading's in its order (physical/derived/objects.ts viewObjects). */
+		const rowType: Extract<TypeRef, { readonly kind: "named" }> = {
+			kind: "named",
+			schema: installedTypes(table.schema),
+			name: table.name,
+			typmod: [],
+			array: false
+		}
+		/**
+		 * S's deleter (physical/ddl/tid-delete.ts), every removal of S's rows its upkeep makes, and a load's refill's,
+		 * calling it: installed once, beside the upkeep's parts.
+		 */
+		const deleter = objectName(b.schema, b.name(tidDeleterIdentity(u.relation)))
+		b.add(
+			{
+				kind: "lawFunction",
+				ident: b.qualified("function", tidDeleterIdentity(u.relation)),
+				ddl: [
+					tidDeleterFunction(
+						deleter,
+						table,
+						rowType,
+						mapNonEmpty(kept.primary.fields, (f) => columnOf(f.name))
+					),
+					revokeExecute(deleter, [{ ...rowType, array: true }])
+				],
+				reasons: [enforcement(`derived relation ${u.relation}`)],
+				phase: "validate"
+			},
+			[tableNode(b, kept)]
+		)
+		/** S as its upkeep measures and deletes the rows it changes (DerivedMeasure). */
 		const derivedMeasure: DerivedMeasure = {
 			measured: {
 				key: mapNonEmpty(kept.primary.fields, (f) => ({ column: columnOf(f.name) })),
 				heading: mapNonEmpty(kept.heading, (f) => ({ column: columnOf(f.name) }))
 			},
-			table
+			table,
+			row: rowType,
+			deleter
 		}
 		/** The generated column a derived table of `n` columns names its i-th, c<i+1>. */
 		const columnsAt = (n: number): ReadonlyArray<string> =>
@@ -2032,10 +2084,16 @@ export const addRules = (
 		 * a probe of S's key at a row of the delta (the binding's), so the DELETE fetches each such row and no other,
 		 * however many S holds.
 		 */
-		const removal = (tids: Select, ids: string): Removal => ({
+		const removal = (rows: Select): Removal => ({
 			kind: "dropped",
-			statement: tidDelete(table, namedQuery(headed(tids, selections), columnsAt(1)), ids)
+			rows: namedQuery(headed(rows, selections), ["c1"])
 		})
+		/** S's row read under `alias` as a value of its row type, the row a removal hands S's deleter. */
+		const storedRow = (alias: string): Expr =>
+			composite(
+				mapNonEmpty(kept.heading, (f) => col(alias, columnOf(f.name))),
+				rowType
+			)
 		/** A unit form's and a founded form's requester: their reads stand in the stored relation's unit, each request
 		 * led by its unit's key (`unitLead`). */
 		const unitRequester: Requester = {
@@ -2102,7 +2160,6 @@ export const addRules = (
 			const regionAlias = `r${unitNames + 2}`
 			const foundAlias = `r${unitNames + rowNames + 3}`
 			const seekAlias = `r${unitNames + rowNames + 4}`
-			const idsAlias = `r${unitNames + rowNames + 5}`
 			/**
 			 * The tuple ids of the stored rows at the units that no row of the definition there agrees with at every
 			 * field, each once: S read at each written unit's values of its unit key, which the binding makes a probe of
@@ -2111,7 +2168,7 @@ export const addRules = (
 			 */
 			const stale = select(
 				distinctCore(
-					[{ expr: col(seekAlias, "ctid"), name: { kind: "derived" } }],
+					[{ expr: storedRow(seekAlias), name: { kind: "derived" } }],
 					[
 						derived(
 							namedQuery(shifted(units.statement, 1), columnsAt(units.heading.length)),
@@ -2148,7 +2205,7 @@ export const addRules = (
 			)
 			return {
 				by: unitRequester,
-				removals: [removal(stale, idsAlias)],
+				removals: [removal(stale)],
 				additions: [inserting(headed(rows.statement, selections), heading, "standing")]
 			}
 		}
@@ -2180,13 +2237,12 @@ export const addRules = (
 			const names = lastNumbered(lost.statement)
 			const lostAlias = `r${names + 2}`
 			const rowAlias = `r${names + 3}`
-			const idsAlias = `r${names + 4}`
 			/** The tuple ids of S's rows at the facts lost, each once (two candidates of one fact find one row): S read at
 			 * each fact by every field, which the binding makes a probe of S's key per fact (sql/bind.ts Binder
 			 * `probeEntry`). */
 			const rows = select(
 				distinctCore(
-					[{ expr: col(rowAlias, "ctid"), name: { kind: "derived" } }],
+					[{ expr: storedRow(rowAlias), name: { kind: "derived" } }],
 					[
 						derived(
 							namedQuery(shifted(lost.statement, 1), columnsAt(fact.length)),
@@ -2206,7 +2262,7 @@ export const addRules = (
 			)
 			return {
 				by: deltaRequester,
-				removals: [removal(rows, idsAlias)],
+				removals: [removal(rows)],
 				additions: []
 			}
 		}
@@ -2451,31 +2507,34 @@ export const addRules = (
 				 * every field of S's in its order. */
 				const taken: Removal = {
 					kind: "kept",
-					statement: {
-						kind: "delete",
-						with: { kind: "none" },
-						table,
-						alias: "r1",
-						using: [
-							derived(namedQuery(headed(change, selections), columnsAt(width)), changeAlias, false)
-						],
-						where: atGroups("r1"),
-						returning: [
-							targetAs(
-								composite(
-									mapNonEmpty(kept.heading, (f) =>
-										f.name === form.count
-											? binary("+", col("r1", count), changed)
-											: col("r1", columnOf(f.name))
-									),
-									{ ...row, array: false }
+					rows: namedQuery(
+						simpleSelect(
+							[
+								target(
+									composite(
+										mapNonEmpty(kept.heading, (f) =>
+											f.name === form.count
+												? binary("+", col("r1", count), changed)
+												: col("r1", columnOf(f.name))
+										),
+										{ ...row, array: false }
+									)
 								),
-								"c1"
-							)
-						]
-					},
+								target(storedRow("r1"))
+							],
+							[
+								derived(
+									namedQuery(headed(change, selections), columnsAt(width)),
+									changeAlias,
+									false
+								),
+								{ kind: "table", table, alias: "r1" }
+							],
+							atGroups("r1")
+						),
+						["c1", "c2"]
+					),
 					into: takenVariable,
-					cte: `r${armNames + 3}`,
 					alias: `r${armNames + 4}`
 				}
 				const heading = appendNonEmpty(form.groups, form.count)
@@ -2550,7 +2609,7 @@ export const addRules = (
 				return removal(
 					select(
 						distinctCore(
-							[{ expr: col(heldAlias, "ctid"), name: { kind: "derived" } }],
+							[{ expr: storedRow(heldAlias), name: { kind: "derived" } }],
 							[
 								derived(
 									namedQuery(shifted(groupsLeft.statement, 1), columnsAt(heading.length)),
@@ -2566,8 +2625,7 @@ export const addRules = (
 								eq(col(heldAlias, count), lit.int(0, types.bigint))
 							]
 						)
-					),
-					`r${names + 4}`
+					)
 				)
 			}
 			const zeros = form.zeros === "nonzero" ? form.zeros : lowered(form.zeros)

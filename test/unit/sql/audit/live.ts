@@ -28,7 +28,12 @@ import { logicValue } from "#compiler/query/build/logic.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import type { Expr, Select, SqlStatement } from "#compiler/sql/ast.ts"
-import { eq, lit, nestedConjuncts, types } from "#compiler/sql/build.ts"
+import { eq, lit, nestedConjuncts, objectName, types } from "#compiler/sql/build.ts"
+import { bindBlock, keyedReads } from "#compiler/sql/bind.ts"
+import { AdviceScope } from "#compiler/sql/naming.ts"
+import { installedTypes } from "#compiler/sql/type-schemas.ts"
+import { tidDeleterFunction } from "#compiler/physical/ddl/tid-delete.ts"
+import { catalog as bindCatalog } from "#test/unit/sql/bind.fixtures.ts"
 import { costChosen, emitText } from "#compiler/sql/emit.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
@@ -554,6 +559,31 @@ const draftedEntries = ([name, steps]: readonly [
 }
 
 /**
+ * A stored relation's deleter (physical/ddl/tid-delete.ts tidDeleterFunction), its block bound over the binding's
+ * catalog (bind.fixtures.ts, S keyed by `k`) as an installation binds it: no fixture schema here stores a derived
+ * relation, so this is the one Live entry whose block holds a deleteEach, the one statement that reaches the audit's
+ * deleteEach rule. Its table is S, never T, the table a statement break plants a read of (operators.ts aliasedTable),
+ * so no break of another rule reads the deleter's table a second time.
+ */
+const deleterOf = (): SqlStatement => {
+	const fn = tidDeleterFunction(
+		objectName("app", "tid_delete"),
+		objectName("app", "s"),
+		{ kind: "named", schema: installedTypes("app"), name: "s", typmod: [], array: false },
+		["k"]
+	)
+	return { ...fn, body: bindBlock(fn.body, new AdviceScope(), bindCatalog, keyedReads).block }
+}
+
+const deleterEntry = (): Live => ({
+	label: "a stored relation's deleter",
+	statements: twinned([deleterOf()], [deleterOf()]),
+	features: ["source installed"],
+	emitted: [],
+	again: nothingAgain
+})
+
+/**
  * The dictionary of real output, built when the module loads, once per process: it draws nothing, so every run holds
  * the same entries. Chains that drafted no migration holding a statement are a drafter regression, refused when the
  * module loads rather than leaving the drafted source with nothing to draw.
@@ -564,7 +594,7 @@ const realOutput: Dictionary = ((): Dictionary => {
 		throw new Error("the fixture chains drafted no migration that holds a statement")
 	}
 	return {
-		installed: Arr.map(fixtureSchemas, installedEntry),
+		installed: [...Arr.map(fixtureSchemas, installedEntry), deleterEntry()],
 		drafted: [drafted, ...moreDrafted]
 	}
 })()

@@ -204,9 +204,9 @@ export const aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseSt
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\t...removed.map((r) => r.statement),\n\t\t\t\t...statements.additions.map((statement): PlStatement => ({ kind: "modify", statement }))\n',
+					'\t\t\t\t...removed.flatMap((r) => r.statements),\n\t\t\t\t...statements.additions.flatMap((statement) =>\n\t\t\t\t\tmeasuredWrite(derivedMeasure, "added", statement, "__derived_rows", "__derived_row")\n\t\t\t\t)\n',
 				replacement:
-					'\t\t\t\t...statements.additions.map((statement): PlStatement => ({ kind: "modify", statement })),\n\t\t\t\t...removed.map((r) => r.statement)\n',
+					'\t\t\t\t...statements.additions.flatMap((statement) =>\n\t\t\t\t\tmeasuredWrite(derivedMeasure, "added", statement, "__derived_rows", "__derived_row")\n\t\t\t\t),\n\t\t\t\t...removed.flatMap((r) => r.statements)\n',
 				why: "A part's additions run before its removals: a count's upkeep under a key at the item inserts the group a write moves an attempt to while the group it left at zero still stands at the item, and the write, whose state keeps the key, is refused 23505 under the key's law; one that swaps two children's counts puts back no row before it takes both, and both groups' counts are lost."
 			},
 			{

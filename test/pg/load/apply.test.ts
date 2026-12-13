@@ -383,9 +383,8 @@ export const aBulkLoadStoresAndRefusesExactlyWhatTheServedPathDoesInItsBatchsSer
 			{
 				file: "packages/grizzle/src/adapter/load/run.ts",
 				original:
-					"const ending: ReadonlyArray<WireQuery> = [...immediateQueries(frame.immediate), oneShotStatement(call.immediate, [])]",
-				replacement:
-					"const ending: ReadonlyArray<WireQuery> = [oneShotStatement(call.immediate, [])]",
+					"\t\t\t...immediateQueries(frame.immediate),\n\t\t\toneShotStatement(call.immediate, [])\n\t\t]",
+				replacement: "\t\t\toneShotStatement(call.immediate, [])\n\t\t]",
 				why: "A replayed call that skips its write's own SET CONSTRAINTS fires the whole deferred queue in queue order at ALL IMMEDIATE, a stored derivation's upkeep before its deferred key: an unedited send that also breaks Few_uses is refused by Few_uses where its served call meets Sent in Edition (the rotating stream's case 463)."
 			},
 			{
