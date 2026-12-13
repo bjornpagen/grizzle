@@ -32,7 +32,7 @@ import type {
 	OperandSelect,
 	PlBlock,
 	PlStatement,
-	SelectCore
+	Select
 } from "#compiler/sql/ast.ts"
 import {
 	binary,
@@ -50,6 +50,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
+import { fenced } from "#compiler/sql/pull-up.ts"
 
 /** The wrapper's variables the block assigns: the apply's end, the document it ended at, and its refusals. */
 export const applyVariables = { end: "__end", at: "__at", refusals: "__refusals" } as const
@@ -69,8 +70,10 @@ export interface RefillBody {
 
 /** What a variant's apply runs, as the compiled form states it (load/compile.ts), and the borrow its serving states. */
 export interface ApplyParts {
-	readonly admit: SelectCore
-	readonly borrow: SelectCore
+	/** The snapshot's admission (physical/ddl/ledger.ts snapshotAdmission), its fingerprint a constant of the body. */
+	readonly admit: Expr
+	/** The borrow, every unit's lock in the one order (write/borrow/apply.ts applyBorrow), run for every row. */
+	readonly borrow: Select
 	/** The input's count of documents, the first document no apply of it writes: `at` where nothing ends it before. */
 	readonly documents: Expr
 	readonly cut: { readonly kind: "none" } | { readonly kind: "query"; readonly query: OperandSelect }
@@ -234,8 +237,11 @@ export const applyBlock = (parts: ApplyParts, terms: ApplyTerms): PlBlock => {
 	return {
 		declare: parts.cut.kind === "query" ? [{ name: cutVariable, type: types.integer }] : [],
 		body: [
-			{ kind: "perform", query: parts.admit },
-			{ kind: "perform", query: parts.borrow },
+			{ kind: "perform", query: core([targetAs(parts.admit, "admitted")], [], []) },
+			{
+				kind: "perform",
+				query: core([targetAs(lit.int(1, types.integer), "borrowed")], [derived(fenced(parts.borrow, "barrier"), "borrow", false)], [])
+			},
 			ended(terms, "input"),
 			assign(applyVariables.at, parts.documents),
 			assign(applyVariables.refusals, emptyRefusals),

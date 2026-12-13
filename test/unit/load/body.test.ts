@@ -22,7 +22,7 @@ import { Array as Arr, Effect } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { type ApplyParts, applyBlock } from "#compiler/load/body.ts"
 import type { Delete, Expr, OperandSelect, PlStatement } from "#compiler/sql/ast.ts"
-import { col, core, lit, objectName, operandSelect, table, targetAs, types } from "#compiler/sql/build.ts"
+import { col, core, objectName, operandSelect, table, targetAs, types } from "#compiler/sql/build.ts"
 
 interface Box {
 	readonly cut: number
@@ -58,8 +58,8 @@ const named = (kind: string, count: number): ReadonlyArray<string> =>
 	)
 
 const partsOf = (n: Box): ApplyParts => ({
-	admit: core([targetAs(lit.int(1, types.integer), "admit")], [table("app", "admit", "a")], []),
-	borrow: core([targetAs(lit.int(1, types.integer), "borrow")], [table("app", "borrow", "b")], []),
+	admit: { kind: "plVar", name: "admission" },
+	borrow: read("borrow"),
 	documents: { kind: "plVar", name: "documents" },
 	cut: n.cut === 0 ? { kind: "none" } : { kind: "query", query: read("cut") },
 	guards: named("guard", n.guards).map((g) => ({ answers: "native", query: read(g) })),
@@ -99,8 +99,10 @@ const tablesOf = (query: OperandSelect): ReadonlyArray<string> =>
 /** A statement as a name: what it writes, reads or sets. */
 const nameOf = (s: PlStatement): string => {
 	switch (s.kind) {
-		case "perform":
-			return `perform ${tablesOf(operandSelect(s.query)).join(",")}`
+		case "perform": {
+			const tables = tablesOf(operandSelect(s.query))
+			return `perform ${tables.length > 0 ? tables.join(",") : "admission"}`
+		}
 		case "assign":
 			return s.value.kind === "cast" && s.value.expr.kind === "literal" && s.value.expr.value.kind === "text"
 				? `${s.target}:=${s.value.expr.value.value}`
@@ -167,7 +169,7 @@ export const anApplyBlockRunsItsPartsInTheFlightsOrder = property.exhaust(
 				assert.deepEqual(
 					block.body.map(nameOf),
 					[
-						"perform admit",
+						"perform admission",
 						"perform borrow",
 						"__end:=input",
 						"__at:=?",
