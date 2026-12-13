@@ -48,6 +48,8 @@ type Situation =
 	| "a session derived table hashes"
 	| "a session anti join in a sub-link hashes"
 	| "a session anti join in a LATERAL hashes"
+	| "a session semi join hashes"
+	| "a session semi join in a sub-link hashes"
 	| "a session cross product"
 	| "a session read at an enclosing value"
 
@@ -58,6 +60,8 @@ const situations = [
 	"a session derived table hashes",
 	"a session anti join in a sub-link hashes",
 	"a session anti join in a LATERAL hashes",
+	"a session semi join hashes",
+	"a session semi join in a sub-link hashes",
 	"a session cross product",
 	"a session read at an enclosing value"
 ] as const satisfies ReadonlyArray<Reached<Situation>>
@@ -197,6 +201,43 @@ const statementOf: { readonly [S in Situation]: Select } = {
 			"S beside its T row not in W, a LATERAL read per S row"
 		)
 	),
+	"a session semi join hashes": select(
+		keyedSet(
+			[target(col("s", "k")), target(col("s", "w"))],
+			[table("app", "s", "s")],
+			[
+				exists(writtenSublink, () =>
+					operandSelect(core([target(col("h", "d"))], [table("pg_temp", "w", "h")], [eq(col("h", "k"), col("s", "k"))]))
+				)
+			],
+			"S in W"
+		)
+	),
+	"a session semi join in a sub-link hashes": select(
+		keyedSet(
+			[target(col("s", "k")), target(col("s", "w"))],
+			[table("app", "s", "s")],
+			[
+				exists(writtenSublink, () =>
+					operandSelect(
+						core(
+							[target(col("t", "b"))],
+							[table("app", "t", "t")],
+							[
+								eq(col("t", "a"), col("s", "k")),
+								exists(writtenSublink, () =>
+									operandSelect(
+										core([target(col("h", "d"))], [table("pg_temp", "w", "h")], [eq(col("h", "k"), col("t", "a"))])
+									)
+								)
+							]
+						)
+					)
+				)
+			],
+			"S's rows whose T row at its key is in W"
+		)
+	),
 	"a session read at an enclosing value": select(
 		keyedSet(
 			[target(col("s", "k")), target(col("s", "w"))],
@@ -242,7 +283,9 @@ const statementOf: { readonly [S in Situation]: Select } = {
  * of W's rows no condition of its reader's is pushed into, hashed; S first, the derived table of W's rows PostgreSQL
  * pulls up, W hashed; inside S's EXISTS, T's row at S's key fenced (its key fixed inside, so
  * PostgreSQL's class of h.k = t.a holds no fixed value), then W's anti join hashed; the same inside a LATERAL derived
- * table read per row of S, its hash kept across rescans.
+ * table read per row of S, its hash kept across rescans; an EXISTS of W, its semi join, W's distinct rows at its
+ * correlated columns, a derived table of no parameter: hashed at the top; inside S's EXISTS after T's one fenced row,
+ * joined to that one row, the table's distinct rows derived once and kept at every rescan.
  */
 const expected: {
 	readonly [S in Exclude<Situation, "a session cross product" | "a session read at an enclosing value">]: ReadonlyArray<string>
@@ -252,7 +295,9 @@ const expected: {
 	"a session anti join hashes": ["seq:first", "rows:hash"],
 	"a session derived table hashes": ["seq:first", "seq:hash"],
 	"a session anti join in a sub-link hashes": ["rows:first", "rows:hash"],
-	"a session anti join in a LATERAL hashes": ["rows:first", "rows:hash"]
+	"a session anti join in a LATERAL hashes": ["rows:first", "rows:hash"],
+	"a session semi join hashes": ["seq:first", "rows:hash"],
+	"a session semi join in a sub-link hashes": ["rows:first", "rows:nestedLoop"]
 }
 
 /** Each level's join problem of a bound statement, in the plan's order. */
@@ -300,7 +345,7 @@ export const aSessionTableLeadsItsJoinOrIsHashedNeverTheInnerOfANestedLoop = pro
 			kind: "specification",
 			name: "L2's ruling: a session table leads its join or is the hashed side of a hash join, never a nested loop's inner"
 		},
-		box: "W leading a keyed join to S, V hashed with W, W anti-joined at S's key, W's rows joined to S, W anti-joined inside a sub-link and inside a LATERAL at T's fixed key, W crossed after S, W read at an enclosing value",
+		box: "W leading a keyed join to S, V hashed with W, W anti-joined at S's key, W's rows joined to S, W anti-joined inside a sub-link and inside a LATERAL at T's fixed key, W semi-joined at the top and inside a sub-link, W crossed after S, W read at an enclosing value",
 		kept: [],
 		kills: [
 			{
@@ -344,6 +389,12 @@ export const aSessionTableLeadsItsJoinOrIsHashedNeverTheInnerOfANestedLoop = pro
 				original: "		return (source.kind === \"read\" || source.kind === \"table\") && this.#sessionTable(source.table)",
 				replacement: "		return ((source.kind === \"read\" || source.kind === \"table\") && this.#sessionTable(source.table)) || (source.kind === \"derived\" && source.lateral !== false && this.#readsSession(source.query))",
 				why: "A LATERAL derived table refused wholesale for reading a session table, though its own levels hash it free of any parameter, so the hash survives each rescan (B's key Head(book))."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "		const c = this.#sessionJoined(stated)",
+				replacement: "		const c = stated",
+				why: "An EXISTS of a session table left a sub-link, its scan taking the reader's row as a parameter, the table read whole again for each row (the stamp stands check before P3)."
 			}
 		]
 	}

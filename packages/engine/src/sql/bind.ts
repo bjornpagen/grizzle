@@ -7889,12 +7889,16 @@ class Binder {
 	 * its columns with t's (its WHERE), or a NOT EXISTS of the level whose one entry is a session table does (its WHERE);
 	 * t is fixed where a conjunct of the level equates that column with a term reading no entry of the level.
 	 */
-	#sessionFenced(c: SelectCore): SelectCore {
+	#sessionFenced(stated: SelectCore): SelectCore {
+		const c = this.#sessionJoined(stated)
 		const entries = entriesOf(c.from)
 		const aliases = writtenAliases(entries)
 		const sessions = new Set(
 			entries.flatMap((e) =>
-				e.source.kind === "table" && this.#sessionTable(e.source.table) ? [e.source.alias] : []
+				(e.source.kind === "table" && this.#sessionTable(e.source.table)) ||
+				(e.source.kind === "derived" && e.source.lateral === false && this.#readsSession(e.source.query))
+					? [e.source.alias]
+					: []
 			)
 		)
 		/** The columns of the level's entries an equality joins to a session table's, `alias.column`. */
@@ -8013,6 +8017,77 @@ class Binder {
 			fromSource: (source) => fencedOf.get(source) ?? source
 		}).fromItems(c.from)
 		return { ...c, from, where: conjuncts.filter((x) => !moved.has(x)) }
+	}
+
+	/**
+	 * The level `c` with each EXISTS conjunct whose one entry is a session table `h`, correlated to the level by equalities
+	 * of h's columns alone, read as a join: the session table's rows at those columns, `(SELECT DISTINCT <its columns>
+	 * FROM h WHERE <its own conditions> OFFSET 0) AS h`, an item of the level, its correlations the level's join clauses,
+	 * so the level semi-joins it by a hash built once (SessionTable), where an EXISTS PostgreSQL keeps a subplan of
+	 * (Binder `existing`) would read the session table again for each row; distinct at its columns, so no row of the level
+	 * is repeated. The NOT EXISTS of one is its anti join (`#sessionDerived`): one construction for either polarity. An
+	 * EXISTS correlated by anything but an equality of a column of h stays a sub-link, whose scan takes a parameter
+	 * (`sessionsUnparameterized`).
+	 */
+	#sessionJoined(c: SelectCore): SelectCore {
+		const joined: Array<FromSource> = []
+		const taken = new Set(writtenAliases(entriesOf(c.from)))
+		const where = conjunctsOf(c.where).flatMap((x): ReadonlyArray<Expr> => {
+			if (x.kind !== "exists" || x.not || x.query.body.kind !== "core") {
+				return [x]
+			}
+			const body = x.query.body
+			const [only, ...others] = body.from
+			if (
+				only?.kind !== "table" ||
+				others.length > 0 ||
+				!this.#sessionTable(only.table) ||
+				taken.has(only.alias) ||
+				x.query.with.kind !== "none" ||
+				body.groupBy.length > 0 ||
+				body.having.length > 0 ||
+				body.among.length > 0
+			) {
+				return [x]
+			}
+			const h = only.alias
+			const own = (y: Expr) => [...qualifiersOf(y)].every((a) => a === h)
+			const correlated = conjunctsOf(body.where).filter((y) => !own(y))
+			const columns = correlated.flatMap((y) => {
+				if (y.kind !== "binary" || y.op !== "=" || volatile(y)) {
+					return []
+				}
+				const sides = [
+					[columnOf(y.left), y.right],
+					[columnOf(y.right), y.left]
+				] as const
+				return sides.flatMap(([column, other]) =>
+					column?.table === h && !qualifiersOf(other).has(h) ? [column.column] : []
+				)
+			})
+			const [c0, ...cs] = [...new Set(columns)]
+			if (c0 === undefined || columns.length !== correlated.length) {
+				return [x]
+			}
+			taken.add(h)
+			joined.push({
+				kind: "derived",
+				query: fenced(
+					operandSelect(
+						distinctCore(
+							[targetAs(col(h, c0), c0), ...cs.map((column) => targetAs(col(h, column), column))],
+							[only],
+							conjunctsOf(body.where).filter(own)
+						)
+					),
+					this.#fence
+				),
+				alias: h,
+				lateral: false
+			})
+			return correlated
+		})
+		return isNonEmpty(joined) ? { ...c, from: [...c.from, ...joined], where } : c
 	}
 
 	/** Whether the table `name` is a session table (SessionTable). */
