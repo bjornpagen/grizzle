@@ -3735,11 +3735,15 @@ class TextAuditor {
 					break
 				}
 				/**
-				 * EXCEPTION WHEN SQLSTATE '<code>' THEN: a PL/pgSQL handler's condition, a five-character SQLSTATE, the one
+				 * EXCEPTION WHEN [<condition> OR] SQLSTATE '<code>' THEN: a PL/pgSQL handler's condition, a SQLSTATE, the one
 				 * place its grammar takes a string and no expression, so no cast stands there (sql/ast.ts PlStatement
 				 * `guarded`).
 				 */
-				if (shape === "plBody" && isWord(prev, "SQLSTATE") && isWord(tokens[i - 2], "WHEN")) {
+				if (
+					shape === "plBody" &&
+					isWord(prev, "SQLSTATE") &&
+					(isWord(tokens[i - 2], "WHEN") || isWord(tokens[i - 2], "OR"))
+				) {
 					break
 				}
 				if (
