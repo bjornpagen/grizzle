@@ -10,7 +10,11 @@ depends = grizzle-core
 sourcedir = "src"
 opts = "--total"
 
-modules = Grizzle.Plan.Node,
+modules = Grizzle.Opt.Rewrite,
+          Grizzle.Opt.Rules.Simplify,
+          Grizzle.Opt.Rules.Region,
+          Grizzle.Opt.Rules.Existence,
+          Grizzle.Plan.Node,
           Grizzle.Plan.Enumerate,
           Grizzle.Plan.Physical,
           Grizzle.Plan.Select,

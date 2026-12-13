@@ -303,7 +303,11 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: ".fallowrc.json", phrase: "tree", why: gitTree },
 	{ file: "compiler/README.md", phrase: "tree", why: gitTree },
 	{ file: "compiler/core/src/Grizzle/PgAxiom.idr", phrase: "row level security", why: rowSecurity },
-	{ file: "compiler/ddl/src/Grizzle/Ddl/Print.idr", phrase: "row level security", why: rowSecurity },
+	{
+		file: "compiler/ddl/src/Grizzle/Ddl/Print.idr",
+		phrase: "row level security",
+		why: rowSecurity
+	},
 	{
 		file: "compiler/ddl/src/Grizzle/Migrate/Axioms.idr",
 		phrase: "AlterTableGetLockLevel",
