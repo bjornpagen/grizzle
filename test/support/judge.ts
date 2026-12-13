@@ -40,7 +40,7 @@ import {
 	ctesOfWith,
 	secretColumn
 } from "#compiler/sql/ast.ts"
-import { cast, exists, lit, operandSelect, param, types } from "#compiler/sql/build.ts"
+import { cast, exists, lit, operandSelect, param, subquery, types } from "#compiler/sql/build.ts"
 import {
 	functionSource,
 	printObjectName,
@@ -778,17 +778,27 @@ const tablesReadBy = (
  */
 export type UpkeepWrite =
 	| { readonly kind: "delete"; readonly rows: OperandSelect }
-	| { readonly kind: "deleter" }
 	| { readonly kind: "insert"; readonly insert: Insert }
 
+/** A statement of an upkeep's body that sets variables from a query (rules.ts removing, measuredWrite). */
+type Into = Extract<PlStatement, { readonly kind: "into" }>
+
 /**
- * A statement of an upkeep's body the judge runs for what it writes (`judgeRun`): a write run for its effect alone
- * (`modify`); a removal's gathering, a SELECT of the rows it removes into its arrays, or a measured INSERT, its WITH's
- * one CTE, its rows' bytes into `__derived` (`into`); or the PERFORM of S's deleter over the gathered rows (`perform`).
- * Its measure's bookkeeping (rules.ts derivedCounted: the sum over the gathered rows, the running total's assignments
- * and its refusal's IF) writes no row and is no run.
+ * What the judge runs of an upkeep's body for what it writes (`judgeRun`): an addition, an INSERT run for its effect
+ * alone (`modify`) or measured, an INTO of its WITH's one INSERT CTE (`into`); or a removal (`removal`), its gathering of
+ * the rows it removes into its arrays (`gather`, the INTO that sets the array its deletion reads) and the PERFORM of
+ * S's deleter over them (`deleted`), one run, so its deletion never stands apart from the gathering whose array it reads. Its measure's
+ * bookkeeping (rules.ts derivedCounted: the sum over the gathered rows, the running total's assignments and its
+ * refusal's IF) and the judge's read of its prefix write no row and are no run.
  */
-type UpkeepRun = Extract<PlStatement, { readonly kind: "modify" | "into" | "perform" }>
+type UpkeepRun =
+	| Extract<PlStatement, { readonly kind: "modify" }>
+	| Into
+	| {
+			readonly kind: "removal"
+			readonly gather: Into
+			readonly deleted: Extract<PlStatement, { readonly kind: "perform" }>
+	  }
 
 /**
  * The part of a stored relation's upkeep the function named by `named`, an identity of one of its functions, runs
@@ -822,63 +832,87 @@ export const upkeepFunctionsOf = (
 			)
 	)
 
-/**
- * `s`, a statement of the upkeep function `routine`'s body, as the run it is (`UpkeepRun`): an INTO of a measured
- * write's WITH, or of a removal's gathering, its one FROM item the rows it removes; none for its bookkeeping, an INTO of
- * any other FROM (the judge's prefix read of its secret, rules.ts prefixRead; the sum over the gathered rows' bytes, a
- * read of `unnest`), an assignment of the running total or the IF that refuses it (rules.ts derivedCounted). A statement
- * of any other kind is one no upkeep runs.
- */
-const upkeepRunOf = (routine: JudgeFunction, s: PlStatement): Option.Option<UpkeepRun> => {
-	switch (s.kind) {
-		case "modify":
-		case "perform":
-			return Option.some(s)
-		case "into":
-			return s.statement.with.kind === "ctes" ||
-				(s.statement.kind === "select" &&
-					s.statement.body.kind === "core" &&
-					s.statement.body.from.length === 1 &&
-					Arr.every(s.statement.body.from, (f) => f.kind === "derived"))
-				? Option.some(s)
-				: Option.none()
-		case "if":
-		case "assign":
-			return Option.none()
-		case "forQuery":
-		case "forRange":
-		case "whenFound":
-		case "wholeReads":
-		case "case":
-		case "raise":
-		case "return":
-		case "returnQuery":
-		case "setConstraints":
-		case "deleteEach":
-			return assert.fail(
-				`${routine.created.name.name}, an upkeep's function, runs its writes and their measure alone, not a ${s.kind}`
-			)
-	}
+/** The variables `s` reads (PL/pgSQL variables, plVar), each once. */
+const variablesRead = (s: PlStatement): ReadonlySet<string> => {
+	const read = new Set<string>()
+	new Transform({
+		...identityHooks,
+		expr: (x) => {
+			if (x.kind === "plVar") {
+				read.add(x.name)
+			}
+			return x
+		}
+	}).plStatement(s)
+	return read
 }
 
-/** The statements of the upkeep of stored relation `relation` (`upkeepFunctionsOf`), each with its block's function. */
+/**
+ * The runs of the upkeep function `routine`'s body (`UpkeepRun`), in its order: each addition, a modify or an INTO of a
+ * WITH's INSERT; and each removal, the PERFORM of S's deleter with the INTO before it that sets the array it reads, its
+ * gathering (rules.ts removing), whatever bookkeeping stands between them. Every other INTO (the prefix read of the
+ * judge's secret, rules.ts prefixRead; the sum over the gathered rows' bytes), each assignment and each IF are its
+ * measure's bookkeeping and no run. A PERFORM no INTO before it sets the array of, and a statement of any other kind,
+ * are none an upkeep runs.
+ */
+const upkeepRunsIn = (routine: JudgeFunction): ReadonlyArray<UpkeepRun> => {
+	const name = routine.created.name.name
+	const runs: Array<UpkeepRun> = []
+	const intos: Array<Into> = []
+	for (const s of routine.created.body.body) {
+		switch (s.kind) {
+			case "modify":
+				runs.push(s)
+				break
+			case "into":
+				if (s.statement.with.kind === "ctes") {
+					runs.push(s)
+				} else {
+					intos.push(s)
+				}
+				break
+			case "perform": {
+				const read = variablesRead(s)
+				const gather = Arr.findLast(intos, (i) => Arr.some(i.into, (v) => read.has(v))).pipe(
+					Option.getOrUndefined
+				)
+				if (gather === undefined) {
+					return assert.fail(`${name}: a PERFORM of a deleter no INTO before it sets the array of`)
+				}
+				runs.push({ kind: "removal", gather, deleted: s })
+				break
+			}
+			case "if":
+			case "assign":
+				break
+			case "forQuery":
+			case "forRange":
+			case "whenFound":
+			case "wholeReads":
+			case "case":
+			case "raise":
+			case "return":
+			case "returnQuery":
+			case "setConstraints":
+			case "deleteEach":
+				return assert.fail(`${name}, an upkeep's function, runs its writes and their measure alone, not a ${s.kind}`)
+		}
+	}
+	return runs
+}
+
+/** The runs of the upkeep of stored relation `relation` (`upkeepFunctionsOf`), each with its block's function. */
 const upkeepRunsOf = (
 	installation: Installation,
 	relation: string
 ): ReadonlyArray<{ readonly routine: JudgeFunction; readonly run: UpkeepRun }> =>
 	Arr.flatMap(upkeepFunctionsOf(installation, relation), (routine) =>
-		Arr.flatMap(routine.created.body.body, (s) =>
-			upkeepRunOf(routine, s).pipe(
-				Option.map((run) => ({ routine, run })),
-				Option.toArray
-			)
-		)
+		Arr.map(upkeepRunsIn(routine), (run) => ({ routine, run }))
 	)
 
 /**
- * What `run` writes (`UpkeepWrite`): a modify's INSERT; an INTO's measured INSERT, the one CTE of its WITH, or its
- * gathering of a removal's rows, the query its one FROM item reads them by (rules.ts removing); a PERFORM's call of S's
- * deleter.
+ * What `run` writes (`UpkeepWrite`): a modify's INSERT; an INTO's measured INSERT, the one CTE of its WITH; a
+ * removal's rows, its gathering's query of them (rules.ts removing), which its deleter deletes.
  */
 export const upkeepWriteOf = (run: UpkeepRun): UpkeepWrite => {
 	switch (run.kind) {
@@ -886,21 +920,17 @@ export const upkeepWriteOf = (run: UpkeepRun): UpkeepWrite => {
 			return run.statement.kind === "insert"
 				? { kind: "insert", insert: run.statement }
 				: assert.fail(`an upkeep's write by INSERT, not a ${run.statement.kind}`)
-		case "perform":
-			return { kind: "deleter" }
 		case "into": {
-			const statement = run.statement
-			if (statement.with.kind === "ctes") {
-				const [taken, ...more] = ctesOfWith(statement.with)
-				return taken?.query.kind === "insert" && more.length === 0
-					? { kind: "insert", insert: taken.query }
-					: assert.fail(`the measured INSERT ${run.into[0]} sums, its INTO's one CTE`)
-			}
-			const [from, ...others] =
-				statement.kind === "select" && statement.body.kind === "core" ? statement.body.from : []
-			return from?.kind === "derived" && others.length === 0
-				? { kind: "delete", rows: from.query }
-				: assert.fail(`the rows a removal gathers into ${Arr.join(run.into, ", ")}, its one FROM item's`)
+			const [taken, ...more] = ctesOfWith(run.statement.with)
+			return taken?.query.kind === "insert" && more.length === 0
+				? { kind: "insert", insert: taken.query }
+				: assert.fail(`the measured INSERT ${run.into[0]} sums, its INTO's one CTE`)
+		}
+		case "removal": {
+			const statement = run.gather.statement
+			return statement.kind === "select"
+				? { kind: "delete", rows: statement }
+				: assert.fail(`the rows a removal gathers into ${Arr.join(run.gather.into, ", ")}, a SELECT`)
 		}
 	}
 }
@@ -921,8 +951,6 @@ export const upkeepReadsOf = (
 			switch (m.kind) {
 				case "delete":
 					return [m.rows]
-				case "deleter":
-					return []
 				case "insert":
 					return m.insert.source.kind === "query"
 						? [m.insert.source.query]
@@ -1048,7 +1076,7 @@ const upkeepJudgeStatementsOf = (installation: Installation): ReadonlyArray<Upke
 			routine,
 			relation: upkeep.relation,
 			run,
-			...tablesReadBy((t) => t.plStatement(run), rowTypes, routine),
+			...tablesReadBy((t) => runWalked(run, t), rowTypes, routine),
 			writes
 		}))
 	})
@@ -1172,8 +1200,6 @@ const plannedOf = (
 			switch (run.kind) {
 				case "modify":
 					return { planned: { kind: "statement", statement: run.statement }, sets: Option.none() }
-				case "perform":
-					return { planned: { kind: "query", query: operandSelect(run.query) }, sets: Option.none() }
 				case "into": {
 					const kept = run.statement
 					return {
@@ -1184,9 +1210,52 @@ const plannedOf = (
 						sets: Option.some({ variables: run.into, by: run })
 					}
 				}
+				case "removal":
+					return {
+						planned: { kind: "query", query: removalQuery(run) },
+						sets: Option.some({ variables: run.gather.into, by: run.gather })
+					}
 			}
 		}
 	}
+}
+
+/** Each statement of `run` walked by `t`: a removal's gathering, then its deletion (`UpkeepRun`). */
+const runWalked = (run: UpkeepRun, t: Transform): void => {
+	if (run.kind === "removal") {
+		t.plStatement(run.gather)
+		t.plStatement(run.deleted)
+		return
+	}
+	t.plStatement(run)
+}
+
+/**
+ * A removal as one query the judge's run of it is (`UpkeepRun` `removal`): its deletion's PERFORM, the array of the rows
+ * its gathering sets, the INTO variable the PERFORM reads, read in place as the gathering's query of that one output, so the run
+ * deletes the rows its gathering finds, whichever statements stand between them:
+ *
+ *   SELECT <deleter>((SELECT coalesce(array_agg(x.c1), '{}') FROM (<rows>) AS x))
+ */
+const removalQuery = (run: Extract<UpkeepRun, { readonly kind: "removal" }>): OperandSelect => {
+	const gather = run.gather.statement
+	const read = variablesRead(run.deleted)
+	const at = run.gather.into.findIndex((v) => read.has(v))
+	const gone = defined(run.gather.into[at], "the array a removal gathers its rows into, which its deletion reads")
+	if (gather.kind !== "select" || gather.body.kind !== "core") {
+		return assert.fail(`the gathering of ${gone}, a SELECT of one core`)
+	}
+	const body = gather.body
+	const array = subquery(writtenSublink, () =>
+		operandSelect({ ...body, targets: [defined(body.targets[at], `the output ${gone} is set from`)] })
+	)
+	const deleted = new Transform({
+		...identityHooks,
+		expr: (x) => (x.kind === "plVar" && x.name === gone ? array : x)
+	}).plStatement(run.deleted)
+	return deleted.kind === "perform"
+		? operandSelect(deleted.query)
+		: assert.fail(`the deletion of ${gone}, a PERFORM`)
 }
 
 /** A variable a statement reads, with its type in its routine, and the text of its value. */

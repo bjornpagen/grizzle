@@ -305,7 +305,7 @@ const nodeReadsOf = (statement: OperandSelect): number => tableReadsOf(statement
 
 /**
  * The reads of Node's table in a statement the judge runs (`tableReadsIn`): a rule's query, or an upkeep's write, the
- * rows its removal gathers among them, its deleter's reading S alone (support/judge.ts upkeepWriteOf).
+ * rows its removal gathers among them (support/judge.ts upkeepWriteOf).
  */
 const judgeNodeReads = (statement: JudgeStatement): number => {
 	switch (statement.kind) {
@@ -316,8 +316,6 @@ const judgeNodeReads = (statement: JudgeStatement): number => {
 			switch (write.kind) {
 				case "delete":
 					return nodeReadsOf(write.rows)
-				case "deleter":
-					return 0
 				case "insert":
 					return tableReadsIn((visitor) => visitDml(write.insert, visitor), "node")
 			}
