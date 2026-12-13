@@ -265,18 +265,10 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 			},
 			{
 				file: "packages/engine/src/load/checks.ts",
-				original:
-					'\t\t\t\t\t\tfirst: { kind: "table", table: w.twin, alias: twin },\n\t\t\t\t\t\tsteps: [\n\t\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\tkind: "on",\n\t\t\t\t\t\t\t\tsource: { kind: "table", table: w.table, alias: row },',
+				original: "\t\treturn [inKeySet(set, (c) => col(at, c))]\n",
 				replacement:
-					'\t\t\t\t\t\tfirst: { kind: "table", table: w.table, alias: row },\n\t\t\t\t\t\tsteps: [\n\t\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\tkind: "on",\n\t\t\t\t\t\t\t\tsource: { kind: "table", table: w.twin, alias: twin },',
-				why: "A delta CTE driven by the stored table probes the twin at each stored row's key, a session table read once a row; the binder refuses it at compile (a twin bound as an inner keyed read), so the load file is never generated."
-			},
-			{
-				file: "packages/engine/src/load/checks.ts",
-				original: "...stamped.map((c) => eq(col(at, c), col(landed, c)))",
-				replacement:
-					'...stamped.map((c) => exists(writtenSublink, () => simpleSelect([], [{ kind: "table", table: defined(twin, "a twin").table, alias: "load_i" }], [eq(col("load_i", c), col(at, c))])))',
-				why: "A stands check that reads the twin of a key holding a stamped instant (Shelf's Stamp) in a correlated EXISTS, once for every stored row it tries, scans a session table in a parameterized subtree."
+					'\t\treturn [exists(writtenSublink, () => simpleSelect([], [{ kind: "table", table: twin.table, alias: "load_i" }], fields.map((f) => not(or([lt(col("load_i", f.column), col(at, f.column)), lt(col(at, f.column), col("load_i", f.column))])))))]\n',
+				why: "A stands check that tells the staged row among the stored ones by a correlated read of the twin of a key holding a stamped instant (Shelf's Stamp, its at stamped by its clock), correlated by no equality PostgreSQL could hash or join, scans a session table once for every stored row it tries."
 			},
 			{
 				file: "packages/engine/src/load/compile.ts",
@@ -350,6 +342,14 @@ export const aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow = property
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/load/checks.ts",
+				original:
+					'\t\t\t\t\t\tfirst: { kind: "table", table: w.twin, alias: twin },\n\t\t\t\t\t\tsteps: [\n\t\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\tkind: "on",\n\t\t\t\t\t\t\t\tsource: { kind: "table", table: w.table, alias: row },',
+				replacement:
+					'\t\t\t\t\t\tfirst: { kind: "table", table: w.table, alias: row },\n\t\t\t\t\t\tsteps: [\n\t\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\tkind: "on",\n\t\t\t\t\t\t\t\tsource: { kind: "table", table: w.twin, alias: twin },',
+				why: "A delta CTE driven by the stored table probes the twin at each stored row's key, a session table read once a row; the binder refuses it at compile (a twin bound as an inner keyed read), so the load file is never generated."
+			},
 			{
 				file: "packages/engine/src/load/checks.ts",
 				original:

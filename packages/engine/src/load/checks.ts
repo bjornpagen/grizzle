@@ -104,7 +104,6 @@ import {
 	type OperandSelect,
 	type SelectCore,
 	type StagedRead,
-	type JoinStep,
 	type TableConstraint
 } from "#compiler/sql/ast.ts"
 import type { BindColumn, BindTable, ReadCatalog, SessionTable } from "#compiler/sql/bind.ts"
@@ -771,8 +770,7 @@ const refusedRows = (
 const stageCheck = (
 	stage: LoadStage,
 	refusers: NonEmptyReadonlyArray<Refuser>,
-	met: Expr | "first",
-	joins: ReadonlyArray<JoinStep>
+	met: Expr | "first"
 ): OperandSelect => {
 	/** The row as the stage holds it, each column at its pg_catalog base: no cast a refused value would raise at. */
 	const row = mapNonEmpty(stage.columns, (c) => col(stageAlias, c.name))
@@ -782,15 +780,7 @@ const stageCheck = (
 			refusers,
 			col(stageAlias, documentColumn),
 			cast(rowJson(row), types.text),
-			[
-				isNonEmpty(joins)
-					? {
-							kind: "joins",
-							first: { kind: "table", table: stage.table, alias: stageAlias },
-							steps: joins
-						}
-					: { kind: "table", table: stage.table, alias: stageAlias }
-			],
+			[{ kind: "table", table: stage.table, alias: stageAlias }],
 			met === "first" ? [] : [met],
 			met === "first" ? "first" : "where"
 		)
@@ -960,7 +950,7 @@ const stageTypeChecks = (installed: Installed, stage: LoadStage): ReadonlyArray<
 		}
 	})
 	return isNonEmpty(refusers)
-		? [{ answers: "native", query: stageCheck(stage, refusers, "first", []) }]
+		? [{ answers: "native", query: stageCheck(stage, refusers, "first") }]
 		: []
 }
 
@@ -1190,7 +1180,7 @@ const stageTableChecks = (
 	})
 	return {
 		guards: isNonEmpty(refusers)
-			? [{ answers: "native", query: stageCheck(stage, refusers, "first", []) }]
+			? [{ answers: "native", query: stageCheck(stage, refusers, "first") }]
 			: [],
 		covered: refusers.map((r) => r.constraint)
 	}
@@ -1348,63 +1338,34 @@ const standsChecks = (
 			`the stamped key of ${relation}, whose other columns cover the key of no unit the cut separates, so two documents of one apply could meet at one instant`
 		)
 	}
-	const twin = twins.get(relation)
 	/**
-	 * Where the key holds a stamped instant, the row the apply inserted as the staged one (`landed`): its twin's key
-	 * joined to the table, held at the staged row's held key and images, one hash join of the apply's rows, never a
-	 * correlated read of the twin. A stored row is the staged one where it is that row (`isStaged`).
+	 * Where the key holds a stamped instant, the keys of the rows the apply inserted into the table, its twin's, as one
+	 * set built once a statement (load/visible.ts keySet): a stored row holding the staged row's held key and images is
+	 * the staged one exactly where the apply inserted it, its key, the instant among it, a key of the twin. One lookup a
+	 * row, no join that may miss (no NULL), no read of the twin a row. Its bytes are the twin's keys, which the packer's
+	 * credit entries count (load/ingest.ts mapBytesOf).
 	 */
-	const landed = "load_landed"
-	const landedColumns = [...new Set([...primary, ...held])]
-	const landedJoin: ReadonlyArray<JoinStep> =
-		stamped.length === 0
-			? []
-			: [
-					{
-						kind: "left",
-						source: {
-							kind: "derived",
-							alias: landed,
-							lateral: false,
-							query: simpleSelect(
-								landedColumns.map((c) => targetAs(col("load_r", c), c)),
-								[
-									{
-										kind: "joins",
-										first: {
-											kind: "table",
-											table: defined(
-												twin,
-												`the twin of ${relation}, a relation a load inserts into`
-											).table,
-											alias: "load_i"
-										},
-										steps: [
-											{
-												kind: "on",
-												source: { kind: "table", table, alias: "load_r" },
-												on: and(mapNonEmpty(primary, (c) => eq(col("load_r", c), col("load_i", c))))
-											}
-										]
-									}
-								],
-								[]
-							)
-						},
-						on: and([
-							not(
-								imageDiffers(
-									mapNonEmpty(
-										held,
-										(column) =>
-											[asBase(column, col(landed, column)), asBase(column, value(column))] as const
-									)
-								)
-							),
-							...heldKey.map((c) => eq(col(landed, c), value(c)))
-						])
-					}
-				]
+	const inserted = (at: string): ReadonlyArray<Expr> => {
+		if (stamped.length === 0) {
+			return []
+		}
+		if (info.kind === "closed") {
+			return defect(`the stamped key of ${relation}, a relation of a table`)
+		}
+		const twin = defined(twins.get(relation), `the twin of ${relation}, a relation a load inserts into`)
+		const fields = info.primary.fields
+		const set = keySet(
+			relation,
+			mapNonEmpty(fields, (f) => canonicalKey(relation, f.column, baseOf(f.type).carrier)),
+			() =>
+				simpleSelect(
+					mapNonEmpty(fields, (f) => target(col("load_i", f.column))),
+					[{ kind: "table", table: twin.table, alias: "load_i" }],
+					[]
+				)
+		)
+		return [inKeySet(set, (c) => col(at, c))]
+	}
 	const isStaged = (at: string): Expr =>
 		and([
 			not(
@@ -1416,7 +1377,7 @@ const standsChecks = (
 				)
 			),
 			...heldKey.map((c) => eq(col(at, c), value(c))),
-			...stamped.map((c) => eq(col(at, c), col(landed, c)))
+			...inserted(at)
 		])
 	/** Where the table holds a row other than the staged one meeting it at the key `columns`. */
 	const meetsOther = (
@@ -1563,8 +1524,7 @@ const standsChecks = (
 				refusers,
 				notExists(writtenSublink, () =>
 					simpleSelect([], [{ kind: "table", table, alias: row }], [isStaged(row)])
-				),
-				landedJoin
+				)
 			)
 		}
 	]
