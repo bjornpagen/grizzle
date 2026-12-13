@@ -2,6 +2,7 @@
 ||| its helpers are public, so these reduce; a change to what they print fails the build).
 module CodecsTest
 
+import Grizzle.Types
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
@@ -23,3 +24,24 @@ textChecksNfcAndBound = Refl
   ( writeParam AsParam (Bytea 32) (local "v") (Static ["b"]) = kitCallOf "bytea" [local "v", EInteger 32, EArray [EString "b"]]
   , writeParam InLiteral (Bytea 32) (local "v") (Static ["b"]) = kitCallOf "byteaText" [local "v", EInteger 32, EArray [EString "b"]] )
 byteaBySite = (Refl, Refl)
+
+||| A numeric(p,s) checks its column's typmod, precision and scale before the path (`c.numeric(v, 5, 2, path)`), so a
+||| value past them is refused at the call rather than rounded by PostgreSQL's cast; inside a literal too.
+0 numericChecksTypmod :
+  ( writeParam AsParam (Scalar (WNumeric (NumericFixed 5 2))) (local "v") (Static ["n"])
+      = kitCallOf "numeric" [local "v", EInteger 5, EInteger 2, EArray [EString "n"]]
+  , writeParam InLiteral (Scalar (WNumeric (NumericFixed 5 2))) (local "v") (Static ["n"])
+      = kitCallOf "numeric" [local "v", EInteger 5, EInteger 2, EArray [EString "n"]] )
+numericChecksTypmod = (Refl, Refl)
+
+||| A negative scale (PostgreSQL 19's numeric(5,-2), rounding to hundreds) is printed as itself.
+0 numericNegativeScale :
+  writeParam AsParam (Scalar (WNumeric (NumericFixed 5 (-2)))) (local "v") (Static ["n"])
+    = kitCallOf "numeric" [local "v", EInteger 5, EInteger (-2), EArray [EString "n"]]
+numericNegativeScale = Refl
+
+||| A numeric of no typmod admits any finite decimal (`c.numericAny`).
+0 numericAnyUnbounded :
+  writeParam AsParam (Scalar (WNumeric NumericAny)) (local "v") (Static ["n"])
+    = kitCallOf "numericAny" [local "v", EArray [EString "n"]]
+numericAnyUnbounded = Refl

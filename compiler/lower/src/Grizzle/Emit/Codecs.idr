@@ -189,6 +189,16 @@ kitTag (Record _ _)        = "record"
 kitTag (Array _)           = "array"
 kitTag (Sum _)         = "sum"
 
+||| One scalar's check, `c.<tag>(value, path)`, in a parameter writer and a JSON reader alike. A numeric checks its
+||| column's typmod: `c.numeric(value, precision, scale, path)` admits exactly the decimals numeric(p,s) stores without
+||| rounding, and a numeric of no typmod `c.numericAny(value, path)` any finite decimal.
+public export
+scalarCheck : WireScalar -> TsExpr -> TsExpr -> TsExpr
+scalarCheck (WNumeric NumericAny) v p = kitCall "numericAny" [v, p]
+scalarCheck (WNumeric (NumericFixed precision scale)) v p =
+  kitCall "numeric" [v, EInteger (cast precision), EInteger (cast scale), p]
+scalarCheck s v p = kitCall (kitTag (Scalar s)) [v, p]
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- Decoders: a row's text cells to fixed-shape object literals
 
@@ -310,7 +320,7 @@ mutual
   writeParam InLiteral (Bytea bytes)    v p = kitCall "byteaText" [v, bits64Expr bytes, pathExpr p]
   writeParam AsParam   (Scalar WSha256) v p = kitCall "sha256" [v, pathExpr p]
   writeParam InLiteral (Scalar WSha256) v p = kitCall "sha256Text" [v, pathExpr p]
-  writeParam _ (Scalar s)       v p = kitCall (kitTag (Scalar s)) [v, pathExpr p]
+  writeParam _ (Scalar s)       v p = scalarCheck s v (pathExpr p)
   writeParam pl (Domain _ w)    v p = writeParam pl w v p
   writeParam _ (Record _ fs)    v p = kitCall "record" [EArray (writeFields p fs v)]
   writeParam _ (Array w)        v p =
@@ -534,7 +544,7 @@ mutual
     kitCall "record" [v, strings p, EArrow [paramFor fs "e", paramFor fs "c"] (EObject (jsonMembers src p fs))]
   jsonRead src (Array w) v p = kitCall "array" [v, strings p, EArrow [param "e", param "c"] (jsonRead src w (local "e") p)]
   jsonRead src (Sum (a ::: as)) v p = kitCall "sum" [v, strings p, EObject (jsonArm src p a :: jsonArms src p as)]
-  jsonRead _ (Scalar s) v p = kitCall (kitTag (Scalar s)) [v, strings p]
+  jsonRead _ (Scalar s) v p = scalarCheck s v (strings p)
 
   ||| The members of a JSON object `e` (the kit's element parameter) read as `fs`, each path under `p`.
   export
