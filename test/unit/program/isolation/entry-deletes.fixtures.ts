@@ -38,8 +38,8 @@ const Seats = schema(
 	"EntryDeletes",
 	[Claim, Ended, Hold],
 	[
-		unit("Root", { root: int4 }, "keyed"),
-		unit("Seat", { res: int4 }, "keyed"),
+		unit("Root", { root: int4 }),
+		unit("Seat", { res: int4 }),
 		mutable(Claim),
 		mutable(Ended)
 	]

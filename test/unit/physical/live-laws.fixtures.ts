@@ -32,7 +32,7 @@ export type Reached = "one law" | "three laws" | "six laws"
 /** A document's changes, each at its number, naming the change before it (`prior`), under the unit of the document. */
 const Change = relation("Change", { doc: int4, n: int4, prior: int4, v: int4 }, ["doc", "n"])
 
-const Base = schema("live_laws", [Change], [unit("Document", { doc: int4 }, "keyed")])
+const Base = schema("live_laws", [Change], [unit("Document", { doc: int4 })])
 
 /** Each change beside the one before it: Timeback's ChangeStep, a DocumentChange joined to its predecessor. */
 const Step = derived(

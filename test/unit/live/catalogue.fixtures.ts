@@ -215,8 +215,8 @@ const ledger = schema(
 	[Ledger.Line, Ledger.Mark, Ledger.Lease, Ledger.Copy, Ledger.Version, Ledger.VersionFramework],
 	[
 		mutable(Ledger.Mark),
-		unit("Marked", { id: int4 }, "keyed"),
-		unit("Blueprint", { blueprint: int4 }, "keyed"),
+		unit("Marked", { id: int4 }),
+		unit("Blueprint", { blueprint: int4 }),
 		counted(on(Ledger.VersionFramework, "blueprint", "version"), fin(Ledger.Version, "frameworks")),
 		contained(
 			on(Ledger.VersionFramework, "blueprint", "version"),

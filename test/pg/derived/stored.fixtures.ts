@@ -87,7 +87,7 @@ const Link = relation("Link", { shelf: int4, doc: int4, at: int4, to: int4 }, [
 	"doc",
 	"at"
 ])
-const Shelf = unit("Shelf", { shelf: int4 }, "keyed")
+const Shelf = unit("Shelf", { shelf: int4 })
 
 /** The shelf every write of a case stands at: the borrow its transactions take, its documents the units its stored
  * relations are kept at. */

@@ -66,7 +66,7 @@ const compiledOf = (w: Written) => {
 		"Sent",
 		[...inserted, deleted],
 		[
-			unit("Ref", { ref: int4 }, "keyed"),
+			unit("Ref", { ref: int4 }),
 			mutable(deleted),
 			...Arr.map(inserted, (r) => key(on(r, "ref")))
 		]

@@ -903,8 +903,7 @@ const judgedOf = (
 				kind: "unit",
 				name: "Judged",
 				heading: [{ field: "id", type: fieldDescOf(int4Type) }],
-				sealed: false,
-				borrows: "keyed"
+				sealed: false
 			},
 			{ kind: "contained", left: side(source), right: side(target) }
 		]

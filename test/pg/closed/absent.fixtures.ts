@@ -985,8 +985,8 @@ const schemaOf = (c: AbsentCase) => {
 		),
 		mutable(Owner),
 		mutable(Member),
-		unit("Holder", { id: int4 }, "keyed"),
-		unit("Owner", { owner: int4 }, "keyed")
+		unit("Holder", { id: int4 }),
+		unit("Owner", { owner: int4 })
 	] as const
 	const relations = {
 		Kind,

@@ -140,10 +140,10 @@ export interface ServedWrite {
 	readonly ranks: ReadonlyArray<LockRank>
 	/**
 	 * The entries of the server's lock table one call's transaction holds beside its borrows (program/planned.ts
-	 * writeReserve), which its borrow statement hands the escalating borrow function (write/borrow/function.ts).
+	 * writeReserve), which its borrow statement hands the borrow function (write/borrow/function.ts).
 	 */
 	readonly reserve: number
-	/** The units declared "bulk" its flight borrows (write/program/compile.ts CompiledWrite `bulk`). */
+	/** Every kind its flight borrows (write/program/compile.ts CompiledWrite `bulk`). */
 	readonly bulk: ReadonlyArray<string>
 	readonly statements: ReadonlyArray<ServedStatement>
 	/**
@@ -284,11 +284,10 @@ export interface FlightWrite {
 /**
  * How one call of a write holds the server's lock table (PostgreSQL 19 lock.c, max_locks_per_transaction entries for
  * every backend): `reserve`, the entries its transaction holds beside its borrows (ServedWrite `reserve`), and `bulk`,
- * the declared bulk units it borrows (ServedWrite `bulk`), in name order. Its borrow
- * statement takes each bulk unit's own lock shared before its n keys while `(n + 1) × bulk.length <= M - reserve - P`,
- * M the server's max_locks_per_transaction and P the keys it takes of its other units, else that unit's lock exclusive
- * alone (write/borrow/function.ts): a loader keeps each call's keys of each bulk unit within that bound
- * (adapter/migrate/locks.ts bulkKeys) so no call of it escalates.
+ * every kind it borrows (ServedWrite `bulk`), in name order. Every kind is borrowed one way: its borrow statement takes
+ * each kind's own lock shared before its n keys while `(n + 1) × bulk.length <= M - reserve`, M the server's
+ * max_locks_per_transaction, else that kind's lock exclusive alone (write/borrow/function.ts): a loader keeps each
+ * call's keys of each kind within that bound (adapter/migrate/locks.ts bulkKeys) so no call of it escalates.
  */
 export interface CallLocks {
 	readonly reserve: number

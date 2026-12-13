@@ -217,8 +217,9 @@ import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 import { transactionLocks } from "#compiler/write/borrow/function.ts"
-import { classOfId, lockId, lockKey } from "#compiler/write/borrow/lock.ts"
-import { borrowQuery, bulkLocks, type LockTerms } from "#compiler/write/borrow/statement.ts"
+import { classOfId } from "#compiler/write/borrow/lock.ts"
+import { rowUnitLockId } from "#compiler/write/borrow/row.ts"
+import { borrowQuery, type LockTerms } from "#compiler/write/borrow/statement.ts"
 import { groupBy } from "#compiler/write/defined.ts"
 
 /**
@@ -4227,15 +4228,6 @@ export const addRules = (
 		if (!isNonEmpty(judgeBorrows)) {
 			return []
 		}
-		/** The kinds the judge borrows that may escalate (LockOrder `escalable`), the declared bulk units, each once. */
-		const escalable = new Set(b.order.escalable.map(lockName))
-		const bulk = [
-			...new Map(
-				judgeBorrows
-					.filter((j) => escalable.has(lockName(j.lock)))
-					.map((j) => [lockName(j.lock), j.lock])
-			).values()
-		]
 		const names = new NameSupply(freshNames)
 		const idAlias = names.relation({ kind: "internal", purpose: "a captured lock id" })
 		const taken = borrowQuery(
@@ -4262,20 +4254,7 @@ export const addRules = (
 				}
 			],
 			lockTerms,
-			isNonEmpty(bulk)
-				? {
-						kind: "escalating",
-						reserve: lit.int(transactionLocks, types.bigint),
-						bulk: bulkLocks(
-							mapNonEmpty(bulk, (lock) =>
-								lit.int(
-									defined(lockFacts(b.order, lock), "the facts of a kind the judge borrows").prefix,
-									types.bigint
-								)
-							)
-						)
-					}
-				: { kind: "plain" },
+			{ reserve: lit.int(transactionLocks, types.bigint) },
 			names
 		)
 		const columns = selectColumns(taken)
@@ -4407,19 +4386,21 @@ export const addRules = (
 						? noLocks
 						: {
 								kind: "logged",
-								of: (alias) =>
-									lockId(
-										lockTerms(j.lock, "prefix"),
+								of: (alias) => {
+									const fieldOf = (field: string) =>
+										defined(
+											t.relation.heading.find((h) => h.name === field),
+											`the unit field ${field} of ${t.relation.name}`
+										)
+									return rowUnitLockId(
+										b.order,
+										b.names.codes,
 										b.schema,
 										j.lock.unit,
-										mapNonEmpty(j.fields, (field) => {
-											const f = defined(
-												t.relation.heading.find((h) => h.name === field),
-												`the unit field ${field} of ${t.relation.name}`
-											)
-											return lockKey(col(alias, f.column), f.type, b.names.codes)
-										})
+										mapNonEmpty(j.fields, (field) => ({ field, type: fieldOf(field).type })),
+										(field) => col(alias, fieldOf(field).column)
 									)
+								}
 							}
 			},
 			[markerNode, judgeSecret.node, ...typesOf(t.sides.map((side) => side.delta))],

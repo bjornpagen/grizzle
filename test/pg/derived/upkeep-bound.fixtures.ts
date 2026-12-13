@@ -34,7 +34,7 @@ const Answer = relation("Answer", { child: int4, s: int4, n: int4 }, ["child", "
 const Base = schema(
 	"UpkeepBound",
 	[Enrolled, Session, Answer],
-	[unit("Learner", { child: int4 }, "keyed")]
+	[unit("Learner", { child: int4 })]
 )
 
 /**
@@ -295,7 +295,7 @@ const Shown = relation("Shown", { child: int4, s: int4, at: int4 }, ["child", "s
 const Moment = relation("Moment", { child: int4, s: int4, at: int4 }, ["child", "s", "at"])
 
 /** The two relations, closed, each in the learner's unit. */
-const RangeBase = schema("RangeBound", [Shown, Moment], [unit("Learner", { child: int4 }, "keyed")])
+const RangeBase = schema("RangeBound", [Shown, Moment], [unit("Learner", { child: int4 })])
 
 /** Whether a range's rule matches the item shown first, as ledger's presentedRanges does, or the moment. */
 type RangeOrder = "shown first" | "moment first"

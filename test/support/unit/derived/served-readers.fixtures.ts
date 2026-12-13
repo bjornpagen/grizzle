@@ -148,8 +148,8 @@ const baseOf = (c: ReadersCase) => {
 		[Doc, Note],
 		[
 			c.founding === "sealed"
-				? unit.sealed("Document", document, "keyed")
-				: unit("Document", document, "keyed")
+				? unit.sealed("Document", document)
+				: unit("Document", document)
 		]
 	)
 }

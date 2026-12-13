@@ -23,7 +23,7 @@ const Mark = relation("Mark", { doc: int4, at: int4, n: int4, v: int4 }, ["doc",
 const base = schema(
 	"DeltaSolved",
 	[Doc, Link, Mark],
-	[unit("Place", { doc: int4, at: int4 }, "keyed")]
+	[unit("Place", { doc: int4, at: int4 })]
 )
 
 /**

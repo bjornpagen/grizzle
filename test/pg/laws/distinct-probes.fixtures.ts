@@ -28,7 +28,7 @@ type Target = (typeof targets)[number]["name"]
 const Distinct = schema(
 	"DistinctProbes",
 	[S, K],
-	[unit("Unit", { g: int4 }, "keyed"), contained(on(S, "g"), on(K, "g"))]
+	[unit("Unit", { g: int4 }), contained(on(S, "g"), on(K, "g"))]
 )
 
 /** A target's rows at units 1 to `keys`. */

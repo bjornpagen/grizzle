@@ -90,7 +90,7 @@ const schemaOf = (s: LawShape) => {
 		"Judged",
 		[P, ...children],
 		[
-			unit("Doc", { doc: int8 }, "keyed"),
+			unit("Doc", { doc: int8 }),
 			...(s.parent.mutable ? [mutable(P)] : []),
 			...Arr.flatMap(s.children, (c, at) => [
 				...(c.mutable ? [mutable(child(at))] : []),

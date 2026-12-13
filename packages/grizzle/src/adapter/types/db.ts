@@ -291,8 +291,8 @@ export interface ChangeExplain<In, A, Ps, Key extends boolean> extends MeasureOf
  *   refused alone fails it as UnitRefused, at its position; two units each admitted alone that state different facts at
  *   one key fail it as UnitsConflict, naming both.
  * - `locks`: how one call holds the server's lock table (CallLocks): the entries its transaction holds beside its
- *   borrows and the declared bulk units it borrows, by which a loader sizes its calls so none escalates a bulk unit
- *   (`bulkKeys` in `@bjornpagen/grizzle/locks`).
+ *   borrows and every kind it borrows, by which a loader sizes its calls so none escalates a kind (`bulkKeys` in
+ *   `@bjornpagen/grizzle/locks`).
  */
 export interface ChangeFit<In, A, Ps, Key extends boolean, V, N extends string> {
 	readonly locks: CallLocks

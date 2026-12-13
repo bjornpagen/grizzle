@@ -30,7 +30,7 @@ const Mark = relation("Mark", { key: int4 }, ["key"])
 
 /** The schema under `name`: Mark, under the bulk unit Key, which one role of one login reads. */
 const versionAt = (name: string) => {
-	const base = schema(name, [Mark], [unit("Key", { key: int4 }, "bulk")])
+	const base = schema(name, [Mark], [unit("Key", { key: int4 })])
 	return {
 		schema: base,
 		logins: [
@@ -47,7 +47,7 @@ const versionAt = (name: string) => {
 
 /**
  * A case: the budget both installations' calls are made with, max_locks_per_transaction less the reserve each call
- * hands its escalating borrow function; the first installation's bulk call, its keys of Key past that budget, so it
+ * hands its borrow function; the first installation's bulk call, its keys of Key past that budget, so it
  * holds Key's own lock exclusive alone; and the second installation's call, sent while the first holds its locks: its
  * keys of Key, at the first call's key values, within its budget or past it, each shared or exclusive.
  */
@@ -99,7 +99,7 @@ const installedRoot = Effect.gen(function* () {
 	const owner = yield* ambientOwner(ordinarySession, installedSchemas(version.plan.installation))
 	yield* Effect.orDie(migrateFolders(owner, substrate.database, version.snapshot, [version.folder]))
 	yield* substrate.superuser(
-		`GRANT EXECUTE ON FUNCTION ${quoteIdent(internalsSchema(root))}."__borrow_escalating"(pg_catalog.int8[], pg_catalog.bool[], pg_catalog.int8, pg_catalog.int8[]) TO ${quoteIdent(substrate.owner.role)}`
+		`GRANT EXECUTE ON FUNCTION ${quoteIdent(internalsSchema(root))}."__borrow"(pg_catalog.int8[], pg_catalog.bool[], pg_catalog.int8) TO ${quoteIdent(substrate.owner.role)}`
 	)
 	const facts = defined(
 		lockFacts(version.plan.installation.borrows.order, keyKind),
@@ -125,7 +125,7 @@ const keyIds = (session: RawSession, r: Root, n: number) =>
 /** Key's own id in `r`: its key prefix's class field alone (write/borrow/lock.ts kindOfId). */
 const ownId = (r: Root): bigint => BigInt.asIntN(64, r.prefix & -(2n ** 48n))
 
-/** A call of `r`'s escalating borrow function over `ids`, ordered by id as a borrow statement hands them, under `reserve`. */
+/** A call of `r`'s borrow function over `ids`, ordered by id as a borrow statement hands them, under `reserve`. */
 const borrowSql = (
 	r: Root,
 	ids: ReadonlyArray<bigint>,
@@ -133,13 +133,13 @@ const borrowSql = (
 	reserve: number
 ): string => {
 	const sorted = Arr.sort(ids, (a: bigint, b: bigint) => (a < b ? -1 : a > b ? 1 : 0))
-	return `SELECT ${quoteIdent(r.root)}."__borrow_escalating"(ARRAY[${Arr.join(
+	return `SELECT ${quoteIdent(r.root)}."__borrow"(ARRAY[${Arr.join(
 		Arr.map(sorted, String),
 		", "
 	)}]::pg_catalog.int8[], ARRAY[${Arr.join(
 		Arr.map(sorted, () => String(exclusive)),
 		", "
-	)}]::pg_catalog.bool[], ${reserve}::pg_catalog.int8, ARRAY[${ownId(r)}]::pg_catalog.int8[])::pg_catalog.text`
+	)}]::pg_catalog.bool[], ${reserve}::pg_catalog.int8)::pg_catalog.text`
 }
 
 /** The backends `pid` waits on. */
@@ -147,7 +147,7 @@ const blockersSql = "SELECT pg_catalog.pg_blocking_pids($1::pg_catalog.int4)::pg
 
 /**
  * Runs `c`: installs two roots of the schema in the case's database, each numbering Key alike, then a first session
- * calls the first installation's escalating borrow function over keys past its budget and holds what it took, and a
+ * calls the first installation's borrow function over keys past its budget and holds what it took, and a
  * second session calls the second's over its keys at the same key values while the first holds them. The second call
  * returns without waiting on the first, and the first holds Key's lock as the two-key lock of its root's ledger head.
  */

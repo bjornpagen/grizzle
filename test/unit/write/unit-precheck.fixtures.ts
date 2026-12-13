@@ -49,7 +49,7 @@ const base = schema(
 	"UnitPrecheck",
 	[CoachOf, Enrolled, Package, TestSession, ItemSession],
 	[
-		unit("Learner", { child: Name }, "keyed"),
+		unit("Learner", { child: Name }),
 		mutable(TestSession),
 		mutable(ItemSession),
 		counted(on(ItemSession, "child", "stage"), fin(TestSession, "items"))

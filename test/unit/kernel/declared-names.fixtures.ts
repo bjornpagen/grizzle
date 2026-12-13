@@ -424,7 +424,7 @@ const Paint = relation("Paint", { id: int4, n: int4, shade: closedId(Shade) }, [
 const Paints = schemaBuilder(
 	"Paints",
 	[Shade, Paint],
-	[unit("Painting", { id: int4 }, "keyed")],
+	[unit("Painting", { id: int4 })],
 	[]
 )
 

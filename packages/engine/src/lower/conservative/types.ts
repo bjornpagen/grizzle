@@ -418,7 +418,7 @@ export interface LockParamSlot extends ValuePlaceholder {
 /**
  * The placeholder of a write's reserve in its borrow statement, cast to bigint: the entries of the server's lock table
  * one call of it holds beside its borrows (runtime/write/flight.ts ServedWrite `reserve`), which the served compile
- * counts from what the call's transaction reaches and the binding fills, so the escalating borrow function sizes the
+ * counts from what the call's transaction reaches and the binding fills, so the borrow function sizes the
  * call's budget by its own transaction (write/borrow/function.ts). A statement holds at most one.
  */
 export interface ReserveParamSlot extends ValuePlaceholder {

@@ -49,7 +49,7 @@ const Base = schema(
 	"Due",
 	[Sitting, Sign, Mark],
 	[
-		unit("Learner", { child: Child }, "keyed"),
+		unit("Learner", { child: Child }),
 		counted(on(Mark, "child"), fin(Sitting, "n")),
 		mutable(Sitting),
 		mutable(Sign),

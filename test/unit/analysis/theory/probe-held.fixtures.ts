@@ -78,9 +78,9 @@ const schemaOf = (shape: Shape) => {
 		"probe_held",
 		[T, S, G],
 		[
-			unit("Ts", { k1: int4 }, "keyed"),
-			unit("Ss", { id: int4 }, "keyed"),
-			unit("Gs", { x: int4 }, "keyed"),
+			unit("Ts", { k1: int4 }),
+			unit("Ss", { id: int4 }),
+			unit("Gs", { x: int4 }),
 			mutable(T),
 			mutable(S),
 			mutable(G)

@@ -110,8 +110,8 @@ const StoredBase = schema(
 		family,
 		shelved,
 		fold(family, Monoid.sum, on(Member, "g", "x"), on(Owner, "id", "peak")),
-		unit("User", { user: Handle }, "keyed"),
-		unit("NoteDocument", { doc: int4 }, "keyed")
+		unit("User", { user: Handle }),
+		unit("NoteDocument", { doc: int4 })
 	]
 )
 

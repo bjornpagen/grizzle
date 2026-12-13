@@ -30,7 +30,7 @@ const build = (name: string) =>
 		name,
 		[W],
 		[
-			unit("U", { s: int8 }, "keyed"),
+			unit("U", { s: int8 }),
 			mutable(W),
 			contained(
 				on(

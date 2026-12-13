@@ -100,8 +100,8 @@ type Seal = "sealed" | "unsealed"
 const judgedSchema = (seal: Seal) => {
 	const Package =
 		seal === "sealed"
-			? unit.sealed("Package", { pkg: int4 }, "keyed")
-			: unit("Package", { pkg: int4 }, "keyed")
+			? unit.sealed("Package", { pkg: int4 })
+			: unit("Package", { pkg: int4 })
 	const Base = schema(
 		seal === "sealed" ? "SealedJudged" : "UnsealedJudged",
 		[BaseType, Mappable, Node, Decl, Allowed, Anchor],

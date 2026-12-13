@@ -115,9 +115,9 @@ export const eachStoredRelationsRowsAreItsDefinitionsOverTheRowsItsReadCommitted
 				why: "The borrow is taken after phase A, once every upkeep has read its definition: the lock orders the commits but not the reads, so an upkeep still keeps its unit at a snapshot that missed the other writer's rows."
 			},
 			{
-				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "return lockKey(col(alias, f.column), f.type, b.names.codes)",
-				replacement: "return lockKey(lit.int(0, types.integer), f.type, b.names.codes)",
+				file: "packages/engine/src/write/borrow/row.ts",
+				original: "fields.map((f) => lockKey(read(f.field), f.type, codes))",
+				replacement: "fields.map((f) => lockKey(lit.int(0, types.integer), f.type, codes))",
 				why: "The borrow drops its key, one lock for every key of the unit, a coarser one: a writer of one child waits on an open writer of another."
 			},
 			{

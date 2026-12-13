@@ -17,7 +17,7 @@ const Log = relation("Log", { child: int4, n: int4 }, ["child", "n"])
 export const Bounded = schema(
 	"CarrierBound",
 	[Item, Mark, Log],
-	[unit("Learner", { child: int4 }, "keyed")]
+	[unit("Learner", { child: int4 })]
 )
 
 /** How far the bound parameter `target` reads: one item, by its key; one child's items, its unit; or every item. */

@@ -78,7 +78,7 @@ const schemaLines = (site: Site, i: number): ReadonlyArray<string> => {
 			]
 		case "sealed":
 			return [
-				`export const S${i} = schema("S${i}", [Item], [law(${e}, unit.sealed("Item", { id: Id }, "keyed"))])`
+				`export const S${i} = schema("S${i}", [Item], [law(${e}, unit.sealed("Item", { id: Id }))])`
 			]
 		case "relation":
 			return [
@@ -121,8 +121,8 @@ const schemaLines = (site: Site, i: number): ReadonlyArray<string> => {
 			]
 		case "unsealed":
 			return [
-				"// @ts-expect-error -- refusal: an unsealed unit states no law: the seal is a sealed unit's, law(entry, unit.sealed(name, heading, borrows))",
-				`export const U${i} = law(${e}, unit("Item", { id: Id }, "keyed"))`
+				"// @ts-expect-error -- refusal: an unsealed unit states no law: the seal is a sealed unit's, law(entry, unit.sealed(name, heading))",
+				`export const U${i} = law(${e}, unit("Item", { id: Id }))`
 			]
 		case "plain type":
 			return [

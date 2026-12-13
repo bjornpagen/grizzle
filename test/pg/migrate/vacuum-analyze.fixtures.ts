@@ -87,7 +87,7 @@ export const vacuumedAfterALoad = (runner: Runner) =>
 				schema: schema(
 					name,
 					[Answer, Note, Unused],
-					[mutable(Note), unit("Sitting", { sitting: int4 }, "keyed")]
+					[mutable(Note), unit("Sitting", { sitting: int4 })]
 				),
 				logins: []
 			}

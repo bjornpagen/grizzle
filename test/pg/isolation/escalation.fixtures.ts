@@ -9,7 +9,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { printStatement } from "#compiler/sql/print.ts"
-import { escalatingBorrowFunctionDdl } from "#compiler/write/borrow/function.ts"
+import { borrowFunctionDdl } from "#compiler/write/borrow/function.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
@@ -39,7 +39,8 @@ export const escalationTemplate = fullWorldTemplate({
 	ambient: ordinarySession
 })
 
-/** The class of the kind that escalates, and of the kind that never does, each its kind's lock's id alone. */
+/** The classes of the case's two kinds, each its kind's lock's id alone: the first, whose keys the small call borrows,
+ * and the other. */
 const escalatingClass = 1
 const plainClass = 2
 
@@ -57,16 +58,18 @@ interface Lock {
 }
 
 /**
- * A case: the call's budget, `budget`, max_locks_per_transaction less the reserve its borrow function is made with; a
- * first call's borrows of keys of the kind that escalates, by key, each shared or exclusive, and of the kind that never
- * does; then a second call's one borrow of a key of the kind that escalates, sent while the first holds its locks.
+ * A case: the call's budget, `budget`, max_locks_per_transaction less the reserve its borrow function is handed; a
+ * first call's borrows of keys of the first kind, by key, each shared or exclusive, and of the other; then a second
+ * call sent while the first holds its locks, a small call's one borrow of a key of the first kind; and, drawn, the first call's transaction borrowing again,
+ * as its judge does at COMMIT: all its keys once more past its budget (`repeat`), or its first key of the first kind
+ * alone (`oneKey`), which a kind it took exclusive covers.
  */
 interface EscalationCase {
 	readonly budget: number
 	readonly escalating: ReadonlyArray<boolean>
 	readonly plain: ReadonlyArray<boolean>
 	readonly small: { readonly key: number; readonly exclusive: boolean }
-	readonly again: boolean
+	readonly again: "none" | "repeat" | "oneKey"
 }
 
 /** The modes of a call's keys: all shared, all exclusive, or drawn one by one. */
@@ -96,8 +99,8 @@ export const escalationCases: Gen<EscalationCase> = (s) => {
 		])
 	)
 	const plainCount = s.draw(element([0, 1, 3] as const))
-	/** The keys either side of the bound bulkKeys states for the drawn budget and plain keys, where it holds one. */
-	const bound = budget - plainCount - 1
+	/** The keys either side of the bound bulkKeys states for the drawn budget over the kinds that hold keys. */
+	const bound = Math.floor(budget / (plainCount > 0 ? 2 : 1)) - 1
 	const escalating = s.draw(
 		modesGen(
 			bound >= 1
@@ -129,7 +132,7 @@ export const escalationCases: Gen<EscalationCase> = (s) => {
 				])
 			)
 		},
-		again: s.draw(boolean)
+		again: s.draw(element(["none", "repeat", "oneKey"] as const))
 	}
 }
 
@@ -139,38 +142,40 @@ export type EscalationFeature =
 	| "a call within its budget taking its kind shared before its keys"
 	| "a bulk call of thousands of keys holding one lock of its kind"
 	| "a kind borrowed shared and exclusive past its budget taken exclusive once"
-	| "a kind that never escalates taken by its keys alone"
+	| "two kinds sharing one budget"
 	| "a small call waiting on an escalated kind"
 	| "a small call waiting on a key a call within its budget holds"
 	| "a small call beside a call within its budget"
 	| "a later borrow past its budget keeping a kind its transaction holds shared"
+	| "a later borrow of a key of a kind its transaction holds exclusive taking nothing"
 	| "a call of bulkKeys' keys taking its kind shared"
 	| "a call one key past bulkKeys taking its kind exclusive"
 
-/** The locks a call of `escalating` and `plain` takes under `budget`, in order (write/borrow/function.ts). */
+/**
+ * The locks a call of keys `escalating` of the first kind and `plain` of the other takes under `budget`, in order
+ * (write/borrow/function.ts): each kind that holds keys, of `kinds` such kinds, its own lock shared then its keys where
+ * (n + 1) × kinds <= budget, else its own lock exclusive alone.
+ */
 const modelled = (
 	budget: number,
 	escalating: ReadonlyArray<boolean>,
 	plain: ReadonlyArray<boolean>
 ): ReadonlyArray<Lock> => {
-	const plainLocks = Arr.map(plain, (exclusive, key) => ({
-		id: keyLock(plainClass, key),
-		exclusive
-	}))
-	if (escalating.length === 0) {
-		return plainLocks
-	}
-	const fits = escalating.length + 1 <= budget - plain.length
-	return fits
-		? [
-				{ id: kindLock(escalatingClass), exclusive: false },
-				...Arr.map(escalating, (exclusive, key) => ({
-					id: keyLock(escalatingClass, key),
-					exclusive
-				})),
-				...plainLocks
-			]
-		: [{ id: kindLock(escalatingClass), exclusive: true }, ...plainLocks]
+	const held = Arr.filter(
+		[
+			{ lockClass: escalatingClass, keys: escalating },
+			{ lockClass: plainClass, keys: plain }
+		],
+		(k) => k.keys.length > 0
+	)
+	return Arr.flatMap(held, ({ lockClass, keys }) =>
+		(keys.length + 1) * held.length <= budget
+			? [
+					{ id: kindLock(lockClass), exclusive: false },
+					...Arr.map(keys, (exclusive, key) => ({ id: keyLock(lockClass, key), exclusive }))
+				]
+			: [{ id: kindLock(lockClass), exclusive: true }]
+	)
 }
 
 /** The text of a list of locks, in id order. */
@@ -186,17 +191,17 @@ const locksText = (locks: ReadonlyArray<Lock>): string =>
 /** Whether two locks conflict: one id, either exclusive. */
 const conflicts = (a: Lock, b: Lock): boolean => a.id === b.id && (a.exclusive || b.exclusive)
 
-/** A call of the escalating borrow function of `schema` over `locks`, ordered by id, as its borrow statement hands
- * them, its transaction's reserve `reserve`. */
+/** A call of the borrow function of `schema` over `locks`, ordered by id, as its borrow statement hands them, its
+ * transaction's reserve `reserve`. */
 const borrowSql = (schema: string, locks: ReadonlyArray<Lock>, reserve: number): string => {
 	const sorted = Arr.sort(locks, (a: Lock, b: Lock) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-	return `SELECT "${schema}"."__borrow_escalating"(ARRAY[${Arr.join(
+	return `SELECT "${schema}"."__borrow"(ARRAY[${Arr.join(
 		Arr.map(sorted, (l) => String(l.id)),
 		", "
 	)}]::pg_catalog.int8[], ARRAY[${Arr.join(
 		Arr.map(sorted, (l) => String(l.exclusive)),
 		", "
-	)}]::pg_catalog.bool[], ${reserve}::pg_catalog.int8, ARRAY[${kindLock(escalatingClass)}]::pg_catalog.int8[])::pg_catalog.text`
+	)}]::pg_catalog.bool[], ${reserve}::pg_catalog.int8)::pg_catalog.text`
 }
 
 /** The schema a case makes its borrow function in, in the fresh database the case runs in, beside an empty ledger head, the
@@ -232,7 +237,7 @@ interface EscalationRun {
 }
 
 /**
- * Runs `c` over `installed`: makes the escalating borrow function in a schema of the case's own, each call handing it
+ * Runs `c` over `installed`: makes the borrow function in a schema of the case's own, each call handing it
  * the reserve max_locks_per_transaction less the case's budget, then a first session's call takes its locks and a second
  * session's small call is sent while the first holds them. Each session's locks, read from pg_locks, are the model's
  * (`modelled`): the first's whole, at most its budget wherever its budget holds its kind's lock and its plain keys, and
@@ -254,7 +259,7 @@ export const runEscalation = (installed: Installed, c: EscalationCase) =>
 			)
 			const most = Number(textOfValue(defined(defined(mRow, "a row")[0], "a value")))
 			const budget = Math.min(c.budget, most)
-			const [create] = escalatingBorrowFunctionDdl(schemaName)
+			const [create] = borrowFunctionDdl(schemaName)
 			const reserve = most - budget
 			const writer = installed.world(world.app)
 			for (const sql of [
@@ -262,7 +267,7 @@ export const runEscalation = (installed: Installed, c: EscalationCase) =>
 				`CREATE TABLE "${schemaName}"."${ledgerHead}" ()`,
 				printStatement(create),
 				`GRANT USAGE ON SCHEMA "${schemaName}" TO PUBLIC`,
-				`GRANT EXECUTE ON FUNCTION "${schemaName}"."__borrow_escalating"(pg_catalog.int8[], pg_catalog.bool[], pg_catalog.int8, pg_catalog.int8[]) TO PUBLIC`
+				`GRANT EXECUTE ON FUNCTION "${schemaName}"."__borrow"(pg_catalog.int8[], pg_catalog.bool[], pg_catalog.int8) TO PUBLIC`
 			]) {
 				yield* env.observer.queryValues(sql, [])
 			}
@@ -317,13 +322,18 @@ export const runEscalation = (installed: Installed, c: EscalationCase) =>
 				)
 			}
 			const escalated = Arr.some(first, (l) => l.id === kindLock(escalatingClass) && l.exclusive)
+			/** The most keys of the first kind a call takes before it escalates, as a loader reads it (bulkKeys), the call
+			 * borrowing the first kind and, where it holds keys of it, the other. */
 			const mostKeys = defined(
-				bulkKeys({ reserve, bulk: ["Escalating"] }, most, c.plain.length).get("Escalating"),
-				"the bulk unit's keys"
+				bulkKeys(
+					{ reserve, bulk: c.plain.length > 0 ? ["Escalating", "Plain"] : ["Escalating"] },
+					most
+				).get("Escalating"),
+				"the first kind's keys"
 			)
 			if (c.escalating.length > 0 && escalated !== c.escalating.length > mostKeys) {
 				problems.push(
-					`bulkKeys gives ${mostKeys} keys of the bulk unit beside ${c.plain.length} plain keys under max_locks_per_transaction ${most} and reserve ${reserve}, where the borrow function ${escalated ? "escalates" : "takes"} ${c.escalating.length}`
+					`bulkKeys gives ${mostKeys} keys of the first kind beside ${c.plain.length} of the other under max_locks_per_transaction ${most} and reserve ${reserve}, where the borrow function ${escalated ? "escalates" : "takes"} ${c.escalating.length}`
 				)
 			}
 			if (c.escalating.length > 0 && c.escalating.length === mostKeys) {
@@ -332,10 +342,7 @@ export const runEscalation = (installed: Installed, c: EscalationCase) =>
 			if (c.escalating.length > 0 && c.escalating.length === mostKeys + 1) {
 				features.add("a call one key past bulkKeys taking its kind exclusive")
 			}
-			if (
-				budget >= c.plain.length + (c.escalating.length > 0 ? 1 : 0) &&
-				held.granted.length > budget
-			) {
+			if (held.granted.length > Math.max(budget, first.length === 0 ? 0 : 2)) {
 				problems.push(
 					`the first call holds ${held.granted.length} locks past its budget of ${budget}`
 				)
@@ -355,14 +362,20 @@ export const runEscalation = (installed: Installed, c: EscalationCase) =>
 			} else {
 				problems.push(`reading the first call's record failed: ${failureOf(recorded)}`)
 			}
-			if (c.again) {
-				yield* actors.s0.perform({
-					_tag: "Sql",
-					sql: "SELECT pg_catalog.set_config('grizzle.__borrow_held', '1000000', true)"
-				})
+			if (c.again !== "none") {
+				if (c.again === "repeat") {
+					yield* actors.s0.perform({
+						_tag: "Sql",
+						sql: "SELECT pg_catalog.set_config('grizzle.__borrow_held', '1000000', true)"
+					})
+				}
 				const again = yield* actors.s0.perform({
 					_tag: "Sql",
-					sql: borrowSql(schemaName, requested, reserve)
+					sql: borrowSql(
+						schemaName,
+						c.again === "repeat" ? requested : Arr.take(requested, 1),
+						reserve
+					)
 				})
 				const againFailed = failureOf(again)
 				if (againFailed !== undefined) {
@@ -372,11 +385,19 @@ export const runEscalation = (installed: Installed, c: EscalationCase) =>
 				const after = yield* readHeld(actors.s0)
 				if (locksText(after.granted) !== locksText(first)) {
 					problems.push(
-						`the first call, borrowing again past its budget, holds ${heldText(after)}, where it holds ${locksText(first)} still`
+						`the first call, borrowing ${c.again === "repeat" ? "again past its budget" : "its first key again"}, holds ${heldText(after)}, where it holds ${locksText(first)} still`
 					)
 				}
-				if (Arr.some(first, (l) => l.id === kindLock(escalatingClass) && !l.exclusive)) {
+				if (
+					c.again === "repeat" &&
+					Arr.some(first, (l) => l.id === kindLock(escalatingClass) && !l.exclusive)
+				) {
 					features.add("a later borrow past its budget keeping a kind its transaction holds shared")
+				}
+				if (c.again === "oneKey" && escalated) {
+					features.add(
+						"a later borrow of a key of a kind its transaction holds exclusive taking nothing"
+					)
 				}
 			}
 			if (escalated) {
@@ -390,8 +411,8 @@ export const runEscalation = (installed: Installed, c: EscalationCase) =>
 			} else if (c.escalating.length > 0) {
 				features.add("a call within its budget taking its kind shared before its keys")
 			}
-			if (c.plain.length > 0) {
-				features.add("a kind that never escalates taken by its keys alone")
+			if (c.plain.length > 0 && c.escalating.length > 0) {
+				features.add("two kinds sharing one budget")
 			}
 			const small = [{ id: keyLock(escalatingClass, c.small.key), exclusive: c.small.exclusive }]
 			const second = Arr.map(modelled(budget, [c.small.exclusive], []), (l) =>

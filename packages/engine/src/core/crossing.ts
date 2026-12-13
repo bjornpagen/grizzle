@@ -1887,6 +1887,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane SCHEMA-195 gave every installation its internals schema, `__grizzle_<root>` (core/identity.ts identity.internals), holding everything grizzle makes for it that PostgreSQL does not bind to a declared table, a statement that moves an object there (sql/ast.ts SetSchema), the lock protocol's function (physical/ddl/lock-protocol.ts, PhysicalKind `lockProtocol`, its CreateFunction form): kinds no committed record holds, so the record is unchanged; the draft from it moves each object the record holds in the root's or a level's schema that the target places in the internals schema (deploy/diff/relocate.ts), and migrate reads the ledger where that record's installation holds it, in the root schema itself, once, for the folder that moves it (adapter/migrate/apply.ts LedgerAt `rooted`)",
 		step: unchanged
+	},
+	{
+		pin: "afa4dc6ac220f8b75df3ccfbe263890cdb866a51",
+		from: "14:2508bc41174c31eba782a32eb8010959068fd8166d7d53bc94c65bf7e5225d86",
+		to: "14:2508bc41174c31eba782a32eb8010959068fd8166d7d53bc94c65bf7e5225d86",
+		change:
+			"lane BULK-F made every borrow one form, each kind's own lock shared before its keys or exclusive in their place past a call's budget, and deleted g.unit's third argument (ir/desc.ts UnitBorrows) and LockOrder's `escalable`, which moved the record's type and no record: no committed record holds a unit statement, and the kinds a call escalates were a derived fact (derived.borrows.order) generate writes again",
+		step: unchanged
 	}
 ]
 

@@ -42,7 +42,7 @@ const baseOf = (name: string) =>
 		name,
 		[Change],
 		[
-			unit("Key", { key: int4 }, "bulk"),
+			unit("Key", { key: int4 }),
 			contained(on(Change, "key", pred("seq")), on(Change, "key", "seq"))
 		]
 	)

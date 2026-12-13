@@ -63,7 +63,7 @@ const Base = schema(
 	"carrier_fill_order",
 	[Sitting, Ended, Stop, Proctor, Stamp],
 	[
-		unit("Learner", { child: int8 }, "keyed"),
+		unit("Learner", { child: int8 }),
 		mutable(Sitting),
 		mutable(Ended),
 		mutable(Stop),

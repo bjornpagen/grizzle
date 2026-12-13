@@ -26,13 +26,13 @@ const Mark = relation("Mark", { learner: int4, n: int4, at: instant }, ["learner
 
 /** The relations, in the unit of their learner, whose scope's head every clock of them stamps from. */
 const clocked = (name: string) =>
-	schema(name, [Visit, Answer, Mark], [unit("Learner", { learner: int4 }, "keyed")])
+	schema(name, [Visit, Answer, Mark], [unit("Learner", { learner: int4 })])
 
 /** A learner's tries, `n` a place whose group is the learner, which every insert of a try stamps. */
 const Try = relation("Try", { learner: int4, n: place }, ["learner", "n"])
 
 /** The tries, in the unit of their learner. */
-const placed = (name: string) => schema(name, [Try], [unit("Learner", { learner: int4 }, "keyed")])
+const placed = (name: string) => schema(name, [Try], [unit("Learner", { learner: int4 })])
 
 /** A case of a clock: how many of the scope's relations one call inserts a row of, each one stamping statement, and how many calls. */
 interface ClockCase {

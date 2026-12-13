@@ -61,7 +61,7 @@ const answered = 5
  * at p.
  */
 const foundingShape = (name: string): Shape => {
-	const Base = schema(name, [Test, Member], [unit.sealed("P", { p: int4 }, "keyed")])
+	const Base = schema(name, [Test, Member], [unit.sealed("P", { p: int4 })])
 	/** The packages whose test ships: a filter of Test under P, stored there. */
 	const Shipped = derived(
 		"Shipped",
@@ -74,11 +74,7 @@ const foundingShape = (name: string): Shape => {
 		[Base],
 		`${name}_1`,
 		[Shipped, Session, Answer],
-		[
-			unit("L", { l: int4 }, "keyed"),
-			mutable(Answer),
-			contained(on(Session, "p"), on(Shipped, "p"))
-		]
+		[unit("L", { l: int4 }), mutable(Answer), contained(on(Session, "p"), on(Shipped, "p"))]
 	)
 	/** Each answer of a learner's sitting beside its member's bound, named so In_time's probe sorts before the containment's. */
 	const Answered = derived(

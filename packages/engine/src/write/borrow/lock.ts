@@ -177,8 +177,10 @@ export const classOfId = (id: Expr): Expr =>
  * the class field whatever its sign, and which names the kind's own lock (`kindLockKey`). A call that borrows a kind's keys past its budget takes this lock exclusive in
  * their place, and one that borrows them within it takes this lock shared before them (write/borrow/statement.ts).
  */
-export const kindOfId = (id: Expr): Expr =>
-	binary("&", id, lit.int(-(2n ** BigInt(lockDigestBits)), types.bigint))
+export const kindOfId = (id: Expr): Expr => binary("&", id, lit.int(kindMask, types.bigint))
+
+/** The mask that keeps a lock id's class field alone, `-(2^48)`: its kind's own lock (`kindOfId`). */
+const kindMask = -(2n ** BigInt(lockDigestBits))
 
 /**
  * The two keys of the lock of the kind of the lock id `id`, an id of its kind's own (`kindOfId`), in the installation

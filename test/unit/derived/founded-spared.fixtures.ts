@@ -37,7 +37,7 @@ const schemaOf = (c: Spared) => {
 		"founded_spared",
 		[Item, Rare],
 		[
-			unit.sealed("Doc", { doc: int4 }, "keyed"),
+			unit.sealed("Doc", { doc: int4 }),
 			...(c.containment === "rare in item"
 				? [contained(on(Rare, "doc", "at"), on(Item, "doc", "at"))]
 				: [])

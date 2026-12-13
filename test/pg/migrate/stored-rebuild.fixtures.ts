@@ -18,7 +18,7 @@ import { fullWorld } from "#test/support/worlds.ts"
  */
 const Item = relation("Item", { doc: int4, at: int4, n: int4, tag: int4 }, ["doc", "at"])
 
-const Document = unit("Document", { doc: int4 }, "keyed")
+const Document = unit("Document", { doc: int4 })
 
 /** Which version a schema is: Kept as first defined, or rebuilt with each item's tag beside its value. */
 type Rebuild = "first" | "rebuilt"
