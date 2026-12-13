@@ -48,11 +48,7 @@ export const bindDocument = (
 ): Result.Result<BoundDocument, BindRefusal> =>
 	Result.flatMap(
 		Result.flatMap(admittedCall(flight, inputs.members), (admission) =>
-			documentStages(
-				flight,
-				{ calls: [admission], params: inputs.params, transport: inputs.transport },
-				document
-			)
+			documentStages(flight, { calls: [admission], params: inputs.params }, document)
 		),
 		(bound): Result.Result<BoundDocument, BindRefusal> => {
 			if (bound.kind !== "staged") {

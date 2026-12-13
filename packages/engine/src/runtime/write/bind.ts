@@ -113,7 +113,6 @@ import {
 import { drawnWitness, keyWitness } from "#compiler/runtime/write/outcome.ts"
 import type { Fact } from "#compiler/runtime/write/rows.ts"
 import type { OwnStep } from "#compiler/runtime/write/steps.ts"
-import { type Transport, transportOf } from "#compiler/runtime/write/transport.ts"
 import {
 	drawnBy,
 	type FilledColumn,
@@ -132,7 +131,6 @@ import {
 	type HostValue,
 	textOrder
 } from "#compiler/scalar/values/identity.ts"
-import type { InputTransport } from "#compiler/sql/ast.ts"
 import type { DrawnBy, KeyHost, Witness } from "#compiler/types/changeset/changeset.ts"
 import type { SingleAct, StatedIn } from "#compiler/write/frontend/compile.ts"
 
@@ -149,14 +147,11 @@ export interface SettledInputs extends CallInputs {
 	readonly calls: NonEmptyReadonlyArray<AdmittedFacts>
 }
 
-/** What an application binds besides its facts: its declared parameters and what one statement carries. */
+/** What an application binds besides its facts: its declared parameters. */
 interface CallInputs {
 	/** The declared parameters' values, by name: the caller's, and the values ChangeSet.bind closed under the private
 	 * names the Description lists. */
 	readonly params: Readonly<Record<string, unknown>>
-	/** What one statement carries, which bounds each statement's Bind (runtime/write/transport.ts inForce over the wire's
-	 * Bind frame). */
-	readonly transport: Transport
 }
 
 /**
@@ -178,14 +173,11 @@ export interface BoundRows {
 }
 
 export interface BoundWrite extends BoundRows {
-	/** How the call delivers its relation inputs (transport.ts transportOf), whose advice its prologue sets
-	 * (FlightWrite `advice`). */
-	readonly transport: InputTransport
 	/**
 	 * The statement setting every setting the flight's statements set for later ones to read to its text over nothing
-	 * (flight.ts NothingRecorded), which a call that stages its inputs sends before its first COPY: the session plans
-	 * each statement after that COPY there (the shell's wire/session.ts), before the statements that set what it reads
-	 * run, so it plans each over nothing, as over its stages, empty then.
+	 * (flight.ts NothingRecorded), which a call that copies a stage sends first, before its first statement: the session
+	 * plans each statement after its first COPY there (the shell's wire/session.ts), before the statements that set what
+	 * it reads run, so it plans each over nothing, as over its stages, empty then.
 	 */
 	readonly nothingRecorded: NothingRecorded
 	/**
@@ -211,8 +203,7 @@ export interface BoundStatement {
 	/**
 	 * The stages this statement is the first of its flight to read, in the order they are copied, each its rows measured
 	 * and none written (codec/binary.ts copyRows), or the StageBound of an input of more rows than a stage numbers: the
-	 * shell sends a COPY of each right before the statement (the shell's apply/run.ts). None while every input travels
-	 * as Bind arrays.
+	 * shell sends a COPY of each right before the statement (the shell's apply/run.ts).
 	 */
 	readonly stages: () => Result.Result<ReadonlyArray<StageStep>, StageBound | EncodingFailure>
 }
@@ -868,8 +859,18 @@ export const bindRows = (
 	inputs: BindInputs
 ): Result.Result<RowsResult, EncodingFailure | FactsBound> =>
 	Result.flatMap(admittedCall(host, inputs.members), (admission) =>
-		hostRows(host, { calls: [admission], params: inputs.params, transport: inputs.transport })
+		hostRows(host, { calls: [admission], params: inputs.params })
 	)
+
+/**
+ * Column `part` of a stratum's nested rows (callEncodings nestedCellsOf), its cells in an array of its own, read where
+ * no closure holds the rows: a closure over a scope that holds them would keep every row alive while its column waits
+ * for its COPY to stream it.
+ */
+const nestedColumnOf = (rows: ReadonlyArray<NestedRow>, part: number): ValuesColumn => {
+	const cells = rows.map((row) => row.cells[part])
+	return { length: cells.length, at: (row) => cells[row] }
+}
 
 /** A write's nested walk (nesting.ts NestedWalk), over its host half's fill, codes and columns. */
 const walkOf = (host: HostBinding): NestedWalk => ({
@@ -991,8 +992,11 @@ const callEncodings = (flight: FlightWrite, inputs: CallInputs, host: HostRows):
 			}
 		}
 	}
-	/** A stratum's nested rows of `relation` as their placeholders carry them: their sent layout's column types, and each
-	 * row's cells in its order (runtime/write/executions.ts NestedCells), as the row holds them. */
+	/**
+	 * A stratum's nested rows of `relation` as their stage carries them: their sent layout's column types, and each
+	 * column's cells in the rows' order (runtime/write/executions.ts NestedCells), each column an array of its own, so the
+	 * COPY that streams them as its flight is written holds no row of the walk's.
+	 */
 	const nestedCellsOf = (
 		nestedRows: (stratum: StratumAt, relation: StoredRelationName) => ReadonlyArray<NestedRow>,
 		stratum: StratumAt,
@@ -1003,10 +1007,7 @@ const callEncodings = (flight: FlightWrite, inputs: CallInputs, host: HostRows):
 		return {
 			relation,
 			sends: [...layout.key, ...layout.columns].map((c) => columnSend(c.type, codes)),
-			columns: [...layout.key, ...layout.columns].map((_, part): ValuesColumn => ({
-				length: rows.length,
-				at: (row) => defined(rows[row], "a nested row").cells[part]
-			}))
+			columns: [...layout.key, ...layout.columns].map((_, part) => nestedColumnOf(rows, part))
 		}
 	}
 	/**
@@ -1108,25 +1109,6 @@ const boundStatements = (
 	/** A form's placeholder values (`encoded`). */
 	const valuesOf = (form: FlightForm): Result.Result<ReadonlyArray<BoundParam>, EncodingFailure> =>
 		Result.each(form.paramSlots, encoded)
-	/** The statements the call sends under `transport`, each with its form: its parts' whose needs the call's inputs hold
-	 * (ir/needs.ts), a whole statement's one part where its step sends it (steps.ts sentWhere), assembled. */
-	const formsUnder = (
-		transport: InputTransport
-	): ReadonlyArray<{ readonly statement: FlightStatement; readonly form: FlightForm }> =>
-		flight.statements.flatMap((statement) => {
-			const form = statement.form.sentFor(holdsFact, transport)
-			return form === undefined ? [] : [{ statement, form }]
-		})
-	const bound = formsUnder("bound")
-	/**
-	 * The call's transport (transport.ts transportOf), from the values its statements' Bind forms bind, measured and none
-	 * written; a value that fails to encode refuses the call here, before any statement is built.
-	 */
-	const measured = Result.each(bound, ({ form }) => valuesOf(form))
-	if (!measured.ok) {
-		return measured
-	}
-	const transport = transportOf(measured.value, inputs.transport)
 	/**
 	 * A stage's step (flight.ts StageStep): its texts, and the call's rows of its input, each column its fill's array
 	 * (FlightStage `fills`) streamed element by element (codec/binary.ts copyRows), the call the load of one document;
@@ -1141,22 +1123,15 @@ const boundStatements = (
 	/** Every stage a statement before the one being sent reads, which the flight copied already. */
 	const copied = new Set<string>()
 	/**
-	 * The statements the call sends (`BoundStatement`), each with the form it sends under the call's transport
-	 * (`formsUnder`); its one execution, each placeholder of nested rows sending its source as the write built it
-	 * (`sourceOf`); and, under "staged", the stages it is the first of the flight to read, in the order its text reads
-	 * them, each copied once a call.
+	 * The statements the call sends (`BoundStatement`), each with its form: its parts' whose needs the call's inputs hold
+	 * (ir/needs.ts), a whole statement's one part where its step sends it (steps.ts sentWhere), assembled; its one
+	 * execution, each placeholder its scalar's text; and the stages it is the first of the flight to read, in the order
+	 * its text reads them, each copied once a call.
 	 */
-	const sentForms = ((): ReadonlyArray<{
-		readonly statement: FlightStatement
-		readonly form: FlightForm
-	}> => {
-		switch (transport) {
-			case "bound":
-				return bound
-			case "staged":
-				return formsUnder("staged")
-		}
-	})()
+	const sentForms = flight.statements.flatMap((statement) => {
+		const form = statement.form.sentFor(holdsFact)
+		return form === undefined ? [] : [{ statement, form }]
+	})
 	const sentStatements = sentForms.map(({ statement, form }): BoundStatement => {
 		const first = form.stages.filter((stage) => !copied.has(stage))
 		for (const stage of first) {
@@ -1176,7 +1151,6 @@ const boundStatements = (
 	})
 	return Result.ok({
 		kind: "bound",
-		transport,
 		nothingRecorded: flight.nothingRecorded,
 		sent: sentStatements,
 		stated: host.stated,
@@ -1193,19 +1167,18 @@ const boundStatements = (
  *    collapse of equal facts, refusal of conflicting additions under a declared key, and netting of additions against
  *    deletions. A conflict is invariant-rejected with the key law before any SQL is sent, once every member is
  *    admitted. A commit is never split, whatever its members' sizes.
- * 3. Each statement's placeholder texts, through the statement's own encoders: a member slot's normalized facts as its
- *    arrays, and a declared parameter's value (a ChangeSet.bind value under its private name, or the caller's). A statement whose rows need an input that
+ * 3. Each statement's placeholder texts, through the statement's own encoders, a declared parameter's value (a
+ *    ChangeSet.bind value under its private name, or the caller's), and each input's rows of its stage through its
+ *    fills' encoders: a member slot's normalized facts, a relation parameter's, a stratum's nested rows. A statement whose rows need an input that
  *    holds no fact writes and returns nothing, so it is not sent, nor, of a single statement, a part whose does: the
  *    statement is sent as the units of its other parts (runtime/write/parted.ts), and as none where no part is left.
- * 4. The call's transport, from its statements' Bind forms' values measured and none written (transport.ts
- *    transportOf): its inputs by their Bind arrays where every Bind fits, else by their stages, each statement then
- *    sent in its staged form after the copies of the stages it is the first to read. */
+ *    Each statement is sent after the copies of the stages it is the first to read. */
 export const bindWrite = (
 	flight: FlightWrite,
 	inputs: BindInputs
 ): Result.Result<BindResult, EncodingFailure | FactsBound> =>
 	Result.flatMap(admittedCall(flight, inputs.members), (admission) =>
-		bindSettled(flight, { calls: [admission], params: inputs.params, transport: inputs.transport })
+		bindSettled(flight, { calls: [admission], params: inputs.params })
 	)
 
 /**

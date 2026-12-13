@@ -1,23 +1,18 @@
 /**
- * What a write of large bytes values allocates on the host before any SQL (runtime/write/bind.ts bindWrite): a member
- * whose binary arrays no Bind message carries is staged from its values' lengths alone (runtime/write/transport.ts
- * transportOf), none of its bytes copied, its call sending it by its stage, and a member that fits is bound, copied at
- * most once, into its columns' binary arrays, which its every placeholder carries (ir/products.ts KeyedFacts). A case writes a member of facts that all hold one
+ * What a write of large bytes values allocates on the host before any SQL (runtime/write/bind.ts bindWrite): every member
+ * travels by its stage, its rows measured from its values' lengths and none written until its COPY streams them
+ * (codec/binary.ts copyRows), so the bind copies none of its bytes. A case writes a member of facts that all hold one
  * caller's array of 1 MiB in each of their bytes columns, so the caller holds 1 MiB however many facts there are, and
- * the ChangeSet its one copy of it (write/changeset/value.ts ownership),
- * under a transport whose message holds sixteen of them (bytes-memory.fixtures.ts transport), and the bind's allocation
- * is read as the growth of the process's ArrayBuffer memory across it: a copy the bind holds when it returns, an
- * admission's or an array's, is still allocated then, since nothing runs between.
+ * the ChangeSet its one copy of it (write/changeset/value.ts ownership), and the bind's allocation is read as the growth
+ * of the process's ArrayBuffer memory across it: a copy the bind holds when it returns, an admission's or an array's,
+ * is still allocated then, since nothing runs between.
  *
- * Oracle: the specification: a member whose arrays' bytes, counted from its values' lengths with each statement's own
- * fields and placeholders (runtime/write/transport.ts Transport), pass the transport's longest message is staged, and
- * allocates under one value's length; any other binds its arrays, and allocates their bytes once, within a 1 MiB slack,
- * each of its admitted values the ChangeSet's one copy itself. The memory read bounds what a bind holds from above, so a
- * collection of an earlier case's garbage meanwhile can hide a copy, never invent one; the admitted values' identity
- * holds whatever the collector does. The slack is no number of its own: it is one value's length, the least a second
- * copy of any one value allocates, so a bind under it copied no value twice.
+ * Oracle: the specification: a bind allocates under one value's length, each of its admitted values the ChangeSet's one
+ * copy itself. The memory read bounds what a bind holds from above, so a collection of an earlier case's garbage
+ * meanwhile can hide a copy, never invent one; the admitted values' identity holds whatever the collector does. The
+ * bound is no number of its own: it is one value's length, the least a copy of any one value allocates.
  *
- * Features: a member staged from its lengths, a member bound, two bytes columns.
+ * Features: one bytes column, two bytes columns.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -39,36 +34,27 @@ import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import { upTo } from "#test/support/up-to.ts"
 import {
-	carried,
 	cases,
-	copied,
 	type Feature,
 	heldBody,
 	Large,
 	notes,
 	One,
 	reality,
-	slack,
-	transport,
 	Two,
 	valueLength,
 	valueNeed
 } from "#test/unit/write/bytes-memory.fixtures.ts"
 
 /**
- * A write of large bytes values refuses a member past the message from its lengths alone, allocating none of it, and
- * copies a member that fits once.
-
+ * A write of large bytes values stages every member from its lengths alone, copying none of its bytes, and admission
+ * holds the ChangeSet's one copy.
  */
-export const aWriteOfLargeBytesValuesStagesAMemberPastTheMessageFromItsLengthsAloneCopyingNoneOfItAndBindsAMemberThatFitsCopyingItOnce =
+export const aWriteOfLargeBytesValuesStagesEveryMemberFromItsLengthsAloneCopyingNoneOfIt =
 	property.exhaust(finite(cases), {
 		box: "one bytes column of 1 to 20 facts, or two of 1 to 10",
 		needs: { valueNeed },
-		situations: [
-			"a member staged from its lengths",
-			"a member bound",
-			"two bytes columns"
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		situations: ["one bytes column", "two bytes columns"] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			({ valueNeed }, c: Case<Feature>) =>
 			(d) =>
@@ -88,24 +74,14 @@ export const aWriteOfLargeBytesValuesStagesAMemberPastTheMessageFromItsLengthsAl
 					const write = offlineFlight(servableWrite(program), program.frontend.codes)
 					const members = collectInputs(program.binding.groups, parsedOf(change).inputs)
 					const before = process.memoryUsage().arrayBuffers
-					const bound = bindWrite(write, {
-						members,
-						params: {},
-						transport
-					})
+					const bound = bindWrite(write, { members, params: {} })
 					const grown = process.memoryUsage().arrayBuffers - before
 					if (!bound.ok || bound.value.kind !== "bound") {
 						return assert.fail("a member's call binds, whatever its size")
 					}
-					if (carried(d) > transport.messageBytes) {
-						assert.equal(bound.value.transport, "staged", "a member past the message is staged")
-						assert.ok(grown < valueLength, `the staged call allocated ${grown} bytes`)
-						return
-					}
-					assert.equal(bound.value.transport, "bound", "a member within the message is bound")
 					assert.ok(
-						grown < copied(d) + slack,
-						`a bound member's ${copied(d)} bytes allocated ${grown}: a second copy of some value`
+						grown < valueLength,
+						`the staged call allocated ${grown} bytes: a copy of some value`
 					)
 					const normalized = normalizeChangeSet(
 						write.prepared.groups,
@@ -114,7 +90,7 @@ export const aWriteOfLargeBytesValuesStagesAMemberPastTheMessageFromItsLengthsAl
 						members
 					)
 					if (!normalized.ok || normalized.value.kind !== "normalized") {
-						return assert.fail("a member within the message normalizes")
+						return assert.fail("a member normalizes")
 					}
 					const owned = heldBody(parsedOf(change).inputs)
 					assert.ok(
@@ -135,7 +111,7 @@ export const aWriteOfLargeBytesValuesStagesAMemberPastTheMessageFromItsLengthsAl
 				}),
 		oracle: {
 			kind: "specification",
-			name: "refused from its lengths with no copy past the message, one copy within it"
+			name: "a bind that allocates under one value's length, each admitted value the ChangeSet's one copy"
 		},
 		kept: [],
 		kills: [

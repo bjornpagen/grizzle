@@ -5,7 +5,6 @@ import { array, type Gen, int, parents } from "@bjornpagen/testing/gen"
 import { type Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { accumulated, bytea, drawn as drawnField, natural, int8 } from "#compiler/public/fields.ts"
 import {
 	counted,
@@ -22,8 +21,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
-import type { FlightStatement, FlightWrite } from "#compiler/runtime/write/flight.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
+import type { FlightStatement, FlightWrite, StageStep } from "#compiler/runtime/write/flight.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
@@ -210,6 +208,21 @@ export type Feature =
 	| "a statement inline"
 	| "an owner of no member"
 
+/** A stage's COPY stream, read whole. */
+const copyBytes = (step: StageStep): ReadonlyArray<number> => {
+	const stream = step.rows.open()
+	const bytes: Array<number> = []
+	let last = false
+	while (!last) {
+		const piece = succeeded(stream.next(1 << 16))
+		for (const byte of piece.bytes) {
+			bytes.push(byte)
+		}
+		last = piece.last
+	}
+	return bytes
+}
+
 /** The statements a write a case's facts bind sends: lawful by construction, it binds. */
 const boundOf = (result: ReturnType<typeof bindWrite>) => {
 	const bound = succeeded(result, "the case's facts bind")
@@ -224,9 +237,9 @@ export const property = (sketch: Sketch, c: Case<Feature>) =>
 		const program = succeeded(compileWrite(checking(Sources), descOf(value), reality))
 		const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
 		const flight = offlineFlight(servableWrite(program), program.frontend.codes)
-		const bind = (write: FlightWrite) =>
-			boundOf(bindWrite(write, { members, params: {}, transport: inForce(bindFrame) }))
+		const bind = (write: FlightWrite) => boundOf(bindWrite(write, { members, params: {} }))
 		const whole = bind(flight)
+		/** `statement` bound as its flight's only statement: its execution and every stage it copies. */
 		const alone = (statement: FlightStatement) =>
 			defined(
 				Arr.findFirst(
@@ -234,21 +247,39 @@ export const property = (sketch: Sketch, c: Case<Feature>) =>
 					(s) => s.statement.index === statement.index
 				).pipe(Option.getOrUndefined),
 				`statement ${statement.index}, sent as its flight's only statement`
-			).execution()
-		const sources = new Set<string>()
-		for (const { statement, form, execution } of whole.sent) {
-			const sent = Arr.flatMap(form.paramSlots, (slot) =>
-				slot.kind === "nestedRows" ? [`${slot.stratum} ${slot.relation}`] : []
 			)
+		/** The nested rows' sources a stage holds: each stratum's rows of a relation it is filled by. */
+		const sourcesOf = (step: StageStep): ReadonlyArray<string> =>
+			Arr.flatMap([...flight.stages.values()], (stage) =>
+				stage.texts === step.stage
+					? Arr.flatMap(stage.fills, (fill) =>
+							fill.kind === "nestedRows" ? [`${fill.stratum} ${fill.relation}`] : []
+						)
+					: []
+			)
+		const sources = new Set<string>()
+		for (const { statement, execution, stages } of whole.sent) {
+			const one = alone(statement)
+			assert.deepEqual(
+				sentExecution(execution()),
+				sentExecution(one.execution()),
+				`statement ${statement.index} sends what it sends as its flight's only statement`
+			)
+			const copied = succeeded(stages())
+			const copiedAlone = succeeded(one.stages())
+			const sent = Arr.flatMap(copied, sourcesOf)
+			for (const step of copied) {
+				const own = Arr.findFirst(copiedAlone, (other) => other.stage === step.stage)
+				assert.ok(Option.isSome(own), `statement ${statement.index} copies its stage alone too`)
+				assert.deepEqual(
+					copyBytes(step),
+					copyBytes(own.value),
+					`statement ${statement.index} copies the rows it copies as its flight's only statement`
+				)
+			}
 			for (const source of sent) {
 				sources.add(source)
 			}
-			const got = sentExecution(execution())
-			assert.deepEqual(
-				got,
-				sentExecution(alone(statement)),
-				`statement ${statement.index} sends what it sends as its flight's only statement`
-			)
 			if (sent.length === 0) {
 				continue
 			}

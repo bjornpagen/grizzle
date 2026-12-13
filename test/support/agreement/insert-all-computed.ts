@@ -1,7 +1,6 @@
 import { assertVariant } from "@bjornpagen/testing/assert"
 import { Array as Arr, Record as Rec } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { drawn, natural, int4 } from "#compiler/public/fields.ts"
@@ -9,7 +8,6 @@ import { param } from "#compiler/public/query.ts"
 import { fin, on, ordered, relation, schema, tree } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import {
 	changeSetDesc,
 	changeSetOver as ChangeSet,
@@ -244,8 +242,7 @@ export const insertAllComputedVerdict = (
 	const members = collectInputs(program.binding.groups, parsed.inputs)
 	const bound = bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 		members,
-		params: paramsOf(c),
-		transport: inForce(bindFrame)
+		params: paramsOf(c)
 	})
 	if (!bound.ok) {
 		return { kind: "refused", reason: bound.error._tag }

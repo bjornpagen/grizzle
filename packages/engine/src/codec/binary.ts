@@ -1324,8 +1324,8 @@ export interface StagedDocument {
 /**
  * The binary COPY stream (copyfromparse.c CopyReadBinaryData) of `documents`' rows of `input`, document after document,
  * or, before any byte of it is written, its StageBound where their rows, or the documents' ordinals, pass the int4 a
- * stage numbers them by: each row its place among every row of the stream, from 1, as an int4, the type
- * generate_subscripts gives the ordinal the Bind form reads (sql/print.ts stageOrdinal), then its document's ordinal
+ * stage numbers them by: each row its place among every row of the stream, from 1, as an int4 (sql/print.ts
+ * stageOrdinal), then its document's ordinal
  * as an int4 (stageDocument), then each column's value at the row's place in its document in its element's binary
  * format, NULL where a variant's arm holds no attribute there, the same bytes its array's element holds
  * (`writtenArray`). The stream's bytes do not depend on how it is cut: a COPY reads them as one stream, whatever its

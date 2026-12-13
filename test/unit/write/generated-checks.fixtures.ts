@@ -4,14 +4,12 @@ import { defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { closedId, domain, generated, int4, range } from "#compiler/public/fields.ts"
 import { closed, contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import { prepareBinding } from "#compiler/runtime/write/binding.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import { type HostJudgement, hostJudgement } from "#compiler/runtime/write/witness.ts"
 import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
@@ -148,8 +146,7 @@ export const judgementOf = (c: CheckCase) =>
 		const program = succeeded(compileWrite(checking(change.schema), descOf(change.value), reality))
 		const bound = bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
 			members: collectInputs(program.binding.groups, parsedOf(change.value).inputs),
-			params: {},
-			transport: inForce(bindFrame)
+			params: {}
 		})
 		if (!bound.ok || bound.value.kind !== "bound") {
 			return { kind: "unbound" } as const

@@ -24,7 +24,6 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import { fieldColumnKey } from "#compiler/ir/law.ts"
 import { drawn, natural, int8 } from "#compiler/public/fields.ts"
@@ -32,7 +31,6 @@ import { counted, fin, on, ordered, relation, schema } from "#compiler/public/sc
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import type { Cells } from "#compiler/runtime/write/cells.ts"
 import type { FilledNode, Filler } from "#compiler/runtime/write/fill.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
@@ -124,7 +122,7 @@ export const aBindFillsANestedOwnerAgainOnlyWhereItsStratumAppendsAMemberToOneOf
 					withinMessage(
 						bindWrite(
 							{ ...flight, prepared: { ...flight.prepared, fill } },
-							{ members, params: {}, transport: inForce(bindFrame) }
+							{ members, params: {} }
 						)
 					)
 				)

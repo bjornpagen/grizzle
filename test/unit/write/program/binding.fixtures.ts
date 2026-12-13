@@ -4,11 +4,9 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import type { Binding } from "#compiler/runtime/write/binding.ts"
 import type { FlightWrite } from "#compiler/runtime/write/flight.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
 import { evaluationOf, hostFillOf } from "#compiler/write/program/decide.ts"
@@ -137,7 +135,7 @@ export const property = (
 					: "a write with no family"
 		)
 		const members = collectInputs(program.binding.groups, parsedOf(all).inputs)
-		const inputs = { members, params: {}, transport: inForce(bindFrame) }
+		const inputs = { members, params: {} }
 		const wide = widened(program)
 		const write = offlineFlight(servableWrite(program), program.frontend.codes)
 		const wideWrite = offlineFlight(servableWrite(wide), wide.frontend.codes)

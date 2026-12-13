@@ -447,6 +447,16 @@ export type OwnParamSlot =
 /** A placeholder of a relation input's arrays: a relation parameter's, a write's member slot's or its nested rows'. */
 export type ArraySlot = RelationParamSlot | MemberParamSlot | NestedRowsParamSlot
 
+/**
+ * What fills one column of a write's relation input's stage (write/program/stages.ts): one array of a relation
+ * parameter's, a member slot's or a stratum's host-filled rows' (ArraySlot), as its placeholder carried it before the
+ * write was staged, the placeholder itself gone. A call encodes it into the stage's COPY; no statement binds it.
+ */
+export type StageFill =
+	| Omit<RelationParamSlot, keyof ValuePlaceholder>
+	| Omit<MemberParamSlot, keyof ValuePlaceholder>
+	| Omit<NestedRowsParamSlot, keyof ValuePlaceholder>
+
 /** The placeholders of a write statement: its declared parameters', its member slots', its nested rows', its
  * admission's and its lock facts'. */
 export type WriteParamSlot =

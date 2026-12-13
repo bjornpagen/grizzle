@@ -1,10 +1,9 @@
 /**
  * A staged call's work per item is flat in its size, up to the widest call (lane COPY-PROOF): Timeback's metadata write
  * (staged-plans.fixtures.ts) called at each of `callSizes` items, each of ten metadata strings, each call over items of
- * its own, on one Db of one kept session. The calls below the widest run under the Db's transport narrowed so every
- * input stages (runtime/write/transport.ts narrowed), so each size is the staged path's; the widest, `mostItems` items,
- * 9.35 million facts, runs under the transport in force, which must stage it by itself: PostgreSQL's Bind cannot take
- * it (its statement 2 alone would bind 1.86 GB, past 1 GB).
+ * its own, on one Db of one kept session, every call's inputs copied into its stages, the one way a write's inputs
+ * travel; the widest, `mostItems` items, 9.35 million facts, past what any one Bind message could carry (its statement 2
+ * alone would bind 1.86 GB, past PostgreSQL's 1 GB).
  *
  * The law is in counted work, never time: a time per item on a shared cluster prices its cache and its checkpoints, not
  * the engine. Read around each call on the call's own backend, its statistics flushed (pg_stat_force_next_flush, as
@@ -32,7 +31,6 @@ import { memberCalls } from "#adapter/db/handles.ts"
 import { oneShotStatement, rowsAlone, unbounded } from "#adapter/wire/batch.ts"
 import { quoteString } from "#compiler/core/text.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
-import { narrowed } from "#compiler/plan/change.ts"
 import {
 	callSizes,
 	itemRelations,
@@ -45,7 +43,6 @@ import { writeOnce } from "#test/support/calls.ts"
 import { bounded, leaseOf } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import { stagingBounds } from "#test/support/oracle/write/run.ts"
 import { defaultPool, poolFor } from "#test/support/pg/adapter/support.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import { testSql } from "#test/support/sql.ts"
@@ -229,14 +226,7 @@ export const aStagedCallsWorkPerItemIsFlatInItsSizeUpToTheWidestCall = property.
 							})
 							const kept = { ...db.ctx, pool }
 							const edit = member(loaded, "edit")
-							const inForce = memberCalls(kept, edit)
-							const staged = memberCalls(
-								{
-									...kept,
-									wire: { ...kept.wire, transport: narrowed(kept.wire.transport, stagingBounds) }
-								},
-								edit
-							)
+							const staged = memberCalls(kept, edit)
 							/** The kept session's pending statistics flushed: every call of the Db runs on it. */
 							const flushed = leaseOf(pool).pipe(
 								Effect.flatMap((session) =>
@@ -263,9 +253,7 @@ export const aStagedCallsWorkPerItemIsFlatInItsSizeUpToTheWidestCall = property.
 								first += items
 								yield* flushed
 								const before = yield* readingOf(installed, pageinspect)
-								const applied = yield* Effect.result(
-									writeOnce(items === mostItems ? inForce : staged)(input).pipe(bounded)
-								)
+								const applied = yield* Effect.result(writeOnce(staged)(input).pipe(bounded))
 								assert.ok(
 									Result.isSuccess(applied) && applied.success._tag === "accepted",
 									`a call of ${String(items)} items commits, got ${Result.isSuccess(applied) ? Formatter.format(applied.success) : Formatter.format(applied.failure)}`

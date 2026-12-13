@@ -30,10 +30,8 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { fieldColumnKey } from "#compiler/ir/law.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -84,11 +82,11 @@ export const aNestedWriteThroughTheProgramWritesOwnersWithTheirFoldedFamiliesAnd
 				const value = ChangeSet.empty(Nested).insert(Doc, docs).insert(Node, roots)
 				const program = nestedCompiled(value)
 				const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
+				const flight = offlineFlight(servableWrite(program), program.frontend.codes)
 				const bound = succeeded(
-					bindWrite(offlineFlight(servableWrite(program), program.frontend.codes), {
+					bindWrite(flight, {
 						members,
-						params: {},
-						transport: inForce(bindFrame)
+						params: {}
 					})
 				)
 				assert.equal(bound.kind, "bound", "the facts bind")
@@ -138,19 +136,19 @@ export const aNestedWriteThroughTheProgramWritesOwnersWithTheirFoldedFamiliesAnd
 						c.note("an empty family")
 					}
 				}
-				const nodeLabels = nestedRowsColumn(sent, "Node", 6)
+				const nodeLabels = nestedRowsColumn(flight, sent, "Node", 6)
 				const expectedLabels = Arr.flatMap(box.trees, (parentOf, t) =>
 					Arr.map(numberedOf(parentOf, 300 + 10 * t), (r) => r.label)
 				)
 				assert.deepEqual(nodeLabels, expectedLabels, "a tree's nodes go in pre-order, tree by tree")
 				assert.deepEqual(
-					nestedRowsColumn(sent, "Node", 0),
+					nestedRowsColumn(flight, sent, "Node", 0),
 					Arr.flatMap(box.trees, (parentOf, t) =>
 						Arr.map(numberedOf(parentOf, 300 + 10 * t), () => uuidOf(900 + t))
 					),
 					"each node holds its tree's root value"
 				)
-				const starts = nestedRowsColumn(sent, "Node", 1)
+				const starts = nestedRowsColumn(flight, sent, "Node", 1)
 				const expectedStarts = Arr.flatMap(box.trees, (parentOf, t) =>
 					Arr.map(numberedOf(parentOf, 300 + 10 * t), (r) => String(r.start))
 				)
@@ -197,11 +195,11 @@ export const aNestedWritesFactsAreASetByIdentityRule0Ruling1WritesAFactStatedTwi
 					.insert(Doc, Arr.drop(stated, box.inArray))
 				const setShaped = nestedCompiled(value)
 				const members = collectInputs(setShaped.binding.groups, parsedOf(value).inputs)
+				const flight = offlineFlight(servableWrite(setShaped), setShaped.frontend.codes)
 				const bound = succeeded(
-					bindWrite(offlineFlight(servableWrite(setShaped), setShaped.frontend.codes), {
+					bindWrite(flight, {
 						members,
-						params: {},
-						transport: inForce(bindFrame)
+						params: {}
 					})
 				)
 				/** The specification: the stated facts as a set by identity, then the keys it holds twice. */
@@ -244,7 +242,7 @@ export const aNestedWritesFactsAreASetByIdentityRule0Ruling1WritesAFactStatedTwi
 					return
 				}
 				assertVariant(bound, "kind", "bound", "a set with one fact at each key binds")
-				const written = nestedRowsColumn(bound.sent, "Line", 0)
+				const written = nestedRowsColumn(flight, bound.sent, "Line", 0)
 				assertThat(
 					written,
 					multisetOf<string>(Arr.map(lineIds, (l) => uuidOf(200 + l))),
@@ -288,17 +286,17 @@ export const aNestedTreeAtDepthAndWidthNumbersAChainsAndAStarsNodesInPreOrderAtS
 					const value = ChangeSet.empty(Nested).insert(Node, [{ ...root, root: uuidOf(999) }])
 					const treeShaped = nestedCompiled(value)
 					const members = collectInputs(treeShaped.binding.groups, parsedOf(value).inputs)
+					const flight = offlineFlight(servableWrite(treeShaped), treeShaped.frontend.codes)
 					const bound = succeeded(
-						bindWrite(offlineFlight(servableWrite(treeShaped), treeShaped.frontend.codes), {
+						bindWrite(flight, {
 							members,
-							params: {},
-							transport: inForce(bindFrame)
+							params: {}
 						})
 					)
 					assertVariant(bound, "kind", "bound", "a tree binds")
 					const { sent } = bound
-					const starts = nestedRowsColumn(sent, "Node", 1)
-					const ends = nestedRowsColumn(sent, "Node", 5)
+					const starts = nestedRowsColumn(flight, sent, "Node", 1)
+					const ends = nestedRowsColumn(flight, sent, "Node", 5)
 					assert.equal(starts.length, box.n, "every node is written once")
 					for (let k = 0; k < box.n; k += 1) {
 						const [start, end] =
@@ -356,9 +354,7 @@ export const aBindSpellsNoFamilysOrLayoutsKeyForARowItFills = property.exhaust(
 						const members = collectInputs(treeShaped.binding.groups, parsedOf(value).inputs)
 						const flight = offlineFlight(servableWrite(treeShaped), treeShaped.frontend.codes)
 						const [bound, counts] = yield* callCounts(
-							Effect.sync(() =>
-								succeeded(bindWrite(flight, { members, params: {}, transport: inForce(bindFrame) }))
-							),
+							Effect.sync(() => succeeded(bindWrite(flight, { members, params: {} }))),
 							{
 								families: { file: "packages/engine/src/ir/law.ts", name: "familyKey" },
 								layouts: { file: "packages/engine/src/ir/fill.ts", name: "layoutKey" }
