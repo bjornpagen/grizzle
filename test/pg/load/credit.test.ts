@@ -45,6 +45,9 @@ type Feature =
 	| "the text founded after an edition of it in the apply"
 	| "editions of two books' units"
 	| "a document refused"
+	| "an edition before its text's founding refused by its containment"
+	| "an edition before its text's founding stored, reaching Lines"
+	| "an unflagged edition before its text's founding, outside the selection's containment"
 
 /**
  * A shape and its batch: 1-3 editions of text 1 over books 1 and 2 (each its own n, flagged or not), and text 1 founded
@@ -167,7 +170,10 @@ export const aLoadCreditsAStoredRelationsRowsAsTheServedPathStoresThemOverEveryR
 			"the text founded before an edition of it in the apply",
 			"the text founded after an edition of it in the apply",
 			"editions of two books' units",
-			"a document refused"
+			"a document refused",
+			"an edition before its text's founding refused by its containment",
+			"an edition before its text's founding stored, reaching Lines",
+			"an unflagged edition before its text's founding, outside the selection's containment"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			(needs, c: Case<Feature>) =>
@@ -203,6 +209,25 @@ export const aLoadCreditsAStoredRelationsRowsAsTheServedPathStoresThemOverEveryR
 					const bulk = yield* sideOf(applied, "bulk load", (i) => appliedPath(i, shape, documents))
 					if (Arr.contains(oracle.verdicts, "refused")) {
 						c.note("a document refused")
+					}
+					/** Each edition placed before its text's founding, with the served path's verdict of it: where the
+					 * containment refuses it, the founding-after order never reaches Lines; where it is stored, it does. */
+					const founding = Option.getOrElse(foundedAt, () => documents.length)
+					for (const [i, d] of Arr.take(documents, founding).entries()) {
+						if (d.kind !== "edition") {
+							continue
+						}
+						const verdict = oracle.verdicts[i]
+						c.note(
+							verdict === "stored"
+								? "an edition before its text's founding stored, reaching Lines"
+								: "an edition before its text's founding refused by its containment"
+						)
+						if (shape === "selection-restricted" && !d.flag) {
+							c.note(
+								"an unflagged edition before its text's founding, outside the selection's containment"
+							)
+						}
 					}
 					assert.deepEqual(
 						bulk.verdicts,
