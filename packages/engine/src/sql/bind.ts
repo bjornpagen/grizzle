@@ -10921,7 +10921,12 @@ export const bindSelect = (
 		{ readonly statement: Select; readonly plan: ReadPlan<AccessIndexRequest> },
 		BoundStatement<Select>
 	>()(
-		sameRowBound({ statement: bound, plan: binder.plan() }, identicalIn(catalog), keyedIn(catalog))
+		sameRowBound(
+			{ statement: bound, plan: binder.plan() },
+			identicalIn(catalog),
+			keyedIn(catalog),
+			() => scope.alias(internal("an existence test's one row"))
+		)
 	)
 }
 
@@ -11003,6 +11008,11 @@ export const bindStatement = (
 		{ readonly statement: SqlStatement; readonly plan: ReadPlan<AccessIndexRequest> },
 		BoundStatement
 	>()(
-		sameRowBound({ statement: bound, plan: binder.plan() }, identicalIn(catalog), keyedIn(catalog))
+		sameRowBound(
+			{ statement: bound, plan: binder.plan() },
+			identicalIn(catalog),
+			keyedIn(catalog),
+			() => scope.alias(internal("an existence test's one row"))
+		)
 	)
 }
