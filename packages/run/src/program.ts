@@ -7,6 +7,7 @@
  * Every member is present: no optional member, no `undefined`, no `null`. Every closed choice is a tagged union whose
  * arms carry their own fields. A generated value is a frozen object literal.
  */
+import type { JsonObject } from "@bjornpagen/grizzle-text/json"
 
 /**
  * One result column of a statement: its name in the result and its wire type, a built-in PostgreSQL type by the name
@@ -269,7 +270,7 @@ export interface VerifyCase {
 export interface Role<Name extends string, C> {
 	readonly name: Name
 	readonly dbRole: string
-	readonly claims: (payload: unknown) => Encoded<C>
+	readonly claims: (payload: JsonObject) => Encoded<C>
 	readonly json: (claims: C) => string
 }
 

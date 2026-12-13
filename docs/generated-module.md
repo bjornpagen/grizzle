@@ -163,7 +163,7 @@ stage.encode(input: I): Encoded<Iterable<Uint8Array>>       // the PGCOPY binary
 witness.decode(detail: string): string[]                    // Detail witness: the violating keys
 witness.decode(cells: Cells): string                        // Read witness: one violating key
 keyOf(row: Row): string                                     // a live row's key
-role.claims(payload: unknown): Encoded<C>                   // a verified Clerk token's payload to typed claims
+role.claims(payload: JsonObject): Encoded<C>                // a verified Clerk token's payload to typed claims
 role.json(claims: C): string                                // the claims' canonical JSON, for the prologue
 verifier.cases[i].judge(mode, explain: string): PlanVerdict // from EXPLAIN (FORMAT JSON)'s text
 ```
@@ -175,8 +175,8 @@ verifier.cases[i].judge(mode, explain: string): PlanVerdict // from EXPLAIN (FOR
   `R.wire.numeric(cell)`, `R.wire.record(cell)`, `R.wire.array(cell)`, …) returning fixed-shape object literals; no
   per-row Effect, no intermediate arrays. A reader throws only on bytes the server cannot have sent for its type,
   which the runtime reports as a defect. PGCOPY streams use `R.wire.copyStream` with `R.wire.write*` fields.
-- `role.claims` *(may change)* takes the verified payload as `@bjornpagen/grizzle-text/json`'s `JsonObject` once that
-  module lands (lane NEXT-EDGE).
+- `role.claims` takes the verified payload as `@bjornpagen/grizzle-text/json`'s `JsonObject` (strict: numbers kept as
+  their text, no duplicate keys, JSON null its own arm), as the edge reads it.
 - Codecs keep no state between calls.
 
 ## Protocols
