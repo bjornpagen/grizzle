@@ -104,6 +104,8 @@ export const createdIdents = (s: SqlStatement): ReadonlyArray<string> => {
 		case "createConstraintTrigger":
 		case "createTransitionTrigger":
 			return trigger(s)
+		case "repointTrigger":
+			return []
 		case "select":
 		case "insert":
 		case "update":

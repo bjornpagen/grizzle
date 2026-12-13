@@ -33,6 +33,8 @@ import { messageMaxBytes } from "#compiler/core/wire.ts"
 import { forEachAggregateCall } from "#compiler/sql/aggregates.ts"
 import {
 	type AlterDomainAction,
+	type CreateImmutableGuardTrigger,
+	type CreateTransitionTrigger,
 	type AlterRoleAction,
 	type AlterTableAction,
 	type ArrayColumn,
@@ -3419,6 +3421,39 @@ const layoutText = (layout: PackLayout, rows: number | bigint): string =>
  * its layout, and its content's digest, which the function's name digests in turn. The literal holds digits, a minus
  * sign, commas and braces alone (ir/cells.ts cellsLiteralOf, payloadsLiteralOf), so it is quoted as it stands.
  */
+/** An immutability guard's trigger (CreateImmutableGuardTrigger), after `head`: created, or a repoint's replace. */
+const writeGuardTrigger = (
+	out: Lines,
+	head: "CREATE" | "CREATE OR REPLACE",
+	statement: CreateImmutableGuardTrigger
+): void => {
+	const [create, firing, execute] = guardTriggerClauses(
+		statement.on,
+		quoteIdent(statement.name),
+		printObjectName(statement.table),
+		printObjectName(statement.function)
+	)
+	out.line(head === "CREATE" ? create : `CREATE OR REPLACE ${create.slice("CREATE ".length)}`)
+	const clauses = out.nested()
+	clauses.line(firing)
+	clauses.line(execute)
+}
+
+/** A transition trigger (CreateTransitionTrigger), after `head`: created, or a repoint's replace. */
+const writeTransitionTrigger = (
+	out: Lines,
+	head: "CREATE" | "CREATE OR REPLACE",
+	statement: CreateTransitionTrigger
+): void => {
+	out.line(`${head} TRIGGER ${quoteIdent(statement.name)}`)
+	const clauses = out.nested()
+	clauses.line(`AFTER ${transitionEventText[statement.event]} ON ${printObjectName(statement.table)}`)
+	clauses.line(`REFERENCING ${transitionReferences[statement.event]}`)
+	clauses.line(
+		`FOR EACH STATEMENT EXECUTE FUNCTION ${printObjectName(statement.function)}(${twinArgument(statement.twin)})`
+	)
+}
+
 const writePack = (out: Lines, pack: PackConstant): void => {
 	out.line(
 		`${literalPackComment[pack.layout.kind]}${layoutText(pack.layout, pack.rows)}, content ${pack.digest}`
@@ -3729,18 +3764,12 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			return writeConstant(out, statement, "CREATE FUNCTION")
 		case "stubConstant":
 			return writeStubConstant(out, statement)
-		case "createImmutableGuardTrigger": {
-			const [head, firing, execute] = guardTriggerClauses(
-				statement.on,
-				quoteIdent(statement.name),
-				printObjectName(statement.table),
-				printObjectName(statement.function)
-			)
-			out.line(head)
-			const clauses = out.nested()
-			clauses.line(firing)
-			return clauses.line(execute)
-		}
+		case "createImmutableGuardTrigger":
+			return writeGuardTrigger(out, "CREATE", statement)
+		case "repointTrigger":
+			return statement.trigger.kind === "createImmutableGuardTrigger"
+				? writeGuardTrigger(out, "CREATE OR REPLACE", statement.trigger)
+				: writeTransitionTrigger(out, "CREATE OR REPLACE", statement.trigger)
 		case "createConstraintTrigger": {
 			out.line(`CREATE CONSTRAINT TRIGGER ${quoteIdent(statement.name)}`)
 			const clauses = out.nested()
@@ -3759,17 +3788,8 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			return out.line(
 				`CREATE UNLOGGED TABLE ${printObjectName(statement.table)} (${quoteIdent(judgeMarkerColumn)} pg_catalog.uuid NOT NULL) WITH (vacuum_truncate = false)`
 			)
-		case "createTransitionTrigger": {
-			out.line(`CREATE TRIGGER ${quoteIdent(statement.name)}`)
-			const clauses = out.nested()
-			clauses.line(
-				`AFTER ${transitionEventText[statement.event]} ON ${printObjectName(statement.table)}`
-			)
-			clauses.line(`REFERENCING ${transitionReferences[statement.event]}`)
-			return clauses.line(
-				`FOR EACH STATEMENT EXECUTE FUNCTION ${printObjectName(statement.function)}(${twinArgument(statement.twin)})`
-			)
-		}
+		case "createTransitionTrigger":
+			return writeTransitionTrigger(out, "CREATE", statement)
 		case "createPublication": {
 			out.line(`CREATE PUBLICATION ${quoteIdent(statement.name)}`)
 			const clauses = out.nested()
@@ -3924,6 +3944,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "createConstraintTrigger":
 		case "createJudgeMarker":
 		case "createTransitionTrigger":
+		case "repointTrigger":
 		case "createPublication":
 		case "dropPublication":
 		case "alterPublication":

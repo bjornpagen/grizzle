@@ -590,6 +590,7 @@ const statementRowSteps = (
 		case "storedTableShape":
 		case "createTable":
 		case "createTransitionTrigger":
+		case "repointTrigger":
 		case "createView":
 		case "drop":
 		case "dropFunction":

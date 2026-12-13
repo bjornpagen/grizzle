@@ -1253,6 +1253,8 @@ const learn = (
 			learnTrigger(catalogOf, s)
 			learnTwin(catalogOf, s)
 			return []
+		case "repointTrigger":
+			return learn(catalogOf, s.trigger)
 		case "createConstraintTrigger":
 			learnTrigger(catalogOf, s)
 			member(catalogOf.constraintTriggers, relationKey(catalogOf, s.table)).add(s.name)
@@ -2878,6 +2880,9 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 		case "createImmutableGuardTrigger":
 		case "createTransitionTrigger":
 			locks.add([relation(s.table), functionOf(s.function)])
+			return
+		case "repointTrigger":
+			locks.add([relation(s.trigger.table), functionOf(s.trigger.function)])
 			return
 		case "createConstraintTrigger":
 			locks.add([

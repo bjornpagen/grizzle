@@ -2896,6 +2896,18 @@ export interface CreateTransitionTrigger {
 }
 
 /**
+ * CREATE OR REPLACE TRIGGER of `trigger`, a trigger that stands moved onto a function the migration creates, every other
+ * part of it as it stands (deploy/ledger/compat.ts `repoint`): it takes the table's SHARE ROW EXCLUSIVE lock, as CREATE
+ * TRIGGER does, which waits out every transaction that wrote the table, so none fires the old function and the new one.
+ * A constraint trigger is no `trigger` here: PostgreSQL 19 cannot replace one, so a migration drops it and creates it
+ * again in one transaction (deploy/diff/diff.ts repoint). No installation records one: a migration drafts it alone.
+ */
+export interface RepointTrigger {
+	readonly kind: "repointTrigger"
+	readonly trigger: CreateTransitionTrigger | CreateImmutableGuardTrigger
+}
+
+/**
  * What a data step's capture swap (SwapCaptures) runs a transition trigger's statements by: the trigger's own function
  * alone (`alone`), or, a rule capture of a holder of a stored relation's unit, a `twin` the swap trades it for, the same
  * capture logging no lock id (physical/ddl/rules.ts heldCapture). The trigger names its twin as its one argument, which
@@ -3910,6 +3922,7 @@ export type Ddl =
 	| CreateConstraintTrigger
 	| CreateJudgeMarker
 	| CreateTransitionTrigger
+	| RepointTrigger
 	| CreatePublication
 	| DropPublication
 	| AlterPublication

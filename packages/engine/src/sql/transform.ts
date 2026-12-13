@@ -8,6 +8,8 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type {
 	AbsentAttribute,
+	CreateImmutableGuardTrigger,
+	CreateTransitionTrigger,
 	AlterDomain,
 	AlterDomainAction,
 	AlterTable,
@@ -1555,6 +1557,23 @@ export class Transform {
 			: { ...s, name, params, returns, body }
 	}
 
+	/** A transition trigger with its table, function and twin renamed. */
+	readonly transitionTrigger = (s: CreateTransitionTrigger): CreateTransitionTrigger => {
+		const table = this.name(s.table, "relation")
+		const fn = this.name(s.function, "function")
+		const twin = this.twin(s.twin)
+		return table === s.table && fn === s.function && twin === s.twin
+			? s
+			: { ...s, table, function: fn, twin }
+	}
+
+	/** An immutability guard's trigger with its table and function renamed. */
+	readonly guardTrigger = (s: CreateImmutableGuardTrigger): CreateImmutableGuardTrigger => {
+		const table = this.name(s.table, "relation")
+		const fn = this.name(s.function, "function")
+		return table === s.table && fn === s.function ? s : { ...s, table, function: fn }
+	}
+
 	readonly ddl = (s: Ddl): Ddl => {
 		switch (s.kind) {
 			case "createSchema":
@@ -1720,18 +1739,20 @@ export class Transform {
 					: { ...s, name, params, returns }
 			}
 			case "createImmutableGuardTrigger":
+				return this.guardTrigger(s)
 			case "createConstraintTrigger": {
 				const table = this.name(s.table, "relation")
 				const fn = this.name(s.function, "function")
 				return table === s.table && fn === s.function ? s : { ...s, table, function: fn }
 			}
-			case "createTransitionTrigger": {
-				const table = this.name(s.table, "relation")
-				const fn = this.name(s.function, "function")
-				const twin = this.twin(s.twin)
-				return table === s.table && fn === s.function && twin === s.twin
-					? s
-					: { ...s, table, function: fn, twin }
+			case "createTransitionTrigger":
+				return this.transitionTrigger(s)
+			case "repointTrigger": {
+				const trigger =
+					s.trigger.kind === "createTransitionTrigger"
+						? this.transitionTrigger(s.trigger)
+						: this.guardTrigger(s.trigger)
+				return trigger === s.trigger ? s : { ...s, trigger }
 			}
 			case "createJudgeMarker":
 			case "createSecret": {

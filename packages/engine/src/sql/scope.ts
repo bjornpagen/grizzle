@@ -1684,6 +1684,7 @@ class ScopeWalk {
 			case "createConstraintTrigger":
 			case "createJudgeMarker":
 			case "createTransitionTrigger":
+			case "repointTrigger":
 			case "createPublication":
 			case "dropPublication":
 			case "alterPublication":
@@ -1824,6 +1825,7 @@ const headOf = (subject: Walked): string => {
 		case "createConstraintTrigger":
 		case "createJudgeMarker":
 		case "createTransitionTrigger":
+		case "repointTrigger":
 		case "createPublication":
 		case "dropPublication":
 		case "alterPublication":

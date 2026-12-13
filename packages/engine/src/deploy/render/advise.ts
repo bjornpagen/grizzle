@@ -405,6 +405,7 @@ const readsRows = (statement: SqlStatement): boolean => {
 		case "storedTableShape":
 		case "createTable":
 		case "createTransitionTrigger":
+		case "repointTrigger":
 		case "createView":
 		case "drop":
 		case "dropFunction":

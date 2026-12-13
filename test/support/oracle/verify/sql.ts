@@ -4012,6 +4012,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createTransitionTrigger":
+		case "repointTrigger":
 		case "createJudgeMarker":
 		case "createPublication":
 		case "dropPublication":
