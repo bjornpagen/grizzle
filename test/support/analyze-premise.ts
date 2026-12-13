@@ -25,7 +25,7 @@ export const analysedCount = (connection: PgConnection): Effect.Effect<number, S
 	)
 
 /** Whether a span held its premise: no analyse fell in it (`held`), or `analyses` did. */
-export type AnalyzePremise =
+type AnalyzePremise =
 	| { readonly kind: "held" }
 	| { readonly kind: "analysed"; readonly analyses: number }
 
