@@ -309,9 +309,12 @@ export default defineConfig(
 				owners: [
 					"packages/edge/src/deploy.ts",
 					"packages/edge/src/mcp.ts",
+					"packages/edge/src/oauth/backend.ts",
+					"packages/edge/src/oauth/resource.ts",
 					"packages/edge/src/probe.ts",
 					"packages/edge/src/sessions.ts",
-					"packages/edge/test/edge.fixtures.ts"
+					"packages/edge/test/edge.fixtures.ts",
+					"packages/edge/test/oauth.test.ts"
 				]
 			},
 			"side-effect-free": { modules: [] },

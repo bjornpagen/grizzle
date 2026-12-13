@@ -21,13 +21,21 @@ import { RequestRefused } from "#edge/errors.ts"
  *   Public Key", Clerk's `CLERK_JWT_KEY`); while Clerk rotates, both keys' PEM blocks;
  * - `authorizedParties`: the origins that may have minted the token, one of which its `azp` must be;
  * - `tokenLifetimeSeconds`: the instance's session token lifetime (the Dashboard's "Token lifetime"), which no token's
- *   `exp − iat` may pass.
+ *   `exp − iat` may pass;
+ * - `apiUrl` and `secretKey`: the instance's Backend API (`https://api.clerk.com`) and the Worker's secret holding its
+ *   secret key (Clerk's `CLERK_SECRET_KEY`), by which an MCP endpoint's grants are verified and callers attested
+ *   (oauth/backend.ts);
+ * - `organizations`: the Organizations whose memberships every caller's attestation states (oauth/attest.ts), each
+ *   once; none, and no caller is attested any.
  */
 export interface ClerkConfig<Env> {
 	readonly issuer: string
 	readonly jwtKey: (env: Env) => string
 	readonly authorizedParties: Arr.NonEmptyReadonlyArray<string>
 	readonly tokenLifetimeSeconds: number
+	readonly apiUrl: string
+	readonly secretKey: (env: Env) => string
+	readonly organizations: ReadonlyArray<string>
 }
 
 /** What one request's verification reads: the config, with the key secret's text the Worker's env holds. */
@@ -38,8 +46,9 @@ export interface ClerkKeys {
 	readonly tokenLifetimeSeconds: number
 }
 
-/** A verified Clerk session: its token's whole payload, which a role's claims decoder reads. */
+/** A verified Clerk session: the Clerk user it is for, and its token's whole payload, which a role's claims read. */
 interface ClerkSession {
+	readonly subject: string
 	readonly payload: JsonObject
 }
 
@@ -103,15 +112,25 @@ const keysOf = (secret: string): Effect.Effect<ReadonlyArray<Jwk.PublicKey>, Req
 			)
 }
 
-const token68 = regex("^Bearer ([A-Za-z0-9._~+/-]+=*)$")
+/** A Bearer credential (RFC 6750 §2.1): the scheme, any case (RFC 9110 §11.1), one or more spaces, a token68. */
+const token68 = regex("^[Bb][Ee][Aa][Rr][Ee][Rr] +([A-Za-z0-9._~+/-]+=*)$")
 
-/** The bearer token of a request's Authorization header (RFC 6750 section 2.1), or the refusal of its absence. */
+/**
+ * The bearer token of a request's Authorization header (RFC 6750 §2.1): no header is `noToken` (a challenge with no
+ * error code, §3.1); a header that holds no Bearer token68 (another scheme, an empty or malformed token, two headers
+ * joined) is a token refused, `unauthenticated` (`invalid_token`).
+ */
 export const bearerToken = (
 	authorization: string | null
 ): Effect.Effect<string, RequestRefused> => {
-	const token = authorization === null ? undefined : token68.exec(authorization)?.[1]
+	if (authorization === null) {
+		return Effect.fail(
+			new RequestRefused({ kind: "noToken", detail: "no Authorization: Bearer token" })
+		)
+	}
+	const token = token68.exec(authorization)?.[1]
 	return token === undefined
-		? Effect.fail(unauthenticated("no Authorization: Bearer token"))
+		? Effect.fail(unauthenticated("the Authorization header holds no Bearer token"))
 		: Effect.succeed(token)
 }
 
@@ -161,7 +180,7 @@ const checkClaims = (
 	keys: ClerkKeys,
 	payload: JsonObject,
 	nowSeconds: number
-): Result.Result<void, RequestRefused> => {
+): Result.Result<string, RequestRefused> => {
 	if (textClaim(payload, "iss") !== keys.issuer) {
 		return Result.fail(unauthenticated("the token's issuer is not the instance's"))
 	}
@@ -172,7 +191,8 @@ const checkClaims = (
 	if (textClaim(payload, "sts") !== "active") {
 		return Result.fail(unauthenticated("the session is not active"))
 	}
-	if (textClaim(payload, "sub") === undefined) {
+	const subject = textClaim(payload, "sub")
+	if (subject === undefined) {
 		return Result.fail(unauthenticated("the token names no subject"))
 	}
 	const exp = integerClaim(payload, "exp")
@@ -193,7 +213,7 @@ const checkClaims = (
 			new RequestRefused({ kind: "tokenExpired", detail: "the token is expired or not yet valid" })
 		)
 	}
-	return Result.void
+	return Result.succeed(subject)
 }
 
 /** Whether a JOSE failure is a signature that is not this key's, so the next key of a rotation is tried. */
@@ -202,7 +222,7 @@ const otherKey = (error: JoseError.JoseError): boolean =>
 
 /**
  * Verifies a Clerk session token: RS256 by one of the secret's keys, its payload read strictly, its claims checked
- * (checkClaims) against the Worker's clock.
+ * (checkClaims) against the Worker's clock: the session's subject and payload.
  */
 export const verifyClerkSession = (
 	keys: ClerkKeys,
@@ -226,6 +246,6 @@ export const verifyClerkSession = (
 		const verified = yield* verifyBy(imported)
 		const payload = yield* Effect.fromResult(payloadOf(verified.payload))
 		const now = yield* Clock.currentTimeMillis
-		yield* Effect.fromResult(checkClaims(keys, payload, Math.floor(now / 1000)))
-		return { payload }
+		const subject = yield* Effect.fromResult(checkClaims(keys, payload, Math.floor(now / 1000)))
+		return { subject, payload }
 	})

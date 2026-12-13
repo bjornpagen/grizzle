@@ -23,6 +23,7 @@ import {
 } from "#edge/confirm.ts"
 import { type CallError, RequestRefused, errorJson, statusOf } from "#edge/errors.ts"
 import type { McpTool } from "#edge/generated.ts"
+import { type ChallengeError, challenge, type ProtectedResource } from "#edge/oauth/resource.ts"
 import { admitted, type McpRoute, prepareEndpoint, type Route } from "#edge/serve.ts"
 
 /** An answer as data: its status, its headers and its JSON body, or none (a 202). */
@@ -141,26 +142,58 @@ const rpcResult = (id: Id, result: JsonObject): Answer =>
 	)
 
 /**
- * An HTTP refusal: its status and its error, with a Bearer challenge on a 401 (RFC 6750 section 3) and `Allow` on a
- * 405.
+ * Who challenges a refused credential (RFC 6750 §3): an HTTP endpoint, with a plain Bearer challenge; or an MCP
+ * endpoint, an OAuth 2.1 protected resource, whose every challenge names its metadata and its scopes (RFC 9728 §5.1;
+ * MCP 2026-07-28 basic/authorization).
  */
-export const refusalAnswer = (error: RequestRefused | CallError): Answer =>
-	answer(statusOf(error), errorJson(error), challengeOf(error))
+export type Challenger =
+	| { readonly kind: "plain" }
+	| { readonly kind: "resource"; readonly resource: ProtectedResource }
 
-const challengeOf = (error: RequestRefused | CallError): Answer["headers"] => {
+/** The plain challenger, an HTTP endpoint's. */
+export const plain: Challenger = { kind: "plain" }
+
+/**
+ * An HTTP refusal: its status and its error, with a Bearer challenge on a refused credential (RFC 6750 §3.1: none where
+ * no token came, `invalid_token` where one was refused, `insufficient_scope` where a grant lacks a scope) and `Allow`
+ * on a 405.
+ */
+export const refusalAnswer =
+	(challenger: Challenger) =>
+	(error: RequestRefused | CallError): Answer =>
+		answer(statusOf(error), errorJson(error), challengeOf(challenger, error))
+
+/** A Bearer challenge of `error`, by its challenger. */
+const bearerChallenge = (challenger: Challenger, error: ChallengeError): Answer["headers"] => {
+	switch (challenger.kind) {
+		case "plain":
+			return [["www-authenticate", error === "none" ? "Bearer" : `Bearer error="${error}"`]]
+		case "resource":
+			return [["www-authenticate", challenge(challenger.resource, error)]]
+	}
+}
+
+const challengeOf = (
+	challenger: Challenger,
+	error: RequestRefused | CallError
+): Answer["headers"] => {
 	if (error._tag !== "RequestRefused") {
 		return []
 	}
 	switch (error.kind) {
-		case "tokenExpired":
-			return [["www-authenticate", 'Bearer error="invalid_token"']]
+		case "noToken":
+			return bearerChallenge(challenger, "none")
 		case "unauthenticated":
-			return [["www-authenticate", "Bearer"]]
+		case "tokenExpired":
+			return bearerChallenge(challenger, "invalid_token")
+		case "insufficientScope":
+			return bearerChallenge(challenger, "insufficient_scope")
 		case "method":
 			return [["allow", "POST"]]
 		case "route":
 		case "origin":
 		case "forbidden":
+		case "verifierUnavailable":
 		case "inputTooLarge":
 		case "input":
 			return []
@@ -313,7 +346,9 @@ export const answerMcp = <S>(
 			return { status: 202, headers: [], body: { kind: "none" } } satisfies Answer
 		}
 		return yield* answerRequest(route, payload, era, message)
-	}).pipe(Effect.catch((refused: RequestRefused) => refused.pipe(refusalAnswer, Effect.succeed)))
+	}).pipe(
+		Effect.catch((refused: RequestRefused) => refused.pipe(refusalAnswer(plain), Effect.succeed))
+	)
 
 /** A JSON-RPC request's answer. */
 const answerRequest = <S>(

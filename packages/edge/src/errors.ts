@@ -27,10 +27,17 @@ export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
  * - `method`: an MCP endpoint's path, asked with another method than POST (405).
  * - `origin`: a browser's Origin that is none of the authorized parties, at an MCP endpoint (403; MCP 2026-07-28
  *   transports, "Servers MUST validate the Origin header").
- * - `unauthenticated`: no `Authorization: Bearer` token, or one Clerk did not sign for this application: a bad
- *   signature, another algorithm, an authorized party not configured, a session still pending (401).
- * - `tokenExpired`: the token's `exp` has passed, or its `nbf` has not come; a fresh token may pass (401).
+ * - `noToken`: no `Authorization: Bearer` token (401, a challenge with no error code: RFC 6750 §3.1).
+ * - `unauthenticated`: a token Clerk did not issue for this application or this resource: a bad signature, another
+ *   algorithm, an authorized party not configured, a session still pending; at an MCP endpoint, no Clerk OAuth grant,
+ *   one Clerk holds none by, revoked, delegated, or issued for another resource (401 `invalid_token`).
+ * - `tokenExpired`: the token's `exp` has passed, or its `nbf` has not come; a fresh token may pass (401
+ *   `invalid_token`).
+ * - `insufficientScope`: a grant for the MCP endpoint's resource lacking a scope it requires (403
+ *   `insufficient_scope`, RFC 6750 §3.1; MCP 2026-07-28 "Runtime Insufficient Scope Errors").
  * - `forbidden`: the session is Clerk's but its claims are not the endpoint's role's (403).
+ * - `verifierUnavailable`: Clerk's Backend API did not answer a grant's verify or a caller's attestation; nothing ran,
+ *   safe to call again (503).
  * - `inputTooLarge`: the body holds more bytes than the endpoint's input may (413).
  * - `input`: the body is no UTF-8 JSON text, or not the program's input (400).
  */
@@ -38,9 +45,12 @@ export type RefusalKind =
 	| "route"
 	| "method"
 	| "origin"
+	| "noToken"
 	| "unauthenticated"
 	| "tokenExpired"
+	| "insufficientScope"
 	| "forbidden"
+	| "verifierUnavailable"
 	| "inputTooLarge"
 	| "input"
 
@@ -59,9 +69,12 @@ export const refusalStatus: { readonly [K in RefusalKind]: number } = {
 	route: 404,
 	method: 405,
 	origin: 403,
+	noToken: 401,
 	unauthenticated: 401,
 	tokenExpired: 401,
+	insufficientScope: 403,
 	forbidden: 403,
+	verifierUnavailable: 503,
 	inputTooLarge: 413,
 	input: 400
 }

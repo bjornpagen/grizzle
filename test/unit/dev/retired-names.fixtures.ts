@@ -257,6 +257,8 @@ const bTree = "a B-tree, git's tree or a checkout's working tree, never a hierar
 const typeRecords = "TypeScript's records, a type's members, never a materialized nested result"
 const moduleLevel =
 	"English's module-level, a declaration's place in its module, never a schema layer"
+const oauthScope =
+	"an OAuth 2.0 scope (RFC 6749 §3.3), a token a grant holds and an MCP endpoint's protected resource requires, never a policy"
 const boundTag =
 	"the @unit and @scope tags of a bound's JSDoc (the indefensible-numbers skill), never a lock group or a policy"
 const provenance =
@@ -444,6 +446,11 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "packages/pg/bin/grizzle-pg.sh", phrase: "tree", why: gitTree },
 	{ file: "packages/pg/src/foreign-postmasters.ts", phrase: "tree", why: gitTree },
 	{ file: "packages/edge/src/clerk.ts", phrase: "scope", why: boundTag },
+	{ file: "packages/edge/src/errors.ts", phrase: "scope", why: oauthScope },
+	{ file: "packages/edge/src/mcp.ts", phrase: "scope", why: oauthScope },
+	{ file: "packages/edge/src/oauth/grant.ts", phrase: "scope", why: oauthScope },
+	{ file: "packages/edge/src/oauth/resource.ts", phrase: "scope", why: oauthScope },
+	{ file: "packages/edge/test/oauth.test.ts", phrase: "scope", why: oauthScope },
 	{ file: "packages/edge/src/clerk.ts", phrase: "unit", why: boundTag },
 	{ file: "packages/edge/src/mount.ts", phrase: "scope", why: scopeWord },
 	{ file: "packages/edge/src/node.ts", phrase: "scope", why: scopeWord },

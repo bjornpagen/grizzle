@@ -2,7 +2,7 @@ import * as R from "@bjornpagen/grizzle-run"
 import { jsonObject } from "@bjornpagen/grizzle-text/json"
 import { Effect } from "effect"
 import { RequestRefused } from "#edge/errors.ts"
-import { type Answer, refusalAnswer } from "#edge/mcp.ts"
+import { type Answer, plain, refusalAnswer } from "#edge/mcp.ts"
 
 /**
  * The Worker's one deploy route: `POST /.well-known/grizzle/cache-probe`, which runs the runtime's Hyperdrive cache
@@ -36,7 +36,7 @@ export const deployAdmitted = (request: Request, token: unknown): boolean =>
 	sameText(request.headers.get("authorization") ?? "", `Bearer ${token}`)
 
 /** The refusal of a probe request without the deploy token, whatever its method: one uniform 401. */
-export const probeRefused: Answer = refusalAnswer(
+export const probeRefused: Answer = refusalAnswer(plain)(
 	new RequestRefused({ kind: "unauthenticated", detail: "no deploy token" })
 )
 
@@ -51,7 +51,7 @@ export const answerProbe = (
 ): Effect.Effect<Answer, never, R.QueryDb | R.Deadline> => {
 	if (request.method !== "POST") {
 		return new RequestRefused({ kind: "method", detail: `${probePath} answers POST alone` }).pipe(
-			refusalAnswer,
+			refusalAnswer(plain),
 			Effect.succeed
 		)
 	}
@@ -67,6 +67,6 @@ export const answerProbe = (
 				])
 			}
 		})),
-		Effect.catch((unavailable) => unavailable.pipe(refusalAnswer, Effect.succeed))
+		Effect.catch((unavailable) => unavailable.pipe(refusalAnswer(plain), Effect.succeed))
 	)
 }

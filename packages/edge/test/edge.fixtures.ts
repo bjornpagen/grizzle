@@ -5,6 +5,7 @@ import {
 	isArray,
 	isObject,
 	type Json,
+	jsonArray,
 	jsonNull,
 	jsonNumber,
 	jsonObject,
@@ -14,7 +15,7 @@ import {
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Context, Effect, Layer, Order, Redacted, String as Str } from "effect"
 import type { Signature } from "effect/crypto"
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { Jwk, Jws } from "effect/jose"
 import {
 	author,
@@ -34,6 +35,7 @@ import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf, providing } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
 import { mount, type Mounted } from "#edge/mount.ts"
+import type { McpResources, ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { serveOracle } from "#edge/oracle.ts"
 import type { Hyperdrive } from "#edge/runtime.ts"
 import { clerkSessions } from "#edge/sessions.ts"
@@ -47,6 +49,208 @@ const issuer = "https://clerk.app.example"
  * reads, and no verdict rests on the wall clock: an expired token's window ends at 1, a not yet valid one's opens here.
  */
 const farFuture = 2 ** 40
+
+/**
+ * Where the fixture's MCP endpoint is reached: its declared protected resource, `/mcp/qti` of the public origin, its
+ * authorization server the Clerk instance, every grant holding `profile`.
+ */
+export const mcpOrigin = "https://edge.example"
+export const qtiResource = `${mcpOrigin}/mcp/qti`
+export const qtiDeclared: ResourceDeclaration = { uri: qtiResource, scopes: ["profile"] }
+export const resources: McpResources = {
+	authorizationServer: issuer,
+	endpoints: { qti: qtiDeclared }
+}
+
+/** The Organization every caller's attestation reads, and the Clerk instance's Backend API. */
+export const staffOrganization = "org_staff"
+const clerkApi = { apiUrl: "https://api.clerk.example", secretKey: "sk_test_fixture" } as const
+
+/** What Clerk's Backend API holds of one opaque OAuth access token, as its verify answers it. */
+interface HeldGrant {
+	readonly subject: string
+	readonly aud: ReadonlyArray<string>
+	readonly scopes: ReadonlyArray<string>
+	readonly revoked: boolean
+	readonly expired: boolean
+	readonly expiration: { readonly kind: "at"; readonly millis: number } | { readonly kind: "never" }
+	readonly act: boolean
+}
+
+const staffGrant: HeldGrant = {
+	subject: "user_2abc",
+	aud: [qtiResource],
+	scopes: ["profile", "email", "offline_access"],
+	revoked: false,
+	expired: false,
+	expiration: { kind: "at", millis: farFuture * 1000 },
+	act: false
+}
+
+/** A held grant as `POST /v1/oauth_applications/access_tokens/verify` answers it (Clerk's IdPOAuthAccessToken). */
+const grantJson = (token: string, g: HeldGrant): Json =>
+	jsonObject([
+		["object", "clerk_idp_oauth_access_token"],
+		["id", `${token}_id`],
+		["client_id", "client_fixture"],
+		["subject", g.subject],
+		["scopes", jsonArray(g.scopes)],
+		...(g.aud.length === 0 ? [] : [["aud", jsonArray(g.aud)] as const]),
+		["revoked", g.revoked],
+		["revocation_reason", jsonNull],
+		["expired", g.expired],
+		["expiration", g.expiration.kind === "at" ? jsonNumber(String(g.expiration.millis)) : jsonNull],
+		...(g.act ? [["act", jsonObject([["sub", "client_other"]])] as const] : []),
+		["created_at", jsonNumber("0")],
+		["updated_at", jsonNumber("0")]
+	])
+
+/**
+ * The grants the fixture's Clerk holds, by token: each answer of its verify, a status and a body. A token it holds
+ * none by is answered 404, as Clerk answers one (another instance's token among them).
+ */
+export const grants = {
+	staff: "oat_staff",
+	org: "oat_org",
+	elsewhere: "oat_elsewhere",
+	unbound: "oat_unbound",
+	expired: "oat_expired",
+	lapsed: "oat_lapsed",
+	inactive: "oat_inactive",
+	revoked: "oat_revoked",
+	unscoped: "oat_unscoped",
+	delegated: "oat_delegated",
+	endless: "oat_endless",
+	outage: "oat_outage",
+	unknown: "oat_another_instance",
+	visitor: "oat_visitor",
+	leak: "oat_leak",
+	activeText: "oat_active_text",
+	expirationText: "oat_expiration_text",
+	spacedScope: "oat_spaced_scope"
+} as const
+
+const heldGrants: ReadonlyMap<string, readonly [number, Json]> = new Map<
+	string,
+	readonly [number, Json]
+>([
+	...Arr.map(
+		[
+			[grants.staff, staffGrant],
+			[grants.org, { ...staffGrant, subject: "org_2abc" }],
+			[grants.elsewhere, { ...staffGrant, aud: ["https://other.example/mcp/qti"] }],
+			[grants.unbound, { ...staffGrant, aud: [] }],
+			[grants.expired, { ...staffGrant, expired: true }],
+			[grants.lapsed, { ...staffGrant, expiration: { kind: "at", millis: 1000 } }],
+			[grants.revoked, { ...staffGrant, revoked: true }],
+			[grants.unscoped, { ...staffGrant, scopes: ["email"] }],
+			[grants.delegated, { ...staffGrant, act: true }],
+			[grants.endless, { ...staffGrant, expiration: { kind: "never" } }],
+			[grants.visitor, { ...staffGrant, subject: "user_2visitor" }],
+			[grants.leak, { ...staffGrant, subject: "user_2leak" }],
+			[grants.spacedScope, { ...staffGrant, scopes: ["profile", "x admin"] }]
+		] satisfies ReadonlyArray<readonly [string, HeldGrant]>,
+		([token, g]): readonly [string, readonly [number, Json]] => [token, [200, grantJson(token, g)]]
+	),
+	[grants.inactive, [200, jsonObject([["active", false]])]],
+	[
+		grants.activeText,
+		[200, jsonObject([...asMembers(grantJson(grants.activeText, staffGrant)), ["active", "false"]])]
+	],
+	[
+		grants.expirationText,
+		[
+			200,
+			jsonObject([
+				...Arr.filter(
+					asMembers(grantJson(grants.expirationText, staffGrant)),
+					([k]) => k !== "expiration"
+				),
+				["expiration", "2099-01-01T00:00:00Z"]
+			])
+		]
+	],
+	[grants.outage, [503, jsonObject([["errors", jsonArray([])]])]]
+])
+
+/** An object's members, in order. */
+function asMembers(json: Json): ReadonlyArray<readonly [string, Json]> {
+	return isObject(json) ? Arr.fromIterable(json.members) : []
+}
+
+/**
+ * The staff Organization's members, by user, each with Clerk's role key. Asked for user_2leak, the model answers
+ * user_2abc's membership: a Clerk reading its filter otherwise, whose answer the edge must not attest to the asker.
+ */
+const staffMembers: ReadonlyMap<string, string> = new Map([["user_2abc", "org:admin"]])
+
+/** A JSON answer of `status`. */
+const clerkAnswer = (request: HttpClientRequest.HttpClientRequest, status: number, body: Json) =>
+	HttpClientResponse.fromWeb(
+		request,
+		new Response(writeJson(body), { status, headers: { "content-type": "application/json" } })
+	)
+
+/**
+ * A model of the instance's Backend API, as Clerk answers the edge's two reads: a request not bearing the secret key is
+ * refused 401; `POST /v1/oauth_applications/access_tokens/verify` answers the held grant of its body's
+ * `access_token`, 404 for none; `GET /v1/organizations/org_staff/memberships?user_id=` answers the user's one
+ * membership, or none.
+ */
+export const clerkBackend: HttpClient.HttpClient = HttpClient.make((request, url) =>
+	Effect.gen(function* () {
+		if (request.headers["authorization"] !== `Bearer ${clerkApi.secretKey}`) {
+			return clerkAnswer(request, 401, jsonObject([["errors", jsonArray([])]]))
+		}
+		if (
+			url.pathname === "/v1/oauth_applications/access_tokens/verify" &&
+			request.method === "POST"
+		) {
+			const web = yield* request.pipe(HttpClientRequest.toWeb, Effect.orDie)
+			const text = yield* Effect.promise(() => web.text())
+			const read = readJson(text)
+			const token =
+				read.tag === "Read" && isObject(read.value)
+					? read.value.members.get("access_token")
+					: undefined
+			const held = typeof token === "string" ? heldGrants.get(token) : undefined
+			return held === undefined
+				? clerkAnswer(request, 404, jsonObject([["errors", jsonArray([])]]))
+				: clerkAnswer(request, held[0], held[1])
+		}
+		if (
+			url.pathname === `/v1/organizations/${staffOrganization}/memberships` &&
+			request.method === "GET"
+		) {
+			const asked = url.searchParams.get("user_id") ?? ""
+			const user = asked === "user_2leak" ? "user_2abc" : asked
+			const role = staffMembers.get(user)
+			return clerkAnswer(
+				request,
+				200,
+				jsonObject([
+					[
+						"data",
+						jsonArray(
+							role === undefined
+								? []
+								: [
+										jsonObject([
+											["object", "organization_membership"],
+											["role", role],
+											["organization", jsonObject([["id", staffOrganization]])],
+											["public_user_data", jsonObject([["user_id", user]])]
+										])
+									]
+						)
+					],
+					["total_count", jsonNumber(role === undefined ? "0" : "1")]
+				])
+			)
+		}
+		return clerkAnswer(request, 404, jsonObject([["errors", jsonArray([])]]))
+	})
+)
 
 /** A Clerk instance's signing key: its private key, and its public key as the Dashboard's PEM. */
 interface InstanceKey {
@@ -194,15 +398,29 @@ const mcpSettings = { MEDIA_ORIGIN: "https://media.example.com" } as const
 const worker =
 	(store: Store, module: Endpoints<ModelDb>, lifetime: number) =>
 	(request: Request, env: Env): Promise<Response> =>
-		handlerOf<ModelDb | Signature.Signature>(module, mcpSettings)(request, {
+		handlerOf<ModelDb | Signature.Signature | HttpClient.HttpClient>(
+			module,
+			mcpSettings,
+			resources
+		)(request, {
 			sessions: clerkSessions({
-				issuer,
-				pem: env.CLERK_JWT_KEY,
-				authorizedParties: [appOrigin],
-				tokenLifetimeSeconds: lifetime
+				keys: {
+					issuer,
+					pem: env.CLERK_JWT_KEY,
+					authorizedParties: [appOrigin],
+					tokenLifetimeSeconds: lifetime
+				},
+				backend: clerkApi,
+				organizations: [staffOrganization]
 			}),
 			authorizedParties: [appOrigin],
-			provide: providing(Layer.merge(clerkCrypto, Layer.succeed(ModelDb, store)))
+			provide: providing(
+				Layer.mergeAll(
+					clerkCrypto,
+					Layer.succeed(HttpClient.HttpClient, clerkBackend),
+					Layer.succeed(ModelDb, store)
+				)
+			)
 		})
 
 const envOf = (k: Keys): Env => ({
@@ -288,7 +506,7 @@ const always = (): boolean => true
 
 /** A modern MCP request to MCP endpoint qti, its headers mirroring its body (MCP 2026-07-28 streamable-http), then edited. */
 const modernAs =
-	(capabilities: Json, session: SessionClaims) =>
+	(capabilities: Json, grant: string) =>
 	(
 		method: string,
 		params: ReadonlyArray<readonly [string, Json]>,
@@ -296,8 +514,9 @@ const modernAs =
 			mirrored: ReadonlyArray<readonly [string, string]>
 		) => ReadonlyArray<readonly [string, string]>
 	) =>
-	(k: Keys) =>
-		Effect.map(sessionToken(session, k.current), (token) => {
+	(_: Keys) =>
+		Effect.sync(() => {
+			const token = grant
 			const named = Arr.findFirst(params, ([key]) =>
 				method === "tools/call" ? key === "name" : method === "resources/read" && key === "uri"
 			)
@@ -331,12 +550,12 @@ const modernAs =
 			return post("/mcp/qti", writeJson(body), edit(mirrored))
 		})
 
-const modern = modernAs(jsonObject([]), activeSession)
+const modern = modernAs(jsonObject([]), grants.staff)
 
 /** A modern request of a client that declares form elicitation. */
 const formClient = modernAs(
 	jsonObject([["elicitation", jsonObject([["form", jsonObject([])]])]]),
-	activeSession
+	grants.staff
 )
 
 /** The confirmed tool's call of `args`, its answer `confirm` (none: the first round). */
@@ -368,10 +587,10 @@ const raw =
 		message: ReadonlyArray<readonly [string, Json]>,
 		headers: ReadonlyArray<readonly [string, string]>
 	) =>
-	(k: Keys) =>
-		Effect.map(sessionToken(activeSession, k.current), (token) =>
+	(_: Keys) =>
+		Effect.sync(() =>
 			post("/mcp/qti", writeJson(jsonObject([["jsonrpc", "2.0"], ...message])), [
-				bearer(token),
+				bearer(grants.staff),
 				...headers
 			])
 		)
@@ -413,7 +632,7 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		situation: "refused at the MCP endpoint",
 		...plain,
 		request: () => Effect.succeed(post(list, "{}", [])),
-		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
+		expected: { status: 401, body: refusal("noToken"), holds: "noToken" }
 	},
 	{
 		name: "a token of another instance's key",
@@ -627,45 +846,33 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		name: "MCP tools/list from a session whose claims are not the endpoint principal's",
 		situation: "refused at the MCP endpoint",
 		...plain,
-		request: modernAs(jsonObject([]), { ...activeSession, sub: "org_2abc" })(
-			"tools/list",
-			[],
-			asIs
-		),
+		request: modernAs(jsonObject([]), grants.org)("tools/list", [], asIs),
 		expected: { status: 403, body: refusal("forbidden"), holds: "forbidden" }
 	},
 	{
 		name: "MCP resources/list from a session whose claims are not the endpoint principal's",
 		situation: "refused at the MCP endpoint",
 		...plain,
-		request: modernAs(jsonObject([]), { ...activeSession, sub: "org_2abc" })(
-			"resources/list",
-			[],
-			asIs
-		),
+		request: modernAs(jsonObject([]), grants.org)("resources/list", [], asIs),
 		expected: { status: 403, body: refusal("forbidden"), holds: "forbidden" }
 	},
 	{
 		name: "MCP server/discover from a session whose claims are not the endpoint principal's",
 		situation: "refused at the MCP endpoint",
 		...plain,
-		request: modernAs(jsonObject([]), { ...activeSession, sub: "org_2abc" })(
-			"server/discover",
-			[],
-			asIs
-		),
+		request: modernAs(jsonObject([]), grants.org)("server/discover", [], asIs),
 		expected: { status: 403, body: refusal("forbidden"), holds: "forbidden" }
 	},
 	{
 		name: "an MCP body that is no JSON from a session whose claims are not the endpoint principal's (refused before the body is read)",
 		situation: "refused at the MCP endpoint",
 		...plain,
-		request: (k) =>
-			Effect.map(sessionToken({ ...activeSession, sub: "org_2abc" }, k.current), (token) =>
+		request: () =>
+			Effect.succeed(
 				post("/mcp/qti", "{", [
 					["accept", "application/json, text/event-stream"],
 					["mcp-protocol-version", "2026-07-28"],
-					bearer(token)
+					bearer(grants.org)
 				])
 			),
 		expected: { status: 403, body: refusal("forbidden"), holds: "forbidden" }
@@ -821,7 +1028,7 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		...plain,
 		request: modernAs(
 			jsonObject([["elicitation", jsonObject([["form", jsonNull]])]]),
-			activeSession
+			grants.staff
 		)(
 			"tools/call",
 			[
@@ -1038,14 +1245,14 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		situation: "refused at the MCP endpoint",
 		...plain,
 		request: () => Effect.succeed(post("/mcp/qti", "{}", [["mcp-protocol-version", "2026-07-28"]])),
-		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
+		expected: { status: 401, body: refusal("noToken"), holds: "noToken" }
 	},
 	{
 		name: "claims in an x-oracle-claims header, no bearer token (a production host reads no such header)",
 		situation: "refused at the MCP endpoint",
 		...plain,
 		request: () => Effect.succeed(post(list, "{}", [["x-oracle-claims", '{"sub":"user_2abc"}']])),
-		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
+		expected: { status: 401, body: refusal("noToken"), holds: "noToken" }
 	},
 	{
 		name: "a GET of an MCP endpoint",
@@ -1080,6 +1287,44 @@ export const answered = (
 					: yield* Effect.die(`no JSON answer: ${text}`)
 		return { status: response.status, json, headers: response.headers }
 	})
+
+/**
+ * A request answered by the fixture's Worker over a fresh store holding item i_a, its request made with the test
+ * instance's keys (a browser's session token among its makers): its status, its headers and its body's text.
+ */
+export const workerAnswer = (
+	request: (session: {
+		readonly token: Effect.Effect<string>
+		readonly post: typeof post
+	}) => Effect.Effect<Request>
+): Effect.Effect<{ readonly status: number; readonly headers: Headers; readonly text: string }> =>
+	Effect.gen(function* () {
+		const k = yield* keys
+		const store: Store = { items: new Map([["i_a", { id: "i_a", title: "a" }]]), reachable: true }
+		const sent = yield* request({ token: sessionToken(activeSession, k.current), post })
+		const response = yield* Effect.promise(() =>
+			worker(store, endpoints, farFuture)(sent, envOf(k))
+		)
+		const text = yield* Effect.promise(() => response.text())
+		return { status: response.status, headers: response.headers, text }
+	})
+
+/** The fixture's Clerk sessions, over its Backend API model, as a production mount builds them. */
+export const fixtureSessions = (secretKey: string) =>
+	Effect.map(keys, (k) =>
+		clerkSessions({
+			keys: {
+				issuer,
+				pem: envOf(k).CLERK_JWT_KEY,
+				authorizedParties: [appOrigin],
+				tokenLifetimeSeconds: farFuture
+			},
+			backend: { apiUrl: clerkApi.apiUrl, secretKey },
+			organizations: [staffOrganization]
+		})
+	)
+
+export { clerkApi, issuer }
 
 /** A module the engine never emits, by what breaks it, each one mutation of the fixture module. */
 interface BrokenModule {
@@ -1291,7 +1536,17 @@ export const brokenSettings: ReadonlyArray<{
 /** Whether mounting the fixture module with `settings` throws. */
 export const settingsRefused = (settings: { readonly [name: string]: string }): boolean => {
 	try {
-		handlerOf(endpoints, settings)
+		handlerOf(endpoints, settings, resources)
+		return false
+	} catch {
+		return true
+	}
+}
+
+/** Whether mounting the fixture module with `declared` as its MCP endpoints' resources throws. */
+export const resourcesRefused = (declared: McpResources): boolean => {
+	try {
+		handlerOf(endpoints, mcpSettings, declared)
 		return false
 	} catch {
 		return true
@@ -1301,7 +1556,7 @@ export const settingsRefused = (settings: { readonly [name: string]: string }): 
 /** Whether mounting `module` throws, as a Worker's module evaluation would. */
 export const mountRefuses = (module: Endpoints<ModelDb>): boolean => {
 	try {
-		handlerOf(module, mcpSettings)
+		handlerOf(module, mcpSettings, resources)
 		return false
 	} catch {
 		return true
@@ -1435,7 +1690,10 @@ export const hostAnswer = (
 				issuer,
 				jwtKey: (e: Env) => e.CLERK_JWT_KEY,
 				authorizedParties: [appOrigin],
-				tokenLifetimeSeconds: farFuture
+				tokenLifetimeSeconds: farFuture,
+				apiUrl: clerkApi.apiUrl,
+				secretKey: () => clerkApi.secretKey,
+				organizations: []
 			} as const
 			const token = yield* sessionToken(activeSession, k.current)
 			const credential =
@@ -1456,6 +1714,7 @@ export const hostAnswer = (
 				case "workers' cache probe": {
 					const mounted = mount(runtimeEndpoints, {
 						clerk,
+						mcpResources: { qti: qtiDeclared },
 						mcpSettings,
 						kind: "workers",
 						host: {
@@ -1480,6 +1739,7 @@ export const hostAnswer = (
 				case "node over HTTP": {
 					const node = mount(runtimeEndpoints, {
 						clerk,
+						mcpResources: { qti: qtiDeclared },
 						mcpSettings,
 						kind: "node",
 						host: { env, connection: { connectionString: unreachable }, deploymentId: "test" }
@@ -1501,6 +1761,7 @@ export const hostAnswer = (
 				case "vercel": {
 					const vercel = mount(runtimeEndpoints, {
 						clerk,
+						mcpResources: { qti: qtiDeclared },
 						mcpSettings,
 						kind: "vercel",
 						host: {

@@ -1,12 +1,25 @@
 import { type JsonObject, writeJson } from "@bjornpagen/grizzle-text/json"
-import { Context, Effect, type Layer, Result } from "effect"
+import { Array as Arr, Context, Effect, type Layer, Record as Rec, Result } from "effect"
 import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as Http from "effect/http"
 import { requestJson } from "#edge/body.ts"
 import { type CallError, RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
-import { type Answer, answerMcp, originAdmitted, refusalAnswer } from "#edge/mcp.ts"
-import { callEndpoint, type Tables, tablesOf } from "#edge/serve.ts"
+import {
+	type Answer,
+	answerMcp,
+	type Challenger,
+	originAdmitted,
+	plain,
+	refusalAnswer
+} from "#edge/mcp.ts"
+import {
+	metadataDocument,
+	type ProtectedResource,
+	protectedResource,
+	type McpResources
+} from "#edge/oauth/resource.ts"
+import { callEndpoint, type McpRoute, type Tables, tablesOf } from "#edge/serve.ts"
 import type { Sessions } from "#edge/sessions.ts"
 
 /**
@@ -46,34 +59,114 @@ export const webResponse = (answer: Answer): Response => {
 }
 
 const refused = (kind: RequestRefused["kind"], detail: string): Effect.Effect<Answer> =>
-	new RequestRefused({ kind, detail }).pipe(refusalAnswer, Effect.succeed)
+	new RequestRefused({ kind, detail }).pipe(refusalAnswer(plain), Effect.succeed)
 
-/** Where a routed request goes: an endpoint's call or an MCP endpoint's exchange, or its refusal before any service is built. */
+/**
+ * Where a routed request goes, before any service is built: an answer of its own (a refusal, or a protected resource's
+ * metadata, which no credential opens); or a mounted call or exchange, its caller verified as its endpoint's credential
+ * admits (`verify`), every refusal challenged as its endpoint challenges (`challenger`).
+ */
 type Routed<S> =
-	| { readonly tag: "refused"; readonly answer: Effect.Effect<Answer> }
+	| { readonly tag: "answered"; readonly answer: Effect.Effect<Answer> }
 	| {
 			readonly tag: "mounted"
+			readonly verify: (sessions: Sessions<S>) => Effect.Effect<JsonObject, RequestRefused, S>
+			readonly challenger: Challenger
 			readonly answer: (payload: JsonObject) => Effect.Effect<Answer, RequestRefused | CallError, S>
 	  }
 
+/** An MCP endpoint mounted as an OAuth 2.1 protected resource: its route and its resource. */
+interface ProtectedMcp<S> {
+	readonly route: McpRoute<S>
+	readonly resource: ProtectedResource
+}
+
 /**
- * A request's route, in this order, each refusal before anything after it runs and before any service is built: its
- * path (an endpoint's or an MCP endpoint's, else `route`); its method (POST, else `method`); an MCP endpoint's Origin (an authorized
- * party's or none, else `origin`).
+ * A module's routes: its tables, its MCP endpoints by their resource's path (each is reached at the path of the
+ * resource it declares, never at a path of grizzle's own shape), and their resources by their metadata path.
  */
-const route = <S>(tables: Tables<S>, serving: Serving<S>, request: Request): Routed<S> => {
+interface Routes<S> {
+	readonly tables: Tables<S>
+	readonly mcp: ReadonlyMap<string, ProtectedMcp<S>>
+	readonly metadata: ReadonlyMap<string, ProtectedResource>
+}
+
+/**
+ * A module's routes, each MCP endpoint at the protected resource `resources` declares for it by name, or the first
+ * fault: an MCP endpoint declaring no resource, a declaration naming no MCP endpoint, a resource that is no canonical
+ * one (protectedResource), or a path two routes would answer (a resource's or its metadata's, another resource's or an
+ * endpoint's).
+ */
+const routesOf = <S>(
+	tables: Tables<S>,
+	resources: McpResources
+): Result.Result<Routes<S>, string> =>
+	Result.gen(function* () {
+		const mcp = new Map<string, ProtectedMcp<S>>()
+		const metadata = new Map<string, ProtectedResource>()
+		const taken = (path: string): boolean =>
+			tables.endpoints.has(path) || mcp.has(path) || metadata.has(path)
+		for (const route of tables.mcpEndpoints.values()) {
+			const name = route.mcp.name
+			const declared = Rec.get(resources.endpoints, name)
+			if (declared._tag === "None") {
+				return yield* Result.fail(`MCP endpoint ${name} declares no protected resource`)
+			}
+			const resource = yield* protectedResource(declared.value, resources.authorizationServer)
+			if (taken(resource.path) || taken(resource.metadataPath)) {
+				return yield* Result.fail(
+					`MCP endpoint ${name}'s resource ${resource.uri} is at a path another route answers`
+				)
+			}
+			mcp.set(resource.path, { route, resource })
+			metadata.set(resource.metadataPath, resource)
+		}
+		const named = new Set(
+			Arr.map(Arr.fromIterable(tables.mcpEndpoints.values()), (r) => r.mcp.name)
+		)
+		const unnamed = Arr.filter(Rec.keys(resources.endpoints), (name) => !named.has(name))
+		if (unnamed.length > 0) {
+			return yield* Result.fail(
+				`the mount declares resources of no MCP endpoint: ${Arr.join(unnamed, ", ")}`
+			)
+		}
+		return { tables, mcp, metadata }
+	})
+
+/**
+ * A protected resource's metadata document (RFC 9728 §3.1, §3.2): a GET answers it, 200 and `application/json`, to
+ * anyone, before any credential; another method, 405 naming GET.
+ */
+const metadataAnswer = (request: Request, resource: ProtectedResource): Answer =>
+	request.method === "GET"
+		? { status: 200, headers: [], body: { kind: "json", json: metadataDocument(resource) } }
+		: { status: 405, headers: [["allow", "GET"]], body: { kind: "none" } }
+
+/**
+ * A request's route, in this order, each refusal before anything after it runs and before any service is built: a
+ * protected resource's metadata path (its document); its path (an endpoint's or an MCP endpoint's, else `route`); its
+ * method (POST, else `method`); an MCP endpoint's Origin (an authorized party's or none, else `origin`). An HTTP
+ * endpoint's caller is a Clerk session; an MCP endpoint's, at its resource's path, a grant for its resource.
+ */
+const route = <S>(routes: Routes<S>, serving: Serving<S>, request: Request): Routed<S> => {
 	const path = new URL(request.url).pathname
-	const endpoint = tables.endpoints.get(path)
-	const mcp = tables.mcpEndpoints.get(path)
+	const described = routes.metadata.get(path)
+	if (described !== undefined) {
+		return { tag: "answered", answer: Effect.succeed(metadataAnswer(request, described)) }
+	}
+	const endpoint = routes.tables.endpoints.get(path)
+	const mcp = routes.mcp.get(path)
 	if (endpoint === undefined && mcp === undefined) {
-		return { tag: "refused", answer: refused("route", `no endpoint is at ${path}`) }
+		return { tag: "answered", answer: refused("route", `no endpoint is at ${path}`) }
 	}
 	if (request.method !== "POST") {
-		return { tag: "refused", answer: refused("method", `${path} answers POST alone`) }
+		return { tag: "answered", answer: refused("method", `${path} answers POST alone`) }
 	}
 	if (endpoint !== undefined) {
 		return {
 			tag: "mounted",
+			verify: (sessions) => sessions.endpoint(request),
+			challenger: plain,
 			answer: (payload) =>
 				callEndpoint(endpoint, payload, requestJson(request, endpoint.endpoint.maxBodyBytes)).pipe(
 					Effect.map((output): Answer => ({
@@ -85,25 +178,37 @@ const route = <S>(tables: Tables<S>, serving: Serving<S>, request: Request): Rou
 		}
 	}
 	if (mcp !== undefined && originAdmitted(request, serving.authorizedParties)) {
-		return { tag: "mounted", answer: (payload) => answerMcp(mcp, payload, request) }
+		return {
+			tag: "mounted",
+			verify: (sessions) => sessions.mcp(request, mcp.resource),
+			challenger: { kind: "resource", resource: mcp.resource },
+			answer: (payload) => answerMcp(mcp.route, payload, request)
+		}
 	}
-	return { tag: "refused", answer: refused("origin", "the Origin is no authorized party") }
+	return { tag: "answered", answer: refused("origin", "the Origin is no authorized party") }
 }
 
 /**
- * The Web handler serving an endpoints module: every HTTP endpoint and MCP endpoint the module lists, and nothing else
- * (docs/edge.md). The module's tables are built here, once, and a module that is no engine's output (serve.ts mounted)
- * throws, so a host over it never starts. A request is routed first (route), refused there before any service is
- * built; a routed one is mounted with its services (Serving.provide): its session verified before any byte of its body
- * is read, then its call or exchange.
+ * The Web handler serving an endpoints module: every HTTP endpoint and MCP endpoint the module lists, each MCP
+ * endpoint's protected resource metadata (RFC 9728), and nothing else (docs/edge.md). The module's tables and its MCP
+ * endpoints' resources (each the one `resources` declares for it, reached at its path) are built here, once, and a module that is no engine's
+ * output (serve.ts tablesOf), or a resource configuration that names no canonical resource, throws, so a host over it
+ * never starts. A request is routed first (route), answered there before any service is built; a routed one is mounted
+ * with its services (Serving.provide): its caller verified as its endpoint admits before any byte of its body is read,
+ * then its call or exchange.
  */
 export const handlerOf = <S>(
 	module: Endpoints<S>,
-	mcpSettings: { readonly [name: string]: string }
+	mcpSettings: { readonly [name: string]: string },
+	resources: McpResources
 ): Handler<S> => {
 	const tables = Result.getOrThrowWith(
 		tablesOf(module, mcpSettings),
 		(fault) => new Error(`grizzle-edge: the endpoints module is not the engine's: ${fault}`)
+	)
+	const routes = Result.getOrThrowWith(
+		routesOf(tables, resources),
+		(fault) => new Error(`grizzle-edge: the MCP endpoints' protected resource: ${fault}`)
 	)
 	const appFor = (serving: Serving<S>) =>
 		Effect.gen(function* () {
@@ -111,13 +216,17 @@ export const handlerOf = <S>(
 			if (!(source instanceof Request)) {
 				return yield* Effect.die("unreachable: a Web handler's request is a Request")
 			}
-			const routed = route(tables, serving, source)
+			const routed = route(routes, serving, source)
 			const answered =
-				routed.tag === "refused"
+				routed.tag === "answered"
 					? yield* routed.answer
 					: yield* serving
-							.provide(Effect.flatMap(serving.sessions.verify(source), routed.answer))
-							.pipe(Effect.catch((error) => error.pipe(refusalAnswer, Effect.succeed)))
+							.provide(Effect.flatMap(routed.verify(serving.sessions), routed.answer))
+							.pipe(
+								Effect.catch((error) =>
+									error.pipe(refusalAnswer(routed.challenger), Effect.succeed)
+								)
+							)
 			return toResponse(answered)
 		})
 	return (request, serving) =>

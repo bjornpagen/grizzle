@@ -77,16 +77,17 @@ export const insertItem: R.Write<Item, { readonly inserted: Item }, "Item.key", 
 	refusals: []
 }
 
-/** The author's claims: a verified payload's `sub`, a `user_` id. */
+/** The author's claims: a verified credential's `token.sub`, a `user_` id (its claims declaration's source: the token). */
 export const author: R.Role<"author", AuthorClaims> = {
 	name: "author",
 	dbRole: "qti_author",
 	json: (claims) => writeJson(jsonObject([["sub", claims.sub]])),
 	claims: (payload) => {
-		const sub = payload.members.get("sub")
+		const token = payload.members.get("token")
+		const sub = token !== undefined && isObject(token) ? token.members.get("sub") : undefined
 		return typeof sub === "string" && isIdOf("user_", sub)
 			? encoded({ sub })
-			: refused(["sub"], "is no user_ id")
+			: refused(["token", "sub"], "is no user_ id")
 	}
 }
 

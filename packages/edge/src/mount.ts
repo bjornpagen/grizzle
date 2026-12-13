@@ -1,17 +1,20 @@
 import * as R from "@bjornpagen/grizzle-run"
-import { Duration, Effect, Layer, type Scope } from "effect"
+import { Duration, Effect, Layer, Result, type Scope } from "effect"
 import type { Signature } from "effect/crypto"
+import { FetchHttpClient, type HttpClient } from "effect/http"
 import type * as Pg from "pg"
 import type { Query } from "#edge/authorize.ts"
-import { type ClerkConfig, type ClerkKeys, clerkCrypto } from "#edge/clerk.ts"
+import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { type Handler, handlerOf, providing, webResponse } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
-import { refusalAnswer } from "#edge/mcp.ts"
+import { plain, refusalAnswer } from "#edge/mcp.ts"
 import { listen } from "#edge/node.ts"
+import { backendConfig } from "#edge/oauth/backend.ts"
+import type { ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { answerProbe, deployAdmitted, probePath, probeRefused } from "#edge/probe.ts"
 import type { Hyperdrive, WorkerContext } from "#edge/runtime.ts"
-import { clerkSessions } from "#edge/sessions.ts"
+import { type ClerkSources, clerkSessions } from "#edge/sessions.ts"
 
 /**
  * Where a module is mounted (Hosts, by kind), each host with what its database service needs (docs/edge.md "Hosts"):
@@ -63,16 +66,27 @@ export interface NodeMounted extends Mounted {
 	readonly listen: (port: number) => Effect.Effect<string, never, Scope.Scope>
 }
 
-const clerkKeys = <Env>(clerk: ClerkConfig<Env>, env: Env): ClerkKeys => ({
-	issuer: clerk.issuer,
-	pem: clerk.jwtKey(env),
-	authorizedParties: clerk.authorizedParties,
-	tokenLifetimeSeconds: clerk.tokenLifetimeSeconds
+const clerkSources = <Env>(clerk: ClerkConfig<Env>, env: Env): ClerkSources => ({
+	keys: {
+		issuer: clerk.issuer,
+		pem: clerk.jwtKey(env),
+		authorizedParties: clerk.authorizedParties,
+		tokenLifetimeSeconds: clerk.tokenLifetimeSeconds
+	},
+	backend: { apiUrl: clerk.apiUrl, secretKey: clerk.secretKey(env) },
+	organizations: clerk.organizations
 })
+
+/** What a request verifies its caller with: Web Crypto for session tokens, the platform's fetch
+ * (FetchHttpClient) for Clerk's Backend API. */
+const clerkServices: Layer.Layer<Signature.Signature | HttpClient.HttpClient> = Layer.merge(
+	clerkCrypto,
+	FetchHttpClient.layer
+)
 
 const workers = <Env>(
 	module: Endpoints<Query>,
-	handler: Handler<Query | Signature.Signature>,
+	handler: Handler<Query | Signature.Signature | HttpClient.HttpClient>,
 	clerk: ClerkConfig<Env>,
 	host: WorkersHost<Env>
 ): Worker<Env> => {
@@ -85,7 +99,7 @@ const workers = <Env>(
 				R.CloudflareDb.isolate(module.login, deployment)
 			)
 			const services = Layer.merge(
-				clerkCrypto,
+				clerkServices,
 				R.CloudflareDb.layer(isolate, {
 					connectionString: host.hyperdrive(env).connectionString,
 					waitUntil: (promise) => context.waitUntil(promise)
@@ -101,13 +115,13 @@ const workers = <Env>(
 				)
 				return Effect.runPromise(
 					probed.pipe(
-						Effect.catch((unavailable) => unavailable.pipe(refusalAnswer, Effect.succeed)),
+						Effect.catch((unavailable) => unavailable.pipe(refusalAnswer(plain), Effect.succeed)),
 						Effect.map(webResponse)
 					)
 				)
 			}
 			return handler(request, {
-				sessions: clerkSessions(clerkKeys(clerk, env)),
+				sessions: clerkSessions(clerkSources(clerk, env)),
 				authorizedParties: clerk.authorizedParties,
 				provide: (self) => providing(services)(self.pipe(R.Deadline.within(sla)))
 			})
@@ -118,14 +132,14 @@ const workers = <Env>(
 /** A long-lived process's mount over its pools (built once, kept), every call within the login's SLA. */
 const pooled = <Env>(
 	module: Endpoints<Query>,
-	handler: Handler<Query | Signature.Signature>,
+	handler: Handler<Query | Signature.Signature | HttpClient.HttpClient>,
 	clerk: ClerkConfig<Env>,
 	env: Env,
 	pools: Layer.Layer<R.QueryDb | R.CopyDb>
 ): Mounted => {
 	const sla = Duration.millis(module.login.slaMillis)
-	const services = kept(pools.pipe(Layer.merge(clerkCrypto)))
-	const sessions = clerkSessions(clerkKeys(clerk, env))
+	const services = kept(pools.pipe(Layer.merge(clerkServices)))
+	const sessions = clerkSessions(clerkSources(clerk, env))
 	return {
 		fetch: (request) =>
 			handler(request, {
@@ -154,7 +168,7 @@ interface MountedBy<Env> {
 /** Each host's mount, by its kind. */
 const mounters = <Env>(
 	module: Endpoints<Query>,
-	handler: Handler<Query | Signature.Signature>,
+	handler: Handler<Query | Signature.Signature | HttpClient.HttpClient>,
 	clerk: ClerkConfig<Env>
 ): { readonly [K in keyof Hosts<Env>]: (host: Hosts<Env>[K]) => MountedBy<Env>[K] } => ({
 	workers: (host) => workers(module, handler, clerk, host),
@@ -189,24 +203,34 @@ const mounters = <Env>(
 })
 
 /**
- * Mounts an endpoints module on its host (Host), every request's session a verified Clerk session token, every call
+ * Mounts an endpoints module on its host (Host), every HTTP endpoint's caller a verified Clerk session token, every MCP
+ * endpoint an OAuth 2.1 protected resource whose caller is a Clerk OAuth grant issued for it (sessions.ts), every call
  * run by grizzle's runtime within the login's SLA (R.Deadline), the module's tables built once (host.ts handlerOf).
- * `mcpSettings` binds, at deploy, each CSP setting the module's apps name (an origin per deployment, such as a
- * signed media host); a setting left unbound, bound to no origin, or bound where no app names it throws here.
- * The host's kind decides what it answers: a Worker (`workers`), a Node process's handler and server (`node`), a
- * Vercel function's handler (`vercel`).
+ * `mcpResources` declares, by MCP endpoint name, each one's protected resource: its URI whole, the one Clerk issues
+ * grants for (RFC 8707), at whose path the endpoint is reached and beside which its metadata is answered
+ * (`/.well-known/oauth-protected-resource` and the path, RFC 9728 §3.1), and the scopes every grant must hold; the
+ * Clerk instance is their authorization server. Every MCP endpoint declares one, and a declaration naming none throws.
  */
 export const mount = <Env, K extends keyof Hosts<Env>>(
 	module: Endpoints<Query>,
 	options: {
 		readonly clerk: ClerkConfig<Env>
+		readonly mcpResources: { readonly [mcp: string]: ResourceDeclaration }
 		readonly mcpSettings: { readonly [name: string]: string }
 		readonly kind: K
 		readonly host: Hosts<Env>[K]
 	}
-): MountedBy<Env>[K] =>
-	mounters(
+): MountedBy<Env>[K] => {
+	Result.getOrThrowWith(
+		backendConfig(options.clerk.apiUrl, options.clerk.organizations),
+		(fault) => new Error(`grizzle-edge: the Clerk configuration: ${fault}`)
+	)
+	return mounters(
 		module,
-		handlerOf<Query | Signature.Signature>(module, options.mcpSettings),
+		handlerOf<Query | Signature.Signature | HttpClient.HttpClient>(module, options.mcpSettings, {
+			authorizationServer: options.clerk.issuer,
+			endpoints: options.mcpResources
+		}),
 		options.clerk
 	)[options.kind](options.host)
+}
