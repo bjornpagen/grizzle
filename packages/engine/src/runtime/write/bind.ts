@@ -1135,7 +1135,7 @@ const boundStatements = (
 	const stageStep = (name: string): Result.Result<StageStep, StageBound | EncodingFailure> => {
 		const stage = defined(flight.stages.get(name), `stage ${name} of the write`)
 		return Result.flatMap(stagedDocument(flight, encoded, name, 0), (d) =>
-			Result.map(copyRows(stage.input, [d]), (rows): StageStep => ({ stage: stage.texts, rows }))
+			Result.map(copyRows(stage.input, d), (rows): StageStep => ({ stage: stage.texts, rows }))
 		)
 	}
 	/** Every stage a statement before the one being sent reads, which the flight copied already. */

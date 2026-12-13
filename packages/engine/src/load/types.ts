@@ -50,6 +50,7 @@ import type {
 	StageCopy,
 	StagedRead
 } from "#compiler/sql/ast.ts"
+import { stageDocument, stageOrdinal } from "#compiler/sql/print.ts"
 
 declare const docOrdinalBrand: unique symbol
 
@@ -63,12 +64,12 @@ export type DocOrdinal = number & { readonly [docOrdinalBrand]: true }
 export const docOrdinal = nominal<number, DocOrdinal>()
 
 /**
- * The columns every stage holds beside its input's own, by their names in the stage: `document`, the row's document's
- * ordinal (DocOrdinal), and `row`, the row's ordinal in the apply's concatenation of the input, document-major, from 1,
- * the ordinal the per-call statements read a stage by. A stage's key is (document, row), so a row of a stage names its
- * document.
+ * The columns every stage holds beside its input's own, by their names in the stage, as the stage's DDL names them
+ * (sql/print.ts stageDocument, stageOrdinal, the one statement of each name): `document`, the row's document's ordinal
+ * (DocOrdinal), and `row`, the row's ordinal in the apply's concatenation of the input, document-major, from 1, the
+ * ordinal the per-call statements read a stage by. A row of a stage names its document.
  */
-export const stageOrdinals = { document: "load_document", row: "o" } as const
+export const stageOrdinals = { document: stageDocument, row: stageOrdinal } as const
 
 /** A column of a stage past its ordinals: one field of its input, by its column's name and type. */
 export interface StageColumn {
