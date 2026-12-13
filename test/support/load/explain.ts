@@ -154,10 +154,35 @@ export const deletersOf = (installation: Installation): ReadonlyArray<Deleter> =
 	)
 
 /**
+ * The advice a deleter's statements are planned under, each its own mode: none, as an installation of no advice
+ * (Unadvised, stock PostgreSQL without pg_plan_advice) runs them, its DELETE a Tid Scan by WHERE CURRENT OF alone; and,
+ * where the deleter carries advice (its SET clause, sql/print.ts adviceClause), that advice, as an advised installation
+ * runs them. Each mode is the transaction's setting of the advice, the session's own default for none.
+ */
+const adviceModes = (
+	fn: PlFunction
+): ReadonlyArray<{
+	readonly label: string
+	readonly set: string
+	readonly params: ReadonlyArray<string>
+}> => [
+	{ label: "advice absent", set: `SET LOCAL ${adviceSettingName} TO DEFAULT`, params: [] },
+	...(typeof fn.advice === "string"
+		? [
+				{
+					label: "under its own advice",
+					set: "SELECT pg_catalog.set_config($1::text, $2::text, true)",
+					params: [adviceSettingName, fn.advice]
+				}
+			]
+		: [])
+]
+
+/**
  * The generic plans of the statements of each deleter of `deleters` a load file's statements call (a stored-row delete
  * is a PERFORM of its relation's deleter), which an EXPLAIN of the calling statement does not show: a deleter called
- * where a statement's text names it (printObjectName), planned under the advice it carries (its SET clause, sql/print.ts
- * adviceClause), SET LOCAL in the planning transaction: its cursor's query as PL/pgSQL hands it the planner (sql/bind.ts
+ * where a statement's text names it (printObjectName), planned in each of its advice modes (adviceModes), each plan's
+ * text led by its mode: its cursor's query as PL/pgSQL hands it the planner (sql/bind.ts
  * plannedOf), its argument a typed placeholder, FOR UPDATE OF its locked alias as its declaration states it, and, the
  * cursor declared over that query with its argument NULL (no row), its DELETE WHERE CURRENT OF it.
  */
@@ -172,35 +197,38 @@ const deleterPlans = (
 				Arr.some(statements, ({ text }) => Str.includes(printObjectName(fn.name))(text.sql))
 			),
 			({ fn, each }) =>
-				Effect.gen(function* () {
-					if (typeof fn.advice === "string") {
-						yield* session.query("SELECT pg_catalog.set_config($1::text, $2::text, true)", [
-							adviceSettingName,
-							fn.advice
-						])
-					}
-					const planned = plannedOf({ ...fn, body: { ...fn.body, body: [each] } }, undefined)
-					const cursors = Arr.map(planned, ({ sql, params }) => ({
-						sql: `${sql} FOR UPDATE OF ${quoteIdent(each.lockOf)}`,
-						params
-					}))
-					for (const cursor of cursors) {
-						yield* session.query(
-							`DECLARE ${quoteIdent(each.cursor)} CURSOR FOR ${cursor.sql}`,
-							Array.from({ length: cursor.params }, () => null)
-						)
-					}
-					const queries = yield* Effect.forEach(cursors, ({ sql, params }) =>
-						explained(session, sql, params)
-					)
-					const deleted = yield* explained(
-						session,
-						`DELETE FROM ${printObjectName(each.table)} WHERE CURRENT OF ${quoteIdent(each.cursor)}`,
-						0
-					)
-					yield* session.query(`CLOSE ${quoteIdent(each.cursor)}`, [])
-					return [...queries, deleted]
-				})
+				Effect.map(
+					Effect.forEach(adviceModes(fn), (mode) =>
+						Effect.gen(function* () {
+							yield* session.query(mode.set, mode.params)
+							const planned = plannedOf({ ...fn, body: { ...fn.body, body: [each] } }, undefined)
+							const cursors = Arr.map(planned, ({ sql, params }) => ({
+								sql: `${sql} FOR UPDATE OF ${quoteIdent(each.lockOf)}`,
+								params
+							}))
+							for (const cursor of cursors) {
+								yield* session.query(
+									`DECLARE ${quoteIdent(each.cursor)} CURSOR FOR ${cursor.sql}`,
+									Array.from({ length: cursor.params }, () => null)
+								)
+							}
+							const queries = yield* Effect.forEach(cursors, ({ sql, params }) =>
+								explained(session, sql, params)
+							)
+							const deleted = yield* explained(
+								session,
+								`DELETE FROM ${printObjectName(each.table)} WHERE CURRENT OF ${quoteIdent(each.cursor)}`,
+								0
+							)
+							yield* session.query(`CLOSE ${quoteIdent(each.cursor)}`, [])
+							return Arr.map([...queries, deleted], (plan) => ({
+								...plan,
+								text: `[${mode.label}] ${plan.text}`
+							}))
+						})
+					),
+					Arr.flatten
+				)
 		),
 		Arr.flatten
 	)
