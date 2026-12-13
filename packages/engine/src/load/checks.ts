@@ -124,6 +124,7 @@ import {
 	domainPredicate,
 	eq,
 	exists,
+	gt,
 	imageDiffers,
 	lit,
 	lt,
@@ -677,7 +678,7 @@ const stagedValue = (read: StagedRead): Expr => {
  * trigger's; and where a row meets it (`when`).
  */
 interface Refuser {
-	/** Built at each place it stands, as every sub-link is (sql/build.ts exists). */
+	/** Built once, at the one place it stands (`refusedRows`). */
 	readonly when: () => Expr
 	readonly state: Sqlstate
 	readonly owner: string
@@ -688,29 +689,64 @@ interface Refuser {
 const text = (value: string): Expr => lit.text(value, types.text)
 
 /**
- * `refusers` as one row's refusal, tried in order: whether a row meets any (`met`), and the owner and constraint of the
- * first it meets, each a CASE whose WHENs run in order, so a refuser placed after another reads only rows the earlier
- * passed (a row type's whole cast after its attributes').
+ * The refusals of the rows `from` reads where `where` holds, each row's refusal the first of `refusers` it meets, tried
+ * in order, so a refuser placed after another reads only rows the earlier passed (a row type's whole cast after its
+ * attributes'); only rows that meet one where `met` is `first`, every row `where` keeps otherwise. Each refuser's
+ * `when` is stated once, in one CASE of a fenced level that numbers the first it meets (0 where none), and its owner,
+ * constraint and state are read off that number, constants a simple CASE picks, so no sub-link of a `when` (a set
+ * map, a probe) is built more than once a statement:
+ *
+ *   SELECT f.document, CASE f.i WHEN 1 THEN '<state>' … ELSE '' END AS state, … owner, … constraint, f.witness
+ *     FROM (SELECT <document>, <witness>, CASE WHEN <when 1> THEN 1 … ELSE 0 END AS i FROM <from> WHERE <where>
+ *     OFFSET 0) AS f [WHERE f.i > 0]
  */
-const firstRefuser = (
-	refusers: NonEmptyReadonlyArray<Refuser>
-): {
-	readonly met: Expr
-	readonly state: Expr
-	readonly owner: Expr
-	readonly constraint: Expr
-} => {
-	const chosen = (pick: (r: Refuser) => Expr, otherwise: Expr): Expr => ({
-		kind: "case",
-		whens: mapNonEmpty(refusers, (r) => ({ when: r.when(), result: pick(r) })),
-		else: otherwise
+const refusedRows = (
+	refusers: NonEmptyReadonlyArray<Refuser>,
+	document: Expr,
+	witness: Expr,
+	from: ReadonlyArray<FromItem>,
+	where: ReadonlyArray<Expr>,
+	met: "first" | "where"
+): OperandSelect => {
+	const first = "load_i"
+	const index = col(first, "i")
+	const number = (i: number): Expr => lit.int(i, types.integer)
+	const named = (pick: (r: Refuser) => string): Expr => ({
+		kind: "simpleCase",
+		operand: index,
+		whens: mapNonEmpty(refusers, (r, i) => ({ when: number(i + 1), result: text(pick(r)) })),
+		else: text("")
 	})
-	return {
-		met: chosen(() => lit.bool(true), lit.bool(false)),
-		state: chosen((r) => text(r.state), text("")),
-		owner: chosen((r) => text(r.owner), text("")),
-		constraint: chosen((r) => text(r.constraint), text(""))
-	}
+	const numbered = namedQuery(
+		{
+			...simpleSelect(
+				[
+					target(document),
+					target(witness),
+					target({
+						kind: "case",
+						whens: mapNonEmpty(refusers, (r, i) => ({ when: r.when(), result: number(i + 1) })),
+						else: number(0)
+					})
+				],
+				from,
+				where
+			),
+			fence: "barrier"
+		},
+		["document", "witness", "i"]
+	)
+	return simpleSelect(
+		[
+			targetAs(col(first, "document"), "document"),
+			targetAs(named((r) => r.state), "state"),
+			targetAs(named((r) => r.owner), "owner"),
+			targetAs(named((r) => r.constraint), "constraint"),
+			targetAs(col(first, "witness"), "witness")
+		],
+		[derived(numbered, first, false)],
+		met === "first" ? [gt(index, number(0))] : []
+	)
 }
 
 /**
@@ -731,17 +767,12 @@ const stageCheck = (
 ): OperandSelect => {
 	/** The row as the stage holds it, each column at its pg_catalog base: no cast a refused value would raise at. */
 	const row = mapNonEmpty(stage.columns, (c) => col(stageAlias, c.name))
-	const refusal = firstRefuser(refusers)
 	return leastDocument(
 		"native",
-		simpleSelect(
-			[
-				targetAs(col(stageAlias, documentColumn), "document"),
-				targetAs(refusal.state, "state"),
-				targetAs(refusal.owner, "owner"),
-				targetAs(refusal.constraint, "constraint"),
-				targetAs(cast(rowJson(row), types.text), "witness")
-			],
+		refusedRows(
+			refusers,
+			col(stageAlias, documentColumn),
+			cast(rowJson(row), types.text),
 			[
 				isNonEmpty(joins)
 					? {
@@ -751,7 +782,8 @@ const stageCheck = (
 						}
 					: { kind: "table", table: stage.table, alias: stageAlias }
 			],
-			[met === "first" ? refusal.met : met]
+			met === "first" ? [] : [met],
+			met === "first" ? "first" : "where"
 		)
 	)
 }
@@ -2100,25 +2132,18 @@ const refusedRefills = (
 			owner: w.table.name,
 			constraint: c.name
 		}))
-		const refusal = firstRefuser(refusers)
 		return [
 			{
 				answers: "native",
 				query: leastDocument(
 					"native",
-					simpleSelect(
-						[
-							targetAs(col(row, documentColumn), "document"),
-							targetAs(refusal.state, "state"),
-							targetAs(refusal.owner, "owner"),
-							targetAs(refusal.constraint, "constraint"),
-							targetAs(
-								cast(rowJson(mapNonEmpty(w.relation.heading, (f) => value(f.column))), types.text),
-								"witness"
-							)
-						],
+					refusedRows(
+						refusers,
+						col(row, documentColumn),
+						cast(rowJson(mapNonEmpty(w.relation.heading, (f) => value(f.column))), types.text),
 						[{ kind: "table", table: w.delta, alias: row }],
-						[sideIs(row, "refused")]
+						[sideIs(row, "refused")],
+						"where"
 					)
 				)
 			}
