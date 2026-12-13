@@ -13,7 +13,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { Array as Arr, Effect, Equal, Fiber, Option, String as Str } from "effect"
 import type { CallDeadline } from "#adapter/deadline.ts"
 import { applyCallError } from "#adapter/live/call-error.ts"
-import { apply } from "#adapter/load/run.ts"
+import { apply, type LoadOutcome } from "#adapter/load/run.ts"
 import { Db } from "#adapter/public/db.ts"
 import type { CallError } from "#compiler/live/index.ts"
 import type { BrokenLaws } from "#compiler/types/changeset/changeset.ts"
@@ -322,6 +322,9 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 		let at = 0
 		while (pending.length > 0) {
 			const run = packedOf(pending, batch)
+			let done: { readonly kind: "none" } | { readonly kind: "done"; readonly outcome: LoadOutcome } = {
+				kind: "none"
+			}
 			const first = defined(run[0], "an index within its array")
 			if (killable(defined(batch[first], "an index within its array")) && !killed.has(first)) {
 				killed.add(first)
@@ -335,7 +338,7 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 				)
 				const flight = yield* call(run).pipe(Effect.result, Effect.forkChild)
 				const kill = yield* killWaiter(s.admin, flight)
-				yield* Fiber.join(flight)
+				const ended = yield* Fiber.join(flight)
 				yield* blocker.rollback
 				const after = yield* tablesOf(checker, [0n, 0n])
 				kills.push({ kill, changed: changedTables(before, after) })
@@ -343,17 +346,22 @@ export const appliedPath = (installed: Installed, batch: ReadonlyArray<Drawn>) =
 					loading = yield* opened()
 					continue
 				}
+				/** A call done before it waited applied the run already: its outcome is the run's, never sent again. */
+				done = { kind: "done", outcome: yield* ended }
 			}
-			const racing = killed.has(first) && !raced.has(first)
+			const racing = done.kind === "none" && killed.has(first) && !raced.has(first)
 			if (racing) {
 				raced.add(first)
 			}
-			const outcome = racing
-				? yield* Effect.map(racedBy(installed, batch, first, call(run)), ({ race, outcome }) => {
-						races.push(race)
-						return outcome
-					})
-				: yield* call(run)
+			const outcome =
+				done.kind === "done"
+					? done.outcome
+					: racing
+						? yield* Effect.map(racedBy(installed, batch, first, call(run)), ({ race, outcome }) => {
+								races.push(race)
+								return outcome
+							})
+						: yield* call(run)
 			Arr.forEach(run, (i, j) => {
 				const verdict = defined(outcome.verdicts[j], "each document of the call's verdict")
 				switch (verdict.kind) {

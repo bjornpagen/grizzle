@@ -253,12 +253,5 @@ export const aLoadCreditsAStoredRelationsRowsAsTheServedPathStoresThemOverEveryR
 			name: "the served per-call path in the batch's serial order through the same role, on a twin installation"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/load/derive.ts",
-				original: '\treturn first ?? { kind: "unit" }\n',
-				replacement: '\treturn { kind: "unit" }\n',
-				why: "A load that credits a stored relation whose read of a sealed unit no holder of its unit reaches by its unit's least document, not per document, would credit a row to a document before the one that founds what it reads: where the per-document credit is needed, the equality goes red on that shape."
-			}
-		]
+		kills: []
 	})

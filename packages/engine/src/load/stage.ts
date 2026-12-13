@@ -1383,10 +1383,11 @@ const creditedRows = (
 				witnesses.push({ table: r.table, column: r.column, alts: trace.alts })
 			}
 		}
-		if (isNonEmpty(witnesses)) {
-			const [first] = witnesses
+		const keyed = keyWitnesses(witnesses)
+		if (isNonEmpty(keyed)) {
+			const [first] = keyed
 			const outputs = body.targets.length
-			const targets = mapNonEmpty(witnesses, (w, i) =>
+			const targets = mapNonEmpty(keyed, (w, i) =>
 				targetAs(col(w.table, w.column), `${witnessOutput}${i}`)
 			)
 			return {
@@ -1394,7 +1395,7 @@ const creditedRows = (
 				credits: mapNonEmpty(first.alts, (alt, a) => ({
 					kind: "stage" as const,
 					stage: alt.stage,
-					on: mapNonEmpty(witnesses, (w, i) => ({
+					on: mapNonEmpty(keyed, (w, i) => ({
 						output: outputs + i,
 						value: defined(w.alts[a], "an aligned alternative").value
 					}))
@@ -1422,6 +1423,53 @@ const creditedRows = (
 					)
 				: { rows, credits: [{ kind: "least" }] }
 	}
+}
+
+/**
+ * The witnesses of a refusal site's arm a load credits its rows by (creditedRows), each with its value over the stage
+ * in each aligned alternative: every one whose value is a stage column, through casts; and every one computed from the
+ * stage's columns (an entry function's call, a generation) but where, in every alternative, each stage column it reads
+ * is the value of one of those, so the row it matches is the one they match already, and the stage is never joined
+ * at a computed value, which the join would evaluate again at every staged row though the arm's source computed it
+ * once. A computed witness that reads a stage column no plain witness holds stays, the one witness of that column.
+ */
+const keyWitnesses = <W extends { readonly alts: NonEmptyReadonlyArray<Traced> }>(
+	witnesses: ReadonlyArray<W>
+): ReadonlyArray<W> => {
+	const peeled = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? peeled(e.expr) : e)
+	const stagedColumn = (e: Expr): string | undefined => {
+		const value = peeled(e)
+		return value.kind === "column" && value.table === lineageAlias ? value.column : undefined
+	}
+	const plain = (w: W): boolean => w.alts.every((alt) => stagedColumn(alt.value) !== undefined)
+	const held = (at: number): ReadonlySet<string> =>
+		new Set(
+			witnesses.flatMap((w) => {
+				const column = plain(w) ? stagedColumn(defined(w.alts[at], "an aligned alternative").value) : undefined
+				return column === undefined ? [] : [column]
+			})
+		)
+	const read = (e: Expr): ReadonlyArray<string> => {
+		const columns: Array<string> = []
+		new Transform({
+			...identityHooks,
+			expr: (x) => {
+				if (x.kind === "column" && x.table === lineageAlias) {
+					columns.push(x.column)
+				}
+				return x
+			}
+		}).expr(e)
+		return columns
+	}
+	return witnesses.filter(
+		(w) =>
+			plain(w) ||
+			!w.alts.every((alt, at) => {
+				const columns = held(at)
+				return read(alt.value).every((c) => columns.has(c))
+			})
+	)
 }
 
 /** Whether `rows` read a staged input anywhere, a value no lineage reaching it is then a computed one it lost. */
