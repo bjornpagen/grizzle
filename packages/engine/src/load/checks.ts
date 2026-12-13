@@ -1356,7 +1356,7 @@ const standsChecks = (
 		const fields = info.primary.fields
 		const set = keySet(
 			relation,
-			mapNonEmpty(fields, (f) => canonicalKey(relation, f.column, baseOf(f.type).carrier)),
+			mapNonEmpty(fields, (f) => canonicalKey(f.column, f.type, b.names.codes)),
 			() =>
 				simpleSelect(
 					mapNonEmpty(fields, (f) => target(col("load_i", f.column))),
