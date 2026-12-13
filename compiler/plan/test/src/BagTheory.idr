@@ -18,7 +18,8 @@
 |||
 ||| Beyond the milestone: existence by support (a semijoin or antijoin reads only which rows its right side holds, so
 ||| any two right sides of one support agree), one aggregate (count over union-all is the sum, a global count over no
-||| row is one row holding zero), one order-sensitive rule (a limit of a limit, `limitOfLimit`, a sequence equality),
+||| row is one row holding zero), self-join collapse by a unique key (`selfJoinByKey`, and `selfJoinNeedsKey`: false
+||| without it), one order-sensitive rule (a limit of a limit, `limitOfLimit`, a sequence equality),
 ||| and where the bag proof stops: `take` (LIMIT) is not a congruence of bag equality (`limitBreaksBags`), so no rewrite
 ||| proved here may be applied under an order and limit unless no two distinct rows tie on the order.
 module BagTheory
@@ -118,6 +119,14 @@ data Pred : Type -> Type where
   PLeft  : Pred a -> Pred (a, b)
   PRight : Pred b -> Pred (a, b)
   PComap : (a -> b) -> Pred b -> Pred a
+  ||| The two rows of a pair agree on a key (an equijoin on the key's columns).
+  PEqOn  : DecEq k => (a -> k) -> Pred (a, a)
+
+||| Whether a decision is yes.
+public export
+decided : Dec p -> Bool
+decided (Yes _) = True
+decided (No _)  = False
 
 public export
 holds : Pred a -> a -> Bool
@@ -128,6 +137,7 @@ holds (PAnd p q)   x      = holds p x && holds q x
 holds (PLeft p)    (x, _) = holds p x
 holds (PRight p)   (_, y) = holds p y
 holds (PComap f p) x      = holds p (f x)
+holds (PEqOn key)  (x, y) = decided (decEq (key x) (key y))
 
 ||| A database: one bag per base relation of its schema `env` (the row type of each).
 public export
@@ -570,3 +580,82 @@ limitOfLimit (S k) (S j) (x :: xs) = cong (x ::) (limitOfLimit k j xs)
 export
 0 limitBreaksBags : Not ((xs, ys : List Bool) -> Perm xs ys -> Perm (take 1 xs) (take 1 ys))
 limitBreaksBags f = case the (1 = 0) (permCount True (f [True, False] [False, True] (PSwap True False []))) of Refl impossible
+
+--------------------------------------------------------------------------------------------------------------------
+-- Self-join collapse by key (RW-6-8): the theorem behind Opt.Rules.Region.selfJoinCollapse, and why it needs the key
+
+||| No two rows of a bag share a key: the key is unique (what `AxUniqueKey` makes PostgreSQL enforce of a base table).
+public export
+data NoDup : List k -> Type where
+  NoDupNil  : NoDup []
+  NoDupCons : Not (Elem x xs) -> NoDup xs -> NoDup (x :: xs)
+
+||| A database whose relation `i` holds no two rows of one key.
+public export
+KeyHolds : (key : a -> k) -> Elem a env -> Env env -> Type
+KeyHolds key i db = NoDup (map key (lookupEnv i db))
+
+||| Each row paired with itself.
+public export
+twice : a -> (a, a)
+twice x = (x, x)
+
+||| The rows of a bag of unique keys that share a key with an element of it: that element alone.
+0 keyMatches : DecEq k => (key : a -> k) -> (zs : List a) -> NoDup (map key zs) -> Elem x zs
+            -> filter (\y => decided (decEq (key x) (key y))) zs = [x]
+keyMatches key (x :: zs) (NoDupCons out nd) Here with (decEq (key x) (key x))
+  keyMatches key (x :: zs) (NoDupCons out nd) Here | Yes _ = cong (x ::) (none zs out)
+    where
+      none : (ws : List a) -> Not (Elem (key x) (map key ws)) -> filter (\y => decided (decEq (key x) (key y))) ws = []
+      none [] _ = Refl
+      none (w :: ws) notIn with (decEq (key x) (key w))
+        none (w :: ws) notIn | Yes eq = absurd (notIn (rewrite eq in Here))
+        none (w :: ws) notIn | No _   = none ws (\e => notIn (There e))
+  keyMatches key (x :: zs) (NoDupCons out nd) Here | No ne = absurd (ne Refl)
+keyMatches key (z :: zs) (NoDupCons out nd) (There e) with (decEq (key x) (key z))
+  keyMatches key (z :: zs) (NoDupCons out nd) (There e) | Yes eq = absurd (out (rewrite sym eq in Data.List.Elem.elemMap key e))
+  keyMatches key (z :: zs) (NoDupCons out nd) (There e) | No _   = keyMatches key zs nd e
+
+0 eqOnBlock : DecEq k => (key : a -> k) -> (x : a) -> (ys : List a)
+           -> filter (holds (PEqOn key)) (map (\y => (x, y)) ys)
+            = map (\y => (x, y)) (filter (\y => decided (decEq (key x) (key y))) ys)
+eqOnBlock key x [] = Refl
+eqOnBlock key x (y :: ys) with (decEq (key x) (key y))
+  eqOnBlock key x (y :: ys) | Yes _ = cong ((x, y) ::) (eqOnBlock key x ys)
+  eqOnBlock key x (y :: ys) | No _  = eqOnBlock key x ys
+
+||| Every row of `xs` is a row of `zs`.
+public export
+data Within : List a -> List a -> Type where
+  WithinNil  : Within [] zs
+  WithinCons : Elem x zs -> Within xs zs -> Within (x :: xs) zs
+
+0 withinSelf : (zs : List a) -> Within zs zs
+withinSelf zs = go zs (\e => e)
+  where
+    go : (xs : List a) -> ({0 y : a} -> Elem y xs -> Elem y zs) -> Within xs zs
+    go []        _   = WithinNil
+    go (x :: xs) sub = WithinCons (sub Here) (go xs (\e => sub (There e)))
+
+0 pairsByKey : DecEq k => (key : a -> k) -> (xs, zs : List a) -> NoDup (map key zs) -> Within xs zs
+            -> filter (holds (PEqOn key)) (pairs xs zs) = map BagTheory.twice xs
+pairsByKey key [] zs nd WithinNil = Refl
+pairsByKey key (x :: xs) zs nd (WithinCons e w) =
+  rewrite filterApp (holds (PEqOn key)) (map (\y => (x, y)) zs) (pairs xs zs) in
+  rewrite eqOnBlock key x zs in
+  rewrite keyMatches key zs nd e in cong ((x, x) ::) (pairsByKey key xs zs nd w)
+
+||| Self-join collapse by key: a relation joined with itself on a key it holds unique is the relation, each row paired
+||| with itself, as a sequence (so as a bag): no row is repeated.
+export
+0 selfJoinByKey : DecEq k => (key : a -> k) -> (i : Elem a env) -> (db : Env env) -> KeyHolds key i db
+               -> eval db (Select (PEqOn key) (Product (Base i) (Base i))) = eval db (Project BagTheory.twice (Base i))
+selfJoinByKey key i db nd =
+  pairsByKey key (lookupEnv i db) (lookupEnv i db) nd (withinSelf (lookupEnv i db))
+
+||| Without the key it is false: a relation holding True twice, joined with itself on the whole row, holds (True, True)
+||| four times, where the collapse holds it twice (a row repeated m times is m * m bindings).
+export
+0 selfJoinNeedsKey : Not ((db : Env [Bool]) -> eval db (Select (PEqOn (\b => b)) (Product (Base Here) (Base Here)))
+                                            = eval db (Project BagTheory.twice (Base Here)))
+selfJoinNeedsKey f = case cong length (f (ECons [True, True] ENil)) of Refl impossible
