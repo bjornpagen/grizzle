@@ -1,0 +1,11 @@
+package grizzle-access-test
+
+-- The access read theorem's finite check (lane ACCESS): paired databases agreeing on the principal's Read view,
+-- every admitted term observed alike, every refused control shown to leak.
+-- `idris2 --build grizzle-access-test.ipkg && build/exec/grizzle-access-test`.
+depends = grizzle-core, grizzle-ir, grizzle-analysis
+opts = "--total"
+sourcedir = "src"
+main = AccessTest
+executable = grizzle-access-test
+modules = AccessTest

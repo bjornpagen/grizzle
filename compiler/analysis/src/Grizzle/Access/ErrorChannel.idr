@@ -1,15 +1,17 @@
-||| The error channel of a write (architecture 2.12). A write failing on a constraint its policy-checked rows do not
-||| decide (a key conflict with a row the writer cannot read, a parent it cannot see missing, children it cannot see
-||| remaining, a dense sequence counting rows it cannot see) reveals a hidden row's existence. Each constraint the
-||| write can violate is `ProvablyNever`, `WithinView` (every row its violation reveals is within the writer's Read
-||| view), `Unguessable` (a key over an explicit SHA-256 digest of attributes that put the conflicting row within view)
-||| or `Disclosed` (the schema declares the violation disclosed); otherwise the write does not compile
-||| (`ExistenceChannel`). ON CONFLICT DO SELECT returns the existing row, so its key is never `Disclosed`, and its key
-||| leads with its relation's lock group key. Timing channels are not covered.
+||| The error channel of a write (architecture 2.12): what a refused (or DO SELECT) write may reveal. A write failing on
+||| a constraint whose violation its views do not decide (a key conflict with a row the writer cannot read, a parent
+||| it cannot see missing, children it cannot see remaining, a dense sequence counting rows it cannot see) reveals a
+||| hidden row's existence. Each constraint the write can violate is `WithinView` (every row its violation is about
+||| lies in the writer's Read view, pinned there by the written row's claims) or `Disclosed` (the schema declares the
+||| violation disclosed); otherwise the write does not compile (`ExistenceChannel`). ON CONFLICT DO SELECT returns the
+||| existing row, so its key is never `Disclosed`, every attribute of the row must be in view, and the key leads with
+||| its relation's lock group key. Timing channels are not covered.
 |||
-||| This first slice decides over unrestricted views (Access.Views): a violation's rows are within view when the
-||| relation holding them has a Read policy granting every attribute. It never claims `ProvablyNever` or
-||| `Unguessable` (both need Entails and Closure, which the real module uses).
+||| The decision, per item: the violation is about the rows of `holder` agreeing with the written row on columns K
+||| (the key, the referenced columns, the dense sequence's group). Those rows lie in the view when the Read grant
+||| covers K and, for a claim-bound grant, every binding's attribute is in K and pinned by the written row to the
+||| same claim (Access.Terms.newRowPins): then every such row satisfies the binding, so whether one exists is a fact
+||| of V_p. An update's or delete's rows are pinned to nothing, so they need an every-row grant.
 module Grizzle.Access.ErrorChannel
 
 import Grizzle.Base.Prelude
@@ -17,24 +19,20 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
 import Grizzle.Desc.Ast
+import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Check.Access
 import Grizzle.Access.Views
-import Grizzle.Access.ReadWrite
+import Grizzle.Access.Terms
 
 %default total
 
 ||| The rows a constraint's violation reveals are within the principal's Read view. Constructed here alone.
 export
 data ViolWithinView : (principal : DeclPath) -> (constraint : DeclPath) -> Type where
-  MkViolWithinView : ViolWithinView principal constraint
-
-||| A key over a SHA-256 digest whose equality puts the conflicting row within view. Constructed here alone.
-export
-data HashedClaimKey : (principal : DeclPath) -> (constraint : DeclPath) -> Type where
-  MkHashedClaimKey : HashedClaimKey principal constraint
+  MkViolWithinView : ViolWithinView pr c
 
 ||| The schema declares the constraint's violation disclosed. Constructed here alone.
 export
@@ -42,62 +40,76 @@ data DeclaredChannel : (constraint : DeclPath) -> Type where
   MkDeclaredChannel : DeclaredChannel constraint
 
 public export
-data KeyChannel : (principal : DeclPath) -> (constraint : DeclPath) -> Type where
-  WithinView : (0 ok : ViolWithinView p c) -> KeyChannel p c
-  Unguessable : (0 ok : HashedClaimKey p c) -> KeyChannel p c
-  Disclosed : (0 ok : DeclaredChannel c) -> KeyChannel p c
-
-public export
 data ConstraintChannel : (principal : DeclPath) -> (constraint : DeclPath) -> Type where
-  ProvablyNever : ConstraintChannel p c
-  Through : KeyChannel p c -> ConstraintChannel p c
+  WithinView : (0 ok : ViolWithinView p c) -> ConstraintChannel p c
+  Disclosed : (0 ok : DeclaredChannel c) -> ConstraintChannel p c
 
 ||| A channel's kind as plain data, for the policy review report.
 public export
-data ChannelKind : Type where
-  KindNever : ChannelKind
-  KindWithinView : ChannelKind
-  KindUnguessable : ChannelKind
-  KindDisclosed : ChannelKind
+data ChannelKind = KindWithinView | KindDisclosed
 
 export
 channelKind : ConstraintChannel p c -> ChannelKind
-channelKind ProvablyNever = KindNever
-channelKind (Through (WithinView _)) = KindWithinView
-channelKind (Through (Unguessable _)) = KindUnguessable
-channelKind (Through (Disclosed _)) = KindDisclosed
+channelKind (WithinView _) = KindWithinView
+channelKind (Disclosed _) = KindDisclosed
 
+||| What a violation is proved to reveal: whether rows of `holder` agree with the written row on `cols`. The refusal's
+||| violating-rows read (Lower.Write) reads exactly this, projected to `cols`, and nothing more.
 public export
+data Revealed : Type where
+  RowsAgreeing : (holder : QualName) -> (cols : List String) -> Revealed
+  ||| The returned row of ON CONFLICT DO SELECT, every attribute in view.
+  ReturnedRow : (holder : QualName) -> (key : List String) -> Revealed
+  ||| Nothing beyond the written row.
+  OwnRow : Revealed
+
+||| One proved channel: built only by `errorChannelWithin`, read through its accessors.
+export
 record ChannelEntry (principal : DeclPath) where
   constructor MkChannelEntry
   constraint : DeclPath
+  revealed : Revealed
   channel : ConstraintChannel principal constraint
 
 ||| Every constraint a write can violate stays within its principal's views. Lower.Write takes it, and with it the
 ||| obligation the proof rests on: guards and policy checks run before any probe, deferred constraints are flushed
 ||| inside the function, and an error envelope carries the constraint and the submitted key only.
 export
-data ErrorChannelWithin : (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
-  MkErrorChannelWithin : ErrorChannelWithin principal path irDigest
+data ErrorChannelWithin : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+  MkErrorChannelWithin : ErrorChannelWithin vs pr pa d
 
 public export
-data ChannelDecision : (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
-  ChannelsProved : (0 ok : ErrorChannelWithin p path d) -> List (ChannelEntry p) -> ChannelDecision p path d
-  ChannelsRefused : AccessReason -> ChannelDecision p path d
-  ||| The principal has no views: the pipeline's bug (an ICE).
-  ChannelsUnknownPrincipal : ChannelDecision p path d
+data ChannelDecision : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+  ChannelsProved : (0 ok : ErrorChannelWithin vs p pa d) -> List (ChannelEntry p) -> ChannelDecision vs p pa d
+
+export
+entryConstraint : ChannelEntry p -> DeclPath
+entryConstraint = constraint
+
+export
+entryRevealed : ChannelEntry p -> Revealed
+entryRevealed = revealed
+
+export
+entryKind : ChannelEntry p -> ChannelKind
+entryKind e = channelKind e.channel
 
 -- ---------------------------------------------------------------------------------------------------------------
--- The cone over unrestricted views
+-- Items
 
 ||| What a violation reveals, and where those rows are.
 data Reveal : Type where
-  ||| Rows of `holder` (the conflicting row, the missing parent, the remaining children, the group's rows).
-  RowsOf : (holder : QualName) -> Reveal
+  ||| Whether rows of `holder` agree with the written row on `cols` (each pinned as `pins` says).
+  RowsOf : (holder : QualName) -> (cols : List String) -> (pins : List Pin) -> Reveal
   ||| The conflicting row itself, returned by ON CONFLICT DO SELECT.
-  SelectedRow : (holder : QualName) -> (key : List String) -> Reveal
+  SelectedRow : (holder : QualName) -> (key : List String) -> (pins : List Pin) -> Reveal
+  ||| The rows of a dense sequence's group: the position the database fills counts them, so the written row itself
+  ||| (read back, or returned) reveals how many there are, refused or not: never `Disclosed`.
+  GroupRows : (holder : QualName) -> (group : List String) -> (pins : List Pin) -> Reveal
   ||| Nothing beyond the written row (a tuple constraint).
   OwnRowOnly : Reveal
+  ||| An ON CONFLICT DO SELECT whose key no key of its relation states: an ICE.
+  ConflictKeyUnknown : Reveal
 
 record Item where
   constructor MkItem
@@ -105,127 +117,110 @@ record Item where
   relation : QualName
   reveal : Reveal
 
-intersects : List String -> List String -> Bool
-intersects [] _ = False
-intersects (x :: xs) ys = orB (memberOf x ys) (intersects xs ys)
-
-noNames : List String -> Bool
-noNames [] = True
-noNames (_ :: _) = False
-
 sameNames : List String -> List String -> Bool
-sameNames xs ys = andB (noNames (missingFrom xs ys)) (noNames (missingFrom ys xs))
+sameNames xs ys = andB (null (missingFrom xs ys)) (null (missingFrom ys xs))
 
 startsWith : List String -> List String -> Bool
 startsWith [] _ = True
 startsWith (_ :: _) [] = False
 startsWith (p :: ps) (x :: xs) = andB (p == x) (startsWith ps xs)
 
-firsts : List (String, String) -> List String
-firsts = map fst
+||| A parent's pins through an inclusion's (child, parent) pairs.
+throughPairs : List (String, String) -> List Pin -> List Pin
+throughPairs pairs pins = concatMap (\(c, p) => map (\pn => { pinAttribute := p } pn) (filter (\pn => pn.pinAttribute == c) pins)) pairs
 
-||| The constraints one change can violate, by its operation.
-itemsOf : CheckedSchema -> WriteSite -> List Item
-itemsOf cs site = concatMap one (relationConstraints cs (relationOf site))
+||| The constraints one change can violate. Every change but a delete counts as touching every constraint of its
+||| relation: a change may recompute filled or computed attributes beside the ones it assigns.
+itemsOf : CheckedSchema -> Change -> List Item
+itemsOf cs c = conflictKeyItems ++ concatMap one (relationConstraints cs rel)
   where
-    relationOf : WriteSite -> QualName
-    relationOf (InsertSite r) = r
-    relationOf (InsertOrSelectSite r _) = r
-    relationOf (PutSite r _ _) = r
-    relationOf (UpdateSite r _ _) = r
-    relationOf (DeleteSite r _) = r
-
-    item : DeclPath -> Reveal -> List Item
-    item c rv = [MkItem c (relationOf site) rv]
-
-    -- The columns a write assigns: every column of a new row, none for a delete.
-    newRow : Bool
-    newRow = case site of
-      InsertSite _ => True
-      InsertOrSelectSite _ _ => True
-      PutSite _ _ _ => True
-      _ => False
-    setCols : List String
-    setCols = case site of
-      PutSite _ _ s => s
-      UpdateSite _ s _ => s
+    rel : QualName
+    rel = relRefName (target c)
+    site : WriteSite
+    site = siteOf c
+    -- Only a new row is pinned (by its input and guards); an update's or delete's rows are pinned to nothing.
+    pins : List Pin
+    pins = case site of
+      InsertSite _ => newRowPins c
+      InsertOrSelectSite _ _ => newRowPins c
       _ => []
-    touches : List String -> Bool
-    touches cols = orB newRow (intersects cols setCols)
+    item : DeclPath -> Reveal -> List Item
+    item k rv = [MkItem k rel rv]
 
     one : SchemaConstraint -> List Item
-    one (KeyOf c cols) = case site of
+    one (KeyOf k cols) = case site of
       DeleteSite _ _ => []
-      InsertOrSelectSite r key => if sameNames cols key then item c (SelectedRow r key) else item c (RowsOf r)
-      PutSite r key _ => if sameNames cols key then [] else if touches cols then item c (RowsOf r) else []
-      _ => if touches cols then item c (RowsOf (relationOf site)) else []
-    one (InclusionOut c parent pairs) = case site of
+      InsertOrSelectSite _ key => if sameNames cols key then item k (SelectedRow rel cols pins) else item k (RowsOf rel cols pins)
+      -- DO UPDATE absorbs a conflict on its own key (the existing row is the changed relation's, read in full).
+      PutSite _ key _ => if sameNames cols key then [] else item k (RowsOf rel cols pins)
+      _ => item k (RowsOf rel cols pins)
+    one (InclusionOut k parent pairs) = case site of
       DeleteSite _ _ => []
-      _ => if touches (firsts pairs) then item c (RowsOf parent) else []
-    one (InclusionIn c child pairs RestrictChildren) = case site of
-      DeleteSite _ _ => item c (RowsOf child)
-      UpdateSite _ s _ => if intersects (firsts pairs) s then item c (RowsOf child) else []
-      PutSite _ _ s => if intersects (firsts pairs) s then item c (RowsOf child) else []
+      _ => item k (RowsOf parent (map snd pairs) (throughPairs pairs pins))
+    -- A delete keeps back children; an update of a parent may too. pairs are (parent, child) here.
+    one (InclusionIn k child pairs _) = case site of
+      InsertSite _ => []
+      InsertOrSelectSite _ _ => []
+      _ => item k (RowsOf child (map snd pairs) [])
+    one (DenseSequenceOf k group) = item k (GroupRows rel group pins)
+    one (TupleOf k) = case site of
+      DeleteSite _ _ => []
+      _ => item k OwnRowOnly
+
+    keyed : List String -> SchemaConstraint -> Bool
+    keyed key (KeyOf _ cols) = sameNames cols key
+    keyed _ _ = False
+
+    -- ON CONFLICT DO SELECT names a key its relation holds; one it does not is the builder's bug.
+    conflictKeyItems : List Item
+    conflictKeyItems = case site of
+      InsertOrSelectSite r key =>
+        if any (keyed key) (relationConstraints cs r) then [] else [MkItem (MkDeclPath DeclRelation r) r ConflictKeyUnknown]
       _ => []
-    -- An update of referenced attributes under a cascading inclusion dependency changes or keeps back children too.
-    one (InclusionIn c child pairs CascadeChildren) = case site of
-      UpdateSite _ s _ => if intersects (firsts pairs) s then item c (RowsOf child) else []
-      PutSite _ _ s => if intersects (firsts pairs) s then item c (RowsOf child) else []
-      _ => []
-    -- A dense sequence's values count its group's rows whatever the change (an insert takes the next, a delete or an
-    -- update of a position can break density), so every site meets the whole relation's rows.
-    one (DenseSequenceOf c _) = item c (RowsOf (relationOf site))
-    one (TupleOf c) = case site of
-      DeleteSite _ _ => []
-      _ => item c OwnRowOnly
 
-||| Whether a relation's rows are all within the principal's view: a Read policy granting every attribute.
-wholeInView : CheckedSchema -> RoleViews -> QualName -> Bool
-wholeInView cs rv rel = case (policyOf rv rel).read of
-  NoAccess => False
-  Granted (MkReadView cols AllRows) => noNames (missingFrom (columnNamesOf cs rel) cols)
-  Granted (MkReadView _ (RowsWhere _)) => False
+-- ---------------------------------------------------------------------------------------------------------------
+-- Classification
 
-data One : DeclPath -> DeclPath -> Type where
-  OneOk : ConstraintChannel p c -> One p c
-  OneOut : AccessReason -> One p c
+||| Whether the rows of `holder` agreeing on `cols`, pinned by `pins`, lie in the view (and, for a returned row,
+||| whether all of `whole` does).
+inView : ViewsFor vs p -> QualName -> (cols : List String) -> List Pin -> Bool
+inView v holder cols pins = case readGrant v holder of
+  NoRead => False
+  ReadGranted vcols EveryRow => null (missingFrom cols vcols)
+  ReadGranted vcols (ClaimBound bs) =>
+    andB (null (missingFrom cols (vcols ++ map (.attribute) (neToList bs))))
+         (all (\b => andB (elem b.attribute cols) (pinned pins b)) (neToList bs))
 
-classify : CheckedSchema -> CheckedPolicies -> (rv : RoleViews) -> (it : Item) -> One rv.role it.constraint
-classify cs cp rv it = case it.reveal of
-  OwnRowOnly => OneOk (Through (WithinView MkViolWithinView))
-  RowsOf holder => if wholeInView cs rv holder then OneOk (Through (WithinView MkViolWithinView)) else disclosed True
-  SelectedRow holder key => case lockGroupKeyOf cs holder of
-    NoLockGroup => OneOut (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
-    InLockGroup g => if not (startsWith g key) then OneOut (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
-                     else if wholeInView cs rv holder then OneOk (Through (WithinView MkViolWithinView))
-                     else disclosed False
+classify : Site -> CheckedSchema -> CheckedPolicies -> ViewsFor vs p -> (it : Item) -> Outcome (ChannelEntry p)
+classify s cs cp v it = case it.reveal of
+  OwnRowOnly => within
+  ConflictKeyUnknown => Internal (MkIce "an ON CONFLICT DO SELECT names no key of its relation")
+  RowsOf holder cols pins => if inView v holder cols pins then within else disclosed holder
+  GroupRows holder group pins => if inView v holder group pins then within else refuse s (ExistenceChannel it.constraint holder)
+  SelectedRow holder key pins => case lockGroupKeyOf cs holder of
+    NoLockGroup => refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
+    InLockGroup g => if not (startsWith g key) then refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
+                     else if andB (inView v holder key pins) (inView v holder (columnNamesOf cs holder) pins)
+                       then within
+                       else refuse s (ConflictSelectUnsafe it.constraint SelectDisclosed)
   where
-    disclosed : Bool -> One rv.role it.constraint
-    disclosed may = case disclosureOf cp it.constraint of
-      Disclosed => if may then OneOk (Through (Disclosed MkDeclaredChannel))
-                          else OneOut (ConflictSelectUnsafe it.constraint SelectDisclosed)
-      Hidden => OneOut (ExistenceChannel it.constraint it.relation)
+    revealed : Revealed
+    revealed = case it.reveal of
+      RowsOf holder cols _ => RowsAgreeing holder cols
+      GroupRows holder group _ => RowsAgreeing holder group
+      SelectedRow holder key _ => ReturnedRow holder key
+      _ => OwnRow
+    within : Outcome (ChannelEntry p)
+    within = Done (MkChannelEntry it.constraint revealed (WithinView MkViolWithinView))
+    disclosed : QualName -> Outcome (ChannelEntry p)
+    disclosed holder = case disclosureOf cp it.constraint of
+      Disclosed => Done (MkChannelEntry it.constraint revealed (Disclosed MkDeclaredChannel))
+      Hidden => refuse s (ExistenceChannel it.constraint holder)
 
-||| Proves a write's error channel over the constraints its changes can violate, or names the first outside it.
+||| Proves a write's error channel over the constraints its changes can violate, every refusal gathered.
 export
-errorChannelWithin : CheckedSchema -> CheckedPolicies -> PolicyViews -> (principal : DeclPath) -> (ir : WriteIR) ->
-                     ChannelDecision principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir))
-errorChannelWithin cs cp views principal ir = case viewsOf views principal of
-  Missing => ChannelsUnknownPrincipal
-  Found rv => decide rv
-  where
-    go : (rv : RoleViews) -> List (ChannelEntry principal) -> List Item ->
-         ChannelDecision principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir))
-    go _ acc [] = ChannelsProved MkErrorChannelWithin (reverse acc)
-    go rv acc (it :: its) = case classify cs cp rv it of
-      OneOut why => ChannelsRefused why
-      OneOk ch => go rv (MkChannelEntry it.constraint (rebase ch) :: acc) its
-      where
-        -- A channel decided against the principal's views is the principal's.
-        rebase : ConstraintChannel rv.role it.constraint -> ConstraintChannel principal it.constraint
-        rebase ProvablyNever = ProvablyNever
-        rebase (Through (WithinView _)) = Through (WithinView MkViolWithinView)
-        rebase (Through (Unguessable _)) = Through (Unguessable MkHashedClaimKey)
-        rebase (Through (Disclosed ok)) = Through (Disclosed ok)
-    decide : RoleViews -> ChannelDecision principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir))
-    decide rv = go rv [] (concatMap (itemsOf cs) (writeSites ir))
+errorChannelWithin : Site -> CheckedSchema -> CheckedPolicies -> ViewsFor views principal -> (ir : WriteIR) ->
+                     Outcome (ChannelDecision views principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir)))
+errorChannelWithin s cs cp v ir =
+  mapOutcome (ChannelsProved MkErrorChannelWithin)
+    (gatherAll (classify s cs cp v) (concatMap (itemsOf cs) (writeChanges ir)))

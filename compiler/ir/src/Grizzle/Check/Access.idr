@@ -1,11 +1,12 @@
 ||| The policy checker: each policy of a checked schema well formed, each principal's claims, reads and updates
 ||| declared, then each endpoint's bindings against the admitted programs; every refusal gathered at its node's path.
 |||
-||| This is the first slice (the generate spine's): a policy admits every tuple (`all`) over attributes its relation
-||| holds, at most one policy a (principal, relation, operation); a principal's reads name queries or relations and
-||| its updates update programs. A policy predicate, a release, a hidden read and an endpoint are refused
-||| NotImplemented at their nodes, so PolicyWellFormed claims only what was decided. The access proofs of programs
-||| (reads within views, writes within policies) are Grizzle.Access's, not this module's.
+||| A policy names a declared principal and relation, attributes its relation holds (an update's caller-written), an
+||| operation its relation admits, at most one policy a (principal, relation, operation); a principal's claims are
+||| declared, its reads name queries or relations and its updates update programs. A policy's predicate is resolved
+||| into a view by Grizzle.Access.Views (which refuses one outside that subset at the policy's node), once the
+||| predicate is logical IR. A release, a hidden read and an endpoint are refused NotImplemented at their nodes, so
+||| PolicyWellFormed claims only what was decided. The access proofs of programs are Grizzle.Access's.
 module Grizzle.Check.Access
 
 import Data.List
@@ -49,9 +50,9 @@ opOf (RuleInsert _) = Insert
 opOf (RuleUpdate _ _ _) = Update
 opOf (RuleDelete _) = Delete
 
+-- Which predicates a view admits is decided where it is logical IR (Grizzle.Access.Views).
 tuplesRefusals : JsonPath -> PolicyTuplesDesc -> List Refusal
-tuplesRefusals _ PolicyAll = []
-tuplesRefusals p (PolicyWhere _) = notYet p "a policy predicate"
+tuplesRefusals _ _ = []
 
 attributesRefusals : QualName -> List String -> JsonPath -> List (Nat, Name) -> List Refusal
 attributesRefusals rel heading p =
@@ -163,29 +164,12 @@ checkPolicies c =
        (x :: xs) => Refused (MkNonEmpty x xs)
        [] => Done (MkCheckedPolicies c MkPolicyWellFormed)
 
-export
-checkedPolicyList : CheckedPolicies -> List PolicyDesc
-checkedPolicyList cp = map (\(_, _, x) => x) (layerPolicies cp.schema)
-
 ||| The principals the schema declares.
 export
 policyRoles : CheckedPolicies -> List DeclPath
 policyRoles cp =
   concatMap (\(_, s) => map (\x => MkDeclPath DeclPrincipal (MkQualName (MkSchemaName s.name.text) x.name.text)) s.principals)
             (layersOf cp.schema)
-
-||| The relations a principal's policies read outside its own read policies (none in this slice: refused).
-export
-hiddenReadsOf : CheckedPolicies -> DeclPath -> List QualName
-hiddenReadsOf _ _ = []
-
-||| A derived relation's release to a principal (none in this slice: a release is refused).
-public export
-data Release = NotReleased | Released | ReleasedInteractive
-
-export
-releaseOf : CheckedPolicies -> DeclPath -> QualName -> Release
-releaseOf _ _ _ = NotReleased
 
 ||| Whether a constraint's refusals may disclose a tuple its caller cannot read, as its declaration states.
 export
@@ -214,33 +198,3 @@ checkBindings cp ap =
   in case refusals of
        (x :: xs) => Refused (MkNonEmpty x xs)
        [] => Done (MkCheckedBindings cp ap)
-
-||| A tool's view of its program's result: none, or an MCP App view of a visibility.
-public export
-data ToolView = NoView | ViewOf Visibility
-
-||| What an endpoint calls: a route's program, or a tool's program with its view.
-public export
-data EndpointUse : Type where
-  RouteUse : (program : DeclPath) -> EndpointUse
-  ToolUse : (program : DeclPath) -> (view : ToolView) -> EndpointUse
-
-public export
-data EndpointKind : Type where
-  HttpEndpoint : EndpointKind
-  McpEndpoint : (apps : Apps) -> EndpointKind
-
-||| An endpoint whose bindings are decided.
-public export
-record CheckedEndpoint where
-  constructor MkCheckedEndpoint
-  endpointPath : DeclPath
-  endpointAt : JsonPath
-  endpointPrincipal : DeclPath
-  endpointKind : EndpointKind
-  endpointUses : List EndpointUse
-
-||| The checked endpoints (none in this slice: checkBindings refuses every endpoint).
-export
-bindingEndpoints : CheckedBindings -> List CheckedEndpoint
-bindingEndpoints _ = []

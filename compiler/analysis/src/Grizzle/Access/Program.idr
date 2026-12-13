@@ -1,7 +1,8 @@
-||| A program's access proofs for one principal: a read or page (`ReadsWithin`), a watch (`StreamSafe`), a write or
-||| load (`WritesWithin`, `NoEscalation`, `CascadeWithin`, `ReadBackWithin`, `WriteCountSafe`, `ErrorChannelWithin`),
-||| each indexed by the principal, the program's path and the digest of the optimized IR it was proved over (the one
-||| the lowered program carries).
+||| A program's access proofs for one principal: a read or page (`ReadsWithin`), a write or load (`ReadsWithin`,
+||| `ChangesWithin`, `ErrorChannelWithin`), each indexed by the principal, the program's path and the digest of the IR
+||| it was proved over (the one the lowered program carries). Each proof is bound to what it produced (the
+||| report, the plan, the channels): the constructors are this module's alone and only `proveFor` builds one, from the
+||| program itself, so no caller pairs a proof with a plan it did not produce or with another program.
 module Grizzle.Access.Program
 
 import Grizzle.Base.Prelude
@@ -14,6 +15,7 @@ import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Check.Access
 import Grizzle.Access.Views
+import Grizzle.Access.Terms
 import Grizzle.Access.ReadWrite
 import Grizzle.Access.ErrorChannel
 
@@ -25,63 +27,44 @@ record ProgramRef where
   path : DeclPath
   digest : Digest
 
-||| A program's access proofs for one principal, by its kind.
-public export
-data ProgramAccess : (principal : DeclPath) -> ProgramRef -> Type where
-  ReadAccess : (0 ok : ReadsWithin p path d) -> ReadReport -> ProgramAccess p (MkProgramRef path d)
-  WatchAccess : (0 ok : StreamSafe p path d) -> ReadReport -> ProgramAccess p (MkProgramRef path d)
-  WriteAccess : (0 within : WritesWithin p path d) -> (0 noEscalation : NoEscalation p path d) ->
-                (0 cascades : CascadeWithin p path d) -> (0 readBacks : ReadBackWithin p path d) ->
-                (0 counts : WriteCountSafe p path d) -> (0 channel : ErrorChannelWithin p path d) ->
-                WritePlan -> List (ChannelEntry p) -> ProgramAccess p (MkProgramRef path d)
-
-||| Whether a proved program writes.
+||| A program's proofs for one principal against one catalogue's views.
 export
-writes : ProgramAccess p ref -> Bool
-writes (ReadAccess _ _) = False
-writes (WatchAccess _ _) = False
-writes (WriteAccess _ _ _ _ _ _ _ _) = True
+data ProgramAccess : (0 views : PolicyViews) -> (principal : DeclPath) -> ProgramRef -> Type where
+  ReadAccess : (0 sees : ReadsWithin vs p pa d) -> ReadReport -> ProgramAccess vs p (MkProgramRef pa d)
+  WriteAccess : (0 sees : ReadsWithin vs p pa d) -> (0 changes : ChangesWithin vs p pa d) ->
+                (0 errors : ErrorChannelWithin vs p pa d) -> WritePlan -> List (ChannelEntry p) ->
+                ProgramAccess vs p (MkProgramRef pa d)
 
-||| A program proved for one principal.
+||| What a proof carries, by the program's kind.
 public export
-record ProvedFor (principal : DeclPath) where
-  constructor MkProvedFor
-  ref : ProgramRef
-  access : ProgramAccess principal ref
+data AccessPayload : (principal : DeclPath) -> Type where
+  ReadPayload : ReadReport -> AccessPayload p
+  WritePayload : WritePlan -> List (ChannelEntry p) -> AccessPayload p
 
-||| A program proved for some principal; lowering looks it up by the program's path.
-public export
-record ProvedProgram where
-  constructor MkProvedProgram
-  principal : DeclPath
-  proved : ProvedFor principal
-
-public export
-data ProgramDecision : (principal : DeclPath) -> Type where
-  ProgramProved : ProvedFor p -> ProgramDecision p
-  ProgramRefused : RefusalKind -> ProgramDecision p
-  ||| The principal has no views: the pipeline's bug (an ICE).
-  ProgramInternal : String -> ProgramDecision p
-
-decided : DeclPath -> DeclPath -> Refusing -> ProgramDecision p
-decided principal path (ByAccess why) = ProgramRefused (AccessRefused principal path why)
-decided _ _ (ByNotYet what) = ProgramRefused (NotImplemented what)
-decided _ _ (ByUnknownPrincipal _) = ProgramInternal "a principal serving a program has no views"
-
-||| Proves one program for one principal, every proof indexed by the program's own path and digest.
 export
-proveFor : CheckedSchema -> CheckedPolicies -> PolicyViews -> (principal : DeclPath) -> LogicalProgram ->
-           ProgramDecision principal
-proveFor cs cp views principal prog = case prog of
-  ReadLogical ir => case readsWithin cs views principal ir of
-    ReadsProved ok report => ProgramProved (MkProvedFor (MkProgramRef _ _) (ReadAccess ok report))
-    ReadsRefused why => decided principal (programPath prog) why
-  -- A watch's stream proofs (events for rows moving into or out of view, the fan-out over ACL changes) come with the
-  -- real module.
-  WatchLogical _ => ProgramRefused (NotImplemented "a watch")
-  WriteLogical ir => case writesWithin cs views principal ir of
-    WritesRefused why => decided principal (programPath prog) why
-    WritesProved w n c b k plan => case errorChannelWithin cs cp views principal ir of
-      ChannelsRefused why => ProgramRefused (AccessRefused principal (programPath prog) why)
-      ChannelsUnknownPrincipal => ProgramInternal "a principal serving a program has no views"
-      ChannelsProved e entries => ProgramProved (MkProvedFor (MkProgramRef _ _) (WriteAccess w n c b k e plan entries))
+payloadOf : ProgramAccess vs p ref -> AccessPayload p
+payloadOf (ReadAccess _ r) = ReadPayload r
+payloadOf (WriteAccess _ _ _ plan entries) = WritePayload plan entries
+
+||| The reference a program's proofs are indexed by.
+public export
+refOf : LogicalProgram -> ProgramRef
+refOf prog = MkProgramRef (programPath prog) (programDigest prog)
+
+||| Proves one program for one principal against that principal's views, every refusal at the program's node.
+export
+proveFor : CheckedSchema -> CheckedPolicies -> (views : PolicyViews) -> (principal : DeclPath) -> (prog : LogicalProgram) ->
+           Outcome (ProgramAccess views principal (refOf prog))
+proveFor cs cp views principal prog = case viewsOf views principal of
+  NoViews => Internal (MkIce "a principal serving a program has no views")
+  ViewsFound v => decide v prog
+  where
+    site : Site
+    site = MkSite principal (programPath prog) (programAt prog)
+    decide : ViewsFor views principal -> (q : LogicalProgram) -> Outcome (ProgramAccess views principal (refOf q))
+    decide v (ReadLogical ir) = mapOutcome (\(ReadsProved ok r) => ReadAccess ok r) (readsWithin site v ir)
+    -- A watch's stream proofs (events for rows moving into or out of view) come with the live owner's handoff.
+    decide _ (WatchLogical _) = notYet site "a watch"
+    decide v (WriteLogical ir) =
+      mapOutcome (\(WritesProved r c plan, ChannelsProved e entries) => WriteAccess r c e plan entries)
+        (both (writesWithin site cs v ir) (errorChannelWithin site cs cp v ir))

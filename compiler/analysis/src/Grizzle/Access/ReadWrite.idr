@@ -1,15 +1,23 @@
-||| A program inside its principal's policies (architecture 2.12): reads determined by the Read views, every written
-||| row's images inside the operation's policy, no escalation, cascades within the child's Delete policy, read-backs
-||| within view, returned counts determined by the views. Every proof term is indexed by the principal, the program's
-||| path and the digest of the IR it was proved over, and constructed here alone.
+||| A program inside its principal's policies (architecture 2.12), proved as three separate propositions, each indexed
+||| by the principal, the program's path and the digest of the IR it was proved over, and constructed here alone:
 |||
-||| This first slice proves the unrestricted case (Access.Views admits `AllRows` policies only): there a relation's
-||| rows are all within view, so a program is within its policies when every relation it reads has a Read policy
-||| granting every attribute and every change it makes has its operation's policy (an update's columns among the
-||| policy's). No old image needs a filter, no update hands a row out of view, and every count is determined.
+||| - `ReadsWithin`: what the caller may see. Every term the program evaluates (a read's plan at every depth, a write's
+|||   inputs, guards and read-backs) is a function of the principal's Read views (Access.Terms states the theorem).
+|||   A write's read-backs are reads over the state after it, and its counts are not returned (CountUnused), so
+|||   nothing else of a write is seen.
+||| - `ChangesWithin`: what the caller may change. Every change has its operation's grant: an insert's new rows lie in
+|||   the Insert view (every binding pinned to its claim by the input or a guard), an update's columns among the
+|||   Update grant's and both images in an every-row grant, a delete's old rows in an every-row Delete grant. No view
+|||   of this cut reads a relation beside the one it governs, so no write can widen any principal's views (no
+|||   escalation, by the views' shape, not by a check).
+||| - ErrorChannelWithin (Access.ErrorChannel): what a refused write may reveal.
+|||
+||| An update or a delete under a claim-bound grant, and a cascading inclusion dependency, are refused NotImplemented:
+||| their old images' filter is Lower.Write's, which does not exist yet, so this module never claims it.
 module Grizzle.Access.ReadWrite
 
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
@@ -18,240 +26,149 @@ import Grizzle.Logical.Write
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Access.Views
+import Grizzle.Access.Terms
 
 %default total
 
-||| What a proof touches: a relation, an operation and its columns (the confinement of a program).
+||| What a proof touches (the confinement of a program).
 public export
-record Touch where
-  constructor MkTouch
-  relation : QualName
-  op : Op
-  cols : List String
+data Touch : Type where
+  TouchRead : QualName -> (cols : List String) -> Touch
+  TouchInsert : QualName -> Touch
+  TouchUpdate : QualName -> (cols : List String) -> Touch
+  TouchDelete : QualName -> Touch
 
-||| A read program's result is determined by its principal's Read views.
+||| The caller sees only what its Read views determine. Constructed here alone.
 export
-data ReadsWithin : (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
-  MkReadsWithin : ReadsWithin principal path irDigest
+data ReadsWithin : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+  MkReadsWithin : ReadsWithin vs pr pa d
 
-||| A live read is safe to stream: determined by the views, its fan-out following every relation deciding them.
+||| Every change the program makes is within its operation's grant. Constructed here alone.
 export
-data StreamSafe : (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
-  MkStreamSafe : (0 reads : ReadsWithin principal path irDigest) -> StreamSafe principal path irDigest
+data ChangesWithin : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+  MkChangesWithin : ChangesWithin vs pr pa d
 
-||| What a proved read reports: derived relations read through releases, the relations deciding its views, its touches.
+||| What a proved read reports: the claim-bound relations it reads and what it touches.
 public export
 record ReadReport where
   constructor MkReadReport
-  releases : List QualName
-  viewInputs : List QualName
-  touches : List Touch
+  claimBoundReads : List QualName
+  readTouches : List Touch
 
-||| How an update's or delete's old image meets its policy: implied, or filtered by the old image's rows in the
-||| statement Lower.Write prints (exactly as RLS's USING hides the rows outside it).
-public export
-data OldImagePlan : Type where
-  OldProved : OldImagePlan
-  OldFiltered : (rows : RowPred) -> OldImagePlan
-
-||| An update whose new row may leave the writer's Read view; its read-back is filtered by `readRows`.
-public export
-record Handoff where
-  constructor MkHandoff
-  relation : QualName
-  setCols : List String
-  readRows : RowPred
-
-||| What Lower.Write states and the policy review report lists, per write.
+||| What Lower.Write states and the policy review lists, per write: the changes' touches (every old image is in an
+||| every-row grant in this cut, so no old image needs a filter and no update hands a row out of view).
 public export
 record WritePlan where
   constructor MkWritePlan
-  oldImages : List (QualName, OldImagePlan)
-  handoffs : List Handoff
-  privilegeWrites : List QualName
-  cascades : List (QualName, QualName)
-  releases : List QualName
-  touches : List Touch
-
-export
-data WritesWithin : (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
-  MkWritesWithin : WritesWithin principal path irDigest
-
-export
-data NoEscalation : (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
-  MkNoEscalation : NoEscalation principal path irDigest
-
-export
-data CascadeWithin : (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
-  MkCascadeWithin : CascadeWithin principal path irDigest
-
-export
-data ReadBackWithin : (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
-  MkReadBackWithin : ReadBackWithin principal path irDigest
-
-export
-data WriteCountSafe : (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
-  MkWriteCountSafe : WriteCountSafe principal path irDigest
-
-||| What refuses a program: an access reason, or a construct this slice does not prove yet.
-public export
-data Refusing : Type where
-  ByAccess : AccessReason -> Refusing
-  ByNotYet : String -> Refusing
-  ||| The principal has no views: the pipeline's bug (an ICE), never the author's.
-  ByUnknownPrincipal : DeclPath -> Refusing
+  report : ReadReport
+  changeTouches : List Touch
 
 public export
-data ReadsDecision : (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
-  ReadsProved : (0 ok : ReadsWithin p path d) -> ReadReport -> ReadsDecision p path d
-  ReadsRefused : Refusing -> ReadsDecision p path d
+data ReadsDecision : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+  ReadsProved : (0 ok : ReadsWithin vs p pa d) -> ReadReport -> ReadsDecision vs p pa d
 
 public export
-data WritesDecision : (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
-  WritesProved : (0 within : WritesWithin p path d) -> (0 noEscalation : NoEscalation p path d) ->
-                 (0 cascades : CascadeWithin p path d) -> (0 readBacks : ReadBackWithin p path d) ->
-                 (0 counts : WriteCountSafe p path d) -> WritePlan -> WritesDecision p path d
-  WritesRefused : Refusing -> WritesDecision p path d
+data WritesDecision : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+  WritesProved : (0 sees : ReadsWithin vs p pa d) -> (0 changes : ChangesWithin vs p pa d) -> WritePlan ->
+                 WritesDecision vs p pa d
+
+touchesOf : Reading -> List Touch
+touchesOf r = map (\(q, cs) => TouchRead q cs) (mapToList r.readColumns)
+
+reportOf : Reading -> ReadReport
+reportOf r = MkReadReport r.claimBound (touchesOf r)
+
+||| Proves what a read program's caller sees.
+export
+readsWithin : Site -> ViewsFor views principal -> (ir : ReadIR) ->
+              Outcome (ReadsDecision views principal (programPath (ReadLogical ir)) (programDigest (ReadLogical ir)))
+readsWithin s v ir = mapOutcome (\r => ReadsProved MkReadsWithin (reportOf r)) (readingOf s v (programTerms (ReadLogical ir)))
 
 -- ---------------------------------------------------------------------------------------------------------------
--- The unrestricted case
+-- Changes
 
-||| A relation read in full: a Read policy granting every attribute (each `AllRows`, by Access.Views).
-readsWhole : CheckedSchema -> RoleViews -> QualName -> Lookup Refusing
-readsWhole cs rv rel = case (policyOf rv rel).read of
-  NoAccess => Found (ByAccess (NoReadPolicy rel))
-  Granted (MkReadView cols AllRows) => case missingFrom (columnNamesOf cs rel) cols of
-    [] => Missing
-    _ => Found (ByNotYet "a read of a relation whose Read policy omits attributes")
-  Granted (MkReadView _ (RowsWhere _)) => Found (ByNotYet "a restricted policy (a where clause)")
-
-firstRefusal : (a -> Lookup Refusing) -> List a -> Lookup Refusing
-firstRefusal _ [] = Missing
-firstRefusal f (x :: xs) = case f x of
-  Found r => Found r
-  Missing => firstRefusal f xs
-
-readTouches : CheckedSchema -> List QualName -> List Touch
-readTouches cs = map (\r => MkTouch r Read (columnNamesOf cs r))
-
-||| The relations a program's relation reads (its atoms, nested results, antijoins and recursion included).
-export
-relsOf : List SomeRel -> List QualName
-relsOf [] = []
-relsOf (MkSomeRel _ _ _ r :: rs) = unionInto (relationsRead r) (relsOf rs)
-
-||| Proves a read program for a principal, over the relations its IR reads: the proof is indexed by the program's own
-||| path and digest, and the principal's views are the catalogue's (`viewsOf`), never a caller's.
-export
-readsWithin : CheckedSchema -> PolicyViews -> (principal : DeclPath) -> (ir : ReadIR) ->
-              ReadsDecision principal (programPath (ReadLogical ir)) (programDigest (ReadLogical ir))
-readsWithin cs views principal ir = case viewsOf views principal of
-  Missing => ReadsRefused (ByUnknownPrincipal principal)
-  Found rv =>
-    let rels = relsOf (programTerms (ReadLogical ir)) in
-    case firstRefusal (readsWhole cs rv) rels of
-      Found why => ReadsRefused why
-      Missing => ReadsProved MkReadsWithin (MkReadReport [] rels (readTouches cs rels))
-
-||| A write grant of every row.
-grantOr : Grant PolicyRows -> QualName -> WriteOp -> Lookup Refusing
-grantOr (Granted AllRows) _ _ = Missing
-grantOr (Granted (RowsWhere _)) _ _ = Found (ByNotYet "a restricted policy (a where clause)")
-grantOr NoAccess rel op = Found (ByAccess (NoWritePolicy rel op))
-
-||| An update grant of every row, old and new, whose attributes include the ones the write assigns.
-colsWithin : QualName -> List String -> Grant UpdateView -> Lookup Refusing
-colsWithin rel setCols (Granted (MkUpdateView cols AllRows AllRows)) = case missingFrom setCols cols of
-  [] => Missing
-  (c :: cs) => Found (ByAccess (AttributesOutside rel UpdateAttributes (MkNonEmpty c cs)))
-colsWithin _ _ (Granted _) = Found (ByNotYet "a restricted policy (a where clause)")
-colsWithin rel _ NoAccess = Found (ByAccess (NoWritePolicy rel WriteUpdate))
-
-orElse : Lookup Refusing -> Lookup Refusing -> Lookup Refusing
-orElse (Found r) _ = Found r
-orElse Missing next = next
-
-||| One change against its operation's policy, the changed relation read in full besides: every row and attribute a
-||| change can meet (an existing row a key meets, an old image, a check over unchanged attributes) is the writer's to
-||| read, so no outcome of the change depends on what it cannot read.
-siteWithin : CheckedSchema -> RoleViews -> WriteSite -> Lookup Refusing
-siteWithin cs rv (InsertSite rel) = orElse (grantOr (policyOf rv rel).insert rel WriteInsert) (readsWhole cs rv rel)
-siteWithin cs rv (InsertOrSelectSite rel _) = orElse (grantOr (policyOf rv rel).insert rel WriteInsert) (readsWhole cs rv rel)
-siteWithin cs rv (PutSite rel _ setCols) =
-  orElse (grantOr (policyOf rv rel).insert rel WriteInsert)
-         (orElse (colsWithin rel setCols (policyOf rv rel).update) (readsWhole cs rv rel))
-siteWithin cs rv (UpdateSite rel setCols _) = orElse (colsWithin rel setCols (policyOf rv rel).update) (readsWhole cs rv rel)
-siteWithin cs rv (DeleteSite rel _) = orElse (grantOr (policyOf rv rel).delete rel WriteDelete) (readsWhole cs rv rel)
-
-||| Each delete's cascades: the child's Delete policy (every one `AllRows`).
-cascadesOf : CheckedSchema -> RoleViews -> WriteSite -> Lookup Refusing
-cascadesOf cs rv (DeleteSite rel _) = firstRefusal one (relationConstraints cs rel)
+||| A relation read in full: an every-row Read grant of every attribute.
+readsWhole : Site -> ViewsFor vs p -> QualName -> List String -> Outcome ()
+readsWhole s v rel heading = case readGrant v rel of
+  NoRead => refuse s (NoReadPolicy rel)
+  ReadGranted cols EveryRow => case missingFrom heading cols of
+    [] => Done ()
+    (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
+  ReadGranted _ (ClaimBound _) => notYet s claimBoundOldImage
   where
-    inclusionIn : SchemaConstraint -> Bool
-    inclusionIn (InclusionIn _ _ _ _) = True
-    inclusionIn _ = False
-    -- A single hop only in this slice: a child with children of its own would cascade or be kept back further.
-    one : SchemaConstraint -> Lookup Refusing
-    one (InclusionIn _ child _ CascadeChildren) =
-      orElse (grantOr (policyOf rv child).delete child WriteDelete)
-        (orElse (readsWhole cs rv child)
-          (if any inclusionIn (relationConstraints cs child)
-             then Found (ByNotYet "a cascade of more than one hop") else Missing))
-    one _ = Missing
-cascadesOf _ _ _ = Missing
+    claimBoundOldImage : String
+    claimBoundOldImage = "an update, put or delete of a relation read under a claim-bound policy (its old image's filter is Lower.Write's, not yet built)"
 
-siteRelation : WriteSite -> QualName
-siteRelation (InsertSite r) = r
-siteRelation (InsertOrSelectSite r _) = r
-siteRelation (PutSite r _ _) = r
-siteRelation (UpdateSite r _ _) = r
-siteRelation (DeleteSite r _) = r
+oldImageRefused : String
+oldImageRefused = "an update, put or delete under a claim-bound policy (its old image's filter is Lower.Write's, not yet built)"
 
-sitePlan : CheckedSchema -> PolicyViews -> WriteSite -> WritePlan -> WritePlan
-sitePlan cs views site plan =
-  let rel = siteRelation site
-      priv = if memberOf rel (catalogAclRelations views) then unionInto [rel] plan.privilegeWrites
-                                                         else plan.privilegeWrites
-  in { privilegeWrites := priv, touches $= (touchOf site ++), cascades $= (cascadePairs site ++),
-       oldImages $= (oldOf site ++) } plan
+||| An insert's new rows in the Insert view: every binding pinned to its claim.
+insertWithin : Site -> ViewsFor vs p -> QualName -> List Pin -> Outcome ()
+insertWithin s v rel pins = case insertGrant v rel of
+  NoInsert => refuse s (NoWritePolicy rel WriteInsert)
+  InsertGranted EveryRow => Done ()
+  InsertGranted (ClaimBound bs) => case filter (not . pinned pins) (neToList bs) of
+    [] => Done ()
+    (b :: rest) => refuse s (ImageOutside rel InsertedRow (MkNonEmpty (bindingText b) (map bindingText rest)))
+
+||| An update's columns among an every-row Update grant's.
+updateWithin : Site -> ViewsFor vs p -> QualName -> List String -> Outcome ()
+updateWithin s v rel set = case updateGrant v rel of
+  NoUpdate => refuse s (NoWritePolicy rel WriteUpdate)
+  UpdateGranted (MkUpdateView cols EveryRow EveryRow) => case missingFrom set cols of
+    [] => Done ()
+    (a :: as) => refuse s (AttributesOutside rel UpdateAttributes (MkNonEmpty a as))
+  UpdateGranted _ => notYet s oldImageRefused
+
+deleteWithin : Site -> ViewsFor vs p -> QualName -> Outcome ()
+deleteWithin s v rel = case deleteGrant v rel of
+  NoDelete => refuse s (NoWritePolicy rel WriteDelete)
+  DeleteGranted EveryRow => Done ()
+  DeleteGranted (ClaimBound _) => notYet s oldImageRefused
+
+||| A change of a relation some inclusion dependency cascades from (a delete, or an update of the referenced
+||| attributes): refused (Check.Schema states none today; a cascade's children are not proved in this cut). Every
+||| relation has at least its own key, so a relation with no constraint is the pipeline's bug.
+noCascade : Site -> CheckedSchema -> QualName -> Outcome ()
+noCascade s cs rel = case relationConstraints cs rel of
+  [] => Internal (MkIce "a changed relation has no constraint, not even its key")
+  cs' => allOf (map one cs')
   where
-    touchOf : WriteSite -> List Touch
-    touchOf (InsertSite r) = [MkTouch r Insert []]
-    touchOf (InsertOrSelectSite r _) = [MkTouch r Insert [], MkTouch r Read (columnNamesOf cs r)]
-    touchOf (PutSite r _ set) = [MkTouch r Insert [], MkTouch r Update set]
-    touchOf (UpdateSite r set _) = [MkTouch r Update set]
-    touchOf (DeleteSite r _) = [MkTouch r Delete []]
-    oldOf : WriteSite -> List (QualName, OldImagePlan)
-    oldOf (UpdateSite r _ _) = [(r, OldProved)]
-    oldOf (DeleteSite r _) = [(r, OldProved)]
-    oldOf _ = []
-    cascadePairs : WriteSite -> List (QualName, QualName)
-    cascadePairs (DeleteSite r _) = concatMap pair (relationConstraints cs r)
-      where
-        pair : SchemaConstraint -> List (QualName, QualName)
-        pair (InclusionIn _ child _ CascadeChildren) = [(r, child)]
-        pair _ = []
-    cascadePairs _ = []
+    one : SchemaConstraint -> Outcome ()
+    one (InclusionIn _ _ _ CascadeChildren) = notYet s "a change under a cascading inclusion dependency"
+    one _ = Done ()
 
-||| Proves a write (a call or a load's apply) for a principal from its IR: every relation its inputs, guards and
-||| read-backs read, read in full; every change within its operation's policy; every cascade within the child's.
+||| An assignment's terms read only the input row; a call among them is refused (its reads are unknown).
+assignmentCalls : Site -> Assignment ctx fs -> Outcome ()
+assignmentCalls _ AssignNil = Done ()
+assignmentCalls s (AssignFrom e rest) = case effectsOf e of
+  CallsFunction => notYet s callRefused
+  _ => assignmentCalls s rest
+assignmentCalls s (AssignFilled rest) = assignmentCalls s rest
+assignmentCalls s (AssignKept rest) = assignmentCalls s rest
+
+||| One change against its operation's grant, with its touches.
+changeWithin : Site -> CheckedSchema -> ViewsFor vs p -> Change -> Outcome (List Touch)
+changeWithin s cs v c =
+  mapOutcome fst (both (bySite (siteOf c)) (allOf [assignmentCalls s (assignment c), noCascade s cs rel]))
+  where
+    heading : List String
+    heading = map attributeName (attributes (targetHeading c))
+    rel : QualName
+    rel = relRefName (target c)
+    bySite : WriteSite -> Outcome (List Touch)
+    bySite (InsertSite _) = mapOutcome (const [TouchInsert rel]) (insertWithin s v rel (newRowPins c))
+    -- DO SELECT returns the stored row: Access.ErrorChannel decides that every attribute of it is in view.
+    bySite (InsertOrSelectSite _ _) = mapOutcome (const [TouchInsert rel, TouchRead rel heading]) (insertWithin s v rel (newRowPins c))
+    bySite (PutSite _ _ set) = mapOutcome (const [TouchInsert rel, TouchUpdate rel set])
+      (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel set, readsWhole s v rel heading])
+    bySite (UpdateSite _ set _) = mapOutcome (const [TouchUpdate rel set]) (allOf [updateWithin s v rel set, readsWhole s v rel heading])
+    bySite (DeleteSite _ _) = mapOutcome (const [TouchDelete rel]) (allOf [deleteWithin s v rel, readsWhole s v rel heading])
+
+||| Proves what a write's caller sees and what it changes, every refusal gathered.
 export
-writesWithin : CheckedSchema -> PolicyViews -> (principal : DeclPath) -> (ir : WriteIR) ->
-               WritesDecision principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir))
-writesWithin cs views principal ir = case viewsOf views principal of
-  Missing => WritesRefused (ByUnknownPrincipal principal)
-  Found rv => proveWrite rv
-  where
-    proveWrite : RoleViews -> WritesDecision principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir))
-    proveWrite rv =
-      let reads = relsOf (programTerms (WriteLogical ir))
-          sites = writeSites ir in
-      case firstRefusal (readsWhole cs rv) reads of
-        Found why => WritesRefused why
-        Missing => case firstRefusal (siteWithin cs rv) sites of
-          Found why => WritesRefused why
-          Missing => case firstRefusal (cascadesOf cs rv) sites of
-            Found why => WritesRefused why
-            Missing =>
-              let plan = foldl (\p, s => sitePlan cs views s p) (MkWritePlan [] [] [] [] [] (readTouches cs reads)) sites
-              in WritesProved MkWritesWithin MkNoEscalation MkCascadeWithin MkReadBackWithin MkWriteCountSafe plan
+writesWithin : Site -> CheckedSchema -> ViewsFor views principal -> (ir : WriteIR) ->
+               Outcome (WritesDecision views principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir)))
+writesWithin s cs v ir =
+  mapOutcome (\(r, ts) => WritesProved MkReadsWithin MkChangesWithin (MkWritePlan (reportOf r) (concat ts)))
+    (both (readingOf s v (programTerms (WriteLogical ir))) (gatherAll (changeWithin s cs v) (writeChanges ir)))

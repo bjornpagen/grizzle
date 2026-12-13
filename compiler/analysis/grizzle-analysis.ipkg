@@ -12,6 +12,7 @@ modules = Grizzle.Access.Endpoint
         , Grizzle.Access.ErrorChannel
         , Grizzle.Access.Program
         , Grizzle.Access.ReadWrite
+        , Grizzle.Access.Terms
         , Grizzle.Access.Views
         , Grizzle.Analysis.Bounds
         , Grizzle.Analysis.Bounds.Term
