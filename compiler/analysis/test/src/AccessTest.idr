@@ -317,7 +317,10 @@ tenantNoV = ReadGranted ["id", "org"] (ClaimBound (MkNonEmpty orgBinding []))
 everyNoV : ReadGrant
 everyNoV = ReadGranted ["id", "org"] EveryRow
 
-data Expect = Admitted | RefusedWithChannel
+||| Admitted (and every view-equal pair observed alike); refused with a channel this evaluator shows; or refused for a
+||| channel only PostgreSQL's physical layout shows (ties broken by heap order: research/RED-TEAM/probes/access-ties.sql),
+||| which this evaluator does not model.
+data Expect = Admitted | RefusedWithChannel | RefusedByLayout
 
 record Case where
   constructor MkCase
@@ -360,6 +363,18 @@ cases =
               (underLeft [cmp CmpEq (col [hDoc, hOne] 0 "id") (col [hDoc, hOne] 1 "x"), cmp CmpEq (col [hDoc, hOne] 0 "v") (lit 1)]) AntiOut)) RefusedWithChannel
   , MkCase "union of bound arms" tenantAll
       (top (mkFacetUnion (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "v") (lit 0)] "id") (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "id") param] "id") [])) Admitted
+  , MkCase "ordered by every column, one row kept" tenantAll
+      (top (mkOrderLimit ExactOrder (docTwo [] [bound []] "id" "v")
+              (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "x")) Asc) [MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "y")) Asc])
+              (LimitTo (lit 1)))) Admitted
+  , MkCase "ordered by one column of two, one row kept" tenantAll
+      (top (mkOrderLimit ExactOrder (docTwo [] [bound []] "id" "v")
+              (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "y")) Asc) [])
+              (LimitTo (lit 1)))) RefusedByLayout
+  , MkCase "nearest first" tenantAll
+      (top (mkOrderLimit NearestFirst (docTwo [] [bound []] "id" "v")
+              (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "x")) Asc) [MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "y")) Asc])
+              (LimitTo (lit 1)))) RefusedByLayout
   , MkCase "union with an unbound arm" tenantAll
       (top (mkFacetUnion (docOne [] [bound []] "id") (docOne [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1)] "id") [])) RefusedWithChannel
   ]
@@ -398,6 +413,8 @@ verdict c = case (c.expect, admitted c, leak c) of
   (RefusedWithChannel, False, Missing) => ["control without a channel (the evaluator sees no leak): " ++ c.name]
   (RefusedWithChannel, True, Found w) => ["UNSOUND: " ++ c.name ++ " admitted, yet " ++ w]
   (RefusedWithChannel, True, Missing) => ["admitted, expected refused: " ++ c.name]
+  (RefusedByLayout, False, _) => []
+  (RefusedByLayout, True, _) => ["admitted, expected refused (ties broken by layout): " ++ c.name]
 
 covering
 main : IO ()

@@ -181,19 +181,151 @@ disclosureOf cp (MkDeclPath DeclConstraint q) =
     Missing => Hidden
 disclosureOf _ _ = Hidden
 
+-- ---------------------------------------------------------------------------------------------------------------
+-- Endpoints
+
+||| How an endpoint reaches a program: an HTTP route; an MCP tool its apps may call (a plain tool, or one whose view's
+||| visibility holds `app`, as the edge reads it); an MCP tool only the model may call.
+public export
+data EndpointUse = RouteUse | AppTool | ModelTool
+
+||| An endpoint's kind: HTTP routes, or MCP tools with what its apps may call.
+public export
+data EndpointKind : Type where
+  HttpEndpoint : EndpointKind
+  McpEndpoint : Apps -> EndpointKind
+
+||| One program an endpoint serves, by the program's path, and how the endpoint reaches it.
+public export
+record EndpointMember where
+  constructor MkEndpointMember
+  memberProgram : DeclPath
+  memberUse : EndpointUse
+
+||| An endpoint whose bindings are decided: its principal is declared and held by its login role, and every program it
+||| serves is one that principal serves. Built by checkBindings alone.
+export
+record CheckedEndpoint where
+  constructor MkCheckedEndpoint
+  endpointPath : DeclPath
+  endpointAt : JsonPath
+  endpointPrincipal : DeclPath
+  endpointKind : EndpointKind
+  endpointMembers : NonEmpty EndpointMember
+
+export
+checkedEndpointPath : CheckedEndpoint -> DeclPath
+checkedEndpointPath = endpointPath
+
+export
+checkedEndpointAt : CheckedEndpoint -> JsonPath
+checkedEndpointAt = endpointAt
+
+export
+checkedEndpointPrincipal : CheckedEndpoint -> DeclPath
+checkedEndpointPrincipal = endpointPrincipal
+
+export
+checkedEndpointKind : CheckedEndpoint -> EndpointKind
+checkedEndpointKind = endpointKind
+
+export
+checkedEndpointMembers : CheckedEndpoint -> NonEmpty EndpointMember
+checkedEndpointMembers = endpointMembers
+
 ||| The endpoints' bindings decided against the admitted programs.
 export
 record CheckedBindings where
   constructor MkCheckedBindings
   policies : CheckedPolicies
   programs : AdmittedPrograms
+  endpoints : List CheckedEndpoint
 
-||| Every binding refusal: in this slice every endpoint is refused NotImplemented at its node.
+||| The checked endpoints.
+export
+bindingEndpoints : CheckedBindings -> List CheckedEndpoint
+bindingEndpoints = endpoints
+
+-- A program by name: a query or an update program of some layer, with its path.
+programPathOf : CheckedSchema -> Name -> Lookup DeclPath
+programPathOf c n =
+  firstFound (\(_, s) =>
+    let layer = MkSchemaName s.name.text in
+    case findFirst (\q => q.name == n) s.queries of
+      Found _ => Found (MkDeclPath DeclQuery (MkQualName layer n.text))
+      Missing => case findFirst (\u => u.name == n) s.updatePrograms of
+        Found _ => Found (MkDeclPath DeclUpdateProgram (MkQualName layer n.text))
+        Missing => Missing) (layersOf c)
+
+-- A principal by name, with its layer.
+principalNamed : CheckedSchema -> Name -> Lookup (SchemaName, PrincipalDesc)
+principalNamed c n =
+  firstFound (\(_, s) => mapLookup (\pr => (MkSchemaName s.name.text, pr)) (findFirst (\p => p.name == n) s.principals))
+             (layersOf c)
+
+-- A login role by name, with its layer.
+loginNamed : CheckedSchema -> Name -> Lookup (SchemaName, LoginRoleDesc)
+loginNamed c n =
+  firstFound (\(_, s) => mapLookup (\l => (MkSchemaName s.name.text, l)) (findFirst (\l => l.name == n) s.loginRoles))
+             (layersOf c)
+
+toolUse : ToolUiDesc -> EndpointUse
+toolUse UiNone = AppTool
+toolUse (UiApp _ VisibleModel) = ModelTool
+toolUse (UiApp _ _) = AppTool
+toolUse (UiViewless VisibleModel) = ModelTool
+toolUse (UiViewless _) = AppTool
+
+-- One endpoint checked, or its refusals: the principal declared and held by its login role, every program declared
+-- and one the principal reads or updates.
+checkEndpoint : CheckedSchema -> SchemaName -> JsonPath -> EndpointDesc -> Either (List Refusal) CheckedEndpoint
+checkEndpoint c layer at e =
+  let (name, loginRole, principal, kind, calls) = parts e
+      epath = MkDeclPath DeclEndpoint (MkQualName layer name.text) in
+  case principalNamed c principal of
+    Missing => Left [refuseAt (at ++ [AtKey "principal"]) (UnknownDeclaration DeclPrincipal principal.text NoNearest)]
+    Found (pl, pr) =>
+      let ppath = MkDeclPath DeclPrincipal (MkQualName pl principal.text)
+          loginRefusals = case loginNamed c loginRole of
+            Missing => [refuseAt (at ++ [AtKey "loginRole"]) (UnknownDeclaration DeclLoginRole loginRole.text NoNearest)]
+            Found (ll, l) => if any (\x => x == principal) (neToList l.principals) then []
+                             else [refuseAt (at ++ [AtKey "loginRole"])
+                                     (EndpointPrincipalNotInLogin epath ppath (MkDeclPath DeclLoginRole (MkQualName ll loginRole.text)))]
+          callable = pr.reads ++ pr.updates
+          member : (JsonPath, Name, EndpointUse) -> Either (List Refusal) EndpointMember
+          member (p, n, use) = case programPathOf c n of
+            Missing => Left [refuseAt p (UnknownDeclaration DeclQuery n.text NoNearest)]
+            Found prog => if any (\x => x == n) callable then Right (MkEndpointMember prog use)
+                          else Left [refuseAt p (EndpointProgramOutsidePrincipal epath ppath prog)]
+          results = map member (neToList calls)
+          bad = loginRefusals ++ concatMap (\r => case r of { Left rs => rs; Right _ => [] }) results
+          good = concatMap (\r => case r of { Left _ => []; Right m => [m] }) results in
+      case (bad, good) of
+        ([], g :: gs) => Right (MkCheckedEndpoint epath at ppath kind (MkNonEmpty g gs))
+        ([], []) => Left [refuseAt at (NotImplemented "an endpoint with no route or tool")]
+        (b, _) => Left b
+  where
+    indexedNE : NonEmpty x -> NonEmpty (Nat, x)
+    indexedNE (MkNonEmpty y ys) = MkNonEmpty (0, y) (indexed' 1 ys)
+      where
+        indexed' : Nat -> List x -> List (Nat, x)
+        indexed' _ [] = []
+        indexed' n (z :: zs) = (n, z) :: indexed' (S n) zs
+    parts : EndpointDesc -> (Name, Name, Name, EndpointKind, NonEmpty (JsonPath, Name, EndpointUse))
+    parts (EndpointHttp n lr pr routes) =
+      (n, lr, pr, HttpEndpoint, neMap (\(j, r) => (at ++ [AtKey "routes", AtIndex j, AtKey "program"], r.program, RouteUse)) (indexedNE routes))
+    parts (EndpointMcp n _ lr pr _ apps tools _) =
+      (n, lr, pr, McpEndpoint apps, neMap (\(j, t) => (at ++ [AtKey "tools", AtIndex j, AtKey "program"], t.program, toolUse t.ui)) (indexedNE tools))
+
+||| Every endpoint checked, or every binding refusal gathered.
 export
 checkBindings : CheckedPolicies -> AdmittedPrograms -> Outcome CheckedBindings
 checkBindings cp ap =
-  let refusals = concatMap (\(i, s) => concatMap (\(j, _) => notYet [AtKey "schemas", AtIndex i, AtKey "endpoints", AtIndex j] "an endpoint")
-                                                 (indexed s.endpoints)) (layersOf cp.schema)
-  in case refusals of
+  let results = concatMap (\(i, s) => map (\(j, e) => checkEndpoint cp.schema (MkSchemaName s.name.text)
+                                                        [AtKey "schemas", AtIndex i, AtKey "endpoints", AtIndex j] e)
+                                         (indexed s.endpoints)) (layersOf cp.schema)
+      refusals = concatMap (\r => case r of { Left rs => rs; Right _ => [] }) results
+      checked = concatMap (\r => case r of { Left _ => []; Right x => [x] }) results in
+  case refusals of
        (x :: xs) => Refused (MkNonEmpty x xs)
-       [] => Done (MkCheckedBindings cp ap)
+       [] => Done (MkCheckedBindings cp ap checked)

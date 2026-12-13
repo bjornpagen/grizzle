@@ -127,6 +127,13 @@ projCols (ProjCons e rest) = exprCols e ++ projCols rest
 public export
 data Conditions = AllLeakproof | SomeMayRaise
 
+||| Whether every order of the terms decides every row: an exact order over every column of the ordered relation (two
+||| rows it ties are equal, so their order is unobservable), or an order that may leave ties, which PostgreSQL breaks by
+||| the rows' physical layout, and a hidden row changes that layout (an update that cannot stay on its page moves its
+||| row), so a tie's order and a LIMIT's chosen rows are not a function of the view.
+public export
+data RowOrdering = OrdersDecided | TiesByLayout
+
 ||| What a program's terms read: each relation with the columns read of it, the claim-bound relations among them, and
 ||| whether every condition is leakproof.
 public export
@@ -135,18 +142,23 @@ record Reading where
   readColumns : TotalMap QualName (List String)
   claimBound : List QualName
   conditions : Conditions
+  ordering : RowOrdering
 
 nothingRead : Reading
-nothingRead = MkReading emptyMap [] AllLeakproof
+nothingRead = MkReading emptyMap [] AllLeakproof OrdersDecided
 
 joinConditions : Conditions -> Conditions -> Conditions
 joinConditions AllLeakproof AllLeakproof = AllLeakproof
 joinConditions _ _ = SomeMayRaise
 
+joinOrdering : RowOrdering -> RowOrdering -> RowOrdering
+joinOrdering OrdersDecided OrdersDecided = OrdersDecided
+joinOrdering _ _ = TiesByLayout
+
 joinReading : Reading -> Reading -> Reading
 joinReading a b =
   MkReading (unionMapWith unionInto a.readColumns b.readColumns) (unionInto a.claimBound b.claimBound)
-            (joinConditions a.conditions b.conditions)
+            (joinConditions a.conditions b.conditions) (joinOrdering a.ordering b.ordering)
 
 withConditions : Conditions -> Reading -> Reading
 withConditions c r = { conditions := joinConditions c r.conditions } r
@@ -187,7 +199,7 @@ occurrence s v eqs used i q hd =
             ClaimBound bs => (vcols ++ map (.attribute) (neToList bs),
                               map bindingText (filter (not . statesBinding (attributes hd) eqs i) (neToList bs)), [q])
           missingCols = missingFrom cols visible
-          reading = Done (MkReading (singletonMap q cols) bound AllLeakproof) in
+          reading = Done (MkReading (singletonMap q cols) bound AllLeakproof OrdersDecided) in
       case (missingCols, missingConds) of
         ([], []) => reading
         (a :: as, []) => refuse s (ReadOutsideView q (MissingAttributes (MkNonEmpty a as)) 0)
@@ -232,6 +244,20 @@ groupingEffects (GroupKey e rest) = joinEffects (effectsOf e) (groupingEffects r
 groupingEffects (GroupAgg fn (MkAnyExpr t e) rest) =
   joinEffects (raisesUnless (not (orderSensitive fn t))) (joinEffects (effectsOf e) (groupingEffects rest))
 
+||| An exact order over every column of the ordered row (row 0 of its context) decides every row; any other may tie.
+orderingOf : OrderMode -> (h : Heading) -> OrderBy (h :: cenv) -> RowOrdering
+orderingOf NearestFirst _ _ = TiesByLayout
+orderingOf ExactOrder h (MkOrderBy k ks) =
+  let cols = concatMap colOf (k :: ks) in
+  if all (\i => elem i cols) (positions (length (attributes h))) then OrdersDecided else TiesByLayout
+  where
+    colOf : OrderKey (h :: cenv) -> List Nat
+    colOf (MkOrderKey (MkAnyExpr _ (ECol r c)) _) = if rowPos r == 0 then [colPos c] else []
+    colOf _ = []
+    positions : Nat -> List Nat
+    positions Z = []
+    positions (S n) = n :: positions n
+
 orderEffects : OrderBy ctx -> Effects
 orderEffects (MkOrderBy k ks) = foldl (\acc, (MkOrderKey (MkAnyExpr _ e) _) => joinEffects acc (effectsOf e)) Pure (k :: ks)
 
@@ -256,8 +282,9 @@ mutual
     Done (withConditions c r)
   termReading s v (GroupBy _ input g _) =
     mapOutcome (uncurry (flip withConditions)) (both (termReading s v input) (conditionsOf s (groupingEffects g)))
-  termReading s v (OrderLimit _ input o lim _) =
-    mapOutcome (uncurry (flip withConditions))
+  termReading s v (OrderLimit md input o lim _) =
+    let ord = case headingOfRel input of MkHeadingOf h => orderingOf md h o in
+    mapOutcome (\(r, c) => { ordering $= joinOrdering ord } (withConditions c r))
       (both (termReading s v input) (conditionsOf s (joinEffects (orderEffects o) (limitEffects lim))))
   termReading s v (FacetUnion a b rest _) =
     mapOutcome (\(x, (y, z)) => joinReading x (joinReading y z)) (both (termReading s v a) (both (termReading s v b) (armsReading s v rest)))
@@ -279,9 +306,11 @@ export
 readingWith : Site -> (QualName -> ReadGrant) -> List SomeRel -> Outcome Reading
 readingWith s grants terms =
   andThen (mapOutcome joinAll (gatherAll (\(MkSomeRel _ _ _ r) => termReading s grants r) terms)) $ \r =>
-  case (r.claimBound, r.conditions) of
-    (_ :: _, SomeMayRaise) =>
+  case (r.claimBound, r.conditions, r.ordering) of
+    (_ :: _, SomeMayRaise, _) =>
       notYet s "a term that can raise an error in a program reading a claim-bound relation (PostgreSQL may evaluate it on a hidden row)"
+    (_ :: _, _, TiesByLayout) =>
+      notYet s "an order that does not decide every row in a program reading a claim-bound relation (ties are broken by the rows' physical layout, which a hidden row changes)"
     _ => Done r
 
 ||| The terms checked against the principal's own views.
