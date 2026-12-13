@@ -4,9 +4,9 @@
  * crossing's first statement is (deploy/diff/relocate.ts), refused 55P03 while another session holds the table, rolls
  * back holding nothing and is tried again each deadlock_timeout until the run's lock wait ends.
  *
- * Each case installs Sets with one row and a custom migration whose one file locks Sets ACCESS EXCLUSIVE NOWAIT, then
- * updates the row (Sets is immutable, so the custom step runs inside its bracket); a stray session holds Sets in ACCESS
- * SHARE (a read in an open transaction), which ACCESS EXCLUSIVE conflicts with:
+ * Each case installs Sets with one row and a custom migration whose one file locks the installation's sealed sessions'
+ * table ACCESS EXCLUSIVE NOWAIT, then updates Sets' row (inside its bracket, Sets being immutable); a stray session holds
+ * the sessions' table in ACCESS SHARE (a read in an open transaction), which ACCESS EXCLUSIVE conflicts with:
  *
  * - **waited out:** the run, under a lock wait no case reaches, is refused 55P03 once; the stray then commits, and the
  *   next try applies the folder, the row as the folder writes it, no deadlock (40P01) ever raised;
@@ -25,6 +25,7 @@ import { Array as Arr, Deferred, Effect, Fiber } from "effect"
 import { applyOnSession } from "#adapter/migrate/apply.ts"
 import { committedInput } from "#adapter/migrate/input.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
@@ -73,19 +74,19 @@ export const aRunWaitsOutAStrayHolderOfATableItsFolderLocksAtOnceAndAppliesOrPas
 					const id = quoteIdent(m.names.column("Sets", "id"))
 					const members = quoteIdent(m.names.column("Sets", "members"))
 					yield* m.owner.query(`INSERT INTO ${table} (${id}, ${members}) VALUES (1, X'C0'::bit(8))`, [])
-					/** A table of the owner's beside the installation, which no bracket of its guards reaches, so only the
-					 * folder's NOWAIT lock meets the stray's hold. */
-					const scratch = quoteIdent(`${m.names.root}_held`)
-					const heldTable = `${scratch}."held"`
-					yield* m.owner.query(`CREATE SCHEMA ${scratch}`, [])
-					yield* m.owner.query(`CREATE TABLE ${heldTable} (n pg_catalog.int4 NOT NULL)`, [])
+					/** The installation's sealed sessions' table, in its internals schema, which no statement of the folder
+					 * but its NOWAIT lock and no bracket of its guards reaches, so only that lock meets the stray's hold. */
+					const heldTable = printObjectName({
+						schema: m.installation.names.schema,
+						name: identifierOf(identity.sessions())
+					})
 					const folder = customDataStep(m.snapshot, m.folders.length, [
 						`LOCK TABLE ${heldTable} IN ACCESS EXCLUSIVE MODE NOWAIT;`,
 						`UPDATE ${table} SET ${members} = X'00'::bit(8) WHERE ${id} = 1;`
 					])
 					const stray = yield* taken.session({ ...ownerSession(), label: "stray" })
 					yield* stray.begin
-					yield* stray.query(`SELECT n FROM ${heldTable}`, [])
+					yield* stray.query(`SELECT 1 FROM ${heldTable}`, [])
 					const [pidRow] = yield* stray.values("SELECT pg_catalog.pg_backend_pid()::text", [])
 					const strayPid = Number(pidRow?.[0])
 					const refused = yield* Deferred.make<void>()
