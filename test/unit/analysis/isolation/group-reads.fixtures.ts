@@ -90,7 +90,7 @@ const worldOf = (drawn: Drawn) => {
 			const S = schema(
 				"GroupReads",
 				[Note],
-				drawn.held === "racy" ? [] : [unit("Doc", { doc: int4 }, "keyed")]
+				drawn.held === "racy" ? [] : [unit("Doc", { doc: int4 })]
 			)
 			const writer = role(S, "writer", wholeEntriesOf(S), {
 				writes: { Note: "insert" },

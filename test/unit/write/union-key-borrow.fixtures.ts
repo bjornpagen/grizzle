@@ -57,7 +57,7 @@ const baseOf = (keyed: Keyed) =>
 		"union_key_borrow",
 		[R, T],
 		[
-			unit("Writer", { a: int8 }, "keyed"),
+			unit("Writer", { a: int8 }),
 			keyed === "a plain key"
 				? key(on(R, "b", "c"))
 				: key(

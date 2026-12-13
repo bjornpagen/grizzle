@@ -189,7 +189,7 @@ const Past = relation("SegmentSegmentSegmentSegmentSegment", { doc: int4, at: in
 const BoundaryBase = schema(
 	"images_boundary",
 	[Filled, Past],
-	[unit("Document", { doc: int4 }, "keyed")]
+	[unit("Document", { doc: int4 })]
 )
 
 /**

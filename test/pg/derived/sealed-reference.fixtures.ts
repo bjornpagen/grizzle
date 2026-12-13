@@ -79,9 +79,9 @@ const Base = schema(
 	"SealedReference",
 	[Package, Item, Hint, Attempt, Snapshot, Note],
 	[
-		unit("Learner", { child: Child }, "keyed"),
+		unit("Learner", { child: Child }),
 		mutable(Note),
-		unit.sealed("Package", { package: PackageNo }, "keyed"),
+		unit.sealed("Package", { package: PackageNo }),
 		contained(on(Item, "package"), on(Package, "package")),
 		contained(on(Hint, "package", "item"), on(Item, "package", "item")),
 		contained(on(Attempt, "package", "item"), on(Item, "package", "item")),

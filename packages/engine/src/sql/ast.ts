@@ -6,6 +6,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { RoutineAdvice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
+import type { InputKey } from "#compiler/core/certificate.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { ConnectionLimit } from "#compiler/core/connections.ts"
 import type { DeclaredLanguage } from "#compiler/core/function.ts"
@@ -869,11 +870,13 @@ export interface ColumnArrays extends InputArrays<ArrayColumn> {
 }
 
 /**
- * One array of a write's relation input (ArraysSource `input`) and how its staged read delivers it from the input's
- * stage (write/program/stages.ts), each value as the array's element type, the type its Bind form delivers (StagedRead).
+ * One column of a write's relation input as its staged read delivers it (ArraysSource `input`, write/program/stages.ts):
+ * its definition, whose type is the column's, the field of the input it holds, and how the read delivers it from the
+ * input's stage (StagedRead).
  */
 export interface StagedArray {
-	readonly array: ArrayColumn
+	readonly definition: ColumnDefinition
+	readonly field: string
 	readonly read: StagedRead
 }
 
@@ -891,20 +894,6 @@ export type StagedRead =
 			readonly columns: NonEmptyReadonlyArray<string>
 			readonly type: TypeRef
 	  }
-
-/**
- * How a call delivers its relation inputs (runtime/write/transport.ts transportOf): each by its Bind arrays (`bound`),
- * or each by the stage its rows are copied into before its statements run (`staged`), so each input hole sends that
- * fill (sql/print.ts inputHole). One call takes one transport.
- */
-export type InputTransport = "bound" | "staged"
-
-/** A write's relation input as its Bind arrays deliver it: its arrays, each without its stage column. */
-export const boundArraysOf = (input: InputArrays<StagedArray>): ColumnArrays => ({
-	kind: "columns",
-	columns: mapNonEmpty(input.columns, (c) => c.array),
-	ordinal: input.ordinal
-})
 
 /**
  * A session's COPY stage of a write's relation input, as served: `create`, the text that makes it, run by a session as
@@ -941,7 +930,7 @@ export interface StageKind {
 
 /**
  * A check a stage's COPY admits each row by, each column an index into its copy's columns (StageCopy): a column cast
- * to the domain its Bind array is cast to (`domain`), or the columns of a variant's flattened row built back into the
+ * to the domain a reader of its field checks it by (`domain`), or the columns of a variant's flattened row built back into the
  * variant's type, or its refinement's domain (`row`), which checks it as that cast does.
  */
 export type StageCheck =
@@ -957,12 +946,27 @@ export type StageCheck =
  * ordinal `o` and its columns `c1` to `ck` (sql/print.ts stageOrdinal, stageColumn) by its name in pg_temp, ON COMMIT
  * DELETE ROWS (sql/catalog.ts StageStatement); its columns past the ordinal, each a pg_catalog kind (StageKind), the
  * stage's heading, by which, and its rank among the write's inputs of that heading, the stage is named; and the checks
- * its COPY admits each row by (StageCheck), as a Bind admits each element of its arrays.
+ * its COPY admits each row by (StageCheck).
  */
 export interface StageCopy {
 	readonly stage: string
 	readonly columns: NonEmptyReadonlyArray<StageKind>
 	readonly checks: ReadonlyArray<StageCheck>
+}
+
+/**
+ * A load's added table of one relation (load/stage.ts, load/types.ts Twin): the temporary table, ON COMMIT DELETE ROWS,
+ * its `name` in pg_temp, that the load's insert into the relation fills with the primary key of each row it inserted,
+ * each key column by its name in the relation's table and its kind, a pg_catalog base as a stage's (StageKind), so a
+ * session holding it holds no installation type, after `load_document`, the least document stating the key. It holds
+ * no index: an index of a table emptied at every COMMIT is rebuilt there, which invalidates every plan over it, so a
+ * load's reads of it are whole-set (a hash join, an anti-join), as its advice fixes them.
+ */
+export interface AddedTable {
+	readonly name: string
+	/** Its leading column's name, each row's document's ordinal: a twin's `load_document`, the refusals' `document`. */
+	readonly document: string
+	readonly columns: NonEmptyReadonlyArray<{ readonly name: string; readonly kind: StageKind }>
 }
 
 /**
@@ -980,11 +984,12 @@ export type ArraysSource =
 	| ColumnArrays
 	| {
 			/**
-			 * A write's relation input, each array with the column of the input's stage that holds it, `stage` the stage's
-			 * name in pg_temp (write/program/stages.ts): a call delivers it by its Bind arrays or by its stage (sql/print.ts
-			 * inputHole).
+			 * A write's relation input `input` (core/certificate.ts InputKey), each column with the column of the input's
+			 * stage that holds it, `stage` the stage's name in pg_temp (write/program/stages.ts): every call copies the
+			 * input's rows into its stage before the first statement that reads it (sql/print.ts printStaged).
 			 */
 			readonly kind: "input"
+			readonly input: InputKey
 			readonly stage: string
 			readonly arrays: InputArrays<StagedArray>
 			/** The alias the staged read scans the stage under, inside its planned-apart select (sql/print.ts
@@ -3797,9 +3802,14 @@ export interface EndHolders {
  */
 export type TransactionSnapshot = "statement" | "transaction"
 
+/** The one savepoint grizzle sets (TransactionControl `savepoint`): a load apply's, which its prefix pass rolls back to
+ * (load/apply.ts). */
+export const loadSavepoint = "grizzle_load"
+
 /**
  * Transaction control: BEGIN, read only or read write, at the level its snapshots name (TransactionSnapshot); COMMIT,
- * ROLLBACK, and SET CONSTRAINTS IMMEDIATE, of every constraint (`all`) or of the named ones, each by its table's schema
+ * ROLLBACK; SAVEPOINT and ROLLBACK TO SAVEPOINT of a load apply's savepoint (loadSavepoint, load/apply.ts); and SET
+ * CONSTRAINTS IMMEDIATE, of every constraint (`all`) or of the named ones, each by its table's schema
  * and its name, under which each such deferrable constraint's pending checks run at once and every later one at the end
  * of its statement, so no such trigger event waits for the commit.
  */
@@ -3811,6 +3821,8 @@ export type TransactionControl =
 	  }
 	| { readonly kind: "commit" }
 	| { readonly kind: "rollback" }
+	| { readonly kind: "savepoint" }
+	| { readonly kind: "rollbackToSavepoint" }
 	| {
 			readonly kind: "setConstraintsImmediate"
 			readonly constraints: "all" | NonEmptyReadonlyArray<ObjectName>

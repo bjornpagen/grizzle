@@ -80,7 +80,7 @@ export const installationOf = (c: ReverseCase): Installation => {
 		[Parent, Child],
 		[
 			contained(on(Child, "k", "n"), on(Parent, "k", "n")),
-			...(c.open ? [unit("Family", { k: int4 }, "keyed"), mutable(Parent)] : [])
+			...(c.open ? [unit("Family", { k: int4 }), mutable(Parent)] : [])
 		]
 	)
 	const owned = succeeded(ownedInput(base), "the schema")

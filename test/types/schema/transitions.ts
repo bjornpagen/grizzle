@@ -165,7 +165,7 @@ export const Sign = relation("Sign", { child: Child, at: int8, last: int8 }, ["c
 export const Mark = relation("Mark", { child: Child, at: int8, v: int8 }, ["child", "at"])
 export const Window = relation("Window", { child: Child, at: int8 }, ["child", "at"])
 export const Odd = relation("Odd", { child: Child, old_v: int8, v: int8 }, ["child", "old_v"])
-export const learner = unit("Learner", { child: Child }, "keyed")
+export const learner = unit("Learner", { child: Child })
 `
 
 /** The program over a batch's cells, its imports read through its prelude as `entry` reaches it. */

@@ -49,8 +49,8 @@ const Levels = schema(
 	"PreparedOnce",
 	[Room, Hold, Plain],
 	[
-		unit("Rooms", { room: Id }, "keyed"),
-		unit("Plains", { id: Id }, "keyed"),
+		unit("Rooms", { room: Id }),
+		unit("Plains", { id: Id }),
 		mutable(Hold),
 		mutable(Plain)
 	]

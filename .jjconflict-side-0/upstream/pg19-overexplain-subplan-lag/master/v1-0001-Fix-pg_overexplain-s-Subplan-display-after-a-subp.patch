@@ -1,0 +1,169 @@
+From 98a3fcfdd39e74192df450dabd778cb0f8d01471 Mon Sep 17 00:00:00 2001
+From: Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 15:16:01 -0600
+Subject: [PATCH v1] Fix pg_overexplain's Subplan display after a subplan with
+ no RTEs.
+
+overexplain_range_table() advanced through PlannedStmt.subrtinfos at
+most once per range table entry.  But a planned subquery can add no
+entries to the flattened range table: when add_rtes_to_flat_rtable()
+recurses into a dummy subquery, it adds only that subquery's relation
+RTEs, so a dummy subquery whose range table holds only an unflattened
+subquery appends a SubPlanRTInfo and no RTE, and that SubPlanRTInfo's
+rtoffset equals the next one's.  From there on, EXPLAIN (RANGE_TABLE)
+printed each entry with the previous subplan's name, until a subplan
+with more than one entry made up the difference.  For example, in a
+UNION of two OFFSET 0 subqueries one of which is provably empty, the
+live arm's subquery was shown in the empty arm's subplan and its
+relation in the arm's set-operation subplan, disagreeing with the
+names pg_plan_advice generates for the same plan.
+
+Advance in a loop instead, as pgpa_create_identifiers_for_planned_stmt()
+already does, and correct the comment there that doubted the loop
+could ever iterate more than once.
+
+Oversight in commit adbad833f3d.
+
+Backpatch-through: 19
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../expected/pg_overexplain.out               | 58 +++++++++++++++++++
+ contrib/pg_overexplain/pg_overexplain.c       | 17 +++---
+ contrib/pg_overexplain/sql/pg_overexplain.sql |  9 +++
+ contrib/pg_plan_advice/pgpa_identifier.c      |  7 ++-
+ 4 files changed, 81 insertions(+), 10 deletions(-)
+
+diff --git a/contrib/pg_overexplain/expected/pg_overexplain.out b/contrib/pg_overexplain/expected/pg_overexplain.out
+index c4857ed..c1c1789 100644
+--- a/contrib/pg_overexplain/expected/pg_overexplain.out
++++ b/contrib/pg_overexplain/expected/pg_overexplain.out
+@@ -844,3 +844,61 @@ SELECT * FROM (SELECT * FROM creatures OFFSET 0) ss;
+  Unprunable RTIs: 2 3 4 5 6
+ (50 rows)
+ 
++-- A dummy subquery whose range table holds only another subquery adds no
++-- entry of its own, so its SubPlanRTInfo shares an rtoffset with the next
++-- one.  Should show "Subplan: b (dummy)" for the dead arm's relation, then
++-- "Subplan: setop_1" for a and "Subplan: a" for the live arm's relation.
++EXPLAIN (RANGE_TABLE, COSTS OFF)
++SELECT name FROM (SELECT name FROM vegetables WHERE genus = 'daucus' OFFSET 0) a
++UNION
++SELECT name FROM (SELECT name FROM vegetables WHERE false OFFSET 0) b;
++                    QUERY PLAN                     
++---------------------------------------------------
++ Unique
++   ->  Sort
++         Sort Key: vegetables.name
++         ->  Seq Scan on daucus vegetables
++               Filter: (genus = 'daucus'::text)
++               Scan RTI: 6
++               Elided Node Type: Append
++               Elided Node RTIs: 5
++               Elided Node Child Append RTIs: none
++               Elided Node Type: SubqueryScan
++               Elided Node RTIs: 4
++               Elided Node Type: SubqueryScan
++               Elided Node RTIs: 1
++               Elided Node Type: Append
++               Elided Node RTIs: 1 2
++               Elided Node Child Append RTIs: none
++ RTI 1 (subquery):
++   Eref: unnamed_subquery (name)
++ RTI 2 (subquery):
++   Eref: unnamed_subquery (name)
++ RTI 3 (relation, inherited, in-from-clause):
++   Subplan: b (dummy)
++   Eref: vegetables (id, name, genus)
++   Relation: vegetables
++   Relation Kind: partitioned_table
++   Relation Lock Mode: AccessShareLock
++   Permission Info Index: 1
++ RTI 4 (subquery, in-from-clause):
++   Subplan: setop_1
++   Alias: a ()
++   Eref: a (name)
++ RTI 5 (relation, inherited, in-from-clause):
++   Subplan: a
++   Eref: vegetables (id, name, genus)
++   Relation: vegetables
++   Relation Kind: partitioned_table
++   Relation Lock Mode: AccessShareLock
++   Permission Info Index: 2
++ RTI 6 (relation, in-from-clause):
++   Subplan: a
++   Alias: vegetables (id, name, genus)
++   Eref: vegetables (id, name, genus)
++   Relation: daucus
++   Relation Kind: relation
++   Relation Lock Mode: AccessShareLock
++ Unprunable RTIs: 3 5 6
++(46 rows)
++
+diff --git a/contrib/pg_overexplain/pg_overexplain.c b/contrib/pg_overexplain/pg_overexplain.c
+index d71a59d..e127c44 100644
+--- a/contrib/pg_overexplain/pg_overexplain.c
++++ b/contrib/pg_overexplain/pg_overexplain.c
+@@ -476,15 +476,18 @@ overexplain_range_table(PlannedStmt *plannedstmt, ExplainState *es)
+ 		char	   *relkind;
+ 		SubPlanRTInfo *next_rtinfo;
+ 
+-		/* Advance to next SubPlanRTInfo, if it's time. */
+-		if (lc_subrtinfo != NULL)
++		/*
++		 * Advance to the last SubPlanRTInfo that begins before this RTI.  A
++		 * subplan that added nothing to the range table shares its rtoffset
++		 * with the next one, so this can advance more than once.
++		 */
++		while (lc_subrtinfo != NULL)
+ 		{
+ 			next_rtinfo = lfirst(lc_subrtinfo);
+-			if (rti > next_rtinfo->rtoffset)
+-			{
+-				rtinfo = next_rtinfo;
+-				lc_subrtinfo = lnext(plannedstmt->subrtinfos, lc_subrtinfo);
+-			}
++			if (rti <= next_rtinfo->rtoffset)
++				break;
++			rtinfo = next_rtinfo;
++			lc_subrtinfo = lnext(plannedstmt->subrtinfos, lc_subrtinfo);
+ 		}
+ 
+ 		/* NULL entries are possible; skip them */
+diff --git a/contrib/pg_overexplain/sql/pg_overexplain.sql b/contrib/pg_overexplain/sql/pg_overexplain.sql
+index ac71da3..fa57fdd 100644
+--- a/contrib/pg_overexplain/sql/pg_overexplain.sql
++++ b/contrib/pg_overexplain/sql/pg_overexplain.sql
+@@ -159,3 +159,12 @@ SELECT * FROM vegetables v,
+ -- test display of child append RTIs
+ EXPLAIN (RANGE_TABLE, COSTS OFF)
+ SELECT * FROM (SELECT * FROM creatures OFFSET 0) ss;
++
++-- A dummy subquery whose range table holds only another subquery adds no
++-- entry of its own, so its SubPlanRTInfo shares an rtoffset with the next
++-- one.  Should show "Subplan: b (dummy)" for the dead arm's relation, then
++-- "Subplan: setop_1" for a and "Subplan: a" for the live arm's relation.
++EXPLAIN (RANGE_TABLE, COSTS OFF)
++SELECT name FROM (SELECT name FROM vegetables WHERE genus = 'daucus' OFFSET 0) a
++UNION
++SELECT name FROM (SELECT name FROM vegetables WHERE false OFFSET 0) b;
+diff --git a/contrib/pg_plan_advice/pgpa_identifier.c b/contrib/pg_plan_advice/pgpa_identifier.c
+index 96107de..4d37d30 100644
+--- a/contrib/pg_plan_advice/pgpa_identifier.c
++++ b/contrib/pg_plan_advice/pgpa_identifier.c
+@@ -278,9 +278,10 @@ pgpa_create_identifiers_for_planned_stmt(PlannedStmt *pstmt)
+ 		/*
+ 		 * Advance to the next SubPlanRTInfo, if it's time to do that.
+ 		 *
+-		 * This loop probably shouldn't ever iterate more than once, because
+-		 * that would imply that a subquery was planned but added nothing to
+-		 * the range table; but let's be defensive and assume it can happen.
++		 * This loop can iterate more than once, because a subquery can be
++		 * planned and yet add nothing to the range table: a dummy subquery
++		 * whose range table holds only subqueries contributes no RTE of its
++		 * own (see add_rtes_to_flat_rtable).
+ 		 */
+ 		while (nextrtinfo != NULL && rti > nextrtinfo->rtoffset)
+ 		{
+-- 
+2.53.0
+

@@ -28,7 +28,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 const Ref = relation("Ref", { doc: int8, place: int8, start: int8, v: int8 }, ["doc", "place"])
 
 const build = (name: string) =>
-	schema(name, [Ref], [unit("Doc", { doc: int8 }, "keyed"), key(on(Ref, "doc", "start"))])
+	schema(name, [Ref], [unit("Doc", { doc: int8 }), key(on(Ref, "doc", "start"))])
 
 type Schema = ReturnType<typeof build>
 

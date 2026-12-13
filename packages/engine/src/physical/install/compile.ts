@@ -25,6 +25,14 @@ import { installedLocks, type RelationLocks } from "#compiler/deploy/locks/deman
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
 import { programAt } from "#compiler/ir/desc.ts"
 import {
+	advisedLoads,
+	compiledLoads,
+	type InstalledLoad,
+	type LoadProgram,
+	loadRequests
+} from "#compiler/load/compile.ts"
+import { deriveSourceOf } from "#compiler/load/derive.ts"
+import {
 	type AccessPath,
 	type AskedIndexRequest,
 	type IndexRequest,
@@ -226,6 +234,11 @@ export interface Installation extends InstallPlan {
 		readonly paths: ReadonlyArray<AccessPath>
 		readonly requests: ReadonlyArray<AccessIndexRequest>
 	}>
+	/**
+	 * Each loaded member of its logins compiled to its load (load/compile.ts InstalledLoad), each form's statements bound
+	 * over its catalog and advised by its indexes, which generate prints into the member's load file.
+	 */
+	readonly loads: ReadonlyArray<InstalledLoad>
 	/** Its served programs' access as the snapshot records it, read once off `programAccess` (servedAccess). */
 	readonly served: {
 		readonly access: WorkloadAccess
@@ -556,6 +569,7 @@ export const installationOfPlan = (
 
 		const extensionRequests: Array<AskedIndexRequest> = []
 		const programs: Array<ServedProgram> = []
+		const loadPrograms: Array<LoadProgram> = []
 		for (const extension of new Set([
 			refinedConstantsExtension,
 			...options.extensions,
@@ -564,6 +578,7 @@ export const installationOfPlan = (
 			const contribution = unwrap(extension.contribute(b))
 			appendAll(extensionRequests, contribution.indexRequests)
 			appendAll(programs, contribution.programs)
+			appendAll(loadPrograms, contribution.loads)
 		}
 		/** The judge after the extensions, whose stored derived relations' tables its upkeep writes and its captures
 		 * stand on. */
@@ -620,21 +635,46 @@ export const installationOfPlan = (
 		/** Each served program's requests and their paths, every read its bound statements make (write/program/served.ts
 		 * ServableWrite). */
 		const stored = new Set(b.indexedViews().map((v) => v.relation))
-		const programAccess = programs.map((p) => {
-			const asked = p.plans.flatMap(planRequests)
-			return {
+		/** Each loaded member's load, its statements bound over the catalog and the apply's own tables (load/compile.ts),
+		 * after the judge, the re-check and the stored tables its refills write. */
+		const loads = compiledLoads(
+			b,
+			deriveSourceOf({
+				checked: plan.checked,
+				laws: model,
+				names: plan.names,
+				statements: b.graph.statements()
+			}),
+			catalog,
+			worlds.worlds,
+			loadPrograms
+		)
+		const programAccess = [
+			...programs.map((p) => ({
 				login: p.login,
 				program: p.program,
-				paths: asked.map((r) => pathOf(r, stored.has(r.relation))),
-				requests: asked
-			}
-		})
+				desc: p.desc,
+				asked: p.plans.flatMap(planRequests)
+			})),
+			...loads.map((l) => ({
+				login: l.login,
+				program: l.member,
+				desc: l.desc,
+				asked: loadRequests(l)
+			}))
+		].map(({ login, program, desc, asked }) => ({
+			login,
+			program,
+			desc,
+			paths: asked.map((r) => pathOf(r, stored.has(r.relation))),
+			requests: asked
+		}))
 		const requests = [
 			...reverseRequests(b),
 			...extensionRequests,
 			...routineAsks,
-			...programs.flatMap((p) =>
-				p.plans.flatMap(planRequests).map((request): AskedIndexRequest => ({
+			...programAccess.flatMap((p) =>
+				p.requests.map((request): AskedIndexRequest => ({
 					request,
 					askedBy: [{ kind: "program", login: p.login, program: p.program, at: programAt(p.desc) }]
 				}))
@@ -750,8 +790,9 @@ export const installationOfPlan = (
 			live,
 			ruleChecks: rules.checks,
 			judge: rules.judge,
-			programAccess,
+			programAccess: programAccess.map(({ desc: _desc, ...access }) => access),
 			served: servedAccess({ worlds: worlds.worlds, programAccess }),
+			loads: unwrap(advisedLoads(loads, resolve)),
 			recheck
 		}
 	})

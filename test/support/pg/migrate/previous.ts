@@ -11,6 +11,7 @@
  * tree's toolchain cannot read, and whose Effect and driver are the same releases in both trees; its installations are
  * those of a schema module written as text, `schema.ts`, in the spelling of that tree's grizzle.
  */
+import { readFileSync } from "node:fs"
 import os from "node:os"
 import { Array as Arr, Effect, FileSystem, type PlatformError, type Scope, Stream } from "effect"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
@@ -149,12 +150,18 @@ export const writeTreeConfig = (
  * file's. The member's CA is named by `caFile` for the spec's reads.
  */
 /**
- * The lock wait this grizzle's `grizzle migrate` is given (cli/args.ts, `--lock-wait`): none, as every test's run holds no
- * stray session over the installation's tables (test/support/migrate/lock-wait.ts); a tree of an earlier pin, whose
- * migrate takes no such flag, is given nothing.
+ * The lock wait a tree's `grizzle migrate` is given (cli/args.ts, `--lock-wait`): none, as every test's run holds no
+ * stray session over the installation's tables (test/support/migrate/lock-wait.ts), where the tree's command line takes
+ * the flag, as its own cli/args.ts states it: this grizzle's and a pin's from SCHEMA-195 on; a tree of an earlier pin,
+ * whose migrate takes no such flag, is given nothing.
  */
 const lockWaitOf = (root: string, argv: ReadonlyArray<string>): ReadonlyArray<string> =>
-	root === repoRoot && argv[0] === "migrate" ? ["--lock-wait", "0"] : []
+	argv[0] === "migrate" &&
+	readFileSync(`${root}packages/grizzle/src/cli/args.ts`, "utf8").includes(
+		"grizzle migrate <config> --lock-wait"
+	)
+		? ["--lock-wait", "0"]
+		: []
 
 export const treeBin = (
 	root: string,

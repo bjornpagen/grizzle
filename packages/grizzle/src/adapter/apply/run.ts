@@ -51,7 +51,6 @@ import type { ExecutionInputs, HostParams } from "#adapter/reader/execution.ts"
 import { type ParamValues, relationStreams } from "#adapter/reader/params.ts"
 import { executionInputs } from "#adapter/reader/relations.ts"
 import {
-	bindFrame,
 	copyStatement,
 	type FlightFailure,
 	type Frame,
@@ -80,14 +79,12 @@ import type {
 	Execution,
 	ExecutionPart,
 	FlightStatement,
-	InputTransport,
 	MemberFacts,
 	NothingRecorded,
 	RefusedLaw,
 	StageStep,
 	StatedRows,
 	StatementAt,
-	Transport,
 	Witness
 } from "#compiler/plan/change.ts"
 import type {
@@ -113,7 +110,6 @@ import {
 	encodeFailure,
 	flightMaxBytes,
 	hostJudgement,
-	inForce,
 	interpretRows,
 	messageMaxBytes,
 	once,
@@ -131,7 +127,7 @@ const noRows: OutputRows = []
  * (runtime/write/witness.ts statementRelations, hostJudgement), or of its own CHECKs where a level above's refused it
  * (aboveJudgement).
  */
-interface WitnessContext {
+export interface WitnessContext {
 	readonly violation: WriteEntry["witness"]["classify"]
 	readonly statement: (at: StatementAt) => WrittenAt
 }
@@ -195,7 +191,7 @@ const collectParam = (
  * The values of the declared parameters by name: a ChangeSet.bind value under its private name, else the caller's,
  * which the call's boundary read (HostCall `params`).
  */
-const declaredParams = (
+export const declaredParams = (
 	declared: ReadonlyArray<CallerParamDecl>,
 	params: ParamValues,
 	bindings: ReadonlyMap<string, ParamValue>
@@ -283,21 +279,18 @@ const boundWrite = (
 export interface CallParams {
 	readonly host: HostParams
 	readonly ready: ExecutionInputs
-	/** What each of its statements carries (WireSession `transport`), which its bind stages its inputs by. */
-	readonly transport: Transport
 }
 
 /** A call's declared parameters read (CallParams), or the refusal of one of their values. */
 export const callParams = (
 	entry: WriteEntry,
-	call: Pick<HostCall, "params" | "bound">,
-	transport: Transport
+	call: Pick<HostCall, "params" | "bound">
 ): Effect.Effect<CallParams, InputFailure> =>
 	Effect.flatMap(declaredParams(entry.program.params, call.params, call.bound), (host) => {
 		const ready = executionInputs(entry.codecs, host)
 		return Result.isFailure(ready)
 			? Effect.fail(ready.failure)
-			: Effect.succeed({ host, ready: ready.success, transport })
+			: Effect.succeed({ host, ready: ready.success })
 	})
 
 /** The write of calls each admitted once (`admittedFacts`), settled as one call of their facts (bind.ts bindSettled). */
@@ -305,17 +298,15 @@ const settledWrite = (
 	entry: WriteEntry,
 	params: CallParams,
 	calls: Arr.NonEmptyReadonlyArray<AdmittedFacts>
-): ReturnType<typeof bindWrite> =>
-	bindSettled(entry.program, { calls, params: params.host, transport: params.transport })
+): ReturnType<typeof bindWrite> => bindSettled(entry.program, { calls, params: params.host })
 
 /** The first half of an application: everything before any SQL (see the header). */
 export const hostInputs = (
 	entry: WriteEntry,
-	call: HostCall,
-	transport: Transport
+	call: HostCall
 ): Effect.Effect<HostInputs, InputFailure> =>
 	Effect.gen(function* () {
-		const params = yield* callParams(entry, call, transport)
+		const params = yield* callParams(entry, call)
 		const admitted = yield* Effect.fromResult(admittedFacts(entry, call.members))
 		const bound = yield* Effect.fromResult(
 			boundWrite(entry, settledWrite(entry, params, [admitted]))
@@ -332,10 +323,7 @@ export const hostInputs = (
  */
 export interface MeasuredWrite {
 	readonly kind: "measured"
-	/** How the call delivers its inputs (engine runtime/write/transport.ts transportOf), whose advice its frame sets. */
-	readonly transport: InputTransport
-	/** What a call that stages its inputs sends before its first COPY (engine runtime/write/bind.ts BoundWrite
-	 * `nothingRecorded`). */
+	/** What a call that copies a stage sends first (engine runtime/write/bind.ts BoundWrite `nothingRecorded`). */
 	readonly nothingRecorded: NothingRecorded
 	readonly statements: ReadonlyArray<MeasuredStatement>
 }
@@ -367,7 +355,6 @@ export const measuredWrite = (
 				? Result.succeed(bound)
 				: Result.map(measuredStatements(bound.bound.sent), (statements): MeasuredWrite => ({
 						kind: "measured",
-						transport: bound.bound.transport,
 						nothingRecorded: bound.bound.nothingRecorded,
 						statements
 					}))
@@ -405,6 +392,8 @@ const measuredStatements = (
 export interface EncodedInputs extends ExecutionInputs {
 	readonly kind: "encoded"
 	readonly written: WrittenStatements
+	/** How its inputs travel (MeasuredWrite `transport`), which its frame's advice is read by. */
+	readonly transport: MeasuredWrite["transport"]
 	readonly again: () => BoundWrite
 }
 
@@ -423,6 +412,7 @@ const writtenInputs = (
 	Result.map(writtenStatements(measured), (written) => ({
 		kind: "encoded",
 		written,
+		transport: measured.transport,
 		again: againOf(entry, params, Arr.map(admitted, admittedSnapshot)),
 		...params.ready
 	}))
@@ -467,11 +457,10 @@ const boundAgain = (
  */
 export const encodedInputs = (
 	entry: WriteEntry,
-	call: HostCall,
-	transport: Transport
+	call: HostCall
 ): Effect.Effect<EncodedInputs | HostRejection, InputFailure> =>
 	Effect.gen(function* () {
-		const params = yield* callParams(entry, call, transport)
+		const params = yield* callParams(entry, call)
 		const admitted = yield* Effect.fromResult(admittedFacts(entry, call.members))
 		const measured = yield* Effect.fromResult(measuredWrite(entry, params, [admitted]))
 		return measured.kind === "rejected"
@@ -483,7 +472,7 @@ export const encodedInputs = (
  * The failure a classified refusal is: the laws' refusal (InvariantRejected), a fact outside the world relation
  * (OutsideWorld), any other failure as itself, and a defect as a defect.
  */
-const classifiedFailure = (classified: Classified): Effect.Effect<never, ApplyError> => {
+export const classifiedFailure = (classified: Classified): Effect.Effect<never, ApplyError> => {
 	switch (classified.kind) {
 		case "rejected":
 			return Effect.fail(
@@ -503,7 +492,7 @@ const classifiedFailure = (classified: Classified): Effect.Effect<never, ApplyEr
  * execution is: the statement itself, one of its staged carriers' fills, or the COPY of a stage it is the first to read,
  * sent right before it (`copy`), whose refusal is its reader's.
  */
-interface SentStatement {
+export interface SentStatement {
 	readonly statement: FlightStatement
 	readonly part: ExecutionPart | "staging"
 }
@@ -519,7 +508,7 @@ const executed = (one: SentStatement): boolean => one.part !== "staging"
  * The origin of the write's statement at `index`: the statement sent there, or a read-back, whose statements follow
  * every sent one.
  */
-const statementOrigin = (sent: ReadonlyArray<SentStatement>, index: number): FailureOrigin => {
+export const statementOrigin = (sent: ReadonlyArray<SentStatement>, index: number): FailureOrigin => {
 	const one = sent[index]
 	return one === undefined
 		? { kind: "readBack", index }
@@ -559,6 +548,18 @@ const sessionFailure = (
 }
 
 /**
+ * The meaning of the server's refusal `failure` of a write's statement at `origin` (outcomes classifyServerError), over
+ * the rows the write states (WitnessContext): the one classification of a write's refusal, which a call's refused
+ * statement (`flightFailure`) and COMMIT (`commitRefusal`) read, and a load's replay of its least refused document
+ * (adapter/load/run.ts) reads alike.
+ */
+export const refusalOf = (
+	failure: ServerError,
+	origin: FailureOrigin,
+	context: WitnessContext
+): Classified => classifyServerError(failure, { ...context, origin })
+
+/**
  * What a write's failed flight means, but a refusal at COMMIT (`commitRefusal`): a refused statement is classified at
  * its origin; the fence's refusal is StaleSnapshot; any other refused prologue, which only a login that lost the role's membership meets, is the server's.
  */
@@ -570,10 +571,7 @@ const flightFailure = (
 	switch (failure._tag) {
 		case "BatchRefused":
 			return classifiedFailure(
-				classifyServerError(failure.failure, {
-					...context,
-					origin: statementOrigin(sent, failure.index)
-				})
+				refusalOf(failure.failure, statementOrigin(sent, failure.index), context)
 			)
 		case "CommitLost":
 			return Effect.fail(new CommitUnknown({ why: failure.why, standing: failure.standing }))
@@ -599,13 +597,13 @@ const flightFailure = (
  * unmatched, a refusal `entry`'s witness reads as unmatched, has the witness `diagnose` reads of it
  * (`unmatchedWitness`), where the server reports none.
  */
-const commitRefusal = (
+export const commitRefusal = (
 	failure: ServerError,
 	context: WitnessContext,
 	entry: WriteEntry,
 	diagnose: (unmatched: Unmatched) => Effect.Effect<Witness, ApplyError>
 ): Effect.Effect<never, ApplyError> => {
-	const classified = classifyServerError(failure, { ...context, origin: { kind: "commit" } })
+	const classified = refusalOf(failure, { kind: "commit" }, context)
 	const unmatched = entry.witness.unmatched(failure)
 	return classified.kind === "rejected" && unmatched !== undefined
 		? Effect.flatMap(diagnose(unmatched), (witness) =>
@@ -798,26 +796,24 @@ const settingsOverNothing = (recorded: NothingRecorded): ReadonlyArray<EmittedTe
  * A call's statements as its flight sends them (WrittenStatements), each its one execution over every fact of the call
  * (SentStatement), its measured values written (core/wire.ts MeasuredArray `write`): a bytes value its caller changed
  * since admission refused as it is written; each after the COPY of every stage it is the first to read, whose rows
- * stream as the flight is written (wire/session.ts), the first COPY after the flight's settings over nothing
- * (NothingRecorded), set before the session plans the statements after that COPY, so none is planned over a setting
- * no statement has set yet (PostgreSQL evaluates it as it estimates the function scan unnesting it). The read-backs'
- * follow every write.
+ * stream as the flight is written (wire/session.ts). A flight that copies a stage sends its settings over nothing
+ * (NothingRecorded) first, before its first statement, so the session, which plans the statements after its first COPY
+ * there, plans none over a setting no statement has set yet (PostgreSQL evaluates it as it estimates the function scan
+ * unnesting it), and no statement before that COPY has its setting set over again. The read-backs' follow every write.
  */
 const writtenStatements = (
 	measured: MeasuredWrite
 ): Result.Result<WrittenStatements, InputFailure> => {
 	const sent: Array<SentStatement> = []
 	const statements: Array<FramedStatement> = []
-	/** What the flight still sends before its first COPY: its settings over nothing, where its statements set any. */
-	let beforeCopy = settingsOverNothing(measured.nothingRecorded)
-	for (const { statement, execution, stages } of measured.statements) {
-		if (stages.length > 0) {
-			for (const text of beforeCopy) {
-				sent.push({ statement, part: "staging" })
-				statements.push(oneShotStatement(text, []))
-			}
-			beforeCopy = []
+	const [first] = measured.statements
+	if (first !== undefined && Arr.some(measured.statements, ({ stages }) => stages.length > 0)) {
+		for (const text of settingsOverNothing(measured.nothingRecorded)) {
+			sent.push({ statement: first.statement, part: "staging" })
+			statements.push(oneShotStatement(text, []))
 		}
+	}
+	for (const { statement, execution, stages } of measured.statements) {
 		for (const step of stages) {
 			sent.push({ statement, part: "staging" })
 			statements.push(copyStatement(step))
@@ -843,7 +839,6 @@ export const writeStatements = (
 	Result.flatMap(measuredStatements(bound.sent), (statements) =>
 		writtenStatements({
 			kind: "measured",
-			transport: bound.transport,
 			nothingRecorded: bound.nothingRecorded,
 			statements
 		})
@@ -853,7 +848,7 @@ export const writeStatements = (
  * How a refusal of a write's statement is judged on the host, over the rows the statements fill (bind.ts BoundWrite
  * `stated`), which `stated` gives the first time a refusal is judged: its witness the stated row that breaks the law.
  */
-const witnessContext = (entry: WriteEntry, stated: () => StatedRows): WitnessContext => {
+export const witnessContext = (entry: WriteEntry, stated: () => StatedRows): WitnessContext => {
 	const rows = once(stated)
 	return {
 		violation: entry.witness.classify,
@@ -913,7 +908,7 @@ export const fitWrite = <R>(
 	wire: WireSession
 ): Effect.Effect<FittedWrite<R> | HostRejection, ApplyError> =>
 	Effect.gen(function* () {
-		const params = yield* Effect.mapError(callParams(entry, call, wire.transport), inputApplyError)
+		const params = yield* Effect.mapError(callParams(entry, call), inputApplyError)
 		const admitted = yield* admittedFacts(entry, call.members).pipe(
 			Effect.fromResult,
 			Effect.mapError(inputApplyError)
@@ -933,7 +928,7 @@ export const fitWrite = <R>(
  * leased session makes (wire/batch.ts framedFit), so a call past a bound of its wire is refused here, before any lease,
  * as the InputTooLarge or StatementTooLarge its flight would meet.
  */
-export const fittedMeasured = <R>(
+const fittedMeasured = <R>(
 	base: UnadvisedFrame,
 	entry: WriteEntry,
 	params: CallParams,
@@ -943,8 +938,8 @@ export const fittedMeasured = <R>(
 	wire: WireSession
 ): Effect.Effect<FittedWrite<R>, ApplyError> =>
 	Effect.gen(function* () {
-		/** The call's frame planned under its transport's advice (engine runtime/write/flight.ts WriteAdvice). */
-		const frame = { ...base, advice: entry.program.advice[measured.transport] }
+		/** The call's frame planned under its write's advice (engine runtime/write/flight.ts ServedWrite `advice`). */
+		const frame = { ...base, advice: entry.program.advice }
 		const inputs = yield* writtenInputs(entry, params, measured, admitted).pipe(
 			Effect.fromResult,
 			Effect.mapError(inputApplyError)
@@ -973,42 +968,13 @@ export const fittedMeasured = <R>(
 	})
 
 /**
- * The bytes of a call's flight under `params` beside its write statements (wire/batch.ts framedFit): its frame's and its
- * read-backs', which every call of the member under those parameters sends alike, whatever its facts, since the
- * read-backs read its parameters alone and their statements' names are none of the write's.
- */
-export const restOfFlight = <R>(
-	frame: Frame,
-	reads: BoundReads<R>,
-	params: CallParams,
-	wire: WireSession
-): Effect.Effect<number, ApplyError> =>
-	Effect.flatMap(sentReadBacks(reads, params.ready), (backs) =>
-		framedFit(frame, backs.backs.statements, wire.limits, wire.controls).pipe(
-			Effect.fromResult,
-			Effect.mapBoth({
-				onFailure: (reason) => new ExecutionFailure({ reason }),
-				onSuccess: (fit) => fit.bytes
-			})
-		)
-	)
-
-/**
  * What a call's flight is fitted under (`fitWrite`): the bounds of its wire, which every session of its pool holds
  * (`wireLimits`), and the texts its sessions send for its transaction's controls.
  */
 export interface WireSession {
 	readonly limits: WireLimits
 	readonly controls: ControlTexts
-	/**
-	 * What each statement of its calls carries (runtime/write/transport.ts Transport): the bounds its server holds
-	 * (`wireTransport`), or a test's narrowed from them, never looser, which its binds stage inputs by.
-	 */
-	readonly transport: Transport
 }
-
-/** What each statement of a session's calls carries: the wire's Bind frame under PostgreSQL's bounds (inForce). */
-export const wireTransport: Transport = inForce(bindFrame)
 
 /** A write's read-backs sent behind its statements, and their statements as one flight (`sentReadBacks`). */
 interface SentReadBacks {
@@ -1071,7 +1037,7 @@ const readBackRows = (
 
 /**
  * The second half of an application: its statements in one transaction of `frame` on `session` (see the header), once
- * they are bound, so a call whose values no transport carries is refused before any SQL.
+ * they are bound, so a call whose values its wire cannot carry is refused before any SQL.
  */
 export const runWrite = <R>(
 	session: SealedSession,

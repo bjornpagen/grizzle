@@ -3,6 +3,7 @@ import * as runtime from "#compiler/program/workload/value.ts"
 import type {
 	AnsweredConstructor,
 	ClockedConstructor,
+	LoadedConstructor,
 	PagedConstructor,
 	WorkloadConstructor
 } from "#compiler/types/db/workload.ts"
@@ -20,7 +21,7 @@ export type {
 	ReadTool,
 	WriteTool
 } from "#compiler/types/db/mcp.ts"
-export type { Answered, Clocked, Paged, Workload } from "#compiler/types/db/workload.ts"
+export type { Answered, Clocked, Loaded, Paged, Workload } from "#compiler/types/db/workload.ts"
 
 /**
  * Public barrel: workload, the query workload. packages/grizzle/src/index.ts re-exports it.
@@ -62,4 +63,14 @@ export const clocked: ClockedConstructor = builder<ClockedConstructor>(
 	"clocked",
 	[2, 2],
 	runtime.clockedMember
+)
+
+/**
+ * loaded(changeSet): the workload member that applies a ChangeSet as a load, many documents' facts in one set-based
+ * apply (program/workload/value.ts loadedMember).
+ */
+export const loaded: LoadedConstructor = builder<LoadedConstructor>(
+	"loaded",
+	[1, 1],
+	runtime.loadedMember
 )

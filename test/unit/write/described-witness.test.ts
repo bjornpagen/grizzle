@@ -24,7 +24,6 @@ import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import { actionsAt, strataAt } from "#compiler/ir/stratum.ts"
 import { Logic } from "#compiler/public/compute.ts"
@@ -33,7 +32,6 @@ import { query, v } from "#compiler/public/query.ts"
 import { check, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import { keyWitness } from "#compiler/runtime/write/outcome.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import { hostJudgement } from "#compiler/runtime/write/witness.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
@@ -50,7 +48,7 @@ const S = relation("S", { id: int8, x: int8 }, ["id"])
 const Described = schema(
 	"Described",
 	[T, S],
-	[unit("T", { id: int8 }, "keyed"), mutable(T), check("Small", T, (t) => Logic.le(t.x, 10n))]
+	[unit("T", { id: int8 }), mutable(T), check("Small", T, (t) => Logic.le(t.x, 10n))]
 )
 const reality = writeOver(succeeded(testArtifacts(Described, testCompile)))
 const tName = StoredRelationName("T")
@@ -102,9 +100,7 @@ export const aRefusedDescribedActionsStatementIsJudgedOverItsOwnActionsFactsAlon
 				const program = succeeded(compileWrite(checking(Described), descOf(value), reality))
 				const members = collectInputs(program.binding.groups, parsedOf(value).inputs)
 				const flight = offlineFlight(servableWrite(program), program.frontend.codes)
-				const bound = succeeded(
-					withinMessage(bindWrite(flight, { members, params: {}, transport: inForce(bindFrame) }))
-				)
+				const bound = succeeded(withinMessage(bindWrite(flight, { members, params: {} })))
 				assertVariant(bound, "kind", "bound", "the ChangeSet binds")
 				const w = flight.prepared.witness
 				const table = defined(

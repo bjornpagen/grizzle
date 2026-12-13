@@ -418,7 +418,7 @@ export interface LockParamSlot extends ValuePlaceholder {
 /**
  * The placeholder of a write's reserve in its borrow statement, cast to bigint: the entries of the server's lock table
  * one call of it holds beside its borrows (runtime/write/flight.ts ServedWrite `reserve`), which the served compile
- * counts from what the call's transaction reaches and the binding fills, so the escalating borrow function sizes the
+ * counts from what the call's transaction reaches and the binding fills, so the borrow function sizes the
  * call's budget by its own transaction (write/borrow/function.ts). A statement holds at most one.
  */
 export interface ReserveParamSlot extends ValuePlaceholder {
@@ -446,6 +446,16 @@ export type OwnParamSlot =
 
 /** A placeholder of a relation input's arrays: a relation parameter's, a write's member slot's or its nested rows'. */
 export type ArraySlot = RelationParamSlot | MemberParamSlot | NestedRowsParamSlot
+
+/**
+ * What fills one column of a write's relation input's stage (write/program/stages.ts): one array of a relation
+ * parameter's, a member slot's or a stratum's host-filled rows' (ArraySlot), as its placeholder carried it before the
+ * write was staged, the placeholder itself gone. A call encodes it into the stage's COPY; no statement binds it.
+ */
+export type StageFill =
+	| Omit<RelationParamSlot, keyof ValuePlaceholder>
+	| Omit<MemberParamSlot, keyof ValuePlaceholder>
+	| Omit<NestedRowsParamSlot, keyof ValuePlaceholder>
 
 /** The placeholders of a write statement: its declared parameters', its member slots', its nested rows', its
  * admission's and its lock facts'. */

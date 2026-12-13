@@ -10,9 +10,11 @@ import {
 	observedChange,
 	openFull,
 	type OpenedDb,
-	type SentProgramStatement
+	type SentProgramStatement,
+	type StagedQuery
 } from "#bench/write/support/writes.ts"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
+import type { Param } from "#compiler/core/wire.ts"
 import type { WriteParamSlot } from "#compiler/lower/conservative/types.ts"
 import { passCatalog } from "#compiler/program/refusal/catalog.ts"
 import { Logic } from "#compiler/public/compute.ts"
@@ -44,7 +46,7 @@ const build = (name: string) =>
 		name,
 		[Item, Tag, First, Stay],
 		[
-			unit("Child", { child: int8 }, "keyed"),
+			unit("Child", { child: int8 }),
 			mutable(Item),
 			mutable(Stay),
 			race(First),
@@ -230,8 +232,7 @@ const formsOf = (s: ArtifactStatement): ReadonlyArray<readonly [string, SentForm
 							}
 						: s.ast
 				const sent = assembled(
-					Arr.isReadonlyArrayNonEmpty(units) ? units : assert.fail("a sent statement holds a unit"),
-					"bound"
+					Arr.isReadonlyArrayNonEmpty(units) ? units : assert.fail("a sent statement holds a unit")
 				)
 				return [
 					[sent.text, { statement: { ast, slots: s.spec.paramSlots }, slots: sent.params }] as const
@@ -283,9 +284,9 @@ export const runOverlay = (c: OverlayCase, noteReached: (f: OverlayFeature) => v
 			const catalog = passCatalog(db.role.artifacts)
 			const found: Array<Found> = []
 			const forms = new Map<string, SentForm>()
-			const run = (sent: ReadonlyArray<SentProgramStatement>) =>
+			const run = (sent: ReadonlyArray<SentProgramStatement>, staged: StagedQuery) =>
 				Effect.gen(function* () {
-					const values = new Map<string, unknown>()
+					const values = new Map<string, Param>()
 					/** The program's statements the flight carries, its frame's aside. */
 					const [head, ...rest] = Arr.flatMap(sent, (s) => {
 						const form = forms.get(s.sql)
@@ -293,7 +294,11 @@ export const runOverlay = (c: OverlayCase, noteReached: (f: OverlayFeature) => v
 							return []
 						}
 						for (const [at, slot] of form.slots.entries()) {
-							values.set(canonicalTextOf(slot), s.params[at])
+							values.set(
+								canonicalTextOf(slot),
+								s.params[at] ??
+									assert.fail(`the flight binds placeholder ${at + 1} of its statement`)
+							)
 						}
 						return [form.statement]
 					})
@@ -308,10 +313,11 @@ export const runOverlay = (c: OverlayCase, noteReached: (f: OverlayFeature) => v
 								"\n----\n"
 							)}`
 					})
-					const params = Arr.map(pass.slots, (slot) =>
-						values.has(canonicalTextOf(slot))
-							? values.get(canonicalTextOf(slot))
-							: assert.fail(`the flight binds the slot ${canonicalTextOf(slot)}`)
+					const params = Arr.map(
+						pass.slots,
+						(slot) =>
+							values.get(canonicalTextOf(slot)) ??
+							assert.fail(`the flight binds the slot ${canonicalTextOf(slot)}`)
 					)
 					for (const relation of relations) {
 						const written = Arr.findFirst([...pass.states.keys()], (key) =>
@@ -321,7 +327,7 @@ export const runOverlay = (c: OverlayCase, noteReached: (f: OverlayFeature) => v
 						const rows =
 							written._tag === "None"
 								? yield* substrate.admin.queryValues(storedRows(fx.table(relation)), [])
-								: yield* substrate.admin.queryValues(
+								: yield* staged(
 										`SELECT pg_catalog.to_jsonb(__x)::text FROM (${printStatement(passState(pass, written.value))}) AS __x`,
 										params
 									)

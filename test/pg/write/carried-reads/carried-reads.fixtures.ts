@@ -21,7 +21,7 @@ const base = (name: string) =>
 		name,
 		[Attempt, Graded],
 		[
-			unit("Learner", { child: int4 }, "keyed"),
+			unit("Learner", { child: int4 }),
 			contained(on(Graded, "child", "n"), on(Attempt, "child", "n"))
 		]
 	)

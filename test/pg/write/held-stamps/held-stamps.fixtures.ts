@@ -73,7 +73,7 @@ const base = (name: string) =>
 			ReadAloudNeed,
 			AssignmentReadAloud
 		],
-		[unit("User", { user: int4 }, "keyed")]
+		[unit("User", { user: int4 })]
 	)
 
 type Base = ReturnType<typeof base>

@@ -95,7 +95,7 @@ export const space = finite((source): SessionDefault => source.draw(element(sess
 /** A document's notes, each of a kind, keyed by the document and its place. */
 const Note = relation("Note", { doc: int4, at: int4, kind: int4, body: Document }, ["doc", "at"])
 
-const Notes = schema("compressed_judged", [Note], [unit("NoteDocument", { doc: int4 }, "keyed")])
+const Notes = schema("compressed_judged", [Note], [unit("NoteDocument", { doc: int4 })])
 
 /** The notes of kind 1, which a rule over a query judges. */
 const firstKind = derived(

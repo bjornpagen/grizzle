@@ -1,0 +1,110 @@
+{
+	"slice": "h-write-oracle",
+	"status": "partial",
+	"usd": 1.92,
+	"notes": "Findings are split-b's (write/harness, index, realize, run). Unreviewed: split-a's files (write/changeset, domain, expect, facts, detail) and files left out for size (write/batch.ts, write/schema.ts). Cost: split-b 1.12 + cont-1 0.80 = 1.92 reported; the first call and split-a returned no usage event (billed, est. ~$1.27 each); aborted oversize attempts archived, no usage.",
+	"findings": [
+		{
+			"n": "b1",
+			"title": "settledCase strips every read-back the compile refuses as ReadBackCrossesStatements, with no oracle-side model of the refusal",
+			"location": "test/support/oracle/write/harness.ts :: settledCase, offlineCompile, SettledCase; test/support/oracle/write/index.ts :: settledRun",
+			"verdict": "OPEN",
+			"evidence": "Core holds as a description: harness.ts settledCase recurses settle(withoutRead(changes, compiled.error.reason.read), true) on any ReadBackCrossesStatements from offlineCompile (compileParsed, the SUT), and the write oracle states no crossing predicate of its own; its doc says the conservative state comparison 'knows no statement'. 'a read-back refused as crossing statements' is a WriteOracleFeature noted by runCase (noteIf(rc.dropped, ...)) but absent from index.ts writeSituations, and SettledCase keeps only dropped: boolean. So a regression in write/schedule/plan.ts placeReadBacks' completion() (the netting/others test) that wrongly refused a delta read-back one statement makes whole would be stripped and the case would pass in this oracle. Refuted sub-parts: (a) a `state` read-back cannot be refused: plan.ts placement() returns kind 'crossing' only while walking read.deltas (named sides), so a read of no delta never crosses by construction; (b) the infinite-recursion case is unreachable: the refusal's read is read.name of the ChangeSet the same changes built (plan.ts CompileError ReadBackCrossesStatements read: read.name; changeset.ts buildChangeSet value.read(read.name, ...)), so withoutRead (changeset.ts:1739) always removes one read and the recursion is bounded by c.reads.length; (c) offlineCompile vs installGenerated divergence cannot pass silently: installRun drafts the workload from the settled ChangeSets through grizzle generate, which refuses a crossing read-back as the case's compile does, so a divergence fails the install loudly; (d) settledCase before undigestedReads/unorderableStrata changes no classification: expect.ts undigestedReads reads strata members only, never read-backs, and unorderableStrata reads strata. The crossing law has independent models elsewhere: test/support/worlds/model/session/apply.ts sideCrosses (the world model, whose disagreement is a ModelMismatch, see test/pg/world-model/rules.test.ts RULES-RANGE-PUT-SIDES) and the constructed box test/unit/write/readback-placement.test.ts; neither ranges over the write oracle's space (staged slots, anchored deletions, put targets, carried bound inputs). Not a round-1 duplicate.",
+			"disposition": "Owner decision",
+			"files": [
+				"test/support/oracle/write/harness.ts",
+				"test/support/oracle/write/expect.ts",
+				"test/support/oracle/write/index.ts",
+				"test/support/worlds/model/session/apply.ts"
+			],
+			"options": "(A) The write oracle states which read-backs cross by the law (docs/reads-and-writes.md 'Where a read-back runs': a side made by more than one statement, or one a statement of another stratum nets), reusing the world model's sideCrosses as the one model of the law, and settledCase strips only a read-back that predicate names, failing on any other ReadBackCrossesStatements; SettledCase records the dropped names. Cost: whether a side is one statement's depends on choices the compiler makes (put target, uniqueSplit, displacing deletions), so the oracle must model put displacement per relation and mutability; where the compiler legitimately chooses a two-statement realization the oracle would red on a legal path (CONTRIBUTING 'assert the law, not the trace'). (B) Keep stripping and rely on the world model and readback-placement for the law, adding the drop to writeSituations so the oracle at least keeps reaching it. Cost: a wrong crossing refusal over the write oracle's own shapes (staged slots, family-free puts by target, carried inputs) is caught only where the other two suites happen to draw the same shape."
+		},
+		{
+			"n": "b2",
+			"title": "refusalProblems/witnessProblems/domainProblems silently pass 'above' refusals and 'drawn'/'unreproduced' witnesses",
+			"location": "test/support/oracle/write/harness.ts :: refusalProblems, witnessProblems, domainProblems, printOutcome; test/support/oracle/write/run.ts :: RefusedIds, refusedIdsOf",
+			"verdict": "DISPROVED",
+			"evidence": "'above' is neither reachable nor silently accepted. Reachability: BrokenLaws 'above' (packages/engine/src/types/changeset/changeset.ts BrokenLaws) is named only when PostgreSQL names an object of a level above the Db's own (packages/grizzle/src/adapter/witness/classify.ts aboveRejection, keylaw.ts LawsAbove: 'No level above: the laws above a Db over the top level'); run.ts installTarget installs one schema through installGenerated and withTarget opens its writer over that installation's top level, so no level above exists. Acceptance: were it reached, run.ts refusedIdsOf puts the above laws first (own 'every': above ++ laws; otherwise above alone), and refusalProblems takes const [law] = o.refused.laws and reports 'refused with ..., expected one of ...' when refusals.get(law) is undefined; an above law's id is no law of the group (expect.ts builds AcceptableRefusals from the group's own keys, containments and projected keys), so it fails, not passes. Witnesses: 'drawn' needs a key field the database draws (Witness drawn, runtime/write/outcome.ts drawnWitness); write schemas declare no generated or drawn field (schema.ts relations of a..d columns over drawnKinds). 'unreproduced' arises only from a deferred foreign key's COMMIT diagnosis (packages/grizzle/src/adapter/apply/run.ts unmatchedWitness, unmatchedShares) when another commit changed the state; the oracle is a lone writer, and the oracle expects a deferred FK's refusal as {kind: 'key'} (expect.ts: judged.has(law) ? unreported : key, holdIn 'deferred' not 'judged'), whose witnessProblems arm refuses every non-key witness. The 'unreported'/'keyOrUnreported' arms serve immediate FKs, domains, rule-judge containments and candidate/projected keys, none of which goes through the unmatched diagnosis. printOutcome's terse non-key print is report formatting on an unreachable arm. Not a round-1 duplicate.",
+			"disposition": "Drop",
+			"files": []
+		},
+		{
+			"n": "b3",
+			"title": "Conservative baseline shares the SUT's statement cache, slot proofs, folded-put strategy, and clobbers deltas by name",
+			"location": "test/support/oracle/write/realize.ts :: realize, ConservativeWriteOptions, realizeConservative",
+			"verdict": "DISPROVED",
+			"evidence": "Share: the one caller gives the conservative realization a fresh share: test/support/conservative.ts conservativeWrite passes share: new StatementShare<EmittedSql>(), never the optimized compile's (write/program/compile.ts:2247 builds its own); and statement.ts Sharing makes any statement reading a described member ownBuild, since its lowering reads the dispatch that differs between artifacts. Slot proof: reads.slot.input is a RelationInput (write/frontend/compile.ts:213 'readonly input: RelationInput'), which carries no proof field; its guarantee is insert/input.ts inputGuarantees 'normalized', the host codec's normalization of a relation parameter, not a frontend certificate, and input.ts states 'The conservative realization never supplies a proof'; described members get proof: unproved in realize. Delta clobbering: frontend.deltas is groupBy(..., d => d.relation) for relation deltas and groupBy by name for empty ones (write/frontend/compile.ts namedDeltas), so each relation appears once and deltas[relation.name] is written once per relation; every name deltaSource looks up is one of them, and write-oracle relation names are generated, so the plain-object record (a CONTRIBUTING 'Hardened Node' style point at most) reaches no wrong lookup. Family puts: the ownsFamily/buildUpdateFrom/foldedPut branch is real and contradicts realizeConservative's doc ('a put is its definition whatever its relation's mutability'), but the write oracle's schemas declare no family (schema.ts; CONTRIBUTING 'The write oracle' lists none), so that branch is outside this oracle's space (it serves conservativeWrite's other callers, where an owner's drawn count cannot be deleted and reinserted under its members). Not a round-1 duplicate.",
+			"disposition": "Drop",
+			"files": []
+		},
+		{
+			"n": "b4",
+			"title": "Read-back row order is never judged; extra keys/fields and duplicate count entries",
+			"location": "test/support/oracle/write/harness.ts :: judgeWrite, agreement, countProblems, sameCounts",
+			"verdict": "PROVED",
+			"evidence": "Core holds: judgeWrite compares each read-back only as an identity set (identitySetOf(ids) vs expectedReadFacts via sameIdentities), and agreement compares kind and counts only. Results leaving the database are ordered by result key and that order is the law (CONTRIBUTING.md 'Assert the law, not the trace': 'results leaving the database are ordered by result key, so that order is the law'; docs/reads-and-writes.md: a query that states no order is delivered in its key's order, ascending); a read-back 'orders as any query does' and is 'delivered to the host as a query's are' (packages/engine/src/write/readback/lower.ts header). A read-back riding a write statement over its RETURNING (lower.ts, plan.ts placeReadBacks 'rides') is a write-only lowering path the differential query oracle never runs, so a lost key order there passes the write oracle on all three readings, the second reading under the complement plan included. Refuted sub-parts: extra fields on a delivered row are refused, since identityOf -> factIdentity -> readFact (packages/engine/src/scalar/values/identity.ts) refuses a record whose own key count differs from its heading (factShape), which identityOf throws on; extra read-back names: readsOf decodes the ChangeSet's own reads decoder's record, so a surplus name needs a decoder bug, low value. Duplicate counts: countProblems' Map collapses a repeated relation only where the repeat equals the oracle's entry, and runtime/write/net.ts outcomeCounts nets by relation; reachable only through a runtime bug of that exact shape. Not a round-1 duplicate.",
+			"disposition": "Land",
+			"files": ["test/support/oracle/write/harness.ts", "test/support/oracle/write/domain.ts"],
+			"fix": "judgeWrite states each read-back's expected rows as a sequence, the oracle's facts sorted by the read relation's primary key under each column kind's order (typeInfo, C.UTF-8 / numeric), and compares the delivered rows (parent slot aside) to it as a sequence, replacing the identity-set comparison and its separate repeat check, so an unordered or repeated delivery is one mismatch; agreement then needs no reads comparison, since each reading is judged against the same sequence."
+		},
+		{
+			"n": "b5",
+			"title": "Single-flight check vacuous per attempt, drops cut flights, dies instead of reporting",
+			"location": "test/support/oracle/write/run.ts :: loggedSession, applyWith; test/support/oracle/write/harness.ts :: runCase",
+			"verdict": "DISPROVED",
+			"evidence": "Cut flights are logged: packages/grizzle/src/adapter/wire/session.ts send reports onCut 'before any query fails for it', and its settle() still calls onEnd once every query has answered (failed) and the connection ended (client.on('end', drain)), so loggedSession's onEnd wrapper pushes the cut flight. Zero flights are a legal attempt: batch.ts batchProblems states 'A refusal before any SQL sent no flight' (a host refusal, a bind refusal), and an applied outcome whose statements the runtime leaves out needs none, so 'flights > 0 per artifact' is not a law and would red legal paths. All three readings (optimized, conservative, read again) run through the same applyWith, which wraps every lease of the context with loggedContext, so the logger cannot record one artifact and not another without the shared wrapper failing for both, which the required situation 'flight logged' (index.ts writeSituations) catches. The Effect.die on a single-flight violation is a failure reported, not a pass: its case context loss is finding 7's sub-part, judged there. Not a round-1 duplicate.",
+			"disposition": "Drop",
+			"files": []
+		},
+		{
+			"n": "b6",
+			"title": "Undigested-read refusal matched by field alone, split outside Expected, missing from writeSituations",
+			"location": "test/support/oracle/write/harness.ts :: undigestedProblems, runCase; test/support/oracle/write/index.ts :: writeSituations",
+			"verdict": "PROVED",
+			"evidence": "undigestedProblems accepts any UnrepresentableKey whose some key has fault.kind 'undigestedText' with u.field === k.fault.field, never the relation; write relations share column names a..d (schema.ts columnNames), so a wrong undigestedText refusal of another relation's same-named field in the same ChangeSet passes beside a genuine one. The KeyRefusal states its relation only as prose (core/errors.ts KeyRefusal.subject, built in physical/indexes/engine.ts from requestLabel), so the oracle cannot match it structurally. 'an equality on an unbounded text refused' is a WriteOracleFeature noted by runCase but absent from index.ts writeSituations, so a generator that stopped drawing undigested reads fails nothing. Also real: when both undigested and unorderable, an UnorderableStratum refusal is noted as the undigested feature. Refuted sub-part: settledCase cannot strip an undigested read, since expect.ts undigestedReads reads strata members (project filter, scoped, equal, top) only, never read-backs. The if/else dispatch on expected.kind is style. Not a round-1 duplicate.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/core/errors.ts",
+				"packages/engine/src/physical/indexes/engine.ts",
+				"test/support/oracle/write/expect.ts",
+				"test/support/oracle/write/harness.ts",
+				"test/support/oracle/write/index.ts"
+			],
+			"fix": "The undigestedText KeyFault names its relation structurally (the request's relation beside the field, engine.ts), and the undigested expectation becomes an arm of Expected (expectChangeSet classifies it, its overlap with unorderable one arm whose judge accepts either refusal and notes the one observed), matched on (relation, field); runCase's and installRun's side calls to undigestedReads go, and the feature joins writeSituations."
+		},
+		{
+			"n": "b7",
+			"title": "runWrite swallows interruption as CaseFailed; defects and typed errors lose case context",
+			"location": "test/support/oracle/write/index.ts :: runWrite, runCases; test/support/oracle/write/run.ts :: applyWith, readsOf",
+			"verdict": "PROVED",
+			"evidence": "Interrupt sub-part refuted: in effect 4.1.4 an externally interrupted fiber (Fiber.interrupt, Effect.timeout, a hang guard) stays interrupted through catchCause: checked in scratch, Effect.never.pipe(Effect.catchCause(() => Effect.fail(...))) forked and interrupted exits with an interrupt-only cause, and under Effect.timeout with TimeoutError; only a self-interrupt from inside becomes CaseFailed, which nothing in a write run raises. Context loss holds: runCases' mapError wraps only CaseFailed with 'case i of N', and runCase's header (group, facts, changes, put targets) is attached only to the CaseFailed it builds; a typed CompileError/SqlError/TransactionRolledBack from resetGroup/readGroup/applyWith, a defect thrown by readsOf, storedFacts, identityOf or strataFeature, and applyWith's Effect.die on a single-flight violation reach runWrite, which reports printSchema plus failureText(cause) only. The verdict stays a failure (no wrong pass), so the cost is a report that does not name the failing case. Round 1 fixed the analogous swallow in the differential runner (docs/review/neon-2026-12-08/tests-oracle.3.md finding 2, d7fe5107 underPerturbation deleted), which did not touch the write oracle's runWrite.",
+			"disposition": "Land",
+			"files": [
+				"test/support/oracle/write/index.ts",
+				"test/support/oracle/write/harness.ts",
+				"test/support/oracle/write/run.ts"
+			],
+			"fix": "Applied carries the single-flight problems as data (applyWith's Effect.die deleted) and runCase judges them with the rest, and runCases attaches the case index and runCase's header to every non-interrupt failure of the case (one mapping at the case boundary, interrupt-only causes re-failed untouched), so runWrite's schema-only rewrap is reached only by installation failures."
+		},
+		{
+			"n": "b8",
+			"title": "privilegeProblems and storedFacts decode admin SQL fail-open",
+			"location": "test/support/oracle/write/run.ts :: privilegeProblems, storedFacts",
+			"verdict": "PROVED",
+			"evidence": "privilegeProblems destructures const [update, truncate, deletes] = rows[0] ?? [] and flags only === 'true', so an empty answer or a NULL cell would pass; it splices the table into the text with Str.replaceAll(\"'\", \"''\") although run.ts already imports quoteString (core/text.ts) for the same job in installTarget, and the value could be bound. storedFacts parses typeInfo[c.kind].parse(String(row[i])), so a NULL cell becomes the text 'null'. Reachability of a wrong pass: low. A SELECT of three function calls answers exactly one row, has_*_privilege over an existing regclass is never NULL, and every grizzle column is NOT NULL, so neither fallback fires today; the finding stands as a representation-first fallback (rows[0] ?? []) and an unchecked coercion at a database boundary, plus a second spelling of quoting. Not a round-1 duplicate.",
+			"disposition": "Land",
+			"files": ["test/support/oracle/write/run.ts"],
+			"fix": "privilegeProblems binds the table as $2::pg_catalog.regclass (the hand escaping deleted) and reads its answer through one parse that requires exactly one row of three cells each 'true' or 'false', a defect otherwise (the ?? [] deleted); storedFacts takes each cell only as a string, a defect on anything else (String() deleted)."
+		},
+		{
+			"n": "b9",
+			"title": "runCase holds the fixed optimized/conservative pair in a mutable array behind undefined guards; cumulative problems gate; header lacks perturbation",
+			"location": "test/support/oracle/write/harness.ts :: runCase",
+			"verdict": "PROVED",
+			"evidence": "runCase pushes both outcomes into outcomes: Array<Result<...>>, then destructures [optimized, conservative, ...others] under 'optimized !== undefined && conservative !== undefined && others.length === 0' and 'optimized === undefined ? [] : agreement(...)', and metKind reads Arr.head(outcomes): a fixed two-field product represented as a variable-length array whose guards would skip agreement silently if its shape drifted (unreachable today, the loop always pushes two). The per-artifact 'if (problems.length > 0) problems.push(`${artifact} outcome: ...`)' gates on the cumulative array, so a failed audit or optimized judgement also prints the conservative outcome: extra report lines, never a lost check. Refuted sub-part: the perturbation is reported, since test/pg/write/oracle/oracle.test.ts appends printPerturbation(perturbation) to every CaseFailed report. Not a round-1 duplicate.",
+			"disposition": "Land",
+			"files": ["test/support/oracle/write/harness.ts"],
+			"fix": "One per-artifact step returns { outcome, flights, problems } and runCase binds { optimized, conservative } by name, calling agreement unconditionally and reading metKind from optimized; the array, the undefined guards, the others.length check and Arr.head(outcomes) are deleted, and each artifact's outcome line is gated on its own problems."
+		}
+	]
+}

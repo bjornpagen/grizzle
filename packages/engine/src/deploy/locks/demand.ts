@@ -1389,6 +1389,8 @@ const learn = (
 		case "begin":
 		case "commit":
 		case "rollback":
+		case "savepoint":
+		case "rollbackToSavepoint":
 		case "setConstraintsImmediate":
 			return []
 	}
@@ -3005,6 +3007,8 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 		case "begin":
 		case "commit":
 		case "rollback":
+		case "savepoint":
+		case "rollbackToSavepoint":
 		case "setConstraintsImmediate":
 			return
 	}

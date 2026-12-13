@@ -3,16 +3,17 @@
  * the case's facts readied for its flight (adapter/apply/run.ts encodedInputs) and held alone by one object (`Readied`),
  * then V8's heap snapshot (node:v8 getHeapSnapshot) read for what that object retains: every node reachable from the
  * snapshot's root only through it, by strong edges, and their bytes (self sizes), an ArrayBuffer's store among them;
- * and the bytes of every parameter of every statement its flight sends, a text's UTF-8 and a binary array's own. It
- * prints one JSON line (HeapReport).
+ * and the bytes its flight sends: every parameter of every statement, a text's UTF-8 and a binary array's own, and
+ * every COPY's stream of its stage's rows. It prints one JSON line (HeapReport).
  *
  * What a node retains is a fact of the heap's graph, never of when a collection ran or what an earlier readying left
  * unswept: a snapshot holds the graph as it stands, so the census reads the same bytes in every run of the same case.
  */
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Effect, Number as Num, Result } from "effect"
-import { type EncodedInputs, encodedInputs, wireTransport } from "#adapter/apply/run.ts"
+import { type EncodedInputs, encodedInputs } from "#adapter/apply/run.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
+import { copyStreamBytes } from "#test/support/arrays.ts"
 import { retainedBy, snapshot } from "#test/support/heap-retained.ts"
 import {
 	factsOf,
@@ -37,7 +38,7 @@ class Readied {
 const readiedCall = (c: HeapCase) => {
 	const { entry, call } = heapChangeOf(c.kind)
 	const host = Result.getOrThrow(call.call(factsOf(c), {}))
-	const inputs = Effect.runSync(encodedInputs(entry, host, wireTransport))
+	const inputs = Effect.runSync(encodedInputs(entry, host))
 	if (inputs.kind !== "encoded") {
 		throw new Error("the call is readied for its flight")
 	}
@@ -50,9 +51,11 @@ const report: HeapReport = {
 	held: retainedBy(heap, Readied.name).bytes,
 	encoded: Num.sumAll(
 		Arr.flatMap(live.readied.inputs.written.statements, (statement) =>
-			Arr.map(statement._tag === "copy" ? [] : statement.params, (param) =>
-				typeof param === "string" ? utf8Length(param) : param.byteLength
-			)
+			statement._tag === "copy"
+				? [copyStreamBytes(statement.step.rows)]
+				: Arr.map(statement.params, (param) =>
+						typeof param === "string" ? utf8Length(param) : param.byteLength
+					)
 		)
 	)
 }

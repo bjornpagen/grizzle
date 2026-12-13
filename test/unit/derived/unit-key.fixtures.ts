@@ -49,7 +49,7 @@ export const unitKeySchemaOf = (c: UnitKeyCase) => {
 	const base = schema(
 		"unit_key",
 		[R],
-		[unit("Shelf", { shelf: ShelfText }, "keyed"), key(on(R, "y"))]
+		[unit("Shelf", { shelf: ShelfText }), key(on(R, "y"))]
 	)
 	const Shelved = derived(
 		shelvedName,

@@ -29,7 +29,7 @@ const Sitting = relation("Sitting", { sitting: i, child: i, stage: i }, ["sittin
 const Ledger = schema(
 	"HeldScope",
 	[Attempt, ItemSession, Mark, Sitting],
-	[key(on(ItemSession, "child", "stage", "n")), unit("Learner", { child: i }, "keyed")]
+	[key(on(ItemSession, "child", "stage", "n")), unit("Learner", { child: i })]
 )
 
 /** Each attempt of a stage's session with its mark: a join of stored relations, no computation apart. */
@@ -206,7 +206,7 @@ const Suspension = relation("Suspension", { child: i, stage: i, k: i, at: i }, [
 const Suspensions = schema(
 	"HeldOrder",
 	[Snapshot, Suspension],
-	[unit("Learner", { child: i }, "keyed")]
+	[unit("Learner", { child: i })]
 )
 
 /** A sitting's suspensions at or after an instant, the import's parameter. */

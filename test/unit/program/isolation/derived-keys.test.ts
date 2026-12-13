@@ -60,7 +60,7 @@ const schemaOf = (c: Case) => {
 		"derived_keys",
 		[Assignment, Form, Note, Session],
 		[
-			unit("Learner", { child: int4 }, "keyed"),
+			unit("Learner", { child: int4 }),
 			...(c.contained
 				? [contained(on(Form, "child", "number"), on(Assignment, "child", "number"))]
 				: [])

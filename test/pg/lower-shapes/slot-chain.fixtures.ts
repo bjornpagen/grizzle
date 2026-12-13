@@ -63,9 +63,9 @@ const storeOf = (holding: Holding) =>
 		holding === "in their text's unit" ? "SlotChain" : "SlotChainApart",
 		[Doc, Media, Slot, SlotMedia],
 		[
-			unit.sealed("Pkg", { pkg: i }, "keyed"),
+			unit.sealed("Pkg", { pkg: i }),
 			...(holding === "in their text's unit"
-				? [unit.sealed("Text", { xml: i, ext: bool }, "keyed")]
+				? [unit.sealed("Text", { xml: i, ext: bool })]
 				: [])
 		]
 	)

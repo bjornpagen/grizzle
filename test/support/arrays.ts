@@ -1,7 +1,9 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { utf8Text } from "@bjornpagen/grizzle-text/decode"
+import { regex } from "arkregex"
 import { Array as Arr, String as Str } from "effect"
 import { writtenParam } from "#compiler/codec/binary.ts"
+import type { CopyRows } from "#compiler/codec/binary.ts"
 import { normalArray, parameterNormalizer, type RelationSpec } from "#compiler/codec/recordset.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import { FactTally } from "#compiler/core/text.ts"
@@ -9,6 +11,7 @@ import type { BoundParam, Param } from "#compiler/core/wire.ts"
 import { dateOfDayNumber, dayNumber } from "#compiler/ir/date.ts"
 import type { FactsBound, NormalFacts } from "#compiler/ir/products.ts"
 import type { Execution } from "#compiler/runtime/write/executions.ts"
+import type { StageStep } from "#compiler/runtime/write/flight.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { convertCidr, convertInet } from "#compiler/scalar/values/net.ts"
 import { nullAttribute, recordAttribute, recordText } from "#compiler/scalar/values/record.ts"
@@ -312,4 +315,113 @@ export const paramArrayTexts = (param: Param | BoundParam): ReadonlyArray<string
 	return Arr.map(array.elements, (element) =>
 		element === null ? fail("a NULL element") : elementText(array.elementType, element)
 	)
+}
+
+/** The OID of a stage column's pg_catalog type as its CREATE TABLE spells it (sql/print.ts printStageKind), by name. */
+const stageTypeOids: Readonly<Record<string, number>> = {
+	boolean: oids.bool,
+	bool: oids.bool,
+	bytea: oids.bytea,
+	bigint: oids.int8,
+	int8: oids.int8,
+	smallint: oids.int2,
+	int2: oids.int2,
+	integer: oids.int4,
+	int4: oids.int4,
+	text: oids.text,
+	real: oids.float4,
+	float4: oids.float4,
+	"double precision": oids.float8,
+	float8: oids.float8,
+	money: oids.money,
+	inet: oids.inet,
+	cidr: oids.cidr,
+	date: oids.date,
+	numeric: oids.numeric,
+	uuid: oids.uuid
+}
+
+/** A stage column's declaration in its CREATE TABLE (sql/print.ts printStageColumns): `"c<n>" <type>`. */
+const stageColumnDeclaration = regex('"c(\\d+)" ((?:"[^"]*"|[^,()"])+(?:\\([^)]*\\))?)', "g")
+
+/** A declared type's collation, its modifier and its schema, which name no type of their own. */
+const columnCollation = regex(" COLLATE .*")
+const typeModifier = regex("\\(.*\\)")
+const typeSchema = regex("^.*\\.")
+
+/**
+ * Column `column` (from 0, past the ordinal and the document) of a stage's rows as its COPY streams them (codec/binary.ts
+ * copyRows), each value the canonical text of its element read by the column's type as the stage's CREATE TABLE states
+ * it: the reference a test reads a staged input's values by, as it reads a Bind array's (`paramArrayTexts`).
+ */
+export const stageColumnTexts = (step: StageStep, column: number): ReadonlyArray<string> => {
+	const declared = Arr.fromIterable(Str.matchAll(stageColumnDeclaration)(step.stage.create))
+	const spelled = Arr.findFirst(declared, (m) => Number(m[1]) === column + 1).pipe((found) =>
+		found._tag === "Some" ? found.value[2] : undefined
+	)
+	if (spelled === undefined) {
+		return fail(`stage column c${column + 1} is declared`)
+	}
+	const name = Str.trim(
+		Str.replaceAll(
+			'"',
+			""
+		)(
+			Str.replace(
+				typeSchema,
+				""
+			)(Str.replace(typeModifier, "")(Str.replace(columnCollation, "")(spelled)))
+		)
+	)
+	const oid = stageTypeOids[name] ?? fail(`a stage column of a type the test reads: ${spelled}`)
+	const stream = step.rows.open()
+	const pieces: Array<Uint8Array> = []
+	let last = false
+	while (!last) {
+		const piece = stream.next(1 << 20)
+		if (!piece.ok) {
+			return fail(`the stage's stream is read: ${piece.error._tag}`)
+		}
+		pieces.push(piece.value.bytes)
+		last = piece.value.last
+	}
+	const bytes = new Uint8Array(Arr.reduce(pieces, 0, (n, p) => n + p.length))
+	let at = 0
+	for (const p of pieces) {
+		bytes.set(p, at)
+		at += p.length
+	}
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+	let offset = 11 + 4 + 4
+	const texts: Array<string> = []
+	for (let row = 0; row < step.rows.count; row++) {
+		const fields = view.getInt16(offset)
+		offset += 2
+		for (let field = 0; field < fields; field++) {
+			const length = view.getInt32(offset)
+			offset += 4
+			const value = length < 0 ? undefined : bytes.subarray(offset, offset + length)
+			offset += Math.max(length, 0)
+			if (field === column + 2) {
+				texts.push(value === undefined ? fail("a NULL stage value") : elementText(oid, value))
+			}
+		}
+	}
+	return texts
+}
+
+/** The bytes a stage's COPY streams (codec/binary.ts copyRows), read whole: what a flight sends of the stage's rows. */
+export const copyStreamBytes = (rows: CopyRows): number => {
+	const stream = rows.open()
+	let bytes = 0
+	let last = false
+	while (!last) {
+		const piece = stream.next(1 << 20)
+		if (!piece.ok) {
+			return fail(`the stage's stream is read: ${piece.error.message}`)
+		}
+		bytes += piece.value.bytes.length
+		last = piece.value.last
+	}
+	return bytes
 }

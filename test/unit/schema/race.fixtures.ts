@@ -94,7 +94,7 @@ export const schemaOf = (c: RaceCase): unknown => {
 			return schema(
 				"Races",
 				[R],
-				c.mutable ? [race(R), unit("Ks", { k: Id }, "keyed"), mutable(R)] : [race(R)]
+				c.mutable ? [race(R), unit("Ks", { k: Id }), mutable(R)] : [race(R)]
 			)
 		}
 		case "family": {
@@ -106,7 +106,7 @@ export const schemaOf = (c: RaceCase): unknown => {
 					"Races",
 					[R, O],
 					c.mutable
-						? [family, race(R), unit("Os", { o: Id }, "keyed"), mutable(R)]
+						? [family, race(R), unit("Os", { o: Id }), mutable(R)]
 						: [family, race(R)]
 				)
 			}
@@ -117,7 +117,7 @@ export const schemaOf = (c: RaceCase): unknown => {
 				"Races",
 				[R, M],
 				c.mutable
-					? [family, race(R), unit("Ids", { id: Id }, "keyed"), mutable(R)]
+					? [family, race(R), unit("Ids", { id: Id }), mutable(R)]
 					: [family, race(R)]
 			)
 		}

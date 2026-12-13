@@ -54,7 +54,7 @@ import { generatedColumns } from "#compiler/program/isolation/input.ts"
 import type { ArtifactsWorld, SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { Expr, Dml } from "#compiler/sql/ast.ts"
 import { col } from "#compiler/sql/build.ts"
-import { borrowFunction, escalatingBorrowFunction } from "#compiler/write/borrow/function.ts"
+import { borrowFunction } from "#compiler/write/borrow/function.ts"
 import { composedAlone, renderMembership } from "#compiler/write/entry/render.ts"
 import type { SentFlight } from "#compiler/write/program/artifact.ts"
 import { refusalFunction } from "#compiler/write/refusal.ts"
@@ -285,11 +285,9 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 	const columns = new TupleMap<Qualified, TableColumn>()
 	const refuse = refusalFunction(names.schema)
 	const borrow = borrowFunction(names.schema)
-	const escalating = escalatingBorrowFunction(names.schema)
 	const noTable = new TupleSet<readonly [string, string]>()
 		.add([refuse.schema, refuse.name])
 		.add([borrow.schema, borrow.name])
-		.add([escalating.schema, escalating.name])
 	for (const fn of tablelessLibrary) {
 		const ref = libraryRef(names.schema, fn)
 		noTable.add([ref.schema, ref.name])

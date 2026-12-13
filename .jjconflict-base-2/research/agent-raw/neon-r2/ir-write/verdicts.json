@@ -1,0 +1,103 @@
+{
+	"slice": "ir-write",
+	"status": "stop",
+	"usd": 0.89,
+	"findings": [
+		{
+			"n": 1,
+			"title": "WriteIR stops at unlowered actions; no single lowered write plan",
+			"location": "packages/engine/src/ir/write.ts :: WriteIR, Stratum, ReadBack, DeltaSource",
+			"verdict": "DISPROVED",
+			"evidence": "The premise is false: the lowered write plan exists and has one owner, write/schedule/plan.ts :: planWrite producing PlanStep (bound, fill, single, family, readBack, check, admit, each at its StratumAt); WriteIR's own doc states it records what each action does, never the statement, by design (the front end's IR, put realization chosen from the whole ChangeSet in write/put/choose.ts). No divergence between refusal, borrow and emission is shown; double updates are an ICE at emission (sql/regions.ts, cited in write/family/copies.ts header). DeltaSource being module-local raises no TS4023 (a same-file interface is emitted in the declaration). Stratum.actions admits empty but the front end's stratum carries family statements beside its actions (write/frontend/compile.ts, `family: schedule.family`), and no empty-stratum state is shown reaching a consumer. No change to these files since 1ae9e2d0.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/ir/write.ts", "packages/engine/src/write/schedule/plan.ts"]
+		},
+		{
+			"n": 2,
+			"title": "Family upkeep, copy hops and refills: ir/family.ts's stated invariant contradicted by GroupStart.whole",
+			"location": "packages/engine/src/ir/family.ts :: (module header); packages/engine/src/ir/fill.ts :: GroupStart, groupStartOf",
+			"verdict": "PROVED",
+			"evidence": "PROVED part: ir/family.ts's header says 'No member holds a value of its owner that an edit of its family changes: an append writes its owner's row, its appended members' and the one member it follows, whatever the length of its group.' ir/fill.ts :: GroupStart `whole` is defined as exactly that case ('a settled copy: a copy along its own owner axis of an owner column every edit of a group changes ... each stored member drawn again and updated in place'), and groupStartOf returns it for a mutable owner whose member layout holds an ownerCopy of a groupWritten column; callers write/program/compile.ts familiesOf (`start: groupStartOf(...)`) and write/frontend/refill.ts:140 act on it, and HEAD 96476c2c's fill-order fix is such a schema (R3 copies g, a generated field over R0's count). So the header's invariant and its O(group-independent) append bound are false for those families. DISPROVED parts: double writes are excluded by construction at the use site (write/family/copies.ts :: firedHops drops hops of `drawn` families, the header's 'settled copy ... no copy write's', and sql/regions.ts makes a twice-updated row an ICE); copiedInto's column-insensitive closure is a conservative over-approximation used only for ordering in write/schedule/plan.ts; tree copies are refill's by documented design; `Copy` being module-local is harmless.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/ir/family.ts",
+				"packages/engine/src/ir/fill.ts",
+				"packages/engine/src/write/program/compile.ts",
+				"packages/engine/src/write/frontend/refill.ts"
+			],
+			"fix": "Decide each family's GroupStart once in the fill analysis and store it on FillOrder (by family key) beside its layouts, deleting groupStartOf's per-call rescan, and restate ir/family.ts's header to the invariant that holds: an append writes its owner's row, its appended members and the one it follows where its GroupStart is `kept`; a family with a settled copy redraws its group whole."
+		},
+		{
+			"n": 3,
+			"title": "FillOrder flattens the fill pipeline; FillRule.after duplicates its fold and erases non-emptiness",
+			"location": "packages/engine/src/ir/fill.ts :: FillRule (after), FillLayout, familyDrawn",
+			"verdict": "PROVED",
+			"evidence": "PROVED part: FillRule `after` holds `fold: FamilyFold` and also `befores: ReadonlyArray<NativeColumn>`, `step: FillStep<NativeColumn>` and `plane: 0 | 1`, all derived from that fold by its one constructor, analysis/theory/fill.ts (`const befores = fold.planes.map((p) => p.before)`, step mapped from fold.step, `plane: p === 0 ? 0 : 1`, a silent clamp of any plane index past 1). The copy drops fold.planes' NonEmpty proof, and the readers re-assert it: write/family/scan.ts:672/692/762/985 each `defined(rule.befores[0] | [plane], ...)`. DISPROVED parts: familyDrawn is never called at a tree's own member position (every caller excludes it: write/program/compile.ts familiesOf `!isTreeOf`, write/frontend/compile.ts riderChanges `isTreeOf ? []` and appendRidersOf `!isSequence`, write/program/decide.ts freshLayoutOf counted families), so no start/end is dropped; FillWriter on generated columns, FillPosition root on Family, the unbranded layoutKey and filledFrom's predecessor case are wide types with no reachable illegal state shown.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/ir/fill.ts",
+				"packages/engine/src/analysis/theory/fill.ts",
+				"packages/engine/src/write/family/scan.ts",
+				"packages/engine/src/runtime/write/fill.ts",
+				"packages/engine/src/write/program/decide.ts"
+			],
+			"fix": "FillRule `after` holds its fold and its plane (the FoldPlane itself or its index into fold.planes), and readers take the befores from fold.planes (NonEmpty) and the step from fold.step; delete `befores`, `step`, the `0 | 1` clamp and scan.ts's four defined(befores[...]) re-assertions."
+		},
+		{
+			"n": 4,
+			"title": "Carrier, parameter and stratum coordinates conflated across BoundInput, StratumAt and slots.ts",
+			"location": "packages/engine/src/ir/slots.ts :: slotSpelling, SlotKind",
+			"verdict": "PROVED",
+			"evidence": "PROVED part: slotSpelling takes `space` and `kind` independently, yet its only callers spell two pairs, write/changeset/value.ts :: arraySlot (\"member\", \"array\") and ir/slots.ts :: reservedSlot (\"slot\", \"none\"); SlotKind's `stream${number}` is spelled by no code (git grep finds it only in slots.ts), while slots.ts's doc says value.ts spells member inputs as `stream<n>`, a contract no code keeps. DISPROVED parts: (a) no coordinate mixing: write/frontend/compile.ts :: writeSlotId is passed the pre-drop index `s` (`strataMembers[s]`), the same coordinate ir/desc.ts's changeSetDescShape uses for reservedSlot, and StratumAt's doc names exactly this as the one place a pre-drop index lives; (b) inReservedSpace (value.ts:578) is a prefilter that runs the decoder, whose exact collision check in ir/desc.ts refuses; (c) BoundInput.stratum is the IR's latest placement and planWrite places the fill by its readers (1e8e3e61, fillAt), by design, not a second analysis of the same fact.",
+			"disposition": "Land",
+			"files": ["packages/engine/src/ir/slots.ts", "packages/engine/src/write/changeset/value.ts"],
+			"fix": "Replace slotSpelling's (space, kind) pair with one closed spelling per slot space, member inputs always `array` and compiled slots always `none` (the spelled bytes unchanged), and delete `stream${number}` and its doc."
+		},
+		{
+			"n": 5,
+			"title": "Untyped law columns, uncoupled fold/monoid shapes, validate-then-recompute monoid admission",
+			"location": "packages/engine/src/ir/monoid.ts :: MonoidSpec (admits, identity); packages/engine/src/check/fold.ts :: foldRule; packages/engine/src/analysis/theory/families.ts",
+			"verdict": "PROVED",
+			"evidence": "PROVED part: MonoidSpec splits admission into `admits(carrier): boolean` and `identity(carrier)`, whose sum and max arms recompute the admission and assert it (`defined(zeroOf(carrier), ...)`, `defined(leastOf(carrier), ...)`), admits being summable/bounded = zeroOf/leastOf !== undefined. check/fold.ts :: foldRule calls `monoid.admits(plane)` then `monoid.identity(plane)` and re-asserts its length (`defined(identity[i], ...)`); analysis/theory/families.ts:998 calls foldRule and then `monoid.identity(...)` a second time. DISPROVED parts: isCopy on a hidden `after` is never reached: every caller passes an axis pair's `from` (analysis/theory/fill.ts:260/307/325/364, write/family/nesting.ts:206), and a plane's after is only ever an axis's `to` (FoldCarrier: predecessor pairs before to after, last pairs end to after). FamilyFold's monoid/step/planes combinations are refused at the one boundary that builds them (foldRule: stepNamed, stepUnnamed, pairs, ends per plane), no illegal fold shown past it.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/ir/monoid.ts",
+				"packages/engine/src/check/fold.ts",
+				"packages/engine/src/analysis/theory/families.ts"
+			],
+			"fix": "Replace admits and identity with one `identityOf(carrier): NonEmptyReadonlyArray<TypedLiteral> | undefined` (undefined: not admitted), and have foldRule return the identity it admitted for families.ts to use; delete summable, bounded, the defined() assertions in sum's and max's identity and families.ts's second identity call."
+		},
+		{
+			"n": 6,
+			"title": "unitBound contradicts its invariant on MatchRegion and joins; recursion bypasses ir/fold.ts; StoredUnit invariants",
+			"location": "packages/engine/src/ir/unit-bound.ts :: unitBound, unitColumns; packages/engine/src/ir/unit.ts :: StoredUnit",
+			"verdict": "DISPROVED",
+			"evidence": "The code is the contract its docstring enumerates: 'an existence test's left side; an attachment's parent; a region with an occurrence of a stored relation so held at the classes the columns bind', and every row of such a join, semijoin or attachment extends one row of the unit-held occurrence, so its rows are one unit's rows, which is what its consumers read: lower/optimize/cte-policy boundOf's `unit` rank, analysis/derived/analyze.ts definitionRead's view unit, analysis/theory/query.ts readAtStored. Difference, Intersect, Window, Take answering false is conservative. The isolation checker reads StoredUnit (borrows.ts `units.get(relation)`), never a view's unitColumns. The recursion is one path per node but at Union, with no exponential case or deep-chain overflow shown; unit.ts's unbranded names and the declared-fields prefix are wide types with one constructor (analysis/theory/unit.ts storedUnit) and no drift shown.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/ir/unit-bound.ts", "packages/engine/src/ir/unit.ts"]
+		},
+		{
+			"n": 7,
+			"title": "cells.ts truncates bigint indexes through BigUint64Array; wide LiteralFault; roster codes misplaced",
+			"location": "packages/engine/src/ir/cells.ts :: constantOf, completionsOf, LiteralFault, rosterCodes",
+			"verdict": "DISPROVED",
+			"evidence": "The bound is enforced before every call: physical/ddl/constants.ts :: plannedCells refuses a key space past constantMaxCells (= int8Max) as ResourceBound (constantCellsBound) before constantOf, its one engine caller, and plannedRows (the one completionsOf caller) runs on the same side after plannedSide built it through plannedCells (constants.ts:817/820), its starts index - code at or above 0, so every index is in [0, 2^63) and BigUint64Array is exact there; constantOf's doc names this caller bound. LiteralFault's one consumer, physical/ddl/literal.ts, calls both readers from one function and reports one `fault: LiteralFault`, so no caller dispatches an arm it cannot get. rosterCodes' placement is a module-ownership preference with no duplicated owner (ir/codes.ts imports it).",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/ir/cells.ts", "packages/engine/src/physical/ddl/constants.ts"]
+		},
+		{
+			"n": 8,
+			"title": "carriers.ts: VectorText.of fabricates a CompileError with a synthetic SourceLoc that every caller discards",
+			"location": "packages/engine/src/ir/carriers.ts :: VectorText.of, malformedVector, vectorPayload",
+			"verdict": "PROVED",
+			"evidence": "PROVED part: VectorText.of returns Result<VectorText, CompileError>, its error malformedVector() built with SourceLoc(\"vector literal\", []), and both callers throw that error away: scalar/values/vector.ts :: canonical maps it to the ValueFault \"vectorDimensions\" (`Result.mapError(VectorText.of(vector), (): ValueFault => \"vectorDimensions\")`), served/json.ts :: servedVector reads only `text.ok`. malformedVector has no other use, and the CompileError, malformedDescription and SourceLoc imports of carriers.ts serve only it. DISPROVED parts: vectorPayload's one caller (lower/conservative/expr/index.ts, the `vector` literal arm) passes TypedLiteral's VectorText, so no money reaches it; MoneyValue is the documented union of MoneyText and scalar/values' Money, both minted by their own range-checked parsers; VectorText.components is set only by its private constructor after the 1..vectorMaxDimensions check, no empty vector reachable.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/ir/carriers.ts",
+				"packages/engine/src/scalar/values/vector.ts",
+				"packages/engine/src/served/json.ts"
+			],
+			"fix": "VectorText.of returns VectorText | undefined like VectorText.parse, its callers stating their own fault; delete malformedVector and carriers.ts's CompileError, malformedDescription and SourceLoc imports (and narrow vectorPayload to VectorText, or read the literal's toString())."
+		}
+	]
+}

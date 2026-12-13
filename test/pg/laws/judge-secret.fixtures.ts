@@ -40,7 +40,7 @@ const secretAt = (name: string) => {
 		name,
 		[Package, Document],
 		[
-			unit("PackageUnit", { pkg: int4 }, "keyed"),
+			unit("PackageUnit", { pkg: int4 }),
 			contained(on(Document, "pkg"), on(Package, "pkg"))
 		]
 	)

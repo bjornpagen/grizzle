@@ -284,7 +284,7 @@ export const worlds = (name: string) => {
 		[
 			mutable(Doc),
 			contained(on(Note, "doc"), on(Doc, "doc")),
-			unit("Document", { doc: Id }, "keyed")
+			unit("Document", { doc: Id })
 		]
 	)
 	const mine = query(base).rule((r) => {
@@ -374,7 +374,7 @@ export const crossing = (name: string, stage: "repinned" | "followed up") => {
 		name,
 		stage === "followed up" ? [Kind, Heft, Item, Note] : [Kind, Heft, Item],
 		[
-			unit("Item", { id: ItemId }, "keyed"),
+			unit("Item", { id: ItemId }),
 			mutable(Item),
 			check("Heavy", Item, (r) => Logic.ge(Heft.at("w", r.kind), 1))
 		]

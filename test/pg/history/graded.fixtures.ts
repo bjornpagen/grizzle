@@ -44,8 +44,8 @@ const gradedAt = (name: string) => {
 		name,
 		[Member, Snapshot, PartEnd],
 		[
-			unit("Learner", { child: int4 }, "keyed"),
-			unit.sealed("Package", { package: int4 }, "keyed"),
+			unit("Learner", { child: int4 }),
+			unit.sealed("Package", { package: int4 }),
 			contained(on(Snapshot, "package", "item"), on(Member, "package", "item"))
 		]
 	)

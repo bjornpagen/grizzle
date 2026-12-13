@@ -202,6 +202,8 @@ const created = (s: SqlStatement): ReadonlyArray<Created> => {
 		case "begin":
 		case "commit":
 		case "rollback":
+		case "savepoint":
+		case "rollbackToSavepoint":
 		case "setConstraintsImmediate":
 		case "fillStored":
 		case "comment":

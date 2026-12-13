@@ -41,7 +41,7 @@ import { checkedIn } from "#test/support/policy.ts"
 const Sign = relation("Sign", { child: int8, at: int8, last: int8 }, ["child", "at"])
 const Window = relation("Window", { child: int8, at: int8 }, ["child", "at"])
 const Odd = relation("Odd", { child: int8, old_v: int8, v: int8 }, ["child", "old_v"])
-const learner = unit("Learner", { child: int8 }, "keyed")
+const learner = unit("Learner", { child: int8 })
 
 /** That a sign's `last` never falls across its step. */
 const grows = check("Grows", step(Sign), (s) => Logic.ge(s.new_last, s.old_last))

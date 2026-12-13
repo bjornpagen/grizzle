@@ -51,7 +51,7 @@ const carl = "u_carl"
  * `addFlag` and `addNote`. The role `direct`, which inserts both whole, is the direct writer's.
  */
 const entryPlaces = (name: string) => {
-	const base = schema(name, [Flag, Note], [unit("Board", { board: int4 }, "keyed")])
+	const base = schema(name, [Flag, Note], [unit("Board", { board: int4 })])
 	const flags = query(base).rule((r) => {
 		const { board, flag, reason, by } = v(Flag, "f")
 		return r

@@ -476,7 +476,7 @@ export const addClockGuards = (b: InstallBuilder, installed: InstalledClock): vo
 				{
 					kind: "lawFunction",
 					ident: b.qualified("function", guard.named),
-					ddl: definerTrigger(fn, guardDeclarations, guard.body),
+					ddl: definerTrigger(fn, guardDeclarations, guard.body, "acts"),
 					reasons,
 					phase: "validate"
 				},

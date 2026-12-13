@@ -52,7 +52,7 @@ export const canonicalLoginOf = (write: Write) => {
 	const base = schema(
 		"CanonicalFacts",
 		[Doc, Note, Link],
-		[unit("Document", { doc: int4 }, "keyed")]
+		[unit("Document", { doc: int4 })]
 	)
 	/** A place of a document with a note: a join within one document, a query of its unit alone. */
 	const noted = query(base).rule((r) => {

@@ -18,6 +18,7 @@ import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 const table: ObjectName = { schema: "s", name: "t" }
 const view: ObjectName = { schema: "s", name: "v" }
 const bound: BindTable = {
+	kind: "stored",
 	relation: "T",
 	columns: new Map(),
 	keys: [["a"]],

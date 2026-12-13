@@ -1,0 +1,36 @@
+{
+	"slice": "mig-input-errors",
+	"status": "exhausted",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "committedFolder refuses malformed names/meta/ordinals/markers/transaction control/variables/standing/losses offline; one Parse per statement; applied folders held by digest (appliedEdits); pending edits lawful and judged by the drift check"
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "no failure maps to success; COMMIT refusal wording defect filed as mig-apply#neon-A2 (other)"
+		},
+		{
+			"q": 3,
+			"answer": "Breaks",
+			"note": "roles/schemas bounded (2BP01 rolls back the one transaction; endHolders current database); publications not: own-1 (other)"
+		}
+	],
+	"findings": [
+		{
+			"id": "own-1",
+			"title": "Uninstall drops any publication listing an installation table, a foreign one included",
+			"location": "packages/grizzle/src/adapter/migrate/uninstall.ts :: publicationsOf",
+			"verdict": "PROVED",
+			"severity": "other",
+			"evidence": "publicationsOf selects every publication with a pg_publication_rel row in the levels' schemas, whatever its name; uninstallStatements drops each whole",
+			"disposition": "Record",
+			"files": ["packages/grizzle/src/adapter/migrate/uninstall.ts"],
+			"fix": "select publications by the installation's live source identity, not by membership; the CASCADE schema drop removes a foreign publication's rows for the installation's tables",
+			"witness": "create foreign_pub FOR TABLE <installation table>, public.other; uninstall; assert foreign_pub stands publishing public.other (main: dropped)"
+		}
+	]
+}

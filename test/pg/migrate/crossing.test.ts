@@ -48,6 +48,8 @@ import {
 	itemsOf,
 	plConstantNames,
 	recordedConstantForms,
+	borrowsPin,
+	borrowsPinText,
 	rowFunctionPin,
 	rowFunctionPinText
 } from "#test/pg/migrate/crossing.fixtures.ts"
@@ -118,11 +120,12 @@ const rowFunctionPinMembers: ReadonlyArray<string> = [
 	"\t}),"
 ]
 
-/** The cutovers a case installs at: 95f9bdfb, the roster's first, and b929db05, whose row functions stand under this
- * grizzle's names, each with its configuration's members and its spelling of the schema. */
+/** The cutovers a case installs at: 95f9bdfb, the roster's first; b929db05, whose row functions stand under this
+ * grizzle's names; and afa4dc6a, whose units state their borrows (crossing.fixtures.ts borrowsPin), each with its configuration's members and its spelling of the schema. */
 const cutovers = [
 	{ pin: cutover, members: cutoverMembers, text: cutoverText },
-	{ pin: rowFunctionPin, members: rowFunctionPinMembers, text: rowFunctionPinText }
+	{ pin: rowFunctionPin, members: rowFunctionPinMembers, text: rowFunctionPinText },
+	{ pin: borrowsPin, members: rowFunctionPinMembers, text: borrowsPinText }
 ] as const
 
 /** An installation drafted at the cutover holding data is carried by generate and migrate to a fresh installation's
@@ -136,7 +139,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 		{
 			needs: { caseSubstrate: Substrate.fresh(baseSubstrate), checkout: Checkout.dir },
 			situations: [...crossingCases, ...constantForms],
-			box: "an installation at 95f9bdfb or at b929db05 holding no item, and one holding items of both kinds of its roster",
+			box: "an installation at 95f9bdfb, b929db05 or afa4dc6a holding no item, and one holding items of both kinds of its roster",
 			check:
 				({ caseSubstrate }, c: Case<CrossingFeature>) =>
 				({ at, which }: { readonly at: (typeof cutovers)[number]; readonly which: CrossingCase }) =>
@@ -235,6 +238,9 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							for (const form of recordedConstantForms(cutoverManifest, cutoverSetup)) {
 								c.note(form)
 							}
+							if (at.pin === borrowsPin) {
+								c.note("an installation at afa4dc6a, its unit bulk")
+							}
 							const crossedPlan = yield* planOf(crossed)
 							yield* writeAtCutover(crossedPlan)
 
@@ -314,6 +320,12 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 			},
 			kept: [],
 			kills: [
+				{
+					file: "packages/engine/src/core/crossing.ts",
+					original: "\tconst { borrows: _, ...unit } = node\n\treturn unit\n",
+					replacement: "\treturn node\n",
+					why: "The crossing keeps a recorded unit's borrows, a member this format's unit no longer has: an installation at afa4dc6a holding data is not carried, its generate refusing the crossed record."
+				},
 				{
 					file: "packages/engine/src/core/crossing.ts",
 					original: '\tnode["kind"] !== "recordedConstant" || Object.hasOwn(node, "source")\n',

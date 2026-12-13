@@ -148,8 +148,7 @@ export type ArrayExcess =
 
 /**
  * A relation input of more rows than its COPY stage numbers, refused before any of its bytes is written, which the shell
- * raises as InputTooLarge: a stage numbers its rows by its ordinal column, an int4 as generate_subscripts delivers the
- * Bind form's (codec/binary.ts copyRows), so `count` rows past `limit` (core/integers.ts int4Max) have no ordinal.
+ * raises as InputTooLarge: a stage numbers its rows by its ordinal column, an int4 (codec/binary.ts copyRows), so `count` rows past `limit` (core/integers.ts int4Max) have no ordinal.
  * `input` names the member.
  */
 export interface StageBound {

@@ -1990,7 +1990,7 @@ const usersOf = (clocked: boolean) =>
 				? relation("SignIn", { user: int4, at: instant, email: int4 }, ["user", "at"])
 				: relation("SignIn", { user: int4, email: int4 }, ["user"])
 		],
-		[unit("User", { user: int4 }, "keyed")]
+		[unit("User", { user: int4 })]
 	)
 
 /**

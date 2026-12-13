@@ -259,18 +259,27 @@ const targetOf = (transport: ParsedTransport): ConnectTarget => {
 export const openMigrationSession = (
 	spec: MigrationConnection
 ): Effect.Effect<MigrationSession, MigrateError<ConnectRefused>, Scope.Scope> =>
-	Effect.mapBoth(connectSession({ ...spec, controls: migrationControls }), {
-		onFailure: (refusal) =>
-			stopped(
-				new ConnectRefused({
-					role: spec.role,
-					target: targetOf(spec.transport),
-					refusal
-				})
-			),
-		onSuccess: (session) =>
-			migrationSession(session, connectionInstallation(spec), connectionSignIns(spec))
-	})
+	Effect.map(connectMigration(spec), (session) =>
+		migrationSession(session, connectionInstallation(spec), connectionSignIns(spec))
+	)
+
+/**
+ * The migration identity's wire session, closed with the scope: what a migration's session (openMigrationSession) and a
+ * load's (adapter/load/run.ts openLoad) run on. A connection failure is a MigrateError whose reason, ConnectRefused,
+ * carries the connection attempt's refusal.
+ */
+export const connectMigration = (
+	spec: MigrationConnection
+): Effect.Effect<Session, MigrateError<ConnectRefused>, Scope.Scope> =>
+	Effect.mapError(connectSession({ ...spec, controls: migrationControls }), (refusal) =>
+		stopped(
+			new ConnectRefused({
+				role: spec.role,
+				target: targetOf(spec.transport),
+				refusal
+			})
+		)
+	)
 
 /** The sign-ins of a migration connection's installation: its `signIn`, and a copying session over it. */
 export const connectionSignIns = (spec: MigrationConnection): InstallationSignIns => ({

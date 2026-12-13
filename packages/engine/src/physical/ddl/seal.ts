@@ -761,7 +761,7 @@ export const addSeals = (b: InstallBuilder): void => {
 				{
 					kind: "lawFunction",
 					ident: b.qualified("function", guardNamed),
-					ddl: definerTrigger(guard, guarded.declare, guarded.body),
+					ddl: definerTrigger(guard, guarded.declare, guarded.body, "acts"),
 					reasons,
 					phase: "validate"
 				},

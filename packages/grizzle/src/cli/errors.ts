@@ -716,7 +716,7 @@ type TreeFault =
 	| { readonly kind: "notDirectory"; readonly directory: string }
 	| { readonly kind: "strayEntry"; readonly directory: string; readonly entry: string }
 	| {
-			readonly kind: "strayServed" | "strayDocument" | "strayCatalogue"
+			readonly kind: "strayServed" | "strayDocument" | "strayCatalogue" | "strayLoad"
 			readonly directory: string
 			readonly entry: string
 			readonly named: ReadonlyArray<string>
@@ -743,13 +743,15 @@ export class TreeRefused extends Data.TaggedError("TreeRefused")<{
 			case "notDirectory":
 				return `${fault.directory} is not a directory; it is schema ${this.declared}'s migrations directory`
 			case "strayEntry":
-				return `${fault.directory} holds ${fault.entry}, which is neither ${snapshotFileName}, ${manifestFileName}, the served directory, the openapi directory, the mcp directory nor a migration folder`
+				return `${fault.directory} holds ${fault.entry}, which is neither ${snapshotFileName}, ${manifestFileName}, the served directory, the openapi directory, the mcp directory, the loads directory nor a migration folder`
 			case "strayServed":
 				return `${fault.directory} holds ${fault.entry}, which is no file named ${Arr.join(fault.named, " or ")}; grizzle generate writes one served file and its served module's three files per login`
 			case "strayDocument":
 				return `${fault.directory} holds ${fault.entry}, which is no file named ${Arr.join(fault.named, " or ")}; grizzle generate writes one OpenAPI document per login`
 			case "strayCatalogue":
 				return `${fault.directory} holds ${fault.entry}, which is no file named ${Arr.join(fault.named, " or ")}; grizzle generate writes one MCP catalogue per login served through an MCP door`
+			case "strayLoad":
+				return `${fault.directory} holds ${fault.entry}, which is no file named ${Arr.join(fault.named, " or ")}; grizzle generate writes one load file per loaded member of a login, <login>.<member>.json`
 			case "halfSnapshot":
 				return `${fault.directory} holds ${fault.present} without ${fault.missing}; grizzle generate writes the two together`
 			case "unsnapshotted":

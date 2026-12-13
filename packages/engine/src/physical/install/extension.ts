@@ -1,6 +1,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import type { InstalledWrite, BorrowsAt } from "#compiler/core/certificate.ts"
+import type { LoadProgram } from "#compiler/load/compile.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { LoginName, ProgramName, RoleName } from "#compiler/core/ids.ts"
 import type { ProgramDesc } from "#compiler/ir/desc.ts"
@@ -33,11 +34,14 @@ export interface ServedProgram {
 export interface InstallContribution {
 	readonly indexRequests: ReadonlyArray<AskedIndexRequest>
 	readonly programs: ReadonlyArray<ServedProgram>
+	/** Its loaded members (load/compile.ts LoadProgram), each compiled to its load after the judge. */
+	readonly loads: ReadonlyArray<LoadProgram>
 }
 
 export const noContribution: InstallContribution = {
 	indexRequests: [],
-	programs: []
+	programs: [],
+	loads: []
 }
 
 /** What another package installs, plugged into an installation: the tables of stored derived relations and the

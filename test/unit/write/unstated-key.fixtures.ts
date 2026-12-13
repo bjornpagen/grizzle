@@ -28,7 +28,7 @@ export const declaredFields = (shape: Declared): ReadonlyArray<string> =>
 	shape === "owner and generated y" ? ["owner", "y"] : shapes[shape]
 
 /** The unit of a row's own id, which Owner sits in, and Member where its primary key is its id alone. */
-const rowUnit = unit("Row", { id: Id }, "keyed")
+const rowUnit = unit("Row", { id: Id })
 
 /** The units Owner and Member sit in, so both are mutable inside one: Owner's id, and the field Member's primary key
  * leads with, where it is no id. */
@@ -36,9 +36,9 @@ const unitsOf = (primary: Shape) => {
 	switch (primary) {
 		case "owner and index":
 		case "owner and x":
-			return [rowUnit, unit("Owned", { owner: Id }, "keyed")]
+			return [rowUnit, unit("Owned", { owner: Id })]
 		case "x and index":
-			return [rowUnit, unit("Xs", { x: int8 }, "keyed")]
+			return [rowUnit, unit("Xs", { x: int8 })]
 		case "id alone":
 			return [rowUnit]
 	}

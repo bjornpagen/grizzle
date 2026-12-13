@@ -92,7 +92,7 @@ const firstBase = (name: string) => {
 		name,
 		[Note, Mark],
 		[
-			unit("Notes", { k: int4 }, "keyed"),
+			unit("Notes", { k: int4 }),
 			mutable(Note),
 			mutable(Mark),
 			contained(
@@ -135,7 +135,7 @@ const secondOf =
 				const base = schema(
 					name,
 					[Note, Mark],
-					[unit("Notes", { k: int4 }, "keyed"), mutable(Note), mutable(Mark)]
+					[unit("Notes", { k: int4 }), mutable(Note), mutable(Mark)]
 				)
 				return {
 					schema: base,
@@ -162,7 +162,7 @@ const secondOf =
 				const base = schema(
 					name,
 					[Note, Mark],
-					[unit("Notes", { k: int4 }, "keyed"), mutable(Note), mutable(Mark)]
+					[unit("Notes", { k: int4 }), mutable(Note), mutable(Mark)]
 				)
 				return {
 					schema: base,
@@ -188,7 +188,7 @@ const secondOf =
 				const base = schema(
 					name,
 					[Note, Mark],
-					[unit("Notes", { k: int4 }, "keyed"), mutable(Note), mutable(Mark)]
+					[unit("Notes", { k: int4 }), mutable(Note), mutable(Mark)]
 				)
 				return {
 					schema: base,

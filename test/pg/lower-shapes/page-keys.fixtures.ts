@@ -305,7 +305,7 @@ const storedClosedRows = Arr.reduce(storedRelations, 0, (n, r) =>
 
 const Stored = schema("PageKeys", storedRelations, [
 	key(on(Assignment, "number")),
-	unit("Learner", { child: Learner }, "keyed"),
+	unit("Learner", { child: Learner }),
 	contained(on(Grant, "person"), on(People, "person")),
 	contained(on(ClerkAccount, "person"), on(People, "person")),
 	contained(on(PersonEmail, "person"), on(People, "person")),

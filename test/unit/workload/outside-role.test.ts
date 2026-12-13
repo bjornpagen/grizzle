@@ -71,9 +71,9 @@ export const aWorkloadOverARoleHoldsAProgramOverItsBaseToTheRoleRefusingOneItHol
 			{
 				file: "packages/engine/src/program/workload/value.ts",
 				original:
-					'\t\torThrow(levelSchema(found.schema, built, builderLoc(label, ["programs", name])))\n',
+					'\tif (found !== undefined) {\n\t\torThrow(levelSchema(found.schema, built, builderLoc(label, ["programs", name])))\n',
 				replacement:
-					'\t\tif (!levelSchema(found.schema, built, builderLoc(label, ["programs", name])).ok) {\n\t\t\tthrow malformed(label, "a program over a level of the schema")\n\t\t}\n',
+					'\tif (found !== undefined) {\n\t\tif (!levelSchema(found.schema, built, builderLoc(label, ["programs", name])).ok) {\n\t\t\tthrow malformed(label, "a program over a level of the schema")\n\t\t}\n',
 				why: "The level rule's refusal replaced by a MalformedDescription of the builder's own, the OutsideRole lost."
 			}
 		]

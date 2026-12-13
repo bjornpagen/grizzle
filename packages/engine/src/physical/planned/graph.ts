@@ -1549,6 +1549,8 @@ class Indexed {
 			case "begin":
 			case "commit":
 			case "rollback":
+			case "savepoint":
+			case "rollbackToSavepoint":
 			case "setConstraintsImmediate":
 			case "fillStored":
 				return

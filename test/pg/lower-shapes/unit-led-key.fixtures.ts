@@ -50,7 +50,7 @@ const Withdrawn = relation("Withdrawn", { identifier: Ref, ordinal: int8, questi
 const Stored = schema(
 	"UnitLedKey",
 	[FeedbackType, FeedbackQuestion, Withdrawn],
-	[unit("FeedbackSubject", { questionId: Ref }, "bulk")]
+	[unit("FeedbackSubject", { questionId: Ref })]
 )
 
 /**

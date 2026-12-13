@@ -34,7 +34,7 @@ const Sitting = schema(
 	"Withheld",
 	[TestSession, Visit, Moment],
 	[
-		unit("Learner", { child: int4 }, "keyed"),
+		unit("Learner", { child: int4 }),
 		contained(on(Visit, "child", "stage", "at"), on(Moment, "child", "stage", "at"))
 	]
 )

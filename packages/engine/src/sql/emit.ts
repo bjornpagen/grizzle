@@ -11,12 +11,14 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import type { RoleGrants } from "#compiler/core/privilege.ts"
 import type {
+	Dml,
 	EmittedSql,
 	EmittedText,
 	LockTable,
 	Select,
 	SqlStatement,
 	StageCopy,
+	AddedTable,
 	StageTexts,
 	StatementText,
 	UnprintedSql
@@ -42,7 +44,8 @@ import {
 	printCatalogStatement,
 	printCommands,
 	printedStatement,
-	printStageCreate
+	printStageCreate,
+	printStatementCut
 } from "#compiler/sql/print.ts"
 import { disjointUpdates } from "#compiler/sql/regions.ts"
 
@@ -253,6 +256,47 @@ export const emitCommands = (
 ): Result.Result<NonEmptyReadonlyArray<EmittedText>, CompileError> =>
 	catchRefusal(() => mapNonEmpty(printCommands(statement), emitted))
 
+/** A statement bound from a query or a write of rows, as one: binding keeps a statement's kind. */
+const dmlOf = (bound: SqlStatement): Dml =>
+	bound.kind === "select" ||
+	bound.kind === "insert" ||
+	bound.kind === "update" ||
+	bound.kind === "delete" ||
+	bound.kind === "merge"
+		? bound
+		: defect("a staged statement binds as a query or a write of rows")
+
+/**
+ * `statement` emitted (`emitText`) and its text spelled as a call that stages its inputs sends it: each relation input
+ * read from its stage (sql/print.ts inputHole, the staged fill), each placeholder `$n::type`, its types in number order:
+ * what a load sends of a per-call statement, whose every input is staged (load/compile.ts).
+ */
+export const emitStaged = (
+	statement: Dml,
+	nameMap: NameMap,
+	binding: Emitting
+): { readonly emitted: EmittedSql; readonly text: EmittedText; readonly types: PlaceholderTypes } => {
+	const sent = emitText(statement, nameMap, binding)
+	const cut = printStatementCut(dmlOf(sent.bound))
+	const types = new Map<number, string>()
+	const text = cut.holes.reduce((out, hole) => {
+		switch (hole.kind) {
+			case "placeholder":
+				types.set(hole.number, hole.type)
+				return `${out}$${hole.number}::${hole.type}${hole.after}`
+			case "input":
+				return `${out}${hole.staged}${hole.after}`
+		}
+	}, cut.head)
+	return {
+		emitted: sent,
+		text: emitted(text),
+		types: Array.from({ length: types.size }, (_, i) =>
+			types.get(i + 1) ?? defect(`placeholder $${i + 1} of a staged statement is spelled`)
+		)
+	}
+}
+
 /** `nameMap` is the statement's generated-name map, from its NameSupply (naming.ts emptyNameMap when it has none). */
 export const emit = (
 	statement: SqlStatement,
@@ -267,6 +311,14 @@ export const emit = (
  * it granted to PUBLIC, so every role the login enters reads and fills it (sql/print.ts printStageCreate); and its COPY ... FROM STDIN
  * (FORMAT binary), which admits each row by the copy's checks (sql/catalog.ts StageStatement).
  */
+/**
+ * A load's added table's creation (sql/ast.ts AddedTable, sql/catalog.ts StageStatement `createAdded`) as its commands,
+ * each its own one-shot statement, in order: its table, its index on its document column and its grant. No fence: the
+ * owner's load session sends them once, before its first BEGIN (load/served.ts ServedLoadForm `creates`).
+ */
+export const addedCommands = (added: AddedTable): NonEmptyReadonlyArray<EmittedText> =>
+	emitCatalogCommands({ kind: "createAdded", added })
+
 export const stageTexts = (copy: StageCopy, fence: LockTable): StageTexts => ({
 	create: emitted(printStageCreate({ kind: "createStage", fence, copy })),
 	copy: emitCatalog({ kind: "copyStage", copy })

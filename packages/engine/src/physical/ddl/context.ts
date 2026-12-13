@@ -84,7 +84,7 @@ import {
 	transformExpr,
 	transformStatement
 } from "#compiler/sql/transform.ts"
-import { borrowFunctionDdl, escalatingBorrowFunctionDdl } from "#compiler/write/borrow/function.ts"
+import { borrowFunctionDdl } from "#compiler/write/borrow/function.ts"
 import { refusalFunctionDdl } from "#compiler/write/refusal.ts"
 
 export interface InstallSettings {
@@ -308,6 +308,24 @@ export type CreatedType =
 	| { readonly kind: "created"; readonly node: Node<"setup"> }
 	| { readonly kind: "absent" }
 
+/**
+ * Every text column of every stored table of an installation whose law model is `model` and whose names are `names`,
+ * an ordinary relation's and a stored derived relation's, by the table and column a statement reads it through
+ * (InstallBuilder `texts`): what a judged read reads each suffix test of as its text's suffix key's range.
+ */
+export const installedTexts = (model: LawModel, names: InstallNames): StoredColumns =>
+	storedColumns(
+		Object.entries(model.theory.relations).flatMap(([relation, r]) =>
+			r.kind === "closed"
+				? []
+				: r.fields.flatMap((f) =>
+						baseOf(f.type).carrier === "text"
+							? [{ table: names.relation(relation), column: names.column(relation, f.name) }]
+							: []
+					)
+		)
+	)
+
 /** What every DDL generator of one installation shares: the owned schema, its law model, the installed names, the
  * obligation graph the objects go into, and the identities the installation names its own objects by (`name`).
  *
@@ -472,17 +490,6 @@ export class InstallBuilder {
 				ident: this.qualified("function", identity.borrow()),
 				ddl: borrowFunctionDdl(this.schema),
 				reasons: [enforcement(`the borrows of schema ${input.owned.name}`)],
-				phase: "setup"
-			},
-			[this.schemaNode]
-		)
-		this.name(identity.borrowEscalating())
-		this.add(
-			{
-				kind: "borrowFunction",
-				ident: this.qualified("function", identity.borrowEscalating()),
-				ddl: escalatingBorrowFunctionDdl(this.schema),
-				reasons: [enforcement(`the escalating borrows of schema ${input.owned.name}`)],
 				phase: "setup"
 			},
 			[this.schemaNode]
@@ -1117,24 +1124,7 @@ export class InstallBuilder {
 	 * B-tree its plan asks for serves it.
 	 */
 	get texts(): StoredColumns {
-		return this.#texts.read(() =>
-			storedColumns(
-				Object.entries(this.model.theory.relations).flatMap(([relation, r]) =>
-					r.kind === "closed"
-						? []
-						: r.fields.flatMap((f) =>
-								baseOf(f.type).carrier === "text"
-									? [
-											{
-												table: this.names.relation(relation),
-												column: this.names.column(relation, f.name)
-											}
-										]
-									: []
-							)
-				)
-			)
-		)
+		return this.#texts.read(() => installedTexts(this.model, this.names))
 	}
 
 	/** What the relation a request names, `relation`, has its indexes and statistics built on (RelationTarget): its

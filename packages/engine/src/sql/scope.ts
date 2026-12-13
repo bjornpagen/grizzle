@@ -1,7 +1,6 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	type ArraysSource,
-	boundArraysOf,
 	type ColumnArrays,
 	bodyPositionNames,
 	type ColumnDef,
@@ -264,8 +263,12 @@ const arraysColumns = (source: ArraysSource, alias: string): Columns => {
 			return new Set([alias])
 		case "columns":
 			return columnArraysNames(source)
-		case "input":
-			return columnArraysNames(boundArraysOf(source.arrays))
+		case "input": {
+			const names = source.arrays.columns.map((c) => c.definition.name)
+			return new Set(
+				source.arrays.ordinal === undefined ? names : [...names, source.arrays.ordinal]
+			)
+		}
 		case "carried":
 		case "setting":
 			return new Set(source.columns.map((c) => c.definition.name))
@@ -1701,6 +1704,8 @@ class ScopeWalk {
 			case "begin":
 			case "commit":
 			case "rollback":
+			case "savepoint":
+			case "rollbackToSavepoint":
 			case "setConstraintsImmediate":
 				return
 		}
@@ -1841,6 +1846,8 @@ const headOf = (subject: Walked): string => {
 		case "begin":
 		case "commit":
 		case "rollback":
+		case "savepoint":
+		case "rollbackToSavepoint":
 		case "setConstraintsImmediate":
 			return s.kind
 	}

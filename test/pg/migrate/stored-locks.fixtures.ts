@@ -284,7 +284,8 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 							returning: []
 						}
 					}
-				]
+				],
+				"acts"
 			)[0],
 			rows: []
 		},

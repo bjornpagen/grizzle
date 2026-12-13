@@ -578,12 +578,25 @@ export type BeforeCommit =
 	| {
 			/**
 			 * What runs before each flight that opens a transaction, the state it finds the one its first statement will:
-			 * `sent`, each statement the flight carries, its frame's and the program's, in order, with the values it binds.
-			 * It cannot fail: what it finds is its own to record.
+			 * `sent`, each statement the flight carries, its frame's and the program's, in order, with the values it binds;
+			 * and `staged`, a query run over the flight's stages as its statements read them (StagedQuery). It cannot fail:
+			 * what it finds is its own to record.
 			 */
 			readonly kind: "beforeFlight"
-			readonly run: (sent: ReadonlyArray<SentProgramStatement>) => Effect.Effect<void>
+			readonly run: (
+				sent: ReadonlyArray<SentProgramStatement>,
+				staged: StagedQuery
+			) => Effect.Effect<void>
 	  }
+
+/**
+ * A query run on the flight's own session in a transaction of the flight's frame, after its prologue and every COPY of
+ * the flight, so it reads each stage as the flight's statements will, then rolled back: its rows, or its refusal.
+ */
+export type StagedQuery = (
+	sql: string,
+	params: ReadonlyArray<Param>
+) => Effect.Effect<ReadonlyArray<ReadonlyArray<unknown>>, ProbeFailure>
 
 /** A statement of the program a flight carries (BeforeCommit `beforeFlight`): its text and the values it binds. */
 export interface SentProgramStatement {
@@ -717,9 +730,46 @@ const observedSession = <S extends Session>(
 			) {
 				return session.send(pipeline, onAnswer, onEnd, onCut, onNotice)
 			}
+			/** The flight's frame and its COPYs, the program's statements and its end aside. */
+			const staging = Arr.filter(
+				pipeline,
+				(query) =>
+					query._tag === "copy" ||
+					(query._tag === "control"
+						? query.control.kind === "begin"
+						: attribute(query).kind === "unattributed")
+			)
+			const staged: StagedQuery = (sql, params) =>
+				Effect.callback<ReadonlyArray<ReadonlyArray<unknown>>, ProbeFailure>((resume) => {
+					const at = staging.length
+					let answer: Answer | undefined
+					session.send(
+						[
+							...staging,
+							oneShotStatement(testSql(sql), params),
+							{ _tag: "control", control: { kind: "end", end: "ROLLBACK" } }
+						],
+						(index, answered) => {
+							if (index === at || (answered._tag === "refused" && answer === undefined)) {
+								answer = answered
+							}
+						},
+						() => {
+							if (answer?._tag === "result") {
+								resume(Effect.succeed(answer.outcome.rows))
+							} else if (answer?._tag === "refused") {
+								resume(Effect.fail(answer.error))
+							} else {
+								resume(Effect.fail(new ConnectionLost({ ended: { by: "transport" } })))
+							}
+						},
+						() => undefined,
+						() => undefined
+					)
+				})
 			Effect.runFork(
 				beforeCommit
-					.run(sent)
+					.run(sent, staged)
 					.pipe(
 						Effect.ensuring(
 							Effect.sync(() => session.send(pipeline, onAnswer, onEnd, onCut, onNotice))

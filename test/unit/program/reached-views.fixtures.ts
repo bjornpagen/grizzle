@@ -78,7 +78,7 @@ const C = derived(
 const chainSchema = () => schema.extend([ChainTwo], "ChainThree", [C], [])
 
 const Place = relation("Place", { doc: int4, at: int4, v: int4 }, ["doc", "at"])
-const SealedBase = schema("Sealed", [Place], [unit.sealed("Document", { doc: int4 }, "keyed")])
+const SealedBase = schema("Sealed", [Place], [unit.sealed("Document", { doc: int4 })])
 
 /** Each place of a value not below zero, under the sealed unit of its document. */
 const Kept = derived(

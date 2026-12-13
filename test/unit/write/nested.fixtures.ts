@@ -53,7 +53,7 @@ export const Nested = schema(
 	"Nested",
 	[Doc, Line, Node],
 	[
-		unit("Row", { id: Id }, "keyed"),
+		unit("Row", { id: Id }),
 		mutable(Doc),
 		lines,
 		fold(lines, Monoid.sum, on(Line, "doc", "qty"), on(Doc, "id", "total")),

@@ -76,6 +76,16 @@ export interface Answered<X> {
 	readonly answered: X
 }
 
+/**
+ * A workload member that applies its ChangeSet C as a load: loaded(C), many documents' facts, each a call's facts of C,
+ * in one set-based apply under one lock per unit C writes, every law C's writes keep checked once over the apply
+ * (load/types.ts). It is planned with its login's workload, but a login's Db has no handle of it: only the installation's
+ * owner runs a load (@bjornpagen/grizzle/deploy apply), in a window that holds the store alone.
+ */
+export interface Loaded<C> {
+	readonly loaded: C
+}
+
 /** The read a member runs, past its answered(...) (Answered), or the program itself where it is no answered member. */
 export type ReadOf<X> = X extends Answered<infer Y> ? Y : X
 
@@ -177,6 +187,7 @@ type ProgramAt<L> =
 	| ReadAt<L>
 	| Answered<ReadAt<L>>
 	| ChangeSetAt<L>
+	| Loaded<ChangeSetAt<L>>
 	| Clocked<QueryAt<L> | OrderedAt<L> | ChangeSetAt<L>, unknown>
 
 /**
@@ -186,15 +197,17 @@ type ProgramAt<L> =
 type ProgramContexts<X> =
 	X extends Answered<infer Y>
 		? ProgramContexts<Y>
-		: X extends Paged<infer O>
-			? ContextsOf<O>
-			: X extends Clocked<infer P, unknown>
-				? ProgramContexts<P>
-				: X extends AnyChangeSet
-					? X extends Phantom<{ readonly contexts: infer Cx }>
-						? Cx
-						: never
-					: ContextsOf<X>
+		: X extends Loaded<infer C>
+			? ProgramContexts<C>
+			: X extends Paged<infer O>
+				? ContextsOf<O>
+				: X extends Clocked<infer P, unknown>
+					? ProgramContexts<P>
+					: X extends AnyChangeSet
+						? X extends Phantom<{ readonly contexts: infer Cx }>
+							? Cx
+							: never
+						: ContextsOf<X>
 
 /**
  * A ChangeSet program's array members, which a served call's facts key by op and relation (FactsCheck): none two of one
@@ -322,3 +335,9 @@ type AnsweredArgument<X> = X extends
 
 /** answered(read): the workload member that answers the read `read` once, never live (Answered). */
 export type AnsweredConstructor = <const X>(read: X & AnsweredArgument<X>) => Answered<X>
+
+/** What loaded takes: a ChangeSet; any other value is refused with the Refusal that names what it takes. */
+type LoadedArgument<C> = C extends AnyChangeSet ? unknown : Refusal<"loaded takes a ChangeSet">
+
+/** loaded(changeSet): the workload member that applies the ChangeSet `changeSet` as a load (Loaded). */
+export type LoadedConstructor = <const C>(changeSet: C & LoadedArgument<C>) => Loaded<C>

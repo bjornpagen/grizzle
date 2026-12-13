@@ -1206,6 +1206,44 @@ export const enterStatement = (
 ): Result.Result<EmittedSql, CompileError> =>
 	catchRefusal(() => emitted(enterQuery(schema, planAdvice)))
 
+/**
+ * What a load's apply sends as the installation's owner over the ledger of `schema` (load/served.ts ServedLoad), each
+ * emitted: `admit`, the snapshot guard's admission of its one parameter, `$1`, the load file's fingerprint, or its
+ * refusal (physical/ddl/ledger.ts snapshotAdmission), as a Db transaction's entry admits it; `claims`, the claims a Db
+ * transaction enters for its own statements, its parameters `claimSettings` and `claimArrays` its `$1` and `$2`
+ * (enteredClaims); and under an installation whose advice is `pinned`, `advise`, the transaction's plan advice, its
+ * one parameter (enteredAdvice), none under `absent`.
+ */
+export const ownerEntry = (
+	schema: string,
+	planAdvice: PlanAdvice
+): Result.Result<
+	{
+		readonly admit: EmittedSql
+		readonly claims: EmittedSql
+		readonly advise:
+			| { readonly kind: "absent" }
+			| { readonly kind: "pinned"; readonly statement: EmittedSql }
+	},
+	CompileError
+> =>
+	catchRefusal(() => {
+		const one = (target: Expr): EmittedSql =>
+			emitted(provedSelect("oneRow", [targetAs(target, "c1")], [], []))
+		const numbered: Readonly<Record<"claimSettings" | "claimArrays", number>> = {
+			claimSettings: 1,
+			claimArrays: 2
+		}
+		return {
+			admit: one(snapshotAdmission(schema, param(1, types.text))),
+			claims: one(enteredClaims((name) => numbered[name])),
+			advise:
+				planAdvice === "pinned"
+					? { kind: "pinned", statement: one(localSetting(adviceSettingName, 1)) }
+					: { kind: "absent" }
+		}
+	})
+
 /** The statements the apply runner, admission and every Db transaction run against a schema's ledger (LedgerStatements),
  * emitted like every other text. */
 export const ledgerStatements = (schema: string): Result.Result<LedgerStatements, CompileError> =>

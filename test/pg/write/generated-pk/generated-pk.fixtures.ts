@@ -160,8 +160,8 @@ export const GeneratedKeys = schema(
 		mutable(Note),
 		mutable(TreeNode),
 		mutable(SetString),
-		unit("Bundle", { package: Package }, "keyed"),
-		unit("Learner", { child: int4 }, "keyed")
+		unit("Bundle", { package: Package }),
+		unit("Learner", { child: int4 })
 	]
 )
 

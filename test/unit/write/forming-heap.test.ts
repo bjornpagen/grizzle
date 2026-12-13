@@ -1,8 +1,8 @@
 /**
  * A call's forming on the host holds at most one copy of its wire bytes beyond its caller's facts (adapter/apply/run.ts
  * fitWrite): its facts admitted as columns of the caller's own values (codec/facts.ts NormalFacts), with no record,
- * identity or map entry of any one fact, and its write measured off those columns, each placeholder's array its
- * column's values and their lengths, so forming a call of millions of facts fits the host's heap wherever its wire
+ * identity or map entry of any one fact, and its write measured off those columns, each stage column its values and
+ * their lengths, so forming a call of millions of facts fits the host's heap wherever its wire
  * does. Where the admission held a record, an identity of texts and two map entries of every fact, and each measured
  * array a copy of its column, a Timeback metadata write of 850,000 items (qti-pie packages/timeback/src/logins.ts
  * itemsMetadataWrite, the most its route takes) ran out of Node's heap at 3.8 GB before any SQL was sent.
@@ -13,7 +13,7 @@
  * holds no member either. Where it held a record, a cells array and a row object of every member until the flight's
  * arrays were written, the same call still ran out of the heap.
  *
- * The bounds, from first principles: the wire carries each value once, in its column's array (codec/binary.ts), so its
+ * The bounds, from first principles: the wire carries each value once, in its stage's COPY (codec/binary.ts), so its
  * bytes are at least a value's bytes for every value; forming holds a slot of a column for each value, the caller's
  * value itself where its carrier keeps it as the caller stated it, and the measure of each array, so it holds no more
  * than the bytes it sends; and it holds a column a field, never an object a fact, so the objects it holds are fewer
@@ -31,7 +31,8 @@
  *
  * Property, per case: a call of a Timeback-shaped write (forming-heap.fixtures.ts Items) of thousands of items, stated
  * in canonical order or against it, formed in a child, held by one object, and V8's heap snapshot read for what that
- * object retains (forming-heap.child.ts): within the bytes of every parameter its flight sends, and fewer objects than
+ * object retains (forming-heap.child.ts): within the bytes its flight sends, every parameter and every stage's COPY,
+ * and fewer objects than
  * its facts; and its admission alone, and a call of half its items', each held by one object and read so, apart by at
  * most 4 B a slot and 32 B a digest of the items between them. What an object retains is a fact of the heap's graph, so
  * the verdict cannot depend on when a collection ran; the child runs with no concurrent recompilation, since a

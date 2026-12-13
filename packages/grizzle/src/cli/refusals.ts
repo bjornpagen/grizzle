@@ -102,6 +102,18 @@ export const refusalText = {
 			"the MCP catalogue is of a login the configuration does not list over the schema through an MCP door",
 		fix: "run grizzle generate, which removes the MCP catalogue"
 	},
+	loadStale: {
+		problem: "the loaded member's load file differs from the one its login's compile gives (an ungenerated change)",
+		fix: "run grizzle generate, which writes the load file again"
+	},
+	loadMissing: {
+		problem: "the login's loaded member has no load file beside snapshot.json (an ungenerated change)",
+		fix: "run grizzle generate, which writes the load file"
+	},
+	loadExtra: {
+		problem: "the load file is of no loaded member of a login the configuration lists over the schema",
+		fix: "run grizzle generate, which removes the load file"
+	},
 	compile: {
 		problem: "the schema or a login's workload does not compile",
 		fix: "fix the schema or workload it names, then run grizzle generate"
@@ -339,6 +351,7 @@ export const treeFinding = {
 	strayServed: "strayEntry",
 	strayDocument: "strayEntry",
 	strayCatalogue: "strayEntry",
+	strayLoad: "strayEntry",
 	notAFile: "strayEntry",
 	halfSnapshot: "snapshotFiles",
 	unsnapshotted: "snapshotFiles",

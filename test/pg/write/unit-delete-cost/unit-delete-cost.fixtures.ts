@@ -56,7 +56,7 @@ const build = (name: string) =>
 	schema(
 		name,
 		[Node],
-		[tree(Node, "parent", "at", "children"), mutable(Node), unit("Package", { pkg: int8 }, "keyed")]
+		[tree(Node, "parent", "at", "children"), mutable(Node), unit("Package", { pkg: int8 })]
 	)
 
 type Schema = ReturnType<typeof build>

@@ -141,7 +141,7 @@ import {
 import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import { joinedReach, type Reach } from "#compiler/sql/reach.ts"
 import { countsFunction, countsUnder } from "#compiler/write/borrow/counts.ts"
-import { borrowFunction, escalatingBorrowFunction } from "#compiler/write/borrow/function.ts"
+import { borrowFunction } from "#compiler/write/borrow/function.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import { composedAlone, renderMembership, renderProbes } from "#compiler/write/entry/render.ts"
 import { endColumns } from "#compiler/write/family/statements.ts"
@@ -1934,12 +1934,7 @@ const addRole = (
 	}
 	appendAll(privileges, unitedColumnGrants(grants))
 	privileges.push(grant(["EXECUTE"], { kind: "FUNCTION", names: [refusalFunction(b.schema)] }))
-	privileges.push(
-		grant(["EXECUTE"], {
-			kind: "FUNCTION",
-			names: [borrowFunction(b.schema), escalatingBorrowFunction(b.schema)]
-		})
-	)
+	privileges.push(grant(["EXECUTE"], { kind: "FUNCTION", names: [borrowFunction(b.schema)] }))
 	if (countsUnder[b.settings.planAdvice] === "held") {
 		privileges.push(grant(["EXECUTE"], { kind: "FUNCTION", names: [countsFunction(b.schema)] }))
 	}

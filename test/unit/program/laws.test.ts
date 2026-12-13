@@ -65,12 +65,10 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order, Record as Rec } from "effect"
 import { rowEvaluator } from "#adapter/public/host.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { constraintNamesOf, lawsByStatement, lawsOf } from "#compiler/program/laws.ts"
 import { previewOver } from "#compiler/program/preview.ts"
 import { type AnyRelation } from "#compiler/public/schema.ts"
 import { derivedEntry, derivedLaw } from "#compiler/runtime/law-entry.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import type { OwnLaw } from "#compiler/types/changeset/changeset.ts"
 import { throwsRefused } from "#test/support/assert.ts"
 import { relationName, rootTextFieldsOf, rootTextPattern } from "#test/support/families/fill.ts"
@@ -149,8 +147,8 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 						constraintNamesOf(subject)
 						lawsByStatement(subject)
 						rowEvaluator(subject)
-						previewOver(subject, inForce(bindFrame))
-						previewOver(subject, inForce(bindFrame))
+						previewOver(subject)
+						previewOver(subject)
 						return listed
 					}),
 					{
