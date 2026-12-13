@@ -25,13 +25,16 @@
 			{ "name": "grizzle-text", "patterns": ["packages/text/**"] },
 			{ "name": "grizzle-pg", "patterns": ["packages/pg/**"] },
 			{ "name": "run", "patterns": ["packages/run/**"] },
-			{ "name": "schema", "patterns": ["packages/schema/**"] }
+			{ "name": "schema", "patterns": ["packages/schema/**"] },
+			{ "name": "oracle", "patterns": ["packages/oracle/**"] }
 		],
 		"rules": [
 			{ "from": "grizzle-text", "allow": [] },
 			{ "from": "grizzle-pg", "allow": [] },
 			{ "from": "run", "allow": ["grizzle-text"] },
-			{ "from": "schema", "allow": ["grizzle-text"] }
+			{ "from": "schema", "allow": ["grizzle-text"] },
+			// The oracle runs each side's grizzle as a child process of the side's own tree, so it imports no zone.
+			{ "from": "oracle", "allow": [] }
 		],
 		"coverage": {
 			"requireAllFiles": true,
