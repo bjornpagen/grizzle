@@ -59,6 +59,7 @@ import type { TheoryTable } from "#compiler/ir/law.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { RuleTrigger } from "#compiler/laws/model/model.ts"
+import { throughDocuments } from "#compiler/load/decorrelate.ts"
 import {
 	type Answers,
 	type LoadInsert,
@@ -92,7 +93,6 @@ import {
 	ctesBefore,
 	type Cte,
 	type Expr,
-	type FromSource,
 	nameKey,
 	type NameKey,
 	type ObjectName,
@@ -148,7 +148,7 @@ type Refilled = Pick<SetRefill, "relation" | "delta" | "staged">
 /**
  * A relation the apply inserts into as a check reads it (`LoadInsert`): its table, its twin and its key's columns.
  */
-interface InsertedRelation {
+export interface InsertedRelation {
 	readonly kind: "inserted"
 	readonly relation: TheoryTable
 	readonly table: ObjectName
@@ -163,7 +163,7 @@ interface InsertedRelation {
  * the table. The packer's cut writes each key of an upkeep unit by one document of an apply, so a stored row changes
  * once in an apply, at that document.
  */
-interface RefilledRelation {
+export interface RefilledRelation {
 	readonly kind: "refilled"
 	readonly relation: TheoryTable
 	readonly table: ObjectName
@@ -172,7 +172,7 @@ interface RefilledRelation {
 }
 
 /** A relation the apply writes, as a check reads it at a document. */
-type Written = InsertedRelation | RefilledRelation
+export type Written = InsertedRelation | RefilledRelation
 
 /**
  * The refill delta's column of the side of a row (RefilledRelation `delta`, lane BULK-C): `added`, the row as the refill
@@ -184,9 +184,6 @@ const sideColumn = "load_side"
 /** A side of a refill delta's row as its column holds it. */
 const sideIs = (alias: string, side: "added" | "removed" | "refused"): Expr =>
 	eq(col(alias, sideColumn), text(side))
-
-/** The table holding which document each key of `w` the apply writes is written by: its twin or its refill's delta. */
-const documentsTable = (w: Written): ObjectName => (w.kind === "inserted" ? w.twin : w.delta)
 
 /**
  * What a load's checks are compiled from: what the judge's lowering reads (rules.ts JudgedSource), the installation's
@@ -501,183 +498,26 @@ const ruleChecks = (
 	/** Each statement once: a law two rules hold, its own part and an axis riding it, may probe one relation alike. */
 	const checks = new Map<string, SetCheck>()
 	for (const j of b.model.rules.flatMap(judgedOf)) {
-		const query = perDocument(j, written, cteOf)
+		const query = wholeDocuments(j, written, cteOf)
 		checks.set(canonicalTextOf(query), { answers: "native", query })
 	}
 	return [...checks.values()]
 }
 
 /**
- * The documents a statement reading the deltas of `reads` walks: each document a twin or a refill's delta of theirs
- * credits a row to, once, `SELECT DISTINCT load_document FROM <twin or delta>` of each, their UNION.
+ * The CTE of the delta `read` over every document (DeltaRelation `cte`), every column of its relation's heading, then
+ * the document each row is of (`documentColumn`), read whole:
+ *
+ * - an inserted relation's added rows, the rows of its table its twin credits to a document, each a probe of the
+ *   table's primary key at a twin row's key: `SELECT r.<c>, …, a.load_document FROM <twin> AS a JOIN <T> AS r ON
+ *   r.<k> = a.<k> AND …`;
+ * - a refilled stored relation's side, its refill's delta rows of that side: `SELECT p.<c>, …, p.load_document FROM
+ *   <delta> AS p WHERE p.load_side = <side>`.
  */
-const documentsOf = (
-	reads: NonEmptyReadonlyArray<DeltaRead>,
-	alias: (i: number) => string
-): OperandSelect => {
-	const cores = mapNonEmpty(reads, ({ w }, i): SelectCore =>
-		distinctCore(
-			[target(col(alias(i), documentColumn))],
-			[{ kind: "table", table: documentsTable(w), alias: alias(i) }],
-			[]
-		)
-	)
-	return namedQuery(operandSelect(setOp("UNION", cores)), [documentColumn])
-}
-
-/**
- * `statement` reading each relation the apply writes as it stood at the document `document` (the module's doc), each
- * read of its table:
- *
- * - an inserted relation's, conditioned on no row of its twin at the row's key crediting a document past `document`,
- *   one probe of the twin's primary key, a conjunct of its level's WHERE, or of the ON of the LEFT join step it is the
- *   source of, whose rows the join completes;
- * - a refilled stored relation's, its overlay at `document` (`overlay`): the table's rows but those its refill holds
- *   for a document past it, and the rows that refill withdrew or changed for a document past it, as they stood.
- */
-const visibleAt = (
-	statement: OperandSelect,
-	written: ReadonlyMap<string, Written>,
-	document: Expr
-): OperandSelect => {
-	const byTable = new Map<NameKey, Written>([...written.values()].map((w) => [nameKey(w.table), w]))
-	let fresh = 0
-	const name = (): string => {
-		fresh += 1
-		return `load_v${fresh}`
-	}
-	const hidden = (source: FromSource): Expr | undefined => {
-		if (source.kind !== "table") {
-			return undefined
-		}
-		const w = byTable.get(nameKey(source.table))
-		if (w?.kind !== "inserted") {
-			return undefined
-		}
-		const twin = name()
-		return notExists(writtenSublink, () =>
-			simpleSelect(
-				[],
-				[{ kind: "table", table: w.twin, alias: twin }],
-				[
-					...w.key.map((c) => eq(col(twin, c), col(source.alias, c))),
-					gt(col(twin, documentColumn), document)
-				]
-			)
-		)
-	}
-	const overlaid = (source: FromSource): FromSource => {
-		if (source.kind !== "table") {
-			return source
-		}
-		const w = byTable.get(nameKey(source.table))
-		return w?.kind === "refilled" ? overlay(w, source.alias, document, name) : source
-	}
-	return new Transform({
-		...identityHooks,
-		core: (core) => {
-			const where: Array<Expr> = []
-			const from = core.from.map((item) => {
-				if (item.kind !== "joins") {
-					const condition = hidden(item)
-					if (condition !== undefined) {
-						where.push(condition)
-					}
-					return overlaid(item)
-				}
-				const first = hidden(item.first)
-				if (first !== undefined) {
-					where.push(first)
-				}
-				return {
-					...item,
-					first: overlaid(item.first),
-					steps: mapNonEmpty(item.steps, (step) => {
-						const condition = hidden(step.source)
-						const source = overlaid(step.source)
-						if (condition === undefined) {
-							return { ...step, source }
-						}
-						if (step.kind === "left") {
-							return { ...step, source, on: and([step.on, condition]) }
-						}
-						where.push(condition)
-						return { ...step, source }
-					})
-				}
-			})
-			return { ...core, from, where: [...core.where, ...where] }
-		}
-	}).select(statement)
-}
-
-/**
- * A refilled stored relation as it stood at the document `document`, under the read's alias `alias`: its table's rows
- * but each its refill holds for a document past `document`, one probe of the delta's key at the row's, and the rows
- * its refill withdrew or changed for a document past it, as they stood, each delta row's own columns:
- *
- *   (SELECT o.<c>, … FROM <S> AS o WHERE NOT EXISTS (SELECT FROM <delta> AS h WHERE h.load_side = 'added' AND h.<k> = o.<k>
- *        AND … AND h.load_document > d)
- *    UNION SELECT p.<c>, … FROM <delta> AS p WHERE p.load_side = 'removed' AND p.load_document > d) AS <alias>
- *
- * A key changes once in an apply (RefilledRelation), so at most one of the two holds a row at each key.
- */
-const overlay = (
-	w: RefilledRelation,
-	alias: string,
-	document: Expr,
-	name: () => string
-): FromSource => {
-	const columns = mapNonEmpty(w.relation.heading, (f) => f.column)
-	const stood = name()
-	const held = name()
-	const withdrawn = name()
-	const current = distinctCore(
-		mapNonEmpty(columns, (c) => target(col(stood, c))),
-		[{ kind: "table", table: w.table, alias: stood }],
-		[
-			notExists(writtenSublink, () =>
-				simpleSelect(
-					[],
-					[{ kind: "table", table: w.delta, alias: held }],
-					[
-						sideIs(held, "added"),
-						...w.key.map((k) => eq(col(held, k), col(stood, k))),
-						gt(col(held, documentColumn), document)
-					]
-				)
-			)
-		]
-	)
-	const before = distinctCore(
-		mapNonEmpty(columns, (c) => target(col(withdrawn, c))),
-		[{ kind: "table", table: w.delta, alias: withdrawn }],
-		[sideIs(withdrawn, "removed"), gt(col(withdrawn, documentColumn), document)]
-	)
-	return derived(
-		namedQuery(operandSelect(setOp("UNION", [current, before])), columns),
-		alias,
-		false
-	)
-}
-
-/**
- * The CTE of the delta `read` at the document `document` (DeltaRelation `cte`), every column of its relation's heading:
- *
- * - an inserted relation's added rows, the rows of its table its twin credits to the document, read from the twin's
- *   rows of the document, one seek of its index on the document, each row of the table one probe of its primary
- *   key's index at a twin's key, so the binding walks from the twin, never from the table:
- *
- *     load_delta_<i>_added AS (SELECT r.<c>, … FROM <twin> AS a JOIN <T> AS r ON r.<k> = a.<k> AND … WHERE
- *       a.load_document = d)
- *
- * - a refilled stored relation's side, its refill's delta rows of that side the document derives, as the delta holds
- *   them: `load_delta_<i>_<side> AS (SELECT p.<c>, … FROM <delta> AS p WHERE p.load_side = <side> AND
- *   p.load_document = d)`.
- */
-const deltaCte = (read: DeltaRead, name: string, document: Expr): Cte => {
+const deltaCte = (read: DeltaRead, name: string): Cte => {
 	const w = read.w
 	const heading = mapNonEmpty(w.relation.heading, (f) => f.column)
+	const columns = [...heading, documentColumn]
 	if (w.kind === "refilled") {
 		const delta = "load_p"
 		return {
@@ -685,11 +525,11 @@ const deltaCte = (read: DeltaRead, name: string, document: Expr): Cte => {
 			materialized: "planner",
 			query: namedQuery(
 				simpleSelect(
-					heading.map((c) => target(col(delta, c))),
+					columns.map((c) => target(col(delta, c))),
 					[{ kind: "table", table: w.delta, alias: delta }],
-					[sideIs(delta, read.side), eq(col(delta, documentColumn), document)]
+					[sideIs(delta, read.side)]
 				),
-				heading
+				columns
 			)
 		}
 	}
@@ -700,7 +540,7 @@ const deltaCte = (read: DeltaRead, name: string, document: Expr): Cte => {
 		materialized: "planner",
 		query: namedQuery(
 			simpleSelect(
-				heading.map((c) => target(col(row, c))),
+				[...heading.map((c) => target(col(row, c))), target(col(twin, documentColumn))],
 				[
 					{
 						kind: "joins",
@@ -714,69 +554,55 @@ const deltaCte = (read: DeltaRead, name: string, document: Expr): Cte => {
 						]
 					}
 				],
-				[eq(col(twin, documentColumn), document)]
+				[]
 			),
-			heading
+			columns
 		)
 	}
 }
 
 /**
- * A judged statement (`Judged`) as a load's check (load/types.ts SetCheck): over each document a delta it reads holds a
- * row of, the statement over that document's delta as the relations stand at it (`visibleAt`), each row's text a
- * witness, every refusal of the least document that violates it answered (`leastDocument`):
+ * One law's statement over every document of an apply at once (load/decorrelate.ts throughDocuments): the judge's
+ * statement carried through the documents, each row beside the document it holds of, read over every document's
+ * delta (`deltaCte`), the refusals of the least document it holds a row of answered (`leastDocument`), each row's
+ * text its witness:
  *
- *   SELECT DISTINCT d.load_document AS document, <table> AS owner, <rule trigger> AS constraint, w.witness
- *     FROM (<documents>) AS d CROSS JOIN LATERAL (WITH load_delta_1 AS (…), … SELECT to_jsonb((v.c1, …))::text AS witness
- *       FROM (<the statement, visible at d>) AS v) AS w
- *
- * Its refusal names the rule's trigger and table, as the judge's RAISE does (rules.ts raiseOf).
+ *   WITH load_delta_<i>_<side> AS (<every document's rows of the side, each beside its document>), …
+ *   SELECT v.load_document, <state>, <owner>, <constraint>, to_jsonb((v.c1, …))::text FROM (<carried>) AS v
  */
-const perDocument = (
+const wholeDocuments = (
 	j: Judged,
 	written: ReadonlyMap<string, Written>,
 	cteOf: (read: DeltaRead) => string
 ): OperandSelect => {
 	const statement = j.rows.statement
-	const n = lastNumbered(statement)
-	const documents = `r${n + 1}`
-	const violation = `r${n + 2}`
-	const witnessed = `r${n + 3}`
-	const document = col(documents, documentColumn)
+	const violation = `r${lastNumbered(statement) + 1}`
 	const outputs = j.rows.heading.map((_, i) => `c${i + 1}`)
-	const visible = namedQuery(visibleAt(statement, written, document), outputs)
+	const carried = namedQuery(
+		throughDocuments(statement, {
+			law: j.rule.law.named.display,
+			written: new Map([...written.values()].map((w) => [nameKey(w.table), w])),
+			deltas: new Set(j.reads.map(cteOf))
+		}),
+		[...outputs, documentColumn]
+	)
 	const items = outputs.map((c) => col(violation, c))
 	const witness = isNonEmpty(items) ? cast(rowJson(items), types.text) : lit.text("", types.text)
-	const first: OperandSelect = {
-		...simpleSelect([targetAs(witness, "witness")], [derived(visible, violation, false)], []),
-		with: ctesBefore(
-			j.reads.map((read) => deltaCte(read, cteOf(read), document)),
-			{ kind: "none" }
-		)
-	}
 	return leastDocument("native", {
-		...select(
-			distinctCore(
-				[
-					targetAs(document, "document"),
-					targetAs(text(ruleState(j.rule)), "state"),
-					targetAs(text(j.raised.name), "owner"),
-					targetAs(text(identifierOf(j.rule.named)), "constraint"),
-					targetAs(col(witnessed, "witness"), "witness")
-				],
-				[
-					{
-						kind: "joins",
-						first: derived(
-							documentsOf(j.reads, (i) => `r${n + 4 + i}`),
-							documents,
-							false
-						),
-						steps: [{ kind: "cross", source: derived(first, witnessed, true) }]
-					}
-				],
-				[]
-			)
+		...simpleSelect(
+			[
+				targetAs(col(violation, documentColumn), "document"),
+				targetAs(text(ruleState(j.rule)), "state"),
+				targetAs(text(j.raised.name), "owner"),
+				targetAs(text(identifierOf(j.rule.named)), "constraint"),
+				targetAs(witness, "witness")
+			],
+			[derived(carried, violation, false)],
+			[]
+		),
+		with: ctesBefore(
+			j.reads.map((read) => deltaCte(read, cteOf(read))),
+			{ kind: "none" }
 		)
 	})
 }
