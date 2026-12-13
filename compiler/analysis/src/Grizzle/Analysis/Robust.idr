@@ -45,9 +45,6 @@ import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Cycles
 import Grizzle.Analysis.RowOrder
 import Grizzle.Refusal
-import Grizzle.Json
-import Grizzle.Sql.Ast
-import Grizzle.Sql.PlPgSql
 
 %default total
 -- ===========================================================================================================
@@ -122,24 +119,19 @@ hold ctx p t h =
 public export
 record LockNeed where
   constructor MkLockNeed
-  needClass : Nat
-  needTarget : Nat
+  needClass : AccessClass
+  ||| The target's index among the class's targets (the need's order) and the target itself.
+  needIndex : Nat
+  needLock : LockTarget
 
 Eq LockNeed where
-  MkLockNeed a b == MkLockNeed c d = andB (a == c) (b == d)
+  MkLockNeed a b _ == MkLockNeed c d _ = andB (a.classId == c.classId) (b == d)
 
 Ord LockNeed where
-  compare (MkLockNeed a b) (MkLockNeed c d) = case compare a c of { EQ => compare b d; o => o }
+  compare (MkLockNeed a b _) (MkLockNeed c d _) = case compare a.classId c.classId of { EQ => compare b d; o => o }
 
 holdingsOfNeeds : Context -> List LockNeed -> Holdings
-holdingsOfNeeds ctx ns = foldl addNeed noHoldings ns
-  where
-    addNeed : Holdings -> LockNeed -> Holdings
-    addNeed h n = case lookupMap n.needClass ctx.classAt of
-      Missing => h
-      Found c => case indexList n.needTarget c.targets of
-        Missing => h
-        Found t => foldl (\acc, (p, _) => hold ctx p t acc) h c.members
+holdingsOfNeeds ctx ns = foldl (\h, n => foldl (\acc, (p, _) => hold ctx p n.needLock acc) h n.needClass.members) noHoldings ns
 
 addNeed : LockNeed -> List LockNeed -> List LockNeed
 addNeed n ns = n :: ns
@@ -157,7 +149,7 @@ distinctNeeds ns = mapKeys (foldl (\m, n => insertMap n () m) emptyMap ns)
 serveLink : List LockNeed -> SubLink -> List LockNeed
 serveLink ns l = case l.subSerializers of
   [] => ns
-  (s :: _) => addNeed (MkLockNeed l.linkTo.ofClass.classId s.toTarget) (addNeed (MkLockNeed l.linkFrom.ofClass.classId s.fromTarget) ns)
+  (s :: _) => addNeed (MkLockNeed l.linkTo.ofClass s.toTarget s.toLock) (addNeed (MkLockNeed l.linkFrom.ofClass s.fromTarget s.fromLock) ns)
 
 ||| One round serves every counterflow link between write functions inside a dangerous component; fuel bounds the
 ||| rounds by the links' count, since each round that finds a cycle serves at least one more link.
@@ -181,21 +173,34 @@ serializeRelation : Context -> RelRef -> List LockNeed -> List LockNeed
 serializeRelation ctx r ns =
   let lockers = lockersOf ctx.lockers r
       byGroup = if any (\c => entersSecondaryUnique c.sample.op) lockers then Missing else commonGroup lockers
-   in foldl (\acc, c => addNeed (MkLockNeed c.classId (targetIndex byGroup c)) acc) ns lockers
+   in foldl (\acc, c => foldl (\a, n => addNeed n a) acc (needOf byGroup c)) ns lockers
   where
     -- The class's lockable groups, read off its targets (never its sample's bindings: a binding whose key is not
-    -- known at the lock point is not among the targets, and indexes must agree with the targets).
+    -- known at the lock point is not among the targets).
     groupsOf : AccessClass -> List GroupId
-    groupsOf c = concatMap (\t => case t of { RelationLock _ => []; GroupAt gid _ => [gid] }) c.targets
+    groupsOf c = case c.lockable of
+      BeforeLockPoint => []
+      AfterLockPoint gs _ => map fst gs
 
     commonGroup : List AccessClass -> Lookup GroupId
     commonGroup [] = Missing
     commonGroup (c :: rest) = headLookup (sort (filter (\g => all (\d => elem g (groupsOf d)) rest) (groupsOf c)))
 
-    targetIndex : Lookup GroupId -> AccessClass -> Nat
-    targetIndex (Found g) c =
-      lookupOr (length c.targets `minus` 1) (indexWhere (\t => case t of { RelationLock _ => False; GroupAt h _ => h == g }) c.targets)
-    targetIndex Missing c = length c.targets `minus` 1
+    -- The class's lock of that group, else its relation's lock, which is always last among a class's targets past
+    -- its lock point. A row-locking class is a statement's access, and statements follow the lock point, so the
+    -- before-lock-point arm locks nothing because nothing there takes a row lock.
+    needOf : Lookup GroupId -> AccessClass -> List LockNeed
+    needOf byG c = case c.lockable of
+      BeforeLockPoint => []
+      AfterLockPoint gs r =>
+        let wholeNeed = MkLockNeed c (length gs) (RelationLock r)
+         in case byG of
+              Missing => [wholeNeed]
+              Found g => [groupNeed g wholeNeed 0 gs]
+      where
+        groupNeed : GroupId -> LockNeed -> Nat -> List (GroupId, NonEmpty KeyTerm) -> LockNeed
+        groupNeed _ none _ [] = none
+        groupNeed g none i ((h, k) :: rest) = if h == g then MkLockNeed c i (GroupAt h k) else groupNeed g none (S i) rest
 
 ||| Serialize one relation of a precedence cycle per round until none is left; each round leaves its relation
 ||| with no exposed row lock, so the rounds are at most the relations.
@@ -330,7 +335,7 @@ programHolds ctx needs p =
   holdingsOf (foldl add noHoldings (lookupOr [] (lookupMap p ctx.classesOfProgram))) p
   where
     add : Holdings -> AccessClass -> Holdings
-    add h c = foldl (\acc, (i, t) => if memberMap (MkLockNeed c.classId i) needs then hold ctx p t acc else acc) h (indexed 0 c.targets)
+    add h c = foldl (\acc, (i, t) => if memberMap (MkLockNeed c i t) needs then hold ctx p t acc else acc) h (indexed 0 (targets c))
       where
         indexed : Nat -> List LockTarget -> List (Nat, LockTarget)
         indexed _ [] = []
@@ -405,7 +410,7 @@ prune _ _ _ kept [] = kept
 prune ctx h st kept (n :: rest) =
   let without = deleteMap n kept
       needSet = without
-      members = nubNat (map fst (lookupOr [] (mapLookup (\c => c.members) (lookupMap n.needClass ctx.classAt))))
+      members = nubNat (map fst n.needClass.members)
       newHeld : List (Nat, List Held)
       newHeld = map (\p => (p, programHolds ctx needSet p)) members
       changedHeld : List (Nat, List Held)
@@ -433,9 +438,9 @@ prune ctx h st kept (n :: rest) =
     nubNat xs = map fst (mapToList (foldl (\m, x => insertMap x () m) emptyMap xs))
 
 relationWide : Context -> LockNeed -> Bool
-relationWide ctx n = case lookupMap n.needClass ctx.classAt of
-  Found c => n.needTarget + 1 == length c.targets
-  Missing => False
+relationWide ctx n = case n.needLock of
+  RelationLock _ => True
+  GroupAt _ _ => False
 
 ||| The coarse plan: every write function holds every relation it touches.
 coarseHoldings : Context -> Holdings
@@ -563,133 +568,6 @@ checkAcross old oldPlan rp =
         [] => RunsTogether
         (r :: rs) => Conflicts (MkNonEmpty r rs)
 
--- ===========================================================================================================
--- What lowering and the report read
--- ===========================================================================================================
-
-||| A program of the catalogue at its path: minted only by `programIx` (and the report), so a lock statement's
-||| proof names the program it was checked for and no index outside the catalogue exists.
-export
-data ProgramIx : (cat : Catalogue) -> (dp : DeclPath) -> Type where
-  MkProgramIx : (programIndex : Nat) -> ProgramIx cat dp
-
-export
-programIndexOf : ProgramIx cat dp -> Nat
-programIndexOf (MkProgramIx i) = i
-
-export
-programIx : {cat : Catalogue} -> RobustPlan cat -> (dp : DeclPath) -> Lookup (ProgramIx cat dp)
-programIx _ dp =
-  mapLookup MkProgramIx (indexWhere (\p => p.path == dp) cat.programs)
-
-||| What one take locks: a whole relation (one lock, its id the relation's tag), or a keyed group at each key
-||| the program binds it at (one lock per key; per row of a batch input where a key term is a batch field).
-public export
-data TakeTarget : Type where
-  RelationTake : (rel : RelRef) -> TakeTarget
-  GroupTake : (group : GroupId) -> (keys : NonEmpty (NonEmpty KeyTerm)) -> TakeTarget
-
-||| One take of a program's lock statement: one lock group at its rank, in one mode (exclusive where any of its
-||| locks is held exclusively).
-public export
-record LockTake where
-  constructor MkLockTake
-  target : TakeTarget
-  rank : Bits32
-  mode : LockMode
-
-export
-takeGroup : LockTake -> LockGroupRef
-takeGroup t = case t.target of
-  RelationTake r => WholeRelation r
-  GroupTake g _ => KeyedGroup g
-
-takeOf : List Held -> (Bits32, LockGroupRef) -> Lookup LockTake
-takeOf held (rank, g) =
-  case filter (\x => targetGroup x.target == g) held of
-    [] => Missing
-    (x :: xs) =>
-      let mode = if any (\y => y.heldMode == ExclusiveLock) (x :: xs) then ExclusiveLock else SharedLock
-       in mapLookup (\t => MkLockTake t rank mode) (targetOf g (x :: xs))
-  where
-    keyOf : Held -> List (NonEmpty KeyTerm)
-    keyOf y = case y.target of
-      GroupAt _ k => [k]
-      RelationLock _ => []
-
-    targetOf : LockGroupRef -> List Held -> Lookup TakeTarget
-    targetOf (WholeRelation r) _ = Found (RelationTake r)
-    targetOf (KeyedGroup gid) ys = case neFromList (nub (concatMap keyOf ys)) of
-      HasElements ks => Found (GroupTake gid ks)
-      EmptyList => Missing
-
-takesAt : RobustPlan cat -> Nat -> List LockTake
-takesAt rp p =
-  let held = holdingsOf (planHoldings rp.plan) p
-   in filterMapLookup (takeOf held) (rankedGroups (planRanks rp.plan))
-
-||| A program's lock statement, by ascending rank; empty for a program that takes no lock.
-export
-lockTakes : RobustPlan cat -> ProgramIx cat dp -> List LockTake
-lockTakes rp ix = takesAt rp (programIndexOf ix)
-
-||| The advisory locks one call takes: a fixed count, plus counts per row of a batch input (the product of the
-||| named inputs' rows where a key draws on several).
-public export
-record LockCount where
-  constructor MkLockCount
-  fixedLocks : Nat
-  perRows : List (NonEmpty String, Nat)
-
-batchesOf : NonEmpty KeyTerm -> List String
-batchesOf k = sort (nub (concatMap batch (neToList k)))
-  where
-    batch : KeyTerm -> List String
-    batch (KeyBatchField b _) = [b]
-    batch (KeyParam _) = []
-    batch (KeyClaim _) = []
-    batch (KeyConst _ _) = []
-    batch (KeyFromRead _ _) = []
-
-addScaled : NonEmpty String -> List (NonEmpty String, Nat) -> List (NonEmpty String, Nat)
-addScaled bs [] = [(bs, 1)]
-addScaled bs ((cs, n) :: rest) = if bs == cs then (cs, S n) :: rest else (cs, n) :: addScaled bs rest
-
-||| The count of what the lock statement takes, summed over its takes.
-countTakes : List LockTake -> LockCount
-countTakes ts = foldl add (MkLockCount 0 []) ts
-  where
-    addKey : LockCount -> NonEmpty KeyTerm -> LockCount
-    addKey c k = case batchesOf k of
-      [] => { fixedLocks $= S } c
-      (b :: bs) => { perRows $= addScaled (MkNonEmpty b bs) } c
-
-    add : LockCount -> LockTake -> LockCount
-    add c t = case t.target of
-      RelationTake _ => { fixedLocks $= S } c
-      GroupTake _ ks => foldl addKey c (neToList ks)
-
-export
-lockCountOf : RobustPlan cat -> ProgramIx cat dp -> LockCount
-lockCountOf rp ix = countTakes (lockTakes rp ix)
-
-||| One program's locks, as the lock report prints them.
-public export
-record ProgramLockReport where
-  constructor MkProgramLockReport
-  program : DeclPath
-  takes : List LockTake
-  count : LockCount
-
-||| Every program's lock statement and lock count, in catalogue order; the global order is `rankedGroups`.
-export
-lockReport : {cat : Catalogue} -> RobustPlan cat -> List ProgramLockReport
-lockReport rp = go 0 cat.programs
-  where
-    go : Nat -> List ProgramFacts -> List ProgramLockReport
-    go _ [] = []
-    go i (p :: ps) = let ts = takesAt rp i in MkProgramLockReport p.path ts (countTakes ts) :: go (S i) ps
-
 ||| A plan with one lock removed, for the negative controls: `checkPlan` must refuse it.
 export
 dropLock : LockPlan -> Nat -> Held -> LockPlan
@@ -699,95 +577,3 @@ dropLock (MkLockPlan h lp r rr) p x = MkLockPlan (withoutHeld p x h) lp r rr
 export
 planLocksHeld : LockPlan -> List (Nat, Held)
 planLocksHeld plan = concatMap (\(p, xs) => map (\x => (p, x)) xs) (mapToList (planHoldings plan).held)
-
--- ===========================================================================================================
--- The lock statement's proof
--- ===========================================================================================================
-
-||| Proof term: these lock keys are the program's lock statement under the plan: one per take, in its order
-||| (strictly ascending rank), each in its take's mode and with the lock ids the lowering resolved for that take.
-||| Minted only by `orderLocks`, which builds the keys itself.
-export
-data LockOrder : RobustPlan cat -> ProgramIx cat dp -> List LockKey -> Type where
-  MkLockOrder : LockOrder rp ix ks
-
-||| The lock ids of one take, as the lowering resolves its key terms inside the function (parameters, claims,
-||| a batch input's rows), or why it cannot (an engine fault: the function lacks a term the plan binds).
-public export
-data TakeSql : Type where
-  TakeSelect : SelectStmt -> TakeSql
-  TakeUnresolved : (reason : String) -> TakeSql
-
-||| The installation's one lock proof term, `lockEv` of every write and apply function: the keys are the lock
-||| statement the plan gives the function's own program (its path).
-export
-data InstallationLocks : RobustPlan cat -> DeclPath -> List LockKey -> Type where
-  ProgramLocks : {0 ix : ProgramIx cat dp} -> (0 ordered : LockOrder rp ix ks) -> InstallationLocks rp dp ks
-
-||| What `orderLocks` gives: the lock statement's keys with their proof terms, or the take the lowering could
-||| not resolve.
-public export
-data LockOrdering : (rp : RobustPlan cat) -> (dp : DeclPath) -> Type where
-  LocksOrdered : (keys : List LockKey) -> (0 ordered : InstallationLocks rp dp keys) -> LockOrdering rp dp
-  LockUnresolved : (at : Nat) -> (reason : String) -> LockOrdering rp dp
-
-advisoryMode : LockMode -> AdvisoryMode
-advisoryMode ExclusiveLock = LockExclusive
-advisoryMode SharedLock = LockShared
-
-data Resolved : Type where
-  AllResolved : List LockKey -> Resolved
-  Unresolved : Nat -> String -> Resolved
-
-resolveAll : (LockTake -> TakeSql) -> Nat -> List LockTake -> Resolved
-resolveAll _ _ [] = AllResolved []
-resolveAll f i (t :: ts) = case f t of
-  TakeUnresolved why => Unresolved i why
-  TakeSelect sel => case resolveAll f (S i) ts of
-    Unresolved j why => Unresolved j why
-    AllResolved ks => AllResolved (MkLockKey t.rank (advisoryMode t.mode) sel :: ks)
-
-||| The program's lock statement: its takes in rank order, each resolved to its lock ids by the lowering, the
-||| keys built here so they match the takes one for one in rank and mode. A program the plan gives no lock has
-||| the empty statement, proved too (every write function's lock statement is mandatory).
-export
-orderLocks : (rp : RobustPlan cat) -> (ix : ProgramIx cat dp) -> (resolve : LockTake -> TakeSql)
-          -> LockOrdering rp dp
-orderLocks rp ix resolve = case resolveAll resolve 0 (lockTakes rp ix) of
-  Unresolved i why => LockUnresolved i why
-  AllResolved ks => LocksOrdered ks (ProgramLocks {ix} MkLockOrder)
-
-||| Where a program's lock statement stands: before its first statement (0), or right after its split reads (the
-||| length of `splitReadsOf`); never elsewhere.
-export
-lockPointOf : RobustPlan cat -> ProgramIx cat dp -> Nat
-lockPointOf rp ix = lookupOr 0 (lookupMap (programIndexOf ix) (planPoints rp.plan))
-
-||| A plan as the snapshot holds it (`locks`): every program's locks and lock point.
-export
-lockPlanJson : LockPlan -> Json
-lockPlanJson plan = JObject
-  [ ("holdings", holdingsJson (planHoldings plan))
-  , ("points", JArray (map (\(p, n) => JObject [("point", natJson n), ("program", natJson p)]) (mapToList (planPoints plan)))) ]
-
-||| The plan a snapshot holds, without proof terms (`checkAcross` decides it).
-export
-lockPlanFromJson : Json -> Lookup LockPlan
-lockPlanFromJson j =
-  readThen (field "holdings" holdingsFromJson j) (\h =>
-  mapLookup (\ps => recordedPlan h (foldl (\m, (p, n) => insertMap p n m) emptyMap ps)) (field "points" (readEach point) j))
-  where
-    point : Json -> Lookup (Nat, Nat)
-    point e = readThen (field "program" readNat e) (\p => mapLookup (\n => (p, n)) (field "point" readNat e))
-
-||| The Changes whose source queries a program reads before its lock statement, in Change order: split read n is
-||| Change n of this list. Its length is the program's lock point where that point is late; at lock point 0 the
-||| split reads still run, after the lock statement (the catalogue's statements, and so their positions, never
-||| depend on the plan).
-export
-splitReadsOf : {cat : Catalogue} -> RobustPlan cat -> ProgramIx cat dp -> List Nat
-splitReadsOf _ ix = case indexList (programIndexOf ix) cat.programs of
-  Found p => case p.body of
-    WriteBody rs _ => map (\r => r.change) rs
-    SnapshotRead _ => []
-  Missing => []

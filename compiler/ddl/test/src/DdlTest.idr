@@ -15,6 +15,7 @@ import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Snapshot
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
+import Grizzle.Analysis.LockPlanJson
 import System
 
 %default total

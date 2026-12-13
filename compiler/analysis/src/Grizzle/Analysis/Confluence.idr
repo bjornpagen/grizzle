@@ -72,17 +72,6 @@ programAccesses p = concatMap (\s => neToList s.accesses) (programStatements p)
 programIntroducesAt : Atom -> ProgramFacts -> Bool
 programIntroducesAt atom p = any (introducesAt atom) (programAccesses p)
 
-||| Indices of the programs that can introduce violations at each atom, atoms in order.
-introducers : List ProgramFacts -> List Atom -> List (List Nat)
-introducers ps atoms = map (\atom => indicesWhere (programIntroducesAt atom) ps) atoms
-  where
-    indicesWhere : (ProgramFacts -> Bool) -> List ProgramFacts -> List Nat
-    indicesWhere f qs = go 0 qs
-      where
-        go : Nat -> List ProgramFacts -> List Nat
-        go _ [] = []
-        go i (q :: rest) = if f q then i :: go (S i) rest else go (S i) rest
-
 -- ===========================================================================================================
 -- The decision
 -- ===========================================================================================================
@@ -103,18 +92,26 @@ record CrossTerm where
 ||| several rows answer) introduced at all. Bailis et al.: a constraint
 ||| with no cross term is invariant-confluent for the catalogue (merging two valid divergent states stays valid),
 ||| since each new violation then lies within one transaction's delta, which that transaction's own check reads.
-crossTerms : List (List Nat) -> List Atom -> List CrossTerm
-crossTerms intro atoms =
-  let indexed = zip3 (natsFrom 0 atoms) atoms intro
+crossTerms : List ProgramFacts -> List Atom -> List CrossTerm
+crossTerms ps atoms =
+  let indexed = numbered 0 atoms
       pairs = [ MkCrossTerm l i r j
               | (i, _, ls) <- indexed, (j, _, rs) <- indexed, i < j, l <- ls, r <- rs ]
       aggs = [ MkCrossTerm l i r i
              | (i, atom, ls) <- indexed, isAggregate atom.role, l <- ls, r <- ls ]
    in pairs ++ aggs
   where
-    natsFrom : Nat -> List Atom -> List Nat
-    natsFrom _ [] = []
-    natsFrom n (_ :: xs) = n :: natsFrom (S n) xs
+    -- each atom with its index and its introducers, made together, so no list can be shorter than another
+    numbered : Nat -> List Atom -> List (Nat, Atom, List Nat)
+    numbered _ [] = []
+    numbered n (x :: xs) = (n, x, indicesWhere (programIntroducesAt x) ps) :: numbered (S n) xs
+      where
+        indicesWhere : (ProgramFacts -> Bool) -> List ProgramFacts -> List Nat
+        indicesWhere f qs = go 0 qs
+          where
+            go : Nat -> List ProgramFacts -> List Nat
+            go _ [] = []
+            go i (q :: rest) = if f q then i :: go (S i) rest else go (S i) rest
 
 ||| How a constraint is held against concurrent writes (architecture section 3.2's `ConcurrencyEnforcement`):
 ||| - `ProvedEmpty`: implied by the schema; nothing is checked, nothing can break it.
@@ -140,10 +137,26 @@ export
 data IsIConfluent : (cat : Catalogue) -> (c : ConstraintRef) -> Type where
   MkIsIConfluent : IsIConfluent cat c
 
-||| The decision for one constraint, with its proof term where it is confluent.
+||| How a constraint that has a cross term, or none to check, is held: every arm but `IConfluent`, which only a
+||| proof term grants (`DecidedConfluent`).
 public export
+data ConstraintHold : Type where
+  HeldProved : ConstraintHold
+  HeldNatively : ConstraintHold
+  HeldByRowLock : (crossTerms : NonEmpty CrossTerm) -> ConstraintHold
+  HeldByLockGroup : (crossTerms : NonEmpty CrossTerm) -> ConstraintHold
+
+heldEnforcement : ConstraintHold -> ConcurrencyEnforcement
+heldEnforcement HeldProved = ProvedEmpty
+heldEnforcement HeldNatively = NativePgLocked
+heldEnforcement (HeldByRowLock ts) = RowLockEPQ ts
+heldEnforcement (HeldByLockGroup ts) = LockGroupBarrier ts
+
+||| The decision for one constraint of the catalogue: built only by `decideCoordination`, from the catalogue's own
+||| constraints, so neither a decision nor its confluence can be forged.
+export
 data ConstraintDecision : (cat : Catalogue) -> Type where
-  Decided : (c : ConstraintRef) -> (enforcement : ConcurrencyEnforcement) -> ConstraintDecision cat
+  Decided : (c : ConstraintRef) -> (held : ConstraintHold) -> ConstraintDecision cat
   DecidedConfluent : (c : ConstraintRef) -> (0 confluent : IsIConfluent cat c) -> ConstraintDecision cat
 
 export
@@ -153,7 +166,7 @@ decisionRef (DecidedConfluent c _) = c
 
 export
 decisionEnforcement : ConstraintDecision cat -> ConcurrencyEnforcement
-decisionEnforcement (Decided _ e) = e
+decisionEnforcement (Decided _ e) = heldEnforcement e
 decisionEnforcement (DecidedConfluent _ _) = IConfluent
 
 ||| Whether every cross term of a keyed inclusion dependency pairs its child atom with its parent atom (a child
@@ -168,48 +181,54 @@ rowLockServes (KeyedInclusion child parent) ts = all childParent ts
       orB (andB (t.leftAtom == child) (t.rightAtom == parent)) (andB (t.leftAtom == parent) (t.rightAtom == child))
 
 ||| Decide one constraint over the catalogue. O(P x A x S) for P programs of S accesses and A atoms, plus the
-||| cross terms it reports.
-export
+||| cross terms it reports. Private: `decideCoordination` feeds it the catalogue's own constraints only.
 decideConstraint : (cat : Catalogue) -> ConstraintFacts -> ConstraintDecision cat
 decideConstraint cat (MkConstraintFacts c cls) = case cls of
-  NativeKey => Decided c NativePgLocked
-  NativeInclusion => Decided c NativePgLocked
-  NativeTuple => Decided c NativePgLocked
-  Implied => Decided c ProvedEmpty
+  NativeKey => Decided c HeldNatively
+  NativeInclusion => Decided c HeldNatively
+  NativeTuple => Decided c HeldNatively
+  Implied => Decided c HeldProved
   SetWise (MkNonEmpty a as) shape =>
     let atoms = a :: as
-        ts = crossTerms (introducers cat.programs atoms) atoms
+        ts = crossTerms cat.programs atoms
      in case ts of
           [] => DecidedConfluent c MkIsIConfluent
           (t :: rest) =>
-            if rowLockServes shape ts then Decided c (RowLockEPQ (MkNonEmpty t rest))
-            else Decided c (LockGroupBarrier (MkNonEmpty t rest))
+            if rowLockServes shape ts then Decided c (HeldByRowLock (MkNonEmpty t rest))
+            else Decided c (HeldByLockGroup (MkNonEmpty t rest))
 
 ||| Per (constraint, program): whether the program takes part in a cross term of the constraint, and so needs
 ||| coordination for it (`NeedsCoordination`), or none (`Uncoordinated`).
+||| How a program takes part in a constraint's coordination: a row lock on the probed row, or the lock group's barrier.
+public export
+data Coordinates : Type where
+  ByRowLock : Coordinates
+  ByLockGroup : Coordinates
+
 public export
 data ProgramCoordination : Type where
   Uncoordinated : ProgramCoordination
-  NeedsCoordination : (enforcement : ConcurrencyEnforcement) -> ProgramCoordination
+  NeedsCoordination : (by : Coordinates) -> ProgramCoordination
 
 export
 coordinationOf : ConstraintDecision cat -> (program : Nat) -> ProgramCoordination
 coordinationOf (DecidedConfluent _ _) _ = Uncoordinated
 coordinationOf (Decided _ e) p = case e of
-  RowLockEPQ ts => inTerms ts
-  LockGroupBarrier ts => inTerms ts
-  _ => Uncoordinated
+  HeldByRowLock ts => inTerms ByRowLock ts
+  HeldByLockGroup ts => inTerms ByLockGroup ts
+  HeldProved => Uncoordinated
+  HeldNatively => Uncoordinated
   where
-    inTerms : NonEmpty CrossTerm -> ProgramCoordination
-    inTerms (MkNonEmpty t ts) =
-      if any (\x => orB (x.left == p) (x.right == p)) (t :: ts) then NeedsCoordination e else Uncoordinated
+    inTerms : Coordinates -> NonEmpty CrossTerm -> ProgramCoordination
+    inTerms by (MkNonEmpty t ts) =
+      if any (\x => orB (x.left == p) (x.right == p)) (t :: ts) then NeedsCoordination by else Uncoordinated
 
 -- ===========================================================================================================
 -- What the summary graph reads
 -- ===========================================================================================================
 
 ||| Every constraint decided, in the catalogue's order.
-public export
+export
 record Coordination (cat : Catalogue) where
   constructor MkCoordination
   decisions : List (ConstraintDecision cat)

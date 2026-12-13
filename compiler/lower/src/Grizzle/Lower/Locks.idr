@@ -20,7 +20,7 @@ module Grizzle.Lower.Locks
 -- lost one. The statement takes each id once, in its strongest mode, in ascending id order alone, the one order every
 -- call shares.
 --
--- Upstream surface (the owning lanes' names): Analysis.Robust (C-LOCKS): RobustPlan, ProgramIx cat dp, LockTake,
+-- Upstream surface (the owning lanes' names): Analysis.Robust and Analysis.LockId (C-LOCKS): RobustPlan, ProgramIx cat dp, LockTake,
 -- TakeTarget, TakeSql, orderLocks, InstallationLocks, lockPointOf. Analysis.Catalogue: LockGroupRef, GroupId,
 -- ConstraintRef, RelRef, KeyTerm (`KeyParam | KeyBatchField | KeyClaim | KeyConst ScalarTy String | KeyFromRead Nat
 -- String`). Analysis.SummaryGraph: LockMode. Sql.PlPgSql (C-DATA): LockKey, LockStatement lockEv dp { keys, 0
@@ -41,6 +41,7 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Robust
+import Grizzle.Analysis.LockId
 
 %default total
 

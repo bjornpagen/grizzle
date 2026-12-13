@@ -347,6 +347,19 @@ serializes h p q s =
 -- Access classes and the links between them
 -- ===========================================================================================================
 
+||| The locks that can serialize a class's accesses: none before its program's lock point; after it, each bound
+||| group whose key is known there, at that key, and always the relation's own lock, last.
+public export
+data ClassTargets : Type where
+  BeforeLockPoint : ClassTargets
+  AfterLockPoint : (groups : List (GroupId, NonEmpty KeyTerm)) -> (rel : RelRef) -> ClassTargets
+
+||| The targets in their order: the groups, then the relation's lock (at index `length groups`).
+export
+targetList : ClassTargets -> List LockTarget
+targetList BeforeLockPoint = []
+targetList (AfterLockPoint gs r) = map (\(g, k) => GroupAt g k) gs ++ [RelationLock r]
+
 ||| An access class: the accesses alike in everything the analyses read (`accessShape`: relation, statement type
 ||| and attribute sets, bound groups), whether the summary graph holds them, and whether their programs are
 ||| single-snapshot reads. Edges join classes, never single accesses, so the graph is the accesses
@@ -358,8 +371,8 @@ record AccessClass where
   sample : Access
   graphed : Bool
   fromRead : Bool
-  ||| The locks that can serialize the class's accesses: each bound group at its key, then the relation's own.
-  targets : List LockTarget
+  ||| The locks that can serialize the class's accesses.
+  lockable : ClassTargets
   ||| Every member: its program, and the access there.
   members : List (Nat, Effect)
 
@@ -374,16 +387,21 @@ lateLockPoint p = case p.body of
     let needs = [ keyNeedsRead b.bindKey | st <- s0 :: ss, a <- neToList st.accesses, b <- a.binds ]
      in if any (\n => andB (n > 0) (n <= length rs)) needs then length rs else 0
 
+||| A class's targets, indexed as `SerializerAt` and `LockNeed` index them.
+export
+targets : AccessClass -> List LockTarget
+targets c = targetList c.lockable
+
 ||| A binding usable at a lock point: every column of its key is known there.
 usableAt : Nat -> GroupBinding -> Bool
 usableAt lp b = keyNeedsRead b.bindKey <= lp
 
 ||| The locks that can serialize an access at a program with this lock point: none before it; after it, each
 ||| bound group whose key is known at the lock point, at that key, then the relation's own.
-targetsOf : Nat -> Effect -> List LockTarget
+targetsOf : Nat -> Effect -> ClassTargets
 targetsOf lp e =
-  if e.pos < lp then []
-  else map (\b => GroupAt b.bindGroup b.bindKey) (filter (usableAt lp) e.access.binds) ++ [RelationLock e.access.rel]
+  if e.pos < lp then BeforeLockPoint
+  else AfterLockPoint (map (\b => (b.bindGroup, b.bindKey)) (filter (usableAt lp) e.access.binds)) e.access.rel
 
 ||| A serializer of a link, as the indexes of its two targets in the two classes' `targets`.
 public export
@@ -391,6 +409,9 @@ record SerializerAt where
   constructor MkSerializerAt
   fromTarget : Nat
   toTarget : Nat
+  ||| The two locks themselves (the targets at those indexes).
+  fromLock : LockTarget
+  toLock : LockTarget
 
 ||| An edge kind of the summary graph at class granularity: from every member of `fromClass` to every member of
 ||| `toClass` (a member paired with itself included: two calls of its program). A counterflow link carries the
@@ -407,16 +428,16 @@ record ClassLink where
   toClass : Nat
   linkFlow : LinkFlow
 
-indexOfTarget : LockTarget -> List LockTarget -> Nat
-indexOfTarget t ts = lookupOr (length ts) (indexWhere (== t) ts)
+||| A serializer of two classes by its two locks, where both classes have them among their targets (a class
+||| before its program's lock point has none): built only from targets found, so its indexes always name them.
+export
+serializerOfLocks : AccessClass -> AccessClass -> LockTarget -> LockTarget -> List SerializerAt
+serializerOfLocks c d tc td = case (indexWhere (== tc) (targets c), indexWhere (== td) (targets d)) of
+  (Found i, Found j) => [MkSerializerAt i j tc td]
+  _ => []
 
-||| A serializer of two classes, where both hold its targets (a class before its program's lock point holds none).
 serializerAt : AccessClass -> AccessClass -> Serializer -> List SerializerAt
-serializerAt c d s =
-  let (tc, td) = serializerTargets s
-      i = indexOfTarget tc c.targets
-      j = indexOfTarget td d.targets
-   in if andB (i < length c.targets) (j < length d.targets) then [MkSerializerAt i j] else []
+serializerAt c d s = let (tc, td) = serializerTargets s in serializerOfLocks c d tc td
 
 ||| Algorithm 1 between two classes of one relation.
 linksBetween : AccessClass -> AccessClass -> List ClassLink
@@ -494,7 +515,7 @@ buildSummaryGraph cat co lps =
 ||| exclusive). Members of one class with one status are alike under the held locks.
 export
 statusOf : Holdings -> Nat -> AccessClass -> List Nat
-statusOf h p c = map (\t => modeCode (modeAt h p t)) c.targets
+statusOf h p c = map (\t => modeCode (modeAt h p t)) (targets c)
   where
     modeCode : Lookup LockMode -> Nat
     modeCode Missing = 0
@@ -515,47 +536,3 @@ linkSerialized sa sb ss = any holds ss
       let x = statusAt sa s.fromTarget
           y = statusAt sb s.toTarget
        in andB (andB (x > 0) (y > 0)) (orB (x == 2) (y == 2))
-
--- ===========================================================================================================
--- Held locks in the snapshot (canonical JSON; embedded by Ddl.Snapshot as `locks`)
--- ===========================================================================================================
-
-targetJson : LockTarget -> Json
-targetJson (GroupAt g k) = tagged "group" [("group", groupIdJson g), ("key", keyJson k)]
-targetJson (RelationLock r) = tagged "relation" [("relation", relJsonOf r)]
-
-readTarget : Json -> Lookup LockTarget
-readTarget j = readThen (kindOf j) pick
-  where
-    pick : String -> Lookup LockTarget
-    pick "group" = readThen (field "group" readGroupId j) (\g => mapLookup (GroupAt g) (field "key" readKey j))
-    pick "relation" = mapLookup RelationLock (field "relation" readRelOf j)
-    pick _ = Missing
-
-modeJson : LockMode -> Json
-modeJson SharedLock = JString "shared"
-modeJson ExclusiveLock = JString "exclusive"
-
-readMode : Json -> Lookup LockMode
-readMode (JString "shared") = Found SharedLock
-readMode (JString "exclusive") = Found ExclusiveLock
-readMode _ = Missing
-
-heldJson : Held -> Json
-heldJson x = JObject [("mode", modeJson x.heldMode), ("target", targetJson x.target)]
-
-readHeld : Json -> Lookup Held
-readHeld j = readThen (field "target" readTarget j) (\t => mapLookup (MkHeld t) (field "mode" readMode j))
-
-||| The locks of every program (by its index in the snapshot's catalogue), as the snapshot holds them.
-export
-holdingsJson : Holdings -> Json
-holdingsJson h =
-  JArray (map (\(p, xs) => JObject [("locks", JArray (map heldJson xs)), ("program", natJson p)]) (mapToList h.held))
-
-export
-holdingsFromJson : Json -> Lookup Holdings
-holdingsFromJson j = mapLookup (MkHoldings . foldl (\m, (p, xs) => insertMap p xs m) emptyMap) (readEach entry j)
-  where
-    entry : Json -> Lookup (Nat, List Held)
-    entry e = readThen (field "program" readNat e) (\p => mapLookup (\xs => (p, xs)) (field "locks" (readEach readHeld) e))

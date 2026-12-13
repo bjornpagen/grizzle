@@ -99,7 +99,7 @@ record RowLink where
   constructor MkRowLink
   fromClass : Nat
   toClass : Nat
-  rowSerializers : NonEmpty SerializerAt
+  rowSerializers : List SerializerAt
 
 rowLinkOf : AccessClass -> AccessClass -> List RowLink
 rowLinkOf c d = case (rowModeOf c.sample.op, rowModeOf d.sample.op) of
@@ -107,14 +107,11 @@ rowLinkOf c d = case (rowModeOf c.sample.op, rowModeOf d.sample.op) of
     if not (rowConflict mc md) then []
     else
       let ss = if orB (entersSecondaryUnique c.sample.op) (entersSecondaryUnique d.sample.op)
-                 then MkNonEmpty (MkSerializerAt (length c.targets `minus` 1) (length d.targets `minus` 1)) []
-                 else neMap (\s => let (tc, td) = serializerTargets s in MkSerializerAt (indexIn tc c.targets) (indexIn td d.targets))
-                            (serializersOf c.sample d.sample)
+                 then serializerOfLocks c d (RelationLock c.sample.rel) (RelationLock d.sample.rel)
+                 else concatMap (\s => let (tc, td) = serializerTargets s in serializerOfLocks c d tc td)
+                        (neToList (serializersOf c.sample d.sample))
        in [MkRowLink c.classId d.classId ss]
   _ => []
-  where
-    indexIn : LockTarget -> List LockTarget -> Nat
-    indexIn t ts = lookupOr (length ts) (indexWhere (== t) ts)
 
 ||| Every program's effects, the row-locking classes by relation, and the row links between them. O(A) members
 ||| and a link per pair of conflicting classes of a relation, bounded by the schema's shapes.
@@ -168,7 +165,7 @@ exposedSet rl h =
       let froms = lookupOr [] (lookupMap l.fromClass subs)
           tos = lookupOr [] (lookupMap l.toClass subs)
        in foldl (\acc, (sa, ma) =>
-            if any (\(sb, _) => not (linkSerialized sa sb (neToList l.rowSerializers))) tos then markAll ma acc else acc) m froms
+            if any (\(sb, _) => not (linkSerialized sa sb l.rowSerializers)) tos then markAll ma acc else acc) m froms
 
 exposedOf : TotalMap (Nat, Nat, Nat) () -> EffectSet -> List Effect
 exposedOf set es = filter (\e => memberMap (es.program, e.pos, e.sub) set) es.effects

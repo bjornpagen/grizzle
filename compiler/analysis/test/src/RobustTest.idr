@@ -19,6 +19,8 @@ import Grizzle.Analysis.Confluence
 import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Cycles
 import Grizzle.Analysis.Robust
+import Grizzle.Analysis.LockId
+import Grizzle.Analysis.LockPlanJson
 
 %default total
 
@@ -404,7 +406,6 @@ cases =
   ++ expectAcross "dropped lock group" oldGeneration newGeneration False
   ++ expectAcross "same generation" oldGeneration oldGeneration True
 
-
 -- The planner's budget ----------------------------------------------------------------------------------------
 
 bsch : SchemaName
@@ -465,7 +466,6 @@ catalogueOfSize writers readers rels stmts =
     rs : Nat -> Bits64 -> List ProgramFacts
     rs Z _ = []
     rs (S k) s = readerOf k s rels :: rs k (lcg (lcg s))
-
 
 planMs : Catalogue -> IO Integer
 planMs cat = do
