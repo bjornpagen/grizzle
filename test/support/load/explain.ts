@@ -101,14 +101,6 @@ export const loadPlans = (
 		return plans
 	})
 
-/** Every relation a plan node's subtree scans. */
-export const scannedOf = (node: PlanNode): ReadonlyArray<string> => [
-	...(node["Relation Name"] === undefined ? [] : [node["Relation Name"]]),
-	...Arr.flatMap(node.Plans ?? [], scannedOf)
-]
-
 /** A session table of a load: its stages and added tables, each `grizzle_` in the session's temporary schema. */
 export const sessional = (relation: string): boolean => Str.startsWith("grizzle_")(relation)
 
-/** Every node of a plan, itself first. */
-export const nodesOf = (node: PlanNode): ReadonlyArray<PlanNode> => [node, ...Arr.flatMap(node.Plans ?? [], nodesOf)]

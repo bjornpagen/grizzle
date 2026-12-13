@@ -7,9 +7,18 @@
  * before any SQL, a same-key conflict among its own facts or a value its types refuse, binds nothing and is refused.
  */
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { type EncodedRows, encodedCopyRows, encodedRows } from "#compiler/codec/binary.ts"
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { nominal } from "#compiler/core/brand.ts"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	type EncodedRows,
+	encodedCopyRows,
+	encodedRows,
+	type StagedDocument
+} from "#compiler/codec/binary.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { FactsBound, StageBound } from "#compiler/ir/products.ts"
+import type { CutKeyRead } from "#compiler/load/compile.ts"
 import type { DocOrdinal } from "#compiler/load/types.ts"
 import {
 	admittedCall,
@@ -25,14 +34,150 @@ import type { StageTexts } from "#compiler/sql/ast.ts"
 export type BindRefusal = Rejected | EncodingFailure | FactsBound
 
 /**
+ * The most bytes of data one jsonb object holds: the summed bytes of its keys' and values' data, which
+ * convertJsonbObject refuses past ("total size of jsonb object elements exceeds the maximum"), each JEntry's offset field
+ * being 28 bits. An apply's credit map of a relation (load/visible.ts changeMap, one jsonb object of each key the apply
+ * wrote to its least document) must stay within it, so a document's keys (`mapBytes`) are held to it, alone at ingest
+ * and summed by an apply's cut.
+ *
+ * @limitKind published
+ * @owner PostgreSQL 19.0
+ * @unit bytes
+ * @scope one jsonb object's keys' and values' data
+ * @source src/include/utils/jsonb.h JENTRY_OFFLENMASK 0x0FFFFFFF; src/backend/utils/adt/jsonb_util.c convertJsonbObject
+ */
+export const creditMapMostBytes = 2 ** 28 - 1
+
+declare const cutKeyBrand: unique symbol
+
+/**
+ * One key of a mutable or upkeep unit a document writes, spelled canonically (`documentCutKeys`, its one minter): the unit's
+ * name, a NUL, then each field of its key as its stage's binary COPY holds it, its length and its bytes in hex. A
+ * stage holds a unit key's field at its pg_catalog base whichever stage it is, so one key read from any stage of any
+ * document is one CutKey, and two documents writing one key of a unit hold equal ones (the load's cut, which an apply's
+ * documents after a refused one are skipped by where they write a key it wrote).
+ */
+export type CutKey = string & { readonly [cutKeyBrand]: true }
+
+/** A CutKey of its canonical spelling, which documentCutKeys alone spells. */
+const cutKey = nominal<string, CutKey>()
+
+/** The count of the ordinal columns a stage's row holds before its input's own (codec/binary.ts copyRows). */
+const ordinalFields = 2
+
+/**
+ * The cut keys of `rows`, one document's rows of one stage written (EncodedRows), each read of `reads` one key a row
+ * (CutKey, its canonical spelling), each once.
+ */
+export const documentCutKeys = (rows: EncodedRows, reads: ReadonlyArray<CutKeyRead>): ReadonlyArray<CutKey> => {
+	if (reads.length === 0) {
+		return []
+	}
+	const view = new DataView(rows.bytes.buffer, rows.bytes.byteOffset, rows.bytes.byteLength)
+	const keys = new Set<CutKey>()
+	for (let row = 0, offset = 0; row < rows.count; row += 1) {
+		const fields = view.getInt16(offset)
+		offset += 2
+		const spans: Array<{ readonly at: number; readonly length: number }> = []
+		for (let f = 0; f < fields; f += 1) {
+			const length = view.getInt32(offset)
+			spans.push({ at: offset + 4, length })
+			offset += 4 + Math.max(length, 0)
+		}
+		for (const read of reads) {
+			let key = `${read.unit}\u0000`
+			for (const column of read.columns) {
+				const span = defined(spans[ordinalFields + column], "a cut key's stage column")
+				const value = span.length < 0 ? "" : rows.bytes.subarray(span.at, span.at + span.length).toHex()
+				const field = [String(span.length), value]
+				key += `${field.join(":")};`
+			}
+			keys.add(cutKey(key))
+		}
+	}
+	return [...keys]
+}
+
+/**
+ * The most bytes a credit map's entry spends beside its key's columns: its key text's brackets, `[` and `]`, and its
+ * value, the key's least document, an int4 made a jsonb numeric: a 4-byte varlena header, a 2-byte short numeric header
+ * and at most three base-10000 digits of 2 bytes (2147483647), padded to int alignment first by at most 3.
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0 jsonb's layout
+ * @unit bytes
+ * @scope one entry of a credit map
+ * @derivation 2 brackets + (4 + 2 + 3 × 2) numeric + 3 alignment padding (jsonb_util.c convertJsonbScalar padBufferToInt;
+ * numeric.c make_result, NUMERIC_SHORT)
+ */
+const entryBytes = 2 + 4 + 2 + 3 * 2 + 3
+
+/**
+ * The most bytes a key column spends in its credit map's key text beyond 6 bytes a byte of its stage value: its
+ * string's two quotes and its separator, `, `. Each byte of a key's column spells at most 6 in it: a text's byte as
+ * escape_json spells it, \u00XX the longest; an integer's decimal digits (int2 6 of 2 bytes, int4 11 of 4, int8 20 of 8);
+ * a boolean's `false` of 1; a uuid's 36 of 16; a bytes value's or a digest's hex, 2 a byte.
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0 json_build_array's text (json.c escape_json, add_json)
+ * @unit bytes
+ * @scope one column of one credit map key
+ * @derivation 2 quotes + 2 separator bytes
+ */
+const columnBytes = 4
+
+/**
+ * How one insert's key reads a stage row (KeyRead): each column of the relation's key the insert writes, the stage
+ * column it is read from (`column`, its index among the stage's columns), or its fixed bytes, a fixed-size type's or a
+ * digest's, which no stage column holds (`fixed`).
+ */
+export type KeyRead = NonEmptyReadonlyArray<
+	{ readonly kind: "column"; readonly column: number } | { readonly kind: "fixed"; readonly bytes: number }
+>
+
+/**
+ * The most bytes the keys of `rows`, a document's rows of one stage, add to their credit maps, each insert's key that
+ * reads the stage (`reads`) one entry a row: the entry's own bytes (`entryBytes`) and, each column of the key, 6 bytes a
+ * byte of its value and its spelling's own (`columnBytes`). A sum over documents bounds the maps of an apply holding them.
+ */
+export const mapBytesOf = (rows: StagedDocument, reads: ReadonlyArray<KeyRead>): number => {
+	let bytes = 0
+	for (const read of reads) {
+		for (let at = 0; at < rows.count; at += 1) {
+			bytes += entryBytes
+			for (const c of read) {
+				const value =
+					c.kind === "fixed"
+						? c.bytes
+						: Math.max(defined(rows.columns[c.column], "a key's stage column").length(at), 0)
+				bytes += 6 * value + columnBytes
+			}
+		}
+	}
+	return bytes
+}
+
+/**
  * A document bound on the host (`bindDocument`): its rows of each stage of the flight that holds any, by the stage's
- * name, written as their COPY streams them (codec/binary.ts EncodedRows), and the bytes they take (`bytes`), which a load
- * sizes its applies by. Plain data and byte arrays alone, so a worker thread that bound it hands it back by transfer.
+ * name, written as their COPY streams them (codec/binary.ts EncodedRows), the bytes they take (`bytes`), which a load
+ * sizes its applies by, and the most bytes its keys add to its apply's credit maps (`mapBytes`, mapBytesOf), which an
+ * apply's cut sums within creditMapMostBytes. Plain data and byte arrays alone, so a worker thread that bound it hands
+ * it back by transfer.
  */
 export interface BoundDocument {
 	readonly document: DocOrdinal
 	readonly stages: ReadonlyMap<string, EncodedRows>
 	readonly bytes: number
+	readonly mapBytes: number
+	/** Each key of a mutable or upkeep unit it writes (CutKey), once: a later document of its load writing one is
+	 * skipped where it is refused. */
+	readonly cutKeys: ReadonlyArray<CutKey>
+}
+
+/** How a stage's rows are read for their keys (load/served.ts ServedLoadStage `keys`, `cutKeys`). */
+export interface StageKeys {
+	readonly keys: ReadonlyArray<KeyRead>
+	readonly cutKeys: ReadonlyArray<CutKeyRead>
 }
 
 /**
@@ -44,7 +189,8 @@ export interface BoundDocument {
 export const bindDocument = (
 	flight: FlightWrite,
 	inputs: BindInputs,
-	document: DocOrdinal
+	document: DocOrdinal,
+	keys: (stage: string) => StageKeys
 ): Result.Result<BoundDocument, BindRefusal> =>
 	Result.flatMap(
 		Result.flatMap(admittedCall(flight, inputs.members), (admission) =>
@@ -60,6 +206,8 @@ export const bindDocument = (
 			}
 			const stages = new Map<string, EncodedRows>()
 			let bytes = 0
+			let mapBytes = 0
+			const cutKeys = new Set<CutKey>()
 			for (const [name, rows] of bound.stages) {
 				if (rows.count === 0) {
 					continue
@@ -70,8 +218,13 @@ export const bindDocument = (
 				}
 				stages.set(name, encoded.value)
 				bytes += encoded.value.bytes.length
+				const read = keys(name)
+				mapBytes += mapBytesOf(rows, read.keys)
+				for (const key of documentCutKeys(encoded.value, read.cutKeys)) {
+					cutKeys.add(key)
+				}
 			}
-			return Result.ok({ document, stages, bytes })
+			return Result.ok({ document, stages, bytes, mapBytes, cutKeys: [...cutKeys] })
 		}
 	)
 

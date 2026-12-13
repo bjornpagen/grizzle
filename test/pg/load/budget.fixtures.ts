@@ -171,7 +171,11 @@ export const loadCounted = (installed: Installed) =>
 					{}
 				).pipe(withLayer(NodeFileSystem.layer)),
 				(outcome) => {
-					assert.equal(outcome.kind, "applied", `${what} stores every document`)
+					assert.deepEqual(
+						Arr.map(outcome.verdicts, (v) => v.kind),
+						Arr.map(documents, (): "stored" => "stored"),
+						`${what} stores every document`
+					)
 				}
 			)
 		yield* applied(warming, "the warming apply")

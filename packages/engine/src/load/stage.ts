@@ -29,12 +29,14 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { InputKey } from "#compiler/core/certificate.ts"
+import { sha256Octets } from "#compiler/core/digest.ts"
 import { artifactFormat } from "#compiler/core/format-version.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { sessionTypeRef } from "#compiler/ir/physical.ts"
+import type { KeyRead } from "#compiler/load/ingest.ts"
 import type { RelationLaws } from "#compiler/laws/model/uniques.ts"
 import {
 	type RowLineage,
@@ -53,16 +55,20 @@ import {
 } from "#compiler/lower/conservative/context.ts"
 import { dispatchNode } from "#compiler/lower/conservative/dispatch.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import { typlens } from "#compiler/schema/representability.ts"
 import {
 	type AddedTable,
 	type Cte,
 	type CteBody,
+	ctesOfWith,
 	type Dml,
 	type ArraysSource,
 	type Expr,
 	type FromItem,
+	type JoinStep,
 	type FromSource,
 	type Insert,
+	isVolatileCall,
 	nameKey,
 	type ObjectName,
 	type OperandSelect,
@@ -100,9 +106,17 @@ import {
 	select,
 	target,
 	targetAs,
-	types
+	types,
+	withOf
 } from "#compiler/sql/build.ts"
-import { printObjectName, stageColumn, stageDocument, stageOrdinal } from "#compiler/sql/print.ts"
+import type { NameMap } from "#compiler/sql/naming.ts"
+import {
+	printObjectName,
+	printStatement,
+	stageColumn,
+	stageDocument,
+	stageOrdinal
+} from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 import { withinRow } from "#compiler/write/probe.ts"
@@ -143,7 +157,7 @@ export interface LoadRelation {
 		column: (name: string) => Expr,
 		twins: ReadonlyMap<string, Twin>,
 		statement: StatementInserts
-	) => ReadonlyArray<Expr>
+	) => ReadonlyArray<LoadAdmission>
 	/** The names of the fields it states, which a stage column of its input is one of, or else a law's drawn column. */
 	readonly fields: ReadonlySet<string>
 	/**
@@ -160,6 +174,25 @@ export interface LoadRelation {
 	 */
 	readonly uniques: ReadonlyArray<LoadUnique>
 }
+
+/**
+ * What a load's insert admits a row by (LoadRelation `admits`, load/checks.ts loadAdmits): a predicate over the row
+ * (`holds`, `column` its value of an installed column), such as a reference whose target stands; or the keys a sealed
+ * unit another transaction founded, which the row's unit key (`key`, the installed columns of the row that hold it, in
+ * the unit's order) must not be one of (`unfounded`): `founded` reads them from `candidates`, a query whose columns
+ * `u1` .. `un` are unit keys, as a whole set, the unit's members joined at it and their twins anti-joined, so no
+ * correlated sub-link reads a session table.
+ */
+export type LoadAdmission =
+	| { readonly kind: "holds"; readonly expr: Expr }
+	| {
+			readonly kind: "unfounded"
+			readonly key: NonEmptyReadonlyArray<string>
+			readonly founded: (candidates: OperandSelect) => OperandSelect
+	  }
+
+/** The column of a unit key's `i`th field a founded-keys query reads and answers (LoadAdmission `unfounded`). */
+export const unitKeyColumn = (i: number): string => `u${String(i + 1)}`
 
 /**
  * A unique object of a relation a load inserts into, beyond its key (LoadRelation `uniques`): the installed names of
@@ -646,13 +679,64 @@ const admitted = (
 				`column ${name} the insert into ${r.relation} writes`
 			)
 		)
-	const admits = r.admits(column, twins, statement)
-	const read: FromSource = { kind: "derived", query, alias, lateral: false }
+	const admissions = r.admits(column, twins, statement)
+	/** The insert's source rows, stated once (a CTE of the insert's query), read by its admission and its founded keys. */
+	const source = `${at}_load_source`
+	const read: FromSource = cteRefAs(source, alias)
 	const rows = (q: Select): Insert => ({
 		...insert,
-		source: { kind: "query", query: q }
+		source: {
+			kind: "query",
+			query: {
+				...q,
+				with: withOf([
+					cte(source, query),
+					...unfounded.map(
+						(u): Cte => ({
+							name: u.name,
+							materialized: "MATERIALIZED",
+							query: u.founded(
+								select(
+									distinctCore(
+										mapNonEmpty(u.key, (k, i) => targetAs(column(k), unitKeyColumn(i))),
+										[cteRefAs(source, alias)],
+										[]
+									)
+								)
+							)
+						})
+					)
+				])
+			}
+		}
 	})
-	const joined = leastJoin(read, lineage, column, at)
+	const unfounded = admissions.flatMap((a, i) =>
+		a.kind === "unfounded"
+			? [{ ...a, name: `${at}_load_founded${String(i)}`, alias: `${at}_load_founded${String(i)}_k` }]
+			: []
+	)
+	const admits: ReadonlyArray<Expr> = [
+		...admissions.flatMap((a) => (a.kind === "holds" ? [a.expr] : [])),
+		...unfounded.map((u) => not({ kind: "isNotNull", expr: col(u.alias, unitKeyColumn(0)) }))
+	]
+	const least = leastJoin(read, lineage, column, at)
+	/**
+	 * Each sealed unit's keys another transaction founded among the source's, a MATERIALIZED CTE of the insert's computed
+	 * once (its root's rows less its twin's), anti-joined: none a row's own. Its read is a CTE scan wherever the plan puts
+	 * it, never the twin or the root rescanned per row of the insert.
+	 */
+	const joined = {
+		...least,
+		from: unfounded.reduce<FromItem>(
+			(from, u) =>
+				withStep(from, {
+					kind: "left",
+					source: cteRefAs(u.name, u.alias),
+					on: and(mapNonEmpty(u.key, (k, i) => eq(col(u.alias, unitKeyColumn(i)), column(k))))
+				}),
+			least.from
+		)
+	}
 	const [firstUnique, ...otherUniques] = r.uniques
 	if (firstUnique === undefined) {
 		return rows(
@@ -748,6 +832,12 @@ const admitted = (
 		)
 	)
 }
+
+/** `from` with the join step `step` after its last. */
+export const withStep = (from: FromItem, step: JoinStep): FromItem =>
+	from.kind === "joins"
+		? { ...from, steps: appendNonEmpty(from.steps, step) }
+		: { kind: "joins", first: from, steps: [step] }
 
 /**
  * The insert's rows `read` kept where each is, at its key, the row of the least document its stage states it at
@@ -1802,10 +1892,161 @@ export const loadStageOf = (
 	}
 }
 
+/**
+ * A stratum of a load as its flight sends it, whose rows a load never reads (its refusals are recorded and read by its
+ * checks, LoadStatement `refusals`): `writes`, the CTEs its writes run in, every data-modifying one and each CTE one of
+ * them reads, and nothing else, so no outcome or read-back rider stands in it, sent as WITH those SELECT of no rows
+ * (`stratumStatement`), a statement whose writes are its own top level its one CTE, `load_w`; or `effects`, a select
+ * whose own top level calls a VOLATILE function (a carrier's fill, set_config, write/program/slot-carriers.ts), which
+ * it is sent for, whole.
+ */
+export type StratumWrites =
+	| { readonly kind: "writes"; readonly with: WithClause; readonly names: NameMap }
+	| { readonly kind: "effects"; readonly statement: Select; readonly names: NameMap }
+
+/** The statement a load sends for `stratum`: its writes' CTEs, then a select of no rows, no column and no FROM; or its
+ * effects' select. */
+export const stratumStatement = (stratum: StratumWrites): Select =>
+	stratum.kind === "effects"
+		? stratum.statement
+		: { ...select(provedCore("oneRow", [], [], [lit.bool(false)])), with: stratum.with }
+
+/**
+ * The stratum of the load-form statement `ast` (StratumWrites): a select whose own top level calls a VOLATILE function,
+ * its effects, whole; else its writes as CTEs, a top-level write the last of them, and the CTEs they read, through the
+ * CTEs those read. Every other part of it, an outcome's select and its arms and the CTEs only they read, is dropped,
+ * none of them calling a VOLATILE function, the refusal function among them, whose effect a load never drops (an
+ * internal compiler error names one that would).
+ */
+const stratumOf = (ast: Dml, names: NameMap): StratumWrites => {
+	const volatileIn = (visit: (t: Transform) => void): ReadonlyArray<Expr> => {
+		const found: Array<Expr> = []
+		visit(
+			new Transform({
+				...identityHooks,
+				expr: (e) => {
+					if (isVolatileCall(e) || refuses(e)) {
+						found.push(e)
+					}
+					return e
+				}
+			})
+		)
+		return found
+	}
+	if (ast.kind === "select" && volatileIn((t) => t.dml({ ...ast, with: { kind: "none" } })).length > 0) {
+		return { kind: "effects", statement: ast, names }
+	}
+	const written: ReadonlyArray<Cte> =
+		ast.kind === "select"
+			? []
+			: [{ name: "load_w", materialized: "planner", query: { ...ast, with: { kind: "none" } } }]
+	const ctes = [...ctesOfWith(ast.with), ...written]
+	const bodies = new Map(ctes.map((c) => [c.name, c.query] as const))
+	const kept = new Set<string>()
+	const keep = (name: string): void => {
+		const body = bodies.get(name)
+		if (kept.has(name) || body === undefined) {
+			return
+		}
+		kept.add(name)
+		const visit = new Transform({
+			...identityHooks,
+			fromSource: (source) => {
+				if (source.kind === "cte") {
+					keep(source.name)
+				}
+				return source
+			}
+		})
+		if (body.kind === "select") {
+			visit.select(body)
+		} else {
+			visit.cteBody(body)
+		}
+	}
+	for (const c of ctes) {
+		if (c.query.kind !== "select") {
+			keep(c.name)
+		}
+	}
+	const [lost] = ctes.flatMap((c) =>
+		!kept.has(c.name) && c.query.kind === "select"
+			? volatileIn((t) => {
+					if (c.query.kind === "select") {
+						t.select(c.query)
+					}
+				})
+			: []
+	)
+	if (lost !== undefined) {
+		return defect(
+			`a load's stratum drops a CTE no write reads that calls a VOLATILE function, whose effect it would lose: ${exprText(lost)}`
+		)
+	}
+	const [first, ...rest] = ctes.filter((c) => kept.has(c.name))
+	return first === undefined
+		? defect(`a load's stratum neither writes nor has an effect: ${printStatement(ast)}`)
+		: {
+				kind: "writes",
+				with: { kind: "ctes", recursive: ast.with.kind === "ctes" && ast.with.recursive, ctes: [first, ...rest] },
+				names
+			}
+}
+
+/**
+ * How each insert whose key reads the stage `stage` reads it (load/ingest.ts KeyRead), the inserts of the load
+ * (`inserts`, each with its RowLineage) over the relations it inserts into (`relations`, by their tables): each column of the insert's
+ * key, the stage column its value is, through casts, or, a value no stage column is, its fixed bytes: a digest's 32 (a
+ * sha256 call over the row), or its type's typlen (schema/representability.ts typlens). A key column of neither is an
+ * internal compiler error naming it, since no credit map's bound could count it.
+ */
+export const keyReadsOf = (
+	stage: LoadStage,
+	inserts: ReadonlyArray<LoadInsert>,
+	relations: ReadonlyMap<string, LoadRelation>
+): ReadonlyArray<KeyRead> => {
+	const columns = new Map(stage.columns.map((c, i) => [c.name, i] as const))
+	const byName = new Map([...relations.values()].map((r) => [r.relation, r] as const))
+	const peeled = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? peeled(e.expr) : e)
+	return inserts.flatMap((insert) => {
+		if (insert.lineage.stage.name !== stage.table.name) {
+			return []
+		}
+		const relation = defined(byName.get(insert.relation), `the relation ${insert.relation} a load inserts into`)
+		return [
+			mapNonEmpty(insert.lineage.key, (k): KeyRead[number] => {
+				const value = peeled(k.value)
+				const column =
+					value.kind === "column" && value.table === lineageAlias ? columns.get(value.column) : undefined
+				if (column !== undefined) {
+					return { kind: "column", column }
+				}
+				if (value.kind === "call" && value.fn.kind === "builtin" && value.fn.name === "sha256") {
+					return { kind: "fixed", bytes: sha256Octets }
+				}
+				const type = defined(
+					relation.key.find((c) => c.column === k.column),
+					`the key column ${k.column} of ${insert.relation}`
+				).kind.type
+				const bytes = fixedSizes.get(type.kind === "catalog" ? type.type.name : "vector")
+				return bytes !== undefined
+					? { kind: "fixed", bytes }
+					: defect(
+							`the key column ${k.column} of ${insert.relation}, which a load inserts from stage ${stage.table.name}, is neither a stage column, a digest nor of a fixed size, so no credit map's bound counts it`
+						)
+			})
+		]
+	})
+}
+
+/** The typlen of each fixed-size builtin type (schema/representability.ts typlens), by its name. */
+const fixedSizes: ReadonlyMap<string, number> = new Map(Object.entries(typlens))
+
 /** A load's flight: its per-call statements in the load's form, each with the inserts it holds, and its stages. */
 export interface LoadFlight {
 	readonly statements: ReadonlyArray<{
-		readonly placed: PlacedStatement
+		readonly stratum: StratumWrites
 		readonly inserts: ReadonlyArray<LoadInsert>
 		readonly refusals: LoadStatement["refusals"]
 	}>
@@ -1814,8 +2055,8 @@ export interface LoadFlight {
 
 /**
  * The load's flight of a per-call flight `flight` and its stages `staged` (write/program/stages.ts stagedFlight): each
- * statement of its own in the load's form (`loadStatement`), a read-back dropped (a load answers no read), and each
- * input's load stage.
+ * statement of its own in the load's form (`loadStatement`) as the stratum it sends (`stratumOf`), a read-back dropped
+ * (a load answers no read), and each input's load stage.
  */
 export const loadFlight = (
 	flight: ReadonlyArray<PlacedStatement>,
@@ -1859,7 +2100,7 @@ export const loadFlight = (
 				return statement.kind === "select" ? statement : defect("a select stays a select")
 			}
 		})
-		return [{ placed, inserts, refusals }]
+		return [{ stratum: stratumOf(placed.ast, placed.names), inserts, refusals }]
 	})
 	const byName = new Map([...relations.values()].map((r) => [r.relation, r.fields] as const))
 	return {
