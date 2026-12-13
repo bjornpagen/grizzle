@@ -246,3 +246,38 @@ export const deleteTargetReadsOf = (plan: Read): ReadonlyArray<string> =>
 				)
 			: []
 	})
+
+/** The scans a deleter's cursor may read its relation by: an index's, alone or by a bitmap of it. */
+const keyedScans: ReadonlySet<string> = new Set([
+	"Index Scan",
+	"Index Only Scan",
+	"Bitmap Heap Scan"
+])
+
+/** The nodes a cursor's plan may hold between its LockRows and its read of the relation: the join and its fence. */
+const passing: ReadonlySet<string> = new Set(["Nested Loop", "Subquery Scan"])
+
+/**
+ * How a deleter's cursor plan breaks its shape, each a path of node types: its top a LockRows, and every read of
+ * `relation` under it an index's (keyedScans) with no node but a Nested Loop or its probe's fence (a Subquery Scan)
+ * between them, so the rows it locks are read by their keys, each where the cursor stands, never materialized, sorted or
+ * hashed first; and at least one such read.
+ */
+export const cursorBreaksOf = (plan: Read, relation: string): ReadonlyArray<string> => {
+	const walk = (n: Read, path: ReadonlyArray<string>): ReadonlyArray<string> => {
+		const here = [...path, n["Node Type"]]
+		const own =
+			n["Relation Name"] === relation && scans(n)
+				? keyedScans.has(n["Node Type"]) && Arr.every(path, (t) => passing.has(t))
+					? []
+					: [Arr.join(here, " > ")]
+				: []
+		return [...own, ...Arr.flatMap(n.Plans ?? [], (child) => walk(child, here))]
+	}
+	const reads = Arr.filter(nodesOf(plan), (n) => n["Relation Name"] === relation && scans(n))
+	return [
+		...(plan["Node Type"] === "LockRows" ? [] : [`${plan["Node Type"]} at the top, not LockRows`]),
+		...(reads.length === 0 ? [`no read of ${relation}`] : []),
+		...Arr.flatMap(plan.Plans ?? [], (child) => walk(child, []))
+	]
+}

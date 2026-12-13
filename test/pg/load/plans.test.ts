@@ -32,7 +32,12 @@ import {
 import { bounded } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { deletersOf, loadPlans, type Store } from "#test/support/load/explain.ts"
-import { deleteTargetReadsOf, type Read, refusedReadsOf } from "#test/support/load/probes.ts"
+import {
+	cursorBreaksOf,
+	deleteTargetReadsOf,
+	type Read,
+	refusedReadsOf
+} from "#test/support/load/probes.ts"
 import { servedLoadsOf } from "#test/support/served-load.ts"
 import { ownerSession, Substrate, type SubstrateCase } from "#test/support/substrate/substrate.ts"
 
@@ -100,7 +105,15 @@ const probedIn = (situation: Situation, side: SubstrateCase<Installed>) =>
 						? []
 						: [`${Arr.join(probes, "; ")} in ${Str.slice(0, 240)(text)}`]
 				}),
-				deletes: Arr.flatMap(plans, ({ plan }) => deleteTargetReadsOf(plan))
+				deletes: Arr.flatMap(plans, ({ plan }) => deleteTargetReadsOf(plan)),
+				cursors: Arr.flatMap(plans, (p) =>
+					p.kind === "cursor"
+						? Arr.map(
+								cursorBreaksOf(p.plan, p.table),
+								(b) => `${b} in ${Str.slice(0, 240)(p.text)}`
+							)
+						: []
+				)
 			}
 		}),
 		Substrate,
@@ -119,11 +132,16 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 				Effect.gen(function* () {
 					c.note(situation)
 					const side = yield* shelved(situation) ? shelf : lineage
-					const { refused, deletes } = yield* probedIn(situation, side)
+					const { refused, deletes, cursors } = yield* probedIn(situation, side)
 					assert.deepEqual(
 						Arr.filter(deletes, (read) => !Str.startsWith("Tid Scan of ")(read)),
 						[],
 						"every DELETE of a stored relation reads its target by tuple id"
+					)
+					assert.deepEqual(
+						cursors,
+						[],
+						"every deleter's cursor locks the rows an index read of its relation reaches, nothing between them but its join and its fence"
 					)
 					assert.deepEqual(
 						refused,
@@ -141,6 +159,12 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/tid-delete.ts",
+				original: "\t\t\t\t[and(mapNonEmpty(key, (k) => eq(col(stored, k), col(given, k))))]\n",
+				replacement: "\t\t\t\t[]\n",
+				why: "A deleter whose probe reads S apart from the row handed it, the fenced read taking no parameter of it, is planned once and kept across the cursor's join, a Materialize over a scan of S between the LockRows and S: the rows it locks are no index read's at the row the cursor stands on."
+			},
 			{
 				file: "packages/engine/src/load/derive.ts",
 				original:

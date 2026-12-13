@@ -30,11 +30,18 @@ export interface PlanNode {
 	readonly Plans?: ReadonlyArray<PlanNode>
 }
 
-/** One statement of a load file and its generic plan. */
-export interface LoadPlan {
-	readonly text: string
-	readonly plan: PlanNode
-}
+/**
+ * One statement of a load file, or of a deleter it calls, and its generic plan: a `statement`, or a deleter's `cursor`,
+ * its keyed read of the stored relation `table` (its name) whose rows it locks for its DELETE WHERE CURRENT OF.
+ */
+export type LoadPlan =
+	| { readonly kind: "statement"; readonly text: string; readonly plan: PlanNode }
+	| {
+			readonly kind: "cursor"
+			readonly text: string
+			readonly plan: PlanNode
+			readonly table: string
+	  }
 
 /** Every statement of `form` a load plans: its guards, strata, refills (each its two statements, then its measure),
  * checks, cut and truncate, in that order. */
@@ -95,15 +102,19 @@ const explained = (
 	session: RawSession,
 	sql: string,
 	parameters: number
-): Effect.Effect<LoadPlan, SqlError> =>
+): Effect.Effect<Extract<LoadPlan, { readonly kind: "statement" }>, SqlError> =>
 	Effect.map(
 		session.values(
 			`EXPLAIN (GENERIC_PLAN, FORMAT JSON) ${sql}`,
 			Array.from({ length: parameters }, () => null)
 		),
-		(rows): LoadPlan => {
+		(rows) => {
 			const [plan] = trusted<ReadonlyArray<{ readonly Plan: PlanNode }>>(rows[0]?.[0])
-			return { text: sql, plan: defined(plan, "EXPLAIN (FORMAT JSON)'s one plan").Plan }
+			return {
+				kind: "statement" as const,
+				text: sql,
+				plan: defined(plan, "EXPLAIN (FORMAT JSON)'s one plan").Plan
+			}
 		}
 	)
 
@@ -232,7 +243,11 @@ const deleterPlans = (
 								)
 							}
 							const queries = yield* Effect.forEach(cursors, ({ sql, params }) =>
-								explained(session, sql, params)
+								Effect.map(explained(session, sql, params), (plan): LoadPlan => ({
+									...plan,
+									kind: "cursor",
+									table: each.table.name
+								}))
 							)
 							const deleted = yield* explained(
 								session,
@@ -240,7 +255,7 @@ const deleterPlans = (
 								0
 							)
 							yield* session.query(`CLOSE ${quoteIdent(each.cursor)}`, [])
-							return Arr.map([...queries, deleted], (plan) => ({
+							return Arr.map([...queries, deleted], (plan): LoadPlan => ({
 								...plan,
 								text: `[${mode.label}] ${plan.text}`
 							}))
