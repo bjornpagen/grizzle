@@ -380,8 +380,8 @@ export const aSessionTableLeadsItsJoinOrIsHashedNeverTheInnerOfANestedLoop = pro
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "	sessionsUnparameterized(\n",
-				replacement: "	;(() => undefined)(\n",
+				original: "	sessionsUnparameterized([...clauses",
+				replacement: "	;(() => undefined)([...clauses",
 				why: "A session table read at an enclosing level's value binds: its scan takes a parameter, so its hash is built again at every rescan of the sub-link or LATERAL holding it, the table read whole for each row before it."
 			},
 			{

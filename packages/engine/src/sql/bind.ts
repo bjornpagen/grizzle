@@ -214,6 +214,7 @@ import {
 	foldedCore,
 	passesThrough,
 	printExpr,
+	printObjectName,
 	printPlannedQuery,
 	printStatement
 } from "#compiler/sql/print.ts"
@@ -4798,14 +4799,22 @@ const levelJoins = (
 			...antis.flatMap((a) => (a.session ? [a.item.alias] : []))
 		])
 	]
-	sessionsUnparameterized(
-		[...clauses, ...antis.flatMap((a) => a.on)],
-		sessions,
-		items,
-		classes
-	)
-	return sessionsHashed(built.member, sessions)
+	/** Each item of the level named for a refusal: its alias, and what it reads, a stored or session table by name. */
+	const named = new Map<string, string>([
+		...bound.map((b): readonly [string, string] => [b.item.alias, `${b.item.alias} (${sourceNamed(b.source)})`]),
+		...antis.map((a): readonly [string, string] => [a.item.alias, `${a.item.alias} (an anti join's item)`])
+	])
+	const name = (alias: string): string => named.get(alias) ?? alias
+	const site = `, at the level of ${[...named.values()].join(", ")}`
+	sessionsUnparameterized([...clauses, ...antis.flatMap((a) => a.on)], sessions, items, classes, name, site)
+	return sessionsHashed(built.member, sessions, name, site)
 }
+
+/** What a bound source reads, as a refusal names it: a table by its name, else its kind. */
+const sourceNamed = (source: FromSource): string =>
+	source.kind === "read" || source.kind === "table" || source.kind === "probe"
+		? printObjectName(source.table)
+		: `a ${source.kind}`
 
 /**
  * Whether every session table of a level (`sessions`, their aliases) is read free of any parameter: no clause reads one
@@ -4820,14 +4829,16 @@ const sessionsUnparameterized = (
 	clauses: ReadonlyArray<Expr>,
 	sessions: ReadonlyArray<string>,
 	items: ReadonlySet<string>,
-	classes: LevelClasses
+	classes: LevelClasses,
+	name: (alias: string) => string,
+	site: string
 ): void => {
 	for (const c of clauses.filter((x) => !sublinked(x))) {
 		const read = [...qualifiersOf(c)]
 		const session = read.find((a) => sessions.includes(a))
 		if (session !== undefined && read.some((a) => !items.has(a)) && read.every((a) => a === session || !items.has(a))) {
 			defect(
-				`the session table ${session} read at a value of an enclosing level, a parameter of its scan, which a hash of it is built again at: state the value as a column of an item of its level, a join clause (sql/bind.ts SessionTable)`
+				`the session table ${name(session)} read at a value of an enclosing level, a parameter of its scan, which a hash of it is built again at: state the value as a column of an item of its level, a join clause (sql/bind.ts SessionTable)${site}`
 			)
 		}
 	}
@@ -4836,7 +4847,7 @@ const sessionsUnparameterized = (
 		const values = classes.fixed.get(classes.root(m)) ?? []
 		if (session !== undefined && values.some((v) => qualifiersOf(v).size > 0)) {
 			defect(
-				`the session table ${session} read at a value of an enclosing level its class fixes, a parameter of its scan (sql/bind.ts SessionTable)`
+				`the session table ${name(session)} read at a value of an enclosing level its class fixes, a parameter of its scan (sql/bind.ts SessionTable)${site}`
 			)
 		}
 	}
@@ -4856,16 +4867,18 @@ const memberAliases = (member: JoinMember<AccessIndexRequest>): ReadonlyArray<st
  */
 const sessionsHashed = (
 	member: JoinMember<AccessIndexRequest>,
-	sessions: ReadonlyArray<string>
+	sessions: ReadonlyArray<string>,
+	name: (alias: string) => string,
+	site: string
 ): JoinMember<AccessIndexRequest> => {
 	if (member.kind === "tree") {
-		sessionsHashed(member.tree.first, sessions)
+		sessionsHashed(member.tree.first, sessions, name, site)
 		for (const j of member.tree.joined) {
-			sessionsHashed(j.member, sessions)
+			sessionsHashed(j.member, sessions, name, site)
 			const inner = memberAliases(j.member).filter((a) => sessions.includes(a))
 			if (j.join !== "hash" && isNonEmpty(inner)) {
 				return defect(
-					`the session table ${inner.join(", ")} on the inner side of a ${j.join === "memoize" ? "memoized " : ""}nested loop, read whole for each row before it: a session table leads its join or is the hashed side of a hash join (sql/bind.ts SessionTable)`
+					`the session table ${inner.map(name).join(", ")} on the inner side of a ${j.join === "memoize" ? "memoized " : ""}nested loop, read whole for each row before it: a session table leads its join or is the hashed side of a hash join, joined to an item of its level by an equality (sql/bind.ts SessionTable)${site}`
 				)
 			}
 		}
