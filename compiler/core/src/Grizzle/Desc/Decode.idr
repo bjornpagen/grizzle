@@ -229,11 +229,12 @@ pattern h j = do
   ms <- object h j
   [| MkPattern (field ms h "source" string) (field ms h "flags" flags) |]
   where
-    ||| The flags as a set: a flag twice or out of order writes back otherwise, and is refused there.
+    ||| The flags as a set of `s` and `u`: a flag twice, out of order or a missing `u` writes back otherwise, and is
+    ||| refused there.
     flags : Here -> Json -> Reading PatternFlags
     flags h' j' = do
-      fs <- elements (word ["i", "m", "s", "u", "v"] id) h' j'
-      Got (MkPatternFlags (elem "i" fs) (elem "m" fs) (elem "s" fs) (elem "u" fs) (elem "v" fs))
+      fs <- elements (word ["s", "u"] id) h' j'
+      Got (MkPatternFlags (elem "s" fs))
 
 type : Nat -> Here -> Json -> Reading TypeDesc
 type Z h _ = deep h

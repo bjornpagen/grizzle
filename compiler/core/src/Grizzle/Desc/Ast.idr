@@ -221,22 +221,17 @@ public export
 data EnumSubsetDesc = SubsetEvery | SubsetSome (NonEmpty Name)
 
 ||| A regular expression's flag (arkregex's and ECMAScript's).
-||| A pattern's flags (arkregex's and ECMAScript's), each set or not: a set of at most five, so no flag twice.
+||| A pattern's flags: `u` always (it fixes the escape grammar and reads code points), and `s` or not (whether `.`
+||| matches a line terminator). The one choice is the one field, so no other flag and no missing `u` is expressible.
 public export
 record PatternFlags where
   constructor MkPatternFlags
-  i : Bool
-  m : Bool
   s : Bool
-  u : Bool
-  v : Bool
 
 ||| The flags' wire texts, in their canonical order.
 public export
 patternFlagTexts : PatternFlags -> List String
-patternFlagTexts f =
-  (if f.i then ["i"] else []) ++ (if f.m then ["m"] else []) ++ (if f.s then ["s"] else [])
-  ++ (if f.u then ["u"] else []) ++ (if f.v then ["v"] else [])
+patternFlagTexts f = if f.s then ["s", "u"] else ["u"]
 
 ||| An arkregex pattern: its source and its flags (a set).
 public export

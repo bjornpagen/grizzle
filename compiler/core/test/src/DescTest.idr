@@ -427,8 +427,7 @@ attr : String -> TypeDesc -> AttributeDesc
 attr n t = MkAttribute (nm n) t
 
 text : TypeDesc
-text = TypeText [ MkPattern "^a+$" (MkPatternFlags True False False False True)
-                , MkPattern "b" (MkPatternFlags True True True True False) ] (BytesAtMost (si 64))
+text = TypeText [MkPattern "^a+$" (MkPatternFlags False), MkPattern "b" (MkPatternFlags True)] (BytesAtMost (si 64))
 
 ||| Every type arm, every scalar kind among them.
 types : List TypeDesc

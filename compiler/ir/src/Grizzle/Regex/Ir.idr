@@ -1,7 +1,7 @@
 ||| grizzle's pattern grammar and its regex IR.
 |||
-||| A pattern is a Desc string with its flags, read as ECMAScript reads a RegExp source under the flag `u` (and `s`
-||| where stated, making `.` every code point; `i`, `m` and `v` are refused), cut to the regular
+||| A pattern is a Desc string with its flags, read as ECMAScript reads a RegExp source under the flag u (always) and s
+||| where stated, making `.` every code point, cut to the regular
 ||| subset PostgreSQL 19's ARE can state with the same meaning: literals and escapes, classes and ranges, `\d`, `\w`
 ||| and their complements, `.`, groups, `|`, `^` and `$` (the whole text's start and end), and greedy `?`, `*`, `+` and
 ||| `{m}`, `{m,}`, `{m,n}` of any whole-number counts in order. Everything else ECMAScript reads is refused here,
@@ -1177,31 +1177,18 @@ parseTokens (TQuant at text m x lazy :: ts) cur stack = case cur.items of
     else parseTokens ts ({ items := IQuantified (repeatNode n m x) :: rest } cur) stack
   _ => RefusedPattern (MkPatternFault at text NothingToRepeat)
 
-||| What a pattern's flags make of `.`: the flag `u` is required (it fixes the escape grammar and reads code points),
-||| `s` makes `.` every code point; `i`, `m` and `v` are outside the grammar (`i` would need case-insensitive matching on both
-||| sides, `m` makes `^`/`$` line anchors, `v` changes the class syntax).
+||| What a pattern's flags make of `.`: under `s` every code point, else every code point but a line terminator.
 public export
-data DotOf : Type where
-  DotIs : CharSet -> DotOf
-  FlagsRefused : PatternFault -> DotOf
-
-public export
-dotOfFlags : PatternFlags -> DotOf
-dotOfFlags f =
-  if f.i then FlagsRefused (MkPatternFault 0 "i" FlagOutsideGrammar)
-  else if f.m then FlagsRefused (MkPatternFault 0 "m" FlagOutsideGrammar)
-  else if f.v then FlagsRefused (MkPatternFault 0 "v" FlagOutsideGrammar)
-  else if not f.u then FlagsRefused (MkPatternFault 0 "" UnicodeFlagMissing)
-  else DotIs (if f.s then textUniverse else dotSet)
+dotOfFlags : PatternFlags -> CharSet
+dotOfFlags f = if f.s then textUniverse else dotSet
 
 ||| Reads a pattern of grizzle's grammar under its flags into its IR, or refuses the first construct outside it.
 public export
 parseRegex : PatternFlags -> String -> RegexParse
-parseRegex flags src = case dotOfFlags flags of
-  FlagsRefused e => RefusedPattern e
-  DotIs dot =>
-    let cs = unpack src
-        n = len cs
-    in case tokens dot n (len cs) cs (leSelf cs) [] of
-         LexFault e => RefusedPattern e
-         LexedTokens ts => parseTokens ts (MkFrame 0 [] []) []
+parseRegex flags src =
+  let dot = dotOfFlags flags
+      cs = unpack src
+      n = len cs
+  in case tokens dot n (len cs) cs (leSelf cs) [] of
+       LexFault e => RefusedPattern e
+       LexedTokens ts => parseTokens ts (MkFrame 0 [] []) []
