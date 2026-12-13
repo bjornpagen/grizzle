@@ -26,11 +26,15 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { dbChangeFrame, dbReadFrame } from "#adapter/db/context.ts"
 import { memberCalls } from "#adapter/db/handles.ts"
 import {
 	type BatchOutcome,
+	type Frame,
+	frameNames,
 	nothingImmediate,
 	oneShotStatement,
+	transactionFrameClock,
 	writeFrame
 } from "#adapter/wire/batch.ts"
 import type { Advice } from "#compiler/core/advice.ts"
@@ -82,15 +86,20 @@ interface Sent {
 
 /**
  * One call: its program's name, whether it reads or writes, the statements of the Db's prologue it executed (its
- * ledger's fence and its snapshot's guard, which every Db transaction sends), every other statement it executed, in
- * order, its scope (advice.ts LawScope, every statement it may send) and the plans of the scope's statements under the
- * advice its frame held.
+ * ledger's fence and its snapshot's guard, which every Db transaction sends), every statement it executed past its
+ * frame (wire/batch.ts frameNames: neither its prologue's nor what its frame sends after them), in order, its scope
+ * (advice.ts LawScope, every statement it may send) and the plans of the scope's statements under the advice its frame
+ * held.
  */
 export interface Called {
 	readonly program: string
 	readonly kind: "read" | "write"
 	readonly prologue: number
-	/** The statements past its prologue the compiler states the call sends (runtime/write/flight.ts ServedWrite `sends`), a read's one. */
+	/** The statements of its frame's trail it executed (wire/batch.ts frameNames): a write's Immediate and xid read. */
+	readonly trail: number
+	/** Whether its program sends an Immediate before COMMIT (runtime/write/flight.ts WriteImmediate), a read's none. */
+	readonly immediate: "none" | "set"
+	/** The statements past its frame the compiler states the call sends (runtime/write/flight.ts ServedWrite `sends`), a read's one. */
 	readonly stated: number
 	readonly sent: ReadonlyArray<Sent>
 	readonly scope: LawScope
@@ -150,6 +159,8 @@ interface Judged {
 	readonly kind: "read" | "write"
 	readonly stated: number
 	readonly prologue: number
+	readonly trail: number
+	readonly immediate: "none" | "set"
 	readonly sent: Arr.NonEmptyReadonlyArray<Sent>
 	readonly scope: LawScope
 	readonly advice: Advice
@@ -158,7 +169,7 @@ interface Judged {
 	readonly nothingRecorded: NothingRecorded
 }
 
-/** The statements one call sent past its prologue as its scope's statements, each by its prepared name. */
+/** The statements one call sent past its frame as its scope's statements, each by its prepared name. */
 const scopeStatements = (
 	sent: Arr.NonEmptyReadonlyArray<Sent>
 ): Arr.NonEmptyReadonlyArray<ScopeStatement> =>
@@ -223,21 +234,36 @@ const observed = (
 				}
 				return executed
 			})
-		const prologue: ReadonlySet<string> = new Set([
-			ctx.prologue.fence.text.name,
-			ctx.prologue.enter.name
-		])
-		/** What a call executed past its prologue, and how many of its prologue's statements it executed. */
-		const pastPrologue = (program: string, executed: ReadonlyArray<Sent>) => ({
-			prologue: Arr.filter(executed, (e) => prologue.has(e.name)).length,
-			sent: Arr.match(
-				Arr.filter(executed, (e) => !prologue.has(e.name)),
-				{
-					onEmpty: () => assert.fail(`${program} sent no statement past its prologue`),
-					onNonEmpty: (sent) => sent
-				}
+		/**
+		 * What a call in `frame` executed past its frame, and how many of its prologue's and its trail's statements it
+		 * executed: its flight is the frame's prologue, the call's own statements and the frame's trail, in that order
+		 * (wire/batch.ts frameNames), each frame step stripped as the flight's exact prefix and suffix, so a frame step,
+		 * the write's Immediate and a committing transaction's xid read among them, is never counted as the call's, a
+		 * call's statement named as a frame step stays the call's, and a frame step missing, repeated or out of place
+		 * fails the call.
+		 */
+		const pastFrame = (program: string, frame: Frame, executed: ReadonlyArray<Sent>) => {
+			const names = frameNames(frame)
+			const head = Arr.map(Arr.take(executed, names.prologue.length), (e) => e.name)
+			const tail = Arr.map(Arr.takeRight(executed, names.trail.length), (e) => e.name)
+			assert.deepEqual(
+				head,
+				[...names.prologue],
+				`${program}'s flight begins with its frame's prologue`
 			)
-		})
+			assert.deepEqual(tail, [...names.trail], `${program}'s flight ends with its frame's trail`)
+			return {
+				prologue: names.prologue.length,
+				trail: names.trail.length,
+				sent: Arr.match(
+					executed.slice(names.prologue.length, executed.length - names.trail.length),
+					{
+						onEmpty: () => assert.fail(`${program} sent no statement past its frame`),
+						onNonEmpty: (sent) => sent
+					}
+				)
+			}
+		}
 		const judged: Array<Judged> = []
 		const reads = [
 			...Arr.map(s.reads, (read, at) => ({
@@ -262,12 +288,18 @@ const observed = (
 					? assert.fail(`${read.program} loads as one read`)
 					: loadedRead.read.advice
 			const compiled = yield* servedRead(installed, role, b.programs[read.program], read.program)
-			const { prologue: inPrologue, sent } = pastPrologue(read.program, executed)
+			const {
+				prologue: inPrologue,
+				trail,
+				sent
+			} = pastFrame(read.program, dbReadFrame(ctx, advice), executed)
 			judged.push({
 				program: read.program,
 				kind: "read",
 				stated: 1,
 				prologue: inPrologue,
+				trail,
+				immediate: "none",
 				sent,
 				scope: {
 					...compiled.scope,
@@ -292,11 +324,7 @@ const observed = (
 				loadedWrite.kind === "change" && loadedWrite.variants.kind === "change"
 					? loadedWrite.variants.change.entry.program
 					: assert.fail(`${write.program} loads as one change`)
-			/** The statement the write sends last before COMMIT, which states what it checks there and plans nothing
-			 * (runtime/write/flight.ts WriteImmediate), a step of its frame as BEGIN and COMMIT are. */
-			const immediate = program.immediate.kind === "set" ? program.immediate.text.name : undefined
-			const executedAll = yield* executedBy(call(1).pipe(bounded))
-			const executed = Arr.filter(executedAll, (e) => e.name !== immediate)
+			const executed = yield* executedBy(call(1).pipe(bounded))
 			/** A call of one row binds its inputs (engine runtime/write/transport.ts transportOf), so its advice is
 			 * the bound transport's. */
 			const advice = program.advice.bound
@@ -308,12 +336,22 @@ const observed = (
 				advice,
 				"bound"
 			)
-			const { prologue: inPrologue, sent } = pastPrologue(write.program, executed)
+			const {
+				prologue: inPrologue,
+				trail,
+				sent
+			} = pastFrame(
+				write.program,
+				{ ...dbChangeFrame(ctx, program.immediate, transactionFrameClock), advice },
+				executed
+			)
 			judged.push({
 				program: write.program,
 				kind: "write",
 				stated: program.sends,
 				prologue: inPrologue,
+				trail,
+				immediate: program.immediate.kind,
 				sent,
 				scope,
 				advice,
@@ -361,6 +399,8 @@ const observed = (
 								program: j.program,
 								kind: j.kind,
 								prologue: j.prologue,
+								trail: j.trail,
+								immediate: j.immediate,
 								stated: j.stated,
 								sent: j.sent,
 								scope: j.scope,
