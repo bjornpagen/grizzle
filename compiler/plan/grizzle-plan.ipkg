@@ -1,0 +1,10 @@
+package grizzle-plan
+
+-- The optimizer, plan nodes, enumeration, selection, the physical DAG and its projection to SQL and plan advice.
+-- Modules are listed as they land on next, each only once `idris2 --check` passes (ruling 1, 13 Dec); the
+-- module map is research IDRIS-NEON-FILES/MODULES.md (architecture v6 section 12.3, with docs/names.md's names).
+
+depends = grizzle-core
+        , grizzle-ir
+        , grizzle-analysis
+sourcedir = "src"

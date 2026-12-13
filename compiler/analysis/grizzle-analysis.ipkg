@@ -1,0 +1,9 @@
+package grizzle-analysis
+
+-- Closure, bounds, cover, indexes, entailment, the delta calculus and storage, robustness against READ COMMITTED, access proofs.
+-- Modules are listed as they land on next, each only once `idris2 --check` passes (ruling 1, 13 Dec); the
+-- module map is research IDRIS-NEON-FILES/MODULES.md (architecture v6 section 12.3, with docs/names.md's names).
+
+depends = grizzle-core
+        , grizzle-ir
+sourcedir = "src"
