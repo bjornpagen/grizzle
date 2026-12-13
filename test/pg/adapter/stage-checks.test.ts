@@ -126,7 +126,8 @@ const replyStage = Effect.gen(function* () {
 		],
 		checks: [
 			{ kind: "row", columns: [0, 1, 2, 3], type: namedType(installedTypes(schema), "reply", []) }
-		]
+		],
+		armed: [1, 2, 3]
 	}
 	return { schema: at, stage: stageTexts(copy, fence) }
 })

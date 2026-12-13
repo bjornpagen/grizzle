@@ -155,8 +155,8 @@ export interface Refilled {
 /**
  * What a restricted refill's statements return of each row they changed, a refill delta's columns (load/types.ts
  * RefillDelta): the least document whose rows touched its unit (`document`), the staged row's at its key; the upsert's
- * RETURNING, the row's columns before it (`old.*`) then after it (`new.*`), each in S's column order: an insert has no
- * old row, which a column of S's key, never NULL in a row, being NULL tells (load/derive.ts splits them). A row the
+ * RETURNING, the row it wrote (`new.*`), in S's column order; the row an update replaced is read beside it in the
+ * statement's one snapshot, by S's key (load/derive.ts `stood`), so no side is told by a NULL. A row the
  * upsert leaves as it was returns nothing.
  * `side`, the column of a refill delta (load/types.ts RefillDelta) telling each of its rows' state (`refillSides`).
  */
@@ -259,7 +259,7 @@ const refillColumns = (create: CreateStoredTable, key: ReadonlyArray<string>) =>
  *   INSERT INTO <S> AS t (<columns>) SELECT s.<c>::<type>, … FROM <staged> AS s WHERE <admits>
  *     ON CONFLICT (<key>) DO UPDATE SET <c> = EXCLUDED.<c>, …
  *       WHERE record_image_ne(ROW(t.<rest>), ROW(EXCLUDED.<rest>))
- *     RETURNING old.*, new.*
+ *     RETURNING new.*
  *
  * No join of S stands in it: each staged row meets S's row at its key by the arbiter's probe of S's primary key's
  * index, PostgreSQL's ON CONFLICT, so no plan reads S whole whatever it estimates of the staged rows (a MERGE joins
@@ -316,10 +316,7 @@ export const keyedRefillOf = (
 					}
 				: { kind: "doNothing" }
 		},
-		returning: [
-			...columns.map((c) => target_({ kind: "returning", side: "old", column: c })),
-			...columns.map((c) => target_({ kind: "returning", side: "new", column: c }))
-		]
+		returning: columns.map((c) => target_({ kind: "returning", side: "new", column: c }))
 	}
 	return { upsert, staging: source.staging, dropped: source.dropped, refused: source.refused }
 }

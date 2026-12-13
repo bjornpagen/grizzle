@@ -981,6 +981,12 @@ export interface StageCopy {
 	readonly stage: string
 	readonly columns: NonEmptyReadonlyArray<StageKind>
 	readonly checks: ReadonlyArray<StageCheck>
+	/**
+	 * The indexes among `columns` of the attributes of a variant's flattened row past its tag, NULL where the row's arm
+	 * holds none there, its arm's design: every other column of the stage, its ordinal and its document, NOT NULL
+	 * (sql/print.ts printStageColumns), so no COPY a login sends stages a NULL where no value of grizzle's holds one.
+	 */
+	readonly armed: ReadonlyArray<number>
 }
 
 /**
@@ -3432,8 +3438,8 @@ export type PlStatement =
 	| {
 			/**
 			 * A load's session table made by its open (physical/ddl/load-apply.ts openFunction), as the open's owner, the
-			 * apply role: `CREATE TEMP TABLE pg_temp.<name> (<columns>) ON COMMIT DELETE ROWS`, no constraint and no index
-			 * (LoadSessionTable), and, of a stage, `GRANT INSERT ON pg_temp.<name> TO <inserters>`, the one privilege the
+			 * apply role: `CREATE TEMPORARY TABLE pg_temp.<name> (<columns>) ON COMMIT DELETE ROWS`, each column NOT NULL but a
+			 * variant's attributes past its tag (StageCopy `armed`), and no index (LoadSessionTable), and, of a stage, `GRANT INSERT ON pg_temp.<name> TO <inserters>`, the one privilege the
 			 * login's world roles hold of it, by which their COPY fills it. Static SQL of its block, a utility statement PL/pgSQL runs as it is.
 			 */
 			readonly kind: "createSessionTable"

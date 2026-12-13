@@ -294,6 +294,8 @@ interface InputFields {
  */
 interface StagedField {
 	readonly kinds: NonEmptyReadonlyArray<StageKind>
+	/** The indexes among `kinds` of the columns a variant's arm holds (sql/ast.ts StageCopy `armed`), NULL outside it. */
+	readonly armed: ReadonlyArray<number>
 	readonly read: (columns: NonEmptyReadonlyArray<string>) => StagedRead
 	readonly check: ((columns: NonEmptyReadonlyArray<number>) => StageCheck) | "none"
 }
@@ -333,6 +335,7 @@ const stagedField = (names: PhysicalNames, read: FieldRead): StagedField => {
 	const domain = read.check.kind === "domain" ? read.check.domain : cast ? delivered : undefined
 	return {
 		kinds: [{ type: stageTypeOf(names, held), collation: read.definition.collation }],
+		armed: [],
 		read: ([column]) =>
 			cast ? { kind: "cast", column, type: delivered } : { kind: "column", column },
 		check: domain === undefined ? "none" : ([column]) => ({ kind: "domain", column, domain })
@@ -368,6 +371,7 @@ const variantField = (names: PhysicalNames, read: FieldRead): StagedField => {
 	const check = read.check
 	return {
 		kinds: isNonEmpty(kinds) ? kinds : defect("a variant holds its tag"),
+		armed: kinds.slice(1).map((_, i) => i + 1),
 		read: (columns) => ({ kind: "row", columns, type: delivered }),
 		check:
 			check.kind === "domain" ? (columns) => ({ kind: "row", columns, type: check.domain }) : "none"
@@ -432,6 +436,7 @@ export const stagedFlight = (
 			const reads = [...fields.entries()].toSorted(([a], [b]) => compareStrings(a, b))
 			const columns: Array<StageKind> = []
 			const checks: Array<StageCheck> = []
+			const armed: Array<number> = []
 			const at = new Map<string, StagedRead>()
 			for (const [field, read] of reads) {
 				const staged = stagedField(names, read)
@@ -440,6 +445,9 @@ export const stagedFlight = (
 					return columns.length - 1
 				})
 				at.set(field, staged.read(mapNonEmpty(placed, stageColumn)))
+				for (const i of staged.armed) {
+					armed.push(defined(placed[i], "an armed column's place"))
+				}
 				if (staged.check !== "none") {
 					checks.push(staged.check(placed))
 				}
@@ -452,7 +460,8 @@ export const stagedFlight = (
 			const copy: StageCopy = {
 				stage: `grizzle_s_${sha256Base32(wellFormed(`${artifactFormat}\n${k}\n${heading}`))}`,
 				columns: isNonEmpty(columns) ? columns : defect("a copy fills a column"),
-				checks
+				checks,
+				armed
 			}
 			const fills = reads.map(([, read]) => read.fill)
 			return [input, { copy, at, key, label, fills }] as const

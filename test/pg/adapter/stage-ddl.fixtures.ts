@@ -275,16 +275,20 @@ const checkedCount = (drawn: DrawnStage): number =>
 
 /** The StageCopy a drawn case states, under `name`: its columns' kinds, and its admission's checks over the columns
  * after its drawn ones. */
-export const copyOfCase = (name: string, drawn: DrawnStage, schema: string): StageCopy => ({
-	stage: name,
-	columns: Arr.map(drawn.columns, (c): StageKind => ({
-		type: c.kind.type,
-		collation: c.collation
-	})),
-	checks: admissions[drawn.admission].checks(drawn.columns.length - checkedCount(drawn), (type) =>
+export const copyOfCase = (name: string, drawn: DrawnStage, schema: string): StageCopy => {
+	const checks = admissions[drawn.admission].checks(drawn.columns.length - checkedCount(drawn), (type) =>
 		namedType(installedTypes(schema), type, [])
 	)
-})
+	return {
+		stage: name,
+		columns: Arr.map(drawn.columns, (c): StageKind => ({
+			type: c.kind.type,
+			collation: c.collation
+		})),
+		checks,
+		armed: Arr.flatMap(checks, (c) => (c.kind === "row" ? c.columns.slice(1) : []))
+	}
+}
 
 /** Whether a drawn case's admission casts to `positive`, so a Bind of its values may be compared. */
 export const bindsPositive = (drawn: DrawnStage): boolean => admissions[drawn.admission].bound > 0

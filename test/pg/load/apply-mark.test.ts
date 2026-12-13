@@ -334,7 +334,7 @@ export const aLoadsMarkIsUnforgeableByItsLogin = property.exhaust(finite(forgery
 		},
 		{
 			file: "packages/engine/src/physical/ddl/load-apply.ts",
-			original: "\t\t\t\t\t\t{ condition: not(ownedByUs), body: [notOurs(sessionTableName(t))] }\n",
+			original: "\t\t\t\t\t{ condition: not(ownedByUs), body: [notOurs(sessionTableName(t))] }\n",
 			replacement: "",
 			why: "An open that takes a session table of another owner's: the login's view squatting a stage stands, which the apply then reads as the apply role."
 		},

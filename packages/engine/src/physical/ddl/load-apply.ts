@@ -30,6 +30,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	concatNonEmpty,
 	extendNonEmpty,
+	flatMapNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -68,22 +69,22 @@ import {
 import type { ReadCatalog } from "#compiler/sql/bind.ts"
 import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
 import {
+	and,
 	binary,
 	call,
 	cast,
 	col,
 	collationOf,
 	eq,
-	firstNonNull,
+	table as fromTable,
 	lit,
 	namedType,
-	objectName,
 	not,
+	objectName,
 	operandSelect,
 	or,
 	provedCore,
 	provedSelect,
-	table as fromTable,
 	target,
 	types
 } from "#compiler/sql/build.ts"
@@ -194,31 +195,40 @@ const variable = (name: string): Expr => ({ kind: "plVar", name })
 const recutState = sqlstates.grizzleDerivedRecut
 
 /**
- * The owner of the session table `name` into `__stage_owner`: where pg_class holds a plain temporary table of that name
- * in this session's temporary schema, its owner's name, read by the catalog's (relname, relnamespace) key, one index
- * probe; NULL where none stands.
+ * The read of the session table `name` into `__stage_owner`: where pg_class holds a relation of that name in this
+ * session's temporary schema, read by the catalog's (relname, relnamespace) key, one index probe, whether it is a
+ * plain temporary table the current user, the apply role, owns; and FOUND whether any stands, so no NULL tells absence.
  */
 const ownerRead = (name: string): PlStatement => ({
 	kind: "into",
 	statement: provedSelect(
 		"keyed",
-		[target(cast(call("pg_get_userbyid", [col("c", "relowner")]), types.text))],
+		[
+			target(
+				and([
+					eq(cast(col("c", "relkind"), types.text), lit.text("r", types.text)),
+					eq(cast(col("c", "relpersistence"), types.text), lit.text("t", types.text)),
+					eq(
+						cast(call("pg_get_userbyid", [col("c", "relowner")]), types.text),
+						cast({ kind: "user", name: "CURRENT_USER" }, types.text)
+					)
+				])
+			)
+		],
 		[fromTable("pg_catalog", "pg_class", "c")],
 		[
 			eq(col("c", "relname"), lit.text(name, types.text)),
-			eq(col("c", "relnamespace"), call("pg_my_temp_schema", [])),
-			eq(cast(col("c", "relkind"), types.text), lit.text("r", types.text)),
-			eq(cast(col("c", "relpersistence"), types.text), lit.text("t", types.text))
+			eq(col("c", "relnamespace"), call("pg_my_temp_schema", []))
 		]
 	),
 	into: [wrapperVariables.owner]
 })
 
-/** Whether the table `ownerRead` read is the current user's, the apply role's: false where none stands. */
-const ownedByUs: Expr = firstNonNull([
-	eq(variable(wrapperVariables.owner), cast({ kind: "user", name: "CURRENT_USER" }, types.text)),
-	lit.bool(false)
-])
+/** Whether the statement before it found a row (PL/pgSQL's FOUND). */
+const found: Expr = { kind: "plSpecial", name: "FOUND" }
+
+/** Whether the table `ownerRead` found is the apply role's own plain temporary table. */
+const ownedByUs: Expr = variable(wrapperVariables.owner)
 
 /** The refusal of a session table `name` that is no table the open made, 42501. */
 const notOurs = (name: string): PlStatement => ({
@@ -228,12 +238,19 @@ const notOurs = (name: string): PlStatement => ({
 })
 
 /**
- * The probe of one session table `name` (the module's doc): its owner read (`ownerRead`), and 42501 where it is no
- * plain temporary table of this session the apply role, the current user, owns.
+ * The probe of one session table `name` (the module's doc): its read (`ownerRead`), and 42501 where none stands or it
+ * is no plain temporary table of this session the apply role, the current user, owns.
  */
 const stageOwned = (name: string): ReadonlyArray<PlStatement> => [
 	ownerRead(name),
-	{ kind: "if", branches: [{ condition: not(ownedByUs), body: [notOurs(name)] }], else: [] }
+	{
+		kind: "if",
+		branches: [
+			{ condition: not(found), body: [notOurs(name)] },
+			{ condition: not(ownedByUs), body: [notOurs(name)] }
+		],
+		else: []
+	}
 ]
 
 /** A session table's name in pg_temp (sql/ast.ts LoadSessionTable). */
@@ -255,7 +272,7 @@ const sessionTableName = (t: LoadSessionTable): string => {
  */
 const openFunction = (
 	name: ObjectName,
-	tables: ReadonlyArray<LoadSessionTable>,
+	tables: NonEmptyReadonlyArray<LoadSessionTable>,
 	inserters: NonEmptyReadonlyArray<string>
 ): PlFunction => ({
 	kind: "createFunction",
@@ -269,24 +286,21 @@ const openFunction = (
 	security: "DEFINER",
 	advice: noAdvice,
 	body: {
-		declare: [{ name: wrapperVariables.owner, type: types.text }],
-		body: [
-			{ kind: "assign", target: wrapperVariables.owner, value: lit.text("", types.text) },
-			...tables.flatMap((t): ReadonlyArray<PlStatement> => [
-				ownerRead(sessionTableName(t)),
-				{
-					kind: "if",
-					branches: [
-						{
-							condition: not({ kind: "isNotNull", expr: variable(wrapperVariables.owner) }),
-							body: [{ kind: "createSessionTable", table: t, inserters }]
-						},
-						{ condition: not(ownedByUs), body: [notOurs(sessionTableName(t))] }
-					],
-					else: []
-				}
-			])
-		]
+		declare: [{ name: wrapperVariables.owner, type: types.boolean }],
+		body: flatMapNonEmpty(tables, (t): NonEmptyReadonlyArray<PlStatement> => [
+			ownerRead(sessionTableName(t)),
+			{
+				kind: "if",
+				branches: [
+					{
+						condition: not(found),
+						body: [{ kind: "createSessionTable", table: t, inserters }]
+					},
+					{ condition: not(ownedByUs), body: [notOurs(sessionTableName(t))] }
+				],
+				else: []
+			}
+		])
 	}
 })
 
@@ -471,7 +485,7 @@ const applyFunction = (
 				...block.declare,
 				{ name: v.prefix, type: types.text },
 				{ name: v.set, type: types.text },
-				{ name: v.owner, type: types.text },
+				{ name: v.owner, type: types.boolean },
 				{ name: v.document, type: types.integer },
 				{ name: v.side, type: types.text },
 				{ name: v.bytes, type: types.bigint },
@@ -666,11 +680,13 @@ export const addLoadApplies = (
 				? [world]
 				: defect(`login ${load.login}, which loads ${load.member}, enters one role, not ${1 + more.length}`)
 		for (const { form, key } of loadVariants(load)) {
-			const tables: ReadonlyArray<LoadSessionTable> = [
+			const [t0, ...ts]: ReadonlyArray<LoadSessionTable> = [
 				...form.stages.map((s): LoadSessionTable => ({ kind: "stage", copy: s.copy })),
 				...form.tables.map((added): LoadSessionTable => ({ kind: "added", added })),
 				...form.carriers.map((carrier): LoadSessionTable => ({ kind: "carrier", carrier }))
 			]
+			const tables: NonEmptyReadonlyArray<LoadSessionTable> =
+				t0 === undefined ? defect(`the session tables of ${load.member}'s load, one stage at least`) : [t0, ...ts]
 			const openNamed = identity.loadOpen(load.member, key)
 			const applyNamed = identity.loadApply(load.member, key)
 			const open = openFunction(objectName(b.schema, b.name(openNamed)), tables, worlds)
