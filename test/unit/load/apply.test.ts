@@ -27,9 +27,6 @@ import {
 } from "#compiler/load/apply.ts"
 import { docOrdinal } from "#compiler/load/types.ts"
 
-/** A part named by its kind and its place, so an order is read back as names. */
-type Named = string
-
 /** A box: how many of each kind of part, and the refused document. */
 interface Box {
 	readonly stages: number
@@ -41,8 +38,13 @@ interface Box {
 }
 
 /** The parts of a box: its count of each kind, named by kind and place. */
-const partsOf = (n: Box): Parts<Named, Named, Named, Named, Named> => {
-	const named = (kind: string, count: number) => Arr.makeBy(count, (i) => `${kind}${i}`)
+const partsOf = (n: Box): Parts<string, string, string, string, string> => {
+	/** A box's parts of one kind, `count` of at most two, each named by its kind and place, so an order reads back as names. */
+	const named = (kind: string, count: number) =>
+		Arr.take(
+			Arr.makeBy(2, (i) => `${kind}${i}`),
+			count
+		)
 	return {
 		stages: named("stage", n.stages),
 		guards: named("guard", n.guards),
@@ -53,7 +55,7 @@ const partsOf = (n: Box): Parts<Named, Named, Named, Named, Named> => {
 }
 
 /** A step as a name: its kind, and the part it carries or the document it drops from. */
-const nameOf = (step: ApplyStep<Named, Named, Named, Named, Named>): string => {
+const nameOf = (step: ApplyStep<string, string, string, string, string>): string => {
 	switch (step.kind) {
 		case "copy":
 			return `copy ${step.stage}`
@@ -79,7 +81,7 @@ const nameOf = (step: ApplyStep<Named, Named, Named, Named, Named>): string => {
 	}
 }
 
-const names = (steps: ReadonlyArray<ApplyStep<Named, Named, Named, Named, Named>>) =>
+const names = (steps: ReadonlyArray<ApplyStep<string, string, string, string, string>>) =>
 	Arr.map(steps, nameOf)
 
 /**
@@ -104,9 +106,15 @@ export const anApplySendsItsPassesInTheOneOrderTheDesignProves = property.exhaus
 	>,
 	check: (_, c: Case<Situation>) => (box) =>
 		Effect.sync(() => {
-			if (box.guards === 0) c.note("no guard")
-			if (box.checks === 0) c.note("no check")
-			if (box.refills === 0) c.note("no refill")
+			if (box.guards === 0) {
+				c.note("no guard")
+			}
+			if (box.checks === 0) {
+				c.note("no check")
+			}
+			if (box.refills === 0) {
+				c.note("no refill")
+			}
 			if (
 				Arr.every([box.stages, box.guards, box.strata, box.refills, box.checks], (n) => n === 2)
 			) {
