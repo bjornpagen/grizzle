@@ -1,4 +1,4 @@
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { Array as Arr, Effect, Option, Order, Result, type Scope } from "effect"
 import {
 	driftCheck,
@@ -174,6 +174,7 @@ import {
 	type RunVerdict,
 	runStep,
 	ledgerRunTableName,
+	ledgerTableName,
 	loadedModuleColumns,
 	planAdviceModule,
 	type PlanAdvice,
@@ -1687,6 +1688,68 @@ const recordAlone = (
 	)
 }
 
+/** Where an installation's ledger stands: in its root schema, laid out before the internals schema, or in the internals
+ * schema (core/identity.ts internalsSchema). */
+type LedgerPlace = "rooted" | "internals"
+
+/** Where one file of a plan reads and writes the ledger: the place its fence locks, and the place its rows are written. */
+interface FilePlaces {
+	readonly fence: LedgerPlace
+	readonly records: LedgerPlace
+}
+
+/** Where one run of a plan stands: the ledger's place as it starts (a fileless folder's rows are written there), and
+ * each of its files' (FilePlaces), in order. */
+interface RunPlaces {
+	readonly before: LedgerPlace
+	readonly files: ReadonlyArray<FilePlaces>
+}
+
+/**
+ * Where each folder of `plan` records, read off the history it applies, one reading for a fresh installation and one
+ * laid out before the internals schema: the ledger stands where the folders before put it. It starts where the apply
+ * found it (`found`, LedgerAt); absent, where the plan's first folder creates it, its root schema for a folder drafted
+ * before the internals schema, else the internals schema. A file that moves a rooted ledger (movesRootedLedger), the
+ * crossing's first, takes the rooted ledger's fence and writes its rows into the internals schema, its own transaction
+ * having moved the ledger first; every file after it reads the internals schema. A plan whose history leaves the
+ * ledger in the root schema is `uncrossed`, naming its last folder: this grizzle reads the internals schema alone once
+ * the apply ends, so it runs none of it. A move outside one transaction is a defect of the draft (relocate.ts).
+ */
+const ledgerPlaces = (
+	plan: ApplyPlan,
+	found: LedgerAt
+):
+	| { readonly kind: "placed"; readonly runs: ReadonlyArray<RunPlaces> }
+	| { readonly kind: "uncrossed"; readonly folder: string } => {
+	const [first] = plan.runs
+	let place: LedgerPlace =
+		found === "absent"
+			? first !== undefined && createsTable(first.folder.files, plan.schema, ledgerTableName)
+				? "rooted"
+				: "internals"
+			: found
+	const runs: Array<RunPlaces> = []
+	for (const r of plan.runs) {
+		const before = place
+		const files = Arr.map(runFiles(r), (f): FilePlaces => {
+			const fence = place
+			if (fence === "rooted" && movesRootedLedger(plan.schema, f.statements)) {
+				if (f.standing.mode !== "transaction") {
+					return defect(
+						`the file ${r.folder.name}/${f.name} moves the ledger outside one transaction`
+					)
+				}
+				place = "internals"
+			}
+			return { fence, records: place }
+		})
+		runs.push({ before, files })
+	}
+	return place === "rooted"
+		? { kind: "uncrossed", folder: plan.runs.at(-1)?.folder.name ?? "none" }
+		: { kind: "placed", runs }
+}
+
 /** Runs a schema's plan. */
 const runPlan = Effect.fn("runPlan")(function* (
 	session: MigrationSession,
@@ -1694,39 +1757,33 @@ const runPlan = Effect.fn("runPlan")(function* (
 	lockWait: LockWait
 ): Effect.fn.Return<SchemaApplyReport, MigrateError<ApplyReason>> {
 	const { plan } = planned
-	const { statements, snapshot } = planned.checked
-	/**
-	 * The ledger's statements whose fence the next file's transaction takes: a rooted ledger's (LedgerAt `rooted`),
-	 * in the root schema itself, for the crossing's first file alone, which moves the ledger into the internals schema
-	 * before its rows are written there (movesRootedLedger); the internals schema's for every file after it.
-	 */
-	let fenced = planned.at === "rooted" ? planned.checked.rooted : statements
-	if (planned.at === "rooted") {
-		const [first] = plan.runs
-		const [file] = first === undefined ? [] : runFiles(first)
-		if (
-			first === undefined ||
-			file?.standing.mode !== "transaction" ||
-			!movesRootedLedger(plan.schema, file.statements)
-		) {
-			return yield* new FolderRefused({
-				schema: plan.schema,
-				folder: first === undefined ? "none" : first.folder.name,
-				refusal: { kind: "rootedUncrossed" }
-			}).pipe(stopped, Effect.fail)
-		}
+	const { snapshot } = planned.checked
+	const history = ledgerPlaces(plan, planned.at)
+	if (history.kind === "uncrossed") {
+		return yield* new FolderRefused({
+			schema: plan.schema,
+			folder: history.folder,
+			refusal: { kind: "rootedUncrossed" }
+		}).pipe(stopped, Effect.fail)
 	}
+	/** The ledger's statements where it stands at `place` (LedgerPlace): the root schema's, or the internals schema's. */
+	const at = (place: LedgerPlace): LedgerStatements =>
+		place === "rooted" ? planned.checked.rooted : planned.checked.statements
 	/** The ledger exists once any transaction of the apply committed: the schema's first file creates it. */
 	let ledger = planned.ledger
 	/** The ledger's run stands once a folder that creates it ran (RunRow). */
 	let runStands = planned.run === "present"
 	const steps: Array<FolderStep> = []
-	for (const r of plan.runs) {
+	for (const [i, r] of plan.runs.entries()) {
+		const places = defined(history.runs[i], "the run's ledger places")
+		const statements = at(places.before)
 		const step = folderStep(r.folder.files)
 		steps.push(step)
 		const run: RunRow = runStands ? { kind: "kept", step } : { kind: "unmade" }
 		runStands =
-			runStands || createsTable(r.folder.files, internalsSchema(plan.schema), ledgerRunTableName)
+			runStands ||
+			createsTable(r.folder.files, internalsSchema(plan.schema), ledgerRunTableName) ||
+			createsTable(r.folder.files, plan.schema, ledgerRunTableName)
 		if (r.folder.files.length === 0) {
 			yield* recordAlone(
 				session,
@@ -1745,13 +1802,14 @@ const runPlan = Effect.fn("runPlan")(function* (
 		/** A resumed or redrafted folder's row is the ledger's already; a started one's once its first file commits. */
 		let held: FolderLedger = r.kind === "start" ? ledger : "open"
 		const broken = brokenLaws(r.folder.meta.laws)
-		for (const f of runFiles(r)) {
+		for (const [j, f] of runFiles(r).entries()) {
+			const file = defined(places.files[j], "the file's ledger places")
 			yield* runFile(
 				session,
 				plan.schema,
 				snapshot.planAdvice,
-				statements,
-				fenced,
+				at(file.records),
+				at(file.fence),
 				r.folder,
 				f,
 				held,
@@ -1761,7 +1819,6 @@ const runPlan = Effect.fn("runPlan")(function* (
 			)
 			held = "open"
 			ledger = "installed"
-			fenced = statements
 		}
 	}
 	return {

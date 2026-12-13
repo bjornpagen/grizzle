@@ -14,7 +14,10 @@
  * rowFunctionPin), installs the same schema in that commit's spelling: its record holds Heavy's row function by its
  * header alone under the name this grizzle installs it by, so its crossing holds that crossed PL/pgSQL constant at the
  * target's own identity, the arm 95f9bdfb's renamed row functions never reach ("a crossed PL/pgSQL constant held under
- * its name").
+ * its name"). A case may instead install fresh through the crossing ("a fresh installation through the crossing"):
+ * the cutover's folder generated but never migrated there, this grizzle migrates the whole history, the cutover's folder
+ * and the crossing, on an empty database, each folder recorded in the ledger where the folders before it put it
+ * (adapter/migrate/apply.ts ledgerPlaces), and its items are written once it stands.
  *
  * Oracle: a fresh installation at this grizzle of the same schema and facts (sameCatalog, and the rows of every table
  * of its schemas read as text).
@@ -40,8 +43,10 @@ import { quoteIdent } from "#compiler/core/text.ts"
 import {
 	type CrossingCase,
 	type CrossingFeature,
+	type CrossingPath,
 	constantForms,
 	crossingCases,
+	crossingPaths,
 	cutoverText,
 	holdsCrossedConstant,
 	type ItemFact,
@@ -131,18 +136,28 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 	property.exhaust(
 		finite((source) => ({
 			at: source.draw(element(cutovers)),
-			which: source.draw(element(crossingCases))
+			which: source.draw(element(crossingCases)),
+			path: source.draw(element(crossingPaths))
 		})),
 		{
 			needs: { caseSubstrate: Substrate.fresh(baseSubstrate), checkout: Checkout.dir },
-			situations: [...crossingCases, ...constantForms],
-			box: "an installation at 95f9bdfb or at b929db05 holding no item, and one holding items of both kinds of its roster",
+			situations: [...crossingCases, ...crossingPaths, ...constantForms],
+			box: "an installation at 95f9bdfb or at b929db05 holding no item, and one holding items of both kinds of its roster, crossed or installed fresh through the crossing",
 			check:
 				({ caseSubstrate }, c: Case<CrossingFeature>) =>
-				({ at, which }: { readonly at: (typeof cutovers)[number]; readonly which: CrossingCase }) =>
+				({
+					at,
+					which,
+					path
+				}: {
+					readonly at: (typeof cutovers)[number]
+					readonly which: CrossingCase
+					readonly path: CrossingPath
+				}) =>
 					Effect.provideServiceEffect(
 						Effect.gen(function* () {
 							c.note(which)
+							c.note(path)
 							const items = itemsOf[which]
 							const substrate = yield* Substrate
 							const fs = yield* FileSystem.FileSystem
@@ -223,7 +238,9 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 								at.text(crossed)
 							)
 							yield* ran(old.root, before, "generate", "at the cutover")
-							yield* ran(old.root, before, "migrate", "at the cutover")
+							if (path === "an installation at the cutover crossed") {
+								yield* ran(old.root, before, "migrate", "at the cutover")
+							}
 							const committed = `${before}/migrations/${crossed}`
 							const entries = yield* fs.readDirectory(committed)
 							const init = defined(
@@ -236,7 +253,9 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 								c.note(form)
 							}
 							const crossedPlan = yield* planOf(crossed)
-							yield* writeAtCutover(crossedPlan)
+							if (path === "an installation at the cutover crossed") {
+								yield* writeAtCutover(crossedPlan)
+							}
 
 							const after = yield* configured(crossed, "repinned")
 							yield* fs.copy(`${before}/migrations`, `${after}/migrations`)
@@ -262,6 +281,12 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							}
 							for (const command of ["check", "migrate", "drift"]) {
 								yield* ran(repoRoot, after, command, "repinned")
+							}
+							if (path === "a fresh installation through the crossing") {
+								yield* Effect.flatMap(
+									fromEngine(factStatements(crossedPlan, facts)),
+									(statements) => transaction(substrate.admin, statements)
+								)
 							}
 
 							const oracle = yield* configured(fresh, "repinned")
@@ -314,6 +339,13 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 			},
 			kept: [],
 			kills: [
+				{
+					file: "packages/grizzle/src/adapter/migrate/apply.ts",
+					original:
+						"\t\t\t? first !== undefined && createsTable(first.folder.files, plan.schema, ledgerTableName)\n",
+					replacement: "\t\t\t? false\n",
+					why: "A fresh installation records every folder in the internals schema: the cutover's folder creates its ledger in the root schema, so its first file's rows find no ledger (42P01) and migrate refuses at stage record."
+				},
 				{
 					file: "packages/engine/src/core/crossing.ts",
 					original: '\tnode["kind"] !== "recordedConstant" || Object.hasOwn(node, "source")\n',

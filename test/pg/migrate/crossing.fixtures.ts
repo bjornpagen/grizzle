@@ -157,7 +157,20 @@ export const constantForms = [
 ] as const
 
 /** What the crossing property reaches: each case, and each form of constant the cutover's record crossed. */
-export type CrossingFeature = CrossingCase | (typeof constantForms)[number]
+/**
+ * How a case's installation meets the crossing: installed at the cutover and holding its items there, then migrated by
+ * this grizzle; or installed fresh by this grizzle from the same history, the cutover's folder then the crossing, on an
+ * empty database, its items written once it stands.
+ */
+export const crossingPaths = [
+	"an installation at the cutover crossed",
+	"a fresh installation through the crossing"
+] as const
+
+/** A path of the crossing property (crossingPaths). */
+export type CrossingPath = (typeof crossingPaths)[number]
+
+export type CrossingFeature = CrossingCase | CrossingPath | (typeof constantForms)[number]
 
 /** Every node of a committed manifest (`manifest`, its text), depth first: the JSON grizzle wrote, which it trusts. */
 const nodesOf = (manifest: string): ReadonlyArray<{ readonly [x: PropertyKey]: unknown }> => {
