@@ -8,3 +8,5 @@ depends = grizzle-core
         , grizzle-ir
         , grizzle-analysis
 sourcedir = "src"
+modules = Grizzle.Migrate.Auth
+        , Grizzle.Migrate.Kinds
