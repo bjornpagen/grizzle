@@ -47,6 +47,7 @@ import { dyingBook, dyingFacts } from "#test/pg/load/shelf-dying.facts.ts"
 import { type Document, longestBody, shelvedBooks } from "#test/pg/load/shelf.documents.ts"
 import { shelfFacts, textOfDocument } from "#test/pg/load/shelf.facts.ts"
 import { shelfAt, shelfTemplate, shelvingOf } from "#test/pg/load/shelf.fixtures.ts"
+import { analysedCount, analyzePremise, judgedShare } from "#test/support/analyze-premise.ts"
 import { bounded } from "#test/support/deadline.ts"
 import { pgCluster } from "#test/support/env.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
@@ -743,13 +744,17 @@ const tracked = [
  * loaded on one owner's session, first an apply of a few documents, a book's second edition among them so every
  * statement runs, the stored Head's upkeep included, whose statements' generic plans the session keeps
  * (force_generic_plan, ownerStartupOptions), then a full-size apply, the database counting every statement's plans
- * (pg_stat_statements, track_planning on). The full-size apply plans no statement, and no session table's catalog row
- * changes; and the generic plan of every statement of the load file over its session tables as a session's first apply
+ * (pg_stat_statements, track_planning on). The full-size apply plans no statement where no table of the database was
+ * analysed from the warm-up to its end (analyze-premise.ts: an ANALYZE, autovacuum's among them, invalidates the cached
+ * plans over its table, a replan PostgreSQL owes it), most cases judged; and no session table's catalog row changes; and the generic plan of every statement of the load file over its session tables as a session's first apply
  * finds them (a second owner's session making them as the load's does, EXPLAIN (GENERIC_PLAN)) holds no Nested Loop
  * whose two sides scan session tables alone: PostgreSQL plans a never-analysed table at ten pages at least
  * (tableam.c table_block_relation_estimate_size), which no load declares otherwise. Each statement's loops are
  * reported.
  */
+/** The plans-nothing property's judged and unjudged cases (analyze-premise.ts judgedShare). */
+const plansJudged = judgedShare()
+
 export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables = property.explore(
 	warmGen,
 	{
@@ -805,6 +810,7 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 										{ facts: shelfFacts, documents: Arr.map(documents, textOfDocument) },
 										{}
 									)
+								const analysedBefore = yield* analysedCount(s.admin)
 								const first = yield* once(editions(drawn.first, noEditions))
 								const before = yield* planned
 								const catalogBefore = yield* catalog
@@ -816,6 +822,8 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 									)
 								)
 								const after = yield* planned
+								const analysedAfter = yield* analysedCount(s.admin)
+								const premise = analyzePremise(analysedBefore, analysedAfter)
 								const catalogAfter = yield* catalog
 								const replanned = Arr.filterMap([...after], ([id, counts]) => {
 									const then = before.get(id)?.plans ?? 0
@@ -823,7 +831,7 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 										? Result.succeed(`${counts.plans - then}x ${counts.text}`)
 										: Result.failVoid
 								})
-								return { first, second, replanned, catalogBefore, catalogAfter }
+								return { first, second, replanned, premise, catalogBefore, catalogAfter }
 							}).pipe(Effect.scoped, withLayer(NodeFileSystem.layer))
 							assert.ok(
 								storedAll(outcomes.first, drawn.first),
@@ -851,7 +859,15 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 								outcomes.catalogBefore,
 								"the full-size apply changes no catalog row of the session's own relations"
 							)
-							assert.deepEqual(outcomes.replanned, [], "the full-size apply plans no statement")
+							switch (outcomes.premise.kind) {
+								case "held":
+									plansJudged.judged()
+									assert.deepEqual(outcomes.replanned, [], "the full-size apply plans no statement")
+									break
+								case "analysed":
+									plansJudged.unjudged(outcomes.premise)
+									break
+							}
 							assert.deepEqual(
 								loops,
 								[],
@@ -868,6 +884,13 @@ export const aLoadPlansEachStatementOnceASessionAndLoopsOverNoTwoSessionTables =
 		},
 		kept: [],
 		kills: [
+			{
+				file: "test/pg/load/run.test.ts",
+				original: "\t\t\t\t\t\t\t\tconst after = yield* planned\n",
+				replacement:
+					'\t\t\t\t\t\t\t\tyield* s.admin.query("ANALYZE", [])\n\t\t\t\t\t\t\t\tconst after = yield* planned\n',
+				why: "Every case analysed from its warm-up to its end: each is unjudged, and a property whose premise empties its law fails (analyze-premise.ts judgedShare), never passes."
+			},
 			{
 				file: "packages/engine/src/sql/print.ts",
 				original: `\t\t\t\t\t\t\`CREATE TEMP TABLE \${addedTable(t.added)} (\${printAddedColumns(t.added)}) \${heapAccess} ON COMMIT DELETE ROWS;\`\n`,
