@@ -39,15 +39,18 @@ export interface ApplyUnits {
 	readonly read: ReadonlyArray<BorrowLock>
 }
 
-/**
- * A load apply's borrow statement and how many units it borrows, one lock of the server's lock table each, beside the
- * reserve its statement hands the borrow function (what its transaction holds beside its borrows: its relations, their
- * indexes and TOAST relations, and the server's own locks of a transaction).
- */
+/** A load apply's borrow statement. */
 export interface ApplyBorrow {
 	readonly statement: Select
-	readonly borrows: number
 }
+
+/**
+ * How many units an apply of `units` borrows, one lock of the server's lock table each, beside the reserve its borrow
+ * hands the borrow function (what its transaction holds beside its borrows: its relations, their indexes and TOAST
+ * relations, and the server's own locks of a transaction): each unit once, written or read.
+ */
+export const borrowedUnits = (units: ApplyUnits): number =>
+	new Set([...units.written, ...units.read].map(lockName)).size
 
 /** One unit's own lock, its rank and whether the apply takes it exclusive. */
 interface UnitLock {
@@ -118,8 +121,7 @@ export const applyBorrow = (
 			],
 			[],
 			[]
-		),
-		borrows: locks.length
+		)
 	}
 }
 

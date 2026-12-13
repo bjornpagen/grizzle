@@ -24,7 +24,7 @@ import { ownerEntry } from "#compiler/deploy/ledger/ledger.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import type { ClosedRows } from "#compiler/ir/rel.ts"
 import { applyVariables } from "#compiler/load/body.ts"
-import type { CompiledLoadForm, CompiledLoad } from "#compiler/load/compile.ts"
+import { type CompiledLoad, type CompiledLoadForm, unitsOf } from "#compiler/load/compile.ts"
 import type { ControlText, ServedLoad, ServedLoadForm } from "#compiler/load/served.ts"
 import { variantKey } from "#compiler/physical/ddl/load-apply.ts"
 import { loginStartupDifference } from "#compiler/physical/ddl/startup.ts"
@@ -49,6 +49,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
 import type { ParamValue } from "#compiler/types/core/phantom.ts"
+import { borrowedUnits } from "#compiler/write/borrow/apply.ts"
 import { transactionLocks } from "#compiler/write/borrow/function.ts"
 
 /** A loaded member's per-call write of one set of its fill contexts, as its login's served compile projected it. */
@@ -237,7 +238,9 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 					cutKeys: s.cutKeys
 				})),
 				...callsOf(input.schema, input.installed.member, contexts),
-				reserve: loadReserve(form, input.planned)
+				...((reserve) => ({ reserve, entries: reserve + borrowedUnits(unitsOf(form)) }))(
+					loadReserve(form, input.planned)
+				)
 			})
 			return {
 				login: input.login,

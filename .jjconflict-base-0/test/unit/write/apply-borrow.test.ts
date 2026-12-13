@@ -19,7 +19,7 @@ import { Array as Arr, Effect, String as Str } from "effect"
 import { type BorrowLock, classPrefix, type LockOrder } from "#compiler/core/certificate.ts"
 import { lit, types } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
-import { applyBorrow } from "#compiler/write/borrow/apply.ts"
+import { applyBorrow, borrowedUnits } from "#compiler/write/borrow/apply.ts"
 
 const names = ["A", "B", "C", "D", "E"] as const
 
@@ -119,7 +119,7 @@ export const aLoadApplyBorrowsEachUnitOnceItsOwnLockWrittenExclusiveReadSharedBy
 				)
 				assert.ok(Str.includes(`${given.reserve}`)(text), `its reserve ${given.reserve}: ${text}`)
 				assert.equal(
-					borrow.borrows,
+					borrowedUnits({ written: Arr.map(given.written, unit), read: Arr.map(given.read, unit) }),
 					Arr.filter(given.ranked, (u) => given.written.includes(u) || given.read.includes(u)).length,
 					"it borrows one lock for each unit"
 				)

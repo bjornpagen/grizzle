@@ -65,6 +65,10 @@ export interface ServedLoadForm {
 	readonly open: Prepared<EmittedText>
 	readonly apply: Prepared<EmittedText>
 	readonly reserve: number
+	/** The entries of the server's lock table an apply holds: its `reserve` and one lock for each unit its borrow takes
+	 * (write/borrow/apply.ts borrowedUnits), which its runner holds to the server's max_locks_per_transaction before
+	 * it sends any document (LoadLocksShort). */
+	readonly entries: number
 }
 
 /**

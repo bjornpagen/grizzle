@@ -108,7 +108,7 @@ import { printObjectName, printType } from "#compiler/sql/print.ts"
 import { ReachOf } from "#compiler/sql/reach.ts"
 import { identityHooks, Transform, transformStatement } from "#compiler/sql/transform.ts"
 import { type Variants, variantsMap } from "#compiler/served/variants.ts"
-import { applyBorrow, rowUnitLockId } from "#compiler/write/borrow/apply.ts"
+import { applyBorrow, type ApplyUnits, rowUnitLockId } from "#compiler/write/borrow/apply.ts"
 import type { PlacedStatement, StagedInput } from "#compiler/write/program/artifact.ts"
 import { stageTypeOf } from "#compiler/write/program/stages.ts"
 import type { LockProof } from "#compiler/write/program/compile.ts"
@@ -783,6 +783,12 @@ export const compiledLoads = (
  * fingerprint digests the apply's own CREATE, and the reserve counts the installation's planned relations, neither of
  * which stands while the installation is compiled (BULK-SET LANDING 2, L2's ruling).
  */
+/** The units a form's flight borrows (CompiledLoadForm `locks`): those it borrows exclusive, its written, and the rest. */
+export const unitsOf = (form: CompiledLoadForm): ApplyUnits => ({
+	written: form.locks.borrows.flatMap((l) => (l.mode === "exclusive" ? [l.lock] : [])),
+	read: form.locks.borrows.flatMap((l) => (l.mode === "exclusive" ? [] : [l.lock]))
+})
+
 export const applyEntryOf = (
 	b: InstallBuilder,
 	form: CompiledLoadForm,
@@ -792,10 +798,7 @@ export const applyEntryOf = (
 	borrow: applyBorrow(
 		b.schema,
 		b.order,
-		{
-			written: form.locks.borrows.flatMap((l) => (l.mode === "exclusive" ? [l.lock] : [])),
-			read: form.locks.borrows.flatMap((l) => (l.mode === "exclusive" ? [] : [l.lock]))
-		},
+		unitsOf(form),
 		args.reserve
 	).statement
 })
