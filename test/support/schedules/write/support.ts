@@ -374,7 +374,7 @@ export const servedChanges = (
 			snapshotValue(o.rig.installed.snapshot, o.rig.installed.installation),
 			transactionClock
 		)
-		const entry = yield* servedEntryOf(compiled)
+		const entry = yield* servedEntryOf(compiled, { kind: "snapshot" })
 		const loaded = yield* Effect.fromResult(
 			loadServed(succeeded(servedFile(jsonOf(entry.text)), "the served file"), entry.login, {
 				kind: "stems"

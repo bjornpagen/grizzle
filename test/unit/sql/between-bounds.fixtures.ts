@@ -27,6 +27,7 @@ import { vectorTypes } from "#compiler/sql/type-schemas.ts"
 
 /** A table keyed by id of integer columns, each one many rows hold. */
 const integerTable = (relation: string, columns: ReadonlyArray<string>): BindTable => ({
+	kind: "stored",
 	relation,
 	columns: new Map(
 		Arr.map(columns, (c) => [

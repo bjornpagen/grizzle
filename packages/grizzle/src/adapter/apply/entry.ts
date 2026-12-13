@@ -4,6 +4,7 @@ import type { InstallationWitness } from "#adapter/witness/index.ts"
 import type { FlightWrite, ServableEntry } from "#compiler/plan/change.ts"
 import type { BindContext, InstalledSource } from "#compiler/plan/common.ts"
 import { nominal } from "#compiler/plan/runtime.ts"
+import type { ServedLoadForm } from "#compiler/plan/load.ts"
 import type { ServedChange } from "#compiler/plan/serve.ts"
 
 declare const installedBrand: unique symbol
@@ -51,11 +52,14 @@ export type WriteEntryParts = Omit<WriteEntry, typeof installedBrand>
  * What stands behind a WriteEntry, an installed plan's program: a ChangeSet compiled over InstalledArtifacts
  * (program/workload/change.ts ChangeEntry `params`, its servable form), or a served file's program, which generate
  * compiled under ParamSource `planned` and a served compile under the snapshot's `recorded` parameter types
- * (served/compile.ts compileServed takes InstalledArtifacts), so the file a layer loads is the proof.
+ * (served/compile.ts compileServed takes InstalledArtifacts), so the file a layer loads is the proof; or a load file's
+ * form (engine load/served.ts ServedLoadForm), whose per-call write the installation's compile projected under the same
+ * plan, which a load replays its least refused document by (adapter/load/run.ts).
  */
 export type EntryProof =
 	| { readonly kind: "compiled"; readonly entry: ServableEntry<InstalledSource> }
 	| { readonly kind: "loaded"; readonly change: ServedChange }
+	| { readonly kind: "load"; readonly form: ServedLoadForm }
 
 /**
  * The entry `build` makes of `proof`, branded as an installed plan's: the one door of every WriteEntry, a compile's

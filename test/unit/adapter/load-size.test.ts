@@ -22,13 +22,13 @@ import {
 	applyPasses,
 	cut,
 	type DocumentSize,
-	jsonbMostBytes,
 	LoadLocksShort,
 	locksFit,
 	type Pace,
 	paceOf,
 	unmeasured
 } from "#adapter/load/size.ts"
+import { creditMapMostBytes } from "#compiler/plan/load.ts"
 import {
 	type CutFeature,
 	cutCase,
@@ -158,7 +158,7 @@ export const aCutTakesTheLongestRunOfDocumentsWithinItsBytesAndAtLeastOne = prop
 )
 
 /**
- * No apply's checks gather a jsonb past its bound (jsonbMostBytes), whatever its SLA and pace: every cut of more than
+ * No apply's checks gather a jsonb past its bound (creditMapMostBytes), whatever its SLA and pace: every cut of more than
  * one document holds at most that many map bytes between them, each document holding at most that many alone (ingest
  * refuses one that holds more).
  */
@@ -169,7 +169,7 @@ export const anApplysDocumentsNeverHoldMoreMapBytesThanJsonbsBoundWhateverItsSla
 				followed(int(0, 1_000_000_000), () =>
 					array(
 						map(
-							followed(int(0, 50_000_000), () => int(0, jsonbMostBytes)),
+							followed(int(0, 50_000_000), () => int(0, creditMapMostBytes)),
 							([bytes, mapBytes]): DocumentSize => ({ bytes, mapBytes })
 						),
 						{ min: 1, max: 6 }
@@ -192,8 +192,8 @@ export const anApplysDocumentsNeverHoldMoreMapBytesThanJsonbsBoundWhateverItsSla
 					)
 					const held = Num.sumAll(Arr.map(given.sizes.slice(0, taken), (d) => d.mapBytes))
 					assert.ok(
-						taken === 1 || held <= jsonbMostBytes,
-						`a cut of ${taken} documents holds ${held} map bytes, within ${jsonbMostBytes}`
+						taken === 1 || held <= creditMapMostBytes,
+						`a cut of ${taken} documents holds ${held} map bytes, within ${creditMapMostBytes}`
 					)
 				}),
 			oracle: {
@@ -204,7 +204,7 @@ export const anApplysDocumentsNeverHoldMoreMapBytesThanJsonbsBoundWhateverItsSla
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/load/size.ts",
-					original: "\t\t\t\tmapSum + size.mapBytes > jsonbMostBytes)",
+					original: "\t\t\t\tmapSum + size.mapBytes > creditMapMostBytes)",
 					replacement: "\t\t\t\tfalse)",
 					why: "An apply's documents hold map bytes past jsonb's bound between them: its checks gather a credit map past 2^28 - 1 bytes, and the statement fails."
 				}

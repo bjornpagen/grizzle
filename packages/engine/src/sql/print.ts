@@ -116,6 +116,8 @@ import {
 	type SqlStatement,
 	type StageCopy,
 	type StagedArray,
+	type AddedTable,
+	loadSavepoint,
 	type StagedRead,
 	type StageKind,
 	type StageType,
@@ -1563,8 +1565,14 @@ const printBoundArrays = (source: ColumnArrays, alias: string): string => {
 	return `(SELECT ${[...columns, ...ordinal].join(", ")}) AS ${quoteIdent(alias)}`
 }
 
-/** The column of a stage that holds its rows' ordinals (sql/ast.ts Stage). */
+/** The column of a stage that holds its rows' ordinals (sql/ast.ts Stage), from 1 over every row it holds. */
 export const stageOrdinal = "o"
+
+/**
+ * The column of a stage that holds each row's document's ordinal in its load (load/types.ts DocOrdinal): a call is the
+ * load of one document, 0, so a stage is laid out alike whoever fills it, and a load's statements are its call's.
+ */
+export const stageDocument = "load_document"
 
 /** The column of a stage that holds the input's array at `index`, from 0 (sql/ast.ts Stage). */
 export const stageColumn = (index: number): string => `c${index + 1}`
@@ -1598,11 +1606,12 @@ export const printStageHeading = (columns: NonEmptyReadonlyArray<StageKind>): st
 
 /**
  * A stage's columns as its CREATE TABLE lists them (sql/ast.ts StageCopy): its ordinal `o`, int4 as generate_subscripts
- * delivers a Bind input's, then `c1` to `ck`, each of its kind (printStageKind).
+ * delivers a Bind input's, its document's `load_document`, int4, then `c1` to `ck`, each of its kind (printStageKind).
  */
 const printStageColumns = (copy: StageCopy): string =>
 	[
 		`${quoteIdent(stageOrdinal)} ${printCatalogType("integer")}`,
+		`${quoteIdent(stageDocument)} ${printCatalogType("integer")}`,
 		...copy.columns.map((kind, i) => `${quoteIdent(stageColumn(i))} ${printStageKind(kind)}`)
 	].join(", ")
 
@@ -2721,6 +2730,7 @@ const catalogScopes = {
 	signIn: "databaseWide",
 	createStage: "own",
 	copyStage: "own",
+	createAdded: "own",
 	listen: "own",
 	vacuum: "own",
 	databaseStats: "own",
@@ -2747,7 +2757,10 @@ export type OwnCatalogStatement = Exclude<
  * The catalog statements of several commands (ownCommands): DROP OWNED, which ends its roles' holders first, and a
  * stage's creation, the ledger's fence, its table and then its grant (sql/catalog.ts StageStatement).
  */
-type ManyCommands = Extract<CatalogStatement, { readonly kind: "dropOwned" | "createStage" }>
+type ManyCommands = Extract<
+	CatalogStatement,
+	{ readonly kind: "dropOwned" | "createStage" | "createAdded" }
+>
 
 /** A catalog statement that is one command (writeCatalogStatement): every one but those of several (ManyCommands). */
 type OneCommandCatalogStatement = Exclude<CatalogStatement, ManyCommands>
@@ -2773,15 +2786,38 @@ const ownCommands = (statement: CatalogStatement): NonEmptyReadonlyArray<Command
 						),
 					(out) => out.line(`GRANT INSERT, SELECT ON ${stageTable(statement.copy)} TO PUBLIC`)
 				]
-			: [(out) => writeCatalogStatement(out, statement)]
+			: statement.kind === "createAdded"
+				? [
+						(out) =>
+							out.line(
+								`CREATE TEMP TABLE IF NOT EXISTS ${addedTable(statement.added)} (${printAddedColumns(statement.added)}) ON COMMIT DELETE ROWS`
+							),
+						(out) => out.line(`GRANT INSERT, SELECT ON ${addedTable(statement.added)} TO PUBLIC`)
+					]
+				: [(out) => writeCatalogStatement(out, statement)]
+
+/** A load's added table, in the session's own temporary schema (sql/ast.ts AddedTable). */
+const addedTable = (added: AddedTable): string =>
+	printObjectName({ schema: "pg_temp", name: added.name })
+
+/**
+ * An added table's columns (sql/ast.ts AddedTable): its document's ordinal, `load_document`, int4, then each key column
+ * of its kind, and no key or index (AddedTable).
+ */
+const printAddedColumns = (added: AddedTable): string =>
+	[
+		`${quoteIdent(added.document)} ${printCatalogType("integer")} NOT NULL`,
+		...added.columns.map((c) => `${quoteIdent(c.name)} ${printStageKind(c.kind)}`)
+	].join(", ")
 
 /** A stage's table, in the session's own temporary schema (sql/catalog.ts StageStatement). */
 const stageTable = (copy: StageCopy): string =>
 	printObjectName({ schema: "pg_temp", name: copy.stage })
 
-/** The columns a stage's COPY fills, its ordinal and then each column in order (printStageColumns). */
+/** The columns a stage's COPY fills, its ordinal, its document's and then each column in order (printStageColumns). */
 const stageColumnNames = (copy: StageCopy): ReadonlyArray<string> => [
 	stageOrdinal,
+	stageDocument,
 	...copy.columns.map((_, i) => stageColumn(i))
 ]
 
@@ -3836,6 +3872,10 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			return out.line("COMMIT")
 		case "rollback":
 			return out.line("ROLLBACK")
+		case "savepoint":
+			return out.line(`SAVEPOINT ${quoteIdent(loadSavepoint)}`)
+		case "rollbackToSavepoint":
+			return out.line(`ROLLBACK TO SAVEPOINT ${quoteIdent(loadSavepoint)}`)
 		case "setConstraintsImmediate":
 			return out.line(
 				`SET CONSTRAINTS ${statement.constraints === "all" ? "ALL" : statement.constraints.map(printObjectName).join(", ")} IMMEDIATE`
@@ -3924,6 +3964,8 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "begin":
 		case "commit":
 		case "rollback":
+		case "savepoint":
+		case "rollbackToSavepoint":
 		case "setConstraintsImmediate":
 		case "fillStored":
 			return own(command)
@@ -4344,7 +4386,7 @@ export const printCatalogCommands = (statement: CatalogStatement): NonEmptyReado
  * session holds the stage granted or not at all.
  */
 export const printStageCreate = (
-	statement: Extract<StageStatement, { readonly kind: "createStage" }>
+	statement: Extract<StageStatement, { readonly kind: "createStage" | "createAdded" }>
 ): string => printCatalogCommands(statement).join(";\n")
 
 /**

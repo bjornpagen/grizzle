@@ -185,8 +185,8 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 			},
 			{
 				file: "packages/engine/src/physical/ddl/refill.ts",
-				original: "\t\t\t...(isNonEmpty(rest)\n",
-				replacement: "\t\t\t...(false\n",
+				original: "\tconst updating: ReadonlyArray<MergeWhen> = isNonEmpty(rest)\n",
+				replacement: "\tconst updating: ReadonlyArray<MergeWhen> = false\n",
 				why: "A refill that updates no row past its key: Toys keeps parent 1's old cap after a step raises it."
 			},
 			{

@@ -142,6 +142,8 @@ export const createdIdents = (s: SqlStatement): ReadonlyArray<string> => {
 		case "begin":
 		case "commit":
 		case "rollback":
+		case "savepoint":
+		case "rollbackToSavepoint":
 		case "fillStored":
 		case "setConstraintsImmediate":
 			return []

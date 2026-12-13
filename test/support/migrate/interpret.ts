@@ -4122,6 +4122,8 @@ class Model {
 			case "begin":
 			case "commit":
 			case "rollback":
+			case "savepoint":
+			case "rollbackToSavepoint":
 				throw new Error(`the model of a migration's DDL has no ${s.kind} statement`)
 		}
 	}

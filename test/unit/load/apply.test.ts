@@ -3,14 +3,16 @@
  * every box of parts (stages, pre-insert checks, strata, refills and checks, each none, one or two) and a refused
  * document,
  *
- * - **the opening** is BEGIN, the borrow, every stage's COPY in order, the guards' lift, the cut, then every pre-insert check in order,
+ * - **the opening** is BEGIN, the borrow, the owner's mark, every stage's COPY in order, the cut, then every pre-insert check in order,
  *   and nothing that writes;
  * - **the writing** over every document is a savepoint, every stratum in order, every refill in order, then every
  *   check in order; over the documents before a refused one, the same after the stages' rows of it and after are
  *   dropped;
  * - **the prefix** after a check refused a document is the rollback to that savepoint, the stages' rows of it and after
- *   dropped, then exactly the writing's writes, and no check, since every document before it passed its checks;
- * - **the close** is the guards back, then COMMIT.
+ *   dropped, then exactly the writing's writes, and no check, since every document before it passed its checks, then
+ *   the refused document's close;
+ * - **the close of a refused document** is COMMIT, then its own per-call call, a transaction of its own after it;
+ * - **the close** of an apply that refuses none is COMMIT.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -23,12 +25,10 @@ import {
 	opening,
 	type Parts,
 	prefix,
+	refusedClosing,
 	writing
 } from "#compiler/load/apply.ts"
 import { docOrdinal } from "#compiler/load/types.ts"
-
-/** A part named by its kind and its place, so an order is read back as names. */
-type Named = string
 
 /** A box: how many of each kind of part, and the refused document. */
 interface Box {
@@ -41,8 +41,13 @@ interface Box {
 }
 
 /** The parts of a box: its count of each kind, named by kind and place. */
-const partsOf = (n: Box): Parts<Named, Named, Named, Named, Named> => {
-	const named = (kind: string, count: number) => Arr.makeBy(count, (i) => `${kind}${i}`)
+const partsOf = (n: Box): Parts<string, string, string, string, string> => {
+	/** A box's parts of one kind, `count` of at most two, each named by its kind and place, so an order reads back as names. */
+	const named = (kind: string, count: number) =>
+		Arr.take(
+			Arr.makeBy(2, (i) => `${kind}${i}`),
+			count
+		)
 	return {
 		stages: named("stage", n.stages),
 		guards: named("guard", n.guards),
@@ -53,7 +58,7 @@ const partsOf = (n: Box): Parts<Named, Named, Named, Named, Named> => {
 }
 
 /** A step as a name: its kind, and the part it carries or the document it drops from. */
-const nameOf = (step: ApplyStep<Named, Named, Named, Named, Named>): string => {
+const nameOf = (step: ApplyStep<string, string, string, string, string>): string => {
 	switch (step.kind) {
 		case "copy":
 			return `copy ${step.stage}`
@@ -67,19 +72,20 @@ const nameOf = (step: ApplyStep<Named, Named, Named, Named, Named>): string => {
 			return `refill ${step.refill}`
 		case "truncate":
 			return `truncate ${step.from}`
+		case "call":
+			return `call ${step.document}`
 		case "begin":
 		case "borrow":
-		case "lift":
+		case "mark":
 		case "cut":
 		case "savepoint":
 		case "rollback":
-		case "reguard":
 		case "commit":
 			return step.kind
 	}
 }
 
-const names = (steps: ReadonlyArray<ApplyStep<Named, Named, Named, Named, Named>>) =>
+const names = (steps: ReadonlyArray<ApplyStep<string, string, string, string, string>>) =>
 	Arr.map(steps, nameOf)
 
 /**
@@ -104,9 +110,15 @@ export const anApplySendsItsPassesInTheOneOrderTheDesignProves = property.exhaus
 	>,
 	check: (_, c: Case<Situation>) => (box) =>
 		Effect.sync(() => {
-			if (box.guards === 0) c.note("no guard")
-			if (box.checks === 0) c.note("no check")
-			if (box.refills === 0) c.note("no refill")
+			if (box.guards === 0) {
+				c.note("no guard")
+			}
+			if (box.checks === 0) {
+				c.note("no check")
+			}
+			if (box.refills === 0) {
+				c.note("no refill")
+			}
 			if (
 				Arr.every([box.stages, box.guards, box.strata, box.refills, box.checks], (n) => n === 2)
 			) {
@@ -121,8 +133,8 @@ export const anApplySendsItsPassesInTheOneOrderTheDesignProves = property.exhaus
 			assert.deepEqual(names(opening(parts)), [
 				"begin",
 				"borrow",
+				"mark",
 				...Arr.map(parts.stages, (s) => `copy ${s}`),
-				"lift",
 				"cut",
 				...Arr.map(parts.guards, (g) => `guard ${g}`)
 			])
@@ -134,12 +146,18 @@ export const anApplySendsItsPassesInTheOneOrderTheDesignProves = property.exhaus
 				...writes,
 				...checks
 			])
+			const attributed = ["commit", `call ${box.refused}`]
+			assert.deepEqual(
+				names(refusedClosing<string, string, string, string, string>(refused)),
+				attributed
+			)
 			assert.deepEqual(names(prefix(parts, refused)), [
 				"rollback",
 				`truncate ${box.refused}`,
-				...writes
+				...writes,
+				...attributed
 			])
-			assert.deepEqual(names(closing()), ["reguard", "commit"])
+			assert.deepEqual(names(closing()), ["commit"])
 		}),
 	oracle: {
 		kind: "specification",
@@ -150,11 +168,16 @@ export const anApplySendsItsPassesInTheOneOrderTheDesignProves = property.exhaus
 	kills: [
 		{
 			file: "packages/engine/src/load/apply.ts",
-			original:
-				'\t{ kind: "rollback" },\n\t{ kind: "truncate", from: refused },\n\t...writes(load)\n]',
+			original: "\t...writes(load),\n\t...refusedClosing<St, Gd, Sr, Rf, Ck>(refused)\n]",
 			replacement:
-				'\t{ kind: "rollback" },\n\t{ kind: "truncate", from: refused },\n\t...writes(load),\n\t...load.checks.map((check): ApplyStep<St, Gd, Sr, Rf, Ck> => ({ kind: "check", check }))\n]',
+				'\t...writes(load),\n\t...load.checks.map((check): ApplyStep<St, Gd, Sr, Rf, Ck> => ({ kind: "check", check })),\n\t...refusedClosing<St, Gd, Sr, Rf, Ck>(refused)\n]',
 			why: "A prefix pass that runs the checks again, though every document before the refused one passed them against its prefix."
+		},
+		{
+			file: "packages/engine/src/load/apply.ts",
+			original: '\t{ kind: "commit" },\n\t{ kind: "call", document: refused }\n]',
+			replacement: '\t{ kind: "call", document: refused },\n\t{ kind: "commit" }\n]',
+			why: "A refused document's call sent before the apply's COMMIT runs inside the apply's transaction, over the owner's mark and among the deferred events the documents before it queued, not as the per-call path runs it, its own transaction after theirs."
 		}
 	]
 })

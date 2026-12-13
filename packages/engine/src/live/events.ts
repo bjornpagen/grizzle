@@ -218,6 +218,12 @@ export type InputBound =
 			readonly count: number
 			readonly limit: number
 	  }
+	| {
+			readonly kind: "keys"
+			readonly document: number
+			readonly bytes: number
+			readonly limit: number
+	  }
 
 /**
  * Which part of a call's input is no shape of its own, at the boundary that reads it, before any SQL: `envelope`, no

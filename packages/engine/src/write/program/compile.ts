@@ -1,3 +1,4 @@
+import { callLoad, type WriteLoad, type WriteServedAs } from "#compiler/load/compile.ts"
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
@@ -15,7 +16,7 @@ import {
 import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
 import { propsUnder, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
-import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
+import { canonicalEquals, catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import type {
 	Borrow,
 	BorrowFault,
@@ -24,7 +25,7 @@ import type {
 	LockOrder,
 	SweepFacts
 } from "#compiler/core/certificate.ts"
-import { CompileError } from "#compiler/core/errors.ts"
+import { CompileError, ruleRefused } from "#compiler/core/errors.ts"
 import { grizzleFieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import type { ColumnIdent, ParamId } from "#compiler/core/ids.ts"
@@ -362,6 +363,8 @@ export interface CompiledWrite extends ProgramArtifacts<WriteParamSlot> {
 	readonly due: DueSet
 	/** The optimized artifact, the one an application runs. */
 	readonly artifact: WriteArtifact
+	/** Its flight in a load's form, where it is a loaded member's (load/compile.ts WriteLoad). */
+	readonly load: WriteLoad
 	/** Where each family statement is placed in its stratum's schedule, which every realization places it by. */
 	readonly placements: ReadonlyArray<FamilyPlacement>
 	/**
@@ -1213,11 +1216,13 @@ const optimizedArtifact = (
 	frontend: RestatedFrontend,
 	plan: WritePlan,
 	lowering: Lowering,
-	options: CompileWriteOptions
+	options: CompileWriteOptions,
+	servedAs: WriteServedAs
 ): {
 	readonly artifact: WriteArtifact
 	readonly families: ReadonlyArray<FamilyPlacement>
 	readonly locks: LockProof
+	readonly load: WriteLoad
 } => {
 	const placed = optimizedPlacement(frontend, plan, lowering, options)
 	/** The flight of `statements`, staged and admitted, and its carriers, none of its statements bound since. */
@@ -1268,7 +1273,38 @@ const optimizedArtifact = (
 			borrows === undefined ? candidate : flight(withBorrows(placed.builder.statements, borrows))
 		),
 		families: placed.families,
-		locks
+		locks,
+		load: loadOf(frontend, candidate.statements, lowering, servedAs)
+	}
+}
+
+/**
+ * What a write compiled for `servedAs` holds of a load (load/compile.ts WriteLoad): none for a write served once a call;
+ * for a loaded member's, its flight before its borrows, `flight`, staged (stages.ts stagedFlight), each statement
+ * unbound under its own names, which the installation puts in the load's form and binds (load/compile.ts); refused
+ * where `frontend` declares a scalar parameter, since a document's inputs are its relation parameters and facts.
+ */
+const loadOf = (
+	frontend: RestatedFrontend,
+	flight: ReadonlyArray<PlacedStatement>,
+	lowering: Lowering,
+	servedAs: WriteServedAs
+): WriteLoad => {
+	switch (servedAs) {
+		case "call":
+			return callLoad
+		case "load": {
+			if (frontend.params.some((p) => p.kind === "scalar")) {
+				throw new Refusal(
+					ruleRefused(
+						SourceLoc("loaded", []),
+						"a loaded ChangeSet takes no scalar parameter: a document's inputs are its relation parameters and its facts"
+					)
+				)
+			}
+			const staged = stagedFlight(countedFlight(flight), lowering.w.cx.names)
+			return Object.freeze({ kind: "load", flight: staged.flight, stages: staged.stages })
+		}
 	}
 }
 
@@ -2298,8 +2334,8 @@ export class PreparedWrite {
 	 * realization lowers the checked one. Its placement of the deduplication over the restated DAG (writeFacts) holds
 	 * the physical analysis its facts read, so it is this compile's alone and held by nothing past it.
 	 */
-	compile(locks: LockPlan): Result.Result<CompiledWrite, CompileError> {
-		return catchRefusal(() => compileAt(this, locks))
+	compile(locks: LockPlan, servedAs: WriteServedAs): Result.Result<CompiledWrite, CompileError> {
+		return catchRefusal(() => compileAt(this, locks, servedAs))
 	}
 }
 
@@ -2369,7 +2405,11 @@ const bindingOf = (schema: CheckedSchema, options: CompileWriteOptions): Emittin
  * restated (write/schedule/plan.ts restatedWrite), and the placement of its deduplication over the restated DAG
  * (placementOf).
  */
-const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
+const compileAt = (
+	write: PreparedWrite,
+	locks: LockPlan,
+	servedAs: WriteServedAs
+): CompiledWrite => {
 	const { schema, frontend, chosen } = write
 	const options: CompileWriteOptions = { ...write.options, locks }
 	const restated = restatedWrite(frontend, chosen)
@@ -2459,8 +2499,9 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 	const {
 		artifact: optimized,
 		families,
-		locks: proof
-	} = optimizedArtifact(restated.frontend, plan, lowering, options)
+		locks: proof,
+		load
+	} = optimizedArtifact(restated.frontend, plan, lowering, options, servedAs)
 	const ownBorrows: ReadonlyArray<BorrowsAt> = [
 		{
 			at: { login: "", role: "", member: { kind: "workload", name: "" } },
@@ -2491,6 +2532,7 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 		plan,
 		due: dueSet(options.laws, plan, rowLocal),
 		artifact: optimized,
+		load,
 		placements: families,
 		params: callerParams(frontend.params),
 		clocked: clockedParams(frontend.params),
@@ -2534,7 +2576,7 @@ export const compileWrite = (
 ): Result.Result<CompiledWrite, CompileError> =>
 	catchRefusal(() => {
 		const { locks, ...prepareOptions } = options
-		return unwrap(prepare(schema, desc, prepareOptions).compile(locks))
+		return unwrap(prepare(schema, desc, prepareOptions).compile(locks, "call"))
 	})
 
 /**

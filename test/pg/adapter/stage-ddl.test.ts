@@ -337,8 +337,8 @@ export const aStagesTextsMakeThePgCatalogTableItsCopyStatesGrantedToPublicAdmitt
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: ") ON COMMIT DELETE ROWS`",
-				replacement: ")`",
+				original: "(statement.copy)}) ON COMMIT DELETE ROWS`",
+				replacement: "(statement.copy)})`",
 				why: "A stage keeps its rows past COMMIT, so the next call's statements read the last call's rows beside its own."
 			},
 			{
@@ -349,15 +349,17 @@ export const aStagesTextsMakeThePgCatalogTableItsCopyStatesGrantedToPublicAdmitt
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: "\t\t\t\t\t(out) => writeCommand(out, statement.fence),\n",
-				replacement: "",
+				original:
+					'statement.kind === "createStage"\n\t\t\t? [\n\t\t\t\t\t(out) => writeCommand(out, statement.fence),\n',
+				replacement: 'statement.kind === "createStage"\n\t\t\t? [\n',
 				why: "A session makes a stage while a migration holds the ledger, or after an uninstall dropped it, which the uninstall's end of its logins' sessions misses, so DROP ROLE refuses the login (2BP01)."
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: "\tstageOrdinal,\n\t...copy.columns.map((_, i) => stageColumn(i))",
+				original:
+					"\tstageOrdinal,\n\tstageDocument,\n\t...copy.columns.map((_, i) => stageColumn(i))",
 				replacement: "\t...copy.columns.map((_, i) => stageColumn(i))",
-				why: "The COPY names no ordinal column, so the server reads each row's ordinal as its first column (22P03 or a wrong row)."
+				why: "The COPY names no ordinal columns, so the server reads each row's ordinals as its first columns (22P03 or a wrong row)."
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",

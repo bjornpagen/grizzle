@@ -119,7 +119,7 @@ export const aFlightsDueSetLeavesDecidesOrJudgesEachRulePartAsItsWritesChangeWha
 					prepareWrite(checking(Box), descOf(changeSetOf(c.write)), options),
 					"the write"
 				)
-				const compiled = succeeded(prepared.compile(options.locks), "the compiled write")
+				const compiled = succeeded(prepared.compile(options.locks, "call"), "the compiled write")
 				const due =
 					c.decision === "rowLocal"
 						? compiled.due

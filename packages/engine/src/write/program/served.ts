@@ -3,6 +3,7 @@
  * compiled program exactly what an application reads, and `flightOf` loads it as an application of a write compiled in
  * process runs it, so every application runs the served form.
  */
+import type { WriteLoad } from "#compiler/load/compile.ts"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -196,6 +197,8 @@ export interface ServableWrite {
 	readonly reach: Reach
 	/** Its flight as one function's body (write/program/flight-function.ts): its statements in order, read-backs' aside. */
 	readonly flight: FlightBody
+	/** Its flight in a load's form, where it is a loaded member's (load/compile.ts WriteLoad), which its load file prints. */
+	readonly load: WriteLoad
 	/** The stage of each relation input its statements read, each placeholder of it as data (write/program/stages.ts). */
 	readonly stages: ReadonlyArray<{
 		readonly copy: StageCopy
@@ -286,6 +289,7 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 		plan: joinPlans(artifact.statements.map((s) => s.spec.plan)),
 		reach: reach.reach(),
 		flight: flightBody(artifact.statements, nothingRecorded),
+		load: compiled.load,
 		stages: Object.freeze(
 			artifact.stages.map((s) =>
 				Object.freeze({

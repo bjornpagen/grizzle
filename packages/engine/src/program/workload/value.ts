@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { admitHostKey } from "#compiler/core/brand.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
@@ -30,7 +31,7 @@ import {
 	type QueryValue
 } from "#compiler/query/build/query.ts"
 import { builderLoc, builderRefusal, malformed } from "#compiler/schema/protocol.ts"
-import type { Answered, Clocked, Paged, Workload } from "#compiler/types/db/workload.ts"
+import type { Answered, Clocked, Loaded, Paged, Workload } from "#compiler/types/db/workload.ts"
 import {
 	type ChangeSetValue,
 	isChangeSetValue,
@@ -110,7 +111,7 @@ type ProgramValue =
 			readonly kind: "changeSet"
 			readonly value: ChangeSetValue
 			readonly change: ParsedChangeSet
-			readonly desc: Extract<ProgramDesc, { readonly kind: "changeSet" }>
+			readonly desc: Extract<ProgramDesc, { readonly kind: "changeSet" | "loaded" }>
 			readonly clock: ClockBinding
 	  }
 
@@ -281,6 +282,28 @@ export const clockedMember = <X, B>(
 	return value
 }
 
+/** The ChangeSet each value loaded(...) made applies as a load (loadedMember). */
+const loadedValues = new WeakMap<object, unknown>()
+
+/**
+ * loaded(changeSet): the workload member that applies the ChangeSet `changeSet` as a load (load/types.ts): many
+ * documents' facts, each a call's facts of it, in one set-based apply under one lock per unit it writes, its laws checked
+ * once over the apply. It is planned with its login's workload, in its role's world, and a login's Db has no handle of
+ * it: only the installation's owner runs a load (@bjornpagen/grizzle/deploy apply). A value that is no ChangeSet, a
+ * clocked one among them, throws CompileError MalformedDescription synchronously.
+ */
+export const loadedMember = <C>(changeSet: C, ...extra: ReadonlyArray<unknown>): Loaded<C> => {
+	if (extra.length > 0) {
+		throw malformed("loaded", "loaded(changeSet): one argument")
+	}
+	if (!isChangeSetValue(changeSet) || parseChangeSet(changeSet) === undefined) {
+		throw malformed("loaded", "loaded takes a ChangeSet")
+	}
+	const value: Loaded<C> = Object.freeze({ loaded: changeSet })
+	loadedValues.set(value, changeSet)
+	return value
+}
+
 /** The read each value answered(...) made answers (answeredMember). */
 const answeredValues = new WeakMap<object, unknown>()
 
@@ -363,11 +386,18 @@ const valueFound = (
 			program
 		)
 	}
-	return changeSetFound(program, clock)
+	return changeSetFound(program, clock, "changeSet")
 }
 
-/** A ChangeSet value with its Description and the schema it was built over, its member binding `clock`. */
-const changeSetFound = (program: unknown, clock: ClockBinding): ProgramFound | undefined => {
+/**
+ * A ChangeSet value with its Description and the schema it was built over, its member binding `clock`, served as `served`
+ * names: a ChangeSet called once a call, or one applied as a load (loadedMember).
+ */
+const changeSetFound = (
+	program: unknown,
+	clock: ClockBinding,
+	served: "changeSet" | "loaded"
+): ProgramFound | undefined => {
 	const change = parseChangeSet(program)
 	if (change === undefined || !isChangeSetValue(program)) {
 		return undefined
@@ -378,7 +408,7 @@ const changeSetFound = (program: unknown, clock: ClockBinding): ProgramFound | u
 			kind: "changeSet",
 			value: program,
 			change,
-			desc: { kind: "changeSet", changeSet: change.desc },
+			desc: { kind: served, changeSet: change.desc },
 			clock
 		},
 		schema: over
@@ -405,10 +435,17 @@ const clockedFound = (
  */
 const workloadDescOf = (program: WorkloadProgram): ProgramDesc => {
 	switch (program.kind) {
-		case "changeSet":
-			return Object.keys(program.clock).length > 0
-				? { kind: "clocked", clock: program.clock, program: program.desc }
-				: program.desc
+		case "changeSet": {
+			const desc = program.desc
+			switch (desc.kind) {
+				case "changeSet":
+					return Object.keys(program.clock).length > 0
+						? { kind: "clocked", clock: program.clock, program: desc }
+						: desc
+				case "loaded":
+					return desc
+			}
+		}
 		case "query":
 		case "ordered":
 		case "paged":
@@ -429,6 +466,15 @@ const workloadProgram = (
 	schema: unknown,
 	built: WorkloadSchema
 ): WorkloadProgram => {
+	const loaded = hasProperties(program) ? loadedValues.get(program) : undefined
+	if (loaded !== undefined) {
+		const found = defined(
+			changeSetFound(loaded, noClock, "loaded"),
+			"a ChangeSet loaded(...) admitted"
+		)
+		orThrow(levelSchema(found.schema, built, builderLoc(label, ["programs", name])))
+		return { name, ...found.program }
+	}
 	const answered = hasProperties(program) ? answeredValues.get(program) : undefined
 	const read = answered === undefined ? program : answered
 	const served = (query: QueryDesc): UnclockedReadDesc =>

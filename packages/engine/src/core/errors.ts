@@ -183,6 +183,7 @@ type Path = ReadonlyArray<string | number>
 export type Artifact =
 	| "snapshot"
 	| "served"
+	| "load"
 	| "manifest"
 	| "folder"
 	| "meta"

@@ -1,3 +1,4 @@
+import type { LoadProgram } from "#compiler/load/compile.ts"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { InstalledWrite, BorrowsAt } from "#compiler/core/certificate.ts"
 import { malformedDescription } from "#compiler/core/errors.ts"
@@ -73,13 +74,15 @@ export const servedWorkloadExtension = (
 		readonly live: LivePlan
 		readonly programs: ReadonlyArray<ServedProgram>
 		readonly worldViews: ReadonlyArray<RoleWorldViews>
+		readonly loads: ReadonlyArray<LoadProgram>
 	}
 ): InstallExtension => ({
 	...workloadExtension(workload),
 	contribute: (b) =>
 		Result.map(workloadExtension(workload).contribute(b), (c) => ({
 			...c,
-			programs: workload.programs
+			programs: workload.programs,
+			loads: workload.loads
 		})),
 	borrows: { members: workload.borrows, writes: workload.writes },
 	reaches: workload.reaches,

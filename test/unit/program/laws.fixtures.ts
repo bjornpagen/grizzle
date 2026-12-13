@@ -904,6 +904,8 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			case "begin":
 			case "commit":
 			case "rollback":
+			case "savepoint":
+			case "rollbackToSavepoint":
 			case "setConstraintsImmediate":
 			case "createSchema":
 			case "createView":

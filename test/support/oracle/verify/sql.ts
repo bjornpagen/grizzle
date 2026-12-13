@@ -2222,6 +2222,8 @@ class StatementAuditor {
 			case "begin":
 			case "commit":
 			case "rollback":
+			case "savepoint":
+			case "rollbackToSavepoint":
 				return
 			case "setConstraintsImmediate":
 				if (statement.constraints !== "all") {
@@ -3975,6 +3977,8 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "begin":
 		case "commit":
 		case "rollback":
+		case "savepoint":
+		case "rollbackToSavepoint":
 		case "setConstraintsImmediate":
 		case "fillStored":
 		case "createSchema":

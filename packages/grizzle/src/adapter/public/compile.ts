@@ -1,5 +1,5 @@
 import { readJson } from "@bjornpagen/grizzle-text/chunks"
-import { Effect, Result } from "effect"
+import { Array as Arr, Effect, Result } from "effect"
 import { snapshotUnread } from "#adapter/boundary/snapshot.ts"
 import { fromEngine, readHost, toResult } from "#adapter/engine.ts"
 import {
@@ -35,7 +35,13 @@ import {
 	SourceLoc,
 	transactionClock
 } from "#compiler/plan/common.ts"
-import { type CallStatements, servedStatements } from "#compiler/plan/migration.ts"
+import {
+	type CallStatements,
+	type InstalledLoad,
+	loadFile,
+	type ServedLoad,
+	servedStatements
+} from "#compiler/plan/migration.ts"
 import { type ParsedWorkload, parseWorkload } from "#compiler/plan/read.ts"
 import { type InstalledIndexes, snapshotIndexes } from "#compiler/plan/serve.ts"
 
@@ -132,6 +138,16 @@ export interface ServedCompiler<L extends AnyLogin> {
 	readonly statementsOf: (
 		workloads: ReadonlyArray<AnyWorkload>
 	) => Effect.Effect<StatementsLogin, ServedRefusal>
+	/**
+	 * The load file of each loaded member of the login with `workloads`, of the installation's compile of its load among
+	 * `installed` (engine load/compile.ts InstalledLoad, Installation `loads`), projected as generate projects it
+	 * (adapter/served/project.ts loadFilesOf), its text read back as a runner reads the committed file (engine
+	 * load/json.ts loadFile).
+	 */
+	readonly servedLoadsOf: (
+		workloads: ReadonlyArray<AnyWorkload>,
+		installed: ReadonlyArray<InstalledLoad>
+	) => Effect.Effect<ReadonlyArray<ServedLoad>, ServedRefusal>
 }
 
 /**
@@ -211,7 +227,7 @@ export const servedCompiler = <L extends AnyLogin>(
 		clock: C
 	): Effect.Effect<ServedLogin<L, C>, ServedRefusal> =>
 		compiled(caller, workloads, clockSources[clock]).pipe(
-			Effect.flatMap(servedEntryOf),
+			Effect.flatMap((c) => servedEntryOf(c, { kind: "snapshot" })),
 			Effect.map((entry) => {
 				const read = readJson(entry.text)
 				if (!read.ok) {
@@ -239,6 +255,22 @@ export const servedCompiler = <L extends AnyLogin>(
 			compiled("statementsOf", workloads, transactionClock).pipe(
 				Effect.flatMap(projectedFile),
 				Effect.map(servedStatements)
+			),
+		servedLoadsOf: (workloads, installed) =>
+			compiled("servedLoadsOf", workloads, transactionClock).pipe(
+				Effect.flatMap((c) => servedEntryOf(c, { kind: "installed", loads: installed })),
+				Effect.map((entry) =>
+					Arr.map(entry.loads, (load) => {
+						const read = readJson(load.text)
+						if (!read.ok) {
+							return defect(`the compile's own load file reads as JSON: ${read.error.expected}`)
+						}
+						const file = loadFile(read.value)
+						return file.ok
+							? file.value
+							: defect(`the compile's own load file is a load file: ${file.error.message}`)
+					})
+				)
 			)
 	}
 }

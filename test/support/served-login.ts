@@ -634,7 +634,7 @@ export const compiledLogin = (
 		const owned = succeeded(ownLoginOver(built, base), "the login over its base")
 		const snapshot = yield* compiledSnapshot(built, base, codes(base))
 		const compiled = yield* snapshotCompiled({ login: built, owned }, snapshot, transactionClock)
-		const entry = yield* servedEntryOf(compiled)
+		const entry = yield* servedEntryOf(compiled, { kind: "snapshot" })
 		const json = jsonOf(entry.text)
 		return { compiled, entry, json, back: succeeded(servedFile(json), "the login's served file") }
 	})

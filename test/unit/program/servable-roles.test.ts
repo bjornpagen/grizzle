@@ -63,6 +63,7 @@ const servableFields = fieldsOf({
 	flight: true,
 	frontend: true,
 	immediate: true,
+	load: true,
 	locks: true,
 	nothingRecorded: true,
 	params: true,

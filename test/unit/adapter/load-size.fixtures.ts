@@ -3,7 +3,8 @@
 import { array, element, followed, int, map, weighted } from "@bjornpagen/testing/gen"
 import type { Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num } from "effect"
-import { type ApplyBytes, type DocumentSize, jsonbMostBytes } from "#adapter/load/size.ts"
+import { type ApplyBytes, type DocumentSize } from "#adapter/load/size.ts"
+import { creditMapMostBytes } from "#compiler/plan/load.ts"
 
 /**
  * A server an apply is timed on, as the pace's model states it: an apply of b bytes takes `fixedMillis + b ×
@@ -78,10 +79,10 @@ interface CutCase {
 	readonly sizes: ReadonlyArray<DocumentSize>
 }
 
-/** A document's map bytes: none, a few, or a share that two or one more of fill jsonb's bound (jsonbMostBytes). */
+/** A document's map bytes: none, a few, or a share that two or one more of fill jsonb's bound (creditMapMostBytes). */
 const mapBytesGen: Gen<number> = weighted([
 	[3, int(0, 20)],
-	[1, element([Math.floor(jsonbMostBytes / 2), jsonbMostBytes] as const)]
+	[1, element([Math.floor(creditMapMostBytes / 2), creditMapMostBytes] as const)]
 ])
 
 export const cutCase: Gen<CutCase> = map(
@@ -116,7 +117,7 @@ export const specifiedCut = (c: CutCase): number => {
 		if (
 			c.bytes.kind === "one" ||
 			Num.sumAll(Arr.map(run, (d) => d.bytes)) > c.bytes.bytes ||
-			Num.sumAll(Arr.map(run, (d) => d.mapBytes)) > jsonbMostBytes
+			Num.sumAll(Arr.map(run, (d) => d.mapBytes)) > creditMapMostBytes
 		) {
 			return taken
 		}
@@ -132,7 +133,7 @@ const cutByMap = (c: CutCase): boolean => {
 		taken < c.sizes.length &&
 		c.bytes.kind === "bytes" &&
 		Num.sumAll(Arr.map(run, (d) => d.bytes)) <= c.bytes.bytes &&
-		Num.sumAll(Arr.map(run, (d) => d.mapBytes)) > jsonbMostBytes
+		Num.sumAll(Arr.map(run, (d) => d.mapBytes)) > creditMapMostBytes
 	)
 }
 

@@ -3053,3 +3053,11 @@ export const roleIdentity = (
 	name: DeclaredName,
 	loc: SourceLoc
 ): Fitted<"role"> => fitted(roleOf(installation, name), `role name ${JSON.stringify(name)}`, loc)
+
+/**
+ * The transaction-local setting a load's apply states (`SELECT set_config(name, value, true)`), run as the installation's
+ * owner, under which no capture, no guard of a closed relation, no row probe and no judge acts (physical/ddl/definer.ts
+ * ownerApplies): the apply's refills keep every stored relation and its checks hold every law instead. Only the owner's
+ * session can make it hold: a served login setting it is no owner.
+ */
+export const ownerApplySetting = { name: "grizzle.owner_apply", value: "on" } as const

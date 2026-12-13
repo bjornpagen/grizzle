@@ -19,7 +19,7 @@ import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { decodeMeta, metaFileName, writeMeta } from "#compiler/deploy/render/folder.ts"
 import { noTransactionMarker, placeholderMarker } from "#compiler/deploy/render/markers.ts"
 import { snapshotFileName } from "#compiler/deploy/snapshot/types.ts"
-import { mcpDirectory } from "#compiler/served/forms.ts"
+import { loadDirectory, mcpDirectory } from "#compiler/served/forms.ts"
 import { defineConfig } from "#index.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
@@ -317,8 +317,12 @@ export const fsNeed = {
 		])
 		assert.equal(custom.code, 0, custom.stderr)
 		const committed = yield* fs.readDirectory(`${base}/${schemaDir}`)
-		/** The shop's login is listed plainly, so generate writes it no MCP catalogue, nor their directory. */
-		const beside = Arr.filter([...besideFolders], (entry) => entry !== mcpDirectory)
+		/** The shop's login is listed plainly and loads no member, so generate writes it no MCP catalogue and no load file,
+		 * nor their directories. */
+		const beside = Arr.filter(
+			[...besideFolders],
+			(entry) => entry !== mcpDirectory && entry !== loadDirectory
+		)
 		unorderedEqual(committed, [init, seed, ...beside])
 		const files = yield* fs.readDirectory(`${base}/${schemaDir}/${init}`)
 		const layout: Layout = {

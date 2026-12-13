@@ -1822,6 +1822,8 @@ export class Transform {
 			s.kind === "begin" ||
 			s.kind === "commit" ||
 			s.kind === "rollback" ||
+			s.kind === "savepoint" ||
+			s.kind === "rollbackToSavepoint" ||
 			s.kind === "setConstraintsImmediate"
 		) {
 			return s

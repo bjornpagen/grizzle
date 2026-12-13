@@ -145,7 +145,15 @@ export {
 } from "#compiler/physical/ddl/ledger.ts"
 export { parseIdent } from "#compiler/physical/obligations/graph.ts"
 export { servedSession } from "#compiler/program/session.ts"
-export { mcpDirectory, mcpPath, servedDirectory, servedPath } from "#compiler/served/forms.ts"
+export {
+	loadDirectory,
+	loadPath,
+	loadStem,
+	mcpDirectory,
+	mcpPath,
+	servedDirectory,
+	servedPath
+} from "#compiler/served/forms.ts"
 export {
 	costChosen,
 	emit,

@@ -27,6 +27,7 @@
  * call is.
  */
 import { Data } from "effect"
+import { creditMapMostBytes } from "#compiler/plan/load.ts"
 
 /**
  * What the session's applies were measured at so far: `unmeasured`, no apply has ended, so the next is one document;
@@ -80,21 +81,6 @@ export interface ApplyBudget {
 }
 
 /**
- * The most bytes one jsonb value holds: an apply's checks gather the keys its documents write into one jsonb per
- * statement (engine load/checks.ts, the credit map of its twin keys), each document's share of it its map bytes
- * (DocumentSize `mapBytes`, ingest's count of the entries it adds), so the documents of one apply hold at most this many
- * map bytes between them, and no statement's map can pass jsonb's bound.
- *
- * @limitKind published
- * @owner PostgreSQL 19.0 (jsonb's JENTRY_OFFLENMASK)
- * @unit bytes of one jsonb value
- * @scope the map bytes of one apply's documents (`cut`)
- * @constraint 2^28 - 1
- * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/utils/jsonb.h
- */
-export const jsonbMostBytes = 2 ** 28 - 1
-
-/**
  * The bytes the next apply may carry: none to state where the session is unmeasured (`one`, a single document), else
  * the SLA's share of one pass (`applyPasses`) in milliseconds times the last pace.
  */
@@ -118,8 +104,9 @@ export const applyBytes = (budget: ApplyBudget, pace: Pace): ApplyBytes => {
 
 /**
  * A document as an apply cuts by it: `bytes`, what its apply sends of it, and `mapBytes`, its share of the jsonb its
- * apply's checks gather its keys into (ingest's exact count; a document whose own share passes `jsonbMostBytes` is
- * refused at ingest, so every document here holds at most that).
+ * apply's checks gather its keys into (engine load/ingest.ts BoundDocument `mapBytes`, ingest's exact count; a document
+ * whose own share passes creditMapMostBytes, jsonb's bound, is refused at its bind, LoadBindRefusal `keys`, so every
+ * document here holds at most that).
  */
 export interface DocumentSize {
 	readonly bytes: number
@@ -128,7 +115,7 @@ export interface DocumentSize {
 
 /**
  * How many of the next documents, `sizes` in order, the next apply takes: the longest run whose bytes are within
- * `bytes` and whose map bytes are within `jsonbMostBytes`, and at least the first, so a load always moves; one where
+ * `bytes` and whose map bytes are within `creditMapMostBytes`, and at least the first, so a load always moves; one where
  * `bytes` is `one`. `sizes` is read only as far as the cut and one past it, so a caller sizes no document beyond. So no
  * apply's checks gather a jsonb past its bound, whatever its SLA and pace.
  */
@@ -141,7 +128,7 @@ export const cut = (bytes: ApplyBytes, sizes: Iterable<DocumentSize>): number =>
 			taken > 0 &&
 			(bytes.kind === "one" ||
 				sum + size.bytes > bytes.bytes ||
-				mapSum + size.mapBytes > jsonbMostBytes)
+				mapSum + size.mapBytes > creditMapMostBytes)
 		) {
 			return taken
 		}

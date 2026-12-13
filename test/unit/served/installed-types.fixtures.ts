@@ -395,7 +395,7 @@ export const castsInstalled = (
 			snapshotCompiled({ login: built, owned }, snapshot.success, transactionClock)
 		)
 		if (Answered.isSuccess(compiled)) {
-			const served = yield* Effect.result(servedEntryOf(compiled.success))
+			const served = yield* Effect.result(servedEntryOf(compiled.success, { kind: "snapshot" }))
 			if (Answered.isFailure(served) && unheldIndex(served.failure)) {
 				note("a read through an index the installation does not hold refused")
 			}

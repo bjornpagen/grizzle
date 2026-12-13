@@ -50,7 +50,7 @@ export const waits: StageTexts = (() => {
 	return {
 		create: stage.create,
 		copy: testSql(
-			`COPY pg_temp.${quoteIdent("grizzle_s_waits")} (o, c1) FROM STDIN (FORMAT binary) WHERE (o <> ${waitRow} OR pg_catalog.pg_advisory_xact_lock_shared(${waitKey}::int8)::pg_catalog.text IS NULL)`
+			`COPY pg_temp.${quoteIdent("grizzle_s_waits")} (o, load_document, c1) FROM STDIN (FORMAT binary) WHERE (o <> ${waitRow} OR pg_catalog.pg_advisory_xact_lock_shared(${waitKey}::int8)::pg_catalog.text IS NULL)`
 		)
 	}
 })()

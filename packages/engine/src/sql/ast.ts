@@ -966,6 +966,21 @@ export interface StageCopy {
 }
 
 /**
+ * A load's added table of one relation (load/stage.ts, load/types.ts Twin): the temporary table, ON COMMIT DELETE ROWS,
+ * its `name` in pg_temp, that the load's insert into the relation fills with the primary key of each row it inserted,
+ * each key column by its name in the relation's table and its kind, a pg_catalog base as a stage's (StageKind), so a
+ * session holding it holds no installation type, after `load_document`, the least document stating the key. It holds
+ * no index: an index of a table emptied at every COMMIT is rebuilt there, which invalidates every plan over it, so a
+ * load's reads of it are whole-set (a hash join, an anti-join), as its advice fixes them.
+ */
+export interface AddedTable {
+	readonly name: string
+	/** Its leading column's name, each row's document's ordinal: a twin's `load_document`, the refusals' `document`. */
+	readonly document: string
+	readonly columns: NonEmptyReadonlyArray<{ readonly name: string; readonly kind: StageKind }>
+}
+
+/**
  * Rows as arrays, one array per column, all of one length, read in lockstep, one row per index: a relation input's,
  * each array a value placeholder its caller binds (`columns`), or, for an input of no column, which PostgreSQL holds as
  * rows of no column, the count of its facts; or the rows a row of the statement carries (`carried`), each array a
@@ -3764,9 +3779,14 @@ export interface EndHolders {
  */
 export type TransactionSnapshot = "statement" | "transaction"
 
+/** The one savepoint grizzle sets (TransactionControl `savepoint`): a load apply's, which its prefix pass rolls back to
+ * (load/apply.ts). */
+export const loadSavepoint = "grizzle_load"
+
 /**
  * Transaction control: BEGIN, read only or read write, at the level its snapshots name (TransactionSnapshot); COMMIT,
- * ROLLBACK, and SET CONSTRAINTS IMMEDIATE, of every constraint (`all`) or of the named ones, each by its table's schema
+ * ROLLBACK; SAVEPOINT and ROLLBACK TO SAVEPOINT of a load apply's savepoint (loadSavepoint, load/apply.ts); and SET
+ * CONSTRAINTS IMMEDIATE, of every constraint (`all`) or of the named ones, each by its table's schema
  * and its name, under which each such deferrable constraint's pending checks run at once and every later one at the end
  * of its statement, so no such trigger event waits for the commit.
  */
@@ -3778,6 +3798,8 @@ export type TransactionControl =
 	  }
 	| { readonly kind: "commit" }
 	| { readonly kind: "rollback" }
+	| { readonly kind: "savepoint" }
+	| { readonly kind: "rollbackToSavepoint" }
 	| {
 			readonly kind: "setConstraintsImmediate"
 			readonly constraints: "all" | NonEmptyReadonlyArray<ObjectName>
