@@ -170,7 +170,10 @@ const binaryOperators = [
 	"&>",
 	"-|-",
 	"<=>",
-	"@@"
+	"@@",
+	"?",
+	"->",
+	"->>"
 ] as const
 export type BinaryOperator = (typeof binaryOperators)[number]
 
@@ -209,6 +212,7 @@ export const builtinFunctions = {
 	bool_or: { reach: "rows", volatility: "IMMUTABLE" },
 	range_agg: { reach: "rows", volatility: "IMMUTABLE" },
 	jsonb_agg: { reach: "rows", volatility: "STABLE" },
+	jsonb_object_agg: { reach: "rows", volatility: "STABLE" },
 	row_number: { reach: "rows", volatility: "IMMUTABLE" },
 	rank: { reach: "rows", volatility: "IMMUTABLE" },
 	dense_rank: { reach: "rows", volatility: "IMMUTABLE" },
@@ -284,6 +288,7 @@ export const builtinFunctions = {
 	chr: { reach: "row", volatility: "IMMUTABLE" },
 	to_jsonb: { reach: "row", volatility: "STABLE" },
 	json_build_array: { reach: "row", volatility: "STABLE" },
+	jsonb_build_array: { reach: "row", volatility: "STABLE" },
 	pg_advisory_xact_lock: { reach: "row", volatility: "VOLATILE" },
 	pg_advisory_xact_lock_shared: { reach: "row", volatility: "VOLATILE" },
 	pg_try_advisory_xact_lock: { reach: "row", volatility: "VOLATILE" },
