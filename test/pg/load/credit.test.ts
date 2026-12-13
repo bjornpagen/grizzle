@@ -115,7 +115,6 @@ const appliedPath = (
 	documents: ReadonlyArray<CreditDocument>
 ) =>
 	Effect.gen(function* () {
-		const s = yield* Substrate
 		const at = creditAt(installed.declared, shape)
 		const loads = yield* servedLoadsOf(installed, at.login, at.login.workload)
 		const load = Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))

@@ -357,7 +357,6 @@ export const aPerDocumentCreditCutsEachToucherAndARefusedToucherSkipsNoOtherUnit
 					Effect.provideService(
 						Effect.gen(function* () {
 							c.note("a refused toucher among the editions")
-							const s = yield* Substrate
 							const at = creditAt(side.value.declared, "negated")
 							const loads = yield* servedLoadsOf(side.value, at.login, at.login.workload)
 							const load = Option.getOrThrow(Arr.findFirst(loads, (l) => l.member === "load"))
@@ -643,7 +642,6 @@ export const aLoadSessionStartsItsIngestOnceForEveryCallOfOneLoad = property.exh
 					Effect.provideService(
 						Effect.gen(function* () {
 							c.note("a second call on the session's ingest")
-							const s = yield* Substrate
 							const installed = side.value
 							const load = yield* shelfLoad(installed)
 							const documents = editions(drawn.first + drawn.second, noEditions)

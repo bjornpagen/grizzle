@@ -50,7 +50,7 @@ const probe = derived(
 	true
 )
 
-const queryOf: { readonly [S in Situation]: Select } = {
+const queryOf: { readonly [S in "the probe locked" | "the table read twice"]: Select } = {
 	"the probe locked": select(
 		keyedSet([target(col("s", "k")), target(col("p", "a"))], [table("app", "s", "s"), probe], [], "S beside its T row")
 	),

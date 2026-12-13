@@ -1,14 +1,16 @@
 /**
- * A load's stratum answers no rows (load/stage.ts StratumWrites): its statement is its writes' CTEs, each CTE that is no
- * write read by a later one, then a select of no rows, so no outcome select, count arm or read-back rider is sent in it,
- * which a load never reads.
+ * A load's stratum answers no rows (load/stage.ts StratumWrites): its statement is its last write at its top level,
+ * returning nothing, with its other writes' CTEs before it, each CTE that is no write read by a later one, so no outcome
+ * select, count arm or read-back rider is sent in it, which a load never reads, and its apply's PL/pgSQL block runs it as
+ * a statement with no rows to put anywhere (load/body.ts, PostgreSQL 19 pl_exec.c "query has no destination for result
+ * data").
  *
  * Each case, a login of one loaded member inserting texts and their lines (`lines`), or texts alone (`texts`). Compiled
  * as `grizzle generate` drafts the installation, with no database (test/support/compiled-served.ts
  * compiledInstallation).
  *
- * Oracle: the specification: every stratum's text ends in the select of no rows (load/stage.ts stratumStatement), and
- * every CTE it states that is no write is read by name in it.
+ * Oracle: the specification: every stratum is a write at its top level with no RETURNING (load/stage.ts
+ * stratumStatement), and every CTE it states that is no write is read by name in it.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -18,17 +20,16 @@ import { regex } from "arkregex"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { builtLogin } from "#adapter/served/login.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
+import type { StratumWrite } from "#compiler/load/stage.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { contained, login, on, relation, role, schema } from "#compiler/public/schema.ts"
 import { loaded, workload } from "#compiler/public/workload.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
-import { lit, provedCore, select } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import type { Variants } from "#compiler/served/variants.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledInstallation } from "#test/support/compiled-served.ts"
-import { strataTexts } from "#test/support/load/apply-texts.ts"
 
 const situations = ["lines", "texts"] as const
 type Situation = (typeof situations)[number]
@@ -67,22 +68,17 @@ const loginOf = (situation: Situation) => {
 const changesOf = <C>(v: Variants<C>): ReadonlyArray<C> =>
 	v.kind === "change" ? [v.change] : [...changesOf(v.holding), ...changesOf(v.lacking)]
 
-/** The text of every stratum statement `situation`'s login's loads send. */
-const strataOf = (situation: Situation): ReadonlyArray<string> => {
+/** Every stratum statement of `situation`'s login's loads. */
+const strataOf = (situation: Situation): ReadonlyArray<StratumWrite> => {
 	const built = defined(builtLogin(loginOf(situation)), "a login built by login(...)")
 	const owned = succeeded(built.base.content.owned(), "the login's base")
 	const { installation } = Effect.runSync(
 		compiledInstallation(built, owned, firstCodebook(rostersOf(owned)))
 	)
 	return Arr.flatMap(installation.loads, (load) =>
-		Arr.flatMap(changesOf(load.variants), (form) =>
-			strataTexts(form)
-		)
+		Arr.flatMap(changesOf(load.variants), (form) => form.apply.strata)
 	)
 }
-
-/** The select of no rows a stratum ends in, as printed. */
-const noRows = printStatement(select(provedCore("oneRow", [], [], [lit.bool(false)])))
 
 /** A CTE's head as printed: its name, its columns, AS and its body's first word. */
 const cteHead = regex('"(r[0-9]+|load_[a-z_]+)"(?:\\([^)]*\\))? AS (?:MATERIALIZED )?\\(\\s*([A-Z]+)', "g")
@@ -105,13 +101,13 @@ export const aLoadsStratumAnswersNoRows = property.exhaust(
 				c.note(situation)
 				const strata = strataOf(situation)
 				assert.ok(strata.length > 0, "a load sends a stratum of writes")
-				for (const text of strata) {
+				for (const stratum of strata) {
 					assert.ok(
-						Str.endsWith(noRows)(Str.trimEnd(text)),
-						`a stratum ends in the select of no rows: ${Str.slice(-400)(text)}`
+						stratum.returning.length === 0,
+						`a stratum is a write returning nothing: ${Str.slice(-400)(printStatement(stratum))}`
 					)
 				}
-				for (const text of strata) {
+				for (const text of Arr.map(strata, printStatement)) {
 					for (const cte of ctesOf(text)) {
 						assert.ok(
 							cte.write || Str.includes(`"${cte.name}" AS "`)(text),
@@ -122,7 +118,7 @@ export const aLoadsStratumAnswersNoRows = property.exhaust(
 			}),
 		oracle: {
 			kind: "specification",
-			name: "load/stage.ts StratumWrites: a load's stratum is its writes' CTEs and what they read, then a select of no rows"
+			name: "load/stage.ts StratumWrites: a load's stratum is its last write at its top level, returning nothing, over its other writes' CTEs and what they read"
 		},
 		box: "a loaded member inserting texts, with their lines or alone",
 		kept: [],
@@ -135,9 +131,9 @@ export const aLoadsStratumAnswersNoRows = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/load/stage.ts",
-				original: '\t...select(provedCore("oneRow", [], [], [lit.bool(false)])),\n',
-				replacement: '\t...select(provedCore("oneRow", [], [], [])),\n',
-				why: "The stratum answers a row, which no load reads."
+				original: "\t\twrite: { ...write, returning: [] },\n",
+				replacement: "\t\twrite,\n",
+				why: "The stratum's top-level write returns the rows a CTE would have handed on, which no load reads: its PL/pgSQL block refuses it, a query with no destination for its rows."
 			}
 		]
 	}

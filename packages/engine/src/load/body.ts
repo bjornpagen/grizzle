@@ -26,7 +26,6 @@ import type { Answers } from "#compiler/load/types.ts"
 import { refusalColumns } from "#compiler/load/types.ts"
 import type {
 	Delete,
-	Dml,
 	Expr,
 	Insert,
 	PlBlock,
@@ -49,6 +48,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
+import type { StratumWrite } from "#compiler/load/stage.ts"
 import { fenced } from "#compiler/sql/pull-up.ts"
 
 /** The wrapper's variables the block assigns: the apply's end, the document it ended at, and its refusals. */
@@ -77,7 +77,8 @@ export interface ApplyParts {
 	readonly documents: Expr
 	readonly cut: { readonly kind: "none" } | { readonly kind: "query"; readonly query: Select }
 	readonly guards: ReadonlyArray<RefusalRead>
-	readonly strata: ReadonlyArray<Dml>
+	/** Each stratum as a statement that writes at its top level (load/stage.ts stratumStatement). */
+	readonly strata: ReadonlyArray<StratumWrite>
 	readonly refills: ReadonlyArray<RefillBody>
 	readonly checks: ReadonlyArray<RefusalRead>
 	/** The stages' rows of the document `from` and after it dropped (load/compile.ts truncateOf). */
@@ -97,10 +98,7 @@ const emptyRefusals: Expr = cast(lit.text("[]", types.text), types.jsonb)
 const assign = (target: string, value: Expr): PlStatement => ({ kind: "assign", target, value })
 
 /** A data-modifying statement of the writes, run for its effect. */
-const modify = (statement: Dml): PlStatement =>
-	statement.kind === "select" || statement.kind === "merge"
-		? defect(`a load's write is an insert, an update or a delete, not a ${statement.kind}`)
-		: { kind: "modify", statement }
+const modify = (statement: StratumWrite): PlStatement => ({ kind: "modify", statement })
 
 /**
  * Every refusal `reads` answer, each row a JSON object of its layout's columns, into `refusals` (the empty array where

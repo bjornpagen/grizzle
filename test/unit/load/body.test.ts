@@ -21,7 +21,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { type ApplyParts, applyBlock } from "#compiler/load/body.ts"
-import type { Delete, Expr, OperandSelect, PlStatement, Select } from "#compiler/sql/ast.ts"
+import type { Delete, Expr, Insert, OperandSelect, PlStatement, Select } from "#compiler/sql/ast.ts"
 import { col, objectName, operandSelect, provedCore, select, table, targetAs, types } from "#compiler/sql/build.ts"
 
 interface Box {
@@ -62,59 +62,60 @@ const partsOf = (n: Box): ApplyParts => ({
 	borrow: read("borrow"),
 	documents: { kind: "plVar", name: "documents" },
 	cut: n.cut === 0 ? { kind: "none" } : { kind: "query", query: read("cut") },
-	guards: named("guard", n.guards).map((g) => ({ answers: "native", query: read(g) })),
-	strata: named("stratum", n.strata).map(write),
-	refills: named("refill", n.refills).map((r) => ({
-		statements: [
-			{ kind: "insert", ...insertOf(`${r}removal`) },
-			{ kind: "insert", ...insertOf(`${r}addition`) }
-		],
+	guards: Arr.map(named("guard", n.guards), (g) => ({ answers: "native", query: read(g) })),
+	strata: Arr.map(named("stratum", n.strata), write),
+	refills: Arr.map(named("refill", n.refills), (r) => ({
+		statements: [insertOf(`${r}removal`), insertOf(`${r}addition`)] as const,
 		measure: [{ kind: "raise", message: `${r}measure`, using: [] }]
 	})),
-	checks: named("check", n.checks).map((c) => ({ answers: "law", query: read(c) })),
+	checks: Arr.map(named("check", n.checks), (c) => ({ answers: "law", query: read(c) })),
 	truncate: (from: Expr) => ({ ...write("truncate"), where: [from] })
 })
 
-/** An insert into the table `name` of nothing, a write named by its table. */
-const insertOf = (name: string) => ({
-	with: { kind: "none" } as const,
+/** An insert into the table `name` of one row of `document`, a write named by its table. */
+const insertOf = (name: string): Insert => ({
+	kind: "insert",
+	with: { kind: "none" },
 	table: objectName("app", name),
-	alias: "i",
-	columns: [],
-	source: { kind: "defaultValues" } as const,
-	onConflict: { kind: "none" } as const,
+	alias: { kind: "table" },
+	columns: ["document"],
+	source: { kind: "values", rows: [[col("v", "document")]] },
+	onConflict: { kind: "none" },
 	returning: []
 })
 
 /** The tables of every FROM a query reads, by name, in order. */
 const tablesOf = (query: OperandSelect): ReadonlyArray<string> =>
 	query.body.kind === "core"
-		? query.body.from.flatMap((f) =>
+		? Arr.flatMap(query.body.from, (f) =>
 				f.kind === "table" ? [f.table.name] : f.kind === "derived" ? tablesOf(f.query) : []
 			)
 		: query.body.kind === "setOp"
-			? query.body.arms.flatMap((arm) => tablesOf(operandSelect(arm)))
+			? Arr.flatMap(query.body.arms, (arm) => tablesOf(operandSelect(arm)))
 			: []
+
+/** Each statement of `statements` as a name (`nameOf`). */
+const namesOf = (statements: ReadonlyArray<PlStatement>): ReadonlyArray<string> => Arr.map(statements, (s) => nameOf(s))
 
 /** A statement as a name: what it writes, reads or sets. */
 const nameOf = (s: PlStatement): string => {
 	switch (s.kind) {
 		case "perform": {
 			const tables = tablesOf(operandSelect(s.query))
-			return `perform ${tables.length > 0 ? tables.join(",") : "admission"}`
+			return `perform ${tables.length > 0 ? Arr.join(tables, ",") : "admission"}`
 		}
 		case "assign":
 			return s.value.kind === "cast" && s.value.expr.kind === "literal" && s.value.expr.value.kind === "text"
 				? `${s.target}:=${s.value.expr.value.value}`
 				: `${s.target}:=?`
 		case "into":
-			return `into ${s.into.join(",")} ${s.statement.kind === "select" ? tablesOf(s.statement).join(",") : ""}`
+			return `into ${Arr.join(s.into, ",")} ${s.statement.kind === "select" ? Arr.join(tablesOf(s.statement), ",") : ""}`
 		case "modify":
 			return s.statement.table.name
 		case "raise":
 			return s.message
 		case "if":
-			return `if ${s.branches[0].body.map(nameOf).join(";")}`
+			return `if ${Arr.join(Arr.map(s.branches[0].body, nameOf), ";")}`
 		case "guarded":
 			return `guarded`
 		case "deleteEach":
@@ -160,7 +161,7 @@ export const anApplyBlockRunsItsPartsInTheFlightsOrder = property.exhaust(
 				assert.equal(guard.sqlstate, sqlstates.grizzleLoadRefused, "the guard traps the load's refusal state alone")
 				const writes = (measured: boolean) => [
 					...named("stratum", n.strata),
-					...named("refill", n.refills).flatMap((r) => [
+					...Arr.flatMap(named("refill", n.refills), (r) => [
 						`${r}removal`,
 						`${r}addition`,
 						...(measured ? [`${r}measure`] : [])
@@ -168,7 +169,7 @@ export const anApplyBlockRunsItsPartsInTheFlightsOrder = property.exhaust(
 				]
 				const raised = "if refused"
 				assert.deepEqual(
-					block.body.map(nameOf),
+					namesOf(block.body),
 					[
 						"perform admission",
 						"perform borrow",
@@ -176,22 +177,22 @@ export const anApplyBlockRunsItsPartsInTheFlightsOrder = property.exhaust(
 						"__at:=?",
 						"__refusals:=[]",
 						...(n.cut > 0 ? ["into __cut cut", "if __at:=?;__end:=cut"] : []),
-						...(n.guards > 0 ? [`into __refusals ${named("guard", n.guards).join(",")}`] : []),
+						...(n.guards > 0 ? [`into __refusals ${Arr.join(named("guard", n.guards), ",")}`] : []),
 						"guarded"
 					],
 					"the head"
 				)
 				assert.deepEqual(
-					guard.body.map(nameOf),
+					namesOf(guard.body),
 					[
 						...(n.guards > 0 ? [raised] : []),
 						...writes(true),
-						...(n.checks > 0 ? [`into __refusals ${named("check", n.checks).join(",")}`, raised] : [])
+						...(n.checks > 0 ? [`into __refusals ${Arr.join(named("check", n.checks), ",")}`, raised] : [])
 					],
 					"the guarded writes"
 				)
 				assert.deepEqual(
-					guard.handler.map(nameOf),
+					namesOf(guard.handler),
 					["into __at ", "into __refusals ", "truncate", ...writes(false), "__end:=refused"],
 					"the handler"
 				)
