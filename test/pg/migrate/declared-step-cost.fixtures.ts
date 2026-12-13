@@ -6,6 +6,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { fileSteps } from "#adapter/migrate/apply.ts"
+import { internalsSchema } from "#compiler/core/identity.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { checkpoint } from "#compiler/physical/ddl/immutable.ts"
 import { readMeta } from "#compiler/plan/migrate.ts"
@@ -124,7 +125,7 @@ export const costAt = ({ shape, state }: Tree, size: number) =>
 			yield* Effect.addFinalizer(() =>
 				Effect.orDie(
 					substrate.admin.query(
-						`DROP SCHEMA IF EXISTS "${levelsRoot(tree.snapshot.levels).schema}" CASCADE`,
+						`DROP SCHEMA IF EXISTS "${levelsRoot(tree.snapshot.levels).schema}", "${internalsSchema(levelsRoot(tree.snapshot.levels).schema)}" CASCADE`,
 						[]
 					)
 				)
