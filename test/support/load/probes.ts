@@ -39,7 +39,6 @@ export interface Read extends Omit<PlanNode, "Plans"> {
 	readonly Strategy?: string
 	readonly "Group Key"?: ReadonlyArray<string>
 	readonly "CTE Name"?: string
-	readonly Operation?: string
 	readonly Filter?: string
 	readonly "Index Cond"?: string
 	readonly "Recheck Cond"?: string
@@ -201,60 +200,22 @@ export const probesOf = (node: Read): ReadonlyArray<string> => {
 const catalogs: ReadonlySet<string> = new Set(["pg_catalog", "information_schema"])
 
 /**
- * The Seq Scans a keyed DELETE by tid may read whole: each scan of a DELETE's own target as the outer side of the Hash
- * Join directly under it, joined by its tid alone (`Hash Cond: (<alias>.ctid = <tid>)`; PostgreSQL parenthesizes a
- * conjunction whole, `((…) AND (…))`, so a condition that starts so is the tid's alone). Below PostgreSQL's crossover
- * (~10 * random_page_cost pages) the generic plan of `DELETE FROM S USING (<tids>) ids WHERE S.ctid = ids.c1` scans S
- * and hashes the tids, a bound as constant as a Tid Scan's; past it the same statement plans a Tid Scan (L2's ruling,
- * 13 Dec; item 206's sized fixture holds the side past it).
- */
-const tidDeleteScans = (plan: Read): ReadonlySet<Read> =>
-	new Set(
-		Arr.flatMap(nodesOf(plan), (node) => {
-			const target = node["Relation Name"]
-			const alias = node.Alias
-			return Arr.flatMap(node.Plans ?? [], (join, at) => {
-				const cond = join["Hash Cond"] ?? ""
-				return at === 0 &&
-					node["Node Type"] === "ModifyTable" &&
-					node.Operation === "Delete" &&
-					target !== undefined &&
-					alias !== undefined &&
-					join["Node Type"] === "Hash Join" &&
-					Str.startsWith(`(${alias}.ctid = `)(cond)
-					? Arr.filter(
-							join.Plans ?? [],
-							(c) =>
-								c["Parent Relationship"] === "Outer" &&
-								c["Node Type"] === "Seq Scan" &&
-								c["Relation Name"] === target &&
-								c.Alias === alias
-						)
-					: []
-			})
-		})
-	)
-
-/**
  * Every whole read of a stored relation in a plan: a Seq Scan of a relation that is neither a session table nor the
- * server's catalog (a Hash over one included), named by its relation, but for a keyed DELETE's scan of its own target
- * joined by its tid alone (tidDeleteScans). A load reads the store by its keys, each an index probe; a read of a whole
- * stored relation costs the relation's size, not the load's (L2's ruling: strict, no read whole by design until the
- * load file states one).
+ * server's catalog (a Hash over one included), named by its relation. A load reads the store by its keys, each an index
+ * probe; a read of a whole stored relation costs the relation's size, not the load's (L2's ruling: strict, no read
+ * whole by design until the load file states one).
  */
-export const wholeReadsOf = (plan: Read): ReadonlyArray<string> => {
-	const deleting = tidDeleteScans(plan)
-	return Arr.flatMap(nodesOf(plan), (n) => {
-		const relation = n["Relation Name"]
-		const schema = n.Schema
-		return n["Node Type"] === "Seq Scan" &&
-			relation !== undefined &&
-			!sessional(relation) &&
-			!(schema !== undefined && catalogs.has(schema)) &&
-			!deleting.has(n)
+export const wholeReadsOf = (node: Read): ReadonlyArray<string> => {
+	const relation = node["Relation Name"]
+	const schema = node.Schema
+	const own =
+		node["Node Type"] === "Seq Scan" &&
+		relation !== undefined &&
+		!sessional(relation) &&
+		!(schema !== undefined && catalogs.has(schema))
 			? [`whole read of ${relation}`]
 			: []
-	})
+	return [...own, ...Arr.flatMap(node.Plans ?? [], wholeReadsOf)]
 }
 
 /** A plan's reads the load laws refuse: its probes into session tables and its whole reads of stored relations. */

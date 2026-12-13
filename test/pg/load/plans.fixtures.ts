@@ -175,26 +175,6 @@ const runsOf = (plan: Read, k: number): ReadonlyArray<Run> => {
 				: []
 		})
 	)
-	const tidScans = new Set(
-		Arr.flatMap(allOf(plan), (n) => {
-			const [join] = n.Plans ?? []
-			const halves = Str.split(" = ")(join?.["Hash Cond"] ?? "")
-			return n["Node Type"] === "ModifyTable" &&
-				n.Operation === "Delete" &&
-				join?.["Node Type"] === "Hash Join" &&
-				halves.length === 2 &&
-				halves[0] === `(${n.Alias}.ctid`
-				? Arr.filter(
-						join.Plans ?? [],
-						(c) =>
-							c["Parent Relationship"] === "Outer" &&
-							c["Node Type"] === "Seq Scan" &&
-							c["Relation Name"] === n["Relation Name"] &&
-							c.Alias === n.Alias
-					)
-				: []
-		})
-	)
 	const visit = (n: Read, starts: number): ReadonlyArray<Run> => {
 		const relation = n["Relation Name"]
 		const scanning = Str.endsWith(" Scan")(n["Node Type"])
@@ -207,10 +187,7 @@ const runsOf = (plan: Read, k: number): ReadonlyArray<Run> => {
 							relation,
 							session: isSession(relation),
 							whole:
-								n["Node Type"] === "Seq Scan" &&
-								!isSession(relation) &&
-								n.Schema !== "pg_catalog" &&
-								!tidScans.has(n),
+								n["Node Type"] === "Seq Scan" && !isSession(relation) && n.Schema !== "pg_catalog",
 							runs: starts * perValue
 						}
 					]
@@ -644,20 +621,16 @@ export const lawPlans: Arr.NonEmptyReadonlyArray<Read> = [
 		scan("edition", "e", "Outer", { Filter: "(e.n > $1)" }),
 		node("Hash", { "Parent Relationship": "Inner" }, [scan("grizzle_s_stage", "s", "Outer", {})])
 	]),
-	...Arr.map(
-		["(r1.ctid = ids.c1)", "(r1.book = ids.c1)", "((r1.ctid = ids.c1) AND (r1.c = 1))"] as const,
-		(cond) =>
-			node("ModifyTable", { Operation: "Delete", "Relation Name": "edition", Alias: "r1" }, [
-				node("Hash Join", { "Parent Relationship": "Outer", "Hash Cond": cond }, [
-					node(
-						"Seq Scan",
-						{ "Relation Name": "edition", Alias: "r1", "Parent Relationship": "Outer" },
-						[]
-					),
-					node("Hash", { "Parent Relationship": "Inner" }, [
-						scan("grizzle_d_delta", "ids", "Outer", {})
-					])
-				])
+	node("ModifyTable", { Operation: "Delete", "Relation Name": "edition", Alias: "r1" }, [
+		node("Hash Join", { "Parent Relationship": "Outer", "Hash Cond": "(r1.ctid = ids.c1)" }, [
+			node(
+				"Seq Scan",
+				{ "Relation Name": "edition", Alias: "r1", "Parent Relationship": "Outer" },
+				[]
+			),
+			node("Hash", { "Parent Relationship": "Inner" }, [
+				scan("grizzle_d_delta", "ids", "Outer", {})
 			])
-	)
+		])
+	])
 ]

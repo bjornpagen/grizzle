@@ -275,21 +275,7 @@ export const aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation = prope
 					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:g"
 				),
 				reason:
-					"a DELETE by tid scanning its own target whole, joined by its tid alone (C's tidDelete)",
-				since: "2026-12-13"
-			},
-			{
-				token: ReplayToken(
-					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:h"
-				),
-				reason: "a DELETE scanning its own target whole, joined by a column other than its tid",
-				since: "2026-12-13"
-			},
-			{
-				token: ReplayToken(
-					"test/pg/load/plans.test.ts#aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation:-:i"
-				),
-				reason: "a DELETE scanning its own target whole, joined by its tid and another condition",
+					"a DELETE by tid scanning its own target whole, joined by its tid alone, refused: its bound rests on the planner's costing, which the law does not check",
 				since: "2026-12-13"
 			}
 		],
@@ -328,7 +314,7 @@ export const aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation = prope
 			},
 			{
 				file: "test/support/load/probes.ts",
-				original: '\t\treturn n["Node Type"] === "Seq Scan" &&\n\t\t\trelation !== undefined &&',
+				original: '\t\tnode["Node Type"] === "Seq Scan" &&\n\t\trelation !== undefined &&',
 				replacement:
 					'\t\treturn n["Node Type"] === "Index Scan" &&\n\t\t\trelation !== undefined &&',
 				why: "A law that reads no Seq Scan of a stored relation as whole passes a load that hashes or scans the store whole, its cost the relation's size (C's refill MERGE, hashing a stored relation from the planner's ten-page floor)."
@@ -346,12 +332,6 @@ export const aProbeIsASessionTablesScanThatRunsOnceARowOfAnotherRelation = prope
 				replacement:
 					'\t\t: node["Node Type"] === "CTE Scan" && cte !== undefined && !sessionCtes.has(cte)',
 				why: "A law that takes a CTE's once-run producing subtree for its reads passes a CTE Scan of a session table's CTE on a Nested Loop's inner side, its tuplestore reread once a row."
-			},
-			{
-				file: "test/support/load/probes.ts",
-				original: `\t\t\t\t\tStr.startsWith(\`(\${alias}.ctid = \`)(cond)\n`,
-				replacement: `\t\t\t\t\tStr.startsWith(\`(\${alias}.\`)(cond)\n`,
-				why: "A law that exempts a DELETE's whole scan of its target joined by any column passes a delete that reads the store whole to match its rows (L2's tidDelete ruling: only a join by the tid alone is bounded)."
 			},
 
 			{
