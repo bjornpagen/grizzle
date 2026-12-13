@@ -114,7 +114,9 @@ const shortFrame = 24
  * and its stream, written whole at that first read, sends the values as admitted whatever its caller does between two of
  * its pieces (the socket's drain, when the caller's code runs), its bytes changed or its buffer detached; and a
  * value over a resizable or growable buffer, whose length could change after admission, is refused at admission
- * (scalar/values/bytes.ts checkBytes), so the length a staged row declares is the length its bytes have.
+ * (scalar/values/bytes.ts checkBytes), so the length a staged row declares is the length its bytes have. The law is
+ * that what reaches the server equals the admitted value, held by construction: each value digest-checked as it is
+ * encoded, then owned by the stream; a change its caller makes after that is never sent, so nothing refuses it.
  */
 export const aStagedBytesColumnRefusesAValueItsCallerChangedSinceAdmissionWhereverItsStreamReachesIt =
 	property.exhaust(finite(word(stagedTouches)), {
