@@ -17,6 +17,7 @@ import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { derivedBuilder } from "#compiler/schema/relation.ts"
 import { objectName, types } from "#compiler/sql/build.ts"
 import { type FixtureSchema, fixtureInstallation } from "#test/support/compile.ts"
+import { assertExercises } from "#test/support/load/claims.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
 /** How the stored relation reads a text's lines (TextLine, under the sealed unit Texts) beside its book's editions. */
@@ -29,12 +30,17 @@ export type CreditRead =
 const Text = relation("Text", { text: int4 }, ["text"])
 const TextLine = relation("TextLine", { text: int4, line: int4 }, ["text", "line"])
 
-/** The refills of an installation of `top` over a load inserting Edition, Text and TextLine, derived when called. */
+/**
+ * The refills of an installation of `top` over a load inserting Edition, Text and TextLine, derived when called, once
+ * the installation is held to store Lines (claims.ts assertExercises): a case whose Lines storage inference left live
+ * would derive no refill and pass its "no refill" arm unexercised.
+ */
 const refillsOver = (top: FixtureSchema): Result.Result<() => number, CompileError> =>
 	Result.flatMap(ownedInput(top), (owned) =>
 		Result.map(
 			fixtureInstallation(owned, installOptions(owned, "pinned")),
 			(installation) => () => {
+				assertExercises(installation, { fixture: "derive-credit", stored: ["Lines"] })
 				const twin = (name: string): Twin => ({
 					table: objectName("pg_temp", `twin_${name}`),
 					key: [
