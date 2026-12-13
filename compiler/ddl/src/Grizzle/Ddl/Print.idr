@@ -64,10 +64,28 @@ mutual
   substValue v (EInList a (b ::: bs)) = EInList (substValue v a) (substValue v b ::: substAll v bs)
   substValue v (EBetween a b c)       = EBetween (substValue v a) (substValue v b) (substValue v c)
   substValue v (EIsNfc e)             = EIsNfc (substValue v e)
+  substValue v (EArray t es)          = EArray t (substAll v es)
+  substValue v (ERow (e ::: es))      = ERow (substValue v e ::: substAll v es)
+  substValue v (EAggCount d e)        = EAggCount d (substValue v e)
+  substValue v (ESetConfig st ok e)   = ESetConfig st ok (substValue v e)
   substValue v (ECase (w ::: ws) e)   = ECase (substWhen v w ::: substWhens v ws) (substValue v e)
   substValue v (ECaseSimple x (w ::: ws) e) =
     ECaseSimple (substValue v x) (substWhen v w ::: substWhens v ws) (substValue v e)
-  substValue _ e                      = e
+  substValue _ (ELit l)               = ELit l
+  substValue _ (EParam i)             = EParam i
+  substValue _ (ECol a c)             = ECol a c
+  substValue _ (EUnqualCol c)         = EUnqualCol c
+  substValue _ (EVar x)               = EVar x
+  substValue _ (EExcluded c)          = EExcluded c
+  substValue _ (ECurrentSetting st)   = ECurrentSetting st
+  substValue _ (ECurrentSettingMissingOk st) = ECurrentSettingMissingOk st
+  substValue _ EAggCountStar          = EAggCountStar
+  -- A CHECK holds no aggregate and no subquery (PostgreSQL refuses both), so these keep their terms.
+  substValue _ (EAggGrouped a)        = EAggGrouped a
+  substValue _ (EAggNullable a)       = EAggNullable a
+  substValue _ (EArraySubquery q)     = EArraySubquery q
+  substValue _ (EExists q)            = EExists q
+  substValue _ (ENotExists q)         = ENotExists q
 
   substAll : SqlExpr NotNull -> List (SqlExpr NotNull) -> List (SqlExpr NotNull)
   substAll _ []        = []
@@ -209,10 +227,12 @@ volatilityWord Stable    = "STABLE"
 volatilityWord Immutable = "IMMUTABLE"
 
 -- The one proconfig of every SECURITY DEFINER function, and nothing else: callees never inherit a caller's
--- search_path, advice or claims, RLS stays on, statements plan generically.
+-- search_path, advice or claims, RLS stays on, statements plan generically. pg_temp is listed last: unlisted, it is
+-- searched first for relations and types (namespace.c), so a caller's temporary object would shadow an installed one
+-- inside the owner's rights.
 definerConfig : String
 definerConfig =
-  "SECURITY DEFINER SET search_path = pg_catalog SET row_security = on SET plan_cache_mode = force_generic_plan"
+  "SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan"
     ++ " SET pg_plan_advice.advice = '' SET grizzle_w.claims = ''"
 
 paramDef : FnParam -> String
@@ -233,14 +253,16 @@ export
 signatureOf : QualIdent -> List FnParam -> String
 signatureOf n ps = printQual n ++ parens (commaSep (map (\p => printType p.type) ps))
 
--- CREATE, the owner, PUBLIC's EXECUTE revoked, then EXECUTE to each caller: one function, one parameter list.
+-- CREATE, PUBLIC's EXECUTE revoked, EXECUTE to each caller, then the owner: one function, one parameter list. The
+-- owner comes last because the revoke and grants run as the creating role, whose ACL entries ALTER OWNER then
+-- rewrites to the new owner; revoked first by a role that no longer owns it, PUBLIC's grant would survive.
 functionStatements : (create : String) -> (sig : String) -> (owner : List SqlIdent) -> (callers : List SqlIdent)
                   -> NonEmpty String
 functionStatements create sig owner callers =
   MkNonEmpty create
-    (map (\o => "ALTER FUNCTION " ++ sig ++ " OWNER TO " ++ printIdent o) owner
-      ++ ("REVOKE ALL ON FUNCTION " ++ sig ++ " FROM PUBLIC")
-      :: map (\r => "GRANT EXECUTE ON FUNCTION " ++ sig ++ " TO " ++ printIdent r) callers)
+    (("REVOKE ALL ON FUNCTION " ++ sig ++ " FROM PUBLIC")
+      :: map (\r => "GRANT EXECUTE ON FUNCTION " ++ sig ++ " TO " ++ printIdent r) callers
+      ++ map (\o => "ALTER FUNCTION " ++ sig ++ " OWNER TO " ++ printIdent o) owner)
 
 sourceWords : FnSource -> (String, String)
 sourceWords (SqlSource b)                      = ("sql", printBody b)

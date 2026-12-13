@@ -243,15 +243,29 @@ btree n tq (k :: ks) with ((neLength (MkNonEmpty k ks) + length (the (List SqlId
   _ | True  = Done (MkIndexObj n tq (BtreeIndex NonUniqueIndex (MkNonEmpty k ks) [] p) AllRows)
   _ | False = ice "an index of more than 32 columns"
 
+-- An index's key columns, by name, from their heading positions.
+indexColumns : CheckedSchema -> Index -> Outcome (List UserName)
+indexColumns cs (MkIndex q positions _) =
+  let names = columnNamesOf cs q in
+  traverseO (\i => case indexList (cast i) names of { Found n => user n; Missing => ice "an index column past its heading" }) positions
+
+||| An index's name as CREATE INDEX spells it, the one plan advice names: a planned index's, or a key's index (the
+||| primary key constraint's, which PostgreSQL names its index after).
+export
+indexName : CheckedSchema -> Index -> Outcome QualIdent
+indexName cs ix@(MkIndex q _ kind) =
+  andThen (user q.schema.schemaText) (\l => andThen (user q.name) (\t =>
+    case kind of
+      KeyIndex => Done (spellIn (UserSchema l) (Derived PrimaryKeyName (OnUser t [])))
+      PlannedIndex _ => mapOutcome (\us => spellIn (UserSchema l) (Derived IndexName (OnUser t us))) (indexColumns cs ix)))
+
 indexOf : CheckedSchema -> Index -> Outcome (List IndexObj)
 indexOf _ (MkIndex _ _ KeyIndex) = Done []
-indexOf cs (MkIndex q positions (PlannedIndex _)) =
-  let names = columnNamesOf cs q in
-  andThen (traverseO (\i => case indexList (cast i) names of { Found n => user n; Missing => ice "an index column past its heading" }) positions) (\us =>
+indexOf cs ix@(MkIndex q _ (PlannedIndex _)) =
+  andThen (indexColumns cs ix) (\us => andThen (indexName cs ix) (\n =>
   andThen (user q.schema.schemaText) (\l => andThen (user q.name) (\t =>
-    mapOutcome (\ix => [ix])
-      (btree (spell (Derived IndexName (OnUser t us))) (spellIn (UserSchema l) (UserRelation t))
-         (map (\u => KeyColumn (spell (UserColumn u)) DefaultOpClass) us)))))
+    mapOutcome (\i => [i])
+      (btree n.name (spellIn (UserSchema l) (UserRelation t)) (map (\u => KeyColumn (spell (UserColumn u)) DefaultOpClass) us))))))
 
 -- The schema's objects ------------------------------------------------------------------------------------------------
 
