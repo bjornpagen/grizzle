@@ -216,6 +216,10 @@ interface Allowance {
 }
 
 const gitToplevel = "git's --show-toplevel flag (the checkout's root), never a claims source"
+/** A metis caller in the requirement matrix: its file path and declaration, quoted as metis writes them. */
+const metisCaller =
+	"metis's own file path or declaration name, quoted verbatim as the requirement's caller"
+
 const unitWord =
 	"a UTF-16 code unit, a systemd unit or the unit test tier (test/unit), never a lock group"
 const gitTree = "git's tree, a checkout's working tree or a build's tree, never a hierarchy"
@@ -481,6 +485,12 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/unit/schema/desc.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/schema/e2e.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/schema/blueprint.test.ts", phrase: "unit", why: unitWord },
+	{ file: "packages/oracle/src/matrix/blueprint.ts", phrase: "contexts", why: metisCaller },
+	{ file: "packages/oracle/src/matrix/blueprint.ts", phrase: "door", why: metisCaller },
+	{ file: "packages/oracle/src/matrix/blueprint.ts", phrase: "level", why: metisCaller },
+	{ file: "packages/oracle/src/matrix/blueprint.ts", phrase: "mirrors", why: metisCaller },
+	{ file: "packages/oracle/src/matrix/blueprint.ts", phrase: "tree", why: metisCaller },
+	{ file: "packages/oracle/src/matrix/blueprint.ts", phrase: "unit", why: metisCaller },
 	{ file: "test/unit/schema/fixtures/import.schema.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/core/utf8-writer.test.ts", phrase: "place", why: placeWord },
 	{ file: "test/unit/core/utf8-writer.test.ts", phrase: "unit", why: unitWord },
