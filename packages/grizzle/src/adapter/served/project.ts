@@ -301,16 +301,14 @@ const closedOfLogin = (roles: ReadonlyArray<LayerRole>): ReadonlyMap<string, Clo
 	const table = new Map<string, ClosedRows>()
 	for (const role of roles) {
 		for (const variants of roleVariants(role)) {
-			{
-				for (const write of variantsWrites(variants)) {
-					const named = [
-						...write.binding.evaluation.closed,
-						...write.binding.witness.evaluation.closed
-					]
-					const missing = Arr.dedupe(Arr.filter(named, (name) => !table.has(name)))
-					for (const [name, indexed] of closedNamed(missing, write.frontend.schema.closedTable())) {
-						table.set(name, indexed.closed)
-					}
+			for (const write of variantsWrites(variants)) {
+				const named = [
+					...write.binding.evaluation.closed,
+					...write.binding.witness.evaluation.closed
+				]
+				const missing = Arr.dedupe(Arr.filter(named, (name) => !table.has(name)))
+				for (const [name, indexed] of closedNamed(missing, write.frontend.schema.closedTable())) {
+					table.set(name, indexed.closed)
 				}
 			}
 		}
