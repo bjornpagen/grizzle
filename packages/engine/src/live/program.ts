@@ -29,7 +29,7 @@ import type {
 	Refusal,
 	UnionToIntersection
 } from "#compiler/types/core/phantom.ts"
-import type { Answered, Clocked, Paged, ReadOf } from "#compiler/types/db/workload.ts"
+import type { Answered, Clocked, Loaded, Paged, ReadOf } from "#compiler/types/db/workload.ts"
 import type { ParamsOf } from "#compiler/types/query/query.ts"
 import type { AnyClosed, AnyRelation } from "#compiler/types/schema/relation.ts"
 import type { CandidateKey, KeyValues } from "#compiler/types/schema/statements.ts"
@@ -101,16 +101,19 @@ type AnsweredShapeOf<S> = S extends "list" ? "answeredList" : never
 
 /**
  * The shape of a program's answer (ShapeOf), an answered member's read unwrapped: a clocked read's is an
- * answered one's (ShapeOf of its program answered), since time passing is no change.
+ * answered one's (ShapeOf of its program answered), since time passing is no change; a loaded member's is a write's,
+ * since it applies its ChangeSet and serves no read, so its login needs no live source for it (Loaded).
  */
 type ShapeOfProgram<X> =
-	X extends Clocked<infer P, unknown>
-		? P extends AnyChangeSet
-			? "write"
-			: ShapeOf<Answered<P>>
-		: X extends AnyChangeSet
-			? "write"
-			: "list"
+	X extends Loaded<unknown>
+		? "write"
+		: X extends Clocked<infer P, unknown>
+			? P extends AnyChangeSet
+				? "write"
+				: ShapeOf<Answered<P>>
+			: X extends AnyChangeSet
+				? "write"
+				: "list"
 
 /**
  * The program a served member runs: an answered member's read's, a paged member's ordered query, a clocked member's
