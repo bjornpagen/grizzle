@@ -316,3 +316,43 @@ export const headPastCrossover = (installed: Installed): Premise => {
 		sql: `SELECT pg_catalog.pg_relation_size('${head}'::pg_catalog.regclass) >= ${pastCrossover}`
 	}
 }
+
+/**
+ * The owner's statement that grows Page's store past the crossover (pastCrossover) as Head's sizing does Head's: pages
+ * of one edition of a negative book, which no document names, added one at a time, each its family's next (its index and
+ * its next index the counted family's columns, found by their prefixes, as the installation names them), every
+ * reference among them deferred to a COMMIT the planning transaction never reaches. Its three unique keys share the
+ * prefix (book, n), so a plan of it at its real size shows which one a read by a whole key seeks.
+ */
+export const pageSizingOf = (installed: Installed): string => {
+	const names = namesOf(installed)
+	const s = shelfAt(installed.declared)
+	const page = names.table(s.Page)
+	const [book, n, at, words] = [
+		names.column(s.Page, "book"),
+		names.column(s.Page, "n"),
+		names.column(s.Page, "page"),
+		names.column(s.Page, "words")
+	]
+	const family = (prefix: string) =>
+		`(SELECT pg_catalog.quote_ident(a.attname) FROM pg_catalog.pg_attribute AS a WHERE a.attrelid = '${page}'::pg_catalog.regclass AND a.attname LIKE '${prefix}%' AND a.attgenerated = '')`
+	return `DO $sizing$ DECLARE i int4 := 0; BEGIN WHILE pg_catalog.pg_relation_size('${page}'::pg_catalog.regclass) < ${pastCrossover} LOOP EXECUTE pg_catalog.format('INSERT INTO ${page} (${book}, ${n}, ${at}, ${words}, %s, %s) VALUES (-1, 0, $1, 0, $1, $1 + 1)', ${family("\\_\\_index\\_pages\\_")}, ${family("\\_\\_next\\_pages\\_")}) USING i; i := i + 1; END LOOP; END $sizing$`
+}
+
+/** Page's store never analysed (headNeverAnalysed's premise, of Page). */
+export const pageNeverAnalysed = (installed: Installed): Premise => {
+	const page = namesOf(installed).table(shelfAt(installed.declared).Page)
+	return {
+		name: "Page's store is never analysed (reltuples < 0)",
+		sql: `SELECT c.reltuples < 0 FROM pg_catalog.pg_class AS c WHERE c.oid = '${page}'::pg_catalog.regclass`
+	}
+}
+
+/** Page's store past the crossover (pastCrossover), its file's size. */
+export const pagePastCrossover = (installed: Installed): Premise => {
+	const page = namesOf(installed).table(shelfAt(installed.declared).Page)
+	return {
+		name: "Page's store holds twice ceil(10 * random_page_cost) pages",
+		sql: `SELECT pg_catalog.pg_relation_size('${page}'::pg_catalog.regclass) >= ${pastCrossover}`
+	}
+}

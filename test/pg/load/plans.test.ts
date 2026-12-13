@@ -33,6 +33,9 @@ import {
 	headNeverAnalysed,
 	headPastCrossover,
 	headSizingOf,
+	pageNeverAnalysed,
+	pagePastCrossover,
+	pageSizingOf,
 	shelfAt,
 	shelfTemplate
 } from "#test/pg/load/shelf.fixtures.ts"
@@ -71,10 +74,15 @@ type Situation = (typeof loadStores)[number]
  * is never judged over a store its premise does not hold of.
  */
 const storeOf = (situation: Situation, installed: Installed): Store =>
-	situation === "Shelf's load file over Head sized past the crossover"
+	situation === "Shelf's load file over Head and Page sized past the crossover"
 		? {
-				sizing: [headSizingOf(installed)],
-				premises: [headNeverAnalysed(installed), headPastCrossover(installed)]
+				sizing: [headSizingOf(installed), pageSizingOf(installed)],
+				premises: [
+					headNeverAnalysed(installed),
+					headPastCrossover(installed),
+					pageNeverAnalysed(installed),
+					pagePastCrossover(installed)
+				]
 			}
 		: situation === "Shelf's load file over an empty store"
 			? { sizing: [], premises: [headNeverAnalysed(installed)] }
@@ -167,7 +175,7 @@ export const aLoadsStatementsReadItsSessionTablesWholeNeverOnceARow = property.e
 	finite(word(loadStores)),
 	{
 		needs: { shelf: Substrate.fresh(shelfTemplate), lineage: Substrate.fresh(lineageTemplate) },
-		box: "the generic plan of every statement of each test schema's load file, no plan advice, over an empty store and Shelf's over Head sized past the crossover",
+		box: "the generic plan of every statement of each test schema's load file, no plan advice, over an empty store and Shelf's over Head and Page sized past the crossover",
 		situations: [...loadStores],
 		check:
 			({ shelf, lineage }, c: Case<Situation>) =>
