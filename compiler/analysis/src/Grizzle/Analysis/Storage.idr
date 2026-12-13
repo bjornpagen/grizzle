@@ -96,4 +96,4 @@ storageNeeds plan =
   concatMap (\m => concatMap (\a => map (demandOf (fst m) (actionAt a)) (actionNeeds a)) (snd m)) plan.maintenance
   where
     demandOf : DeclPath -> JsonPath -> SeekNeed -> SeekDemand
-    demandOf origin at n = MkSeekDemand n.rel (map cast n.bound) (map cast n.ordered) (map cast n.returns) origin at
+    demandOf origin at n = MkSeekDemand n.rel (map cast n.bound) (map cast n.ordered) (ReadsColumns (map cast n.returns)) origin at

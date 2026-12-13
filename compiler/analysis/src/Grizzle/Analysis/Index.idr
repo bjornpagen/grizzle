@@ -28,13 +28,23 @@ import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Build
+import Grizzle.Logical.Write
 
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Demands and indexes
 
-||| A keyed read of `demandRel`: equality on `eqCols`, then `orderCols` in order, returning the columns `returnCols`;
+||| What a keyed read fetches from each row it finds.
+public export
+data Fetch : Type where
+  ||| A read returning these columns.
+  ReadsColumns : List Bits32 -> Fetch
+  ||| A write's lookup of its target row (an update's, a delete's, or an insert's conflict arbiter): it locks or
+  ||| rewrites the row's heap tuple, so it never scans the index alone.
+  TargetRow : Fetch
+
+||| A keyed read of `demandRel`: equality on `eqCols`, then `orderCols` in order, fetching `fetch`;
 ||| `origin` is the program or constraint asking (for the index report) and `originAt` its node (where a refusal of
 ||| the read is located).
 public export
@@ -43,7 +53,7 @@ record SeekDemand where
   demandRel : QualName
   eqCols : List Bits32
   orderCols : List Bits32
-  returnCols : List Bits32
+  fetch : Fetch
   origin : DeclPath
   originAt : JsonPath
 
@@ -366,12 +376,22 @@ export
 data IndexOnlyCovers : PlannedSeek plan d -> Type where
   MkIndexOnlyCovers : IndexOnlyCovers seek
 
+public export
+data IndexOnlyDecision : PlannedSeek plan d -> Type where
+  IndexOnly : IndexOnlyCovers seek -> IndexOnlyDecision seek
+  ||| A column the demand binds, orders by or returns is not a key column of the index, or the demand fetches a write's
+  ||| target row: the scan visits the heap.
+  VisitsHeap : IndexOnlyDecision seek
+
 export
-indexOnlyCovers : {d : SeekDemand} -> (seek : PlannedSeek plan d) -> Lookup (IndexOnlyCovers seek)
+indexOnlyCovers : {d : SeekDemand} -> (seek : PlannedSeek plan d) -> IndexOnlyDecision seek
 indexOnlyCovers seek =
-  if all (\c => elem c (neToList (seekIndex seek).indexCols)) (d.eqCols ++ d.orderCols ++ d.returnCols)
-    then Found MkIndexOnlyCovers
-    else Missing
+  case d.fetch of
+    TargetRow => VisitsHeap
+    ReadsColumns cs =>
+      if all (\c => elem c (neToList (seekIndex seek).indexCols)) (d.eqCols ++ d.orderCols ++ cs)
+        then IndexOnly MkIndexOnlyCovers
+        else VisitsHeap
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Demands of a region
@@ -435,7 +455,7 @@ demandsOfRegion deps origin at f = mapOutcome concat (gatherAll atomDemands atom
                                  case map (\n => MkRefusal (InDescription at) (UndigestedText rel n)) names of
                                    [] => Done []
                                    (r :: rs) => Refused (MkNonEmpty r rs))
-                          else Done (map (\cs => MkSeekDemand rel cs [] (allColumns atom) origin at) eqs))
+                          else Done (map (\cs => MkSeekDemand rel cs [] (ReadsColumns (allColumns atom)) origin at) eqs))
             _ => Done []
 
 ||| The keyed reads of every region of a program's term. A region proved empty still runs, each of its tables walked
@@ -447,7 +467,7 @@ demandsOfRel deps origin at r = mapOutcome concat (gatherAll regionDemands (regi
   where
     walks : RegionView -> List SeekDemand
     walks v = concatMap (\va => case va.identity of
-                                   OfRelation q => [MkSeekDemand q [] [] (map cast (natsBelow va.arity)) origin at]
+                                   OfRelation q => [MkSeekDemand q [] [] (ReadsColumns (map cast (natsBelow va.arity))) origin at]
                                    _ => []) v.viewAtoms
       where
         natsBelow : Nat -> List Nat
@@ -475,5 +495,30 @@ export
 demandsOf : Dependencies -> LogicalSet -> Outcome (List SeekDemand)
 demandsOf deps set = mapOutcome concat (gatherAll programDemands (logicalPrograms set))
   where
+    -- an update, a delete, a put or a first-writer-wins insert finds its target row by the primary key (the DML's
+    -- target lookup, or the insert's conflict arbiter): one demand on the key, which the key's own index answers; a plain insert
+    -- finds no row (PostgreSQL's unique indexes refuse a duplicate as they insert)
+    targetDemands : LogicalProgram -> List SeekDemand
+    targetDemands (ReadLogical _) = []
+    targetDemands (WatchLogical _) = []
+    targetDemands (WriteLogical w) = concatMap (keyProbe w) (writeChanges w)
+      where
+        keyed : ChangeOp -> Bool
+        keyed (InsertOp FirstWriterWins) = True
+        keyed (InsertOp RefuseConflict) = False
+        keyed PutOp = True
+        keyed UpdateOp = True
+        keyed DeleteOp = True
+
+        keyProbe : WriteIR -> Change -> List SeekDemand
+        keyProbe w c =
+          if keyed c.op
+            then case relRefKeys c.target of
+                   MkNonEmpty pk _ => [MkSeekDemand (relRefName c.target) (sortedSet (map cast (neToList pk))) [] TargetRow
+                                                    w.path w.at]
+            else []
+
     programDemands : LogicalProgram -> Outcome (List SeekDemand)
-    programDemands p = mapOutcome concat (gatherAll (\t => demandsOfRel deps (programPath p) (programAt p) t.someRel) (programTerms p))
+    programDemands p =
+      mapOutcome (\ds => concat ds ++ targetDemands p)
+                 (gatherAll (\t => demandsOfRel deps (programPath p) (programAt p) t.someRel) (programTerms p))

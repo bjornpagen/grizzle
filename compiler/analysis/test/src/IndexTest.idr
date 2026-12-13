@@ -34,7 +34,7 @@ origin : DeclPath
 origin = MkDeclPath DeclQuery item
 
 demand : List Bits32 -> SeekDemand
-demand eqs = MkSeekDemand item eqs [] [0, 1, 2] origin nodeAt
+demand eqs = MkSeekDemand item eqs [] (ReadsColumns [0, 1, 2]) origin nodeAt
 
 isUndigested : Refusal -> Bool
 isUndigested r = case (r.at, r.kind) of
@@ -60,7 +60,7 @@ keyedTextPlanned = case planIndexes deps [demand [1, 2]] of
 
 -- Ordering by the unbounded text needs a btree over it: refused the same way.
 orderedTextRefused : List Failure
-orderedTextRefused = case planIndexes deps [MkSeekDemand item [] [1] [0, 1, 2] origin nodeAt] of
+orderedTextRefused = case planIndexes deps [MkSeekDemand item [] [1] (ReadsColumns [0, 1, 2]) origin nodeAt] of
   Refused (MkNonEmpty r []) => if isUndigested r then [] else [MkFailure "ORDER BY title refused, but not as UndigestedText title"]
   _ => [MkFailure "ORDER BY title alone must be refused UndigestedText"]
 
