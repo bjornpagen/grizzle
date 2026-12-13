@@ -10,7 +10,9 @@
  * - `Text(text) → body` and `TextLine(text, line)`, the texts editions share and each text's lines, the sealed unit
  *   Texts: a text and its lines are founded by the first document that states them, two documents stating them exactly
  *   store them once, and a later document stating another body, or a line the founding did not state, is refused;
- * - `Source(source)` and `Citation(cite) → source`, the sources editions cite, a containment of each citation's source in
+ * - `Source(source)` and `Citation(cite) → source, lead`, the sources editions cite, at most one lead citation of each
+ *   source (a guarded non-key UNIQUE, `key(on(select(Citation, lead), "source"))`, which documents may contend for
+ *   while many unled citations share a source), a containment of each citation's source in
  *   Source stated at the level above both (`<name>_1`), so its native FK is DEFERRABLE INITIALLY DEFERRED (laws/model
  *   plan.ts, a stated containment's deferral): a citation's source may come from a document after it in an apply, which
  *   the serial path, each document its own transaction, refuses at its COMMIT;
@@ -19,6 +21,11 @@
  * - `Shelved(book)`, the books the loader may write editions of, which the owner fills before a load (`shelvingOf`):
  *   the loader writes editions through its entry `ShelvedEdition`, the editions of shelved books, whose write precheck
  *   refuses another book's;
+ * - the stored derivation `Head(book, n, ordinal)`, each book's latest edition (the one no edition names as its `prior`,
+ *   a generated n - 1) beside its book's ordinal, a join no key of the head reaches, so its upkeep is the unit form,
+ *   keyed by its book apart from its primary key, as qti-pie's LiveEntry: a later edition
+ *   moves its book's head, the refill removing the old row before it adds the new one at the same book; its key
+ *   is a UNIQUE over its stored rows, which its law (a head's number is no negative, as every natural's) stores;
  * - the stored derivations `Read(book, n, body)`, each edition beside its text's body, judged to hold no body past 999,
  *   and `Uses(book, text, uses)`, each book's editions of each text counted, judged to hold none of more than two, a law
  *   no one document breaks alone. Books is so an upkeep unit.
@@ -34,8 +41,8 @@
  */
 import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { Crypto, Logic } from "#compiler/public/compute.ts"
-import { drawn, instant, int4, natural } from "#compiler/public/fields.ts"
+import { Crypto, Logic, Num, Type } from "#compiler/public/compute.ts"
+import { bool, drawn, generated, instant, int4, int8, natural } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
 import {
 	check,
@@ -50,6 +57,7 @@ import {
 	relation,
 	role,
 	schema,
+	select,
 	unit
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -62,10 +70,12 @@ import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 
 const Book = relation("Book", { book: int4, ordinal: int4 }, ["book"])
-const Edition = relation("Edition", { book: int4, n: natural, text: int4, pages: drawn(natural) }, [
-	"book",
-	"n"
-])
+const Edition = relation.generated(
+	"Edition",
+	{ book: int4, n: natural, text: int4, pages: drawn(natural) },
+	["book", "n"],
+	(e) => ({ prior: generated(int8, Type.cast(Num.sub(Type.base(e.n), 1n), int8)) })
+)
 const Page = relation("Page", { book: int4, n: natural, page: int4, words: int4 }, [
 	"book",
 	"n",
@@ -74,7 +84,7 @@ const Page = relation("Page", { book: int4, n: natural, page: int4, words: int4 
 const Text = relation("Text", { text: int4, body: int4 }, ["text"])
 const TextLine = relation("TextLine", { text: int4, line: int4 }, ["text", "line"])
 const Source = relation("Source", { source: int4 }, ["source"])
-const Citation = relation("Citation", { cite: int4, source: int4 }, ["cite"])
+const Citation = relation("Citation", { cite: int4, source: int4, lead: bool }, ["cite"])
 const Shelved = relation("Shelved", { book: int4 }, ["book"])
 const Stamp = relation("Stamp", { book: int4, n: natural, at: instant }, ["book", "n", "at"])
 
@@ -91,6 +101,12 @@ export const shelfAt = (name: string) => {
 			unit.sealed("Texts", { text: int4 }),
 			counted(on(Page, "book", "n"), fin(Edition, "pages")),
 			key(on(Book, "ordinal")),
+			key(
+				on(
+					select(Citation, (c) => c.lead),
+					"source"
+				)
+			),
 			contained(on(Edition, "book"), on(Book, "book")),
 			contained(on(Edition, "text"), on(Text, "text")),
 			contained(on(TextLine, "text"), on(Text, "text")),
@@ -115,11 +131,25 @@ export const shelfAt = (name: string) => {
 			return r.match(Edition, { book, n, text }).find({ book, text, uses: r.count() })
 		})
 	)
+	const Head = derived(
+		"Head",
+		query(base).rule((r) => {
+			const { book, n } = v(Edition, "edition")
+			const { ordinal } = v(Book, "book")
+			return r
+				.match(Edition, { book, n })
+				.where(r.not(Edition, { book, prior: Type.base(n) }))
+				.match(Book, { book, ordinal })
+				.find({ book, n, ordinal })
+		})
+	)
 	const full = schema.extend(
 		[base],
 		`${name}_1`,
-		[Read, Uses],
+		[Read, Uses, Head],
 		[
+			key(on(Head, "book")),
+			check("Heads_numbered", Head, (h) => Logic.ge(h.n, 0n)),
 			check("Short_bodies", Read, (r) => Logic.le(r.body, longestBody)),
 			check("Few_uses", Uses, (u) => Logic.le(u.uses, mostUses)),
 			contained(on(Citation, "source"), on(Source, "source"))
