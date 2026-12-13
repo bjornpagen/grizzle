@@ -152,7 +152,7 @@ rowLinksOf rl = rl.rowLinks
 ||| The row-locking classes of one relation.
 export
 lockersOf : RowLockers -> RelRef -> List AccessClass
-lockersOf rl r = lookupOr [] (lookupMap r rl.byRel)
+lockersOf rl r = entriesAt r rl.byRel
 
 ||| How many relations have a row-locking access (the bound on serializing rounds).
 export
@@ -166,17 +166,17 @@ exposedSet rl h =
   let subs = foldl (\m, c => insertMap c.classId (subStatuses c) m) emptyMap rl.rowClasses
    in foldl (markLink subs) emptyMap rl.rowLinks
   where
-    subStatuses : AccessClass -> List (List Nat, List (Nat, Effect))
+    subStatuses : AccessClass -> List (List TargetMode, List (Nat, Effect))
     subStatuses c = mapToList (foldl (\m, (p, e) => insertWithMap (++) (statusOf h p c) [(p, e)] m) emptyMap c.members)
 
     markAll : List (Nat, Effect) -> TotalMap (Nat, Nat, Nat) () -> TotalMap (Nat, Nat, Nat) ()
     markAll ms m = foldl (\acc, (p, e) => insertMap (p, e.pos, e.sub) () acc) m ms
 
-    markLink : TotalMap Nat (List (List Nat, List (Nat, Effect))) -> TotalMap (Nat, Nat, Nat) () -> RowLink
+    markLink : TotalMap Nat (List (List TargetMode, List (Nat, Effect))) -> TotalMap (Nat, Nat, Nat) () -> RowLink
             -> TotalMap (Nat, Nat, Nat) ()
     markLink subs m l =
-      let froms = lookupOr [] (lookupMap l.fromClass subs)
-          tos = lookupOr [] (lookupMap l.toClass subs)
+      let froms = entriesAt l.fromClass subs
+          tos = entriesAt l.toClass subs
        in foldl (\acc, (sa, ma) =>
             if any (\(sb, _) => not (linkSerialized sa sb l.rowSerializers)) tos then markAll ma acc else acc) m froms
 
@@ -239,10 +239,22 @@ precedenceCycle edges =
     cyclic (CyclicComponent ne) = Found ne
     cyclic (Acyclic _) = Missing
 
-||| The relations of the exposed row locks, ranked by a topological order of the precedence graph.
+||| The relations of the exposed row locks ranked by a topological order of the precedence graph, or none where
+||| the precedence graph has a cycle (no order ranks it).
+public export
+data RowRanking : Type where
+  RanksRows : (ranks : List RelRef) -> RowRanking
+  RowsCycle : RowRanking
+
 export
-rowRanksOf : List (RelRef, RelRef) -> Lookup (List RelRef)
+rowRanksOf : List (RelRef, RelRef) -> RowRanking
 rowRanksOf edges = case topoSort (graphFromEdges [] edges) of
-  Ordered rs => Found rs
-  Cyclic _ => Missing
+  Ordered rs => RanksRows rs
+  Cyclic _ => RowsCycle
+
+||| Whether the precedence graph ranks.
+export
+ranks : RowRanking -> Bool
+ranks (RanksRows _) = True
+ranks RowsCycle = False
 

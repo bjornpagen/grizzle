@@ -7,7 +7,6 @@ module RobustTest
 
 import Data.List
 import System
-import System.Clock
 import Data.Bits
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
@@ -240,6 +239,18 @@ confluentReadOrders = MkCatalogue
      (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) key])
               (KeyedInclusion 0 1))]
 
+||| RB-11-2 (reproduced on stock PostgreSQL 19, RESEARCH-B its PostgreSQL 19 probes, section 4): a joined update
+||| `UPDATE a SET v = a.v + b.w FROM b WHERE a.id = b.id AND b.flag` that waits on its target row re-reads `a` after
+||| the wait but keeps `b` at the statement's snapshot. Against a call that updates `a` and then `b`, it applies a
+||| stale `b`: the joined read's counterflow edge out and the waited-for write's edge in meet at one writing statement,
+||| a dangerous pair the summary graph must flag, and a lock must serialize the two.
+joinedUpdate : Catalogue
+joinedUpdate = MkCatalogue
+  [ writer "moveBoth" (stmt (acc "a" (KeyUpd OneRow NonKeyColumns noAttrs v)) [])
+      [stmt (acc "b" (KeyUpd OneRow NonKeyColumns noAttrs (attrs [1, 2]))) []]
+  , writer "addFromB" (stmt (acc "a" (KeyUpd OneRow NonKeyColumns v v)) [acc "b" (KeySel (attrs [1, 2]))]) []
+  ] []
+
 ||| The same inclusion dependency with no program deleting parents: invariant-confluent, no coordination.
 inclusionInsertOnly : Catalogue
 inclusionInsertOnly = MkCatalogue
@@ -430,6 +441,7 @@ cases =
   ++ expectMalformed "a late point without split reads" counter (recordedPlan noHoldings (insertMap 0 1 emptyMap))
   ++ expectMalformed "a snapshot read holding a lock" writeSkew
        (recordedPlan (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "oncall")) SharedLock] emptyMap)) emptyMap)
+  ++ expectUnlockedRefused "joined update keeps its joined row at its snapshot" joinedUpdate
   ++ expectProbe "inclusion" inclusion "fk" "for key share"
   ++ expectProbe "inclusion into open parents" inclusionOpen "fk" "for share"
   ++ expectEnforcement "confluent read orders" confluentReadOrders "fk" "confluent"
@@ -520,32 +532,6 @@ catalogueOfSize writers readers rels stmts =
     rs Z _ = []
     rs (S k) s = readerOf k s rels :: rs k (lcg (lcg s))
 
-planMs : Catalogue -> IO Integer
-planMs cat = do
-  t0 <- clockTime Process
-  let n = case planLocks cat of
-            Done rp => length (planLocksHeld rp.plan)
-            _ => 0
-  t1 <- clockTime Process
-  pure (if n == 0 then 1000000 else toNano (timeDifference t1 t0) `div` 1000000)
-
-||| The median of n runs' CPU time (the process's user and system time, never the wall clock).
-medianOf : Nat -> Catalogue -> IO Integer
-medianOf n cat = do
-  xs <- runs n
-  let sorted = sort xs
-  pure (lookupOr 0 (indexList (divNatNZ (length sorted) 2 SIsNonZero) sorted))
-  where
-    runs : Nat -> IO (List Integer)
-    runs Z = pure []
-    runs (S k) = do
-      x <- planMs cat
-      rest <- runs k
-      pure (x :: rest)
-
-median3 : Integer -> Integer -> Integer -> Integer
-median3 a b c = if a <= b then (if b <= c then b else max a c) else (if a <= c then a else max b c)
-
 ||| One hot relation: `n` write functions of two shapes (a predicate read then a key update of one lock group's
 ||| rows, and a key update alone) and `n` reads of it. Its accesses double with `n`; its classes do not.
 hotRelation : Nat -> Catalogue
@@ -563,34 +549,37 @@ hotRelation n = MkCatalogue (ws n ++ rs n) []
     rs Z = []
     rs (S k) = reader ("r" ++ show k) (MkReadAccess (rel "hot") (PredRead v v)) [] :: rs k
 
-||| The planner's budget, in CPU time. @limitKind MachineTime: 150 write functions plan in at most 250 ms, median of three
-||| (measured 80 ms on metis-box, 13 Dec, stock Idris 2 on Chez). @limitKind ScalingRatio: doubling the write
-||| functions costs at most 5x (shapes diverse: classes grow with accesses), and doubling one relation's accesses
-||| of a fixed set of shapes costs at most 2.2x what O(A log A) predicts (the graph is the accesses plus the classes'
-||| links; balanced maps make each access O(log A), so 400 to 800 accesses' members is 2 x 10/9 by the bound).
+||| The planner's budget, in the terms of its cost bound (`PlanWork`: full passes over the summary graph and local
+||| edges), deterministic and independent of the machine's load. @limitKind AlgorithmBound: each need costs at most
+||| three full passes and its local edges at most the accesses (`prune`), the search's rounds are at most the links
+||| and relations (`breakCycles`, `orderRows`), and a plan check runs once per round of lock points (at most the
+||| programs and one). @limitKind ScalingRatio: one relation's accesses doubled at a fixed set of shapes (classes and
+||| needs fixed) at most doubles the work (the graph is the accesses plus the classes' links).
 budget : IO (List Outcome)
 budget = do
-  let small = catalogueOfSize 150 75 60 8
-  let large = catalogueOfSize 300 150 60 8
-  a <- planMs small
-  b <- planMs small
-  c <- planMs small
-  d <- planMs large
-  e <- planMs large
-  f <- planMs large
-  let s = median3 a b c
-  let l = median3 d e f
-  hs <- medianOf 5 (hotRelation 400)
-  hl <- medianOf 5 (hotRelation 800)
-  pure [ MkOutcome "budget: 150 write functions plan within 250 ms" (s <= 250) (show s ++ " ms")
-       , MkOutcome "budget: doubling one relation's accesses costs at most 2.2x the O(A log A) bound"
-           (10 * 9 * hl <= 22 * 10 * max 1 hs)
-           (show hl ++ " ms vs " ++ show hs ++ " ms")
-       , MkOutcome "budget: 300 write functions cost at most 5x 150" (l <= 5 * max 1 s) (show l ++ " ms vs " ++ show s ++ " ms")
-       ]
+  let small = planWork (catalogueOfSize 150 75 60 8)
+  let large = planWork (catalogueOfSize 300 150 60 8)
+  let hs = planWork (hotRelation 400)
+  let hl = planWork (hotRelation 800)
+  pure ([ withinBound "150 write functions" 225 small, withinBound "300 write functions" 450 large
+        , MkOutcome "budget: doubling one relation's accesses at most doubles the work"
+            (graphWork hl <= 2 * graphWork hs) (show (graphWork hl) ++ " vs " ++ show (graphWork hs))
+        ])
+  where
+    withinBound : String -> Nat -> PlanWork -> Outcome
+    withinBound what programs w =
+      let ok = all id [ w.prunePasses <= 3 * w.needs, w.localEdges <= w.needs * w.graphSize
+                      , w.checks <= S programs, w.searchPasses <= w.graphSize + 3 ]
+       in MkOutcome ("budget: " ++ what ++ " plan within the planner's pass bound") ok
+            (show w.needs ++ " needs, " ++ show w.searchPasses ++ " + " ++ show w.prunePasses ++ " + " ++ show w.checks
+              ++ " passes over " ++ show w.graphSize ++ ", " ++ show w.localEdges ++ " local edges")
 
 report : Outcome -> String
-report o = (if o.ok then "ok   " else "FAIL ") ++ o.name ++ (if o.ok then "" else "  -- got: " ++ o.detail)
+report o = (if o.ok then "ok   " else "FAIL ") ++ o.name ++ (if o.ok then measured else "  -- got: " ++ o.detail)
+  where
+    -- a budget prints what it measured, met or not
+    measured : String
+    measured = if isPrefixOf (unpack "budget") (unpack o.name) then "  -- " ++ o.detail else ""
 
 main : IO ()
 main = do

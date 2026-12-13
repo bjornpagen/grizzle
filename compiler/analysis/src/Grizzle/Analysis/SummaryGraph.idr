@@ -346,7 +346,7 @@ noHoldings = MkHoldings emptyMap
 
 export
 holdingsOf : Holdings -> Nat -> List Held
-holdingsOf h p = lookupOr [] (lookupMap p h.held)
+holdingsOf h p = entriesAt p h.held
 
 modeAt : Holdings -> Nat -> LockTarget -> Lookup LockMode
 modeAt h p t = mapLookup heldMode (findFirst (\x => x.target == t) (holdingsOf h p))
@@ -376,7 +376,8 @@ serializersOf a b =
     neSnoc' (x :: xs) = MkNonEmpty x (xs ++ [ByRelation a.rel])
 
 ||| Whether held locks serialize a call of `p` and a call of `q` through this serializer: both hold it, one of
-||| them exclusively (`AxAdvisoryAndRowLocksRC`).
+||| them exclusively (`AxLockStatementOrder`: the lock statement precedes every read; `AxRcSingleStmtSnapshot`: a
+||| statement after the wait sees the earlier call's commit).
 export
 serializes : Holdings -> (p : Nat) -> (q : Nat) -> Serializer -> Bool
 serializes h p q s =
@@ -434,6 +435,26 @@ export
 targets : AccessClass -> List LockTarget
 targets c = targetList c.lockable
 
+||| Where a write function's lock statement stands: before its first statement, or right after its split reads
+||| (that many). A plan's points hold the late ones only.
+public export
+data LockPlacement : Type where
+  BeforeFirstStatement : LockPlacement
+  AfterSplitReads : (count : Nat) -> LockPlacement
+
+||| The statement position a placement locks at.
+export
+pointOf : LockPlacement -> Nat
+pointOf BeforeFirstStatement = 0
+pointOf (AfterSplitReads n) = n
+
+||| A program's placement under a plan's points, which name the late ones.
+export
+placementOf : TotalMap Nat Nat -> Nat -> LockPlacement
+placementOf lps p = case lookupMap p lps of
+  Found n => AfterSplitReads n
+  Missing => BeforeFirstStatement
+
 ||| A binding usable at a lock point: every column of its key is known there.
 usableAt : Nat -> GroupBinding -> Bool
 usableAt lp b = keyNeedsRead b.bindKey <= lp
@@ -466,8 +487,8 @@ data LinkFlow : Type where
 public export
 record ClassLink where
   constructor MkClassLink
-  fromClass : Nat
-  toClass : Nat
+  fromClass : AccessClass
+  toClass : AccessClass
   ||| Whether the link's source is a read as its target sees it (`readTypeOf` of `seenBy`): a `FOR KEY SHARE`
   ||| locking read is one against an update it lets through, an update against every other write.
   sourceReads : Bool
@@ -491,9 +512,9 @@ linksBetween c d =
       b = seenBy d.sample.op c.sample.op
       ta = stmtType a
       tb = stmtType b
-      nc = if cellHolds (ncCell ta tb) (ncConds a b) then [MkClassLink c.classId d.classId (readTypeOf a) NonCounterflowLink] else []
+      nc = if cellHolds (ncCell ta tb) (ncConds a b) then [MkClassLink c d (readTypeOf a) NonCounterflowLink] else []
       cf = if cellHolds (cfCell ta tb) (cfConds a b)
-             then [MkClassLink c.classId d.classId (readTypeOf a) (CounterflowLink (concatMap (serializerAt c d) (neToList (serializersOf c.sample d.sample))))]
+             then [MkClassLink c d (readTypeOf a) (CounterflowLink (concatMap (serializerAt c d) (neToList (serializersOf c.sample d.sample))))]
              else []
    in nc ++ cf
 
@@ -540,7 +561,7 @@ classify lps sets = map snd (mapToList (foldl addSet (MkClassing emptyMap emptyM
             Missing => let i = mapSize st.ids in { ids $= insertMap k i, found $= insertMap i (fresh i) } st
 
     addSet : Classing -> EffectSet -> Classing
-    addSet st s = foldl (addOne s.snapshotRead (lookupOr 0 (lookupMap s.program lps)) s.program) st s.effects
+    addSet st s = foldl (addOne s.snapshotRead (pointOf (placementOf lps s.program)) s.program) st s.effects
 
 ||| Every program's effects under its catalogue's coordination, numbered from `start` (a second generation's
 ||| programs follow the first's).
@@ -563,28 +584,52 @@ export
 buildSummaryGraph : (cat : Catalogue) -> Coordination cat -> TotalMap Nat Nat -> SummaryGraph
 buildSummaryGraph cat co lps = graphOfEffects (length cat.programs) lps (effectSetsFrom co 0 cat.programs)
 
-||| A class's lock status at one program: the mode it holds each of the class's targets in (0 none, 1 shared, 2
-||| exclusive). Members of one class with one status are alike under the held locks.
-export
-statusOf : Holdings -> Nat -> AccessClass -> List Nat
-statusOf h p c = map (\t => modeCode (modeAt h p t)) (targets c)
-  where
-    modeCode : Lookup LockMode -> Nat
-    modeCode Missing = 0
-    modeCode (Found SharedLock) = 1
-    modeCode (Found ExclusiveLock) = 2
+||| How a program holds one of a class's targets.
+public export
+data TargetMode : Type where
+  Unheld : TargetMode
+  HeldShared : TargetMode
+  HeldExclusive : TargetMode
 
-statusAt : List Nat -> Nat -> Nat
-statusAt st i = lookupOr 0 (indexList i st)
+modeRank : TargetMode -> Nat
+modeRank Unheld = 0
+modeRank HeldShared = 1
+modeRank HeldExclusive = 2
+
+export
+Eq TargetMode where
+  a == b = modeRank a == modeRank b
+
+export
+Ord TargetMode where
+  compare a b = compare (modeRank a) (modeRank b)
+
+||| A class's lock status at one program: how it holds each of the class's targets, in the targets' order. Members
+||| of one class with one status are alike under the held locks.
+export
+statusOf : Holdings -> Nat -> AccessClass -> List TargetMode
+statusOf h p c = map (\t => targetMode (modeAt h p t)) (targets c)
+  where
+    targetMode : Lookup LockMode -> TargetMode
+    targetMode Missing = Unheld
+    targetMode (Found SharedLock) = HeldShared
+    targetMode (Found ExclusiveLock) = HeldExclusive
+
+||| The mode at a target's index: a status holds one per target of its class, and an index past them names no
+||| target of the class, which no member holds.
+statusAt : List TargetMode -> Nat -> TargetMode
+statusAt [] _ = Unheld
+statusAt (m :: _) Z = m
+statusAt (_ :: ms) (S i) = statusAt ms i
 
 ||| Whether a link's serializers hold for two statuses: both ends hold one, one of them exclusively
-||| (`AxAdvisoryAndRowLocksRC`: the later caller's first read follows the earlier one's commit).
+||| (`AxLockStatementOrder`, `AxRcSingleStmtSnapshot`: the later caller's first read follows the earlier one's commit).
 export
-linkSerialized : List Nat -> List Nat -> List SerializerAt -> Bool
+linkSerialized : List TargetMode -> List TargetMode -> List SerializerAt -> Bool
 linkSerialized sa sb ss = any holds ss
   where
     holds : SerializerAt -> Bool
     holds s =
       let x = statusAt sa s.fromTarget
           y = statusAt sb s.toTarget
-       in andB (andB (x > 0) (y > 0)) (orB (x == 2) (y == 2))
+       in andB (andB (x /= Unheld) (y /= Unheld)) (orB (x == HeldExclusive) (y == HeldExclusive))

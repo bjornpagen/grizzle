@@ -311,8 +311,9 @@ record Statement where
   constructor MkStatement
   accesses : NonEmpty Access
 
-||| Whether a statement writes or locks rows: then the accesses that follow its predicate read happen after any
-||| row lock it waited for, later than its snapshot.
+||| Whether a statement writes or locks rows: then it may wait on a row lock, after which EvalPlanQual re-reads its
+||| target rows at the commit it waited for while its other reads keep the statement's snapshot (RB-11-2), so an
+||| edge into it and an edge out of it at this statement are ordered (`Grizzle.Analysis.Cycles.siteDanger`).
 public export
 statementWrites : Statement -> Bool
 statementWrites (MkStatement (MkNonEmpty a as)) = any (\x => opWrites x.op) (a :: as)
@@ -657,22 +658,20 @@ opJson (PredLock o m p) = tagged "predLock" [("rows", JString (rowsWord o)), ("m
 readOp : Json -> Lookup AccessOp
 readOp j = readThen (kindOf j) pick
   where
-    rows : Lookup RowOrder
-    rows = field "rows" readRows j
     a : String -> Lookup Attrs
     a k = field k readAttrs j
     pick : String -> Lookup AccessOp
     pick "keySel" = mapLookup KeySel (a "read")
     pick "predSel" = readThen (a "pred") (\p => mapLookup (PredSel p) (a "read"))
-    pick "ins" = readThen rows (\o => mapLookup (Ins o) (field "slots" readSlots j))
-    pick "keyUpd" = readThen rows (\o => readThen (field "reach" readReach j) (\c =>
+    pick "ins" = readThen (field "rows" readRows j) (\o => mapLookup (Ins o) (field "slots" readSlots j))
+    pick "keyUpd" = readThen (field "rows" readRows j) (\o => readThen (field "reach" readReach j) (\c =>
                       readThen (a "read") (\r => mapLookup (KeyUpd o c r) (a "write"))))
-    pick "predUpd" = readThen rows (\o => readThen (field "reach" readReach j) (\c =>
+    pick "predUpd" = readThen (field "rows" readRows j) (\o => readThen (field "reach" readReach j) (\c =>
                        readThen (a "pred") (\p => readThen (a "read") (\r => mapLookup (PredUpd o c p r) (a "write")))))
-    pick "keyDel" = mapLookup KeyDel rows
-    pick "predDel" = readThen rows (\o => mapLookup (PredDel o) (a "pred"))
-    pick "keyLock" = readThen rows (\o => readThen (field "mode" readLocking j) (\m => mapLookup (KeyLock o m) (a "read")))
-    pick "predLock" = readThen rows (\o => readThen (field "mode" readLocking j) (\m => mapLookup (PredLock o m) (a "pred")))
+    pick "keyDel" = mapLookup KeyDel (field "rows" readRows j)
+    pick "predDel" = readThen (field "rows" readRows j) (\o => mapLookup (PredDel o) (a "pred"))
+    pick "keyLock" = readThen (field "rows" readRows j) (\o => readThen (field "mode" readLocking j) (\m => mapLookup (KeyLock o m) (a "read")))
+    pick "predLock" = readThen (field "rows" readRows j) (\o => readThen (field "mode" readLocking j) (\m => mapLookup (PredLock o m) (a "pred")))
     pick _ = Missing
 
 originJson : AccessOrigin -> Json

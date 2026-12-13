@@ -203,7 +203,7 @@ orderLocks rp ix resolve = case resolveAll resolve 0 (lockTakes rp ix) of
 ||| length of `splitReadsOf`); never elsewhere.
 export
 lockPointOf : RobustPlan cat -> ProgramIx cat dp -> Nat
-lockPointOf rp ix = lookupOr 0 (lookupMap (programIndexOf ix) (planPoints rp.plan))
+lockPointOf rp ix = pointOf (placementOf (planPoints rp.plan) (programIndexOf ix))
 
 ||| The Changes whose source queries a program reads before its lock statement, in Change order: split read n is
 ||| Change n of this list. Its length is the program's lock point where that point is late; at lock point 0 the

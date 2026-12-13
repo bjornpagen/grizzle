@@ -35,7 +35,7 @@ public export
 record Subclass where
   constructor MkSubclass
   ofClass : AccessClass
-  status : List Nat
+  status : List TargetMode
   subMembers : List (Nat, Effect)
 
 subclassesOf : Holdings -> AccessClass -> List Subclass
@@ -45,8 +45,8 @@ subclassesOf h c =
 
 ||| A hub: a subclass's out-hub of one flow, or its in-hub of one flow from sources of one kind.
 data HubKey : Type where
-  OutHub : (cls : Nat) -> (status : List Nat) -> (counter : Bool) -> HubKey
-  InHub : (cls : Nat) -> (status : List Nat) -> (counter : Bool) -> (srcRead : Bool) -> (srcWriter : Bool) -> HubKey
+  OutHub : (cls : Nat) -> (status : List TargetMode) -> (counter : Bool) -> HubKey
+  InHub : (cls : Nat) -> (status : List TargetMode) -> (counter : Bool) -> (srcRead : Bool) -> (srcWriter : Bool) -> HubKey
 
 hubTag : HubKey -> Nat
 hubTag (OutHub _ _ _) = 0
@@ -56,9 +56,9 @@ boolNat : Bool -> Nat
 boolNat True = 1
 boolNat False = 0
 
-hubList : HubKey -> List Nat
-hubList (OutHub c st f) = c :: boolNat f :: st
-hubList (InHub c st f r w) = c :: boolNat f :: boolNat r :: boolNat w :: st
+hubList : HubKey -> (List Nat, List TargetMode)
+hubList (OutHub c st f) = ([c, boolNat f], st)
+hubList (InHub c st f r w) = ([c, boolNat f, boolNat r, boolNat w], st)
 
 Eq HubKey where
   a == b = andB (hubTag a == hubTag b) (hubList a == hubList b)
@@ -137,7 +137,7 @@ hubGraph h g =
    in MkHubGraph st.next (memberIns st sls) (memberOuts st sls) sls
   where
     subsOf : TotalMap Nat (List Subclass) -> Nat -> List Subclass
-    subsOf m i = lookupOr [] (lookupMap i m)
+    subsOf m i = entriesAt i m
 
     serializersOfFlow : LinkFlow -> List SerializerAt
     serializersOfFlow NonCounterflowLink = []
@@ -146,7 +146,7 @@ hubGraph h g =
     linkPairs : TotalMap Nat (List Subclass) -> ClassLink -> List (Subclass, Subclass, Bool, Bool, List SerializerAt)
     linkPairs m l =
       [ (a, b, isCounter l.linkFlow, l.sourceReads, serializersOfFlow l.linkFlow)
-      | a <- subsOf m l.fromClass, b <- subsOf m l.toClass, survives a b l.linkFlow ]
+      | a <- subsOf m l.fromClass.classId, b <- subsOf m l.toClass.classId, survives a b l.linkFlow ]
 
     addLink : (HubIds, List SubLink) -> (Subclass, Subclass, Bool, Bool, List SerializerAt) -> (HubIds, List SubLink)
     addLink (st, acc) (a, b, f, srcRead, ss) =
@@ -175,17 +175,28 @@ hubGraph h g =
 -- Components and sites
 -- ===========================================================================================================
 
+||| The latest non-counterflow edge into a program (its statement, and whether that statement writes), if any.
+data LatestIn : Type where
+  NoNcIn : LatestIn
+  NcInAt : (pos : Nat) -> (writes : Bool) -> LatestIn
+
+||| The earliest counterflow edge out of a program (its statement), if any.
+data EarliestOut : Type where
+  NoCfOut : EarliestOut
+  CfOutAt : (pos : Nat) -> EarliestOut
+
 ||| What one program sees of its internal edges: a counterflow edge in, a non-counterflow edge in from a read,
 ||| the non-counterflow edge in at its latest statement (writing or not), and the earliest counterflow edge out.
 record Site where
   constructor MkSite
   cfIn : Bool
   ncInRead : Bool
-  ncInLatest : Lookup (Nat, Bool)
-  cfOutEarliest : Lookup Nat
+  ncInLatest : LatestIn
+  cfOutEarliest : EarliestOut
 
-emptySite : Site
-emptySite = MkSite False False Missing Missing
+||| The site of a program with no internal edge (every site starts from it, its edges added one by one).
+noEdges : Site
+noEdges = MkSite False False NoNcIn NoCfOut
 
 later : (Nat, Bool) -> (Nat, Bool) -> Bool
 later (p, w) (q, v) = orB (p > q) (andB (p == q) (andB w (not v)))
@@ -195,37 +206,38 @@ withIn m s =
   if m.inCounter then { cfIn := True } s
   else
     let s1 = if m.inSrcRead then { ncInRead := True } s else s
-        here = (m.inPos, m.inWrites)
-     in { ncInLatest := keepLater here s1.ncInLatest } s1
+     in { ncInLatest := keepLater s1.ncInLatest } s1
   where
-    keepLater : (Nat, Bool) -> Lookup (Nat, Bool) -> Lookup (Nat, Bool)
-    keepLater here (Found x) = Found (if later here x then here else x)
-    keepLater here Missing = Found here
+    keepLater : LatestIn -> LatestIn
+    keepLater NoNcIn = NcInAt m.inPos m.inWrites
+    keepLater (NcInAt q v) = if later (m.inPos, m.inWrites) (q, v) then NcInAt m.inPos m.inWrites else NcInAt q v
 
 withOut : MemberOut -> Site -> Site
 withOut m s =
   if m.outCounter
-    then { cfOutEarliest := Found (earliest s.cfOutEarliest) } s
+    then { cfOutEarliest := earliest s.cfOutEarliest } s
     else s
   where
-    earliest : Lookup Nat -> Nat
-    earliest (Found x) = min x m.outPos
-    earliest Missing = m.outPos
+    earliest : EarliestOut -> EarliestOut
+    earliest NoCfOut = CfOutAt m.outPos
+    earliest (CfOutAt x) = CfOutAt (min x m.outPos)
 
 ||| The dangerous pair at a program (Theorem 6.4): a counterflow edge out preceded by a counterflow edge in
 ||| (adjacent), or by a non-counterflow edge in from a read, or by a non-counterflow edge in at a later statement
 ||| than the counterflow edge out leaves from (ordered). At the same statement the pair is ordered when that
-||| statement writes: its accesses after the predicate read follow any row lock it waited for, so they can see a
-||| commit later than the snapshot its counterflow read was taken at; a statement that only reads makes all its
-||| accesses at one snapshot, and its in-edge's commit then precedes its out-edge's (sound and kept out).
+||| statement writes: it waits on a row lock of its target and EvalPlanQual re-reads the target row at the commit it
+||| waited for, while every other relation it reads (a join, a subquery) keeps the statement's snapshot, taken
+||| before that commit (RB-11-2, reproduced on PostgreSQL 19: an `UPDATE .. FROM` applied a joined row the commit
+||| it waited for had changed). A statement that only reads makes all its accesses at one snapshot, and its
+||| in-edge's commit then precedes its out-edge's (sound and kept out).
 siteDanger : Site -> Bool
 siteDanger (MkSite cfin ncread nclatest cfout) = case cfout of
-  Missing => False
-  Found out =>
+  NoCfOut => False
+  CfOutAt out =>
     if orB cfin ncread then True
     else case nclatest of
-      Missing => False
-      Found (q, writes) => orB (out < q) (andB (out == q) writes)
+      NoNcIn => False
+      NcInAt q writes => orB (out < q) (andB (out == q) writes)
 
 ||| A counterflow link between two write functions: neither end's class is a single-snapshot read's.
 writerCounterflow : SubLink -> Bool
@@ -248,62 +260,87 @@ natsBelow n = go n []
     go Z acc = acc
     go (S k) acc = go k (k :: acc)
 
+||| The hub graph's strongly connected components, numbered in topological order of the condensation, with every
+||| program's site over its internal member edges, and per component: whether it holds an internal non-counterflow
+||| link, its first program with a dangerous site, and its internal counterflow links between write functions.
+record Internal where
+  constructor MkInternal
+  comps : List (Component Nat)
+  compOf : TotalMap Nat Nat
+  sites : TotalMap Nat Site
+  ncComps : TotalMap Nat ()
+  dangerAt : TotalMap Nat Nat
+  writerLinks : TotalMap Nat (List SubLink)
+
+||| The component two vertices both lie in, found when they lie in one.
+sameComp : TotalMap Nat Nat -> Nat -> Nat -> Lookup Nat
+sameComp m a b = case (lookupMap a m, lookupMap b m) of
+  (Found x, Found y) => if x == y then Found x else Missing
+  _ => Missing
+
+internalOf : HubGraph -> Internal
+internalOf hg =
+  let memberEdges = map (\m => (m.outProgram, m.outHub)) hg.outs ++ map (\m => (m.inHub, m.inProgram)) hg.ins
+      graph = graphFromEdges (natsBelow hg.hubCount) (memberEdges ++ map (\l => (l.fromHub, l.toHub)) hg.subLinks)
+      comps = scc graph
+      compOf = number 0 comps emptyMap
+      insIn = filter (\m => isFoundComp (sameComp compOf m.inHub m.inProgram)) hg.ins
+      outsIn = filter (\m => isFoundComp (sameComp compOf m.outProgram m.outHub)) hg.outs
+      linksIn = filterMapLookup (\l => mapLookup (\c => (c, l)) (sameComp compOf l.fromHub l.toHub)) hg.subLinks
+      insBy = foldl (\m, x => insertWithMap (++) x.inProgram [x] m) emptyMap insIn
+      outsBy = foldl (\m, x => insertWithMap (++) x.outProgram [x] m) emptyMap outsIn
+      -- the site of every program with an internal member edge, built from those edges (a program with none has no
+      -- dangerous pair, and adding an edge at it is left to the full check)
+      withEdges = mapToList insBy `mergeKeys` mapToList outsBy
+      sites = foldl (\m, p => insertMap p (foldl (flip withOut) (foldl (flip withIn) noEdges (entriesAt p insBy)) (entriesAt p outsBy)) m)
+                    emptyMap withEdges
+      nc = foldl (\m, (c, l) => if l.counter then m else insertMap c () m) emptyMap linksIn
+      wl = foldl (\m, (c, l) => if writerCounterflow l then insertWithMap (++) c [l] m else m) emptyMap linksIn
+      danger = foldl (\m, (p, st) => if siteDanger st then firstAt compOf p m else m) emptyMap (mapToList sites)
+   in MkInternal comps compOf sites nc danger wl
+  where
+    number : Nat -> List (Component Nat) -> TotalMap Nat Nat -> TotalMap Nat Nat
+    number _ [] m = m
+    number i (c :: cs) m = number (S i) cs (foldl (\acc, v => insertMap v i acc) m (neToList (componentMembers c)))
+
+    -- the keys of two maps' ascending entries, each once, ascending
+    mergeKeys : List (Nat, a) -> List (Nat, b) -> List Nat
+    mergeKeys [] ys = map fst ys
+    mergeKeys xs [] = map fst xs
+    mergeKeys ((x, a) :: xs) ((y, b) :: ys) =
+      if x < y then x :: mergeKeys xs ((y, b) :: ys)
+      else if y < x then y :: mergeKeys ((x, a) :: xs) ys
+      else x :: mergeKeys xs ys
+
+    isFoundComp : Lookup Nat -> Bool
+    isFoundComp (Found _) = True
+    isFoundComp Missing = False
+
+    -- a dangerous program's component (every program is a vertex of the hub graph), its first such program kept
+    firstAt : TotalMap Nat Nat -> Nat -> TotalMap Nat Nat -> TotalMap Nat Nat
+    firstAt compOf p m = case lookupMap p compOf of
+      Found c => if memberMap c m then m else insertMap c p m
+      Missing => m
+
 ||| Every dangerous cycle of the graph under the held locks, one per component that holds one. Empty exactly when
 ||| no dangerous closed walk exists.
 export
 dangerousCycles : Holdings -> SummaryGraph -> List DangerousCycle
 dangerousCycles h g =
-  let hg = hubGraph h g
-      memberEdges = map (\m => (m.outProgram, m.outHub)) hg.outs ++ map (\m => (m.inHub, m.inProgram)) hg.ins
-      linkEdges = map (\l => (l.fromHub, l.toHub)) hg.subLinks
-      graph = graphFromEdges (natsBelow hg.hubCount) (memberEdges ++ linkEdges)
-      comps = scc graph
-      compOf = componentOf comps
-      insIn = filter (\m => same compOf m.inHub m.inProgram) hg.ins
-      outsIn = filter (\m => same compOf m.outProgram m.outHub) hg.outs
-      linksIn = filter (\l => same compOf l.fromHub l.toHub) hg.subLinks
-      sites = foldl (\m, x => update x.outProgram (withOut x) m) (foldl (\m, x => update x.inProgram (withIn x) m) emptyMap insIn) outsIn
-      ncComps = foldl (\m, l => if l.counter then m else mark (comp compOf l.fromHub) m) emptyMap linksIn
-      writerLinks = foldl (\m, l => if writerCounterflow l
-                                      then insertWithMap (++) (comp compOf l.fromHub) [l] m else m) emptyMap linksIn
-   in filterMapLookup (dangerIn compOf sites ncComps writerLinks) (numbered 0 comps)
+  let it = internalOf (hubGraph h g)
+   in filterMapLookup (dangerIn it) (numbered 0 it.comps)
   where
-    same : TotalMap Nat Nat -> Nat -> Nat -> Bool
-    same m a b = case (lookupMap a m, lookupMap b m) of
-      (Found x, Found y) => x == y
-      _ => False
-
-    comp : TotalMap Nat Nat -> Nat -> Nat
-    comp m v = lookupOr 0 (lookupMap v m)
-
-    mark : Nat -> TotalMap Nat () -> TotalMap Nat ()
-    mark c m = insertMap c () m
-
-    update : Nat -> (Site -> Site) -> TotalMap Nat Site -> TotalMap Nat Site
-    update v f m = insertMap v (f (lookupOr emptySite (lookupMap v m))) m
-
-    componentOf : List (Component Nat) -> TotalMap Nat Nat
-    componentOf cs = go 0 cs emptyMap
-      where
-        go : Nat -> List (Component Nat) -> TotalMap Nat Nat -> TotalMap Nat Nat
-        go _ [] m = m
-        go i (c :: rest) m = go (S i) rest (foldl (\acc, v => insertMap v i acc) m (neToList (componentMembers c)))
-
     numbered : Nat -> List (Component Nat) -> List (Nat, Component Nat)
     numbered _ [] = []
     numbered i (c :: cs) = (i, c) :: numbered (S i) cs
 
-    dangerIn : TotalMap Nat Nat -> TotalMap Nat Site -> TotalMap Nat () -> TotalMap Nat (List SubLink)
-            -> (Nat, Component Nat) -> Lookup DangerousCycle
-    dangerIn compOf sites nc wl (i, c) =
-      if not (memberMap i nc) then Missing
-      else case lookupOr [] (lookupMap i wl) of
-        [] => Missing
-        (l :: ls) =>
-          let programs = filter (< g.programCount) (neToList (componentMembers c))
-           in case findFirst (\v => siteDanger (lookupOr emptySite (lookupMap v sites))) programs of
-                Missing => Missing
-                Found v => Found (MkDangerousCycle programs v (MkNonEmpty l ls))
+    dangerIn : Internal -> (Nat, Component Nat) -> Lookup DangerousCycle
+    dangerIn it (i, c) =
+      if not (memberMap i it.ncComps) then Missing
+      else case (entriesAt i it.writerLinks, lookupMap i it.dangerAt) of
+        ((l :: ls), Found v) =>
+          Found (MkDangerousCycle (filter (< g.programCount) (neToList (componentMembers c))) v (MkNonEmpty l ls))
+        _ => Missing
 
 -- ===========================================================================================================
 -- Adding edges to a graph with no dangerous cycle
@@ -349,34 +386,11 @@ data CycleStateCheck : Type where
 export
 cycleState : Holdings -> SummaryGraph -> CycleStateCheck
 cycleState h g =
-  let hg = hubGraph h g
-      memberEdges = map (\m => (m.outProgram, m.outHub)) hg.outs ++ map (\m => (m.inHub, m.inProgram)) hg.ins
-      graph = graphFromEdges (natsBelow hg.hubCount) (memberEdges ++ map (\l => (l.fromHub, l.toHub)) hg.subLinks)
-      compOf = numberComps 0 (scc graph) emptyMap
-      insIn = filter (\m => sameIn compOf m.inHub m.inProgram) hg.ins
-      outsIn = filter (\m => sameIn compOf m.outProgram m.outHub) hg.outs
-      linksIn = filter (\l => sameIn compOf l.fromHub l.toHub) hg.subLinks
-      sites = foldl (\m, x => upd x.outProgram (withOut x) m) (foldl (\m, x => upd x.inProgram (withIn x) m) emptyMap insIn) outsIn
-      nc = foldl (\m, l => if l.counter then m else insertMap (compAt compOf l.fromHub) () m) emptyMap linksIn
-      wcf = foldl (\m, l => if writerCounterflow l then insertMap (compAt compOf l.fromHub) () m else m) emptyMap linksIn
-      sc = foldl (\m, (v, st) => if siteDanger st then insertMap (compAt compOf v) () m else m) emptyMap (mapToList sites)
-   in if any (\(c, _) => andB (memberMap c sc) (memberMap c wcf)) (mapToList nc) then HasDangerousCycle
-      else SafeCycleState (MkCycleState compOf sites nc sc wcf)
-  where
-    numberComps : Nat -> List (Component Nat) -> TotalMap Nat Nat -> TotalMap Nat Nat
-    numberComps _ [] m = m
-    numberComps i (c :: cs) m = numberComps (S i) cs (foldl (\acc, v => insertMap v i acc) m (neToList (componentMembers c)))
-
-    sameIn : TotalMap Nat Nat -> Nat -> Nat -> Bool
-    sameIn m a b = case (lookupMap a m, lookupMap b m) of
-      (Found x, Found y) => x == y
-      _ => False
-
-    compAt : TotalMap Nat Nat -> Nat -> Nat
-    compAt m v = lookupOr 0 (lookupMap v m)
-
-    upd : Nat -> (Site -> Site) -> TotalMap Nat Site -> TotalMap Nat Site
-    upd v f m = insertMap v (f (lookupOr emptySite (lookupMap v m))) m
+  let it = internalOf (hubGraph h g)
+      sc = foldl (\m, (c, _) => insertMap c () m) emptyMap (mapToList it.dangerAt)
+      wcf = foldl (\m, (c, _) => insertMap c () m) emptyMap (mapToList it.writerLinks)
+   in if any (\(c, _) => andB (memberMap c sc) (memberMap c wcf)) (mapToList it.ncComps) then HasDangerousCycle
+      else SafeCycleState (MkCycleState it.compOf it.sites it.ncComps sc wcf)
 
 ||| What adding edges does to a graph with no dangerous cycle.
 public export
@@ -399,17 +413,21 @@ addEdges st (e :: rest) =
     (Found cu, Found cv) =>
       if cu < cv then addEdges st rest
       else if cu > cv then JoinsComponents
-      else
-        let out = MkMemberOut 0 e.edgeCounter e.edgeSrcPos e.edgeFrom
-            inn = MkMemberIn 0 e.edgeCounter e.edgeSrcRead e.edgeSrcWriter e.edgeDstPos e.edgeDstWrites e.edgeTo
-            siteU = withOut out (lookupOr emptySite (lookupMap e.edgeFrom st.stateSites))
-            sites1 = insertMap e.edgeFrom siteU st.stateSites
-            siteV = withIn inn (lookupOr emptySite (lookupMap e.edgeTo sites1))
-            st1 = { stateSites := insertMap e.edgeTo siteV sites1
+      else case (lookupMap e.edgeFrom st.stateSites, lookupMap e.edgeTo st.stateSites) of
+        -- every program has its site; an end that is not a program is decided by the full check
+        (Found su, Found sv) =>
+          let out = MkMemberOut 0 e.edgeCounter e.edgeSrcPos e.edgeFrom
+              inn = MkMemberIn 0 e.edgeCounter e.edgeSrcRead e.edgeSrcWriter e.edgeDstPos e.edgeDstWrites e.edgeTo
+              siteU = withOut out su
+              sv' = if e.edgeFrom == e.edgeTo then siteU else sv
+              siteV = withIn inn sv'
+              sites1 = insertMap e.edgeFrom siteU st.stateSites
+              st1 = { stateSites := insertMap e.edgeTo siteV sites1
                   , siteComps := if orB (siteDanger siteU) (siteDanger siteV) then insertMap cu () st.siteComps else st.siteComps
                   , ncComps := if e.edgeCounter then st.ncComps else insertMap cu () st.ncComps
                   , writerCfComps := if all id [e.edgeCounter, e.edgeSrcWriter, e.edgeDstWriter] then insertMap cu () st.writerCfComps else st.writerCfComps
-                  } st
-         in if andB (memberMap cu st1.ncComps) (andB (memberMap cu st1.siteComps) (memberMap cu st1.writerCfComps))
-              then MakesDangerous else addEdges st1 rest
+                    } st
+           in if andB (memberMap cu st1.ncComps) (andB (memberMap cu st1.siteComps) (memberMap cu st1.writerCfComps))
+                then MakesDangerous else addEdges st1 rest
+        _ => JoinsComponents
     _ => JoinsComponents
