@@ -16,6 +16,7 @@ import Grizzle.Opt.Rules.Existence
 import Grizzle.Opt.Decorrelate
 import Grizzle.Opt.Passes
 import Grizzle.Analysis.Bounds
+import Grizzle.Analysis.Bounds.Term
 
 %default total
 
@@ -204,7 +205,7 @@ decorrelationChecks =
                      (InnerOut HeadT pairHead)
   in fires "DecorrelateIndependent" Decorrelation dj (decorrelateIndependent dj) (const True)
   ++ leaves "DecorrelateIndependent" (decorrelateIndependent correlated)
-  ++ fires "DecorrelateDomain" Decorrelation correlated (decorrelateDomain noCalls [] correlated) (const True)
+  ++ fires "DecorrelateDomain" Decorrelation correlated (decorrelateDomain noCalls NoBindings correlated) (const True)
 
 
 --------------------------------------------------------------------------------------------------------------------

@@ -22,6 +22,7 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Analysis.Bounds
+import Grizzle.Analysis.Bounds.Term
 import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules
 import Grizzle.Opt.Decorrelate
@@ -77,7 +78,7 @@ record OptEnv where
   calls : String -> String -> CardBound
 
 ||| The first rule of a pass that changes a term, under the bounds of the lets enclosing it (innermost first).
-changeAt : OptEnv -> List Binding -> PassId -> (q : Rel renv cenv h) -> RewriteOut q
+changeAt : OptEnv -> Bindings renv -> PassId -> (q : Rel renv cenv h) -> RewriteOut q
 changeAt _ _ Simplify      q = firstChange simplifyRules q
 changeAt _ _ Existence     q = firstChange existenceRules q
 changeAt _ _ Keys          q = firstChange keysRules q
@@ -86,10 +87,11 @@ changeAt env lets Decorrelation q =
   if isUnchanged out then applyRule DecorrelateDomain q (decorrelateDomain env.calls lets q) else out
 
 ||| The bindings a let's body is read under: the let's bound term's bound, ahead of the enclosing ones. Only
-||| decorrelation reads them, so the other passes do not compute them.
-underLet : OptEnv -> PassId -> List Binding -> Rel renv cenv l -> List Binding
-underLet env Decorrelation lets bound = bindingOf (relBound env.calls lets bound) :: lets
-underLet _   _             lets _     = lets
+||| decorrelation reads them, so the other passes bind NoBound and compute nothing. A program's relations are closed
+||| (no enclosing binding), so a pass starts from NoBindings.
+underLet : OptEnv -> PassId -> Bindings renv -> Rel renv cenv l -> Bindings (l :: renv)
+underLet env Decorrelation lets bound = Binds (bindingOf (relBound env.calls lets bound)) lets
+underLet _   _             lets _     = Binds NoBound lets
 
 --------------------------------------------------------------------------------------------------------------------
 -- Measures
@@ -169,7 +171,7 @@ data SweptArms : List Heading -> List Heading -> Heading -> Type where
 
 mutual
   ||| One bottom-up sweep: the children first, then the pass's first rule that changes the node.
-  sweep : OptEnv -> List Binding -> PassId -> Rel renv cenv h -> Swept renv cenv h
+  sweep : OptEnv -> Bindings renv -> PassId -> Rel renv cenv h -> Swept renv cenv h
   sweep env lets p q = case sweepChildren env lets p q of
     Broke r why      => Broke r why
     MkSwept q1 log n => case viewRewrite q1 (changeAt env lets p q1) of
@@ -178,7 +180,7 @@ mutual
       Failed r why      => Broke r why
 
   ||| The node with its children swept, rebuilt (its mask recomputed) only where a child changed.
-  sweepChildren : OptEnv -> List Binding -> PassId -> Rel renv cenv h -> Swept renv cenv h
+  sweepChildren : OptEnv -> Bindings renv -> PassId -> Rel renv cenv h -> Swept renv cenv h
   sweepChildren _ _ _ q@(Join _ _ _ _ _ _) = MkSwept q [] 0
   sweepChildren env lets p q@(GroupBy hd input g _) = case sweep env lets p input of
     MkSwept _ _ Z   => MkSwept q [] 0
@@ -199,7 +201,7 @@ mutual
           else MkSwept (mkFacetUnion a' b' rest') (lr ++ lb ++ la) (na + nb + nr)
   sweepChildren env lets p q@(Fix base arm _) = case sweep env lets p base of
     Broke r why => Broke r why
-    MkSwept b lb nb => case sweep env (NoBound :: lets) p arm of
+    MkSwept b lb nb => case sweep env (Binds NoBound lets) p arm of
       Broke r why => Broke r why
       MkSwept s ls ns =>
         if nb + ns == 0 then MkSwept q [] 0 else MkSwept (mkFix b s) (ls ++ lb) (nb + ns)
@@ -216,7 +218,7 @@ mutual
       MkSwept r lr nr =>
         if nl + nr == 0 then MkSwept q [] 0 else MkSwept (mkDJoin k l r out) (lr ++ ll) (nl + nr)
 
-  sweepArms : OptEnv -> List Binding -> PassId -> List (Rel renv cenv h) -> SweptArms renv cenv h
+  sweepArms : OptEnv -> Bindings renv -> PassId -> List (Rel renv cenv h) -> SweptArms renv cenv h
   sweepArms _ _ _ [] = MkSweptArms [] [] 0
   sweepArms env lets p (a :: as) = case sweep env lets p a of
     Broke r why => ArmBroke r why
@@ -227,10 +229,10 @@ mutual
 ||| A pass to its fixed point: sweeps while a sweep changes something, each change checked to lower the measure. A rule
 ||| that met an inconsistency, and a sweep that changed the term without lowering its measure, are internal compiler
 ||| errors.
-runPass : OptEnv -> PassId -> (fuel : Nat) -> Rel renv cenv h -> List FiredInstance -> Outcome (Rel renv cenv h, List FiredInstance)
+runPass : OptEnv -> PassId -> (fuel : Nat) -> Rel [] cenv h -> List FiredInstance -> Outcome (Rel [] cenv h, List FiredInstance)
 runPass _ p Z _ _ =
   Internal (MkIce ("optimizer pass " ++ passName p ++ " ran out of fuel: its measure did not bound its sweeps"))
-runPass env p (S k) q log = case sweep env [] p q of
+runPass env p (S k) q log = case sweep env NoBindings p q of
   Broke r why => Internal (MkIce ("optimizer rule " ++ ruleName r ++ " met " ++ why))
   MkSwept _ _ Z => Done (q, log)
   MkSwept q' fired n =>
@@ -242,10 +244,10 @@ runPass env p (S k) q log = case sweep env [] p q of
 
 ||| Every pass of the sequence over one relation, the instances fired in firing order (latest first).
 export
-optimizeRel : OptEnv -> Rel renv cenv h -> Outcome (Rel renv cenv h, List FiredInstance)
+optimizeRel : OptEnv -> Rel [] cenv h -> Outcome (Rel [] cenv h, List FiredInstance)
 optimizeRel env q0 = go passSequence q0 []
   where
-    go : List PassId -> Rel renv cenv h -> List FiredInstance -> Outcome (Rel renv cenv h, List FiredInstance)
+    go : List PassId -> Rel [] cenv h -> List FiredInstance -> Outcome (Rel [] cenv h, List FiredInstance)
     go [] q log = Done (q, log)
     go (p :: ps) q log = andThen (runPass env p (S (measureOf p q)) q log) (\(q', log') => go ps q' log')
 

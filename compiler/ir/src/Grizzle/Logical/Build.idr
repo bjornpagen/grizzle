@@ -1184,14 +1184,14 @@ programTerms (WriteLogical w) =
 ||| A pass over one relation of a program: the relation replaced, and a log.
 public export
 0 Visit : Type -> Type
-Visit a = {0 renv : List Heading} -> {0 cenv : List Heading} -> {0 h : Heading} -> Rel renv cenv h -> Outcome (Rel renv cenv h, List a)
+Visit a = {0 cenv : List Heading} -> {0 h : Heading} -> Rel [] cenv h -> Outcome (Rel [] cenv h, List a)
 
 mutual
-  travPlan : Visit a -> NestedPlan renv cenv t -> Outcome (NestedPlan renv cenv t, List a)
+  travPlan : Visit a -> NestedPlan [] cenv t -> Outcome (NestedPlan [] cenv t, List a)
   travPlan f (MkNestedPlan root o kids) = andThen (f root) (\rr =>
     mapOutcome (\kr => (MkNestedPlan (Builtin.fst rr) o (Builtin.fst kr), Builtin.snd rr ++ Builtin.snd kr)) (travKids f kids))
 
-  travKids : Visit a -> Children renv ctx cs -> Outcome (Children renv ctx cs, List a)
+  travKids : Visit a -> Children [] ctx cs -> Outcome (Children [] ctx cs, List a)
   travKids _ NoChildren = Done (NoChildren, [])
   travKids f (Child n c p ks) = andThen (travPlan f p) (\pr =>
     mapOutcome (\kr => (Child n c (Builtin.fst pr) (Builtin.fst kr), Builtin.snd pr ++ Builtin.snd kr)) (travKids f ks))

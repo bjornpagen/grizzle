@@ -22,6 +22,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
+import Grizzle.Analysis.Bounds.Term
 import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules.Region
 
@@ -112,7 +113,7 @@ domainRegion _ _ _ _ = Missing
 ||| DecorrelateDomain: an inner or exactly-one dependent join over a left side with no proved cap, whose right side is a
 ||| match region, is unnested (`domainRegion`). Under a proved cap it is left correlated, a constant number of probes.
 export
-decorrelateDomain : (calls : String -> String -> CardBound) -> (lets : List Binding) -> (q : Rel renv cenv h)
+decorrelateDomain : (calls : String -> String -> CardBound) -> (lets : Bindings renv) -> (q : Rel renv cenv h)
                  -> Attempt DecorrelateDomain q
 decorrelateDomain calls lets (DJoin DInner left right (InnerOut hd p) _) = case outerCap calls lets left of
   ProvedCap _ => NotApplicable
