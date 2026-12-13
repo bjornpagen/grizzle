@@ -30,17 +30,26 @@ export type CreditRead =
 const Text = relation("Text", { text: int4 }, ["text"])
 const TextLine = relation("TextLine", { text: int4, line: int4 }, ["text", "line"])
 
+/** A case's installation: whether it stores Lines, and its refills, derived when called. */
+export interface Credited {
+	readonly linesStored: boolean
+	readonly refills: () => number
+}
+
 /**
- * The refills of an installation of `top` over a load inserting Edition, Text and TextLine, derived when called, once
- * the installation is held to store Lines (claims.ts assertExercises): a case whose Lines storage inference left live
- * would derive no refill and pass its "no refill" arm unexercised.
+ * The installation of `top` over a load inserting Edition, Text and TextLine (Credited), held to store each relation of
+ * `stored` (claims.ts assertExercises) before its refills are derived: a case that reads TextLine on a containment
+ * claims Lines stored, so storage inference leaving it live is refused by name rather than deriving no refill.
  */
-const refillsOver = (top: FixtureSchema): Result.Result<() => number, CompileError> =>
+const refillsOver = (
+	top: FixtureSchema,
+	stored: ReadonlyArray<string>
+): Result.Result<Credited, CompileError> =>
 	Result.flatMap(ownedInput(top), (owned) =>
-		Result.map(
-			fixtureInstallation(owned, installOptions(owned, "pinned")),
-			(installation) => () => {
-				assertExercises(installation, { fixture: "derive-credit", stored: ["Lines"] })
+		Result.map(fixtureInstallation(owned, installOptions(owned, "pinned")), (installation) => ({
+			linesStored: installation.checked.holding("Lines")?.kind === "stored",
+			refills: () => {
+				assertExercises(installation, { fixture: "derive-credit", stored })
 				const twin = (name: string): Twin => ({
 					table: objectName("pg_temp", `twin_${name}`),
 					key: [
@@ -59,7 +68,7 @@ const refillsOver = (top: FixtureSchema): Result.Result<() => number, CompileErr
 					admits: () => () => []
 				}).length
 			}
-		)
+		}))
 	)
 
 /**
@@ -123,5 +132,7 @@ const shelf = () => {
 }
 
 /** The case's installation's refills (`refillsOver`): the setRefills call, which throws where the credit is unproved. */
-export const refillsOf = (read: CreditRead): Result.Result<() => number, CompileError> =>
-	read === "on its deferred containment" ? refillsOver(shelf()) : refillsOver(plain(read))
+export const refillsOf = (read: CreditRead): Result.Result<Credited, CompileError> =>
+	read === "on its deferred containment"
+		? refillsOver(shelf(), ["Lines"])
+		: refillsOver(plain(read), read === "on no containment" ? [] : ["Lines"])

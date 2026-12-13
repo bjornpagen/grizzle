@@ -2,8 +2,9 @@
  * A load's refill credits a stored row to its unit's least document only where that is proved (load/derive.ts
  * creditedByUnit): every read of a relation under a sealed unit is positive and stands on an immediate containment from a
  * holder of the row's unit into that sealed unit, immediate or deferred (Shelf's Read). A read on the containment derives the refills; a negated read is an
- * internal compiler error naming the relation and the read; a read on no containment is no read by reference, the stored
- * relation no refill a load derives. Oracle: the specification.
+ * internal compiler error naming the relation and the read; a read on no containment is no read by reference, so
+ * storage inference keeps Lines live and a load derives no refill of it. Every other case claims Lines stored
+ * (derive-credit.fixtures.ts refillsOver). Oracle: the specification.
  * Features: each read.
  */
 
@@ -28,19 +29,23 @@ export const aLoadsRefillCreditsAStoredRowToItsUnitOnlyWhereEveryReferenceReadSt
 					return assert.fail(`the case's schema compiles: ${compiled.error.message}`)
 				}
 				if (read === "on its containment" || read === "on its deferred containment") {
-					assert.ok(compiled.value() > 0, "the refills of Lines are derived")
+					assert.ok(compiled.value.refills() > 0, "the refills of Lines are derived")
 					return
 				}
 				if (read === "on no containment") {
+					assert.ok(
+						!compiled.value.linesStored,
+						"Lines reads TextLine by no reference: storage inference keeps it live"
+					)
 					assert.equal(
-						compiled.value(),
+						compiled.value.refills(),
 						0,
 						"Lines reads TextLine by no reference, no holder of its unit inserted reaches it: no refill to credit"
 					)
 					return
 				}
 				assert.throws(
-					() => compiled.value(),
+					() => compiled.value.refills(),
 					(e: unknown) =>
 						Str.includes("credits its rows to their unit's document, but its read of TextLine")(
 							String(e)
