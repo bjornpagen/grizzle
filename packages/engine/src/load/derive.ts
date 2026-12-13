@@ -50,9 +50,10 @@ import {
 import type { TheoryTable } from "#compiler/ir/law.ts"
 import { sessionTypeRef } from "#compiler/ir/physical.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
+import { baseOf } from "#compiler/ir/scalar.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import { type SetRefill, stageOrdinals, type Twin } from "#compiler/load/types.ts"
-import { entryBytes, type Measured } from "#compiler/load/visible.ts"
+import { canonicalKey, entryBytes, type Measured } from "#compiler/load/visible.ts"
 import { tidDeleterOf } from "#compiler/physical/ddl/tid-delete.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
@@ -565,6 +566,17 @@ const refillAt = (
 		derived: restricted.derived,
 		dropped: restricted.dropped,
 		units: touchedUnits(b, u, twins),
+		keyColumn: (column) =>
+			canonicalKey(
+				u.relation,
+				column,
+				baseOf(
+					defined(
+						stored.heading.find((f) => f.column === column),
+						`the field of ${u.relation} its column ${column} holds`
+					).type
+				).carrier
+			),
 		reads: ctes,
 		admits,
 		staged: stagedTable
