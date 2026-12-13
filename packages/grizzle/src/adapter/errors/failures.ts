@@ -1085,6 +1085,8 @@ export class InputTooLarge extends Data.TaggedError("InputTooLarge")<{
 				return `the flight would write ${bound.bytes} bytes, past the ${bound.limit} one write over TLS carries; split the input across calls`
 			case "stage":
 				return `input ${bound.input} would stage ${bound.count} rows, past the ${bound.limit} its stage's int4 ordinal numbers; split the input across calls`
+			case "keys":
+				return `document ${bound.document} of the load writes keys that would take ${bound.bytes} bytes of its apply's credit map, one jsonb object, past the ${bound.limit} one holds; split the document's facts across documents`
 		}
 	}
 }

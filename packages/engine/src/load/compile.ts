@@ -34,6 +34,7 @@ import { wellFormed } from "#compiler/core/text.ts"
 import type { ProgramDesc } from "#compiler/ir/desc.ts"
 import { loadAdmits, loadChecks, refillAdmits, temporaryTables } from "#compiler/load/checks.ts"
 import { deltaAdded, type DeriveSource, setRefills, stagedAdded } from "#compiler/load/derive.ts"
+import type { KeyRead } from "#compiler/load/ingest.ts"
 import {
 	addedTableOf,
 	type LoadRelation,
@@ -41,6 +42,7 @@ import {
 	loadRefusals,
 	loadRefusalsCheck,
 	lineageAlias,
+	keyReadsOf,
 	loadRelationOf,
 	stratumStatement
 } from "#compiler/load/stage.ts"
@@ -174,6 +176,9 @@ export interface CompiledLoadForm {
 		readonly stage: string
 		readonly input: string
 		readonly copy: StageCopy
+		/** How each insert's key reads the stage's rows (load/stage.ts keyReadsOf), which a document's credit map bytes
+		 * are counted by at ingest (load/ingest.ts mapBytes). */
+		readonly keys: ReadonlyArray<KeyRead>
 	}>
 	readonly tables: ReadonlyArray<AddedTable>
 	readonly guards: ReadonlyArray<LoadCheckText>
@@ -534,7 +539,12 @@ const compiledForm = (
 		...refills.flatMap((r) => [deltaAdded(derive, r), stagedAdded(derive, r)])
 	]
 	const form = {
-		stages: stages.map((s) => ({ stage: s.table.name, input: s.input, copy: s.copy })),
+		stages: stages.map((s) => ({
+			stage: s.table.name,
+			input: s.input,
+			copy: s.copy,
+			keys: keyReadsOf(s, inserts, relations)
+		})),
 		tables,
 		guards: checked.guards.map((g) => ({
 			...bound(checkQuery(g.query), emptyNameMap),

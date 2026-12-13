@@ -29,12 +29,14 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { InputKey } from "#compiler/core/certificate.ts"
+import { sha256Octets } from "#compiler/core/digest.ts"
 import { artifactFormat } from "#compiler/core/format-version.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { sessionTypeRef } from "#compiler/ir/physical.ts"
+import type { KeyRead } from "#compiler/load/ingest.ts"
 import type { RelationLaws } from "#compiler/laws/model/uniques.ts"
 import {
 	type RowLineage,
@@ -53,6 +55,7 @@ import {
 } from "#compiler/lower/conservative/context.ts"
 import { dispatchNode } from "#compiler/lower/conservative/dispatch.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import { typlens } from "#compiler/schema/representability.ts"
 import {
 	type AddedTable,
 	type Cte,
@@ -1990,6 +1993,55 @@ const stratumOf = (ast: Dml, names: NameMap): StratumWrites => {
 				names
 			}
 }
+
+/**
+ * How each insert whose key reads the stage `stage` reads it (load/ingest.ts KeyRead), the inserts of the load
+ * (`inserts`, each with its RowLineage) over the relations it inserts into (`relations`, by their tables): each column of the insert's
+ * key, the stage column its value is, through casts, or, a value no stage column is, its fixed bytes: a digest's 32 (a
+ * sha256 call over the row), or its type's typlen (schema/representability.ts typlens). A key column of neither is an
+ * internal compiler error naming it, since no credit map's bound could count it.
+ */
+export const keyReadsOf = (
+	stage: LoadStage,
+	inserts: ReadonlyArray<LoadInsert>,
+	relations: ReadonlyMap<string, LoadRelation>
+): ReadonlyArray<KeyRead> => {
+	const columns = new Map(stage.columns.map((c, i) => [c.name, i] as const))
+	const byName = new Map([...relations.values()].map((r) => [r.relation, r] as const))
+	const peeled = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? peeled(e.expr) : e)
+	return inserts.flatMap((insert) => {
+		if (insert.lineage.stage.name !== stage.table.name) {
+			return []
+		}
+		const relation = defined(byName.get(insert.relation), `the relation ${insert.relation} a load inserts into`)
+		return [
+			mapNonEmpty(insert.lineage.key, (k): KeyRead[number] => {
+				const value = peeled(k.value)
+				const column =
+					value.kind === "column" && value.table === lineageAlias ? columns.get(value.column) : undefined
+				if (column !== undefined) {
+					return { kind: "column", column }
+				}
+				if (value.kind === "call" && value.fn.kind === "builtin" && value.fn.name === "sha256") {
+					return { kind: "fixed", bytes: sha256Octets }
+				}
+				const type = defined(
+					relation.key.find((c) => c.column === k.column),
+					`the key column ${k.column} of ${insert.relation}`
+				).kind.type
+				const bytes = fixedSizes.get(type.kind === "catalog" ? type.type.name : "vector")
+				return bytes !== undefined
+					? { kind: "fixed", bytes }
+					: defect(
+							`the key column ${k.column} of ${insert.relation}, which a load inserts from stage ${stage.table.name}, is neither a stage column, a digest nor of a fixed size, so no credit map's bound counts it`
+						)
+			})
+		]
+	})
+}
+
+/** The typlen of each fixed-size builtin type (schema/representability.ts typlens), by its name. */
+const fixedSizes: ReadonlyMap<string, number> = new Map(Object.entries(typlens))
 
 /** A load's flight: its per-call statements in the load's form, each with the inserts it holds, and its stages. */
 export interface LoadFlight {

@@ -72,7 +72,7 @@ import {
 	CallInputRefused,
 	type DbConfigRefused,
 	factsBound,
-	type InputTooLarge,
+	InputTooLarge,
 	type ServerError,
 	stageBound
 } from "#adapter/errors/failures.ts"
@@ -933,6 +933,12 @@ const boundRefusal = (laws: KeyLaws, refusal: LoadBindRefusal): ApplyError => {
 			return inputApplyError(EncodingFailure.make({ reason: refusal.reason, place: refusal.place }))
 		case "facts":
 			return inputApplyError(factsBound({ _tag: "FactsBound", count: refusal.count, limit: refusal.limit }))
+		case "keys":
+			return inputApplyError(
+				new InputTooLarge({
+					bound: { kind: "keys", document: refusal.document, bytes: refusal.bytes, limit: refusal.bound }
+				})
+			)
 	}
 }
 

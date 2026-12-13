@@ -194,7 +194,8 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 					stages: form.stages.map((s) => ({
 						stage: s.stage,
 						input: s.input,
-						texts: stageTexts(s.copy, fence)
+						texts: stageTexts(s.copy, fence),
+						keys: s.keys
 					})),
 					guards: form.guards.map((g) => ({ text: named(g), answers: g.answers })),
 					strata: form.strata.map((stratum) => {

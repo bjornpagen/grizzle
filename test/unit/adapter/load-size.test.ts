@@ -14,11 +14,12 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { finite, int } from "@bjornpagen/testing/gen"
+import { array, finite, followed, int, map } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, String as Str } from "effect"
+import { Effect, Number as Num, String as Str } from "effect"
 import {
 	applyBytes,
+	applyMostBytes,
 	applyPasses,
 	cut,
 	LoadLocksShort,
@@ -154,6 +155,54 @@ export const aCutTakesTheLongestRunOfDocumentsWithinItsBytesAndAtLeastOne = prop
 		]
 	}
 )
+
+/**
+ * An apply's cut bytes stay within jsonb's bound for the keys its checks gather (applyMostBytes), whatever its SLA and
+ * pace: the bytes applyBytes gives never pass it, and a cut of more than one document holds at most that many bytes.
+ */
+export const anApplyNeverCarriesMoreThanJsonbsBoundForItsKeysWhateverItsSlaAndPace =
+	property.explore(
+		map(
+			followed(int(1, 2_147_483_646), () =>
+				followed(int(0, 1_000_000_000), () => array(int(0, 50_000_000), { min: 1, max: 6 }))
+			),
+			([slaMillis, [bytesPerMilli, sizes]]) => ({ slaMillis, bytesPerMilli, sizes })
+		),
+		{
+			needs: {},
+			situations: [],
+			check: () => (given) =>
+				Effect.sync(() => {
+					const bytes = applyBytes(
+						{ slaNanos: BigInt(given.slaMillis) * 1_000_000n },
+						{ kind: "paced", bytesPerMilli: given.bytesPerMilli }
+					)
+					assert.ok(
+						bytes.kind === "bytes" && bytes.bytes <= applyMostBytes,
+						`${bytes.kind === "bytes" ? bytes.bytes : "one"} bytes within ${applyMostBytes}`
+					)
+					const taken = cut(bytes, given.sizes)
+					const sum = Num.sumAll(given.sizes.slice(0, taken))
+					assert.ok(
+						taken === 1 || sum <= applyMostBytes,
+						`a cut of ${taken} documents holds ${sum} bytes, within ${applyMostBytes}`
+					)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "jsonb's 2^28 - 1 bytes over JSON's 6 bytes a control character"
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/grizzle/src/adapter/load/size.ts",
+					original: "\t\t\t\tbytes: Math.min(\n\t\t\t\t\tapplyMostBytes,\n",
+					replacement: "\t\t\t\tbytes: Math.max(\n\t\t\t\t\t0,\n",
+					why: "An apply carries whatever its SLA and pace allow: a fast server's apply gathers its keys into a jsonb past 2^28 - 1 bytes, and the statement fails."
+				}
+			]
+		}
+	)
 
 /** A load program's apply fits a server exactly where its entries are within max_locks_per_transaction. */
 export const aLoadProgramFitsExactlyWhereItsApplysLockEntriesAreWithinMaxLocksPerTransaction =
