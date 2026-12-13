@@ -95,6 +95,7 @@ import {
 	enterOf,
 	immediateQueries,
 	oneShotStatement,
+	type SessionTable,
 	preparedStatement,
 	prologueOf,
 	sessionStatement,
@@ -497,6 +498,29 @@ const sentOf =
 		}
 	}
 
+/**
+ * Every session table an apply of `form` names, each once (by its CREATE, SessionTable's first command): its stages',
+ * its twins', its refusals' and its refills' deltas and staged rows, as its guards, strata, refills, checks, cut and
+ * truncate name them. An apply states them in its opening flight (wire/session.ts MakeTables), so its session makes
+ * each before the apply's BEGIN, once a session, and no flight of the apply after its first, all inside its
+ * transaction, names a table its session has not made.
+ */
+const tablesOf = (form: ServedLoadForm): ReadonlyArray<SessionTable> =>
+	Arr.dedupeWith(
+		Arr.flatMap(
+			[
+				...form.guards,
+				...Arr.flatten(form.strata),
+				...form.refills,
+				...form.checks,
+				...(form.cut.kind === "query" ? [form.cut] : []),
+				form.truncate
+			],
+			(statement) => statement.tables
+		),
+		(a, b) => a[0] === b[0]
+	)
+
 /** Under an installation that pins plan advice, the statement setting the form's advice as the transaction's. */
 const adviseOf = (load: ServedLoad, form: ServedLoadForm, step: Sent["step"]): ReadonlyArray<Sent> => {
 	switch (load.advise.kind) {
@@ -648,7 +672,12 @@ const applyBatch = (
 				? at
 				: defect(`a load's ${what} answered the document ${at}, outside its apply's ${first} to ${past - 1}`)
 		const started = yield* Clock.currentTimeNanos
-		const opened = yield* runFlight(session, Arr.flatMap(opening(form), send), applied, ended)
+		const opened = yield* runFlight(
+			session,
+			[{ query: { _tag: "make", tables: tablesOf(form) }, step: "begin", read: unread }, ...Arr.flatMap(opening(form), send)],
+			applied,
+			ended
+		)
 		if (opened.cut !== undefined && opened.cut <= first) {
 			return defect(`a load's cut answered the apply's first document ${opened.cut}, which no earlier document precedes`)
 		}
