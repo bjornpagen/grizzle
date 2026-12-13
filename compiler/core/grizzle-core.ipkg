@@ -18,3 +18,6 @@ modules = Grizzle.Base.Bytes
         , Grizzle.Refusal
         , Grizzle.Refusal.Format
         , Grizzle.Types
+        , Grizzle.Desc.Ast
+        , Grizzle.Desc.Encode
+        , Grizzle.Desc.Decode
