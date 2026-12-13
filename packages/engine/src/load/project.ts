@@ -9,7 +9,7 @@
  *
  * @module
  */
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { PlanAdvice } from "#compiler/core/advice.ts"
@@ -24,7 +24,7 @@ import { fenceQuery, ownerEntry } from "#compiler/deploy/ledger/ledger.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import type { ClosedRows } from "#compiler/ir/rel.ts"
 import type { CompiledLoadForm, InstalledLoad, LoadStatementText } from "#compiler/load/compile.ts"
-import type { ServedLoad, ServedLoadForm } from "#compiler/load/served.ts"
+import type { ServedLoad, ServedLoadForm, ServedLoadStatement } from "#compiler/load/served.ts"
 import { ownerApplySetting } from "#compiler/core/identity.ts"
 import { loginStartupDifference } from "#compiler/physical/ddl/startup.ts"
 import type { PlannedGraph } from "#compiler/physical/planned/graph.ts"
@@ -142,8 +142,8 @@ const named = (statement: LoadStatementText) =>
 /**
  * The entries of the server's lock table an apply of `form` holds beside its borrow's locks: each installed relation its
  * statements reach (CompiledLoadForm `reached`), its indexes, and the TOAST relations of one it writes, as the
- * installation plans them (`planned`); each stage, unindexed; each of the session's tables beside them with its two
- * indexes, its key's and its documents'; and the server's own locks of a transaction (write/borrow/function.ts
+ * installation plans them (`planned`); each stage; each of the session's tables beside them, none indexed (sql/print.ts
+ * printAddedColumns), at most three: itself, its TOAST relation and that relation's index; and the server's own locks of a transaction (write/borrow/function.ts
  * transactionLocks).
  */
 export const loadReserve = (form: CompiledLoadForm, planned: PlannedGraph): number =>
@@ -187,22 +187,36 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 					loadReserve(form, input.planned)
 				)
 				const emitted = emitText(borrow.statement, emptyNameMap, costChosen)
+				const stages = form.stages.map((s) => ({
+					stage: s.stage,
+					input: s.input,
+					texts: stageTexts(s.copy, fence)
+				}))
+				/** Each session table of the form by its name, as the commands that make it: a stage's CREATE (one simple
+				 * Query, its fence among it), an added table's commands (sql/emit.ts addedCommands). */
+				const made = new Map<string, NonEmptyReadonlyArray<EmittedText>>([
+					...stages.map((s) => [s.stage, [s.texts.create]] as const),
+					...form.tables.map((t) => [t.name, addedCommands(t)] as const)
+				])
+				/** A statement of the form, named, with the session tables it names as the commands that make them. */
+				const statementOf = (statement: LoadStatementText): ServedLoadStatement => ({
+					text: named(statement),
+					tables: statement.tables.map((name) =>
+						defined(made.get(name), `the session table ${name}, which a load's statement names, among its form's`)
+					)
+				})
 				return {
 					write: served.write,
 					bound: served.bound,
 					members: served.members,
-					stages: form.stages.map((s) => ({
-						stage: s.stage,
-						input: s.input,
-						texts: stageTexts(s.copy, fence)
-					})),
-					guards: form.guards.map((g) => ({ text: named(g), answers: g.answers })),
+					stages,
+					guards: form.guards.map((g) => ({ ...statementOf(g), answers: g.answers })),
 					strata: form.strata.map((stratum) => {
 						const [first, ...rest] = stratum
-						return [named(first), ...rest.map(named)] as const
+						return [statementOf(first), ...rest.map(statementOf)] as const
 					}),
-					refills: form.refills.map(named),
-					checks: form.checks.map((c) => ({ text: named(c), answers: c.answers })),
+					refills: form.refills.map(statementOf),
+					checks: form.checks.map((c) => ({ ...statementOf(c), answers: c.answers })),
 					borrow: {
 						text: prepared({ text: emitted.text, types: emitted.types }),
 						entries: borrow.entries
@@ -210,9 +224,8 @@ export const servedLoadOf = (input: LoadFileInput): Result.Result<ServedLoad, Co
 					cut:
 						form.cut.kind === "none"
 							? { kind: "none" }
-							: { kind: "query", text: named(form.cut.query) },
-					creates: form.tables.map(addedCommands),
-					truncate: named(form.truncate),
+							: { kind: "query", ...statementOf(form.cut.query) },
+					truncate: statementOf(form.truncate),
 					advice: form.advice
 				}
 			}
