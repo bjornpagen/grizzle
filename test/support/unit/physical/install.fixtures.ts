@@ -140,6 +140,7 @@ export const justifiedBy: { readonly [K in PhysicalKind]: Justified } = {
 	refusalFunction: "any reason",
 	borrowFunction: "any reason",
 	clockNow: "any reason",
+	lockProtocol: "any reason",
 	clockMoved: "any reason",
 	head: "any reason",
 	sessions: "any reason",

@@ -512,7 +512,11 @@ export const nameFaultText = (fault: SchemaNameFault): string => {
  * IdentifierTooLong, naming the identifier PostgreSQL would cut short and its bytes, for a conversion past
  * maxIdentifierBytes; MalformedDescription, the rule's statement of it, for any other.
  */
-const faultRefusal = (fault: SchemaNameFault, declaration: string, loc: SourceLoc): CompileError => {
+const faultRefusal = (
+	fault: SchemaNameFault,
+	declaration: string,
+	loc: SourceLoc
+): CompileError => {
 	switch (fault.kind) {
 		case "length":
 		case "internalsTooLong":
@@ -2701,7 +2705,13 @@ export const identity = Object.freeze({
 	 * (physical/ddl/lock-protocol.ts): a migration that moves the protocol replaces it, so its folder is breaking.
 	 */
 	lockProtocol: (): Identity<"lockProtocol"> =>
-		mint("lockProtocol", [], ["lock", "protocol"], "the lock protocol", readable("__lock_protocol")),
+		mint(
+			"lockProtocol",
+			[],
+			["lock", "protocol"],
+			"the lock protocol",
+			readable("__lock_protocol")
+		),
 	/** The clock's reading where a session states a moved clock, which honours it for a mover alone (physical/ddl/clock.ts). */
 	clockMoved: (): Identity<"clockMoved"> =>
 		mint("clockMoved", [], ["now", "moved"], "the moved clock", readable("__now_moved")),

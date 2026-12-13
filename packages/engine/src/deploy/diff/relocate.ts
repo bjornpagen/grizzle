@@ -38,7 +38,12 @@ import {
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
 import { functionNameOf } from "#compiler/sql/build.ts"
-import { type AstHooks, identityHooks, type NameSpace, transformStatements } from "#compiler/sql/transform.ts"
+import {
+	type AstHooks,
+	identityHooks,
+	type NameSpace,
+	transformStatements
+} from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 
 /** The previous installation as the database stands once the relocation ran, and the relocation's statements. */
@@ -89,7 +94,9 @@ const functionArgs = (o: RecordedObject): ReadonlyArray<TypeRef> => {
 		case "constant":
 			return functionNameOf(v.create).args
 		default:
-			return defect(`the record's function ${o.ident} is of a kind that creates no function: ${v.kind}`)
+			return defect(
+				`the record's function ${o.ident} is of a kind that creates no function: ${v.kind}`
+			)
 	}
 }
 
@@ -158,7 +165,11 @@ export const relocated = (
 				})
 			}
 		}
-		if (g.kind === "constraint" && "relation" in g && movedTables.has(nameKey({ schema: g.schema, name: g.relation }))) {
+		if (
+			g.kind === "constraint" &&
+			"relation" in g &&
+			movedTables.has(nameKey({ schema: g.schema, name: g.relation }))
+		) {
 			moved.relation.set(nameKey({ schema: g.schema, name: g.name }), {
 				schema: internals,
 				name: g.name

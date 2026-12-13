@@ -1102,11 +1102,12 @@ const runFile = (
 ): Effect.Effect<void, MigrateError<ApplyReason>> => {
 	const at: FilePlace = { kind: "file", folder: folder.name, file: file.name }
 	/**
-	 * The level schemas of the snapshot the folder installs, root first (FolderLaws `schemas`): a custom folder's, the
+	 * The installation's internals schema, which holds its stored and unit tables and its data step's re-check, then the
+	 * level schemas of the snapshot the folder installs, root first (FolderLaws `schemas`): a custom folder's, the
 	 * snapshot it was written at, whose levels stand while it runs, never the apply's last target's, which a folder after
 	 * it may drop or add to.
 	 */
-	const levels = folder.meta.laws.schemas
+	const levels = [internalsSchema(schema), ...folder.meta.laws.schemas]
 	const advise = advised[planAdvice](statements)
 	const statementFailed = (index: number) => (failure: StatementFailure) =>
 		stopped(
@@ -1535,7 +1536,8 @@ const runPlan = Effect.fn("runPlan")(function* (
 		const step = folderStep(r.folder.files)
 		steps.push(step)
 		const run: RunRow = runStands ? { kind: "kept", step } : { kind: "unmade" }
-		runStands = runStands || createsTable(r.folder.files, internalsSchema(plan.schema), ledgerRunTableName)
+		runStands =
+			runStands || createsTable(r.folder.files, internalsSchema(plan.schema), ledgerRunTableName)
 		if (r.folder.files.length === 0) {
 			yield* recordAlone(
 				session,

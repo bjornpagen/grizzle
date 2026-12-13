@@ -447,7 +447,9 @@ export class InstallBuilder {
 				kind: "schema",
 				ident: { kind: "schema", name: input.names.installation },
 				ddl: [{ kind: "createSchema", name: this.name(input.names.installation) }],
-				reasons: [enforcement(`the internals of the installation rooted at schema ${input.owned.name}`)],
+				reasons: [
+					enforcement(`the internals of the installation rooted at schema ${input.owned.name}`)
+				],
 				phase: "setup"
 			},
 			[]

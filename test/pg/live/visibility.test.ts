@@ -26,7 +26,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { constant, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import { admittedIdentifier } from "#compiler/core/identity.ts"
+import { admittedIdentifier, internalsSchema } from "#compiler/core/identity.ts"
 import { servedLiveOf } from "#compiler/plan/common.ts"
 import {
 	type Feature,
@@ -71,10 +71,11 @@ export const theLiveLeadersVisibilityJudgmentHoldsACommitSeenExactlyWhereASnapsh
 							const schema = yield* substrate.schema(freshSchema)
 							const table = qualified(schema, "written")
 							yield* substrate.admin.query(`CREATE TABLE ${table} (writer int4 NOT NULL)`, [])
-							const served = servedLiveOf(admittedIdentifier<"schema">(schema), {
-								kind: "source",
-								tables: {}
-							})
+							const served = servedLiveOf(
+								admittedIdentifier<"schema">(schema),
+								admittedIdentifier<"schema">(internalsSchema(schema)),
+								{ kind: "source", tables: {} }
+							)
 							const writers = yield* Effect.forEach(indices(c.writers), (writer) =>
 								substrate.session({ ...ownerSession(), label: `writer ${writer}` })
 							)

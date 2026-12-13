@@ -152,7 +152,7 @@ export const addLiveSource = (b: InstallBuilder, plan: LivePlan): void => {
 				]
 			: []
 	)
-	const source = identity.liveSource(b.schema)
+	const source = identity.liveSource(b.names.root)
 	const name = b.name(source)
 	b.add(
 		{

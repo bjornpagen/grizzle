@@ -1356,8 +1356,8 @@ export const signIn = g.ChangeSet.empty(Auth)
   met](#rows-an-insertion-met)), and a call retried after `commitUnknown` adds them again, at a later instant.
 - **The stamp.** The call's instant at a key is `greatest(c, h + 1)`: `c` the call's reading of the database's clock in
   microseconds, `transaction_timestamp()`, and `h` the key's head, the last instant ever stamped in the scope there.
-  Each scope keeps its keys' heads in a table of its own, one row a key, which no role reads or writes: a unit's in the
-  installation's root schema, a clock's own beside its relation. The statement that stamps calls the scope's stamp
+  Each scope keeps its keys' heads in a table of its own, one row a key, which no role reads or writes, in the
+  installation's internals schema, `grizzle_<root>`. The statement that stamps calls the scope's stamp
   function, which advances each key's row by one `INSERT ... ON CONFLICT DO UPDATE` and returns it. A ChangeSet that
   stamps runs READ COMMITTED, as every write does ([READ COMMITTED
   writes](errors-and-concurrency.md#read-committed-writes)).

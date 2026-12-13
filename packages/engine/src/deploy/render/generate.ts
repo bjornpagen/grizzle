@@ -19,6 +19,7 @@ import {
 	type MigrationPlan,
 	type Swap
 } from "#compiler/deploy/diff/plan.ts"
+import { relocated } from "#compiler/deploy/diff/relocate.ts"
 import { runnerRows } from "#compiler/deploy/ledger/ledger.ts"
 import type { FolderOrdinal } from "#compiler/deploy/ledger/ordinal.ts"
 import { fileLockSets, migrationCatalog, StandingIndexes } from "#compiler/deploy/locks/demand.ts"
@@ -66,7 +67,6 @@ import {
 	snapshotRoot
 } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
-import { relocated } from "#compiler/deploy/diff/relocate.ts"
 import type { ConstraintEntry } from "#compiler/ir/products.ts"
 import { displaysOf } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"

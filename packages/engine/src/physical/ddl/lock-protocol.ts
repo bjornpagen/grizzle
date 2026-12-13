@@ -1,3 +1,4 @@
+import { everyProperty } from "#compiler/core/canonical.ts"
 /**
  * The installation's lock protocol (item 197): the digest of its lock order (core/certificate.ts LockOrder), every lock
  * kind's rank, its class and whether it escalates, installed as the body of one function in the internals schema that
@@ -9,7 +10,6 @@
  * hand edit that drops the function, or its replacement from a folder, is drift.
  */
 import { ownedDigest } from "#compiler/core/fingerprint.ts"
-import { everyProperty } from "#compiler/core/canonical.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { revokeExecute } from "#compiler/physical/ddl/definer.ts"

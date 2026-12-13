@@ -1415,10 +1415,10 @@ export const Assignments = g.schema(
   the SHA-256 of the unit's name and the key's values, each written after its length, so no two lists of them spell one
   text, and each value as its type's equality reads it: 1.0 and 1.00 are one key, as -0 and 0 are. The class alone,
   every bit below it 0, is the unit's own id, the least id of its class. Advisory locks are the database's, and two
-  installations of one database number their classes alike, so the installation's root schema leads the digested text,
+  installations of one database number their classes alike, so the installation's internals schema leads the digested text,
   and two installations' key locks meet only where 47 bits of two digests do, a coarser lock and never a wrong one; and
   a unit's own lock, which a bulk call takes exclusive over every key of the unit, is PostgreSQL's two-key advisory
-  lock of the oid of the root's ledger head and the unit's class, which no other installation's lock, and no key's, is,
+  lock of the oid of the internals schema's ledger head and the unit's class, which no other installation's lock, and no key's, is,
   since a database holds one relation of an oid. So a bulk call of one installation never holds up another's writers.
   So adding a writer, a unit or a relation
   moves no lock id an installed function computes, and the migration that adds it rewrites only what it changes. Every
@@ -2171,10 +2171,19 @@ export const AuthorApp = g.login(Qti, "author_app", [QtiAuthor], { connections: 
 ```
 
 - **Each level is a PostgreSQL schema.** `schemaNameOf(Qti)` is `qti` and `schemaNameOf(Ledger)` is `ledger`: a level's
-  tables, stored derived tables and rosters' domains live in its own schema. A login or role is named
+  tables and rosters' domains live in its own schema. A login or role is named
   by the level it is over, `roleNameOf(LedgerApp, { kind: "stems" })` is `ledger__app` and `roleNameOf(AuthorApp, { kind: "stems" })` is `qti__author_app`.
-  The root's schema also holds what belongs to the whole installation: the migrations ledger, the domain and text
-  domains, the constants and grizzle's functions. Every reference across schemas is qualified.
+- **One internals schema per installation.** Everything grizzle makes for an installation that PostgreSQL does not
+  bind to a declared table lives in `grizzle_<root>`, `grizzle_qti` for an installation rooted at `qti`: the
+  migrations ledger, its run and head, the drift proofs, the sealed sessions, the judges' marker and secret, every
+  function grizzle installs (judges, captures, upkeeps, probes, guards, borrows, the clock, the refusal, the snapshot
+  guard), its domains and composite types, the founding and head tables of units and clocks, and the tables of stored
+  derived relations. A declared table's constraints, indexes, triggers and policies stay on the table, in its level's
+  schema, as PostgreSQL binds them. So one database holds any number of installations, each with migrations of its
+  own, and no two share anything grizzle writes or reads. A schema's declared name is refused where its conversion
+  is `grizzle` or starts with `grizzle_`, and where it takes more than 55 bytes, so that `grizzle_` and it fit
+  PostgreSQL's 63. Every reference across schemas is qualified. A dump of one client schema alone does not restore
+  without its installation's internals schema: dump the installation's schemas together.
 - **Levels over several bases.** A level's bases are an antichain over one root: each level once, none a level of
   another, all over the installation's one root schema, else `Refusal<"schema.extend's bases are an antichain over one
   root: each level once, none a level of another, every one over the installation's one root schema">`. A name means

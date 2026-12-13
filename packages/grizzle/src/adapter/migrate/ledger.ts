@@ -135,7 +135,10 @@ const ledgerOfRows = (
 
 /** The catalog read of whether a schema's ledger exists, its folders' table (see the header). */
 export const ledgerExistsRead = (schema: string): BatchStatement =>
-	oneShotStatement(tableExists.sql, [textParam(internalsSchema(schema)), textParam(ledgerTableName)])
+	oneShotStatement(tableExists.sql, [
+		textParam(internalsSchema(schema)),
+		textParam(ledgerTableName)
+	])
 
 /** The reads of a schema's ledger rows, its folders' then its files', sent only where its catalog read found the ledger
  * (see the header). */

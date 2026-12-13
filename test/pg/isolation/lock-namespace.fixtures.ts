@@ -208,18 +208,18 @@ export const runNamespace = (c: NamespaceCase, note: (f: NamespaceFeature) => vo
 		yield* Fiber.join(sent).pipe(
 			Effect.raceFirst(
 				Effect.gen(function* () {
-				for (;;) {
-					const [row] = yield* observer.values(blockersSql, [beside.pid])
-					const blockers = textOfValue(defined(defined(row, "a row")[0], "a value"))
-					if (blockers !== "{}") {
-						return yield* Effect.die(
-							new Error(
-								`the second installation's call waits on ${blockers} while the first's bulk call holds Key\n${Formatter.format(c)}`
+					for (;;) {
+						const [row] = yield* observer.values(blockersSql, [beside.pid])
+						const blockers = textOfValue(defined(defined(row, "a row")[0], "a value"))
+						if (blockers !== "{}") {
+							return yield* Effect.die(
+								new Error(
+									`the second installation's call waits on ${blockers} while the first's bulk call holds Key\n${Formatter.format(c)}`
+								)
 							)
-						)
+						}
+						yield* Effect.yieldNow
 					}
-					yield* Effect.yieldNow
-				}
 				})
 			)
 		)

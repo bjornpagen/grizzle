@@ -2001,7 +2001,10 @@ const proofRowsQuery = (statements: ProofStatements): CatalogQuery<ProofRow> => 
  * migration that creates it, and then no statement names it, so no refusal of a missing relation is ever read as none.
  */
 export const proofsExistRead = (schema: string): BatchStatement =>
-	oneShotStatement(tableExists.sql, [textParam(internalsSchema(schema)), textParam(proofsTableName)])
+	oneShotStatement(tableExists.sql, [
+		textParam(internalsSchema(schema)),
+		textParam(proofsTableName)
+	])
 
 /** Whether a schema's proofs' table exists, from its catalog read's answer (proofsExistRead). */
 export const proofsPresence = (

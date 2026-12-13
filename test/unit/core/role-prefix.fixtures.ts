@@ -277,3 +277,70 @@ export const schemaNameCase = (name: string, c: Case<SchemaNameFeature>) =>
 			assert.equal(parsed.error.kind, "reserved", `${name} is refused as reserved`)
 		}
 	})
+
+/**
+ * A schema's declared name about the internals schema's lead and the bound it leaves: `grizzle` itself, led by
+ * `grizzle_` in any case, led by `grizzle` and more (`grizzlers`, which is no internals schema), led by `grizz_le`, or a
+ * run of `q` of 53 to 58 bytes, about schemaNameMaxBytes (55), each spelled as a declared name is.
+ */
+export const internalsNameGen: Gen<string> = (source) => {
+	const lead = source.draw(element(["grizzle", "Grizzle", "GRIZZLE"]))
+	const word = source.draw(wordGen)
+	switch (source.draw(int(0, 4))) {
+		case 0:
+			return lead
+		case 1:
+			return `${lead}_${word}`
+		case 2:
+			return `${lead}${Str.capitalize(word)}`
+		case 3:
+			return `${lead}${word}`
+		default:
+			return Str.repeat(source.draw(int(53, 58)))("q")
+	}
+}
+
+export type InternalsNameFeature =
+	| "grizzle alone"
+	| "led by grizzle_"
+	| "led by grizzle and more"
+	| "at the bound"
+	| "past the bound"
+
+/**
+ * The internals schema of the installation a schema roots is `grizzle_` and its conversion, so a schema's name is
+ * refused as the internals' exactly when its conversion is `grizzle` or starts with `grizzle_`, and as too long exactly
+ * when its conversion takes more than 63 - 8 = 55 bytes: `grizzle_` and it would pass PostgreSQL's 63. Every other name
+ * of this draw is admitted.
+ */
+export const internalsNameCase = (name: string, c: Case<InternalsNameFeature>) =>
+	Effect.sync(() => {
+		const conversion = conversionOf(name)
+		const internals = conversion === "grizzle" || Str.startsWith("grizzle_")(conversion)
+		const bytes = utf8Length(conversion)
+		const tooLong = !internals && bytes > 63 - "grizzle_".length
+		c.note(
+			conversion === "grizzle"
+				? "grizzle alone"
+				: Str.startsWith("grizzle_")(conversion)
+					? "led by grizzle_"
+					: Str.startsWith("grizzle")(conversion)
+						? "led by grizzle and more"
+						: tooLong
+							? "past the bound"
+							: "at the bound"
+		)
+		const parsed = parseSchemaName(name)
+		assert.equal(
+			parsed.ok,
+			!internals && !tooLong,
+			`${name} (conversion ${conversion}, ${bytes} bytes) is refused exactly when it is an internals schema's or too long`
+		)
+		if (!parsed.ok) {
+			assert.equal(
+				parsed.error.kind,
+				internals ? "internals" : "internalsTooLong",
+				`${name} is refused as ${internals ? "the internals schema's" : "too long for its internals schema"}`
+			)
+		}
+	})
