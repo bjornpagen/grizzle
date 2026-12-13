@@ -341,6 +341,14 @@ export const aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow = property
 				reason:
 					"a drawn G0R0(a) loaded alone (B's flag6): its stratum insert joined the least document's row of each key, a DISTINCT ON of the stage, on a nested loop's inner side, rescanned once a source row; load/stage.ts leastOf now reads each key's least row from one map built once (load/visible.ts keyValues), and the source's normal read is its distinct stage columns",
 				since: "2026-12-13"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/load/plans.test.ts#aDrawnSchemasLoadReadsItsSessionTablesWholeNeverOnceARow:-:1.1.pa8.l2j.l2j.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a drawn G0R0(a bool, b bool, c int4) keyed by (a, b) (real14-L's red): its probe of the store is a Seq Scan, a table of at most four rows that one heap page holds; analysis/physical/cardinality.ts bounds the key at its domains' product and probes.ts onePageTables admits the whole read of a table so bounded (main's ruling (ii)), and the case kills a boolean counted unbounded",
+				since: "2026-12-13"
 			}
 		],
 		kills: [
