@@ -22,6 +22,7 @@
 		"./report": "./src/report.ts",
 		"./databases": "./src/databases.ts",
 		"./explain": "./src/explain.ts",
+		"./contracts": "./src/contracts.ts",
 		"./package.json": "./package.json"
 	},
 	"bin": {
