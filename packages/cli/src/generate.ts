@@ -21,7 +21,7 @@ import {
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { Array as Arr, Effect, FileSystem, Order, Path, Predicate, String as Str } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
-import { isInsidePath, isOwnedSegment, isPackageModule } from "#cli/config.ts"
+import { isInsidePath, isOwnedSegment } from "#cli/config.ts"
 import { packageModuleFiles } from "#cli/describe.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
 import {
@@ -73,13 +73,15 @@ const stemOf = (module: string): string => Str.slice(0, -".ts".length)(module)
 
 /**
  * The files a generated answer writes, each member checked against the request: a project module's pair beside it in
- * the project, a listed package module's beside its file in its package (`packageFiles`, the listed package modules
- * resolved); a module no installation emits, or a package module not listed, is the engine's fault.
+ * the project; a listed package module's (describe names it by its file's path from the root, which leaves the root)
+ * beside its file in its package, which must be one of `packageFiles` (the listed package modules resolved); a module
+ * no installation emits, or a path outside the root no listed module resolves to, is the engine's fault.
  */
 const filesOf = (
 	inputs: ReadonlyMap<string, CompileInput>,
 	answer: Extract<Answer, { readonly kind: "generated" }>,
-	packageFiles: ReadonlyMap<string, string>,
+	packageFiles: ReadonlySet<string>,
+	absoluteOf: (module: string) => string,
 	shownOf: (file: string) => string
 ): Effect.Effect<Outputs, CliError> =>
 	Effect.gen(function* () {
@@ -97,17 +99,17 @@ const filesOf = (
 					`the engine answered the module ${m.module}, which no installation emits`
 				)
 			}
-			if (!isPackageModule(m.module)) {
+			if (isInsidePath(m.module)) {
 				files.push(
 					{ path: `${stemOf(m.module)}.g.js`, text: m.js },
 					{ path: `${stemOf(m.module)}.g.d.ts`, text: m.dts }
 				)
 				continue
 			}
-			const file = packageFiles.get(m.module)
-			if (file === undefined) {
+			const file = absoluteOf(m.module)
+			if (!packageFiles.has(file)) {
 				return yield* internal(
-					`the engine answered the package module ${m.module}, which the configuration does not list`
+					`the engine answered the module ${m.module} outside the project, which no listed package module is`
 				)
 			}
 			for (const [extension, text] of [
@@ -165,10 +167,11 @@ const compile = (
 	Effect.gen(function* () {
 		const path = yield* Path.Path
 		const installations = yield* installationsOf(project)
-		const packageFiles =
+		const packageFiles = new Set(
 			project.inputs.kind === "modules"
-				? yield* packageModuleFiles(project, project.inputs.modules)
-				: new Map<string, string>()
+				? (yield* packageModuleFiles(project, project.inputs.modules)).values()
+				: []
+		)
 		const inputs = new Map(Arr.map(installations, (i) => [i.root, i.input] as const))
 		const answer = yield* exchange(
 			engine,
@@ -184,8 +187,12 @@ const compile = (
 			case "refused":
 				return yield* refusedLines(project, installations, () => undefined, answer.refusals)
 			case "generated": {
-				const answered = yield* filesOf(inputs, answer, packageFiles, (file) =>
-					path.relative(project.root, file)
+				const answered = yield* filesOf(
+					inputs,
+					answer,
+					packageFiles,
+					(module) => path.resolve(project.root, module),
+					(file) => path.relative(project.root, file)
 				)
 				const outputs: Outputs = {
 					files: [
