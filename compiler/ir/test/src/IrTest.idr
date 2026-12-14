@@ -110,6 +110,7 @@ raises = [FenceRefused, TransitionRefused]
 nameChecks : List (String, Bool)
 nameChecks =
   [ ("every generated object reads back as itself", all roundTrips generatedObjs)
+  , ("every generated object's spelling begins with its lead", all leadHolds generatedObjs)
   , ("the generated objects' names are distinct and fit", case checkNames generatedObjs of { NamesOk _ => True; _ => False })
   , ("an internals table's key and a NOT NULL spell as a user table's",
       andB (identText (spell (InternalConstraint TableMigrationHistory InternalPrimaryKey)) == "migration_history__pkey")

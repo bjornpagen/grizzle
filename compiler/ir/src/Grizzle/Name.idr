@@ -313,7 +313,7 @@ RootName = UserName
 ||| The leading tag of every class of generated name whose later parts vary (a content name's digest, a claim's or a
 ||| relation's author names), and the class it leads: the first part of its spelling, before `__`. The tags are proved
 ||| distinct from one another (`tagsDistinct`) and from every fixed name, whole or up to its first `__`
-||| (`tagsNotFixed`), and each class states its tag against this table (`tagged`), so a class whose tag another class
+||| (`tagsNotFixed`), and each class states its tag against this table (a NameTag), so a class whose tag another class
 ||| or a fixed name already spells does not compile: no two classes can spell one identifier. (An internals table's
 ||| keys lead with the table's own fixed word, which no tag is.)
 public export
@@ -341,10 +341,14 @@ distinctTags ((t, _) :: rest) = andB (tagFree t rest) (distinctTags rest)
 0 tagsDistinct : distinctTags Grizzle.Name.nameTags = True
 tagsDistinct = Refl
 
-||| A class's leading tag, as the table of tags states it.
+||| A class's leading tag, as the table of tags states it: its word and its class, with the table's proof that the word
+||| is listed for that class.
 public export
-tagged : (tag : String) -> (cls : String) -> (0 _ : tagListed tag cls Grizzle.Name.nameTags = True) -> String
-tagged t _ _ = t
+record NameTag where
+  constructor MkNameTag
+  word : String
+  cls : String
+  0 listed : tagListed word cls Grizzle.Name.nameTags = True
 
 ||| The kinds of content-addressed objects, by prefix: write functions `w_`, apply functions `a_`, composite types
 ||| `t_`, staging tables `st_`, stored derived relations' tables `d_`, statements `s_` (protocol names) and the
@@ -352,26 +356,31 @@ tagged t _ _ = t
 public export
 data ContentKind = WriteFn | ApplyFn | CompositeType | StagingTable | StoredTable | Statement | VerifyPrepared
 
+||| A content kind's leading tag.
+export
+contentNameTag : ContentKind -> NameTag
+contentNameTag WriteFn = MkNameTag "w" "WriteFn" Refl
+contentNameTag ApplyFn = MkNameTag "a" "ApplyFn" Refl
+contentNameTag CompositeType = MkNameTag "t" "CompositeType" Refl
+contentNameTag StagingTable = MkNameTag "st" "StagingTable" Refl
+contentNameTag StoredTable = MkNameTag "d" "StoredTable" Refl
+contentNameTag Statement = MkNameTag "s" "Statement" Refl
+contentNameTag VerifyPrepared = MkNameTag "v" "VerifyPrepared" Refl
+
 export
 contentPrefix : ContentKind -> String
-contentPrefix WriteFn = tagged "w" "WriteFn" Refl
-contentPrefix ApplyFn = tagged "a" "ApplyFn" Refl
-contentPrefix CompositeType = tagged "t" "CompositeType" Refl
-contentPrefix StagingTable = tagged "st" "StagingTable" Refl
-contentPrefix StoredTable = tagged "d" "StoredTable" Refl
-contentPrefix Statement = tagged "s" "Statement" Refl
-contentPrefix VerifyPrepared = tagged "v" "VerifyPrepared" Refl
+contentPrefix k = (contentNameTag k).word
 
 ||| Every content kind, each once.
 allContentKinds : List ContentKind
 allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared]
 
 ||| The leading tags of the classes of author-named internals objects.
-claimReaderTag, claimWriterTag, claimDomainTag, changeTableTag : String
-claimReaderTag = tagged "cr" "ClaimReader" Refl
-claimWriterTag = tagged "cw" "ClaimWriter" Refl
-claimDomainTag = tagged "cd" "ClaimDomain" Refl
-changeTableTag = tagged "ch" "ChangeTable" Refl
+claimReaderTag, claimWriterTag, claimDomainTag, changeTableTag : NameTag
+claimReaderTag = MkNameTag "cr" "ClaimReader" Refl
+claimWriterTag = MkNameTag "cw" "ClaimWriter" Refl
+claimDomainTag = MkNameTag "cd" "ClaimDomain" Refl
+changeTableTag = MkNameTag "ch" "ChangeTable" Refl
 
 contentTag : ContentKind -> Nat
 contentTag WriteFn = 0
@@ -1037,6 +1046,75 @@ spaceOf (ChangeTable _ _) = InternalRelationSpace
 spaceOf (ChangeTableIndex _ _) = InternalRelationSpace
 spaceOf (DeltaOf _ _) = LocalSpace
 
+||| Whether a namespace holds tag-led names (the installation's internals relations, functions and columns, and the
+||| statement and prepared names): there every name leads with a listed tag or a fixed word, never an author's name.
+public export
+tagLed : Space -> Bool
+tagLed InternalRelationSpace = True
+tagLed InternalFunctionSpace = True
+tagLed InternalColumnSpace = True
+tagLed StatementSpace = True
+tagLed PreparedSpace = True
+tagLed _ = False
+
+||| How a name begins, in its namespace: by a listed tag, by a fixed word, or (only where no tag leads) by anything
+||| else, an author's name, a derived suffix's stem, a number's letter. The tags are distinct from one another and from
+||| every fixed word (`tagsDistinct`, `tagsNotFixed`), and `Untagged` needs its namespace's proof that no tag leads
+||| there, so no author-led or suffix-shaped class (the first change table spelling, `<relation>__changed`) can be
+||| put in a namespace a tag leads: `leadOf` would not compile.
+public export
+data Lead : Space -> Type where
+  ByTag : NameTag -> Lead sp
+  ByFixed : FixedObj -> Lead sp
+  Untagged : (0 _ : tagLed sp = False) -> Lead sp
+
+derivedLead : (k : DerivedKind) -> Lead (derivedSpace k)
+derivedLead PrimaryKeyName = Untagged Refl
+derivedLead UniqueName = Untagged Refl
+derivedLead IndexName = Untagged Refl
+derivedLead ExclusionName = Untagged Refl
+
+||| Every object's lead, in its own namespace.
+export
+leadOf : (o : Obj) -> Lead (spaceOf o)
+leadOf (UserSchema _) = Untagged Refl
+leadOf (InternalsSchema _) = Untagged Refl
+leadOf (UserRelation _) = Untagged Refl
+leadOf (UserColumn _) = Untagged Refl
+leadOf (UserFunction _) = Untagged Refl
+leadOf (LoginRole _ _) = Untagged Refl
+leadOf (ReadRole _ _) = Untagged Refl
+leadOf (WriterRole _ _) = Untagged Refl
+leadOf (MaintainerRole _) = Untagged Refl
+leadOf (PolicyReaderRole _) = Untagged Refl
+leadOf (InternalsRole _) = Untagged Refl
+leadOf (PsqlLoginRole _ _) = Untagged Refl
+leadOf (ReaderOwnerRole _) = Untagged Refl
+leadOf (ReaderSchema _) = Untagged Refl
+leadOf (ReaderEntry _ _) = Untagged Refl
+leadOf (Fixed f) = ByFixed f
+leadOf (Content k _) = ByTag (contentNameTag k)
+leadOf (Derived k _) = derivedLead k
+leadOf (TableConstraint _ _) = Untagged Refl
+leadOf (InternalConstraint t InternalPrimaryKey) = ByFixed (internalTable t)
+leadOf (InternalConstraint t (InternalUnique _)) = ByFixed (internalTable t)
+leadOf (InternalConstraint _ (InternalNotNull _)) = Untagged Refl
+leadOf (InternalConstraint _ (InternalCheck _)) = Untagged Refl
+leadOf (InternalConstraint _ (InternalForeignKey _)) = Untagged Refl
+leadOf (HandshakeColumn _) = Untagged Refl
+leadOf (Alias _) = Untagged Refl
+leadOf (SubplanName _) = Untagged Refl
+leadOf (Variable _) = Untagged Refl
+leadOf (ParamName _) = Untagged Refl
+leadOf (FenceColumn _) = Untagged Refl
+leadOf (LowerAlias _) = Untagged Refl
+leadOf (ClaimAccessor ReaderClaims _ _) = ByTag claimReaderTag
+leadOf (ClaimAccessor WriterClaims _ _) = ByTag claimWriterTag
+leadOf (ClaimDomain _ _) = ByTag claimDomainTag
+leadOf (ChangeTable _ _) = ByTag changeTableTag
+leadOf (ChangeTableIndex _ _) = ByTag changeTableTag
+leadOf (DeltaOf _ _) = Untagged Refl
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Spelling
 
@@ -1094,11 +1172,11 @@ spelling (Variable n) = (Bare, underscored ["x", show n])
 spelling (ParamName n) = (Bare, underscored ["p", show n])
 spelling (FenceColumn n) = (Bare, underscored ["c", show n])
 spelling (LowerAlias n) = (Bare, underscored ["l", show n])
-spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored [claimReaderTag, userNameText c, userNameText f])
-spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored [claimWriterTag, userNameText c, userNameText f])
-spelling (ClaimDomain c f) = (Quoted, underscored [claimDomainTag, userNameText c, userNameText f])
-spelling (ChangeTable l r) = (Quoted, underscored [changeTableTag, userNameText l, userNameText r])
-spelling (ChangeTableIndex l r) = (Quoted, underscored [changeTableTag, userNameText l, userNameText r, "xid"])
+spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored [claimReaderTag.word, userNameText c, userNameText f])
+spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored [claimWriterTag.word, userNameText c, userNameText f])
+spelling (ClaimDomain c f) = (Quoted, underscored [claimDomainTag.word, userNameText c, userNameText f])
+spelling (ChangeTable l r) = (Quoted, underscored [changeTableTag.word, userNameText l, userNameText r])
+spelling (ChangeTableIndex l r) = (Quoted, underscored [changeTableTag.word, userNameText l, userNameText r, "xid"])
 spelling (DeltaOf DeltaMinus n) = (Bare, underscored ["dm", show n])
 spelling (DeltaOf DeltaPlus n) = (Bare, underscored ["dp", show n])
 
@@ -1143,6 +1221,18 @@ segments s = go [] [] (unpack s)
     go acc cur [] = reverse (pack (reverse cur) :: acc)
     go acc cur ('_' :: '_' :: rest) = go (pack (reverse cur) :: acc) [] rest
     go acc cur (c :: rest) = go acc (c :: cur) rest
+
+||| Whether an object's spelling begins with its lead: its tag's word, or its fixed word's first part (an untagged lead
+||| holds no word to begin with).
+export
+leadHolds : Obj -> Bool
+leadHolds o = case leadOf o of
+    ByTag t => first (snd (spelling o)) == [t.word]
+    ByFixed f => first (snd (spelling o)) == first (fixedText f)
+    Untagged _ => True
+  where
+    first : String -> List String
+    first t = take 1 (segments t)
 
 -- A decimal Bits32 without leading zeros.
 parseBits32 : String -> Lookup Bits32
@@ -1228,8 +1318,8 @@ localIn _ = Missing
 accessorIn : List String -> Lookup Obj
 accessorIn [t, c, f] = case (userSeg c, userSeg f) of
   (Found cu, Found fu) =>
-    if t == claimReaderTag then Found (ClaimAccessor ReaderClaims cu fu)
-    else if t == claimWriterTag then Found (ClaimAccessor WriterClaims cu fu)
+    if t == claimReaderTag.word then Found (ClaimAccessor ReaderClaims cu fu)
+    else if t == claimWriterTag.word then Found (ClaimAccessor WriterClaims cu fu)
     else Missing
   _ => Missing
 accessorIn _ = Missing
@@ -1270,12 +1360,12 @@ parse InternalRelationSpace t =
       _ => Missing
 
     claimDomainIn : List String -> Lookup Obj
-    claimDomainIn [t, c, f] = if t == claimDomainTag then both ClaimDomain c f else Missing
+    claimDomainIn [t, c, f] = if t == claimDomainTag.word then both ClaimDomain c f else Missing
     claimDomainIn _ = Missing
 
     changeIn : List String -> Lookup Obj
-    changeIn [t, l, r] = if t == changeTableTag then both ChangeTable l r else Missing
-    changeIn [t, l, r, "xid"] = if t == changeTableTag then both ChangeTableIndex l r else Missing
+    changeIn [t, l, r] = if t == changeTableTag.word then both ChangeTable l r else Missing
+    changeIn [t, l, r, "xid"] = if t == changeTableTag.word then both ChangeTableIndex l r else Missing
     changeIn _ = Missing
     internalKeyIn : List String -> Lookup Obj
     internalKeyIn [tb, "pkey"] = mapLookup (\f => InternalConstraint f InternalPrimaryKey) (tableNamed tb)
