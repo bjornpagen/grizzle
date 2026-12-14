@@ -45,7 +45,7 @@ export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = prop
 		kills: [
 			{
 				file: "packages/cli/src/installations.ts",
-				original: "v.generation.ordinal !== index",
+				original: "generation.ordinal !== index",
 				replacement: "false",
 				why: "A misplaced snapshot reuses an earlier generation's ordinal."
 			},
@@ -74,16 +74,37 @@ export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = prop
 /** An engine reply that the next command could not read as this folder is refused before any write. */
 export const aDraftSnapshotNamesItsInstallationAndGeneration = property.exhaust(
 	finite((s) =>
-		s.draw(element(["wrong-format", "wrong-version", "wrong-root", "wrong-generation"]))
+		s.draw(
+			element([
+				"wrong-format",
+				"wrong-version",
+				"wrong-root",
+				"wrong-description",
+				"wrong-header",
+				"wrong-generation"
+			])
+		)
 	),
 	{
 		needs: {},
 		situations: [],
 		check: () => refusedDraft,
 		oracle: { kind: "specification", name: "migrate new publishes only the requested generation" },
-		box: "an engine reply with a different snapshot format, version, root or generation",
+		box: "an engine reply with a different snapshot format, version, root, description root or generation",
 		kept: [],
 		kills: [
+			{
+				file: "packages/cli/src/installations.ts",
+				original: "read.value.root !== root ||",
+				replacement: "",
+				why: "A snapshot of another installation would be committed under the requested root."
+			},
+			{
+				file: "packages/cli/src/snapshot.ts",
+				original: ' || description.root !== top["root"]',
+				replacement: "",
+				why: "A snapshot's header may not name a different installation from its description."
+			},
 			{
 				file: "packages/cli/src/migrate.ts",
 				original: '\t\tif (snapshot.kind !== "read") {\n',

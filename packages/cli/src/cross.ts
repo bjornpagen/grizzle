@@ -14,6 +14,7 @@
 
 import {
 	type CrossSource,
+	jsonString,
 	requestLine,
 	type V1Relation,
 	type V1Snapshot,
@@ -21,7 +22,7 @@ import {
 	type V1Stored
 } from "@bjornpagen/grizzle-engine/protocol"
 import { adminConnection, type Connection, failureOf } from "@bjornpagen/grizzle-run"
-import { Array as Arr, Console, Effect, FileSystem, Path, String as Str } from "effect"
+import { Array as Arr, Console, Effect, FileSystem, Path, Result, String as Str } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
 import { type Engine, exchange } from "#cli/engine.ts"
 import { type CliError, CrossSourceUnfit, cliError, DatabaseFault } from "#cli/errors.ts"
@@ -33,6 +34,26 @@ type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildPro
 
 const unfit = (at: string, detail: string): CliError =>
 	cliError(new CrossSourceUnfit({ at, detail }))
+
+/** Each v1 layer has one destination. A repeated declaration cannot let argument order choose where its rows go. */
+export const layerRenames = (
+	declared: CrossSource["renames"]
+): Result.Result<CrossSource["renames"], CliError> => {
+	const byLayer = new Map<string, CrossSource["renames"][number]>()
+	for (const rename of declared) {
+		const prior = byLayer.get(rename.from)
+		if (prior !== undefined && prior.to !== rename.to) {
+			return Result.fail(
+				unfit(
+					"grizzle --rename",
+					`choose one destination for v1 layer ${jsonString(rename.from)}, given both ${jsonString(prior.to)} and ${jsonString(rename.to)}`
+				)
+			)
+		}
+		byLayer.set(rename.from, rename)
+	}
+	return Result.succeed([...byLayer.values()])
+}
 
 /** A text as a string literal: its quotes doubled (standard_conforming_strings, PostgreSQL 19's only setting). */
 const literal = (s: string): string => `'${Str.replaceAll("'", "''")(s)}'`
@@ -126,10 +147,11 @@ export const migrateCross = (
 	engine: Engine,
 	root: string,
 	from: string,
-	renames: ReadonlyArray<{ readonly from: string; readonly to: string }>,
-	logins: ReadonlyArray<{ readonly from: string; readonly to: string }>
+	declared: CrossSource["renames"],
+	logins: CrossSource["logins"]
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
+		const renames = yield* Effect.fromResult(layerRenames(declared))
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
 		const installations = yield* installationsOf(project)

@@ -1,61 +1,127 @@
-/**
- * The committed snapshot's read-only facts, over gate one's committed TimebackLists snapshot (test/fixtures/apply/a):
- * its one index beside the tables' keys, its seven declared constraints (six inclusions and a key) and its six
- * relations' keys, each in its description's order; and a text that is no snapshot is refused, never read as empty.
- *
- * Oracle: the snapshot itself, read as JSON here by hand.
- */
-import { readV1Snapshot } from "@bjornpagen/grizzle-engine/protocol"
+/** A committed snapshot preserves every relation's key declaration, and v1 layers keep their declaration order. */
+import { readV1Snapshot, textOf } from "@bjornpagen/grizzle-engine/protocol"
+import * as g from "@bjornpagen/grizzle-schema"
+import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
-import { element, finite } from "@bjornpagen/testing/gen"
+import { boolean, element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Result } from "effect"
+import { Array as Arr, Effect, Result, Struct } from "effect"
 import { indexesOf, constraintsOf } from "#cli/snapshot.ts"
-import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
+import { repoRoot } from "#test/support/files.ts"
 
-const committed = fileText(joinPath(repoRoot, "test/fixtures/apply/a/snapshot.json"))
+/** A counted collection with one inferred key and one explicitly ordered derived key. */
+const collection = () => {
+	const Box = g.relation(
+		"Box",
+		{ id: g.int4, size: g.accumulated(g.natural, g.Monoid.count) },
+		(b) => [b.id]
+	)
+	const Item = g.relation("Item", { box: g.int4, id: g.int4 }, (i) => [i.box, i.id])
+	const Boxes = g.derivedRelation("Boxes", (r) => {
+		const { b } = r.vars({ b: Box })
+		return r.atom(Box, { id: b.id }).project({ id: b.id })
+	})
+	const Items = g.derivedRelationKeyed(
+		"Items",
+		(r) => {
+			const { i } = r.vars({ i: Item })
+			return r.atom(Item, { id: i.id, box: i.box }).project({ id: i.id, box: i.box })
+		},
+		(i) => [i.id, i.box]
+	)
+	const size = g.counted(
+		"size",
+		g.hidden,
+		g.on(Item, (i) => [i.box]),
+		g.slots(Box, (b) => b.size)
+	)
+	const value = g.schema("Store", [Box, Item, Boxes, Items], [size])
+	const result = descOf(repoRoot, [{ module: "store.schema.ts", export: "Store", value }])
+	if (result.kind === "refused") {
+		return assert.fail(textOf(result.refusals))
+	}
+	const [input] = result.inputs
+	return input === undefined ? assert.fail("missing installation") : input.description
+}
 
-/** The snapshot's indexes and constraints are its own, and a text that is no snapshot is refused. */
+/** A damaged key must never disappear from an otherwise readable constraint list. */
 export const aSnapshotStatesItsIndexesAndConstraints = property.exhaust(
-	finite((source) => source.draw(element(["gate one's committed snapshot"] as const))),
+	finite((source) => {
+		const description = collection()
+		const [layer] = description.schemas
+		if (!Arr.isReadonlyArrayNonEmpty(layer.relations)) {
+			return assert.fail("the collection must declare relations")
+		}
+		return {
+			description,
+			target: source.draw(element(layer.relations)),
+			intact: source.draw(boolean)
+		}
+	}),
 	{
-		box: "indexesOf and constraintsOf over test/fixtures/apply/a/snapshot.json",
+		box: "each base and derived relation with its key present or missing",
 		needs: {},
 		situations: [],
-		check: () => () =>
-			Effect.gen(function* () {
-				const text = yield* committed
-				const indexes = Result.getOrThrow(indexesOf(text))
-				assert.deepEqual(
-					Arr.map(indexes, (i) => `${i.schema}.${i.relation} ${i.index}`),
-					["TimebackStored.MediaContentName MediaContentName__contentName__idx"],
-					"the one index beside the keys, on its table"
-				)
-				const constraints = Result.getOrThrow(constraintsOf(text))
-				assert.deepEqual(
-					Arr.flatMap(constraints, (l) => (l.tag === "Constraint" ? [l.kind] : [])),
-					["inclusion", "inclusion", "inclusion", "inclusion", "inclusion", "inclusion", "key"],
-					"its seven declared constraints"
-				)
-				assert.equal(
-					Arr.filter(constraints, (l) => l.tag === "Key").length,
-					6,
-					"each of its six relations' keys"
-				)
-				assert.ok(Result.isFailure(indexesOf("{}")), "a text that is no snapshot is refused")
-				assert.ok(
-					Result.isFailure(constraintsOf(`${text} `)),
-					"a text that is no canonical snapshot is refused"
-				)
-			}),
-		oracle: { kind: "specification", name: "test/fixtures/apply/a/snapshot.json, read by hand" },
+		check:
+			() =>
+			({ description, target, intact }) =>
+				Effect.sync(() => {
+					const [layer] = description.schemas
+					const relations = Arr.map(layer.relations, (r) =>
+						r.name === target.name && !intact
+							? { ...r, definition: Struct.omit(r.definition, ["key"]) }
+							: r
+					)
+					const parts = [layer.name, target.name]
+					const index = {
+						kind: "index",
+						key: { class: "index", parts: [layer.name, "Lookup"] },
+						owner: { kind: "ownedBy", key: { class: "typeRel", parts } },
+						statements: ["definition"]
+					}
+					const text = textOf({
+						format: "grizzle.snapshot",
+						version: 4,
+						root: description.root,
+						generation: { ordinal: 0 },
+						description: { ...description, schemas: [{ ...layer, relations }] },
+						objects: [{ kind: "table" }, index]
+					})
+					const constraints = constraintsOf(text)
+					if (!intact) {
+						assert.ok(Result.isFailure(constraints), "a relation without a key is refused")
+						return
+					}
+					const indexes = Result.getOrThrow(indexesOf(text))
+					assert.deepEqual(
+						Arr.map(indexes, (i) => [i.schema, i.relation, i.index]),
+						[[...parts, "Lookup"]]
+					)
+					const facts = Result.getOrThrow(constraints)
+					assert.equal(facts.length, layer.constraints.length + layer.relations.length)
+					assert.deepEqual(
+						Arr.flatMap(facts, (c) => (c.tag === "Constraint" ? [c.kind] : [])),
+						["counted"]
+					)
+					assert.deepEqual(
+						Arr.flatMap(facts, (c) => (c.tag === "InferredKey" ? [c.relation] : [])),
+						["Boxes"]
+					)
+					assert.deepEqual(
+						Arr.flatMap(facts, (c) =>
+							c.tag === "Key" && c.relation === "Items" ? [c.attributes] : []
+						),
+						[["id", "box"]]
+					)
+				}),
+		oracle: { kind: "specification", name: "schema relation keys and the index's recorded owner" },
 		kept: [],
 		kills: [
 			{
 				file: "packages/cli/src/snapshot.ts",
 				original: 'Arr.filter(objects, (o) => o["kind"] === "index")',
 				replacement: 'Arr.filter(objects, (o) => o["kind"] === "table")',
-				why: "indexesOf would answer the tables, not the indexes beside their keys."
+				why: "indexesOf would answer the tables instead of the indexes beside their keys."
 			}
 		]
 	}

@@ -5,7 +5,9 @@
  * PostgreSQL alone checks every domain, pattern and constraint, and a call one refuses answers DomainRefused or Refused.
  */
 import { type Read, readCanonical } from "@bjornpagen/grizzle-engine/protocol"
-import type { ConstraintRule } from "@bjornpagen/grizzle-schema/desc"
+import type { ConstraintRule, Schema, SemanticDesc } from "@bjornpagen/grizzle-schema/desc"
+import { descShape } from "@bjornpagen/grizzle-schema/shape"
+import { canonical } from "@bjornpagen/grizzle-schema/wire"
 import { Array as Arr, Data, Result } from "effect"
 
 /** A snapshot text that is no snapshot grizzle wrote: why, at the node that is not one. */
@@ -23,7 +25,7 @@ export interface SnapshotIndex {
 
 /**
  * An integrity constraint of the installation: a declared constraint of a layer (its name, disclosure and its rule's kind), or a
- * relation's key (the attributes no two of its rows share).
+ * relation's key. An inferred key is proved from the body and names no attributes in the description.
  */
 export type SnapshotConstraint =
 	| {
@@ -38,6 +40,11 @@ export type SnapshotConstraint =
 			readonly layer: string
 			readonly relation: string
 			readonly attributes: Arr.NonEmptyReadonlyArray<string>
+	  }
+	| {
+			readonly tag: "InferredKey"
+			readonly layer: string
+			readonly relation: string
 	  }
 
 type Node = { readonly [key: string]: unknown }
@@ -66,14 +73,36 @@ const nodes = (v: unknown, what: string): Result.Result<ReadonlyArray<Node>, Sna
 		? Result.succeed(v)
 		: Result.fail(new SnapshotUnreadable({ detail: `${what} is not a list of objects` }))
 
-/** The snapshot's top object, read from its canonical JSON text. */
-const snapshotOf = (text: string): Result.Result<Node, SnapshotUnreadable> => {
-	const read: Read<unknown> = readCanonical(text)
-	return read.kind === "malformed"
-		? Result.fail(new SnapshotUnreadable({ detail: read.detail }))
-		: isNode(read.value) && read.value["format"] === "grizzle.snapshot"
-			? Result.succeed(read.value)
-			: Result.fail(new SnapshotUnreadable({ detail: "the text is no grizzle snapshot" }))
+type Snapshot = Node & { readonly root: string; readonly description: SemanticDesc }
+
+/** The description in a migration has the same shape as the one the schema modules send to the compiler. */
+const isDescription = (v: unknown): v is SemanticDesc =>
+	canonical(descShape, v, "$.description").kind === "text"
+
+/** Both inspection and migration read one format and require the installation named by its own description. */
+export const readSnapshot = (
+	text: string
+): Read<Snapshot> | { readonly kind: "misplaced"; readonly detail: string } => {
+	const read = readCanonical(text)
+	if (read.kind === "malformed") {
+		return read
+	}
+	const top = read.value
+	if (!isNode(top) || top["format"] !== "grizzle.snapshot" || top["version"] !== 4) {
+		return { kind: "misplaced", detail: "expected a version 4 grizzle snapshot" }
+	}
+	const description = top["description"]
+	if (!isDescription(description) || description.root !== top["root"]) {
+		return { kind: "misplaced", detail: "expected the snapshot's own schema description" }
+	}
+	return { kind: "read", value: { ...top, root: description.root, description } }
+}
+
+const snapshotOf = (text: string): Result.Result<Snapshot, SnapshotUnreadable> => {
+	const read = readSnapshot(text)
+	return read.kind === "read"
+		? Result.succeed(read.value)
+		: Result.fail(new SnapshotUnreadable({ detail: read.detail }))
 }
 
 /** A two-part key's parts: `[schema, name]`. */
@@ -112,84 +141,28 @@ export const indexesOf = (
 		)
 	)
 
-const constraintKinds: ReadonlyArray<ConstraintRule["kind"]> = [
-	"key",
-	"inclusion",
-	"tuple",
-	"denial",
-	"firstWriterWinsKey",
-	"denseSequence",
-	"sequence",
-	"hierarchy"
+/** Declared constraints and relation keys, in their layer's description order. */
+const layerConstraints = (layer: Schema): ReadonlyArray<SnapshotConstraint> => [
+	...Arr.map(layer.constraints, (c): SnapshotConstraint => ({
+		tag: "Constraint",
+		layer: layer.name,
+		name: c.name,
+		disclosure: c.disclosure,
+		kind: c.rule.kind
+	})),
+	...Arr.map(layer.relations, ({ name, definition }): SnapshotConstraint => {
+		const at = { layer: layer.name, relation: name }
+		if (definition.kind !== "derived") {
+			return { tag: "Key", ...at, attributes: definition.key }
+		}
+		return definition.key.kind === "inferred"
+			? { tag: "InferredKey", ...at }
+			: { tag: "Key", ...at, attributes: definition.key.attributes }
+	})
 ]
-
-const kindOf = (v: unknown): Result.Result<ConstraintRule["kind"], SnapshotUnreadable> => {
-	const found = Arr.findFirst(constraintKinds, (k) => k === v)
-	return found._tag === "Some"
-		? Result.succeed(found.value)
-		: Result.fail(
-				new SnapshotUnreadable({ detail: `a constraint's rule is of no kind grizzle writes` })
-			)
-}
-
-/** One layer's constraints: its declared constraints, then each relation's key, each in its description's order. */
-const layerConstraints = (
-	layer: Node
-): Result.Result<ReadonlyArray<SnapshotConstraint>, SnapshotUnreadable> => {
-	const name = layer["name"]
-	if (!isText(name)) {
-		return Result.fail(new SnapshotUnreadable({ detail: "a layer states no name" }))
-	}
-	const constraints = Result.flatMap(nodes(layer["constraints"], "a layer's constraints"), (cs) =>
-		Result.all(
-			Arr.map(cs, (c) => {
-				const rule = c["rule"]
-				const disclosure = c["disclosure"]
-				return isText(c["name"]) &&
-					isNode(rule) &&
-					(disclosure === "hidden" || disclosure === "disclosed")
-					? Result.map(kindOf(rule["kind"]), (kind): SnapshotConstraint => ({
-							tag: "Constraint",
-							layer: name,
-							name: String(c["name"]),
-							disclosure,
-							kind
-						}))
-					: Result.fail(
-							new SnapshotUnreadable({ detail: "a constraint states no name, disclosure or rule" })
-						)
-			})
-		)
-	)
-	const keys = Result.flatMap(nodes(layer["relations"], "a layer's relations"), (rs) =>
-		Result.all(
-			Arr.flatMap(rs, (r) => {
-				const definition = r["definition"]
-				const key = isNode(definition) ? definition["key"] : undefined
-				return isText(r["name"]) && key !== undefined
-					? [
-							Result.map(nonEmpty(key, "a relation's key"), (attributes): SnapshotConstraint => ({
-								tag: "Key",
-								layer: name,
-								relation: String(r["name"]),
-								attributes
-							}))
-						]
-					: []
-			})
-		)
-	)
-	return Result.flatMap(constraints, (cs) => Result.map(keys, (ks) => [...cs, ...ks]))
-}
 
 /** Every integrity constraint of the snapshot's installation, layer by layer in its description's order. */
 export const constraintsOf = (
 	snapshot: string
 ): Result.Result<ReadonlyArray<SnapshotConstraint>, SnapshotUnreadable> =>
-	Result.flatMap(snapshotOf(snapshot), (top) => {
-		const description = top["description"]
-		return Result.flatMap(
-			nodes(isNode(description) ? description["schemas"] : undefined, "the description's layers"),
-			(layers) => Result.map(Result.all(Arr.map(layers, layerConstraints)), Arr.flatten)
-		)
-	})
+	Result.map(snapshotOf(snapshot), (top) => Arr.flatMap(top.description.schemas, layerConstraints))

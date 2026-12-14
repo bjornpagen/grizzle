@@ -11,8 +11,7 @@ import {
 	type EngineRefusal,
 	type HistoryText,
 	type Installed,
-	type NonEmpty,
-	readCanonical
+	type NonEmpty
 } from "@bjornpagen/grizzle-engine/protocol"
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import {
@@ -45,6 +44,7 @@ import {
 } from "#cli/errors.ts"
 import { type Location, locator } from "#cli/locate.ts"
 import type { Project } from "#cli/project.ts"
+import { readSnapshot } from "#cli/snapshot.ts"
 
 /** An engine fault: the engine's bug, never the author's. */
 export const internal = (detail: string): CliError => cliError(new EngineFault({ detail }))
@@ -96,27 +96,19 @@ const entryOf = (name: string): Entry => {
 
 /** A draft and its committed folder must name the same installation and zero-based generation. */
 export const readSnapshotAt = (text: string, root: string, index: number) => {
-	const read = readCanonical(text)
-	if (read.kind === "malformed") {
+	const read = readSnapshot(text)
+	if (read.kind !== "read") {
 		return read
 	}
-	const v = read.value
+	const generation = read.value["generation"]
 	if (
-		!Predicate.isObject(v) ||
-		!Predicate.hasProperty(v, "format") ||
-		v.format !== "grizzle.snapshot" ||
-		!Predicate.hasProperty(v, "version") ||
-		v.version !== 4 ||
-		!Predicate.hasProperty(v, "root") ||
-		v.root !== root ||
-		!Predicate.hasProperty(v, "generation") ||
-		!Predicate.isObject(v.generation) ||
-		!Predicate.hasProperty(v.generation, "ordinal") ||
-		v.generation.ordinal !== index
+		read.value.root !== root ||
+		!Predicate.hasProperty(generation, "ordinal") ||
+		generation.ordinal !== index
 	) {
 		return {
 			kind: "misplaced" as const,
-			detail: `expected a version 4 snapshot of ${root}, generation ${index}`
+			detail: `expected a snapshot of ${root}, generation ${index}`
 		}
 	}
 	return read

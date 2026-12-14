@@ -14,7 +14,6 @@
 
 import { text as streamText } from "node:stream/consumers"
 import { compareText, jsonString, readCanonical, textOf } from "@bjornpagen/grizzle-engine/protocol"
-import { sha256 } from "@bjornpagen/grizzle-text/sha256"
 import { Array as Arr, Order, Predicate, Record as Rec, String as Str } from "effect"
 
 type JsonRecord = Readonly<Record<string, unknown>>
@@ -84,20 +83,22 @@ const draftAnswer = (kind: "migrateNew" | "plan", request: unknown, mode: string
 	const migrations = Arr.map(installations, (i) => {
 		const description = field(field(i, "input"), "description")
 		const root = text(field(description, "root"))
-		const digest = sha256(new TextEncoder().encode(textOf(description))).toHex()
 		const previous = field(field(i, "history"), "snapshot")
 		const held = field(field(previous, "generation"), "ordinal")
 		const ordinal = typeof held === "number" ? held + 1 : 0
 		const advice = text(field(i, "planAdvice"))
 		const snapshot = textOf({
 			adviceMode: advice,
-			description: digest,
+			description:
+				(mode === "wrong-description" || mode === "wrong-root") && isRecord(description)
+					? { ...description, root: "Other" }
+					: description,
 			format: mode === "wrong-format" ? "grizzle.interface" : "grizzle.snapshot",
 			generation: { ordinal: mode === "wrong-generation" ? ordinal + 1 : ordinal },
-			root: mode === "wrong-root" ? "Other" : root,
+			root: mode === "wrong-root" || mode === "wrong-header" ? "Other" : root,
 			version: mode === "wrong-version" ? 3 : 4
 		})
-		const same = field(previous, "description") === digest
+		const same = textOf(field(previous, "description")) === textOf(description)
 		const files = same
 			? "[]"
 			: `[{"path":"1.sql","text":${jsonString(`CREATE SCHEMA ${root};\n`)}}]`
