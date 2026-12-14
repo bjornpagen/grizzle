@@ -5,10 +5,9 @@
 ||| request whose gates do not hold stays pending, visible to its caller as a request with no Admission row.
 |||
 ||| Gates lowered here: the root kind's window (the UTC hour of the call's instant in `[opens, closes)`). The exclusive
-||| seat (h5, h6) and the Idle precondition (h7) are refused by name until a consumer needs them. A root's start spawns
-||| each task it names (task framedSha256(root, kind, position), due as the kind says, its input row bound field by
-||| field); a root's finish is FinishRoots' (Programs), once nothing of it is unfinished. A start of a group, or of each of a sequence, is
-||| refused by name until it lands.
+||| seat (h5, h6) and the Idle precondition (h7) are refused by name until a consumer needs them. A root is the scope of
+||| its start: admission writes its Scope (scope = parent = root) and its start's spawns in it (Den.Lower.Spawn: tasks
+||| and groups alike); its finish is FinishScopes' (Programs), once nothing of the scope is pending.
 module Den.Lower.Admit
 
 import Data.List
@@ -21,17 +20,17 @@ import Den.Lower.Names
 import Den.Lower.Schema
 import Den.Lower.Request
 import Den.Lower.Payload
+import Den.Lower.Spawn
 import Den.Check
 
 %default total
 
-aRoot, aKind, aTask, aDue, aOutcome, aAt : Name
+aRoot, aKind, aOutcome, aScope, aParent : Name
+aScope = word "scope"
+aParent = word "parent"
 aRoot = word "root"
 aKind = word "kind"
-aTask = word "task"
-aDue = word "due"
 aOutcome = word "outcome"
-aAt = word "at"
 
 refuse : JsonPath -> String -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
@@ -52,27 +51,10 @@ windowGuards (UtcHours opens closes _) =
   let hour = ExprCompute FnUtcHour [ExprTransactionTime] in
   [ExprCompare CompareGe hour (int4 opens), ExprCompare CompareLt hour (int4 closes)]
 
-||| One request's arms: of Root, of Admission, of Task (each start spawn), and of
-||| each spawned task kind's input relation (by the relation's name).
-record Arms where
-  constructor MkArms
-  root : RuleDesc
-  admission : RuleDesc
-  tasks : List RuleDesc
-  inputs : List (Name, RuleDesc)
-
-||| A projection of a start spawn's bind, over the request's row (the rule's atom 0): an input field, a literal, or a
-||| total computation of these. A start reaches no output and no element (its type says so).
-projOf : Proj False NoElement -> ExprDesc
-projOf (FromInput n) = own n
-projOf (Literal v) = ExprLiteral v
-projOf (Computed fn ps) = ExprCompute fn (assert_total (map projOf ps))
-
-natural : Nat -> ExprDesc
-natural n = ExprLiteral (ValueTyped (TypeScalar ScalarNatural) (show n))
-
-armsOf : JsonPath -> FlowNames -> Flow -> List TaskInput -> Request -> Outcome Arms
-armsOf at ns f inputs q =
+||| One request's rows: its Root, its Admission (admitted), its root's Scope (the root's own: scope = parent = root),
+||| and its start's spawns in that scope, every input field read from the request's row (Den.Lower.Spawn).
+rowsOf : JsonPath -> FlowNames -> Flow -> List TaskInput -> Request -> Outcome Rows
+rowsOf at ns f inputs q =
   let r = q.rootKind in
   case (r.exclusive, r.precondition) of
     (ExclusiveBy _ _, _) => refuse at ("den root " ++ r.name.text ++ "'s exclusive seat at admission")
@@ -80,67 +62,26 @@ armsOf at ns f inputs q =
     (NotExclusive, Unconditional) =>
       let pending = MkAtom (SourceRelation q.relation.name) []
           unadmitted = ExprAntijoin (SourceRelation (ns.relation RAdmission)) [MkBinding aRoot (own aRoot)]
-          guards = unadmitted :: windowGuards r.window
-          rule = \ps => MkRule [pending] guards ps
-          taskKind = \k => ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ETaskKind) SubsetEvery) k.text)
+          site = MkSite [pending] (unadmitted :: windowGuards r.window) (own aRoot)
+          row = \cs => MkRule site.atoms site.guards (MkNonEmpty (col aRoot (own aRoot)) cs)
           rootKind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ERootKind) SubsetEvery) r.name.text)
-          taskId = \k, i => ExprCompute FnFramedSha256 [own aRoot, taskKind k, natural i] in
-      spawns rule taskKind taskId 0 r.start `andThen` \(ts, is) =>
-      Done (MkArms
-        (rule (MkNonEmpty (col aRoot (own aRoot)) [col aKind rootKind]))
-        (rule (MkNonEmpty (col aRoot (own aRoot)) [col aOutcome (ExprLiteral (admissionValue ns Admitted))]))
-        ts is)
+          scopeKind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration EScopeKind) SubsetEvery) r.name.text)
+          carried = \n => if any (\a => a.name == n) (attributesOf q.relation) then Found (own n) else Missing in
+      startRows at ns f inputs site (length f.groups) (own aRoot) carried r.start `andThen` \starts =>
+      Done ([ (ns.relation RRoot, row [col aKind rootKind])
+            , (ns.relation RAdmission, row [col aOutcome (ExprLiteral (admissionValue ns Admitted))])
+            , (ns.relation RScope, row [col aScope (own aRoot), col aKind scopeKind, col aParent (own aRoot)]) ] ++ starts)
   where
-    boundTo : List (Bind False NoElement) -> Name -> Lookup ExprDesc
-    boundTo bs n = mapLookup (\b => projOf b.value) (findFirst (\b => b.field == n) bs)
+    attributesOf : RelationDesc -> List BaseAttributeDesc
+    attributesOf rel = case rel.definition of
+      DefinitionBase _ as => neToList as
+      DefinitionDerived _ _ => []
 
-    dueOf : TaskKind -> List (Bind False NoElement) -> Outcome ExprDesc
-    dueOf t bs = case t.due of
-      AtSpawn => Done ExprTransactionTime
-      AfterMillis ms _ => Done (ExprCompute FnPlusMillis [ExprTransactionTime, literalNatural (show ms)])
-      AtAttribute n => case boundTo bs n of
-        Found e => Done e
-        Missing => Internal (MkIce ("den task " ++ t.name.text ++ "'s due field " ++ n.text ++ " is bound by no spawn"))
-
-    -- Each start spawn: its task row (the task named by its root, kind and position in the start) and, for a kind of
-    -- input fields, its input row, each field the projection its bind gives.
-    spawns : (NonEmpty ProjectedDesc -> RuleDesc) -> (Name -> ExprDesc) -> (Name -> Nat -> ExprDesc) -> Nat
-          -> List StartSpawn -> Outcome (List RuleDesc, List (Name, RuleDesc))
-    spawns _ _ _ _ [] = Done ([], [])
-    spawns rule kindOf idOf i (StartEach _ _ t _ :: _) =
-      refuse at ("den root " ++ q.rootKind.name.text ++ "'s start spawning each of a sequence into " ++ t.text)
-    spawns rule kindOf idOf i (StartOne t bs :: rest) = case nodeIn f.tasks f.groups t of
-      Missing => Internal (MkIce ("den start target " ++ t.text ++ " is no kind of its flow"))
-      Found (GroupNode _) => refuse at ("den root " ++ q.rootKind.name.text ++ "'s start of the group " ++ t.text)
-      Found (TaskNode k) =>
-        both (dueOf k bs) (spawns rule kindOf idOf (S i) rest) `andThen` \(due, (ts, is)) =>
-        let task = rule (MkNonEmpty (col aRoot (own aRoot)) [col aTask (idOf t i), col aKind (kindOf t), col aDue due])
-            input = case findFirst (\x => x.task == t) inputs of
-              Missing => Done []
-              Found ti => gatherAll (\fd => case boundTo bs fd.name of
-                  Found e => Done (col fd.name e)
-                  Missing => Internal (MkIce ("den task " ++ t.text ++ "'s input field " ++ fd.name.text ++ " is bound by no spawn")))
-                ti.fields `andThen` \cols =>
-                Done [(ti.relation, rule (MkNonEmpty (col aRoot (own aRoot)) (col aTask (idOf t i) :: cols)))] in
-        input `andThen` \ir => Done (task :: ts, ir ++ is)
-
-insert : FlowNames -> DenRelation -> NonEmpty RuleDesc -> ChangeDesc
-insert ns r arms = MkChange ChangeInsert (ns.relation r) (TuplesExpr (RelRules arms)) []
-
-||| The flow's admission program, if it has a commanded root.
+||| The flow's admission program, if it has a commanded root: one change a relation it writes.
 export
 admissionOf : JsonPath -> FlowNames -> Flow -> List TaskInput -> List Request -> Outcome (List UpdateProgramDesc)
 admissionOf _ _ _ _ [] = Done []
-admissionOf at ns f inputs (q :: qs) = gatherAll (armsOf at ns f inputs) (q :: qs) `andThen` \as => case as of
-  [] => Internal (MkIce "den's admission lost its requests")
-  (a :: rest) =>
-    let arms = \sel => MkNonEmpty (sel a) (map sel rest)
-        tasks = concatMap (.tasks) (a :: rest)
-        inputArms = concatMap (.inputs) (a :: rest)
-        taskChange = case tasks of { [] => []; (t :: ts) => [insert ns RTask (MkNonEmpty t ts)] }
-        inputChanges = concatMap (\ti => case map snd (filter (\x => fst x == ti.relation) inputArms) of
-                         [] => []
-                         (x :: xs) => [MkChange ChangeInsert ti.relation (TuplesExpr (RelRules (MkNonEmpty x xs))) []])
-                       inputs in
-    Done [MkUpdateProgram (ns.program PAdmit) ModeCall []
-      (MkNonEmpty (insert ns RRoot (arms (.root))) ([insert ns RAdmission (arms (.admission))] ++ taskChange ++ inputChanges)) [] []]
+admissionOf at ns f inputs (q :: qs) = gatherAll (rowsOf at ns f inputs) (q :: qs) `andThen` \rss =>
+  case changesOf (concat rss) of
+    [] => Internal (MkIce "den's admission writes nothing")
+    (c :: cs) => Done [MkUpdateProgram (ns.program PAdmit) ModeCall [] (MkNonEmpty c cs) [] []]

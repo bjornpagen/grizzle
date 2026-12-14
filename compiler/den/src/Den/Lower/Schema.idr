@@ -8,7 +8,12 @@
 |||   <P>Result(root, task, attempt, outcome)     key (root, task)          in DenRoot: a task has one result
 |||   <P>Requeue(root, task, attempt, next, due)  key (root, task, attempt) in DenRoot: an attempt's one successor and
 |||                                               its due; next = framedSha256(attempt), computed in the row
-|||   <P>Unfinished(root)                         key (root)                derived: a root with a task of no result
+|||   <P>Scope(root, scope, kind, parent, finish) key (root, scope)        in DenRoot: a root's scope (scope = parent =
+|||                                               root) or a group's (spawned in its parent); finish =
+|||                                               framedSha256(scope, kind), computed in the row: its finish task
+|||   <P>Member(root, task, scope)                key (root, task)          in DenRoot: the scope a task was spawned in
+|||   <P>Pending(root, scope)                     key (every attribute)     derived: a scope with a member of no result,
+|||                                               or a child scope whose finish has no result
 |||   <P>Admission(root, outcome, at)             key (root)                insert-only: what admission decided of a
 |||                                               requested root (Admission); every Root is admitted (RootAdmitted)
 |||   <P>Spent(root, task, spent)                 key (every attribute)     derived: the task's spent ends already
@@ -72,7 +77,10 @@ admissionValue ns a = ValueTyped (TypeEnum (ns.enumeration EAdmission) SubsetEve
 
 -- Attribute names and types ----------------------------------------------------------------------------------------
 
-aRoot, aTask, aKind, aAt, aDue, aAttempt, aUntil, aHow, aOutcome, aNext, aHolder, aSpent : Name
+aRoot, aTask, aKind, aAt, aDue, aAttempt, aUntil, aHow, aOutcome, aNext, aHolder, aSpent, aScope, aParent, aFinish : Name
+aScope = word "scope"
+aParent = word "parent"
+aFinish = word "finish"
 aSpent = word "spent"
 aRoot = word "root"
 aTask = word "task"
@@ -149,12 +157,18 @@ taskKinds f =
   MkNonEmpty r.finish.kind
     (map (\x => x.finish.kind) rs ++ map (\g => g.finish.kind) f.groups ++ map (\t => t.name) f.tasks)
 
+||| Every kind of scope: each root kind (a root is the scope of its start) and each group kind.
+export
+scopeKinds : Flow -> NonEmpty Name
+scopeKinds f = let MkNonEmpty r rs = f.roots in MkNonEmpty r.name (map (.name) rs ++ map (.name) f.groups)
+
 enumerations : FlowNames -> Flow -> List EnumerationDesc
 enumerations ns f =
   [ MkEnumeration (ns.enumeration ETaskKind) (ValuesUnordered (taskKinds f))
   , MkEnumeration (ns.enumeration ERootKind) (ValuesUnordered (neMap (.name) f.roots))
   , MkEnumeration (ns.enumeration EHow) (ValuesUnordered (neMap howName hows))
-  , MkEnumeration (ns.enumeration EAdmission) (ValuesUnordered (neMap admissionName admissions)) ]
+  , MkEnumeration (ns.enumeration EAdmission) (ValuesUnordered (neMap admissionName admissions))
+  , MkEnumeration (ns.enumeration EScopeKind) (ValuesUnordered (scopeKinds f)) ]
 
 relations : FlowNames -> List RelationDesc
 relations ns =
@@ -178,11 +192,22 @@ relations ns =
         MkBaseAttribute aNext sha256 (WritingComputed (ExprCompute FnFramedSha256 [ExprRow aAttempt]))])
   , MkRelation (ns.relation RAdmission) rootKey (DefinitionBase WriteInsertOnly
       (MkNonEmpty root [caller aOutcome (enum EAdmission), stamped aAt]))
-  , MkRelation (ns.relation RUnfinished) rootKey (DefinitionDerived (MkNonEmpty (MkAttribute aRoot sha256) [])
-      (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelation (ns.relation RTask)) []]
-        [ExprAntijoin (SourceRelation (ns.relation RResult))
-           [MkBinding aRoot (ExprAttribute 0 aRoot), MkBinding aTask (ExprAttribute 0 aTask)]]
-        (MkNonEmpty (MkProjected aRoot (HeadTerm (ExprAttribute 0 aRoot))) [])) [])))
+  , inRoot (ns.relation RScope) (MkNonEmpty aRoot [aScope]) (MkNonEmpty root
+      [ caller aScope sha256, caller aKind (enum EScopeKind), caller aParent sha256
+      , MkBaseAttribute aFinish sha256 (WritingComputed (ExprCompute FnFramedSha256 [ExprRow aScope, ExprRow aKind])) ])
+  , inRoot (ns.relation RMember) taskKey (MkNonEmpty root [task, caller aScope sha256])
+  , MkRelation (ns.relation RPending) (MkNonEmpty aRoot [aScope]) (DefinitionDerived
+      (MkNonEmpty (MkAttribute aRoot sha256) [MkAttribute aScope sha256])
+      (RelRules (MkNonEmpty
+        (MkRule [MkAtom (SourceRelation (ns.relation RMember)) []]
+          [ExprAntijoin (SourceRelation (ns.relation RResult))
+             [MkBinding aRoot (ExprAttribute 0 aRoot), MkBinding aTask (ExprAttribute 0 aTask)]]
+          (MkNonEmpty (MkProjected aRoot (HeadTerm (ExprAttribute 0 aRoot))) [MkProjected aScope (HeadTerm (ExprAttribute 0 aScope))]))
+        [MkRule [MkAtom (SourceRelation (ns.relation RScope)) []]
+          [ ExprCompare CompareNe (ExprAttribute 0 aScope) (ExprAttribute 0 aParent)
+          , ExprAntijoin (SourceRelation (ns.relation RResult))
+              [MkBinding aRoot (ExprAttribute 0 aRoot), MkBinding aTask (ExprAttribute 0 aFinish)] ]
+          (MkNonEmpty (MkProjected aRoot (HeadTerm (ExprAttribute 0 aRoot))) [MkProjected aScope (HeadTerm (ExprAttribute 0 aParent))])])))
   , MkRelation (ns.relation RSpent) (MkNonEmpty aRoot [aTask, aSpent]) (DefinitionDerived
       (MkNonEmpty (MkAttribute aRoot sha256) [MkAttribute aTask sha256, MkAttribute aSpent natural])
       (RelRules (MkNonEmpty (MkRule
@@ -229,6 +254,11 @@ constraints ns =
   , c CRequeueOfEnd (RuleInclusion (side ns RRequeue attemptKey [])
       (side ns RAttemptEnd attemptKey [howIn ns requeueing]))
   , c CRequeueNext (RuleKey (side ns RRequeue (MkNonEmpty aRoot [aTask, aNext]) []))
+  , c CScopeOfRoot (RuleInclusion (side ns RScope (MkNonEmpty aRoot []) []) (side ns RRoot (MkNonEmpty aRoot []) []))
+  , c CScopeParent (RuleInclusion (side ns RScope (MkNonEmpty aRoot [aParent]) []) (side ns RScope (MkNonEmpty aRoot [aScope]) []))
+  , c CScopeFinish (RuleKey (side ns RScope (MkNonEmpty aRoot [aFinish]) []))
+  , c CMemberOfTask (RuleInclusion (side ns RMember taskKey []) (side ns RTask taskKey []))
+  , c CMemberOfScope (RuleInclusion (side ns RMember (MkNonEmpty aRoot [aScope]) []) (side ns RScope (MkNonEmpty aRoot [aScope]) []))
   , c CRootAdmitted (RuleInclusion (side ns RRoot (MkNonEmpty aRoot []) [])
       (side ns RAdmission (MkNonEmpty aRoot []) [ExprCompare CompareEq (ExprRow aOutcome) (ExprLiteral (admissionValue ns Admitted))])) ]
 

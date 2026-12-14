@@ -1,5 +1,5 @@
-||| Den.Lower.Payload: a task kind's input as a relation (PART 3, its first slice: flat fields). Each task kind whose
-||| input holds fields gets
+||| Den.Lower.Payload: a kind's input as a relation (PART 3, its first slice: flat fields). Each task kind whose
+||| input holds fields gets (a group kind likewise, keyed by its scope, within its Scope)
 |||
 |||   <P><Task>Input(root, task, f1, ..., fn)   key (root, task)   in DenRoot, insert-only by its writers
 |||     <P><Task>InputOfTask: (root, task) ⊆ <P>Task(root, task)
@@ -28,11 +28,13 @@ aTask = word "task"
 refuse : JsonPath -> String -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
 
-||| A task kind's input relation: its name, its fields in declaration order, and its declarations.
+||| A task kind's or a group kind's input relation: the kind, the attribute its rows are keyed by beside the root
+||| (`task` for a task, `scope` for a group), its name, its fields in declaration order, and its declarations.
 public export
 record TaskInput where
   constructor MkTaskInput
   task       : Name
+  keyAttr    : Name
   relation   : Name
   fields     : List AttributeDesc
   declared   : RelationDesc
@@ -41,32 +43,38 @@ record TaskInput where
 fieldOf : JsonPath -> Name -> Payload -> Outcome AttributeDesc
 fieldOf at t (Flat (MkFlowAttr n (Typed ty))) = Done (MkAttribute n ty)
 fieldOf at t (Flat (MkFlowAttr n (Handles _))) =
-  refuse at ("den task " ++ t.text ++ "'s input field " ++ n.text ++ " of literal values")
-fieldOf at t (Sequence n _) = refuse at ("den task " ++ t.text ++ "'s input sequence field " ++ n.text)
-fieldOf at t (Tagged n _) = refuse at ("den task " ++ t.text ++ "'s input tagged field " ++ n.text)
+  refuse at ("den kind " ++ t.text ++ "'s input field " ++ n.text ++ " of literal values")
+fieldOf at t (Sequence n _) = refuse at ("den kind " ++ t.text ++ "'s input sequence field " ++ n.text)
+fieldOf at t (Tagged n _) = refuse at ("den kind " ++ t.text ++ "'s input tagged field " ++ n.text)
 
-||| The input relation of a task kind of at least one input field; none for one of no field.
-export
-taskInputOf : JsonPath -> FlowNames -> Name -> TaskKind -> Outcome (Lookup TaskInput)
-taskInputOf at ns stem t = case t.input.fields of
+aScope : Name
+aScope = word "scope"
+
+||| The input relation of a kind of at least one input field, keyed (root, `keyAttr`) and within `owner`'s rows of that
+||| key (a task's Task, a group's Scope); none for a kind of no field.
+inputOf : JsonPath -> FlowNames -> Name -> Name -> Name -> DenRelation -> Value -> Outcome (Lookup TaskInput)
+inputOf at ns stem k keyAttr owner v = case v.fields of
   [] => Done Missing
-  (_ :: _) => gatherAll (fieldOf at t.name) t.input.fields `andThen` \fs =>
-    case filter (\x => any (\f => f.name == x) fs) [aRoot, aTask] of
-      (x :: _) => Refused (MkNonEmpty (denRefusal at stem (DTwice "task input attribute" x)) [])
-      [] => mintTaskInput at stem t.name `andThen` \(rel, inc) =>
-        let key = MkNonEmpty aRoot [aTask]
+  (_ :: _) => gatherAll (fieldOf at k) v.fields `andThen` \fs =>
+    case filter (\x => any (\f => f.name == x) fs) [aRoot, keyAttr] of
+      (x :: _) => Refused (MkNonEmpty (denRefusal at stem (DTwice "input attribute" x)) [])
+      [] => mintTaskInput at stem k `andThen` \(rel, inc) =>
+        let key = MkNonEmpty aRoot [keyAttr]
             attr = \n, ty => MkBaseAttribute n ty WritingCaller
             sha = TypeScalar ScalarSha256
             relation = MkRelation rel key (DefinitionBase (WriteMutable rootLockGroup)
-                         (MkNonEmpty (attr aRoot sha) (attr aTask sha :: map (\f => attr f.name f.type) fs)))
-            side = \r => MkSide r (neMap TermAttribute key) []
-            constraint = MkConstraint inc Hidden (RuleInclusion (side rel) (side (ns.relation RTask))) in
-        Done (Found (MkTaskInput t.name rel fs relation constraint))
+                         (MkNonEmpty (attr aRoot sha) (attr keyAttr sha :: map (\f => attr f.name f.type) fs)))
+            side = \r, kn => MkSide r (MkNonEmpty (TermAttribute aRoot) [TermAttribute kn]) []
+            constraint = MkConstraint inc Hidden (RuleInclusion (side rel keyAttr) (side (ns.relation owner) keyAttr)) in
+        Done (Found (MkTaskInput k keyAttr rel fs relation constraint))
 
-||| Every task kind's input relation of a flow.
+||| Every task kind's and group kind's input relation of a flow.
 export
 taskInputsOf : JsonPath -> FlowNames -> Flow -> Outcome (List TaskInput)
-taskInputsOf at ns f = gatherAll (taskInputOf at ns f.stem) f.tasks `andThen` \ls => Done (concatMap found ls)
+taskInputsOf at ns f =
+  both (gatherAll (\t => inputOf at ns f.stem t.name aTask RTask t.input) f.tasks)
+       (gatherAll (\g => inputOf at ns f.stem g.name aScope RScope g.input) f.groups) `andThen` \(ts, gs) =>
+  Done (concatMap found (ts ++ gs))
   where
     found : Lookup TaskInput -> List TaskInput
     found (Found x) = [x]
