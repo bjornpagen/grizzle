@@ -3,7 +3,8 @@
 |||
 ||| A query of the theory (`Q env a`) reads the base relations of a database (`Env env`, one list per relation) and
 ||| denotes a bag, written as a list (`eval`). Bag equality is permutation (`Perm`); a permutation keeps every row's
-||| count (`permCount`, the direction used here; the converse is not proved). `Rewrite q q'` is the theory's
+||| count (`permCount`), and two bags holding every row equally often are permutations (`countPerm`): bag equality is
+||| exactly equal multiplicities. `Rewrite q q'` is the theory's
 ||| derivation: one constructor per rule, each indexed by its redex and its exact contractum, plus congruence under every
 ||| operator and transitivity, nothing else. `sound` proves every derivation preserves the bag at every database, so
 ||| `multiplicities` holds for arbitrary finite inputs.
@@ -163,11 +164,27 @@ data Q : List Type -> Type -> Type where
   Empty    : Q env a
   ||| A constant relation written in the query (the IR's `AtomValues`).
   Values   : List a -> Q env a
+  ||| Duplicates removed (a set head; a set union is the distinct of a union-all).
+  Distinct : DecEq a => Q env a -> Q env a
 
 public export
 pairs : List a -> List b -> List (a, b)
 pairs []        _  = []
 pairs (x :: xs) ys = map (\y => (x, y)) ys ++ pairs xs ys
+
+||| A row kept where no later row is it.
+public export
+keepIf : Nat -> a -> List a -> List a
+keepIf Z     y r = y :: r
+keepIf (S _) _ r = r
+
+||| A bag with each row once: a row is kept at its last occurrence. Sets come after bags: `Distinct` is a query of the
+||| theory like any other, and every set theorem (`DistinctIdem`, `DistinctUnionSelf`, `SelectDistinct`,
+||| `UnderDistinct`) is proved through the bag counts (`countDedup`, `countPerm`).
+public export
+dedup : DecEq a => List a -> List a
+dedup []        = []
+dedup (x :: xs) = keepIf (count x xs) x (dedup xs)
 
 ||| The bag a query denotes at a database.
 public export
@@ -179,6 +196,7 @@ eval db (Product a b)  = pairs (eval db a) (eval db b)
 eval db (UnionAll a b) = eval db a ++ eval db b
 eval db Empty          = []
 eval db (Values xs)    = xs
+eval db (Distinct q)   = dedup (eval db q)
 
 --------------------------------------------------------------------------------------------------------------------
 -- Derivations
@@ -219,6 +237,14 @@ data Rewrite : Q env a -> Q env a -> Type where
   ConstantLeft  : Rewrite (Product (Values [c]) q) (Project (\y => (c, y)) q)
   ||| {} = ∅: a constant relation of no row is the empty bag (the IR's empty form)
   ValuesNone    : Rewrite (Values []) Empty
+  ||| a ⊎ ∅ = a
+  UnionEmptyR   : Rewrite (UnionAll a Empty) a
+  ||| δ δ q = δ q
+  DistinctIdem  : {auto eq : DecEq a} -> Rewrite (Distinct @{eq} (Distinct @{eq} q)) (Distinct @{eq} q)
+  ||| δ (q ⊎ q) = δ q: a set forgets how often (the bag theorem noSetCollapse says a bag does not)
+  DistinctUnionSelf : {auto eq : DecEq a} -> Rewrite (Distinct @{eq} (UnionAll q q)) (Distinct @{eq} q)
+  ||| σ_p δ q = δ σ_p q (a selection keeps a row or drops it, so it commutes with removing duplicates)
+  SelectDistinct : {auto eq : DecEq a} -> Rewrite (Select p (Distinct @{eq} q)) (Distinct @{eq} (Select p q))
   ||| σ_(p ∧ p) q = σ_p q (a conjunct twice is once)
   SelectIdem    : Rewrite (Select (PAnd p p) q) (Select p q)
   ||| a ⊎ b = b ⊎ a (bags only: the order of the rows changes)
@@ -235,6 +261,8 @@ data Rewrite : Q env a -> Q env a -> Type where
   UnderProductR : Rewrite b b' -> Rewrite (Product a b) (Product a b')
   UnderUnionL   : Rewrite a a' -> Rewrite (UnionAll a b) (UnionAll a' b)
   UnderUnionR   : Rewrite b b' -> Rewrite (UnionAll a b) (UnionAll a b')
+  ||| Bag-equal inputs have one set: the set theorems are built on the bag ones.
+  UnderDistinct : {auto eq : DecEq a} -> Rewrite q q' -> Rewrite (Distinct @{eq} q) (Distinct @{eq} q')
 
 --------------------------------------------------------------------------------------------------------------------
 -- Lemmas over lists
@@ -379,6 +407,121 @@ permPairsLeft zs (PTrans q r) = PTrans (permPairsLeft zs q) (permPairsLeft zs r)
 permPairsRight []        p = PNil
 permPairsRight (x :: xs) p = permApp (permMap (\y => (x, y)) p) (permPairsRight xs p)
 
+0 bumpYes : (d : Dec (x = x)) -> (n : Nat) -> bump d n = S n
+bumpYes (Yes _) n = Refl
+bumpYes (No ne) n = absurd (ne Refl)
+
+0 bumpNo : Not (x = z) -> (d : Dec (x = z)) -> (n : Nat) -> bump d n = n
+bumpNo ne (Yes eq) n = absurd (ne eq)
+bumpNo ne (No _)   n = Refl
+
+||| A row's multiplicity kept where a predicate holds of it, none elsewhere.
+public export
+keepCount : Bool -> Nat -> Nat
+keepCount True  n = n
+keepCount False _ = 0
+
+||| A selection keeps a row's whole multiplicity where its predicate holds of the row and none of it elsewhere.
+export
+0 countFilter : DecEq a => (f : a -> Bool) -> (x : a) -> (xs : List a) -> count x (filter f xs) = keepCount (f x) (count x xs)
+countFilter f x [] with (f x)
+  countFilter f x [] | True  = Refl
+  countFilter f x [] | False = Refl
+countFilter f x (z :: zs) with (decEq x z)
+  countFilter f x (x :: zs) | Yes Refl with (f x) proof fx
+    countFilter f x (x :: zs) | Yes Refl | True =
+      rewrite bumpYes (decEq x x) (count x (filter f zs)) in cong S (trans (countFilter f x zs) (rewrite fx in Refl))
+    countFilter f x (x :: zs) | Yes Refl | False =
+      trans (countFilter f x zs) (rewrite fx in Refl)
+  countFilter f x (z :: zs) | No ne with (f z)
+    countFilter f x (z :: zs) | No ne | True =
+      rewrite bumpNo ne (decEq x z) (count x (filter f zs)) in countFilter f x zs
+    countFilter f x (z :: zs) | No ne | False =
+      countFilter f x zs
+
+--------------------------------------------------------------------------------------------------------------------
+-- Sets on bags: a set is a bag of multiplicities at most one, and two bags of one count per row are bag-equal
+
+0 bumpInjective : (d : Dec p) -> bump d m = bump d n -> m = n
+bumpInjective (Yes _) Refl = Refl
+bumpInjective (No _)  eq = eq
+
+||| How many of a row a set holds: one where the bag holds any.
+public export
+atMostOne : Nat -> Nat
+atMostOne Z     = Z
+atMostOne (S _) = 1
+
+0 countDedup : DecEq a => (v : a) -> (xs : List a) -> count v (dedup xs) = atMostOne (count v xs)
+countDedup v [] = Refl
+countDedup v (x :: xs) with (decEq v x)
+  countDedup v (v :: xs) | Yes Refl with (count v xs) proof cv
+    countDedup v (v :: xs) | Yes Refl | Z =
+      rewrite bumpYes (decEq v v) (count v (dedup xs)) in cong S (trans (countDedup v xs) (rewrite cv in Refl))
+    countDedup v (v :: xs) | Yes Refl | (S k) =
+      trans (countDedup v xs) (rewrite cv in Refl)
+  countDedup v (x :: xs) | No ne with (count x xs)
+    countDedup v (x :: xs) | No ne | Z     = rewrite bumpNo ne (decEq v x) (count v (dedup xs)) in countDedup v xs
+    countDedup v (x :: xs) | No ne | (S _) = countDedup v xs
+
+0 elemOfCount : DecEq a => (x : a) -> (ys : List a) -> count x ys = S k -> Elem x ys
+elemOfCount x [] prf = absurd prf
+elemOfCount x (y :: ys) prf with (decEq x y)
+  elemOfCount x (x :: ys) prf | Yes Refl = Here
+  elemOfCount x (y :: ys) prf | No _     = There (elemOfCount x ys prf)
+
+||| The first occurrence taken out, or the rest kept.
+public export
+pick : Dec p -> a -> List a -> List a -> List a
+pick (Yes _) _ ys _ = ys
+pick (No _)  y _  r = y :: r
+
+||| A bag without its first occurrence of a row.
+public export
+remove : DecEq a => a -> List a -> List a
+remove x []        = []
+remove x (y :: ys) = pick (decEq x y) y ys (remove x ys)
+
+0 permRemove : DecEq a => (x : a) -> (ys : List a) -> Elem x ys -> Perm ys (x :: remove x ys)
+permRemove x (x :: ys) Here with (decEq x x)
+  permRemove x (x :: ys) Here | Yes Refl = permRefl _
+  permRemove x (x :: ys) Here | No ne    = absurd (ne Refl)
+permRemove x (y :: ys) (There e) with (decEq x y)
+  permRemove x (x :: ys) (There e) | Yes Refl = permRefl _
+  permRemove x (y :: ys) (There e) | No _     = PTrans (PSkip y (permRemove x ys e)) (PSwap y x (remove x ys))
+
+||| Bag equality is exactly equal counts: two bags holding each row equally often are permutations of each other.
+export
+0 countPerm : DecEq a => (xs, ys : List a) -> ((v : a) -> count v xs = count v ys) -> Perm xs ys
+countPerm [] [] _ = PNil
+countPerm [] (y :: ys) h = absurd (trans (h y) (bumpYes (decEq y y) (count y ys)))
+countPerm (x :: xs) ys h =
+  let present = elemOfCount x ys (trans (sym (h x)) (bumpYes (decEq x x) (count x xs)))
+      pr = permRemove x ys present
+      rest : (v : a) -> count v xs = count v (remove x ys)
+      rest v = bumpInjective (decEq v x) (trans (h v) (permCount v pr))
+  in PTrans (PSkip x (countPerm xs (remove x ys) rest)) (permSym pr)
+
+0 bumpPlus : (d : Dec p) -> (m, n : Nat) -> bump d (m + n) = bump d m + n
+bumpPlus (Yes _) m n = Refl
+bumpPlus (No _)  m n = Refl
+
+0 countApp : DecEq a => (v : a) -> (xs, ys : List a) -> BagTheory.count v (xs ++ ys) = BagTheory.count v xs + BagTheory.count v ys
+countApp v []        ys = Refl
+countApp v (x :: xs) ys = rewrite countApp v xs ys in bumpPlus (decEq v x) (count v xs) (count v ys)
+
+0 atMostOneTwice : (n : Nat) -> atMostOne (n + n) = atMostOne n
+atMostOneTwice Z     = Refl
+atMostOneTwice (S _) = Refl
+
+0 atMostOneIdem : (n : Nat) -> atMostOne (atMostOne n) = atMostOne n
+atMostOneIdem Z     = Refl
+atMostOneIdem (S _) = Refl
+
+0 keepAtMostOne : (b : Bool) -> (n : Nat) -> keepCount b (atMostOne n) = atMostOne (keepCount b n)
+keepAtMostOne True  n = Refl
+keepAtMostOne False n = Refl
+
 --------------------------------------------------------------------------------------------------------------------
 -- Soundness
 
@@ -401,6 +544,20 @@ sound db (ProductEmptyR {a})         = permOfEq (pairsNil (eval db a))
 sound db (ConstantRight {q} {c})     = permOfEq (pairsOne (eval db q) c)
 sound db (ConstantLeft {q} {c})      = permOfEq (appendNilRightNeutral (map (\y => (c, y)) (eval db q)))
 sound db ValuesNone                  = PNil
+sound db (UnionEmptyR {a})           = permOfEq (appendNilRightNeutral (eval db a))
+sound db (DistinctIdem @{eq} {q})    =
+  countPerm _ _ (\v => trans (countDedup v (dedup (eval db q))) (trans (cong atMostOne (countDedup v (eval db q)))
+                                                                    (trans (atMostOneIdem _) (sym (countDedup v (eval db q))))))
+sound db (DistinctUnionSelf @{eq} {q}) =
+  countPerm _ _ (\v => trans (countDedup v (eval db q ++ eval db q))
+                       (trans (cong atMostOne (countApp v (eval db q) (eval db q)))
+                       (trans (atMostOneTwice _) (sym (countDedup v (eval db q))))))
+sound db (SelectDistinct @{eq} {p} {q}) =
+  countPerm _ _ (\v => trans (countFilter (holds p) v (dedup (eval db q)))
+                       (trans (cong (keepCount (holds p v)) (countDedup v (eval db q)))
+                       (trans (keepAtMostOne (holds p v) (count v (eval db q)))
+                       (trans (cong atMostOne (sym (countFilter (holds p) v (eval db q))))
+                              (sym (countDedup v (filter (holds p) (eval db q))))))))
 sound db (SelectIdem {p} {q})        = permOfEq (filterExt (\x => andSelf (holds p x)) (eval db q))
 sound db (UnionComm {a} {b})         = permAppComm (eval db a) (eval db b)
 sound db (UnionAssoc {a} {b} {c})    = permOfEq (appAssoc (eval db a) (eval db b) (eval db c))
@@ -413,6 +570,9 @@ sound db (UnderProductL {b} r)       = permPairsLeft (eval db b) (sound db r)
 sound db (UnderProductR {a} r)       = permPairsRight (eval db a) (sound db r)
 sound db (UnderUnionL r)             = permApp (sound db r) (permRefl _)
 sound db (UnderUnionR {a} r)         = permAppRight (eval db a) (sound db r)
+sound db (UnderDistinct @{eq} {q} {q'} r) =
+  countPerm _ _ (\v => trans (countDedup v (eval db q))
+                       (trans (cong atMostOne (permCount v (sound db r))) (sym (countDedup v (eval db q')))))
 
 ||| The milestone: a derivation preserves the multiplicity of every row at every database, so for arbitrary finite
 ||| inputs.
@@ -520,38 +680,6 @@ export
 0 antijoinSupport : (p : a -> b -> Bool) -> (xs : List a) -> SameSupport ys zs
                  -> antijoin p xs ys = antijoin p xs zs
 antijoinSupport p xs s = filterExt (\x => cong not (anySupport (p x) s)) xs
-
-0 bumpYes : (d : Dec (x = x)) -> (n : Nat) -> bump d n = S n
-bumpYes (Yes _) n = Refl
-bumpYes (No ne) n = absurd (ne Refl)
-
-0 bumpNo : Not (x = z) -> (d : Dec (x = z)) -> (n : Nat) -> bump d n = n
-bumpNo ne (Yes eq) n = absurd (ne eq)
-bumpNo ne (No _)   n = Refl
-
-||| A row's multiplicity kept where a predicate holds of it, none elsewhere.
-public export
-keepCount : Bool -> Nat -> Nat
-keepCount True  n = n
-keepCount False _ = 0
-
-||| A selection keeps a row's whole multiplicity where its predicate holds of the row and none of it elsewhere.
-export
-0 countFilter : DecEq a => (f : a -> Bool) -> (x : a) -> (xs : List a) -> count x (filter f xs) = keepCount (f x) (count x xs)
-countFilter f x [] with (f x)
-  countFilter f x [] | True  = Refl
-  countFilter f x [] | False = Refl
-countFilter f x (z :: zs) with (decEq x z)
-  countFilter f x (x :: zs) | Yes Refl with (f x) proof fx
-    countFilter f x (x :: zs) | Yes Refl | True =
-      rewrite bumpYes (decEq x x) (count x (filter f zs)) in cong S (trans (countFilter f x zs) (rewrite fx in Refl))
-    countFilter f x (x :: zs) | Yes Refl | False =
-      trans (countFilter f x zs) (rewrite fx in Refl)
-  countFilter f x (z :: zs) | No ne with (f z)
-    countFilter f x (z :: zs) | No ne | True =
-      rewrite bumpNo ne (decEq x z) (count x (filter f zs)) in countFilter f x zs
-    countFilter f x (z :: zs) | No ne | False =
-      countFilter f x zs
 
 ||| A semijoin keeps a left row's whole multiplicity where some right row matches it and drops it otherwise: it never
 ||| repeats a row (unlike a join, which repeats it once per match).
