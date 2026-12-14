@@ -122,9 +122,9 @@ export const aDropAndACreateOfAHeldTableRefuseTheCrossingAndAnUndeclaredDropAfte
 					if (!refused.ok) {
 						const e = refused.error.reason
 						assert.deepEqual(
-							e._tag === "CrossingRecreates" ? [e.object, e.name] : [e._tag],
-							["table", name],
-							"refused as CrossingRecreates naming the table"
+							e._tag === "CrossingRecreates" ? [e.object, e.name, e.arm] : [e._tag],
+							["table", name, "recreated"],
+							"refused as CrossingRecreates naming the table, recreated"
 						)
 					}
 				}),
@@ -136,15 +136,15 @@ export const aDropAndACreateOfAHeldTableRefuseTheCrossingAndAnUndeclaredDropAfte
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/renamed.ts",
-				original: "\treturn Result.flatMap(first(crossing, original, new Set()), () =>\n",
+				original: "\treturn Result.flatMap(first(crossing, next, original, new Set()), () =>\n",
 				replacement:
-					"\treturn Result.flatMap(first(crossing, original, declaredDropIdents(original, declarations)), () =>\n",
+					"\treturn Result.flatMap(first(crossing, next, original, declaredDropIdents(original, declarations)), () =>\n",
 				why: "A declared drop passes in the crossing itself: the crossing, which carries an installation in place, drops X's table and its rows."
 			},
 			{
 				file: "packages/engine/src/deploy/diff/renamed.ts",
-				original: "\t\tfirst(next, crossed, declaredDropIdents(crossed, declarations))\n",
-				replacement: "\t\tfirst([], crossed, declaredDropIdents(crossed, declarations))\n",
+				original: "\t\tfirst(next, [], crossed, declaredDropIdents(crossed, declarations))\n",
+				replacement: "\t\tfirst([], [], crossed, declaredDropIdents(crossed, declarations))\n",
 				why: "The folder after the crossing drops X's table undeclared, the level change drafted as a drop and a create, its rows lost."
 			}
 		]
@@ -153,16 +153,18 @@ export const aDropAndACreateOfAHeldTableRefuseTheCrossingAndAnUndeclaredDropAfte
 
 /** What a drop and a create after the crossing rebuild: a table grizzle makes in the internals schema (as a judge's log
  * of a former layout was), whose rows no migration draws again; or a view, its definition alone. */
-type Rebuilt = "a grizzle table" | "a view"
+type Rebuilt = "a grizzle table" | "a retired grizzle table" | "a view"
 
 /** A drop and a create of a table grizzle makes are refused after the crossing as a declared table's are: its rows are
  * state no migration draws again, removed by hand; a view's are the diff's to make. */
 export const aGrizzleTableIsStateAndAViewIsRebuiltAfterTheCrossing = property.exhaust(
-	finite((source): Rebuilt => source.draw(element(["a grizzle table", "a view"] as const))),
+	finite((source): Rebuilt =>
+		source.draw(element(["a grizzle table", "a retired grizzle table", "a view"] as const))
+	),
 	{
 		box: "X(id) keyed `qti`: a table of its internals schema dropped and created again, or a view `steep` dropped",
 		needs: {},
-		situations: ["a grizzle table", "a view"],
+		situations: ["a grizzle table", "a retired grizzle table", "a view"],
 		check:
 			(_, c: Case<Rebuilt>) =>
 			(rebuilt: Rebuilt) =>
@@ -181,10 +183,13 @@ export const aGrizzleTableIsStateAndAViewIsRebuiltAfterTheCrossing = property.ex
 						return assert.fail("the record holds a table grizzle makes in its internals schema")
 					}
 					const table = create.table
+					const dropped: SqlStatement = { kind: "drop", object: "TABLE", name: table, ifExists: false }
 					const moved: ReadonlyArray<SqlStatement> =
 						rebuilt === "a grizzle table"
-							? [{ kind: "drop", object: "TABLE", name: table, ifExists: false }, create]
-							: [
+							? [dropped, create]
+							: rebuilt === "a retired grizzle table"
+								? [dropped]
+								: [
 									{
 										kind: "drop",
 										object: "VIEW",
@@ -198,13 +203,17 @@ export const aGrizzleTableIsStateAndAViewIsRebuiltAfterTheCrossing = property.ex
 						assert.ok(refused.ok, "a view dropped after the crossing loses nothing and is not refused")
 						return
 					}
-					assert.ok(!refused.ok, "a table grizzle makes, dropped after the crossing, is refused")
+					assert.ok(!refused.ok, `${rebuilt}, dropped after the crossing, is refused`)
 					if (!refused.ok) {
 						const e = refused.error.reason
 						assert.deepEqual(
-							e._tag === "CrossingRecreates" ? [e.object, e.name] : [e._tag],
-							["table", `${table.schema}.${table.name}`],
-							"refused as CrossingRecreates naming the table"
+							e._tag === "CrossingRecreates" ? [e.object, e.name, e.arm] : [e._tag],
+							[
+								"table",
+								`${table.schema}.${table.name}`,
+								rebuilt === "a retired grizzle table" ? "retired" : "recreated"
+							],
+							"refused as CrossingRecreates naming the table and its arm: recreated where created again, retired where the target holds nothing to carry it to"
 						)
 					}
 				}),
@@ -214,6 +223,14 @@ export const aGrizzleTableIsStateAndAViewIsRebuiltAfterTheCrossing = property.ex
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/deploy/diff/renamed.ts",
+				original:
+					"\t\t\t\treturn Result.err(crossingRecreates(at, d.object, d.name, again ? \"recreated\" : \"retired\"))\n",
+				replacement:
+					"\t\t\t\treturn Result.err(crossingRecreates(at, d.object, d.name, \"recreated\"))\n",
+				why: "A retired judge log is refused as recreated: its fix sends the operator to declare a name the target has nowhere, never to remove it by hand at the old pin."
+			},
 			{
 				file: "packages/engine/src/deploy/diff/renamed.ts",
 				original:
