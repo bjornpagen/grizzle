@@ -439,6 +439,8 @@ data RawConstraint : (h : Header) -> (rels : Vect h.counts.nRelations (RelEntry 
   RInclusion : RawInclusion h rels us -> RawConstraint h rels us
   ||| A tuple constraint over a base relation, its predicate typed once over the relation's heading.
   RTuple : (r : Fin h.counts.nRelations) -> TupleCheck (index r rels).heading -> RawConstraint h rels us
+  ||| A dense sequence owning a position column: held by the column's stamp, so no write can break it.
+  RDenseSequence : (r : Fin h.counts.nRelations) -> Fin (Arity (index r rels).heading) -> RawConstraint h rels us
 
 record ConstraintEntry (h : Header) (rels : Vect h.counts.nRelations (RelEntry h)) (us : PerRel h rels) where
   constructor MkConstraintEntry
@@ -1081,6 +1083,8 @@ data ConstraintRole : CheckedSchema -> Type where
   OverlapKeyOf : (r : Decl s DeclRelation) -> OverlapKeyEntry s r -> ConstraintRole s
   InclusionOf : (child : Decl s DeclRelation) -> CheckedInclusion s -> ConstraintRole s
   TupleOf : (r : Decl s DeclRelation) -> TupleCheck (heading r) -> ConstraintRole s
+  ||| A dense sequence owning a position column, held by its stamp: no write breaks it, so nothing checks it.
+  DenseSequenceOf : (r : Decl s DeclRelation) -> Column s r -> ConstraintRole s
 
 export
 constraintRole : Decl s DeclConstraint -> ConstraintRole s
@@ -1090,6 +1094,7 @@ constraintRole d@(MkDecl s DeclConstraint i) = case (index i s.constraints).role
   RInclusion inc@(RNative c _ _ _ _) => InclusionOf (MkDecl s DeclRelation c) (inclusionOf s i inc)
   RInclusion inc@(RSetWise c _ _) => InclusionOf (MkDecl s DeclRelation c) (inclusionOf s i inc)
   RTuple r t => TupleOf (MkDecl s DeclRelation r) t
+  RDenseSequence r c => DenseSequenceOf (MkDecl s DeclRelation r) (MkColumn (MkDecl s DeclRelation r) c)
 
 ||| A constraint's disclosure (whether its violation is disclosed to the writer).
 export
@@ -1112,6 +1117,7 @@ allInclusions s = concatMap one (toList (zip (allSlots s.header.counts.nConstrai
       RKey _ _ => []
       ROverlapKey _ _ => []
       RTuple _ _ => []
+      RDenseSequence _ _ => []
 
 ||| Inclusion dependencies out of the relation (it is the child), in declaration order.
 export
@@ -1451,11 +1457,11 @@ nameRefusals d layers =
               in userNameAt p r.name.text
                  ++ (case t of { Found tu => derivedAt p r.name.text [Derived PrimaryKeyName (OnUser tu [])]; Missing => [] })
                  ++ (case r.definition of
-                       DefinitionBase _ attrs =>
+                       DefinitionBase _ _ attrs =>
                          attributeNames (p ++ [AtKey "definition", AtKey "attributes"]) t (indexed (map (\a => a.name) (neToList attrs)))
-                       DefinitionDerived hd _ =>
+                       DefinitionDerived _ hd _ =>
                          attributeNames (p ++ [AtKey "definition", AtKey "heading"]) t (indexed (map (\a => a.name) (neToList hd)))
-                       DefinitionImported src hd =>
+                       DefinitionImported _ src hd =>
                          attributeNames (p ++ [AtKey "definition", AtKey "heading"]) t (indexed (map (\a => a.name) (neToList hd)))
                          ++ userNameAt (p ++ [AtKey "definition", AtKey "source", AtKey "installation"]) src.installation.text
                          ++ userNameAt (p ++ [AtKey "definition", AtKey "source", AtKey "publicationSchema"]) src.publicationSchema.text
@@ -1937,11 +1943,11 @@ attributeRefusals rel p attrs =
 -- alone cannot establish that the group's key and the row have the same type.
 lockGroupRefusals : List (Layered LockGroupDesc) -> QualName -> JsonPath -> (named : JsonPath) -> List BaseAttributeDesc
                  -> NonEmpty Name -> Name -> List Refusal
-lockGroupRefusals groups rel p named attrs key g =
+lockGroupRefusals groups rel keyAt named attrs key g =
   case findFirst (\l => l.lDesc.name.text == g.text) groups of
     Missing => [refuseAt named (UnknownDeclaration DeclLockGroup g.text NoNearest)]
     Found l => if leads (neToList l.lDesc.key) (neToList key) then []
-               else [refuseAt (p ++ [AtKey "key"]) (KeyOutsideLockGroup rel g.text)]
+               else [refuseAt keyAt (KeyOutsideLockGroup rel g.text)]
   where
     -- A lock key column is known before the lock is taken: the caller's, or computed from the row's own values. The
     -- server's (a stamp, a position, the transaction's time) is taken under the lock it would key.
@@ -1950,7 +1956,7 @@ lockGroupRefusals groups rel p named attrs key g =
     beforeLock (WritingComputed _) = True
     beforeLock WritingTransactionTime = False
     beforeLock WritingStamp = False
-    beforeLock (WritingPosition _) = False
+    beforeLock WritingPosition = False
 
     leads : List AttributeDesc -> List Name -> Bool
     leads [] _ = True
@@ -1979,7 +1985,7 @@ writingRefusals rs rel p (j, a) =
       _ => [refuseAt at (TransactionTimeNotTimestamp rel a.name.text)]
     WritingStamp => if stampDomainDesc rs a.type then [] else [refuseAt at (StampNotMicros rel a.name.text)]
     WritingComputed _ => []
-    WritingPosition _ => []
+    WritingPosition => []
 
 decEqSchema : (a, b : SchemaName) -> Dec (a = b)
 decEqSchema (MkSchemaName a) (MkSchemaName b) = case decEq a b of
@@ -2011,40 +2017,65 @@ refinementSlot h q = go (toList (allSlotsV h.counts.nRefinements))
       Yes prf => Found (d ** prf)
       No _ => go ds
 
+-- The constraints that own a relation's position attribute (each with its `writing` node and the order it states): a
+-- dense sequence over the attribute, or a sequence or hierarchy whose member side ends with it, written as a position.
+positionOwners : (rel : String) -> (attribute : String) -> List (Layered ConstraintDesc) -> List (JsonPath, PositionOrderDesc)
+positionOwners rel attribute = concatMap owner
+  where
+    endsWith : NonEmpty TermDesc -> Bool
+    endsWith ts = case last (neToList ts) of
+      Found (TermAttribute a) => a.text == attribute
+      _ => False
+      where
+        last : List TermDesc -> Lookup TermDesc
+        last [] = Missing
+        last [t] = Found t
+        last (_ :: t :: rest) = last (t :: rest)
+
+    owner : Layered ConstraintDesc -> List (JsonPath, PositionOrderDesc)
+    owner c =
+      let at = c.lPath ++ [AtKey "rule", AtKey "writing"] in
+      case c.lDesc.rule of
+        RuleDenseSequence r a (SequencePosition o) => if r.text == rel && a.text == attribute then [(at, o)] else []
+        RuleSequence m _ (SequencePosition o) => if m.relation.text == rel && endsWith m.terms then [(at, o)] else []
+        RuleHierarchy m _ _ (SequencePosition o) => if m.relation.text == rel && endsWith m.terms then [(at, o)] else []
+        _ => []
+
 -- A column's role from its writing, at its heading type: a computed term typed once (N-COMPUTED's checkComputed), a
--- position decided over every key (checkPosition); the first pass refused every other mismatch, so a miss here is the
--- checker's own bug.
+-- position decided over every key and its one owning constraint's order (checkPosition); the first pass refused every
+-- other mismatch, so a miss here is the checker's own bug.
 roleAt : (h : Header) -> TypeResolver -> (rel : QualName) -> (hd : Heading) -> (st : Heading) -> NonEmpty (NonEmpty Nat)
-      -> (name : String) -> (t : ScalarTy) -> (at : JsonPath) -> WritingDesc -> Outcome (RawRole h (Arity hd) st t)
-roleAt _ _ _ _ _ _ _ _ _ WritingCaller = Done RByCaller
-roleAt _ _ _ _ _ _ _ TyTimestamp _ WritingTransactionTime = Done RAtTransactionTime
-roleAt _ _ rel _ _ _ _ _ _ WritingTransactionTime = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
-roleAt _ _ _ _ _ _ _ TyInt8 _ WritingStamp = Done RStampInt8
-roleAt h _ rel _ _ _ _ (TyRefinement q) _ WritingStamp = case refinementSlot h q of
+      -> (name : String) -> (t : ScalarTy) -> (at : JsonPath) -> (owners : List (JsonPath, PositionOrderDesc)) -> WritingDesc
+      -> Outcome (RawRole h (Arity hd) st t)
+roleAt _ _ _ _ _ _ _ _ _ _ WritingCaller = Done RByCaller
+roleAt _ _ _ _ _ _ _ TyTimestamp _ _ WritingTransactionTime = Done RAtTransactionTime
+roleAt _ _ rel _ _ _ _ _ _ _ WritingTransactionTime = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
+roleAt _ _ _ _ _ _ _ TyInt8 _ _ WritingStamp = Done RStampInt8
+roleAt h _ rel _ _ _ _ (TyRefinement q) _ _ WritingStamp = case refinementSlot h q of
   Found (d ** prf) => case isInt8 (index d h.refinements).base of
     Found base => Done (rewrite sym prf in RStampRefined d base)
     Missing => ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
-roleAt _ _ rel _ _ _ _ _ _ WritingStamp = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
-roleAt _ res rel hd st _ name t at (WritingComputed e) = mapOutcome RComputed (checkComputed res rel hd st name t (at ++ [AtKey "writing", AtKey "expr"]) e)
-roleAt _ _ rel hd _ keys name TyNatural at (WritingPosition o) =
-  case slotWhere (\a => attributeName a == name) (attributes hd) of
-    Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel)))
-    Found j => case checkPosition rel hd keys (finToNat j) (at ++ [AtKey "writing"]) o of
-      Declined rs => Refused rs
-      Accepted pa => andThen (slots pa.group) (\g => mapOutcome (RPosition g) (orderOf pa.order))
+roleAt _ _ rel _ _ _ _ _ _ _ WritingStamp = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
+roleAt _ res rel hd st _ name t at _ (WritingComputed e) = mapOutcome RComputed (checkComputed res rel hd st name t (at ++ [AtKey "writing", AtKey "expr"]) e)
+roleAt h _ rel hd st keys name t at owners WritingPosition =
+  case owners of
+    [] => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (NotImplemented "a position attribute no dense sequence, sequence or hierarchy owns")) [])
+    (_ :: _ :: _) => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (NotImplemented "a position attribute two constraints own")) [])
+    [(orderAt, o)] => case slotWhere (\a => attributeName a == name) (attributes hd) of
+      Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel)))
+      Found j => case checkPosition rel hd keys (finToNat j) (at ++ [AtKey "writing"]) orderAt o of
+        Declined rs => Refused rs
+        Accepted pa => natural t pa
   where
     slots : NonEmpty Nat -> Outcome (NonEmpty (Fin (Arity hd)))
     slots (MkNonEmpty x xs) = andThen (finOf (Arity hd) x) (\f => mapOutcome (MkNonEmpty f) (outcomes (map (finOf (Arity hd)) xs)))
     orderOf : PositionOrderAt -> Outcome (RawOrder (Arity hd))
     orderOf UnorderedAt = Done RUnordered
     orderOf (OrderedAt k) = mapOutcome ROrderedBy (finOf (Arity hd) k)
-roleAt _ _ rel hd _ keys name _ at (WritingPosition o) =
-  case slotWhere (\a => attributeName a == name) (attributes hd) of
-    Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel)))
-    Found j => case checkPosition rel hd keys (finToNat j) (at ++ [AtKey "writing"]) o of
-      Declined rs => Refused rs
-      Accepted _ => ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
+    natural : (t : ScalarTy) -> PositionAt -> Outcome (RawRole h (Arity hd) st t)
+    natural TyNatural pa = andThen (slots pa.group) (\g => mapOutcome (RPosition g) (orderOf pa.order))
+    natural _ _ = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
 
 -- Every heading attribute's column entry, its role decided by its writing.
 colsOf : (h : Header) -> (n : Nat) -> (st : Heading) -> (as : List Attribute)
@@ -2088,12 +2119,12 @@ checkRelation h cx (MkLayered layer p r) =
   case r.definition of
     -- an imported relation: its heading typed here, its key within it, its columns its publisher's; whether its
     -- publisher publishes exactly this to its readers is the bundle's check (Check.Published)
-    DefinitionImported src hd =>
+    DefinitionImported key src hd =>
       let typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "heading", AtIndex j, AtKey "type"]) a.type) (neIndexed hd)
           names = map (\a => a.name.text) (neToList hd)
           keyOutside = concatMap (\(j, k) => if elem k.text names then []
-                                             else [refuseAt (p ++ [AtKey "key", AtIndex j]) (UnknownAttribute rel k.text NoNearest)])
-                                 (neIndexed r.key)
+                                             else [refuseAt (p ++ [AtKey "definition", AtKey "key", AtIndex j]) (UnknownAttribute rel k.text NoNearest)])
+                                 (neIndexed key)
       in closeWith (concatMap gathered typed <+> refusing keyOutside) $ case asUser src.installation.text of
            Missing => ice (Unadmitted (AdmittedName (SubjectNode (p ++ [AtKey "definition", AtKey "source", AtKey "installation"]))))
            Found inst => andThen (outcomes typed) (\tys =>
@@ -2105,8 +2136,8 @@ checkRelation h cx (MkLayered layer p r) =
              andThen (slotsOfNames hdg (neMap (\a => a.name.text) hd)) (\written =>
              mapOutcome (\primary => MkRelDraft hdg hdg cols inh written primary
                                        (RImported (MkImportSource inst (MkQualName (MkSchemaName src.publicationSchema.text) src.publication.text))))
-               (slotsOfNames hdg (neMap (.text) r.key)))))))
-    DefinitionDerived hd body =>
+               (slotsOfNames hdg (neMap (.text) key)))))))
+    DefinitionDerived _ hd body =>
       let typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "heading", AtIndex j, AtKey "type"]) a.type) (neIndexed hd)
           v = checkDerived rel r (p ++ [AtKey "definition"]) hd body
       in closeWith (concatMap gathered typed <+> refusing (verdictRefusals v)) $ case v of
@@ -2118,24 +2149,26 @@ checkRelation h cx (MkLayered layer p r) =
                           Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))) (\cols =>
                andThen (inhabitedOf hdg) (\inh =>
                andThen (slotsOfNames hdg (neMap (\a => a.name.text) hd)) (\written =>
-               mapOutcome (\primary => MkRelDraft hdg hdg cols inh written primary (RDerived dr)) (slotsOfNames hdg (neMap (.text) r.key)))))))
-    DefinitionBase mode attrs =>
+               mapOutcome (\primary => MkRelDraft hdg hdg cols inh written primary (RDerived dr)) (slotsOfNames hdg (neMap (.text) (definedKey r))))))))
+    DefinitionBase key mode attrs =>
       let as = neToList attrs
+          kp = p ++ [AtKey "definition", AtKey "key"]
+          layerConstraints = filter (\c => c.lLayer == layer) cx.constraints
           typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type) (indexed as)
-          key = keyCheck rs rel (p ++ [AtKey "key"])
-                  (neMap (\k => (k.text, case findFirst (\a => a.name.text == k.text) as of
-                                           Found a => Found a.type
-                                           Missing => Missing)) r.key)
+          keyed = keyCheck rs rel kp
+                    (neMap (\k => (k.text, case findFirst (\a => a.name.text == k.text) as of
+                                             Found a => Found a.type
+                                             Missing => Missing)) key)
           first = refusing (attributeRefusals rel p as) <+> concatMap gathered typed
           writings = concatMap (writingRefusals rs rel p) (indexed as)
           groupRefusals = case mode of
                             WriteInsertOnly ClockOwnRows => []
                             WriteInsertOnly (ClockUnderGroup g) =>
-                              lockGroupRefusals cx.lockGroups rel p (p ++ [AtKey "definition", AtKey "writeMode", AtKey "clock", AtKey "lockGroup"]) as r.key g
+                              lockGroupRefusals cx.lockGroups rel kp (p ++ [AtKey "definition", AtKey "writeMode", AtKey "clock", AtKey "lockGroup"]) as key g
                             WriteMutable g =>
-                              lockGroupRefusals cx.lockGroups rel p (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"]) as r.key g
+                              lockGroupRefusals cx.lockGroups rel kp (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"]) as key g
       in case first of
-         GatheredRefusals (MkNonEmpty r rs') => Refused (MkNonEmpty r (rs' ++ key.refusals ++ writings ++ groupRefusals))
+         GatheredRefusals (MkNonEmpty r rs') => Refused (MkNonEmpty r (rs' ++ keyed.refusals ++ writings ++ groupRefusals))
          GatheredIce i => Internal i
          Clear => andThen (outcomes typed) (\tys =>
              let pairs = zip (indexed as) tys in
@@ -2143,23 +2176,24 @@ checkRelation h cx (MkLayered layer p r) =
              andThen (headingFrom rel (concatMap (\((_, a), t) => case a.writing of
                                                    WritingComputed _ => []
                                                    _ => [MkAttribute a.name.text t.ty]) pairs)) (\st =>
-             case keysAt hdg r.key (map (.lDesc) (filter (\c => c.lLayer == layer) cx.constraints)) r.name.text of
-               Missing => orIce (key.refusals ++ writings ++ groupRefusals) (Missed (LookupMember MKey (SubjectRelation rel)))
+             case keysAt hdg key (map (.lDesc) layerConstraints) r.name.text of
+               Missing => orIce (keyed.refusals ++ writings ++ groupRefusals) (Missed (LookupMember MKey (SubjectRelation rel)))
                Found ks =>
                  let cols = colsOf h (Arity hdg) st (attributes hdg) (\at => case findFirst (\((_, a), _) => a.name.text == attributeName at) pairs of
                               Found ((j, a), t) =>
                                 if null writings
                                   then mapOutcome (\role => (t, role))
                                          (roleAt h cx.resolver rel hdg st ks a.name.text (attributeTy at)
-                                            (p ++ [AtKey "definition", AtKey "attributes", AtIndex j]) a.writing)
+                                            (p ++ [AtKey "definition", AtKey "attributes", AtIndex j])
+                                            (positionOwners r.name.text a.name.text layerConstraints) a.writing)
                                   else ice (Unproduced ShapeRefusalLost (SubjectRelation rel))
                               Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))
-                 in case key.refusals ++ writings of
+                 in case keyed.refusals ++ writings of
                       (x :: xs) => Refused (MkNonEmpty x (xs ++ groupRefusals))
                       [] => andThen (withRefusals cols groupRefusals) (\cs =>
                                andThen (inhabitedOf hdg) (\inh =>
                                andThen (slotsOfNames hdg (neMap (\a => a.name.text) attrs)) (\written =>
-                               andThen (slotsOfNames hdg (neMap (.text) r.key)) (\primary =>
+                               andThen (slotsOfNames hdg (neMap (.text) key)) (\primary =>
                                mapOutcome (MkRelDraft hdg st cs inh written primary) (definitionOf hdg primary mode))))))))
   where
     inhabitedOf : (hd : Heading) -> Outcome (NonEmpty (Fin (Arity hd)))
@@ -2196,9 +2230,9 @@ relationIn layers n =
 
 headingIn : RelationDesc -> List (String, TypeDesc)
 headingIn r = case r.definition of
-  DefinitionBase _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
-  DefinitionDerived hd _ => map (\a => (a.name.text, a.type)) (neToList hd)
-  DefinitionImported _ hd => map (\a => (a.name.text, a.type)) (neToList hd)
+  DefinitionBase _ _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
+  DefinitionDerived _ hd _ => map (\a => (a.name.text, a.type)) (neToList hd)
+  DefinitionImported _ _ hd => map (\a => (a.name.text, a.type)) (neToList hd)
 
 attributeTerms : NonEmpty TermDesc -> Lookup (NonEmpty String)
 attributeTerms (MkNonEmpty t ts) = case (term t, go ts) of
@@ -2260,7 +2294,7 @@ sideRefusals _ = []
 
 insertOnlyBase : RelationDesc -> Bool
 insertOnlyBase r = case r.definition of
-  DefinitionBase (WriteInsertOnly _) _ => True
+  DefinitionBase _ (WriteInsertOnly _) _ => True
   _ => False
 
 zipNe : NonEmpty a -> NonEmpty b -> NonEmpty (a, b)
@@ -2280,6 +2314,8 @@ data Decided : Type where
   ||| A tuple constraint over a base relation, its predicate row-local, typed over the relation's heading once its
   ||| slots exist.
   DTuple : (relation : String) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> Decided
+  ||| A dense sequence owning its relation's position attribute.
+  DDenseSequence : (relation : String) -> (attribute : String) -> Decided
 
 -- A list of at least two as its first ones and its last, or a list of one.
 data LastSplit a = SplitAt (NonEmpty a) a | NoSplit
@@ -2295,9 +2331,9 @@ splitLast (MkNonEmpty x (y :: ys)) = let (front, l) = go y ys in SplitAt (MkNonE
 -- A derived relation's own key's attributes (a declared key over it must hold them); none for a base relation.
 ownKey : RelationDesc -> Lookup (NonEmpty String)
 ownKey r = case r.definition of
-  DefinitionDerived _ _ => Found (neMap (.text) r.key)
-  DefinitionImported _ _ => Found (neMap (.text) r.key)
-  DefinitionBase _ _ => Missing
+  DefinitionDerived _ _ _ => Found (neMap (.text) (definedKey r))
+  DefinitionImported _ _ _ => Found (neMap (.text) (definedKey r))
+  DefinitionBase _ _ _ => Missing
 
 -- A declared key's check: its side, then Keys.
 checkKeyConstraint : List (Nat, SchemaDesc) -> List RefinementDesc -> QualName -> JsonPath -> SideDesc -> Outcome Decided
@@ -2368,7 +2404,7 @@ nativeInclusion refs keyed rp f t aligned =
   let tts = map (.type) (neToList t.columns)
       fits = probeIndexFits refs tts
       unique = andB (cast (neLength t.columns) <= pgIndexMaxKeys) fits
-      onKey = case targetKeyOf (neMap (.text) t.desc.key) (keyedOf keyed t.relation.name) (neMap (.attribute) t.columns) of
+      onKey = case targetKeyOf (neMap (.text) (definedKey t.desc)) (keyedOf keyed t.relation.name) (neMap (.attribute) t.columns) of
                 NoKey => False
                 OntoPrimary _ => True
                 OntoDeclared _ _ _ => True
@@ -2405,17 +2441,27 @@ checkConstraint layers refs keyed l p k =
     RuleTuple r pr => case relationIn layers r.text of
       Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
       Found (rel, rd) => case rd.definition of
-        DefinitionDerived _ _ =>
+        DefinitionDerived _ _ _ =>
           case checkDerivedTuple (MkDeclPath DeclConstraint (MkQualName l k.name.text)) rel rd rp (rp ++ [AtKey "relation"]) pr of
             Declined rs => Refused rs
             Accepted _ => ice (Unproduced ShapeTupleBeforeType (SubjectNode p))
-        DefinitionBase _ _ =>
+        DefinitionBase _ _ _ =>
           let c = MkQualName l k.name.text in
           case rowLocalRefusals c rel (map fst (headingIn rd)) (rp ++ [AtKey "predicate"]) pr of
             [] => Done (DTuple rel.name c (rp ++ [AtKey "predicate"]) pr)
             rs => refuse rs
-        DefinitionImported _ _ => ice (Unproduced ShapeImportedColumn (SubjectNode p))
+        DefinitionImported _ _ _ => ice (Unproduced ShapeImportedColumn (SubjectNode p))
     RuleDenial _ => refuse [refuseAt rp (NotImplemented "denial constraint")]
+    -- a dense sequence owning a position: the relation's check decides the position by its order (positionOwners)
+    RuleDenseSequence r a (SequencePosition _) => case relationIn layers r.text of
+      Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
+      Found (rel, rd) => case rd.definition of
+        DefinitionBase _ _ attrs => case findFirst (\b => b.name.text == a.text) (neToList attrs) of
+          Found b => case b.writing of
+            WritingPosition => Done (DDenseSequence rel.name a.text)
+            _ => refuse [refuseAt (rp ++ [AtKey "writing"]) (NotImplemented "a dense sequence written as a position over an attribute written otherwise")]
+          Missing => refuse [refuseAt (rp ++ [AtKey "attribute"]) (UnknownAttribute rel a.text NoNearest)]
+        _ => refuse [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented "a dense sequence over a derived or imported relation")]
     _ => refuse [refuseAt rp (NotImplemented "a constraint other than a key or an inclusion dependency")]
 
 -- The relations a constraint's rule names, each at its node under the rule.
@@ -2427,9 +2473,9 @@ ruleRelations (RuleInclusion f t) = [([AtKey "from", AtKey "relation"], f.relati
 ruleRelations (RuleTuple r _) = [([AtKey "relation"], r)]
 ruleRelations (RuleDenial _) = []
 ruleRelations (RuleFirstWriterWinsKey r) = [([AtKey "relation"], r)]
-ruleRelations (RuleDenseSequence r _) = [([AtKey "relation"], r)]
-ruleRelations (RuleSequence m _) = [([AtKey "member", AtKey "relation"], m.relation)]
-ruleRelations (RuleHierarchy m _ _) = [([AtKey "member", AtKey "relation"], m.relation)]
+ruleRelations (RuleDenseSequence r _ _) = [([AtKey "relation"], r)]
+ruleRelations (RuleSequence m _ _) = [([AtKey "member", AtKey "relation"], m.relation)]
+ruleRelations (RuleHierarchy m _ _ _) = [([AtKey "member", AtKey "relation"], m.relation)]
 
 -- A constraint over an imported relation, refused at each side naming one (ImportNotHeld Constrained): its rows are
 -- its publisher's, so no constraint of this installation holds over them.
@@ -2439,7 +2485,7 @@ importSideRefusals layers p rule = concatMap one (ruleRelations rule)
     one : (JsonPath, Name) -> List Refusal
     one (at, n) = case relationIn layers n.text of
       Found (q, rd) => case rd.definition of
-        DefinitionImported _ _ => [refuseAt (p ++ [AtKey "rule"] ++ at) (ImportNotHeld q Constrained)]
+        DefinitionImported _ _ _ => [refuseAt (p ++ [AtKey "rule"] ++ at) (ImportNotHeld q Constrained)]
         _ => []
       Missing => []
 
@@ -2587,6 +2633,7 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DOverlapKey _ _ _ => []
       DSetWise _ _ _ => []
       DTuple _ _ _ _ => []
+      DDenseSequence _ _ => []
       DNative c p pairs unique =>
         [andThen (relationSlot h ds c) (\ci => andThen (relationSlot h ds p) (\pi =>
            mapOutcome (\ps => MkNativeAt x.slot ci pi ps unique) (pairsAt ci pi pairs)))]
@@ -2615,6 +2662,8 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
         mapOutcome (\t => MkConstraintEntry (RTuple ri t) x.disclosure)
           (typeRowPredicate res (MkTermFaults (\a => UnknownAttribute (index ri rels).heading.relation a NoNearest) (TupleNotRowLocal c))
              (index ri rels).heading (MkDeclPath DeclConstraint c) at (MkNonEmpty pr [])))
+      DDenseSequence r a => andThen (relationSlot h ds r) (\ri =>
+        mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a))
 
 --------------------------------------------------------------------------------
 -- The other tables
@@ -2705,10 +2754,10 @@ publicationRefusals layers root (MkLayered l p pub) =
   in toSelf ++ case relationIn layers pub.relation.text of
        Missing => [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation pub.relation.text NoNearest)]
        Found (rq, r) => case r.definition of
-         DefinitionImported _ _ => [refuseAt (p ++ [AtKey "relation"]) (CannotRepublishImport q rq)]
+         DefinitionImported _ _ _ => [refuseAt (p ++ [AtKey "relation"]) (CannotRepublishImport q rq)]
          -- a derived relation's rows are computed from its bases, which a publisher's role would read under their own
          -- policies; until its grants derive from that footprint (Neon barrier-1, other 2), refused at its node
-         DefinitionDerived _ _ => [refuseAt (p ++ [AtKey "relation"]) (NotImplemented "a publication of a derived relation")]
+         DefinitionDerived _ _ _ => [refuseAt (p ++ [AtKey "relation"]) (NotImplemented "a publication of a derived relation")]
          _ => let names = map fst (headingIn r) in
               concatMap (\(j, a) => if elem a.text names then []
                                     else [refuseAt (p ++ [AtKey "attributes", AtIndex j]) (UnknownAttribute rq a.text NoNearest)])
@@ -2722,17 +2771,17 @@ publicationRefusals layers root (MkLayered l p pub) =
 importRefusals : Lookup UserName -> List (Layered RelationDesc) -> List (Layered PrincipalDesc) -> List Refusal
 importRefusals root rels principals =
   let imports = the (List Name) $ concatMap (\x => case x.lDesc.definition of
-                  DefinitionImported _ _ => the (List Name) [x.lDesc.name]
+                  DefinitionImported _ _ _ => the (List Name) [x.lDesc.name]
                   _ => []) rels
       imported = \t => any (\i => i.text == t) imports
       self = concatMap (\x => case (x.lDesc.definition, root) of
-               (DefinitionImported src _, Found r) =>
+               (DefinitionImported _ src _, Found r) =>
                  if src.installation.text == userNameText r
                    then [refuseAt (x.lPath ++ [AtKey "definition", AtKey "source", AtKey "installation"]) (CannotImportSelf (MkSchemaName src.installation.text))]
                    else []
                _ => []) rels
       derived = concatMap (\x => case x.lDesc.definition of
-                  DefinitionDerived _ body =>
+                  DefinitionDerived _ _ body =>
                     if any imported (derivedReads body)
                       then [refuseAt (x.lPath ++ [AtKey "definition", AtKey "body"]) (NotImplemented "a read of an imported relation")]
                       else []
@@ -2930,9 +2979,9 @@ checkSchema input =
                    <+> concatMap gathered claims
                    <+> concatMap gathered constraints
                    <+> refusing (derivedCycles (concatMap (\r => case r.lDesc.definition of
-                         DefinitionDerived _ body => [MkDerivedReads r.lPath r.lDesc.name.text (derivedReads body)]
-                         DefinitionImported _ _ => []
-                         DefinitionBase _ _ => []) lRels))
+                         DefinitionDerived _ _ body => [MkDerivedReads r.lPath r.lDesc.name.text (derivedReads body)]
+                         DefinitionImported _ _ _ => []
+                         DefinitionBase _ _ _ => []) lRels))
                    <+> concatMap gathered principals
                    <+> concatMap gathered logins
                    <+> concatMap gathered psqls

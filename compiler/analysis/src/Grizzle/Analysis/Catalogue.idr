@@ -816,6 +816,7 @@ nativeAtCommit k = case constraintRole (checkPath k) of
   KeyOf _ _ => False
   OverlapKeyOf _ _ => False
   TupleOf _ _ => False
+  DenseSequenceOf _ _ => False
 
 -- A schema's set-wise checks in the catalogue's order: the native ones checked at commit, then the set-wise ones.
 orderedChecks : (s : CheckedSchema) -> Outcome (List (SetWiseCheck s))
@@ -835,7 +836,8 @@ constraintsOfSchema s rels checks =
                    KeyOf _ _ => [MkConstraintFacts (declaredRef k) NativeKey]
                    OverlapKeyOf _ _ => [MkConstraintFacts (declaredRef k) NativeExclusion]
                    InclusionOf _ _ => []
-                   TupleOf _ _ => []) decls
+                   TupleOf _ _ => []
+                   DenseSequenceOf _ _ => []) decls
       natives = concatMap (\k => case constraintRole k of
                   InclusionOf _ (NativeInclusion i) => case nativeEnforcement i of
                     Immediate _ => [MkConstraintFacts (declaredRef k) NativeInclusion]
@@ -843,13 +845,15 @@ constraintsOfSchema s rels checks =
                   InclusionOf _ (SetWise _) => []
                   KeyOf _ _ => []
                   OverlapKeyOf _ _ => []
-                  TupleOf _ _ => []) decls
+                  TupleOf _ _ => []
+                  DenseSequenceOf _ _ => []) decls
       setWise = map setWiseFacts (filter (not . nativeAtCommit) checks)
       tuples = concatMap (\k => case constraintRole k of
                  TupleOf _ _ => [MkConstraintFacts (declaredRef k) NativeTuple]
                  KeyOf _ _ => []
                  OverlapKeyOf _ _ => []
-                 InclusionOf _ _ => []) decls
+                 InclusionOf _ _ => []
+                 DenseSequenceOf _ _ => []) decls
   in keys ++ declared ++ natives ++ setWise ++ tuples
 
 -- Writes ----------------------------------------------------------------------------------------------------------

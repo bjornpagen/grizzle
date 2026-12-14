@@ -160,14 +160,35 @@ firstWriterWinsKey : {sn : SchemaName} -> String -> Disclosure -> Relation m h -
 firstWriterWinsKey s d r =
   constraintOf s d (MkUses [] [] [relationQual r]) (\_ => mapOutcome RuleFirstWriterWinsKey (relationName r))
 
-||| A dense sequence (`g.denseSequence`): a natural attribute numbering its relation's tuples 0, 1, 2, ... with no gap.
+||| How a migration that adds positions numbers a group's stored tuples (`g.unordered`, `g.by(r.col)`): none may share a
+||| group, or ascending by an attribute of the relation.
+public export
+data PositionOrder : (0 h : Heading) -> Type where
+  Unordered : PositionOrder h
+  OrderedBy : (Row (InTuple h) h -> Col h n t) -> PositionOrder h
+
+||| How a dense sequence's, a sequence's or a hierarchy's positions are written (`g.callerWritten`,
+||| `g.positionWritten(order)`): by the caller (the constraint checks them), or as the relation's `Positioned` attribute
+||| the constraint owns, numbered by its order.
+public export
+data SequenceWriting : (0 h : Heading) -> Type where
+  CallerWritten : SequenceWriting h
+  PositionWritten : PositionOrder h -> SequenceWriting h
+
+sequenceWritingDesc : SequenceWriting h -> SequenceWritingDesc
+sequenceWritingDesc CallerWritten = SequenceCaller
+sequenceWritingDesc (PositionWritten Unordered) = SequencePosition PositionUnordered
+sequenceWritingDesc (PositionWritten (OrderedBy by)) = SequencePosition (PositionBy (colName (by TupleRow)))
+
+||| A dense sequence (`g.denseSequence`): a natural attribute numbering its relation's tuples 0, 1, 2, ... with no gap,
+||| written as `w` states.
 export
 denseSequence :
   {sn : SchemaName} -> String -> Disclosure -> Relation m h -> {auto 0 _ : Written m} ->
-  (Row (InTuple h) h -> Col h n TyNatural) -> Constraint sn
-denseSequence s d r attr =
+  (Row (InTuple h) h -> Col h n TyNatural) -> SequenceWriting h -> Constraint sn
+denseSequence s d r attr w =
   constraintOf s d (MkUses [] [] [relationQual r])
-    (\_ => mapOutcome (\rn => RuleDenseSequence rn (colName (attr TupleRow))) (relationName r))
+    (\_ => mapOutcome (\rn => RuleDenseSequence rn (colName (attr TupleRow)) (sequenceWritingDesc w)) (relationName r))
 
 ||| A sequence's or hierarchy's owner: its relation and the natural attribute holding its members' count.
 public export
@@ -182,18 +203,20 @@ slots : Relation m h -> (Row (InTuple h) h -> Col h n TyNatural) -> Slots
 slots r count =
   MkSlots' (mapOutcome (\rn => MkSlots rn (colName (count TupleRow))) (relationName r)) (MkUses [] [] [relationQual r])
 
-||| A sequence (`g.sequence`): each owner's members at positions 0 ... n-1, n its count.
+||| A sequence (`g.sequence`): each owner's members at positions 0 ... n-1, n its count, written as `w` states.
 export
-sequence : {sn : SchemaName} -> String -> Disclosure -> Side h tys -> Slots -> Constraint sn
-sequence s d member owner =
-  constraintOf s d (sideUses member <+> slotsUses owner) (\at => lift2 RuleSequence (sideDesc member at) (slotsDesc owner))
+sequence : {sn : SchemaName} -> String -> Disclosure -> Side h tys -> Slots -> SequenceWriting h -> Constraint sn
+sequence s d member owner w =
+  constraintOf s d (sideUses member <+> slotsUses owner)
+    (\at => lift2 (\m, sl => RuleSequence m sl (sequenceWritingDesc w)) (sideDesc member at) (slotsDesc owner))
 
 ||| A hierarchy (`g.hierarchy`): a rooted, ordered, acyclic tree whose members are `member`'s tuples, each owner's
-||| children at 0 ... n-1, partitioned by `root`, attributes of the member's relation.
+||| children at 0 ... n-1, partitioned by `root`, attributes of the member's relation, written as `w` states.
 export
 hierarchy :
   {sn : SchemaName} -> String -> Disclosure -> Side h tys -> Slots -> KeyOf h (k :: ks) -> {auto 0 _ : Distinct (k :: ks)} ->
-  Constraint sn
-hierarchy s d member owner root =
+  SequenceWriting h -> Constraint sn
+hierarchy s d member owner root w =
   constraintOf s d (sideUses member <+> slotsUses owner)
-    (\at => lift2 (\m, sl => RuleHierarchy m sl (colsNamesNE (root TupleRow))) (sideDesc member at) (slotsDesc owner))
+    (\at => lift2 (\m, sl => RuleHierarchy m sl (colsNamesNE (root TupleRow)) (sequenceWritingDesc w)) (sideDesc member at)
+              (slotsDesc owner))

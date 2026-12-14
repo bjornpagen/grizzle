@@ -177,10 +177,9 @@ data AttrSpec : (0 h : Heading) -> (0 t : ScalarTy) -> Type where
   TransactionTime : AttrSpec h TyTimestamp
   ||| Computed from the tuple's own attributes (`field r "a"`).
   Computed : FieldType t -> (Row (InTuple h) h -> Expr (InTuple h) t) -> AttrSpec h t
-  ||| A position: one past its group's greatest, stamped by the insert that adds the tuple.
-  PositionUnordered : AttrSpec h TyNatural
-  ||| A position ordered by an attribute.
-  PositionBy : Col h n t -> AttrSpec h TyNatural
+  ||| A position: one past its group's greatest, stamped by the insert that adds the tuple; the dense sequence, sequence
+  ||| or hierarchy written `PositionWritten order` owns it and states its order.
+  Positioned : AttrSpec h TyNatural
 
 namespace AttrSpecs
   ||| The specs of a heading's attributes, one per attribute, in the heading's order: `[userId, Str.bytes 200]`.
@@ -204,15 +203,13 @@ specType : AttrSpec h t -> FieldType t
 specType (Given ft) = ft
 specType TransactionTime = FTimestamp
 specType (Computed ft _) = ft
-specType PositionUnordered = FNatural
-specType (PositionBy _) = FNatural
+specType Positioned = FNatural
 
 writingDesc : DeclPath -> AttrSpec h t -> Outcome WritingDesc
 writingDesc _ (Given _) = Done WritingCaller
 writingDesc _ TransactionTime = Done WritingTransactionTime
 writingDesc at (Computed _ e) = mapOutcome WritingComputed (exprDesc at (e TupleRow))
-writingDesc _ PositionUnordered = Done (WritingPosition PositionUnordered)
-writingDesc _ (PositionBy c) = Done (WritingPosition (PositionBy (colName c)))
+writingDesc _ Positioned = Done WritingPosition
 
 specTypes : AttrSpec h t -> List TypeDecl
 specTypes (Computed ft e) = typeDecls ft ++ usedTypes (uses (built (e TupleRow)))
@@ -281,7 +278,7 @@ baseRelation h wm specs key extra =
       q = headingRelation h in
   MkRelationDecl (Done (typedOfAttrs specs)) (baseAttributes at specs) (colsNames (key TupleRow))
     (MkDecl at
-      (lift3 (\n, w, as => NodeRelation (MkRelation n (colsNamesNE (key TupleRow)) (DefinitionBase w as)))
+      (lift3 (\n, w, as => NodeRelation (MkRelation n (DefinitionBase (colsNamesNE (key TupleRow)) w as)))
         (nameOf at "a relation" (name q)) wm
         (nonEmptyOf at "the attributes of a relation" (baseAttributes at specs)))
       (typesUsed (attrSpecsTypes specs ++ extra)))
@@ -422,7 +419,7 @@ constant h types key tuples =
   let at = relationPath h in
   MkRelationDecl (Done types) [] (colsNames (key TupleRow))
     (MkDecl at
-      (lift3 (\n, hd, ts => NodeRelation (MkRelation n (colsNamesNE (key TupleRow)) (DefinitionDerived hd (RelValues hd ts))))
+      (lift3 (\n, hd, ts => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd (RelValues hd ts))))
         (nameOf at "a relation" (name (headingRelation h))) (headingDescs at "the heading of a constant relation" types)
         (gatherAll (tupleDesc at) tuples))
       (typesUsed (specsTypes types ++ concatMap tupleTypes tuples)))

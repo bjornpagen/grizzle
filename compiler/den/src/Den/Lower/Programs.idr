@@ -574,10 +574,10 @@ distinctNames at stem ns = case twice ns of
 ||| relation (so a key conflict of any den write discloses no row the writer cannot read), reading a derived one.
 grantsOf : Name -> RelationDesc -> List PolicyDesc
 grantsOf w r = case r.definition of
-  DefinitionBase _ as => [MkPolicy w r.name (RuleInsert PolicyAll), MkPolicy w r.name (RuleRead (neMap (.name) as) PolicyAll)]
-  DefinitionDerived h _ => [MkPolicy w r.name (RuleRead (neMap (.name) h) PolicyAll)]
+  DefinitionBase _ _ as => [MkPolicy w r.name (RuleInsert PolicyAll), MkPolicy w r.name (RuleRead (neMap (.name) as) PolicyAll)]
+  DefinitionDerived _ h _ => [MkPolicy w r.name (RuleRead (neMap (.name) h) PolicyAll)]
   -- den declares no imported relation, so its writer is granted none
-  DefinitionImported _ _ => []
+  DefinitionImported _ _ _ => []
 
 flowDecls : List UpdateProgramDesc -> List QueryDesc -> JsonPath -> CheckedFlow -> Outcome FlowDecls
 flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>

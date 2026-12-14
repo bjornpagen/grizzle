@@ -421,20 +421,35 @@ const attributesNamed = (
 const fieldRow = <H extends Heading>(heading: H): Row<H> =>
 	rowOfHeading(heading, (attribute) => ({ kind: "field", attribute }))
 
-const relationValue = <N extends string, H extends Heading, M extends Mode>(
+/** A declared key's attributes, or the engine's to infer (a derived relation's alone). */
+type KeyGiven<H extends Heading, K extends D.DerivedKey> = K extends { readonly kind: "declared" }
+	? { readonly kind: "declared"; readonly key: (row: Row<H>) => ReadonlyArray<Field<Ty, string>> }
+	: { readonly kind: "inferred" }
+
+const relationValue = <N extends string, H extends Heading, M extends Mode, K extends D.DerivedKey>(
 	span: SourceSpan,
 	name: N,
 	heading: H,
 	mode: M,
-
-	key: (row: Row<H>) => ReadonlyArray<Field<Ty, string>>,
+	key: KeyGiven<H, K>,
 	refusals: ReadonlyArray<Refusal>,
-	definition: Lowering<(entries: HeadingOf) => D.Definition>
+	definition: Lowering<(l: Lower, key: K) => D.Definition>
 ): Relation<N, H, M> => {
-	const h = headingOf(heading, span, `relation ${name}`)
 	const row = fieldRow(heading)
-	const k = attributesNamed(row, key(row), span, `relation ${name}'s key`)
+	const k =
+		key.kind === "declared"
+			? attributesNamed(row, key.key(row), span, `relation ${name}'s key`)
+			: { attributes: [], refusals: [] }
 	const ks = nonEmptyOf(k.attributes)
+	const keyed: Lowering<K> =
+		key.kind === "inferred"
+			? { kind: "lowers", lower: () => recordAs<K>({ kind: "inferred" }) }
+			: ks.kind === "nonEmpty"
+				? ((attributes: D.NonEmpty<string>) => ({
+						kind: "lowers" as const,
+						lower: () => recordAs<K>({ kind: "declared", attributes })
+					}))(ks.items)
+				: { kind: "refused" }
 	const self: Relation<N, H, M> = {
 		member: true,
 		name,
@@ -452,39 +467,90 @@ const relationValue = <N extends string, H extends Heading, M extends Mode>(
 			memberLocus,
 			name,
 			span,
-			[...h.refusals, ...k.refusals, ...refusals],
-			h.entries.kind === "nonEmpty" && ks.kind === "nonEmpty"
-				? ((entries: HeadingOf, keyItems: D.NonEmpty<string>) =>
-						thenLower(definition, (l, define) => ({
+			[
+				...k.refusals,
+				...refusedWhen(
+					key.kind === "declared" && ks.kind === "empty",
+					"GZ0101",
+					span,
+					`relation ${name}'s key needs at least one attribute`
+				),
+				...refusals
+			],
+			keyed.kind === "lowers" && definition.kind === "lowers"
+				? ((keyOf: (l: Lower) => K, define: (l: Lower) => (l: Lower, key: K) => D.Definition) =>
+						lowers((l) => ({
 							kind: "relation",
-							node: l.spanned({ name, key: keyItems, definition: define(entries) }, span)
-						})))(h.entries.items, ks.items)
+							node: l.spanned({ name, definition: define(l)(l, keyOf(l)) }, span)
+						})))(keyed.lower, definition.lower)
 				: refusedLowering
 		)
 	}
 	return self
 }
 
-const baseOf = (l: Lower, entries: HeadingOf, writeMode: D.WriteMode): D.Definition => {
-	const [[first, firstSpec], ...rest] = entries
-	const attribute = (n: string, spec: FieldType<Ty>): D.BaseAttribute => ({
-		name: n,
-		type: spec.type(l),
-		writing: writingOf(spec, l)
-	})
+type Declared = Extract<D.DerivedKey, { readonly kind: "declared" }>
+
+/** A base relation's definition: its attributes in declared order, each with how it is written, and its key. */
+const baseLowering = <H extends Heading>(
+	heading: H,
+	span: SourceSpan,
+	name: string,
+	writeMode: (l: Lower) => D.WriteMode
+): {
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly definition: Lowering<(l: Lower, key: Declared) => D.Definition>
+} => {
+	const h = headingOf(heading, span, `relation ${name}`)
 	return {
-		kind: "base",
-		writeMode,
-		attributes: [attribute(first, firstSpec), ...rest.map(([n, s]) => attribute(n, s))]
+		refusals: h.refusals,
+		definition:
+			h.entries.kind === "nonEmpty"
+				? ((entries: HeadingOf) => ({
+						kind: "lowers" as const,
+						lower:
+							() =>
+							(l: Lower, key: Declared): D.Definition => {
+								const [[first, firstSpec], ...rest] = entries
+								const attribute = (n: string, spec: FieldType<Ty>): D.BaseAttribute => ({
+									name: n,
+									type: spec.type(l),
+									writing: writingOf(spec, l)
+								})
+								return {
+									kind: "base",
+									key: key.attributes,
+									writeMode: writeMode(l),
+									attributes: [
+										attribute(first, firstSpec),
+										...rest.map(([n, s]) => attribute(n, s))
+									]
+								}
+							}
+					}))(h.entries.items)
+				: { kind: "refused" }
 	}
 }
 
-const baseLowering = (
+const baseRelation = <N extends string, H extends Heading, M extends "insertOnly" | "mutable">(
+	span: SourceSpan,
+	name: N,
+	heading: H,
+	mode: M,
+	key: KeyOf<H>,
 	writeMode: (l: Lower) => D.WriteMode
-): Lowering<(entries: HeadingOf) => D.Definition> => ({
-	kind: "lowers",
-	lower: (l) => (entries) => baseOf(l, entries, writeMode(l))
-})
+): Relation<N, H, M> => {
+	const b = baseLowering(heading, span, name, writeMode)
+	return relationValue<N, H, M, Declared>(
+		span,
+		name,
+		heading,
+		mode,
+		{ kind: "declared", key },
+		b.refusals,
+		b.definition
+	)
+}
 
 /** `g.relation("Item", { id: ItemId, title: g.str.bytes(200) }, (r) => [r.id])`: insert-only, on its own clock. */
 export const relation = <const N extends string, const H extends Heading>(
@@ -492,15 +558,10 @@ export const relation = <const N extends string, const H extends Heading>(
 	heading: H,
 	key: KeyOf<H>
 ): Relation<N, H, "insertOnly"> =>
-	relationValue(
-		here(),
-		name,
-		heading,
-		"insertOnly",
-		key,
-		[],
-		baseLowering(() => ({ kind: "insertOnly", clock: { kind: "own" } }))
-	)
+	baseRelation(here(), name, heading, "insertOnly", key, () => ({
+		kind: "insertOnly",
+		clock: { kind: "own" }
+	}))
 
 /** An insert-only relation on its lock group's clock: its key leads with the group's key, its stamps share the group's head. */
 export const relationUnder = <const N extends string, const H extends Heading>(
@@ -509,15 +570,10 @@ export const relationUnder = <const N extends string, const H extends Heading>(
 	heading: H,
 	key: KeyOf<H>
 ): Relation<N, H, "insertOnly"> =>
-	relationValue(
-		here(),
-		name,
-		heading,
-		"insertOnly",
-		key,
-		[],
-		baseLowering((l) => ({ kind: "insertOnly", clock: { kind: "group", lockGroup: l.ref(group) } }))
-	)
+	baseRelation(here(), name, heading, "insertOnly", key, (l) => ({
+		kind: "insertOnly",
+		clock: { kind: "group", lockGroup: l.ref(group) }
+	}))
 
 /** A relation mutable within its lock group, whose key its key leads with. */
 export const mutable = <const N extends string, const H extends Heading>(
@@ -526,38 +582,10 @@ export const mutable = <const N extends string, const H extends Heading>(
 	heading: H,
 	key: KeyOf<H>
 ): Relation<N, H, "mutable"> =>
-	relationValue(
-		here(),
-		name,
-		heading,
-		"mutable",
-		key,
-		[],
-		baseLowering((l) => ({ kind: "mutable", lockGroup: l.ref(group) }))
-	)
-
-const derivedValue = <N extends string, Tags extends object>(
-	span: SourceSpan,
-	name: N,
-	body: Projected<Tags>,
-	key: (row: Row<ProjectedHeading<Tags>>) => ReadonlyArray<Field<Ty, string>>,
-	refusals: ReadonlyArray<Refusal>
-): Relation<N, ProjectedHeading<Tags>, "derived"> => {
-	const columns = projectionHeading(body, span, `derived relation ${name}`)
-	return relationValue(
-		span,
-		name,
-		columns.heading,
-		"derived",
-		key,
-		[...body.refusals, ...columns.refusals, ...refusals],
-		thenLower(body.rule, (l, rule) => (entries: HeadingOf) => ({
-			kind: "derived",
-			heading: attributesOf(entries, l),
-			body: { kind: "rules", arms: [rule] }
-		}))
-	)
-}
+	baseRelation(here(), name, heading, "mutable", key, (l) => ({
+		kind: "mutable",
+		lockGroup: l.ref(group)
+	}))
 
 /**
  * The rule of a derived relation or a denial reads relations of any layer in tsc (a member cannot name the layer
@@ -565,32 +593,54 @@ const derivedValue = <N extends string, Tags extends object>(
  */
 type MemberRule<Tags> = RuleBody<string, Record<never, never>, Tags>
 
+const derivedValue = <N extends string, Tags extends object, K extends D.DerivedKey>(
+	span: SourceSpan,
+	name: N,
+	body: Projected<Tags>,
+	key: KeyGiven<ProjectedHeading<Tags>, K>
+): Relation<N, ProjectedHeading<Tags>, "derived"> => {
+	const columns = projectionHeading(body, span, `derived relation ${name}`)
+	const h = headingOf(columns.heading, span, `derived relation ${name}`)
+	return relationValue<N, ProjectedHeading<Tags>, "derived", K>(
+		span,
+		name,
+		columns.heading,
+		"derived",
+		key,
+		[...body.refusals, ...columns.refusals, ...h.refusals],
+		h.entries.kind === "nonEmpty"
+			? ((entries: HeadingOf) =>
+					thenLower(body.rule, (_, rule) => (l: Lower, k: K): D.Definition => ({
+						kind: "derived",
+						key: k,
+						heading: attributesOf(entries, l),
+						body: { kind: "rules", arms: [rule] }
+					})))(h.entries.items)
+			: { kind: "refused" }
+	)
+}
+
 /**
  * `g.derivedRelation("OutlineRoots", (r) => ...)`: the tuples of a rule. Its heading is its projection's; its key the
- * one the engine proves of its body, refused where the body proves none or several (then `g.derivedRelationKeyed`
- * states it).
+ * one minimal key the engine proves of its body, refused where the body proves none or several, or a composite one
+ * whose order nothing fixes (then `g.derivedRelationKeyed` states it).
  */
 export const derivedRelation = <const N extends string, Tags extends object>(
 	name: N,
 	body: MemberRule<Tags>
-): Relation<N, ProjectedHeading<Tags>, "derived"> => {
-	const span = here()
-	return derivedValue(span, name, runRule(noParams.scope, body), () => [], [
-		{
-			code: "GZ0108",
-			span,
-			message: `derived relation ${name}'s key is inferred by the engine, which the description cannot state yet: state it with g.derivedRelationKeyed`
-		}
-	])
-}
+): Relation<N, ProjectedHeading<Tags>, "derived"> =>
+	derivedValue(here(), name, runRule(noParams.scope, body), { kind: "inferred" })
 
-/** A derived relation whose key its author states, among the keys its body proves. */
+/** A derived relation whose key its author declares: a minimal key its body proves, which the engine checks. */
 export const derivedRelationKeyed = <const N extends string, Tags extends object>(
 	name: N,
 	body: MemberRule<Tags>,
 	key: KeyOf<ProjectedHeading<Tags>>
 ): Relation<N, ProjectedHeading<Tags>, "derived"> =>
-	derivedValue(here(), name, runRule(noParams.scope, body), key, [])
+	derivedValue<N, Tags, Declared>(here(), name, runRule(noParams.scope, body), {
+		kind: "declared",
+		key
+	})
 
 /** A constant relation's tuple: each attribute a value of its type. */
 export type ConstantTuple<H extends Heading> = { readonly [K in keyof H]: Valued<H[K]["ty"]> }
@@ -607,7 +657,10 @@ export interface Constant<
 	readonly lookupKey: readonly [K, ...Array<K>]
 }
 
-/** `g.constant("Featured", { standard: StandardId }, (r) => [r.standard], [{ standard: StandardId.of("...") }])`. */
+/**
+ * `g.constant("Featured", { standard: StandardId }, (r) => [r.standard], [{ standard: StandardId.of("...") }])`: a
+ * derived relation of fixed tuples, its key declared.
+ */
 export const constant = <
 	const N extends string,
 	const H extends Heading,
@@ -625,13 +678,15 @@ export const constant = <
 	)
 	const attributes = Object.keys(ordered)
 	const cells = tuples.map((t) => attributes.map((a): Valued<Ty> | undefined => t[a]))
-	const constantRelation = relationValue(
+	const h = headingOf(ordered, span, `relation ${name}`)
+	const constantRelation = relationValue<N, H, "derived", Declared>(
 		span,
 		name,
 		ordered,
 		"derived",
-		key,
+		{ kind: "declared", key },
 		[
+			...h.refusals,
 			...cells.flatMap((row) => row.flatMap((c) => (c === undefined ? [] : c.refusals))),
 			...refusedWhen(
 				cells.some((row) => row.includes(undefined)),
@@ -640,21 +695,28 @@ export const constant = <
 				`a tuple of ${name} lacks a value of an attribute`
 			)
 		],
-		{
-			kind: "lowers",
-			lower: (l) => (entries) => ({
-				kind: "derived",
-				heading: attributesOf(entries, l),
-				body: l.spanned(
-					{
-						kind: "values",
-						heading: attributesOf(entries, l),
-						tuples: cells.map((row) => row.flatMap((c) => (c === undefined ? [] : [c.value(l)])))
-					},
-					span
-				)
-			})
-		}
+		h.entries.kind === "nonEmpty"
+			? ((entries: HeadingOf) => ({
+					kind: "lowers" as const,
+					lower:
+						() =>
+						(l: Lower, k: Declared): D.Definition => ({
+							kind: "derived",
+							key: k,
+							heading: attributesOf(entries, l),
+							body: l.spanned(
+								{
+									kind: "values",
+									heading: attributesOf(entries, l),
+									tuples: cells.map((row) =>
+										row.flatMap((c) => (c === undefined ? [] : [c.value(l)]))
+									)
+								},
+								span
+							)
+						})
+				}))(h.entries.items)
+			: { kind: "refused" }
 	)
 	const [first, ...rest] = key(constantRelation.row)
 	return Object.assign(constantRelation, {
@@ -1162,21 +1224,65 @@ export const firstWriterWinsKey = (
 		always((l) => ({ kind: "firstWriterWinsKey", relation: l.ref(relation) }))
 	)
 
+/** How a migration that adds positions numbers the tuples it finds in each group: none may share one, or by an attribute. */
+export interface PositionOrder {
+	readonly order: D.PositionOrder
+	readonly fields: ReadonlyArray<Field<Ty, string>>
+}
+export const unordered: PositionOrder = { order: { kind: "unordered" }, fields: [] }
+/** `g.by(r.when)`: by an attribute of the relation whose positions the constraint owns. */
+export const by = (field: Field<Ty, string>): PositionOrder => ({
+	order: { kind: "by", attribute: field.attribute },
+	fields: [field]
+})
+
+/**
+ * How a dense sequence's, a sequence's or a hierarchy's positions are written: by the caller (`g.callerWritten`, the
+ * constraint checks them), or as the `g.position` attribute the constraint owns (`g.positionWritten(order)`).
+ */
+export interface SequenceWriting {
+	readonly writing: D.SequenceWriting
+	readonly fields: ReadonlyArray<Field<Ty, string>>
+}
+export const callerWritten: SequenceWriting = { writing: { kind: "caller" }, fields: [] }
+export const positionWritten = (order: PositionOrder): SequenceWriting => ({
+	writing: { kind: "position", order: order.order },
+	fields: order.fields
+})
+
+/** The refusals of a sequence writing's order naming an attribute of a relation other than `row`'s. */
+const writingRefusals = (
+	w: SequenceWriting,
+	row: object,
+	span: SourceSpan,
+	what: string
+): ReadonlyArray<Refusal> => attributesNamed(row, w.fields, span, what).refusals
+
 /** A dense sequence: a natural attribute numbering its relation's tuples 0, 1, 2, ... with no gap. */
 export const denseSequence = <H extends Heading>(
 	name: string,
 	disclosure: Disclosure,
 	relation: Relation<string, H, "insertOnly" | "mutable">,
-	attribute: (row: Row<H>) => Field<readonly ["prim", "natural"], keyof H & string>
+	attribute: (row: Row<H>) => Field<readonly ["prim", "natural"], keyof H & string>,
+	writing: (row: Row<H>) => SequenceWriting
 ): Constraint => {
 	const span = here()
 	const f = attribute(relation.row)
+	const w = writing(relation.row)
 	return constraintValue(
 		name,
 		disclosure,
 		span,
-		attributesNamed(relation.row, [f], span, `dense sequence ${name}`).refusals,
-		always((l) => ({ kind: "denseSequence", relation: l.ref(relation), attribute: f.attribute }))
+		[
+			...attributesNamed(relation.row, [f], span, `dense sequence ${name}`).refusals,
+			...writingRefusals(w, relation.row, span, `dense sequence ${name}'s order`)
+		],
+		always((l) => ({
+			kind: "denseSequence",
+			relation: l.ref(relation),
+			attribute: f.attribute,
+			writing: w.writing
+		}))
 	)
 }
 
@@ -1200,23 +1306,32 @@ export const slots = <H extends Heading>(
 }
 
 /** A sequence: each owner's members at positions 0 ... n-1, n its count. */
-export const sequence = (
+export const sequence = <H extends Heading>(
 	name: string,
 	disclosure: Disclosure,
-	member: AnySide,
-	of: Slots
-): Constraint =>
-	constraintValue(
+	member: Side<H, ReadonlyArray<Ty>>,
+	of: Slots,
+	writing: (row: Row<H>) => SequenceWriting
+): Constraint => {
+	const span = here()
+	const w = writing(member.relation.row)
+	return constraintValue(
 		name,
 		disclosure,
-		here(),
-		[...member.refusals, ...of.refusals],
+		span,
+		[
+			...member.refusals,
+			...of.refusals,
+			...writingRefusals(w, member.relation.row, span, `sequence ${name}'s order`)
+		],
 		thenLower(sideLower(member), (_, m) => (l: Lower): D.ConstraintRule => ({
 			kind: "sequence",
 			member: m(l),
-			slots: of.slots(l)
+			slots: of.slots(l),
+			writing: w.writing
 		}))
 	)
+}
 
 /**
  * A hierarchy: a rooted, ordered, acyclic tree whose members are `member`'s tuples, each owner's children at 0 ... n-1,
@@ -1227,23 +1342,31 @@ export const hierarchy = <H extends Heading>(
 	disclosure: Disclosure,
 	member: Side<H, ReadonlyArray<Ty>>,
 	of: Slots,
-	root: KeyOf<H>
+	root: KeyOf<H>,
+	writing: (row: Row<H>) => SequenceWriting
 ): Constraint => {
 	const span = here()
 	const row = member.relation.row
 	const r = attributesNamed(row, root(row), span, `hierarchy ${name}'s root`)
+	const w = writing(row)
 	const rs = nonEmptyOf(r.attributes)
 	return constraintValue(
 		name,
 		disclosure,
 		span,
-		[...member.refusals, ...of.refusals, ...r.refusals],
+		[
+			...member.refusals,
+			...of.refusals,
+			...r.refusals,
+			...writingRefusals(w, row, span, `hierarchy ${name}'s order`)
+		],
 		rs.kind === "nonEmpty"
 			? thenLower(sideLower(member), (_, m) => (l: Lower): D.ConstraintRule => ({
 					kind: "hierarchy",
 					member: m(l),
 					slots: of.slots(l),
-					root: rs.items
+					root: rs.items,
+					writing: w.writing
 				}))
 			: { kind: "refused" }
 	)

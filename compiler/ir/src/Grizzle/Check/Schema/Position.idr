@@ -56,16 +56,17 @@ posOf h n = go 0 (attributes h)
     go i (a :: as) = if attributeName a == n then Found i else go (S i) as
 
 ||| The verdict of a position column (heading position `column`) of `relation`: `keys` its keys as heading positions,
-||| the primary key first, then each declared key; `at` its `writing` node; `o` the order its description states.
+||| the primary key first, then each declared key; `at` its `writing` node; `o` the order its owning constraint states,
+||| at `orderAt` (that constraint's `writing` node).
 export
 checkPosition : (relation : QualName) -> (heading : Heading) -> (keys : NonEmpty (NonEmpty Nat)) -> (column : Nat)
-             -> (at : JsonPath) -> PositionOrderDesc -> Verdict PositionAt
-checkPosition relation heading keys column at o =
+             -> (at : JsonPath) -> (orderAt : JsonPath) -> PositionOrderDesc -> Verdict PositionAt
+checkPosition relation heading keys column at orderAt o =
   let name = case colAt heading column of { Found a => attributeName a; Missing => show column }
       primary = neHead keys
       natural = case colAt heading column of { Found a => attributeTy a == TyNatural; Missing => False }
       refused = \rule => the (Verdict PositionAt) (declinedAt at (PositionRefused relation name rule))
-      byAt = at ++ [AtKey "order", AtKey "attribute"] in
+      byAt = orderAt ++ [AtKey "order", AtKey "attribute"] in
   if not (elem column (neToList primary)) then refused PositionOutsideKey
   else case initLast primary of
     (group, lastCol) =>
@@ -82,7 +83,7 @@ checkPosition relation heading keys column at o =
               else let within = bp :: g :: gs in
                 if any (\k => all (\kc => elem kc within) (neToList k)) (neToList keys)
                   then Accepted (MkPositionAt (MkNonEmpty g gs) (OrderedAt bp))
-                  else declinedAt (at ++ [AtKey "order"])
+                  else declinedAt (orderAt ++ [AtKey "order"])
                          (PositionRefused relation name (PositionByUnkeyed (MkNonEmpty (nameAt g) (map nameAt gs ++ [b.text]))))
   where
     nameAt : Nat -> String

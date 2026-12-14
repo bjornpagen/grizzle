@@ -1,5 +1,5 @@
 ||| The schema description (`SemanticDesc`) and its compile input, node for node as packages/schema's desc.ts states them
-||| (format `grizzle.desc`, version 3). Every node of the document is one type here, named `<node>Desc`; a record keeps
+||| (format `grizzle.desc`, version 7). Every node of the document is one type here, named `<node>Desc`; a record keeps
 ||| the document's member names (`modulePath`, `exportName` and `whereConjuncts` stand for `module`, `export` and
 ||| `where`, which Idris reserves), and a sum has one constructor per `kind`, its members in the document's order.
 |||
@@ -676,8 +676,18 @@ data WriteModeDesc : Type where
   ||| Mutable within the lock group, whose key the relation's key leads with.
   WriteMutable : (lockGroup : Name) -> WriteModeDesc
 
+||| How a migration that adds positions numbers the tuples it finds in each group: none may share one, or by an
+||| attribute.
 public export
 data PositionOrderDesc = PositionUnordered | PositionBy Name
+
+||| How a dense sequence's, a sequence's or a hierarchy's positions are written: by the caller (the constraint checks
+||| them), or as a position attribute the constraint owns (`WritingPosition`), numbered on a migration that adds it by
+||| `order`. A position attribute has exactly one owning constraint.
+public export
+data SequenceWritingDesc : Type where
+  SequenceCaller : SequenceWritingDesc
+  SequencePosition : (order : PositionOrderDesc) -> SequenceWritingDesc
 
 public export
 data WritingDesc : Type where
@@ -688,7 +698,8 @@ data WritingDesc : Type where
   ||| its clock and source).
   WritingStamp : WritingDesc
   WritingComputed : (expr : ExprDesc) -> WritingDesc
-  WritingPosition : (order : PositionOrderDesc) -> WritingDesc
+  ||| A position its sequence constraint owns (SequencePosition).
+  WritingPosition : WritingDesc
 
 public export
 record BaseAttributeDesc where
@@ -706,23 +717,43 @@ record ImportSourceDesc where
   publicationSchema : Name
   publication : Name
 
+||| A derived relation's key: the one minimal key the checker proves of its body, or the author's (a sequence), which
+||| the checker checks the body proves.
+public export
+data DerivedKeyDesc : Type where
+  DerivedKeyInferred : DerivedKeyDesc
+  ||| A sequence.
+  DerivedKeyDeclared : (attributes : NonEmpty Name) -> DerivedKeyDesc
+
+||| A relation's definition, each arm stating its key.
 public export
 data DefinitionDesc : Type where
-  ||| `attributes` a set.
-  DefinitionBase : (writeMode : WriteModeDesc) -> (attributes : NonEmpty BaseAttributeDesc) -> DefinitionDesc
+  ||| `key` a sequence; `attributes` a set.
+  DefinitionBase : (key : NonEmpty Name) -> (writeMode : WriteModeDesc) -> (attributes : NonEmpty BaseAttributeDesc)
+                -> DefinitionDesc
   ||| `heading` a set.
-  DefinitionDerived : (heading : NonEmpty AttributeDesc) -> (body : RelationExprDesc) -> DefinitionDesc
+  DefinitionDerived : (key : DerivedKeyDesc) -> (heading : NonEmpty AttributeDesc) -> (body : RelationExprDesc) -> DefinitionDesc
   ||| Another installation's publication, read-only: the heading (a set) the consumer depends on, each attribute at its
-  ||| exact type, the relation's key one of the publication's.
-  DefinitionImported : (source : ImportSourceDesc) -> (heading : NonEmpty AttributeDesc) -> DefinitionDesc
+  ||| exact type, its key (a sequence) one of the publication's.
+  DefinitionImported : (key : NonEmpty Name) -> (source : ImportSourceDesc) -> (heading : NonEmpty AttributeDesc)
+                    -> DefinitionDesc
 
 public export
 record RelationDesc where
   constructor MkRelation
   name : Name
-  ||| A sequence.
-  key : NonEmpty Name
   definition : DefinitionDesc
+
+||| A relation's key, a sequence: a base or imported relation's own, a derived relation's declared one, and an inferred
+||| key the whole heading in its stated order (the one key the checker proves of every derived relation until it infers
+||| a body's minimal keys).
+public export
+definedKey : RelationDesc -> NonEmpty Name
+definedKey r = case r.definition of
+  DefinitionBase k _ _ => k
+  DefinitionDerived (DerivedKeyDeclared k) _ _ => k
+  DefinitionDerived DerivedKeyInferred hd _ => neMap (.name) hd
+  DefinitionImported k _ _ => k
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.4 Constraints, lock groups, functions
@@ -759,10 +790,11 @@ data ConstraintRuleDesc : Type where
   ||| A denial constraint: its violations are empty.
   RuleDenial : (violations : RelationExprDesc) -> ConstraintRuleDesc
   RuleFirstWriterWinsKey : (relation : Name) -> ConstraintRuleDesc
-  RuleDenseSequence : (relation : Name) -> (attribute : Name) -> ConstraintRuleDesc
-  RuleSequence : (member : SideDesc) -> (slots : SlotsDesc) -> ConstraintRuleDesc
+  RuleDenseSequence : (relation : Name) -> (attribute : Name) -> (writing : SequenceWritingDesc) -> ConstraintRuleDesc
+  RuleSequence : (member : SideDesc) -> (slots : SlotsDesc) -> (writing : SequenceWritingDesc) -> ConstraintRuleDesc
   ||| `root` a sequence.
-  RuleHierarchy : (member : SideDesc) -> (slots : SlotsDesc) -> (root : NonEmpty Name) -> ConstraintRuleDesc
+  RuleHierarchy : (member : SideDesc) -> (slots : SlotsDesc) -> (root : NonEmpty Name) -> (writing : SequenceWritingDesc)
+               -> ConstraintRuleDesc
 
 ||| Whether a write the constraint refuses may disclose that a tuple its caller cannot read exists: `Disclosed` is the
 ||| author's declaration; `Hidden` the engine proves of every write.
@@ -1106,11 +1138,22 @@ methodText : Method -> String
 methodText MethodGet = "GET"
 methodText MethodPost = "POST"
 
+||| A segment of a route's path: a literal text (a non-empty name; describing refuses one holding `/`), or a scalar
+||| parameter of the route's program, by its name.
+public export
+data PathSegmentDesc : Type where
+  PathLiteral : (text : Name) -> PathSegmentDesc
+  PathParam : (name : Name) -> PathSegmentDesc
+
+||| An HTTP route: its method, its path (its segments in order), and the program it calls. A GET binds every parameter
+||| of its program by its path, each a segment exactly once; a POST binds by its path the parameters it names and the
+||| rest by its body.
 public export
 record RouteDesc where
   constructor MkRoute
   method : Method
-  path : String
+  ||| A sequence.
+  path : NonEmpty PathSegmentDesc
   program : Name
 
 public export
@@ -1411,7 +1454,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 6
+formatVersion = 7
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

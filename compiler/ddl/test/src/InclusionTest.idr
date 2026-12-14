@@ -50,8 +50,9 @@ attribute n = "{\"name\":\"" ++ n ++ "\",\"type\":" ++ text ++ ",\"writing\":{\"
 
 relation : String -> List String -> List String -> String
 relation n as ks =
-  "{\"definition\":{\"attributes\":[" ++ joinBy "," (map attribute as) ++ "],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":["
-    ++ joinBy "," (map (\k => "\"" ++ k ++ "\"") ks) ++ "],\"name\":\"" ++ n ++ "\"}"
+  "{\"definition\":{\"attributes\":[" ++ joinBy "," (map attribute as) ++ "],\"key\":["
+    ++ joinBy "," (map (\k => "\"" ++ k ++ "\"") ks)
+    ++ "],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"" ++ n ++ "\"}"
 
 side : String -> List String -> String
 side r cs = "{\"relation\":\"" ++ r ++ "\",\"terms\":[" ++ joinBy "," (map (\c => "{\"attribute\":\"" ++ c ++ "\",\"kind\":\"attribute\"}") cs) ++ "],\"where\":[]}"
@@ -72,7 +73,7 @@ desc ks =
     ++ "],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Metis\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ relation "ItemMode" ["mode", "package", "path", "root"] ["package", "path", "mode"] ++ ","
     ++ relation "Document" ["package", "path", "root", "slug"] ["package", "path"]
-    ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":6}"
+    ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":7}"
 
 checkedOf : List Decl -> Outcome CheckedSchema
 checkedOf ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
@@ -165,8 +166,8 @@ digestInput : String
 digestInput =
   "{\"description\":{\"root\":\"Metis\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Metis\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ "{\"definition\":{\"attributes\":[{\"name\":\"digest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},"
-    ++ "{\"name\":\"note\",\"type\":" ++ text ++ ",\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"digest\"],\"name\":\"Blob\"}"
-    ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":6}"
+    ++ "{\"name\":\"note\",\"type\":" ++ text ++ ",\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"digest\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Blob\"}"
+    ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":7}"
 
 digestObjects : Outcome SchemaObjects
 digestObjects = inputObjects "digest" digestInput
@@ -179,13 +180,13 @@ utf8Input =
     ++ "\"refinements\":[{\"base\":" ++ utf8 4 ++ ",\"check\":{\"kind\":\"none\"},\"name\":\"EncodedBytes\"}],\"relations\":["
     ++ joinBy "," [table "SourceBytes" (utf8 103026754), table "TinyBytes" (utf8 4), table "RawXmlBytes" (utf8 52428800),
                    table "Binary" "{\"bytes\":{\"kind\":\"unbounded\"},\"content\":{\"kind\":\"opaque\"},\"kind\":\"bytea\"}"]
-    ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":6}"
+    ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":7}"
   where
     utf8 : Integer -> String
     utf8 n = "{\"bytes\":{\"bytes\":" ++ show n ++ ",\"kind\":\"atMost\"},\"content\":{\"kind\":\"utf8\"},\"kind\":\"bytea\"}"
     table : String -> String -> String
     table n ty = "{\"definition\":{\"attributes\":[{\"name\":\"bytes\",\"type\":" ++ ty ++ ",\"writing\":{\"kind\":\"caller\"}},"
-      ++ "{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"" ++ n ++ "\"}"
+      ++ "{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"" ++ n ++ "\"}"
 
 export
 utf8Objects : Outcome SchemaObjects
@@ -214,7 +215,7 @@ utf8Unbounded = inputObjects "unbounded UTF-8" (pack (replaceUtf8 (unpack utf8In
 -- QTI's MediaFile (timeback's extension pattern and digest) with a natural: a pattern some text fails is its column's
 -- CHECK over the pattern's ARE, a natural an int8 with its floor.
 mediaFileInput : String
-mediaFileInput = "{\"description\":{\"root\":\"TimebackStored\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"TimebackStored\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"extension\",\"type\":{\"bytes\":{\"bytes\":16,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[{\"flags\":[\"u\"],\"source\":\"^[a-z0-9]+$\"}]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"mediaDigest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"n\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"mediaDigest\"],\"name\":\"MediaFile\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":6}"
+mediaFileInput = "{\"description\":{\"root\":\"TimebackStored\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"TimebackStored\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"extension\",\"type\":{\"bytes\":{\"bytes\":16,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[{\"flags\":[\"u\"],\"source\":\"^[a-z0-9]+$\"}]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"mediaDigest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"n\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"mediaDigest\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"MediaFile\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":7}"
 
 -- The check tags of each column, in order: extension (bytes, nfc, pattern), mediaDigest (sha256), n (natural).
 mediaFileChecks : Outcome SchemaObjects -> Bool
@@ -237,8 +238,8 @@ enumInput only =
     ++ "\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\",\"gone\"]}}],"
     ++ "\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},"
-    ++ "{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":" ++ only ++ "},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"}"
-    ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":6}"
+    ++ "{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":" ++ only ++ "},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}"
+    ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":7}"
 
 export
 enumObjects : Outcome SchemaObjects

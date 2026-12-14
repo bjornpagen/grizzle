@@ -67,7 +67,7 @@ export const theModulePathsRequestMatchesTheQtiProject = property.exhaust(
 							name: "digests",
 							type: {
 								kind: "relation",
-								heading: [{ name: relation.key[0], type: { kind: "sha256" } }]
+								heading: [{ name: relation.definition.key[0], type: { kind: "sha256" } }]
 							}
 						}
 					])

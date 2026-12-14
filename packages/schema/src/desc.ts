@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 6
+export const descVersion = 7
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -296,22 +296,38 @@ export interface SumArm {
  */
 export interface Relation {
 	readonly name: string
-	readonly key: NonEmpty<string>
 	readonly definition: Definition
 }
 
+/**
+ * A relation's definition, each arm stating its key: a base relation's attributes and write mode, its key declared; a
+ * derived relation's body, its heading the body's projection and its key the one the engine proves of the body, or
+ * the author's (which the engine checks the body proves).
+ */
 export type Definition =
 	| {
 			readonly kind: "base"
+			readonly key: NonEmpty<string>
 			readonly writeMode: WriteMode
 			readonly attributes: NonEmpty<BaseAttribute>
 	  }
-	| { readonly kind: "derived"; readonly heading: NonEmpty<Attribute>; readonly body: RelationExpr }
+	| {
+			readonly kind: "derived"
+			readonly key: DerivedKey
+			readonly heading: NonEmpty<Attribute>
+			readonly body: RelationExpr
+	  }
 	| {
 			readonly kind: "imported"
+			readonly key: NonEmpty<string>
 			readonly source: ImportSource
 			readonly heading: NonEmpty<Attribute>
 	  }
+
+/** A derived relation's key: the one minimal key the engine proves of its body, or the author's, a sequence. */
+export type DerivedKey =
+	| { readonly kind: "inferred" }
+	| { readonly kind: "declared"; readonly attributes: NonEmpty<string> }
 
 /** Where an imported relation's rows come from: the publication of the installation whose root is `installation`. */
 export interface ImportSource {
@@ -349,9 +365,9 @@ export type Writing =
 	| { readonly kind: "transactionTime" }
 	| { readonly kind: "stamp" }
 	| { readonly kind: "computed"; readonly expr: Expr }
-	| { readonly kind: "position"; readonly order: PositionOrder }
+	| { readonly kind: "position" }
 
-/** How a migration that adds a position numbers the tuples it finds: none may share a group, or by an attribute. */
+/** How a migration that adds positions numbers the tuples it finds in each group: none may share one, or by an attribute. */
 export type PositionOrder =
 	| { readonly kind: "unordered" }
 	| { readonly kind: "by"; readonly attribute: string }
@@ -401,14 +417,34 @@ export type ConstraintRule =
 	| { readonly kind: "tuple"; readonly relation: string; readonly predicate: Expr }
 	| { readonly kind: "denial"; readonly violations: RelationExpr }
 	| { readonly kind: "firstWriterWinsKey"; readonly relation: string }
-	| { readonly kind: "denseSequence"; readonly relation: string; readonly attribute: string }
-	| { readonly kind: "sequence"; readonly member: Side; readonly slots: Slots }
+	| {
+			readonly kind: "denseSequence"
+			readonly relation: string
+			readonly attribute: string
+			readonly writing: SequenceWriting
+	  }
+	| {
+			readonly kind: "sequence"
+			readonly member: Side
+			readonly slots: Slots
+			readonly writing: SequenceWriting
+	  }
 	| {
 			readonly kind: "hierarchy"
 			readonly member: Side
 			readonly slots: Slots
 			readonly root: NonEmpty<string>
+			readonly writing: SequenceWriting
 	  }
+
+/**
+ * How a dense sequence's, a sequence's or a hierarchy's positions are written: by the caller (the constraint checks
+ * them), or as a position attribute the constraint owns (Writing `position`), with how a migration that adds it
+ * numbers the tuples it finds in each group. A position attribute has exactly one owning constraint.
+ */
+export type SequenceWriting =
+	| { readonly kind: "caller" }
+	| { readonly kind: "position"; readonly order: PositionOrder }
 
 /**
  * A lock group: the tuples of every relation whose key leads with `key`'s attributes, taken as one per key value. A
@@ -973,12 +1009,22 @@ export interface Csp {
 	readonly baseUri: ReadonlyArray<string>
 }
 
-/** An HTTP route: its method and path, and the program it calls. A set. */
+/**
+ * An HTTP route: its method, its path, and the program it calls. A set. A path is its segments in order, each a literal
+ * text or a scalar parameter of the program the segment's text binds; a GET binds every parameter of its program by its
+ * path, so each is a segment exactly once, and a POST binds by its path the parameters its path names and the rest by
+ * its body.
+ */
 export interface Route {
 	readonly method: "GET" | "POST"
-	readonly path: string
+	readonly path: NonEmpty<PathSegment>
 	readonly program: string
 }
+
+/** A segment of a route's path: a literal text, or a parameter of the route's program, by its name. */
+export type PathSegment =
+	| { readonly kind: "literal"; readonly text: string }
+	| { readonly kind: "param"; readonly name: string }
 
 /** A den flow attribute's type: a type of the description, or a literal union of values (den derives its enumeration). */
 export type FlowType =

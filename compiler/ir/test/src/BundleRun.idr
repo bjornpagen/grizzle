@@ -39,17 +39,17 @@ publisher recipient =
   ++ "\"recipients\":[{\"installation\":\"" ++ recipient ++ "\",\"principal\":\"visitor\"}],\"relation\":\"Item\"}],"
   ++ "\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},"
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
-  ++ "\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"}],"
+  ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
   ++ "\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
-  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":6}"
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":7}"
 
 -- The e2e fixture importing Zone, of `heading` (its attributes' canonical text) keyed by `key`, from Qti's Qti.items.
 consumer : String -> String -> String -> String
 consumer heading key =
   replaceFirst "\"name\":\"Tag\"}],\"sums\":"
-    ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[" ++ heading ++ "],\"kind\":\"imported\","
+    ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[" ++ heading ++ "],\"key\":[\"" ++ key ++ "\"],\"kind\":\"imported\","
       ++ "\"source\":{\"installation\":\"Qti\",\"publication\":\"items\",\"publicationSchema\":\"Qti\"}},"
-      ++ "\"key\":[\"" ++ key ++ "\"],\"name\":\"Zone\"}],\"sums\":")
+      ++ "\"name\":\"Zone\"}],\"sums\":")
 
 idInt4 : String
 idInt4 = "{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}"

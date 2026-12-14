@@ -463,7 +463,11 @@ export const importLogins = (
 					const name = naming.name
 					const route: Route = {
 						method: "POST",
-						path: `/${loginName}/${roleName}/${programName}`,
+						path: [
+							{ kind: "literal", text: loginName },
+							{ kind: "literal", text: roleName },
+							{ kind: "literal", text: programName }
+						],
 						program: name
 					}
 					if (naming.kind === "shares") {

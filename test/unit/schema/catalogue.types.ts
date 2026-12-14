@@ -182,3 +182,34 @@ export const toolsRefused = {
 	// @ts-expect-error a text resource is no app view
 	textAsView: g.appView(g.textResource("guide", "text"), g.forApp)
 }
+
+declare const orderLine: g.QueryProgram<{
+	readonly order: typeof g.int8
+	readonly line: typeof g.int4
+}>
+const digestsSpec = g.relationParam({ digest: g.sha256 })
+declare const ordersOf: g.QueryProgram<{
+	readonly buyer: typeof g.uuid
+	readonly digests: typeof digestsSpec
+}>
+
+export const routes = {
+	get: g.route(g.GET, orderLine, (p) => ["orders", p.order, "lines", p.line]),
+	post: g.route(g.POST, ordersOf, (p) => ["buyers", p.buyer, "orders"]),
+	postBare: g.route(g.POST, ordersOf, () => ["orders"])
+}
+
+export const routesRefused = {
+	// @ts-expect-error a GET leaves a parameter unbound
+	unbound: g.route(g.GET, orderLine, (p) => ["orders", p.order]),
+	// @ts-expect-error a parameter bound twice
+	twice: g.route(g.POST, orderLine, (p) => ["orders", p.order, p.order]),
+	// @ts-expect-error a relation parameter is no path segment
+	relationSegment: g.route(g.POST, ordersOf, (p) => ["orders", p.digests]),
+	// @ts-expect-error a GET cannot bind a relation parameter
+	getRelation: g.route(g.GET, ordersOf, (p) => ["buyers", p.buyer]),
+	// @ts-expect-error a parameter the program does not have
+	noSuchParam: g.route(g.GET, orderLine, (p) => [p.order, p.line, p.buyer]),
+	// @ts-expect-error a method is a value
+	methodText: g.route("GET", orderLine, (p) => [p.order, p.line])
+}

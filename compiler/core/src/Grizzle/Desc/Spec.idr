@@ -1271,36 +1271,60 @@ positionOrderCovers PositionUnordered = Refl
 positionOrderCovers (PositionBy _) = Refl
 
 public export
-writingArms : Arms Outer WritingDesc [[], [], [], [ExprDesc], [PositionOrderDesc]]
+writingArms : Arms Outer WritingDesc [[], [], [], [ExprDesc], []]
 writingArms = ACons (arm "caller" (kind none) (\[] => WritingCaller))
             $ ACons (arm "transactionTime" (kind none) (\[] => WritingTransactionTime))
             $ ACons (arm "stamp" (kind none) (\[] => WritingStamp))
             $ ACons (arm "computed" (member "expr" (knot KExpr) $ kind none) (\[e] => WritingComputed e))
-            $ ALast (arm "position"
-                       (kind $ member "order" (obj (sumObj positionOrderArms positionOrderFrom positionOrderInj positionOrderCovers Refl)) none)
-                       (\[o] => WritingPosition o))
+            $ ALast (arm "position" (kind none) (\[] => WritingPosition))
 
 public export
-writingFrom : WritingDesc -> Choice [[], [], [], [ExprDesc], [PositionOrderDesc]]
+writingFrom : WritingDesc -> Choice [[], [], [], [ExprDesc], []]
 writingFrom WritingCaller = Here []
 writingFrom WritingTransactionTime = There (Here [])
 writingFrom WritingStamp = There (There (Here []))
 writingFrom (WritingComputed e) = There (There (There (Here [e])))
-writingFrom (WritingPosition o) = There (There (There (There (Here [o]))))
+writingFrom WritingPosition = There (There (There (There (Here []))))
 
-0 writingInj : (c : Choice [[], [], [], [ExprDesc], [PositionOrderDesc]]) -> writingFrom (injectArms writingArms c) = c
+0 writingInj : (c : Choice [[], [], [], [ExprDesc], []]) -> writingFrom (injectArms writingArms c) = c
 writingInj (Here []) = Refl
 writingInj (There (Here [])) = Refl
 writingInj (There (There (Here []))) = Refl
 writingInj (There (There (There (Here [_])))) = Refl
-writingInj (There (There (There (There (Here [_]))))) = Refl
+writingInj (There (There (There (There (Here []))))) = Refl
 
 0 writingCovers : (x : WritingDesc) -> injectArms writingArms (writingFrom x) = x
 writingCovers WritingCaller = Refl
 writingCovers WritingTransactionTime = Refl
 writingCovers WritingStamp = Refl
 writingCovers (WritingComputed _) = Refl
-writingCovers (WritingPosition _) = Refl
+writingCovers WritingPosition = Refl
+
+public export
+sequenceWritingArms : Arms Outer SequenceWritingDesc [[], [PositionOrderDesc]]
+sequenceWritingArms =
+  ACons (arm "caller" (kind none) (\[] => SequenceCaller))
+  $ ALast (arm "position"
+             (kind $ member "order" (obj (sumObj positionOrderArms positionOrderFrom positionOrderInj positionOrderCovers Refl)) none)
+             (\[o] => SequencePosition o))
+
+public export
+sequenceWritingFrom : SequenceWritingDesc -> Choice [[], [PositionOrderDesc]]
+sequenceWritingFrom SequenceCaller = Here []
+sequenceWritingFrom (SequencePosition o) = There (Here [o])
+
+0 sequenceWritingInj : (c : Choice [[], [PositionOrderDesc]]) -> sequenceWritingFrom (injectArms sequenceWritingArms c) = c
+sequenceWritingInj (Here []) = Refl
+sequenceWritingInj (There (Here [_])) = Refl
+
+0 sequenceWritingCovers : (x : SequenceWritingDesc) -> injectArms sequenceWritingArms (sequenceWritingFrom x) = x
+sequenceWritingCovers SequenceCaller = Refl
+sequenceWritingCovers (SequencePosition _) = Refl
+
+||| A sequence constraint's `writing` member.
+public export
+sequenceWritingS : Spec Outer SequenceWritingDesc
+sequenceWritingS = obj (sumObj sequenceWritingArms sequenceWritingFrom sequenceWritingInj sequenceWritingCovers Refl)
 
 public export
 baseAttributeObj : Obj BaseAttributeDesc
@@ -1318,41 +1342,64 @@ importSourceObj =
     (\(MkImportSource _ _ _) => Refl) Refl
 
 public export
-definitionArms : Arms Outer DefinitionDesc
-  [[NonEmpty BaseAttributeDesc, WriteModeDesc], [RelationExprDesc, NonEmpty AttributeDesc], [NonEmpty AttributeDesc, ImportSourceDesc]]
-definitionArms =
-  ACons (arm "base" (member "attributes" (set1 (obj baseAttributeObj)) $ kind $
-                     member "writeMode" (obj (sumObj writeModeArms writeModeFrom writeModeInj writeModeCovers Refl)) none)
-          (\[as, m] => DefinitionBase m as))
-  $ ACons (arm "derived" (member "body" (knot KRelation) $ member "heading" (set1 (knot KAttribute)) $ kind none)
-            (\[b, h] => DefinitionDerived h b))
-  $ ALast (arm "imported" (member "heading" (set1 (knot KAttribute)) $ kind $ member "source" (obj importSourceObj) none)
-            (\[h, s] => DefinitionImported s h))
+derivedKeyArms : Arms Outer DerivedKeyDesc [[], [NonEmpty Name]]
+derivedKeyArms = ACons (arm "inferred" (kind none) (\[] => DerivedKeyInferred))
+               $ ALast (arm "declared" (member "attributes" (seq1 nameS) $ kind none) (\[as] => DerivedKeyDeclared as))
 
 public export
-definitionFrom : DefinitionDesc
-  -> Choice [[NonEmpty BaseAttributeDesc, WriteModeDesc], [RelationExprDesc, NonEmpty AttributeDesc], [NonEmpty AttributeDesc, ImportSourceDesc]]
-definitionFrom (DefinitionBase m as) = Here [as, m]
-definitionFrom (DefinitionDerived h b) = There (Here [b, h])
-definitionFrom (DefinitionImported s h) = There (There (Here [h, s]))
+derivedKeyFrom : DerivedKeyDesc -> Choice [[], [NonEmpty Name]]
+derivedKeyFrom DerivedKeyInferred = Here []
+derivedKeyFrom (DerivedKeyDeclared as) = There (Here [as])
 
-0 definitionInj : (c : Choice [[NonEmpty BaseAttributeDesc, WriteModeDesc], [RelationExprDesc, NonEmpty AttributeDesc], [NonEmpty AttributeDesc, ImportSourceDesc]])
-               -> definitionFrom (injectArms definitionArms c) = c
-definitionInj (Here [_, _]) = Refl
-definitionInj (There (Here [_, _])) = Refl
-definitionInj (There (There (Here [_, _]))) = Refl
+0 derivedKeyInj : (c : Choice [[], [NonEmpty Name]]) -> derivedKeyFrom (injectArms derivedKeyArms c) = c
+derivedKeyInj (Here []) = Refl
+derivedKeyInj (There (Here [_])) = Refl
+
+0 derivedKeyCovers : (x : DerivedKeyDesc) -> injectArms derivedKeyArms (derivedKeyFrom x) = x
+derivedKeyCovers DerivedKeyInferred = Refl
+derivedKeyCovers (DerivedKeyDeclared _) = Refl
+
+public export
+DefinitionArms : List (List Type)
+DefinitionArms =
+  [ [NonEmpty BaseAttributeDesc, NonEmpty Name, WriteModeDesc], [RelationExprDesc, NonEmpty AttributeDesc, DerivedKeyDesc]
+  , [NonEmpty AttributeDesc, NonEmpty Name, ImportSourceDesc] ]
+
+public export
+definitionArms : Arms Outer DefinitionDesc DefinitionArms
+definitionArms =
+  ACons (arm "base" (member "attributes" (set1 (obj baseAttributeObj)) $ member "key" (seq1 nameS) $ kind $
+                     member "writeMode" (obj (sumObj writeModeArms writeModeFrom writeModeInj writeModeCovers Refl)) none)
+          (\[as, k, m] => DefinitionBase k m as))
+  $ ACons (arm "derived" (member "body" (knot KRelation) $ member "heading" (set1 (knot KAttribute)) $
+                          member "key" (obj (sumObj derivedKeyArms derivedKeyFrom derivedKeyInj derivedKeyCovers Refl)) $ kind none)
+            (\[b, h, k] => DefinitionDerived k h b))
+  $ ALast (arm "imported" (member "heading" (set1 (knot KAttribute)) $ member "key" (seq1 nameS) $ kind $
+                           member "source" (obj importSourceObj) none)
+            (\[h, k, s] => DefinitionImported k s h))
+
+public export
+definitionFrom : DefinitionDesc -> Choice DefinitionArms
+definitionFrom (DefinitionBase k m as) = Here [as, k, m]
+definitionFrom (DefinitionDerived k h b) = There (Here [b, h, k])
+definitionFrom (DefinitionImported k s h) = There (There (Here [h, k, s]))
+
+0 definitionInj : (c : Choice DefinitionArms) -> definitionFrom (injectArms definitionArms c) = c
+definitionInj (Here [_, _, _]) = Refl
+definitionInj (There (Here [_, _, _])) = Refl
+definitionInj (There (There (Here [_, _, _]))) = Refl
 
 0 definitionCovers : (x : DefinitionDesc) -> injectArms definitionArms (definitionFrom x) = x
-definitionCovers (DefinitionBase _ _) = Refl
-definitionCovers (DefinitionDerived _ _) = Refl
-definitionCovers (DefinitionImported _ _) = Refl
+definitionCovers (DefinitionBase _ _ _) = Refl
+definitionCovers (DefinitionDerived _ _ _) = Refl
+definitionCovers (DefinitionImported _ _ _) = Refl
 
 public export
 relationObj : Obj RelationDesc
 relationObj =
   recordObj (member "definition" (obj (sumObj definitionArms definitionFrom definitionInj definitionCovers Refl)) $
-             member "key" (seq1 nameS) $ member "name" nameS none)
-    (\[d, k, n] => MkRelation n k d) (\(MkRelation n k d) => [d, k, n]) (\[_, _, _] => Refl) (\(MkRelation _ _ _) => Refl) Refl
+             member "name" nameS none)
+    (\[d, n] => MkRelation n d) (\(MkRelation n d) => [d, n]) (\[_, _] => Refl) (\(MkRelation _ _) => Refl) Refl
 
 -- 2.4 Constraints, lock groups, functions
 
@@ -1393,8 +1440,8 @@ slotsObj = recordObj (member "count" nameS $ member "owner" nameS none)
 public export
 ConstraintRuleArms : List (List Type)
 ConstraintRuleArms =
-  [ [SideDesc], [SideDesc, SideDesc], [ExprDesc, Name], [RelationExprDesc], [Name], [Name, Name], [SideDesc, SlotsDesc]
-  , [SideDesc, NonEmpty Name, SlotsDesc] ]
+  [ [SideDesc], [SideDesc, SideDesc], [ExprDesc, Name], [RelationExprDesc], [Name], [Name, Name, SequenceWritingDesc]
+  , [SideDesc, SlotsDesc, SequenceWritingDesc], [SideDesc, NonEmpty Name, SlotsDesc, SequenceWritingDesc] ]
 
 public export
 constraintRuleArms : Arms Outer ConstraintRuleDesc ConstraintRuleArms
@@ -1404,10 +1451,13 @@ constraintRuleArms =
   $ ACons (arm "tuple" (kind $ member "predicate" (knot KExpr) $ member "relation" nameS none) (\[p, r] => RuleTuple r p))
   $ ACons (arm "denial" (kind $ member "violations" (knot KRelation) none) (\[v] => RuleDenial v))
   $ ACons (arm "firstWriterWinsKey" (kind $ member "relation" nameS none) (\[r] => RuleFirstWriterWinsKey r))
-  $ ACons (arm "denseSequence" (member "attribute" nameS $ kind $ member "relation" nameS none) (\[a, r] => RuleDenseSequence r a))
-  $ ACons (arm "sequence" (kind $ member "member" (obj sideObj) $ member "slots" (obj slotsObj) none) (\[m, s] => RuleSequence m s))
-  $ ALast (arm "hierarchy" (kind $ member "member" (obj sideObj) $ member "root" (seq1 nameS) $ member "slots" (obj slotsObj) none)
-            (\[m, r, s] => RuleHierarchy m s r))
+  $ ACons (arm "denseSequence" (member "attribute" nameS $ kind $ member "relation" nameS $ member "writing" sequenceWritingS none)
+            (\[a, r, w] => RuleDenseSequence r a w))
+  $ ACons (arm "sequence" (kind $ member "member" (obj sideObj) $ member "slots" (obj slotsObj) $ member "writing" sequenceWritingS none)
+            (\[m, s, w] => RuleSequence m s w))
+  $ ALast (arm "hierarchy" (kind $ member "member" (obj sideObj) $ member "root" (seq1 nameS) $ member "slots" (obj slotsObj) $
+                            member "writing" sequenceWritingS none)
+            (\[m, r, s, w] => RuleHierarchy m s r w))
 
 public export
 constraintRuleFrom : ConstraintRuleDesc -> Choice ConstraintRuleArms
@@ -1416,9 +1466,9 @@ constraintRuleFrom (RuleInclusion f t) = There (Here [f, t])
 constraintRuleFrom (RuleTuple r p) = There (There (Here [p, r]))
 constraintRuleFrom (RuleDenial v) = There (There (There (Here [v])))
 constraintRuleFrom (RuleFirstWriterWinsKey r) = There (There (There (There (Here [r]))))
-constraintRuleFrom (RuleDenseSequence r a) = There (There (There (There (There (Here [a, r])))))
-constraintRuleFrom (RuleSequence m s) = There (There (There (There (There (There (Here [m, s]))))))
-constraintRuleFrom (RuleHierarchy m s r) = There (There (There (There (There (There (There (Here [m, r, s])))))))
+constraintRuleFrom (RuleDenseSequence r a w) = There (There (There (There (There (Here [a, r, w])))))
+constraintRuleFrom (RuleSequence m s w) = There (There (There (There (There (There (Here [m, s, w]))))))
+constraintRuleFrom (RuleHierarchy m s r w) = There (There (There (There (There (There (There (Here [m, r, s, w])))))))
 
 0 constraintRuleInj : (c : Choice ConstraintRuleArms) -> constraintRuleFrom (injectArms constraintRuleArms c) = c
 constraintRuleInj (Here [_]) = Refl
@@ -1426,9 +1476,9 @@ constraintRuleInj (There (Here [_, _])) = Refl
 constraintRuleInj (There (There (Here [_, _]))) = Refl
 constraintRuleInj (There (There (There (Here [_])))) = Refl
 constraintRuleInj (There (There (There (There (Here [_]))))) = Refl
-constraintRuleInj (There (There (There (There (There (Here [_, _])))))) = Refl
-constraintRuleInj (There (There (There (There (There (There (Here [_, _]))))))) = Refl
-constraintRuleInj (There (There (There (There (There (There (There (Here [_, _, _])))))))) = Refl
+constraintRuleInj (There (There (There (There (There (Here [_, _, _])))))) = Refl
+constraintRuleInj (There (There (There (There (There (There (Here [_, _, _]))))))) = Refl
+constraintRuleInj (There (There (There (There (There (There (There (Here [_, _, _, _])))))))) = Refl
 
 0 constraintRuleCovers : (x : ConstraintRuleDesc) -> injectArms constraintRuleArms (constraintRuleFrom x) = x
 constraintRuleCovers (RuleKey _) = Refl
@@ -1436,9 +1486,9 @@ constraintRuleCovers (RuleInclusion _ _) = Refl
 constraintRuleCovers (RuleTuple _ _) = Refl
 constraintRuleCovers (RuleDenial _) = Refl
 constraintRuleCovers (RuleFirstWriterWinsKey _) = Refl
-constraintRuleCovers (RuleDenseSequence _ _) = Refl
-constraintRuleCovers (RuleSequence _ _) = Refl
-constraintRuleCovers (RuleHierarchy _ _ _) = Refl
+constraintRuleCovers (RuleDenseSequence _ _ _) = Refl
+constraintRuleCovers (RuleSequence _ _ _) = Refl
+constraintRuleCovers (RuleHierarchy _ _ _ _) = Refl
 
 public export
 constraintObj : Obj ConstraintDesc
@@ -1817,8 +1867,29 @@ resourceCovers (ResourceText _ _) = Refl
 resourceCovers (ResourceApp _ _ _ _) = Refl
 
 public export
+pathSegmentArms : Arms Outer PathSegmentDesc [[Name], [Name]]
+pathSegmentArms = ACons (arm "literal" (kind $ member "text" nameS none) (\[t] => PathLiteral t))
+                $ ALast (arm "param" (kind $ member "name" nameS none) (\[n] => PathParam n))
+
+public export
+pathSegmentFrom : PathSegmentDesc -> Choice [[Name], [Name]]
+pathSegmentFrom (PathLiteral t) = Here [t]
+pathSegmentFrom (PathParam n) = There (Here [n])
+
+0 pathSegmentInj : (c : Choice [[Name], [Name]]) -> pathSegmentFrom (injectArms pathSegmentArms c) = c
+pathSegmentInj (Here [_]) = Refl
+pathSegmentInj (There (Here [_])) = Refl
+
+0 pathSegmentCovers : (x : PathSegmentDesc) -> injectArms pathSegmentArms (pathSegmentFrom x) = x
+pathSegmentCovers (PathLiteral _) = Refl
+pathSegmentCovers (PathParam _) = Refl
+
+public export
 routeObj : Obj RouteDesc
-routeObj = recordObj (member "method" (word methodWords) $ member "path" textS $ member "program" nameS none)
+routeObj =
+  recordObj (member "method" (word methodWords) $
+             member "path" (seq1 (obj (sumObj pathSegmentArms pathSegmentFrom pathSegmentInj pathSegmentCovers Refl))) $
+             member "program" nameS none)
   (\[m, pa, pr] => MkRoute m pa pr) (\(MkRoute m pa pr) => [m, pa, pr]) (\[_, _, _] => Refl) (\(MkRoute _ _ _) => Refl) Refl
 
 public export

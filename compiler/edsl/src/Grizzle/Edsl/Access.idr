@@ -343,18 +343,19 @@ mcp s _ title lr p description apps tools resources =
         <**> nameOf at "an endpoint" s <**> loginRoleName lr <**> principalName p <**> built)
       neutral)
 
-||| An HTTP route: a GET runs a query, a POST any program (`g.route(g.GET, path, program)`).
+||| An HTTP route: its path (its segments, each a literal or a parameter of the program by name), a GET running a
+||| query, a POST any program (`g.route(g.GET, program, (p) => [...])`).
 public export
 data Route : Type where
-  GetRoute : String -> Query sn ps h -> Route
-  PostRoute : String -> Program -> Route
+  GetRoute : NonEmpty PathSegmentDesc -> Query sn ps h -> Route
+  PostRoute : NonEmpty PathSegmentDesc -> Program -> Route
 
 export
-get : String -> Query sn ps h -> Route
+get : NonEmpty PathSegmentDesc -> Query sn ps h -> Route
 get = GetRoute
 
 export
-post : IsProgram a => String -> a -> Route
+post : IsProgram a => NonEmpty PathSegmentDesc -> a -> Route
 post path prog = PostRoute path (programOf prog)
 
 routeDesc : Route -> Outcome RouteDesc

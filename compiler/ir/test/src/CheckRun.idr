@@ -130,7 +130,7 @@ mutableSide : String -> NonEmpty (String, TypeDesc) -> ResolvedSide
 mutableSide rel cols =
   let attr : (String, TypeDesc) -> BaseAttributeDesc
       attr (a, t) = MkBaseAttribute (nameOf a) t WritingCaller
-      r = MkRelation (nameOf rel) (neMap (\(a, _) => nameOf a) cols) (DefinitionBase (WriteMutable (nameOf "G")) (neMap attr cols))
+      r = MkRelation (nameOf rel) (DefinitionBase (neMap (\(a, _) => nameOf a) cols) (WriteMutable (nameOf "G")) (neMap attr cols))
   in MkResolvedSide (MkQualName (MkSchemaName "s") rel) r
        (neMap (\(a, t) => MkSideColumn a 0 t) cols) AllRows AttributesOnly
   where

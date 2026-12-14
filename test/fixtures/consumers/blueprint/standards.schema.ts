@@ -271,7 +271,13 @@ const itemStandardsAreItems = g.inclusion(
 	g.on(Items, (i) => [i.release, i.id]),
 	g.on(StandardItem, (i) => [i.release, i.id])
 )
-const childrenDense = g.denseSequence("childrenDense", g.hidden, StandardChild, (c) => c.at)
+const childrenDense = g.denseSequence(
+	"childrenDense",
+	g.hidden,
+	StandardChild,
+	(c) => c.at,
+	() => g.callerWritten
+)
 const edgeOnce = g.key(
 	"edgeOnce",
 	g.hidden,
@@ -314,7 +320,8 @@ const outlineChildrenDense = g.denseSequence(
 	"outlineChildrenDense",
 	g.hidden,
 	OutlineMember,
-	(m) => m.at
+	(m) => m.at,
+	() => g.callerWritten
 )
 const outlineOfFramework = g.inclusion(
 	"outlineOfFramework",

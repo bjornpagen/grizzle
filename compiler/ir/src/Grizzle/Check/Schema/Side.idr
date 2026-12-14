@@ -45,9 +45,9 @@ numbered n (x :: xs) = (n, x) :: numbered (S n) xs
 -- The attributes of a relation's row.
 rowAttributes : RelationDesc -> List String
 rowAttributes r = case r.definition of
-  DefinitionBase _ attrs => map (\a => a.name.text) (neToList attrs)
-  DefinitionDerived heading _ => map (\a => a.name.text) (neToList heading)
-  DefinitionImported _ heading => map (\a => a.name.text) (neToList heading)
+  DefinitionBase _ _ attrs => map (\a => a.name.text) (neToList attrs)
+  DefinitionDerived _ heading _ => map (\a => a.name.text) (neToList heading)
+  DefinitionImported _ _ heading => map (\a => a.name.text) (neToList heading)
 
 ||| A side's selection over its relation, `at` the side's `where` node, as constraint `c` states it: every conjunct
 ||| row-local, or every refusal of those that are not.

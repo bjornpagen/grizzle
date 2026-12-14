@@ -25,7 +25,7 @@ boolT : TypeDesc
 boolT = TypeScalar ScalarBool
 
 baseRel : RelationDesc
-baseRel = MkRelation base (MkNonEmpty x []) (DefinitionBase (WriteInsertOnly ClockOwnRows)
+baseRel = MkRelation base (DefinitionBase (MkNonEmpty x []) (WriteInsertOnly ClockOwnRows)
             (MkNonEmpty (MkBaseAttribute x boolT WritingCaller) [MkBaseAttribute y boolT WritingCaller]))
 
 heading : NonEmpty AttributeDesc
@@ -41,7 +41,7 @@ rule : RuleDesc
 rule = ruleOver base
 
 derivedNamed : Name -> NonEmpty Name -> RelationExprDesc -> RelationDesc
-derivedNamed n key body = MkRelation n key (DefinitionDerived heading body)
+derivedNamed n key body = MkRelation n (DefinitionDerived (DerivedKeyDeclared key) heading body)
 
 derived : NonEmpty Name -> RelationExprDesc -> RelationDesc
 derived = derivedNamed view
@@ -115,7 +115,7 @@ derivedChecks = do
                            (RelRecursive heading (MkNonEmpty rule []) (MkNonEmpty selfRule []))]))
   d12 <- check "a heading naming an attribute twice is refused once, at the second"
           (length (filter (\k => case k of { DuplicateAttribute _ "x" => True; _ => False })
-             (kinds [MkRelation view (MkNonEmpty x []) (DefinitionDerived (MkNonEmpty (MkAttribute x boolT) [MkAttribute x boolT])
+             (kinds [MkRelation view (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty x [])) (MkNonEmpty (MkAttribute x boolT) [MkAttribute x boolT])
                                                          (RelRules (MkNonEmpty rule [])))])) == 1)
   d13 <- check "a tuple constraint over a derived relation is refused, never a table CHECK (Build's internal error unreachable)"
           (case checkSchema (inputOf $ describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]

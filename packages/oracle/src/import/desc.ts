@@ -14,6 +14,7 @@ import {
 	type LoginRole,
 	type NonEmpty,
 	type Ordering,
+	type PositionOrder,
 	type Projected,
 	type Query,
 	type Relation,
@@ -126,12 +127,8 @@ const writingOf = (g: Gather, leaves: Leaves, writing: Json): Writing => {
 			return { kind: "caller" }
 		case "generated":
 			return { kind: "computed", expr: exprOf(g, leaves, at(writing, "expr")) }
-		case "place": {
-			const order = at(writing, "order")
-			return kindOf(order) === "unordered"
-				? { kind: "position", order: { kind: "unordered" } }
-				: { kind: "position", order: { kind: "by", attribute: textAt(order, "field") } }
-		}
+		case "place":
+			return { kind: "position" }
 		case "drawn":
 			approximate(g, "a drawn position written by its caller, held by its sequence or hierarchy")
 			return { kind: "caller" }
@@ -907,14 +904,39 @@ export const importDesc = (shared: Json): Imported => {
 	}
 	const allGroups = Arr.flatMap(Arr.fromIterable(lockGroups.values()), (b) => b)
 
+	/**
+	 * Each v1 place (a position its relation stamps), by its layer, with the order v1 numbers a migration's stored
+	 * tuples by: its owning dense sequence states it (a v1 series over it, else one the import adds).
+	 */
+	const places = new Map<
+		string,
+		Array<{ readonly relation: string; readonly attribute: string; readonly order: PositionOrder }>
+	>()
 	const relations = new Map<string, Array<Built<Relation>>>()
 	for (const layer of layers) {
 		const built: Array<Built<Relation>> = []
+		const placed: Array<{ readonly relation: string; readonly attribute: string; readonly order: PositionOrder }> =
+			[]
+		places.set(textAt(layer, "name"), placed)
 		for (const r of listAt(layer, "relations")) {
 			const name = textAt(r, "name")
 			const g = within(top, `relation ${name}`)
 			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts }
 			if (kindOf(r) === "relation") {
+				for (const [field, f] of entriesAt(r, "fields")) {
+					const writing = at(f, "writing")
+					if (kindOf(writing) === "place") {
+						const order = at(writing, "order")
+						placed.push({
+							relation: name,
+							attribute: field,
+							order:
+								kindOf(order) === "unordered"
+									? { kind: "unordered" }
+									: { kind: "by", attribute: textAt(order, "field") }
+						})
+					}
+				}
 				const attributes = Arr.map(entriesAt(r, "fields"), ([field, f]): BaseAttribute => ({
 					name: field,
 					type: typeOf(g, named, at(f, "type")),
@@ -942,9 +964,9 @@ export const importDesc = (shared: Json): Imported => {
 					declaration: g.declaration,
 					value: {
 						name,
-						key,
 						definition: {
 							kind: "base",
+							key,
 							writeMode:
 								mutable.has(name) && Option.isSome(group)
 									? { kind: "mutable", lockGroup: group.value.value.name }
@@ -978,8 +1000,12 @@ export const importDesc = (shared: Json): Imported => {
 					declaration: g.declaration,
 					value: {
 						name,
-						key,
-						definition: { kind: "derived", heading, body: { kind: "values", heading, tuples } }
+						definition: {
+							kind: "derived",
+							key: { kind: "declared", attributes: key },
+							heading,
+							body: { kind: "values", heading, tuples }
+						}
 					},
 					reads: enumerationsIn(heading)
 				})
@@ -1033,19 +1059,20 @@ export const importDesc = (shared: Json): Imported => {
 		const heading = headingOf(g, rules.heading)
 		headings.set(name, new Map(Arr.map(heading, (a) => [a.name, a.type] as const)))
 		const stated = keyStatements.get(name)
-		const key: ReadonlyArray<string> =
-			stated ??
-			(() => {
-				approximate(g, "a derived relation keyed by its whole heading")
-				return Arr.map(heading, (a) => a.name)
-			})()
 		const built = relations.get(layerName) ?? []
 		built.push({
 			declaration: g.declaration,
 			value: {
 				name,
-				key: Arr.isReadonlyArrayNonEmpty(key) ? key : [heading[0].name],
-				definition: { kind: "derived", heading, body: rules.body }
+				definition: {
+					kind: "derived",
+					key:
+						stated !== undefined && Arr.isReadonlyArrayNonEmpty(stated)
+							? { kind: "declared", attributes: stated }
+							: { kind: "inferred" },
+					heading,
+					body: rules.body
+				}
 			},
 			reads: [...rules.reads, ...enumerationsIn(heading)]
 		})
@@ -1159,6 +1186,9 @@ export const importDesc = (shared: Json): Imported => {
 	for (const [layer, first] of Arr.zip(layers, firsts)) {
 		const built: Array<Built<Constraint>> = []
 		const layerName = textAt(layer, "name")
+		const placed = places.get(layerName) ?? []
+		/** The places a v1 series owns; the import adds a dense sequence owning each other one. */
+		const owned = new Set<(typeof placed)[number]>()
 		for (const [j, s] of Arr.map(
 			listAt(layer, "statements"),
 			(statement, n) => [n, statement] as const
@@ -1226,6 +1256,12 @@ export const importDesc = (shared: Json): Imported => {
 				}
 				case "series": {
 					const name = named1("dense")
+					const relation = textAt(s, "relation")
+					const attribute = textAt(s, "field")
+					const place = Arr.findFirst(placed, (p) => p.relation === relation && p.attribute === attribute)
+					if (Option.isSome(place)) {
+						owned.add(place.value)
+					}
 					built.push({
 						declaration: `constraint ${name}`,
 						value: {
@@ -1233,11 +1269,14 @@ export const importDesc = (shared: Json): Imported => {
 							disclosure: "hidden",
 							rule: {
 								kind: "denseSequence",
-								relation: textAt(s, "relation"),
-								attribute: textAt(s, "field")
+								relation,
+								attribute,
+								writing: Option.isSome(place)
+									? { kind: "position", order: place.value.order }
+									: { kind: "caller" }
 							}
 						},
-						reads: [textAt(s, "relation")]
+						reads: [relation]
 					})
 					break
 				}
@@ -1259,7 +1298,8 @@ export const importDesc = (shared: Json): Imported => {
 								slots: {
 									owner: textAt(at(s, "slots"), "owner"),
 									count: textAt(at(s, "slots"), "count")
-								}
+								},
+								writing: { kind: "caller" }
 							}
 						},
 						reads: [textAt(member, "relation"), textAt(at(s, "slots"), "owner")]
@@ -1287,7 +1327,8 @@ export const importDesc = (shared: Json): Imported => {
 									owner: textAt(at(s, "slots"), "owner"),
 									count: textAt(at(s, "slots"), "count")
 								},
-								root: treeRoot
+								root: treeRoot,
+								writing: { kind: "caller" }
 							}
 						},
 						reads: [textAt(member, "relation"), textAt(at(s, "slots"), "owner")]
@@ -1303,6 +1344,25 @@ export const importDesc = (shared: Json): Imported => {
 		}
 		for (const f of listAt(layer, "functions")) {
 			gap(within(top, `function ${textAt(f, "name")}`), "a declared function")
+		}
+		for (const place of placed) {
+			if (!owned.has(place)) {
+				const name = `place_${place.relation}_${place.attribute}`
+				built.push({
+					declaration: `constraint ${name}`,
+					value: {
+						name,
+						disclosure: "hidden",
+						rule: {
+							kind: "denseSequence",
+							relation: place.relation,
+							attribute: place.attribute,
+							writing: { kind: "position", order: place.order }
+						}
+					},
+					reads: [place.relation]
+				})
+			}
 		}
 		constraints.set(layerName, built)
 	}

@@ -213,9 +213,9 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 
 const relation = rec({
 	name: str,
-	key: seq1(str),
 	definition: sum({
 		base: {
+			key: seq1(str),
 			writeMode: sum({
 				insertOnly: { clock: sum({ own: {}, group: { lockGroup: str } }) },
 				mutable: { lockGroup: str }
@@ -229,17 +229,27 @@ const relation = rec({
 						transactionTime: {},
 						stamp: {},
 						computed: { expr },
-						position: { order: sum({ unordered: {}, by: { attribute: str } }) }
+						position: {}
 					})
 				})
 			)
 		},
-		derived: { heading: set1(attribute), body: relationExpr },
+		derived: {
+			key: sum({ inferred: {}, declared: { attributes: seq1(str) } }),
+			heading: set1(attribute),
+			body: relationExpr
+		},
 		imported: {
+			key: seq1(str),
 			source: rec({ installation: str, publicationSchema: str, publication: str }),
 			heading: set1(attribute)
 		}
 	})
+})
+
+const sequenceWriting = sum({
+	caller: {},
+	position: { order: sum({ unordered: {}, by: { attribute: str } }) }
 })
 
 const constraint = rec({
@@ -251,9 +261,9 @@ const constraint = rec({
 		tuple: { relation: str, predicate: expr },
 		denial: { violations: relationExpr },
 		firstWriterWinsKey: { relation: str },
-		denseSequence: { relation: str, attribute: str },
-		sequence: { member: side, slots },
-		hierarchy: { member: side, slots, root: seq1(str) }
+		denseSequence: { relation: str, attribute: str, writing: sequenceWriting },
+		sequence: { member: side, slots, writing: sequenceWriting },
+		hierarchy: { member: side, slots, root: seq1(str), writing: sequenceWriting }
 	})
 })
 
@@ -406,7 +416,13 @@ const schema = rec({
 				name: str,
 				loginRole: str,
 				principal: str,
-				routes: set1(rec({ method: oneOf(["GET", "POST"]), path: str, program: str }))
+				routes: set1(
+					rec({
+						method: oneOf(["GET", "POST"]),
+						path: seq1(sum({ literal: { text: str }, param: { name: str } })),
+						program: str
+					})
+				)
 			}
 		})
 	),

@@ -147,20 +147,20 @@ rConstraint c = MkConstraint c.name c.disclosure (rule c.rule)
     rule (RuleInclusion f t) = RuleInclusion (rSide f) (rSide t)
     rule (RuleTuple r p) = RuleTuple r (rExpr p)
     rule (RuleDenial v) = RuleDenial (rRel v)
-    rule (RuleSequence m s) = RuleSequence (rSide m) s
-    rule (RuleHierarchy m s r) = RuleHierarchy (rSide m) s r
+    rule (RuleSequence m s w) = RuleSequence (rSide m) s w
+    rule (RuleHierarchy m s r w) = RuleHierarchy (rSide m) s r w
     rule r = r
 
 rRelation : RelationDesc -> RelationDesc
-rRelation r = MkRelation r.name r.key (def r.definition)
+rRelation r = MkRelation r.name (def r.definition)
   where
     writing : WritingDesc -> WritingDesc
     writing (WritingComputed e) = WritingComputed (rExpr e)
     writing w = w
     def : DefinitionDesc -> DefinitionDesc
-    def (DefinitionBase m as) = DefinitionBase m (revNE (mapNE (\a => MkBaseAttribute a.name (rType a.type) (writing a.writing)) as))
-    def (DefinitionDerived h b) = DefinitionDerived (revNE (mapNE rAttr h)) (rRel b)
-    def (DefinitionImported s h) = DefinitionImported s (revNE (mapNE rAttr h))
+    def (DefinitionBase k m as) = DefinitionBase k m (revNE (mapNE (\a => MkBaseAttribute a.name (rType a.type) (writing a.writing)) as))
+    def (DefinitionDerived k h b) = DefinitionDerived k (revNE (mapNE rAttr h)) (rRel b)
+    def (DefinitionImported k s h) = DefinitionImported k s (revNE (mapNE rAttr h))
 
 rTuples : PolicyTuplesDesc -> PolicyTuplesDesc
 rTuples (PolicyWhere p) = PolicyWhere (rExpr p)
@@ -555,21 +555,23 @@ constraints : List ConstraintDesc
 constraints =
   zipWith (\i, r => MkConstraint (nm ("c" ++ show i)) (if i == 0 then Disclosed else Hidden) r) [the Nat 0 .. 10]
     [ RuleKey side, RuleInclusion side side, RuleTuple (nm "T") pred, RuleDenial body, RuleFirstWriterWinsKey (nm "T")
-    , RuleDenseSequence (nm "T") (nm "n"), RuleSequence side slots, RuleHierarchy side slots (ne (nm "b") [nm "a"]) ]
+    , RuleDenseSequence (nm "T") (nm "n") SequenceCaller, RuleSequence side slots (SequencePosition PositionUnordered)
+    , RuleHierarchy side slots (ne (nm "b") [nm "a"]) (SequencePosition (PositionBy (nm "a"))) ]
 
 relations : List RelationDesc
 relations =
-  [ MkRelation (nm "B") (ne (nm "z") [nm "a"])
-      (DefinitionBase (WriteMutable (nm "G"))
+  [ MkRelation (nm "B")
+      (DefinitionBase (ne (nm "z") [nm "a"]) (WriteMutable (nm "G"))
         (ne (MkBaseAttribute (nm "a") text WritingCaller)
             [ MkBaseAttribute (nm "b") (TypeScalar ScalarTimestamp) WritingTransactionTime
             , MkBaseAttribute (nm "c") (TypeScalar ScalarInt4) (WritingComputed pred)
-            , MkBaseAttribute (nm "d") (TypeScalar ScalarInt4) (WritingPosition PositionUnordered)
-            , MkBaseAttribute (nm "e") (TypeScalar ScalarInt4) (WritingPosition (PositionBy (nm "a")))
+            , MkBaseAttribute (nm "d") (TypeScalar ScalarInt4) WritingPosition
+            , MkBaseAttribute (nm "e") (TypeScalar ScalarInt4) WritingPosition
             , MkBaseAttribute (nm "f") (TypeScalar ScalarInt8) WritingStamp ]))
-  , MkRelation (nm "I") (ne (nm "a") []) (DefinitionBase (WriteInsertOnly (ClockUnderGroup (nm "G"))) (ne (MkBaseAttribute (nm "a") text WritingCaller) []))
-  , MkRelation (nm "D") (ne (nm "a") []) (DefinitionDerived heading body)
-  , MkRelation (nm "X") (ne (nm "a") []) (DefinitionImported (MkImportSource (nm "Qti") (nm "Qti") (nm "items")) heading) ]
+  , MkRelation (nm "I") (DefinitionBase (ne (nm "a") []) (WriteInsertOnly (ClockUnderGroup (nm "G"))) (ne (MkBaseAttribute (nm "a") text WritingCaller) []))
+  , MkRelation (nm "D") (DefinitionDerived DerivedKeyInferred heading body)
+  , MkRelation (nm "K") (DefinitionDerived (DerivedKeyDeclared (ne (nm "b") [nm "a"])) heading body)
+  , MkRelation (nm "X") (DefinitionImported (ne (nm "a") []) (MkImportSource (nm "Qti") (nm "Qti") (nm "items")) heading) ]
 
 params : List ParamDesc
 params =
@@ -651,7 +653,7 @@ schema n bases =
                (UiViewless VisibleModel) ])
         [ResourceText (nm "doc") "hi", ResourceApp (nm "view") "<p>" csp BorderPrefers, ResourceApp (nm "v2") "<p>" csp BorderNone]
     , EndpointMcp (nm "m2") "" (nm "web") (nm "P") "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (ConfirmElicit "" []) UiNone) []) []
-    , EndpointHttp (nm "h") (nm "web") (nm "P") (ne (MkRoute MethodPost "/u" (nm "U")) [MkRoute MethodGet "/q" (nm "Q0")]) ]
+    , EndpointHttp (nm "h") (nm "web") (nm "P") (ne (MkRoute MethodPost (ne (PathLiteral (nm "u")) []) (nm "U")) [MkRoute MethodGet (ne (PathLiteral (nm "q")) [PathParam (nm "x")]) (nm "Q0")]) ]
     [flow]
     [MkWatch (nm "w") (nm "Q1") (si 1000), MkWatch (nm "fresh") (nm "Q2") (si 50)]
 

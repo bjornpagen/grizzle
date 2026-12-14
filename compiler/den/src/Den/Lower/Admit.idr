@@ -63,9 +63,9 @@ rowsOf at ns f inputs q =
   where
     attributesOf : RelationDesc -> List BaseAttributeDesc
     attributesOf rel = case rel.definition of
-      DefinitionBase _ as => neToList as
-      DefinitionDerived _ _ => []
-      DefinitionImported _ _ => []
+      DefinitionBase _ _ as => neToList as
+      DefinitionDerived _ _ _ => []
+      DefinitionImported _ _ _ => []
 
 ||| The flow's admission program, if it has a commanded root: one change a relation it writes.
 export

@@ -115,6 +115,8 @@ constraintIdent d = case constraintRole d of
     OverlapKeyOf r k => overlapKeyIdent r k
     InclusionOf child _ => andThen (user (declName child).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName d).name))
     TupleOf r _ => andThen (user (declName r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName d).name))
+    -- a dense sequence owning a position is held by the stamp and the primary key (group, position) it ends
+    DenseSequenceOf r _ => primaryKeyOf r
   where
     enforcedBy : (r : Decl s DeclRelation) -> Decl s DeclConstraint -> Outcome SqlIdent
     enforcedBy r k = case uniqueHolding r k of

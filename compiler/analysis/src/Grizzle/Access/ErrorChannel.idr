@@ -173,6 +173,8 @@ relationConstraints cs q = case lookupDecl cs DeclRelation q.name of
       -- a set-wise inclusion is judged by its commit probe (Plan.Catalogue), its violation the probe's own refusal
       InclusionOf _ (SetWise _) => []
       TupleOf r' _ => if mine r r' then [TupleOf (declPath d)] else []
+      -- a dense sequence owning a position is held by the stamp and the primary key: no write violates it
+      DenseSequenceOf _ _ => []
 
 ||| The constraints one change can violate. Every change but a delete counts as touching every constraint of its
 ||| relation: a change may recompute filled or computed attributes beside the ones it assigns.

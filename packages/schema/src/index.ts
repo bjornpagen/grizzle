@@ -143,6 +143,10 @@ export {
 	fromTokenClaim,
 	hidden,
 	hierarchy,
+	by,
+	callerWritten,
+	positionWritten,
+	unordered,
 	immutable,
 	inclusion,
 	key,
@@ -467,15 +471,16 @@ export const transactionTime: BaseField<Prim<"timestamp">, "transactionTime"> = 
 	[]
 )
 
-/** How a migration adding a position numbers the tuples it finds: none may share a group. */
-export interface PositionOrder {
-	readonly order: D.PositionOrder
-}
-export const unordered: PositionOrder = { order: { kind: "unordered" } }
-
-/** A position: one past its group's greatest, stamped by the insert that adds the tuple. */
-export const position = (order: PositionOrder): BaseField<Prim<"natural">, "position"> =>
-	written(natural, "position", () => ({ kind: "position", order: order.order }), [])
+/**
+ * A position: one past its group's greatest, stamped by the insert that adds the tuple. The dense sequence, sequence
+ * or hierarchy that owns it (`g.positionWritten(order)`) states its group and how a migration numbers the tuples it finds.
+ */
+export const position: BaseField<Prim<"natural">, "position"> = written(
+	natural,
+	"position",
+	() => ({ kind: "position" }),
+	[]
+)
 
 /**
  * A computed attribute (a generated column): its type and its expression over the tuple's stored attributes, the row

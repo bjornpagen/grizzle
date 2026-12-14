@@ -387,7 +387,7 @@ headingOf f (MkHeading {c} x xs) = MkNonEmpty (f c x) (attrsOf f xs)
 ||| A base relation of shape `s` named `n`: its key, how it is written, and its heading.
 export
 baseOf : (s : RelShape) -> Name -> NonEmpty (ColOf s) -> WriteModeDesc -> Heading (\_ => ColSpec s) (relCols s) -> RelationDesc
-baseOf s n k w h = MkRelation n (neMap colOfName k) (DefinitionBase w (headingOf specAttr h))
+baseOf s n k w h = MkRelation n (DefinitionBase (neMap colOfName k) w (headingOf specAttr h))
 
 ||| A base relation of den's, by its constructor.
 base : FlowNames -> (r : DenRelation) -> NonEmpty (ColOf (Fixed r)) -> WriteModeDesc
@@ -398,7 +398,7 @@ base ns r = baseOf (Fixed r) (ns.relation r)
 derived : FlowNames -> (r : DenRelation) -> NonEmpty (ColOf (Fixed r)) -> Heading (\_ => TypeDesc) (relCols (Fixed r))
        -> NonEmpty (RuleOf (Fixed r)) -> RelationDesc
 derived ns r k h rules =
-  MkRelation (ns.relation r) (neMap colOfName k) (DefinitionDerived (headingOf (\c, t => MkAttribute (colName c) t) h) (RelRules (neMap ruleDesc rules)))
+  MkRelation (ns.relation r) (DefinitionDerived (DerivedKeyDeclared (neMap colOfName k)) (headingOf (\c, t => MkAttribute (colName c) t) h) (RelRules (neMap ruleDesc rules)))
 
 ||| A caller's attribute of an author's field.
 export
@@ -412,7 +412,7 @@ composed : (s : ComposedShape) -> Name -> NonEmpty (ColOf (Composed s)) -> Write
         -> Heading (\_ => ColSpec (Composed s)) (composedCols s) -> List BaseAttributeDesc -> RelationDesc
 composed s n k w h fs =
   let MkNonEmpty a as = headingOf specAttr h in
-  MkRelation n (neMap colOfName k) (DefinitionBase w (MkNonEmpty a (as ++ fs)))
+  MkRelation n (DefinitionBase (neMap colOfName k) w (MkNonEmpty a (as ++ fs)))
 
 ||| The writing of every relation of a root's graph: mutable, under the root's lock group.
 export

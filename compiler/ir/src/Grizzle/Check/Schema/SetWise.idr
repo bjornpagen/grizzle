@@ -172,10 +172,10 @@ predecessorConstruct = "a predecessor term of a set-wise inclusion"
 -- What the writes the schema allows can do to a side's rows; a derived side is refused at the constraint's rule.
 rowChange : JsonPath -> RelationDesc -> Verdict RowChange
 rowChange rule r = case r.definition of
-  DefinitionBase (WriteInsertOnly _) _ => Accepted OnlyArrive
-  DefinitionBase (WriteMutable _) _ => Accepted ArriveAndLeave
-  DefinitionDerived _ _ => declinedAt rule (NotImplemented derivedSideConstruct)
-  DefinitionImported _ _ => declinedAt rule (NotImplemented "a constraint side over an imported relation")
+  DefinitionBase _ (WriteInsertOnly _) _ => Accepted OnlyArrive
+  DefinitionBase _ (WriteMutable _) _ => Accepted ArriveAndLeave
+  DefinitionDerived _ _ _ => declinedAt rule (NotImplemented derivedSideConstruct)
+  DefinitionImported _ _ _ => declinedAt rule (NotImplemented "a constraint side over an imported relation")
 
 -- The heading positions as a set, ascending, each once.
 positionSet : NonEmpty Bits32 -> NonEmpty Bits32
@@ -229,9 +229,9 @@ selectionReadsNothingConstruct = "a set-wise inclusion's side selection reading 
 -- A base relation's attributes by name with their declared positions.
 declaredPositions : RelationDesc -> List (String, Bits32)
 declaredPositions r = case r.definition of
-  DefinitionBase _ attrs => go 0 (neToList attrs)
-  DefinitionDerived _ _ => []
-  DefinitionImported _ _ => []
+  DefinitionBase _ _ attrs => go 0 (neToList attrs)
+  DefinitionDerived _ _ _ => []
+  DefinitionImported _ _ _ => []
   where
     go : Bits32 -> List BaseAttributeDesc -> List (String, Bits32)
     go _ [] = []
@@ -255,7 +255,7 @@ parentLock : ResolvedSide -> ParentLock
 parentLock p = case p.rows of
   SelectedRows _ => ShareLock
   AllRows =>
-    if all (\col => elem col.attribute (map (.text) (neToList p.desc.key))) (neToList p.columns) then KeyShareLock
+    if all (\col => elem col.attribute (map (.text) (neToList (definedKey p.desc)))) (neToList p.columns) then KeyShareLock
     else ShareLock
 
 ||| An inclusion dependency no native FOREIGN KEY checks unplanned, decided into its commit-time probes, or refused.

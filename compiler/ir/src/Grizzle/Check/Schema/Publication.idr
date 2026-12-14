@@ -26,9 +26,9 @@ projectedHeading r ns = filter (\a => any (\n => n.text == a.name.text) ns) head
   where
     heading : List AttributeDesc
     heading = case r.definition of
-      DefinitionBase _ attrs => map (\a => MkAttribute a.name a.type) (neToList attrs)
-      DefinitionDerived hd _ => neToList hd
-      DefinitionImported _ hd => neToList hd
+      DefinitionBase _ _ attrs => map (\a => MkAttribute a.name a.type) (neToList attrs)
+      DefinitionDerived _ hd _ => neToList hd
+      DefinitionImported _ _ hd => neToList hd
 
 ||| The digest of a publication's definition: its publisher's root, its qualified name, its source relation, its
 ||| projected heading (each attribute with its type, in the source's heading order) and its projected keys (each key's

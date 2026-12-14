@@ -811,7 +811,14 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 				const endpoint = defined(layer.endpoints[0], "the role is given an endpoint")
 				const routes: ReadonlyArray<ReadonlyArray<string>> =
 					endpoint.kind === "http"
-						? Arr.map(endpoint.routes, (r) => [r.method, r.path, r.program])
+						? Arr.map(endpoint.routes, (r) => [
+								r.method,
+								Arr.join(
+									Arr.map(r.path, (s) => (s.kind === "literal" ? `/${s.text}` : `/{${s.name}}`)),
+									""
+								),
+								r.program
+							])
 						: []
 				assert.deepEqual(routes, [["POST", "/app/user/p", "p"]])
 				assert.deepEqual(layer.loginRoles, [

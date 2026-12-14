@@ -48,12 +48,6 @@ numbered : Nat -> List a -> List (Nat, a)
 numbered _ [] = []
 numbered n (x :: xs) = (n, x) :: numbered (S n) xs
 
--- A path without its last segment (the relation's own node, from its `definition` node).
-parentOf : JsonPath -> JsonPath
-parentOf [] = []
-parentOf [_] = []
-parentOf (x :: y :: rest) = x :: parentOf (y :: rest)
-
 -- A body that is one flat set.
 flatSet : RelationExprDesc -> Bool
 flatSet (RelRules _) = True
@@ -66,14 +60,15 @@ flatSet (RelNearest _ _ _) = False
 flatSet (RelPage _ _ _) = False
 
 ||| The derived relation `rel` (its description `r`), `at` its `definition` node, its declared heading and its body:
-||| admitted with the proof its key holds, or refused.
+||| admitted with the proof its key holds, or refused. An inferred key is the whole heading (definedKey); a declared
+||| one is checked at `definition.key.attributes`.
 export
 checkDerived : (relation : QualName) -> RelationDesc -> (at : JsonPath) -> NonEmpty AttributeDesc -> RelationExprDesc
             -> Verdict DerivedRelation
 checkDerived rel r at heading body =
-  let ks = map (.text) (neToList r.key)
+  let ks = map (.text) (neToList (definedKey r))
       hs = map (\a => a.name.text) (neToList heading)
-      keyPath = parentOf at ++ [AtKey "key"]
+      keyPath = at ++ [AtKey "key", AtKey "attributes"]
       twice = concatMap (\(j, h) => if elem h (take j hs)
                                       then [refuseAt (at ++ [AtKey "heading", AtIndex j]) (DuplicateAttribute rel h)] else [])
                 (numbered 0 hs)
@@ -85,7 +80,7 @@ checkDerived rel r at heading body =
                 else [refuseAt (at ++ [AtKey "body"])
                         (NotImplemented "a derived relation over a nested, ordered, limited, nearest or paged body")]
       narrower = if all (\h => elem h ks) hs then []
-                   else [refuseAt keyPath (NotImplemented "a derived relation keyed by fewer than all its attributes")]
+                   else [refuseAt (at ++ [AtKey "key"]) (NotImplemented "a derived relation keyed by fewer than all its attributes")]
   in case twice ++ named ++ shape ++ (if null named then narrower else []) of
        [] => Accepted (MkDerivedRelation heading body KeyedByHeading)
        (x :: xs) => Declined (MkNonEmpty x xs)

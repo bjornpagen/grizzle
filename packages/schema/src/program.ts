@@ -1067,26 +1067,141 @@ export const mcp = (
 }
 
 /** An HTTP method. */
-export interface Method {
-	readonly method: D.Route["method"]
+export interface Method<M extends D.Route["method"]> {
+	readonly method: M
 }
-export const GET: Method = { method: "GET" }
-export const POST: Method = { method: "POST" }
+export const GET: Method<"GET"> = { method: "GET" }
+export const POST: Method<"POST"> = { method: "POST" }
 
-/** An HTTP route: its method and path, and the program it calls. */
+/** The types a path segment's text can state: a primitive but a search document, a refinement, an enumeration value. */
+type Prim<K extends string> = readonly ["prim", K]
+
+export type PathTy =
+	| readonly ["prim", string]
+	| readonly ["refinement", string, Ty]
+	| readonly ["enum", string, "ordered" | "unordered"]
+
+/** A scalar parameter of a route's program as a path segment, its text binding it. */
+export interface PathParam<K extends string, T extends Ty> {
+	readonly pathParam: K
+	readonly ty: T
+}
+
+/** A segment of a path: its literal text, or a parameter of the route's program. */
+export type Segment = string | PathParam<string, Ty>
+
+/** A program's scalar parameters of a path type, as path segments: what a route's path binds. */
+export type PathParams<P extends ParamSpecs> = {
+	readonly [K in keyof P & string as PathKey<K, P[K]>]: P[K] extends FieldType<infer T>
+		? PathParam<K, T>
+		: never
+}
+
+/** `K` where its spec is a field type of a path type, none otherwise. */
+type PathKey<K extends string, Spec> =
+	Spec extends FieldType<infer T>
+		? T extends Prim<"search">
+			? never
+			: T extends PathTy
+				? K
+				: never
+		: never
+
+type Bound<S> =
+	S extends ReadonlyArray<infer X> ? (X extends PathParam<infer K, Ty> ? K : never) : never
+
+type TwiceIn<S> = S extends readonly [infer X, ...infer Rest]
+	? X extends PathParam<infer K, Ty>
+		? K extends Bound<Rest>
+			? K | TwiceIn<Rest>
+			: TwiceIn<Rest>
+		: TwiceIn<Rest>
+	: never
+
+/** A program's parameters, every one of which a GET's path binds. */
+type Unbound<M, P extends ParamSpecs, S> = M extends "GET"
+	? Exclude<keyof P & string, Bound<S>>
+	: never
+
+/**
+ * What a path must also be: nothing more where it binds each parameter at most once and, for a GET, every parameter of
+ * its program (a GET has no body); otherwise a member naming what it misses, which no path has, so tsc refuses it.
+ */
+export type PathCheck<M, P extends ParamSpecs, S> = [TwiceIn<S> | Unbound<M, P, S>] extends [never]
+	? unknown
+	: { readonly "a GET binds every parameter once": TwiceIn<S> | Unbound<M, P, S> }
+
+/** An HTTP route: its method, its path, and the program it calls. */
 export interface Route {
-	readonly method: Method
-	readonly path: string
+	readonly method: D.Route["method"]
+	readonly path: D.NonEmpty<D.PathSegment>
 	readonly program: AnyProgram
+	readonly refusals: ReadonlyArray<Refusal>
 }
 
-export const route = (method: Method, path: string, program: AnyProgram): Route => ({
-	method,
-	path,
-	program
-})
+const segmentOf = (s: Segment): D.PathSegment =>
+	typeof s === "string" ? { kind: "literal", text: s } : { kind: "param", name: s.pathParam }
 
-/** `g.http("api", Shop, Web, Buyer, [g.route(g.GET, "/orders", myOrders)])`. */
+/**
+ * `g.route(g.GET, orderById, (p) => ["orders", p.order])`: a path of literal texts (none empty, none holding `/`) and
+ * parameters of the program, its scalar parameters of a path type as handles.
+ */
+export const route = <
+	M extends D.Route["method"],
+	P extends ParamSpecs,
+	const S extends readonly [Segment, ...Array<Segment>]
+>(
+	method: Method<M>,
+	program: Program<P>,
+	path: (params: PathParams<P>) => S & PathCheck<M, P, S>
+): Route => {
+	const span = here()
+	const handles = Object.entries(program.params).flatMap(([name, spec]) =>
+		"ty" in spec ? [[name, { pathParam: name, ty: spec.ty }] as const] : []
+	)
+	const handleValues: ReadonlyArray<unknown> = handles.map(([, h]) => h)
+	const [first, ...rest] = path(recordAs(Object.fromEntries(handles)))
+	const segments = [first, ...rest]
+	const bound = segments.flatMap((s) => (typeof s === "string" ? [] : [s.pathParam]))
+	const names = Object.keys(program.params)
+	return {
+		method: method.method,
+		path: [segmentOf(first), ...rest.map(segmentOf)],
+		program,
+		refusals: [
+			...segments.flatMap((s) =>
+				typeof s === "string"
+					? refusedWhen(
+							s === "" || s.includes("/"),
+							"GZ0102",
+							span,
+							`a path's literal segment ${JSON.stringify(s)} is empty or holds a /`
+						)
+					: refusedWhen(
+							!handleValues.includes(s),
+							"GZ0103",
+							span,
+							`path parameter ${s.pathParam} is no parameter of the route's program`
+						)
+			),
+			...bound.flatMap((b, i) =>
+				refusedWhen(bound.indexOf(b) < i, "GZ0104", span, `a path binds parameter ${b} twice`)
+			),
+			...(method.method === "GET"
+				? names.flatMap((n) =>
+						refusedWhen(
+							!bound.includes(n),
+							"GZ0103",
+							span,
+							`a GET's path leaves parameter ${n} of its program unbound`
+						)
+					)
+				: [])
+		]
+	}
+}
+
+/** `g.http("api", Shop, Web, Buyer, [g.route(g.GET, myOrders, () => ["orders"])])`. */
 export const http = (
 	name: string,
 	layer: ReadLayer<string>,
@@ -1103,10 +1218,10 @@ export const http = (
 			layer.info,
 			name,
 			span,
-			[],
+			routes.flatMap((r) => r.refusals),
 			lowers((l) => {
 				const routeOf = (r: Route): D.Route => ({
-					method: r.method.method,
+					method: r.method,
 					path: r.path,
 					program: l.ref(r.program)
 				})
