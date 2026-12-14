@@ -160,6 +160,11 @@ export const sqlstates = {
 	grizzleMigrating: brand("55Z02"),
 	grizzleMigrated: brand("55Z01"),
 	/**
+	 * grizzle's own, of class 55, which the snapshot guard raises (snapshotGuardDdl): the installation's head is a complete
+	 * ancestor of the Db's own target, so the Db runs ahead of the database: retry after the forward migrate.
+	 */
+	grizzleBehind: brand("55Z03"),
+	/**
 	 * grizzle's own, of class 55 (object not in prerequisite state), which the snapshot guard raises first
 	 * (physical/ddl/ledger.ts snapshotGuardDdl): the session's backend has not loaded pg_plan_advice, so PostgreSQL would
 	 * plan every statement of the transaction without the advice it carries. The same call on the same database meets it
