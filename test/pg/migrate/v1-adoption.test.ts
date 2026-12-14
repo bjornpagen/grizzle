@@ -198,7 +198,7 @@ const carriedInPlace = (
 		}
 		const counterpart = defined(
 			freshByName.get(`${a.kind} ${keyless(keys.adopted)(a.name)}`),
-			`${a.kind} ${a.name}'s counterpart in the fresh installation`
+			`${a.kind} ${a.name}'s counterpart in the fresh installation, ${a.kind} ${keyless(keys.adopted)(a.name)}, among ${Arr.join([...freshByName.keys()], ", ")}`
 		)
 		const target = new Set(Arr.map(grantsOf(counterpart.grants), freshGrant))
 		const held = new Set(grantsOf(a.grants))
