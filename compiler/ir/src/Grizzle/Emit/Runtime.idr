@@ -1,11 +1,13 @@
-||| The runtime surface a generated module calls: every member of `@bjornpagen/grizzle/run` (imported as `R`) and of
+||| What a generated module calls beyond its own code. Two tables, the first going as the runtime is erased (lane
+||| BOUNDARY, T2): the runtime surface, every member of `@bjornpagen/grizzle/run` (imported as `R`) and of
 ||| `@bjornpagen/grizzle/edge` (`E`) a codec, a value or a declaration names, each with its arity in its type, and
-||| every method a codec calls on the kit it is handed (`c`), indexed by the kit that has it. Emit.TsAst prints a call
-||| only through these (`ERun`, `EKit`, `ERunValue`, `TRun`), and `R` and `E` are no name a module can spell otherwise,
-||| so an emitter cannot print a member the runtime lacks nor pass it another number of arguments: the table is the
-||| boundary. `allMembers` lists it whole; scripts/boundary.ts holds packages/run and packages/edge to it (each member
-||| a function of exactly this arity in the packed package's JavaScript) and type-checks the generated module that names
-||| them against the packed package's declarations.
+||| every method a codec calls on the kit it is handed (`c`), indexed by the kit that has it; and the chunks, the leaf
+||| primitives a module carries itself in place of those members (`Chunk`, below). Emit.TsAst prints a call only
+||| through these (`ERun`, `EKit`, `ERunValue`, `TRun`, `EChunk`), and `R` and `E` are no name a module can spell
+||| otherwise, so an emitter cannot print a member the runtime lacks, a chunk no file declares, nor pass either another
+||| number of arguments: the tables are the boundary. `allMembers` lists the surface whole; scripts/boundary.ts holds
+||| packages/run and packages/edge to it (each member a function of exactly this arity in the packed package's
+||| JavaScript) and type-checks the generated module that names them against the packed package's declarations.
 module Grizzle.Emit.Runtime
 
 import Data.List
@@ -419,3 +421,242 @@ entryKey e = owner e ++ (if isType e then ":type:" else ":") ++ joinBy "." (path
 ||| No two entries of the surface name one member.
 0 surfaceDistinct : length (nub (map Runtime.entryKey Runtime.allMembers)) = length Runtime.allMembers
 surfaceDistinct = Refl
+
+------------------------------------------------------------------------------------------------------------------------
+-- Chunks: the leaf primitives a generated module carries
+
+||| A leaf primitive a generated module carries in place of a runtime member, by the arity of its function: one
+||| tsc-checked, unit-tested file of compiler/lower/chunks each (named for it in kebab case), whose text, dependencies
+||| and imports from "effect" Grizzle.Emit.ChunkText holds (generated from those files by scripts/gen/chunks.ts, which
+||| also proves each arity here equal to the function's). A chunk is a value function: it takes no program, statement,
+||| refusal table or form, so a module that carries one is still specialized code, and Emit.TsAst prints a chunk only
+||| where the module calls it (Grizzle.Emit.Chunks' chunksOf), so a module holds no dead helper.
+public export
+data Chunk : Nat -> Type where
+  ||| compiler/lower/chunks/array-elements.ts
+  ArrayElements : Chunk 1
+  ||| compiler/lower/chunks/array-literal.ts
+  ArrayLiteral : Chunk 1
+  ||| compiler/lower/chunks/array-pair.ts
+  ArrayPair : Chunk 1
+  ||| compiler/lower/chunks/binary-bool.ts
+  BinaryBool : Chunk 1
+  ||| compiler/lower/chunks/binary-date.ts
+  BinaryDate : Chunk 1
+  ||| compiler/lower/chunks/binary-fixed.ts
+  BinaryFixed : Chunk 2
+  ||| compiler/lower/chunks/binary-float4.ts
+  BinaryFloat4 : Chunk 1
+  ||| compiler/lower/chunks/binary-float8.ts
+  BinaryFloat8 : Chunk 1
+  ||| compiler/lower/chunks/binary-int2.ts
+  BinaryInt2 : Chunk 1
+  ||| compiler/lower/chunks/binary-int4.ts
+  BinaryInt4 : Chunk 1
+  ||| compiler/lower/chunks/binary-int8.ts
+  BinaryInt8 : Chunk 1
+  ||| compiler/lower/chunks/binary-numeric.ts
+  BinaryNumeric : Chunk 1
+  ||| compiler/lower/chunks/binary-timestamp.ts
+  BinaryTimestamp : Chunk 1
+  ||| compiler/lower/chunks/binary-uuid.ts
+  BinaryUuid : Chunk 1
+  ||| compiler/lower/chunks/bytea-text.ts
+  ByteaText : Chunk 1
+  ||| compiler/lower/chunks/civil-from-days.ts
+  CivilFromDays : Chunk 1
+  ||| compiler/lower/chunks/civil-text.ts
+  CivilText : Chunk 3
+  ||| compiler/lower/chunks/composite-items.ts
+  CompositeItems : Chunk 1
+  ||| compiler/lower/chunks/composite-literal.ts
+  CompositeLiteral : Chunk 1
+  ||| compiler/lower/chunks/copy-stream.ts
+  CopyStream : Chunk 1
+  ||| compiler/lower/chunks/copy-tuple.ts
+  CopyTuple : Chunk 1
+  ||| compiler/lower/chunks/cursor-of.ts
+  CursorOf : Chunk 1
+  ||| compiler/lower/chunks/cursor-parts.ts
+  CursorParts : Chunk 1
+  ||| compiler/lower/chunks/days-from-civil.ts
+  DaysFromCivil : Chunk 3
+  ||| compiler/lower/chunks/fits-numeric.ts
+  FitsNumeric : Chunk 3
+  ||| compiler/lower/chunks/float-text.ts
+  FloatText : Chunk 1
+  ||| compiler/lower/chunks/is-decimal.ts
+  IsDecimal : Chunk 1
+  ||| compiler/lower/chunks/is-nfc.ts
+  IsNfc : Chunk 1
+  ||| compiler/lower/chunks/is-uuid.ts
+  IsUuid : Chunk 1
+  ||| compiler/lower/chunks/item-text.ts
+  ItemText : Chunk 2
+  ||| compiler/lower/chunks/json-timestamp.ts
+  JsonTimestamp : Chunk 1
+  ||| compiler/lower/chunks/literal-items.ts
+  LiteralItems : Chunk 2
+  ||| compiler/lower/chunks/micros-text.ts
+  MicrosText : Chunk 2
+  ||| compiler/lower/chunks/quoted-item.ts
+  QuotedItem : Chunk 1
+  ||| compiler/lower/chunks/read-big-integer.ts
+  ReadBigInteger : Chunk 1
+  ||| compiler/lower/chunks/read-bool.ts
+  ReadBool : Chunk 1
+  ||| compiler/lower/chunks/read-bytea-hex.ts
+  ReadByteaHex : Chunk 1
+  ||| compiler/lower/chunks/read-civil.ts
+  ReadCivil : Chunk 5
+  ||| compiler/lower/chunks/read-date.ts
+  ReadDate : Chunk 1
+  ||| compiler/lower/chunks/read-float.ts
+  ReadFloat : Chunk 1
+  ||| compiler/lower/chunks/read-integer.ts
+  ReadInteger : Chunk 1
+  ||| compiler/lower/chunks/read-json-timestamp.ts
+  ReadJsonTimestamp : Chunk 1
+  ||| compiler/lower/chunks/read-numeric.ts
+  ReadNumeric : Chunk 1
+  ||| compiler/lower/chunks/read-sha256.ts
+  ReadSha256 : Chunk 1
+  ||| compiler/lower/chunks/read-timestamp.ts
+  ReadTimestamp : Chunk 1
+  ||| compiler/lower/chunks/sum-literal.ts
+  SumLiteral : Chunk 4
+  ||| compiler/lower/chunks/utf8-bytes.ts
+  Utf8Bytes : Chunk 1
+  ||| compiler/lower/chunks/utf8-length.ts
+  Utf8Length : Chunk 1
+  ||| compiler/lower/chunks/write-date.ts
+  WriteDate : Chunk 1
+  ||| compiler/lower/chunks/write-timestamp.ts
+  WriteTimestamp : Chunk 1
+
+||| A chunk of any arity.
+public export
+data AnyChunk : Type where
+  MkAnyChunk : {n : Nat} -> Chunk n -> AnyChunk
+
+||| A chunk's name: the one its file exports and a module declares.
+export
+chunkName : Chunk n -> String
+chunkName ArrayElements = "arrayElements"
+chunkName ArrayLiteral = "arrayLiteral"
+chunkName ArrayPair = "arrayPair"
+chunkName BinaryBool = "binaryBool"
+chunkName BinaryDate = "binaryDate"
+chunkName BinaryFixed = "binaryFixed"
+chunkName BinaryFloat4 = "binaryFloat4"
+chunkName BinaryFloat8 = "binaryFloat8"
+chunkName BinaryInt2 = "binaryInt2"
+chunkName BinaryInt4 = "binaryInt4"
+chunkName BinaryInt8 = "binaryInt8"
+chunkName BinaryNumeric = "binaryNumeric"
+chunkName BinaryTimestamp = "binaryTimestamp"
+chunkName BinaryUuid = "binaryUuid"
+chunkName ByteaText = "byteaText"
+chunkName CivilFromDays = "civilFromDays"
+chunkName CivilText = "civilText"
+chunkName CompositeItems = "compositeItems"
+chunkName CompositeLiteral = "compositeLiteral"
+chunkName CopyStream = "copyStream"
+chunkName CopyTuple = "copyTuple"
+chunkName CursorOf = "cursorOf"
+chunkName CursorParts = "cursorParts"
+chunkName DaysFromCivil = "daysFromCivil"
+chunkName FitsNumeric = "fitsNumeric"
+chunkName FloatText = "floatText"
+chunkName IsDecimal = "isDecimal"
+chunkName IsNfc = "isNfc"
+chunkName IsUuid = "isUuid"
+chunkName ItemText = "itemText"
+chunkName JsonTimestamp = "jsonTimestamp"
+chunkName LiteralItems = "literalItems"
+chunkName MicrosText = "microsText"
+chunkName QuotedItem = "quotedItem"
+chunkName ReadBigInteger = "readBigInteger"
+chunkName ReadBool = "readBool"
+chunkName ReadByteaHex = "readByteaHex"
+chunkName ReadCivil = "readCivil"
+chunkName ReadDate = "readDate"
+chunkName ReadFloat = "readFloat"
+chunkName ReadInteger = "readInteger"
+chunkName ReadJsonTimestamp = "readJsonTimestamp"
+chunkName ReadNumeric = "readNumeric"
+chunkName ReadSha256 = "readSha256"
+chunkName ReadTimestamp = "readTimestamp"
+chunkName SumLiteral = "sumLiteral"
+chunkName Utf8Bytes = "utf8Bytes"
+chunkName Utf8Length = "utf8Length"
+chunkName WriteDate = "writeDate"
+chunkName WriteTimestamp = "writeTimestamp"
+
+||| Every chunk, in table order (the order a module declares the chunks it carries).
+export
+allChunks : List AnyChunk
+allChunks =
+  [ MkAnyChunk ArrayElements
+  , MkAnyChunk ArrayLiteral
+  , MkAnyChunk ArrayPair
+  , MkAnyChunk BinaryBool
+  , MkAnyChunk BinaryDate
+  , MkAnyChunk BinaryFixed
+  , MkAnyChunk BinaryFloat4
+  , MkAnyChunk BinaryFloat8
+  , MkAnyChunk BinaryInt2
+  , MkAnyChunk BinaryInt4
+  , MkAnyChunk BinaryInt8
+  , MkAnyChunk BinaryNumeric
+  , MkAnyChunk BinaryTimestamp
+  , MkAnyChunk BinaryUuid
+  , MkAnyChunk ByteaText
+  , MkAnyChunk CivilFromDays
+  , MkAnyChunk CivilText
+  , MkAnyChunk CompositeItems
+  , MkAnyChunk CompositeLiteral
+  , MkAnyChunk CopyStream
+  , MkAnyChunk CopyTuple
+  , MkAnyChunk CursorOf
+  , MkAnyChunk CursorParts
+  , MkAnyChunk DaysFromCivil
+  , MkAnyChunk FitsNumeric
+  , MkAnyChunk FloatText
+  , MkAnyChunk IsDecimal
+  , MkAnyChunk IsNfc
+  , MkAnyChunk IsUuid
+  , MkAnyChunk ItemText
+  , MkAnyChunk JsonTimestamp
+  , MkAnyChunk LiteralItems
+  , MkAnyChunk MicrosText
+  , MkAnyChunk QuotedItem
+  , MkAnyChunk ReadBigInteger
+  , MkAnyChunk ReadBool
+  , MkAnyChunk ReadByteaHex
+  , MkAnyChunk ReadCivil
+  , MkAnyChunk ReadDate
+  , MkAnyChunk ReadFloat
+  , MkAnyChunk ReadInteger
+  , MkAnyChunk ReadJsonTimestamp
+  , MkAnyChunk ReadNumeric
+  , MkAnyChunk ReadSha256
+  , MkAnyChunk ReadTimestamp
+  , MkAnyChunk SumLiteral
+  , MkAnyChunk Utf8Bytes
+  , MkAnyChunk Utf8Length
+  , MkAnyChunk WriteDate
+  , MkAnyChunk WriteTimestamp ]
+
+||| A name a chunk imports from "effect": a value, or a type (`import type`).
+public export
+data EffectName = EffectValue String | EffectType String
+
+||| A chunk's name, of any arity.
+export
+anyChunkName : AnyChunk -> String
+anyChunkName (MkAnyChunk c) = chunkName c
+
+||| No two chunks share a name, so a chunk's name is its identity in a module.
+0 chunkNamesDistinct : length (nub (map Runtime.anyChunkName Runtime.allChunks)) = length Runtime.allChunks
+chunkNamesDistinct = Refl

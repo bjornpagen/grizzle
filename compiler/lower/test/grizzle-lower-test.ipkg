@@ -5,4 +5,4 @@ package grizzle-lower-test
 depends = grizzle-core, grizzle-ir, grizzle-lower
 sourcedir = "src"
 opts = "--total"
-modules = CodecsTest
+modules = CodecsTest, HostTest

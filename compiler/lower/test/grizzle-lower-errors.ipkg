@@ -1,0 +1,12 @@
+package grizzle-lower-errors
+
+-- Lane T2-ERRORS: the typed errors and the failure classification Emit.Errors prints into a login module, for a
+-- fixture login (two roles, two domain CHECKs) and a write of four refusals, as goldens under golden/errors/ that
+-- test/unit/emit/errors.test.ts runs against run.ts's classification. `idris2 --build grizzle-lower-errors.ipkg &&
+-- build/exec/grizzle-lower-errors` (here, in compiler/lower/test) checks them; `… write` rewrites them.
+depends = grizzle-core, grizzle-ir, grizzle-lower
+opts = "--total"
+sourcedir = "src"
+main = ErrorsTest
+executable = grizzle-lower-errors
+modules = ErrorsTest

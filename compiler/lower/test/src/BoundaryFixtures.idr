@@ -198,7 +198,7 @@ files =
   andThen (moduleTypes programs [web]) (\types =>
     andThen (moduleValues programs [web]) (\values =>
       andThen (mergeDecls [types, values]) (\decls =>
-        let m = MkTsModule decls in
+        let m = MkTsModule [] (map (MkTsItem []) decls) in
         Done [ ("boundary.schema.g.js", printTs Js m), ("boundary.schema.g.d.ts", printTs Dts m)
              , ("boundary.schema.g.ts", printTs Ts m), ("surface.json", printJson surfaceJson ++ "\n") ])))
 
