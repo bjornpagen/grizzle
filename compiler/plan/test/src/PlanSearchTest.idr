@@ -15,6 +15,7 @@ import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Roster
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Analysis.Cover
@@ -22,6 +23,7 @@ import Grizzle.Analysis.Index
 import Grizzle.PgAxiom
 import Grizzle.Base.Bytes
 import Grizzle.Desc.Decode
+import Grizzle.Json
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
 import Grizzle.Analysis.Bounds
@@ -66,13 +68,13 @@ tableCount = 12
 desc : String
 desc =
   "{\"description\":{\"root\":\"S\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"S\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
-    ++ joinBy "," (map relation (natsBelow tableCount))
-    ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":15}"
+    ++ joinBy "," (map relation (sort (map show (natsBelow tableCount))))
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":28}"
   where
-    relation : Nat -> String
+    relation : String -> String
     relation i =
       "{\"definition\":{\"attributes\":[{\"name\":\"a\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"a\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"T"
-        ++ show i ++ "\"}"
+        ++ i ++ "\"}"
 
 ||| The fixtures' one index plan, every table's key index planned over one demand per table, and each table's seek in
 ||| it: every region the test builds scans elements of this one plan, as a statement's scans are its installation's.
@@ -100,7 +102,7 @@ tablesOf s (i :: is) = case relationNamed s (qn i) of
 
 fixtureOf : (0 pg : Pg19Assumed) -> Either String Fixture
 fixtureOf pg = case decodeInputBytes (bytesFromUtf8 desc) of
-  NotDecoded _ => Left "the fixture's description does not decode"
+  NotDecoded (MkUnreadable _ _ m) => Left ("the fixture's description does not decode: " ++ m)
   Decoded i => case mapOutcome fst ((checkSchema pg) i) of
     Done s =>
       let tables = natsBelow tableCount in
@@ -117,6 +119,10 @@ restrictionsOf d with (isNil d.eqCols) proof binds
   _ | False = [BindsColumn binds]
   _ | True = []
 
+||| The roster of a schema declaring no type: the fixture regions' headings hold built-in types only.
+R0 : Roster
+R0 = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] []
+
 parameters (fx : Fixture)
   ||| The fixtures' index plan, which every region the test builds is indexed by.
   TestPlan : IndexPlan fx.schema
@@ -127,7 +133,7 @@ parameters (fx : Fixture)
   tableOf i = MkQualIdent (spell (SubplanName 0)) (spell (Alias (occOf i).occNumber))
 
   ||| Table i's key-index access, its probes reading the relations `needs` (a parameterized seek when nonempty).
-  probeOf : (i : Nat) -> RelSet n -> List (Access {r} TestPlan n (TableRel (occOf i) (qn i) (tableOf i)))
+  probeOf : (i : Nat) -> RelSet n -> List (Access {r = R0} TestPlan n (TableRel (occOf i) (qn i) (tableOf i)))
   probeOf i needs = case fx.seekOf i of
     Found (d ** s) => case decEq (declName (envOf fx.schema) (seekIndex s).indexRel) (qn i) of
       Yes onRel =>
@@ -136,7 +142,7 @@ parameters (fx : Fixture)
       No _ => []
     Missing => []
 
-  relNeeding : Fin n -> RelSet n -> Lookup (RegionRel {r} TestPlan 0 n)
+  relNeeding : Fin n -> RelSet n -> Lookup (RegionRel {r = R0} TestPlan 0 n)
   relNeeding f needs =
     let i = finToNat f in
     case probeOf i needs of
@@ -155,26 +161,26 @@ parameters (fx : Fixture)
   unbounded s _ = MkCardBound 1 [] (exponentNat (setSize s))
 
   ||| Each fixture table of a region of width n, its key-index walk needing nothing.
-  fixtureRels : (n : Nat) -> Lookup (Vect n (RegionRel {r} TestPlan 0 n))
+  fixtureRels : (n : Nat) -> Lookup (Vect n (RegionRel {r = R0} TestPlan 0 n))
   fixtureRels n = allFound (map (\i => relNeeding i noRels) (Data.Vect.allFins n))
 
-  regionWith : {n : Nat} -> Vect n (RegionRel {r} TestPlan 0 n) -> List (Edge {r} n) -> JoinRegion {r} TestPlan 0 n
+  regionWith : {n : Nat} -> Vect n (RegionRel {r = R0} TestPlan 0 n) -> List (Edge {r = R0} n) -> JoinRegion {r = R0} TestPlan 0 n
   regionWith rels es = MkJoinRegion (headingOf 0) unbounded rels es [] [] [] [] AllRows BagRows
 
-  regionOf : (n : Nat) -> List (Edge {r} n) -> Lookup (JoinRegion {r} TestPlan 0 n)
+  regionOf : (n : Nat) -> List (Edge {r = R0} n) -> Lookup (JoinRegion {r = R0} TestPlan 0 n)
   regionOf n es = mapLookup (\rels => regionWith rels es) (fixtureRels n)
 
   ||| Equijoin `k` of relations a and b, spelled once its occurrences are bound (occurrence i is relation i's).
-  equiSpell : Nat -> Nat -> (Spell r)
+  equiSpell : Nat -> Nat -> (Spell R0)
   equiSpell a b =
     let oa = occOf a
         ob = occOf b
      in MkSpell [(oa, [spell (FenceColumn 0)]), (ob, [spell (FenceColumn 0)])] (\_, cols => andThen (cols oa 0) (\l => mapOutcome (EBinOp OpEq l) (cols ob 0)))
 
-  equi : Nat -> Fin n -> Fin n -> Edge {r} n
+  equi : Nat -> Fin n -> Fin n -> Edge {r = R0} n
   equi k a b = InnerEdge (MkSide a noRels) (MkSide b noRels) (MkPredRef k (equiSpell (finToNat a) (finToNat b))) (HasEquiKeys ((colOf a, colOf b) ::: []))
 
-  theta : Nat -> List1 (Fin n) -> List1 (Fin n) -> Edge {r} n
+  theta : Nat -> List1 (Fin n) -> List1 (Fin n) -> Edge {r = R0} n
   theta k (l ::: ls) (rg ::: rs) = InnerEdge (MkSide l (fromMembers ls)) (MkSide rg (fromMembers rs)) (MkPredRef k (MkSpell [] (\_, _ => Done (ELit (LitBool True))))) NoEquiKeys
 
   ||| Each relation of a region of width n beside the next, in order.
@@ -186,7 +192,7 @@ parameters (fx : Fixture)
   triples n = zip3 (everyRel n) (drop 1 (everyRel n)) (drop 2 (everyRel n))
 
   ||| The directive's counterexample.
-  counterexample : Lookup (JoinRegion {r} TestPlan 0 3)
+  counterexample : Lookup (JoinRegion {r = R0} TestPlan 0 3)
   counterexample = regionOf 3 [equi 0 0 1, theta 1 (0 ::: [1]) (2 ::: [])]
 
   -- ---------------------------------------------------------------------------------------------------------------
@@ -200,7 +206,7 @@ parameters (fx : Fixture)
 
   ||| The predicates of r's edges that first meet across a split (inner edges) or have their sides on its two sides
   ||| (semijoin and antijoin edges): the validator decides which shape may apply them.
-  predsAcross : JoinRegion {r} TestPlan 0 n -> RelSet n -> RelSet n -> List (PredRef r)
+  predsAcross : JoinRegion {r = R0} TestPlan 0 n -> RelSet n -> RelSet n -> List (PredRef R0)
   predsAcross rg so si =
     concatMap (\e => let es = union e.left e.right
                          s = union so si
@@ -210,14 +216,14 @@ parameters (fx : Fixture)
   ||| Every plan of the relation set `s` whose every join passes the validator's two local checks (its shape admitted by
   ||| the edges across it, its method viable): a plan failing either is invalid, so no legal plan is skipped. The rest of
   ||| the validator runs on the whole plan.
-  plansOf : {n : Nat} -> (rg : JoinRegion {r} TestPlan 0 n) -> Nat -> RelSet n -> List (JoinPlan {r} rg)
+  plansOf : {n : Nat} -> (rg : JoinRegion {r = R0} TestPlan 0 n) -> Nat -> RelSet n -> List (JoinPlan {r = R0} rg)
   plansOf rg Z _ = []
   plansOf rg (S fuel) s =
     case members s of
       [i] => map (\ka => Scan i (fst ka)) (accessRefs (relAt rg i).accesses)
       ms => concatMap split (filter (\t => andB (not (isNone t)) (not (t == s))) (subsetsOf ms))
     where
-      split : RelSet n -> List (JoinPlan {r} rg)
+      split : RelSet n -> List (JoinPlan {r = R0} rg)
       split so =
         let si = without s so
             ps = predsAcross rg so si
@@ -225,13 +231,13 @@ parameters (fx : Fixture)
                               , i <- plansOf rg fuel si, m <- methods, methodViable rg m sh o i]
 
   ||| Every legal complete plan of the region, with its candidate.
-  legal : {n : Nat} -> (rg : JoinRegion {r} TestPlan 0 n) -> List (Cand {r} rg)
+  legal : {n : Nat} -> (rg : JoinRegion {r = R0} TestPlan 0 n) -> List (Cand {r = R0} rg)
   legal rg =
     filterMapLookup (\p => if isNil (planMismatches rg p) then candOf rg [] [] p else Missing)
       (plansOf rg (S n) (allRels n))
 
   ||| Whether every join of a plan has an edge across it: the plans DPhyp's csg-cmp pairs build (no cross product).
-  crossFree : (rg : JoinRegion {r} TestPlan 0 n) -> JoinPlan {r} rg -> Bool
+  crossFree : (rg : JoinRegion {r = R0} TestPlan 0 n) -> JoinPlan {r = R0} rg -> Bool
   crossFree _ (Scan _ _) = True
   crossFree rg (Join _ _ _ o i) =
     andB (not (isNil (edgesAcross rg (relsOf o) (relsOf i)))) (andB (crossFree rg o) (crossFree rg i))
@@ -245,7 +251,7 @@ parameters (fx : Fixture)
 
   ||| The order a plan delivers: its outer-most scan's access order, kept by nested loops and merge joins, cut by a hash
   ||| join and above an outer side made unique.
-  observedOrder : (rg : JoinRegion {r} TestPlan 0 n) -> JoinPlan {r} rg -> List (SortKey n)
+  observedOrder : (rg : JoinRegion {r = R0} TestPlan 0 n) -> JoinPlan {r = R0} rg -> List (SortKey n)
   observedOrder rg (Scan rel k) = (accessAt (relAt rg rel).accesses k).order
   observedOrder rg (Join HashJoin _ _ _ _) = []
   observedOrder rg (Join _ ShapeSemiUniqueOuter _ _ _) = []
@@ -263,7 +269,7 @@ parameters (fx : Fixture)
 
   ||| Every merge join of the plan has a mergeable edge across it whose key columns both sides deliver in ascending
   ||| order (outer side by its columns, inner by its), recomputed here.
-  mergesOrdered : (rg : JoinRegion {r} TestPlan 0 n) -> JoinPlan {r} rg -> Bool
+  mergesOrdered : (rg : JoinRegion {r = R0} TestPlan 0 n) -> JoinPlan {r = R0} rg -> Bool
   mergesOrdered _ (Scan _ _) = True
   mergesOrdered rg (Join m _ _ o i) =
     andB (if isMerge m then any ordered rg.edges else True) (andB (mergesOrdered rg o) (mergesOrdered rg i))
@@ -277,7 +283,7 @@ parameters (fx : Fixture)
       asc : List (ColRef n) -> List (SortKey n)
       asc = map (\c => MkSortKey (SortColumn c) SortAsc)
 
-      ordered : Edge {r} n -> Bool
+      ordered : Edge {r = R0} n -> Bool
       ordered e = case e.equi of
         NoEquiKeys => False
         HasEquiKeys ks1 => let keys = forget ks1 in
@@ -287,10 +293,10 @@ parameters (fx : Fixture)
                    then andB (startsWith (asc ((map snd keys))) (observedOrder rg o)) (startsWith (asc ((map fst keys))) (observedOrder rg i))
                    else False
 
-  best : {0 rg : JoinRegion {r} TestPlan 0 n} -> List (Cand {r} rg) -> Lookup (Cand {r} rg)
+  best : {0 rg : JoinRegion {r = R0} TestPlan 0 n} -> List (Cand {r = R0} rg) -> Lookup (Cand {r = R0} rg)
   best = foldl pick Missing
     where
-      pick : Lookup (Cand {r} rg) -> Cand {r} rg -> Lookup (Cand {r} rg)
+      pick : Lookup (Cand {r = R0} rg) -> Cand {r = R0} rg -> Lookup (Cand {r = R0} rg)
       pick Missing c = Found c
       pick (Found b) c = if compareCost c.cost b.cost == LT then Found c else Found b
 
@@ -299,7 +305,7 @@ parameters (fx : Fixture)
     "growth " ++ show (growthRank c.growth) ++ " passes " ++ show c.unboundedPasses ++ " capped " ++ show c.cappedWork
       ++ " heap " ++ show c.heapFetches ++ " mats " ++ show c.materializations ++ " methods " ++ show c.methodRank
 
-  chosen : {n : Nat} -> (rg : JoinRegion {r} TestPlan 0 n) -> Lookup (Cand {r} rg)
+  chosen : {n : Nat} -> (rg : JoinRegion {r = R0} TestPlan 0 n) -> Lookup (Cand {r = R0} rg)
   chosen rg = case checkBool (n <= joinProblemCap) of
     IsTrue fits => best (dphyp rg fits [])
     IsFalse _ => Missing
@@ -335,19 +341,19 @@ parameters (fx : Fixture)
   pairs : (n : Nat) -> List (Fin n, Fin n)
   pairs n = [ (a, b) | a <- everyRel n, b <- everyRel n, a < b ]
 
-  candidateEdges : (n : Nat) -> List (Nat -> Edge {r} n)
+  candidateEdges : (n : Nat) -> List (Nat -> Edge {r = R0} n)
   candidateEdges n = map equiOf (pairs n) ++ concatMap thetasOf (pairs n)
     where
-      equiOf : (Fin n, Fin n) -> Nat -> Edge {r} n
+      equiOf : (Fin n, Fin n) -> Nat -> Edge {r = R0} n
       equiOf (a, b) k = equi k a b
 
-      thetaOf : Fin n -> Fin n -> Fin n -> Nat -> Edge {r} n
+      thetaOf : Fin n -> Fin n -> Fin n -> Nat -> Edge {r = R0} n
       thetaOf a b c k = theta k (a ::: [b]) (c ::: [])
 
-      thetasOf : (Fin n, Fin n) -> List (Nat -> Edge {r} n)
+      thetasOf : (Fin n, Fin n) -> List (Nat -> Edge {r = R0} n)
       thetasOf (a, b) = map (thetaOf a b) (filter (\c => andB (not (c == a)) (not (c == b))) (everyRel n))
 
-  numbered : List (Nat -> Edge {r} n) -> List (Edge {r} n)
+  numbered : List (Nat -> Edge {r = R0} n) -> List (Edge {r = R0} n)
   numbered fs = zipWith (\k, f => f k) (natsBelow (length fs)) fs
 
   ||| The edge sets of at most `k` candidate edges.
@@ -357,7 +363,7 @@ parameters (fx : Fixture)
   edgeSets (S k) (x :: xs) = map (x ::) (edgeSets k xs) ++ edgeSets (S k) xs
 
   ||| A relabelling of relations: relation i becomes perm !! i.
-  relabel : {n : Nat} -> List (Fin n) -> Edge {r} n -> Edge {r} n
+  relabel : {n : Nat} -> List (Fin n) -> Edge {r = R0} n -> Edge {r = R0} n
   relabel perm e =
     case e of
       InnerEdge l rg p k => InnerEdge (side l) (side rg) p (keys k)
@@ -402,14 +408,14 @@ parameters (fx : Fixture)
     kept : Nat
 
   ||| The widest class frontier of a region's DPhyp table, and the candidates the table keeps in all.
-  frontierOf : {n : Nat} -> JoinRegion {r} TestPlan 0 n -> (Nat, Nat)
+  frontierOf : {n : Nat} -> JoinRegion {r = R0} TestPlan 0 n -> (Nat, Nat)
   frontierOf rg = case checkBool (n <= joinProblemCap) of
     IsTrue fits =>
       let sizes = map (\kv => length (snd kv)) (mapToList (dphypTable rg fits []))
        in (foldl max 0 sizes, foldl (+) 0 sizes)
     IsFalse _ => (0, 0)
 
-  check : (n : Nat) -> List (Edge {r} n) -> Report
+  check : (n : Nat) -> List (Edge {r = R0} n) -> Report
   check n es = case regionOf n es of
     Missing => MkReport 1 1 0 0 0 0 0
     Found rg =>
@@ -438,7 +444,7 @@ parameters (fx : Fixture)
 
   ||| The widest region the planner takes (joinProblemCap relations), a chain of equijoins with a non-equi hyperedge
   ||| over each consecutive triple: the planning-time and frontier measurement.
-  chain8 : Lookup (JoinRegion {r} TestPlan 0 8)
+  chain8 : Lookup (JoinRegion {r = R0} TestPlan 0 8)
   chain8 = regionOf 8 (numbered (map (\ab => \k => equi k (fst ab) (snd ab)) (consecutive 8)
                                  ++ map (\abc => \k => theta k (fst abc ::: [fst (snd abc)]) (snd (snd abc) ::: [])) (triples 8)))
 
@@ -471,27 +477,27 @@ parameters (fx : Fixture)
   -- predicate spelled where partitioning put it.
 
   ||| A chain of `n` relations, equijoin i between i and i + 1.
-  chainEdges : (n : Nat) -> List (Edge {r} n)
+  chainEdges : (n : Nat) -> List (Edge {r = R0} n)
   chainEdges n = numbered (map (\ab => \k => equi k (fst ab) (snd ab)) (consecutive n))
 
   ||| The chain's SQL: its equijoins, and relation 0's column as its output.
-  chainSql : Nat -> (RegionSql r)
+  chainSql : Nat -> (RegionSql R0)
   chainSql n = MkRegionSql [(spell (FenceColumn 0), MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0))]
 
   -- A parameter as a placeholder variable: a scalar x__1, a relation parameter's one array x__4.
-  placeholderParam : {0 a : Nat} -> (k : (ParamKind r)) -> Outcome (ParamSql a k)
+  placeholderParam : {0 a : Nat} -> (k : (ParamKind R0)) -> Outcome (ParamSql a k)
   placeholderParam (ParamScalar _) = Done (EVar (spell (Variable 1)))
   placeholderParam (ParamRows _) = Done (EVar (spell (Variable 4)) ::: [])
   placeholderParam (ParamPage _) = Done (EVar (spell (Variable 1)))
 
   ||| The spelling of a statement of no parameters, claims or transaction time (the chain and the imports spell only their
   ||| fences' columns, never these).
-  unspelled : (StatementSpelling r) 0
+  unspelled : (StatementSpelling R0) 0
   unspelled = MkStatementSpelling (\_, _ => Done (EVar (spell (Variable 0)))) (\_, k => placeholderParam k)
                  (\_ => Done (EVar (spell (Variable 3)))) (Done (EVar (spell (Variable 2))))
 
   ||| The term the fixtures' problems stand for: a rule of no atom, whose rows are a bag.
-  chainQuery : (SomeRel r)
+  chainQuery : (SomeRel R0)
   chainQuery = MkSomeRel [] [] (MkHeading [] Refl) (mkJoin (MkHeading [] Refl) AtomsNil [] ProjNil BagHead)
 
   ||| The chain partitioned, planned and printed: its fence count and SQL with advice, or why not.
@@ -501,7 +507,7 @@ parameters (fx : Fixture)
       Missing => Left "no fixture"
       Found rels => case partitionFences (MkPlanName 100) (regionWith rels (chainEdges n)) of
         FenceRefused _ => Left "refused by the partitioner"
-        Fenced p kind _ => case selectPlan p (chainSql n) (replace {p = RowsDistinct {r} chainQuery} (sym kind) RowsMayRepeat) of
+        Fenced p kind _ => case selectPlan p (chainSql n) (replace {p = RowsDistinct chainQuery} (sym kind) RowsMayRepeat) of
           Left _ => Left "no plan"
           Right e => case projectPlan unspelled AsPlanned e of
             ProjectionFailed _ => Left "not printed"
@@ -511,7 +517,7 @@ parameters (fx : Fixture)
   -- Imports: two barrier views joined, inner and anti, each read as itself under its own alias.
 
   ||| Barrier view `v` read as occurrence o: one column c_0, rows bounded by N.
-  importRel : Nat -> String -> RegionRel {r} TestPlan 0 n
+  importRel : Nat -> String -> RegionRel {r = R0} TestPlan 0 n
   importRel o v =
     let occ = occOf o
      in (MkRegionRel (ImportView occ (MkQualName (MkSchemaName "s") v) (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) (KeyedImport (MkQualIdent (spell (SubplanName 0)) (spell (Alias 300)))))
@@ -519,7 +525,7 @@ parameters (fx : Fixture)
                  (MkNonEmpty (MkAccess ViewScan noRels (MkCardBound 1 [] exponentOne) []) []))
 
   ||| Imports 0 and 1 joined on c_0: an inner join, or (anti) the rows of 0 with no match in 1.
-  importsRegion : Bool -> JoinRegion {r} TestPlan 0 2
+  importsRegion : Bool -> JoinRegion {r = R0} TestPlan 0 2
   importsRegion anti =
     let side = \i => MkSide i noRels
         p = MkPredRef 0 (equiSpell 0 1)
@@ -527,7 +533,7 @@ parameters (fx : Fixture)
         e = if anti then AntiEdge (side 0) (side 1) p k else InnerEdge (side 0) (side 1) p k
      in MkJoinRegion (headingOf 0) unbounded [importRel 0 "a", importRel 1 "b"] [e] [] [] [] [] AllRows BagRows
 
-  importsSql : (RegionSql r)
+  importsSql : (RegionSql R0)
   importsSql = MkRegionSql [(spell (FenceColumn 0), MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0))]
 
   printedImports : Bool -> Either String String
@@ -538,8 +544,8 @@ parameters (fx : Fixture)
         ProjectionFailed _ => Left "not printed"
         Projected stmt advice => Right (printSelect stmt ++ "\n" ++ printAdvice advice)
 
-  run : IO ()
-  run = do
+  runChecks : IO ()
+  runChecks = do
     case (printedImports False, printedImports True) of
       (Right i, Right a) => do putStrLn ("imports joined:\n" ++ i)
                                putStrLn ("imports anti-joined:\n" ++ a)
@@ -607,4 +613,4 @@ main = do
   case fixtureOf pg of
     Left why => do putStrLn ("FAIL: " ++ why)
                    exitWith (ExitFailure 1)
-    Right fx => run fx
+    Right fx => runChecks fx
