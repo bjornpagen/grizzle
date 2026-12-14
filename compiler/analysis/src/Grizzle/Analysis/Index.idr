@@ -625,14 +625,20 @@ writeDemands w = concatMap keyProbe (writeChanges w)
     keyed PutOp = True
     keyed UpdateOp = True
     keyed DeleteOp = True
+    keyed DeleteUnderOp = True
 
     keyProbe : Change -> List SeekDemand
     keyProbe c =
       if keyed c.op
         then case relRefKeys c.target of
-               MkNonEmpty pk _ => [MkSeekDemand (relRefName c.target) (sortedSet (map cast (neToList pk))) [] TargetRow
+               -- a delete under a key seeks the target's key by its lead alone (the input row's columns)
+               MkNonEmpty pk _ => [MkSeekDemand (relRefName c.target) (sortedSet (map cast (seekOf c.op (neToList pk)))) [] TargetRow
                                                 w.path w.at]
         else []
+      where
+        seekOf : ChangeOp -> List Nat -> List Nat
+        seekOf DeleteUnderOp pk = take (length (attributes c.inputHeading)) pk
+        seekOf _ pk = pk
 
 ||| The keyed reads of every program of an installation (INTERFACES-V1 section 7).
 export

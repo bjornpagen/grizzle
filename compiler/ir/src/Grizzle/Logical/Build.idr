@@ -549,6 +549,7 @@ opKey (InsertOp FirstWriterWins) = "f"
 opKey PutOp = "p"
 opKey UpdateOp = "u"
 opKey DeleteOp = "d"
+opKey DeleteUnderOp = "du"
 
 changeKey : Change -> List String
 changeKey (MkChange op th tref ih input gs asg) =

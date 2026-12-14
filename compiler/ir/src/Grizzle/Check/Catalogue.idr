@@ -24,6 +24,7 @@ import Grizzle.TypeSpelling
 import Grizzle.PgAxiom
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Check.Erase
 import Grizzle.Check.Schema.Publication
 import Grizzle.Name
 import Grizzle.Regex.Ir
@@ -965,6 +966,27 @@ lockGroupRetention g = (lockGroupEntry g).retention
 export
 lockGroupLocking : Decl s DeclLockGroup -> Locking
 lockGroupLocking g = (lockGroupEntry g).locking
+
+||| The erasable group a relation belongs to: the group it is written under (mutable, or clocked under it), when that
+||| group is erasable. Check.Catalogue refuses every other relation holding an erasable group's identity (GZ0408).
+export
+erasableGroupOf : Decl s DeclRelation -> Lookup (Decl s DeclLockGroup)
+erasableGroupOf r = case definition r of
+  BaseMutable g _ => erasable g
+  BaseInsertOnly (ClockedUnder g _) => erasable g
+  _ => Missing
+  where
+    erasable : Decl s DeclLockGroup -> Lookup (Decl s DeclLockGroup)
+    erasable g = case lockGroupRetention g of
+      GroupErasable _ _ _ => Found g
+      GroupKept => Missing
+
+||| The principal an erasable group's erase program serves.
+export
+eraserOf : Decl s DeclLockGroup -> Lookup Name
+eraserOf g = case lockGroupRetention g of
+  GroupErasable _ _ by => Found by
+  GroupKept => Missing
 
 ||| Whether the relation's key is first-writer-wins. A first-writer-wins key is refused (not decided yet), so no
 ||| admitted relation holds one.
@@ -3114,8 +3136,7 @@ lockGroupOf sc (MkLayered layer p g) =
           typed = filter (== TyRefinement q) tys in
       case (g.firstInsert, typed) of
         (FirstInsertWriteOnce, _) => refuseErasure (ErasableWriteOnce groupName)
-        -- until its erase program lands (erasure step b2), an erasable group is refused here, after its rules
-        (_, [_]) => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "retention"]) (NotImplemented "the erase program of an erasable lock group")) [])
+        (_, [_]) => Done (GroupErasable q (length (takeWhile (/= TyRefinement q) tys)) by)
         _ => refuseErasure (IdentityNotOneKeyColumn groupName q)
 
     typedAt : (Nat, AttributeDesc) -> Outcome (String, ScalarTy)
@@ -3345,7 +3366,7 @@ export
 checkSchema : (0 pg : Pg19Assumed) -> CompileInput -> Outcome (s : CheckedSchema ** Admission s)
 checkSchema pg input =
   let d = input.description
-      layers = neIndexed (layerList d)
+      layers = neIndexed (expandErasures (layerList d))
       idx = foldl declareLayer (MkIndexing emptyMap emptyMap []) layers
       ds = idx.declared
       lLayers = map (\(i, s) => MkLayered (MkSchemaName s.name.text) (layerPath i) s) layers
@@ -3426,7 +3447,7 @@ checkSchema pg input =
          logins = map (loginOf h.roster.counts ds) lLogins
          psqls = map (psqlLoginOf h.roster.counts ds) lPsqls
          watched = map (watchOf h.roster.counts ds) lWatches
-         exported = map (exportOf h.roster.counts ds) input.emit.exports
+         exported = map (exportOf h.roster.counts ds) (input.emit.exports ++ eraseExports (layerList d) input.emit.exports)
          relations = map (\r => mapOutcome (\dr => (r.lDesc.name.text, dr)) (checkRelation h cx r)) lRels
          checked = concatMap gathered relations
                    <+> refusing (concatMap (publicationRefusals layers rootName) lPubs)

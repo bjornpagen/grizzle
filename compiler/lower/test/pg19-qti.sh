@@ -122,6 +122,49 @@ if required "$g/shop.ddl.sql"; then
 	echo "pg19-qti: shop's read role cannot insert directly"
 fi
 
+# Erasure (fixtures/erase.desc, N-KEYS): Learner and Note belong to the erasable group Learners, Course is kept. As the
+# login's principal, two learners and their notes and a course are added; eraseLearners(bob) leaves no row of bob in
+# any table and every row of alice and the course; a second erase of bob changes nothing and is no refusal; the read
+# role cannot delete directly.
+g="$here/golden/erase"
+if required "$g/learning.ddl.sql"; then
+	install learning "$g/learning.ddl.sql"
+	courses=$(sed -n 1p "$g/learning.statements.sql")
+	learners=$(sed -n 2p "$g/learning.statements.sql")
+	notes=$(sed -n 3p "$g/learning.statements.sql")
+	erase=$(sed -n 4p "$g/learning.statements.sql")
+	name() { sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1"; }
+	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Learning__till"' -c 'SET ROLE "r__Learning__clerk"' -c "SET plan_cache_mode = force_generic_plan"
+		-c "SET grizzle_r.claims = '{}'")
+	run "$d" "${as[@]}" -c "$courses" -c "EXECUTE $(name "$courses")('{\"algebra\"}')" \
+		-c "$learners" -c "EXECUTE $(name "$learners")('{\"alice\",\"bob\"}', '{\"Alice\",\"Bob\"}')" \
+		-c "$notes" -c "EXECUTE $(name "$notes")('{\"alice\",\"bob\",\"bob\"}', '{\"a1\",\"b1\",\"b2\"}')" >/dev/null
+	left() { run "$d" -c "SELECT (SELECT string_agg(learner::text, ',' ORDER BY learner) FROM \"Learning\".\"Learner\") || ' ' || (SELECT string_agg(learner::text || '/' || note, ',' ORDER BY learner, note) FROM \"Learning\".\"Note\") || ' ' || (SELECT string_agg(course, ',') FROM \"Learning\".\"Course\")"; }
+	before=$(left)
+	if [ "$before" != "alice,bob alice/a1,bob/b1,bob/b2 algebra" ]; then
+		printf 'pg19-qti: erase seeded:\n%s\n' "$before" >&2
+		exit 1
+	fi
+	run "$d" "${as[@]}" -c "$erase" -c "EXECUTE $(name "$erase")('bob')" >/dev/null
+	after=$(left)
+	if [ "$after" != "alice alice/a1 algebra" ]; then
+		printf 'pg19-qti: eraseLearners(bob) left:\n%s\nexpected:\nalice alice/a1 algebra\n' "$after" >&2
+		exit 1
+	fi
+	run "$d" "${as[@]}" -c "$erase" -c "EXECUTE $(name "$erase")('bob')" >/dev/null
+	if [ "$(left)" != "alice alice/a1 algebra" ]; then
+		echo "pg19-qti: a second eraseLearners(bob) changed rows" >&2
+		exit 1
+	fi
+	echo "pg19-qti: eraseLearners(bob) leaves no row of bob in any table, alice's and the course's whole, and erases again as nothing"
+	direct=$(run "$d" "${as[@]}" -c "DELETE FROM \"Learning\".\"Note\"" 2>&1 || true)
+	if ! grep -q 'permission denied' <<<"$direct"; then
+		printf 'pg19-qti: the read role deleted directly:\n%s\n' "$direct" >&2
+		exit 1
+	fi
+	echo "pg19-qti: learning's read role cannot delete directly"
+fi
+
 # Two same-shape writes of one principal on one lock group (fixtures/lock-pair.desc, a fixture of this directory): each
 # is its own program's write function (two functions, never one name installed twice), each locking as the robust plan
 # orders for its own program, and each, called as the login's principal, writes its own rows.

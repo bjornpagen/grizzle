@@ -23,9 +23,11 @@ public export
 data InsertConflict = RefuseConflict | SkipConflict (List1 SqlIdent) | ReplaceConflict (List1 SqlIdent) (List1 SqlIdent)
 
 ||| What an update or delete by key does to the stored rows of its submitted keys: sets these columns from the
-||| submitted rows, or deletes them.
+||| submitted rows, or deletes them. A delete under a key deletes every stored row whose key leads with each submitted
+||| row (`key` is that lead): a key nothing is stored under is no refusal, so its statement names only the keys
+||| submitted twice.
 public export
-data KeyedChange = SetKeyed (List1 SqlIdent) | DeleteKeyed
+data KeyedChange = SetKeyed (List1 SqlIdent) | DeleteKeyed | DeleteUnderKeyed
 
 ||| The data-changing statement a planned query feeds. An INSERT reads the planned query directly (pg_plan_advice has no
 ||| item for ModifyTable, so its target is not planned). An UPDATE's or DELETE's source is the planned query as a fenced
@@ -179,6 +181,7 @@ projectDml st (DmlKeyed target occ _ keyIdent _ key change) e =
       SetKeyed sets => BodyUpdate (MkUpdateStmt [] target g (map (\c => MkSetAssign c (ECol qsIn c)) sets)
                          [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningItems DefaultReturningAliases returning))
       DeleteKeyed => BodyDelete (MkDeleteStmt [] target g [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningRows returning))
+      DeleteUnderKeyed => BodyDelete (MkDeleteStmt [] target g [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningRows returning))
     changeAdvice : List AdviceItem
     changeAdvice =
       let srcT = MkAdviceTarget qsIn (Subplan qt)
@@ -201,6 +204,8 @@ projectDml st (DmlKeyed target occ _ keyIdent _ key change) e =
     twice = MkSelectCore SelectAll (appendList1 keyItems [reason KeyTwice]) [FromCte qs qs] NoWhere
               (map (\k => ECol qs k) (forget key)) (HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))))
     missing : List (Cte ar) -> SelectStmt ar
-    missing withs = MkSelectStmt withs (BodyUnion UnionAll unheld (twice ::: []))
+    missing withs = MkSelectStmt withs (case change of
+                        DeleteUnderKeyed => BodySingle twice
+                        _ => BodyUnion UnionAll unheld (twice ::: []))
                       (MkOrderItem (EUnqualCol reasonLabel) SortAsc :: map (\k => MkOrderItem (EUnqualCol k) SortAsc) (forget key))
                       NoLimit NoOffset

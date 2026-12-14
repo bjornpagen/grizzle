@@ -183,6 +183,9 @@ ruleOf : (s : CheckedSchema) -> (p : Decl s DeclPrincipal) -> (r : Decl s DeclRe
       -> (rule : PolicyRuleDesc) -> Outcome (PolicyRule s p r (opOf rule))
 ruleOf s p r relAt at rule =
   let mutable = case definition r of { BaseMutable _ _ => True; _ => False }
+      erasedBy = case erasableGroupOf r of
+        Found g => case eraserOf g of { Found by => by.text == (declName p).name; Missing => False }
+        Missing => False
       notMutable : {0 a : Type} -> Outcome a
       notMutable = Refused (neSingleton (refuseAt relAt (RelationNotMutable (declName r)))) in
   case definition r of
@@ -200,7 +203,9 @@ ruleOf s p r relAt at rule =
       andThen (callerColumnsOf r (at ++ [AtKey "attributes"]) cs) $ \ccs =>
       andThen (rowsOf s p r (at ++ [AtKey "using"]) u) $ \vis =>
       mapOutcome (UpdateRule ccs vis) (rowsOf s p r (at ++ [AtKey "check"]) k)
-    RuleDelete u => if not mutable then notMutable else mapOutcome DeleteRule (rowsOf s p r (at ++ [AtKey "using"]) u)
+    -- an insert-only relation of an erasable group is deleted by the group's erase program alone, whose principal
+    -- holds its delete policy (Check.Erase adds both); no other principal deletes it
+    RuleDelete u => if not (mutable || erasedBy) then notMutable else mapOutcome DeleteRule (rowsOf s p r (at ++ [AtKey "using"]) u)
 
 -- One policy node checked: its principal and relation declared, its rule at its operation.
 checkPolicy : (s : CheckedSchema) -> (JsonPath, PolicyDesc) -> Outcome (JsonPath, SomePolicy s)

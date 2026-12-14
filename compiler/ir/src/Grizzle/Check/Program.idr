@@ -1672,7 +1672,10 @@ inputOf env at _ _ (TuplesParam p) = rowsOf env at p
 inputOf env at into InsertingChange (TuplesExpr e) =
   andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) [] []
             (Into (MkQualName (MkSchemaName (envLayer env)) "input") into) e) flatRel
-inputOf _ at _ _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at "an update or delete of a relation expression") [])
+inputOf env at into DeletingChange (TuplesExpr e) =
+  andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) [] []
+            (Into (MkQualName (MkSchemaName (envLayer env)) "input") into) e) flatRel
+inputOf _ at _ _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at "an update of a relation expression") [])
 
 -- A change's guards, at `guards`: none, or one semijoin of a stored relation on fields of the submitted row, built as
 -- a row predicate over the input at the guard's node.
@@ -1707,8 +1710,9 @@ requiresTarget _ _ _ = False
 ||| One change of an update program, at its node `changes[j]`, checked and built in one walk: its relation resolved
 ||| there, its guard, its operation's gates (a mutable relation for an update, a delete and a put; a put's target guard,
 ||| no other unique index or inclusion, every attribute caller-written), its input, and each attribute's assignment.
-buildChange : (c : CheckedSchema) -> Env -> JsonPath -> ChangeDesc -> Outcome (Decl c DeclRelation, Change)
-buildChange c env at (MkChange op rel tuples guards) =
+buildChange : (c : CheckedSchema) -> Env -> (erasing : Lookup (Decl c DeclLockGroup)) -> JsonPath -> ChangeDesc
+           -> Outcome (Decl c DeclRelation, Change)
+buildChange c env erasing at (MkChange op rel tuples guards) =
   case lookupDecl c DeclRelation (nameText rel) of
     Missing => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation (nameText rel) NoNearest)) [])
     Found d => mapOutcome (\c => (d, c)) (change d)
@@ -1724,6 +1728,15 @@ buildChange c env at (MkChange op rel tuples guards) =
       BaseMutable _ _ => True
       _ => False
 
+    -- the erase program of an erasable group deletes that group's insert-only members (Check.Erase), and nothing else
+    isErasing : Bool
+    isErasing = case erasing of { Found _ => True; Missing => False }
+
+    erases : Decl c DeclRelation -> Bool
+    erases d = case (erasing, erasableGroupOf d) of
+      (Found g, Found h) => case decEqDecl g h of { Yes _ => True; No _ => False }
+      _ => False
+
     -- the operation's own gates, decided before its input and assignments; an imported relation is written by its
     -- publisher alone
     gates : Decl c DeclRelation -> Outcome ChangeKind
@@ -1732,7 +1745,7 @@ buildChange c env at (MkChange op rel tuples guards) =
      _ => case op of
       ChangeInsert => Done InsertingChange
       ChangeUpdate => if mutable d then Done UpdatingChange else notMutable d
-      ChangeDelete => if mutable d then Done DeletingChange else notMutable d
+      ChangeDelete => if mutable d || erases d then Done DeletingChange else notMutable d
       ChangePut =>
         if not (mutable d) then notMutable d
         else if not (requiresTarget d rel guards) then Refused (MkNonEmpty (notYetAt at "a put without its target's full key in the guard") [])
@@ -1747,9 +1760,18 @@ buildChange c env at (MkChange op rel tuples guards) =
       let guarded = guardsOf env (at ++ [AtKey "guards"]) in
       andThen (gates d) (\kind =>
         andThen (both (inputOf env tuplesAt (heading d) kind tuples) (columnModes d)) (\(MkRelOut ih irel, modes) =>
-          let op' = changeOpOf d op
-              key = map (userNameText . columnName) (neToList (primaryKey d)) in
-            (andThen (both (guarded ih guards) (assignmentAt tuplesAt (declName d) kind key modes ih (attributes (heading d))))
+          let key = map (userNameText . columnName) (neToList (primaryKey d))
+              given = map (userNameText . attributeName) (attributes ih)
+              lead = takeWhile (\k => elem k given) key
+              -- a delete whose input names a proper lead of the key, and nothing else, deletes every row under it; an
+              -- erase program's every delete is one (its group's whole key may be a member's whole key: nothing stored
+              -- under it is no refusal there)
+              under = case kind of
+                DeletingChange => andB (not (null lead)) (andB (all (\n => elem n lead) given)
+                                    (length lead < length key || isErasing))
+                _ => False
+              op' = if under then DeleteUnderOp else changeOpOf d op in
+            (andThen (both (guarded ih guards) (assignmentAt tuplesAt (declName d) kind (if under then lead else key) modes ih (attributes (heading d))))
               (\(gs, asg) => Done (MkChange op' (heading d) (relRef d) ih irel gs asg)))))
 
 -- Changes in statement order: inserts and puts with every relation before the relations that include it, then
@@ -1810,6 +1832,7 @@ orderChanges (MkInclusionOrder incl) cs =
     isDelete : Change -> Bool
     isDelete c = case op c of
       DeleteOp => True
+      DeleteUnderOp => True
       _ => False
     -- Whether c must wait for another change of the list: its relation includes another's relation.
     waits : List Change -> Change -> Bool
@@ -1825,7 +1848,7 @@ orderChanges (MkInclusionOrder incl) cs =
 ||| change), then every change at its node, two changes of one relation refused at the first, and every read-back at its
 ||| node (a read of the state after the changes, built as a query's body is); its parameters' wire facts recorded beside it.
 writeProgram : CheckedSchema -> ProgramQueries -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome (w : WriteIR ** ParamFacts w.params)
-writeProgram c qs order p at (MkUpdateProgram _ mode params (MkNonEmpty ch chs) reads _) =
+writeProgram c qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch chs) reads _) =
   let layer = layerOf p
       changes = ch :: chs
       modeGate = gate (at ++ [AtKey "mode"]) (case mode of { ModeCall => True; ModeLoad => False }) "a load"
@@ -1836,7 +1859,7 @@ writeProgram c qs order p at (MkUpdateProgram _ mode params (MkNonEmpty ch chs) 
       ps = programParams c WriteProgram layer at params in
   closeWith (modeGate <+> gathered ps <+> refusing unread) (andThen ps (\params' =>
     let env = paramsEnv c qs layer at params' in
-    andThen (both (gatherAll (\(j, d) => buildChange c env (at ++ [AtKey "changes", AtIndex j]) d) (indexed changes))
+    andThen (both (gatherAll (\(j, d) => buildChange c env erasing (at ++ [AtKey "changes", AtIndex j]) d) (indexed changes))
                   (gatherAll (\(j, r) => readBack (under env [AtKey "reads", AtIndex j]) r) (indexed reads))) (\(built, backs) =>
       closeWith (refusing (twice (indexed built)))
         (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) backs ** params'.facts)))))
@@ -1851,6 +1874,13 @@ writeProgram c qs order p at (MkUpdateProgram _ mode params (MkNonEmpty ch chs) 
         case (shPage sh, toPlan sh) of
           (Unpaged, MkSomePlan ty plan) => Done (Logical.Write.MkReadBack (nameText n) ty plan)
           (Paged _, _) => notYet benv "a paged read-back")
+
+    -- the erasable group whose erase program this is (Check.Erase names it erase<group>; an author's program of that
+    -- name collides with it and is refused by name), or none
+    erasing : Lookup (Decl c DeclLockGroup)
+    erasing = findFirst (\g => case eraserOf g of
+                                  Found _ => "erase" ++ (declName g).name == name.text
+                                  Missing => False) (declarations c DeclLockGroup)
 
     -- two changes of one relation: refused at the first
     twice : List (Nat, (Decl c DeclRelation, Change)) -> List Refusal

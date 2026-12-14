@@ -46,6 +46,7 @@ const goldenCases = [
 	"qti-modulepaths/timeback",
 	"shop/shop",
 	"lock-pair/shelves",
+	"erase/learning",
 	"qti-media/timeback"
 ]
 
@@ -54,6 +55,8 @@ const finalLines = [
 	"pg19-qti: author_app_author_packageOf (no such package) answers its rows",
 	"pg19-qti: timeback's pattern CHECK refuses an extension outside it",
 	"pg19-qti: shop's read role cannot insert directly",
+	"pg19-qti: eraseLearners(bob) leaves no row of bob in any table, alice's and the course's whole, and erases again as nothing",
+	"pg19-qti: learning's read role cannot delete directly",
 	"pg19-qti: two same-shape writes are two functions, each writing its own rows",
 	"pg19-qti: an orphan ModulePath is refused whole under TimebackStored_in_ModulePath_112",
 	"pg19-qti: a refusal's DETAIL keys read back exactly as PostgreSQL reads them"

@@ -777,13 +777,13 @@ record InsertReady where
 
 ||| What a keyed change does to the stored rows of its submitted keys: sets some of their caller-written columns, or
 ||| deletes them.
-data KeyedKind = SetColumns (List1 UserName) | DeleteRows
+data KeyedKind = SetColumns (List1 UserName) | DeleteRows | DeleteUnderRows
 
 ||| An update or delete of a mutable relation by its key, made ready: its input rows ordered by the key (the order the
 ||| stored rows are reached and row-locked in), the key's columns (named alike in the input and the relation), and what
 ||| it does to them.
 -- Which keyed operation a change is.
-data KeyedKindOf = UpdateOf | DeleteOf
+data KeyedKindOf = UpdateOf | DeleteOf | DeleteUnderOf
 
 record KeyedReady where
   constructor MkKeyedReady
@@ -807,6 +807,7 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
   (InsertOp FirstWriterWins, _, _) => refuseAt at (NotImplemented "planning a first-writer-wins insert")
   (UpdateOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Update) (SubjectDecl path)))
   (DeleteOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Delete) (SubjectDecl path)))
+  (DeleteUnderOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Delete) (SubjectDecl path)))
   -- an insert, or a put (INSERT ... ON CONFLICT (key) DO UPDATE, its guarded write's decision taken before it)
   (_, [], Join _ atoms sel proj sob _) =>
     let q = relRefName c.target
@@ -922,7 +923,9 @@ keyedReady : Dependencies -> CheckedSchema -> JsonPath -> DeclPath -> Nat -> Cha
 keyedReady deps cs at path i fact c op = case (c.guards, c.input) of
   ([], input@(Join _ _ _ _ _ _)) =>
     let MkNonEmpty key _ = relRefKeys c.target in
-    case everyFound (\p => indexList p (attributes c.targetHeading)) (neToList key) of
+    -- a delete under a key reaches its rows by the key's lead, the input's columns
+    let reach = case op of { DeleteUnderOf => take (length (attributes c.inputHeading)) (neToList key); _ => neToList key } in
+    case everyFound (\p => indexList p (attributes c.targetHeading)) reach of
       Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
       Found [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MColumn) (SubjectRelation (relRefName c.target))))
       Found (k :: ks) =>
@@ -942,6 +945,7 @@ keyedReady deps cs at path i fact c op = case (c.guards, c.input) of
     kindOf : List1 UserName -> Outcome KeyedKind
     kindOf names = case op of
       DeleteOf => Done DeleteRows
+      DeleteUnderOf => Done DeleteUnderRows
       UpdateOf => case filter (\n => not (elem n (forget names))) (assignedNames (attributes c.targetHeading) c.assignment) of
         (s :: ss) => Done (SetColumns (s ::: ss))
         [] => refuseAt at (NotImplemented "planning an update that sets no column")
@@ -951,6 +955,7 @@ changeReady : Dependencies -> CheckedSchema -> JsonPath -> DeclPath -> Nat -> Ch
 changeReady deps cs at path i fact c = case c.op of
   UpdateOp => mapOutcome KeyedChange (keyedReady deps cs at path i fact c UpdateOf)
   DeleteOp => mapOutcome KeyedChange (keyedReady deps cs at path i fact c DeleteOf)
+  DeleteUnderOp => mapOutcome KeyedChange (keyedReady deps cs at path i fact c DeleteUnderOf)
   _ => mapOutcome InsertChange (insertReady deps cs at path i fact c)
 
 insertsOf : List ChangeReady -> List InsertReady
@@ -1452,6 +1457,7 @@ planKeyed names sp sz w params kr ss =
           change = case kr.kind of
             SetColumns sets => SetKeyed (map col sets)
             DeleteRows => DeleteKeyed
+            DeleteUnderRows => DeleteUnderKeyed
           keyRef = PrimaryKeyOf kr.target in
       andThen (sp.constraintIdent keyRef) $ \keyName =>
       let violation = MkViolation (ViolatesConstraint keyRef) keyName kr.target
@@ -1459,7 +1465,8 @@ planKeyed names sp sz w params kr ss =
           arity = if kr.fact.oneRow then OneRowWritten else InKeyOrder (map col kr.key)
           access = case kr.kind of
             SetColumns _ => UpdateByKey arity NonKeyColumns refusals
-            DeleteRows => DeleteByKey arity refusals in
+            DeleteRows => DeleteByKey arity refusals
+            DeleteUnderRows => DeleteByKey arity refusals in
       case projectDml statement (DmlKeyed (catTable sp.catalogue kr.target) (MkOccId pr.nextFree) ix (nameAt names ix member)
                                           member (map col kr.key) change) pr.entry of
         DmlProjected stmt advice adv => Done (ChangeStmt kr.change access (MkStmt stmt advice adv occs kr.fact.binds) [], rest)

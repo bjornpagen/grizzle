@@ -65,6 +65,7 @@ cases =
   , MkCase "fixtures/qti-modulePathsOf.desc" "golden/qti-modulepaths/" "timeback"
   , MkCase "fixtures/shop.desc" "golden/shop/" "shop"
   , MkCase "fixtures/lock-pair.desc" "golden/lock-pair/" "shelves"
+  , MkCase "fixtures/erase.desc" "golden/erase/" "learning"
   , MkCase "fixtures/qti-media.desc" "golden/qti-media/" "timeback"
   , MkCase "fixtures/qti-media-whole.desc" "golden/qti-media-whole/" "timeback"
   , MkCase "fixtures/qti-media-given.desc" "golden/qti-media-given/" "timeback"

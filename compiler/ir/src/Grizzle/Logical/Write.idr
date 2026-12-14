@@ -55,6 +55,9 @@ data ChangeOp : Type where
   PutOp : ChangeOp
   UpdateOp : ChangeOp
   DeleteOp : ChangeOp
+  ||| A delete of every row whose key leads with the input row (its attributes a proper lead of the key): every row
+  ||| under one key of a lock group, as an erasable group's erase program deletes its members.
+  DeleteUnderOp : ChangeOp
 
 ||| A stamp's clock, by name: a lock group's (every stamped column of its relations), or an own stamp's child (its
 ||| relation and column).
@@ -235,6 +238,7 @@ siteOf (MkChange op th tref _ _ _ asg) = case op of
   PutOp => PutSite (relRefName tref) (keyNames th tref) (setNames (attributes th) asg (primaryPositions tref))
   UpdateOp => UpdateSite (relRefName tref) (setNames (attributes th) asg (primaryPositions tref)) CountUnused
   DeleteOp => DeleteSite (relRefName tref) CountUnused
+  DeleteUnderOp => DeleteSite (relRefName tref) CountUnused
 
 export
 writeSites : WriteIR -> List WriteSite

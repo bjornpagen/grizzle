@@ -1400,6 +1400,8 @@ targetAccesses checks r bs c =
        PutOp => MkNonEmpty (one (Ins rows slots)) [one (KeyUpd rows reach (attrsAt c.targetHeading (neToList pk)) (attrsAt c.targetHeading set))]
        UpdateOp => MkNonEmpty (one (KeyUpd rows reach (attrsAt c.targetHeading (neToList pk)) (attrsAt c.targetHeading set))) []
        DeleteOp => MkNonEmpty (one (KeyDel rows)) []
+       -- every row under the input's lead: a predicate delete over the lead's columns, under the group's lock
+       DeleteUnderOp => MkNonEmpty (one (PredDel KeyOrder (attrsAt c.targetHeading (take (length (attributes c.inputHeading)) (neToList pk))))) []
 
 -- What a change does to its relation, as the delta calculus reads a program's effects.
 changeEffects : Write.Change -> List WriteEffect
@@ -1408,6 +1410,7 @@ changeEffects c = case c.op of
   PutOp => Inserts :: updates
   UpdateOp => updates
   DeleteOp => [Deletes]
+  DeleteUnderOp => [Deletes]
   where
     updates : List WriteEffect
     updates = case setPositions c of
@@ -1522,6 +1525,7 @@ foreignKeyChecks r c = concatMap check (inclusionsOut r)
       PutOp => True
       UpdateOp => any (\p => elem p ps) (setPositions c)
       DeleteOp => False
+      DeleteUnderOp => False
     native : ResolvedInclusion s -> List Access
     native i =
       let cps = map (\pr => columnPos pr.childColumn) (neToList (nativePairs i))
