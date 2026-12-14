@@ -282,6 +282,7 @@ placeKindOf f k = case (findFirst (\g => g.finish.kind == k) f.groups, findFirst
 commitProgram : JsonPath -> FlowNames -> Flow -> List TaskInput -> End -> Lookup TaskOutput -> Name -> CommitArm
              -> Outcome UpdateProgramDesc
 commitProgram at ns f inputs end output k arm =
+  unlowered `andThen` \_ =>
   mintComposed at f.stem (endWord end ++ k.text ++ armWord arm) `andThen` \name =>
   let outFields = lookupElim [] (.fields) output
       armFields = case arm of { Untagged => []; ArmOf _ a => a.fields }
@@ -300,6 +301,21 @@ commitProgram at ns f inputs end output k arm =
     (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned))) [endedBack ns]
     [MkExpected (ns.constraint CResultOfEnd) alreadyEnded])
   where
+    -- What a kind declares that its ends do not lower yet, refused by name so nothing it states is dropped: a commit
+    -- through the app's update program (its writes in the same call), and a task's reads.
+    unlowered : Outcome ()
+    unlowered =
+      let commitOf = case (findFirst (\t => t.name == k) f.tasks, findFirst (\g => g.finish.kind == k) f.groups,
+                           findFirst (\r => r.finish.kind == k) (neToList f.roots)) of
+            (Found t, _, _) => (t.commit, length t.reads)
+            (_, Found g, _) => (g.finish.commit, 0)
+            (_, _, Found r) => (r.finish.commit, 0)
+            _ => (CommitsNothing, 0) in
+      case commitOf of
+        (Through u _, _) => Refused (one (MkRefusal (InDescription at) (NotImplemented ("den kind " ++ k.text ++ "'s commit through the update program " ++ u.text))))
+        (CommitsNothing, S _) => Refused (one (MkRefusal (InDescription at) (NotImplemented ("den task " ++ k.text ++ "'s reads"))))
+        (CommitsNothing, Z) => Done ()
+
     armWord : CommitArm -> String
     armWord Untagged = ""
     armWord (ArmOf _ a) = a.tag.text

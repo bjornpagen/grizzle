@@ -55,7 +55,9 @@ cases =
   , MkCase "fixtures/tagged-by-arm.desc" "golden/tagged-by-arm/" "jobs"
   , MkCase "fixtures/two-tagged.desc" "golden/two-tagged/" "jobs"
   , MkCase "fixtures/typed-failure.desc" "golden/typed-failure/" "jobs"
-  , MkCase "fixtures/pool-groups.desc" "golden/pool-groups/" "jobs" ]
+  , MkCase "fixtures/pool-groups.desc" "golden/pool-groups/" "jobs"
+  , MkCase "fixtures/commit-through.desc" "golden/commit-through/" "jobs"
+  , MkCase "fixtures/task-reads.desc" "golden/task-reads/" "jobs" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
