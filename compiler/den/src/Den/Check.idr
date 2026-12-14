@@ -162,14 +162,6 @@ readCommit (CommitThrough u clock) = Through u (map readClock clock)
 
 -- Payload shapes, as a context reads them
 
-fieldName : Payload -> Name
-fieldName (Flat a) = a.name
-fieldName (Sequence n _) = n
-fieldName (Tagged n _) = n
-
-fieldNames : Value -> List Name
-fieldNames v = map fieldName v.fields
-
 ||| What an `Each` over the sequence field `n` of `v` ranges over: a value element, or a tuple's attributes.
 data ElementShape = ValueShape | TupleShape (List Name)
 
@@ -285,22 +277,39 @@ targetOf s owner n = case lookupNode s n of
   Found x => Right x
   Missing => if any (\r => r.name == n) s.roots then refuse (SpawnsRoot owner n) else refuse (UnknownKind owner n)
 
+||| A spawn's bindings as its target's input, each field bound once, in the heading's order: a binding of a field the
+||| target does not hold, a field bound twice, a field bound by none, each refused at the spawn's site.
+bindAll : FlowSite -> (target : Name) -> (fs : List Name) -> List (Bind o e) -> Check (Env fs (Proj o e))
+bindAll site t fs bs = do
+    each (\b => when_ (not (elem b.field fs)) (BadBind site (BindNoField t b.field))) bs
+    go fs
+  where
+    go : (gs : List Name) -> Check (Env gs (Proj o e))
+    go [] = Right EnvNil
+    go (g :: rest) = case filter (\b => b.field == g) bs of
+      [] => refuse (BadBind site (BindUnbound t g))
+      [b] => do env <- go rest; Right (EnvCons g b.value env)
+      _ => refuse (BadBind site (BindTwice t g))
+
 ||| A start: its context is its group's or root's input alone.
 readStart : (s : FlowSigs) -> FlowSite -> Value -> SpawnDesc -> Check (StartSpawn s)
 readStart s owner input (SpawnOne target args) = do
   bs <- readBinds False NoElement (MkContext owner (fieldNames input) [] []) args
   t <- targetOf s owner target
-  Right (StartOne t bs)
+  env <- bindAll owner (nodeName s t) (fieldNames (nodeInput s t)) bs
+  Right (StartOne t env)
 readStart s owner input (SpawnEach OfInput sq target args) = case sequenceElement input sq of
   Missing => refuse (BadProjection owner (NoSequenceField sq))
   Found ValueShape => do
     bs <- readBinds False ValueElement (MkContext owner (fieldNames input) [] []) args
     t <- targetOf s owner target
-    Right (StartEach sq ValueElement t bs)
+    env <- bindAll owner (nodeName s t) (fieldNames (nodeInput s t)) bs
+    Right (StartEach sq ValueElement t env)
   Found (TupleShape as) => do
     bs <- readBinds False TupleElement (MkContext owner (fieldNames input) [] as) args
     t <- targetOf s owner target
-    Right (StartEach sq TupleElement t bs)
+    env <- bindAll owner (nodeName s t) (fieldNames (nodeInput s t)) bs
+    Right (StartEach sq TupleElement t env)
 readStart _ owner _ (SpawnEach OfOutput _ _ _) = refuse (BadProjection owner StartRangesOutput)
 readStart _ owner _ (SpawnByArm field _) = refuse (BadArm owner (ArmNoTaggedField field))
 
@@ -309,68 +318,73 @@ readStart _ owner _ (SpawnByArm field _) = refuse (BadArm owner (ArmNoTaggedFiel
 targetIs : Name -> Name -> Name -> Check ()
 targetIs edge to target = when_ (target /= to) (EdgeSpawnsOther edge target)
 
-armTag : ArmSpawns -> Name
+armTag : ArmSpawns fs -> Name
 armTag (MkArmSpawn t _) = t
 
 mutual
   ||| An edge's spawn, in the context of its source's input and output; each spawn's target is the edge's `to`.
-  readEdgeSpawn : (edge : Name) -> (to : Name) -> Value -> Value -> SpawnDesc -> Check EdgeSpawn
-  readEdgeSpawn edge to input output (SpawnOne target args) = do
+  readEdgeSpawn : (edge : Name) -> (to : Name) -> (fs : List Name) -> Value -> Value -> SpawnDesc -> Check (EdgeSpawn fs)
+  readEdgeSpawn edge to fs input output (SpawnOne target args) = do
     targetIs edge to target
     bs <- readBinds True NoElement (MkContext (SiteEdge edge) (fieldNames input) (fieldNames output) []) args
-    Right (EdgeOne bs)
-  readEdgeSpawn edge to input output (SpawnEach side sq target args) = do
+    env <- bindAll (SiteEdge edge) to fs bs
+    Right (EdgeOne env)
+  readEdgeSpawn edge to fs input output (SpawnEach side sq target args) = do
     targetIs edge to target
     let v = case side of { OfInput => input; OfOutput => output }
     case sequenceElement v sq of
       Missing => refuse (BadProjection (SiteEdge edge) (NoSequenceField sq))
       Found ValueShape => do
         bs <- readBinds True ValueElement (MkContext (SiteEdge edge) (fieldNames input) (fieldNames output) []) args
-        Right (EdgeEach side sq ValueElement bs)
+        env <- bindAll (SiteEdge edge) to fs bs
+        Right (EdgeEach side sq ValueElement env)
       Found (TupleShape as) => do
         bs <- readBinds True TupleElement (MkContext (SiteEdge edge) (fieldNames input) (fieldNames output) as) args
-        Right (EdgeEach side sq TupleElement bs)
-  readEdgeSpawn edge to input output (SpawnByArm field arms) = case taggedArms output field of
+        env <- bindAll (SiteEdge edge) to fs bs
+        Right (EdgeEach side sq TupleElement env)
+  readEdgeSpawn edge to fs input output (SpawnByArm field arms) = case taggedArms output field of
     Missing => refuse (BadArm (SiteEdge edge) (ArmNoTaggedField field))
     Found declared => do
-      as <- readArms edge to input output field declared arms
+      as <- readArms edge to fs input output field declared arms
       distinct ItemArm (map armTag (neToList as))
       Right (EdgeByArm field as)
 
-  readEdgeSpawns : Name -> Name -> Value -> Value -> List SpawnDesc -> Check (List EdgeSpawn)
-  readEdgeSpawns _ _ _ _ [] = Right []
-  readEdgeSpawns e t i o (d :: ds) = do x <- readEdgeSpawn e t i o d; xs <- readEdgeSpawns e t i o ds; Right (x :: xs)
+  readEdgeSpawns : Name -> Name -> (fs : List Name) -> Value -> Value -> List SpawnDesc -> Check (List (EdgeSpawn fs))
+  readEdgeSpawns _ _ _ _ _ [] = Right []
+  readEdgeSpawns e t fs i o (d :: ds) = do x <- readEdgeSpawn e t fs i o d; xs <- readEdgeSpawns e t fs i o ds; Right (x :: xs)
 
   ||| One arm's spawns, each one spawn of the edge's target whose binds may read the attributes the arm carries.
-  readArm1 : Name -> Name -> Value -> Value -> Name -> List Arm -> ArmSpawnsDesc -> Check ArmSpawns
-  readArm1 e t i o field declared (MkArmSpawns tag spawns) = case armNamed declared tag of
+  readArm1 : Name -> Name -> (fs : List Name) -> Value -> Value -> Name -> List Arm -> ArmSpawnsDesc -> Check (ArmSpawns fs)
+  readArm1 e t fs i o field declared (MkArmSpawns tag spawns) = case armNamed declared tag of
     Missing => refuse (BadArm (SiteEdge e) (ArmNoTag field tag))
     Found arm => do
-      bss <- readArmOnes e t (MkContext (SiteEdge e) (fieldNames i) (fieldNames o) (map (.name) arm.attributes)) spawns
+      bss <- readArmOnes e t fs (MkContext (SiteEdge e) (fieldNames i) (fieldNames o) (map (.name) arm.attributes)) spawns
       case bss of
         [] => refuse (BadArm (SiteEdge e) (ArmSpawnsNothing field tag))
         (b :: bs) => Right (MkArmSpawn tag (MkNonEmpty b bs))
 
-  readArmOnes : Name -> Name -> Context True ArmElement -> List SpawnDesc -> Check (List (List (Bind True ArmElement)))
-  readArmOnes _ _ _ [] = Right []
-  readArmOnes e t ctx (SpawnOne target args :: rest) = do
+  readArmOnes : Name -> Name -> (fs : List Name) -> Context True ArmElement -> List SpawnDesc
+             -> Check (List (Env fs (Proj True ArmElement)))
+  readArmOnes _ _ _ _ [] = Right []
+  readArmOnes e t fs ctx (SpawnOne target args :: rest) = do
     targetIs e t target
     bs <- readBinds True ArmElement ctx args
-    more <- readArmOnes e t ctx rest
-    Right (bs :: more)
-  readArmOnes e _ _ (_ :: _) = refuse (BadProjection (SiteEdge e) ArmSpawnsMany)
+    env <- bindAll (SiteEdge e) t fs bs
+    more <- readArmOnes e t fs ctx rest
+    Right (env :: more)
+  readArmOnes e _ _ _ (_ :: _) = refuse (BadProjection (SiteEdge e) ArmSpawnsMany)
 
-  readArms : Name -> Name -> Value -> Value -> Name -> List Arm -> NonEmpty ArmSpawnsDesc -> Check (NonEmpty ArmSpawns)
-  readArms e t i o f declared (MkNonEmpty a as) = do
-    x <- readArm1 e t i o f declared a
-    xs <- readArmList e t i o f declared as
+  readArms : Name -> Name -> (fs : List Name) -> Value -> Value -> Name -> List Arm -> NonEmpty ArmSpawnsDesc -> Check (NonEmpty (ArmSpawns fs))
+  readArms e t fs i o f declared (MkNonEmpty a as) = do
+    x <- readArm1 e t fs i o f declared a
+    xs <- readArmList e t fs i o f declared as
     Right (MkNonEmpty x xs)
 
-  readArmList : Name -> Name -> Value -> Value -> Name -> List Arm -> List ArmSpawnsDesc -> Check (List ArmSpawns)
-  readArmList _ _ _ _ _ _ [] = Right []
-  readArmList e t i o f declared (a :: as) = do
-    x <- readArm1 e t i o f declared a
-    xs <- readArmList e t i o f declared as
+  readArmList : Name -> Name -> (fs : List Name) -> Value -> Value -> Name -> List Arm -> List ArmSpawnsDesc -> Check (List (ArmSpawns fs))
+  readArmList _ _ _ _ _ _ _ [] = Right []
+  readArmList e t fs i o f declared (a :: as) = do
+    x <- readArm1 e t fs i o f declared a
+    xs <- readArmList e t fs i o f declared as
     Right (x :: xs)
 
   armNamed : List Arm -> Name -> Lookup Arm
@@ -391,7 +405,7 @@ readUses f owner us = do
     known : Name -> Check ()
     known u = when_ (not (elem u (map (.name) f.resources) || elem u f.pauseHandles)) (UnknownUse owner u)
 
-readDue : Name -> Value -> DueDesc -> Check Due
+readDue : Name -> (input : Value) -> DueDesc -> Check (Due input)
 readDue _ _ DueSpawned = Right AtSpawn
 readDue t _ (DueAfter ms) =
   if ms.value < 1 then refuse (BadDue t DueNotPositive) else
@@ -400,7 +414,9 @@ readDue t _ (DueAfter ms) =
   case checkBool (1 <= b && b <= longestDelayMillis) of
     IsTrue prf => Right (AfterMillis b prf)
     IsFalse _ => refuse (BadDue t DuePastLongestDelay)
-readDue t input (DueAt f) = if isFlatTimestamp input f then Right (AtAttribute f) else refuse (BadDue t (DueNotTimestamp f))
+readDue t input (DueAt f) = case (isFlatTimestamp input f, findIndex (== f) (fieldNames input)) of
+  (True, Just i) => Right (AtAttribute i)
+  _ => refuse (BadDue t (DueNotTimestamp f))
 
 readTask : FlowDesc -> TaskDesc -> Check TaskKind
 readTask f t = do
@@ -541,9 +557,9 @@ readEdge s e =
     Found from => case e.spawns of
       [] => refuse (DeadEdge e.name)
       (d :: ds) => do
-        x <- readEdgeSpawn e.name e.to (nodeInput s from) (nodeOutput s from) d
-        xs <- readEdgeSpawns e.name e.to (nodeInput s from) (nodeOutput s from) ds
         to <- targetOf s (SiteEdge e.name) e.to
+        x <- readEdgeSpawn e.name e.to (fieldNames (nodeInput s to)) (nodeInput s from) (nodeOutput s from) d
+        xs <- readEdgeSpawns e.name e.to (fieldNames (nodeInput s to)) (nodeInput s from) (nodeOutput s from) ds
         Right (from, MkEdgeKind e.name to (MkNonEmpty x xs))
 
 ||| Each node's edges, in declaration order.

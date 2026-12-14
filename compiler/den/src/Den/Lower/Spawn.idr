@@ -49,47 +49,51 @@ startTerm resolve = foldProj leaf (Done . ExprLiteral) (\fn, xs => mapOutcome (E
       Found e => Done e
       Missing => Internal (MkIce InDenLower (Missed (LookupMember MField WholeInstallation)))
 
+||| Each value of an environment made by `g`.
+export
+traverseEnv : (a -> Outcome b) -> Env fs a -> Outcome (Env fs b)
+traverseEnv _ EnvNil = Done EnvNil
+traverseEnv g (EnvCons n x xs) = both (g x) (traverseEnv g xs) `andThen` \(y, ys) => Done (EnvCons n y ys)
+
+||| The value bound to an input field, by its name, for a start reading its group's input.
+envLookup : Env fs a -> Name -> Lookup a
+envLookup EnvNil _ = Missing
+envLookup (EnvCons f x xs) n = if f == n then Found x else envLookup xs n
+
+||| When a spawned task is due: at once, after a delay, or at the timestamp bound to its input field.
+dueOf : Due v -> Env (fieldNames v) ExprDesc -> ExprDesc
+dueOf AtSpawn _ = ExprTransactionTime
+dueOf (AfterMillis ms _) _ = plusMillis ExprTransactionTime (literalMillis ms)
+dueOf (AtAttribute i) binds = envAt binds i
+
+||| A spawn's row of one of den's relations, in its site.
+spawnRow : Site -> (r : DenRelation) -> {auto 0 ok : HasCol (Fixed r) ColRoot} -> List (OutOf (Fixed r)) -> RuleDesc
+spawnRow site r cs = ruleDesc (into r site.atoms site.guards (MkNonEmpty (Out ColRoot site.root) cs))
+
+||| A spawned node's input row, every field its binding: none for a node of no input field.
+inputRowsOf : Site -> NodeInput o v -> (id : ExprDesc) -> List (Name, ExprDesc) -> Rows
+inputRowsOf _ NoInput _ _ = []
+inputRowsOf site (HasInput ti) id cols = [(ti.relation, inputRow ti site.atoms site.guards site.root id cols)]
+
 mutual
-  ||| The rows spawning `target` named `id` in `group` write, its input bound by `binds`. A group spawns its start in
-  ||| its own group; `fuel` is the flow's group count, which bounds a start's nesting (Den.Check refuses a group whose
-  ||| start reaches itself), so the walk ends.
+  ||| The rows spawning `target` named `id` in `group` write, its input bound by `binds`, one value of each of its input
+  ||| fields. A group spawns its start in its own group; `fuel` is the flow's group count, which bounds a start's
+  ||| nesting (Den.Check refuses a group whose start reaches itself), so the walk ends.
   export
   spawnNode : JsonPath -> FlowNames -> (f : Flow) -> FlowInputs f.sigs -> Site -> (fuel : Nat) -> (group : ExprDesc)
-           -> (id : ExprDesc) -> (target : NodeIx f.sigs) -> (binds : List (Name, ExprDesc)) -> Outcome Rows
-  spawnNode at ns f inputs site fuel group id target binds = case target of
-      TaskIx ti =>
-        let t = taskAt f.sigs ti in
-        let due = case t.due of
-              AtSpawn => Done ExprTransactionTime
-              AfterMillis ms _ => Done (plusMillis ExprTransactionTime (literalMillis ms))
-              AtAttribute n => case bound n of
-                Found x => Done x
-                Missing => Internal (MkIce InDenLower (Missed (LookupMember MBinding (SubjectNode at)))) in
-        both due (inputRows (TaskIx ti)) `andThen` \(d, ins) =>
-        Done ([ (ns.relation RTask, row RTask [Out ColTask id, Out ColKind (kindValue ns TaskKinds t.name), Out ColDue d])
-              , (ns.relation RMember, row RMember [Out ColTask id, Out ColGroup group]) ] ++ ins)
-      GroupIx gi => let g = groupAt f.sigs gi in case fuel of
-        Z => Internal (MkIce InDenLower (FuelRanOut FuelGroupNesting))
-        S fuel' =>
-          both (inputRows (GroupIx gi)) (startRows at ns f inputs site fuel' id bound (groupGraphAt f gi).start) `andThen` \(ins, starts) =>
-          Done ((ns.relation RGroup, row RGroup [Out ColGroup id, Out ColKind (kindValue ns GroupKinds g.name), Out ColParent group])
-                :: ins ++ starts)
-    where
-      row : (r : DenRelation) -> {auto 0 ok : HasCol (Fixed r) ColRoot} -> List (OutOf (Fixed r)) -> RuleDesc
-      row r cs = ruleDesc (into r site.atoms site.guards (MkNonEmpty (Out ColRoot site.root) cs))
-
-      bound : Name -> Lookup ExprDesc
-      bound n = mapLookup snd (findFirst (\b => fst b == n) binds)
-
-      inputRows : NodeIx f.sigs -> Outcome Rows
-      inputRows n = rowsOf (inputAt inputs n)
-        where
-          rowsOf : NodeInput o v -> Outcome Rows
-          rowsOf NoInput = Done []
-          rowsOf (HasInput ti) = gatherAll (\fd => case bound fd.name of
-              Found x => Done (fd.name, x)
-              Missing => Internal (MkIce InDenLower (Missed (LookupMember MBinding (SubjectNode at)))))
-            ti.fields `andThen` \cols => Done [(ti.relation, inputRow ti site.atoms site.guards site.root id cols)]
+           -> (id : ExprDesc) -> (target : NodeIx f.sigs) -> Env (fieldNames (nodeInput f.sigs target)) ExprDesc
+           -> Outcome Rows
+  spawnNode at ns f inputs site fuel group id (TaskIx ti) binds =
+    Done ([ (ns.relation RTask, spawnRow site RTask
+                [Out ColTask id, Out ColKind (kindValue ns TaskKinds (taskAt f.sigs ti).name), Out ColDue (dueOf (taskAt f.sigs ti).due binds)])
+          , (ns.relation RMember, spawnRow site RMember [Out ColTask id, Out ColGroup group]) ]
+          ++ inputRowsOf site (inputAt inputs (TaskIx ti)) id (envList binds))
+  spawnNode at ns f inputs site Z group id (GroupIx gi) binds = Internal (MkIce InDenLower (FuelRanOut FuelGroupNesting))
+  spawnNode at ns f inputs site (S fuel') group id (GroupIx gi) binds =
+    startRows at ns f inputs site fuel' id (envLookup binds) (groupGraphAt f gi).start `andThen` \starts =>
+    Done ((ns.relation RGroup, spawnRow site RGroup
+             [Out ColGroup id, Out ColKind (kindValue ns GroupKinds (groupAt f.sigs gi).name), Out ColParent group])
+          :: inputRowsOf site (inputAt inputs (GroupIx gi)) id (envList binds) ++ starts)
 
   ||| The rows of a group's start, each child named by the group, its kind and its position, in that group, its binds
   ||| reading the group's input through `resolve`. A start of each of a sequence is refused by name.
@@ -102,7 +106,7 @@ mutual
       go _ [] = Done []
       go i (StartEach _ _ t _ :: _) = refuse at ("den start spawning each of a sequence into " ++ (nodeName f.sigs t).text)
       go i (StartOne t bs :: rest) =
-        gatherAll (\b => mapOutcome (\e => (b.field, e)) (startTerm resolve b.value)) bs `andThen` \binds =>
+        traverseEnv (startTerm resolve) bs `andThen` \binds =>
         both (spawnNode at ns f inputs site fuel group (startChild ns group (nodeName f.sigs t) i) t binds) (go (S i) rest)
         `andThen` \(xs, ys) => Done (xs ++ ys)
 

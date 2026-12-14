@@ -30,14 +30,25 @@ import Grizzle.Desc.History
 
 %default total
 
+-- Control: a spawn binding its target's one input field.
+boundEnv : Env [MkName "release" Refl] Nat
+boundEnv = EnvCons (MkName "release" Refl) 0 EnvNil
+
+-- bug B21 (control boundEnv): Den.Check admitted a spawn that bound none of its target's input fields, and its
+-- lowering stopped at an internal error (Spawn's "bound by no spawn"): a spawn's bindings are an environment over
+-- its target's input heading, so one that omits a field is not a value.
+failing "Mismatch between: [] and"
+  unboundEnv : Env [MkName "release" Refl] Nat
+  unboundEnv = EnvNil
+
 -- Control: an arm of a by-arm spawn that spawns its edge's target once, binding nothing.
-armSpawnsOnce : ArmSpawns
-armSpawnsOnce = MkArmSpawn (MkName "Done" Refl) (MkNonEmpty [] [])
+armSpawnsOnce : ArmSpawns []
+armSpawnsOnce = MkArmSpawn (MkName "Done" Refl) (MkNonEmpty EnvNil [])
 
 -- bug B21 (control armSpawnsOnce): Den.Check admitted a by-arm spawn whose listed arms spawn nothing (R11's census,
 -- b18-den-check #11.3), an edge that spawns nothing at its commit: a listed arm spawns at least once.
 failing "Mismatch between: List ?a and NonEmpty"
-  armSpawnsNothing : ArmSpawns
+  armSpawnsNothing : ArmSpawns []
   armSpawnsNothing = MkArmSpawn (MkName "Done" Refl) []
 
 ||| A case: its fixture, its golden directory, and the generated module's name.
@@ -62,6 +73,7 @@ cases =
   , MkCase "fixtures/admit-idle.desc" "golden/admit-idle/"
   , MkCase "fixtures/admit-start.desc" "golden/admit-start/"
   , MkCase "fixtures/start-input.desc" "golden/start-input/"
+  , MkCase "fixtures/spawn-unbound.desc" "golden/spawn-unbound/"
   , MkCase "fixtures/task-input-sequence.desc" "golden/task-input-sequence/"
   , MkCase "fixtures/edge-output.desc" "golden/edge-output/"
   , MkCase "fixtures/output-sequence.desc" "golden/output-sequence/"

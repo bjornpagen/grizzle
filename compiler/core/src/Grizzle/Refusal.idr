@@ -410,6 +410,14 @@ data ArmFault : Type where
   ArmNoTag : (field : Name) -> (tag : Name) -> ArmFault
   ArmSpawnsNothing : (field : Name) -> (tag : Name) -> ArmFault
 
+||| Why a spawn's bindings are not its target's input, each field bound once: a field bound by none of them, a
+||| binding of a field the target's input does not hold, a field bound twice.
+public export
+data BindFault : Type where
+  BindUnbound : (target : Name) -> (field : Name) -> BindFault
+  BindNoField : (target : Name) -> (field : Name) -> BindFault
+  BindTwice : (target : Name) -> (field : Name) -> BindFault
+
 ||| Why a projection reaches outside its context.
 public export
 data FlowProjectionFault : Type where
@@ -461,6 +469,7 @@ data FlowRefusal : Type where
   BadDue : (task : Name) -> (fault : DueFault) -> FlowRefusal
   BadProjection : (site : FlowSite) -> (fault : FlowProjectionFault) -> FlowRefusal
   BadArm : (site : FlowSite) -> (fault : ArmFault) -> FlowRefusal
+  BadBind : (site : FlowSite) -> (fault : BindFault) -> FlowRefusal
   ||| An awaited relation's key field bound by no flat input field. The relation is the author's name, which den
   ||| resolves at lowering, in the flow's layer.
   BadAwait : (task : Name) -> (relation : Name) -> FlowRefusal

@@ -65,6 +65,42 @@ record Value where
   constructor MkValue
   fields : List Payload
 
+||| A payload field's name.
+public export
+payloadName : Payload -> Name
+payloadName (Flat a) = a.name
+payloadName (Sequence n _) = n
+payloadName (Tagged n _) = n
+
+||| A value's field names, in declaration order: the heading a spawn of its kind binds.
+public export
+fieldNames : Value -> List Name
+fieldNames v = map payloadName v.fields
+
+||| A value for each field of a heading, in its order, each under its field's name: a spawn's bindings of its target's
+||| input, so a field bound by none, bound twice, or no field of the target is not an environment.
+public export
+data Env : List Name -> Type -> Type where
+  EnvNil : Env [] a
+  EnvCons : (field : Name) -> a -> Env fs a -> Env (field :: fs) a
+
+||| The value of the field at a position of the heading.
+public export
+envAt : Env fs a -> Fin (length fs) -> a
+envAt (EnvCons _ x _) FZ = x
+envAt (EnvCons _ _ xs) (FS i) = envAt xs i
+
+||| Each value, under its field's name, in the heading's order.
+public export
+envList : Env fs a -> List (Name, a)
+envList EnvNil = []
+envList (EnvCons f x xs) = (f, x) :: envList xs
+
+public export
+mapEnv : (a -> b) -> Env fs a -> Env fs b
+mapEnv _ EnvNil = EnvNil
+mapEnv g (EnvCons f x xs) = EnvCons f (g x) (mapEnv g xs)
+
 ||| What a task or a finish fails with: nothing typed, or a value.
 public export
 data Failure : Type where
@@ -85,12 +121,12 @@ longestDelayMillis : Bits64
 longestDelayMillis = 9214147718838775808
 
 ||| When a task is first due: when spawned, a positive delay in milliseconds after its spawn (at most den's longest),
-||| or at the timestamp its input holds in the named flat attribute.
+||| or at the timestamp its input holds in a flat attribute, by its position in the input's heading.
 public export
-data Due : Type where
-  AtSpawn : Due
-  AfterMillis : (ms : Bits64) -> (0 bounded : (1 <= ms && ms <= Den.Flow.longestDelayMillis) = True) -> Due
-  AtAttribute : Name -> Due
+data Due : Value -> Type where
+  AtSpawn : Due v
+  AfterMillis : (ms : Bits64) -> (0 bounded : (1 <= ms && ms <= Den.Flow.longestDelayMillis) = True) -> Due v
+  AtAttribute : Fin (length (fieldNames v)) -> Due v
 
 ||| One field of a cron schedule, in UTC: the non-empty set of values it matches, as a bitmask whose bit `v` is value
 ||| `v`, within the field's valid bits. One form per meaning: "every value" is the full mask.
@@ -298,7 +334,7 @@ record TaskKind where
   uses    : Uses
   retry   : Again
   waits   : Again
-  due     : Due
+  due     : Due input
   commit  : Commit
 
 ||| A group's or a root's finish: run once every child has ended.
@@ -396,30 +432,63 @@ data GroupKindIx : (0 s : FlowSigs) -> Type where
   RootGroupIx  : Fin (S s.nExtraRoots) -> GroupKindIx s
   ChildGroupIx : Fin s.nGroups -> GroupKindIx s
 
+-- Reading a node -----------------------------------------------------------------------------------------------------
+
+export
+taskAt : (s : FlowSigs) -> Fin s.nTasks -> TaskKind
+taskAt s i = index i s.tasks
+
+export
+groupAt : (s : FlowSigs) -> Fin s.nGroups -> GroupKind
+groupAt s i = index i s.groups
+
+export
+rootAt : (s : FlowSigs) -> Fin (S s.nExtraRoots) -> RootKind
+rootAt s i = index i s.roots
+
+public export
+nodeName : (s : FlowSigs) -> NodeIx s -> Name
+nodeName s (TaskIx i) = (taskAt s i).name
+nodeName s (GroupIx i) = (groupAt s i).name
+
+||| What a node is spawned with: a task's input, or a child group's.
+public export
+nodeInput : (s : FlowSigs) -> NodeIx s -> Value
+nodeInput s (TaskIx i) = (taskAt s i).input
+nodeInput s (GroupIx i) = (groupAt s i).input
+
+||| What a node gives the edges that leave it and the finish that reads it: a task's output, or a child group's
+||| finish's output.
+public export
+nodeOutput : (s : FlowSigs) -> NodeIx s -> Value
+nodeOutput s (TaskIx i) = (taskAt s i).output
+nodeOutput s (GroupIx i) = (groupAt s i).finish.output
+
 -- The graph --------------------------------------------------------------------------------------------------------
 
 ||| A group's or a root's start: one spawn of `target` from its input, or one per position of a sequence field of its
 ||| input (in position order), its element reachable.
 public export
 data StartSpawn : (0 s : FlowSigs) -> Type where
-  StartOne  : (target : NodeIx s) -> List (Bind False NoElement) -> StartSpawn s
-  StartEach : (sequence : Name) -> (e : Elem) -> (target : NodeIx s) -> List (Bind False e) -> StartSpawn s
+  StartOne  : (target : NodeIx s) -> Env (fieldNames (nodeInput s target)) (Proj False NoElement) -> StartSpawn s
+  StartEach : (sequence : Name) -> (e : Elem) -> (target : NodeIx s) -> Env (fieldNames (nodeInput s target)) (Proj False e)
+           -> StartSpawn s
 
 mutual
   ||| What an edge spawns, of the edge's one target kind: one, one per position of a sequence field of its source's
   ||| input or output, or the spawns of the arm a tagged output field holds (its attributes reachable).
   public export
-  data EdgeSpawn : Type where
-    EdgeOne   : List (Bind True NoElement) -> EdgeSpawn
-    EdgeEach  : SpawnOf -> (sequence : Name) -> (e : Elem) -> List (Bind True e) -> EdgeSpawn
-    EdgeByArm : (field : Name) -> NonEmpty ArmSpawns -> EdgeSpawn
+  data EdgeSpawn : List Name -> Type where
+    EdgeOne   : Env fs (Proj True NoElement) -> EdgeSpawn fs
+    EdgeEach  : SpawnOf -> (sequence : Name) -> (e : Elem) -> Env fs (Proj True e) -> EdgeSpawn fs
+    EdgeByArm : (field : Name) -> NonEmpty (ArmSpawns fs) -> EdgeSpawn fs
 
   ||| The spawns of one arm of a tagged output field.
   public export
-  data ArmSpawns : Type where
+  data ArmSpawns : List Name -> Type where
     ||| Each spawn of the edge's target this arm makes, at least one (an arm that spawns nothing is not listed), its
     ||| binds reaching the arm's attributes.
-    MkArmSpawn : (tag : Name) -> NonEmpty (List (Bind True ArmElement)) -> ArmSpawns
+    MkArmSpawn : (tag : Name) -> NonEmpty (Env fs (Proj True ArmElement)) -> ArmSpawns fs
 
 ||| A spawn edge, held by the node it leaves (a task kind, or a child group kind: its finish's output), to one task or
 ||| child group kind, in the group its source lives in. A node that fails spawns nothing; an edge spawns something.
@@ -428,7 +497,7 @@ record Edge (0 s : FlowSigs) where
   constructor MkEdgeKind
   name   : Name
   to     : NodeIx s
-  spawns : NonEmpty EdgeSpawn
+  spawns : NonEmpty (EdgeSpawn (fieldNames (nodeInput s to)))
 
 ||| A child group's graph: its start, the kinds its finish reads the endings of, and the edges leaving it.
 public export
@@ -467,18 +536,6 @@ public export
 indices : (n : Nat) -> Vect n (Fin n)
 indices = Data.Vect.allFins
 
-export
-taskAt : (s : FlowSigs) -> Fin s.nTasks -> TaskKind
-taskAt s i = index i s.tasks
-
-export
-groupAt : (s : FlowSigs) -> Fin s.nGroups -> GroupKind
-groupAt s i = index i s.groups
-
-export
-rootAt : (s : FlowSigs) -> Fin (S s.nExtraRoots) -> RootKind
-rootAt s i = index i s.roots
-
 ||| The indices of each kind of declaration, in order.
 export
 taskIxs : (s : FlowSigs) -> List (Fin s.nTasks)
@@ -509,24 +566,6 @@ public export
 fvToList : ((i : Fin n) -> p i -> b) -> FinVect n p -> List b
 fvToList _ FVNil = []
 fvToList g (FVCons x xs) = g FZ x :: fvToList (\j, y => g (FS j) y) xs
-
-public export
-nodeName : (s : FlowSigs) -> NodeIx s -> Name
-nodeName s (TaskIx i) = (taskAt s i).name
-nodeName s (GroupIx i) = (groupAt s i).name
-
-||| What a node is spawned with: a task's input, or a child group's.
-public export
-nodeInput : (s : FlowSigs) -> NodeIx s -> Value
-nodeInput s (TaskIx i) = (taskAt s i).input
-nodeInput s (GroupIx i) = (groupAt s i).input
-
-||| What a node gives the edges that leave it and the finish that reads it: a task's output, or a child group's
-||| finish's output.
-public export
-nodeOutput : (s : FlowSigs) -> NodeIx s -> Value
-nodeOutput s (TaskIx i) = (taskAt s i).output
-nodeOutput s (GroupIx i) = (groupAt s i).finish.output
 
 ||| Every edge of a flow with the node it leaves: each task's, then each group's.
 export

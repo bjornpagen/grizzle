@@ -233,6 +233,12 @@ flowText (BadArm site (ArmNoTag f t)) =
   flowSiteText site ++ " spawns by the arm " ++ shown t.text ++ " of " ++ quoted f.text ++ ", no tag of that field"
 flowText (BadArm site (ArmSpawnsNothing f t)) =
   flowSiteText site ++ " spawns by the arm " ++ quoted t.text ++ " of " ++ quoted f.text ++ ", which spawns nothing; leave it unlisted"
+flowText (BadBind site (BindUnbound t f)) =
+  flowSiteText site ++ " spawns " ++ quoted t.text ++ " without binding its input field " ++ quoted f.text
+flowText (BadBind site (BindNoField t f)) =
+  flowSiteText site ++ " binds " ++ shown f.text ++ ", which the input of " ++ quoted t.text ++ " does not hold"
+flowText (BadBind site (BindTwice t f)) =
+  flowSiteText site ++ " binds the input field " ++ quoted f.text ++ " of " ++ quoted t.text ++ " twice"
 flowText (BadAwait t rel) = quoted t.text ++ " awaits " ++ quoted rel.text ++ " by a key no flat input field binds once"
 flowText (StemsMeet a b) = "the flows " ++ quoted a.text ++ " and " ++ quoted b.text ++ " would name one relation alike"
 flowText (BadPrecondition r (PreconditionUnknownFlow g)) =

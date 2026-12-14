@@ -332,7 +332,8 @@ commitProgram at ns f app inputs end output ix arm =
 
     -- The spawns an edge makes at this end, numbered across the edge: each with the atoms it adds to the end's (an
     -- each-spawn's sequence parameter), what names it beside its number (the element's position), and its binds.
-    spawnsOf : SafeNat -> Edge f.sigs -> Outcome (List (List AtomDesc, List ExprDesc, List (Name, ExprDesc)))
+    spawnsOf : SafeNat -> (e : Edge f.sigs)
+            -> Outcome (List (List AtomDesc, List ExprDesc, Env (fieldNames (nodeInput f.sigs e.to)) ExprDesc))
     spawnsOf elAt e = gatherAll one' (neToList e.spawns) `andThen` \ls => Done (concat ls)
       where
         each : Name -> Outcome (Lookup OutputSeq)
@@ -341,22 +342,23 @@ commitProgram at ns f app inputs end output ix arm =
         elemAtom : Name -> (List AtomDesc, List ExprDesc)
         elemAtom sq = ([MkAtom (SourceRelationParam sq) []], [attrOf (Composed SSeqParam) elAt ColPosition])
 
-        one' : EdgeSpawn -> Outcome (List (List AtomDesc, List ExprDesc, List (Name, ExprDesc)))
-        one' (EdgeOne bs) = Done [([], [], map (\b => (b.field, lowerProj (edgeLeaf (safeNat 2)) b.value)) bs)]
+        one' : EdgeSpawn (fieldNames (nodeInput f.sigs e.to))
+            -> Outcome (List (List AtomDesc, List ExprDesc, Env (fieldNames (nodeInput f.sigs e.to)) ExprDesc))
+        one' (EdgeOne bs) = Done [([], [], mapEnv (lowerProj (edgeLeaf (safeNat 2))) bs)]
         one' (EdgeEach OfInput sq _ _) = refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of the input sequence " ++ sq.text)
         one' (EdgeEach OfOutput sq ValueElement bs) = each sq `andThen` \q => case q of
           Missing => refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of " ++ sq.text ++ ", no sequence of its source's output")
-          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, map (\b => (b.field, lowerProj (valueLeaf (safeNat 2) elAt) b.value)) bs)]
+          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, mapEnv (lowerProj (valueLeaf (safeNat 2) elAt)) bs)]
         one' (EdgeEach OfOutput sq TupleElement bs) = each sq `andThen` \q => case q of
           Missing => refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of " ++ sq.text ++ ", no sequence of its source's output")
-          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, map (\b => (b.field, lowerProj (tupleLeaf (safeNat 2) elAt) b.value)) bs)]
+          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, mapEnv (lowerProj (tupleLeaf (safeNat 2) elAt)) bs)]
         one' (EdgeEach OfOutput sq _ _) = Internal (MkIce InDenLower (Unproduced ShapeNoRow (SubjectNode at)))
         one' (EdgeByArm fld armSpawns) = case arm of
           Untagged => refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm of an output with no tagged field")
           ArmOf t a => if fld /= t.field
             then refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm of " ++ fld.text ++ ", not the output's tagged field")
             else Done (concatMap (\(MkArmSpawn tag bss) => if tag == armTag a
-                         then map (\bs => ([], [], map (\b => (b.field, lowerProj (armLeaf (safeNat 2)) b.value)) bs)) (neToList bss) else [])
+                         then map (\bs => ([], [], mapEnv (lowerProj (armLeaf (safeNat 2))) bs)) (neToList bss) else [])
                        (neToList armSpawns))
 
     edgeRows : Site -> ExprDesc -> Edge f.sigs -> Outcome Rows
