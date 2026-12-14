@@ -102,18 +102,18 @@ programKey : DeclKind -> String -> (DeclKind, String)
 programKey k n = (k, n)
 
 -- Each exported program's and login role's schema module (an export's module path), by its key.
-modulesByProgram : List Export -> TotalMap (DeclKind, String) String
+modulesByProgram : List Export -> TotalMap (DeclKind, String) ProjectPath
 modulesByProgram es =
-  foldl (\m, e => if isProgram e.kind || e.kind == DeclLoginRole then insertMap (programKey e.kind e.name.text) e.modulePath.text m else m) emptyMap es
+  foldl (\m, e => if isProgram e.kind || e.kind == DeclLoginRole then insertMap (programKey e.kind e.name.text) e.modulePath m else m) emptyMap es
 
 -- The generated pair of every schema module the EmitMap names, each holding the lowered programs it exports (Emit.Dts's
 -- types and Emit.Js's values, merged and printed); a module that exports no program has the empty pair. Logins are
 -- lowered by N-EMIT next, and until then refused at their declarations (notComputed).
-modulesOf : List Export -> Lowered -> Outcome (TotalMap String ModulePair)
+modulesOf : List Export -> Lowered -> Outcome (TotalMap ProjectPath ModulePair)
 modulesOf es lw =
   let byKey = modulesByProgram es
-      empty : TotalMap String (List ProgramSpec, List LoginSpec)
-      empty = foldl (\m, e => insertWithMap (\_, old => old) e.modulePath.text ([], []) m) emptyMap es
+      empty : TotalMap ProjectPath (List ProgramSpec, List LoginSpec)
+      empty = foldl (\m, e => insertWithMap (\_, old => old) e.modulePath ([], []) m) emptyMap es
       withPrograms = foldl (\m, p => case lookupMap (programKey p.programPath.declKind p.programPath.declName.name) byKey of
                                         Found mo => insertWithMap (\_, (ps, ls) => (ps ++ [p], ls)) mo ([p], []) m
                                         Missing  => m) empty lw.programs
@@ -129,7 +129,7 @@ modulesOf es lw =
         (gatherAll (\e => endpointsOf e.spec e.http e.mcp) (filter (\e => elem (loginExport e.spec) (map loginExport ls)) lw.endpoints))
     -- The types, the values and the endpoints read the programs and logins alone and are emitted side by side, each
     -- refusal of any answered.
-    pair : (String, (List ProgramSpec, List LoginSpec)) -> Outcome (String, ModulePair)
+    pair : (ProjectPath, (List ProgramSpec, List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
     pair (mo, (ps, ls)) =
       andThen (both (moduleTypes ps ls) (both (moduleValues ps ls) (endpointsIn ls))) $ \(types, (values, eps)) =>
         mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values, eps])
@@ -151,7 +151,7 @@ refuseNotYet path construct = Refused (MkNonEmpty (notYet path construct) [])
 -- What one installation generates: its schema modules' pairs, its admin module's text, its reports and its documents.
 record Emitted where
   constructor MkEmitted
-  modules   : TotalMap String ModulePair
+  modules   : TotalMap ProjectPath ModulePair
   admin     : String
   reports   : TotalMap String String
   documents : TotalMap DocumentKey Json

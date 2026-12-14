@@ -214,13 +214,6 @@ moduleValues ps ls =
     mapOutcome (\ds => DImport Runtime :: gs ++ ds)
       (gatherAll id (map programDecl ps ++ map loginDecl ls)))
 
-||| Every module's values, by module (Emit.Dts's `byModule`). The first ICE of any module is the outcome.
-export
-emitJs : TotalMap String (List ProgramSpec, List LoginSpec) -> Outcome (TotalMap String (List TsDecl))
-emitJs groups =
-  mapOutcome mapFromList
-    (gatherAll (\(k, (ps, ls)) => mapOutcome (\ds => (k, ds)) (moduleValues ps ls)) (mapToList groups))
-
 -- ---------------------------------------------------------------------------------------------------------------
 -- Merging one module's declarations
 

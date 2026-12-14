@@ -10,6 +10,7 @@ import Grizzle.Types
 import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
+import Grizzle.Desc.Ast
 
 %default total
 
@@ -66,7 +67,7 @@ public export
 record Outputs where
   constructor MkOutputs
   ||| By schema module, its path from the project root (`<m>.ts`).
-  modules   : TotalMap String ModulePair
+  modules   : TotalMap ProjectPath ModulePair
   ||| By file; each value the document, a JSON value printed canonically with its final newline.
   documents : TotalMap DocumentKey Json
   ||| By installation root: the text of `admin/<root>.ts`, the installation's deploy statements.
@@ -116,9 +117,9 @@ data Answer : Type where
 natJson : Nat -> Json
 natJson n = JInt (natToInteger n)
 
-moduleJson : (String, ModulePair) -> Json
+moduleJson : (ProjectPath, ModulePair) -> Json
 moduleJson (m, MkModulePair js dts) =
-  JObject [("dts", JString dts), ("js", JString js), ("module", JString m)]
+  JObject [("dts", JString dts), ("js", JString js), ("module", JString m.text)]
 
 -- A document's file text: its value's canonical text and the newline every generated file ends in.
 documentJson : (DocumentKey, Json) -> Json

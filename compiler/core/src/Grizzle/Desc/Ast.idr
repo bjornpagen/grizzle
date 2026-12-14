@@ -249,6 +249,11 @@ export
 Eq ProjectPath where
   a == b = a.text == b.text
 
+||| Paths in their texts' order.
+export
+Ord ProjectPath where
+  compare a b = compare a.text b.text
+
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.2 Types

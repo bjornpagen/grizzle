@@ -79,37 +79,3 @@ moduleTypes ps ls =
         mapOutcome
           (\aliases => DImport Runtime :: aliases ++ concatMap programInterfaces ps ++ concatMap claimsInterfaces ls)
           (gatherAll refinementAlias refs))
-
-||| A schema module's programs and logins, by the module the EmitMap names for each, each list in the order given.
-export
-byModule : (ProgramSpec -> String) -> (LoginSpec -> String) -> List ProgramSpec -> List LoginSpec
-        -> TotalMap String (List ProgramSpec, List LoginSpec)
-byModule moduleOfProgram moduleOfLogin ps ls =
-  mapValues reversed (foldl addLogin (foldl addProgram emptyMap ps) ls)
-  where
-    Group : Type
-    Group = (List ProgramSpec, List LoginSpec)
-
-    reversed : Group -> Group
-    reversed (rps, rls) = (reverse rps, reverse rls)
-
-    -- insertWithMap calls its function with the new value first, then the old; each consing is O(1)
-    consProgram : Group -> Group -> Group
-    consProgram (nps, _) (ops, ols) = (nps ++ ops, ols)
-
-    consLogin : Group -> Group -> Group
-    consLogin (_, nls) (ops, ols) = (ops, nls ++ ols)
-
-    addProgram : TotalMap String Group -> ProgramSpec -> TotalMap String Group
-    addProgram m p = insertWithMap consProgram (moduleOfProgram p) ([p], []) m
-
-    addLogin : TotalMap String Group -> LoginSpec -> TotalMap String Group
-    addLogin m l = insertWithMap consLogin (moduleOfLogin l) ([], [l]) m
-
-||| Every module's declarations. A module shared by two installations is merged by the pipeline (Emit.Js
-||| `mergeDecls`) before printing.
-export
-emitDts : TotalMap String (List ProgramSpec, List LoginSpec) -> Outcome (TotalMap String (List TsDecl))
-emitDts groups =
-  mapOutcome mapFromList
-    (gatherAll (\(k, (ps, ls)) => mapOutcome (\ds => (k, ds)) (moduleTypes ps ls)) (mapToList groups))
