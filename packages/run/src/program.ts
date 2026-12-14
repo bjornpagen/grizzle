@@ -180,6 +180,19 @@ export interface Read<I, O, R extends string> {
 	readonly decode: (level: Level) => O
 }
 
+/**
+ * A read of an imported relation: like a read, but its statement is each role's own, since each principal reads the
+ * import through its own barrier view. `calls` holds each role's statement; it has no children.
+ */
+export interface RoleRead<I, O, R extends string> {
+	readonly tag: "RoleRead"
+	readonly name: string
+	readonly roles: ReadonlyArray<R>
+	readonly calls: { readonly [K in R]: Prepared<I> }
+	readonly cardinality: Cardinality
+	readonly decode: (level: Level) => O
+}
+
 /** Where a keyset page starts. */
 export type KeysetFrom =
 	| { readonly tag: "First" }

@@ -11,6 +11,7 @@ import Data.Vect
 import Decidable.Equality
 import Data.List.Elem
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -68,6 +69,8 @@ record PlanInputs (0 ip : IndexPlan) where
   firstFree : Bits32
   ||| Which statement of the read this plan is: its whole result, or a keyset page's (PageStmt).
   page : PageStmt
+  ||| Each imported relation's barrier view of the principal the statement runs as: an import is read through it alone.
+  imports : TotalMap QualName QualIdent
 
 ||| A planned term: its entry and the next occurrence and plan name number free in the statement.
 public export
@@ -726,15 +729,21 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
     relOf : Facts q at -> Nat -> List AtomRead -> List (Nat, Expr out TyBool, Nat) -> (Nat -> OccId) ->
             (Nat, AtomRead) -> Either PlanRefusal (DraftRel ip)
     relOf f n reads locals occOf (i, TableRead (MkRelRef rel h _ _)) =
-      let occ = occOf i
-          filtered = any (\l => andB (snd (snd l) == i) (not (isEqualityConjunct (fst (snd l))))) locals
-          cols = map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes
-       in case (case atomAt f i of
-                  Found ai => tableAccesses inp base i (seekVisits inp.sizes f ai) [] i rel h occ filtered (anchorCols i) (atomDir i)
-                  Missing => Right []) of
-            Left why => Left why
-            Right [] => Left (SeekNotPlanned i)
-            Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.catalogue rel)) h cols (MkNonEmpty a as))
+      let occ = occOf i in
+      case lookupMap rel inp.imports of
+        Found view =>
+          let visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses in
+          Right (MkDraftRel (ImportView occ view) h (map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes)
+                   (MkNonEmpty (MkDraftAccess ViewScan [] visits []) []))
+        Missing =>
+          let filtered = any (\l => andB (snd (snd l) == i) (not (isEqualityConjunct (fst (snd l))))) locals
+              cols = map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes
+           in case (case atomAt f i of
+                      Found ai => tableAccesses inp base i (seekVisits inp.sizes f ai) [] i rel h occ filtered (anchorCols i) (atomDir i)
+                      Missing => Right []) of
+                Left why => Left why
+                Right [] => Left (SeekNotPlanned i)
+                Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.catalogue rel)) h cols (MkNonEmpty a as))
     relOf f n reads locals occOf (i, RowsRead p h) =
       let occ = occOf i
           visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses

@@ -35,6 +35,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Scalar.Sql
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
+import Grizzle.Check.Published
 import Grizzle.Check.Program
 import Grizzle.Logical.Claim
 import Grizzle.Logical.Rel
@@ -429,10 +430,42 @@ readSent (p :: ps) = case sentOrFilled p of
   Right c => mapOutcome ((p ** c) ::) (readSent ps)
   Left _ => ice (Unproduced ShapeSplitRead WholeInstallation)
 
+||| A program's lowered reads gathered: a read reading no import is its program as lowered, one statement its roles
+||| share; the reads of an import's program, planned one per role (Plan.Catalogue.planReady), are one program whose
+||| statement is each role's own, each naming that role's barrier view. A page of an import is not lowered yet.
+readSpecs : List (ProgramSpec ev, Bool) -> Outcome (List (ProgramSpec ev))
+readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
+  where
+    -- the reads in runs of one program each (the planner plans a program's reads together)
+    groups : List (ProgramSpec ev, Bool) -> List ((ProgramSpec ev, Bool), List (ProgramSpec ev, Bool))
+    groups [] = []
+    groups (p :: rest) = case groups rest of
+      (q, qs) :: gs => if (fst q).programPath == (fst p).programPath then (p, q :: qs) :: gs else (p, []) :: (q, qs) :: gs
+      [] => [(p, [])]
+    -- one role's statement of a read of an import, at the first read's input (every read of the program binds the
+    -- one IR's members)
+    callOf : (first : ProgramSpec ev) -> ProgramSpec ev -> Outcome (String, PreparedSpec ev (length (input first)) WholeInput)
+    callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ prepared []) roles) =
+      case (mapKeys roles, decEq (length ms) (length (input first))) of
+        ([r], Yes eq) => Done (r, rewrite sym eq in prepared)
+        _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl path))
+    callOf _ p = notYet [] PageOfImport
+    specOf : (ProgramSpec ev, Bool) -> List (ProgramSpec ev, Bool) -> Outcome (ProgramSpec ev)
+    specOf (p, False) [] = Done p
+    specOf (p, _) qs =
+      andThen (cardOf p) (\card =>
+      mapOutcome (\calls => MkProgramSpec p.programPath p.programDigest p.exportName p.input p.output p.source p.maxInputBytes
+                              (RoleReadCase card) (mapFromList calls))
+        (traverseO (callOf p) (p :: map fst qs)))
+      where
+        cardOf : ProgramSpec ev -> Outcome Cardinality
+        cardOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase card _ _) _) = Done card
+        cardOf _ = notYet [] PageOfImport
+
 ||| A planned read lowered: its parameters (the planner's `$n`, Plan.Catalogue's readParams), result type and
 ||| cardinality are the read the planner planned (its ReadIR, carried by the PlannedRead), never looked up again.
 lowerRead : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> (cs : CheckedSchema) -> AdmittedPrograms cs -> WireEnv -> RootName
-         -> PlannedRead v p -> Outcome (ProgramSpec (installationEvidence rp))
+         -> PlannedRead v p -> Outcome (ProgramSpec (installationEvidence rp), Bool)
 lowerRead cs admitted env root pr =
   let path = (readRef pr).path
       r = readIR pr
@@ -442,17 +475,18 @@ lowerRead cs admitted env root pr =
         andThen (inputOf env r.readAt (queryParamWires q)) (\members =>
         andThen (headingWires env r.readAt (queryResultWires q)) (\outs =>
           let cols = map (\a => MkColumn (userNameText a.attributeName) (sqlTypeOf ns a.attributeTy)) h.attributes
-              roles = mapFromList (map (\p => ((readPrincipal p).declName.name, ())) (neToList (readProofs pr))) in
+              roles = mapFromList (map (\p => ((readPrincipal p).declName.name, ())) (neToList (readProofs pr)))
+              imports = any (\o => case o.owner of { Imported _ => True; _ => False }) (readOccurrences pr) in
           case readPage pr of
             NoPage =>
-              mapOutcome (\prepared => MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
-                                         (ReadCase r.readCardinality prepared []) roles)
+              mapOutcome (\prepared => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
+                                         (ReadCase r.readCardinality prepared []) roles, imports))
                 (preparedFor members cols wholeRoot (readParams pr) (readStatement pr) (readAdvice pr))
             KeysetPage after cursor =>
               andThen (preparedFor members cols pageRoot (readParams pr) (readStatement pr) (readAdvice pr)) (\first =>
               andThen (preparedFor members cols pageRoot (afterParams after) (afterStatement after) (afterAdvice after)) (\next =>
-              mapOutcome (\wires => MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
-                                      (PageCase (KeysetSpec first next wires)) roles)
+              mapOutcome (\wires => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
+                                      (PageCase (KeysetSpec first next wires)) roles, imports))
                 (cursorWires outs cursor)))))
       (_, Missing) => ice (Missed (LookupDecl path))
   where
@@ -945,7 +979,7 @@ lowerParts ls cb sp advice pc =
       env = wireEnvOf cb (schemaOf ls) in
       -- The catalogue and its lock plan, the planned catalogue's, built once by the planner.
       andThen (rolesOf' root) (\rs =>
-      andThen (both (gatherAll (lowerRead {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root) (plannedReads pc))
+      andThen (both (andThen (gatherAll (lowerRead {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root) (plannedReads pc)) readSpecs)
                     (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root sp.catalogue rs advice (plannedRobust pc)) (plannedWrites pc))) (\(reads, writes) =>
       andThen (loginObjects (schemaOf ls) root rs) (\(logins, loginObjs) =>
         Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ map fst writes) rs
@@ -1087,27 +1121,40 @@ export
 loweredObjects : (lp : LoweredPrograms i) -> List (DbObject (installationEvidence (loweredRobust lp)))
 loweredObjects lp = inCreationOrder lp.objects
 
+||| Each import of installation `root`'s barrier views, from the contracts whose consumer it is.
+importViewsOf : RootName -> List ImportContract -> Outcome ImportViews
+importViewsOf root ks =
+  mapOutcome (MkImportViews (userNameText root) . mapFromList) (traverseO one (filter (\k => contractConsumer k == root) ks))
+  where
+    one : ImportContract -> Outcome (QualName, ImportBarriers)
+    one k = case barrierViews k of
+      Left ice => Internal ice
+      Right vs => Done (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k) (mapFromList (map (\(u ** v) => (userNameText u, barrierViewName v)) vs)))
+
 ||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
 ||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,
 ||| then its programs, objects and logins. The codebook is read once, before anything is spelled, so the plan's
 ||| literals, the domains' CHECKs and the wire codecs read the same live codes: the checked installation's
-||| (installationCodebook), its history's codes carried to this version, never recomputed here.
+||| (installationCodebook), its history's codes carried to this version, never recomputed here. `contracts` are the
+||| request's import contracts (Check.Published): a program reading an import of this installation reads it through
+||| each calling principal's barrier view.
 export
-lower : AdviceMode -> (i : CheckedInstallation) -> Outcome (LoweredPrograms i)
-lower advice i =
+lower : AdviceMode -> (i : CheckedInstallation) -> List ImportContract -> Outcome (LoweredPrograms i)
+lower advice i contracts =
   let ls = installationLogical i
       cs = schemaOf ls in
+  andThen (importViewsOf (schemaRoot cs) contracts) (\iv =>
   andThen (entailConstraints cs ls) (\plans =>
   andThen (decideStorage cs plans ls) (\sp =>
   andThen (proveAccess cs plans sp ls) (\proofs =>
   let cb = installationCodebook i in
   andThen (spellingOf cs cb) (\spelling =>
-  andThen (planCatalogue cs ls proofs spelling) (\pc =>
+  andThen (planCatalogue cs ls proofs spelling iv) (\pc =>
   andThen (lowerParts ls cb spelling advice pc) (\ps =>
   andThen (objectsOf cs ls (proofViews proofs) sp spelling.catalogue (catalogueIndexes pc) cb advice ps) (\os =>
   andThen (loginSpecsOf cs (claimWireOf (wireEnvOf cb cs)) os.schema.domains ps.programs) (\logins =>
   mapOutcome (MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os)
-    (loginEndpointsOf ls proofs ps.programs logins)))))))))
+    (loginEndpointsOf ls proofs ps.programs logins))))))))))
 
 ||| The DDL of an installation, one statement per object, in its order.
 export

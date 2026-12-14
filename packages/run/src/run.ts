@@ -47,6 +47,7 @@ import type {
 	Read,
 	RefusalMap,
 	RefusalOf,
+	RoleRead,
 	Statement,
 	StaleReason,
 	Prepared,
@@ -781,10 +782,10 @@ interface ReadTree {
  * statement at one snapshot (REPEATABLE READ), so a child never reads rows its parents' snapshot did not hold. The
  * round trips are 1 + its depth, whatever the rows; each child's rows are grouped under its parents in O(rows).
  */
-const readTree = <I, O, R extends string>(
+const readTree = <I>(
 	session: Session,
 	who: Principal<string>,
-	program: Read<I, O, R>,
+	program: { readonly prepared: Prepared<I>; readonly children: ReadonlyArray<Child<I>> },
 	input: I,
 	snapshot: boolean,
 	end: "Commit" | "Measure"
@@ -896,15 +897,29 @@ const readTree = <I, O, R extends string>(
 		}
 	})
 
+/** A read's statements as role `role` runs them: its own, or a read of an import's statement for that role (no child). */
+const statementsAs = <I, O, R extends string>(
+	program: Read<I, O, R> | RoleRead<I, O, R>,
+	role: R
+): { readonly prepared: Prepared<I>; readonly children: ReadonlyArray<Child<I>> } =>
+	program.tag === "Read" ? program : { prepared: program.calls[role], children: [] }
+
 /** Runs a read as `who`. */
 export const read = <I, O, R extends string>(
-	program: Read<I, O, R>,
+	program: Read<I, O, R> | RoleRead<I, O, R>,
 	input: I,
 	who: Principal<NoInfer<R>>
 ): Effect.Effect<O, ReadError, QueryDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb
-		const tree = yield* readTree(session, who, program, input, false, "Commit")
+		const tree = yield* readTree(
+			session,
+			who,
+			statementsAs(program, who.role),
+			input,
+			false,
+			"Commit"
+		)
 		return yield* decoded(() => program.decode(tree.level))
 	})
 

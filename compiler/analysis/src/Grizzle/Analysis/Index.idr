@@ -378,10 +378,14 @@ chains shapes =
 ||| positions. A key the catalogue enforces by another key's index has none of its own, so no seek is planned on one.
 export
 keyIndexesOf : (s : CheckedSchema) -> List Index
-keyIndexesOf s = concatMap relationIndexes (declarations s DeclRelation)
+keyIndexesOf s = concatMap relationIndexes (filter own (declarations s DeclRelation))
   where
     positions : NonEmpty (Column s r) -> NonEmpty Bits32
     positions = neMap (\c => cast (columnPos c))
+
+    -- an imported relation is no table of this installation: it has no index here
+    own : Decl s DeclRelation -> Bool
+    own r = case definition r of { ImportedFrom _ => False; _ => True }
 
     relationIndexes : Decl s DeclRelation -> List Index
     relationIndexes r =
@@ -546,6 +550,8 @@ demandsOfRegion deps origin node region want f = mapOutcome concat (gatherAll at
         Table rel =>
           case lookupMap rel deps.relations of
             Missing => Internal (MkIce InAnalysisIndex (Disagreed DemandUnheld (SubjectRelation rel)))
+            -- an import's seeks are its publisher's, served by the key indexes of the published relation
+            Found (MkRelDeps _ _ _ PublishedRows) => Done []
             Found rd =>
               let isText : Bits32 -> Bool
                   isText c = elem c rd.noByteBound

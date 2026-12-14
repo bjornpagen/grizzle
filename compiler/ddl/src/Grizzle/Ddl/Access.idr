@@ -73,6 +73,8 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
       ReadThroughBody _ => Done []
       -- a released relation is read through the reader owner's entry alone (Ddl.Reader): no object here
       ReadReleased _ => Done []
+      -- an import is read through its barrier view (Ddl.Published): no object here
+      ReadThroughImport _ => Done []
       ReadGranted cs rows =>
         andThen (andThen (cols cs) nonEmpty) $ \grant =>
         andThen (rowsCondition cat ReaderClaims rows) $ \cond =>

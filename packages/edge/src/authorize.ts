@@ -43,12 +43,12 @@ const authorizeWith =
 
 /**
  * The `authorize` of a generated endpoint, by its program's case (Grizzle.Emit.Http prints these calls): a read
- * (R.read), a page (R.page, its input a PageRequest) or a write (R.write), each with the role it runs as and its JSON
+ * or a read of an import (R.read), a page (R.page, its input a PageRequest) or a write (R.write), each with the role it runs as and its JSON
  * codecs.
  */
 export const authorize = Object.freeze({
 	read: <I, O, Name extends string, C>(
-		program: R.Read<I, O, Name>,
+		program: R.Read<I, O, Name> | R.RoleRead<I, O, Name>,
 		role: R.Role<Name, C>,
 		input: (json: Json) => R.Encoded<I>,
 		output: (output: O) => Json

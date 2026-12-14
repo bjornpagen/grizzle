@@ -66,6 +66,9 @@ programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp kids) _) =
     childrenJson (MkChildSpec key c csp _ grand :: rest) =
       JObject [ ("name", JString (keyText key)), ("cardinality", cardinalityJson c), ("prepared", prepared csp)
               , ("children", JArray (childrenJson grand)) ] :: childrenJson rest
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase card) calls) =
+  JObject (header "RoleRead" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
+                                  , ("cardinality", cardinalityJson card) ])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _) = JObject (header "Page" p ++ [("form", formJson f)])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs) calls) =
   JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))

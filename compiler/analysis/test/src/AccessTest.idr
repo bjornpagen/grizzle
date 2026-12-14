@@ -336,6 +336,8 @@ viewOf NoRead _ = []
 -- shows nothing here.
 viewOf (ReadThroughBody _) _ = []
 viewOf (ReadReleased _) _ = []
+-- An import's barrier view: no case of this table reads one (every case reads the base Doc).
+viewOf (ReadThroughImport _) _ = []
 viewOf (ReadGranted cols rows) db =
   sort (map (\r => map (\c => valueAt (colIndex c) r) cols) (filter (holds rows) db))
   where

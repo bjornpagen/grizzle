@@ -39,14 +39,20 @@ import Grizzle.Refusal
 -- ---------------------------------------------------------------------------------------------------------------
 -- Dependencies
 
+||| Where a relation's rows are: a table of this installation, whose seeks its own indexes serve; or another
+||| installation's publication, read through a barrier view, whose seeks its publisher's key indexes serve.
+public export
+data RelStorage = OwnTable | PublishedRows
+
 ||| What one relation declares: its columns' names (in heading order), its keys (the primary key first, so never none),
-||| and its columns whose values have no byte bound (a text no btree entry holds).
+||| its columns whose values have no byte bound (a text no btree entry holds), and where its rows are.
 public export
 record RelDeps where
   constructor MkRelDeps
   columnNames : List String
   relKeys : NonEmpty (NonEmpty Bits32)
   noByteBound : List Bits32
+  storage : RelStorage
 
 ||| A relation's column count.
 export
@@ -163,6 +169,7 @@ dependenciesOf c =
       let cols = neToList (columns r) in
       MkRelDeps (map (userNameText . columnName) cols) (neMap (\k => neMap pos (keyColumns k)) (keys r))
                 (map pos (filter (\col => andB (isText (columnType col)) (case columnBytes col of { NoByteBound => True; AtMostBytes _ => False })) cols))
+                (case definition r of { ImportedFrom _ => PublishedRows; _ => OwnTable })
 
     natives : Decl c DeclRelation -> List (ResolvedInclusion c)
     natives r = concatMap one (inclusionsOut r)

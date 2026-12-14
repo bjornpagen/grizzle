@@ -104,6 +104,8 @@ readsWhole s v rel heading = case readGrant v rel of
     (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
   -- a write never reads a released relation: the release is the reader owner's entry alone
   ReadReleased _ => refuse s (NoReadPolicy rel)
+  -- a write runs as its writer role, which reads no barrier view: an import is read by programs alone
+  ReadThroughImport _ => refuse s (NoReadPolicy rel)
 
 ||| Columns of a relation a write's statements read, within the principal's read grant: the write function runs them as
 ||| the principal's writer role, whose SELECT is exactly that grant (Ddl.Access), so a column outside it is refused here,
@@ -117,7 +119,10 @@ readsColumns s v rel cols = case readGrant v rel of
   ReadThroughBody granted => case missingFrom cols granted of
     [] => Done ()
     (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
+  -- a write never reads a released relation: the release is the reader owner's entry alone
   ReadReleased _ => refuse s (NoReadPolicy rel)
+  -- a write runs as its writer role, which reads no barrier view: an import is read by programs alone
+  ReadThroughImport _ => refuse s (NoReadPolicy rel)
 
 ||| What an insert's statements read beside the rows it writes (Plan.Catalogue): its relation whole (ON CONFLICT on its
 ||| key, and the replay probe comparing the stored row of a submitted key), and each parent's columns a probe of an

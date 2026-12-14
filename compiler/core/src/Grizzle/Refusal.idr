@@ -662,6 +662,8 @@ data Unimplemented : Type where
   TupleConstraintOverDerived : Unimplemented
   ConstraintSideOverImported : Unimplemented
   ReadOfImported : Unimplemented
+  ||| A keyset page of a read of an imported relation (each principal's pages over its own barrier view).
+  PageOfImport : Unimplemented
   OwnRowsOutsideRecursion : Unimplemented
   ScalarFunctionAsRows : (function : Name) -> Unimplemented
   PublicationOfDerived : Unimplemented

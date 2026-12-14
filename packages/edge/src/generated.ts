@@ -38,7 +38,7 @@ export interface HttpEndpoint<S> {
 	readonly segments: readonly [PathSegment, ...ReadonlyArray<PathSegment>]
 	readonly role: string
 	readonly program: {
-		readonly tag: "Read" | "Page" | "Write"
+		readonly tag: "Read" | "RoleRead" | "Page" | "Write"
 		readonly name: string
 		readonly roles: ReadonlyArray<string>
 	}

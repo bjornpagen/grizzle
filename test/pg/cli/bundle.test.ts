@@ -6,6 +6,8 @@
  *
  * - generate of the consumer alone is refused GZ1109 at Web (its publisher is not in the request);
  * - generate of both is generated;
+ * - the same pair written by g.publish and g.import generates, the visitor's reads of Zone each a statement of its own
+ *   over its barrier view (a keyed one binding the key), and a principal Qti does not offer `items` to is refused GZ1102;
  * - a consumer pinned to another definition than the publisher's is refused GZ1110 at Web;
  * - the two written by the TypeScript API from one schema module are refused GZ1015 at Web, the second to export it
  *   (a generated module is one installation's), never an internal error;
@@ -16,6 +18,7 @@
  */
 
 import { type Answer, type Installed, requestLine } from "@bjornpagen/grizzle-engine/protocol"
+import * as g from "@bjornpagen/grizzle-schema"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
@@ -38,12 +41,22 @@ const consumerOf = (e2e: string, definition: string): string =>
 
 /**
  * The compile input descOf writes for the installation `name` of publish.fixtures.ts's two, as its text, each
- * installation exported by the schema module `moduleOf` names for its export.
+ * installation exported by the schema module `moduleOf` names for its export; `stranger` adds a principal of Web
+ * reading `zones` that Qti does not offer `items` to.
  */
-const writtenInput = (root: string, name: string, moduleOf: (e: string) => string): string => {
+const writtenInput = (
+	root: string,
+	name: string,
+	moduleOf: (e: string) => string,
+	stranger: boolean
+): string => {
+	const x = bundleExports()
+	const exports = stranger
+		? { ...x, stranger: g.principal("stranger", x.Web, [], [x.zones], [], [], []) }
+		: x
 	const described = descOf(
 		root,
-		Arr.map(Rec.toEntries(bundleExports()), ([e, value]) => ({
+		Arr.map(Rec.toEntries(exports), ([e, value]) => ({
 			module: moduleOf(e),
 			export: e,
 			value
@@ -149,8 +162,8 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 						}
 						case "written by the TypeScript API": {
 							const own = (e: string) => (e === "Qti" ? "qti.schema.ts" : "web.schema.ts")
-							const qti = writtenInput(root, "Qti", own)
-							const web = writtenInput(root, "Web", own)
+							const qti = writtenInput(root, "Qti", own, false)
+							const web = writtenInput(root, "Web", own, false)
 							const a = yield* ask(
 								requestLine({ kind: "generate", installations: [installed(qti), installed(web)] })
 							)
@@ -158,6 +171,43 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								a.kind,
 								"generated",
 								`g.publish and g.import, described, generate: ${Arr.join(refusedAt(a), "; ")}`
+							)
+							const js =
+								a.kind === "generated"
+									? Arr.join(
+											Arr.map(a.modules, (m) => m.js),
+											"\n"
+										)
+									: ""
+							assert.ok(
+								Str.includes('tag: "RoleRead", name: "zone"')(js) &&
+									Str.includes(
+										'FROM \\"Web__imports\\".\\"visitor__Zone\\" AS g__0 WHERE g__0.\\"id\\" = $1::int4'
+									)(js),
+								"the visitor's keyed read of Zone reads its own barrier view, its key bound"
+							)
+							break
+						}
+						case "an unoffered principal": {
+							const qti = writtenInput(
+								root,
+								"Qti",
+								(e) => (e === "Qti" ? "qti.schema.ts" : "web.schema.ts"),
+								true
+							)
+							const web = writtenInput(
+								root,
+								"Web",
+								(e) => (e === "Qti" ? "qti.schema.ts" : "web.schema.ts"),
+								true
+							)
+							const a = yield* ask(
+								requestLine({ kind: "generate", installations: [installed(qti), installed(web)] })
+							)
+							assert.deepEqual(
+								refusedAt(a),
+								["GZ1102 Web"],
+								"a principal Qti does not offer items to reads no import of it"
 							)
 							break
 						}
@@ -167,8 +217,8 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								requestLine({
 									kind: "generate",
 									installations: [
-										installed(writtenInput(root, "Qti", one)),
-										installed(writtenInput(root, "Web", one))
+										installed(writtenInput(root, "Qti", one, false)),
+										installed(writtenInput(root, "Web", one, false))
 									]
 								})
 							)

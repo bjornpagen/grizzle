@@ -27,7 +27,7 @@ item = MkQualName (MkSchemaName "s") "Item"
 
 deps : Dependencies
 deps = MkDependencies
-  (mapFromList [(item, MkRelDeps ["id", "title", "sku"] (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 2 []]) [1])])
+  (mapFromList [(item, MkRelDeps ["id", "title", "sku"] (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 2 []]) [1] OwnTable)])
   []
 
 -- The unique indexes the fixture's DDL creates: each key's (in production, Analysis.Index.keyIndexesOf of the checked
@@ -79,8 +79,8 @@ tag = MkQualName (MkSchemaName "s") "Tag"
 
 relDeps : Dependencies
 relDeps = MkDependencies
-  (mapFromList [ (item, MkRelDeps ["id", "sku", "title"] (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 1 []]) [2])
-               , (tag, MkRelDeps ["item", "tid"] (MkNonEmpty (MkNonEmpty 1 []) []) []) ])
+  (mapFromList [ (item, MkRelDeps ["id", "sku", "title"] (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 1 []]) [2] OwnTable)
+               , (tag, MkRelDeps ["item", "tid"] (MkNonEmpty (MkNonEmpty 1 []) []) [] OwnTable) ])
   []
 
 HeadItem : Heading

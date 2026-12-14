@@ -43,6 +43,7 @@ import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
 import Grizzle.Access.Views
 import Grizzle.Access.Program
+import Grizzle.Access.ReadWrite
 import Grizzle.Access.Endpoint
 import Grizzle.Opt.Passes
 import Grizzle.Plan.Node
@@ -508,7 +509,7 @@ mutual
         IndexScan ts => one occ (OwnRelation rel spelled) (IndexSeek ts.index ts.member ts.spelled ts.shape)
       scanned (ParamArrays occ _) _ = one occ StatementRows RowsScan
       scanned (DeltaRows occ _) _ = one occ StatementRows RowsScan
-      scanned (ImportView occ v _) _ = one occ (Imported v) RowsScan
+      scanned (ImportView occ v) _ = one occ (Imported v) RowsScan
 
   fenceOccurrences : {fv : Nat} -> (ixp : IndexPlan) -> Tele (FencePlan ixp) fv -> Fin fv -> Outcome (List (Occurrence ixp))
   fenceOccurrences {fv = Z} _ Lin f = absurd f
@@ -546,47 +547,91 @@ cursorOf at h r = andThen (decompose r) (\rs => case rs.regions of
     WantUnplanned _ => refuseAt at (NotImplemented PageOrderOfNoColumn)
   [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MRegion) WholeInstallation)))
 
+||| One import's barrier views: its publisher, the publication it reads, and each offered principal's view by the
+||| principal's name.
+public export
+record ImportBarriers where
+  constructor MkImportBarriers
+  publisher : String
+  publication : QualName
+  views : TotalMap String QualIdent
+
+||| Each imported relation's barrier views (Ddl.Published, one per principal its publication is offered to): its
+||| publisher, and each offered principal's view by the principal's name. An installation importing nothing has none.
+public export
+record ImportViews where
+  constructor MkImportViews
+  consumer : String
+  byRelation : TotalMap QualName ImportBarriers
+
+||| No import.
+export
+noImports : String -> ImportViews
+noImports root = MkImportViews root emptyMap
+
 -- One ready read planned against the installation's index plan with its own seeks there: its statement and advice
 -- projected, its parameters bound $1.. by the planner, and the facts of every occurrence of the chosen plan. A keyset
 -- page is two statements: its first page (the read's parameters, then the page's rows) and its page after an anchor
--- (then each anchor part, the cursor's columns at their types), each planned so.
-planReady : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> (rd : Ready v) -> Seeks ixp rd.demands
-         -> Outcome (PlannedRead v ixp)
-planReady names sp rd seeks =
-  let base = stmtParamsOf rd.ir.readParams in
-  case rd.paged of
-    WholeRead =>
-      mapOutcome (\(p, occs, pr) => MkPlannedRead rd.ref rd.ir rd.proved base p.statement p.advice p.advised NoPage occs rd.head pr.entry [])
-        (planOne base WholeResult)
-    KeysetRead =>
-      let first = base ++ [PageArg PageRows] in
-      andThen (cursorOf rd.at rd.head rd.term) $ \cursor =>
-      let after = first ++ zipWith (\j, a => PageArg (AnchorPart j a.attributeTy)) (natsBelow (length (forget cursor))) (forget cursor) in
-      andThen (planOne first FirstPage) $ \(p, occs, pr) =>
-      mapOutcome (\(p', occs', pr') =>
-                    MkPlannedRead rd.ref rd.ir rd.proved first p.statement p.advice p.advised
-                      (KeysetPage (MkAfterAnchorStmt after p' occs' rd.head pr'.entry) cursor) occs rd.head pr.entry [])
-        (planOne after AfterAnchor)
+-- (then each anchor part, the cursor's columns at their types), each planned so. A read of an import is planned once
+-- per principal, each plan reading that principal's barrier views; any other read once for all its principals.
+planReady : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> ImportViews -> (rd : Ready v) -> Seeks ixp rd.demands
+         -> Outcome (List (PlannedRead v ixp))
+planReady names sp iv rd seeks =
+  case reads of
+    [] => mapOutcome (\p => [p]) (planFor emptyMap rd.proved)
+    _ :: _ => gatherAll (\p => andThen (viewsOf p) (\vs => planFor vs (neSingleton p))) (neToList rd.proved)
   where
-    planOne : (ps : List StmtParam) -> PageStmt -> Outcome (PrintedSelect (length ps), List (Occurrence ixp), PlannedRel ixp rd.head)
-    planOne ps page =
+    -- the imported relations the read reads (every principal's proof reads the one IR, so the first's touches)
+    reads : List QualName
+    reads = nub (concatMap (\t => case t of
+              TouchRead q _ => case lookupMap q iv.byRelation of { Found _ => [q]; Missing => [] }
+              _ => []) (readReport rd.proved.neHead).readTouches)
+    -- each import the read reads, through this principal's barrier view: refused where its publication is not
+    -- offered to the principal
+    viewsOf : ReadProof v rd.ref -> Outcome (TotalMap QualName QualIdent)
+    viewsOf p =
+      let u = (readPrincipal p).declName.name in
+      mapOutcome mapFromList (gatherAll (\q => case lookupMap q iv.byRelation of
+        Found b => case lookupMap u b.views of
+          Found view => Done (q, view)
+          Missing => refuseAt rd.at (NotARecipient iv.consumer u b.publisher b.publication)
+        Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))) reads)
+    planOne : TotalMap QualName QualIdent -> (ps : List StmtParam) -> PageStmt
+           -> Outcome (PrintedSelect (length ps), List (Occurrence ixp), PlannedRel ixp rd.head)
+    planOne imports ps page =
       let statement = paramSpelling sp ReaderClaims ps
-          inputs = MkPlanInputs rd.ref.path rd.demands seeks (topSizes rd.sizes) sp.catalogue (nameAt names) 0 page in
+          inputs = MkPlanInputs rd.ref.path rd.demands seeks (topSizes rd.sizes) sp.catalogue (nameAt names) 0 page imports in
       andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
       andThen (occurrencesOf ixp pr.entry) $ \occs =>
       mapOutcome (\p => (p, occs, pr)) (projected statement AsPlanned pr.entry)
+    planFor : TotalMap QualName QualIdent -> NonEmpty (ReadProof v rd.ref) -> Outcome (PlannedRead v ixp)
+    planFor imports proved =
+      let base = stmtParamsOf rd.ir.readParams in
+      case rd.paged of
+        WholeRead =>
+          mapOutcome (\(p, occs, pr) => MkPlannedRead rd.ref rd.ir proved base p.statement p.advice p.advised NoPage occs rd.head pr.entry [])
+            (planOne imports base WholeResult)
+        KeysetRead =>
+          let first = base ++ [PageArg PageRows] in
+          andThen (cursorOf rd.at rd.head rd.term) $ \cursor =>
+          let after = first ++ zipWith (\j, a => PageArg (AnchorPart j a.attributeTy)) (natsBelow (length (forget cursor))) (forget cursor) in
+          andThen (planOne imports first FirstPage) $ \(p, occs, pr) =>
+          mapOutcome (\(p', occs', pr') =>
+                        MkPlannedRead rd.ref rd.ir proved first p.statement p.advice p.advised
+                          (KeysetPage (MkAfterAnchorStmt after p' occs' rd.head pr'.entry) cursor) occs rd.head pr.entry [])
+            (planOne imports after AfterAnchor)
 
 -- Every read's demands, then the writes': the one demand list the installation's index plan is planned over, each-- read's own seeks split off its front in order (Analysis.Index.splitSeeks).
 allDemands : List (Ready v) -> List SeekDemand -> List SeekDemand
 allDemands [] ws = ws
 allDemands (rd :: rds) ws = rd.demands ++ allDemands rds ws
 
-planAll : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> (rds : List (Ready v)) -> {ws : List SeekDemand}
+planAll : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> ImportViews -> (rds : List (Ready v)) -> {ws : List SeekDemand}
        -> Seeks ixp (allDemands rds ws) -> Outcome (List (PlannedRead v ixp), Seeks ixp ws)
-planAll _ _ [] ss = Done ([], ss)
-planAll names sp (rd :: rds) ss =
+planAll _ _ _ [] ss = Done ([], ss)
+planAll names sp iv (rd :: rds) ss =
   let (mine, rest) = splitSeeks {xs = rd.demands} ss in
-  andThen (planReady names sp rd mine) (\p => mapOutcome (\(ps, left) => (p :: ps, left)) (planAll names sp rds rest))
+  andThen (planReady names sp iv rd mine) (\p => mapOutcome (\(ps, left) => (p ++ ps, left)) (planAll names sp iv rds rest))
 
 -- A native foreign key PostgreSQL checks as an insert writes its child: the inclusion's declaration, its child and
 -- parent, projected once from the catalogue's native Immediate inclusion out of the child.
@@ -1476,7 +1521,7 @@ planProbeStmt : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeE
 planProbeStmt names sp sz w params shape p seeks =
   let statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs w.path p.demands seeks (topSizes sz)
-                 sp.catalogue (nameAt names) 0 WholeResult in
+                 sp.catalogue (nameAt names) 0 WholeResult emptyMap in
   andThen (planned w.at (planRel inputs p.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   mapOutcome (\p => MkStmt (StmtSelect p.statement) p.advice p.advised occs []) (projected statement shape pr.entry)
@@ -1555,7 +1600,7 @@ planInsert names sp sz w params ir ss =
   let (seeks, afterQuery) = splitSeeks {xs = ir.demands} ss
       statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs w.path ir.demands seeks (topSizes sz)
-                 sp.catalogue (nameAt names) 0 WholeResult in
+                 sp.catalogue (nameAt names) 0 WholeResult emptyMap in
   andThen (planned w.at (planRel inputs ir.term)) $ \pr =>
   andThen (columnsOf ir.written.attributes) $ \cols =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
@@ -1629,7 +1674,7 @@ planKeyed names sp sz w params kr ss =
   let (seeks, rest) = splitSeeks {xs = kr.demands} ss
       statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs w.path kr.demands seeks (topSizes sz)
-                 sp.catalogue (nameAt names) 0 WholeResult in
+                 sp.catalogue (nameAt names) 0 WholeResult emptyMap in
   andThen (planned w.at (planRel inputs kr.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   case keyIndexIn kr.target ixp.indexes of
@@ -1751,9 +1796,9 @@ planWrites rp names sp sz (wr :: wrs) ss =
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that
 ||| run (the reads' ready terms, the writes' inserted queries, the writes' own target reads), then each read and each||| write planned against it with the seeks that plan made for it.
 export
-planCatalogue : CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> Spelling
+planCatalogue : CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> Spelling -> ImportViews
              -> Outcome (PlannedCatalogue ap)
-planCatalogue cs ls ap sp =
+planCatalogue cs ls ap sp iv =
   andThen (dependenciesOf cs) $ \deps =>
   andThen (orderedChecks cs) $ \checks =>
   andThen (catalogueOf cs checks ls) $ \cat =>
@@ -1765,7 +1810,7 @@ planCatalogue cs ls ap sp =
       sz = catalogueSizes (\_ => NoRowBound) (map extentOf (relationsIR ls)) in
   andThen (planIndexes (keyIndexesOf cs) deps (allDemands rds (writesDemands wrs ws))) $ \(MkPlanned ixp seeks) =>
   andThen (namesOf sp.indexName ixp.indexes) $ \names =>
-  andThen (planAll names sp rds seeks) $ \(reads, rest) =>
+  andThen (planAll names sp iv rds seeks) $ \(reads, rest) =>
   mapOutcome (MkPlannedCatalogue ixp names reads cat rp) (planWrites rp names sp sz wrs rest)
   where
     -- The catalogue's writes, whose own target reads the index plan serves.

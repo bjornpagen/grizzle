@@ -45,9 +45,7 @@ data ProblemSpot = TopRegion | FenceRegion Nat
 ||| relations of one occurrence (one alias twice); a fenced scan whose probes disagree with its fence's providers (an
 ||| uncorrelated semijoin or antijoin is not written: its outer side is non-empty by its type); a lateral fence inside
 ||| an EXISTS reading relations outside it (PostgreSQL leaves that EXISTS a correlated SubPlan); a relation's own predicate (a conjunct over that one occurrence, a claim binding among them) applied
-||| anywhere but on the relation itself, above a fence holding it or over other occurrences; an export view whose own
-||| plan has subplans (their names are the exporter's, so two imports of it, or a consumer fence, could take the same
-||| plan name and the re-rooted advice would name the wrong one); no output column.
+||| anywhere but on the relation itself, above a fence holding it or over other occurrences; no output column.
 public export
 data ProblemFault
   = FenceReadCount Nat Nat
@@ -101,7 +99,7 @@ relReads (TableRel o _ _) = OwnOccurrence o
 relReads (ParamArrays o _) = OwnOccurrence o
 relReads (DeltaRows o _) = OwnOccurrence o
 relReads (FencedRel _ f) = ThroughFence (finToNat f)
-relReads (ImportView o _ _) = OwnOccurrence o
+relReads (ImportView o _) = OwnOccurrence o
 
 ||| Where each predicate is applied: its ordinal and the region (the top or a fence) whose plan applies it, as an edge,
 ||| a relation's own predicate or a constant. Access.Terms reads this to check a claim binding is evaluated with the
@@ -171,7 +169,7 @@ problemFaults p sql =
                                           TableRel o _ _ => [o]
                                           ParamArrays o _ => [o]
                                           DeltaRows o _ => [o]
-                                          ImportView o _ _ => [o]
+                                          ImportView o _ => [o]
                                           FencedRel _ _ => []) (toList r.rels)
 
 

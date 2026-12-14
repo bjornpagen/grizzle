@@ -381,58 +381,6 @@ teleMap : ({0 j : Nat} -> f j -> g j) -> Tele f k -> Tele g k
 teleMap _ Lin = Lin
 teleMap h (t :< x) = teleMap h t :< h x
 
-||| Whether an advice target names a plan other than the outermost one.
-public export
-subplanTarget : AdviceTarget -> Bool
-subplanTarget t = case t.planOf of
-  Outermost => False
-  Subplan _ => True
-
-public export
-sideTargets : InnerSide -> List AdviceTarget
-sideTargets (InnerRel t) = [t]
-sideTargets (InnerSet ts) = forget ts
-
-||| Whether an advice item names any target with a plan name (a join order's members are relations, never one).
-public export
-namesSubplan : AdviceItem -> Bool
-namesSubplan (JoinOrder _) = False
-namesSubplan (JoinMethodItem _ s) = any subplanTarget (sideTargets s)
-namesSubplan (IndexScanItem t _) = subplanTarget t
-namesSubplan (IndexOnlyScanItem t _) = subplanTarget t
-namesSubplan (SeqScanItem t) = subplanTarget t
-namesSubplan (TidScanItem t) = subplanTarget t
-namesSubplan (SemijoinUniqueItem s) = any subplanTarget (sideTargets s)
-namesSubplan (SemijoinNonUniqueItem s) = any subplanTarget (sideTargets s)
-namesSubplan (NoGatherItem t) = subplanTarget t
-
-||| Whether any item of an advice names a subplan.
-public export
-anySubplan : List AdviceItem -> Bool
-anySubplan [] = False
-anySubplan (i :: is) = namesSubplan i || anySubplan is
-
-||| An exporter's advice for its view's own query, read once at import: every target is its outermost plan's
-||| (relative to the view's query), so re-rooting it under the view's plan name names no exporter subplan the consumer
-||| does not have. The proof is erased; `importAdvice` decides it where the advice is read.
-public export
-record ImportAdvice where
-  constructor MkImportAdvice
-  items : List AdviceItem
-  0 outerOnly : Node.anySubplan items = False
-
-||| Exporter advice read at import: subplan-free, or naming a subplan of its own (which no consumer plan holds).
-public export
-data ImportedAdvice : Type where
-  SubplanFree   : ImportAdvice -> ImportedAdvice
-  NamesSubplans : ImportedAdvice
-
-export
-importAdvice : List AdviceItem -> ImportedAdvice
-importAdvice items with (anySubplan items) proof outer
-  _ | False = SubplanFree (MkImportAdvice items outer)
-  _ | True  = NamesSubplans
-
 ||| What a region's relation reads: a table, the rows of a relation parameter (`unnest` of its column arrays, as its
 ||| statement binds them), or a write function's captured
 ||| delta of a relation (`unnest(<variable>)`, Name's delta variable, spelled by the region builder), each a relation
@@ -446,11 +394,10 @@ data RelSource : (fv : Nat) -> Type where
   ParamArrays : (occurrence : OccId) -> (rows : RowsSpell) -> RelSource fv
   DeltaRows : (occurrence : OccId) -> (variable : SqlIdent) -> RelSource fv
   FencedRel : (sig : FenceSig) -> (fence : Fin fv) -> RelSource fv
-  ||| Another installation's export `view`, read as `(SELECT * FROM view AS q_<occurrence> OFFSET 0) AS g_<occurrence>`:
-  ||| OFFSET 0 keeps it from being pulled up into the consumer's join problem (g_<occurrence> is one relation there), the
-  ||| security_barrier view stays a subquery planned under q_<occurrence>, and `advice`, the exporter's advice for the
-  ||| view's own query (targets relative to it), is printed re-rooted under q_<occurrence>.
-  ImportView : (occurrence : OccId) -> (view : QualIdent) -> (advice : ImportAdvice) -> RelSource fv
+  ||| An imported relation, read through the calling principal's barrier `view` as `view AS g_<occurrence>`: PostgreSQL
+  ||| pushes the read's leakproof predicates into the security_barrier view, so a keyed read seeks the publisher's key
+  ||| index, whose plan is the publisher's.
+  ImportView : (occurrence : OccId) -> (view : QualIdent) -> RelSource fv
 
 ||| What an index seek's bound columns reach: a unique key (at most one row per probe); a non-unique prefix whose rows
 ||| are all output (every predicate of the relation is in the seek); the same prefix read from a keyset page's anchor on,
@@ -494,8 +441,8 @@ data ScanFor : (0 ip : IndexPlan) -> (0 source : RelSource fv) -> Type where
   ValuesScan : ScanFor ip (ParamArrays occurrence rows)
   DeltaScan : ScanFor ip (DeltaRows occurrence variable)
   FencedScan : ScanFor ip (FencedRel sig fence)
-  ||| Another installation's export view, read whole as a subquery under OFFSET 0 (its own plan, the exporter's).
-  ViewScan : ScanFor ip (ImportView occurrence view advice)
+  ||| An imported relation's barrier view, its plan the publisher's under the read's pushed predicates.
+  ViewScan : ScanFor ip (ImportView occurrence view)
 
 ||| A source read at another region's fences: a fence by its position there (`g`), every other source as itself.
 public export
@@ -504,7 +451,7 @@ liftSource _ (TableRel o r s) = TableRel o r s
 liftSource _ (ParamArrays o rs) = ParamArrays o rs
 liftSource _ (DeltaRows o v) = DeltaRows o v
 liftSource g (FencedRel sig f) = FencedRel sig (g f)
-liftSource _ (ImportView o v a) = ImportView o v a
+liftSource _ (ImportView o v) = ImportView o v
 
 ||| A scan of a source, of that source read at another region's fences.
 export

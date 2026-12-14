@@ -248,6 +248,7 @@ inView v holder cols pins = case readGrant v holder of
   ReadThroughBody vcols => null (missingFrom cols vcols)
   -- a write's holder is never a released relation (a derived relation holds no row a write touches)
   ReadReleased _ => False
+  ReadThroughImport vcols => null (missingFrom cols vcols)
   ReadGranted vcols (ClaimBound bs) =>
     andB (null (missingFrom cols (vcols ++ map (userNameText . (.attribute)) (neToList bs))))
          (all (\b => andB (elem (userNameText b.attribute) cols) (pinned pins b)) (neToList bs))

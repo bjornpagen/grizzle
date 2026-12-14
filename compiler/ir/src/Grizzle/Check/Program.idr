@@ -378,8 +378,11 @@ truthHeading = MkHeading [] Refl
 atomOf : Env -> (renv : List Heading) -> (cenv : List Heading) -> SourceDesc -> Outcome (SomeAtom renv cenv)
 atomOf env _ _ (SourceRelation n) = case lookupName (envNames env) KRelation (nameText n) of
   Found r => case definition (envCat env) r of
-    -- a read of an imported relation waits on the barrier views and the plan's read of one
-    ImportedFrom _ => notYet env ReadOfImported
+    -- a program reads an import through its principal's barrier view; a derived relation's or a row predicate's read of
+    -- one waits on a plan of its own
+    ImportedFrom _ => case envSite env of
+      ProgramRule _ => Done (MkSomeAtom (heading (envOf (envCat env)) r) (AtomRel (relRef (envCat env) r)))
+      _ => notYet env ReadOfImported
     -- no table holds a derived relation's rows: it is read through its definition
     DerivedBody _ => Done (MkSomeAtom (heading (envOf (envCat env)) r) (AtomDerived (MkDerivedRef (declName (envOf (envCat env)) r) (heading (envOf (envCat env)) r) (keyPositions (envCat env) r))))
     BaseInsertOnly _ => Done (MkSomeAtom (heading (envOf (envCat env)) r) (AtomRel (relRef (envCat env) r)))

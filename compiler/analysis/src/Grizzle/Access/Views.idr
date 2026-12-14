@@ -126,6 +126,10 @@ data ReadGrant : Type where
   ||| only through the reader owner's entry, which runs its body as the owner. It grants nothing of the base relations the
   ||| body reads, and no object of Ddl.Access's: what it declassifies is the derived relation's rows.
   ReadReleased : ReleaseKind -> ReadGrant
+  ||| An imported relation's every row, its `cols` read through the principal's barrier view: granted by its publisher's
+  ||| offer, which the bundle check holds the principal to (Check.Published), so no policy of this installation grants
+  ||| it and Ddl.Access prints no object for it.
+  ReadThroughImport : (cols : List String) -> ReadGrant
 
 public export
 data InsertGrant : Type where
@@ -183,6 +187,9 @@ record PrincipalViews where
   constructor MkPrincipalViews
   viewsPrincipal : DeclPath
   relations : TotalMap QualName RelationPolicy
+  ||| The installation's imported relations, each with its attributes: every principal reads them through its own barrier
+  ||| view, never by a policy.
+  imports : TotalMap QualName (List String)
 
 ||| Every declared principal's views, built only by `buildViews`.
 export
@@ -214,9 +221,11 @@ policyAt (MkViewsFor pv) rel = lookupMap rel pv.relations
 
 export
 readGrant : ViewsFor views p -> QualName -> ReadGrant
-readGrant v rel = case policyAt v rel of
+readGrant v@(MkViewsFor pv) rel = case policyAt v rel of
   Found rp => rp.readGrantOf
-  Missing => NoRead
+  Missing => case lookupMap rel pv.imports of
+    Found cols => ReadThroughImport cols
+    Missing => NoRead
 
 export
 insertGrant : ViewsFor views p -> QualName -> InsertGrant
@@ -355,7 +364,10 @@ buildViews : (implied : DeclPath -> (QualName -> ReadGrant) -> QualName -> JsonP
           -> Outcome PolicyViews
 buildViews implied ls =
   let derived = mapFromList (map (\r => (relationName r, ())) (derivedRelations ls))
-      empty = mapFromList (map (\d => (declPath d, MkPrincipalViews (declPath d) emptyMap))
+      imports = mapFromList (concatMap (\r => case definition r of
+                  ImportedFrom _ => [(declName r, map (\c => userNameText (columnName c)) (neToList (columns r)))]
+                  _ => []) (declarations (schemaOf ls) DeclRelation))
+      empty = mapFromList (map (\d => (declPath d, MkPrincipalViews (declPath d) emptyMap imports))
                                (declarations (schemaOf ls) DeclPrincipal)) in
   andThen (gatherAll (resolvePolicy derived) (builtPolicies ls)) $ \rs =>
   andThen (fileAll empty (concatMap base rs)) $ \baseViews =>

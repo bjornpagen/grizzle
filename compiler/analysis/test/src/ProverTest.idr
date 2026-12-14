@@ -52,7 +52,7 @@ decl n c e a = case mkInclusion (cpath n) c e a of
 
 depsOf : Nat -> Nat -> List Inclusion -> Dependencies
 depsOf n arity incs =
-  MkDependencies (mapFromList (map (\i => (rel i, MkRelDeps (map (\c => "c" ++ show c) (take arity [0 .. 16])) (MkNonEmpty (MkNonEmpty 0 []) []) [])) (take n [0 .. 100000]))) incs
+  MkDependencies (mapFromList (map (\i => (rel i, MkRelDeps (map (\c => "c" ++ show c) (take arity [0 .. 16])) (MkNonEmpty (MkNonEmpty 0 []) []) [] OwnTable)) (take n [0 .. 100000]))) incs
 
 boundaryOfFlag : Bool -> Boundary
 boundaryOfFlag False = StatementEnd

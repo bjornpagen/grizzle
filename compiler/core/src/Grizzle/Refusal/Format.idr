@@ -615,6 +615,7 @@ unimplementedDoc DerivedReadsItself =
 unimplementedDoc TupleConstraintOverDerived = "a tuple constraint over a derived relation"
 unimplementedDoc ConstraintSideOverImported = "a constraint side over an imported relation"
 unimplementedDoc ReadOfImported = "a read of an imported relation"
+unimplementedDoc PageOfImport = "a keyset page of a read of an imported relation"
 unimplementedDoc OwnRowsOutsideRecursion = "the relation's own rows outside a recursive body"
 unimplementedDoc (ScalarFunctionAsRows fn) = "the scalar function " <+> Quote (QName fn.text) <+> " read as rows"
 unimplementedDoc PublicationOfDerived = "a publication of a derived relation"

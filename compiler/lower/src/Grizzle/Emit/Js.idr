@@ -170,6 +170,9 @@ programValue p = valueOf (shape p) (roles p)
       Done (EObject (common "Read" ++
         [ ("prepared", prepared m ms ps), ("cardinality", str (cardinalityText card)), ("children", children kids)
         , ("decode", readDecoder card out kids) ]))
+    valueOf (RoleReadCase card) calls =
+      Done (EObject (common "RoleRead" ++
+        [("calls", byRole calls), ("cardinality", str (cardinalityText card)), ("decode", readDecoder card out [])]))
     valueOf (PageCase form) _ =
       Done (EObject (common "Page" ++ [("form", pageForm form), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
     valueOf (WriteCase refusals backs) calls =

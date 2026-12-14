@@ -72,7 +72,7 @@ seekAt {ds = _ :: _} (_ :: ss) (S k) = seekAt ss k
 fixture : Fixture
 fixture =
   let tables = natsBelow tableCount
-      deps = MkDependencies (mapFromList (map (\i => (qn i, MkRelDeps ["a"] (MkNonEmpty (MkNonEmpty 0 []) []) [])) tables)) []
+      deps = MkDependencies (mapFromList (map (\i => (qn i, MkRelDeps ["a"] (MkNonEmpty (MkNonEmpty 0 []) []) [] OwnTable)) tables)) []
    in case planIndexes (map (\i => MkIndex (qn i) (MkNonEmpty 0 []) KeyIndex) tables) deps (map demandOf tables) of
         Done (MkPlanned p ss) => MkFixture p (seekAt ss)
         _ => MkFixture (MkIndexPlan []) (const Missing)
@@ -463,26 +463,15 @@ printedChain n =
           Projected stmt advice => Right (p.fenceCount, printSelect stmt ++ "\n" ++ printAdvice advice)
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Imports: two export views joined, inner and anti, each read as a fenced subquery under its own alias.
+-- Imports: two barrier views joined, inner and anti, each read as itself under its own alias.
 
-||| Export view `v` read as occurrence o: one column c_0, rows bounded by N.
+||| Barrier view `v` read as occurrence o: one column c_0, rows bounded by N.
 importRel : Nat -> String -> RegionRel TestPlan 0 n
 importRel o v =
   let occ = occOf o
-      inner = spell (Alias (fromInteger (natToInteger (200 + o))))
-   in (MkRegionRel (ImportView occ (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) (MkImportAdvice [SeqScanItem (MkAdviceTarget inner Outermost), NoGatherItem (MkAdviceTarget inner Outermost)] Refl))
+   in (MkRegionRel (ImportView occ (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))))
                (headingOf o) [(occ, spell (FenceColumn 0))]
                (MkNonEmpty (MkAccess ViewScan noRels (MkCardBound 1 [] exponentOne) []) []))
-
-||| The control: an exporter's advice whose every target is its own outermost plan's is import advice.
-public export
-outerAdviceOk : ImportAdvice
-outerAdviceOk = MkImportAdvice [SeqScanItem (MkAdviceTarget (spell (Alias 200)) Outermost)] Refl
-
--- bug B10 (control outerAdviceOk): an exporter's advice naming its own subplan, re-rooted into a consumer plan that has no such subplan.
-failing "Mismatch between: False and True"
-  subplanAdviceBad : ImportAdvice
-  subplanAdviceBad = MkImportAdvice [SeqScanItem (MkAdviceTarget (spell (Alias 200)) (Subplan (spell (Alias 201))))] Refl
 
 ||| Imports 0 and 1 joined on c_0: an inner join, or (anti) the rows of 0 with no match in 1.
 importsRegion : Bool -> JoinRegion TestPlan 0 2

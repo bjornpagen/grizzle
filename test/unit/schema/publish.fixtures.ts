@@ -26,7 +26,7 @@ export const zoneText = (definition: string): string =>
 	`{"definition":{"heading":[{"name":"id","type":{"kind":"int4"}}],"key":["id"],"kind":"imported","source":{"definition":"${definition}","installation":"Qti","publication":"items","publicationSchema":"Qti"}},"name":"Zone"}`
 
 /** The two installations' exports, by name. */
-export const bundleExports = (): Readonly<Record<string, unknown>> => {
+export const bundleExports = () => {
 	const Item = g.relation("Item", { id: g.int4, title: g.int4 }, (i) => [i.id])
 	const items = g
 		.publish("items", Item, (i) => [i.id, i.title])
@@ -39,6 +39,14 @@ export const bundleExports = (): Readonly<Record<string, unknown>> => {
 		(z) => [z.id]
 	)
 	const Web = g.schema("Web", [Zone], [])
-	const visitor = g.principal("visitor", Web, [], [], [], [], [])
-	return { Qti, Web, visitor }
+	const zones = g.query("zones", Web).rule((r) => {
+		const { z } = r.vars({ z: Zone })
+		return r.atom(Zone, { id: z.id }).project({ id: z.id })
+	})
+	const zone = g
+		.query("zone", Web)
+		.params({ id: g.int4 })
+		.rule((r, p) => r.atom(Zone, { id: p.id }).project({ id: p.id }))
+	const visitor = g.principal("visitor", Web, [], [zones, zone], [], [], [])
+	return { Qti, Web, zones, zone, visitor }
 }

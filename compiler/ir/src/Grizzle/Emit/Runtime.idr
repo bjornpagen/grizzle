@@ -353,6 +353,7 @@ methodName JPageBidirectional = "pageBidirectional"
 public export
 data RType : Nat -> Type where
   TyRead      : RType 3
+  TyRoleRead  : RType 3
   TyPage      : RType 4
   TyWrite     : RType 4
   TyLoad      : RType 4
@@ -366,6 +367,7 @@ data RType : Nat -> Type where
 export
 typeRef : RType n -> (Import, String)
 typeRef TyRead      = (Runtime, "Read")
+typeRef TyRoleRead  = (Runtime, "RoleRead")
 typeRef TyPage      = (Runtime, "Page")
 typeRef TyWrite     = (Runtime, "Write")
 typeRef TyLoad      = (Runtime, "Load")
@@ -454,7 +456,7 @@ allMembers =
      , method EncodeKit MSumOf, method EncodeKit MColumns, method EncodeKit MParents, method EncodeKit MLimit, method EncodeKit MAfter
      , method EncodeKit MPosition, method JsonKit JAt, method JsonKit JMember, method JsonKit JRecord
      , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional ]
-  ++ [ type TyRead, type TyPage, type TyWrite, type TyLoad, type TyLogin, type TyRole, type TyPattern
+  ++ [ type TyRead, type TyRoleRead, type TyPage, type TyWrite, type TyLoad, type TyLogin, type TyRole, type TyPattern
      , type TyQuery, type TyAdmin, type TyEndpoints ]
 
 ||| An entry's identity: where it lives and its path (a type and a value never share a path's text).

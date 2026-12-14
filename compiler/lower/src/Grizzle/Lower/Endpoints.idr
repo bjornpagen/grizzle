@@ -69,6 +69,7 @@ data Routable : CaseSpec ev k -> Type where
 
 routable : (c : CaseSpec ev k) -> Routable c
 routable (ReadCase _ _ _) = IsRoute RouteRead
+routable (RoleReadCase _) = IsRoute RouteRoleRead
 routable (PageCase _) = IsRoute RoutePage
 routable (WriteCase _ _) = IsRoute RouteWrite
 routable (LoadCase _ _) = IsLoad

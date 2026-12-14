@@ -115,6 +115,7 @@ readerEntries rels views = mapOutcome concat (gatherAll principal (principalPoli
       ReadThroughBody _ => Done []
       -- a released relation's entry is its planned read (Plan.Catalogue plannedDerivedReads), made beside these
       ReadReleased _ => Done []
+      ReadThroughImport _ => Done []
       ReadGranted cs vr => case findFirst (\r => relationName r == q) rels of
         Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
         Found r => andThen (grantedColumns r cs) (\cols => Done [MkReaderEntry p r cols (case vr of

@@ -928,6 +928,9 @@ public export
 data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
   ||| A read: its cardinality, its statement and its children, each run after its parents' rows (none for a flat read).
   ReadCase  : Cardinality -> PreparedSpec ev k WholeInput -> List (ChildSpec ev k) -> CaseSpec ev k
+  ||| A flat read whose statement is each role's own (the program's `roles`, `CallOf`): it reads an imported relation,
+  ||| which each principal reads through its own barrier view.
+  RoleReadCase : Cardinality -> CaseSpec ev k
   PageCase  : PageSpec ev k -> CaseSpec ev k
   ||| A write: its refusals and its read-backs (each role's call of its own write function is the program's `roles`,
   ||| `CallOf`).
@@ -942,6 +945,7 @@ CallOf : {k : Nat} -> CaseSpec ev k -> Type
 CallOf (WriteCase _ _)  = PreparedSpec ev k WholeInput
 CallOf (LoadCase _ _) = PreparedSpec ev k WholeInput
 CallOf (ReadCase _ _ _) = ()
+CallOf (RoleReadCase _) = PreparedSpec ev k WholeInput
 CallOf (PageCase _)    = ()
 
 ||| A child's rows of one parent row as its cardinality delivers them: `R.kit.many` (an array) or `R.kit.single` (the
@@ -1140,6 +1144,8 @@ programType p =
   in case shape p of
        ReadCase One _ _       => TRun TyRead [i, row, rs]
        ReadCase Many _ _      => TRun TyRead [i, TArray row, rs]
+       RoleReadCase One       => TRun TyRoleRead [i, row, rs]
+       RoleReadCase Many      => TRun TyRoleRead [i, TArray row, rs]
        PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", rs]
        PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", rs]
        PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", rs]
