@@ -3123,11 +3123,10 @@ export const rewrite = (
 			connections !== undefined
 		) {
 			args.forEach((a) => visit(a, scope))
-			const workload = optionOf("workload")
 			ms.overwrite(
 				call.start,
 				call.end,
-				`${G}.loginRole(${slice(loginName)}, ${slice(loginLayer)}, ${slice(loginRoles)}, ${slice(connections)}, (${slice(sla)}).millis${workload === undefined ? "" : ` /* v1 workload: ${original(workload).replaceAll("*/", "*\\/")} */`})`
+				`${G}.loginRole(${slice(loginName)}, ${slice(loginLayer)}, ${slice(loginRoles)}, ${slice(connections)}, (${slice(sla)}).millis)`
 			)
 			return true
 		}
