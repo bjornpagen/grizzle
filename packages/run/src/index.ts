@@ -7,6 +7,7 @@ export * as wire from "#run/wire.ts"
 export { Deadline } from "#run/deadline.ts"
 export { CopyDb, QueryDb } from "#run/session.ts"
 export {
+	adminConnection,
 	CloudflareDb,
 	type CloudflareIsolate,
 	type CloudflareRequest,
@@ -15,6 +16,7 @@ export {
 	VercelDb,
 	type VercelOptions
 } from "#run/layers.ts"
+export { type Connection, type Failure, failureOf } from "#run/pg.ts"
 export { load, page, principal, probeCacheOf as probeCache, read, write } from "#run/run.ts"
 export * as kit from "#run/kit.ts"
 export { frozen, type Pattern } from "#run/kit.ts"

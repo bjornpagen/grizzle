@@ -10,6 +10,8 @@ analysis/test/grizzle-bounds-test.ipkg run
 analysis/test/grizzle-delta-change-test.ipkg run
 analysis/test/grizzle-index-test.ipkg run
 analysis/test/grizzle-prover-test.ipkg run
+compile/test/grizzle-compile-cases.ipkg run
+compile/test/grizzle-compile-test.ipkg run
 core/test/grizzle-core-desc-test.ipkg run
 ddl/test/grizzle-ddl-test.ipkg run
 ddl/test/grizzle-ddl-tuple.ipkg built

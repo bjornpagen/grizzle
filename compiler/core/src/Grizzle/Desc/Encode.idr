@@ -813,7 +813,10 @@ Request = (Nat, JsonPath)
 Pending : Type
 Pending = (Nat, JsonSegment, JsonPath)
 
-missing : Pending -> (Nat, Lookup Nat)
+-- Scalars and arrays inherit their enclosing object. At the root there is none.
+data Position = Node Nat | Within Nat
+
+missing : Pending -> (Nat, Lookup Position)
 missing (n, _, _) = (n, Missing)
 
 ||| The requests ending here, and those going deeper.
@@ -841,41 +844,56 @@ mutual
   ||| The answers to the requests (paths relative to `j`, whose preorder index is `here`), and `j`'s object count.
   ||| Each node is visited once: a subtree no request enters is counted by `objectCount`, one a request enters by
   ||| this walk. With the requests sorted per object and array, O(size + k * d * log k) for k requests d deep.
-  walk : Nat -> Json -> List Request -> (Nat, List (Nat, Lookup Nat))
-  walk _ j [] = (objectCount j, [])
-  walk here (JObject ms) rs =
+  walk : Lookup Position -> Nat -> Json -> List Request -> (Nat, List (Nat, Lookup Position))
+  walk _ _ j [] = (objectCount j, [])
+  walk _ here (JObject ms) rs =
     let (ends, pending) = split rs
         (keys, others) = partition isKey pending
-        (n, as) = walkMembers (S here) ms (sortBy (\x, y => compare (keyOf x) (keyOf y)) keys)
-    in (S n, map (\e => (e, Found here)) ends ++ map missing others ++ as)
-  walk here (JArray js) rs =
+        (n, as) = walkMembers (Found (Within here)) (S here) ms (sortBy (\x, y => compare (keyOf x) (keyOf y)) keys)
+    in (S n, map (\e => (e, Found (Node here))) ends ++ map missing others ++ as)
+  walk parent here (JArray js) rs =
     let (ends, pending) = split rs
         (keys, indexes) = partition isKey pending
-        (n, as) = walkElements here 0 js (sortBy (\x, y => compare (indexOf x) (indexOf y)) indexes)
-    in (n, map (\e => (e, Missing)) ends ++ map missing keys ++ as)
-  walk _ _ rs = (Z, map (\r => (fst r, Missing)) rs)
+        (n, as) = walkElements parent here 0 js (sortBy (\x, y => compare (indexOf x) (indexOf y)) indexes)
+    in (n, map (\e => (e, parent)) ends ++ map missing keys ++ as)
+  walk parent _ _ rs = (Z, map (\(n, path) => (n, if null path then parent else Missing)) rs)
 
   ||| Members in canonical order (by name) against requests sorted by the member they enter: one merge.
-  walkMembers : Nat -> List (String, Json) -> List Pending -> (Nat, List (Nat, Lookup Nat))
-  walkMembers _ ms [] = (memberObjects ms, [])
-  walkMembers _ [] qs = (Z, map missing qs)
-  walkMembers at ((k, j) :: ms) qs =
+  walkMembers : Lookup Position -> Nat -> List (String, Json) -> List Pending -> (Nat, List (Nat, Lookup Position))
+  walkMembers _ _ ms [] = (memberObjects ms, [])
+  walkMembers _ _ [] qs = (Z, map missing qs)
+  walkMembers parent at ((k, j) :: ms) qs =
     let (none, from) = span (\q => keyOf q < k) qs
         (mine, later) = span (\q => keyOf q == k) from
-        (c, as) = walk at j (map rest' mine)
-        (c', as') = walkMembers (at + c) ms later
+        (c, as) = walk parent at j (map rest' mine)
+        (c', as') = walkMembers parent (at + c) ms later
     in (c + c', map missing none ++ as ++ as')
 
   ||| Elements in order against requests sorted by index: one merge.
-  walkElements : Nat -> Nat -> List Json -> List Pending -> (Nat, List (Nat, Lookup Nat))
-  walkElements _ _ js [] = (elementObjects js, [])
-  walkElements _ _ [] qs = (Z, map missing qs)
-  walkElements at i (j :: js) qs =
+  walkElements : Lookup Position -> Nat -> Nat -> List Json -> List Pending -> (Nat, List (Nat, Lookup Position))
+  walkElements _ _ _ js [] = (elementObjects js, [])
+  walkElements _ _ _ [] qs = (Z, map missing qs)
+  walkElements parent at i (j :: js) qs =
     let (none, from) = span (\q => indexOf q < i) qs
         (mine, later) = span (\q => indexOf q == i) from
-        (c, as) = walk at j (map rest' mine)
-        (c', as') = walkElements (at + c) (S i) js later
+        (c, as) = walk parent at j (map rest' mine)
+        (c', as') = walkElements parent (at + c) (S i) js later
     in (c + c', map missing none ++ as ++ as')
+
+positions : Json -> List JsonPath -> List (Lookup Position)
+positions _ [] = []
+positions j paths =
+  map snd (sortBy (\a, b => compare (fst a) (fst b)) (snd (walk Missing 0 j (zip [0 .. length paths] paths))))
+
+||| Bind the path resolver to the original canonical description at decode time.
+||| A refusal points to the closest enclosing object even when its path ends at an attribute.
+export
+sourceNodes : Json -> List JsonPath -> List (Lookup Nat)
+sourceNodes j paths = map (mapLookup owner) (positions j paths)
+  where
+    owner : Position -> Nat
+    owner (Node i) = i
+    owner (Within i) = i
 
 ||| The preorder indices of the description's nodes at `paths` (each relative to the
 ||| description, which is node 0), in the paths' order: one walk of the description's canonical value. Missing where a
@@ -883,8 +901,11 @@ mutual
 export
 nodeIndexes : SemanticDesc -> List JsonPath -> List (Lookup Nat)
 nodeIndexes _ [] = []
-nodeIndexes d paths =
-  map snd (sortBy (\a, b => compare (fst a) (fst b)) (snd (walk 0 (encodeDescJson d) (zip [0 .. length paths] paths))))
+nodeIndexes d paths = map exact (positions (encodeDescJson d) paths)
+  where
+    exact : Lookup Position -> Lookup Nat
+    exact (Found (Node i)) = Found i
+    exact _ = Missing
 
 ||| The preorder index of one node: the walk to it alone.
 export
