@@ -186,3 +186,9 @@ data AnyProgram : Type where
 export
 moduleJson : Login -> List AnyProgram -> Json
 moduleJson l ps = JObject [("login", loginJson l), ("programs", JArray (map (\(MkAnyProgram _ _ _ p) => programJson p) ps))]
+
+||| An installation's served files, one a login: its name (the login's declared name, the file `served/<name>.json`) and
+||| its JSON, the login and its programs exactly as a generated module's data (moduleJson).
+export
+servedFiles : List (Login, List AnyProgram) -> List (String, Json)
+servedFiles = map (\(l, ps) => (userNameText (declared l), moduleJson l ps))
