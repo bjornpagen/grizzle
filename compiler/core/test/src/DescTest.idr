@@ -15,6 +15,7 @@
 module DescTest
 
 import Data.List
+import Data.Vect
 import Data.String
 import System
 import System.File
@@ -121,7 +122,13 @@ rRule r =
 
 rRel : RelationExprDesc -> RelationExprDesc
 rRel (RelRules rs) = RelRules (revNE (mapNE rRule rs))
-rRel (RelValues h ts) = RelValues (revNE (mapNE rAttr h)) (reverse (map (\t => reverse (map rValue t)) ts))
+rRel (RelValues h ts) = let h' = revNE (mapNE rAttr h) in RelValues h' (reverse (rows h' ts))
+  where
+    rows : (h' : Prelude.NonEmpty AttributeDesc) -> List (Vect n ValueDesc) -> List (Vect (neLength h') ValueDesc)
+    rows _ [] = []
+    rows h' (t :: rest) = case exactVect (neLength h') (reverse (map rValue (vectList t))) of
+      Found v => v :: rows h' rest
+      Missing => rows h' rest
 rRel (RelRecursive h b i) = RelRecursive (revNE (mapNE rAttr h)) (revNE (mapNE rRule b)) (revNE (mapNE rRule i))
 rRel (RelNest i n c ch) = RelNest (rRel i) n c (rRel ch)
 rRel (RelOrder i by) = RelOrder (rRel i) by
@@ -513,7 +520,14 @@ pred = ExprAnd (ne ExprValue (drop 1 exprs))
 
 ||| A tuple of the heading's arity, its values taken from `values` from the k-th on.
 row : Nat -> List ValueDesc
-row k = take (length (neToList heading)) (drop k (concat (replicate 10 values)))
+row k = take (length (neToList heading)) (drop k (concat (Data.List.replicate 10 values)))
+
+||| Rows of `heading`, each as long as it.
+rowsAt : List Nat -> List (Vect (neLength DescTest.heading) ValueDesc)
+rowsAt [] = []
+rowsAt (k :: ks) = case exactVect (neLength heading) (row k) of
+  Found v => v :: rowsAt ks
+  Missing => rowsAt ks
 
 rule : RuleDesc
 rule =
@@ -536,7 +550,7 @@ body =
       (RelTake
         (RelOrder
           (RelNest (RelRules rules) (nm "kids") Many
-            (RelNest (RelValues heading [row 0, row 1, row 3]) (nm "one") One
+            (RelNest (RelValues heading (rowsAt [0, 1, 3])) (nm "one") One
               (RelRecursive heading rules rules)))
           by)
         (CountLiteral (si 10)))

@@ -408,21 +408,26 @@ patternF = member "flags" (SLeaf LPatternFlags) $ member "source" textS none
 
 ||| A scalar kind's arm: its text is its tag.
 public export
+scalarWire : ScalarKind -> WireName
+scalarWire ScalarBool = wire "bool"
+scalarWire ScalarInt2 = wire "int2"
+scalarWire ScalarInt4 = wire "int4"
+scalarWire ScalarInt8 = wire "int8"
+scalarWire ScalarNatural = wire "natural"
+scalarWire ScalarFloat4 = wire "float4"
+scalarWire ScalarFloat8 = wire "float8"
+scalarWire ScalarMoney = wire "money"
+scalarWire ScalarDate = wire "date"
+scalarWire ScalarTimestamp = wire "timestamp"
+scalarWire ScalarUuid = wire "uuid"
+scalarWire ScalarSha256 = wire "sha256"
+scalarWire ScalarInet = wire "inet"
+scalarWire ScalarCidr = wire "cidr"
+
+||| A scalar type's arm: its tag, no member beside `kind`, for every scalar alike.
+public export
 scalarA : (k : ScalarKind) -> ArmSpec Inner TypeDesc []
-scalarA ScalarBool = arm "bool" (kind none) (\[] => TypeScalar ScalarBool)
-scalarA ScalarInt2 = arm "int2" (kind none) (\[] => TypeScalar ScalarInt2)
-scalarA ScalarInt4 = arm "int4" (kind none) (\[] => TypeScalar ScalarInt4)
-scalarA ScalarInt8 = arm "int8" (kind none) (\[] => TypeScalar ScalarInt8)
-scalarA ScalarNatural = arm "natural" (kind none) (\[] => TypeScalar ScalarNatural)
-scalarA ScalarFloat4 = arm "float4" (kind none) (\[] => TypeScalar ScalarFloat4)
-scalarA ScalarFloat8 = arm "float8" (kind none) (\[] => TypeScalar ScalarFloat8)
-scalarA ScalarMoney = arm "money" (kind none) (\[] => TypeScalar ScalarMoney)
-scalarA ScalarDate = arm "date" (kind none) (\[] => TypeScalar ScalarDate)
-scalarA ScalarTimestamp = arm "timestamp" (kind none) (\[] => TypeScalar ScalarTimestamp)
-scalarA ScalarUuid = arm "uuid" (kind none) (\[] => TypeScalar ScalarUuid)
-scalarA ScalarSha256 = arm "sha256" (kind none) (\[] => TypeScalar ScalarSha256)
-scalarA ScalarInet = arm "inet" (kind none) (\[] => TypeScalar ScalarInet)
-scalarA ScalarCidr = arm "cidr" (kind none) (\[] => TypeScalar ScalarCidr)
+scalarA k = MkArm (scalarWire k) (kind none) (\[] => TypeScalar k)
 
 public export
 typeNumericA : ArmSpec Inner TypeDesc [NumericPrecisionDesc]
@@ -719,8 +724,8 @@ relRulesA = arm "rules" (member "arms" (set1 (knot KRule)) $ kind none) (\[rs] =
 
 ||| A constant relation: its heading a set, each tuple's values in the heading's canonical order.
 public export
-relValuesA : ArmSpec Inner RelationExprDesc [NonEmpty AttributeDesc, List (List ValueDesc)]
-relValuesA = arm "values" FValues (\[h, ts] => RelValues h ts)
+relValuesA : ArmSpec Inner RelationExprDesc [ValuesBody]
+relValuesA = arm "values" FValues (\[(h ** ts)] => RelValues h ts)
 
 public export
 relRecursiveA : ArmSpec Inner RelationExprDesc [NonEmpty RuleDesc, NonEmpty AttributeDesc, NonEmpty RuleDesc]
@@ -812,7 +817,7 @@ KnotArms KArgument = [[Name, ExprDesc]]
 KnotArms KCaseArm = [[Name, ExprDesc]]
 KnotArms KSource = [[Name], [List ArgumentDesc, Name], [Name], [], [List ArgumentDesc, Name]]
 KnotArms KRelation =
-  [ [NonEmpty RuleDesc], [NonEmpty AttributeDesc, List (List ValueDesc)]
+  [ [NonEmpty RuleDesc], [ValuesBody]
   , [NonEmpty RuleDesc, NonEmpty AttributeDesc, NonEmpty RuleDesc], [Cardinality, RelationExprDesc, RelationExprDesc, Name]
   , [NonEmpty OrderingDesc, RelationExprDesc], [CountDesc, RelationExprDesc], [Name, CountDesc, RelationExprDesc]
   , [NonEmpty OrderingDesc, PageForm, RelationExprDesc] ]
@@ -981,6 +986,23 @@ mutual
   encodeAttribute : AttributeDesc -> Json
   encodeAttribute (MkAttribute n t) = recordNode attributeF [encodeIn nameS n, encodeType t]
 
+  ||| A constant relation's heading after its first attribute, as long as it.
+  public export
+  encodeHeading : (as : List AttributeDesc) -> Vect (listLen as) Json
+  encodeHeading [] = []
+  encodeHeading (a :: as) = encodeAttribute a :: encodeHeading as
+
+  ||| A constant relation's tuples, each as long as its heading.
+  public export
+  encodeTuples : {0 n : Nat} -> List (Vect n ValueDesc) -> List (Vect n Json)
+  encodeTuples [] = []
+  encodeTuples (t :: ts) = encodeTuple t :: encodeTuples ts
+
+  public export
+  encodeTuple : {0 n : Nat} -> Vect n ValueDesc -> Vect n Json
+  encodeTuple [] = []
+  encodeTuple (v :: vs) = encodeValue v :: encodeTuple vs
+
   public export
   encodeValue : ValueDesc -> Json
   encodeValue (ValueText t) = armNode valueTextA [encodeIn textS t]
@@ -1078,8 +1100,7 @@ mutual
   encodeRelation : RelationExprDesc -> Json
   encodeRelation (RelRules rs) = armNode relRulesA [encodeIn (set1 (knot KRule)) rs]
   encodeRelation (RelValues (MkNonEmpty a as) ts) =
-    armNode relValuesA (valuesMembers (encodeAttribute a :: encodeInList (knot KAttribute) as)
-                                      (encodeInList (seqOf (knot KValue)) ts))
+    armNode relValuesA (valuesMembers (encodeAttribute a :: encodeHeading as) (encodeTuples ts))
   encodeRelation (RelRecursive h b i) =
     armNode relRecursiveA [encodeIn (set1 (knot KRule)) b, encodeIn (set1 (knot KAttribute)) h, encodeIn (set1 (knot KRule)) i]
   encodeRelation (RelNest i n c ch) =
@@ -2457,8 +2478,8 @@ encodeFieldsIn : {0 h : HasKind} -> {0 ts : List Type} -> Fields Inner h ts -> S
 encodeFieldsIn FNil _ [] = []
 encodeFieldsIn (FMember n s fs) tag (x :: xs) = (n.text, encodeIn s x) :: encodeFieldsIn fs tag xs
 encodeFieldsIn (FKind fs) tag xs = ("kind", JString tag) :: encodeFieldsIn fs tag xs
-encodeFieldsIn FValues tag [MkNonEmpty a as, ts] =
-  membersOf {v = Inner} FValues tag (valuesMembers (encodeAttribute a :: encodeInList (knot KAttribute) as) (encodeInList (seqOf (knot KValue)) ts))
+encodeFieldsIn FValues tag [(MkNonEmpty a as ** ts)] =
+  membersOf {v = Inner} FValues tag (valuesMembers (encodeAttribute a :: encodeHeading as) (encodeTuples ts))
 
 ||| A writer agrees with a sum's arms: on every arm's values, it writes the arm's members.
 public export
@@ -2494,7 +2515,7 @@ agree KBinding = AgreeRecord (\[x1, x2] => Refl)
 agree KArgument = AgreeRecord (\[x1, x2] => Refl)
 agree KCaseArm = AgreeRecord (\[x1, x2] => Refl)
 agree KSource = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1, x2] => Refl)
-agree KRelation = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[MkNonEmpty a as, ts] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3, x4] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeLast (\[x1, x2, x3] => Refl)
+agree KRelation = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[(MkNonEmpty a as ** ts)] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3, x4] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeLast (\[x1, x2, x3] => Refl)
 agree KRule = AgreeRecord (\[x1, x2, x3] => Refl)
 agree KAtom = AgreeRecord (\[x1, x2] => Refl)
 agree KProjected = AgreeRecord (\[x1, x2] => Refl)

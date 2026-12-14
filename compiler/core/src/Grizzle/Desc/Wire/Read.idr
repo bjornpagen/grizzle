@@ -5,6 +5,7 @@
 module Grizzle.Desc.Wire.Read
 
 import Data.List
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Json
@@ -207,12 +208,13 @@ public export
 valuesTail : Fields v WithKind [List (List ValueDesc)]
 valuesTail = FKind $ FMember (wire "tuples") (SList Set (SList Sequence (SKnot KValue))) FNil
 
-||| Every tuple of a constant relation as long as its heading.
+||| Every tuple of a constant relation as a Vect as long as its heading, the first of another length refused.
 public export
-aligned : Here -> Nat -> Nat -> List (List ValueDesc) -> Reading ()
-aligned _ _ _ [] = Got ()
-aligned h k i (t :: ts) =
-  if length t == k then aligned h k (S i) ts else refuse (AtIndex i :: AtKey "tuples" :: h) (TupleArity k (length t))
+aligned : Here -> (k : Nat) -> Nat -> List (List ValueDesc) -> Reading (List (Vect k ValueDesc))
+aligned _ _ _ [] = Got []
+aligned h k i (t :: ts) = case exactVect k t of
+  Found v => mapR (v ::) (aligned h k (S i) ts)
+  Missing => refuse (AtIndex i :: AtKey "tuples" :: h) (TupleArity k (length t))
 
 parameters (armsOf : Knot -> List (List Type)) (shapeOf : (k : Knot) -> Shape Inner (KnotTy k) (armsOf k))
   mutual
@@ -293,6 +295,6 @@ parameters (armsOf : Knot -> List (List Type)) (shapeOf : (k : Knot) -> Shape In
       if k == "heading" then
         bindR (decode {v = Inner} (SList1 Set (SKnot KAttribute)) (AtKey k :: h) j) (\hd =>
         bindR (decodeFields {v = Inner} valuesTail h tag ms) (\[ts] =>
-        mapR (\() => [hd, ts]) (aligned h (neLength hd) 0 ts)))
+        mapR (\vs => [(hd ** vs)]) (aligned h (neLength hd) 0 ts)))
       else if compareNames k "heading" == LT then refuse (AtKey k :: h) (ExtraMember k)
       else refuse h (MissingMember "heading")

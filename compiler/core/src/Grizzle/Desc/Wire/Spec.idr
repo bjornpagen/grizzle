@@ -127,6 +127,11 @@ data Leaf : Type -> Type where
 -- Nodes
 ------------------------------------------------------------------------------------------------------------------------
 
+||| A constant relation's heading and its tuples, each as long as the heading.
+public export
+ValuesBody : Type
+ValuesBody = (heading : NonEmpty AttributeDesc ** List (Vect (neLength heading) ValueDesc))
+
 ||| An array's order: a sequence (written as built; its order is meaning) or a set (written ascending by its elements'
 ||| canonical texts, each once).
 public export
@@ -170,8 +175,9 @@ mutual
     FMember : WireName -> Spec v t -> Fields v h ts -> Fields v h (t :: ts)
     FKind : Fields v NoKind ts -> Fields v WithKind ts
     ||| A constant relation's members: `heading` (a set of attributes), its `kind`, and `tuples` (a set of sequences of
-    ||| values, each as long as the heading, its values in the heading's order).
-    FValues : Fields Inner WithKind [NonEmpty AttributeDesc, List (List ValueDesc)]
+    ||| values, each as long as the heading, its values in the heading's order), read as one value: the heading and
+    ||| tuples typed by its length.
+    FValues : Fields Inner WithKind [ValuesBody]
 
   ||| One arm of a sum: its tag, its members, and the constructor it builds.
   public export
@@ -258,9 +264,18 @@ pick {tss = _ :: _} (FS i) hs = There (pick i hs)
 -- Writing a node from its members' encodings
 ------------------------------------------------------------------------------------------------------------------------
 
+||| How many members an object's fields write beside its `kind`: one a member, two a constant relation's (its heading
+||| and its tuples, one value of the spec).
+public export
+width : Fields v h ts -> Nat
+width FNil = 0
+width (FMember _ _ fs) = S (width fs)
+width (FKind fs) = width fs
+width FValues = 2
+
 ||| An object's members from their values' encodings, in field order, the arm's `kind` at its place.
 public export
-membersOf : Fields v h ts -> String -> Vect (length ts) Json -> List (String, Json)
+membersOf : (fs : Fields v h ts) -> String -> Vect (width fs) Json -> List (String, Json)
 membersOf FNil _ [] = []
 membersOf (FMember n _ fs) tag (j :: js) = (n.text, j) :: membersOf fs tag js
 membersOf (FKind fs) tag js = ("kind", JString tag) :: membersOf fs tag js
@@ -268,12 +283,12 @@ membersOf FValues tag [h, t] = [("heading", h), ("kind", JString tag), ("tuples"
 
 ||| A sum's node: the arm's members from their values' encodings.
 public export
-armNode : ArmSpec v a ts -> Vect (length ts) Json -> Json
+armNode : (a : ArmSpec v x ts) -> Vect (width a.fields) Json -> Json
 armNode a js = JObject (membersOf a.fields a.tag.text js)
 
 ||| A record's node from its members' values' encodings.
 public export
-recordNode : Fields v NoKind ts -> Vect (length ts) Json -> Json
+recordNode : (fs : Fields v NoKind ts) -> Vect (width fs) Json -> Json
 recordNode fs js = JObject (membersOf fs "" js)
 
 ||| A member, written in a spec.

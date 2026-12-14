@@ -44,40 +44,36 @@ indexed _ [] = []
 indexed i (x :: xs) = (i, x) :: indexed (S i) xs
 
 ||| A constant relation's heading in canonical order (a set: ascending by each attribute's canonical text, the first of
-||| equal attributes kept) and each built position's rank in it, Missing at a dropped duplicate.
-headingRanks : List Json -> (List Json, List (Lookup Nat))
+||| equal attributes kept) and each built position's rank in it, Missing at a dropped duplicate. O(n log n).
+headingRanks : Vect n Json -> (List Json, Vect n (Lookup Nat))
 headingRanks hs =
-  let built = indexed 0 hs
-      kept = sortSet compareCanonical (map (\(i, j) => (j, (i, j))) built)
+  let kept = sortSet compareCanonical (map (\(i, j) => (j, (i, j))) (indexed 0 (vectList hs)))
       byBuilt = sortSet compareBuilt (map (\(r, k) => (fst (snd k), r)) (indexed 0 kept))
-  in (map (\k => snd (snd k)) kept, rankOf 0 byBuilt (length hs))
+  in (map (\k => snd (snd k)) kept, rankOf 0 byBuilt hs)
   where
     compareBuilt : Nat -> Nat -> Ordering
     compareBuilt = compare
-    rankOf : Nat -> List (Nat, Nat) -> Nat -> List (Lookup Nat)
-    rankOf _ _ Z = []
-    rankOf i [] (S n) = Missing :: rankOf (S i) [] n
-    rankOf i ps@((b, r) :: rest) (S n) = if b == i then Found r :: rankOf (S i) rest n else Missing :: rankOf (S i) ps n
+    rankOf : Nat -> List (Nat, Nat) -> Vect m Json -> Vect m (Lookup Nat)
+    rankOf _ _ [] = []
+    rankOf i [] (_ :: xs) = Missing :: rankOf (S i) [] xs
+    rankOf i ps@((b, r) :: rest) (_ :: xs) = if b == i then Found r :: rankOf (S i) rest xs else Missing :: rankOf (S i) ps xs
 
-||| A tuple's values in the heading's canonical order: each at its attribute's rank, a dropped duplicate's value
-||| dropped with it. A tuple of another length than the heading keeps its values as built (the reader refuses it).
-alignedTuple : List (Lookup Nat) -> Json -> Json
-alignedTuple ranks (JArray vs) =
-  if length ranks == length vs
-    then JArray (map snd (sortSet compare (keep (zip ranks vs))))
-    else JArray vs
+||| A tuple's values in the heading's canonical order: each at its attribute's rank, a dropped duplicate's value dropped
+||| with it. O(n log n).
+alignedTuple : Vect n (Lookup Nat) -> Vect n Json -> Json
+alignedTuple ranks vs = JArray (map snd (sortSet compare (keep (vectList (zip ranks vs)))))
   where
     keep : List (Lookup Nat, Json) -> List (Nat, Json)
     keep [] = []
     keep ((Found r, v) :: rest) = (r, v) :: keep rest
     keep ((Missing, _) :: rest) = keep rest
-alignedTuple _ j = j
 
-||| A constant relation's members from its heading's attributes and its tuples, each encoded as built.
+||| A constant relation's members from its heading's attributes and its tuples, each encoded as built and as long as
+||| the heading: every tuple's values move with their attributes.
 public export
-valuesMembers : List Json -> List Json -> Vect 2 Json
-valuesMembers hs ts = case ascendingFrom AtFirst hs of
-  True => [JArray hs, setJson ts]
+valuesMembers : Vect n Json -> List (Vect n Json) -> Vect 2 Json
+valuesMembers hs ts = case ascendingFrom AtFirst (vectList hs) of
+  True => [JArray (vectList hs), setJson (map (\t => JArray (vectList t)) ts)]
   False => let (heading, ranks) = headingRanks hs in [JArray heading, setJson (map (alignedTuple ranks) ts)]
 
 mutual

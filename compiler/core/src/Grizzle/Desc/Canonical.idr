@@ -31,6 +31,9 @@ record PrimLaws where
 
 Uninhabited (Bad p e = Got x) where
   uninhabited Refl impossible
+Uninhabited (Missing = Found x) where
+  uninhabited Refl impossible
+
 
 gotInjective : Got x = Got y -> x = y
 gotInjective Refl = Refl
@@ -225,6 +228,40 @@ setAscending : (js : List Json) -> ascendingFrom AtFirst js = True -> setJson js
 setAscending js asc = rewrite asc in Refl
 
 ------------------------------------------------------------------------------------------------------------------------
+-- A constant relation's heading and tuples
+------------------------------------------------------------------------------------------------------------------------
+
+||| A list read as a Vect is that list.
+vectOfList : (k : Nat) -> (t : List a) -> (v : Vect k a) -> exactVect k t = Found v -> vectList v = t
+vectOfList Z [] [] Refl = Refl
+vectOfList (S k) (x :: xs) v prf with (exactVect k xs) proof e
+  vectOfList (S k) (x :: xs) _ Refl | Found w = cong (x ::) (vectOfList k xs w e)
+  vectOfList (S k) (x :: xs) v prf | Missing = absurd prf
+vectOfList Z (_ :: _) _ prf = absurd prf
+vectOfList (S _) [] _ prf = absurd prf
+
+||| A heading's attributes written as a Vect are its attributes written as a list.
+headingList : (as : List AttributeDesc) -> vectList (encodeHeading as) = encodeInList (SKnot KAttribute) as
+headingList [] = Refl
+headingList (a :: as) = cong (encodeAttribute a ::) (headingList as)
+
+tupleList : (t : Vect n ValueDesc) -> vectList (encodeTuple t) = encodeInList (SKnot KValue) (vectList t)
+tupleList [] = Refl
+tupleList (v :: vs) = cong (encodeValue v ::) (tupleList vs)
+
+||| Tuples read against their heading's length, written back, are the tuples read.
+tuplesList : (h : Here) -> (k : Nat) -> (i : Nat) -> (ts : List (List ValueDesc)) -> (vs : List (Vect k ValueDesc))
+          -> aligned h k i ts = Got vs
+          -> map (\t => JArray (vectList t)) (encodeTuples vs) = encodeInList (SList Sequence (SKnot KValue)) ts
+tuplesList h k i [] [] Refl = Refl
+tuplesList h k i (t :: ts) vs prf with (exactVect k t) proof e
+  tuplesList h k i (t :: ts) vs prf | Found v with (aligned h k (S i) ts) proof more
+    tuplesList h k i (t :: ts) _ Refl | Found v | Got ws =
+      rewrite tupleList v in rewrite vectOfList k t v e in cong (JArray (encodeInList (SKnot KValue) t) ::) (tuplesList h k (S i) ts ws more)
+    tuplesList h k i (t :: ts) vs prf | Found v | Bad _ _ = absurd prf
+  tuplesList h k i (t :: ts) vs prf | Missing = absurd prf
+
+------------------------------------------------------------------------------------------------------------------------
 -- Nodes inside a knot
 ------------------------------------------------------------------------------------------------------------------------
 
@@ -360,10 +397,11 @@ mutual
   canonFields l FValues h tag ((k, j) :: ms) hs prf with (k == "heading") proof ek
     canonFields l FValues h tag ((k, j) :: ms) hs prf | True with (decode KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} (SList1 Set (SKnot KAttribute)) (AtKey k :: h) j) proof hdGot
       canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) with (decodeFields KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} valuesTail h tag ms) proof tailGot
-        canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) | Got [tup] with (aligned h (S (listLen as)) 0 tup)
-          canonFields l FValues h tag ((k, j) :: ms) _ Refl | True | Got (MkNonEmpty a as) | Got [tup] | Got () =
+        canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) | Got [tup] with (aligned h (S (listLen as)) 0 tup) proof alGot
+          canonFields l FValues h tag ((k, j) :: ms) _ Refl | True | Got (MkNonEmpty a as) | Got [tup] | Got vs =
             let (isHeading, asc) = canonSet1 l (SKnot KAttribute) (AtKey k :: h) j a as hdGot in
-            rewrite l.textEq k "heading" ek in rewrite isHeading in rewrite asc in
+            rewrite l.textEq k "heading" ek in rewrite headingList as in rewrite asc in rewrite headingList as in rewrite isHeading in
+            rewrite tuplesList h (S (listLen as)) 0 tup vs alGot in
             rewrite sym (canonFields l valuesTail h tag ms [tup] tailGot) in Refl
           canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) | Got [tup] | Bad _ _ = absurd prf
         canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) | Bad _ _ = absurd prf

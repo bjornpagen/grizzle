@@ -11,10 +11,12 @@
 module Grizzle.Edsl.Schema
 
 import Data.List.Elem
+import Data.Vect
 import Language.Reflection
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Ice
 import Grizzle.Desc.Ast
 import Grizzle.Edsl.Macro
 import Grizzle.Edsl.Regex
@@ -422,10 +424,18 @@ constant h types key tuples =
   let at = relationPath h in
   MkRelationDecl (Done types) [] (colsNames (key TupleRow))
     (MkDecl at
-      (lift3 (\n, hd, ts => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd (RelValues hd ts))))
+      (lift3 (\n, hd, ts => (n, hd, ts))
         (nameOf at "a relation" (name (headingRelation h))) (headingDescs at "the heading of a constant relation" types)
-        (gatherAll (tupleDesc at) tuples))
+        (gatherAll (tupleDesc at) tuples) `andThen` \(n, hd, ts) =>
+       mapOutcome (\vs => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd (RelValues hd vs))))
+         (gatherAll (rowOf at hd) ts))
       (typesUsed (specsTypes types ++ concatMap tupleTypes tuples)))
+  where
+    -- A tuple and its heading are typed by one heading, so they are one length: another is the builder's bug.
+    rowOf : DeclPath -> (hd : NonEmpty AttributeDesc) -> List ValueDesc -> Outcome (Vect (neLength hd) ValueDesc)
+    rowOf at hd t = case exactVect (neLength hd) t of
+      Found v => Done v
+      Missing => Internal (MkIce InEdsl (LengthsDiffer PairConstantRow (SubjectDecl at)))
 
 ||| What a function returns, as its type states it: a scalar of one type, or tuples of a heading.
 public export

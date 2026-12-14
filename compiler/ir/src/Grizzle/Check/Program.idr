@@ -22,6 +22,7 @@ module Grizzle.Check.Program
 
 import Decidable.Equality
 import Data.List
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -809,7 +810,7 @@ mutual
   buildRelExpr env renv cenv target (RelRules arms) =
     mapOutcome (\(MkRelOut h r) => MkShaped h r ByResultKey [] Unpaged) (buildArms (under env [AtKey "arms"]) renv cenv target arms)
   buildRelExpr env renv cenv target (RelValues heading tuples) = andThen (headingFor env target heading) (\hd =>
-    andThen (outcomeList (litRowOf (attributes hd)) tuples) (\rows =>
+    andThen (outcomeList (\t => litRowOf (attributes hd) (vectList t)) tuples) (\rows =>
       Done (MkShaped hd (mkJoin hd (AtomsSnoc AtomsNil (AtomValues hd rows)) [] (identityProj {ctx = cenv} hd) SetHead)
         ByResultKey [] Unpaged)))
   buildRelExpr env renv cenv target (RelRecursive heading base inductive) = andThen (headingFor env target heading) (\hd =>

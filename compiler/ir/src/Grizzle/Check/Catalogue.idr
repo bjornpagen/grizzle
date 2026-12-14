@@ -1894,7 +1894,7 @@ checkResolver tn sums fns rels = MkTypeResolver scalar entry function constant
       Found x => let q = MkQualName x.lLayer n.text in case x.lDesc.definition of
         DefinitionDerived _ _ (RelValues hd tuples) => case typedAttrs (neToList hd) of
           Found as => case mkHeading q (map (\(a, t) => MkAttribute a t) as) of
-            HeadingOk h => case (slotsOf h (definedKey x.lDesc), rowsOf (attributes h) tuples) of
+            HeadingOk h => case (slotsOf h (definedKey x.lDesc), rowsOf (attributes h) (map vectList tuples)) of
               (Found ks, Found rows) => IsConstant (MkConstantEntry h ks rows)
               _ => NotConstant q
             AttributeTwice _ => NotConstant q

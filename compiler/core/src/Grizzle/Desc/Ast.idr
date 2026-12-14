@@ -11,11 +11,32 @@
 module Grizzle.Desc.Ast
 
 import Data.List
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Encoding.Sha256
 
 %default total
+
+||| A Vect's elements in order, structurally (so proofs reduce through it).
+public export
+vectList : Vect n a -> List a
+vectList [] = []
+vectList (x :: xs) = x :: vectList xs
+
+||| A value before a Vect found, as a Vect one longer.
+public export
+consFound : a -> Lookup (Vect k a) -> Lookup (Vect (S k) a)
+consFound x (Found v) = Found (x :: v)
+consFound _ Missing = Missing
+
+||| A list as a Vect of length `k`, Missing when it is of another length.
+public export
+exactVect : (k : Nat) -> List a -> Lookup (Vect k a)
+exactVect Z [] = Found []
+exactVect (S k) (x :: xs) = consFound x (exactVect k xs)
+exactVect Z (_ :: _) = Missing
+exactVect (S _) [] = Missing
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Refined leaves
@@ -655,8 +676,9 @@ public export
 data RelationExprDesc : Type where
   ||| The union of its rules: a set.
   RelRules : (arms : NonEmpty RuleDesc) -> RelationExprDesc
-  ||| `heading` a set; `tuples` a set of sequences, each a value per heading attribute in the heading's canonical order.
-  RelValues : (heading : NonEmpty AttributeDesc) -> (tuples : List (List ValueDesc)) -> RelationExprDesc
+  ||| `heading` a set; `tuples` a set of sequences, each a value per heading attribute, as long as the heading: a tuple of
+  ||| another length is unwritable. The writer orders the heading and moves every tuple's values with it.
+  RelValues : (heading : NonEmpty AttributeDesc) -> (tuples : List (Vect (neLength heading) ValueDesc)) -> RelationExprDesc
   ||| The least fixpoint; `heading`, `base` and `inductive` sets.
   RelRecursive : (heading : NonEmpty AttributeDesc) -> (base : NonEmpty RuleDesc) -> (inductive : NonEmpty RuleDesc)
               -> RelationExprDesc
