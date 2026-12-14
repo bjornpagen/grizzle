@@ -56,7 +56,7 @@ const all = (
 	parts: ReadonlyArray<{ readonly refusals: ReadonlyArray<Refusal> }>
 ): ReadonlyArray<Refusal> => parts.flatMap((p) => p.refusals)
 
-/** A part read in a context: the origins its terms read, which the declaration holding it checks are its own. */
+/** A part read in a context: the callbacks its terms read handles of, which the declaration holding it checks are its own. */
 export interface Reading<N> extends Part<N> {
 	readonly reads: ReadonlyArray<object>
 }
@@ -316,6 +316,8 @@ export interface Whole<S extends AttributeSpec, K extends string, O extends Side
 	readonly spec: S
 	readonly attribute: K
 	readonly origin: O
+	/** Holds `S` invariant: a whole binds only an attribute of its own declaration, no wider tuple or tagged one. */
+	readonly exactly: (spec: S) => S
 }
 
 /** The handle of an attribute declared `S`, named `K`, read on side `O`. */
@@ -352,7 +354,14 @@ const handlesOf = <A extends Specs, O extends Side>(
 				attribute,
 				spec.kind === "flat"
 					? attrOf(spec.ty, node, attribute, origin, context)
-					: { ...freeLeaf(node), origins: [context], spec, attribute, origin }
+					: {
+							...freeLeaf(node),
+							origins: [context],
+							spec,
+							attribute,
+							origin,
+							exactly: (s: AttributeSpec) => s
+						}
 			]
 		})
 	)
@@ -371,7 +380,7 @@ const leavesOf = <A extends Attributes, O extends "input" | "element" | "arm">(
 	)
 
 /**
- * A record built from its entries, as the mapped type its caller states (the one site the handle records' keys,
+ * A record built from its entries, as the mapped type its caller states (the one site the handle maps' keys,
  * built from the declaration's own keys, are asserted to be the mapped type's).
  */
 const recordOf = <R>(entries: ReadonlyArray<readonly [string, unknown]>): R => {
@@ -386,8 +395,13 @@ const recordOf = <R>(entries: ReadonlyArray<readonly [string, unknown]>): R => {
 export type ArgOf<S extends AttributeSpec> =
 	S extends Flat<infer T> ? Expr<T, never> : Whole<S, string, Side>
 
-/** Every attribute of a payload, bound. */
-export type Args<A extends Specs> = { readonly [K in keyof A & string]: ArgOf<A[K]> }
+/**
+ * Every attribute of a payload, bound. The empty payload's is the record of no member (TypeScript checks no excess
+ * member against `{}`, so a stray argument of a kind with no input would otherwise type).
+ */
+export type Args<A extends Specs> = [keyof A] extends [never]
+	? Readonly<Record<string, never>>
+	: { readonly [K in keyof A & string]: ArgOf<A[K]> }
 
 /** The arguments of a query's parameters: a term of each scalar parameter's type (a relation parameter takes none). */
 export type ParamArgs<P extends ParamSpecs> = {
@@ -503,21 +517,30 @@ export type ClockParams<P extends ParamSpecs> = {
 	readonly [K in keyof P & string as P[K] extends FieldType<Timestamp> ? K : never]: ClockParam<K>
 }
 
-export const millis = (p: ClockParam<string>): D.ClockEntry => ({
+/** A clock entry of the parameter named `K`, at its resolution. */
+export interface ClockOf<K extends string> {
+	readonly param: K
+	readonly entry: D.ClockEntry
+}
+
+export const millis = <K extends string>(p: ClockParam<K>): ClockOf<K> => ({
 	param: p.param,
-	resolution: "millis"
+	entry: { param: p.param, resolution: "millis" }
 })
-export const micros = (p: ClockParam<string>): D.ClockEntry => ({
+export const micros = <K extends string>(p: ClockParam<K>): ClockOf<K> => ({
 	param: p.param,
-	resolution: "micros"
+	entry: { param: p.param, resolution: "micros" }
 })
 
 export type CommitOf = Part<D.Commit>
 export const commitsNothing: CommitOf = part([], () => ({ kind: "nothing" }))
-/** A commit through an update program of the flow's writer, the clock entries among its timestamp parameters. */
+/**
+ * A commit through an update program of the flow's writer, its clock entries each one of the program's own timestamp
+ * parameters (a parameter of another program is no key of its record).
+ */
 export const commitsThrough = <P extends ParamSpecs>(
 	updateProgram: Program<P>,
-	clock: (params: ClockParams<P>) => ReadonlyArray<D.ClockEntry>
+	clock: (params: ClockParams<P>) => ReadonlyArray<ClockOf<NoInfer<keyof ClockParams<P> & string>>>
 ): CommitOf => {
 	const params = recordOf<ClockParams<P>>(
 		Object.entries(updateProgram.params).flatMap(([param, spec]) =>
@@ -526,7 +549,7 @@ export const commitsThrough = <P extends ParamSpecs>(
 				: []
 		)
 	)
-	const entries = clock(params)
+	const entries = clock(params).map((c) => c.entry)
 	return part([], (l) => ({
 		kind: "through",
 		updateProgram: l.ref(updateProgram),
@@ -534,14 +557,25 @@ export const commitsThrough = <P extends ParamSpecs>(
 	}))
 }
 
-/** A resource, a pool of `seats` seats, or a pause handle: what a task uses. */
-export interface Usable {
+/** A resource: a pool of seats, each held by one task at a time. */
+export interface Resource extends Part<D.FlowResource> {
+	readonly usable: "resource"
 	readonly name: string
 }
 
-export const resource = (name: string, seats: number): Usable & Part<D.FlowResource> => {
+/** A pause handle: an operator's switch that holds the tasks using it. */
+export interface PauseHandle {
+	readonly usable: "pauseHandle"
+	readonly name: string
+}
+
+/** What a task uses: a resource or a pause handle, by value. */
+export type Usable = Resource | PauseHandle
+
+export const resource = (name: string, seats: number): Resource => {
 	const span = here()
 	return {
+		usable: "resource",
 		name,
 		...part(
 			refusedWhen(
@@ -555,7 +589,7 @@ export const resource = (name: string, seats: number): Usable & Part<D.FlowResou
 	}
 }
 
-export const pauseHandle = (name: string): Usable => ({ name })
+export const pauseHandle = (name: string): PauseHandle => ({ usable: "pauseHandle", name })
 
 // ---------------------------------------------------------------------------------------------------------------
 // Spawns
@@ -563,10 +597,16 @@ export const pauseHandle = (name: string): Usable => ({ name })
 /** A spawn's shape: one spawn, one per element of a sequence, or the spawns of a tagged output's arm. */
 export type Shape = "one" | "each" | "byArm"
 
-/** A spawn of the kind named `T`. */
+/** A spawn of the kinds named `T` (each a kind's declaring literal). */
 export interface Spawn<T extends string, S extends Shape> extends Reading<D.Spawn> {
-	readonly target: T
+	readonly targets: ReadonlyArray<T>
 	readonly shape: S
+}
+
+/** One spawn of the kind named `T`, its every input attribute bound: `Kind.of(args)`. */
+export interface OneSpawn<T extends string> extends Spawn<T, "one"> {
+	readonly target: T
+	readonly args: Reading<ReadonlyArray<D.Argument>>
 }
 
 /** A task or task group kind: its name, its payloads, and its spawn binding every input attribute. */
@@ -574,7 +614,7 @@ export interface Kind<N extends string, I extends Specs, O extends Specs> {
 	readonly name: N
 	readonly input: Payload<I>
 	readonly output: Payload<O>
-	readonly of: (input: Args<I>) => Spawn<N, "one">
+	readonly of: (input: Args<I>) => OneSpawn<N>
 }
 
 /** A kind as a finish reads it: by value, whatever its payloads. */
@@ -584,12 +624,14 @@ export interface KindRef {
 }
 
 const spawnable =
-	<N extends string, I extends Specs>(name: N): ((input: Args<I>) => Spawn<N, "one">) =>
+	<N extends string, I extends Specs>(name: N): ((input: Args<I>) => OneSpawn<N>) =>
 	(input) => {
 		const args = argumentsOf(input, here(), `a spawn of ${name}`)
 		return {
 			target: name,
+			targets: [name],
 			shape: "one",
+			args,
 			...reading(args.reads, args.refusals, (l) => ({
 				kind: "one",
 				target: name,
@@ -606,18 +648,14 @@ export type ElementOf<S extends AttributeSpec> =
 			? Leaves<A, "element">
 			: never
 
-/** One spawn of `target` per element of the sequence attribute `sequence` (the context's input, or an edge's output). */
-export const each = <
-	S extends SequenceOf<Ty> | SequenceOfTuples<Attributes>,
-	T extends string,
-	I extends Specs,
-	O extends Specs
->(
+/**
+ * One spawn per element of the sequence attribute `sequence` (the context's input, or an edge's output): `spawn` is
+ * the spawn of one element, its arguments read from the element and the context.
+ */
+export const each = <S extends SequenceOf<Ty> | SequenceOfTuples<Attributes>, T extends string>(
 	sequence: Whole<S, string, Side>,
-	target: Kind<T, I, O>,
-	input: (element: ElementOf<S>) => Args<I>
+	spawn: (element: ElementOf<S>) => OneSpawn<T>
 ): Spawn<T, "each"> => {
-	const span = here()
 	const own = {}
 	const spec: SequenceOf<Ty> | SequenceOfTuples<Attributes> = sequence.spec
 	const element: unknown =
@@ -629,56 +667,50 @@ export const each = <
 					(attribute) => ({ kind: "elementAttribute", attribute }),
 					own
 				)
-	const args = argumentsOf(input(element as ElementOf<S>), span, `a spawn of ${target.name}`)
+	const one = spawn(element as ElementOf<S>)
 	return {
-		target: target.name,
+		targets: [one.target],
 		shape: "each",
-		...reading([...sequence.origins, ...without(args.reads, own)], args.refusals, (l) => ({
+		...reading([...sequence.origins, ...without(one.reads, own)], one.refusals, (l) => ({
 			kind: "each",
 			of: sequence.origin,
 			sequence: sequence.attribute,
-			target: target.name,
-			input: args.lower(l)
+			target: one.target,
+			input: one.args.lower(l)
 		}))
 	}
 }
 
 /**
- * The spawns of `target` for each arm of a tagged output attribute: every arm stated, each the arguments of each spawn
- * it makes (none: `() => []`, which the description omits), read from the arm's attributes and the edge's context. An
- * arm spawns its edge's target alone, once per argument record.
+ * The spawns of each arm of a tagged output attribute: every arm stated, each its one spawns (none: `() => []`, which
+ * the description omits: den spawns nothing on an arm it does not list), read from the arm's attributes and the
+ * edge's context.
  */
-export const byArm = <
-	Arms extends Readonly<Record<string, Attributes>>,
-	T extends string,
-	I extends Specs,
-	O extends Specs
->(
+export const byArm = <Arms extends Readonly<Record<string, Attributes>>, T extends string>(
 	attribute: Whole<Tagged<Arms>, string, "output">,
-	target: Kind<T, I, O>,
 	arms: {
-		readonly [G in keyof Arms & string]: (arm: Leaves<Arms[G], "arm">) => ReadonlyArray<Args<I>>
+		readonly [G in keyof Arms & string]: (arm: Leaves<Arms[G], "arm">) => ReadonlyArray<OneSpawn<T>>
 	}
 ): Spawn<T, "byArm"> => {
 	const span = here()
-	const stated = new Map<string, (arm: Leaves<Attributes, "arm">) => ReadonlyArray<Args<I>>>(
+	const stated = new Map<string, (arm: Leaves<Attributes, "arm">) => ReadonlyArray<OneSpawn<T>>>(
 		Object.entries(arms)
 	)
 	const made = Object.entries(attribute.spec.arms).map(([tag, attributes]) => {
 		const own = {}
 		const spawnsOf = stated.get(tag)
-		const args =
+		const spawns =
 			spawnsOf === undefined
 				? []
 				: spawnsOf(
 						leavesOf(attributes, "arm", (a) => ({ kind: "elementAttribute", attribute: a }), own)
-					).map((a) => argumentsOf(a, span, `a spawn of ${target.name}`))
+					)
 		return {
 			tag,
-			args,
-			reads: args.flatMap((a) => without(a.reads, own)),
+			spawns,
+			reads: spawns.flatMap((s) => without(s.reads, own)),
 			refusals: [
-				...all(args),
+				...all(spawns),
 				...refusedWhen(
 					spawnsOf === undefined,
 					"GZ0101",
@@ -688,30 +720,26 @@ export const byArm = <
 			]
 		}
 	})
-	// An arm that spawns nothing is no arm of the description: den spawns nothing on an arm it does not list.
-	const entries = nonEmptyOf(made.filter((a) => a.args.length > 0))
+	const targets = made.flatMap((a) => a.spawns.map((s) => s.target))
+	const entries = nonEmptyOf(made.filter((a) => a.spawns.length > 0))
 	if (entries.kind === "empty") {
 		return {
-			target: target.name,
+			targets,
 			shape: "byArm",
 			...reading(
 				[],
 				refusedWhen(true, "GZ0101", span, "a spawn by arm spawns on at least one arm"),
-				() => ({
-					kind: "one",
-					target: "refused",
-					input: []
-				})
+				() => ({ kind: "one", target: "refused", input: [] })
 			)
 		}
 	}
 	const [first, ...rest] = entries.items
 	const arm = (a: (typeof made)[number], l: Lower) => ({
 		tag: a.tag,
-		spawns: a.args.map((x): D.Spawn => ({ kind: "one", target: target.name, input: x.lower(l) }))
+		spawns: a.spawns.map((s) => s.lower(l))
 	})
 	return {
-		target: target.name,
+		targets,
 		shape: "byArm",
 		...reading(
 			[...attribute.origins, ...made.flatMap((a) => a.reads)],
@@ -877,7 +905,7 @@ export const at = (first: number, ...rest: ReadonlyArray<number>): D.CronField =
 	values: [first, ...rest]
 })
 
-/** A scheduled root's key: the scheduled instant and the schedule member. */
+/** A scheduled root's key: the scheduled time and the schedule member. */
 export interface ScheduleKey extends Attributes {
 	readonly at: typeof g.timestamp
 	readonly member: typeof g.str.any
@@ -887,7 +915,7 @@ export interface ScheduleKey extends Attributes {
 export type Given = "given"
 
 /**
- * How a root is entered: its trigger and its source, together, so a scheduled root is always derived from its
+ * How a root starts: its trigger and its source, together, so a scheduled root is always derived from its
  * schedule's key (at, member). `K` is its key: `given` (its input), or the derived key's attributes.
  */
 export interface Entry<K extends Given | Attributes> {
@@ -999,13 +1027,14 @@ export const utcHours = (opens: number, closes: number): D.Root["window"] => ({
 
 /** A flow, as a precondition names it. */
 export interface Flow extends Decl {
+	readonly flow: true
 	readonly name: string
 }
 
 export type PreconditionOf = Part<D.Root["precondition"]>
 export const noPrecondition: PreconditionOf = part([], () => ({ kind: "none" }))
 /**
- * Entered only while these flows are idle. Each is a flow value declared before this one, so a flow cannot name itself
+ * Started only while these flows are idle. Each is a flow value declared before this one, so a flow cannot name itself
  * or close a cycle of preconditions.
  */
 export const idle = (first: Flow, ...rest: ReadonlyArray<Flow>): PreconditionOf =>
@@ -1097,7 +1126,7 @@ export const edge = <
 	spawns: (
 		input: Handles<FI, "input">,
 		output: Handles<FO, "output">
-	) => ReadonlyArray<Spawn<T, Shape>>
+	) => readonly [Spawn<NoInfer<T>, Shape>, ...Array<Spawn<NoInfer<T>, Shape>>]
 ): Part<D.Edge> => {
 	const span = here()
 	const own = {}
@@ -1115,10 +1144,10 @@ export interface FlowDeclaration {
 	readonly writer: Principal
 	readonly tasks: ReadonlyArray<Part<D.Task>>
 	readonly groups: ReadonlyArray<Part<D.TaskGroup>>
-	readonly roots: ReadonlyArray<Part<D.Root>>
+	readonly roots: readonly [Part<D.Root>, ...Array<Part<D.Root>>]
 	readonly edges: ReadonlyArray<Part<D.Edge>>
-	readonly resources: ReadonlyArray<Usable & Part<D.FlowResource>>
-	readonly pauseHandles: ReadonlyArray<Usable>
+	readonly resources: ReadonlyArray<Resource>
+	readonly pauseHandles: ReadonlyArray<PauseHandle>
 }
 
 /** `den.flow("import", Qti, {...})`: a flow, belonging to the layer it reads. */
@@ -1132,6 +1161,7 @@ export const flow = (name: string, layer: ReadLayer<string>, f: FlowDeclaration)
 		...all(f.resources)
 	]
 	return {
+		flow: true,
 		name,
 		decl: {
 			kind: "flow",

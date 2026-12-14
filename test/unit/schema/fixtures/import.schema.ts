@@ -17,8 +17,8 @@ export const Page = den.task("ImportPage", {
 	commit: den.commitsNothing
 })
 export const NextPage = den.edge("nextPage", Page, Page, (input, output) => [
-	den.byArm(output.read, Page, {
-		next: () => [{ standard: input.standard, page: g.add(input.page, 1n) }],
+	den.byArm(output.read, {
+		next: () => [Page.of({ standard: input.standard, page: g.add(input.page, 1n) })],
 		done: () => []
 	})
 ])
