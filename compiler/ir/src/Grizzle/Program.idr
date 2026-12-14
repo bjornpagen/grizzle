@@ -291,7 +291,7 @@ handshakeStmt root =
       column = \f => MkColumn (handshakeText f) (snd (fact f)) in
   mkStmt
     (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (map project allHandshakeFacts)
-      [FromFn False (InstalledRows (spellIn (InternalsSchema root) (Fixed HandshakeFn))) [] (spell (Alias 0)) (FnCols [])] NoWhere [] NoHaving))
+      [FromInstalled (spellIn (InternalsSchema root) (Fixed HandshakeFn)) [] (spell (Alias 0)) (FnCols [])] NoWhere [] NoHaving))
       [] NoLimit NoOffset)
     noAdvice [] (map column (forget allHandshakeFacts))
 

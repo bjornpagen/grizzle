@@ -150,11 +150,6 @@ fnRefKeys : FnRef -> Acc
 fnRefKeys (Catalog _)   acc = acc
 fnRefKeys (Installed q) acc = fnKey q :: acc
 
-rowFnKeys : RowFn -> Acc
-rowFnKeys SrfUnnest         acc = acc
-rowFnKeys SrfPgSnapshotXip  acc = acc
-rowFnKeys (InstalledRows q) acc = fnKey q :: acc
-
 -- The relations, functions and types a statement names; CTE names are local and name nothing. Every recursion is
 -- on a direct subterm (a non-empty list is matched, never converted), so it is structural.
 mutual
@@ -260,7 +255,9 @@ mutual
   fromRefs (FromTable t _)                  acc = typeRelKey t :: acc
   fromRefs (FromCte _ _)                    acc = acc
   fromRefs (FromSubquery _ q _)             acc = selectRefs q acc
-  fromRefs (FromFn _ f as _ _)              acc = rowFnKeys f (exprsRefs as acc)
+  fromRefs (FromUnnest (a ::: as) _ _)      acc = exprRefs a (exprsRefs as acc)
+  fromRefs (FromSnapshotXip s _ _)          acc = exprRefs s acc
+  fromRefs (FromInstalled f as _ _)         acc = fnKey f :: exprsRefs as acc
   fromRefs (FromJoin (InnerJoin e) l r)     acc = exprRefs e (fromRefs l (fromRefs r acc))
   fromRefs (FromJoin CrossJoin l r)         acc = fromRefs l (fromRefs r acc)
 

@@ -96,8 +96,57 @@ printLit (LitTyped t s _) = printTextLiteral s ++ "::" ++ printType t
 printLit (LitEmptyArray t) = "'{}'::" ++ printType (TyArray t)
 
 ------------------------------------------------------------------------------------------------------------------------
--- Precedence (PostgreSQL 19 gram.y, loosest first): OR 1, AND 2, NOT 3, IS 4, comparison 5, BETWEEN/IN 6,
--- any other operator 8, + - 9, * / % 10, ^ 11, unary minus 14, :: 15, atoms 16.
+-- Precedence: PostgreSQL 19 gram.y's classes, loosest first. An expression prints at its class; an operand that binds
+-- looser than its operator requires is parenthesized.
+
+data SqlPrec
+  = POr          -- OR
+  | PAnd         -- AND
+  | PNot         -- NOT
+  | PIs          -- IS ...
+  | PCmp         -- = <> < <= > >=
+  | PBetween     -- BETWEEN, IN, = ANY
+  | POp          -- any other operator (||, ~, @>, &&, ...)
+  | PAdd         -- + -
+  | PMul         -- * / %
+  | PPow         -- ^
+  | PNeg         -- unary minus
+  | PCast        -- ::
+  | PAtom        -- a name, a call, a parenthesized form
+
+precOrd : SqlPrec -> Nat
+precOrd POr = 0
+precOrd PAnd = 1
+precOrd PNot = 2
+precOrd PIs = 3
+precOrd PCmp = 4
+precOrd PBetween = 5
+precOrd POp = 6
+precOrd PAdd = 7
+precOrd PMul = 8
+precOrd PPow = 9
+precOrd PNeg = 10
+precOrd PCast = 11
+precOrd PAtom = 12
+
+-- The next tighter class: a binary operator's right operand binds tighter than the operator.
+tighter : SqlPrec -> SqlPrec
+tighter POr = PAnd
+tighter PAnd = PNot
+tighter PNot = PIs
+tighter PIs = PCmp
+tighter PCmp = PBetween
+tighter PBetween = POp
+tighter POp = PAdd
+tighter PAdd = PMul
+tighter PMul = PPow
+tighter PPow = PNeg
+tighter PNeg = PCast
+tighter PCast = PAtom
+tighter PAtom = PAtom
+
+||| How an operator groups with itself: left to right, or not at all (`a = b = c` is no expression).
+data Assoc = AssocLeft | AssocNone
 
 opSym : BinOp -> String
 opSym OpAnd = "AND"
@@ -129,34 +178,78 @@ opSym OpInetSupEq = ">>="
 opSym OpTsMatch = "@@"
 opSym OpCosineDistance = "OPERATOR(" ++ printIdent (spell (Fixed ExtensionsSchema)) ++ ".<=>)"
 
-opPrecedence : BinOp -> Nat
-opPrecedence OpOr = 1
-opPrecedence OpAnd = 2
-opPrecedence OpEq = 5
-opPrecedence OpNeq = 5
-opPrecedence OpLt = 5
-opPrecedence OpLte = 5
-opPrecedence OpGt = 5
-opPrecedence OpGte = 5
-opPrecedence OpAdd = 9
-opPrecedence OpSub = 9
-opPrecedence OpMul = 10
-opPrecedence OpDiv = 10
-opPrecedence OpMod = 10
-opPrecedence OpPow = 11
-opPrecedence _ = 8
+opPrec : BinOp -> SqlPrec
+opPrec OpOr = POr
+opPrec OpAnd = PAnd
+opPrec OpEq = PCmp
+opPrec OpNeq = PCmp
+opPrec OpLt = PCmp
+opPrec OpLte = PCmp
+opPrec OpGt = PCmp
+opPrec OpGte = PCmp
+opPrec OpAdd = PAdd
+opPrec OpSub = PAdd
+opPrec OpMul = PMul
+opPrec OpDiv = PMul
+opPrec OpMod = PMul
+opPrec OpPow = PPow
+opPrec OpConcat = POp
+opPrec OpRegexMatch = POp
+opPrec OpContains = POp
+opPrec OpContainedBy = POp
+opPrec OpOverlaps = POp
+opPrec OpStrictLeft = POp
+opPrec OpStrictRight = POp
+opPrec OpNotExtendRight = POp
+opPrec OpNotExtendLeft = POp
+opPrec OpAdjacent = POp
+opPrec OpInetSubEq = POp
+opPrec OpInetSupEq = POp
+opPrec OpTsMatch = POp
+opPrec OpCosineDistance = POp
 
--- A comparison's operands bind tighter than it (comparisons do not associate); the other operators are
--- left-associative, so their left operand may bind as tight.
-leftNeed : BinOp -> Nat
-leftNeed op = if opPrecedence op == 5 then 6 else opPrecedence op
+opAssoc : BinOp -> Assoc
+opAssoc OpOr = AssocLeft
+opAssoc OpAnd = AssocLeft
+opAssoc OpEq = AssocNone
+opAssoc OpNeq = AssocNone
+opAssoc OpLt = AssocNone
+opAssoc OpLte = AssocNone
+opAssoc OpGt = AssocNone
+opAssoc OpGte = AssocNone
+opAssoc OpAdd = AssocLeft
+opAssoc OpSub = AssocLeft
+opAssoc OpMul = AssocLeft
+opAssoc OpDiv = AssocLeft
+opAssoc OpMod = AssocLeft
+opAssoc OpPow = AssocLeft
+opAssoc OpConcat = AssocLeft
+opAssoc OpRegexMatch = AssocLeft
+opAssoc OpContains = AssocLeft
+opAssoc OpContainedBy = AssocLeft
+opAssoc OpOverlaps = AssocLeft
+opAssoc OpStrictLeft = AssocLeft
+opAssoc OpStrictRight = AssocLeft
+opAssoc OpNotExtendRight = AssocLeft
+opAssoc OpNotExtendLeft = AssocLeft
+opAssoc OpAdjacent = AssocLeft
+opAssoc OpInetSubEq = AssocLeft
+opAssoc OpInetSupEq = AssocLeft
+opAssoc OpTsMatch = AssocLeft
+opAssoc OpCosineDistance = AssocLeft
+
+-- What a binary operator's left operand must bind at: as tight as the operator, or tighter where it does not group.
+leftNeed : BinOp -> SqlPrec
+leftNeed op = case opAssoc op of
+  AssocLeft => opPrec op
+  AssocNone => tighter (opPrec op)
 
 paren : Bool -> String -> String
 paren True s = "(" ++ s ++ ")"
 paren False s = s
 
-parenBelow : Nat -> (String, Nat) -> String
-parenBelow need (s, lvl) = paren (lvl < need) s
+parenBelow : SqlPrec -> (String, SqlPrec) -> String
+parenBelow need (s, p) = paren (precOrd p < precOrd need) s
 
 aggName : AggOp -> String
 aggName AggSum = "sum"
@@ -173,12 +266,6 @@ fnRefText (Catalog FnLeast) = "LEAST"
 fnRefText (Catalog FnGreatest) = "GREATEST"
 fnRefText (Catalog f) = "pg_catalog." ++ catalogFnName f
 fnRefText (Installed q) = printQual q
-
-rowFnText : RowFn -> String
-rowFnText SrfUnnest = "unnest"
-rowFnText SrfPgSnapshotXip = "pg_catalog.pg_snapshot_xip"
-rowFnText (InstalledRows q) = printQual q
-
 
 -- `WITH ORDINALITY`, when a FROM function's rows carry their ordinal.
 ordinalityText : FnColumns -> String
@@ -206,9 +293,9 @@ matWord : CteMat -> String
 matWord CteMaterialized = "MATERIALIZED "
 matWord CteDefault = ""
 
-lateral : Bool -> String
-lateral True = "LATERAL "
-lateral False = ""
+lateral : LateralMode -> String
+lateral Lateral = "LATERAL "
+lateral NonLateral = ""
 
 colAliases : List SqlIdent -> String
 colAliases [] = ""
@@ -229,56 +316,57 @@ settingLit s = printTextLiteral (settingName s)
 -- The printers, one mutual block: an expression holds SELECTs (ARRAY, EXISTS, a FROM subquery), a SELECT holds
 -- expressions, and a WITH list holds data-changing statements, each printed by structural recursion on its node.
 
--- `param i` is the text of `$<i+1>`: bare, or cast to its declared type in a statement sent unprepared by type
--- (printTypedBody).
-parameters (param : Nat -> String)
+-- `param i` is `$<i+1>` at its class: bare (an atom), or cast to its declared type (a cast) in a statement sent
+-- unprepared by type (printTypedBody).
+parameters (param : Nat -> (String, SqlPrec))
   mutual
 
     -- An expression at its own precedence, with the precedence it binds at.
-    expr : SqlExpr n -> (String, Nat)
-    expr (ELit l@(LitTyped _ _ _)) = (printLit l, 15)
-    expr (ELit l@(LitBytes _)) = (printLit l, 15)
-    expr (ELit l@(LitEmptyArray _)) = (printLit l, 15)
-    expr (ELit l@(LitNumeric _ _ Z)) = (printLit l, 15)
-    expr (ELit l) = (printLit l, 16)
-    expr (EParam i) = (param i, 16)
-    expr (ECol a c) = (printIdent a ++ "." ++ printIdent c, 16)
-    expr (EUnqualCol c) = (printIdent c, 16)
-    expr (EVar v) = (printIdent v, 16)
-    expr EDomainValue = ("VALUE", 16)
-    expr (EExcluded c) = ("excluded." ++ printIdent c, 16)
-    expr (EFieldAccess e f) = ("(" ++ fst (expr e) ++ ")." ++ printIdent f, 16)
-    expr (EUnOp OpNot e) = ("NOT " ++ at 3 e, 3)
-    expr (EUnOp OpNeg e) = ("-" ++ at 15 e, 14)
-    expr (EBinOp op a b) = (at (leftNeed op) a ++ " " ++ opSym op ++ " " ++ at (S (opPrecedence op)) b, opPrecedence op)
-    expr (ECast e t) = (at 16 e ++ "::" ++ printType t, 15)
-    expr (EFnCall f as) = (fnRefText f ++ "(" ++ commaSep (args as) ++ ")", 16)
-    expr (ESetConfig s _ v) = ("set_config(" ++ settingLit s ++ ", " ++ fst (expr v) ++ ", true)", 16)
-    expr (ECurrentSetting s) = ("current_setting(" ++ settingLit s ++ ")", 16)
-    expr (ECurrentSettingMissingOk s) = ("current_setting(" ++ settingLit s ++ ", true)", 16)
-    expr EAggCountStar = ("count(*)", 16)
-    expr ESessionUser = ("session_user", 16)
-    expr (EAggNullable c) = (aggCall c, 16)
-    expr (ECoalesce a b) = ("coalesce(" ++ fst (expr a) ++ ", " ++ fst (expr b) ++ ")", 16)
+    expr : SqlExpr n -> (String, SqlPrec)
+    expr (ELit l@(LitTyped _ _ _)) = (printLit l, PCast)
+    expr (ELit l@(LitBytes _)) = (printLit l, PCast)
+    expr (ELit l@(LitEmptyArray _)) = (printLit l, PCast)
+    expr (ELit l@(LitNumeric _ _ Z)) = (printLit l, PCast)
+    expr (ELit l) = (printLit l, PAtom)
+    expr (EParam i) = param i
+    expr (ECol a c) = (printIdent a ++ "." ++ printIdent c, PAtom)
+    expr (EUnqualCol c) = (printIdent c, PAtom)
+    expr (EVar v) = (printIdent v, PAtom)
+    expr EDomainValue = ("VALUE", PAtom)
+    expr (EExcluded c) = ("excluded." ++ printIdent c, PAtom)
+    expr (EFieldAccess e f) = ("(" ++ fst (expr e) ++ ")." ++ printIdent f, PAtom)
+    expr (EUnOp OpNot e) = ("NOT " ++ at PNot e, PNot)
+    expr (EUnOp OpNeg e) = ("-" ++ at PCast e, PNeg)
+    expr (EBinOp op a b) = (at (leftNeed op) a ++ " " ++ opSym op ++ " " ++ at (tighter (opPrec op)) b, opPrec op)
+    -- `::` groups to the left, so a cast's operand may itself be a cast.
+    expr (ECast e t) = (at PCast e ++ "::" ++ printType t, PCast)
+    expr (EFnCall f as) = (fnRefText f ++ "(" ++ commaSep (args as) ++ ")", PAtom)
+    expr (ESetConfig s _ v) = ("set_config(" ++ settingLit s ++ ", " ++ fst (expr v) ++ ", true)", PAtom)
+    expr (ECurrentSetting s) = ("current_setting(" ++ settingLit s ++ ")", PAtom)
+    expr (ECurrentSettingMissingOk s) = ("current_setting(" ++ settingLit s ++ ", true)", PAtom)
+    expr EAggCountStar = ("count(*)", PAtom)
+    expr ESessionUser = ("session_user", PAtom)
+    expr (EAggNullable c) = (aggCall c, PAtom)
+    expr (ECoalesce a b) = ("coalesce(" ++ fst (expr a) ++ ", " ++ fst (expr b) ++ ")", PAtom)
     expr (ECase ((c, v) ::: ws) e) =
       ("CASE WHEN " ++ fst (expr c) ++ " THEN " ++ fst (expr v) ++ whens ws ++ " ELSE " ++ fst (expr e)
-        ++ " END", 16)
+        ++ " END", PAtom)
     expr (ECaseSimple x ((c, v) ::: ws) e) =
       ("CASE " ++ fst (expr x) ++ " WHEN " ++ fst (expr c) ++ " THEN " ++ fst (expr v) ++ whens ws
-        ++ " ELSE " ++ fst (expr e) ++ " END", 16)
-    expr (EArray t []) = (printLit (LitEmptyArray t), 15)
-    expr (EArray t (e :: es)) = ("ARRAY[" ++ commaSep (fst (expr e) :: args es) ++ "]::" ++ printType (TyArray t), 15)
-    expr (ERow (f ::: fs)) = ("ROW(" ++ commaSep (fst (expr f) :: args fs) ++ ")", 16)
-    expr (EArraySubquery q) = ("ARRAY(" ++ selectWith q ++ ")", 16)
-    expr (EExists q) = ("EXISTS (" ++ selectWith q ++ ")", 16)
-    expr (ENotExists q) = ("NOT EXISTS (" ++ selectWith q ++ ")", 3)
-    expr (EEqAny a b) = (at 6 a ++ " = ANY (" ++ fst (expr b) ++ ")", 5)
-    expr (EInList a (b ::: bs)) = (at 8 a ++ " IN (" ++ commaSep (fst (expr b) :: args bs) ++ ")", 6)
-    expr (EBetween a lo hi) = (at 8 a ++ " BETWEEN " ++ at 8 lo ++ " AND " ++ at 8 hi, 6)
-    expr (EIsNfc e) = (at 6 e ++ " IS NFC NORMALIZED", 4)
+        ++ " ELSE " ++ fst (expr e) ++ " END", PAtom)
+    expr (EArray t []) = (printLit (LitEmptyArray t), PCast)
+    expr (EArray t (e :: es)) = ("ARRAY[" ++ commaSep (fst (expr e) :: args es) ++ "]::" ++ printType (TyArray t), PCast)
+    expr (ERow (f ::: fs)) = ("ROW(" ++ commaSep (fst (expr f) :: args fs) ++ ")", PAtom)
+    expr (EArraySubquery q) = ("ARRAY(" ++ selectWith q ++ ")", PAtom)
+    expr (EExists q) = ("EXISTS (" ++ selectWith q ++ ")", PAtom)
+    expr (ENotExists q) = ("NOT EXISTS (" ++ selectWith q ++ ")", PNot)
+    expr (EEqAny a b) = (at PBetween a ++ " = ANY (" ++ fst (expr b) ++ ")", PCmp)
+    expr (EInList a (b ::: bs)) = (at POp a ++ " IN (" ++ commaSep (fst (expr b) :: args bs) ++ ")", PBetween)
+    expr (EBetween a lo hi) = (at POp a ++ " BETWEEN " ++ at POp lo ++ " AND " ++ at POp hi, PBetween)
+    expr (EIsNfc e) = (at PBetween e ++ " IS NFC NORMALIZED", PIs)
 
     -- An operand that must bind at least as tightly as `need`.
-    at : Nat -> SqlExpr n -> String
+    at : SqlPrec -> SqlExpr n -> String
     at need e = parenBelow need (expr e)
 
     args : List (SqlExpr NotNull) -> List String
@@ -351,8 +439,12 @@ parameters (param : Nat -> String)
     fromItem (FromTable t a) = printQual t ++ " AS " ++ printIdent a
     fromItem (FromCte c a) = printIdent c ++ " AS " ++ printIdent a
     fromItem (FromSubquery l q a) = lateral l ++ "(" ++ selectWith q ++ ") AS " ++ printIdent a
-    fromItem (FromFn l f as a cs) =
-      lateral l ++ rowFnText f ++ "(" ++ commaSep (args as) ++ ")" ++ ordinalityText cs ++ " AS " ++ printIdent a
+    fromItem (FromUnnest as a cs) =
+      "unnest(" ++ commaSep (args1 as) ++ ")" ++ ordinalityText cs ++ " AS " ++ printIdent a ++ colAliases (fnAliases cs)
+    fromItem (FromSnapshotXip s a c) =
+      "pg_catalog.pg_snapshot_xip(" ++ exprText s ++ ") AS " ++ printIdent a ++ "(" ++ printIdent c ++ ")"
+    fromItem (FromInstalled f as a cs) =
+      printQual f ++ "(" ++ commaSep (args as) ++ ")" ++ ordinalityText cs ++ " AS " ++ printIdent a
         ++ colAliases (fnAliases cs)
     fromItem (FromJoin k l r) = fromItem l ++ joinText k (joinRight r)
 
@@ -481,13 +573,13 @@ parameters (param : Nat -> String)
 -- The exported printers
 
 -- `$<i+1>`, its type the context's (a PL/pgSQL body's named parameters).
-bare : Nat -> String
-bare i = "$" ++ show (S i)
+bare : Nat -> (String, SqlPrec)
+bare i = ("$" ++ show (S i), PAtom)
 
 -- `$<i+1>::<type>`, its type its statement's parameter i's.
-typed : List SqlType -> Nat -> String
+typed : List SqlType -> Nat -> (String, SqlPrec)
 typed ts i = case inBounds i ts of
-  Yes ok => "$" ++ show (S i) ++ "::" ++ printType (index i ts)
+  Yes ok => ("$" ++ show (S i) ++ "::" ++ printType (index i ts), PCast)
   No _ => bare i
 
 export

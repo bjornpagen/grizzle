@@ -81,7 +81,7 @@ aliasIdent o = spell (Alias o)
 ||| A relation parameter's rows as a FROM item: `unnest(arrays) AS g_<o>(columns)`.
 export
 paramArraysItem : Bits32 -> List1 (SqlExpr NotNull) -> List SqlIdent -> FromItem
-paramArraysItem o arrays cols = FromFn False SrfUnnest (forget arrays) (aliasIdent o) (FnCols cols)
+paramArraysItem o arrays cols = FromUnnest arrays (aliasIdent o) (FnCols cols)
 
 ||| The plan name an export view read as occurrence `o` is planned under: its alias inside the consumer's fence,
 ||| `q_<o>` (a security_barrier view stays a subquery, so PostgreSQL names its plan by that alias). Occurrences and
@@ -259,19 +259,19 @@ mutual
       Right rr => case rr.source of
         TableRel o _ q => Right (FromTable q (aliasIdent o))
         ImportView o v _ =>
-          Right (FromSubquery False
+          Right (FromSubquery NonLateral
                    (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: []) [FromTable v (viewPlanName o)] NoWhere [] NoHaving))
                       [] NoLimit OffsetFence)
                    (aliasIdent o))
         ParamArrays o arrays => Right (paramArraysItem o arrays (map snd rr.columns))
-        DeltaRows o v => Right (FromFn False SrfUnnest [EVar v] (aliasIdent o) (FnCols (map snd rr.columns)))
+        DeltaRows o v => Right (FromUnnest (EVar v ::: []) (aliasIdent o) (FnCols (map snd rr.columns)))
         FencedRel f => case fenceAt fps f of
           Left why => Left why
           Right fp => case fp.fence.kind of
             MaterializedCte => Right (FromCte (fenceIdent fp.fence.name) (fenceIdent fp.fence.name))
             LateralOffsetZero => case fuel of
               Z => Left (FenceNotPlanned f)
-              S fuel' => map (\q => FromSubquery True q (fenceIdent fp.fence.name)) (fenceSelect fuel' fps sql (r :: outer) fp)
+              S fuel' => map (\q => FromSubquery Lateral q (fenceIdent fp.fence.name)) (fenceSelect fuel' fps sql (r :: outer) fp)
 
   ||| The FROM item of a join plan of region `r` (inside `outer`) and the conjuncts its WHERE takes: each scanned
   ||| relation's own predicates and each semijoin's EXISTS and antijoin's NOT EXISTS, each spelled in `r`.
@@ -347,7 +347,7 @@ armCore (nm, pp) =
     Left why => Left why
     Right q => case map (\lc => SelectExpr (ECol (fenceIdent nm) (fst lc)) (Labelled (fst lc))) pp.sql.select of
       [] => Left NoOutputColumns
-      (i :: is) => Right (MkSelectCore SelectAll (i ::: is) [FromSubquery False q (fenceIdent nm)] NoWhere [] NoHaving)
+      (i :: is) => Right (MkSelectCore SelectAll (i ::: is) [FromSubquery NonLateral q (fenceIdent nm)] NoWhere [] NoHaving)
 
 ||| The statement: its one problem's, or the union of its arms ordered by the wanted output labels.
 export

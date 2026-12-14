@@ -162,7 +162,7 @@ oldAndNew names ct olds news source = case (numbered 0 olds, numbered 0 news) of
   (o :: os, n :: ns) =>
     let core = \cols => selectCore SelectAll (map (\(i, c) => labelled names i (ECol (rows names) c)) cols) [source]
      in appendRows ct (rows names) (map (\(i, _) => label names i) (o :: os))
-          (FromSubquery False (selectOf (BodyUnion UnionAll (core (o ::: os)) (core (n ::: ns) ::: []))) (rows names))
+          (FromSubquery NonLateral (selectOf (BodyUnion UnionAll (core (o ::: os)) (core (n ::: ns) ::: []))) (rows names))
   _ => appendRows ct (rows names) [] source
 
 ||| The append of the change rows `source` (the write's rows, by `rows`) routes, as `routed` labels them.

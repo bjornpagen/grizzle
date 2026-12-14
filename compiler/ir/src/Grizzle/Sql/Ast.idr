@@ -293,13 +293,10 @@ data FnRef : Type where
   Catalog : CatalogFn -> FnRef
   Installed : QualIdent -> FnRef
 
-||| A set-returning function, which stands only in FROM: pg_catalog's unnest, pg_snapshot_xip (a snapshot's
-||| in-progress transaction ids, one xid8 row each), or an installed function returning rows.
+||| Whether a FROM subquery may read the FROM items before it (`LATERAL`). A FROM function always may (PostgreSQL reads a
+||| function call in FROM as lateral), so only a subquery states it.
 public export
-data RowFn : Type where
-  SrfUnnest : RowFn
-  SrfPgSnapshotXip : RowFn
-  InstalledRows : QualIdent -> RowFn
+data LateralMode = NonLateral | Lateral
 
 ||| A FROM function's column aliases: its columns' names (none: no alias list), or its columns' names and then its
 ||| ordinal's (`WITH ORDINALITY`, 1 the first row). An ordinal is named only after its columns' names: PostgreSQL reads
@@ -424,9 +421,14 @@ mutual
   data FromItem : Type where
     FromTable : (table : QualIdent) -> (alias : SqlIdent) -> FromItem
     FromCte : (cte : SqlIdent) -> (alias : SqlIdent) -> FromItem
-    FromSubquery : (isLateral : Bool) -> (query : SelectStmt) -> (alias : SqlIdent) -> FromItem
-    FromFn : (isLateral : Bool) -> (fn : RowFn) -> (args : List (SqlExpr NotNull)) -> (alias : SqlIdent)
-          -> (columns : FnColumns) -> FromItem
+    FromSubquery : LateralMode -> (query : SelectStmt) -> (alias : SqlIdent) -> FromItem
+    ||| `unnest(a, …)`: its arrays read together, row by row (at least one: `unnest()` is no call PostgreSQL has).
+    FromUnnest : (arrays : List1 (SqlExpr NotNull)) -> (alias : SqlIdent) -> (columns : FnColumns) -> FromItem
+    ||| `pg_snapshot_xip(s) AS alias(column)`: a snapshot's in-progress transaction ids, one xid8 row each.
+    FromSnapshotXip : (snapshot : SqlExpr NotNull) -> (alias : SqlIdent) -> (column : SqlIdent) -> FromItem
+    ||| An installed function returning rows.
+    FromInstalled : (fn : QualIdent) -> (args : List (SqlExpr NotNull)) -> (alias : SqlIdent) -> (columns : FnColumns)
+                 -> FromItem
     FromJoin : (kind : JoinKind) -> (lhs : FromItem) -> (rhs : FromItem) -> FromItem
 
   ||| A query or a data-changing statement: a CTE's body, a program statement's, a PL/pgSQL statement's.
@@ -650,7 +652,10 @@ mutual
   wFrom (FromTable _ _) = none
   wFrom (FromCte _ _) = none
   wFrom (FromSubquery _ q _) = wSelect q
-  wFrom (FromFn _ _ as _ cs) = join (MkWidths 0 (length as) (fnColumnCount cs)) (wExprs as)
+  wFrom (FromUnnest (a ::: as) _ cs) =
+    join (MkWidths 0 (S (length as)) (fnColumnCount cs)) (join (wExpr a) (wExprs as))
+  wFrom (FromSnapshotXip s _ _) = join (MkWidths 0 1 1) (wExpr s)
+  wFrom (FromInstalled _ as _ cs) = join (MkWidths 0 (length as) (fnColumnCount cs)) (wExprs as)
   wFrom (FromJoin (InnerJoin on) a b) = join (wExpr on) (join (wFrom a) (wFrom b))
   wFrom (FromJoin CrossJoin a b) = join (wFrom a) (wFrom b)
 

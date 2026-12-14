@@ -250,14 +250,14 @@ keyFromItems _ _ NoRows = Right ([], NoWhere)
 keyFromItems ref sig (RowsOf input) = case lookupAssoc input sig.inputs of
   Found (RowsArrays fs) => do
     cols <- traverse (\(f, _) => colIdent ref f.fieldName) (forget fs)
-    Right ([FromFn False SrfUnnest (map (\(_, p) => EVar p) (forget fs)) rowsAlias (FnCols cols)], NoWhere)
+    Right ([FromUnnest (map (\(_, p) => EVar p) fs) rowsAlias (FnCols cols)], NoWhere)
   Found (StagingTableRows t _) =>
     Right ( [FromTable t rowsAlias]
           , WhereExpr (EBinOp OpEq (ECol rowsAlias (spell (Fixed XactColumn)))
                                    (EFnCall (Catalog FnPgCurrentXactId) [])) )
   _ => Left (lockIce ref (Missed . LookupMember MParameter))
 keyFromItems ref sig (ReadOf n) = case lookupAssoc n sig.reads of
-  Found (var, _) => Right ([FromFn False SrfUnnest [EVar var] rowsAlias (FnCols [])], NoWhere)
+  Found (var, _) => Right ([FromUnnest (EVar var ::: []) rowsAlias (FnCols [])], NoWhere)
   Missing => Left (lockIce ref (Missed . LookupMember MRead))
 
 -- One binding: `SELECT <id> [FROM <rows>]`.

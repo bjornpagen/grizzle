@@ -86,7 +86,7 @@ projectDml (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) 
     (Right q, Right items) =>
       let (wh, outer) = keyedJoin occ srcName keyIdent key guard
        in DmlProjected (StmtUpdate (MkUpdateStmt [] target (aliasIdent occ) sets
-                                     [FromSubquery False q (fenceIdent srcName)] wh returning))
+                                     [FromSubquery NonLateral q (fenceIdent srcName)] wh returning))
                        (MkAdvice (items ++ outer))
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
@@ -95,7 +95,7 @@ projectDml (DmlDelete target occ _ keyIdent _ key guard srcName returning) e =
     (Right q, Right items) =>
       let (wh, outer) = keyedJoin occ srcName keyIdent key guard
        in DmlProjected (StmtDelete (MkDeleteStmt [] target (aliasIdent occ)
-                                     [FromSubquery False q (fenceIdent srcName)] wh returning))
+                                     [FromSubquery NonLateral q (fenceIdent srcName)] wh returning))
                        (MkAdvice (items ++ outer))
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why

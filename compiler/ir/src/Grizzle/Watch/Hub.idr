@@ -103,7 +103,7 @@ scanCores k a (MkPolledScan t bs) =
       ca = alias (a + 1)
       pa = alias (a + 2)
       xact = ECol ca t.xidColumn
-      subs = FromFn False SrfUnnest (EVar (param k) :: map (\(j, _) => EVar (param (k + 1 + j))) (numbered 0 bs)) sa
+      subs = FromUnnest (EVar (param k) ::: map (\(j, _) => EVar (param (k + 1 + j))) (numbered 0 bs)) sa
                (FnCols (label 0 :: map (\(j, _) => label (1 + j)) (numbered 0 bs)))
       routeEq = map (\(j, b) => EBinOp OpEq (ECol ca b.name) (ECol sa (label (1 + j)))) (numbered 0 bs)
       changed = FromTable t.table ca
@@ -116,7 +116,7 @@ scanCores k a (MkPolledScan t bs) =
                  (conjoin [EBinOp OpGte xact (fn FnPgSnapshotXmax [s1]), EBinOp OpLt xact (fn FnPgSnapshotXmax [s2]), visible])
       inProgress = core items
                      [onRoute (FromJoin (InnerJoin (EBinOp OpEq xact (ECol pa (label 0))))
-                                 (FromFn False SrfPgSnapshotXip [s1] pa (FnCols [label 0])) changed)]
+                                 (FromSnapshotXip s1 pa (label 0)) changed)]
                      visible
    in [ranged, inProgress]
 
@@ -166,7 +166,7 @@ watchPoll ty floor scans =
           distinct = MkSelectStmt []
                        (BodySingle (MkSelectCore SelectDistinctAll
                           (SelectExpr (ECol u (label 0)) (Labelled (label 0)) ::: [SelectExpr (ECol u (label 1)) (Labelled (label 1))])
-                          [FromSubquery False (selectOf (bodyOf c cs)) u] NoWhere [] NoHaving))
+                          [FromSubquery NonLateral (selectOf (bodyOf c cs)) u] NoWhere [] NoHaving))
                        [] NoLimit NoOffset
        in MkSelectStmt [MkCte matchedName [] CteMaterialized (BodySelect distinct)]
             (BodySingle (MkSelectCore SelectAll (headOf exceeded (arrayOf 0) (arrayOf 1)) [] NoWhere [] NoHaving))
