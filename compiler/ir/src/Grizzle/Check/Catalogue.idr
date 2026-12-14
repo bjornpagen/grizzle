@@ -2250,11 +2250,13 @@ relationSlot h ds n = case lookupKind DeclRelation n ds of
   Missing => ice (Missed (LookupKind DeclRelation))
 
 -- What a derived body reads, resolved: each relation it reads to its slot.
-bodyReadsAt : (h : EnvBase) -> Declarations -> List BodyRead -> Outcome (List (RawBodyRead h.roster.counts))
-bodyReadsAt h ds = outcomes . concatMap one
+bodyReadsAt : (h : EnvBase) -> Declarations -> JsonPath -> List BodyRead -> Outcome (List (RawBodyRead h.roster.counts))
+bodyReadsAt h ds root = outcomes . concatMap one
   where
     one : BodyRead -> List (Outcome (RawBodyRead h.roster.counts))
-    one (ReadsRelation n) = [mapOutcome RReadsRel (relationSlot h ds n)]
+    one (ReadsRelation at n) = [case lookupKind DeclRelation n ds of
+      Found d => mapOutcome RReadsRel (finOf h.roster.counts.nRelations d.dSlot)
+      Missing => Refused (MkNonEmpty (refuseAt (root ++ at) (UnknownDeclaration DeclRelation n NoNearest)) [])]
     one (CallsFunction f) = [Done (RCallsFn f)]
     one ReadsTransactionTime = [Done RReadsClock]
     one (ReadsType _) = []
@@ -2605,7 +2607,7 @@ checkRelation h cx (MkLayered layer p r) =
                           Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))) (\cols =>
                andThen (inhabitedOf hdg) (\inh =>
                andThen (slotsOfNames hdg (neMap (\a => a.name.text) hd)) (\written =>
-               andThen (bodyReadsAt h cx.declared (derivedBodyReads body)) (\reads =>
+               andThen (bodyReadsAt h cx.declared (p ++ [AtKey "definition", AtKey "body"]) (derivedBodyReads body)) (\reads =>
                mapOutcome (\primary => MkRelDraft hdg hdg cols inh written primary (RDerived dr reads)) (slotsOfNames hdg (neMap (.text) (definedKey r)))))))))
     DefinitionBase key mode attrs =>
       let as = neToList attrs

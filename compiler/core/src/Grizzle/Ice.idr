@@ -156,7 +156,6 @@ data IceShape : Type where
   ShapeRowPredicate : IceShape
   ShapeImportedColumn : IceShape
   ShapeStampOnImported : IceShape
-  ShapeImportedRead : IceShape
   ShapeMaintainedBase : IceShape
   ShapeStampOnDerived : IceShape
   ShapeWriteOp : Op -> IceShape
@@ -454,7 +453,6 @@ shapeDoc : IceShape -> Doc
 shapeDoc ShapeRowPredicate = "a row predicate"
 shapeDoc ShapeImportedColumn = "an imported column of a base relation"
 shapeDoc ShapeStampOnImported = "a stamp on an imported relation"
-shapeDoc ShapeImportedRead = "a read of an imported relation, which the check refuses"
 shapeDoc ShapeMaintainedBase = "a maintained column of a base relation"
 shapeDoc ShapeStampOnDerived = "a stamp on a derived relation"
 shapeDoc (ShapeWriteOp Read) = "a read where a write is planned"

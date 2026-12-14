@@ -14,6 +14,8 @@ import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
+import Grizzle.Desc.Encode
+import Grizzle.Encoding.Sha256
 import Grizzle.Json
 import Grizzle.Roster
 import Grizzle.Schema.Env
@@ -59,9 +61,11 @@ withWatches = replaceFirst "\"watches\":[]" ("\"watches\":[" ++ watchOf "echoRea
     watchOf : String -> String -> String
     watchOf q r = "{\"freshnessMillis\":1000,\"name\":\"" ++ q ++ "Watch\",\"query\":\"" ++ r ++ "\"}"
 
--- The checked watch of the read `q`, `q`Watch.
+watchNamed : (s : CheckedSchema) -> String -> Lookup (Decl (envOf s) KWatch)
+watchNamed s q = findFirst (\d => (declName (envOf s) d).name == q ++ "Watch") (declarations (envOf s) KWatch)
+
 checkedWatch : (s : CheckedSchema) -> FunctionVolatility -> String -> ReadIR -> Outcome (WatchProgram s)
-checkedWatch s v q r = case findFirst (\d => (declName (envOf s) d).name == q ++ "Watch") (declarations (envOf s) KWatch) of
+checkedWatch s v q r = case watchNamed s q of
   Found w => checkWatch s v w r
   Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclWatch)))
 
@@ -119,6 +123,45 @@ watched pg q text = case decodeInputBytes (bytesFromUtf8 text) of
         Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
         Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
+-- The fixture's query joins all its relations. Make each source in turn an import with its
+-- own heading and key. The query must still build and only the watch should refuse it.
+importedScans : (0 pg : Pg19Assumed) -> String -> List (String, String, String)
+importedScans pg text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded e => [("watch inputs decode", e.message, "decoded")]
+  Decoded i =>
+    let layer = rootLayer i.description in
+    case layer.relations of
+      [] => [("watch inputs include relations", "none", "nonempty")]
+      rs => map (\r => ("a watch cannot follow imported " ++ r.name.text, probe layer r.name, "refused at watch")) rs
+  where
+    imported : Name -> RelationDesc -> RelationDesc
+    imported n r@(MkRelation name (DefinitionBase key _ attrs)) =
+      let publisher = MkName "Qti" Refl
+          src = MkImportSource publisher publisher name (sha256 emptyBytes) in
+      if n.text == name.text
+        then MkRelation name (DefinitionImported key src (neMap (\a => MkAttribute a.name a.type) attrs))
+        else r
+    imported _ r = r
+
+    probe : SchemaDesc -> Name -> String
+    probe layer n =
+      let schema = oneLayer (MkSchema layer.name [] layer.refinements [] [] (map (imported n) layer.relations)
+                              [] [] [] [] [] layer.queries [] [] [] [] [] [] [] [] layer.watches)
+          i = unspanned schema (MkEmitMap []) in
+      case (checkInstallation pg) Fresh i of
+        Internal err => renderDoc (iceDoc err)
+        Refused rs => joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))
+        Done c => case readNamed "itemsByTag" (logicalPrograms (installationLogical c)) of
+          Missing => "missing ordinary read"
+          Found read => case watchNamed (installationSchema c) "itemsByTag" of
+            Missing => "missing watch"
+            Found w => case checkWatch (installationSchema c) (volatilityOf i) w read of
+              Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented ReadOfImported)) []) =>
+                if at == declAt (envOf (installationSchema c)) w then "refused at watch" else "refused elsewhere"
+              Refused rs => joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))
+              Internal err => renderDoc (iceDoc err)
+              Done _ => "admitted"
+
 -- A read of one row projecting the transaction time as `now`.
 nowHeading : Heading
 nowHeading = MkHeading [MkAttribute (userNameLit "now") TyTimestamp] Refl
@@ -173,7 +216,7 @@ withCopies =
       copy2 = relationAtom "TagCopy" ++ "]," ++ itemTag (attr 0 "item") (attr 0 "tag")
       rule = relationAtom "TagCopy2" ++ "]," ++ itemTag (attr 0 "item") (attr 0 "tag")
       query = "{\"body\":{\"arms\":[{\"atoms\":[" ++ rule
-              ++ ",\"cardinality\":\"many\",\"name\":\"copies\",\"params\":[]}" in
+              ++ ",\"cardinality\":\"many\",\"gates\":[],\"name\":\"copies\",\"params\":[]}" in
   replaceFirst "\"kind\":\"insertOnly\"}},\"name\":\"Tag\"}]"
     ("\"kind\":\"insertOnly\"}},\"name\":\"Tag\"}," ++ derived "TagCopy" copy ++ "," ++ derived "TagCopy2" copy2 ++ "]")
   . replaceFirst "\"patterns\":[]}}}]}],\"refinements\"" ("\"patterns\":[]}}}]}," ++ query ++ "],\"refinements\"")
@@ -279,7 +322,7 @@ main = do
   Right raw <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
   let text = withWatches raw
-  let cases =
+  let cases = importedScans pg text ++
         [ ("a watch of itemsByTag scans Tag by its tag parameter and Item whole; the change relations follow",
             (watched pg) "itemsByTag" text, "Tag by tag = param tag; Item whole | watched: Tag(tag), Item()")
         , ("a watch two derived relations deep (TagCopy2 over TagCopy over Tag) scans Tag whole",

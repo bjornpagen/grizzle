@@ -55,7 +55,7 @@ const writtenInput = (
 	stranger: boolean
 ): string => {
 	const x = bundleExports()
-	const exports = stranger
+	const exports: Readonly<Record<string, unknown>> = stranger
 		? { ...x, stranger: g.principal("stranger", x.Web, [], [x.zones], [], [], []) }
 		: x
 	const described = descOf(
@@ -101,6 +101,7 @@ const cases = [
 	"stale pin",
 	"migrate both",
 	"written by the TypeScript API",
+	"an unoffered principal",
 	"one schema module"
 ] as const
 type BundleCase = (typeof cases)[number]

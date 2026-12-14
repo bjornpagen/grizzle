@@ -118,7 +118,7 @@ checkDerived keys rel r at heading body =
 ||| What an expression reads, including types named by casts and typed literals.
 public export
 data BodyRead : Type where
-  ReadsRelation : String -> BodyRead
+  ReadsRelation : (source : JsonPath) -> String -> BodyRead
   CallsFunction : Name -> BodyRead
   ReadsTransactionTime : BodyRead
   ReadsType : TypeDesc -> BodyRead
@@ -127,106 +127,120 @@ valueReads : ValueDesc -> List BodyRead
 valueReads (ValueTyped ty _) = [ReadsType ty]
 valueReads _ = []
 
+-- Grow paths from the leaf end so following a child costs one cons. Only relation reads keep a source.
 mutual
-  -- The relations a source names, and those its arguments read (a parameter or `self` names none).
-  sourceReads : SourceDesc -> List BodyRead
-  sourceReads (SourceRelation n) = [ReadsRelation n.text]
-  sourceReads (SourceQuery _ bind _) = argsReads bind
-  sourceReads (SourceRelationParam _) = []
-  sourceReads SourceSelf = []
-  sourceReads (SourceCall f args) = CallsFunction f :: argsReads args
-  sourceReads (SourceBuiltin c) = builtinReads c
+  sourceReads : JsonPath -> SourceDesc -> List BodyRead
+  sourceReads p (SourceRelation n) = [ReadsRelation (reverse p) n.text]
+  sourceReads p (SourceQuery _ bind _) = argsReads (AtKey "bind" :: p) 0 bind
+  sourceReads _ (SourceRelationParam _) = []
+  sourceReads _ SourceSelf = []
+  sourceReads p (SourceCall f args) = CallsFunction f :: argsReads (AtKey "args" :: p) 0 args
+  sourceReads p (SourceBuiltin c) = builtinReads p c
 
-  builtinReads : BuiltinDesc -> List BodyRead
-  builtinReads (BuiltinRest t p) = exprReads t ++ exprReads p
-  builtinReads (BuiltinSplit t _) = exprReads t
-  builtinReads (BuiltinSplitLast t _) = exprReads t
-  builtinReads (BuiltinTokens t) = exprReads t
-  builtinReads (BuiltinSeries l h) = exprReads l ++ exprReads h
+  builtinReads : JsonPath -> BuiltinDesc -> List BodyRead
+  builtinReads p (BuiltinRest t pre) = exprReads (AtKey "text" :: p) t ++ exprReads (AtKey "prefix" :: p) pre
+  builtinReads p (BuiltinSplit t _) = exprReads (AtKey "text" :: p) t
+  builtinReads p (BuiltinSplitLast t _) = exprReads (AtKey "text" :: p) t
+  builtinReads p (BuiltinTokens t) = exprReads (AtKey "text" :: p) t
+  builtinReads p (BuiltinSeries l h) = exprReads (AtKey "low" :: p) l ++ exprReads (AtKey "high" :: p) h
 
-  exprReads : ExprDesc -> List BodyRead
-  exprReads (ExprSemijoin s bs) = sourceReads s ++ bindingsReads bs
-  exprReads (ExprAntijoin s bs) = sourceReads s ++ bindingsReads bs
-  exprReads (ExprCompute _ args) = exprsReads args
-  exprReads (ExprCompare _ l r) = exprReads l ++ exprReads r
-  exprReads (ExprAnd (MkNonEmpty x xs)) = exprReads x ++ exprsReads xs
-  exprReads (ExprOr (MkNonEmpty x xs)) = exprReads x ++ exprsReads xs
-  exprReads (ExprNot x) = exprReads x
-  exprReads (ExprCond x a b) = exprReads x ++ exprReads a ++ exprReads b
-  exprReads (ExprBetween x lo hi) = exprReads x ++ exprReads lo ++ exprReads hi
-  exprReads (ExprIn x vs) = exprReads x ++ concatMap valueReads (neToList vs)
-  exprReads (ExprCast ty x) = ReadsType ty :: exprReads x
-  exprReads (ExprCall f args) = CallsFunction f :: argsReads args
-  exprReads (ExprConstantAt r _ (MkNonEmpty x xs)) = ReadsRelation r.text :: exprReads x ++ exprsReads xs
-  exprReads (ExprConstantHas r (MkNonEmpty x xs)) = ReadsRelation r.text :: exprReads x ++ exprsReads xs
-  exprReads (ExprSumTag x) = exprReads x
-  exprReads (ExprSumAttribute x _ _) = exprReads x
-  exprReads (ExprSumMake n _ args) = ReadsType (TypeSum n) :: argsReads args
-  exprReads (ExprCases x (MkNonEmpty a as)) = exprReads x ++ armReads a ++ armsReads as
-  exprReads (ExprAttribute _ _) = []
-  exprReads (ExprOuter _) = []
-  exprReads (ExprParam _) = []
-  exprReads (ExprClaim _ _) = []
-  exprReads ExprValue = []
-  exprReads (ExprField _) = []
-  exprReads (ExprRow _) = []
-  exprReads (ExprInput _) = []
-  exprReads (ExprOutput _) = []
-  exprReads ExprElement = []
-  exprReads (ExprElementAttribute _) = []
-  exprReads ExprTransactionTime = [ReadsTransactionTime]
-  exprReads (ExprLiteral v) = valueReads v
+  exprReads : JsonPath -> ExprDesc -> List BodyRead
+  exprReads p (ExprSemijoin s bs) = sourceReads (AtKey "source" :: p) s ++ bindingsReads p 0 bs
+  exprReads p (ExprAntijoin s bs) = sourceReads (AtKey "source" :: p) s ++ bindingsReads p 0 bs
+  exprReads p (ExprCompute _ args) = exprsReads (AtKey "args" :: p) 0 args
+  exprReads p (ExprCompare _ l r) = exprReads (AtKey "left" :: p) l ++ exprReads (AtKey "right" :: p) r
+  exprReads p (ExprAnd args) = nonEmptyReads (AtKey "args" :: p) args
+  exprReads p (ExprOr args) = nonEmptyReads (AtKey "args" :: p) args
+  exprReads p (ExprNot x) = exprReads (AtKey "arg" :: p) x
+  exprReads p (ExprCond x a b) =
+    exprReads (AtKey "pred" :: p) x ++ exprReads (AtKey "whenTrue" :: p) a ++ exprReads (AtKey "whenFalse" :: p) b
+  exprReads p (ExprBetween x lo hi) =
+    exprReads (AtKey "arg" :: p) x ++ exprReads (AtKey "low" :: p) lo ++ exprReads (AtKey "high" :: p) hi
+  exprReads p (ExprIn x vs) = exprReads (AtKey "arg" :: p) x ++ concatMap valueReads (neToList vs)
+  exprReads p (ExprCast ty x) = ReadsType ty :: exprReads (AtKey "arg" :: p) x
+  exprReads p (ExprCall f args) = CallsFunction f :: argsReads (AtKey "args" :: p) 0 args
+  exprReads p (ExprConstantAt r _ ks) = ReadsRelation (reverse (AtKey "relation" :: p)) r.text :: nonEmptyReads (AtKey "key" :: p) ks
+  exprReads p (ExprConstantHas r ks) = ReadsRelation (reverse (AtKey "relation" :: p)) r.text :: nonEmptyReads (AtKey "key" :: p) ks
+  exprReads p (ExprSumTag x) = exprReads (AtKey "arg" :: p) x
+  exprReads p (ExprSumAttribute x _ _) = exprReads (AtKey "arg" :: p) x
+  exprReads p (ExprSumMake n _ args) = ReadsType (TypeSum n) :: argsReads (AtKey "attributes" :: p) 0 args
+  exprReads p (ExprCases x (MkNonEmpty a as)) = exprReads (AtKey "subject" :: p) x ++ armReads p 0 a ++ armsReads p 1 as
+  exprReads _ (ExprAttribute _ _) = []
+  exprReads _ (ExprOuter _) = []
+  exprReads _ (ExprParam _) = []
+  exprReads _ (ExprClaim _ _) = []
+  exprReads _ ExprValue = []
+  exprReads _ (ExprField _) = []
+  exprReads _ (ExprRow _) = []
+  exprReads _ (ExprInput _) = []
+  exprReads _ (ExprOutput _) = []
+  exprReads _ ExprElement = []
+  exprReads _ (ExprElementAttribute _) = []
+  exprReads _ ExprTransactionTime = [ReadsTransactionTime]
+  exprReads _ (ExprLiteral v) = valueReads v
 
-  exprsReads : List ExprDesc -> List BodyRead
-  exprsReads [] = []
-  exprsReads (x :: xs) = exprReads x ++ exprsReads xs
+  nonEmptyReads : JsonPath -> NonEmpty ExprDesc -> List BodyRead
+  nonEmptyReads p (MkNonEmpty x xs) = exprReads (AtIndex 0 :: p) x ++ exprsReads p 1 xs
 
-  bindingsReads : List BindingDesc -> List BodyRead
-  bindingsReads [] = []
-  bindingsReads (MkBinding _ v :: bs) = exprReads v ++ bindingsReads bs
+  exprsReads : JsonPath -> Nat -> List ExprDesc -> List BodyRead
+  exprsReads _ _ [] = []
+  exprsReads p i (x :: xs) = exprReads (AtIndex i :: p) x ++ exprsReads p (S i) xs
 
-  argsReads : List ArgumentDesc -> List BodyRead
-  argsReads [] = []
-  argsReads (MkArgument _ v :: as) = exprReads v ++ argsReads as
+  bindingsReads : JsonPath -> Nat -> List BindingDesc -> List BodyRead
+  bindingsReads _ _ [] = []
+  bindingsReads p i (MkBinding _ v :: bs) =
+    exprReads (AtKey "value" :: AtIndex i :: AtKey "bindings" :: p) v ++ bindingsReads p (S i) bs
 
-  armReads : CaseArmDesc -> List BodyRead
-  armReads (MkCaseArm _ v) = exprReads v
+  argsReads : JsonPath -> Nat -> List ArgumentDesc -> List BodyRead
+  argsReads _ _ [] = []
+  argsReads p i (MkArgument _ v :: as) = exprReads (AtKey "value" :: AtIndex i :: p) v ++ argsReads p (S i) as
 
-  armsReads : List CaseArmDesc -> List BodyRead
-  armsReads [] = []
-  armsReads (a :: as) = armReads a ++ armsReads as
+  armReads : JsonPath -> Nat -> CaseArmDesc -> List BodyRead
+  armReads p i (MkCaseArm _ v) = exprReads (AtKey "value" :: AtIndex i :: AtKey "arms" :: p) v
+
+  armsReads : JsonPath -> Nat -> List CaseArmDesc -> List BodyRead
+  armsReads _ _ [] = []
+  armsReads p i (a :: as) = armReads p i a ++ armsReads p (S i) as
 
 ||| A domain check can name another domain even when its base is a primitive.
 export
 checkTypes : CheckDesc -> List TypeDesc
 checkTypes CheckNone = []
-checkTypes (CheckPredicate e) = concatMap (\r => case r of { ReadsType t => [t]; _ => [] }) (exprReads e)
+checkTypes (CheckPredicate e) = concatMap (\r => case r of { ReadsType t => [t]; _ => [] }) (exprReads [] e)
 
-headReads : HeadDesc -> List BodyRead
-headReads (HeadTerm v) = exprReads v
-headReads HeadCount = []
-headReads (HeadAggregate _ v) = exprReads v
+headReads : JsonPath -> HeadDesc -> List BodyRead
+headReads p (HeadTerm v) = exprReads (AtKey "value" :: p) v
+headReads _ HeadCount = []
+headReads p (HeadAggregate _ v) = exprReads (AtKey "arg" :: p) v
 
-ruleReads : RuleDesc -> List BodyRead
-ruleReads r =
-  concatMap (\a => sourceReads a.source ++ bindingsReads a.bindings) r.atoms
-  ++ exprsReads r.selection
-  ++ concatMap (\pr => headReads pr.head) (neToList r.projection)
+eachRead : JsonPath -> (JsonPath -> a -> List BodyRead) -> List a -> List BodyRead
+eachRead p f = go 0
+  where
+    go : Nat -> List a -> List BodyRead
+    go _ [] = []
+    go i (x :: xs) = f (AtIndex i :: p) x ++ go (S i) xs
+
+ruleReads : JsonPath -> RuleDesc -> List BodyRead
+ruleReads p r =
+  eachRead (AtKey "atoms" :: p) (\q, a => sourceReads (AtKey "source" :: q) a.source ++ bindingsReads q 0 a.bindings) r.atoms
+  ++ exprsReads (AtKey "selection" :: p) 0 r.selection
+  ++ eachRead (AtKey "projection" :: p) (\q, pr => headReads (AtKey "head" :: q) pr.head) (neToList r.projection)
 
 ||| Everything a derived relation's body reads, in reading order, repeats kept.
 export
 derivedBodyReads : RelationExprDesc -> List BodyRead
-derivedBodyReads = go
+derivedBodyReads = go []
   where
-    go : RelationExprDesc -> List BodyRead
-    go (RelRules arms) = concatMap ruleReads (neToList arms)
-    go (RelValues _ _ _) = []
-    go (RelRecursive _ base inductive) = concatMap ruleReads (neToList base) ++ concatMap ruleReads (neToList inductive)
-    go (RelNest input _ _ child) = go input ++ go child
-    go (RelOrder input _) = go input
-    go (RelTake input _) = go input
-    go (RelNearest input _ _) = go input
-    go (RelPage input _ _) = go input
+    go : JsonPath -> RelationExprDesc -> List BodyRead
+    go p (RelRules arms) = eachRead (AtKey "arms" :: p) ruleReads (neToList arms)
+    go _ (RelValues _ _ _) = []
+    go p (RelRecursive _ base inductive) =
+      eachRead (AtKey "base" :: p) ruleReads (neToList base) ++ eachRead (AtKey "inductive" :: p) ruleReads (neToList inductive)
+    go p (RelNest input _ _ child) = go (AtKey "input" :: p) input ++ go (AtKey "child" :: p) child
+    go p (RelOrder input _) = go (AtKey "input" :: p) input
+    go p (RelTake input _) = go (AtKey "input" :: p) input
+    go p (RelNearest input _ _) = go (AtKey "input" :: p) input
+    go p (RelPage input _ _) = go (AtKey "input" :: p) input
 
 ||| The relations a derived relation's body reads, each once.
 export
@@ -234,7 +248,7 @@ derivedReads : RelationExprDesc -> List String
 derivedReads body = nub (concatMap relation (derivedBodyReads body))
   where
     relation : BodyRead -> List String
-    relation (ReadsRelation n) = [n]
+    relation (ReadsRelation _ n) = [n]
     relation (CallsFunction _) = []
     relation ReadsTransactionTime = []
     relation (ReadsType _) = []

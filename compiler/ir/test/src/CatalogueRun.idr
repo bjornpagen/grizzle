@@ -20,6 +20,10 @@ import Grizzle.Desc.Spec
 import Grizzle.Desc.Wire.Spec
 import Grizzle.Desc.Decode
 import Grizzle.Json
+import Data.Fin
+import Grizzle.Roster
+import Grizzle.Schema.Env
+import Grizzle.Check.Resolve
 import Grizzle.Check.Catalogue
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Are
@@ -37,10 +41,15 @@ import Grizzle.Encoding.Sha256
 -- Negative controls: each must fail to elaborate
 --------------------------------------------------------------------------------
 
--- A declaration built outside the checker: its constructor is the catalogue's own.
-failing "MkDecl"
-  forged : (s : CheckedSchema) -> Decl s DeclRelation
-  forged s = MkDecl s DeclRelation FZ
+-- A declaration needs a bounded slot. An arbitrary checked schema need not have a first relation.
+failing "Can't solve constraint between: S"
+  forged : (s : CheckedSchema) -> Decl (envOf s) KRelation
+  forged s = MkDecl (MkSlot FZ)
+
+-- The slot must belong to the right declaration kind even where both kinds have the same count.
+failing "Mismatch between: KConstraint and KRelation"
+  otherKind : (s : CheckedSchema) -> Slot (rosterOf (envOf s)) KConstraint -> Decl (envOf s) KRelation
+  otherKind s slot = MkDecl slot
 
 -- A catalogue built outside the checker.
 failing "MkCheckedSchema"
@@ -100,7 +109,7 @@ failing "MkHolds"
 
 -- A column of another relation is another type.
 failing "Mismatch between: r1 and r2"
-  otherColumn : (r1, r2 : Decl s DeclRelation) -> Column s r1 -> Column s r2
+  otherColumn : (r1, r2 : Decl (envOf s) KRelation) -> Column s r1 -> Column s r2
   otherColumn r1 r2 c = c
 
 -- A transaction time is a timestamp by construction: a bool one is ill-typed.
@@ -110,7 +119,7 @@ failing "Mismatch between: TyTimestamp and TyBool"
 
 -- A slot of one catalogue is no slot of another.
 failing "Mismatch between: s1 and s2"
-  otherCatalogue : (s1, s2 : CheckedSchema) -> Decl s1 DeclRelation -> Decl s2 DeclRelation
+  otherCatalogue : (s1, s2 : CheckedSchema) -> Decl (envOf s1) KRelation -> Decl (envOf s2) KRelation
   otherCatalogue s1 s2 d = d
 
 -- Control: a sum fold's removed member is undone by its inverse, in O(1).
@@ -129,7 +138,7 @@ failing "Mismatch between: MonoidCount and MonoidMax"
   maxRemovalByCount = ByInverse CountIsGroup
 
 ||| The control of the controls: the same column, relation and catalogue elaborate.
-sameColumn : (r : Decl s DeclRelation) -> Column s r -> Column s r
+sameColumn : (r : Decl (envOf s) KRelation) -> Column s r -> Column s r
 sameColumn _ c = c
 
 --------------------------------------------------------------------------------
@@ -170,10 +179,10 @@ refusedAt pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Internal m => Left ("internal: " ++ (renderDoc (iceDoc m)))
 
 -- Every column of a relation resolves by its own name to itself (resolvesExactly, decided on the real catalogue).
-resolvesExactly : (r : Decl s DeclRelation) -> Bool
-resolvesExactly r = all (\c => case column r (userNameText (columnName c)) of
+resolvesExactly : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Bool
+resolvesExactly s r = all (\c => case column s r (columnName s c) of
                                   Found c' => c' == c
-                                  Missing => False) (neToList (columns r))
+                                  Missing => False) (neToList (columns s r))
 
 roleText : ColumnRole s r t -> String
 roleText ByCaller = "caller"
@@ -186,9 +195,9 @@ roleText Accumulated = "accumulated"
 roleText Maintained = "maintained"
 roleText ReadFromPublisher = "from its publisher"
 
-roleOfColumn : (r : Decl s DeclRelation) -> String -> String
-roleOfColumn r n = case column r n of
-  Found c => roleText (columnRole c)
+roleOfColumn : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UserName -> String
+roleOfColumn s r n = case column s r n of
+  Found c => roleText (columnRole s c)
   Missing => "missing"
 
 -- The e2e fixture's one login, site: 10 connections, a 1000 ms deadline.
@@ -196,32 +205,32 @@ loginFacts : List (Integer, Integer)
 loginFacts = [(10, 1000)]
 
 -- The fixture read through its slots.
-fixtureChecks : (s : CheckedSchema) -> List (String, Bool)
-fixtureChecks s =
-  case (lookupDecl s DeclRelation "Item", lookupDecl s DeclRelation "Tag", lookupDecl s DeclConstraint "taggedItem") of
+fixtureChecks : (s : CheckedSchema) -> Admission s -> List (String, Bool)
+fixtureChecks s adm =
+  case (lookupName (admissionNames adm) KRelation "Item", lookupName (admissionNames adm) KRelation "Tag", lookupName (admissionNames adm) KConstraint "taggedItem") of
     (Found item, Found tag, Found inc) =>
-      [ ("Tag's columns are its heading's, by name", map columnName (neToList (columns tag)) == ["item", "tag"])
-      , ("each column's position is its heading slot", map columnPos (neToList (columns tag)) == [0, 1])
-      , ("every column resolves by its name to itself", andB (resolvesExactly item) (resolvesExactly tag))
+      [ ("Tag's columns are its heading's, by name", map (columnName s) (neToList (columns s tag)) == ["item", "tag"])
+      , ("each column's position is its heading slot", map columnPos (neToList (columns s tag)) == [0, 1])
+      , ("every column resolves by its name to itself", andB (resolvesExactly s item) (resolvesExactly s tag))
       , ("Item's keys: its primary key (id) first, by the primary index",
-          case keys item of
-            MkNonEmpty k [] => andB (map columnName (neToList (keyColumns k)) == ["id"])
+          case keys s item of
+            MkNonEmpty k [] => andB (map (columnName s) (neToList (keyColumns k)) == ["id"])
                                     (case keyEnforcer k of { PrimaryIndex => True; _ => False })
             _ => False)
       , ("taggedItem is Tag's native inclusion onto Item's primary key, enforced by its index",
-          case constraintRole inc of
+          case constraintRole s inc of
             InclusionOf child (NativeInclusion i) =>
-              andB (declName child == declName tag)
+              andB (declName (envOf s) child == declName (envOf s) tag)
                    (andB (case nativeTarget i of { TargetPrimary => True; _ => False })
                          (case nativeEnforcement i of { Immediate OnPrimaryIndex => True; _ => False }))
             _ => False)
       , ("Tag's inclusions out are taggedItem; Item's in are taggedItem",
-          andB (length (inclusionsOut tag) == 1) (length (inclusionsIn item) == 1))
+          andB (length (inclusionsOut s tag) == 1) (length (inclusionsIn s item) == 1))
       , ("the emit map's eight exports each name a slot", length (exports s) == 8)
-      , ("a name of another kind is no relation", isMissing (lookupDecl s DeclRelation "itemsByTag"))
-      , ("Tag's columns are written by their callers", roleOfColumn tag "item" == "caller")
+      , ("a name of another kind is no relation", isMissing (lookupName (admissionNames adm) KRelation "itemsByTag"))
+      , ("Tag's columns are written by their callers", roleOfColumn s tag "item" == "caller")
       , ("each login holds its declared connections and deadline",
-          map (\l => ((loginConnections l).value, (loginSlaMillis l).value)) (declarations s DeclLoginRole) == loginFacts) ]
+          map (\l => ((loginConnections s l).value, (loginSlaMillis s l).value)) (declarations (envOf s) KLogin) == loginFacts) ]
     _ => [("the fixture's Item, Tag and taggedItem have slots", False)]
 
 -- Item's attributes as the description opens them, and the same with an attribute `at` of the given type and writing
@@ -242,8 +251,8 @@ atAttribute = [AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 0, AtKey "
 
 roleOfAt : (0 pg : Pg19Assumed) -> String -> String
 roleOfAt pg text = case (checked pg) text of
-  Right (s ** _) => case lookupDecl s DeclRelation "Item" of
-    Found item => roleOfColumn item "at"
+  Right (s ** adm) => case lookupName (admissionNames adm) KRelation "Item" of
+    Found item => roleOfColumn s item "at"
     Missing => "no Item"
   Left e => e
 
@@ -265,8 +274,8 @@ taggedTo = [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "r
 -- How taggedItem is enforced, as the catalogue decided it.
 taggedEnforcement : (0 pg : Pg19Assumed) -> String -> String
 taggedEnforcement pg text = case (checked pg) text of
-  Right (s ** _) => case lookupDecl s DeclConstraint "taggedItem" of
-    Found inc => case constraintRole inc of
+  Right (s ** adm) => case lookupName (admissionNames adm) KConstraint "taggedItem" of
+    Found inc => case constraintRole s inc of
       InclusionOf _ (NativeInclusion i) =>
         (case nativeTarget i of { TargetHoldsPrimary => "holds primary"; _ => "other target" }) ++ ", " ++
         (case nativeEnforcement i of { Immediate (OnUniqueIndex _) => "on its unique"; Immediate OnPrimaryIndex => "on the primary"; AtCommit => "at commit" })
@@ -330,11 +339,11 @@ withPublication relation attributes installation =
 -- The one publication's relation, projected columns, keys and recipients, as the catalogue holds them.
 publicationOfText : (0 pg : Pg19Assumed) -> String -> String
 publicationOfText pg text = case (checked pg) text of
-  Right (s ** _) => case publications s of
-    [p] => (declName (publicationRelation p)).name
-           ++ " " ++ joinBy "," (map (userNameText . columnName) (neToList (publicationColumns p)))
-           ++ " " ++ joinBy ";" (map (\k => joinBy "," (map (userNameText . columnName) (neToList k))) (neToList (publicationKeys p)))
-           ++ " " ++ joinBy "," (map (\(r, u) => userNameText r ++ "." ++ userNameText u) (neToList (publicationRecipients p)))
+  Right (s ** _) => case declarations (envOf s) KPublication of
+    [p] => (declName (envOf s) (publicationRelation s p)).name
+           ++ " " ++ joinBy "," (map (userNameText . columnName s) (neToList (publicationColumns s p)))
+           ++ " " ++ joinBy ";" (map (\k => joinBy "," (map (userNameText . columnName s) (neToList k))) (neToList (publicationKeys s p)))
+           ++ " " ++ joinBy "," (map (\(r, u) => userNameText r ++ "." ++ userNameText u) (neToList (publicationRecipients s p)))
     _ => "not one publication"
   Left e => e
 
@@ -349,10 +358,10 @@ withImport installation key =
 -- The imported relation's source and its column's role, as the catalogue holds them.
 importOfText : (0 pg : Pg19Assumed) -> String -> String
 importOfText pg text = case (checked pg) text of
-  Right (s ** _) => case lookupDecl s DeclRelation "Zone" of
-    Found r => case definition r of
+  Right (s ** adm) => case lookupName (admissionNames adm) KRelation "Zone" of
+    Found r => case definition s r of
       ImportedFrom src => userNameText src.installation ++ " " ++ src.publication.schema.schemaText ++ "." ++ src.publication.name
-                          ++ " " ++ joinBy "," (map (\c => userNameText (columnName c) ++ " " ++ roleText (columnRole c)) (neToList (columns r)))
+                          ++ " " ++ joinBy "," (map (\c => userNameText (columnName s c) ++ " " ++ roleText (columnRole s c)) (neToList (columns s r)))
       _ => "not imported"
     Missing => "no Zone"
   Left e => e
@@ -360,17 +369,17 @@ importOfText pg text = case (checked pg) text of
 -- The one publication's digest, or the refusal.
 digestOfText : (0 pg : Pg19Assumed) -> String -> String
 digestOfText pg text = case (checked pg) text of
-  Right (s ** _) => case publications s of
-    [p] => digestHex (publicationDefinition p)
+  Right (s ** _) => case declarations (envOf s) KPublication of
+    [p] => digestHex (publicationDefinition s p)
     _ => "not one publication"
   Left e => e
 
 -- The psql login's principals and the watch's query and freshness, as the catalogue holds them.
 psqlAndWatch : (0 pg : Pg19Assumed) -> String -> String
 psqlAndWatch pg text = case (checked pg) text of
-  Right (s ** _) => case (psqlLogins s, watches s) of
-    ([l], [w]) => joinBy "," (map (\d => (declName d).name) (neToList (psqlLoginPrincipals l))) ++ " " ++ (declName (watchQuery w)).name
-                  ++ " " ++ show (fst (watchFreshnessMillis w))
+  Right (s ** _) => case (declarations (envOf s) KPsqlLogin, declarations (envOf s) KWatch) of
+    ([l], [w]) => joinBy "," (map (\d => (declName (envOf s) d).name) (neToList (psqlLoginPrincipals s l))) ++ " " ++ (declName (envOf s) (watchQuery s w)).name
+                  ++ " " ++ show (fst (watchFreshnessMillis s w))
     _ => "not one psql login and one watch"
   Left e => e
 
@@ -449,30 +458,30 @@ withFold monoid step end = replaceFirst "\"constraints\":["
    ++ ",\"slots\":{\"count\":\"n\",\"owner\":\"Bag\"},\"writing\":{\"kind\":\"position\",\"order\":{\"kind\":\"unordered\"}}}},")
 
 -- A family's ordering, as text: its position, or `-` for a counted family.
-orderingText : FamilyOrdering s r -> String
-orderingText (PositionedAt c) = userNameText (columnName c)
-orderingText Unpositioned = "-"
+orderingText : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> FamilyOrdering s r -> String
+orderingText s (PositionedAt c) = userNameText (columnName s c)
+orderingText _ Unpositioned = "-"
 
 -- A fold's step, as text.
-stepText : FoldStep s r m -> String
-stepText StepOneEach = "one"
-stepText (StepOf _ c) = userNameText (columnName c)
+stepText : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> FoldStep s r m -> String
+stepText _ StepOneEach = "one"
+stepText s (StepOf _ c) = userNameText (columnName s c)
 
 -- The fold lineSum's and the sequence lines' checked roles, as text.
 familyOfText : (0 pg : Pg19Assumed) -> String -> String
 familyOfText pg text = case (checked pg) text of
   Left e => e
-  Right (s ** _) => case (lookupDecl s DeclConstraint "lines", lookupDecl s DeclConstraint "lineSum") of
-    (Found l, Found f) => case (constraintRole l, constraintRole f) of
+  Right (s ** adm) => case (lookupName (admissionNames adm) KConstraint "lines", lookupName (admissionNames adm) KConstraint "lineSum") of
+    (Found l, Found f) => case (constraintRole s l, constraintRole s f) of
       (SequenceOf q, FoldOf fd) =>
-        joinBy " " [ (declName q.member).name, (declName q.owner).name, orderingText q.ordering, userNameText (columnName q.count)
-                   , (declName fd.family).name, (case monoidWords of { MkWords _ word _ => word fd.monoid }), show (identity fd.admits)
-                   , stepText fd.step
-                   , case fd.pair of { NoRunning => "-"; Running b a => userNameText (columnName b) ++ "," ++ userNameText (columnName a) }
-                   , userNameText (columnName fd.end)
+        joinBy " " [ (declName (envOf s) q.member).name, (declName (envOf s) q.owner).name, orderingText s q.ordering, userNameText (columnName s q.count)
+                   , (declName (envOf s) fd.family).name, (case monoidWords of { MkWords _ word _ => word fd.monoid }), show (identity fd.admits)
+                   , stepText s fd.step
+                   , case fd.pair of { NoRunning => "-"; Running b a => userNameText (columnName s b) ++ "," ++ userNameText (columnName s a) }
+                   , userNameText (columnName s fd.end)
                    , show (length (checkedFolds s)), show (length (checkedSequences s))
-                   , case lookupDecl s DeclRelation "Line" of
-                       Found r => show (length (inclusionsOut r))
+                   , case lookupName (admissionNames adm) KRelation "Line" of
+                       Found r => show (length (inclusionsOut s r))
                        Missing => "?" ]
       _ => "not a sequence and a fold"
     _ => "no lines or lineSum"
@@ -552,7 +561,7 @@ main = do
   Right widened <- readFile "erasure/learner-widened.desc"
     | Left e => do putStrLn ("FAIL the widened erase fixture is unreadable: " ++ show e); exitFailure
   let fixture = case (checked pg) text of
-        Right (s ** _) => fixtureChecks s
+        Right (s ** adm) => fixtureChecks s adm
         Left e => [("the e2e fixture is admitted (" ++ e ++ ")", False)]
       edits =
         [ ("a bool written as the transaction time is refused GZ0216 at its attribute",

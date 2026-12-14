@@ -10,6 +10,7 @@
 ||| holds; a relation no watch scans gets none and its writes append nothing.
 |||
 ||| Refused, at the watch:
+||| - a scan of an imported relation: its publisher's changes cannot trigger this installation's watches;
 ||| - a read over the transaction time (WatchReadsClock), in its plan or a derived body under it: time passing is no
 |||   change a write makes;
 ||| - a call to a declared function that is not immutable (WatchCallsFunction), in its plan or a derived body under it:
@@ -39,8 +40,8 @@ import Grizzle.Logical.Build
 -- What a plan reads
 --------------------------------------------------------------------------------
 
--- What a term reads that no write changes: the transaction time, or a declared function's body.
-data Foreign = AtClock | Calls String
+-- Reads whose changes this installation's writes cannot account for.
+data Foreign = AtClock | Calls String | ImportedRows
 
 mutual
   exprForeign : Expr ctx tp -> List Foreign
@@ -232,9 +233,7 @@ basesOf s Z r = Internal (MkIce InCheckWatch (FuelRanOut FuelDerivedDepth))
 basesOf s (S fuel) r = case definition s r of
   BaseInsertOnly _ => Done (MkUnder [r] [])
   BaseMutable _ _ => Done (MkUnder [r] [])
-  -- a read of an imported relation is refused by Check.Program until the barrier views land, so no watched read
-  -- reaches one
-  ImportedFrom _ => Internal (MkIce InCheckWatch (Unproduced ShapeImportedRead (SubjectRelation (declName (envOf s) r))))
+  ImportedFrom _ => Done (MkUnder [] [ImportedRows])
   DerivedBody _ =>
     let reads = derivedReadsOf s r in
     mapOutcome (\us => MkUnder (concatMap (\(MkUnder bs _) => bs) us)
@@ -331,9 +330,9 @@ public export
 FunctionVolatility : Type
 FunctionVolatility = String -> Lookup Desc.Ast.Volatility
 
--- Each foreign read, refused: the transaction time; a call to a function that is not immutable (a stable or volatile
--- body may read relations or the clock; an immutable one reads only its arguments).
+-- An immutable function reads only its arguments. A stable or volatile body may read relations or the clock.
 refusalsOf : (s : CheckedSchema) -> FunctionVolatility -> Decl (envOf s) KWatch -> Foreign -> Outcome (List Refusal)
+refusalsOf s _ w ImportedRows = Done [MkRefusal (InDescription (declAt (envOf s) w)) (NotImplemented ReadOfImported)]
 refusalsOf s _ w AtClock = Done [MkRefusal (InDescription (declAt (envOf s) w)) (WatchReadsClock (declName (envOf s) w))]
 refusalsOf s vol w (Calls f) = case vol f of
   Found VolatilityImmutable => Done []
@@ -365,8 +364,7 @@ checkWatch s vol w read = andThen (planReads read) (\nodes =>
         DerivedBody _ => mapOutcome (\(MkUnder bases fs) => (map (\b => MkScan b Whole) bases, fs)) (basesOf s fuel r)
         BaseInsertOnly _ => mapOutcome (\rt => ([MkScan r rt], [])) (routeOf s r bs)
         BaseMutable _ _ => mapOutcome (\rt => ([MkScan r rt], [])) (routeOf s r bs)
-        -- Check.Program refuses a read of an imported relation until the barrier views land
-        ImportedFrom _ => Internal (MkIce InCheckWatch (Unproduced ShapeImportedRead (SubjectRelation q)))
+        ImportedFrom _ => Done ([], [ImportedRows])
 
 ||| One relation that carries a change relation, with its route columns: every column some scan of some watch binds,
 ||| each once, in heading order. A relation that no scan binds holds the transaction alone.

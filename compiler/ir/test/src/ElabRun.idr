@@ -197,7 +197,7 @@ nameOf n c = pack (c :: replicate (minus n 1) 'x')
 -- A derived relation Totals over Item grouping by its id and taking its max, each under a head of `n` bytes: the
 -- aggregation's inner relation names each by its head (its prefixed names, k_ and a_, are gone).
 groupedAt : Nat -> String
-groupedAt n = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"arg\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},\"fn\":\"max\",\"kind\":\"aggregate\"},\"name\":\"" ++ nameOf n 'm' ++ "\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"" ++ nameOf n 'g' ++ "\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"" ++ nameOf n 'g' ++ "\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"" ++ nameOf n 'm' ++ "\",\"type\":{\"kind\":\"int4\"}}],\"key\":{\"attributes\":[\"" ++ nameOf n 'g' ++ "\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"Totals\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":12}"
+groupedAt n = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"arg\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},\"fn\":\"max\",\"kind\":\"aggregate\"},\"name\":\"" ++ nameOf n 'm' ++ "\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"" ++ nameOf n 'g' ++ "\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"" ++ nameOf n 'g' ++ "\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"" ++ nameOf n 'm' ++ "\",\"type\":{\"kind\":\"int4\"}}],\"key\":{\"attributes\":[\"" ++ nameOf n 'g' ++ "\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"Totals\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":19}"
 
 -- The fixture's query reading a third atom, its relation parameter `rows` of one int4 attribute of `n` bytes, its
 -- selection a semijoin over Item: a correlated rule, whose binding row holds every attribute of every atom.
@@ -263,37 +263,26 @@ describe Admitted = "admitted"
 describe (RefusedWith rs) = "refused: " ++ joinBy "; " (map snd rs)
 describe (Failed m) = "failed: " ++ m
 
--- The fixture importing `Zone` (id int4, keyed by id) from Qti's publication Qti.items.
+-- The fixture importing `Zone` (Item's heading, keyed by id) from Qti's publication Qti.items.
 withZone : String -> String
 withZone = replaceFirst "\"name\":\"Tag\"}],\"snapshots\":[],\"sums\":"
-  ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"key\":[\"id\"],\"kind\":\"imported\","
+  ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"}},{\"name\":\"title\",\"type\":{\"bytes\":{\"bytes\":200,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}],\"key\":[\"id\"],\"kind\":\"imported\","
     ++ "\"source\":{\"definition\":\"62bf8397d69e5277b89dc54e976d0819aca1ee7695197733088bc1b651e1c26b\",\"installation\":\"Qti\",\"publication\":\"items\",\"publicationSchema\":\"Qti\"}},"
     ++ "\"name\":\"Zone\"}],\"snapshots\":[],\"sums\":")
-
--- An imported relation in a program: each edit of the fixture importing Zone, and the node a refusal stands at with a
--- text its message holds.
-importCases : List (String, String -> String, JsonPath, String)
-importCases =
-  [ ("an insert into an imported relation is refused for good at its relation",
-      replaceFirst "\"relation\":\"Tag\",\"tuples\"" "\"relation\":\"Zone\",\"tuples\"" . withZone,
-      [AtKey "schemas", AtIndex 0, AtKey "updatePrograms", AtIndex 0, AtKey "changes", AtIndex 0, AtKey "relation"],
-      "is imported: its rows are its publisher's")
-  , ("a query's atom over an imported relation is refused until the barrier views land",
-      replaceFirst "\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}" "\"source\":{\"kind\":\"relation\",\"name\":\"Zone\"}" . withZone,
-      [AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex 1, AtKey "source"],
-      "a read of an imported relation") ]
 
 -- Edits of the fixture, each answered as `holds` reads it.
 editCases : List (String, String -> String, Lookup (JsonPath, String))
 editCases =
-  [ ("a correlated rule over a relation parameter with a 62-byte attribute is admitted (its binding row names positions, never an ICE)",
+  [ ("an insert into an imported relation is refused for good at its relation",
+      replaceFirst "\"relation\":\"Tag\",\"tuples\"" "\"relation\":\"Zone\",\"tuples\"" . withZone,
+      Found ([AtKey "schemas", AtIndex 0, AtKey "updatePrograms", AtIndex 0, AtKey "changes", AtIndex 0, AtKey "relation"],
+             "is imported: its rows are its publisher's"))
+  , ("a query may read an imported relation at its declared heading",
+      replaceFirst "\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}" "\"source\":{\"kind\":\"relation\",\"name\":\"Zone\"}" . withZone,
+      Missing)
+  , ("a correlated rule over a relation parameter with a 62-byte attribute is admitted (its binding row names positions, never an ICE)",
       correlatedOverParam 62, Missing)
   , ("control: the same rule over a 1-byte attribute is admitted", correlatedOverParam 1, Missing) ]
-
--- The refusals hold one at `p` whose message holds `t`.
-refusedSomeAt : Answer -> JsonPath -> String -> Bool
-refusedSomeAt (RefusedWith rs) p t = any (\(q, m) => q == p && isInfixOf t m) rs
-refusedSomeAt _ _ _ = False
 
 ||| Each case's answer checked against its expectation; True when every one holds.
 export covering
@@ -312,14 +301,9 @@ elabChecks = do
           ok = holds a expected
       putStrLn ((if ok then "ok   " else "FAIL ") ++ label ++ " (" ++ describe a ++ ")")
       pure ok) wholeCases
-  imports <- traverse (\(label, edit, p, t) => do
-      let a = (answer pg) (edit text)
-          ok = refusedSomeAt a p t
-      putStrLn ((if ok then "ok   " else "FAIL ") ++ label ++ " (" ++ describe a ++ ")")
-      pure ok) importCases
   edits <- traverse (\(label, edit, expected) => do
       let a = (answer pg) (edit text)
           ok = holds a expected
       putStrLn ((if ok then "ok   " else "FAIL ") ++ label ++ " (" ++ describe a ++ ")")
       pure ok) editCases
-  pure (all id (results ++ wholes ++ imports ++ edits))
+  pure (all id (results ++ wholes ++ edits))
