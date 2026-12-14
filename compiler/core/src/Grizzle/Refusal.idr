@@ -558,6 +558,72 @@ data BesideConflict : Type where
   BesideNotRobust : (relation : String) -> BesideConflict
   BesideRowCycle : (relations : NonEmpty String) -> BesideConflict
 
+||| Which literal of the description is invalid.
+public export
+data LiteralSite : Type where
+  LiteralNumeric : LiteralSite
+  LiteralRowBound : LiteralSite
+  LiteralByteBound : LiteralSite
+  LiteralTakeCount : LiteralSite
+  LiteralWatchFreshness : LiteralSite
+
+||| What bears a name an author left empty.
+public export
+data NameBearer : Type where
+  BearsRelation : NameBearer
+  BearsRelationParameter : NameBearer
+  BearsSchemaLayer : NameBearer
+  BearsBaseLayer : NameBearer
+  BearsClaimsDeclaration : NameBearer
+  BearsConfirmationField : NameBearer
+  BearsConstraint : NameBearer
+  BearsFunction : NameBearer
+  BearsLockGroup : NameBearer
+  BearsLoginRole : NameBearer
+  BearsNamedType : NameBearer
+  BearsNestedRelation : NameBearer
+  BearsPrincipal : NameBearer
+  BearsProjectedAttribute : NameBearer
+  BearsPsqlLogin : NameBearer
+  BearsQuery : NameBearer
+  BearsReadBack : NameBearer
+  BearsRefinementType : NameBearer
+  BearsSumType : NameBearer
+  BearsSumTag : NameBearer
+  BearsTokenClaim : NameBearer
+  BearsWatch : NameBearer
+  BearsAttribute : NameBearer
+  BearsEndpoint : NameBearer
+  BearsEnumeratedType : NameBearer
+  BearsEnumeratedValue : NameBearer
+  BearsExpectedArm : NameBearer
+  BearsUpdateProgram : NameBearer
+
+||| What is given empty where at least one is needed.
+public export
+data EmptySubject : Type where
+  NameOfBearer : NameBearer -> EmptySubject
+  TermsOfSide : EmptySubject
+  LoginPrincipals : EmptySubject
+  McpEndpointTools : EmptySubject
+  HttpEndpointRoutes : EmptySubject
+  RelationParameterAttributes : EmptySubject
+  UpdateProgramChanges : (program : QualName) -> EmptySubject
+  AtomBindingVariable : (variable : Name) -> EmptySubject
+  RuleProjection : EmptySubject
+  EnumeratedValues : (enumeration : QualName) -> EmptySubject
+  SumArms : (sum : QualName) -> EmptySubject
+  RelationAttributes : EmptySubject
+  ConstantHeading : EmptySubject
+  LockGroupKey : EmptySubject
+  OrderTerms : EmptySubject
+  TakeTuples : EmptySubject
+  ClaimsAttributes : EmptySubject
+  HeadingOfDerived : EmptySubject
+  RelationParameterHeading : EmptySubject
+  FunctionTuples : EmptySubject
+  QueryArgument : (argument : Name) -> (query : Name) -> EmptySubject
+
 ||| A construct this engine does not implement yet, one arm each, carrying what its message names.
 public export
 data Unimplemented : Type where
@@ -933,9 +999,9 @@ data RefusalKind : Type where
   NotImplemented : (construct : Unimplemented) -> RefusalKind
   -- GZ01xx: declarations and names
   ||| Nothing given where at least one is needed: an empty name, a key, heading or tool list with no member.
-  NothingGiven : (what : String) -> RefusalKind
+  NothingGiven : (what : EmptySubject) -> RefusalKind
   ||| A literal the schema description cannot hold.
-  InvalidLiteral : (what : String) -> (fault : LiteralFault) -> RefusalKind
+  InvalidLiteral : (what : LiteralSite) -> (fault : LiteralFault) -> RefusalKind
   ||| A name no declaration of the kind declares.
   UnknownDeclaration : (kind : DeclKind) -> (name : String) -> (nearest : Nearest) -> RefusalKind
   ||| A name PostgreSQL cannot hold as an identifier: past NAMEDATALEN - 1 bytes.

@@ -72,14 +72,14 @@ distinctAttributes at names = case firstTwice names of
 ||| An author's name, refused at its declaration if empty (`what` names its bearer with its article: "a relation",
 ||| "an attribute").
 export
-nameOf : DeclPath -> (what : String) -> String -> Outcome Name
+nameOf : DeclPath -> (what : NameBearer) -> String -> Outcome Name
 nameOf at what s = case mkName s of
   IsName n => Done n
-  EmptyName => refuseAt at (NothingGiven ("the name of " ++ what))
+  EmptyName => refuseAt at (NothingGiven (NameOfBearer what))
 
 ||| An author's integer, refused at its declaration outside the format's range.
 export
-safeOf : DeclPath -> (what : String) -> Integer -> Outcome SafeInt
+safeOf : DeclPath -> (what : LiteralSite) -> Integer -> Outcome SafeInt
 safeOf at what n = case mkSafeInt n of
   IsSafeInt i => Done i
   OutOfRange => refuseAt at (InvalidLiteral what (IntegerOutsideSafeRange n))
@@ -339,11 +339,11 @@ patternDescs (p :: ps) = Grizzle.Desc.Ast.MkPattern (source p) (flags p) :: patt
 export
 boundDesc : DeclPath -> MaxBytes -> Outcome ByteBoundDesc
 boundDesc _ NoMaxBytes = Done BytesUnbounded
-boundDesc at (AtMostBytes n) = mapOutcome BytesAtMost (safeOf at "a byte bound" (natToInteger n))
+boundDesc at (AtMostBytes n) = mapOutcome BytesAtMost (safeOf at LiteralByteBound (natToInteger n))
 
 subsetDesc : DeclPath -> EnumOnly -> Outcome EnumSubsetDesc
 subsetDesc _ EveryValue = Done SubsetEvery
-subsetDesc at (OnlyValues vs) = mapOutcome SubsetSome (gatherNE (nameOf at "an enumerated type's value") vs)
+subsetDesc at (OnlyValues vs) = mapOutcome SubsetSome (gatherNE (nameOf at BearsEnumeratedValue) vs)
 
 endpointDesc : RangeEndpoint b -> TypeDesc
 endpointDesc OverInt4 = TypeScalar ScalarInt4
@@ -353,7 +353,7 @@ endpointDesc OverDate = TypeScalar ScalarDate
 endpointDesc OverTimestamp = TypeScalar ScalarTimestamp
 
 declNameOf : DeclPath -> TypeDecl -> Outcome Name
-declNameOf at d = nameOf at "a named type" (name (typeQual d))
+declNameOf at d = nameOf at BearsNamedType (name (typeQual d))
 
 ||| The description of an attribute type; `at` is the declaration it stands in, where its refusals are reported.
 export
@@ -388,7 +388,7 @@ typeDesc at (FSet e) = mapOutcome TypeSet (declNameOf at (enumerationDecl e))
 ||| An attribute of a sum arm, a claims record, a parameter list or a stated heading: its name and type.
 export
 attributeDesc : DeclPath -> String -> FieldType t -> Outcome AttributeDesc
-attributeDesc at s t = lift2 MkAttribute (nameOf at "an attribute" s) (typeDesc at t)
+attributeDesc at s t = lift2 MkAttribute (nameOf at BearsAttribute s) (typeDesc at t)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A heading's attributes with their description types

@@ -498,6 +498,72 @@ familyDoc f (FoldNotAccumulated a) = "the attribute " <+> quoted a <+> " the fol
 familyDoc f (FoldStartNotIdentity a) =
   "the accumulator " <+> quoted a <+> " of the fold " <+> qual f <+> " does not start at its monoid's identity on its type"
 
+||| Which literal is invalid, as its message names it.
+public export
+literalSiteDoc : LiteralSite -> Doc
+literalSiteDoc LiteralNumeric = "numeric literal"
+literalSiteDoc LiteralRowBound = "row bound of a function"
+literalSiteDoc LiteralByteBound = "byte bound"
+literalSiteDoc LiteralTakeCount = "count of a take"
+literalSiteDoc LiteralWatchFreshness = "freshness of a watch"
+
+||| What bears an empty name, with its article.
+public export
+nameBearerDoc : NameBearer -> Doc
+nameBearerDoc BearsRelation = "a relation"
+nameBearerDoc BearsRelationParameter = "a relation parameter"
+nameBearerDoc BearsSchemaLayer = "a schema layer"
+nameBearerDoc BearsBaseLayer = "a base layer"
+nameBearerDoc BearsClaimsDeclaration = "a claims declaration"
+nameBearerDoc BearsConfirmationField = "a confirmation field"
+nameBearerDoc BearsConstraint = "a constraint"
+nameBearerDoc BearsFunction = "a function"
+nameBearerDoc BearsLockGroup = "a lock group"
+nameBearerDoc BearsLoginRole = "a login role"
+nameBearerDoc BearsNamedType = "a named type"
+nameBearerDoc BearsNestedRelation = "a nested relation"
+nameBearerDoc BearsPrincipal = "a principal"
+nameBearerDoc BearsProjectedAttribute = "a projected attribute"
+nameBearerDoc BearsPsqlLogin = "a psql login"
+nameBearerDoc BearsQuery = "a query"
+nameBearerDoc BearsReadBack = "a read-back"
+nameBearerDoc BearsRefinementType = "a refinement type"
+nameBearerDoc BearsSumType = "a sum type"
+nameBearerDoc BearsSumTag = "a sum type's tag"
+nameBearerDoc BearsTokenClaim = "a token claim"
+nameBearerDoc BearsWatch = "a watch"
+nameBearerDoc BearsAttribute = "an attribute"
+nameBearerDoc BearsEndpoint = "an endpoint"
+nameBearerDoc BearsEnumeratedType = "an enumerated type"
+nameBearerDoc BearsEnumeratedValue = "an enumerated type's value"
+nameBearerDoc BearsExpectedArm = "an expected arm"
+nameBearerDoc BearsUpdateProgram = "an update program"
+
+||| What is given empty, as its message names it.
+public export
+emptySubjectDoc : EmptySubject -> Doc
+emptySubjectDoc (NameOfBearer b) = "the name of " <+> nameBearerDoc b
+emptySubjectDoc TermsOfSide = "the terms of a side"
+emptySubjectDoc LoginPrincipals = "the principals of a login"
+emptySubjectDoc McpEndpointTools = "the tools of an MCP endpoint"
+emptySubjectDoc HttpEndpointRoutes = "the routes of an HTTP endpoint"
+emptySubjectDoc RelationParameterAttributes = "the attributes of a relation parameter"
+emptySubjectDoc (UpdateProgramChanges q) = "the changes of the update program " <+> Quote (QName q.name)
+emptySubjectDoc (AtomBindingVariable v) = "an atom binding the variable " <+> Quote (QName v.text)
+emptySubjectDoc RuleProjection = "the projection of a rule"
+emptySubjectDoc (EnumeratedValues q) = "the values of the enumerated type " <+> Quote (QName q.name)
+emptySubjectDoc (SumArms q) = "the arms of the sum type " <+> Quote (QName q.name)
+emptySubjectDoc RelationAttributes = "the attributes of a relation"
+emptySubjectDoc ConstantHeading = "the heading of a constant relation"
+emptySubjectDoc LockGroupKey = "the key of a lock group"
+emptySubjectDoc OrderTerms = "the terms of an order"
+emptySubjectDoc TakeTuples = "the tuples a take keeps"
+emptySubjectDoc ClaimsAttributes = "the attributes of a claims record"
+emptySubjectDoc HeadingOfDerived = "the heading of a derived relation"
+emptySubjectDoc RelationParameterHeading = "the heading of a relation parameter"
+emptySubjectDoc FunctionTuples = "the tuples a function returns"
+emptySubjectDoc (QueryArgument a q) = "the argument " <+> Quote (QName a.text) <+> " of the query " <+> Quote (QName q.text)
+
 ||| An installed object's kind, as a message names it.
 public export
 objKindDoc : ObjKind -> Doc
@@ -831,11 +897,11 @@ unimplementedDoc (DenWriterOutsideLayer w) =
 public export
 refusalDoc : RefusalKind -> Doc
 refusalDoc (NotImplemented construct) = "this engine does not implement " <+> unimplementedDoc construct <+> " yet"
-refusalDoc (NothingGiven what) = "nothing is given for " <+> EngineText what <+> "; it needs at least one"
+refusalDoc (NothingGiven what) = "nothing is given for " <+> emptySubjectDoc what <+> "; it needs at least one"
 refusalDoc (InvalidLiteral what (IntegerOutsideSafeRange v)) =
-  "the " <+> EngineText what <+> " " <+> Numeral v <+> " is outside the safe integer range -(2^53 - 1) to 2^53 - 1; write it as an exact value"
+  "the " <+> literalSiteDoc what <+> " " <+> Numeral v <+> " is outside the safe integer range -(2^53 - 1) to 2^53 - 1; write it as an exact value"
 refusalDoc (InvalidLiteral what (NotADecimal t)) =
-  "the " <+> EngineText what <+> " " <+> Shown t <+> " is no decimal: write an optional minus, digits, and an optional point and digits"
+  "the " <+> literalSiteDoc what <+> " " <+> Shown t <+> " is no decimal: write an optional minus, digits, and an optional point and digits"
 refusalDoc (InclusionDependencyArity from to) =
   "the sides of this inclusion dependency name " <+> numNat from <+> " and " <+> numNat to <+> " attributes; they need one arity"
 refusalDoc (UnknownDeclaration k n near) = "no " <+> KindWord k <+> " is named " <+> quoted n <+> nearest near

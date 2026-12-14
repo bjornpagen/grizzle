@@ -70,7 +70,7 @@ export
 nest : RelExpr ps outH -> String -> Cardinality -> (Outer outH -> RelExpr ps childH) -> RelExpr ps outH
 nest e n c child =
   let ch = child MkOuter in
-  MkRelExpr (\at => lift3 (\d, nm, cd => RelNest d nm c cd) (relExprDesc e at) (nameOf at "a nested relation" n)
+  MkRelExpr (\at => lift3 (\d, nm, cd => RelNest d nm c cd) (relExprDesc e at) (nameOf at BearsNestedRelation n)
     (relExprDesc ch at))
     (relExprUses e <+> relExprUses ch)
 
@@ -95,7 +95,7 @@ export
 orderBy : RelExpr ps outH -> (Row (InTuple outH) outH -> List (OrderTerm outH)) -> RelExpr ps outH
 orderBy e terms =
   MkRelExpr (\at => case terms TupleRow of
-      [] => refuseAt at (NothingGiven "the terms of an order")
+      [] => refuseAt at (NothingGiven OrderTerms)
       (t :: ts) => mapOutcome (\d => RelOrder d (neMap orderingDesc (MkNonEmpty t ts))) (relExprDesc e at))
     (relExprUses e)
 
@@ -106,8 +106,8 @@ data TakeCount : (0 ps : RelHeading) -> Type where
   ByParam : Col ps n TyNatural -> TakeCount ps
 
 countDesc : DeclPath -> TakeCount ps -> Outcome CountDesc
-countDesc at (Tuples Z) = refuseAt at (NothingGiven "the tuples a take keeps")
-countDesc at (Tuples n) = mapOutcome CountLiteral (safeOf at "a take's count" (natToInteger n))
+countDesc at (Tuples Z) = refuseAt at (NothingGiven TakeTuples)
+countDesc at (Tuples n) = mapOutcome CountLiteral (safeOf at LiteralTakeCount (natToInteger n))
 countDesc _ (ByParam c) = Done (CountParam (colName c))
 
 ||| The first `count` tuples of the ordered result (`.take(n)`).
@@ -152,7 +152,7 @@ paramDescs at (MkParams types rels) =
     (lift2 (++)
       (mapOutcome (map (\(MkAttribute n t) => MkParam n (ParamScalar t))) (attributeDescs at types))
       (gatherAll (\(MkAnyRelationParam p) => lift2 (\n, h => MkParam n (ParamRelation h))
-                    (nameOf at "a relation parameter" (name (paramQual p))) (paramHeading p at)) rels))
+                    (nameOf at BearsRelationParameter (name (paramQual p))) (paramHeading p at)) rels))
     (\ds => mapOutcome (const ds) (distinctAttributes at (map (\(MkParam n _) => text n) ds)))
 
 export
@@ -172,7 +172,7 @@ record Query (0 q : QualName) (0 ps : RelHeading) (0 outH : RelHeading) where
 queryOf : {q : QualName} -> Cardinality -> Layer (schema q) -> {ps : RelHeading} -> Params' ps -> RelExpr ps outH -> Query q ps outH
 queryOf c _ ps body =
   let at = pathOf DeclQuery q
-      n = nameOf at "a query" (name q) in
+      n = nameOf at BearsQuery (name q) in
   MkQueryDecl n
     (MkDecl at (lift3 (\nm, pd, b => NodeQuery (MkQuery nm c pd b)) n (paramDescs at ps) (relExprDesc body at))
       (paramsUses ps <+> relExprUses body))
@@ -200,9 +200,9 @@ derivedRelationKeyed :
 derivedRelationKeyed h body key =
   let at = relationPath h
       typed = ruleTyped body at
-      heading = andThen typed (headingDescs at "the heading of a derived relation") in
+      heading = andThen typed (headingDescs at HeadingOfDerived) in
   MkRelationDecl typed [] (colsNames (key TupleRow))
     (MkDecl at
       (lift3 (\n, hd, r => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd (RelRules (MkNonEmpty r [])))))
-        (nameOf at "a relation" (name (headingRelation h))) heading (ruleDesc body at))
+        (nameOf at BearsRelation (name (headingRelation h))) heading (ruleDesc body at))
       (ruleUses body))

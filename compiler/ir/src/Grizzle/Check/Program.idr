@@ -1017,7 +1017,7 @@ argumentsOf at envA ctx cq bind =
     param : (Nat, ParamDesc) -> Outcome (Name, AnyExpr ctx)
     param (j, MkParam n (ParamScalar t)) =
       case findFirst (\(_, MkArgument m _) => m.text == n.text) (indexed bind) of
-        Missing => refuse (under at [AtKey "bind"]) (NothingGiven ("the argument " ++ nameText n ++ " of the query " ++ nameText cq.desc.name))
+        Missing => refuse (under at [AtKey "bind"]) (NothingGiven (QueryArgument n cq.desc.name))
         Found (k, MkArgument _ v) =>
           let atArg = under envA [AtKey "bind", AtIndex k] in
           andThen (both (typeIn (envCat at) (cq.at ++ [AtKey "params", AtIndex j, AtKey "type", AtKey "type"]) t)

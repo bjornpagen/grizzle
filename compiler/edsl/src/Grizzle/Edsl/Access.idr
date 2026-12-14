@@ -102,7 +102,7 @@ export
 principal : {q : QualName} -> Layer (schema q) -> Names -> Names -> Names -> List Release -> Names -> Principal q
 principal _ cl reads updates releases hidden =
   let at = pathOf DeclPrincipal q
-      n = nameOf at "a principal" (name q) in
+      n = nameOf at BearsPrincipal (name q) in
   MkPrincipalDecl n
     (MkDecl at
       (Done (\nm, c, rs, us, rel, hid => NodePrincipal (MkPrincipal nm c rs us rel hid))
@@ -187,7 +187,7 @@ record LoginRole (0 q : QualName) where
 
 principalNames : DeclPath -> Names -> Outcome (NonEmpty Name)
 principalNames at ps = andThen (gatherAll id (namesOf ps)) (\ns => case ns of
-  [] => refuseAt at (NothingGiven "the principals of a login")
+  [] => refuseAt at (NothingGiven LoginPrincipals)
   (p :: rest) => Done (MkNonEmpty p rest))
 
 ||| `loginRole "web" Qti [author] 20 2000` (`g.loginRole`): its most connections and its calls' deadline in
@@ -198,7 +198,7 @@ loginRole :
   {auto 0 pool : isPositiveSafe connections = True} -> {auto 0 latency : isPositiveSafe slaMillis = True} -> LoginRole q
 loginRole _ ps connections slaMillis {pool} {latency} =
   let at = pathOf DeclLoginRole q
-      n = nameOf at "a login role" (name q) in
+      n = nameOf at BearsLoginRole (name q) in
   MkLoginRoleDecl n
     (MkDecl at
       (lift2 (\nm, pns => NodeLoginRole (MkLoginRole nm pns (MkPositiveInt connections pool) (MkPositiveInt slaMillis latency)))
@@ -218,7 +218,7 @@ psqlLogin : {q : QualName} -> Layer (schema q) -> Names -> (connections : Intege
          -> PsqlLogin q
 psqlLogin _ ps connections {pool} =
   let at = pathOf DeclPsqlLogin q
-      n = nameOf at "a psql login" (name q) in
+      n = nameOf at BearsPsqlLogin (name q) in
   MkPsqlLoginDecl n
     (MkDecl at (lift2 (\nm, pns => NodePsqlLogin (MkPsqlLogin nm pns (MkPositiveInt connections pool))) n (principalNames at ps))
       neutral)
@@ -237,8 +237,8 @@ watch qry freshnessMillis =
   let at = pathOf DeclWatch q in
   MkWatchDecl
     (MkDecl at
-      (lift3 (\nm, qn, f => NodeWatch (MkWatch nm qn f)) (nameOf at "a watch" (name q)) (queryName qry)
-        (safeOf at "the freshness of a watch" freshnessMillis))
+      (lift3 (\nm, qn, f => NodeWatch (MkWatch nm qn f)) (nameOf at BearsWatch (name q)) (queryName qry)
+        (safeOf at LiteralWatchFreshness freshnessMillis))
       neutral)
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -292,10 +292,10 @@ confirmDesc at (Elicit m fs) =
     fieldName (TextField n _ _) = n
     fieldName (ChoiceField n _ _ _) = n
     field : ConfirmField -> Outcome ConfirmFieldDesc
-    field (BooleanField n t d) = mapOutcome (\x => FieldBoolean x t d) (nameOf at "a confirmation field" n)
-    field (TextField n t d) = mapOutcome (\x => FieldText x t d) (nameOf at "a confirmation field" n)
+    field (BooleanField n t d) = mapOutcome (\x => FieldBoolean x t d) (nameOf at BearsConfirmationField n)
+    field (TextField n t d) = mapOutcome (\x => FieldText x t d) (nameOf at BearsConfirmationField n)
     field (ChoiceField n t d os) =
-      lift2 (\x, _ => FieldChoice x t d os) (nameOf at "a confirmation field" n)
+      lift2 (\x, _ => FieldChoice x t d os) (nameOf at BearsConfirmationField n)
         (distinctAttributes at (map value (neToList os)))
 
 export
@@ -353,12 +353,12 @@ mcp _ title description apps tools sqlTools resources =
       sqlToolDesc = \(MkSqlTool' l b ok a) => lift2 (\ln, an => MkSqlTool ln (MkPositiveInt b ok) an) (psqlLoginName l) (programName a)
       toolDesc = \(MkTool' prog ti c ui) => lift2 (\pn, cd => MkTool pn ti cd ui) (programNameOf prog) (confirmDesc at c)
       built = case tools of
-                [] => refuseAt at (NothingGiven "the tools of an MCP endpoint")
+                [] => refuseAt at (NothingGiven McpEndpointTools)
                 (t :: rest) => gatherNE toolDesc (MkNonEmpty t rest) in
   MkEndpointDecl
     (MkDecl at
       (Done (\nm, ts, qs => NodeEndpoint (EndpointMcp nm title description apps ts qs resources))
-        <**> nameOf at "an endpoint" (name q) <**> built
+        <**> nameOf at BearsEndpoint (name q) <**> built
         <**> gatherAll sqlToolDesc sqlTools)
       neutral)
 
@@ -387,12 +387,12 @@ http : {q : QualName} -> Layer (schema q) -> LoginRole lr -> Principal ps -> Lis
 http _ lr p routes =
   let at = pathOf DeclEndpoint q
       built = case routes of
-                [] => refuseAt at (NothingGiven "the routes of an HTTP endpoint")
+                [] => refuseAt at (NothingGiven HttpEndpointRoutes)
                 (r :: rest) => gatherNE routeDesc (MkNonEmpty r rest) in
   MkEndpointDecl
     (MkDecl at
       (Done (\nm, l, pr, rs => NodeEndpoint (EndpointHttp nm l pr rs))
-        <**> nameOf at "an endpoint" (name q) <**> loginRoleName lr <**> principalName p <**> built)
+        <**> nameOf at BearsEndpoint (name q) <**> loginRoleName lr <**> principalName p <**> built)
       neutral)
 
 -- ---------------------------------------------------------------------------------------------------------------

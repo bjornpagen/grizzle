@@ -67,14 +67,14 @@ record RelationParam (0 h : RelHeading) where
 export
 paramSource : RelationParam h -> Source ctx h
 paramSource p =
-    MkSource (paramTyped p) (\at, _ => mapOutcome SourceRelationParam (nameOf at "a relation parameter" (name (paramQual p))))
+    MkSource (paramTyped p) (\at, _ => mapOutcome SourceRelationParam (nameOf at BearsRelationParameter (name (paramQual p))))
       (paramUses p)
 
 ||| `relationParam DigestsH [sha256]`: a parameter that is a set of tuples of heading `h`, named by its heading.
 export
 relationParam : (h : RelHeading) -> TypeSpecs (headingAttributes h) -> RelationParam h
 relationParam h types =
-  MkRelationParam (headingRelation h) (Done types) (\at => headingDescs at "the heading of a relation parameter" types)
+  MkRelationParam (headingRelation h) (Done types) (\at => headingDescs at RelationParameterHeading types)
     (typesUsed (specsTypes types))
 
 ||| A recursive rule's own tuples, in its inductive rules.
@@ -194,7 +194,7 @@ varLeaf (MkVars i typed) c =
   MkVariable (MkBuilt
     (\at, sites => case siteOf vid sites of
        Found (MkSite atom a) => atomAttribute atom a
-       Missing => refuseAt at (NothingGiven ("an atom binding the variable " ++ attr)))
+       Missing => refuseAt at (NothingGiven (AtomBindingVariable (colName c))))
     (MkUses [vid] [] []) (IsVariable vid))
     (mapOutcome (\ts => typeAt ts (colHas c)) typed)
 
@@ -379,7 +379,7 @@ rule _ body =
     equalityDesc at sites (i, n, b) = lift2 (ExprCompare CompareEq) (atomAttribute i n) (build b at sites)
     projectedDesc : DeclPath -> Sites -> Projected -> Outcome ProjectedDesc
     projectedDesc at sites p =
-      lift2 MkProjected (nameOf at "a projected attribute" (projectedName p)) (projectedHead p at sites)
+      lift2 MkProjected (nameOf at BearsProjectedAttribute (projectedName p)) (projectedHead p at sites)
     described :
       Sites -> List AtomState -> List (List (Name, Built)) -> List (Nat, Name, Built) -> List Built -> List Projected ->
       Uses -> DeclPath -> Outcome RuleDesc
@@ -387,7 +387,7 @@ rule _ body =
       let atoms = gatherAll (atomDesc at sites) (zip as onAtoms)
           selection = lift2 (++) (gatherAll (equalityDesc at sites) equalities) (gatherAll (\b => build b at sites) sel)
           projection = case heads of
-            [] => refuseAt at (NothingGiven "the projection of a rule")
+            [] => refuseAt at (NothingGiven RuleProjection)
             (p :: ps) => gatherNE (projectedDesc at sites) (MkNonEmpty p ps) in
       lift3 MkRule atoms selection projection
 

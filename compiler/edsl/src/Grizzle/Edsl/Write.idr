@@ -44,7 +44,7 @@ inKey _ (Refused rs) = [Refused rs]
 inKey _ (Internal i) = [Internal i]
 
 headingOf : DeclPath -> List (Outcome AttributeDesc) -> Outcome (NonEmpty AttributeDesc)
-headingOf at [] = refuseAt at (NothingGiven "the attributes of a relation parameter")
+headingOf at [] = refuseAt at (NothingGiven RelationParameterAttributes)
 headingOf _ (a :: rest) = gatherNE id (MkNonEmpty a rest)
 
 ||| `tuplesOf "tuples" Alignment` (`{ tuples: g.tuplesOf(Alignment) }`): a relation parameter of the tuples an insert,
@@ -73,7 +73,7 @@ interface ChangeTuples (0 a : Type) (0 ps : RelHeading) | a where
 
 public export
 ChangeTuples (RelationParam h) ps where
-  tuplesDesc p at = mapOutcome TuplesParam (nameOf at "a relation parameter" (name (paramQual p)))
+  tuplesDesc p at = mapOutcome TuplesParam (nameOf at BearsRelationParameter (name (paramQual p)))
   tuplesUses p = paramUses p
 
 public export
@@ -122,7 +122,7 @@ delete = change ChangeDelete
 ||| A read-back (`u.readBack(name, read)`): a read the program answers with after its changes.
 export
 readBack : String -> RelExpr ps h -> Step ps
-readBack s e = ReadBackStep (\at => lift2 MkReadBack (nameOf at "a read-back" s) (relExprDesc e at)) (relExprUses e)
+readBack s e = ReadBackStep (\at => lift2 MkReadBack (nameOf at BearsReadBack s) (relExprDesc e at)) (relExprUses e)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Update programs
@@ -138,7 +138,7 @@ expected : Constraint q -> String -> ExpectedOutcome
 expected = MkExpectedOutcome
 
 expectedDesc : DeclPath -> ExpectedOutcome -> Outcome ExpectedDesc
-expectedDesc at (MkExpectedOutcome c arm) = lift2 MkExpected (constraintName c) (nameOf at "an expected arm" arm)
+expectedDesc at (MkExpectedOutcome c arm) = lift2 MkExpected (constraintName c) (nameOf at BearsExpectedArm arm)
 
 -- No two expected outcomes of one arm or one constraint.
 distinctExpected : DeclPath -> List ExpectedDesc -> Outcome (List ExpectedDesc)
@@ -175,9 +175,9 @@ updateProgram :
   List ExpectedOutcome -> UpdateProgram q ps
 updateProgram _ mode ps steps outcomes =
   let at = pathOf DeclUpdateProgram q
-      n = nameOf at "an update program" (name q)
+      n = nameOf at BearsUpdateProgram (name q)
       changes = case changesOf steps of
-                  [] => refuseAt at (NothingGiven ("the changes of the update program " ++ name q))
+                  [] => refuseAt at (NothingGiven (UpdateProgramChanges q))
                   (c :: cs) => gatherNE (\f => f at) (MkNonEmpty c cs)
       readBacks = andThen (gatherAll (\f => f at) (readBacksOf steps))
                     (\rs => mapOutcome (const rs) (distinctAttributes at (map (\(MkReadBack rn _) => text rn) rs)))

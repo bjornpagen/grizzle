@@ -72,7 +72,7 @@ refinement base =
       s = name q in
   MkRefinementDecl base
     (MkTypeDecl q DeclRefinement
-      (lift2 (\n, t => NodeRefinement (MkRefinement n t CheckNone)) (nameOf at "a refinement type" s) (typeDesc at base))
+      (lift2 (\n, t => NodeRefinement (MkRefinement n t CheckNone)) (nameOf at BearsRefinementType s) (typeDesc at base))
       (typeDecls base))
 
 ||| A refinement whose values also meet `check`, a predicate over the value (`checked`).
@@ -85,7 +85,7 @@ checkedRefinement base check =
   MkRefinementDecl base
     (MkTypeDecl q DeclRefinement
       (lift3 (\n, t, c => NodeRefinement (MkRefinement n t (CheckPredicate c)))
-        (nameOf at "a refinement type" s) (typeDesc at base) (exprDesc at check))
+        (nameOf at BearsRefinementType s) (typeDesc at base) (exprDesc at check))
       (typeDecls base ++ usedTypes (uses (built check))))
 
 ||| The attribute type of a refinement type.
@@ -99,15 +99,15 @@ enumerationOf st vs =
   let at = pathOf DeclEnumeration q
       s = name q
       values = case vs of
-                 [] => refuseAt at (NothingGiven ("the values of the enumerated type " ++ s))
-                 (v :: rest) => gatherNE (nameOf at "an enumerated type's value") (MkNonEmpty v rest)
+                 [] => refuseAt at (NothingGiven (EnumeratedValues q))
+                 (v :: rest) => gatherNE (nameOf at BearsEnumeratedValue) (MkNonEmpty v rest)
       ordered = \ns => case st of
                          Ordered => ValuesOrdered ns
                          Unordered => ValuesUnordered ns in
   MkEnumerationDecl
     (MkTypeDecl q DeclEnumeration
       (lift3 (\n, ns, _ => NodeEnumeration (MkEnumeration n (ordered ns)))
-        (nameOf at "an enumerated type" s) values (distinctAttributes at vs))
+        (nameOf at BearsEnumeratedType s) values (distinctAttributes at vs))
       [])
 
 ||| An enumerated type whose values are ordered as listed (`g.enumeration`).
@@ -147,7 +147,7 @@ armTypes (MkSumArmOf _ as) = concatMap (\(_, MkAnyType t) => typeDecls t) as
 armDesc : DeclPath -> SumArm -> Outcome SumArmDesc
 armDesc at (MkSumArmOf tag as) =
   lift3 (\t, ads, _ => MkSumArm t ads CheckNone)
-    (nameOf at "a sum type's tag" tag)
+    (nameOf at BearsSumTag tag)
     (gatherAll (\(n, MkAnyType ft) => attributeDesc at n ft) as)
     (distinctAttributes at (map fst as))
 
@@ -158,11 +158,11 @@ sum arms =
   let at = pathOf DeclSum q
       s = name q
       built = case arms of
-                [] => refuseAt at (NothingGiven ("the arms of the sum type " ++ s))
+                [] => refuseAt at (NothingGiven (SumArms q))
                 (a :: rest) => gatherNE (armDesc at) (MkNonEmpty a rest) in
   MkSumTypeDecl
     (MkTypeDecl q DeclSum
-      (lift3 (\n, as, _ => NodeSum (MkSumType n as)) (nameOf at "a sum type" s) built
+      (lift3 (\n, as, _ => NodeSum (MkSumType n as)) (nameOf at BearsSumType s) built
         (distinctAttributes at (map (\(MkSumArmOf t _) => t) arms)))
       (concatMap armTypes arms))
 
@@ -250,7 +250,7 @@ relationQual r = declName (declAt (relationDecl r))
 ||| The relation's name, as the description names it.
 export
 relationName : Relation m h -> Outcome Name
-relationName r = nameOf (declAt (relationDecl r)) "a relation" (name (relationQual r))
+relationName r = nameOf (declAt (relationDecl r)) BearsRelation (name (relationQual r))
 
 ||| A key's columns: at least one, distinct.
 public export
@@ -265,7 +265,7 @@ relationPath h = MkDeclPath DeclRelation (headingRelation h)
 baseAttributes : DeclPath -> {as : List Attribute} -> AttrSpecs h as -> List (Outcome BaseAttributeDesc)
 baseAttributes _ [] = []
 baseAttributes at {as = MkAttribute nm _ :: _} (SpecCons s rest) =
-  lift3 MkBaseAttribute (nameOf at "an attribute" (userNameText nm)) (typeDesc at (specType s)) (writingDesc at s)
+  lift3 MkBaseAttribute (nameOf at BearsAttribute (userNameText nm)) (typeDesc at (specType s)) (writingDesc at s)
     :: baseAttributes at rest
 
 attrSpecsTypes : AttrSpecs h as -> List TypeDecl
@@ -274,7 +274,7 @@ attrSpecsTypes (SpecCons s rest) = specTypes s ++ attrSpecsTypes rest
 
 -- A base relation's attributes, at least one.
 attributesNE : DeclPath -> List (Outcome a) -> Outcome (NonEmpty a)
-attributesNE at [] = refuseAt at (NothingGiven "the attributes of a relation")
+attributesNE at [] = refuseAt at (NothingGiven RelationAttributes)
 attributesNE _ (x :: xs) = gatherNE id (MkNonEmpty x xs)
 
 baseRelation :
@@ -286,7 +286,7 @@ baseRelation h wm specs key extra =
   MkRelationDecl (Done (typedOfAttrs specs)) (baseAttributes at specs) (colsNames (key TupleRow))
     (MkDecl at
       (lift3 (\n, w, as => NodeRelation (MkRelation n (DefinitionBase (colsNamesNE (key TupleRow)) w as)))
-        (nameOf at "a relation" (name q)) wm
+        (nameOf at BearsRelation (name q)) wm
         (attributesNE at (baseAttributes at specs)))
       (typesUsed (attrSpecsTypes specs ++ extra)))
 
@@ -351,7 +351,7 @@ vectListLen (_ :: xs) = cong S (vectListLen xs)
 valuesOf :
   DeclPath -> {as : List Attribute} -> TypeSpecs as -> List (Tuple as) ->
   Outcome (hd : NonEmpty AttributeDesc ** List (Vect (neLength hd) ValueDesc))
-valuesOf at [] _ = refuseAt at (NothingGiven "the heading of a constant relation")
+valuesOf at [] _ = refuseAt at (NothingGiven ConstantHeading)
 valuesOf at types@(_ :: _) tuples =
   lift2 headed (specsDescs at types) (gatherAll (tupleDesc at) tuples)
   where
@@ -371,12 +371,12 @@ public export
 lockGroup : {q : QualName} -> (keyH : RelHeading) -> TypeSpecs (headingAttributes keyH) -> FirstInsert -> Locking -> RetentionDesc -> LockGroup q
 lockGroup _ key fi lk rt =
   let at = pathOf DeclLockGroup q
-      n = nameOf at "a lock group" (name q) in
+      n = nameOf at BearsLockGroup (name q) in
   MkLockGroupDecl n
     (MkDecl at
       (lift2 (\nm, k => NodeLockGroup (MkLockGroup nm k fi lk rt)) n
         (andThen (attributeDescs at key) (\as => case as of
-           [] => refuseAt at (NothingGiven "the key of a lock group")
+           [] => refuseAt at (NothingGiven LockGroupKey)
            (a :: rest) => Done (MkNonEmpty a rest))))
       (typesUsed (specsTypes key)))
 
@@ -429,7 +429,7 @@ disclosed = Disclosed
 
 ||| A heading's attributes as the description states them, at least one (`what` names the heading for the refusal).
 export
-headingDescs : DeclPath -> (what : String) -> {as : List Attribute} -> TypeSpecs as -> Outcome (NonEmpty AttributeDesc)
+headingDescs : DeclPath -> (what : EmptySubject) -> {as : List Attribute} -> TypeSpecs as -> Outcome (NonEmpty AttributeDesc)
 headingDescs at what types =
   andThen (attributeDescs at types) (\ds => case ds of
     [] => refuseAt at (NothingGiven what)
@@ -446,7 +446,7 @@ constant h types key tuples =
   MkRelationDecl (Done types) [] (colsNames (key TupleRow))
     (MkDecl at
       (lift2 (\n, (hd ** vs) => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd (RelValues hd vs))))
-        (nameOf at "a relation" (name (headingRelation h))) (valuesOf at types tuples))
+        (nameOf at BearsRelation (name (headingRelation h))) (valuesOf at types tuples))
       (typesUsed (specsTypes types ++ concatMap tupleTypes tuples)))
 
 ||| What a function returns, as its type states it: a scalar of one type, or tuples of a heading.
@@ -475,7 +475,7 @@ fnOf :
   (DeclPath -> Outcome FnReturnsDesc) -> List TypeDecl -> Language -> Volatility -> String -> Fn q argsH r
 fnOf argTypes typedR returns retTypes lang vol body =
   let at = pathOf DeclFunction q
-      n = nameOf at "a function" (name q)
+      n = nameOf at BearsFunction (name q)
       params = attributeDescs at argTypes in
   MkFnDecl n (mapOutcome (map (\(Grizzle.Desc.Ast.MkAttribute pn _) => pn)) params) typedR
     (MkDecl at
@@ -498,13 +498,13 @@ relationFn :
   TypeSpecs (headingAttributes h) -> (rows : Nat) -> Language -> Volatility -> (body : String) -> Fn q argsH (TuplesOf h)
 relationFn argsH args h ret rows lang vol body =
   fnOf args (TuplesResult ret)
-    (\at => lift2 ReturnsRelation (headingDescs at "the tuples a function returns" ret) (positive at))
+    (\at => lift2 ReturnsRelation (headingDescs at FunctionTuples ret) (positive at))
     (specsTypes ret) lang vol body
   where
     positive : DeclPath -> Outcome PositiveInt
     positive at = case mkPositiveInt (natToInteger rows) of
       IsPositiveInt p => Done p
-      NotPositiveInt => refuseAt at (InvalidLiteral "row bound of a function" (IntegerOutsideSafeRange (natToInteger rows)))
+      NotPositiveInt => refuseAt at (InvalidLiteral LiteralRowBound (IntegerOutsideSafeRange (natToInteger rows)))
 
 namespace Args
   ||| A call's arguments: one term per parameter of the function, in its heading's order (`{ text: p.text }`).
@@ -559,7 +559,7 @@ attested = Attested
 
 claimsSourceDesc : DeclPath -> ClaimsSource -> Outcome ClaimsSourceDesc
 claimsSourceDesc _ FromToken = Done (SourceToken AtPayload)
-claimsSourceDesc at (FromTokenClaim c) = mapOutcome (SourceToken . AtClaim) (nameOf at "a token claim" c)
+claimsSourceDesc at (FromTokenClaim c) = mapOutcome (SourceToken . AtClaim) (nameOf at BearsTokenClaim c)
 claimsSourceDesc _ Attested = Done SourceAttested
 
 ||| A claims record of layer `sn` and heading `ch`: the attributes a principal's verified token (or the server's
@@ -577,10 +577,10 @@ claims : {sn : SchemaName} -> (ch : RelHeading) -> TypeSpecs (headingAttributes 
 claims ch types source =
   let s = name (headingRelation ch)
       at = pathOf DeclClaims (MkQualName sn s)
-      n = nameOf at "a claims declaration" s in
+      n = nameOf at BearsClaimsDeclaration s in
   MkClaimsDecl n
     (MkDecl at
-      (lift3 (\nm, as, src => NodeClaims (MkClaims nm as src)) n (headingDescs at "the attributes of a claims record" types)
+      (lift3 (\nm, as, src => NodeClaims (MkClaims nm as src)) n (headingDescs at ClaimsAttributes types)
         (claimsSourceDesc at source))
       (typesUsed (specsTypes types)))
 

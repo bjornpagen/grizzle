@@ -154,7 +154,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	// Emit.Codecs) and a claim's record, a renamed column (ApplyingColumnRename: Migrate.Auth), an installed object's key
 	// parts (ChangingInstalled, ReplacingInstalled, DroppingRetainedDependency, UnsafeStatement: Migrate.Draft, Ddl.Key) and
 	// a generation conflict's relations (BesideConflict: Analysis.Robust).
-	["compiler/core/src/Grizzle/Refusal.idr", 97],
+	["compiler/core/src/Grizzle/Refusal.idr", 95],
 	["compiler/core/src/Grizzle/Refusal/Format.idr", 4],
 	["compiler/core/src/Grizzle/TypeSpelling.idr", 8],
 	["compiler/core/src/Grizzle/Types.idr", 20],
@@ -193,8 +193,8 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/edsl/src/Grizzle/Edsl/Query.idr", 2],
 	["compiler/edsl/src/Grizzle/Edsl/Regex.idr", 10],
 	["compiler/edsl/src/Grizzle/Edsl/Rule.idr", 7],
-	["compiler/edsl/src/Grizzle/Edsl/Schema.idr", 13],
-	["compiler/edsl/src/Grizzle/Edsl/Type.idr", 9],
+	["compiler/edsl/src/Grizzle/Edsl/Schema.idr", 12],
+	["compiler/edsl/src/Grizzle/Edsl/Type.idr", 7],
 	["compiler/edsl/src/Grizzle/Edsl/Write.idr", 5],
 	["compiler/ir/src/Grizzle/Check/Catalogue.idr", 81],
 	["compiler/ir/src/Grizzle/Check/Claims.idr", 5],

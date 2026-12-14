@@ -31,7 +31,7 @@ Statement (schema q) (Constraint q) where
 constraintOf : {q : QualName} -> Disclosure -> Uses -> (DeclPath -> Outcome ConstraintRuleDesc) -> Constraint q
 constraintOf d u rule =
   let at = pathOf DeclConstraint q
-      n = nameOf at "a constraint" (name q) in
+      n = nameOf at BearsConstraint (name q) in
   MkConstraintDecl n (MkDecl at (lift2 (\nm, r => NodeConstraint (MkConstraint nm d r)) n (rule at)) u)
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -108,7 +108,7 @@ sideOf s terms =
   let ts = termsDescs (terms TupleRow) in
   MkSide'
     (\at => case ts of
-      [] => refuseAt at (NothingGiven "the terms of a side")
+      [] => refuseAt at (NothingGiven TermsOfSide)
       ((_, d) :: rest) =>
         lift3 (\n, w, _ => MkSide n (MkNonEmpty d (map snd rest)) w) (selectedName s)
           (gatherAll (exprDesc at) (selectedWhere s)) (distinctAttributes at (map (text . fst) ts)))

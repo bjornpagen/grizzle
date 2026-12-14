@@ -174,3 +174,22 @@ typedUnimplemented = NotImplemented PlanPagedRead
 failing "Can't find an implementation for FromString Unimplemented"
   proseConstruct : RefusalKind
   proseConstruct = NotImplemented "planning a paged read"
+
+-- Control: an empty subject named by its arm.
+typedEmpty : RefusalKind
+typedEmpty = NothingGiven (NameOfBearer BearsRelation)
+
+-- bug B31 (control typedEmpty): what is given empty told in prose: NothingGiven takes an EmptySubject, which no text
+-- is.
+failing "Can't find an implementation for FromString EmptySubject"
+  proseEmpty : RefusalKind
+  proseEmpty = NothingGiven "the name of a relation"
+
+-- Control: an invalid literal named by its site.
+typedLiteral : RefusalKind
+typedLiteral = InvalidLiteral LiteralTakeCount (IntegerOutsideSafeRange 9007199254740992)
+
+-- bug B31 (control typedLiteral): which literal is invalid told in prose: InvalidLiteral takes a LiteralSite.
+failing "Can't find an implementation for FromString LiteralSite"
+  proseLiteral : RefusalKind
+  proseLiteral = InvalidLiteral "count" (IntegerOutsideSafeRange 9007199254740992)

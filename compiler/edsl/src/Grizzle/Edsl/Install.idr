@@ -214,7 +214,7 @@ schemaOf w nodes types =
   lift2 (\n, bs => MkSchema n bs (refinements m) (enumerations m) (sums m) (relations m) (constraints m) (lockGroups m)
            (functions m) (claims m) (policies m) (queries m) (updatePrograms m) (principals m) (loginRoles m)
            (psqlLogins m) [] (endpoints m) [] (watches m))
-    (nameOf at "a schema layer" (walkedName w)) (gatherAll (nameOf at "a base layer") (walkedBases w))
+    (nameOf at BearsSchemaLayer (walkedName w)) (gatherAll (nameOf at BearsBaseLayer) (walkedBases w))
 
 -- Two declarations of one kind and name are refused, naming the first's layer (constraints and policies aside: the
 -- TypeScript API names a policy by nothing, and a constraint by its relation's scope).
@@ -262,7 +262,7 @@ describe (MkInstallation top readers) =
                    <**> sameTypes (concatMap (\(MkPlaced _ d) => reachedTypes (usedTypes (declUses d))) placed) in
     andThen (lift3 (\ns, ts, _ => (ns, ts)) nodes types checks) (\(ns, ts) =>
       andThen (lift3 (\_, s, more => MkNonEmpty s more)
-        (nameOf (layerPath (schemaText (layerSchema top))) "a schema layer" (schemaText (layerSchema top)))
+        (nameOf (layerPath (schemaText (layerSchema top))) BearsSchemaLayer (schemaText (layerSchema top)))
         (schemaOf self ns ts) (gatherAll (\w => schemaOf w ns ts) (filter (\w => walkedName w /= walkedName self) ws)))
       -- the walk reaches each layer once, through bases that are layer values (no cycle, none missing), so they stack
       (\layers => case stackLayers layers of
