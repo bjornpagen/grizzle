@@ -6,8 +6,8 @@
 ||| for an installation refused nothing, its admin module, documents and reports at the description itself, and each
 ||| export of its EmitMap at the node of the declaration it exports, refused GZ0090 (this engine generates no output
 ||| yet). So every generate request is answered refused: the stub never answers an output it did not compute.
-||| migrateNew and plan are refused GZ0090 for each installation at its description. Each installation's input arrives
-||| decoded (Grizzle.Compile.Cli); the committed snapshot is not read.
+||| migrateNew and plan are checked alike, and an installation the checks refuse nothing is refused GZ0090 at its
+||| description. Each installation's input arrives decoded (Grizzle.Compile.Cli); the committed snapshot is not read.
 module Grizzle.Compile.Pipeline
 
 import Grizzle.Base.Prelude
@@ -116,12 +116,16 @@ twice seen (d :: ds) acc = case lookupMap (keyOf d) seen of
   Found first =>
     twice seen ds ((d.path, MkRefusal (InDescription d.path) (DeclaredTwice d.kind d.name first)) :: acc)
 
+-- A construct this engine does not compute yet, refused at one path of the description: the one site such a refusal
+-- is made, so its path and its `at` are one value.
+notImplementedAt : JsonPath -> String -> (JsonPath, Refusal)
+notImplementedAt path construct = (path, MkRefusal (InDescription path) (NotImplemented construct))
+
 -- An export the stub cannot generate: refused at the node of the declaration it exports (by kind and name); an export
 -- of no declaration of the description at the description itself (node 0).
 unimplemented : List Declared -> Export -> (JsonPath, Refusal)
 unimplemented declared e =
-  let path = exported declared in
-  (path, MkRefusal (InDescription path) (NotImplemented ("generating the schema module " ++ e.modulePath.text)))
+  notImplementedAt (exported declared) ("generating the schema module " ++ e.modulePath.text)
   where
     exported : List Declared -> JsonPath
     exported [] = []
@@ -141,23 +145,34 @@ schemaRefusals desc = case checkSchema desc of
   Refused (MkNonEmpty r rs) => traverse describedAt (r :: rs)
   Internal ice => Left ice
 
--- What the stub cannot generate for an installation beside its modules: its admin module, documents and reports,
--- refused at the description itself (node 0), so no installation is answered with outputs it did not compute.
-installationUnimplemented : String -> (JsonPath, Refusal)
-installationUnimplemented root =
-  ([], MkRefusal (InDescription []) (NotImplemented ("generating installation " ++ root ++ "'s admin module, documents and reports")))
+-- What a request computes for an installation the checks refused nothing, which this stub does not compute yet: a
+-- generate's outputs, a migrateNew's draft, or a plan's verdict.
+data Pending : Type where
+  Outputs  : Pending
+  Drafting : Pending
+  Planning : Pending
 
--- An installation's refusals, each at its path, never none: Check.Schema's and the names declared twice; else, the
--- installation refused nothing, its own outputs and every export of its EmitMap, which this stub does not compute.
--- So the stub answers no generated output at all: a generate request is answered refused.
-installationRefusals : Json -> Installation -> Either Ice (NonEmpty (JsonPath, Refusal))
-installationRefusals json i = do
+-- What the stub refuses for a pending computation, never none: a generate's admin module, documents and reports at the
+-- description (node 0) and every export of its EmitMap at its declaration's node, so the stub answers no generated
+-- output at all; a migrateNew's draft or a plan's verdict at the description.
+pendingRefusals : Pending -> Installation -> List Declared -> NonEmpty (JsonPath, Refusal)
+pendingRefusals Outputs i declared =
+  MkNonEmpty
+    (notImplementedAt [] ("generating installation " ++ installationRoot i ++ "'s admin module, documents and reports"))
+    (map (unimplemented declared) i.input.emit.exports)
+pendingRefusals Drafting _ _ = MkNonEmpty (notImplementedAt [] "grizzle migrate new (drafting a migration)") []
+pendingRefusals Planning _ _ =
+  MkNonEmpty (notImplementedAt [] "grizzle plan (deciding the drafts against the running bindings)") []
+
+-- An installation's refusals, each at its path, never none: Check.Schema's and the names declared twice, for every
+-- request kind; else, the installation refused nothing, what the request would compute for it.
+installationRefusals : Pending -> Json -> Installation -> Either Ice (NonEmpty (JsonPath, Refusal))
+installationRefusals pending json i = do
   checked <- schemaRefusals i.input.description
   let declared = declarations json
   Right (case checked ++ twice emptyMap declared [] of
            (r :: rs) => MkNonEmpty r rs
-           []        => MkNonEmpty (installationUnimplemented (installationRoot i))
-                          (map (unimplemented declared) i.input.emit.exports))
+           []        => pendingRefusals pending i declared)
 
 -- Whether `path` names a value of `json`.
 reaches : Json -> JsonPath -> Bool
@@ -215,30 +230,28 @@ locate d json root (MkNonEmpty r rs) = do
       Right (l :: ls, rest)
 
 -- One installation's refusals, each at its node.
-refusedOf : Installation -> Either Ice (NonEmpty Located)
-refusedOf i =
+refusedOf : Pending -> Installation -> Either Ice (NonEmpty Located)
+refusedOf pending i =
   let described = i.input.description
       json = encodeDescJson described in
-  installationRefusals json i >>= locate described json (installationRoot i)
+  installationRefusals pending json i >>= locate described json (installationRoot i)
 
--- Every installation's refusals, in the request's order.
-checkAll : NonEmpty Installation -> Either Ice (NonEmpty Located)
-checkAll (MkNonEmpty i is) = do
-  first <- refusedOf i
-  rest <- traverse refusedOf is
-  Right (neConcat (MkNonEmpty first rest))
-
--- A request kind the pipeline does not compute yet: refused for each installation at its description (node 0), never
--- answered with a fixed output.
-notYet : String -> NonEmpty Installation -> Answer
-notYet construct is =
-  AnswerRefused (neMap (\i => MkLocated (AtNode (installationRoot i) 0) (MkRefusal (InDescription []) (NotImplemented construct))) is)
-
-||| The answer to one request.
-export
-answer : (0 pg : Pg19Assumed) -> Request -> Answer
-answer _ (Generate is) = case checkAll is of
+-- Every installation's refusals, in the request's order, as an answer.
+checkAll : Pending -> NonEmpty Installation -> Answer
+checkAll pending (MkNonEmpty i is) = case go of
   Left ice => AnswerIce ice
   Right rs => AnswerRefused rs
-answer _ (MigrateNew ds _) = notYet "grizzle migrate new (drafting a migration)" (neMap (.installation) ds)
-answer _ (Plan ps _)       = notYet "grizzle plan (deciding the drafts against the running bindings)" (neMap (.installation) ps)
+  where
+    go : Either Ice (NonEmpty Located)
+    go = do
+      first <- refusedOf pending i
+      others <- traverse (refusedOf pending) is
+      Right (neConcat (MkNonEmpty first others))
+
+||| The answer to one request: every request kind is checked alike (Check.Schema, the names declared twice), and an
+||| installation the checks refuse nothing is refused what the request would compute, which the stub does not yet.
+export
+answer : (0 pg : Pg19Assumed) -> Request -> Answer
+answer _ (Generate is)     = checkAll Outputs is
+answer _ (MigrateNew ds _) = checkAll Drafting (neMap (.installation) ds)
+answer _ (Plan ps _)       = checkAll Planning (neMap (.installation) ps)
