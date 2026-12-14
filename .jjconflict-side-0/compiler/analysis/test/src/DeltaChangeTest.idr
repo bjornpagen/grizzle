@@ -401,7 +401,7 @@ shapes =
   , ("let x = R in x join x", Bind 0 (leafR 1) (Join 2 [[ref 3 1, ref 4 0]] [Use 3 0 [0, 1], Use 4 0 [0, 1]]))
   , ("let x = R in distinct of (x join S)'s first column",
       Bind 0 (leafR 1) (Distinct 2 [(0, [ref 3 0])] (Join 5 [[ref 3 1, ref 4 0]] [Use 3 0 [0, 1], leafS 4])))
-  ] ++ map (\(n, pairs) => (n ++ ", its violation query", containmentViolation relR keys01 Unselected relS keys01 Unselected
+  ] ++ map (\(n, pairs) => (n ++ ", its violation query", inclusionViolation relR keys01 Unselected relS keys01 Unselected
                                                                pairs)) containments
 
 -- The search ------------------------------------------------------------------------------------------------
@@ -442,7 +442,7 @@ probeSearch : NonEmpty (Col, Col) -> ProbeTally
 probeSearch pairs = foldl one (MkProbeTally 0 0 0 0 0) (filter (\db => isNil (orphans pairs db.oldR db.oldS)) databases)
   where
     shape : OpShape
-    shape = containmentViolation relR keys01 Unselected relS keys01 Unselected pairs
+    shape = inclusionViolation relR keys01 Unselected relS keys01 Unselected pairs
 
     count : Bool -> Nat
     count b = if b then 1 else 0
@@ -563,7 +563,7 @@ selectedFailures stateSelections c =
     sel b = if stateSelections then selection b else Unselected
 
     shape : OpShape
-    shape = containmentViolation relR keyed0 (sel c.childSelected) relS keyed0 (sel c.parentSelected) c.pairs
+    shape = inclusionViolation relR keyed0 (sel c.childSelected) relS keyed0 (sel c.parentSelected) c.pairs
 
     orphansIn : List (List Integer) -> List (List Integer) -> List (List Integer)
     orphansIn r s = orphans c.pairs (picked c.childSelected r) (picked c.parentSelected s)

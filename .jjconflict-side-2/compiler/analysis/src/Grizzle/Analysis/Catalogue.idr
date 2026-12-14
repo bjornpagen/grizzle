@@ -21,8 +21,8 @@ import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Keys
 import Grizzle.Check.Schema.Resolved
-import Grizzle.Check.Schema.SetWise
-import Grizzle.Check.Schema.Side
+import Grizzle.Check.Catalogue
+import Grizzle.Logical.Containment
 import Grizzle.Analysis.Delta.Shape
 import Grizzle.Analysis.Delta.Term
 import Grizzle.Analysis.Delta
@@ -105,11 +105,11 @@ export
 Ord RelRef where
   compare (MkRelRef a) (MkRelRef b) = compare a b
 
-||| A constraint of the installation, by the identity the checker gives it.
+||| A constraint of the installation, by its checked declaration's path (a relation's path names its primary key).
 public export
 record ConstraintRef where
   constructor MkConstraintRef
-  constraintId : String
+  constraintPath : DeclPath
 
 export
 Eq ConstraintRef where
@@ -118,6 +118,16 @@ Eq ConstraintRef where
 export
 Ord ConstraintRef where
   compare (MkConstraintRef a) (MkConstraintRef b) = compare a b
+
+||| A constraint's text, printed from its path: its kind (a relation's path is its primary key), then its qualified
+||| name. It is the lock tag of the constraint's own key, so it never changes for a declaration that stays.
+export
+constraintId : ConstraintRef -> String
+constraintId (MkConstraintRef (MkDeclPath k (MkQualName (MkSchemaName s) n))) = kindWord k ++ " " ++ s ++ "." ++ n
+  where
+    kindWord : DeclKind -> String
+    kindWord DeclRelation = "key"
+    kindWord _ = "constraint"
 
 ||| A lock group taken at a key: a declared one (the rows under one key prefix, taken as one), or a constraint's
 ||| own key (one lock per key value of a key or an inclusion dependency whose atoms lie in several declared
@@ -588,7 +598,22 @@ readKey : Json -> Lookup (NonEmpty KeyTerm)
 readKey = readNonEmpty readTerm
 
 constraintJson : ConstraintRef -> Json
-constraintJson c = JString c.constraintId
+constraintJson c = JString (constraintId c)
+
+-- A constraint's path read back from its text (constraintId's inverse: its kind word, a space, its schema, a dot, its
+-- name), so the catalogue's encoding is its text, byte for byte.
+readConstraint : Json -> Lookup ConstraintRef
+readConstraint j = readThen (readString j) (\t => case break (== ' ') (unpack t) of
+  (kw, ' ' :: rest) => readThen (kindWordOf (pack kw)) (\k => case break (== '.') rest of
+    (sc@(_ :: _), '.' :: n@(_ :: _)) =>
+      Found (MkConstraintRef (MkDeclPath k (MkQualName (MkSchemaName (pack sc)) (pack n))))
+    _ => Missing)
+  _ => Missing)
+  where
+    kindWordOf : String -> Lookup DeclKind
+    kindWordOf "key" = Found DeclRelation
+    kindWordOf "constraint" = Found DeclConstraint
+    kindWordOf _ = Missing
 
 export
 groupIdJson : GroupId -> Json
@@ -601,7 +626,7 @@ readGroupId j = readThen (kindOf j) pick
   where
     pick : String -> Lookup GroupId
     pick "declared" = mapLookup Declared (field "group" readQual j)
-    pick "constraintKey" = mapLookup (ConstraintKey . MkConstraintRef) (field "constraint" readString j)
+    pick "constraintKey" = mapLookup ConstraintKey (field "constraint" readConstraint j)
     pick _ = Missing
 
 export
@@ -703,8 +728,8 @@ readOrigin j = readThen (kindOf j) pick
     role _ = Missing
     pick : String -> Lookup AccessOrigin
     pick "program" = Found ProgramAccess
-    pick "check" = readThen (field "constraint" readString j) (\c =>
-                     mapLookup (CheckAccess (MkConstraintRef c)) (field "read" role j))
+    pick "check" = readThen (field "constraint" readConstraint j) (\c =>
+                     mapLookup (CheckAccess c) (field "read" role j))
     pick _ = Missing
 
 accessJson : Access -> Json
@@ -819,8 +844,8 @@ constraintFactsJson : ConstraintFacts -> Json
 constraintFactsJson c = JObject [("class", classJson c.cls), ("constraint", constraintJson c.ref)]
 
 readConstraintFacts : Json -> Lookup ConstraintFacts
-readConstraintFacts j = readThen (field "constraint" readString j) (\c =>
-  mapLookup (MkConstraintFacts (MkConstraintRef c)) (field "class" readClass j))
+readConstraintFacts j = readThen (field "constraint" readConstraint j) (\c =>
+  mapLookup (MkConstraintFacts c) (field "class" readClass j))
 
 ||| The catalogue as the snapshot holds it.
 export
@@ -932,21 +957,13 @@ readAccesses at (ReadsCall fn) =
 
 -- Constraints ---------------------------------------------------------------------------------------------------
 
-||| A constraint's identity in the catalogue: its kind, then its qualified name (a relation's path names its primary
-||| key). The id is the lock tag of a constraint's own key, so it never changes for a declaration that stays.
-export
-constraintRefOf : DeclPath -> ConstraintRef
-constraintRefOf (MkDeclPath k (MkQualName (MkSchemaName s) n)) = MkConstraintRef (kindWord k ++ " " ++ s ++ "." ++ n)
-  where
-    kindWord : DeclKind -> String
-    kindWord DeclRelation = "key"
-    kindWord _ = "constraint"
-
 -- A relation's heading in the logical set.
 headingIn : List RelationIR -> QualName -> Lookup RelationIR
 headingIn rels q = findFirst (\r => r.relName == q) rels
 
--- The heading positions of attributes, by name.
+-- The heading positions of a native foreign key's attributes, by the names Check.Schema's ResolvedInclusion states
+-- (until the catalogue's NativeInclusion carries its TargetKey's columns, N-KEYS). No containment reads it: a
+-- containment's positions are its checked pairs'.
 positionsOf : Heading -> List String -> List Nat
 positionsOf h ns =
   map fst (filter (\(_, a) => elem (attributeName a) ns) (zip [0 .. length (attributes h)] (attributes h)))
@@ -959,78 +976,59 @@ holdsKey keys ps = any (\k => all (\c => elem c ps) (neToList k)) (neToList keys
 isPrimaryKey : NonEmpty (NonEmpty Nat) -> List Nat -> Bool
 isPrimaryKey (MkNonEmpty k _) ps = andB (all (\c => elem c ps) (neToList k)) (all (\c => elem c (neToList k)) ps)
 
-||| A containment side's rows as its probes state them: every one, or those its selection picks, the condition and the
-||| positions (in the logical heading) of the attributes it reads held together, so no probe can state the columns
-||| without the condition.
-public export
-data ProbedRows : Type where
-  EveryProbedRow : ProbedRows
-  ProbedWhere : (selection : Selection) -> (reads : NonEmpty Nat) -> ProbedRows
+-- The relation a containment's side names.
+sideRel : Decl sch DeclRelation -> RelRef
+sideRel r = MkRelRef (declName r)
 
--- The positions a side's selection reads.
-selectionCols : ProbedRows -> List Nat
-selectionCols EveryProbedRow = []
-selectionCols (ProbedWhere _ cs) = neToList cs
+||| A checked containment's identity in the catalogue: its constraint's checked declaration.
+export
+containmentRef : Containment sch -> ConstraintRef
+containmentRef k = MkConstraintRef (MkDeclPath DeclConstraint (declName (containmentPath k)))
 
--- The side as the delta calculus reads it: its leaf fixed by the selection's columns.
-shapeRows : ProbedRows -> SideSelection
-shapeRows EveryProbedRow = Unselected
-shapeRows (ProbedWhere _ cs) = SelectedOn cs
+-- A containment whose side is rule-defined, refused at its constraint's node until its violation delta reads the
+-- side's definition (Delta.containmentViolation's refusal).
+ruleDefined : Containment sch -> Outcome a
+ruleDefined k = Refused (MkNonEmpty (MkRefusal (InDescription (declAt (containmentPath k)))
+                                              (NotImplemented ruleDefinedSideConstruct)) [])
 
--- A side's rows with the selection's attributes resolved in the logical heading; Missing where the heading lacks one
--- (the checker's and the builder's headings disagree: an internal error, never an unselected side).
-selectionOf : Heading -> SideFilter -> Lookup ProbedRows
-selectionOf _ EveryRowOf = Found EveryProbedRow
-selectionOf h (Filtered sel reads) =
-  let names = map fst (neToList reads) in
-  case positionsOf h names of
-    (c :: cs) => if length (c :: cs) == length names then Found (ProbedWhere sel (MkNonEmpty c cs)) else Missing
-    [] => Missing
+||| A checked containment's constraint facts, read off its obligation: a constant parent is a row CHECK on the child
+||| (a tuple constraint); one decided between constants holds, and is no fact; a probed one is the child's paired and
+||| selected positions a positive atom, and the parent's a negative one that one row answers where its paired positions
+||| hold a key, a keyed inclusion where they are its primary key.
+export
+containmentFacts : Containment sch -> Outcome (List ConstraintFacts)
+containmentFacts k = case containmentObligation k of
+  RowCheckIn _ => Done [MkConstraintFacts (containmentRef k) NativeTuple]
+  HeldByConstants => Done []
+  ProbeDelta => ruleDefined k
+  _ =>
+    let pairs = neToList (pairedPositions k)
+        pps = map snd pairs
+        cread = nub (map fst pairs ++ sideReads (containmentChildRows k))
+        pread = nub (pps ++ sideReads (containmentParentRows k))
+        pkeys = keyPositions (containmentParent k)
+        matches = if holdsKey pkeys pps then AtMostOneMatch else ManyMatches
+        shape = if isPrimaryKey pkeys pps then KeyedInclusion 0 1 else Denial
+    in Done [MkConstraintFacts (containmentRef k)
+               (SetWise (MkNonEmpty (MkAtom (sideRel (containmentChild k)) PositiveAtom (attrsOf cread))
+                                    [MkAtom (sideRel (containmentParent k)) (NegativeAtom matches) (attrsOf pread)])
+                        shape)]
 
--- A containment's constraint facts: the child's paired positions a positive atom, the parent's a negative one that one
--- row answers where they hold a key; probed by its whole key, a keyed inclusion.
-containmentFacts : List RelationIR -> DeclPath -> QualName -> QualName -> List (String, String) -> SideFilter
-                -> SideFilter -> Outcome ConstraintFacts
-containmentFacts rels k child parent cols cf pf = case (headingIn rels child, headingIn rels parent) of
-  (Found c, Found p) => case (selectionOf c.relHeading cf, selectionOf p.relHeading pf) of
-   (Found csel, Found psel) =>
-    let cps = positionsOf c.relHeading (map fst cols)
-        pps = positionsOf p.relHeading (map snd cols)
-        cread = nub (cps ++ selectionCols csel)
-        pread = nub (pps ++ selectionCols psel)
-        matches = if holdsKey p.relKeys pps then AtMostOneMatch else ManyMatches
-        shape = if isPrimaryKey p.relKeys pps then KeyedInclusion 0 1 else Denial
-    in Done (MkConstraintFacts (constraintRefOf k)
-                (SetWise (MkNonEmpty (MkAtom (MkRelRef child) PositiveAtom (attrsOf cread))
-                                     [MkAtom (MkRelRef parent) (NegativeAtom matches) (attrsOf pread)]) shape))
-   _ => Internal (MkIce ("a side selection of " ++ k.declName.name
-                         ++ " reads attributes the logical set's heading lacks"))
-  _ => Internal (MkIce ("an inclusion over a relation the logical set does not hold: " ++ k.declName.name))
-
--- Every constraint of the checked schema as the concurrency proof reads it.
-constraintsOfSchema : CheckedSchema -> List RelationIR -> Outcome (List ConstraintFacts)
-constraintsOfSchema cs rels =
+-- Every constraint of the checked schema as the concurrency proof reads it: keys, natively checked foreign keys and
+-- tuple constraints as the checker states them, and every other inclusion as its one checked containment.
+constraintsOfSchema : Check.Schema.CheckedSchema -> List RelationIR -> List (Containment sch)
+                   -> Outcome (List ConstraintFacts)
+constraintsOfSchema cs rels ks =
   -- a base relation (every definition but a derived one's, whatever stored facts it carries) holds its key natively
-  let keys = concatMap (\r => case r.relDefinition of
+  let primaries = concatMap (\r => case r.relDefinition of
                Intensional _ => []
-               _ => [MkConstraintFacts (constraintRefOf (MkDeclPath DeclRelation r.relName)) NativeKey]) rels
-      declared = map (\d => MkConstraintFacts (constraintRefOf d.path) NativeKey) (declaredKeys cs)
-      tuples = map (\t => MkConstraintFacts (constraintRefOf t.tuplePath) NativeTuple) (resolvedTuples cs)
-  in andThen (gatherAll inclusion (resolvedInclusions cs)) (\incs =>
-     mapOutcome (\sws => keys ++ declared ++ incs ++ concat sws ++ tuples) (gatherAll setWise (setWiseInclusions cs)))
-  where
-    inclusion : ResolvedInclusion -> Outcome ConstraintFacts
-    inclusion i = case i.enforcement of
-      Immediate => Done (MkConstraintFacts (constraintRefOf i.path) NativeInclusion)
-      AtCommit => containmentFacts rels i.path i.child i.parent (neToList i.columns) EveryRowOf EveryRowOf
-
-    -- a containment into a constant relation is a row CHECK on the child; one between constants is decided, and holds
-    setWise : SetWiseInclusion -> Outcome (List ConstraintFacts)
-    setWise s = case s.probes of
-      MemberOfConstant _ => Done [MkConstraintFacts (constraintRefOf s.path) NativeTuple]
-      HoldsByConstants => Done []
-      _ => mapOutcome (\f => [f]) (containmentFacts rels s.path s.child s.parent (neToList s.columns) s.childRows
-                                                     s.parentRows)
+               _ => [MkConstraintFacts (MkConstraintRef (MkDeclPath DeclRelation r.relName)) NativeKey]) rels
+      declared = map (\d => MkConstraintFacts (MkConstraintRef d.path) NativeKey) (declaredKeys cs)
+      natives = concatMap (\i => case i.enforcement of
+                  Immediate => [MkConstraintFacts (MkConstraintRef i.path) NativeInclusion]
+                  AtCommit => []) (resolvedInclusions cs)
+      tuples = map (\t => MkConstraintFacts (MkConstraintRef t.tuplePath) NativeTuple) (resolvedTuples cs)
+  in mapOutcome (\cfs => primaries ++ declared ++ natives ++ concat cfs ++ tuples) (gatherAll containmentFacts ks)
 
 -- Writes ----------------------------------------------------------------------------------------------------------
 
@@ -1090,21 +1088,19 @@ allFound [] = Found []
 allFound (Found x :: rest) = mapLookup (x ::) (allFound rest)
 allFound (Missing :: _) = Missing
 
--- The declared lock group a mutable relation's rows lie in, by its qualified name, and its key's length.
-lockGroupOf : CheckedSchema -> QualName -> Lookup (QualName, Nat)
-lockGroupOf cs q = case relationNamed cs q.name of
-  Found (_, r) => case r.definition of
-    DefinitionBase (WriteMutable g) _ =>
-      firstFound (\s => case findFirst (\l => l.name.text == g.text) s.lockGroups of
-                          Found l => Found (MkQualName (MkSchemaName s.name.text) g.text, length (neToList l.key))
-                          Missing => Missing) (neToList (checkedDesc cs).schemas)
+-- The lock group a mutable relation's rows lie in and its key's width, read off the checked catalogue (its definition's
+-- group and that group's declared key).
+lockGroupOf : (sch : Check.Catalogue.CheckedSchema) -> QualName -> Lookup (QualName, Nat)
+lockGroupOf sch q = case relationEntry sch q of
+  Found r => case definition r of
+    BaseMutable g => Found (declName g, length (neToList (lockGroupKey g)))
     _ => Missing
   Missing => Missing
 
 -- The lock group a change's rows lie in, bound at the terms its key's leading columns are written from: every row it
 -- touches lies in the group's instance at that key. A change no term binds wholly binds nothing.
-bindingOf : CheckedSchema -> InputRows -> Write.Change -> List GroupBinding
-bindingOf cs rows c = case lockGroupOf cs (relRefName c.target) of
+bindingOf : (sch : Check.Catalogue.CheckedSchema) -> InputRows -> Write.Change -> List GroupBinding
+bindingOf sch rows c = case lockGroupOf sch (relRefName c.target) of
   Found (g, n) =>
     let MkNonEmpty pk _ = relRefKeys c.target in
     case allFound (map (keyTermAt rows c) (take n (neToList pk))) of
@@ -1176,102 +1172,61 @@ effectsOf changes =
 public export
 data ParentRead = PlainRead | LockingProbe LockingRead
 
-||| A containment the write functions check: its constraint, its sides' relations and paired heading positions, and
-||| how its probes read the parent.
-public export
-record Checked where
-  constructor MkChecked
-  path : DeclPath
-  child : RelationIR
-  parent : RelationIR
-  pairs : NonEmpty (Nat, Nat)
-  ||| The rows of each side it names, the selection with the positions it reads: every probe of a side states both.
-  childRows : ProbedRows
-  parentRows : ProbedRows
-  parentRead : ParentRead
+-- How a containment's probes read its parent, from its obligation.
+parentReadOf : Obligation -> ParentRead
+parentReadOf (ProbeBothWays KeyShareLock) = LockingProbe ForKeyShare
+parentReadOf (ProbeBothWays ShareLock) = LockingProbe ForShare
+parentReadOf _ = PlainRead
 
 -- A probe of the parent at its paired positions, its selection stated: by its primary key, one row; else a predicate.
-parentProbe : Checked -> Access
+parentProbe : Containment sch -> Access
 parentProbe k =
-  let ps = map snd (neToList k.pairs)
-      a = attrsOf (ps ++ selectionCols k.parentRows)
-      keyed = isPrimaryKey k.parent.relKeys ps
-      op = case (k.parentRead, keyed) of
+  let ps = map snd (neToList (pairedPositions k))
+      a = attrsOf (ps ++ sideReads (containmentParentRows k))
+      keyed = isPrimaryKey (keyPositions (containmentParent k)) ps
+      op = case (parentReadOf (containmentObligation k), keyed) of
              (PlainRead, True) => KeySel a
              (PlainRead, False) => PredSel a a
              (LockingProbe m, True) => KeyLock KeyOrder m a
              (LockingProbe m, False) => PredLock KeyOrder m a
-  in MkAccess (MkRelRef k.parent.relName) op [] (CheckAccess (constraintRefOf k.path) ParentProbe)
+  in MkAccess (sideRel (containmentParent k)) op [] (CheckAccess (containmentRef k) ParentProbe)
 
-||| One commit-time probe a write runs: the containment it checks and the probe its violation delta needs.
+||| One commit-time probe a write runs: the checked containment it checks and the probe its violation delta needs.
 public export
-record CommitProbe where
+record CommitProbe (sch : Check.Catalogue.CheckedSchema) where
   constructor MkCommitProbe
-  containment : Checked
+  containment : Containment sch
   probe : ContainmentProbe
 
+-- Whether a containment is checked by commit-time probes: a CHECK holds a constant parent, and one decided between
+-- constants runs nothing.
+probedAtCommit : Containment sch -> Bool
+probedAtCommit k = case containmentObligation k of
+  RowCheckIn _ => False
+  HeldByConstants => False
+  ProbeArrivals => True
+  ProbeBothWays _ => True
+  ProbeDelta => True
+
 -- Every probe a program's writes need, in statement order: per containment, one per probe its violation delta needs.
-probesFor : Effects -> List Checked -> List CommitProbe
-probesFor effects = concatMap (\k => map (MkCommitProbe k) (containmentProbes effects (shapeOf k)))
+probesFor : Effects -> List (Containment sch) -> Outcome (List (CommitProbe sch))
+probesFor effects ks = mapOutcome concat (gatherAll one (filter probedAtCommit ks))
   where
-    shapeOf : Checked -> OpShape
-    shapeOf k = containmentViolation k.child.relName k.child.relKeys (shapeRows k.childRows) k.parent.relName
-                                     k.parent.relKeys (shapeRows k.parentRows) k.pairs
+    one : Containment sch -> Outcome (List (CommitProbe sch))
+    one k = mapOutcome (\shape => map (MkCommitProbe k) (containmentProbes effects shape)) (containmentViolation k)
 
 -- A probe's statement: the parent seek of the arrivals, or the leavers' children read then each one's parent seek.
-probeStatement : CommitProbe -> Statement
+probeStatement : CommitProbe sch -> Statement
 probeStatement (MkCommitProbe k SeekParentOfArrivals) = MkStatement (MkNonEmpty (parentProbe k) [])
 probeStatement (MkCommitProbe k SeekChildrenOfLeavers) =
-  let a = attrsOf (map fst (neToList k.pairs) ++ selectionCols k.childRows) in
-  MkStatement (MkNonEmpty (MkAccess (MkRelRef k.child.relName) (PredSel a a) []
-                                    (CheckAccess (constraintRefOf k.path) ViolationRead))
+  let a = attrsOf (map fst (neToList (pairedPositions k)) ++ sideReads (containmentChildRows k)) in
+  MkStatement (MkNonEmpty (MkAccess (sideRel (containmentChild k)) (PredSel a a) []
+                                    (CheckAccess (containmentRef k) ViolationRead))
                           [parentProbe k])
-
--- Every containment the write functions check, with its relations from the logical set.
-checkedContainments : CheckedSchema -> List RelationIR -> Outcome (List Checked)
-checkedContainments cs rels =
-  andThen (gatherAll atCommit (filter isAtCommit (resolvedInclusions cs))) (\a =>
-    mapOutcome (\sw => a ++ concat sw) (gatherAll setWise (setWiseInclusions cs)))
-  where
-    isAtCommit : ResolvedInclusion -> Bool
-    isAtCommit i = case i.enforcement of { AtCommit => True; Immediate => False }
-
-    checked : DeclPath -> QualName -> QualName -> List (String, String) -> SideFilter -> SideFilter -> ParentRead
-           -> Outcome Checked
-    checked k c p cols cf pf pr = case (headingIn rels c, headingIn rels p) of
-      (Found cr, Found prr) =>
-        let pairs = zip (positionsOf' cr.relHeading (map fst cols)) (positionsOf' prr.relHeading (map snd cols)) in
-        case pairs of
-          (x :: xs) => case (selectionOf cr.relHeading cf, selectionOf prr.relHeading pf) of
-            (Found cs, Found ps) => Done (MkChecked k cr prr (MkNonEmpty x xs) cs ps pr)
-            _ => Internal (MkIce ("a side selection of " ++ k.declName.name
-                                  ++ " reads attributes the logical set's heading lacks"))
-          [] => Internal (MkIce ("a containment of no column: " ++ k.declName.name))
-      _ => Internal (MkIce ("a containment over a relation the logical set does not hold: " ++ k.declName.name))
-      where
-        -- each name's position, in the names' order (repeats kept)
-        positionsOf' : Heading -> List String -> List Nat
-        positionsOf' h ns = concatMap (\n => map fst (filter (\(_, a) => attributeName a == n)
-                                                         (zip [0 .. length (attributes h)] (attributes h)))) ns
-
-    atCommit : ResolvedInclusion -> Outcome Checked
-    atCommit i = checked i.path i.child i.parent (neToList i.columns) EveryRowOf EveryRowOf PlainRead
-
-    -- a containment into a constant relation probes nothing (a CHECK holds it), nor one decided between constants
-    setWise : SetWiseInclusion -> Outcome (List Checked)
-    setWise s = case s.probes of
-      ProbeArrivals _ => one PlainRead
-      ProbeBothWays _ _ KeyShareLock => one (LockingProbe ForKeyShare)
-      ProbeBothWays _ _ ShareLock => one (LockingProbe ForShare)
-      MemberOfConstant _ => Done []
-      HoldsByConstants => Done []
-      where
-        one : ParentRead -> Outcome (List Checked)
-        one pr = mapOutcome (\x => [x]) (checked s.path s.child s.parent (neToList s.columns) s.childRows s.parentRows pr)
 
 -- A change's native foreign key checks: each inclusion out of its relation onto a key, probed (FOR KEY SHARE, as
 -- ri_FastPathCheck locks) where the change writes the paired columns.
-foreignKeyChecks : List RelationIR -> CheckedSchema -> Write.Change -> List Access
+foreignKeyChecks : List RelationIR -> Check.Schema.CheckedSchema -> Write.Change -> List Access
 foreignKeyChecks rels cs c = concatMap check (resolvedInclusions cs)
   where
     q : QualName
@@ -1290,30 +1245,32 @@ foreignKeyChecks rels cs c = concatMap check (resolvedInclusions cs)
             rows = if oneRow c.input then OneRow else KeyOrder
         in if writesPaired cps
              then [MkAccess (MkRelRef i.parent) (KeyLock rows ForKeyShare (attrsOf pps)) []
-                            (CheckAccess (constraintRefOf i.path) ParentProbe)]
+                            (CheckAccess (MkConstraintRef i.path) ParentProbe)]
              else []
       _ => []
 
 -- A write function's facts: its split reads (each change whose input or guards read the catalogue, in change order),
 -- then one statement per change in strata order (its relation's access, then its native checks), its read-backs'
 -- one statement, then the commit-time probes of every containment its writes can break.
-writeFacts : CheckedSchema -> List RelationIR -> List Checked -> WriteIR -> Outcome ProgramFacts
-writeFacts cs rels checks w =
+writeFacts : Check.Schema.CheckedSchema -> (sch : Check.Catalogue.CheckedSchema) -> List RelationIR
+          -> List (Containment sch) -> WriteIR
+         -> Outcome ProgramFacts
+writeFacts cs sch rels checks w =
   let changes = writeChanges w
-      referenced = concatMap (\i => case headingIn rels i.parent of
-                     Found p => [(i.parent, positionsOf p.relHeading (map snd (neToList i.columns)))]
-                     Missing => []) (resolvedInclusions cs)
-                   ++ map (\k => (k.parent.relName, map snd (neToList k.pairs))) checks
+      referenced = concatMap (\i => case (i.enforcement, headingIn rels i.parent) of
+                     (Immediate, Found p) => [(i.parent, positionsOf p.relHeading (map snd (neToList i.columns)))]
+                     _ => []) (resolvedInclusions cs)
+                   ++ map (\k => (declName (containmentParent k), map snd (neToList (pairedPositions k)))) checks
       secondary = map (\d => d.side.relation) (declaredKeys cs)
   in andThen (gatherAll changeReads changes) (\readsPer =>
      let splits = splitReadsOf 0 0 readsPer
          changeStmts = map (\(i, c) => changeStatement referenced secondary (rowsOf i splits) c)
                            (zip [0 .. length changes] changes)
-         probes = map probeStatement (probesFor (effectsOf changes) checks)
-     in andThen (readBackStatement) (\rb =>
-        case changeStmts ++ rb ++ probes of
-          (s :: ss) => Done (MkProgramFacts w.path (WriteBody (map snd splits) (MkNonEmpty s ss)))
-          [] => Internal (MkIce ("a write of no statement: " ++ w.path.declName.name))))
+     in andThen (probesFor (effectsOf changes) checks) (\probes =>
+        andThen (readBackStatement) (\rb =>
+        case changeStmts ++ rb ++ map probeStatement probes of
+          (st :: sts) => Done (MkProgramFacts w.path (WriteBody (map snd splits) (MkNonEmpty st sts)))
+          [] => Internal (MkIce ("a write of no statement: " ++ w.path.declName.name)))))
   where
     changeReads : Write.Change -> Outcome (List ReadAccess)
     changeReads c = readAccesses w.at (termsReads (MkSomeRel [] [] c.inputHeading c.input
@@ -1332,7 +1289,7 @@ writeFacts cs rels checks w =
 
     changeStatement : List (QualName, List Nat) -> List QualName -> InputRows -> Write.Change -> Statement
     changeStatement referenced secondary rows c =
-      let MkNonEmpty a as = targetAccesses rels referenced secondary (bindingOf cs rows c) c in
+      let MkNonEmpty a as = targetAccesses rels referenced secondary (bindingOf sch rows c) c in
       MkStatement (MkNonEmpty a (as ++ foreignKeyChecks rels cs c))
 
     readBackStatement : Outcome (List Statement)
@@ -1346,8 +1303,8 @@ writeFacts cs rels checks w =
 ||| A write's commit-time probes in its catalogue statements' order (catalogueOf's last statements of the write): each
 ||| containment its changes can break, with each probe its violation delta needs.
 export
-commitProbesOf : CheckedSchema -> LogicalSet -> WriteIR -> Outcome (List CommitProbe)
-commitProbesOf cs ls w = mapOutcome (probesFor (effectsOf (writeChanges w))) (checkedContainments cs (relationsIR ls))
+commitProbesOf : List (Containment sch) -> WriteIR -> Outcome (List (CommitProbe sch))
+commitProbesOf ks w = probesFor (effectsOf (writeChanges w)) ks
 
 -- A read program's facts: its one statement's reads, or none where it reads nothing of the catalogue.
 readFacts : DeclPath -> JsonPath -> List SomeRel -> Outcome (List ProgramFacts)
@@ -1357,15 +1314,17 @@ readFacts path at terms = mapOutcome (\rs => case rs of
 
 ||| The catalogue of a logical set: every program as its statements and accesses (a read as its one snapshot's reads, a
 ||| write function as its split reads, one statement per change, its read-backs and its commit-time probes), and every
-||| constraint of the checked schema. A program that reads nothing of the catalogue is no node of it.
+||| constraint of the checked schema. A program that reads nothing of the catalogue is no node of it. Its containments
+||| are the logical set's, each the one checked value its builder decided (Logical.Containment); the catalogue reads
+||| their sides, pairs, selections and obligations off them and rebuilds none.
 export
-catalogueOf : CheckedSchema -> LogicalSet -> Outcome Catalogue
-catalogueOf cs ls =
+catalogueOf : Check.Schema.CheckedSchema -> (sch : Check.Catalogue.CheckedSchema) -> List (Containment sch)
+           -> LogicalSet -> Outcome Catalogue
+catalogueOf cs sch checks ls =
   let rels = relationsIR ls in
-  andThen (constraintsOfSchema cs rels) (\constraints =>
-  andThen (checkedContainments cs rels) (\checks =>
-  mapOutcome (\ps => MkCatalogue (concat ps) constraints) (gatherAll (program checks) (logicalPrograms ls))))
+  andThen (constraintsOfSchema cs rels checks) (\constraints =>
+  mapOutcome (\ps => MkCatalogue (concat ps) constraints) (gatherAll program (logicalPrograms ls)))
   where
-    program : List Checked -> LogicalProgram -> Outcome (List ProgramFacts)
-    program _ p@(ReadLogical r) = readFacts (programPath p) (programAt p) (programTerms p)
-    program checks (WriteLogical w) = mapOutcome (\f => [f]) (writeFacts cs (relationsIR ls) checks w)
+    program : LogicalProgram -> Outcome (List ProgramFacts)
+    program p@(ReadLogical r) = readFacts (programPath p) (programAt p) (programTerms p)
+    program (WriteLogical w) = mapOutcome (\f => [f]) (writeFacts cs sch (relationsIR ls) checks w)

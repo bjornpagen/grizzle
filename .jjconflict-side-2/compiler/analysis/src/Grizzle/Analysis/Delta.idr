@@ -35,6 +35,9 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Check.Catalogue
+import Grizzle.Logical.Containment
 import Grizzle.Analysis.Delta.Shape
 import Grizzle.Analysis.Delta.Term
 
@@ -321,17 +324,17 @@ selectedCols : SideSelection -> List Col
 selectedCols Unselected = []
 selectedCols (SelectedOn cs) = neToList cs
 
-||| A containment child[cs] ⊆ parent[ps] (Check.Schema.SetWise) as its violation query, child ▷ parent: the child at
+||| The rule for an inclusion child[cs] ⊆ parent[ps] over stored sides, as its violation query child ▷ parent: the child at
 ||| `containmentChild` reading its paired columns, the parent at `containmentParent` reading its, each pair equal, each
 ||| side's leaf fixed by its selection's columns (a write of one moves rows in or out of the side). Where
 ||| the parent's paired columns hold none of its keys, many parent rows may hold one value, so the antijoin's right is
 ||| their distinct values (`containmentParentValues`, column j the j-th pair's): a parent row leaving changes it only
 ||| where no other row still holds its value. A write of any other column changes neither leaf.
 export
-containmentViolation : (child : QualName) -> (childKeys : NonEmpty (NonEmpty Col)) -> (childRows : SideSelection)
-                    -> (parent : QualName) -> (parentKeys : NonEmpty (NonEmpty Col)) -> (parentRows : SideSelection)
-                    -> (pairs : NonEmpty (Col, Col)) -> OpShape
-containmentViolation c ck cs p pk psel pairs =
+inclusionViolation : (child : QualName) -> (childKeys : NonEmpty (NonEmpty Col)) -> (childRows : SideSelection)
+                  -> (parent : QualName) -> (parentKeys : NonEmpty (NonEmpty Col)) -> (parentRows : SideSelection)
+                  -> (pairs : NonEmpty (Col, Col)) -> OpShape
+inclusionViolation c ck cs p pk psel pairs =
   let ps = neToList pairs
       parentLeaf = Leaf containmentParent (Table p pk) (map snd ps) (selectedCols psel)
       childLeaf = Leaf containmentChild (Table c ck) (map fst ps) (selectedCols cs)
@@ -341,6 +344,31 @@ containmentViolation c ck cs p pk psel pairs =
               childLeaf
               (Distinct containmentParentValues (map (\(j, (_, b)) => (j, [MkColRef containmentParent b])) (numbered ps))
                  parentLeaf)
+
+-- A side's selection as the delta reads it: its leaf fixed by the columns the selection reads.
+sideSelection : SideRows s r -> SideSelection
+sideSelection rows = case sideReads rows of
+  (c :: cs) => SelectedOn (MkNonEmpty c cs)
+  [] => Unselected
+
+||| The refusal of a containment whose side is rule-defined, until its violation query reads the side's checked
+||| definition (`Delta.FromRel.shapeOfRel`) in place of a stored leaf: never approximated by a table.
+export
+ruleDefinedSideConstruct : String
+ruleDefinedSideConstruct =
+  "an inclusion dependency whose side is a rule-defined relation (its violation delta over the definition)"
+
+||| A checked containment's violation query: its sides, keys, selections and pairs read off the one checked value, in
+||| its relations' heading positions (`Logical.Containment`). A rule-defined side is refused at the constraint's node.
+export
+containmentViolation : Containment s -> Outcome OpShape
+containmentViolation k = case containmentObligation k of
+  ProbeDelta => Refused (MkNonEmpty (MkRefusal (InDescription (declAt (containmentPath k)))
+                                                (NotImplemented ruleDefinedSideConstruct)) [])
+  _ => Done (inclusionViolation (declName (containmentChild k)) (keyPositions (containmentChild k))
+                                (sideSelection (containmentChildRows k))
+                                (declName (containmentParent k)) (keyPositions (containmentParent k))
+                                (sideSelection (containmentParentRows k)) (pairedPositions k))
 
 ||| A probe a containment's check runs at commit, one per term of its violation delta that can add a violation.
 public export
