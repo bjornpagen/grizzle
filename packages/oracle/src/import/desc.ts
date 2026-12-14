@@ -928,20 +928,28 @@ export const importDesc = (shared: Json): Imported => {
 	)
 
 	const constraints = new Map<string, Array<Built<Constraint>>>()
-	for (const layer of layers) {
+	/** Each layer's first statement's ordinal among the installation's statements, layer after layer. */
+	const firsts = Arr.scan(layers, 0, (n, layer) => n + listAt(layer, "statements").length)
+	for (const [layer, first] of Arr.zip(layers, firsts)) {
 		const built: Array<Built<Constraint>> = []
 		const layerName = textAt(layer, "name")
-		for (const [i, s] of Arr.map(
+		for (const [j, s] of Arr.map(
 			listAt(layer, "statements"),
 			(statement, n) => [n, statement] as const
 		)) {
 			const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
-			const named1 = (kind: string, relation: string) =>
-				`${layerName}_${kind}_${relation}_${String(i)}`
+			const i = first + j
+			/**
+			 * A statement's constraint name: its kind and its ordinal among the installation's statements, unique among the
+			 * installation's constraints (one namespace across its layers) by construction, and never a parent's name (its
+			 * layer is its schema, its relation its table, and each SQL name derived from it spells them already). A check is
+			 * its v1 name, which v1 holds unique only within its relation, and its ordinal.
+			 */
+			const named1 = (kind: string) => `${kind}_${String(i)}`
 			switch (kindOf(s)) {
 				case "key": {
 					const side = at(s, "side")
-					const name = named1("key", textAt(side, "relation"))
+					const name = named1("key")
 					const g = within(top, `constraint ${name}`)
 					built.push({
 						declaration: g.declaration,
@@ -955,7 +963,7 @@ export const importDesc = (shared: Json): Imported => {
 					break
 				}
 				case "contained": {
-					const name = named1("in", textAt(at(s, "left"), "relation"))
+					const name = named1("in")
 					const g = within(top, `constraint ${name}`)
 					built.push({
 						declaration: g.declaration,
@@ -973,7 +981,7 @@ export const importDesc = (shared: Json): Imported => {
 					break
 				}
 				case "check": {
-					const name = `${textAt(s, "relation")}_${textAt(s, "name")}`
+					const name = `${textAt(s, "name")}_${String(i)}`
 					const g = within(top, `constraint ${name}`)
 					built.push({
 						declaration: g.declaration,
@@ -991,7 +999,7 @@ export const importDesc = (shared: Json): Imported => {
 					break
 				}
 				case "series": {
-					const name = named1("dense", textAt(s, "relation"))
+					const name = named1("dense")
 					built.push({
 						declaration: `constraint ${name}`,
 						value: {
@@ -1009,7 +1017,7 @@ export const importDesc = (shared: Json): Imported => {
 				}
 				case "family": {
 					const member = at(s, "member")
-					const name = named1("sequence", textAt(member, "relation"))
+					const name = named1("sequence")
 					const g = within(top, `constraint ${name}`)
 					if (textAt(s, "order") !== "ordered") {
 						gap(g, `a family ordered ${textAt(s, "order")}`)
@@ -1034,7 +1042,7 @@ export const importDesc = (shared: Json): Imported => {
 				}
 				case "tree": {
 					const member = at(s, "member")
-					const name = named1("hierarchy", textAt(member, "relation"))
+					const name = named1("hierarchy")
 					const g = within(top, `constraint ${name}`)
 					const treeRoot = textsAt(s, "root")
 					if (!Arr.isReadonlyArrayNonEmpty(treeRoot)) {
