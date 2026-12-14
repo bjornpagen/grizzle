@@ -91,7 +91,12 @@ generatedObjs =
      , TableConstraint (user "Alignment") (PolicyOf (user "author") (user "delete"))
      , UserRelation (user "installation"), UserFunction (user "fence"), UserColumn (user "n")
      , ClaimAccessor ReaderClaims (user "Session") (user "sub"), ClaimAccessor WriterClaims (user "Session") (user "org")
-     , ClaimDomain (user "Session") (user "sub"), ClaimDomain (user "Org") (user "id") ]
+     , ClaimDomain (user "Session") (user "sub"), ClaimDomain (user "Org") (user "id")
+     , ChangeTable (user "Qti") (user "Item"), ChangeTableIndex (user "Qti") (user "Item")
+     , ChangeTable (user "Ops") (user "Item"), ChangeTableIndex (user "Ops") (user "Item")
+     , ChangeTable (user "Qti") (user "a_b_c"), ChangeTableIndex (user "Qti") (user "ZZ")
+     , ChangeTable (user "Qti") (user "installation"), ChangeTable (user "cd") (user "Session")
+     , ClaimDomain (user "Session") (user "changed") ]
 
 roundTrips : Obj -> Bool
 roundTrips o = case leftInverse o of

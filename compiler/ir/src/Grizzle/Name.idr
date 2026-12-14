@@ -771,6 +771,15 @@ data Obj : Type where
   ||| The NOT NULL domain one claims field's accessors return, in the internals schema: `cd__<claims>__<field>` over the
   ||| field's declared type, so a claim missing from the claims raises in its accessor whatever type it has.
   ClaimDomain : (claims : UserName) -> (field : UserName) -> Obj
+  ||| A relation's change table, the rows its writes changed, which live reads poll: `ch__<layer>__<relation>`, in the
+  ||| installation's internals schema (N-TEMPORAL's live reads). The layer is part of it, as two layers of one
+  ||| installation may each declare a relation of one name; `ch` leads it, so no user-named pair can spell another
+  ||| object there (a claim domain is `cd__<claims>__<field>`).
+  ChangeTable : (layer : UserName) -> (relation : UserName) -> Obj
+  ||| A change table's one index, on its transaction id alone: `ch__<layer>__<relation>__xid`, in the internals
+  ||| schema's relation namespace, where an index lives. A change table has no key: it is insert-only, two statements
+  ||| of one transaction may append one route, and a route's text may have no byte bound.
+  ChangeTableIndex : (layer : UserName) -> (relation : UserName) -> Obj
   ||| A write function's delta of a relation, a statement-local name numbered by the function: `dm_<n>` (Δ⁻),
   ||| `dp_<n>` (Δ⁺); a number, not the relation's name, so relations of one name in two schema layers never collide.
   DeltaOf : DeltaSign -> Bits32 -> Obj
@@ -802,6 +811,8 @@ Eq Obj where
   LowerAlias a == LowerAlias b = a == b
   ClaimAccessor s c f == ClaimAccessor t d g = andB (s == t) (andB (c == d) (f == g))
   ClaimDomain c f == ClaimDomain d g = andB (c == d) (f == g)
+  ChangeTable l a == ChangeTable m b = andB (l == m) (a == b)
+  ChangeTableIndex l a == ChangeTableIndex m b = andB (l == m) (a == b)
   DeltaOf s r == DeltaOf t q = andB (s == t) (r == q)
   _ == _ = False
 
@@ -944,6 +955,8 @@ spaceOf (FenceColumn _) = LocalSpace
 spaceOf (LowerAlias _) = LocalSpace
 spaceOf (ClaimAccessor _ _ _) = InternalFunctionSpace
 spaceOf (ClaimDomain _ _) = InternalRelationSpace
+spaceOf (ChangeTable _ _) = InternalRelationSpace
+spaceOf (ChangeTableIndex _ _) = InternalRelationSpace
 spaceOf (DeltaOf _ _) = LocalSpace
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1002,6 +1015,8 @@ spelling (LowerAlias n) = (Bare, underscored ["l", show n])
 spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored ["cr", userNameText c, userNameText f])
 spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored ["cw", userNameText c, userNameText f])
 spelling (ClaimDomain c f) = (Quoted, underscored ["cd", userNameText c, userNameText f])
+spelling (ChangeTable l r) = (Quoted, underscored ["ch", userNameText l, userNameText r])
+spelling (ChangeTableIndex l r) = (Quoted, underscored ["ch", userNameText l, userNameText r, "xid"])
 spelling (DeltaOf DeltaMinus n) = (Bare, underscored ["dm", show n])
 spelling (DeltaOf DeltaPlus n) = (Bare, underscored ["dp", show n])
 
@@ -1168,13 +1183,21 @@ parse RoleSpace t = case segments t of
 parse RelationSpace t = firstFound id [derivedIn RelationSpace (segments t), mapLookup UserRelation (userSeg t)]
 parse InternalRelationSpace t =
   firstFound id [ fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t), internalKeyIn (segments t)
-                , claimDomainIn (segments t) ]
+                , claimDomainIn (segments t), changeIn (segments t) ]
   where
-    claimDomainIn : List String -> Lookup Obj
-    claimDomainIn ["cd", c, f] = case (userSeg c, userSeg f) of
-      (Found cu, Found fu) => Found (ClaimDomain cu fu)
+    both : (UserName -> UserName -> Obj) -> String -> String -> Lookup Obj
+    both k a b = case (userSeg a, userSeg b) of
+      (Found au, Found bu) => Found (k au bu)
       _ => Missing
+
+    claimDomainIn : List String -> Lookup Obj
+    claimDomainIn ["cd", c, f] = both ClaimDomain c f
     claimDomainIn _ = Missing
+
+    changeIn : List String -> Lookup Obj
+    changeIn ["ch", l, r] = both ChangeTable l r
+    changeIn ["ch", l, r, "xid"] = both ChangeTableIndex l r
+    changeIn _ = Missing
     internalKeyIn : List String -> Lookup Obj
     internalKeyIn [tb, "pkey"] = mapLookup (\f => InternalConstraint f InternalPrimaryKey) (tableNamed tb)
     internalKeyIn (tb :: c :: rest) = case (tableNamed tb, reverse rest) of
