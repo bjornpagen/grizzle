@@ -240,8 +240,23 @@ Ord Sig where
 mapGet : Ord k => k -> TotalMap k v -> Lookup v
 mapGet = lookupMap
 
-mapGetOr : Ord k => v -> k -> TotalMap k v -> v
-mapGetOr d k m = lookupOr d (lookupMap k m)
+-- A root's label: the one it was given at a merge, or, never merged, the root itself.
+labelAt : Bits32 -> TotalMap Bits32 Bits32 -> Bits32
+labelAt r m = case lookupMap r m of
+  Found l => l
+  Missing => r
+
+-- A label's users with their count: none until a key files one under it.
+usersAt : Bits32 -> TotalMap Bits32 (Nat, List User) -> (Nat, List User)
+usersAt l m = case lookupMap l m of
+  Found us => us
+  Missing => (0, [])
+
+-- What binds a class: what the map records, or nothing (Free) when nothing does.
+boundAt : Bits32 -> TotalMap Bits32 Bound -> Bound
+boundAt r m = case lookupMap r m of
+  Found b => b
+  Missing => Free
 
 ||| Distinct elements, in ascending order.
 distinct : Ord a => List a -> List a
@@ -350,7 +365,7 @@ rootOf : Cc -> Bits32 -> Bits32
 rootOf cc n = forestRoot cc.forest n
 
 labelOf : Cc -> Bits32 -> Bits32
-labelOf cc n = let r = rootOf cc n in mapGetOr r r cc.labelOfRoot
+labelOf cc n = labelAt (rootOf cc n) cc.labelOfRoot
 
 sigOf : Cc -> User -> Sig
 sigOf cc (UKey info cols) = SKey info.infoRel cols (map (\c => labelOf cc (info.offset + c)) cols)
@@ -375,10 +390,10 @@ file us cc0 = go us cc0 []
 ||| Merges two roots: the surviving class keeps the label with more users, and the losing label's users are filed again.
 merge : Bits32 -> Bits32 -> Cc -> (Cc, List (Bits32, Bits32))
 merge ra rb cc =
-  let la = mapGetOr ra ra cc.labelOfRoot
-      lb = mapGetOr rb rb cc.labelOfRoot
-      usersA = mapGetOr (the Nat 0, the (List User) []) la cc.usersOf
-      usersB = mapGetOr (the Nat 0, the (List User) []) lb cc.usersOf
+  let la = labelAt ra cc.labelOfRoot
+      lb = labelAt rb cc.labelOfRoot
+      usersA = usersAt la cc.usersOf
+      usersB = usersAt lb cc.usersOf
    in if fst usersA >= fst usersB
         then keepLabel la usersA lb usersB
         else keepLabel lb usersB la usersA
@@ -467,7 +482,7 @@ classBounds root nodes = go nodes emptyMap
     go ((n, k) :: rest) acc =
       let b = boundOfTerm k
           r = root n
-       in case (b, mapGetOr Free r acc) of
+       in case (b, boundAt r acc) of
             (Free, _) => go rest acc
             (Const (Canonical k), Const (Canonical k')) =>
               if k == k' then go rest acc else BoundsClash (Canonical k') (Canonical k)
@@ -523,7 +538,7 @@ usersOfNodes us = foldl add emptyMap (concatMap keyUses us)
     keyUses u = map (\c => (u.userAtom.offset + c, u)) (distinct u.keyCols)
 
     add : TotalMap Bits32 (Nat, List User) -> (Bits32, User) -> TotalMap Bits32 (Nat, List User)
-    add m (n, u) = let (c, us) = mapGetOr (0, []) n m in insertMap n (S c, u :: us) m
+    add m (n, u) = let (c, us) = usersAt n m in insertMap n (S c, u :: us) m
 
 ||| Closes interned pairs over the interned region.
 closeInterned : Region -> List AtomInfo -> List (Bits32, Bits32) -> Interner -> Closed
@@ -571,7 +586,7 @@ closeRegion reg =
 
 ||| What binds a class for one evaluation.
 classBound : RegionFacts -> ClassId -> Bound
-classBound f (MkClassId r) = mapGetOr Free r f.bounds
+classBound f (MkClassId r) = boundAt r f.bounds
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Determination: the functional-dependency closure of a set of classes
@@ -624,7 +639,7 @@ mutual
 
   ||| Counts down every rule waiting on `c`; a rule whose count reaches zero adds its yields.
   visit : RegionFacts -> Firing -> Bits32 -> DState -> (DState, List Bits32)
-  visit f which c st = fire (mapGetOr [] c f.rulesOn) st []
+  visit f which c st = fire (entriesAt c f.rulesOn) st []
     where
       learn : List Bits32 -> DState -> List Bits32 -> (DState, List Bits32)
       learn [] s acc = (s, acc)
