@@ -110,7 +110,8 @@ export const flowOf = (root: string): JobFlow => ({
 	expired: () => () => Effect.succeed([]),
 	lapse: () => () => Effect.succeed({ tag: "Ended", how: "lapsed" }),
 	admit: () => Effect.succeed({ tag: "Admitted" }),
-	finishGroups: () => Effect.void
+	finishGroups: () => Effect.void,
+	schedules: []
 })
 
 /** Member `root`'s `count` tasks, as a superuser seeds them: each due now, its input the text a job posts. */

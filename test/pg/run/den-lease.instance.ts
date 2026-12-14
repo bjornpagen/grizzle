@@ -41,6 +41,8 @@ const workedText = (w: den.Worked): string => {
 			return `skipped ${w.claim.tag}`
 		case "Ended":
 			return w.end.tag === "Ended" ? w.end.how : "lease lost"
+		case "Refused":
+			return `law refused ${w.refusal.constraint}`
 		case "Unknown":
 			return "commit unknown"
 	}
@@ -85,6 +87,7 @@ const instanceProgram = Effect.gen(function* () {
 			const handler: den.Handler<string, string, den.Bare, never> = {
 				leaseMillis: Number(lease),
 				headroomMillis: Number(headroom),
+				refused: () => den.bare,
 				run: (input, task) =>
 					write({ _tag: "InHandler", instance, task: task.task }).pipe(
 						Effect.orDie,
