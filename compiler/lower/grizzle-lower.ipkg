@@ -12,6 +12,7 @@ depends = grizzle-core
 opts = "--total"
 sourcedir = "src"
 modules = Grizzle.Emit.Codecs
+        , Grizzle.Emit.CodecPrint
         , Grizzle.Emit.Dts
         , Grizzle.Emit.Js
         , Grizzle.Emit.Http

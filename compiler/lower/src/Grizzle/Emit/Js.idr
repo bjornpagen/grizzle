@@ -18,6 +18,7 @@ import Grizzle.Json
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
+import Grizzle.Emit.CodecPrint
 import Grizzle.Emit.Runtime
 import Data.Vect
 
