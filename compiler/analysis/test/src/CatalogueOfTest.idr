@@ -24,6 +24,7 @@ import Grizzle.Check.Installation
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Logical.SetWiseCheck
+import Grizzle.Logical.Build
 
 %default total
 
@@ -58,6 +59,8 @@ cases =
       "../../core/test/desc-corpus/e2e-v1-0.desc" "golden/catalogue/e2e-v1-0.json"
   , MkCase "e2e over a mutable Item: a batch insert bound to its lock group, the set-wise check's parent probe"
       "golden/catalogue/mutable-items.desc" "golden/catalogue/mutable-items.json"
+  , MkCase "a set-wise inclusion into a derived parent: a denial over the relations its definition reads (Item, Tag), never the view's name, so the tag insert and the item delete conflict"
+      "golden/catalogue/derived-side.desc" "golden/catalogue/derived-side.json"
   ]
 
 covering
