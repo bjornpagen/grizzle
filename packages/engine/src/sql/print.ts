@@ -159,6 +159,7 @@ import {
 	databaseAccessCopied,
 	databaseLock,
 	captureSwapBlock,
+	retiredDropBlock,
 	guardBracketBlock,
 	replicationRightBlock,
 	transitionEventText,
@@ -3698,6 +3699,8 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			return out.line(
 				`DROP POLICY ${quoteIdent(statement.name)} ON ${printObjectName(statement.table)}`
 			)
+		case "dropRetiredTable":
+			return writeDo(out, retiredDropBlock(statement))
 		case "drop":
 			return out.line(
 				`DROP ${statement.object} ${statement.ifExists ? "IF EXISTS " : ""}${statement.object === "ROLE" ? printRole(statement.name) : statement.object === "SCHEMA" ? quoteIdent(statement.name) : printObjectName(statement.name)}`
@@ -3920,6 +3923,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "createPolicy":
 		case "dropPolicy":
 		case "drop":
+		case "dropRetiredTable":
 		case "dropFunction":
 		case "dropTrigger":
 		case "createFunction":

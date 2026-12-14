@@ -17,24 +17,32 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite, type Space } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { parseDeclaredName } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import type { Declarations } from "#compiler/deploy/diff/plan.ts"
+import { type Declarations, draftedStatements } from "#compiler/deploy/diff/plan.ts"
+import { planMigration } from "#compiler/deploy/render/generate.ts"
 import { refuseRecreation, renamedInPlace } from "#compiler/deploy/diff/renamed.ts"
 import { finishSnapshot, targetState } from "#compiler/deploy/snapshot/build.ts"
 import { installedState } from "#compiler/deploy/snapshot/read.ts"
-import type { InstallationState } from "#compiler/deploy/snapshot/types.ts"
+import type { DeploySnapshot, InstallationState } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
-import { parseIdent } from "#compiler/physical/obligations/graph.ts"
+import { parseIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
+import { printStatement } from "#compiler/sql/print.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
-import type { SqlStatement } from "#compiler/sql/ast.ts"
+import type { ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import type { SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { atKey } from "#test/support/kernel/naming.ts"
-import { compile } from "#test/support/migrate/kit.ts"
+import {
+	compile,
+	draftedAt,
+	fromEmpty,
+	generate,
+	noDeclarations
+} from "#test/support/migrate/kit.ts"
 import { generatedGen } from "#test/support/unit/physical/install.fixtures.ts"
 
 /** The record a schema compiles to at the key `key`, as a committed snapshot of it reads. */
@@ -237,6 +245,122 @@ export const aGrizzleTableIsStateAndAViewIsRebuiltAfterTheCrossing = property.ex
 					"\t\t\treturn g.kind === \"schema\" || g.kind === \"role\" || (g.kind === \"table\" && o.kind !== \"storedTable\")\n",
 				replacement: "\t\t\treturn g.kind === \"schema\" || g.kind === \"role\"\n",
 				why: "A table grizzle makes is no state: a judge's log of a former layout, which this grizzle no longer installs, is dropped after the crossing unseen, its history lost (95f9bdfb's judge log)."
+			}
+		]
+	}
+)
+
+/** How a retired table's drop is stated: undeclared, or declared (`--drop !<schema>.<table>`). */
+type RetiredDrop = "undeclared" | "declared"
+
+/**
+ * A retired table, one grizzle made that the target no longer holds (as 95f9bdfb's judge log), is dropped only where a
+ * declaration names it, and its drop runs behind the guard that it holds no row: undeclared, the crossing's next folder
+ * dropping it is refused CrossingRecreates `retired`; declared, refuseRecreation lets that drop through, and the folder
+ * the draft writes drops it by the block that drops it only where it holds no row (sql/ast.ts DropRetiredTable).
+ */
+export const aRetiredTableIsDroppedOnlyDeclaredAndBehindItsEmptinessGuard = property.exhaust(
+	finite((source): RetiredDrop => source.draw(element(["undeclared", "declared"] as const))),
+	{
+		box: "X(id) keyed `qti`, its record holding beside it a table of its internals schema the target no longer holds",
+		needs: {},
+		situations: ["undeclared", "declared"],
+		check:
+			(_, c: Case<RetiredDrop>) =>
+			(stated: RetiredDrop) =>
+				Effect.sync(() => {
+					c.note(stated)
+					const X = relation("X", { id: int4 }, ["id"])
+					const installation = compile(schema("Qti", [X], []), {
+						schema: atKey("qti"),
+						logins: [],
+						extensions: [],
+						codes: firstCodes
+					})
+					const first = succeeded(
+						generate({
+							installation,
+							name: "first",
+							ordinal: draftedAt(1),
+							previous: fromEmpty,
+							declared: noDeclarations
+						}),
+						"the first draft"
+					)
+					const sessions = Arr.findFirst(
+						first.snapshot.manifest.objects,
+						(o) => o.kind === "sessions"
+					).pipe(Option.getOrUndefined)
+					const [create] = sessions?.ddl ?? []
+					if (sessions === undefined || create?.kind !== "createTable") {
+						return assert.fail("the record holds the sealed sessions' table")
+					}
+					const retired: ObjectName = { schema: create.table.schema, name: "judge_log_old" }
+					const retiredObject = {
+						...sessions,
+						ident: qualifiedIdent("table", retired.schema, retired.name),
+						ddl: [{ ...create, table: retired }, ...sessions.ddl.slice(1)]
+					}
+					const previous: DeploySnapshot = {
+						...first.snapshot,
+						manifest: {
+							...first.snapshot.manifest,
+							objects: [...first.snapshot.manifest.objects, retiredObject]
+						}
+					}
+					const declarations: Declarations = {
+						renames: [],
+						drops: stated === "declared" ? [{ kind: "retired", schema: retired.schema, table: retired.name }] : [],
+						writes: []
+					}
+					const drafted = succeeded(
+						planMigration({ previous, installation, declared: declarations }),
+						"the draft that drops the retired table"
+					)
+					const statements = Arr.flatMap(drafted.plan.steps, (st) => draftedStatements(st.draft))
+					const record = installedState(previous)
+					const refused = refuseRecreation(loc, [], statements, record, record, declarations)
+					if (stated === "undeclared") {
+						assert.ok(!refused.ok, "an undeclared drop of the retired table is refused")
+						if (!refused.ok) {
+							const e = refused.error.reason
+							assert.deepEqual(
+								e._tag === "CrossingRecreates" ? [e.object, e.name, e.arm] : [e._tag],
+								["table", `${retired.schema}.${retired.name}`, "retired"],
+								"refused CrossingRecreates `retired` naming the table"
+							)
+						}
+						return
+					}
+					assert.ok(refused.ok, "a declared drop of the retired table is let through")
+					assert.deepEqual(
+						Arr.filter(
+							statements,
+							(st) =>
+								(st.kind === "drop" || st.kind === "dropRetiredTable") &&
+								Str.includes(retired.name)(printStatement(st))
+						),
+						[{ kind: "dropRetiredTable", table: retired }],
+						"the retired table is dropped once, by the block that drops it only where it holds no row"
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "a retired table is dropped only where declared, and only behind its emptiness guard"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original: "\t\t\t\t\tthis.retired().has(qualifiedIdent(\"table\", table.schema, table.name))\n",
+				replacement: "\t\t\t\t\tfalse\n",
+				why: "A declared retired table is dropped by a plain DROP TABLE: a judge's log still holding history is dropped with it, its rows lost."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/declared.ts",
+				original: "\t\t\t\tif (retiredHeld(previous).has(ident)) {\n\t\t\t\t\tout.add(ident)\n",
+				replacement: "\t\t\t\tif (false) {\n\t\t\t\t\tout.add(ident)\n",
+				why: "A declared drop of a retired table is refused all the same: the operator who emptied it has no way to retire it."
 			}
 		]
 	}

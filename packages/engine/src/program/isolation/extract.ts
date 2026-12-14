@@ -4907,6 +4907,7 @@ const statementColumns = (
 		case "createTransitionTrigger":
 		case "createView":
 		case "drop":
+		case "dropRetiredTable":
 		case "dropFunction":
 		case "dropIndex":
 		case "dropPolicy":

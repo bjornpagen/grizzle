@@ -2834,6 +2834,19 @@ export interface GuardBracket {
  * captures log no lock id while the transaction holds every holder of a stored relation's unit whole, and no committed
  * state holds a twin in place.
  */
+/**
+ * The drop of a retired table (core/errors.ts Named `retired`): a table an installation holds that this grizzle installs
+ * no more, which a draft drops only where a declaration names it (`--drop !<schema>.<table>`, deploy/diff/declared.ts).
+ * One DO block (sql/catalog.ts retiredDropBlock) counts its rows and, where it holds any, raises SQLSTATE 55Z07
+ * (sqlstates.grizzleRetiredRows), its CONSTRAINT the table's name and its DETAIL the count, so the transaction stops and
+ * every row stands; and drops it where it holds none. A declared drop states the cost, and the block makes it none: no
+ * row is ever lost to it.
+ */
+export interface DropRetiredTable {
+	readonly kind: "dropRetiredTable"
+	readonly table: ObjectName
+}
+
 export interface SwapCaptures {
 	readonly kind: "swapCaptures"
 	readonly scope: GuardScope
@@ -3924,6 +3937,7 @@ export type Ddl =
 	| CreateSecret
 	| GuardBracket
 	| SwapCaptures
+	| DropRetiredTable
 	| CreateRole
 	| AlterRole
 	| GrantRole

@@ -199,6 +199,7 @@ import {
 } from "#compiler/sql/ast.ts"
 
 import { dropLiveSlot } from "#compiler/physical/ddl/live.ts"
+import { retiredHeld } from "#compiler/deploy/diff/declared.ts"
 import {
 	cast,
 	columnKey,
@@ -1781,6 +1782,9 @@ class Differ {
 
 	/** A drop of what the target no longer has, drafted in publish.removed at its place in the drop order (dropOrder) and
 	 * its position `order` in the previous install order. */
+	/** The previous installation's retired tables (declared.ts retiredHeld), read once. */
+	readonly retired = once((): ReadonlySet<string> => retiredHeld(this.input.previous))
+
 	removal(rank: number, order: number, draft: Draft): void {
 		this.removals.push({ rank, order, draft })
 	}
@@ -4320,6 +4324,19 @@ class Differ {
 		const drop = (kind: Dropped, d: Action): void => {
 			this.removal(dropOrder[kind], order, d)
 		}
+		/** A table's drop: a retired table's (declared.ts retiredHeld), a table grizzle made that the target no longer holds,
+		 * as the block that drops it only where it holds no row (sql/ast.ts DropRetiredTable), so its drop loses nothing;
+		 * any other table's as `statement`. */
+		const dropTable = (kind: Dropped, table: ObjectName, statement: SqlStatement): void => {
+			drop(
+				kind,
+				actionOf(
+					this.retired().has(qualifiedIdent("table", table.schema, table.name))
+						? { kind: "dropRetiredTable", table }
+						: statement
+				)
+			)
+		}
 		/** A role's drop: a login's grants on the database revoked (sql/ast.ts RevokeLoginGrants), the end of every session
 		 * that holds a temporary object of it, then its DROP ROLE, which PostgreSQL refuses (2BP01) while either stands
 		 * (sql/ast.ts EndHolders). */
@@ -4388,14 +4405,16 @@ class Differ {
 				)
 				return
 			case "table":
-				drop(v.kind, actionOf(dropObject(v)))
+				dropTable(v.kind, v.create.table, dropObject(v))
 				return
 			case "head":
 			case "sessions":
-				drop(
-					v.kind,
-					actionOf({ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false })
-				)
+				dropTable(v.kind, v.create.table, {
+					kind: "drop",
+					object: "TABLE",
+					name: v.create.table,
+					ifExists: false
+				})
 				return
 			case "headStamp":
 				drop(
@@ -4405,10 +4424,12 @@ class Differ {
 				return
 			case "founding":
 			case "judgeMarker":
-				drop(
-					v.kind,
-					actionOf({ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false })
-				)
+				dropTable(v.kind, v.create.table, {
+					kind: "drop",
+					object: "TABLE",
+					name: v.create.table,
+					ifExists: false
+				})
 				return
 			case "refusalFunction":
 			case "borrowFunction":

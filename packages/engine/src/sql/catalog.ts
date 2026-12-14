@@ -11,6 +11,7 @@ import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent, wellFormed } from "#compiler/core/text.ts"
 import type {
 	CatalogTypeName,
+	DropRetiredTable,
 	Expr,
 	GuardBracket,
 	GuardFiring,
@@ -26,6 +27,7 @@ import type {
 } from "#compiler/sql/ast.ts"
 import { transitionTables } from "#compiler/sql/ast.ts"
 import {
+	binary as valueBinary,
 	call as valueCall,
 	lit,
 	not as valueNot,
@@ -1717,6 +1719,58 @@ const quotedName = (schema: CatalogExpr, name: CatalogExpr): CatalogExpr => {
 		quoted(name),
 		text('"')
 	])
+}
+
+/**
+ * The DO block of a retired table's drop (sql/ast.ts DropRetiredTable): its rows counted into `held`, as text; where
+ * the count is not 0, RAISE EXCEPTION with SQLSTATE 55Z07 (sqlstates.grizzleRetiredRows), its CONSTRAINT the table's
+ * name and its DETAIL the count, before anything is dropped; else its DROP TABLE, EXECUTEd. The block names no
+ * installation's object but the table.
+ */
+export const retiredDropBlock = (d: DropRetiredTable): DoBlock => {
+	const r = fromObject(d.table, "r")
+	const held = "held"
+	const name = `${d.table.schema}.${d.table.name}`
+	return {
+		kind: "do",
+		declare: [textVariable(held)],
+		body: [
+			{
+				kind: "selectInto",
+				query: catalogCore([cast(countStar, "text")], [r.item], []),
+				into: [held]
+			},
+			{
+				kind: "if",
+				branches: [
+					{
+						condition: valueBinary("<>", { kind: "plVar", name: held }, lit.text("0", types.text)),
+						body: [
+							{
+								kind: "raise",
+								message: `grizzle refused the drop of the retired table ${name}: it holds rows`,
+								using: [
+									{ option: "ERRCODE", value: lit.text(sqlstates.grizzleRetiredRows, types.text) },
+									{ option: "CONSTRAINT", value: lit.text(name, types.text) },
+									{ option: "DETAIL", value: { kind: "plVar", name: held } }
+								]
+							}
+						]
+					}
+				],
+				else: []
+			},
+			{
+				kind: "execute",
+				command: {
+					kind: "formatted",
+					text: lit.text(`DROP TABLE ${quoteIdent(d.table.schema)}.${quoteIdent(d.table.name)}`, types.text)
+				},
+				into: undefined,
+				using: []
+			}
+		]
+	}
 }
 
 /**
