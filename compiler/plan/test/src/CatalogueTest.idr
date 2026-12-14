@@ -783,14 +783,20 @@ computedChecks sorts order (MkPlannedReads rs _ _) = case filter (\r => isSuffix
 -- An order mixing directions (fixtures/liveowner-mixed.desc: the owner's keys by updatedAt descending, then identifier
 -- ascending). The bound is still one ordered walk: one descent on (kind, owner, ownerDigest, updatedAt, identifier
 -- DESC), read backward from the owner's last key, its rows in the wanted order, no sort. The plan holds it: one
--- problem, unsorted, one scan of LiveOwner on that index (its name marking identifier descending, `0desc`) delivering
--- both keys of order; ORDER BY updatedAt DESC, identifier.
+-- problem, unsorted, one scan of LiveOwner on that index delivering both keys of order; ORDER BY updatedAt DESC,
+-- identifier. Its name by its columns (LiveOwner__kind__owner__ownerDigest__updatedAt__identifier__0desc__idx) is 69
+-- bytes, past NAMEDATALEN, so it is named by its definition (`i__<digest>`), which PostgreSQL keeps whole: the advice
+-- names exactly the index the DDL creates.
 mixedChecks : Planned -> List String
-mixedChecks (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf "recentOwnerKeys" r.name) rs of
+mixedChecks (MkPlannedReads rs names _) = case filter (\r => isSuffixOf "recentOwnerKeys" r.name) rs of
   [r] =>
     (if isSuffixOf " ORDER BY g__0.\"updatedAt\" DESC, g__0.\"identifier\"" r.sql then [] else [r.name ++ ": does not order by updatedAt DESC, identifier: " ++ r.sql])
-    ++ (if isInfixOf "LiveOwner__kind__owner__ownerDigest__updatedAt__identifier__0desc__idx" r.advice then []
-        else [r.name ++ ": does not scan an index storing identifier descending after updatedAt: " ++ r.advice])
+    ++ (case filter (\(ix, _) => andB (ix.indexRel.name == "LiveOwner") (not (isNil (descendingOf ix)))) names of
+          [(_, n)] =>
+            (if length (identText n.name) <= 63 && isPrefixOf "i__" (identText n.name) then [] else [r.name ++ ": its index's name " ++ identText n.name ++ " is not a content name within 63 bytes"])
+            ++ (if isInfixOf (identText n.name) r.advice then [] else [r.name ++ ": does not scan its index storing identifier descending: " ++ r.advice])
+          ixs => [r.name ++ ": plans " ++ show (length ixs) ++ " indexes storing a column descending, not 1"])
+    ++ concatMap (\(_, n) => if length (identText n.name) <= 63 then [] else ["an index name past 63 bytes: " ++ identText n.name]) names
     ++ (case r.plan of
           [p] =>
             (if p.sorted then [r.name ++ ": sorts its rows"] else [])

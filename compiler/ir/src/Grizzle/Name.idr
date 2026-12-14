@@ -257,7 +257,7 @@ nameTags =
   [ ("w", "WriteFn"), ("a", "ApplyFn"), ("t", "CompositeType"), ("st", "StagingTable"), ("d", "StoredTable")
   , ("s", "Statement"), ("v", "VerifyPrepared"), ("cr", "ClaimReader"), ("cw", "ClaimWriter"), ("cd", "ClaimDomain")
   , ("ch", "ChangeTable"), ("pd", "ParameterDomain"), ("pc", "ParameterCheck"), ("kh", "ClockHead")
-  , ("ks", "ClockStamp"), ("fd", "Founding") ]
+  , ("ks", "ClockStamp"), ("fd", "Founding"), ("i", "IndexContent") ]
 
 public export
 tagListed : String -> String -> List (String, String) -> Bool
@@ -288,10 +288,12 @@ record NameTag where
 
 ||| The kinds of content-addressed objects, by prefix: write functions `w_`, apply functions `a_`, composite types
 ||| `t_`, staging tables `st_`, stored derived relations' tables `d_`, statements `s_` (protocol names) and the
-||| verifier's prepared statements `v_`.
+||| verifier's prepared statements `v_`, and a planned index whose name by its columns would pass NAMEDATALEN `i_`
+||| (named by its definition, in its table's schema).
 public export
 data ContentKind = WriteFn | ApplyFn | CompositeType | StagingTable | StoredTable | Statement | VerifyPrepared
                  | ParameterDomain | ParameterCheck
+                 | IndexContent
 
 ||| A content kind's leading tag.
 export
@@ -305,6 +307,7 @@ contentNameTag Statement = MkNameTag "s" "Statement" Refl
 contentNameTag VerifyPrepared = MkNameTag "v" "VerifyPrepared" Refl
 contentNameTag ParameterDomain = MkNameTag "pd" "ParameterDomain" Refl
 contentNameTag ParameterCheck = MkNameTag "pc" "ParameterCheck" Refl
+contentNameTag IndexContent = MkNameTag "i" "IndexContent" Refl
 
 export
 contentPrefix : ContentKind -> String
@@ -312,7 +315,7 @@ contentPrefix k = (contentNameTag k).word
 
 ||| Every content kind, each once.
 allContentKinds : List ContentKind
-allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck]
+allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent]
 
 ||| The leading tags of the classes of author-named internals objects.
 claimReaderTag, claimWriterTag, claimDomainTag, changeTableTag : NameTag
@@ -340,6 +343,7 @@ contentTag Statement = 5
 contentTag VerifyPrepared = 6
 contentTag ParameterDomain = 7
 contentTag ParameterCheck = 8
+contentTag IndexContent = 9
 
 -- Equality by constructor, independent of the spelling, so the round-trip and collision checks test the speller.
 export
@@ -777,6 +781,14 @@ eqOrdered [] [] = True
 eqOrdered ((a, x) :: as) ((b, y) :: bs) = andB (a == b) (andB (x == y) (eqOrdered as bs))
 eqOrdered _ _ = False
 
+||| An index's columns as its name derives from them: by the columns alone where none is stored descending, else each
+||| with its direction.
+export
+indexOn : UserName -> List (UserName, Bool) -> DerivedOn
+indexOn t cols with (any snd cols) proof p
+  _ | True = OnUserOrdered t cols p
+  _ | False = OnUser t (map fst cols)
+
 export
 Eq DerivedOn where
   OnUser t cs == OnUser u ds = andB (t == u) (eqUserNames cs ds)
@@ -1153,6 +1165,7 @@ contentSpace Statement = StatementSpace
 contentSpace VerifyPrepared = PreparedSpace
 contentSpace ParameterDomain = InternalRelationSpace
 contentSpace ParameterCheck = ConstraintSpace
+contentSpace IndexContent = RelationSpace
 
 derivedSpace : DerivedKind -> Space
 derivedSpace PrimaryKeyName = RelationSpace
@@ -1449,6 +1462,7 @@ contentLead Statement = ByTag (contentNameTag Statement) Refl
 contentLead VerifyPrepared = ByTag (contentNameTag VerifyPrepared) Refl
 contentLead ParameterDomain = ByTag (contentNameTag ParameterDomain) Refl
 contentLead ParameterCheck = ByTag (contentNameTag ParameterCheck) Refl
+contentLead IndexContent = ByTag (contentNameTag IndexContent) Refl
 
 fixedLead : (f : FixedObj) -> Lead (fixedSpace f)
 fixedLead FenceFn = ByFixed FenceFn Refl
@@ -1689,6 +1703,12 @@ export
 spell : Obj -> SqlIdent
 spell o = let (q, t) = spelling o in MkSqlIdent q t
 
+||| Whether an object's spelled name keeps every byte PostgreSQL keeps of an identifier (AxNameDataLen; every spelling
+||| is ASCII, so its length is its bytes): past it PostgreSQL truncates the name silently.
+public export
+nameFits : Obj -> Bool
+nameFits o = length (snd (spelling o)) <= cast pgMaxIdentifierBytes
+
 ||| A qualified name: an object in a schema.
 export
 spellIn : Obj -> Obj -> QualIdent
@@ -1715,6 +1735,31 @@ contentOf k bs = contentNameOf (sha256Domain (kindDomain k) bs)
     kindDomain VerifyPrepared = digestDomain "grizzle.name.v" Refl
     kindDomain ParameterDomain = digestDomain "grizzle.name.pd" Refl
     kindDomain ParameterCheck = digestDomain "grizzle.name.pc" Refl
+    kindDomain IndexContent = digestDomain "grizzle.name.i" Refl
+
+||| A planned index's name, with the proof it fits: minted by `plannedIndexName` alone, so no index is named past
+||| NAMEDATALEN (where PostgreSQL would keep another name than the one plan advice states).
+export
+record PlannedIndexName where
+  constructor MkPlannedIndexName
+  indexObj : Obj
+  0 fits : nameFits indexObj = True
+
+||| The planned index name's object.
+export
+plannedObj : PlannedIndexName -> Obj
+plannedObj = (.indexObj)
+
+||| A planned index's name: by its columns (`on`, Derived IndexName) where that fits, else by its definition's content
+||| (`definition`, the bytes that identify it: IndexContent, a fixed-width name that always fits). The content name
+||| not fitting is the compiler's error, not a name.
+export
+plannedIndexName : (on : DerivedOn) -> (definition : Bytes) -> Lookup PlannedIndexName
+plannedIndexName on definition with (nameFits (Derived IndexName on)) proof derived
+  _ | True = Found (MkPlannedIndexName (Derived IndexName on) derived)
+  _ | False with (nameFits (Content IndexContent (contentOf IndexContent definition))) proof content
+    _ | True = Found (MkPlannedIndexName (Content IndexContent (contentOf IndexContent definition)) content)
+    _ | False = Missing
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Parsing
@@ -1891,7 +1936,7 @@ parse RoleSpace t = firstFound id
   where
     segs : List String
     segs = segments t
-parse RelationSpace t = firstFound id [derivedIn RelationSpace (segments t), mapLookup UserRelation (userSeg t)]
+parse RelationSpace t = firstFound id [derivedIn RelationSpace (segments t), contentIn RelationSpace (segments t), mapLookup UserRelation (userSeg t)]
 parse InternalRelationSpace t =
   firstFound id [ fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t), internalKeyIn (segments t)
                 , claimDomainIn (segments t), changeIn (segments t), case segments t of

@@ -89,12 +89,16 @@ generatedObjs =
   ++ concatMap (\u => [PsqlLoginRole u u, PsqlLoginRole (user "qti") u, ReaderOwnerRole u, ReaderSchema u, ReaderEntry u (user "Item")]) users
   ++ concatMap (\k => map (\s => Content k (content k s)) ["", "a", "align", "items"])
        (the (List ContentKind) [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared,
-                                ParameterDomain, ParameterCheck])
+                                ParameterDomain, ParameterCheck, IndexContent])
   ++ concatMap (\n => [Alias n, SubplanName n, Variable n, ParamName n, FenceColumn n, LowerAlias n, DeltaOf DeltaMinus n,
                        DeltaOf DeltaPlus n]) edgeNumbers
   ++ [ Derived PrimaryKeyName (OnUser (user "Item") []), Derived UniqueName (OnUser (user "Item") [user "standard", user "x"])
      , Derived PrimaryKeyName (OnUser (user "Item_standard") []), Derived UniqueName (OnUser (user "Item") [user "standard_x"])
      , Derived IndexName (OnUser (user "Item") [user "standard"]), Derived ExclusionName (OnUser (user "a1") [user "ZZ"])
+     -- a table named i with no column's index, `i__idx`, beside an index named by content, `i__<digest>`: two segments
+     -- against a fixed-width digest, never one name; and an index storing a column descending, read back as itself
+     , Derived IndexName (OnUser (user "i") []), Content IndexContent (content IndexContent "i")
+     , Derived IndexName (indexOn (user "Item") [(user "standard", False), (user "x", True)])
      , TableConstraint (user "Alignment") (DeclaredConstraint (user "Item")), TableConstraint (user "Q2") (DeclaredConstraint (user "x"))
      , TableConstraint (user "Item") (NotNullOf (user "standard")), TableConstraint (user "Q2") (NotNullOf (user "x"))
      , TableConstraint (user "Item") (ColumnCheck (user "standard") (user "nfc")), TableConstraint (user "Item") (DomainCheck (user "nfc"))
@@ -159,6 +163,16 @@ nameChecks pg =
       case (checkNames (axiomHolds pg AxNameDataLen)) [Derived IndexName (OnUser (user (pack (replicate 40 'A'))) [user (pack (replicate 30 'b'))])] of
         NameTooLong _ => True
         _ => False)
+  , ("a planned index whose name by its columns passes 63 bytes is named by its definition, which fits",
+      case plannedIndexName (OnUser (user (pack (replicate 40 'A'))) [user (pack (replicate 30 'b'))]) (bytesFromUtf8 "t") of
+        Found n => case (plannedObj n, checkNames (axiomHolds pg AxNameDataLen) [plannedObj n]) of
+          (Content IndexContent _, NamesOk _) => True
+          _ => False
+        Missing => False)
+  , ("a planned index whose name by its columns fits is named by them",
+      case plannedIndexName (OnUser (user "Item") [user "standard"]) (bytesFromUtf8 "t") of
+        Found n => plannedObj n == Derived IndexName (OnUser (user "Item") [user "standard"])
+        Missing => False)
   , ("single underscores make a name", case userName "created_at" of { IsUserName _ => True; NotUserName _ _ => False })
   , ("a doubled underscore is no name", case userName "created__at" of { NotUserName _ NameUnderscoreMisplaced => True; _ => False })
   , ("a trailing underscore is no name", case userName "created_" of { NotUserName _ NameUnderscoreMisplaced => True; _ => False })

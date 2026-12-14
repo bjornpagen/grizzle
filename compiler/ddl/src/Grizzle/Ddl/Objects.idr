@@ -566,13 +566,18 @@ indexName cs ix@(MkIndex q cols kind) =
               Found u => mapOutcome (MkQualIdent (spell (UserSchema l))) (uniqueOf r u)
               Missing => ice (Missed (LookupMember MUnique (SubjectRelation q)))
         Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
-      PlannedIndex _ ds => mapOutcome (\us => spellIn (UserSchema l) (Derived IndexName (derivedOf t (zip us (flags ix))))) (indexColumns cs ix)))
+      PlannedIndex _ _ => andThen (indexColumns cs ix) (\us =>
+        let cols = zip us (flags ix) in
+        case plannedIndexName (indexOn t cols) (definitionOf l t cols) of
+          Found n => Done (spellIn (UserSchema l) (plannedObj n))
+          Missing => ice (Unadmitted (AdmittedWidth MIndex (SubjectRelation q))))))
   where
-    -- an index storing no column descending is named by its columns alone, one that does by each column's direction
-    derivedOf : UserName -> List (UserName, Bool) -> DerivedOn
-    derivedOf t cols with (any snd cols) proof p
-      _ | True = OnUserOrdered t cols p
-      _ | False = OnUser t (map fst cols)
+    -- what identifies a planned index: its table and its columns, each with its direction
+    definitionOf : UserName -> UserName -> List (UserName, Bool) -> Bytes
+    definitionOf l t cols =
+      bytesFromUtf8 (userNameText l ++ "." ++ userNameText t ++ "("
+        ++ concatMap (\(c, d) => userNameText c ++ (if d then " desc," else ",")) cols ++ ")")
+
 
 indexOf : CheckedSchema -> Index -> Outcome (List IndexObj)
 indexOf _ (MkIndex _ _ KeyIndex) = Done []
