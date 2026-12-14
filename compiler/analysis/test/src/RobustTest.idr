@@ -262,6 +262,18 @@ countTotal = MkCatalogue
   , reader "kindTotal" (MkReadAccess (rel "kindCount") (PredRead key v)) []
   ] []
 
+||| C-DELTA's stored join j = p join q on f, maintained in each writer's call: one call inserts p and reads q's rows
+||| at f to add j's rows, the other inserts q and reads p's. Each maintenance read misses the other's uncommitted
+||| row, so the joined row is never stored: a dangerous cycle, which the plan breaks by serializing the two on the
+||| join value's lock group.
+storedJoin : Catalogue
+storedJoin = MkCatalogue
+  [ writer "addP" (stmt (inGroup "joinF" "f" (acc "p" (Ins OneRow KeySlotOnly))) [])
+      [stmt (inGroup "joinF" "f" (acc "q" (PredSel v v))) [acc "j" (Ins OneRow KeySlotOnly)]]
+  , writer "addQ" (stmt (inGroup "joinF" "f" (acc "q" (Ins OneRow KeySlotOnly))) [])
+      [stmt (inGroup "joinF" "f" (acc "p" (PredSel v v))) [acc "j" (Ins OneRow KeySlotOnly)]]
+  ] []
+
 ||| The same inclusion dependency with no program deleting parents: invariant-confluent, no coordination.
 inclusionInsertOnly : Catalogue
 inclusionInsertOnly = MkCatalogue
@@ -454,6 +466,9 @@ cases =
        (recordedPlan (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "oncall")) SharedLock] emptyMap)) emptyMap)
   ++ expectUnlockedRefused "joined update keeps its joined row at its snapshot" joinedUpdate
   ++ expectNoReaderLock "a kind's total read" countTotal [1]
+  ++ expectUnlockedRefused "a stored join's two maintaining writers" storedJoin
+  ++ expectPlan "a stored join's two maintaining writers" storedJoin
+       [(0, "group joinF[1]"), (1, "group joinF[1]")]
   ++ expectMalformed "a kind's total read given a shared lock on its counter" countTotal
        (recordedPlan (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "kindCount")) SharedLock] emptyMap)) emptyMap)
   ++ expectProbe "inclusion" inclusion "fk" "for key share"
