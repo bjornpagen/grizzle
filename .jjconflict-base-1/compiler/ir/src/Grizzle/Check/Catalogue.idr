@@ -1317,8 +1317,9 @@ leftLanguage pats bound = case parsedPatterns pats of
             _ => []
     in Found (case ps ++ byteBound of { [] => [Eps]; xs => xs })
 
--- Whether every value of the first type is a value of the second: equal types; an enumeration's subset inside its
--- superset; a text whose language (its patterns and byte bound) lies inside the other's.
+||| Whether every value of the first type is a value of the second: equal types; an enumeration's subset inside its
+||| superset; a text whose language (its patterns and byte bound) lies inside the other's.
+export
 typeWithin : List RefinementDesc -> TypeDesc -> TypeDesc -> Bool
 typeWithin rs f t =
   if typeEq f t then True
