@@ -10,10 +10,10 @@ import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { repoRoot } from "#test/support/files.ts"
 
-const cases = ["two tuples"] as const
+const cases = ["two tuples", "two tuples out of canonical order", "a tuple twice"] as const
 type Case = (typeof cases)[number]
 
 const Level = g.enumeration("Level", ["a", "b"])
@@ -24,38 +24,60 @@ const Grade = g.relation(
 )
 const L = g.schema("Grades", [Grade], [])
 
-const seed = g.updateProgram(
-	"seedGrades",
-	L,
-	g.call,
-	g.transition(L).changes((u) => [
-		u.insert(
-			Grade,
-			g.tuples(Grade, [
-				{ points: 4n, level: "a" },
-				{ points: 3n, level: Level.value.b }
-			])
-		)
-	]),
-	[],
-	() => []
-)
+/** The program inserting `rows`. */
+const seedOf = (rows: Parameters<typeof g.tuples<typeof Grade.heading>>[1]) =>
+	g.updateProgram(
+		"seedGrades",
+		L,
+		g.call,
+		g.transition(L).changes((u) => [u.insert(Grade, g.tuples(Grade, rows))]),
+		[],
+		() => []
+	)
+
+const seeds: Readonly<Record<Case, () => unknown>> = {
+	"two tuples": () =>
+		seedOf([
+			{ points: 4n, level: "a" },
+			{ points: 3n, level: Level.value.b }
+		]),
+	"two tuples out of canonical order": () =>
+		seedOf([
+			{ points: 3n, level: "b" },
+			{ points: 4n, level: "a" }
+		]),
+	"a tuple twice": () =>
+		seedOf([
+			{ points: 4n, level: "a" },
+			{ points: 4n, level: "a" }
+		])
+}
 
 export const literalTuplesAreValues = property.exhaust(
 	finite((source) => source.draw(element(cases))),
 	{
 		needs: {},
 		situations: [],
-		check: () => (_: Case) =>
+		check: () => (c: Case) =>
 			Effect.sync(() => {
 				const described = descOf(
 					repoRoot,
-					Arr.map(Rec.toEntries({ L, seed, Level }), ([name, value]) => ({
+					Arr.map(Rec.toEntries({ L, seed: seeds[c](), Level }), ([name, value]) => ({
 						module: "grades.schema.ts",
 						export: name,
 						value
 					}))
 				)
+				if (c === "a tuple twice") {
+					assert.ok(
+						described.kind === "refused" &&
+							Arr.some(described.refusals, (r) =>
+								Str.endsWith("a set holds two equal elements")(r.message)
+							),
+						"a tuple stated twice is refused, never written as one"
+					)
+					return
+				}
 				assert.ok(described.kind !== "refused", "the program is described")
 				const input = Option.getOrElse(Arr.head(described.inputs), () =>
 					assert.fail("one installation")
@@ -92,7 +114,7 @@ export const literalTuplesAreValues = property.exhaust(
 				}
 			}),
 		oracle: { kind: "specification", name: "g.tuples' JSDoc and desc.ts's values RelationExpr" },
-		box: "two literal tuples of a relation with a database-written attribute",
+		box: "two literal tuples, in and out of canonical order, and one stated twice",
 		kept: [],
 		kills: [
 			{

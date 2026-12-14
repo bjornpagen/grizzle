@@ -34,10 +34,15 @@ const Receipt = g.relation(
 )
 /** An allowance, granted or waived; an assignment states its kind's tag beside it (g.sumTag over a stored attribute, a value of AllowanceKind). */
 const AllowanceKind = g.unorderedEnumeration("AllowanceKind", ["granted", "waived"])
-const Allowance = g.sum("Allowance", AllowanceKind, {
-	granted: { amount: g.int8 },
-	waived: { amount: g.int8 }
-})
+const Allowance = g.sum(
+	"Allowance",
+	AllowanceKind,
+	{
+		granted: { amount: g.int8 },
+		waived: { amount: g.int8 }
+	},
+	{ granted: g.noCheck, waived: g.noCheck }
+)
 const Assignment = g.relation(
 	"Assignment",
 	g.withComputed({ id: g.int8, allowance: Allowance }, (a) => ({

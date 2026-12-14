@@ -14,8 +14,13 @@ const Kind = g.enumeration("Kind", ["a", "b"])
 const Color = g.unorderedEnumeration("Color", ["red", "blue"])
 const ShapeTag = g.enumeration("ShapeTag", ["circle", "square"])
 const MarkTag = g.enumeration("MarkTag", ["circle"])
-const Shape = g.sum("Shape", ShapeTag, { circle: { radius: g.int4 }, square: { side: g.int4 } })
-const Mark = g.sum("Mark", MarkTag, { circle: { radius: g.int4 } })
+const Shape = g.sum(
+	"Shape",
+	ShapeTag,
+	{ circle: { radius: g.int4 }, square: { side: g.int4 } },
+	{ circle: g.noCheck, square: g.noCheck }
+)
+const Mark = g.sum("Mark", MarkTag, { circle: { radius: g.int4 } }, { circle: g.noCheck })
 const shape = g.typed(Shape, "(circle,1)")
 
 const i4 = g.int4.of(1n)

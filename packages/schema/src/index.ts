@@ -206,6 +206,8 @@ export {
 	sql,
 	stable,
 	sum,
+	armCheck,
+	noCheck,
 	tupleConstraint,
 	unorderedEnumeration,
 	valueStep,

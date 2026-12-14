@@ -363,6 +363,22 @@ export const unorderedEnumeration = <const N extends string, const Vs extends st
  * exactly one arm (`arms` has a key for each value and no other), and its order is the enumeration's (v1's
  * g.variant(name, tagEnum, arms)): `g.sum("Shape", ShapeTag, { circle: { radius: g.int4 }, square: { side: g.int4 } })`.
  */
+/** An arm's check: none, or a predicate over the arm's attributes every value of the arm holds. */
+export type ArmCheck<H extends Heading> =
+	| { readonly kind: "none" }
+	| { readonly kind: "check"; readonly predicate: (arm: Row<H>) => Expr<Bool, never> }
+
+/** An arm every value of holds. */
+export const noCheck: { readonly kind: "none" } = { kind: "none" }
+
+/** `g.armCheck((a) => g.le(a.least, a.greatest))`: a predicate over the arm's attributes, which the database checks. */
+export const armCheck = <H extends Heading>(
+	predicate: (arm: Row<H>) => Expr<Bool, never>
+): { readonly kind: "check"; readonly predicate: (arm: Row<H>) => Expr<Bool, never> } => ({
+	kind: "check",
+	predicate
+})
+
 export const sum = <
 	const N extends string,
 	E extends string,
@@ -372,11 +388,32 @@ export const sum = <
 >(
 	name: N,
 	tags: Enumeration<E, Vs, O>,
-	arms: A & NoExtra<A, { readonly [K in Vs]: Heading }>
+	arms: A & NoExtra<A, { readonly [K in Vs]: Heading }>,
+	checks: { readonly [K in keyof A & string]: ArmCheck<A[K]> }
 ): Sum<N, readonly ["enum", E, O], A> => {
 	const span = here()
 	const heads: Readonly<Record<string, Heading>> = arms
-	const entries = nonEmptyOf(Object.entries(heads))
+	const armChecks: Readonly<Record<string, ArmCheck<Heading>>> = recordAs(checks)
+	/** Each arm with its check's refusals and lowering; an arm `checks` states nothing of (a JavaScript caller's) is unchecked. */
+	const withChecks = Object.entries(heads).map(([tag, fields]) => {
+		const c = armChecks[tag]
+		if (c === undefined || c.kind === "none") {
+			return { tag, fields, refusals: [], check: (): D.Check => ({ kind: "none" }) }
+		}
+		const row = rowOfHeading(fields, (attribute) => ({ kind: "field", attribute }))
+		const p = c.predicate(row)
+		return {
+			tag,
+			fields,
+			refusals: [
+				...p.refusals,
+				...foreignFields(p, row, span, `the check of ${name}'s arm ${tag}`),
+				...foreignOrigins([p], [], span, `the check of ${name}'s arm ${tag}`)
+			],
+			check: (l: Lower): D.Check => ({ kind: "check", predicate: p.expr(l) })
+		}
+	})
+	const entries = nonEmptyOf(withChecks)
 	const decl = declInfo(
 		"sum",
 		typeLocus,
@@ -384,6 +421,7 @@ export const sum = <
 		span,
 		[
 			...Object.values(heads).flatMap((fields) => Object.values(fields).flatMap((t) => t.refusals)),
+			...withChecks.flatMap((c) => c.refusals),
 			...refusedWhen(
 				entries.kind === "empty",
 				"GZ0101",
@@ -393,10 +431,10 @@ export const sum = <
 		],
 		entries.kind === "nonEmpty"
 			? lowers((l) => {
-					const arm = ([tag, fields]: readonly [string, Heading]): D.SumArm => ({
-						tag,
-						attributes: Object.entries(fields).map(([a, t]) => ({ name: a, type: t.type(l) })),
-						check: { kind: "none" }
+					const arm = (a: (typeof withChecks)[number]): D.SumArm => ({
+						tag: a.tag,
+						attributes: Object.entries(a.fields).map(([n, t]) => ({ name: n, type: t.type(l) })),
+						check: a.check(l)
 					})
 					const [first, ...rest] = entries.items
 					return {
