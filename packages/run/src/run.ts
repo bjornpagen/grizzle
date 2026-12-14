@@ -81,7 +81,7 @@ const firstFailure = (settled: ReadonlyArray<PromiseSettledResult<Answer>>): Ran
 	)
 	const first = Arr.findFirst(
 		failures,
-		(f) => f.failure.tag === "Lost" || f.failure.code.tag !== SqlStateCode.InFailedSqlTransaction
+		(f) => f.failure.tag !== "Server" || f.failure.code.tag !== SqlStateCode.InFailedSqlTransaction
 	).pipe(Option.orElse(() => Arr.head(failures)))
 	return Option.match(first, {
 		onNone: (): Ran => ({
@@ -189,9 +189,19 @@ export const callClassOf = (code: SqlState): CallClass => {
 	}
 }
 
+/** What a session the server ended or lost says of itself: its SQLSTATE where the server named one, and its message. */
+export const sessionGone = (
+	failure:
+		| { readonly tag: "Ended"; readonly code: SqlState; readonly message: string }
+		| { readonly tag: "Lost"; readonly message: string }
+): string =>
+	failure.tag === "Ended"
+		? `the server ended the session (${sqlStateText(failure.code)}): ${failure.message}`
+		: failure.message
+
 /** A failure the binding's check raised: the fence's SQLSTATE and constraint, or a drift code (lease and prologue alike). */
 const fenced = (session: Session, failure: Failure): boolean => {
-	if (failure.tag === "Lost") {
+	if (failure.tag !== "Server") {
 		return false
 	}
 	const { fence } = session.login
@@ -265,8 +275,8 @@ const unclaimed = (
 	session: Session,
 	failure: Failure
 ): Effect.Effect<never, DomainRefused | Stale | Unavailable, Deadline> => {
-	if (failure.tag === "Lost") {
-		return Effect.fail(unavailable("connection", failure.message))
+	if (failure.tag !== "Server") {
+		return Effect.fail(unavailable("connection", sessionGone(failure)))
 	}
 	const { code, target } = failure
 	const domain =
@@ -544,8 +554,7 @@ export const protocolViolation = (message: string): Failure => ({
 	code: { tag: SqlStateCode.ProtocolViolation },
 	target: { tag: "None" },
 	detail: "",
-	message,
-	fatal: false
+	message
 })
 
 /**
@@ -861,9 +870,12 @@ export const failedWrite = <I, Ks extends RefusalKeys>(
 	input: I,
 	atCommit: boolean
 ): Effect.Effect<never, WriteError<Ks>, Deadline> => {
-	const settledUnknown = failure.tag === "Lost" || (failure.fatal && atCommit)
+	const settledUnknown = failure.tag === "Lost" || (failure.tag === "Ended" && atCommit)
 	if (settledUnknown) {
 		return Effect.fail(new CommitUnknown({ retry: "never", phase: "connection" }))
+	}
+	if (failure.tag === "Ended") {
+		return Effect.fail(unavailable("connection", sessionGone(failure)))
 	}
 	/** Only a table's constraint is a write's refusal: a domain's CHECK names its data type, and is the input's. */
 	const { code, target } = failure
@@ -972,8 +984,8 @@ export const load = <I, O, Ks extends RefusalKeys, R extends string>(
 							? Effect.fail(
 									unavailable("deadline", `${program.name} did not finish by the deadline`)
 								)
-							: ran.failure.tag === "Lost"
-								? Effect.fail(unavailable("connection", ran.failure.message))
+							: ran.failure.tag !== "Server"
+								? Effect.fail(unavailable("connection", sessionGone(ran.failure)))
 								: Effect.fail(new LoadEnded({ failure: ran.failure, atCommit: false }))
 				const [begun] = yield* Effect.flatMap(awaited(c.utility("BEGIN")), beforeCommit)
 				if (begun?.command !== "BEGIN") {

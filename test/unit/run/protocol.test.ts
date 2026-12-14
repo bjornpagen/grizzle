@@ -95,9 +95,16 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 			},
 			{
 				file: "packages/run/src/run.ts",
-				original: 'const settledUnknown = failure.tag === "Lost" || (failure.fatal && atCommit)',
+				original:
+					'const settledUnknown = failure.tag === "Lost" || (failure.tag === "Ended" && atCommit)',
 				replacement: 'const settledUnknown = failure.tag === "Lost"',
 				why: "A session the server ended while answering COMMIT may have committed; reading it as a rollback invites a second commit."
+			},
+			{
+				file: "packages/run/src/pg.ts",
+				original: ': severity === "FATAL" || severity === "PANIC"',
+				replacement: ': severity === "none"',
+				why: "A session the server ended (57P01, 57P05, 25P03, a FATAL 53200, a proxy's XX000 or 08P01) is classified by its code as a statement error: a stale binding or the server's refusal, never the retry-safe Unavailable it is."
 			},
 			{
 				file: "packages/run/src/run.ts",

@@ -573,6 +573,51 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		detail: "",
 		fatal: false
 	},
+	{
+		tag: "Server",
+		code: "57P05",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: true
+	},
+	{
+		tag: "Server",
+		code: "25P03",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: true
+	},
+	{
+		tag: "Server",
+		code: "53200",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: true
+	},
+	{
+		tag: "Server",
+		code: "XX000",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: true
+	},
+	{
+		tag: "Server",
+		code: "08P01",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: true
+	},
 	{ tag: "Lost" },
 	{ tag: "Silent" }
 ]
@@ -673,8 +718,10 @@ export const modelOf = (
 			if (f.tag !== "Server") {
 				return write ? commitUnknown : { tag: "Error", error: "Unavailable", detail: "connection" }
 			}
-			if (write && f.fatal && Option.exists(at, (i) => i === 3)) {
-				return commitUnknown
+			if (f.fatal) {
+				return write && Option.exists(at, (i) => i === 3)
+					? commitUnknown
+					: { tag: "Error", error: "Unavailable", detail: "connection" }
 			}
 			if (write && f.code === "23505" && f.constraint === "alignment_pkey") {
 				return { tag: "Error", error: "Refused", detail: "Alignment.key Confirmed i_1" }

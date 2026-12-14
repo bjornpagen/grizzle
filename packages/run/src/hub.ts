@@ -47,6 +47,7 @@ import {
 	answered,
 	beginOf,
 	callClassOf,
+	sessionGone,
 	currentSnapshot,
 	exchanged,
 	leased,
@@ -135,8 +136,8 @@ const unavailable = (phase: Unavailable["phase"], detail: string): Unavailable =
  * (its functions' signatures among them) is Migrated: the hub ends.
  */
 const failed = (failure: Failure): HubError => {
-	if (failure.tag === "Lost") {
-		return unavailable("connection", failure.message)
+	if (failure.tag !== "Server") {
+		return unavailable("connection", sessionGone(failure))
 	}
 	if (failure.code.tag === SqlStateCode.InvalidSchemaName) {
 		return new Stale({ reason: "NotInstalled" })

@@ -111,25 +111,29 @@ export const sqlTool = (
 				lease.connection.statement("", tool.call, [wire.arrayLiteral(statements)]),
 				lease.connection.utility("ROLLBACK")
 			]).pipe(
-				Effect.flatMap((ran): Effect.Effect<ReadonlyArray<StatementAnswer>, StatementRefused | Unavailable> => {
-					switch (ran.tag) {
-						case "Answered": {
-							const rows = ran.answers[1]?.rows ?? []
-							return Effect.succeed(Arr.map(rows, answerOf))
+				Effect.flatMap(
+					(ran): Effect.Effect<ReadonlyArray<StatementAnswer>, StatementRefused | Unavailable> => {
+						switch (ran.tag) {
+							case "Answered": {
+								const rows = ran.answers[1]?.rows ?? []
+								return Effect.succeed(Arr.map(rows, answerOf))
+							}
+							case "Failed":
+								return ran.failure.tag === "Server"
+									? Effect.fail(
+											new StatementRefused({
+												code: sqlStateText(ran.failure.code),
+												message: ran.failure.message
+											})
+										)
+									: Effect.fail(unavailable("connection", ran.failure.message))
+							case "Silent":
+								return Effect.fail(
+									unavailable("deadline", "the SQL tool's call did not answer by its deadline")
+								)
 						}
-						case "Failed":
-							return ran.failure.tag === "Server" && !ran.failure.fatal
-								? Effect.fail(
-										new StatementRefused({
-											code: sqlStateText(ran.failure.code),
-											message: ran.failure.message
-										})
-									)
-								: Effect.fail(unavailable("connection", ran.failure.message))
-						case "Silent":
-							return Effect.fail(unavailable("deadline", "the SQL tool's call did not answer by its deadline"))
 					}
-				})
+				)
 			),
 		(lease) => lease.release("destroy")
 	)

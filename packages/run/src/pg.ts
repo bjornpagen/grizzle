@@ -37,12 +37,19 @@ export interface ServerFailure {
 	/** PostgreSQL's DETAIL, empty when it sent none: foreign text a refusal's keys are read from. */
 	readonly detail: string
 	readonly message: string
-	/** Whether the server ended the session with it (severity FATAL or PANIC), not only the statement. */
-	readonly fatal: boolean
 }
 
-/** Why a statement failed: the server refused it, or the connection is gone. */
-export type Failure = ServerFailure | { readonly tag: "Lost"; readonly message: string }
+/**
+ * Why a statement failed, by what happened to the session: the server refused the statement and the session stands
+ * (`Server`, an ErrorResponse of severity ERROR, its SQLSTATE typed); the server ended the session (`Ended`, severity
+ * FATAL or PANIC, whatever its SQLSTATE: an administrator's shutdown, an idle or transaction timeout, a crash, a proxy's
+ * own error); or the connection is gone with no word from the server (`Lost`). A session that ended or was lost ran
+ * nothing after its failure, whatever code it named.
+ */
+export type Failure =
+	| ServerFailure
+	| { readonly tag: "Ended"; readonly code: SqlState; readonly message: string }
+	| { readonly tag: "Lost"; readonly message: string }
 
 /** A failure carried as a rejection, so a pipeline's promises keep their order. */
 export class StatementFailed extends Data.TaggedError("StatementFailed")<{
@@ -89,17 +96,18 @@ export const failureOf = (cause: unknown): Failure => {
 	}
 	if (Error.isError(cause)) {
 		const code = textField(cause, "code")
-		return code.length === sqlstateLength && code === Str.toUpperCase(code)
-			? {
-					tag: "Server",
-					code: sqlStateOf(code),
-					target: targetOf(cause),
-					detail: textField(cause, "detail"),
-					message: cause.message,
-					fatal:
-						textField(cause, "severity") === "FATAL" || textField(cause, "severity") === "PANIC"
-				}
-			: { tag: "Lost", message: cause.message }
+		const severity = textField(cause, "severity")
+		return code.length !== sqlstateLength || code !== Str.toUpperCase(code)
+			? { tag: "Lost", message: cause.message }
+			: severity === "FATAL" || severity === "PANIC"
+				? { tag: "Ended", code: sqlStateOf(code), message: cause.message }
+				: {
+						tag: "Server",
+						code: sqlStateOf(code),
+						target: targetOf(cause),
+						detail: textField(cause, "detail"),
+						message: cause.message
+					}
 	}
 	return { tag: "Lost", message: String(cause) }
 }

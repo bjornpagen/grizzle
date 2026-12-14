@@ -184,7 +184,7 @@ const adminOf = (project: Project, root: string): Effect.Effect<Admin, CliError,
 const faultOf = (what: string, failure: Failure): CliError =>
 	cliError(
 		new DatabaseFault({
-			detail: `${what}: ${failure.tag === "Server" ? `${sqlStateText(failure.code)} ${failure.message}` : failure.message}`
+			detail: `${what}: ${failure.tag === "Lost" ? failure.message : `${sqlStateText(failure.code)} ${failure.message}`}`
 		})
 	)
 

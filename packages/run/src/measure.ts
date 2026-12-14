@@ -227,7 +227,7 @@ export const measureWrite = <I, O, Ks extends RefusalKeys, R extends string>(
 				return { output, tables }
 			}
 			case "Failed":
-				return yield* ran.failure.tag === "Lost"
+				return yield* ran.failure.tag !== "Server"
 					? Effect.fail(
 							new Unavailable({ retry: "safe", phase: "connection", detail: ran.failure.message })
 						)

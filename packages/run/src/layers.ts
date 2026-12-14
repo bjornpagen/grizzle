@@ -42,8 +42,8 @@ import {
 	type SessionState,
 	type Transport
 } from "#run/session.ts"
-import { SqlStateCode } from "#run/sqlstate.ts"
 import { SqlToolDb, type SqlToolLogin, type SqlToolSession } from "#run/sql-tool.ts"
+import { SqlStateCode } from "#run/sqlstate.ts"
 
 /** Any login, as a layer takes it. */
 type AnyLogin = Login<string, unknown>
@@ -94,7 +94,7 @@ const connectFailed = (cause: unknown): Unavailable => {
 	}
 	const failure = failureOf(cause)
 	const credentials =
-		failure.tag === "Server" &&
+		failure.tag !== "Lost" &&
 		(failure.code.tag === SqlStateCode.InvalidPassword ||
 			failure.code.tag === SqlStateCode.InvalidAuthorizationSpecification)
 	return new Unavailable({
@@ -269,26 +269,32 @@ export const NodeDb = Object.freeze({
 				}))
 			)
 		),
-	sqlTool: (options: SqlToolPoolOptions): Effect.Effect<SqlToolSession, never, Scope.Scope> => sqlToolSession(options)
+	sqlTool: (options: SqlToolPoolOptions): Effect.Effect<SqlToolSession, never, Scope.Scope> =>
+		sqlToolSession(options)
 })
 
 /** An SQL tool's session over its own pool (NodeDb.sqlTool). */
-const sqlToolSession = (options: SqlToolPoolOptions): Effect.Effect<SqlToolSession, never, Scope.Scope> => {
-		const connection = clientConfigOf(options.reach, options.credential, options.login.name)
-		return Effect.acquireRelease(
-			Effect.sync(() => new Pg.Pool({ ...connection, max: options.connections, pipeline: true, types: rawTypes })),
-			(pool) => Effect.promise(() => pool.end())
-		).pipe(
-			Effect.map((pool) => ({
-				login: options.login,
-				transport: {
-					mode: { tag: "Direct", cancel: cancelFrom(connection) },
-					acquire: pooledLease(pool),
-					background: detached,
-					deploymentId: options.deploymentId
-				}
-			}))
-		)
+const sqlToolSession = (
+	options: SqlToolPoolOptions
+): Effect.Effect<SqlToolSession, never, Scope.Scope> => {
+	const connection = clientConfigOf(options.reach, options.credential, options.login.name)
+	return Effect.acquireRelease(
+		Effect.sync(
+			() =>
+				new Pg.Pool({ ...connection, max: options.connections, pipeline: true, types: rawTypes })
+		),
+		(pool) => Effect.promise(() => pool.end())
+	).pipe(
+		Effect.map((pool) => ({
+			login: options.login,
+			transport: {
+				mode: { tag: "Direct", cancel: cancelFrom(connection) },
+				acquire: pooledLease(pool),
+				background: detached,
+				deploymentId: options.deploymentId
+			}
+		}))
+	)
 }
 
 /** What a Vercel deployment passes beside its pool options: `@vercel/functions`' two functions. */
