@@ -8,6 +8,7 @@
 import { regex as arkRegex } from "arkregex"
 import { recordAs, resultAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
+import type { ArmTerms, Constant, Sum } from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	type BaseField,
@@ -16,6 +17,8 @@ import {
 	expr,
 	type FieldType,
 	type Heading,
+	type Field,
+	nonEmptyOf,
 	type Free,
 	here,
 	leaf,
@@ -134,7 +137,9 @@ export {
 	writeOnce
 } from "#schema/schema.ts"
 export type {
+	ArmTerms,
 	Claims,
+	Constant,
 	Constraint,
 	Enumeration,
 	Layer,
@@ -814,6 +819,139 @@ export const sumTag = <N extends string, V extends string>(
 ): Expr<readonly ["sumTag", N], V> => {
 	const ty: readonly ["sumTag", N] = ["sumTag", arg.ty[1]]
 	return expr(ty, (l) => ({ kind: "sumTag", arg: arg.expr(l) }), [arg], [], [])
+}
+
+/**
+ * Case analysis of a sum-typed value: one arm per arm of its sum, every arm stated (the record's type demands each),
+ * each a term of one type over the arm's attributes, which only its own arm reads (an arm's attribute outside its arm
+ * would be a value that may be absent). `g.cases(shape, Shape, { circle: (c) => c.radius, square: (s) => s.side })`.
+ * Over a sum of no arm (itself refused, GZ0101) it is refused too, and never lowers.
+ */
+export const cases = <
+	N extends string,
+	A extends Readonly<Record<string, Heading>>,
+	T extends Scalar,
+	V extends string = never,
+	W extends string = never
+>(
+	subject: Expr<readonly ["sum", N], V>,
+	sum: Sum<N, A>,
+	arms: { readonly [K in keyof A & string]: (arm: ArmTerms<A[K], V>) => Expr<T, W> }
+): Expr<T, V | W> => {
+	const span = here()
+	const stated = Object.entries(sum.arms).flatMap(([tag, fields]) => {
+		const body = arms[tag]
+		const attributes = Object.fromEntries(
+			Object.entries(fields).map(([attribute, t]) => [
+				attribute,
+				expr(
+					t.ty,
+					(l) => ({ kind: "sumAttribute", arg: subject.expr(l), tag, attribute }),
+					[subject],
+					[],
+					[]
+				)
+			])
+		)
+		return body === undefined ? [] : [{ tag, value: body(recordAs(attributes)) }]
+	})
+	const values = nonEmptyOf(stated)
+	const operands: ReadonlyArray<Expr<Ty, V | W>> = [subject, ...stated.map((a) => a.value)]
+	return resultAs<T, V | W>(
+		values.kind === "nonEmpty"
+			? expr(
+					values.items[0].value.ty,
+					(l) => {
+						const [first, ...rest] = values.items
+						const arm = (a: (typeof stated)[number]): D.CaseArm => ({
+							tag: a.tag,
+							value: a.value.expr(l)
+						})
+						return { kind: "cases", subject: subject.expr(l), arms: [arm(first), ...rest.map(arm)] }
+					},
+					operands,
+					[],
+					[]
+				)
+			: expr(
+					sum.ty,
+					(l) => subject.expr(l),
+					operands,
+					[],
+					[{ code: "GZ0101", span, message: `cases over ${sum.name}, a sum of no arm` }]
+				)
+	)
+}
+
+/** A constant relation's key, each of its attributes a term of its type. */
+export type KeyTerms<H extends Heading, K extends keyof H & string, V extends string> = {
+	readonly [A in K]: Expr<H[A]["ty"], V>
+}
+
+const keyTermsOf = <H extends Heading, K extends keyof H & string, V extends string>(
+	constant: Constant<string, H, K>,
+	key: KeyTerms<H, K, V>
+): D.NonEmpty<Expr<Ty, V>> => {
+	const [first, ...rest] = constant.lookupKey
+	return [key[first], ...rest.map((a) => key[a])]
+}
+
+/** Whether a constant relation holds a tuple of this key: `g.constantHas(Featured, { standard: f.standard })`. */
+export const constantHas = <
+	H extends Heading,
+	K extends keyof H & string,
+	V extends string = never
+>(
+	constant: Constant<string, H, K>,
+	key: KeyTerms<H, K, V>
+): Expr<Bool, V> => {
+	const [first, ...rest] = keyTermsOf(constant, key)
+	return expr(
+		boolTy,
+		(l) => ({
+			kind: "constantHas",
+			relation: l.ref(constant),
+			key: [first.expr(l), ...rest.map((t) => t.expr(l))]
+		}),
+		[first, ...rest],
+		[],
+		[]
+	)
+}
+
+/**
+ * An attribute of the constant relation's tuple of this key: `g.constantAt(Rates, { code: o.currency }, (r) => r.rate)`,
+ * the attribute a field of the constant's own row.
+ */
+export const constantAt = <
+	H extends Heading,
+	K extends keyof H & string,
+	A extends keyof H & string,
+	V extends string = never
+>(
+	constant: Constant<string, H, K>,
+	key: KeyTerms<H, K, V>,
+	attribute: (row: Row<H>) => Field<H[A]["ty"], A>
+): Expr<H[A]["ty"], V> => {
+	const field = attribute(constant.row)
+	const [first, ...rest] = keyTermsOf(constant, key)
+	return expr(
+		field.ty,
+		(l) => ({
+			kind: "constantAt",
+			relation: l.ref(constant),
+			attribute: field.attribute,
+			key: [first.expr(l), ...rest.map((t) => t.expr(l))]
+		}),
+		[first, ...rest],
+		[],
+		refusedWhen(
+			!Object.values(constant.row).includes(field),
+			"GZ0105",
+			here(),
+			`constantAt reads ${field.attribute}, a field of another relation than ${constant.name}`
+		)
+	)
 }
 
 /** int2, int4, int8, numeric, float4, float8, natural, money: add and sub. */

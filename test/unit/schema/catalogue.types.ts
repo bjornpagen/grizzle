@@ -92,3 +92,59 @@ export const refused = {
 	// @ts-expect-error the result reads b.y too
 	dropsVariable: g.add(va, vb) satisfies g.Expr<g.Prim<"int4">, "a.x">
 }
+
+const Currency = g.str.bytes(3)
+const Rates = g.constant("Rates", { code: Currency, rate: g.numeric }, (r) => [r.code], [
+	{ code: Currency.of("usd"), rate: g.numeric.of("1") }
+])
+const Labels = g.constant("Labels", { label: g.str.any }, (r) => [r.label], [
+	{ label: g.str.any.of("a") }
+])
+declare const code: g.Expr<g.Text, "o.currency">
+declare const shapeOf: g.Expr<readonly ["sum", "Shape"], "s.shape">
+
+export const sumsAndConstants = {
+	made: Shape.make.circle({ radius: g.int4.of(2n) }) satisfies g.Expr<
+		readonly ["sum", "Shape"],
+		never
+	>,
+	madeReading: Shape.make.square({ side: va }) satisfies g.Expr<readonly ["sum", "Shape"], "a.x">,
+	analysed: g.cases(shapeOf, Shape, {
+		circle: (c) => g.mul(c.radius, 2n),
+		square: (s) => g.add(s.side, va)
+	}) satisfies g.Expr<g.Prim<"int4">, "s.shape" | "a.x">,
+	has: g.constantHas(Rates, { code }) satisfies g.Expr<Bool, "o.currency">,
+	at: g.constantAt(Rates, { code }, (r) => r.rate) satisfies g.Expr<g.Numeric, "o.currency">
+}
+
+export const sumsAndConstantsRefused = {
+	// @ts-expect-error an arm's attribute left out
+	missingAttribute: Shape.make.circle({}),
+	// @ts-expect-error an attribute the arm does not have
+	extraAttribute: Shape.make.circle({ radius: g.int4.of(1n), side: g.int4.of(1n) }),
+	// @ts-expect-error an attribute of another type
+	wrongAttribute: Shape.make.circle({ radius: g.int8.of(1n) }),
+	// @ts-expect-error an arm the sum does not have
+	noSuchMake: Shape.make.triangle,
+	// @ts-expect-error an arm left out of the case analysis
+	notExhaustive: g.cases(shapeOf, Shape, { circle: (c) => c.radius }),
+	// @ts-expect-error arms of two types
+	twoTypes: g.cases(shapeOf, Shape, { circle: (c) => c.radius, square: () => g.int8.of(1n) }),
+	// @ts-expect-error a case analysis over another sum's arms
+	otherSum: g.cases(shapeOf, Mark, { circle: (c) => c.radius }),
+	// @ts-expect-error an arm reading another arm's attribute
+	otherArmAttribute: g.cases(shapeOf, Shape, { circle: (c) => c.side, square: (s) => s.side }),
+	// @ts-expect-error a key of the wrong type
+	keyType: g.constantHas(Rates, { code: g.int4.of(1n) }),
+	// @ts-expect-error a key attribute missing
+	keyMissing: g.constantHas(Rates, {}),
+	// @ts-expect-error a non-key attribute in the key
+	keyExtra: g.constantHas(Rates, { code, rate: g.numeric.of("1") }),
+	// @ts-expect-error a relation that is no constant
+	notConstant: g.constantHas(Shape, { code }),
+	// @ts-expect-error the attribute of another constant
+	otherConstant: g.constantAt(Rates, { code }, () => Labels.row.label) satisfies g.Expr<
+		g.Numeric,
+		"o.currency"
+	>
+}

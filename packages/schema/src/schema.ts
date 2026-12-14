@@ -124,11 +124,26 @@ export interface Enumeration<N extends string, Vs extends string, O extends Orde
 	readonly set: FieldType<readonly ["set", N]>
 }
 
-export interface Sum<N extends string, A extends string>
+/** An arm's attributes, each a term of its type: what makes a value of the arm, and what its arm in `g.cases` reads. */
+export type ArmTerms<H extends Heading, V extends string> = {
+	readonly [K in keyof H & string]: Expr<H[K]["ty"], V>
+}
+
+export interface Sum<N extends string, A extends Readonly<Record<string, Heading>>>
 	extends FieldType<readonly ["sum", N]>, Decl {
 	readonly name: N
+	/** Each arm's attributes, by its name. */
+	readonly arms: A
 	/** Each arm's tag, by its name, compared with `g.sumTag(value)`: `Shape.tag.circle`. */
-	readonly tag: { readonly [K in A]: Valued<readonly ["sumTag", N]> }
+	readonly tag: { readonly [K in keyof A & string]: Valued<readonly ["sumTag", N]> }
+	/**
+	 * A value of an arm, every attribute of the arm stated: `Shape.make.circle({ radius: r.size })`.
+	 */
+	readonly make: {
+		readonly [K in keyof A & string]: <V extends string = never>(
+			attributes: ArmTerms<A[K], V>
+		) => Expr<readonly ["sum", N], V>
+	}
 }
 
 const refinementOf = <const N extends string, B extends Ty, V>(
@@ -261,7 +276,7 @@ export const unorderedEnumeration = <const N extends string, const Vs extends st
 export const sum = <const N extends string, const A extends Readonly<Record<string, Heading>>>(
 	name: N,
 	arms: A
-): Sum<N, keyof A & string> => {
+): Sum<N, A> => {
 	const span = here()
 	const entries = nonEmptyOf(Object.entries(arms))
 	const decl = declInfo(
@@ -294,13 +309,38 @@ export const sum = <const N extends string, const A extends Readonly<Record<stri
 			: refusedLowering
 	)
 	const ref: Decl = { decl }
+	const sumTy: readonly ["sum", N] = ["sum", name]
 	const tagTy: readonly ["sumTag", N] = ["sumTag", name]
+	const make =
+		(tag: string, fields: Heading) =>
+		(attributes: Readonly<Record<string, Expr<Ty, string>>>): Expr<Ty, string> => {
+			const stated = Object.keys(fields).flatMap((a) => {
+				const value = attributes[a]
+				return value === undefined ? [] : [[a, value] as const]
+			})
+			return expr(
+				sumTy,
+				(l) => ({
+					kind: "sumMake",
+					sum: l.ref(ref),
+					tag,
+					attributes: stated.map(([a, value]) => ({ name: a, value: value.expr(l) }))
+				}),
+				stated.map(([, value]) => value),
+				[],
+				[]
+			)
+		}
 	return {
 		name,
 		decl,
 		refusals: [],
-		ty: ["sum", name],
+		ty: sumTy,
 		type: (l) => ({ kind: "sum", name: l.ref(ref) }),
+		arms,
+		make: recordAs(
+			Object.fromEntries(Object.entries(arms).map(([tag, fields]) => [tag, make(tag, fields)]))
+		),
 		tag: recordAs(
 			Object.fromEntries(
 				Object.keys(arms).map((arm) => [
@@ -586,13 +626,29 @@ export const derivedRelationKeyed = <const N extends string, Tags extends object
 /** A constant relation's tuple: each attribute a value of its type. */
 export type ConstantTuple<H extends Heading> = { readonly [K in keyof H]: Valued<H[K]["ty"]> }
 
+/**
+ * A constant relation: its key's attributes `K` stated in its type, so a lookup by its key (`g.constantHas`,
+ * `g.constantAt`) binds exactly them.
+ */
+export interface Constant<
+	N extends string,
+	H extends Heading,
+	K extends keyof H & string
+> extends Relation<N, H, "derived"> {
+	readonly lookupKey: readonly [K, ...Array<K>]
+}
+
 /** `g.constant("Featured", { standard: StandardId }, (r) => [r.standard], [{ standard: StandardId.of("...") }])`. */
-export const constant = <const N extends string, const H extends Heading>(
+export const constant = <
+	const N extends string,
+	const H extends Heading,
+	K extends keyof H & string
+>(
 	name: N,
 	heading: H,
-	key: KeyOf<H>,
+	key: (row: Row<H>) => readonly [Field<Ty, K>, ...Array<Field<Ty, K>>],
 	tuples: ReadonlyArray<ConstantTuple<H>>
-): Relation<N, H, "derived"> => {
+): Constant<N, H, K> => {
 	const span = here()
 	// The values heading is a set: written in canonical order, each tuple's values moved with it (desc.ts `values`).
 	const ordered: H = recordAs(
@@ -600,7 +656,7 @@ export const constant = <const N extends string, const H extends Heading>(
 	)
 	const attributes = Object.keys(ordered)
 	const cells = tuples.map((t) => attributes.map((a): Valued<Ty> | undefined => t[a]))
-	return relationValue(
+	const constantRelation = relationValue(
 		span,
 		name,
 		ordered,
@@ -631,6 +687,10 @@ export const constant = <const N extends string, const H extends Heading>(
 			})
 		}
 	)
+	const [first, ...rest] = key(constantRelation.row)
+	return Object.assign(constantRelation, {
+		lookupKey: [first.attribute, ...rest.map((f) => f.attribute)] as const
+	})
 }
 
 // ---------------------------------------------------------------------------------------------------------------
