@@ -1,5 +1,5 @@
 import { targetOf } from "@bjornpagen/grizzle-engine"
-import { Effect, FileSystem } from "effect"
+import { Array as Arr, Effect, FileSystem } from "effect"
 import { OracleError, RunBroken } from "#oracle/errors.ts"
 import { importedModule } from "#oracle/import/desc.ts"
 import { importedConfig } from "#oracle/import/run.ts"
@@ -9,12 +9,12 @@ import { literal, quoted, shell } from "#oracle/process.ts"
 /**
  * The candidate's command line over one imported installation, as text the oracle writes beside its configuration
  * (`oracle-grizzle.ts`): the candidate's own `grizzle` (packages/cli main.ts runCliWith, its packaged engine), its
- * project the configuration beside it whose installation is the compile input `<root>.desc` holds, never a schema
- * module run. Every command is the command line's own, so the candidate answers exactly as `grizzle` does.
+ * project the configuration beside it whose installations are the compile inputs its roots' `<root>.desc` hold, never
+ * a schema module run. Every command is the command line's own, so the candidate answers exactly as `grizzle` does.
  */
 const driverText = (
 	checkout: string,
-	root: string
+	roots: ReadonlyArray<string>
 ): string => `import { readFileSync } from "node:fs"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect } from "effect"
@@ -23,10 +23,15 @@ import { packagedEngine } from ${literal(`${checkout}/packages/cli/src/engine.ts
 import { runCliWith } from ${literal(`${checkout}/packages/cli/src/main.ts`)}
 import { describedProject } from ${literal(`${checkout}/packages/cli/src/project.ts`)}
 
-const text = readFileSync(new URL(${literal(`./${root}.desc`)}, import.meta.url), "utf8")
-const decoded = decodeInput(text)
-if (decoded.kind !== "decoded") throw new Error("oracle: the imported input does not read: " + decoded.refusal.path + " " + decoded.refusal.message)
-const described = [{ input: decoded.input, text }]
+const described = [${Arr.join(
+	Arr.map(roots, (root) => literal(`./${root}.desc`)),
+	", "
+)}].map((file) => {
+	const text = readFileSync(new URL(file, import.meta.url), "utf8")
+	const decoded = decodeInput(text)
+	if (decoded.kind !== "decoded") throw new Error("oracle: " + file + " does not read: " + decoded.refusal.path + " " + decoded.refusal.message)
+	return { input: decoded.input, text }
+})
 process.exitCode = await Effect.runPromise(
 	runCliWith(process.argv.slice(2), process.cwd(), packagedEngine(process.platform, process.arch), (file) => describedProject(file, described)).pipe(
 		Effect.provide(NodeServices.layer)
@@ -34,9 +39,12 @@ process.exitCode = await Effect.runPromise(
 )
 `
 
-/** The configuration of an imported installation: its one module, the plan-advice switch off, the cluster's owner installing. */
-const configText = (root: string): string => `export default {
-	modules: [${literal(importedModule(root))}],
+/** The configuration of a project of imported installations: each root's module, the plan-advice switch off, the cluster's owner installing. */
+const configText = (roots: ReadonlyArray<string>): string => `export default {
+	modules: [${Arr.join(
+		Arr.map(roots, (root) => literal(importedModule(root))),
+		", "
+	)}],
 	planAdvice: "off",
 	installer: "bootstrapSuperuser"
 }
@@ -46,7 +54,8 @@ const configText = (root: string): string => `export default {
  * An entry prepared for a v2 candidate from the reference's preparation of it: the candidate's checkout copied into the
  * run, its engine built (compiler/test/engine.sh, the gate's package builds, content-addressed) and packed for this
  * machine's target, and each reference configuration imported (import/run.ts importedConfig) into a project of its own under
- * `oracle-imported/`, its configuration, its compile input and the candidate's command line over it (driverText), so
+ * `oracle-imported/`, an installation per root: its configuration, its compile inputs and the candidate's command line
+ * over them (driverText), so
  * both sides compile, migrate and serve the same entry; each keeps the reference configuration's label, which pairs it.
  */
 export const prepareImported = Effect.fn("prepareImported")(function* (
@@ -73,13 +82,15 @@ node scripts/dev/pack-engine.ts ${target.target} compiler/compile/build/exec gri
 	)
 	return yield* Effect.forEach(references, (reference, index) =>
 		Effect.gen(function* () {
-			const { imported, text } = yield* importedConfig(run, reference)
-			const root = imported.input.description.root
+			const imports = yield* importedConfig(run, reference)
+			const roots = Arr.map(imports, ({ imported }) => imported.input.description.root)
 			const dir = `${work}/oracle-imported/${String(index)}`
 			yield* fs.makeDirectory(dir, { recursive: true })
-			yield* fs.writeFileString(`${dir}/${root}.desc`, text)
-			yield* fs.writeFileString(`${dir}/grizzle.config.ts`, configText(root))
-			yield* fs.writeFileString(`${dir}/oracle-grizzle.ts`, driverText(work, root))
+			yield* Effect.forEach(imports, ({ imported, text }) =>
+				fs.writeFileString(`${dir}/${imported.input.description.root}.desc`, text)
+			)
+			yield* fs.writeFileString(`${dir}/grizzle.config.ts`, configText(roots))
+			yield* fs.writeFileString(`${dir}/oracle-grizzle.ts`, driverText(work, roots))
 			const config: PreparedConfig = {
 				label: reference.label,
 				dir,

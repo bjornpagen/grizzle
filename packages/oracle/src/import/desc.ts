@@ -66,7 +66,7 @@ import {
 	unshared,
 	within
 } from "#oracle/import/read.ts"
-import { isArray, isObject, type Json } from "#oracle/json.ts"
+import { isArray, isObject, type Json, jsonArray, jsonObject } from "#oracle/json.ts"
 
 /** One v1 description carried into v2: the compile input, what it could not carry, and what it carried weaker. */
 export interface Imported {
@@ -811,6 +811,45 @@ const headingOf = (g: Gather, heading: ReadonlyArray<Attribute>): NonEmpty<Attri
 	}
 	gap(g, "a relation of no attribute")
 	return [{ name: "", type: { kind: "bool" } }]
+}
+
+/**
+ * The imports of a dumped v1 installation, one per root layer: v1 installed several roots as one installation, Next
+ * installs each root as its own, so each root's import holds the layers it reaches (itself and its bases, transitively)
+ * and the logins whose every workload runs over it.
+ */
+export const importRoots = (shared: Json): ReadonlyArray<Imported> => {
+	const dump = unshared(shared)
+	const layers = listAt(dump, "layers")
+	const bases = new Map(Arr.map(layers, (l) => [textAt(l, "name"), textsAt(l, "bases")] as const))
+	const reach = (root: string): ReadonlySet<string> => {
+		const seen = new Set<string>()
+		const visit = (name: string): void => {
+			if (!seen.has(name)) {
+				seen.add(name)
+				Arr.forEach(bases.get(name) ?? [], visit)
+			}
+		}
+		visit(root)
+		return seen
+	}
+	return Arr.map(textsAt(dump, "roots"), (root) => {
+		const reached = reach(root)
+		const logins = Arr.filter(listAt(dump, "logins"), (login) => {
+			const workloads = listAt(login, "workloads")
+			return (
+				Arr.isReadonlyArrayNonEmpty(workloads) &&
+				Arr.every(workloads, (w) => textAt(at(w, "desc"), "schema") === root)
+			)
+		})
+		return importDesc(
+			jsonObject([
+				["roots", jsonArray([root])],
+				["layers", jsonArray(Arr.filter(layers, (l) => reached.has(textAt(l, "name"))))],
+				["logins", jsonArray(logins)]
+			])
+		)
+	})
 }
 
 /** The import of one dumped v1 installation (the dump the oracle's dumper writes: its roots and every layer, bases first). */

@@ -555,7 +555,9 @@ const importAudit = Effect.fn("importAudit")(function* (
 	yield* fs.makeDirectory(run, { recursive: true })
 	const driver = yield* auditDriver(home, sides.candidate)
 	const configs = yield* prepareEntry(home, run, sides.reference, entry, sides.reference.checkout)
-	const audits = yield* Effect.forEach(configs, (config) => importConfig(run, config, driver))
+	const audits = Arr.flatten(
+		yield* Effect.forEach(configs, (config) => importConfig(run, config, driver))
+	)
 	const lines = [
 		`import ${entry.name}: reference ${sides.reference.commit}, engine ${sides.candidate.commit}`,
 		...Arr.flatMap(audits, auditSection),

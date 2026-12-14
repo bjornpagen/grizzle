@@ -2,7 +2,7 @@ import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import { OracleError, RunBroken } from "#oracle/errors.ts"
 import type { Home } from "#oracle/home.ts"
-import { type Imported, importDesc } from "#oracle/import/desc.ts"
+import { type Imported, importRoots } from "#oracle/import/desc.ts"
 import { dumperText } from "#oracle/import/dump.ts"
 import type { Gap } from "#oracle/import/read.ts"
 import { parseJson } from "#oracle/json.ts"
@@ -52,7 +52,7 @@ interface ConfigAudit {
 /** A configuration's label as one path segment. */
 const slugOf = (label: string): string => Str.replaceAll("/", "_")(label)
 
-/** A reference configuration's import: what the importer made of it, its compile input's canonical text, and where both are written. */
+/** One root's import of a reference configuration: what the importer made of it, its compile input's canonical text, and where both are written. */
 export interface ImportedConfig {
 	readonly imported: Imported
 	readonly text: string
@@ -60,8 +60,8 @@ export interface ImportedConfig {
 }
 
 /**
- * One reference configuration imported: v1's description dumped by its own engine and carried into a v2 compile input,
- * written `<run>/<label>.desc`, its gaps and approximations beside it.
+ * One reference configuration imported: v1's description dumped by its own engine and carried into a v2 compile input
+ * per root (importRoots), each written `<run>/<label>.<root>.desc`, its gaps and approximations beside it.
  */
 export const importedConfig = Effect.fn("importedConfig")(function* (
 	runDir: string,
@@ -82,39 +82,47 @@ export const importedConfig = Effect.fn("importedConfig")(function* (
 			reason: new RunBroken({ detail: `${config.label}'s dump is no JSON` })
 		})
 	}
-	const imported = importDesc(dump.value)
-	const written = encodeInput(imported.input)
-	if (written.kind === "refused") {
-		return yield* new OracleError({
-			reason: new RunBroken({
-				detail: `${config.label}'s import is no compile input: ${written.refusal.code} ${written.refusal.path} ${written.refusal.message}`
-			})
+	return yield* Effect.forEach(importRoots(dump.value), (imported) =>
+		Effect.gen(function* () {
+			const root = imported.input.description.root
+			const written = encodeInput(imported.input)
+			if (written.kind === "refused") {
+				return yield* new OracleError({
+					reason: new RunBroken({
+						detail: `${config.label}'s import of ${root} is no compile input: ${written.refusal.code} ${written.refusal.path} ${written.refusal.message}`
+					})
+				})
+			}
+			const base = `${runDir}/${slugOf(config.label)}.${root}`
+			yield* fs.writeFileString(`${base}.desc`, written.text)
+			yield* fs.writeFileString(`${base}.gaps.txt`, gapLines(imported.gaps))
+			yield* fs.writeFileString(`${base}.approximations.txt`, gapLines(imported.approximations))
+			const done: ImportedConfig = { imported, text: written.text, base }
+			return done
 		})
-	}
-	const base = `${runDir}/${slugOf(config.label)}`
-	yield* fs.writeFileString(`${base}.desc`, written.text)
-	yield* fs.writeFileString(`${base}.gaps.txt`, gapLines(imported.gaps))
-	yield* fs.writeFileString(`${base}.approximations.txt`, gapLines(imported.approximations))
-	const done: ImportedConfig = { imported, text: written.text, base }
-	return done
+	)
 })
 
-/** One reference configuration imported (importedConfig) and run through the audit driver. */
+/** One reference configuration imported (importedConfig) and each root's import run through the audit driver. */
 export const importConfig = Effect.fn("importConfig")(function* (
 	runDir: string,
 	config: PreparedConfig,
 	driver: string
 ) {
 	const fs = yield* FileSystem.FileSystem
-	const { imported, base } = yield* importedConfig(runDir, config)
-	const audited = yield* run(driver, [`${base}.desc`], { cwd: runDir, env: {} })
-	yield* fs.writeFileString(`${base}.audit`, audited.stdout)
-	const result: ConfigAudit = {
-		label: config.label,
-		imported,
-		audit: Arr.filter(Str.split(audited.stdout, "\n"), Str.isNonEmpty)
-	}
-	return result
+	const roots = yield* importedConfig(runDir, config)
+	return yield* Effect.forEach(roots, ({ imported, base }) =>
+		Effect.gen(function* () {
+			const audited = yield* run(driver, [`${base}.desc`], { cwd: runDir, env: {} })
+			yield* fs.writeFileString(`${base}.audit`, audited.stdout)
+			const result: ConfigAudit = {
+				label: `${config.label} ${imported.input.description.root}`,
+				imported,
+				audit: Arr.filter(Str.split(audited.stdout, "\n"), Str.isNonEmpty)
+			}
+			return result
+		})
+	)
 })
 
 const gapLines = (gaps: ReadonlyArray<Gap>): string =>
