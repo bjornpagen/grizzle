@@ -27,10 +27,10 @@
  * 7. Every array is a set or a sequence (shape.ts says which, member by member). A sequence is written in its order,
  *    which is meaning (a key's attributes, a rule's atoms, a function's parameters). A set is written sorted ascending by the
  *    bytes of each element's canonical text, and holds no two equal elements. A NonEmpty array holds at least one.
- * 8. An installation's identity is descDigest, the lowercase hexadecimal SHA-256 of the bytes `grizzle.desc.v<version>`,
- *    one 0x00 byte, then the canonical text of `description`. The sidecars are never hashed: a description moved to
- *    other lines, files or modules has the same digest, and one whose sets were built in another order has the same
- *    text and digest.
+ * 8. A description's identity is descDigest, the lowercase hexadecimal SHA-256 of the bytes `grizzle.desc.v<version>`,
+ *    one 0x00 byte, then the canonical text of `description`. The installation's key and the sidecars are never
+ *    hashed: a description moved to other lines, files or modules, or installed under another key, has the same
+ *    digest, and one whose sets were built in another order has the same text and digest.
  * 9. Member names are ASCII and every number a safe integer, so the canonical text is the JCS (RFC 8785) text of the
  *    same value: any JCS writer writes it.
  * 10. The nodes of `description` are its JSON objects, numbered 0, 1, 2, ... in the order their `{` occurs in its
@@ -41,8 +41,9 @@
  * this version: it parses the JSON, checks every node against these types and shape.ts, writes the canonical text of
  * what it read, and requires it byte-identical to its input (GZ0001). It refuses, naming the JSON path of the first
  * offending node, a text that is not JSON of this form; an unknown format or version (GZ0002); a missing, extra or
- * mistyped member; an unknown kind; an empty NonEmpty array; a set out of order or holding a duplicate; members out of
- * order; whitespace; a string not NFC; a NodeSpan naming no node of `description` or no file. Every such refusal is a
+ * mistyped member; an unknown kind; an installation that is no declared key; an empty NonEmpty array; a set out of
+ * order or holding a duplicate; members out of order; whitespace; a string not NFC; a NodeSpan naming no node of
+ * `description` or no file. Every such refusal is a
  * writer's bug, never the author's: an author's mistakes are refused by the writers and the engine's checker, at the
  * author's span.
  *
@@ -69,13 +70,21 @@ export const descVersion = 4
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
 /**
- * The compile input the command line hands the engine for one installation: the semantic description, which alone is
- * hashed and snapshotted, and two sidecars, never hashed: where each spanned node of it was built (SpanTable), and
- * which schema module exports each declaration (EmitMap). Its canonical JSON text is the wire form.
+ * The compile input the command line hands the engine for one installation: the installation's declared key, the
+ * semantic description, which alone is hashed and snapshotted, and two sidecars, never hashed: where each spanned node
+ * of it was built (SpanTable), and which schema module exports each declaration (EmitMap). Its canonical JSON text is
+ * the wire form.
  */
 export interface CompileInput {
 	readonly format: typeof descFormat
 	readonly version: typeof descVersion
+	/**
+	 * The installation's declared key: its entry's key in grizzle.config.ts's record, `[a-z][a-z0-9]*`, at most 53 bytes,
+	 * neither `pg` nor `grizzle` (installation.ts). It is the configuration's, never the description's: never derived from
+	 * `root`, and outside the digest, so one schema installed under two keys is one description and one digest. descOf
+	 * writes the key it is given; a malformed key is refused before (GZ0103), so no compile input holds one.
+	 */
+	readonly installation: string
 	readonly description: SemanticDesc
 	readonly spans: SpanTable
 	readonly emit: EmitMap
@@ -871,7 +880,8 @@ export interface Principal {
 
 /**
  * A gate: a named nullary predicate over the caller's claims (claim leaves alone; semijoins and antijoins only over
- * closed relations), which a principal's grant of a program may require. A call whose gate does not hold is refused.
+ * insert-only and constant relations), which a principal's grant of a program may require. A call whose gate does not
+ * hold is refused.
  */
 export interface Gate {
 	readonly name: string

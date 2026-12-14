@@ -1,5 +1,8 @@
-/** The command line tests' project: one schema module, its migrations under migrations/ (none yet). */
+/**
+ * The command line tests' project: one installation of one schema module, its migrations under migrations/ (none
+ * yet).
+ */
 
 import type * as g from "@bjornpagen/grizzle"
 
-export default { modules: ["app.schema.ts"] } satisfies g.Config
+export default { shop: { modules: ["app.schema.ts"] } } satisfies g.Config

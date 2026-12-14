@@ -11,6 +11,7 @@ import { canonical } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
+import { installationKey } from "#test/support/installation.ts"
 import * as qti from "#test/unit/schema/fixtures/qti.schema.ts"
 
 /** Each counterpart: its name, the TypeScript schema module and what it exports. */
@@ -28,6 +29,7 @@ const writtenText = (name: string): string => {
 		() => assert.fail(`no counterpart ${name}`)
 	)
 	const described = descOf(
+		installationKey("qti"),
 		repoRoot,
 		Arr.map(Rec.toEntries(c.exports), ([e, value]) => ({ module: c.module, export: e, value }))
 	)
@@ -39,7 +41,7 @@ const writtenText = (name: string): string => {
 			)}`
 		)
 	}
-	const input = Option.getOrElse(Arr.head(described.inputs), () => assert.fail("one installation"))
+	const input = described.kind === "described" ? described.input : assert.fail("one installation")
 	const written = canonical(descShape, input.description, "$")
 	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
 }

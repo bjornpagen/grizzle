@@ -18,6 +18,7 @@ import {
 	String as Str
 } from "effect"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
+import { installationKey } from "#test/support/installation.ts"
 import * as importModule from "#test/unit/schema/fixtures/import.schema.ts"
 import * as qtiModule from "#test/unit/schema/fixtures/qti.schema.ts"
 
@@ -32,7 +33,7 @@ const flows = exportsOf("test/unit/schema/fixtures/import.schema.ts", importModu
 
 /** The one compile input of `exports`, its spans' files from the repository's root. */
 const inputOf = (exports: ReadonlyArray<ModuleExport>): CompileInput => {
-	const described = descOf(repoRoot, exports)
+	const described = descOf(installationKey("qti"), repoRoot, exports)
 	if (described.kind === "refused") {
 		return assert.fail(
 			`refused: ${Arr.join(
@@ -41,8 +42,7 @@ const inputOf = (exports: ReadonlyArray<ModuleExport>): CompileInput => {
 			)}`
 		)
 	}
-	assert.equal(described.inputs.length, 1, "one installation")
-	return Option.getOrElse(Arr.head(described.inputs), () => assert.fail("one installation"))
+	return described.kind === "described" ? described.input : assert.fail("one installation")
 }
 
 /** The digest of a compile input's description. */
@@ -129,6 +129,7 @@ export type SpanCase =
 	| "a membership role of no value"
 	| "a relation parameter of patterns"
 	| "a gate and a primary key expected"
+	| "a second root layer"
 
 export const spanCases: Gen<SpanCase> = (s) =>
 	s.draw(
@@ -143,7 +144,8 @@ export const spanCases: Gen<SpanCase> = (s) =>
 			"claims from a membership",
 			"a membership role of no value",
 			"a relation parameter of patterns",
-			"a gate and a primary key expected"
+			"a gate and a primary key expected",
+			"a second root layer"
 		] as const)
 	)
 
@@ -197,6 +199,7 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 		S.updateProgram("addThing", "call", (u) => [u.insert(Thing).fromInput("things")], [
 			{ target: Thing, arm: "exists" }
 		]),
+	"a second root layer": () => g.schema("SpanSecond").enumeration("Lone", ["one"]),
 	"an import of no installation key": () =>
 		S.import("Metis", "IssuedItem", { name: "bad", heading: { sitting: g.int8 } }),
 	"an owner query over an import": () =>
@@ -215,7 +218,8 @@ const marks: Readonly<Record<SpanCase, string>> = {
 	"claims from a membership": '"Staff",',
 	"a membership role of no value": '"BadStaff",',
 	"a relation parameter of patterns": 'q.relationParam("filters"',
-	"a gate and a primary key expected": 'S.updateProgram("addThing"'
+	"a gate and a primary key expected": 'S.updateProgram("addThing"',
+	"a second root layer": 'g.schema("SpanSecond")'
 }
 
 const probes: ReadonlyArray<ModuleExport> = [
@@ -270,6 +274,7 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 			case "an import of no installation key":
 			case "a membership role of no value": {
 				const described = descOf(
+					installationKey("qti"),
 					repoRoot,
 					Arr.append(probes, { module: here, export: "bad", value: built })
 				)
@@ -293,6 +298,22 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 						"at the call"
 					)
 				}
+				return
+			}
+			case "a second root layer": {
+				const described = descOf(
+					installationKey("probe"),
+					repoRoot,
+					Arr.append(probes, { module: here, export: "second", value: built })
+				)
+				assert.equal(described.kind, "refused", "one installation is one root layer")
+				if (described.kind === "refused") {
+					assert.deepEqual(
+						Arr.map(described.refusals, (r) => `${r.code} ${r.file}:${r.line}`),
+						[`GZ0104 ${here}:${line}`],
+						"the second root layer is refused at its call"
+					)
+				}
 			}
 		}
 	})
@@ -310,6 +331,7 @@ export type Mutation =
 	| "a fraction"
 	| "another version"
 	| "a span past the last node"
+	| "an installation of no key"
 
 export const mutations: Gen<Mutation> = (s) =>
 	s.draw(
@@ -324,7 +346,8 @@ export const mutations: Gen<Mutation> = (s) =>
 			"a string not NFC",
 			"a fraction",
 			"another version",
-			"a span past the last node"
+			"a span past the last node",
+			"an installation of no key"
 		] as const)
 	)
 
@@ -377,7 +400,13 @@ const mutated: Readonly<Record<Mutation, () => string>> = {
 	"a fraction": () => swapped(qtiText, '"connections":20', '"connections":20.5'),
 	"another version": () => swapped(qtiText, '"version":4', '"version":3'),
 	"a span past the last node": () =>
-		swapped(qtiText, '}]},"version"', '},{"column":1,"file":0,"line":1,"node":1000000}]},"version"')
+		swapped(
+			qtiText,
+			'}]},"version"',
+			'},{"column":1,"file":0,"line":1,"node":1000000}]},"version"'
+		),
+	"an installation of no key": () =>
+		swapped(qtiText, '"installation":"qti"', '"installation":"Qti"')
 }
 
 const expectedCode = (m: Mutation): "GZ0001" | "GZ0002" =>

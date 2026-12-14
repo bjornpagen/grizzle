@@ -9,6 +9,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Order, Predicate, Record as Rec } from "effect"
 import * as timeback from "#test/fixtures/consumers/qti/timeback.schema.ts"
 import { repoRoot } from "#test/support/files.ts"
+import { installationKey } from "#test/support/installation.ts"
 
 const module = "test/fixtures/consumers/qti/timeback.schema.ts"
 
@@ -20,7 +21,7 @@ const exported: ReadonlyArray<ModuleExport> = Arr.map(Rec.toEntries(timeback), (
 
 /** The fixture's one compile input, or a failure naming every refusal and where its call stands. */
 const inputOf = (exports: ReadonlyArray<ModuleExport>): CompileInput => {
-	const described = descOf(repoRoot, exports)
+	const described = descOf(installationKey("qti"), repoRoot, exports)
 	if (described.kind === "refused") {
 		return assert.fail(
 			`refused: ${Arr.join(
@@ -29,8 +30,7 @@ const inputOf = (exports: ReadonlyArray<ModuleExport>): CompileInput => {
 			)}`
 		)
 	}
-	assert.equal(described.inputs.length, 1, "one installation")
-	return Option.getOrElse(Arr.head(described.inputs), () => assert.fail("one installation"))
+	return described.kind === "described" ? described.input : assert.fail("one installation")
 }
 
 /**
@@ -275,6 +275,7 @@ const relationParamReads = (node: unknown): ReadonlyArray<string> => {
 /** The writer's refusal codes for the case, in its order, or its description where it refuses nothing. */
 const describedCase = (c: RelationParamCase) =>
 	descOf(
+		installationKey("qti"),
 		repoRoot,
 		Arr.map(Rec.toEntries(exportsOf(c)), ([name, value]) => ({
 			module: "cases.schema.ts",
@@ -299,9 +300,8 @@ export const theWriterChecks = (c: RelationParamCase) =>
 				: []
 		assert.deepEqual(codes, expectedCodes[c], `a relation parameter ${c}`)
 		if (described.kind !== "refused") {
-			const input = Option.getOrElse(Arr.head(described.inputs), () =>
-				assert.fail("one installation")
-			)
+			const input =
+				described.kind === "described" ? described.input : assert.fail("one installation")
 			for (const schema of input.description.schemas) {
 				for (const query of schema.queries) {
 					const relationParams = Arr.filter(query.params, (p) => p.type.kind === "relation")

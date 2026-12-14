@@ -1,18 +1,18 @@
 /**
  * The project a command runs on: the configuration file the command names, its directory the project root every path
- * is read from and written to, and its default export read setting by setting (config.ts).
+ * is read from and written to, and its default export read installation by installation (config.ts).
  */
 
 import { registerHooks } from "node:module"
 import { Effect, FileSystem, Path } from "effect"
-import { type Config, readConfig } from "#cli/config.ts"
+import { type ReadConfig, readConfig } from "#cli/config.ts"
 import { type CliError, cliError, ConfigMalformed, ConfigUnloaded } from "#cli/errors.ts"
 
 /** The project: its root (the configuration's directory, absolute), its configuration file's name and its settings. */
 export interface Project {
 	readonly root: string
 	readonly configFile: string
-	readonly config: Config
+	readonly config: ReadConfig
 }
 
 /**

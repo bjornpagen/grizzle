@@ -1,3 +1,4 @@
+import { readInstallationKey } from "@bjornpagen/grizzle-schema/installation"
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import { OracleError, RunBroken } from "#oracle/errors.ts"
@@ -49,6 +50,12 @@ interface ConfigAudit {
 	readonly audit: ReadonlyArray<string>
 }
 
+/**
+ * The installation key every imported description is written under: each configuration is imported and audited alone,
+ * imports none of another, so one fixed key names each.
+ */
+const oracleInstallation = "oracle"
+
 /** A configuration's label as one path segment. */
 const slugOf = (label: string): string => Str.replaceAll("/", "_")(label)
 
@@ -76,7 +83,13 @@ export const importConfig = Effect.fn("importConfig")(function* (
 			reason: new RunBroken({ detail: `${config.label}'s dump is no JSON` })
 		})
 	}
-	const imported = importDesc(dump.value)
+	const key = readInstallationKey(oracleInstallation)
+	if (key.kind === "refused") {
+		return yield* new OracleError({
+			reason: new RunBroken({ detail: `${oracleInstallation}: ${key.message}` })
+		})
+	}
+	const imported = importDesc(key.key, dump.value)
 	const written = encodeInput(imported.input)
 	if (written.kind === "refused") {
 		return yield* new OracleError({

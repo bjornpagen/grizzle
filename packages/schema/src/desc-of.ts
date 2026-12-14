@@ -1,12 +1,15 @@
 /**
- * descOf: a schema module's exports to the compile inputs of the installations they declare (desc.ts), or every
- * refusal the exports hold and their lowering meets, each at its span. Every exported declaration that holds no
- * refusal is lowered once, through one Lower that resolves what it names (a declaration no module exports is GZ0105)
- * and notes where each node was built; the description's sets are put in canonical order, the spans indexed by the
+ * descOf: one installation's schema modules' exports, and the installation's declared key, to its compile input
+ * (desc.ts), or every refusal the exports hold and their lowering meets, each at its span. The modules declare
+ * exactly one installation: one root layer, a layer no exported layer names as a base; a second root is refused
+ * (GZ0104) naming both, and modules that export no declaration describe nothing (`noLayer`). Every exported
+ * declaration that holds no refusal is lowered once, through one Lower that resolves what it names (a declaration no
+ * module exports is GZ0105) and notes where each node was built; the description's sets are put in canonical order, the spans indexed by the
  * nodes' preorder indexes with their files made paths from the project root, and the exports mapped to their modules.
  */
 
 import * as D from "#schema/desc.ts"
+import type { InstallationKey } from "#schema/installation.ts"
 import { descShape } from "#schema/shape.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
@@ -37,8 +40,9 @@ export interface Located {
 }
 
 export type Described =
-	| { readonly kind: "described"; readonly inputs: ReadonlyArray<D.CompileInput> }
+	| { readonly kind: "described"; readonly input: D.CompileInput }
 	| { readonly kind: "refused"; readonly refusals: ReadonlyArray<Located> }
+	| { readonly kind: "noLayer" }
 
 /** `file` (as the runtime names it, a path) as a path from `root`, `/`-separated. */
 const fromRoot = (root: string, file: string): string => {
@@ -85,10 +89,15 @@ const reachSchemas = (
 }
 
 /**
- * The compile input of every installation the exports declare, one per schema layer that is no exported layer's base,
- * its spans' files paths from `root` (the directory of grizzle.config.ts); or every refusal met.
+ * The compile input of the installation `installation` the exports declare, its root the one schema layer that is no
+ * exported layer's base, its spans' files paths from `root` (the directory of grizzle.config.ts); or every refusal met.
+ * The key is written as given (a key readInstallationKey admitted), never derived from the root layer's name.
  */
-export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Described => {
+export const descOf = (
+	installation: InstallationKey,
+	root: string,
+	exports: ReadonlyArray<ModuleExport>
+): Described => {
 	const refusals: Array<Refusal> = []
 	const exported = new Map<DeclInfo, ModuleExport>()
 	const byName = new Map<string, DeclInfo>()
@@ -123,13 +132,26 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 		reachSchemas(info.schema, schemas, refusals)
 	}
 	const bases = new Set([...schemas.values()].flatMap((s) => s.bases.map((b) => b.name)))
-	const inputs = [...schemas.values()]
+	const [top, ...others] = [...schemas.values()]
 		.filter((s) => !bases.has(s.name))
 		.toSorted((a, b) => compareCodePoints(a.name, b.name))
-		.flatMap((s) => inputOf(root, s, exported, refusals))
-	return refusals.length > 0
-		? { kind: "refused", refusals: refusals.map((r) => located(root, r)) }
-		: { kind: "described", inputs }
+	if (top === undefined) {
+		return refusals.length > 0
+			? { kind: "refused", refusals: refusals.map((r) => located(root, r)) }
+			: { kind: "noLayer" }
+	}
+	appendAll(
+		refusals,
+		others.map((other) => ({
+			code: "GZ0104",
+			span: other.span,
+			message: `installation ${installation.text} has two root layers, ${other.name} and ${top.name} (at ${spanText(top.span)}): one installation is one root layer`
+		}))
+	)
+	const input = inputOf(installation, root, top, exported, refusals)
+	return input.kind === "input" && refusals.length === 0
+		? { kind: "described", input: input.input }
+		: { kind: "refused", refusals: refusals.map((r) => located(root, r)) }
 }
 
 /** The layers below `top`, each once, each after its bases, the least name first among those ready; `top` last. */
@@ -255,12 +277,14 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 	}
 }
 
+/** The compile input of `top`'s installation, or `none` when its lowering met a refusal (noted in `refusals`). */
 const inputOf = (
+	installation: InstallationKey,
 	root: string,
 	top: SchemaInfo,
 	exported: ReadonlyMap<DeclInfo, ModuleExport>,
 	refusals: Array<Refusal>
-): ReadonlyArray<D.CompileInput> => {
+): { readonly kind: "input"; readonly input: D.CompileInput } | { readonly kind: "none" } => {
 	const layers = layersOf(top, refusals)
 	const inLayers = new Set(layers.map((s) => s.name))
 	const spans = new Map<object, SourceSpan>()
@@ -313,7 +337,7 @@ const inputOf = (
 	})
 	const [first, ...rest] = schemaNodes
 	if (first === undefined) {
-		return []
+		return { kind: "none" }
 	}
 	const sorted = sortDesc({ root: top.name, schemas: [first, ...rest] }, (from, to) => {
 		const s = spans.get(from)
@@ -329,18 +353,20 @@ const inputOf = (
 				message: `${sorted.refusal.path}: ${sorted.refusal.message}`
 			}
 		])
-		return []
+		return { kind: "none" }
 	}
-	return [
-		{
+	return {
+		kind: "input",
+		input: {
 			format: D.descFormat,
 			version: D.descVersion,
+			installation: installation.text,
 			description: sorted.description,
 			spans: spanTable(root, sorted.description, spans),
 			emit: emitMap(exported, inLayers),
 			interfaces: []
 		}
-	]
+	}
 }
 
 const spanTable = (

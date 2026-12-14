@@ -5,8 +5,8 @@
  * holds none, its lowering (value.ts DeclInfo); the exported ones are the schema module's declarations (desc-of.ts).
  */
 
-import { regex } from "arkregex"
 import type * as D from "#schema/desc.ts"
+import { installationKeyRule, isInstallationKey } from "#schema/installation.ts"
 import {
 	type CallableOf,
 	type ClaimsOf,
@@ -445,8 +445,8 @@ export interface SchemaToken<S extends string> extends Decl {
 		gates: ReadonlyArray<{ readonly program: Program<S>; readonly gate: Gate<S> }>
 	) => Principal<S>
 	/**
-	 * A gate: a nullary predicate over the caller's claims (claim leaves alone; semijoins and antijoins only over closed
-	 * relations, which the checker holds), named for a principal's grants to require.
+	 * A gate: a nullary predicate over the caller's claims (claim leaves alone; semijoins and antijoins only over
+	 * insert-only and constant relations, which the checker holds), named for a principal's grants to require.
 	 */
 	readonly gate: (name: string, predicate: (p: Lookups<S>) => Expr<Bool>) => Gate<S>
 	readonly readPolicy: <H extends Heading>(
@@ -518,21 +518,13 @@ export interface SchemaToken<S extends string> extends Decl {
 	) => Readable<S, H>
 }
 
-const installationKey = regex("^[a-z][a-z0-9]*$")
-
-/**
- * The refusals of an installation's name: an installation is named by its declared key, `[a-z][a-z0-9]*`, at most 53
- * bytes, neither `pg` nor `grizzle`.
- */
+/** The refusals of an installation's name: an installation is named by its declared key (installation.ts). */
 const installationRefusals = (installation: string, span: SourceSpan): ReadonlyArray<Refusal> =>
 	refusedWhen(
-		!installationKey.test(installation) ||
-			installation.length > 53 ||
-			installation === "pg" ||
-			installation === "grizzle",
+		!isInstallationKey(installation),
 		"GZ0103",
 		span,
-		`${JSON.stringify(installation)} is no installation key: [a-z][a-z0-9]*, at most 53 bytes, neither pg nor grizzle`
+		`${JSON.stringify(installation)} is no installation key: ${installationKeyRule}`
 	)
 
 const sideOf = (c: Columns<string>, l: Lower, attributes: D.NonEmpty<string>): D.Side => {
@@ -1095,7 +1087,10 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 					n,
 					span,
 					p.refusals,
-					lowers((l) => ({ kind: "gate", node: l.spanned({ name: n, predicate: p.expr(l) }, span) }))
+					lowers((l) => ({
+						kind: "gate",
+						node: l.spanned({ name: n, predicate: p.expr(l) }, span)
+					}))
 				)
 			}
 		},

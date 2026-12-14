@@ -2,4 +2,4 @@
 
 import type * as g from "@bjornpagen/grizzle"
 
-export default { modules: ["standards.schema.ts"] } satisfies g.Config
+export default { standards: { modules: ["standards.schema.ts"] } } satisfies g.Config

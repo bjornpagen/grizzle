@@ -7,6 +7,7 @@
 
 import { sha256 } from "@bjornpagen/grizzle-text/sha256"
 import { type CompileInput, descFormat, descVersion, type SemanticDesc } from "#schema/desc.ts"
+import { installationKeyRule, isInstallationKey } from "#schema/installation.ts"
 import { readJson } from "#schema/json.ts"
 import { compileInputShape, descShape, type Shape, shapes } from "#schema/shape.ts"
 
@@ -330,8 +331,9 @@ export type Decoded =
 	| { readonly kind: "refused"; readonly refusal: WireRefusal }
 
 /**
- * Reads a compile input from its text: exactly the canonical text of a CompileInput of this version, whose spans
- * name nodes of its desc and files of its table, ascending; anything else is refused at its JSON path.
+ * Reads a compile input from its text: exactly the canonical text of a CompileInput of this version, whose
+ * installation is a declared key and whose spans name nodes of its desc and files of its table, ascending; anything
+ * else is refused at its JSON path.
  */
 export const decodeInput = (t: string): Decoded => {
 	const p = readJson(t)
@@ -377,6 +379,16 @@ export const decodeInput = (t: string): Decoded => {
 		}
 	}
 	const input = v
+	if (!isInstallationKey(input.installation)) {
+		return {
+			kind: "refused",
+			refusal: {
+				code: "GZ0001",
+				path: "$.installation",
+				message: `no installation key: ${installationKeyRule}`
+			}
+		}
+	}
 	const outside = spanOutside(input)
 	return outside === "within" ? { kind: "decoded", input } : { kind: "refused", refusal: outside }
 }

@@ -21,6 +21,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
+import { installationKey } from "#test/support/installation.ts"
 
 /** The relation every drawn rule reads: three attributes, each an int8. */
 const fields = ["a", "b", "c"] as const
@@ -100,7 +101,7 @@ const expectedRule = (atoms: ReadonlyArray<ReadonlyArray<number>>): Rule => {
 
 const importedRule = (dump: string): Rule => {
 	const value = defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
-	const imported = importDesc(value)
+	const imported = importDesc(installationKey("oracle"), value)
 	assert.equal(
 		imported.gaps.length,
 		0,
@@ -181,6 +182,7 @@ export const theLayersComeEachAfterItsBasesTheLeastNameFirst = property.explore(
 			)
 			const dump = `{"roots":["${layerName(root)}"],"logins":[],"layers":[${Arr.join(layers, ",")}]}`
 			const imported = importDesc(
+				installationKey("oracle"),
 				defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
 			)
 			const order = Arr.map(imported.input.description.schemas, (s) => s.name)

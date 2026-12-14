@@ -528,6 +528,7 @@ const generation = rec({
 export const compileInputShape: Shape = rec({
 	format: oneOf([descFormat]),
 	version: oneOf([descVersion]),
+	installation: str,
 	description: descShape,
 	spans: rec({
 		files: set(str),

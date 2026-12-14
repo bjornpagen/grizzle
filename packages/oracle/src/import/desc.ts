@@ -20,6 +20,7 @@ import {
 	type Value,
 	type Writing
 } from "@bjornpagen/grizzle-schema/desc"
+import type { InstallationKey } from "@bjornpagen/grizzle-schema/installation"
 import { compareCodePoints } from "@bjornpagen/grizzle-schema/wire"
 import { Array as Arr, Option, Order, Record } from "effect"
 import {
@@ -479,8 +480,11 @@ const headingOf = (g: Gather, heading: ReadonlyArray<Attribute>): NonEmpty<Attri
 	return [{ name: "", type: { kind: "bool" } }]
 }
 
-/** The import of one dumped v1 installation (the dump the oracle's dumper writes: its roots and every layer, bases first). */
-export const importDesc = (shared: Json): Imported => {
+/**
+ * The import of one dumped v1 installation (the dump the oracle's dumper writes: its roots and every layer, bases
+ * first), under the installation key `installation` its compile input is written with.
+ */
+export const importDesc = (installation: InstallationKey, shared: Json): Imported => {
 	const dump = unshared(shared)
 	const gaps: Array<Gap> = []
 	const approximations: Array<Gap> = []
@@ -922,6 +926,7 @@ export const importDesc = (shared: Json): Imported => {
 		input: {
 			format: descFormat,
 			version: descVersion,
+			installation: installation.text,
 			description: {
 				root,
 				schemas: Arr.isReadonlyArrayNonEmpty(schemas) ? schemas : [emptyLayer(root)]

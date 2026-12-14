@@ -5,9 +5,10 @@ import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
 import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
 import * as standards from "#test/fixtures/consumers/blueprint/standards.schema.ts"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
+import { installationKey } from "#test/support/installation.ts"
 
 const exportsOf = (
 	module: string,
@@ -48,7 +49,7 @@ export const blueprintModules = [
 
 /** The fixture's one compile input, or a failure naming every refusal and where its call stands. */
 const inputOf = (exports: ReadonlyArray<ModuleExport>): CompileInput => {
-	const described = descOf(repoRoot, exports)
+	const described = descOf(installationKey("standards"), repoRoot, exports)
 	if (described.kind === "refused") {
 		return assert.fail(
 			`refused: ${Arr.join(
@@ -57,8 +58,7 @@ const inputOf = (exports: ReadonlyArray<ModuleExport>): CompileInput => {
 			)}`
 		)
 	}
-	assert.equal(described.inputs.length, 1, "one installation")
-	return Option.getOrElse(Arr.head(described.inputs), () => assert.fail("one installation"))
+	return described.kind === "described" ? described.input : assert.fail("one installation")
 }
 
 /**

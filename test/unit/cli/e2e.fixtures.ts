@@ -10,12 +10,14 @@ import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import * as refused from "#test/fixtures/e2e-v1/refused.schema.ts"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
+import { installationKey } from "#test/support/installation.ts"
 
 const module = "test/fixtures/e2e-v1/refused.schema.ts"
 
 /** The request's line, as the command line writes it. */
 const requestLine = (): string => {
 	const described = descOf(
+		installationKey("wide"),
 		repoRoot,
 		Arr.map(Rec.toEntries(refused), ([name, value]) => ({ module, export: name, value }))
 	)
@@ -27,10 +29,10 @@ const requestLine = (): string => {
 			)}`
 		)
 	}
-	const [input, ...rest] = described.inputs
-	if (input === undefined || Arr.isArrayNonEmpty(rest)) {
+	if (described.kind === "noLayer") {
 		return assert.fail("one installation")
 	}
+	const input = described.input
 	const written = encodeInput(input)
 	return written.kind === "text"
 		? generateRequest([{ input: written.text, history: { kind: "fresh" } }])

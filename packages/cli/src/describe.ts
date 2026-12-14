@@ -1,9 +1,10 @@
 /**
- * The first part of `grizzle generate`: run the configuration's schema modules, confined to schema imports, and
- * describe what they export as one compile input per installation (docs/desc.md, the TypeScript API's descOf).
+ * The first part of `grizzle generate`: run each configured installation's schema modules, confined to schema
+ * imports, and describe what they export as that installation's one compile input, under its declared key (the
+ * TypeScript API's descOf).
  *
- * The modules are loaded by one import of one fixed specifier, `grizzle:schemas`, whose module a load hook writes: one
- * `export * as` per configured module, so one import yields every module's namespace. While it loads, a resolve hook
+ * An installation's modules are loaded by one import of one fixed specifier, `grizzle:schemas`, whose module a load
+ * hook writes: one `export * as` per module of the installation, so one import yields every module's namespace. While it loads, a resolve hook
  * confines every schema module's imports: the TypeScript API (`@bjornpagen/grizzle-schema`, its `flow`, and den's flow
  * constructors) and other `*.schema.ts` modules by a relative or `#` subpath; any other import is refused (GZ0010) and the run
  * reports it. Both hooks are removed once the import settles.
@@ -16,7 +17,7 @@ import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { Array as Arr, Effect, Path, Predicate, Record as Rec, String as Str } from "effect"
-import { isModulePath } from "#cli/config.ts"
+import { type Installation, isModulePath } from "#cli/config.ts"
 import { type CliError, cliError, EngineFault, Refused } from "#cli/errors.ts"
 import type { Project } from "#cli/project.ts"
 
@@ -105,14 +106,15 @@ const importConfined = (
 const describedRefusal = (project: Project, line: string): CliError =>
 	cliError(new Refused({ diagnostics: [`${project.configFile} ${line}`] }))
 
-/** Runs the project's schema modules and describes them: every installation's compile input, by root. */
-export const describe = (
-	project: Project
-): Effect.Effect<ReadonlyArray<Described>, CliError, Path.Path> =>
+/** Runs one installation's schema modules and describes them: its compile input, under its key. */
+const describeInstallation = (
+	project: Project,
+	installation: Installation
+): Effect.Effect<Described, CliError, Path.Path> =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
 		const toSlashes = (p: string): string => Arr.join(Str.split(path.sep)(p), "/")
-		const modules = project.config.modules
+		const modules = installation.modules
 		const urls = Arr.map(modules, (m) => pathToFileURL(`${project.root}/${m}`).href)
 		const refused: Array<string> = []
 		const namespace = yield* Effect.tryPromise({
@@ -148,29 +150,42 @@ export const describe = (
 				exports.push({ module, export: name, value: Reflect.get(ns, name) })
 			}
 		}
-		const described = descOf(project.root, exports)
-		if (described.kind === "refused") {
-			const lines = Arr.map(
-				described.refusals,
-				(r) => `${r.file}:${r.line}:${r.column} ${r.code} ${r.message}`
-			)
-			return Arr.isArrayNonEmpty(lines)
-				? yield* cliError(new Refused({ diagnostics: lines }))
-				: yield* cliError(
-						new EngineFault({ detail: "the schema modules were refused with no refusal" })
-					)
-		}
-		const out: Array<Described> = []
-		for (const input of described.inputs) {
-			const written = encodeInput(input)
-			if (written.kind === "refused") {
-				return yield* cliError(
-					new EngineFault({
-						detail: `the compile input of ${input.description.root} is no canonical text: ${written.refusal.path} ${written.refusal.message}`
-					})
+		const described = descOf(installation.key, project.root, exports)
+		switch (described.kind) {
+			case "noLayer":
+				return yield* describedRefusal(
+					project,
+					`GZ0104 the installation ${installation.key.text}'s schema modules declare no schema layer: an installation is one root layer`
 				)
+			case "refused": {
+				const lines = Arr.map(
+					described.refusals,
+					(r) => `${r.file}:${r.line}:${r.column} ${r.code} ${r.message}`
+				)
+				return Arr.isArrayNonEmpty(lines)
+					? yield* cliError(new Refused({ diagnostics: lines }))
+					: yield* cliError(
+							new EngineFault({ detail: "the schema modules were refused with no refusal" })
+						)
 			}
-			out.push({ input, text: written.text })
+			case "described": {
+				const input = described.input
+				const written = encodeInput(input)
+				return written.kind === "refused"
+					? yield* cliError(
+							new EngineFault({
+								detail: `the compile input of ${input.installation} is no canonical text: ${written.refusal.path} ${written.refusal.message}`
+							})
+						)
+					: { input, text: written.text }
+			}
 		}
-		return out
 	})
+
+/** Runs the project's schema modules and describes them: every installation's compile input, by key. */
+export const describe = (
+	project: Project
+): Effect.Effect<ReadonlyArray<Described>, CliError, Path.Path> =>
+	Effect.forEach(project.config.installations, (installation) =>
+		describeInstallation(project, installation)
+	)

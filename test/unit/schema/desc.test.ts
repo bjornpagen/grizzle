@@ -5,10 +5,10 @@
  *   principal, policies, MCP endpoint and den flow) reads back as itself, byte for byte, and is the same text and digest
  *   whatever order the modules list their exports in.
  * - Spans: a value's span is the file and line of the call that built it; a malformed value (a key or a binding naming
- *   no attribute) is refused there with its code.
+ *   no attribute) is refused there with its code, and a second root layer in one installation's modules at its layer.
  * - Refusals: every text that is no canonical compile input (whitespace, members or sets out of order, a duplicate, an
  *   unknown kind, a member missing or extra, a string not NFC, a fraction, another version, a span past the last
- *   node) is refused with its code.
+ *   node, an installation that is no declared key) is refused with its code.
  *
  * Oracle: the specification, desc.ts's wire rules, for the canonical text; the fixtures' own source lines for spans.
  */
@@ -67,7 +67,8 @@ export const aValuesSpanIsTheLineOfTheCallThatBuiltItAndAMalformedValueIsRefused
 			"claims from a membership",
 			"a membership role of no value",
 			"a relation parameter of patterns",
-			"a gate and a primary key expected"
+			"a gate and a primary key expected",
+			"a second root layer"
 		] satisfies ReadonlyArray<Reached<SpanCase>>,
 		check: (_, c) => (kind) => spansAreTheCallsLines(kind, c),
 		oracle: { kind: "specification", name: "the fixture's own source lines, read from the file" },
@@ -99,7 +100,8 @@ export const everyTextThatIsNoCanonicalCompileInputIsRefusedWithItsCode = proper
 			"a string not NFC",
 			"a fraction",
 			"another version",
-			"a span past the last node"
+			"a span past the last node",
+			"an installation of no key"
 		] satisfies ReadonlyArray<Reached<Mutation>>,
 		check: (_, c) => (m) => malformedTextsAreRefused(m, c),
 		oracle: { kind: "specification", name: "desc.ts, Reading" },

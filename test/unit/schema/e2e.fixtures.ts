@@ -4,15 +4,17 @@ import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { compileInputShape } from "@bjornpagen/grizzle-schema/shape"
 import { canonical } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
 import * as web from "#test/fixtures/e2e-v1/web.schema.ts"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
+import { installationKey } from "#test/support/installation.ts"
 
 const module = "test/fixtures/e2e-v1/web.schema.ts"
 
 /** The request's canonical text, as the command line writes it for a fresh installation. */
 const requestText = (): string => {
 	const described = descOf(
+		installationKey("web"),
 		repoRoot,
 		Arr.map(Rec.toEntries(web), ([name, value]) => ({ module, export: name, value }))
 	)
@@ -24,7 +26,7 @@ const requestText = (): string => {
 			)}`
 		)
 	}
-	const input = Option.getOrElse(Arr.head(described.inputs), () => assert.fail("one installation"))
+	const input = described.kind === "described" ? described.input : assert.fail("one installation")
 	const written = canonical(compileInputShape, input, "$")
 	return written.kind === "text"
 		? `{"format":"grizzle.engine.request","request":{"installations":[{"history":{"kind":"fresh"},"input":${written.text}}],"kind":"generate"},"version":1}`
