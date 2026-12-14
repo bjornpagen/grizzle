@@ -14,6 +14,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Check.Schema
+import Grizzle.Check.Schema.SetWise
 
 %default total
 
@@ -112,10 +113,11 @@ keyIdent cs k = case findFirst (standsFor k.keyPath) uniques of
     uniques : List UniqueSet
     uniques = uniqueConstraints cs k.keyRelation
 
-||| The name PostgreSQL reports (CONSTRAINT_NAME) when a write breaks the constraint: a relation's path names its
-||| primary key; an inclusion onto a key or a superkey, its foreign key; a declared key, the UNIQUE constraint that
-||| enforces it (its own, or its implying key's). An inclusion onto a non-key target is no PostgreSQL constraint (a
-||| constraint check at commit, not built), refused at its node as Ddl.Objects refuses it.
+||| The name a write's refusal carries when it breaks the constraint: a relation's path names its primary key (the
+||| CONSTRAINT_NAME PostgreSQL reports); an inclusion onto a key or a superkey, its foreign key; a declared key, the
+||| UNIQUE constraint that enforces it (its own, or its implying key's); an inclusion checked at commit (onto a non-key
+||| target, or set-wise), its commit check: the name the write function's probe raises 23514 under, in the child
+||| table's own constraint namespace as a foreign key's.
 export
 constraintIdent : CheckedSchema -> DeclPath -> Outcome SqlIdent
 constraintIdent cs k = case k.declKind of
@@ -123,11 +125,15 @@ constraintIdent cs k = case k.declKind of
   DeclConstraint => case findFirst (\i => i.path == k) (resolvedInclusions cs) of
     Found i => case i.enforcement of
       Immediate => andThen (user i.child.name) (\t => mapOutcome (foreignKeyIdent t) (user k.declName.name))
-      AtCommit  => andThen (constraintPath cs k) (\p => Refused (neSingleton (MkRefusal (InDescription p)
-                     (NotImplemented ("an inclusion dependency onto a non-key target, checked at commit: " ++ k.declName.name)))))
+      AtCommit  => commitCheckOf i.child
     Missing => case declaredKeyAt cs k of
       Found dk => case everywhereKey dk of
         Found rk => keyIdent cs rk
         Missing => Internal (MkIce ("a key over selected rows or overlap terms reached DDL (Keys declines it): " ++ k.declName.name))
-      Missing => Internal (MkIce ("a constraint no PostgreSQL constraint enforces: " ++ k.declName.name))
+      Missing => case findFirst (\s => s.path == k) (setWiseInclusions cs) of
+        Found s => commitCheckOf s.child
+        Missing => Internal (MkIce ("a constraint no PostgreSQL constraint or commit check enforces: " ++ k.declName.name))
   _ => Internal (MkIce ("not a constraint: " ++ k.declName.name))
+  where
+    commitCheckOf : QualName -> Outcome SqlIdent
+    commitCheckOf child = andThen (user child.name) (\t => mapOutcome (foreignKeyIdent t) (user k.declName.name))
