@@ -108,7 +108,7 @@ export const aStatementReadingAWorldViewMoreThanOnceReadsEachReadPastItsFirstThr
 								[],
 								`${at}: every instance is named within PostgreSQL's ${maxIdentifierBytes} bytes, the long-named entry's whose view takes all of them among them`
 							)
-							const built = builtOf(installed.declared)
+							const built = builtOf(installed.key)
 							yield* loadMigrated(installed, factsOf(c))
 							yield* withServedDb(
 								installed,

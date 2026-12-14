@@ -10,6 +10,7 @@ import {
 	Layer,
 	Option,
 	Path,
+	Record as Rec,
 	type PlatformError,
 	Redacted,
 	Result,
@@ -25,7 +26,7 @@ import { served } from "#adapter/served/served.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
 import type {
 	GrizzleConfig,
-	Installations,
+	InstallationModule,
 	MigrationConnectionConfig,
 	LoginSignIn
 } from "#adapter/types/config.ts"
@@ -267,16 +268,18 @@ export const configOf = (
 				return recheckFamily(s.name)
 		}
 	})
-	const [first, ...rest] = Arr.map(built, (b) => b.schema)
-	if (first === undefined) {
+	if (built.length === 0) {
 		throw new Error("configOf: a configuration names at least one schema")
 	}
-	const installed: Installations = {
-		schemas: [first, ...rest],
-		logins: Arr.map(built, (b) => b.server)
-	}
+	/** Each spec's installation under its key, its name: its fixture is built under it, and its one login over it. */
+	const installations = Rec.fromEntries(
+		Arr.map(Arr.zip(spec.schemas, built), ([s, b]) => [
+			s.name,
+			(): Promise<InstallationModule> => Promise.resolve({ schema: b.schema, logins: [b.server] })
+		])
+	)
 	return {
-		installations: () => Promise.resolve(installed),
+		installations,
 		migrations: "migrations",
 		rolePrefixBytes: 0,
 		planAdvice: "pinned",
@@ -647,7 +650,7 @@ export const servedFromFile = <L extends AnyLogin>(
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const file = yield* servedAt(`${dir}/migrations/${schema}`, login)
-		const credentials = yield* substrate.login(roleNameOf(file, { kind: "stems" }))
+		const credentials = yield* substrate.login(roleNameOf(file, file.file.key, { kind: "stems" }))
 		const scope = yield* Effect.scope
 		const decoderOf = yield* decodersIn(substrate, scope)
 		return {

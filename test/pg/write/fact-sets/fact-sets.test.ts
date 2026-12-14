@@ -5,7 +5,6 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Layer, Option } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { partRuns } from "#adapter/reader/execution.ts"
-import { identity } from "#compiler/core/identity.ts"
 import {
 	type Answer,
 	at,
@@ -43,7 +42,6 @@ import {
 	testCompile
 } from "#test/support/compile.ts"
 import { bounded } from "#test/support/deadline.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { conservativeServed, servedFixtureOf } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -298,7 +296,7 @@ export const aReadOfAParameterRelationDeliversEachOfItsFactsByBothLoweringsAndAP
 								const query = reads[s.read]
 								const options = {
 									...testCompile,
-									installation: identity.schema(parsedSchemaName(o.installed.declared)),
+									key: o.installed.key,
 									codes: installedCodes(o.installed.names.codes)
 								}
 								const template = succeeded(

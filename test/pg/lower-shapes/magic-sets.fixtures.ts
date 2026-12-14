@@ -624,7 +624,7 @@ export const runStage = (
 		const { read: program, params: at } = stageReads(c.stages)[by]
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Ledger, []),
+			fullWorldRole(Ledger, []),
 			program,
 			`the read of child 1's stage by ${by}`
 		)

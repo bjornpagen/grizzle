@@ -15,6 +15,7 @@ import {
 	unit
 } from "#test/support/fixtures/ir/desc.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 
 /** Org, keyed by its id in a unit of it, which every stored relation reads, and `relations - 1` relations beside it,
  * each keyed by its own id, which none reads: each one key law more for every proof to be resolved against. */
@@ -81,7 +82,7 @@ export const installed = (relations: number, stored: number) =>
 	Effect.sync(() =>
 		succeeded(
 			Result.flatMap(own(decodedSchema(schemaOf(relations, stored))), (owned) =>
-				fixtureInstallation(owned, installOptions(owned, "pinned"))
+				fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 			),
 			"the box's schema installs"
 		)

@@ -21,10 +21,10 @@ import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { featuresOf, type ReverseFeature, reverseSchema } from "#test/support/laws/reverse.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import { reverseSpace } from "#test/unit/laws/model/reverse-index.fixtures.ts"
@@ -48,7 +48,7 @@ export const aContainmentIntoATargetNoWriteChangesPlansNoReverseIndexAndNeverRef
 						owned,
 						completeInstallOptions(
 							owned,
-							installationsOf(owned),
+							testKey,
 							[],
 							[],
 							firstCodebook(rostersOf(owned)),

@@ -160,7 +160,7 @@ export const runCount = (
 		yield* standIn(session, load, c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, store, []),
+			fullWorldRole(store, []),
 			c.counted === "every entry" ? liveCount : c.counted === "a window" ? createdCount : searched,
 			"the count"
 		)

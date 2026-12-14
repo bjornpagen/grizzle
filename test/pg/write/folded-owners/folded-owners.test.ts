@@ -148,7 +148,7 @@ export const anOwnerPutNestingASequenceOrNestedBesideAQuerysAppendsIsStoredWithI
 							[],
 							{ ambient: ordinarySession, label: "folded" }
 						)
-						const built = foldedOf(c.shape, done.schema)
+						const built = foldedOf(c.shape, done.key)
 						const world = fullWorld(built.schema, {}, [])
 						const db = yield* openServedDb(done, world.server.roles.app, {})
 						const flight = yield* oneFlight(db.ctx, done.as(world.server))

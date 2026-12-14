@@ -94,7 +94,7 @@ export const aScopedRoleReadsAStoredTableOverASealedUnitsMembersByReferenceOverI
 					yield* Effect.provideService(
 						Effect.gen(function* () {
 							const installed = taken.value.installed
-							const built = builtOf(installed.declared)
+							const built = builtOf(installed.key)
 							const at = Formatter.format(c)
 							yield* loadMigrated(installed, factsOf(c))
 							const s = yield* Substrate

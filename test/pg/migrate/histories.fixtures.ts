@@ -18,7 +18,6 @@ import { fullSwarm } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str, Struct } from "effect"
 import type { Named } from "#compiler/core/errors.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
-import { identity } from "#compiler/core/identity.ts"
 import type { CodeSlot } from "#compiler/core/slots.ts"
 import type { Declarations, Rename } from "#compiler/deploy/diff/plan.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
@@ -27,7 +26,7 @@ import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { refusalLoc } from "#test/support/assert.ts"
 import { filledSql } from "#test/support/compile.ts"
 import { generatedDrafting } from "#test/support/install-migrate.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import {
 	fromEmpty,
 	fromSnapshot,
@@ -764,7 +763,7 @@ const draftOf = (
 ) =>
 	generatedDrafting(
 		{ schema: built.base, logins: Rec.values(built.logins), declarations },
-		{ installation: identity.schema(parsedSchemaName(name)), previous, step }
+		{ key: parsedKey(name), previous, step }
 	)
 
 /**

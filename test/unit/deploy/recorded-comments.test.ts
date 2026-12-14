@@ -22,7 +22,7 @@ import { recordedComments, recordedManifest } from "#compiler/deploy/snapshot/re
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
-import { atName } from "#test/support/kernel/naming.ts"
+import { atKey } from "#test/support/kernel/naming.ts"
 import { compile, type DeploySubject } from "#test/support/migrate/kit.ts"
 import { setChanges, setsSchema } from "#test/support/unit/deploy/schemas.ts"
 import { generatedGen } from "#test/support/unit/physical/install.fixtures.ts"
@@ -46,7 +46,7 @@ export const aRecordReadsBackEveryCommentTheCompileMadeInOrder = property.explor
 	check: (_, c: Case<"a comment read back">) => (desc) =>
 		Effect.sync(() => {
 			const installation = compile(desc, {
-				schema: atName("comments"),
+				schema: atKey("comments"),
 				logins: [],
 				extensions: [],
 				codes: firstCodes

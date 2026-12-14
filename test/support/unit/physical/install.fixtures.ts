@@ -30,6 +30,7 @@ import { identityHooks, type NameSpace, transformStatement } from "#compiler/sql
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import type { SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import {
 	defaultSchemaLimits,
@@ -62,7 +63,7 @@ export const installed = (desc: SchemaDesc): Installation => {
 	const owned = owning(desc)
 	return succeeded(
 		fixtureInstallation(owned, {
-			...installOptions(owned, "pinned"),
+			...installOptions(owned, testKey, "pinned"),
 			logins: [loginOver(owned.desc)]
 		})
 	)

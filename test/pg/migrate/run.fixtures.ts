@@ -5,7 +5,12 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import {
+	identifierOf,
+	identity,
+	type InstallationKey,
+	internalsSchema
+} from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { customMigration } from "#compiler/deploy/render/generate.ts"
@@ -16,7 +21,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { chunked } from "#test/support/chunked.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { draftVersion, noPlaceholders } from "#test/support/install-migrate.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import {
 	draftedAt,
 	fromEmpty,
@@ -62,31 +67,32 @@ const runRows = (schema: string) =>
 	})
 
 /** The guard's verdict at `target`: admitted, or the SQLSTATE it refused with. */
-const verdict = (schema: string, target: string) =>
-	Effect.map(guardCall(schema, target), (v) => (v.kind === "admitted" ? "admitted" : v.sqlstate))
+const verdict = (key: InstallationKey, target: string) =>
+	Effect.map(guardCall(key, target), (v) => (v.kind === "admitted" ? "admitted" : v.sqlstate))
 
 /** The guard's verdicts at each of `targets`, in order. */
-const verdicts = (schema: string, targets: ReadonlyArray<string>) =>
-	Effect.forEach(targets, (t) => verdict(schema, t))
+const verdicts = (key: InstallationKey, targets: ReadonlyArray<string>) =>
+	Effect.forEach(targets, (t) => verdict(key, t))
 
 export const walk = (c: RunCase, note: (feature: Feature) => void) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const name = yield* substrate.schema({ create: false, label: "run" })
-		const installation = identity.schema(parsedSchemaName(name))
+		const key = parsedKey(name)
+		const installation = keyedSchema(key, name)
 		const pgSchema = identifierOf(installation)
 		const ownerLogin = yield* ambientOwner(ordinarySession, [pgSchema])
 		const migrator = yield* openMigrator(substrate, ownerLogin.credentials)
 		const draft = yield* draftVersion(
 			{ schema: schema(name, [R], []), declarations: noDeclarations },
-			{ installation, previous: fromEmpty, step: 0 },
+			{ key, previous: fromEmpty, step: 0 },
 			{ extensions: [], compile: fixtureInstallation, review: noPlaceholders }
 		)
 		yield* apply(migrator, { snapshot: draft.snapshot, folders: [draft.folder] }, noFurther).pipe(
 			Effect.orDie
 		)
 		const a = draft.snapshot.fingerprint
-		const observed1 = yield* runRows(pgSchema)
+		const observed1 = yield* runRows(internalsSchema(key))
 		assert.deepEqual(observed1, [], "the first folder leaves the run empty")
 		/** The custom folder over A: migrate derives its step from its one file and keeps the run by it. */
 		const table = `${quoteIdent(pgSchema)}.${quoteIdent(identifierOf(identity.table(parsedName("R"))))}`
@@ -143,7 +149,7 @@ export const walk = (c: RunCase, note: (feature: Feature) => void) =>
 		const [applied] = report.applied
 		if (c.custom === "an index built concurrently") {
 			assert.deepEqual(applied?.step, { kind: "compatible" }, "an index build is compatible")
-			const observed2 = yield* runRows(pgSchema)
+			const observed2 = yield* runRows(internalsSchema(key))
 			assert.deepEqual(observed2, [a], "a compatible folder keeps its source")
 			note("a compatible custom folder kept its source in the run")
 		} else {
@@ -152,7 +158,7 @@ export const walk = (c: RunCase, note: (feature: Feature) => void) =>
 				{ kind: "breaking", file: "01-step.sql", statement: 1, class: "data" },
 				"a data step is breaking"
 			)
-			const observed3 = yield* runRows(pgSchema)
+			const observed3 = yield* runRows(internalsSchema(key))
 			assert.deepEqual(observed3, [], "a breaking folder empties the run")
 			note("a breaking custom folder emptied the run")
 		}
@@ -207,7 +213,7 @@ export const walk = (c: RunCase, note: (feature: Feature) => void) =>
 		 * to E compatible, then a folder started breaking and redrafted compatible: each transaction the runner sends
 		 * recording a row of a folder, the run before the head, and the guard's verdict at every target after it.
 		 */
-		const statements = succeeded(statementsFor(pgSchema))
+		const statements = succeeded(statementsFor(key))
 		const b = fingerprint("b")
 		const cc = fingerprint("c")
 		const d = fingerprint("d")
@@ -264,7 +270,7 @@ export const walk = (c: RunCase, note: (feature: Feature) => void) =>
 		const migrated = sqlstates.grizzleMigrated
 		const ran = c.custom === "an index built concurrently" ? [a] : []
 		yield* record(a, b, "compatible", 0)
-		const observed4 = yield* verdicts(pgSchema, [a, b, z])
+		const observed4 = yield* verdicts(key, [a, b, z])
 		assert.deepEqual(
 			observed4,
 			["admitted", migrating, migrating],
@@ -272,7 +278,7 @@ export const walk = (c: RunCase, note: (feature: Feature) => void) =>
 		)
 		yield* record(a, b, "compatible", 1)
 		n += 1
-		const observed5 = yield* verdicts(pgSchema, [a, b, z])
+		const observed5 = yield* verdicts(key, [a, b, z])
 		assert.deepEqual(
 			observed5,
 			["admitted", "admitted", migrated],
@@ -281,16 +287,16 @@ export const walk = (c: RunCase, note: (feature: Feature) => void) =>
 		yield* record(b, cc, "compatible", 0)
 		yield* record(b, cc, "compatible", 1)
 		n += 1
-		const observed6 = yield* runRows(pgSchema)
+		const observed6 = yield* runRows(internalsSchema(key))
 		assert.deepEqual(new Set(observed6), new Set([...ran, a, b]), "the run")
-		const observed7 = yield* verdicts(pgSchema, [a, b, cc])
+		const observed7 = yield* verdicts(key, [a, b, cc])
 		assert.deepEqual(
 			observed7,
 			["admitted", "admitted", "admitted"],
 			"two compatible folders admit the whole run"
 		)
 		yield* record(cc, d, "breaking", 0)
-		const observed8 = yield* verdicts(pgSchema, [a, b, cc, d])
+		const observed8 = yield* verdicts(key, [a, b, cc, d])
 		assert.deepEqual(
 			observed8,
 			[migrating, migrating, migrating, migrating],
@@ -298,7 +304,7 @@ export const walk = (c: RunCase, note: (feature: Feature) => void) =>
 		)
 		yield* record(cc, d, "breaking", 1)
 		n += 1
-		const observed9 = yield* verdicts(pgSchema, [a, b, cc, d])
+		const observed9 = yield* verdicts(key, [a, b, cc, d])
 		assert.deepEqual(
 			observed9,
 			[migrated, migrated, migrated, "admitted"],
@@ -307,7 +313,7 @@ export const walk = (c: RunCase, note: (feature: Feature) => void) =>
 		yield* record(d, e, "compatible", 0)
 		yield* record(d, e, "compatible", 1)
 		n += 1
-		const observed10 = yield* verdicts(pgSchema, [cc, d, e])
+		const observed10 = yield* verdicts(key, [cc, d, e])
 		assert.deepEqual(
 			observed10,
 			[migrated, "admitted", "admitted"],
@@ -315,7 +321,7 @@ export const walk = (c: RunCase, note: (feature: Feature) => void) =>
 		)
 		yield* record(e, f, "breaking", 0)
 		yield* substrate.admin.queryValues(statements.extendRun.text, [])
-		const observed11 = yield* verdicts(pgSchema, [d, e, f])
+		const observed11 = yield* verdicts(key, [d, e, f])
 		assert.deepEqual(
 			observed11,
 			[migrating, migrating, migrating],

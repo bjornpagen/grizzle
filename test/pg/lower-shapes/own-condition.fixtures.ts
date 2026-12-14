@@ -227,12 +227,7 @@ const runRooms = (
 		const installed = clone.value.installed
 		const session = caseTransaction(connection)
 		yield* standIn(session, loaded(session, installed, c, r.layout), c.state)
-		const read = yield* servedRead(
-			installed,
-			fullWorldRole(installed, Stored, []),
-			r.program,
-			r.what
-		)
+		const read = yield* servedRead(installed, fullWorldRole(Stored, []), r.program, r.what)
 		const plan = yield* servedRun(session, read, r.params)
 		const rows = yield* connection.queryValues(read.statement.sql, read.params(r.params))
 		assertThat(

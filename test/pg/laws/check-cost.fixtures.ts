@@ -17,7 +17,7 @@ import { folderSource } from "#adapter/migrate/input.ts"
 import { findNodes, type PlanNode, planNodes, rowsTouched } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
-import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
+import { internalsSchema } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { ledgerStatements } from "#compiler/deploy/ledger/ledger.ts"
@@ -67,7 +67,7 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { namesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { namesOf } from "#test/support/kernel/naming.ts"
 import { draftedAt, fromEmpty, generate, noDeclarations } from "#test/support/migrate/kit.ts"
 import { standingOfText } from "#test/support/migrate/review.ts"
 import type { PgConnection } from "#test/support/pg.ts"
@@ -485,7 +485,6 @@ const stepFiles = (migrated: Installed): ReadonlyArray<StepFile> => {
 			case "fill":
 			case "reviewerRecheck":
 			case "zones":
-			case "loss":
 			case "confirm":
 				return assert.fail(`${planned}: a draft of no data step, which plans nothing`)
 		}
@@ -687,9 +686,7 @@ const brokenAlone = (
 	Effect.gen(function* () {
 		const migrated = steps.migrated
 		const advise = succeeded(
-			ledgerStatements(
-				internalsSchema(identifierOf(identity.schema(parsedSchemaName(migrated.declared))))
-			),
+			ledgerStatements(internalsSchema(migrated.key)),
 			"the ledger's statements"
 		).advise.text
 		for (const violation of violations) {

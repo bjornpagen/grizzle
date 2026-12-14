@@ -280,7 +280,7 @@ export const costOf = (kind: Kind, n: number) =>
 				}),
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const substrate = yield* Substrate
 			yield* Effect.forEach(
 				fx.tables,

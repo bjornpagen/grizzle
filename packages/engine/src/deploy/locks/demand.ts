@@ -3190,8 +3190,6 @@ const draftSteps = (d: Draft): ReadonlyArray<LockedStep> => {
 			}
 		case "zones":
 			return []
-		case "loss":
-			return [statementStep(d.statement)]
 		case "confirm":
 			return d.keep.map(statementStep)
 	}

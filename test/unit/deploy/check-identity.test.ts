@@ -65,8 +65,8 @@ export const oneSchemaInstalledInTwoPostgreSQLSchemasChecksEachLawUnderOneIdenti
 		>,
 		check: (_, c: Case<Installed>) => (shape) =>
 			Effect.sync(() => {
-				const left = checksIn(shape, "check_identity_left")
-				const right = checksIn(shape, "check_identity_right")
+				const left = checksIn(shape, "checkidentityleft")
+				const right = checksIn(shape, "checkidentityright")
 				const identities = (checks: LawChecks) =>
 					Arr.map([...checks.migrations, ...checks.rules], (check) => ({
 						law: check.law,

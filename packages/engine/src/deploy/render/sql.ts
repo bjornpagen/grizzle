@@ -15,17 +15,15 @@ import { quoteIdent } from "#compiler/core/text.ts"
 import {
 	alterationStatements,
 	type Draft,
-	type LossDecision,
 	type RetypeReason,
 	type SetAside
 } from "#compiler/deploy/diff/plan.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import type { AdvisedFile, BoundDraft } from "#compiler/deploy/render/advise.ts"
 import { filed } from "#compiler/deploy/render/filed.ts"
-import type { DraftedFile, DraftedStep, MetaLosses } from "#compiler/deploy/render/folder.ts"
+import type { DraftedFile, DraftedStep } from "#compiler/deploy/render/folder.ts"
 import {
 	confirmMarker,
-	lossMarker,
 	noTransactionMarker,
 	placeholderMarker,
 	reviewerRecheckMarker
@@ -42,41 +40,16 @@ import { binary, call, cast, core, lit, tableCol, types } from "#compiler/sql/bu
 import type { GenerationAnchor } from "#compiler/sql/generation.ts"
 import {
 	commandsOf,
-	commented,
 	placeholderToken,
 	printCommands,
 	printExpr,
 	printObjectName,
-	printStatement,
 	printType,
 	sqlChunks,
 	sqlText,
 	statementText,
 	writeDoBlock
 } from "#compiler/sql/print.ts"
-
-/** What a loss loses, as its marker and `grizzle check` name it (meta.json records it as data, MetaLosses). */
-const lossesOf = (loses: LossDecision): MetaLosses => ({
-	schema: quoteIdent(loses.schema),
-	abandoned: mapNonEmpty(loses.abandoned, (a) => ({
-		schema: quoteIdent(a.schema),
-		directory: a.directory
-	}))
-})
-
-/** A loss's marker, saying what it loses, and the instruction line: how to decide it. The statement follows,
- * commented. */
-const lossHead = (out: Lines, loss: LossDecision): void => {
-	const schema = quoteIdent(loss.schema)
-	const many = loss.abandoned.length > 1
-	const left = loss.abandoned.map((a) => `${quoteIdent(a.schema)} (${a.directory})`).join(", ")
-	out.line(
-		`${lossMarker}: the statement below starts the schema ${schema} empty, and the configuration no longer lists the schema${many ? "s" : ""} ${left}, whose rows stay where they are, never migrated again: a schema renamed in code is a new PostgreSQL schema.`
-	)
-	out.line(
-		`-- To start ${schema} empty, uncomment the statement below; to keep the rows, keep the schema's old name and delete this folder. grizzle never decides a loss for you.`
-	)
-}
 
 const spelledLoc = SourceLoc("drafted statement", [])
 
@@ -247,7 +220,7 @@ const rechecked = (part: RecheckPart): string => {
 
 /** The statements an action drafts, in order, as the file spells them: every action drafts one at least. */
 const spellAction = (
-	action: Exclude<BoundDraft, { readonly kind: "loss" | "confirm" }>
+	action: Exclude<BoundDraft, { readonly kind: "confirm" }>
 ): NonEmptyReadonlyArray<Spelled> => {
 	switch (action.kind) {
 		case "statement":
@@ -292,14 +265,14 @@ const spellAction = (
 
 /**
  * A draft spelled for its file and its record (spellFile): an action's statements, each spelled once
- * (SpelledStatement), which the file writes and meta.json records alike; a confirm or a loss as drafted, which each
- * writes in its own form.
+ * (SpelledStatement), which the file writes and meta.json records alike; a confirm as drafted, which each writes in
+ * its own form.
  */
 type SpelledDraft =
 	| { readonly kind: "spelled"; readonly statements: NonEmptyReadonlyArray<SpelledStatement> }
 	| {
 			readonly kind: "drafted"
-			readonly draft: Extract<Draft, { readonly kind: "confirm" | "loss" }>
+			readonly draft: Extract<Draft, { readonly kind: "confirm" }>
 	  }
 
 /** A draft spelled (SpelledDraft): an action's statements each printed and filed once. */
@@ -320,7 +293,6 @@ const spellDraft = (draft: BoundDraft): SpelledDraft => {
 				}))
 			}
 		case "confirm":
-		case "loss":
 			return { kind: "drafted", draft }
 	}
 }
@@ -349,18 +321,11 @@ const renderDraft = (out: Lines, spelledDraft: SpelledDraft): void => {
 		return
 	}
 	const draft = spelledDraft.draft
-	switch (draft.kind) {
-		case "confirm":
-			out.line(`${confirmMarker}: ${draft.note}.`)
-			out.line(`-- ${draft.instruction}.`)
-			for (const k of draft.keep) {
-				out.line("")
-				statementLines(out, k)
-			}
-			return
-		case "loss":
-			lossHead(out, draft)
-			return statementLines(commented(out), draft.statement)
+	out.line(`${confirmMarker}: ${draft.note}.`)
+	out.line(`-- ${draft.instruction}.`)
+	for (const k of draft.keep) {
+		out.line("")
+		statementLines(out, k)
 	}
 }
 
@@ -380,8 +345,7 @@ const renderDraft = (out: Lines, spelledDraft: SpelledDraft): void => {
  * - a violation check: a DO block that reads the violation query whole and raises when it found a row (sql/build.ts
  *   whenFound), SQLSTATE 23000 with the law's identity as the constraint name, as the law function itself does, so a
  *   violating Validate file rolls back with the law's identity;
- * - a confirm's marker and its statements;
- * - a loss's marker, saying what it loses and how to decide it, above its statement commented the same way.
+ * - a confirm's marker and its statements.
  *
  * Statements end with `;` and are separated by a blank line. A no-transaction file's first line is the marker. The
  * file's text is its chunks (sql/print.ts sqlChunks), never joined, so no length bounds it. */
@@ -403,8 +367,7 @@ export const renderFile = (file: SpelledFile): Result.Result<TextChunks, Compile
 	)
 
 /** A drafted step as generate proves its record over it (render/folder.ts provedRecord), every statement it drafts in
- * its place, as the file spells it from its first token: an action's statements one by one; a loss with what it loses;
- * a confirmed group. */
+ * its place, as the file spells it from its first token: an action's statements one by one; a confirmed group. */
 const recordStep = (spelledDraft: SpelledDraft): ReadonlyArray<DraftedStep> => {
 	if (spelledDraft.kind === "spelled") {
 		return spelledDraft.statements.map((x): DraftedStep => ({
@@ -413,17 +376,12 @@ const recordStep = (spelledDraft: SpelledDraft): ReadonlyArray<DraftedStep> => {
 		}))
 	}
 	const d = spelledDraft.draft
-	switch (d.kind) {
-		case "confirm":
-			return [
-				{
-					kind: "confirm",
-					statements: flatMapNonEmpty(d.keep, (k) => mapNonEmpty(printCommands(k), (c) => filed(c)))
-				}
-			]
-		case "loss":
-			return [{ kind: "loss", loses: lossesOf(d), statement: filed(printStatement(d.statement)) }]
-	}
+	return [
+		{
+			kind: "confirm",
+			statements: flatMapNonEmpty(d.keep, (k) => mapNonEmpty(printCommands(k), (c) => filed(c)))
+		}
+	]
 }
 
 /** One drafted file's decision record, every statement by its text, which meta.json records once generate proved it

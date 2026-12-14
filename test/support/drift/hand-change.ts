@@ -25,7 +25,7 @@
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import type { DriftMismatch } from "#adapter/admission/drift.ts"
-import { internalsSchema } from "#compiler/core/identity.ts"
+import { type InstallationKey, internalsSchema } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { immutableTriggerName, truncateTriggerName } from "#compiler/physical/ddl/immutable.ts"
@@ -163,7 +163,12 @@ export const editedDefinition = (definition: string, body: FunctionBody): string
  * installation's, whose names its word `word` leads (none where it holds no role), and a stray constant. Read as the
  * cluster's superuser.
  */
-export const handChangesOf = (schema: string, word: string, grantee: number) =>
+export const handChangesOf = (
+	key: InstallationKey,
+	schema: string,
+	word: string,
+	grantee: number
+) =>
 	Effect.gen(function* () {
 		const admin = (yield* Substrate).admin
 		const read = (sql: string, params: ReadonlyArray<unknown>) =>
@@ -174,7 +179,7 @@ export const handChangesOf = (schema: string, word: string, grantee: number) =>
 		const tables = yield* read(tablesQuery, [schema])
 		const columns = yield* read(columnsQuery, [schema])
 		const guards = yield* read(triggersQuery, [schema, [immutableTriggerName, truncateTriggerName]])
-		const functions = yield* read(functionsQuery, [internalsSchema(schema)])
+		const functions = yield* read(functionsQuery, [internalsSchema(key)])
 		const owner = column(defined((yield* read(ownerQuery, [schema]))[0], "the schema's owner"), 0)
 		/** Each role-naming arm's hand changes over `rows`: none where the installation holds no role. */
 		const naming = (
@@ -206,7 +211,7 @@ export const handChangesOf = (schema: string, word: string, grantee: number) =>
 			})),
 			"function body": Arr.map(functions, (row) => ({
 				kind: "function body",
-				function: { schema: internalsSchema(schema), name: column(row, 0) },
+				function: { schema: internalsSchema(key), name: column(row, 0) },
 				body: column(row, 1) === "parsed" ? "parsed" : "text",
 				definition: column(row, 2)
 			})),

@@ -12,7 +12,7 @@ import { drawn as drawnField, natural, int4 } from "#compiler/public/fields.ts"
 import { counted, fin, on, relation, schema } from "#compiler/public/schema.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { migrated } from "#test/support/installed.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { PropertyFailed } from "#test/support/oracle/runner.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -135,7 +135,7 @@ export const aimedGen: Steered<SharedCase, Feature>["under"] = (steering) =>
 		: caseGen
 
 const namesOf = (declared: string) => {
-	const schemaIdent = quoteIdent(identifierOf(identity.schema(parsedSchemaName(declared))))
+	const schemaIdent = quoteIdent(identifierOf(keyedSchema(parsedKey(declared), declared)))
 	return {
 		table: (r: string) =>
 			`${schemaIdent}.${quoteIdent(identifierOf(identity.table(parsedName(r))))}`,

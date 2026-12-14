@@ -13,6 +13,7 @@ import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { jsMatcher } from "#test/support/regex.ts"
 
@@ -78,7 +79,7 @@ export const installedCase = (c: DisjointCase): Result.Result<Installation, Comp
 			[]
 		)
 	)
-	return fixtureInstallation(owned, installOptions(owned, "pinned"))
+	return fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 }
 
 /** The characters the drawn languages tell apart: a capital, a small letter, a digit and a letter of two bytes. */

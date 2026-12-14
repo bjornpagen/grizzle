@@ -6,13 +6,14 @@ import { CompileError, type UninstalledType } from "#compiler/core/errors.ts"
 import type { DefinitionDigest } from "#compiler/core/fingerprint.ts"
 import {
 	type DeclaredName,
-	type HeldName,
 	type Fitted,
-	type Identity,
+	type HeldName,
 	identifierOf,
+	type Identity,
 	identity,
-	type ParamPlace,
+	type InstallationKey,
 	nameFaultText,
+	type ParamPlace,
 	parseDeclaredName,
 	roleIdentity
 } from "#compiler/core/identity.ts"
@@ -63,7 +64,7 @@ export interface InstallNames extends PhysicalNames {
 	 */
 	readonly claims: VerifiedReading
 	/**
-	 * The identity of the installation's internals schema, `__grizzle_<root>` (identity.internals), which holds what is
+	 * The identity of the installation's internals schema, `__grizzle_<key>` (identity.internals), which holds what is
 	 * the installation's own, every level's alike: its migrations ledger, its refusal, isolation and snapshot functions,
 	 * its constants, its domain and text domains and its rules' functions. No declared object stands in it, and no other
 	 * installation's.
@@ -71,9 +72,9 @@ export interface InstallNames extends PhysicalNames {
 	readonly installation: Identity<"schema">
 	/** The installation's internals schema, the installation's identifier. */
 	readonly schema: Identifier<"schema">
-	/** The root level's PostgreSQL schema, what a snapshot names its installation by (deploy/snapshot/types.ts
-	 * SnapshotRoot) and the internals schema is named after. */
-	readonly root: Identifier<"schema">
+	/** The installation's key (core/identity.ts InstallationKey), what a snapshot names its installation by and every
+	 * schema the installation creates is named after. */
+	readonly key: InstallationKey
 	/** The internals schema as the schema of the types it holds, the domain and text domains. */
 	readonly types: TypeSchema
 	/**
@@ -194,7 +195,10 @@ interface NamesInput {
 	/** The canonical relation each derived relation's name, or an anonymous canonical relation's, names, whose table holds
 	 * its rows where one does (analysis/schema.ts CheckedSchema canonicalOf). */
 	readonly canonical: (relation: string) => CanonicalRelation
-	/** Each level's PostgreSQL schema, root first, index for index with Owned.levels. */
+	/** The installation's key, which names its internals schema (identity.internals). */
+	readonly key: InstallationKey
+	/** Each level's PostgreSQL schema, root first, index for index with Owned.levels (schema/own.ts installationsOf
+	 * under `key`). */
 	readonly levels: NonEmptyReadonlyArray<Identity<"schema">>
 	readonly vectorSchema: string
 	/**
@@ -300,7 +304,7 @@ const wholeViewName = (
 
 /** `role` named under the installation's `levels`, its refusal thrown (namedRole). */
 const nameRole = (role: OwnedRole, schemas: LevelSchemas): NamedRole => {
-	const theory = roleIdentity(levelIn(schemas, role.base), role.name, role.loc)
+	const theory = roleIdentity(schemas.key, role.name, role.loc)
 	const schema = identity.roleSchema(theory)
 	const views = new Map<string, RoleViewName>()
 	/** The whole view of `relation`, in its level's schema of whole views. */
@@ -382,17 +386,26 @@ export interface WorldNames {
  * a role's or a login's base reads them by, since a base's own levels are a subsequence of the installation's (ir/desc.ts
  * levelOrder), placed apart where levels stand beside one another, never its lowest ones.
  */
-export type LevelSchemas = ReadonlyMap<string, Identity<"schema">>
+export interface LevelSchemas {
+	/** The installation's key, which leads every role a role or a login of it is (core/identity.ts roleIdentity). */
+	readonly key: InstallationKey
+	readonly levels: ReadonlyMap<string, Identity<"schema">>
+}
 
-/** The schemas of the installation `owned`'s levels by name (LevelSchemas), `levels` index for index with its levels. */
+/** The schemas of the installation `owned`'s levels by name (LevelSchemas), `levels` index for index with its levels,
+ * in the installation of key `key`. */
 export const levelSchemasOf = (
 	owned: Owned,
+	key: InstallationKey,
 	levels: NonEmptyReadonlyArray<Identity<"schema">>
-): LevelSchemas => new Map(owned.levels.map((l, i) => [l.name, installedAt(levels, i)] as const))
+): LevelSchemas => ({
+	key,
+	levels: new Map(owned.levels.map((l, i) => [l.name, installedAt(levels, i)] as const))
+})
 
 /** The PostgreSQL schema of the level `name` among an installation's levels (LevelSchemas). */
 const levelSchemaNamed = (schemas: LevelSchemas, name: string): Identity<"schema"> =>
-	schemas.get(name) ?? missing(`physical: schema ${name} is no level of the installation`)
+	schemas.levels.get(name) ?? missing(`physical: schema ${name} is no level of the installation`)
 
 /**
  * The PostgreSQL schema of the level a role or a login is over, its base, the top of its levels, among an
@@ -701,11 +714,10 @@ export const headIdentities = (
 export const installNames = (input: NamesInput): InstallNames => {
 	const { owned, levels } = input
 	const codes = levelCodes(input.codes, owned)
-	const root = levels[0]
-	const installation = identity.internals(root)
+	const installation = identity.internals(input.key)
 	const schema = identifierOf(installation)
 	const types = installationTypes(installation)
-	const levelSchemas = levelSchemasOf(owned, levels)
+	const levelSchemas = levelSchemasOf(owned, input.key, levels)
 	const levelIndexOf = (relation: string): number =>
 		installedLevel(owned, input.canonical, relation)
 	/** The schema `relation`'s table and every part PostgreSQL binds to it stand in: a canonical relation's, whose table
@@ -755,7 +767,7 @@ export const installNames = (input: NamesInput): InstallNames => {
 	const names: InstallNames = {
 		installation,
 		schema,
-		root: identifierOf(root),
+		key: input.key,
 		types,
 		levels,
 		levelSchemas,

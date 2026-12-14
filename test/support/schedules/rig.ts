@@ -173,7 +173,7 @@ const rigOver = <W extends RigWorlds>(
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const { installed } = generated
-		const worlds = build(installed.declared)
+		const worlds = build(installed.key)
 		const fixture = servedGenerated<W["server"]>(generated, worlds.server)
 		const env = yield* exploreEnv(s)
 		return {

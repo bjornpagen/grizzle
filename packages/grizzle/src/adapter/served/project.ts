@@ -24,14 +24,17 @@ import {
 	writeAdvice
 } from "#compiler/plan/change.ts"
 import {
-	type CompileError,
-	defect,
-	identifierOf,
-	type InstalledSource,
-	type LoginDesc,
-	loginStem,
 	type CallerParamDecl,
 	type ClockParamDecl,
+	type CompileError,
+	defect,
+	type Identifier,
+	identifierOf,
+	type InstallationKey,
+	type InstalledSource,
+	type LawId,
+	type LoginDesc,
+	loginStem,
 	prepared,
 	raisableOf,
 	readGaps,
@@ -39,9 +42,7 @@ import {
 	type SchemaArtifacts,
 	servedLiveOf,
 	servedSession,
-	writesOf,
-	type Identifier,
-	type LawId
+	writesOf
 } from "#compiler/plan/common.ts"
 import {
 	plannedEntry,
@@ -551,7 +552,7 @@ const liveReadsOf = (roles: ReadonlyArray<ServedRoleForm>): ReadonlyArray<LiveRe
  */
 const loginLive = (
 	reads: ReadonlyArray<LiveRead>,
-	root: Identifier<"schema">,
+	key: InstallationKey,
 	internals: Identifier<"schema">,
 	source: ServedSnapshot["derived"]["live"]
 ): Result.Result<ServedLive, UnsourcedLogin | RefusedProgram> => {
@@ -573,7 +574,7 @@ const loginLive = (
 			)
 		}
 	}
-	return Result.succeed(servedLiveOf(root, internals, source))
+	return Result.succeed(servedLiveOf(key, internals, source))
 }
 
 /**
@@ -598,19 +599,19 @@ export const servedFileOf = (
 			defect("a compiled login holds a role")
 		}
 		const schema = first.artifacts.names.schema
-		const [root] = snapshot.base
 		const ledger = yield* toResult(ledgerStatements(schema))
 		const entry = yield* toResult(enterStatement(schema, snapshot.planAdvice))
-		const fitted = yield* toResult(loginStem(login))
+		const fitted = yield* toResult(loginStem(login, snapshot.key))
 		const role = identifierOf(fitted)
 		const roles = yield* Result.all([
 			roleOf(first, compiled.footprints, snapshot),
 			...Arr.map(rest, (layered) => roleOf(layered, compiled.footprints, snapshot))
 		])
 		const used = servedRosters(roles)
-		const live = yield* loginLive(liveReadsOf(roles), root, schema, snapshot.derived.live)
+		const live = yield* loginLive(liveReadsOf(roles), snapshot.key, schema, snapshot.derived.live)
 		return {
 			login: login.name,
+			key: snapshot.key,
 			fingerprint: snapshot.fingerprint,
 			base: login.base.name,
 			level: snapshot.level,

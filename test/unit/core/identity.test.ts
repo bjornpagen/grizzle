@@ -1,7 +1,7 @@
 /**
  * The naming door's rendering (core/identity.ts), over whole installations and the declared-name rules:
  *
- * - one schema installed under two schema names installs alike: every name that depends on the installation is
+ * - one schema installed under two installation keys installs alike: every name that depends on the installation is
  *   `<schema>__<name>` or hashed, so the two install scripts are one script once the installation is abstracted
  *   (test/support/pg/migrate/support.ts installationAbstraction), whatever the two names, one a prefix of the other included;
  *   and every object named by its definition's digest is named alike, its definition read in no schema
@@ -18,7 +18,7 @@
  *   standing, admits every distinct temporary under its identifier and one minted again under the same, and refuses
  *   one whose identifier a standing name or another temporary has as DigestCollision naming both, where it is minted.
  *
- * Oracles: the installation abstraction as the differential between two schema names; the comment's specification (a hashed
+ * Oracles: the installation abstraction as the differential between two installation keys; the comment's specification (a hashed
  * object's comment is its identity's display); the declared-name rule itself (parseDeclaredName, conversionOf), whose
  * classification of the dictionary (test/support/kernel/dict.ts) the schema's namespaces must agree with; and the
  * census's specification over forged twins, which share an identifier and differ in identity.
@@ -48,7 +48,7 @@ import type { IdentityKind } from "#compiler/core/ids.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { installationSql } from "#test/support/compile.ts"
 import { f, relation } from "#test/support/fixtures/ir/desc.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { installationAbstraction } from "#test/support/pg/migrate/support.ts"
 import { ownedInput, owning } from "#test/support/policy.ts"
 import {
@@ -69,10 +69,10 @@ import {
 	temporaryOf
 } from "#test/unit/core/identity.fixtures.ts"
 
-/** The naming door installs one schema under two schema names alike, and comments exactly its hashed objects. */
+/** The naming door installs one schema under two installation keys alike, and comments exactly its hashed objects. */
 export const theNamingDoorInstallsOneSchemaUnderTwoSchemaNamesAlikeAndCommentsExactlyItsHashedObjects =
 	property.exhaust(finite(installationGen), {
-		box: "the shop, the ledger and the definitions, each under every pair of four schema names",
+		box: "the shop, the ledger and the definitions, each under every pair of four installation keys",
 		needs: {},
 		situations: [
 			"two plain names",
@@ -95,8 +95,8 @@ export const theNamingDoorInstallsOneSchemaUnderTwoSchemaNamesAlikeAndCommentsEx
 					const { schema, server } = fixtureOf(fixture)
 					const owned = owning(schema)
 					const [x, y] = [
-						installed(owned, server, identity.schema(parsedSchemaName(a))),
-						installed(owned, server, identity.schema(parsedSchemaName(b)))
+						installed(owned, server, parsedKey(a)),
+						installed(owned, server, parsedKey(b))
 					]
 					assert.equal(
 						installationAbstraction(x)(Arr.join(installationSql(x, "abstracted"), "\n")),
@@ -124,7 +124,7 @@ export const theNamingDoorInstallsOneSchemaUnderTwoSchemaNamesAlikeAndCommentsEx
 				}),
 		oracle: {
 			kind: "universal",
-			name: "one script under two schema names, once the installation is abstracted"
+			name: "one script under two installation keys, once the installation is abstracted"
 		},
 		kept: [],
 		kills: [
@@ -141,14 +141,14 @@ export const theNamingDoorInstallsOneSchemaUnderTwoSchemaNamesAlikeAndCommentsEx
 				original:
 					"\t\t\t? { ...f, schema: digestedTypes, name: installed.digested(f.schema, f.name) }\n",
 				replacement: "\t\t\t? f\n",
-				why: "An identity digests its definition's calls of the installation's functions by their schema, so a row function calling a closed relation's constant and a domain calling Xml.isPattern are named apart under two schema names: a fresh install of a migrated history names its row functions apart from the history's, as test/pg/migrate/fixtures met for Payroll's levy_line."
+				why: "An identity digests its definition's calls of the installation's functions by their schema, so a row function calling a closed relation's constant and a domain calling Xml.isPattern are named apart under two installation keys: a fresh install of a migrated history names its row functions apart from the history's, as test/pg/migrate/fixtures met for Payroll's levy_line."
 			},
 			{
 				file: "packages/engine/src/sql/type-schemas.ts",
 				original:
 					"\t\t\t? { ...t, schema: digestedTypes, name: installed.digested(t.schema, t.name) }\n",
 				replacement: "\t\t\t? t\n",
-				why: "An identity digests its definition's types of the installation's domains by their schema, so a domain over another domain or over a closed id, and a row function returning a roster's bits domain, are named apart under two schema names."
+				why: "An identity digests its definition's types of the installation's domains by their schema, so a domain over another domain or over a closed id, and a row function returning a roster's bits domain, are named apart under two installation keys."
 			}
 		]
 	})

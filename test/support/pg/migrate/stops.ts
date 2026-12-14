@@ -13,6 +13,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Cause, Effect, Exit, Fiber, String as Str } from "effect"
 import { applyLockKey } from "#adapter/migrate/apply-lock.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import {
 	isNoTransaction,
 	noTransactionMarker,
@@ -127,13 +128,13 @@ const until = (substrate: SubstrateShape, condition: string) =>
  * `target`, whose folder holds `waitingStatement` at a point, applied as `grizzle migrate` applies it, on a session of
  * its own as `credentials`, opened and closed with the apply, and, once the server reports it waiting on `holder`'s
  * lock, `waiting` run, then the apply interrupted: the apply ends as its interruption alone, nothing of it still waits once the interruption has ended,
- * every backend it opened ends, and its apply lock on `schema` is free. `holder` holds the lock from before the apply
+ * every backend it opened ends, and the apply lock of the installation of key `installation` is free. `holder` holds the lock from before the apply
  * until every backend of it has ended.
  */
 export const interruptedApply = <E, R>(
 	holder: RawSession,
 	credentials: Credentials,
-	schema: string,
+	installation: InstallationKey,
 	target: TextTarget,
 	waiting: Effect.Effect<void, E, R>
 ) =>
@@ -177,7 +178,7 @@ export const interruptedApply = <E, R>(
 		)
 		yield* ended
 		yield* holder.values(`SELECT pg_catalog.pg_advisory_unlock(${waitKey})::text`, [])
-		const key = catalogExpr(applyLockKey(schema)).text
+		const key = catalogExpr(applyLockKey(installation)).text
 		const free = yield* holder.values(`SELECT pg_catalog.pg_try_advisory_lock(${key})::text`, [])
 		assert.deepEqual(free, [["true"]], "the interrupted apply's lock is released")
 		yield* holder.values(`SELECT pg_catalog.pg_advisory_unlock(${key})::text`, [])

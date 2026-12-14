@@ -7,7 +7,12 @@ import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { type KeyLedger, Refusal } from "#compiler/core/canonical.ts"
 import type { LockOrder } from "#compiler/core/certificate.ts"
 import { resourceBound } from "#compiler/core/errors.ts"
-import { compareIdentities, type Identity, identity } from "#compiler/core/identity.ts"
+import {
+	compareIdentities,
+	type Identity,
+	identity,
+	type InstallationKey
+} from "#compiler/core/identity.ts"
 import type { ConstraintName, Identifier, IdentityKind } from "#compiler/core/ids.ts"
 import { Lazy } from "#compiler/core/lazy.ts"
 import type { LibraryFn } from "#compiler/core/library.ts"
@@ -89,12 +94,12 @@ import { refusalFunctionDdl } from "#compiler/write/refusal.ts"
 
 export interface InstallSettings {
 	/**
-	 * The identity of each level's PostgreSQL schema, root first, index for index with Owned.levels: the declared levels'
-	 * own (Owned.levels' installations), or a test's unique ones. Each role and login installed over a level embeds its
-	 * level's (roles are cluster-wide), and the root's holds what is the installation's own (physical/ddl/names.ts
-	 * InstallNames).
+	 * The installation's key (core/identity.ts InstallationKey), which names each level's PostgreSQL schema,
+	 * `<key>_<level>`, and its internals schema, `__grizzle_<key>`, which holds what is the installation's own
+	 * (physical/ddl/names.ts InstallNames). Each role and login installed over a level embeds its level's schema (roles
+	 * are cluster-wide), so it leads with the key too.
 	 */
-	readonly levels: NonEmptyReadonlyArray<Identity<"schema">>
+	readonly key: InstallationKey
 	/** The schema the vector extension lives in (vector_ext on the local cluster). */
 	readonly vectorSchema: string
 	/** The schema btree_gist is created in when a range key or a GiST index has a scalar component, if the database has
@@ -441,7 +446,7 @@ export class InstallBuilder {
 			[...input.names.spellings.table].map(([language, spelling]) => [matchAre(spelling), language])
 		)
 		const levelNode = (level: OwnedLevel, index: number): Node<"setup"> => {
-			const installation = installedAt(input.settings.levels, index)
+			const installation = installedAt(input.names.levels, index)
 			return this.add(
 				{
 					kind: "schema",

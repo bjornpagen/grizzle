@@ -159,7 +159,7 @@ export const runComputed = (c: ComputedCase, noteReached: (f: ComputedFeature) =
 				writes: { Latest: "write", Stay: "write" },
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			if (c.n > 0) {
 				yield* applied(

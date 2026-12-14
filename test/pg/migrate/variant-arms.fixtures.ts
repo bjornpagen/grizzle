@@ -6,7 +6,6 @@ import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { Db } from "#adapter/public/db.ts"
-import { identity } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { workload } from "#compiler/program/workload/value.ts"
@@ -28,7 +27,7 @@ import {
 	noPlaceholders,
 	type Version
 } from "#test/support/install-migrate.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedName } from "#test/support/kernel/naming.ts"
 import { fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
 import { installFirst, serverOf } from "#test/support/pg/closed/codes.fixtures.ts"
 import { apply, noFurther, openMigrator, refusal } from "#test/support/pg/migrate/support.ts"
@@ -57,7 +56,7 @@ const picksOf = (Color: AnyRoster) => {
  * Cell, one value per id; Seen, keyed by the value itself, so the variant's equality is a key's; and the login `desk`
  * of a writer of both.
  */
-const firstAt = (name: string) => {
+const firstAt = () => {
 	const Color = closed.unordered("Color", ["green", "red"])
 	const Kind = closed.unordered("Kind", ["count", "flag", "pick"])
 	const Value = variant("Value", Kind, {
@@ -68,7 +67,7 @@ const firstAt = (name: string) => {
 	const Cell = relation("Cell", { id: int4, value: Value }, ["id"])
 	const Seen = relation("Seen", { value: Value }, ["value"])
 	const { PickKind, Picked, Picks } = picksOf(Color)
-	const base = schema(name, [Color, Kind, Value, PickKind, Picked, Cell, Seen, Picks], [])
+	const base = schema("Arms", [Color, Kind, Value, PickKind, Picked, Cell, Seen, Picks], [])
 	const writer = role(
 		base,
 		"writer",
@@ -93,7 +92,7 @@ const firstAt = (name: string) => {
  * The second version: Kind's flag renamed bit, which keeps its code, and two arms appended, absent, of no field, and
  * name, a text, each taking the next code; Color's green removed, its code a hole, and blue appended.
  */
-const secondAt = (name: string) => {
+const secondAt = () => {
 	const Color = closed.unordered("Color", ["red", "blue"])
 	const Kind = closed.unordered("Kind", ["count", "bit", "pick", "absent", "name"])
 	const Value = variant("Value", Kind, {
@@ -106,7 +105,7 @@ const secondAt = (name: string) => {
 	const Cell = relation("Cell", { id: int4, value: Value }, ["id"])
 	const Seen = relation("Seen", { value: Value }, ["value"])
 	const { PickKind, Picked, Picks } = picksOf(Color)
-	const base = schema(name, [Color, Kind, Value, PickKind, Picked, Cell, Seen, Picks], [])
+	const base = schema("Arms", [Color, Kind, Value, PickKind, Picked, Cell, Seen, Picks], [])
 	const writer = role(
 		base,
 		"writer",
@@ -273,16 +272,16 @@ const holdsGreen = (b: Before): boolean => b.tag === "pick" && b.color === "gree
  */
 const freshOf =
 	(
-		first: (name: string) => { readonly version: Version },
-		second: (name: string) => { readonly version: Version },
+		first: () => { readonly version: Version },
+		second: () => { readonly version: Version },
 		declared: Declarations
 	) =>
 	(fresh: string) =>
 		Effect.map(
 			generatedHistory(
 				[
-					(name) => ({ ...first(name).version, declarations: noDeclarations }),
-					(name) => ({ ...second(name).version, declarations: declared })
+					() => ({ ...first().version, declarations: noDeclarations }),
+					() => ({ ...second().version, declarations: declared })
 				],
 				fresh,
 				noPlaceholders
@@ -296,7 +295,7 @@ const freshOf =
  */
 const migrateToSecond = (m: Installed) =>
 	Effect.gen(function* () {
-		const second = secondAt(m.declared)
+		const second = secondAt()
 		const drafted = yield* Effect.orDie(
 			generatedDraft(
 				{
@@ -305,7 +304,7 @@ const migrateToSecond = (m: Installed) =>
 					declarations: secondDeclared
 				},
 				{
-					installation: identity.schema(parsedSchemaName(m.declared)),
+					key: m.key,
 					previous: fromSnapshot(m.snapshot),
 					step: m.folders.length
 				},
@@ -395,7 +394,7 @@ export const armsCase = (k: ArmsCase, c: Case<ArmsFeature>) =>
 		yield* expectFreshCatalog(drafted.plan.installation, freshOf(firstAt, secondAt, secondDeclared))
 		const after = yield* installedOf({
 			plan: drafted.plan,
-			declared: m.declared,
+			key: m.key,
 			folders,
 			snapshot: drafted.snapshot,
 			ambientOwner: m.ambientOwner,
@@ -452,11 +451,11 @@ export const armsCase = (k: ArmsCase, c: Case<ArmsFeature>) =>
 const modes = ["alpha", "beta", "delta", "gamma"] as const
 
 /** The subset's first version: Sub of alpha, an integer, and beta, of no field; Held, one value per id; and `desk`. */
-const subsetFirstAt = (name: string) => {
+const subsetFirstAt = () => {
 	const Mode = closed.unordered("Mode", modes)
 	const Sub = variant("Sub", Mode, { alpha: { n: int4 }, beta: {} })
 	const Held = relation("Held", { id: int4, value: Sub }, ["id"])
-	const base = schema(name, [Mode, Sub, Held], [])
+	const base = schema("Subset", [Mode, Sub, Held], [])
 	const writer = role(
 		base,
 		"writer",
@@ -477,11 +476,11 @@ const subsetFirstAt = (name: string) => {
  * The subset's second version: beta, of no field, left out; delta, of no field, taken in below gamma's code; and gamma,
  * a text, taken in past every arm's code, so its attribute is appended and the composite grows in place.
  */
-const subsetSecondAt = (name: string) => {
+const subsetSecondAt = () => {
 	const Mode = closed.unordered("Mode", modes)
 	const Sub = variant("Sub", Mode, { alpha: { n: int4 }, delta: {}, gamma: { text: Name } })
 	const Held = relation("Held", { id: int4, value: Sub }, ["id"])
-	const base = schema(name, [Mode, Sub, Held], [])
+	const base = schema("Subset", [Mode, Sub, Held], [])
 	const writer = role(
 		base,
 		"writer",
@@ -505,7 +504,7 @@ const subsetSecondAt = (name: string) => {
 }
 
 /** A version after the second the draft refuses: beta taken in again with a field, below gamma's code. */
-const subsetTakenInBelowAt = (name: string): Version => {
+const subsetTakenInBelowAt = (): Version => {
 	const Mode = closed.unordered("Mode", modes)
 	const Sub = variant("Sub", Mode, {
 		alpha: { n: int4 },
@@ -514,7 +513,7 @@ const subsetTakenInBelowAt = (name: string): Version => {
 		gamma: { text: Name }
 	})
 	const Held = relation("Held", { id: int4, value: Sub }, ["id"])
-	const base = schema(name, [Mode, Sub, Held], [])
+	const base = schema("Subset", [Mode, Sub, Held], [])
 	const writer = role(
 		base,
 		"writer",
@@ -535,11 +534,11 @@ const subsetTakenInBelowAt = (name: string): Version => {
 }
 
 /** A version after the second the draft refuses: gamma, of a field, left out. */
-const subsetLeftOutAt = (name: string): Version => {
+const subsetLeftOutAt = (): Version => {
 	const Mode = closed.unordered("Mode", modes)
 	const Sub = variant("Sub", Mode, { alpha: { n: int4 }, delta: {} })
 	const Held = relation("Held", { id: int4, value: Sub }, ["id"])
-	const base = schema(name, [Mode, Sub, Held], [])
+	const base = schema("Subset", [Mode, Sub, Held], [])
 	const writer = role(
 		base,
 		"writer",
@@ -617,16 +616,16 @@ const subKeyOf = (value: SubBefore | SubAfter): string => {
 /** A version after the second drafted from the second's snapshot, refused as a variant's arms rearranged. */
 const refusedAfterSecond = (
 	at: { readonly m: Installed; readonly snapshot: GeneratedDraft["snapshot"] },
-	build: (name: string) => Version,
+	build: () => Version,
 	what: string
 ) =>
 	Effect.gen(function* () {
-		const later = build(at.m.declared)
+		const later = build()
 		const drafted = yield* Effect.result(
 			generatedDraft(
 				{ schema: later.schema, logins: later.logins, declarations: noDeclarations },
 				{
-					installation: identity.schema(parsedSchemaName(at.m.declared)),
+					key: at.m.key,
 					previous: fromSnapshot(at.snapshot),
 					step: at.m.folders.length + 1
 				},
@@ -666,7 +665,7 @@ export const subsetCase = (k: SubsetCase, c: Case<SubsetFeature>) =>
 				"the first version's values are written"
 			)
 		}).pipe(Effect.scoped, withLayer(served.layer))
-		const second = subsetSecondAt(m.declared)
+		const second = subsetSecondAt()
 		const drafted = yield* Effect.orDie(
 			generatedDraft(
 				{
@@ -675,7 +674,7 @@ export const subsetCase = (k: SubsetCase, c: Case<SubsetFeature>) =>
 					declarations: noDeclarations
 				},
 				{
-					installation: identity.schema(parsedSchemaName(m.declared)),
+					key: m.key,
 					previous: fromSnapshot(m.snapshot),
 					step: m.folders.length
 				},
@@ -718,7 +717,7 @@ export const subsetCase = (k: SubsetCase, c: Case<SubsetFeature>) =>
 		)
 		const after = yield* installedOf({
 			plan: drafted.plan,
-			declared: m.declared,
+			key: m.key,
 			folders,
 			snapshot: drafted.snapshot,
 			ambientOwner: m.ambientOwner,

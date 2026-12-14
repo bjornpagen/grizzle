@@ -307,7 +307,7 @@ const runRead = (
 		)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Probes, []),
+			fullWorldRole(Probes, []),
 			reading.program,
 			"the read of the parents' children"
 		)
@@ -423,7 +423,7 @@ export const runTakeProbe = (
 				`${Formatter.format(c)}: the bound read's rows, each row of the parameter beside its parent's k best children\n${read.statement.sql}`
 			)
 		}
-		const schemaName = parsedSchemaName(installed.declared)
+		const schemaName = parsedSchemaName(installed.key)
 		const indexes = [...new Set(Arr.flatMap(scans, (n) => Option.toArray(n.index)))]
 		const heights = yield* superuserClient(
 			clone.cluster,

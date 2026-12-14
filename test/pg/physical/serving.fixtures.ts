@@ -784,7 +784,7 @@ export const workloadCase = (
 				)
 			}
 		}
-		const role = fullWorldRole(installed, built.schema, [])
+		const role = fullWorldRole(built.schema, [])
 		const reads = yield* Effect.forEach(Rec.toEntries(programs), ([name, program]) =>
 			Effect.map(servedRead(installed, role, program, `the served read ${name}`), (served) => ({
 				served,

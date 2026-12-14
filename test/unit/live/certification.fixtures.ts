@@ -262,7 +262,9 @@ export const draftOf = (c: Case, withReads: boolean) =>
 		const config = yield* Effect.flatMap(
 			resolveConfig(
 				defineConfig({
-					installations: () => Promise.resolve({ schemas: [built.schema], logins: built.logins }),
+					installations: {
+						t: () => Promise.resolve({ schema: built.schema, logins: built.logins })
+					},
 					migrations: "migrations",
 					rolePrefixBytes: 0,
 					planAdvice: "pinned",
@@ -276,8 +278,7 @@ export const draftOf = (c: Case, withReads: boolean) =>
 		const compiled = yield* Effect.fromResult(compileSchema(configured))
 		const draft = yield* draftSchema(
 			compiled,
-			emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-			[],
+			emptySnapshot(configured.key),
 			noDeclarations,
 			silentPhases
 		)

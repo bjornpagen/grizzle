@@ -13,7 +13,6 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order, pipe, String as Str } from "effect"
 import { partRuns } from "#adapter/reader/execution.ts"
-import { identity } from "#compiler/core/identity.ts"
 import { flight } from "#compiler/lower/conservative/types.ts"
 import type { SpecifiedArtifact } from "#compiler/lower/template.ts"
 import { closedId } from "#compiler/public/fields.ts"
@@ -25,7 +24,7 @@ import { compileTemplate, testCompile, fixtureInstallation } from "#test/support
 import type { OracleTemplate } from "#test/support/conservative.ts"
 import { Id, type IdValue, toId } from "#test/support/ids.ts"
 import { migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { outputRows } from "#test/support/wire.ts"
@@ -173,7 +172,7 @@ export const modelOf = (c: UnionCase, code: (kind: KindHandle) => number) => {
 export const compiled = (q: unknown, schemaIdent: string): OracleTemplate => {
 	const r = compileTemplate(q, undefined, {
 		...testCompile,
-		installation: identity.schema(parsedSchemaName(schemaIdent))
+		key: parsedKey(schemaIdent)
 	})
 	if (!r.ok) {
 		throw new Error(r.error.message)

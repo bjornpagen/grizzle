@@ -224,7 +224,7 @@ export const runPairs = (c: PairsCase, noteReached: (f: PairsFeature) => void) =
 				writes: { Stay: "write" },
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			const load = yield* observedChange(
 				db,

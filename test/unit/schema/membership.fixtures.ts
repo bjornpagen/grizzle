@@ -12,9 +12,10 @@ import { lawsOf } from "#compiler/program/laws.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { check, closed, key, on, relation, schema, select } from "#compiler/public/schema.ts"
-import { fullRoleDesc, installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
+import { fullRoleDesc, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installationSql, fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownValue } from "#test/unit/schema/own.fixtures.ts"
 
 const Kind = closed.ordered("Kind", ["a", "b", "c"])
@@ -142,14 +143,7 @@ export const readingsOf = (c: MembershipCase, written: Written): Readings => {
 	const installation = succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				installationsOf(owned),
-				[login],
-				[],
-				firstCodebook(rostersOf(owned)),
-				"pinned"
-			)
+			completeInstallOptions(owned, testKey, [login], [], firstCodebook(rostersOf(owned)), "pinned")
 		)
 	)
 	const [statement] = owned.desc.statements

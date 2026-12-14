@@ -29,7 +29,7 @@ import {
 } from "#compiler/deploy/snapshot/recorded.ts"
 import { roleDefaultStatements } from "#compiler/ir/products.ts"
 import { firstCodes } from "#test/support/compile.ts"
-import { atName } from "#test/support/kernel/naming.ts"
+import { atKey } from "#test/support/kernel/naming.ts"
 import {
 	type DeploySubject,
 	draftChain,
@@ -68,7 +68,7 @@ export const manifestAdmissionAdmitsEveryManifestADraftWritesEachStatementAsItse
 						{
 							desc,
 							options: {
-								schema: atName("manifest_statements"),
+								schema: atKey("manifeststatements"),
 								logins: [],
 								extensions: [],
 								codes: firstCodes

@@ -41,7 +41,7 @@ import {
 	versions
 } from "#test/pg/migrate/flights.fixtures.ts"
 import { firstCodes } from "#test/support/compile.ts"
-import { atName } from "#test/support/kernel/naming.ts"
+import { atKey } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty } from "#test/support/migrate/kit.ts"
 import { committedOf, kept, reviewedSource } from "#test/support/pg/migrate/support.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -77,7 +77,7 @@ export const flights = property.exhaust(finite(historyGen), {
 						tapped.signIns
 					)
 					const over = {
-						schema: atName(allocated),
+						schema: atKey(allocated),
 						logins: [],
 						extensions: [],
 						codes: firstCodes

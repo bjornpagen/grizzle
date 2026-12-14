@@ -7,7 +7,7 @@ import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effe
 import { fileSteps } from "#adapter/migrate/apply.ts"
 import { type MigrateError } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
-import { dataStepRecheckName, identity } from "#compiler/core/identity.ts"
+import { dataStepRecheckName } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { draftedStatements, slotFile, type Step as PlanStep } from "#compiler/deploy/diff/plan.ts"
@@ -40,7 +40,6 @@ import { heldTransaction, lawsHold, routineScopes } from "#test/support/advice.t
 import { succeeded } from "#test/support/assert.ts"
 import { chunked } from "#test/support/chunked.ts"
 import { generatedDraft, type Version } from "#test/support/install-migrate.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { customDataStep, fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
 import { standingOfText, writtenAtDataStepSlot } from "#test/support/migrate/review.ts"
 import { installFirst, serverOf } from "#test/support/pg/closed/codes.fixtures.ts"
@@ -552,9 +551,9 @@ export const recheckCase = (step: Step) =>
 			Effect.gen(function* () {
 				const next = yield* Effect.orDie(
 					generatedDraft(
-						{ ...versionOf(m.declared, change), declarations: noDeclarations },
+						{ ...versionOf(m.key, change), declarations: noDeclarations },
 						{
-							installation: identity.schema(parsedSchemaName(m.declared)),
+							key: m.key,
 							previous: fromSnapshot(m.snapshot),
 							step: m.folders.length
 						},

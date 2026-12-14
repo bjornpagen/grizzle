@@ -90,7 +90,7 @@ export const copyCostOf = (n: number) =>
 				writes: { Item: "insert", Owner: "write" },
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const substrate = yield* Substrate
 			yield* Effect.forEach(
 				fx.tables,

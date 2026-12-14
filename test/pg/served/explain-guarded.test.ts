@@ -53,14 +53,14 @@ export const anExplainOfAGuardedFlightPlansItsGuardWhetherOrNotOneRanOnItsSessio
 							Effect.gen(function* () {
 								const installed = taken.value.installed
 								yield* loadMigrated(installed, factsOf(needed))
-								const world = worldOf(installed.declared)
+								const world = worldOf(installed.key)
 								yield* withServedDb(
 									installed,
 									world.server.roles.app,
 									{},
 									({ ctx: db, loadWithTables }) =>
 										Effect.gen(function* () {
-											const loaded = yield* loadWithTables(programsOf(installed.declared))
+											const loaded = yield* loadWithTables(programsOf(installed.key))
 											const bump = member(loaded.members, "bump")
 											const program =
 												bump.kind === "change" && bump.variants.kind === "change"

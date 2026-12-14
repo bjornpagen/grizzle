@@ -9,12 +9,13 @@ import { Logic } from "#compiler/public/compute.ts"
 import { closedId, domain, bool, int8 } from "#compiler/public/fields.ts"
 import { closed, contained, key, on, relation, schema, select } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { installationsOf, own, rostersOf } from "#compiler/schema/own.ts"
+import { own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 
 const Kind = closed.ordered("Kind", ["One", "Two"])
 
@@ -171,14 +172,7 @@ export const installationOf = (s: AnySchema): Installation => {
 	return succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				installationsOf(owned),
-				[],
-				[],
-				firstCodebook(rostersOf(owned)),
-				"pinned"
-			)
+			completeInstallOptions(owned, testKey, [], [], firstCodebook(rostersOf(owned)), "pinned")
 		)
 	)
 }

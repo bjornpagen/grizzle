@@ -143,7 +143,7 @@ export const aSetRoundTripsThroughItsBitColumnDecodesUnchangedAfterGrowthAndARem
 						const next = yield* draftNext(
 							m,
 							snapshot,
-							setsOf(m.declared, after).version,
+							setsOf(m.key, after).version,
 							i + 2,
 							step.kind === "remove"
 								? {

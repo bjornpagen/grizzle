@@ -65,7 +65,7 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
-								const at = marksAt(m.declared)
+								const at = marksAt(m.key)
 								assert.equal(
 									succeeded(descText(queryValueDesc(at.negations.dropped))),
 									succeeded(descText(queryValueDesc(at.negations.droppedByNot))),

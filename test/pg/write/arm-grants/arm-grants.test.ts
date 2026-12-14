@@ -53,7 +53,7 @@ export const aRoleWritesOnlyTheVariantArmsItsWritableEntryNamesAndEveryWriterIsH
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
-								const armsOf = armsAt(m.declared)
+								const armsOf = armsAt(m.key)
 								const s = yield* Substrate
 								const owner = yield* s.session({ ...ownerSession(), label: "arms owner" })
 								const names = namesOf(m)

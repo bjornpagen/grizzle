@@ -67,9 +67,13 @@ export {
 } from "#compiler/schema/api.ts"
 export {
 	conversionOf,
+	type InstallationKey,
+	type InstallationKeyFault,
+	installationKeyFaultText,
 	type NameFault,
 	nameFaultText,
-	parseDeclaredName
+	parseDeclaredName,
+	parseInstallationKey
 } from "#compiler/core/identity.ts"
 export {
 	roleSchemaNameOf,

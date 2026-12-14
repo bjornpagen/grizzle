@@ -85,7 +85,7 @@ export const aCountedFamilysMemberWithAClockOfItsOwnIsStampedByItsFamilyStatemen
 							ambient: ordinarySession,
 							label: "memberclock"
 						})
-						const built = clockSchemaOf(c, done.schema)
+						const built = clockSchemaOf(c, done.key)
 						const world = fullWorld(built.schema, {}, [])
 						const db = yield* openServedDb(done, world.server.roles.app, {})
 						const flight = yield* oneFlight(db.ctx, done.as(world.server))

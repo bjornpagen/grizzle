@@ -237,7 +237,7 @@ export const runShared = (
 		yield* standIn(session, loaded(session, installed, c), c.state)
 		const program = programs[`${c.projection}${c.readers}`]
 		const what = `the page of ${c.readers} reads of the projection that ${c.projection} its key`
-		const read = yield* servedRead(installed, fullWorldRole(installed, Stored, []), program, what)
+		const read = yield* servedRead(installed, fullWorldRole(Stored, []), program, what)
 		const rows = yield* connection.queryValues(
 			read.statement.sql,
 			read.params({ clauses: [{ value: theOwner }], kind: "item" })

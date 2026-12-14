@@ -19,7 +19,7 @@ import { oneShotStatement } from "#adapter/wire/batch.ts"
 import type { Session } from "#adapter/wire/session.ts"
 import type { InstalledWrite } from "#compiler/core/certificate.ts"
 import type { CompileError, Named } from "#compiler/core/errors.ts"
-import { identifierOf, identity, roleIdentity } from "#compiler/core/identity.ts"
+import { identifierOf, roleIdentity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { sqlstateClass, sqlstates } from "#compiler/core/sqlstate.ts"
@@ -52,7 +52,8 @@ import { chunked, joined } from "#test/support/chunked.ts"
 import { filledStatements } from "#test/support/compile.ts"
 import { triggerDisabled } from "#test/support/drift/hand-change.ts"
 import { generatedDrafting } from "#test/support/install-migrate.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
+import { parsedName } from "#test/support/kernel/naming.ts"
 import { fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
 import { review, takeEvery } from "#test/support/migrate/review.ts"
 import type { OracleTable } from "#test/support/oracle/install/model.ts"
@@ -176,7 +177,6 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "TransactionFailed":
 		case "BracketFailed":
 		case "FileCommitRefused":
-		case "OldColourSessions":
 			return Option.some(reason.folder)
 		case "LedgerUnlocked":
 		case "LockWaitExpired":
@@ -198,6 +198,7 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "InputRefused":
 		case "LockUnread":
 		case "ApplyBusy":
+		case "HistoryRefused":
 		case "WalLevelMinimal":
 		case "DecoderUnreplicated":
 		case "SignInRefused":
@@ -488,7 +489,7 @@ type ExtraSide = "parent" | "member"
 const extraRole = (catalog: Catalog, side: ExtraSide): string =>
 	identifierOf(
 		roleIdentity(
-			catalog.installation.names.installation,
+			catalog.installation.names.key,
 			parsedName(side === "parent" ? "executorParent" : "executorMember"),
 			SourceLoc(`the executor's ${side} role`, [])
 		)
@@ -1036,7 +1037,7 @@ export const plannedVersion = (
 		const { plan, generated } = yield* generatedDrafting(
 			{ schema: declared, logins, declarations: at.declarations },
 			{
-				installation: identity.schema(parsedSchemaName(schema)),
+				key: parsedKey(schema),
 				previous: fromSnapshot(previous),
 				step: at.step
 			}
@@ -1156,14 +1157,10 @@ export const draftedPhases = (
 
 /**
  * The snapshot a schema's first version is drafted over, as `grizzle generate` drafts its first folder: the empty one of
- * the schema declared `schema`, of the PostgreSQL schema its identity names (core/identity.ts identity.schema), the
- * installed schema a draft's previous snapshot must be of (deploy/render/generate.ts planMigration).
+ * the installation of key `key`, the installation a draft's previous snapshot must be of (deploy/render/generate.ts
+ * planMigration).
  */
-const firstSnapshot = (schema: string): PriorSnapshot =>
-	emptySnapshot({
-		schemaName: schema,
-		schema: identifierOf(identity.schema(parsedSchemaName(schema)))
-	})
+const firstSnapshot = (key: string): PriorSnapshot => emptySnapshot(parsedKey(key))
 
 /**
  * What an installation's roles may write, as its first version under `schema` drafts it (plannedVersion; physical/

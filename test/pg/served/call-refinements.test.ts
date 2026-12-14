@@ -89,16 +89,14 @@ export const aReadOfAFunctionsRefinedResultIsCheckedAtItsCast = property.explore
 								`a row type's ${String(column["name"])} is installed at its base`
 							)
 						}
-						const world = worldOf(c.place, c.body, installed.declared)
+						const world = worldOf(c.place, c.body, installed.key)
 						yield* withServedDb(
 							installed,
 							world.server.roles.app,
 							{},
 							({ ctx: db, loadWithTables }) =>
 								Effect.gen(function* () {
-									const loaded = yield* loadWithTables(
-										programsOf(c.place, c.body, installed.declared)
-									)
+									const loaded = yield* loadWithTables(programsOf(c.place, c.body, installed.key))
 									const run = member(loaded.members, programOf(c.read))
 									const input = { params: { item: c.at }, facts: {} }
 									const answered = yield* Effect.result(readOnce(memberCalls(db, run))(input))

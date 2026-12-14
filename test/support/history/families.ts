@@ -246,7 +246,7 @@ export const taggedArmsHistory: HistoryFamily<RunsParams> = {
 	templates: historyTemplates(taggedArmsBox),
 	install: (p) => historyInstall(taggedArmsBox, p),
 	connect: (i) => {
-		const schema = runs(i.params)(i.installed.declared)
+		const schema = runs(i.params)(i.installed.key)
 		return historyEnv(i, schema, runsRelations(i.params))
 	}
 }
@@ -258,11 +258,11 @@ export const rangeCoverageHistory: HistoryFamily<VisitsParams> = {
 	connect: (i) => {
 		switch (i.params.target) {
 			case "rota": {
-				const schema = visits(i.params)(i.installed.declared)
+				const schema = visits(i.params)(i.installed.key)
 				return historyEnv(i, schema, { Rota, Visit })
 			}
 			case "roster": {
-				const schema = rosterVisits(i.params)(i.installed.declared)
+				const schema = rosterVisits(i.params)(i.installed.key)
 				return historyEnv(i, schema, { Roster: ShiftRoster, Visit })
 			}
 		}
@@ -274,7 +274,7 @@ export const queueHistory: HistoryFamily<QueueParams> = {
 	templates: historyTemplates(queueFamily),
 	install: (p) => historyInstall(queueFamily, p),
 	connect: (i) => {
-		const schema = queue(i.params)(i.installed.declared)
+		const schema = queue(i.params)(i.installed.key)
 		return historyEnv(i, schema, { Work, Wanted, Leased, Done, Seat })
 	}
 }
@@ -284,7 +284,7 @@ export const timekeepingHistory: HistoryFamily<TimekeepingParams> = {
 	templates: historyTemplates(timekeepingFamily),
 	install: (p) => historyInstall(timekeepingFamily, p),
 	connect: (i) => {
-		const schema = timekeeping(i.params)(i.installed.declared)
+		const schema = timekeeping(i.params)(i.installed.key)
 		return historyEnv(i, schema, { Employment, Timesheet, Shift })
 	}
 }

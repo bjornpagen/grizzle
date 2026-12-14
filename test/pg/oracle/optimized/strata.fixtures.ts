@@ -9,7 +9,6 @@ import type { Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { generate, recorder, simplestChooser } from "@bjornpagen/testing/source"
 import { Array as Arr, Effect, Record as Rec } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
@@ -19,7 +18,7 @@ import { costChosen } from "#compiler/sql/emit.ts"
 import type { OptimizedFeature } from "#test/pg/oracle/optimized/suite.ts"
 import { admitGenerated } from "#test/support/compile.ts"
 import { installedCatalog } from "#test/support/evidence.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import {
 	defaultGenConfig,
 	type GenConfig,
@@ -72,7 +71,7 @@ const certifiedRules = (c: QueryCase): ReadonlyArray<CertificateRule> => {
 	const params = paramDecls(c)
 	const plan = oraclePlanUnder(
 		schemaDesc(c.schema),
-		identity.schema(parsedSchemaName("strata")),
+		parsedKey("strata"),
 		schemaCodes(c.schema),
 		params
 	)

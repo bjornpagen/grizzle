@@ -3,7 +3,6 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { type Gen, oneOf, constant } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { Logic } from "#compiler/public/compute.ts"
@@ -15,7 +14,7 @@ import type { Expr } from "#compiler/sql/ast.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 
 /** How one closed read of a chain is keyed: by the code before it alone, or by it and the row's own `b`. */
 export type Link = "one field" | "two fields"
@@ -162,7 +161,7 @@ export const installedReads = (
 			owned,
 			completeInstallOptions(
 				owned,
-				[identity.schema(parsedSchemaName("keyonce"))],
+				parsedKey("keyonce"),
 				[],
 				[],
 				firstCodebook(rostersOf(owned)),

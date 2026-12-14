@@ -87,7 +87,6 @@ import type { InstalledFunction } from "#compiler/physical/ddl/functions.ts"
 import { snapshotGuardFunction } from "#compiler/physical/ddl/ledger.ts"
 import {
 	type InstallNames,
-	levelIn,
 	type NamedRole,
 	type RoleViewName,
 	roleView
@@ -2028,7 +2027,7 @@ const addLogin = (
 	readonly schemas: ReadonlyArray<string>
 	readonly views: ReadonlyArray<ObjectName>
 } => {
-	const named = loginIdentity(levelIn(b.names.levelSchemas, login.base), login.name, login.loc)
+	const named = loginIdentity(b.names.key, login.name, login.loc)
 	const role = b.name(named)
 	const why = [enforcement(`login ${login.name}`)]
 	const roleObject = b.add(

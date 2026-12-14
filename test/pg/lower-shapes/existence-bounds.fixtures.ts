@@ -171,7 +171,7 @@ export const runHead = (clone: RolledBack<Generated>, c: HeadCase, k: Case<HeadF
 		yield* standIn(session, headLoad(session, installed, c), c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Stored, []),
+			fullWorldRole(Stored, []),
 			head,
 			"the head of a queue"
 		)
@@ -258,7 +258,7 @@ export const runPairs = (clone: RolledBack<Generated>, c: PairsCase, k: Case<Pai
 		yield* standIn(session, pairsLoad(session, installed, c), c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Stored, []),
+			fullWorldRole(Stored, []),
 			unmatched,
 			"the pairs the store lacks"
 		)

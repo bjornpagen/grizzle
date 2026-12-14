@@ -44,13 +44,9 @@ import { parseArgs } from "#cli/args.ts"
 import { check } from "#cli/check.ts"
 import type { CliError } from "#cli/errors.ts"
 import type { refusalText } from "#cli/refusals.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
-import {
-	type AbandonedSchema,
-	type Declarations,
-	noDeclarations
-} from "#compiler/deploy/diff/plan.ts"
+import { type Declarations, noDeclarations } from "#compiler/deploy/diff/plan.ts"
 import { fileNameMaxBytes } from "#compiler/deploy/ledger/layout.ts"
 import type { FolderOrdinal } from "#compiler/deploy/ledger/ordinal.ts"
 import {
@@ -73,7 +69,7 @@ import { workloadExtension } from "#compiler/physical/access/extension.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { closedId, bool, int4 } from "#compiler/public/fields.ts"
 import { closed, login, type Relation, role, schema } from "#compiler/public/schema.ts"
-import { installationsOf, ownLogin } from "#compiler/schema/own.ts"
+import { ownLogin } from "#compiler/schema/own.ts"
 import { relationBuilder } from "#compiler/schema/relation.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import { placeholderToken } from "#compiler/sql/print.ts"
@@ -83,7 +79,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { compileTestWorkload, testCompile, fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import {
 	fromSnapshot,
 	draftCodes,
@@ -141,7 +137,6 @@ interface FolderModel {
 	readonly kind: "drafted" | "custom"
 	/** Its unresolved placeholder lines. */
 	readonly placeholders: number
-	readonly loss: "none" | "undecided" | "decided"
 }
 
 /** A configured schema: its code, what its snapshot.json was generated from, its roster's codes and its folders. */
@@ -160,8 +155,8 @@ interface SchemaState {
 
 /**
  * A directory of the migrations directory a schema no longer configured left, removed from the code or renamed in it:
- * its declared name, and whether it holds a snapshot.json, a schema generate drafted, whose rows a first draft beside
- * it starts under the loss of. A schema's directory stands once anything is written there: a folder, or the file made
+ * its declared name, and whether it holds a snapshot.json, a schema generate drafted, which check finds a stray
+ * installation. A schema's directory stands once anything is written there: a folder, or the file made
  * where it goes.
  */
 interface Leftover {
@@ -199,18 +194,14 @@ const initial: Model = {
 	fresh: 3
 }
 
-/** The PostgreSQL schema a declared schema is installed in, through the naming door. */
-const identOf = (name: string): string => identifierOf(identity.schema(parsedSchemaName(name)))
+/** The installation key a declared schema is configured under: its name, lowercased, every name of the model one. */
+const keyOf = (name: string): InstallationKey => parsedKey(Str.toLowerCase(name))
 
 /** The directory a schema leaves once it is no longer configured: none where nothing was ever written there. */
 const leftoverOf = (s: SchemaState): ReadonlyArray<Leftover> =>
 	s.folders.length > 0 || s.blocked
 		? [{ name: s.current.name, snapshot: s.committed !== undefined }]
 		: []
-
-/** The declared names of the schemas no longer configured whose directory holds a snapshot.json. */
-const abandonedOf = (m: Model): ReadonlyArray<string> =>
-	Arr.flatMap(m.leftovers, (l) => (l.snapshot ? [l.name] : []))
 
 const sameSpec = (a: SchemaSpec, b: SchemaSpec): boolean =>
 	a.name === b.name &&
@@ -425,7 +416,7 @@ const withSchema = (m: Model, i: number, f: (s: SchemaState) => SchemaState): Mo
 	schemas: Arr.map(m.schemas, (s, j) => (j === i ? f(s) : s))
 })
 
-/** The model after an edit: each new name a fresh one, a schema removed or renamed abandoning its snapshot. */
+/** The model after an edit: each new name a fresh one, a schema removed or renamed, its directory left as a stray installation. */
 const applyChange = (m: Model, c: Change): Model => {
 	const n = m.fresh
 	const next = { ...m, fresh: n + 1 }
@@ -536,11 +527,10 @@ type Naming =
 	| { readonly kind: "named"; readonly name: MigrationName }
 	| { readonly kind: "custom"; readonly name: MigrationName }
 
-/** `--schema`: none, a configured schema by its declared name or its PostgreSQL schema, or a name of none. */
+/** `--installation`: none, a configured installation by its key, or a key of none. */
 type SchemaFlag =
 	| { readonly kind: "none" }
-	| { readonly kind: "declared"; readonly schema: number }
-	| { readonly kind: "ident"; readonly schema: number }
+	| { readonly kind: "key"; readonly schema: number }
 	| { readonly kind: "unknown" }
 
 interface GenerateParameters {
@@ -552,7 +542,7 @@ interface GenerateParameters {
 
 /** What generate is refused by, by its reason's tag, an undeclared drop by the compiler's reason. */
 type Refusal =
-	| "SchemaChoiceRefused"
+	| "InstallationChoiceRefused"
 	| "TreeRefused"
 	| "RosterReordered"
 	| "UndeclaredDrop"
@@ -594,13 +584,12 @@ const generateGen =
 			m.schemas.length > 1
 				? weighted<SchemaFlag>([
 						[2, constant({ kind: "none" })],
-						[2, map(int(0, m.schemas.length - 1), (schema) => ({ kind: "declared", schema }))],
-						[2, map(int(0, m.schemas.length - 1), (schema) => ({ kind: "ident", schema }))],
+						[4, map(int(0, m.schemas.length - 1), (schema) => ({ kind: "key", schema }))],
 						[1, constant({ kind: "unknown" })]
 					])
 				: weighted<SchemaFlag>([
 						[8, constant({ kind: "none" })],
-						[1, map(int(0, 0), (schema) => ({ kind: "declared", schema }))]
+						[1, map(int(0, 0), (schema) => ({ kind: "key", schema }))]
 					])
 		),
 		declare: source.draw(
@@ -613,9 +602,7 @@ const generateGen =
 
 /** The schemas a generate selects, by index. */
 const selectedOf = (m: Model, flag: SchemaFlag): ReadonlyArray<number> =>
-	flag.kind === "declared" || flag.kind === "ident"
-		? [flag.schema]
-		: upTo(m.schemas.length, (i) => i)
+	flag.kind === "key" ? [flag.schema] : upTo(m.schemas.length, (i) => i)
 
 /** The declarations a generate's command line gives: every selected schema's needed ones, when it declares any. */
 const declarationsOf = (m: Model, p: GenerateParameters): ReadonlyArray<string> =>
@@ -637,7 +624,7 @@ const nameTooLong = (s: SchemaState, p: GenerateParameters): boolean =>
 	p.naming.kind !== "derived" && `${ordinalOf(s)}_${p.naming.name}`.length > fileNameMaxBytes
 
 /** What generate does to one selected schema: nothing, a custom folder, or a draft. */
-const generatedFor = (m: Model, s: SchemaState, p: GenerateParameters): SchemaState => {
+const generatedFor = (s: SchemaState, p: GenerateParameters): SchemaState => {
 	if (p.naming.kind === "custom") {
 		return {
 			...s,
@@ -647,8 +634,7 @@ const generatedFor = (m: Model, s: SchemaState, p: GenerateParameters): SchemaSt
 					ordinal: ordinalOf(s),
 					name: { kind: "given", name: p.naming.name },
 					kind: "custom",
-					placeholders: 0,
-					loss: "none"
+					placeholders: 0
 				}
 			]
 		}
@@ -673,8 +659,7 @@ const generatedFor = (m: Model, s: SchemaState, p: GenerateParameters): SchemaSt
 				name:
 					p.naming.kind === "named" ? { kind: "given", name: p.naming.name } : { kind: "derived" },
 				kind: "drafted",
-				placeholders: placeholdersOf(s),
-				loss: committed === undefined && abandonedOf(m).length > 0 ? "undecided" : "none"
+				placeholders: placeholdersOf(s)
 			}
 		]
 	}
@@ -688,14 +673,14 @@ const generatedFor = (m: Model, s: SchemaState, p: GenerateParameters): SchemaSt
 const judgeGenerate = (m: Model, p: GenerateParameters): Verdict<Model, Refusal> => {
 	const several = m.schemas.length > 1
 	if (p.flag.kind !== "none" && (!several || p.flag.kind === "unknown")) {
-		return refused("SchemaChoiceRefused")
+		return refused("InstallationChoiceRefused")
 	}
 	if (
 		p.flag.kind === "none" &&
 		several &&
 		(p.naming.kind === "custom" || declarationsOf(m, p).length > 0)
 	) {
-		return refused("SchemaChoiceRefused")
+		return refused("InstallationChoiceRefused")
 	}
 	const selected = selectedOf(m, p.flag)
 	for (const i of selected) {
@@ -722,7 +707,7 @@ const judgeGenerate = (m: Model, p: GenerateParameters): Verdict<Model, Refusal>
 	}
 	return accepted({
 		...m,
-		schemas: Arr.map(m.schemas, (s, i) => (Arr.contains(selected, i) ? generatedFor(m, s, p) : s))
+		schemas: Arr.map(m.schemas, (s, i) => (Arr.contains(selected, i) ? generatedFor(s, p) : s))
 	})
 }
 
@@ -735,8 +720,7 @@ const findingsOf = (s: SchemaState): ReadonlyArray<FindingKind> => {
 		return ["strayEntry"]
 	}
 	const files: ReadonlyArray<FindingKind> = Arr.flatMap(s.folders, (f) => [
-		...(f.placeholders > 0 ? upTo(f.placeholders, (): FindingKind => "placeholder") : []),
-		...(f.loss === "undecided" ? (["unresolvedLoss"] as const) : [])
+		...(f.placeholders > 0 ? upTo(f.placeholders, (): FindingKind => "placeholder") : [])
 	])
 	const committed = s.committed
 	const draft: ReadonlyArray<FindingKind> = reordered(s)
@@ -760,13 +744,6 @@ const reviewed = (m: Model): Model => ({
 	}))
 })
 
-/** The loss of schema `i`'s first draft written in. */
-const decided = (m: Model, i: number): Model =>
-	withSchema(m, i, (s) => ({
-		...s,
-		folders: Arr.map(s.folders, (f) => (f.loss === "undecided" ? { ...f, loss: "decided" } : f))
-	}))
-
 /** The schemas, by index, whose state `holds` says something of. */
 const schemasWhere = (m: Model, holds: (s: SchemaState) => boolean): ReadonlyArray<number> =>
 	Arr.filter(
@@ -784,8 +761,6 @@ const indexOf =
 	(m: Model): Gen<number> =>
 		element(nonEmpty(schemasWhere(m, holds), "a schema the command applies to"))
 
-const undecided = (s: SchemaState): boolean => Arr.some(s.folders, (f) => f.loss === "undecided")
-
 const unhidden = (s: SchemaState): boolean => s.folders.length > 0 && !s.hidden
 
 const blockable = (s: SchemaState): boolean => s.folders.length === 0 && !s.blocked
@@ -796,7 +771,6 @@ type ProjectParameters = {
 	readonly "grizzle generate": GenerateParameters
 	readonly "grizzle check": undefined
 	readonly "review the placeholders": undefined
-	readonly "decide the data loss": number
 	readonly "leave a hidden entry": number
 	readonly "make a file of a schema's directory": number
 	readonly "remove that file": number
@@ -830,12 +804,6 @@ export const machine: Machine<Model, ProjectParameters, Refusal> = {
 			parameters: () => constant(undefined),
 			judge: (m) => accepted(reviewed(m))
 		},
-		"decide the data loss": {
-			weight: 2,
-			applies: anyWhere(undecided),
-			parameters: indexOf(undecided),
-			judge: (m, i) => accepted(decided(m, i))
-		},
 		"leave a hidden entry": {
 			weight: 1,
 			applies: anyWhere(unhidden),
@@ -866,7 +834,6 @@ export const machine: Machine<Model, ProjectParameters, Refusal> = {
 /** The findings the loop's model predicts, each a situation of its own. */
 const checkedKinds = [
 	"placeholder",
-	"unresolvedLoss",
 	"undeclaredDrop",
 	"rosterReordered",
 	"ungenerated",
@@ -889,12 +856,10 @@ export type ProjectFeature =
 	| "a custom folder"
 	| "a folder past the tenth"
 	| "two schemas drafted at once"
-	| "--schema by its declared name"
-	| "--schema by its PostgreSQL schema"
+	| "--installation by its key"
 	| "a placeholder drafted"
 	| "the placeholders reviewed"
-	| "a first draft beside an abandoned schema"
-	| "the loss decided"
+	| "a first draft beside a leftover directory"
 	| "renames and drops declared"
 	| "a hidden entry ignored"
 	| "a leftover directory deleted"
@@ -966,14 +931,12 @@ const builtOf = (spec: SchemaSpec) => {
 const configOf = (m: Model) => {
 	const built = Arr.map(m.schemas, (s) => builtOf(s.current))
 	return defineConfig({
-		installations: () =>
-			Promise.resolve({
-				schemas: [
-					Arr.headNonEmpty(built).schema,
-					...Arr.map(Arr.tailNonEmpty(built), (b) => b.schema)
-				],
-				logins: Arr.map(built, (b) => b.server)
-			}),
+		installations: Rec.fromEntries(
+			Arr.map(Arr.zip(m.schemas, built), ([s, b]) => [
+				keyOf(s.current.name),
+				() => Promise.resolve({ schema: b.schema, logins: [b.server] })
+			])
+		),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
 		planAdvice: "pinned",
@@ -986,7 +949,7 @@ const configOf = (m: Model) => {
 const ordinalText = (ordinal: number): FolderOrdinal => parsedOrdinal(String(ordinal))
 
 const directoryOf = (r: Workspace, s: SchemaState): string =>
-	`${r.dir}/migrations/${identOf(s.current.name)}`
+	`${r.dir}/migrations/${keyOf(s.current.name)}`
 
 /** Every entry under the migrations directory with its text, a directory's empty: what a refusal must leave alone. */
 const contents = (r: Workspace) =>
@@ -1095,12 +1058,13 @@ const generateArgv = (m: Model, p: GenerateParameters): ReadonlyArray<string> =>
 		switch (f.kind) {
 			case "none":
 				return []
-			case "declared":
-				return ["--schema", defined(m.schemas[f.schema], "the chosen schema").current.name]
-			case "ident":
-				return ["--schema", identOf(defined(m.schemas[f.schema], "the chosen schema").current.name)]
+			case "key":
+				return [
+					"--installation",
+					keyOf(defined(m.schemas[f.schema], "the chosen schema").current.name)
+				]
 			case "unknown":
-				return ["--schema", "Nope"]
+				return ["--installation", "nope"]
 		}
 	})()
 	return ["generate", configName, ...naming, ...flag, ...declarationsOf(m, p)]
@@ -1118,7 +1082,7 @@ const answerOf = (ran: CliRun): Answer<Refusal> => {
 	}
 	const reason = refusal.reason
 	if (
-		reason._tag === "SchemaChoiceRefused" ||
+		reason._tag === "InstallationChoiceRefused" ||
 		reason._tag === "TreeRefused" ||
 		reason._tag === "RosterReordered" ||
 		reason._tag === "CustomBeforeInstall"
@@ -1140,7 +1104,7 @@ const answerOf = (ran: CliRun): Answer<Refusal> => {
 
 /** The exit status an answer ends with: 0 when the command ran, 2 for a usage error, 1 for any other refusal. */
 const statusOf = (answer: Answer<Refusal>): number =>
-	answer.kind === "accepted" ? 0 : answer.refusal === "SchemaChoiceRefused" ? 2 : 1
+	answer.kind === "accepted" ? 0 : answer.refusal === "InstallationChoiceRefused" ? 2 : 1
 
 /**
  * The draft the pure generator gives a schema's code from the committed snapshot read before the command: the schema
@@ -1152,12 +1116,11 @@ const oracleDraft = (
 	previousText: Option.Option<SnapshotFiles>,
 	naming: FolderNaming,
 	ordinal: FolderOrdinal,
-	declared: Declarations,
-	abandoned: ReadonlyArray<AbandonedSchema>
+	declared: Declarations
 ) => {
 	const b = builtOf(spec)
 	const previous: PriorSnapshot = Option.match(previousText, {
-		onNone: () => emptySnapshot({ schemaName: spec.name, schema: identOf(spec.name) }),
+		onNone: () => emptySnapshot(keyOf(spec.name)),
 		onSome: (files) => succeeded(readSnapshot(files), "the committed snapshot").snapshot
 	})
 	const plan = succeeded(
@@ -1175,7 +1138,7 @@ const oracleDraft = (
 			owned,
 			completeInstallOptions(
 				owned,
-				installationsOf(owned),
+				keyOf(spec.name),
 				logins,
 				[workloadExtension(plan)],
 				codes,
@@ -1190,8 +1153,7 @@ const oracleDraft = (
 				installation,
 				declared,
 				naming,
-				ordinal,
-				abandoned: Option.isSome(previousText) ? [] : abandoned
+				ordinal
 			},
 			silentPhases
 		)
@@ -1256,10 +1218,6 @@ const runGenerate = (
 		if (declarations.renames.length + declarations.drops.length > 0) {
 			r.c.note("renames and drops declared")
 		}
-		const abandoned: ReadonlyArray<AbandonedSchema> = Arr.map(
-			Arr.sort(Arr.map(abandonedOf(before), identOf), Order.String),
-			(ident) => ({ schema: ident, directory: `migrations/${ident}` })
-		)
 		const written = Arr.filter(
 			upTo(after.schemas.length, (i) => i),
 			(i) => {
@@ -1273,11 +1231,8 @@ const runGenerate = (
 		if (written.length > 1) {
 			r.c.note("two schemas drafted at once")
 		}
-		if (p.flag.kind === "declared") {
-			r.c.note("--schema by its declared name")
-		}
-		if (p.flag.kind === "ident") {
-			r.c.note("--schema by its PostgreSQL schema")
+		if (p.flag.kind === "key") {
+			r.c.note("--installation by its key")
 		}
 		for (const [i, s] of after.schemas.entries()) {
 			const was = defined(before.schemas[i], "a schema before")
@@ -1330,8 +1285,7 @@ const runGenerate = (
 					? { kind: "named", name: folder.name.name }
 					: { kind: "derived" },
 				ordinal,
-				declarations,
-				abandoned
+				declarations
 			)
 			assert.equal(name, draft.folder.name)
 			yield* confirmFolder(dir, draft.folder)
@@ -1350,17 +1304,6 @@ const runGenerate = (
 			)
 			if (placeholders > 0) {
 				r.c.note("a placeholder drafted")
-			}
-			const losses = Arr.flatMap(draft.folder.meta.files, (f) =>
-				Arr.filter(f.steps, (step) => step.kind === "loss")
-			).length
-			assert.equal(
-				losses,
-				folder.loss === "undecided" ? 1 : 0,
-				"the loss of the abandoned schemas' rows"
-			)
-			if (losses > 0) {
-				r.c.note("a first draft beside an abandoned schema")
 			}
 		}
 		return answer
@@ -1384,7 +1327,7 @@ const runCheck = (r: Workspace, m: Model) =>
 		)
 		unorderedEqual(
 			Arr.map(strays, (c) => Arr.join([c.schema, ...Arr.map(c.findings, (f) => f.kind)], " ")),
-			Arr.map(m.leftovers, (l) => `${identOf(l.name)} strayInstallation`),
+			Arr.map(m.leftovers, (l) => `${keyOf(l.name)} strayInstallation`),
 			"each leftover directory found once"
 		)
 		const markerLines = yield* Effect.forEach(m.schemas, (s) =>
@@ -1393,7 +1336,7 @@ const runCheck = (r: Workspace, m: Model) =>
 				for (const name of yield* foldersOnDisk(r, s)) {
 					for (const f of yield* sqlFilesOf(`${directoryOf(r, s)}/${name}`)) {
 						for (const marker of findMarkers(f.text)) {
-							lines.push(`migrations/${identOf(s.current.name)}/${name}/${f.name}:${marker.line}`)
+							lines.push(`migrations/${keyOf(s.current.name)}/${name}/${f.name}:${marker.line}`)
 						}
 					}
 				}
@@ -1467,15 +1410,6 @@ const resolvePlaceholders = (text: string): string =>
 		)
 	)
 
-/** The loss written in: the commented CREATE SCHEMA below its marker uncommented. */
-const writeLossIn = (text: string): string =>
-	Arr.join(
-		Arr.map(Str.split(text, "\n"), (l) =>
-			Str.startsWith("-- CREATE SCHEMA ")(l) ? Str.slice("-- ".length)(l) : l
-		),
-		"\n"
-	)
-
 const runReview = (r: Workspace, m: Model) =>
 	Effect.gen(function* () {
 		r.c.note("the placeholders reviewed")
@@ -1487,20 +1421,6 @@ const runReview = (r: Workspace, m: Model) =>
 				}
 			}
 		}
-		return took
-	})
-
-const runDecide = (r: Workspace, m: Model, i: number) =>
-	Effect.gen(function* () {
-		r.c.note("the loss decided")
-		const target = defined(m.schemas[i], "the schema whose loss is decided")
-		yield* rewriteFolders(
-			r,
-			m,
-			writeLossIn,
-			(s, folder) =>
-				s === target && Option.exists(Arr.get(s.folders, folder), (f) => f.loss === "undecided")
-		)
 		return took
 	})
 
@@ -1529,7 +1449,7 @@ const runDelete = (r: Workspace, m: Model, i: number) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const left = defined(m.leftovers[i], "a leftover directory")
-		yield* fs.remove(`${r.dir}/migrations/${identOf(left.name)}`, { recursive: true })
+		yield* fs.remove(`${r.dir}/migrations/${keyOf(left.name)}`, { recursive: true })
 		r.c.note("a leftover directory deleted")
 		return took
 	})
@@ -1547,7 +1467,6 @@ export const realOf = (
 	"grizzle generate": (p, before, after, verdict) => runGenerate(r, p, before, after, verdict),
 	"grizzle check": (_p, before) => runCheck(r, before),
 	"review the placeholders": (_p, before) => runReview(r, before),
-	"decide the data loss": (i, before) => runDecide(r, before, i),
 	"leave a hidden entry": (i, before) => runHidden(r, before, i),
 	"make a file of a schema's directory": (i, before) => runBlock(r, before, i, true),
 	"remove that file": (i, before) => runBlock(r, before, i, false),
@@ -1669,7 +1588,7 @@ const customStep = generateWith(
 )
 
 /** A draft of the first schema alone, chosen by `--schema` as `flag` names it. */
-const chosenStep = (flag: "declared" | "ident"): Script =>
+const chosenStep = (flag: "key"): Script =>
 	generateWith(draftNaming, { kind: flag, schema: 0 }, true)
 
 /** An edit of the first schema's code, built in the model's state. */
@@ -1696,10 +1615,6 @@ const deleteStep = (): Gen<ProjectStep> =>
 /** Every placeholder reviewed. */
 const reviewStep = (): Gen<ProjectStep> =>
 	constant({ command: "review the placeholders", parameters: undefined })
-
-/** The first schema's loss decided. */
-const decideStep = (): Gen<ProjectStep> =>
-	constant({ command: "decide the data loss", parameters: 0 })
 
 /** A hidden entry left beside the first schema's folders. */
 const hiddenStep = (): Gen<ProjectStep> =>
@@ -1733,8 +1648,8 @@ const addField = (): Gen<Change> =>
  */
 const reorderedScript = [draftStep, editStep(appendHandle), editStep(moveLastHandle)] as const
 
-/** The first schema drafted and renamed: its directory is left beside the one its new name drafts into. */
-const abandonedScript = [draftStep, editStep(renameSchema), draftStep] as const
+/** The first schema drafted and renamed: its directory is left beside the one its new key drafts into. */
+const leftoverScript = [draftStep, editStep(renameSchema), draftStep] as const
 
 /** The first schema drafted, a field added to its relation, and drafted again: a placeholder. */
 const placeholderScript = [draftStep, editStep(addField), draftStep] as const
@@ -1768,12 +1683,10 @@ const scriptOf: Readonly<Record<ProjectFeature, Arr.NonEmptyReadonlyArray<Script
 		seedStep
 	],
 	"two schemas drafted at once": [editStep(addSchema), draftStep],
-	"--schema by its declared name": [editStep(addSchema), chosenStep("declared")],
-	"--schema by its PostgreSQL schema": [editStep(addSchema), chosenStep("ident")],
+	"--installation by its key": [editStep(addSchema), chosenStep("key")],
 	"a placeholder drafted": placeholderScript,
 	"the placeholders reviewed": [...placeholderScript, reviewStep],
-	"a first draft beside an abandoned schema": abandonedScript,
-	"the loss decided": [...abandonedScript, decideStep],
+	"a first draft beside a leftover directory": leftoverScript,
 	"renames and drops declared": [draftStep, editStep(renameRelation), draftStep],
 	"a hidden entry ignored": [draftStep, hiddenStep, checkStep],
 	"a leftover directory deleted": [
@@ -1783,7 +1696,7 @@ const scriptOf: Readonly<Record<ProjectFeature, Arr.NonEmptyReadonlyArray<Script
 		deleteStep,
 		checkStep
 	],
-	"generate refused: SchemaChoiceRefused": [chosenStep("declared")],
+	"generate refused: InstallationChoiceRefused": [chosenStep("key")],
 	"generate refused: TreeRefused": [blockStep, draftStep],
 	"generate refused: RosterReordered": [...reorderedScript, draftStep],
 	"generate refused: UndeclaredDrop": [draftStep, editStep(renameRelation), undeclaredStep],
@@ -1791,7 +1704,6 @@ const scriptOf: Readonly<Record<ProjectFeature, Arr.NonEmptyReadonlyArray<Script
 	"generate refused: FolderNameTooLong": [tooLongStep],
 	"check passes": [draftStep, checkStep],
 	"check finds placeholder": [...placeholderScript, checkStep],
-	"check finds unresolvedLoss": [...abandonedScript, checkStep],
 	"check finds undeclaredDrop": [draftStep, editStep(renameRelation), checkStep],
 	"check finds rosterReordered": [...reorderedScript, checkStep],
 	"check finds ungenerated": [checkStep],
@@ -1819,19 +1731,17 @@ export const programSpace = aimed(programsGen, {
 	"a custom folder": scripted(scriptOf["a custom folder"]),
 	"a folder past the tenth": scripted(scriptOf["a folder past the tenth"]),
 	"two schemas drafted at once": scripted(scriptOf["two schemas drafted at once"]),
-	"--schema by its declared name": scripted(scriptOf["--schema by its declared name"]),
-	"--schema by its PostgreSQL schema": scripted(scriptOf["--schema by its PostgreSQL schema"]),
+	"--installation by its key": scripted(scriptOf["--installation by its key"]),
 	"a placeholder drafted": scripted(scriptOf["a placeholder drafted"]),
 	"the placeholders reviewed": scripted(scriptOf["the placeholders reviewed"]),
-	"a first draft beside an abandoned schema": scripted(
-		scriptOf["a first draft beside an abandoned schema"]
+	"a first draft beside a leftover directory": scripted(
+		scriptOf["a first draft beside a leftover directory"]
 	),
-	"the loss decided": scripted(scriptOf["the loss decided"]),
 	"renames and drops declared": scripted(scriptOf["renames and drops declared"]),
 	"a hidden entry ignored": scripted(scriptOf["a hidden entry ignored"]),
 	"a leftover directory deleted": scripted(scriptOf["a leftover directory deleted"]),
-	"generate refused: SchemaChoiceRefused": scripted(
-		scriptOf["generate refused: SchemaChoiceRefused"]
+	"generate refused: InstallationChoiceRefused": scripted(
+		scriptOf["generate refused: InstallationChoiceRefused"]
 	),
 	"generate refused: TreeRefused": scripted(scriptOf["generate refused: TreeRefused"]),
 	"generate refused: RosterReordered": scripted(scriptOf["generate refused: RosterReordered"]),
@@ -1842,7 +1752,6 @@ export const programSpace = aimed(programsGen, {
 	"generate refused: FolderNameTooLong": scripted(scriptOf["generate refused: FolderNameTooLong"]),
 	"check passes": scripted(scriptOf["check passes"]),
 	"check finds placeholder": scripted(scriptOf["check finds placeholder"]),
-	"check finds unresolvedLoss": scripted(scriptOf["check finds unresolvedLoss"]),
 	"check finds undeclaredDrop": scripted(scriptOf["check finds undeclaredDrop"]),
 	"check finds rosterReordered": scripted(scriptOf["check finds rosterReordered"]),
 	"check finds ungenerated": scripted(scriptOf["check finds ungenerated"]),

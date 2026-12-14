@@ -465,26 +465,6 @@ export type ColumnConversion =
 	| Extract<AlterTableAction, { readonly kind: "alterColumnType" }>
 	| { readonly kind: "placeholderRetype"; readonly reason: RetypeReason }
 
-/** A schema the migrations directory holds that the configuration no longer lists: its PostgreSQL schema and its
- * directory, as the command line names it. */
-export interface AbandonedSchema {
-	readonly schema: string
-	readonly directory: string
-}
-
-/** A statement that loses stored data, which only the reviewer may decide: drafted commented under its marker, so it
- * runs only once the reviewer writes it in. Until then, the loss is unresolved, and `grizzle check` and `grizzle
- * migrate` refuse the folder (`lossDecisions`). The one loss no declaration names: when a schema's first migration
- * starts it empty (`schema`, `statement` its CREATE SCHEMA) while the migrations directory holds schemas the
- * configuration no longer lists (`abandoned`; a schema renamed in code is a new PostgreSQL schema), their rows, left
- * where they are and never migrated again. Every other drop is declared. */
-export interface LossDecision {
-	readonly kind: "loss"
-	readonly schema: string
-	readonly abandoned: NonEmptyReadonlyArray<AbandonedSchema>
-	readonly statement: SqlStatement
-}
-
 /** Drafted statements the reviewer confirms under one marker, with no other way drafted: one decision, so the files
  * keep them all, as drafted, or none of them. */
 export interface Confirm {
@@ -494,8 +474,8 @@ export interface Confirm {
 	readonly keep: NonEmptyReadonlyArray<SqlStatement>
 }
 
-/** One drafted step's content: an action, a loss decision, or a confirmed group. */
-export type Draft = Action | LossDecision | Confirm
+/** One drafted step's content: an action, or a confirmed group. */
+export type Draft = Action | Confirm
 
 /** A drafted step in its slot. */
 export interface Step {
@@ -530,13 +510,12 @@ export interface KeptView {
 	readonly create: CreateStoredTable
 }
 
-/** The statements a drafted step runs, a loss's among them, which runs once its reviewer writes it in, and an
+/** The statements a drafted step runs, a confirmed group's among them, which run once its reviewer keeps them, and an
  * alteration's (alterationStatements); none for a fill, a law's violation report or a roster's zones, which create
  * nothing. */
 export const draftedStatements = (draft: Draft): ReadonlyArray<SqlStatement> => {
 	switch (draft.kind) {
 		case "statement":
-		case "loss":
 			return [draft.statement]
 		case "confirm":
 			return draft.keep

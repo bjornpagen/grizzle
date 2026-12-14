@@ -240,7 +240,7 @@ export const workSteps: ChildWork<{ readonly dir: string; readonly size: Size }>
 				sites
 			)
 			const config = defineConfig({
-				installations: () => Promise.resolve({ schemas: [base], logins: [server] }),
+				installations: { t: () => Promise.resolve({ schema: base, logins: [server] }) },
 				migrations: "migrations",
 				rolePrefixBytes: 0,
 				planAdvice: "pinned",

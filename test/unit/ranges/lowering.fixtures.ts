@@ -3,7 +3,6 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Need } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import { flight } from "#compiler/lower/conservative/types.ts"
 import { ALLEN } from "#compiler/public/allen.ts"
@@ -18,7 +17,7 @@ import { compileTemplate, programAsts, testCompile } from "#test/support/compile
 import type { OracleTemplate } from "#test/support/conservative.ts"
 import { decodedQuery } from "#test/support/fixtures/ir/desc.ts"
 import { Id } from "#test/support/ids.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { has, shapeOf } from "#test/support/kernel/shape.ts"
 
 const instantKey = Symbol("Instant")
@@ -34,7 +33,7 @@ const compiled = (q: unknown): OracleTemplate =>
 	succeeded(
 		compileTemplate(q, undefined, {
 			...testCompile,
-			installation: identity.schema(parsedSchemaName("ranges"))
+			key: parsedKey("ranges")
 		}),
 		"the range query compiles"
 	)

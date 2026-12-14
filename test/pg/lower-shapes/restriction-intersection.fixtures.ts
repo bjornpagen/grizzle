@@ -296,7 +296,7 @@ export const runControls = (
 		yield* standIn(session, storing(installed, connection, c, 1, c.children), c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Ledger, []),
+			fullWorldRole(Ledger, []),
 			controlRead,
 			"the read of child 1's stage"
 		)
@@ -435,7 +435,7 @@ export const runProbes = (
 		yield* standIn(session, scoring(0, c.stages), c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Ledger, []),
+			fullWorldRole(Ledger, []),
 			probeRead,
 			"the read of the batch"
 		)

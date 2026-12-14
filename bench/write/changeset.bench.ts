@@ -243,7 +243,7 @@ export default defineGate({
 				writes: {},
 				logins: () => []
 			})
-			const Ledger = build(ledger.installed.declared)
+			const Ledger = build(ledger.installed.key)
 			const seed = <F>(fx: Fixture<F>) =>
 				Effect.gen(function* () {
 					yield* fill(fx, "Account", options.accounts, { id: "g::int8", balance: "0::int8" })

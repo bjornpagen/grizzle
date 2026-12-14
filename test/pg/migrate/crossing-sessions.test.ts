@@ -16,9 +16,6 @@
  *   seal under the name a former layout gave it answers every call StaleSnapshot whose reason is Behind, a migration
  *   serving it (adapter/wire/pool.ts sealPlacement, engine deploy/ledger/ledger.ts sealPlacedQuery); over one whose
  *   internals schema holds the seal under neither name, StaleSnapshot whose reason is Migrated; restored, it serves.
- * - **An old colour alive into it.** A session the cutover's own seal sealed, open while the run starts, refuses the
- *   crossing at its guard (deploy/diff/relocate.ts guarded, physical/ddl/session.ts oldColourGuard), typed
- *   OldColourSessions naming its pid, nothing of it committed; once the session ends, the crossing applies.
  * - **A replayed custom data step's re-check.** A fresh installation through the crossing replays, before it, the
  *   cutover's custom migrations, each data step bracketed by the re-check its own layout installed, under that layout's
  *   name (RunnerFile `place`, engine deploy/ledger/ledger.ts recheckNameAt): a step that deletes a parent's last child,
@@ -42,13 +39,11 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import {
 	Deferred,
 	Effect,
-	Exit,
 	Fiber,
 	FileSystem,
 	Formatter,
 	Option,
 	type Result,
-	Scope,
 	String as Str
 } from "effect"
 import { type AdviceUnloaded, ReadFailure, type StaleSnapshot } from "#adapter/errors/execution.ts"
@@ -93,6 +88,7 @@ import {
 } from "#test/pg/migrate/crossing.fixtures.ts"
 import { bounded, leaseOf } from "#test/support/deadline.ts"
 import { repoRoot } from "#test/support/files.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import { ownerOn, workspace, writeConfig } from "#test/support/pg/cli/support.ts"
 import { treeAt, treeWorkspace, writeTreeConfig } from "#test/support/pg/migrate/previous.ts"
@@ -208,7 +204,7 @@ export const twoReadCommittedSessionsAcrossTheCrossingsCommitEachEndTypedAndNone
 								"SELECT pg_catalog.to_regprocedure($1) IS NULL, pg_catalog.to_regprocedure($2) IS NOT NULL",
 								[
 									`${rooted(claims)}()`,
-									`${printObjectName({ schema: internalsSchema(crossed), name: claims })}()`
+									`${printObjectName({ schema: internalsSchema(parsedKey(crossed)), name: claims })}()`
 								]
 							)
 							assert.deepEqual(
@@ -231,120 +227,6 @@ export const twoReadCommittedSessionsAcrossTheCrossingsCommitEachEndTypedAndNone
 					original: "\t\t\tfailure.failure.sqlstate !== sqlstates.lockNotAvailable\n\t\t) {",
 					replacement: "\t\t\tfailure.failure.sqlstate !== sqlstates.deadlockDetected\n\t\t) {",
 					why: "The crossing's refused NOWAIT lock is never tried again: the run stops at its first 55P03 while the fenced transaction holds the ledger, and the property fails at the run's outcome."
-				}
-			]
-		}
-	)
-
-/** A session an image of the former layout sealed, alive into the crossing, refuses it at its guard, typed, naming its
- * pid, nothing of it committed; once that session ends, the crossing applies. */
-export const aSessionTheFormerLayoutSealedAliveIntoTheCrossingRefusesItTypedAndOnceItEndsTheCrossingApplies =
-	property.exhaust(
-		finite((source) => source.draw(element(["items of both kinds"] as const))),
-		{
-			needs: { caseSubstrate: Substrate.fresh(baseSubstrate), checkout: Checkout.dir },
-			situations: [],
-			box: "an installation at 95f9bdfb holding items of both kinds, repinned into a crossing while a session its own seal sealed stays open, then once it closed",
-			check:
-				({ caseSubstrate }) =>
-				(which) =>
-					Effect.provideServiceEffect(
-						Effect.gen(function* () {
-							const substrate = yield* Substrate
-							const fs = yield* FileSystem.FileSystem
-							const caFile = substrate.cluster.tls.caFile
-							const old = yield* treeAt(cutover, cutoverMembers)
-							const crossed = yield* substrate.schema({ create: false, label: "colour" })
-							const connection = ownerOn(substrate.cluster, substrate.database)
-							const spec = {
-								schemas: [{ name: crossed, fixture: "crossing", stage: "repinned" }],
-								connection
-							} as const
-							const before = yield* treeWorkspace(old, "colour")
-							yield* writeTreeConfig(old, before, spec, cutoverText(crossed))
-							yield* ranOk(old.root, before, "generate", "at the cutover", caFile)
-							yield* ranOk(old.root, before, "migrate", "at the cutover", caFile)
-							const plan = yield* crossingPlanOf(crossed, "repinned")
-							yield* writtenAtCutover(plan, itemsOf[which])
-							const after = yield* workspace("colour")
-							yield* writeConfig(after, spec)
-							yield* fs.copy(`${before}/migrations`, `${after}/migrations`)
-							yield* ranOk(repoRoot, after, "generate", "repinned", caFile)
-							const [installation] = yield* committedInstallations(`${after}/migrations`)
-							const target = yield* Effect.fromResult(
-								committedInput(targetOf(defined(installation, "the repinned installation")))
-							)
-
-							/** The installation's own standing: whether its ledger stands where the cutover laid it, and whether
-							 * its internals schema exists. */
-							const ledger = printObjectName({
-								schema: crossed,
-								name: formerInternalName(identifierOf(identity.ledger()))
-							})
-							const standing = substrate.admin.queryValues(
-								"SELECT pg_catalog.to_regclass($1) IS NOT NULL, pg_catalog.to_regnamespace($2) IS NULL",
-								[ledger, internalsSchema(crossed)]
-							)
-							const sessionScope = yield* Scope.make()
-							const sealed = yield* Scope.provide(
-								substrate.session({ ...ownerSession(), label: "old colour" }),
-								sessionScope
-							)
-							yield* sealed.values(
-								`SELECT ${printObjectName({ schema: crossed, name: formerInternalName(sessionSealName) })}() IS NOT NULL`,
-								[]
-							)
-							const pids = yield* sealed.values("SELECT pg_catalog.pg_backend_pid()", [])
-							const pid = Number(
-								defined(defined(pids[0], "the sealed session's pid row")[0], "its pid")
-							)
-							/** A run of migrate on a migrator session of its own, its outcome. */
-							const migrated = openMigrator(substrate, substrate.owner).pipe(
-								Effect.flatMap((m) => Effect.result(applyOnSession(m, [target], noLockWait))),
-								Effect.scoped
-							)
-							const refused = yield* migrated
-							assert.ok(
-								refused._tag === "Failure" && refused.failure.reason._tag === "OldColourSessions",
-								`the crossing is refused at its guard while a session the former layout sealed runs: ${refused._tag === "Failure" ? refused.failure.message : "it applied"}`
-							)
-							assert.ok(
-								refused.failure.reason.pids.includes(pid),
-								`the refusal names the sealed session's pid ${String(pid)}: ${refused.failure.message}`
-							)
-							const stood = yield* standing
-							assert.deepEqual(
-								stood,
-								[[true, true]],
-								"nothing of the crossing committed: the ledger stands where the cutover laid it and no internals schema exists"
-							)
-							yield* Scope.close(sessionScope, Exit.void)
-							const applied = yield* migrated
-							assert.ok(
-								applied._tag === "Success",
-								`once the sealed session ended, the crossing applies: ${applied._tag === "Failure" ? applied.failure.message : ""}`
-							)
-						}).pipe(Effect.scoped),
-						Substrate,
-						Effect.map(caseSubstrate, (taken) => taken.substrate)
-					),
-			oracle: {
-				kind: "specification",
-				name: "a backend whose pid a sealed session's row holds, of the crossing's database, is an old colour the guard refuses; its end clears the guard"
-			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/deploy/diff/relocate.ts",
-					original: "\t\t\t...guarded(carried),\n",
-					replacement: "",
-					why: "The crossing carries the installation under a live session the former layout sealed: it applies at once, and the property fails at its refusal."
-				},
-				{
-					file: "packages/grizzle/src/adapter/migrate/apply.ts",
-					original: "\t\t\t\t\t\trefusal.sqlstate === sqlstates.grizzleOldColourSessions\n",
-					replacement: "\t\t\t\t\t\trefusal.sqlstate === sqlstates.grizzleSessionSealed\n",
-					why: "The guard's refusal reads as a statement of the crossing failing, untyped: no OldColourSessions names the pids to drain."
 				}
 			]
 		}
@@ -429,7 +311,7 @@ export const aDbOfTheTargetBetweenTheCrossingAndTheFolderAfterItReadsMigratingNe
 								Effect.forkChild
 							)
 							yield* Deferred.await(crossedAt)
-							const guard = `${printObjectName({ schema: internalsSchema(crossed), name: identifierOf(identity.snapshotGuard()) })}($1::pg_catalog.text)`
+							const guard = `${printObjectName({ schema: internalsSchema(parsedKey(crossed)), name: identifierOf(identity.snapshotGuard()) })}($1::pg_catalog.text)`
 							const probe = yield* substrate.session({ ...ownerSession(), label: "probe" })
 							const between = yield* Effect.result(
 								probe.values(`SELECT ${guard} IS NULL`, [target.snapshot.fingerprint])

@@ -354,7 +354,7 @@ const hostReads = (dir: ScratchDir, file: ServedFile, text: TextChunks, printed:
 			set(exact)
 		)
 		assert.equal(
-			roleNameOf(login, { kind: "stems" }),
+			roleNameOf(login, file.key, { kind: "stems" }),
 			file.role,
 			`roleNameOf reads the file's role\n${printed()}`
 		)

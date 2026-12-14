@@ -38,12 +38,13 @@ import {
 	servedWorkload
 } from "#compiler/program/workload/compile.ts"
 import { RoleReaders } from "#compiler/program/workload/reads.ts"
-import { installationsOf, type Owned, type OwnedLogin, rostersOf } from "#compiler/schema/own.ts"
+import { type Owned, type OwnedLogin, rostersOf } from "#compiler/schema/own.ts"
 import { servedReachOf } from "#compiler/schema/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import type { AnyLogin } from "#compiler/types/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { jsonOf } from "#test/support/chunked.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import type { CompileOver } from "#test/support/migrate/kit.ts"
 import { fullWorld } from "#test/support/worlds.ts"
 
@@ -71,7 +72,10 @@ const servedPlan = (
 			installBasis(owned, codes, servedReachOf(owned, loginPrograms({ login, owned: ownedLogin }))),
 			"the base's basis"
 		)
-		const checking = succeeded(artifactsOver(basis, unserved, "pinned"), "the base's artifacts")
+		const checking = succeeded(
+			artifactsOver(basis, unserved, "pinned", testKey),
+			"the base's artifacts"
+		)
 		const options = { artifacts: checking }
 		const readers = new RoleReaders()
 		const { plan: workload, frontends } = yield* Effect.mapError(
@@ -92,7 +96,9 @@ const servedPlan = (
 			(refused) => planRefusal({ login, owned: ownedLogin }, refused)
 		)
 		const artifacts = yield* Effect.mapError(
-			fromEngine(artifactsOver(basis, { kind: "planned", types: workload.params }, "pinned")),
+			fromEngine(
+				artifactsOver(basis, { kind: "planned", types: workload.params }, "pinned", testKey)
+			),
 			atLogin
 		)
 		const named = yield* Effect.mapError(
@@ -145,7 +151,7 @@ export const compiledInstallation = (
 					basis,
 					completeInstallOptions(
 						owned,
-						installationsOf(owned),
+						testKey,
 						[ownedLogin],
 						[servedWorkloadExtension(plan)],
 						codes,

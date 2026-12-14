@@ -33,5 +33,7 @@ type ColdLogin = ReturnType<typeof coldLogin>
  * configuration's (`import type config`): the probe serves its file by servedLogin<ColdConfig, "server">.
  */
 export type ColdConfig = {
-	readonly installations: () => Promise<{ readonly logins: readonly [ColdLogin] }>
+	readonly installations: {
+		readonly cold: () => Promise<{ readonly logins: readonly [ColdLogin] }>
+	}
 }

@@ -237,7 +237,7 @@ export const runWalk = (
 		}
 		const page = yield* servedPageRead(
 			installed,
-			fullWorldRole(installed, Walks, []),
+			fullWorldRole(Walks, []),
 			byIdentifier,
 			"the window in identifier order"
 		)

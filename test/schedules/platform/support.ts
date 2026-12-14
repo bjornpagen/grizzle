@@ -56,6 +56,7 @@ import {
 	valueIdentityOrder
 } from "#test/support/kernel/identity.ts"
 import {
+	atTestKey,
 	installationNamesOf,
 	installationOf,
 	type Names,
@@ -268,7 +269,7 @@ export type Answer =
 	| { readonly kind: "outsideWorld"; readonly relation: string }
 
 /** The platform's installed names: an outcome's law read back to its LawId. */
-const platformNames = installationNamesOf(installationOf(P.Platform, { kind: "declared" }))
+const platformNames = installationNamesOf(installationOf(P.Platform, atTestKey))
 
 export const answerOf = (outcome: CallAnswer<WriteOutcome<unknown, string>>): Answer => {
 	switch (outcome._tag) {

@@ -108,7 +108,7 @@ export const runSplit = (c: SplitCase, noteReached: (f: SplitFeature) => void) =
 				writes: { Test: "write" },
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			yield* applied(db, ChangeSet.empty(S).insert(Test, storedFacts(c.n)), "the stored tests")
 			const put = ChangeSet.empty(S).put(Test, putFacts(c))

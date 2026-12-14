@@ -1,7 +1,7 @@
 /**
  * The SQL printer. A PL/pgSQL block is written through the line sink at every width, wider than one JavaScript call's
  * argument limit included, and its statements' lines compose; its dollar quoting is checked through the public frames,
- * each lexing back as one dollar string; a commented alternative is checked to hold no live SQL. A quoted identifier is
+ * each lexing back as one dollar string. A quoted identifier is
  * checked over generated names, each lexing back as what was quoted, and a float literal over every double, which the
  * snapshot reads back and the float input function reads as that double. The DDL it prints is executed on PostgreSQL by
  * the installation and migration suites, and audited, statement and text, over every installation and drafted migration
@@ -10,11 +10,10 @@
  * the compiler's own SELECT forms run in the differential suites.
  *
  * Oracle: the lexer reading each printed text back (a round trip): a block's lines compose, a dollar string holds the
- * block's lines whole, a commented alternative lexes as nothing, a quoted name as that name; and a float literal against
+ * block's lines whole, a quoted name as that name; and a float literal against
  * the snapshot's reader and JavaScript's reading of a number's text, standing in for float8in.
  *
- * Features: each width a block is wide at, and a split; each dollar tag; each commentable and each line break; each
- * class of double.
+ * Features: each width a block is wide at, and a split; each dollar tag; each class of double.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -22,22 +21,15 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { constant, element, finite, weighted, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { double } from "@bjornpagen/testing/values"
-import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
 import { encode, everyProperty } from "#compiler/core/canonical.ts"
-import { BlockLines } from "#compiler/core/lines.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { writeJsonText } from "#compiler/deploy/snapshot/read.ts"
 import { decodeFormat } from "#compiler/ir/format-codec.ts"
 import type { PlStatement } from "#compiler/sql/ast.ts"
 import { lit, provedSelect, target, types } from "#compiler/sql/build.ts"
 import { lex } from "#compiler/sql/lexer.ts"
-import {
-	commented,
-	printStatement,
-	sqlText,
-	writeDoBlock,
-	writeStatement
-} from "#compiler/sql/print.ts"
+import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { auditTextViolations, guardedTermsOf } from "#test/support/oracle/verify/sql.ts"
 import {
@@ -47,9 +39,6 @@ import {
 	clauseFeature,
 	clauseFeatures,
 	clauseQuery,
-	commentable,
-	type CommentFeature,
-	commentLoc,
 	type DollarTag,
 	doText,
 	type FloatFeature,
@@ -171,75 +160,6 @@ export const dollarQuotingQuotesABlocksLinesWithATagNoneOfThemHoldsSoADOBlockAnd
 				original: "\tconst tag = dollarQuoteTag(body)",
 				replacement: '\tconst tag = "$$"',
 				why: "Every body is quoted under $$; the dollar quoting search fails."
-			}
-		]
-	})
-
-/**
- * A commented alternative holds no live SQL: every physical line, a literal's line breaks of both kinds included,
- * begins with -- and lexes as nothing.
- *
- * Budget: 300 runs and 300 steered cases, what its suite stated before it became a property
- * (test/unit/sql/print.test.ts:525 at 8cad5bce, its runs and its coverage's cases).
- */
-export const aCommentedAlternativeHoldsNoLiveSQLEveryPhysicalLineALiteralsLineBreaksOfBothKindsIncludedBeginsWithAndLexesAsNothing =
-	property.explore(commentable, {
-		needs: {},
-		budget: { floor: 75, steered: 300 },
-		situations: [
-			"statement",
-			"function",
-			"DO block",
-			"carriage return",
-			"line feed"
-		] satisfies ReadonlyArray<Reached<CommentFeature>>,
-		check: (_, c: Case<CommentFeature>) => (alternative) =>
-			Effect.sync(() => {
-				const text = sqlText(commentLoc, (out) =>
-					alternative.kind === "statement"
-						? writeStatement(commented(out), alternative.statement)
-						: writeDoBlock(commented(out), alternative.block)
-				)
-				const physical = Arr.flatMap(Str.split(text, "\n"), (line) => Str.split(line, "\r"))
-				for (const line of physical) {
-					assert.ok(
-						Str.startsWith("--")(line),
-						`${Formatter.format(line)} is live in ${Formatter.format(text)}`
-					)
-				}
-				assert.deepEqual(lex(text), { tokens: [], error: undefined })
-				c.note(
-					alternative.kind === "DO block"
-						? "DO block"
-						: alternative.statement.kind === "createFunction"
-							? "function"
-							: "statement"
-				)
-				const written: Array<string> = []
-				const raw = new BlockLines(written, "  ", "")
-				if (alternative.kind === "statement") {
-					writeStatement(raw, alternative.statement)
-				} else {
-					writeDoBlock(raw, alternative.block)
-				}
-				if (Arr.some(written, Str.includes("\r"))) {
-					c.note("carriage return")
-				}
-				if (Arr.some(written, Str.includes("\n"))) {
-					c.note("line feed")
-				}
-			}),
-		oracle: {
-			kind: "specification",
-			name: "every physical line begins with --, and the lexer reads the text as nothing"
-		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/core/lines.ts",
-				original: `\t\tfor (const physical of \`\${this.#indent}\${text}\`.replaceAll("\\r", "\\r-- ").split("\\n")) {`,
-				replacement: `\t\tfor (const physical of \`\${this.#indent}\${text}\`.split("\\n")) {`,
-				why: "A commented line's carriage returns are left live (core/lines.ts); the commented alternative's search fails."
 			}
 		]
 	})

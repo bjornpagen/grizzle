@@ -14,6 +14,8 @@ import {
 	type Identity,
 	identifierOf,
 	identity,
+	type InstallationKey,
+	internalsPrefix,
 	internalsSchema
 } from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
@@ -1395,12 +1397,13 @@ export const recheckNameAt = (place: LedgerPlace): string =>
  * names: what the crossing's survey reads and fences, and what a folder before the crossing records into.
  */
 export const formerLedgerStatements = (
+	key: InstallationKey,
 	root: string,
 	former: FormerLedger
 ): Result.Result<LedgerStatements, CompileError> =>
 	catchRefusal(() => {
-		const internals = internalsSchema(root)
-		const schema = former === "rooted" ? root : internals
+		const internals = internalsSchema(key)
+		const schema = formerLedgerSchema(root, former)
 		const formerOf = (q: ObjectName): ObjectName =>
 			q.schema === internals ? { schema, name: formerInternalName(q.name) } : q
 		const t = new Transform({
@@ -1416,16 +1419,23 @@ export const formerLedgerStatements = (
 		return ledgerStatementsAt(internals, (statement) => t.statement(statement))
 	})
 
+/**
+ * The schema a former layout `former` laid the ledger of the installation rooted at `root` in, the root's schema as that
+ * layout installed it: the schema itself (`rooted`), or the internals schema that layout named after it (`prefixed`).
+ */
+const formerLedgerSchema = (root: string, former: FormerLedger): string =>
+	former === "rooted" ? root : `${internalsPrefix}${root}`
+
 /** The name a former layout `former` gives the ledger of the installation rooted at `root` (formerLedgerStatements): the
  * one name the crossing's survey reads whether it stands (adapter/migrate/ledger.ts formerLedgerRead). */
 export const formerLedgerName = (root: string, former: FormerLedger): ObjectName => ({
-	schema: former === "rooted" ? root : internalsSchema(root),
+	schema: formerLedgerSchema(root, former),
 	name: formerInternalName(ledgerTableName)
 })
 
 /** The name a former layout `former` gives the ledger's run of the installation rooted at `root`. */
 export const formerRunName = (root: string, former: FormerLedger): ObjectName => ({
-	schema: former === "rooted" ? root : internalsSchema(root),
+	schema: formerLedgerSchema(root, former),
 	name: formerInternalName(ledgerRunTableName)
 })
 
@@ -1648,13 +1658,17 @@ export const carriesFormerLedger = (root: string, statements: ReadonlyArray<stri
  * schema's names kept their lead did, from the rooted layout to the prefixed one; read off PostgreSQL's tokens, as
  * carriesFormerLedger reads its rename.
  */
-const movesRootedLedger = (root: string, statements: ReadonlyArray<string>): boolean => {
+const movesRootedLedger = (
+	key: InstallationKey,
+	root: string,
+	statements: ReadonlyArray<string>
+): boolean => {
 	const moved = normalized(
 		emitted({
 			kind: "setSchema",
 			object: "TABLE",
 			name: formerLedgerName(root, "rooted"),
-			to: internalsSchema(root)
+			to: internalsSchema(key)
 		}).text
 	)
 	return statements.some((s) => normalized(s) === moved)
@@ -1686,11 +1700,12 @@ export interface FolderPlaces {
  * so one file that does both, a crossing from the rooted layout, carries it the whole way.
  */
 const placeAfter = (
+	key: InstallationKey,
 	root: string,
 	place: LedgerPlace,
 	statements: ReadonlyArray<string>
 ): LedgerPlace => {
-	const moved = place === "rooted" && movesRootedLedger(root, statements) ? "prefixed" : place
+	const moved = place === "rooted" && movesRootedLedger(key, root, statements) ? "prefixed" : place
 	return moved === "prefixed" && carriesFormerLedger(root, statements) ? "internals" : moved
 }
 
@@ -1704,6 +1719,7 @@ export const formerLayouts: ReadonlyArray<FormerLedger> = ["rooted", "prefixed"]
  * the record of the layout it was drafted at, which no later grizzle rewrites.
  */
 export const folderPlaces = (
+	key: InstallationKey,
 	root: string,
 	start: LedgerPlace,
 	folders: ReadonlyArray<ReadonlyArray<{ readonly statements: ReadonlyArray<string> }>>
@@ -1713,7 +1729,7 @@ export const folderPlaces = (
 		const before = place
 		const placed = files.map((f): FilePlaces => {
 			const fence = place
-			place = placeAfter(root, place, f.statements)
+			place = placeAfter(key, root, place, f.statements)
 			return { fence, records: place }
 		})
 		return { before, files: placed, after: place }

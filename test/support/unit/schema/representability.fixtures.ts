@@ -58,6 +58,7 @@ import type { AnyClosed, AnyRelation } from "#compiler/types/schema/relation.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { pickGen, pickIndex } from "#test/support/pick.ts"
 import { ownInput } from "#test/support/policy.ts"
 import {
@@ -1187,7 +1188,7 @@ const keyText = (
 /** The installation of a schema value: every index its law model plans, each entry proved or refused. */
 export const installed = (value: unknown) =>
 	Result.flatMap(ownValue(value), (owned) =>
-		fixtureInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	)
 
 /**

@@ -18,6 +18,7 @@ import {
 import type { SqlStatement, TableConstraint } from "#compiler/sql/ast.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -142,7 +143,7 @@ export const placedOnEach = (
 	desc: ReturnType<typeof fixedTargetSchemaOf>
 ): ReadonlyMap<string, { readonly uniques: number; readonly generated: number }> => {
 	const owned = owning(desc)
-	const result = fixtureInstallation(owned, installOptions(owned, "pinned"))
+	const result = fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	if (!result.ok) {
 		throw result.error
 	}
@@ -180,7 +181,7 @@ export const placedOn = (
 ): { readonly uniques: number; readonly predColumns: number } => {
 	const { M, statements } = statementsOf(c)
 	const owned = owning(schema("Implied", [M], statements))
-	const result = fixtureInstallation(owned, installOptions(owned, "pinned"))
+	const result = fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	if (!result.ok) {
 		throw result.error
 	}
@@ -343,7 +344,7 @@ export type RangedPlaced =
 
 export const rangedPlacedOn = (c: RangedCase): RangedPlaced => {
 	const owned = owning(rangedSchemaOf(c))
-	const result = fixtureInstallation(owned, installOptions(owned, "pinned"))
+	const result = fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	if (!result.ok) {
 		if (result.error.reason._tag === "UnsupportedOperation") {
 			return { kind: "refused" }

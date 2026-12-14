@@ -172,12 +172,6 @@ export const sqlstates = {
 	 */
 	grizzleSessionSealed: brand("55Z05"),
 	/**
-	 * grizzle's own, of class 55, which the crossing's guard raises (physical/ddl/session.ts oldColourGuard): a backend
-	 * an image of a former layout sealed still runs, so the crossing would carry the installation under it. Its DETAIL
-	 * the pids; the crossing run again once they are gone passes.
-	 */
-	grizzleOldColourSessions: brand("55Z06"),
-	/**
 	 * grizzle's own, of class 28 (invalid authorization specification), which the claims entry raises
 	 * (physical/ddl/session.ts): no seal of the installation's sealed the session, or the key is not its secret, so
 	 * whoever states the claims is not who sealed the session.

@@ -33,6 +33,9 @@ export {
 	handleMaxBytes,
 	identifierOf,
 	identity,
+	type InstallationKey,
+	type InstallationKeyFault,
+	installationKeyFaultText,
 	installationRoleOf,
 	internalsSchema,
 	liveSlotOf,
@@ -41,6 +44,7 @@ export {
 	paramPlaceText,
 	parseDeclaredName,
 	parseHandle,
+	parseInstallationKey,
 	hashedRoleInSpace,
 	parseRolePrefixBound,
 	prefixPastBound,
@@ -83,7 +87,12 @@ export {
 	runVerdictText,
 	type StepFile
 } from "#compiler/deploy/ledger/compat.ts"
-export { decideFolder } from "#compiler/deploy/ledger/decide.ts"
+export {
+	decideFolder,
+	type HistoryFault,
+	type HistoryFolder,
+	historyFault
+} from "#compiler/deploy/ledger/decide.ts"
 export {
 	autovacuumProbe,
 	ledgerState,
@@ -105,8 +114,6 @@ export {
 export { replayLocks } from "#compiler/deploy/locks/demand.ts"
 export {
 	draftedWhole,
-	lossDecisions,
-	lossText,
 	metaFileName,
 	metaSource,
 	metaTarget,
@@ -137,12 +144,7 @@ export {
 export { decoderLoginOf } from "#compiler/deploy/snapshot/objects.ts"
 export { recordedComments } from "#compiler/deploy/snapshot/recorded.ts"
 export { servedSnapshot } from "#compiler/deploy/snapshot/served.ts"
-export {
-	levelsRoot,
-	manifestFileName,
-	snapshotFileName,
-	snapshotRoot
-} from "#compiler/deploy/snapshot/types.ts"
+export { manifestFileName, snapshotFileName } from "#compiler/deploy/snapshot/types.ts"
 export { folderLawsOf } from "#compiler/ir/products.ts"
 export {
 	checkpoint,

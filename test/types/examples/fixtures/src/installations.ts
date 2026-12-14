@@ -9,5 +9,5 @@ import type { Blog as BlogSchema, Web as WebLogin } from "#test/types/examples/f
 declare const Blog: typeof BlogSchema
 declare const Web: typeof WebLogin
 
-export const schemas = [Blog] as const
+export const schema = Blog
 export const logins = [Web] as const

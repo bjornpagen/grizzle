@@ -4,18 +4,13 @@
  *
  * - The grammar, generated: every line of it (generate and every command of CommandName beside it, check, migrate,
  *   drift, names, roles and uninstall, each over the configuration file its one argument names, and generate's flags --name, a folder's name, --custom, which needs
- *   --name, and --schema, in any order and as `--flag value` or `--flag=value`) is read as exactly what it says; one
+ *   --name, and --installation, in any order and as `--flag value` or `--flag=value`) is read as exactly what it says; one
  *   fault injected into a line, a --name of no folder name's shape among them, is a usage error naming that fault;
  *   --help or -h anywhere prints the usage.
- * - The configuration, generated: defineConfig({
- 	installations: () => Promise.resolve({ schemas: schemas, logins: logins }),
- 	migrations,
- 	rolePrefixBytes,
- 	planAdvice: "pinned",
- 	connection
- }) over one
- *   to three schemas and any of their logins, and maybe a login whose PostgreSQL role fills 63 bytes under the declared
- *   role prefix, resolves to exactly its schemas, each with its PostgreSQL schema, its directory and its logins, the
+ * - The configuration, generated: defineConfig({ installations: { <key>: () => import(<module>) }, migrations,
+ *   rolePrefixBytes, planAdvice: "pinned", connection }) over one to three installations, each under its key with its
+ *   schema and any of its logins, and maybe a login whose PostgreSQL role fills 63 bytes under the declared role prefix,
+ *   resolves to exactly its installations, each with its key, its directory `<migrations>/<key>` and its logins, the
  *   migrations directory against the configuration file's, and the connection kept unread; one fault planted into it,
  *   a login whose role passes 63 bytes under the declared prefix by one among them, is refused at stage config by its
  *   own reason, a too-long role named with its bytes and the limit, and no refusal names the password. The connection
@@ -43,7 +38,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, Formatter, Option, Result, String as Str } from "effect"
 import { parseArgs } from "#cli/args.ts"
 import { migrationConnection } from "#cli/connection.ts"
-import { SchemaChoiceRefused } from "#cli/errors.ts"
+import { InstallationChoiceRefused } from "#cli/errors.ts"
 import { cliFix } from "#cli/refusals.ts"
 import {
 	maxIdentifierBytes,
@@ -53,6 +48,7 @@ import {
 	prefixedSpaceOf
 } from "#compiler/core/identity.ts"
 import { refusedAt, succeeded } from "#test/support/assert.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import {
 	bin,
 	configName,
@@ -364,12 +360,6 @@ export const theConfigurationFileGeneratedResolvesToExactlyItsSchemasLoginsAndMi
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/cli/installations.ts",
-				original: "\t\tconst clash = Arr.findFirst(levels, (level) =>\n",
-				replacement: "\t\tconst clash = Arr.findFirst([ident], (level) =>\n",
-				why: "Only an entry's root is held to the schemas listed before it, so a schema whose level takes a listed schema's name over another root is admitted: two installations claim one PostgreSQL schema, and an uninstall of either drops the other's objects."
-			},
-			{
 				file: "packages/grizzle/src/cli/config.ts",
 				original: "\tif (connection === undefined || !Effect.isEffect(passedConnection)) {",
 				replacement: '\tif (connection === undefined || typeof passedConnection !== "function") {',
@@ -475,24 +465,21 @@ export const theBinsConfigurationFileIsNamedByTheCommandLineLoadedAndCheckedBefo
 	})
 
 /**
- * A command of one schema's, without --schema over several, is refused naming what made it one schema's: a draft's
+ * A command of one installation's, without --installation over several, is refused naming what made it one installation's: a draft's
  * declarations by exactly the flags that gave them, each of --rename, --drop and --writes that did, and no other.
  */
-export const aDraftsDeclarationsWithoutSchemaAmongSeveralAreRefusedNamingExactlyTheFlagsThatGaveThem =
+export const aDraftsDeclarationsWithoutInstallationAmongSeveralAreRefusedNamingExactlyTheFlagsThatGaveThem =
 	property.exhaust(finite(word(declaringFlagSets)), {
 		box: "every nonempty set of the declaring flags, in their order",
 		needs: {},
 		situations: [],
 		check: () => (flags) =>
 			Effect.sync(() => {
-				const message = new SchemaChoiceRefused({
+				const message = new InstallationChoiceRefused({
 					fault: {
 						kind: "unchosen",
 						by: { kind: "declarations", flags },
-						schemas: [
-							{ declared: "A", ident: "a" },
-							{ declared: "B", ident: "b" }
-						]
+						keys: [parsedKey("a"), parsedKey("b")]
 					}
 				}).message
 				for (const flag of ["rename", "drop", "writes"] as const) {

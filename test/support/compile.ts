@@ -3,24 +3,14 @@ import { Array as Arr, Option, Record as Rec } from "effect"
 import { type AdmittedQuery, admitQuery } from "#compiler/check/index.ts"
 import { parameterNormalizer, positionalColumns } from "#compiler/codec/recordset.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import {
-	type Identity,
-	identifierOf,
-	identity,
-	nameFaultText,
-	parseSchemaName
-} from "#compiler/core/identity.ts"
+import { type InstallationKey } from "#compiler/core/identity.ts"
 import { LoginName } from "#compiler/core/ids.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
-import {
-	type SchemaDesc as EngineSchemaDesc,
-	levelOrder,
-	type QueryDesc
-} from "#compiler/ir/desc.ts"
+import { type SchemaDesc as EngineSchemaDesc, type QueryDesc } from "#compiler/ir/desc.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import type { LogicalQuery, NormalFacts, ParamDecl, StatementSpec } from "#compiler/ir/products.ts"
 import type { NodeOf, RelKind, RelNode } from "#compiler/ir/rel.ts"
@@ -107,6 +97,7 @@ import type { CompileWriteOptions, LockPlan } from "#compiler/write/program/comp
 import { paramArrayTexts, sentParam } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type OracleTemplate, withConservative } from "#test/support/conservative.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { checkedLowering, templateLowering } from "#test/support/oracle/verify/index.ts"
 
 /**
@@ -134,18 +125,19 @@ export const installedCodes = (codes: Codebook): TestCodes => ({ kind: "installe
 export interface TestCompileOptions {
 	readonly context: TemplateContext
 	readonly read: "rows" | "page"
-	readonly installation: Identity<"schema"> | undefined
+	/** The key of the installation it compiles in, which names every schema (core/identity.ts InstallationKey). */
+	readonly key: InstallationKey
 	readonly codes: TestCodes
 }
 
 /** The names and codes a schema's artifacts are compiled under. */
-type TestNaming = Pick<TestCompileOptions, "installation" | "codes">
+type TestNaming = Pick<TestCompileOptions, "key" | "codes">
 
-/** The runtime's compilation of a fresh installation: the snapshot context, rows, the declared schema's own names. */
+/** The runtime's compilation of a fresh installation: the snapshot context, rows, the test's key (testKey). */
 export const testCompile: TestCompileOptions = {
 	context: "snapshot",
 	read: "rows",
-	installation: undefined,
+	key: testKey,
 	codes: firstCodes
 }
 
@@ -203,30 +195,55 @@ export const testArtifacts = (
 	Result.flatMap(parseSchemaInput(schema), (input) => inputArtifacts(input, naming))
 
 /**
- * The artifacts of a parsed schema input under `naming`: its declared levels' own schemas, or every level renamed under
- * the allocation `naming.installation` names (allocatedDesc), as the real-install harness installs it.
+ * The artifacts of a parsed schema input under `naming`: its declared levels' own names in the installation of key
+ * `naming.key`, as the real-install harness installs it.
  */
 export const inputArtifacts = (
 	input: SchemaInput,
 	naming: TestNaming
 ): Result.Result<SchemaArtifacts, CompileError> =>
 	Result.flatMap(codebookFor(input, naming.codes), (codes) =>
-		naming.installation === undefined
-			? servedArtifacts(input, codes)
-			: allocatedArtifacts(input, identifierOf(naming.installation), codes, unserved, fixtureReach)
+		keyedArtifacts(input, naming.key, codes, unserved, fixtureReach)
 	)
 
 /**
- * The artifacts of a parsed schema input under its declared levels' own names and `codes`, storing every derived
- * relation that can be stored (fixtureReach), as schemaArtifacts plans them otherwise.
+ * The artifacts of a parsed schema input as the installation `installation` installs it: every level renamed under its
+ * allocation, under its codes, their programs' parameters cast to the types it installs (ParamSource `recorded`,
+ * Installation.installedParams, what its snapshot.json records), so a program compiled over them casts a parameter
+ * only to a type the installation installs or is refused as UninstalledDomain where it compiles. What a harness that
+ * runs what it compiles reads (InstalledArtifacts), as a served compile under the installation's snapshot does.
  */
-const servedArtifacts = (
+export const installedArtifacts = (
 	input: SchemaInput,
-	codes: Codebook
-): Result.Result<SchemaArtifacts, CompileError> => {
+	installation: Installation
+): Result.Result<InstalledArtifacts, CompileError> =>
+	keyedArtifacts(
+		input,
+		installation.names.key,
+		installation.names.codes,
+		{
+			kind: "recorded",
+			installed: installation.installedParams
+		},
+		() => ({ kind: "recorded", stored: installation.checked.storedForms, imports: new Set() })
+	)
+
+/**
+ * The artifacts of `input` in the installation of key `key`, every level of its schema, a role's base among them, under
+ * its own declared name, their programs' parameters cast to the types `params` gives (physical/install/plan.ts
+ * ParamSource), storing what `reach` gives each owned level (schema/reach.ts ServedReach): an installation's own,
+ * recorded, or every derived relation's.
+ */
+const keyedArtifacts = <S extends ParamSource>(
+	input: SchemaInput,
+	key: InstallationKey,
+	codes: Codebook,
+	params: S,
+	reach: (owned: Owned) => ServedReach
+): Result.Result<SchemaArtifacts<S>, CompileError> => {
 	const over = (owned: Owned) =>
-		Result.flatMap(installBasis(owned, codes, fixtureReach(owned)), (basis) =>
-			baseArtifacts(basis, unserved, "pinned")
+		Result.flatMap(installBasis(owned, codes, reach(owned)), (basis) =>
+			baseArtifacts(basis, params, "pinned", key)
 		)
 	switch (input.kind) {
 		case "role":
@@ -244,57 +261,6 @@ const servedArtifacts = (
 		case "desc":
 			return Result.flatMap(own(input.desc), over)
 	}
-}
-
-/**
- * The artifacts of a parsed schema input as the installation `installation` installs it: every level renamed under its
- * allocation, under its codes, their programs' parameters cast to the types it installs (ParamSource `recorded`,
- * Installation.installedParams, what its snapshot.json records), so a program compiled over them casts a parameter
- * only to a type the installation installs or is refused as UninstalledDomain where it compiles. What a harness that
- * runs what it compiles reads (InstalledArtifacts), as a served compile under the installation's snapshot does.
- */
-export const installedArtifacts = (
-	input: SchemaInput,
-	installation: Installation
-): Result.Result<InstalledArtifacts, CompileError> =>
-	allocatedArtifacts(
-		input,
-		identifierOf(installation.names.installation),
-		installation.names.codes,
-		{
-			kind: "recorded",
-			installed: installation.installedParams
-		},
-		() => ({ kind: "recorded", stored: installation.checked.storedForms, imports: new Set() })
-	)
-
-/**
- * The artifacts of `input` with every level of its schema, a role's base among them, renamed under `allocated`, their
- * programs' parameters cast to the types `params` gives (physical/install/plan.ts ParamSource), storing what `reach`
- * gives each owned level (schema/reach.ts ServedReach): an installation's own, recorded, or every derived relation's.
- */
-const allocatedArtifacts = <S extends ParamSource>(
-	input: SchemaInput,
-	allocated: string,
-	codes: Codebook,
-	params: S,
-	reach: (owned: Owned) => ServedReach
-): Result.Result<SchemaArtifacts<S>, CompileError> => {
-	const over = (owned: Owned) =>
-		Result.flatMap(installBasis(owned, codes, reach(owned)), (basis) =>
-			baseArtifacts(basis, params, "pinned")
-		)
-	return input.kind === "role"
-		? Result.flatMap(
-				ownRole({ ...input.desc, base: allocatedDesc(input.desc.base, allocated) }),
-				(role) =>
-					Result.flatMap(over(role.base), (base) =>
-						Result.flatMap(namedRole(role, base.names.levelSchemas), (named) =>
-							roleArtifacts(named, base)
-						)
-					)
-			)
-		: Result.flatMap(own(allocatedDesc(input.desc, allocated)), over)
 }
 
 /**
@@ -328,53 +294,6 @@ export const fixtureInstallation = (
 	Result.flatMap(installBasis(owned, options.codes, fixtureReach(owned)), (basis) =>
 		installationOver(basis, options, silentPhases)
 	)
-
-/**
- * The declared name the level at `depth` of a schema takes under the allocation `allocated`, the substrate's unique name
- * for one installation, the root at depth 0: the root's is the allocation itself, and each level above it is the
- * allocation and its depth, so every level's PostgreSQL schema, and every role over it, is the allocation's alone. A test
- * that rebuilds a level to open it rebuilds it under this name.
- */
-export const levelNameAt = (allocated: string, depth: number): string =>
-	depth === 0 ? allocated : `${allocated}_${depth}`
-
-/**
- * A description with every level declared under its allocated name (levelNameAt), each by its place in the
- * description's level order (ir/desc.ts levelOrder), each once.
- */
-export const allocatedDesc = (desc: EngineSchemaDesc, allocated: string): EngineSchemaDesc => {
-	const order = levelOrder(desc)
-	const places = new Map(Arr.map(order, (level, i) => [level.name, i] as const))
-	const done = new Map<string, EngineSchemaDesc>()
-	const allocate = (level: EngineSchemaDesc): EngineSchemaDesc =>
-		done.getOrInsertComputed(level.name, () => ({
-			...level,
-			name: levelNameAt(allocated, defined(places.get(level.name), "a level's place")),
-			bases: Arr.map(level.bases, allocate)
-		}))
-	return allocate(desc)
-}
-
-/**
- * The PostgreSQL schemas of `levels` allocated under `installation`, the root's first: the root's is the allocation,
- * each level above it the allocation and its depth (levelNameAt).
- */
-export const allocatedLevels = (
-	installation: Identity<"schema">,
-	levels: Arr.NonEmptyReadonlyArray<unknown>
-): Arr.NonEmptyReadonlyArray<Identity<"schema">> =>
-	Arr.map(levels, (_, depth) => {
-		if (depth === 0) {
-			return installation
-		}
-		const name = parseSchemaName(`${identifierOf(installation)}_${depth}`)
-		if (!name.ok) {
-			throw new Error(
-				`the allocated level name of ${installation.display} at ${depth}: ${nameFaultText(name.error)}`
-			)
-		}
-		return identity.schema(name.value)
-	})
 
 /**
  * A schema value parsed as the compiler's entry points take it, a test's fixture schema among them; a value that does
@@ -608,7 +527,12 @@ export const servingArtifacts = (
 	params: ReadonlyArray<ParamDecl>
 ): Result.Result<SchemaArtifacts, CompileError> =>
 	Result.flatMap(basisOf(artifacts.laws, artifacts.names.codes), (basis) =>
-		baseArtifacts(basis, { kind: "planned", types: declaredTypes(program, params) }, "pinned")
+		baseArtifacts(
+			basis,
+			{ kind: "planned", types: declaredTypes(program, params) },
+			"pinned",
+			artifacts.names.key
+		)
 	)
 
 /**

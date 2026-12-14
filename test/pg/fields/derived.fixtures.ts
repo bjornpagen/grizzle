@@ -30,7 +30,7 @@ import type { MigrateError } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { scalarReader } from "#compiler/codec/read.ts"
 import type { Named } from "#compiler/core/errors.ts"
-import { identity } from "#compiler/core/identity.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { OutputText } from "#compiler/core/wire.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
@@ -80,7 +80,8 @@ import {
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { generatedDraft, noPlaceholders, type Version } from "#test/support/install-migrate.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
+import { parsedName } from "#test/support/kernel/naming.ts"
 import { fromSnapshot, noDeclarations, type Previous } from "#test/support/migrate/kit.ts"
 import type { ModelValue } from "#test/support/oracle/evaluate/catalog.ts"
 import { type CatalogResult, evaluate } from "#test/support/oracle/evaluate/catalog.ts"
@@ -740,11 +741,11 @@ export const runAims: ReadonlyArray<readonly [Feature, Gen<Run>]> = [
 ]
 
 /**
- * The installation a case migrates: the declared name its schema is built under, the owner's session that reads it,
- * and the credentials of its owner login, which every migration runs as.
+ * The installation a case migrates: its key, which its schema is built and installed under, the owner's session that
+ * reads it, and the credentials of its owner login, which every migration runs as.
  */
 interface Installed {
-	readonly declared: string
+	readonly key: InstallationKey
 	readonly owner: RawSession
 	readonly ownerLogin: Credentials
 }
@@ -789,14 +790,7 @@ export const versionInstallation = (
 	return succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				[identity.schema(parsedSchemaName(declared))],
-				logins,
-				[],
-				codes,
-				"pinned"
-			)
+			completeInstallOptions(owned, parsedKey(declared), logins, [], codes, "pinned")
 		),
 		`the installation of ${declared}`
 	)
@@ -827,7 +821,7 @@ export const draftNext = (sys: System, built: Built, declared: Declarations) =>
 			generatedDraft(
 				{ schema: built.version.schema, logins: built.version.logins, declarations: declared },
 				{
-					installation: identity.schema(parsedSchemaName(sys.m.declared)),
+					key: sys.m.key,
 					previous: sys.previous,
 					step: sys.drafts
 				},
@@ -864,7 +858,7 @@ const migrateTo = (sys: System, proposed: Model, after: Model, declared: Declara
 	Effect.gen(function* () {
 		const { g, names } = yield* draftNext(
 			sys,
-			builtOf(sys.m.declared, proposed, liveOf(proposed.tier)),
+			builtOf(sys.m.key, proposed, liveOf(proposed.tier)),
 			declared
 		)
 		const folder = reviewedSource(g, kept)
@@ -1087,7 +1081,7 @@ export const sameAsModel = (sys: System, model: Model) =>
 			)} FROM ${tableOf(sys)} ORDER BY ${columnOf(sys, "id")}`,
 			[]
 		)
-		const checked = checking(builtOf(sys.m.declared, model, liveOf(model.tier)).version.schema)
+		const checked = checking(builtOf(sys.m.key, model, liveOf(model.tier)).version.schema)
 		const info = defined(checked.relations.get(relationName), "R is checked")
 		const closedRead = closedReader(model.closedRows)
 		assert.equal(rows.length, model.rows.length, "R holds the model's rows")
@@ -1340,7 +1334,7 @@ export const real = (
 			note("nothing drafted")
 			const { g } = yield* draftNext(
 				sys,
-				builtOf(sys.m.declared, before, liveOf(before.tier)),
+				builtOf(sys.m.key, before, liveOf(before.tier)),
 				noDeclarations
 			)
 			assert.deepEqual(

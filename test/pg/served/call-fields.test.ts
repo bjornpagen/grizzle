@@ -102,14 +102,14 @@ export const aReadOfTheFieldsOfAFunctionsRowAnswersTheReferencesRowsOfItsModel =
 						Effect.gen(function* () {
 							const installed = taken.value.installed
 							yield* loadMigrated(installed, factsOf(c))
-							const world = worldOf(installed.declared)
+							const world = worldOf(installed.key)
 							yield* withServedDb(
 								installed,
 								world.server.roles.app,
 								{},
 								({ ctx: db, loadWithTables }) =>
 									Effect.gen(function* () {
-										const loaded = yield* loadWithTables(programsOf(installed.declared).programs)
+										const loaded = yield* loadWithTables(programsOf(installed.key).programs)
 										const read = member(loaded.members, c.program)
 										const input = { params: paramsOf(c), facts: {} }
 										const answered = yield* Effect.result(readOnce(memberCalls(db, read))(input))
@@ -241,14 +241,14 @@ export const aStatementThatReadsSeveralFieldsOfOneCallCallsItOnce = property.exp
 							const substrate = yield* Substrate
 							const installed = taken.value.installed
 							yield* loadMigrated(installed, factsOf(c))
-							const world = worldOf(installed.declared)
+							const world = worldOf(installed.key)
 							yield* withServedDb(
 								installed,
 								world.server.roles.app,
 								{},
 								({ ctx: db, loadWithTables }) =>
 									Effect.gen(function* () {
-										const loaded = yield* loadWithTables(programsOf(installed.declared).programs)
+										const loaded = yield* loadWithTables(programsOf(installed.key).programs)
 										const read = member(loaded.members, statement)
 										const input = { params: paramsOf(c), facts: {} }
 										const explains = memberExplains(db, loaded.tables, read)
@@ -343,14 +343,14 @@ export const aReadWhoseAttachmentsReadOneCallAtTheirParentsKeyAnswersWhatEachFie
 						Effect.gen(function* () {
 							const installed = taken.value.installed
 							yield* loadMigrated(installed, factsOf(c))
-							const world = worldOf(installed.declared)
+							const world = worldOf(installed.key)
 							yield* withServedDb(
 								installed,
 								world.server.roles.app,
 								{},
 								({ ctx: db, loadWithTables }) =>
 									Effect.gen(function* () {
-										const loaded = yield* loadWithTables(programsOf(installed.declared).programs)
+										const loaded = yield* loadWithTables(programsOf(installed.key).programs)
 										const input = { params: {}, facts: {} }
 										const run = (name: string) =>
 											Effect.result(readOnce(memberCalls(db, member(loaded.members, name)))(input))

@@ -19,7 +19,7 @@ import {
 	expectFreshCatalog,
 	noPlaceholders
 } from "#test/support/install-migrate.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import {
 	fromEmpty,
 	fromSnapshot,
@@ -309,7 +309,8 @@ export const walk = (c: WalkCase, note: (feature: Feature) => void) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const name = yield* substrate.schema({ create: false, label: "lowering" })
-		const installation = identity.schema(parsedSchemaName(name))
+		const key = parsedKey(name)
+		const installation = keyedSchema(key, name)
 		const schemaIdent = identifierOf(installation)
 		const tableOf = (relationName: string) =>
 			`${quoteIdent(schemaIdent)}.${quoteIdent(identifierOf(identity.table(parsedName(relationName))))}`
@@ -330,7 +331,7 @@ export const walk = (c: WalkCase, note: (feature: Feature) => void) =>
 					schema: schemaOf(name, useName(c, step), version),
 					declarations: declaredAt(c, step)
 				},
-				{ installation, previous, step },
+				{ key, previous, step },
 				{ extensions: [], compile: fixtureInstallation, review: noPlaceholders }
 			)
 			const plan = draft.plan

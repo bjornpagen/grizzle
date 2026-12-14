@@ -3,8 +3,7 @@
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, String as Str } from "effect"
-import { identifierOf, identity, prefixedSpaceOf, type RoleSpace } from "#compiler/core/identity.ts"
-import type { Identifier } from "#compiler/core/ids.ts"
+import { prefixedSpaceOf, type RoleSpace } from "#compiler/core/identity.ts"
 import { resolveVariables } from "#compiler/deploy/render/variables.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -21,7 +20,7 @@ import {
 import { succeeded } from "#test/support/assert.ts"
 import { draftedSql } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { installed } from "#test/unit/core/identity.fixtures.ts"
 
@@ -30,7 +29,7 @@ import { installed } from "#test/unit/core/identity.fixtures.ts"
  * declares a function, and how many roles its login takes on.
  */
 export interface RolesCase {
-	readonly schema: "gz_roles_one" | "gz_roles_two"
+	readonly schema: "rolesone" | "rolestwo"
 	readonly prefix: "p" | "qti_pie_v2" | undefined
 	readonly functions: boolean
 	readonly roles: 1 | 2
@@ -41,7 +40,7 @@ export const rolePrefixes = ["p", "qti_pie_v2", undefined] as const
 
 /** An installation of the box: a schema name, a role prefix or none, a declared function or none, one role or two. */
 export const rolesCaseGen: Gen<RolesCase> = (source) => ({
-	schema: source.draw(element(["gz_roles_one", "gz_roles_two"] as const)),
+	schema: source.draw(element(["rolesone", "rolestwo"] as const)),
 	prefix: source.draw(element(rolePrefixes)),
 	functions: source.draw(boolean),
 	roles: source.draw(element([1, 2] as const))
@@ -128,16 +127,12 @@ export const rolesInstallationOf = (c: RolesCase): Installation => {
 	const [s, desk]: readonly [AnySchema, AnyLogin] = c.functions
 		? [declaring, logins.declaring[c.roles]]
 		: [plain, logins.plain[c.roles]]
-	return installed(owning(s), desk, identity.schema(parsedSchemaName(c.schema)))
+	return installed(owning(s), desk, parsedKey(c.schema))
 }
 
 /** The role space of `c`'s installation: its prefix's, or its stems'. */
 export const spaceOf = (c: RolesCase): RoleSpace =>
 	c.prefix === undefined ? { kind: "stems" } : succeeded(prefixedSpaceOf(c.prefix))
-
-/** The PostgreSQL schemas of `installation`'s levels. */
-export const levelsOf = (installation: Installation): ReadonlySet<Identifier<"schema">> =>
-	new Set(Arr.map(installation.settings.levels, identifierOf))
 
 /** A CREATE ROLE statement's role, quoted as an identifier. */
 const createdRole = regex('^CREATE ROLE "((?:[^"]|"")+)"')

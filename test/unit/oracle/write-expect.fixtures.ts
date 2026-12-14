@@ -3,7 +3,6 @@
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import { type Aimed, aimed, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record, Result } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
@@ -12,7 +11,7 @@ import {
 	schemaInputOf,
 	fixtureInstallation
 } from "#test/support/compile.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { planRealInstall } from "#test/support/oracle/install/real.ts"
 import {
 	type ChangeSetSketch,
@@ -58,7 +57,7 @@ export const writeLawNames = (schema: WSchema): WriteLawNames => {
 	const value = buildWSchema(schema, declared).value
 	const plan = succeeded(
 		planRealInstall(value, {
-			installation: identity.schema(parsedSchemaName(declared)),
+			key: parsedKey("wo"),
 			extensions: [],
 			codes: succeeded(codebookFor(schemaInputOf(value), firstCodes)),
 			compile: fixtureInstallation

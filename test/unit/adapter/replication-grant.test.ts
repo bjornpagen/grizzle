@@ -20,6 +20,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Result, String as Str } from "effect"
 import { grantReplicationRight } from "#adapter/migrate/live.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { type GrantCase, grantCases } from "#test/unit/adapter/replication-grant.dictionary.ts"
 import { grantFailureOf, reportOf } from "#test/unit/adapter/replication-grant.fixtures.ts"
 
@@ -52,7 +53,12 @@ export const aFailedGrantOfTheDecodersReplicationRightCarriesItsFailure = proper
 					}
 				}
 				const error = yield* Effect.flip(
-					grantReplicationRight(session, "s", { kind: "decoder", role: "decoder" }, "attribute")
+					grantReplicationRight(
+						session,
+						parsedKey("s"),
+						{ kind: "decoder", role: "decoder" },
+						"attribute"
+					)
 				)
 				const reason = error.reason
 				assert.ok(

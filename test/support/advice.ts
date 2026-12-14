@@ -124,7 +124,6 @@ import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
 import { routineAdviceHeld } from "#test/support/advice-held.ts"
 import { paramTexts } from "#test/support/compile.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
-import { renamed } from "#test/support/installed.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { lawPlanOf } from "#test/support/planner.ts"
 import {
@@ -1435,7 +1434,6 @@ export const draftPlanned = (
 		case "fill":
 		case "reviewerRecheck":
 		case "zones":
-		case "loss":
 		case "confirm":
 			return Option.none()
 	}
@@ -1809,16 +1807,14 @@ export const unadvisedExplain = (
 	Effect.andThen(holdAdvice(session, ""), advisedExplain(session, sql, params))
 
 /**
- * The role of `fixture`'s full world over `installed` (test/support/worlds.ts fullWorld), declaring `contexts`, those
- * the template that installed it declared: `fixture` rebuilt under the installation's declared name, as a full-world
- * template installs it (test/support/installed.ts fullVersion), and its login's one role, which every program of the
- * world's workload is served through.
+ * The role of `fixture`'s full world (test/support/worlds.ts fullWorld), declaring `contexts`, those the template that
+ * installed it declared, as a full-world template installs it (test/support/installed.ts fullVersion): its login's one
+ * role, which every program of the world's workload is served through.
  */
 export const fullWorldRole = (
-	installed: Installed,
 	fixture: AnySchema,
 	contexts: ReadonlyArray<AnyContext>
-): AnyLoginRole => fullWorld(renamed(fixture, installed.declared), {}, contexts).server.roles.app
+): AnyLoginRole => fullWorld(fixture, {}, contexts).server.roles.app
 
 /** One statement of a scope and its plan under the advice in force. */
 interface PlannedScopeStatement {

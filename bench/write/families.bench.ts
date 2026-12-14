@@ -179,7 +179,7 @@ export default defineGate({
 				writes: {},
 				logins: () => []
 			})
-			const S = build(fx.installed.declared)
+			const S = build(fx.installed.key)
 			/** A table as a write's reading left it, from its counts after its statements and after its deferred checks. */
 			const tableWrite = (
 				written: Readonly<Record<string, TableScans>>,

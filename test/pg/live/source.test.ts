@@ -81,7 +81,7 @@ export const theLiveSourceDecodesEachCommitsTransactionToExactlyItsRowsRouteKeys
 						const substrate = yield* Substrate
 						const live = yield* installLive(c, "live_source")
 						const { installed } = live
-						const publication = identifierOf(identity.liveSource(installed.installation.names.root))
+						const publication = identifierOf(identity.liveSource(installed.installation.names.key))
 						const slot = `${installed.schema}_decoded`
 						const decoder = yield* substrate.session(roleSession(installed.decoder()))
 						const walLevel = yield* decoder.values(
@@ -201,9 +201,9 @@ export const theLiveSourceDecodesEachCommitsTransactionToExactlyItsRowsRouteKeys
 			{
 				file: "packages/grizzle/src/adapter/migrate/live.ts",
 				original:
-					'\tlevel === "minimal" ? Option.some(new WalLevelMinimal({ schema })) : Option.none()',
+					'\tlevel === "minimal" ? Option.some(new WalLevelMinimal({ key })) : Option.none()',
 				replacement:
-					'\tlevel !== "logical" ? Option.some(new WalLevelMinimal({ schema })) : Option.none()',
+					'\tlevel !== "logical" ? Option.some(new WalLevelMinimal({ key })) : Option.none()',
 				why: "migrate refuses a live source below wal_level = logical, as before PostgreSQL 19's automatic activation, so no world installs on the member at replica and every case fails at its install."
 			}
 		]

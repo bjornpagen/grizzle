@@ -23,6 +23,7 @@ import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownInput } from "#test/support/policy.ts"
 
 /** A text of any length, which no B-tree entry holds, of code points below U+0300, so its ASCII case fold is proved in
@@ -63,7 +64,7 @@ const install = (c: DigestCase) => {
 				})
 	return Result.flatMap(
 		Result.flatMap(parseSchemaInput(schema("OneDigest", [T], [])), ownInput),
-		(owned) => fixtureInstallation(owned, installOptions(owned, "pinned"))
+		(owned) => fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	)
 }
 

@@ -382,13 +382,10 @@ type MetaKey =
 	| "declared"
 	| "files"
 
-/** A drafted record short of its proof: a statement whose presence decides something, a loss's or a confirmed one,
- * written as another drafted statement, which a review could not tell apart from it and generate refuses; or one
- * holding a placeholder, which no diff drafts and generate takes for its own defect. */
-type RecordMiss =
-	| "a loss written as another statement"
-	| "a confirmed statement written twice"
-	| "a decision holding a placeholder"
+/** A drafted record short of its proof: a statement whose presence decides something, a confirmed one, written as
+ * another drafted statement, which a review could not tell apart from it and generate refuses; or one holding a
+ * placeholder, which no diff drafts and generate takes for its own defect. */
+type RecordMiss = "a confirmed statement written twice" | "a decision holding a placeholder"
 
 type Fault =
 	| { readonly kind: "none" }
@@ -431,21 +428,10 @@ const declaredGen: Gen<Declarations> = (source) => ({
 	)
 })
 
-/** The loss a schema's first migration states when its directory holds an abandoned schema: their rows. */
-const abandonedLoss = (statement: string): DraftedStep => ({
-	kind: "loss",
-	loses: {
-		schema: `"repro"`,
-		abandoned: [{ schema: `"repro_old"`, directory: "repro_old" }]
-	},
-	statement
-})
-
 /** A draft's files as generate drafts them, every statement by its text: statements spelt each apart from every other,
- * one holding a placeholder, a confirmed group of two, and in Setup the loss of an abandoned schema's rows where the
- * draft starts its schema beside one; the first file's transaction under no advice, the second's under advice of its
+ * one holding a placeholder and a confirmed group of two; the first file's transaction under no advice, the second's under advice of its
  * data steps' plans. */
-const draftedOf = (lossDrawn: boolean): ReadonlyArray<DraftedFile> => {
+const draftedOf = (): ReadonlyArray<DraftedFile> => {
 	let n = 0
 	const fresh = (verb: string): string => {
 		n++
@@ -455,7 +441,6 @@ const draftedOf = (lossDrawn: boolean): ReadonlyArray<DraftedFile> => {
 		{
 			name: fileNames[0],
 			steps: [
-				...(lossDrawn ? [abandonedLoss(`CREATE SCHEMA "repro${n}"`)] : []),
 				{ kind: "statement", statement: fresh("ADD COLUMN") },
 				{ kind: "statement", statement: fresh(`ALTER COLUMN "a" SET DEFAULT ${placeholderToken}`) }
 			],
@@ -475,8 +460,8 @@ const draftedOf = (lossDrawn: boolean): ReadonlyArray<DraftedFile> => {
 }
 
 /** A draft's files as generate records them (provedRecord). */
-const recordOf = (lossDrawn: boolean): RecordedFiles =>
-	succeeded(provedRecord(draftedOf(lossDrawn)), "a drafted record proved").files
+const recordOf = (): RecordedFiles =>
+	succeeded(provedRecord(draftedOf()), "a drafted record proved").files
 
 /** An installed identifier's spelling: a PostgreSQL schema's, an owner's, a constraint's or a law's. */
 const identGen: Gen<string> = matching(regex("^[a-z][a-z0-9_]{0,8}$"))
@@ -524,12 +509,11 @@ const lawsGen: Gen<FolderLaws> = (source) => ({
 })
 
 /** A custom migration starts from and reaches one snapshot, and it drafts nothing, so it records no files. */
-const metaGen: Gen<MigrationMeta> = (source) => source.draw(metaOf(boolean, declaredGen, boolean))
+const metaGen: Gen<MigrationMeta> = (source) => source.draw(metaOf(boolean, declaredGen))
 
-/** A meta whose kind is custom where `custom` draws true, its declarations `declared`'s, its record a loss's where `loss`
- * draws true. */
+/** A meta whose kind is custom where `custom` draws true, its declarations `declared`'s. */
 const metaOf =
-	(custom: Gen<boolean>, declared: Gen<Declarations>, loss: Gen<boolean>): Gen<MigrationMeta> =>
+	(custom: Gen<boolean>, declared: Gen<Declarations>): Gen<MigrationMeta> =>
 	(source) => {
 		const fields = {
 			schemaName: source.draw(matching(regex("^[A-Z][A-Za-z0-9]{0,8}$"))),
@@ -540,7 +524,7 @@ const metaOf =
 		const target = SchemaFingerprint(source.draw(fingerprintGen))
 		const isCustom = source.draw(custom)
 		const declarations = source.draw(declared)
-		const files = recordOf(source.draw(loss))
+		const files = recordOf()
 		return isCustom
 			? { kind: "custom", ...fields, snapshot: from, laws }
 			: { kind: "drafted", ...fields, source: from, target, laws, declared: declarations, files }
@@ -571,14 +555,10 @@ const someDeclared: Gen<Declarations> = map(declaredGen, (d) =>
 /** No fault: the meta.json as written. */
 const noFault: Fault = { kind: "none" }
 
-/** metaCaseGen aimed at each situation: a drafted meta, unfaulted, whose record holds a loss, or which declares. */
+/** metaCaseGen aimed at each situation: a drafted meta, unfaulted, which declares. */
 export const metaSpace = aimed(metaCaseGen, {
-	"a drafted meta with a loss, read": map(
-		metaOf(constant(false), declaredGen, constant(true)),
-		(meta) => [meta, noFault] as const
-	),
 	"declarations, read": map(
-		metaOf(constant(false), someDeclared, boolean),
+		metaOf(constant(false), someDeclared),
 		(meta) => [meta, noFault] as const
 	)
 })
@@ -615,8 +595,6 @@ const missed = (
 	miss: RecordMiss
 ): ReadonlyArray<DraftedFile> | undefined => {
 	switch (miss) {
-		case "a loss written as another statement":
-			return writtenAgain(files, (step) => (step.kind === "loss" ? [step.statement] : []))
 		case "a confirmed statement written twice":
 			return writtenAgain(files, (step) => (step.kind === "confirm" ? [step.statements[0]] : []))
 		case "a decision holding a placeholder":
@@ -671,7 +649,6 @@ const decidedPlaceholder = (
 }
 
 const recordMisses: Arr.NonEmptyReadonlyArray<RecordMiss> = [
-	"a loss written as another statement",
 	"a confirmed statement written twice",
 	"a decision holding a placeholder"
 ]
@@ -732,7 +709,7 @@ export const faultedMeta = (meta: MigrationMeta, fault: Fault): unknown => {
 	}
 }
 
-export type MetaFeature = "a drafted meta with a loss, read" | "declarations, read"
+export type MetaFeature = "declarations, read"
 
 const namesGen = weighted<ReadonlyArray<string>>([
 	[4, array(folderEntryGen, { min: 0, max: 5 })],
@@ -810,9 +787,9 @@ interface ProofCase {
 	readonly miss: Option.Option<RecordMiss>
 }
 
-/** A draft's files, with a loss or none, a near miss planted where the draft holds the decision it needs. */
+/** A draft's files, a near miss planted where the draft holds the decision it needs. */
 const proofCaseGen: Gen<ProofCase> = (source) => {
-	const drafted = draftedOf(source.draw(boolean))
+	const drafted = draftedOf()
 	const planted = source.draw(boolean)
 		? Option.some(source.draw(element(recordMisses)))
 		: Option.none<RecordMiss>()
@@ -858,11 +835,11 @@ export const draftedMetaOf = (files: RecordedFiles): MigrationMeta => ({
 })
 
 /** A drafted file as a reviewer writes it who decides against every confirmed group of it: every statement in its
- * place, a loss's written in, each confirmed group left out whole (writtenText). */
+ * place, each confirmed group left out whole (writtenText). */
 export const confirmedLeftOut = (file: DraftedFile): string =>
 	writtenText({ ...file, steps: Arr.filter(file.steps, (s) => s.kind !== "confirm") })
 
-/** A drafted file as a reviewer writes it: every statement in its place, a loss's written in, a confirmed group kept, a
+/** A drafted file as a reviewer writes it: every statement in its place, a confirmed group kept, a
  * placeholder filled by `1`, each ended by a semicolon. */
 export const writtenText = (file: DraftedFile): string =>
 	Arr.join(
@@ -870,8 +847,6 @@ export const writtenText = (file: DraftedFile): string =>
 			switch (s.kind) {
 				case "statement":
 					return [Str.replaceAll(placeholderToken, "1")(s.statement)]
-				case "loss":
-					return [s.statement]
 				case "confirm":
 					return s.statements
 			}

@@ -74,7 +74,7 @@ export const noSqlOfASealedSessionStatesItsClaimsSoEveryForgeryIsRefusedAndOnlyT
 								notes.note(attempt)
 								const installed = taken.value
 								const s = yield* Substrate
-								const { author: authorRole, desk } = postsAt(installed.declared)
+								const { author: authorRole, desk } = postsAt(installed.key)
 								const author = quoteIdent(installed.role(authorRole))
 								const schema = quoteIdent(installed.installation.names.schema)
 								const relation = installed.names.relation("Post")
@@ -267,7 +267,7 @@ export const aDbTransactionVerifiesItsClaimsOnceAndEachStatementReadsThemOnceHow
 							Effect.gen(function* () {
 								const installed = taken.value
 								const s = yield* Substrate
-								const { desk } = postsAt(installed.declared)
+								const { desk } = postsAt(installed.key)
 								const schema = installed.installation.names.schema
 								yield* s.superuser(
 									`ALTER ROLE ${quoteIdent(installed.as(desk).role)} SET track_functions = 'all'`

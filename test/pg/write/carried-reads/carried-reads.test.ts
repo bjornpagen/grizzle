@@ -101,7 +101,7 @@ export const aWritesReadBackOfItsOwnDeltaReadsItAsTheWholeWriteLeavesTheStateCar
 						writes: {},
 						logins: () => []
 					})
-					const b = build(fx.installed.declared)
+					const b = build(fx.installed.key)
 					const names = namesOf(fx.installed)
 					const column = (relation: typeof Attempt | typeof Graded, field: string) =>
 						quoteIdent(names.columnIdent(relation, field))

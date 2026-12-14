@@ -37,6 +37,7 @@ import {
 	testCompile,
 	fixtureInstallation
 } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { checking, owning } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
@@ -71,7 +72,7 @@ export const aKeyGenerationIsAColumnGrizzleWritesProvedByItsKeysCheckAndEveryWri
 					const keyed = schemaOf(primary)
 					const owned = owning(keyed.s)
 					const installation = succeeded(
-						fixtureInstallation(owned, installOptions(owned, "pinned")),
+						fixtureInstallation(owned, installOptions(owned, testKey, "pinned")),
 						"R's installation"
 					)
 					const table = defined(

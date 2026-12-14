@@ -231,7 +231,7 @@ export default defineGate({
 				writes: { Coded: "insert", Item: "insert", Note: "insert", Tag: "insert" },
 				logins: () => []
 			})
-			const S = build(fx.installed.declared)
+			const S = build(fx.installed.key)
 			const I = fx.table("Item")
 			const c = (rel: string, f: string) => fx.column(rel, f)
 			const itemKey = namesOf(fx.installed).primaryKeyLaw(Item)

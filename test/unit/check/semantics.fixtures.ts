@@ -43,7 +43,12 @@ import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import { decodedMember, f, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
-import { installationOf, localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
+import {
+	atTestKey,
+	installationOf,
+	localVectorSchema,
+	productionNames
+} from "#test/support/kernel/naming.ts"
 import { int4Type, wideNumericType } from "#test/support/oracle/gen/domain.ts"
 import type { GenSchema } from "#test/support/oracle/gen/schema.ts"
 import type { Param, ProgramRead, Rule } from "#test/support/oracle/public/program.ts"
@@ -278,9 +283,9 @@ export const memberLocOf = (
 }
 
 /** The names a checked query of Lab lowers under: production's stand-ins for its relations and its codes. */
-const labNames = installationOf(Lab, { kind: "declared" }).names
+const labNames = installationOf(Lab, atTestKey).names
 export const checkedNames = Object.freeze({
-	...productionNames("lab", { kind: "declared" }, localVectorSchema, labNames.codes),
+	...productionNames("lab", atTestKey, localVectorSchema, labNames.codes),
 	domain: labNames.domain
 })
 

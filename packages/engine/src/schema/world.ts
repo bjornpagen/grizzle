@@ -814,7 +814,7 @@ export const roleBuilder = <
 		desc: admitted.desc,
 		content: admitted.level
 	})
-	recordRole(value, theoryRole(admitted.desc))
+	recordRole(value, (key) => theoryRole(admitted.desc, key))
 	return value
 }
 
@@ -1128,7 +1128,7 @@ export const loginBuilder = <
 		},
 		desc: desc
 	})
-	recordLogin(value, loginStem(desc))
+	recordLogin(value, (key) => loginStem(desc, key))
 	for (const r of roles) {
 		const loginRole: AnyLoginRole = Object.freeze({
 			...builtMark,

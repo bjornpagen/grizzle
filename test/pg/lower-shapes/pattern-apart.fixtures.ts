@@ -170,7 +170,7 @@ export const runApart = (
 		yield* standIn(session, load, c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, store, []),
+			fullWorldRole(store, []),
 			matched,
 			"the matched entries"
 		)

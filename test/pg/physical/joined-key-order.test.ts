@@ -232,7 +232,7 @@ export const aReadOrderedByAKeyItJoinsToALaterRelationSortsNothing = property.ex
 							{ label: "joined_key_order", ambient: ordinarySession }
 						)
 						const installed = generated.installed
-						const built = schemaOf(c)(installed.declared)
+						const built = schemaOf(c)(installed.key)
 						const read = yield* servedRead(
 							installed,
 							fullWorld(built.schema, built.programs, []).server.roles.app,

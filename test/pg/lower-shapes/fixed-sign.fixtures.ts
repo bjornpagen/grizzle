@@ -129,7 +129,7 @@ export const runSigned = (clone: RolledBack<Generated>, c: SignCase, k: Case<Sig
 		const session = caseTransaction(connection)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Signs, []),
+			fullWorldRole(Signs, []),
 			signedRead,
 			"the signed readings"
 		)

@@ -65,7 +65,7 @@ export const aServedProgramsCallsAnswerPostgresqlsOwnRowsOfThem = property.explo
 						const installed = taken.value.installed
 						yield* loadMigrated(installed, factsOf(c))
 						const expected = yield* oracleRows(substrate.admin, installed.schema)
-						const world = worldOf(c.language, installed.declared)
+						const world = worldOf(c.language, installed.key)
 						yield* withServedDb(
 							installed,
 							world.server.roles.app,

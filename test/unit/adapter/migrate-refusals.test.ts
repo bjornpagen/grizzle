@@ -20,6 +20,7 @@ import { ServerError, unsaid } from "#adapter/errors/failures.ts"
 import { MigrateError, StatementFailed } from "#adapter/migrate/errors.ts"
 import { migrateFix } from "#cli/refusals.ts"
 import { catalogDeparted, type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 
 type Refused =
 	| "a drop of something in use"
@@ -35,7 +36,7 @@ const stopTheLeader = "stop the leaders of the deployment before this one"
 /** The refusal of statement 1 of a folder's first file with `sqlstate`, the server's report naming nothing else. */
 const refusedWith = (sqlstate: Sqlstate): StatementFailed =>
 	new StatementFailed({
-		schema: "s",
+		key: parsedKey("s"),
 		folder: "1_f",
 		file: "01-setup.sql",
 		statement: 1,

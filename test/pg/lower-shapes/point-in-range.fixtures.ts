@@ -208,12 +208,7 @@ export const runStayed = (clone: RolledBack<Generated>, c: Stayed, k: Case<Point
 		const session = caseTransaction(connection)
 		yield* standIn(session, loaded(session, installed, c), c.state)
 		const what = `the pairs of a stay and a point it holds, read by ${c.program}`
-		const read = yield* servedRead(
-			installed,
-			fullWorldRole(installed, Stored, []),
-			programs[c.program],
-			what
-		)
+		const read = yield* servedRead(installed, fullWorldRole(Stored, []), programs[c.program], what)
 		const plan = yield* servedRun(session, read, {})
 		const rows = yield* connection.queryValues(read.statement.sql, read.params({}))
 		const nodes = Arr.fromIterable(planNodes(plan)).length

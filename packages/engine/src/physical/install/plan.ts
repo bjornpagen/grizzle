@@ -1,6 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
-	headNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray,
@@ -14,9 +13,10 @@ import { catchRefusal, metFirst, settled, unwrap } from "#compiler/core/canonica
 import type { CompileError } from "#compiler/core/errors.ts"
 import {
 	type DeclaredName,
-	type Identity,
 	identifierOf,
+	type Identity,
 	identity,
+	type InstallationKey,
 	type ParamPlace,
 	paramPlaceText
 } from "#compiler/core/identity.ts"
@@ -380,12 +380,12 @@ export interface DescribedLaw<
 /** What an installation's plan reads of its settings (InstallSettings): each level's PostgreSQL schema, the vector
  * extension's schema, and the logins whose roles' views and context fields its text and declared domains type. The
  * owner and the extension schema are its DDL's alone (physical/install/compile.ts). */
-export type PlanSettings = Pick<InstallSettings, "levels" | "vectorSchema" | "logins">
+export type PlanSettings = Pick<InstallSettings, "key" | "vectorSchema" | "logins">
 
-/** The plan settings of a fresh installation of `owned`: each level under its declared name's identity
- * (installationsOf), the vector extension in vector_ext, and no login. */
-export const freshPlanSettings = (owned: Owned): PlanSettings => ({
-	levels: installationsOf(owned),
+/** The plan settings of a fresh installation in the installation of key `key`: the vector extension in vector_ext, and
+ * no login. */
+export const freshPlanSettings = (key: InstallationKey): PlanSettings => ({
+	key,
 	vectorSchema: "vector_ext",
 	logins: []
 })
@@ -746,6 +746,7 @@ export const planInstallation = (
 ): Result.Result<InstallPlan, CompileError> =>
 	catchRefusal((): InstallPlan => {
 		const { owned, model, codes, closed } = basis
+		const levels = unwrap(installationsOf(owned, settings.key))
 		const roles = settings.logins.flatMap((l) => l.roles)
 		const checked = model.checked
 		const planned = params.kind === "planned" ? params.types : noServedTypes
@@ -755,7 +756,7 @@ export const planInstallation = (
 			login,
 			roles: login.roles.map((role) => {
 				return unwrap(
-					Result.flatMap(namedRole(role, levelSchemasOf(owned, settings.levels)), (named) =>
+					Result.flatMap(namedRole(role, levelSchemasOf(owned, settings.key, levels)), (named) =>
 						checkedRole(checked, named)
 					)
 				)
@@ -788,7 +789,8 @@ export const planInstallation = (
 		const names = installNames({
 			owned,
 			canonical: (relation) => checked.canonicalOf(relation),
-			levels: settings.levels,
+			key: settings.key,
+			levels,
 			vectorSchema: settings.vectorSchema,
 			textNamed:
 				params.kind === "unserved"
@@ -807,10 +809,7 @@ export const planInstallation = (
 			define: declaredDomainDigest,
 			codes,
 			spellings: installedSpellings(codes.spellings, [owned.relations, owned.statements]),
-			closed: qualifiedClosed(
-				identifierOf(identity.internals(headNonEmpty(settings.levels))),
-				closed
-			),
+			closed: qualifiedClosed(identifierOf(identity.internals(settings.key)), closed),
 			closedRelations: new Map(closedRelationsOf(model).map((r) => [r.name, r] as const)),
 			closedTable: checked.closedTable(),
 			selectionKeys: selectionKeysOf(model.natives),

@@ -1,0 +1,66 @@
+{
+	"slice": "w-rules-ddl-1",
+	"status": "exhausted",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "Every judge-held rule gets a block per touched side (rules.ts addRules probedBlocks/unitBlock via judgedBy); a block is dropped only where loweredJudged proves the query `none` (logical/needs.ts never: a closed relation of no row, which only a schema change alters, recompiling the judge). judgedTables gives every table a rule's touches name a side, and the capture (part 2) fires on INSERT, UPDATE (image change) and DELETE, MERGE and ON CONFLICT included. Only TRUNCATE escapes: see w-ddl-stored#own-1."
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "Probes run over the netted delta of each side touches names (added: INSERT/UPDATE news; removed: DELETE/UPDATE olds), negation polarity flipping sides (query.ts occurrencesOf); a whole rule reads every unit any delta of its holders names, news and olds alike (unitBlock, callRuns anyHolds). A side's image is key + every column read (deltas.ts imageOf), so an UPDATE moving a row in or out of a selection or across units is captured on both sides."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "Probes read the state the transaction leaves at COMMIT (or at statement end after SET CONSTRAINTS ALL IMMEDIATE, each statement's rows judged once on the state then); extra rows in a region (olds not netted where a part reads olds without news) only probe more, each probe testing current state, so they refuse nothing lawful. Upkeeps run in strata (stratumOf over theory.upkeeps, which is level-ordered, analysis/theory/theory.ts #upkeeps) before rules, so a rule reads current stored tables."
+		}
+	],
+	"findings": [
+		{
+			"id": "own-1",
+			"title": "Docs describe a removed judge mechanism: per-session temporary tables and a stand-up function (55Z03), which the code no longer has",
+			"location": "docs/schema.md :: Rules over queries 'What PostgreSQL gets'; docs/access.md :: 55Z03 row, 'The rule judge's session tables are its own', role grants 'EXECUTE on the stand-up'; sql/build.ts :: calledAlone",
+			"verdict": "PROVED",
+			"severity": "other",
+			"evidence": "rules.ts addRules (header lines ~1150-1175) and the code: the log is one UNLOGGED installation table made by the migration (createJudgeLog, revokedFromPublic ALL), slot keyed by pg_current_xact_id(); no stand-up function exists (grep '__stand|addStandUps|stand-up' over packages/engine/src finds only sql/build.ts:1378's comment naming the nonexistent rules.ts addStandUps). Yet docs/schema.md:71-73 and :1020-1053 describe ON COMMIT PRESERVE ROWS temporary tables made by a per-table SECURITY DEFINER stand-up, docs/access.md:307 lists SQLSTATE 55Z03 for a session that did not stand up, :411-421 describes the marker/sentinel defence, :476-477 lists an EXECUTE grant on the stand-up. A direct-SQL operator following access.md would look for a `__stand_<table>` function that grizzle names does not list.",
+			"disposition": "Record",
+			"files": ["docs/schema.md", "docs/access.md", "packages/engine/src/sql/build.ts"],
+			"fix": "Rewrite those paragraphs to state the current mechanism (one UNLOGGED log and per-table rows tables, slot by 64-bit xact id, no session setup), delete the 55Z03 row, the stand-up grant bullet and the marker paragraph, and fix calledAlone's comment to name its real caller (immutable.ts dataStepBracket recheck).",
+			"witness": "test/unit/dev/old-names.test.ts style docs check: no doc names `stand-up`/`__stand_`/55Z03 while no such object is emitted; red at fb02f4a4 on docs/access.md:307."
+		},
+		{
+			"id": "own-2",
+			"title": "A probe or guard compiled `none` silently drops a law's block",
+			"location": "packages/engine/src/physical/ddl/rules.ts :: probedBlocks / loweredJudged",
+			"verdict": "DISPROVED",
+			"severity": "other",
+			"evidence": "loweredJudged returns none only where needsOf(root) is empty, i.e. the rewritten query needs a closed relation of no row (rules.ts Compiled doc, logical/needs.ts never). Closed rows are compiled into the schema; a change of them is a schema change that recompiles the judge, and a data step's recheck checks every rule over a closed relation (recheck.ts addDataStepRecheck). The guard being none implies the guarded probe reads the same empty closed relation.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/physical/ddl/rules.ts"]
+		},
+		{
+			"id": "own-3",
+			"title": "The judge's SECURITY DEFINER functions resolve names through pg_temp a caller controls",
+			"location": "packages/engine/src/physical/ddl/definer.ts :: definerTrigger (search_path pg_catalog, pg_temp)",
+			"verdict": "DISPROVED",
+			"severity": "security",
+			"evidence": "pg_temp is listed last and PostgreSQL never searches pg_temp for functions or operators; every relation and type the judge, captures and probes name is schema-qualified (deltaArrayType installedTypes, objectName(b.schema,...), b.names.relation), so a caller's temporary table cannot shadow one.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/physical/ddl/definer.ts"]
+		},
+		{
+			"id": "own-4",
+			"title": "A migration's check of a new rule starts only from anchor tables, missing violations a rule finds with them empty",
+			"location": "packages/engine/src/physical/ddl/rules.ts :: everyRowCheck",
+			"verdict": "DISPROVED",
+			"severity": "refusal",
+			"evidence": "everyRowStarts names the tables each breaking arm's facts are anchored in; an arm reading closed rows alone or a stored relation is `standing` and always runs (EveryRowStarts standing), so a violation whose facts need no anchor row is still checked; with every anchor empty the breaking side has no fact, so no violation exists.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/physical/ddl/rules.ts"]
+		}
+	]
+}

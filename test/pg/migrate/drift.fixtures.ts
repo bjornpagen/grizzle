@@ -22,6 +22,7 @@ import {
 	repairStatements
 } from "#test/support/drift/hand-change.ts"
 import { installedSchemas } from "#test/support/install-migrate.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { draftActions, draftFiles, reviewedStatements } from "#test/support/migrate/review.ts"
 import {
 	planOf,
@@ -130,7 +131,8 @@ export const driftCase = (p: RenamedPath, c: DriftCase, notes: Case<DriftFeature
 	Effect.scoped(
 		Effect.gen(function* () {
 			const substrate = yield* Substrate
-			const x = yield* substrate.schema({ create: false, label: "drift_x" })
+			const xName = yield* substrate.schema({ create: false, label: "drift_x" })
+			const x = parsedKey(xName)
 			const login = yield* ambientOwner(
 				ordinarySession,
 				Arr.dedupe(
@@ -168,7 +170,7 @@ export const driftCase = (p: RenamedPath, c: DriftCase, notes: Case<DriftFeature
 						return fateOf(change, stepFiles(w, at + 1)).kind === c.aim.fate
 				}
 			}
-			const changes = yield* handChangesOf(x, x, c.picks[2])
+			const changes = yield* handChangesOf(x, w.schema, xName, c.picks[2])
 			let made = chosenChange(changes, aimed, [c.picks[0], c.picks[1]])
 			yield* run(changeStatements(made))
 			for (let k = at; k < migrations; k++) {

@@ -786,7 +786,7 @@ const filled = (
 			Effect.map(
 				servedRead(
 					installed,
-					fullWorldRole(installed, ledger.Ops, [Session]),
+					fullWorldRole(ledger.Ops, [Session]),
 					ledger.reads[read],
 					`learner 1's ${read}`
 				),

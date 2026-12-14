@@ -21,7 +21,6 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { generatedTemplate } from "#test/support/install-migrate.ts"
-import { rebuild } from "#test/support/installed.ts"
 import type { FactSet } from "#test/support/oracle/install/load.ts"
 
 const Label = str.regex("^[a-z]{1,4}$")
@@ -107,10 +106,7 @@ export const familyTemplate = generatedTemplate({
 	declaredIn: import.meta,
 	name: "family read back by a reader",
 	content: { schema: "Family", logins: ["reader_app, reading the family back by a ChangeSet"] },
-	build: (name) => {
-		const named = rebuild(Family, name)
-		return { schema: named, logins: [readerApp(named)] }
-	},
+	build: () => ({ schema: Family, logins: [readerApp(Family)] }),
 	ambient: ordinarySession
 })
 

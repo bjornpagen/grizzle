@@ -128,7 +128,7 @@ export const runDrafted = (drawn: Drawn, c: Case<GroupReadFeature>) =>
 		const config = yield* Effect.flatMap(
 			resolveConfig(
 				defineConfig({
-					installations: () => Promise.resolve({ schemas: [S], logins: [app] }),
+					installations: { t: () => Promise.resolve({ schema: S, logins: [app] }) },
 					migrations: "migrations",
 					rolePrefixBytes: 0,
 					planAdvice: "pinned",
@@ -141,13 +141,7 @@ export const runDrafted = (drawn: Drawn, c: Case<GroupReadFeature>) =>
 		const configured = defined(config.schemas[0], "the configured schema")
 		const compiled = yield* Effect.fromResult(compileSchema(configured))
 		const draft = yield* Effect.result(
-			draftSchema(
-				compiled,
-				emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-				[],
-				noDeclarations,
-				silentPhases
-			)
+			draftSchema(compiled, emptySnapshot(configured.key), noDeclarations, silentPhases)
 		)
 		if (drawn.held === "held") {
 			assert.ok(

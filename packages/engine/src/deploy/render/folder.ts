@@ -1,7 +1,7 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
+import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { isAsciiDigit, isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { nominal } from "#compiler/core/brand.ts"
 import { catchRefusal, everyProperty, unwrap } from "#compiler/core/canonical.ts"
@@ -34,7 +34,6 @@ import {
 	reviewerRecheckMarker,
 	type StatementDigest,
 	type StatementToken,
-	splitStatements,
 	statementDigest,
 	statementTokens,
 	writtenAs
@@ -62,16 +61,6 @@ export type FolderNaming =
 	| { readonly kind: "named"; readonly name: MigrationName }
 	| { readonly kind: "derived" }
 
-/** What a loss loses, by printed name: the rows of the abandoned schemas a schema's first migration leaves behind,
- * each with its directory. */
-export interface MetaLosses {
-	readonly schema: string
-	readonly abandoned: NonEmptyReadonlyArray<{
-		readonly schema: string
-		readonly directory: string
-	}>
-}
-
 /** One step of a drafted file, every statement in its place, each statement by `S`:
  * - `statement`: a drafted statement, the reviewer's to keep, edit or fill, by its text as the file spells it from its
  *   first token: one that holds a placeholder, which a written statement fills by any value (markers.ts writtenAs), as
@@ -79,16 +68,14 @@ export interface MetaLosses {
  * - `digest`: any other drafted statement by the digest of its tokens (markers.ts statementDigest), which a written
  *   statement's tokens give, under the encoding its folder was drafted under, exactly when it is written as drafted
  *   (markers.ts recordsDigest);
- * - `loss`: a statement that loses stored data no declaration names, decided by being written in, by its text;
  * - `confirm`: statements kept whole or removed whole, by their texts.
  *
- * Every reader of a statement's text keeps it: a decision's, which `grizzle check` reads a review's decision by
- * (lossDecisions), and one a reviewer fills. Every other is recorded by its digest alone (provedRecord). meta.json
+ * Every reader of a statement's text keeps it: a confirmed one, which a review decides by keeping, and one a reviewer
+ * fills. Every other is recorded by its digest alone (provedRecord). meta.json
  * records each statement by its text (MetaStep); its readers read each text once (ReadStep). */
 type Step<S> =
 	| { readonly kind: "statement"; readonly statement: S }
 	| { readonly kind: "digest"; readonly digest: StatementDigest }
-	| { readonly kind: "loss"; readonly loses: MetaLosses; readonly statement: S }
 	| { readonly kind: "confirm"; readonly statements: NonEmptyReadonlyArray<S> }
 
 /** A step as meta.json records it (Step), each statement by its text. */
@@ -210,9 +197,6 @@ const spell = (text: string): Spelled => ({ text, tokens: statementTokens(text) 
 /** A step of the record, read (Step): each statement recorded by its text read once (Spelled), a digest as recorded. */
 type ReadStep = Step<Spelled>
 
-/** A loss of the record, read (ReadStep). */
-export type ReadLoss = Extract<ReadStep, { readonly kind: "loss" }>
-
 /** The step `s` with each statement of it `f`'s, a digest as it is. */
 const mapStep = <A, B>(s: Step<A>, f: (statement: A) => B): Step<B> => {
 	switch (s.kind) {
@@ -220,8 +204,6 @@ const mapStep = <A, B>(s: Step<A>, f: (statement: A) => B): Step<B> => {
 			return { kind: "statement", statement: f(s.statement) }
 		case "digest":
 			return s
-		case "loss":
-			return { kind: "loss", loses: s.loses, statement: f(s.statement) }
 		case "confirm":
 			return { kind: "confirm", statements: mapNonEmpty(s.statements, (x) => f(x)) }
 	}
@@ -235,20 +217,19 @@ declare const decisionRecordBrand: unique symbol
 
 /** A drafted folder's decisions, as generate proves them (provedRecord) and as its meta.json's record reads
  * (decisionRecord), which the seal carries the proof of since: every statement whose presence decides something, a
- * loss's statement or a confirmed statement, is written unlike every other recorded statement, so a review's text
+ * confirmed statement, is written unlike every other recorded statement, so a review's text
  * tells each decision apart. */
 export type DecisionRecord = RecordBody & { readonly [decisionRecordBrand]: true }
 
 const proved = nominal<RecordBody, DecisionRecord>()
 
-/** Where a drafted statement stands in its file: a statement, the reviewer's to keep, edit or fill; a loss's; or a
- * confirmed one. A loss's and a confirmed one decide something by their presence. */
-type SiteRole = "statement" | "loss" | "confirm"
+/** Where a drafted statement stands in its file: a statement, the reviewer's to keep, edit or fill; or a confirmed one,
+ * which decides something by its presence. */
+type SiteRole = "statement" | "confirm"
 
 /** Each role as a refusal names a statement of it. */
 const roleText: { readonly [R in SiteRole]: string } = {
 	statement: "a statement",
-	loss: "the statement of a data loss",
 	confirm: "a confirmed statement"
 }
 
@@ -260,7 +241,7 @@ type DraftedStatement =
 	| { readonly shape: "concrete"; readonly spelled: Spelled; readonly digest: StatementDigest }
 
 /** A drafted statement whose presence decides something: a concrete one (DraftedStatement), as every decision the diff
- * drafts is, a loss its schema's CREATE SCHEMA and a confirmed group its aside renames (deploy/diff/diff.ts). */
+ * drafts is, a confirmed group its aside renames (deploy/diff/diff.ts). */
 type Decision = Extract<DraftedStatement, { readonly shape: "concrete" }>
 
 /** A drafted statement's text read once (DraftedStatement): its tokens, and its digest where it holds no placeholder. */
@@ -277,7 +258,7 @@ const decidingStatement = (text: string): Decision => {
 	const statement = draftedStatement(text)
 	if (statement.shape === "template") {
 		return defect(
-			`a decision's statement, a loss's or a confirmed one, holds no placeholder: ${text} holds one`
+			`a decision's statement, a confirmed one, holds no placeholder: ${text} holds one`
 		)
 	}
 	return statement
@@ -286,7 +267,6 @@ const decidingStatement = (text: string): Decision => {
 /** A drafted step read once: each statement classified (DraftedStatement), a decision's as one (Decision). */
 type ClassifiedStep =
 	| { readonly kind: "statement"; readonly statement: DraftedStatement }
-	| { readonly kind: "loss"; readonly loses: MetaLosses; readonly statement: Decision }
 	| { readonly kind: "confirm"; readonly statements: NonEmptyReadonlyArray<Decision> }
 
 /** A drafted step read once (ClassifiedStep). */
@@ -294,8 +274,6 @@ const classifiedStep = (s: DraftedStep): ClassifiedStep => {
 	switch (s.kind) {
 		case "statement":
 			return { kind: "statement", statement: draftedStatement(s.statement) }
-		case "loss":
-			return { kind: "loss", loses: s.loses, statement: decidingStatement(s.statement) }
 		case "confirm":
 			return { kind: "confirm", statements: mapNonEmpty(s.statements, decidingStatement) }
 	}
@@ -312,18 +290,16 @@ const classifiedFile = (f: DraftedFile): FileRecord<ClassifiedStep> => ({
 /** A drafted statement where it stands: its file, its role (SiteRole), and the statement, a decision's a Decision. */
 type Site =
 	| { readonly file: string; readonly role: "statement"; readonly statement: DraftedStatement }
-	| { readonly file: string; readonly role: "loss" | "confirm"; readonly statement: Decision }
+	| { readonly file: string; readonly role: "confirm"; readonly statement: Decision }
 
 /** A site whose statement decides something. */
-type DecidingSite = Extract<Site, { readonly role: "loss" | "confirm" }>
+type DecidingSite = Extract<Site, { readonly role: "confirm" }>
 
 /** A drafted step's statements where they stand in the file `file` (Site). */
 const stepSites = (file: string, s: ClassifiedStep): ReadonlyArray<Site> => {
 	switch (s.kind) {
 		case "statement":
 			return [{ file, role: "statement", statement: s.statement }]
-		case "loss":
-			return [{ file, role: "loss", statement: s.statement }]
 		case "confirm":
 			return s.statements.map((statement): Site => ({ file, role: "confirm", statement }))
 	}
@@ -381,8 +357,6 @@ const recordedStep = (s: ClassifiedStep): ReadStep => {
 			return s.statement.shape === "template"
 				? { kind: "statement", statement: s.statement.spelled }
 				: { kind: "digest", digest: s.statement.digest }
-		case "loss":
-			return { kind: "loss", loses: s.loses, statement: s.statement.spelled }
 		case "confirm":
 			return { kind: "confirm", statements: mapNonEmpty(s.statements, (x) => x.spelled) }
 	}
@@ -446,40 +420,6 @@ const decisionRecord = (files: RecordedFiles): DecisionRecord =>
 		}))
 	})
 
-/** What a loss loses, as a refusal names it. */
-export const lossText = (loses: MetaLosses): string =>
-	`the rows of ${loses.abandoned.map((a) => `the schema ${a.schema} (${a.directory})`).join(" and ")}, which the configuration no longer lists, left behind as ${loses.schema} starts empty`
-
-/** How the reviewer decided a loss, read from its file: its statement written in, so the data is lost, or left out,
- * unresolved. */
-export type LossDecided =
-	| { readonly kind: "lost"; readonly file: string; readonly loss: ReadLoss }
-	| { readonly kind: "unresolved"; readonly file: string; readonly loss: ReadLoss }
-
-/** Each loss of a record as a reviewed folder decides it (LossDecided): the statements of each file that records a
- * loss read as PostgreSQL's scanner reads them, a file deleted whole holding none, and no other file read. Sound by the
- * record's proof: no other recorded statement is written as a loss's. */
-export const lossDecisions = (
-	record: DecisionRecord,
-	files: ReadonlyArray<{ readonly name: string; readonly text: TextChunks }>
-): ReadonlyArray<LossDecided> =>
-	record.files.flatMap((file) => {
-		const losses = file.steps.flatMap((s) => (s.kind === "loss" ? [s] : []))
-		if (losses.length === 0) {
-			return []
-		}
-		const reviewed = files.find((f) => f.name === file.name)
-		const held =
-			reviewed === undefined
-				? []
-				: splitStatements(new ChunkView(reviewed.text)).map((x) => statementTokens(x))
-		return losses.map((loss): LossDecided => ({
-			kind: held.some((h) => writtenAs(loss.statement.tokens, h)) ? "lost" : "unresolved",
-			file: file.name,
-			loss
-		}))
-	})
-
 /** A recorded statement as a written one is held to: by its text read once (Spelled), or by its tokens' digest. */
 type RecordedStatement =
 	| { readonly kind: "spelled"; readonly spelled: Spelled }
@@ -489,7 +429,6 @@ type RecordedStatement =
 const stepStatements = (s: ReadStep): ReadonlyArray<RecordedStatement> => {
 	switch (s.kind) {
 		case "statement":
-		case "loss":
 			return [{ kind: "spelled", spelled: s.statement }]
 		case "digest":
 			return [s]
@@ -789,10 +728,9 @@ interface MigrationFile {
  * name (`laws`, FolderLaws), by which `grizzle migrate` names the law a refused constraint reports, each folder by its
  * own. A drafted folder records the renames,
  * drops and writes it was drafted under (`declared`, DraftedMeta) and its decision record in `files`: every drafted statement of every
- * file in draft order, each group of statements the reviewer confirms as one, and each statement that loses stored
- * data no declaration names, with what it loses, each by its text, as is each statement holding a placeholder, and
- * every other statement by its tokens' digest (MetaStep). So `grizzle check` reads back that every loss is decided
- * (lossDecisions), and `grizzle migrate` how a file stands as recorded (recordedStanding), comparing statements as
+ * file in draft order, each group of statements the reviewer confirms as one by its texts, as is each statement
+ * holding a placeholder, and every other statement by its tokens' digest (MetaStep). So `grizzle migrate` reads how a
+ * file stands as recorded (recordedStanding), comparing statements as
  * PostgreSQL's scanner reads them (`writtenAs`, recordsDigest). A custom migration drafts nothing, so it has no
  * record: grizzle does not read its hand-written statements. */
 export interface MigrationFolder {

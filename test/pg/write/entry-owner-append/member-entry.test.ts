@@ -88,7 +88,7 @@ export const aFamilysMembersInsertedThroughAClaimsEntryAreWrittenBesideTheirOwne
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
-								const at = memberEntryAt(m.declared)
+								const at = memberEntryAt(m.key)
 								const s = yield* Substrate
 								const reader = yield* s.session({ ...ownerSession(), label: "member entry" })
 								const names = namesOf(m)

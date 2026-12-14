@@ -18,7 +18,6 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Option, pipe, Record as Rec, String as Str } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { literalDescShape } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -29,7 +28,7 @@ import { irLiteral } from "#compiler/scalar/compute/literal.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, type FixtureSchema, testCompile } from "#test/support/compile.ts"
 import { sameIdentity } from "#test/support/kernel/identity.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { testSchema } from "#test/support/kernel/naming.ts"
 import { isRange, valueText } from "#test/support/laws/model.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import {
@@ -1017,9 +1016,9 @@ export const described = (x: unknown): string => Formatter.format(x)
 export const stateOf = (reality: HostState): ModelState => ({
 	install: docsInstall,
 	names: {
-		installation: identity.schema(parsedSchemaName("docs")),
+		installation: testSchema("docs"),
 		schema: "docs",
-		levels: [identity.schema(parsedSchemaName("docs"))],
+		levels: [testSchema("docs")],
 		tables: {},
 		columns: {},
 		primaryKeys: {},

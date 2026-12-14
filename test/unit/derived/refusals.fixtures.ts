@@ -48,6 +48,7 @@ import {
 } from "#test/support/fixtures/ir/desc.ts"
 import { ReportsDesc, WorkDesc } from "#test/support/fixtures/ir/work.ts"
 import { idDesc } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import {
 	type CaseSketch,
 	type GenSchema,
@@ -216,7 +217,9 @@ export const lawOf = (
 export const entries = (desc: SchemaDesc): ReadonlyArray<Result.Result<unknown, CompileError>> => [
 	ownedInput(desc),
 	Result.flatMap(ownedInput(desc), (owned) => checkedReality(owned, unservedReading)),
-	Result.flatMap(ownedInput(desc), (o) => fixtureInstallation(o, installOptions(o, "pinned")))
+	Result.flatMap(ownedInput(desc), (o) =>
+		fixtureInstallation(o, installOptions(o, testKey, "pinned"))
+	)
 ]
 
 /** Every entry that reads a schema refuses it alike: the refusal, at each. */

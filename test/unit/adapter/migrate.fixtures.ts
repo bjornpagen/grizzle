@@ -18,9 +18,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, pipe, String as Str } from "effect"
 import type { FolderTexts, ParsedTarget } from "#adapter/migrate/input.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
-import { silentPhases } from "#compiler/core/phase.ts"
 import type {
 	CompleteFolder,
 	PartialFolder as PartialRecord
@@ -33,7 +31,7 @@ import {
 	parseFolderName,
 	writeMeta
 } from "#compiler/deploy/render/folder.ts"
-import { generateMigration, type GenerateResult } from "#compiler/deploy/render/generate.ts"
+import { type GenerateResult } from "#compiler/deploy/render/generate.ts"
 import {
 	confirmMarker,
 	isNoTransaction,
@@ -41,22 +39,14 @@ import {
 	placeholderMarker
 } from "#compiler/deploy/render/markers.ts"
 import type { InstallationNames } from "#compiler/deploy/render/variables.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { databaseLock } from "#compiler/sql/catalog.ts"
 import { placeholderToken, printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { f, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
-import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
-import {
-	compile,
-	draftChain,
-	draftedAt,
-	fromEmpty,
-	noDeclarations,
-	parsedMigrationName
-} from "#test/support/migrate/kit.ts"
+import { atKey, keyAt } from "#test/support/kernel/naming.ts"
+import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { draftFiles } from "#test/support/migrate/review.ts"
 import { shopV1, shopV2, shopV3, shopV3Declared } from "#test/support/unit/deploy/schemas.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -67,10 +57,10 @@ export const stemsInstallation: InstallationNames = {
 	roles: { kind: "stems" }
 }
 
-/** The schema every version of the shop is installed under, and its PostgreSQL schema. */
-const shopSchema = atName("shop")
+/** The installation every version of the shop is installed under, and its key. */
+const shopSchema = atKey("shop")
 
-export const shop = identifierOf(identity.schema(parsedSchemaName("shop")))
+export const shopKey = keyAt(shopSchema)
 
 /** A file of a folder: its name and its text. */
 interface FileText {
@@ -153,29 +143,6 @@ export const shopChain = draftChain(
 		}
 	],
 	fromEmpty
-)
-
-/**
- * A schema's first migration started beside an abandoned one: every drop is declared, so starting it empty beside the
- * schemas its directory still holds is the one loss a draft leaves undecided.
- */
-const abandoning = succeeded(
-	generateMigration(
-		{
-			previous: emptySnapshot({ schemaName: "Shop", schema: shop }),
-			installation: compile(shopV1, {
-				schema: shopSchema,
-				logins: [],
-				extensions: [],
-				codes: firstCodes
-			}),
-			declared: noDeclarations,
-			abandoned: [{ schema: "Store", directory: "store" }],
-			naming: { kind: "named", name: parsedMigrationName("step_1") },
-			ordinal: draftedAt(1)
-		},
-		silentPhases
-	)
 )
 
 /** The shop's first version's committed snapshot. */
@@ -838,8 +805,7 @@ export type InputFeature =
 /**
  * The plan (migrate/plan.ts planApply): which folders an apply runs, decided before any statement.
  *
- * Over drawn targets and ledgers: the shop's chain of three folders, or a schema's first migration beside an abandoned
- * one; which of the chain's folders the target holds, each reviewed, since a marker left or a loss undecided is the
+ * Over drawn targets and ledgers: the shop's chain of three folders; which of the chain's folders the target holds, each reviewed, since a marker left or a loss undecided is the
  * offline parse's refusal, before any plan (input.ts committedTarget); the version's snapshot it knows; a ledger whose first folders completed and whose next is
  * partial, at any of its files or, drawn apart, at one that runs outside a transaction; and a recorded file edited
  * after it ran, or a file added to a folder that completed. The partial folder's ledger rows record the draft that
@@ -854,8 +820,6 @@ export type InputFeature =
  * (none run with a statement no draft records) and the file it resumes at runs in a transaction, and is refused
  * otherwise. The latest target must then be the known snapshot's.
  */
-type ChainName = "the shop" | "a first migration beside an abandoned schema"
-
 type Edit =
 	| { readonly kind: "none" }
 	| { readonly kind: "a recorded file edited"; readonly pick: number }
@@ -873,7 +837,6 @@ type PartialDraft =
 	  }
 
 interface PlanCase {
-	readonly chain: ChainName
 	readonly held: ReadonlyArray<boolean>
 	/** The known snapshot: a version's, by its index. */
 	readonly known: number
@@ -893,8 +856,6 @@ interface PlanCase {
 		  }
 	readonly edit: Edit
 }
-
-export const chainOf = (name: ChainName) => (name === "the shop" ? shopChain : [abandoning])
 
 /**
  * Where the ledger's rows stop in a chain: after its first `complete` folders and, where a folder follows them, before
@@ -934,17 +895,10 @@ const stopGen = (drafts: ReadonlyArray<GenerateResult>): Gen<Stop> => {
 }
 
 const planCaseGen: Gen<PlanCase> = (source) => {
-	const chain = source.draw(
-		weighted<ChainName>([
-			[4, constant("the shop")],
-			[1, constant("a first migration beside an abandoned schema")]
-		])
-	)
-	const drafts = chainOf(chain)
+	const drafts = shopChain
 	const length = drafts.length
 	const stop = source.draw(stopGen(drafts))
 	return {
-		chain,
 		held: source.draw(
 			weighted<ReadonlyArray<boolean>>([
 				[3, constant(upTo(length, () => true))],
@@ -1053,7 +1007,6 @@ const redraftAt =
 		const length = shopChain.length
 		const stop = source.draw(element(stops))
 		return {
-			chain: "the shop",
 			held: upTo(length, () => true),
 			known: length - 1,
 			complete: stop.complete,
@@ -1089,7 +1042,6 @@ const shopCase =
 	(source) => {
 		const length = shopChain.length
 		return {
-			chain: "the shop",
 			held: upTo(length, () => true),
 			known: source.draw(known),
 			complete: source.draw(complete),

@@ -52,7 +52,7 @@ import { assertThat, isEmpty, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { roleNameOf } from "#adapter/served/served.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, type InstallationKey } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { grantedPrivileges } from "#compiler/physical/ddl/roles.ts"
 import {
@@ -69,7 +69,7 @@ import { checkInstalled, installedScope } from "#test/support/catalog/installed.
 import { readCatalog } from "#test/support/catalog/read.ts"
 import { type Version } from "#test/support/install-migrate.ts"
 import { migrated } from "#test/support/installed.ts"
-import { parsedName } from "#test/support/kernel/naming.ts"
+import { parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { withServedDb } from "#test/support/served-db.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -122,9 +122,11 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 					const versions = [h.start, ...h.later]
 					const substrate = yield* Substrate
 					const built: Array<Built> = []
+					const keys: Array<InstallationKey> = []
 					const version =
 						(k: Knobs) =>
 						(name: string): Version => {
+							keys.push(parsedKey(name))
 							const b = versionOf(name, k)
 							built.push(b)
 							return { schema: b.schema, logins: [b.login] }
@@ -164,7 +166,9 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 								const b = defined(built[i], `version ${i}`)
 								const found: Array<string> = []
 								for (const world of worldsOf(b)) {
-									const rows = yield* owner.values(oidQuery, [roleNameOf(world, { kind: "stems" })])
+									const rows = yield* owner.values(oidQuery, [
+										roleNameOf(world, defined(keys[0], "the installation's key"), { kind: "stems" })
+									])
 									for (const row of rows) {
 										found.push(String(row[0]))
 									}
@@ -189,7 +193,8 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 					yield* withServedDb(m, last.login.roles.viewer, {}, () => Effect.void)
 					const read = yield* readCatalog(
 						substrate.admin,
-						mapNonEmpty(m.installation.names.levels, identifierOf)
+						m.key,
+						mapNonEmpty(m.installation.names.levels, (level) => identifierOf(level))
 					)
 					assert.ok(read.kind === "present", `the migrated schema ${m.schema} is absent`)
 					assert.deepEqual(

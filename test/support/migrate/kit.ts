@@ -7,7 +7,7 @@ import type { refusalText } from "#cli/refusals.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { handleRenames } from "#compiler/deploy/diff/declared.ts"
-import type { AbandonedSchema, Declarations } from "#compiler/deploy/diff/plan.ts"
+import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import {
 	compareOrdinals,
 	type FolderOrdinal,
@@ -43,20 +43,19 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { InstallExtension } from "#compiler/physical/install/extension.ts"
 import { manifestFileName, snapshotFileName, historyOf } from "#compiler/plan/serve.ts"
 import type { AnySchema } from "#compiler/public/schema.ts"
-import { installationsOf, type OwnedLogin } from "#compiler/schema/own.ts"
+import { type OwnedLogin } from "#compiler/schema/own.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { chunked } from "#test/support/chunked.ts"
 import {
-	allocatedLevels,
 	type TestCodes,
 	firstCodes,
 	fixtureInstallation,
 	installedCodes
 } from "#test/support/compile.ts"
 import type { SchemaDesc as AuthoredSchemaDesc } from "#test/support/fixtures/ir/desc.ts"
-import { atDeclaredName, type InstalledAt } from "#test/support/kernel/naming.ts"
+import { atTestKey, type InstalledAt, keyAt, testKey } from "#test/support/kernel/naming.ts"
 import { ownedInput, owning } from "#test/support/policy.ts"
 
 /** What a deployment test compiles: a schema value, a decoded SchemaDesc, or a description authored as a fixture. */
@@ -75,7 +74,7 @@ export interface CompileOver {
 }
 /** As `grizzle generate` drafts a first installation: its declared schema, no login, no workload, a fresh one's codes. */
 export const asDrafted: CompileOver = {
-	schema: atDeclaredName,
+	schema: atTestKey,
 	logins: [],
 	extensions: [],
 	codes: firstCodes
@@ -89,14 +88,10 @@ export const compilation = (
 	over: CompileOver
 ): Result.Result<Installation, CompileError> => {
 	const owned = owning(desc)
-	const installation =
-		over.schema.kind === "declared"
-			? installationsOf(owned)
-			: allocatedLevels(over.schema.installation, owned.levels)
 	const codes = over.codes.kind === "installed" ? over.codes.codes : firstCodebook(rostersOf(owned))
 	return fixtureInstallation(
 		owned,
-		completeInstallOptions(owned, installation, over.logins, over.extensions, codes, "pinned")
+		completeInstallOptions(owned, keyAt(over.schema), over.logins, over.extensions, codes, "pinned")
 	)
 }
 
@@ -140,9 +135,7 @@ export const draftCodes = (
 		const rosters = rostersOf(owned)
 		const fates = previousRosters(previous, declared, rosters)
 		const installed = installedState(
-			previous.kind === "snapshot"
-				? previous.snapshot
-				: emptySnapshot({ schemaName: owned.name, schema: owned.name })
+			previous.kind === "snapshot" ? previous.snapshot : emptySnapshot(testKey)
 		)
 		return Result.flatMap(
 			handleRenames(installed, fates, declared, rosters, owned.name),
@@ -201,21 +194,13 @@ export const customDataStep = (
 
 /**
  * The committed snapshot a draft continues: the installation's empty snapshot, as a migrations directory without the
- * schema's folder reads, with the schemas that directory holds and the configuration no longer lists, which the CLI
- * names for a schema's first draft (cli/generate.ts abandonedSchemas); or a snapshot drafted before, whose draft
- * abandons none.
+ * installation's folder reads; or a snapshot drafted before.
  */
 export type Previous =
-	| { readonly kind: "empty"; readonly abandoned: ReadonlyArray<AbandonedSchema> }
+	| { readonly kind: "empty" }
 	| { readonly kind: "snapshot"; readonly snapshot: DeploySnapshot }
-/** The empty snapshot of a migrations directory that holds no other schema. */
-export const fromEmpty: Previous = { kind: "empty", abandoned: [] }
-/** The empty snapshot of a migrations directory that still holds `abandoned`, schemas the configuration no longer
- * lists: the draft starts the schema under the loss of their rows, a decision only the reviewer makes. */
-export const fromEmptyBeside = (abandoned: NonEmptyReadonlyArray<AbandonedSchema>): Previous => ({
-	kind: "empty",
-	abandoned
-})
+/** The empty snapshot of an installation's migrations directory. */
+export const fromEmpty: Previous = { kind: "empty" }
 /** What a draft continues from a snapshot a test holds (PriorSnapshot): the committed one, or the empty one's start. */
 export const fromSnapshot = (snapshot: PriorSnapshot): Previous =>
 	snapshot.kind === "empty" ? fromEmpty : { kind: "snapshot", snapshot }
@@ -328,15 +313,11 @@ export const generate = (input: DraftInput): Result.Result<GenerateResult, Compi
 			previous:
 				input.previous.kind === "snapshot"
 					? input.previous.snapshot
-					: emptySnapshot({
-							schemaName: input.installation.owned.name,
-							schema: input.installation.names.root
-						}),
+					: emptySnapshot(input.installation.names.key),
 			installation: input.installation,
 			declared: input.declared,
 			naming: { kind: "named", name: parsedMigrationName(input.name) },
-			ordinal: input.ordinal,
-			abandoned: input.previous.kind === "empty" ? input.previous.abandoned : []
+			ordinal: input.ordinal
 		},
 		silentPhases
 	)

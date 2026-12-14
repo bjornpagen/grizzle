@@ -181,12 +181,7 @@ export const runArms = (
 			},
 			c.state
 		)
-		const page = yield* servedPageRead(
-			installed,
-			fullWorldRole(installed, Arms, []),
-			searched,
-			"the search"
-		)
+		const page = yield* servedPageRead(installed, fullWorldRole(Arms, []), searched, "the search")
 		const codes = names.installation.names.codes
 		const params = { kind: c.kind, term: "" }
 		const byOrder = Order.combine(

@@ -112,7 +112,7 @@ export const aFunctionNamedByItsContentStandsAcrossARosterChangeExactlyWhenItsCo
 					const next = yield* draftNext(
 						m,
 						m.snapshot,
-						versionOf(m.declared, c.second, c.bound).version,
+						versionOf(m.key, c.second, c.bound).version,
 						2,
 						declarationsOf(c)
 					)

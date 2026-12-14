@@ -11,6 +11,7 @@ import { everyRow } from "#compiler/sql/requests.ts"
 import { accessKeys } from "#test/support/access-keys.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { requesting } from "#test/support/unit/physical/fixtures.ts"
 
@@ -65,7 +66,7 @@ export const boundlessLookup = (
 export const installNoted = (requests: ReadonlyArray<AccessIndexRequest>) => {
 	const owned = owning(Noted)
 	return fixtureInstallation(owned, {
-		...installOptions(owned, "pinned"),
+		...installOptions(owned, testKey, "pinned"),
 		extensions: [requesting(requests)]
 	})
 }

@@ -35,6 +35,7 @@ import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { changeSetOver as ChangeSet, changeSetDesc } from "#compiler/write/changeset/value.ts"
 import { compileChangeSet } from "#compiler/write/frontend/compile.ts"
 import { everyDerivedServed } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 
 /**
  * The served program: a read of the lesson's roots (take, enter, finish); a write whose member inserts the rows of a
@@ -334,7 +335,7 @@ export const servedReads = (c: ServedCase): Result.Result<ReadonlyArray<string>,
 		Result.flatMap(
 			installBasis(owned, firstCodebook(rostersOf(owned)), everyDerivedServed(owned, served)),
 			(basis) =>
-				Result.flatMap(baseArtifacts(basis, unserved, "pinned"), (artifacts) =>
+				Result.flatMap(baseArtifacts(basis, unserved, "pinned", testKey), (artifacts) =>
 					c.program === "read"
 						? readOf(schemaValue, program, artifacts)
 						: writeOf(program, artifacts)

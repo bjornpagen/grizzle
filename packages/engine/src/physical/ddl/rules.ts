@@ -3983,6 +3983,7 @@ export const addRules = (
 		const idAlias = names.relation({ kind: "internal", purpose: "a captured lock id" })
 		const taken = borrowQuery(
 			b.schema,
+			b.names.key,
 			[
 				{
 					kind: "logged",
@@ -4153,7 +4154,7 @@ export const addRules = (
 								of: (alias) =>
 									lockId(
 										lockTerms(j.lock, "prefix"),
-										b.schema,
+										b.names.key,
 										j.lock.unit,
 										mapNonEmpty(j.fields, (field) => {
 											const f = defined(

@@ -93,7 +93,7 @@ export const attnums = property.exhaust(finite(int(1, slack + past)), {
 					)
 					const columns = columnsOf("c", added)
 					const drafted = generate({
-						installation: compile(wide(m.declared, [...second, ...columns]), {
+						installation: compile(wide(m.key, [...second, ...columns]), {
 							...asDrafted
 						}),
 						ordinal: draftedAt(3),

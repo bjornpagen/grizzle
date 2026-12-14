@@ -29,7 +29,6 @@ import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { scalarReader } from "#compiler/codec/read.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { identity } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -79,7 +78,7 @@ import { asDataStep } from "#test/support/data-step.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { generatedDraft, noPlaceholders, type Version } from "#test/support/install-migrate.ts"
 import { migrated } from "#test/support/installed.ts"
-import { statementLawId, parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedName, statementLawId } from "#test/support/kernel/naming.ts"
 import { customDataStep, fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import {
@@ -570,7 +569,7 @@ const drafting = (sys: System, built: Built, declared: Declarations) =>
 			generatedDraft(
 				{ schema: built.version.schema, logins: built.version.logins, declarations: declared },
 				{
-					installation: identity.schema(parsedSchemaName(sys.m.declared)),
+					key: sys.m.key,
 					previous: fromSnapshot(sys.snapshot),
 					step: sys.drafts
 				},
@@ -794,7 +793,7 @@ const migrateTo = (sys: System, after: Model, reviewer: Reviewer) =>
 	Effect.gen(function* () {
 		const { g, folder, names } = yield* draftNext(
 			sys,
-			builtOf(sys.m.declared, after, liveOf(after.tier)),
+			builtOf(sys.m.key, after, liveOf(after.tier)),
 			reviewer,
 			noDeclarations
 		)
@@ -835,7 +834,7 @@ const removal = (
 			const { drafted } = yield* drafting(
 				sys,
 				builtOf(
-					sys.m.declared,
+					sys.m.key,
 					withoutHandle(before, p.handle),
 					liveOf(withoutHandle(before, p.handle).tier)
 				),
@@ -854,7 +853,7 @@ const removal = (
 		note("a handle removed")
 		const code = defined(codeAt(before.tier, p.handle), "a live handle")
 		const holders = holdersOf(sys, before, code)
-		const built = builtOf(sys.m.declared, after, liveOf(after.tier))
+		const built = builtOf(sys.m.key, after, liveOf(after.tier))
 		if (p.data === "drafted") {
 			const steps = Arr.isReadonlyArrayNonEmpty(holders)
 				? [
@@ -922,7 +921,7 @@ const reordering = (sys: System, p: Params["reorder"], before: Model) =>
 		const owned = succeeded(
 			own(
 				defined(
-					schemaDescOf(builtOf(sys.m.declared, before, declaration).version.schema),
+					schemaDescOf(builtOf(sys.m.key, before, declaration).version.schema),
 					"a reordered version's schema value"
 				)
 			)
@@ -961,9 +960,9 @@ const closedRowsStep = (sys: System, p: ClosedRows, before: Model, note: (f: Fea
 			return yield* migrateTo(sys, proposed, kept)
 		}
 		note("closed rows refused by their law")
-		const built = builtOf(sys.m.declared, proposed, liveOf(proposed.tier))
+		const built = builtOf(sys.m.key, proposed, liveOf(proposed.tier))
 		const { g, folder } = yield* draftNext(sys, built, kept, noDeclarations)
-		const catalogBefore = yield* readCatalog(substrate.admin, [sys.m.schema])
+		const catalogBefore = yield* readCatalog(substrate.admin, sys.m.key, [sys.m.schema])
 		const attempted = yield* failureOf(applyWith(sys, [folder], g.snapshot))
 		const failure = defined(attempted, "closed rows that break the law fail the migration")
 		const server = serverOf(failure)
@@ -975,7 +974,7 @@ const closedRowsStep = (sys: System, p: ClosedRows, before: Model, note: (f: Fea
 			},
 			"the migration's violation query names the law"
 		)
-		const catalogAfter = yield* readCatalog(substrate.admin, [sys.m.schema])
+		const catalogAfter = yield* readCatalog(substrate.admin, sys.m.key, [sys.m.schema])
 		assert.deepEqual(
 			catalogAfter,
 			catalogBefore,
@@ -1056,7 +1055,7 @@ export const real = (
 			note("nothing drafted")
 			const { g } = yield* draftNext(
 				sys,
-				builtOf(sys.m.declared, before, liveOf(before.tier)),
+				builtOf(sys.m.key, before, liveOf(before.tier)),
 				kept,
 				noDeclarations
 			)

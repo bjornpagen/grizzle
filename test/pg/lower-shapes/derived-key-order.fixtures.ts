@@ -209,7 +209,7 @@ export const runKeyOrder = (
 		yield* standIn(session, storing(1), c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Ledger, []),
+			fullWorldRole(Ledger, []),
 			allowanceRead,
 			"the read of the child's stage"
 		)

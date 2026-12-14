@@ -31,7 +31,6 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
@@ -42,6 +41,7 @@ import {
 	installedRole,
 	reachableConstants
 } from "#test/support/executes.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { type Feature, sorted } from "#test/unit/physical/executes.fixtures.ts"
 
@@ -64,7 +64,7 @@ export const theEXECUTEGrantsOfARoleAreExactlyTheConstantsItsStatementsEvaluateT
 					owned,
 					completeInstallOptions(
 						owned,
-						installationsOf(owned),
+						testKey,
 						[own.ok ? own.value : assert.fail(own.error.message)],
 						[],
 						firstCodebook(rostersOf(owned)),

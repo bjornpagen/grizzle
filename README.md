@@ -153,8 +153,8 @@ import pgDriver from "pg"
 import { caPem } from "./certs.ts"
 
 export default g.defineConfig({
-	/** The module of the schemas and logins, imported only by a command that compiles them. */
-	installations: () => import("./src/installations.ts"),
+	/** The installation, under its key, and the module of its schema and logins, imported only by a command that compiles them. */
+	installations: { blog: () => import("./src/installations.ts") },
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	/** The database loads pg_plan_advice: every statement is planned as grizzle proved it. */
@@ -199,7 +199,7 @@ schema code and `generate`/`check` run offline in CI without database credential
 ```ts
 import { Blog, Web } from "./schema.ts"
 
-export const schemas = [Blog] as const
+export const schema = Blog
 export const logins = [Web] as const
 ```
 
@@ -1228,7 +1228,9 @@ interrupted. See [docs/operations.md "Migrations"](docs/operations.md#migrations
 
 ### Configuration and transports
 
-`g.defineConfig` takes five required settings and no others: `installations` (lazy import of `{ schemas, logins }`),
+`g.defineConfig` takes five required settings and no others: `installations` (each installation under its key,
+`[a-z][a-z0-9]*`, a lazy import of `{ schema, logins }`; every level installs as `<key>_<level>`, its internals in
+`__grizzle_<key>`, its history in `migrations/<key>/`),
 `migrations` (directory path), `rolePrefixBytes` (max bytes of any deployment's role prefix, `0` when every one is at
 its stems), `planAdvice` (`"pinned"` where the database loads pg_plan_advice, `"absent"` where its host offers no such
 library; see [docs/operations.md "Plan advice"](docs/operations.md#plan-advice)), and `connection` (Effect yielding the owner's `driver`, `database`, `roleSpace`, `role` and `transport`,

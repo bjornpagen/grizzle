@@ -220,7 +220,7 @@ const measure = Effect.fn("measure")(function* (scale: Scale) {
 	const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-bench-compile-" })
 	const file = `${dir}/grizzle.config.ts`
 	const config = defineConfig({
-		installations: () => Promise.resolve({ schemas: [made.base], logins: [made.web] }),
+		installations: { bench: () => Promise.resolve({ schema: made.base, logins: [made.web] }) },
 		migrations: "migrations",
 		rolePrefixBytes: 0,
 		planAdvice: "pinned",

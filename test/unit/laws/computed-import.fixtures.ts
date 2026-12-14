@@ -9,6 +9,7 @@ import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { opened } from "#test/support/open.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -75,7 +76,7 @@ const schemaOf = (c: Case) => {
 /** One case: the schema compiles to its installation, its judge's statements among it. */
 export const judged = (c: Case, note: (f: Feature) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = fixtureInstallation(owned, installOptions(owned, "pinned"))
+	const installation = fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	assert.ok(
 		installation.ok,
 		`a containment over a union matched at ${c.term} of another match's variable compiles: ${installation.ok ? "" : installation.error.message}`

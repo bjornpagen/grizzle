@@ -83,7 +83,7 @@ export const warmedMemory = (
 			{ label: "warm_memory", ambient: ordinarySession }
 		)
 		const installed = generated.installed
-		const b = builtPlan(s, installed.declared)
+		const b = builtPlan(s, installed.key)
 		const login = b.world.server
 		const substrate = yield* Substrate
 		const owner = yield* superuserClient(substrate.cluster, substrate.database, "warm memory probe")

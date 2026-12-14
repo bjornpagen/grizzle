@@ -17,7 +17,7 @@ import {
 	expectFreshCatalog,
 	noPlaceholders
 } from "#test/support/install-migrate.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import {
 	fromEmpty,
 	fromSnapshot,
@@ -117,7 +117,8 @@ export const walk = (c: KeyCase, note: (feature: Feature) => void) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const name = yield* substrate.schema({ create: false, label: "keys" })
-		const installation = identity.schema(parsedSchemaName(name))
+		const key = parsedKey(name)
+		const installation = keyedSchema(key, name)
 		const table = `${quoteIdent(identifierOf(installation))}.${quoteIdent(identifierOf(identity.table(parsedName("Item"))))}`
 		const ownerLogin = yield* ambientOwner(ordinarySession, [identifierOf(installation)])
 		const migrator = yield* openMigrator(substrate, ownerLogin.credentials)
@@ -125,10 +126,10 @@ export const walk = (c: KeyCase, note: (feature: Feature) => void) =>
 		const stored = Arr.dedupeWith(c.rows, (x, y) => x[first] === y[first])
 		const drafted: Array<DraftedVersion> = []
 		let previous: Previous = fromEmpty
-		for (const [step, key] of c.keys.entries()) {
+		for (const [step, keyed] of c.keys.entries()) {
 			const draft = yield* draftVersion(
-				{ schema: schemaOf(name, key), declarations: noDeclarations },
-				{ installation, previous, step },
+				{ schema: schemaOf(name, keyed), declarations: noDeclarations },
+				{ key, previous, step },
 				{ extensions: [], compile: fixtureInstallation, review: noPlaceholders }
 			)
 			drafted.push(draft)

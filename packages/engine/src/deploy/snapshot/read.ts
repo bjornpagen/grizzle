@@ -13,6 +13,7 @@ import { malformedArtifact, type CompileError } from "#compiler/core/errors.ts"
 import { ownedDigest, sealAt } from "#compiler/core/fingerprint.ts"
 import { formatOf } from "#compiler/core/format-version.ts"
 import { formatKey } from "#compiler/core/format.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import {
 	SchemaFingerprint as toSchemaFingerprint,
 	type SchemaFingerprint
@@ -39,22 +40,21 @@ import {
 } from "#compiler/ir/format-codec.ts"
 import { noLive } from "#compiler/live/notify.ts"
 
-/** The fingerprint of a schema's empty snapshot, which a database holds before its first migration: the source of that
- * migration and the latest target of a database without the schema's ledger. It depends on the installed schema
- * identifier alone, so a compiler change never orphans a first migration. */
-export const emptyFingerprint = (schema: string): SchemaFingerprint => {
-	return toSchemaFingerprint(ownedDigest("empty-snapshot", { schema }, everyProperty))
-}
+/** The fingerprint of an installation's empty snapshot, which a database holds before its first migration: the source
+ * of that migration and the latest target of a database without the installation's ledger. It depends on the
+ * installation's key alone, so a compiler change never orphans a first migration. The digest's one member keeps the
+ * name it has always had, `schema`, so an installation whose key is the name its root schema had before keys (QTI's,
+ * `qti`) keeps the empty fingerprint its ledger's first folder records, and the identity check (deploy/ledger/decide.ts
+ * historyFault) reads that ledger as its key's with no crossing step. */
+export const emptyFingerprint = (key: InstallationKey): SchemaFingerprint =>
+	toSchemaFingerprint(ownedDigest("empty-snapshot", { schema: key }, everyProperty))
 
-/** The empty snapshot of a schema (EmptySnapshot), its root's declared name `schemaName` and PostgreSQL schema
- * `schema`: its fingerprint is emptyFingerprint, not the digest of any content. */
-export const emptySnapshot = (input: {
-	readonly schemaName: string
-	readonly schema: string
-}): EmptySnapshot => ({
+/** The empty snapshot of the installation of key `key` (EmptySnapshot): its fingerprint is emptyFingerprint, not the
+ * digest of any content. */
+export const emptySnapshot = (key: InstallationKey): EmptySnapshot => ({
 	kind: "empty",
-	root: { name: input.schemaName, schema: input.schema },
-	fingerprint: emptyFingerprint(input.schema)
+	key,
+	fingerprint: emptyFingerprint(key)
 })
 
 /**
@@ -69,6 +69,7 @@ export const installedState = (prior: PriorSnapshot): InstallationState => {
 			return prior
 		case "empty":
 			return {
+				key: prior.key,
 				fingerprint: prior.fingerprint,
 				levels: [],
 				theory: { relations: {}, laws: {}, spellings: {}, locks: [] },

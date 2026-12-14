@@ -219,9 +219,9 @@ export const aStagedCallsWorkPerItemIsFlatInItsSizeUpToTheWidestCall = property.
 								)
 							)
 							const pageinspect = String(defined(inspect?.[0], "pageinspect's schema"))
-							const world = worldOf(installed.declared)
+							const world = worldOf(installed.key)
 							const db = yield* Effect.orDie(openServedDb(installed, world.server.roles.app, {}))
-							const loaded = yield* Effect.orDie(db.load(programsOf(installed.declared)))
+							const loaded = yield* Effect.orDie(db.load(programsOf(installed.key)))
 							const pool = yield* poolFor(installed.as(world.server), {
 								...defaultPool,
 								seal: db.ctx.pool.seal,

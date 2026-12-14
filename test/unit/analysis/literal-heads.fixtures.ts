@@ -21,12 +21,13 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
+import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf, roleBuilder as role } from "#compiler/schema/world.ts"
 import type { RelationName } from "#compiler/types/schema/relation.ts"
 import { compileChangeSet } from "#compiler/write/frontend/compile.ts"
 import { type FixtureSchema, fixtureInstallation } from "#test/support/compile.ts"
 import { frontendOptions } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { checking, owning } from "#test/support/policy.ts"
 import { cs, descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
@@ -279,14 +280,7 @@ const installedAs = (desk: {
 		(own) =>
 			fixtureInstallation(
 				owned,
-				completeInstallOptions(
-					owned,
-					installationsOf(owned),
-					[own],
-					[],
-					firstCodebook(rostersOf(owned)),
-					"pinned"
-				)
+				completeInstallOptions(owned, testKey, [own], [], firstCodebook(rostersOf(owned)), "pinned")
 			)
 	)
 }

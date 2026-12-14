@@ -14,7 +14,7 @@ import type { RuleValue } from "#compiler/query/build/rule.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
-import { installationNamesOf, installationOf } from "#test/support/kernel/naming.ts"
+import { atTestKey, installationNamesOf, installationOf } from "#test/support/kernel/naming.ts"
 
 /**
  * A query over a stored derived relation rests on the key its table's installation enforces.
@@ -101,7 +101,7 @@ export const installedOf = (view: View): Installed => {
 		)
 	}
 	return {
-		index: installationNamesOf(installationOf(view.schema, { kind: "declared" })).viewKeyIndex(
+		index: installationNamesOf(installationOf(view.schema, atTestKey)).viewKeyIndex(
 			view.relation,
 			view.key
 		),

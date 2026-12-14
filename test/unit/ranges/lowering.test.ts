@@ -23,7 +23,6 @@ import { aimed, constant, element, finite, type Gen, int, oneOf } from "@bjornpa
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
-import { identity } from "#compiler/core/identity.ts"
 
 import { range, int4, int8 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
@@ -32,8 +31,8 @@ import { pointIn } from "#compiler/query/build/terms.ts"
 import { assert } from "@bjornpagen/testing/assert"
 import { placeOf, refusalLoc, refused } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { paramText } from "#test/support/wire.ts"
 import {
 	encoders,
@@ -81,7 +80,7 @@ export const rangeParametersAndWindowsAdmitsAPointInOfTwoParametersExactlyWhereT
 						}
 						const compiled = compileTemplate(pointInDescription(pointType, endpoint), Ranges, {
 							...testCompile,
-							installation: identity.schema(parsedSchemaName("ranges"))
+							key: parsedKey("ranges")
 						})
 						c.note(admits ? "admitted" : "refused")
 						if (admits) {
@@ -128,7 +127,7 @@ export const rangeParametersAndWindowsAdmitsAPointInOfAStoredPointAndARangeLiter
 				Effect.sync(() => {
 					const compiled = compileTemplate(literalPointInDescription(point), Stamps, {
 						...testCompile,
-						installation: identity.schema(parsedSchemaName("stamps"))
+						key: parsedKey("stamps")
 					})
 					c.note(point === "n" ? "admitted" : "refused")
 					if (point === "n") {

@@ -61,7 +61,7 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 							ambient: ordinarySession,
 							label: "again"
 						})
-						const value = built.rename(done.schema)
+						const value = built.rename(done.key)
 						const world = fullWorld(value, {}, [])
 						const names = namesOf(done)
 						const lawNames = lawNamesOf(value)

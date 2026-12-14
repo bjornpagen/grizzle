@@ -73,7 +73,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { applyOnSession, checkDrift, checkTarget } from "#adapter/migrate/apply.ts"
 import type { CommittedTarget } from "#adapter/migrate/input.ts"
-import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
+import { internalsSchema } from "#compiler/core/identity.ts"
 import { proofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { type GraphIdent, parseIdent } from "#compiler/physical/obligations/graph.ts"
@@ -96,7 +96,7 @@ import {
 import { describedObject, driftedOf } from "#test/pg/migrate/recorded-drift.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
-import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { atKey, parsedKey } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import { specifiedProofs, specifiedReplay } from "#test/support/migrate/proofs.ts"
@@ -127,10 +127,10 @@ export const driftProofs = property.explore(proofSpace, {
 					return yield* Effect.scoped(
 						Effect.gen(function* () {
 							const allocated = yield* substrate.schema({ create: false, label: "proofs" })
-							const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-							const proofs = succeeded(proofStatements(internalsSchema(schema)))
+							const key = parsedKey(allocated)
+							const proofs = succeeded(proofStatements(internalsSchema(key)))
 							const over = {
-								schema: atName(allocated),
+								schema: atKey(allocated),
 								logins: [],
 								extensions: [],
 								codes: firstCodes
@@ -236,10 +236,10 @@ export const driftReplaysTheDomainAnUnprovenTablesCastNames = property.exhaust(
 						return yield* Effect.scoped(
 							Effect.gen(function* () {
 								const allocated = yield* substrate.schema({ create: false, label: "sets" })
-								const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-								const proofs = succeeded(proofStatements(internalsSchema(schema)))
+								const key = parsedKey(allocated)
+								const proofs = succeeded(proofStatements(internalsSchema(key)))
 								const over = {
-									schema: atName(allocated),
+									schema: atKey(allocated),
 									logins: [],
 									extensions: [],
 									codes: firstCodes
@@ -324,15 +324,15 @@ export const aMigrateRecordsOneProofOfEachObjectThoughItsLawReadsARelationTwice 
 						return yield* Effect.scoped(
 							Effect.gen(function* () {
 								const allocated = yield* substrate.schema({ create: false, label: "reads" })
-								const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-								const proofs = succeeded(proofStatements(internalsSchema(schema)))
+								const key = parsedKey(allocated)
+								const proofs = succeeded(proofStatements(internalsSchema(key)))
 								const folder = defined(
 									draftChain(
 										[
 											{
 												desc: readSchema(law),
 												options: {
-													schema: atName(allocated),
+													schema: atKey(allocated),
 													logins: [],
 													extensions: [],
 													codes: firstCodes
@@ -415,15 +415,15 @@ export const eachObjectReplaysAloneWithWhatItIsCreatedAfter = property.exhaust(
 						return yield* Effect.scoped(
 							Effect.gen(function* () {
 								const allocated = yield* substrate.schema({ create: false, label: "alone" })
-								const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-								const proofs = succeeded(proofStatements(internalsSchema(schema)))
+								const key = parsedKey(allocated)
+								const proofs = succeeded(proofStatements(internalsSchema(key)))
 								const folder = defined(
 									draftChain(
 										[
 											{
 												desc: replayed[subject],
 												options: {
-													schema: atName(allocated),
+													schema: atKey(allocated),
 													logins: [],
 													extensions: [],
 													codes: firstCodes

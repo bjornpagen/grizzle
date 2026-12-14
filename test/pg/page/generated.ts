@@ -38,7 +38,6 @@ import { textArrayParam } from "#compiler/codec/recordset.ts"
 import { countParam } from "#compiler/codec/scalar.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
-import { identity } from "#compiler/core/identity.ts"
 import { NodeId, ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Cell, ParamText } from "#compiler/core/wire.ts"
@@ -1466,7 +1465,7 @@ export const generatedProperty = (
 			}
 			const query = ordered.query
 			const desc = schemaDesc(o.c.schema)
-			const planned = oraclePlan(desc, identity.schema(schema), query.params)
+			const planned = oraclePlan(desc, schema, query.params)
 			if (!planned.ok) {
 				return yield* Effect.die(new Error(planned.error.message))
 			}

@@ -454,7 +454,7 @@ export const taggedArmsBox: Family<RunsParams> = {
 	},
 	schema: runs,
 	connect: (p, installed) =>
-		Effect.flatMap(openWriter({ installed, schema: runs(p)(installed.declared) }), (o) =>
+		Effect.flatMap(openWriter({ installed, schema: runs(p)(installed.key) }), (o) =>
 			runtimeSession(taggedArmsBox.host(p), o, runsRelations(p))
 		)
 }
@@ -771,13 +771,12 @@ export const rangeCoverage: Family<VisitsParams> = {
 	connect: (p, installed) => {
 		switch (p.target) {
 			case "rota":
-				return Effect.flatMap(
-					openWriter({ installed, schema: visits(p)(installed.declared) }),
-					(o) => runtimeSession(coverageHost(p), o, { Rota, Visit })
+				return Effect.flatMap(openWriter({ installed, schema: visits(p)(installed.key) }), (o) =>
+					runtimeSession(coverageHost(p), o, { Rota, Visit })
 				)
 			case "roster":
 				return Effect.flatMap(
-					openWriter({ installed, schema: rosterVisits(p)(installed.declared) }),
+					openWriter({ installed, schema: rosterVisits(p)(installed.key) }),
 					(o) => runtimeSession(coverageHost(p), o, { Roster: ShiftRoster, Visit })
 				)
 		}
@@ -906,7 +905,7 @@ export const queueFamily: Family<QueueParams> = {
 	},
 	schema: queue,
 	connect: (p, installed) =>
-		Effect.flatMap(openWriter({ installed, schema: queue(p)(installed.declared) }), (o) =>
+		Effect.flatMap(openWriter({ installed, schema: queue(p)(installed.key) }), (o) =>
 			runtimeSession(queueFamily.host(p), o, queueRelations)
 		)
 }
@@ -1048,7 +1047,7 @@ export const timekeepingFamily: Family<TimekeepingParams> = {
 	},
 	schema: timekeeping,
 	connect: (p, installed) =>
-		Effect.flatMap(openWriter({ installed, schema: timekeeping(p)(installed.declared) }), (o) =>
+		Effect.flatMap(openWriter({ installed, schema: timekeeping(p)(installed.key) }), (o) =>
 			runtimeSession(timekeepingFamily.host(p), o, timekeepingRelations)
 		)
 }
@@ -1196,7 +1195,7 @@ export const compositeTaggedArms: Family<TenantRunsParams> = {
 	},
 	schema: tenantRuns,
 	connect: (p, installed) =>
-		Effect.flatMap(openWriter({ installed, schema: tenantRuns(p)(installed.declared) }), (o) =>
+		Effect.flatMap(openWriter({ installed, schema: tenantRuns(p)(installed.key) }), (o) =>
 			runtimeSession(compositeTaggedArms.host(p), o, tenantRunsRelations)
 		)
 }

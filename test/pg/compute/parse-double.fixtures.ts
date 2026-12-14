@@ -4,7 +4,6 @@ import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { aimed, array, type Gen, recorded } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { predicateTable } from "#compiler/ir/expr.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
@@ -18,7 +17,8 @@ import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.
 import { regexField } from "#compiler/text/field.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installationSql, fixtureInstallation } from "#test/support/compile.ts"
-import { installationNamesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
+import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import { doubleTextGen } from "#test/support/lexical.ts"
 import {
 	bitsOfNumber,
@@ -158,8 +158,7 @@ export const parseDoubleInstallation = (schemaName: string) =>
 	Effect.gen(function* () {
 		const owned = owning(parsed)
 		const real = fixtureInstallation(owned, {
-			...installOptions(owned, "pinned"),
-			levels: [identity.schema(parsedSchemaName(schemaName))]
+			...installOptions(owned, parsedKey(schemaName), "pinned")
 		})
 		return real.ok ? real.value : yield* Effect.die(new Error(`compile ${real.error.message}`))
 	})

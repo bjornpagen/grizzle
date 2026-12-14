@@ -13,6 +13,7 @@ import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type FixtureSchema, fixtureInstallation } from "#test/support/compile.ts"
 import { deltaOfSide, judgedStatementsOf } from "#test/support/judge.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { tableOfSource } from "#test/support/sql.ts"
 
@@ -179,7 +180,9 @@ const limitReadsOf = (statement: OperandSelect): number => {
  */
 export const judgedOnce = (c: Budgets, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	/** The delta whose judge reads the limits at several sites: the budgets' added rows, or under `names` the assignments'. */
 	const relation = c.kind === "facts" ? "Budget" : "Assignment"
 	const over = defined(

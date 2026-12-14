@@ -147,7 +147,7 @@ export const runTakePrefix = (
 		)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Prefixes, []),
+			fullWorldRole(Prefixes, []),
 			c.k === 1 ? reads.top1 : reads.top3,
 			"the read of the first k pairs"
 		)

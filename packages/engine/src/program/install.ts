@@ -8,7 +8,7 @@ import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { KeyLedger, orThrow } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { compareIdentities, type Identity } from "#compiler/core/identity.ts"
+import { compareIdentities, type Identity, type InstallationKey } from "#compiler/core/identity.ts"
 import type { IdentityKind, LawId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type Phases, silentPhases } from "#compiler/core/phase.ts"
@@ -127,10 +127,13 @@ const wholeViewsOf = (relation: OwnedRelation): ReadonlyArray<Identity<"wholeVie
  * PostgreSQL's identifier by it. It throws CompileError for a value lawsOf refuses and for a schema whose installation
  * does not compile.
  */
-export const installedIdentifiersOf = (schema: AnySchema): ReadonlyArray<InstalledIdentifier> => {
+export const installedIdentifiersOf = (
+	schema: AnySchema,
+	key: InstallationKey
+): ReadonlyArray<InstalledIdentifier> => {
 	const installation = orThrow(
 		Result.flatMap(lawModel(schema, "installedIdentifiersOf"), (model) => {
-			const options = installOptions(model.owned, "pinned")
+			const options = installOptions(model.owned, key, "pinned")
 			return Result.flatMap(basisOf(model, options.codes), (basis) =>
 				installationOver(basis, options, silentPhases)
 			)
@@ -228,10 +231,10 @@ const adviceOf = (ddl: ReadonlyArray<ManifestStatement>): MappedFunction["advice
  * its schema and name), never by an object's COMMENT or a pattern of its name. It throws CompileError for a value
  * lawsOf refuses and for a schema whose installation does not compile.
  */
-export const installationMapOf = (schema: AnySchema): InstallationMap => {
+export const installationMapOf = (schema: AnySchema, key: InstallationKey): InstallationMap => {
 	const installation = orThrow(
 		Result.flatMap(lawModel(schema, "installationMapOf"), (model) => {
-			const options = installOptions(model.owned, "pinned")
+			const options = installOptions(model.owned, key, "pinned")
 			return Result.flatMap(basisOf(model, options.codes), (basis) =>
 				installationOver(basis, options, silentPhases)
 			)

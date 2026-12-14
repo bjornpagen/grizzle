@@ -57,7 +57,7 @@ export const anImmutableOwnerInsertedThroughAQueryEntryTakesItsFamiliesAppendsIn
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
-								const at = appendsAt(m.declared)
+								const at = appendsAt(m.key)
 								const s = yield* Substrate
 								const reader = yield* s.session({ ...ownerSession(), label: "appends owner" })
 								const names = namesOf(m)

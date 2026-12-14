@@ -141,7 +141,7 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value.installed
-								const { app, desk, numberKey } = claimsAt(m.declared)
+								const { app, desk, numberKey } = claimsAt(m.key)
 								const s = yield* Substrate
 								const owner = yield* s.session({ ...ownerSession(), label: "claims owner" })
 								const names = namesOf(m)
@@ -651,7 +651,7 @@ export const everyScanOfAMemberUnderAScopeProbesByTheUnitsKey = property.explore
 					Effect.provideService(
 						Effect.gen(function* () {
 							const m = taken.value.installed
-							const { app, student, coach, members, reads, firsts } = claimsAt(m.declared)
+							const { app, student, coach, members, reads, firsts } = claimsAt(m.key)
 							const s = yield* Substrate
 							const names = namesOf(m)
 							const role = c.claims.role === "student" ? student : coach

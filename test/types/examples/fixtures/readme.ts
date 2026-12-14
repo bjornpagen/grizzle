@@ -94,8 +94,8 @@ export const Web = g.login(Blog, "web", [Member], {
 g.ChangeSet.empty(Member).insert(OrgPost, [])
 
 export default g.defineConfig({
-	/** The module of the schemas and logins, imported only by a command that compiles them. */
-	installations: () => import("#test/types/examples/fixtures/src/installations.ts"),
+	/** The installation, under its key, and the module of its schema and logins, imported only by a command that compiles them. */
+	installations: { blog: () => import("#test/types/examples/fixtures/src/installations.ts") },
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	/** The database loads pg_plan_advice: every statement is planned as grizzle proved it. */

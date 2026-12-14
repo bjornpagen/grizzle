@@ -19,10 +19,9 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, programAsts, testCompile } from "#test/support/compile.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { featureCount, shapeOf } from "#test/support/kernel/shape.ts"
 import {
 	conjuncts,
@@ -58,7 +57,7 @@ export const aRegionsFromStartsAtTheRestrictedOccurrenceAndJoinsEachLaterOneToOn
 					const compiled = succeeded(
 						compileTemplate(pathDesc(path), Plan, {
 							...testCompile,
-							installation: identity.schema(parsedSchemaName("plan"))
+							key: parsedKey("plan")
 						})
 					)
 					const [statement] = programAsts(compiled.programs.optimized)

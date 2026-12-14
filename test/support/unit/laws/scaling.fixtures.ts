@@ -16,7 +16,6 @@ import { firstCodebook } from "#compiler/ir/codes.ts"
 import { roleDefaultStatements } from "#compiler/ir/products.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -43,6 +42,7 @@ import {
 	relation,
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { openedDescs } from "#test/support/open.ts"
 import { oracleLogin } from "#test/support/oracle/install/real.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
@@ -408,7 +408,7 @@ export const installationOf = (scaledAt: Scaled): Effect.Effect<Installation> =>
 						owned,
 						completeInstallOptions(
 							owned,
-							installationsOf(owned),
+							testKey,
 							[login],
 							[],
 							firstCodebook(rostersOf(owned)),
@@ -427,7 +427,7 @@ export const installationOf = (scaledAt: Scaled): Effect.Effect<Installation> =>
 					)
 					const options = completeInstallOptions(
 						owned,
-						installationsOf(owned),
+						testKey,
 						logins,
 						[],
 						firstCodebook(rostersOf(owned)),

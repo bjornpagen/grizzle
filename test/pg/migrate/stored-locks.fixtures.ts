@@ -31,6 +31,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
+import { testKey } from "#test/support/kernel/naming.ts"
 import { toastText } from "#test/support/oracle/gen/toast.ts"
 
 /**
@@ -419,7 +420,7 @@ const statedOf = (
 	schema: string,
 	drafts: ReadonlyArray<Draft>
 ): ReadonlyArray<string> => {
-	const empty = installedState(emptySnapshot({ schemaName: schema, schema }))
+	const empty = installedState(emptySnapshot(testKey))
 	const previous = {
 		...empty,
 		manifest: {

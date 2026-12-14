@@ -37,6 +37,7 @@ import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 type NestedFeature = "one guarded read" | "nested reads"
@@ -133,7 +134,9 @@ export const nestedGuardedClosedReadsCompileWithSubstitutionsPolynomialInTheirDe
 				c.note(nested.depth === 1 ? "one guarded read" : "nested reads")
 				const owned = owning(schemaOf(nested))
 				const [, counts] = yield* callCounts(
-					Effect.sync(() => succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))),
+					Effect.sync(() =>
+						succeeded(fixtureInstallation(owned, installOptions(owned, testKey, "pinned")))
+					),
 					work
 				)
 				const bound = nested.depth * nested.depth * nested.values

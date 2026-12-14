@@ -40,6 +40,7 @@ import { everyRow } from "#compiler/sql/requests.ts"
 import { accessKeys } from "#test/support/access-keys.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { contained, f, key, on, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { lawNamesOf, wild } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
 import { requesting } from "#test/support/unit/physical/fixtures.ts"
@@ -449,7 +450,7 @@ export const boundColumns = (r: IndexRequest): ReadonlyArray<string> =>
 export const install = (requests: ReadonlyArray<IndexRequest>) => {
 	const owned = owning(Indexed)
 	return fixtureInstallation(owned, {
-		...installOptions(owned, "pinned"),
+		...installOptions(owned, testKey, "pinned"),
 		extensions: [requesting(requests)]
 	})
 }
@@ -692,7 +693,7 @@ export const installShelf = (shelf: Shelf) => {
 		bases: []
 	})
 	return fixtureInstallation(owned, {
-		...installOptions(owned, "pinned"),
+		...installOptions(owned, testKey, "pinned"),
 		extensions: [requesting([shelfLookup])]
 	})
 }
@@ -772,7 +773,7 @@ export const installRack = (requests: ReadonlyArray<IndexRequest>) => {
 		bases: []
 	})
 	return fixtureInstallation(owned, {
-		...installOptions(owned, "pinned"),
+		...installOptions(owned, testKey, "pinned"),
 		extensions: [requesting(requests)]
 	})
 }

@@ -35,7 +35,7 @@ import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { bareRecord } from "#test/support/assert.ts"
 import { readOnce } from "#test/support/calls.ts"
 import { migrated } from "#test/support/installed.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -517,7 +517,7 @@ export const renamesCase = (p: Plan, c: Case<RenameFeature>) =>
 			declared: (v) => (v === 1 ? declarationsOf(p) : noDeclarations),
 			observe: Option.some((v: number, owner: RawSession) =>
 				Effect.gen(function* () {
-					const ident = identifierOf(identity.schema(parsedSchemaName(schemaName)))
+					const ident = identifierOf(keyedSchema(parsedKey(schemaName), schemaName))
 					if (v === 0) {
 						yield* store(owner, ident, p)
 					}

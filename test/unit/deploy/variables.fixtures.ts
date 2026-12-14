@@ -17,18 +17,12 @@ import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
 import { roleNameOf } from "#adapter/served/served.ts"
-import {
-	admittedIdentifier,
-	conversionOf,
-	identifierOf,
-	identity,
-	parseRolePrefix,
-	type RoleSpace
-} from "#compiler/core/identity.ts"
+import { identifierOf, identity, parseRolePrefix, type RoleSpace } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { splitStatements } from "#compiler/deploy/render/markers.ts"
 import { resolveVariables } from "#compiler/deploy/render/variables.ts"
 import { defineConfig } from "#index.ts"
+import { parsedKey, testKey } from "#test/support/kernel/key.ts"
 import { shopV1 } from "#test/support/pg/cli/fixture.ts"
 import { cliOver, configName, offlineOwner, workspace } from "#test/support/pg/cli/support.ts"
 
@@ -80,9 +74,7 @@ const variableGen =
 					.identifier
 			case "live":
 				return identity.liveSource(
-					admittedIdentifier<"schema">(
-						Arr.join(source.draw(array(wordGen, { min: 1, max: 14 })), "_")
-					)
+					parsedKey(`k${Arr.join(source.draw(array(wordGen, { min: 1, max: 14 })), "")}`)
 				).identifier
 			case "database":
 				return "DBNAME"
@@ -250,7 +242,7 @@ export const draftCase = (d: Drafting, c: Case<DraftFeature>) =>
 			const shop = shopV1(d.schema, "full")
 			const dir = yield* workspace("variables")
 			const config = defineConfig({
-				installations: () => Promise.resolve({ schemas: [shop.schema], logins: [shop.server] }),
+				installations: { t: () => Promise.resolve({ schema: shop.schema, logins: [shop.server] }) },
 				migrations: "migrations",
 				rolePrefixBytes: 0,
 				planAdvice: "pinned",
@@ -261,7 +253,7 @@ export const draftCase = (d: Drafting, c: Case<DraftFeature>) =>
 			if (d.schema !== Str.toLowerCase(d.schema)) {
 				c.note("a capitalized schema spelling")
 			}
-			const root = `${dir}/migrations/${conversionOf(d.schema)}`
+			const root = `${dir}/migrations/${testKey}`
 			const entries = yield* fs.readDirectory(root)
 			const statements: Array<string> = []
 			for (const folder of Arr.filter(entries, (f) => folderName.test(f))) {
@@ -310,9 +302,9 @@ export const draftCase = (d: Drafting, c: Case<DraftFeature>) =>
 				[
 					...Arr.map(
 						[shop.server, shop.reader, shop.writer],
-						(w) => `:${quoteIdent(roleNameOf(w, { kind: "stems" }))}`
+						(w) => `:${quoteIdent(roleNameOf(w, testKey, { kind: "stems" }))}`
 					),
-					`:${quoteIdent(identifierOf(identity.liveSource(admittedIdentifier<"schema">(conversionOf(d.schema)))))}`
+					`:${quoteIdent(identifierOf(identity.liveSource(testKey)))}`
 				],
 				"every CREATE ROLE names a stem of the login or its roles, or the decoder login, by its variable"
 			)

@@ -83,7 +83,7 @@ export const runShift = (c: ShiftCase, noteReached: (f: ShiftFeature) => void) =
 				writes: { W: "write" },
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			const insert = yield* observedChange(
 				db,

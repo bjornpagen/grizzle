@@ -164,7 +164,7 @@ export const runUpdate = (c: UpdateCase, noteReached: (f: UpdateFeature) => void
 				writes: { Latest: "write" },
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			yield* applied(
 				db,

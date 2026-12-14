@@ -102,7 +102,7 @@ export const boundedUnion = property.explore(aimed(caseGen, aims), {
 						 * Delivered: each heading group's first k, whose merge is the union's first k, one relation a
 						 * group, in whatever order the artifact lists its relations: each row names its group's code.
 						 */
-						const delivered = yield* agreed(compiled(firstOf(k), installed.declared))
+						const delivered = yield* agreed(compiled(firstOf(k), installed.key))
 						const group = (kind: KindHandle) => Arr.filter(union, (u) => u.kind === kind)
 						if (group("Open").length > k || group("Done").length > k) {
 							c.note("a heading group the take cuts")
@@ -122,10 +122,10 @@ export const boundedUnion = property.explore(aimed(caseGen, aims), {
 							"one relation a heading group, each its group's first k, in whatever order the artifact lists them"
 						)
 						/** Consumed: the ids of the first k. */
-						const [ids] = yield* agreed(compiled(idsOf(k), installed.declared))
+						const [ids] = yield* agreed(compiled(idsOf(k), installed.key))
 						assert.deepEqual(ids, sorted(Arr.map(first, (u) => `(${u.id})`)))
 						/** Narrowed by kind: the done group's own field for exactly its rows among the first k. */
-						const [texts] = yield* agreed(compiled(memosOf(k), installed.declared))
+						const [texts] = yield* agreed(compiled(memosOf(k), installed.key))
 						assert.deepEqual(
 							texts,
 							sorted(

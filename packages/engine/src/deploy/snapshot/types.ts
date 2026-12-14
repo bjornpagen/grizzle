@@ -7,6 +7,7 @@ import { type EncodeOptions, unwrap } from "#compiler/core/canonical.ts"
 import type { StoredFor, UncheckedDelta, UnitLocalityCondition } from "#compiler/core/causes.ts"
 import type { LockClasses } from "#compiler/core/certificate.ts"
 import { type DigestDomain, digest } from "#compiler/core/fingerprint.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import type {
 	ColumnIdent,
 	Identifier,
@@ -245,10 +246,15 @@ export const levelSchemaOf = (
  */
 interface SnapshotMembers<M> {
 	/**
-	 * The installed levels, root first, never none: the root's declared name and PostgreSQL schema name the
-	 * installation (its migrations directory, its ledger's schema, its empty snapshot's fingerprint, SnapshotRoot),
-	 * whatever levels stand above it. Before the first migration nothing is installed, and there is no snapshot of it,
-	 * only the empty one (EmptySnapshot).
+	 * The installation's key (core/identity.ts InstallationKey), which names it: its migrations directory, its internals
+	 * schema, its apply lock, its empty snapshot's fingerprint and every schema it installs, whatever levels it holds.
+	 * snapshot.json holds it, under the fingerprint: which installation a snapshot is is part of what it is.
+	 */
+	readonly key: InstallationKey
+	/**
+	 * The installed levels, root first, never none, each by its declared name and its PostgreSQL schema, the key's
+	 * (`<key>_<level>`). Before the first migration nothing is installed, and there is no snapshot of it, only the empty
+	 * one (EmptySnapshot).
 	 */
 	readonly levels: NonEmptyReadonlyArray<SnapshotLevel>
 	readonly theory: SnapshotTheory
@@ -305,42 +311,20 @@ export interface DeploySnapshot extends SnapshotMembers<RecordedManifest> {
 	readonly fingerprint: SchemaFingerprint
 }
 
-/** What names an installation: its root level's declared name and PostgreSQL schema, as its configuration names them. */
-export interface SnapshotRoot {
-	readonly name: string
-	readonly schema: string
-}
-
 /**
- * A schema's empty snapshot, which a database holds before its first migration and no file records: no level, no
- * object and no roster, so its codebook is the empty one (build.ts codebookOf); the installation's root by its name
- * alone, and its fingerprint, which depends on the installed schema identifier alone (read.ts emptyFingerprint), so a
- * compiler change never orphans a first migration.
+ * An installation's empty snapshot, which a database holds before its first migration and no file records: no level,
+ * no object and no roster, so its codebook is the empty one (build.ts codebookOf); the installation by its key alone,
+ * and its fingerprint, which depends on the key alone (read.ts emptyFingerprint), so a compiler change never orphans a
+ * first migration.
  */
 export interface EmptySnapshot {
 	readonly kind: "empty"
-	readonly root: SnapshotRoot
+	readonly key: InstallationKey
 	readonly fingerprint: SchemaFingerprint
 }
 
 /** The snapshot a draft starts from: the committed one, or the empty one before the schema's first migration. */
 export type PriorSnapshot = EmptySnapshot | DeploySnapshot
-
-/** The root installed levels name their installation by: the first's declared name and PostgreSQL schema. */
-export const levelsRoot = ([root]: NonEmptyReadonlyArray<SnapshotLevel>): SnapshotRoot => ({
-	name: root.name,
-	schema: root.schema
-})
-
-/** The root a snapshot names its installation by: an installed snapshot's root level's, the empty one's own. */
-export const snapshotRoot = (s: PriorSnapshot): SnapshotRoot => {
-	switch (s.kind) {
-		case "installed":
-			return levelsRoot(s.levels)
-		case "empty":
-			return s.root
-	}
-}
 
 /**
  * What a database holds of an installation, as a draft reads the snapshot it starts from (read.ts installedState): a
@@ -385,6 +369,7 @@ export interface FileForm<T> {
  */
 export interface SnapshotJson {
 	readonly format: string
+	readonly key: InstallationKey
 	readonly fingerprint: SchemaFingerprint
 	readonly levels: DeploySnapshot["levels"]
 	readonly constraintToLaw: ConstraintLaws
@@ -453,6 +438,8 @@ export interface CommittedSnapshot {
  * read the whole DeploySnapshot, from both its files.
  */
 export interface ServedSnapshot {
+	/** The installation's key (SnapshotMembers `key`), which names every schema its statements name. */
+	readonly key: InstallationKey
 	readonly fingerprint: SchemaFingerprint
 	/** The served level's place among the levels the snapshot records, which the served file records (served/forms.ts
 	 * ServedFile `level`). */

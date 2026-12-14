@@ -11,7 +11,7 @@ import { closed, contained, on, relation, schema } from "#compiler/public/schema
 import { str } from "#compiler/public/text.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
 import { Id } from "#test/support/ids.ts"
-import { localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
+import { atTestKey, localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
 
 /**
  * The graph schema of the recursion tests, recognized from its keys and containments, and the helpers that read what
@@ -80,7 +80,7 @@ export const reads = (q: LogicalQuery, node: RelNode): number =>
 
 export const lower = (q: LogicalQuery): ConservativeProgram => {
 	const r = lowerConservative(conservativeInput(q), {
-		names: productionNames("Graph", { kind: "declared" }, localVectorSchema, emptyCodebook),
+		names: productionNames("Graph", atTestKey, localVectorSchema, emptyCodebook),
 		params: q.params,
 		subject: { kind: "query" }
 	})

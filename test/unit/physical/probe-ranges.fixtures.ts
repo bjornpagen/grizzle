@@ -17,6 +17,7 @@ import { printStatement } from "#compiler/sql/print.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
 
@@ -174,7 +175,9 @@ export const probeReadsOf = (
 	readonly created: ReadonlyArray<ReadonlyArray<string>>
 } => {
 	const owned = owning(schemaOf(shape))
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	const created = Arr.map(
 		Arr.filter(installation.indexes, (x) => x.relation === "W" && x.index.kind === "created"),
 		(x) => Arr.map(x.keys, (k) => keyTermText(k.column))

@@ -75,7 +75,7 @@ export const releasesEveryRoleUnderItsPrefix = property.explore(
 											return { schema: shop.schema, logins: [shop.server] }
 										},
 										{ label: "released", ambient: ordinarySession }
-									)).installed.declared
+									)).installed.key
 								: yield* s.schema(freshSchema)
 							const allocated = Arr.contains(p.creators, "the substrate")
 								? [(yield* s.role(schema, "allocated")).role]

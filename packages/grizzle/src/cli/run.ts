@@ -82,6 +82,7 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 		case "LedgerUnread":
 		case "LedgerDamaged":
 		case "AppliedEdited":
+		case "HistoryRefused":
 		case "FolderRefused":
 		case "SnapshotUnreached":
 		case "StatementFailed":
@@ -90,7 +91,6 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 		case "BracketFailed":
 		case "LedgerUnlocked":
 		case "LockWaitExpired":
-		case "OldColourSessions":
 		case "AdviceRefused":
 		case "RecordFailed":
 		case "FileCommitRefused":
@@ -205,7 +205,7 @@ const renderUninstall = (stop: UninstallStopped): ReadonlyArray<string> =>
 /**
  * The report of a refused connecting command: one line naming the command and the stage, where it stopped (the schema,
  * folder, file and statement, and the server's SQLSTATE and constraint) and the reason's message, which carries the
- * server's message; then each unresolved marker and data loss, each fact the drift check found missing or unexpected,
+ * server's message; then each unresolved marker, each fact the drift check found missing or unexpected,
  * and the server's DETAIL and HINT, each a line of its own, the last two as psql prints them; then `outcome`, what the
  * database holds, its command's line for the stage (renderRefused), and the fix, by the reason.
  */
@@ -215,9 +215,9 @@ const renderMigrateError = (
 	outcome: string
 ): ReadonlyArray<string> => {
 	const server = e.server.by === "server" ? [e.server.error] : []
-	const schema = e.schema
+	const key = e.key
 	const where = [
-		...(schema === undefined ? [] : [`schema ${schema}`]),
+		...(key === undefined ? [] : [`installation ${key}`]),
 		...placeParts(e.place),
 		...Arr.flatMap(server, (s) => [
 			`SQLSTATE ${s.sqlstate}`,

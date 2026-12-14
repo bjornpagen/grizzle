@@ -121,7 +121,7 @@ export const heapConfig = (c: HeapCase) => {
 		})
 	})
 	return defineConfig({
-		installations: () => Promise.resolve({ schemas: [base], logins: logins }),
+		installations: { t: () => Promise.resolve({ schema: base, logins: logins }) },
 		migrations: "migrations",
 		rolePrefixBytes: 0,
 		planAdvice: "pinned",

@@ -10,7 +10,7 @@ import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { compileServed } from "#adapter/public/compile.ts"
 import { Db } from "#adapter/public/db.ts"
 import type { Named } from "#compiler/core/errors.ts"
-import { identity } from "#compiler/core/identity.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
@@ -30,8 +30,7 @@ import {
 	generatedDrafting,
 	installGenerated
 } from "#test/support/install-migrate.ts"
-import { rebuild, renamed as renamedSchema } from "#test/support/installed.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { decodersIn, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { fromEmpty, fromSnapshot, type Previous } from "#test/support/migrate/kit.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
@@ -51,19 +50,19 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
 import { openingFor, tokenOf, servedConfigOf } from "#test/support/worlds.ts"
 
-/** One version of a history: a schema or an extension, its value, every level renamed with it, and the logins of its
- * worlds over the version declared under a name (none for a fixture that declares no worlds). */
+/** One version of a history: a schema or an extension, its value, and the logins of its worlds over the version (none
+ * for a fixture that declares no worlds). */
 interface Version {
 	readonly fixture: AnySchema
-	readonly logins: (name: string) => ReadonlyArray<AnyLogin>
+	readonly logins: ReadonlyArray<AnyLogin>
 }
 
-const versionOf = (
-	fixture: AnySchema,
-	logins: (name: string) => ReadonlyArray<AnyLogin>
-): Version => ({ fixture, logins })
+const versionOf = (fixture: AnySchema, logins: ReadonlyArray<AnyLogin>): Version => ({
+	fixture,
+	logins
+})
 
-const noLogins = (): ReadonlyArray<AnyLogin> => []
+const noLogins: ReadonlyArray<AnyLogin> = []
 
 /** The fixture families, by name. */
 type HistoryLabel =
@@ -83,14 +82,12 @@ interface Family {
 	readonly levels: Arr.NonEmptyReadonlyArray<Version>
 }
 
-const work = versionOf(workApi.Work, (name) => [
-	workApi.workWorlds(rebuild(workApi.Work, name)).server
-])
+const work = versionOf(workApi.Work, [workApi.workWorlds(workApi.Work).server])
 
 const payroll = versionOf(payrollApi.Payroll, noLogins)
 
-const reporting = versionOf(payrollApi.Reporting, (name) => [
-	payrollApi.reportingWorlds(rebuild(payrollApi.Payroll, name)).server
+const reporting = versionOf(payrollApi.Reporting, [
+	payrollApi.reportingWorlds(payrollApi.Payroll).server
 ])
 
 /** The dictionary of fixture families: realistic schemas whose features the generated paths do not reach. */
@@ -99,27 +96,17 @@ const families: Arr.NonEmptyReadonlyArray<Family> = [
 	{ label: "payroll", levels: [payroll, reporting] },
 	{
 		label: "plans",
-		levels: [
-			versionOf(workApi.Plans, (name) => [workApi.plansWorlds(rebuild(workApi.Plans, name)).server])
-		]
+		levels: [versionOf(workApi.Plans, [workApi.plansWorlds(workApi.Plans).server])]
 	},
 	{
 		label: "queue",
-		levels: [
-			versionOf(queueApi.Queue, (name) => [
-				queueApi.queueWorlds(rebuild(queueApi.Queue, name)).server
-			])
-		]
+		levels: [versionOf(queueApi.Queue, [queueApi.queueWorlds(queueApi.Queue).server])]
 	},
 	{ label: "ledger", levels: [versionOf(ledgerApi.Ledger, noLogins)] },
 	{ label: "network", levels: [versionOf(graphApi.Network, noLogins)] },
 	{
 		label: "search",
-		levels: [
-			versionOf(searchApi.Search, (name) => [
-				searchApi.searchWorlds(rebuild(searchApi.Search, name)).server
-			])
-		]
+		levels: [versionOf(searchApi.Search, [searchApi.searchWorlds(searchApi.Search).server])]
 	},
 	{ label: "schedule", levels: [versionOf(rangesApi.Schedule, noLogins)] },
 	{ label: "calendars", levels: [versionOf(rangesApi.Calendars, noLogins)] }
@@ -201,29 +188,28 @@ export const historyAims: ReadonlyArray<readonly [FixtureFeature, Gen<History>]>
 export const historySpace = steeredAtList(historyFrom(families), historyAims)
 
 /**
- * Each version of `history` under `name` as `grizzle generate` drafts and serves it (install-migrate.ts
+ * Each version of `history` in the installation of key `key` as `grizzle generate` drafts and serves it (install-migrate.ts
  * generatedDrafting), the first from the empty snapshot, each later one from the snapshot the one before it reached,
- * declaring what it drops (declaredFrom): its schema renamed, its logins serving their workloads, so its installation
- * holds every index their programs read through, and its draft before any review. A history drafted under two names
+ * declaring what it drops (declaredFrom): its logins serving their workloads, so its installation
+ * holds every index their programs read through, and its draft before any review. A history drafted under two keys
  * holds the same codes at every version, as both draft each version from the one before.
  */
 const draftsAt = (
 	history: { readonly versions: Arr.NonEmptyReadonlyArray<Version> },
-	name: string
+	key: InstallationKey
 ) =>
 	Effect.gen(function* () {
-		const installation = identity.schema(parsedSchemaName(name))
 		const drafts: Array<Omit<GeneratedDraft, "folder" | "snapshot">> = []
 		let previous: Previous = fromEmpty
 		for (const [i, version] of history.versions.entries()) {
 			const drafted = yield* Effect.orDie(
 				generatedDrafting(
 					{
-						schema: renamedSchema(version.fixture, name),
-						logins: version.logins(name),
-						declarations: declaredFrom(i === 0 ? undefined : history.versions[i - 1], version, name)
+						schema: version.fixture,
+						logins: version.logins,
+						declarations: declaredFrom(i === 0 ? undefined : history.versions[i - 1], version)
 					},
-					{ installation, previous, step: i + 1 }
+					{ key, previous, step: i + 1 }
 				)
 			)
 			drafts.push(drafted)
@@ -238,16 +224,12 @@ const draftsAt = (
  * history drops nothing else of stored state: the derived relation it drops is recomputed from its definition, and a
  * role is created and granted whole. A history's first step continues the empty snapshot and drops nothing.
  */
-const declaredFrom = (
-	before: Version | undefined,
-	version: Version,
-	name: string
-): Declarations => {
-	const kept = new Set(Arr.map(version.logins(name), (l) => l.name))
+const declaredFrom = (before: Version | undefined, version: Version): Declarations => {
+	const kept = new Set(Arr.map(version.logins, (l) => l.name))
 	return {
 		writes: [],
 		renames: [],
-		drops: Arr.flatMap(before === undefined ? [] : before.logins(name), (l): ReadonlyArray<Named> =>
+		drops: Arr.flatMap(before === undefined ? [] : before.logins, (l): ReadonlyArray<Named> =>
 			kept.has(l.name) ? [] : [{ kind: "login", login: parsedName(l.name) }]
 		)
 	}
@@ -260,11 +242,12 @@ export const migrates = (h: History) =>
 	Effect.gen(function* () {
 		const history = { label: h.family.label, versions: versionsOf(h) }
 		const substrate = yield* Substrate
-		const name = yield* substrate.schema({ create: false, label: history.label })
+		const keyAllocated = yield* substrate.schema({ create: false, label: history.label })
+		const key = parsedKey(keyAllocated)
 		const m = yield* openMigrator(substrate, substrate.owner)
 		const folders: Array<FolderTexts> = []
 		const drafted: Array<GenerateResult> = []
-		const drafts = yield* draftsAt(history, name)
+		const drafts = yield* draftsAt(history, key)
 		for (const [i, { generated: g, plan }] of drafts.entries()) {
 			if (i > 0 && history.versions[i - 1] === history.versions[i]) {
 				assert.equal(g.change, "none", `step ${i + 1} drafts the version again`)
@@ -291,34 +274,40 @@ export const migrates = (h: History) =>
 
 		yield* Effect.scoped(
 			Effect.gen(function* () {
-				const schema = yield* substrate.schema({ create: false, label: `${history.label}_fresh` })
-				/** The last version's installation as the same history drafts it under another name, so its codes are the
+				const freshAllocated = yield* substrate.schema({
+					create: false,
+					label: `${history.label}_fresh`
+				})
+				const fresh = parsedKey(freshAllocated)
+				/** The last version's installation as the same history drafts it under another key, so its codes are the
 				 * history's. */
-				const again = yield* draftsAt(history, schema)
-				const fresh = Arr.lastNonEmpty(again).plan.installation
-				yield* transaction(substrate.admin, installationSql(fresh, substrate.database))
+				const again = yield* draftsAt(history, fresh)
+				const freshInstall = Arr.lastNonEmpty(again).plan.installation
+				yield* transaction(substrate.admin, installationSql(freshInstall, substrate.database))
 				yield* sameCatalog(
 					migrated,
-					fresh,
+					freshInstall,
 					`${history.label}: the migrated history against a fresh install`
 				)
 				const { installed } = yield* installGenerated(
-					(installer) => ({
-						schema: renamedSchema(last.fixture, installer),
-						logins: last.logins(installer)
-					}),
+					() => ({ schema: last.fixture, logins: last.logins }),
 					{ ambient: ordinarySession, label: `${history.label}_installer` }
 				)
 				yield* sameCatalog(
 					installed.installation,
-					fresh,
+					freshInstall,
 					`${history.label}: the test installer against a fresh install`
 				)
 			})
 		)
 
 		/** The ledger, and an apply with nothing pending. */
-		const state = yield* readLedger(m, name, succeeded(statementsFor(name)))
+		const state = yield* readLedger(
+			m,
+			key,
+			migrated.names.levels[0].identifier,
+			succeeded(statementsFor(key))
+		)
 		assert.equal(state.latest, snapshot.fingerprint)
 		assert.equal(state.kind, "complete")
 		assert.deepEqual(
@@ -334,7 +323,7 @@ export const migrates = (h: History) =>
 		 */
 		const scope = yield* Effect.scope
 		const decoderOf = yield* decodersIn(substrate, scope)
-		for (const login of last.logins(name)) {
+		for (const login of last.logins) {
 			const installedLogin = Option.getOrThrowWith(
 				Arr.findFirst(migrated.worlds, (l) => l.name === login.name),
 				() => new Error(`the installation's login ${login.name}`)

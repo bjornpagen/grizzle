@@ -44,7 +44,6 @@ import { failed, succeeded } from "#test/support/assert.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { draftFiles } from "#test/support/migrate/review.ts"
 import {
-	chainOf,
 	holdsDatabaseWide,
 	type ControlFeature,
 	type FolderRecord,
@@ -64,7 +63,7 @@ import {
 	reviewedText,
 	reviewedSource,
 	type RunVerdict,
-	shop,
+	shopKey,
 	shopChain,
 	source,
 	statementGen,
@@ -290,7 +289,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 		situations: planSituations satisfies ReadonlyArray<Reached<PlanFeature>>,
 		check: (_2, k: Case<PlanFeature>) => (c) =>
 			Effect.sync(() => {
-				const chain = chainOf(c.chain)
+				const chain = shopChain
 				const partial = partialOf(c)
 				/** Every folder as the reviewer left it, the extra statement of the partial folder's file in it. */
 				const sources = Arr.map(chain, (g, i) => {
@@ -339,11 +338,11 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 					files: number
 				): FolderRecord =>
 					i === moved
-						? { ...recordedOf(folder, files), target: emptyFingerprint(shop) }
+						? { ...recordedOf(folder, files), target: emptyFingerprint(shopKey) }
 						: recordedOf(folder, files)
 				const latest =
 					c.complete === 0
-						? emptyFingerprint(shop)
+						? emptyFingerprint(shopKey)
 						: metaTarget(defined(ran[c.complete - 1], "the latest complete folder").meta)
 				const complete = Arr.map(Arr.take(ran, c.complete), (f, i): CompleteFolder => ({
 					...recordedAt(i, f, f.files.length),

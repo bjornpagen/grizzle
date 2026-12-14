@@ -23,6 +23,7 @@ import {
 	stagingArea
 } from "#cli/files.ts"
 import { wellFormed } from "#compiler/core/text.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { type Place, places } from "#test/unit/cli/placing.dictionary.ts"
 
 /** A commit failing at `place`: what it was refused for, as the refusal holds it. */
@@ -31,24 +32,24 @@ const failedAt = (place: Place) =>
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
 			const directory = yield* fs.makeTempDirectoryScoped()
-			const staging = yield* stagingArea("s", directory, directory)
+			const staging = yield* stagingArea(parsedKey("s"), directory, directory)
 			const placed: Placed = place === "folder after a placed file" ? [`${directory}/earlier`] : []
 			if (place === "snapshot after its manifest") {
 				const parts = yield* stageSnapshotFiles(
-					"s",
+					parsedKey("s"),
 					staging,
 					{ snapshot: chunksOf(wellFormed("{}\n")), manifest: chunksOf(wellFormed("{}\n")) },
 					1_000_000
 				)
 				yield* fs.remove(`${staging.scratch}/snapshot.json`)
 				return {
-					refused: yield* Effect.flip(commitSnapshotFiles("s", staging, parts, placed)),
+					refused: yield* Effect.flip(commitSnapshotFiles(parsedKey("s"), staging, parts, placed)),
 					placed: [`${directory}/manifest.json`],
 					at: `${staging.scratch}/snapshot.json`
 				}
 			}
 			return {
-				refused: yield* Effect.flip(commitFolder("s", staging, "1_init", placed)),
+				refused: yield* Effect.flip(commitFolder(parsedKey("s"), staging, "1_init", placed)),
 				placed: [`${directory}/earlier`],
 				at: `${staging.scratch}/1_init`
 			}

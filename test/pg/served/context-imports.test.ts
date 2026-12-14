@@ -44,7 +44,7 @@ export const anImportOfAQueryMatchingAContextIsReadInTheSessionThatRunsItSoTwoSe
 							Effect.gen(function* () {
 								k.noteAll(featuresOf(c))
 								const m = taken.value
-								const served = yield* servedFixture(m, gatesAt(m.declared).desk)
+								const served = yield* servedFixture(m, gatesAt(m.key).desk)
 								return yield* Effect.gen(function* () {
 									const open = (subject: Subject) =>
 										Db.open(served.login.roles.staff, { token: tokenOf({ sub: subject }) }).pipe(

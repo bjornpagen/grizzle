@@ -381,7 +381,7 @@ export const exactArmCase = (w: ExactArmWrite) =>
 			{ label: "variant_exact_arm", ambient: ordinarySession }
 		)
 		const installed = generated.installed
-		const desk = exactArmOf(installed.declared).desk
+		const desk = exactArmOf(installed.key).desk
 		if (w.by === "direct") {
 			const owner = yield* Substrate.pipe(
 				Effect.flatMap((s) => s.session({ ...ownerSession(), label: "exact arm direct writer" }))

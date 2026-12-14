@@ -268,7 +268,7 @@ export const runOverlay = (c: OverlayCase, noteReached: (f: OverlayFeature) => v
 				writes: { Item: "write", Tag: "insert", First: "insert", Stay: "write" },
 				logins: () => []
 			})
-			const value = build(fx.installed.declared)
+			const value = build(fx.installed.key)
 			const db: OpenedDb = yield* openFull(fx, value)
 			const substrate = yield* Substrate
 			if (c.stored) {

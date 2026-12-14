@@ -30,6 +30,7 @@ import {
 	firstLedgerPlace,
 	folderPlaces,
 	internalNameAt,
+	internalsSchema,
 	type LedgerPlace,
 	literalPackFault,
 	looksLikeLiteralPack,
@@ -102,8 +103,6 @@ export type CheckFinding = FindingOf & {
  *   a newest target that is not snapshot.json's;
  * - an unresolved placeholder, in any folder: `migrate` refused it before the folder ran and refuses an applied file
  *   edited afterwards, so an applied folder holds none either;
- * - an unresolved loss: a schema's first migration beside the schemas the configuration no longer lists, whose loss of
- *   their rows the reviewer has neither written in nor left out (lossDecisions), each named with what it loses;
  * - a workload program whose access moved: each login's workloads' programs read through other access paths or
  *   statistics than snapshot.json records, or a program it does not record, or it records one no workload holds, each
  *   finding naming the login's program (program/workload/compile.ts accessDrift);
@@ -177,11 +176,11 @@ export interface CommittedCheck {
 
 /** A finding of `kind` about `schema` at `where`, with its fix. */
 export const finding = (
-	schema: Installation,
+	schema: string,
 	kind: PlainKind,
 	where: string,
 	problem: string
-): CheckFinding => ({ schema: schema.declared, kind, where, problem, fix: refusalText[kind].fix })
+): CheckFinding => ({ schema, kind, where, problem, fix: refusalText[kind].fix })
 
 /**
  * One schema's committed files checked, its directory as the migrations directory's listing found it (files.ts
@@ -197,7 +196,7 @@ export const checkCommitted = Effect.fn("checkCommitted")(function* (
 	cwd: string
 ): Effect.fn.Return<CommittedCheck, CliError, FileSystem.FileSystem | Path.Path> {
 	const paths = yield* Path.Path
-	const read = yield* Effect.result(readSchemaTree(schema.declared, directory))
+	const read = yield* Effect.result(readSchemaTree(schema.key, directory))
 	if (Result.isFailure(read)) {
 		const reason = read.failure.reason
 		if (reason._tag !== "TreeRefused") {
@@ -206,7 +205,7 @@ export const checkCommitted = Effect.fn("checkCommitted")(function* (
 		return {
 			findings: [
 				finding(
-					schema,
+					schema.key,
 					treeFinding[reason.fault.kind],
 					paths.relative(cwd, schema.directory),
 					reason.message
@@ -219,12 +218,23 @@ export const checkCommitted = Effect.fn("checkCommitted")(function* (
 		}
 	}
 	const committed = yield* Effect.result(committedSnapshot(schema, read.success))
-	const parsed = committedFolders(
-		{ schemaName: schema.root, schema: schema.ident },
-		read.success.folders
-	)
+	const parsed = committedFolders({ key: schema.key }, read.success.folders)
 	return yield* checkTree(schema, read.success, committed, faultsOf(parsed), cwd)
 })
+
+/**
+ * The schema a former layout laid the ledger of `schema` in or after (deploy/ledger/ledger.ts FormerLedger), its root's
+ * as its committed snapshot records it, which the crossing into the internals schema reads its history at; where no
+ * snapshot is committed or it is refused, its internals schema, where no former layout laid one, so the history reads
+ * at this grizzle's layout alone.
+ */
+const formerRootOf = (
+	schema: Installation,
+	committed: Result.Result<Committed, CliError>
+): string =>
+	Result.isSuccess(committed) && committed.success.kind === "files"
+		? committed.success.snapshot.levels[0].schema
+		: internalsSchema(schema.key)
 
 /** The path of `parts` under `schema`'s directory, relative to `cwd`, as a finding names it. */
 const pathIn =
@@ -252,14 +262,14 @@ const checkTree = Effect.fn("checkTree")(function* (
 ): Effect.fn.Return<CommittedCheck, never, Path.Path> {
 	const findings: Array<CheckFinding> = []
 	const at = (kind: PlainKind, where: string, problem: string) =>
-		findings.push(finding(schema, kind, where, problem))
+		findings.push(finding(schema.key, kind, where, problem))
 	const paths = yield* Path.Path
 	const path = pathIn(paths, cwd, schema)
 	if (Result.isFailure(committed)) {
 		const reason = committed.failure.reason
 		if (reason._tag === "SnapshotFormat") {
 			findings.push({
-				schema: schema.declared,
+				schema: schema.key,
 				kind: "snapshotFormat",
 				recorded: reason.recorded,
 				expected: reason.expected,
@@ -279,9 +289,11 @@ const checkTree = Effect.fn("checkTree")(function* (
 	const chain = committedChain(schema, tree.folders)
 	const packs: Array<PackStatement> = []
 	const [first] = chain.folders
+	const root = formerRootOf(schema, committed)
 	const history = folderPlaces(
-		schema.ident,
-		first === undefined ? "internals" : firstLedgerPlace(schema.ident, first.files),
+		schema.key,
+		root,
+		first === undefined ? "internals" : firstLedgerPlace(root, first.files),
 		Arr.map(chain.folders, (f) => f.files)
 	)
 	for (const [n, folder] of chain.folders.entries()) {
@@ -351,13 +363,13 @@ const faultFinding = (
 	path: (...parts: ReadonlyArray<string>) => string
 ): CheckFinding => {
 	const plain = (kind: PlainKind, where: string, problem: string) =>
-		finding(schema, kind, where, problem)
+		finding(schema.key, kind, where, problem)
 	switch (fault.kind) {
 		case "folderName":
 			return plain("folderName", path(fault.folder), refusalText.folderName.problem)
 		case "metaFormat":
 			return {
-				schema: schema.declared,
+				schema: schema.key,
 				kind: "metaFormat",
 				recorded: fault.recorded,
 				expected: fault.expected,
@@ -403,15 +415,9 @@ const faultFinding = (
 				`${path(fault.folder, fault.file)}:${fault.line}`,
 				refusalText.misplacedNoTransaction.problem
 			)
-		case "loss":
-			return plain(
-				"unresolvedLoss",
-				path(fault.folder, fault.file),
-				`${fault.loses}: ${refusalText.unresolvedLoss.problem}`
-			)
 		case "slotRewritten":
 		case "modeChanged":
-			return plain(fault.kind, path(fault.folder, fault.file), inputFaultText(schema.ident, fault))
+			return plain(fault.kind, path(fault.folder, fault.file), inputFaultText(schema.key, fault))
 	}
 }
 
@@ -436,7 +442,7 @@ export const packFindings = (
 						kind: "literalPack",
 						statement: pack.ordinal,
 						fault,
-						schema: schema.declared,
+						schema: schema.key,
 						where: pack.where,
 						problem: `statement ${pack.ordinal}: ${packFaultText(fault)}: ${refusalText.literalPack.problem}`,
 						fix: refusalText.literalPack.fix

@@ -14,12 +14,13 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { relation } from "#compiler/public/dynamic.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { login, role, schema, unit } from "#compiler/public/schema.ts"
-import { installationsOf, type OwnedLogin, ownLogin, rostersOf } from "#compiler/schema/own.ts"
+import { type OwnedLogin, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /**
@@ -58,7 +59,7 @@ const installationOf = (readers: number, grown: boolean): Installation => {
 	return succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), [desk], [], codes.value, "pinned")
+			completeInstallOptions(owned, testKey, [desk], [], codes.value, "pinned")
 		)
 	)
 }
@@ -69,8 +70,7 @@ const drafted = (installation: Installation, previous: PriorSnapshot) => {
 		{
 			previous,
 			installation,
-			declared: { writes: [], renames: [], drops: [] },
-			abandoned: []
+			declared: { writes: [], renames: [], drops: [] }
 		},
 		silentPhases
 	)
@@ -99,10 +99,7 @@ interface RegrantCounts {
  */
 export const grownCounts = (readers: number): Effect.Effect<RegrantCounts, never, CallCounter> =>
 	Effect.suspend(() => {
-		const first = drafted(
-			installationOf(readers, false),
-			emptySnapshot({ schemaName: "Worlds", schema: "worlds" })
-		)
+		const first = drafted(installationOf(readers, false), emptySnapshot(testKey))
 		const grown = installationOf(readers, true)
 		return Effect.map(
 			callCounts(

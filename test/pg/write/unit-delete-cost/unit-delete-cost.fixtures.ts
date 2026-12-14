@@ -153,7 +153,7 @@ export const runDelete = (stored: Stored, generated: Generated, c: Case<DeleteFe
 				generated.installed,
 				wholeWritesOf(build("UnitDeleteCost"))
 			)
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const substrate = yield* Substrate
 			const db = yield* openFull(fx, S)
 			for (const pkgs of Arr.chunksOf(Arr.map(indices(stored.packages), Num.increment), 10)) {

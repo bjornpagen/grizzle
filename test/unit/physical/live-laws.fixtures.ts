@@ -17,6 +17,7 @@ import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
 import { judgedStatementsOf } from "#test/support/judge.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { tableOfSource } from "#test/support/sql.ts"
 
@@ -87,7 +88,7 @@ const changeReadsOf = (statement: Parameters<typeof visitSelect>[0]): number => 
  */
 export const changeReads = (c: Laws): number => {
 	const owned = owning(schemaOf(c))
-	const options = installOptions(owned, "pinned")
+	const options = installOptions(owned, testKey, "pinned")
 	const installation = succeeded(
 		Result.flatMap(installBasis(owned, options.codes, noServedReach), (basis) =>
 			installationOver(basis, options, silentPhases)

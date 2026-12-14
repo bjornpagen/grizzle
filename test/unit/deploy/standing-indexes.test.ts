@@ -22,6 +22,7 @@ import { emptySnapshot, installedState } from "#compiler/deploy/snapshot/read.ts
 import type { WholeStatement } from "#compiler/deploy/snapshot/recorded.ts"
 import type { AlterTable, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { types } from "#compiler/sql/build.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 
 const situations = ["dropped", "aside", "renamed", "kept"] as const
 type Situation = (typeof situations)[number]
@@ -79,7 +80,7 @@ export const anIndexStandsExactlyWhileItsTableDoesSoADroppedTablesRenamedAsideOr
 			check: (_, c: Case<Situation>) => (situation) =>
 				Effect.sync(() => {
 					c.note(situation)
-					const empty = installedState(emptySnapshot({ schemaName: schema, schema }))
+					const empty = installedState(emptySnapshot(testKey))
 					const previous = {
 						...empty,
 						manifest: {

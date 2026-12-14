@@ -30,7 +30,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { numericMaxPrecision, numericMaxScale } from "#compiler/scalar/values/fault.ts"
-import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
+import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	type FixtureSchema,
@@ -38,6 +38,7 @@ import {
 	testArtifacts,
 	testCompile
 } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
 /**
@@ -56,7 +57,7 @@ export const compiledOf = (schema: FixtureSchema): Result.Result<SchemaArtifacts
 						owned,
 						completeInstallOptions(
 							owned,
-							installationsOf(owned),
+							testKey,
 							[],
 							[],
 							firstCodebook(rostersOf(owned)),

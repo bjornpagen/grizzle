@@ -23,7 +23,7 @@ import {
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
 import { migrated } from "#test/support/installed.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { Placeholder } from "#test/support/migrate/review.ts"
 import { type RewriteMark, rewriteObserver } from "#test/support/migrate/rewrites.ts"
@@ -291,7 +291,7 @@ export const rewriteCase = (c: RewriteCase, notes: Case<Feature>) =>
 				label: "rewrites",
 				schemaName: { kind: "unique" },
 				first: (name) => {
-					state.schema = identifierOf(identity.schema(parsedSchemaName(name)))
+					state.schema = identifierOf(keyedSchema(parsedKey(name), name))
 					return { described: first(name) }
 				},
 				later: [(name) => ({ described: second(name, d) })],

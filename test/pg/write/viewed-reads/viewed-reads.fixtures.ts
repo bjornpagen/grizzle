@@ -176,7 +176,7 @@ export const runViewed = (c: ViewedCase) =>
 				writes: {},
 				logins: (name) => [worldOf(build(name)).writers]
 			})
-			const W = worldOf(build(fx.installed.declared))
+			const W = worldOf(build(fx.installed.key))
 			const db = yield* openDb(fx, W.writers.roles.writer)
 			yield* applied(
 				db,

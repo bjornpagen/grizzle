@@ -21,6 +21,7 @@ import { defineConfig } from "#index.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeAnswerOf, oneOf } from "#test/support/calls.ts"
 import { type IdValue, toId } from "#test/support/ids.ts"
+import { keyedSchema, parsedKey } from "#test/support/kernel/naming.ts"
 import { decodersIn, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import { clusterConnection, clusterPool, freshDatabase } from "#test/support/pg.ts"
@@ -87,8 +88,10 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 		Effect.gen(function* () {
 			c.noteAll(notesOf(s))
 			const substrate = yield* Substrate
-			const schema = yield* substrate.schema({ create: false, label: "rs" })
-			const shop = shopV1(schema, "none")
+			const keyAllocated = yield* substrate.schema({ create: false, label: "rs" })
+			const key = parsedKey(keyAllocated)
+			const shop = shopV1(key, "none")
+			const schema = identifierOf(keyedSchema(key, key))
 			const firstPrefix = uniqueSchemaName("ra", 0)
 			const firstDatabase = yield* freshDatabase(substrate.cluster)
 			const secondDatabase = yield* freshDatabase(substrate.cluster)
@@ -108,7 +111,9 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			)
 			const configFor = (i: Installation) =>
 				defineConfig({
-					installations: () => Promise.resolve({ schemas: [shop.schema], logins: [shop.server] }),
+					installations: {
+						[key]: () => Promise.resolve({ schema: shop.schema, logins: [shop.server] })
+					},
 					migrations: "migrations",
 					rolePrefixBytes,
 					planAdvice: "pinned",
@@ -123,11 +128,11 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 				const ran = yield* run(first, command)
 				assert.equal(ran.code, 0, `grizzle ${command}: ${ran.stderr}`)
 			}
-			const served = yield* servedAt(`${dir}/migrations/${schema}`, shop.server)
+			const served = yield* servedAt(`${dir}/migrations/${key}`, shop.server)
 			const expected = (i: Installation): ReadonlyArray<string> => [
-				roleNameOf(served, spaceOf(i)),
-				...Arr.map(Rec.values(shop.server.roles), (r) => roleNameOf(r.role, spaceOf(i))),
-				roleNameOf(served.decoder, spaceOf(i))
+				roleNameOf(served, key, spaceOf(i)),
+				...Arr.map(Rec.values(shop.server.roles), (r) => roleNameOf(r.role, key, spaceOf(i))),
+				roleNameOf(served.decoder, key, spaceOf(i))
 			]
 			for (const role of [...expected(first), ...expected(second)]) {
 				assert.ok(
@@ -161,7 +166,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			const scope = yield* Effect.scope
 			const decoderOf = yield* decodersIn(substrate, scope)
 			const layerOver = (i: Installation, over: string) =>
-				Effect.map(substrate.login(roleNameOf(served, spaceOf(i))), (credentials) =>
+				Effect.map(substrate.login(roleNameOf(served, key, spaceOf(i))), (credentials) =>
 					servedSourcedLayer(decoderOf, {
 						...clusterConnection(substrate.cluster, over, credentials.password),
 						roleSpace: i.roleSpace,
@@ -212,7 +217,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			yield* Effect.addFinalizer(() =>
 				Effect.orDie(dropRole(substrate.cluster, substrate.admin, bystander))
 			)
-			const readerRole = roleNameOf(shop.reader, spaceOf(first))
+			const readerRole = roleNameOf(shop.reader, key, spaceOf(first))
 			/** The owner's session in the first's database. */
 			const firstOwner = connect(substrate.cluster, {
 				database: first.database,
@@ -230,10 +235,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			 * The slot the first's live source's leader makes on its first leadership (core/identity.ts liveSlotOf), made
 			 * here by the name it makes it under, persistent, as the leader's is: what uninstall drops last.
 			 */
-			const leaderSlot = liveSlotOf(
-				identifierOf(identity.liveSource(admittedIdentifier<"schema">(schema))),
-				first.database
-			)
+			const leaderSlot = liveSlotOf(identifierOf(identity.liveSource(key)), first.database)
 			yield* Effect.flatMap(firstOwner, (owner) =>
 				owner.queryValues(
 					"SELECT pg_catalog.pg_create_logical_replication_slot($1::name, 'pgoutput', false)::text",
@@ -273,7 +275,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 					...Arr.map(
 						[
 							schema,
-							internalsSchema(schema),
+							internalsSchema(key),
 							identifierOf(identity.wholeSchema(admittedIdentifier<"schema">(schema)))
 						],
 						(n) => `dropped schema ${n}`

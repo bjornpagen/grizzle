@@ -117,7 +117,7 @@ export const aLoginTheTargetKeepsConnectsAtEveryPointOfAMigrationThatDropsAnothe
 					const dropping = yield* draftNext(
 						m,
 						m.snapshot,
-						versionOf(m.declared, false).version,
+						versionOf(m.key, false).version,
 						m.folders.length + 1,
 						{ writes: [], renames: [], drops: [{ kind: "login", login: parsedName("gone") }] }
 					)
@@ -163,7 +163,7 @@ export const aLoginTheTargetKeepsConnectsAtEveryPointOfAMigrationThatDropsAnothe
 							yield* interruptedApply(
 								holder,
 								m.ambientOwner.credentials,
-								m.schema,
+								m.key,
 								stopping,
 								held(`while the apply waits ${where}`)
 							)

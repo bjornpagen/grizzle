@@ -30,10 +30,11 @@ import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import { generatedSchema, type Scale } from "#bench/compile/schema.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
+import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { everyCallCount } from "#test/support/kernel/calls.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
 type ScaleFeature = "the base scale" | "twice the base"
@@ -71,7 +72,7 @@ const callsAt = (scale: Scale) =>
 						owned,
 						completeInstallOptions(
 							owned,
-							installationsOf(owned),
+							testKey,
 							[],
 							[],
 							firstCodebook(rostersOf(owned)),

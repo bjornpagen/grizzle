@@ -11,7 +11,7 @@ import type { ParsedFile, ParsedFolder } from "#adapter/migrate/input.ts"
 import { apartRow } from "#adapter/migrate/session.ts"
 import { type ApartAnswer, type BatchStatement, oneShotStatement } from "#adapter/wire/batch.ts"
 import type { CatalogQuery } from "#adapter/wire/statement.ts"
-import type { OutputRows, OutputText, ParamText } from "#compiler/plan/common.ts"
+import type { InstallationKey, OutputRows, OutputText, ParamText } from "#compiler/plan/common.ts"
 import {
 	C,
 	countParam,
@@ -88,10 +88,10 @@ export const tableExists: CatalogQuery<boolean> = {
  * as one.
  */
 export const statementsFor = (
-	schema: string
+	key: InstallationKey
 ): Result.Result<LedgerStatements, MigrateError<LedgerUncompiled>> =>
-	Result.mapError(toResult(ledgerStatements(internalsSchema(schema))), (error) =>
-		stopped(new LedgerUncompiled({ schema, error }))
+	Result.mapError(toResult(ledgerStatements(internalsSchema(key))), (error) =>
+		stopped(new LedgerUncompiled({ key, error }))
 	)
 
 /**
@@ -122,27 +122,20 @@ const fileRowOf = (row: ReadonlyArray<OutputText>): LedgerFileRow => ({
  * behind (ledgerState) are refused.
  */
 const ledgerOfRows = (
-	schema: string,
+	key: InstallationKey,
 	folders: OutputRows,
 	files: OutputRows
 ): Result.Result<LedgerState, LedgerDamaged> =>
 	Result.mapError(
 		toResult(
-			ledgerState(
-				Arr.map(folders, folderRowOf),
-				Arr.map(files, fileRowOf),
-				emptyFingerprint(schema)
-			)
+			ledgerState(Arr.map(folders, folderRowOf), Arr.map(files, fileRowOf), emptyFingerprint(key))
 		),
-		(error) => new LedgerDamaged({ schema, error })
+		(error) => new LedgerDamaged({ key, error })
 	)
 
-/** The catalog read of whether a schema's ledger exists, its folders' table (see the header). */
-export const ledgerExistsRead = (schema: string): BatchStatement =>
-	oneShotStatement(tableExists.sql, [
-		textParam(internalsSchema(schema)),
-		textParam(ledgerTableName)
-	])
+/** The catalog read of whether an installation's ledger exists, its folders' table (see the header). */
+export const ledgerExistsRead = (key: InstallationKey): BatchStatement =>
+	oneShotStatement(tableExists.sql, [textParam(internalsSchema(key)), textParam(ledgerTableName)])
 
 /**
  * The catalog read of whether the ledger of the installation rooted at `root` stands where the former layout `former`
@@ -164,14 +157,15 @@ export const formerRunRead = (root: string, former: FormerLedger): BatchStatemen
  * fence the crossing's first file takes before it carries them into the internals schema, and the records of a folder
  * before the crossing. */
 export const formerStatementsFor = (
+	key: InstallationKey,
 	root: string,
 	former: FormerLedger
 ): Result.Result<LedgerStatements, MigrateError<LedgerUncompiled>> =>
-	Result.mapError(toResult(formerLedgerStatements(root, former)), (error) =>
-		stopped(new LedgerUncompiled({ schema: root, error }))
+	Result.mapError(toResult(formerLedgerStatements(key, root, former)), (error) =>
+		stopped(new LedgerUncompiled({ key, error }))
 	)
 
-/** The reads of a schema's ledger rows, its folders' then its files', sent only where its catalog read found the ledger
+/** The reads of an installation's ledger rows, its folders' then its files', sent only where its catalog read found the ledger
  * (see the header). */
 export const ledgerRowsRead = (
 	statements: LedgerStatements
@@ -181,43 +175,43 @@ export const ledgerRowsRead = (
 ]
 
 /**
- * A schema's ledger as the apply reads it: absent before the schema's first migration, the database holding the
+ * An installation's ledger as the apply reads it: absent before the schema's first migration, the database holding the
  * schema's empty snapshot (snapshot/read.ts emptyFingerprint); or installed, with the state its rows record.
  */
 export type LedgerRead =
 	| { readonly kind: "absent" }
 	| { readonly kind: "installed"; readonly state: LedgerState }
 
-/** Whether a schema's ledger table exists, from its catalog read's answer (ledgerExistsRead). */
+/** Whether an installation's ledger table exists, from its catalog read's answer (ledgerExistsRead). */
 export const ledgerPresence = (
-	schema: string,
+	key: InstallationKey,
 	exists: ApartAnswer
 ): Result.Result<LedgerRead["kind"], LedgerUnread> =>
 	Result.mapBoth(apartRow(tableExists, exists), {
-		onFailure: (failure) => new LedgerUnread({ schema, failure }),
+		onFailure: (failure) => new LedgerUnread({ key, failure }),
 		onSuccess: (present) => (present ? "installed" : "absent")
 	})
 
 /** An installed ledger from its rows reads' answers (ledgerRowsRead), its folders' and its files'; rows that are damage
  * are refused (ledgerOfRows). */
 export const installedLedger = (
-	schema: string,
+	key: InstallationKey,
 	[folders, files]: readonly [ApartAnswer, ApartAnswer]
 ): Result.Result<LedgerRead, LedgerUnread | LedgerDamaged> =>
 	Result.isFailure(folders)
-		? Result.fail(new LedgerUnread({ schema, failure: folders.failure }))
+		? Result.fail(new LedgerUnread({ key, failure: folders.failure }))
 		: Result.isFailure(files)
-			? Result.fail(new LedgerUnread({ schema, failure: files.failure }))
+			? Result.fail(new LedgerUnread({ key, failure: files.failure }))
 			: Result.map(
-					ledgerOfRows(schema, folders.success.rows, files.success.rows),
+					ledgerOfRows(key, folders.success.rows, files.success.rows),
 					(state): LedgerRead => ({ kind: "installed", state })
 				)
 
 /** The state a ledger read records: its rows', or, absent, the schema's empty snapshot's, no folder recorded. */
-export const ledgerStateOf = (schema: string, read: LedgerRead): LedgerState => {
+export const ledgerStateOf = (key: InstallationKey, read: LedgerRead): LedgerState => {
 	switch (read.kind) {
 		case "absent":
-			return { kind: "complete", latest: emptyFingerprint(schema), complete: [] }
+			return { kind: "complete", latest: emptyFingerprint(key), complete: [] }
 		case "installed":
 			return read.state
 	}
@@ -281,21 +275,21 @@ export const runRecord = (statements: LedgerStatements, step: FolderStep): Batch
 	}
 }
 
-/** The catalog read of whether a schema's ledger's run exists (ledger/ledger.ts runTable): not before the migration
+/** The catalog read of whether an installation's ledger's run exists (ledger/ledger.ts runTable): not before the migration
  * that creates it, in an installation an earlier grizzle made. */
-export const runExistsRead = (schema: string): BatchStatement =>
+export const runExistsRead = (key: InstallationKey): BatchStatement =>
 	oneShotStatement(tableExists.sql, [
-		textParam(internalsSchema(schema)),
+		textParam(internalsSchema(key)),
 		textParam(ledgerRunTableName)
 	])
 
-/** Whether a schema's ledger's run exists, from its catalog read's answer (runExistsRead). */
+/** Whether an installation's ledger's run exists, from its catalog read's answer (runExistsRead). */
 export const runPresence = (
-	schema: string,
+	key: InstallationKey,
 	exists: ApartAnswer
 ): Result.Result<"absent" | "present", LedgerUnread> =>
 	Result.mapBoth(apartRow(tableExists, exists), {
-		onFailure: (failure) => new LedgerUnread({ schema, failure }),
+		onFailure: (failure) => new LedgerUnread({ key, failure }),
 		onSuccess: (present) => (present ? "present" : "absent")
 	})
 

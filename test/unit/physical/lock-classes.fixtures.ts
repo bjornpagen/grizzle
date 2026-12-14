@@ -17,6 +17,7 @@ import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The units a history's judges keep, each holding a table of its own, whose answers a stored tally counts. */
@@ -142,7 +143,7 @@ const schemaOf = (step: Step) => {
 /** `step`'s installation under the lock classes `history` (ir/codes.ts History `locks`), the step before it left. */
 const installedStep = (step: Step, history: LockClasses): Installation => {
 	const owned = owning(schemaOf(step))
-	const options = installOptions(owned, "pinned")
+	const options = installOptions(owned, testKey, "pinned")
 	return succeeded(
 		fixtureInstallation(owned, { ...options, codes: { ...options.codes, locks: history } })
 	)

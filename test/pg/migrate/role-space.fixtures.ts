@@ -13,6 +13,7 @@ import { login, relation, role, schema, wholeEntriesOf } from "#compiler/public/
 import { workload } from "#compiler/public/workload.ts"
 import { defineConfig } from "#index.ts"
 import { Id } from "#test/support/ids.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { decodersIn, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { clusterConnection, clusterPool } from "#test/support/pg.ts"
 import {
@@ -314,8 +315,10 @@ export const walkCase = (walk: Walk, c: Case<WalkFeature>) =>
 				return {
 					world,
 					config: defineConfig({
-						installations: () =>
-							Promise.resolve({ schemas: [world.schema], logins: [...world.logins] }),
+						installations: {
+							[parsedKey(w.schema)]: () =>
+								Promise.resolve({ schema: world.schema, logins: [...world.logins] })
+						},
 						migrations: "migrations",
 						rolePrefixBytes: prefixBytesOf(w),
 						planAdvice: "pinned",
@@ -338,13 +341,19 @@ export const walkCase = (walk: Walk, c: Case<WalkFeature>) =>
 					const directory = `${dir}/migrations/${w.schema}`
 					const served = yield* Effect.forEach(world.logins, (l) => servedAt(directory, l))
 					const roles = Arr.dedupe([
-						...Arr.map(served, (f) => roleNameOf(f, spaceOf(w))),
+						...Arr.map(served, (f) => roleNameOf(f, parsedKey(w.schema), spaceOf(w))),
 						...Arr.flatMap(m.roles, (r) =>
 							Arr.some(m.logins, (l) => l.roles.includes(r))
-								? [roleNameOf(defined(world.roles.get(r), `the role ${r}`), spaceOf(w))]
+								? [
+										roleNameOf(
+											defined(world.roles.get(r), `the role ${r}`),
+											parsedKey(w.schema),
+											spaceOf(w)
+										)
+									]
 								: []
 						),
-						...Arr.map(served, (f) => roleNameOf(f.decoder, spaceOf(w)))
+						...Arr.map(served, (f) => roleNameOf(f.decoder, parsedKey(w.schema), spaceOf(w)))
 					])
 					for (const r of roles) {
 						assert.ok(utf8Length(r) <= maxIdentifierBytes, `${what}: ${r} fits the identifier`)
@@ -357,10 +366,10 @@ export const walkCase = (walk: Walk, c: Case<WalkFeature>) =>
 						logins: new Map(
 							Arr.map(m.logins, (l, i) => [
 								l.origin,
-								roleNameOf(defined(served[i], "a served file"), spaceOf(w))
+								roleNameOf(defined(served[i], "a served file"), parsedKey(w.schema), spaceOf(w))
 							])
 						),
-						setAside: setAsideOf(w.schema, before, m)
+						setAside: setAsideOf(parsedKey(w.schema), before, m)
 					}
 					yield* rolesAfterStep(w, expected, oids, what)
 					const listed = yield* cliOver(dir, config, ["roles", configName])
@@ -373,7 +382,9 @@ export const walkCase = (walk: Walk, c: Case<WalkFeature>) =>
 					const drift = yield* cliOver(dir, config, ["drift", configName])
 					assert.equal(drift.code, 0, `${what}: grizzle drift: ${drift.stderr}`)
 					for (const file of served) {
-						const credentials = yield* substrate.login(roleNameOf(file, spaceOf(w)))
+						const credentials = yield* substrate.login(
+							roleNameOf(file, parsedKey(w.schema), spaceOf(w))
+						)
 						const layer = servedSourcedLayer(decoderOf, {
 							...clusterConnection(substrate.cluster, w.database, credentials.password),
 							...placedIn(w),

@@ -66,7 +66,7 @@ export const aDeclaredCallReceivesEachArgumentByItsNameAndARowEachValueByItsFiel
 						})
 						const installed = generated.installed
 						yield* loadMigrated(installed, factsOf(c))
-						const served = servedOf(c.orders, installed.declared)
+						const served = servedOf(c.orders, installed.key)
 						yield* withServedDb(
 							installed,
 							served.world.server.roles.app,

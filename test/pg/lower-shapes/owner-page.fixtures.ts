@@ -206,7 +206,7 @@ export const runOwnerPage = (
 		yield* standIn(session, loaded(session, installed, c), c.state)
 		const page = yield* servedPageRead(
 			installed,
-			fullWorldRole(installed, Level, []),
+			fullWorldRole(Level, []),
 			ownerPage,
 			"the owner's keys no test fails"
 		)

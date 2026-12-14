@@ -12,7 +12,7 @@ import { drawn, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, key, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { logicValue } from "#compiler/query/build/logic.ts"
-import { installationsOf, type Owned, own, rostersOf } from "#compiler/schema/own.ts"
+import { type Owned, own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import {
 	checkBuilder,
@@ -29,6 +29,7 @@ import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 
 const A = relation("A", { id: Id, x: Id, y: Id, n: natural }, ["id"])
 
@@ -274,12 +275,5 @@ export const statementTexts = (owned: {
 export const installedAlone = (owned: Owned): Result.Result<Installation, CompileError> =>
 	fixtureInstallation(
 		owned,
-		completeInstallOptions(
-			owned,
-			installationsOf(owned),
-			[],
-			[],
-			firstCodebook(rostersOf(owned)),
-			"pinned"
-		)
+		completeInstallOptions(owned, testKey, [], [], firstCodebook(rostersOf(owned)), "pinned")
 	)

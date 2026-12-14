@@ -2,6 +2,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assumedAdvice } from "#compiler/core/advice.ts"
 import { type Json, orThrow } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { toQueryDescription } from "#compiler/ir/describe.ts"
@@ -43,9 +44,12 @@ const ownedOf = (input: SchemaInput): Result.Result<Owned, CompileError> => {
 	}
 }
 
-/** The entry point compiles for the snapshot context, before any admission, read as rows, under a fresh installation's
- * codes of the schema's rosters (ir/codes.ts firstCodebook). */
-export const lowerQuery = (query: unknown): Result.Result<LoweredProgram, CompileError> => {
+/** The entry point compiles for the snapshot context, before any admission, read as rows, in the installation of key
+ * `key`, under a fresh installation's codes of the schema's rosters (ir/codes.ts firstCodebook). */
+export const lowerQuery = (
+	query: unknown,
+	key: InstallationKey
+): Result.Result<LoweredProgram, CompileError> => {
 	const input = queryInput(query)
 	if (!input.ok) {
 		return input
@@ -60,7 +64,8 @@ export const lowerQuery = (query: unknown): Result.Result<LoweredProgram, Compil
 	}
 	const artifacts = schemaArtifacts(choice.value.schema, {
 		codes: firstCodebook(rostersOf(owned.value)),
-		planAdvice: assumedAdvice
+		planAdvice: assumedAdvice,
+		key
 	})
 	if (!artifacts.ok) {
 		return artifacts

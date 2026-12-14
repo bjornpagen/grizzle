@@ -325,7 +325,7 @@ const bench = (scale: Scale) =>
 			ambient: ordinarySession,
 			label: "bulk"
 		})
-		const world = build(done.declared)
+		const world = build(done.key)
 		const served = fullWorld(world, {}, [])
 		const login = done.as(served.server).role
 		const db = yield* openServedDb(done, served.server.roles.app, {})

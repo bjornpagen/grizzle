@@ -48,7 +48,7 @@ const rebuilt = (c: RebuildCase) =>
 		yield* loadMigrated(history.first.installed, factsOf(c.places))
 		const { installed } = yield* history.migrate
 		const counted = yield* substrate.admin.query(
-			`SELECT count(*) AS n FROM ${namesOf(installed).table(rebuiltKept(installed.declared))}`,
+			`SELECT count(*) AS n FROM ${namesOf(installed).table(rebuiltKept(installed.key))}`,
 			[]
 		)
 		assert.equal(

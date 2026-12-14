@@ -5,7 +5,6 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { Array as Arr, Cause, Effect, FileSystem, Order, Record as Rec } from "effect"
 import type { Json } from "#compiler/core/canonical.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import {
 	manifestFileName,
@@ -15,7 +14,7 @@ import {
 } from "#compiler/deploy/snapshot/types.ts"
 import { defineConfig } from "#index.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { shopV1 } from "#test/support/pg/cli/fixture.ts"
 import { cliOver, configName, offlineOwner, workspace } from "#test/support/pg/cli/support.ts"
 import { resealed } from "#test/unit/cli/manifest.fixtures.ts"
@@ -102,11 +101,10 @@ export const situationsOf = (staling: Staling): ReadonlyArray<Situation> => {
 }
 
 const shop = Object.freeze(shopV1("DerivedShop", "none"))
-const ident = identifierOf(identity.schema(parsedSchemaName("DerivedShop")))
-export const schemaDir = `migrations/${ident}`
+export const schemaDir = `migrations/${testKey}`
 
 export const config = defineConfig({
-	installations: () => Promise.resolve({ schemas: [shop.schema], logins: [shop.server] }),
+	installations: { t: () => Promise.resolve({ schema: shop.schema, logins: [shop.server] }) },
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	planAdvice: "pinned",

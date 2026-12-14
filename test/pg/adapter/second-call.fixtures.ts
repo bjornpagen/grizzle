@@ -25,7 +25,6 @@ import { printObjectName } from "#compiler/sql/print.ts"
 import { autovacuumIdle, statsStood, storedOnce } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
-import { levelNameAt } from "#test/support/compile.ts"
 import { pgCluster } from "#test/support/env.ts"
 import { installGenerated } from "#test/support/install-migrate.ts"
 import { installFullWorld } from "#test/support/installed.ts"
@@ -172,7 +171,7 @@ export const runCalls = (calls: Calls, c: Case<SecondCallFeature>) =>
 			ambient: ordinarySession,
 			label: "second_call"
 		})
-		const built = build(done.schema)
+		const built = build(done.key)
 		const world = fullWorld(built, {}, [])
 		const substrate = yield* Substrate
 		const names = namesOf(done)
@@ -375,8 +374,8 @@ export const runBelow = (below: Below, c: Case<BelowFeature>) =>
 			(name) => ({ schema: build(name), logins: [fullWorld(baseOf(name), {}, []).server] }),
 			{ ambient: ordinarySession, label }
 		)
-		const base = baseOf(done.schema)
-		const above = levelNameAt(done.schema, 1)
+		const base = baseOf(done.key)
+		const above = `${done.key}_1`
 		yield* withServedDb(done, fullWorld(base, {}, []).server.roles.app, {}, ({ serve }) =>
 			Effect.gen(function* () {
 				const served = yield* serve({ insert: ChangeSet.empty(base).insert(Fixed, []) })

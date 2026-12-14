@@ -28,6 +28,7 @@ import { Array as Arr, Effect, Record as Rec, Result } from "effect"
 import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
 import type { Named } from "#compiler/core/errors.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import {
 	boxGen,
@@ -74,7 +75,7 @@ export const declaredRenamesAndDropsDropAFieldGrizzleDrawsAgainWithNoDeclaration
 				Effect.sync(() => {
 					const x: Named = { kind: "field", relation: parsedName("P"), field: parsedName("x") }
 					const previous = draft(
-						emptySnapshot({ schemaName: "Renames", schema: "renames" }),
+						emptySnapshot(testKey),
 						{ desc: goneDesc(gone, true), logins: [] },
 						{ writes: [], renames: [], drops: [] }
 					)
@@ -140,7 +141,7 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 					c.note("every name respelled")
 				}
 				const previous = draft(
-					emptySnapshot({ schemaName: "Renames", schema: "renames" }),
+					emptySnapshot(testKey),
 					{ desc: respelledDesc(respelling, "before"), logins: [] },
 					{ writes: [], renames: [], drops: [] }
 				)
@@ -368,11 +369,11 @@ export const aDraftOverASnapshotRecordingAnAnonymousCanonicalRelationKeepsRename
 			situations: canonicalOps satisfies ReadonlyArray<Reached<CanonicalOp>>,
 			check: (_, c: Case<CanonicalOp>) => (op) =>
 				Effect.sync(() => {
-					const previous = draft(
-						emptySnapshot({ schemaName: "Renames", schema: "renames" }),
-						canonicalSubject(op, "start"),
-						{ writes: [], renames: [], drops: [] }
-					)
+					const previous = draft(emptySnapshot(testKey), canonicalSubject(op, "start"), {
+						writes: [],
+						renames: [],
+						drops: []
+					})
 					if (Result.isFailure(previous)) {
 						return assert.fail(`the starting draft: ${previous.failure.message}`)
 					}

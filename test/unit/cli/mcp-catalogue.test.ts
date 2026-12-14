@@ -55,7 +55,7 @@ type Way = (typeof ways)[number]
 /** A configuration over Work listing its agent login as `login` lists it. */
 const configOf = (login: AnyLogin | AnyMcpLogin) =>
 	defineConfig({
-		installations: () => Promise.resolve({ schemas: [W.Work], logins: [login] }),
+		installations: { t: () => Promise.resolve({ schema: W.Work, logins: [login] }) },
 		migrations: "migrations",
 		rolePrefixBytes: 0,
 		planAdvice: "pinned",

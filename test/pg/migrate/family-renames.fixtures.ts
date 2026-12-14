@@ -53,7 +53,7 @@ import {
 	relation,
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import {
 	asDrafted,
 	compile,
@@ -782,14 +782,7 @@ const compiledAt = (desc: SchemaDesc, name: string, codes: Codebook): Installati
 	return succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				[identity.schema(parsedSchemaName(name))],
-				[],
-				[],
-				codes,
-				"pinned"
-			)
+			completeInstallOptions(owned, parsedKey(name), [], [], codes, "pinned")
 		)
 	)
 }
@@ -815,7 +808,7 @@ const texts = (rows: ReadonlyArray<ReadonlyArray<unknown>>): ReadonlyArray<strin
 const oidsOf = (schemaName: string, names: ReadonlyArray<string>) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		const schemaIdent = identifierOf(identity.schema(parsedSchemaName(schemaName)))
+		const schemaIdent = identifierOf(keyedSchema(parsedKey(schemaName), schemaName))
 		return yield* Effect.forEach(names, (name) =>
 			substrate.admin
 				.queryValues(
@@ -878,7 +871,7 @@ const readTables = (oids: ReadonlyArray<string>) =>
 const notValid = (schemaName: string) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		const schemaIdent = identifierOf(identity.schema(parsedSchemaName(schemaName)))
+		const schemaIdent = identifierOf(keyedSchema(parsedKey(schemaName), schemaName))
 		const rows = yield* Effect.orDie(
 			substrate.admin.queryValues(
 				"SELECT c.conname::text FROM pg_catalog.pg_constraint AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.connamespace WHERE n.nspname = $1::text AND NOT c.convalidated ORDER BY 1",
@@ -895,7 +888,7 @@ const notValid = (schemaName: string) =>
 const store = (schemaName: string, installation: Installation, stored: ReadonlyArray<Stored>) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		const schemaIdent = quoteIdent(identifierOf(identity.schema(parsedSchemaName(schemaName))))
+		const schemaIdent = quoteIdent(identifierOf(keyedSchema(parsedKey(schemaName), schemaName)))
 		const columnOf = (relation: string, name: string) =>
 			quoteIdent(
 				name === "‹s›"
@@ -1438,7 +1431,7 @@ const byKey = Order.mapInput(Order.Number, (m: Indexed) => m.member)
 const indexedOf = (schemaName: string) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		const schemaIdent = quoteIdent(identifierOf(identity.schema(parsedSchemaName(schemaName))))
+		const schemaIdent = quoteIdent(identifierOf(keyedSchema(parsedKey(schemaName), schemaName)))
 		const column = (name: string) => quoteIdent(identifierOf(identity.column(parsedName(name))))
 		const rows = yield* Effect.orDie(
 			substrate.admin.queryValues(
@@ -1484,7 +1477,7 @@ const regroupSteps = (
 	if (!Arr.isReadonlyArrayNonEmpty(values)) {
 		return []
 	}
-	const schemaIdent = quoteIdent(identifierOf(identity.schema(parsedSchemaName(schemaName))))
+	const schemaIdent = quoteIdent(identifierOf(keyedSchema(parsedKey(schemaName), schemaName)))
 	const column = (name: string) => quoteIdent(identifierOf(identity.column(parsedName(name))))
 	return [
 		`UPDATE ${schemaIdent}.${quoteIdent(identifierOf(identity.table(parsedName("Member"))))} AS "t" SET ${column("h")} = "v"."h" FROM (VALUES ${Arr.join(values, ", ")}) AS "v" ("member", "h") WHERE "t".${column("member")} = "v"."member"`

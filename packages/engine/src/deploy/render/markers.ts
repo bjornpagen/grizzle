@@ -13,10 +13,6 @@ export const noTransactionMarker = "-- grizzle: no-transaction"
 export const placeholderMarker = "-- grizzle: placeholder"
 /** A confirm: statements the reviewer keeps whole or removes whole, drafted below this line, which says why and how. */
 export const confirmMarker = "-- grizzle: confirm"
-/** A loss: a statement that loses stored data, drafted commented below this line, which says what it loses and how to
- * decide it. The decision is the statement itself, written in or left out (`lossDecisions`), so the
- * line is no marker `grizzle migrate` refuses: it may stay. */
-export const lossMarker = "-- grizzle: data loss"
 
 /** The line above a drafted Structure file's reviewer re-check (deploy/diff/plan.ts Action `reviewerRecheck`), which
  * `grizzle migrate` runs only where a reviewer's statement stands in the file (reviewerRecheck). */
@@ -145,16 +141,13 @@ const placeholderLines = (text: TextView): ReadonlySet<number> => {
  *   `reviewerRecheck`), a kept stored relation's refill or every rule's check, which `grizzle migrate` runs only
  *   where a reviewer's statement stands in the file (render/folder.ts isReviewerRecheck, RecordedStanding). No
  *   decision: the reviewer leaves it in place.
- * - A loss: a `-- grizzle: data loss` line above a commented statement that loses stored data, which the reviewer
- *   writes in to accept the loss; meta.json records it, and `grizzle check` reads the decision from the SQL.
  *
  * A reviewed statement is compared with a drafted one as PostgreSQL's scanner reads both (statementTokens, writtenAs),
  * never as text.
  *
  * `grizzle migrate` refuses a file that still contains a placeholder token in its SQL or either marker line, before any
  * statement of its folder runs (findMarkers). A reviewer resolves a marker by supplying the value or confirming the
- * statements, and then deletes the marker line. A token in a comment is no placeholder: a commented loss may hold one,
- * and it becomes SQL, with its placeholder line, only when the reviewer uncomments it. */
+ * statements, and then deletes the marker line. A token in a comment is no placeholder. */
 export const findMarkers = (text: TextView): ReadonlyArray<FoundMarker> => {
 	const out: Array<FoundMarker> = []
 	const placeholders = placeholderLines(text)

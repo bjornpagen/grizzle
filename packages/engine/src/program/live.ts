@@ -1,4 +1,4 @@
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, type InstallationKey } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { prepared } from "#compiler/core/prepared.ts"
@@ -106,11 +106,11 @@ export const readGaps = (
  * each text its leader and its listeners send, emitted now.
  */
 export const servedLiveOf = (
-	root: Identifier<"schema">,
+	key: InstallationKey,
 	internals: Identifier<"schema">,
 	source: Extract<LiveSource, { readonly kind: "source" }>
 ): Extract<ServedLive, { readonly kind: "source" }> => {
-	const publication = identifierOf(identity.liveSource(root))
+	const publication = identifierOf(identity.liveSource(key))
 	const secret = fromObject({ schema: internals, name: identifierOf(identity.liveSecret()) }, "s")
 	const payloads = fromFunction(catalogCall("unnest", [arrayParam(1, "text")]), "p", ["p"], false)
 	const settings = from("pg_settings", "s")

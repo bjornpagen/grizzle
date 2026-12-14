@@ -24,7 +24,6 @@ import { installationRoleOf } from "#compiler/core/identity.ts"
 import {
 	createdRoles,
 	rolesInstallationOf,
-	levelsOf,
 	type RolesCase,
 	rolesCaseGen,
 	type RolesFeature,
@@ -35,7 +34,7 @@ import {
 /** Every role an installation creates is its own by the one reading of an installation's roles, and no other space's. */
 export const everyRoleAnInstallationCreatesIsItsOwnByTheOneReadingOfAnInstallationsRolesAndNoOtherSpaces =
 	property.exhaust(finite(rolesCaseGen), {
-		box: "a schema of one relation under two schema names, at its stems and under two role prefixes, with and without a declared function, over one role and two",
+		box: "a schema of one relation under two installation keys, at its stems and under two role prefixes, with and without a declared function, over one role and two",
 		needs: {},
 		situations: [
 			"at its stems",
@@ -53,9 +52,8 @@ export const everyRoleAnInstallationCreatesIsItsOwnByTheOneReadingOfAnInstallati
 				}
 				const installation = rolesInstallationOf(rolesCase)
 				const space = spaceOf(rolesCase)
-				const levels = levelsOf(installation)
 				const created = createdRoles(installation, space)
-				const roleOf = installationRoleOf(space, levels)
+				const roleOf = installationRoleOf(space, installation.settings.key)
 				const kinds = Arr.map(created, (role) => {
 					const is = roleOf(role)
 					if (is === undefined) {
@@ -75,7 +73,10 @@ export const everyRoleAnInstallationCreatesIsItsOwnByTheOneReadingOfAnInstallati
 				)
 				for (const prefix of rolePrefixes) {
 					if (prefix !== rolesCase.prefix) {
-						const otherOf = installationRoleOf(spaceOf({ ...rolesCase, prefix }), levels)
+						const otherOf = installationRoleOf(
+							spaceOf({ ...rolesCase, prefix }),
+							installation.settings.key
+						)
 						assert.ok(
 							Arr.every(created, (role) => otherOf(role) === undefined),
 							`no role of the installation under ${String(rolesCase.prefix)} is its own under ${String(prefix)}`

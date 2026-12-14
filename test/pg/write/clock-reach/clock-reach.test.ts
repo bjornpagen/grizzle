@@ -95,7 +95,7 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 								c.note(reach.mover ? "a mover" : "a non-mover")
 								c.note(reach.moved ? "a moved transaction" : "an unmoved transaction")
 								const m = taken.value
-								const s0 = visitsAt(m.declared)
+								const s0 = visitsAt(m.key)
 								const s = yield* Substrate
 								const owner = yield* s.session({ ...ownerSession(), label: "visits owner" })
 								const names = m.installation.names

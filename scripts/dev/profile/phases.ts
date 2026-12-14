@@ -1,9 +1,9 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Formatter, Option, Predicate, Record as Rec } from "effect"
+import { Array as Arr, Formatter, Option, Predicate, Record as Rec, String as Str } from "effect"
 import { checkedReality, unservedReading } from "#compiler/analysis/schema.ts"
-import { identity, parseSchemaName } from "#compiler/core/identity.ts"
+import { parseInstallationKey } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { ordinalAfter } from "#compiler/deploy/ledger/ordinal.ts"
 import { initMigrationName } from "#compiler/deploy/render/folder.ts"
@@ -233,7 +233,10 @@ interface PhasesInput {
 export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 	const one: Timer = (phase, work) => (each ? timed(phase, work) : work())
 	const owner = "grizzle_owner"
-	const installedAt = identity.schema(ok(parseSchemaName(`profile_${f.label}`), "schema name"))
+	const key = ok(
+		parseInstallationKey(`profile${Str.replaceAll("_", "")(f.label)}`),
+		"installation key"
+	)
 	const input = ok(parseSchemaInput(f.schema), "schema input")
 	const owned = timed(`${f.label} own`, () =>
 		ok(own(input.kind === "role" ? input.desc.base : input.desc), "own")
@@ -241,7 +244,7 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 	timed(`${f.label} laws`, () => ok(compileLaws(owned, { kind: "planned" }), "laws"))
 	/** A fresh installation's codes: every roster's handles in declared order. */
 	const codes = firstCodebook(rostersOf(owned))
-	const base = { ...completeInstallOptions(owned, [installedAt], [], [], codes, "pinned"), owner }
+	const base = { ...completeInstallOptions(owned, key, [], [], codes, "pinned"), owner }
 	const programsGiven = f.programs
 	const plan =
 		programsGiven === undefined
@@ -264,11 +267,10 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 		ok(
 			generateMigration(
 				{
-					previous: emptySnapshot({ schemaName: owned.name, schema: installation.names.schema }),
+					previous: emptySnapshot(key),
 					installation,
 					naming: { kind: "named", name: initMigrationName },
 					ordinal: ordinalAfter([]),
-					abandoned: [],
 					declared: { writes: [], renames: [], drops: [] }
 				},
 				silentPhases
@@ -281,7 +283,7 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 		f.queries
 			? Arr.flatMap(Rec.toEntries(f.module), ([name, value]) =>
 					isQueryValue(value) || isOrderedValue(value)
-						? [[name, one(`${f.label} query ${name}`, () => lowerQuery(value))] as const]
+						? [[name, one(`${f.label} query ${name}`, () => lowerQuery(value, key))] as const]
 						: []
 				)
 			: []
@@ -289,7 +291,7 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 	const sets = writeChangeSets(f)
 	const checked = ok(checkedReality(owned, unservedReading), "checked")
 	/** The keys of every view a write program's members and read-backs read, as the schema's artifacts know them. */
-	const artifacts = ok(schemaArtifacts(input, { codes, planAdvice: "pinned" }), "artifacts")
+	const artifacts = ok(schemaArtifacts(input, { codes, planAdvice: "pinned", key }), "artifacts")
 	const writes = timed(`${f.label} writes`, () =>
 		Arr.map(
 			sets,

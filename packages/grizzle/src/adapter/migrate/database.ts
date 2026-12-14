@@ -278,7 +278,7 @@ export const databaseDropped = Effect.fn("databaseDropped")(function* (input: {
 	}
 	const roles = yield* orphansDropped(
 		session,
-		new Set(Arr.flatMap(input.targets, (t) => Arr.map(t.snapshot.levels, (l) => l.schema)))
+		Arr.map(input.targets, (t) => t.snapshot.key)
 	).pipe(
 		Effect.mapError((orphans) =>
 			orphans.kind === "unread"

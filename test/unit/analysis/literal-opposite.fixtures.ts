@@ -4,7 +4,6 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { identity } from "#compiler/core/identity.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { float4, int4, numeric } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -18,7 +17,7 @@ import {
 	testCompile,
 	fixtureInstallation
 } from "#test/support/compile.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { planRealInstall } from "#test/support/oracle/install/real.ts"
 
 /**
@@ -145,7 +144,7 @@ const compiled = (c: Placed): Result.Result<unknown, CompileError> => {
 	const installed = (s: FixtureSchema) =>
 		Result.flatMap(codebookFor(schemaInputOf(s), firstCodes), (codes) =>
 			planRealInstall(s, {
-				installation: identity.schema(parsedSchemaName("LiteralOpposite")),
+				key: testKey,
 				extensions: [],
 				codes,
 				compile: fixtureInstallation

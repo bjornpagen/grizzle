@@ -145,7 +145,7 @@ export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLe
 							const substrate = yield* Substrate
 							const installed = taken.value.installed
 							yield* loadMigrated(installed, factsOf(c))
-							const world = worldOf(installed.declared)
+							const world = worldOf(installed.key)
 							yield* withServedDb(
 								installed,
 								world.server.roles.app,

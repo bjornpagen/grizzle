@@ -29,11 +29,18 @@ import type {
 	UnixSocketTransport,
 	WebSocketTransport
 } from "#adapter/types/layer.ts"
-import type { CompileError, LawId, ObjectName, RecordedFormat } from "#compiler/plan/common.ts"
+import type {
+	CompileError,
+	InstallationKey,
+	LawId,
+	ObjectName,
+	RecordedFormat
+} from "#compiler/plan/common.ts"
 import {
 	catalogDeparted,
 	compileReasonText,
 	formatRefusal,
+	type HistoryFault,
 	internalsSchema,
 	quoteIdent,
 	recordedFormatText,
@@ -156,9 +163,9 @@ export type MigrateFix =
 	| "ledger"
 	| "compile"
 	| "edited"
+	| "history"
 	| "order"
 	| "marker"
-	| "decision"
 	| "locks"
 	| "read"
 	| "statement"
@@ -272,7 +279,7 @@ export type LockedTransaction =
  * the table, and are not counted.
  */
 export class LockTableShort extends Data.TaggedError("LockTableShort")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly at: LockedTransaction
 	readonly locks: number
 	readonly held: number
@@ -284,7 +291,7 @@ export class LockTableShort extends Data.TaggedError("LockTableShort")<{
 			this.at.kind === "file"
 				? `${this.at.folder}/${this.at.file}'s transaction holds ${this.locks} locks, as its meta.json states`
 				: `the drift check of its first migration replays every object of the snapshot, ${this.locks} locks`
-		return `the server's lock table holds ${lockTableText(this.table)} for every transaction at once, and in ${this.schema} ${where}, ${total} with the ${this.held} apply lock${this.held === 1 ? "" : "s"} the session holds: set max_locks_per_transaction to ${maxLocksPerTransactionFor(total, this.table)} or more (a server restart), or max_connections to ${maxConnectionsFor(total, this.table)} or more, then run grizzle migrate again; nothing ran`
+		return `the server's lock table holds ${lockTableText(this.table)} for every transaction at once, and in installation ${this.key} ${where}, ${total} with the ${this.held} apply lock${this.held === 1 ? "" : "s"} the session holds: set max_locks_per_transaction to ${maxLocksPerTransactionFor(total, this.table)} or more (a server restart), or max_connections to ${maxConnectionsFor(total, this.table)} or more, then run grizzle migrate again; nothing ran`
 	}
 }
 
@@ -615,24 +622,24 @@ export class OrphansUnadopted extends Data.TaggedError("OrphansUnadopted")<{
 	}
 }
 
-/** The owner of `schema` could not be read. */
+/** The owner of the internals schema of the installation of key `key` could not be read. */
 export class OwnerUnread extends Data.TaggedError("OwnerUnread")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly failure: RowFailure
 }> {
 	override get message(): string {
-		return `the owner of ${this.schema} could not be read: ${failureText(this.failure)}`
+		return `the owner of ${internalsSchema(this.key)}, the internals schema of installation ${this.key}, could not be read: ${failureText(this.failure)}`
 	}
 }
 
-/** `schema` is owned by `owner`, another role than `user`, the connecting one. */
+/** The internals schema of the installation of key `key` is owned by `owner`, another role than `user`, the connecting one. */
 export class OwnedByAnother extends Data.TaggedError("OwnedByAnother")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly owner: string
 	readonly user: string
 }> {
 	override get message(): string {
-		return `schema ${this.schema} is owned by ${this.owner}, not by the connecting role ${this.user}; migrations run as the schema's owner`
+		return `${internalsSchema(this.key)}, the internals schema of installation ${this.key}, is owned by ${this.owner}, not by the connecting role ${this.user}; migrations run as the installation's owner`
 	}
 }
 
@@ -652,17 +659,14 @@ export type MetaFault =
 	  }
 
 /** A meta.json's fault as a refusal states it after its folder's path and a `/` (MetaFault). */
-export const metaFaultText = (
-	fault: MetaFault,
-	owner: { readonly schemaName: string; readonly schema: string }
-): string => {
+export const metaFaultText = (fault: MetaFault, key: InstallationKey): string => {
 	switch (fault.kind) {
 		case "metaFormat":
 			return `${formatRefusal.meta.problem}: ${recordedFormatText(fault.recorded, fault.expected)}`
 		case "unreadableMeta":
 			return `meta.json is malformed: ${compileReasonText(fault.error.reason)}`
 		case "foreignMeta":
-			return `meta.json belongs to schema ${fault.found.schemaName} (${fault.found.schema}), not ${owner.schemaName} (${owner.schema})`
+			return `meta.json belongs to installation ${fault.found.schema} (its root ${fault.found.schemaName}), not ${key}`
 	}
 }
 
@@ -683,7 +687,7 @@ export type InputFault =
 	| { readonly kind: "repeatedSchema" }
 	| { readonly kind: "folderName"; readonly folder: string }
 	| { readonly kind: "repeatedFolder"; readonly folder: string }
-	| ({ readonly folder: string; readonly schemaName: string } & MetaFault)
+	| ({ readonly folder: string } & MetaFault)
 	| { readonly kind: "repeatedFile"; readonly folder: string }
 	| { readonly kind: "metaAmongFiles"; readonly folder: string }
 	| { readonly kind: "fileNames"; readonly folder: string; readonly error: CompileError }
@@ -721,12 +725,6 @@ export type InputFault =
 			readonly file: string
 			readonly line: number
 	  }
-	| {
-			readonly kind: "loss"
-			readonly folder: string
-			readonly file: string
-			readonly loses: string
-	  }
 
 /** A fault of a schema's committed files, as their offline parse finds it (input.ts committedFolders): every fault of
  * its input but a schema given twice, which only a list of targets is. */
@@ -762,7 +760,6 @@ const faultPlace = (fault: InputFault): MigrationPlace => {
 		case "modeChanged":
 		case "marker":
 		case "misplacedNoTransaction":
-		case "loss":
 			return { kind: "file", folder: fault.folder, file: fault.file }
 		case "transactionControl":
 		case "variable":
@@ -775,11 +772,11 @@ const faultPlace = (fault: InputFault): MigrationPlace => {
 	}
 }
 
-/** What `fault` of the schema `schema`'s input is, in words. */
-export const inputFaultText = (schema: string, fault: InputFault): string => {
+/** What `fault` of the input of the installation of key `key` is, in words. */
+export const inputFaultText = (key: InstallationKey, fault: InputFault): string => {
 	switch (fault.kind) {
 		case "repeatedSchema":
-			return `schema ${schema} is given twice; each declared schema has one snapshot and one migrations directory`
+			return `installation ${key} is given twice; each installation has one snapshot and one migrations directory`
 		case "folderName":
 			return `migration folder ${Formatter.format(fault.folder)} is not named <ordinal>_<name>`
 		case "repeatedFolder":
@@ -787,7 +784,7 @@ export const inputFaultText = (schema: string, fault: InputFault): string => {
 		case "metaFormat":
 		case "unreadableMeta":
 		case "foreignMeta":
-			return `${fault.folder}/${metaFaultText(fault, { schemaName: fault.schemaName, schema })}`
+			return `${fault.folder}/${metaFaultText(fault, key)}`
 		case "repeatedFile":
 			return `migration ${fault.folder} names a file twice`
 		case "metaAmongFiles":
@@ -808,15 +805,13 @@ export const inputFaultText = (schema: string, fault: InputFault): string => {
 			return `${fault.folder}/${fault.file}:${fault.line} holds an unresolved ${fault.marker} marker, which a reviewer resolves by supplying the value and deleting the marker line`
 		case "misplacedNoTransaction":
 			return `${fault.folder}/${fault.file}:${fault.line} says -- grizzle: no-transaction below its first line, where it means nothing: move it to the first line, or delete it`
-		case "loss":
-			return `${fault.folder}/${fault.file} leaves undecided the loss of ${fault.loses}, which a reviewer decides by writing in the statement that loses it or leaving it out`
 	}
 }
 
 /** `schema`'s snapshot and folders, as the command line read them, or as a connection binds them, are refused for
  * every fault in `faults`, each found at once. */
 export class InputRefused extends Data.TaggedError("InputRefused")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly faults: Arr.NonEmptyReadonlyArray<InputFault>
 }> {
 	/** The folder, meta.json, file or statement its first fault is at; the directory for the schema given twice. */
@@ -826,32 +821,32 @@ export class InputRefused extends Data.TaggedError("InputRefused")<{
 
 	override get message(): string {
 		return Arr.join(
-			Arr.map(this.faults, (fault) => inputFaultText(this.schema, fault)),
+			Arr.map(this.faults, (fault) => inputFaultText(this.key, fault)),
 			"; "
 		)
 	}
 }
 
 /**
- * The step that takes the apply locks of `schemas` and the reads sent under them failed whole (apply-lock.ts
+ * The step that takes the apply locks of the installations of keys `keys` and the reads sent under them failed whole (apply-lock.ts
  * lockedStep): no lock's take answered, so none is held.
  */
 export class LocksUnread extends Data.TaggedError("LocksUnread")<{
-	readonly schemas: ReadonlyArray<string>
+	readonly keys: ReadonlyArray<InstallationKey>
 	readonly failure: FlightFailure
 }> {
 	override get message(): string {
-		return `the apply locks of ${Arr.join(this.schemas, ", ")}, and what was read under them, could not be read: ${failureText(this.failure)}`
+		return `the apply locks of ${Arr.join(this.keys, ", ")}, and what was read under them, could not be read: ${failureText(this.failure)}`
 	}
 }
 
 /** The apply lock of `schema` could not be taken: its statement did not answer whether it was. */
 export class LockUnread extends Data.TaggedError("LockUnread")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly failure: RowFailure
 }> {
 	override get message(): string {
-		return `the apply lock of ${this.schema} could not be taken: ${failureText(this.failure)}`
+		return `the apply lock of installation ${this.key} could not be taken: ${failureText(this.failure)}`
 	}
 }
 
@@ -861,10 +856,10 @@ export class LockUnread extends Data.TaggedError("LockUnread")<{
  * logical, never at minimal, so the apply is refused before any statement runs (live.ts liveSourceRefusal).
  */
 export class WalLevelMinimal extends Data.TaggedError("WalLevelMinimal")<{
-	readonly schema: string
+	readonly key: InstallationKey
 }> {
 	override get message(): string {
-		return `the server's wal_level is minimal, and the live source of ${this.schema} decodes the WAL, which PostgreSQL 19 does at wal_level = replica, its default, turning logical decoding on by itself when the source's slot is made, and at logical, but never at minimal: set wal_level = replica and migrate again`
+		return `the server's wal_level is minimal, and the live source of installation ${this.key} decodes the WAL, which PostgreSQL 19 does at wal_level = replica, its default, turning logical decoding on by itself when the source's slot is made, and at logical, but never at minimal: set wal_level = replica and migrate again`
 	}
 }
 
@@ -875,12 +870,12 @@ export class WalLevelMinimal extends Data.TaggedError("WalLevelMinimal")<{
  * Amazon RDS's rds_replication, which takes ADMIN on that role, or the session's failure under it.
  */
 export class DecoderUnreplicated extends Data.TaggedError("DecoderUnreplicated")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly role: string
 	readonly failure: StatementFailure
 }> {
 	override get message(): string {
-		return `the decoder login ${this.role} of ${this.schema} holds no replication right, and its grant failed: ${failureText(this.failure)}; as a superuser, run ALTER ROLE "${this.role}" REPLICATION; on Amazon RDS, as a member of rds_superuser, run GRANT rds_replication TO "${this.role}" WITH INHERIT TRUE, SET FALSE; then migrate again`
+		return `the decoder login ${this.role} of installation ${this.key} holds no replication right, and its grant failed: ${failureText(this.failure)}; as a superuser, run ALTER ROLE "${this.role}" REPLICATION; on Amazon RDS, as a member of rds_superuser, run GRANT rds_replication TO "${this.role}" WITH INHERIT TRUE, SET FALSE; then migrate again`
 	}
 }
 
@@ -961,11 +956,11 @@ export class SignInTracked extends Data.TaggedError("SignInTracked") {
  * the connection's role prefix; nothing ran.
  */
 export class SignInUnplanned extends Data.TaggedError("SignInUnplanned")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly error: CompileError
 }> {
 	override get message(): string {
-		return `the logins of ${this.schema} could not be read for their sign-in: ${compileReasonText(this.error.reason)}`
+		return `the logins of installation ${this.key} could not be read for their sign-in: ${compileReasonText(this.error.reason)}`
 	}
 }
 
@@ -1001,29 +996,29 @@ export class SignInFailed extends Data.TaggedError("SignInFailed")<{
 }
 
 /** Another grizzle migrate or uninstall of `schema` holds its apply lock. */
-export class ApplyBusy extends Data.TaggedError("ApplyBusy")<{ readonly schema: string }> {
+export class ApplyBusy extends Data.TaggedError("ApplyBusy")<{ readonly key: InstallationKey }> {
 	override get message(): string {
-		return `another grizzle migrate or uninstall of ${this.schema} holds its apply lock; the command is refused before any statement runs`
+		return `another grizzle migrate or uninstall of installation ${this.key} holds its apply lock; the command is refused before any statement runs`
 	}
 }
 
 /** The ledger statements of `schema` do not compile. */
 export class LedgerUncompiled extends Data.TaggedError("LedgerUncompiled")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly error: CompileError
 }> {
 	override get message(): string {
-		return `the ledger statements of ${this.schema} do not compile: ${compileReasonText(this.error.reason)}`
+		return `the ledger statements of installation ${this.key} do not compile: ${compileReasonText(this.error.reason)}`
 	}
 }
 
 /** The ledger of `schema` could not be read. */
 export class LedgerUnread extends Data.TaggedError("LedgerUnread")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly failure: StatementFailure
 }> {
 	override get message(): string {
-		return `the ledger of ${this.schema} could not be read: ${failureText(this.failure)}`
+		return `the ledger of installation ${this.key} could not be read: ${failureText(this.failure)}`
 	}
 }
 
@@ -1032,17 +1027,17 @@ export class LedgerUnread extends Data.TaggedError("LedgerUnread")<{
  * what.
  */
 export class LedgerDamaged extends Data.TaggedError("LedgerDamaged")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly error: CompileError
 }> {
 	override get message(): string {
-		return `the ledger of ${this.schema} is damaged: ${compileReasonText(this.error.reason)}`
+		return `the ledger of installation ${this.key} is damaged: ${compileReasonText(this.error.reason)}`
 	}
 }
 
 /** Applied files of `schema` whose texts are no longer the ones their ledger rows record. */
 export class AppliedEdited extends Data.TaggedError("AppliedEdited")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly edits: Arr.NonEmptyReadonlyArray<AppliedEdit>
 }> {
 	override get message(): string {
@@ -1053,9 +1048,34 @@ export class AppliedEdited extends Data.TaggedError("AppliedEdited")<{
 	}
 }
 
+/**
+ * The ledger in the internals schema of the installation of key `key` is not its committed history, so nothing is
+ * appended to it (deploy/ledger/decide.ts historyFault): its first folder starts from another installation's empty
+ * snapshot (`otherKey`), its first folder is not the committed history's first (`otherHistory`), or it records a folder
+ * the committed history does not hold (`unknownApplied`). An installation's identity is its key and its history, so
+ * neither forks: no ledger is started afresh beside another and none is appended to past a head it does not reach.
+ */
+export class HistoryRefused extends Data.TaggedError("HistoryRefused")<{
+	readonly key: InstallationKey
+	readonly fault: HistoryFault
+}> {
+	override get message(): string {
+		const fault = this.fault
+		const ledger = `the ledger in ${internalsSchema(this.key)}`
+		switch (fault.kind) {
+			case "otherKey":
+				return `${ledger} starts from another installation's empty snapshot (its first folder ${fault.folder} has source ${fault.source}), not installation ${this.key}'s: it records another installation's history`
+			case "otherHistory":
+				return `${ledger} records ${fault.recorded} first, and installation ${this.key}'s committed history ${fault.committed.kind === "none" ? "holds no folder" : `starts with ${fault.committed.name}`}: it is another history`
+			case "unknownApplied":
+				return `${ledger} records ${fault.folder}, which installation ${this.key}'s committed history does not hold as applied: its applied head is past the committed history`
+		}
+	}
+}
+
 /** `folder` of `schema` cannot continue the ledger's chain, for `refusal` (ledger/decide.ts decideFolder). */
 export class FolderRefused extends Data.TaggedError("FolderRefused")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly folder: string
 	readonly refusal: FolderRefusal
 }> {
@@ -1081,7 +1101,7 @@ export class FolderRefused extends Data.TaggedError("FolderRefused")<{
 			case "source":
 				return `folder ${this.folder} starts from snapshot ${refusal.source}, but the database's latest applied target is ${refusal.latest}`
 			case "formerUncrossed":
-				return `the database holds this installation's ledger ${refusal.former === "rooted" ? `in its root schema, where a grizzle before the internals schema laid it` : `in ${internalsSchema(this.schema)} under the name a grizzle before this one gave it`}, and folder ${this.folder} does not carry it into ${internalsSchema(this.schema)} under this grizzle's: run grizzle generate with this grizzle, which drafts the folder that carries the installation across, and migrate that folder first`
+				return `the database holds this installation's ledger ${refusal.former === "rooted" ? `in its root schema, where a grizzle before the internals schema laid it` : `in ${internalsSchema(this.key)} under the name a grizzle before this one gave it`}, and folder ${this.folder} does not carry it into ${internalsSchema(this.key)} under this grizzle's: run grizzle generate with this grizzle, which drafts the folder that carries the installation across, and migrate that folder first`
 		}
 	}
 }
@@ -1091,7 +1111,7 @@ export class FolderRefused extends Data.TaggedError("FolderRefused")<{
  * applied target with no pending folder (`ledger`), or the last pending folder's target (`folders`).
  */
 export class SnapshotUnreached extends Data.TaggedError("SnapshotUnreached")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly known: string
 	readonly reached: string
 	readonly by: "ledger" | "folders"
@@ -1115,7 +1135,7 @@ const lawText = (laws: ReadonlyArray<LawId>): string =>
  * PostgreSQL named no constraint of the folder's levels.
  */
 export class StatementFailed extends Data.TaggedError("StatementFailed")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly folder: string
 	readonly file: string
 	readonly statement: number
@@ -1239,7 +1259,7 @@ const diagnosisFix: { readonly [D in StatementDiagnosis]: MigrateFix } = {
  * again before it commits, as a transactional data step's is (apply.ts guardBracket), so it must run in one.
  */
 export class GuardedTableUnbracketed extends Data.TaggedError("GuardedTableUnbracketed")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly folder: string
 	readonly file: string
 	readonly statement: number
@@ -1253,7 +1273,7 @@ export class GuardedTableUnbracketed extends Data.TaggedError("GuardedTableUnbra
 
 /** The transaction of `folder`/`file` failed whole: its BEGIN refused, the connection lost, or the driver (FlightFailure). */
 export class TransactionFailed extends Data.TaggedError("TransactionFailed")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly folder: string
 	readonly file: string
 	readonly failure: FlightFailure
@@ -1270,13 +1290,13 @@ export class TransactionFailed extends Data.TaggedError("TransactionFailed")<{
  * table, or its creating each again after the statements (physical/ddl/immutable.ts dataStepBracket).
  */
 export class BracketFailed extends Data.TaggedError("BracketFailed")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly folder: string
 	readonly file: string
 	readonly failure: StatementFailure
 }> {
 	override get message(): string {
-		return `the guard bracket of ${this.folder}/${this.file} could not lift the guards of ${this.schema}'s levels, or create them again: ${failureText(this.failure)}`
+		return `the guard bracket of ${this.folder}/${this.file} could not lift the guards of installation ${this.key}'s levels, or create them again: ${failureText(this.failure)}`
 	}
 }
 
@@ -1286,7 +1306,7 @@ export class BracketFailed extends Data.TaggedError("BracketFailed")<{
  * `holders` are the sessions that held a lock on the installation's tables at the last one.
  */
 export class LockWaitExpired extends Data.TaggedError("LockWaitExpired")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly at: RecordPlace
 	readonly waitedMillis: number
 	readonly holders: ReadonlyArray<LockHolder>
@@ -1303,7 +1323,7 @@ export class LockWaitExpired extends Data.TaggedError("LockWaitExpired")<{
 			),
 			"; "
 		)
-		return `the locks a file of ${this.schema} takes first were held past the run's lock wait of ${this.waitedMillis} ms${held === "" ? "" : `, by ${held}`}`
+		return `the locks a file of installation ${this.key} takes first were held past the run's lock wait of ${this.waitedMillis} ms${held === "" ? "" : `, by ${held}`}`
 	}
 }
 
@@ -1317,30 +1337,14 @@ export interface LockHolder {
 	readonly state: string
 }
 
-/**
- * The crossing (deploy/diff/relocate.ts) refused at its guard against an old colour (physical/ddl/session.ts
- * oldColourGuard): backends of the database run at `pids`, each a pid a session an image of the installation's former
- * layout sealed holds, so the crossing would carry the installation under a session of its old colour. Nothing of the
- * crossing committed; drain the old colour (or end those backends), then run migrate again.
- */
-export class OldColourSessions extends Data.TaggedError("OldColourSessions")<{
-	readonly schema: string
-	readonly folder: string
-	readonly pids: ReadonlyArray<number>
-}> {
-	override get message(): string {
-		return `the crossing ${this.folder} of ${this.schema} refused: sessions of a former layout's images still run at pids ${Arr.join(Arr.map(this.pids, String), ", ")}; drain the old colour, then run migrate again`
-	}
-}
-
 /** The lock every ledger write takes first, the ledger's ACCESS EXCLUSIVE, was refused or failed. */
 export class LedgerUnlocked extends Data.TaggedError("LedgerUnlocked")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly at: RecordPlace
 	readonly failure: StatementFailure
 }> {
 	override get message(): string {
-		return `the ledger of ${this.schema} could not be locked: ${failureText(this.failure)}`
+		return `the ledger of installation ${this.key} could not be locked: ${failureText(this.failure)}`
 	}
 }
 
@@ -1349,7 +1353,7 @@ export class LedgerUnlocked extends Data.TaggedError("LedgerUnlocked")<{
  * `advise`), was refused, so the file rolled back before any statement of it ran.
  */
 export class AdviceRefused extends Data.TaggedError("AdviceRefused")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly at: RecordPlace
 	readonly failure: StatementFailure
 }> {
@@ -1364,7 +1368,7 @@ export class AdviceRefused extends Data.TaggedError("AdviceRefused")<{
  * created.
  */
 export class RecordFailed extends Data.TaggedError("RecordFailed")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly at: RecordPlace
 	readonly failure: StatementFailure
 }> {
@@ -1379,8 +1383,8 @@ export class RecordFailed extends Data.TaggedError("RecordFailed")<{
 			return `${recordText(this.at)} could not be recorded in the ledger: ${failureText(this.failure)}`
 		}
 		return this.at.kind === "folder"
-			? `the ledger of ${this.schema} does not exist to record ${this.at.folder}: ${creates}`
-			: `${this.at.folder}/${this.at.file} ran, but the ledger of ${this.schema} does not exist to record it: ${creates}`
+			? `the ledger of installation ${this.key} does not exist to record ${this.at.folder}: ${creates}`
+			: `${this.at.folder}/${this.at.file} ran, but the ledger of installation ${this.key} does not exist to record it: ${creates}`
 	}
 }
 
@@ -1391,7 +1395,7 @@ export class RecordFailed extends Data.TaggedError("RecordFailed")<{
  * meta.json's FolderLaws, apply.ts brokenLaws).
  */
 export class FileCommitRefused extends Data.TaggedError("FileCommitRefused")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly folder: string
 	readonly file: string
 	readonly failure: StatementFailure
@@ -1404,7 +1408,7 @@ export class FileCommitRefused extends Data.TaggedError("FileCommitRefused")<{
 
 /** The connection was lost during the COMMIT of `at`, so whether it committed is unknown, and its ledger row tells. */
 export class FileCommitLost extends Data.TaggedError("FileCommitLost")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly at: RecordPlace
 }> {
 	override get message(): string {
@@ -1416,13 +1420,13 @@ export class FileCommitLost extends Data.TaggedError("FileCommitLost")<{
 
 /** After every folder applied, the catalog of `schema` differs from snapshot `snapshot` by each mismatch. */
 export class Drifted extends Data.TaggedError("Drifted")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly snapshot: string
 	readonly mismatches: Arr.NonEmptyReadonlyArray<DriftMismatch>
 }> {
 	override get message(): string {
 		const n = this.mismatches.length
-		return `the catalog of ${this.schema} differs from snapshot ${this.snapshot} by ${n} fact${n === 1 ? "" : "s"} (edits are allowed, drift is not)`
+		return `the catalog of installation ${this.key} differs from snapshot ${this.snapshot} by ${n} fact${n === 1 ? "" : "s"} (edits are allowed, drift is not)`
 	}
 }
 
@@ -1448,11 +1452,11 @@ export class ReplayRefused extends Data.TaggedError("ReplayRefused")<{
  * proofs it finds do not prove, and records them.
  */
 export class ProofsUnrecorded extends Data.TaggedError("ProofsUnrecorded")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly failure: StatementFailure
 }> {
 	override get message(): string {
-		return `the drift check of ${this.schema} found no drift, but its proofs could not be recorded: ${failureText(this.failure)}`
+		return `the drift check of installation ${this.key} found no drift, but its proofs could not be recorded: ${failureText(this.failure)}`
 	}
 }
 
@@ -1462,11 +1466,11 @@ export class ProofsUnrecorded extends Data.TaggedError("ProofsUnrecorded")<{
  * rerun states them.
  */
 export class SizesUnstated extends Data.TaggedError("SizesUnstated")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly failure: StatementFailure
 }> {
 	override get message(): string {
-		return `every folder of ${this.schema} is applied and its catalog is the snapshot's, but the sizes of its relations counted empty could not be stated unknown: ${failureText(this.failure)}`
+		return `every folder of installation ${this.key} is applied and its catalog is the snapshot's, but the sizes of its relations counted empty could not be stated unknown: ${failureText(this.failure)}`
 	}
 }
 
@@ -1477,7 +1481,7 @@ export class SizesUnstated extends Data.TaggedError("SizesUnstated")<{
  * each VACUUM committed alone, and a rerun vacuums every one again, finding a table frozen before at its visibility map.
  */
 export class VacuumAnalyzeFailed extends Data.TaggedError("VacuumAnalyzeFailed")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly step:
 		| { readonly kind: "tables"; readonly failure: StatementFailure }
 		| { readonly kind: "table"; readonly table: ObjectName; readonly failure: StatementFailure }
@@ -1488,7 +1492,7 @@ export class VacuumAnalyzeFailed extends Data.TaggedError("VacuumAnalyzeFailed")
 	}
 
 	override get message(): string {
-		return `${vacuumAnalyzeStepText(this.schema, this.step)}: ${failureText(this.step.failure)}`
+		return `${vacuumAnalyzeStepText(this.key, this.step)}: ${failureText(this.step.failure)}`
 	}
 }
 
@@ -1499,7 +1503,7 @@ export class VacuumAnalyzeFailed extends Data.TaggedError("VacuumAnalyzeFailed")
  * every one again.
  */
 export class ReindexFailed extends Data.TaggedError("ReindexFailed")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly step:
 		| { readonly kind: "tables"; readonly failure: StatementFailure }
 		| { readonly kind: "table"; readonly table: ObjectName; readonly failure: StatementFailure }
@@ -1509,7 +1513,7 @@ export class ReindexFailed extends Data.TaggedError("ReindexFailed")<{
 	}
 
 	override get message(): string {
-		return `${reindexStepText(this.schema, this.step)}: ${failureText(this.step.failure)}`
+		return `${reindexStepText(this.key, this.step)}: ${failureText(this.step.failure)}`
 	}
 }
 
@@ -1541,7 +1545,7 @@ const vacuumAnalyzeStepText = (schema: string, step: VacuumAnalyzeFailed["step"]
  * A StatementFailure here is a read's.
  */
 export class DriftUnchecked extends Data.TaggedError("DriftUnchecked")<{
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly failure: CompileError | LedgerUnread | LedgerDamaged | ReplayRefused | StatementFailure
 }> {
 	/**
@@ -1576,12 +1580,12 @@ export class DriftUnchecked extends Data.TaggedError("DriftUnchecked")<{
 		const failure = this.failure
 		switch (failure._tag) {
 			case "CompileError":
-				return `the snapshot's installation of ${this.schema} could not be rendered to compare definitions: ${failure.message}`
+				return `the snapshot's installation of installation ${this.key} could not be rendered to compare definitions: ${failure.message}`
 			case "LedgerUnread":
 			case "LedgerDamaged":
 				return failure.message
 			case "ReplayRefused":
-				return `the snapshot of ${this.schema} could not be built beside it to compare (statement ${failure.statement} of ${failure.of} of the replay): ${failureText(failure.failure)}`
+				return `the snapshot of installation ${this.key} could not be built beside it to compare (statement ${failure.statement} of ${failure.of} of the replay): ${failureText(failure.failure)}`
 			case "ServerError":
 			case "LockTableExhausted":
 			case "ConnectionLost":
@@ -1593,7 +1597,7 @@ export class DriftUnchecked extends Data.TaggedError("DriftUnchecked")<{
 			case "UnreadableAnswer":
 			case "InputTooLarge":
 			case "StatementTooLarge":
-				return `the catalog of ${this.schema} could not be read: ${failureText(failure)}`
+				return `the catalog of installation ${this.key} could not be read: ${failureText(failure)}`
 		}
 	}
 }
@@ -1637,6 +1641,7 @@ export type ApplyReason =
 	| LedgerUnread
 	| LedgerDamaged
 	| AppliedEdited
+	| HistoryRefused
 	| FolderRefused
 	| SnapshotUnreached
 	| StatementFailed
@@ -1644,7 +1649,6 @@ export type ApplyReason =
 	| TransactionFailed
 	| BracketFailed
 	| LedgerUnlocked
-	| OldColourSessions
 	| LockWaitExpired
 	| AdviceRefused
 	| RecordFailed
@@ -1715,6 +1719,7 @@ const stageOf = {
 	LedgerUnread: "ledger",
 	LedgerDamaged: "ledger",
 	AppliedEdited: "edited",
+	HistoryRefused: "order",
 	FolderRefused: "order",
 	SnapshotUnreached: "order",
 	StatementFailed: "statement",
@@ -1722,7 +1727,6 @@ const stageOf = {
 	TransactionFailed: "statement",
 	BracketFailed: "record",
 	LedgerUnlocked: "record",
-	OldColourSessions: "statement",
 	LockWaitExpired: "record",
 	AdviceRefused: "record",
 	RecordFailed: "record",
@@ -1834,8 +1838,7 @@ const inputFix: { readonly [K in InputFault["kind"]]: MigrateFix } = {
 	transactionControl: "input",
 	variable: "input",
 	marker: "marker",
-	misplacedNoTransaction: "input",
-	loss: "decision"
+	misplacedNoTransaction: "input"
 }
 
 /** The fix of each reason (MigrateFix), by what it found, never by the stage it stops at alone. */
@@ -1866,6 +1869,8 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 			return "compile"
 		case "AppliedEdited":
 			return "edited"
+		case "HistoryRefused":
+			return "history"
 		case "FolderRefused":
 		case "SnapshotUnreached":
 			return "order"
@@ -1890,7 +1895,6 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "AdviceRefused":
 			return failureFix(reason.failure, "record")
 		case "LockWaitExpired":
-		case "OldColourSessions":
 			return "held"
 		case "RecordFailed":
 			return failureFix(reason.failure, reason.ledgerAbsent ? "noLedger" : "record")
@@ -1959,8 +1963,8 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 		return fixOf(this.reason)
 	}
 
-	/** The PostgreSQL schema the failure concerns: none for a connection or the session's role. */
-	get schema(): string | undefined {
+	/** The key of the installation the failure concerns: none for a connection or the session's role. */
+	get key(): InstallationKey | undefined {
 		const reason: MigrateReason = this.reason
 		switch (reason._tag) {
 			case "ConnectRefused":
@@ -1998,6 +2002,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "LedgerUnread":
 			case "LedgerDamaged":
 			case "AppliedEdited":
+			case "HistoryRefused":
 			case "FolderRefused":
 			case "SnapshotUnreached":
 			case "StatementFailed":
@@ -2006,7 +2011,6 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "BracketFailed":
 			case "LedgerUnlocked":
 			case "LockWaitExpired":
-			case "OldColourSessions":
 			case "AdviceRefused":
 			case "RecordFailed":
 			case "FileCommitRefused":
@@ -2017,7 +2021,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "SizesUnstated":
 			case "VacuumAnalyzeFailed":
 			case "ReindexFailed":
-				return reason.schema
+				return reason.key
 		}
 	}
 
@@ -2032,7 +2036,6 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "AppliedEdited":
 				return fileOf(reason.edits[0])
 			case "FolderRefused":
-			case "OldColourSessions":
 				return { kind: "folder", folder: reason.folder }
 			case "StatementFailed":
 			case "GuardedTableUnbracketed":
@@ -2073,6 +2076,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "LedgerUncompiled":
 			case "LedgerUnread":
 			case "LedgerDamaged":
+			case "HistoryRefused":
 			case "SnapshotUnreached":
 			case "Drifted":
 			case "DriftUnchecked":
@@ -2154,11 +2158,11 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "LedgerUncompiled":
 			case "LedgerDamaged":
 			case "AppliedEdited":
+			case "HistoryRefused":
 			case "FolderRefused":
 			case "SnapshotUnreached":
 			case "FileCommitLost":
 			case "LockWaitExpired":
-			case "OldColourSessions":
 			case "Drifted":
 			case "SignInRefused":
 			case "SignInUnalterable":

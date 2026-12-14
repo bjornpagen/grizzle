@@ -10,7 +10,6 @@ import {
 } from "effect"
 import { planNodeTypes } from "#bench/harness/explain.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { identity } from "#compiler/core/identity.ts"
 import type { OptimizedProgram } from "#compiler/lower/optimize/pipeline.ts"
 import type { PartedStatement } from "#compiler/lower/shapes/index.ts"
 import type { OperandBody, OperandSelect } from "#compiler/sql/ast.ts"
@@ -114,12 +113,7 @@ export const explainMain = (c: QueryCase, lowering: Lowering) =>
 		const seat = yield* OracleSeat
 		const schema = yield* seat.schema("explain")
 		const codes = schemaCodes(c.schema)
-		const planned = oraclePlanUnder(
-			schemaDesc(c.schema),
-			identity.schema(schema),
-			codes,
-			genParamDecls(c.query)
-		)
+		const planned = oraclePlanUnder(schemaDesc(c.schema), schema, codes, genParamDecls(c.query))
 		if (!planned.ok) {
 			return yield* Effect.die(new Error(planned.error.message))
 		}

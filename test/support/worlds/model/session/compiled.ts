@@ -32,6 +32,7 @@ import { nameKey, type ObjectName, type SqlStatement } from "#compiler/sql/ast.t
 import { printStatement } from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { buildInstall, type Built } from "#test/support/worlds/execute/build.ts"
@@ -80,7 +81,7 @@ const compiledOf = (install: InstallSpec): Compiled => {
 			built.base,
 			built.drafting,
 			compiledSchema,
-			emptySnapshot({ schemaName: compiledSchema, schema: compiledSchema }),
+			emptySnapshot(parsedKey(compiledSchema)),
 			{ step: 0, declarations: noDeclarations }
 		)
 		return { built, installation: plan.installation, snapshot: generated.snapshot }
@@ -522,7 +523,6 @@ const draftRowSteps = (
 			)
 		case "statement":
 		case "alteration":
-		case "loss":
 		case "confirm":
 		case "zones":
 			return Arr.flatMap(draftedStatements(draft), (s) => statementRowSteps(s, file, relationOf))

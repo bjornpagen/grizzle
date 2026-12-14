@@ -24,6 +24,7 @@ import { noDeclarations } from "#compiler/deploy/diff/plan.ts"
 import { planMigration } from "#compiler/deploy/render/generate.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { installationOf, wholeCaseGen } from "#test/support/unit/deploy/whole-tables.fixtures.ts"
 
 /** Every object reachable from `root`: its own properties' values, a list's elements, a map's entries, a set's members. */
@@ -69,18 +70,12 @@ export const whatCheckKeepsOfASchemasPlanHoldsItsSnapshotAndNeitherItsPlanItsFil
 				const installation = installationOf(spec)
 				const planned = succeeded(
 					planMigration({
-						previous: emptySnapshot({ schemaName: "Whole", schema: "whole" }),
+						previous: emptySnapshot(testKey),
 						installation,
-						declared: noDeclarations,
-						abandoned: []
+						declared: noDeclarations
 					})
 				)
-				const owner = {
-					declared: "Whole",
-					root: "Whole",
-					ident: "whole",
-					directory: "migrations/whole"
-				}
+				const owner = { key: testKey, directory: `migrations/${testKey}` }
 				const kept = checkedPlan(owner, [])({ planned, installation, served: { kind: "noLogin" } })
 				const reached = reachable(kept)
 				assert.ok(reached.has(planned.snapshot), "the kept plan holds its snapshot")

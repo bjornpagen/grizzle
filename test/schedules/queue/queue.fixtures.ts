@@ -18,7 +18,6 @@ import { toInstant } from "#test/support/fixtures/api/domains.ts"
 import * as Q from "#test/support/fixtures/api/queue.ts"
 import { kA, kB, kG, queueFacts } from "#test/support/fixtures/golden/queue.ts"
 import { replaceMigrated } from "#test/support/install-migrate.ts"
-import { rebuild } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openFixture } from "#test/support/open-fixture.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -213,13 +212,10 @@ export const runRace = (
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const f = yield* openFixture(
-			(name) => {
-				const named = rebuild(Q.Queue, name)
-				return { schema: named, logins: [Q.queueWorlds(named).server] }
-			},
+			() => ({ schema: Q.Queue, logins: [Q.queueWorlds(Q.Queue).server] }),
 			{ facts: queueFacts, after: [] }
 		)
-		const queue = f.rebuilt(Q.Queue)
+		const queue = Q.Queue
 		const worlds = Q.queueWorlds(queue)
 		const served = yield* f.served(worlds.server)
 		/**

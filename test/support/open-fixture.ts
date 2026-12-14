@@ -2,13 +2,7 @@ import { Array as Arr, Effect, Formatter, type Scope, String as Str } from "effe
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import type {
-	AnyClosed,
-	AnyLogin,
-	AnyRelation,
-	AnyRole,
-	Statement
-} from "#compiler/public/schema.ts"
+import type { AnyLogin, AnyRole } from "#compiler/public/schema.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import {
@@ -17,7 +11,6 @@ import {
 	loadMigrated as load,
 	type Version
 } from "#test/support/install-migrate.ts"
-import { type Rebuildable, type Rebuilt, rebuild } from "#test/support/installed.ts"
 import type { FactSet } from "#test/support/oracle/install/load.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -41,16 +34,8 @@ interface Fixture {
 	 * declares it, schema-qualified and quoted.
 	 */
 	readonly t: (relation: string) => string
-	/** A schema value of the fixture (the installed one or a level below it) rebuilt under the installed name. */
-	readonly rebuilt: <
-		const N extends string,
-		R extends Record<string, AnyRelation | AnyClosed>,
-		const St extends ReadonlyArray<Statement>
-	>(
-		value: Rebuildable<N, R, St>
-	) => Rebuilt<R, St>
 	/**
-	 * A login of the rebuilt worlds served as an application serves it, from its own served file over the installation
+	 * A login of the fixture's worlds served as an application serves it, from its own served file over the installation
 	 * (test/support/served-db.ts servedFixture): its served login, whose roles a Db opens, and its layer.
 	 */
 	readonly served: <L extends AnyLogin>(
@@ -81,16 +66,13 @@ interface OpenOptions {
  *
  * A fixture installs under a fresh schema name with its complete installation: its native laws and its derived
  * relations (packages/engine/src/physical/derived), as the fresh installer runs them. Its facts
- * load as the owner in one transaction, so every deferred law judges the loaded state at its COMMIT, and a schema value
- * of the fixture is rebuilt under the installed name (installed.ts rebuild), typed by its relations and statements, so a
- * login of its worlds serves the installed objects and logs in as the installed login (test/support/pg/reads/support.ts). The
- * fixture installs with the logins its caller builds under the allocated name; its worlds are rebuilt over the
- * installed name by the caller. Writers are grizzle (the members of a login served from its own served file, through
+ * load as the owner in one transaction, so every deferred law judges the loaded state at its COMMIT, and the fixture's
+ * own schema value, installed under its own declared level names in the installation of the allocated key, is what a
+ * login of its worlds serves and logs in under (test/support/pg/reads/support.ts). Writers are grizzle (the members of a login served from its own served file, through
  * `served` and Db.open of its role) and psql children in a role's world, logged in as its login over verify-full TLS,
  * which see PostgreSQL's native errors ("Direct SQL writers").
  *
- * Installs `build(name)`, the fixture and its logins under the allocated name `name`, completely under a fresh schema
- * name as `grizzle generate` drafts and serves it (install-migrate.ts installGenerated), loads its facts, and returns
+ * Installs `build(key)`, the fixture and its logins, completely under a fresh installation key `key` as `grizzle generate` drafts and serves it (install-migrate.ts installGenerated), loads its facts, and returns
  * the helpers above.
  */
 export const openFixture = (
@@ -121,13 +103,6 @@ const fixtureOf = (s: SubstrateShape, done: Installed): Fixture => {
 	return {
 		installed: done,
 		t: (relation) => printObjectName(done.installation.names.relation(relation)),
-		rebuilt: <
-			const N extends string,
-			R extends Record<string, AnyRelation | AnyClosed>,
-			const St extends ReadonlyArray<Statement>
-		>(
-			value: Rebuildable<N, R, St>
-		) => rebuild(value, done.declared),
 		served: (login) => servedFixture(done, login),
 		owner: (sql) =>
 			transaction(

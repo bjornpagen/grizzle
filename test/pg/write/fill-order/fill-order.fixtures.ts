@@ -1172,7 +1172,7 @@ export const checkCase = (
 			ambient: ordinarySession,
 			label: "fill"
 		})
-		const value = built.rename(done.schema)
+		const value = built.rename(done.key)
 		const world = fullWorld(value, {}, [])
 		const relationAtName = (r: number) => defined(built.relations[relationName(r)])
 		const facts = instanceFacts(spec, rows)

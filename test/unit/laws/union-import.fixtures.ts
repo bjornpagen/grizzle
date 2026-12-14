@@ -16,6 +16,7 @@ import { installOptions } from "#compiler/physical/install/compile.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile, fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { type HostFacts, referenceRows } from "#test/support/unit/analysis/theory/support.ts"
 import {
 	type Facts,
@@ -38,7 +39,10 @@ const compiled: ReadonlyMap<string, Result.Result<SchemaArtifacts, CompileError>
 		Arr.map(unions, (union) => {
 			const shape = { union, level }
 			const artifacts = Result.flatMap(testArtifacts(unionSchemaOf(shape), testCompile), (a) =>
-				Result.map(fixtureInstallation(a.owned, installOptions(a.owned, "pinned")), () => a)
+				Result.map(
+					fixtureInstallation(a.owned, installOptions(a.owned, testKey, "pinned")),
+					() => a
+				)
 			)
 			return [keyOf(shape), artifacts] as const
 		})

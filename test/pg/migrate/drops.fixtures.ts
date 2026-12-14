@@ -30,7 +30,7 @@ import {
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
 import { migrated } from "#test/support/installed.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { Placeholder } from "#test/support/migrate/review.ts"
 import { sameCatalog } from "#test/support/pg/migrate/support.ts"
@@ -725,7 +725,7 @@ export const dropCase = (c: DropCase, note: (feature: Feature) => void) =>
 				label: "drops",
 				schemaName: { kind: "unique" },
 				first: (name) => {
-					state.schema = identifierOf(identity.schema(parsedSchemaName(name)))
+					state.schema = identifierOf(keyedSchema(parsedKey(name), name))
 					return { described: schemaOf(name, firstOf(c)) }
 				},
 				later: [(name) => ({ described: schemaOf(name, secondOf(c)) })],

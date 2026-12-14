@@ -1,0 +1,332 @@
+{
+	"slice": "repr-schema-model",
+	"status": "stop",
+	"usd": 2.98,
+	"note": "first call length with 0 chars ($0, no usage event); first splits (~200 KB subjects) stopped early, no usage event ($0), archived as aborted-split-*-200k; split-a and split-b (119 and 123 KB) each length with text, finished by one cont-1 (stop). Findings numbered a<n> (split-a) and b<n> (split-b).",
+	"findings": [
+		{
+			"n": "a1",
+			"title": "writableEntry's non-exhaustive writing dispatch misclassifies generated, instant and place fields",
+			"location": "packages/engine/src/schema/entry.ts :: writableEntry, family, HeadStanding",
+			"verdict": "PROVED",
+			"evidence": "Probe f1.ts on T(k, v, p: place, i: instant, g: generated(v)): an entry omitting g is refused fieldNotFixed g, and one omitting i fieldNotFixed i, though PostgreSQL or the insert writes them. All in the head gives i, p and v the standing free. Literal-bound g and p land in fixed. family() tests only drawn and accumulated. physical/ddl/roles.ts::updatableFields re-reads writing.kind !== 'generated', so free place and instant head fields still get column UPDATE (the clock's move guard catches instants). Not tested: the candidate-key generatedKey sub-claim and the readsOther sub-claim.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/schema/entry.ts",
+				"packages/engine/src/core/causes.ts",
+				"packages/engine/src/physical/ddl/roles.ts",
+				"packages/engine/src/write/frontend/targets.ts"
+			],
+			"fix": "Switch exhaustively on Writing kind per target field: a caller field is head or fixed, any field grizzle or PostgreSQL writes is head or omitted and never fixed, and HeadStanding gets a no-UPDATE arm for such fields. This deletes family(), the generatedKey special case and roles.ts's generated re-check."
+		},
+		{
+			"n": "a2",
+			"title": "writingOf collapses slot and generated into caller, silently dropping a generation",
+			"location": "packages/engine/src/schema/relation.ts :: writingOf, writtenDecls, slotField, FieldEntry",
+			"verdict": "PROVED",
+			"evidence": "Probe f2.ts: relation('r', {k, x: generated(int4, t)}, ['k']) and relation.generated's written record admit x as caller through own and checkedSchema, losing the generation. Probe f2b.ts: slot(generated(closedId(R), t), fin(O, 'n')) is admitted into a closed relation key. The public type refuses both, but the builders claim to admit JavaScript callers. writingOf has no caller outside relation.ts.",
+			"disposition": "Land",
+			"files": ["packages/engine/src/schema/relation.ts", "packages/engine/src/scalar/registry.ts"],
+			"fix": "Keep one field-entry registry per wrapper, carrying its Described, and have writtenDecls dispatch exhaustively: ordinary written fields refuse generated and slot, and slotField takes its type through valueTypeOf. This deletes writingOf's collapse to callerWriting and slotField's hand list of wrapper kinds."
+		},
+		{
+			"n": "a3",
+			"title": "Rosters by bare name; domains and variants inline on every column",
+			"location": "packages/engine/src/schema/field-desc.ts :: declaredDescOf; packages/engine/src/schema/schema.ts :: heldToRosters",
+			"verdict": "OPEN",
+			"evidence": "Roster sub-claims refuted. Probe f3.ts: closedId over another roster R holding x is refused by heldToRosters, and bit(...) is refused in a closed relation outright. Probe f3b.ts: accumulated(closedId(R2), 'x') is refused by checkedSchema. Round 1 docs/review/neon-2026-12-08/schema.2-r3.md #4 REJECTED the heldToRosters gap. Names are the serialized Description's identity. What remains is a design choice: domains and variants held inline per column, held to one descriptor per name by own DuplicateIdentity.",
+			"disposition": "Owner decision",
+			"files": [
+				"packages/engine/src/schema/field-desc.ts",
+				"packages/engine/src/schema/schema.ts",
+				"packages/engine/src/schema/own.ts",
+				"packages/engine/src/ir/desc.ts"
+			],
+			"options": "(a) Keep domain and variant descriptors inline on each column, with own's DuplicateIdentity walk holding one name to one descriptor. Cost: the walk, and a whole descriptor copied per column. (b) Lift domains and variants to schema-level declarations that columns reference by name. Cost: an IR and format change, a lookup at every FieldDesc reader, and a resolution step at both the builder and the decoded door."
+		},
+		{
+			"n": "a4",
+			"title": "FieldDesc conflates value and column types and erases ScalarType proofs",
+			"location": "packages/engine/src/schema/field-desc.ts :: declaredDescOf; packages/engine/src/schema/relation.ts :: namedColumn; packages/engine/src/ir/desc.ts :: FieldDesc",
+			"verdict": "PROVED",
+			"evidence": "Probe f4.ts: a raw Description with a bare {kind:'uuid'} column passes admitSchemaDesc, own and checkedSchema (u:uuid/uuid). The bare-uuid refusal lives only in the builder (relation.ts namedColumn). Probe f4b.ts: a range over bool passes decode and own, and is refused only at checkedSchema. Text bytes is always languageOctets(language) at both builders (field-desc.ts:111, registry.ts:377). False: closedId.only is already NonEmpty | undefined.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/ir/desc.ts",
+				"packages/engine/src/schema/relation.ts",
+				"packages/engine/src/schema/field-desc.ts",
+				"packages/engine/src/scalar/registry.ts"
+			],
+			"fix": "Give a column descriptor its own type with no bare uuid and a discrete-endpoint range union, enforced by relationOver and the Description shape both doors share. Drop text's stored bytes in favour of languageOctets(language). This deletes namedColumn's builder-only check."
+		},
+		{
+			"n": "a5",
+			"title": "SchemaDesc repeats lower-level relations; levelRelations and relationsOf walk levelChain in opposite orders",
+			"location": "packages/engine/src/schema/schema.ts :: declaresFirst, levelRelations; packages/engine/src/schema/entry.ts :: relationsOf",
+			"verdict": "PROVED",
+			"evidence": "levelChain runs root first. levelRelations keeps the lowest copy, while entry.ts relationsOf reverses and keeps the highest. declaresFirst records a name again at the upper level when below holds it, and levels.ts levelContent (declaredBelow), own #collectRelations (textOf) and own #canonicalDesc (placed) each drop that copy. So there are three dedupes of one fact and two helpers with opposite precedence. The copies are equal by means(), so no behaviour differs. False: SchemaBases is already [] | [D], and functions? is the documented one spelling of none.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/schema/schema.ts",
+				"packages/engine/src/schema/entry.ts",
+				"packages/engine/src/schema/levels.ts",
+				"packages/engine/src/schema/own.ts",
+				"packages/engine/src/ir/desc.ts"
+			],
+			"fix": "A level's Description lists only the relations it introduces, and the decoder refuses a name repeated across levels. entry.ts reads the one levelRelations. This deletes relationsOf, levelContent's declaredBelow filter and #canonicalDesc's placed set."
+		},
+		{
+			"n": "a6",
+			"title": "WritableEntry and EntryFilter admit impossible combinations",
+			"location": "packages/engine/src/schema/entry.ts :: WritableEntry, writableEntry, suppliers",
+			"verdict": "PROVED",
+			"evidence": "fixed sits on the shared header but is non-empty only on filtered: a literal-fixed binding is kept in filterFields, and a context-fixed var is in read (ruleVars binds the context match's vars). The head loop's field === undefined -> noSupplyingOccurrence 0 (entry.ts:393) is unreachable after suppliers. Does not hold: params are refused upstream (own.ts ownRoleOf entryParameters), and claimFixed provenance has no shown consumer. Round 1 theory-rest.4 #4 (bddd0860) left fixed on the header.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/schema/entry.ts",
+				"packages/engine/src/analysis/schema.ts",
+				"packages/engine/src/write/frontend/entry.ts"
+			],
+			"fix": "Move fixed onto the filtered arm, and have suppliers return each head variable's target field, so the dead noSupplyingOccurrence re-check goes. fillQuery, fixedContexts and witnessEntry then switch on the arm."
+		},
+		{
+			"n": "a7",
+			"title": "AdmittedClosedRelation discards key, row and slot proofs",
+			"location": "packages/engine/src/schema/relation.ts :: admitClosedRelation, closedReadTyping, closedRows, closedRelation; packages/engine/src/schema/schema.ts :: heldToRosters",
+			"verdict": "PROVED",
+			"evidence": "closedRelationOver proves the key fields are closedId (closedKeyHolds, ir/desc.ts:4804), yet closedReadTyping throws on both again. The parallel written map forces two defined() lookups. Probe f7.ts: slot(fin(O_other)) beside a different closed relation also named O is admitted through checkedSchema, since analysis #slot reads owned.relations by name and nothing holds a fin owner as heldToRosters holds rosters. content: undefined makes heldToRosters probe value['fields']. Related: repr-admission #1 (OPEN, closed typing twice).",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/schema/relation.ts",
+				"packages/engine/src/schema/schema.ts",
+				"packages/engine/src/ir/desc.ts"
+			],
+			"fix": "Have admitClosedRelation return typed key descriptors and fact-row pairs, and keep described fields and slot owners on owned content. schema.ts holds each fin owner to the schema's closed relation of that name. This deletes closedReadTyping's throws, the written map and heldToRosters' value probe."
+		},
+		{
+			"n": "a8",
+			"title": "DerivedDraft drops admitDerived's proofs; writtenOver optional; stored level",
+			"location": "packages/engine/src/schema/relation.ts :: DerivedDraft, admitDerived; packages/engine/src/schema/schema.ts :: derivedAt",
+			"verdict": "OPEN",
+			"evidence": "The writtenOver sub-claim was judged in round 1: schema.2-r3 #3 (933bb5e3) kept over optional on purpose, because queryDescOf admits query look-alikes. own #checkDerived checks parameters, contexts and level again, which the decoded door needs anyway. Whether level is stored or computed is undecided.",
+			"disposition": "Owner decision",
+			"files": [
+				"packages/engine/src/schema/schema.ts",
+				"packages/engine/src/schema/own.ts",
+				"packages/engine/src/ir/desc.ts"
+			],
+			"options": "(a) Keep level a stored derived fact, computed in derivedAt and re-verified by own #checkDerived. Cost: two computations of one fact. (b) Drop level from the Description and let ownership compute it once. Cost: a format change, and every reader of RelationDesc.level reads it from Owned instead."
+		},
+		{
+			"n": "a9",
+			"title": "One ListDeclarations for every list kind; listedOf's index predicate never checks its item",
+			"location": "packages/engine/src/schema/schema.ts :: listedOf, ListDeclarations, AdmittedLevel",
+			"verdict": "PROVED",
+			"evidence": "listedOf filters with (_item, i): _item is FragmentsIn<Relations> => at.has(i), a type predicate that never reads _item, which the CONTRIBUTING Code rules reject. fragmentsAt is a parallel index set, since listItem discards the fragment value. Does not hold: splitting ListOver re-argues round 1 schema.2-r3 #6 (dcb6d168).",
+			"disposition": "Land",
+			"files": ["packages/engine/src/schema/schema.ts"],
+			"fix": "ListDeclarations holds each first-listed fragment's value with its content, and listedOf reads those values' statements. This deletes fragmentsAt and the unchecked predicate."
+		},
+		{
+			"n": "a10",
+			"title": "Relation, roster and query look-alikes admitted where other builders refuse them",
+			"location": "packages/engine/src/schema/relation.ts :: relationDescOf, namedRelation, closedRosterOf",
+			"verdict": "OPEN",
+			"evidence": "relationDescOf admits plain-JS look-alikes and re-admits them per read under declaredNaming, and namedRelation and heldToRosters probe value['fields']. Descriptors must still be builder-made. Round 1 schema.2-r3 #3 kept query look-alikes by decision.",
+			"disposition": "Owner decision",
+			"files": [
+				"packages/engine/src/schema/relation.ts",
+				"packages/engine/src/schema/protocol.ts",
+				"packages/engine/src/schema/schema.ts",
+				"packages/engine/src/scalar/closed-id.ts"
+			],
+			"options": "(a) Refuse unowned look-alikes for relation, roster, closed relation and query, as schema, statement, fragment, function and derived already do. Cost: a public JavaScript contract dropped, and round 1's kept query look-alike reversed. (b) Keep them, but parse each once into the same owned representation as a built value. Cost: a second admission path kept to parity."
+		},
+		{
+			"n": "a11",
+			"title": "NamedRelation fabricates a closed roster's heading, widens primaryKey, scrapes descriptors",
+			"location": "packages/engine/src/schema/relation.ts :: NamedRelation, namedRelation, fieldRoster",
+			"verdict": "PROVED",
+			"evidence": "The closed arm fabricates fields {id}, primaryKey ['id'] and descriptors {}, which fieldRoster and query/build/key.ts:117 each special-case (closed && id). The relation arm widens primaryKey to ReadonlyArray against OrdinaryRelationDesc's non-empty tuple (ir/desc.ts:1792). member()'s {} fallback is dead after relationDescOf. The finOf writing sub-claim is by design.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/schema/relation.ts",
+				"packages/engine/src/query/build/key.ts",
+				"packages/engine/src/query/build/state.ts",
+				"packages/engine/src/schema/statements.ts"
+			],
+			"fix": "The closed arm carries its name and roster alone, readers dispatch on kind, the relation arm's primaryKey is non-empty, and descriptors are read from the owned entry. This deletes the synthetic id field and its two special cases."
+		},
+		{
+			"n": "a12",
+			"title": "place.by unvalidated; RosterDesc.order optional-means-ordered",
+			"location": "packages/engine/src/schema/relation.ts :: placeBy, admitRoster; packages/engine/src/ir/desc.ts :: rosterOrderOf",
+			"verdict": "PROVED",
+			"evidence": "Probe f12.ts: place.by(''), place.by('missing') and place.by('p') (itself) are admitted by relation(...), own and checkedSchema. Only analysis/theory/instants.ts placeHead refuses byUnknown and byItself, later. RosterDesc arms are told apart by the presence of order, read by rosterOrderOf at 3 sites.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/schema/relation.ts",
+				"packages/engine/src/ir/desc.ts",
+				"packages/engine/src/analysis/theory/instants.ts",
+				"packages/engine/src/schema/own.ts"
+			],
+			"fix": "placeBy admits its field with requireName, and relationOver refuses a by that names no other field, leaving instants.ts with byUnkeyed alone. RosterDesc always states order, and rosterOrderOf is deleted (a format change, regenerated under migration bankruptcy)."
+		},
+		{
+			"n": "a13",
+			"title": "FieldDecl pairs type and writing as independent fields",
+			"location": "packages/engine/src/ir/desc.ts :: FieldDecl, Writing; packages/engine/src/schema/relation.ts :: writtenDecls",
+			"verdict": "PROVED",
+			"evidence": "Probe f13.ts, decoded door: drawn bool and instant bool pass decode and own, and are refused only by checkedSchema (analysis/schema.ts:1781, :1794). place bool and accumulated bool with start true pass checkedSchema. The builders prove each pair, and the product type discards the proof.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/ir/desc.ts",
+				"packages/engine/src/schema/relation.ts",
+				"packages/engine/src/analysis/schema.ts"
+			],
+			"fix": "FieldDecl becomes one union keyed by writing, each arm with its narrowed type: place natural, instant the clock type, drawn a drawn type, accumulated an accumulable type and its start. The decoder parses into it. This deletes checkedSchema's drawn and instant re-checks."
+		},
+		{
+			"n": "a14",
+			"title": "Parallel SchemaDesc, SchemaContent and FragmentContent",
+			"location": "packages/engine/src/schema/schema.ts :: admitLevel, admitFragment, FragmentContent; packages/engine/src/schema/levels.ts :: SchemaContent",
+			"verdict": "OPEN",
+			"evidence": "Holds: desc and content are built side by side from one list, and FragmentContent.level is a SchemaContent with below undefined and fragments [] beside duplicate declarations and statements arrays. No divergent pair was shown: each is built in one place, and SchemaContent holds what the desc does not (canonical forms, identity, entries, domains).",
+			"disposition": "Owner decision",
+			"files": [
+				"packages/engine/src/schema/schema.ts",
+				"packages/engine/src/schema/levels.ts",
+				"packages/engine/src/schema/own.ts"
+			],
+			"options": "(a) Keep SchemaDesc as the serializable IR and SchemaContent as the builder's identity record, and give FragmentContent its own type with no below and no fragments. Cost: small, the parallel build stays. (b) Unify them, so SchemaContent references the SchemaDesc it describes. Cost: a broad refactor of levels.ts, own.ts and every isLevelOf/sameLevel reader, and the desc would have to carry fragment boundaries."
+		},
+		{
+			"n": "b1",
+			"title": "QueryDesc walkers in walk.ts disagree on which nested queries a QueryDesc holds",
+			"location": "packages/engine/src/schema/walk.ts :: Collector, approximates, closedImportsOf, attachesHeading",
+			"verdict": "PROVED",
+			"evidence": "Probe walk1.ts on hand-built Descriptions. (a) An approx query inside a negation (absent source in where): queryUses.relations [T, V], approximates false. The same inside a call's rows argument: approximates false. End to end, probe entry.ts with admitRole (schema/world.ts): the entry `nearest` alone is refused RoleRefused entryApproximate, while `query(S).rule(r => r.match(Post, p).where(r.not(nearest, { id })))` is admitted. own.ts:3060 makes the same check for Descriptions. Cause: ruleApproximates reads only matches, interiors and attach, while Collector also reads where, match bindings, head, bind maps and call args. (b) A closed import nested in a rows binding's own bind map (rows(P, { y: rows(C, {}) })): queryUses reads C, but closedImportsOf omits it. A closed import inside a head negation is omitted too. `bound` never recurses into term.bind, and `rule` never walks bindings or the head. The cost is lost sharing: analysis/schema.ts definitionRows and storedImport then read it in place, not through its stored table. False sub-claims: (c) the shared `seen` set is not reachable on a checked query. A bind map names only parameters the import reads (check/checker.ts #importAt 'a bind map names only the imported query's parameters'). An import must bind all of them (#bound 'an imported query's parameters are bound completely with bind'). So one Description cannot be imported both bound and under {}. (d) A recursive arm with attach (stageAttaches 'recursive' false) is refused by the checker as armAttachment (check/recursion/scan.ts scanArms), so no admitted query reaches that case.",
+			"disposition": "Land",
+			"files": ["packages/engine/src/schema/walk.ts"],
+			"fix": "Keep one QueryDesc fold in walk.ts, the Collector extended to record approximate stages, heading attachments and closed imports (empty bind, with separate walked and emitted sets). Derive queryUses, approximates, attachesHeading and closedImportsOf from its one result, and delete stageApproximates, ruleApproximates, sourceApproximates, stageAttaches and closedImportsOf's own walk."
+		},
+		{
+			"n": "b2",
+			"title": "servedImportsOf walks fewer program queries than footprintOf (ChangeSet boundRows)",
+			"location": "packages/engine/src/schema/reach.ts :: programQueries, servedImportsOf, footprintOf",
+			"verdict": "PROVED",
+			"evidence": "Probe reach.ts: a ChangeSet whose boundRows binds p to a query importing C under {} (BoundRowsDesc, ir/desc.ts boundRowsQuery). closedImportsOf(boundRowsQuery(...)) includes C, and footprintOf reads its relations (reach.ts:171-175). But servedImportsOf has C false, because programQueries reads only strata members and reads. The same import in a member is served (true). So a write's bound rows compute a closed derivation the installation could store and serve (analysis/schema.ts admitServed), against servedImportsOf's own contract. False sub-claims: (i) An empty-bind import that reads an unbound parameter is refused by the checker (check/checker.ts #bound), so 'unbound inputs' never reach admission. (ii) A served table over a scoped unit's relation is not read on a scoped role: analysis/schema.ts #tables serves a canonical relation only where roleSeesWhole holds every relation its definition reads (also theory-rest.5#3 at origin/main docs/review/neon-2026-12-08/theory-rest.5.md: 'Advertised unserved forms are filtered by serves'). (iii) footprintOf leaving out scope-owner reads matches its documented contract ('the relations a compile over them needs besides ... are the law model's'). Not settled: a closed import that matches a context, admitted over reality, where no refusal was found and none was shown.",
+			"disposition": "Land",
+			"files": ["packages/engine/src/schema/reach.ts"],
+			"fix": "Make programQueries the one exhaustive switch over unclocked ProgramDesc kinds, yielding a ChangeSet's members', reads' and boundRows' queries (boundRowsQuery). footprintOf and servedImportsOf both read it, which deletes footprintOf's own if/else walk."
+		},
+		{
+			"n": "b3",
+			"title": "scope.ts keysOf drops a declared candidate key that reorders the primary key, refusing a valid owner",
+			"location": "packages/engine/src/schema/scope.ts :: keysOf, sameFields, keyedFromContexts, relationsOf",
+			"verdict": "PROVED",
+			"evidence": "Probe scope2.ts on CoachOf {id, coach, child} with unit Learner {child} and an owner `match(ChildClaim, {child}).match(CoachOf, {id, coach, child}).find({child})`. With pk [id] and key(on(CoachOf, child, coach)), the owner is admitted. With pk [coach, child] and the same key(child, coach), it is refused ScopeRefused owner undetermined, and the statement is present (key:child,coach). With pk [coach, child] and key(child, coach, id), it is admitted. keysOf dedups with the order-insensitive sameFields, so (child, coach) equals the pk (coach, child) and is dropped. keyedFromContexts then tests only each key's leading field. Ownership keeps the key as its own UNIQUE (own.ts #ownRelations does not dedup against the pk), so the index the owner would seek exists. True: relationsOf is a verbatim copy of levels.ts levelRelations. False: the unitsOf walk order is unobservable, since ownership refuses a unit name declared twice.",
+			"disposition": "Land",
+			"files": ["packages/engine/src/schema/scope.ts"],
+			"fix": "Delete relationsOf for levels.ts levelRelations. keysOf keeps each declared key as an ordered tuple, deduped by sequence equality only, so the seekability test reads every installed index's column order."
+		},
+		{
+			"n": "b4",
+			"title": "UnitOwner discards ownerOf's proof: order-dependent boundType, fail-open claimsFilter",
+			"location": "packages/engine/src/schema/scope.ts :: UnitOwner, headTypes, boundType, claimsFilter",
+			"verdict": "DISPROVED",
+			"evidence": "The order dependence is unreachable. Probe owner2.ts: an owner arm binding one variable to a uuid context field and a domain-Id relation field is refused by the builder ('a variable bound to fields of its own type', query/build/terms.ts:266) before ownRole. Same-type pairs (two text regexes) are admitted in both orders (probe owner.ts), because scalar/compute/types.ts compatible is nominal and an equivalence. A Description that bypasses the builder is refused by the checker ('a variable bound to columns of one type', check/checker.ts:4546) in either order, so only which refusal names the fault differs. claimsFilter's short key is unreachable too: analysis/schema.ts claimsMemberships builds key from the unit member's fields, the unit heading's arity, the same as owner.fields. This was judged at theory-rest.4#1 (origin/main docs/review/neon-2026-12-08/theory-rest.4.md: 'cannot truncate: owner.fields is the unit heading'). headTypes re-reading unnamed(stage) is a re-parse with no different verdict.",
+			"disposition": "Drop",
+			"files": []
+		},
+		{
+			"n": "b5",
+			"title": "Fragment provenance breaks sameLevel congruence; isLevelOver is not transitive and highestLevel order-dependent",
+			"location": "packages/engine/src/schema/levels.ts :: sameLevel, isLevelOf, SchemaContent.fragments; packages/engine/src/schema/level.ts :: isLevelOver, highestLevel",
+			"verdict": "PROVED",
+			"evidence": "Probe levels.ts: F = fragment([A]), S1 = schema('S', [F, B]), S2 = schema('S', [A, B]). Results: sameLevel(S1, S2) true; F<=S1 true; S1<=S2 true; S2<=S1 true; F<=S2 false. highestLevel([F, S1, S2]) is none, and highestLevel([F, S2, S1]) is S1. isLevelOf reads at.fragments, which sameLevel ignores and contentOfDesc sets to [], so two contents sameLevel calls one are levels of different things. highestLevel feeds Query.bind (query/build/query.ts bindQuery) and ChangeSet union/sequence. Minor and not observable: declarationsOver's comparator returns 1 on equal names, but names are unique within a level.",
+			"disposition": "Land",
+			"files": ["packages/engine/src/schema/levels.ts", "packages/engine/src/schema/level.ts"],
+			"fix": "Make fragment membership a fact of content alone. isLevelOf(F, S) holds where some level of S holds F's relations and statements (by sameContent and statement text) and fragmentReach(F, S) admits it. This deletes SchemaContent.fragments as identity-free provenance, so built and decoded contents agree, sameLevel is a congruence and highestLevel is order-free."
+		},
+		{
+			"n": "b6",
+			"title": "law(...) entries are scraped reflectively and dropped where visitDeclaredFields still collects the declaration",
+			"location": "packages/engine/src/schema/law-entries.ts :: lawBuilder, declaredEntriesOf; packages/engine/src/schema/statements.ts :: sealedBuilder",
+			"verdict": "PROVED",
+			"evidence": "Probe law.ts: law({name, source}, domain(Brand)). Used as a top-level field, declaredEntriesOf gives domains [Brand]. Used only inside a variant arm's field, it gives []. The domain is still declared (levels.ts declarationsOver and own.ts read it through visitDeclaredFields/nestedFields), so its law silently takes a derived entry. Probe law2.ts: law(e, unit(...)) gives entry 'declared' and law(e, sealed(unit(...))) gives 'declared', but sealed(law(e, unit(...))) gives 'derived'. sealedBuilder builds a fresh ownedStatement from the Description and drops the canonical form's entry. False sub-claim: law on a unit is intended (test/unit/program/law-entries.test.ts header: 'a unit's copies ... carry one entry'). Not reachable: overwrites of primaryKeys, generated and patterns within one level's values, since ownership refuses a relation name declared twice.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/schema/law-entries.ts",
+				"packages/engine/src/schema/statements.ts"
+			],
+			"fix": "declaredEntriesOf reads each relation's fields through own.ts visitDeclaredFields, its domains and text descriptors at any depth, which deletes membersOf and the hand-rolled .base chain. sealedBuilder carries the unit's canonical entry over (ownedCopy of the statement with sealed: true), so law and sealed commute."
+		},
+		{
+			"n": "b7",
+			"title": "terms.ts states row-predicate admissibility twice (rowExpr vs rowForeign/foreignInput)",
+			"location": "packages/engine/src/schema/terms.ts :: rowExpr, ForeignInput, parameterInput, rowForeign, foreignInput",
+			"verdict": "PROVED",
+			"evidence": "rowExpr repeats rowForeign's verdict for every ExprDesc kind and its own recursion, kept in step only by a comment ('found in foreignInput's order'). The traversal orders do agree today, checked against ir/desc.ts exprChildren for cond, when, between, pointIn, compare and the listed kinds. They already disagree on param. The builder door (checkPredicate, rowExpr) throws builderRefusal 'a schema predicate reads no parameter' (Refused). The Description door (own.ts requireRowOnly :1385 and the selection checks :1983, :2028, through foreignInput) refuses the same predicate as MalformedDescription '... over its row only, not a parameter'. So one predicate gets two refusal classes depending on the door. Every other kind gets MalformedDescription from both. The private class ForeignInput with instanceof stands in for a Result.",
+			"disposition": "Land",
+			"files": ["packages/engine/src/schema/terms.ts", "packages/engine/src/schema/own.ts"],
+			"fix": "Make rowForeign the one table, of a tagged union ({kind: 'param'} | {kind: 'foreign', what}), that both doors read. checkPredicate runs foreignInput, then freezes with mapExpr, which deletes rowExpr's switch, rowExprs, rowExprsNonEmpty and class ForeignInput. Decide the param refusal class once in that table."
+		},
+		{
+			"n": "b8",
+			"title": "Private WeakMap term typing makes derived and computed terms skip typed literal decoding and text checks",
+			"location": "packages/engine/src/schema/terms.ts :: types, typingOf, termOver, derivedRowScalars, comparedLiteral; packages/engine/src/schema/literal.ts :: untypedLiteral",
+			"verdict": "DISPROVED",
+			"evidence": "This is designed and documented as deferral to one owner, not a disagreement. derivedRowScalars' JSDoc: 'A derived field's descriptor is inferred where the schema compiles, so a literal operand is recorded as written and typed there (analysis/theory/query.ts), as one opposite a scalar term is.' The untyped literal is typed at compile by scalar/compute/literal.ts irLiteral, which refuses a value outside its type: 'a JavaScript number is never a numeric literal' ... 'which is how a description that TypeScript did not check is caught'. A non-text charLength operand is likewise the scalar catalogue's to type at compile. The build-time typing in comparedLiteral is an early refusal where the type is already known. True but minor: untypedLiteral reads {start, end, extra} as a range and drops extra, where law-entries admitEntry refuses extra keys.",
+			"disposition": "Drop",
+			"files": []
+		},
+		{
+			"n": "b9",
+			"title": "Reflective relationsOver and validate-and-discard builders duplicate declaration ownership",
+			"location": "packages/engine/src/schema/statements.ts :: relationsOver, isDeclaration, finBuilder, slotsOf, predBuilder, termOf, treeBuilder",
+			"verdict": "DISPROVED",
+			"evidence": "No input was found where relationsOver's meanings and the statement's Description disagree. Field descriptors carry no kind 'relation', 'closed', 'closedRelation' or 'derived'. A roster a unit heading's closedId or variant reaches is the relation the unit's Description names, so schema.ts statementsDeclared holds it rightly. Frozen descriptor graphs hold no cycle. A 'hand-forged' {kind: 'fin', owner, count} or {kind: 'pred', field} is exactly the value finBuilder and predBuilder return (finOf still validates the owner), so it admits nothing new. True but harmless: treeBuilder stores the caller's root.root array uncopied on the value (unit and on copy theirs). The Description holds rootFields' copy, and no reader reads the value's root.",
+			"disposition": "Drop",
+			"files": []
+		},
+		{
+			"n": "b10",
+			"title": "QueryUses.inputs encodes five input kinds as prose and parses them back, ignoring kind under bind",
+			"location": "packages/engine/src/schema/walk.ts :: QueryUses, Collector.#imported",
+			"verdict": "PROVED",
+			"evidence": "#imported recovers names with startsWith('parameter ') and startsWith('relation parameter ') and slice (walk.ts:139-143), then matches them against Object.keys(bind) with no kind. Probe inputs.ts: an import whose relation parameter x is bound to a literal gives inputs [] (the scalar binding hides 'relation parameter x'). A scalar parameter x bound to relationParam y gives only 'relation parameter y'. The checker refuses both programs later ('relation parameter x bound to a relation-valued term', check/checker.ts #paramSource; #resolveParam). So no wrong program compiles, but every entry and definition check reading uses.inputs (own.ts:1577, :3045, relation.ts:1306, world.ts:560) reads a set that is wrong for them. Its callers only take size or format it, so a tagged union costs nothing.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/schema/walk.ts",
+				"packages/engine/src/schema/own.ts",
+				"packages/engine/src/schema/world.ts",
+				"packages/engine/src/schema/relation.ts"
+			],
+			"fix": "Make QueryUses.inputs a set of tagged inputs ({param, name} | {relationParam, name} | {delta, side, relation} | {row}). #imported drops a scalar input only for a scalar binding and a relation input only for a relationParam or rows binding. Prose is formatted only in the refusal, which deletes the prefix parsing."
+		},
+		{
+			"n": "b11",
+			"title": "Write coupling classified separately in reach.ts and fragment.ts, disagreeing on fold",
+			"location": "packages/engine/src/schema/reach.ts :: coupled; packages/engine/src/schema/fragment.ts :: decidedRelations",
+			"verdict": "DISPROVED",
+			"evidence": "A fold's relations are exactly its family's member and owner. analysis/theory/families.ts afterGroup refuses step.relation !== f.member.name ('a fold's step side is over its family's member'), and endFields refuses end.relation !== f.owner.name. Those two are already coupled by the family statement, which coupled() reads. So writesOf and footprintOf miss nothing. The two functions answer different questions: which relations a statement decides the writes of (fragment reach) and which relations a write of one writes (coupling). The missing exhaustive switch is style.",
+			"disposition": "Drop",
+			"files": []
+		},
+		{
+			"n": "b12",
+			"title": "literalsField takes uncoupled values and widens a one-value bool set to full bool",
+			"location": "packages/engine/src/schema/literals.ts :: literalsField; packages/engine/src/core/decoder.ts :: unionColumn, constants; packages/engine/src/program/records.ts :: headColumn",
+			"verdict": "PROVED",
+			"evidence": "Probe lit.ts: unionColumn(constantColumn(true), constantColumn(true)) gives constant [true, true], and for 'a', 'a' it gives ['a', 'a']. constants (core/decoder.ts:177) never dedups. records.ts headColumn takes `others.length === 0` as one literal, so a union whose arms all write true reaches literalsField's bool case and stores a full bool field, admitting false. The type level says the opposite: types/schema/records.ts IsHeadLiteral/IsOneValue reads the value type `true` as one value, a head literal its records store nowhere. So the record's type and its runtime shape disagree. The text case's typeof re-check (defect) is the same weak input type.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/core/decoder.ts",
+				"packages/engine/src/schema/literals.ts",
+				"packages/engine/src/program/records.ts"
+			],
+			"fix": "Make a constant column's values a set by construction (constants dedups by the conversion's equality, so a union of equal literals is one literal). literalsField takes the arms' distinct values, at least two, typed by carrier: text strings, or bool, which is then exactly {true, false}. This deletes the text defect re-check and the unproved bool assumption."
+		}
+	]
+}

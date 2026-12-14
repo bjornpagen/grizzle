@@ -22,7 +22,7 @@ import { isIn, lit, tableCol, types } from "#compiler/sql/build.ts"
 import type { ClosedIdStated } from "#compiler/types/fields/constructors.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
 
 /** The roster's handles, in its order. */
@@ -179,14 +179,7 @@ export const installedOf = (field: ClosedIdField<typeof Mark, Handle>) => {
 	const installation = succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				[identity.schema(parsedSchemaName("subsets"))],
-				[],
-				[],
-				codes,
-				"pinned"
-			)
+			completeInstallOptions(owned, parsedKey("subsets"), [], [], codes, "pinned")
 		)
 	)
 	const codec = defined(

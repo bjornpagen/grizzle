@@ -36,7 +36,7 @@ import {
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
-import { atName } from "#test/support/kernel/naming.ts"
+import { atKey } from "#test/support/kernel/naming.ts"
 import { compile, type DeploySubject } from "#test/support/migrate/kit.ts"
 import { runnerSchema } from "#test/support/unit/deploy/schemas.ts"
 import { generatedGen } from "#test/support/unit/physical/install.fixtures.ts"
@@ -70,7 +70,7 @@ export const aRecordCrossedFromBeforeStoredColumnsWereTypedReadsTheCompilesEdges
 		check: (_, c: Case<"a crossed stored table">) => (desc) =>
 			Effect.sync(() => {
 				const installation = compile(desc, {
-					schema: atName("crossed_record"),
+					schema: atKey("crossedrecord"),
 					logins: [],
 					extensions: [],
 					codes: firstCodes

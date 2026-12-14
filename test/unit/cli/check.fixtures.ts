@@ -14,7 +14,6 @@ import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Cause, Effect, FileSystem, Option, String as Str } from "effect"
 import type { refusalText } from "#cli/refusals.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { decodeMeta, metaFileName, writeMeta } from "#compiler/deploy/render/folder.ts"
 import { noTransactionMarker, placeholderMarker } from "#compiler/deploy/render/markers.ts"
@@ -24,7 +23,7 @@ import { defineConfig } from "#index.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { besideFolders } from "#test/support/migrate/kit.ts"
 import { shopV1 } from "#test/support/pg/cli/fixture.ts"
 import { cliOver, configName, offlineOwner, workspace } from "#test/support/pg/cli/support.ts"
@@ -126,9 +125,7 @@ export type CheckFeature =
 
 const shop = Object.freeze(shopV1("ChkAll", "none"))
 
-const ident = identifierOf(identity.schema(parsedSchemaName("ChkAll")))
-
-const schemaDir = `migrations/${ident}`
+const schemaDir = `migrations/${testKey}`
 
 /** The first folder the command line drafts, of the ordinal 1, a chain of none's next (ledger/ordinal.ts ordinalAfter). */
 const init = "1_init"
@@ -280,7 +277,7 @@ const lineSuffix = regex(":[0-9]+$")
 export const entryOf = (where: string): string => Str.replace(lineSuffix, "")(where)
 
 export const config = defineConfig({
-	installations: () => Promise.resolve({ schemas: [shop.schema], logins: [shop.server] }),
+	installations: { t: () => Promise.resolve({ schema: shop.schema, logins: [shop.server] }) },
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	planAdvice: "pinned",

@@ -4,7 +4,6 @@ import { steeredAtList } from "@bjornpagen/testing/gen"
 import { exact, ordered, set } from "@bjornpagen/testing/oracle"
 import type { Budget } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Result } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { StatementSpec } from "#compiler/ir/products.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
@@ -17,7 +16,7 @@ import {
 	fixtureInstallation
 } from "#test/support/compile.ts"
 import type { OracleTemplate } from "#test/support/conservative.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import {
 	type RangeCaseAim,
 	type RangeEndpointKind,
@@ -142,8 +141,7 @@ export const oracleRanges: Readonly<Record<RangeVariant, SubstrateTemplate<Scrip
 				)
 				return succeeded(
 					fixtureInstallation(owned, {
-						...installOptions(owned, "pinned"),
-						levels: [identity.schema(parsedSchemaName(schema))],
+						...installOptions(owned, parsedKey(schema), "pinned"),
 						extensions: [],
 						logins: [oracleOwnedLogin(owned.desc)]
 					}),
@@ -162,7 +160,7 @@ export const compileRangeDesc = (
 	succeeded(
 		compileTemplate(q, schemaDesc, {
 			...testCompile,
-			installation: identity.schema(parsedSchemaName(schemaIdent))
+			key: parsedKey(schemaIdent)
 		}),
 		"the range query description compiles"
 	)

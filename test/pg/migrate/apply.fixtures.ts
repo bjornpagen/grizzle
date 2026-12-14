@@ -33,12 +33,12 @@ import type { DriftMismatch } from "#adapter/admission/drift.ts"
 import { applyLockKey } from "#adapter/migrate/apply-lock.ts"
 import type { AppliedEdit, MigrateError } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
-import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
+import { internalsSchema } from "#compiler/core/identity.ts"
 import { sha256ChunksHex } from "#compiler/core/sha256.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import { type AbandonedSchema, draftedStatements } from "#compiler/deploy/diff/plan.ts"
+import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import type { LedgerState } from "#compiler/deploy/ledger/ledger.ts"
 import { folderName, metaFileName } from "#compiler/deploy/render/folder.ts"
 import { customMigration, type GenerateResult } from "#compiler/deploy/render/generate.ts"
@@ -51,13 +51,11 @@ import { succeeded } from "#test/support/assert.ts"
 import { type Catalog, readCatalog } from "#test/support/catalog/read.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { firstCodes } from "#test/support/compile.ts"
-import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { atKey, parsedKey } from "#test/support/kernel/naming.ts"
 import {
 	draftChain,
 	draftedAt,
 	fromEmpty,
-	fromEmptyBeside,
-	generate,
 	noDeclarations,
 	parsedMigrationName,
 	parsedOrdinal
@@ -65,22 +63,21 @@ import {
 import type { PgConnection } from "#test/support/pg.ts"
 import {
 	containedFieldDraw,
-	declarationsAlong,
 	fieldAddedDraw,
 	judgedContainmentBreak,
 	judgedContainmentDraw,
 	keyAddedDraw,
 	lawfulWalkDrawGen,
 	type RenamedDraw,
-	type RenamedPath,
-	versionsOf
+	type RenamedPath
 } from "#test/support/pg/migrate-gen/support.ts"
 import {
 	expectGuard,
-	runOf,
+	type LedgerAt,
 	observedLedger,
 	observedState,
-	ranNothing
+	ranNothing,
+	runOf
 } from "#test/support/pg/migrate/ledger-reads.ts"
 import {
 	failingStatement,
@@ -431,8 +428,7 @@ const stoppedAims = {
  * its snapshot, and, at the first drafting migration, of a later one's, a gap; the stopped folder unreviewed at the walk
  * whose first migration adds a field to a populated relation, a placeholder, or adds a relation alone, no marker; the
  * data step at the walk whose first version holds the law it breaks; each other refusal by its kind; each hand edit of
- * the custom folder, every file of it run; and the first install unreviewed beside an abandoned schema, a loss, which
- * every case makes.
+ * the custom folder, every file of it run.
  */
 const aims = {
 	"resumed past a recorded file": (c) => ({ ...c, point: lastPoint }),
@@ -521,7 +517,6 @@ const aims = {
 		step: { from: "first", offset: 0 },
 		refusal: { kind: "the stopped folder unreviewed" }
 	}),
-	"apply unreviewed with a loss undecided": (c) => c,
 	"a redraft resumed past a completed statement of several commands": (c) => ({
 		...c,
 		first: "stopped past its drafted files"
@@ -602,7 +597,6 @@ export type Feature =
 	| "a folder whose ordinals skip some, stopped at its last file"
 	| "apply unreviewed"
 	| "apply unreviewed without markers"
-	| "apply unreviewed with a loss undecided"
 	| "commit refused"
 	| "a redraft resumed past a completed statement of several commands"
 	| HandEditFeature
@@ -732,26 +726,16 @@ const missingFrom = (folders: ReadonlyArray<FolderTexts>, names: ReadonlyArray<s
 		names.includes(f.name) ? [] : [{ folder: f.name, file: metaFileName, kind: "missing" }]
 	)
 
-/** A loss's place: the folder and the file that record it. */
-type Place = Readonly<{ folder: string; file: string }>
-
-/** The markers a drafted folder's files hold, and the losses of stored data its meta.json records, each drafted
- * commented, so unreviewed every one is unresolved. */
-const unreviewedOf = (g: GenerateResult) => ({
-	markers: Arr.flatMap(g.folder.files, (f) =>
+/** The markers a drafted folder's files hold, each drafted commented, so unreviewed every one is unresolved. */
+const markersOf = (g: GenerateResult) =>
+	Arr.flatMap(g.folder.files, (f) =>
 		Arr.map(findMarkers(new ChunkView(f.text)), (mk) => ({
 			folder: g.folder.name,
 			file: f.name,
 			kind: mk.kind,
 			line: mk.line
 		}))
-	),
-	losses: Arr.flatMap(g.folder.meta.files, (f) =>
-		Arr.flatMap(f.steps, (s): ReadonlyArray<Place> =>
-			s.kind === "loss" ? [{ folder: g.folder.name, file: f.name }] : []
-		)
 	)
-})
 
 /** A folder's texts as a comparison reads them: its meta.json's and each file's, by name. */
 const textsOf = (f: FolderTexts) => ({
@@ -759,8 +743,8 @@ const textsOf = (f: FolderTexts) => ({
 	files: Arr.map(f.files, (x) => ({ name: x.name, text: joined(x.text) }))
 })
 
-/** A fault of an unreviewed folder as the case names it: a marker left, a loss undecided, or any other fault, which an
- * unreviewed draft holds none of. */
+/** A fault of an unreviewed folder as the case names it: a marker left, or any other fault, which an unreviewed draft
+ * holds none of. */
 type Unreviewed =
 	| {
 			readonly kind: "marker"
@@ -769,41 +753,35 @@ type Unreviewed =
 			readonly marker: string
 			readonly line: number
 	  }
-	| { readonly kind: "loss"; readonly folder: string; readonly file: string }
 	| { readonly kind: "other"; readonly fault: string }
 
 /**
  * The apply of `target`, a directory whose last folder is `g`'s as drafted, unreviewed, in place of `reviewed`, the
- * same folder as its reviewer left it: where its files hold a marker or its meta.json records a loss, refused at
- * `input`, as `grizzle check` reports it, naming every marker and every loss undecided, one fault each and no other, as
- * a set, running nothing. A folder of neither is its reviewed one, text for text, so the apply of the reviewed folder
+ * same folder as its reviewer left it: where its files hold a marker, refused at `input`, as `grizzle check` reports
+ * it, naming every marker, one fault each and no other, as a set, running nothing. A folder of none is its reviewed one, text for text, so the apply of the reviewed folder
  * the case makes is the unreviewed one's.
  */
 const unreviewedApplied = (
 	m: MigrationSession,
-	schema: string,
+	at: LedgerAt,
 	g: GenerateResult,
 	reviewed: FolderTexts,
 	target: TextTarget,
 	notes: Case<Feature>
 ) =>
 	Effect.gen(function* () {
-		const { markers, losses } = unreviewedOf(g)
-		if (!Arr.isReadonlyArrayNonEmpty(markers) && !Arr.isReadonlyArrayNonEmpty(losses)) {
+		const markers = markersOf(g)
+		if (!Arr.isReadonlyArrayNonEmpty(markers)) {
 			notes.note("apply unreviewed without markers")
 			assert.deepEqual(
 				textsOf(writtenTexts(g.folder)),
 				textsOf(reviewed),
-				"a folder of no marker and no loss is its reviewed texts"
+				"a folder of no marker is its reviewed texts"
 			)
 			return
 		}
-		notes.note(
-			Arr.isReadonlyArrayNonEmpty(markers)
-				? "apply unreviewed"
-				: "apply unreviewed with a loss undecided"
-		)
-		const { refused } = yield* ranNothing(m, schema, apply(m, target, noFurther))
+		notes.note("apply unreviewed")
+		const { refused } = yield* ranNothing(m, at, apply(m, target, noFurther))
 		assert.equal(refused.stage, "input", refused.message)
 		const reason = refused.reason
 		assert.ok(reason._tag === "InputRefused", refused.message)
@@ -811,9 +789,7 @@ const unreviewedApplied = (
 			Arr.map(reason.faults, (f): Unreviewed =>
 				f.kind === "marker"
 					? { kind: "marker", folder: f.folder, file: f.file, marker: f.marker, line: f.line }
-					: f.kind === "loss"
-						? { kind: "loss", folder: f.folder, file: f.file }
-						: { kind: "other", fault: f.kind }
+					: { kind: "other", fault: f.kind }
 			),
 			[
 				...Arr.map(markers, (mk): Unreviewed => ({
@@ -822,10 +798,9 @@ const unreviewedApplied = (
 					file: mk.file,
 					marker: mk.kind,
 					line: mk.line
-				})),
-				...Arr.map(losses, (l): Unreviewed => ({ kind: "loss", ...l }))
+				}))
 			],
-			"every marker and every loss undecided named, one fault each, and no other"
+			"every marker named, one fault each, and no other"
 		)
 	})
 
@@ -874,7 +849,7 @@ const refusedThere = (
 		const target = directory(w.steps, k + 1)
 		const next = defined(target.folders.at(-1), "the stopped migration's folder")
 		const refusedAt = (stage: MigrateError["stage"], by: MigrationSession, attempt: TextTarget) =>
-			Effect.map(ranNothing(m, schema, apply(by, attempt, noFurther)), ({ refused }) => {
+			Effect.map(ranNothing(m, w, apply(by, attempt, noFurther)), ({ refused }) => {
 				assert.equal(refused.stage, stage, refused.message)
 				return refused
 			})
@@ -897,10 +872,10 @@ const refusedThere = (
 					return
 				}
 				notes.note("apply up to date")
-				const before = yield* observedState(m, schema)
+				const before = yield* observedState(m, w)
 				const report = yield* apply(m, earlier, noFurther)
 				assert.deepEqual(report.applied, [], "an apply up to date runs no folder")
-				const after = yield* observedState(m, schema)
+				const after = yield* observedState(m, w)
 				assert.deepEqual(after, before, "an apply up to date runs nothing")
 				return
 			}
@@ -951,7 +926,7 @@ const refusedThere = (
 			}
 			case "the apply lock held": {
 				notes.note("busy")
-				const lock = catalogExpr(applyLockKey(schema)).text
+				const lock = catalogExpr(applyLockKey(w.key)).text
 				yield* others.holder.values(`SELECT pg_catalog.pg_advisory_lock(${lock})`, [])
 				yield* Effect.ensuring(
 					refusedAt("busy", m, target),
@@ -1001,7 +976,7 @@ const refusedThere = (
 				const g = defined(w.steps[k + 1], "the stopped migration's step").generated
 				yield* unreviewedApplied(
 					m,
-					schema,
+					w,
 					g,
 					next,
 					{ ...target, folders: [...applied.folders, writtenTexts(g.folder)] },
@@ -1081,7 +1056,7 @@ const recordedBeforeTheLedger = (w: DraftedWalk, m: MigrationSession, notes: Cas
 		const first = directory(w.steps, 0)
 		const early = succeeded(
 			customMigration({
-				snapshot: { ...first.snapshot, fingerprint: emptyFingerprint(w.schema) },
+				snapshot: { ...first.snapshot, fingerprint: emptyFingerprint(w.key) },
 				name: parsedMigrationName("too_early"),
 				ordinal: parsedOrdinal("1")
 			})
@@ -1090,42 +1065,9 @@ const recordedBeforeTheLedger = (w: DraftedWalk, m: MigrationSession, notes: Cas
 			apply(m, { ...first, folders: [writtenTexts(early), ...first.folders] }, noFurther)
 		)
 		assert.equal(e.stage, "record", e.message)
-		const catalog = yield* readCatalog(substrate.admin, [w.schema])
+		const catalog = yield* readCatalog(substrate.admin, w.key, [w.schema])
 		assert.equal(catalog.kind, "absent", "the schema the first file created rolled back")
 	})
-
-/** The schema a walk's first install is drafted beside once more: a directory of the migrations directory of a schema
- * the configuration no longer lists, as a schema renamed in code leaves one, so starting the walk's schema beside it is
- * a loss only the reviewer decides. */
-const abandoned: AbandonedSchema = { schema: "store", directory: "migrations/store" }
-
-/** The walk's first install drafted again beside an abandoned schema and applied as drafted, unreviewed, before any
- * install: refused for the loss its meta.json records, running nothing (unreviewedApplied). */
-const unreviewedFirstInstall = (
-	w: DraftedWalk,
-	schema: string,
-	m: MigrationSession,
-	notes: Case<Feature>
-) => {
-	const first = versionsOf(w.path)[0]
-	const g = succeeded(
-		generate({
-			previous: fromEmptyBeside([abandoned]),
-			installation: defined(w.steps[0], "the first install").installation,
-			name: "step_1",
-			ordinal: draftedAt(1),
-			declared: declarationsAlong(first, first, false)
-		})
-	)
-	return unreviewedApplied(
-		m,
-		schema,
-		g,
-		defined(directory(w.steps, 0).folders[0], "the first install's folder"),
-		{ snapshot: g.snapshot, folders: [writtenTexts(g.folder)] },
-		notes
-	)
-}
 
 /** The `pick`-th of `list`, taken modulo its length; an empty list is a defect of the walk, which holds no `what`. */
 const nth = <A>(list: ReadonlyArray<A>, pick: number, what: string): A =>
@@ -1295,17 +1237,17 @@ type SchemaOf = (name: string) => string
  * root's relations: a relation the root holds in the root, anything else in its internals schema (core/identity.ts
  * internalsSchema), which holds every domain and every table no client binds.
  */
-const schemaOfIn = (admin: PgConnection, schema: string) =>
+const schemaOfIn = (admin: PgConnection, at: LedgerAt) =>
 	Effect.map(
 		admin.queryValues(
 			"SELECT c.relname::text FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname = $1::text",
-			[schema]
+			[at.schema]
 		),
 		(rows): SchemaOf => {
 			const rooted = new Set(
 				Arr.map(trusted<ReadonlyArray<ReadonlyArray<string>>>(rows), (r) => String(r[0]))
 			)
-			return (name) => (rooted.has(name) ? schema : internalsSchema(schema))
+			return (name) => (rooted.has(name) ? at.schema : internalsSchema(at.key))
 		}
 	)
 
@@ -1340,9 +1282,9 @@ const customApplied = (
 		)
 		/** The installation's catalog at the walk's end, the snapshot's state, whose objects the hand edit picks from. */
 		const admin = (yield* Substrate).admin
-		const installed = yield* readCatalog(admin, [w.schema])
+		const installed = yield* readCatalog(admin, w.key, [w.schema])
 		assertVariant(installed, "kind", "present", "the walk's installation")
-		const schemaOf = yield* schemaOfIn(admin, w.schema)
+		const schemaOf = yield* schemaOfIn(admin, w)
 		const folder: FolderTexts = {
 			name: custom.name,
 			metaText: custom.metaText,
@@ -1380,7 +1322,7 @@ const customApplied = (
 		if (!stops && c.edit.kind !== "none") {
 			notes.note(handEditFeature(c.edit.kind))
 		}
-		const ledger = yield* observedLedger(m, w.schema)
+		const ledger = yield* observedLedger(m, w)
 		const recorded = stops ? c.ordinals.slice(0, -1) : c.ordinals
 		const unfinished = stops && recorded.length > 0
 		assert.equal(ledger.latest, ended.snapshot.fingerprint, "the ledger's latest target")
@@ -1397,7 +1339,7 @@ const customApplied = (
 			"the folders the ledger records complete"
 		)
 		yield* expectGuard(
-			w.schema,
+			w.key,
 			{ kind: unfinished ? "migrating" : "at", latest: ended.snapshot.fingerprint },
 			another,
 			runOf(ledger, target.folders)
@@ -1490,7 +1432,7 @@ const firstInstalled = (
 						e.place.file === failing.name,
 					`refused at the reviewer's file after the drafted ones: ${e.message}`
 				)
-				const ledger = yield* observedLedger(m, drafted.schema)
+				const ledger = yield* observedLedger(m, drafted)
 				assert.deepEqual(
 					partialOf(ledger),
 					{ kind: "partial", folder: folder.name, done: Arr.map(folder.files, (_, i) => i + 1) },
@@ -1536,9 +1478,10 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 		Effect.gen(function* () {
 			const substrate = yield* Substrate
 			const allocated = yield* substrate.schema({ create: false, label: "apply" })
-			const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-			const drafted = yield* draftedWalk(p, allocated)
+			const key = parsedKey(allocated)
+			const drafted = yield* draftedWalk(p, key)
 			const w = firstHeld(drafted, c.first)
+			const at: LedgerAt = { key, schema: w.schema }
 			const m = yield* openMigrator(substrate, substrate.owner)
 			const holder = yield* substrate.session({ ...ownerSession(), label: "apply lock holder" })
 			const elsewhere = yield* substrate.schema({ create: false, label: "apply_elsewhere" })
@@ -1551,7 +1494,7 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 						{
 							desc: books1,
 							options: {
-								schema: atName(foreignSchema),
+								schema: atKey(foreignSchema),
 								logins: [],
 								extensions: [],
 								codes: firstCodes
@@ -1575,18 +1518,18 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 				)
 			})
 			/** A fingerprint the ledger never reaches, at which the guard refuses every Db. */
-			const another = emptyFingerprint(schema)
+			const another = emptyFingerprint(key)
 			/** The ledger read back, its rows strictly, holds `target` complete, and the guard admits a Db there alone. */
 			const reached = (target: TextTarget) =>
 				Effect.gen(function* () {
-					const ledger = yield* observedLedger(m, schema)
+					const ledger = yield* observedLedger(m, at)
 					const latest = target.snapshot.fingerprint
 					assert.deepEqual(
 						{ kind: ledger.kind, latest: ledger.latest },
 						{ kind: "complete", latest },
 						"the ledger records the target complete"
 					)
-					yield* expectGuard(schema, { kind: "at", latest }, another, runOf(ledger, target.folders))
+					yield* expectGuard(key, { kind: "at", latest }, another, runOf(ledger, target.folders))
 				})
 			/** Migration `j` applied in order, the directory holding each folder of `held` as it holds it. */
 			const migrated = (j: number, held: ReadonlyArray<FolderTexts>) =>
@@ -1601,7 +1544,6 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 				})
 			const ended = directory(w.steps, w.steps.length - 1)
 			yield* recordedBeforeTheLedger(w, m, notes)
-			yield* unreviewedFirstInstall(w, schema, m, notes)
 			yield* firstInstalled(drafted, w, c.first, m, notes)
 			yield* reached(directory(w.steps, 0))
 			yield* fixturesAt(w, 0)
@@ -1639,9 +1581,9 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 				...target,
 				folders: [...Arr.dropRight(target.folders, 1), stopped.folder]
 			}
-			const before = yield* observedLedger(m, schema)
+			const before = yield* observedLedger(m, at)
 			if (c.stop === "interrupted") {
-				yield* interruptedApply(holder, substrate.owner, schema, stopping, Effect.void)
+				yield* interruptedApply(holder, substrate.owner, key, stopping, Effect.void)
 			} else {
 				const e = yield* refusal(apply(m, stopping, noFurther))
 				assert.equal(e.stage, "statement", e.message)
@@ -1656,7 +1598,7 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 				)
 			}
 			const state = stateAfter(folder, point)
-			const after = yield* observedLedger(m, schema)
+			const after = yield* observedLedger(m, at)
 			assert.equal(after.latest, before.latest, "the stop leaves the ledger's latest target")
 			assert.deepEqual(
 				partialOf(after),
@@ -1664,14 +1606,14 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 				"the ledger holds the state the stop leaves"
 			)
 			yield* expectGuard(
-				schema,
+				key,
 				{ kind: state.kind === "partial" ? "migrating" : "at", latest: before.latest },
 				another,
 				runOf(after, stopping.folders)
 			)
 			if (state.kind === "partial") {
 				notes.note("the partial folder missing refused")
-				const { refused } = yield* ranNothing(m, schema, apply(m, directory(w.steps, k), noFurther))
+				const { refused } = yield* ranNothing(m, at, apply(m, directory(w.steps, k), noFurther))
 				assert.equal(refused.stage, "edited", refused.message)
 				const reason = refused.reason
 				assert.ok(reason._tag === "AppliedEdited", refused.message)
@@ -1686,7 +1628,7 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 				const edited = editedFolder(folder, c.recorded % state.files, "edited")
 				const { refused } = yield* ranNothing(
 					m,
-					schema,
+					at,
 					apply(
 						m,
 						{
@@ -1718,7 +1660,7 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 				notes.note("a redraft of a folder stopped within a no-transaction file refused")
 				const { refused } = yield* ranNothing(
 					m,
-					schema,
+					at,
 					apply(m, holding(target, redrafted(folder)), noFurther)
 				)
 				assert.equal(refused.stage, "order", refused.message)
@@ -1756,7 +1698,7 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 				"the rerun runs the folder from its first unrecorded file"
 			)
 			yield* reached(target)
-			const ledger = yield* observedLedger(m, schema)
+			const ledger = yield* observedLedger(m, at)
 			assert.equal(
 				Option.getOrUndefined(Arr.findFirst(ledger.complete, (f) => f.folder === folder.name))
 					?.meta,

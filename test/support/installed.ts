@@ -1,35 +1,17 @@
-import { defined, nonEmpty } from "@bjornpagen/testing/assert"
+import { nonEmpty } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Record as Rec, type Scope, String as Str } from "effect"
 import type { SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
+import { internalsSchema } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
-import { levelOrder } from "#compiler/ir/desc.ts"
-import {
-	type AnyClosed,
-	type AnyContext,
-	type AnyRelation,
-	type AnySchema,
-	type Declared,
-	type Schema,
-	type Statement,
-	type StatementsByName,
-	type StatementsReadBack,
-	type StatementsWithin
-} from "#compiler/public/schema.ts"
-import {
-	builtArgumentsOf,
-	schemaBuilder as builtSchema,
-	schemaDescOf
-} from "#compiler/schema/schema.ts"
+import { type AnyContext, type AnySchema } from "#compiler/public/schema.ts"
 import { type AmbientSession, ambientOwner, ordinarySession } from "#test/support/ambient.ts"
 import { templateNeedBudget } from "#test/support/budgets.ts"
-import { levelNameAt, fixtureInstallation } from "#test/support/compile.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import type { SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import {
 	draftVersion,
@@ -38,13 +20,14 @@ import {
 	generatedTemplate,
 	type Installed,
 	installedOf,
+	installedSchemas,
 	installGenerated,
 	loginCredentials,
 	type Review,
 	templateInstalledOf,
 	type Version
 } from "#test/support/install-migrate.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { fromEmpty, fromSnapshot, type Previous } from "#test/support/migrate/kit.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -86,91 +69,15 @@ interface Migrated extends Installed {
 }
 
 /**
- * A schema value `rebuild` rebuilds: one whose statements name only its relations and read back from their names as
- * themselves, as schema(...) checked when it was built.
- */
-export type Rebuildable<
-	N extends string,
-	R extends Record<string, AnyRelation | AnyClosed>,
-	St extends ReadonlyArray<Statement>
-> = Schema<N, R, StatementsByName<St, R>> & {
-	readonly statements: St &
-		StatementsWithin<St, R> &
-		StatementsReadBack<St, Declared<ReadonlyArray<R[keyof R]>>>
-}
-
-/**
- * A Rebuildable rebuilt under a name known only at run time: its relations, functions and statements, under that name.
- */
-export type Rebuilt<
-	R extends Record<string, AnyRelation | AnyClosed>,
-	St extends ReadonlyArray<Statement>
-> = Schema<
-	string,
-	Declared<ReadonlyArray<R[keyof R]>>,
-	StatementsByName<St, Declared<ReadonlyArray<R[keyof R]>>>
->
-
-/**
- * `fixture` built again under the allocated name `name` from the arguments each of its levels' builders was called
- * with (schema.ts builtArgumentsOf), every relation, closed and derived relation, fragment and function of each list its
- * own again: its root by schema(...) under `name`, and each level above it by schema.extend over its bases rebuilt,
- * each once, under `<name>_<place>`, its place in the fixture's level order (ir/desc.ts levelOrder), a tower's depth, as
- * the migrate path allocates a level's name (compile.ts allocatedLevels). The one rebuild of a schema value under an
- * allocated name: an installation's identity, and the cluster-wide role names minted from it, are its root's declared
- * name (cli/config.ts), so a fixture installs under its allocation as a value whose root is of that name alone. A
- * level's derived relations and statements written over the fixture's own levels hold over the rebuilt ones, a level
- * being its content, not its name (levels.ts isLevelOf).
- */
-export const renamed = (fixture: AnySchema, name: string): AnySchema => {
-	const order = levelOrder(defined(schemaDescOf(fixture), `the description of ${fixture.name}`))
-	const places = new Map(Arr.map(order, (level, i) => [level.name, i] as const))
-	const rebuilt = new Map<string, AnySchema>()
-	const rebuild = (level: AnySchema): AnySchema =>
-		rebuilt.getOrInsertComputed(level.name, () => {
-			const called = defined(builtArgumentsOf(level), `the arguments of the schema ${level.name}`)
-			if (called.kind === "root") {
-				return builtSchema(name, called.relations, called.statements, [])
-			}
-			const [base, ...more] = called.bases
-			return builtSchema.extend(
-				[rebuild(base), ...Arr.map(more, rebuild)],
-				levelNameAt(name, defined(places.get(level.name), `the place of ${level.name}`)),
-				called.relations,
-				called.statements,
-				[]
-			)
-		})
-	return rebuild(fixture)
-}
-
-/**
- * `fixture`, a root, rebuilt under `name` (renamed), typed by its own relations and statements, which the rebuilt
- * value holds as the fixture does.
- */
-export const rebuild = <
-	const N extends string,
-	R extends Record<string, AnyRelation | AnyClosed>,
-	const St extends ReadonlyArray<Statement>
->(
-	fixture: Rebuildable<N, R, St>,
-	name: string
-): Rebuilt<R, St> => trusted<Rebuilt<R, St>>(renamed(fixture, name))
-
-/**
- * `fixture` rebuilt under the allocated name `name` (renamed) with its full world's login, whose workload holds
- * `programs` and whose role declares `contexts` (worlds.ts fullWorld): the version of an installation a test serves
- * programs of, or only installs with a login, as `grizzle generate` drafts it (install-migrate.ts generatedDraft).
+ * `fixture` with its full world's login, whose workload holds `programs` and whose role declares `contexts`
+ * (worlds.ts fullWorld): the version of an installation a test serves programs of, or only installs with a login, as
+ * `grizzle generate` drafts it (install-migrate.ts generatedDraft).
  */
 export const fullVersion = (
 	fixture: AnySchema,
 	programs: Readonly<Record<string, unknown>>,
-	contexts: ReadonlyArray<AnyContext>,
-	name: string
-): Version => {
-	const schema = renamed(fixture, name)
-	return { schema, logins: [fullWorld(schema, programs, contexts).server] }
-}
+	contexts: ReadonlyArray<AnyContext>
+): Version => ({ schema: fixture, logins: [fullWorld(fixture, programs, contexts).server] })
 
 /**
  * `fixture` installed under a unique schema name in the scope as `grizzle generate` drafts and serves it
@@ -184,7 +91,7 @@ export const installFullWorld = (
 	options: { readonly label: string; readonly ambient: AmbientSession }
 ): Effect.Effect<Installed, CompileError | SqlError, Substrate | Scope.Scope> =>
 	Effect.map(
-		installGenerated((name) => fullVersion(fixture, programs, contexts, name), options),
+		installGenerated(() => fullVersion(fixture, programs, contexts), options),
 		(generated) => generated.installed
 	)
 
@@ -212,7 +119,7 @@ export const fullWorldTemplate = (spec: {
 			programs: Arr.sort(Rec.keys(spec.programs), Str.Order),
 			contexts: Arr.map(spec.contexts, (c) => c.name)
 		},
-		build: (name) => fullVersion(spec.fixture, spec.programs, spec.contexts, name),
+		build: () => fullVersion(spec.fixture, spec.programs, spec.contexts),
 		ambient: spec.ambient
 	})
 
@@ -260,8 +167,8 @@ export const noObservation: Option.Option<Observe> = Option.none()
 
 /** The placeholder value of a migration whose options say it has none: a placeholder is a defect of the test. */
 /**
- * A reserved word as the declared name: whatever an earlier installation of it left is dropped before and after, its
- * internals schema, its roles' schemas and its roles with it.
+ * A reserved word as the installation's key: whatever an earlier installation of it left is dropped before and after,
+ * its internals schema, its client schemas, its roles' schemas and its roles with it.
  */
 const reservedSchema = (word: string) =>
 	Effect.gen(function* () {
@@ -269,7 +176,7 @@ const reservedSchema = (word: string) =>
 		const clear = Effect.gen(function* () {
 			const worlds = yield* substrate.admin.queryValues(
 				"SELECT nspname::text FROM pg_catalog.pg_namespace WHERE starts_with(nspname::text, $1::text) OR nspname::text = $2::text ORDER BY nspname",
-				[`${word}__`, internalsSchema(word)]
+				[`${word}_`, internalsSchema(parsedKey(word))]
 			)
 			for (const [world] of worlds) {
 				yield* substrate.admin.query(
@@ -279,12 +186,11 @@ const reservedSchema = (word: string) =>
 			}
 			const roles = yield* substrate.admin.queryValues(
 				"SELECT rolname::text FROM pg_catalog.pg_roles WHERE starts_with(rolname::text, $1::text) ORDER BY rolname",
-				[`${word}__`]
+				[`${word}_`]
 			)
 			for (const [role] of roles) {
 				yield* dropRole(substrate.cluster, substrate.admin, String(role))
 			}
-			yield* substrate.admin.query(`DROP SCHEMA IF EXISTS ${quoteIdent(word)} CASCADE`, [])
 		})
 		yield* clear
 		yield* Effect.addFinalizer(() => Effect.orDie(clear))
@@ -324,9 +230,10 @@ export const migrated = (options: MigrateOptions) =>
 		const name = yield* schemaNameOf(options)
 		const steps = yield* migratedHistory(options, name)
 		const session = yield* substrate.session({ ...ownerSession(), label: `owner ${options.label}` })
-		const ownerLogin = yield* ambientOwner(ordinarySession, [
-			identifierOf(identity.schema(parsedSchemaName(name)))
-		])
+		const ownerLogin = yield* ambientOwner(
+			ordinarySession,
+			installedSchemas(Arr.lastNonEmpty(steps).plan.installation)
+		)
 		const migrator = yield* openMigrator(substrate, ownerLogin.credentials)
 		for (const [i, step] of steps.entries()) {
 			yield* apply(
@@ -343,7 +250,7 @@ export const migrated = (options: MigrateOptions) =>
 		const history = Arr.map(steps, (step) => step.folder)
 		const installed = yield* installedOf({
 			plan,
-			declared: name,
+			key: parsedKey(name),
 			folders: history,
 			snapshot,
 			ambientOwner: ownerLogin,
@@ -396,11 +303,11 @@ const migratedHistory = (
 				options.first(name),
 				...Arr.map(options.later, (f) => f(name))
 			]
-			const installation = identity.schema(parsedSchemaName(name))
+			const key = parsedKey(name)
 			const steps: Array<MigratedStep> = []
 			let previous: Previous = fromEmpty
 			for (const [step, v] of versions.entries()) {
-				const at = { installation, previous, step }
+				const at = { key, previous, step }
 				const drafted: MigratedStep =
 					"described" in v
 						? {
@@ -455,12 +362,13 @@ export const migratedOnceTemplate = (spec: {
 		content: { label: spec.options.label },
 		plan: (names) =>
 			Effect.map(migratedHistory(spec.options, names.schema), (steps) => ({ names, steps })),
-		install: ({ names, steps }) =>
+		install: ({ steps }) =>
 			Effect.gen(function* () {
 				const substrate = yield* Substrate
-				const ownerLogin = yield* ambientOwner(ordinarySession, [
-					identifierOf(identity.schema(parsedSchemaName(names.schema)))
-				])
+				const ownerLogin = yield* ambientOwner(
+					ordinarySession,
+					installedSchemas(Arr.lastNonEmpty(steps).plan.installation)
+				)
 				const migrator = yield* openMigrator(substrate, ownerLogin.credentials)
 				for (const [i, step] of steps.entries()) {
 					yield* apply(

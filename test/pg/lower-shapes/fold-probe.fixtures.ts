@@ -308,7 +308,7 @@ export const runFoldProbe = (
 		}
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Views, []),
+			fullWorldRole(Views, []),
 			c.pairs === "stored"
 				? c.order === "pair first"
 					? crosswalk

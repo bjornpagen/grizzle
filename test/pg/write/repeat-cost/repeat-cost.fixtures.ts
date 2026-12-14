@@ -103,7 +103,7 @@ export const runRepeat = (c: RepeatCase, noteReached: (f: RepeatFeature) => void
 				writes: { Content: "insert", Tag: "insert" },
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			const stored = ChangeSet.empty(S)
 				.insert(Content, contents(0, c.stored))

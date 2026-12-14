@@ -262,7 +262,7 @@ export const sessionDomainCase = ({ change }: DomainCase, c: Case<SessionDomainF
 		})
 		const at = built[0]
 		assert.ok(at !== undefined, "the first version was built")
-		const versions = [at.version, secondOf(change)(m.declared)] as const
+		const versions = [at.version, secondOf(change)(m.key)] as const
 		const steps = yield* Effect.orDie(
 			generatedHistory(
 				Arr.map(versions, (version, i) => () => ({
@@ -270,7 +270,7 @@ export const sessionDomainCase = ({ change }: DomainCase, c: Case<SessionDomainF
 					logins: version.logins,
 					declarations: declaredOf(change)(i)
 				})),
-				m.declared,
+				m.key,
 				reviewOf(change)
 			)
 		)

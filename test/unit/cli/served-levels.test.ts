@@ -93,7 +93,9 @@ export const aLoginsServedFileIsTheSameTextFromTheDraftsWorkloadPlanAndFromTheCo
 				const config = yield* Effect.flatMap(
 					resolveConfig(
 						defineConfig({
-							installations: () => Promise.resolve({ schemas: [Reports], logins: [below, above] }),
+							installations: {
+								t: () => Promise.resolve({ schema: Reports, logins: [below, above] })
+							},
 							migrations: "migrations",
 							rolePrefixBytes: 0,
 							planAdvice: "pinned",
@@ -107,8 +109,7 @@ export const aLoginsServedFileIsTheSameTextFromTheDraftsWorkloadPlanAndFromTheCo
 				const compiled = yield* Effect.fromResult(compileSchema(configured))
 				const draft = yield* draftSchema(
 					compiled,
-					emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-					[],
+					emptySnapshot(configured.key),
 					noDeclarations,
 					silentPhases
 				)
@@ -209,8 +210,10 @@ export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsB
 				})
 				const configOf = (withBelow: boolean) =>
 					defineConfig({
-						installations: () =>
-							Promise.resolve({ schemas: [Reports], logins: withBelow ? [below, above] : [above] }),
+						installations: {
+							t: () =>
+								Promise.resolve({ schema: Reports, logins: withBelow ? [below, above] : [above] })
+						},
 						migrations: "migrations",
 						rolePrefixBytes: 0,
 						planAdvice: "pinned",
@@ -219,13 +222,7 @@ export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsB
 				const counted = (withBelow: boolean) =>
 					Effect.flatMap(compiledOver(configOf(withBelow)), ({ configured, compiled }) =>
 						callCounts(
-							draftSchema(
-								compiled,
-								emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-								[],
-								noDeclarations,
-								silentPhases
-							),
+							draftSchema(compiled, emptySnapshot(configured.key), noDeclarations, silentPhases),
 							objectsWork
 						)
 					)
@@ -317,7 +314,9 @@ export const aLoginsChangeSetsFrontEndsAreCompiledOnceAcrossTheDraftsPlanAndItsS
 				})
 				const { configured, compiled } = yield* compiledOver(
 					defineConfig({
-						installations: () => Promise.resolve({ schemas: [Reports], logins: [below, above] }),
+						installations: {
+							t: () => Promise.resolve({ schema: Reports, logins: [below, above] })
+						},
 						migrations: "migrations",
 						rolePrefixBytes: 0,
 						planAdvice: "pinned",
@@ -326,13 +325,7 @@ export const aLoginsChangeSetsFrontEndsAreCompiledOnceAcrossTheDraftsPlanAndItsS
 				)
 				const [entries, work] = yield* callCounts(
 					Effect.flatMap(
-						draftSchema(
-							compiled,
-							emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-							[],
-							noDeclarations,
-							silentPhases
-						),
+						draftSchema(compiled, emptySnapshot(configured.key), noDeclarations, silentPhases),
 						(draft) => eachServedFile(compiled, draft, draft.served, silentPhases, Effect.succeed)
 					),
 					frontEndWork
@@ -401,7 +394,9 @@ export const theServedFilesDecodeTheirDraftsSnapshotOnceHoweverManyLoginsCompile
 				})
 				const { configured, compiled } = yield* compiledOver(
 					defineConfig({
-						installations: () => Promise.resolve({ schemas: [Reports], logins: [below, above] }),
+						installations: {
+							t: () => Promise.resolve({ schema: Reports, logins: [below, above] })
+						},
 						migrations: "migrations",
 						rolePrefixBytes: 0,
 						planAdvice: "pinned",
@@ -410,8 +405,7 @@ export const theServedFilesDecodeTheirDraftsSnapshotOnceHoweverManyLoginsCompile
 				)
 				const draft = yield* draftSchema(
 					compiled,
-					emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-					[],
+					emptySnapshot(configured.key),
 					noDeclarations,
 					silentPhases
 				)

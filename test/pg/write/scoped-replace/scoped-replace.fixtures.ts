@@ -134,7 +134,7 @@ export const runReplace = (d: ReplaceCase, noteReached: (f: ReplaceFeature) => v
 				writes: {},
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			yield* applied(
 				db,

@@ -313,11 +313,13 @@ export const everyLoginsWritesAreCertifiedAgainstEveryLawOverTheRelationsTheyWri
 				const config = yield* Effect.flatMap(
 					resolveConfig(
 						defineConfig({
-							installations: () =>
-								Promise.resolve({
-									schemas: [Laws],
-									logins: read.length === 0 ? [app] : [app, readerLogin(Laws, read)]
-								}),
+							installations: {
+								t: () =>
+									Promise.resolve({
+										schema: Laws,
+										logins: read.length === 0 ? [app] : [app, readerLogin(Laws, read)]
+									})
+							},
 							migrations: "migrations",
 							rolePrefixBytes: 0,
 							planAdvice: "pinned",
@@ -330,13 +332,7 @@ export const everyLoginsWritesAreCertifiedAgainstEveryLawOverTheRelationsTheyWri
 				const configured = defined(config.schemas[0], "the configured schema")
 				const compiled = yield* Effect.fromResult(compileSchema(configured))
 				const drafted = yield* Effect.result(
-					draftSchema(
-						compiled,
-						emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-						[],
-						noDeclarations,
-						silentPhases
-					)
+					draftSchema(compiled, emptySnapshot(configured.key), noDeclarations, silentPhases)
 				)
 				const refused = refusedByLaw(c)
 				/** Generate refuses a member the law refuses: the writer's where it is listed, the loader's beside it. */

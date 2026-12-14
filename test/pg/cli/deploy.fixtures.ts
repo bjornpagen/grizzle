@@ -4,6 +4,7 @@ import * as gDeploy from "@bjornpagen/grizzle/deploy"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, FileSystem, Result, String as Str } from "effect"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import {
 	cli,
@@ -86,7 +87,9 @@ export const deployOne = (c: DeployCase) =>
 		const file = `${ws}/migrations/${first}/${folder}/${sql}`
 		const text = yield* fs.readFileString(file)
 		yield* fs.writeFileString(file, `${text}\nCOMMIT;\n`)
-		const tamperedRun = yield* Effect.result(gDeploy.migrate(deployment, first, noLockWait))
+		const tamperedRun = yield* Effect.result(
+			gDeploy.migrate(deployment, parsedKey(first), noLockWait)
+		)
 		const tampered = failureOf(tamperedRun, "migrate over a file holding a COMMIT")
 		assert.ok(
 			tampered instanceof gDeploy.CliError &&
@@ -100,7 +103,7 @@ export const deployOne = (c: DeployCase) =>
 			),
 			"the refusal names the file holding the COMMIT"
 		)
-		const rolesOf = (name: string) => Effect.orDie(gDeploy.roles(deployment, name))
+		const rolesOf = (name: string) => Effect.orDie(gDeploy.roles(deployment, parsedKey(name)))
 		const untouched = yield* Effect.forEach(names, rolesOf)
 		assert.deepEqual(
 			untouched,
@@ -109,18 +112,21 @@ export const deployOne = (c: DeployCase) =>
 		)
 		yield* fs.writeFileString(file, text)
 		const applied = yield* Effect.forEach(names, (name) =>
-			Effect.orDie(gDeploy.migrate(deployment, name, noLockWait))
+			Effect.orDie(gDeploy.migrate(deployment, parsedKey(name), noLockWait))
 		)
 		assert.deepEqual(
-			Arr.map(Arr.flatten(applied), (r) => ({ schema: r.schema, applied: r.applied.length > 0 })),
+			Arr.map(Arr.flatten(applied), (r) => ({
+				schema: String(r.key),
+				applied: r.applied.length > 0
+			})),
 			Arr.map(names, (schema) => ({ schema, applied: true })),
 			"migrate applies each installation, a report each"
 		)
 		const matched = yield* Effect.forEach(names, (name) =>
-			Effect.orDie(gDeploy.drift(deployment, name))
+			Effect.orDie(gDeploy.drift(deployment, parsedKey(name)))
 		)
 		assert.deepEqual(
-			Arr.map(Arr.flatten(matched), (m) => m.schema),
+			Arr.map(Arr.flatten(matched), (m): string => m.key),
 			names,
 			"drift matches each installation's snapshot"
 		)
@@ -128,17 +134,20 @@ export const deployOne = (c: DeployCase) =>
 		for (const [i, listed] of before.entries()) {
 			assert.ok(listed.length > 0, `installation ${i} has roles`)
 		}
-		const unknownRun = yield* Effect.result(gDeploy.uninstall(deployment, `${first}_none`))
+		const unknownRun = yield* Effect.result(
+			gDeploy.uninstall(deployment, parsedKey(`${first}none`))
+		)
 		const unknown = failureOf(unknownRun, "uninstall naming no installation the directory commits")
 		assert.ok(
-			unknown instanceof gDeploy.CliError && unknown.reason instanceof gDeploy.SchemaChoiceRefused,
+			unknown instanceof gDeploy.CliError &&
+				unknown.reason instanceof gDeploy.InstallationChoiceRefused,
 			`uninstall naming no committed installation is refused: ${unknown.message}`
 		)
 		const still = yield* Effect.forEach(names, rolesOf)
 		assert.deepEqual(still, before, "the refused uninstall dropped no role")
 		const dropped = defined(names[c.dropped], "the uninstalled installation")
 		const kept = defined(names[1 - c.dropped], "the kept installation")
-		const report = yield* Effect.orDie(gDeploy.uninstall(deployment, dropped))
+		const report = yield* Effect.orDie(gDeploy.uninstall(deployment, parsedKey(dropped)))
 		assert.deepEqual(
 			report.roles,
 			defined(before[c.dropped], "its roles"),
@@ -152,15 +161,15 @@ export const deployOne = (c: DeployCase) =>
 			defined(before[1 - c.dropped], "the kept installation's roles"),
 			"the other installation's roles stand"
 		)
-		const goneRun = yield* Effect.result(gDeploy.drift(deployment, dropped))
+		const goneRun = yield* Effect.result(gDeploy.drift(deployment, parsedKey(dropped)))
 		const gone = failureOf(goneRun, "drift of the uninstalled installation")
 		assert.ok(
 			gone instanceof gDeploy.MigrateError,
 			`drift of the uninstalled installation is the database's refusal: ${gone.message}`
 		)
-		const keptDrift = yield* Effect.orDie(gDeploy.drift(deployment, kept))
+		const keptDrift = yield* Effect.orDie(gDeploy.drift(deployment, parsedKey(kept)))
 		assert.deepEqual(
-			Arr.map(keptDrift, (m) => m.schema),
+			Arr.map(keptDrift, (m): string => m.key),
 			[kept],
 			"the other installation stands whole"
 		)

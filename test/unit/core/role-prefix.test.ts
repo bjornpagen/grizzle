@@ -27,17 +27,11 @@
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import {
-	type InternalsNameFeature,
-	internalsNameCase,
-	internalsNameGen,
 	pairGen,
 	pairingCase,
 	type PairingFeature,
 	refusedCase,
 	type RefusedFeature,
-	schemaNameCase,
-	type SchemaNameFeature,
-	schemaNameGen,
 	textGen,
 	validCase,
 	type ValidFeature,
@@ -139,84 +133,6 @@ export const theRolePrefixPartedEveryAdmittedPrefixLeadsEachRoleItInstallsAsItse
 				original: "(at === prefix.length - 1 || prefix.charCodeAt(at + 1) === 0x5f)",
 				replacement: "at === prefix.length - 1",
 				why: "A prefix holding __ is admitted, so its roles lead with the text before its first __, another prefix; the parted property fails."
-			}
-		]
-	})
-
-/**
- * A schema's name is refused as reserved exactly when its conversion is pg or starts with pg_, either of which leads
- * every role of its schema, `<schema>__<name>`, with pg_, PostgreSQL's own (42939).
- */
-export const aSchemaNameIsRefusedAsReservedExactlyWhenItsConversionLeadsItsRolesWithPg =
-	property.explore(schemaNameGen, {
-		needs: {},
-		budget: { floor: 64, steered: 16 },
-		situations: [
-			"pg alone",
-			"led by pg_",
-			"led by pg and more",
-			"led by p_g"
-		] satisfies ReadonlyArray<Reached<SchemaNameFeature>>,
-		check: (_, c: Case<SchemaNameFeature>) => (name) => schemaNameCase(name, c),
-		oracle: {
-			kind: "specification",
-			name: "a conversion of pg, or led by pg_, leads its roles with pg_, which PostgreSQL reserves"
-		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/core/identity.ts",
-				original:
-					'const reservedLead = (lead: string): boolean => lead === "pg" || lead.startsWith("pg_")',
-				replacement: 'const reservedLead = (lead: string): boolean => lead.startsWith("pg_")',
-				why: "A schema named pg is admitted, so its logins and roles install as pg__<name>, which PostgreSQL refuses; the property fails at pg alone."
-			},
-			{
-				file: "packages/engine/src/core/identity.ts",
-				original:
-					'\t\t\treservedLead(conversion)\n\t\t\t\t? Result.err({ kind: "reserved", conversion })\n\t\t\t\t: conversion === internalsWord',
-				replacement:
-					'\t\t\tconversion === "pg"\n\t\t\t\t? Result.err({ kind: "reserved", conversion })\n\t\t\t\t: conversion === internalsWord',
-				why: "A schema name whose conversion starts with pg_ is admitted, only pg itself refused as reserved (core/identity.ts parseSchemaName; lane CATCH's arm-swap at grizzle 0baff5d6 also refused every other name, so no module that declares a schema loaded, and this form survived on the worlds model's host semantics, which declares no pg_ name); the property fails."
-			}
-		]
-	})
-
-/**
- * A schema's name is refused as an installation's internals schema exactly when its conversion is grizzle or starts
- * with grizzle_, and as too long exactly when its conversion passes 53 bytes, so the internals schema `__grizzle_<root>`
- * of every installation it may root fits PostgreSQL's 63 and is no declared schema.
- */
-export const aSchemaNameIsRefusedAsAnInternalsSchemasOrTooLongForItsOwnExactlyWhenItIs =
-	property.explore(internalsNameGen, {
-		needs: {},
-		budget: { floor: 64, steered: 16 },
-		situations: [
-			"grizzle alone",
-			"led by grizzle_",
-			"led by grizzle and more",
-			"at the bound",
-			"past the bound"
-		] satisfies ReadonlyArray<Reached<InternalsNameFeature>>,
-		check: (_, c: Case<InternalsNameFeature>) => (name) => internalsNameCase(name, c),
-		oracle: {
-			kind: "specification",
-			name: "grizzle_<root> is an installation's internals schema and fits 63 bytes"
-		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/core/identity.ts",
-				original: `\t\t\t\t: conversion === internalsWord || conversion.startsWith(\`\${internalsWord}_\`)`,
-				replacement: `\t\t\t\t: conversion.startsWith(\`\${internalsWord}_\`)`,
-				why: "A schema named grizzle is admitted, beside the internals schemas every installation names __grizzle_<root>; the property fails at grizzle alone."
-			},
-			{
-				file: "packages/engine/src/core/identity.ts",
-				original:
-					"export const schemaNameMaxBytes: number = maxIdentifierBytes - internalsPrefix.length",
-				replacement: "export const schemaNameMaxBytes: number = maxIdentifierBytes",
-				why: "A schema name of 54 to 63 bytes is admitted, so __grizzle_ and it pass 63 bytes and PostgreSQL cuts its internals schema's name short; the property fails past the bound."
 			}
 		]
 	})

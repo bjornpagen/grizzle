@@ -17,6 +17,9 @@ import {
 	formatRefusal,
 	isCompileError,
 	manifestFileName,
+	type InstallationKey,
+	type InstallationKeyFault,
+	installationKeyFaultText,
 	maxRolePrefixBytes,
 	metaFileName,
 	nominal,
@@ -194,23 +197,11 @@ const sitedText = (text: string, site: LocSite, root: string): string => {
 	return at === undefined ? text : `${text} (${at})`
 }
 
-/**
- * An installation as a refusal names it, and `--schema` chooses it: its declared name, with its PostgreSQL schema when
- * the two differ.
- */
-export type SchemaNames = { readonly declared: string; readonly ident: string }
-
-/** `schemas` as a refusal lists them, `none` for none. */
-const schemaListText = (schemas: ReadonlyArray<SchemaNames>): string =>
-	Arr.match(schemas, {
+/** The installations `keys`, by their keys, as a refusal lists them, `none` for none. */
+const keyListText = (keys: ReadonlyArray<InstallationKey>): string =>
+	Arr.match(keys, {
 		onEmpty: () => "none",
-		onNonEmpty: (listed) =>
-			Arr.join(
-				Arr.map(listed, (s) =>
-					s.declared === s.ident ? s.declared : `${s.declared} (${s.ident})`
-				),
-				", "
-			)
+		onNonEmpty: (listed) => Arr.join(listed, ", ")
 	})
 
 /**
@@ -242,7 +233,7 @@ export type DraftingCommand = Extract<CommandName, "generate" | "draft-key">
  */
 export const generateFlags = {
 	switches: ["custom", "phases"],
-	valued: ["name", "schema"],
+	valued: ["name", "installation"],
 	repeated: ["rename", "drop", "writes"]
 } as const
 export type SwitchFlag = (typeof generateFlags.switches)[number]
@@ -259,20 +250,20 @@ interface Flags {
 	readonly repeated: ReadonlyArray<RepeatedFlag>
 }
 
-/** The flag of the commands over the committed files: `--schema`, which chooses one committed installation. */
-const deployFlags: Flags = { switches: [], valued: ["schema"], repeated: [] }
+/** The flag of the commands over the committed files: `--installation`, which chooses one committed installation. */
+const deployFlags: Flags = { switches: [], valued: ["installation"], repeated: [] }
 
 /**
  * The flags each command takes, keyed by the command, which the parse admits (args.ts scan) and a refusal of any other
  * option names: generate's, which draft-key takes exactly, as it digests the draft they ask for (draft-inputs.ts);
- * `--phases` alone for check; and `--schema` alone for the commands that only read the committed files.
+ * `--phases` alone for check; and `--installation` alone for the commands that only read the committed files.
  */
 export const commandFlags: { readonly [C in CommandName]: Flags } = {
 	generate: generateFlags,
 	"draft-key": generateFlags,
 	check: { switches: ["phases"], valued: [], repeated: [] },
 	plan: deployFlags,
-	migrate: { switches: [], valued: ["schema", lockWaitFlag], repeated: [] },
+	migrate: { switches: [], valued: ["installation", lockWaitFlag], repeated: [] },
 	drift: deployFlags,
 	"vacuum-analyze": deployFlags,
 	reindex: deployFlags,
@@ -361,7 +352,7 @@ export class MigrationNameRefused extends Data.TaggedError("MigrationNameRefused
 }
 
 /**
- * Where `--schema` chooses from: the configuration's schemas, for the commands that compile them, or the installations
+ * Where `--installation` chooses from: the configuration's schemas, for the commands that compile them, or the installations
  * the migrations directory commits, for the commands over the committed files (committed.ts committedInstallations).
  */
 export type ChoiceSource = "configuration" | "migrations"
@@ -387,7 +378,7 @@ const choiceWords: {
 }
 
 /**
- * What one installation's alone, without `--schema` among several, is: a custom migration, a draft's declared renames,
+ * What one installation's alone, without `--installation` among several, is: a custom migration, a draft's declared renames,
  * drops and writes, by the flags that gave them, each a configured schema's; or an uninstall, which drops one committed
  * installation.
  */
@@ -412,37 +403,37 @@ const oneOnlyText = (by: OneOnly): { readonly from: ChoiceSource; readonly what:
 }
 
 /**
- * The installations a command applies to cannot be chosen from `from`: `--schema` given while it holds one,
- * `--schema` naming none of its `schemas`, or, while it holds several, a command of one installation's (OneOnly)
- * without `--schema`.
+ * The installations a command applies to cannot be chosen from `from`: `--installation` given while it holds one,
+ * `--installation` naming none of its `schemas`, or, while it holds several, a command of one installation's (OneOnly)
+ * without `--installation`.
  */
-type SchemaChoiceFault =
+type InstallationChoiceFault =
 	| { readonly kind: "single"; readonly from: ChoiceSource }
 	| {
 			readonly kind: "unknown"
 			readonly from: ChoiceSource
 			readonly named: string
-			readonly schemas: ReadonlyArray<SchemaNames>
+			readonly keys: ReadonlyArray<InstallationKey>
 	  }
 	| {
 			readonly kind: "unchosen"
 			readonly by: OneOnly
-			readonly schemas: ReadonlyArray<SchemaNames>
+			readonly keys: ReadonlyArray<InstallationKey>
 	  }
 
-export class SchemaChoiceRefused extends Data.TaggedError("SchemaChoiceRefused")<{
-	readonly fault: SchemaChoiceFault
+export class InstallationChoiceRefused extends Data.TaggedError("InstallationChoiceRefused")<{
+	readonly fault: InstallationChoiceFault
 }> {
 	override get message(): string {
 		const fault = this.fault
 		switch (fault.kind) {
 			case "single":
-				return `--schema is accepted only when ${choiceWords[fault.from].several}`
+				return `--installation is accepted only when ${choiceWords[fault.from].several}`
 			case "unknown":
-				return `--schema ${fault.named} names no ${choiceWords[fault.from].one}; ${choiceWords[fault.from].listed} ${schemaListText(fault.schemas)}`
+				return `--installation ${fault.named} names no ${choiceWords[fault.from].one}; ${choiceWords[fault.from].listed} ${keyListText(fault.keys)}`
 			case "unchosen": {
 				const only = oneOnlyText(fault.by)
-				return `${only.what}, and ${choiceWords[only.from].listed} ${schemaListText(fault.schemas)}; name one with --schema`
+				return `${only.what}, and ${choiceWords[only.from].listed} ${keyListText(fault.keys)}; name one with --installation`
 			}
 		}
 	}
@@ -535,7 +526,7 @@ export const configSettings = [
  */
 type ReadSetting =
 	| "installations"
-	| "schemas"
+	| "schema"
 	| "logins"
 	| "migrations"
 	| "rolePrefixBytes"
@@ -543,11 +534,11 @@ type ReadSetting =
 
 const malformedSettingText: Readonly<Record<ReadSetting, string>> = {
 	installations:
-		'installations must be a function importing the module that exports the configuration\'s schemas and logins: installations: () => import("./src/installations.ts")',
-	schemas:
-		"the installations module's schemas must be a nonempty list of the declared schema values to migrate",
+		'installations must be a record of the configuration\'s installations, each under its installation key, a function importing the module that exports its schema and logins: installations: { app: () => import("./src/installations.ts") }',
+	schema:
+		"an installation module's schema must be the declared schema value to migrate, its top level, a schema(...) or schema.extend(...) value",
 	logins:
-		"the installations module's logins must be a list of the login values whose roles the migrations install, and whose workloads plan its indexes",
+		"an installation module's logins must be a list of the login values whose roles its migrations install, and whose workloads plan its indexes",
 	migrations:
 		"migrations must be a nonempty path of the migrations directory, absolute or relative to the configuration file's directory",
 	rolePrefixBytes: `rolePrefixBytes must be an integer from 0 to ${maxRolePrefixBytes}: the bytes of the longest role prefix an installation of the configuration is under, 0 where none is under one`,
@@ -564,6 +555,8 @@ const malformedSettingText: Readonly<Record<ReadSetting, string>> = {
 type SettingFault =
 	| { readonly kind: "unknown"; readonly setting: string }
 	| { readonly kind: "malformed"; readonly setting: ReadSetting }
+	| { readonly kind: "key"; readonly fault: InstallationKeyFault }
+	| { readonly kind: "keyless" }
 	| { readonly kind: "unconnected" }
 
 export class SettingRefused extends Data.TaggedError("SettingRefused")<{
@@ -576,6 +569,10 @@ export class SettingRefused extends Data.TaggedError("SettingRefused")<{
 				return `the configuration has no setting ${Formatter.format(fault.setting)}; its settings are ${Arr.join(configSettings, ", ")}`
 			case "malformed":
 				return malformedSettingText[fault.setting]
+			case "key":
+				return `installations must declare each installation under ${installationKeyFaultText(fault.fault)}`
+			case "keyless":
+				return 'installations declares no installation: every installation is declared under its key, the one identity of its migration history, its migrations directory and every name it installs, installations: { app: () => import("./src/installations.ts") }'
 			case "unconnected":
 				return "connection must be an Effect yielding where grizzle migrate and grizzle drift connect, as the role that owns the schemas"
 		}
@@ -591,17 +588,18 @@ type SchemaEntryFault =
 	| { readonly kind: "uncompiled"; readonly error: CompileError }
 	| {
 			readonly kind: "shared"
-			readonly name: string
-			readonly other: string
+			readonly level: string
+			readonly other: InstallationKey
+			readonly otherLevel: string
 			readonly ident: string
 	  }
 
 export class SchemaEntryRefused extends Data.TaggedError("SchemaEntryRefused")<{
-	readonly index: number
+	readonly key: InstallationKey
 	readonly fault: SchemaEntryFault
 }> {
 	override get message(): string {
-		const at = `schemas[${this.index}]`
+		const at = `the schema of installation ${this.key}`
 		const fault = this.fault
 		switch (fault.kind) {
 			case "notBuilt":
@@ -609,7 +607,7 @@ export class SchemaEntryRefused extends Data.TaggedError("SchemaEntryRefused")<{
 			case "uncompiled":
 				return `${at} does not compile: ${fault.error.message}`
 			case "shared":
-				return `${at} (${fault.name}) and ${fault.other} both install a level in the PostgreSQL schema ${fault.ident}; each PostgreSQL schema is one installation's: an installation is listed once, by its top level, which installs every level below it in one migrations directory, snapshot and ledger, and no level of one is named as a level of another`
+				return `installation ${this.key}'s level ${fault.level} and installation ${fault.other}'s level ${fault.otherLevel} both render the PostgreSQL schema ${fault.ident}; each PostgreSQL schema is one installation's, under its key`
 		}
 	}
 }
@@ -656,11 +654,12 @@ type LoginEntryFault =
 	  }
 
 export class LoginEntryRefused extends Data.TaggedError("LoginEntryRefused")<{
+	readonly key: InstallationKey
 	readonly index: number
 	readonly fault: LoginEntryFault
 }> {
 	override get message(): string {
-		const at = `logins[${this.index}]`
+		const at = `logins[${this.index}] of installation ${this.key}`
 		const fault = this.fault
 		switch (fault.kind) {
 			case "notBuilt":
@@ -668,9 +667,9 @@ export class LoginEntryRefused extends Data.TaggedError("LoginEntryRefused")<{
 			case "uncompiled":
 				return `${at} does not compile: ${fault.error.message}`
 			case "unlisted":
-				return `${at} (${fault.login}) is over schema ${fault.declared}, which schemas does not list; a login is installed with its schema`
+				return `${at} (${fault.login}) is over schema ${fault.declared}, which is no level of the installation's schema; a login is installed with its installation`
 			case "otherVersion":
-				return `${at} (${fault.login}) is over another version of schema ${fault.declared} than the one schemas lists; a login must be built over the configured schema value`
+				return `${at} (${fault.login}) is over another version of schema ${fault.declared} than the installation's schema holds; a login must be built over the installation's schema value`
 			case "nameTaken":
 				return `${at} (${fault.login}) names ${fault.name}, one name with ${holderText(fault.holder)} of schema ${fault.declared}: their PostgreSQL roles, <schema>__<name>, would be one`
 			case "roleTooLong":
@@ -734,14 +733,14 @@ type TreeFault =
 	| { readonly kind: "notUtf8"; readonly file: string }
 
 export class TreeRefused extends Data.TaggedError("TreeRefused")<{
-	readonly declared: string
+	readonly key: InstallationKey
 	readonly fault: TreeFault
 }> {
 	override get message(): string {
 		const fault = this.fault
 		switch (fault.kind) {
 			case "notDirectory":
-				return `${fault.directory} is not a directory; it is schema ${this.declared}'s migrations directory`
+				return `${fault.directory} is not a directory; it is installation ${this.key}'s migrations directory`
 			case "strayEntry":
 				return `${fault.directory} holds ${fault.entry}, which is neither ${snapshotFileName}, ${manifestFileName}, the served directory, the openapi directory, the mcp directory nor a migration folder`
 			case "strayServed":
@@ -767,37 +766,22 @@ export class TreeRefused extends Data.TaggedError("TreeRefused")<{
 }
 
 /**
- * The migrations directory holds `directory`, the installation of schema `declared` in PostgreSQL schema `ident`, which
- * installation `by` records as abandoned in its first migration: a schema renamed in code, whose rows' loss its new
- * name's first draft decided. It is never migrated again, so migrate and drift, which read its folders as a target,
- * refuse it (committed.ts unabandoned); uninstalling it where it is installed and deleting its directory accepts the
- * loss.
- */
-export class AbandonedInstallation extends Data.TaggedError("AbandonedInstallation")<{
-	readonly directory: string
-	readonly declared: string
-	readonly ident: string
-	readonly by: string
-}> {
-	override get message(): string {
-		return `${this.directory} holds the migrations of schema ${this.declared} (PostgreSQL schema ${this.ident}), which ${this.by}'s first migration records as abandoned: the loss of its rows was decided when ${this.by} was drafted, and it is never migrated again`
-	}
-}
-
-/**
- * The migrations directory holds `directory`, the installation of schema `declared`, a level of which is installed in
- * the PostgreSQL schema `schema`, which a level of the installation `other` the directory holds before it is installed
- * in too. Each PostgreSQL schema is one installation's, so the commands over the committed files refuse the directory
- * (committed.ts committedInstallations): no uninstall could tell whose that schema's objects are.
+ * The migrations directory holds `directory`, the installation of key `key`, whose level `level` is installed in the
+ * PostgreSQL schema `schema`, which the level `otherLevel` of the installation `other` the directory holds before it is
+ * installed in too: two whole rendered names alike. Each PostgreSQL schema is one installation's, so the commands over
+ * the committed files refuse the directory (committed.ts committedInstallations): no uninstall could tell whose that
+ * schema's objects are.
  */
 export class SchemaClaimed extends Data.TaggedError("SchemaClaimed")<{
 	readonly directory: string
-	readonly declared: string
+	readonly key: InstallationKey
+	readonly level: string
 	readonly schema: string
-	readonly other: string
+	readonly other: InstallationKey
+	readonly otherLevel: string
 }> {
 	override get message(): string {
-		return `${this.directory} installs a level of schema ${this.declared} in the PostgreSQL schema ${this.schema}, which a level of ${this.other} is installed in too; each PostgreSQL schema is one installation's`
+		return `${this.directory} installs level ${this.level} of installation ${this.key} in the PostgreSQL schema ${this.schema}, which level ${this.otherLevel} of installation ${this.other} is installed in too; each PostgreSQL schema is one installation's`
 	}
 }
 
@@ -818,7 +802,7 @@ export class CommittedFilesRefused extends Data.TaggedError("CommittedFilesRefus
 
 /** The migrations directory of `schema`, `directory`, could not be read, failing at `failure`'s path. */
 export class TreeUnread extends Data.TaggedError("TreeUnread")<{
-	readonly declared: string
+	readonly key: InstallationKey
 	readonly directory: string
 	readonly failure: FileFailure
 }> {
@@ -829,7 +813,7 @@ export class TreeUnread extends Data.TaggedError("TreeUnread")<{
 
 /** A drafted folder of `schema` would be written at `path`, which exists: a migration folder is never overwritten. */
 export class FolderExists extends Data.TaggedError("FolderExists")<{
-	readonly declared: string
+	readonly key: InstallationKey
 	readonly path: string
 }> {
 	override get message(): string {
@@ -842,11 +826,11 @@ export class FolderExists extends Data.TaggedError("FolderExists")<{
  * run was put in place, and the staging area is removed as the command ends.
  */
 export class StageUnwritten extends Data.TaggedError("StageUnwritten")<{
-	readonly declared: string
+	readonly key: InstallationKey
 	readonly failure: FileFailure
 }> {
 	override get message(): string {
-		return `a file of ${this.declared} could not be staged, and nothing was put in place: ${fileFailureText(this.failure)}`
+		return `a file of ${this.key} could not be staged, and nothing was put in place: ${fileFailureText(this.failure)}`
 	}
 }
 
@@ -856,7 +840,7 @@ export class StageUnwritten extends Data.TaggedError("StageUnwritten")<{
  * the next generate refuses what they leave (a folder without its snapshot, or the files of two snapshots).
  */
 export class PlacingFailed extends Data.TaggedError("PlacingFailed")<{
-	readonly declared: string
+	readonly key: InstallationKey
 	readonly placed: ReadonlyArray<string>
 	readonly failure: FileFailure
 }> {
@@ -878,7 +862,7 @@ export class PlacingFailed extends Data.TaggedError("PlacingFailed")<{
  * lays it out in no parts, and refuses it before writing anything.
  */
 export class FileTooLarge extends Data.TaggedError("FileTooLarge")<{
-	readonly declared: string
+	readonly key: InstallationKey
 	readonly file: string
 	readonly bytes: number
 	readonly bound: number
@@ -889,8 +873,8 @@ export class FileTooLarge extends Data.TaggedError("FileTooLarge")<{
 }
 
 /**
- * The migrations directory, `directory`, could not be listed as a command started (files.ts listMigrations), or read
- * for the schemas a first draft abandons, for `cause`; it concerns no one schema.
+ * The migrations directory, `directory`, could not be listed as a command started (files.ts listMigrations), for
+ * `cause`; it concerns no one installation.
  */
 export class MigrationsUnread extends Data.TaggedError("MigrationsUnread")<{
 	readonly directory: string
@@ -928,7 +912,7 @@ export class DraftInputUnread extends Data.TaggedError("DraftInputUnread")<{
 
 /** The snapshot.json and manifest.json of `schema` in `directory` do not decode as a snapshot, for `error`. */
 export class SnapshotUnreadable extends Data.TaggedError("SnapshotUnreadable")<{
-	readonly declared: string
+	readonly key: InstallationKey
 	readonly directory: string
 	readonly error: CompileError
 }> {
@@ -943,7 +927,7 @@ export class SnapshotUnreadable extends Data.TaggedError("SnapshotUnreadable")<{
  * grizzle converts it: the installation is drafted afresh (core/format.ts formatRefusal).
  */
 export class SnapshotFormat extends Data.TaggedError("SnapshotFormat")<{
-	readonly declared: string
+	readonly key: InstallationKey
 	readonly directory: string
 	readonly recorded: RecordedFormat
 	readonly expected: string
@@ -959,7 +943,7 @@ export class SnapshotFormat extends Data.TaggedError("SnapshotFormat")<{
  * is read, and no grizzle converts it: the installation is drafted afresh (core/format.ts formatRefusal).
  */
 export class MetaFormat extends Data.TaggedError("MetaFormat")<{
-	readonly declared: string
+	readonly key: InstallationKey
 	readonly directory: string
 	readonly folder: string
 	readonly recorded: RecordedFormat
@@ -971,17 +955,30 @@ export class MetaFormat extends Data.TaggedError("MetaFormat")<{
 }
 
 /**
- * The snapshot.json in `directory` is the snapshot of another schema: of the declared schema `found.schemaName` in the
- * PostgreSQL schema `found.schema`, not of `schema` in `ident`.
+ * The snapshot.json in `directory`, the migrations directory of the installation of key `key`, is the snapshot of
+ * another installation, of key `found`.
  */
 export class SnapshotForeign extends Data.TaggedError("SnapshotForeign")<{
-	readonly declared: string
-	readonly ident: string
+	readonly key: InstallationKey
 	readonly directory: string
-	readonly found: { readonly schemaName: string; readonly schema: string }
+	readonly found: InstallationKey
 }> {
 	override get message(): string {
-		return `${this.directory}/snapshot.json is the snapshot of schema ${this.found.schemaName} in PostgreSQL schema ${this.found.schema}, not of ${this.declared} in ${this.ident}`
+		return `${this.directory}/snapshot.json is the snapshot of installation ${this.found}, not of ${this.key}, whose migrations directory it stands in`
+	}
+}
+
+/**
+ * The migrations directory holds `directory`, named `entry`, which is no installation key (core/identity.ts
+ * InstallationKey): every installation's directory is `<migrations>/<key>/`, so no other directory is one.
+ */
+export class DirectoryUnkeyed extends Data.TaggedError("DirectoryUnkeyed")<{
+	readonly directory: string
+	readonly entry: string
+	readonly fault: InstallationKeyFault
+}> {
+	override get message(): string {
+		return `${this.directory} is named ${this.entry}, which is no installation's directory: the directory of an installation is named by ${installationKeyFaultText(this.fault)}`
 	}
 }
 
@@ -1014,11 +1011,9 @@ export type ChainBreak =
 			readonly snapshot: string
 	  }
 
-/** The committed chain of `schema`, its root `root` installed in `ident`, in `directory`, breaks at `fault`. */
+/** The committed chain of the installation of key `key`, in `directory`, breaks at `fault`. */
 export class ChainRefused extends Data.TaggedError("ChainRefused")<{
-	readonly declared: string
-	readonly root: string
-	readonly ident: string
+	readonly key: InstallationKey
 	readonly directory: string
 	readonly fault: ChainBreak
 }> {
@@ -1032,7 +1027,7 @@ export class ChainRefused extends Data.TaggedError("ChainRefused")<{
 				return `${directory}/${fault.folder} has the ordinal of ${fault.previous}: two migrations drafted on one chain, a fork`
 			case "unreadableMeta":
 			case "foreignMeta":
-				return `${directory}/${fault.folder}/${metaFaultText(fault, { schemaName: this.root, schema: this.ident })}`
+				return `${directory}/${fault.folder}/${metaFaultText(fault, this.key)}`
 			case "brokenChain":
 				return `${directory}/${fault.folder}/meta.json does not continue the committed chain: its source is not the previous folder's target`
 			case "unreached":
@@ -1050,7 +1045,7 @@ export class ChainRefused extends Data.TaggedError("ChainRefused")<{
  * before it. An unordered roster (closed.unordered) has no order, so no declaration of it is refused.
  */
 export class RosterReordered extends Data.TaggedError("RosterReordered")<{
-	readonly declared: string
+	readonly key: InstallationKey
 	readonly roster: string
 	readonly earlier: string
 	readonly later: string
@@ -1067,10 +1062,10 @@ export class RosterReordered extends Data.TaggedError("RosterReordered")<{
  * first migration.
  */
 export class CustomBeforeInstall extends Data.TaggedError("CustomBeforeInstall")<{
-	readonly declared: string
+	readonly key: InstallationKey
 }> {
 	override get message(): string {
-		return `a custom migration steps on an installed schema, and nothing of ${this.declared} is committed`
+		return `a custom migration steps on an installed schema, and nothing of ${this.key} is committed`
 	}
 }
 
@@ -1086,7 +1081,7 @@ const draftStepText: Readonly<Record<DraftStep, string>> = {
 
 /** The compiler refused `step` of the draft of `schema`, for `error`. */
 export class DraftRefused extends Data.TaggedError("DraftRefused")<{
-	readonly declared: string
+	readonly key: InstallationKey
 	readonly step: DraftStep
 	readonly error: CompileError
 }> {
@@ -1111,7 +1106,7 @@ const workloadPlaceText = (place: WorkloadPlace): string => {
  * write for it (adapter/served/compile.ts), which its application serves, does not compile.
  */
 export class ServedRefused extends Data.TaggedError("ServedRefused")<{
-	readonly declared: string
+	readonly key: InstallationKey
 	readonly login: string
 	readonly place: WorkloadPlace
 	readonly error: ServedRefusal["error"]
@@ -1192,7 +1187,7 @@ type CliReason =
 	| ArgumentsRefused
 	| MigrationNameRefused
 	| DeclarationRefused
-	| SchemaChoiceRefused
+	| InstallationChoiceRefused
 	| ConfigMissing
 	| InstallationsUnloaded
 	| ConfigUnloaded
@@ -1205,7 +1200,7 @@ type CliReason =
 	| ConnectionFailed
 	| ConnectionEnvironmentRefused
 	| TreeRefused
-	| AbandonedInstallation
+	| DirectoryUnkeyed
 	| CommittedFilesRefused
 	| SchemaClaimed
 	| TreeUnread
@@ -1230,7 +1225,7 @@ const stageOf: { readonly [Tag in CliReason["_tag"]]: CliStage } = {
 	ArgumentsRefused: "usage",
 	MigrationNameRefused: "usage",
 	DeclarationRefused: "usage",
-	SchemaChoiceRefused: "usage",
+	InstallationChoiceRefused: "usage",
 	ConfigMissing: "config",
 	InstallationsUnloaded: "config",
 	ConfigUnloaded: "config",
@@ -1243,7 +1238,7 @@ const stageOf: { readonly [Tag in CliReason["_tag"]]: CliStage } = {
 	ConnectionFailed: "config",
 	ConnectionEnvironmentRefused: "environment",
 	TreeRefused: "filesystem",
-	AbandonedInstallation: "filesystem",
+	DirectoryUnkeyed: "filesystem",
 	CommittedFilesRefused: "filesystem",
 	SchemaClaimed: "filesystem",
 	TreeUnread: "filesystem",
@@ -1287,7 +1282,7 @@ const reasonSite = (reason: CliReason): LocSite => {
 		case "ArgumentsRefused":
 		case "MigrationNameRefused":
 		case "DeclarationRefused":
-		case "SchemaChoiceRefused":
+		case "InstallationChoiceRefused":
 		case "ConfigMissing":
 		case "ExportRefused":
 		case "ConfigReadsGenerated":
@@ -1296,7 +1291,7 @@ const reasonSite = (reason: CliReason): LocSite => {
 		case "ConnectionFailed":
 		case "ConnectionEnvironmentRefused":
 		case "TreeRefused":
-		case "AbandonedInstallation":
+		case "DirectoryUnkeyed":
 		case "CommittedFilesRefused":
 		case "SchemaClaimed":
 		case "TreeUnread":
@@ -1329,7 +1324,7 @@ const fixOf = (reason: CliReason): string => {
 		case "ArgumentsRefused":
 		case "MigrationNameRefused":
 		case "DeclarationRefused":
-		case "SchemaChoiceRefused":
+		case "InstallationChoiceRefused":
 			return cliFix.usage
 		case "ConfigMissing":
 			return cliFix.configFile
@@ -1352,7 +1347,7 @@ const fixOf = (reason: CliReason): string => {
 			return cliFix.environment
 		case "TreeRefused":
 			return refusalText[treeFinding[reason.fault.kind]].fix
-		case "AbandonedInstallation":
+		case "DirectoryUnkeyed":
 			return refusalText.strayInstallation.fix
 		case "CommittedFilesRefused":
 			return cliFix.findings
@@ -1419,14 +1414,14 @@ export class CliError extends Data.TaggedError("CliError")<{ readonly reason: Cl
 		return fixOf(this.reason)
 	}
 
-	/** The declared schema the reason concerns: none for the command line, the configuration or the connection. */
-	get declared(): string | undefined {
+	/** The key of the installation the reason concerns: none for the command line, the configuration or the connection. */
+	get key(): InstallationKey | undefined {
 		const reason = this.reason
 		switch (reason._tag) {
 			case "ArgumentsRefused":
 			case "MigrationNameRefused":
 			case "DeclarationRefused":
-			case "SchemaChoiceRefused":
+			case "InstallationChoiceRefused":
 			case "ConfigMissing":
 			case "InstallationsUnloaded":
 			case "ConfigUnloaded":
@@ -1442,8 +1437,9 @@ export class CliError extends Data.TaggedError("CliError")<{ readonly reason: Cl
 			case "DraftInputUnread":
 			case "CommittedFilesRefused":
 				return undefined
+			case "DirectoryUnkeyed":
+				return undefined
 			case "TreeRefused":
-			case "AbandonedInstallation":
 			case "SchemaClaimed":
 			case "TreeUnread":
 			case "FolderExists":
@@ -1459,13 +1455,13 @@ export class CliError extends Data.TaggedError("CliError")<{ readonly reason: Cl
 			case "CustomBeforeInstall":
 			case "DraftRefused":
 			case "ServedRefused":
-				return reason.declared
+				return reason.key
 		}
 	}
 
 	override get message(): string {
-		const schema = this.declared
-		return `${this.stage === "usage" ? "usage error" : `refused at stage ${this.stage}`}${schema === undefined ? "" : ` (schema ${schema})`}: ${this.reason.message}`
+		const key = this.key
+		return `${this.stage === "usage" ? "usage error" : `refused at stage ${this.stage}`}${key === undefined ? "" : ` (installation ${key})`}: ${this.reason.message}`
 	}
 }
 

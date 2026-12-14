@@ -85,7 +85,7 @@ const configuredOf = (
 		const config = yield* Effect.flatMap(
 			resolveConfig(
 				defineConfig({
-					installations: () => Promise.resolve({ schemas: [Base], logins: [app] }),
+					installations: { t: () => Promise.resolve({ schema: Base, logins: [app] }) },
 					migrations: "migrations",
 					rolePrefixBytes: 0,
 					planAdvice: "pinned",
@@ -104,13 +104,7 @@ type Configured = Effect.Success<ReturnType<typeof configuredOf>>
 const draftOf = (configured: Configured) =>
 	Effect.gen(function* () {
 		const compiled = yield* Effect.fromResult(compileSchema(configured))
-		return yield* draftSchema(
-			compiled,
-			emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-			[],
-			noDeclarations,
-			silentPhases
-		)
+		return yield* draftSchema(compiled, emptySnapshot(configured.key), noDeclarations, silentPhases)
 	})
 
 /** The refusal generate meets drafting the login `app` serving the case's reads, none where it drafts them. */

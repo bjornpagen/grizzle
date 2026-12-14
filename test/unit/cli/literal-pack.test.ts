@@ -21,7 +21,6 @@
  * Features: either array edited; an edit out of order or range, and one of another constant.
  */
 
-import { headNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
@@ -40,7 +39,6 @@ import {
 	resolvedConfig,
 	workspace
 } from "#test/support/pg/cli/support.ts"
-import { owning } from "#test/support/policy.ts"
 import {
 	type Drawn,
 	type Feature,
@@ -66,17 +64,16 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 					const fs = yield* FileSystem.FileSystem
 					const gridSchema = gridSchemaOf(d.marks)
 					const config = defineConfig({
-						installations: () => Promise.resolve({ schemas: [gridSchema], logins: [] }),
+						installations: { t: () => Promise.resolve({ schema: gridSchema, logins: [] }) },
 						migrations: "migrations",
 						rolePrefixBytes: 0,
 						planAdvice: "pinned",
 						connection: Effect.succeed(offlineOwner)
 					})
-					const owned = owning(gridSchema)
 					const ws = yield* workspace("literal-pack")
 					const drafted = yield* cliOver(ws, config, ["generate", configName, "--name", "init"])
 					assert.equal(drafted.code, 0, drafted.stderr)
-					const schemaDir = `migrations/${headNonEmpty(owned.levels).installation.identifier}`
+					const schemaDir = "migrations/t"
 					const entries = yield* fs.readDirectory(`${ws}/${schemaDir}`)
 					const folder = `${schemaDir}/${defined(
 						migrationFolders(entries)[0],

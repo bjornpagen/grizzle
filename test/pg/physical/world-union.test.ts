@@ -73,7 +73,7 @@ export const aUnionEntryReadAtItsKeyReadsEachArmsTableAtTheKey = property.exhaus
 				Effect.gen(function* () {
 					const { connection, value } = yield* stored
 					const installed = value.installed
-					const built = builtOf(installed.declared)
+					const built = builtOf(installed.key)
 					const orgTable = namesOf(installed).table(built.Org)
 					const docTable = namesOf(installed).table(built.Doc)
 					yield* connection.query(

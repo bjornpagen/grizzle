@@ -590,7 +590,7 @@ const boxSession = (
 ): Effect.Effect<LawSession, OpenError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
-		const value = boxSchema(p, installed.declared)
+		const value = boxSchema(p, installed.key)
 		const opened = yield* openWriter({ installed, schema: value })
 		const applied = servedApply(opened, p.point.values)
 		const host = hostOf(p)

@@ -13,7 +13,6 @@ import {
 } from "#test/support/agreement/records.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { readOnce, writeOnce } from "#test/support/calls.ts"
-import { levelNameAt } from "#test/support/compile.ts"
 import { exactValue } from "#test/support/equivalence.ts"
 import { shelvesNamed } from "#test/support/fixtures/records/shelves.ts"
 import { type IdValue, toId } from "#test/support/ids.ts"
@@ -149,7 +148,7 @@ const builtAt = (shape: RecordsShape, name: string) => {
 	const query = shapeQuery(base, shape)
 	const owner = ownerOf(shape)
 	const kept = records("Kept", query, owner.fields, owner.key)
-	const level = schema.extend([base], levelNameAt(name, 1), [...kept.relations], [...kept.rules])
+	const level = schema.extend([base], `${name}_1`, [...kept.relations], [...kept.rules])
 	return { base, query, kept, level }
 }
 
@@ -174,7 +173,7 @@ export const attachedCase = (c: AttachedCase) =>
 			ambient: ordinarySession,
 			label: "records"
 		})
-		const at = builtAt(c.shape, installed.declared)
+		const at = builtAt(c.shape, installed.key)
 		/** The relations an insert states apart, as the runtime records hold them: a query built at run time types none. */
 		const apart: ReadonlyArray<{ readonly name: string }> = at.kept.apart
 		const keptNames = [at.kept.row.name, ...Arr.map(apart, (r) => r.name)]

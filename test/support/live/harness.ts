@@ -79,7 +79,7 @@ export const installLive = (
 			{ label, ambient: ordinarySession }
 		)
 		const installed = generated.installed
-		const world = liveWorld(c, installed.declared).world
+		const world = liveWorld(c, installed.key).world
 		const json = defined(generated.served.get(liveLogin), `the served file of ${liveLogin}`)
 		const writer = yield* substrate.session(
 			worldSession(installed.world(world.app), claimsOfNoFact)

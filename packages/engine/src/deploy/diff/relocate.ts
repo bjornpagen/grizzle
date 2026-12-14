@@ -15,9 +15,7 @@
  * the crossing reaches no state where a role reached an object before it and cannot after it.
  *
  * The relocation is a folder of its own, the crossing (render/generate.ts), every statement of it transactional, and the
- * rest of the draft's diff the next folder's, from the record it leaves. Right after the moves, every carried table still
- * held ACCESS EXCLUSIVE by its up-front lock, it runs the guard against an old colour (guarded, physical/ddl/session.ts
- * oldColourGuard), so no session an image of a former layout sealed runs into the crossing's commit.
+ * rest of the draft's diff the next folder's, from the record it leaves.
  *
  * An object is carried where the record holds it under a name the target holds nothing of its kind under, and the
  * target holds one of its kind in the internals schema under the same name or the one its former name leads
@@ -39,7 +37,6 @@ import {
 	transformRecorded
 } from "#compiler/deploy/snapshot/recorded.ts"
 import type { InstallationState, SnapshotContent } from "#compiler/deploy/snapshot/types.ts"
-import { oldColourGuard, sessionsTableName } from "#compiler/physical/ddl/session.ts"
 import {
 	innerIdent,
 	namedIdent,
@@ -53,7 +50,6 @@ import {
 	nameKey,
 	type ObjectName,
 	type RenameObject,
-	type Select,
 	type SetSchema,
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
@@ -64,7 +60,6 @@ import {
 	transformStatements
 } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
-import { refusalFunctionName } from "#compiler/write/refusal.ts"
 
 /** The previous installation as the database stands once the relocation ran, and the relocation's statements. */
 export interface Relocated {
@@ -138,8 +133,6 @@ const renameOf = (
 interface Carried {
 	readonly kind: MovableKind
 	readonly from: ObjectName
-	/** Its name in the internals schema once carried. */
-	readonly to: ObjectName
 	readonly move: ReadonlyArray<SetSchema>
 	readonly rename: ReadonlyArray<RenameObject>
 }
@@ -203,7 +196,6 @@ export const relocated = (
 		carried.push({
 			kind,
 			from,
-			to,
 			move: g.schema === internals ? [] : [moveOf(o, kind, from, internals)],
 			rename: name === g.name ? [] : [renameOf(o, kind, { schema: internals, name: g.name }, name)]
 		})
@@ -452,35 +444,11 @@ export const relocated = (
 			...upFront(carried, retriggered),
 			...schema.map((c) => c.create),
 			...carriedInOrder(carried),
-			...guarded(carried),
 			...founded.flatMap((c) => c.create),
 			...[...restated.values()].flatMap((c) => [c.replace, ...c.create]),
 			...grants
 		]
 	}
-}
-
-/**
- * The crossing's guard against an old colour (physical/ddl/session.ts oldColourGuard), right after the moves: over the
- * sealed sessions' table and through the refusal function where the internals schema holds them once carried, every
- * former layout holding both; the sealed sessions' rows moved with their table, which the up-front lock holds, so no
- * session is sealed between the guard and the commit.
- */
-const guarded = (carried: ReadonlyArray<Carried>): ReadonlyArray<Select> => {
-	const to = (kind: MovableKind, name: string): ObjectName | undefined =>
-		carried.find((c) => c.kind === kind && c.to.name === name)?.to
-	const sessions = to("table", sessionsTableName)
-	const refuse = to("function", refusalFunctionName)
-	return sessions === undefined || refuse === undefined
-		? []
-		: [
-				oldColourGuard(sessions, {
-					kind: "qualified",
-					schema: refuse.schema,
-					name: refuse.name,
-					volatility: "VOLATILE"
-				})
-			]
 }
 
 /** The functions a Db's session calls before the snapshot guard admits it: the seal of its session, then the guard. */

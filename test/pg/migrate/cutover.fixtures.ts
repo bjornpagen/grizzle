@@ -71,7 +71,7 @@ import {
 	installedOf,
 	loginCredentials
 } from "#test/support/install-migrate.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import {
 	column,
 	int8Literal,
@@ -570,7 +570,7 @@ const draftOf = (
 ) =>
 	generatedDrafting(
 		{ schema: built.value, logins: [built.world.server], declarations },
-		{ installation: identity.schema(parsedSchemaName(name)), previous, step }
+		{ key: parsedKey(name), previous, step }
 	)
 
 /** The row of a fact as a ChangeSet states it: its caller's fields, a sequence it owns nested at its count, the
@@ -1601,7 +1601,7 @@ export const history = (c: Cutover, note: (f: Feature) => void) =>
 		Effect.gen(function* () {
 			const substrate = yield* Substrate
 			const declared = yield* substrate.schema({ create: false, label: "cutover" })
-			const schemaIdent = identifierOf(identity.schema(parsedSchemaName(declared)))
+			const schemaIdent = identifierOf(keyedSchema(parsedKey(declared), declared))
 			const owner = substrate.owner.role
 			const observer = yield* rewriteObserver(substrate)
 			const ambient = yield* ambientOwner(ordinarySession, [schemaIdent])
@@ -1622,7 +1622,7 @@ export const history = (c: Cutover, note: (f: Feature) => void) =>
 			)
 			const installed = yield* installedOf({
 				plan,
-				declared,
+				key: parsedKey(declared),
 				folders: [folder],
 				snapshot: first.snapshot,
 				ambientOwner: ambient,

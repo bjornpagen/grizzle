@@ -171,12 +171,7 @@ export const runDrive = (
 				)
 		}
 		yield* standIn(session, load, c.state)
-		const read = yield* servedRead(
-			installed,
-			fullWorldRole(installed, store, []),
-			testsHolding,
-			"the tests"
-		)
+		const read = yield* servedRead(installed, fullWorldRole(store, []), testsHolding, "the tests")
 		const plan = yield* unadvisedRun(session, read, {
 			rows: Array.from({ length: c.named }, (_, i) => ({ facet: "subject", value: BigInt(i) }))
 		})

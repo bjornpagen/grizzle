@@ -10,7 +10,7 @@ import { closed, key, on, relation, schema, select } from "#compiler/public/sche
 import { selectColumns, type SqlStatement } from "#compiler/sql/ast.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import { Id } from "#test/support/ids.ts"
-import { installationOf } from "#test/support/kernel/naming.ts"
+import { atTestKey, installationOf } from "#test/support/kernel/naming.ts"
 import { Note, Plans, Task } from "#test/support/pg/plans/fixture.ts"
 
 type Relation = "Note" | "Task" | "Badge"
@@ -104,8 +104,8 @@ export const queryOf = (c: Case) => {
 
 /** Each relation's selection key's law column, as its schema's installation names it. */
 const installations = Object.freeze({
-	Plans: installationOf(Plans, { kind: "declared" }),
-	Badges: installationOf(Badges, { kind: "declared" })
+	Plans: installationOf(Plans, atTestKey),
+	Badges: installationOf(Badges, atTestKey)
 })
 
 export const lawColumnOf = (relation: Relation): string => {

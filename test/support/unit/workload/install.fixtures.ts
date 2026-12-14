@@ -21,6 +21,7 @@ import { isChangeSetValue } from "#compiler/write/changeset/value.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type FixtureSchema, fixtureInstallation } from "#test/support/compile.ts"
 import * as W from "#test/support/fixtures/api/work.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { pickFrom, pickGen } from "#test/support/pick.ts"
 import { owning } from "#test/support/policy.ts"
 import {
@@ -41,7 +42,10 @@ const installWith = (
 	physical: WorkloadPhysical
 ): Result.Result<Installation, CompileError> => {
 	const owned = owning(schema)
-	return fixtureInstallation(owned, withWorkload(installOptions(owned, "pinned"), physical))
+	return fixtureInstallation(
+		owned,
+		withWorkload(installOptions(owned, testKey, "pinned"), physical)
+	)
 }
 
 /** The installation of `schema` serving `programs` as generate drafts it (fixtures.ts servedOf), or its refusal. */

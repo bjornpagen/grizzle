@@ -32,6 +32,7 @@ import { noServedReach } from "#compiler/schema/reach.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { changeLogin } from "#test/support/change-login.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 
 const note = str.regex("^[a-z]{1,8}$")
 
@@ -156,7 +157,7 @@ export const footprintsLoginOf = (drawn: NonEmptyReadonlyArray<ReadonlyArray<Pro
 	)
 	return {
 		built,
-		artifacts: succeeded(artifactsOver(basis, unserved, "pinned"), "the base's artifacts"),
+		artifacts: succeeded(artifactsOver(basis, unserved, "pinned", testKey), "the base's artifacts"),
 		owned: succeeded(ownLoginOver(built, owned), "the login over its base")
 	}
 }

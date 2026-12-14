@@ -11,6 +11,7 @@ import type { WellFormedText } from "@bjornpagen/grizzle-text/decode"
 import { type NameRecord, nameRecord } from "#compiler/core/brand.ts"
 import {
 	arrayText,
+	catchCompileError,
 	catchRefusal,
 	KeyLedger,
 	refuseWith,
@@ -40,8 +41,12 @@ import {
 	DeclaredNamespace,
 	type Identity,
 	identifierOf,
+	conversionOf,
 	identity,
-	type HeldName
+	type HeldName,
+	type InstallationKey,
+	installedSchema,
+	type SchemaName
 } from "#compiler/core/identity.ts"
 import {
 	type ColumnIdent,
@@ -413,7 +418,8 @@ export interface StatedStatement {
  */
 export interface OwnedLevel extends LevelPlace {
 	readonly name: string
-	readonly installation: Identity<"schema">
+	/** The level's declared name as a schema's rule admits it, which an installation's key leads (installationsOf). */
+	readonly level: SchemaName
 	readonly fingerprint: SchemaFingerprint
 	readonly loc: SourceLoc
 }
@@ -507,14 +513,12 @@ export type OwnedStatement =
 	| Extract<StatementDesc, { readonly kind: "family" | "tree" | "fold" }>
 
 /**
- * Every identity ownership minted, each once, in relation name order: the installation's, each relation's and its
- * fields', sequences', keys' and checks'. A declared domain is the installation's to name. The installation's census
- * and its comments read them (physical/install/comments.ts).
+ * Every identity ownership minted, each once, in relation name order: each relation's and its fields', sequences', keys'
+ * and checks'. A level's schema and a declared domain are the installation's to name. The installation's census and
+ * its comments read them (physical/install/comments.ts).
  */
-export const ownedIdentities = (owned: Owned): ReadonlyArray<Identity<IdentityKind>> => [
-	...owned.levels.map((l) => l.installation),
-	...Object.values(owned.relations).flatMap(relationIdentities)
-]
+export const ownedIdentities = (owned: Owned): ReadonlyArray<Identity<IdentityKind>> =>
+	Object.values(owned.relations).flatMap(relationIdentities)
 
 /**
  * The identities ownership minted for `r`: the relation PostgreSQL installs for it (Installed), then its fields', then
@@ -1489,16 +1493,18 @@ const ownKey = <Primary extends boolean, Named extends "primaryKey" | "key">(
 }
 
 /**
- * The identity at the naming door of a schema's installation under its declared name `name`, declared at `loc`: refused
- * when the name breaks a schema name's rule (core/identity.ts admitSchemaName), IdentifierTooLong past PostgreSQL's
- * identifiers and MalformedDescription otherwise. A command that only places a schema's migrations reads it without
- * owning the schema.
+ * The client schema of the level declared `name` at `loc` in the installation of key `key`, `<key>_<level>`
+ * (core/identity.ts installedSchema): refused when the name breaks a schema name's rule (admitSchemaName) or the key
+ * and the name pass PostgreSQL's identifiers, IdentifierTooLong past them and MalformedDescription otherwise.
  */
 export const schemaInstallation = (
+	key: InstallationKey,
 	name: string,
 	loc: SourceLoc
 ): Result.Result<Identity<"schema">, CompileError> =>
-	Result.map(admitSchemaName(name, loc), (schemaName) => identity.schema(schemaName))
+	Result.flatMap(admitSchemaName(name, loc), (level) =>
+		catchCompileError(() => installedSchema(key, level, loc))
+	)
 
 /** The field a selection's conjunct fixes to a literal, `field = literal` either way round; none for any other. */
 const fixedField = (e: ExprDesc): string | undefined => {
@@ -1538,9 +1544,9 @@ const fieldSide = (side: SideDesc, entry: RelationEntry): boolean => {
 }
 
 /**
- * The levels of a canonical description, root first, each with its installation, minted from its declared name, and
- * its fingerprint, which `fingerprinted` gives the chain of levels. Two levels whose names convert to one PostgreSQL
- * schema are IdentifierCollision.
+ * The levels of a canonical description, root first, each with its declared name admitted by a schema's rule and its
+ * fingerprint, which `fingerprinted` gives the chain of levels. Two levels whose names convert alike are
+ * IdentifierCollision, since every installation installs them under one schema, its key's and their conversion.
  */
 const ownedLevels = (
 	canonical: SchemaDesc,
@@ -1550,8 +1556,8 @@ const ownedLevels = (
 	const order = levelOrder(canonical)
 	const places = levelsBelow(order)
 	return mapNonEmpty(fingerprinted(order), ({ level, fingerprint }, i): OwnedLevel => {
-		const installation = unwrap(schemaInstallation(level.name, level.loc))
-		const ident = identifierOf(installation)
+		const schemaName = unwrap(admitSchemaName(level.name, level.loc))
+		const ident = conversionOf(schemaName)
 		const prior = schemas.get(ident)
 		if (prior !== undefined) {
 			refuseWith({
@@ -1567,7 +1573,7 @@ const ownedLevels = (
 		schemas.set(ident, level)
 		return {
 			name: level.name,
-			installation,
+			level: schemaName,
 			fingerprint,
 			loc: level.loc,
 			below: defined(places[i], "a level's place").below
@@ -1615,9 +1621,15 @@ const recordedLevels =
 			return { level, fingerprint }
 		})
 
-/** The PostgreSQL schemas an owned schema's levels install in under their declared names, root first. */
-export const installationsOf = (owned: Owned): NonEmptyReadonlyArray<Identity<"schema">> =>
-	mapNonEmpty(owned.levels, (l) => l.installation)
+/**
+ * The PostgreSQL schemas an owned schema's levels install in, in the installation of key `key`, root first: each
+ * `<key>_<level>` (core/identity.ts installedSchema), IdentifierTooLong where one passes PostgreSQL's identifiers.
+ */
+export const installationsOf = (
+	owned: Owned,
+	key: InstallationKey
+): Result.Result<NonEmptyReadonlyArray<Identity<"schema">>, CompileError> =>
+	catchCompileError(() => mapNonEmpty(owned.levels, (l) => installedSchema(key, l.level, l.loc)))
 
 /** A row check's predicate over its row alone, or its refusal naming the input it reads beside it (schema/terms.ts). */
 const requireRowOnly = (

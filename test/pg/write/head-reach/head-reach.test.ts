@@ -71,7 +71,7 @@ export const aFilteredWriterReachesNoHeadOutsideItsRows = property.exhaust(
 								c.note(reach.filed === 1 ? "one stored place" : "two stored places")
 								c.note(reach.stamps === 1 ? "stamped once" : "stamped twice")
 								const m = taken.value
-								const s0 = claimsAt(m.declared)
+								const s0 = claimsAt(m.key)
 								const s = yield* Substrate
 								const owner = yield* s.session({ ...ownerSession(), label: "claims owner" })
 								const claim = namesOf(m).table(s0.Claim)
@@ -101,7 +101,7 @@ export const aFilteredWriterReachesNoHeadOutsideItsRows = property.exhaust(
 								)
 								const roles = yield* owner.values(
 									`SELECT rolname::text FROM pg_roles WHERE rolname = $1 || '__clerk'`,
-									[m.declared]
+									[m.key]
 								)
 								assert.equal(roles.length, 1, "clerk's role, of this installation's schema")
 								const clerk = String(roles[0]?.[0])

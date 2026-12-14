@@ -101,7 +101,7 @@ export const runRefused = (shape: Shape, c: Case<EveryRefusedFeature>) =>
 		const config = yield* Effect.flatMap(
 			resolveConfig(
 				defineConfig({
-					installations: () => Promise.resolve({ schemas: [S], logins }),
+					installations: { t: () => Promise.resolve({ schema: S, logins }) },
 					migrations: "migrations",
 					rolePrefixBytes: 0,
 					planAdvice: "pinned",
@@ -114,13 +114,7 @@ export const runRefused = (shape: Shape, c: Case<EveryRefusedFeature>) =>
 		const configured = defined(config.schemas[0], "the configured schema")
 		const compiled = yield* Effect.fromResult(compileSchema(configured))
 		const draft = yield* Effect.result(
-			draftSchema(
-				compiled,
-				emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-				[],
-				noDeclarations,
-				silentPhases
-			)
+			draftSchema(compiled, emptySnapshot(configured.key), noDeclarations, silentPhases)
 		)
 		const error =
 			Result.isFailure(draft) && draft.failure.reason._tag === "DraftRefused"

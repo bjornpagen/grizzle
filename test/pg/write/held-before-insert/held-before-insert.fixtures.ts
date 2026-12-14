@@ -120,7 +120,7 @@ export const runHeld = (c: HeldCase, noteReached: (f: HeldFeature) => void) =>
 				writes: { Ref: "insert" },
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			yield* accepted(db, refsOf(S, 0n, 1), "a reference of another document")
 			const substrate = yield* Substrate

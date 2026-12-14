@@ -291,7 +291,7 @@ export const witnessCase = (w: NfcWitness, c: Case<WitnessFeature>) =>
 				return
 			}
 			case "query": {
-				const { world } = nfcSchemaOf(generatedSchema.installed.declared)
+				const { world } = nfcSchemaOf(generatedSchema.installed.key)
 				const served = servedGenerated(generatedSchema, world.server)
 				const context = yield* Layer.build(served.layer)
 				const db = yield* Db.open(served.login.roles.app, {}).pipe(Effect.provideContext(context))

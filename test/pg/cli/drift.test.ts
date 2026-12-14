@@ -57,7 +57,7 @@ import {
 	plantedOf,
 	plantsFeatures
 } from "#test/pg/cli/drift.fixtures.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import { worlds } from "#test/support/pg/cli/fixture.ts"
 import {
@@ -100,10 +100,11 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 				Effect.gen(function* () {
 					const substrate = yield* Substrate
 					const name = yield* substrate.schema({ create: false, label: "drift" })
+					const key = parsedKey(name)
 					const w = worlds(name)
 					const ws = yield* workspace("drift")
 					const config = defineConfig({
-						installations: () => Promise.resolve({ schemas: [w.schema], logins: [w.desk] }),
+						installations: { [key]: () => Promise.resolve({ schema: w.schema, logins: [w.desk] }) },
 						migrations: "migrations",
 						rolePrefixBytes: 0,
 						planAdvice: "pinned",
@@ -119,23 +120,22 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 					for (const { command, ran } of fresh) {
 						assert.equal(ran.code, 0, `grizzle ${command} on a fresh installation: ${ran.stderr}`)
 					}
-					const installation = identity.schema(parsedSchemaName(name))
+					const installation = keyedSchema(key, name)
 					/** The installation's schemas of views: the editor's, of its query entries, and the schema of whole views,
 					 * which every role reads the documents it holds whole through; the viewer, holding them whole alone, has
 					 * none of its own. */
 					const editorSchema = identifierOf(
-						identity.roleSchema(
-							roleIdentity(installation, parsedName("editor"), SourceLoc("editor", []))
-						)
+						identity.roleSchema(roleIdentity(key, parsedName("editor"), SourceLoc("editor", [])))
 					)
 					const names: DriftNames = {
 						database: substrate.database,
+						key,
 						schema: identifierOf(installation),
 						tables: Arr.map(pickedTables, (t) => identifierOf(identity.table(parsedName(t)))),
-						editor: roleNameOf(w.editor, { kind: "stems" }),
-						viewer: roleNameOf(w.viewer, { kind: "stems" }),
-						keeper: roleNameOf(w.keeper, { kind: "stems" }),
-						login: roleNameOf(w.desk, { kind: "stems" }),
+						editor: roleNameOf(w.editor, key, { kind: "stems" }),
+						viewer: roleNameOf(w.viewer, key, { kind: "stems" }),
+						keeper: roleNameOf(w.keeper, key, { kind: "stems" }),
+						login: roleNameOf(w.desk, key, { kind: "stems" }),
 						loginConnections: w.desk.connections,
 						loginSla: w.deskSla.millis,
 						viewSchemas: [

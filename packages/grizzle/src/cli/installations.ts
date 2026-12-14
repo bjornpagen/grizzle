@@ -8,7 +8,7 @@ import {
 	type ServedInput
 } from "#adapter/served/login.ts"
 import type { Installation } from "#cli/committed.ts"
-import { malformedSetting, type ResolvedConfig } from "#cli/config.ts"
+import { type ConfiguredKey, malformedSetting, type ResolvedConfig } from "#cli/config.ts"
 import {
 	type CliError,
 	cliError,
@@ -23,17 +23,18 @@ import {
 	type CompileError,
 	declaredAlike,
 	identifierOf,
+	type InstallationKey,
 	isList,
 	levelOrder,
 	longestRoleBytes,
 	maxIdentifierBytes,
 	type Owned,
 	parseBuiltSchema,
-	type SchemaContent,
-	type SchemaDesc,
 	parseDeclaredName,
 	type RolePrefixBound,
 	sameLevel,
+	type SchemaContent,
+	type SchemaDesc,
 	schemaInstallation,
 	SourceLoc,
 	unrepresentableKeys
@@ -41,19 +42,19 @@ import {
 import { type PlanAdvice, servedDirectory } from "#compiler/plan/migrate.ts"
 
 /**
- * A configuration's installations: the module its `installations` imports, read by the commands that compile them,
- * generate, check and draft-key (config.ts). Its `schemas` are the installations to migrate, at least one, each listed
- * by its top level, a schema(...) or schema.extend(...) value: an installation is every level of it, each in its own
- * PostgreSQL schema, and its root's PostgreSQL schema names its directory `<migrations>/<root>/` holding its
- * snapshot.json and its folders. Each PostgreSQL schema is one installation's: two listed schemas any of whose levels
- * are installed in one PostgreSQL schema are refused, two over one root and one a level of the other among them, so an
- * installation's objects are its own and `grizzle uninstall` of one drops nothing of another.
- * Its `logins` are the login(...) values whose roles the migrations install, each over a level of a configured schema
- * (its base's content is that level's), every login and role of one installation under a name of its own, a login over a
- * schema no configured installation holds refused. A role is installed exactly with its login. Each login's workloads
- * (login(..., { workload })), which login(...) admitted, plan the schema's access paths; a schema whose logins own none
- * drafts no access path. The configuration's names, identifiers and directories are read from the values as built,
- * and only generate and check compile a schema and its logins (compileSchema).
+ * A configuration's installations read: each installation's module (adapter/types/config.ts InstallationModule), read by
+ * the commands that compile them, generate, check and draft-key (config.ts). Each installation is its key's, declared
+ * in the configuration, and its `schema` is its top level, a schema(...) or schema.extend(...) value: the installation
+ * is every level of it, each in its own PostgreSQL schema, `<key>_<level>` (core/identity.ts installedSchema), and its
+ * key names its directory `<migrations>/<key>/` holding its snapshot.json and its folders. Each PostgreSQL schema is one
+ * installation's: every level's whole rendered name is held against every other installation's, so two that render
+ * one schema are refused, naming both keys and levels, and `grizzle uninstall` of one drops nothing of another.
+ * Its `logins` are the login(...) values whose roles its migrations install, each over a level of its schema (its base's
+ * content is that level's), every login and role of one installation under a name of its own, a login over no level of
+ * the installation refused. A role is installed exactly with its login. Each login's workloads (login(..., { workload })),
+ * which login(...) admitted, plan the schema's access paths; a schema whose logins own none drafts no access path. The
+ * configuration's names, identifiers and directories are read from the values as built, and only generate and check
+ * compile a schema and its logins (compileSchema).
  *
  * A configuration with its installations read: its settings, and its configured schemas, in configured order.
  */
@@ -69,10 +70,10 @@ export interface ConfiguredLogin {
 
 /**
  * A configured installation as the commands that compile it read it: the installation (committed.ts Installation), its
- * index in `schemas`, its top level's value, and the logins over its levels, in configured order.
+ * top level's declared name and value, and the logins over its levels, in configured order.
  */
 export interface ConfiguredSchema extends Installation {
-	readonly index: number
+	readonly declared: string
 	readonly built: BuiltSchema
 	readonly logins: ReadonlyArray<ConfiguredLogin>
 	/**
@@ -92,6 +93,8 @@ export interface ConfiguredSchema extends Installation {
  * logins read from their Descriptions are one as well, each login with no workload (LoginInput).
  */
 export interface CompiledSchema {
+	/** The key of its installation (core/identity.ts InstallationKey), which names every schema it installs. */
+	readonly key: InstallationKey
 	readonly declared: string
 	readonly schema: BaseInput
 	readonly owned: Owned
@@ -102,9 +105,6 @@ export interface CompiledSchema {
 	 */
 	readonly planAdvice: PlanAdvice
 }
-
-/** The root of a description's levels, the one schema(...) built. */
-const rootOf = (desc: SchemaDesc): SchemaDesc => levelOrder(desc)[0]
 
 /** Each level of a built schema, its declared name and its content, the schema itself first: a schema's content records
  * the level below it as its description does (schema/levels.ts SchemaContent). */
@@ -144,13 +144,14 @@ const takenAlike = (a: string, b: string): boolean => {
  */
 const roleTooLong = (
 	read: BuiltLogin,
+	key: InstallationKey,
 	bound: RolePrefixBound
 ): Option.Option<LoginEntryRefused["fault"]> =>
 	Arr.findFirst(
 		[
-			{ stem: read.stem, holder: { kind: "login", name: read.desc.name } as const },
+			{ stem: read.stem(key), holder: { kind: "login", name: read.desc.name } as const },
 			...Arr.map(read.stems, (r) => ({
-				stem: r.stem,
+				stem: r.stem(key),
 				holder: { kind: "role", name: r.name, login: read.desc.name } as const
 			}))
 		],
@@ -173,19 +174,19 @@ const roleTooLong = (
 		}
 	)
 
-/** `schemas[index]` of the configuration file `file` parsed as a built schema, read once where it names it. */
+/** The schema of the installation of key `key` of the configuration file `file` parsed as a built schema, read once. */
 const builtSchema = (
 	value: unknown,
-	index: number,
+	key: InstallationKey,
 	file: string
 ): Result.Result<BuiltSchema, CliError> =>
 	Result.mapError(toResult(parseBuiltSchema(value, SourceLoc(file, []))), () =>
-		cliError(new SchemaEntryRefused({ index, fault: { kind: "notBuilt" } }))
+		cliError(new SchemaEntryRefused({ key, fault: { kind: "notBuilt" } }))
 	)
 
-/** The configuration's refusal of `schemas[index]`, which does not compile, for `error`. */
-const uncompiledSchema = (index: number) => (error: CompileError) =>
-	cliError(new SchemaEntryRefused({ index, fault: { kind: "uncompiled", error } }))
+/** The configuration's refusal of the schema of the installation of key `key`, which does not compile, for `error`. */
+const uncompiledSchema = (key: InstallationKey) => (error: CompileError) =>
+	cliError(new SchemaEntryRefused({ key, fault: { kind: "uncompiled", error } }))
 
 /**
  * A configured installation compiled, for generate and check (CompiledSchema): its top level owned, once, and each of
@@ -197,7 +198,7 @@ const uncompiledSchema = (index: number) => (error: CompileError) =>
  */
 export const compileSchema = (schema: ConfiguredSchema): Result.Result<CompiledSchema, CliError> =>
 	toResult(schema.built.content.owned()).pipe(
-		Result.mapError(uncompiledSchema(schema.index)),
+		Result.mapError(uncompiledSchema(schema.key)),
 		Result.flatMap((owned) =>
 			Result.all(
 				Arr.map(schema.logins, (l) =>
@@ -209,13 +210,18 @@ export const compileSchema = (schema: ConfiguredSchema): Result.Result<CompiledS
 						Result.map((o) => ({ login: l.login, owned: o })),
 						Result.mapError((error) =>
 							cliError(
-								new LoginEntryRefused({ index: l.index, fault: { kind: "uncompiled", error } })
+								new LoginEntryRefused({
+									key: schema.key,
+									index: l.index,
+									fault: { kind: "uncompiled", error }
+								})
 							)
 						)
 					)
 				)
 			).pipe(
 				Result.map((logins): CompiledSchema => ({
+					key: schema.key,
 					declared: schema.declared,
 					schema: schema.built,
 					owned,
@@ -224,7 +230,7 @@ export const compileSchema = (schema: ConfiguredSchema): Result.Result<CompiledS
 				})),
 				Result.mapError((refused) =>
 					Arr.isReadonlyArrayNonEmpty(owned.unrepresentable)
-						? uncompiledSchema(schema.index)(unrepresentableKeys(owned.unrepresentable))
+						? uncompiledSchema(schema.key)(unrepresentableKeys(owned.unrepresentable))
 						: refused
 				)
 			)
@@ -237,100 +243,121 @@ const moduleSpecifier = (path: Path.Path, directory: string, file: string): stri
 	return Str.startsWith("../")(relative) ? relative : `./${relative}`
 }
 
+/** An installation's module as its import answered, beside its key. */
+export interface LoadedModule {
+	readonly key: ConfiguredKey
+	readonly module: unknown
+}
+
 /**
- * The installations module's exports `module`, of the configuration file `file`, read against `config`'s settings: the
- * read loadedConfig makes once its import has answered, a Result, so a caller that holds the module already reads it
+ * Each installation's module `modules`, of the configuration file `file`, read against `config`'s settings: the read
+ * loadedConfig makes once every import has answered, a Result, so a caller that holds the modules already reads them
  * with no asynchronous step.
  */
 export const loadedWith = (
 	path: Path.Path,
 	config: ResolvedConfig,
-	module: unknown
+	modules: Arr.NonEmptyReadonlyArray<LoadedModule>
 ): Result.Result<LoadedConfig, CliError> => {
-	const { file, migrations, rolePrefixBytes, planAdvice } = config
-	const schemaValues = Predicate.hasProperty(module, "schemas") ? module.schemas : undefined
-	const loginValues = Predicate.hasProperty(module, "logins") ? module.logins : undefined
-	if (!isList(schemaValues)) {
-		return malformedSetting("schemas")
-	}
-	/** Each configured schema as it is read; its logins are attached once the list is read. */
-	const schemas: Array<Omit<ConfiguredSchema, "logins"> & { logins: Array<ConfiguredLogin> }> = []
+	const { file, rolePrefixBytes, planAdvice } = config
 	/**
-	 * The PostgreSQL schema of every level of each configured schema read so far, with the configured schema that
-	 * installs it: each PostgreSQL schema is one installation's, so a later one that claims it is refused.
+	 * Every PostgreSQL schema each installation read so far renders, its key's and its level's (core/identity.ts
+	 * installedSchema), with the installation and level that render it: each PostgreSQL schema is one installation's,
+	 * judged by its whole rendered name, so a later one that renders it is refused, naming both.
 	 */
-	const claimed = new Map<string, string>()
-	for (const [i, s] of schemaValues.entries()) {
-		const built = builtSchema(s, i, file)
+	const claimed = new Map<string, { readonly key: InstallationKey; readonly level: string }>()
+	const schemas: Array<ConfiguredSchema> = []
+	for (const { key: configured, module } of modules) {
+		const key = configured.key
+		const schemaValue = Predicate.hasProperty(module, "schema") ? module.schema : undefined
+		const loginValues = Predicate.hasProperty(module, "logins") ? module.logins : undefined
+		if (schemaValue === undefined) {
+			return malformedSetting("schema")
+		}
+		const built = builtSchema(schemaValue, key, file)
 		if (Result.isFailure(built)) {
 			return Result.fail(built.failure)
 		}
 		const desc = built.success.desc
-		const root = rootOf(desc)
 		const installed = Result.mapError(
-			Result.all(Arr.map(levelOrder(desc), (l) => toResult(schemaInstallation(l.name, l.loc)))),
-			uncompiledSchema(i)
+			Result.all(
+				Arr.map(levelOrder(desc), (l) => toResult(schemaInstallation(key, l.name, l.loc)))
+			),
+			uncompiledSchema(key)
 		)
 		if (Result.isFailure(installed)) {
 			return Result.fail(installed.failure)
 		}
-		const levels = Arr.map(installed.success, identifierOf)
-		const ident = identifierOf(Arr.headNonEmpty(installed.success))
-		const clash = Arr.findFirst(levels, (level) =>
-			Option.map(Option.fromUndefinedOr(claimed.get(level)), (other) => ({ other, level }))
+		const levels = Arr.zip(levelOrder(desc), Arr.map(installed.success, identifierOf))
+		const clash = Arr.findFirst(levels, ([level, ident]) =>
+			Option.map(Option.fromUndefinedOr(claimed.get(ident)), (other) => ({ other, level, ident }))
 		)
 		if (Option.isSome(clash)) {
 			return new SchemaEntryRefused({
-				index: i,
+				key,
 				fault: {
 					kind: "shared",
-					name: desc.name,
-					other: clash.value.other,
-					ident: clash.value.level
+					level: clash.value.level.name,
+					other: clash.value.other.key,
+					otherLevel: clash.value.other.level,
+					ident: clash.value.ident
 				}
 			}).pipe(cliError, Result.fail)
 		}
-		for (const level of levels) {
-			claimed.set(level, desc.name)
+		for (const [level, ident] of levels) {
+			claimed.set(ident, { key, level: level.name })
+		}
+		if (!isList(loginValues)) {
+			return malformedSetting("logins")
+		}
+		const logins = loginsOf(key, built.success, loginValues, rolePrefixBytes)
+		if (Result.isFailure(logins)) {
+			return Result.fail(logins.failure)
 		}
 		schemas.push({
-			index: i,
+			key,
+			directory: configured.directory,
 			built: built.success,
 			declared: desc.name,
-			root: root.name,
-			ident,
-			logins: [],
-			directory: path.join(migrations, ident),
-			configModule: moduleSpecifier(path, path.join(migrations, ident, servedDirectory), file),
+			logins: logins.success,
+			configModule: moduleSpecifier(path, path.join(configured.directory, servedDirectory), file),
 			planAdvice
 		})
 	}
-	if (!Arr.isArrayNonEmpty(schemas)) {
-		return malformedSetting("schemas")
-	}
-	if (!isList(loginValues)) {
-		return malformedSetting("logins")
-	}
-	for (const [i, l] of loginValues.entries()) {
+	return Arr.isArrayNonEmpty(schemas)
+		? Result.succeed({ ...config, schemas })
+		: malformedSetting("installations")
+}
+
+/**
+ * The logins `values` of the installation of key `key` and schema `schema`, each read (ConfiguredLogin) and held to the
+ * installation: over one of its levels, at that level's version, its names and roles' alike to none another login of it
+ * holds, and its roles within PostgreSQL's identifiers under the configuration's role prefix.
+ */
+const loginsOf = (
+	key: InstallationKey,
+	schema: BuiltSchema,
+	values: ReadonlyArray<unknown>,
+	rolePrefixBytes: RolePrefixBound
+): Result.Result<ReadonlyArray<ConfiguredLogin>, CliError> => {
+	const logins: Array<ConfiguredLogin> = []
+	const levels = levelsOf(schema)
+	for (const [i, l] of values.entries()) {
 		const refuseLogin = (fault: LoginEntryRefused["fault"]): CliError =>
-			cliError(new LoginEntryRefused({ index: i, fault }))
+			cliError(new LoginEntryRefused({ key, index: i, fault }))
 		const read = builtLogin(l)
 		if (read === undefined) {
 			return Result.fail(refuseLogin({ kind: "notBuilt" }))
 		}
 		const login = read.desc
-		const listed = Arr.findFirst(schemas, (c) =>
-			Arr.some(levelsOf(c.built), (level) => level.name === login.base.name)
-		)
-		if (Option.isNone(listed)) {
+		if (!Arr.some(levels, (level) => level.name === login.base.name)) {
 			return Result.fail(
 				refuseLogin({ kind: "unlisted", login: login.name, declared: login.base.name })
 			)
 		}
-		const entry = listed.value
 		if (
 			!Arr.some(
-				levelsOf(entry.built),
+				levels,
 				(level) => level.name === login.base.name && sameLevel(level.content, read.base.content)
 			)
 		) {
@@ -340,7 +367,7 @@ export const loadedWith = (
 		}
 		/** Logins and roles are PostgreSQL roles of one namespace per schema (`<schema>__<name>`): no two names alike
 		 * (core/identity.ts declaredAlike). */
-		const taken = Arr.flatMap(entry.logins, ({ login: other }) => [
+		const taken = Arr.flatMap(logins, ({ login: other }) => [
 			{ name: other.desc.name, holder: { kind: "login", name: other.desc.name } as const },
 			...Arr.map(other.desc.roles, (r) => ({
 				name: r.name,
@@ -361,17 +388,17 @@ export const loadedWith = (
 					login: login.name,
 					name: clash.value.name,
 					holder: clash.value.holder,
-					declared: entry.declared
+					declared: schema.desc.name
 				})
 			)
 		}
-		const tooLong = roleTooLong(read, rolePrefixBytes)
+		const tooLong = roleTooLong(read, key, rolePrefixBytes)
 		if (Option.isSome(tooLong)) {
 			return Result.fail(refuseLogin(tooLong.value))
 		}
-		entry.logins.push({ index: i, login: read })
+		logins.push({ index: i, login: read })
 	}
-	return Result.succeed({ ...config, schemas })
+	return Result.succeed(logins)
 }
 
 /**
@@ -382,10 +409,17 @@ export const loadedConfig = Effect.fn("loadedConfig")(function* (
 	config: ResolvedConfig
 ): Effect.fn.Return<LoadedConfig, CliError, Path.Path> {
 	const path = yield* Path.Path
-	const module = yield* Effect.tryPromise({
-		try: () => config.installations(),
-		catch: (thrown) =>
-			cliError(new InstallationsUnloaded({ file: config.file, thrown: thrownOf(thrown) }))
-	})
-	return yield* Effect.fromResult(loadedWith(path, config, module))
+	const modules = yield* Effect.forEach(config.installations, (key) =>
+		Effect.map(
+			Effect.tryPromise({
+				try: () => key.load(),
+				catch: (thrown) =>
+					cliError(new InstallationsUnloaded({ file: config.file, thrown: thrownOf(thrown) }))
+			}),
+			(module): LoadedModule => ({ key, module })
+		)
+	)
+	return yield* Effect.fromResult(
+		loadedWith(path, config, [Arr.headNonEmpty(modules), ...Arr.tailNonEmpty(modules)])
+	)
 })

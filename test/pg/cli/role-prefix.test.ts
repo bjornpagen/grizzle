@@ -63,8 +63,7 @@ export const rolePrefix = property.exhaust(finite(spacesGen), {
 	kills: [
 		{
 			file: "packages/engine/src/core/identity.ts",
-			original:
-				"\treturn at > 0 && levels.has(stem.slice(0, at)) && isConversion(stem.slice(at + 2))",
+			original: "\treturn at > 0 && stem.slice(0, at) === key && isConversion(stem.slice(at + 2))",
 			replacement: "\treturn at > 0 && isConversion(stem.slice(at + 2))",
 			why: "Uninstall takes every role under the prefix for the installation's, so it drops the bystander outside its namespace; the uninstall property fails."
 		},

@@ -8,6 +8,7 @@ import { domain, natural, int4, int8 } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /**
@@ -114,7 +115,7 @@ const schemaOf = (c: Case) => {
 /** One case: the schema compiles to its installation, its judge's statements among it. */
 export const judged = (c: Case, note: (f: Feature) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = fixtureInstallation(owned, installOptions(owned, "pinned"))
+	const installation = fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	assert.ok(
 		installation.ok,
 		`a check over a rule equating a Stage with a natural's base, ${c.equality}, beside a union of ${c.width} compiles: ${installation.ok ? "" : installation.error.message}`

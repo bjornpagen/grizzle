@@ -37,7 +37,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
+import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf, roleBuilder as role } from "#compiler/schema/world.ts"
 import type { CteBody, Insert, ObjectName, SqlStatement, Update } from "#compiler/sql/ast.ts"
 import { ctesOfWith } from "#compiler/sql/ast.ts"
@@ -53,6 +53,7 @@ import type {
 import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import type { BuiltRole } from "#test/support/worlds/execute/build.ts"
 import { offlineCompile, parsedChange } from "#test/support/worlds/execute/offline.ts"
@@ -447,7 +448,7 @@ export const compiled = (s: Shops, declared: ReadonlyArray<InsertDeclared>) => {
 		owned,
 		completeInstallOptions(
 			owned,
-			installationsOf(owned),
+			testKey,
 			Arr.map(logins, (l) => {
 				const own = ownLogin(defined(loginDescOf(l), "a login built by login(...)"))
 				return own.ok ? own.value : assert.fail(own.error.message)

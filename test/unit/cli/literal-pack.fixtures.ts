@@ -13,6 +13,7 @@ import type { PackConstant, PackLayout } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import {
 	type Edit,
@@ -65,7 +66,9 @@ const packsOf = (
 	marks: ReadonlyArray<number | undefined>
 ): Readonly<{ packs: Readonly<Record<GridArray, PackConstant>>; cells: ReadonlyArray<bigint> }> => {
 	const owned = owning(gridSchemaOf(marks))
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	const grid = installation.names.closed("Grid")
 	const packOf = (name: string): PackConstant =>
 		defined(

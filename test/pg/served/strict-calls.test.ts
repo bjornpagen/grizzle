@@ -110,14 +110,14 @@ export const aStrictFunctionsCallAtANullArgumentIsNullWithoutRunningItsBody = pr
 								)
 							}
 							yield* loadMigrated(installed, probeFacts)
-							const world = worldOf(installed.declared)
+							const world = worldOf(installed.key)
 							const served: ReadonlyArray<Served> = yield* withServedDb(
 								installed,
 								world.server.roles.app,
 								{},
 								({ ctx: db, loadWithTables }) =>
 									Effect.gen(function* () {
-										const loaded = yield* loadWithTables(programOf(c, installed.declared))
+										const loaded = yield* loadWithTables(programOf(c, installed.key))
 										const run = member(loaded.members, nameOf(c))
 										const answered = yield* readOnce(memberCalls(db, run))({
 											params: {},

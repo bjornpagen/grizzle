@@ -34,13 +34,13 @@ import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Fiber, Option, Result } from "effect"
 import { roleNameOf } from "#adapter/served/served.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, type InstallationKey } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { noPlaceholders, type Version } from "#test/support/install-migrate.ts"
 import { migrated } from "#test/support/installed.ts"
-import { parsedName } from "#test/support/kernel/naming.ts"
+import { parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { RawQueryResult, SqlError } from "#test/support/pg.ts"
 import { waitedOrEnded } from "#test/support/substrate/barrier.ts"
@@ -120,9 +120,11 @@ const slaCase = (spec: SlaCase, c: Case<SlaFeature>) =>
 		/** Each version's login's stored timeouts, read after its migration and judged after the silent session's case,
 		 * so a wrong setting fails by what it does to a silent client, and the catalog's reading after. */
 		const observed: Array<ReadonlyArray<unknown>> = []
+		const keys: Array<InstallationKey> = []
 		const at =
 			(millis: number) =>
 			(name: string): Version => {
+				keys.push(parsedKey(name))
 				const v = versionOf(name, millis)
 				versions.push(v)
 				return { schema: v.base, logins: [v.desk] }
@@ -139,7 +141,7 @@ const slaCase = (spec: SlaCase, c: Case<SlaFeature>) =>
 					const v = defined(versions[version], "the version's login")
 					const held = yield* owner.values(
 						"SELECT c FROM pg_catalog.pg_db_role_setting AS s, pg_catalog.unnest(s.setconfig) AS c WHERE s.setrole = $1::text::pg_catalog.regrole AND s.setdatabase = 0 AND (c LIKE 'transaction\\_timeout=%' OR c LIKE 'idle\\_in\\_transaction\\_session\\_timeout=%') ORDER BY c",
-						[roleNameOf(v.desk, { kind: "stems" })]
+						[roleNameOf(v.desk, defined(keys[0], "the installation's key"), { kind: "stems" })]
 					)
 					observed[version] = Arr.map(held, (row) => row[0])
 				})
@@ -147,11 +149,11 @@ const slaCase = (spec: SlaCase, c: Case<SlaFeature>) =>
 		})
 		const v = defined(versions[1], "the later version")
 		const table = `${quoteIdent(m.schema)}.${quoteIdent(identifierOf(identity.table(parsedName("Note"))))}`
-		const credentials = yield* substrate.login(roleNameOf(v.desk, { kind: "stems" }))
+		const credentials = yield* substrate.login(roleNameOf(v.desk, m.key, { kind: "stems" }))
 		const silent = yield* substrate.session({
 			...roleSession(credentials),
 			role: Option.some({
-				name: roleNameOf(v.scribe, { kind: "stems" }),
+				name: roleNameOf(v.scribe, m.key, { kind: "stems" }),
 				installation: m.installation.names.schema,
 				claims: { kind: "none" }
 			}),

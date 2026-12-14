@@ -8,6 +8,7 @@ import {
 } from "#adapter/migrate/errors.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
+import type { InstallationKey } from "#compiler/plan/common.ts"
 import { C, decoderLoginOf, emitCatalog, hashedRoleInSpace } from "#compiler/plan/migrate.ts"
 import type { RoleSpace } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot } from "#compiler/plan/serve.ts"
@@ -62,7 +63,7 @@ export const walLevelOf = (text: string): Option.Option<WalLevel> =>
 	Arr.findFirst(walLevels, (level) => level === text)
 
 /**
- * The refusal of the live source of `schema` on a server at `level`, none where PostgreSQL 19 decodes its WAL: at
+ * The refusal of the live source of the installation of key `key` on a server at `level`, none where PostgreSQL 19 decodes its WAL: at
  * replica, 19's default, logical decoding turns on by itself when the first logical slot is made, as the live leader
  * makes its source's (physical/ddl/live.ts), and off again, asynchronously, after the last is dropped
  * (logicaldecoding.sgml at REL_19_0, "automatically activated upon creation of the first logical replication slot"); at
@@ -70,9 +71,9 @@ export const walLevelOf = (text: string): Option.Option<WalLevel> =>
  */
 export const liveSourceRefusal = (
 	level: WalLevel,
-	schema: string
+	key: InstallationKey
 ): Option.Option<WalLevelMinimal> =>
-	level === "minimal" ? Option.some(new WalLevelMinimal({ schema })) : Option.none()
+	level === "minimal" ? Option.some(new WalLevelMinimal({ key })) : Option.none()
 
 const self = C.from("pg_roles", "s")
 const rdsReplication = C.from("pg_roles", "x")
@@ -136,7 +137,7 @@ export const replicationGivenOf = (attribute: boolean, membership: boolean): C.R
  */
 export const grantReplicationRight = Effect.fn("grantReplicationRight")(function* (
 	session: MigrationSession,
-	schema: string,
+	key: InstallationKey,
 	live: LiveDecoder,
 	given: C.ReplicationGiven
 ): Effect.fn.Return<void, MigrateError<DecoderUnreplicated>> {
@@ -145,7 +146,7 @@ export const grantReplicationRight = Effect.fn("grantReplicationRight")(function
 	}
 	const decoder = live.role
 	const unreplicated = (failure: StatementFailure) =>
-		stopped(new DecoderUnreplicated({ schema, role: decoder, failure }))
+		stopped(new DecoderUnreplicated({ key, role: decoder, failure }))
 	const answers = yield* Effect.mapError(
 		session.apart([
 			oneShotStatement(emitCatalog({ kind: "replicationRight", role: decoder, given }), [])

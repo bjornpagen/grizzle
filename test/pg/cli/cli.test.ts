@@ -48,6 +48,7 @@ import {
 import { succeeded } from "#test/support/assert.ts"
 import { readCatalog } from "#test/support/catalog/read.ts"
 import { bounded } from "#test/support/deadline.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import {
 	commandConnections,
@@ -148,13 +149,13 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 						)
 						const resolved = succeeded(config)
 						const refused = yield* Effect.flip(
-							migrate(resolved, defined(names[0], "a schema"), noLockWait)
+							migrate(resolved, parsedKey(defined(names[0], "a schema")), noLockWait)
 						)
 						assert.ok(refused._tag === "MigrateError", `migrate refused by ${refused.message}`)
 						assert.equal(refused.stage, "owner")
 					}
 					for (const name of names) {
-						const catalog = yield* readCatalog(substrate.admin, [name])
+						const catalog = yield* readCatalog(substrate.admin, parsedKey(name), [name])
 						assert.ok(catalog.kind === "present", `the schema ${name} exists`)
 						assert.deepEqual(catalog.catalog.tables, [], `nothing ran in ${name}`)
 					}
@@ -204,7 +205,7 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
 			original:
-				"\t\tif (owner !== undefined && owner !== user) {\n\t\t\treturn yield* new OwnedByAnother({ schema, owner, user }).pipe(stopped, Result.fail)\n\t\t}\n",
+				"\t\tif (owner !== undefined && owner !== user) {\n\t\t\treturn yield* new OwnedByAnother({ key, owner, user }).pipe(stopped, Result.fail)\n\t\t}\n",
 			replacement: "",
 			why: "migrate's owner stage passes a schema another role owns, so in process the refusal of a role that does not own the schemas comes at a later stage than owner."
 		}

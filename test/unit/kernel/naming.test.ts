@@ -10,11 +10,12 @@ import { type ConstraintOwner, lawsOfConstraint } from "#compiler/ir/products.ts
 import { constraintLawMap } from "#compiler/laws/model/model.ts"
 import { schema } from "#compiler/public/schema.ts"
 import {
+	atTestKey,
 	constraintOwner,
 	installationNamesOf,
 	installationOf,
-	statementLawId,
-	lawNamesOf
+	lawNamesOf,
+	statementLawId
 } from "#test/support/kernel/naming.ts"
 import {
 	bytesOf,
@@ -53,7 +54,7 @@ export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlte
 					k.note("an empty level above")
 				}
 				const L = lawNamesOf(subject)
-				const N = installationNamesOf(installationOf(subject, { kind: "declared" }))
+				const N = installationNamesOf(installationOf(subject, atTestKey))
 				const theory = new Set<LawId>(Arr.map(L.model.theory.laws, (l) => l.id))
 				const named: Array<readonly [string, string]> = []
 				for (const native of L.model.natives) {

@@ -58,7 +58,7 @@ export const migrateTurn = (turn: Turn) =>
 		const next = yield* draftNext(
 			m,
 			m.snapshot,
-			versionOf(m.declared, !sealedFirst),
+			versionOf(m.key, !sealedFirst),
 			m.folders.length + 1,
 			noDeclarations
 		)

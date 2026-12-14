@@ -7,14 +7,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
 import { rolePrefixOf } from "#adapter/served/served.ts"
-import {
-	conversionOf,
-	internalsPrefix,
-	maxIdentifierBytes,
-	parseRolePrefix,
-	parseSchemaName,
-	roleInSpace
-} from "#compiler/core/identity.ts"
+import { maxIdentifierBytes, parseRolePrefix, roleInSpace } from "#compiler/core/identity.ts"
 
 /**
  * Words of lowercase letters and digits joined by single underscores, led by a letter: the shape of a prefix, so no
@@ -229,119 +222,6 @@ export const pairingCase = (p: Pairing, c: Case<PairingFeature>) =>
 				leadOf(role.value),
 				own,
 				`${role.value} leads with its own prefix ${own}, so it reads as no other prefix's role`
-			)
-		}
-	})
-
-/** A drawn schema name led by `pg` in some case, then nothing, `_` and a word, a capitalized word or a lowercase word. */
-export const schemaNameGen: Gen<string> = (source) => {
-	const lead = source.draw(element(["pg", "Pg", "PG", "pG"]))
-	const word = source.draw(wordGen)
-	switch (source.draw(int(0, 3))) {
-		case 0:
-			return lead
-		case 1:
-			return `${lead}_${word}`
-		case 2:
-			return `${lead}${Str.capitalize(word)}`
-		default:
-			return `${lead}${word}`
-	}
-}
-
-export type SchemaNameFeature = "pg alone" | "led by pg_" | "led by pg and more" | "led by p_g"
-
-/**
- * A schema name is refused as reserved exactly when its conversion, the lead of its roles' `<schema>__<name>`, is `pg`
- * or starts with `pg_`: either way every role it leads starts with `pg_`, which PostgreSQL reserves (42939).
- */
-export const schemaNameCase = (name: string, c: Case<SchemaNameFeature>) =>
-	Effect.sync(() => {
-		const conversion = conversionOf(name)
-		const reserved = conversion === "pg" || Str.startsWith("pg_")(conversion)
-		c.note(
-			conversion === "pg"
-				? "pg alone"
-				: Str.startsWith("pg_")(conversion)
-					? "led by pg_"
-					: Str.startsWith("p_g")(conversion)
-						? "led by p_g"
-						: "led by pg and more"
-		)
-		const parsed = parseSchemaName(name)
-		assert.equal(
-			parsed.ok,
-			!reserved,
-			`${name} (conversion ${conversion}) is refused exactly when reserved`
-		)
-		if (!parsed.ok) {
-			assert.equal(parsed.error.kind, "reserved", `${name} is refused as reserved`)
-		}
-	})
-
-/**
- * A schema's declared name about the internals schema's lead and the bound it leaves: `grizzle` itself, led by
- * `grizzle_` in any case, led by `grizzle` and more (`grizzlers`, which is no internals schema), led by `grizz_le`, or a
- * run of `q` of 51 to 56 bytes, about schemaNameMaxBytes (53), each spelled as a declared name is.
- */
-export const internalsNameGen: Gen<string> = (source) => {
-	const lead = source.draw(element(["grizzle", "Grizzle", "GRIZZLE"]))
-	const word = source.draw(wordGen)
-	switch (source.draw(int(0, 4))) {
-		case 0:
-			return lead
-		case 1:
-			return `${lead}_${word}`
-		case 2:
-			return `${lead}${Str.capitalize(word)}`
-		case 3:
-			return `${lead}${word}`
-		default:
-			return Str.repeat(source.draw(int(51, 56)))("q")
-	}
-}
-
-export type InternalsNameFeature =
-	| "grizzle alone"
-	| "led by grizzle_"
-	| "led by grizzle and more"
-	| "at the bound"
-	| "past the bound"
-
-/**
- * The internals schema of the installation a schema roots is internalsPrefix, `__grizzle_`, and its conversion, so a
- * schema's name is refused as grizzle's exactly when its conversion is `grizzle` or starts with `grizzle_`, and as too
- * long exactly when its conversion takes more than 63 - 10 = 53 bytes: the prefix and it would pass PostgreSQL's 63.
- * Every other name of this draw is admitted.
- */
-export const internalsNameCase = (name: string, c: Case<InternalsNameFeature>) =>
-	Effect.sync(() => {
-		const conversion = conversionOf(name)
-		const internals = conversion === "grizzle" || Str.startsWith("grizzle_")(conversion)
-		const bytes = utf8Length(conversion)
-		const tooLong = !internals && bytes > 63 - internalsPrefix.length
-		c.note(
-			conversion === "grizzle"
-				? "grizzle alone"
-				: Str.startsWith("grizzle_")(conversion)
-					? "led by grizzle_"
-					: Str.startsWith("grizzle")(conversion)
-						? "led by grizzle and more"
-						: tooLong
-							? "past the bound"
-							: "at the bound"
-		)
-		const parsed = parseSchemaName(name)
-		assert.equal(
-			parsed.ok,
-			!internals && !tooLong,
-			`${name} (conversion ${conversion}, ${bytes} bytes) is refused exactly when it is an internals schema's or too long`
-		)
-		if (!parsed.ok) {
-			assert.equal(
-				parsed.error.kind,
-				internals ? "internals" : "internalsTooLong",
-				`${name} is refused as ${internals ? "the internals schema's" : "too long for its internals schema"}`
 			)
 		}
 	})

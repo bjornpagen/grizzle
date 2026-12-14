@@ -22,7 +22,7 @@ const Web = g.login(Notes, "web", [reader], {
 })
 
 export default g.defineConfig({
-	installations: () => Promise.resolve({ schemas: [Notes], logins: [Web] }),
+	installations: { t: () => Promise.resolve({ schema: Notes, logins: [Web] }) },
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	planAdvice: "pinned",

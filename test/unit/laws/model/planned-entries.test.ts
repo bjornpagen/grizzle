@@ -28,7 +28,6 @@ import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
@@ -37,6 +36,7 @@ import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import {
 	descriptorOf,
@@ -108,7 +108,7 @@ export const theLawModelsPlannedBTreeIndexesFitTheirEntriesOrEveryOneThatOutgrow
 							owned.value,
 							completeInstallOptions(
 								owned.value,
-								installationsOf(owned.value),
+								testKey,
 								[],
 								[],
 								firstCodebook(rostersOf(owned.value)),

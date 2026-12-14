@@ -45,6 +45,7 @@ import { types } from "#compiler/sql/build.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { installationNamesOf, type Names } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -409,7 +410,7 @@ export const containmentsOf = (left: MirrorLeft): ReadonlyArray<Statement> =>
 export const installed = (statements: ReadonlyArray<Statement>): Installation => {
 	const relations = [Owner, Item, Note, Profile, Seat] as const
 	const owned = owning(schema("Projections", relations, statements))
-	const result = fixtureInstallation(owned, installOptions(owned, "pinned"))
+	const result = fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	if (!result.ok) {
 		throw result.error
 	}

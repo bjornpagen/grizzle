@@ -9,7 +9,7 @@ import {
 	type ReindexReason,
 	stopped
 } from "#adapter/migrate/errors.ts"
-import { type MigrationTarget, targetSchema } from "#adapter/migrate/input.ts"
+import { type MigrationTarget, targetKey } from "#adapter/migrate/input.ts"
 import {
 	apartRows,
 	type MigrationConnection,
@@ -18,12 +18,12 @@ import {
 } from "#adapter/migrate/session.ts"
 import { tablesOf } from "#adapter/migrate/statistics.ts"
 import { oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
-import type { ObjectName } from "#compiler/plan/common.ts"
+import type { InstallationKey, ObjectName } from "#compiler/plan/common.ts"
 import { emitCatalog, textArrayParam } from "#compiler/plan/migrate.ts"
 
-/** What `grizzle reindex` did to one installation: its PostgreSQL schema and every table whose indexes it rebuilt. */
+/** What `grizzle reindex` did to one installation: its key and every table whose indexes it rebuilt. */
 export interface ReindexReport {
-	readonly schema: string
+	readonly key: InstallationKey
 	/** Every table of its levels, grizzle's own ledger's among them. */
 	readonly reindexed: ReadonlyArray<ObjectName>
 }
@@ -37,7 +37,7 @@ const reindexTarget = Effect.fn("reindexTarget")(function* (
 	session: MigrationSession,
 	target: MigrationTarget
 ): Effect.fn.Return<ReindexReport, MigrateError<ReindexReason>> {
-	const schema = targetSchema(target)
+	const key = targetKey(target)
 	const tables = yield* session
 		.apart([
 			oneShotStatement(tablesOf.sql, [
@@ -47,18 +47,18 @@ const reindexTarget = Effect.fn("reindexTarget")(function* (
 		.pipe(
 			Effect.flatMap((answers) => Effect.fromResult(apartRows(tablesOf, sentAnswer(answers, 0)))),
 			Effect.mapError((failure) =>
-				stopped(new ReindexFailed({ schema, step: { kind: "tables", failure } }))
+				stopped(new ReindexFailed({ key, step: { kind: "tables", failure } }))
 			)
 		)
 	for (const { table } of tables) {
 		yield* session.apart([oneShotStatement(emitCatalog({ kind: "reindex", table }), [])]).pipe(
 			Effect.flatMap((answers) => Effect.fromResult(sentAnswer(answers, 0))),
 			Effect.mapError((failure) =>
-				stopped(new ReindexFailed({ schema, step: { kind: "table", table, failure } }))
+				stopped(new ReindexFailed({ key, step: { kind: "table", table, failure } }))
 			)
 		)
 	}
-	return { schema, reindexed: Arr.map(tables, (t) => t.table) }
+	return { key, reindexed: Arr.map(tables, (t) => t.table) }
 })
 
 /**

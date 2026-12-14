@@ -1,6 +1,5 @@
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { PlanAdvice } from "#compiler/core/advice.ts"
-import type { Identity } from "#compiler/core/identity.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type InstallOptions, installOptions } from "#compiler/physical/install/compile.ts"
 import type { InstallExtension } from "#compiler/physical/install/extension.ts"
@@ -14,14 +13,13 @@ import type { Owned, OwnedLogin } from "#compiler/schema/own.ts"
  * which would name the objects production installs beside it as absent. */
 export const completeInstallOptions = (
 	owned: Owned,
-	levels: NonEmptyReadonlyArray<Identity<"schema">>,
+	key: InstallationKey,
 	logins: ReadonlyArray<OwnedLogin>,
 	extensions: ReadonlyArray<InstallExtension>,
 	codes: Codebook,
 	planAdvice: PlanAdvice
 ): InstallOptions => ({
-	...installOptions(owned, planAdvice),
-	levels,
+	...installOptions(owned, key, planAdvice),
 	logins,
 	extensions,
 	codes

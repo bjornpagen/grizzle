@@ -16,7 +16,6 @@ import {
 	planNodes
 } from "#bench/harness/explain.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
-import { identity } from "#compiler/core/identity.ts"
 import type { CodeSlot } from "#compiler/core/slots.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
@@ -29,7 +28,7 @@ import type {
 	HeadTermDesc,
 	QueryDesc
 } from "#test/support/fixtures/ir/desc.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { scalarOfSpec, valueClasses } from "#test/support/oracle/gen/domain.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import { genParamDecls } from "#test/support/oracle/gen/query.ts"
@@ -533,7 +532,7 @@ export const subplansOf = (
 		Effect.gen(function* () {
 			const planned = oraclePlanUnder(
 				schemaDesc(c.schema),
-				identity.schema(parsedSchemaName(schema)),
+				parsedKey(schema),
 				schemaCodes(c.schema),
 				genParamDecls(c.query)
 			)

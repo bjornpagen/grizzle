@@ -198,7 +198,7 @@ export const runKeyedReach = (
 		yield* standIn(session, storing(1, c.children), c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Ledger, []),
+			fullWorldRole(Ledger, []),
 			keyedReads[c.read],
 			`${Formatter.format(c)}: ${c.read}`
 		)

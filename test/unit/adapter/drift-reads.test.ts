@@ -33,7 +33,6 @@ import { Array as Arr, Effect } from "effect"
 import { descriptions, driftCheck } from "#adapter/admission/drift.ts"
 import { manifestStatements } from "#compiler/deploy/admission/manifest.ts"
 import { judgedSchemas } from "#compiler/deploy/admission/roles.ts"
-import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { login, relation, schema, wholeEntriesOf } from "#compiler/public/schema.ts"
 import { ownLogin } from "#compiler/schema/own.ts"
@@ -41,7 +40,7 @@ import { loginDescOf, roleBuilder as role } from "#compiler/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
-import { atName } from "#test/support/kernel/naming.ts"
+import { atKey } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { writesOf } from "#test/support/role-writes.ts"
 import { shopV1, shopV2, shopV3, shopV3Declared } from "#test/support/unit/deploy/schemas.ts"
@@ -59,7 +58,7 @@ const chain = Arr.map(
 			([desc, declared]) => ({
 				desc,
 				options: {
-					schema: atName("drift_reads"),
+					schema: atKey("driftreads"),
 					logins: [],
 					extensions: [],
 					codes: firstCodes
@@ -96,12 +95,7 @@ export const aDriftCheckReadsEachJudgedSchemasDescriptionOnceAFlight = property.
 				)
 				assert.deepEqual(
 					read,
-					[
-						...judgedSchemas(
-							manifestStatements(snapshot).statements,
-							levelsRoot(snapshot.levels).schema
-						)
-					],
+					[...judgedSchemas(manifestStatements(snapshot).statements, snapshot.levels[0].schema)],
 					"one description a judged schema, in order"
 				)
 			}),
@@ -190,7 +184,7 @@ export const aDriftCheckJudgesTheSchemasTheManifestCreatesAndNoneForAWholeOnlyRo
 								{
 									desc: Store,
 									options: {
-										schema: atName("drift_judged"),
+										schema: atKey("driftjudged"),
 										logins: [desk],
 										extensions: [],
 										codes: firstCodes
@@ -206,7 +200,7 @@ export const aDriftCheckJudgesTheSchemasTheManifestCreatesAndNoneForAWholeOnlyRo
 					const read = Arr.flatMap(check.first, (s) =>
 						s.kind === "read" && s.query === descriptions ? [String(s.statement.params[0])] : []
 					)
-					const installed = levelsRoot(snapshot.levels).schema
+					const installed = snapshot.levels[0].schema
 					const created = Arr.flatMap(manifestStatements(snapshot).statements, (s) =>
 						s.kind === "createSchema" && s.name !== installed ? [s.name] : []
 					)

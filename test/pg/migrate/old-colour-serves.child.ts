@@ -31,6 +31,7 @@ import { str } from "#compiler/public/text.ts"
 import { answered, paged, workload } from "#compiler/public/workload.ts"
 import { bounded } from "#test/support/deadline.ts"
 import type { ChildWork } from "#test/support/kernel/child-counts.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { servedSourcedLayer } from "#test/support/live-layer.ts"
 import { clusterConnection, loginPassword } from "#test/support/pg.ts"
 import { cliOver, connectionOf, ownerOn, servedAt } from "#test/support/pg/cli/support.ts"
@@ -116,7 +117,9 @@ const configOf = (name: string) =>
 	Effect.map(Substrate, (substrate): GrizzleConfig => {
 		const built = store(name)
 		return {
-			installations: () => Promise.resolve({ schemas: [built.schema], logins: [built.server] }),
+			installations: {
+				[parsedKey(name)]: () => Promise.resolve({ schema: built.schema, logins: [built.server] })
+			},
 			migrations: "migrations",
 			rolePrefixBytes: 0,
 			planAdvice: "pinned",
@@ -206,7 +209,7 @@ export const storeServe: ChildWork<ServeArgument> = (a) =>
 			const connection = clusterConnection(
 				substrate.cluster,
 				substrate.database,
-				signedIn(roleNameOf(file, { kind: "stems" }))
+				signedIn(roleNameOf(file, parsedKey(a.schema), { kind: "stems" }))
 			)
 			const params = { kind: a.kind, q: a.pattern }
 			const calls = Effect.gen(function* () {

@@ -7,7 +7,7 @@
  * Its id is its kind's class field above a digest field (core/certificate.ts classPrefix): the class the installation's history gives the
  * kind (core/certificate.ts LockClasses), append-only, so the id of a lock is stable across every migration whatever
  * kinds are added, dropped or reordered, and below it the key bit, bit 47, then the first 47 bits of the SHA-256 of the
- * canonical text of the installation's root schema, the unit's name and its key's images. The kind's own id is the class
+ * canonical text of the installation's key, the unit's name and its key's images. The kind's own id is the class
  * field alone (`kindOfId`), every bit below it 0, so it is the least id of its class, which no key's id is. The class is
  * a name, never an order: a call takes its locks ordered by their kinds' ranks (core/certificate.ts LockOrder `ranked`),
  * then their ids (write/borrow/statement.ts). The text is each part in turn, its length in characters, a colon and the
@@ -15,7 +15,7 @@
  *
  * Advisory locks are the database's, and a database may hold several installations, each numbering its classes from 0,
  * so neither lock is named by its id alone where another installation's could meet it. A key's lock is the id's, the
- * one-key form, whose digest reads the root: two installations' key locks meet only where 47 bits of two digests do,
+ * one-key form, whose digest reads the key: two installations' key locks meet only where 47 bits of two digests do,
  * the coarser lock any two keys of one kind may share, never a wrong one. A kind's own lock, which a bulk call takes
  * exclusive over every key of its kind, is the two-key form keyed by the oid of the root's ledger head and the kind's
  * class (`kindLockKey`): PostgreSQL holds one relation of an oid in a database, so no two installations' kind locks are
@@ -37,7 +37,7 @@
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { classBits, keyDigestBits, lockDigestBits } from "#compiler/core/certificate.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, type InstallationKey } from "#compiler/core/identity.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { variantAttributes, variantTagAttribute } from "#compiler/ir/physical.ts"
 import { baseOf, type PlainType, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -194,18 +194,19 @@ export const kindLockKey = (id: Expr, root: string): readonly [Expr, Expr] => [
 ]
 
 /**
- * The lock id of unit `unit` at the key `keys`, its fields' values in the unit's key order, in the installation whose
- * root is `root`, under the class field `prefix`, its kind's key prefix (core/certificate.ts keyPrefix: the class field with the key bit, 2^47, set), which its
+ * The lock id of unit `unit` at the key `keys`, its fields' values in the unit's key order, in the installation of key
+ * `key`, its one identity, which no rename of a level or of the internals schema moves, so writers of two images of the
+ * installation at one key take one lock, under the class field `prefix`, its kind's key prefix (core/certificate.ts keyPrefix: the class field with the key bit, 2^47, set), which its
  * statement binds or writes: `prefix | (('x' || encode(substring(sha256(convert_to(<text>, 'UTF8')) from 1 for 8),
  * 'hex'))::bit(64)::int8 & 140737488355327)`, the digest's low 47 bits under it (see the module's header). A series' lock is its relation's name with no key.
  */
 export const lockId = (
 	prefix: Expr,
-	root: string,
+	key: InstallationKey,
 	unit: string,
 	keys: ReadonlyArray<LockKey>
 ): Expr => {
-	const named = `${root.length}:${root}${unit.length}:${unit}`
+	const named = `${key.length}:${key}${unit.length}:${unit}`
 	const canonical = keys.reduce<Expr>(
 		(acc, key) => binary("||", acc, lengthPrefixed(key.image)),
 		lit.text(named, types.text)

@@ -11,16 +11,12 @@ import type { AppliedEdit, MigrateError } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
-import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
+import { identifierOf, type InstallationKey, internalsSchema } from "#compiler/core/identity.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { sha256ChunksHex } from "#compiler/core/sha256.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import {
-	type AbandonedSchema,
-	type Declarations,
-	draftedStatements
-} from "#compiler/deploy/diff/plan.ts"
+import { type Declarations, draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import type { LedgerState } from "#compiler/deploy/ledger/ledger.ts"
 import { parseFolderName } from "#compiler/deploy/render/folder.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
@@ -44,12 +40,12 @@ import {
 	relation,
 	value
 } from "#test/support/fixtures/ir/desc.ts"
-import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { atKey, keyedSchema, parsedKey } from "#test/support/kernel/naming.ts"
 import {
 	compile,
 	draftCodes,
 	draftedAt,
-	fromEmptyBeside,
+	fromEmpty,
 	fromSnapshot,
 	generate,
 	noDeclarations,
@@ -74,12 +70,6 @@ import {
 	shopV4,
 	taskKinds
 } from "#test/support/unit/deploy/schemas.ts"
-
-/**
- * The schema the chain's first draft abandons: every drop is declared, so starting the schema beside it is the one loss
- * a draft leaves to the reviewer.
- */
-const abandoned: AbandonedSchema = { schema: "store", directory: "migrations/store" }
 
 /** Shop v1 with Account's name a candidate key. */
 const v1Keyed: SchemaDesc = {
@@ -416,7 +406,7 @@ const draftOf = (
 	ordinal: number
 ): { readonly g: GenerateResult; readonly installation: Installation } => {
 	const options = {
-		schema: atName(allocated),
+		schema: atKey(allocated),
 		logins: [],
 		extensions: [],
 		codes: firstCodes
@@ -440,7 +430,7 @@ const draftOf = (
  * folder, the folder's own draft, and the regeneration with its installation.
  */
 const draftsOf = (allocated: string, index: number, r: Regeneration) => {
-	const empty = fromEmptyBeside([abandoned])
+	const empty = fromEmpty
 	const before: Array<GenerateResult> = []
 	let from: Previous = empty
 	for (const i of indices(index)) {
@@ -517,20 +507,21 @@ const orderRefusals = {
 >
 
 /** The ledger and the schema's catalog, read back. */
-const observe = (m: MigrationSession, schema: string) =>
+const observe = (m: MigrationSession, key: InstallationKey, schema: string) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		const ledger = yield* readLedger(m, schema, succeeded(statementsFor(schema)))
-		return { ledger, catalog: yield* readCatalog(substrate.admin, [schema]) }
+		const ledger = yield* readLedger(m, key, schema, succeeded(statementsFor(key)))
+		const catalog = yield* readCatalog(substrate.admin, key, [schema])
+		return { ledger, catalog }
 	})
 
-/** Whether the snapshot guard of `schema` admits `fingerprint`, or the SQLSTATE it refuses it with. */
-const guardOf = (schema: string, fingerprint: string) =>
+/** Whether the snapshot guard of the installation of key `key` admits `fingerprint`, or the SQLSTATE it refuses it with. */
+const guardOf = (key: InstallationKey, fingerprint: string) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const answered = yield* Effect.result(
 			substrate.admin.queryValues(
-				`SELECT ${quoteIdent(internalsSchema(schema))}.${quoteIdent(snapshotGuardName)}($1::text)::text`,
+				`SELECT ${quoteIdent(internalsSchema(key))}.${quoteIdent(snapshotGuardName)}($1::text)::text`,
 				[fingerprint]
 			)
 		)
@@ -548,7 +539,8 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 		const step = defined(folders[index])
 		const r = defined(step.regenerations[c.regeneration % step.regenerations.length])
 		const allocated = yield* substrate.schema({ create: false, label: "redraft" })
-		const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
+		const key = parsedKey(allocated)
+		const schema = identifierOf(keyedSchema(key, allocated))
 		const { before, original, regeneration } = draftsOf(allocated, index, r)
 		const reviewedBefore = Arr.map(before, (g) => reviewedSource(g, kept))
 		/** A folder as the case holds it: with its trailing file, where it holds one. */
@@ -574,7 +566,7 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 			)
 		)
 		assert.equal(stopped.stage, "statement", stopped.message)
-		const started = yield* observe(m, schema)
+		const started = yield* observe(m, key, schema)
 		assert.deepEqual(
 			(started.ledger.kind === "partial"
 				? Option.some(started.ledger.partial)
@@ -611,7 +603,7 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 		const unchanged = (e: MigrateError, stage: MigrateError["stage"]) =>
 			Effect.gen(function* () {
 				assert.equal(e.stage, stage, e.message)
-				const after = yield* observe(m, schema)
+				const after = yield* observe(m, key, schema)
 				assert.deepEqual(after.ledger, started.ledger, "nothing ran: the ledger")
 				assert.deepEqual(after.catalog, started.catalog, "nothing ran: the catalog")
 			})
@@ -671,7 +663,7 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 			],
 			"the folder resumed at its first file without a row"
 		)
-		const after = yield* observe(m, schema)
+		const after = yield* observe(m, key, schema)
 		const target = regeneration.g.snapshot.fingerprint
 		const expected: LedgerState = {
 			kind: "complete",
@@ -694,11 +686,11 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 			]
 		}
 		assert.deepEqual(after.ledger, expected, "the ledger records the regeneration whole")
-		const admitted = yield* guardOf(schema, target)
+		const admitted = yield* guardOf(key, target)
 		assert.equal(admitted, "admitted", "the guard admits the regeneration's target")
 		const startedTarget = original.snapshot.fingerprint
 		if (startedTarget !== target) {
-			const refused = yield* guardOf(schema, startedTarget)
+			const refused = yield* guardOf(key, startedTarget)
 			assert.equal<string>(
 				refused,
 				sqlstates.grizzleMigrated,

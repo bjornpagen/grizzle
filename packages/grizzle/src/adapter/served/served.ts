@@ -11,7 +11,12 @@ import type {
 	ServedRole,
 	ServedRoles
 } from "#adapter/types/layer.ts"
-import type { AnyLogin, AnyRole } from "#compiler/plan/common.ts"
+import {
+	type AnyLogin,
+	type AnyRole,
+	type InstallationKey,
+	malformedDescription
+} from "#compiler/plan/common.ts"
 import {
 	builtMark,
 	CompileError,
@@ -63,13 +68,14 @@ const servedRole = <R, P, C extends ServedClock>(
 const noDecoder: ServedDecoder = Object.freeze({ kind: "none" })
 
 /**
- * The decoder login the file of the served login `login` names: its live source's stem, none where it holds none. It is
+ * The decoder login the file of the served login `login`, generated for the installation of key `key`, names: its live
+ * source's stem, none where it holds none. It is
  * the decoder L's type proves (DecoderOf) through the one door, trusted: the file is L's, `grizzle check` holds it to
  * L's compile, and that compile gives the file a live source exactly where a member of L serves a read, which is what
  * L's type decides.
  */
-const decoderOf = <L>(login: string, live: ServedLive): DecoderOf<L> =>
-	trusted<DecoderOf<L>>(servedDecoder(login, live))
+const decoderOf = <L>(login: string, key: InstallationKey, live: ServedLive): DecoderOf<L> =>
+	trusted<DecoderOf<L>>(servedDecoder(login, key, live))
 
 /**
  * The record of tokens served builds, one under each of the file's role names, as L's roles (ServedRoles<L>, a mapped
@@ -82,13 +88,13 @@ const rolesOf = <L, C extends ServedClock>(
 	tokens: Readonly<Record<string, ServedRole<unknown, unknown, C>>>
 ): ServedRoles<L, C> => trusted<ServedRoles<L, C>>(tokens)
 
-/** The decoder login a served file's live source names: none where it holds none. */
-const servedDecoder = (login: string, live: ServedLive): ServedDecoder => {
+/** The decoder login a served file's live source names, of the installation of key `key`: none where it holds none. */
+const servedDecoder = (login: string, key: InstallationKey, live: ServedLive): ServedDecoder => {
 	switch (live.kind) {
 		case "none":
 			return noDecoder
 		case "source":
-			return Object.freeze({ ...builtMark, kind: "decoderLogin", login, stem: live.stem })
+			return Object.freeze({ ...builtMark, kind: "decoderLogin", login, key, stem: live.stem })
 	}
 }
 
@@ -150,7 +156,7 @@ const servedOf = <L extends AnyLogin, C extends ServedClock>(
 		base: read.base,
 		clock,
 		roles: rolesOf<L, C>(Object.freeze(tokens)),
-		decoder: decoderOf<L>(name, read.live),
+		decoder: decoderOf<L>(name, read.key, read.live),
 		file: read
 	})
 	servedLoginReads.set(login, { name, base: read.base, clock, file: read })
@@ -172,6 +178,17 @@ export const servedLogin: ServedLoginConstructor = <C, const N extends string>(
 ): Result.Result<ServedLogin<LoginNamed<C, N>, "transaction">, CompileError> =>
 	served<LoginNamed<C, N>, "transaction">(file, name, "transaction")
 
+/**
+ * The refusal of a served login's or decoder login's file generated under the installation of key `file`, asked for its
+ * role in the installation of key `asked`: its stem is its file's, generated under its own key, which names every role
+ * it holds, so it names no role of another installation.
+ */
+const otherInstallation = (at: SourceLoc, file: InstallationKey, asked: InstallationKey) =>
+	malformedDescription(
+		at,
+		`a served file of installation ${asked}, whose roles roleNameOf names; it was generated for installation ${file}`
+	)
+
 /** A value's stem, where its refusal is reported, and whether it is a login's or a role's (roleNameOf). */
 interface Stemmed {
 	readonly stem: string
@@ -179,22 +196,28 @@ interface Stemmed {
 	readonly of: "login" | "role"
 }
 
-/** The stem `named` carries: a served login's, its file's; a decoder login's, the file's live source's; a login's or a
- * role's, as login(...) or role(...) computed and recorded it (core/stems.ts), whose refusal it throws. */
+/** The stem `named` carries in the installation of key `key`: a served login's, its file's; a decoder login's, the
+ * file's live source's; a login's or a role's, as login(...) or role(...) records it under the key (core/stems.ts),
+ * whose refusal it throws. */
 const stemmed = <L>(
-	named: AnyLogin | AnyRole | ServedLogin<L, ServedClock> | DecoderLogin
+	named: AnyLogin | AnyRole | ServedLogin<L, ServedClock> | DecoderLogin,
+	key: InstallationKey
 ): Stemmed => {
 	if (named.kind === "servedLogin") {
-		return { stem: named.file.role, at: SourceLoc(`login ${named.name}`, []), of: "login" }
+		const at = SourceLoc(`login ${named.name}`, [])
+		if (named.file.key !== key) {
+			throw otherInstallation(at, named.file.key, key)
+		}
+		return { stem: named.file.role, at, of: "login" }
 	}
 	if (named.kind === "decoderLogin") {
-		return {
-			stem: named.stem,
-			at: SourceLoc(`the decoder login of login ${named.login}`, []),
-			of: "login"
+		const at = SourceLoc(`the decoder login of login ${named.login}`, [])
+		if (named.key !== key) {
+			throw otherInstallation(at, named.key, key)
 		}
+		return { stem: named.stem, at, of: "login" }
 	}
-	const stem = worldStemOf(named)
+	const stem = worldStemOf(named, key)
 	if (!stem.ok) {
 		throw stem.error
 	}
@@ -224,24 +247,26 @@ export const readServedFile = (json: unknown): Result.Result<ServedFile, Compile
 	toResult(servedFile(json))
 
 /**
- * roleNameOf(named, installation): the PostgreSQL role an installation installs for a login, a role, a served login or
+ * roleNameOf(named, key, space): the PostgreSQL role the installation of key `key` installs for a login, a role, a served login or
  * the decoder login a served login names, the one function that names one: the stem the value carries (a login's or a
  * role's, computed as login(...) or role(...) built it; a served login's, its file's; a decoder login's, its file's live
  * source's), under the installation's role prefix (core/identity.ts roleInSpace), as migrate creates it and a layer's
  * pool logs in. A login's is the one that logs in: the role a password is set on, `rds_iam` is granted to and an IAM
- * signer names. A decoder login's, `roleNameOf(WebServed.decoder, connection.roleSpace)`, the decoder a login whose type proves
+ * signer names. A decoder login's, `roleNameOf(WebServed.decoder, key, connection.roleSpace)`, the decoder a login whose type proves
  * it reads names (DecoderOf), is the one LiveSource.layer logs in as, whose password is the layer's. A role's is the one a direct SQL writer's `SET ROLE`
- * names. The installation is its role space, its connection's `roleSpace`, `{ kind: "stems" }` for one without a role
- * prefix. It reads the stem
+ * names. The installation is its key, declared in its configuration (core/identity.ts InstallationKey), and its role
+ * space, its connection's `roleSpace`, `{ kind: "stems" }` for one without a role prefix; a served login's and a
+ * decoder login's stem is its file's, generated under the key. It reads the stem
  * and evaluates no schema, so the runtime entry loads none of the compiler. It throws CompileError for a login's or a
  * role's name the naming door refused (MalformedDescription, IdentifierTooLong), and for a role the prefix takes past
  * PostgreSQL's 63 bytes (IdentifierTooLong).
  */
 export const roleNameOf = <L>(
 	named: AnyLogin | AnyRole | ServedLogin<L, ServedClock> | DecoderLogin,
+	key: InstallationKey,
 	space: RoleSpace
 ): string => {
-	const { stem, at, of } = stemmed(named)
+	const { stem, at, of } = stemmed(named, key)
 	const role = roleInSpace(space, stem)
 	if (!role.ok) {
 		throw CompileError.make({

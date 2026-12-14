@@ -52,7 +52,7 @@ export const slotFailoverCase = (value: SlotFailoverCase, c: Case<SlotFailoverFe
 			const substrate = yield* Substrate
 			const live = yield* installLive(value.world, "slot_failover")
 			const slot = liveSlotOf(
-				identifierOf(identity.liveSource(live.installed.installation.names.root)),
+				identifierOf(identity.liveSource(live.installed.installation.names.key)),
 				live.installed.database
 			)
 			if (value.found === "a slot standing without failover") {

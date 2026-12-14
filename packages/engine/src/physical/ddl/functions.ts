@@ -178,12 +178,12 @@ export const addFunctions = (b: InstallBuilder): ReadonlyMap<string, InstalledFu
 	if (first === undefined) {
 		return out
 	}
-	const ownerIdentity = identity.functionOwner(identifierOf(b.settings.levels[0]))
+	const ownerIdentity = identity.functionOwner(b.settings.key)
 	const owner = addOwner(b, ownerIdentity)
 	const ownerRole = identifierOf(ownerIdentity)
 	const rowTypes = new Map<string, InstalledRowType>()
 	for (const fn of functions) {
-		const level = installedAt(b.settings.levels, fn.level)
+		const level = installedAt(b.names.levels, fn.level)
 		const levelNode = installedAt(b.levelNodes, fn.level)
 		const types = installationTypes(level)
 		/** What a heading's field holds as an attribute, each row type it holds created first, among `held`. */

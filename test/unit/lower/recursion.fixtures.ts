@@ -28,7 +28,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { lowerAligned, programAsts } from "#test/support/compile.ts"
 import { ownedSchemaFixture } from "#test/support/evidence.ts"
 import { Id } from "#test/support/ids.ts"
-import { localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
+import { atTestKey, localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
 import { present } from "#test/support/unit/lower/support.ts"
 
@@ -62,12 +62,7 @@ export const recursiveNode = (q: LogicalQuery): NodeOf<"Recursive"> => {
 /** The graph schema's own catalog, every key named as ownership installs it. */
 const graphCatalog = ownedSchemaFixture(Graph).catalog
 
-export const names = productionNames(
-	"Graph",
-	{ kind: "declared" },
-	localVectorSchema,
-	emptyCodebook
-)
+export const names = productionNames("Graph", atTestKey, localVectorSchema, emptyCodebook)
 
 export const optimize = (q: LogicalQuery): OptimizedProgram =>
 	succeeded(

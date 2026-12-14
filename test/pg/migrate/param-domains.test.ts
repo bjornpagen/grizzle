@@ -38,7 +38,6 @@ import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
-import { identity } from "#compiler/core/identity.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import {
@@ -55,7 +54,7 @@ import {
 } from "#test/pg/migrate/param-domains.fixtures.ts"
 import { generatedDraft } from "#test/support/install-migrate.ts"
 import { fullVersion } from "#test/support/installed.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import {
 	fromEmpty,
 	fromSnapshot,
@@ -92,8 +91,8 @@ const draftedVersion = (
 ) => {
 	const value = versionOf(stored)
 	return generatedDraft(
-		{ ...fullVersion(value, { passed: passedOver(value) }, [], name), declarations },
-		{ installation: identity.schema(parsedSchemaName(name)), previous, step },
+		{ ...fullVersion(value, { passed: passedOver(value) }, []), declarations },
+		{ key: parsedKey(name), previous, step },
 		{ kind: "values", value: keeping("'0'").value }
 	)
 }

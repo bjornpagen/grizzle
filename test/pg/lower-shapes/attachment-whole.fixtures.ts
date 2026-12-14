@@ -186,7 +186,7 @@ const boardPlan = (
 			},
 			c.state
 		)
-		const served = yield* servedRead(installed, fullWorldRole(installed, Board, []), read, label)
+		const served = yield* servedRead(installed, fullWorldRole(Board, []), read, label)
 		const plan = yield* servedRun(session, served, {})
 		return { plan, sql: served.statement.sql }
 	})

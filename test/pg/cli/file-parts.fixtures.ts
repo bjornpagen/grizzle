@@ -17,6 +17,7 @@ import { ledgerFilesTableName, ledgerTableName } from "#compiler/physical/ddl/le
 import { placeholderToken } from "#compiler/sql/print.ts"
 import { defineConfig } from "#index.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import { freshDatabase } from "#test/support/pg.ts"
 import { shopV1, shopV2 } from "#test/support/pg/cli/fixture.ts"
@@ -186,10 +187,10 @@ const installed = (w: WalkSpace) =>
 				Arr.map((row) => Arr.map(row, String))
 			)
 		return {
-			folders: yield* rows(ledgerRowsSql(internalsSchema(w.schema), ledgerTableName)),
-			files: yield* rows(ledgerRowsSql(internalsSchema(w.schema), ledgerFilesTableName)),
+			folders: yield* rows(ledgerRowsSql(internalsSchema(parsedKey(w.schema)), ledgerTableName)),
+			files: yield* rows(ledgerRowsSql(internalsSchema(parsedKey(w.schema)), ledgerFilesTableName)),
 			head: yield* rows(
-				ledgerRowsSql(internalsSchema(w.schema), identifierOf(identity.ledgerHead()))
+				ledgerRowsSql(internalsSchema(parsedKey(w.schema)), identifierOf(identity.ledgerHead()))
 			),
 			customers: yield* rows(
 				`SELECT pg_catalog.to_jsonb(c)::text FROM ${quoteIdent(w.schema)}.customer AS c ORDER BY 1`
@@ -228,7 +229,10 @@ export const partsCase = (p: PartsCase, c: Case<PartsFeature>) =>
 			const configOf = (w: WalkSpace, version: 1 | 2) => {
 				const shop = version === 1 ? shopV1(w.schema, "full") : shopV2(w.schema, "full")
 				return defineConfig({
-					installations: () => Promise.resolve({ schemas: [shop.schema], logins: [shop.server] }),
+					installations: {
+						[parsedKey(w.schema)]: () =>
+							Promise.resolve({ schema: shop.schema, logins: [shop.server] })
+					},
 					migrations: "migrations",
 					rolePrefixBytes,
 					planAdvice: "pinned",

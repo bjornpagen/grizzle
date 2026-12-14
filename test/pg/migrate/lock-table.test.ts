@@ -46,7 +46,7 @@ import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { migrationSession, proofsStage, type StagedStatement } from "#adapter/migrate/session.ts"
 import { uninstallOnSession } from "#adapter/migrate/uninstall.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
-import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
+import { identifierOf, internalsSchema } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { proofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import { replayLocks } from "#compiler/deploy/locks/demand.ts"
@@ -72,7 +72,7 @@ import {
 } from "#test/pg/migrate/lock-table.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
-import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { atKey, keyedSchema, parsedKey } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import { specifiedReplay } from "#test/support/migrate/proofs.ts"
@@ -106,9 +106,10 @@ export const lockTable = property.explore(lockSpace, {
 					return yield* Effect.scoped(
 						Effect.gen(function* () {
 							const allocated = yield* substrate.schema({ create: false, label: "locks" })
-							const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-							const ledgerStatements = succeeded(statementsFor(schema))
-							const proofs = succeeded(proofStatements(internalsSchema(schema)))
+							const key = parsedKey(allocated)
+							const schema = identifierOf(keyedSchema(key, shopV1.name))
+							const ledgerStatements = succeeded(statementsFor(key))
+							const proofs = succeeded(proofStatements(internalsSchema(key)))
 							const tapped = yield* tappedSession({
 								cluster: substrate.cluster,
 								database: substrate.database,
@@ -121,7 +122,7 @@ export const lockTable = property.explore(lockSpace, {
 								tapped.signIns
 							)
 							const over = {
-								schema: atName(allocated),
+								schema: atKey(allocated),
 								logins: [],
 								extensions: [],
 								codes: firstCodes
@@ -148,7 +149,9 @@ export const lockTable = property.explore(lockSpace, {
 									"SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1",
 									[schema]
 								)
-							const ledgerBefore = yield* Effect.result(readLedger(m, schema, ledgerStatements))
+							const ledgerBefore = yield* Effect.result(
+								readLedger(m, key, schema, ledgerStatements)
+							)
 							const relationsBefore = yield* relations()
 							/** The place the refused statement is at, which `pick` notes. */
 							let place: LockPlace = "the drift check's replay"
@@ -208,7 +211,7 @@ export const lockTable = property.explore(lockSpace, {
 								},
 								"the settings are the server's, read after the rollback"
 							)
-							const ledgerAfter = yield* Effect.result(readLedger(m, schema, ledgerStatements))
+							const ledgerAfter = yield* Effect.result(readLedger(m, key, schema, ledgerStatements))
 							assert.deepEqual(ledgerAfter, ledgerBefore, "the ledger is as it was")
 							const relationsAfter = yield* relations()
 							assert.deepEqual(relationsAfter, relationsBefore, "no relation was committed")
@@ -254,7 +257,8 @@ export const uninstallLockTable = property.exhaust(finite(int(0, 3)), {
 				const [locks, connections, autovacuum, workers, senders, prepared] =
 					trusted<readonly [string, string, string, string, string, string]>(held)
 				const allocated = yield* substrate.schema({ create: false, label: "uninstall_locks" })
-				const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
+				const key = parsedKey(allocated)
+				const schema = identifierOf(keyedSchema(key, shopV1.name))
 				const tapped = yield* tappedSession({
 					cluster: substrate.cluster,
 					database: substrate.database,
@@ -271,7 +275,7 @@ export const uninstallLockTable = property.exhaust(finite(int(0, 3)), {
 						{
 							desc: shopV1,
 							options: {
-								schema: atName(allocated),
+								schema: atKey(allocated),
 								logins: [],
 								extensions: [],
 								codes: firstCodes
@@ -355,7 +359,8 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 			Effect.gen(function* () {
 				const substrate = yield* Substrate
 				const allocated = yield* substrate.schema({ create: false, label: "preflight" })
-				const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
+				const key = parsedKey(allocated)
+				const schema = identifierOf(keyedSchema(key, shopV1.name))
 				const tapped = yield* tappedSession({
 					cluster: substrate.cluster,
 					database: substrate.database,
@@ -368,7 +373,7 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 					tapped.signIns
 				)
 				const over = {
-					schema: atName(allocated),
+					schema: atKey(allocated),
 					logins: [],
 					extensions: [],
 					codes: firstCodes
@@ -394,7 +399,7 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 					yield* applyOnSession(m, [target(1)], noLockWait)
 					yield* proofsHeld(
 						m,
-						succeeded(proofStatements(internalsSchema(schema))),
+						succeeded(proofStatements(internalsSchema(key))),
 						x.history === "an installation holding no proof"
 							? []
 							: [{ object: "nothing", ddl: Str.repeat(64)("0"), description: Str.repeat(64)("0") }]
@@ -462,9 +467,9 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 		},
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
-			original: '\t{ schema: p.plan.schema, at: { kind: "replay" }, locks: p.replay }\n',
+			original: '\t{ key: p.plan.key, at: { kind: "replay" }, locks: p.replay }\n',
 			replacement:
-				'\t{ schema: p.plan.schema, at: { kind: "replay" }, locks: p.ledger === "absent" ? p.replay : 0 }\n',
+				'\t{ key: p.plan.key, at: { kind: "replay" }, locks: p.ledger === "absent" ? p.replay : 0 }\n',
 			why: "The preflight counts the drift check's replay by the ledger's absence: an installation holding no proof migrates past it, its replay uncounted, to meet 53200 in the drift check after its files committed."
 		},
 		{

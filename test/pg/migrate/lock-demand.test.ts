@@ -52,7 +52,6 @@ import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
 import { readMeta } from "#compiler/deploy/render/folder.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { installedState } from "#compiler/deploy/snapshot/read.ts"
-import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { targetKey, touchedTargets } from "#compiler/physical/install/comments.ts"
 import {
 	type Feature,
@@ -63,6 +62,7 @@ import {
 	probingSession
 } from "#test/pg/migrate/lock-demand.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { standingOfText } from "#test/support/migrate/review.ts"
 import {
 	heldBefore,
@@ -93,7 +93,8 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 		(p) =>
 			Effect.gen(function* () {
 				const sub = yield* Substrate
-				const x = yield* sub.schema({ create: false, label: "lock_demand" })
+				const xName = yield* sub.schema({ create: false, label: "lock_demand" })
+				const x = parsedKey(xName)
 				const tapped = yield* tappedSession({
 					cluster: sub.cluster,
 					database: sub.database,
@@ -125,13 +126,8 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 					notes.note(i === 0 ? "a fresh install" : migrationOver(holding))
 					const meta = succeeded(readMeta(step.generated.folder.metaText), "the folder's meta")
 					const previous = installedState(
-						steps[i - 1]?.generated.snapshot ??
-							emptySnapshot({
-								schemaName: levelsRoot(step.generated.snapshot.levels).name,
-								schema: levelsRoot(step.generated.snapshot.levels).schema
-							})
+						steps[i - 1]?.generated.snapshot ?? emptySnapshot(step.generated.snapshot.key)
 					)
-					const schema = levelsRoot(step.generated.snapshot.levels).schema
 					const files = planFiles(step.generated.plan)
 					/** The targets the count states of the transaction of the file `name` recording the ledger's rows `rows`
 					 * (fileLockSets), the ledger in the installation's internals schema: every row the runner may record
@@ -139,7 +135,7 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 					const countedOf = (name: string, rows: ReadonlyArray<RunnerRow>) => {
 						const set = Arr.findFirst(
 							fileLockSets({
-								schema: internalsSchema(schema),
+								schema: internalsSchema(step.generated.snapshot.key),
 								catalog: migrationCatalog(previous),
 								files,
 								rows
@@ -474,7 +470,9 @@ export const aCommentLocksNothingPastItsCatalog = property.explore(
 			(_, notes: Case<Exclude<Feature, "a migration over rows">>) =>
 			([, p]) =>
 				Effect.gen(function* () {
-					const steps = yield* Effect.fromResult(drafted(versionsOf(p), "comment_locks", p.choose))
+					const steps = yield* Effect.fromResult(
+						drafted(versionsOf(p), parsedKey("commentlocks"), p.choose)
+					)
 					for (const [i, step] of steps.entries()) {
 						if (step.generated.change === "none") {
 							continue
@@ -497,15 +495,11 @@ export const aCommentLocksNothingPastItsCatalog = property.explore(
 							)
 						}))
 						const previous = installedState(
-							steps[i - 1]?.generated.snapshot ??
-								emptySnapshot({
-									schemaName: levelsRoot(step.generated.snapshot.levels).name,
-									schema: levelsRoot(step.generated.snapshot.levels).schema
-								})
+							steps[i - 1]?.generated.snapshot ?? emptySnapshot(step.generated.snapshot.key)
 						)
 						const counted = (of: ReadonlyArray<DraftFile>) =>
 							fileLockSets({
-								schema: levelsRoot(step.generated.snapshot.levels).schema,
+								schema: step.generated.snapshot.levels[0].schema,
 								catalog: migrationCatalog(previous),
 								files: of,
 								rows: runnerRows

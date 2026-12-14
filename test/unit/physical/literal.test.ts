@@ -74,6 +74,7 @@ import { joined } from "#test/support/chunked.ts"
 import { hexOfText, setText, setWidth } from "#test/support/closed/bit-text.ts"
 import { oracleLiteral, oracleCells, oraclePayloads } from "#test/support/closed/codes.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { ownedInput, owning } from "#test/support/policy.ts"
 import {
@@ -126,14 +127,15 @@ export const aDraftedMigrationWritesEveryBitStringAsOneHexConstantAndEveryArrayO
 		check: (_2, c: Case<DraftFeature>) => (d: Draft) =>
 			Effect.sync(() => {
 				const owned = owning(schemaOf(d))
-				const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+				const installation = succeeded(
+					fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+				)
 				const draft = succeeded(
 					draftMigration(
 						{
-							previous: emptySnapshot({ schemaName: "Hex", schema: installation.names.root }),
+							previous: emptySnapshot(installation.names.key),
 							installation,
-							declared: { writes: [], renames: [], drops: [] },
-							abandoned: []
+							declared: { writes: [], renames: [], drops: [] }
 						},
 						silentPhases
 					)
@@ -451,7 +453,7 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 			Effect.sync(() => {
 				const owned = succeeded(ownedInput(installedSchemaOf(d)))
 				const installation: Installation = succeeded(
-					fixtureInstallation(owned, installOptions(owned, "pinned"))
+					fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 				)
 				const keysOf = (relation: string): ReadonlyArray<ReadonlyArray<string>> =>
 					relation === "Model"

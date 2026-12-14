@@ -2,12 +2,10 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { Effect } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { versionOf } from "#test/pg/migrate/data-step-recheck.fixtures.ts"
 import { generatedDraft } from "#test/support/install-migrate.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { customDataStep, fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
 import { writtenAtDataStepSlot } from "#test/support/migrate/review.ts"
 import { installFirst } from "#test/support/pg/closed/codes.fixtures.ts"
@@ -68,9 +66,9 @@ export const borrowsCase = (c: BorrowsCase) =>
 			c.written === "custom"
 				? { snapshot: m.snapshot, folder: customDataStep(m.snapshot, m.folders.length, statements) }
 				: yield* generatedDraft(
-						{ ...versionOf(m.declared, "grown"), declarations: noDeclarations },
+						{ ...versionOf(m.key, "grown"), declarations: noDeclarations },
 						{
-							installation: identity.schema(parsedSchemaName(m.declared)),
+							key: m.key,
 							previous: fromSnapshot(m.snapshot),
 							step: m.folders.length
 						},

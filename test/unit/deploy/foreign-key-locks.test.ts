@@ -39,6 +39,7 @@ import {
 import type { ColumnDef, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { col, eq, lit, types } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 
 const schema = "s"
 const p: ObjectName = { schema, name: "p" }
@@ -97,7 +98,7 @@ const keyed: ReadonlyArray<WholeStatement> = [
 
 /** An installation whose manifest holds `ddl` as one object, as a previous snapshot records it. */
 const installedOf = (ddl: ReadonlyArray<RecordedStatement>) => {
-	const empty = installedState(emptySnapshot({ schemaName: schema, schema }))
+	const empty = installedState(emptySnapshot(testKey))
 	return {
 		...empty,
 		manifest: {

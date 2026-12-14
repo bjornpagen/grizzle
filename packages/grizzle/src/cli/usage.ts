@@ -18,40 +18,40 @@ export const argumentsStart = 2
 
 /** What `--help` prints: the usage of every command and option. */
 export const helpText = `Usage:
-  grizzle generate <config> [--name <name>] [--schema <schema>] [--rename <old>=<new>]... [--drop <old>]...
+  grizzle generate <config> [--name <name>] [--installation <key>] [--rename <old>=<new>]... [--drop <old>]...
                    [--writes <Relation>(<field>, ...)]... [--phases]
       draft the next migration from the schemas' changes
-  grizzle generate <config> --custom --name <name> [--schema <schema>] [--phases]
+  grizzle generate <config> --custom --name <name> [--installation <key>] [--phases]
       an empty migration for data steps
   grizzle draft-key <config> [generate's options]
       the key of the draft generate makes with these options: the SHA-256 of every input it reads
   grizzle check <config> [--phases]
       generated, resolved and untampered? (offline)
-  grizzle plan <config> [--schema <schema>]
+  grizzle plan <config> [--installation <key>]
       what migrate would apply, one line a schema ending COMPATIBLE or BREAKING (applies nothing; exit 3 on BREAKING)
-  grizzle migrate <config> --lock-wait <seconds> [--schema <schema>]
+  grizzle migrate <config> --lock-wait <seconds> [--installation <key>]
       apply pending migrations, waiting at most <seconds> for a folder's locks taken at once, then check the
       database against the snapshot as drift does
-  grizzle drift <config> [--schema <schema>]
+  grizzle drift <config> [--installation <key>]
       does the database match the snapshot? (applies nothing; migrate ends with this check)
-  grizzle vacuum-analyze <config> [--schema <schema>]
+  grizzle vacuum-analyze <config> [--installation <key>]
       VACUUM and ANALYZE every table of the installation, freezing its immutable relations' rows, once a load's
       rows have committed
-  grizzle reindex <config> [--schema <schema>]
+  grizzle reindex <config> [--installation <key>]
       rebuild every index of the installation's tables, packing them, once a bulk load's last phase has
       committed and before vacuum-analyze, with no other session connected
-  grizzle names <config> [--schema <schema>]
+  grizzle names <config> [--installation <key>]
       each hashed object's PostgreSQL name and what it is
-  grizzle roles <config> [--schema <schema>]
+  grizzle roles <config> [--installation <key>]
       the installation's PostgreSQL roles in the cluster
-  grizzle uninstall <config> [--schema <schema>]
+  grizzle uninstall <config> [--installation <key>]
       drop one installation's schemas, with every row they hold, and its roles
 
 <config> is the configuration file, whose default export is defineConfig({ ... }): an absolute path, or
 one relative to the directory grizzle runs in. migrate, drift, vacuum-analyze, reindex, roles and uninstall connect
 with the configuration's connection only. migrate, drift, vacuum-analyze, reindex, names, roles and uninstall read the
-installations the migrations directory commits, and take --schema alone: one committed installation (its
-declared name or PostgreSQL schema), accepted only when the directory commits several, and required there
+installations the migrations directory commits, and take --installation alone: one committed installation (its
+key), accepted only when the directory commits several, and required there
 by uninstall.
 
 Options of generate and draft-key, as --flag value or --flag=value, anywhere after the command:
@@ -59,8 +59,8 @@ Options of generate and draft-key, as --flag value or --flag=value, anywhere aft
   --name <name>     the folder's name: lowercase words joined by _ or -, the folder's whole name
                     <ordinal>_<name> at most ${fileNameMaxBytes} bytes; without it a drafted folder is
                     named after its change
-  --schema <name>   only this configured schema (its declared name or PostgreSQL schema);
-                    accepted only when the configuration declares several schemas, and required
+  --installation <key>   only this configured installation, by its key;
+                    accepted only when the configuration declares several installations, and required
                     there with --custom, --rename, --drop or --writes
   --rename <old>=<new>
                     a rename the draft makes, once per name: Relation=Relation,

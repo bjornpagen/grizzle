@@ -83,7 +83,7 @@ export const aClosedOwnerWrittenThroughAClaimsEntryBesideItsMembersWholeIsInstal
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
-								const at = filteredAt(m.declared)
+								const at = filteredAt(m.key)
 								const s = yield* Substrate
 								const reader = yield* s.session({ ...ownerSession(), label: "filtered owner" })
 								const names = namesOf(m)

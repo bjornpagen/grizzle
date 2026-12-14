@@ -29,6 +29,7 @@ import { insertableNamesOf } from "#compiler/schema/world.ts"
 import { changeSetOver as ChangeSet, parseChangeSet } from "#compiler/write/changeset/value.ts"
 import { servableWrite } from "#compiler/write/program/served.ts"
 import { writeLocks } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { offlineFlight } from "#test/support/offline-flight.ts"
 import {
 	drawnCaseGen as previewDrawnCaseGen,
@@ -201,7 +202,7 @@ export const servedWrite = (
 	}
 	const codes = firstCodebook(rostersOf(modelOf(s).owned))
 	return Engine.flatMap(
-		schemaArtifacts(built.value, { codes, planAdvice: "pinned" }),
+		schemaArtifacts(built.value, { codes, planAdvice: "pinned", key: testKey }),
 		(artifacts) =>
 			Engine.map(
 				compileParsed(

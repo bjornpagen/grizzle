@@ -136,7 +136,7 @@ export const runRegionAtKeys = (
 		yield* standIn(session, storing(1, c.keys), c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, AtKeys, []),
+			fullWorldRole(AtKeys, []),
 			holderJoined,
 			`${Formatter.format(c)}: holderJoined`
 		)

@@ -176,7 +176,9 @@ export const generatesArtifactsReadAsTheirChunksAreReadAsTheirWholeTexts = prope
 				const config = yield* Effect.flatMap(
 					resolveConfig(
 						defineConfig({
-							installations: () => Promise.resolve({ schemas: [Reports], logins: [below, above] }),
+							installations: {
+								t: () => Promise.resolve({ schema: Reports, logins: [below, above] })
+							},
 							migrations: "migrations",
 							rolePrefixBytes: 0,
 							planAdvice: "pinned",
@@ -190,8 +192,7 @@ export const generatesArtifactsReadAsTheirChunksAreReadAsTheirWholeTexts = prope
 				const compiled = yield* Effect.fromResult(compileSchema(configured))
 				const draft = yield* draftSchema(
 					compiled,
-					emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-					[],
+					emptySnapshot(configured.key),
 					noDeclarations,
 					silentPhases
 				)

@@ -51,7 +51,7 @@ export const anInstallationsMapIsTheInstallationPostgreSQLHolds = property.exhau
 					yield* Effect.provideService(
 						Effect.gen(function* () {
 							const installed = taken.value.installed
-							const map = installationMapOf(mappedSchemaOf(installed.declared))
+							const map = installationMapOf(mappedSchemaOf(installed.key), installed.key)
 							const substrate = yield* Substrate
 							const schemas = Arr.dedupe([
 								...Arr.map(map.tables, (t) => t.schema),
@@ -108,12 +108,12 @@ export const anInstallationsMapIsTheInstallationPostgreSQLHolds = property.exhau
 							yield* loadMigrated(installed, factsOf())
 							yield* withServedDb(
 								installed,
-								mappedWorldOf(installed.declared).server.roles.app,
+								mappedWorldOf(installed.key).server.roles.app,
 								{},
 								({ ctx: db, loadWithTables }) =>
 									Effect.gen(function* () {
 										const loaded = yield* loadWithTables({
-											grade: programsOf(installed.declared).grade
+											grade: programsOf(installed.key).grade
 										})
 										const measured = yield* Effect.result(
 											memberExplains(db, loaded.tables, member(loaded.members, "grade")).measure(
@@ -198,7 +198,7 @@ export const aRelationsTableIsMappedAsItWhateverElseSharesItsIdentifier = proper
 						(name) => ({ schema: coincidingSchema(drawn, name), logins: [] }),
 						{ label: "installation_map_coinciding", ambient: ordinarySession }
 					)
-					const map = installationMapOf(coincidingSchema(drawn, installed.declared))
+					const map = installationMapOf(coincidingSchema(drawn, installed.key), installed.key)
 					const substrate = yield* Substrate
 					const schemas = Arr.dedupe([
 						...Arr.map(map.tables, (t) => t.schema),

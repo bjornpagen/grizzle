@@ -268,7 +268,7 @@ export const runPrefixRange = (
 		yield* standIn(session, storing(1, c.nodes), c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Content, []),
+			fullWorldRole(Content, []),
 			readOf(c.form),
 			"the read of the sitting's content"
 		)

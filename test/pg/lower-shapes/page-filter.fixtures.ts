@@ -267,7 +267,7 @@ export const runFilter = (
 		)
 		const page = yield* servedPageRead(
 			installed,
-			fullWorldRole(installed, Filters, []),
+			fullWorldRole(Filters, []),
 			c.filter === "an existence test" ? byMeta : byPattern,
 			`the page filtered by ${c.filter}`
 		)

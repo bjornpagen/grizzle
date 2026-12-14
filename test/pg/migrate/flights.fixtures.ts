@@ -127,12 +127,12 @@ export const appliedIn = (
 		assert.equal(
 			window.roundTrips,
 			stepsOf(target, ran, before, c),
-			`${target.schema}: round trips of the apply`
+			`${target.key}: round trips of the apply`
 		)
 		assert.equal(
 			backendCount(window, "E"),
 			0,
-			`${target.schema}: no statement of the apply is refused`
+			`${target.key}: no statement of the apply is refused`
 		)
 		return ran
 	})

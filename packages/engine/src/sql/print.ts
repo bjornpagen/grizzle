@@ -14,14 +14,7 @@ import { Refusal } from "#compiler/core/canonical.ts"
 import { type ClockUnit, postgresEpochMicros } from "#compiler/core/clock.ts"
 import type { ConnectionLimit } from "#compiler/core/connections.ts"
 import { resourceBound } from "#compiler/core/errors.ts"
-import {
-	BlockLines,
-	CommentedLines,
-	chunkedTextOf,
-	inlineText,
-	type Lines,
-	textOf
-} from "#compiler/core/lines.ts"
+import { BlockLines, chunkedTextOf, inlineText, type Lines, textOf } from "#compiler/core/lines.ts"
 import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { indexStorage } from "#compiler/core/opclass.ts"
@@ -4392,9 +4385,6 @@ export const writeDoBlock = (out: Lines, block: PlBlock): void => {
 	assertBlockScoped([], block)
 	dollarQuoted(spelledLines(out), "DO", printedBlock(block))
 }
-
-/** Lines commented out at the printer's indentation unit, written into `out`. */
-export const commented = (out: Lines): Lines => new CommentedLines(spelledLines(out), sqlUnit, "")
 
 /** The lines `write` writes, the last ending in `;`: each command of a statement of several but its last (writeStatement). */
 const terminated = (out: Lines, write: (out: Lines) => void): void => {

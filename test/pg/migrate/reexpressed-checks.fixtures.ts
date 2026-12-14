@@ -10,7 +10,7 @@ import { Logic } from "#compiler/public/compute.ts"
 import { generated, int4 } from "#compiler/public/fields.ts"
 import { check, relation, schema } from "#compiler/public/schema.ts"
 import { migrated } from "#test/support/installed.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -86,7 +86,7 @@ export const aims = {
 
 /** The installed identifiers of a schema's relations and fields. */
 const namesOf = (schemaName: string) => {
-	const schemaIdent = quoteIdent(identifierOf(identity.schema(parsedSchemaName(schemaName))))
+	const schemaIdent = quoteIdent(identifierOf(keyedSchema(parsedKey(schemaName), schemaName)))
 	return {
 		table: (r: string) =>
 			`${schemaIdent}.${quoteIdent(identifierOf(identity.table(parsedName(r))))}`,
@@ -132,7 +132,7 @@ export const migratedOver = (stored: Stored) =>
 				version === 0 ? inserted(owner, schemaName, stored) : Effect.void
 			)
 		})
-		const { table, column } = namesOf(m.declared)
+		const { table, column } = namesOf(m.key)
 		const read = yield* s.admin.queryValues(
 			`SELECT ${Arr.join(
 				Arr.map(["id", "b", "g"], (f) => `${column(f)}::text`),

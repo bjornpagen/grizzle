@@ -25,6 +25,7 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
+import { testKey } from "#test/support/kernel/naming.ts"
 
 /**
  * The objects whose catalog row holds a body, a rule or an expression its create may store out of line, each a kind
@@ -311,7 +312,7 @@ const statedOf = (
 	schema: string,
 	drafts: ReadonlyArray<Draft>
 ): ReadonlyArray<string> => {
-	const empty = installedState(emptySnapshot({ schemaName: schema, schema }))
+	const empty = installedState(emptySnapshot(testKey))
 	const previous = {
 		...empty,
 		manifest: {

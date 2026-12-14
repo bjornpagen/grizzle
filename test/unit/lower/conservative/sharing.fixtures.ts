@@ -11,7 +11,7 @@ import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, flight } from "#compiler/lower/conservative/types.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
+import { atTestKey, localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
 import {
 	auditStatementViolations,
 	auditTextViolations,
@@ -27,7 +27,7 @@ export const placements: Arr.NonEmptyReadonlyArray<Placement> = [
 	"correlated to its region"
 ]
 
-const names = productionNames("Ledger", { kind: "declared" }, localVectorSchema, emptyCodebook)
+const names = productionNames("Ledger", atTestKey, localVectorSchema, emptyCodebook)
 
 /**
  * The paths of `depth` levels over edges: the bottom level the edges, each starting at `start` when it is given, and

@@ -14,22 +14,22 @@
  *   the change's, refused where that folder's name is longer than one file name; and nothing for a schema that did not
  *   change. Each field added to a relation that
  *   already stood is a placeholder, its marker line and its value's line; a schema's first draft beside the directory
- *   of a schema the configuration no longer lists starts under the loss of its rows. `--custom --name` writes an empty
- *   folder of the committed snapshot, and is refused before the schema's first draft (CustomBeforeInstall). `--schema`, by a declared name or a PostgreSQL schema, chooses one of several
- *   schemas, and a custom folder or a declaration needs it there. A drop or rename is drafted only when declared
+ *   of an installation the configuration no longer lists is a fresh installation's. `--custom --name` writes an empty
+ *   folder of the committed snapshot, and is refused before the schema's first draft (CustomBeforeInstall).
+ *   `--installation`, by an installation's key, chooses one of several installations, and a custom folder or a declaration needs it there. A drop or rename is drafted only when declared
  *   (`--drop`, `--rename`, in the previous snapshot's names); a roster's handles declared out of their codes' order are
  *   refused; a schema whose directory is a file is refused. A refusal writes nothing for any schema, and exits 2 for a
  *   usage error, 1 otherwise.
  * - What generate writes is exactly what the pure generator drafts (deploy/render/generate.ts) from the committed
  *   snapshot read before it, the schema compiled with its login, the declared renames and drops, the name and the
  *   ordinal, byte for byte: every file, meta.json and snapshot.json.
- * - `check` finds, for each schema: an unresolved placeholder per marker line and value line, an undecided loss, and
+ * - `check` finds, for each schema: an unresolved placeholder per marker line and value line, and
  *   then, against the committed snapshot, a roster reordered, else an undeclared drop, else an ungenerated change beside
  *   its login's served file, missing before the schema's first draft and stale after, since the snapshot it compiles
  *   under is another; or, for a directory that is a file, only that; and each directory a schema removed or renamed in
  *   code left, until it is deleted, the one way an installation leaves the migrations directory. It exits 1 exactly
  *   when it finds anything.
- * - Reviewing deletes every marker line and writes every value; deciding a loss writes its statement in. A hidden
+ * - Reviewing deletes every marker line and writes every value. A hidden
  *   entry an editor leaves beside the folders changes nothing.
  *
  * After every command the workspace is read back: the exit status and refusal, every schema's folders and their names,

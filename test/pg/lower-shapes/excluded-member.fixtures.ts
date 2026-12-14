@@ -117,12 +117,7 @@ export const runMarked = (
 		const session = caseTransaction(connection)
 		yield* standIn(session, loaded(session, installed, c), c.state)
 		const what = `group 1's marks read by ${c.program}`
-		const read = yield* servedRead(
-			installed,
-			fullWorldRole(installed, Stored, []),
-			programs[c.program],
-			what
-		)
+		const read = yield* servedRead(installed, fullWorldRole(Stored, []), programs[c.program], what)
 		yield* servedRun(session, read, {})
 		const rows = yield* connection.queryValues(read.statement.sql, read.params({}))
 		assertThat(

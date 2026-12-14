@@ -41,4 +41,4 @@ export {
 	type VacuumAnalyzeReason
 } from "#adapter/migrate/errors.ts"
 export type { UninstallReport } from "#adapter/migrate/uninstall.ts"
-export { CliError, CommittedFilesRefused, SchemaChoiceRefused } from "#cli/errors.ts"
+export { CliError, CommittedFilesRefused, InstallationChoiceRefused } from "#cli/errors.ts"

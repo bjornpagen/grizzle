@@ -49,6 +49,7 @@ import type {
 import type {
 	CreatePublication,
 	EmittedText,
+	InstallationKey,
 	NonEmptyReadonlyArray,
 	ObjectName,
 	ParamText,
@@ -56,7 +57,6 @@ import type {
 	TypeSchema
 } from "#compiler/plan/common.ts"
 import {
-	levelsRoot,
 	adviceSettingName,
 	type PlanAdvice,
 	C,
@@ -1997,14 +1997,11 @@ const proofRowsQuery = (statements: ProofStatements): CatalogQuery<ProofRow> => 
 })
 
 /**
- * The catalog read of whether a schema's proofs' table exists (migrate/ledger.ts tableExists): it does not before the
+ * The catalog read of whether an installation's proofs' table exists (migrate/ledger.ts tableExists): it does not before the
  * migration that creates it, and then no statement names it, so no refusal of a missing relation is ever read as none.
  */
-export const proofsExistRead = (schema: string): BatchStatement =>
-	oneShotStatement(tableExists.sql, [
-		textParam(internalsSchema(schema)),
-		textParam(proofsTableName)
-	])
+export const proofsExistRead = (key: InstallationKey): BatchStatement =>
+	oneShotStatement(tableExists.sql, [textParam(internalsSchema(key)), textParam(proofsTableName)])
 
 /** Whether a schema's proofs' table exists, from its catalog read's answer (proofsExistRead). */
 export const proofsPresence = (
@@ -2303,7 +2300,7 @@ export const driftCheck = (
 ): Result.Result<DriftCheck, CompileError> =>
 	Result.gen(function* () {
 		const advised = advisedUnder[snapshot.planAdvice]
-		const schema = levelsRoot(snapshot.levels).schema
+		const schema = snapshot.levels[0].schema
 		const { objects, statements } = manifestStatements(snapshot)
 		const sources = recordedSources(snapshot)
 		const schemas = judgedSchemas(statements, schema)

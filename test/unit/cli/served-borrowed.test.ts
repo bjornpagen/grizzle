@@ -139,7 +139,7 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 				const config = yield* Effect.flatMap(
 					resolveConfig(
 						defineConfig({
-							installations: () => Promise.resolve({ schemas: [Box], logins: [app, ...psql] }),
+							installations: { t: () => Promise.resolve({ schema: Box, logins: [app, ...psql] }) },
 							migrations: "migrations",
 							rolePrefixBytes: 0,
 							planAdvice: "pinned",
@@ -152,13 +152,7 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 				const configured = defined(config.schemas[0], "the configured schema")
 				const compiled = yield* Effect.fromResult(compileSchema(configured))
 				const drafted = yield* Effect.result(
-					draftSchema(
-						compiled,
-						emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-						[],
-						noDeclarations,
-						silentPhases
-					)
+					draftSchema(compiled, emptySnapshot(configured.key), noDeclarations, silentPhases)
 				)
 				assert.equal(
 					Result.isFailure(drafted),

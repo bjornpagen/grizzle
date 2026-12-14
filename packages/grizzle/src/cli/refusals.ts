@@ -29,7 +29,7 @@ const appendHandles =
 export const refusalText = {
 	strayInstallation: {
 		problem: "the migrations directory holds a directory that is no configured installation's",
-		fix: "run grizzle uninstall <config> --schema <the directory's name> against each database that holds it (no --schema where the directory commits it alone), then delete the directory: removing an installation is uninstalling it and deleting its migrations directory, and a schema renamed in code leaves its old directory, whose rows' loss its new name's first draft decided"
+		fix: "run grizzle uninstall <config> --installation <the directory's name> against each database that holds it (no --installation where the directory commits it alone), then delete the directory: removing an installation is uninstalling it and deleting its migrations directory, which its key names"
 	},
 	ungenerated: {
 		problem: "the schemas or their logins differ from snapshot.json (an ungenerated change)",
@@ -129,11 +129,6 @@ export const refusalText = {
 			"a closed constant's literal pack was edited after it was drafted: its literal, its comment and its function's name no longer agree",
 		fix: "restore the file from git, or regenerate; never hand-edit a literal pack"
 	},
-	unresolvedLoss: {
-		problem:
-			"unresolved data loss: a schema's first migration starts it empty beside a schema the configuration no longer lists, and the statement that loses that schema's rows is still commented",
-		fix: "to start the new schema empty, uncomment the statement below its -- grizzle: data loss line; to keep the rows, keep the old schema's name and delete the folder"
-	},
 	unreadableSnapshot: {
 		problem:
 			"snapshot.json and manifest.json do not decode as a snapshot, or are the snapshot of another schema",
@@ -232,8 +227,9 @@ export const migrateFix: Readonly<Record<MigrateFix, string>> = {
 		"grizzle could not compile its own ledger statements for the schema, as the refusal says: fix what it names, then run the command again",
 	edited: "restore the applied files from git; put new steps in a new migration",
 	order: "restore the migrations directory from git, then run grizzle check",
+	history:
+		"run grizzle migrate with the configuration and migrations directory of the installation whose history the database's ledger holds, or against a database of this installation's own; an installation's key and history are its identity, so no ledger is started afresh or forked",
 	marker: "resolve the markers, delete the marker lines, then run grizzle check",
-	decision: "decide each data loss as its -- grizzle: data loss line says, then run grizzle check",
 	locks:
 		"have the server's operator raise max_locks_per_transaction (a restart) or max_connections to what the refusal names, then run grizzle migrate again",
 	read: "the server refused a read the command makes before any folder runs, as its SQLSTATE says: fix what it names, such as a privilege the connecting role lacks, then run the command again",

@@ -111,7 +111,7 @@ export const everyServedReadDeliversItsRowsInItsKeysDeclaredOrderWhateverTheTabl
 						})
 						const installed = generated.installed
 						yield* insertItems(installed, c.items)
-						const served = servedOf(c.declared, installed.declared)
+						const served = servedOf(c.declared, installed.key)
 						const expected = expectedOf(c)
 						yield* withServedDb(
 							installed,

@@ -36,7 +36,6 @@ import {
 	role,
 	schema
 } from "#compiler/public/schema.ts"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { type OwnedLogin, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { relationBuilder } from "#compiler/schema/relation.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
@@ -62,7 +61,8 @@ import {
 } from "#test/support/fixtures/ir/desc.ts"
 import { Id } from "#test/support/ids.ts"
 import { aliasGroups } from "#test/support/kernel/dict.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { testKey } from "#test/support/kernel/key.ts"
+import { parsedName } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The names a dimension's operations range over: the box's bound of three. */
@@ -618,22 +618,14 @@ export const draft = (previous: PriorSnapshot, subject: Subject, declared: Decla
 	const installation = succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				installationsOf(owned),
-				subject.logins,
-				[],
-				codes.value,
-				"pinned"
-			)
+			completeInstallOptions(owned, testKey, subject.logins, [], codes.value, "pinned")
 		)
 	)
 	const drafted = draftMigration(
 		{
 			previous,
 			installation,
-			declared,
-			abandoned: []
+			declared
 		},
 		silentPhases
 	)
@@ -642,11 +634,11 @@ export const draft = (previous: PriorSnapshot, subject: Subject, declared: Decla
 
 /** The previous installation of a box: its starting names drafted from the empty snapshot. */
 const previousOf = (box: Box): DeploySnapshot => {
-	const first = draft(
-		emptySnapshot({ schemaName: "Renames", schema: "renames" }),
-		subjectOf(box, "start"),
-		{ writes: [], renames: [], drops: [] }
-	)
+	const first = draft(emptySnapshot(testKey), subjectOf(box, "start"), {
+		writes: [],
+		renames: [],
+		drops: []
+	})
 	if (Result.isFailure(first)) {
 		return assert.fail(`the starting names draft: ${first.failure.message}`)
 	}
@@ -682,8 +674,6 @@ export const rowStepsOf = (steps: ReadonlyArray<Step>): ReadonlyArray<string> =>
 				return [`the zone check of ${s.draft.roster}`]
 			case "reviewerRecheck":
 				return ["the reviewer re-check"]
-			case "loss":
-				return [`a loss of ${s.draft.schema}`]
 		}
 	})
 
@@ -712,13 +702,7 @@ const tableOf = (n: Name): string => identifierOf(identity.table(parsedName(uppe
 
 /** The role of a login name, through the naming door. */
 const roleOf = (n: Name): string =>
-	identifierOf(
-		loginIdentity(
-			identity.schema(parsedSchemaName("Renames")),
-			parsedName(n),
-			SourceLoc(`login ${n}`, [])
-		)
-	)
+	identifierOf(loginIdentity(testKey, parsedName(n), SourceLoc(`login ${n}`, [])))
 
 /** A track's accepted draft against the model. */
 const judgeTrack = (
@@ -1264,7 +1248,7 @@ export const judgeLevelMove = (move: LevelMove, note: (f: LevelMoveFeature) => v
 	note(`from ${move.from}`)
 	const at = Formatter.format(move)
 	const first = draft(
-		emptySnapshot({ schemaName: "Movers", schema: "movers" }),
+		emptySnapshot(testKey),
 		{ desc: levelMoveDesc(move, "start"), logins: [] },
 		{ writes: [], renames: [], drops: [] }
 	)

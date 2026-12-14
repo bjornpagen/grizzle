@@ -28,7 +28,7 @@ import { type PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { type InstallBasis, installBasis } from "#compiler/physical/install/plan.ts"
 import { installationOver } from "#compiler/program/install.ts"
-import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
+import { rostersOf } from "#compiler/schema/own.ts"
 import { noServedReach } from "#compiler/schema/reach.ts"
 import { type IndexKey, keyTermText } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -44,6 +44,7 @@ import {
 	relation,
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import type { ModelValue } from "#test/support/oracle/evaluate/catalog.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import { generatedOn, lawColumnsOf } from "#test/support/unit/laws/model/natives.ts"
@@ -364,14 +365,7 @@ export const installationOf = (desc: SchemaDesc): Installation => {
 	return succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				installationsOf(owned),
-				[],
-				[],
-				firstCodebook(rostersOf(owned)),
-				"pinned"
-			)
+			completeInstallOptions(owned, testKey, [], [], firstCodebook(rostersOf(owned)), "pinned")
 		),
 		"every target a key holds compiles"
 	)
@@ -400,7 +394,7 @@ export const placementsOf = (desc: SchemaDesc): Placements => {
 	const owned = succeeded(ownedInput(desc), "the drawn schema is owned")
 	const options = completeInstallOptions(
 		owned,
-		installationsOf(owned),
+		testKey,
 		[],
 		[],
 		firstCodebook(rostersOf(owned)),

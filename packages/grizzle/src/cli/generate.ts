@@ -5,7 +5,6 @@ import {
 	FileSystem,
 	Option,
 	Path,
-	type PlatformError,
 	Record as Rec,
 	Result,
 	type Scope
@@ -32,12 +31,10 @@ import {
 	CustomBeforeInstall,
 	DraftRefused,
 	fileFailure,
-	MigrationsUnread,
 	cliError,
 	RosterReordered,
 	type RepeatedFlag,
-	SchemaChoiceRefused,
-	type SchemaNames,
+	InstallationChoiceRefused,
 	ServedRefused,
 	TreeUnread
 } from "#cli/errors.ts"
@@ -75,30 +72,30 @@ import {
 	defect,
 	draftCodebook,
 	Engine,
-	isCompileError,
-	type PreviousRoster,
-	type RosterRenames,
+	type InstallationKey,
 	type InstalledSource,
+	isCompileError,
+	jsonText,
 	namedLogin,
-	type Phases,
 	phased,
+	type Phases,
 	plannedArtifacts,
-	unserved,
+	type PreviousRoster,
+	type QueryDesc,
+	type RealityArtifacts,
+	type RosterRenames,
 	rostersOf,
 	sameLevel,
-	transactionClock,
-	unrepresentableKeys,
-	type RealityArtifacts,
-	type QueryDesc,
 	type SchemaArtifacts,
 	type SchemaContent,
 	servedTogether,
-	jsonText,
+	transactionClock,
+	unrepresentableKeys,
+	unserved,
 	wellFormed
 } from "#compiler/plan/common.ts"
 import { installedState, ordinalAfter } from "#compiler/plan/migrate.ts"
 import {
-	type AbandonedSchema,
 	planWorkload,
 	completeInstallOptions,
 	customMigration,
@@ -112,7 +109,6 @@ import {
 	type Installation,
 	handleRenames,
 	installationOver,
-	lossText,
 	type MigrationDraft,
 	type MigrationFolder,
 	planMigration,
@@ -132,7 +128,6 @@ import {
 	decodedSnapshot,
 	type DeploySnapshot,
 	derivedHolds,
-	installationsOf,
 	installBasis,
 	type PriorSnapshot,
 	recordHolds,
@@ -155,7 +150,7 @@ import {
  */
 interface GenerateOptions {
 	readonly mode: GenerateMode
-	/** The configured schemas the draft applies to: the one `--schema` names, or every one (chosenSchemas). */
+	/** The configured schemas the draft applies to: the one `--installation` names, or every one (chosenSchemas). */
 	readonly schemas: Arr.NonEmptyReadonlyArray<ConfiguredSchema>
 	/** What the run's phases are reported to (`--phases`), or silentPhases. */
 	readonly phases: Phases
@@ -165,12 +160,6 @@ export interface DraftMarker {
 	readonly file: string
 	readonly kind: ReturnType<typeof findMarkers>[number]["kind"]
 	readonly line: number
-}
-
-/** A loss of stored data a drafted folder leaves to the reviewer: its file, and what it loses (render/folder.ts lossText). */
-interface DraftLoss {
-	readonly file: string
-	readonly loses: string
 }
 
 /** A folder generate wrote: as it was staged (StagedFolder), and its path. */
@@ -198,7 +187,7 @@ type Written =
 /**
  * `grizzle generate` and `grizzle generate --custom`.
  *
- * For each configured schema (or the one `--schema` names), the command reads the committed snapshot and folders
+ * For each configured schema (or the one `--installation` names), the command reads the committed snapshot and folders
  * (committed.ts), compiles the schema with every installer extension a deployment needs, its derived relations, its logins' workloads' access paths and statistics and its logins' worlds, and hands the
  * installation, the previous snapshot, each workload program's access and the access requests, the name and the
  * ordinal to the pure generator (compiler/deploy/render/generate.ts). The generator diffs the snapshots and renders
@@ -230,13 +219,12 @@ type Written =
  * no longer does is refused unless the command line
  * declares it renamed or dropped (`--rename`, `--drop`). The report lists each written file, each marker a reviewer
  * must resolve (a placeholder to fill, a group of statements to confirm), and each loss of stored data a reviewer must
- * decide, before `grizzle check` and `grizzle migrate` accept the folder. A schema's first draft beside the migrations of schemas the configuration no longer lists, which a schema
- * renamed in code leaves, starts the schema under the loss of their rows (abandonedSchemas). generate never reads the
- * configuration's connection.
+ * decide, before `grizzle check` and `grizzle migrate` accept the folder. generate never reads the configuration's
+ * connection.
  */
 export type SchemaGenerateReport = Written & {
-	readonly schema: string
-	readonly ident: string
+	/** The key of the installation drafted. */
+	readonly key: InstallationKey
 	/** The snapshot the schema's directory now commits. */
 	readonly fingerprint: string
 	/** The path of each served file and OpenAPI document written, its text not the one the directory held. */
@@ -247,29 +235,29 @@ export type SchemaGenerateReport = Written & {
 
 /** The refusal of `step` of a schema's draft, which the compiler refused. */
 const draftRefused =
-	(schema: string, step: DraftRefused["step"]) =>
+	(key: InstallationKey, step: DraftRefused["step"]) =>
 	(error: CompileError): CliError =>
-		cliError(new DraftRefused({ declared: schema, step, error }))
+		cliError(new DraftRefused({ key, step, error }))
 
 /**
  * The configured schemas a drafting command line's request applies to (args.ts DraftRequest), read once as generate or
- * draft-key starts (compile-commands.ts): the one `--schema` names (committed.ts namedAmong), or every one; refused
- * (SchemaChoiceRefused) where several are configured and a custom folder or a declaration, each one schema's, names
+ * draft-key starts (compile-commands.ts): the one `--installation` names (committed.ts namedAmong), or every one; refused
+ * (InstallationChoiceRefused) where several are configured and a custom folder or a declaration, each one schema's, names
  * none.
  */
 export const chosenSchemas = (
 	config: LoadedConfig,
 	request: DraftRequest
 ): Result.Result<Arr.NonEmptyReadonlyArray<ConfiguredSchema>, CliError> => {
-	const choice = request.schema
+	const choice = request.installation
 	if (choice.kind === "named") {
-		return namedAmong(config.schemas, schemaNames, choice.name, "configuration")
+		return namedAmong(config.schemas, (s) => s.key, choice.name, "configuration")
 	}
 	const unchosen = (
-		by: Extract<SchemaChoiceRefused["fault"], { readonly kind: "unchosen" }>["by"]
+		by: Extract<InstallationChoiceRefused["fault"], { readonly kind: "unchosen" }>["by"]
 	) =>
-		new SchemaChoiceRefused({
-			fault: { kind: "unchosen", by, schemas: Arr.map(config.schemas, schemaNames) }
+		new InstallationChoiceRefused({
+			fault: { kind: "unchosen", by, keys: Arr.map(config.schemas, (s) => s.key) }
 		}).pipe(cliError, Result.fail)
 	const mode = request.mode
 	if (!Arr.isReadonlyArrayNonEmpty(Arr.tailNonEmpty(config.schemas))) {
@@ -285,9 +273,6 @@ export const chosenSchemas = (
 			})
 	}
 }
-
-/** A configured schema as a choice names it. */
-const schemaNames = (s: ConfiguredSchema): SchemaNames => ({ declared: s.declared, ident: s.ident })
 
 /** The flags that gave a request's declarations, in their order: `--rename`, `--drop` and `--writes`, each that did. */
 const declaringFlags = (declared: Declarations): ReadonlyArray<RepeatedFlag> => [
@@ -321,7 +306,6 @@ interface StagedFolder {
 	readonly name: string
 	readonly files: ReadonlyArray<string>
 	readonly markers: ReadonlyArray<DraftMarker>
-	readonly losses: ReadonlyArray<DraftLoss>
 	readonly locks: ReadonlyArray<{ readonly file: string; readonly locks: number }>
 }
 
@@ -416,14 +400,14 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 	phases: Phases
 ) {
 	const { logins } = schema
-	const refusedAt = (step: DraftRefused["step"]) => draftRefused(schema.declared, step)
+	const refusedAt = (step: DraftRefused["step"]) => draftRefused(schema.key, step)
 	/**
 	 * The configured schema's artifacts its logins are planned over, its programs' parameters unserved, and what their plan
 	 * records of the domains and functions the installation installs before any workload is planned (program/schema.ts
 	 * PlannedFacts): its own artifacts' text domains and library functions, and no served parameter type.
 	 */
 	const { artifacts: configuredArtifacts, facts: unservedFacts } = yield* Effect.mapError(
-		fromEngine(plannedArtifacts(basis, unserved, schema.planAdvice)),
+		fromEngine(plannedArtifacts(basis, unserved, schema.planAdvice, schema.key)),
 		refusedAt("workload")
 	)
 	const options = { artifacts: configuredArtifacts }
@@ -482,7 +466,8 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 						artifactsOver(
 							b,
 							{ kind: "recorded", installed: unservedFacts.params },
-							schema.planAdvice
+							schema.planAdvice,
+							schema.key
 						),
 						(planning): { readonly basis: PlanBasis; readonly planning: SchemaArtifacts } => ({
 							basis: b,
@@ -517,7 +502,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 			refused.kind === "role"
 				? cliError(
 						new ServedRefused({
-							declared: schema.declared,
+							key: schema.key,
 							login: refused.login,
 							place: { kind: "role", role: refused.role },
 							error: refused.error
@@ -532,7 +517,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 	}
 	const params: InstalledSource = { kind: "planned", types: workload.params }
 	const { artifacts: servedArtifacts, facts } = yield* Effect.mapError(
-		fromEngine(plannedArtifacts(basis, params, schema.planAdvice)),
+		fromEngine(plannedArtifacts(basis, params, schema.planAdvice, schema.key)),
 		refusedAt("workload")
 	)
 	/**
@@ -547,7 +532,8 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 				artifactsOver(
 					{ ...level.basis, textDomains: facts.textDomains, library: facts.library },
 					{ kind: "recorded", installed: facts.params },
-					schema.planAdvice
+					schema.planAdvice,
+					schema.key
 				)
 			),
 			{
@@ -601,7 +587,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 				? refusedAt("workload")(refused.error)
 				: cliError(
 						new ServedRefused({
-							declared: schema.declared,
+							key: schema.key,
 							login: refused.login,
 							...atPlace(refused.refused)
 						})
@@ -652,16 +638,15 @@ const codesFrom = (
 		declared,
 		Arr.map(rosters, (r) => r.closed)
 	)
-	const renames = handleRenames(installed, fates, declared, rosters, schema.declared)
+	const renames = handleRenames(installed, fates, declared, rosters, schema.key)
 	return renames.ok
 		? Result.succeed({ previous: fates, renames: renames.value, history: historyOf(installed) })
-		: Result.fail(draftRefused(schema.declared, "draft")(renames.error))
+		: Result.fail(draftRefused(schema.key, "draft")(renames.error))
 }
 
 /**
  * What the draft of a schema's change from `previous` is drafted from: its schema compiled with every installer
- * extension a deployment needs and its logins' workloads' access paths, with the schemas it abandons (abandonedSchemas)
- * and the renames and drops `declared` declares. Everything is compiled under the codes the draft gives the schema's
+ * extension a deployment needs and its logins' workloads' access paths, and the renames and drops `declared` declares. Everything is compiled under the codes the draft gives the schema's
  * rosters, drafted from `history` (CodesFrom: the codes `previous` records, codesFrom, wherever generate drafts), and
  * an ordered roster declared out of its codes' order is RosterReordered (installationUnder).
  */
@@ -669,7 +654,6 @@ const draftInput = Effect.fn("draftInput")(function* (
 	schema: CompiledSchema,
 	previous: PriorSnapshot,
 	history: CodesFrom,
-	abandoned: ReadonlyArray<AbandonedSchema>,
 	declared: Declarations,
 	phases: Phases
 ): Effect.fn.Return<{ readonly input: DraftInput; readonly served: ServedBasis }, CliError> {
@@ -678,7 +662,6 @@ const draftInput = Effect.fn("draftInput")(function* (
 		input: {
 			previous,
 			installation: compiled.installation,
-			abandoned,
 			declared
 		},
 		served: compiled.served
@@ -721,12 +704,10 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
 	const drafted = draftCodebook(history.previous, history.renames, rosters, history.history)
 	if (!drafted.ok) {
 		const { roster, earlier, later } = drafted.error
-		return yield* cliError(
-			new RosterReordered({ declared: schema.declared, roster, earlier, later })
-		)
+		return yield* cliError(new RosterReordered({ key: schema.key, roster, earlier, later }))
 	}
 	const codes = drafted.value
-	const refusedAt = (step: DraftRefused["step"]) => draftRefused(schema.declared, step)
+	const refusedAt = (step: DraftRefused["step"]) => draftRefused(schema.key, step)
 	/** Each login's programs, with the level its base is. */
 	const programs = Arr.map(logins, (l) => ({
 		content: l.login.base.content,
@@ -761,7 +742,7 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
 		: undefined
 	const options = completeInstallOptions(
 		owned,
-		installationsOf(owned),
+		schema.key,
 		Arr.map(logins, (l) => l.owned),
 		planned === undefined ? [] : [servedWorkloadExtension(planned.plan)],
 		codes,
@@ -803,22 +784,14 @@ const plannedUnder = Effect.fn("plannedUnder")(function* <A>(
 	schema: CompiledSchema,
 	previous: PriorSnapshot,
 	history: CodesFrom,
-	abandoned: ReadonlyArray<AbandonedSchema>,
 	declared: Declarations,
 	phases: Phases,
 	keep: (plan: SchemaPlan) => A
 ): Effect.fn.Return<A, CliError> {
-	const { input, served } = yield* draftInput(
-		schema,
-		previous,
-		history,
-		abandoned,
-		declared,
-		phases
-	)
+	const { input, served } = yield* draftInput(schema, previous, history, declared, phases)
 	const planned = yield* Effect.mapError(
 		fromEngine(phased(phases, { name: "draft", of: [] }, () => planMigration(input))),
-		draftRefused(schema.declared, "draft")
+		draftRefused(schema.key, "draft")
 	)
 	return keep({ planned, installation: input.installation, served })
 })
@@ -830,16 +803,13 @@ const plannedUnder = Effect.fn("plannedUnder")(function* <A>(
 export const plannedFrom = <A>(
 	schema: CompiledSchema,
 	previous: PriorSnapshot,
-	abandoned: ReadonlyArray<AbandonedSchema>,
 	declared: Declarations,
 	phases: Phases,
 	keep: (plan: SchemaPlan) => A
 ): Effect.Effect<A, CliError> =>
 	codesFrom(schema, previous, declared).pipe(
 		Effect.fromResult,
-		Effect.flatMap((history) =>
-			plannedUnder(schema, previous, history, abandoned, declared, phases, keep)
-		)
+		Effect.flatMap((history) => plannedUnder(schema, previous, history, declared, phases, keep))
 	)
 
 /** A planned change kept whole, to be rendered (renderedDraft). */
@@ -851,14 +821,14 @@ const wholePlan = (plan: SchemaPlan): SchemaPlan => plan
  */
 const renderedDraft = (
 	plan: SchemaPlan,
-	declaredName: string,
+	key: InstallationKey,
 	phases: Phases
 ): Effect.Effect<
 	MigrationDraft & { readonly installation: Installation; readonly served: ServedBasis },
 	CliError
 > =>
 	Effect.mapBoth(fromEngine(draftOf(plan.planned, phases)), {
-		onFailure: draftRefused(declaredName, "draft"),
+		onFailure: draftRefused(key, "draft"),
 		onSuccess: (draft) => ({ ...draft, installation: plan.installation, served: plan.served })
 	})
 
@@ -869,15 +839,14 @@ const renderedDraft = (
 export const draftSchema = (
 	schema: CompiledSchema,
 	previous: PriorSnapshot,
-	abandoned: ReadonlyArray<AbandonedSchema>,
 	declared: Declarations,
 	phases: Phases
 ): Effect.Effect<
 	MigrationDraft & { readonly installation: Installation; readonly served: ServedBasis },
 	CliError
 > =>
-	Effect.flatMap(plannedFrom(schema, previous, abandoned, declared, phases, wholePlan), (plan) =>
-		renderedDraft(plan, schema.declared, phases)
+	Effect.flatMap(plannedFrom(schema, previous, declared, phases, wholePlan), (plan) =>
+		renderedDraft(plan, schema.key, phases)
 	)
 
 /**
@@ -889,16 +858,14 @@ export const draftSchemaUnder = (
 	schema: CompiledSchema,
 	previous: PriorSnapshot,
 	history: CodesFrom,
-	abandoned: ReadonlyArray<AbandonedSchema>,
 	declared: Declarations,
 	phases: Phases
 ): Effect.Effect<
 	MigrationDraft & { readonly installation: Installation; readonly served: ServedBasis },
 	CliError
 > =>
-	Effect.flatMap(
-		plannedUnder(schema, previous, history, abandoned, declared, phases, wholePlan),
-		(plan) => renderedDraft(plan, schema.declared, phases)
+	Effect.flatMap(plannedUnder(schema, previous, history, declared, phases, wholePlan), (plan) =>
+		renderedDraft(plan, schema.key, phases)
 	)
 
 /** What generate keeps of a schema's plan: the planned draft and what its logins' served files compile over; the
@@ -917,7 +884,7 @@ export const snapshotFilesOf = (
 	schema: CompiledSchema,
 	draft: SnapshotFile
 ): Effect.Effect<SnapshotFiles, CliError> =>
-	Effect.mapError(fromEngine(writeSnapshot(draft)), draftRefused(schema.declared, "draft"))
+	Effect.mapError(fromEngine(writeSnapshot(draft)), draftRefused(schema.key, "draft"))
 
 /**
  * Stages a draft's snapshot files (snapshotFilesOf, files.ts stageSnapshotFiles), refused where snapshot.json, which an
@@ -931,11 +898,11 @@ const stagedSnapshotFiles = Effect.fn("stagedSnapshotFiles")(function* (
 ): Effect.fn.Return<ReadonlyArray<string>, CliError, FileSystem.FileSystem | Path.Path> {
 	const files = yield* snapshotFilesOf(compiled, draft)
 	yield* unsplitWithin(
-		compiled.declared,
+		compiled.key,
 		[{ file: snapshotFileName, text: files.snapshot }],
 		generatedFileMaxBytes
 	)
-	return yield* stageSnapshotFiles(compiled.declared, staging, files, generatedFileMaxBytes)
+	return yield* stageSnapshotFiles(compiled.key, staging, files, generatedFileMaxBytes)
 })
 
 /**
@@ -947,7 +914,7 @@ const stagedFolder = Effect.fn("stagedFolder")(function* (
 	staging: Staging,
 	folder: MigrationFolder
 ): Effect.fn.Return<StagedFolder, CliError, FileSystem.FileSystem | Path.Path> {
-	yield* stageFolder(schema.declared, staging, folder, generatedFileMaxBytes)
+	yield* stageFolder(schema.key, staging, folder, generatedFileMaxBytes)
 	const staged: StagedFolder = {
 		name: folder.name,
 		files: Arr.map(folder.files, (f) => f.name),
@@ -958,14 +925,6 @@ const stagedFolder = Effect.fn("stagedFolder")(function* (
 				line: m.line
 			}))
 		),
-		losses:
-			folder.meta.kind === "drafted"
-				? Arr.flatMap(folder.meta.files, (f) =>
-						Arr.flatMap(f.steps, (s) =>
-							s.kind === "loss" ? [{ file: f.name, loses: lossText(s.loses) }] : []
-						)
-					)
-				: [],
 		locks:
 			folder.meta.kind === "drafted"
 				? Arr.map(folder.meta.files, (f) => ({ file: f.name, locks: f.locks }))
@@ -1003,7 +962,7 @@ const renderedFolder = Effect.fn("renderedFolder")(function* (
 		return { kind: "none" }
 	}
 	const rendered = yield* fromEngine(renderMigration(planned, naming, next, phases)).pipe(
-		Effect.mapError(draftRefused(schema.declared, "draft"))
+		Effect.mapError(draftRefused(schema.key, "draft"))
 	)
 	/** The crossing's folder first, where the draft has one, then the draft's own, in chain order. */
 	const crossing =
@@ -1064,7 +1023,7 @@ const runtimeSnapshot = (
 	draft: SnapshotFile
 ): Effect.Effect<DecodedSnapshot, CliError> =>
 	Effect.mapBoth(fromEngine(writeRuntimeSnapshot(draft)), {
-		onFailure: draftRefused(schema.declared, "draft"),
+		onFailure: draftRefused(schema.key, "draft"),
 		onSuccess: (text) => {
 			const read = readJson(text)
 			if (!read.ok) {
@@ -1148,7 +1107,7 @@ const servedEntries = Effect.fn("eachServedFile")(function* <A, E, R>(
 				}
 				return cliError(
 					new ServedRefused({
-						declared: schema.declared,
+						key: schema.key,
 						login: login.login.desc.name,
 						place: refusal.place,
 						error: refusal.error
@@ -1297,7 +1256,7 @@ const stageServed =
 	(entry: ServedEntry): Effect.Effect<LoginStaged, CliError, FileSystem.FileSystem | Path.Path> =>
 		Effect.gen(function* () {
 			yield* unsplitWithin(
-				schema.declared,
+				schema.key,
 				Arr.flatMap(loginFileKinds, (kind) => {
 					const file = loginText(schema, entry, kind)
 					return file.kind === "none"
@@ -1319,7 +1278,7 @@ const stageServed =
 						: yield* Effect.mapError(matchesFile(path, text), (cause) =>
 								cliError(
 									new TreeUnread({
-										declared: schema.declared,
+										key: schema.key,
 										directory: schema.directory,
 										failure: fileFailure(cause, schema.directory)
 									})
@@ -1328,7 +1287,7 @@ const stageServed =
 				if (parting.kind === "same") {
 					return "same" as const
 				}
-				yield* stageLoginFile(schema.declared, kind, staging, entry.login, text)
+				yield* stageLoginFile(schema.key, kind, staging, entry.login, text)
 				return "staged" as const
 			})
 			return {
@@ -1399,7 +1358,7 @@ const committedState = Effect.fn("committedState")(function* (
 	schema: ConfiguredSchema,
 	listing: MigrationsListing
 ) {
-	const tree = yield* readSchemaTree(schema.declared, schemaDirectory(listing, schema))
+	const tree = yield* readSchemaTree(schema.key, schemaDirectory(listing, schema))
 	const committed = yield* draftedCommitted(schema, tree)
 	const chain = yield* continuedChain(schema, tree, committed.snapshot)
 	const next = ordinalAfter(chain.ordinals)
@@ -1407,8 +1366,7 @@ const committedState = Effect.fn("committedState")(function* (
 })
 
 /**
- * One schema's draft over the run's listing of the migrations directory (files.ts listMigrations) and the schemas a
- * first draft abandons (abandonedSchemas), every file of it staged as it is made in a staging area of the scope's
+ * One schema's draft over the run's listing of the migrations directory (files.ts listMigrations), every file of it staged as it is made in a staging area of the scope's
  * (files.ts stagingArea), made once the schema's directory is read, so a directory the reading refuses is refused as it
  * is (StagedDraft); nothing is put in place.
  */
@@ -1416,21 +1374,20 @@ const draftFor = Effect.fn("draftFor")(function* (
 	config: LoadedConfig,
 	schema: ConfiguredSchema,
 	options: GenerateOptions,
-	listing: MigrationsListing,
-	abandoned: ReadonlyArray<AbandonedSchema>
+	listing: MigrationsListing
 ): Effect.fn.Return<StagedDraft, CliError, FileSystem.FileSystem | Path.Path | Scope.Scope> {
 	const { committed, next, logins } = yield* committedState(schema, listing)
-	const staging = yield* stagingArea(schema.declared, schema.directory, config.migrations)
+	const staging = yield* stagingArea(schema.key, schema.directory, config.migrations)
 	const previous = committed.snapshot
 	const mode = options.mode
 	if (mode.kind === "custom") {
 		if (previous.kind === "empty") {
-			return yield* cliError(new CustomBeforeInstall({ declared: schema.declared }))
+			return yield* cliError(new CustomBeforeInstall({ key: schema.key }))
 		}
 		const folder = yield* fromEngine(
 			customMigration({ snapshot: previous, name: mode.name, ordinal: next })
 		).pipe(
-			Effect.mapError(draftRefused(schema.declared, "custom")),
+			Effect.mapError(draftRefused(schema.key, "custom")),
 			Effect.flatMap((made) => stagedFolder(schema, staging, made))
 		)
 		return {
@@ -1446,14 +1403,7 @@ const draftFor = Effect.fn("draftFor")(function* (
 		phased(options.phases, { name: "build", of: [] }, () => compileSchema(schema))
 	)
 	const generated = yield* Effect.flatMap(
-		plannedFrom(
-			compiled,
-			previous,
-			previous.kind === "empty" ? abandoned : [],
-			mode.declared,
-			options.phases,
-			generateKeeps
-		),
+		plannedFrom(compiled, previous, mode.declared, options.phases, generateKeeps),
 		stagedOver(schema, compiled, staging, logins, mode.naming, next, options.phases)
 	)
 	const { served } = generated
@@ -1486,51 +1436,6 @@ const draftFor = Effect.fn("draftFor")(function* (
 	} satisfies StagedDraft
 })
 
-/**
- * The schemas a schema's first draft abandons: each directory of the migrations directory as its listing found it
- * (files.ts listMigrations), holding a snapshot.json, of a schema the configuration no longer lists. A schema renamed
- * in code is a new PostgreSQL schema, which the draft creates empty, and the old one is never migrated again; only the
- * reviewer knows which was meant, so the draft starts the schema under the loss of their rows, a decision the reviewer
- * makes (diff/plan.ts Loss). The run reads them once, for every schema's first draft (generateMigrations).
- */
-const abandonedSchemas = Effect.fn("abandonedSchemas")(
-	function* (
-		config: LoadedConfig,
-		listing: MigrationsListing
-	): Effect.fn.Return<
-		ReadonlyArray<AbandonedSchema>,
-		PlatformError.PlatformError,
-		FileSystem.FileSystem | Path.Path
-	> {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
-		const configured = new Set<string>(Arr.map(config.schemas, (s) => s.ident))
-		const abandoned: Array<AbandonedSchema> = []
-		for (const entry of listing) {
-			if (
-				entry.kind === "directory" &&
-				!configured.has(entry.name) &&
-				(yield* fs.exists(path.join(entry.path, snapshotFileName)))
-			) {
-				abandoned.push({
-					schema: entry.name,
-					directory: path.relative(config.directory, entry.path)
-				})
-			}
-		}
-		return abandoned
-	},
-	(effect, config) =>
-		Effect.mapError(effect, (cause) =>
-			cliError(
-				new MigrationsUnread({
-					directory: config.migrations,
-					failure: fileFailure(cause, config.migrations)
-				})
-			)
-		)
-)
-
 /** Puts a staged draft in place: its folder whole, then its snapshot, then its served files and OpenAPI documents. */
 const commitDraft = Effect.fn("commitDraft")(function* (
 	draft: StagedDraft,
@@ -1540,7 +1445,7 @@ const commitDraft = Effect.fn("commitDraft")(function* (
 	const schemaWritten = yield* commitSchemaDraft(draft, placed)
 	const files = yield* Effect.forEach(loginFileKinds, (kind) =>
 		commitLoginFiles(
-			schema.declared,
+			schema.key,
 			kind,
 			draft.staging,
 			draft.served[kind].write,
@@ -1552,8 +1457,7 @@ const commitDraft = Effect.fn("commitDraft")(function* (
 	const removed = Arr.flatMap(files, (f) => f.removed)
 	return {
 		...schemaWritten,
-		schema: schema.declared,
-		ident: schema.ident,
+		key: schema.key,
 		fingerprint: draft.fingerprint,
 		served: written,
 		unserved: removed
@@ -1565,41 +1469,39 @@ const commitSchemaDraft = Effect.fn("commitSchemaDraft")(function* (
 	draft: StagedDraft,
 	placed: Placed
 ): Effect.fn.Return<Written, CliError, FileSystem.FileSystem | Path.Path> {
-	const declared = draft.schema.declared
+	const key = draft.schema.key
 	switch (draft.kind) {
 		case "unchanged":
 			return { kind: "unchanged" }
 		case "rederived":
 			return {
 				kind: "rederived",
-				snapshotPaths: yield* commitSnapshotFiles(declared, draft.staging, draft.manifest, placed)
+				snapshotPaths: yield* commitSnapshotFiles(key, draft.staging, draft.manifest, placed)
 			}
 		case "custom": {
 			const [folder] = draft.folders
 			return {
 				kind: "custom",
-				folders: [
-					{ folder, path: yield* commitFolder(declared, draft.staging, folder.name, placed) }
-				]
+				folders: [{ folder, path: yield* commitFolder(key, draft.staging, folder.name, placed) }]
 			}
 		}
 		case "drafted":
 			return {
 				kind: "drafted",
 				folders: yield* Effect.forEach(draft.folders, (folder) =>
-					Effect.map(commitFolder(declared, draft.staging, folder.name, placed), (path) => ({
+					Effect.map(commitFolder(key, draft.staging, folder.name, placed), (path) => ({
 						folder,
 						path
 					}))
 				),
-				snapshotPaths: yield* commitSnapshotFiles(declared, draft.staging, draft.manifest, placed)
+				snapshotPaths: yield* commitSnapshotFiles(key, draft.staging, draft.manifest, placed)
 			}
 	}
 })
 
 /**
  * Every selected schema drafted, over the migrations directory listed once as the run starts (files.ts listMigrations)
- * and the schemas a first draft abandons read once off that listing (abandonedSchemas), each in a staging area of its
+ * each in a staging area of its
  * own (files.ts stagingArea), each file staged as its text is made, then every draft put in place, schema by schema,
  * once every one has drafted: a schema the compiler refuses leaves no file of any schema in place, and the staging
  * areas are removed as the command ends, whatever it did.
@@ -1613,15 +1515,14 @@ export const generateMigrations = Effect.fn("generate")(function* (
 	FileSystem.FileSystem | Path.Path
 > {
 	const listing = yield* listMigrations(config.migrations)
-	const abandoned = yield* abandonedSchemas(config, listing)
 	return yield* Effect.scoped(
 		Effect.gen(function* () {
 			const drafts: Array<StagedDraft> = []
 			for (const s of options.schemas) {
 				const draft = yield* phasedEffect(
 					options.phases,
-					{ name: "schema", of: [s.declared] },
-					draftFor(config, s, options, listing, abandoned)
+					{ name: "schema", of: [s.key] },
+					draftFor(config, s, options, listing)
 				)
 				drafts.push(draft)
 			}
@@ -1630,7 +1531,7 @@ export const generateMigrations = Effect.fn("generate")(function* (
 			for (const d of drafts) {
 				const report = yield* phasedEffect(
 					options.phases,
-					{ name: "write", of: [d.schema.declared] },
+					{ name: "write", of: [d.schema.key] },
 					commitDraft(d, placed)
 				)
 				reports.push(report)

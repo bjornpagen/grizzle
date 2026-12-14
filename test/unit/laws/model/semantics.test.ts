@@ -22,6 +22,7 @@ import { installOptions } from "#compiler/physical/install/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { closed, closedRelation, f } from "#test/support/fixtures/ir/desc.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { rostersSpace, type SemanticsFeature } from "#test/unit/laws/model/semantics.fixtures.ts"
 import { modelOf, schemaOf } from "#test/unit/laws/model/support.ts"
@@ -89,7 +90,7 @@ export const aSchemaThatStatesNoLawCompilesRostersAndClosedRelationsToNaturalsLa
 					)
 					assert.deepEqual([m.constraints, m.migrationLaws], [[], []])
 					const owned = owning(desc)
-					succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+					succeeded(fixtureInstallation(owned, installOptions(owned, testKey, "pinned")))
 				})
 			}),
 		oracle: {

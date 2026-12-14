@@ -9,7 +9,7 @@ import {
 import { type PlanAdvice, servedCarrierUnder } from "#compiler/core/advice.ts"
 import { catchCompileError, settled } from "#compiler/core/canonical.ts"
 import { CompileError } from "#compiler/core/errors.ts"
-import { type HeldName, identifierOf } from "#compiler/core/identity.ts"
+import { type HeldName, identifierOf, type InstallationKey } from "#compiler/core/identity.ts"
 import type { LawId, SchemaFingerprint } from "#compiler/core/ids.ts"
 import { Lazy } from "#compiler/core/lazy.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -184,6 +184,8 @@ interface SchemaArtifactOptions {
 	 * what carries a read's index (core/advice.ts servedCarrierUnder).
 	 */
 	readonly planAdvice: PlanAdvice
+	/** The key of the installation its statements name (core/identity.ts InstallationKey), which names every schema. */
+	readonly key: InstallationKey
 }
 
 /**
@@ -293,7 +295,7 @@ export const schemaArtifacts = (
 ): Result.Result<SchemaArtifacts, CompileError> => {
 	const over = (model: LawModel) =>
 		Result.flatMap(basisOf(model, options.codes), (basis) =>
-			baseArtifacts(basis, unserved, options.planAdvice)
+			baseArtifacts(basis, unserved, options.planAdvice, options.key)
 		)
 	switch (schema.kind) {
 		case "built":
@@ -339,12 +341,13 @@ export interface PlannedFacts {
 export const plannedArtifacts = <S extends ParamSource>(
 	basis: PlanBasis,
 	params: S,
-	planAdvice: PlanAdvice
+	planAdvice: PlanAdvice,
+	key: InstallationKey
 ): Result.Result<
 	{ readonly artifacts: RealityArtifacts<S>; readonly facts: PlannedFacts },
 	CompileError
 > =>
-	Result.map(planInstallation(basis, freshPlanSettings(basis.owned), params), (plan) => {
+	Result.map(planInstallation(basis, freshPlanSettings(key), params), (plan) => {
 		const artifacts: RealityArtifacts<S> = {
 			params,
 			owned: plan.owned,
@@ -379,9 +382,10 @@ export const plannedArtifacts = <S extends ParamSource>(
 export const baseArtifacts = <S extends ParamSource>(
 	basis: PlanBasis,
 	params: S,
-	planAdvice: PlanAdvice
+	planAdvice: PlanAdvice,
+	key: InstallationKey
 ): Result.Result<RealityArtifacts<S>, CompileError> =>
-	Result.map(plannedArtifacts(basis, params, planAdvice), (planned) => planned.artifacts)
+	Result.map(plannedArtifacts(basis, params, planAdvice, key), (planned) => planned.artifacts)
 
 const reality: RealityArtifactsWorld = Object.freeze({ kind: "reality" })
 

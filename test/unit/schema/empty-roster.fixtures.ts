@@ -6,7 +6,6 @@ import { array, boolean, element, type Gen, subarray } from "@bjornpagen/testing
 import { Array as Arr, Effect, Option } from "effect"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import type { CodecFault } from "#compiler/core/errors.ts"
-import { identity } from "#compiler/core/identity.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
@@ -29,7 +28,8 @@ import {
 	fixtureInstallation
 } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
+import { parsedName } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
 import { compiledLogin } from "#test/support/served-login.ts"
 
@@ -112,10 +112,10 @@ export const compiledCase = (drawn: RosterCase): CompiledCase => {
 		"the read of none of the roster's handles, `.where(Logic.or([]))`"
 	)
 	succeeded(
-		fixtureInstallation(owning(value), {
-			...installOptions(owning(value), "pinned"),
-			levels: [identity.schema(parsedSchemaName("registry"))]
-		}),
+		fixtureInstallation(
+			owning(value),
+			installOptions(owning(value), parsedKey("registry"), "pinned")
+		),
 		"the registry's installation"
 	)
 	const codec = defined(

@@ -24,6 +24,7 @@ import {
 	testCompile
 } from "#test/support/compile.ts"
 import { decodedSchema } from "#test/support/fixtures/ir/desc.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { fullDataSwarm, resolveSchema, schemaDesc } from "#test/support/oracle/gen/schema.ts"
 import {
 	type Arm,
@@ -116,7 +117,8 @@ export const theArtifactsOfASchemaAreOneValueWhicheverInputReachesTheSchemaUnder
 						const owned = ownedSubjectOf(s)
 						const options = {
 							codes: firstCodebook(rostersOf(owned)),
-							planAdvice: "pinned" as const
+							planAdvice: "pinned" as const,
+							key: testKey
 						}
 						const artifactsOf = (arm: Arm) =>
 							succeeded(
@@ -147,14 +149,14 @@ export const theArtifactsOfASchemaAreOneValueWhicheverInputReachesTheSchemaUnder
 							owned.fingerprint,
 							`${s.label} through ${first}: artifacts of another Owned`
 						)
-						const declared = installOptions(owned, "pinned")
-						assert.equal(a.names.root, declared.levels[0].identifier)
-						assert.equal<string>(a.names.schema, internalsSchema(declared.levels[0].identifier))
+						const declared = installOptions(owned, testKey, "pinned")
+						assert.equal(a.names.key, declared.key)
+						assert.equal<string>(a.names.schema, internalsSchema(declared.key))
 						assert.equal<string>(a.names.vectorSchema, declared.vectorSchema)
 					}),
 			oracle: {
 				kind: "universal",
-				name: "a schema's artifacts are one value whichever input reaches it, under its declared levels' names"
+				name: "a schema's artifacts are one value whichever input reaches it, under its installation key's names"
 			},
 			box: "each fixture schema through every ordered pair of its built value, its Owned and its description",
 			kept: [],

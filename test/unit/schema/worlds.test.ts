@@ -44,6 +44,7 @@ import {
 import type { AnyRole } from "#compiler/types/schema/world.ts"
 import { refused, succeeded, throwsRefused } from "#test/support/assert.ts"
 import { queryFromDesc } from "#test/support/describe.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { buildSchema, caseSketchGen } from "#test/support/pg/derived/oracle/gen.ts"
 import { pickFrom, pickGen } from "#test/support/pick.ts"
 import { type DrawnRoster, fieldOf } from "#test/support/unit/schema/field-sketch.ts"
@@ -285,7 +286,7 @@ export const queryEntryTotalityAdmitsEveryDefinitionAProgramAdmitsAsAQueryEntryA
 				return yield* Effect.sync(() => {
 					const d = pickFrom(nonEmpty(gen.derived, "a derived relation"), at)
 					const definition = d.value.definition
-					succeeded(lowerQuery(definition), `${d.name} as a program`)
+					succeeded(lowerQuery(definition, testKey), `${d.name} as a program`)
 					if (d.form === "union") {
 						k.note("a union")
 					}
@@ -318,7 +319,8 @@ export const queryEntryTotalityAdmitsEveryDefinitionAProgramAdmitsAsAQueryEntryA
 							queryOver(entries).rule((r: RuleValue) => {
 								const vars = varsOver(entry, "entry")
 								return r.match(entry, vars).find(vars)
-							})
+							}),
+							testKey
 						),
 						`${d.name} in a query entry`
 					)

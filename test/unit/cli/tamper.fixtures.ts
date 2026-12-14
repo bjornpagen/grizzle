@@ -1,7 +1,7 @@
 /** What the properties of tamper.test.ts read: its spaces, models and helpers. */
 
 import { assert, assertVariant, containsEqual, defined } from "@bjornpagen/testing/assert"
-import { boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { boolean, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import {
 	Array as Arr,
@@ -22,7 +22,6 @@ import type { refusalText } from "#cli/refusals.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import { formatOf } from "#compiler/core/format-version.ts"
 import { formatKey } from "#compiler/core/format.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
 import {
@@ -37,7 +36,6 @@ import { defineConfig } from "#index.ts"
 import { failed, succeeded } from "#test/support/assert.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { migrationFolders } from "#test/support/migrate/kit.ts"
 import {
 	cli,
@@ -151,8 +149,12 @@ const contents = (dir: string) =>
 		return out
 	})
 
-const schemaDir = `migrations/${identifierOf(identity.schema(parsedSchemaName("TamperShop")))}`
-const otherSchema = identifierOf(identity.schema(parsedSchemaName("TamperOther")))
+/** The installation every case tampers with, its key its spec's name (test/support/pg/cli/support.ts configOf), and its
+ * migrations directory. */
+const shopKey = "tampershop"
+const schemaDir = `migrations/${shopKey}`
+/** Another installation, whose committed files a case copies in. */
+const otherKey = "tamperother"
 
 /** A path's last segment: the entry a refusal reads a folder at. */
 const lastSegment = (path: string): string =>
@@ -168,7 +170,7 @@ type TreeKind = TreeRefused["fault"]["kind"]
  * by its path is its last segment.
  */
 type Named =
-	| { readonly tag: "SnapshotForeign"; readonly schemaName: string }
+	| { readonly tag: "SnapshotForeign"; readonly found: string }
 	| { readonly tag: "MetaFormat"; readonly folder: string }
 	| {
 			readonly tag: "ChainRefused"
@@ -283,7 +285,7 @@ const strayAt = (fault: TreeRefused["fault"]): Named => {
 const namedOf = (reason: CliError["reason"]): Named => {
 	switch (reason._tag) {
 		case "SnapshotForeign":
-			return { tag: reason._tag, schemaName: reason.found.schemaName }
+			return { tag: reason._tag, found: reason.found }
 		case "MetaFormat":
 			return { tag: reason._tag, folder: reason.folder }
 		case "ChainRefused":
@@ -293,13 +295,13 @@ const namedOf = (reason: CliError["reason"]): Named => {
 		case "ArgumentsRefused":
 		case "MigrationNameRefused":
 		case "DeclarationRefused":
-		case "SchemaChoiceRefused":
+		case "InstallationChoiceRefused":
 		case "ConfigMissing":
 		case "ConfigUnloaded":
 		case "ExportRefused":
 		case "ConfigReadsGenerated":
 		case "InstallationsUnloaded":
-		case "AbandonedInstallation":
+		case "DirectoryUnkeyed":
 		case "CommittedFilesRefused":
 		case "SchemaClaimed":
 		case "SettingRefused":
@@ -377,7 +379,7 @@ const customFork = (committed: Committed, into: string) =>
 			const ws = yield* workspace("fork")
 			yield* fs.copy(committed.one, ws, { overwrite: true })
 			yield* writeConfig(ws, {
-				schemas: [{ name: "TamperShop", fixture: "shop", version: 1, workload: "none" }],
+				schemas: [{ name: shopKey, fixture: "shop", version: 1, workload: "none" }],
 				connection: unconnected
 			})
 			const forked = yield* cli(ws, ["generate", configName, "--custom", "--name", "a"])
@@ -405,12 +407,12 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 		const newestMeta = `${schemaDir}/${newest}/${metaFileName}`
 		switch (c.kind) {
 			case "snapshot of another schema": {
-				const others = `${committed.other}/migrations/${otherSchema}`
+				const others = `${committed.other}/migrations/${otherKey}`
 				yield* fs.copyFile(`${others}/${snapshotFileName}`, snapshot)
 				yield* fs.copyFile(`${others}/${manifestFileName}`, manifest)
 				const tampered: Tampered = {
 					stage: "snapshot",
-					named: { tag: "SnapshotForeign", schemaName: "TamperOther" },
+					named: { tag: "SnapshotForeign", found: otherKey },
 					finding: { kind: "unreadableSnapshot", where: `${schemaDir}/${snapshotFileName}` }
 				}
 				return tampered
@@ -486,13 +488,10 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 			case "meta.json of another schema": {
 				const text = yield* fs.readFileString(meta)
 				const read = succeeded(decodeMeta(chunked(text)))
-				yield* fs.writeFileString(
-					meta,
-					joined(succeeded(writeMeta({ ...read, schema: otherSchema })))
-				)
+				yield* fs.writeFileString(meta, joined(succeeded(writeMeta({ ...read, schema: otherKey }))))
 				const tampered: Tampered = {
 					stage: "snapshot",
-					named: { tag: "ChainRefused", fault: "foreignMeta", folder: newest, schema: otherSchema },
+					named: { tag: "ChainRefused", fault: "foreignMeta", folder: newest, schema: otherKey },
 					finding: { kind: "unreadableMeta", where: newestMeta }
 				}
 				return tampered
@@ -622,7 +621,7 @@ export const tampered = (x: Case, committed: Committed) =>
 			yield* writeConfig(ws, {
 				schemas: [
 					{
-						name: "TamperShop",
+						name: shopKey,
 						fixture: "shop",
 						version: x.folders === 1 ? 2 : 1,
 						workload: "none"
@@ -697,9 +696,9 @@ export const committedNeed = {
 	open: Effect.gen(function* () {
 		const base = yield* workspace("tamper")
 		const committed = {
-			one: yield* drafted(base, "one", "TamperShop", [1]),
-			two: yield* drafted(base, "two", "TamperShop", [1, 2]),
-			other: yield* drafted(base, "other", "TamperOther", [1])
+			one: yield* drafted(base, "one", shopKey, [1]),
+			two: yield* drafted(base, "two", shopKey, [1, 2]),
+			other: yield* drafted(base, "other", otherKey, [1])
 		}
 		return committed
 	}).pipe(
@@ -716,35 +715,22 @@ export const committedNeed = {
 
 /**
  * A meta.json edited by hand under the seal grizzle wrote for it, as each of its readers meets it: one statement's
- * recorded digest changed, or the text of a decision, the loss a schema's first migration records beside an abandoned
- * schema, changed.
+ * recorded digest changed.
  */
-export type MetaEdit = "a digest changed" | "a decision's text changed"
+export type MetaEdit = "a digest changed"
 
-export const metaEdits: Arr.NonEmptyReadonlyArray<MetaEdit> = [
-	"a digest changed",
-	"a decision's text changed"
-]
+export const metaEdits: Arr.NonEmptyReadonlyArray<MetaEdit> = ["a digest changed"]
 
-/** What a decision's text is edited by: words, a comment or whitespace written after it. */
-const decisionSuffixes: Arr.NonEmptyReadonlyArray<string> = [
-	' AUTHORIZATION "edited"',
-	" -- edited",
-	"  "
-]
-
-/** Where a case edits a meta.json each way (MetaEdit): the digest step it changes, by its place among the record's
- * digest steps (modulo their count), and the hex digit of it it changes; and what it writes after a decision's text. */
+/** Where a case edits a meta.json: the digest step it changes, by its place among the record's digest steps (modulo
+ * their count), and the hex digit of it it changes. */
 interface MetaEditCase {
 	readonly step: number
 	readonly digit: number
-	readonly suffix: string
 }
 
 export const metaEditGen: Gen<MetaEditCase> = (source) => ({
 	step: source.draw(int(0, 255)),
-	digit: source.draw(int(0, 63)),
-	suffix: source.draw(element(decisionSuffixes))
+	digit: source.draw(int(0, 63))
 })
 
 /** A recorded digest with its digit at `at` changed, to 1 where it is 0 and to 0 otherwise: another digest of the same
@@ -752,45 +738,35 @@ export const metaEditGen: Gen<MetaEditCase> = (source) => ({
 const otherDigest = (digest: string, at: number): string =>
 	`${Str.slice(0, at)(digest)}${Str.slice(at, at + 1)(digest) === "0" ? "1" : "0"}${Str.slice(at + 1)(digest)}`
 
-/** A meta's value with `edit` made where `e` places it, the step of its record it names, which its record must hold. */
-const editedMeta = (meta: MigrationMeta, edit: MetaEdit, e: MetaEditCase): unknown => {
+/** A meta's value with its digest step at `e`'s place changed, which its record must hold. */
+const editedMeta = (meta: MigrationMeta, e: MetaEditCase): unknown => {
 	assertVariant(meta, "kind", "drafted", "a drafted folder's meta")
 	const digests = Arr.flatMap(meta.files, (f) => Arr.filter(f.steps, (s) => s.kind === "digest"))
 	assert.ok(Arr.isReadonlyArrayNonEmpty(digests), "the record holds a digest")
 	const target = digests[e.step % digests.length]
-	let decided = false
 	const files = Arr.map(meta.files, (f) => ({
 		...f,
-		steps: Arr.map(f.steps, (s): unknown => {
-			if (edit === "a digest changed" && s.kind === "digest" && s === target) {
-				return { kind: "digest", digest: otherDigest(s.digest, e.digit) }
-			}
-			if (edit === "a decision's text changed" && s.kind === "loss" && !decided) {
-				decided = true
-				return { ...s, statement: `${s.statement}${e.suffix}` }
-			}
-			return s
-		})
+		steps: Arr.map(f.steps, (s): unknown =>
+			s.kind === "digest" && s === target
+				? { kind: "digest", digest: otherDigest(s.digest, e.digit) }
+				: s
+		)
 	}))
-	assert.ok(edit === "a digest changed" || decided, "the record holds a decision")
 	return { ...meta, files }
 }
 
-/** A drafted directory whose one folder holds a decision: TamperShop's first migration, drafted beside TamperOther's
- * directory, which the configuration no longer lists, so the folder records the loss of TamperOther's rows. */
+/** A drafted directory: the tampered installation's first migration. */
 const decidedDraft = (base: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const dir = `${base}/decided`
 		yield* fs.makeDirectory(dir)
-		for (const name of ["TamperOther", "TamperShop"]) {
-			yield* writeConfig(dir, {
-				schemas: [{ name, fixture: "shop", version: 1, workload: "none" }],
-				connection: unconnected
-			})
-			const generated = yield* cli(dir, ["generate", configName])
-			assert.equal(generated.code, 0, `${name} drafts`)
-		}
+		yield* writeConfig(dir, {
+			schemas: [{ name: shopKey, fixture: "shop", version: 1, workload: "none" }],
+			connection: unconnected
+		})
+		const generated = yield* cli(dir, ["generate", configName])
+		assert.equal(generated.code, 0, `${shopKey} drafts`)
 		return dir
 	})
 
@@ -818,7 +794,7 @@ export const decidedNeed = {
  * connects (files-check.ts checkFiles), each finding `unreadableMeta` at the folder's meta.json, and migrate itself refused
  * before connecting; and the lock report (cli/locks.ts migrationLocks), refused. The copy as drafted is read by every one of them first.
  */
-export const metaEdited = (edit: MetaEdit, e: MetaEditCase, decided: string) =>
+export const metaEdited = (e: MetaEditCase, decided: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
@@ -839,22 +815,23 @@ export const metaEdited = (edit: MetaEdit, e: MetaEditCase, decided: string) =>
 			const { seal } = trustedJson<{ readonly seal: string }>(text)
 			yield* fs.writeFileString(
 				meta,
-				jsonText(
-					trusted<Json>({ [formatKey]: formatOf.meta, meta: editedMeta(original, edit, e), seal })
-				)
+				jsonText(trusted<Json>({ [formatKey]: formatOf.meta, meta: editedMeta(original, e), seal }))
 			)
 			const spec = yield* Effect.orDie(specConfig(ws))
 			const read = yield* resolvedConfig(defineConfig(spec), `${ws}/${configName}`)
 			const resolved = succeeded(read, "the configuration")
 			const unreadable: Named = { tag: "ChainRefused", fault: "unreadableMeta", folder }
 			const generated = (yield* cli(ws, ["generate", configName])).report
-			assert.ok(generated.outcome === "refused", `${edit}: generate ${generated.outcome}`)
+			assert.ok(generated.outcome === "refused", `a digest changed: generate ${generated.outcome}`)
 			const refusal = generated.refusal
-			assert.ok(refusal instanceof CliError, `${edit}: generate refused by ${refusal._tag}`)
+			assert.ok(
+				refusal instanceof CliError,
+				`a digest changed: generate refused by ${refusal._tag}`
+			)
 			assert.deepEqual(
 				{ stage: refusal.stage, named: namedOf(refusal.reason) },
 				{ stage: "snapshot", named: unreadable },
-				`${edit}: generate`
+				`a digest changed: generate`
 			)
 			const finding: Finding = { kind: "unreadableMeta", where: metaWhere }
 			const [checked] = yield* Effect.orDie(check(resolved, ws, silentPhases))
@@ -868,27 +845,27 @@ export const metaEdited = (edit: MetaEdit, e: MetaEditCase, decided: string) =>
 				containsEqual(
 					Arr.map(findings, (f) => ({ kind: f.kind, where: entryOf(f.where) })),
 					finding,
-					`${edit}: ${reader}`
+					`a digest changed: ${reader}`
 				)
 			}
 			const migrated = (yield* cli(ws, ["migrate", configName, "--lock-wait", "0"])).report
-			assert.ok(migrated.outcome === "refused", `${edit}: migrate ${migrated.outcome}`)
+			assert.ok(migrated.outcome === "refused", `a digest changed: migrate ${migrated.outcome}`)
 			const committedRefusal = migrated.refusal
 			assert.ok(
 				committedRefusal instanceof CliError &&
 					committedRefusal.reason._tag === "CommittedFilesRefused",
-				`${edit}: migrate refused before connecting by ${committedRefusal._tag}`
+				`a digest changed: migrate refused before connecting by ${committedRefusal._tag}`
 			)
-			assert.equal(migrated.code, 1, `${edit}: migrate's status`)
+			assert.equal(migrated.code, 1, `a digest changed: migrate's status`)
 			containsEqual(
 				Arr.map(committedRefusal.reason.findings, (f) => ({
 					kind: f.kind,
 					where: entryOf(f.where)
 				})),
 				finding,
-				`${edit}: migrate's refusal`
+				`a digest changed: migrate's refusal`
 			)
 			const edited = yield* Effect.result(locks)
-			failed(edited, `${edit}: the lock report reads it`)
+			failed(edited, `a digest changed: the lock report reads it`)
 		})
 	)

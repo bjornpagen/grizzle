@@ -15,6 +15,7 @@ import { check, contained, derived, on, relation, schema } from "#compiler/publi
 import { str } from "#compiler/public/text.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The stored text types an operand is drawn of: any text of a byte bound, and patterns with and without white space. */
@@ -157,5 +158,5 @@ const schemaOf = (c: PersistentTextCase) => {
 /** The installation of the case's schema, as grizzle generate compiles a fresh one. */
 export const installed = (c: PersistentTextCase): Result.Result<Installation, CompileError> => {
 	const owned = owning(schemaOf(c))
-	return fixtureInstallation(owned, installOptions(owned, "pinned"))
+	return fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 }

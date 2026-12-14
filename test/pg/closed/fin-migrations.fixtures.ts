@@ -20,7 +20,7 @@ import { closedId, natural, slot, int4 } from "#compiler/public/fields.ts"
 import { closed, contained, on, relation, schema, slots } from "#compiler/public/schema.ts"
 import { migrated } from "#test/support/installed.ts"
 import { sameIdentity, type ValueIdentity } from "#test/support/kernel/identity.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -304,7 +304,7 @@ export const finCase = (h: History, c: Case<FinFeature>) =>
 			declared: (v) => declaredAt(h, stages, v),
 			observe: Option.some((v: number, owner: RawSession) =>
 				Effect.gen(function* () {
-					const schemaIdent = identifierOf(identity.schema(parsedSchemaName(schemaName)))
+					const schemaIdent = identifierOf(keyedSchema(parsedKey(schemaName), schemaName))
 					const table = (r: string) => `${quoteIdent(schemaIdent)}.${quoteIdent(tableOf(r))}`
 					/**
 					 * The functions a relation's CHECK reads, each with `what` of it: the ones its constraints depend on, and

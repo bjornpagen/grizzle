@@ -16,6 +16,7 @@ import type { FromSource, Insert, ObjectName, SqlStatement } from "#compiler/sql
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
 
@@ -138,7 +139,9 @@ const storedReadOf = (
 /** Every read of a head's table in a routine `shape`'s installation creates, at any depth of its body. */
 export const headReadsOf = (shape: Shape): ReadonlyArray<HeadRead> => {
 	const owned = owning(schemaOf(shape))
-	const { statements } = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const { statements } = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	const heads = headsIn(statements)
 	return Arr.flatMap(statements, (s) => {
 		if (s.kind !== "createFunction" || s.security !== "DEFINER") {
@@ -193,7 +196,9 @@ class InsertsWalk extends Transform {
 /** Every routine of `shape`'s installation that inserts into a head's table (HeadWriter). */
 export const headWritersOf = (shape: Shape): ReadonlyArray<HeadWriter> => {
 	const owned = owning(schemaOf(shape))
-	const { statements } = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const { statements } = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	const heads = headsIn(statements)
 	return Arr.flatMap(statements, (s) => {
 		if (s.kind !== "createFunction") {

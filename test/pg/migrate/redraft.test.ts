@@ -3,7 +3,7 @@
  * apply.ts): the folder drafted again under its name after some of its files committed, the regeneration keeping, or
  * not, the folder's source, its file count and its completed files byte for byte.
  *
- * A case draws a folder of the shop chain (Shop v1 to v3 from the empty snapshot beside an abandoned schema), whether
+ * A case draws a folder of the shop chain (Shop v1 to v3 from the empty snapshot), whether
  * the folder holds a file after its drafted ones in its started draft and its regeneration alike, how many of its files
  * commit before a refused file stops it, a regeneration of it, whether the regeneration holds a file more, and whether
  * the regeneration's next file is refused once. Every regeneration is a real draft, reviewed as the chain's

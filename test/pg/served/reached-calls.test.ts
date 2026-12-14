@@ -73,7 +73,7 @@ export const aRoleMayExecuteExactlyTheDeclaredFunctionsItsProgramsReachThroughEv
 						})
 						const installed = generated.installed
 						yield* loadMigrated(installed, factsOf(c))
-						const world = worldOf(c, installed.declared)
+						const world = worldOf(c, installed.key)
 						const s = yield* Substrate
 						const stored = (relation: string) =>
 							installed.installation.checked.holding(relation)?.kind === "stored"

@@ -86,7 +86,7 @@ export const runPlain = (c: PlainCase, noteReached: (f: PlainFeature) => void) =
 				writes: { Note: "insert", Tag: "insert" },
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			if (c.stored > 0) {
 				yield* applied(db, insertOf(S, c.into, c.stored), {}, "accepted", "the stored rows")

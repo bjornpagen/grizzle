@@ -31,6 +31,7 @@ import {
 	SurveyFailed
 } from "#adapter/migrate/errors.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 
 /** The reasons that hold a failure of the server's before any folder runs, and the drift check's read of the ledger. */
 type Holder =
@@ -61,7 +62,7 @@ const report = new ServerError({
 /** The server ended the session with the report: a FATAL it closes the connection after. */
 const ended = new ConnectionLost({ ended: { by: "server", error: report } })
 
-const ledgerUnread = new LedgerUnread({ schema: "s", failure: report })
+const ledgerUnread = new LedgerUnread({ key: parsedKey("s"), failure: report })
 
 /** Each reason, holding the report. */
 const holders: readonly [
@@ -77,13 +78,13 @@ const holders: readonly [
 		})
 	],
 	["SurveyFailed", new SurveyFailed({ failure: ended })],
-	["LocksUnread", new LocksUnread({ schemas: ["s"], failure: ended })],
+	["LocksUnread", new LocksUnread({ keys: [parsedKey("s")], failure: ended })],
 	["RoleUnread", new RoleUnread({ failure: report })],
-	["OwnerUnread", new OwnerUnread({ schema: "s", failure: report })],
-	["LockUnread", new LockUnread({ schema: "s", failure: report })],
+	["OwnerUnread", new OwnerUnread({ key: parsedKey("s"), failure: report })],
+	["LockUnread", new LockUnread({ key: parsedKey("s"), failure: report })],
 	["LedgerUnread", ledgerUnread],
 	["NamespaceUnread", new NamespaceUnread({ what: "roles", failure: report })],
-	["DriftUnchecked", new DriftUnchecked({ schema: "s", failure: ledgerUnread })]
+	["DriftUnchecked", new DriftUnchecked({ key: parsedKey("s"), failure: ledgerUnread })]
 ]
 
 /** Every reason holding a failure of the server's reports it whole, DETAIL and HINT among it, whatever its stage. */

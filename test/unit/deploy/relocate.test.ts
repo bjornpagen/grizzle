@@ -48,7 +48,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { servedOver } from "#test/support/compiled-served.ts"
 import type { SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
-import { atName } from "#test/support/kernel/naming.ts"
+import { atKey } from "#test/support/kernel/naming.ts"
 import {
 	asDrafted,
 	compile,
@@ -162,7 +162,7 @@ export const aRecordOfAFormerLayoutRelocatesToTheTargetsOwnRecordMovingAndRenami
 				Effect.sync(() => {
 					c.note(layout === "rooted" ? "a rooted record" : "a prefixed record")
 					const installation = compile(desc, {
-						schema: atName("relocate"),
+						schema: atKey("relocate"),
 						logins: [],
 						extensions: [],
 						codes: firstCodes
@@ -173,7 +173,7 @@ export const aRecordOfAFormerLayoutRelocatesToTheTargetsOwnRecordMovingAndRenami
 					)
 					const state = installedState(succeeded(finishSnapshot(content), "the snapshot"))
 					const internals = installation.names.schema
-					const root = installation.names.root
+					const root = installation.names.key
 					assert.deepEqual(
 						relocated(state, content, internals).statements,
 						[],
@@ -282,7 +282,7 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 					const now = splitServing("second")
 					const installation = compile(now.schema, now.over)
 					const internals = installation.names.schema
-					const root = installation.names.root
+					const root = installation.names.key
 					const rooted: DeploySnapshot = {
 						...first.snapshot,
 						...inFormerLayout(installedState(first.snapshot), internals, root, "rooted"),
@@ -292,8 +292,7 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 						planMigration({
 							previous: rooted,
 							installation,
-							declared: noDeclarations,
-							abandoned: []
+							declared: noDeclarations
 						}),
 						"the plan"
 					)

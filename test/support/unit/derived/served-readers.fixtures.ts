@@ -453,7 +453,8 @@ export const holdingsStated = (
 			codes,
 			decoded.derived,
 			recordedReading(decoded.derived, reach.imports),
-			decoded.planAdvice
+			decoded.planAdvice,
+			decoded.key
 		),
 		"the login's artifacts from the snapshot alone"
 	)

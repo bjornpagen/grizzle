@@ -260,12 +260,7 @@ export const runReach = (
 				)
 		})
 		yield* standIn(session, storing(1, 1 + c.learners), c.state)
-		const read = yield* servedRead(
-			installed,
-			fullWorldRole(installed, Controlled, []),
-			program,
-			label
-		)
+		const read = yield* servedRead(installed, fullWorldRole(Controlled, []), program, label)
 		const explained = Effect.map(servedRun(session, read, { sitting: 1 }), (plan) => {
 			const once = heldForOne(plan)
 			assert.ok(

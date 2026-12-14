@@ -622,47 +622,115 @@ export type NameFault =
 	| { readonly kind: "length"; readonly conversion: string; readonly bytes: number }
 
 /**
- * How a schema's declared name breaks its rule: as any declared name does (NameFault); by a conversion that is `pg` or
- * starts with `pg_`, which PostgreSQL reserves, or is grizzle's word or starts with it and `_` (`internalsWord`), which
- * every schema grizzle names leads with; or by a conversion longer than schemaNameMaxBytes, past which its
- * installation's internals schema, internalsPrefix and the conversion, would pass maxIdentifierBytes.
+ * How a schema's declared name breaks its rule: as any declared name does (NameFault), or by a conversion longer than
+ * schemaNameMaxBytes, past which no installation's key and `_` lead it within maxIdentifierBytes (installedSchema).
  */
 export type SchemaNameFault =
 	| NameFault
-	| { readonly kind: "reserved"; readonly conversion: string }
-	| { readonly kind: "internals"; readonly conversion: string }
-	| { readonly kind: "internalsTooLong"; readonly conversion: string; readonly bytes: number }
+	| { readonly kind: "levelTooLong"; readonly conversion: string; readonly bytes: number }
 
 /** The word every schema grizzle names for itself carries, which no declared schema's conversion is or leads with. */
 const internalsWord = "grizzle"
 
 /**
- * The lead of an installation's internals schema, `__grizzle_<root>`: the one PostgreSQL schema that holds everything
+ * The lead of an installation's internals schema, `__grizzle_<key>`: the one PostgreSQL schema that holds everything
  * grizzle makes for the installation that PostgreSQL does not bind to a declared table (identity.internals), so one
  * database holds any number of installations, each with its own ledger, guard, functions and locks. Its spelling is
  * this constant's alone.
  */
 export const internalsPrefix = `__${internalsWord}_`
 
+declare const installationKeyBrand: unique symbol
+
 /**
- * The most bytes a schema's conversion takes: maxIdentifierBytes less internalsPrefix, so every schema, which may be
- * an installation's root, names its installation's internals schema `__grizzle_<root>` whole.
+ * An installation's key, the one identity of a migration history (GRZ-2349): declared once, as the key of its entry in
+ * its configuration's `installations`, and never derived from a level. Every name of the installation is the key's:
+ * its migrations directory `<migrations>/<key>/`, its internals schema `__grizzle_<key>` (identity.internals), its
+ * apply lock (sql/catalog.ts AdvisoryLock `apply`), and every client schema `<key>_<level>` (identity.schema), whose
+ * roles and role schemas lead with it, so the root level is no different from any other and no two installations of
+ * one database share a name. Minted only by parseInstallationKey.
+ */
+export type InstallationKey = string & { readonly [installationKeyBrand]: true }
+
+const installationKeyOf = nominal<string, InstallationKey>()
+
+/**
+ * The most bytes an installation's key takes: maxIdentifierBytes less internalsPrefix, so its internals schema,
+ * `__grizzle_<key>`, fits whole.
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0
+ * @unit bytes
+ * @scope one installation's key
+ * @derivation maxIdentifierBytes less the internals schema's lead (internalsPrefix)
+ * @from {@link maxIdentifierBytes}
+ */
+export const installationKeyMaxBytes: number = maxIdentifierBytes - internalsPrefix.length
+
+/**
+ * How a text breaks the installation key's rule: a character outside lowercase ASCII letters and digits, or a first
+ * that is no letter (`characters`); `pg` or grizzle's word, either of which would lead its client schemas and roles
+ * with `pg_`, PostgreSQL's own, or with grizzle's (`reserved`); or more than installationKeyMaxBytes (`length`).
+ */
+export type InstallationKeyFault =
+	| { readonly kind: "characters"; readonly key: string }
+	| { readonly kind: "reserved"; readonly key: string }
+	| { readonly kind: "length"; readonly key: string; readonly bytes: number }
+
+/** An installation key fault as the rule states it. */
+export const installationKeyFaultText = (fault: InstallationKeyFault): string => {
+	switch (fault.kind) {
+		case "characters":
+			return `an installation key of lowercase ASCII letters and digits, a letter first, and no \`_\`, which separates it from the level in every name it leads; ${JSON.stringify(fault.key)} is not`
+		case "reserved":
+			return `an installation key other than pg, which PostgreSQL reserves as pg_, and ${internalsWord}, which leads grizzle's own names; ${JSON.stringify(fault.key)} is one`
+		case "length":
+			return `an installation key of at most ${installationKeyMaxBytes} bytes, so its internals schema ${internalsPrefix}<key> fits ${maxIdentifierBytes}; ${JSON.stringify(fault.key)} takes ${fault.bytes}`
+	}
+}
+
+/**
+ * The rule an installation's key keeps (InstallationKey): `[a-z][a-z0-9]*`, so the key and the `_` after it are the
+ * whole lead of every name it leads; not `pg` or grizzle's word; at most installationKeyMaxBytes.
+ */
+export const parseInstallationKey = (
+	key: string
+): Result.Result<InstallationKey, InstallationKeyFault> => {
+	if (
+		key === "" ||
+		!isLower(key.charAt(0)) ||
+		![...key].every((ch) => isLower(ch) || isAsciiDigit(ch.charCodeAt(0)))
+	) {
+		return Result.err({ kind: "characters", key })
+	}
+	if (key === "pg" || key === internalsWord) {
+		return Result.err({ kind: "reserved", key })
+	}
+	const bytes = utf8Length(key)
+	return bytes > installationKeyMaxBytes
+		? Result.err({ kind: "length", key, bytes })
+		: Result.ok(installationKeyOf(key))
+}
+
+/**
+ * The most bytes a level's conversion takes: maxIdentifierBytes less the shortest key's lead, one letter and `_`, so
+ * some installation installs it within maxIdentifierBytes; an installation whose key leaves it no room is refused where
+ * it is installed (installedSchema).
  *
  * @limitKind derived
  * @owner PostgreSQL 19.0
  * @unit bytes
  * @scope one declared schema's conversion, any level's
- * @derivation maxIdentifierBytes less the internals schema's lead (internalsPrefix)
+ * @derivation maxIdentifierBytes less the shortest installation key and its separator
  * @from {@link maxIdentifierBytes}
  */
-export const schemaNameMaxBytes: number = maxIdentifierBytes - internalsPrefix.length
+export const schemaNameMaxBytes: number = maxIdentifierBytes - 2
 
 /**
- * The internals schema of the installation whose root level's PostgreSQL schema is `root`, `__grizzle_<root>`: the
- * identifier identity.internals mints, which the apply runner names the installation's ledger, run, proofs and guard
- * by from the root its snapshot records.
+ * The internals schema of the installation of key `key`, `__grizzle_<key>`: the identifier identity.internals mints,
+ * which the apply runner names the installation's ledger, run, proofs and guard by.
  */
-export const internalsSchema = (root: string): string => `${internalsPrefix}${root}`
+export const internalsSchema = (key: InstallationKey): string => `${internalsPrefix}${key}`
 
 /**
  * The declared-name rule, the one judgement of a name every declaration of one reads (`parseDeclaredName`,
@@ -688,12 +756,8 @@ export const nameFaultText = (fault: SchemaNameFault): string => {
 			return fault.why
 		case "length":
 			return `a name whose conversion fits ${maxIdentifierBytes} bytes; its conversion ${fault.conversion} takes ${fault.bytes}`
-		case "reserved":
-			return `a name whose conversion is not pg and does not start with pg_, either of which leads its schema's roles with pg_, which PostgreSQL reserves; its conversion is ${fault.conversion}`
-		case "internals":
-			return `a name whose conversion is not ${internalsWord} and does not start with ${internalsWord}_, which leads every schema grizzle names; its conversion is ${fault.conversion}`
-		case "internalsTooLong":
-			return `a name whose conversion fits ${schemaNameMaxBytes} bytes, so its installation's internals schema, ${internalsPrefix} and the conversion, fits ${maxIdentifierBytes}; its conversion ${fault.conversion} takes ${fault.bytes}`
+		case "levelTooLong":
+			return `a name whose conversion fits ${schemaNameMaxBytes} bytes, so an installation's key and \`_\` lead it within ${maxIdentifierBytes}; its conversion ${fault.conversion} takes ${fault.bytes}`
 	}
 }
 
@@ -709,7 +773,7 @@ const faultRefusal = (
 ): CompileError => {
 	switch (fault.kind) {
 		case "length":
-		case "internalsTooLong":
+		case "levelTooLong":
 			return CompileError.make({
 				_tag: "IdentifierTooLong",
 				at: loc,
@@ -719,8 +783,6 @@ const faultRefusal = (
 				limit: fault.kind === "length" ? maxIdentifierBytes : schemaNameMaxBytes
 			})
 		case "characters":
-		case "reserved":
-		case "internals":
 			return malformedDescription(loc, `the declared ${declaration} as ${nameFaultText(fault)}`)
 	}
 }
@@ -780,28 +842,18 @@ export const admitDeclaredName = (
 const reservedLead = (lead: string): boolean => lead === "pg" || lead.startsWith("pg_")
 
 /**
- * The rule a schema's declared name keeps: `parseDeclaredName`'s, and a conversion that leads no name with `pg_`
- * (reservedLead), which PostgreSQL reserves in the two namespaces the conversion leads in, its schemas' (the installed
- * schema, each role's schema) and its roles' (each login's and role's `<schema>__<name>`, which `pg` would lead as
- * `pg__`); that is not grizzle's word and does not lead with it and `_` (internalsWord); and that
- * fits schemaNameMaxBytes, so the installation it roots names its internals schema whole. The name, parsed, or how it
- * breaks the rule.
+ * The rule a schema's declared name keeps: `parseDeclaredName`'s, and a conversion within schemaNameMaxBytes, so an
+ * installation's key leads it (installedSchema). A level's conversion names no schema alone: every installation
+ * installs it as `<key>_<conversion>`, so no conversion is reserved, the key's rule holding `pg_` and grizzle's word
+ * off every lead (parseInstallationKey). The name, parsed, or how it breaks the rule.
  */
 export const parseSchemaName = (name: string): Result.Result<SchemaName, SchemaNameFault> =>
 	Result.flatMap(
 		parsedName(name),
 		({ name: declared, conversion }): Result.Result<SchemaName, SchemaNameFault> =>
-			reservedLead(conversion)
-				? Result.err({ kind: "reserved", conversion })
-				: conversion === internalsWord || conversion.startsWith(`${internalsWord}_`)
-					? Result.err({ kind: "internals", conversion })
-					: utf8Length(conversion) > schemaNameMaxBytes
-						? Result.err({
-								kind: "internalsTooLong",
-								conversion,
-								bytes: utf8Length(conversion)
-							})
-						: Result.ok(schemaName(declared))
+			utf8Length(conversion) > schemaNameMaxBytes
+				? Result.err({ kind: "levelTooLong", conversion, bytes: utf8Length(conversion) })
+				: Result.ok(schemaName(declared))
 	)
 
 /**
@@ -1087,14 +1139,14 @@ export const roleNameForm = (name: string): RoleNameForm | undefined => {
 }
 
 /**
- * The stem of the cluster role `role` when it lies in the namespace of an installation of role space `space` whose
- * levels' PostgreSQL schemas are `levels`: `<level>__<conversion>` under the space (roleInSpace), the names its
+ * The stem of the cluster role `role` when it lies in the namespace of the installation of key `key` and role space
+ * `space`: `<key>__<conversion>` under the space (roleInSpace), the names its
  * migrations can create, a login's or a role's of any of its snapshots; undefined for every other role, another
  * installation's, another space's or none's. A conversion holds no `__`, so the parts are read without guessing.
  */
 const namespaceStem = (
 	space: RoleSpace,
-	levels: ReadonlySet<string>,
+	key: InstallationKey,
 	role: string
 ): string | undefined => {
 	const lead = space.kind === "stems" ? "" : `${space.prefix}__`
@@ -1103,45 +1155,38 @@ const namespaceStem = (
 	}
 	const stem = role.slice(lead.length)
 	const at = stem.indexOf("__")
-	return at > 0 && levels.has(stem.slice(0, at)) && isConversion(stem.slice(at + 2))
-		? stem
-		: undefined
+	return at > 0 && stem.slice(0, at) === key && isConversion(stem.slice(at + 2)) ? stem : undefined
 }
 
 /**
  * A cluster role an installation creates, by what it is: a login's or a role's, by its stem (namespaceStem); the
- * decoder login of the live source of the level whose PostgreSQL schema is `level` (identity.liveSource); or the
- * function owner of that level (identity.functionOwner).
+ * decoder login of the installation's live source (identity.liveSource); or its function owner
+ * (identity.functionOwner).
  */
 export type InstallationRole =
 	| { readonly kind: "stem"; readonly stem: string }
-	| { readonly kind: "liveSource"; readonly level: Identifier<"schema"> }
-	| { readonly kind: "functionOwner"; readonly level: Identifier<"schema"> }
+	| { readonly kind: "liveSource" }
+	| { readonly kind: "functionOwner" }
 
 /**
- * The one reading of the roles an installation of role space `space` creates in the cluster, whose levels' PostgreSQL
- * schemas are `levels`: a classifier of a cluster role as one of them (InstallationRole), or undefined for every other
+ * The one reading of the roles the installation of key `key` and role space `space` creates in the cluster: a
+ * classifier of a cluster role as one of them (InstallationRole), or undefined for every other
  * role, another installation's, another space's or none's. Every role an installation's migrations create is a stem
- * under the space, `<level>__<conversion>`, or one of the hashed roles minted from a level's schema, its live source's
- * decoder login and its function owner, under the space (roleInSpace); a migration's renames set a role aside only
+ * under the space, `<key>__<conversion>`, or one of the hashed roles minted from its key, its live source's decoder
+ * login and its function owner, under the space (roleInSpace); a migration's renames set a role aside only
  * inside the migration's transaction (identity.roleAside), so no role aside outlives one. What collects an
  * installation's roles, uninstall's and a test template's sweep, reads it, and nothing else names them.
  */
 export const installationRoleOf = (
 	space: RoleSpace,
-	levels: ReadonlySet<Identifier<"schema">>
+	key: InstallationKey
 ): ((role: string) => InstallationRole | undefined) => {
-	const hashedRoles = new Map<string, InstallationRole>()
-	for (const level of levels) {
-		for (const [kind, minted] of [
-			["liveSource", identity.liveSource(level)],
-			["functionOwner", identity.functionOwner(level)]
-		] as const) {
-			hashedRoles.set(hashedRoleInSpace(space, identifierOf(minted)), { kind, level })
-		}
-	}
+	const hashedRoles = new Map<string, InstallationRole>([
+		[hashedRoleInSpace(space, identifierOf(identity.liveSource(key))), { kind: "liveSource" }],
+		[hashedRoleInSpace(space, identifierOf(identity.functionOwner(key))), { kind: "functionOwner" }]
+	])
 	return (role) => {
-		const stem = namespaceStem(space, levels, role)
+		const stem = namespaceStem(space, key, role)
 		return stem === undefined ? hashedRoles.get(role) : { kind: "stem", stem }
 	}
 }
@@ -1878,20 +1923,33 @@ export const isRuleDeltaOf = (
 	i.parts[ruleDeltaAt.side] === side
 
 export const identity = Object.freeze({
-	/** A schema, by its declared name, or the unique name a test installs a schema under, either parsed. */
-	schema: (name: SchemaName): Identity<"schema"> => readableAs("schema", name, `schema ${name}`),
 	/**
-	 * The internals schema of the installation rooted at `root`: internalsPrefix and the root's identifier, which
-	 * parseSchemaName holds within maxIdentifierBytes and no declared schema is; the one schema of every object grizzle
-	 * makes for the installation that PostgreSQL does not bind to a declared table.
+	 * The client schema of level `level` in the installation of key `key`, `<key>_<conversion>`: readable, so it may pass
+	 * maxIdentifierBytes; its one door is installedSchema, which refuses one that does.
 	 */
-	internals: (root: Identity<"schema">): Identity<"schema"> =>
+	schema: (key: InstallationKey, level: SchemaName): Identity<"schema"> => {
+		const segments = nameSegments(level)
+		return mint(
+			"schema",
+			[key, level],
+			[key, ...segments],
+			`schema ${level} of installation ${key}`,
+			readable(`${key}_${joined(segments)}`)
+		)
+	},
+	/**
+	 * The internals schema of the installation of key `key`, `__grizzle_<key>` (internalsSchema), which
+	 * parseInstallationKey holds within maxIdentifierBytes and no client schema is, every one of those leading with the
+	 * key; the one schema of every object grizzle makes for the installation that PostgreSQL does not bind to a declared
+	 * table.
+	 */
+	internals: (key: InstallationKey): Identity<"schema"> =>
 		mint(
 			"schema",
-			[root],
-			["grizzle", ...root.segments],
-			`the internals of the installation rooted at ${root.identifier}`,
-			readable(internalsSchema(root.identifier))
+			[key],
+			[internalsWord, key],
+			`the internals of installation ${key}`,
+			readable(internalsSchema(key))
 		),
 	/** A stored relation's table, by its declared name. */
 	table: (relation: DeclaredName): Identity<"table"> =>
@@ -2868,8 +2926,8 @@ export const identity = Object.freeze({
 	 * Hashed by the root's identifier, `__live_<digest>`, its stem the lead word alone, so its length is one whatever the
 	 * root's (maxRolePrefixBytes) and every role prefix within maxRolePrefixBytes leads it within maxIdentifierBytes.
 	 */
-	liveSource: (root: Identifier<"schema">): Identity<"liveSource"> =>
-		mint("liveSource", [root], [liveSegment], `live source of ${root}`, hashed),
+	liveSource: (key: InstallationKey): Identity<"liveSource"> =>
+		mint("liveSource", [key], [liveSegment], `live source of installation ${key}`, hashed),
 	/** The table of a schema's live secret, which only the installation's decoder login reads. */
 	liveSecret: (): Identity<"liveSecret"> =>
 		mint("liveSecret", [], ["live", "secret"], "the live secret", fixed("live_secret")),
@@ -2891,8 +2949,8 @@ export const identity = Object.freeze({
 	 * installation's roles are read off its levels' schemas alone (installationRoleOf): `__owner_<digest>`, its stem the
 	 * lead word alone, so its length is one whatever the root's (maxRolePrefixBytes).
 	 */
-	functionOwner: (root: Identifier<"schema">): Identity<"functionOwner"> =>
-		mint("functionOwner", [root], [ownerSegment], `function owner of ${root}`, hashed),
+	functionOwner: (key: InstallationKey): Identity<"functionOwner"> =>
+		mint("functionOwner", [key], [ownerSegment], `function owner of installation ${key}`, hashed),
 	refusal: (): Identity<"refusal"> =>
 		mint("refusal", [], ["refuse"], "the refusal function", fixed("refuse")),
 	/** The function a call's borrows take their locks by, in the order it is handed them (write/borrow/function.ts). */
@@ -3324,7 +3382,7 @@ declare const fittedBrand: unique symbol
 
 /** The kinds of identity whose readable name joins a schema's name to more, so one may not fit PostgreSQL's
  * maxIdentifierBytes: a login's or role's PostgreSQL role, `<schema>__<name>`. */
-type FittedKind = "login" | "role"
+type FittedKind = "schema" | "login" | "role"
 
 /** An identity of a FittedKind that fits PostgreSQL's maxIdentifierBytes: minted only by `fitted`, which refuses one that
  * does not. */
@@ -3358,48 +3416,90 @@ const fitted = <K extends FittedKind>(
 }
 
 /**
- * A login's PostgreSQL role, `<schema>__<login>`: roles are cluster-wide, so its installation is part of it. Readable,
- * so it may pass maxIdentifierBytes: its one door is loginIdentity, which refuses one that does.
+ * The client schema of level `level` in the installation of key `key` (identity.schema), `<key>_<level>`, declared at
+ * `loc`: refused as IdentifierTooLong where the key and the level's conversion pass maxIdentifierBytes, so generate
+ * refuses every name PostgreSQL would cut short. The one door every reader of a level's schema passes, a login's and a
+ * role's stem among them.
  */
-const loginOf = (installation: Identity<"schema">, name: DeclaredName): Identity<"login"> => {
+export const installedSchema = (
+	key: InstallationKey,
+	level: SchemaName,
+	loc: SourceLoc
+): Fitted<"schema"> =>
+	fitted(
+		identity.schema(key, level),
+		`schema name ${JSON.stringify(level)} in installation ${key}`,
+		loc
+	)
+
+/**
+ * A level's schema across the rename to keyed names: its declared name, its schema before (`was`, the level's bare
+ * conversion, the name an installation before installation keys installed it under) and its schema under the key
+ * (`is`, installedSchema). What the crossing that renames an installed installation reads (deploy/diff/relocate.ts),
+ * one entry for each level, in the order given.
+ */
+export interface InstalledLevel {
+	readonly level: SchemaName
+	readonly was: string
+	readonly is: Fitted<"schema">
+}
+
+/** Each level of `levels` across the rename to keyed names in the installation of key `key` (InstalledLevel). */
+export const installedLevels = (
+	key: InstallationKey,
+	levels: ReadonlyArray<{ readonly level: SchemaName; readonly loc: SourceLoc }>
+): ReadonlyArray<InstalledLevel> =>
+	levels.map(({ level, loc }) => ({
+		level,
+		was: conversionOf(level),
+		is: installedSchema(key, level, loc)
+	}))
+
+/**
+ * A login's PostgreSQL role, `<key>__<login>`: roles are cluster-wide, so the installation's key leads it, and a login's
+ * name is one of its installation's names whatever level it is over (cli/installations.ts takes every login and role
+ * of an installation as one namespace), so no level is part of it. Readable, so it may pass maxIdentifierBytes: its one
+ * door is loginIdentity, which refuses one that does.
+ */
+const loginOf = (key: InstallationKey, name: DeclaredName): Identity<"login"> => {
 	const segments = nameSegments(name)
 	return mint(
 		"login",
-		[installation, name],
-		[...installation.segments, ...segments],
-		`login ${name} of ${installation.display}`,
-		readable(`${installation.identifier}__${joined(segments)}`)
+		[key, name],
+		[key, ...segments],
+		`login ${name} of installation ${key}`,
+		readable(`${key}__${joined(segments)}`)
 	)
 }
 
 /**
- * A role's PostgreSQL role, its theory role, `<schema>__<role>`. Readable, so it may pass maxIdentifierBytes: its one
- * door is roleIdentity, which refuses one that does.
+ * A role's PostgreSQL role, its theory role, `<key>__<role>`, as a login's (loginOf). Readable, so it may pass
+ * maxIdentifierBytes: its one door is roleIdentity, which refuses one that does.
  */
-const roleOf = (installation: Identity<"schema">, name: DeclaredName): Identity<"role"> => {
+const roleOf = (key: InstallationKey, name: DeclaredName): Identity<"role"> => {
 	const segments = nameSegments(name)
 	return mint(
 		"role",
-		[installation, name],
-		[...installation.segments, ...segments],
-		`role ${name} of ${installation.display}`,
-		readable(`${installation.identifier}__${joined(segments)}`)
+		[key, name],
+		[key, ...segments],
+		`role ${name} of installation ${key}`,
+		readable(`${key}__${joined(segments)}`)
 	)
 }
 
-/** A login's PostgreSQL role, its stem, under the installation (roles are cluster-wide), by the name its ownership
- * declared (schema/own.ts ownLogin), or its refusal at `loc` (fitted): what login(...) carries as its stem
+/** A login's PostgreSQL role, its stem, in the installation of key `key` (roles are cluster-wide), by the name its
+ * ownership declared (schema/own.ts ownLogin), or its refusal at `loc` (fitted): what login(...) records as its stem
  * (schema/stem.ts) and the installer creates (physical/ddl/roles.ts). */
 export const loginIdentity = (
-	installation: Identity<"schema">,
+	key: InstallationKey,
 	name: DeclaredName,
 	loc: SourceLoc
-): Fitted<"login"> => fitted(loginOf(installation, name), `login name ${JSON.stringify(name)}`, loc)
+): Fitted<"login"> => fitted(loginOf(key, name), `login name ${JSON.stringify(name)}`, loc)
 
-/** A role's PostgreSQL role, its theory role and its stem, under the installation, by the name its ownership declared
- * (schema/own.ts ownRole). */
+/** A role's PostgreSQL role, its theory role and its stem, in the installation of key `key`, by the name its ownership
+ * declared (schema/own.ts ownRole). */
 export const roleIdentity = (
-	installation: Identity<"schema">,
+	key: InstallationKey,
 	name: DeclaredName,
 	loc: SourceLoc
-): Fitted<"role"> => fitted(roleOf(installation, name), `role name ${JSON.stringify(name)}`, loc)
+): Fitted<"role"> => fitted(roleOf(key, name), `role name ${JSON.stringify(name)}`, loc)

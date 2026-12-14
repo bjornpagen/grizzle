@@ -1,0 +1,28 @@
+{
+	"slice": "w-changeset-entry",
+	"status": "exhausted",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "Membership and claims prechecks run before each addition (plan.ts precheckOf), puts of several writes are admitted into a carrier their writes read (sequentialSteps admissions); no mismatch with the database found in what was read. One over-refusal in a sibling path is w-frontend-rest#own-1."
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "A read-back reads a side from the RETURNING of the one statement that makes it whole, restricted by the side's conditions (readback/deltas.ts deltaCte/carriedStash); two makers or a netting maker are refused (plan.ts completion); riding only where settledAt. Shared read-back already proved elsewhere: w-adapter-apply#own-1, cited."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "Refusals name the law of the arbiter key or the probe's object (refusal.ts ranks); no misattribution found in what was read."
+		},
+		{
+			"q": 4,
+			"answer": "Holds",
+			"note": "Strata align by position in union and concatenate in sequence; a binding's stratum moves with its part (value.ts placedAt), and the frontend evaluates it in the state before its part (compile.ts stateBefore/boundAt). Computed field read refusal is w-runtime-fill#own-1, cited."
+		}
+	],
+	"findings": []
+}

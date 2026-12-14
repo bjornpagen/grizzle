@@ -20,6 +20,7 @@ import {
 import { keyTermText } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The columns D joins T and U by beside their unit, `package`: g, h, or both. */
@@ -140,7 +141,9 @@ const byKeyOfG = (shape: Shape): boolean => shape.keyedByG && shape.join !== "h"
  */
 export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(shape))
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	const joined = ["package", ...joinColumns(shape.join)]
 	const across = joinColumns(shape.join)
 	const reads: ReadonlyArray<{

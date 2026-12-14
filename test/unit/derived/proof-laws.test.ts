@@ -20,6 +20,7 @@ import { Effect, Option } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import {
 	keyLawOf,
@@ -39,7 +40,7 @@ export const aDerivedKeysProofRecordsTheKeyLawItRestsOn = property.exhaust(finit
 		Effect.sync(() => {
 			const owned = owning(schemaOf(lower))
 			const installation = succeeded(
-				fixtureInstallation(owned, installOptions(owned, "pinned")),
+				fixtureInstallation(owned, installOptions(owned, testKey, "pinned")),
 				"the installation compiles"
 			)
 			const law = Option.getOrThrow(keyLawOf(installation, lower))

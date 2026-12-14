@@ -189,7 +189,7 @@ export const pgInetAndPgCidrOnPostgreSQL19GrizzleReadsEveryTextAsPostgreSQLDoesA
 										k.note(pgCidr.hostBits ? "a cidr's host bits refused" : "refused as no cidr")
 									}
 								}
-								const served = servedGenerated(generated, campusAt(m.declared).web)
+								const served = servedGenerated(generated, campusAt(m.key).web)
 								return yield* Effect.gen(function* () {
 									const db = yield* Db.open(served.login.roles.campus, {
 										token: tokenOf({}),
@@ -334,7 +334,7 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 									"one GiST index on the network column alone"
 								)
 								k.note("the network column's GiST index")
-								const served = servedGenerated(generated, campusAt(m.declared).web)
+								const served = servedGenerated(generated, campusAt(m.key).web)
 								return yield* Effect.gen(function* () {
 									const setup = yield* Db.open(served.login.roles.campus, {
 										token: tokenOf({}),

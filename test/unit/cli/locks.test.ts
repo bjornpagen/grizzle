@@ -62,7 +62,9 @@ const lockShop = shop("LocksShop", 1, "none")
 
 /** The shop's configuration, connecting nowhere a case reaches. */
 const config = defineConfig({
-	installations: () => Promise.resolve({ schemas: [lockShop.schema], logins: [lockShop.server] }),
+	installations: {
+		t: () => Promise.resolve({ schema: lockShop.schema, logins: [lockShop.server] })
+	},
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	planAdvice: "pinned",

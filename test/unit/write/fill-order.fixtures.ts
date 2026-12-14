@@ -6,7 +6,6 @@ import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { identity } from "#compiler/core/identity.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { fieldColumnKey } from "#compiler/ir/law.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
@@ -76,7 +75,7 @@ import {
 	writtenRows
 } from "#test/support/families/fill.ts"
 import { Id } from "#test/support/ids.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { offlineFlight } from "#test/support/offline-flight.ts"
 import { checking, owning } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -564,10 +563,10 @@ export const property = (
 		const artifacts = testArtifacts(value, testCompile)
 		const installation = artifacts.ok
 			? refusalOf(
-					fixtureInstallation(owning(value), {
-						...installOptions(owning(value), "pinned"),
-						levels: [identity.schema(parsedSchemaName("fill"))]
-					})
+					fixtureInstallation(
+						owning(value),
+						installOptions(owning(value), parsedKey("fill"), "pinned")
+					)
 				)
 			: undefined
 		const refusal = artifacts.ok ? installation : artifacts.error

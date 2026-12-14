@@ -114,7 +114,7 @@ export const runWholeCall = (c: WholeCall, k: Case<WholeCallFeature>) =>
 				writes: c.after ? { Note: "insert", Wide: "insert" } : { Wide: "insert" },
 				logins: () => []
 			})
-			const S = build(fx.installed.declared)
+			const S = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			const facts = Arr.map(indices(c.facts), (i) => factOf(c, i))
 			const inserted = ChangeSet.empty(S).insert(Wide, facts)
