@@ -15,10 +15,13 @@
 module LogicalTest
 
 import Data.List
+import Data.List1
 import System
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Scalar.Registry
+import Grizzle.Desc.Ast
+import Grizzle.Logical.Typing
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Calls
@@ -272,9 +275,28 @@ callCases =
 callFailures : List Failure
 callFailures = concatMap (\(label, got, want) => failIf (got /= want) "functionsCalled" label) callCases
 
+-- den's computes (Den.Lower.Schema's lease bound, Root's computed digest) resolve to the registry's functions at their
+-- signatures' argument types, so a term over them types instead of reaching Build unresolved.
+computeCases : List (String, Bool)
+computeCases =
+  [ ("plusMillis(timestamp, int8)", resolved (resolveCompute Desc.Ast.FnPlusMillis [TyTimestamp, TyInt8]) (FnTime PlusMillis))
+  , ("utcHour(timestamp)", resolved (resolveCompute Desc.Ast.FnUtcHour [TyTimestamp]) (FnTime UtcHour))
+  , ("framedSha256(text, sha256)", resolved (resolveCompute Desc.Ast.FnFramedSha256 [TyText, TySha256])
+                                            (Scalar.Registry.FnFramedSha256 (TyText ::: [TySha256])))
+  , ("plusMillis at another type is no function", case resolveCompute Desc.Ast.FnPlusMillis [TyTimestamp, TyText] of
+      Missing => True
+      Found _ => False) ]
+  where
+    resolved : Lookup ScalarFn -> ScalarFn -> Bool
+    resolved (Found f) g = fnKey f == fnKey g
+    resolved Missing _ = False
+
+computeFailures : List Failure
+computeFailures = concatMap (\(label, ok) => failIf (not ok) "resolveCompute" label) computeCases
+
 main : IO ()
 main = do
-  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ callFailures
+  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ callFailures ++ computeFailures
   case failures of
     [] => putStrLn ("grizzle-logical-test: every check holds (" ++ show termCount ++ " relational terms, "
                     ++ show (length termSet) ++ " scalar terms, " ++ show (length termSet * length termSet) ++ " pairs)")

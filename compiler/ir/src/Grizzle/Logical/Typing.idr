@@ -5,6 +5,7 @@
 module Grizzle.Logical.Typing
 
 import Data.List
+import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -238,9 +239,11 @@ candidate fn args =
     Desc.Ast.FnCosineDistance => case firstVector args of
       Found d => Found (Scalar.Registry.FnCosineDistance d)
       Missing => Missing
-    FnPlusMillis => Missing
-    FnUtcHour => Missing
-    FnFramedSha256 => Missing
+    FnPlusMillis => Found (FnTime PlusMillis)
+    FnUtcHour => Found (FnTime UtcHour)
+    FnFramedSha256 => case args of
+      (t :: ts) => Found (Scalar.Registry.FnFramedSha256 (t ::: ts))
+      [] => Missing
     FnShard => Missing
   where
     arith : ArithOp -> Lookup ScalarTy -> Lookup ScalarFn
