@@ -5,10 +5,11 @@
 ||| A pass sweeps a term bottom up, trying its rules in their fixed order at each node once its children are swept, and
 ||| repeats the sweep while a sweep changed something. Every change is a contraction by its rule (`Opt.Rules.Contraction`),
 ||| carried up the changed path by an `Opt.Rules.Derivation`, the one replay script of the optimization,
-||| and every rule of a pass strictly lowers the pass's measure (each rule states by how much), so a sweep that changed
-||| something lowers it; the pass checks that it did, and a sweep that changed something without lowering it is an
-||| internal compiler error (a rule broke its stated effect), never a silent stop. The loop recurses on the measure
-||| itself (well-founded on `<`, the proof erased), so it needs no fuel.
+||| and every rule of a pass strictly lowers the pass's cost (each rule states by how much). That a firing did is
+||| decided once, where the rule fires (a rule whose contractum does not is an internal compiler error naming its
+||| broken effect, never a silent stop); from there the drop is a proof each moved node carries (`Settled.Moved`),
+||| carried up every rebuilt node by lemmas over `costOf`, so a sweep that moved the term provably lowered its measure
+||| and the loop recurses on the measure itself (well-founded on `<`, the proof erased), with no fuel and no check.
 |||
 ||| Cost: a sweep is one visit of each node with at most the pass's rules tried there, O(n r) for n nodes; a pass runs
 ||| at most its measure's first value of sweeps, quadratic in n in the worst case, one or two sweeps in practice (each
@@ -32,73 +33,27 @@ import Grizzle.Opt.Rules
 import Data.DPair
 import Control.WellFounded
 import Data.Nat
+import Control.Relation
 import Data.List1
 
 %default total
 
 --------------------------------------------------------------------------------------------------------------------
--- Measures: one per pass, each a function of its own (no pass computes another's share or the existence weight)
+-- Measures
 
-mutual
-  ||| Simplify's measure: two per node, one per atom, two per conjunct, one per region reading a correlation row.
-  public export
-  simplifyMeasure : Rel renv cenv h -> Nat
-  simplifyMeasure (Join _ atoms sel _ _ m) =
-    2 + atomsCount atoms + 2 * length sel + (if maskIsEmpty m.mask then 0 else 1)
-  simplifyMeasure (GroupBy _ input _ _)       = 2 + simplifyMeasure input
-  simplifyMeasure (OrderLimit _ input _ _ _)  = 2 + simplifyMeasure input
-  simplifyMeasure (FacetUnion a b rest _)     = 2 + (simplifyMeasure a + (simplifyMeasure b + simplifyArms rest))
-  simplifyMeasure (Fix base arm _)            = 2 + (simplifyMeasure base + simplifyMeasure arm)
-  simplifyMeasure (Let bound body _)          = 2 + (simplifyMeasure bound + simplifyMeasure body)
-  simplifyMeasure (DJoin _ left right _ _)    = 2 + (simplifyMeasure left + simplifyMeasure right)
-
-  public export
-  simplifyArms : List (Rel renv cenv h) -> Nat
-  simplifyArms []        = 0
-  simplifyArms (a :: as) = simplifyMeasure a + simplifyArms as
-
-mutual
-  ||| Keys' measure: one per atom, two per aggregation.
-  public export
-  keysMeasure : Rel renv cenv h -> Nat
-  keysMeasure (Join _ atoms _ _ _ _)      = atomsCount atoms
-  keysMeasure (GroupBy _ input _ _)       = 2 + keysMeasure input
-  keysMeasure (OrderLimit _ input _ _ _)  = keysMeasure input
-  keysMeasure (FacetUnion a b rest _)     = keysMeasure a + (keysMeasure b + keysArms rest)
-  keysMeasure (Fix base arm _)            = keysMeasure base + keysMeasure arm
-  keysMeasure (Let bound body _)          = keysMeasure bound + keysMeasure body
-  keysMeasure (DJoin _ left right _ _)    = keysMeasure left + keysMeasure right
-
-  public export
-  keysArms : List (Rel renv cenv h) -> Nat
-  keysArms []        = 0
-  keysArms (a :: as) = keysMeasure a + keysArms as
-
-||| A dependent join's share of the decorrelation measure: one for an inner join, none for an existence test.
+||| A term's cost under a pass: its measure, which every rule of the pass lowers, beside the weight of its regions (its
+||| atoms of at least one row, two per conjunct), which only Existence reads (at each test's right side) and only
+||| Existence computes; every other pass's weight is none.
 public export
-innerJoins : DKind -> Nat
-innerJoins DInner = 1
-innerJoins DSemi  = 0
-innerJoins DAnti  = 0
+record Cost where
+  constructor MkCost
+  measure : Nat
+  weight  : Nat
 
-mutual
-  ||| Decorrelation's measure: one per inner dependent join.
-  public export
-  decorrelationMeasure : Rel renv cenv h -> Nat
-  decorrelationMeasure (Join _ _ _ _ _ _)          = 0
-  decorrelationMeasure (GroupBy _ input _ _)       = decorrelationMeasure input
-  decorrelationMeasure (OrderLimit _ input _ _ _)  = decorrelationMeasure input
-  decorrelationMeasure (FacetUnion a b rest _)     =
-    decorrelationMeasure a + (decorrelationMeasure b + decorrelationArms rest)
-  decorrelationMeasure (Fix base arm _)            = decorrelationMeasure base + decorrelationMeasure arm
-  decorrelationMeasure (Let bound body _)          = decorrelationMeasure bound + decorrelationMeasure body
-  decorrelationMeasure (DJoin k left right _ _)    =
-    innerJoins k + (decorrelationMeasure left + decorrelationMeasure right)
-
-  public export
-  decorrelationArms : List (Rel renv cenv h) -> Nat
-  decorrelationArms []        = 0
-  decorrelationArms (a :: as) = decorrelationMeasure a + decorrelationArms as
+||| Two costs side by side (read by projection, so a cost of children no one has evaluated still adds up).
+public export
+both : Cost -> Cost -> Cost
+both x y = MkCost (x.measure + y.measure) (x.weight + y.weight)
 
 ||| An atom's weight in the existence measure: one, but none for an atom of no row (the empty form's).
 public export
@@ -115,60 +70,166 @@ atomsWeight : Atoms renv cenv out -> Nat
 atomsWeight AtomsNil           = 0
 atomsWeight (AtomsSnoc rest a) = atomsWeight rest + atomWeight a
 
-||| A term's existence measure beside the weight of its regions (its atoms of at least one row, two per conjunct),
-||| which the measure reads at each test's right side; both in one bottom-up visit.
+||| A region's cost under a pass:
+||| - Simplify: two, one per atom, two per conjunct, one where it reads a correlation row;
+||| - Existence: no measure, its weight;
+||| - Decorrelation: none;
+||| - Keys: one per atom.
 public export
-record Existential where
-  constructor MkExistential
-  measure : Nat
-  weight  : Nat
+regionCost : PassId -> Atoms renv cenv out -> List e -> ThinMask -> Cost
+regionCost Simplify      atoms sel m =
+  MkCost (2 + atomsCount atoms + 2 * length sel + (if maskIsEmpty m then 0 else 1)) 0
+regionCost Existence     atoms sel _ = MkCost 0 (atomsWeight atoms + 2 * length sel)
+regionCost Decorrelation _     _   _ = MkCost 0 0
+regionCost Keys          atoms _   _ = MkCost (atomsCount atoms) 0
 
+||| The nodes above regions, other than dependent joins.
 public export
-both : Existential -> Existential -> Existential
-both (MkExistential m w) (MkExistential m' w') = MkExistential (m + m') (w + w')
+data NodeKind = Aggregation | Ordering | Union | Recursion | Binding
 
-||| A dependent join's share of the existence measure: one plus its right side's region weight for a semijoin or an
-||| antijoin, none for an inner join.
+||| A node's own share of the measure: two per node under Simplify, two per aggregation under Keys, none otherwise.
 public export
-testShare : DKind -> (rightWeight : Nat) -> Nat
-testShare DSemi  w = S w
-testShare DAnti  w = S w
-testShare DInner _ = 0
+nodeShare : PassId -> NodeKind -> Nat
+nodeShare Simplify      _           = 2
+nodeShare Keys          Aggregation = 2
+nodeShare Keys          Ordering    = 0
+nodeShare Keys          Union       = 0
+nodeShare Keys          Recursion   = 0
+nodeShare Keys          Binding     = 0
+nodeShare Existence     _           = 0
+nodeShare Decorrelation _           = 0
+
+||| A dependent join's own share: two under Simplify; one plus its right side's weight per semijoin and antijoin under
+||| Existence; one per inner join under Decorrelation; none under Keys.
+public export
+djoinShare : PassId -> DKind -> (rightWeight : Nat) -> Nat
+djoinShare Simplify      _      _ = 2
+djoinShare Existence     DSemi  w = S w
+djoinShare Existence     DAnti  w = S w
+djoinShare Existence     DInner _ = 0
+djoinShare Decorrelation DInner _ = 1
+djoinShare Decorrelation DSemi  _ = 0
+djoinShare Decorrelation DAnti  _ = 0
+djoinShare Keys          _      _ = 0
 
 mutual
-  ||| Existence's measure: the sum over semijoins and antijoins of one plus the weight of their right side's regions.
+  ||| A term's cost under a pass: its node's share beside its children's costs (one visit). It reads the term before
+  ||| the pass, so it reduces over any node a smart constructor builds, whatever the pass.
   public export
-  existential : Rel renv cenv h -> Existential
-  existential (Join _ atoms sel _ _ _)     = MkExistential 0 (atomsWeight atoms + 2 * length sel)
-  existential (GroupBy _ input _ _)        = existential input
-  existential (OrderLimit _ input _ _ _)   = existential input
-  existential (FacetUnion a b rest _)      = both (existential a) (both (existential b) (existentialArms rest))
-  existential (Fix base arm _)             = both (existential base) (existential arm)
-  existential (Let bound body _)           = both (existential bound) (existential body)
-  existential (DJoin k left right _ _)     =
-    let r = existential right in both (MkExistential (testShare k r.weight) 0) (both (existential left) r)
+  costOf : PassId -> Rel renv cenv h -> Cost
+  costOf p (Join _ atoms sel _ _ m)    = regionCost p atoms sel m.mask
+  costOf p (GroupBy _ input _ _)       = both (MkCost (nodeShare p Aggregation) 0) (costOf p input)
+  costOf p (OrderLimit _ input _ _ _)  = both (MkCost (nodeShare p Ordering) 0) (costOf p input)
+  costOf p (FacetUnion a b rest _)     =
+    both (MkCost (nodeShare p Union) 0) (both (costOf p a) (both (costOf p b) (costArms p rest)))
+  costOf p (Fix base arm _)            = both (MkCost (nodeShare p Recursion) 0) (both (costOf p base) (costOf p arm))
+  costOf p (Let bound body _)          = both (MkCost (nodeShare p Binding) 0) (both (costOf p bound) (costOf p body))
+  costOf p (DJoin k left right _ _)    =
+    both (MkCost (djoinShare p k (costOf p right).weight) 0) (both (costOf p left) (costOf p right))
 
   public export
-  existentialArms : List (Rel renv cenv h) -> Existential
-  existentialArms []        = MkExistential 0 0
-  existentialArms (a :: as) = both (existential a) (existentialArms as)
+  costArms : PassId -> List (Rel renv cenv h) -> Cost
+  costArms _ []        = MkCost 0 0
+  costArms p (a :: as) = both (costOf p a) (costArms p as)
 
 ||| Each pass's measure, as its rules' documentation states it.
 public export
 measureOf : PassId -> Rel renv cenv h -> Nat
-measureOf Simplify      q = simplifyMeasure q
-measureOf Existence     q = (existential q).measure
-measureOf Decorrelation q = decorrelationMeasure q
-measureOf Keys          q = keysMeasure q
+measureOf p q = (costOf p q).measure
+
+--------------------------------------------------------------------------------------------------------------------
+-- What a change does to the cost
+
+||| A change lowers a cost: its measure strictly, its weight never up.
+public export
+data Lower : (after, before : Cost) -> Type where
+  Lowered : {0 after, before : Cost} -> LT after.measure before.measure -> LTE after.weight before.weight
+         -> Lower after before
+
+||| A cost no higher than another.
+public export
+data NoHigher : (after, before : Cost) -> Type where
+  NotHigher : {0 after, before : Cost} -> LTE after.measure before.measure -> LTE after.weight before.weight
+           -> NoHigher after before
+
+0 noHigherRefl : (c : Cost) -> NoHigher c c
+noHigherRefl _ = NotHigher reflexive reflexive
+
+0 lowerNoHigher : Lower a b -> NoHigher a b
+lowerNoHigher (Lowered lt le) = NotHigher (lteSuccLeft lt) le
+
+0 lowerTrans : Lower a b -> Lower b c -> Lower a c
+lowerTrans (Lowered lt le) (Lowered lt' le') = Lowered (transitive lt (lteSuccLeft lt')) (transitive le le')
+
+0 ltFirst : LT x' x -> LTE y' y -> LT (x' + y') (x + y)
+ltFirst lt le = plusLteMonotone lt le
+
+0 ltSecond : (x', x : Nat) -> LTE x' x -> LT y' y -> LT (x' + y') (x + y)
+ltSecond x' _ le lt = rewrite plusSuccRightSucc x' y' in plusLteMonotone le lt
+
+||| The first of two sides lowered, the second no higher: the pair lowered. The costs are explicit: a sum of costs
+||| no one has evaluated is read only by projection, which unification cannot invert.
+0 lowerFirst : (x', x, y', y : Cost) -> Lower x' x -> NoHigher y' y -> Lower (both x' y') (both x y)
+lowerFirst _ _ _ _ (Lowered lt lw) (NotHigher le lw') = Lowered (ltFirst lt le) (plusLteMonotone lw lw')
+
+||| The second of two sides lowered, the first no higher: the pair lowered.
+0 lowerSecond : (x', x, y', y : Cost) -> NoHigher x' x -> Lower y' y -> Lower (both x' y') (both x y)
+lowerSecond x' x _ _ (NotHigher le lw) (Lowered lt lw') =
+  Lowered (ltSecond x'.measure x.measure le lt) (plusLteMonotone lw lw')
+
+0 noHigherBoth : (x', x, y', y : Cost) -> NoHigher x' x -> NoHigher y' y -> NoHigher (both x' y') (both x y)
+noHigherBoth _ _ _ _ (NotHigher le lw) (NotHigher le' lw') = NotHigher (plusLteMonotone le le') (plusLteMonotone lw lw')
+
+||| A node's fixed share beside a lowered cost: lowered.
+0 lowerUnder : (s : Nat) -> (x', x : Cost) -> Lower x' x -> Lower (both (MkCost s 0) x') (both (MkCost s 0) x)
+lowerUnder s x' x (Lowered lt le) =
+  Lowered (rewrite plusSuccRightSucc s x'.measure in plusLteMonotoneLeft s (S x'.measure) x.measure lt) le
+
+||| A dependent join's share never rises with its right side's weight.
+0 djoinShareNoHigher : (p : PassId) -> (k : DKind) -> LTE w' w -> LTE (djoinShare p k w') (djoinShare p k w)
+djoinShareNoHigher Simplify      _      _  = reflexive
+djoinShareNoHigher Existence     DSemi  le = LTESucc le
+djoinShareNoHigher Existence     DAnti  le = LTESucc le
+djoinShareNoHigher Existence     DInner _  = LTEZero
+djoinShareNoHigher Decorrelation DInner _  = reflexive
+djoinShareNoHigher Decorrelation DSemi  _  = LTEZero
+djoinShareNoHigher Decorrelation DAnti  _  = LTEZero
+djoinShareNoHigher Keys          _      _  = LTEZero
+
+||| A dependent join over its sides, their pair lowered and its right side's weight no higher: lowered, its share no
+||| higher.
+0 lowerDJoin : (p : PassId) -> (k : DKind) -> (l', l, r', r : Cost) -> Lower (both l' r') (both l r)
+            -> LTE r'.weight r.weight
+            -> Lower (both (MkCost (djoinShare p k r'.weight) 0) (both l' r'))
+                     (both (MkCost (djoinShare p k r.weight) 0) (both l r))
+lowerDJoin p k l' l r' r (Lowered lt lw) rw =
+  Lowered (ltSecond (djoinShare p k r'.weight) (djoinShare p k r.weight) (djoinShareNoHigher p k rw) lt) lw
+
+0 weightOfNoHigher : NoHigher a b -> LTE a.weight b.weight
+weightOfNoHigher (NotHigher _ lw) = lw
+
+0 weightOfLower : Lower a b -> LTE a.weight b.weight
+weightOfLower (Lowered _ lw) = lw
+
+0 measureOfLower : Lower a b -> LT a.measure b.measure
+measureOfLower (Lowered lt _) = lt
+
+||| Whether a rule's contractum lowered its redex's cost, as the rule states it does.
+decLower : (after, before : Cost) -> Dec (Lower after before)
+decLower after before = case (isLT after.measure before.measure, isLTE after.weight before.weight) of
+  (Yes lt, Yes le) => Yes (Lowered lt le)
+  (No no, _)       => No (\(Lowered lt _) => no lt)
+  (_, No no)       => No (\(Lowered _ le) => no le)
 
 --------------------------------------------------------------------------------------------------------------------
 -- Sweeps
 
-||| A subterm after a sweep under an environment: kept as it was, or moved, with its derivation (the replay script of
-||| the move).
+||| A subterm after a sweep under its pass's environment: kept as it was, or moved, with its derivation (the replay
+||| script of the move) and the proof (erased) that the move lowered the pass's cost.
 data Settled : PassEnv p renv -> Rel renv cenv h -> Type where
-  Kept  : Settled env q
-  Moved : (q' : Rel renv cenv h) -> (d : Derivation env q q') -> Settled env q
+  Kept  : {0 p : PassId} -> {0 env : PassEnv p renv} -> Settled env q
+  Moved : {0 p : PassId} -> {0 env : PassEnv p renv} -> (q' : Rel renv cenv h) -> (d : Derivation env q q')
+       -> (0 lower : Lower (costOf p q') (costOf p q)) -> Settled env q
 
 ||| A sweep's answer: the settled term, or the inconsistency a rule met.
 data Swept : PassEnv p renv -> Rel renv cenv h -> Type where
@@ -176,43 +237,52 @@ data Swept : PassEnv p renv -> Rel renv cenv h -> Type where
   Sound  : Settled env q -> Swept env q
 
 termOf : (q : Rel renv cenv h) -> Settled env q -> Rel renv cenv h
-termOf q Kept         = q
-termOf _ (Moved q' _) = q'
+termOf q Kept           = q
+termOf _ (Moved q' _ _) = q'
 
 derivationOf : (s : Settled env q) -> Derivation env q (termOf q s)
-derivationOf Kept        = Same
-derivationOf (Moved _ d) = d
+derivationOf Kept          = Same
+derivationOf (Moved _ d _) = d
 
-moved : Settled env q -> Bool
-moved Kept        = False
-moved (Moved _ _) = True
+0 settledNoHigher : {0 p : PassId} -> {0 env : PassEnv p renv} -> (s : Settled env q)
+                 -> NoHigher (costOf p (termOf q s)) (costOf p q)
+settledNoHigher Kept              = noHigherRefl _
+settledNoHigher (Moved _ _ lower) = lowerNoHigher lower
 
 ||| A union's further arms after a sweep.
 data SettledArms : PassEnv p renv -> List (Rel renv cenv h) -> Type where
-  ArmsKept  : SettledArms env as
-  ArmsMoved : (as' : List (Rel renv cenv h)) -> (ds : Derivations env as as') -> SettledArms env as
+  ArmsKept  : {0 p : PassId} -> {0 env : PassEnv p renv} -> SettledArms env as
+  ArmsMoved : {0 p : PassId} -> {0 env : PassEnv p renv} -> (as' : List (Rel renv cenv h))
+           -> (ds : Derivations env as as') -> (0 lower : Lower (costArms p as') (costArms p as)) -> SettledArms env as
 
 data SweptArms : PassEnv p renv -> List (Rel renv cenv h) -> Type where
   ArmsFailed : (why : Ice) -> SweptArms env as
   ArmsSound  : SettledArms env as -> SweptArms env as
 
 armsOf : (as : List (Rel renv cenv h)) -> SettledArms env as -> List (Rel renv cenv h)
-armsOf as ArmsKept          = as
-armsOf _  (ArmsMoved as' _) = as'
+armsOf as ArmsKept            = as
+armsOf _  (ArmsMoved as' _ _) = as'
 
 armsDerivationOf : (as : List (Rel renv cenv h)) -> (s : SettledArms env as) -> Derivations env as (armsOf as s)
-armsDerivationOf as ArmsKept           = SameArms
-armsDerivationOf _  (ArmsMoved _ ds)   = ds
+armsDerivationOf as ArmsKept            = SameArms
+armsDerivationOf _  (ArmsMoved _ ds _)  = ds
 
-armsMoved : SettledArms env as -> Bool
-armsMoved ArmsKept        = False
-armsMoved (ArmsMoved _ _) = True
+0 armsNoHigher : {0 p : PassId} -> {0 env : PassEnv p renv} -> (s : SettledArms env as)
+              -> NoHigher (costArms p (armsOf as s)) (costArms p as)
+armsNoHigher ArmsKept              = noHigherRefl _
+armsNoHigher (ArmsMoved _ _ lower) = lowerNoHigher lower
 
-||| The pass's first rule that changes a node, after its children: the node's contraction chained after theirs.
+||| The pass's first rule that changes a node, after its children: the node's contraction chained after theirs, its
+||| cost lowered as the rule states. A rule whose contractum does not lower its redex's cost broke its stated effect:
+||| an internal compiler error at the rule's firing.
 atNode : (p : PassId) -> (env : PassEnv p renv) -> (q : Rel renv cenv h) -> Settled env q -> Swept env q
 atNode p env q s = case firstChange env (passRules p) (termOf q s) of
   Declined       => Sound s
-  Rewrote r q2 c => Sound (Moved q2 (chain (derivationOf s) (Here r c)))
+  Rewrote r q2 c => case decLower (costOf p q2) (costOf p (termOf q s)) of
+    No _      => Failed (MkIce InOptPasses (Rejected MeasureNotLowered WholeInstallation))
+    Yes lower => case s of
+      Kept             => Sound (Moved q2 (Here r c) lower)
+      Moved q1 d lower1 => Sound (Moved q2 (chain d (Here r c)) (lowerTrans lower lower1))
   Broke _ why    => Failed why
 
 mutual
@@ -223,18 +293,21 @@ mutual
     Sound s    => atNode p env q s
 
   ||| The node with its children swept, rebuilt by its smart constructor (its mask its formula over the moved children)
-  ||| only where a child moved.
+  ||| only where a child moved, its cost lowered with the child's (by the lemmas above, at their explicit costs).
   sweepChildren : (p : PassId) -> (env : PassEnv p renv) -> (q : Rel renv cenv h) -> Swept env q
   sweepChildren _ _ (Join _ _ _ _ _ _) = Sound Kept
   sweepChildren p env (GroupBy hd input g m) = case sweep p env input of
-    Failed why        => Failed why
-    Sound Kept        => Sound Kept
-    Sound (Moved i d) => Sound (Moved (mkGroupBy hd i g) (InGroupBy d))
+    Failed why              => Failed why
+    Sound Kept              => Sound Kept
+    Sound (Moved i d lower) =>
+      Sound (Moved (mkGroupBy hd i g) (InGroupBy d)
+                   (lowerUnder (nodeShare p Aggregation) (costOf p i) (costOf p input) lower))
   sweepChildren p env (OrderLimit md input o lim m) = case sweep p env input of
-    Failed why        => Failed why
-    Sound Kept        => Sound Kept
-    Sound (Moved i d) =>
-      Sound (Moved (mkOrderLimit md i o lim) (InOrderLimit d))
+    Failed why              => Failed why
+    Sound Kept              => Sound Kept
+    Sound (Moved i d lower) =>
+      Sound (Moved (mkOrderLimit md i o lim) (InOrderLimit d)
+                   (lowerUnder (nodeShare p Ordering) (costOf p i) (costOf p input) lower))
   sweepChildren p env (FacetUnion a b rest m) = case sweep p env a of
     Failed why => Failed why
     Sound sa => case sweep p env b of
@@ -242,35 +315,95 @@ mutual
       Sound sb => case sweepArms p env rest of
         ArmsFailed why => Failed why
         ArmsSound sr =>
-          if moved sa || moved sb || armsMoved sr
-            then Sound (Moved (mkFacetUnion (termOf a sa) (termOf b sb) (armsOf rest sr))
-                                (InUnion (derivationOf sa) (derivationOf sb) (armsDerivationOf rest sr)))
-            else Sound Kept
+          case (sa, sb, sr) of
+            (Kept, Kept, ArmsKept) => Sound Kept
+            (Moved a' da la, _, _) =>
+              Sound (Moved (mkFacetUnion a' (termOf b sb) (armsOf rest sr))
+                           (InUnion da (derivationOf sb) (armsDerivationOf rest sr))
+                           (lowerUnder (nodeShare p Union)
+                             (both (costOf p a') (both (costOf p (termOf b sb)) (costArms p (armsOf rest sr))))
+                             (both (costOf p a) (both (costOf p b) (costArms p rest)))
+                             (lowerFirst (costOf p a') (costOf p a)
+                               (both (costOf p (termOf b sb)) (costArms p (armsOf rest sr)))
+                               (both (costOf p b) (costArms p rest)) la
+                               (noHigherBoth (costOf p (termOf b sb)) (costOf p b)
+                                 (costArms p (armsOf rest sr)) (costArms p rest)
+                                 (settledNoHigher sb) (armsNoHigher sr)))))
+            (Kept, Moved b' db lb, _) =>
+              Sound (Moved (mkFacetUnion a b' (armsOf rest sr)) (InUnion Same db (armsDerivationOf rest sr))
+                           (lowerUnder (nodeShare p Union)
+                             (both (costOf p a) (both (costOf p b') (costArms p (armsOf rest sr))))
+                             (both (costOf p a) (both (costOf p b) (costArms p rest)))
+                             (lowerSecond (costOf p a) (costOf p a)
+                               (both (costOf p b') (costArms p (armsOf rest sr)))
+                               (both (costOf p b) (costArms p rest)) (noHigherRefl (costOf p a))
+                               (lowerFirst (costOf p b') (costOf p b) (costArms p (armsOf rest sr)) (costArms p rest)
+                                 lb (armsNoHigher sr)))))
+            (Kept, Kept, ArmsMoved rest' ds lr) =>
+              Sound (Moved (mkFacetUnion a b rest') (InUnion Same Same ds)
+                           (lowerUnder (nodeShare p Union)
+                             (both (costOf p a) (both (costOf p b) (costArms p rest')))
+                             (both (costOf p a) (both (costOf p b) (costArms p rest)))
+                             (lowerSecond (costOf p a) (costOf p a)
+                               (both (costOf p b) (costArms p rest')) (both (costOf p b) (costArms p rest))
+                               (noHigherRefl (costOf p a))
+                               (lowerSecond (costOf p b) (costOf p b) (costArms p rest') (costArms p rest)
+                                 (noHigherRefl (costOf p b)) lr))))
   sweepChildren p env (Fix base arm m) = case sweep p env base of
     Failed why => Failed why
     Sound sb => case sweep p (underFix env) arm of
       Failed why => Failed why
-      Sound ss =>
-        if moved sb || moved ss
-          then Sound (Moved (mkFix (termOf base sb) (termOf arm ss)) (InFix (derivationOf sb) (derivationOf ss)))
-          else Sound Kept
+      Sound ss => case (sb, ss) of
+        (Kept, Kept) => Sound Kept
+        (Moved b' db lb, _) =>
+          Sound (Moved (mkFix b' (termOf arm ss)) (InFix db (derivationOf ss))
+                       (lowerUnder (nodeShare p Recursion)
+                         (both (costOf p b') (costOf p (termOf arm ss))) (both (costOf p base) (costOf p arm))
+                         (lowerFirst (costOf p b') (costOf p base) (costOf p (termOf arm ss)) (costOf p arm)
+                           lb (settledNoHigher ss))))
+        (Kept, Moved s' ds ls) =>
+          Sound (Moved (mkFix base s') (InFix Same ds)
+                       (lowerUnder (nodeShare p Recursion)
+                         (both (costOf p base) (costOf p s')) (both (costOf p base) (costOf p arm))
+                         (lowerSecond (costOf p base) (costOf p base) (costOf p s') (costOf p arm)
+                           (noHigherRefl (costOf p base)) ls)))
   sweepChildren p env (Let bound body m) = case sweep p env bound of
     Failed why => Failed why
-    Sound sb => case sweep p (underLet env (termOf bound sb)) body of
+    Sound Kept => case sweep p (underLet env bound) body of
+      Failed why => Failed why
+      Sound Kept => Sound Kept
+      Sound (Moved y' dy ly) =>
+        Sound (Moved (mkLet bound y') (InLet Same dy)
+                     (lowerUnder (nodeShare p Binding) (both (costOf p bound) (costOf p y'))
+                       (both (costOf p bound) (costOf p body))
+                       (lowerSecond (costOf p bound) (costOf p bound) (costOf p y') (costOf p body)
+                         (noHigherRefl (costOf p bound)) ly)))
+    Sound (Moved b' db lb) => case sweep p (underLet env b') body of
       Failed why => Failed why
       Sound sy =>
-        if moved sb || moved sy
-          then Sound (Moved (mkLet (termOf bound sb) (termOf body sy)) (InLet (derivationOf sb) (derivationOf sy)))
-          else Sound Kept
+        Sound (Moved (mkLet b' (termOf body sy)) (InLet db (derivationOf sy))
+                     (lowerUnder (nodeShare p Binding) (both (costOf p b') (costOf p (termOf body sy)))
+                       (both (costOf p bound) (costOf p body))
+                       (lowerFirst (costOf p b') (costOf p bound) (costOf p (termOf body sy)) (costOf p body) lb
+                         (settledNoHigher sy))))
   sweepChildren p env (DJoin k left right out m) = case sweep p env left of
     Failed why => Failed why
     Sound sl => case sweep p env right of
       Failed why => Failed why
-      Sound sr =>
-        if moved sl || moved sr
-          then Sound (Moved (mkDJoin k (termOf left sl) (termOf right sr) out)
-                              (InDJoin (derivationOf sl) (derivationOf sr)))
-          else Sound Kept
+      Sound sr => case (sl, sr) of
+        (Kept, Kept) => Sound Kept
+        (Moved l' dl ll, _) =>
+          Sound (Moved (mkDJoin k l' (termOf right sr) out) (InDJoin dl (derivationOf sr))
+                       (lowerDJoin p k (costOf p l') (costOf p left) (costOf p (termOf right sr)) (costOf p right)
+                         (lowerFirst (costOf p l') (costOf p left) (costOf p (termOf right sr)) (costOf p right)
+                           ll (settledNoHigher sr))
+                         (weightOfNoHigher (settledNoHigher sr))))
+        (Kept, Moved r' dr lr) =>
+          Sound (Moved (mkDJoin k left r' out) (InDJoin Same dr)
+                       (lowerDJoin p k (costOf p left) (costOf p left) (costOf p r') (costOf p right)
+                         (lowerSecond (costOf p left) (costOf p left) (costOf p r') (costOf p right)
+                           (noHigherRefl (costOf p left)) lr)
+                         (weightOfLower lr)))
 
   sweepArms : (p : PassId) -> (env : PassEnv p renv) -> (as : List (Rel renv cenv h)) -> SweptArms env as
   sweepArms _ _ [] = ArmsSound ArmsKept
@@ -278,10 +411,16 @@ mutual
     Failed why => ArmsFailed why
     Sound sa => case sweepArms p env as of
       ArmsFailed why => ArmsFailed why
-      ArmsSound sr =>
-        if moved sa || armsMoved sr
-          then ArmsSound (ArmsMoved (termOf a sa :: armsOf as sr) (MoreArms (derivationOf sa) (armsDerivationOf as sr)))
-          else ArmsSound ArmsKept
+      ArmsSound sr => case (sa, sr) of
+        (Kept, ArmsKept) => ArmsSound ArmsKept
+        (Moved a' da la, _) =>
+          ArmsSound (ArmsMoved (a' :: armsOf as sr) (MoreArms da (armsDerivationOf as sr))
+                               (lowerFirst (costOf p a') (costOf p a) (costArms p (armsOf as sr)) (costArms p as)
+                                 la (armsNoHigher sr)))
+        (Kept, ArmsMoved as' ds lr) =>
+          ArmsSound (ArmsMoved (a :: as') (MoreArms Same ds)
+                               (lowerSecond (costOf p a) (costOf p a) (costArms p as') (costArms p as)
+                                 (noHigherRefl (costOf p a)) lr))
 
 ||| The fixed sequence: simplify; collapse existence tests (their selections then simplify); unnest dependent joins (the
 ||| regions they leave then fuse); merge atoms and read keyed aggregations (on the fused regions), then simplify again.
@@ -337,20 +476,17 @@ optimizedPasses (MkOptimizing _ d) = d
 data PassResult : PassEnv p renv -> Rel renv cenv h -> Type where
   MkPassResult : (q' : Rel renv cenv h) -> Derivation env q q' -> PassResult env q
 
-||| A pass to its fixed point: sweeps while a sweep changes something, each change checked to lower the measure, the
-||| recursion on the measure itself (`before`, well-founded on `<`; its accessibility proof is erased). A rule that met
-||| an inconsistency, and a sweep that changed the term without lowering its measure, are internal compiler errors.
-runPass : (p : PassId) -> (env : PassEnv p []) -> (before : Nat) -> (0 _ : Accessible LT before)
-       -> (q : Rel [] cenv h) -> Outcome (PassResult env q)
-runPass p env before (Access rec) q = case sweep p env q of
+||| A pass to its fixed point: sweeps while a sweep changes something, the recursion on the pass's measure itself
+||| (well-founded on `<`; its accessibility proof is erased), which a moved sweep provably lowers. A rule that met an
+||| inconsistency, or lowered nothing, is an internal compiler error at its firing (`atNode`).
+runPass : (p : PassId) -> (env : PassEnv p []) -> (q : Rel [] cenv h) -> (0 _ : Accessible LT (measureOf p q))
+       -> Outcome (PassResult env q)
+runPass p env q (Access rec) = case sweep p env q of
   Failed why => Internal why
   Sound Kept => Done (MkPassResult q Same)
-  Sound (Moved q' d) =>
-    let after = measureOf p q' in
-    case isLT after before of
-      Yes lower => mapOutcome (\(MkPassResult q'' d') => MkPassResult q'' (chain d d'))
-                     (runPass p env after (rec after lower) q')
-      No _ => Internal (MkIce InOptPasses (Rejected MeasureNotLowered WholeInstallation))
+  Sound (Moved q' d lower) =>
+    mapOutcome (\(MkPassResult q'' d') => MkPassResult q'' (chain d d'))
+      (runPass p env q' (rec (measureOf p q') (measureOfLower lower)))
 
 ||| A term after the passes of a schedule, and their record.
 data Through : SizeEnv -> List PassId -> Rel [] cenv h -> Type where
@@ -364,8 +500,7 @@ optimizeRel calls q0 = mapOutcome (\(MkThrough q' d) => MkOptimizing q' d) (go p
     go : (ps : List PassId) -> (q : Rel [] cenv h) -> Outcome (Through calls ps q)
     go [] q = Done (MkThrough q NoPass)
     go (p :: ps) q =
-      let m = measureOf p q in
-      andThen (runPass p (passEnv calls p) m (wellFounded m) q) (\(MkPassResult q' d) =>
+      andThen (runPass p (passEnv calls p) q (wellFounded (measureOf p q))) (\(MkPassResult q' d) =>
         mapOutcome (\(MkThrough q'' rest) => MkThrough q'' (ThenPass p d rest)) (go ps q'))
 
 --------------------------------------------------------------------------------------------------------------------
