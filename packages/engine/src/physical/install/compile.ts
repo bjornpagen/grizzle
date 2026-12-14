@@ -400,7 +400,7 @@ const admittedSchema = (name: string): boolean => {
  * installed schema's being the naming door's, the extension schema lies outside the installed schema, which it outlives,
  * every unit holds a relation at some level of the installation (schema/own.ts ownUnits, which owns a level alone and
  * so cannot know), every login is over the installed schema, and the logins' and their roles' names convert apart: each one's
- * PostgreSQL role is `<schema>__<name>`, so they are one namespace of declared names (IdentifierCollision). */
+ * PostgreSQL role is `<key>__<name>`, so they are one namespace of declared names (IdentifierCollision). */
 export const admittedSettings = (
 	owned: Owned,
 	options: InstallSettings

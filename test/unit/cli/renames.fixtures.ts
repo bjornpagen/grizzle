@@ -111,6 +111,7 @@ const handleCharacters = [
 	"=",
 	"#",
 	"@",
+	"%",
 	".",
 	"-",
 	"é",
@@ -145,7 +146,8 @@ const formsOf = (
 	name,
 	(source) => `${source.draw(name)}.${source.draw(name)}`,
 	(source) => `${source.draw(name)}#${source.draw(handle)}`,
-	(source) => `@${source.draw(name)}`
+	(source) => `@${source.draw(name)}`,
+	(source) => `%${source.draw(name)}`
 ]
 
 /** The forms of a side over every token. */
@@ -234,7 +236,8 @@ const around = (text: string, sign: string): readonly [string, string] | undefin
 		: [Arr.join(Arr.take(units, at), ""), Arr.join(Arr.drop(units, at + 1), "")]
 }
 
-/** A side's text read as D9 reads it, or none: a `#` makes a handle, a leading `@` a login, a `.` a field. */
+/** A side's text read as D9 reads it, or none: a `#` makes a handle, a leading `@` a login, a leading `%` a level, a
+ * `.` a field. */
 export const sideOf = (text: string): Named | undefined => {
 	const handle = around(text, "#")
 	if (handle !== undefined) {
@@ -248,6 +251,13 @@ export const sideOf = (text: string): Named | undefined => {
 		const [before, name] = login
 		return Str.isEmpty(before) && isName(name)
 			? { kind: "login", login: parsedName(name) }
+			: undefined
+	}
+	const level = around(text, "%")
+	if (level !== undefined) {
+		const [before, name] = level
+		return Str.isEmpty(before) && isName(name)
+			? { kind: "level", level: parsedName(name) }
 			: undefined
 	}
 	const field = around(text, ".")
@@ -275,6 +285,8 @@ export const sameSide = (a: Named, b: Named): boolean => {
 			return b.kind === "handle" && declaredAlike(a.roster, b.roster) && a.handle === b.handle
 		case "login":
 			return b.kind === "login" && declaredAlike(a.login, b.login)
+		case "level":
+			return b.kind === "level" && declaredAlike(a.level, b.level)
 	}
 }
 
@@ -312,6 +324,7 @@ const repeats = (sides: ReadonlyArray<Named>): boolean => repeatsBy(sides, sameS
 export type Spelled =
 	| "a parsed rename"
 	| "a parsed login rename"
+	| "a parsed level rename"
 	| "a parsed handle rename"
 	| "a refused rename"
 	| "an ambiguous rename"
@@ -322,6 +335,7 @@ export type Spelled =
 export type Dropped =
 	| "a parsed drop"
 	| "a parsed login drop"
+	| "a parsed level drop"
 	| "a parsed handle drop"
 	| "a refused drop"
 
@@ -346,7 +360,7 @@ const alikeOf =
 			{ onNone: () => name, onSome: (group) => source.draw(element(group)) }
 		)
 
-/** A side's spelling from its name and its second part: a relation, a field, a handle or a login. */
+/** A side's spelling from its name and its second part: a relation, a field, a handle, a login or a level. */
 type PoolForm = (name: string, second: string) => string
 
 /** The forms a pool's sides take, the second part a field's name or a handle's text. */
@@ -354,7 +368,8 @@ const poolForms: Arr.NonEmptyReadonlyArray<PoolForm> = [
 	(name) => name,
 	(name, second) => `${name}.${second}`,
 	(name, second) => `${name}#${second}`,
-	(name) => `@${name}`
+	(name) => `@${name}`,
+	(name) => `%${name}`
 ]
 
 /** A pooled side: its declared name and its second part, a field's name or a handle's text. */

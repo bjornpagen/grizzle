@@ -1,10 +1,15 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	lastNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { catchRefusal, everyProperty, Refusal, unwrap } from "#compiler/core/canonical.ts"
-import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
+import { type CompileError, malformedArtifact, unsupportedMigration } from "#compiler/core/errors.ts"
 import { ownedDigest } from "#compiler/core/fingerprint.ts"
-import { TemporaryCensus } from "#compiler/core/identity.ts"
+import { identifierOf, identity, type InstallationKey, TemporaryCensus } from "#compiler/core/identity.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	type LawId,
 	type SchemaFingerprint,
@@ -26,6 +31,11 @@ import {
 	type Swap
 } from "#compiler/deploy/diff/plan.ts"
 import { type Relocated, relocated } from "#compiler/deploy/diff/relocate.ts"
+import {
+	type InPlaceRenames,
+	refuseRecreation,
+	renamedInPlace
+} from "#compiler/deploy/diff/renamed.ts"
 import { runnerRows } from "#compiler/deploy/ledger/ledger.ts"
 import { type FolderOrdinal, ordinalAfter } from "#compiler/deploy/ledger/ordinal.ts"
 import { fileLockSets, migrationCatalog, StandingIndexes } from "#compiler/deploy/locks/demand.ts"
@@ -46,6 +56,7 @@ import {
 	type FolderLaws,
 	type FolderNaming,
 	folderName,
+	metaDeclarationsOf,
 	type MigrationFolder,
 	type MigrationName,
 	provedRecord,
@@ -76,6 +87,7 @@ import type { ConstraintEntry } from "#compiler/ir/products.ts"
 import { displaysOf } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { assertFolderCreatesHeld } from "#compiler/physical/obligations/created.ts"
+import { parseIdent } from "#compiler/physical/obligations/graph.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 
@@ -241,22 +253,23 @@ const crossingFingerprint = (
 	)
 
 /**
- * The crossing a draft opens with where its record relocates (diff/relocate.ts): a folder of its own, the relocation and
- * its grants in one setup file, every statement of it transactional, so `grizzle migrate` applies it in one transaction
- * (adapter/migrate/apply.ts ledgerPlaces) by construction, whatever the rest of the diff holds; and the record it
- * leaves, which the next folder, the rest of the diff, starts from. None where the record relocates nothing.
+ * The crossing a draft opens with where its record relocates (diff/relocate.ts) or renames in place (diff/renamed.ts):
+ * a folder of its own, the relocation, its grants and then the renames in one setup file, every statement of it
+ * transactional, so `grizzle migrate` applies it in one transaction (adapter/migrate/apply.ts ledgerPlaces) by
+ * construction, whatever the rest of the diff holds; and the record it leaves, which the next folder, the rest of the
+ * diff, starts from. None where the record neither relocates nor renames anything.
  */
 const crossingOf = (
 	original: InstallationState,
-	relocation: Relocated,
+	crossed: Relocated,
 	installation: Installation,
 	target: SnapshotContent
 ): PlannedCrossing => {
-	if (!isNonEmpty(relocation.statements)) {
+	if (!isNonEmpty(crossed.statements)) {
 		return { kind: "none" }
 	}
 	const plan: MigrationPlan = {
-		steps: relocation.statements.map((statement) => ({
+		steps: crossed.statements.map((statement) => ({
 			slot: "setup.drop",
 			draft: actionOf(statement)
 		})),
@@ -277,9 +290,150 @@ const crossingOf = (
 			}
 		},
 		target: {
-			...relocation.previous,
-			fingerprint: crossingFingerprint(original.fingerprint, relocation.statements)
+			...crossed.previous,
+			fingerprint: crossingFingerprint(original.fingerprint, crossed.statements)
 		}
+	}
+}
+
+/** The names the record `record` holds for objects of the graph identity kind `kind`, a schema's or a role's. */
+const heldNames = (record: InstallationState, kind: "schema" | "role"): ReadonlySet<string> =>
+	new Set(
+		record.manifest.objects.flatMap((o) => {
+			const g = parseIdent(o.ident)
+			return g.kind === kind ? [g.name] : []
+		})
+	)
+
+/**
+ * `renames`, each onto a name `held` holds for no other object, or for one a rename of `renames` frees first: a rename
+ * onto a name another object keeps, or a cycle of renames, which no order of `ALTER ... RENAME TO` carries out, is
+ * refused (renamedOntoHeld), naming its first link.
+ */
+const freedRenames = (
+	renames: ReadonlyMap<string, string>,
+	held: ReadonlySet<string>,
+	object: "schema" | "role"
+): ReadonlyMap<string, string> => {
+	const refuse = (from: string, to: string): never => {
+		throw new Refusal(
+			unsupportedMigration(SourceLoc(`${object} ${from}`, []), {
+				kind: "renamedOntoHeld",
+				object,
+				from,
+				to
+			})
+		)
+	}
+	for (const [from, to] of renames) {
+		if (held.has(to) && !renames.has(to)) {
+			refuse(from, to)
+		}
+	}
+	const left = new Map(renames)
+	while (left.size > 0) {
+		const free = [...left].filter(([, to]) => !left.has(to))
+		const [stuck] = [...left]
+		if (free.length === 0 && stuck !== undefined) {
+			refuse(stuck[0], stuck[1])
+		}
+		for (const [from] of free) {
+			left.delete(from)
+		}
+	}
+	return renames
+}
+
+/** The pairs of `pairs` whose two names differ: a rename in place; an identity pair is none. */
+const moved = (pairs: ReadonlyArray<readonly [string, string]>): ReadonlyMap<string, string> =>
+	new Map(pairs.filter(([from, to]) => from !== to))
+
+/**
+ * The names a crossing renames in place (diff/renamed.ts InPlaceRenames), from the record `record` the relocation leaves
+ * to the target `target` of the installation of key `key`, each paired by a name both state, never by a position or the
+ * directory the record stands in:
+ * - a level's schema by its level: the record's level with the target's of the same declared name, or of the name a
+ *   declared level rename gives it (`declared`, `--rename %Old=%New`);
+ * - a level's schema of whole views by its level's schema (core/identity.ts identity.wholeSchema), where the record holds
+ *   one;
+ * - a login's role by its login's name (InstallationState `logins`), but a login a declaration renames, whose role its
+ *   rename carries (diff/declared.ts loginRenamed);
+ * - a theory role by its declared name, which its role leads with its installation's lead: `<key>__` in the target
+ *   (core/identity.ts roleOf), and in a record of a grizzle before keys the installed level's schema, its last, and
+ *   `__`, the lead that grizzle gave it.
+ * A name the record holds that no pair reaches stays, for the diff after the crossing, whose drops are declared or
+ * refused (diff/renamed.ts refuseRecreation); every rename onto a name the record keeps for another object is refused
+ * (freedRenames).
+ */
+const inPlaceRenames = (
+	prior: PriorSnapshot,
+	target: SnapshotContent,
+	key: InstallationKey,
+	declared: Declarations
+): InPlaceRenames => {
+	switch (prior.kind) {
+		case "empty":
+			return noRenames
+		case "installed":
+			return installedRenames(prior, target, key, declared)
+	}
+}
+
+/** The renames of a crossing from an empty snapshot: none, since it installs nothing to rename. */
+const noRenames: InPlaceRenames = { schemas: new Map(), wholeViews: new Map(), roles: new Map() }
+
+/** The renames of a crossing from an installed record (inPlaceRenames), whose levels are never none. */
+const installedRenames = (
+	record: DeploySnapshot,
+	target: SnapshotContent,
+	key: InstallationKey,
+	declared: Declarations
+): InPlaceRenames => {
+	const levelRenamed = new Map<string, string>(
+		declared.renames.flatMap((r) => (r.kind === "level" ? [[r.from.level, r.to.level] as const] : []))
+	)
+	const targetLevels = new Map(target.levels.map((l) => [l.name, l] as const))
+	const levelPairs = record.levels.flatMap((l) => {
+		const now = targetLevels.get(levelRenamed.get(l.name) ?? l.name)
+		return now === undefined ? [] : [[l, now] as const]
+	})
+	const schemas = heldNames(record, "schema")
+	const wholes = levelPairs.flatMap(([was, now]): ReadonlyArray<readonly [string, string]> => {
+		const from = identifierOf(identity.wholeSchema(was.schema))
+		return schemas.has(from) ? [[from, identifierOf(identity.wholeSchema(now.schema))]] : []
+	})
+	const renamedLogins = new Set<string>(
+		declared.renames.flatMap((r) => (r.kind === "login" ? [r.from.login] : []))
+	)
+	const loginPairs = Object.entries(record.logins).flatMap(
+		([login, role]): ReadonlyArray<readonly [string, string]> => {
+			const now = target.logins[login]
+			return now === undefined || renamedLogins.has(login) ? [] : [[role, now]]
+		}
+	)
+	const roles = heldNames(record, "role")
+	const loginRoles = new Set<string>(Object.values(record.logins))
+	const recordLead = `${lastNonEmpty(record.levels).schema}__`
+	const keyLead = `${key}__`
+	const targetLogins = new Set<string>(Object.values(target.logins))
+	const theoryPairs = target.manifest.objects.flatMap(
+		(o): ReadonlyArray<readonly [string, string]> => {
+			const g = parseIdent(o.ident)
+			if (g.kind !== "role" || targetLogins.has(g.name) || !g.name.startsWith(keyLead)) {
+				return []
+			}
+			const from = `${recordLead}${g.name.slice(keyLead.length)}`
+			return roles.has(from) && !loginRoles.has(from) ? [[from, g.name]] : []
+		}
+	)
+	return {
+		schemas: freedRenames(
+			moved(levelPairs.map(([was, now]) => [was.schema, now.schema] as const)),
+			schemas,
+			"schema"
+		),
+		wholeViews: freedRenames(moved(wholes), schemas, "schema"),
+		roles: freedRenames(moved([...loginPairs, ...theoryPairs]), roles, "role")
 	}
 }
 
@@ -306,8 +460,18 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		/** What the database holds as the draft starts, read once (snapshot/read.ts installedState), as it stands once
 		 * the objects it holds where the target places them in another schema moved there (diff/relocate.ts). */
 		const original = installedState(input.previous)
-		const relocation = relocated(original, state, installation.names.schema)
-		const crossing = crossingOf(original, relocation, installation, state)
+		/** The record's schemas and roles the crossing renames in place to the target's names (diff/renamed.ts), paired
+		 * once, on the record as the database holds it: the relocation grants the internals schema to each role under
+		 * the name it ends with, and the renames run after it, in the same crossing. */
+		const inPlace = inPlaceRenames(input.previous, state, installedKey, input.declared)
+		const relocation = relocated(original, state, installation.names.schema, inPlace.roles)
+		const renamed = renamedInPlace(relocation.previous, inPlace)
+		const crossing = crossingOf(
+			original,
+			{ previous: renamed.previous, statements: [...relocation.statements, ...renamed.statements] },
+			installation,
+			state
+		)
 		/** What the diff starts from: the record the crossing leaves, where the draft relocates, else the original. */
 		const previous = crossing.kind === "crossing" ? crossing.target : original
 		const rosters = rosterFates(previous, input.declared, [
@@ -375,6 +539,18 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		/** The diff's plan, each index a data step reads through created before it (render/advise.ts
 		 * indexesBeforeReaders): the plan every file and the snapshot are drafted from. */
 		const plan = indexesBeforeReaders(diffed, bound)
+		/** No schema, table, view or role the record holds is dropped across the crossing and the folder after it but
+		 * where a declaration ends it: what PostgreSQL holds by its OID is renamed in place (diff/renamed.ts). */
+		unwrap(
+			refuseRecreation(
+				SourceLoc(`grizzle generate of installation ${installedKey}`, []),
+				[...relocation.statements, ...renamed.statements],
+				plan.steps.flatMap((step) => draftedStatements(step.draft)),
+				original,
+				previous,
+				input.declared
+			)
+		)
 		/** The target's content, its attribute numbers continuing the previous snapshot's, fingerprinted: the new
 		 * snapshot where its fingerprint is another than the previous one's, the previous snapshot itself, as the
 		 * schemas compile it, where it is the same, since the fingerprint digests the whole content. */
@@ -502,7 +678,7 @@ const renderedFolder = (
 			source: previous.fingerprint,
 			target: target.fingerprint,
 			laws: folderLaws(target, previous, planned.plan.swaps),
-			declared: rendering.declared,
+			declared: metaDeclarationsOf(rendering.declared),
 			files: recorded
 		}
 		return {

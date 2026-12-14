@@ -16,6 +16,7 @@ export type HistoryFeature =
 	| "the whole history applied"
 	| "another key's ledger"
 	| "another first folder"
+	| "another history under the same key"
 	| "a folder the history lacks"
 	| "a folder recorded with other fingerprints"
 	| "an empty history"
@@ -78,6 +79,7 @@ export const historyGen: Gen<Drawn> = (source) => {
 			"prefix",
 			"another key's ledger",
 			"another first folder",
+			"another history under the same key",
 			"a folder the history lacks",
 			"a folder recorded with other fingerprints",
 			"an empty history"
@@ -111,6 +113,14 @@ export const historyGen: Gen<Drawn> = (source) => {
 				empty,
 				committed,
 				ledger: ledgerOf([{ name: "1_other", source: empty, target: SchemaFingerprint("o1") }]),
+				expected: "otherHistory"
+			}
+		case "another history under the same key":
+			return {
+				feature,
+				empty,
+				committed,
+				ledger: ledgerOf(historyOf(empty, Math.max(applied, 1), "u")),
 				expected: "otherHistory"
 			}
 		case "a folder the history lacks":
@@ -161,8 +171,9 @@ export const historyGen: Gen<Drawn> = (source) => {
 
 /**
  * The identity check refuses exactly the ledgers the specification refuses, by the fault it names: a ledger whose first
- * folder starts from another empty snapshot is another key's; one whose first folder is not the history's first is
- * another history; one holding a folder the history does not hold as it recorded it holds an unknown head; and a ledger
+ * folder starts from another empty snapshot is another key's; one whose first folder is not the history's first, by
+ * name or by fingerprints, is another history, so another installation's history under the same key (its folders named
+ * as this one's, from the key's one empty snapshot, to other targets) is a key collision, never an unknown head; one holding a folder the history does not hold as it recorded it holds an unknown head; and a ledger
  * that is a prefix of the history, none at all among them, is the history's.
  */
 export const historyCase = (d: Drawn, c: Case<HistoryFeature>) =>

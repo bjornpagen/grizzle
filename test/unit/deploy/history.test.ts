@@ -6,8 +6,9 @@
  * the history recorded with the history's fingerprints. migrate checks it under its apply lock before it appends.
  *
  * Property, against the specification spelled in the fixtures apart from the code under test: a drawn history of one
- * to five folders and a drawn ledger, a prefix of it (none, some, all), another key's ledger, another first folder, a
- * folder the history lacks, a folder recorded with other fingerprints, or a ledger beside an empty history, is refused
+ * to five folders and a drawn ledger, a prefix of it (none, some, all), another key's ledger, another first folder,
+ * another history under the same key (its folders named as the history's, to other targets: a key collision), a folder
+ * the history lacks, a folder recorded with other fingerprints, or a ledger beside an empty history, is refused
  * exactly as the specification says, by the fault it names.
  *
  * Features: each of those.
@@ -29,6 +30,7 @@ export const anInstallationsIdentityBeforeAnyAppendRefusesALedgerExactlyWhenItIs
 			"the whole history applied",
 			"another key's ledger",
 			"another first folder",
+			"another history under the same key",
 			"a folder the history lacks",
 			"a folder recorded with other fingerprints",
 			"an empty history"
@@ -48,9 +50,15 @@ export const anInstallationsIdentityBeforeAnyAppendRefusesALedgerExactlyWhenItIs
 			},
 			{
 				file: "packages/engine/src/deploy/ledger/decide.ts",
-				original: "		return c === undefined || c.source !== r.source || c.target !== r.target",
+				original: "		return c === undefined || !recordedAs(c, r)",
 				replacement: "		return c === undefined",
 				why: "A folder recorded with other fingerprints passes as the history's; the property fails there."
+			},
+			{
+				file: "packages/engine/src/deploy/ledger/decide.ts",
+				original: "	folder.target === recorded.target",
+				replacement: "	true",
+				why: "Another history under the same key, its first folder named as this one's, passes as this one's (the key collision qti-pie's dry run at d7529cf9 met only at the file digests); the property fails at another history under the same key and at a folder recorded with other fingerprints."
 			}
 		]
 	})

@@ -600,20 +600,10 @@ export class SettingRefused extends Data.TaggedError("SettingRefused")<{
 	}
 }
 
-/**
- * `schemas[index]` is no schema value, does not compile, or installs a level in the PostgreSQL schema `ident`, which a
- * level of the declared schema `other`, listed before it, is installed in too.
- */
+/** An installation's `schema` is no schema value, or does not compile. */
 type SchemaEntryFault =
 	| { readonly kind: "notBuilt" }
 	| { readonly kind: "uncompiled"; readonly error: CompileError }
-	| {
-			readonly kind: "shared"
-			readonly level: string
-			readonly other: InstallationKey
-			readonly otherLevel: string
-			readonly ident: string
-	  }
 
 export class SchemaEntryRefused extends Data.TaggedError("SchemaEntryRefused")<{
 	readonly key: InstallationKey
@@ -627,8 +617,6 @@ export class SchemaEntryRefused extends Data.TaggedError("SchemaEntryRefused")<{
 				return `${at} is not a schema value built by schema(...) or schema.extend(...)`
 			case "uncompiled":
 				return `${at} does not compile: ${fault.error.message}`
-			case "shared":
-				return `installation ${this.key}'s level ${fault.level} and installation ${fault.other}'s level ${fault.otherLevel} both render the PostgreSQL schema ${fault.ident}; each PostgreSQL schema is one installation's, under its key`
 		}
 	}
 }
@@ -647,8 +635,8 @@ const holderText = (holder: NameHolder): string =>
 
 /**
  * `logins[index]` is no login value, does not compile, is over a schema `schemas` does not list or over another version
- * of one it does, names a login or role (`name`) alike to a name another login or role of its schema holds: their
- * segments agree, so both would be the one PostgreSQL role `<schema>__<conversion>`; or names a login or role whose
+ * of one it does, names a login or role (`name`) alike to a name another login or role of its installation holds:
+ * their segments agree, so both would be the one PostgreSQL role `<key>__<conversion>`; or names a login or role whose
  * PostgreSQL role, its stem `role` under a role prefix of the configuration's `rolePrefixBytes` (`prefixBytes`), takes
  * `bytes`, past PostgreSQL's `limit`, which would cut it short and so install no role of that name.
  */
@@ -692,7 +680,7 @@ export class LoginEntryRefused extends Data.TaggedError("LoginEntryRefused")<{
 			case "otherVersion":
 				return `${at} (${fault.login}) is over another version of schema ${fault.declared} than the installation's schema holds; a login must be built over the installation's schema value`
 			case "nameTaken":
-				return `${at} (${fault.login}) names ${fault.name}, one name with ${holderText(fault.holder)} of schema ${fault.declared}: their PostgreSQL roles, <schema>__<name>, would be one`
+				return `${at} (${fault.login}) names ${fault.name}, one name with ${holderText(fault.holder)} of schema ${fault.declared}: their PostgreSQL roles, <key>__<name>, would be one`
 			case "roleTooLong":
 				return `${at} (${fault.login}): the PostgreSQL role of ${holderText(fault.holder)}, ${fault.role}, takes ${fault.bytes} bytes under a role prefix of ${fault.prefixBytes} bytes (<prefix>__${fault.role}, rolePrefixBytes), past PostgreSQL's ${fault.limit}, which would cut it short`
 		}

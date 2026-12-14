@@ -27,14 +27,16 @@ import type { RecordedFormat } from "#compiler/plan/common.ts"
 import {
 	compileReasonText,
 	defined,
+	type FolderPlaces,
 	firstLedgerPlace,
 	folderPlaces,
+	type InstallationKey,
 	internalNameAt,
-	internalsSchema,
 	type LedgerPlace,
 	literalPackFault,
 	looksLikeLiteralPack,
 	recordedFormatText,
+	type StepFile,
 	snapshotFileName
 } from "#compiler/plan/migrate.ts"
 import type {
@@ -223,18 +225,24 @@ export const checkCommitted = Effect.fn("checkCommitted")(function* (
 })
 
 /**
- * The schema a former layout laid the ledger of `schema` in or after (deploy/ledger/ledger.ts FormerLedger), its root's
- * as its committed snapshot records it, which the crossing into the internals schema reads its history at; where no
- * snapshot is committed or it is refused, its internals schema, where no former layout laid one, so the history reads
- * at this grizzle's layout alone.
+ * Where each folder of the committed history `folders` of the installation of key `key` stands (folderPlaces), its
+ * ledger starting where the first folder created it (firstLedgerPlace): a former layout laid it in or beside the
+ * installation's pre-key root, which is its key (the crossing proves a keyless installation's root is its key), never a
+ * level's schema, so a renamed installation, its levels `<key>_<level>`, reads its history at the layouts it was
+ * drafted at.
  */
-const formerRootOf = (
-	schema: Installation,
-	committed: Result.Result<Committed, CliError>
-): string =>
-	Result.isSuccess(committed) && committed.success.kind === "files"
-		? committed.success.snapshot.levels[0].schema
-		: internalsSchema(schema.key)
+export const historyPlaces = (
+	key: InstallationKey,
+	folders: ReadonlyArray<ReadonlyArray<StepFile>>
+): ReadonlyArray<FolderPlaces> => {
+	const [first] = folders
+	return folderPlaces(
+		key,
+		key,
+		first === undefined ? "internals" : firstLedgerPlace(key, first),
+		folders
+	)
+}
 
 /** The path of `parts` under `schema`'s directory, relative to `cwd`, as a finding names it. */
 const pathIn =
@@ -288,12 +296,8 @@ const checkTree = Effect.fn("checkTree")(function* (
 	/** The chain, folder by folder, from the empty snapshot (committed.ts, the walk generate continues). */
 	const chain = committedChain(schema, tree.folders)
 	const packs: Array<PackStatement> = []
-	const [first] = chain.folders
-	const root = formerRootOf(schema, committed)
-	const history = folderPlaces(
+	const history = historyPlaces(
 		schema.key,
-		root,
-		first === undefined ? "internals" : firstLedgerPlace(root, first.files),
 		Arr.map(chain.folders, (f) => f.files)
 	)
 	for (const [n, folder] of chain.folders.entries()) {

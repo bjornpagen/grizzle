@@ -736,7 +736,9 @@ export type FileFault = Exclude<InputFault, { readonly kind: "repeatedSchema" }>
 export const variableFaultText = (fault: VariableFault): string => {
 	switch (fault.kind) {
 		case "unknownVariable":
-			return `names the variable :${quoteIdent(fault.name)}, which is neither :"DBNAME" nor a role's name: its stem <schema>__<name>, the name a rename sets it aside under, __aside_<digest>, or the installation's decoder login's, __live_<digest>, each as an earlier grizzle spelled it too, with segments before its digest; write a slice with a space after its colon`
+			return `names the variable :${quoteIdent(fault.name)}, which is neither :"DBNAME" nor a role's name: its stem <key>__<name>, the name a rename sets it aside under, __aside_<digest>, the installation's decoder login's, __live_<digest>, or its function owner's, __owner_<digest>, each as an earlier grizzle spelled it too, with segments before its digest; write a slice with a space after its colon`
+		case "formerUnbound":
+			return `names the former role :${quoteIdent(fault.name)}, as the installation named its roles before it had a key, and no crossing bound the role space its former roles stand under`
 		case "roleTooLong":
 			return `names the role ${fault.name}, which the installation's role prefix makes ${fault.role}, past PostgreSQL's ${fault.limit} bytes`
 	}
@@ -1053,7 +1055,8 @@ export class AppliedEdited extends Data.TaggedError("AppliedEdited")<{
 /**
  * The ledger in the internals schema of the installation of key `key` is not its committed history, so nothing is
  * appended to it (deploy/ledger/decide.ts historyFault): its first folder starts from another installation's empty
- * snapshot (`otherKey`), its first folder is not the committed history's first (`otherHistory`), or it records a folder
+ * snapshot (`otherKey`), its first folder is not the committed history's first by name or by fingerprints
+ * (`otherHistory`: another installation's history under the same key, a key collision, among them), or it records a folder
  * the committed history does not hold (`unknownApplied`). An installation's identity is its key and its history, so
  * neither forks: no ledger is started afresh beside another and none is appended to past a head it does not reach.
  */
@@ -1068,7 +1071,7 @@ export class HistoryRefused extends Data.TaggedError("HistoryRefused")<{
 			case "otherKey":
 				return `${ledger} starts from another installation's empty snapshot (its first folder ${fault.folder} has source ${fault.source}), not installation ${this.key}'s: it records another installation's history`
 			case "otherHistory":
-				return `${ledger} records ${fault.recorded} first, and installation ${this.key}'s committed history ${fault.committed.kind === "none" ? "holds no folder" : `starts with ${fault.committed.name}`}: it is another history`
+				return `${ledger} records ${fault.recorded} first, and installation ${this.key}'s committed history ${fault.committed.kind === "none" ? "holds no folder" : fault.committed.name === fault.recorded ? `starts with a folder of that name to another snapshot` : `starts with ${fault.committed.name}`}: it is another history under key ${this.key}, which another installation holds`
 			case "unknownApplied":
 				return `${ledger} records ${fault.folder}, which installation ${this.key}'s committed history does not hold as applied: its applied head is past the committed history`
 		}

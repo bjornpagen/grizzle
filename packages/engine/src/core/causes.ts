@@ -3269,8 +3269,9 @@ const backfillText = (drawn: BackfillDrawn, why: BackfillWhy): string => {
  * otherwise than in place (`variantRearranged`); a domain's base type changed (`domainBase`); the key generation
  * `column` of a standing table changed (`keyGeneration`); a backfill of drawn columns no rule draws (`backfill`); two
  * decisions of a draft, the `decided` and the `other`, each its site's role in its file, spelled alike as `spelled`
- * (`decisionsAlike`); or a column of `table` past its `limit` attribute numbers, `attnums` counting the dropped ones
- * (`attributes`).
+ * (`decisionsAlike`); a column of `table` past its `limit` attribute numbers, `attnums` counting the dropped ones
+ * (`attributes`); or a crossing's rename in place of a schema or role `from` onto `to`, a name the installation holds
+ * for another object no rename of the crossing frees first (`renamedOntoHeld`, render/generate.ts inPlaceRenames).
  */
 export type DraftRefusal =
 	| { readonly kind: "installedSchema" }
@@ -3291,6 +3292,12 @@ export type DraftRefusal =
 			readonly table: string
 			readonly limit: number
 			readonly attnums: number
+	  }
+	| {
+			readonly kind: "renamedOntoHeld"
+			readonly object: "schema" | "role"
+			readonly from: string
+			readonly to: string
 	  }
 
 /** A change a draft does not make, as its refusal names it. */
@@ -3321,6 +3328,8 @@ const draftRefusalText = (m: DraftRefusal): string => {
 			return `a draft whose decisions read apart: ${m.decided.role} in ${m.decided.file} and ${m.other.role} in ${m.other.file} are spelled alike (${m.spelled}), so the reviewed SQL cannot tell the two decisions apart; make the changes in two migrations`
 		case "attributes":
 			return `a column of ${m.table} past its ${m.limit} attribute numbers, ${m.attnums} counting the dropped columns', which PostgreSQL never reuses: recreate the table`
+		case "renamedOntoHeld":
+			return `a crossing renaming the ${m.object} ${m.from} in place to ${m.to}, which the installation holds for another ${m.object} that no rename of the crossing frees first: rename or drop that ${m.object} in a migration before it`
 	}
 }
 

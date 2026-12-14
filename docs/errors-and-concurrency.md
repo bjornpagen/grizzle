@@ -559,6 +559,7 @@ reads (1,073,741,822 bytes), with its length and the limit. Its text sizes it, n
 | `PartialOperation`                              | an `operation` whose `precondition` on `operand` nothing proves, and the `guard` to write                |
 | `RecursionRefused`, `DerivedRefused`            | their `cause`                                                                                            |
 | `ForeignLevel`                                  | a rule over `over` (a schema or a role) reading a query written over `written`, none of `over`'s levels  |
+| `CrossInstallation`                             | the `installation` (its root's name) whose program, level or function body reads another installation, and the `read`: a level of another `installation` through `by`, a `schema` a function `fn` qualifies a name by, or SQL a function `fn` runs that its text does not state (`by`) |
 | `RoleRefused`, `LoginRefused`, `ContextRefused` | the `rule` broken                                                                                        |
 | `ScopeRefused`                                  | the `role` whose scope breaks the `rule`: `owner` (`why`), `noUnit`, `unit` or `unitType` |
 | `GeneratedRefused`                              | the generated `field` of a `relation` and the `rule` it breaks                                           |
@@ -576,6 +577,7 @@ reads (1,073,741,822 bytes), with its length and the limit. Its text sizes it, n
 | `UnstatedKey`                                   | a put or delete (`op`) of a `relation` whose `key` (`{ kind, fields }`: its primary key, or, of a put alone, a declared one it compares) holds fields grizzle writes (`unstated`) |
 | `UndeclaredDrop`                                | the name a migration would drop, which no `--drop` or `--rename` declares                                |
 | `Misdeclared`                                   | a `--drop` or `--rename` the previous snapshot and the target do not bear out, by its `kind`: `dropUnheld`, `dropKept`, `renameUnheld`, `renameUndeclared`, `renameAcross`, `renamedTwice`, `renamedOnto` or `writesUndeclared`, with the names it speaks of |
+| `CrossingRecreates`                             | the installed `object` (`schema`, `table`, `sequence`, `view` or `role`) and its `name`, which the crossing to installation keys would drop and create where PostgreSQL renames it in place |
 | `LevelRefused`                                  | the `statement`, stated at `level`, that reaches `relation` of the level `below` under it by the rule `reach`: `decides`, `changing` or `terms` |
 | `FragmentRefused`                               | the `statement` of a schema listing the `fragment` that decides how the fragment's `relation` is written |
 | `InstantRefused`, `PlaceRefused`                | the instant or place `field` of `relation` and the `rule` it breaks, as the schema declares it or as a ChangeSet writes it |

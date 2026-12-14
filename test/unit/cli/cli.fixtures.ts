@@ -23,19 +23,25 @@ import {
 	steeredAtList
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
-import type { GrizzleConfig, MigrationConnectionConfig } from "#adapter/types/config.ts"
+import type { StatedFormerSpace } from "#adapter/migrate/former-roles.ts"
+import type {
+	GrizzleConfig,
+	InstallationModule,
+	MigrationConnectionConfig
+} from "#adapter/types/config.ts"
 import type { CommandLine, GenerateMode, InstallationChoice } from "#cli/args.ts"
 import {
 	type ArgumentsRefused,
 	type CliError,
 	type CommandName,
 	configSettings,
+	formerRolePrefixFlag,
 	generateFlags,
 	lockWaitFlag,
 	type MigrationNameRefused
 } from "#cli/errors.ts"
 import type { LoadedConfig } from "#cli/installations.ts"
-import { identifierOf, maxIdentifierBytes, maxRolePrefixBytes } from "#compiler/core/identity.ts"
+import { maxIdentifierBytes, maxRolePrefixBytes } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { fileNameMaxBytes } from "#compiler/deploy/ledger/layout.ts"
 import { type FolderNaming, type MigrationName } from "#compiler/deploy/render/folder.ts"
@@ -43,7 +49,7 @@ import type { RolePrefix } from "#compiler/plan/runtime.ts"
 import { login, role } from "#compiler/public/schema.ts"
 import { defineConfig } from "#index.ts"
 import { repoRoot } from "#test/support/files.ts"
-import { keyedSchema, parsedKey } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { noDeclarations, parsedMigrationName } from "#test/support/migrate/kit.ts"
 import { shop, type ShopWorkload } from "#test/support/pg/cli/fixture.ts"
 import { offlineOwner, writeConfigText } from "#test/support/pg/cli/support.ts"
@@ -83,11 +89,13 @@ type GrammarLine =
 			readonly installation: Option.Option<string>
 	  }
 	| {
-			/** migrate, and its required `--lock-wait`, whole seconds. */
+			/** migrate, its required `--lock-wait`, whole seconds, and the role prefix its `--former-role-prefix` states,
+			 * where it gives one. */
 			readonly command: "migrate"
 			readonly config: string
 			readonly installation: Option.Option<string>
 			readonly lockWait: number
+			readonly formerRolePrefix: Option.Option<string>
 	  }
 	| {
 			readonly command: DraftingCommand
@@ -103,12 +111,19 @@ const isDraftingLine = (
 
 /** One argument of a line, or one flag with its value: what a shuffle moves whole and a fault is injected between. */
 interface Unit {
-	readonly role: "config" | "custom" | "name" | "installation" | typeof lockWaitFlag
+	readonly role:
+		| "config"
+		| "custom"
+		| "name"
+		| "installation"
+		| typeof lockWaitFlag
+		| typeof formerRolePrefixFlag
 	readonly tokens: ReadonlyArray<string>
 }
 
-/** The roles of the valued flags a line draws: generate's `--name`, `--installation`, and migrate's `--lock-wait`. */
-type ValuedRole = "name" | "installation" | typeof lockWaitFlag
+/** The roles of the valued flags a line draws: generate's `--name`, `--installation`, and migrate's `--lock-wait` and
+ * `--former-role-prefix`. */
+type ValuedRole = "name" | "installation" | typeof lockWaitFlag | typeof formerRolePrefixFlag
 
 /** A line, and its units in the order drawn after the command. */
 interface Spelled {
@@ -209,8 +224,19 @@ const lockWaitGen: Gen<number> = weighted([
 	[4, int(1, 3600)]
 ])
 
+/** The words of a drawn role prefix, each lowercase ASCII led by a letter and none `pg`. */
+const prefixWords = ["gz", "c", "app", "t1", "x9"] as const
+
+/**
+ * A `--former-role-prefix` the role prefix rule admits: its words joined by single `_`s, a letter first, never `pg` nor
+ * led by `pg_`, far below maxRolePrefixBytes (test/unit/cli/former-role-prefix holds the rule's refusals).
+ */
+const formerPrefixGen: Gen<string> = map(array(element(prefixWords), { min: 1, max: 3 }), (words) =>
+	Arr.join(words, "_")
+)
+
 /** A plain command's line: its configuration file, a drawn `--installation` where the command takes one, and migrate's
- * `--lock-wait`. */
+ * `--lock-wait` and drawn `--former-role-prefix`. */
 const plainLineGen =
 	(command: PlainCommand): Gen<GrammarLine> =>
 	(source) => {
@@ -219,7 +245,13 @@ const plainLineGen =
 			? source.draw(option(valueGen))
 			: Option.none<string>()
 		return command === "migrate"
-			? { command, config, installation, lockWait: source.draw(lockWaitGen) }
+			? {
+					command,
+					config,
+					installation,
+					lockWait: source.draw(lockWaitGen),
+					formerRolePrefix: source.draw(option(formerPrefixGen))
+				}
 			: { command, config, installation }
 	}
 
@@ -265,7 +297,10 @@ const unitsOf =
 				config,
 				...source.draw(flagOf("installation", line.installation)),
 				...(line.command === "migrate"
-					? [source.draw(valuedGen(lockWaitFlag, String(line.lockWait)))]
+					? [
+							source.draw(valuedGen(lockWaitFlag, String(line.lockWait))),
+							...source.draw(flagOf(formerRolePrefixFlag, line.formerRolePrefix))
+						]
 					: [])
 			]
 		}
@@ -293,12 +328,22 @@ const spelledGen: Gen<Spelled> = spelledOf(lineGen)
 
 /**
  * The grammar's lines, and for a witness while a plain command is pending, a line of that command: half the lines are
- * generate's, so each plain command is a fourteenth of the rest, which a floor of fifty cases misses one time in forty.
+ * generate's, so each plain command is a fourteenth of the rest, which a floor of fifty cases misses one time in forty;
+ * and while `--former-role-prefix` is pending, a migrate line that gives one.
  */
-export const spelledSpace: Steered<Spelled, GrammarFeature> = steeredAtList(
-	spelledGen,
-	Arr.map(plainCommands, (command) => [command, spelledOf(plainLineGen(command))] as const)
-)
+export const spelledSpace: Steered<Spelled, GrammarFeature> = steeredAtList(spelledGen, [
+	...Arr.map(plainCommands, (command) => [command, spelledOf(plainLineGen(command))] as const),
+	[
+		"--former-role-prefix",
+		spelledOf((source): GrammarLine => ({
+			command: "migrate",
+			config: source.draw(configGen),
+			installation: source.draw(option(valueGen)),
+			lockWait: source.draw(lockWaitGen),
+			formerRolePrefix: Option.some(source.draw(formerPrefixGen))
+		}))
+	]
+])
 
 export const argvOf = (command: string, units: ReadonlyArray<Unit>): ReadonlyArray<string> => [
 	command,
@@ -312,6 +357,17 @@ const choiceOf = (schema: Option.Option<string>): InstallationChoice =>
 		onSome: (name): InstallationChoice => ({ kind: "named", name })
 	})
 
+/** The space a line's drawn `--former-role-prefix` states its crossing's former roles under: the prefix's, stated; none
+ * where it gives none, unstated, never a default space. */
+const formerRolesOf = (prefix: Option.Option<string>): StatedFormerSpace =>
+	Option.match(prefix, {
+		onNone: (): StatedFormerSpace => ({ kind: "unstated" }),
+		onSome: (given): StatedFormerSpace => ({
+			kind: "stated",
+			space: { kind: "prefixed", prefix: trusted<RolePrefix>(given) }
+		})
+	})
+
 /** What the parser must read a line of the grammar as. */
 export const meaningOf = (line: GrammarLine): CommandLine => {
 	if (!isDraftingLine(line)) {
@@ -322,7 +378,8 @@ export const meaningOf = (line: GrammarLine): CommandLine => {
 				command: {
 					kind: "migrate",
 					installation: choiceOf(line.installation),
-					lockWait: { millis: line.lockWait * 1000 }
+					lockWait: { millis: line.lockWait * 1000 },
+					formerRoles: formerRolesOf(line.formerRolePrefix)
 				}
 			}
 		}
@@ -361,6 +418,7 @@ export type GrammarFeature =
 	| "a draft named by --name"
 	| "a custom migration"
 	| "--installation"
+	| "--former-role-prefix"
 	| "a flag spelled --flag=value"
 	| "a flag spelled --flag value"
 	| "the configuration file after a flag"
@@ -372,6 +430,7 @@ export const grammarFeatures = [
 	"a draft named by --name",
 	"a custom migration",
 	"--installation",
+	"--former-role-prefix",
 	"a flag spelled --flag=value",
 	"a flag spelled --flag value",
 	"the configuration file after a flag"
@@ -381,7 +440,11 @@ export const grammarNotes = (s: Spelled): ReadonlyArray<GrammarFeature> => {
 	const line = s.line
 	const flags = Arr.filter(
 		s.units,
-		(u) => u.role === "name" || u.role === "installation" || u.role === lockWaitFlag
+		(u) =>
+			u.role === "name" ||
+			u.role === "installation" ||
+			u.role === lockWaitFlag ||
+			u.role === formerRolePrefixFlag
 	)
 	return Arr.flatMap(
 		[
@@ -397,6 +460,7 @@ export const grammarNotes = (s: Spelled): ReadonlyArray<GrammarFeature> => {
 			],
 			["a custom migration", isDraftingLine(line) && line.mode.kind === "custom"],
 			["--installation", Option.isSome(line.installation)],
+			["--former-role-prefix", line.command === "migrate" && Option.isSome(line.formerRolePrefix)],
 			["a flag spelled --flag=value", Arr.some(flags, (u) => u.tokens.length === 1)],
 			["a flag spelled --flag value", Arr.some(flags, (u) => u.tokens.length === 2)],
 			["the configuration file after a flag", s.units[0]?.role !== "config"]
@@ -450,8 +514,8 @@ const draftingNames: ReadonlyArray<string> = draftingCommands
 
 /**
  * The options the usage gives each command (usage.ts helpText), as a refusal of another option names them: generate's
- * flags for the drafting commands, `--phases` alone for check, `--installation` and `--lock-wait` for migrate, and `--installation`
- * alone for the rest.
+ * flags for the drafting commands, `--phases` alone for check, `--installation`, `--lock-wait` and `--former-role-prefix` for
+ * migrate, and `--installation` alone for the rest.
  */
 export const optionsTaken = (command: string): ReadonlyArray<string> =>
 	Arr.contains(draftingNames, command)
@@ -459,15 +523,17 @@ export const optionsTaken = (command: string): ReadonlyArray<string> =>
 		: command === "check"
 			? ["--phases"]
 			: command === "migrate"
-				? ["--installation", `--${lockWaitFlag}`]
+				? ["--installation", `--${lockWaitFlag}`, `--${formerRolePrefixFlag}`]
 				: ["--installation"]
 
 /** Whether `token` is an option some command takes: a flag, a valued or repeated flag with its value, or the help. */
 const knownOption = (token: string): boolean =>
 	token === "--help" ||
 	token === "-h" ||
-	token === `--${lockWaitFlag}` ||
-	Str.startsWith(`--${lockWaitFlag}=`)(token) ||
+	Arr.some(
+		[lockWaitFlag, formerRolePrefixFlag],
+		(f) => token === `--${f}` || Str.startsWith(`--${f}=`)(token)
+	) ||
 	Arr.some(
 		flagNames,
 		(f) =>
@@ -640,20 +706,21 @@ const faultsOf = (s: Spelled): Gen<Fault> => {
 	]
 	if (!isDrafting(command)) {
 		/** The flags the command does not take: generate's, every one for check and `--custom` and `--name` for the
-		 * rest, and `--lock-wait` for every command but migrate. */
+		 * rest, and `--lock-wait` and `--former-role-prefix` for every command but migrate. */
 		const untaken: ReadonlyArray<Gen<Unit>> = [
 			constant({ role: "custom", tokens: ["--custom"] }),
 			valuedUnit("name"),
 			...(takesSchema(command) ? [] : [valuedUnit("installation")]),
-			...(command === "migrate" ? [] : [valuedUnit(lockWaitFlag)])
+			...(command === "migrate" ? [] : [valuedUnit(lockWaitFlag), valuedUnit(formerRolePrefixFlag)])
 		]
-		/** migrate's own faults: no `--lock-wait`, one of no whole number of seconds, and the valued flag's. */
+		/** migrate's own faults: no `--lock-wait`, one of no whole number of seconds, and each of its valued flags'. */
 		const lockWaitFaults: ReadonlyArray<Gen<Fault>> =
 			command === "migrate"
 				? [
 						lockWaitFaultOf("noLockWait", units),
 						lockWaitFaultOf("badLockWait", units),
-						...valuedFaults(lockWaitFlag, units, fault)
+						...valuedFaults(lockWaitFlag, units, fault),
+						...valuedFaults(formerRolePrefixFlag, units, fault)
 					]
 				: []
 		return oneOf<Fault>([
@@ -1028,15 +1095,16 @@ const built = (e: SchemaEntry) => shop(e.name, e.version, e.workload)
 /** The installation key a configured schema is declared under: its name's letters, lowercased. */
 export const keyOf = (e: SchemaEntry): string => Str.toLowerCase(e.name)
 
-/** The PostgreSQL schema of a configured schema's root under its key, which its logins' stems lead with. */
-const identOf = (e: SchemaEntry): string => identifierOf(keyedSchema(parsedKey(keyOf(e)), e.name))
+/** The installation key of a configured schema, which its logins' stems lead with, `<key>__<name>` (core/identity.ts
+ * loginOf): every login and role of an installation is one namespace, so no level is part of it. */
+const leadOf = (e: SchemaEntry): string => parsedKey(keyOf(e))
 
 /**
- * The name of a login over `e` whose PostgreSQL role, `<prefix>__<schema>__<name>`, takes 63 bytes under a prefix of
+ * The name of a login over `e` whose PostgreSQL role, `<prefix><key>__<name>`, takes 63 bytes under a prefix of
  * `prefixBytes` bytes, and `past` more: `q`s, its own conversion, so its stem's bytes are the arithmetic's.
  */
 const nameUnderPrefix = (e: SchemaEntry, prefixBytes: number, past: number): string =>
-	Str.repeat(maxIdentifierBytes - prefixBytes - 2 - utf8Length(identOf(e)) - 2 + past)("q")
+	Str.repeat(maxIdentifierBytes - prefixBytes - 2 - utf8Length(leadOf(e)) - 2 + past)("q")
 
 /**
  * A login over `e`, with one role of its own name, `role`, named to fill 63 bytes under the prefix, and `past` more
@@ -1055,7 +1123,7 @@ const loginUnderPrefix = (e: SchemaEntry, prefixBytes: number, past: number, rol
 /** The stem of the login a sketch plants over `e` under its prefix, `past` bytes past the limit: what a refusal names. */
 export const stemUnderPrefix = (s: ConfigSketch, of: number, past: number): string => {
 	const e = defined(s.schemas[of], "the planted login's schema")
-	return `${identOf(e)}__${nameUnderPrefix(e, s.rolePrefixBytes, past)}`
+	return `${leadOf(e)}__${nameUnderPrefix(e, s.rolePrefixBytes, past)}`
 }
 
 /** The role prefix of the connection a sketch gives, its connection's prefixed role space's; none for the stems'. */
@@ -1103,21 +1171,18 @@ export const valueOf = (
 	)
 	/** Each installation's module as the sketch lists it: its schema, and its logins, its own server's where listed and
 	 * the login planted at the limit where planted over it. */
-	const modules: Array<{ schema: unknown; logins: ReadonlyArray<unknown> }> = Arr.map(
-		s.schemas,
-		(e, i) => ({
-			schema: at(i).schema,
-			logins: [
-				...(Arr.contains(s.logins, i) ? [at(i).server] : []),
-				...s.atLimit.pipe(
-					Option.filter((planted) => planted === i),
-					Option.toArray,
-					Arr.map(() => loginUnderPrefix(e, s.rolePrefixBytes, 0, "steward"))
-				)
-			]
-		})
-	)
-	const installationsOf = (): Record<string, () => Promise<unknown>> =>
+	const modules: ReadonlyArray<InstallationModule> = Arr.map(s.schemas, (e, i) => ({
+		schema: at(i).schema,
+		logins: [
+			...(Arr.contains(s.logins, i) ? [at(i).server] : []),
+			...s.atLimit.pipe(
+				Option.filter((planted) => planted === i),
+				Option.toArray,
+				Arr.map(() => loginUnderPrefix(e, s.rolePrefixBytes, 0, "steward"))
+			)
+		]
+	}))
+	const installationsOf = (): Record<string, () => Promise<InstallationModule>> =>
 		Rec.fromEntries(
 			Arr.map(s.schemas, (e, i) => {
 				const m = defined(modules[i], "an installation's module")
@@ -1125,7 +1190,7 @@ export const valueOf = (
 			})
 		)
 	const config = defineConfig({
-		installations: installationsOf() as GrizzleConfig["installations"],
+		installations: installationsOf(),
 		migrations: migrationsOf(s.migrations).given,
 		rolePrefixBytes: s.rolePrefixBytes,
 		planAdvice: "pinned",
@@ -1136,7 +1201,7 @@ export const valueOf = (
 		of: number,
 		exports: { readonly schema?: unknown; readonly logins?: unknown }
 	) => {
-		const installations = installationsOf()
+		const installations: Record<string, () => Promise<unknown>> = installationsOf()
 		installations[keyOf(defined(s.schemas[of], "the installation planted"))] = () =>
 			Promise.resolve(exports)
 		Reflect.set(config, "installations", installations)
@@ -1369,7 +1434,7 @@ export const modelSchemas = (s: ConfigSketch): ReadonlyArray<ModelSchema> => {
 			key: keyOf(e),
 			declared: e.name,
 			directory: `${migrations}/${keyOf(e)}`,
-			logins: Arr.makeBy(count, (i) => i)
+			logins: Array.from({ length: count }, (_, i) => i)
 		}
 	})
 }

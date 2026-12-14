@@ -508,7 +508,7 @@ const queries = {
 		'members', (SELECT COALESCE(json_agg(json_build_object('role', x.role, 'inherit', x.inherit, 'set', x.set, 'admin', x.admin) ORDER BY x.role COLLATE "C"), '[]'::json) FROM (SELECT u.rolname::text AS role, bool_or(m.inherit_option) AS inherit, bool_or(m.set_option) AS set, bool_or(m.admin_option) AS admin FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles u ON u.oid = m.member WHERE m.roleid = r.oid AND m.member IS DISTINCT FROM (SELECT n.nspowner FROM pg_catalog.pg_namespace AS n WHERE n.nspname = ($1::text[])[1]) GROUP BY u.rolname) AS x),
 		'inherits', (WITH RECURSIVE h(oid) AS (SELECT m.roleid FROM pg_catalog.pg_auth_members m WHERE m.member = r.oid AND m.inherit_option UNION SELECT m.roleid FROM pg_catalog.pg_auth_members m JOIN h ON m.member = h.oid WHERE m.inherit_option) SELECT COALESCE(json_agg(pg_catalog.pg_get_userbyid(h.oid)::text ORDER BY pg_catalog.pg_get_userbyid(h.oid)::text COLLATE "C"), '[]'::json) FROM h WHERE h.oid <> r.oid)
 	) ORDER BY r.rolname), '[]'::json)::text
-	FROM pg_catalog.pg_roles r WHERE EXISTS (SELECT FROM unnest($1::text[]) AS l(s) WHERE starts_with(r.rolname::text, l.s || '__')) OR r.rolname = ANY($2::text[])`,
+	FROM pg_catalog.pg_roles r WHERE EXISTS (SELECT FROM unnest($3::text[]) AS k(s) WHERE starts_with(r.rolname::text, k.s || '__')) OR r.rolname = ANY($2::text[])`,
 	worlds: `${viewSchemas}
 	FROM pg_catalog.pg_namespace n WHERE EXISTS (SELECT FROM unnest($1::text[]) AS l(s) WHERE starts_with(n.nspname::text, l.s || '__'))`,
 	wholes: `${viewSchemas}
@@ -516,7 +516,7 @@ const queries = {
 	foreignGrants: `SELECT COALESCE(json_agg(json_build_object('schema', n.nspname::text, 'grantee', r.rolname::text, 'privilege', a.privilege_type, 'grantable', a.is_grantable) ORDER BY n.nspname, r.rolname, a.privilege_type), '[]'::json)::text
 	FROM pg_catalog.pg_namespace n CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(n.nspacl, pg_catalog.acldefault('n', n.nspowner))) AS a
 	JOIN pg_catalog.pg_roles r ON r.oid = a.grantee
-	WHERE EXISTS (SELECT FROM unnest($1::text[]) AS l(s) WHERE starts_with(r.rolname::text, l.s || '__')) AND NOT (n.nspname = ANY($1::text[])) AND NOT (n.nspname = ANY($2::text[])) AND NOT EXISTS (SELECT FROM unnest($1::text[]) AS l(s) WHERE starts_with(n.nspname::text, l.s || '__'))`,
+	WHERE EXISTS (SELECT FROM unnest($3::text[]) AS k(s) WHERE starts_with(r.rolname::text, k.s || '__')) AND NOT (n.nspname = ANY($1::text[])) AND NOT (n.nspname = ANY($2::text[])) AND NOT EXISTS (SELECT FROM unnest($1::text[]) AS l(s) WHERE starts_with(n.nspname::text, l.s || '__'))`,
 	defaultAcls: `SELECT COALESCE(json_agg(json_build_object(
 		'role', pg_catalog.pg_get_userbyid(d.defaclrole)::text, 'schema', n.nspname::text, 'objectType', d.defaclobjtype::text,
 		'grants', (SELECT COALESCE(json_agg(json_build_object('grantee', CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee)::text END, 'privilege', a.privilege_type, 'grantable', a.is_grantable) ORDER BY 1, a.privilege_type), '[]'::json) FROM pg_catalog.aclexplode(d.defaclacl) AS a)
@@ -683,12 +683,15 @@ export const readCatalogWith = <E>(
 		/** The level schemas, the root's first, then the installation's internals schema, `__grizzle_<key>`, which holds
 		 * every object grizzle makes that no client table binds: its functions, domains, types and bookkeeping tables. */
 		const installed = [...schemas, internalsSchema(key)]
-		/** A query over the installation's schemas, $1; and one over them and the levels' schemas of whole views, $2. */
+		/**
+		 * A query over the installation's schemas, $1; one over them and the levels' schemas of whole views, $2; and a read
+		 * of its roles, each `<key>__<name>` (core/identity.ts roleStemText), by its key, $3.
+		 */
 		const read = documentText(run, [installed])
-		const readWithWholes = documentText(run, [
-			installed,
-			Arr.map(schemas, (s) => identifierOf(identity.wholeSchema(admittedIdentifier<"schema">(s))))
-		])
+		const wholeSchemas = Arr.map(schemas, (s) =>
+			identifierOf(identity.wholeSchema(admittedIdentifier<"schema">(s)))
+		)
+		const readWithWholes = documentText(run, [installed, wholeSchemas])
 		const headText = yield* read(queries.schema)
 		const head = trustedJson<SchemaHead>(headText)
 		if (head.kind === "absent") {
@@ -709,11 +712,12 @@ export const readCatalogWith = <E>(
 			policies: read(queries.policies),
 			roles: documentText(run, [
 				installed,
-				Arr.map([identity.functionOwner(key), identity.liveSource(key)], identifierOf)
+				Arr.map([identity.functionOwner(key), identity.liveSource(key)], identifierOf),
+				[key]
 			])(queries.roles),
 			worlds: read(queries.worlds),
 			wholes: readWithWholes(queries.wholes),
-			foreignGrants: readWithWholes(queries.foreignGrants),
+			foreignGrants: documentText(run, [installed, wholeSchemas, [key]])(queries.foreignGrants),
 			defaultAcls: read(queries.defaultAcls),
 			otherTypes: read(queries.otherTypes),
 			publishedTables: read(queries.publishedTables)

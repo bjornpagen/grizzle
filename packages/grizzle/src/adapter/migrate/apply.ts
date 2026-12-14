@@ -852,7 +852,7 @@ export const checkTarget = (
 ): Result.Result<Checked, MigrateError<TargetReason>> =>
 	Result.flatMap(filledTarget(target, installation), (parsed) =>
 		Result.flatMap(statementsFor(parsed.key), (statements) =>
-			Result.flatMap(formerStatementsOf(parsed.key, formerRoot(parsed.snapshot)), (former) =>
+			Result.flatMap(formerStatementsOf(parsed.key, formerRoot(parsed.key)), (former) =>
 				toResult(proofStatements(internalsSchema(parsed.key))).pipe(
 					Result.mapError((error) => stopped(new LedgerUncompiled({ key: parsed.key, error }))),
 					Result.flatMap((proofs) =>
@@ -883,11 +883,14 @@ const formerStatementsOf = (
 	)
 
 /**
- * The schema a former layout laid an installation's ledger in or after (deploy/ledger/ledger.ts FormerLedger), its
- * root's as the committed snapshot records it: what the crossing that carries the ledger into the internals schema
- * reads it at (SCHEMA-195, which owns the crossing).
+ * The schema a former layout laid the ledger of the installation of key `key` in or after (deploy/ledger/ledger.ts
+ * FormerLedger), what the crossing that carries the ledger into the internals schema reads it at: the key itself. A
+ * former layout named an installation by its root level's schema, and the crossing of a record of that grizzle to this
+ * one's keyed format reads its key off that schema alone (core/crossing.ts keyed), so the two are one name by
+ * construction, whatever the committed snapshot's root level is named now: a draft that renames the root's schema in
+ * place (QTI's `qti` to `qti_content`) leaves the folders before it reading their ledger where they laid it.
  */
-const formerRoot = (snapshot: DeploySnapshot): string => snapshot.levels[0].schema
+const formerRoot = (key: InstallationKey): string => key
 
 /**
  * Every committed target bound to `installation` (checkTarget), in order: what migrate binds before it connects and
@@ -936,7 +939,7 @@ type SchemaRead = (typeof schemaReadOrder)[number]
 /** The statements of a schema's survey reads, in schemaReadOrder. */
 const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
 	const key = checked.key
-	const root = formerRoot(checked.snapshot)
+	const root = formerRoot(checked.key)
 	return [
 		oneShotStatement(schemaOwner.sql, [textParam(internalsSchema(key))]),
 		ledgerExistsRead(key),
@@ -1083,7 +1086,7 @@ const surveySchema = (
 			proofsPresence,
 			Result.mapError((failure) => stopped(new LedgerUnread({ key, failure })))
 		)
-		const standing = ledgerPlaced(key, formerRoot(checked.snapshot), {
+		const standing = ledgerPlaced(key, formerRoot(checked.key), {
 			internals,
 			rooted,
 			prefixed
@@ -2330,7 +2333,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 ): Effect.fn.Return<SchemaApplyReport, MigrateError<ApplyReason>> {
 	const { plan } = planned
 	const { snapshot } = planned.checked
-	const history = ledgerPlaces(plan, formerRoot(snapshot), planned.at)
+	const history = ledgerPlaces(plan, formerRoot(plan.key), planned.at)
 	if (history.kind === "uncrossed") {
 		return yield* new FolderRefused({
 			key: plan.key,
@@ -2353,7 +2356,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 		const step = folderStep(r.folder.files)
 		steps.push(step)
 		const run: RunRow = runStands ? { kind: "kept", step } : { kind: "unmade" }
-		runStands = runStands || createsRun(plan.key, formerRoot(snapshot), r.folder.files)
+		runStands = runStands || createsRun(plan.key, formerRoot(plan.key), r.folder.files)
 		/** This folder entered after the crossing before it, in that crossing's transaction: whole where it holds no
 		 * file, else its row and the head naming it unfinished. */
 		const entering = crossing
@@ -2839,7 +2842,7 @@ const planChecked = Effect.fn("planChecked")(function* (
 ): Effect.fn.Return<ReadonlyArray<SchemaVerdict>, MigrateError<ApplyReason>> {
 	const verdicts: Array<SchemaVerdict> = []
 	for (const c of checked) {
-		const state = yield* readLedger(session, c.key, formerRoot(c.snapshot), c.statements)
+		const state = yield* readLedger(session, c.key, formerRoot(c.key), c.statements)
 		const plan = yield* Effect.fromResult(
 			verifiedHistory(c, state).pipe(Result.flatMap((verified) => planApply(c, verified)))
 		)

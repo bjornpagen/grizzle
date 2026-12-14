@@ -5,6 +5,7 @@ import type { RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
 import { formatOf } from "#compiler/core/format-version.ts"
+import { installationKeyFaultText, parseInstallationKey } from "#compiler/core/identity.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
 import { alphabetNfc, type NfcProof } from "#compiler/core/text.ts"
@@ -145,6 +146,46 @@ const arrayAggregates = everyNode((node) => {
 		? { ...node, fn: { kind: "arrayAgg" } }
 		: node
 })
+
+/**
+ * Each record names its installation by its key (deploy/snapshot/types.ts SnapshotMembers `key`), which a record of a
+ * format before keys named by its root level's PostgreSQL schema alone: the one identity that installation had, the
+ * schema its ledger stood in and the one member its empty snapshot's fingerprint digests (deploy/snapshot/read.ts
+ * emptyFingerprint, `{ schema }`, the key's now), so the ledger's first folder still starts at its key's empty
+ * fingerprint. The key is that schema read by the key's one rule (core/identity.ts parseInstallationKey), out of the
+ * sealed record, never out of the directory it stands in; a record whose root schema is no key is refused, naming the
+ * rule it breaks, and the one command that crosses it refuses a key other than its configuration's
+ * (cli/committed.ts ownSnapshot): a v1 history rooted at `qti` crosses to key `qti`, and only an installation of that
+ * key adopts it. A record that states its key stands.
+ */
+const keyed = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	if (Object.hasOwn(record.snapshot, "key")) {
+		return Result.ok(record)
+	}
+	const levels = record.snapshot["levels"]
+	const root = isList(levels) ? levels[0] : undefined
+	const schema = isPlainRecord(root) ? root["schema"] : undefined
+	if (typeof schema !== "string") {
+		return Result.err(
+			malformedArtifact(
+				"snapshot",
+				["levels", 0, "schema"],
+				"a record before keys whose root level names its PostgreSQL schema, which names the installation it records"
+			)
+		)
+	}
+	const key = parseInstallationKey(schema)
+	if (!key.ok) {
+		return Result.err(
+			malformedArtifact(
+				"snapshot",
+				["levels", 0, "schema"],
+				`a record before keys whose root schema, which names the installation it records, is an installation key: ${installationKeyFaultText(key.error)}`
+			)
+		)
+	}
+	return Result.ok({ ...record, snapshot: { ...record.snapshot, key: key.value } })
+}
 
 /**
  * The normal form a recorded language proves (core/text.ts NfcProof), from its patterns, each parsed again as the text
@@ -1887,6 +1928,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane SCHEMA-195 gave every installation its internals schema, `__grizzle_<root>` (core/identity.ts identity.internals), holding everything grizzle makes for it that PostgreSQL does not bind to a declared table, a statement that moves an object there (sql/ast.ts SetSchema), the lock protocol's function (physical/ddl/lock-protocol.ts, PhysicalKind `lockProtocol`, its CreateFunction form): kinds no committed record holds, so the record is unchanged; the draft from it moves each object the record holds in the root's or a level's schema that the target places in the internals schema (deploy/diff/relocate.ts), and migrate reads the ledger where that record's installation holds it, in the root schema itself, once, for the folder that moves it (adapter/migrate/apply.ts LedgerAt `rooted`)",
 		step: unchanged
+	},
+	{
+		pin: "afa4dc6ac220f8b75df3ccfbe263890cdb866a51",
+		from: "14:2508bc41174c31eba782a32eb8010959068fd8166d7d53bc94c65bf7e5225d86",
+		to: "14:763fef4f100b2e18ced2bb2509e76bb1f41ac3090e48c2b217b1c67d4864f325",
+		change:
+			"lane INSTALL-KEY named every installation by its key (core/identity.ts InstallationKey, GRZ-2349), declared once as its configuration's `installations` entry, and snapshot.json records it (deploy/snapshot/types.ts SnapshotJson `key`), where a record before it named its installation by its root level's PostgreSQL schema; the step states the key that schema is (keyed), so a history rooted at `qti`, QTI's, crosses to key `qti` and keeps its empty fingerprint, and one whose root schema is no key is refused",
+		step: keyed
 	}
 ]
 

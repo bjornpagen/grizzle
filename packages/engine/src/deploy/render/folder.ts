@@ -8,6 +8,7 @@ import { catchRefusal, everyProperty, unwrap } from "#compiler/core/canonical.ts
 import {
 	type CompileError,
 	malformedArtifact,
+	type Named,
 	resourceBound,
 	unsupportedMigration
 } from "#compiler/core/errors.ts"
@@ -15,12 +16,13 @@ import { sealAt } from "#compiler/core/fingerprint.ts"
 import { formatOf } from "#compiler/core/format-version.ts"
 import { formatKey } from "#compiler/core/format.ts"
 import type { Formatted } from "#compiler/core/formatted.ts"
+import type { DeclaredName } from "#compiler/core/identity.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { int4Max } from "#compiler/core/integers.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import type { Declarations } from "#compiler/deploy/diff/plan.ts"
+import type { Declarations, DeclaredWrite, Rename } from "#compiler/deploy/diff/plan.ts"
 import { fileNameMaxBytes, folderSeparator } from "#compiler/deploy/ledger/layout.ts"
 import {
 	fitsFileName,
@@ -78,13 +80,30 @@ type Step<S> =
 	| { readonly kind: "digest"; readonly digest: StatementDigest }
 	| { readonly kind: "confirm"; readonly statements: NonEmptyReadonlyArray<S> }
 
-/** A step as meta.json records it (Step), each statement by its text. */
-export type MetaStep = Step<string>
+/** What a recorded loss loses, by printed name: the rows of the abandoned schemas a schema's first migration leaves
+ * behind, each with its directory. */
+interface MetaLosses {
+	readonly schema: string
+	readonly abandoned: NonEmptyReadonlyArray<{
+		readonly schema: string
+		readonly directory: string
+	}>
+}
+
+/**
+ * A step as meta.json records it (Step), each statement by its text; or `loss`, a statement that loses stored data no
+ * declaration names, with what it loses. meta.json's shape is fixed (core/format-version.ts recordShapes `meta`), so it
+ * keeps the loss a folder of an earlier draft records; this grizzle drafts none (DraftedStep), and reads one as the
+ * statement it records by its text (decisionRecord), written in or left out as the file says.
+ */
+export type MetaStep =
+	| Step<string>
+	| { readonly kind: "loss"; readonly loses: MetaLosses; readonly statement: string }
 
 /** One step of a drafted file as generate drafts it, every statement by its text as the file spells it from its first
  * token, a `statement` holding a placeholder or none: what generate proves its decision record over (provedRecord),
  * before meta.json records it (MetaStep). */
-export type DraftedStep = Exclude<MetaStep, { readonly kind: "digest" }>
+export type DraftedStep = Exclude<MetaStep, { readonly kind: "digest" | "loss" }>
 
 /**
  * A drafted file's steps, in draft order; its lock demand: the most objects one transaction of it holds locked as
@@ -143,11 +162,82 @@ export type RecordedFiles = ReadonlyArray<MetaFile> & { readonly [recordedFilesB
 
 const recordedFiles = nominal<ReadonlyArray<MetaFile>, RecordedFiles>()
 
+/**
+ * A name meta.json records a declaration speaking of: a relation, a field of one, a roster's handle or a login, the
+ * names a draft's `--rename` and `--drop` spoke of when meta.json's shape was fixed (core/format-version.ts
+ * recordShapes `meta`). Its own type, never the declarations' Named, so a name a declaration comes to speak of (a level)
+ * moves no recorded shape: what meta.json does not record, the folder's own files and the snapshot state.
+ */
+type MetaNamed =
+	| { readonly kind: "relation"; readonly relation: DeclaredName }
+	| { readonly kind: "field"; readonly relation: DeclaredName; readonly field: DeclaredName }
+	| { readonly kind: "handle"; readonly roster: DeclaredName; readonly handle: string }
+	| { readonly kind: "login"; readonly login: DeclaredName }
+
+/** A rename meta.json records: two MetaNamed of one kind. */
+type MetaRename = {
+	readonly [K in MetaNamed["kind"]]: {
+		readonly kind: K
+		readonly from: Extract<MetaNamed, { readonly kind: K }>
+		readonly to: Extract<MetaNamed, { readonly kind: K }>
+	}
+}[MetaNamed["kind"]]
+
+/** A draft's declarations as meta.json records them (metaDeclarationsOf): its renames and drops of MetaNamed, and its
+ * writes. */
+export interface MetaDeclarations {
+	readonly renames: ReadonlyArray<MetaRename>
+	readonly drops: ReadonlyArray<MetaNamed>
+	readonly writes: ReadonlyArray<DeclaredWrite>
+}
+
+/**
+ * A declaration's name as meta.json records it (MetaNamed): a relation, a field, a roster's handle or a login as
+ * itself; a level, nothing, since the crossing folder's own statements carry a level's rename. Exhaustive over Named,
+ * so a name a declaration comes to speak of is decided here, at compile time, never dropped from meta.json unseen.
+ */
+const metaNamedOf = (n: Named): ReadonlyArray<MetaNamed> => {
+	switch (n.kind) {
+		case "relation":
+		case "field":
+		case "handle":
+		case "login":
+			return [n]
+		case "level":
+			return []
+	}
+}
+
+/** A declaration's rename as meta.json records it (MetaRename), by the kind of what it renames as metaNamedOf
+ * decides it. */
+const metaRenameOf = (rename: Rename): ReadonlyArray<MetaRename> => {
+	switch (rename.kind) {
+		case "relation":
+		case "field":
+		case "handle":
+		case "login":
+			return [rename]
+		case "level":
+			return []
+	}
+}
+
+/**
+ * A draft's declarations as meta.json records them: every rename and drop as metaNamedOf and metaRenameOf decide it,
+ * and its writes. A level's rename is recorded nowhere in meta.json: the folder's own statements carry it, and every
+ * new fact is derived from the snapshot and the folder's files.
+ */
+export const metaDeclarationsOf = (declared: Declarations): MetaDeclarations => ({
+	renames: declared.renames.flatMap(metaRenameOf),
+	drops: declared.drops.flatMap(metaNamedOf),
+	writes: declared.writes
+})
+
 /** What a folder the generator drafted was drafted under, as `--rename`, `--drop` and `--writes` declared them,
- * `declared`: `{ renames, drops, writes }`, each list empty where its flag was not given. */
+ * `declared`: `{ renames, drops, writes }`, each list empty where its flag was not given (MetaDeclarations). */
 interface DraftedFields extends MetaFields, DraftedPath {
 	readonly kind: "drafted"
-	readonly declared: Declarations
+	readonly declared: MetaDeclarations
 }
 
 /** The meta of a folder the generator drafted: what it was drafted under (DraftedFields), and its decision record,
@@ -414,7 +504,9 @@ const decisionRecord = (files: RecordedFiles): DecisionRecord =>
 	proved({
 		files: files.map((f) => ({
 			name: f.name,
-			steps: f.steps.map((s) => mapStep(s, spell)),
+			steps: f.steps.map((s): ReadStep =>
+				s.kind === "loss" ? { kind: "statement", statement: spell(s.statement) } : mapStep(s, spell)
+			),
 			locks: f.locks,
 			advice: f.advice
 		}))

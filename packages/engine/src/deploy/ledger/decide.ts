@@ -207,8 +207,9 @@ export interface HistoryFolder {
  * Why the ledger of an installation's internals schema is not the committed history's, so nothing is appended to it
  * (historyFault): its first folder starts from another installation's empty snapshot, since an empty snapshot's
  * fingerprint is its key's alone (deploy/snapshot/read.ts emptyFingerprint), so the ledger records another key
- * (`otherKey`); its first folder is not the committed history's first (`otherHistory`, the committed one `none` where
- * the history commits no folder); or it records a folder the committed history does not hold with the fingerprints it
+ * (`otherKey`); its first folder is not the committed history's first as the ledger recorded it (`otherHistory`, the
+ * committed one `none` where the history commits no folder), by name or by fingerprints, so another installation's
+ * history under the same key is refused here, a typed key collision; or it records a folder the committed history does not hold with the fingerprints it
  * recorded, an applied head the history no longer reaches (`unknownApplied`).
  */
 export type HistoryFault =
@@ -221,6 +222,16 @@ export type HistoryFault =
 				| { readonly kind: "folder"; readonly name: string }
 	  }
 	| { readonly kind: "unknownApplied"; readonly folder: string }
+
+/**
+ * Whether the ledger recorded `folder` as the committed history holds it: under its name, from its source to its
+ * target. A folder of another history under one key (a key collision: two installations' histories, each starting at
+ * the key's one empty snapshot) shares a name and differs here, never in name alone.
+ */
+const recordedAs = (folder: HistoryFolder, recorded: CompleteFolder | PartialFolder): boolean =>
+	folder.name === recorded.folder &&
+	folder.source === recorded.source &&
+	folder.target === recorded.target
 
 /** Whether the ledger `state` is the committed history `committed`, in ordinal order, of the installation whose empty
  * snapshot's fingerprint is `empty`: the identity check every apply makes under its apply lock before it appends
@@ -241,7 +252,7 @@ export const historyFault = (
 		return fault({ kind: "otherKey", folder: first.folder, source: first.source })
 	}
 	const [committedFirst] = committed
-	if (committedFirst === undefined || committedFirst.name !== first.folder) {
+	if (committedFirst === undefined || !recordedAs(committedFirst, first)) {
 		return fault({
 			kind: "otherHistory",
 			recorded: first.folder,
@@ -254,7 +265,7 @@ export const historyFault = (
 	const byName = new Map(committed.map((f) => [f.name, f] as const))
 	const unknown = recorded.find((r) => {
 		const c = byName.get(r.folder)
-		return c === undefined || c.source !== r.source || c.target !== r.target
+		return c === undefined || !recordedAs(c, r)
 	})
 	return unknown === undefined
 		? { kind: "none" }

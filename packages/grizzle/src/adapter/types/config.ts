@@ -63,6 +63,16 @@ export interface InstallationModule {
 }
 
 /**
+ * A configuration's installations `I` as defineConfig takes them: a record of at least one key, so a configuration of
+ * no installation, `installations: {}`, is a type error at its setting, as the command line's loader refuses it
+ * (cli/errors.ts SettingRefused `keyless`). A record whose keys its type does not list (Record<string, ...>) is
+ * admitted, its keys read by the loader.
+ */
+export type NonEmptyInstallations<I> = [keyof I] extends [never]
+	? { readonly "declare at least one installation under its key": never }
+	: I
+
+/**
  * The shape of a configuration file, grizzle.config.ts by convention, which every command names as its argument. Types
  * only: packages/grizzle/src/adapter/config/define.ts implements defineConfig, and the command line
  * (packages/grizzle/src/cli/config.ts, packages/grizzle/src/cli/connection.ts) parses a configuration once into its

@@ -49,12 +49,12 @@ import {
  * schema claimed by exactly one of them. What it holds is read from those levels' schemas, its targets' snapshots', and
  * the catalogs:
  *
- * - in its database, each of its levels' PostgreSQL schemas, each level's schema of whole views, `__<level>_<digest>`
- *   (core/identity.ts identity.wholeSchema), and its roles' schemas, each its role's stem's name, those the database
- *   holds;
+ * - in its database, each of its levels' PostgreSQL schemas, each level's schema of whole views,
+ *   `__<key>_<level>_<digest>` (core/identity.ts identity.wholeSchema, minted from the level's schema), and its roles'
+ *   schemas, each its role's stem's name, those the database holds;
  * - in the cluster, every role its migrations create under its role space, read from pg_roles by the one reading of an
  *   installation's roles (core/identity.ts installationRoleOf): a login's or a role's of any snapshot it was ever at,
- *   `<level>__<conversion>`, its live source's decoder login and its function owner, each minted from a level's schema;
+ *   `<key>__<conversion>`, its live source's decoder login and its function owner, each minted from its key;
  * - each publication of the database that publishes a relation of its schemas, its live source's, whatever its name;
  * - each replication slot of the database its live sources' leaders name as they make it, by each decoder login's
  *   source and the database (pool/live.ts, core/identity.ts liveSlotOf).

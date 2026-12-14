@@ -22,7 +22,6 @@ import {
 	type BuiltSchema,
 	type CompileError,
 	declaredAlike,
-	identifierOf,
 	type InstallationKey,
 	isList,
 	levelOrder,
@@ -47,8 +46,8 @@ import { type PlanAdvice, servedDirectory } from "#compiler/plan/migrate.ts"
  * in the configuration, and its `schema` is its top level, a schema(...) or schema.extend(...) value: the installation
  * is every level of it, each in its own PostgreSQL schema, `<key>_<level>` (core/identity.ts installedSchema), and its
  * key names its directory `<migrations>/<key>/` holding its snapshot.json and its folders. Each PostgreSQL schema is one
- * installation's: every level's whole rendered name is held against every other installation's, so two that render
- * one schema are refused, naming both keys and levels, and `grizzle uninstall` of one drops nothing of another.
+ * installation's by construction: configured keys are distinct and hold no `_`, so `<key>_<level>` names no schema of
+ * another installation, and `grizzle uninstall` of one drops nothing of another.
  * Its `logins` are the login(...) values whose roles its migrations install, each over a level of its schema (its base's
  * content is that level's), every login and role of one installation under a name of its own, a login over no level of
  * the installation refused. A role is installed exactly with its login. Each login's workloads (login(..., { workload })),
@@ -126,7 +125,7 @@ const levelsOf = (built: {
 }
 
 /**
- * Whether two names logins and roles take are one PostgreSQL role, `<schema>__<name>`: both declared names whose
+ * Whether two names logins and roles take are one PostgreSQL role, `<key>__<name>`: both declared names whose
  * conversions agree (core/identity.ts declaredAlike). A name that is no declared name installs as no role, and the
  * compilation of its login refuses it.
  */
@@ -260,12 +259,6 @@ export const loadedWith = (
 	modules: Arr.NonEmptyReadonlyArray<LoadedModule>
 ): Result.Result<LoadedConfig, CliError> => {
 	const { file, rolePrefixBytes, planAdvice } = config
-	/**
-	 * Every PostgreSQL schema each installation read so far renders, its key's and its level's (core/identity.ts
-	 * installedSchema), with the installation and level that render it: each PostgreSQL schema is one installation's,
-	 * judged by its whole rendered name, so a later one that renders it is refused, naming both.
-	 */
-	const claimed = new Map<string, { readonly key: InstallationKey; readonly level: string }>()
 	const schemas: Array<ConfiguredSchema> = []
 	for (const { key: configured, module } of modules) {
 		const key = configured.key
@@ -287,25 +280,6 @@ export const loadedWith = (
 		)
 		if (Result.isFailure(installed)) {
 			return Result.fail(installed.failure)
-		}
-		const levels = Arr.zip(levelOrder(desc), Arr.map(installed.success, identifierOf))
-		const clash = Arr.findFirst(levels, ([level, ident]) =>
-			Option.map(Option.fromUndefinedOr(claimed.get(ident)), (other) => ({ other, level, ident }))
-		)
-		if (Option.isSome(clash)) {
-			return new SchemaEntryRefused({
-				key,
-				fault: {
-					kind: "shared",
-					level: clash.value.level.name,
-					other: clash.value.other.key,
-					otherLevel: clash.value.other.level,
-					ident: clash.value.ident
-				}
-			}).pipe(cliError, Result.fail)
-		}
-		for (const [level, ident] of levels) {
-			claimed.set(ident, { key, level: level.name })
 		}
 		if (!isList(loginValues)) {
 			return malformedSetting("logins")
@@ -365,7 +339,7 @@ const loginsOf = (
 				refuseLogin({ kind: "otherVersion", login: login.name, declared: login.base.name })
 			)
 		}
-		/** Logins and roles are PostgreSQL roles of one namespace per schema (`<schema>__<name>`): no two names alike
+		/** Logins and roles are PostgreSQL roles of one namespace per installation (`<key>__<name>`): no two names alike
 		 * (core/identity.ts declaredAlike). */
 		const taken = Arr.flatMap(logins, ({ login: other }) => [
 			{ name: other.desc.name, holder: { kind: "login", name: other.desc.name } as const },

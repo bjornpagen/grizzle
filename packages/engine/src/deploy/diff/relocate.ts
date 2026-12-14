@@ -11,8 +11,8 @@
  * moving; and the draft reads the record as the database stands after them, every name of a moved or renamed object in
  * it the new one, so the diff after it drafts what is otherwise the target's: a PL/pgSQL body that names one as text,
  * which PostgreSQL cannot follow, is the target's again (CREATE OR REPLACE), as any body that changed is. Where it
- * creates the internals schema, it grants USAGE on it to each grantee that held USAGE where a carried object stood, so
- * the crossing reaches no state where a role reached an object before it and cannot after it.
+ * creates the internals schema, it grants USAGE on it to each role of the record the target grants it to under the name
+ * the crossing's renames give it, and to no other (`internalsUsage`).
  *
  * The relocation is a folder of its own, the crossing (render/generate.ts), every statement of it transactional, and the
  * rest of the draft's diff the next folder's, from the record it leaves. Right after the moves, every carried table still
@@ -66,10 +66,19 @@ import {
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { refusalFunctionName } from "#compiler/write/refusal.ts"
 
-/** The previous installation as the database stands once the relocation ran, and the relocation's statements. */
+/**
+ * The previous installation as the database stands once the relocation ran, and the relocation's statements in two
+ * lists, between which the crossing runs its renames in place (deploy/diff/renamed.ts renamedInPlace): `carried`, which
+ * names only what the record holds under the names it holds it by (the up-front lock, the internals schema's CREATE
+ * SCHEMA, each object's SET SCHEMA and RENAME TO, the guard against an old colour); and `restated`, which names the
+ * target's objects as the target names them (the tables the admitting functions read, the bodies and triggers the
+ * crossing restates, the USAGE on the internals schema to each role under its target name), so it runs after the
+ * renames, every schema and role it names standing under that name by then.
+ */
 export interface Relocated {
 	readonly previous: InstallationState
-	readonly statements: ReadonlyArray<SqlStatement>
+	readonly carried: ReadonlyArray<SqlStatement>
+	readonly restated: ReadonlyArray<SqlStatement>
 }
 
 /** The kinds of graph identity an object that moves is named by. */
@@ -174,7 +183,8 @@ const functionArgs = (o: RecordedObject): ReadonlyArray<TypeRef> => {
 export const relocated = (
 	previous: InstallationState,
 	target: SnapshotContent,
-	internals: string
+	internals: string,
+	roles: ReadonlyMap<string, string>
 ): Relocated => {
 	const targetIdents = new Set(target.manifest.objects.map((o) => o.ident))
 	/** Each carried object's name before it is carried, by the namespaces a statement names it in, to its name after. */
@@ -222,7 +232,7 @@ export const relocated = (
 		}
 	}
 	if (carried.length === 0) {
-		return { previous, statements: [] }
+		return { previous, carried: [], restated: [] }
 	}
 	for (const o of previous.manifest.objects) {
 		const g = parseIdent(o.ident)
@@ -373,6 +383,34 @@ export const relocated = (
 		})
 	}
 	/**
+	 * Each constraint trigger on a carried table whose name the target gives otherwise: the judge's marker's, named by the
+	 * judge (physical/ddl/rules.ts addRules), whose former layout led its name `__` and this grizzle's does not. A
+	 * trigger's name is its table's, which SET SCHEMA and RENAME TO carry, never its own, so the relocation drops the
+	 * trigger by its former name on the table where it stands once carried and creates the target's in its place, in its
+	 * own transaction under the up-front lock its table is among (upFront); the table, its rows and its OID stay, and
+	 * its record is the target's, so the diff after finds it standing and drops nothing.
+	 */
+	const carriedTables = new Set([...movedTables.values()].map(nameKey))
+	for (const o of previous.manifest.objects) {
+		const now = targetObjects.get(ident(o.ident))
+		const was = object(o).ddl.find((s) => s.kind === "createConstraintTrigger")
+		const target = now?.ddl.find((s) => s.kind === "createConstraintTrigger")
+		if (
+			now === undefined ||
+			was?.kind !== "createConstraintTrigger" ||
+			target?.kind !== "createConstraintTrigger" ||
+			!carriedTables.has(nameKey(was.table)) ||
+			was.name === target.name
+		) {
+			continue
+		}
+		restated.set(o.ident, {
+			object: { ...recordedObject(now), unnamed: o.unnamed.map(ident).toSorted() },
+			replace: { kind: "dropTrigger", name: was.name, table: was.table, ifExists: false },
+			create: [target]
+		})
+	}
+	/**
 	 * Each table the admitting functions read (admittingReads) that the record holds none of, created as the target
 	 * creates it, empty, before their bodies are the target's: so the guard's first statement after the crossing's commit
 	 * finds every relation it names, and reads the run as empty, as a record before the run reads its ledger.
@@ -385,41 +423,50 @@ export const relocated = (
 			: []
 	)
 	const retriggered = [...restated.values()].flatMap((c) =>
-		c.replace.kind === "dropTrigger" ? [c.replace.table] : []
+		c.replace.kind === "dropTrigger" && !carriedTables.has(nameKey(c.replace.table))
+			? [c.replace.table]
+			: []
 	)
 	const relocatedObjects = previous.manifest.objects.map(
 		(o) => restated.get(o.ident)?.object ?? object(o)
 	)
 	const creates = !relocatedObjects.some((o) => o.ident === schemaIdent)
 	/**
-	 * USAGE on the internals schema the relocation creates, for each grantee a GRANT of the record gives USAGE on a schema
-	 * a carried object moved from, beside that GRANT in its object (`usageOn`): the crossing's own grants, so every role
-	 * that reached a carried object where it stood reaches it where it stands once the crossing's one transaction commits,
-	 * and the record after it holds them, the next folder's diff granting and revoking from there. None where the
-	 * internals schema stood already, its grants with it.
+	 * USAGE on the internals schema the relocation creates, to exactly the roles the target grants USAGE on it that the
+	 * record holds (`usageTo`), each beside its role's own privileges in the record (`usageOn`): the crossing's own grants,
+	 * so every role the target lets reach the internals reaches them once the crossing's one transaction commits, and the
+	 * record after it holds them, the next folder's diff granting and revoking from there. Never read off who held USAGE
+	 * where a carried object stood: a role the target retires, or one that reached only some level's schema, would hold
+	 * the whole internals schema from the crossing's commit until the next folder revoked it, and for good where that
+	 * folder never ran. A role the crossing renames is matched and granted by its target name (`roles`), the grant running
+	 * after the renames (`restated`); one the next folder creates is granted there, so the crossing grants a subset of the
+	 * target's grants, never more.
+	 * None where the internals schema stood already, its grants with it.
 	 */
-	const fromSchemas = new Set(carried.flatMap((c) => (c.move.length > 0 ? [c.from.schema] : [])))
-	const usageOn = (g: RecordedObject["ddl"][number]): ReadonlyArray<Grant> =>
-		creates &&
-		g.kind === "grant" &&
-		g.on.kind === "SCHEMA" &&
-		g.privileges.includes("USAGE") &&
-		g.on.names.some((n) => fromSchemas.has(n))
+	const usageTo: ReadonlySet<string> = creates ? internalsUsage(previous, target, internals, roles) : new Set()
+	const usageOn = (o: RecordedObject): ReadonlyArray<Grant> => {
+		const g = parseIdent(o.ident)
+		return installed(o).kind === "privileges" && g.kind === "privileges" && usageTo.has(g.name)
 			? [
 					{
 						kind: "grant",
 						privileges: ["USAGE"],
 						on: { kind: "SCHEMA", names: [internals] },
-						to: g.to
+						to: [{ kind: "role", name: roles.get(g.name) ?? g.name }]
 					}
 				]
 			: []
-	const objects = relocatedObjects.map((o) =>
-		installed(o).kind === "privileges" ? { ...o, ddl: o.ddl.flatMap((g) => [g, ...usageOn(g)]) } : o
-	)
-	const grants = relocatedObjects.flatMap((o) =>
-		installed(o).kind === "privileges" ? o.ddl.flatMap((g) => usageOn(g)) : []
-	)
+	}
+	/** The record holds each grant under the role's record name, which the renames after rename with the rest of it
+	 * (renamed.ts manifestUnderRoles); the statement names its target name, as it runs after them (`restated`). */
+	const recordedUsage = (o: RecordedObject): ReadonlyArray<Grant> => {
+		const g = parseIdent(o.ident)
+		return g.kind === "privileges"
+			? usageOn(o).map((u) => ({ ...u, to: [{ kind: "role", name: g.name }] }))
+			: []
+	}
+	const objects = relocatedObjects.map((o) => ({ ...o, ddl: [...o.ddl, ...recordedUsage(o)] }))
+	const grants = relocatedObjects.flatMap(usageOn)
 	/** The internals schema, created first where the record holds none, so every move has a schema to move into. */
 	const schema: ReadonlyArray<{ readonly object: RecordedObject; readonly create: SqlStatement }> =
 		!creates
@@ -448,11 +495,13 @@ export const relocated = (
 				publicRevokes: transformStatements(previous.manifest.publicRevokes, hooks)
 			}
 		},
-		statements: [
+		carried: [
 			...upFront(carried, retriggered),
 			...schema.map((c) => c.create),
 			...carriedInOrder(carried),
-			...guarded(carried),
+			...guarded(carried)
+		],
+		restated: [
 			...founded.flatMap((c) => c.create),
 			...[...restated.values()].flatMap((c) => [c.replace, ...c.create]),
 			...grants
@@ -481,6 +530,39 @@ const guarded = (carried: ReadonlyArray<Carried>): ReadonlyArray<Select> => {
 					volatility: "VOLATILE"
 				})
 			]
+}
+
+/**
+ * The roles the crossing grants USAGE on the internals schema `internals` it creates, by the names the record `previous`
+ * holds them under: each role of the record whose name in the target, the one the crossing's renames give it
+ * (`roles`, deploy/diff/renamed.ts InPlaceRenames `roles`; its own where none does), a GRANT of the target gives USAGE on
+ * it, and so the same role, by its OID, which the rename keeps. PUBLIC is never among them: grizzle grants it no schema.
+ */
+const internalsUsage = (
+	previous: InstallationState,
+	target: SnapshotContent,
+	internals: string,
+	roles: ReadonlyMap<string, string>
+): ReadonlySet<string> => {
+	const held = new Set(
+		previous.manifest.objects.flatMap((o) => {
+			const g = parseIdent(o.ident)
+			return g.kind === "role" ? [g.name] : []
+		})
+	)
+	const granted = new Set(
+		target.manifest.objects.flatMap((o) =>
+			o.ddl.flatMap((s) =>
+				s.kind === "grant" &&
+				s.on.kind === "SCHEMA" &&
+				s.privileges.includes("USAGE") &&
+				s.on.names.includes(internals)
+					? s.to.flatMap((t) => (t.kind === "role" ? [t.name] : []))
+					: []
+			)
+		)
+	)
+	return new Set([...held].filter((role) => granted.has(roles.get(role) ?? role)))
 }
 
 /** The functions a Db's session calls before the snapshot guard admits it: the seal of its session, then the guard. */

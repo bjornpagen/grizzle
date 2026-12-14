@@ -75,7 +75,7 @@ export default g.defineConfig({
 - `installations` declares each installation under its key, `[a-z][a-z0-9]*` (no `_`, not `pg` or `grizzle`, at most
   53 bytes): its one identity, never inferred from a level. Its directory is `migrations/<key>/`, its internals schema
   `__grizzle_<key>`, its apply lock its key's, and every level installs as `<key>_<level>` (`app_blog`), its logins'
-  roles `<key>_<level>__<login>`. A config that declares no key is refused by name.
+  roles `<key>__<login>` (`app__web`). A config that declares no key is refused by name.
 - Each installation's module exports `schema`, its top level (`export const schema = Blog`), and `logins`, every login
   over its levels, and through them every role a Db opens and every workload whose access paths earn indexes
   (`export const logins = [Web, EtlJob] as const`). Only `generate`, `check` and `draft-key` import it; `migrate`, `drift`, `roles`, `uninstall` and `names` read the committed migrations
@@ -88,8 +88,8 @@ export default g.defineConfig({
   a new installation, so no ledger is started afresh beside another.
 - An installation's `schema` is its top level: `schema.extend([Qti], "Ledger", ...)` as `schema = Ledger` installs `Qti`
   and `Ledger` together, as `<key>_qti` and `<key>_ledger`, under `migrations/<key>/`. Two installations may each
-  install one library level, each under its own key (`qti_qti` beside `metis_qti`); two levels rendering one schema
-  are refused, naming both installations and levels.
+  install one library level, each under its own key (`qti_qti` beside `metis_qti`): keys are distinct and hold no
+  `_`, so no schema of one installation is another's.
 - Every role is in exactly one login. A login may be over any level of its installation (`login(Qti, ...)` beside
   `login(Ledger, ...)`). The config refuses a login over a level its installation does not hold (or over another
   version of it), and two logins or roles of one installation whose names convert alike. A login missing from `logins`
@@ -255,7 +255,7 @@ export default g.defineConfig({
 
 1. Edit the schema, its roles and logins in code. Every program the application runs belongs in a workload of its
    login: its access paths earn indexes, and `grizzle generate` compiles it for every role of its login and commits
-   the login's compiled workload as `migrations/<root>/served/<login>.json`, with the login's served module
+   the login's compiled workload as `migrations/<key>/served/<login>.json`, with the login's served module
    `served/<login>.ts` beside it, which the application imports
    (`import Web from "./migrations/blog/served/web.ts"`)
    and compiles nothing. A program that does not compile fails generate with its
@@ -341,8 +341,8 @@ refused, 2 usage error, 130 interrupted.
 
 ## Reading a draft
 
-`migrations/<root>/<ordinal>_<name>/` holds `NN-<phase>.sql` files and `meta.json`, `<root>` the PostgreSQL schema
-of the installation's root level; one migration covers every level. Each file is one
+`migrations/<key>/<ordinal>_<name>/` holds `NN-<phase>.sql` files and `meta.json`, `<key>` the installation's key;
+one migration covers every level. Each file is one
 transaction, so a migration is several small files, in order. A migration is plain ordered SQL: what the schema no
 longer has is dropped in the same migration, as declared, and a declared rename or a type change happens in place. A
 breaking change may briefly break older application instances that are still running.
@@ -467,7 +467,8 @@ grizzle never guesses a rename, and drops nothing you did not declare: a rename 
 name the schema no longer holds to `grizzle generate`, once per name:
 
 - `--rename <old>=<new>` renames it, and `--drop <old>` drops it. Each side is a relation or roster (`Task`), a field
-  (`Task.title`), a roster's handle (`Status#done`) or a login (`@web`); both sides of a rename are one kind of name.
+  (`Task.title`), a roster's handle (`Status#done`), a login (`@web`) or a level (`%Timeback`); both sides of a rename
+  are one kind of name.
   The old side names what `snapshot.json` declares and the new side what the schema declares, so `--rename R=S` beside
   `--rename R.f=S.g` renames a field of a renamed relation.
 - Every drop of stored state is declared, or the draft is refused as UndeclaredDrop, naming it: a stored relation with
@@ -537,6 +538,8 @@ What a declaration drafts:
   its OID, password, memberships and grants survive. A login dropped (`--drop @web`) drops its role, and a new login
   needs its password again. A role is never renamed: it holds no data and no password, so its role, schema, views,
   policies and grants are dropped and created again under the new name.
+- **A level renamed** (`--rename %Timeback=%Current`) is its PostgreSQL schema renamed in place, `<key>_timeback` to
+  `<key>_current`, `ALTER SCHEMA ... RENAME TO`, so its OID, every object in it and every grant on it survive.
 - **A relation or field dropped** is dropped with its rows or values, a live statement in Publish: the declaration is
   the decision.
 - **A name moving to an object of another kind** (a relation taking a removed roster's name, or two of them swapping

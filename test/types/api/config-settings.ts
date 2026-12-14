@@ -18,7 +18,7 @@ type Setting = (typeof configSettings)[number]
 
 /** Each setting's value in the program's configuration, over the program's header. */
 const valueOf: { readonly [S in Setting]: string } = {
-	installations: "() => Promise.resolve({ schemas: [Root] as const, logins: [] })",
+	installations: "{ app: () => Promise.resolve({ schema: Root, logins: [] }) }",
 	migrations: '"migrations"',
 	rolePrefixBytes: "0",
 	planAdvice: '"pinned"',
@@ -28,14 +28,24 @@ const valueOf: { readonly [S in Setting]: string } = {
 /** A setting no configuration has, and its value: the setting the deleted domains were declared under. */
 const stranger = ["domains", "[]"] as const
 
-/** A cell: the configuration with every setting, one left out, or every setting and the stranger beside them. */
-type Cell = "every setting" | `without ${Setting}` | "every setting and a stranger"
+/** A configuration of no installation: every setting, its installations a record of no key (adapter/types/config.ts
+ * NonEmptyInstallations), which the loader refuses (cli/errors.ts SettingRefused `keyless`). */
+const keyless = "{}"
+
+/** A cell: the configuration with every setting, one left out, every setting and the stranger beside them, or every
+ * setting with no installation. */
+type Cell =
+	| "every setting"
+	| `without ${Setting}`
+	| "every setting and a stranger"
+	| "no installation"
 
 /** The cells of configSettingsBox, minted as a dictionary in its door (config-settings.dictionary.ts). */
 export const configSettingsBoxItems: Arr.NonEmptyReadonlyArray<Cell> = [
 	"every setting",
 	...Arr.map(configSettings, (s): Cell => `without ${s}`),
-	"every setting and a stranger"
+	"every setting and a stranger",
+	"no installation"
 ]
 
 /** A cell's configuration: its settings and their values, in the roster's order, the stranger's last. */
@@ -47,11 +57,18 @@ const settingsOf = (cell: Cell): ReadonlyArray<readonly [string, string]> => {
 	if (cell === "every setting and a stranger") {
 		return [...every, stranger]
 	}
+	if (cell === "no installation") {
+		return Arr.map(every, ([s, v]) => [s, s === "installations" ? keyless : v] as const)
+	}
 	return Arr.filter(every, ([s]) => `without ${s}` !== cell)
 }
 
-/** Whether the loader admits a cell's configuration: every setting of its roster and no other. */
+/** Whether the loader admits a cell's configuration: every setting of its roster and no other, at least one
+ * installation among them. */
 const admitted = (cell: Cell): boolean => {
+	if (cell === "no installation") {
+		return false
+	}
 	const keys: ReadonlyArray<string> = Arr.map(settingsOf(cell), ([s]) => s)
 	const roster: ReadonlyArray<string> = configSettings
 	return Arr.every(roster, (s) => keys.includes(s)) && Arr.every(keys, (k) => roster.includes(k))

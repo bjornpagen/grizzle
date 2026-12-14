@@ -58,10 +58,9 @@ export const theInstallationKeyParsesADrawnTextExactlyWhenItIsLowercaseLettersAn
 			},
 			{
 				file: "packages/engine/src/core/identity.ts",
-				original:
-					'	if (key === "" || !isLower(key.charAt(0)) || ![...key].every((ch) => isLower(ch) || isAsciiDigit(ch.charCodeAt(0)))) {',
+				original: "\t\t![...key].every((ch) => isLower(ch) || isAsciiDigit(ch.charCodeAt(0)))",
 				replacement:
-					'	if (key === "" || !isLower(key.charAt(0)) || ![...key].every((ch) => isLower(ch) || ch === "_" || isAsciiDigit(ch.charCodeAt(0)))) {',
+					'\t\t![...key].every((ch) => isLower(ch) || ch === "_" || isAsciiDigit(ch.charCodeAt(0)))',
 				why: "A key holding _ is admitted, so a key no longer ends at its names' first _; the property fails at an underscore."
 			}
 		]
@@ -87,8 +86,8 @@ export const theInstallationKeyPartedTwoLevelsRenderOneClientSchemaExactlyWhenTh
 		kills: [
 			{
 				file: "packages/engine/src/core/identity.ts",
-				original: "			readable(`${key}_${joined(segments)}`)",
-				replacement: "			readable(`${key}${joined(segments)}`)",
+				original: `\t\t\treadable(\`\${key}_\${joined(segments)}\`)`,
+				replacement: `\t\t\treadable(\`\${key}\${joined(segments)}\`)`,
 				why: "The key and the level are joined with no _, so a and BC, and ab and C, render one schema; the property fails at a key that leads the other."
 			}
 		]

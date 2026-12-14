@@ -65,8 +65,9 @@ Options of generate and draft-key, as --flag value or --flag=value, anywhere aft
                     there with --custom, --rename, --drop or --writes
   --rename <old>=<new>
                     a rename the draft makes, once per name: Relation=Relation,
-                    Relation.field=Relation.field, Roster#handle=Roster#handle or @login=@login;
-                    a handle keeps its code, and a login its role, with its password and grants
+                    Relation.field=Relation.field, Roster#handle=Roster#handle, @login=@login or
+                    %Level=%Level; a handle keeps its code, a login its role, with its password and
+                    grants, and a level its schema, with everything in it
   --drop <old>      a drop the draft makes, once per name: Relation, Relation.field, Roster#handle or
                     @login; every drop of a name the schema no longer holds is declared, by --rename
                     or --drop

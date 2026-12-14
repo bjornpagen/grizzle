@@ -13,7 +13,11 @@ import { malformedArtifact, type CompileError } from "#compiler/core/errors.ts"
 import { ownedDigest, sealAt } from "#compiler/core/fingerprint.ts"
 import { formatOf } from "#compiler/core/format-version.ts"
 import { formatKey } from "#compiler/core/format.ts"
-import type { InstallationKey } from "#compiler/core/identity.ts"
+import {
+	type InstallationKey,
+	installationKeyFaultText,
+	parseInstallationKey
+} from "#compiler/core/identity.ts"
 import {
 	SchemaFingerprint as toSchemaFingerprint,
 	type SchemaFingerprint
@@ -200,11 +204,34 @@ const openParsed = (
 			const { seal, ...manifest } = migration
 			return Result.flatMap(snapshotSeal(runtime, manifest), (computed) =>
 				computed === seal
-					? Result.ok(joined(trusted<SnapshotLayout>({ snapshot: runtime, manifest: migration })))
+					? Result.map(recordedKey(runtime), () =>
+							joined(trusted<SnapshotLayout>({ snapshot: runtime, manifest: migration }))
+						)
 					: Result.err(unsealed())
 			)
 		})
 	)
+
+/**
+ * The key a sealed snapshot.json of this grizzle's format records (SnapshotJson `key`), read by the key's one rule
+ * (core/identity.ts parseInstallationKey): a file of this format holds it, so one without it, or with a text no key is,
+ * is refused before anything reads it as the record of an installation, never read as one of no key.
+ */
+const recordedKey = (runtime: unknown): Result.Result<InstallationKey, CompileError> => {
+	const key = isRecord(runtime) ? runtime["key"] : undefined
+	if (typeof key !== "string") {
+		return Result.err(
+			malformedArtifact("snapshot", ["key"], "a snapshot.json that records its installation's key")
+		)
+	}
+	return Result.mapError(parseInstallationKey(key), (fault) =>
+		malformedArtifact(
+			"snapshot",
+			["key"],
+			`a snapshot.json whose key is an installation key: ${installationKeyFaultText(fault)}`
+		)
+	)
+}
 
 /**
  * The committed snapshot two sealed files lay out (SnapshotLayout), the layout build.ts writeSnapshot writes undone:

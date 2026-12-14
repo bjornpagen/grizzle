@@ -221,16 +221,16 @@ pnpm exec grizzle migrate grizzle.config.ts --lock-wait 30
 Here is the start of `02-structure.sql`:
 
 ```sql
-CREATE TABLE "blog"."post" (
-  "org" "blog"."__text_xbzcprbbmo" COMPRESSION lz4 NOT NULL,
-  "slug" "blog"."__text_o4zkxhedpj" COMPRESSION lz4 NOT NULL,
-  "author" "blog"."__text_adx22gbkiq" COMPRESSION lz4 NOT NULL,
-  "title" "blog"."__text_dfzvzauahk" COMPRESSION lz4 NOT NULL,
+CREATE TABLE "blog_blog"."post" (
+  "org" "__grizzle_blog"."text_xbzcprbbmo" COMPRESSION lz4 NOT NULL,
+  "slug" "__grizzle_blog"."text_o4zkxhedpj" COMPRESSION lz4 NOT NULL,
+  "author" "__grizzle_blog"."text_adx22gbkiq" COMPRESSION lz4 NOT NULL,
+  "title" "__grizzle_blog"."text_dfzvzauahk" COMPRESSION lz4 NOT NULL,
   "body" "pg_catalog"."text" COMPRESSION lz4 COLLATE "pg_catalog"."pg_c_utf8" NOT NULL,
-  "status" "blog"."status" NOT NULL,
+  "status" "blog_blog"."status" NOT NULL,
   CONSTRAINT "__post_pk_dyy23qj6j2" PRIMARY KEY ("org", "slug"),
-  CONSTRAINT "__post_nfc_title_j6zlb2ytqi" CHECK (("pg_catalog"."octet_length"("title") = "pg_catalog"."char_length"("title") OR "blog"."__row_shs7nblwj5"("title")) IS TRUE),
-  CONSTRAINT "__post_nfc_body_n6osp36yhd" CHECK (("pg_catalog"."octet_length"("body") = "pg_catalog"."char_length"("body") OR "blog"."__row_satmyic4tj"("body")) IS TRUE)
+  CONSTRAINT "__post_nfc_title_j6zlb2ytqi" CHECK (("pg_catalog"."octet_length"("title") = "pg_catalog"."char_length"("title") OR "__grizzle_blog"."row_shs7nblwj5"("title")) IS TRUE),
+  CONSTRAINT "__post_nfc_body_n6osp36yhd" CHECK (("pg_catalog"."octet_length"("body") = "pg_catalog"."char_length"("body") OR "__grizzle_blog"."row_satmyic4tj"("body")) IS TRUE)
 );
 ```
 
@@ -707,7 +707,7 @@ temporal `PERIOD` foreign key:
 
 ```sql
   CONSTRAINT "__booking_pk_tzyi2pgieq" PRIMARY KEY ("room", "during" WITHOUT OVERLAPS),
-ALTER TABLE "rooms"."booking" ADD CONSTRAINT "__booking_fk_room_during_254p6ghcbd" FOREIGN KEY ("room", PERIOD "during") REFERENCES "rooms"."opening" ("room", PERIOD "hours") MATCH SIMPLE DEFERRABLE INITIALLY DEFERRED;
+ALTER TABLE "rooms_rooms"."booking" ADD CONSTRAINT "__booking_fk_room_during_254p6ghcbd" FOREIGN KEY ("room", PERIOD "during") REFERENCES "rooms_rooms"."opening" ("room", PERIOD "hours") MATCH SIMPLE DEFERRABLE INITIALLY DEFERRED;
 ```
 
 ### Maintained budgets and self-balancing books
@@ -974,13 +974,13 @@ export const UsageApi = g.login(Reporting, "usage_api", [Analyst], {
 `grizzle generate` derives the index `callLog` needs automatically:
 
 ```sql
-CREATE INDEX "__call_ix_workspace_at_id_txjpwdbrfr" ON "usage"."call" USING btree ("workspace", "at", "id" DESC);
+CREATE INDEX "__call_ix_workspace_at_id_txjpwdbrfr" ON "reporting_usage"."call" USING btree ("workspace", "at", "id" DESC);
 ```
 
 Each page seeks by keyset anchor in one index range:
 
 ```ts
-import UsageServed from "./migrations/usage/served/usage_api.ts"
+import UsageServed from "./migrations/reporting/served/usage_api.ts"
 
 /** The first 50 calls, then the 50 after the last one shown. */
 export const calls = (workspace: string) =>

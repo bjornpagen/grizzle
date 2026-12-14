@@ -205,6 +205,10 @@ const arrayAggregateCases: Arr.NonEmptyReadonlyArray<ArrayAggregateCase> = [
 	}
 ]
 
+/** The levels of a record before keys, rooted at schema `qti`, as QTI's v1 history records them: the record every crossing
+ * of the chain reads to its key (core/crossing.ts keyed). */
+const rootedAtQti = [{ name: "Qti", schema: "qti" }] as const
+
 /** The format the crossing that names array_agg by its own reference steps from. */
 const beforeArrayAggregates = "14:2a0213cabfd8359a6226f93ebe222d18ffa36e7563582f2a50b8a3cd5a85f0af"
 
@@ -224,7 +228,7 @@ export const theCrossingToArrayAggregateReferencesRewritesEachRecordedCallOfArra
 						"a crossing from the format before array_agg's reference"
 					)
 					const stepped = crossed(from.chain, {
-						snapshot: { node: arrayCase.node },
+						snapshot: { levels: rootedAtQti, node: arrayCase.node },
 						manifest: {},
 						derived: {}
 					})
@@ -243,6 +247,116 @@ export const theCrossingToArrayAggregateReferencesRewritesEachRecordedCallOfArra
 					original: "\t\tstep: arrayAggregates\n",
 					replacement: "\t\tstep: unchanged\n",
 					why: "The crossing keeps a recorded call of the builtin array_agg, which no builtin name now spells: the crossed record's call names no function this grizzle prints."
+				}
+			]
+		}
+	)
+
+/** The format before keys: the last a record named its installation by its root level's schema in. */
+const beforeKeys = "14:2508bc41174c31eba782a32eb8010959068fd8166d7d53bc94c65bf7e5225d86"
+
+/** A record before keys and what the chain from that format makes of its key. */
+interface KeyedCase {
+	readonly what: string
+	readonly snapshot: Readonly<Record<string, unknown>>
+	readonly key: { readonly kind: "key"; readonly key: string } | { readonly kind: "refused"; readonly at: string }
+}
+
+const keyedCases: Arr.NonEmptyReadonlyArray<KeyedCase> = [
+	{
+		what: "QTI's v1 history, rooted at qti, and metis's, rooted at qti alike",
+		snapshot: { levels: [{ name: "Qti", schema: "qti" }, { name: "Timeback", schema: "timeback" }] },
+		key: { kind: "key", key: "qti" }
+	},
+	{
+		what: "a record that states its key, kept whatever its root",
+		snapshot: { key: "checks", levels: [{ name: "Checks", schema: "checks_checks" }] },
+		key: { kind: "key", key: "checks" }
+	},
+	{
+		what: "a root schema no key is, holding the key's separator",
+		snapshot: { levels: [{ name: "TimebackStored", schema: "timeback_stored" }] },
+		key: { kind: "refused", at: "levels.0.schema" }
+	},
+	{
+		what: "an allocated root schema, its declared name split between letters and digits",
+		snapshot: { levels: [{ name: "gz0ab", schema: "gz_0_ab" }] },
+		key: { kind: "refused", at: "levels.0.schema" }
+	},
+	{
+		what: "a root schema of grizzle's reserved word",
+		snapshot: { levels: [{ name: "Grizzle", schema: "grizzle" }] },
+		key: { kind: "refused", at: "levels.0.schema" }
+	},
+	{
+		what: "a record of no level",
+		snapshot: { levels: [] },
+		key: { kind: "refused", at: "levels.0.schema" }
+	}
+]
+
+/**
+ * The crossing from the format before keys states each record's key as its root level's schema, read by the key's rule,
+ * never the directory it stands in: QTI's history rooted at `qti` crosses to key `qti`, so a configuration of key
+ * `metis` over it, metis's own history rooted at `qti` among them, is refused as another installation's snapshot
+ * (cli/committed.ts ownSnapshot), never adopted; a root schema no key is is refused; a record that states its key keeps
+ * it.
+ */
+export const theCrossingToKeysReadsEachRecordsKeyOffItsRootSchemaAndRefusesARootThatIsNoKey =
+	property.exhaust(
+		finite((source): KeyedCase => source.draw(element(keyedCases))),
+		{
+			needs: {},
+			situations: Arr.map(keyedCases, (k) => k.what),
+			check: (_, c: Case<string>) => (keyedCase) =>
+				Effect.sync(() => {
+					c.note(keyedCase.what)
+					const from = crossingFrom(beforeKeys)
+					assert.ok(from.kind === "crossing", "a crossing from the format before keys")
+					const stepped = crossed(from.chain, {
+						snapshot: keyedCase.snapshot,
+						manifest: {},
+						derived: {}
+					})
+					switch (keyedCase.key.kind) {
+						case "key":
+							assert.ok(stepped.ok, `${keyedCase.what} crosses`)
+							assert.equal(stepped.value.snapshot["key"], keyedCase.key.key, keyedCase.what)
+							assert.notEqual(
+								stepped.value.snapshot["key"],
+								"metis",
+								"no record is another key's than its root names"
+							)
+							return
+						case "refused":
+							assert.ok(!stepped.ok, `${keyedCase.what} is refused`)
+							assert.equal(stepped.error.reason._tag, "MalformedArtifact", "refused as a malformed snapshot")
+							assert.equal(
+								stepped.error.reason._tag === "MalformedArtifact" ? stepped.error.reason.at.join(".") : "",
+								keyedCase.key.at,
+								"naming the root schema"
+							)
+							return
+					}
+				}),
+			oracle: {
+				kind: "specification",
+				name: "core/identity.ts parseInstallationKey over the root level's schema, the one identity a record before keys holds"
+			},
+			box: "a root that is a key, a record already keyed, a root holding the separator, grizzle's reserved word, and no level",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/core/crossing.ts",
+					original: "\t\tstep: keyed\n",
+					replacement: "\t\tstep: unchanged\n",
+					why: "A record before keys crosses with no key: every command reads its installation as undefined and refuses it as another's (be7369ee, qti-pie TRAIN-D: the snapshot of installation undefined, not of qti)."
+				},
+				{
+					file: "packages/engine/src/core/crossing.ts",
+					original: "\tconst key = parseInstallationKey(schema)\n",
+					replacement: "\tconst key = { ok: true as const, value: schema }\n",
+					why: "A root schema no key is crosses as a key: a record rooted at timeback_stored names an installation no configuration can declare, and its key's names would lead with a separator."
 				}
 			]
 		}

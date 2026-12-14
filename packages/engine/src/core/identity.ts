@@ -1096,7 +1096,19 @@ const isConversion = (text: string): boolean => parsedName(text).ok && conversio
  * These are the forms every committed folder holds: a folder is history, its files' digests in the installation's
  * ledger, and migrate reads all of them (adapter/migrate/input.ts), and no folder names a role in any other.
  */
-export type RoleNameForm = "stem" | "aside" | "liveSource" | "functionOwner"
+export type RoleNameForm = "stem" | "former" | "aside" | "liveSource" | "functionOwner"
+
+/**
+ * How a folder names its installation's roles, decided by the installation's record, never by a name's text alone:
+ * `keyed`, every folder of a keyed installation and every folder after its crossing, each role by its stem
+ * `<key>__<name>`; or `former`, each folder before the crossing and the crossing's own, which also names roles as the
+ * installation named them before it had a key, `<lead>__<conversion>`, the lead one of `leads`, the pre-key level
+ * schemas the record names. A former name is filled under the space the crossing binds (adapter/migrate/former-roles.ts
+ * bindFormerRoles), a stem under the connection's.
+ */
+export type RoleNaming =
+	| { readonly kind: "keyed" }
+	| { readonly kind: "former"; readonly leads: NonEmptyReadonlyArray<string> }
 
 /** Whether `text` is a hashed name's digest: digestChars characters of lowercase base32. */
 const isDigest = (text: string): boolean =>
@@ -1123,10 +1135,52 @@ const hashedStem = (name: string, lead: string): string | undefined => {
 export const stemOf = (identifier: string): string =>
 	hashedStem(identifier, hashedLead) ?? hashedStem(identifier, "") ?? identifier
 
-/** The form `name` names a role of the installation in, or undefined for any other text. */
-export const roleNameForm = (name: string): RoleNameForm | undefined => {
+/**
+ * A login's or role's stem, `<key>__<conversion>`: its installation's key and its declared name's conversion joined by
+ * their one `__`, the one spelling loginOf and roleOf mint and readRoleStem reads back.
+ */
+const roleStemText = (key: InstallationKey, conversion: string): string => `${key}__${conversion}`
+
+/** A stem read back (readRoleStem): its key and its name's conversion, or `none` for a text of no stem's shape. */
+type ReadRoleStem =
+	| { readonly kind: "stem"; readonly key: InstallationKey; readonly conversion: string }
+	| { readonly kind: "none" }
+
+/**
+ * The inverse of roleStemText: the key a stem leads with, by the key's own rule (parseInstallationKey), which holds no
+ * `_`, so the first `__` ends it; then the declared name's conversion. Never the conversion rule for the key: a key
+ * with a letter-digit boundary (`qti2`, a test's `gz108ao`) is no conversion of itself, and is a key.
+ */
+const readRoleStem = (stem: string): ReadRoleStem => {
+	const at = stem.indexOf("__")
+	if (at <= 0) {
+		return { kind: "none" }
+	}
+	const key = parseInstallationKey(stem.slice(0, at))
+	const conversion = stem.slice(at + 2)
+	return key.ok && isConversion(conversion)
+		? { kind: "stem", key: key.value, conversion }
+		: { kind: "none" }
+}
+
+/**
+ * Whether `name` is a former role's name under `naming`: `<lead>__<conversion>`, its lead one the record names. A
+ * lead is a conversion, which holds no `__`, so the first `__` ends it.
+ */
+const isFormerName = (name: string, naming: RoleNaming): boolean => {
+	if (naming.kind === "keyed") {
+		return false
+	}
 	const at = name.indexOf("__")
-	if (at > 0 && isConversion(name.slice(0, at)) && isConversion(name.slice(at + 2))) {
+	return at > 0 && naming.leads.includes(name.slice(0, at)) && isConversion(name.slice(at + 2))
+}
+
+/** The form `name` names a role of the installation in under `naming`, or undefined for any other text. */
+export const roleNameForm = (name: string, naming: RoleNaming): RoleNameForm | undefined => {
+	if (isFormerName(name, naming)) {
+		return "former"
+	}
+	if (readRoleStem(name).kind === "stem") {
 		return "stem"
 	}
 	const lead = hashedStem(name, hashedLead)
@@ -1158,8 +1212,8 @@ const namespaceStem = (
 		return undefined
 	}
 	const stem = role.slice(lead.length)
-	const at = stem.indexOf("__")
-	return at > 0 && stem.slice(0, at) === key && isConversion(stem.slice(at + 2)) ? stem : undefined
+	const read = readRoleStem(stem)
+	return read.kind === "stem" && read.key === key ? stem : undefined
 }
 
 /**
@@ -3484,7 +3538,7 @@ const loginOf = (key: InstallationKey, name: DeclaredName): Identity<"login"> =>
 		[key, name],
 		[key, ...segments],
 		`login ${name} of installation ${key}`,
-		readable(`${key}__${joined(segments)}`)
+		readable(roleStemText(key, joined(segments)))
 	)
 }
 
@@ -3499,7 +3553,7 @@ const roleOf = (key: InstallationKey, name: DeclaredName): Identity<"role"> => {
 		[key, name],
 		[key, ...segments],
 		`role ${name} of installation ${key}`,
-		readable(`${key}__${joined(segments)}`)
+		readable(roleStemText(key, joined(segments)))
 	)
 }
 

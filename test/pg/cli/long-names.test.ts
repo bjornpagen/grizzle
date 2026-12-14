@@ -52,7 +52,7 @@ export const longNames = property.explore(namesGen, {
 			),
 	oracle: {
 		kind: "specification",
-		name: "the 63-byte rule for <schema>__<name>, and PostgreSQL's own roles and schemas"
+		name: "the 63-byte rule for <key>__<name>, and PostgreSQL's own roles and schemas"
 	},
 	kept: [],
 	kills: [
