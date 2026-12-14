@@ -37,7 +37,6 @@ GRANT SELECT (member) ON TABLE "__grizzle__QtiTraits".binding_lease TO "QtiTrait
 GRANT INSERT (deployment) ON TABLE "__grizzle__QtiTraits".binding_lease TO "QtiTraits__internals";
 GRANT INSERT (login) ON TABLE "__grizzle__QtiTraits".binding_lease TO "QtiTraits__internals";
 GRANT INSERT (member) ON TABLE "__grizzle__QtiTraits".binding_lease TO "QtiTraits__internals";
-GRANT UPDATE (state) ON TABLE "__grizzle__QtiTraits".installation TO "QtiTraits__internals";
 GRANT SELECT (n) ON TABLE "__grizzle__QtiTraits".cache_probe TO "QtiTraits__internals";
 GRANT UPDATE (n) ON TABLE "__grizzle__QtiTraits".cache_probe TO "QtiTraits__internals";
 GRANT SELECT (mode) ON TABLE "__grizzle__QtiTraits".plan_verdict TO "QtiTraits__internals";
@@ -98,13 +97,8 @@ GRANT EXECUTE ON FUNCTION "__grizzle__QtiTraits".record_plan_verdict(text, text,
 ALTER FUNCTION "__grizzle__QtiTraits".record_plan_verdict(text, text, text, text[]) OWNER TO "QtiTraits__internals";
 REVOKE CREATE ON SCHEMA "__grizzle__QtiTraits" FROM "QtiTraits__internals";
 REVOKE "QtiTraits__internals" FROM CURRENT_USER;
-GRANT "QtiTraits__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
-GRANT CREATE ON SCHEMA "__grizzle__QtiTraits" TO "QtiTraits__internals";
-CREATE FUNCTION "__grizzle__QtiTraits".transition(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\n\tUPDATE "__grizzle__QtiTraits".installation AS g__0 SET state = p__1 WHERE g__0.state = p__0 AND (p__0 = E''ready'' OR p__1 = E''ready'');\n\tIF NOT FOUND THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\n\tEND IF;\n\tRETURN true;\nEND';
+CREATE FUNCTION "__grizzle__QtiTraits".transition(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS E'BEGIN\n\tUPDATE "__grizzle__QtiTraits".installation AS g__0 SET state = p__1 WHERE g__0.state = p__0 AND (p__0 = E''ready'' OR p__1 = E''ready'');\n\tIF NOT FOUND THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\n\tEND IF;\n\tRETURN true;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__QtiTraits".transition(text, text) FROM PUBLIC;
-ALTER FUNCTION "__grizzle__QtiTraits".transition(text, text) OWNER TO "QtiTraits__internals";
-REVOKE CREATE ON SCHEMA "__grizzle__QtiTraits" FROM "QtiTraits__internals";
-REVOKE "QtiTraits__internals" FROM CURRENT_USER;
 GRANT USAGE ON SCHEMA "__grizzle__QtiTraits" TO "l__QtiTraits__author_app";
 GRANT SELECT (n) ON TABLE "__grizzle__QtiTraits".cache_probe TO "l__QtiTraits__author_app";
 CREATE SCHEMA "Qti";

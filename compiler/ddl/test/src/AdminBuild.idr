@@ -62,7 +62,7 @@ stmtLine (n, s) = n ++ "\t" ++ joinBy "," (map printType (toList s.params)) ++ "
 
 -- The utility lock: its line has no parameter types, and the PG test runs it unprepared.
 lockLine : RootName -> String
-lockLine r = "lock\t\t" ++ printSql (historyLock r).statement
+lockLine r = "lock\t\t" ++ utilityText (historyLock r)
 
 -- The test installation's one login: its role and its CONNECT on the database (Ddl.Object.GrantConnect), as an
 -- installation creates them.
@@ -128,7 +128,7 @@ checks : RootName -> List (String, Bool)
 checks r =
   let tables = concat (ddl r)
       stmt = \n => maybe "" (\s => printBody s.statement) (lookup n (statements r))
-      lock = printSql (historyLock r).statement
+      lock = utilityText (historyLock r)
       fns = functionsDdl r in
   [ ("nine internals tables, each with its own primary key", length (internalTables r) == 9 && isInfixOf "generation__pkey" tables)
   , ("a generation's ordinal is its key and its folder unique; its contract is not, so a folder may keep or return to a contract",

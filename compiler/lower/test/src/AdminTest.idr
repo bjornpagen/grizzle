@@ -1,8 +1,8 @@
 ||| Lane N-EMIT: each refusing internals body (Sql.PlPgSql's Refusing), minted by Ddl.Function.mintInternal and printed
 ||| by Ddl.Print, against its golden text: the fence (Fenced, STABLE, GZ001), the lease (WriteFenced, VOLATILE: the
 ||| insert, then the guard, GZ001) and the transition (Moved, VOLATILE: the update, then NOT FOUND raises GZ002, no
-||| callers), each SECURITY DEFINER owned by the internals role with PUBLIC's EXECUTE revoked, its statements run acting
-||| for the owner (Ddl.Print.actingFor).
+||| callers, SECURITY INVOKER: `grizzle migrate` alone runs it, with its own rights), the first two SECURITY DEFINER owned
+||| by the internals role, their statements run acting for the owner (Ddl.Print.actingFor); PUBLIC's EXECUTE revoked on each.
 module AdminTest
 
 import Grizzle.Sql.Print
@@ -88,8 +88,8 @@ printed ns =
            (owner ns) (Refuses FenceRefused (Fenced (accepted ns 0))) [loginOf ns] AdviceOff)
   ++ print (mintInternal (MkQualIdent (internals ns) (spell (Fixed LeaseBindingFn))) [textParam 0, textParam 1]
               (ResultType (TyBuiltin TBool)) Refl (owner ns) (Refuses FenceRefused (WriteFenced (lease ns) (accepted ns 1))) [loginOf ns] AdviceOff)
-  ++ print (mintInternal (MkQualIdent (internals ns) (spell (Fixed TransitionFn))) [textParam 0, textParam 1]
-              (ResultType (TyBuiltin TBool)) Refl (owner ns) (Refuses TransitionRefused (Moved (move ns))) [] AdviceOff)
+  ++ print (mintMigrateInternal (MkQualIdent (internals ns) (spell (Fixed TransitionFn))) [textParam 0, textParam 1]
+              (ResultType (TyBuiltin TBool)) Refl (Refuses TransitionRefused (Moved (move ns))))
 
 golden : List String
 golden =
@@ -109,13 +109,8 @@ golden =
   , "ALTER FUNCTION \"__grizzle__shop\".lease_binding(text, text) OWNER TO \"shop__internals\""
   , "REVOKE CREATE ON SCHEMA \"__grizzle__shop\" FROM \"shop__internals\""
   , "REVOKE \"shop__internals\" FROM CURRENT_USER"
-  , "GRANT \"shop__internals\" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE"
-  , "GRANT CREATE ON SCHEMA \"__grizzle__shop\" TO \"shop__internals\""
-  , "CREATE FUNCTION \"__grizzle__shop\".transition(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\\n\\tUPDATE \"__grizzle__shop\".installation AS g__0 SET state = p__1 WHERE g__0.state = p__0;\\n\\tIF NOT FOUND THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
-  , "REVOKE ALL ON FUNCTION \"__grizzle__shop\".transition(text, text) FROM PUBLIC"
-  , "ALTER FUNCTION \"__grizzle__shop\".transition(text, text) OWNER TO \"shop__internals\""
-  , "REVOKE CREATE ON SCHEMA \"__grizzle__shop\" FROM \"shop__internals\""
-  , "REVOKE \"shop__internals\" FROM CURRENT_USER" ]
+  , "CREATE FUNCTION \"__grizzle__shop\".transition(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS E'BEGIN\\n\\tUPDATE \"__grizzle__shop\".installation AS g__0 SET state = p__1 WHERE g__0.state = p__0;\\n\\tIF NOT FOUND THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
+  , "REVOKE ALL ON FUNCTION \"__grizzle__shop\".transition(text, text) FROM PUBLIC" ]
 
 covering
 main : IO ()

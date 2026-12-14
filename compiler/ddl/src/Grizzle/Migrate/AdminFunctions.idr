@@ -99,7 +99,11 @@ acceptedWhileReady r c =
   selectWhere (trueItem ::: []) [from r TableInstallation g0]
     (WhereExpr (EBinOp OpAnd (EBinOp OpEq (col g0 ColState) (stateLit Ready)) (accepts r c)))
 
-||| An internals function's spec: its name, parameters, result and body, and whether logins call it.
+||| Who calls an internals function: every login, or `grizzle migrate` alone.
+public export
+data InternalCaller = CalledByLogins | CalledByMigrate
+
+||| An internals function's spec: its name, parameters, result and body, and who calls it.
 public export
 record InternalFn where
   constructor MkInternalFn
@@ -108,12 +112,12 @@ record InternalFn where
   result   : FnResult
   0 fits   : (length params + outColumns result <= 100) = True
   body     : InternalBody
-  byLogins : Bool
+  calledBy : InternalCaller
 
 ||| `fence(p_0 member)`: true when the binding is accepted, else GZ001. The prologue calls it last.
 export
 fence : RootName -> InternalFn
-fence r = MkInternalFn FenceFn [param 0 bytea] (ResultType bool) Refl (Refuses FenceRefused (Fenced (acceptedWhileReady r (var 0)))) True
+fence r = MkInternalFn FenceFn [param 0 bytea] (ResultType bool) Refl (Refuses FenceRefused (Fenced (acceptedWhileReady r (var 0)))) CalledByLogins
 
 ||| `lease_binding(p_0 deployment, p_1 member)`: registers the binding's lease under the calling login, then refuses it
 ||| (GZ001, the write rolled back) unless the binding is accepted; a lease already standing is left as it is. It has no
@@ -122,7 +126,7 @@ export
 leaseBinding : RootName -> InternalFn
 leaseBinding r =
   MkInternalFn LeaseBindingFn [param 0 text, param 1 bytea] (ResultType bool) Refl
-    (Refuses FenceRefused (WriteFenced (leaseInsert r (var 0) (var 1)) (acceptedWhileReady r (var 1)))) True
+    (Refuses FenceRefused (WriteFenced (leaseInsert r (var 0) (var 1)) (acceptedWhileReady r (var 1)))) CalledByLogins
 
 ||| `diagnose(p_0 member)`: why the installation does not accept the calling login's binding of that member, read from
 ||| the installation's one row, the accepted contracts and the generations' (StaleReason, in that order of precedence).
@@ -134,7 +138,7 @@ diagnose r =
                            , (holds r TableGeneration (var 0), reasonLit Migrated) ])
                      (reasonLit NotInstalled) in
   MkInternalFn DiagnoseFn [param 0 bytea] (ResultType text) Refl
-    (Answer (selectWhere (SelectExpr reason DerivedLabel ::: []) [from r TableInstallation g0] NoWhere)) True
+    (Answer (selectWhere (SelectExpr reason DerivedLabel ::: []) [from r TableInstallation g0] NoWhere)) CalledByLogins
 
 ||| `handshake()`: the installation's recorded advice mode, the one handshake fact that needs the internals row. Every
 ||| other fact describes the calling session and is read where Program.handshakeStmt runs, never inside this definer.
@@ -143,7 +147,7 @@ handshake : RootName -> InternalFn
 handshake r =
   let recorded = spell (HandshakeColumn HandshakeRecorded) in
   MkInternalFn HandshakeFn [] (ResultTable (MkNonEmpty (MkCompositeField recorded text) [])) Refl
-    (Answer (selectWhere (SelectExpr (col g0 ColAdviceMode) (Labelled recorded) ::: []) [from r TableInstallation g0] NoWhere)) True
+    (Answer (selectWhere (SelectExpr (col g0 ColAdviceMode) (Labelled recorded) ::: []) [from r TableInstallation g0] NoWhere)) CalledByLogins
 
 ||| `transition(p_0 from, p_1 to)`: the installation's state moved from `from` to `to` along one of the machine's three
 ||| edges (from or to ready: never migrating to migrating, whatever text a caller passes), or GZ002 (TransitionRefused),
@@ -157,7 +161,7 @@ transition r =
       (MkUpdateStmt [] (tableOf r TableInstallation) g0 (MkSetAssign (colOf ColState) (var 1) ::: []) []
         (DmlWhereExpr (EBinOp OpAnd (EBinOp OpEq (col g0 ColState) (var 0))
                                     (EBinOp OpOr (EBinOp OpEq (var 0) (stateLit Ready)) (EBinOp OpEq (var 1) (stateLit Ready)))))
-        NoReturning))) False
+        NoReturning))) CalledByMigrate
 
 ||| `cache_probe_bump()`: the cache probe's counter moved by one, its new value answered (one UPDATE ... RETURNING). The
 ||| login reads the counter itself (Program.cacheProbeReadStmt), so a binding answering one value on both sides of a
@@ -168,7 +172,7 @@ cacheProbeBump r =
   MkInternalFn CacheProbeBumpFn [] (ResultType (TyBuiltin TInt8)) Refl
     (Writes (BodyUpdate (MkUpdateStmt [] (tableOf r TableCacheProbe) g0
       (MkSetAssign (colOf ColCount) (EBinOp OpAdd (col g0 ColCount) (ELit (LitInt 1))) ::: []) [] DmlNoWhere
-      (ReturningItems DefaultReturningAliases (SelectExpr (col g0 ColCount) (Labelled (colOf ColCount)) ::: []))))) True
+      (ReturningItems DefaultReturningAliases (SelectExpr (col g0 ColCount) (Labelled (colOf ColCount)) ::: []))))) CalledByLogins
 
 ||| `record_plan_verdict(p_0 mode, p_1 statement, p_2 verdict, p_3 notes)`: the verifier's verdict on one statement
 ||| under one advice mode, replacing the one it stands over (one upsert, answering true).
@@ -181,23 +185,23 @@ recordPlanVerdict r =
     (Writes (BodyInsert (MkInsertStmt [] (tableOf r TablePlanVerdict) g0 (map colOf (ColMode ::: [ColStatement, ColVerdict, ColNotes]))
       (InsertValues ((var 0 ::: [var 1, var 2, var 3]) ::: []))
       (ConflictUpdate (ConflictCols (map colOf (ColMode ::: [ColStatement]))) (replaced ColVerdict ::: [replaced ColNotes]) NoWhere)
-      (ReturningRows (trueItem ::: []))))) True
+      (ReturningRows (trueItem ::: []))))) CalledByLogins
 
 ||| Every internals function: the six a login calls itself, and the transition `grizzle migrate` alone calls.
 export
 internalFunctions : RootName -> List InternalFn
 internalFunctions r = [fence r, leaseBinding r, diagnose r, handshake r, cacheProbeBump r, recordPlanVerdict r, transition r]
 
-||| An internals function's object: SECURITY DEFINER owned by the internals role, EXECUTE to every login when logins
-||| call it, to none otherwise.
+||| An internals function's object: one the logins call is SECURITY DEFINER owned by the internals role, EXECUTE to every
+||| login; the one `grizzle migrate` alone calls is SECURITY INVOKER, run with the migrating role's rights.
 export
 functionObject : RootName -> RoleRef InternalsRole -> List (RoleRef LoginRole) -> AdviceMode -> InternalFn -> FunctionObj
-functionObject r owner logins advice f =
-  mintInternal (spellIn (InternalsSchema r) (Fixed f.fn)) f.params f.result f.fits owner f.body (if f.byLogins then logins else [])
-    advice
+functionObject r owner logins advice f = case f.calledBy of
+  CalledByLogins => mintInternal (spellIn (InternalsSchema r) (Fixed f.fn)) f.params f.result f.fits owner f.body logins advice
+  CalledByMigrate => mintMigrateInternal (spellIn (InternalsSchema r) (Fixed f.fn)) f.params f.result f.fits f.body
 
 -- The internals role's privileges on the tables its functions read and write: SELECT on every column of installation,
--- accepted_contract, generation and binding_lease it reads; INSERT on a lease's columns; UPDATE of the state; the
+-- accepted_contract, generation and binding_lease it reads; INSERT on a lease's columns; the
 -- cache probe's counter read and moved; a verdict's columns inserted and its verdict and notes replaced, each column
 -- read too: PostgreSQL 19 requires SELECT of the upsert's arbiter columns and of every column its EXCLUDED reads.
 internalsGrants : RootName -> RoleRef InternalsRole -> List (DbObject lockEv)
@@ -211,7 +215,6 @@ internalsGrants r owner =
   sel TableInstallation [ColState, ColAdviceMode] ++ sel TableAcceptedContract [ColContract]
   ++ sel TableContractMember [ColContract, ColLogin, ColMember] ++ sel TableGeneration [ColContract] ++ sel TableBindingLease [ColDeployment, ColLogin, ColMember]
   ++ ins TableBindingLease [ColDeployment, ColLogin, ColMember]
-  ++ upd TableInstallation [ColState]
   ++ sel TableCacheProbe [ColCount] ++ upd TableCacheProbe [ColCount]
   ++ sel TablePlanVerdict [ColMode, ColStatement, ColVerdict, ColNotes] ++ ins TablePlanVerdict [ColMode, ColStatement, ColVerdict, ColNotes]
   ++ upd TablePlanVerdict [ColVerdict, ColNotes]

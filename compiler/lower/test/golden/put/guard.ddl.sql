@@ -37,7 +37,6 @@ GRANT SELECT (member) ON TABLE "__grizzle__Timeback".binding_lease TO "Timeback_
 GRANT INSERT (deployment) ON TABLE "__grizzle__Timeback".binding_lease TO "Timeback__internals";
 GRANT INSERT (login) ON TABLE "__grizzle__Timeback".binding_lease TO "Timeback__internals";
 GRANT INSERT (member) ON TABLE "__grizzle__Timeback".binding_lease TO "Timeback__internals";
-GRANT UPDATE (state) ON TABLE "__grizzle__Timeback".installation TO "Timeback__internals";
 GRANT SELECT (n) ON TABLE "__grizzle__Timeback".cache_probe TO "Timeback__internals";
 GRANT UPDATE (n) ON TABLE "__grizzle__Timeback".cache_probe TO "Timeback__internals";
 GRANT SELECT (mode) ON TABLE "__grizzle__Timeback".plan_verdict TO "Timeback__internals";
@@ -98,13 +97,8 @@ GRANT EXECUTE ON FUNCTION "__grizzle__Timeback".record_plan_verdict(text, text, 
 ALTER FUNCTION "__grizzle__Timeback".record_plan_verdict(text, text, text, text[]) OWNER TO "Timeback__internals";
 REVOKE CREATE ON SCHEMA "__grizzle__Timeback" FROM "Timeback__internals";
 REVOKE "Timeback__internals" FROM CURRENT_USER;
-GRANT "Timeback__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
-GRANT CREATE ON SCHEMA "__grizzle__Timeback" TO "Timeback__internals";
-CREATE FUNCTION "__grizzle__Timeback".transition(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\n\tUPDATE "__grizzle__Timeback".installation AS g__0 SET state = p__1 WHERE g__0.state = p__0 AND (p__0 = E''ready'' OR p__1 = E''ready'');\n\tIF NOT FOUND THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\n\tEND IF;\n\tRETURN true;\nEND';
+CREATE FUNCTION "__grizzle__Timeback".transition(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS E'BEGIN\n\tUPDATE "__grizzle__Timeback".installation AS g__0 SET state = p__1 WHERE g__0.state = p__0 AND (p__0 = E''ready'' OR p__1 = E''ready'');\n\tIF NOT FOUND THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\n\tEND IF;\n\tRETURN true;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Timeback".transition(text, text) FROM PUBLIC;
-ALTER FUNCTION "__grizzle__Timeback".transition(text, text) OWNER TO "Timeback__internals";
-REVOKE CREATE ON SCHEMA "__grizzle__Timeback" FROM "Timeback__internals";
-REVOKE "Timeback__internals" FROM CURRENT_USER;
 GRANT USAGE ON SCHEMA "__grizzle__Timeback" TO "l__Timeback__timeback_client_app";
 GRANT SELECT (n) ON TABLE "__grizzle__Timeback".cache_probe TO "l__Timeback__timeback_client_app";
 CREATE SCHEMA "Timeback";

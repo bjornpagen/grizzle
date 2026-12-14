@@ -22,6 +22,8 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Program
 import Grizzle.Ddl.Object
+import Grizzle.Ddl.Print
+import Grizzle.Sql.Print
 import Grizzle.Ddl.Snapshot
 import Data.List1
 import Data.Vect
@@ -30,11 +32,18 @@ import Grizzle.Base.Collections
 %default total
 
 ||| A utility statement: run as itself, never prepared (PostgreSQL cannot PREPARE it: 42601), with no parameter and no
-||| result. N-EMIT prints it as text alone.
+||| result. N-EMIT prints it as text alone: a top statement, or the removal of every stored large object the installer
+||| can act for (Ddl.Print.unlinkLargeObjectsSql, a DO block).
 public export
-record UtilityStmt where
-  constructor MkUtilityStmt
-  statement : SqlStmt 0
+data UtilityStmt : Type where
+  MkUtilityStmt : SqlStmt 0 -> UtilityStmt
+  UnlinkLargeObjects : UtilityStmt
+
+||| A utility statement's text, as the runtime runs it.
+export
+utilityText : UtilityStmt -> String
+utilityText (MkUtilityStmt q) = printSql q
+utilityText UnlinkLargeObjects = render unlinkLargeObjectsSql
 
 ||| One admin statement, run prepared: its `$n` parameters' types in order, the statement over exactly those, and its
 ||| result columns.
@@ -53,6 +62,17 @@ record AdminHistory where
   ||| LOCK TABLE every internals table the folder reads or writes IN SHARE ROW EXCLUSIVE MODE NOWAIT (55P03 when held):
   ||| a lease registered meanwhile waits for the migration's COMMIT, so `live` read under it is every lease there is.
   lock            : UtilityStmt
+  ||| The running role's standing (`bool` superuser, `bool` may create roles, `bool` may create in the database): read
+  ||| before any folder, checked against the installer the configuration states (installerHolds).
+  installer       : AdminStmt
+  ||| The role `$1` (`text`, one of the committed snapshot's) if it stands and the running role holds no ADMIN OPTION on it
+  ||| (`text`): a managed administrator acts for each role it owns objects through (Ddl.Print.actingFor).
+  unadministered  : AdminStmt
+  ||| Every stored large object (`int8` id, `text` owner): grizzle writes none, so `grizzle migrate` removes them
+  ||| (unlinkLargeObjects) and refuses, naming each and its owner, before any folder.
+  largeObjects    : AdminStmt
+  ||| The removal of every stored large object the running role can act for.
+  unlinkLargeObjects : UtilityStmt
   ||| After a refused lock: per table, a waiting SHARE UPDATE EXCLUSIVE request; a row names each table still held.
   autovacuumProbe : AdminStmt
   ||| Every applied file: folder, file, digest, in application order.
@@ -425,6 +445,53 @@ historyOwnerForeign own =
     (BodySelect (select (SelectExpr (ECol alias (spell (Alias 1))) (Labelled (spell (Alias 1))) ::: [])
                         [FromOwnedOutside own alias (spell (Alias 1))] NoWhere [MkOrderItem (ECol alias (spell (Alias 1))) SortAsc]))
     [MkColumn (identText (spell (Alias 1))) text]
+
+||| The running role's standing, one row of three `bool` columns, by name: whether it is a superuser, whether it may
+||| create roles, and whether it may create in the database the statement runs in. `grizzle migrate` reads it before any
+||| folder and refuses, naming each standing the configuration's installer lacks: the bootstrap superuser installs only
+||| as a superuser (its large-object revoke takes effect only then); a managed administrator needs CREATEROLE and CREATE
+||| on the database.
+export
+historyInstaller : AdminStmt
+historyInstaller =
+  MkAdminStmt []
+    (BodySelect (select (SelectExpr (ECol alias (spell (Alias 1))) (Labelled (spell (Alias 1)))
+                         ::: [ SelectExpr (ECol alias (spell (Alias 2))) (Labelled (spell (Alias 2)))
+                             , SelectExpr (EFnCall (Catalog FnHasDatabasePrivilege) [EFnCall (Catalog FnCurrentDatabase) [], lit "CREATE"])
+                                          (Labelled (spell (Alias 3))) ])
+                        [FromInstallerRole alias (spell (Alias 1)) (spell (Alias 2))] NoWhere []))
+    [ MkColumn (identText (spell (Alias 1))) (TyBuiltin TBool), MkColumn (identText (spell (Alias 2))) (TyBuiltin TBool)
+    , MkColumn (identText (spell (Alias 3))) (TyBuiltin TBool) ]
+
+||| The role `$1` (`text`: one of the installation's, as its committed snapshot names them) if it stands and the running
+||| role holds no ADMIN OPTION on it (one `text` column, no row otherwise): a managed administrator creates, replaces and
+||| drops each definer function acting for its owner (Ddl.Print.actingFor), which needs that option, so `grizzle
+||| migrate` asks it of each role and refuses, naming each it lacks, before any folder.
+export
+historyUnadministered : AdminStmt
+historyUnadministered =
+  MkAdminStmt [text]
+    (BodySelect (select (SelectExpr (ECol alias (spell (Alias 1))) (Labelled (spell (Alias 1))) ::: [])
+                        [FromUnadministered (EParam 0) alias (spell (Alias 1))] NoWhere []))
+    [MkColumn (identText (spell (Alias 1))) text]
+
+||| Every stored large object, its id (`int8`) and its owner (`text`), in id order: grizzle writes none (Ddl.Reader), so
+||| `grizzle migrate` removes each it can act for (historyUnlinkLargeObjects) and refuses, naming every one, before any
+||| folder.
+export
+historyLargeObjects : AdminStmt
+historyLargeObjects =
+  MkAdminStmt []
+    (BodySelect (select (SelectExpr (ECol alias (spell (Alias 1))) (Labelled (spell (Alias 1)))
+                         ::: [SelectExpr (ECol alias (spell (Alias 2))) (Labelled (spell (Alias 2)))])
+                        [FromLargeObjects alias (spell (Alias 1)) (spell (Alias 2))] NoWhere
+                        [MkOrderItem (ECol alias (spell (Alias 1))) SortAsc]))
+    [MkColumn (identText (spell (Alias 1))) (TyBuiltin TInt8), MkColumn (identText (spell (Alias 2))) text]
+
+||| The removal of every stored large object the running role can act for (Ddl.Print.unlinkLargeObjectsSql).
+export
+historyUnlinkLargeObjects : UtilityStmt
+historyUnlinkLargeObjects = UnlinkLargeObjects
 
 ||| The superuser-only extensions (Sql.Ast extensionTrust) the installation's types live in that the database's
 ||| extensions schema does not hold, each as its name and that schema (two `text` columns, by name): `grizzle migrate`

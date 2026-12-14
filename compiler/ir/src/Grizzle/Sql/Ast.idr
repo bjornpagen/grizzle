@@ -633,6 +633,12 @@ mutual
     ||| Every large object the database stores, one row each, as `alias(id, owner)`: its oid (int8) and its owner's
     ||| name (text), read from pg_catalog.pg_largeobject_metadata.
     FromLargeObjects : (alias : SqlIdent) -> (id : SqlIdent) -> (owner : SqlIdent) -> FromItem p
+    ||| The role running the statement, one row as `alias(superuser, createRole)`: whether it is a superuser and whether it
+    ||| may create roles (two bools, from pg_catalog.pg_roles).
+    FromInstallerRole : (alias : SqlIdent) -> (superuser : SqlIdent) -> (createRole : SqlIdent) -> FromItem p
+    ||| The role named `name` (a text) if it stands and the running role holds no ADMIN OPTION on it, as `alias(role)`, a
+    ||| text: a role it could not act for (pg_has_role MEMBER WITH ADMIN OPTION).
+    FromUnadministered : (name : SqlExpr p NotNull) -> (alias : SqlIdent) -> (role : SqlIdent) -> FromItem p
     ||| The extensions of `needed` the database's extensions schema does not hold, each once as `alias(name, schema)`,
     ||| two texts (the extension's name and that schema's): what `grizzle migrate` reads before a folder's transaction.
     FromExtensionsAbsent : (needed : List Extension) -> (alias : SqlIdent) -> (name : SqlIdent) -> (schema : SqlIdent)
@@ -870,6 +876,8 @@ mutual
   wFrom (FromSnapshotXip s _ _) = join (MkWidths 1 1) (wExpr s)
   wFrom (FromOwnedOutside _ _ _) = MkWidths 0 1
   wFrom (FromLargeObjects _ _ _) = MkWidths 0 2
+  wFrom (FromInstallerRole _ _ _) = MkWidths 0 2
+  wFrom (FromUnadministered ns _ _) = join (MkWidths 0 1) (wExpr ns)
   wFrom (FromExtensionsAbsent _ _ _ _) = MkWidths 0 2
   wFrom (FromInstalled _ as _ cs) = join (MkWidths (length as) (fnColumnCount cs)) (wExprs as)
   wFrom (FromJoin (InnerJoin on) a b) = join (wExpr on) (join (wFrom a) (wFrom b))

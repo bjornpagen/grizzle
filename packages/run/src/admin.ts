@@ -21,6 +21,20 @@ export interface AdminHistory {
 	 */
 	readonly extensionsAbsent: Statement
 	/**
+	 * The running role's standing (`bool` superuser, `bool` may create roles, `bool` may create in the database): read before
+	 * any folder and checked against the installer the configuration states.
+	 */
+	readonly installer: Statement
+	/**
+	 * The role `$1` (`text`, one of the committed snapshot's) if it stands and the running role holds no ADMIN OPTION on it
+	 * (`text`, no row otherwise): a managed administrator acts for each owner role, which needs that option.
+	 */
+	readonly unadministered: Statement
+	/** Every stored large object (`int8` id, `text` owner), in id order: grizzle writes none. */
+	readonly largeObjects: Statement
+	/** Removes every stored large object the running role can act for (one DO block). */
+	readonly unlinkLargeObjects: UtilityStatement
+	/**
 	 * The schemas outside the installation's own that the migrating role owns, or holds an object it owns in, itself or
 	 * through a role it is a member of (`text`, each once): run first in every folder's transaction, before the lock; any
 	 * row refuses the folder, naming the other installation, so no shared owner bridges two installations by ownership.

@@ -190,6 +190,118 @@ const managedDropped = (database: string): ReadonlyArray<string> => [
 	`DROP ROLE "${managedRole(database)}"`
 ]
 
+/**
+ * A managed installation's second folder, served through the state transition, then what `grizzle migrate` refuses
+ * before any folder: a large object a login stored (one no grizzle program writes) is removed and named with its owner,
+ * and the next run finds nothing (GZ0928); a role that holds no ADMIN OPTION on the installation's roles is refused,
+ * naming each (GZ0927); and a configuration stating the bootstrap superuser, run by a role that is none, is refused
+ * (GZ0927).
+ */
+const refusals = (
+	checkoutRoot: string,
+	dir: string,
+	member: PgMember,
+	database: string,
+	runner: Extract<Runner, { kind: "installer" }>
+) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const login = `l__${root}__timeback_reader_app`
+		const migrate = (who: Runner) =>
+			grizzle(
+				checkoutRoot,
+				dir,
+				["migrate", "grizzle.config.ts", "--lock-wait", "2"],
+				member,
+				database,
+				who
+			)
+		const run = (argv: ReadonlyArray<string>) =>
+			grizzle(checkoutRoot, dir, argv, member, database, runner)
+		// a second folder (the reader's deadline restamped), served through the state transition the installer runs
+		const schema = `${dir}/qti/TimebackLists.schema.ts`
+		const schemaText = yield* fs.readFileString(schema)
+		yield* fs.writeFileString(schema, Str.replace("16_929", "16_931")(schemaText))
+		const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "sla"])
+		assert.deepEqual(
+			[drafted.status, ...drafted.lines],
+			[0, `migrations/${root}/2_sla`],
+			"a second folder drafts"
+		)
+		const generated = yield* run(["generate", "grizzle.config.ts"])
+		assert.equal(generated.status, 0, `generate: ${Arr.join(generated.lines, "; ")}`)
+		const second = yield* migrate(runner)
+		assert.deepEqual(
+			[second.status, ...second.lines],
+			[0, `migrations/${root}/1_init already applied`, `migrations/${root}/2_sla applied`],
+			"the managed administrator serves a second folder"
+		)
+		const stored = yield* rows(member, database, `SELECT lo_from_bytea(0, 'x'::bytea)::text`)
+		yield* rows(member, database, `ALTER LARGE OBJECT ${stored[0] ?? "0"} OWNER TO "${login}"`)
+		const breach = yield* migrate(runner)
+		assert.deepEqual(
+			[breach.status, ...breach.lines],
+			[
+				1,
+				`${root} GZ0928 large object ${stored[0] ?? ""} of ${login} was stored, a write no grizzle program makes, and is removed`
+			],
+			"a stored large object is removed and named with its owner"
+		)
+		const left = yield* rows(
+			member,
+			database,
+			"SELECT count(*) FROM pg_catalog.pg_largeobject_metadata"
+		)
+		assert.deepEqual(left, ["0"], "no large object is left")
+		const after = yield* migrate(runner)
+		assert.deepEqual(
+			[after.status, ...after.lines],
+			[0, `migrations/${root}/1_init already applied`, `migrations/${root}/2_sla already applied`],
+			"the next run finds none"
+		)
+		const other = `${database}__other`
+		yield* Effect.forEach(
+			[
+				`CREATE ROLE "${other}" LOGIN NOSUPERUSER CREATEDB CREATEROLE PASSWORD 'other'`,
+				`GRANT CREATE, CONNECT ON DATABASE "${database}" TO "${other}" WITH GRANT OPTION`
+			],
+			(sql) => rows(member, database, sql)
+		)
+		const foreign = yield* migrate({ kind: "installer", role: other, password: "other" }).pipe(
+			Effect.ensuring(
+				Effect.forEach(
+					[`REVOKE ALL ON DATABASE "${database}" FROM "${other}" CASCADE`, `DROP ROLE "${other}"`],
+					(sql) => rows(member, database, sql)
+				)
+			)
+		)
+		assert.equal(foreign.status, 1, `another administrator: ${Arr.join(foreign.lines, "; ")}`)
+		assert.ok(
+			Arr.every(foreign.lines, (l) =>
+				Str.startsWith(
+					`${root} GZ0927 the managedAdministrator installer holds no ADMIN OPTION on the installation's role `
+				)(l)
+			) && foreign.lines.length > 0,
+			`each role the other administrator cannot act for is named: ${Arr.join(foreign.lines, "; ")}`
+		)
+		const config = `${dir}/grizzle.config.ts`
+		const managed = yield* fs.readFileString(config)
+		yield* fs.writeFileString(
+			config,
+			Str.replace('installer: "managedAdministrator"', 'installer: "bootstrapSuperuser"')(managed)
+		)
+		const notSuperuser = yield* migrate(runner)
+		yield* fs.writeFileString(config, managed)
+		assert.deepEqual(
+			[notSuperuser.status, ...notSuperuser.lines],
+			[
+				1,
+				`${root} GZ0927 the bootstrapSuperuser installer is no superuser: connect as the bootstrap superuser, or state installer: "managedAdministrator"`
+			],
+			"a configuration stating the bootstrap superuser refuses a role that is none"
+		)
+	})
+
 const sequence = (checkoutRoot: string, member: PgMember, database: string, installer: Installer) =>
 	Effect.scoped(
 		Effect.gen(function* () {
@@ -227,6 +339,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, inst
 				[0, `migrations/${root}/1_init already applied`],
 				"a repeat changes nothing"
 			)
+			if (installer.runner.kind === "installer") {
+				yield* refusals(checkoutRoot, dir, member, database, installer.runner)
+			}
 			const checked = yield* run(["check", "grizzle.config.ts"])
 			assert.equal(checked.status, 0, `check: ${Arr.join(checked.lines, "; ")}`)
 			const goldenFile = `${checkoutRoot}/test/fixtures/next-gate/golden.json`
