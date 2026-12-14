@@ -77,7 +77,7 @@ orderOfOneRow : SizeEnv -> Bindings renv -> (q : Rel renv cenv h) -> Contract Or
 orderOfOneRow sizes lets (OrderLimit input (ExactOrder o Unlimited) _) = case graded (orderGrade o) of
   MayRaises => NoRedex
   IsTotal isTot => case outerCap sizes lets input of
-    ProvedCap n => if n <= 1 then Contractum input (OrderKeysTotal isTot) else NoRedex
+    ProvedCap n => if n <= 1 then Contractum input (OrderKeysTotal isTot) (SameRows Refl) else NoRedex
     NoCap => NoRedex
 orderOfOneRow _ _ _ = NoRedex
 
@@ -110,7 +110,8 @@ ruleBody _   KeyedAggregation       q = keyedAggregation q
 ||| One instance of rule `r` at `q` under its pass's environment `env`: `q'` is the contractum its body computes.
 public export
 data Contraction : PassEnv p renv -> RuleOf p -> Rel renv cenv h -> Rel renv cenv h -> Type where
-  ByBody : {0 safe : RaiseSafe r q q'} -> (0 computed : ruleBody env r q = Contractum q' safe) -> Contraction env r q q'
+  ByBody : {0 safe : RaiseSafe r q q'} -> {0 rows : RowsKept q q'} -> (0 computed : ruleBody env r q = Contractum q' safe rows)
+        -> Contraction env r q q'
 
 ||| One rule at one term under one environment has one result.
 export
@@ -173,13 +174,15 @@ rulesFired : Derivation env q q' -> List RuleId
 rulesFired d = rulesFiredOnto d []
 
 ||| A contraction names the result its body answers.
-0 contractumOf : Contraction env r q q' -> ruleBody env r q = Contractum x s -> x = q'
+0 contractumOf : Contraction env r q q' -> ruleBody env r q = Contractum x s u -> x = q'
 contractumOf (ByBody e) eq = contractumInjective (trans (sym eq) e)
 
-0 noRedexIsNoContractum : {0 x : Rel renv cenv h} -> {0 s : RaiseSafe r q x} -> NoRedex {r} {q} = Contractum x s -> Void
+0 noRedexIsNoContractum : {0 x : Rel renv cenv h} -> {0 s : RaiseSafe r q x} -> {0 u : RowsKept q x}
+                      -> NoRedex {r} {q} = Contractum x s u -> Void
 noRedexIsNoContractum Refl impossible
 
-0 inconsistentIsNoContractum : {0 x : Rel renv cenv h} -> {0 s : RaiseSafe r q x} -> Inconsistent {r} {q} w = Contractum x s
+0 inconsistentIsNoContractum : {0 x : Rel renv cenv h} -> {0 s : RaiseSafe r q x} -> {0 u : RowsKept q x}
+                           -> Inconsistent {r} {q} w = Contractum x s u
                             -> Void
 inconsistentIsNoContractum Refl impossible
 
@@ -223,7 +226,7 @@ mutual
     where
       here : (k : Contract r q) -> (0 _ : ruleBody env r q = k)
           -> (Subset (Rel renv cenv h) (\x => x = q'), List Instance)
-      here (Contractum x s) eq =
+      here (Contractum x s _) eq =
         (Element x (contractumOf c eq), MkInstance r q x (ByBody eq) :: acc)
       here NoRedex          eq = void (noRedexNot c eq)
       here (Inconsistent w) eq = void (inconsistentNot c eq)
@@ -274,7 +277,7 @@ fire env r q = answer (ruleBody env r q) Refl
   where
     answer : (c : Contract r q) -> (0 computed : ruleBody env r q = c) -> Fired env q
     answer NoRedex          _        = Declined
-    answer (Contractum q' _) computed = Rewrote r q' (ByBody computed)
+    answer (Contractum q' _ _) computed = Rewrote r q' (ByBody computed)
     answer (Inconsistent w) _        = Broke r w
 
 ||| The first rule of `rules`, in the order given, that changes `q`.

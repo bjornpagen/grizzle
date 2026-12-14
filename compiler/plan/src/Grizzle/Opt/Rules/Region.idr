@@ -119,7 +119,7 @@ regionFusion (Let (Join l batoms bsel bhead bsb _) (Join hd ratoms rsel rhead rs
         NotSingleUse => NoRedex
         FusedOnce (MkFused _ atoms s tb) =>
           Contractum (mkJoin hd atoms (thinList tb bsel ++ substList s rsel) (substProj s rhead) rsb)
-                     (FusedHeadTotal isTot)
+                     (FusedHeadTotal isTot) (SameRows Refl)
 regionFusion _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -247,7 +247,7 @@ selfJoinCollapse (Join hd atoms sel p sb m) =
     Done (Consistent f) => case firstSameRow f atoms (atomsAt atoms) of
       NoPair   => NoRedex
       Paired pr => case mergeAtoms atoms pr of
-        MkMerged _ atoms' s => Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb) CollapsesOneRow
+        MkMerged _ atoms' s => Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb) CollapsesOneRow (SameRows Refl)
     Done (EmptyRegion _) => NoRedex
     Refused _ => Inconsistent (MkIce InOptRegion (Rejected RegionRefused WholeInstallation))
     Internal i => Inconsistent i
@@ -341,7 +341,7 @@ keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) = case (graded (coun
       Done (Consistent f) => case regionTerms f views of
         AllInRegion terms => case uniqueOutput f terms of
           IsUnique _ => case groupHead (attributes hd) s g of
-            GroupAsProj head => Contractum (mkJoin hd atoms sel head SetHead) (CountArgsTotal isTot)
+            GroupAsProj head => Contractum (mkJoin hd atoms sel head SetHead) (CountArgsTotal isTot) (SameRows Refl)
             KeepsAggregation => NoRedex
           NotUnique _ => NoRedex
         HasComposedTerm => NoRedex

@@ -441,12 +441,53 @@ falseOverCall = mkJoin HeadT (AtomsSnoc AtomsNil (AtomCall "f" HeadT NamedNil)) 
 ||| The control: emptying the total region is a contractum of SelectFalse.
 public export
 dropTotalOk : Contract SelectFalse OptTest.falseOverT
-dropTotalOk = Contractum (emptyOf HeadT) (RedexTotal Refl)
+dropTotalOk = Contractum (emptyOf HeadT) (RedexTotal Refl) Emptied
 
 -- bug B11 (control dropTotalOk): a rewrite dropping a call's evaluation, and the error it may raise (s15-opt#1).
 failing "Mismatch between: Total and MayRaise"
   dropRaisingBad : Contract SelectFalse OptTest.falseOverCall
-  dropRaisingBad = Contractum (emptyOf HeadT) (RedexTotal Refl)
+  dropRaisingBad = Contractum (emptyOf HeadT) (RedexTotal Refl) Emptied
+
+
+-- A contraction keeps its redex's rows: a set stays a set and a bag a bag (`SameRows`), the empty form has none
+-- (`Emptied`), and a set's DISTINCT is dropped only where the result's form proves its rows distinct (`DistinctDropped`,
+-- `keyedHead`: one relation whose key the head reads).
+||| Regions over t (its key k in the head), set- and bag-headed, and over t twice, read through the first t.
+public export
+setOverT : Rel [] [] HeadT
+setOverT = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [] idT SetHead
+
+public export
+bagOverT : Rel [] [] HeadT
+bagOverT = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [] idT BagHead
+
+public export
+setOverTT : Rel [] [] HeadT
+setOverTT = mkJoin HeadT (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefT)) (AtomRel RefT)) [] idT SetHead
+
+public export
+bagOverTT : Rel [] [] HeadT
+bagOverTT = mkJoin HeadT (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefT)) (AtomRel RefT)) [] idT BagHead
+
+||| The control: a set's DISTINCT dropped where the head reads t's key.
+public export
+dropDistinctKeyedOk : RowsKept OptTest.setOverT OptTest.bagOverT
+dropDistinctKeyedOk = DistinctDropped Refl Refl
+
+-- bug B11 (control dropDistinctKeyedOk): DISTINCT dropped from a set whose rows no key makes distinct (t twice).
+failing "Mismatch between: True and False"
+  dropDistinctBagBad : RowsKept OptTest.setOverTT OptTest.bagOverTT
+  dropDistinctBagBad = DistinctDropped Refl Refl
+
+||| The control: a set read as the same set.
+public export
+sameRowsOk : RowsKept OptTest.setOverT OptTest.setOverT
+sameRowsOk = SameRows Refl
+
+-- bug B11 (control sameRowsOk): a bag read as a set (its rows kept, by claim).
+failing "Mismatch between: SetHead and BagHead"
+  bagAsSetBad : RowsKept OptTest.setOverT OptTest.bagOverT
+  bagAsSetBad = SameRows Refl
 
 
 allChecks : List Failure

@@ -38,13 +38,17 @@ import Grizzle.Opt.Rules.Simplify
 ||| The pair of a left side and an independent right side, projected: both let-bound, read by a region of two atoms
 ||| whose row context is exactly the dependent join's output context (right row 0, left row 1), so its head is the
 ||| dependent join's projection itself. A bag head keeps one row per pair.
-independentPair : (hd : Heading) -> Rel renv cenv l -> Rel renv cenv r -> Proj (r :: l :: cenv) (attributes hd)
-               -> Rel renv cenv hd
-independentPair hd left right p = case (headingOfRel left, headingOfRel right) of
-  (MkHeadingOf l, MkHeadingOf r) =>
-    mkLet left (mkLet (weakenLets right)
-      (mkJoin hd (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet l (MkLetIx 1 Refl))) (AtomLet r (MkLetIx 0 Refl))) [] p
-              BagHead))
+independentPair : (hd : Heading) -> HeadingOf l -> HeadingOf r -> Rel renv cenv l -> Rel renv cenv r
+               -> Proj (r :: l :: cenv) (attributes hd) -> Rel renv cenv hd
+independentPair hd (MkHeadingOf l) (MkHeadingOf r) left right p =
+  mkLet left (mkLet (weakenLets right)
+    (mkJoin hd (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet l (MkLetIx 1 Refl))) (AtomLet r (MkLetIx 0 Refl))) [] p BagHead))
+
+||| The independent pair is a bag, whatever its sides' headings.
+0 pairIsBag : (hd : Heading) -> (hl : HeadingOf l) -> (hr : HeadingOf r) -> (left : Rel renv cenv l)
+           -> (right : Rel renv cenv r) -> (p : Proj (r :: l :: cenv) (attributes hd))
+           -> rowsOf (independentPair hd hl hr left right p) = BagHead
+pairIsBag _ (MkHeadingOf _) (MkHeadingOf _) _ _ _ = Refl
 
 ||| DecorrelateIndependent: an inner dependent join whose right side reads no left row (`strengthenRel` moves the right
 ||| side out of the left row's context; it re-reads every term, so it alone decides) is the projected product of the
@@ -57,7 +61,9 @@ decorrelateIndependent : (q : Rel renv cenv h) -> Contract DecorrelateIndependen
 decorrelateIndependent (DJoin DInner left right (InnerOut hd p) _) =
   case (graded (relGrade left), graded (relGrade right)) of
     (IsTotal l, IsTotal r) => case strengthenRel (Drop ThinId) right of
-      StrongRel right' => Contractum (independentPair hd left right' p) (IndependentSidesTotal l r)
+      StrongRel right' =>
+        Contractum (independentPair hd (headingOfRel left) (headingOfRel right') left right' p) (IndependentSidesTotal l r)
+                   (SameRows (pairIsBag hd (headingOfRel left) (headingOfRel right') left right' p))
       RelReadsDropped  => NoRedex
     _ => NoRedex
 decorrelateIndependent _ = NoRedex
@@ -129,7 +135,7 @@ decorrelateLateral sizes lets (DJoin DInner left (Join r atoms sel rhead sb m) (
           LiftedTo atoms' =>
             Contractum (mkLet left (mkJoin hd atoms' sel (substProj (SubstRow rhead (SubstThin (atomsThin atoms))) p)
                                            BagHead))
-                       (LateralSidesTotal lt rt)
+                       (LateralSidesTotal lt rt) (SameRows Refl)
           CallReadsLeft => NoRedex
       _ => NoRedex
 decorrelateLateral _ _ _ = NoRedex

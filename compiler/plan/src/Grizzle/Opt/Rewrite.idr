@@ -470,20 +470,84 @@ data RaiseSafe : {0 p : PassId} -> RuleOf p -> Rel renv cenv h -> Rel renv cenv 
   LateralSidesTotal : (0 l : relGrade left = Total) -> (0 r : relGrade right = Total)
                    -> RaiseSafe DecorrelateLateral (DJoin DInner left right out m) q'
 
+||| The empty relation of a heading: a region over one constant atom of no row, with the identity head (a bag
+||| head: no row to remove).
+export
+emptyOf : {0 renv, cenv : List Heading} -> (hd : Heading) -> Rel renv cenv hd
+emptyOf hd = mkJoin hd (AtomsSnoc AtomsNil (AtomValues hd [])) [] (identityProj {ctx = cenv} hd) BagHead
+
+--------------------------------------------------------------------------------------------------------------------
+-- What a contraction may not change: a set's rows
+
+||| A term's rows by its form: a set (a set-headed region, an aggregation, a union, a recursion; an order and limit, a
+||| let body or an existence test over a set) or a bag. Public, so a closed term's form reduces.
+public export
+rowsOf : Rel renv cenv h -> SetOrBag
+rowsOf (Join _ _ _ _ sb _)      = sb
+rowsOf (GroupBy _ _ _ _)        = SetHead
+rowsOf (FacetUnion _ _ _ _)     = SetHead
+rowsOf (Fix _ _ _)              = SetHead
+rowsOf (OrderLimit input _ _)   = rowsOf input
+rowsOf (Let _ body _)           = rowsOf body
+rowsOf (DJoin DSemi left _ _ _) = rowsOf left
+rowsOf (DJoin DAnti left _ _ _) = rowsOf left
+rowsOf (DJoin DInner _ _ _ _)   = BagHead
+
+public export
+decRows : (a, b : SetOrBag) -> Dec (a = b)
+decRows SetHead SetHead = Yes Refl
+decRows BagHead BagHead = Yes Refl
+decRows SetHead BagHead = No (\eq => case eq of Refl impossible)
+decRows BagHead SetHead = No (\eq => case eq of Refl impossible)
+
+||| Whether a projection reads column `c` of row 0 (the region's one atom) as one of its terms.
+public export
+projReadsCol : Nat -> Proj ctx fs -> Bool
+projReadsCol _ ProjNil = False
+projReadsCol c (ProjCons (ECol (MkRowIx Z _) (MkColIx c' _ _)) rest) = c == c' || projReadsCol c rest
+projReadsCol c (ProjCons _ rest) = projReadsCol c rest
+
+||| A total key of a term's rows, by its form: a region over one relation whose head reads every column of one of its
+||| keys holds each row once, bag head or not (a selection only removes rows).
+public export
+keyedHead : Rel renv cenv h -> Bool
+keyedHead (Join _ (AtomsSnoc AtomsNil (AtomRel (MkRelRef _ _ ks))) _ p _ _) =
+  any (\k => all (\c => projReadsCol c p) (neToList k)) (neToList ks)
+keyedHead _ = False
+
+||| A contraction's rows: the redex's own (a set stays a set, a bag a bag); none (the empty form); or a set's DISTINCT
+||| dropped where the contractum's form proves its rows distinct (`keyedHead`). So no rule reads a bag as a set, nor
+||| drops a set's DISTINCT on a bag (OptTest's bagAsSetBad, dropDistinctBagBad).
+public export
+data RowsKept : Rel renv cenv h -> Rel renv cenv h -> Type where
+  SameRows        : (0 same : rowsOf q' = rowsOf q) -> RowsKept q q'
+  Emptied         : {0 renv, cenv : List Heading} -> {0 hd : Heading} -> {0 q : Rel renv cenv hd} -> RowsKept q (emptyOf {renv} {cenv} hd)
+  DistinctDropped : (0 wasSet : rowsOf q = SetHead) -> (0 keyed : keyedHead q' = True) -> RowsKept q q'
+
+--------------------------------------------------------------------------------------------------------------------
 --------------------------------------------------------------------------------------------------------------------
 -- What a rule body finds
 
-||| A rule body's answer at a term: no redex here; the contractum, which the body computed, with the proof (erased) of
-||| its rule's obligation at the redex; or a state the builder's normal form excludes, an internal compiler error, never
-||| a rule that silently does not apply.
+||| A rule body's answer at a term: no redex here; the contractum, which the body computed, with the proofs (erased)
+||| of its rule's obligation at the redex and of its rows kept; or a state the builder's normal form excludes, an
+||| internal compiler error, never a rule that silently does not apply.
 public export
 data Contract : {0 p : PassId} -> RuleOf p -> Rel renv cenv h -> Type where
   NoRedex      : Contract r q
-  Contractum   : (q' : Rel renv cenv h) -> (0 safe : RaiseSafe r q q') -> Contract r q
+  Contractum   : (q' : Rel renv cenv h) -> (0 safe : RaiseSafe r q q') -> (0 rows : RowsKept q q') -> Contract r q
   Inconsistent : (why : Ice) -> Contract r q
 
 ||| `Contractum` is injective: one body's answer names one result.
 export
 0 contractumInjective : {0 a, b : Rel renv cenv h} -> {0 s : RaiseSafe r q a} -> {0 t : RaiseSafe r q b}
-                     -> Contractum {r} {q} a s = Contractum {r} {q} b t -> a = b
+                     -> {0 u : RowsKept q a} -> {0 v : RowsKept q b}
+                     -> Contractum {r} {q} a s u = Contractum {r} {q} b t v -> a = b
 contractumInjective Refl = Refl
+
+||| A contractum of the redex's own rows, decided where the rule's result is not the empty form: a result whose form
+||| changed a set into a bag, or a bag into a set, broke its rule (an internal compiler error, never a silent decline).
+export
+keepingRows : {q : Rel renv cenv h} -> (q' : Rel renv cenv h) -> (0 safe : RaiseSafe r q q') -> Contract r q
+keepingRows q' safe = case decRows (rowsOf q') (rowsOf q) of
+  Yes same => Contractum q' safe (SameRows same)
+  No _     => Inconsistent (MkIce InOptPasses (Rejected RowsChanged WholeInstallation))

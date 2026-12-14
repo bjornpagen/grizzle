@@ -54,6 +54,7 @@ import Grizzle.Plan.WriteFacts
 import Grizzle.Plan.Dml
 import Grizzle.Opt.Rules.Region
 import Grizzle.Opt.Rules.Existence
+import Grizzle.Opt.Rewrite
 import Grizzle.Logical.Tuple
 import Grizzle.Check.Schema.Computed
 import Grizzle.Check.Access
@@ -984,6 +985,7 @@ probeReady deps cs ls w irs (MkCommitProbe k SeekParentOfArrivals) = case checkO
                    [] => Done ir.arrivals
                    (c :: more) => case restrict ir.arrivals (conjoin (c :: more)) of
                      Restricted r _ => Done r
+                     RestrictedEmpty _ => Done (emptyOf ir.head)
                      TestStands => Internal (MkIce InPlanCatalogue (Unproduced ShapeNotOneBlock (SubjectDecl path)))) $ \arrivals =>
         case probeTerm NoParentHolds ir.head arrivals (heading (checkParent k)) (relRef (checkParent k)) (neToList (pairedPositions k))
                        (map underArrival parentSel) (neToList key) of
