@@ -41,10 +41,11 @@ const statement = (name: string, text: string, advice: string): Statement => ({
 const encodedOf = <A>(value: A): Encoded<A> => ({ tag: "Encoded", value })
 
 /** The fixture's role: claims `{ sub }`, run as `r_author`. */
-const author: Role<"author", { readonly sub: string }> = {
+const author: Role<"web", "author", { readonly sub: string }> = {
+	login: "web",
 	name: "author",
 	dbRole: "r_author",
-	claims: () => encodedOf({ sub: "user_1" }),
+	claims: () => ({ tag: "Admitted", claims: { sub: "user_1" } }),
 	json: (claims) => `{"sub":"${claims.sub}"}`
 }
 
@@ -83,10 +84,11 @@ const login: Login<"web", { readonly author: typeof author }> = {
 }
 
 /** A read of one text column, many rows, advised. */
-const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "author"> = {
+const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "author", "web"> = {
 	tag: "Read",
 	name: "titles",
 	roles: ["author"],
+	logins: ["web"],
 	prepared: {
 		statement: statement(
 			"s_titles",
@@ -104,11 +106,13 @@ const align: Write<
 	{ readonly item: string },
 	string,
 	"Alignment.key" | "Alignment.item",
-	"author"
+	"author",
+	"web"
 > = {
 	tag: "Write",
 	name: "align",
 	roles: ["author"],
+	logins: ["web"],
 	calls: {
 		author: {
 			statement: statement("s_align", "SELECT * FROM w_align($1)", ""),
@@ -243,7 +247,7 @@ interface Trace {
 }
 
 /** A Session over a fake transport whose server answers by `script`. */
-const scripted = (script: (sent: Sent) => Reply, record: Trace): Session => {
+const scripted = (script: (sent: Sent) => Reply, record: Trace): Session<"web"> => {
 	const answer = (sent: Sent): Promise<Answer> => {
 		record.sent.push(sent)
 		const reply = script(sent)
@@ -298,13 +302,13 @@ export const runScripted = (
 		const effect: Effect.Effect<
 			unknown,
 			WriteError<"Alignment.key" | "Alignment.item">,
-			QueryDb | Deadline
+			QueryDb<"web"> | Deadline
 		> = call === "read"
 			? read(titles, { standard: "S.1" }, who)
 			: write(align, { item: "i_1" }, who)
 		const fiber = yield* effect.pipe(
 			Deadline.within(Duration.millis(deadlineMillis)),
-			Effect.provideService(QueryDb, session),
+			Effect.provideService(QueryDb("web"), session),
 			Effect.forkChild
 		)
 		while (fiber.pollUnsafe() === undefined) {
@@ -348,6 +352,10 @@ const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item">): string
 			return `${error.constraint} ${violatingText(error.violating)}`
 		case "InputRefused":
 			return Arr.join(error.fault.path, ".")
+		case "AccessRefused":
+			return error.cause.tag === "Privilege"
+				? `${error.cause.tag} ${error.cause.at}`
+				: `${error.cause.tag} ${Arr.join(error.cause.path, ".")}`
 	}
 }
 
@@ -463,6 +471,13 @@ export const modelOf = (
 			if (write && f.code === "23503" && f.constraint === "alignment_item_fkey") {
 				return { tag: "Error", error: "Refused", detail: "Alignment.item ConcurrentChange" }
 			}
+			if (f.code === "42501") {
+				return {
+					tag: "Error",
+					error: "AccessRefused",
+					detail: Option.exists(at, (i) => i === 1) ? "Privilege role" : "Privilege statement"
+				}
+			}
 			if (f.code === "23514" && f.constraint === "ItemId_check") {
 				return { tag: "Error", error: "DomainRefused", detail: "ItemId" }
 			}
@@ -483,6 +498,8 @@ export type Situation =
 	| "a refusal confirmed"
 	| "a refusal after a concurrent change"
 	| "a domain refusal"
+	| "an access refusal at SET ROLE"
+	| "an access refusal at the statement"
 	| "a stale binding"
 	| "unavailable past the deadline"
 	| "unavailable, the connection lost"
@@ -496,6 +513,8 @@ export const situations: ReadonlyArray<Situation> & Readonly<{ 0: Situation }> =
 	"a refusal confirmed",
 	"a refusal after a concurrent change",
 	"a domain refusal",
+	"an access refusal at SET ROLE",
+	"an access refusal at the statement",
 	"a stale binding",
 	"unavailable past the deadline",
 	"unavailable, the connection lost",
@@ -516,6 +535,10 @@ export const situationOf = (outcome: Outcome): Situation => {
 				: "a refusal confirmed"
 		case "DomainRefused":
 			return "a domain refusal"
+		case "AccessRefused":
+			return outcome.detail === "Privilege role"
+				? "an access refusal at SET ROLE"
+				: "an access refusal at the statement"
 		case "Stale":
 			return "a stale binding"
 		case "CommitUnknown":

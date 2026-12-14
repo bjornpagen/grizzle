@@ -33,8 +33,6 @@ import {
 	type Transport
 } from "#run/session.ts"
 
-/** Any login, as a layer takes it. */
-type AnyLogin = Login<string, unknown>
 
 /** The backend process id pg read from BackendKeyData (pg keeps it on the client; its types leave it out). */
 const backendOf = (client: Pg.ClientBase): number => {
@@ -137,8 +135,8 @@ const cancelFrom =
 		).pipe(Effect.catchCause((cause) => Effect.logWarning("CancelRequestFailed", cause)))
 
 /** What a long-lived deployment passes: the login, how to reach the server, and the deployment's id. */
-export interface PoolOptions {
-	readonly login: AnyLogin
+export interface PoolOptions<L extends string> {
+	readonly login: Login<L, unknown>
 	/** pg's connection settings, without the pool's size, pipeline mode or type parsers, which the runtime sets. */
 	readonly connection: Pg.ClientConfig
 	readonly deploymentId: string
@@ -147,11 +145,11 @@ export interface PoolOptions {
 /** A session's state, learned nothing yet. */
 const freshState = (): SessionState => ({ facts: { tag: "Unknown" }, leaseRenewedAt: 0 })
 
-const poolsLayer = (
-	options: PoolOptions,
+const poolsLayer = <L extends string>(
+	options: PoolOptions<L>,
 	attach: (pool: Pg.Pool) => void,
 	background: (work: Effect.Effect<void>) => Effect.Effect<void>
-): Layer.Layer<QueryDb | CopyDb> =>
+): Layer.Layer<QueryDb<L> | CopyDb<L>> =>
 	Layer.effectContext(
 		Effect.gen(function* () {
 			const { login, connection, deploymentId } = options
@@ -172,15 +170,18 @@ const poolsLayer = (
 				background,
 				deploymentId
 			})
-			const query: Session = { login, transport: transport(queries), state: freshState() }
-			const copy: Session = { login, transport: transport(loads), state: freshState() }
-			return Context.make(QueryDb, query).pipe(Context.add(CopyDb, copy))
+			const query: Session<L> = { login, transport: transport(queries), state: freshState() }
+			const copy: Session<L> = { login, transport: transport(loads), state: freshState() }
+			return Context.make(QueryDb(login.name), query).pipe(Context.add(CopyDb(login.name), copy))
 		})
 	)
 
-/** A long-lived Node process's layer: QueryDb and CopyDb over its own pools; background work as detached fibers. */
+/**
+ * A long-lived Node process's layer: its login's QueryDb and CopyDb over its own pools; background work as detached
+ * fibers.
+ */
 export const NodeDb = Object.freeze({
-	layer: (options: PoolOptions): Layer.Layer<QueryDb | CopyDb> =>
+	layer: <L extends string>(options: PoolOptions<L>): Layer.Layer<QueryDb<L> | CopyDb<L>> =>
 		poolsLayer(
 			options,
 			() => undefined,
@@ -189,7 +190,7 @@ export const NodeDb = Object.freeze({
 })
 
 /** What a Vercel deployment passes beside its pool options: `@vercel/functions`' two functions. */
-export interface VercelOptions extends PoolOptions {
+export interface VercelOptions<L extends string> extends PoolOptions<L> {
 	readonly attachDatabasePool: (pool: Pg.Pool) => void
 	readonly waitUntil: (promise: Promise<unknown>) => void
 }
@@ -202,13 +203,13 @@ const waitingUntil =
 
 /** A Vercel Fluid deployment's layer: NodeDb's pools, each attached, background work by `waitUntil`. */
 export const VercelDb = Object.freeze({
-	layer: (options: VercelOptions): Layer.Layer<QueryDb | CopyDb> =>
+	layer: <L extends string>(options: VercelOptions<L>): Layer.Layer<QueryDb<L> | CopyDb<L>> =>
 		poolsLayer(options, options.attachDatabasePool, waitingUntil(options.waitUntil))
 })
 
 /** A Worker isolate's lasting part: the login, the deployment's id, and what the isolate's session learns once. */
-export interface CloudflareIsolate {
-	readonly login: AnyLogin
+export interface CloudflareIsolate<L extends string> {
+	readonly login: Login<L, unknown>
 	readonly deploymentId: string
 	readonly state: SessionState
 }
@@ -222,13 +223,16 @@ export interface CloudflareRequest {
 /** A Worker over Hyperdrive: QueryDb only, a pg.Client per lease. */
 export const CloudflareDb = Object.freeze({
 	/** The isolate's lasting part, made once at the top of the module. */
-	isolate: (login: AnyLogin, deploymentId: string): CloudflareIsolate => ({
+	isolate: <L extends string>(login: Login<L, unknown>, deploymentId: string): CloudflareIsolate<L> => ({
 		login,
 		deploymentId,
 		state: freshState()
 	}),
 	/** One request's layer. */
-	layer: (isolate: CloudflareIsolate, request: CloudflareRequest): Layer.Layer<QueryDb> => {
+	layer: <L extends string>(
+		isolate: CloudflareIsolate<L>,
+		request: CloudflareRequest
+	): Layer.Layer<QueryDb<L>> => {
 		const acquire: Effect.Effect<Lease, Unavailable> = Effect.map(
 			connected(
 				() => {
@@ -248,7 +252,7 @@ export const CloudflareDb = Object.freeze({
 				release: () => Effect.promise(() => client.end())
 			})
 		)
-		const session: Session = {
+		const session: Session<L> = {
 			login: isolate.login,
 			transport: {
 				mode: { tag: "Hyperdrive" },
@@ -258,6 +262,6 @@ export const CloudflareDb = Object.freeze({
 			},
 			state: isolate.state
 		}
-		return Layer.succeed(QueryDb, session)
+		return Layer.succeed(QueryDb(isolate.login.name), session)
 	}
 })

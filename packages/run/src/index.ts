@@ -17,6 +17,7 @@ export {
 } from "#run/layers.ts"
 export {
 	type LiveEvent,
+	admit,
 	load,
 	page,
 	principal,

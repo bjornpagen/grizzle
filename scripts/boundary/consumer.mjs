@@ -11,6 +11,16 @@ const refused = (encoded, path) => {
 	assert.equal(encoded.tag, "InputRefused", `refused at ${path.join(".")}`)
 	assert.deepEqual(encoded.fault.path, path)
 }
+/** A role's refusal of a payload: AccessRefused naming the claim at `path`, its source member first. */
+const claimRefused = (admitted, path) => {
+	assert.equal(admitted.tag, "AccessRefused", `refused at ${path.join(".")}`)
+	assert.equal(admitted.cause.tag, "Claim")
+	assert.deepEqual(admitted.cause.path, path)
+}
+const admitted = (a) => {
+	assert.equal(a.tag, "Admitted", JSON.stringify(a))
+	return a.claims
+}
 const encoded = (e) => {
 	assert.equal(e.tag, "Encoded", JSON.stringify(e))
 	return e.value
@@ -21,6 +31,8 @@ check("exports are deeply frozen", () => {
 		assert.ok(Object.isFrozen(v))
 	}
 	assert.ok(Object.isFrozen(m.web.roles.author))
+	assert.equal(m.web.roles.author.login, "web")
+	assert.deepEqual(m.nested.logins, ["web"])
 })
 
 check(
@@ -164,12 +176,12 @@ check("each role decodes its own claims from the principal payload's token", () 
 	const payload = (token, attested = object({ memberships: [] })) =>
 		object({ token: object(token), attested })
 	const author = m.web.roles.author.claims(payload({ sub: "u", org: object({ id: "o" }) }))
-	assert.deepEqual(encoded(author), { sub: "u", org: "o" })
+	assert.deepEqual(admitted(author), { sub: "u", org: "o" })
 	assert.equal(m.web.roles.author.json({ sub: "u", org: "o" }), '{"org":"o","sub":"u"}')
-	refused(m.web.roles.author.claims(payload({ sub: "u" })), ["token", "org"])
-	assert.deepEqual(encoded(m.web.roles.reader.claims(payload({ sub: "u" }))), { sub: "u" })
+	claimRefused(m.web.roles.author.claims(payload({ sub: "u" })), ["token", "org"])
+	assert.deepEqual(admitted(m.web.roles.reader.claims(payload({ sub: "u" }))), { sub: "u" })
 	// a token claim is never read from the attestation
-	refused(m.web.roles.reader.claims(payload({}, object({ sub: "u" }))), ["token", "sub"])
+	claimRefused(m.web.roles.reader.claims(payload({}, object({ sub: "u" }))), ["token", "sub"])
 })
 
 check("a verifier case decides an EXPLAIN document", () => {

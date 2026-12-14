@@ -14,15 +14,16 @@ const text = (cell) => wire.text(cell ?? "")
 
 /** The role `author`: claims `{ sub }`, a string member of the verified token's payload. */
 export const author = Object.freeze({
+	login: "l_qti_web",
 	name: "author",
 	dbRole: "r_qti_author",
 	claims: (payload) => {
 		const sub = payload.members.get("sub")
 		return typeof sub === "string"
-			? encoded(Object.freeze({ sub }))
+			? Object.freeze({ tag: "Admitted", claims: Object.freeze({ sub }) })
 			: Object.freeze({
-					tag: "InputRefused",
-					fault: Object.freeze({ path: ["sub"], fault: "a string" })
+					tag: "AccessRefused",
+					cause: Object.freeze({ tag: "Claim", path: ["sub"], fault: "a string" })
 				})
 	},
 	json: (claims) => JSON.stringify({ sub: claims.sub })
@@ -153,6 +154,7 @@ export const titles = Object.freeze({
 	tag: "Read",
 	name: "titles",
 	roles: Object.freeze(["author"]),
+	logins: Object.freeze(["l_qti_web"]),
 	prepared: Object.freeze({
 		statement: Object.freeze({
 			name: "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa",
@@ -172,6 +174,7 @@ export const align = Object.freeze({
 	tag: "Write",
 	name: "align",
 	roles: Object.freeze(["author"]),
+	logins: Object.freeze(["l_qti_web"]),
 	calls: Object.freeze({
 		author: Object.freeze({
 			statement: Object.freeze({
@@ -222,6 +225,7 @@ export const itemsPage = Object.freeze({
 	tag: "Page",
 	name: "itemsPage",
 	roles: Object.freeze(["author"]),
+	logins: Object.freeze(["l_qti_web"]),
 	form: Object.freeze({
 		tag: "Keyset",
 		first: Object.freeze({
@@ -261,6 +265,7 @@ export const loadItems = Object.freeze({
 	tag: "Load",
 	name: "loadItems",
 	roles: Object.freeze(["author"]),
+	logins: Object.freeze(["l_qti_web"]),
 	stagingTables: Object.freeze([
 		Object.freeze({
 			copy: 'COPY "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq ("id", "title", "standard") FROM STDIN (FORMAT binary)',
@@ -307,6 +312,7 @@ export const itemsLive = Object.freeze({
 	tag: "Watch",
 	name: "itemsLive",
 	roles: Object.freeze(["author"]),
+	logins: Object.freeze(["l_qti_web"]),
 	snapshot: Object.freeze({
 		statement: Object.freeze({
 			name: "s_izjelxo7mxdes4vl6f22eigevcafjjcd6zo2nw4ja7plnb2wxy2q",

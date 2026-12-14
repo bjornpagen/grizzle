@@ -17,6 +17,26 @@ export class InputRefused extends Data.TaggedError("InputRefused")<{
  */
 export class DomainRefused extends Data.TaggedError("DomainRefused")<{ readonly domain: string }> {}
 
+/**
+ * Why a principal may not make a call: `Claim`, the role's decoder found a claim the role reads absent or ill-typed at
+ * `path` (its source member first, `token` or `attested`), before any I/O; `Privilege`, PostgreSQL refused the role
+ * (42501) at the prologue's `SET ROLE` (`role`: the login is not granted it) or at the program's statement
+ * (`statement`: the role lacks a grant the binding states).
+ */
+export type AccessCause =
+	| { readonly tag: "Claim"; readonly path: ReadonlyArray<string>; readonly fault: string }
+	| { readonly tag: "Privilege"; readonly at: "role" | "statement"; readonly detail: string }
+
+/**
+ * The principal `role` may not make this call, for `cause`; nothing ran past the refusal and nothing was committed. Never
+ * retried: the same principal is refused again.
+ */
+export class AccessRefused extends Data.TaggedError("AccessRefused")<{
+	readonly retry: "never"
+	readonly role: string
+	readonly cause: AccessCause
+}> {}
+
 /** The installation does not serve this binding; `reason` says why (the fence's diagnosis). Retry after a deploy. */
 export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {}
 
@@ -72,7 +92,7 @@ export const refused = <K extends string>(constraint: K, violating: ViolatingRow
 	Object.assign(new Refused({ constraint, violating }), { constraint })
 
 /** Every error a read or page can answer. */
-export type ReadError = InputRefused | DomainRefused | Stale | Unavailable
+export type ReadError = AccessRefused | InputRefused | DomainRefused | Stale | Unavailable
 
 /** Every error a write or load of constraints K can answer. */
 export type WriteError<K extends string> = ReadError | CommitUnknown | RefusedFor<K>

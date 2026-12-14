@@ -61,6 +61,9 @@ interface RequestCase {
 const member = (json: Json, key: string): Json | undefined =>
 	isObject(json) ? json.members.get(key) : undefined
 
+/** A refusal's cause, as its JSON text. */
+const causeText = (cause: Json | undefined): string => (cause === undefined ? "" : writeJson(cause))
+
 /** A body that is one JSON text meeting `holds`. */
 const json =
 	(holds: (value: Json) => boolean) =>
@@ -239,11 +242,15 @@ const requestCases: ReadonlyArray<RequestCase> = [
 		body: refusal("verifierUnavailable")
 	},
 	{
-		name: "a grant whose claims the role refuses (a subject that is no user_) is 403 forbidden, no challenge",
+		name: "a grant whose claims the role refuses (a subject that is no user_) is 403 AccessRefused, no challenge",
 		request: toolsList(grants.org),
 		status: 403,
 		challenge: none,
-		body: refusal("forbidden")
+		body: json(
+			(value) =>
+				member(value, "_tag") === "AccessRefused" &&
+				causeText(member(value, "cause")) === '{"tag":"Claim","path":["token","sub"],"fault":"is no user_ id"}'
+		)
 	},
 	{
 		name: "a Clerk answering another user's membership is 503, never their role attested to the caller",

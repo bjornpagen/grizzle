@@ -12,6 +12,7 @@ import {
 } from "@bjornpagen/grizzle-text/json"
 import { regex } from "arkregex"
 import { Array as Arr, Effect } from "effect"
+import type * as R from "@bjornpagen/grizzle-run"
 import { toolUi } from "#edge/apps.ts"
 import { requestJson } from "#edge/body.ts"
 import {
@@ -192,7 +193,6 @@ const challengeOf = (
 			return [["allow", "POST"]]
 		case "route":
 		case "origin":
-		case "forbidden":
 		case "verifierUnavailable":
 		case "inputTooLarge":
 		case "input":
@@ -347,7 +347,9 @@ export const answerMcp = <S>(
 		}
 		return yield* answerRequest(route, payload, era, message)
 	}).pipe(
-		Effect.catch((refused: RequestRefused) => refused.pipe(refusalAnswer(plain), Effect.succeed))
+		Effect.catch((refused: RequestRefused | R.AccessRefused) =>
+			refused.pipe(refusalAnswer(plain), Effect.succeed)
+		)
 	)
 
 /** A JSON-RPC request's answer. */

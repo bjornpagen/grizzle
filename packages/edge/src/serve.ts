@@ -33,7 +33,7 @@ export interface McpRoute<S> {
 
 /** An endpoints module as mounted: its login, its endpoints by path and its MCP endpoints by path (`/mcp/<name>`). */
 export interface Tables<S> {
-	readonly login: Endpoints<S>["login"]
+	readonly login: Endpoints<string, S>["login"]
 	readonly endpoints: ReadonlyMap<string, Route<S>>
 	readonly mcpEndpoints: ReadonlyMap<string, McpRoute<S>>
 }
@@ -49,7 +49,7 @@ const mcpPath = (mcp: McpEndpoint): string => `/mcp/${mcp.name}`
  * whose program writes, where the MCP endpoint lets its apps only read, a view outside `ui://`, two views of one URI, or a tool rendering a view its MCP endpoint lacks.
  */
 export const tablesOf = <S>(
-	module: Endpoints<S>,
+	module: Endpoints<string, S>,
 	settings: { readonly [name: string]: string }
 ): Result.Result<Tables<S>, string> => {
 	const endpoints = new Map<string, Route<S>>()
@@ -153,28 +153,18 @@ export const tablesOf = <S>(
 }
 
 /**
- * A verified session's payload authorized as an endpoint's role: its claims decoded, or `forbidden` naming the role and
- * the claim that failed. The one admission of a call and of an MCP endpoint (mcp.ts answerMcp), read before any body.
+ * A verified session's payload admitted as an endpoint's role: its call, or the role's AccessRefused naming the claim
+ * its decoder refused. The one admission of a call and of an MCP endpoint (mcp.ts answerMcp), read before any body.
  */
 export const admitted = <S>(
 	target: Route<S>,
 	payload: JsonObject
-): Effect.Effect<EndpointCall<S>, RequestRefused> => {
-	const call = target.endpoint.authorize(payload)
-	return call.tag === "InputRefused"
-		? Effect.fail(
-				new RequestRefused({
-					kind: "forbidden",
-					detail: `the session's claims are not role ${target.endpoint.role}'s: ${Arr.join(call.fault.path, ".")} ${call.fault.fault}`
-				})
-			)
-		: Effect.succeed(call.value)
-}
+): Effect.Effect<EndpointCall<S>, R.AccessRefused> => Effect.fromResult(target.endpoint.authorize(payload))
 
 /**
  * A call of an endpoint prepared for a verified session's payload, its JSON input read by `json`, in this order, each
- * refusal before anything after it runs: the payload authorized as the endpoint's role (its claims decoded, refused as
- * `forbidden`); the body read (`json`); the input decoded (refused as InputRefused with the member's path). Nothing has
+ * refusal before anything after it runs: the payload admitted as the endpoint's role (its claims decoded, refused as
+ * AccessRefused); the body read (`json`); the input decoded (refused as InputRefused with the member's path). Nothing has
  * run: the prepared call's `run` runs the program.
  */
 export const prepareEndpoint = <S>(

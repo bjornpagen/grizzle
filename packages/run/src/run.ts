@@ -15,10 +15,12 @@ import {
 	Option,
 	Queue,
 	Stream,
+	Result,
 	String as Str
 } from "effect"
 import { Deadline, remaining } from "#run/deadline.ts"
 import {
+	AccessRefused,
 	CommitUnknown,
 	DomainRefused,
 	InputRefused,
@@ -32,6 +34,7 @@ import {
 } from "#run/errors.ts"
 import { type LeaderFailed, LiveDb } from "#run/live/leader.ts"
 import { type Answer, type Failure, failureOf, type StatementFailed } from "#run/pg.ts"
+import type { JsonObject } from "@bjornpagen/grizzle-text/json"
 import type {
 	Edge,
 	Encoded,
@@ -65,15 +68,30 @@ import {
 } from "#run/session.ts"
 import * as wire from "#run/wire.ts"
 
-/** The principal a call runs as: the role's database role and its claims' JSON. */
-export const principal = <Name extends string, C>(
-	role: Role<Name, C>,
+/** The principal a call runs as: its login, the role's database role and its claims' JSON. */
+export const principal = <L extends string, Name extends string, C>(
+	role: Role<L, Name, C>,
 	claims: C
-): Principal<Name> => ({
+): Principal<L, Name> => ({
+	login: role.login,
 	role: role.name,
 	dbRole: role.dbRole,
 	claims: role.json(claims)
 })
+
+/**
+ * A verified session's payload admitted as `role`: its principal, or AccessRefused naming the claim the role's decoder
+ * refused (absent or ill-typed), before any I/O.
+ */
+export const admit = <L extends string, Name extends string, C>(
+	role: Role<L, Name, C>,
+	payload: JsonObject
+): Result.Result<Principal<L, Name>, AccessRefused> => {
+	const admitted = role.claims(payload)
+	return admitted.tag === "Admitted"
+		? Result.succeed(principal(role, admitted.claims))
+		: Result.fail(new AccessRefused({ retry: "never", role: role.name, cause: admitted.cause }))
+}
 
 /** How a call's messages ended: every answer, the first failure, or nothing by the deadline and its grace. */
 type Ran =
@@ -129,7 +147,7 @@ const encoded = <A>(e: Encoded<A>): Effect.Effect<A, InputRefused> =>
 
 /** Runs `use` on a leased connection, returned clean only when `use` succeeded, destroyed otherwise. */
 const leased = <A, E, R>(
-	session: Session,
+	session: Session<string>,
 	use: (lease: Lease) => Effect.Effect<A, E, R>
 ): Effect.Effect<A, E | Unavailable, R | Deadline> =>
 	Effect.acquireUseRelease(acquiredWithin(session), use, (lease, exit) =>
@@ -140,7 +158,7 @@ const leased = <A, E, R>(
  * A lease, waited for no longer than the deadline: a pool whose every client is leased answers Unavailable at the
  * deadline, never a wait without end.
  */
-const acquiredWithin = (session: Session): Effect.Effect<Lease, Unavailable, Deadline> =>
+const acquiredWithin = (session: Session<string>): Effect.Effect<Lease, Unavailable, Deadline> =>
 	Effect.flatMap(remaining, (left) =>
 		session.transport.acquire.pipe(
 			Effect.timeoutOption(left),
@@ -153,6 +171,18 @@ const acquiredWithin = (session: Session): Effect.Effect<Lease, Unavailable, Dea
 			)
 		)
 	)
+
+/** insufficient_privilege: PostgreSQL refused the principal's role a privilege (SET ROLE, or a grant). */
+const insufficientPrivilege = "42501"
+
+/** Where a 42501 arose: the prologue's SET ROLE, or a statement after it. */
+type AccessAt = "role" | "statement"
+
+/** The position of the prologue in a call's pipeline: BEGIN, the prologue, the statement, COMMIT. */
+const prologueAt = 1
+
+/** Where the message at `at` of a call's pipeline stands, for a 42501 it raised. */
+const accessAt = (at: number): AccessAt => (at === prologueAt ? "role" : "statement")
 
 /** check_violation: a CHECK (a domain's among them) refused a value. */
 const checkViolation = "23514"
@@ -177,7 +207,7 @@ const staleReasonOf = (text: string): Option.Option<StaleReason> =>
 		: Option.none()
 
 /** The fence's diagnosis on a fresh connection, as the login: fails with why the installation does not serve the binding. */
-const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, Deadline> => {
+const diagnose = (session: Session<string>): Effect.Effect<never, Stale | Unavailable, Deadline> => {
 	const d = session.login.fence.diagnose
 	return leased(session, (lease) =>
 		Effect.flatMap(
@@ -223,11 +253,22 @@ const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, D
  * login), staleness after diagnosis, a server-enforced deadline, or an unavailable server.
  */
 const unclaimed = (
-	session: Session,
-	failure: Failure
-): Effect.Effect<never, DomainRefused | Stale | Unavailable, Deadline> => {
+	session: Session<string>,
+	who: Principal<string, string>,
+	failure: Failure,
+	at: AccessAt
+): Effect.Effect<never, AccessRefused | DomainRefused | Stale | Unavailable, Deadline> => {
 	if (failure.tag === "Lost") {
 		return Effect.fail(unavailable("connection", failure.message))
+	}
+	if (failure.code === insufficientPrivilege) {
+		return Effect.fail(
+			new AccessRefused({
+				retry: "never",
+				role: who.role,
+				cause: { tag: "Privilege", at, detail: failure.message }
+			})
+		)
 	}
 	const domain = Arr.findFirst(
 		session.login.domains,
@@ -260,7 +301,7 @@ const sameAnswer = (answers: ReadonlyArray<Answer>, i: number, j: number): boole
  * The Hyperdrive cache probe: read, bump, read, each in autocommit, in one pipeline. The same answer twice means the
  * binding caches reads, whose answers writes do not invalidate and the fence could not trust: refused.
  */
-const probeCache = (session: Session, lease: Lease): Effect.Effect<void, Unavailable, Deadline> => {
+const probeCache = (session: Session<string>, lease: Lease): Effect.Effect<void, Unavailable, Deadline> => {
 	const { read: before, bump } = session.login.cacheProbe
 	const c = lease.connection
 	const messages = [
@@ -293,15 +334,16 @@ const probeCache = (session: Session, lease: Lease): Effect.Effect<void, Unavail
  * The cache probe on its own, for a deploy gate: fails Unavailable with phase `cache` when the session's binding caches
  * reads (read, bump, read answered the same).
  */
-export const probeCacheOf: Effect.Effect<void, Unavailable, QueryDb | Deadline> = Effect.gen(
-	function* () {
-		const session = yield* QueryDb
+export const probeCacheOf = <L extends string>(
+	login: L
+): Effect.Effect<void, Unavailable, QueryDb<L> | Deadline> =>
+	Effect.gen(function* () {
+		const session = yield* QueryDb(login)
 		yield* leased(session, (lease) => probeCache(session, lease))
-	}
-)
+	})
 
 /** The server's facts, read once per session; a changed mode is logged and starts the verifier, never refusing. */
-const factsOf = (session: Session): Effect.Effect<ServerFacts, Unavailable, Deadline> =>
+const factsOf = (session: Session<string>): Effect.Effect<ServerFacts, Unavailable, Deadline> =>
 	Effect.suspend(() => {
 		const learned = session.state.facts
 		switch (learned.tag) {
@@ -333,7 +375,7 @@ const factsOf = (session: Session): Effect.Effect<ServerFacts, Unavailable, Dead
 	})
 
 /** The handshake itself, run by the one call that learns the session's facts (factsOf). */
-const handshake = (session: Session): Effect.Effect<ServerFacts, Unavailable, Deadline> => {
+const handshake = (session: Session<string>): Effect.Effect<ServerFacts, Unavailable, Deadline> => {
 	const h = session.login.handshake
 	return leased(session, (lease) =>
 		Effect.flatMap(
@@ -391,7 +433,7 @@ const notesOf = (verdict: PlanVerdict): ReadonlyArray<string> => {
 }
 
 /** The elected verifier: one instance per installation plans every case and stores the mode with the verdicts. */
-const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void> => {
+const verify = (session: Session<string>, mode: ServerFacts["mode"]): Effect.Effect<void> => {
 	const { verifier } = session.login
 	const elected = (lease: Lease) =>
 		Effect.gen(function* () {
@@ -430,7 +472,7 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 }
 
 /** Renews the binding's lease in the background once a quarter of its lifetime passed since the last renewal. */
-const renewLease = (session: Session): Effect.Effect<void> =>
+const renewLease = (session: Session<string>): Effect.Effect<void> =>
 	Effect.flatMap(Clock.currentTimeMillis, (now) => {
 		const { lease } = session.login
 		if (now - session.state.leaseRenewedAt < lease.ttlMillis / 4) {
@@ -461,8 +503,8 @@ const notPast: Effect.Effect<void, Unavailable, Deadline> = Effect.flatMap(remai
 
 /** The prologue's parameters: the role, the remaining deadline in whole milliseconds (at least 1), claims, advice, contract. */
 const prologueParams = (
-	session: Session,
-	who: Principal<string>,
+	session: Session<string>,
+	who: Principal<string, string>,
 	advice: string
 ): Effect.Effect<ReadonlyArray<Param>, never, Deadline> =>
 	Effect.map(remaining, (left) => [
@@ -472,6 +514,9 @@ const prologueParams = (
 		advice,
 		session.login.contractId
 	])
+
+/** The position of the program's statement in a call's pipeline. */
+const statementAt = 2
 
 /** The position of COMMIT in a call's pipeline: BEGIN, the prologue, the statement, COMMIT. */
 const commitAt = 3
@@ -499,8 +544,8 @@ const protocolViolation = (message: string): Failure => ({
  * anything else is read; the statements after it could not have run, as the login holds no grant of its own.
  */
 const transact = (
-	session: Session,
-	who: Principal<string>,
+	session: Session<string>,
+	who: Principal<string, string>,
 	begin: "BEGIN" | "BEGIN READ ONLY",
 	statement: Statement,
 	params: ReadonlyArray<Param>
@@ -552,13 +597,13 @@ const transact = (
 
 /** The statement's rows of a read's transaction, or the read's error. */
 const readRows = (
-	session: Session,
-	who: Principal<string>,
+	session: Session<string>,
+	who: Principal<string, string>,
 	statement: Statement,
 	params: ReadonlyArray<Param>
 ): Effect.Effect<
 	ReadonlyArray<ReadonlyArray<string>>,
-	DomainRefused | Stale | Unavailable,
+	AccessRefused | DomainRefused | Stale | Unavailable,
 	Deadline
 > =>
 	Effect.flatMap(transact(session, who, "BEGIN READ ONLY", statement, params), (ran) => {
@@ -566,7 +611,7 @@ const readRows = (
 			case "Answered":
 				return Effect.succeed(ran.answers[2]?.rows ?? [])
 			case "Failed":
-				return unclaimed(session, ran.failure)
+				return unclaimed(session, who, ran.failure, accessAt(ran.at))
 			case "Silent":
 				return Effect.fail(
 					unavailable("deadline", `${statement.name} did not answer by the deadline`)
@@ -587,13 +632,13 @@ const decoded = <A>(decode: () => A): Effect.Effect<A> =>
 	}).pipe(Effect.orDie)
 
 /** Runs a read as `who`. */
-export const read = <I, O, R extends string>(
-	program: Read<I, O, R>,
+export const read = <I, O, R extends string, L extends string, P extends L, N extends R>(
+	program: Read<I, O, R, L>,
 	input: I,
-	who: Principal<R>
-): Effect.Effect<O, ReadError, QueryDb | Deadline> =>
+	who: Principal<P, N>
+): Effect.Effect<O, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
-		const session = yield* QueryDb
+		const session = yield* QueryDb(who.login)
 		const params = yield* encoded(program.prepared.encode(input))
 		const rows = yield* readRows(session, who, program.prepared.statement, params)
 		const out = yield* decoded(() => program.decode(rows))
@@ -629,13 +674,21 @@ const pagePrepared = <I>(form: PageForm<I>, from: BidirectionalFrom): Prepared<P
 }
 
 /** Runs a page as `who`. */
-export const page = <I, Row, F extends PageFormTag, R extends string>(
-	program: Page<I, Row, F, R>,
+export const page = <
+	I,
+	Row,
+	F extends PageFormTag,
+	R extends string,
+	L extends string,
+	P extends L,
+	N extends R
+>(
+	program: Page<I, Row, F, R, L>,
 	call: PageRequest<I, F>,
-	who: Principal<R>
-): Effect.Effect<PageOf<Row>, ReadError, QueryDb | Deadline> =>
+	who: Principal<P, N>
+): Effect.Effect<PageOf<Row>, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
-		const session = yield* QueryDb
+		const session = yield* QueryDb(who.login)
 		const prepared = pagePrepared(program.form, call.from)
 		const params = yield* encoded(prepared.encode(call))
 		const rows = yield* readRows(session, who, prepared.statement, params)
@@ -660,14 +713,14 @@ export const page = <I, Row, F extends PageFormTag, R extends string>(
 
 /** A refusal's violating: the keys its DETAIL carries, or the post-rollback read's (none left: a concurrent change). */
 const refusedFor = <I, K extends string>(
-	session: Session,
-	who: Principal<string>,
+	session: Session<string>,
+	who: Principal<string, string>,
 	refusal: Refusal<I, K>,
 	detail: string,
 	input: I
 ): Effect.Effect<
 	never,
-	RefusedFor<K> | InputRefused | DomainRefused | Stale | Unavailable,
+	RefusedFor<K> | AccessRefused | InputRefused | DomainRefused | Stale | Unavailable,
 	Deadline
 > => {
 	const refusedWith = (violating: ViolatingRows) => Effect.fail(refused(refusal.id, violating))
@@ -690,13 +743,14 @@ const refusedFor = <I, K extends string>(
 
 /** A write's or load's failure: its refusal with its violating, or what no refusal claims. */
 const failedWrite = <I, K extends string>(
-	session: Session,
-	who: Principal<string>,
+	session: Session<string>,
+	who: Principal<string, string>,
 	refusals: ReadonlyArray<Refusal<I, K>>,
 	failure: Failure,
 	input: I,
-	atCommit: boolean
+	at: number
 ): Effect.Effect<never, WriteError<K>, Deadline> => {
+	const atCommit = at === commitAt
 	const settledUnknown = failure.tag === "Lost" || (failure.fatal && atCommit)
 	if (settledUnknown) {
 		return Effect.fail(new CommitUnknown({ retry: "never", phase: "connection" }))
@@ -707,7 +761,7 @@ const failedWrite = <I, K extends string>(
 			(r) => r.sqlstate === failure.code && r.constraint === failure.constraint
 		),
 		{
-			onNone: () => unclaimed(session, failure),
+			onNone: () => unclaimed(session, who, failure, accessAt(at)),
 			onSome: (refusal) => refusedFor(session, who, refusal, failure.detail, input)
 		}
 	)
@@ -718,13 +772,13 @@ const failedWrite = <I, K extends string>(
  * proves a rollback; a lost connection or silence past the deadline's grace, once the pipeline holding COMMIT was
  * handed to pg, is CommitUnknown.
  */
-export const write = <I, O, K extends string, R extends string>(
-	program: Write<I, O, K, R>,
+export const write = <I, O, K extends string, R extends string, L extends string, P extends L, N extends R>(
+	program: Write<I, O, K, R, L>,
 	input: I,
-	who: Principal<R>
-): Effect.Effect<O, WriteError<K>, QueryDb | Deadline> =>
+	who: Principal<P, N>
+): Effect.Effect<O, WriteError<K>, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
-		const session = yield* QueryDb
+		const session = yield* QueryDb(who.login)
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
 		const ran = yield* transact(session, who, "BEGIN", call.statement, params)
@@ -742,7 +796,7 @@ export const write = <I, O, K extends string, R extends string>(
 					program.refusals,
 					ran.failure,
 					input,
-					ran.at === commitAt
+					ran.at
 				)
 			case "Silent":
 				return yield* new CommitUnknown({ retry: "never", phase: "deadline" })
@@ -772,7 +826,7 @@ const awaited = (message: Promise<Answer>): Effect.Effect<Ran, never, Deadline> 
  */
 class LoadEnded extends Data.TaggedError("LoadEnded")<{
 	readonly failure: Failure
-	readonly atCommit: boolean
+	readonly at: number
 }> {}
 
 /**
@@ -780,13 +834,13 @@ class LoadEnded extends Data.TaggedError("LoadEnded")<{
  * `COMMIT`, each awaited. Before COMMIT is sent every failure rolled back (retry safe); after it, silence or a lost
  * connection is CommitUnknown.
  */
-export const load = <I, O, K extends string, R extends string>(
-	program: Load<I, O, K, R>,
+export const load = <I, O, K extends string, R extends string, L extends string, P extends L, N extends R>(
+	program: Load<I, O, K, R, L>,
 	input: I,
-	who: Principal<R>
-): Effect.Effect<O, WriteError<K>, CopyDb | Deadline> =>
+	who: Principal<P, N>
+): Effect.Effect<O, WriteError<K>, CopyDb<P> | Deadline> =>
 	Effect.gen(function* () {
-		const session = yield* CopyDb
+		const session = yield* CopyDb(who.login)
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
 		const streams = yield* Effect.forEach(program.stagingTables, (stagingTable) =>
@@ -798,9 +852,9 @@ export const load = <I, O, K extends string, R extends string>(
 		const out = yield* leased(session, (lease) =>
 			Effect.gen(function* () {
 				const c = lease.connection
-				const beforeCommit = (
-					ran: Ran
-				): Effect.Effect<ReadonlyArray<Answer>, Unavailable | LoadEnded> =>
+				const beforeCommit =
+					(at: number) =>
+					(ran: Ran): Effect.Effect<ReadonlyArray<Answer>, Unavailable | LoadEnded> =>
 					ran.tag === "Answered"
 						? Effect.succeed(ran.answers)
 						: ran.tag === "Silent"
@@ -809,22 +863,22 @@ export const load = <I, O, K extends string, R extends string>(
 								)
 							: ran.failure.tag === "Lost"
 								? Effect.fail(unavailable("connection", ran.failure.message))
-								: Effect.fail(new LoadEnded({ failure: ran.failure, atCommit: false }))
-				const [begun] = yield* Effect.flatMap(awaited(c.utility("BEGIN")), beforeCommit)
+								: Effect.fail(new LoadEnded({ failure: ran.failure, at }))
+				const [begun] = yield* Effect.flatMap(awaited(c.utility("BEGIN")), beforeCommit(0))
 				if (begun?.command !== "BEGIN") {
 					return yield* unavailable("server", `BEGIN answered ${begun?.command ?? "nothing"}`)
 				}
 				yield* Effect.flatMap(
 					awaited(c.statement(session.login.prologue.name, session.login.prologue.text, prologue)),
-					beforeCommit
+					beforeCommit(prologueAt)
 				)
 				for (const [i, stagingTable] of program.stagingTables.entries()) {
 					const chunks = streams[i] ?? []
-					yield* Effect.flatMap(c.copyIn(stagingTable.copy, chunks).pipe(copied), beforeCommit)
+					yield* Effect.flatMap(c.copyIn(stagingTable.copy, chunks).pipe(copied), beforeCommit(statementAt))
 				}
 				const [applied] = yield* Effect.flatMap(
 					awaited(c.statement(call.statement.name, call.statement.text, params)),
-					beforeCommit
+					beforeCommit(statementAt)
 				)
 				const committed = yield* awaited(c.utility("COMMIT"))
 				switch (committed.tag) {
@@ -835,12 +889,12 @@ export const load = <I, O, K extends string, R extends string>(
 					case "Silent":
 						return yield* new CommitUnknown({ retry: "never", phase: "deadline" })
 					case "Failed":
-						return yield* new LoadEnded({ failure: committed.failure, atCommit: true })
+						return yield* new LoadEnded({ failure: committed.failure, at: commitAt })
 				}
 			})
 		).pipe(
 			Effect.catchTag("LoadEnded", (ended) =>
-				failedWrite(session, who, program.refusals, ended.failure, input, ended.atCommit)
+				failedWrite(session, who, program.refusals, ended.failure, input, ended.at)
 			)
 		)
 		yield* renewLease(session)
@@ -870,16 +924,16 @@ export type LiveEvent<Row> =
  * its consumer's scope. Every read runs under its own deadline of `perRead`, on the leader's server (QueryDb must not
  * route to a replica, which the leader's gate says nothing of).
  */
-export const watch = <I, Row, R extends string>(
-	program: Watch<I, Row, R>,
+export const watch = <I, Row, R extends string, L extends string, P extends L, N extends R>(
+	program: Watch<I, Row, R, L>,
 	input: I,
-	who: Principal<R>,
+	who: Principal<P, N>,
 	perRead: Duration.Input
-): Stream.Stream<LiveEvent<Row>, ReadError, QueryDb | LiveDb> =>
-	Stream.callback<LiveEvent<Row>, ReadError, QueryDb | LiveDb>(
+): Stream.Stream<LiveEvent<Row>, ReadError, QueryDb<P> | LiveDb> =>
+	Stream.callback<LiveEvent<Row>, ReadError, QueryDb<P> | LiveDb>(
 		(queue) =>
 			Effect.gen(function* () {
-				const session = yield* QueryDb
+				const session = yield* QueryDb(who.login)
 				const live = yield* LiveDb
 				const within = Deadline.within(perRead)
 				const held = new Set<string>()

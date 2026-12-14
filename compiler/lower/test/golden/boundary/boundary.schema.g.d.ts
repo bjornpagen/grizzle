@@ -73,16 +73,16 @@ export interface Web_ReaderClaims {
 	readonly sub: string;
 }
 
-export declare const nested: R.Read<NestedInput, ReadonlyArray<NestedRow>, "author" | "reader">;
+export declare const nested: R.Read<NestedInput, ReadonlyArray<NestedRow>, "author" | "reader", "web">;
 
-export declare const itemsAt: R.Page<ItemsAtInput, ItemsAtRow, "Positioned", "reader">;
+export declare const itemsAt: R.Page<ItemsAtInput, ItemsAtRow, "Positioned", "reader", "web">;
 
-export declare const tagItem: R.Write<TagItemInput, TagItemRow, "Tag.key", "author">;
+export declare const tagItem: R.Write<TagItemInput, TagItemRow, "Tag.key", "author", "web">;
 
-export declare const measure: R.Read<MeasureInput, MeasureRow, "reader">;
+export declare const measure: R.Read<MeasureInput, MeasureRow, "reader", "web">;
 
-export declare const itemsLive: R.Watch<ItemsLiveInput, ItemsLiveRow, "reader">;
+export declare const itemsLive: R.Watch<ItemsLiveInput, ItemsLiveRow, "reader", "web">;
 
-export declare const loadItems: R.Load<LoadItemsInput, LoadItemsRow, never, "author">;
+export declare const loadItems: R.Load<LoadItemsInput, LoadItemsRow, never, "author", "web">;
 
-export declare const web: R.Login<"web", { readonly author: R.Role<"author", Web_AuthorClaims>; readonly reader: R.Role<"reader", Web_ReaderClaims> }>;
+export declare const web: R.Login<"web", { readonly author: R.Role<"web", "author", Web_AuthorClaims>; readonly reader: R.Role<"web", "reader", Web_ReaderClaims> }>;

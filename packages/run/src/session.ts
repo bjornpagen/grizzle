@@ -55,22 +55,34 @@ export interface SessionState {
 	leaseRenewedAt: number
 }
 
-/** A login's session over a transport. */
-export interface Session {
-	readonly login: Login<string, unknown>
+/** A session of login `L` over a transport. */
+export interface Session<L extends string> {
+	readonly login: Login<L, unknown>
 	readonly transport: Transport
 	readonly state: SessionState
 }
 
-/** The session of reads, pages and writes. */
-export class QueryDb extends Context.Service<QueryDb, Session>()(
-	"@bjornpagen/grizzle-run/session/QueryDb"
-) {}
+/** The requirement of a call as a principal of login `L` that reads or writes: its login's query session. */
+export interface QueryDb<L extends string> {
+	readonly QueryDb: L
+}
 
-/** The session of loads, whose COPY needs a client out of pipeline mode on a direct connection. */
-export class CopyDb extends Context.Service<CopyDb, Session>()(
-	"@bjornpagen/grizzle-run/session/CopyDb"
-) {}
+/** The requirement of a load as a principal of login `L`: its login's COPY session. */
+export interface CopyDb<L extends string> {
+	readonly CopyDb: L
+}
+
+/**
+ * The service of login `login`'s reads, pages and writes, one key per login, so a principal of one login cannot run
+ * on another login's session: the call requires `QueryDb<L>` of its principal's login, which only that login's layer
+ * provides.
+ */
+export const QueryDb = <L extends string>(login: L): Context.Service<QueryDb<L>, Session<L>> =>
+	Context.Service<QueryDb<L>, Session<L>>(`@bjornpagen/grizzle-run/session/QueryDb/${login}`)
+
+/** The service of login `login`'s loads, whose COPY needs a client out of pipeline mode on a direct connection. */
+export const CopyDb = <L extends string>(login: L): Context.Service<CopyDb<L>, Session<L>> =>
+	Context.Service<CopyDb<L>, Session<L>>(`@bjornpagen/grizzle-run/session/CopyDb/${login}`)
 
 const modeOf = (text: string): PlanAdviceMode => {
 	if (text === "On" || text === "Off") {

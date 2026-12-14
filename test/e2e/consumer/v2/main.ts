@@ -36,7 +36,7 @@ const db = NodeDb.layer({
 
 const who = principal(clerk, {})
 
-const run = <A, E>(effect: Effect.Effect<A, E, QueryDb | Deadline>): Promise<A> =>
+const run = <A, E>(effect: Effect.Effect<A, E, QueryDb<typeof who.login> | Deadline>): Promise<A> =>
 	Effect.runPromise(effect.pipe(Deadline.within(Duration.seconds(30)), Effect.provide(db)))
 
 const print = (outcome: unknown): void => {

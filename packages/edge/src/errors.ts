@@ -6,12 +6,14 @@ import { Data } from "effect"
 export type CallError = R.WriteError<string>
 
 /**
- * The status each runtime error is answered with: an input the program's encoders or a domain's CHECK refuse 400; a write its constraints
+ * The status each runtime error is answered with: a principal its role or the database refuses 403; an input the
+ * program's encoders or a domain's CHECK refuse 400; a write its constraints
  * refuse 409; an installation that does not serve the deployed binding, or a call that reached no COMMIT, nothing
  * committed and safe to retry, 503; a COMMIT whose answer never came, which may have committed, 500. Total over the
  * runtime's tags, so a tag the runtime adds fails the edge's typecheck until it is given its status.
  */
 export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
+	AccessRefused: 403,
 	InputRefused: 400,
 	DomainRefused: 400,
 	Refused: 409,
@@ -35,7 +37,6 @@ export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
  *   `invalid_token`).
  * - `insufficientScope`: a grant for the MCP endpoint's resource lacking a scope it requires (403
  *   `insufficient_scope`, RFC 6750 §3.1; MCP 2026-07-28 "Runtime Insufficient Scope Errors").
- * - `forbidden`: the session is Clerk's but its claims are not the endpoint's role's (403).
  * - `verifierUnavailable`: Clerk's Backend API did not answer a grant's verify or a caller's attestation; nothing ran,
  *   safe to call again (503).
  * - `inputTooLarge`: the body holds more bytes than the endpoint's input may (413).
@@ -49,7 +50,6 @@ export type RefusalKind =
 	| "unauthenticated"
 	| "tokenExpired"
 	| "insufficientScope"
-	| "forbidden"
 	| "verifierUnavailable"
 	| "inputTooLarge"
 	| "input"
@@ -73,10 +73,29 @@ export const refusalStatus: { readonly [K in RefusalKind]: number } = {
 	unauthenticated: 401,
 	tokenExpired: 401,
 	insufficientScope: 403,
-	forbidden: 403,
 	verifierUnavailable: 503,
 	inputTooLarge: 413,
 	input: 400
+}
+
+/**
+ * An access refusal's cause as JSON: the claim's path and fault, or where PostgreSQL refused the role (its message, which
+ * names the server's objects, stays in the server's log).
+ */
+const causeJson = (cause: R.AccessCause): Json => {
+	switch (cause.tag) {
+		case "Claim":
+			return jsonObject([
+				["tag", cause.tag],
+				["path", jsonArray(cause.path)],
+				["fault", cause.fault]
+			])
+		case "Privilege":
+			return jsonObject([
+				["tag", cause.tag],
+				["at", cause.at]
+			])
+	}
 }
 
 /**
@@ -90,6 +109,12 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 				["_tag", error._tag],
 				["kind", error.kind],
 				["message", error.detail]
+			])
+		case "AccessRefused":
+			return jsonObject([
+				["_tag", error._tag],
+				["role", error.role],
+				["cause", causeJson(error.cause)]
 			])
 		case "InputRefused":
 			return jsonObject([

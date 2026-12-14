@@ -45,17 +45,17 @@ export const probeRefused: Answer = refusalAnswer(plain)(
  * with `{ _tag: "CacheFresh", login }` when the binding is fresh (a marker checkHyperdrive reads, so no redirect or
  * other route's empty answer passes for it), or the probe's Unavailable.
  */
-export const answerProbe = (
+export const answerProbe = <L extends string>(
 	request: Request,
-	login: string
-): Effect.Effect<Answer, never, R.QueryDb | R.Deadline> => {
+	login: L
+): Effect.Effect<Answer, never, R.QueryDb<L> | R.Deadline> => {
 	if (request.method !== "POST") {
 		return new RequestRefused({ kind: "method", detail: `${probePath} answers POST alone` }).pipe(
 			refusalAnswer(plain),
 			Effect.succeed
 		)
 	}
-	return R.probeCache.pipe(
+	return R.probeCache(login).pipe(
 		Effect.map((): Answer => ({
 			status: 200,
 			headers: [],

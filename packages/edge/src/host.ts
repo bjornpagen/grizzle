@@ -198,7 +198,7 @@ const route = <S>(routes: Routes<S>, serving: Serving<S>, request: Request): Rou
  * then its call or exchange.
  */
 export const handlerOf = <S>(
-	module: Endpoints<S>,
+	module: Endpoints<string, S>,
 	mcpSettings: { readonly [name: string]: string },
 	resources: McpResources
 ): Handler<S> => {

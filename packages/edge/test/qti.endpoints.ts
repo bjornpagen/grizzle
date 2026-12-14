@@ -17,7 +17,7 @@ import {
 	jsonObject,
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Result, String as Str } from "effect"
 import type { CallError } from "#edge/errors.ts"
 import type { EndpointCall, Endpoints } from "#edge/generated.ts"
 
@@ -34,6 +34,10 @@ const encoded = <A>(value: A): R.Encoded<A> => ({ tag: "Encoded", value })
 const refused = (path: ReadonlyArray<string>, fault: string): R.Encoded<never> => ({
 	tag: "InputRefused",
 	fault: { path, fault }
+})
+const refusedClaim = (path: ReadonlyArray<string>, fault: string): R.Admitted<never> => ({
+	tag: "AccessRefused",
+	cause: { tag: "Claim", path, fault }
 })
 
 export interface Item {
@@ -59,26 +63,29 @@ const isIdOf = (prefix: string, text: string): boolean => {
 	)
 }
 
-export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "author"> = {
+export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "author", "web"> = {
 	tag: "Read",
 	name: "Item.list",
 	roles: ["author"],
+	logins: ["web"],
 	prepared: { statement: statement("s-item-list"), encode: () => encoded([]) },
 	cardinality: "Many",
 	decode: () => []
 }
 
-export const insertItem: R.Write<Item, { readonly inserted: Item }, "Item.key", "author"> = {
+export const insertItem: R.Write<Item, { readonly inserted: Item }, "Item.key", "author", "web"> = {
 	tag: "Write",
 	name: "Item.insert",
 	roles: ["author"],
+	logins: ["web"],
 	calls: { author: { statement: statement("s-item-insert"), encode: () => encoded([]) } },
 	outcome: () => ({ inserted: { id: "", title: "" } }),
 	refusals: []
 }
 
 /** The author's claims: a verified credential's `token.sub`, a `user_` id (its claims declaration's source: the token). */
-export const author: R.Role<"author", AuthorClaims> = {
+export const author: R.Role<"web", "author", AuthorClaims> = {
+	login: "web",
 	name: "author",
 	dbRole: "qti_author",
 	json: (claims) => writeJson(jsonObject([["sub", claims.sub]])),
@@ -86,8 +93,8 @@ export const author: R.Role<"author", AuthorClaims> = {
 		const token = payload.members.get("token")
 		const sub = token !== undefined && isObject(token) ? token.members.get("sub") : undefined
 		return typeof sub === "string" && isIdOf("user_", sub)
-			? encoded({ sub })
-			: refused(["token", "sub"], "is no user_ id")
+			? { tag: "Admitted", claims: { sub } }
+			: refusedClaim(["token", "sub"], "is no user_ id")
 	}
 }
 
@@ -149,20 +156,18 @@ export const itemOf = (json: Json): R.Encoded<Item> => {
  * in a test, a model's.
  */
 export interface Runs<S> {
-	readonly list: (who: R.Principal<"author">) => Effect.Effect<ReadonlyArray<Item>, CallError, S>
+	readonly list: (who: R.Principal<"web", "author">) => Effect.Effect<ReadonlyArray<Item>, CallError, S>
 	readonly insert: (
 		item: Item,
-		who: R.Principal<"author">
+		who: R.Principal<"web", "author">
 	) => Effect.Effect<{ readonly inserted: Item }, CallError, S>
 }
 
 /** The author's authorization of a call: the claims decoded, then the call, its principal fixed. */
 const authorized =
-	<S>(call: (who: R.Principal<"author">) => EndpointCall<S>) =>
-	(payload: JsonObject): R.Encoded<EndpointCall<S>> => {
-		const claims = author.claims(payload)
-		return claims.tag === "Encoded" ? encoded(call(R.principal(author, claims.value))) : claims
-	}
+	<S>(call: (who: R.Principal<"web", "author">) => EndpointCall<S>) =>
+	(payload: JsonObject): Result.Result<EndpointCall<S>, R.AccessRefused> =>
+		Result.map(R.admit(author, payload), call)
 
 /** The list's input: none. */
 export const encodedEmpty: R.Encoded<Record<string, never>> = encoded({})
@@ -175,7 +180,7 @@ export const listJson = (rows: ReadonlyArray<Item>): Json =>
 export const insertedJson = (outcome: { readonly inserted: Item }): Json =>
 	jsonObject([["inserted", itemJson(outcome.inserted)]])
 
-export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
+export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => ({
 	login: web,
 	http: [
 		{

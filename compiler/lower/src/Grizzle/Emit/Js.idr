@@ -56,8 +56,8 @@ cardinalityText Many = "Many"
 ||| A program's value: its case's members in the contract's order (docs/generated-module.md "The five cases"). Its
 ||| roles are a map, each once, and a write's or load's calls are that map's values, one per role by type.
 export
-programValue : ProgramSpec -> Outcome TsExpr
-programValue p = valueOf (shape p) (roles p)
+programValue : (logins : List String) -> ProgramSpec -> Outcome TsExpr
+programValue logins p = valueOf (shape p) (roles p)
   where
     prog : String
     prog = programName p
@@ -72,7 +72,7 @@ programValue p = valueOf (shape p) (roles p)
     out = output p
 
     common : String -> List (String, TsExpr)
-    common tag = [("tag", str tag), ("name", str prog), ("roles", strs (roleNames p))]
+    common tag = [("tag", str tag), ("name", str prog), ("roles", strs (roleNames p)), ("logins", strs logins)]
 
     ||| Each role's call of its own function, keyed by role (`RoleCalls<I, R>`).
     byRole : TotalMap String (PreparedSpec WholeInput) -> TsExpr
@@ -135,20 +135,23 @@ programValue p = valueOf (shape p) (roles p)
                            , ("keyOf", changeKeyOf liveKey)
                            , ("refresh", prepared m refresh) ]) ]))
 
+||| A program's declaration, its logins those of `ls` serving it.
 export
-programDecl : ProgramSpec -> Outcome TsDecl
-programDecl p =
-  andThen (exportedName (exportName p)) (\n => mapOutcome (DConst n (programType p) . frozen) (programValue p))
+programDecl : List LoginSpec -> ProgramSpec -> Outcome TsDecl
+programDecl ls p =
+  let logins = servingLogins ls p in
+  andThen (exportedName (exportName p))
+    (\n => mapOutcome (DConst n (programType logins p) . frozen) (programValue logins p))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Logins and roles
 
-||| A role: `{ name, dbRole, claims, json }`, its claims decoded from a verified Clerk payload and printed as the
-||| canonical JSON the prologue sets.
-roleValue : (String, RoleSpec) -> (String, TsExpr)
-roleValue (name, r) =
+||| A role of login `login`: `{ login, name, dbRole, claims, json }`, its claims decoded from a verified Clerk payload
+||| (or the claim refused) and printed as the canonical JSON the prologue sets.
+roleValue : (login : String) -> (String, RoleSpec) -> (String, TsExpr)
+roleValue login (name, r) =
   ( name
-  , EObject [ ("name", str name), ("dbRole", str (dbRole r))
+  , EObject [ ("login", str login), ("name", str name), ("dbRole", str (dbRole r))
             , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r)) ] )
 
 ||| One verifier case: `{ statement, prepare, explain, verdictOf }`, its verdict the runtime's judgement of an EXPLAIN
@@ -167,7 +170,7 @@ loginValue l =
   EObject (("name", str (loginName l)) :: map (\(k, j) => (k, jsonExpr j)) (loginDataMembers (loginData l))
     ++ [ ("verifier", EObject [ ("lockKey", str (verifierLockKey l)), ("record", jsonExpr (verifierRecord l))
                               , ("cases", EArray (map verifyCaseValue (verifyCases l))) ])
-       , ("roles", EObject (map roleValue (mapToList (loginRoles l)))) ])
+       , ("roles", EObject (map (roleValue (loginName l)) (mapToList (loginRoles l)))) ])
 
 export
 loginDecl : LoginSpec -> Outcome TsDecl
@@ -194,7 +197,7 @@ moduleValues : List ProgramSpec -> List LoginSpec -> Outcome (List TsDecl)
 moduleValues ps ls =
   andThen (guards ps ls) (\gs =>
     mapOutcome (\ds => DImport Runtime :: gs ++ ds)
-      (gatherAll id (map programDecl ps ++ map loginDecl ls)))
+      (gatherAll id (map (programDecl ls) ps ++ map loginDecl ls)))
 
 ||| Every module's values, by module (Emit.Dts's `byModule`). The first ICE of any module is the outcome.
 export

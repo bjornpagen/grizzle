@@ -669,7 +669,7 @@ claimsDecoder : TotalMap String Claim -> TsExpr
 claimsDecoder claims =
   let cs = mapToList claims in
   EArrow [paramFor cs "p"]
-    (ERun JsonDecode [bits64Expr clerkTokenBytes, EKitArrow [] (kitUseFor cs) [] (EObject (map claimMember cs))])
+    (ERun JsonClaims [bits64Expr clerkTokenBytes, EKitArrow [] (kitUseFor cs) [] (EObject (map claimMember cs))])
   where
     claimMember : (String, Claim) -> (String, TsExpr)
     claimMember (m, MkClaim src path w) =
@@ -917,33 +917,49 @@ literals : List String -> TsType
 literals [] = TNever
 literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
 
-||| The type of a program's export: `R.Read<I, O, R>`, `R.Page<I, Row, F, R>`, `R.Write<I, O, K, R>`,
-||| `R.Load<I, O, K, R>`, `R.Watch<I, Row, R>`, with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
-||| a readonly array of rows by cardinality, a write's and a load's `O` the read-back row.
+||| The logins of a module that serve a program, ascending: each holding one of the program's roles. A program no
+||| login of its module serves has none, so its type admits no principal at all.
 export
-programType : ProgramSpec -> TsType
-programType p =
+servingLogins : List LoginSpec -> ProgramSpec -> List String
+servingLogins ls p = sort (map loginName (filter serves ls))
+  where
+    holds : LoginSpec -> String -> Bool
+    holds l r = case lookupMap r (loginRoles l) of
+      Found _ => True
+      Missing => False
+
+    serves : LoginSpec -> Bool
+    serves l = any (holds l) (roleNames p)
+
+||| The type of a program's export: `R.Read<I, O, R, L>`, `R.Page<I, Row, F, R, L>`, `R.Write<I, O, K, R, L>`,
+||| `R.Load<I, O, K, R, L>`, `R.Watch<I, Row, R, L>`, with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row
+||| or a readonly array of rows by cardinality, a write's and a load's `O` the read-back row, `R` its roles and `L` the
+||| logins serving it (`servingLogins`).
+export
+programType : (logins : List String) -> ProgramSpec -> TsType
+programType logins p =
   let i = named (inputTypeName p)
       row = named (rowTypeName p)
       rs = literals (roleNames p)
+      ls = literals logins
   in case shape p of
-       ReadCase One _         => TRun TyRead [i, row, rs]
-       ReadCase Many _        => TRun TyRead [i, TArray row, rs]
-       PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", rs]
-       PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", rs]
-       PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", rs]
-       WriteCase refusals     => TRun TyWrite [i, row, literals (map constraintId refusals), rs]
-       LoadCase _ refusals    => TRun TyLoad [i, row, literals (map constraintId refusals), rs]
-       WatchCase _ _ _ _      => TRun TyWatch [i, row, rs]
+       ReadCase One _         => TRun TyRead [i, row, rs, ls]
+       ReadCase Many _        => TRun TyRead [i, TArray row, rs, ls]
+       PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", rs, ls]
+       PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", rs, ls]
+       PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", rs, ls]
+       WriteCase refusals     => TRun TyWrite [i, row, literals (map constraintId refusals), rs, ls]
+       LoadCase _ refusals    => TRun TyLoad [i, row, literals (map constraintId refusals), rs, ls]
+       WatchCase _ _ _ _      => TRun TyWatch [i, row, rs, ls]
 
-||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"role", <Login><Role>Claims>; ... }>`.
+||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"name", "role", <Login><Role>Claims>; ... }>`.
 export
 loginType : LoginSpec -> TsType
 loginType l =
   TRun TyLogin [TLitString (loginName l), TRecord (map roleField (mapKeys (loginRoles l)))]
   where
     roleField : String -> TsField
-    roleField r = MkTsField r (TRun TyRole [TLitString r, named (claimsTypeName l r)])
+    roleField r = MkTsField r (TRun TyRole [TLitString (loginName l), TLitString r, named (claimsTypeName l r)])
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Refinement types a module names

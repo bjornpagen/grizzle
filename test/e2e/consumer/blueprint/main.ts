@@ -48,9 +48,9 @@ const connection = {
 	user: env("PGUSER")
 }
 
-const run = <A, E>(
-	db: Layer.Layer<QueryDb | CopyDb>,
-	effect: Effect.Effect<A, E, QueryDb | CopyDb | Deadline>
+const run = <A, E, L extends string>(
+	db: Layer.Layer<QueryDb<L> | CopyDb<L>>,
+	effect: Effect.Effect<A, E, QueryDb<L> | CopyDb<L> | Deadline>
 ): Promise<A> =>
 	Effect.runPromise(effect.pipe(Deadline.within(Duration.seconds(30)), Effect.provide(db)))
 

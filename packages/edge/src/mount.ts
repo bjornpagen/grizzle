@@ -84,14 +84,14 @@ const clerkServices: Layer.Layer<Signature.Signature | HttpClient.HttpClient> = 
 	FetchHttpClient.layer
 )
 
-const workers = <Env>(
-	module: Endpoints<Query>,
-	handler: Handler<Query | Signature.Signature | HttpClient.HttpClient>,
+const workers = <Env, L extends string>(
+	module: Endpoints<L, Query<L>>,
+	handler: Handler<Query<L> | Signature.Signature | HttpClient.HttpClient>,
 	clerk: ClerkConfig<Env>,
 	host: WorkersHost<Env>
 ): Worker<Env> => {
 	const sla = Duration.millis(module.login.slaMillis)
-	const isolates = new Map<string, R.CloudflareIsolate>()
+	const isolates = new Map<string, R.CloudflareIsolate<L>>()
 	return {
 		fetch: (request, env, context) => {
 			const deployment = host.deployment(env)
@@ -130,12 +130,12 @@ const workers = <Env>(
 }
 
 /** A long-lived process's mount over its pools (built once, kept), every call within the login's SLA. */
-const pooled = <Env>(
-	module: Endpoints<Query>,
-	handler: Handler<Query | Signature.Signature | HttpClient.HttpClient>,
+const pooled = <Env, L extends string>(
+	module: Endpoints<L, Query<L>>,
+	handler: Handler<Query<L> | Signature.Signature | HttpClient.HttpClient>,
 	clerk: ClerkConfig<Env>,
 	env: Env,
-	pools: Layer.Layer<R.QueryDb | R.CopyDb>
+	pools: Layer.Layer<R.QueryDb<L> | R.CopyDb<L>>
 ): Mounted => {
 	const sla = Duration.millis(module.login.slaMillis)
 	const services = kept(pools.pipe(Layer.merge(clerkServices)))
@@ -166,9 +166,9 @@ interface MountedBy<Env> {
 }
 
 /** Each host's mount, by its kind. */
-const mounters = <Env>(
-	module: Endpoints<Query>,
-	handler: Handler<Query | Signature.Signature | HttpClient.HttpClient>,
+const mounters = <Env, L extends string>(
+	module: Endpoints<L, Query<L>>,
+	handler: Handler<Query<L> | Signature.Signature | HttpClient.HttpClient>,
 	clerk: ClerkConfig<Env>
 ): { readonly [K in keyof Hosts<Env>]: (host: Hosts<Env>[K]) => MountedBy<Env>[K] } => ({
 	workers: (host) => workers(module, handler, clerk, host),
@@ -211,8 +211,8 @@ const mounters = <Env>(
  * (`/.well-known/oauth-protected-resource` and the path, RFC 9728 §3.1), and the scopes every grant must hold; the
  * Clerk instance is their authorization server. Every MCP endpoint declares one, and a declaration naming none throws.
  */
-export const mount = <Env, K extends keyof Hosts<Env>>(
-	module: Endpoints<Query>,
+export const mount = <Env, K extends keyof Hosts<Env>, L extends string>(
+	module: Endpoints<L, Query<L>>,
 	options: {
 		readonly clerk: ClerkConfig<Env>
 		readonly mcpResources: { readonly [mcp: string]: ResourceDeclaration }
@@ -227,7 +227,7 @@ export const mount = <Env, K extends keyof Hosts<Env>>(
 	)
 	return mounters(
 		module,
-		handlerOf<Query | Signature.Signature | HttpClient.HttpClient>(module, options.mcpSettings, {
+		handlerOf<Query<L> | Signature.Signature | HttpClient.HttpClient>(module, options.mcpSettings, {
 			authorizationServer: options.clerk.issuer,
 			endpoints: options.mcpResources
 		}),

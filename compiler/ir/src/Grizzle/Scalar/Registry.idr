@@ -653,26 +653,12 @@ fnCongruence _ = Congruent
 public export
 data Leakproof = IsLeakproof | NotLeakproof
 
--- The built-in types whose comparison operators pg_proc marks leakproof.
+-- The built-in types whose comparison operators pg_proc marks leakproof: PgAxiom's `cmpCatalog`, whose every
+-- function AxLeakproofCatalog's probe reads.
 leakproofCmp : ScalarTy -> Bool
-leakproofCmp TyBool = True
-leakproofCmp TyInt2 = True
-leakproofCmp TyInt4 = True
-leakproofCmp TyInt8 = True
-leakproofCmp TyNatural = True
-leakproofCmp TyFloat4 = True
-leakproofCmp TyFloat8 = True
-leakproofCmp TyMoney = True
-leakproofCmp TyText = True
-leakproofCmp TyBytea = True
-leakproofCmp TySha256 = True
-leakproofCmp TyUuid = True
-leakproofCmp TyDate = True
-leakproofCmp TyTimestamp = True
-leakproofCmp TyInet = True
-leakproofCmp TyCidr = True
-leakproofCmp (TyEnum _ _) = True
-leakproofCmp _ = False
+leakproofCmp t = case cmpCatalog t of
+  LeakproofCmps _ => True
+  NotLeakproofCmps => False
 
 ||| pg_proc.proleakproof of the operator each function prints to (AxLeakproofCatalog): the comparisons of the
 ||| built-in scalar types are leakproof; anything that can raise an error on a value is not.

@@ -1,6 +1,6 @@
 ||| Prints every PostgreSQL assumption's test (`axiomTest`) as one canonical JSON text, for the runner that executes the
 ||| probes on stock PostgreSQL 19.0.
-module Main
+module AxiomProbes
 
 import Grizzle.Base.Prelude
 import Grizzle.Json

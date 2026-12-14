@@ -125,6 +125,28 @@ writeFileSync(
 run(join(root, "node_modules/.bin/tsc"), ["-p", "tsconfig.json"], consumer)
 report("the generated .g.ts type-checks against the packed declarations")
 
+copyFileSync(join(root, "scripts/boundary/access.ts"), join(consumer, "ts/access.ts"))
+writeFileSync(
+	join(consumer, "tsconfig.access.json"),
+	JSON.stringify({
+		compilerOptions: {
+			target: "esnext",
+			lib: ["esnext"],
+			module: "nodenext",
+			moduleResolution: "nodenext",
+			types: ["node"],
+			strict: true,
+			exactOptionalPropertyTypes: true,
+			noUncheckedIndexedAccess: true,
+			allowImportingTsExtensions: true,
+			noEmit: true
+		},
+		files: ["ts/access.ts"]
+	})
+)
+run(join(root, "node_modules/.bin/tsc"), ["-p", "tsconfig.access.json"], consumer)
+report("a call by a principal its program does not serve does not type-check (scripts/boundary/access.ts)")
+
 /** A module's tokens: its text with comments, whitespace, semicolons and `import type`'s `type` gone. */
 const tokens = (text: string): string =>
 	text

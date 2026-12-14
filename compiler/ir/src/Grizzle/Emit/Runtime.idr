@@ -118,6 +118,8 @@ data RMember : Nat -> Type where
   WireArray       : RMember 1
   ||| `R.json.decode(maxBytes, build)`: a JSON reader under the input's byte budget.
   JsonDecode      : RMember 2
+  ||| `R.json.claims(maxBytes, build)`: a role's claims read from a verified session's payload, or the claim refused.
+  JsonClaims      : RMember 2
   ||| `R.json.object(entries)`.
   JsonObject      : RMember 1
   ||| `R.json.list(items)`.
@@ -164,6 +166,7 @@ memberRef KitVerdictOf    = (Runtime, ["kit", "verdictOf"])
 memberRef (WireRead t)    = (Runtime, ["wire", readName t])
 memberRef WireArray       = (Runtime, ["wire", "array"])
 memberRef JsonDecode      = (Runtime, ["json", "decode"])
+memberRef JsonClaims      = (Runtime, ["json", "claims"])
 memberRef JsonObject      = (Runtime, ["json", "object"])
 memberRef JsonList        = (Runtime, ["json", "list"])
 memberRef JsonSumOf       = (Runtime, ["json", "sumOf"])
@@ -322,18 +325,18 @@ methodName JPageBidirectional = "pageBidirectional"
 ||| A type of `R` or `E`, by its number of type arguments.
 public export
 data RType : Nat -> Type where
-  TyRead      : RType 3
-  TyPage      : RType 4
-  TyWrite     : RType 4
-  TyLoad      : RType 4
-  TyWatch     : RType 3
+  TyRead      : RType 4
+  TyPage      : RType 5
+  TyWrite     : RType 5
+  TyLoad      : RType 5
+  TyWatch     : RType 4
   TyLogin     : RType 2
-  TyRole      : RType 2
+  TyRole      : RType 3
   TyPattern   : RType 1
-  TyQueryDb   : RType 0
+  TyQueryDb   : RType 1
   TyDeadline  : RType 0
   TyAdmin     : RType 0
-  TyEndpoints : RType 1
+  TyEndpoints : RType 2
 
 export
 typeRef : RType n -> (Import, String)
@@ -398,7 +401,7 @@ allMembers : List SurfaceEntry
 allMembers =
   [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitSum, member KitComposite, member KitEncode
   , member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member WireArray
-  , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonPage
+  , member JsonDecode, member JsonClaims, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, value DetailKeys ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
   ++ bounded EncodeKit ++ map (\t => method EncodeKit (MScalar t (EveryScalar EncodeNotCopy))) allFixed

@@ -125,14 +125,22 @@ export interface LiveSpec<I> {
 }
 
 /**
- * A read: one statement in one READ ONLY transaction. Needs QueryDb. `R` names the roles that may run it. `decode`
- * reads every row into the output: the row itself for cardinality `One` (exactly one row, else a defect), the rows
- * in result-key order for `Many`.
+ * Who may run a program: `R` names the roles that may, `L` the logins that serve it (each holding one of them), both
+ * invariant, so a program's value never widens to admit another role or login.
  */
-export interface Read<I, O, R extends string> {
+export interface Served<R extends string, L extends string> {
+	readonly roles: ReadonlyArray<R>
+	readonly logins: ReadonlyArray<L>
+}
+
+/**
+ * A read: one statement in one READ ONLY transaction. Needs its principal's login's QueryDb. `decode` reads every row
+ * into the output: the row itself for cardinality `One` (exactly one row, else a defect), the rows in result-key
+ * order for `Many`.
+ */
+export interface Read<I, O, in out R extends string, in out L extends string> extends Served<R, L> {
 	readonly tag: "Read"
 	readonly name: string
-	readonly roles: ReadonlyArray<R>
 	readonly prepared: Prepared<I>
 	readonly cardinality: Cardinality
 	readonly decode: (rows: ReadonlyArray<Cells>) => O
@@ -200,11 +208,11 @@ export type PageForm<I> =
 			readonly at: Prepared<PageCall<I>>
 	  }
 
-/** A keyset page. Needs QueryDb. */
-export interface Page<I, Row, F extends PageFormTag, R extends string> {
+/** A keyset page. Needs its principal's login's QueryDb. */
+export interface Page<I, Row, F extends PageFormTag, in out R extends string, in out L extends string>
+	extends Served<R, L> {
 	readonly tag: "Page"
 	readonly name: string
-	readonly roles: ReadonlyArray<R>
 	readonly form: Extract<PageForm<I>, { readonly tag: F }>
 	readonly decode: (cells: Cells) => Row
 	readonly cursorOf: (row: Row) => string
@@ -222,10 +230,10 @@ export interface PageOf<Row> {
  * the role's writer role. Its locks, strata, maintenance, constraint checks and per-statement advice are the
  * function's; its one row is the read-back, a content-addressed composite. Needs QueryDb.
  */
-export interface Write<I, O, K extends string, R extends string> {
+export interface Write<I, O, K extends string, in out R extends string, in out L extends string>
+	extends Served<R, L> {
 	readonly tag: "Write"
 	readonly name: string
-	readonly roles: ReadonlyArray<R>
 	/** Each role's call: each role's writer role owns its own function, with that role's row security. */
 	readonly calls: RoleCalls<I, R>
 	/** The outcome, from the call's rows. */
@@ -237,10 +245,10 @@ export interface Write<I, O, K extends string, R extends string> {
 export type RoleCalls<I, R extends string> = { readonly [Name in R]: Prepared<I> }
 
 /** A load: COPY into each staging table, then one call of its apply function (`a_…`), in one transaction. */
-export interface Load<I, O, K extends string, R extends string> {
+export interface Load<I, O, K extends string, in out R extends string, in out L extends string>
+	extends Served<R, L> {
 	readonly tag: "Load"
 	readonly name: string
-	readonly roles: ReadonlyArray<R>
 	readonly stagingTables: NonEmpty<StagingTable<I>>
 	/** Each role's apply call. */
 	readonly calls: RoleCalls<I, R>
@@ -249,10 +257,9 @@ export interface Load<I, O, K extends string, R extends string> {
 }
 
 /** A live read: a keyed snapshot handed over to the installation's replication stream. Needs a live leader. */
-export interface Watch<I, Row, R extends string> {
+export interface Watch<I, Row, in out R extends string, in out L extends string> extends Served<R, L> {
 	readonly tag: "Watch"
 	readonly name: string
-	readonly roles: ReadonlyArray<R>
 	/**
 	 * One READ COMMITTED statement answering the watch's rows in result-key order, one row a row, read whole again
 	 * when the leader invalidates every key (live/handoff.ts Everything).
@@ -296,19 +303,35 @@ export interface VerifyCase {
 }
 
 /**
- * A role: its name, the PostgreSQL role its calls run as (`SET ROLE` in the prologue; NOLOGIN, granted to the login),
- * the decoder of its typed claims from a verified Clerk token's payload, and the claims' canonical JSON, which the
- * prologue puts in `grizzle_r.claims` for the role's policies.
+ * A role's claims decoded from a verified session's payload: its typed claims, or the claim it refused (the path of
+ * the claim, its source member first, and what was wrong), before any I/O.
  */
-export interface Role<Name extends string, C> {
+export type Admitted<C> =
+	| { readonly tag: "Admitted"; readonly claims: C }
+	| {
+			readonly tag: "AccessRefused"
+			readonly cause: { readonly tag: "Claim"; readonly path: ReadonlyArray<string>; readonly fault: string }
+	  }
+
+/**
+ * A role of login `L`: its name, the PostgreSQL role its calls run as (`SET ROLE` in the prologue; NOLOGIN, granted to
+ * the login), the decoder of its typed claims from a verified Clerk token's payload, and the claims' canonical JSON,
+ * which the prologue puts in `grizzle_r.claims` for the role's policies.
+ */
+export interface Role<L extends string, Name extends string, C> {
+	readonly login: L
 	readonly name: Name
 	readonly dbRole: string
-	readonly claims: (payload: JsonObject) => Encoded<C>
+	readonly claims: (payload: JsonObject) => Admitted<C>
 	readonly json: (claims: C) => string
 }
 
-/** Who a call runs as: a role and its claims' JSON. Made only by `principal` (run.ts) from a role and typed claims. */
-export interface Principal<Name extends string> {
+/**
+ * Who a call runs as: a role of login `L` and its claims' JSON. Made only by `principal` and `admit` (run.ts) from a
+ * login's role, so a call of it needs that login's session (`QueryDb<L>`, `CopyDb<L>`).
+ */
+export interface Principal<L extends string, Name extends string> {
+	readonly login: L
 	readonly role: Name
 	readonly dbRole: string
 	readonly claims: string

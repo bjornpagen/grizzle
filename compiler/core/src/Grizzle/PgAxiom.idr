@@ -8,7 +8,9 @@
 module Grizzle.PgAxiom
 
 import Data.List
+import Data.Vect
 import Grizzle.Base.Prelude
+import Grizzle.Types
 
 %default total
 
@@ -157,7 +159,7 @@ data PgAxiomId : Type where
   AxFkImplicitLockMode : PgAxiomId
   ||| Row security applies a policy's USING and WITH CHECK expressions per command as documented.
   AxRlsSemantics : PgAxiomId
-  ||| The operators the scalar registry marks leakproof are leakproof in `pg_proc`.
+  ||| The comparisons the scalar registry marks leakproof (`cmpCatalog`'s families) are leakproof in `pg_proc`.
   AxLeakproofCatalog : PgAxiomId
   ||| A composite or array value's text form is `record_out`'s and `array_out`'s, quoting as documented.
   AxCompositeArrayText : PgAxiomId
@@ -294,6 +296,123 @@ allPgAxiomsAtIndex AxExclusionArbitration = Refl
 allPgAxiomsAtIndex AxCanonicalLockBytes = Refl
 allPgAxiomsAtIndex AxPartialIndexPredicate = Refl
 allPgAxiomsAtIndex AxCheckPerRow = Refl
+
+------------------------------------------------------------------------------
+-- The leakproof comparisons (AxLeakproofCatalog)
+------------------------------------------------------------------------------
+
+||| A family of built-in comparison functions: one type's six (`=`, `<>`, `<`, `<=`, `>`, `>=`), each of which
+||| pg_proc marks leakproof. The scalar registry relies on exactly these (`cmpCatalog`), and AxLeakproofCatalog's probe
+||| reads every function of every family, so no comparison is called leakproof that pg_proc does not mark so.
+public export
+data CmpFamily
+  = CmpBool | CmpInt2 | CmpInt4 | CmpInt8 | CmpFloat4 | CmpFloat8 | CmpCash | CmpText | CmpBytea | CmpUuid | CmpDate
+  | CmpTimestamptz | CmpNetwork
+
+||| A family's six functions, as pg_proc names them: `=`, `<>`, `<`, `<=`, `>`, `>=`.
+public export
+familyProcs : CmpFamily -> Vect 6 String
+familyProcs CmpBool = ["booleq", "boolne", "boollt", "boolle", "boolgt", "boolge"]
+familyProcs CmpInt2 = ["int2eq", "int2ne", "int2lt", "int2le", "int2gt", "int2ge"]
+familyProcs CmpInt4 = ["int4eq", "int4ne", "int4lt", "int4le", "int4gt", "int4ge"]
+familyProcs CmpInt8 = ["int8eq", "int8ne", "int8lt", "int8le", "int8gt", "int8ge"]
+familyProcs CmpFloat4 = ["float4eq", "float4ne", "float4lt", "float4le", "float4gt", "float4ge"]
+familyProcs CmpFloat8 = ["float8eq", "float8ne", "float8lt", "float8le", "float8gt", "float8ge"]
+familyProcs CmpCash = ["cash_eq", "cash_ne", "cash_lt", "cash_le", "cash_gt", "cash_ge"]
+familyProcs CmpText = ["texteq", "textne", "text_lt", "text_le", "text_gt", "text_ge"]
+familyProcs CmpBytea = ["byteaeq", "byteane", "bytealt", "byteale", "byteagt", "byteage"]
+familyProcs CmpUuid = ["uuid_eq", "uuid_ne", "uuid_lt", "uuid_le", "uuid_gt", "uuid_ge"]
+familyProcs CmpDate = ["date_eq", "date_ne", "date_lt", "date_le", "date_gt", "date_ge"]
+familyProcs CmpTimestamptz = ["timestamptz_eq", "timestamptz_ne", "timestamptz_lt", "timestamptz_le", "timestamptz_gt", "timestamptz_ge"]
+familyProcs CmpNetwork = ["network_eq", "network_ne", "network_lt", "network_le", "network_gt", "network_ge"]
+
+||| Every family, each at its own index (`allCmpFamiliesAtIndex`).
+public export
+allCmpFamilies : List CmpFamily
+allCmpFamilies =
+  [ CmpBool, CmpInt2, CmpInt4, CmpInt8, CmpFloat4, CmpFloat8, CmpCash, CmpText, CmpBytea, CmpUuid, CmpDate
+  , CmpTimestamptz, CmpNetwork ]
+
+public export
+cmpFamilyIndex : CmpFamily -> Nat
+cmpFamilyIndex CmpBool = 0
+cmpFamilyIndex CmpInt2 = 1
+cmpFamilyIndex CmpInt4 = 2
+cmpFamilyIndex CmpInt8 = 3
+cmpFamilyIndex CmpFloat4 = 4
+cmpFamilyIndex CmpFloat8 = 5
+cmpFamilyIndex CmpCash = 6
+cmpFamilyIndex CmpText = 7
+cmpFamilyIndex CmpBytea = 8
+cmpFamilyIndex CmpUuid = 9
+cmpFamilyIndex CmpDate = 10
+cmpFamilyIndex CmpTimestamptz = 11
+cmpFamilyIndex CmpNetwork = 12
+
+public export
+familyAt : Nat -> List CmpFamily -> Lookup CmpFamily
+familyAt _ [] = Missing
+familyAt 0 (f :: _) = Found f
+familyAt (S i) (_ :: fs) = familyAt i fs
+
+||| Each family stands in `allCmpFamilies` at its own index, so the probe reads every family's functions.
+export
+0 allCmpFamiliesAtIndex : (f : CmpFamily) -> familyAt (cmpFamilyIndex f) Grizzle.PgAxiom.allCmpFamilies = Found f
+allCmpFamiliesAtIndex CmpBool = Refl
+allCmpFamiliesAtIndex CmpInt2 = Refl
+allCmpFamiliesAtIndex CmpInt4 = Refl
+allCmpFamiliesAtIndex CmpInt8 = Refl
+allCmpFamiliesAtIndex CmpFloat4 = Refl
+allCmpFamiliesAtIndex CmpFloat8 = Refl
+allCmpFamiliesAtIndex CmpCash = Refl
+allCmpFamiliesAtIndex CmpText = Refl
+allCmpFamiliesAtIndex CmpBytea = Refl
+allCmpFamiliesAtIndex CmpUuid = Refl
+allCmpFamiliesAtIndex CmpDate = Refl
+allCmpFamiliesAtIndex CmpTimestamptz = Refl
+allCmpFamiliesAtIndex CmpNetwork = Refl
+
+||| A scalar type's comparisons: a family pg_proc marks leakproof, or not leakproof. numeric's and an enum's are not
+||| (numeric_eq and enum_eq are proleakproof = f in PostgreSQL 19.0), nor are a range's, a vector's, a search
+||| document's, a refinement's, a sum's or a set's, which grizzle does not decide here.
+public export
+data CmpCatalog = LeakproofCmps CmpFamily | NotLeakproofCmps
+
+public export
+cmpCatalog : ScalarTy -> CmpCatalog
+cmpCatalog TyBool = LeakproofCmps CmpBool
+cmpCatalog TyInt2 = LeakproofCmps CmpInt2
+cmpCatalog TyInt4 = LeakproofCmps CmpInt4
+cmpCatalog TyInt8 = LeakproofCmps CmpInt8
+cmpCatalog TyNatural = LeakproofCmps CmpInt8
+cmpCatalog TyFloat4 = LeakproofCmps CmpFloat4
+cmpCatalog TyFloat8 = LeakproofCmps CmpFloat8
+cmpCatalog TyMoney = LeakproofCmps CmpCash
+cmpCatalog TyDate = LeakproofCmps CmpDate
+cmpCatalog TyTimestamp = LeakproofCmps CmpTimestamptz
+cmpCatalog TyUuid = LeakproofCmps CmpUuid
+cmpCatalog TyBytea = LeakproofCmps CmpBytea
+cmpCatalog TySha256 = LeakproofCmps CmpBytea
+cmpCatalog TyInet = LeakproofCmps CmpNetwork
+cmpCatalog TyCidr = LeakproofCmps CmpNetwork
+cmpCatalog TyText = LeakproofCmps CmpText
+cmpCatalog (TyNumeric _) = NotLeakproofCmps
+cmpCatalog (TyEnum _ _) = NotLeakproofCmps
+cmpCatalog (TyRange _) = NotLeakproofCmps
+cmpCatalog (TyVector _) = NotLeakproofCmps
+cmpCatalog (TySearch _) = NotLeakproofCmps
+cmpCatalog (TyRefinement _) = NotLeakproofCmps
+cmpCatalog (TySum _) = NotLeakproofCmps
+cmpCatalog (TySet _) = NotLeakproofCmps
+
+||| Every function of every family, quoted as SQL text literals, separated by commas.
+leakproofProcsSql : String
+leakproofProcsSql =
+  fastConcat (intersperse ", " (map (\p => "'" ++ p ++ "'") (concatMap (toList . familyProcs) allCmpFamilies)))
+
+||| The number of functions the probe reads.
+leakproofProcCount : Nat
+leakproofProcCount = 6 * length allCmpFamilies
 
 ------------------------------------------------------------------------------
 -- Using an assumption
@@ -694,7 +813,8 @@ axiomTest AxRlsSemantics = Probed
 axiomTest AxLeakproofCatalog = Probed
   "src/include/catalog/pg_proc.dat proleakproof; src/backend/optimizer/util/clauses.c contain_leaked_vars"
   (ResultProbe []
-    "SELECT bool_and(proleakproof) FROM pg_proc WHERE oid IN ('int4eq'::regproc, 'int8eq'::regproc, 'texteq'::regproc, 'int4lt'::regproc, 'int8lt'::regproc)"
+    ("SELECT count(*) FILTER (WHERE proleakproof) = " ++ show leakproofProcCount
+      ++ " FROM pg_proc WHERE oid = ANY (ARRAY[" ++ leakproofProcsSql ++ "]::regproc[])")
     "t")
 axiomTest AxCompositeArrayText = Probed
   "src/backend/utils/adt/rowtypes.c record_out; src/backend/utils/adt/arrayfuncs.c array_out"

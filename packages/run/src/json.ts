@@ -17,7 +17,7 @@ import {
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { type Checked, checkedWithin, keyPart, refuse, refusing } from "#run/kit.ts"
-import type { BidirectionalFrom, Edge, Encoded, PageOf, PageRequest } from "#run/program.ts"
+import type { Admitted, BidirectionalFrom, Edge, Encoded, PageOf, PageRequest } from "#run/program.ts"
 import * as wire from "#run/wire.ts"
 
 type Path = ReadonlyArray<string>
@@ -199,6 +199,17 @@ const startOf = (json: Json): { readonly tag: string; readonly cursor: () => str
 /** Reads `build`'s value from JSON under a budget of `maxBytes` input bytes; the first refusal answers InputRefused. */
 export const decode = <A>(maxBytes: number, build: (c: JsonCheck) => A): Encoded<A> =>
 	refusing(maxBytes, (budget) => readerOf(checkedWithin(budget)), build)
+
+/**
+ * A role's claims read from a verified session's payload under a budget of `maxBytes`: the claims, or the first claim
+ * refused, at its path (the claim's source member first), as the role's AccessRefused cause.
+ */
+export const claims = <C>(maxBytes: number, build: (c: JsonCheck) => C): Admitted<C> => {
+	const read = decode(maxBytes, build)
+	return read.tag === "Encoded"
+		? { tag: "Admitted", claims: read.value }
+		: { tag: "AccessRefused", cause: { tag: "Claim", path: read.fault.path, fault: read.fault.fault } }
+}
 
 /** The JSON of each scalar of an output. */
 export const of = Object.freeze({

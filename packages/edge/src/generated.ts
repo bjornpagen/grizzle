@@ -1,6 +1,6 @@
 import type * as R from "@bjornpagen/grizzle-run"
 import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
-import type { Effect } from "effect"
+import type { Effect, Result } from "effect"
 import type { CallError } from "#edge/errors.ts"
 
 /**
@@ -13,8 +13,8 @@ import type { CallError } from "#edge/errors.ts"
  * PROVISIONAL (lane NEXT-EDGE's half of the generated-module contract, beside NEXT-RUN's docs/generated-module.md):
  * C-EMIT's Grizzle.Emit.Http and Grizzle.Emit.Mcp print this shape; a change to it is made here and in that document together.
  */
-export interface Endpoints<S> {
-	readonly login: R.Login<string, unknown>
+export interface Endpoints<L extends string, S> {
+	readonly login: R.Login<L, unknown>
 	readonly http: ReadonlyArray<HttpEndpoint<S>>
 	readonly mcp: ReadonlyArray<McpEndpoint>
 }
@@ -26,8 +26,8 @@ export interface Endpoints<S> {
  * most bytes its body may hold, and `authorize`.
  *
  * `authorize` is the endpoint's whole typed path, printed by the engine so the edge calls nothing at an unknown type:
- * a verified session's payload to the role's claims (`role.claims`, refused as `InputRefused`, which the edge answers
- * as `forbidden`), and with them the call, its principal fixed (R.principal): the body's JSON to the program's input
+ * a verified session's payload admitted as the role (R.admit: its claims decoded, or AccessRefused naming the claim,
+ * which the edge answers 403), and with it the call, its principal fixed: the body's JSON to the program's input
  * (refused as R.InputRefused, with the member's path), the program run (R.read, R.page or R.write), its output to JSON.
  */
 export interface HttpEndpoint<S> {
@@ -43,7 +43,7 @@ export interface HttpEndpoint<S> {
 	readonly inputSchema: JsonObject
 	readonly outputSchema: JsonObject
 	readonly maxBodyBytes: number
-	readonly authorize: (payload: JsonObject) => R.Encoded<EndpointCall<S>>
+	readonly authorize: (payload: JsonObject) => Result.Result<EndpointCall<S>, R.AccessRefused>
 }
 
 /**
