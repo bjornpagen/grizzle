@@ -268,7 +268,13 @@ export const GENERIC_RULES = {
 		"typescript/no-unnecessary-type-arguments": "error",
 		"typescript/no-unnecessary-type-constraint": "error",
 		"typescript/no-unnecessary-type-conversion": "error",
-		"typescript/no-unnecessary-type-parameters": "error",
+		/**
+		 * Off: it counts a class's type parameter used once in its signature as unnecessary, but a class's parameter is
+		 * part of its instance type, so one use relates every instance's type to that member (`class Refused<C> extends
+		 * Data.TaggedError("Refused")<{ code: C }>`, a method's `read(c: C)`), which is what a generic class is for. It
+		 * guesses at what the types prove; the typecheck proves it.
+		 */
+		"typescript/no-unnecessary-type-parameters": "off",
 		"typescript/no-unsafe-argument": "error",
 		"typescript/no-unsafe-assignment": "error",
 		"typescript/no-unsafe-call": "error",

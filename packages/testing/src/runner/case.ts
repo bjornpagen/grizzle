@@ -774,12 +774,12 @@ const guarded = <E, R>(
 						work,
 						deadlineBound(deadline)
 					).pipe(
-						Effect.map((guarded): Settled =>
-							guarded.kind === "ended"
-								? guarded.value
+						Effect.map((end): Settled =>
+							end.kind === "ended"
+								? end.value
 								: {
 										kind: "hung",
-										overrun: guarded.overrun,
+										overrun: end.overrun,
 										waitedOn: waitedOnNow(),
 										within: spans.innermost()
 									}

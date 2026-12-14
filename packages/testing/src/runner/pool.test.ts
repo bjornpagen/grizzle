@@ -421,8 +421,8 @@ export const lostNamesItsLeg = property.exhaust(finite(silenceSpace), {
 		},
 		{
 			file: "packages/testing/src/runner/pool.ts",
-			original: "${overrunText(ending.overrun)}; ${ending.spentBy}`",
-			replacement: "${overrunText(ending.overrun)}`",
+			original: `\${overrunText(ending.overrun)}; \${ending.spentBy}\``,
+			replacement: `\${overrunText(ending.overrun)}\``,
 			why: "A worker ended past its CPU bound is reported by the total its tree spent alone, as it was, so a report cannot say which thread or process spent it: a worker ended at 16.0 s of CPU against its readying budget of 16.0 s, readying alone 0.1 to 0.5 s, named nothing of it (pool.test.ts workersTakeTheirPlaces on N-PIPE's tc-check5, 2026-12-14); the property fails."
 		},
 		{

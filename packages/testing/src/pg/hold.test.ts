@@ -351,7 +351,7 @@ export const aLastHoldsEndUnderARestartStopsItsMember = property.exhaust(finite(
 	kills: [
 		{
 			file: "packages/testing/src/pg/hold.ts",
-			original: '\t\t\t\t"-p",\n\t\t\t\t`Requisite=${leaseOf(name)}`,\n',
+			original: `\t\t\t\t"-p",\n\t\t\t\t\`Requisite=\${leaseOf(name)}\`,\n`,
 			replacement: "",
 			why: "The member's restart does not hold its lease, as it did not: the last hold's end asks systemd to stop the lease while the member's job runs, a transaction systemd refuses as destructive and never asks again, so the lease stays active and its member running for good (nine leases in the account's journal, 2026-12-12 to 12-14); the property fails, the member left running and its lease active."
 		}
