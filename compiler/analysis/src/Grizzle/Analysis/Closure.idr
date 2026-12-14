@@ -211,14 +211,16 @@ data Polarity : Type where
   Positive : Polarity
   Negated : Polarity
 
-||| A match region: its atoms, the equalities its selection states, and every other term its consumers ask about (its
-||| output and order terms), interned so their classes exist.
+||| A match region: its atoms, the equalities its selection states, every other term its consumers ask about (its
+||| output and order terms), and the operands of each order comparison its selection states (`<`, `<=`, `>`, `>=`:
+||| a range one operand's value bounds the other's), all interned so their classes exist; a comparison merges nothing.
 public export
 record Region (0 r : Roster) where
   constructor MkRegion
   atoms : List (RegionAtom r)
   equalities : List ((Term r), (Term r))
   mentioned : List (Term r)
+  ranges : List ((Term r), (Term r))
 
 ||| What binds a class for one evaluation of the region: a fixed term, or nothing. A class holding several fixed terms
 ||| takes the first of a constant, a parameter, a claim and an outer column (`fixedRank`); any of them fixes the class
@@ -457,6 +459,8 @@ record RegionFacts (0 r : Roster) where
   atomInfos : List (AtomInfo r)
   ||| Each term the region mentions, in order, with the node interning gave it.
   headNodes : List ((Term r), Bits32)
+  ||| Each order comparison's operands, as their nodes.
+  rangeNodes : List (Bits32, Bits32)
   closed : DisjointSet
   nodeCount : Bits32
   bounds : TotalMap Bits32 (Fixed r)
@@ -538,8 +542,9 @@ usersOfNodes us = foldl add emptyMap (concatMap keyUses us)
     add m (n, u) = let (c, us) = mapGetOr (0, []) n m in insertMap n (S c, u :: us) m
 
 ||| Closes interned pairs over the interned region.
-closeInterned : (Region r) -> List (AtomInfo r) -> List ((Term r), Bits32) -> List (Bits32, Bits32) -> (Interner r) -> (Closed r)
-closeInterned reg infos heads pairs it =
+closeInterned : (Region r) -> List (AtomInfo r) -> List ((Term r), Bits32) -> List (Bits32, Bits32) -> List (Bits32, Bits32) -> (Interner r)
+             -> (Closed r)
+closeInterned reg infos heads pairs ranges it =
   let nodes = map (\(t, n) => (n, t)) (mapToList it.nodeOf)
       users = keyUsers infos
       cc0 = MkCc disjointSet emptyMap (usersOfNodes users) emptyMap
@@ -550,7 +555,7 @@ closeInterned reg infos heads pairs it =
         BoundsClash l rgt => ClosedEmpty l rgt
         BoundsOk bs =>
           let (byIx, on) = indexRules (rulesOf root infos)
-           in ClosedFacts (MkRegionFacts reg it.nodeOf infos heads cc.forest it.nextNode bs byIx on)
+           in ClosedFacts (MkRegionFacts reg it.nodeOf infos heads ranges cc.forest it.nextNode bs byIx on)
 
 ||| Closes a region (see the module header).
 closeRegion : (Region r) -> (Closed r)
@@ -572,8 +577,9 @@ closeRegion reg =
     closeValid =
       let (infos, it0) = internAtoms reg.atoms
           (heads, it1) = internAll reg.mentioned it0
-          (pairs, it2) = internPairs reg.equalities it1 in
-      closeInterned reg infos heads pairs it2
+          (pairs, it2) = internPairs reg.equalities it1
+          (ranges, it3) = internPairs reg.ranges it2 in
+      closeInterned reg infos heads pairs ranges it3
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Reading the facts
@@ -761,6 +767,13 @@ equalitiesOf _ [] = []
 equalitiesOf atoms (c :: cs) = case equalityRead c of
   EqualityOf a b => (termOfExpr atoms a, termOfExpr atoms b) :: equalitiesOf atoms cs
   NotAnEquality  => equalitiesOf atoms cs
+
+||| The operands of each order comparison a region's conjuncts state (`<`, `<=`, `>`, `>=` at one type), in order.
+rangesOf : Atoms {r} renv cenv out -> List (Expr out TyBool) -> List ((Term r), (Term r))
+rangesOf _ [] = []
+rangesOf atoms (c :: cs) = case comparisonRead c of
+  ComparisonOf a b => (termOfExpr atoms a, termOfExpr atoms b) :: rangesOf atoms cs
+  NotAComparison => rangesOf atoms cs
 
 ||| The terms a region's head states, in attribute order.
 headTermsOf : Atoms {r} renv cenv out -> Proj out fs -> List (Term r)
@@ -1096,6 +1109,7 @@ closedOf _ (KeyPastArity _ _) =
 regionOf : Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> (Region r)
 regionOf atoms sel p =
   MkRegion (map atomOfView (viewAtoms atoms)) (equalitiesOf atoms (concatMap conjuncts sel)) (headTermsOf atoms p)
+           (rangesOf atoms (concatMap conjuncts sel))
 
 ||| The closure of one match region of `q`, at its path: for a pass that walks `q` itself (a Join where a rule stands,
 ||| at `AtRoot` of the Join's own term, or a region a structural walk reaches). The same facts `decompose` gives there.
@@ -1292,6 +1306,19 @@ columnsIn fs s a = map fst (filter (\(_, c) => memberOf c s) (zip (range32 0 (at
 export
 fixedColumns : Facts {r} q at -> (given : List (ClassAt {r} q at)) -> AtomAt {r} q at -> List Bits32
 fixedColumns fs given a = columnsIn fs (availableFrom fs given) a
+
+||| The columns of atom `a` an order comparison bounds by a value available from `given` (and the bound classes)
+||| before `a` is read: the columns an index seek on `a` can range over after its equality prefix.
+export
+rangedColumns : Facts {r} q at -> (given : List (ClassAt {r} q at)) -> AtomAt {r} q at -> List Bits32
+rangedColumns fs@(MkFacts f _ _) given a =
+  let avail = availableFrom fs given
+      cols = zip (range32 0 (atomOf a).arity) (columnClasses fs a)
+      classAt = \n => MkClassAt {q} {at} (classOfNode f n)
+      isColumn = \x => any (\(_, k) => k == classAt x) cols
+      bounds = \x, y => andB (isColumn x) (memberOf (classAt y) avail)
+      ranged = concatMap (\(x, y) => the (List (ClassAt {r} q at)) ((if bounds x y then [classAt x] else []) ++ (if bounds y x then [classAt y] else []))) f.rangeNodes
+   in map fst (filter (\(_, k) => elem k ranged) cols)
 
 ||| The columns of atom `a` that `given` (and the bound classes) determine, under every key.
 export

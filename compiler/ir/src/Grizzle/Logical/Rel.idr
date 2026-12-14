@@ -924,6 +924,23 @@ equalityRead : Expr ctx tp -> EqualityRead ctx
 equalityRead (EApply (FnCompare CmpEq _) (ArgCons a (ArgCons b ArgNil))) = EqualityOf a b
 equalityRead _ = NotAnEquality
 
+||| A conjunct read as an order comparison (`<`, `<=`, `>`, `>=` at one type: a range one operand bounds the other
+||| by), with its two operands, or another conjunct.
+public export
+data ComparisonRead : List (Heading r) -> Type where
+  ComparisonOf    : {0 t : (ScalarTy r)} -> Expr {r} ctx t -> Expr ctx t -> ComparisonRead ctx
+  NotAComparison : ComparisonRead ctx
+
+||| A conjunct read as an order comparison (Analysis.Closure's ranges, a seek's range), read here where the
+||| registry's signatures reduce.
+export
+comparisonRead : Expr ctx tp -> ComparisonRead ctx
+comparisonRead (EApply (FnCompare CmpLt _) (ArgCons a (ArgCons b ArgNil))) = ComparisonOf a b
+comparisonRead (EApply (FnCompare CmpLe _) (ArgCons a (ArgCons b ArgNil))) = ComparisonOf a b
+comparisonRead (EApply (FnCompare CmpGt _) (ArgCons a (ArgCons b ArgNil))) = ComparisonOf a b
+comparisonRead (EApply (FnCompare CmpGe _) (ArgCons a (ArgCons b ArgNil))) = ComparisonOf a b
+comparisonRead _ = NotAComparison
+
 -- An equality conjunct: the registry's `=` at one type, its two operands.
 equalityOf : (n : Nat) -> Expr {r} ctx tp -> Lookup ((ViewTerm r), (ViewTerm r))
 equalityOf n (EApply (FnCompare CmpEq _) (ArgCons a (ArgCons b ArgNil))) = Found (viewTerm n a, viewTerm n b)

@@ -225,7 +225,7 @@ occurrenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++
     shape : SeekShape -> String
     shape KeySeek = "key"
     shape PrefixSeek = "prefix"
-    shape AnchoredSeek = "anchored"
+    shape RangeSeek = "range"
     shape FilteredSeek = "filtered"
     shape IndexWalk = "walk"
     probe : Probe {r} p -> String
@@ -630,6 +630,38 @@ nestedChecks (MkPlannedReads rs names _) =
                     else [nested ++ " reads its relations otherwise than " ++ flat ++ ": " ++ show n.occurrences ++ " against " ++ show f.occurrences]
       _ => [nested ++ " and " ++ flat ++ " are not each planned once"]
 
+-- The range fixture's checks (metis analytics' LearnerStageDay over a school-day span, R4-NEST): stagesInSpan binds
+-- subject and grade by equality and ranges schoolDay between two scalar parameters; stagesInSpans ranges it between the
+-- columns of each row of a relation parameter of spans. The bound: one index descent per span, its rows the span's
+-- alone, O(log n + rows) a span: an index (subject, grade, schoolDay) drafted for the range, each read seeking it as a
+-- range seek (the comparison its index condition, no filter), the spans read on the outer side of a nested loop whose
+-- inner side is that seek. It fails on no such index, a seek of another shape or index, or the spans not driving.
+rangeChecks : Planned -> List String
+rangeChecks (MkPlannedReads rs names _) =
+  (if sort (map (\rg => rg.name) rs) == sort (map programNamed ["stagesInSpan", "stagesInSpans"]) then []
+     else ["the reads planned are " ++ show (map (\rg => rg.name) rs)])
+  ++ (if isNil ranged then ["no index of LearnerStageDay ranges schoolDay after subject and grade: " ++ show (map (\f => (f.rel, f.cols)) names)] else [])
+  ++ concatMap seeks rs
+  ++ (case filter (\rg => rg.name == programNamed "stagesInSpans") rs of
+        [rg] => (if any (isPrefixOf "rows scan") rg.occurrences then [] else [rg.name ++ ": its spans are not read: " ++ show rg.occurrences])
+                ++ (if any (\k => any (\ix => elem (printItem (IndexScanItem (target k) ix)) rg.items) ranged
+                                  && any (\it => isPrefixOf "NESTED_LOOP_PLAIN(" it && inner (identText (aliasIdent (MkOccId k))) it) rg.items) [0, 1]
+                      then [] else [rg.name ++ ": the range seek is not the inner side of a nested loop over the spans: " ++ rg.advice])
+        _ => ["stagesInSpans is not planned once"])
+  where
+    programNamed : String -> String
+    programNamed n = "school_reader_app_reader_" ++ n
+    -- LearnerStageDay's heading: grade 0, learner 1, schoolDay 2, stage 3, subject 4
+    ranged : List QualIdent
+    ranged = map (.ident) (filter (\f => andB (f.rel == "LearnerStageDay") (elem (take 3 f.cols) (the (List (List Bits32)) [[0, 4, 2], [4, 0, 2]]))) names)
+    inner : String -> String -> Bool
+    inner alias it = isInfixOf (alias ++ " ") it || isInfixOf (alias ++ ")") it
+    seeks : Read -> List String
+    seeks rg = case filter (isPrefixOf "own LearnerStageDay ") rg.occurrences of
+      [o] => if any (\ix => isPrefixOf ("own LearnerStageDay seek " ++ identText ix.name ++ " range ") o) ranged then []
+             else [rg.name ++ ": LearnerStageDay is not one range seek of its ranged index: " ++ o]
+      os => [rg.name ++ ": LearnerStageDay is not read once: " ++ show os]
+
 -- The drive-order fixture's checks (metis analytics' levelEndTests, R4-NEST): endTests reads LearnerEndTest at a level
 -- (subject and grade, two parameters) and its learner's LearnerStanding by key; endTestSittings joins the LoopSitting
 -- its result names by LoopSitting's whole key (learner, result); endTestLevelSittings binds that sitting to the level
@@ -885,7 +917,7 @@ orExistsChecks (MkPlannedReads rs _ _) =
 -- keyset, by identifier). The bound: each page one btree descent on (kind, owner, ownerDigest, identifier), the first
 -- from the owner's first key, the next from its anchor, reading at most the page's rows (its size + 1), never OFFSET
 -- and never a sort. The plan holds it: each statement one problem, unsorted, one scan of LiveOwner on that index
--- delivering identifier, the first a prefix seek, the next an anchored seek (the anchor `identifier > $5` an index
+-- delivering identifier, the first a prefix seek, the next a range seek (the anchor `identifier > $5` an index
 -- condition, every row it reads output), each under LIMIT the page's rows ($4); so a statement whose scan filters,
 -- sorts or reads another index fails it. fixtures/liveowner-page-desc.desc pages the same read by identifier
 -- descending: the same index read backward from the owner's last key, its anchor `identifier < $5`, no sort.
@@ -901,7 +933,7 @@ pageChecks read order anchor (MkPlannedReads rs _ _) = case filter (\rg => isSuf
             ++ (if a.afterParams == ["kind", "owner", "ownerDigest", "page.rows", "page.anchor.0"] then [] else [rg.name ++ ": its next page binds " ++ show a.afterParams])
             ++ (if isInfixOf anchor a.afterSql && isSuffixOf (" ORDER BY " ++ order ++ " LIMIT $4") a.afterSql then []
                 else [rg.name ++ ": its next page is not past its anchor in its order under LIMIT $4: " ++ a.afterSql])
-            ++ scanOnce "next page" AnchoredSeek a.afterPlan
+            ++ scanOnce "next page" RangeSeek a.afterPlan
           _ => [rg.name ++ ": is not a keyset page of one after-anchor statement"])
   _ => [read ++ " is not planned once: " ++ show (map (.name) rs)]
   where
@@ -911,7 +943,7 @@ pageChecks read order anchor (MkPlannedReads rs _ _) = case filter (\rg => isSuf
       ++ (case p.scans of
             [s] => (if s.relation == "LiveOwner" && s.indexCols == [1, 2, 3, 0] && s.ordered == 1 then []
                       else [which ++ " does not read LiveOwner by (kind, owner, ownerDigest, identifier) in order: " ++ show s.indexCols])
-                   ++ (if s.shape == Found want then [] else [which ++ " is not one " ++ (case want of { PrefixSeek => "prefix"; _ => "anchored" }) ++ " seek"])
+                   ++ (if s.shape == Found want then [] else [which ++ " is not one " ++ (case want of { PrefixSeek => "prefix"; _ => "range" }) ++ " seek"])
             _ => [which ++ " scans more than LiveOwner"])
     scanOnce which _ ps = [which ++ " is " ++ show (length ps) ++ " problems"]
 
@@ -1321,6 +1353,9 @@ catalogueFailures = do
   -- metis analytics' grade reads (v1 read class_current, learner_standing and enrollment_end whole): a match of a named
   -- query drives keyed probes from its rows, every relation read exactly as the same read written flat
   nq <- (fixtureFailures pg) "fixtures/nested-query.desc" nestedChecks
+  -- metis analytics' LearnerStageDay over a school-day span, scalar and as a relation parameter of spans: one range
+  -- seek of an index (subject, grade, schoolDay) per span
+  rgc <- (fixtureFailures pg) "fixtures/range.desc" rangeChecks
   -- metis analytics' levelEndTests: a join never costs an earlier relation its index, LoopSitting probed by its key
   dor <- (fixtureFailures pg) "fixtures/drive-order.desc" driveChecks
   -- QTI's owner filter, a disjunction of existence tests: disjoint arms, each test a keyed probe under its outer row
@@ -1355,4 +1390,4 @@ catalogueFailures = do
           , "`Cardinality.heldOther` claims exactly one row but no chain of inclusions from the row its call holds reaches `Cardinality.CardOther`"
           , "`Cardinality.heldOtherSome` claims at least one row but no chain of inclusions" ]
           ["`Cardinality.heldClaim`", "`Cardinality.heldSome`"]
-  pure (cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')
+  pure (cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')

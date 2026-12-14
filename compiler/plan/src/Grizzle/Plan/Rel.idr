@@ -184,6 +184,17 @@ isEqualityConjunct : Expr {r} ctx TyBool -> Bool
 isEqualityConjunct (EApply (FnCompare CmpEq _) _) = True
 isEqualityConjunct _ = False
 
+||| Whether a conjunct is an order comparison (`<`, `<=`, `>`, `>=`) of a column of row `row` among `cols`: a seek
+||| ranging over that column after its equality prefix states it as its index condition.
+orderComparisonOn : (row : Nat) -> List Bits32 -> Expr {r} ctx TyBool -> Bool
+orderComparisonOn row cols c = case comparisonRead c of
+    ComparisonOf a b => orB (on a) (on b)
+    NotAComparison => False
+  where
+    on : Expr {r} ctx t -> Bool
+    on (ECol rw c) = andB (rowPos rw == row) (elem (toB32 (colPos c)) cols)
+    on _ = False
+
 ||| The atoms (0-based, rule order) an expression reads, n the region's atom count (atom i is row n - 1 - i).
 export
 atomsReadBy : Nat -> ThinMask -> List Nat
@@ -353,16 +364,18 @@ restrictionsOf cs scans d with (isNil d.eqCols) proof binds
 ||| as its probe states it: its seek columns, the atom whose row binds them (`needs`; a seek bound by its region alone
 ||| needs `outer`: none in the planned region, the outer relations an existence test reads in a test's), and its
 ||| residual (columns the region binds that the seek leaves to a filter); its shape from its serving, its residual and
-||| the atom's own non-equality conjuncts and a page's anchor (`anchor`, its columns on this atom: a seek whose index
-||| runs on from its equality prefix by them starts at the anchor, AnchoredSeek, else the anchor filters it); the rows
+||| the atom's own non-equality conjuncts (`filteredBeyond cs`: whether one is not an order comparison of a column of
+||| `cs`) and its range: a seek whose index runs on from its equality prefix by its demand's ranged column, or by a
+||| page's anchor (`anchor`, its columns on this atom), is a RangeSeek (the comparison its index condition), any other
+||| range a filter; the rows
 ||| one seek visits by its bound columns (`visitsOf`). Nothing here
 ||| derives a seek again.
 export
 tableAccesses :
   PlanInputs {r} ip -> (region : Nat) -> (atom : Nat) -> (visitsOf : List Bits32 -> CardBound) -> (outer : List Nat) -> Nat
-  -> (rel : QualName) -> (occ : OccId) -> (filtered : Bool) -> (anchor : List Bits32) -> (dir : SortDir)
+  -> (rel : QualName) -> (occ : OccId) -> (filteredBeyond : List Bits32 -> Bool) -> (anchor : List Bits32) -> (dir : SortDir)
   -> Either PlanRefusal (List (DraftAccess {r} ip (TableRel occ rel tbl)))
-tableAccesses {r} inp region atom visitsOf outerRels i rel occ filtered anchor dir =
+tableAccesses {r} inp region atom visitsOf outerRels i rel occ filteredBeyond anchor dir =
   map concat (traverseE accessFor (probesOf inp.demands inp.seeks region (toB32 atom)))
   where
     -- A seek's index is named by its position in the plan, and is the scanned table's own; its columns are named by
@@ -388,11 +401,16 @@ tableAccesses {r} inp region atom visitsOf outerRels i rel occ filtered anchor d
                       BoundAlone => outerRels
                       BoundByAtom b => [toNat b]
             -- the anchor's columns next after the equality prefix: the seek starts at the anchor (an index condition)
-            fromAnchor = andB (not (isNil anchor)) (isPrefixOf anchor (map columnAt (drop (eqPrefix s) (neToList (seekIndex s).indexCols))))
-            plain = andB (not filtered) (isNil p.residual)
+            tail = map columnAt (drop (eqPrefix s) (neToList (seekIndex s).indexCols))
+            fromAnchor = andB (not (isNil anchor)) (isPrefixOf anchor tail)
+            -- the demand's ranged column next after the equality prefix: the seek ranges over it (an index condition)
+            ranged = case d.range of
+                       RangeOn c => if take 1 tail == the (List Bits32) [columnAt c] then the (List Bits32) [columnAt c] else []
+                       NoRange => []
+            plain = andB (not (filteredBeyond ranged)) (isNil p.residual)
             shape = case serving s of
                       KeyPrefix => KeySeek
-                      ExactPrefix => if fromAnchor then (if plain then AnchoredSeek else FilteredSeek)
+                      ExactPrefix => if orB fromAnchor (not (isNil ranged)) then (if plain then RangeSeek else FilteredSeek)
                                      else if isNil d.eqCols then (if isNil anchor then IndexWalk else FilteredSeek)
                                      else (if andB plain (isNil anchor) then PrefixSeek else FilteredSeek)
          in Right (map (\rs => MkDraftAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel ident dir shape))
@@ -501,12 +519,12 @@ addTests {r} inp n occOf columnsOf rels predBase relBase tests = go 0 relBase te
             -- its conjuncts read its own row (atom n, here as occurrence occ) and the statement's parameters alone: a
             -- constant probe, its relation read by its planned key seek (none planned is SeekNotPlanned)
             let cols = map (\a => catAttribute inp.catalogue a.attributeName) t.inner.attributes
-                filtered = any (\c => not (isEqualityConjunct c)) t.conj
+                filteredBeyond = \cs => any (\c => andB (not (isEqualityConjunct c)) (not (orderComparisonOn 0 cs c))) t.conj
                 spell = MkSpell [] (\st, _ =>
                           let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
                                              else Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)) in
                           mapOutcome conj (gatherAll (exprSql (renderBound (MkSqlRender inp.catalogue st) (S n) occ' own)) t.conj)) in
-            case tableAccesses {tbl = catTable inp.catalogue rel} inp t.region 0 (const t.visits) [] ri rel occ filtered [] SortAsc of
+            case tableAccesses {tbl = catTable inp.catalogue rel} inp t.region 0 (const t.visits) [] ri rel occ filteredBeyond [] SortAsc of
               Left why => Left why
               Right [] => Left (SeekNotPlanned (n + j))
               Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
@@ -515,8 +533,8 @@ addTests {r} inp n occOf columnsOf rels predBase relBase tests = go 0 relBase te
           (o :: os) =>
             let cols = map (\a => catAttribute inp.catalogue a.attributeName) t.inner.attributes
                 columns' = columnsOf ++ [(n, cols)]
-                filtered = any (\c => not (isEqualityConjunct c)) t.conj in
-            case tableAccesses inp t.region 0 (const t.visits) outer ri rel occ filtered [] SortAsc of
+                filteredBeyond = \cs => any (\c => andB (not (isEqualityConjunct c)) (not (orderComparisonOn 0 cs c))) t.conj in
+            case tableAccesses inp t.region 0 (const t.visits) outer ri rel occ filteredBeyond [] SortAsc of
               Left why => Left why
               Right [] => Left (SeekNotPlanned (n + j))
               Right (a :: as) =>
@@ -615,7 +633,8 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit tests =
               conjs = concatMap conjuncts sel
               classified = zip (natsBelow (length conjs)) conjs
               locals = concatMap (localOf n) classified
-           in case traverseE (relOf facts n reads locals occOf) (zip (natsBelow n) reads) of
+              crossing = concatMap (\(_, c) => case atomsReadBy n (exprMask c) of { (_ :: _ :: _) => [(c, atomsReadBy n (exprMask c))]; _ => [] }) classified
+           in case traverseE (relOf facts n reads locals crossing occOf) (zip (natsBelow n) reads) of
                 Left why => Left why
                 Right rels =>
                   let columnsOf = zipWith (\i, rr => (i, map snd rr.columns)) (natsBelow (length rels)) rels
@@ -802,9 +821,9 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit tests =
          in [MkDraftEdge JoinInner left right (MkPredRef k (sp c)) keyPairs keyed]
       _ => []
 
-    relOf : Facts {r} q at -> Nat -> List (AtomRead r) -> List (Nat, Expr {r} out TyBool, Nat) -> (Nat -> OccId) ->
+    relOf : Facts {r} q at -> Nat -> List (AtomRead r) -> List (Nat, Expr {r} out TyBool, Nat) -> List (Expr {r} out TyBool, List Nat) -> (Nat -> OccId) ->
             (Nat, (AtomRead r)) -> Either PlanRefusal (DraftRel {r} ip)
-    relOf f n reads locals occOf (i, TableRead (MkRelRef rel h _ _)) =
+    relOf f n reads locals crossing occOf (i, TableRead (MkRelRef rel h _ _)) =
       let occ = occOf i in
       case lookupMap rel inp.imports of
         Found t =>
@@ -821,15 +840,19 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit tests =
             Declared declared => draft (WholeImport declared)
             Undeclared => Left (SeekNotPlanned i)
         Missing =>
-          let filtered = any (\l => andB (snd (snd l) == i) (not (isEqualityConjunct (fst (snd l))))) locals
+          -- a non-equality conjunct of this atom alone, or of it and another atom (a join predicate filtering its rows
+          -- after the read), that is no comparison of a column the seek ranges over
+          let beyond = \cs, c => andB (not (isEqualityConjunct c)) (not (orderComparisonOn (minus n (S i)) cs c))
+              filteredBeyond = \cs => orB (any (\l => andB (snd (snd l) == i) (beyond cs (fst (snd l)))) locals)
+                                          (any (\(c, as) => andB (elem i as) (beyond cs c)) crossing)
               cols = map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes
            in case (case atomAt f i of
-                      Found ai => tableAccesses inp base i (seekVisits inp.sizes f ai) [] i rel occ filtered (anchorCols i) (atomDir i)
+                      Found ai => tableAccesses inp base i (seekVisits inp.sizes f ai) [] i rel occ filteredBeyond (anchorCols i) (atomDir i)
                       Missing => Right []) of
                 Left why => Left why
                 Right [] => Left (SeekNotPlanned i)
                 Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.catalogue rel)) h cols (MkNonEmpty a as))
-    relOf f n reads locals occOf (i, RowsRead p h) =
+    relOf f n reads locals crossing occOf (i, RowsRead p h) =
       let occ = occOf i
           visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
        in map (\names => MkDraftRel (ParamArrays occ (MkRowsSpell p (\st, al, cs => andThen (st.stmtParam (rowsKey p) (ParamRows h)) (\arrays => paramRowsItem inp.catalogue p h arrays al cs)))) h (map (\c => (occ, c)) names)
@@ -838,7 +861,7 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit tests =
     -- a builtin: its call over the atoms before it (its arguments spelled over their rows, row j atom k - 1 - j), one
     -- function scan under each row of the atoms its arguments read (`needs`), at most one row a probe for rest and
     -- splitLast, as many as its arguments decide for split, tokens and series
-    relOf _ n reads _ occOf (i, BuiltinRead k b) =
+    relOf _ n reads _ _ occOf (i, BuiltinRead k b) =
       let occ = occOf i
           h = builtinHeading (fnOfBuiltin b)
           earlier = zip (natsBelow k) (map (namesOf inp.catalogue) (take k reads))
@@ -847,7 +870,7 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit tests =
                      RowsOfItsArguments => MkCardBound 1 [] exponentOne
        in Right (MkDraftRel (BuiltinRows occ (callOf inp.catalogue k occOf earlier b)) h (map (\a => (occ, columnIdent a.attributeName)) h.attributes)
                    (MkNonEmpty (MkDraftAccess FunctionScan (atomsReadBy k (builtinMask b)) visits []) []))
-    relOf _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
+    relOf _ _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
 
 
 -- A binding region and the existence tests over its rows, as Check lowers a rule with semijoin and antijoin

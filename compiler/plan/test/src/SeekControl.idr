@@ -78,13 +78,13 @@ failing "Mismatch between: ParamArrays ?occurrence ?rows and TableRel (MkOccId 0
 
 ||| One walk of a relation's key index, planned.
 plannedA : (s : CheckedSchema) -> (a : Decl (envOf s) KRelation)
-        -> Outcome (Planned s [MkSeekDemand a [] [] TargetRow (MkDeclPath DeclSchema TableA) []])
-plannedA s a = planIndexes s (MkDependencies emptyMap []) [MkSeekDemand a [] [] TargetRow (MkDeclPath DeclSchema TableA) []]
+        -> Outcome (Planned s [MkSeekDemand a [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) []])
+plannedA s a = planIndexes s (MkDependencies emptyMap []) [MkSeekDemand a [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) []]
 
 -- bug B09 (control plannedA): a seek stated by hand, naming an index no planner chose for its demand
 failing "MkPlannedSeek"
   forgedSeek : {0 s : CheckedSchema} -> {a, b : Decl (envOf s) KRelation} -> {ca : Column s a}
-            -> PlannedSeek (PlanA a ca) (MkSeekDemand b [] [] TargetRow (MkDeclPath DeclSchema TableA) [])
+            -> PlannedSeek (PlanA a ca) (MkSeekDemand b [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) [])
   forgedSeek = MkPlannedSeek (IndexA a ca) Here Refl ExactPrefix 0
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -94,12 +94,12 @@ failing "MkPlannedSeek"
 ||| Relation a probed by its key column ca.
 public export
 KeyedDemand : {0 s : CheckedSchema} -> (a : Decl (envOf s) KRelation) -> Column s a -> SeekDemand s
-KeyedDemand a ca = MkSeekDemand a [ca] [] TargetRow (MkDeclPath DeclSchema TableA) []
+KeyedDemand a ca = MkSeekDemand a [ca] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) []
 
 ||| Relation a walked, binding nothing.
 public export
 WalkDemand : {0 s : CheckedSchema} -> (a : Decl (envOf s) KRelation) -> SeekDemand s
-WalkDemand a = MkSeekDemand a [] [] TargetRow (MkDeclPath DeclSchema TableA) []
+WalkDemand a = MkSeekDemand a [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) []
 
 ||| A seek binding relation a's key column is restricted by it.
 keyedRestricted : {0 s : CheckedSchema} -> {a : Decl (envOf s) KRelation} -> {ca : Column s a} -> Restricted (KeyedDemand a ca)

@@ -469,13 +469,13 @@ data RelSource : {0 r : Roster} -> (fv : Nat) -> Type where
 ||| the anchor an index condition on the columns after it (every row output); a prefix whose rows a residual predicate
 ||| filters; or an ordered walk of the whole index.
 public export
-data SeekShape = KeySeek | PrefixSeek | AnchoredSeek | FilteredSeek | IndexWalk
+data SeekShape = KeySeek | PrefixSeek | RangeSeek | FilteredSeek | IndexWalk
 
 export
 Eq SeekShape where
   KeySeek == KeySeek = True
   PrefixSeek == PrefixSeek = True
-  AnchoredSeek == AnchoredSeek = True
+  RangeSeek == RangeSeek = True
   FilteredSeek == FilteredSeek = True
   IndexWalk == IndexWalk = True
   _ == _ = False
@@ -557,7 +557,7 @@ accessGrowth fenceGrowth a =
     IndexScan ts => case ts.shape of
       KeySeek => OLogSeek
       PrefixSeek => if isBounded a.visits then OLogSeek else OOutputSeek
-      AnchoredSeek => if isBounded a.visits then OLogSeek else OOutputSeek
+      RangeSeek => if isBounded a.visits then OLogSeek else OOutputSeek
       FilteredSeek => if isBounded a.visits then OLogSeek else OFullScan
       IndexWalk => OFullScan
 

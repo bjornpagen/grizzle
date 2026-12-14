@@ -70,7 +70,23 @@ data Fetch : Type where
   ||| rewrites the row's heap tuple, so it never scans the index alone.
   TargetRow : Fetch
 
-||| A keyed read of the relation `demandRel` of the checked catalogue `s`: equality on `eqCols`, then `orderCols` in
+||| The column a seek ranges over right after its equality prefix (an order comparison bounding it by a value available
+||| before the seek: a parameter's, a constant's, an outer row's or the probe's outer atom's), or none.
+public export
+data SeekRange : (0 s : CheckedSchema) -> (0 rg : Decl (envOf s) KRelation) -> Type where
+  NoRange : SeekRange s rg
+  RangeOn : Column s rg -> SeekRange s rg
+
+-- A probe's ranged column by its heading position, before it is a column of its relation.
+data RangeAt = Unranged | RangedAt Bits32
+
+Eq RangeAt where
+  Unranged == Unranged = True
+  RangedAt a == RangedAt b = a == b
+  _ == _ = False
+
+||| A keyed read of the relation `demandRel` of the checked catalogue `s`: equality on `eqCols`, a range on `range`'s
+||| column after them, then `orderCols` in
 ||| order (columns of that relation, so no column lies past its heading, each with whether it runs against the first
 ||| order column's direction: `True` where the order mixes directions), fetching `fetch`; `origin` is the program or
 ||| constraint asking (for the index report) and `originAt` its node (where a refusal of the read is located).
@@ -79,6 +95,7 @@ record SeekDemand (0 s : CheckedSchema) where
   constructor MkSeekDemand
   demandRel : Decl (envOf s) KRelation
   eqCols : List (Column s demandRel)
+  range : SeekRange s demandRel
   orderCols : List (Column s demandRel, Bool)
   fetch : Fetch
   origin : DeclPath
@@ -273,7 +290,13 @@ orderedDistinct without cs = reverse (go cs [])
     go (c :: rest) acc = if elem (fst c) without || elem (fst c) (map fst acc) then go rest acc else go rest (c :: acc)
 
 shapeOf : (d : SeekDemand s) -> ShapeOn s d.demandRel
-shapeOf d = let e = sortedSet d.eqCols in MkShapeOn e (orderedDistinct e d.orderCols)
+shapeOf d = let e = sortedSet d.eqCols in MkShapeOn e (orderedDistinct e (rangeFirst d.range d.orderCols))
+  where
+    -- a ranged column leads the tail; an order the range starts is kept after it, any other the range breaks
+    rangeFirst : SeekRange s rg -> List (Column s rg, Bool) -> List (Column s rg, Bool)
+    rangeFirst NoRange os = os
+    rangeFirst (RangeOn c) ((o, _) :: os) = if o == c then (c, False) :: os else [(c, False)]
+    rangeFirst (RangeOn c) [] = [(c, False)]
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Serving
@@ -459,10 +482,10 @@ groupShapes : List (SeekDemand s) -> List (RelShapes s)
 groupShapes = foldr add []
   where
     add : SeekDemand s -> List (RelShapes s) -> List (RelShapes s)
-    add (MkSeekDemand q e t f o at) (MkRelShapes rg m :: gs) = case decEq q rg of
-      Yes Refl => MkRelShapes rg (insertWithMap (\new, old => new ++ old) (shapeOf (MkSeekDemand q e t f o at)) [o] m) :: gs
-      No _ => MkRelShapes q (singletonMap (shapeOf (MkSeekDemand q e t f o at)) [o]) :: MkRelShapes rg m :: gs
-    add (MkSeekDemand q e t f o at) [] = [MkRelShapes q (singletonMap (shapeOf (MkSeekDemand q e t f o at)) [o])]
+    add (MkSeekDemand q e g t f o at) (MkRelShapes rg m :: gs) = case decEq q rg of
+      Yes Refl => MkRelShapes rg (insertWithMap (\new, old => new ++ old) (shapeOf (MkSeekDemand q e g t f o at)) [o] m) :: gs
+      No _ => MkRelShapes q (singletonMap (shapeOf (MkSeekDemand q e g t f o at)) [o]) :: MkRelShapes rg m :: gs
+    add (MkSeekDemand q e g t f o at) [] = [MkRelShapes q (singletonMap (shapeOf (MkSeekDemand q e g t f o at)) [o])]
 
 -- The fewest indexes beside `keys` serving every demand, relation by relation in the order of their names (the order
 -- the DDL creates them in).
@@ -649,25 +672,47 @@ demandsOfRegion s deps origin node region want f = mapOutcome concat (gatherAll 
                   keyed : List Bits32 -> Bool
                   keyed cs = any (\k => all (\c => elem c cs) (neToList k)) (neToList rd.relKeys)
                   -- what the atom's own bound classes fix, then what each other atom's row fixes besides
+                  -- the column a probe binding `seek` ranges over: one an order comparison bounds by a value it has
+                  -- (`ranged`), no text of no byte bound, not bound by equality; the wanted order's first column first
+                  rangeOf : List Bits32 -> List Bits32 -> RangeAt
+                  rangeOf seek ranged =
+                    case filter (\c => andB (not (isText c)) (not (elem c seek))) (sortedBits ranged) of
+                      [] => Unranged
+                      (c :: cs) => case orderOf isText a of
+                                     ((o, _) :: _) => RangedAt (if elem o (c :: cs) then o else c)
+                                     [] => RangedAt c
+                  -- what the atom's own bound classes fix, then what each other atom's row fixes besides
                   alone = sortedBits (fixedColumns f [] a)
-                  byOthers = map (\o => (atomPosition o, sortedBits (fixedColumns f (columnClasses f o) a))) (filter (/= a) (atomsOf f))
+                  byOthers = map (\o => (atomPosition o, sortedBits (fixedColumns f (columnClasses f o) a),
+                                          rangedColumns f (columnClasses f o) a)) (filter (/= a) (atomsOf f))
                   aloneSeek = filter (not . isText) alone
-                  probe : ProbeOuter -> List Bits32 -> (List Bits32, ReadProbe)
-                  probe o cs = (filter (not . isText) cs, MkReadProbe region (atomPosition a) o (filter isText cs))
-                  probes = probe BoundAlone alone
-                           :: concatMap (\(b, cs) => let seek = filter (not . isText) cs in
-                                                     if seek == aloneSeek then [] else [probe (BoundByAtom b) cs]) byOthers
-                  texts = filter isText (alone ++ concatMap snd byOthers)
+                  aloneRange = rangeOf aloneSeek (rangedColumns f [] a)
+                  probe : ProbeOuter -> List Bits32 -> RangeAt -> (List Bits32, RangeAt, ReadProbe)
+                  probe o cs rg = (filter (not . isText) cs, rg, MkReadProbe region (atomPosition a) o (filter isText cs))
+                  -- an outer atom's probe, where its row binds more than the atom's own: a column, or a range
+                  byOuter : (Bits32, List Bits32, List Bits32) -> List (List Bits32, RangeAt, ReadProbe)
+                  byOuter (b, cs, rgd) =
+                    let seek = filter (not . isText) cs
+                        rg = rangeOf seek rgd in
+                    if andB (seek == aloneSeek) (rg == aloneRange) then [] else [probe (BoundByAtom b) cs rg]
+                  probes = probe BoundAlone alone aloneRange :: concatMap byOuter byOthers
+                  texts = filter isText (alone ++ concatMap (\(_, cs, _) => cs) byOthers)
                   -- the wanted order, asked of the atom's own probe alone: a probe bound by another atom's row is a nested
                   -- loop's inner side, whose order no plan delivers
                   orderFor : ProbeOuter -> List (Bits32, Bool)
                   orderFor BoundAlone = if isNil aloneSeek then [] else orderOf isText a
                   orderFor (BoundByAtom _) = []
-                  demandOf : (List Bits32, ReadProbe) -> Outcome (SeekDemand s)
-                  demandOf (cs, p) = andThen (columnsAt s rg cs) (\eqs => mapOutcome (\ord =>
-                                       MkSeekDemand rg eqs ord (ReadsColumns p (allColumns (atomOf a))) origin node)
-                                       (mapOutcome (\cols => zip cols (map snd (orderFor p.outer))) (columnsAt s rg (map fst (orderFor p.outer)))))
-               in if not (isNil texts) && not (any (\(cs, _) => keyed cs) probes)
+                  rangeAt : RangeAt -> Outcome (SeekRange s rg)
+                  rangeAt Unranged = Done NoRange
+                  rangeAt (RangedAt c) = andThen (columnsAt s rg [c]) (\cs => case cs of
+                    [col] => Done (RangeOn col)
+                    _ => Internal (MkIce InAnalysisIndex (Disagreed DemandUnheld (SubjectRelation rel))))
+                  demandOf : (List Bits32, RangeAt, ReadProbe) -> Outcome (SeekDemand s)
+                  demandOf (cs, rgc, p) = andThen (columnsAt s rg cs) (\eqs => andThen (rangeAt rgc) (\ranged => mapOutcome (\ord =>
+                                       MkSeekDemand rg eqs ranged ord
+                                         (ReadsColumns p (allColumns (atomOf a))) origin node)
+                                       (mapOutcome (\cols => zip cols (map snd (orderFor p.outer))) (columnsAt s rg (map fst (orderFor p.outer))))))
+               in if not (isNil texts) && not (any (\(cs, _, _) => keyed cs) probes)
                     then andThen (columnsAt s rg (sortedBits texts)) (\named =>
                            case map (\c => MkRefusal (InDescription node) (UndigestedText rel (columnText s c))) named of
                              [] => Done []
@@ -731,7 +776,7 @@ walks s deps origin at region atoms = mapOutcome concat (gatherAll walk (numbere
   where
     walk : (Nat, (RegionAtom r)) -> Outcome (List (SeekDemand s))
     walk (i, atom) = case atom.atomSource of
-      Table q => mapOutcome (\(rg, _) => [MkSeekDemand rg [] [] (ReadsColumns (MkReadProbe region (cast i) BoundAlone []) (allColumns atom)) origin at])
+      Table q => mapOutcome (\(rg, _) => [MkSeekDemand rg [] NoRange [] (ReadsColumns (MkReadProbe region (cast i) BoundAlone []) (allColumns atom)) origin at])
                             (tableOf s deps q)
       _ => Done []
 
@@ -800,7 +845,7 @@ writeDemands s w = mapOutcome concat (gatherAll keyProbe (writeChanges w))
                  let q = relRefName c.target in
                  case relationNamed s q of
                    Missing => Internal (MkIce InAnalysisIndex (Disagreed DemandUnheld (SubjectRelation q)))
-                   Found rg => mapOutcome (\eqs => [MkSeekDemand rg eqs [] TargetRow w.path w.at])
+                   Found rg => mapOutcome (\eqs => [MkSeekDemand rg eqs NoRange [] TargetRow w.path w.at])
                                 (columnsAt s rg (sortedBits (map cast (seekOf c.op (neToList pk)))))
         else Done []
       where

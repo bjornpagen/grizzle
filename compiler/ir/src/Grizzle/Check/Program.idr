@@ -269,7 +269,8 @@ under env segs = { term := Typing.under env.term segs } env
 ||| transaction's time, or a sum's tag, arm field, made arm or case, typed by its own term.
 data OperandKind = LeafOperand | LiteralOperand | ComputedOperand
 
-||| A program's term, typed in the one walk: an operand, or a predicate (a comparison of two operands, or a
+||| A program's term, typed in the one walk: an operand, or a predicate (a comparison of two operands, a range of one
+||| between two (both its bounds' comparisons), or a
 ||| conjunction, disjunction or negation of predicates). Its constructors are the slice: nothing else a program writes
 ||| as a term is typed, so the slice is the type, not a second walk over the term.
 data SliceTerm : List (Heading r) -> Type where
@@ -295,6 +296,15 @@ mutual
       case lr of
         (SliceOperand _ a, SliceOperand _ b) =>
           andThen (comparedAt env (cmpOf op) a b) (\t => mapOutcome SlicePredicate (compareAtTy (cmpOf op) t a b))
+        _ => Typing.notYet env ComparisonOfPredicates)
+  sliceTerm env ctx (ExprBetween x lo hi) =
+    andThen (both (sliceTerm (under env [AtKey "arg"]) ctx x)
+                  (both (sliceTerm (under env [AtKey "low"]) ctx lo) (sliceTerm (under env [AtKey "high"]) ctx hi))) (\xlh =>
+      case xlh of
+        (SliceOperand _ a, SliceOperand _ l, SliceOperand _ h) =>
+          andThen (both (comparedAt (under env [AtKey "low"]) CmpGe a l) (comparedAt (under env [AtKey "high"]) CmpLe a h)) (\(tl, th) =>
+          andThen (compareAtTy CmpGe tl a l) (\ge =>
+          mapOutcome (\le => SlicePredicate (conjoin [ge, le])) (compareAtTy CmpLe th a h)))
         _ => Typing.notYet env ComparisonOfPredicates)
   sliceTerm env ctx (ExprAnd (MkNonEmpty x xs)) =
     let at = under env [AtKey "args"] in
