@@ -189,17 +189,14 @@ stateLit Migrating = lit "migrating"
 ||| - Apply: the next folder from Ready, staying Ready (`serveFromReady`);
 ||| - Retry: the fenced folder from Migrating (its first attempt or a retry), ending Ready (`serveRetry`);
 ||| - Rollback: Migrating to Ready with nothing applied, giving a failed folder up (`rollback`).
+||| A move is indexed by the state it leaves and the state it reaches: the three edges the state machine has (a fence,
+||| an apply staying ready, a retry or rollback leaving migrating), and no other is writable.
 public export
-data Move = Fence | Apply | Retry | Rollback
-
-||| A move's source and destination states: the three edges the state machine has (a fence, an apply staying ready,
-||| a retry or rollback leaving migrating), and no other.
-export
-moveStates : Move -> (InstallationState, InstallationState)
-moveStates Fence = (Ready, Migrating)
-moveStates Apply = (Ready, Ready)
-moveStates Retry = (Migrating, Ready)
-moveStates Rollback = (Migrating, Ready)
+data Move : InstallationState -> InstallationState -> Type where
+  Fence    : Move Ready Migrating
+  Apply    : Move Ready Ready
+  Retry    : Move Migrating Ready
+  Rollback : Move Migrating Ready
 
 -- One internal table: its columns (each NOT NULL under its own name), its primary key and its other constraints.
 table : RootName -> InternalTable -> NonEmpty (InternalColumn, SqlType) -> (pk : KeyShape) -> List TableConstraint -> TableObj
@@ -337,10 +334,9 @@ historyInstall r =
     (InsertValues ((ELit (LitBool True) ::: [stateLit Ready, EParam 0]) ::: [])) NoConflict NoRowsReturned))
     [text] []
 
--- `transition(from, to)` for one move: its states from moveStates, so no caller can state an edge the machine lacks.
-moveCall : RootName -> Move -> AdminStmt
-moveCall r m =
-  let (from, to) = moveStates m in
+-- `transition(from, to)` for one move: its states its type's, so no caller can state an edge the machine lacks.
+moveCall : {from, to : InstallationState} -> RootName -> Move from to -> AdminStmt
+moveCall r _ =
   MkAdminStmt
     (BodySelect (select (SelectExpr (EFnCall (Installed (spellIn (internalsOf r) (Fixed TransitionFn))) [stateLit from, stateLit to]) DerivedLabel ::: [])
                         [] NoWhere []))
@@ -525,20 +521,3 @@ readInstallation st cs =
     stateOf "migrating" = Right Migrating
     stateOf other = Left (UnknownState other)
 
-||| A move the installation's state does not allow.
-public export
-data Refused = AlreadyMigrating | MigrationPending | NotMigrating
-
-||| Whether the state read under the lock allows the move, naming the refusal before any statement runs. Migrating is
-||| left only by Retry or Rollback. No move's correctness rests on this read: each move's `transition` raises GZ002 from
-||| any other state, so its transaction commits nothing.
-export
-decide : InstallationState -> Move -> Either Refused ()
-decide Ready Fence = Right ()
-decide Ready Apply = Right ()
-decide Ready Retry = Left NotMigrating
-decide Ready Rollback = Left NotMigrating
-decide Migrating Fence = Left AlreadyMigrating
-decide Migrating Apply = Left MigrationPending
-decide Migrating Retry = Right ()
-decide Migrating Rollback = Right ()

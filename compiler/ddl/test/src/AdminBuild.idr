@@ -166,14 +166,11 @@ checks r =
               Left (MkNonEmpty l []) => l.deployment.id == "stray"
               _ => False)
         && (case resolveLive [lease "moved" "l__Shop__other" "C"] accepted of { Left _ => True; _ => False }))
-  , ("a committed Migrating reads as itself, and only a retry or a rollback leaves it",
+  , ("a committed Migrating reads as itself (only a retry or a rollback leaves it: Move's type)",
       case readInstallation "migrating" ["A", "C"] of
-        Right row => case (decide row.state Fence, decide row.state Apply, decide row.state Retry, decide row.state Rollback) of
-          (Left AlreadyMigrating, Left MigrationPending, Right (), Right ()) => True
-          _ => False
+        Right row => case row.state of { Migrating => True; Ready => False }
         Left _ => False)
-  , ("a ready installation is neither retried nor rolled back, and a state no statement writes is refused",
-      (case (decide Ready Rollback, decide Ready Retry) of { (Left NotMigrating, Left NotMigrating) => True; _ => False }) &&
+  , ("a state no statement writes is refused",
       (case readInstallation "half" ["A"] of { Left (UnknownState "half") => True; _ => False }) &&
       (case readInstallation "ready" [] of { Left AcceptsNothing => True; _ => False }))
   , ("diagnose names a contract no generation holds NotInstalled, never a judgment it cannot make",
@@ -186,8 +183,6 @@ checks r =
   , ("the fence reads only, and the transition moves the row from its source state or raises",
       (case (fence r).body of { Refuses FenceRefused (Fenced _) => True; _ => False })
         && (case (transition r).body of { Refuses TransitionRefused (Moved _) => True; _ => False }))
-  , ("every move leaves or reaches ready: migrating to migrating is no edge",
-      all (\m => case moveStates m of { (Migrating, Migrating) => False; _ => True }) [Fence, Apply, Retry, Rollback])
   , ("a login's CONNECT is granted and revoked by name on the database the statement runs in, through a DO block that first refuses an installer without the grant option",
       isInfixOf "has_database_privilege(pg_catalog.current_database(), ''CONNECT WITH GRANT OPTION'') THEN RAISE insufficient_privilege" tables
         && isInfixOf "format(E''GRANT CONNECT ON DATABASE %I TO %I'', pg_catalog.current_database(), E''l__Shop__web'')" tables
@@ -223,6 +218,15 @@ printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printD
 
 goldenPath : String
 goldenPath = "golden/admin.Shop.sql"
+
+-- Every move leaves or reaches ready: a fence leaves ready for migrating.
+fenceFromReady : Move Ready Migrating
+fenceFromReady = Fence
+
+-- bug B18 (control fenceFromReady): migrating to migrating, a second fence of a fenced installation (N-MIGRATE's negative control; moveStates and decide held the edges as values)
+failing "Mismatch between: Ready and Migrating"
+  fenceFromMigrating : Move Migrating Migrating
+  fenceFromMigrating = Fence
 
 covering
 main : IO ()
