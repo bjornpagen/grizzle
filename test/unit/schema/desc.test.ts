@@ -5,7 +5,8 @@
  *   principal, policies, MCP endpoint and den flow) reads back as itself, byte for byte, and is the same text and digest
  *   whatever order the modules list their exports in.
  * - Spans: a value's span is the file and line of the call that built it; a malformed value (a key or a binding naming
- *   no attribute) is refused there with its code.
+ *   no attribute, a union whose arms project other attributes or state one parameter with two types) is refused there
+ *   with its code. A union of QTI's is one rules node of one rule per arm, a parameter both arms state one parameter.
  * - Refusals: every text that is no canonical compile input (whitespace, members or sets out of order, a duplicate, an
  *   unknown kind, a member missing or extra, a string not NFC, a fraction, another version, a span past the last
  *   node) is refused with its code.
@@ -61,7 +62,10 @@ export const aValuesSpanIsTheLineOfTheCallThatBuiltItAndAMalformedValueIsRefused
 			"a query's atom",
 			"a key naming no field",
 			"a binding naming no field",
-			"a call missing an argument"
+			"a call missing an argument",
+			"a union of rules",
+			"a union's arms projecting other attributes",
+			"a union's parameter stated with other types"
 		] satisfies ReadonlyArray<Reached<SpanCase>>,
 		check: (_, c) => (kind) => spansAreTheCallsLines(kind, c),
 		oracle: { kind: "specification", name: "the fixture's own source lines, read from the file" },
@@ -73,6 +77,18 @@ export const aValuesSpanIsTheLineOfTheCallThatBuiltItAndAMalformedValueIsRefused
 				original: '!file.startsWith("node:") && !pathOf(file).startsWith(ownDir)',
 				replacement: '!file.startsWith("node:")',
 				why: "A span taken at the package's own frame names packages/schema/src, not the author's line."
+			},
+			{
+				file: "packages/schema/src/query.ts",
+				original: "before !== undefined && !same(before, p),",
+				replacement: "before !== undefined,",
+				why: "A parameter each arm of a union states is refused as declared twice."
+			},
+			{
+				file: "packages/schema/src/query.ts",
+				original: "!sameAttributes(head.attributes, r.attributes)",
+				replacement: "false",
+				why: "A union whose arms project other attributes is described, not refused."
 			}
 		]
 	})

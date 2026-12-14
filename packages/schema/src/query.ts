@@ -5,12 +5,14 @@
  */
 
 import type * as D from "#schema/desc.ts"
+import { shapes } from "#schema/shape.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	appendAll,
 	attributesOf,
 	type Bool,
 	type Decl,
+	type DeclInfo,
 	type Expr,
 	expr,
 	type FieldType,
@@ -21,13 +23,16 @@ import {
 	here,
 	leaf,
 	type Lower,
+	type Lowering,
 	nonEmptyOf,
 	type Refusal,
 	refusedWhen,
 	type Row,
 	rowOfHeading,
+	thenLower,
 	type Ty
 } from "#schema/value.ts"
+import { canonical, compareCodePoints } from "#schema/wire.ts"
 
 /** A relation as a rule reads it: its name, its heading, its schema layer's name, and the declaration it is. */
 export interface Readable<S extends string, H extends Heading> extends Decl {
@@ -137,7 +142,11 @@ export type Projection = Readonly<Record<string, HeadValue>>
 
 const isAggregate = (v: HeadValue): v is Aggregate => "aggregate" in v
 
-/** Parameters a program declares, by name: one type each. */
+/**
+ * Parameters a program declares, by name: one type each. A name stated again with the same type states the same
+ * parameter (each arm of a union declares the parameters it reads); with another type, or as a relation parameter of
+ * no attribute beside a typed one, it is refused (GZ0104).
+ */
 export interface Params {
 	readonly add: (name: string, type: (l: Lower) => D.ParamType, span: SourceSpan) => void
 	/**
@@ -149,25 +158,66 @@ export interface Params {
 	readonly refusals: () => ReadonlyArray<Refusal>
 }
 
+/** The canonical text of a type (its sets in canonical order, wire.ts canonical). */
+const typeText = (t: D.Type): string => {
+	const w = canonical(shapes.type, t, "$")
+	return w.kind === "text" ? w.text : JSON.stringify(["refused", w.refusal.path, w.refusal.message])
+}
+
+/** A parameter as declared: its type and the call declaring it first, or a relation parameter of no attribute. */
+type Declared =
+	| {
+			readonly kind: "typed"
+			readonly type: (l: Lower) => D.ParamType
+			readonly span: SourceSpan
+	  }
+	| { readonly kind: "refused" }
+
 /** A program's parameters; `admits` says whether it takes any (a derived relation takes none). */
 export const paramsOf = (admits: "parameters" | "none"): Params => {
-	const declared = new Map<
-		string,
-		| {
-				readonly kind: "typed"
-				readonly type: (l: Lower) => D.ParamType
-				readonly span: SourceSpan
-		  }
-		| { readonly kind: "refused" }
-	>()
+	const declared = new Map<string, Declared>()
 	const refusals: Array<Refusal> = []
-	const take = (name: string, span: SourceSpan): boolean => {
+	const decls = new Map<DeclInfo, number>()
+	/**
+	 * The text of a parameter's type, lowered through a Lower naming each declaration by its identity (one number per
+	 * declaration this program's parameters name), so two statements of one type have one text: a relation parameter's
+	 * heading is a set of attributes, its text sorted by them.
+	 */
+	const textOf = (type: (l: Lower) => D.ParamType): string => {
+		const t = type({
+			ref: (target) => {
+				const id = decls.get(target.decl) ?? decls.size
+				decls.set(target.decl, id)
+				return String(id)
+			},
+			spanned: (node) => node
+		})
+		switch (t.kind) {
+			case "scalar":
+				return JSON.stringify(["scalar", typeText(t.type)])
+			case "relation":
+				return JSON.stringify([
+					"relation",
+					t.heading
+						.toSorted((a, b) => compareCodePoints(a.name, b.name))
+						.map((a) => [a.name, typeText(a.type)])
+				])
+			case "pattern":
+				return JSON.stringify(["pattern"])
+		}
+	}
+	const same = (a: Declared, b: Declared): boolean =>
+		a.kind === "typed"
+			? b.kind === "typed" && textOf(a.type) === textOf(b.type)
+			: b.kind === "refused"
+	const take = (name: string, p: Declared, span: SourceSpan): void => {
+		const before = declared.get(name)
 		appendAll(refusals, [
 			...refusedWhen(
-				declared.has(name),
+				before !== undefined && !same(before, p),
 				"GZ0104",
 				span,
-				`parameter ${JSON.stringify(name)} is declared twice`
+				`parameter ${JSON.stringify(name)} is declared twice, with other types`
 			),
 			...refusedWhen(
 				admits === "none",
@@ -176,19 +226,13 @@ export const paramsOf = (admits: "parameters" | "none"): Params => {
 				`a derived relation takes no parameter (${JSON.stringify(name)})`
 			)
 		])
-		return !declared.has(name)
+		if (before === undefined) {
+			declared.set(name, p)
+		}
 	}
 	return {
-		add: (name, type, span) => {
-			if (take(name, span)) {
-				declared.set(name, { kind: "typed", type, span })
-			}
-		},
-		claim: (name, span) => {
-			if (take(name, span)) {
-				declared.set(name, { kind: "refused" })
-			}
-		},
+		add: (name, type, span) => take(name, { kind: "typed", type, span }, span),
+		claim: (name, span) => take(name, { kind: "refused" }, span),
 		lower: (l) =>
 			[...declared].flatMap(([name, p]) =>
 				p.kind === "typed" ? [l.spanned({ name, type: p.type(l) }, p.span)] : []
@@ -280,7 +324,11 @@ export const lookupsOf = <S extends string>(owner: Params): Lookups<S> => ({
 	antijoin: (r, filter) => joined("antijoin", r, filter, owner)
 })
 
-export interface RuleBuilder<S extends string> extends Lookups<S> {
+/**
+ * What one rule reads with: its atoms, selection, parameters, claims, joins and aggregates. An arm of a union is built
+ * with this alone, since a program orders, takes and nests over its whole body, never over one arm of it.
+ */
+export interface ArmBuilder<S extends string> extends Lookups<S> {
 	/** An atom reading every tuple of `r`. */
 	readonly atom: <H extends Heading>(r: Readable<S, H> | RelationParam<H>) => Row<H>
 	/** An atom reading the tuples of `r` meeting the filter's equalities. */
@@ -307,6 +355,10 @@ export interface RuleBuilder<S extends string> extends Lookups<S> {
 	readonly mean: (arg: Expr<Ty>) => Aggregate
 	readonly min: (arg: Expr<Ty>) => Aggregate
 	readonly max: (arg: Expr<Ty>) => Aggregate
+}
+
+/** What a program's one rule reads with: an arm's builder, and the order, take and nested relations of the program. */
+export interface RuleBuilder<S extends string> extends ArmBuilder<S> {
 	/** Orders the result by one of its attributes; called again, by the next one. */
 	readonly orderBy: (attribute: string, direction: "asc" | "desc") => void
 	/** Keeps the first `count` tuples (a literal) of the ordered result. */
@@ -345,23 +397,25 @@ export interface ExprOf {
 
 const outerOf = (attribute: string): Expr<Free> => freeLeaf({ kind: "outer", attribute })
 
-/** Runs a rule callback, returning how its relational expression lowers. `params` collects the program's parameters. */
-export const ruleExpr = <S extends string>(
+/** A rule as its callback built it: the refusals met, the attributes it projects, and how it lowers. */
+interface RuleOf {
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly attributes: ReadonlyArray<string>
+	readonly rule: Lowering<D.Rule>
+}
+
+/**
+ * Runs `body` over a fresh rule's builder, `refusals` collecting what it meets (with what a program's builder around
+ * it meets, for a program's one rule), returning the rule it built. `params` collects the program's parameters.
+ */
+const ruleOf = <S extends string>(
 	span: SourceSpan,
 	params: Params,
-	body: (q: RuleBuilder<S>) => Projection
-): ExprOf => {
+	refusals: Array<Refusal>,
+	body: (arm: ArmBuilder<S>) => Projection
+): RuleOf => {
 	const atoms: Array<AtomState> = []
 	const selection: Array<{ readonly span: SourceSpan; readonly predicate: Expr<Bool> }> = []
-	const nested: Array<{
-		readonly span: SourceSpan
-		readonly name: string
-		readonly cardinality: "many" | "one"
-		readonly child: ExprOf
-	}> = []
-	const ordering: Array<D.Ordering & { readonly span: SourceSpan }> = []
-	const takes: Array<{ readonly span: SourceSpan; readonly count: D.Count }> = []
-	const refusals: Array<Refusal> = []
 	const atomOf = <H extends Heading>(
 		r: Readable<S, H> | RelationParam<H>,
 		filter: (f: Filter<H>) => Filter<H>
@@ -400,11 +454,7 @@ export const ruleExpr = <S extends string>(
 		aggregate: (l) => ({ kind: "aggregate", fn, arg: arg.expr(l) }),
 		refusals: arg.refusals
 	})
-	const take = (count: D.Count, s: SourceSpan): void => {
-		appendAll(refusals, refusedWhen(takes.length > 0, "GZ0104", s, "take is stated twice"))
-		takes.push({ span: s, count })
-	}
-	const q: RuleBuilder<S> = {
+	const arm: ArmBuilder<S> = {
 		...lookupsOf<S>(params),
 		atom: (r) => atomOf(r, (f) => f),
 		callAtom: (f, args) => {
@@ -475,36 +525,9 @@ export const ruleExpr = <S extends string>(
 		sum: (arg) => aggregate("sum", arg),
 		mean: (arg) => aggregate("mean", arg),
 		min: (arg) => aggregate("min", arg),
-		max: (arg) => aggregate("max", arg),
-		orderBy: (attribute, direction) => {
-			ordering.push({ attribute, direction, span: here() })
-		},
-		take: (count) => {
-			const s = here()
-			appendAll(
-				refusals,
-				refusedWhen(
-					!Number.isSafeInteger(count) || count < 1,
-					"GZ0102",
-					s,
-					"take keeps at least one tuple"
-				)
-			)
-			take({ kind: "literal", count }, s)
-		},
-		takeParam: (name) => {
-			const s = here()
-			params.add(name, () => ({ kind: "scalar", type: { kind: "natural" } }), s)
-			take({ kind: "param", name }, s)
-		},
-		nest: (name, cardinality, child) => {
-			const s = here()
-			const c = ruleExpr<S>(s, params, (b) => child(b, outerOf))
-			nested.push({ span: s, name, cardinality, child: c })
-			appendAll(refusals, c.refusals)
-		}
+		max: (arg) => aggregate("max", arg)
 	}
-	const projection = nonEmptyOf(Object.entries(body(q)))
+	const projection = nonEmptyOf(Object.entries(body(arm)))
 	appendAll(refusals, [
 		...(projection.kind === "nonEmpty" ? projection.items.flatMap(([, v]) => v.refusals) : []),
 		...refusedWhen(
@@ -514,8 +537,9 @@ export const ruleExpr = <S extends string>(
 			"a rule's projection needs at least one attribute"
 		)
 	])
+	const attributes = projection.kind === "nonEmpty" ? projection.items.map(([name]) => name) : []
 	if (projection.kind === "empty" || refusals.length > 0) {
-		return { refusals, lowering: { kind: "refused" } }
+		return { refusals, attributes, rule: { kind: "refused" } }
 	}
 	const [[firstName, firstValue], ...restProjected] = projection.items
 	const projected = (name: string, v: HeadValue, l: Lower): D.Projected => ({
@@ -524,10 +548,11 @@ export const ruleExpr = <S extends string>(
 	})
 	return {
 		refusals,
-		lowering: {
+		attributes,
+		rule: {
 			kind: "lowers",
-			lower: (l) => {
-				const rule: D.Rule = l.spanned(
+			lower: (l) =>
+				l.spanned(
 					{
 						atoms: atoms.map((a) =>
 							l.spanned(
@@ -546,43 +571,174 @@ export const ruleExpr = <S extends string>(
 					},
 					span
 				)
-				const rules: D.RelationExpr = { kind: "rules", arms: [rule] }
-				const withNested = nested.reduce<D.RelationExpr>(
-					(input, n) =>
-						n.child.lowering.kind === "lowers"
-							? l.spanned(
-									{
-										kind: "nest",
-										input,
-										name: n.name,
-										cardinality: n.cardinality,
-										child: n.child.lowering.lower(l)
-									},
-									n.span
-								)
-							: input,
-					rules
-				)
-				const [first, ...rest] = ordering
-				const ordered: D.RelationExpr =
-					first === undefined
-						? withNested
-						: l.spanned(
-								{
-									kind: "order",
-									input: withNested,
-									by: [
-										{ attribute: first.attribute, direction: first.direction },
-										...rest.map((o) => ({ attribute: o.attribute, direction: o.direction }))
-									]
-								},
-								first.span
-							)
-				const [t] = takes
-				return t === undefined
-					? ordered
-					: l.spanned({ kind: "take", input: ordered, count: t.count }, t.span)
-			}
 		}
 	}
 }
+
+/** Runs a program's one rule callback, returning how its relational expression lowers. */
+export const ruleExpr = <S extends string>(
+	span: SourceSpan,
+	params: Params,
+	body: (q: RuleBuilder<S>) => Projection
+): ExprOf => {
+	const refusals: Array<Refusal> = []
+	const nested: Array<{
+		readonly span: SourceSpan
+		readonly name: string
+		readonly cardinality: "many" | "one"
+		readonly child: ExprOf
+	}> = []
+	const ordering: Array<D.Ordering & { readonly span: SourceSpan }> = []
+	const takes: Array<{ readonly span: SourceSpan; readonly count: D.Count }> = []
+	const take = (count: D.Count, s: SourceSpan): void => {
+		appendAll(refusals, refusedWhen(takes.length > 0, "GZ0104", s, "take is stated twice"))
+		takes.push({ span: s, count })
+	}
+	const r = ruleOf<S>(span, params, refusals, (arm) =>
+		body({
+			...arm,
+			orderBy: (attribute, direction) => {
+				ordering.push({ attribute, direction, span: here() })
+			},
+			take: (count) => {
+				const s = here()
+				appendAll(
+					refusals,
+					refusedWhen(
+						!Number.isSafeInteger(count) || count < 1,
+						"GZ0102",
+						s,
+						"take keeps at least one tuple"
+					)
+				)
+				take({ kind: "literal", count }, s)
+			},
+			takeParam: (name) => {
+				const s = here()
+				params.add(name, () => ({ kind: "scalar", type: { kind: "natural" } }), s)
+				take({ kind: "param", name }, s)
+			},
+			nest: (name, cardinality, child) => {
+				const s = here()
+				const c = ruleExpr<S>(s, params, (b) => child(b, outerOf))
+				nested.push({ span: s, name, cardinality, child: c })
+				appendAll(refusals, c.refusals)
+			}
+		})
+	)
+	const over = (l: Lower, rules: D.RelationExpr): D.RelationExpr => {
+		const withNested = nested.reduce<D.RelationExpr>(
+			(input, n) =>
+				n.child.lowering.kind === "lowers"
+					? l.spanned(
+							{
+								kind: "nest",
+								input,
+								name: n.name,
+								cardinality: n.cardinality,
+								child: n.child.lowering.lower(l)
+							},
+							n.span
+						)
+					: input,
+			rules
+		)
+		const [first, ...rest] = ordering
+		const ordered: D.RelationExpr =
+			first === undefined
+				? withNested
+				: l.spanned(
+						{
+							kind: "order",
+							input: withNested,
+							by: [
+								{ attribute: first.attribute, direction: first.direction },
+								...rest.map((o) => ({ attribute: o.attribute, direction: o.direction }))
+							]
+						},
+						first.span
+					)
+		const [t] = takes
+		return t === undefined
+			? ordered
+			: l.spanned({ kind: "take", input: ordered, count: t.count }, t.span)
+	}
+	return {
+		refusals,
+		lowering: thenLower(r.rule, (l, rule) => over(l, { kind: "rules", arms: [rule] }))
+	}
+}
+
+/** An arm of a union: one rule, read with an arm's builder. */
+export type Arm<S extends string> = (q: ArmBuilder<S>) => Projection
+
+/**
+ * A program's body: one rule, which may order, take and nest; or a union of two or more arms, each a rule projecting the
+ * same attributes, which share the program's parameters.
+ */
+export type Body<S extends string> =
+	| ((q: RuleBuilder<S>) => Projection)
+	| readonly [Arm<S>, Arm<S>, ...ReadonlyArray<Arm<S>>]
+
+const attributeList = (attributes: ReadonlyArray<string>): string =>
+	`{${attributes
+		.toSorted(compareCodePoints)
+		.map((a) => JSON.stringify(a))
+		.join(", ")}}`
+
+/** Whether two rules project the same attributes, by name. */
+const sameAttributes = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean => {
+	const names = new Set(a)
+	return a.length === b.length && b.every((n) => names.has(n))
+}
+
+/**
+ * Runs a union's arms in order over the program's parameters, returning its relational expression, the rules node of
+ * one rule per arm; an arm projecting other attributes than the first is refused (GZ0103).
+ */
+const unionExpr = <S extends string>(
+	span: SourceSpan,
+	params: Params,
+	arms: readonly [Arm<S>, Arm<S>, ...ReadonlyArray<Arm<S>>]
+): ExprOf => {
+	const [firstArm, ...moreArms] = arms
+	const head = ruleOf<S>(span, params, [], firstArm)
+	const tail = moreArms.map((a) => ruleOf<S>(span, params, [], a))
+	const refusals = [
+		head.refusals,
+		...tail.map((r) => [
+			...r.refusals,
+			...(head.attributes.length > 0 &&
+			r.attributes.length > 0 &&
+			!sameAttributes(head.attributes, r.attributes)
+				? [
+						{
+							code: "GZ0103",
+							span,
+							message: `a union's arms project other attributes: ${attributeList(head.attributes)} and ${attributeList(r.attributes)}`
+						}
+					]
+				: [])
+		])
+	].flat()
+	const rest = tail.flatMap((r) => (r.rule.kind === "lowers" ? [r.rule.lower] : []))
+	if (head.rule.kind === "refused" || rest.length < tail.length || refusals.length > 0) {
+		return { refusals, lowering: { kind: "refused" } }
+	}
+	const first = head.rule.lower
+	return {
+		refusals,
+		lowering: {
+			kind: "lowers",
+			lower: (l) => ({ kind: "rules", arms: [first(l), ...rest.map((f) => f(l))] })
+		}
+	}
+}
+
+/** Runs a program's body, one rule or a union's arms, returning how its relational expression lowers. */
+export const bodyExpr = <S extends string>(
+	span: SourceSpan,
+	params: Params,
+	body: Body<S>
+): ExprOf =>
+	typeof body === "function" ? ruleExpr(span, params, body) : unionExpr(span, params, body)

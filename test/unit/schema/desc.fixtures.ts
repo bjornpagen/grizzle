@@ -123,6 +123,9 @@ export type SpanCase =
 	| "a key naming no field"
 	| "a binding naming no field"
 	| "a call missing an argument"
+	| "a union of rules"
+	| "a union's arms projecting other attributes"
+	| "a union's parameter stated with other types"
 
 export const spanCases: Gen<SpanCase> = (s) =>
 	s.draw(
@@ -131,7 +134,10 @@ export const spanCases: Gen<SpanCase> = (s) =>
 			"a query's atom",
 			"a key naming no field",
 			"a binding naming no field",
-			"a call missing an argument"
+			"a call missing an argument",
+			"a union of rules",
+			"a union's arms projecting other attributes",
+			"a union's parameter stated with other types"
 		] as const)
 	)
 
@@ -140,6 +146,22 @@ const Thing = S.relation("Thing", { id: g.int8, note: g.str.bytes(10) }, ["id"])
 const wide: Readonly<Record<string, g.FieldType<readonly ["prim", "int8"]>>> = { id: g.int8 }
 const Wide = S.relation("Wide", wide, ["id"])
 const spread = S.relationFn("spread", wide, { id: g.int8 }, 1, "sql", "immutable", "select id")
+const DocumentRoot = S.unorderedEnumeration("DocumentRoot", ["assessmentItem", "assessmentTest"])
+const ListOp = S.unorderedEnumeration("ListOp", ["eq", "ge", "gt", "le", "lt"])
+const ListTimeField = S.unorderedEnumeration("ListTimeField", ["createdAt", "updatedAt"])
+const DocumentTime = S.checkedRefinement("DocumentTime", g.int8, (value) =>
+	g.between(value, g.integer(0n), g.integer(253402300799999999n))
+)
+const LiveEntry = S.relation(
+	"LiveEntry",
+	{
+		identifier: g.str.bytes(512),
+		kind: DocumentRoot.one,
+		createdAt: DocumentTime,
+		updatedAt: DocumentTime
+	},
+	["identifier", "kind"]
+)
 
 const builds: Readonly<Record<SpanCase, () => unknown>> = {
 	"a relation": () => Thing,
@@ -158,7 +180,53 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 		S.query("bad", (q) => {
 			const t = q.callAtom(spread, {})
 			return { id: t.id }
-		})
+		}),
+	"a union of rules": () =>
+		S.query("filterIdentifiersCountOf", [
+			(q) => {
+				const c = q.atomOn(
+					q.relationParam("clauses", {
+						field: ListTimeField.one,
+						op: ListOp.one,
+						value: DocumentTime
+					}),
+					(f) => f.on("field", g.text("createdAt"))
+				)
+				const e = q.atomOn(LiveEntry, (f) => f.on("kind", q.param("kind", DocumentRoot.one)))
+				q.select(
+					g.or(
+						g.and(g.eq(c.op, g.text("eq")), g.eq(e.createdAt, c.value)),
+						g.and(g.eq(c.op, g.text("ge")), g.ge(e.createdAt, c.value))
+					)
+				)
+				return { op: c.op, value: c.value, identifier: e.identifier, field: g.text("createdAt") }
+			},
+			(q) => {
+				const c = q.atomOn(
+					q.relationParam("clauses", {
+						op: ListOp.one,
+						value: DocumentTime,
+						field: ListTimeField.one
+					}),
+					(f) => f.on("field", g.text("updatedAt"))
+				)
+				const e = q.atomOn(LiveEntry, (f) => f.on("kind", q.param("kind", DocumentRoot.one)))
+				q.select(
+					g.or(
+						g.and(g.eq(c.op, g.text("eq")), g.eq(e.updatedAt, c.value)),
+						g.and(g.eq(c.op, g.text("ge")), g.ge(e.updatedAt, c.value))
+					)
+				)
+				return { field: g.text("updatedAt"), identifier: e.identifier, op: c.op, value: c.value }
+			}
+		]),
+	"a union's arms projecting other attributes": () =>
+		S.query("badUnion", [(q) => ({ id: q.atom(Thing).id }), (q) => ({ note: q.atom(Thing).note })]),
+	"a union's parameter stated with other types": () =>
+		S.query("bad", [
+			(q) => ({ id: q.atomOn(Thing, (f) => f.on("id", q.param("p", g.int8))).id }),
+			(q) => ({ id: q.atomOn(Thing, (f) => f.on("note", q.param("p", g.str.bytes(10)))).id })
+		])
 }
 
 /** The code each case's call stands on, found in this file to read its line. */
@@ -167,15 +235,40 @@ const marks: Readonly<Record<SpanCase, string>> = {
 	"a query's atom": "q.atom(Thing)",
 	"a key naming no field": 'S.relation("Bad"',
 	"a binding naming no field": 'm.on("nope"',
-	"a call missing an argument": "q.callAtom(spread"
+	"a call missing an argument": "q.callAtom(spread",
+	"a union of rules": 'S.query("filterIdentifiersCountOf"',
+	"a union's arms projecting other attributes": 'S.query("badUnion"',
+	"a union's parameter stated with other types": 'q.param("p", g.str.bytes(10))'
 }
+
+/** The code each refused case is refused with. */
+const refusedWith = {
+	"a key naming no field": "GZ0103",
+	"a binding naming no field": "GZ0103",
+	"a call missing an argument": "GZ0103",
+	"a union's arms projecting other attributes": "GZ0103",
+	"a union's parameter stated with other types": "GZ0104"
+} as const
 
 const probes: ReadonlyArray<ModuleExport> = [
 	{ module: here, export: "S", value: S },
 	{ module: here, export: "Thing", value: Thing },
 	{ module: here, export: "Wide", value: Wide },
-	{ module: here, export: "spread", value: spread }
+	{ module: here, export: "spread", value: spread },
+	{ module: here, export: "DocumentRoot", value: DocumentRoot },
+	{ module: here, export: "ListOp", value: ListOp },
+	{ module: here, export: "ListTimeField", value: ListTimeField },
+	{ module: here, export: "DocumentTime", value: DocumentTime },
+	{ module: here, export: "LiveEntry", value: LiveEntry }
 ]
+
+/** The query `name` of a compile input's description. */
+const queryOf = (input: CompileInput, name: string) =>
+	pipe(
+		Arr.flatMap(input.description.schemas, (s) => s.queries),
+		Arr.findFirst((q) => q.name === name),
+		Option.getOrElse(() => assert.fail(`no query ${name}`))
+	)
 
 /** A value's span is the line of the call that built it; a malformed value is refused there, with its code. */
 export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
@@ -186,7 +279,8 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 		const built = builds[kind]()
 		switch (kind) {
 			case "a relation":
-			case "a query's atom": {
+			case "a query's atom":
+			case "a union of rules": {
 				const input = inputOf(Arr.append(probes, { module: here, export: "probe", value: built }))
 				const spans = input.spans.spans
 				assert.equal(
@@ -206,11 +300,28 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 					Arr.every(spans, (s) => s.node > 0),
 					"the desc root has no span"
 				)
+				if (kind === "a union of rules") {
+					const union = queryOf(input, "filterIdentifiersCountOf")
+					assert.equal(union.body.kind, "rules", "a union is one rules node")
+					if (union.body.kind === "rules") {
+						assert.equal(union.body.arms.length, 2, "one rule per arm")
+					}
+					assert.equal(
+						Arr.join(
+							Arr.map(union.params, (p) => p.name),
+							","
+						),
+						"clauses,kind",
+						"a parameter both arms state is one parameter"
+					)
+				}
 				return
 			}
 			case "a key naming no field":
 			case "a binding naming no field":
-			case "a call missing an argument": {
+			case "a call missing an argument":
+			case "a union's arms projecting other attributes":
+			case "a union's parameter stated with other types": {
 				const described = descOf(
 					repoRoot,
 					Arr.append(probes, { module: here, export: "bad", value: built })
@@ -223,8 +334,8 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 							Option.map((r) => r.code),
 							Option.getOrElse(() => "none")
 						),
-						"GZ0103",
-						"a name of no field"
+						refusedWith[kind],
+						"the refusal's code"
 					)
 					assert.equal(
 						refusal.pipe(

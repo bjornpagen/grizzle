@@ -7,6 +7,8 @@
 
 import type * as D from "#schema/desc.ts"
 import {
+	type Body,
+	bodyExpr,
 	type CallableOf,
 	type ClaimsOf,
 	type ExprOf,
@@ -273,7 +275,7 @@ export interface SchemaToken<S extends string> extends Decl {
 		name: string,
 		heading: H,
 		key: ReadonlyArray<keyof H & string>,
-		body: (d: RuleBuilder<S>) => Projection
+		body: Body<S>
 	) => Relation<S, H, "derived">
 	readonly constant: <H extends Heading>(
 		name: string,
@@ -341,8 +343,8 @@ export interface SchemaToken<S extends string> extends Decl {
 		source: D.ClaimsSource
 	) => Claims<S, C>
 
-	readonly query: (name: string, body: (q: RuleBuilder<S>) => Projection) => Program<S>
-	readonly queryOne: (name: string, body: (q: RuleBuilder<S>) => Projection) => Program<S>
+	readonly query: (name: string, body: Body<S>) => Program<S>
+	readonly queryOne: (name: string, body: Body<S>) => Program<S>
 	readonly updateProgram: (
 		name: string,
 		mode: "call" | "load",
@@ -517,10 +519,10 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 		span: SourceSpan,
 		n: string,
 		cardinality: "many" | "one",
-		body: (q: RuleBuilder<S>) => Projection
+		body: Body<S>
 	): Program<S> => {
 		const params = paramsOf("parameters")
-		const e = ruleExpr<S>(span, params, body)
+		const e = bodyExpr<S>(span, params, body)
 		return {
 			name: n,
 			schema: name,
@@ -609,7 +611,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 		derived: (n, heading, key, body) => {
 			const span = here()
 			const params = paramsOf("none")
-			const e = ruleExpr<S>(span, params, body)
+			const e = bodyExpr<S>(span, params, body)
 			return relationValue(
 				span,
 				n,
