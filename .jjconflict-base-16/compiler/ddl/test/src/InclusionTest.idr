@@ -1,0 +1,189 @@
+module InclusionTest
+
+-- Inclusion targets and declared keys, on metis's ItemMode(mode, package, path, root) referencing Document(package,
+-- path, root, slug), whose primary key is (package, path). A target exactly a key's columns is one native foreign key
+-- onto that key's constraint; a superkey target (package, path, root) is one native foreign key onto a UNIQUE on
+-- exactly its columns (PostgreSQL references only a unique constraint's set: 42830 otherwise), named by the inclusion;
+-- a target holding no key's columns (package) is no native foreign key (PostgreSQL would refuse it at install, 42830): the
+-- writes that can break it probe it at commit (Plan.Catalogue's commit-time probes). A declared key (slug) is a UNIQUE of
+-- its own; a declared key holding the primary key's columns is implied by it and emits none, unless a foreign key
+-- references it. constraintIdent names each as the built object is named. `grizzle-ddl-test sql` prints the superkey
+-- case's install, which compiler/ddl/test/pg19-inclusion.sh runs on PostgreSQL 19.
+
+import Data.List
+import Data.String
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Json
+import Grizzle.Name
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Decode
+import Grizzle.Check.Schema
+import Grizzle.Analysis.Index
+import Grizzle.Analysis.Storage
+import Grizzle.Analysis.Storage.Decide
+import Grizzle.Sql.PlPgSql
+import Grizzle.Ddl.Object
+import Grizzle.Base.Collections
+import Grizzle.Ddl.TupleCheck
+import Grizzle.Ddl.Computed
+import Grizzle.Ddl.Objects
+import Grizzle.Ddl.ConstraintName
+import Grizzle.Ddl.Print
+
+%default total
+
+text : String
+text = "{\"bytes\":{\"bytes\":200,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}"
+
+attribute : String -> String
+attribute n = "{\"name\":\"" ++ n ++ "\",\"type\":" ++ text ++ ",\"writing\":{\"kind\":\"caller\"}}"
+
+relation : String -> List String -> List String -> String
+relation n as ks =
+  "{\"definition\":{\"attributes\":[" ++ joinBy "," (map attribute as) ++ "],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":["
+    ++ joinBy "," (map (\k => "\"" ++ k ++ "\"") ks) ++ "],\"name\":\"" ++ n ++ "\"}"
+
+side : String -> List String -> String
+side r cs = "{\"relation\":\"" ++ r ++ "\",\"terms\":[" ++ joinBy "," (map (\c => "{\"attribute\":\"" ++ c ++ "\",\"kind\":\"attribute\"}") cs) ++ "],\"where\":[]}"
+
+-- A constraint of the case: an inclusion from ItemMode's columns into Document's same-named columns, or a key
+-- declared on Document.
+data Decl = Incl String (List String) | Key String (List String)
+
+constraint : Decl -> String
+constraint (Incl n cs) = "{\"disclosure\":\"hidden\",\"name\":\"" ++ n ++ "\",\"rule\":{\"from\":" ++ side "ItemMode" cs
+  ++ ",\"kind\":\"inclusion\",\"to\":" ++ side "Document" cs ++ "}}"
+constraint (Key n cs) = "{\"disclosure\":\"hidden\",\"name\":\"" ++ n ++ "\",\"rule\":{\"kind\":\"key\",\"side\":" ++ side "Document" cs ++ "}}"
+
+-- The canonical compile input of the two relations and the constraints (each set in its members' text order).
+desc : List Decl -> String
+desc ks =
+  "{\"description\":{\"root\":\"Metis\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[" ++ joinBy "," (map constraint ks)
+    ++ "],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Metis\",\"policies\":[],\"principals\":[],\"queries\":[],\"refinements\":[],\"relations\":["
+    ++ relation "ItemMode" ["mode", "package", "path", "root"] ["package", "path", "mode"] ++ ","
+    ++ relation "Document" ["package", "path", "root", "slug"] ["package", "path"]
+    ++ "],\"sums\":[],\"updatePrograms\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":3}"
+
+checkedOf : List Decl -> Outcome CheckedSchema
+checkedOf ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
+  NotDecoded u => Internal (MkIce ("the test's compile input does not decode: " ++ printJsonPath u.path ++ " " ++ u.message))
+  Decoded i => checkSchema i.description
+
+objectsOf : List Decl -> Outcome SchemaObjects
+objectsOf ks = andThen (checkedOf ks) (\s => schemaObjects s emptyMap emptyMap (MkIndexPlan []) (MkStoragePlan [] []))
+
+-- The name constraintIdent gives a declaration and the name its built object carries, side by side.
+identOf : List Decl -> DeclKind -> String -> Outcome SqlIdent
+identOf ks k n = andThen (checkedOf ks) (\s => constraintIdent s (MkDeclPath k (MkQualName (MkSchemaName "Metis") n)))
+
+sameIdent : Outcome SqlIdent -> Outcome SqlIdent -> Bool
+sameIdent (Done a) (Done b) = a == b
+sameIdent _ _ = False
+
+builtFk : Outcome SchemaObjects -> Outcome SqlIdent
+builtFk (Done os) = case os.foreignKeys of
+  [fk] => Done fk.name
+  _ => Internal (MkIce "not one foreign key")
+builtFk _ = Internal (MkIce "not built")
+
+-- Whether a built table's primary key carries the name.
+builtPk : Outcome SqlIdent -> Outcome SchemaObjects -> Bool
+builtPk (Done n) (Done os) = any (\t => fst t.primaryKey == n) os.tables
+builtPk _ _ = False
+
+keyed : Outcome SchemaObjects
+keyed = objectsOf [Incl "itemModeDocument" ["package", "path"]]
+
+superkey : List Decl
+superkey = [Key "documentSlug" ["slug"], Incl "itemModeDocument" ["package", "path", "root"]]
+
+superkeyed : Outcome SchemaObjects
+superkeyed = objectsOf superkey
+
+-- Two inclusions onto non-key targets (subsets of Document's key): neither is an object.
+twoNonKey : Outcome SchemaObjects
+twoNonKey = objectsOf [Incl "itemModeDocument" ["package"], Incl "itemModePackage" ["path"]]
+
+-- Whether Document's UNIQUE constraints are exactly the ones named for the declarations, in order (uniqueIdent's
+-- spelling, `<T>__<decl>__key`).
+hasUniques : Outcome SchemaObjects -> List String -> Bool
+hasUniques (Done os) ds = case (findFirst (\t => identText t.name.name == "Document") os.tables, traverseU ds) of
+  (Found t, Found want) => concatMap (\c => case c of { UniqueKey n _ => [identText n]; _ => [] }) t.constraints == want
+  _ => False
+  where
+    traverseU : List String -> Lookup (List String)
+    traverseU [] = Found []
+    traverseU (d :: rest) = case (userName "Document", userName d, traverseU rest) of
+      (IsUserName t, IsUserName u, Found us) => Found (identText (uniqueIdent t u) :: us)
+      _ => Missing
+hasUniques _ _ = False
+
+-- Whether the outcome names Document's UNIQUE of the declaration.
+namedAs : Outcome SqlIdent -> String -> Bool
+namedAs (Done n) d = case (userName "Document", userName d) of
+  (IsUserName t, IsUserName u) => n == uniqueIdent t u
+  _ => False
+namedAs _ _ = False
+
+-- Built, with no native foreign key and no refusal.
+noForeignKey : Outcome SchemaObjects -> Bool
+noForeignKey (Done os) = null os.foreignKeys
+noForeignKey _ = False
+
+export
+inclusionChecks : List (String, Bool)
+inclusionChecks =
+  [ ("an inclusion onto a target holding no key is no native foreign key (its writes' commit probes enforce it)", noForeignKey (objectsOf [Incl "itemModeDocument" ["package"]]))
+  , ("two inclusions onto non-key targets are neither a native foreign key", noForeignKey twoNonKey)
+  , ("an inclusion onto a key is one native foreign key, and needs no UNIQUE", case keyed of
+      Done os => andB (length os.foreignKeys == 1) (hasUniques keyed [])
+      _ => False)
+  , ("constraintIdent names an inclusion onto a key as its built foreign key is named",
+      sameIdent (identOf [Incl "itemModeDocument" ["package", "path"]] DeclConstraint "itemModeDocument") (builtFk keyed))
+  , ("an inclusion onto a superkey is one native foreign key onto a UNIQUE on exactly its columns, beside the declared key's",
+      case superkeyed of
+        Done os => andB (length os.foreignKeys == 1) (hasUniques superkeyed ["documentSlug", "itemModeDocument"])
+        _ => False)
+  , ("constraintIdent names an inclusion onto a superkey as its built foreign key is named",
+      sameIdent (identOf superkey DeclConstraint "itemModeDocument") (builtFk superkeyed))
+  , ("constraintIdent names a declared key as its built UNIQUE is named",
+      namedAs (identOf superkey DeclConstraint "documentSlug") "documentSlug")
+  , ("a declared key holding the primary key's columns emits no UNIQUE, and constraintIdent names it the primary key",
+      let ks = [Key "documentRoot" ["root", "path", "package"]] in
+      andB (hasUniques (objectsOf ks) []) (sameIdent (identOf ks DeclConstraint "documentRoot") (identOf ks DeclRelation "Document")))
+  , ("a referenced implied key is one UNIQUE, named by its reference; constraintIdent still names the primary key",
+      let ks = [Key "documentRoot" ["package", "path", "root"], Incl "itemModeDocument" ["root", "path", "package"]] in
+      andB (hasUniques (objectsOf ks) ["itemModeDocument"])
+           (sameIdent (identOf ks DeclConstraint "documentRoot") (identOf ks DeclRelation "Document")))
+  , ("constraintIdent names a relation's primary key as its built table's is named",
+      builtPk (identOf [Incl "itemModeDocument" ["package", "path"]] DeclRelation "Document") keyed) ]
+
+-- The superkey case's install: schemas, tables (their UNIQUE constraints inline), then the foreign key; after a
+-- `-- names` line, the declared key's constraint name (constraintIdent's) and the superkey UNIQUE's.
+export
+installSql : Outcome (List String)
+installSql = andThen superkeyed (\os =>
+  andThen (identOf superkey DeclConstraint "documentSlug") (\slug =>
+  case (userName "Document", userName "itemModeDocument") of
+    (IsUserName t, IsUserName i) =>
+      Done (concatMap (neToList . printDdl {lockEv = \_, _ => ()})
+              (map DbSchema os.schemas ++ map DbTable os.tables ++ map DbForeignKey os.foreignKeys)
+            ++ ["-- names", identText slug, identText (uniqueIdent t i)])
+    _ => Internal (MkIce "the case's names are not author names")))
+
+-- Why an outcome is not the objects, for a failing run.
+export
+explain : Outcome SchemaObjects -> String
+explain (Done _) = "built"
+explain (Internal (MkIce m)) = "internal: " ++ m
+explain (Refused rs) = joinBy "; " (map (\r => case r of
+  MkRefusal (InDescription p) k => printJsonPath p ++ " " ++ formatRefusalKind k
+  MkRefusal _ k => formatRefusalKind k) (neToList rs))
+
+export
+explainCases : List String
+explainCases = [explain keyed, explain superkeyed, explain twoNonKey]
