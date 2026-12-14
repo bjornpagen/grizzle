@@ -30,7 +30,6 @@ import Grizzle.Base.Prelude
 import Grizzle.Sql.Ast
 import Grizzle.Name
 import Grizzle.Ddl.Key
-import Grizzle.Ddl.Codec
 import Grizzle.Migrate.Locks
 import Grizzle.Migrate.Kinds
 import Grizzle.Migrate.Axioms
@@ -74,37 +73,59 @@ data LockedObject : Type where
   CatalogToast   : Catalog -> LockedObject
   CatalogToastIndex : Catalog -> LockedObject
 
-public export
-catalogNumber : Catalog -> Nat
-catalogNumber PgProc = 0
-catalogNumber PgRewrite = 1
-catalogNumber PgConstraint = 2
-catalogNumber PgAttrdef = 3
-catalogNumber PgPolicy = 4
-catalogNumber PgTrigger = 5
-catalogNumber PgStatistic = 6
+catalogTag : Catalog -> Nat
+catalogTag PgProc = 0
+catalogTag PgRewrite = 1
+catalogTag PgConstraint = 2
+catalogTag PgAttrdef = 3
+catalogTag PgPolicy = 4
+catalogTag PgTrigger = 5
+catalogTag PgStatistic = 6
 
-public export
-qualKey : QualIdent -> List String
-qualKey q = [identText q.schema, identText q.name]
+-- Each object's arm, then its own fields: the order a transaction's objects are counted distinct by.
+lockedTag : LockedObject -> Nat
+lockedTag (Relation _) = 0
+lockedTag (RowTypeOf _) = 1
+lockedTag (ArrayTypeOf _) = 2
+lockedTag (ConstraintOf _ _) = 3
+lockedTag (ToastOf _) = 4
+lockedTag (ToastIndexOf _) = 5
+lockedTag (IndexOf _ _) = 6
+lockedTag (TransientOf _) = 7
+lockedTag (TransientToastOf _) = 8
+lockedTag (TransientToastIndexOf _) = 9
+lockedTag (TransientRowTypeOf _) = 10
+lockedTag (Dependency _) = 11
+lockedTag (CatalogToast _) = 12
+lockedTag (CatalogToastIndex _) = 13
 
-||| A text key per object, so a transaction's objects are counted once each.
-public export
-objectKey : LockedObject -> List String
-objectKey (Relation q) = "relation" :: qualKey q
-objectKey (RowTypeOf q) = "rowtype" :: qualKey q
-objectKey (ArrayTypeOf q) = "arraytype" :: qualKey q
-objectKey (ConstraintOf q n) = "constraint" :: show n :: qualKey q
-objectKey (ToastOf q) = "toast" :: qualKey q
-objectKey (ToastIndexOf q) = "toastindex" :: qualKey q
-objectKey (IndexOf q n) = "index" :: show n :: qualKey q
-objectKey (TransientOf q) = "transient" :: qualKey q
-objectKey (TransientToastOf q) = "transienttoast" :: qualKey q
-objectKey (TransientToastIndexOf q) = "transienttoastindex" :: qualKey q
-objectKey (TransientRowTypeOf q) = "transientrowtype" :: qualKey q
-objectKey (Dependency k) = "dependency" :: show (objClassTag (objClass k)) :: keyParts k
-objectKey (CatalogToast c) = ["catalogtoast", show (catalogNumber c)]
-objectKey (CatalogToastIndex c) = ["catalogtoastindex", show (catalogNumber c)]
+||| The order a transaction's objects are counted distinct by: each object's arm, then its own fields.
+export
+lockedCompare : LockedObject -> LockedObject -> Ordering
+lockedCompare a b = thenCompare (compare (lockedTag a) (lockedTag b)) (case (a, b) of
+    (Relation x, Relation y) => compare x y
+    (RowTypeOf x, RowTypeOf y) => compare x y
+    (ArrayTypeOf x, ArrayTypeOf y) => compare x y
+    (ConstraintOf x n, ConstraintOf y m) => thenCompare (compare x y) (compare n m)
+    (ToastOf x, ToastOf y) => compare x y
+    (ToastIndexOf x, ToastIndexOf y) => compare x y
+    (IndexOf x n, IndexOf y m) => thenCompare (compare x y) (compare n m)
+    (TransientOf x, TransientOf y) => compare x y
+    (TransientToastOf x, TransientToastOf y) => compare x y
+    (TransientToastIndexOf x, TransientToastIndexOf y) => compare x y
+    (TransientRowTypeOf x, TransientRowTypeOf y) => compare x y
+    (Dependency x, Dependency y) => compare x y
+    (CatalogToast x, CatalogToast y) => compare (catalogTag x) (catalogTag y)
+    (CatalogToastIndex x, CatalogToastIndex y) => compare (catalogTag x) (catalogTag y)
+    _ => EQ)
+
+export
+Eq LockedObject where
+  a == b = lockedCompare a b == EQ
+
+export
+Ord LockedObject where
+  compare = lockedCompare
 
 ||| What a statement is about, for its footprint: its kind, the table of each subject its row locks (with that table's
 ||| facts), and what its catalog rows depend on and its bodies and queries read.
@@ -205,11 +226,13 @@ footprint s =
   ++ map Dependency s.reach
   ++ concatMap catalogDatum (catalogsOf s.kind)
 
-distinctBy : List (List String) -> List (List String)
-distinctBy = nub
 
 ||| A transaction's demand: the distinct objects of all its statements' footprints, plus `own`, the objects the
 ||| migration runner's statements of the transaction lock (the migration history table, its key, the installation row).
 export
 transactionDemand : (own : List LockedObject) -> List StatementFacts -> Nat
-transactionDemand own ss = length (distinctBy (map objectKey (own ++ concatMap footprint ss)))
+transactionDemand own ss = length (distinct (sort (own ++ concatMap footprint ss)))
+  where
+    distinct : List LockedObject -> List LockedObject
+    distinct (x :: y :: rest) = if x == y then distinct (y :: rest) else x :: distinct (y :: rest)
+    distinct xs = xs
