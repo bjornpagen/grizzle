@@ -3,6 +3,7 @@
 ||| the bug, which type-checks. The representation leaves no way to write them again.
 module Unwritable
 
+import Data.Fin
 import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.Base.Ascii
@@ -14,6 +15,9 @@ import Grizzle.Desc.Spec
 import Grizzle.Desc.Wire.Spec
 
 %default total
+
+-- Fin's literals stay out of the integer literals the bugs below are written with.
+%hide Data.Fin.fromInteger
 
 -- Controls: PostgreSQL's widest numeric typmod and pgvector's widest vector.
 widestNumeric : NumericPrecision
@@ -148,3 +152,24 @@ failing "Mismatch between: n and d"
 failing "Mismatch between: ?t :: ?ts and []"
   relationGhost : {n : Name} -> {d : DefinitionDesc} -> At (MkRelation n d) -> At d
   relationGhost = shapeStep relationObj.shape (Here [d, n]) (InRecord (MThere (MThere MHere)))
+
+-- Control: a record of two members and its step table, one named step per member.
+data PairOfNames = MkPairOfNames Name Name
+
+pairShape : Shape Inner PairOfNames [[Name, Name]]
+pairShape = Record (member "a" nameS $ member "b" nameS none) (\[a, b] => MkPairOfNames a b)
+
+pairFirst : {a, b : Name} -> At (MkPairOfNames a b) -> At a
+pairFirst = shapeStep pairShape (Here [a, b]) (InRecord MHere)
+
+pairSecond : {a, b : Name} -> At (MkPairOfNames a b) -> At b
+pairSecond = shapeStep pairShape (Here [a, b]) (InRecord (MThere MHere))
+
+0 pairSteps : Exhaustive Unwritable.pairShape
+pairSteps FZ FZ = \[a, b] => pairFirst {a} {b}
+pairSteps FZ (FS FZ) = \[a, b] => pairSecond {a} {b}
+
+-- bug B23 (control pairSteps): a member of the spec with no Located step built (Desc v21/v22 added members Located did not walk; a new member went unnoticed): the step tables are exhaustive over the spec's members.
+failing "pairStepsMissing is not covering"
+  0 pairStepsMissing : Exhaustive Unwritable.pairShape
+  pairStepsMissing FZ FZ = \[a, b] => pairFirst {a} {b}

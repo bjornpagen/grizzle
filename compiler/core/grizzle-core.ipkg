@@ -38,6 +38,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Desc.Encode
         , Grizzle.Desc.Decode
         , Grizzle.Desc.Located
+        , Grizzle.Desc.Located.Tables
         , Grizzle.Desc.Canonical
         , Grizzle.Desc.History
         , Grizzle.Desc.Separator

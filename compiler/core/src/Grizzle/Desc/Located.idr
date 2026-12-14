@@ -16,6 +16,9 @@
 ||| name, a word, a number) stands at the object holding it, as a refusal of a leaf always did. A member's place counts
 ||| the objects of the members before it in the spec's field order, which is the canonical order of names.
 |||
+||| Every member of every arm of every shape has its named step in Grizzle.Desc.Located.Tables, whose tables are total
+||| over the spec: a member, an arm, a knot or an object type added to the spec without its step fails core's build.
+|||
 ||| A place counts a list's elements in the order the value holds them, which is the description's own for a
 ||| description as read (Desc.Decode refuses a set out of canonical order); an expanded description (den's) is
 ||| numbered in its own order and carried back to its author's by `renumber`.
@@ -171,6 +174,29 @@ shapeStep sh c m (MkAt tr ns) =
     OwnNode => (S o + n, S (S o + n))
     AtParent => (o, S o + n))
 
+||| The type of a list's element at a position.
+public export
+TyAt : (ts : List Type) -> Fin (length ts) -> Type
+TyAt (t :: _) FZ = t
+TyAt (_ :: ts) (FS i) = TyAt ts i
+
+||| The value of a list of values at a position.
+public export
+indexAll : {ts : List Type} -> (i : Fin (length ts)) -> All ts -> TyAt ts i
+indexAll {ts = _ :: _} FZ (x :: _) = x
+indexAll {ts = _ :: _} (FS i) (_ :: xs) = indexAll i xs
+
+||| A step into member `i` of arm `a` of a shape: from the place of the value the arm's values build to the member's.
+public export
+StepInto : {tss : List (List Type)} -> (sh : Shape v x tss) -> (a : Fin (length tss)) -> Fin (length (ArmAt tss a)) -> Type
+StepInto sh a i = (hs : All (ArmAt tss a)) -> At (injectOf sh (pick a hs)) -> At (indexAll i hs)
+
+||| A step into every member of every arm of a shape: a table of this type, total with no catch-all clause, names one
+||| step per member, so a member, an arm or a shape added to the spec without its step leaves a case uncovered.
+public export
+Exhaustive : {tss : List (List Type)} -> Shape v x tss -> Type
+Exhaustive sh = (a : Fin (length tss)) -> (i : Fin (length (ArmAt tss a))) -> StepInto sh a i
+
 -- The objects of the members of an object before member `m`, in the canonical order of names.
 before : String -> Json -> Nat
 before m (JObject ms) = go ms
@@ -180,8 +206,8 @@ before m (JObject ms) = go ms
     go ((k, j) :: rest) = if compareNames k m == LT then objectCount j + go rest else Z
 before _ _ = Z
 
--- A list or leaf member named by its wire name, for the members no `Member` reaches: a constant relation's `heading`
--- and `tuples` (FValues, read as one value) and the description's own `root` and `schemas` (written as `toRaw d`).
+-- A list member named by its wire name, for the members no `Member` reaches: a constant relation's `heading` and
+-- `tuples` (FValues, read as one value), their names held to the spec by `valuesStep`.
 namedStep : Encoded p => {parent : p} -> String -> At parent -> At child
 namedStep m (MkAt t ns) = MkAt (AtKey m :: t) (let o = fst (Force ns) in (o, S o + before m (encoding parent)))
 
@@ -1116,15 +1142,33 @@ export
 rulesArms : {rs : NonEmpty RuleDesc} -> At (RelRules rs) -> At rs
 rulesArms = shapeStep (knotShape KRelation) (Here [rs]) (InArm (ArmHere MHere))
 
+||| A constant relation's body: the wire flattens the body's members into the arm, so the body stands at the arm's node.
 export
-relValuesHeading : {h : NonEmpty AttributeDesc} -> {0 o : keysAscend (attributeKeys (neToList h)) = True} -> {ts : List (Vect (neLength h) ValueDesc)} -> At (RelValues h o ts) -> At h
--- By name: FValues reads `heading` and `tuples` as one value, so no `Member` reaches either.
-relValuesHeading = namedStep "heading"
+relValuesBody : {h : NonEmpty AttributeDesc} -> {0 o : keysAscend (attributeKeys (neToList h)) = True}
+             -> {ts : List (Vect (neLength h) ValueDesc)} -> At (RelValues h o ts) -> At (MkValuesBody h o ts)
+relValuesBody (MkAt t ns) = MkAt t ns
+
+-- A constant relation's body, encoded as its arm.
+Encoded ValuesBody where
+  encoding (MkValuesBody h o ts) = encodeKnot KRelation (RelValues h o ts)
+
+-- FValues' members are the heading, the kind and the tuples: a spec change to them breaks this.
+0 valuesNames : fieldNames FValues = ["heading", "kind", "tuples"]
+valuesNames = Refl
+
+-- A member of FValues by its name, which no `Member` reaches (FValues reads the body as one value): only a name FValues
+-- holds is accepted.
+valuesStep : {parent : ValuesBody} -> (m : String) -> {auto 0 _ : elem m (fieldNames FValues) = True} -> At parent -> At child
+valuesStep m = namedStep m
 
 export
-relValuesTuples : {h : NonEmpty AttributeDesc} -> {0 o : keysAscend (attributeKeys (neToList h)) = True} -> {ts : List (Vect (neLength h) ValueDesc)} -> At (RelValues h o ts) -> At ts
--- By name: FValues reads `heading` and `tuples` as one value, so no `Member` reaches either.
-relValuesTuples = namedStep "tuples"
+relValuesHeading : {b : ValuesBody} -> At b -> At b.heading
+relValuesHeading = valuesStep "heading"
+
+export
+relValuesTuples : {b : ValuesBody} -> At b -> At b.tuples
+relValuesTuples = valuesStep "tuples"
+
 
 export
 recursiveHeading : {h : NonEmpty AttributeDesc} -> {b, i : NonEmpty RuleDesc} -> At (RelRecursive h b i) -> At h
@@ -1399,17 +1443,30 @@ export Encoded EmitMap where encoding = encodeOut encodeKnot (SObj emitMapObj)
 -- Steps: the description's root
 ------------------------------------------------------------------------------------------------------------------------
 
+||| The description as written: its root's name.
+export
+rawRoot : {r : RawDesc} -> At r -> At r.root
+rawRoot {r = MkRawDesc n ss} = shapeStep descriptionObj.shape (Here [n, ss]) (InRecord MHere)
+
+||| The description as written: its layers.
+export
+rawSchemas : {r : RawDesc} -> At r -> At r.schemas
+rawSchemas {r = MkRawDesc n ss} = shapeStep descriptionObj.shape (Here [n, ss]) (InRecord (MThere MHere))
+
+-- The description is written as `toRaw d`, so its written form stands at its own place.
+rawOf : {0 d : SemanticDesc} -> At d -> At (toRaw d)
+rawOf (MkAt t ns) = MkAt t ns
+
 ||| The root's name: the root layer's (the description is written as `toRaw d`).
 export
 descriptionRoot : {d : SemanticDesc} -> At d -> At (rootLayer d).name
--- By name: the description is written as `toRaw d`, so its place is not one `descriptionObj` builds.
-descriptionRoot = namedStep "root"
+descriptionRoot a = rawRoot (rawOf a)
 
 ||| The layers, each after its bases, the root last.
 export
 descriptionSchemas : {d : SemanticDesc} -> At d -> At (layerList d)
--- By name: the description is written as `toRaw d`, so its place is not one `descriptionObj` builds.
-descriptionSchemas = namedStep "schemas"
+descriptionSchemas a = rawSchemas (rawOf a)
+
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: the schema layers
