@@ -279,10 +279,10 @@ placeKindOf f k = case (findFirst (\g => g.finish.kind == k) f.groups, findFirst
 ||| arm's row when the arm carries fields, and, for a done end, each edge leaving the kind (a task kind's, or a group's at
 ||| its finish): every EdgeOne spawn and every spawn of the matching arm of a by-arm edge, through Den.Lower.Spawn in
 ||| the source's scope (a task's own; a group's parent), bound from the source's input, output and arm.
-commitProgram : JsonPath -> FlowNames -> Flow -> List TaskInput -> End -> Lookup TaskOutput -> Name -> CommitArm
-             -> Outcome UpdateProgramDesc
-commitProgram at ns f inputs end output k arm =
-  unlowered `andThen` \_ =>
+commitProgram : JsonPath -> FlowNames -> Flow -> List UpdateProgramDesc -> List TaskInput -> End -> Lookup TaskOutput
+             -> Name -> CommitArm -> Outcome UpdateProgramDesc
+commitProgram at ns f app inputs end output k arm =
+  unlowered `andThen` \through =>
   mintComposed at f.stem (endWord end ++ k.text ++ armWord arm) `andThen` \name =>
   let outFields = lookupElim [] (.fields) output
       armFields = case arm of { Untagged => []; ArmOf _ a => a.fields }
@@ -296,25 +296,43 @@ commitProgram at ns f inputs end output k arm =
         _ => [] in
   gatherAll (edgeRows site scope) edges `andThen` \spawned =>
   let MkNonEmpty c cs = resultChanges ns [] (endHow end) in
+  let (appParams, appChanges, appReads, appExpected) = through in
   Done (MkUpdateProgram name ModeCall
-    (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) (outFields ++ armFields))
-    (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned))) [endedBack ns]
-    [MkExpected (ns.constraint CResultOfEnd) alreadyEnded])
+    (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) (outFields ++ armFields) ++ appParams)
+    (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges)) (endedBack ns :: appReads)
+    (MkExpected (ns.constraint CResultOfEnd) alreadyEnded :: appExpected))
   where
-    -- What a kind declares that its ends do not lower yet, refused by name so nothing it states is dropped: a commit
-    -- through the app's update program (its writes in the same call), and a task's reads.
-    unlowered : Outcome ()
+    -- What a kind's done end writes beside den's facts, through the app's update program of the flow's writer in the
+    -- same call: that program's parameters, changes, read-backs and expected conflicts, joined to the end's (Commits
+    -- only: a failure writes nothing of the app's). A task's reads, a clock-bound parameter, a load, a program the
+    -- layer does not declare, and a parameter named as one of the end's are refused by name.
+    unlowered : Outcome (List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc)
     unlowered =
-      let commitOf = case (findFirst (\t => t.name == k) f.tasks, findFirst (\g => g.finish.kind == k) f.groups,
+      let refuse' = \what => the (Outcome (List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc))
+                                (Refused (one (MkRefusal (InDescription at) (NotImplemented what))))
+          commitOf = case (findFirst (\t => t.name == k) f.tasks, findFirst (\g => g.finish.kind == k) f.groups,
                            findFirst (\r => r.finish.kind == k) (neToList f.roots)) of
             (Found t, _, _) => (t.commit, length t.reads)
             (_, Found g, _) => (g.finish.commit, 0)
             (_, _, Found r) => (r.finish.commit, 0)
             _ => (CommitsNothing, 0) in
       case commitOf of
-        (Through u _, _) => Refused (one (MkRefusal (InDescription at) (NotImplemented ("den kind " ++ k.text ++ "'s commit through the update program " ++ u.text))))
-        (CommitsNothing, S _) => Refused (one (MkRefusal (InDescription at) (NotImplemented ("den task " ++ k.text ++ "'s reads"))))
-        (CommitsNothing, Z) => Done ()
+        (_, S _) => refuse' ("den task " ++ k.text ++ "'s reads")
+        (CommitsNothing, Z) => Done ([], [], [], [])
+        (Through u clock, Z) => case end of
+          Fails => Done ([], [], [], [])
+          Commits => case (clock, findFirst (\p => p.name == u) app) of
+            (c :: _, _) => refuse' ("den kind " ++ k.text ++ "'s commit binding " ++ c.param.text ++ " to the clock")
+            ([], Missing) => Refused (one (MkRefusal (InDescription at) (UnknownDeclaration DeclUpdateProgram u.text NoNearest)))
+            ([], Found p) => case p.mode of
+              ModeLoad => refuse' ("den kind " ++ k.text ++ "'s commit through the load " ++ u.text)
+              ModeCall =>
+                let mine = [pRoot, pTask, pAttempt, pHolder] ++ map (.name) (lookupElim [] (.fields) output)
+                             ++ (case arm of { Untagged => []; ArmOf _ a => map (.name) a.fields }) in
+                case filter (\q => any (== q.name) mine) p.params of
+                  (q :: _) => refuse' ("den kind " ++ k.text ++ "'s commit through " ++ u.text ++ ", whose parameter "
+                                       ++ q.name.text ++ " is one of the end's own")
+                  [] => Done (p.params, neToList p.changes, p.reads, p.expected)
 
     armWord : CommitArm -> String
     armWord Untagged = ""
@@ -375,8 +393,9 @@ commitProgram at ns f inputs end output k arm =
 ||| Every kind's own ends: its commits (one a kind, or one an arm of a kind whose output has a tagged field) and, for
 ||| a kind that fails with a value, its typed failures likewise. A kind that never fails with a value fails through
 ||| the flow's FailAttempt.
-commitPrograms : JsonPath -> FlowNames -> Flow -> List TaskInput -> List TaskOutput -> Outcome (List UpdateProgramDesc)
-commitPrograms at ns f inputs outputs =
+commitPrograms : JsonPath -> FlowNames -> Flow -> List UpdateProgramDesc -> List TaskInput -> List TaskOutput
+              -> Outcome (List UpdateProgramDesc)
+commitPrograms at ns f app inputs outputs =
   both (gatherAll (ofKind Commits OutputRole . fst) (outputKinds f))
        (gatherAll (ofKind Fails ErrorRole . fst) (filter typed (failureKinds f))) `andThen` \(cs, fs) =>
   Done (concat cs ++ concat fs)
@@ -395,9 +414,9 @@ commitPrograms at ns f inputs outputs =
       let value = findFirst (\o => o.kind == k && sameRole o.role role) outputs in
       case value of
         Found o => case o.tagged of
-          Found t => gatherAll (commitProgram at ns f inputs end value k . ArmOf t) (neToList t.arms)
-          Missing => mapOutcome (\p => [p]) (commitProgram at ns f inputs end value k Untagged)
-        Missing => mapOutcome (\p => [p]) (commitProgram at ns f inputs end value k Untagged)
+          Found t => gatherAll (commitProgram at ns f app inputs end value k . ArmOf t) (neToList t.arms)
+          Missing => mapOutcome (\p => [p]) (commitProgram at ns f app inputs end value k Untagged)
+        Missing => mapOutcome (\p => [p]) (commitProgram at ns f app inputs end value k Untagged)
 
 -- A scope's finish --------------------------------------------------------------------------------------------------
 
@@ -583,12 +602,12 @@ grantsOf w r = case r.definition of
   DefinitionBase _ as => [MkPolicy w r.name (RuleInsert PolicyAll), MkPolicy w r.name (RuleRead (neMap (.name) as) PolicyAll)]
   DefinitionDerived h _ => [MkPolicy w r.name (RuleRead (neMap (.name) h) PolicyAll)]
 
-flowDecls : JsonPath -> CheckedFlow -> Outcome FlowDecls
-flowDecls at c = lowerAttempts at c `andThen` \m =>
+flowDecls : List UpdateProgramDesc -> JsonPath -> CheckedFlow -> Outcome FlowDecls
+flowDecls appPrograms at c = lowerAttempts at c `andThen` \m =>
   let ns = moduleNames m
       f = c.flow in
   both (requestsOf at ns f) (both (taskInputsOf at ns f) (taskOutputsOf at ns f)) `andThen` \(rs, (inputs, outputs)) =>
-  both (admissionOf at ns f inputs rs) (commitPrograms at ns f inputs outputs) `andThen` \(admit, commits) =>
+  both (admissionOf at ns f inputs rs) (commitPrograms at ns f appPrograms inputs outputs) `andThen` \(admit, commits) =>
   let relations = moduleRelations m ++ map (.relation) rs ++ map (.declared) inputs ++ concatMap (.relations) outputs
       programs = map snd (neToList (attemptPrograms m)) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputs in
@@ -638,11 +657,20 @@ expandFlows : SemanticDesc -> Outcome Expanded
 expandFlows d = case flowPaths d of
   [] => Done (MkExpanded d (MkOrigin []) [])
   (p :: ps) => checkFlows (p :: ps) `andThen` \cs =>
-    gatherAll (\(at, c) => flowDecls at c) (zip (map fst (p :: ps)) cs.flows) `andThen` \fds =>
+    gatherAll (\(at, c) => flowDecls (layerPrograms (layerOf at)) at c) (zip (map fst (p :: ps)) cs.flows) `andThen` \fds =>
     layers 0 (neToList d.schemas) fds `andThen` \(ss, origin) => case ss of
       [] => Internal (MkIce "den's expansion lost every schema layer")
       (s :: rest) => Done (MkExpanded ({ schemas := MkNonEmpty s rest } d) (MkOrigin origin) [])
   where
+    -- The update programs of the layer a flow is declared in: those its commits may run through.
+    layerPrograms : Nat -> List UpdateProgramDesc
+    layerPrograms i = go i (neToList d.schemas)
+      where
+        go : Nat -> List SchemaDesc -> List UpdateProgramDesc
+        go _ [] = []
+        go Z (s :: _) = s.updatePrograms
+        go (S j) (_ :: rest) = go j rest
+
     layers : Nat -> List SchemaDesc -> List FlowDecls -> Outcome (List SchemaDesc, List (JsonPath, JsonPath))
     layers _ [] _ = Done ([], [])
     layers i (s :: rest) fds =

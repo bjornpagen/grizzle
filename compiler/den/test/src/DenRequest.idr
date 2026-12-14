@@ -57,6 +57,8 @@ cases =
   , MkCase "fixtures/typed-failure.desc" "golden/typed-failure/" "jobs"
   , MkCase "fixtures/pool-groups.desc" "golden/pool-groups/" "jobs"
   , MkCase "fixtures/commit-through.desc" "golden/commit-through/" "jobs"
+  , MkCase "fixtures/commit-through-unknown.desc" "golden/commit-through-unknown/" "jobs"
+  , MkCase "fixtures/commit-clock.desc" "golden/commit-clock/" "jobs"
   , MkCase "fixtures/task-reads.desc" "golden/task-reads/" "jobs" ]
 
 refusalLine : Refusal -> String
