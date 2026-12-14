@@ -58,8 +58,8 @@ export interface UtilityStatement {
 /** A list of at least one. */
 export type NonEmpty<A> = readonly [A, ...ReadonlyArray<A>]
 
-/** A read's cardinality: exactly one row, or any number in result-key order. */
-export type Cardinality = "One" | "Many"
+/** A read's cardinality: exactly one row, at least one in result-key order, or any number in result-key order. */
+export type Cardinality = "One" | "AtLeastOne" | "Many"
 
 /**
  * Why the installation does not serve this binding, as the fence's diagnosis reports it: `Behind`, the binding's contract
