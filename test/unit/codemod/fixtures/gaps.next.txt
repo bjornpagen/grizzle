@@ -1,6 +1,6 @@
 /** What the codemod leaves as gaps: constructs whose Next counterpart a fact the source does not state decides. */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 import { Order, Product, Shop } from "./shop.next.ts"
 
 /** A lock group: v1 states neither its first insert nor its retention. */

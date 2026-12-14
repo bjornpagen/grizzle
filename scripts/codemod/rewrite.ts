@@ -1,6 +1,6 @@
 /**
  * The v1-to-Next codemod: one module's source written against grizzle v1's authoring API (`import * as g from
- * "@bjornpagen/grizzle"`), rewritten into Next's (`@bjornpagen/grizzle-schema`, packages/schema), deterministically.
+ * "@bjornpagen/grizzle"`), rewritten into Next's (`@bjornpagen/grizzle/schema`, packages/schema), deterministically.
  *
  * Each construct whose Next counterpart is fixed by the two APIs is rewritten in place, keeping the text around it as
  * written; every other construct is replaced by a gap, a call of an identifier no module declares,
@@ -10,7 +10,7 @@
  * insert, a watch's freshness, a query's name where nothing binds it) is a gap.
  *
  * What is rewritten:
- * - the import: `@bjornpagen/grizzle` to `@bjornpagen/grizzle-schema` (other v1 subpaths are left for the checker to
+ * - the import: `@bjornpagen/grizzle` to `@bjornpagen/grizzle/schema` (other v1 subpaths are left for the checker to
  *   name: they are the runtime's, not the schema's);
  * - reads: `g.query(L).rule((r) => { const { a } = g.v(R, "x"); return r.match(R, { a }).where(p).find({ a }) })` to
  *   `g.query("name", L).params({ ... }).rule((r, p) => { const { a } = r.vars({ x: R }).x; return r.atom(R, { a })
@@ -347,6 +347,30 @@ const LAW_PARAMETER = regex(
 	"gu"
 )
 
+/**
+ * A module's digest host values, which runtime code reads from `@bjornpagen/grizzle/run` (metis, 14 Dec): `g.Sha256`
+ * (a value or a type) is `Sha256` imported from there, and the schema import goes where nothing else reads it.
+ */
+const IDENTIFIER_CHAR = regex("^[\\w$.]$", "u")
+
+export const runtimeDigests = (code: string, ns: string): string => {
+	const qualified = `${ns}.Sha256`
+	const schemaImport = `import * as ${ns} from "@bjornpagen/grizzle/schema"`
+	if (!code.includes(qualified) || !code.includes(schemaImport)) {
+		return code
+	}
+	const replaced = code.split(qualified).join("Sha256")
+	const reads = (text: string, at: number): boolean => {
+		const i = text.indexOf(`${ns}.`, at)
+		return i >= 0 && (IDENTIFIER_CHAR.test(text[i - 1] ?? " ") ? reads(text, i + 1) : true)
+	}
+	const stillSchema = reads(replaced, 0)
+	const runImport = `import { Sha256 } from "@bjornpagen/grizzle/run"`
+	return stillSchema
+		? replaced.replace(schemaImport, `${schemaImport}\n${runImport}`)
+		: replaced.replace(schemaImport, runImport)
+}
+
 /** v1 members of `g` read as values whose Next spelling differs (N-SURFACE, 14 Dec). */
 const MEMBER_RENAMES: ReadonlyMap<string, string> = new Map([
 	["exactInteger", "integral"],
@@ -392,7 +416,7 @@ export const rewrite = (
 		if (stringValue(from) !== "@bjornpagen/grizzle" || from === undefined) {
 			continue
 		}
-		ms.overwrite(from.start, from.end, `"@bjornpagen/grizzle-schema"`)
+		ms.overwrite(from.start, from.end, `"@bjornpagen/grizzle/schema"`)
 		for (const s of childList(decl, "specifiers")) {
 			if (s.type === "ImportNamespaceSpecifier") {
 				const local = identName(child(s, "local"))
@@ -1842,6 +1866,15 @@ export const rewrite = (
 				const body = fn === undefined ? undefined : returned(fn)
 				const param = fn === undefined ? undefined : identName(childList(fn, "params")[0])
 				const inner = body === undefined ? undefined : queryChain(body)
+				const declared = identName(body)
+				if (
+					declared !== undefined &&
+					(baseReads.get(declared)?.head.length ?? 0) > 0 &&
+					isFunction(fn) &&
+					stringValue(name) !== undefined
+				) {
+					continue
+				}
 				if (
 					stringValue(name) === undefined ||
 					!isFunction(fn) ||
@@ -1912,6 +1945,28 @@ export const rewrite = (
 			if (l.method === "read") {
 				const body = returned(second)
 				const inner = body === undefined ? undefined : queryChain(body)
+				const declared = identName(body)
+				const info = declared === undefined ? undefined : baseReads.get(declared)
+				if (body !== undefined && declared !== undefined && info !== undefined) {
+					const binds = [...info.params.keys()].map((k) => {
+						const t = info.params.get(k) ?? ""
+						const had = ctx.params.get(k)
+						if (had !== undefined && had !== t) {
+							ctx.conflict = true
+						}
+						ctx.params.set(k, t)
+						return `${keyText(k)}: ${paramsName}${IDENTIFIER.test(k) ? `.${k}` : `[${JSON.stringify(k)}]`}`
+					})
+					const heading = info.head.map((h) => `${keyText(h)}: row.${h}`).join(", ")
+					ms.overwrite(prev.end, first.start, `${lead}${u}.readBack(`)
+					ms.overwrite(
+						second.start,
+						second.end,
+						`(q) => q.rule((r, ${paramsName}) => { const source = ${declared}.bind({ ${binds.join(", ")} }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) })`
+					)
+					prev = l.call
+					return
+				}
 				if (body === undefined || inner === undefined) {
 					return
 				}

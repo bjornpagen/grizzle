@@ -1,6 +1,6 @@
 /** A shop: products, their stock and the orders placed for them. */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 const Sku = g.str.matching(g.regex("^[A-Z0-9]{3,12}$"))
 const Kind = g.unorderedEnumeration("Kind", ["book", "toy"])

@@ -19,7 +19,7 @@
 import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { noProject, projectOf } from "#scripts/codemod/project.ts"
-import { type Gap, rewrite } from "#scripts/codemod/rewrite.ts"
+import { type Gap, rewrite, runtimeDigests } from "#scripts/codemod/rewrite.ts"
 import { type Substitute, splitSchema } from "#scripts/codemod/schema-split.ts"
 import {
 	importRelationsByName,
@@ -175,6 +175,16 @@ const run = (
 				)
 	for (const [file, text] of split?.texts ?? []) {
 		writeFileSync(file, text)
+	}
+	for (const file of rewritten) {
+		if (file.endsWith(".schema.ts") || dropped.has(file)) {
+			continue
+		}
+		const text = readFileSync(file, "utf8")
+		const digests = runtimeDigests(text, "g")
+		if (digests !== text) {
+			writeFileSync(file, digests)
+		}
 	}
 	if (schema.kind === "split" && split !== undefined) {
 		writeFileSync(

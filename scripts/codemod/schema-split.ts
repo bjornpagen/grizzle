@@ -28,8 +28,8 @@ import type { ModuleTree } from "#scripts/codemod/syntax.ts"
 
 /** The specifiers a schema module may import beside other schema modules (packages/cli/src/config.ts schemaImports). */
 const SCHEMA_IMPORTS: ReadonlySet<string> = new Set([
-	"@bjornpagen/grizzle-schema",
-	"@bjornpagen/grizzle-schema/flow",
+	"@bjornpagen/grizzle/schema",
+	"@bjornpagen/grizzle/schema/flow",
 	"@bjornpagen/den/flow"
 ])
 
