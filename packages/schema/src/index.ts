@@ -26,6 +26,7 @@ import {
 	type Literals,
 	type Lower,
 	type Order,
+	type PatternTy,
 	type Refusal,
 	refusedWhen,
 	foreignOrigins,
@@ -383,6 +384,48 @@ export const regex = <const S extends string>(
 export const regexDotAll = <const S extends string>(
 	src: arkRegex.validate<S, "su">
 ): Pattern<arkRegex.infer<S, "su">> => patternOf(src, ["s", "u"])
+
+const patternTy: PatternTy = ["pattern"]
+
+/**
+ * A pattern source that restates its flags: an ARE director (`***`) or embedded options (`(?`), which the flags its
+ * type states would no longer decide. Refused here, and at a call (the generated function's check) alike.
+ */
+const restatesFlags = (source: string): boolean =>
+	source.startsWith("***") || source.startsWith("(?")
+
+/**
+ * `g.pattern()`, `g.pattern("i")`, `g.pattern("i", "s")`: the type of a regular expression a caller states, a
+ * parameter's or a relation parameter's attribute's, matched by `g.matches` under its flags (desc.ts MatchFlag: `i`
+ * case-insensitive, `s` a `.` matching a line break), code points always. It is never stored, compared or projected.
+ * PostgreSQL's ARE admits a source: a call stating one it refuses is refused naming the parameter. A literal
+ * (`.of(source)`) is a constant pattern. A flag twice, or a source beginning `***` or `(?`, is refused (GZ0102).
+ */
+export const pattern = (...flags: ReadonlyArray<D.MatchFlag>): Typed<PatternTy, string> => {
+	const span = here()
+	const type: D.Type = { kind: "pattern", flags }
+	const refusals = refusedWhen(
+		new Set(flags).size !== flags.length,
+		"GZ0102",
+		span,
+		"a pattern's flags are a set: i and s each at most once"
+	)
+	return {
+		ty: patternTy,
+		type: () => type,
+		refusals,
+		of: (source) =>
+			valued(patternTy, () => ({ kind: "typed", type, text: source }), [
+				...refusals,
+				...refusedWhen(
+					restatesFlags(source),
+					"GZ0102",
+					here(),
+					`the pattern ${JSON.stringify(source)} restates its flags (a source begins neither *** nor (?)`
+				)
+			])
+	}
+}
 
 const textType = <V extends string>(
 	patterns: ReadonlyArray<D.Pattern>,
@@ -1341,8 +1384,15 @@ export const concat: TextFn2<Text> = text2("concat", textTy)
 export const startsWith: TextFn2<Bool> = text2("startsWith", boolTy)
 export const endsWith: TextFn2<Bool> = text2("endsWith", boolTy)
 export const contains: TextFn2<Bool> = text2("contains", boolTy)
-/** Whether the text matches the pattern (PostgreSQL's ARE), the pattern a valid one. */
-export const matches: TextFn2<Bool> = text2("matches", boolTy)
+/** Whether the text matches the pattern (`g.pattern`'s, PostgreSQL's ARE under its flags). */
+export const matches = <V1 extends string = never, V2 extends string = never>(
+	subject: TextArg<V1>,
+	p: Expr<PatternTy, V2>
+): Expr<Bool, NoInfer<V1 | V2>> =>
+	fixed("matches", boolTy, [
+		[subject, "text"],
+		[p, "poly"]
+	])
 export const translate: TextFn3<Text> = text3("translate", textTy)
 export const lowerAscii: TextFn1<Text> = text1("lowerAscii", textTy)
 export const lowercase: TextFn1<Text> = text1("lowercase", textTy)

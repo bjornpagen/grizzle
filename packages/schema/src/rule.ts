@@ -50,6 +50,7 @@ import {
 	refusedWhen,
 	type RuleScope,
 	type TransactionClock,
+	type PatternTy,
 	type Ty,
 	type Valued,
 	valued,
@@ -129,7 +130,8 @@ export interface Aggregate<T extends Ty, V extends string> extends Refused {
 	readonly head: (l: Lower) => D.Head
 }
 
-export type HeadValue = Expr<Ty, string> | Aggregate<Ty, string>
+/** A projected attribute's value: a term of any type a result holds (a caller pattern is never projected), or an aggregate. */
+export type HeadValue = Expr<Exclude<Ty, PatternTy>, string> | Aggregate<Ty, string>
 export type HeadShape = Readonly<Record<string, HeadValue>>
 
 /** An aggregate of tag `ty` over the terms `operands` (whose variables, parent reads and refusals it holds). */
@@ -506,7 +508,8 @@ const termOf = (
 	)
 }
 
-export const isVar = (e: HeadValue): e is Var<Ty, string> => "variable" in e
+export const isVar = (e: Expr<Ty, string> | Aggregate<Ty, string>): e is Var<Ty, string> =>
+	"variable" in e
 
 /** The bindings of a record over `heading`, each a term, with the refusals of a name of no column. */
 const bindingsOf = (

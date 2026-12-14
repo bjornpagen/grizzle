@@ -177,6 +177,8 @@ export interface Schema {
  * octet_length CHECK), stored exactly as given, its content any bytes or valid UTF-8. `range` is a range over its
  * endpoint type, `vector` vector(dimensions), `search` a text search document. Named types (refinement, sum, enum, set)
  * refer by name: an `enum` is one value of the enumerated type (of `only` its values), a `set` a set of its values.
+ * A `pattern` is a regular expression a caller states (PostgreSQL's ARE), matched by `matches` under `flags`: the type
+ * of a parameter or of a relation parameter's attribute only, never stored, compared or projected.
  */
 export type Type =
 	| { readonly kind: ScalarKind }
@@ -190,6 +192,7 @@ export type Type =
 	| { readonly kind: "sum"; readonly name: string }
 	| { readonly kind: "enum"; readonly name: string; readonly only: EnumSubset }
 	| { readonly kind: "set"; readonly enumeration: string }
+	| { readonly kind: "pattern"; readonly flags: ReadonlyArray<MatchFlag> }
 
 export const scalarKinds = [
 	"bool",
@@ -229,6 +232,15 @@ export interface Pattern {
 	readonly source: string
 	readonly flags: ReadonlyArray<PatternFlag>
 }
+
+/**
+ * A caller pattern's match flags (a set): `i` matches case-insensitively, `s` lets `.` and a negated bracket match a
+ * line break. A pattern always reads code points (PostgreSQL's ARE in a UTF-8 database), so no flag states it. `i`
+ * compares each code point with its other case under the database's C.UTF-8 ctype, one code point for one, never a
+ * multi-character mapping (`ß` never matches `ss`).
+ */
+export const matchFlags = ["i", "s"] as const
+export type MatchFlag = (typeof matchFlags)[number]
 
 export const patternFlags = ["s", "u"] as const
 export type PatternFlag = (typeof patternFlags)[number]
@@ -718,7 +730,6 @@ export interface CaseArm {
 export type ParamType =
 	| { readonly kind: "scalar"; readonly type: Type }
 	| { readonly kind: "relation"; readonly heading: NonEmpty<Attribute> }
-	| { readonly kind: "pattern" }
 
 export interface Param {
 	readonly name: string

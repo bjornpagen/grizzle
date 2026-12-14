@@ -11,6 +11,7 @@ import {
 	declKinds,
 	descFormat,
 	descVersion,
+	matchFlags,
 	patternFlags,
 	scalarKinds,
 	searchConfigurations
@@ -91,7 +92,7 @@ const rule = rec({
 })
 const param = rec({
 	name: str,
-	type: sum({ scalar: { type }, relation: { heading: set1(attribute) }, pattern: {} })
+	type: sum({ scalar: { type }, relation: { heading: set1(attribute) } })
 })
 const policyTuples = sum({ all: {}, where: { predicate: expr } })
 const flowType = sum({ type: { type }, values: { values: seq1(str) } })
@@ -156,7 +157,8 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 		refinement: { name: str },
 		sum: { name: str },
 		enum: { name: str, only: sum({ every: {}, some: { values: set1(str) } }) },
-		set: { enumeration: str }
+		set: { enumeration: str },
+		pattern: { flags: set(oneOf(matchFlags)) }
 	}),
 	expr: sum({
 		attribute: { atom: int, attribute: str },

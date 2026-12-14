@@ -5,6 +5,7 @@ import type {
 	ComputeFn,
 	Expr,
 	NonEmpty,
+	MatchFlag,
 	PatternFlag,
 	Refinement,
 	RowsArgument,
@@ -118,6 +119,20 @@ const flagsOf = (g: Gather, flags: string): ReadonlyArray<PatternFlag> => {
 		}
 	}
 	return Arr.contains(stated, "s") ? ["s", "u"] : ["u"]
+}
+
+/**
+ * A caller pattern's flags as v2 states them: `i` and `s` where v1 states them; `u` dropped, a pattern reading code
+ * points always (PostgreSQL's ARE in a UTF-8 database); another flag is a gap.
+ */
+const matchFlagsOf = (g: Gather, flags: string): ReadonlyArray<MatchFlag> => {
+	const stated = Str.split(flags, "")
+	for (const flag of stated) {
+		if (flag !== "i" && flag !== "s" && flag !== "u") {
+			gap(g, `a caller pattern's flag ${flag}`)
+		}
+	}
+	return Arr.filter(["i", "s"] as const, (f) => Arr.contains(stated, f))
 }
 
 /** The v2 type of a v1 field descriptor, declaring each refinement and sum it names in `named`. */
@@ -235,6 +250,9 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 		}
 		case "variant":
 			return sumType(g, named, desc)
+		case "callPattern":
+		case "patternParam":
+			return { kind: "pattern", flags: matchFlagsOf(g, textAt(desc, "flags")) }
 		default:
 			gap(g, `a ${kindOf(desc)} field`)
 			return noType

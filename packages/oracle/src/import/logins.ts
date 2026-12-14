@@ -148,23 +148,8 @@ export const paramsOf = (
 				}
 			} else {
 				const type = at(node, "type")
-				if (
-					kindOf(type) === "callPattern" &&
-					Arr.some(entriesAt(type, "flags"), ([, on]) => on === true)
-				) {
-					approximate(
-						g,
-						"a caller's pattern carried without its match flags (v2's pattern parameter states none)"
-					)
-				}
 				found.set(name, {
-					param: {
-						name,
-						type:
-							kindOf(type) === "patternParam" || kindOf(type) === "callPattern"
-								? { kind: "pattern" }
-								: { kind: "scalar", type: typeOf(g, named, type) }
-					},
+					param: { name, type: { kind: "scalar", type: typeOf(g, named, type) } },
 					heading: [],
 					stated: canonicalText(type)
 				})

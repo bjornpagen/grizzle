@@ -36,6 +36,7 @@ import {
 	type FieldType,
 	type Field,
 	type Heading,
+	type StoredHeading,
 	type HeadingOf,
 	headingOf,
 	here,
@@ -58,6 +59,7 @@ import {
 	rowOfHeading,
 	type SchemaInfo,
 	thenLower,
+	type PatternTy,
 	type Ty,
 	typeLocus,
 	type Valued,
@@ -228,13 +230,13 @@ const refinementOf = <const N extends string, B extends Ty, V>(
 }
 
 /** `g.refinement("UserId", g.str.matching(...))`: a type of its base's values, named. */
-export const refinement = <const N extends string, B extends Ty, V>(
+export const refinement = <const N extends string, B extends Exclude<Ty, PatternTy>, V>(
 	name: N,
 	base: FieldType<B> & Literals<B, V>
 ): Refinement<N, B, V> => refinementOf(here(), name, base, { kind: "none" })
 
 /** A refinement whose values also meet `check`, a predicate over the value, a term of its base's type. */
-export const checkedRefinement = <const N extends string, B extends Ty, V>(
+export const checkedRefinement = <const N extends string, B extends Exclude<Ty, PatternTy>, V>(
 	name: N,
 	base: FieldType<B> & Literals<B, V>,
 	check: (value: Expr<B, never>) => Expr<Bool, never>
@@ -650,7 +652,7 @@ const baseRelation = <N extends string, H extends Heading, M extends "insertOnly
 }
 
 /** `g.relation("Item", { id: ItemId, title: g.str.bytes(200) }, (r) => [r.id])`: insert-only, on its own clock. */
-export const relation = <const N extends string, const H extends Heading>(
+export const relation = <const N extends string, const H extends StoredHeading>(
 	name: N,
 	heading: H,
 	key: KeyOf<H>
@@ -661,7 +663,7 @@ export const relation = <const N extends string, const H extends Heading>(
 	}))
 
 /** An insert-only relation on its lock group's clock: its key leads with the group's key, its stamps share the group's head. */
-export const relationUnder = <const N extends string, const H extends Heading>(
+export const relationUnder = <const N extends string, const H extends StoredHeading>(
 	group: LockGroup,
 	name: N,
 	heading: H,
@@ -673,7 +675,7 @@ export const relationUnder = <const N extends string, const H extends Heading>(
 	}))
 
 /** A relation mutable within its lock group, whose key its key leads with. */
-export const mutable = <const N extends string, const H extends Heading>(
+export const mutable = <const N extends string, const H extends StoredHeading>(
 	group: LockGroup,
 	name: N,
 	heading: H,
@@ -761,7 +763,7 @@ export interface Constant<
  */
 export const constant = <
 	const N extends string,
-	const H extends Heading,
+	const H extends StoredHeading,
 	K extends keyof H & string
 >(
 	name: N,
@@ -988,8 +990,8 @@ export const fn = <const N extends string, const A extends Heading, T extends Ty
 /** A PostgreSQL function returning tuples of `returns`, at most `rows` (at least 1) per call. */
 export const relationFn = <
 	const N extends string,
-	const A extends Heading,
-	const H extends Heading
+	const A extends StoredHeading,
+	const H extends StoredHeading
 >(
 	name: N,
 	args: A,

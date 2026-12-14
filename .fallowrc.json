@@ -31,6 +31,7 @@
 		// The scalar catalogue's compile-fail register, which the typecheck alone runs.
 		"test/unit/schema/catalogue.types.ts",
 		// The read forms' compile-fail register (nearest, page, bound queries, recursive rules), which the typecheck alone runs.
+		"test/unit/schema/patterns.types.ts",
 		"test/unit/schema/reads.types.ts",
 		// Snapshots' compile-fail register (bodies of the layer, over declared parameters, each its own heading), which the typecheck alone runs.
 		"test/unit/schema/snapshot.types.ts",

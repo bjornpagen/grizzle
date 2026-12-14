@@ -34,10 +34,10 @@
 
 import { importDesc } from "@bjornpagen/grizzle-oracle/import"
 import { parseJson } from "@bjornpagen/grizzle-oracle/json"
-import type { Expr, PathSegment, Route, Rule } from "@bjornpagen/grizzle-schema/desc"
+import type { Expr, Param, PathSegment, Route, Rule, Type } from "@bjornpagen/grizzle-schema/desc"
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { array, finite, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
+import { array, element, finite, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Record, String as Str } from "effect"
 
@@ -541,6 +541,81 @@ export const aQueryBoundToRowsBindsTheReadersParameter = property.exhaust(
 				original: 'kindOf(term) === "relationParam" ? [{ name, param: textAt(term, "name") }] : []',
 				replacement: "[]",
 				why: "A query bound to the reader's relation parameter reads no rows of it, so QTI's filter drivers (2,438 bound queries) read nothing the caller passes."
+			}
+		]
+	}
+)
+
+/** v1's caller pattern flags (MatchFlags, `u` always) and the v2 flags each imports as: `u` dropped, `i` and `s` kept. */
+const callFlags = { u: [], su: ["s"], iu: ["i"], isu: ["i", "s"] } as const
+type CallFlags = keyof typeof callFlags
+
+/**
+ * A v1 caller pattern is v2's pattern type under its flags, `u` dropped (a pattern reads code points always): a scalar
+ * pattern parameter (Text.patternParam) and a relation parameter's pattern column (Text.patternColumn), each matched
+ * by Text.matches, import with no gap.
+ */
+export const aCallerPatternIsThePatternTypeUnderItsFlags = property.exhaust(
+	finite((source) => source.draw(element(["u", "su", "iu", "isu"] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (flags: CallFlags) =>
+			Effect.sync(() => {
+				const like = `{"kind":"param","name":"like","type":{"kind":"patternParam","flags":"${flags}"}}`
+				const clauses = `{"kind":"param","name":"clauses","heading":{"p":{"kind":"callPattern","flags":"${flags}"}}}`
+				const matches = (pattern: string) =>
+					`{"kind":"compute","fn":"matches","args":[{"kind":"var","var":"x"},${pattern}]}`
+				const program = `{"kind":"query","query":{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":{"kind":"relation","name":"R"},"bindings":{"a":{"kind":"var","var":"x"}}},{"source":${clauses},"bindings":{"p":{"kind":"var","var":"q"}}}],"where":[${matches(`{"kind":"var","var":"q"}`)},${matches(like)}],"head":{"a":{"kind":"var","var":"x"}},"interiors":[],"attach":[]}]}}}`
+				const field = `{"type":{"kind":"text","patterns":[]},"writing":{"kind":"caller"}}`
+				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"}],"insert":[],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":{"p":${program}}}}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				assert.deepEqual(
+					Arr.map(imported.gaps, (g) => g.construct),
+					[],
+					"no gap"
+				)
+				const reader = defined(
+					Option.getOrUndefined(
+						Arr.findFirst(imported.input.description.schemas[0].queries, (q) => q.name === "p")
+					),
+					"the reader p is imported"
+				)
+				const pattern: Type = { kind: "pattern", flags: callFlags[flags] }
+				const typesOf = (p: Param): ReadonlyArray<Type> =>
+					p.type.kind === "scalar"
+						? [p.type.type]
+						: Arr.map(p.type.heading, (attribute) => attribute.type)
+				assert.deepEqual(
+					Arr.map(reader.params, (p) => [p.name, typesOf(p)]),
+					[
+						["clauses", [pattern]],
+						["like", [pattern]]
+					],
+					"each a pattern under the flags v1 states, u dropped"
+				)
+			}),
+		show: (flags) => flags,
+		oracle: {
+			kind: "specification",
+			name: "packages/schema/src/desc.ts Type pattern and MatchFlag: v1's u dropped, i and s kept"
+		},
+		box: "a pattern parameter and a pattern column under each of v1's call flags",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/expr.ts",
+				original: 'return Arr.filter(["i", "s"] as const, (f) => Arr.contains(stated, f))',
+				replacement: 'return Arr.filter(["s"] as const, (f) => Arr.contains(stated, f))',
+				why: "A case-insensitive caller pattern imports case-sensitive: QTI's caseless filters match less."
+			},
+			{
+				file: "packages/oracle/src/import/expr.ts",
+				original: '\t\tcase "callPattern":\n',
+				replacement: "",
+				why: "A relation parameter's pattern column is a gap: 1,988 of QTI's filter reads are not imported."
 			}
 		]
 	}

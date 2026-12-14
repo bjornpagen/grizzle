@@ -39,9 +39,14 @@ export type Ty =
 	| readonly ["set", string]
 	| readonly ["range", Ty]
 	| readonly ["vector", number]
+	| PatternTy
 	| Free
 
 export type Free = readonly ["free"]
+
+/** A caller pattern's tag (`g.pattern`): matched by `g.matches`, never stored, compared or projected. */
+export type PatternTy = readonly ["pattern"]
+
 export type Bool = readonly ["prim", "bool"]
 
 /** Lowers a value to its node of the semantic description, resolving what it names (desc-of.ts). */
@@ -98,6 +103,9 @@ export interface BaseField<T extends Ty, W extends WriteKind> extends FieldType<
 }
 
 export type Heading = Readonly<Record<string, FieldType<Ty>>>
+
+/** A heading a relation stores: no attribute of a caller pattern (`g.pattern`), which is never stored. */
+export type StoredHeading = Readonly<Record<string, FieldType<Exclude<Ty, PatternTy>>>>
 
 export const isBaseField = (spec: FieldType<Ty>): spec is BaseField<Ty, WriteKind> =>
 	"writing" in spec
