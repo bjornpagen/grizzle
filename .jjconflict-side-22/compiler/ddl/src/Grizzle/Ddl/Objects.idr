@@ -164,7 +164,7 @@ filling render p c (Computed _) = case computedColumnSql render c of
   Found o => mapOutcome GeneratedStored o
   Missing => ice ("computed column " ++ columnName c ++ " has no built term")
 filling _ p _ (Position _) = notYet p "a position attribute"
-filling _ p _ (ScopedStamp _) = notYet p "a stamp column"
+filling _ p _ (ClockStamp _) = notYet p "a stamp column"
 filling _ _ c Maintained = ice ("a maintained column of a base relation: " ++ columnName c)
 
 columnOf : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> CatalogRender -> UserName -> (c : Column s r) -> Outcome TableColumn

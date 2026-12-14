@@ -26,8 +26,8 @@ import Grizzle.Check.Installation
 --------------------------------------------------------------------------------
 
 -- An int8 column its author did not declare a stamp: no proof that its role is a stamp exists to hand a Stamped.
-failing "Can't solve constraint between: ScopedStamp d and columnRole c"
-  forgeDeclared : (c : Column s r) -> (d : StampDomain s (columnType c)) -> columnRole c = ScopedStamp d
+failing "Can't solve constraint between: ClockStamp d and columnRole c"
+  forgeDeclared : (c : Column s r) -> (d : StampDomain s (columnType c)) -> columnRole c = ClockStamp d
   forgeDeclared c d = Refl
 
 -- Two same-typed child columns a and b: an inclusion carrying a is no source of b.
@@ -63,7 +63,7 @@ failing "MkClockHead is private"
 -- No Stamped is built outside checkStamps.
 failing "MkStamped is private"
   freeStamped : (r : Decl s DeclRelation) -> (c : Column s r) -> (d : StampDomain s (columnType c))
-             -> (0 eq : columnRole c = ScopedStamp d) -> (sc : Clock s) -> (k : NonEmpty (Column s r))
+             -> (0 eq : columnRole c = ClockStamp d) -> (sc : Clock s) -> (k : NonEmpty (Column s r))
              -> StampSource s r c sc k -> Stamped s
   freeStamped r c d eq sc k src = MkStamped r c d eq sc k src
 

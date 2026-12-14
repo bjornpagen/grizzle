@@ -141,7 +141,7 @@ fieldModeOf : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> (c : Column s 
            -> Outcome FieldMode
 fieldModeOf _ _ _ ByCaller = Done Caller
 fieldModeOf _ _ _ AtTransactionTime = Done TransactionTimestamp
-fieldModeOf s r c (ScopedStamp _) = mapOutcome StampedAt (stampFillOf s r c)
+fieldModeOf s r c (ClockStamp _) = mapOutcome StampedAt (stampFillOf s r c)
 fieldModeOf _ _ _ (Computed _) = Done Computed
 fieldModeOf _ _ _ (Position _) = Done Position
 fieldModeOf _ _ _ Maintained = Done Maintained

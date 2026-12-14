@@ -572,7 +572,7 @@ data ColumnRole : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> ScalarTy -
   AtTransactionTime : ColumnRole s r TyTimestamp
   ||| A stamp (N-TEMPORAL's Check.Schema.Stamp decides its clock and source): microseconds since the Unix epoch on
   ||| the database's clock, in its domain.
-  ScopedStamp : (d : StampDomain s t) -> ColumnRole s r t
+  ClockStamp : (d : StampDomain s t) -> ColumnRole s r t
   Computed : ComputedTerm s r t -> ColumnRole s r t
   Position : PositionSpec s r -> ColumnRole s r TyNatural
   ||| A derived relation's column: maintained from its body, never written.
@@ -585,8 +585,8 @@ stampRefined (MkDecl s _ _) d base = MicrosRefined (MkDecl s DeclRefinement d) b
 roleOf : (r : Decl s DeclRelation) -> RawRole s.header (Arity (relEntry r).heading) (relEntry r).stored t -> ColumnRole s r t
 roleOf _ RByCaller = ByCaller
 roleOf _ RAtTransactionTime = AtTransactionTime
-roleOf _ RStampInt8 = ScopedStamp MicrosInt8
-roleOf r (RStampRefined d base) = ScopedStamp (stampRefined r d base)
+roleOf _ RStampInt8 = ClockStamp MicrosInt8
+roleOf r (RStampRefined d base) = ClockStamp (stampRefined r d base)
 roleOf _ (RComputed rt) = Computed rt
 roleOf r (RPosition g o) = Position (MkPositionSpec (neMap (MkColumn r) g) (case o of
   RUnordered => Unordered

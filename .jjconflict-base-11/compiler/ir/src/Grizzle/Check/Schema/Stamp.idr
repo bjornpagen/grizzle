@@ -10,7 +10,7 @@
 ||| the order its calls commit. h + 1 past the domain refuses the call (int8 22003, or the domain's check); it never
 ||| wraps.
 |||
-||| Only a column its author declared a stamp (the catalogue's ColumnRole ScopedStamp, over its StampDomain) is one; an
+||| Only a column its author declared a stamp (the catalogue's ColumnRole ClockStamp, over its StampDomain) is one; an
 ||| int8 column not so declared is written by its caller. A stamped column is CARRIED or OWN:
 ||| - a carried stamp is one a native inclusion dependency pairs with a stamped column of the parent, pairing the
 |||   parent's clock-key columns, in order, with columns of its own: it is stamped from the parent column's clock at the
@@ -185,7 +185,7 @@ record Stamped (s : CheckedSchema) where
   theRelation : Decl s DeclRelation
   theColumn : Column s theRelation
   theDomain : StampDomain s (columnType theColumn)
-  0 declared : columnRole theColumn = ScopedStamp theDomain
+  0 declared : columnRole theColumn = ClockStamp theDomain
   theClock : Clock s
   theKey : NonEmpty (Column s theRelation)
   theSource : StampSource s theRelation theColumn theClock theKey
@@ -265,11 +265,11 @@ data Classified : (r : Decl s DeclRelation) -> Column s r -> Type where
   Inconsistent : String -> Classified r c
 
 -- The column's declared domain, with the proof its role is a stamp over it.
-stampRole : (c : Column s r) -> Lookup (d : StampDomain s (columnType c) ** columnRole c = ScopedStamp d)
+stampRole : (c : Column s r) -> Lookup (d : StampDomain s (columnType c) ** columnRole c = ClockStamp d)
 stampRole c = roleOf (columnRole c)
   where
-    roleOf : (role : ColumnRole s r t) -> Lookup (d : StampDomain s t ** role = ScopedStamp d)
-    roleOf (ScopedStamp d) = Found (d ** Refl)
+    roleOf : (role : ColumnRole s r t) -> Lookup (d : StampDomain s t ** role = ClockStamp d)
+    roleOf (ClockStamp d) = Found (d ** Refl)
     roleOf ByCaller = Missing
     roleOf AtTransactionTime = Missing
     roleOf (Computed _) = Missing
@@ -450,7 +450,7 @@ checkStamps s =
   where
     Decision : Type
     Decision = (r : Decl s DeclRelation ** c : Column s r ** d : StampDomain s (columnType c)
-                ** (columnRole c = ScopedStamp d, Classified r c))
+                ** (columnRole c = ClockStamp d, Classified r c))
 
     declared : Nat -> Decl s DeclRelation -> List Decision
     declared fuel r = concatMap (\c => case stampRole c of

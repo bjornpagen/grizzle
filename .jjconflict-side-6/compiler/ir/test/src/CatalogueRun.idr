@@ -97,8 +97,8 @@ resolvesExactly r = all (\c => case column r (columnName c) of
 roleText : ColumnRole s r t -> String
 roleText ByCaller = "caller"
 roleText AtTransactionTime = "transactionTime"
-roleText (ScopedStamp MicrosInt8) = "stamp int8"
-roleText (ScopedStamp (MicrosRefined _ _)) = "stamp refined"
+roleText (ClockStamp MicrosInt8) = "stamp int8"
+roleText (ClockStamp (MicrosRefined _ _)) = "stamp refined"
 roleText (Computed _) = "computed"
 roleText (Position _) = "position"
 roleText Maintained = "maintained"

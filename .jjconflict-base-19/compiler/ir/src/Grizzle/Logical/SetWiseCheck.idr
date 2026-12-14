@@ -135,7 +135,7 @@ fromSetWise k c sw = case relationEntry s sw.parent of
     mapOutcome (\pr => MkSetWiseCheck k c cr p pr pairs (obligationOf sw.probes)) (rowsOf p sw.parentRows)))
 
 ||| Every set-wise check of a checked catalogue: each set-wise inclusion the checker admitted, and each native one the
-||| catalogue enforces at commit (no index its FOREIGN KEY could witness: arrivals probed, every row of both sides, its
+||| catalogue enforces at commit (no index its FOREIGN KEY could land on: arrivals probed, every row of both sides, its
 ||| parent insert-only). A native inclusion a FOREIGN KEY enforces at each statement, a key and a tuple constraint are
 ||| no set-wise check.
 export
