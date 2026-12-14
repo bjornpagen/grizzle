@@ -5,6 +5,7 @@ import Data.List.Elem
 import Data.String
 import System
 import System.File
+import Grizzle.Desc.History
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
@@ -175,7 +176,7 @@ answer text = case decodeInputBytes (bytesFromUtf8 text) of
 installed : String -> String
 installed text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkInstallation i of
+  Decoded i => case checkInstallation Fresh i of
     Done c => joinBy "; " (map headText (installationClockHeads c))
     Refused rs => "refused " ++ shownRefusals rs
     Internal (MkIce m) => "internal: " ++ m
@@ -205,7 +206,7 @@ written relation column text = case decodeInputBytes (bytesFromUtf8 text) of
 stampsOf : String -> String
 stampsOf text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkInstallation i of
+  Decoded i => case checkInstallation Fresh i of
     Done c => joinBy "; " (map (\st => clockShown (clockNameOf (stampClock st)) ++ " by " ++ show (map columnName (neToList (stampKey st))))
                                  (installationStamps c))
     Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))

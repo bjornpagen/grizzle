@@ -9,6 +9,7 @@ import Data.List
 import Data.String
 import System
 import System.File
+import Grizzle.Desc.History
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
@@ -29,7 +30,7 @@ catalogueOfText : String -> Either String Catalogue
 catalogueOfText text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
   Decoded i =>
-    phase "the installation check" (checkInstallation i) (\c =>
+    phase "the installation check" (checkInstallation Fresh i) (\c =>
     phase "catalogueOf" (catalogueOf (installationSchema c) (installationLogical c)) Right)
   where
     phase : String -> Outcome a -> (a -> Either String b) -> Either String b

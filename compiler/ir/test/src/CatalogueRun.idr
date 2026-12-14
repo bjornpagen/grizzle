@@ -16,6 +16,9 @@ import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Check.Catalogue
+import Grizzle.Check.Codebook
+import Grizzle.Check.Installation
+import Grizzle.Desc.History
 
 %default total
 
@@ -209,6 +212,28 @@ admitted text = case checked text of
 withPsql : String -> String -> String
 withPsql principal = replaceFirst "\"psqlLogins\":[]" ("\"psqlLogins\":[{\"name\":\"ops\",\"principals\":[\"" ++ principal ++ "\"]}]")
 
+-- The e2e fixture with an enumeration Mode of two handles, so its codebook holds codes.
+withMode : String -> String
+withMode = replaceFirst "\"enumerations\":[]" "\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}]"
+
+-- The checked installation's codebook, from a history.
+codebookFrom : History -> String -> Lookup Codebook
+codebookFrom h text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded _ => Missing
+  Decoded i => case checkInstallation h i of
+    Done c => Found (installationCodebook c)
+    _ => Missing
+
+-- The installation's codebook is its history's codes carried to this version: fresh, nextCodebook over no codes;
+-- installed, nextCodebook over the history's own codebook, which it holds unchanged when the enumerations are.
+codebookCarried : String -> Bool
+codebookCarried text = case (codebookFrom Fresh text, checked text) of
+  (Found fresh, Right (s ** _)) => case (nextCodebook emptyCodebook s, nextCodebook fresh s, codebookFrom (Installed fresh) text) of
+    (Done first, Done again, Found installed) =>
+      andB (not (null (codebookEnums fresh))) (andB (fresh == first) (andB (installed == again) (installed == fresh)))
+    _ => False
+  _ => False
+
 withWatch : String -> String -> String -> String
 withWatch query millis = replaceFirst "\"watches\":[]" ("\"watches\":[{\"freshnessMillis\":" ++ millis ++ ",\"name\":\"fresh\",\"query\":\"" ++ query ++ "\"}]")
 
@@ -262,6 +287,8 @@ main = do
             refusedOnce (withPsql "nobody" text) (webAt "psqlLogins" 0 ++ [AtKey "principals", AtIndex 0]) "GZ0105")
         , ("a watch naming no query is refused at its query",
             refusedOnce (withWatch "nothing" "250" text) (webAt "watches" 0 ++ [AtKey "query"]) "GZ0105")
+        , ("the checked installation's codebook is its history's codes carried, fresh or installed",
+            codebookCarried (withMode text))
         , ("a watch fresh every 0 milliseconds is refused GZ0230 at its freshness",
             refusedOnce (withWatch "itemsByTag" "0" text) (webAt "watches" 0 ++ [AtKey "freshnessMillis"]) "GZ0230") ]
       results = fixture ++ edits

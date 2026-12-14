@@ -24,6 +24,7 @@ import Grizzle.Check.Claims
 import Grizzle.Check.Access
 import Grizzle.Check.Contract
 import Grizzle.Check.Installation
+import Grizzle.Desc.History
 
 %default total
 
@@ -80,7 +81,7 @@ shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ formatRefusal
 refusedAt : String -> Either String (List (String, String))
 refusedAt text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
-  Decoded i => case checkInstallation i of
+  Decoded i => case checkInstallation Fresh i of
     Done _ => Left "admitted"
     Refused rs => Right (map (\r => case r of
                     MkRefusal (InDescription p) _ => (printJsonPath p, refusalCode r)
@@ -143,7 +144,7 @@ fixtureChecks text = case decodeInputBytes (bytesFromUtf8 text) of
             Done cp => is "read Session__sub | insert Org__id, Session__sub" (joinBy " | " (policyClaims s cp "member"))
             Refused rs => Left (shownRefusals rs)
             Internal (MkIce m) => Left m)
-      , ("the installation is checked through the logical IR", case checkInstallation i of
+      , ("the installation is checked through the logical IR", case checkInstallation Fresh i of
           Done _ => Right ()
           Refused rs => Left (shownRefusals rs)
           Internal (MkIce m) => Left m) ]

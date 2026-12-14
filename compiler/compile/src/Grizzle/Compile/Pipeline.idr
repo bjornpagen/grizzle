@@ -46,6 +46,7 @@ import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
 import Grizzle.Compile.Cli
 import Grizzle.Compile.Answer
+import Grizzle.Desc.History
 
 %default total
 
@@ -173,7 +174,7 @@ exportsComputed i c lw = mapOutcome (const ()) (gatherAll computed i.input.emit.
 -- the documents and every export's value, each decided on its own so every refusal is answered together.
 generatedOf : Installation -> Outcome Emitted
 generatedOf i =
-  andThen (checkInstallation i.input) (\c =>
+  andThen (checkInstallation Grizzle.Desc.History.Fresh i.input) (\c =>
   andThen (loweredOf c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
     (both (modulesOf i.input.emit.exports lw)
@@ -219,7 +220,7 @@ windowChange (_ :: _) _ = refuseNotYet [] "changing a live rollback window witho
 -- the project's plan-advice switch; then its answer: unchanged, or the folder of the draft's files and its snapshot.
 draftedOf : (0 pg : Pg19Assumed) -> MigrationAuth -> Installation -> Outcome Change
 draftedOf pg auth i =
-  andThen (checkInstallation i.input) (\c =>
+  andThen (checkInstallation Grizzle.Desc.History.Fresh i.input) (\c =>
   andThen (lower c) (\lp =>
   andThen (previousOf (schemaRoot (installationSchema c)) i) (\prev =>
   case map (\l => MkMember (identText l.login.name) l.login.contractId) (loweredLogins lp) of
@@ -236,7 +237,7 @@ draftedOf pg auth i =
 
 -- A plan's verdict, after the one check: not computed yet, refused at the description, so its outcome holds no value.
 checkedThen : String -> Installation -> Outcome Void
-checkedThen construct i = andThen (checkInstallation i.input) (\_ => refuseNotYet [] construct)
+checkedThen construct i = andThen (checkInstallation Grizzle.Desc.History.Fresh i.input) (\_ => refuseNotYet [] construct)
 
 -- Each refusal at the object holding its path in the description the request carried (the installation's
 -- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's

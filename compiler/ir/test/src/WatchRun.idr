@@ -26,6 +26,7 @@ import Grizzle.Sql.Print
 import Grizzle.Watch.Tables
 import Grizzle.Watch.Hub
 import WatchAppendCases
+import Grizzle.Desc.History
 
 %default total
 
@@ -95,7 +96,7 @@ volatilityOf i f = findVol (concatMap (\sc => sc.functions) (neToList i.descript
 watched : String -> String -> String
 watched q text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkInstallation i of
+  Decoded i => case checkInstallation Fresh i of
     Refused rs => "the installation refused: " ++ joinBy "; " (map (\r => refusalCode r ++ " " ++ formatRefusal r) (neToList rs))
     Internal (MkIce m) => "internal: " ++ m
     Done c => case readNamed q (logicalPrograms (installationLogical c)) of
@@ -118,7 +119,7 @@ nowRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "nowRe
 clockWatched : String -> String
 clockWatched text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkInstallation i of
+  Decoded i => case checkInstallation Fresh i of
     Done c => case checkedWatch (installationSchema c) (volatilityOf i) "nowRead" nowRead of
       Done _ => "admitted"
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
@@ -178,7 +179,7 @@ echoRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "echo
 callWatched : String -> String -> String
 callWatched vol text = case decodeInputBytes (bytesFromUtf8 (replaceFirst "\"functions\":[]" (echoFunction vol) text)) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkInstallation i of
+  Decoded i => case checkInstallation Fresh i of
     Done c => case checkedWatch (installationSchema c) (volatilityOf i) "echoRead" echoRead of
       Done w => footprintText (watchFootprint w) ++ " | watched: " ++ joinBy ", " (map changeText (watchedRelations [w]))
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
@@ -190,7 +191,7 @@ callWatched vol text = case decodeInputBytes (bytesFromUtf8 (replaceFirst "\"fun
 bothWatched : String -> String
 bothWatched text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkInstallation i of
+  Decoded i => case checkInstallation Fresh i of
     Done c => let ps = logicalPrograms (installationLogical c) in
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
         (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,
@@ -205,7 +206,7 @@ bothWatched text = case decodeInputBytes (bytesFromUtf8 text) of
 ||| and its index.
 tablesWatched : String -> String
 tablesWatched text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web") of
-  (Decoded i, IsUserName root) => case checkInstallation i of
+  (Decoded i, IsUserName root) => case checkInstallation Fresh i of
     Done c => let ps = logicalPrograms (installationLogical c) in
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
         (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,
@@ -224,7 +225,7 @@ tablesWatched text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web"
 ||| floor stands in a `"watchFloor"` column of the internals installation table; route columns are text (Tag.tag).
 hubPrinted : String -> Either String (List String)
 hubPrinted text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web", userName "watchFloor") of
-  (Decoded i, IsUserName root, IsUserName floorName) => case checkInstallation i of
+  (Decoded i, IsUserName root, IsUserName floorName) => case checkInstallation Fresh i of
     Done c => let ps = logicalPrograms (installationLogical c) in
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
         (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,

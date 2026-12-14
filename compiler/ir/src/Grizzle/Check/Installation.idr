@@ -12,32 +12,41 @@ import Grizzle.Check.Program
 import Grizzle.Check.Access
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema.Stamp
+import Grizzle.Check.Codebook
+import Grizzle.Desc.History
 
 %default total
 
 ||| An installation whose every check holds: built only by checkInstallation. Its logical set carries the one checked
 ||| catalogue, policies, programs and bindings it was built from, each held once; its stamps are that catalogue's,
-||| decided once (Check.Schema.Stamp.checkStamps), each clock with its one head.
+||| decided once (Check.Schema.Stamp.checkStamps), each clock with its one head; its codebook is the installation's
+||| codes carried to this version (Check.Codebook.nextCodebook over its history's), decided once.
 export
 record CheckedInstallation where
   constructor MkCheckedInstallation
   logical : LogicalSet
   stamps : CheckedStamps (schemaOf logical)
+  codebook : Codebook
 
-||| Every refusal of the installation, or the installation checked. Policies and programs are checked side by side,
-||| so a refused policy never hides a refused program; bindings and the logical IR follow only when both hold.
+-- The codebook an installation's history holds: none yet for a fresh one, its committed snapshot's once installed.
+previousCodebook : History -> Codebook
+previousCodebook Fresh = emptyCodebook
+previousCodebook (Installed c) = c
+
+||| Every refusal of the installation, or the installation checked, given its history. Policies, programs and the
+||| codebook carried from the history are decided side by side, so no refusal of one hides another's; bindings and
+||| the logical IR follow only when all three hold.
 export
-checkInstallation : CompileInput -> Outcome CheckedInstallation
-checkInstallation i = andThen (checkSchema i) (\(s ** adm) =>
-  case (checkPolicies s adm, admitPrograms s adm) of
-    (Done cp, Done ap) =>
-      andThen (checkBindings adm cp ap) (\cb => andThen (buildLogical s cp ap cb) (\ls =>
-        mapOutcome (MkCheckedInstallation ls) (checkStamps (schemaOf ls))))
-    (Internal ice, _) => Internal ice
-    (_, Internal ice) => Internal ice
-    (Refused a, Refused b) => Refused (a <+> b)
-    (Refused a, Done _) => Refused a
-    (Done _, Refused b) => Refused b)
+checkInstallation : History -> CompileInput -> Outcome CheckedInstallation
+checkInstallation h i = andThen (checkSchema i) (\(s ** adm) =>
+  let pol = checkPolicies s adm
+      progs = admitPrograms s adm
+      codes = nextCodebook (previousCodebook h) s
+  in closeWith (gathered pol <+> gathered progs <+> gathered codes) $ case (pol, progs, codes) of
+       (Done cp, Done ap, Done book) =>
+         andThen (checkBindings adm cp ap) (\cb => andThen (buildLogical s cp ap cb) (\ls =>
+           mapOutcome (\st => MkCheckedInstallation ls st book) (checkStamps (schemaOf ls))))
+       _ => Internal (MkIce "Check.Installation: an installation refused with no refusal"))
 
 export
 installationSchema : CheckedInstallation -> CheckedSchema
@@ -46,6 +55,12 @@ installationSchema c = schemaOf c.logical
 export
 installationLogical : CheckedInstallation -> LogicalSet
 installationLogical = (.logical)
+
+||| The installation's codebook: its history's codes carried to this version, each enumeration's live labels and retired
+||| codes, the one every literal, domain CHECK and wire codec reads.
+export
+installationCodebook : CheckedInstallation -> Codebook
+installationCodebook = (.codebook)
 
 ||| A declaration's node, by kind and name, from the catalogue's slots.
 export

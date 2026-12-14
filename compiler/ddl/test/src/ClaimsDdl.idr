@@ -70,7 +70,7 @@ grizzleRoles s = gatherAll one (declarations s DeclPrincipal)
 
 ddl : CompileInput -> Outcome (List String)
 ddl i =
-  andThen (checkInstallation i) (\c =>
+  andThen (checkInstallation Fresh i) (\c =>
   let s = installationSchema c
       ls = installationLogical c
       r = schemaRoot s in

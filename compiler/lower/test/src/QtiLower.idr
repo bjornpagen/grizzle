@@ -47,6 +47,7 @@ import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
 import Grizzle.Access.Endpoint
 import Grizzle.Plan.Catalogue
+import Grizzle.Desc.History
 
 %default total
 
@@ -103,7 +104,7 @@ prepares ps = nub (concatMap prepare ps)
 
 ||| Every golden file of a case, or why it has none.
 filesOf : Case -> CompileInput -> Either (List String) (List (String, String))
-filesOf c i = case checkInstallation i of
+filesOf c i = case checkInstallation Fresh i of
   Done ci => case lower ci of
     Done lp =>
       let moduleO = andThen (moduleTypes (loweredPrograms lp) (loweredLogins lp)) (\types =>

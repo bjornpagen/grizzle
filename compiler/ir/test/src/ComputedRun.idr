@@ -11,6 +11,7 @@ import Grizzle.Refusal.Format
 import Grizzle.Desc.Decode
 import Grizzle.Json
 import Grizzle.Check.Installation
+import Grizzle.Desc.History
 
 %default total
 
@@ -27,7 +28,7 @@ replaceFirst old new s = pack (go (unpack s))
 answer : String -> String
 answer text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkInstallation i of
+  Decoded i => case checkInstallation Fresh i of
     Done _ => "admitted"
     Refused rs => joinBy "; " (map refusalCode (neToList rs))
     Internal (MkIce m) => "internal: " ++ m

@@ -47,7 +47,7 @@ withVerdict shop hs =
 codebookOf : String -> Codebook -> List String -> Either String Codebook
 codebookOf shop prev hs = case decodeInputBytes (bytesFromUtf8 (trim (withVerdict shop hs))) of
   NotDecoded u => Left ("not a compile input: " ++ u.message)
-  Decoded i => case checkInstallation i of
+  Decoded i => case checkInstallation Fresh i of
     Done ci => case nextCodebook prev (installationSchema ci) of
       Done cb => Right cb
       _ => Left "nextCodebook refused"
