@@ -144,7 +144,7 @@ data AtomState = Changing Changed | OldState Changed | NewState
 ||| a term, its weight; aliases from `base`.
 regionCore : SqlRender -> List SqlIdent -> Region hd -> Nat -> List AtomState -> (SqlIdent -> SqlExpr NotNull)
           -> Lookup Sign -> Either Ice SelectCore
-regionCore r cols (MkRegion as _ sel proj) base states weightOf sign = do
+regionCore r cols (MkRegion as _ sel proj _) base states weightOf sign = do
   let atoms = neToList as
       aliases = map (\i => alias (base + i)) [0 .. minus (length atoms) 1]
       rendered = foldl (\acc, ah => underAtom acc (fst ah) (snd ah).heading) r (zip aliases atoms)
@@ -180,7 +180,7 @@ regionCore r cols (MkRegion as _ sel proj) base states weightOf sign = do
 
 ||| The atoms a delta reads changed or old: those its terms change, or read before a change.
 atomsRead : Region hd -> Delta -> List RegionAtom
-atomsRead (MkRegion as _ _ _) d =
+atomsRead (MkRegion as _ _ _ _) d =
   let positions = concatMap (\t => t.at :: t.old) (neToList d.root) in
   map snd (filter (\ia => elem (leafOf (fst ia)) positions) (zip [0 .. length (neToList as)] (neToList as)))
 
@@ -202,7 +202,7 @@ changedIn tables region d = number 0 (nubBy (\a, b => a.rel == b.rel) (atomsRead
 
 ||| How each atom of the region is read in one term.
 statesOf : List Changed -> Region hd -> DeltaTerm -> Either Ice (List AtomState)
-statesOf changed (MkRegion as _ _ _) t = traverse stateOf (zip [0 .. minus (length (neToList as)) 1] (neToList as))
+statesOf changed (MkRegion as _ _ _ _) t = traverse stateOf (zip [0 .. minus (length (neToList as)) 1] (neToList as))
   where
     changedRel : RegionAtom -> Either Ice Changed
     changedRel a = case findFirst (\c => c.atom.rel == a.rel) changed of
@@ -222,16 +222,16 @@ statesOf changed (MkRegion as _ _ _) t = traverse stateOf (zip [0 .. minus (leng
 ||| The maintenance of a stored relation in one write: the consolidated delta `d`, then the keyed kernel (delete the
 ||| keys only removed, update the keys removed and added, insert the keys only added), one statement. Unchanged rows
 ||| are never written.
-export
-maintenanceStatement : SqlRender -> ChangeTables -> (stored : QualIdent) -> MaintainedRelation -> Delta
-                    -> Either Ice InsertStmt
-maintenanceStatement r tables stored m d = do
+maintenanceCore : SqlRender -> ChangeTables -> (stored : QualIdent) -> MaintainedRelation -> Delta
+               -> Either Ice InsertStmt
+maintenanceCore r tables stored m d = do
   when' (not (isNil d.blocks)) "a keyed region's delta has a block"
   when' (not (isNil d.rules)) "a keyed region's delta has a non-linear rule"
   when' (any (\t => not (isNil t.edits)) (neToList d.root)) "a keyed region's term edits a union or an antijoin"
   let cat = catalogue r
       cols = columnsOf cat m.heading
-      keyCols = keyColumns cat m.heading m.keys
+      -- The stored rows are keyed by the key the region proves (`Region.key`), never by a declared key on trust.
+      keyCols = keyColumns cat m.heading (MkNonEmpty m.region.key [])
       nonKey = filter (\c => not (elem c keyCols)) cols
       atoms = length (neToList m.region.atoms)
       terms = neToList d.root
@@ -276,18 +276,25 @@ maintenanceStatement r tables stored m d = do
     when' True m' = ice m'
     when' False _ = Right ()
 
-||| The delta equation after a write, as one boolean: the stored rows are exactly the definition's rows (a verifying
-||| run states it in the write's transaction, after the maintenance).
-export
-equationHolds : SqlRender -> (stored : QualIdent) -> MaintainedRelation -> Either Ice SelectStmt
-equationHolds r stored m = do
+||| The definition's rows over the current state, labelled as the stored relation's columns: the stored table's
+||| backfill at migrate, and the recomputation the delta equation compares against.
+definitionCore : SqlRender -> MaintainedRelation -> Either Ice SelectStmt
+definitionCore r m = do
   let cols = columnsOf (catalogue r) m.heading
       atoms = length (neToList m.region.atoms)
+  core <- regionCore r cols m.region 2 (replicate atoms NewState) (\a => ECol a weight) Missing
+  Right (stmt [] (BodySingle core))
+
+||| The delta equation after a write, as one boolean: the stored rows are exactly the definition's rows (a verifying
+||| run states it in the write's transaction, after the maintenance).
+equationCore : SqlRender -> (stored : QualIdent) -> MaintainedRelation -> Either Ice SelectStmt
+equationCore r stored m = do
+  let cols = columnsOf (catalogue r) m.heading
       s = alias 0
       q = alias 1
-  recompute <- regionCore r cols m.region 2 (replicate atoms NewState) (\a => ECol a weight) Missing
+  recompute <- definitionCore r m
   probe <- list1 "column" [SelectExpr (lit 1) DerivedLabel]
-  let defined = FromSubquery False (stmt [] (BodySingle recompute)) q
+  let defined = FromSubquery False recompute q
       storedRows = FromTable stored s
       missing = ENotExists (stmt [] (BodySingle (select probe [storedRows]
                   (ENotExists (stmt [] (BodySingle (select probe [defined] (sameCols q s cols))))))))
@@ -295,3 +302,27 @@ equationHolds r stored m = do
                   (ENotExists (stmt [] (BodySingle (select probe [storedRows] (sameCols s q cols))))))))
   Right (stmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (EBinOp OpAnd missing extra) DerivedLabel ::: []) []
                                           NoWhere [] NoHaving)))
+
+------------------------------------------------------------------------------------------------------------------------
+-- The exports, as outcomes (an internal error is the engine's)
+------------------------------------------------------------------------------------------------------------------------
+
+outcome : Either Ice a -> Outcome a
+outcome (Left i) = Internal i
+outcome (Right a) = Done a
+
+||| One write's maintenance of a stored relation (`maintenanceCore`).
+export
+maintenanceStatement : SqlRender -> ChangeTables -> (stored : QualIdent) -> MaintainedRelation -> Delta
+                    -> Outcome InsertStmt
+maintenanceStatement r tables stored m d = outcome (maintenanceCore r tables stored m d)
+
+||| The definition's rows over the current state (`definitionCore`): the stored table's backfill.
+export
+definitionSelect : SqlRender -> MaintainedRelation -> Outcome SelectStmt
+definitionSelect r m = outcome (definitionCore r m)
+
+||| The delta equation as one boolean (`equationCore`).
+export
+equationHolds : SqlRender -> (stored : QualIdent) -> MaintainedRelation -> Outcome SelectStmt
+equationHolds r stored m = outcome (equationCore r stored m)

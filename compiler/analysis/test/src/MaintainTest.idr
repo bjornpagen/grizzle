@@ -228,30 +228,40 @@ script root count reading c = case admit (map fst base) c.definition of
             tables = MkChangeTables (map (\w => (fst (snd w), cast (fst w))) c.writes)
                        (\sign, n, a => FromCte (spell (DeltaOf sign n)) a)
         in case (maintenanceStatement (render root) tables stored m d, equationHolds (render root) stored m) of
-          (Right ins, Right eq) => Right (unlines (setup ++ concatMap (transaction (printInsert ins) (printSelect eq)) [1 .. count]))
-          (Left ice, _) => Left (c.label ++ ": " ++ ice.iceMessage)
-          (_, Left ice) => Left (c.label ++ ": " ++ ice.iceMessage)
+          (Done ins, Done eq) => Right (unlines (setup region.key ++ concatMap (transaction (printInsert ins) (printSelect eq)) [1 .. count]))
+          (Internal ice, _) => Left (c.label ++ ": " ++ ice.iceMessage)
+          (_, Internal ice) => Left (c.label ++ ": " ++ ice.iceMessage)
+          _ => Left (c.label ++ ": a maintenance statement was refused")
       _ => Left (c.label ++ ": no incremental delta")
   where
     storedText : String
     storedText = tableText c.heading.relation
 
-    setup : List String
-    setup =
+    cols : List String
+    cols = map (columnText . attributeName) (attributes c.heading)
+
+    declaredKeyDdl : String
+    declaredKeyDdl = case c.keys of
+      MkNonEmpty pk _ => "ALTER TABLE " ++ storedText ++ " ADD UNIQUE ("
+        ++ joinBy ", " (map snd (filter (\x => elem (fst x) (neToList pk)) (zip [0 .. length cols] cols)))
+        ++ ") DEFERRABLE INITIALLY IMMEDIATE;"
+
+    setup : NonEmpty Nat -> List String
+    setup provedKey =
       [ "\\set ON_ERROR_STOP on"
       , "SET client_min_messages = warning;"
       , "DROP SCHEMA IF EXISTS " ++ printIdent schemaIdent ++ " CASCADE;"
       , "CREATE SCHEMA " ++ printIdent schemaIdent ++ ";" ]
       ++ map (\b => tableDdl (snd b) key0) base
-      ++ [tableDdl c.heading c.keys]
+      -- The stored table's primary key is the key the region proves, the one the kernel writes by. A declared key is
+      -- unique too, checked at the statement's end: the kernel's one statement may delete a row and insert another
+      -- holding the same declared key (an update of a column of the proved key).
+      ++ [tableDdl c.heading (MkNonEmpty provedKey []), declaredKeyDdl]
       ++ concatMap (\w => let n = printIdent (spell (DeltaOf DeltaPlus (cast (fst w))))
                               m = printIdent (spell (DeltaOf DeltaMinus (cast (fst w))))
                               t = tableText (fst (snd w)) in
                           [ "CREATE TEMP TABLE " ++ n ++ " (LIKE " ++ t ++ ") ON COMMIT DELETE ROWS;"
                           , "CREATE TEMP TABLE " ++ m ++ " (LIKE " ++ t ++ ") ON COMMIT DELETE ROWS;" ]) c.writes
-
-    cols : List String
-    cols = map (columnText . attributeName) (attributes c.heading)
 
     sameRow : String
     sameRow = joinBy " AND " (map (\x => "b." ++ x ++ " = s." ++ x) cols)

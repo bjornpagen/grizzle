@@ -38,6 +38,9 @@ record Region (hd : Heading) where
   rowAtoms : Atoms [] [] out
   selection : List (Expr out TyBool)
   head : Proj out (attributes hd)
+  ||| The head positions copying each atom's kept key: a key of the relation the region proves (each output row is one
+  ||| binding, and these columns determine the binding), whatever key the relation declares.
+  key : NonEmpty Nat
 
 ||| What keeps a definition from being admitted.
 public export
@@ -145,17 +148,36 @@ atomsOf base (AtomsSnoc rest a) = do
   Right (earlier ++ [this])
 
 ||| Whether the head copies every column of some key of the atom at `row` straight from that row.
-keyKept : List (Nat, (Nat, Nat)) -> Nat -> RegionAtom -> Bool
-keyKept direct row a = any (\k => all (\c => any (\d => snd d == (row, c)) direct) (neToList k)) (neToList a.keys)
 
 ||| Each atom's row: atom i of n is row n - 1 - i.
 rowOfAtom : Nat -> Nat -> Nat
 rowOfAtom n i = minus (minus n 1) i
 
-firstDropped : List (Nat, (Nat, Nat)) -> Nat -> Nat -> List RegionAtom -> Lookup QualName
-firstDropped _ _ _ [] = Missing
-firstDropped direct n i (a :: as) =
-  if keyKept direct (rowOfAtom n i) a then firstDropped direct n (S i) as else Found a.rel
+||| The head positions copying the first key of the atom at `row` the head keeps whole.
+keptKeyOf : List (Nat, (Nat, Nat)) -> Nat -> RegionAtom -> Lookup (NonEmpty Nat)
+keptKeyOf direct row a = firstKept (neToList a.keys)
+  where
+    positionOf : Nat -> Lookup Nat
+    positionOf c = mapLookup fst (findFirst (\d => snd d == (row, c)) direct)
+
+    positions : List Nat -> Lookup (List Nat)
+    positions [] = Found []
+    positions (c :: cs) = case (positionOf c, positions cs) of
+      (Found p, Found ps) => Found (p :: ps)
+      _ => Missing
+
+    firstKept : List (NonEmpty Nat) -> Lookup (NonEmpty Nat)
+    firstKept [] = Missing
+    firstKept (MkNonEmpty c cs :: ks) = case positions (c :: cs) of
+      Found (p :: ps) => Found (MkNonEmpty p ps)
+      _ => firstKept ks
+
+||| Each atom's kept key, in the head's positions, or the first atom whose key the head drops.
+keptKeys : List (Nat, (Nat, Nat)) -> Nat -> Nat -> List RegionAtom -> Either QualName (List Nat)
+keptKeys _ _ _ [] = Right []
+keptKeys direct n i (a :: as) = case keptKeyOf direct (rowOfAtom n i) a of
+  Found k => map (neToList k ++) (keptKeys direct n (S i) as)
+  Missing => Left a.rel
 
 ||| A derived relation's definition, admitted or not. `base` names the base relations.
 export
@@ -173,10 +195,13 @@ admit base (Join _ rowAtoms sel proj SetHead _) = case atomsOf base rowAtoms of
   Right (a :: as) => case both (listReads sel) (projReads proj) of
     Beyond what => NotAdmitted (ReadsBeyondRows what)
     RowColumns _ =>
-      let direct = directColumns 0 proj in
-      case firstDropped direct (length (a :: as)) 0 (a :: as) of
-        Found rel => NotAdmitted (DropsKeyOf rel)
-        Missing => Admitted (MkRegion (MkNonEmpty a as) rowAtoms sel proj)
+      let direct = directColumns 0 proj
+          n = length (a :: as)
+      in case (keptKeyOf direct (rowOfAtom n 0) a, keptKeys direct n 1 as) of
+        (Missing, _) => NotAdmitted (DropsKeyOf a.rel)
+        (_, Left rel) => NotAdmitted (DropsKeyOf rel)
+        (Found k, Right rest) =>
+          Admitted (MkRegion (MkNonEmpty a as) rowAtoms sel proj (MkNonEmpty k.neHead (k.neTail ++ rest)))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The delta calculus's view
@@ -214,7 +239,7 @@ equalityClass _ _ = []
 ||| selection and the head read of it.
 export
 shapeOf : Region hd -> OpShape
-shapeOf (MkRegion as _ sel proj) =
+shapeOf (MkRegion as _ sel proj _) =
   let atoms = neToList as
       n = length atoms
       cols = case both (listReads sel) (projReads proj) of
@@ -226,6 +251,6 @@ shapeOf (MkRegion as _ sel proj) =
 ||| Each output column's source, where the head copies it from an atom.
 export
 lineageOf : Region hd -> Lineage
-lineageOf (MkRegion as _ _ proj) =
+lineageOf (MkRegion as _ _ proj _) =
   let n = length (neToList as) in
   map (\d => (fst d, [MkColRef (leafOf (rowOfAtom n (fst (snd d)))) (snd (snd d))])) (directColumns 0 proj)
