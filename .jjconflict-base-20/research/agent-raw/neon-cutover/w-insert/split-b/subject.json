@@ -1,0 +1,7 @@
+{
+	"subject_files": [
+		"packages/engine/src/write/insert/statement.ts",
+		"packages/engine/src/write/insert/protocol.ts"
+	],
+	"reference_files": []
+}
