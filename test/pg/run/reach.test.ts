@@ -123,7 +123,7 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 								assert.ok(
 									Result.isFailure(answered) &&
 										answered.failure instanceof Unavailable &&
-										answered.failure.phase === "credentials",
+										answered.failure.phase === "secretUnavailable",
 									`a role whose password could not be had is refused before sign-in: ${String(answered)}`
 								)
 								return
@@ -132,7 +132,7 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 								assert.ok(
 									Result.isFailure(answered) &&
 										answered.failure instanceof Unavailable &&
-										answered.failure.phase === "credentials",
+										answered.failure.phase === "signInRefused",
 									`the startup packet names ${web.name}.b1, which a server with no router refuses: ${String(answered)}`
 								)
 								return
@@ -148,9 +148,9 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 		kills: [
 			{
 				file: "packages/run/src/lessor.ts",
-				original: '\t\t\tphase: "credentials",\n\t\t\tdetail: `the password of',
-				replacement: '\t\t\tphase: "connect",\n\t\t\tdetail: `the password of',
-				why: "A password source's failure would read as an unreachable server, not the login's credentials."
+				original: '\t\t\tphase: "secretUnavailable",\n\t\t\tdetail: `the password of',
+				replacement: '\t\t\tphase: "signInRefused",\n\t\t\tdetail: `the password of',
+				why: "A password command's failure would read as the server refusing the login, so QTI-service could not tell a broken secret source from a refused sign-in."
 			},
 			{
 				file: "packages/run/src/reach.ts",

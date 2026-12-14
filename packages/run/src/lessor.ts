@@ -47,25 +47,25 @@ export const backgroundOf =
 	}
 
 /**
- * A connection that did not open: refused for the login's credentials (invalid_password,
- * invalid_authorization_specification) or with no password to send (SecretUnavailable), or not reached.
+ * A connection that did not open: with no password to send (SecretUnavailable, `secretUnavailable`), its sign-in
+ * refused by the server (invalid_password, invalid_authorization_specification, `signInRefused`), or not reached.
  */
 export const connectFailed = (cause: unknown): Unavailable => {
 	if (cause instanceof SecretUnavailable) {
 		return new Unavailable({
 			retry: "safe",
-			phase: "credentials",
+			phase: "secretUnavailable",
 			detail: `the password of ${cause.role} could not be had: ${cause.detail}`
 		})
 	}
 	const failure = failureOf(cause)
-	const credentials =
+	const refused =
 		failure.tag !== "Lost" &&
 		(failure.code.tag === SqlStateCode.InvalidPassword ||
 			failure.code.tag === SqlStateCode.InvalidAuthorizationSpecification)
 	return new Unavailable({
 		retry: "safe",
-		phase: credentials ? "credentials" : "connect",
+		phase: refused ? "signInRefused" : "connect",
 		detail: failure.message
 	})
 }
@@ -85,7 +85,10 @@ type Opening<C> =
 type Handed<C> = { readonly tag: "Handed"; readonly client: C } | { readonly tag: "Elapsed" }
 
 /** Where a wait for a handed-back session stands: waiting, handed one not yet read, or done. */
-type Held<C> = { readonly tag: "Waiting" } | { readonly tag: "Taken"; readonly client: C } | { readonly tag: "Read" }
+type Held<C> =
+	| { readonly tag: "Waiting" }
+	| { readonly tag: "Taken"; readonly client: C }
+	| { readonly tag: "Read" }
 
 /** How a lessor opens and ends its clients. */
 export interface Opener<C> {

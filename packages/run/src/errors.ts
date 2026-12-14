@@ -52,10 +52,15 @@ export class NoRowFits extends Data.TaggedError("NoRowFits")<{
 /** The installation does not serve this binding; `reason` says why (the fence's diagnosis). Retry after a deploy. */
 export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {}
 
-/** Where an Unavailable call stopped. */
+/**
+ * Where an Unavailable call stopped. `secretUnavailable`: the login's password could not be had (its password command
+ * or secret manager failed), so no sign-in was tried; `signInRefused`: the server refused the sign-in (invalid_password,
+ * invalid_authorization_specification). Two arms, so a caller tells a broken secret source from a refused login.
+ */
 export type UnavailablePhase =
 	| "connect"
-	| "credentials"
+	| "secretUnavailable"
+	| "signInRefused"
 	| "handshake"
 	| "cache"
 	| "deadline"
@@ -141,4 +146,8 @@ export const refused = <K extends string, Key>(
 export type ReadError = InputRefused | DomainRefused | NotPermitted | Stale | Unavailable
 
 /** Every error a write or load of constraints Ks can answer. */
-export type WriteError<Ks extends RefusalKeys> = ReadError | CommitUnknown | OverShare | RefusedFor<Ks>
+export type WriteError<Ks extends RefusalKeys> =
+	| ReadError
+	| CommitUnknown
+	| OverShare
+	| RefusedFor<Ks>
