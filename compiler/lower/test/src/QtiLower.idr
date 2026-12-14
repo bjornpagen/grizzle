@@ -32,6 +32,10 @@ import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
 import Grizzle.Emit.Dts
 import Grizzle.Lower.Program
+import Grizzle.Lower.Endpoints
+import Grizzle.Emit.Http
+import Grizzle.Emit.Mcp
+import Grizzle.Emit.OpenApi
 import Grizzle.Lower.Login
 import Grizzle.Ddl.Object
 import Grizzle.Sql.PlPgSql
@@ -115,17 +119,30 @@ filesOf : (0 pg : Pg19Assumed) -> Case -> CompileInput -> Either (List String) (
 filesOf pg c i = case (checkInstallation pg) Fresh i of
   Done ci => case lower ci of
     Done lp =>
-      let moduleO = andThen (moduleTypes (loweredPrograms lp) (loweredLogins lp)) (\types =>
-                    andThen (moduleValues (loweredPrograms lp) (loweredLogins lp)) (\values => mergeDecls [types, values])) in
-      case moduleO of
-        Done decls =>
+      let eps = loweredEndpoints lp
+          moduleO = andThen (moduleTypes (loweredPrograms lp) (loweredLogins lp)) (\types =>
+                    andThen (moduleValues (loweredPrograms lp) (loweredLogins lp)) (\values =>
+                    andThen (mapOutcome concat (gatherAll (\e => endpointsOf e.spec e.http e.mcp) eps)) (\endpoints =>
+                      mergeDecls [types, values, endpoints])))
+          docsO = mapOutcome concat (gatherAll documents eps) in
+      case both moduleO docsO of
+        Done (decls, docs) =>
           let m = MkTsModule decls in
-          Right [ (c.moduleName ++ ".schema.g.ts", printTs Ts m)
-                , (c.moduleName ++ ".ddl.sql", unlines (installationDdl (loweredObjects lp)))
-                , (c.moduleName ++ ".statements.sql", unlines (prepares (loweredPrograms lp))) ]
-        other => Left (failure other)
+          Right ([ (c.moduleName ++ ".schema.g.ts", printTs Ts m)
+                 , (c.moduleName ++ ".ddl.sql", unlines (installationDdl (loweredObjects lp)))
+                 , (c.moduleName ++ ".statements.sql", unlines (prepares (loweredPrograms lp))) ] ++ docs)
+        Refused rs => Left (failure (the (Outcome ()) (Refused rs)))
+        Internal m => Left (failure (the (Outcome ()) (Internal m)))
     other => Left (failure other)
   other => Left (failure other)
+  where
+    -- A login's documents as golden files: its OpenAPI document and its MCP catalogue, each where it has one.
+    documents : LoginEndpoints -> Outcome (List (String, String))
+    documents e =
+      let login = loginExport e.spec in
+      mapOutcome (\api => map (\d => (login ++ ".openapi.json", printJson d ++ "\n")) api
+                          ++ map (\d => (login ++ ".mcp.json", printJson d ++ "\n")) (mcpCatalogue e.spec e.mcp))
+        (openApiDocument e.spec e.spec.login.contractId e.http)
 
 covering
 runCase : (0 pg : Pg19Assumed) -> Bool -> Case -> IO Nat

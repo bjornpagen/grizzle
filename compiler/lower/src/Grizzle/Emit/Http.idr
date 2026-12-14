@@ -344,7 +344,7 @@ checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)
             Found () => go seen rest
             Missing  => mapOutcome ((e, r) ::) (go (insertMap path () seen) rest)
 
-||| A login's endpoints export: `{ login, http, mcp }`, typed `E.Endpoints<R.QueryDb | R.Deadline>`, and the edge
+||| A login's endpoints export: `{ login, http, mcp }`, typed `E.Endpoints<E.Query>`, and the edge
 ||| import, or nothing when the login has no route. `mcpValues` are Emit.Mcp's MCP endpoint values for the same login
 ||| (each tool names one of these routes).
 export
@@ -356,7 +356,7 @@ endpointsDecls l es mcpValues =
        _ =>
          [ DImport Edge
          , DConst (endpointsName l)
-             (TRun TyEndpoints [TUnion (TRun TyQueryDb [] ::: [TRun TyDeadline []])])
+             (TRun TyEndpoints [TRun TyQuery []])
              (frozen (EObject [ ("login", EName (tsIdent (loginExport l)))
                               , ("http", EArray (map (\(e, r) => routeValue l e r) rs))
                               , ("mcp", EArray mcpValues) ])) ])

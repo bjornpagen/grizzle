@@ -250,7 +250,8 @@ export const of = Object.freeze({
 })
 
 /** An object of its entries, in order. */
-export const object = (entries: ReadonlyArray<readonly [string, Json]>): Json => jsonObject(entries)
+export const object = (entries: ReadonlyArray<readonly [string, Json]>): JsonObject =>
+	jsonObject(entries)
 
 /** A JSON array of its items. */
 export const list = (items: ReadonlyArray<Json>): Json => jsonArray(items)
