@@ -214,8 +214,9 @@ export interface DbConnection {
  * layer's, and closes it only when it fails or the layer's scope closes: a session's cold cost, its connection and the
  * planning of each statement it runs first, is paid once per session, never again after a pause between requests. A
  * `closing` pool (ClosingPool), for a process its platform may freeze between requests (a serverless function's),
- * closes a session idle for its server's reap window, and hands pg's Pool to `attach`, the platform's hook that keeps
- * the process up until none is left open on the server.
+ * closes a session idle for its `idleSessionTimeout`, its client while the process runs and its server, by that
+ * idle_session_timeout, once the process is frozen, and hands pg's Pool to `attach`, the platform's hook that keeps the
+ * process up until none is left open on the server.
  */
 export type PoolBounds = KeptPool | ClosingPool
 
@@ -232,21 +233,51 @@ export interface KeptPool {
 }
 
 /**
- * A pool that closes each session once it has been idle for its server's reap window (wire/reap.ts), the silence past
- * which its server may end it unseen, so a session is reused by every lease that comes within that window and closed,
- * cleanly, where its server would have ended it; and that hands pg's Pool to `attach` once, as it is made and before
- * any lease, for the hook of a platform that freezes its process between requests (Vercel's attachDatabasePool), which
- * keeps the process up past each release until the pool's idle sessions have closed, or its request's deadline. The
- * window is the server's: idle_session_timeout where it is set and shorter, else the keepalive's. Such a platform runs
- * as many instances as its traffic asks and states no most, so no instance count exists to divide the login's
- * `connections` by: each instance's pool holds at most one session, which its concurrent calls take in turn, so the
- * login's `connections` serves as many instances, live or frozen within the reap window, as it admits sessions. Past
- * that the login's CONNECTION LIMIT, which the server holds across every instance, is the deployment's one bound, and
- * the next instance's first session waits until one of the login's frees (wire/pool.ts).
+ * A pool for a process its platform may freeze between requests (a serverless function's), whose sessions are each
+ * closed once idle for `idleSessionTimeout` milliseconds, on both ends of the connection, so no instance holds a
+ * session of the login's CONNECTION LIMIT longer than that past its last call, live or frozen:
+ *
+ * - The server's end. Each session starts with idle_session_timeout at `idleSessionTimeout` among its startup options
+ *   (wire/pool.ts startupOf), so its server ends it once it has sat that long outside a transaction with no word from
+ *   its client: a frozen instance, which sends nothing and answers nothing, has its session ended by the server on
+ *   time. The server's other way of ending a silent session, its TCP keepalive, waits tcp_keepalives_idle plus
+ *   tcp_keepalives_count probes tcp_keepalives_interval apart, 7,200 + 9 × 75 = 7,875 s at Linux's defaults (PS-1280
+ *   states them), and a server's own idle_session_timeout is 0, none, by default: without the startup option a frozen
+ *   instance held its session for over two hours.
+ * - The client's end. The session's reap window, which its first lease reads from the server (wire/reap.ts), is the
+ *   lesser of that idle_session_timeout and the keepalive's, so at most `idleSessionTimeout`, and pg's Pool is told
+ *   it as its idle timeout before the session is released: a running instance closes the session once it has sat
+ *   idle that long, or, where the server's timer, which runs from the backend's last answer, a moment before the
+ *   client's release, fires first, hears the server's end (FATAL 57P05) and drops the session. Either way the session
+ *   is gone that long after the instance's last call. The pool is handed to `attach` once, as it is made and before
+ *   any lease, for the platform's hook (Vercel's attachDatabasePool), which on each release keeps the process up for
+ *   pg's idle timeout past it, or until a second before its request's deadline where that comes first
+ *   (@vercel/functions 3.12.2 db-connections waitUntilIdleTimeout): the running process sees its session closed, and
+ *   one frozen first has it ended by its server.
+ * - A call after either end. A session silent past its window is probed before anything runs on it, and one its
+ *   server ended is replaced by a new one (wire/pool.ts, its header's Reap), so the call runs on a session its server
+ *   answered and never meets the end as its own error.
+ *
+ * Such a platform runs as many instances as its traffic asks and states no most, so no instance count exists to divide
+ * the login's `connections` by: each instance's pool holds at most one session, which its concurrent calls take in
+ * turn. The login's `connections` therefore serves every instance that made a call within the last
+ * `idleSessionTimeout` milliseconds; past that the login's CONNECTION LIMIT, which the server holds across every
+ * instance, is the deployment's one bound, and the next instance's first session waits for one of the login's to free
+ * (wire/pool.ts), within its call's deadline.
+ *
+ * `idleSessionTimeout` is the deployment's choice, required, with no default of grizzle's: a longer one spares an
+ * instance whose calls come further apart its reconnection and its statements' first plans, and holds each session of
+ * the login that much longer past its instance's last call. Its owner sizes it so that the most instances its
+ * deployment runs calls on within any `idleSessionTimeout` milliseconds is at most the login's `connections`, and,
+ * for the client to close its own session while its platform still runs it, well within its function's longest
+ * request (Vercel's maxDuration). It is an integer of milliseconds from 1 to PostgreSQL's most (connection/config.ts
+ * mostIdleSessionTimeout); 0, PostgreSQL's "no timeout", is no value of it, since the server would then never end a
+ * frozen instance's session.
  */
 export interface ClosingPool {
 	readonly kind: "closing"
 	readonly attach: (pool: AttachedPool) => void
+	readonly idleSessionTimeout: number
 }
 
 /**

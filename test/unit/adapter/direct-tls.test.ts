@@ -623,8 +623,8 @@ export const aBearerConnectionsPasswordFunctionThatPgHoldsRefusesAndNeverYieldsI
 type IdleFeature = "closed when idle" | "kept when idle"
 
 /**
- * The idle_session_timeout the closing pool's server reports, short enough to wait out: its reap window, since it is
- * shorter than the keepalive's.
+ * The closing pool's idleSessionTimeout, which its session starts with as idle_session_timeout and its server reports
+ * back, short enough to wait out: its reap window, since it is shorter than the keepalive's.
  */
 const idleSessionTimeoutMs = 20
 
@@ -632,9 +632,10 @@ const idleSessionTimeoutMs = 20
 const shortWindow = reapWindowAnswerOf(["7200", "75", "9", String(idleSessionTimeoutMs)])
 
 /**
- * A closing pool is handed to its attach once, as it is made and before any lease, emits a release at each release, and
- * closes its idle session once idle for its server's reap window, which it then reports as its idle timeout; a kept
- * pool is attached to nothing and keeps its session past that window.
+ * A closing pool is handed to its attach once, as it is made and before any lease, starts each session with
+ * idle_session_timeout at its idleSessionTimeout, emits a release at each release, and closes its idle session once
+ * idle for its server's reap window, which it then reports as its idle timeout; a kept pool is attached to nothing,
+ * starts its sessions with no idle_session_timeout of its own, and keeps its session past that window.
  */
 export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindow =
 	property.exhaust(
@@ -674,7 +675,8 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 											pool.on("release", () => {
 												releases.push(server.accepted.length)
 											})
-										}
+										},
+										idleSessionTimeout: idleSessionTimeoutMs
 									}
 								: { kind: "kept" as const, max: 2 }
 						const pool = yield* makePool({
@@ -687,6 +689,12 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 						})
 						assert.equal(server.accepted.length, 0, "nothing connects before a lease")
 						yield* Effect.scoped(leaseOf(pool))
+						const options = server.accepted[0]?.parameters.get("options") ?? ""
+						assert.equal(
+							Str.includes("idle_session_timeout")(options),
+							kind === "closing",
+							`a closing pool's session, alone, starts with an idle_session_timeout: ${options}`
+						)
 						if (kind === "kept") {
 							yield* wallClock(idleSessionTimeoutMs * 4)
 							assert.equal(attached.length, 0, "a kept pool is attached to nothing")
@@ -697,6 +705,10 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 							c.note("kept when idle")
 							return
 						}
+						assert.ok(
+							Str.endsWith(` -c idle_session_timeout=${idleSessionTimeoutMs}`)(options),
+							`the session starts with idle_session_timeout at the pool's idleSessionTimeout: ${options}`
+						)
 						const [only, ...more] = attached
 						assert.ok(only !== undefined && more.length === 0, "the pool is attached once")
 						assert.equal(
@@ -723,6 +735,12 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 					original: "\t\t\t\t\t\tnative.options.idleTimeoutMillis = opened.value.window\n",
 					replacement: "",
 					why: "A closing pool never closes its idle session: pg is never told the server's window."
+				},
+				{
+					file: "packages/grizzle/src/adapter/wire/pool.ts",
+					original: `\t\t\treturn \`\${options} -c idle_session_timeout=\${bounds.idleSessionTimeout}\`\n`,
+					replacement: "\t\t\treturn options\n",
+					why: "A closing pool's sessions start with no idle_session_timeout: its server keeps a frozen instance's session for its keepalive's window, 7,875 s at Linux's defaults, holding a session of the login's limit."
 				},
 				{
 					file: "packages/grizzle/src/adapter/wire/pool.ts",

@@ -193,16 +193,29 @@ export const expectedInitialResponse = (token: string): Buffer => {
 export const expectedDummy = Buffer.concat([Buffer.from("p", "latin1"), int32(5), Buffer.from([1])])
 
 /**
- * One connection the server accepted: every typed p message the client sent it, whole, whether its first message was
- * read (a startup, or a CancelRequest, which `cancelled` marks), and whether it closed.
+ * One connection the server accepted: every typed p message the client sent it, whole, the parameters of its startup
+ * message (none until a startup is read), whether its first message was read (a startup, or a CancelRequest, which
+ * `cancelled` marks), and whether it closed.
  */
 interface Accepted {
 	readonly passwords: Array<Buffer>
+	readonly parameters: Map<string, string>
 	/** The Syncs it sent, each answered by syncAnswer. */
 	syncs: number
 	startup: boolean
 	cancelled: boolean
 	closed: boolean
+}
+
+/**
+ * Reads the parameters of `message`, a StartupMessage (its length, its protocol version, then each name and value as
+ * a NUL-terminated string, ended by one more NUL), into `into`.
+ */
+const startupParameters = (message: Buffer, into: Map<string, string>): void => {
+	const texts = Str.split(message.subarray(8).toString("utf8"), "\0")
+	for (let at = 0; at + 1 < texts.length && texts[at] !== ""; at += 2) {
+		into.set(texts[at] ?? "", texts[at + 1] ?? "")
+	}
 }
 
 /** A CancelRequest's code, its first message's second Int32 (protocol 3.0). */
@@ -267,6 +280,7 @@ export class DirectServer {
 	#serve(secure: TLSSocket, authentication: Authentication): void {
 		const accepted: Accepted = {
 			passwords: [],
+			parameters: new Map(),
 			syncs: 0,
 			startup: false,
 			cancelled: false,
@@ -292,6 +306,7 @@ export class DirectServer {
 					secure.end()
 				} else if (!accepted.startup) {
 					accepted.startup = true
+					startupParameters(message, accepted.parameters)
 					this.#started(secure, authentication)
 				} else {
 					this.#typed(secure, accepted, authentication, message)

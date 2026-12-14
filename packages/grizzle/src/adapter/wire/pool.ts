@@ -5,8 +5,10 @@
  * The driver's own Pool, its most sessions derived from the login's `connections` (SessionBounds). A kept pool keeps every session it opened
  * for its life: it is built with an idle timeout of 0, pg's "never" (types/driver.ts PgPoolConfig), so no session is
  * closed for being idle, and a session's cold cost, its connection and its first plan of each statement, is paid once
- * in the pool's life, never again after a pause between requests. A closing pool (types/layer.ts ClosingPool) is
- * closed once idle for its server's reap window, which its first lease reads (see Reap below) and pg's Pool is told, as
+ * in the pool's life, never again after a pause between requests. A closing pool's session (types/layer.ts ClosingPool)
+ * starts with idle_session_timeout at the pool's `idleSessionTimeout` (startupOf), so its server ends it once its
+ * frozen instance has left it silent that long, and is closed by the client once idle for its reap window, at most that
+ * timeout, which its first lease reads (see Reap below) and pg's Pool is told, as
  * its idle timeout, before any session is released, and the pool, as it is made, is handed to the caller's `attach`, the hook of a platform that freezes its process between requests (Vercel's attachDatabasePool),
  * which keeps the process up past each release until its idle sessions have closed. It opens no session before a lease asks for one,
  * and hands a lease the idle session released last (pg-pool's idle list is a stack), so one request at a time runs on
@@ -478,11 +480,16 @@ const answerAttempt =
  * A pool's bounds, as its layer derives them from its login's `connections` and its DbConfig's pool (pool/served.ts
  * sessionBounds), by kind (types/layer.ts PoolBounds): a kept pool's most sessions open at once, leased, idle or being
  * established, an integer from 1, its share of the login's limit; or a closing pool's `attach`, the pool it hands pg's
- * Pool to, whose most is one session (boundOf).
+ * Pool to, whose most is one session (boundOf), and its `idleSessionTimeout`, the idle_session_timeout every session
+ * of it starts with (startupOf).
  */
 export type SessionBounds =
 	| { readonly kind: "kept"; readonly max: number }
-	| { readonly kind: "closing"; readonly attach: (pool: AttachedPool) => void }
+	| {
+			readonly kind: "closing"
+			readonly attach: (pool: AttachedPool) => void
+			readonly idleSessionTimeout: number
+	  }
 
 /**
  * The most sessions a pool of `bounds` holds at once. A closing pool's is one: its platform runs as many instances as
@@ -497,6 +504,22 @@ const boundOf = (bounds: SessionBounds): number => {
 			return bounds.max
 		case "closing":
 			return 1
+	}
+}
+
+/**
+ * The startup packet's `options` of every session of a pool of `bounds`, the login's pinned defaults `options`: a kept
+ * pool's those alone; a closing pool's those and idle_session_timeout at its `idleSessionTimeout`, so the server ends a
+ * session its frozen instance has left silent that long (types/layer.ts ClosingPool), and the reap window its first
+ * lease reads, the lesser of that and the keepalive's (wire/reap.ts), is the idle timeout pg's Pool closes it after
+ * while the instance runs. A whole number of milliseconds is its own option argument: nothing in it needs escaping.
+ */
+const startupOf = (options: ServedSession["startup"], bounds: SessionBounds): string => {
+	switch (bounds.kind) {
+		case "kept":
+			return options
+		case "closing":
+			return `${options} -c idle_session_timeout=${bounds.idleSessionTimeout}`
 	}
 }
 
@@ -582,7 +605,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		const max = boundOf(bounds)
 		const spec: SessionSpec = {
 			...config.connection,
-			startup: { kind: "login", options: config.startup },
+			startup: { kind: "login", options: startupOf(config.startup, bounds) },
 			controls: config.controls
 		}
 		/** How every leased session settles a write's doubted COMMIT: on a session of its own (wire/settle.ts). */

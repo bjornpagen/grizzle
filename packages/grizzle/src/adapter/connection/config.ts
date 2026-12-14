@@ -217,7 +217,7 @@ export const transportSettings = {
  */
 export const poolSettings = {
 	kept: ["kind", "instances"],
-	closing: ["kind", "attach"]
+	closing: ["kind", "attach", "idleSessionTimeout"]
 } as const satisfies {
 	readonly [K in PoolBounds["kind"]]: ReadonlyArray<keyof Extract<PoolBounds, { readonly kind: K }>>
 }
@@ -342,6 +342,22 @@ export interface ParsedConnection {
 /** Whether `v` is a safe integer from `least` to `most`. */
 const integerIn = (v: number, least: number, most: number): boolean =>
 	Number.isSafeInteger(v) && v >= least && v <= most
+
+/**
+ * The longest idle_session_timeout a closing pool's sessions start with (types/layer.ts ClosingPool
+ * `idleSessionTimeout`): PostgreSQL holds it as an int of milliseconds; a DbConfig's pool past it is refused at its
+ * parse (parsePool).
+ *
+ * @limitKind published
+ * @owner PostgreSQL 19.0's idle_session_timeout setting
+ * @unit milliseconds
+ * @scope the idle_session_timeout of each session of one closing pool
+ * @constraint hard quota
+ * @source https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/misc/guc_parameters.dat#L1322
+ * @quote max => 'INT_MAX',
+ * @verified 2026-12-13
+ */
+const mostIdleSessionTimeout = 2_147_483_647
 
 /** Whether `v` is a timer's delay: an integer number of milliseconds from 1 to the longest a timer keeps. */
 export const timerDelay = (v: number): boolean => integerIn(v, timerMinMs, timerMaxMs)
@@ -921,7 +937,8 @@ const isAttach = (value: unknown): value is ClosingPool["attach"] => Predicate.i
 /**
  * A DbConfig's pool bounds, `setting` as its block's one read holds them (parseConnection: plain data, a function kept
  * as the caller passed it): its kind read first, then exactly its kind's settings (poolSettings), each parsed: a kept
- * pool's instances, an integer from 1, or a closing pool's `attach`; or the setting it refuses and the rule it breaks, a
+ * pool's instances, an integer from 1, or a closing pool's `attach` and its `idleSessionTimeout`, an integer of
+ * milliseconds from 1 to PostgreSQL's most (mostIdleSessionTimeout); or the setting it refuses and the rule it breaks, a
  * setting of the other kind's refused as no setting of it. Whether the instances fit the login's `connections` is the
  * layer's to judge once it has read the served file (pool/served.ts sessionBounds).
  */
@@ -943,10 +960,21 @@ const parsePool = (
 			})
 		case "closing":
 			return Result.flatMap(exactSettings(setting, poolSettings.closing, where), () => {
-				const { attach } = setting
-				return isAttach(attach)
-					? Result.succeed({ kind, attach })
-					: Result.fail(faultAt(where, "attach", { kind: "function" }))
+				const { attach, idleSessionTimeout } = setting
+				if (!isAttach(attach)) {
+					return Result.fail(faultAt(where, "attach", { kind: "function" }))
+				}
+				return typeof idleSessionTimeout === "number" &&
+					integerIn(idleSessionTimeout, 1, mostIdleSessionTimeout)
+					? Result.succeed({ kind, attach, idleSessionTimeout })
+					: Result.fail(
+							faultAt(where, "idleSessionTimeout", {
+								kind: "integer",
+								least: 1,
+								most: mostIdleSessionTimeout,
+								unit: "milliseconds"
+							})
+						)
 			})
 		default:
 			return Result.fail(faultAt(where, "kind", { kind: "poolKind" }))

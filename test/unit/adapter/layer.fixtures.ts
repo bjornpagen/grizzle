@@ -320,6 +320,7 @@ type Setting =
 	| "pool.kind"
 	| "pool.instances"
 	| "pool.attach"
+	| "pool.idleSessionTimeout"
 	| "login"
 	| "verify"
 
@@ -337,6 +338,7 @@ export type LayerFeature =
 	| "refused an unknown setting"
 	| "refused a setting of the other transport"
 	| "refused a host that is a path"
+	| "refused a closing pool of no idle timeout"
 	| "refused a credential beside a Unix socket"
 	| "refused a credential beside a WebSocket"
 	| "refused a credential the transport only inherits"
@@ -468,6 +470,7 @@ export const ruleOf = (f: Fault): Option.Option<SettingRule["kind"]> =>
 /** The rule each feature's refusal names where the fault decides it (ruleOf). */
 const decidedRules: ReadonlyMap<LayerFeature, SettingRule["kind"]> = new Map([
 	["refused a host that is a path", "networkHost"],
+	["refused a closing pool of no idle timeout", "integer"],
 	["refused DbConfig.transport.directory", "socketDirectory"],
 	["refused DbConfig.transport.url", "webSocketUrl"],
 	["refused DbConfig.transport.credential.kind", "credentialKind"],
@@ -823,12 +826,33 @@ const faultArms = (kind: DrawnKind): Arr.NonEmptyReadonlyArray<FaultArm> => [
 	[
 		"refused DbConfig.pool.attach",
 		map(element<unknown>([undefined, null, 1, "attach"]), (attach) =>
-			fault(setting("pool.attach"), "top", { pool: { kind: "closing", attach } })
+			fault(setting("pool.attach"), "top", {
+				pool: { kind: "closing", attach, idleSessionTimeout: 1 }
+			})
+		)
+	],
+	[
+		"refused DbConfig.pool.idleSessionTimeout",
+		map(
+			element<unknown>([-1, 1.5, "1000", Number.NaN, undefined, null, 2_147_483_648]),
+			(idleSessionTimeout) =>
+				fault(setting("pool.idleSessionTimeout"), "top", {
+					pool: { kind: "closing", attach: () => undefined, idleSessionTimeout }
+				})
 		)
 	],
 	[
 		"refused an unknown setting",
 		constant(fault(unknownKey("attach"), "pool", { attach: () => undefined }))
+	],
+	[
+		"refused a closing pool of no idle timeout",
+		constant({
+			place: "top",
+			override: { pool: { kind: "closing", attach: () => undefined, idleSessionTimeout: 0 } },
+			names: { kind: "setting", setting: "pool.idleSessionTimeout" },
+			reaches: "refused a closing pool of no idle timeout"
+		})
 	],
 	[
 		"refused DbConfig.login",
@@ -950,11 +974,15 @@ export const configSpace = aimed(configCaseGen, {
 	"refused DbConfig.pool.kind": configAt("refused DbConfig.pool.kind"),
 	"refused DbConfig.pool.instances": configAt("refused DbConfig.pool.instances"),
 	"refused DbConfig.pool.attach": configAt("refused DbConfig.pool.attach"),
+	"refused DbConfig.pool.idleSessionTimeout": configAt("refused DbConfig.pool.idleSessionTimeout"),
 	"refused DbConfig.login": configAt("refused DbConfig.login"),
 	"refused DbConfig.verify": configAt("refused DbConfig.verify"),
 	"refused an unknown setting": configAt("refused an unknown setting"),
 	"refused a setting of the other transport": configAt("refused a setting of the other transport"),
 	"refused a host that is a path": configAt("refused a host that is a path"),
+	"refused a closing pool of no idle timeout": configAt(
+		"refused a closing pool of no idle timeout"
+	),
 	"refused a credential beside a Unix socket": configAt(
 		"refused a credential beside a Unix socket"
 	),

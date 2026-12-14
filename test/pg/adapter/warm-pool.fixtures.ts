@@ -8,6 +8,7 @@ import { liveSleep } from "@bjornpagen/testing/live"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Clock, Duration, Effect, Formatter, Layer, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
+import type { AttachedPool } from "#adapter/types/driver.ts"
 import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -311,19 +312,23 @@ const standingClock = () => {
 interface Link {
 	readonly client: Socket
 	readonly upstream: Socket
-	mode: "forward" | "frozen" | "dead"
+	mode: "forward" | "frozen" | "dead" | "suspended"
 }
 
 /**
  * A TCP proxy between a pool and the cluster that plays a client frozen while its server ends its session. Each link
  * forwards both ways until it is frozen; frozen, it passes nothing the server sends, its end among them, to the client,
  * which hears nothing, as a frozen client's machine reads nothing; dead, it answers the client's next bytes by resetting
- * the client's connection, as the server's host answers a segment of a connection it no longer holds.
+ * the client's connection, as the server's host answers a segment of a connection it no longer holds; suspended, it
+ * passes nothing either way, a close of the client's end included, as a serverless platform's frozen instance sends and
+ * reads nothing, so the server hears nothing of the client's timers and only its own can end the session, and once its
+ * server has ended it, dead. `serverEnded` counts the links whose server ended its connection, its FIN read.
  */
 class FreezingProxy {
 	readonly links = new Set<Link>()
 	opened = 0
 	resets = 0
+	serverEnded = 0
 	readonly server: Server
 
 	constructor(host: string, port: number) {
@@ -339,7 +344,9 @@ class FreezingProxy {
 					upstream.destroy()
 					return
 				}
-				upstream.write(chunk)
+				if (link.mode !== "suspended") {
+					upstream.write(chunk)
+				}
 			})
 			upstream.on("data", (chunk) => {
 				if (link.mode === "forward") {
@@ -347,13 +354,26 @@ class FreezingProxy {
 				}
 			})
 			upstream.on("end", () => {
+				this.serverEnded += 1
 				if (link.mode === "forward") {
 					client.end()
 				}
+				if (link.mode === "suspended") {
+					link.mode = "dead"
+				}
 			})
 			client.on("close", () => {
-				upstream.destroy()
-				this.links.delete(link)
+				if (link.mode !== "suspended") {
+					upstream.destroy()
+				}
+				if (upstream.destroyed) {
+					this.links.delete(link)
+				}
+			})
+			upstream.on("close", () => {
+				if (client.destroyed) {
+					this.links.delete(link)
+				}
 			})
 			client.on("error", () => undefined)
 			upstream.on("error", () => undefined)
@@ -364,6 +384,13 @@ class FreezingProxy {
 	freeze(): void {
 		for (const link of this.links) {
 			link.mode = "frozen"
+		}
+	}
+
+	/** Every link passes nothing more either way, its client's close included. */
+	suspend(): void {
+		for (const link of this.links) {
+			link.mode = "suspended"
 		}
 	}
 
@@ -584,6 +611,12 @@ export const shareGen: Gen<Share> = (source) =>
 	)
 
 /**
+ * A share case's closing pool's idleSessionTimeout: past the case's whole burst, so no session it opened closes before
+ * the burst's last put.
+ */
+const shareIdleMs = 600_000
+
+/**
  * One share case on a fresh clone: the login's CONNECTION LIMIT, as the server holds it, is the `connections` the login's
  * served file carries; the login's layer is built with the case's pool over a transport that counts its sockets; and a
  * burst of the case's width, past the pool's share, every request a Db.open of its own and a put, at once. Every request
@@ -624,7 +657,7 @@ export const runShare = (taken: SubstrateCase<Generated>, share: Share, c: Case<
 				pool:
 					share.kind === "kept"
 						? { kind: "kept", instances: share.instances }
-						: { kind: "closing", attach: () => undefined },
+						: { kind: "closing", attach: () => undefined, idleSessionTimeout: shareIdleMs },
 				login: o.served.login
 			})
 		)
@@ -660,5 +693,130 @@ export const runShare = (taken: SubstrateCase<Generated>, share: Share, c: Case<
 						: most === 3
 							? "a kept pool of three sessions"
 							: "a kept pool of four sessions"
+		)
+	})
+
+/**
+ * How a closing pool's instance spends its session's idle time: `running`, its process up and its timers firing; or
+ * `frozen`, as a serverless platform freezes an instance between requests, sending and reading nothing.
+ */
+type Instance = "running" | "frozen"
+
+export type IdleCloseFeature =
+	| "a running instance's idle session closed"
+	| "a frozen instance's idle session ended by its server"
+
+export const idleCloseGen: Gen<Instance> = element<Instance>(["running", "frozen"])
+
+/**
+ * The idleSessionTimeout of an idle-close case's closing pool: long enough that no call's own round trips leave its
+ * session idle that long, short enough to wait out.
+ */
+const idleCloseMs = 1000
+
+/**
+ * One idle-close case on a fresh clone, as a serverless instance serves it: the login's layer built once with a closing
+ * pool of `idleCloseMs` over a proxy (FreezingProxy), its attach keeping the pool pg hands it, and a put on a new
+ * session. The pool told pg's Pool its idle timeout, the session's reap window, which its server reports as that
+ * idle_session_timeout, the lesser of it and the keepalive's (Linux's 7,875 s): what Vercel's attachDatabasePool keeps
+ * the process up for past each release. Then the session sits idle:
+ *
+ * - running, the proxy forwarding, until the login has no backend and the proxy's link is gone: whichever end's timer
+ *   fired first closed it, both at the pool's idleSessionTimeout;
+ * - frozen, the proxy passing nothing either way from the moment the put answered, so the server hears nothing of the
+ *   client, its close included: until the login has no backend, which only the server's idle_session_timeout, the
+ *   startup option the pool's sessions carry, ends (its keepalive would wait 7,875 s), and the proxy read the server's
+ *   end of the link.
+ *
+ * At most one backend of the login stands for the instance at any look, and a put after either end is answered as on a
+ * live session, on a new backend, the pool having opened a second connection.
+ */
+export const runIdleClose = (
+	taken: SubstrateCase<Generated>,
+	instance: Instance,
+	c: Case<IdleCloseFeature>
+) =>
+	Effect.gen(function* () {
+		const o = yield* openedIn(Notes, {}, warmInstall, taken)
+		const substrate = taken.substrate
+		const role = o.installed.as(o.server).role
+		const backends = Effect.map(
+			substrate.admin.queryValues(
+				"SELECT a.pid::text FROM pg_catalog.pg_stat_activity AS a WHERE a.datname = $1::text AND a.usename = $2::text",
+				[substrate.database, role]
+			),
+			(rows) => Arr.map(rows, (row) => String(row[0]))
+		)
+		const connection = clusterConnection(
+			o.installed.cluster,
+			o.installed.database,
+			o.installed.as(o.server).password
+		)
+		const { proxy, port } = yield* proxyFor(connection.transport.host, connection.transport.port)
+		const attached: Array<AttachedPool> = []
+		const context = yield* Layer.build(
+			sourcedDbLayer(o.installed, {
+				...connection,
+				transport: { ...connection.transport, host: "127.0.0.1", port },
+				pool: {
+					kind: "closing",
+					attach: (pool) => {
+						attached.push(pool)
+					},
+					idleSessionTimeout: idleCloseMs
+				},
+				login: o.served.login
+			})
+		)
+		const put = (round: number) =>
+			Effect.provideContext(
+				Effect.gen(function* () {
+					const db = yield* Db.open(o.served.login.roles.app, {})
+					return yield* writeAnswerOf(
+						db.workload.put.once({ params: {}, facts: { put: { Note: [{ id: 1, n: round }] } } })
+					)
+				}),
+				context
+			)
+		const first = yield* put(1)
+		if (instance === "frozen") {
+			proxy.suspend()
+		}
+		assert.equal(first._tag, "accepted", "the first put is accepted")
+		const [pool, ...more] = attached
+		assert.ok(pool !== undefined && more.length === 0, "the layer's pool is attached once")
+		assert.equal(
+			pool.options.idleTimeoutMillis,
+			idleCloseMs,
+			"pg's Pool closes an idle session after the pool's idleSessionTimeout, the reap window its server reports"
+		)
+		const [standing, ...others] = yield* backends
+		assert.ok(standing !== undefined && others.length === 0, "one backend of the login stands")
+		yield* until(
+			backends.pipe(
+				Effect.map((now) => {
+					assert.ok(
+						now.length <= 1,
+						`at most one backend of the login stands: ${Arr.join(now, ", ")}`
+					)
+					return (
+						now.length === 0 &&
+						(instance === "running" ? proxy.links.size === 0 : proxy.serverEnded === 1)
+					)
+				})
+			)
+		)
+		const second = yield* put(2)
+		assert.equal(second._tag, "accepted", `the put after the idle session ended is accepted`)
+		const now = yield* backends
+		assert.ok(
+			now.length === 1 && now[0] !== standing,
+			`the put ran on a new backend: ${Arr.join(now, ", ")}`
+		)
+		assert.equal(proxy.opened, 2, "the pool opened one connection in the ended one's place")
+		c.note(
+			instance === "running"
+				? "a running instance's idle session closed"
+				: "a frozen instance's idle session ended by its server"
 		)
 	})

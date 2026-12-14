@@ -148,7 +148,10 @@ export const aSessionHandedToALeaseThatLeftIsClosedNeverKeptIdle = property.exha
 					),
 					startup: servedSession.startup,
 					controls: controlTexts(servedSession),
-					bounds: kind === "kept" ? { kind, max: 1 } : { kind, attach: () => undefined },
+					bounds:
+						kind === "kept"
+							? { kind, max: 1 }
+							: { kind, attach: () => undefined, idleSessionTimeout: 1 },
 					seal: scriptedSeal,
 					sla: testLoginSla
 				})

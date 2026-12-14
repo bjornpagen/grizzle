@@ -21,8 +21,11 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import {
+	type IdleCloseFeature,
+	idleCloseGen,
 	type ReapFeature,
 	reapGen,
+	runIdleClose,
 	runReap,
 	runShare,
 	runVisits,
@@ -208,6 +211,59 @@ export const aLayersPoolOpensExactlyItsShareOfTheConnectionsItsServedFileCarries
 				original: '\t\tcase "closing":\n\t\t\treturn 1\n',
 				replacement: '\t\tcase "closing":\n\t\t\treturn 1000\n',
 				why: "A closing pool opens a session for each concurrent call of its instance, so one instance's burst holds sessions every other instance of the login needs."
+			}
+		]
+	})
+
+/**
+ * A closing pool's idle session is closed within its idleSessionTimeout of its instance's last call, whether its
+ * instance runs or is frozen, and a call after is answered on a new session (types/layer.ts ClosingPool): each session
+ * starts with idle_session_timeout at the pool's idleSessionTimeout (wire/pool.ts startupOf), so its server ends a
+ * frozen instance's session, which its TCP keepalive would hold for 7,875 s at Linux's defaults, and pg's Pool is told
+ * the session's reap window, at most that timeout, as its idle timeout, what Vercel's attachDatabasePool keeps a running
+ * instance up for. So the login's CONNECTION LIMIT serves every instance that made a call within the timeout, never one
+ * idle or frozen past it.
+ *
+ * Each case: a fresh clone, the login's layer with a closing pool of 1,000 ms over a proxy that plays the instance
+ * (warm-pool.fixtures.ts FreezingProxy), a put, the session idle with the instance running or frozen, then a put again.
+ *
+ * Oracle: pg_stat_activity's backends of the login at every look, the proxy's links and its server's ends, the idle
+ * timeout pg's Pool was told, and the puts' answers.
+ */
+export const aClosingPoolsIdleSessionEndsWithinItsIdleSessionTimeoutRunningOrFrozenAndTheNextCallReconnects =
+	property.exhaust(finite(idleCloseGen), {
+		needs: { fixture: Substrate.fresh(warmTemplate) },
+		situations: [
+			"a running instance's idle session closed",
+			"a frozen instance's idle session ended by its server"
+		] satisfies ReadonlyArray<Reached<IdleCloseFeature>>,
+		check:
+			({ fixture }, c: Case<IdleCloseFeature>) =>
+			(instance) =>
+				fixture.pipe(
+					Effect.flatMap((taken) => runIdleClose(taken, instance, c)),
+					Effect.scoped,
+					bounded
+				),
+		oracle: {
+			kind: "postgresql",
+			name: "pg_stat_activity's backends of the login, the proxy's links and its server's ends, pg's idle timeout and the puts' answers"
+		},
+		box: "a closing pool of 1,000 ms, a put, its session idle with its instance running or frozen, then a put again",
+		show: Formatter.format,
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/wire/pool.ts",
+				original: `\t\t\treturn \`\${options} -c idle_session_timeout=\${bounds.idleSessionTimeout}\`\n`,
+				replacement: "\t\t\treturn options\n",
+				why: "A closing pool's sessions start with no idle_session_timeout: a frozen instance's session stands on its server for its keepalive's 7,875 s, a session of the login's CONNECTION LIMIT no other instance can take."
+			},
+			{
+				file: "packages/grizzle/src/adapter/wire/pool.ts",
+				original: "\t\t\t\t\t\tnative.options.idleTimeoutMillis = opened.value.window\n",
+				replacement: "",
+				why: "pg's Pool is never told the session's window: a running instance never closes its idle session, and its platform's hook holds the process for no idle time."
 			}
 		]
 	})

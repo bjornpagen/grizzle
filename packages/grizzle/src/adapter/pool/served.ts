@@ -417,7 +417,11 @@ const sessionBounds = (
 						})
 					)
 		case "closing":
-			return Result.succeed({ kind: "closing", attach: pool.attach })
+			return Result.succeed({
+				kind: "closing",
+				attach: pool.attach,
+				idleSessionTimeout: pool.idleSessionTimeout
+			})
 	}
 }
 

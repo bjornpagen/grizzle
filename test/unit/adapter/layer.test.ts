@@ -69,7 +69,8 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 								kind: "closing" as const,
 								attach: (made: AttachedPool) => {
 									attached.push(made)
-								}
+								},
+								idleSessionTimeout: 1
 							}
 						: d.config.pool
 					const valid = yield* built(DbLayer.make({ ...d.config, pool }))
@@ -174,9 +175,15 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 			},
 			{
 				file: "packages/grizzle/src/adapter/connection/config.ts",
-				original: "\t\t\t\t\t? Result.succeed({ kind, attach })\n",
+				original: "\t\t\t\t\t? Result.succeed({ kind, attach, idleSessionTimeout })\n",
 				replacement: '\t\t\t\t\t? Result.succeed({ kind: "kept", instances: 1 })\n',
 				why: "A closing pool's attach is dropped where its bounds are parsed, so the layer keeps every session for its life and the platform that freezes the process is never handed the pool."
+			},
+			{
+				file: "packages/grizzle/src/adapter/connection/config.ts",
+				original: "\t\t\t\t\tintegerIn(idleSessionTimeout, 1, mostIdleSessionTimeout)\n",
+				replacement: "\t\t\t\t\tintegerIn(idleSessionTimeout, 0, mostIdleSessionTimeout)\n",
+				why: "A closing pool of idleSessionTimeout 0 is built: its sessions start with PostgreSQL's 'no timeout', so the server never ends a frozen instance's session."
 			}
 		]
 	})
