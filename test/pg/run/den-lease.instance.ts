@@ -16,7 +16,17 @@
  */
 import { createInterface } from "node:readline"
 import { den, NodeDb, principal } from "@bjornpagen/grizzle-run"
-import { Array as Arr, Config, Duration, Effect, Layer, Redacted, Schema, Stream, String as Str } from "effect"
+import {
+	Array as Arr,
+	Config,
+	Duration,
+	Effect,
+	Layer,
+	Redacted,
+	Schema,
+	Stream,
+	String as Str
+} from "effect"
 import { author, web } from "#run-fixtures/web.schema.g.js"
 import { type CallTimed, flowOf, type Scope } from "#test/pg/run/den-lease.job.ts"
 
@@ -35,7 +45,11 @@ export const DenLine = Schema.Union([
 			})
 		)
 	}),
-	Schema.TaggedStruct("Failed", { instance: Schema.Int, role: Schema.String, detail: Schema.String })
+	Schema.TaggedStruct("Failed", {
+		instance: Schema.Int,
+		role: Schema.String,
+		detail: Schema.String
+	})
 ])
 export type DenLine = typeof DenLine.Type
 
@@ -86,8 +100,7 @@ const instanceProgram = Effect.gen(function* () {
 				database,
 				servername: "localhost",
 				ca: [ca],
-				routing: { tag: "Direct" },
-				endpoint: { tag: "Server" }
+				routing: { tag: "Direct" }
 			},
 			credential: { tag: "Password", secret: () => Effect.succeed(Redacted.make(password)) },
 			host: { tag: "Freezable", waitUntil: () => undefined },
@@ -102,8 +115,10 @@ const instanceProgram = Effect.gen(function* () {
 		String(cause)
 	).pipe(
 		Stream.runForEach((line) => {
-			const [scoped = "", limit = "0", call = "0", outside = "0", lease = "0", headroom = "0"] = Str.split(line, " ")
-			const scope: Scope = scoped === "every" ? { tag: "Every" } : { tag: "Root", root: Str.slice(5)(scoped) }
+			const [scoped = "", limit = "0", call = "0", outside = "0", lease = "0", headroom = "0"] =
+				Str.split(line, " ")
+			const scope: Scope =
+				scoped === "every" ? { tag: "Every" } : { tag: "Root", root: Str.slice(5)(scoped) }
 			const calls: Array<CallTimed> = []
 			const flow = flowOf(scope, (timed) => Effect.sync(() => calls.push(timed)))
 			const handler: den.Handler<string, string, den.Bare, never> = {
@@ -119,11 +134,20 @@ const instanceProgram = Effect.gen(function* () {
 			}
 			return den.work(flow, flow.kinds.job, handler, who, Number(limit), Number(call)).pipe(
 				Effect.provideContext(services),
-				Effect.map(
-					(worked): DenLine => ({ _tag: "Worked", instance, role, ended: Arr.map(worked, workedText), calls })
-				),
+				Effect.map((worked): DenLine => ({
+					_tag: "Worked",
+					instance,
+					role,
+					ended: Arr.map(worked, workedText),
+					calls
+				})),
 				Effect.catch((cause) =>
-					Effect.succeed<DenLine>({ _tag: "Failed", instance, role, detail: `${cause._tag}: ${"detail" in cause ? String(cause.detail) : ""}` })
+					Effect.succeed<DenLine>({
+						_tag: "Failed",
+						instance,
+						role,
+						detail: `${cause._tag}: ${"detail" in cause ? String(cause.detail) : ""}`
+					})
 				),
 				Effect.flatMap(write)
 			)

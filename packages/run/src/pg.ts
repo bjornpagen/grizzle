@@ -70,8 +70,7 @@ export interface Connection {
 
 /**
  * The key BackendKeyData gives a session: its process id and secret. A CancelRequest naming it cancels what the session
- * runs, through a transaction pooler too (which gives its clients keys of its own and routes their cancels), and needs
- * no session of its own, so a cancel takes nothing from the login's budget.
+ * runs and needs no session of its own, so a cancel takes nothing from the login's budget.
  */
 export interface BackendKey {
 	readonly pid: number

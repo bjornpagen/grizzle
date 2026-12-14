@@ -73,19 +73,6 @@ export type Credential =
 			readonly tag: "Password"
 			readonly secret: (role: string) => Effect.Effect<Redacted.Redacted, SecretUnavailable>
 	  }
-
-/**
- * What a network reach connects to: `Server`, PostgreSQL itself; `TransactionPooler`, a pooler before it in
- * transaction mode (PgBouncer at PlanetScale's port 6432), which lends its client a server session per transaction
- * and keeps those sessions, and their prepared statements, warm for every client. grizzle's call is one transaction
- * that sets only transaction-local settings (set_config(…, true)), takes only transaction-scoped advisory locks,
- * prepares its statements by the protocol (Parse, which PgBouncer tracks and re-prepares on the session it lends when
- * its max_prepared_statements is above 0, PlanetScale's default 200), and cancels by CancelRequest, which the pooler
- * routes, so its calls run through one unchanged. An SQL tool runs an agent's own statements, which may set what
- * outlives a transaction (a session-level advisory lock, a session setting), so its reach is a server (ServerReach).
- */
-export type Endpoint = { readonly tag: "Server" } | { readonly tag: "TransactionPooler" }
-
 /** The server's Unix-domain socket `<directory>/.s.PGSQL.<port>` on its own machine: no network, so no TLS. */
 export interface SocketReach {
 	readonly tag: "Socket"
@@ -95,10 +82,13 @@ export interface SocketReach {
 }
 
 /**
- * A host and port under the TLS policy, verified against `ca` (PEM texts, at least one) naming `servername`, its role
- * named by `routing`, reaching `endpoint`.
+ * PostgreSQL itself over the network (PlanetScale's direct endpoint, port 5432, its branch named by `routing`): a host
+ * and port under the TLS policy, verified against `ca` (PEM texts, at least one) naming `servername`. A session is the
+ * server's own, never one a transaction pooler lends: PlanetScale's PgBouncer (6432) refuses the policy's handshake
+ * (TLS 1.3 with X25519MLKEM768 alone), and a session a pooler lends would carry what an SQL tool's statement set to
+ * another client. The sessions a freezable host holds are bounded by per-call leasing (lessor.ts), not by a pooler.
  */
-export interface NetworkReach<E extends Endpoint> {
+export interface NetworkReach {
 	readonly tag: "Network"
 	readonly host: string
 	readonly port: number
@@ -106,14 +96,10 @@ export interface NetworkReach<E extends Endpoint> {
 	readonly servername: string
 	readonly ca: Arr.NonEmptyReadonlyArray<string>
 	readonly routing: Routing
-	readonly endpoint: E
 }
 
-/** Where sessions go: the server's socket, or the network, to the server or a transaction pooler before it. */
-export type Reach = SocketReach | NetworkReach<Endpoint>
-
-/** A reach whose every session is the server's own, so nothing a session sets is lent to another client. */
-export type ServerReach = SocketReach | NetworkReach<{ readonly tag: "Server" }>
+/** Where sessions go: the server's socket, or the server over the network; every session is the server's own. */
+export type Reach = SocketReach | NetworkReach
 
 /** node-postgres's settings for a session of `role` over `reach`, signed in by `credential`. */
 export const clientConfigOf = (
@@ -174,9 +160,8 @@ const startupMessage = (code: number, words: ReadonlyArray<number>): Uint8Array 
 
 /**
  * Sends the CancelRequest naming `key` to `reach`: on its socket, or on the network inside TLS under the one policy
- * (SSLRequest, then the handshake, then the request), never in the clear. The server (or a transaction pooler, which
- * routes it to the session its client holds) answers by closing the connection; it opens no session, so the cancel
- * takes nothing from the login's budget.
+ * (SSLRequest, then the handshake, then the request), never in the clear. The server answers by closing the
+ * connection; it opens no session, so the cancel takes nothing from the login's budget.
  */
 export const cancelRequest =
 	(reach: Reach) =>

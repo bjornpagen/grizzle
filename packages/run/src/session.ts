@@ -19,10 +19,9 @@ export interface Lease {
 }
 
 /**
- * How a deployment reaches PostgreSQL. `Direct`: by connections it opens itself, to the server or to a transaction
- * pooler (PgBouncer), so it can cancel a session by a CancelRequest naming its BackendKeyData, which the pooler routes
- * to the server session its client holds; `Hyperdrive`: through Cloudflare's pooler, where only the server's own
- * timeouts end a statement.
+ * How a deployment reaches PostgreSQL. `Direct`: by connections it opens itself, to the server, so it can cancel a
+ * session by a CancelRequest naming its BackendKeyData; `Hyperdrive`: through Cloudflare's pooler, where only the
+ * server's own timeouts end a statement.
  */
 export type Reach =
 	| { readonly tag: "Direct"; readonly cancel: (key: BackendKey) => Effect.Effect<void> }

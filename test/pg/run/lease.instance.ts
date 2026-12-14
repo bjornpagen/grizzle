@@ -163,8 +163,7 @@ const instanceProgram = Effect.gen(function* () {
 				database,
 				servername: "localhost",
 				ca: [ca],
-				routing: { tag: "Direct" },
-				endpoint: { tag: "Server" }
+				routing: { tag: "Direct" }
 			},
 			credential: { tag: "Password", secret: () => Effect.succeed(Redacted.make(password)) },
 			host: { tag: "Freezable", waitUntil: () => undefined },

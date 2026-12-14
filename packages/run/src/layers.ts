@@ -28,13 +28,7 @@ import {
 	StatementFailed
 } from "#run/pg.ts"
 import type { Login } from "#run/program.ts"
-import {
-	cancelRequest,
-	type Credential,
-	clientConfigOf,
-	type Reach,
-	type ServerReach
-} from "#run/reach.ts"
+import { cancelRequest, type Credential, clientConfigOf, type Reach } from "#run/reach.ts"
 import {
 	CopyDb,
 	HubDb,
@@ -151,7 +145,7 @@ export interface HubOptions {
  */
 export interface SqlToolOptions {
 	readonly login: SqlToolLogin
-	readonly reach: ServerReach
+	readonly reach: Reach
 	readonly credential: Credential
 	readonly host: Host
 	readonly deploymentId: string
