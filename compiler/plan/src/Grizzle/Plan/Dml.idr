@@ -47,16 +47,16 @@ public export
 data DmlProjection = DmlProjected SqlStmt Advice | DmlFailed ProjectionFault
 
 ||| The target and fenced source of an UPDATE or DELETE, joined on the key: the WHERE (key equalities, then the
-||| lowering's guard) and the outermost problem's advice (the source drives, the target is the plain nested loop's inner
-||| side, sought by its key index).
-keyedJoin : Bits32 -> Bits32 -> QualIdent -> List1 (SqlIdent, SqlIdent) -> List (SqlExpr NotNull) ->
+||| lowering's guard) and the statement's own problem's advice under `plan` (the source drives, the target is the plain
+||| nested loop's inner side, sought by its key index).
+keyedJoin : PlanOf -> Bits32 -> Bits32 -> QualIdent -> List1 (SqlIdent, SqlIdent) -> List (SqlExpr NotNull) ->
             (DmlWhere, List AdviceItem)
-keyedJoin targetOcc sourceName keyIndexIdent key guard =
+keyedJoin plan targetOcc sourceName keyIndexIdent key guard =
   let ta = aliasIdent targetOcc
       sa = fenceIdent sourceName
       eqs = map (\ks => EBinOp OpEq (ECol ta (fst ks)) (ECol sa (snd ks))) (forget key)
-      tgt = MkAdviceTarget ta Outermost
-      src = MkAdviceTarget sa Outermost
+      tgt = MkAdviceTarget ta plan
+      src = MkAdviceTarget sa plan
    in ( DmlWhereExpr (conj (eqs ++ guard))
       , [ JoinOrder (OrderRel src ::: [OrderRel tgt])
         , JoinMethodItem NestedLoopPlainTag (InnerRel tgt)
@@ -64,13 +64,15 @@ keyedJoin targetOcc sourceName keyIndexIdent key guard =
         , NoGatherItem src
         , NoGatherItem tgt ] )
 
-||| A data-changing statement fed by a planned query, and its complete advice: an INSERT reads the query directly (its
-||| advice the query's); an UPDATE or DELETE reads it as the fenced source `(... OFFSET 0) AS q_<sourceName>`, its
-||| advice under that plan name, beside the outermost join of the source and the target.
+||| A data-changing statement fed by a planned query, run under `plan` (Outermost for a statement of its own, the
+||| data-modifying CTE's plan name `Subplan l_i` inside a co-write, where PostgreSQL names its relations `g_k@l_i`), and
+||| its complete advice: an INSERT reads the query directly (its advice the query's, under `plan`); an UPDATE or DELETE
+||| reads it as the fenced source `(... OFFSET 0) AS q_<sourceName>`, its advice under that plan name (a fence keeps its
+||| own statement-unique plan name wherever it sits), beside the join of the source and the target under `plan`.
 export
-projectDml : DmlShape -> PlanEntry h -> DmlProjection
-projectDml (DmlInsert target occ cols conflict returning) e =
-  case (statementOf NoOffset e, adviceUnder Outermost e) of
+projectDml : PlanOf -> DmlShape -> PlanEntry h -> DmlProjection
+projectDml plan (DmlInsert target occ cols conflict returning) e =
+  case (statementOf NoOffset e, adviceUnder plan e) of
     (Right q, Right items) =>
       DmlProjected (StmtInsert (MkInsertStmt [] target (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict) returning))
                    (MkAdvice items)
@@ -80,19 +82,19 @@ projectDml (DmlInsert target occ cols conflict returning) e =
     conflictOf : InsertConflict -> OnConflict
     conflictOf RefuseConflict = NoConflict
     conflictOf (SkipConflict cols') = ConflictNothing (ConflictCols cols')
-projectDml (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) e =
+projectDml plan (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) e =
   case (statementOf OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
     (Right q, Right items) =>
-      let (wh, outer) = keyedJoin occ srcName keyIdent key guard
+      let (wh, outer) = keyedJoin plan occ srcName keyIdent key guard
        in DmlProjected (StmtUpdate (MkUpdateStmt [] target (aliasIdent occ) sets
                                      [FromSubquery False q (fenceIdent srcName)] wh returning))
                        (MkAdvice (items ++ outer))
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
-projectDml (DmlDelete target occ _ keyIdent _ key guard srcName returning) e =
+projectDml plan (DmlDelete target occ _ keyIdent _ key guard srcName returning) e =
   case (statementOf OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
     (Right q, Right items) =>
-      let (wh, outer) = keyedJoin occ srcName keyIdent key guard
+      let (wh, outer) = keyedJoin plan occ srcName keyIdent key guard
        in DmlProjected (StmtDelete (MkDeleteStmt [] target (aliasIdent occ)
                                      [FromSubquery False q (fenceIdent srcName)] wh returning))
                        (MkAdvice (items ++ outer))

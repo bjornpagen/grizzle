@@ -28,6 +28,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Sql
 import Grizzle.Plan.Rel
+import Grizzle.Plan.Dml
 import Grizzle.Refusal
 import System
 import System.Clock
@@ -513,9 +514,9 @@ testRender r =
     attrOf : String -> SqlIdent
     attrOf a = spell (named a (UserColumn r) UserColumn)
 
-||| The violating-rows read planned and printed with its advice, or why not.
-printedViolating : DKind -> Either String String
-printedViolating k =
+||| The violating-rows read planned, or why not.
+violatingEntry : DKind -> Either String (PlanEntry HeadKey)
+violatingEntry k =
   let q = violating k
       origin = MkDeclPath DeclQuery itemQ
    in case (userName "app", demandsOfRel itemDeps origin [] q) of
@@ -525,11 +526,32 @@ printedViolating k =
                         (\ix => spellIn (UserSchema r) (UserRelation r)) (\_, _ => EParam 0 ::: []) 0
              in case planRel inp q of
                   Left why => Left "planRel refused"
-                  Right pr => case projectPlan pr.entry of
-                    ProjectionFailed _ => Left "not printed"
-                    Projected stmt advice => Right (printSelect stmt ++ "\n" ++ printAdvice advice)
+                  Right pr => Right pr.entry
           _ => Left "no index plan"
         _ => Left "no demands"
+
+||| The violating-rows read printed with its advice, or why not.
+printedViolating : DKind -> Either String String
+printedViolating k = case violatingEntry k of
+  Left why => Left why
+  Right e => case projectPlan e of
+    ProjectionFailed _ => Left "not printed"
+    Projected stmt advice => Right (printSelect stmt ++ "\n" ++ printAdvice advice)
+
+||| The read feeding an INSERT run inside a data-modifying CTE `l_0` (a co-write): every target of its advice sits in
+||| subplan l_0, none outermost.
+coWriteAdvice : Bool
+coWriteAdvice = case violatingEntry DSemi of
+  Left _ => False
+  Right e =>
+    let l0 = spell (SubplanName 0)
+        ins = DmlInsert (MkQualIdent l0 l0) 9 (l0 ::: []) RefuseConflict NoRowsReturned
+     in case projectDml (Subplan l0) ins e of
+          DmlProjected _ (MkAdvice items) =>
+            andB (not (isNil items)) (all (\t => case t.planOf of
+                                                    Subplan p => p == l0
+                                                    Outermost => False) (concatMap adviceTargets items))
+          DmlFailed _ => False
 
 ||| AQ-INTEGRATOR's provenanceMissing shape: Issued(sitting, package, path) rows with no Provenance(package, path, source)
 ||| row on both columns, Provenance keyed by (package, path).
@@ -613,6 +635,9 @@ main = do
                                    exitWith (ExitFailure 1)
     Left why => do putStrLn ("guarded provenance missing: FAIL " ++ why)
                    exitWith (ExitFailure 1)
+  if coWriteAdvice then putStrLn "a co-written insert's advice sits under its CTE's plan name: PASS"
+    else do putStrLn "a co-written insert's advice sits under its CTE's plan name: FAIL"
+            exitWith (ExitFailure 1)
   case (printedViolating DSemi, printedViolating DAnti) of
     (Right a, Right b) => do putStrLn ("violating keys (semijoin):\n" ++ a)
                              putStrLn ("violating references (antijoin):\n" ++ b)
