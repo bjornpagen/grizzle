@@ -205,15 +205,14 @@ checkPolicy s (at, pol) =
     (Found p, Found r) =>
       mapOutcome (\rule => (at, MkSomePolicy p r (opOf pol.rule) (MkPolicy rule)))
         (ruleOf s p r (at ++ [AtKey "relation"]) (at ++ [AtKey "rule"]) pol.rule)
-    (pl, rl) => Refused' ((case pl of
-                   Missing => [refuseAt (at ++ [AtKey "principal"]) (UnknownDeclaration DeclPrincipal pol.principal.text NoNearest)]
-                   Found _ => [])
-                 ++ (case rl of
-                   Missing => [refuseAt (at ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation pol.relation.text NoNearest)]
-                   Found _ => []))
+    (Missing, Missing) => Refused (MkNonEmpty noPrincipal [noRelation])
+    (Missing, Found _) => Refused (MkNonEmpty noPrincipal [])
+    (Found _, Missing) => Refused (MkNonEmpty noRelation [])
   where
-    Refused' : List Refusal -> Outcome a
-    Refused' rs = refused rs (Internal (MkIce InCheckAccess (WasEmpty NoRefusal (SubjectNode at))))
+    noPrincipal : Refusal
+    noPrincipal = refuseAt (at ++ [AtKey "principal"]) (UnknownDeclaration DeclPrincipal pol.principal.text NoNearest)
+    noRelation : Refusal
+    noRelation = refuseAt (at ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation pol.relation.text NoNearest)
 
 -- A second policy of one (principal, relation, operation), refused at the later one.
 twice : List (JsonPath, SomePolicy s) -> List Refusal

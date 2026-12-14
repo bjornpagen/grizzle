@@ -2050,9 +2050,8 @@ roleAt _ _ rel hd _ keys name _ at (WritingPosition o) =
 colsOf : (h : Header) -> (n : Nat) -> (st : Heading) -> (as : List Attribute)
       -> ((a : Attribute) -> Outcome (Typed, RawRole h n st (attributeTy a))) -> Outcome (Cols h n st as)
 colsOf _ _ _ [] _ = Done ColsNil
-colsOf h n st (a :: as) f = case (f a, colsOf h n st as f) of
-  (Done (ty, role), Done rest) => Done (ColsCons (MkColEntry ty.bytes ty.facts role) rest)
-  (x, y) => closeWith (gathered x <+> gathered y) (ice (WasEmpty NoRefusal WholeInstallation))
+colsOf h n st (a :: as) f =
+  mapOutcome (\((ty, role), rest) => ColsCons (MkColEntry ty.bytes ty.facts role) rest) (Grizzle.Refusal.both (f a) (colsOf h n st as f))
 
 -- A name's slot in a heading.
 slotOf : (hd : Heading) -> String -> Outcome (Fin (Arity hd))
@@ -2217,7 +2216,7 @@ attributeTerms (MkNonEmpty t ts) = case (term t, go ts) of
 
 data SideCheck : Type where
   SideOk : ResolvedSide -> SideCheck
-  SideRefused : List Refusal -> SideCheck
+  SideRefused : NonEmpty Refusal -> SideCheck
 
 neIndexedNe : NonEmpty a -> NonEmpty (Nat, a)
 neIndexedNe (MkNonEmpty x xs) = MkNonEmpty (0, x) (map (\(j, y) => (S j, y)) (indexed xs))
@@ -2234,7 +2233,7 @@ plainColumns rel r p as =
 -- overlap terms by Temporal).
 sideCheck : List (Nat, SchemaDesc) -> QualName -> JsonPath -> SideDesc -> SideCheck
 sideCheck layers c p s = case relationIn layers s.relation.text of
-  Missing => SideRefused [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation s.relation.text NoNearest)]
+  Missing => SideRefused (MkNonEmpty (refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation s.relation.text NoNearest)) [])
   Found (rel, r) =>
     let rows = case s.whereConjuncts of
                  [] => Accepted AllRows
@@ -2242,21 +2241,21 @@ sideCheck layers c p s = case relationIn layers s.relation.text of
                    Accepted sel => Accepted (SelectedRows sel)
                    Declined rs => Declined rs
     in case rows of
-         Declined rs => SideRefused (neToList rs)
+         Declined rs => SideRefused rs
          Accepted rows' => case attributeTerms s.terms of
            Found as => case plainColumns rel r p as of
              Accepted cols => SideOk (MkResolvedSide rel r cols rows' AttributesOnly)
-             Declined rs => SideRefused (neToList rs)
+             Declined rs => SideRefused rs
            Missing => if readsPredecessor s.terms
              then case checkPredecessorTerms rel r (concatMap (\(_, sd) => sd.refinements) layers) (p ++ [AtKey "terms"]) s.terms of
                Accepted t => SideOk (MkResolvedSide rel r (neMap columnOf t.columns) rows' (WithPredecessor t))
-               Declined rs => SideRefused (neToList rs)
+               Declined rs => SideRefused rs
              else case checkTemporalTerms rel r (p ++ [AtKey "terms"]) s.terms of
                Accepted t => SideOk (MkResolvedSide rel r (sideColumns t) rows' (WithOverlap t))
-               Declined rs => SideRefused (neToList rs)
+               Declined rs => SideRefused rs
 
 sideRefusals : SideCheck -> List Refusal
-sideRefusals (SideRefused rs) = rs
+sideRefusals (SideRefused rs) = neToList rs
 sideRefusals _ = []
 
 insertOnlyBase : RelationDesc -> Bool
@@ -2305,8 +2304,7 @@ checkKeyConstraint : List (Nat, SchemaDesc) -> List RefinementDesc -> QualName -
 checkKeyConstraint layers refs c p s =
   let rp = p ++ [AtKey "rule"] in
   case sideCheck layers c (rp ++ [AtKey "side"]) s of
-    SideRefused [] => ice (WasEmpty NoRefusal (SubjectDecl (MkDeclPath DeclConstraint c)))
-    SideRefused (x :: xs) => Refused (MkNonEmpty x xs)
+    SideRefused rs => Refused rs
     SideOk side => case declaredKey refs rp (ownKey side.desc) side of
       Accepted cols => case side.terms of
         WithOverlap _ => case splitLast (neMap (.attribute) cols) of
@@ -2635,9 +2633,7 @@ lockGroupOf sc (MkLayered _ p g) =
     typedAt (k, a) = mapOutcome (\t => (a.name.text, t.ty)) (typeOf sc (p ++ [AtKey "key", AtIndex k, AtKey "type"]) a.type)
 
     typedKey : NonEmpty (Nat, AttributeDesc) -> Outcome (NonEmpty (String, ScalarTy))
-    typedKey (MkNonEmpty x rest) = case (typedAt x, outcomes (map typedAt rest)) of
-      (Done y, Done ys) => Done (MkNonEmpty y ys)
-      (a, b) => closeWith (gathered a <+> gathered b) (ice (WasEmpty NoRefusal (SubjectNode p)))
+    typedKey (MkNonEmpty x rest) = mapOutcome (\(y, ys) => MkNonEmpty y ys) (Grizzle.Refusal.both (typedAt x) (outcomes (map typedAt rest)))
 
 -- A refinement resolved: its base typed, and its predicate, if it states one, typed once over its checked value (each
 -- term reading anything else refused GZ0212 at its node, naming what it reads).
@@ -2665,9 +2661,7 @@ principalOf c ds (MkLayered _ p pr) =
       updates = map (\(j, n) => case lookupKind DeclUpdateProgram n.text ds of
                       Found d => finOf c.nUpdates d.dSlot
                       Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "updates", AtIndex j]) (UnknownDeclaration DeclUpdateProgram n.text NoNearest)) [])) (indexed pr.updates)
-  in case (outcomes claims, outcomes reads, outcomes updates) of
-       (Done cs, Done rs, Done us) => Done (MkPrincipalEntry cs rs us)
-       (a, b, u) => closeWith (gathered a <+> gathered b <+> gathered u) (ice (WasEmpty NoRefusal (SubjectNode p)))
+  in mapOutcome (\(cs, (rs, us)) => MkPrincipalEntry cs rs us) (Grizzle.Refusal.both (outcomes claims) (Grizzle.Refusal.both (outcomes reads) (outcomes updates)))
 
 -- A login's or a psql login's principals resolved to their slots, each unknown one refused at its node.
 principalsOf : (c : Counts) -> Declarations -> JsonPath -> NonEmpty Name -> Outcome (NonEmpty (Fin c.nPrincipals))
