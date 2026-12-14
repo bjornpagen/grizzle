@@ -134,17 +134,22 @@ const roleNames = Effect.gen(function* () {
 
 /**
  * A name of an installation's catalog under the key `key` with the key and every digest set aside: the key as `$K`, and
- * each word of ten letters and digits (a whole-view schema's or a hashed role's digest, which its key's name derives) as
- * `$D`, so an object or role of one installation names the same thing as its counterpart in another.
+ * each word of ten letters and digits of each dotted part (a whole-view schema's or a hashed role's digest, which its
+ * key's name derives) as `$D`, so an object or role of one installation names the same thing as its counterpart in another.
  */
 const keyless =
 	(key: string) =>
 	(name: string): string =>
 		Arr.join(
-			Arr.map(Str.split(Str.replaceAll(key, "$K")(name), "_"), (word) =>
-				word.length === 10 && word !== "$K" ? "$D" : word
+			Arr.map(Str.split(Str.replaceAll(key, "$K")(name), "."), (part) =>
+				Arr.join(
+					Arr.map(Str.split(part, "_"), (word) =>
+						word.length === 10 && word !== "$K" ? "$D" : word
+					),
+					"_"
+				)
 			),
-			"_"
+			"."
 		)
 
 /** An object's grants (Standing `grants`), each `<grantee OID>:<privilege>:<grantable>`, none for an empty list. */
