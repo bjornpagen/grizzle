@@ -544,6 +544,9 @@ main = do
   -- identity widened, so its value would outlive its learner's erase (Note sorts first among its relations)
   Right widened <- readFile "erasure/learner-widened.desc"
     | Left e => do putStrLn ("FAIL the widened erase fixture is unreadable: " ++ show e); exitFailure
+  -- the erase fixture with a sum Mention, one arm of which holds a LearnerId, and the kept Course holding one in `about`
+  Right inSum <- readFile "erasure/learner-in-sum.desc"
+    | Left e => do putStrLn ("FAIL the sum erase fixture is unreadable: " ++ show e); exitFailure
   let fixture = case (checked pg) text of
         Right (s ** _) => fixtureChecks s
         Left e => [("the e2e fixture is admitted (" ++ e ++ ")", False)]
@@ -680,6 +683,8 @@ main = do
                          (webAt "lockGroups" 0 ++ [AtKey "retention", AtKey "by"]) "GZ0105")
         , ("an erasable group's identity cast to its base in a computed attribute is refused GZ0408 at its term",
             (refusedUnder pg) widened (webAt "relations" 0) "GZ0408")
+        , ("a learner's key held inside a sum's arm, in a kept relation, is refused GZ0408 at that attribute",
+            (refusedWith pg) inSum (webAt "relations" 0 ++ [AtKey "definition", AtKey "attributes", AtIndex 0]) "GZ0408")
         , ("control: the erase fixture holding no widening is admitted",
             (admitted pg) learning)
         , ("control: a kept group holding the same key refuses nothing of erasure",

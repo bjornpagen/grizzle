@@ -2168,6 +2168,8 @@ record Ctx (h : EnvBase) where
   sourceKeys : SourceKeys
   ||| Every declaration's slot, by its namespace and name (the check's index).
   declared : Declarations
+  ||| The declared sums, whose arms' fields the erasure rule reads.
+  sums : List (Layered SumTypeDesc)
 
 -- A relation's slot by its name.
 relationSlot : (h : EnvBase) -> Declarations -> String -> Outcome (Fin h.roster.counts.nRelations)
@@ -2221,32 +2223,47 @@ erasableGroups sc = concatMap one
           _ => []
 
 
--- Whether a declared type is an erasable group's identity refinement.
-heldBy : TypeNames -> TypeDesc -> ErasableGroup -> Bool
-heldBy sc (TypeRefinement n) e = case lookupKind DeclRefinement n.text sc.declared of
-  Found d => MkQualName d.dLayer n.text == e.identity
-  Missing => False
-heldBy _ _ _ = False
+-- What the erasure rule reads of the declared types: their names, and the sums' arms (a sum's field holds an identity
+-- as an attribute does).
+record HeldIn where
+  constructor MkHeldIn
+  names : TypeNames
+  sums : List (Layered SumTypeDesc)
+
+-- Whether a declared type holds an erasable group's identity: is its refinement, or a sum some arm of which has a field
+-- holding it (a sum nests no deeper than the sums declared, so their count bounds the walk).
+heldBy : HeldIn -> TypeDesc -> ErasableGroup -> Bool
+heldBy hi t e = go (length hi.sums) t
+  where
+    go : Nat -> TypeDesc -> Bool
+    go _ (TypeRefinement n) = case lookupKind DeclRefinement n.text hi.names.declared of
+      Found d => MkQualName d.dLayer n.text == e.identity
+      Missing => False
+    go Z (TypeSum _) = False
+    go (S k) (TypeSum n) = case findFirst (\l => l.lDesc.name.text == n.text) hi.sums of
+      Found l => any (\arm => any (\a => go k a.type) arm.attributes) (neToList l.lDesc.arms)
+      Missing => False
+    go _ _ = False
 
 -- The erasable groups' rules across groups: no two name one identity, and no group's key holds another erasable
 -- group's identity (an erase of one would leave or remove the other's rows outside its own program).
-groupErasureRefusals : TypeNames -> List (Layered LockGroupDesc) -> List Refusal
-groupErasureRefusals sc ls =
-  let es = erasableGroups sc ls in
+groupErasureRefusals : HeldIn -> List (Layered LockGroupDesc) -> List Refusal
+groupErasureRefusals hi ls =
+  let es = erasableGroups hi.names ls in
   concatMap (\(i, e) => concatMap (\f => if f.identity == e.identity
                                             then [refuseAt [] (ErasureRefused (IdentityClaimedTwice e.identity f.group e.group))] else [])
                                    (take i es)) (indexed es)
   ++ concatMap (\l => let g = MkQualName l.lLayer l.lDesc.name.text in
-       concatMap (\(k, a) => concatMap (\e => if heldBy sc a.type e && e.group /= g
+       concatMap (\(k, a) => concatMap (\e => if heldBy hi a.type e && e.group /= g
                                                  then [refuseAt (l.lPath ++ [AtKey "key", AtIndex k]) (ErasureRefused (GroupKeyHoldsIdentity g e.group))]
                                                  else []) es) (indexed (neToList l.lDesc.key))) ls
 
 -- An inclusion into a relation of an erasable group comes from a relation of the group and equates the group's key:
 -- each of the child's leading group-key columns paired with the parent's at its position, so an erase of a key removes
 -- every child of its parents with them (a child of another key, or outside the group, would dangle).
-inclusionErasureRefusals : TypeNames -> List ErasableGroup -> List (Layered RelationDesc) -> List (Layered ConstraintDesc)
+inclusionErasureRefusals : HeldIn -> List ErasableGroup -> List (Layered RelationDesc) -> List (Layered ConstraintDesc)
                         -> List Refusal
-inclusionErasureRefusals sc groups rels cons = concatMap one cons
+inclusionErasureRefusals hi groups rels cons = concatMap one cons
   where
     baseOf : Name -> Lookup (NonEmpty Name, NonEmpty BaseAttributeDesc)
     baseOf n = case findFirst (\r => r.lDesc.name.text == n.text) rels of
@@ -2256,7 +2273,7 @@ inclusionErasureRefusals sc groups rels cons = concatMap one cons
       Missing => Missing
 
     groupOf : NonEmpty BaseAttributeDesc -> List ErasableGroup
-    groupOf attrs = filter (\e => any (\a => heldBy sc a.type e) (neToList attrs)) groups
+    groupOf attrs = filter (\e => any (\a => heldBy hi a.type e) (neToList attrs)) groups
 
     names : NonEmpty TermDesc -> List Name
     names ts = map (\t => case t of { TermAttribute n => n; TermOverlap n => n; TermPred n => n }) (neToList ts)
@@ -2277,16 +2294,16 @@ inclusionErasureRefusals sc groups rels cons = concatMap one cons
 -- A base relation holding an erasable group's identity belongs to the group: written under it (mutable, or clocked
 -- under it), its key led by the group's key (lockGroupRefusals checks the lead), and the identity held by the lead's
 -- identity column alone. A relation holding two groups' identities is refused.
-erasureRefusals : TypeNames -> List ErasableGroup -> QualName -> JsonPath -> WriteModeDesc -> List BaseAttributeDesc
+erasureRefusals : HeldIn -> List ErasableGroup -> QualName -> JsonPath -> WriteModeDesc -> List BaseAttributeDesc
                -> NonEmpty Name -> List Refusal
-erasureRefusals sc groups rel p mode attrs key =
+erasureRefusals hi groups rel p mode attrs key =
   case nubBy (\a, b => a.group == b.group) (map snd held) of
     [] => []
-    [e] => concatMap (\(j, a) => if belongs e a.name then [] else [outside j e]) (filter (\(_, a) => heldBy sc a.type e) (indexed attrs))
+    [e] => concatMap (\(j, a) => if belongs e a.name then [] else [outside j e]) (filter (\(_, a) => heldBy hi a.type e) (indexed attrs))
     (e1 :: e2 :: _) => [refuseAt (p ++ [AtKey "definition", AtKey "attributes"]) (ErasureRefused (HeldByTwoGroups rel e1.group e2.group))]
   where
     held : List ((Nat, BaseAttributeDesc), ErasableGroup)
-    held = concatMap (\ja => map (\e => (ja, e)) (filter (heldBy sc (snd ja).type) groups)) (indexed attrs)
+    held = concatMap (\ja => map (\e => (ja, e)) (filter (heldBy hi (snd ja).type) groups)) (indexed attrs)
 
     underGroup : ErasableGroup -> Bool
     underGroup e = case mode of
@@ -2543,7 +2560,7 @@ checkRelation h cx (MkLayered layer p r) =
                                              Missing => Missing)) key)
           first = refusing (attributeRefusals rel p as) <+> concatMap gathered typed
           writings = concatMap (writingRefusals rs rel p) (indexed as)
-          groupRefusals = erasureRefusals cx.typeNames (erasableGroups cx.typeNames cx.lockGroups) rel p mode as key ++ case mode of
+          groupRefusals = erasureRefusals (MkHeldIn cx.typeNames cx.sums) (erasableGroups cx.typeNames cx.lockGroups) rel p mode as key ++ case mode of
                             WriteInsertOnly ClockOwnRows => []
                             WriteInsertOnly (ClockUnderGroup g) =>
                               lockGroupRefusals cx.lockGroups rel kp (p ++ [AtKey "definition", AtKey "writeMode", AtKey "clock", AtKey "lockGroup"]) as key g
@@ -3497,7 +3514,7 @@ checkSchema pg input =
      andThen (vectOfLength counts.nClaims cls) (\cv =>
      let (sigs ** checks) = splitRefinements rv
          MkBaseDecided h facts checks' = MkBaseDecided (MkEnvBase root (MkRoster counts metas arms ranges) (namesOf nm) labels sigs fv cv sumv) (map (.facts) rv) checks
-         cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons)) ds
+         cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons)) ds lSums
          principals = map (principalOf h.roster.counts ds) lPrincipals
          logins = map (loginOf h.roster.counts ds) lLogins
          psqls = map (psqlLoginOf h.roster.counts ds) lPsqls
@@ -3508,8 +3525,8 @@ checkSchema pg input =
                    <+> refusing (concatMap (publicationRefusals layers rootName) lPubs)
                    <+> refusing (importRefusals rootName lRels lPrincipals)
                    <+> concatMap gathered groups
-                   <+> refusing (groupErasureRefusals sc lGroups)
-                   <+> refusing (inclusionErasureRefusals sc (erasableGroups sc lGroups) lRels lCons)
+                   <+> refusing (groupErasureRefusals (MkHeldIn sc lSums) lGroups)
+                   <+> refusing (inclusionErasureRefusals (MkHeldIn sc lSums) (erasableGroups sc lGroups) lRels lCons)
                    <+> concatMap gathered constraints
                    <+> refusing (derivedCycles (concatMap (\r => case r.lDesc.definition of
                          DefinitionDerived _ _ body => [MkDerivedReads r.lPath r.lDesc.name.text (derivedReads body)]
