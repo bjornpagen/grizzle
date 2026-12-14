@@ -11,10 +11,11 @@ import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
-import * as poolCarved from "#test/unit/schema/fixtures/pool-carved.schema.ts"
-import * as releaseCarved from "#test/unit/schema/fixtures/release-carved.schema.ts"
+import * as analyticsRefresh from "#test/unit/schema/fixtures/analytics-refresh.schema.ts"
 import * as mediaCopy from "#test/unit/schema/fixtures/media-copy.schema.ts"
 import * as mediaGrant from "#test/unit/schema/fixtures/media-grant.schema.ts"
+import * as poolCarved from "#test/unit/schema/fixtures/pool-carved.schema.ts"
+import * as releaseCarved from "#test/unit/schema/fixtures/release-carved.schema.ts"
 import * as speech from "#test/unit/schema/fixtures/speech.schema.ts"
 
 /** A carved flow: its schema module, and den's fixture of it. */
@@ -174,7 +175,12 @@ export const leakRefused = (leak: Leak) =>
 export const portedFlows = [
 	{ module: "test/unit/schema/fixtures/speech.schema.ts", exports: speech, fixture: "" },
 	{ module: "test/unit/schema/fixtures/media-grant.schema.ts", exports: mediaGrant, fixture: "" },
-	{ module: "test/unit/schema/fixtures/media-copy.schema.ts", exports: mediaCopy, fixture: "" }
+	{ module: "test/unit/schema/fixtures/media-copy.schema.ts", exports: mediaCopy, fixture: "" },
+	{
+		module: "test/unit/schema/fixtures/analytics-refresh.schema.ts",
+		exports: analyticsRefresh,
+		fixture: ""
+	}
 ] as const
 
 /** A ported flow's module is described with no refusal, and its canonical text reads back as itself. */
