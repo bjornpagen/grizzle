@@ -19,6 +19,7 @@ import Grizzle.Logical.Rel
 import Grizzle.Refusal
 import Grizzle.Analysis.Closure
 import Grizzle.Opt.Rewrite
+import Grizzle.Opt.Rules.Simplify
 
 %default total
 
@@ -96,11 +97,14 @@ keepsOf BagHead SetHead = WouldRepeat
 ||| the reader's, as a guard stays ahead of what it guards), the reader's terms reading x's columns through B's head.
 ||| A region's rows are the head of its bindings, so substituting the head for the atom's columns is exact, provided
 ||| multiplicities agree: the reader's head is a set (duplicates in x vanish either way), or B's head is a bag (x holds
-||| one row per binding of B, as the fused atoms do). A set-headed B read by a bag-headed reader stays a let. Measure:
+||| one row per binding of B, as the fused atoms do). A set-headed B read by a bag-headed reader stays a let. A B whose
+||| head may call stays a let: substituting its head drops a column's call the reader does not read, repeats one it
+||| reads twice, and lets PostgreSQL evaluate it beside the reader's conjuncts, on rows B's selection rejects. Measure:
 ||| the let, the bound region's node and one atom go.
 export
 regionFusion : (q : Rel renv cenv h) -> Contract renv cenv h
 regionFusion (Let (Join l batoms bsel bhead bsb _) (Join hd ratoms rsel rhead rsb rm) _) =
+  if projMayCall bhead then NoRedex else
   case letUses (Join hd ratoms rsel rhead rsb rm) of
     Once => case keepsOf rsb bsb of
       WouldRepeat => NoRedex
@@ -226,9 +230,10 @@ sameTyped tp arg = case asTyped tp arg of
 ||| An aggregate's value over a group of exactly one row, at its attribute's type: count is 1 (an int8), and min, max
 ||| and sum are their argument where its type is the attribute's (sum of int4 is int8 and of int8 numeric, so those,
 ||| needing a cast, are not read this way). Mean is never read this way: PG19's numeric avg sets its result's scale
-||| (select_div_scale), so the argument's text differs from the mean's.
+||| (select_div_scale), so the argument's text differs from the mean's. Count's argument is dropped, so a count of an
+||| argument that may call is not read this way (dropping it would drop the call's error).
 oneRowValue : (tp : ScalarTy) -> AggFn -> AnyExpr out -> Lookup (Expr out tp)
-oneRowValue tp AggCount _ = case decEq TyInt8 tp of
+oneRowValue tp AggCount (MkAnyExpr _ arg) = if exprMayCall arg then Missing else case decEq TyInt8 tp of
   Yes same => Found (replace {p = Expr out} same (ELit TyInt8 (LitInteger 1)))
   No _     => Missing
 oneRowValue _ AggMean _ = Missing

@@ -101,29 +101,37 @@ proposeRestrict left pr = case restrict left pr of
   Restricted q' => Contractum q'
   TestStands    => NoRedex
 
+||| A test's predicate moved into its left side's selection: only one that may not call, since a conjunct of the left's
+||| selection is evaluated on rows the test never saw (PostgreSQL orders a region's conjuncts as it likes), and a
+||| literal true or false would drop it.
+proposeMoved : Rel renv cenv l -> Expr (l :: cenv) TyBool -> Contract renv cenv l
+proposeMoved left pr = if exprMayCall pr then NoRedex else proposeRestrict left pr
+
 ||| SemijoinOneRow: left semijoin R, R holding a row exactly where p holds of the left row, is the selection of the left
-||| side by p; the antijoin, by not p. Each left row is kept by the selection exactly where the test kept it.
+||| side by p; the antijoin, by not p. Each left row is kept by the selection exactly where the test kept it. A p that
+||| may call stands as its test.
 export
 semijoinOneRow : (q : Rel renv cenv h) -> Contract renv cenv h
 semijoinOneRow (DJoin DSemi left right SemiOut _) = case armPredicate right of
-  Reduces p => proposeRestrict left p
+  Reduces p => proposeMoved left p
   Stands    => NoRedex
 semijoinOneRow (DJoin DAnti left right AntiOut _) = case armPredicate right of
-  Reduces p => proposeRestrict left (exprNot p)
+  Reduces p => proposeMoved left (exprNot p)
   Stands    => NoRedex
 semijoinOneRow _ = NoRedex
 
 ||| SemijoinOverArms: left semijoin (A union B ...) keeps a left row exactly where some arm holds a row for it, so where
 ||| every arm reduces it is the selection by the disjunction of their predicates; the antijoin, by its negation. A union
 ||| with an arm that stands is left: the lowering prints a reduced arm as its predicate beside the standing arms' tests,
-||| so no set operation is sent under the test either way.
+||| so no set operation is sent under the test either way. Arms whose predicates may call stand: their disjunction
+||| would move each call into the left's selection, and `anyOf` drops every arm beside one that is literally true.
 export
 semijoinOverArms : (q : Rel renv cenv h) -> Contract renv cenv h
 semijoinOverArms (DJoin DSemi left (FacetUnion a b rest _) SemiOut _) = case unionView a b rest of
-  AllReduce p p' ps => proposeRestrict left (anyOf (MkNonEmpty p (p' :: ps)))
+  AllReduce p p' ps => if any exprMayCall (p :: p' :: ps) then NoRedex else proposeRestrict left (anyOf (MkNonEmpty p (p' :: ps)))
   SomeArmStands     => NoRedex
 semijoinOverArms (DJoin DAnti left (FacetUnion a b rest _) AntiOut _) = case unionView a b rest of
-  AllReduce p p' ps => proposeRestrict left (exprNot (anyOf (MkNonEmpty p (p' :: ps))))
+  AllReduce p p' ps => if any exprMayCall (p :: p' :: ps) then NoRedex else proposeRestrict left (exprNot (anyOf (MkNonEmpty p (p' :: ps))))
   SomeArmStands     => NoRedex
 semijoinOverArms _ = NoRedex
 

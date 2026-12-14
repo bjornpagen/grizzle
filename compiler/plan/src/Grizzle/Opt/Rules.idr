@@ -65,11 +65,13 @@ underFix (MkRuleEnv sizes lb lets) = MkRuleEnv sizes lb (Binds (Unknown Recursiv
 
 ||| OrderOfOneRow: `OrderLimit ExactOrder r ob Unlimited` where Analysis.Bounds.outerCap proves r holds at most one row
 ||| (under the rule's sizes and enclosing lets) is r: an order of at most one row keeps it as it is, and no limit drops
-||| any. Measure (pass `Simplify`): the order node's share goes.
+||| any. An order whose keys may call stands: PostgreSQL evaluates a sort key even over one row, so dropping the order
+||| would drop the call's error. Measure (pass `Simplify`): the order node's share goes.
 orderOfOneRow : RuleEnv renv -> (q : Rel renv cenv h) -> Contract renv cenv h
-orderOfOneRow env (OrderLimit ExactOrder input _ Unlimited _) = case outerCap env.sizes env.lets input of
-  ProvedCap n => if n <= 1 then Contractum input else NoRedex
-  NoCap => NoRedex
+orderOfOneRow env (OrderLimit ExactOrder input o Unlimited _) =
+  if orderMayCall o then NoRedex else case outerCap env.sizes env.lets input of
+    ProvedCap n => if n <= 1 then Contractum input else NoRedex
+    NoCap => NoRedex
 orderOfOneRow _ _ = NoRedex
 
 ||| The body of every rule: the one authority for each rule's result.

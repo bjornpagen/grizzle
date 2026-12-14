@@ -46,6 +46,7 @@ atomsMayRaise (AtomsSnoc rest a) = atomMayRaise a || atomsMayRaise rest
 mutual
   ||| Whether a scalar term calls a declared function (`ECall`), whose totality the registry does not state. The
   ||| registry's own functions are assumed total (the header of `Opt.Rewrite`).
+  export
   exprMayCall : Expr ctx tp -> Bool
   exprMayCall (ECol _ _)           = False
   exprMayCall (EParam _ _)         = False
@@ -83,6 +84,7 @@ mutual
   casesMayCall []        = False
   casesMayCall (a :: as) = caseMayCall a || casesMayCall as
 
+export
 projMayCall : Proj ctx fs -> Bool
 projMayCall ProjNil         = False
 projMayCall (ProjCons x xs) = exprMayCall x || projMayCall xs
@@ -92,6 +94,7 @@ groupingMayCall GroupNil                         = False
 groupingMayCall (GroupKey x rest)                = exprMayCall x || groupingMayCall rest
 groupingMayCall (GroupAgg _ (MkAnyExpr _ x) rest) = exprMayCall x || groupingMayCall rest
 
+export
 orderMayCall : OrderBy ctx -> Bool
 orderMayCall (MkOrderBy k ks) = any keyMayCall (k :: ks)
   where

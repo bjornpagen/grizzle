@@ -353,7 +353,28 @@ callChecks =
   ++ leaves "EmptyInput under a parameter limit" EmptyInput
        (mkOrderLimit ExactOrder (emptyOf {renv = []} {cenv = []} HeadT) byKey (LimitTo (EParam "n" TyInt8)))
   ++ fires "EmptyInput under a limit of five" Simplify EmptyInput (limited 5) isEmpty
+  -- a rule that drops or moves a term's evaluation declines where that term may call (N-SWEEP s15-opt)
+  ++ leaves "OrderOfOneRow, a call its sort key" OrderOfOneRow
+       (mkOrderLimit ExactOrder (regionT {renv = []} {cenv = []} [eqInt8 key0 (ELit TyInt8 (LitInteger 1))] BagHead)
+          (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 intCall) Asc) []) Unlimited)
+  ++ leaves "KeyedAggregation count of a call" KeyedAggregation
+       (mkGroupBy HeadG (regionT {renv = []} {cenv = []} [] BagHead) (GroupKey key0 (GroupAgg AggCount (MkAnyExpr TyInt8 intCall) GroupNil)))
+  ++ fires "KeyedAggregation count" Keys KeyedAggregation
+       (mkGroupBy HeadG (regionT {renv = []} {cenv = []} [] BagHead) (GroupKey key0 (GroupAgg AggCount (MkAnyExpr TyInt8 key0) GroupNil)))
+       (\r => atomsOf r == 1)
+  ++ leaves "SemijoinOneRow, a call its predicate" SemijoinOneRow
+       (mkDJoin DSemi (regionT {renv = []} {cenv = []} [] SetHead) (rowTest [scalarCall]) SemiOut)
+  ++ leaves "SemijoinOneRow antijoin, a call its predicate" SemijoinOneRow
+       (mkDJoin DAnti (regionT {renv = []} {cenv = []} [] SetHead) (rowTest [scalarCall]) AntiOut)
+  ++ leaves "SemijoinOverArms, a call beside a true arm" SemijoinOverArms
+       (mkDJoin DSemi (regionT {renv = []} {cenv = []} [] SetHead) (mkFacetUnion (rowTest [lit True]) (rowTest [scalarCall]) []) SemiOut)
+  ++ leaves "RegionFusion, a call in the bound head" RegionFusion
+       (mkLet (mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [flag0] (ProjCons scalarCall (ProjCons key0 ProjNil)) BagHead)
+          (mkJoin HeadT (AtomsSnoc AtomsNil (AtomLet HeadT (MkLetIx 0 Refl))) [] (ProjCons (lit True) (ProjCons key0 ProjNil)) BagHead))
   where
+    ||| A declared scalar function h() of no argument, at int8.
+    intCall : Expr ctx TyInt8
+    intCall = ECall "h" TyInt8 NamedNil
     ||| A declared scalar function g() of no argument.
     scalarCall : Expr ctx TyBool
     scalarCall = ECall "g" TyBool NamedNil
