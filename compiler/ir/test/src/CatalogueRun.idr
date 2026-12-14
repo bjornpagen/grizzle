@@ -249,6 +249,14 @@ psqlAndWatch text = case checked text of
 webAt : String -> Nat -> JsonPath
 webAt member j = [AtKey "schemas", AtIndex 0, AtKey member, AtIndex j]
 
+-- The e2e fixture with a refinement named Item, as its relation Item is: both would print the type "Web"."Item".
+withRefinementItem : String -> String
+withRefinementItem = replaceFirst "\"name\":\"ItemId\"}]" "\"name\":\"ItemId\"},{\"base\":{\"kind\":\"int8\"},\"check\":{\"kind\":\"none\"},\"name\":\"Item\"}]"
+
+-- The e2e fixture with an enumeration named Tag, as its relation Tag is.
+withEnumerationTag : String -> String
+withEnumerationTag = replaceFirst "\"enumerations\":[]" "\"enumerations\":[{\"name\":\"Tag\",\"values\":{\"kind\":\"ordered\",\"values\":[\"a\",\"b\"]}}]"
+
 refusedOnce : String -> JsonPath -> String -> Bool
 refusedOnce text p code = case refusedAt text of
   Right [(q, c)] => andB (q == p) (c == code)
@@ -289,6 +297,10 @@ main = do
             refusedOnce (withWatch "nothing" "250" text) (webAt "watches" 0 ++ [AtKey "query"]) "GZ0105")
         , ("the checked installation's codebook is its history's codes carried, fresh or installed",
             codebookCarried (withMode text))
+        , ("a refinement named as a relation of its layer is refused GZ0120 at the refinement (one PostgreSQL type name)",
+            refusedOnce (withRefinementItem text) (webAt "refinements" 1) "GZ0120")
+        , ("an enumeration named as a relation of its layer is refused GZ0120 at the enumeration",
+            refusedOnce (withEnumerationTag text) (webAt "enumerations" 0) "GZ0120")
         , ("a watch fresh every 0 milliseconds is refused GZ0230 at its freshness",
             refusedOnce (withWatch "itemsByTag" "0" text) (webAt "watches" 0 ++ [AtKey "freshnessMillis"]) "GZ0230") ]
       results = fixture ++ edits

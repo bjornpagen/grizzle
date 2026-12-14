@@ -218,6 +218,9 @@ formatRefusalKind (ReservedName n GeneratedProgram) = quoted n ++ " is the name 
 formatRefusalKind (ReservedName n SystemColumn) = quoted n ++ " is a PostgreSQL system column's name, which no attribute may take; rename the attribute"
 formatRefusalKind (DeclaredTwice k n first) =
   declKindWord k ++ " " ++ qual n ++ " is declared twice: first in schema layer " ++ quoted (schemaText first) ++ "; rename one"
+formatRefusalKind (TypeNameShared n first second) =
+  declKindWord second ++ " " ++ qual n ++ " would print the PostgreSQL type of the " ++ declKindWord first ++ " "
+    ++ qual n ++ " of its schema layer; rename one"
 formatRefusalKind (UnknownBaseLayer b) = "extends schema layer " ++ quoted b ++ ", which the description does not hold; declare it, or drop it from the bases"
 formatRefusalKind (PrivateAcrossInstallations r p rel) =
   "the installation " ++ quoted r ++ " reads " ++ qual rel ++ " of the installation " ++ quoted p

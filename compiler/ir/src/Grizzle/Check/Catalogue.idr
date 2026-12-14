@@ -1327,6 +1327,19 @@ derivedAt : JsonPath -> String -> List Obj -> List Refusal
 derivedAt p n = concatMap (\o => let t = identText (spell o) in
                   if utf8Length t > cast pgMaxIdentifierBytes then [refuseAt p (DerivedNameTooLong n t)] else [])
 
+-- The declarations of one layer that each print a PostgreSQL type of their name in the layer's schema (a relation's
+-- row type, a refinement's or an enumeration's domain, a sum's type), in that order: two of different kinds under one
+-- name would print one type for both, so the later is refused as TypeNameShared, naming the first's kind (one kind twice is
+-- DeclaredTwice's).
+typeNameCollisions : String -> List (DeclKind, String, JsonPath) -> List Refusal
+typeNameCollisions layer = go []
+  where
+    go : List (DeclKind, String) -> List (DeclKind, String, JsonPath) -> List Refusal
+    go _ [] = []
+    go seen ((k, n, p) :: rest) = case findFirst (\(k', n') => andB (n' == n) (not (k' == k))) seen of
+      Found (k', _) => refuseAt p (TypeNameShared (MkQualName (MkSchemaName layer) n) k' k) :: go seen rest
+      Missing => go ((k, n) :: seen) rest
+
 nameRefusals : SemanticDesc -> List (Nat, SchemaDesc) -> List Refusal
 nameRefusals d layers =
   let root = asUser d.root.text in
@@ -1354,6 +1367,11 @@ nameRefusals d layers =
           spelledByContent : String -> List (Nat, Name) -> List Refusal
           spelledByContent member xs = concatMap (\(j, n) => nameRuleAt (at member j) n.text) xs
       in userNameAt lp s.name.text
+         ++ typeNameCollisions s.name.text
+              (map (\(j, x) => (DeclRelation, x.name.text, at "relations" j)) (indexed s.relations)
+               ++ map (\(j, x) => (DeclRefinement, x.name.text, at "refinements" j)) (indexed s.refinements)
+               ++ map (\(j, x) => (DeclEnumeration, x.name.text, at "enumerations" j)) (indexed s.enumerations)
+               ++ map (\(j, x) => (DeclSum, x.name.text, at "sums" j)) (indexed s.sums))
          ++ held "refinements" (map (\(j, x) => (j, x.name)) (indexed s.refinements))
          ++ held "enumerations" (map (\(j, x) => (j, x.name)) (indexed s.enumerations))
          ++ held "sums" (map (\(j, x) => (j, x.name)) (indexed s.sums))
