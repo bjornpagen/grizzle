@@ -29,5 +29,5 @@ flow BlueprintPool writer poolWriter
     expired BlueprintPoolExpiredPoolFinish
     done BlueprintPoolCommitPoolFinish
     failed bare BlueprintPoolFailAttempt
-  endings RoundFinish Draw BlueprintPoolEndingsRoundFinishDraw outputs BlueprintPoolOutputsRoundFinishDraw
+  endings RoundFinish Draw by task BlueprintPoolEndingsRoundFinishDraw outputs BlueprintPoolOutputsRoundFinishDraw arm drew.CannotTest BlueprintPoolOutputsRoundFinishDrawDrewCannotTest sequence items BlueprintPoolOutputsRoundFinishDrawItems
   standing Pool BlueprintPoolStandingPool roots BlueprintPoolRootsPool

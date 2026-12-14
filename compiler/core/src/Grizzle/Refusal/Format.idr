@@ -880,31 +880,13 @@ unimplementedDoc (DenSpawnByArmUntagged e) =
   "den edge " <+> Quote (QName e.text) <+> "'s spawn by arm of an output with no tagged field"
 unimplementedDoc (DenSpawnByArmOfOther e f) =
   "den edge " <+> Quote (QName e.text) <+> "'s spawn by arm of " <+> Quote (QName f.text) <+> ", not the output's tagged field"
-unimplementedDoc (DenRequestLiteralField r f) =
-  "den root " <+> Quote (QName r.text) <+> "'s request field " <+> Quote (QName f.text) <+> " of literal values"
 unimplementedDoc (DenGivenTaggedField r f) =
   "den root " <+> Quote (QName r.text) <+> "'s given tagged field " <+> Quote (QName f.text)
-unimplementedDoc (DenLiteralValuesField k DenInputField f) =
-  "den kind " <+> Quote (QName k.text) <+> "'s input field " <+> Quote (QName f.text) <+> " of literal values"
-unimplementedDoc (DenLiteralValuesField k (DenRoleField PayloadOutput) f) =
-  "den kind " <+> Quote (QName k.text) <+> "'s output field " <+> Quote (QName f.text) <+> " of literal values"
-unimplementedDoc (DenLiteralValuesField k (DenRoleField PayloadError) f) =
-  "den kind " <+> Quote (QName k.text) <+> "'s error field " <+> Quote (QName f.text) <+> " of literal values"
-unimplementedDoc (DenLiteralValuesField k DenSequenceElement f) =
-  "den kind " <+> Quote (QName k.text) <+> "'s sequence element field " <+> Quote (QName f.text) <+> " of literal values"
-unimplementedDoc (DenLiteralValuesField k (DenRoleArm PayloadOutput) f) =
-  "den kind " <+> Quote (QName k.text) <+> "'s output arm field " <+> Quote (QName f.text) <+> " of literal values"
-unimplementedDoc (DenLiteralValuesField k (DenRoleArm PayloadError) f) =
-  "den kind " <+> Quote (QName k.text) <+> "'s error arm field " <+> Quote (QName f.text) <+> " of literal values"
 unimplementedDoc (DenSequenceBinding k f) =
   "den kind " <+> Quote (QName k.text) <+> "'s input field " <+> Quote (QName f.text)
     <+> " bound by other than a whole sequence of its spawning site, or a sequence bound to a field that is not one"
 unimplementedDoc (DenInputTaggedField k f) =
   "den kind " <+> Quote (QName k.text) <+> "'s input tagged field " <+> Quote (QName f.text)
-unimplementedDoc (DenSecondTaggedField k PayloadOutput f) =
-  "den kind " <+> Quote (QName k.text) <+> "'s second tagged output field " <+> Quote (QName f.text)
-unimplementedDoc (DenSecondTaggedField k PayloadError f) =
-  "den kind " <+> Quote (QName k.text) <+> "'s second tagged error field " <+> Quote (QName f.text)
 unimplementedDoc (DenCommitBindingClock k p) =
   "den kind " <+> Quote (QName k.text) <+> "'s commit binding " <+> Quote (QName p.text) <+> " to the clock"
 unimplementedDoc (DenCommitThroughLoad k u) =

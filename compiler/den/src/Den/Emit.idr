@@ -44,11 +44,15 @@ programIn ps n = case findFirst (\s => programName s.spec == n.text) ps of
   Found s => mapOutcome (\t => (EName t, programType s.spec s.logins)) (nameOf (exportName s.spec))
   Missing => ice (Missed (LookupMember MProgram WholeInstallation))
 
+-- A kind's ends one way: its program, or by the arm of its first tagged field, each arm's ends on (`arms`, keyed by tag).
 endOf : List (Served ev) -> EndPrograms -> Outcome Typed
+armsOf : List (Served ev) -> List (Name, EndPrograms) -> Outcome (List (PropKey, Typed))
 endOf ps (Whole p) = mapOutcome (\x => tagged "Whole" [("program", x)]) (programIn ps p)
-endOf ps (ByArm fld arms) =
-  mapOutcome (\xs => tagged "ByArm" [("field", (EString fld.text, TLitString fld.text)), ("arms", record' xs)])
-    (gatherAll (\(t, p) => mapOutcome (propKey t.text,) (programIn ps p)) (neToList arms))
+endOf ps (ByArm fld (MkNonEmpty (t, p) rest)) =
+  both (endOf ps p) (armsOf ps rest) `andThen` \(x, xs) =>
+  Done (tagged "ByArm" [("field", (EString fld.text, TLitString fld.text)), ("arms", record' ((propKey t.text, x) :: xs))])
+armsOf _ [] = Done []
+armsOf ps ((t, p) :: rest) = both (endOf ps p) (armsOf ps rest) `andThen` \(x, xs) => Done ((propKey t.text, x) :: xs)
 
 failOf : List (Served ev) -> FailEnd -> Outcome Typed
 failOf ps (Bare p) = mapOutcome (\x => tagged "Bare" [("program", x)]) (programIn ps p)

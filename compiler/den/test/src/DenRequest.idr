@@ -103,7 +103,11 @@ cases =
   , MkCase "fixtures/names-meet-composed.desc" "golden/names-meet-composed/"
   , MkCase "fixtures/request-root.desc" "golden/request-root/"
   , MkCase "fixtures/request-no-root.desc" "golden/request-no-root/"
-  , MkCase "fixtures/roots-meet.desc" "golden/roots-meet/" ]
+  , MkCase "fixtures/roots-meet.desc" "golden/roots-meet/"
+  , MkCase "fixtures/reads-one-founded.desc" "golden/reads-one-founded/"
+  , MkCase "fixtures/reads-one-unfounded.desc" "golden/reads-one-unfounded/"
+  , MkCase "fixtures/speech.desc" "golden/speech/"
+  , MkCase "fixtures/media-copy.desc" "golden/media-copy/" ]
 
 -- Control: a claim-cycle read, its name, parameters and body.
 keyedControl : KeyedRead

@@ -362,8 +362,15 @@ childId : Name -> Nat -> List ExprDesc -> ExprDesc
 childId edge i extra = ExprCompute FnFramedSha256
   ([param PTask, ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) edge.text), literalNatural i] ++ extra)
 
-||| One end of kind `k`: which arm of its tagged value it writes, if its value has a tagged field.
-data CommitArm = Untagged | ArmOf OutputTag OutputArm
+||| One end of kind `k`: the arm it writes of each tagged field of its value, in field order (none for a value of no
+||| tagged field).
+CommitArms : Type
+CommitArms = List (OutputTag, OutputArm)
+
+||| Every end a value of tagged fields `ts` has: one an arm of each, in field order (the one end of no arm for none).
+armCombos : List OutputTag -> List CommitArms
+armCombos [] = [[]]
+armCombos (t :: ts) = concatMap (\a => map ((t, a) ::) (armCombos ts)) (neToList t.arms)
 
 endHow : End -> OutcomeHow
 endHow Commits = Done_
@@ -375,12 +382,12 @@ endHow Fails = Failed_
 ||| its finish): every EdgeOne spawn and every spawn of the matching arm of a by-arm edge, through Den.Lower.Spawn in
 ||| the source's group (a task's own; a group's parent), bound from the source's input, output and arm.
 commitProgram : JsonPath -> FlowNames -> (f : Flow) -> List UpdateProgramDesc -> FlowInputs f.sigs -> End -> Lookup TaskOutput
-             -> KindIx f.sigs -> CommitArm -> Outcome UpdateProgramDesc
-commitProgram at ns f app inputs end output ix arm =
+             -> KindIx f.sigs -> CommitArms -> Outcome UpdateProgramDesc
+commitProgram at ns f app inputs end output ix arms =
   unlowered `andThen` \through =>
-  mintComposed at f.stem f.sigs (EndProgram ix end (endArm arm)) `andThen` \name =>
+  mintComposed at f.stem f.sigs (EndProgram ix end (map (armTag . snd) arms)) `andThen` \name =>
   let outFields = lookupElim [] (.fields) output
-      armFields' = case arm of { Untagged => []; ArmOf _ a => armFields a }
+      armFields' = concatMap (armFields . snd) arms
       claim = atom ns RClaim heldAttempt
       guards = [holds, unresulted ns]
       rows = lookupElim [] (outputChanges claim guards) output ++ map (seqChange claim guards) (lookupElim [] (.sequences) output)
@@ -451,7 +458,7 @@ commitProgram at ns f app inputs end output ix arm =
               ModeLoad => refuse' (DenCommitThroughLoad k u)
               ModeCall =>
                 let mine = map paramName [PRoot, PTask, PAttempt, PHolder] ++ map (.name) (lookupElim [] (.fields) output)
-                             ++ (case arm of { Untagged => []; ArmOf _ a => map (.name) (armFields a) })
+                             ++ map (.name) (concatMap (armFields . snd) arms)
                              ++ map (.field) (lookupElim [] (.sequences) output) in
                 case filter (\q => any (\m => caseless m.text == caseless q.name.text) mine) p.params of
                   (q :: _) => refuse' (DenCommitParameterOfEnd k u q.name)
@@ -459,10 +466,6 @@ commitProgram at ns f app inputs end output ix arm =
                     MkNonEmpty (MkStratumDesc [] pcs) [] =>
                       gatherAll (guardApp u p.params) (neToList pcs) `andThen` \cs => Done (p.params, cs, p.reads, p.expected)
                     _ => refuse' (DenCommitStrata k u)
-
-    endArm : CommitArm -> EndArm
-    endArm Untagged = WholeValue
-    endArm (ArmOf _ a) = ArmNamed (armTag a)
 
     inputAtomOf : NodeIx f.sigs -> ExprDesc -> List AtomDesc
     inputAtomOf n key = map (\i => inputAtom i (param PRoot) key) (heldInput (inputAt inputs n))
@@ -510,14 +513,13 @@ commitProgram at ns f app inputs end output ix arm =
     outputChanges : AtomDesc -> List ExprDesc -> TaskOutput -> List ChangeDesc
     outputChanges claim guards o =
       let owner = \cols => insertComposed SValueOwner o.relation (one (intoComposed SValueOwner [claim] guards (ofTheTask cols))) in
-      case arm of
-        Untagged => [owner (fieldOuts o.fields)]
-        ArmOf t a =>
-          let tagCol : {0 sh : ComposedShape} -> OutOf (Composed sh)
-              tagCol = OutField t.field (ExprLiteral (ValueTyped (TypeEnum t.enumeration SubsetEvery) (armTag a).text)) in
-          owner (fieldOuts o.fields ++ [tagCol]) :: case a of
+      let tagCol : {0 sh : ComposedShape} -> (OutputTag, OutputArm) -> OutOf (Composed sh)
+          tagCol (t, a) = OutField t.field (ExprLiteral (ValueTyped (TypeEnum t.enumeration SubsetEvery) (armTag a).text))
+          armRow : (OutputTag, OutputArm) -> List ChangeDesc
+          armRow (t, a) = case a of
             BareArm _ => []
-            FieldArm _ r fs => [insertComposed SArm r (one (intoComposed SArm [claim] guards (ofTheTask (tagCol :: fieldOuts (neToList fs)))))]
+            FieldArm _ r fs => [insertComposed SArm r (one (intoComposed SArm [claim] guards (ofTheTask (tagCol (t, a) :: fieldOuts (neToList fs)))))] in
+      owner (fieldOuts o.fields ++ map tagCol arms) :: concatMap armRow arms
 
     -- The spawns an edge makes at this end, numbered across the edge: each with the atoms it adds to the end's (an
     -- each-spawn's sequence parameter), what names it beside its number (the element's position), and its binds.
@@ -556,11 +558,10 @@ commitProgram at ns f app inputs end output ix arm =
           Missing => refuseAt (DenSpawnEachOfMissing e.name sq)
           Found _ => let (as, ix) = elemAtom sq in bind bs (tupleLeaf (safeNat 2) elAt) `andThen` \env => Done [(as, ix, env)]
         one' (EdgeEach OfOutput sq _ _) = Internal (MkIce InDenLower (Unproduced ShapeNoRow (SubjectNode at)))
-        one' (EdgeByArm fld armSpawns) = case arm of
-          Untagged => refuseAt (DenSpawnByArmUntagged e.name)
-          ArmOf t a => if fld /= t.field
-            then refuseAt (DenSpawnByArmOfOther e.name fld)
-            else gatherAll (\bs => bind bs (armLeaf (safeNat 2)) `andThen` \env => Done ([], [], env))
+        one' (EdgeByArm fld armSpawns) = case (arms, findFirst (\(t, _) => t.field == fld) arms) of
+          ([], _) => refuseAt (DenSpawnByArmUntagged e.name)
+          (_ :: _, Missing) => refuseAt (DenSpawnByArmOfOther e.name fld)
+          (_ :: _, Found (_, a)) => gatherAll (\bs => bind bs (armLeaf (safeNat 2)) `andThen` \env => Done ([], [], env))
                    (concatMap (\(MkArmSpawn tag bss) => if tag == armTag a then neToList bss else []) (neToList armSpawns))
 
     edgeRows : Site -> ExprDesc -> Edge f.sigs -> Outcome Rows
@@ -583,10 +584,8 @@ commitPrograms at ns f app inputs outputs =
   `andThen` \(cs, fs) => Done (concat cs ++ concat fs)
   where
     ofValue : End -> KindIx f.sigs -> LoweredValue v -> Outcome (List UpdateProgramDesc)
-    ofValue end k NoValue = mapOutcome (\p => [p]) (commitProgram at ns f app inputs end Missing k Untagged)
-    ofValue end k (HasValue o) = case o.tagged of
-      Found t => gatherAll (commitProgram at ns f app inputs end (Found o) k . ArmOf t) (neToList t.arms)
-      Missing => mapOutcome (\p => [p]) (commitProgram at ns f app inputs end (Found o) k Untagged)
+    ofValue end k NoValue = mapOutcome (\p => [p]) (commitProgram at ns f app inputs end Missing k [])
+    ofValue end k (HasValue o) = gatherAll (commitProgram at ns f app inputs end (Found o) k) (armCombos o.tags)
 
     ofFailure : KindIx f.sigs -> LoweredFailure x -> Outcome (List UpdateProgramDesc)
     ofFailure _ NoErrorEnd = Done []
@@ -843,18 +842,19 @@ flowDecls : List UpdateProgramDesc -> List QueryDesc -> List SnapshotDesc -> Jso
 flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() => lowerAttempts at c `andThen` \m =>
   let ns = moduleNames m
       f = c.flow in
-  both (requestsOf at ns f) (both (taskInputsOf at ns f) (taskOutputsOf at ns f)) `andThen` \(rs, (inputs, outputs)) =>
+  valuesOf at f `andThen` \vs =>
+  both (requestsOf at vs ns f) (both (taskInputsOf at vs ns f) (taskOutputsOf at vs ns f)) `andThen` \(rs, (inputs, outputs)) =>
   both (admissionOf at ns f inputs rs) (commitPrograms at ns f appPrograms inputs outputs)
   `andThen` \(admit, commits) =>
   let inputList = inputsList inputs
       outputList = outputsList outputs
       relations = moduleRelations m ++ awaitingDecls ns f inputs ++ map (.relation) rs ++ concatMap (\q => seatDecls q.seat ++ map (.declared) q.sequences) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
       programs = map snd (neToList (attemptPrograms m (awaitingOf f) (boundingOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
-      enumerations = moduleEnumerations m ++ standingEnumerations ns ++ concatMap (.enumerations) outputList
+      enumerations = moduleEnumerations m ++ standingEnumerations ns ++ vs.enumerations ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (\q => concatMap (.constraints) q.sequences) rs ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
   both (readsOf at f appQueries appSnapshots inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (gatherAll (expiredQuery at ns f) (kinds f.sigs)))
   `andThen` \((taskReads, snapshotReads), (dues, expired)) =>
-  both (endingsOf at ns f outputs) (standingOf at ns f rs) `andThen` \((endingsReads, endingsQueries), (standingReads, standingQueries)) =>
+  both (endingsOf at ns f inputs outputs) (standingOf at ns f rs) `andThen` \((endingsReads, endingsQueries), (standingReads, standingQueries)) =>
   let reads = taskReads ++ dues ++ expired ++ endingsQueries ++ standingQueries in
   -- Two censuses: relations, programs, queries and enumerations share one namespace (a relation's row type is a
   -- type beside every enumeration); constraints another (each fixed constraint word and every composed one).

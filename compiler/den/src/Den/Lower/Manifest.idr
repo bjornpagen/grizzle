@@ -19,11 +19,13 @@ import Den.Lower.Standing
 
 %default total
 
-||| How a kind ends one way: through one program, or, its value holding a tagged field, through one program an arm.
+||| How a kind ends one way: through one program, or, its value holding tagged fields, by the arm of the first: each arm
+||| with how its end goes on by the arms of the tagged fields after it, so a value of n tagged fields ends through one
+||| program a choice of an arm of each.
 public export
 data EndPrograms : Type where
   Whole : (program : Name) -> EndPrograms
-  ByArm : (field : Name) -> NonEmpty (Name, Name) -> EndPrograms
+  ByArm : (field : Name) -> NonEmpty (Name, EndPrograms) -> EndPrograms
 
 ||| How a kind fails: with no value, through the flow's FailAttempt; or with a value, through its own fail programs.
 public export
@@ -76,14 +78,16 @@ record FlowManifest where
 
 ||| A kind's ends of one way (`end`) over its lowered value: its one program, or one an arm of its tagged field.
 endPrograms : JsonPath -> (f : Flow) -> KindIx f.sigs -> End -> LoweredValue v -> Outcome EndPrograms
-endPrograms at f k end NoValue = mapOutcome Whole (mintComposed at f.stem f.sigs (EndProgram k end WholeValue))
-endPrograms at f k end (HasValue o) = case o.tagged of
-  Missing => mapOutcome Whole (mintComposed at f.stem f.sigs (EndProgram k end WholeValue))
-  Found t => let MkNonEmpty a as = t.arms in
-    both (armProgram a) (gatherAll armProgram as) `andThen` \(x, xs) => Done (ByArm t.field (MkNonEmpty x xs))
+endPrograms at f k end NoValue = mapOutcome Whole (mintComposed at f.stem f.sigs (EndProgram k end []))
+endPrograms at f k end (HasValue o) = tree [] o.tags
   where
-    armProgram : OutputArm -> Outcome (Name, Name)
-    armProgram a = mapOutcome (armTag a,) (mintComposed at f.stem f.sigs (EndProgram k end (ArmNamed (armTag a))))
+    -- the ends after choosing the arms `chosen` (in field order) of the tagged fields before `ts`
+    tree : List Name -> List OutputTag -> Outcome EndPrograms
+    tree chosen [] = mapOutcome Whole (mintComposed at f.stem f.sigs (EndProgram k end chosen))
+    tree chosen (t :: ts) =
+      let MkNonEmpty a as = t.arms
+          arm = \x => mapOutcome (armTag x,) (tree (chosen ++ [armTag x]) ts) in
+      both (arm a) (gatherAll arm as) `andThen` \(y, ys) => Done (ByArm t.field (MkNonEmpty y ys))
 
 failEnd : JsonPath -> FlowNames -> (f : Flow) -> KindIx f.sigs -> LoweredFailure x -> Outcome FailEnd
 failEnd _ ns _ _ NoErrorEnd = Done (Bare (ns.program PFail))
@@ -128,14 +132,20 @@ manifestLines m =
     scheduleLine s = "  schedule " ++ s.root.text ++ " " ++ s.request.text ++ " cron " ++ mask s.cron.minute ++ " " ++ mask s.cron.hour
       ++ " " ++ mask s.cron.dayOfMonth ++ " " ++ mask s.cron.month ++ " " ++ mask s.cron.dayOfWeek
       ++ " members " ++ concat (intersperse "," (map (.text) (neToList s.members)))
+    -- each program with the arms it is chosen by, `fld.Tag` each, after `way`
     endLines : String -> EndPrograms -> List String
+    armLines : String -> Name -> List (Name, EndPrograms) -> List String
     endLines way (Whole p) = ["    " ++ way ++ " " ++ p.text]
-    endLines way (ByArm fld arms) =
-      map (\(t, p) => "    " ++ way ++ " " ++ fld.text ++ "." ++ t.text ++ " " ++ p.text) (neToList arms)
+    endLines way (ByArm fld (MkNonEmpty (t, p) rest)) = endLines (way ++ " " ++ fld.text ++ "." ++ t.text) p ++ armLines way fld rest
+    armLines _ _ [] = []
+    armLines way fld ((t, p) :: rest) = endLines (way ++ " " ++ fld.text ++ "." ++ t.text) p ++ armLines way fld rest
     endingsLine : EndingsReads -> String
-    endingsLine e = "  endings " ++ e.finish.text ++ " " ++ e.child.text ++ " " ++ e.endings.text ++ case e.outputs of
-      NoOutputs => ""
-      OutputsRead o => " outputs " ++ o.text
+    endingsLine e = "  endings " ++ e.finish.text ++ " " ++ e.child.text ++ (case e.key of { ByFinishTask => " by task "; ByRoot => " by root " })
+      ++ e.endings.text ++ (case e.outputs of
+        NoOutputs => ""
+        OutputsRead o => " outputs " ++ o.text)
+      ++ concatMap (\a => " arm " ++ a.field.text ++ "." ++ a.tag.text ++ " " ++ a.read.text) e.arms
+      ++ concatMap (\q => " sequence " ++ q.field.text ++ " " ++ q.read.text) e.sequences
     kindLines : KindManifest -> List String
     kindLines k = ("  kind " ++ k.kind.text) :: ("    due " ++ k.due.text) :: ("    expired " ++ k.expired.text) :: endLines "done" k.done ++ case k.failed of
       Bare p => ["    failed bare " ++ p.text]

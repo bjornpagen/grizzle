@@ -63,5 +63,7 @@ Jobs query BlueprintPoolExpiredRoundFinish
 Jobs query BlueprintPoolExpiredPoolFinish
 Jobs query BlueprintPoolEndingsRoundFinishDraw
 Jobs query BlueprintPoolOutputsRoundFinishDraw
+Jobs query BlueprintPoolOutputsRoundFinishDrawDrewCannotTest
+Jobs query BlueprintPoolOutputsRoundFinishDrawItems
 Jobs query BlueprintPoolStandingPool
 Jobs query BlueprintPoolRootsPool

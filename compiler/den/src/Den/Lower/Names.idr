@@ -669,10 +669,6 @@ data SeqPart = SeqRelation | SeqOf | SeqDense | SeqPrior
 public export
 data ArmPart = ArmRelation | ArmTag | ArmOf | ArmHeld
 
-||| Which arm of its value an end writes: the whole of an untagged value, or the arm of the tagged field named.
-public export
-data EndArm = WholeValue | ArmNamed Name
-
 ||| Every name den composes for a flow from its kinds' and an author's names, by what it names: a commanded root's
 ||| request relation and request program; a node's input declarations; a kind's value (output or typed failure), its
 ||| sequence fields', its tagged field's enumeration and arms' declarations; a kind's end; a task's read. A name is
@@ -688,7 +684,9 @@ data ComposedName : (0 s : FlowSigs) -> Type where
   SeqDecl : KindIx s -> PayloadRole -> (field : Name) -> SeqPart -> ComposedName s
   TagEnumeration : KindIx s -> PayloadRole -> (field : Name) -> ComposedName s
   ArmDecl : KindIx s -> PayloadRole -> (field : Name) -> (tag : Name) -> ArmPart -> ComposedName s
-  EndProgram : KindIx s -> End -> EndArm -> ComposedName s
+  ||| A kind's end, by the arm it writes of each tagged field of its value, in field order (none for a value of no
+  ||| tagged field): `<Commit|Fail><Kind><Arm1>..<Armn>`.
+  EndProgram : KindIx s -> End -> (arms : List Name) -> ComposedName s
   ReadQuery : Fin s.nTasks -> (read : Name) -> ComposedName s
   ||| A task input's inclusion in a relation it is founded on (`<Task>InputFoundedOn<Relation>`).
   InputFounded : NodeIx s -> (relation : Name) -> ComposedName s
@@ -701,12 +699,20 @@ data ComposedName : (0 s : FlowSigs) -> Type where
   StandingQuery : Fin (S s.nExtraRoots) -> ComposedName s
   RootsQuery : Fin (S s.nExtraRoots) -> ComposedName s
   OutputsQuery : KindIx s -> NodeIx s -> ComposedName s
+  ||| The done children's rows of one arm of a tagged output field (`<stem>Outputs<Finish><Child><Field><Arm>`), and
+  ||| their rows of an output sequence field (`<stem>Outputs<Finish><Child><Field>`).
+  OutputsArmQuery : KindIx s -> NodeIx s -> (field : Name) -> (tag : Name) -> ComposedName s
+  OutputsSeqQuery : KindIx s -> NodeIx s -> (field : Name) -> ComposedName s
   ||| The declaration a given root's request sequence field names (`<Root>Request<Field>`, then the part).
   RequestSeqDecl : Fin (S s.nExtraRoots) -> (field : Name) -> SeqPart -> ComposedName s
   ||| The tasks of a kind due and unclaimed, the earliest first, at most `limit` (`<stem>Due<Kind>`).
   DueQuery : KindIx s -> ComposedName s
   ||| The leases of a kind that passed, the earliest first, at most `limit` (`<stem>Expired<Kind>`).
   ExpiredQuery : KindIx s -> ComposedName s
+  ||| The enumerated type den derives for a field of literal values (`den.values`): the name of the relation the field
+  ||| is first declared in, then the field. Every field of the flow stating the same values, in the same order, takes
+  ||| that one type (Payload.valuesOf), so a spawn binds one such field from another of its values as itself.
+  FieldValues : ComposedName s -> (field : Name) -> ComposedName s
 
 ||| A camelCase field name with its first letter upper-cased, so it composes into a PascalCase name.
 capitalised : Name -> String
@@ -740,12 +746,14 @@ composedWord s (ArmDecl k r f t p) =
     ++ case p of { ArmRelation => ""; ArmTag => "Tag"; ArmOf => "Of"; ArmHeld => "Held" }
 composedWord s (EndProgram k e a) =
   (case e of { Commits => "Commit"; Fails => "Fail" }) ++ (kindName s k).text
-    ++ case a of { WholeValue => ""; ArmNamed t => t.text }
+    ++ concatMap (.text) a
 composedWord s (ReadQuery i r) = "Read" ++ (taskAt s i).name.text ++ capitalised r
 composedWord s (StandingQuery i) = "Standing" ++ (rootAt s i).name.text
 composedWord s (RootsQuery i) = "Roots" ++ (rootAt s i).name.text
 composedWord s (EndingsQuery k n) = "Endings" ++ (kindName s k).text ++ (nodeName s n).text
 composedWord s (OutputsQuery k n) = "Outputs" ++ (kindName s k).text ++ (nodeName s n).text
+composedWord s (OutputsArmQuery k n fld t) = "Outputs" ++ (kindName s k).text ++ (nodeName s n).text ++ capitalised fld ++ t.text
+composedWord s (OutputsSeqQuery k n fld) = "Outputs" ++ (kindName s k).text ++ (nodeName s n).text ++ capitalised fld
 composedWord s (InputFounded n r) = (nodeName s n).text ++ "InputFoundedOn" ++ capitalised r
 composedWord s (InputSeqDecl n fld p) =
   (nodeName s n).text ++ "Input" ++ capitalised fld
@@ -755,6 +763,7 @@ composedWord s (RequestSeqDecl i fld p) =
     ++ case p of { SeqRelation => ""; SeqOf => "Of"; SeqDense => "Dense"; SeqPrior => "Prior" }
 composedWord s (DueQuery k) = "Due" ++ (kindName s k).text
 composedWord s (ExpiredQuery k) = "Expired" ++ (kindName s k).text
+composedWord s (FieldValues c fld) = composedWord s c ++ capitalised fld
 
 ||| A name den composes for a flow, `<stem><word>`, refused past 63 bytes at the flow's node. Composition is not
 ||| injective (no separator, PascalCase boundaries shift), so injectivity is not claimed here: every name of a flow,

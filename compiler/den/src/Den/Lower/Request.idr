@@ -97,28 +97,25 @@ requestRoot q = root q.heading
 refuse : JsonPath -> Unimplemented -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
 
-||| A field of a root kind's identity, at its declared type. A field of literal values (den's derived enumeration of a
-||| payload) and a given input's sequence or tagged field are not lowered yet (h1: a request binds flat fields; a root
-||| needing more is derived, its input read by its query).
-fieldOf : JsonPath -> RootKind -> PayloadAttribute -> Outcome AttributeDesc
-fieldOf at r (MkFlowAttr n (Typed t)) = Done (MkAttribute n t)
-fieldOf at r (MkFlowAttr n (Handles _)) =
-  refuse at (DenRequestLiteralField r.name n)
+||| A field of a root kind's identity, at its declared type (a field of literal values at its flow's enumerated type
+||| of them, Payload.valuesOf). A given input's tagged field is not lowered yet.
+fieldOf : JsonPath -> FlowValues -> RootKind -> PayloadAttribute -> Outcome AttributeDesc
+fieldOf at vs _ = flatField at vs
 
 ||| A given root's input: its flat fields, carried in the request row, and its sequence fields, each in a relation of
 ||| its own beside it (one row an element).
-givenParts : JsonPath -> RootKind -> List Payload -> Outcome (List AttributeDesc, List (Name, NonEmpty AttributeDesc))
-givenParts _ _ [] = Done ([], [])
-givenParts at r (Flat a :: rest) = both (fieldOf at r a) (givenParts at r rest) `andThen` \(x, (xs, qs)) => Done (x :: xs, qs)
-givenParts at r (Sequence n e :: rest) =
-  both (elementFields at r.name e) (givenParts at r rest) `andThen` \(es, (xs, qs)) => Done (xs, (n, es) :: qs)
-givenParts at r (Tagged n _ :: _) = refuse at (DenGivenTaggedField r.name n)
+givenParts : JsonPath -> FlowValues -> RootKind -> List Payload -> Outcome (List AttributeDesc, List (Name, NonEmpty AttributeDesc))
+givenParts _ _ _ [] = Done ([], [])
+givenParts at vs r (Flat a :: rest) = both (fieldOf at vs r a) (givenParts at vs r rest) `andThen` \(x, (xs, qs)) => Done (x :: xs, qs)
+givenParts at vs r (Sequence n e :: rest) =
+  both (elementFields at vs r.name e) (givenParts at vs r rest) `andThen` \(es, (xs, qs)) => Done (xs, (n, es) :: qs)
+givenParts at vs r (Tagged n _ :: _) = refuse at (DenGivenTaggedField r.name n)
 
 ||| A commanded root's request heading, by its source.
-headingOf : JsonPath -> RootKind -> Source -> Outcome RequestHeading
-headingOf at r Given = mapOutcome (\(cs, qs) => GivenHeading cs qs) (givenParts at r r.input.fields)
-headingOf at r (Derived (MkNonEmpty k ks) q) =
-  both (fieldOf at r k) (gatherAll (fieldOf at r) ks) `andThen` \(x, xs) => Done (DerivedHeading (MkNonEmpty x xs) q)
+headingOf : JsonPath -> FlowValues -> RootKind -> Source -> Outcome RequestHeading
+headingOf at vs r Given = mapOutcome (\(cs, qs) => GivenHeading cs qs) (givenParts at vs r r.input.fields)
+headingOf at vs r (Derived (MkNonEmpty k ks) q) =
+  both (fieldOf at vs r k) (gatherAll (fieldOf at vs r) ks) `andThen` \(x, xs) => Done (DerivedHeading (MkNonEmpty x xs) q)
 
 ||| The type of a given root's key.
 keyType : TypeDesc
@@ -221,8 +218,8 @@ requestSeqOf at stem s i rel (fld, es) =
 ||| given root's `key`, case aside) is refused at the flow; two composed names that meet are refused by the flow's one
 ||| census of names (Programs.distinctNames).
 export
-requestsOf : JsonPath -> FlowNames -> (f : Flow) -> Outcome (List (Request f.sigs))
-requestsOf at ns f = gatherAll one (commanded (rootsIndexed f.sigs))
+requestsOf : JsonPath -> FlowValues -> FlowNames -> (f : Flow) -> Outcome (List (Request f.sigs))
+requestsOf at vs ns f = gatherAll one (commanded (rootsIndexed f.sigs))
   where
     commanded : List (Fin (S f.sigs.nExtraRoots), RootKind) -> List (Fin (S f.sigs.nExtraRoots), RootKind, Source)
     commanded [] = []
@@ -252,7 +249,7 @@ requestsOf at ns f = gatherAll one (commanded (rootsIndexed f.sigs))
     authors (DerivedHeading identity _) = map (.name) (neToList identity)
 
     one : (Fin (S f.sigs.nExtraRoots), RootKind, Source) -> Outcome (Request f.sigs)
-    one (i, r, src) = headingOf at r src `andThen` \h =>
+    one (i, r, src) = headingOf at vs r src `andThen` \h =>
       case findFirst (\x => any (\a => caseless a.text == caseless x.text) (authors h))
                      (map colName (neToList (composedCols (requestShape h)) ++ seatCols r)) of
         Found x => Refused (MkNonEmpty (denRefusal at f.stem (Twice ItemRequestAttribute x)) [])

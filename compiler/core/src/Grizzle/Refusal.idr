@@ -570,14 +570,6 @@ data PreconditionFault : Type where
   PreconditionOwnFlow : PreconditionFault
   PreconditionCycle : (flow : Name) -> PreconditionFault
 
-||| Where a den kind's field stands: its input, a role's value, a sequence's element, or a role's arm.
-public export
-data DenField : Type where
-  DenInputField : DenField
-  DenRoleField : PayloadRole -> DenField
-  DenSequenceElement : DenField
-  DenRoleArm : PayloadRole -> DenField
-
 ||| What makes a migration statement unsafe inside one transaction, each op by its number and a table by its key's
 ||| identifier parts.
 public export
@@ -948,12 +940,9 @@ data Unimplemented : Type where
   DenSpawnEachOfMissing : (edge : Name) -> (sequence : Name) -> Unimplemented
   DenSpawnByArmUntagged : (edge : Name) -> Unimplemented
   DenSpawnByArmOfOther : (edge : Name) -> (field : Name) -> Unimplemented
-  DenRequestLiteralField : (root : Name) -> (field : Name) -> Unimplemented
   DenGivenTaggedField : (root : Name) -> (field : Name) -> Unimplemented
-  DenLiteralValuesField : (kind : Name) -> (at : DenField) -> (field : Name) -> Unimplemented
   DenSequenceBinding : (kind : Name) -> (field : Name) -> Unimplemented
   DenInputTaggedField : (kind : Name) -> (field : Name) -> Unimplemented
-  DenSecondTaggedField : (kind : Name) -> (role : PayloadRole) -> (field : Name) -> Unimplemented
   DenCommitBindingClock : (kind : Name) -> (parameter : Name) -> Unimplemented
   DenCommitThroughLoad : (kind : Name) -> (program : Name) -> Unimplemented
   DenCommitStrata : (kind : Name) -> (program : Name) -> Unimplemented
