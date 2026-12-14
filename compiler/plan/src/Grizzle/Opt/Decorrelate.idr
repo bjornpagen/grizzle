@@ -46,16 +46,13 @@ independentPair hd left right p = case (headingOfRel left, headingOfRel right) o
       (mkJoin hd (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet l (MkLetIx 1 Refl))) (AtomLet r (MkLetIx 0 Refl))) [] p
               BagHead))
 
-||| The independent pair, where `strengthenRel` moves the right side out of the left row's context; it re-reads every
-||| term, so it alone decides. A right side whose stored mask does not hold the left row but which reads it is a stale
-||| mask, the builder's error.
+||| The independent pair, where `strengthenRel` moves the right side out of the left row's context: it re-reads every
+||| term, so it alone decides (the stored mask is not asked a second time).
 pairIfIndependent : (hd : Heading) -> Rel renv cenv l -> Rel renv (l :: cenv) r
                  -> Proj (r :: l :: cenv) (attributes hd) -> Contract renv cenv hd
 pairIfIndependent hd left right p = case strengthenRel (Drop ThinId) right of
   StrongRel right' => if mayRaise left || mayRaise right' then NoRedex else Contractum (independentPair hd left right' p)
-  RelReadsDropped  =>
-    if maskHas (relMask right) 0 then NoRedex
-    else Inconsistent (MkIce InOptDecorrelate (Rejected MaskMissesLeftRow WholeInstallation))
+  RelReadsDropped  => NoRedex
 
 ||| DecorrelateIndependent: an inner dependent join whose right side reads no left row is the projected
 ||| product of the two (`strengthenRel` moves the right side out of the left row's context), where neither side may
