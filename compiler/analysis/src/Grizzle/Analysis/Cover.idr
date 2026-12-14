@@ -31,6 +31,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
+import Grizzle.Schema.Env
 import Grizzle.Refusal
 
 %default total

@@ -36,6 +36,7 @@ import Grizzle.Logical.Typing
 import Grizzle.Check.Schema.Computed
 import Grizzle.Check.Schema.Position
 import Grizzle.Roster
+import Grizzle.Schema.Env
 import Grizzle.Check.Schema.SetWise
 import Grizzle.Check.Schema.Verdict
 import public Grizzle.Check.Schema.KeySize
@@ -137,17 +138,6 @@ kindCount : Counts -> DeclKind -> Nat
 kindCount c k = case slotOf k of
   Slotted s => countOf c s
   Unslotted => 0
-
-||| A declaration's identity: its qualified name and where it was written.
-public export
-record Named where
-  constructor MkNamed
-  namedName : QualName
-  namedAt : JsonPath
-
-||| What bounds a column's value in UTF-8 bytes (a text's, or a byte string's): at most n bytes, or no bound.
-public export
-data ByteBound = NoByteBound | AtMostBytes Nat
 
 ||| A text's checked patterns, each parsed, fitted and printed once (Regex.Are's checkPattern), and its byte bound.
 public export
@@ -466,25 +456,6 @@ record PrincipalEntry (c : Counts) where
   claims : List (Fin c.nClaims)
   reads : List (RawRead c)
   updates : List (Fin c.nUpdates)
-
-||| A claims field as the check decided it: its checked name, its declared type, and the type it compares by (a
-||| refinement type's base, any other type itself).
-public export
-record ClaimFieldEntry where
-  constructor MkClaimFieldEntry
-  name : UserName
-  type : ScalarTy
-  base : ScalarTy
-
-||| A claims declaration as the check decided it: its checked name, its fields, each by its checked name with its type,
-||| no name twice, in their declared order, and who states them (a token's payload or one of its claims, or the
-||| server's attestation).
-public export
-record ClaimsEntry where
-  constructor MkClaimsEntry
-  name : UserName
-  fields : NonEmpty ClaimFieldEntry
-  origin : ClaimOrigin
 
 -- An export of the emit map: its module and name, and the declaration's slot.
 record RawExport (c : Counts) where

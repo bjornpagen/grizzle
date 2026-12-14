@@ -11,6 +11,7 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
+import Grizzle.Schema.Env
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.SetWise
 import Grizzle.Check.Schema.Side

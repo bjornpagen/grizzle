@@ -16,6 +16,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Logical.Claim
 import Grizzle.Logical.Typing
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 
 %default total
 

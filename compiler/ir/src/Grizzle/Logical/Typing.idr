@@ -20,18 +20,9 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Computed
 import Grizzle.Scalar.Interval
+import Grizzle.Schema.Env
 
 %default total
-
-||| A declared function's signature, as the checker typed it (the catalogue's CheckedFunction supplies it).
-public export
-data FnResult = ReturnsScalarTy ScalarTy | ReturnsRows Heading
-
-public export
-record FunctionSig where
-  constructor MkFunctionSig
-  args : List (String, ScalarTy)
-  returns : FnResult
 
 ||| A declared type name as the typer needs it: a refinement (whether its `=` is value identity), an enumeration (its
 ||| order state), or a sum (each arm's tag and typed attributes), each with its declaring layer.
