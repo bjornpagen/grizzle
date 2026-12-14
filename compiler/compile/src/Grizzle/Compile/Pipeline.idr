@@ -451,9 +451,9 @@ refusedOnly f is = case decideAll id f is of
   Right (Right (MkNonEmpty (_, v) _)) => absurd v
 
 -- A crossing's refusal where it stands: a node of its v1 source, or of the installation's committed snapshot.
-crossLocated : String -> Refusal -> Located
+crossLocated : Name -> Refusal -> Located
 crossLocated root r = case r.at of
-  InSnapshot p => MkLocated (AtSnapshot root p) r
+  InSnapshot p => MkLocated (AtSnapshot root.text p) r
   InSource p => MkLocated (AtSource p) r
   _ => MkLocated (AtSource []) r
 
@@ -463,13 +463,13 @@ crossed : CrossRequest -> Answer
 crossed x = case readSnapshot x.snapshot of
   SnapshotUnreadable p why => AnswerRefused (MkNonEmpty (crossLocated x.root (MkRefusal (InSnapshot p) (SnapshotUnreadable why))) [])
   SnapshotIs s =>
-    if userNameText (snapshotRoot s) /= x.root
+    if userNameText (snapshotRoot s) /= x.root.text
       then AnswerRefused (MkNonEmpty (crossLocated x.root (MkRefusal (InSnapshot [AtKey "root"]) (SnapshotUnreadable "the requested installation root"))) [])
       else case crossingOf s x.source of
         Left [] => AnswerIce (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
         Left (r :: rs) => AnswerRefused (MkNonEmpty (crossLocated x.root r) (map (crossLocated x.root) rs))
         Right c => case nextGeneration s of
-          Built n => AnswerMigrations (MkNonEmpty (x.root, Folder (mapFromList (crossingFiles c)) (snapshotJson n) NoExports) [])
+          Built n => AnswerMigrations (MkNonEmpty (x.root.text, Folder (mapFromList (crossingFiles c)) (snapshotJson n) NoExports) [])
           _ => AnswerIce (MkIce InCompilePipeline (Missed (LookupMember MBinding WholeInstallation)))
 
 

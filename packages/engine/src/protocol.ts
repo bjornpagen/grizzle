@@ -62,8 +62,8 @@ export interface Authorization {
  *   committed ordinal, 1 on a fresh history), with the authorization. Answered by `migrations`.
  * - plan: each installation, with the authorization: whether applying the drafts keeps every object a running binding
  *   still uses. Answered by `plans`.
- * - cross: one installed installation (its root, its committed snapshot's canonical text) and the folder its crossing is
- *   written as, `<n>_crossing`, with the v1 source it carries (CrossSource). Answered by `migrations`, one folder.
+ * - cross: one installed installation (its root, its committed snapshot's canonical text) with the v1 source it carries
+ *   (CrossSource). Answered by `migrations`, one folder, which the command line writes as `<n>_crossing`.
  * Any kind may instead be answered `refused`, `unreadable` or `ice`.
  */
 export type Request =
@@ -81,7 +81,6 @@ export type Request =
 	| {
 			readonly kind: "cross"
 			readonly root: string
-			readonly folder: string
 			readonly snapshot: string
 			readonly source: CrossSource
 	  }
@@ -814,7 +813,7 @@ export const requestLine = (request: Request): string => {
 					.map((i) => `{${installedMembers(i)}}`)
 					.join(",")}],"kind":"plan"}`
 			case "cross":
-				return `{"folder":${jsonString(request.folder)},"kind":"cross","root":${jsonString(request.root)},"snapshot":${request.snapshot},"source":${crossSourceText(request.source)}}`
+				return `{"kind":"cross","root":${jsonString(request.root)},"snapshot":${request.snapshot},"source":${crossSourceText(request.source)}}`
 		}
 	})()
 	return `{"format":"grizzle.engine.request","request":${body},"version":${protocolVersion}}`

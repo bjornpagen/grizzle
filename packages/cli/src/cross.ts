@@ -281,10 +281,7 @@ export const migrateCross = (
 		if (exists) {
 			return yield* cliError(new FolderExists({ folder: target }))
 		}
-		const answer = yield* exchange(
-			engine,
-			requestLine({ kind: "cross", root, folder, snapshot, source })
-		)
+		const answer = yield* exchange(engine, requestLine({ kind: "cross", root, snapshot, source }))
 		switch (answer.kind) {
 			case "migrations": {
 				const [m, ...more] = answer.migrations

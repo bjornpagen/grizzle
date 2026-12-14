@@ -588,30 +588,31 @@ data ResourceKind : Type where
 
 ||| Why a Next relation is not carried yet.
 public export
-data CrossGap = ClockFilled String | StoredDerived | ReferenceCycle
+data CrossGap = ClockFilled Name | StoredDerived | ReferenceCycle
 
 ||| What a v1 installation holds that the crossing into Next (Migrate.Crossing) cannot carry as it stands: each arm
 ||| names what to migrate first, at v1 or in the Next schema. The crossing never drops or rewrites a row instead.
 public export
 data CrossFault : Type where
-  ||| The v1 snapshot states a format no declared source reads (each source is one v1 layout, pinned by its format).
-  CrossSourceUndeclared : (format : String) -> CrossFault
+  ||| The v1 snapshot states a format no declared source reads (each source is one v1 layout, pinned by its format): the
+  ||| refusal stands at the source's `format`.
+  CrossSourceUndeclared : CrossFault
   ||| A rename naming a v1 layer the source does not hold, or a Next layer the installation does not hold.
-  CrossRenameUnheld : (layer : String) -> CrossFault
+  CrossRenameUnheld : (layer : Name) -> CrossFault
   ||| Two v1 relations that land on one Next relation (after the renames).
   CrossSourceTwice : (relation : QualName) -> CrossFault
   ||| A v1 relation whose stored columns are not exactly the Next relation's attributes: the columns only v1 holds and
   ||| the attributes only Next declares (each as its v1 column).
-  CrossColumnsDiffer : (relation : QualName) -> (v1Only : List String) -> (nextOnly : List String) -> CrossFault
+  CrossColumnsDiffer : (relation : QualName) -> (v1Only : List Name) -> (nextOnly : List Name) -> CrossFault
   ||| An attribute whose v1 column stores another base type than the Next column.
-  CrossTypeDiffers : (relation : QualName) -> (attribute : String) -> (v1 : String) -> (next : String) -> CrossFault
+  CrossTypeDiffers : (relation : QualName) -> (attribute : Name) -> (v1 : Name) -> (next : Name) -> CrossFault
   ||| A v1 enumeration handle the Next codebook holds no live code for.
-  CrossHandleUnheld : (enumeration : String) -> (handle : String) -> CrossFault
+  CrossHandleUnheld : (enumeration : Name) -> (handle : Name) -> CrossFault
   ||| A Next relation the crossing does not fill yet: one whose attribute the database clock fills, a stored derived
   ||| relation, or a cycle of foreign keys among the carried relations (none is deferrable).
   CrossNotCarried : (relation : QualName) -> (why : CrossGap) -> CrossFault
   ||| A declared replacement naming a login role the installation's contract does not hold.
-  CrossLoginUnheld : (login : String) -> CrossFault
+  CrossLoginUnheld : (login : Name) -> CrossFault
 
 ||| Every refusal of an author's schema description.
 public export
@@ -1600,7 +1601,7 @@ refusalTag (AuthorizationConflict _) = TagAuthorizationConflict
 refusalTag (RenameToItself _) = TagRenameToItself
 refusalTag (AuthorizationMalformed _) = TagAuthorizationMalformed
 refusalTag (SnapshotUnreadable _) = TagSnapshotUnreadable
-refusalTag (CrossRefused (CrossSourceUndeclared _)) = TagCrossSourceUndeclared
+refusalTag (CrossRefused CrossSourceUndeclared) = TagCrossSourceUndeclared
 refusalTag (CrossRefused (CrossRenameUnheld _)) = TagCrossRenameUnheld
 refusalTag (CrossRefused (CrossSourceTwice _)) = TagCrossSourceTwice
 refusalTag (CrossRefused (CrossColumnsDiffer _ _ _)) = TagCrossColumnsDiffer

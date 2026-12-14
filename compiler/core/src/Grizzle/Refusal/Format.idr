@@ -308,29 +308,6 @@ shapeKeys ShapeAuthorization = [KeyRenames, KeyDrops, KeyFills]
 shapeKeys ShapeRename = [KeyFrom, KeyTo]
 shapeKeys ShapeFill = [KeyColumn, KeyValue]
 
-public export
-listOrNone : List String -> String
-listOrNone [] = "none"
-listOrNone (x :: xs) = joinWith ", " (map quoted (x :: xs))
-
-public export
-gapText : CrossGap -> String
-gapText (ClockFilled a) = "its attribute " ++ quoted a ++ " is filled by the database clock, which would restamp every carried row"
-gapText StoredDerived = "it is a stored derived relation, which the crossing does not fill yet"
-gapText ReferenceCycle = "its foreign keys form a cycle among the carried relations, and none is deferrable"
-
-||| A crossing's refusal: what the v1 installation holds that Next cannot take as it stands, and what to migrate first.
-public export
-formatCross : CrossFault -> String
-formatCross (CrossSourceUndeclared f) = "the v1 snapshot states format " ++ quoted f ++ ", which no declared crossing source reads (T1 or C4): migrate the installation to one of them at v1 first"
-formatCross (CrossRenameUnheld l) = "the crossing's rename names the layer " ++ quoted l ++ ", which the v1 source or the Next installation does not hold"
-formatCross (CrossSourceTwice r) = "two v1 relations land on " ++ qual r ++ ": rename one of their layers apart"
-formatCross (CrossColumnsDiffer r v n) = "v1's " ++ qual r ++ " stores other columns than Next's attributes (only in v1: " ++ listOrNone v ++ "; only in Next: " ++ listOrNone n ++ "): migrate the relation to the same attributes, at v1 or in the Next schema, first"
-formatCross (CrossTypeDiffers r a v n) = "the attribute " ++ quoted a ++ " of " ++ qual r ++ " is stored as " ++ quoted v ++ " in v1 and " ++ quoted n ++ " in Next: migrate it to one type first"
-formatCross (CrossHandleUnheld e h) = "v1's enumeration " ++ quoted e ++ " holds " ++ quoted h ++ ", for which the Next codebook holds no live code: declare it in Next, or migrate its rows away at v1, first"
-formatCross (CrossNotCarried r g) = qual r ++ " is not carried: " ++ gapText g
-formatCross (CrossLoginUnheld l) = "the crossing names " ++ quoted l ++ " as a login that replaces a v1 login, and the installation's contract holds no login of that name"
-
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
 formatRefusalKind : RefusalKind -> String
@@ -680,7 +657,16 @@ formatRefusalKind (AuthorizationMalformed (FillHoldsNul c)) =
 formatRefusalKind (SnapshotUnreadable e) =
   "the committed snapshot does not read here: expected " ++ e ++ "; restore it from the migration that wrote it"
 formatRefusalKind (FillNotScalar c) = "--fill " ++ qual (targetName c) ++ " gives an object or an array; a fill is one string, integer or boolean"
-formatRefusalKind (CrossRefused f) = formatCross f
+formatRefusalKind (CrossRefused CrossSourceUndeclared) = "the v1 snapshot states a format no declared crossing source reads (T1, grizzle 2248ec04; C4, grizzle 644629db): migrate the installation to one of them at v1 first"
+formatRefusalKind (CrossRefused (CrossRenameUnheld l)) = "the crossing's rename names the layer " ++ quoted l.text ++ ", which the v1 source or the Next installation does not hold"
+formatRefusalKind (CrossRefused (CrossSourceTwice r)) = "two v1 relations land on " ++ qual r ++ ": rename one of their layers apart"
+formatRefusalKind (CrossRefused (CrossColumnsDiffer r v n)) = "v1's " ++ qual r ++ " stores other columns than Next's attributes (only in v1: " ++ (case v of { [] => "none"; _ => joinWith ", " (map (quoted . (.text)) v) }) ++ "; only in Next: " ++ (case n of { [] => "none"; _ => joinWith ", " (map (quoted . (.text)) n) }) ++ "): migrate the relation to the same attributes, at v1 or in the Next schema, first"
+formatRefusalKind (CrossRefused (CrossTypeDiffers r a v n)) = "the attribute " ++ quoted a.text ++ " of " ++ qual r ++ " is stored as " ++ quoted v.text ++ " in v1 and " ++ quoted n.text ++ " in Next: migrate it to one type first"
+formatRefusalKind (CrossRefused (CrossHandleUnheld e h)) = "v1's enumeration " ++ quoted e.text ++ " holds " ++ quoted h.text ++ ", for which the Next codebook holds no live code: declare it in Next, or migrate its rows away at v1, first"
+formatRefusalKind (CrossRefused (CrossNotCarried r (ClockFilled a))) = qual r ++ " is not carried: its attribute " ++ quoted a.text ++ " is filled by the database clock, which would restamp every carried row"
+formatRefusalKind (CrossRefused (CrossNotCarried r StoredDerived)) = qual r ++ " is not carried: it is a stored derived relation, which the crossing does not fill yet"
+formatRefusalKind (CrossRefused (CrossNotCarried r ReferenceCycle)) = qual r ++ " is not carried: its foreign keys form a cycle among the carried relations, and none is deferrable"
+formatRefusalKind (CrossRefused (CrossLoginUnheld l)) = "the crossing names " ++ quoted l.text ++ " as a login that replaces a v1 login, and the installation's contract holds no login of that name"
 formatRefusalKind (RenameAcrossClasses from to _) =
   "--rename " ++ qual (targetName from) ++ "=" ++ qual (targetName to) ++ " renames across classes (a relation and an attribute); rename within one class"
 formatRefusalKind (RenameAcrossRelations r a s b _) =

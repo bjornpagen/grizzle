@@ -59,13 +59,12 @@ record Authorization where
   constructor MkAuthorization
   value : Json
 
-||| A crossing of a v1 installation into Next (Migrate.Crossing): the installation's root, the folder the crossing is
-||| written as (`<n>_crossing`), its committed snapshot (the one its fresh install wrote) and the v1 source, read.
+||| A crossing of a v1 installation into Next (Migrate.Crossing): the installation's root, its committed snapshot (the
+||| one its fresh install wrote) and the v1 source, read. The folder it is written as is the command line's choice.
 public export
 record CrossRequest where
   constructor MkCrossRequest
-  root     : String
-  folder   : String
+  root     : Name
   snapshot : Json
   source   : SourceRead
 
@@ -166,6 +165,13 @@ readHistory at _ = nonCanonical at "not a history: {kind: fresh} or {kind: insta
 readText : JsonPath -> Json -> Reading String
 readText _  (JString s) = Ok s
 readText at _           = nonCanonical at "not a string"
+
+-- A name: a non-empty string.
+readName : JsonPath -> Json -> Reading Name
+readName at (JString s) = case mkName s of
+  IsName n => Ok n
+  EmptyName => nonCanonical at "an empty name"
+readName at _ = nonCanonical at "not a string"
 
 -- A set's elements, in one pass in the order of the text: each read by `one` at its path, then its canonical text
 -- held after the one before it (a set is ascending by its elements' canonical texts, each once), so the first
@@ -308,14 +314,13 @@ body (JObject ms) = do
         Ok (Plan insts auth)
       _ => nonCanonical at "not a plan request: {authorization, installations, kind}"
     JString "cross" => case ms of
-      [("folder", f), ("kind", _), ("root", r), ("snapshot", snap), ("source", src)] => do
-        folder <- readText (at ++ [AtKey "folder"]) f
-        root <- readText (at ++ [AtKey "root"]) r
+      [("kind", _), ("root", r), ("snapshot", snap), ("source", src)] => do
+        root <- readName (at ++ [AtKey "root"]) r
         source <- case readSource src of
           Right x => Ok x
           Left u => nonCanonical (at ++ [AtKey "source"] ++ u.at) ("not " ++ u.expected)
-        Ok (Cross (MkCrossRequest root folder snap source))
-      _ => nonCanonical at "not a cross request: {folder, kind, root, snapshot, source}"
+        Ok (Cross (MkCrossRequest root snap source))
+      _ => nonCanonical at "not a cross request: {kind, root, snapshot, source}"
     _ => nonCanonical (at ++ [AtKey "kind"]) "not a request kind (generate, migrateNew, plan or cross)"
 body _ = nonCanonical [AtKey "request"] "not an object"
 

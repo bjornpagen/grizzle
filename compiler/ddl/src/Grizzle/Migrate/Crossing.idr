@@ -417,6 +417,13 @@ record Crossing where
 
 -- Deciding -----------------------------------------------------------------------------------------------------------
 
+-- A text a refusal names, as a Name: every text it is given is a catalog name, a declared name or a type's name, none
+-- empty; an empty one would print as `(empty)`, and the refusal stands either way.
+textName : String -> Name
+textName t = case mkName t of
+  IsName n => n
+  EmptyName => MkName "(empty)" Refl
+
 cross : JsonPath -> CrossFault -> Refusal
 cross p f = MkRefusal (InSource p) (CrossRefused f)
 
@@ -444,7 +451,7 @@ recodes enum r e = map concat (allOf (go 0 r.slots))
     go i (V1Retired _ :: rest) = go (S i) rest
     go i (V1Live h :: rest) = (case codeOf e h of
       Found n => Right [(i, n)]
-      Missing => Left [cross [AtKey "rosters"] (CrossHandleUnheld enum h)]) :: go (S i) rest
+      Missing => Left [cross [AtKey "rosters"] (CrossHandleUnheld (textName enum) (textName h))]) :: go (S i) rest
 
 v1Text : V1Stored -> String
 v1Text (V1Base b) = b
@@ -452,13 +459,13 @@ v1Text (V1Domain d b) = sqlQual d ++ " over " ++ b
 
 -- A column stored at another type in v1 than in Next.
 differs : NextRelation -> V1Relation -> StoredColumn -> V1Column -> String -> Refusal
-differs nr vr c v n = cross vr.at (CrossTypeDiffers nr.name (catalogText c.name) (v1Text v.stored) n)
+differs nr vr c v n = cross vr.at (CrossTypeDiffers nr.name (textName (catalogText c.name)) (textName (v1Text v.stored)) (textName n))
 
 ||| The move of one Next column from its v1 column.
 moveOf : List V1Roster -> NextRelation -> V1Relation -> List StoredObject -> Codebook -> (c : StoredColumn) -> V1Column
       -> CrossDecided (Move c)
 moveOf rosters nr vr os cb c v with (c.fill) proof fill
-  _ | FillXact = Left [cross vr.at (CrossNotCarried nr.name (ClockFilled (catalogText c.name)))]
+  _ | FillXact = Left [cross vr.at (CrossNotCarried nr.name (ClockFilled (textName (catalogText c.name))))]
   _ | FillGenerated _ =
     let n = nextStoredOf cb os c in
     if nextBaseOf n == v1BaseOf v.stored then Right (Recomputed v (rewrite fill in ItIsGenerated))
@@ -478,7 +485,7 @@ movesOf : List V1Roster -> NextRelation -> V1Relation -> List StoredObject -> Co
 movesOf _ _ _ _ _ [] = Right []
 movesOf rosters nr vr os cb (c :: cs) =
   case (findFirst (\v => catalogText v.column == v1Spelled (catalogText c.name)) vr.columns) of
-    Missing => Left [cross vr.at (CrossColumnsDiffer nr.name [] [v1Spelled (catalogText c.name)])]
+    Missing => Left [cross vr.at (CrossColumnsDiffer nr.name [] [textName (v1Spelled (catalogText c.name))])]
     Found v => case (moveOf rosters nr vr os cb c v, movesOf rosters nr vr os cb cs) of
       (Right m, Right ms) => Right (m :: ms)
       (Left a, Left b) => Left (a ++ b)
@@ -494,7 +501,7 @@ columnsCheck nr vr =
       nextOnly = filter (\w => not (elem w held)) wanted in
   case (v1Only, nextOnly) of
     ([], []) => Right ()
-    _ => Left [cross vr.at (CrossColumnsDiffer nr.name v1Only nextOnly)]
+    _ => Left [cross vr.at (CrossColumnsDiffer nr.name (map textName v1Only) (map textName nextOnly))]
 
 carryOf : List V1Roster -> List StoredObject -> Codebook -> NextRelation -> V1Relation -> CrossDecided Carry
 carryOf rosters os cb nr vr = case columnsCheck nr vr of
@@ -524,7 +531,7 @@ ordered cs = go (length cs) [] cs
 export
 crossingOf : Snapshot -> SourceRead -> CrossDecided Crossing
 crossingOf s src = case declaredOf src.format of
-  Missing => Left [cross [AtKey "format"] (CrossSourceUndeclared src.format)]
+  Missing => Left [cross [AtKey "format"] CrossSourceUndeclared]
   Found d =>
     case (renameFaults ++ derivedFaults ++ twice ++ loginFaults, allOf (map carriedOf next)) of
       ([], Right cs) => map (\o => MkCrossing (layoutOf d) o (filter mustBeEmpty src.relations) src.logins) (ordered (concat cs))
@@ -546,8 +553,8 @@ crossingOf s src = case declaredOf src.format of
     sourcesOf n = filter (\v => target v == Found (named n)) src.relations
     renameFaults : List Refusal
     renameFaults =
-      concatMap (\r => (if elem r.from src.layers then [] else [cross r.at (CrossRenameUnheld r.from)])
-                       ++ (if elem r.to (layerNames (snapshotDesc s)) then [] else [cross r.at (CrossRenameUnheld r.to)]))
+      concatMap (\r => (if elem r.from src.layers then [] else [cross r.at (CrossRenameUnheld (textName r.from))])
+                       ++ (if elem r.to (layerNames (snapshotDesc s)) then [] else [cross r.at (CrossRenameUnheld (textName r.to))]))
                 src.renames
     derivedFaults : List Refusal
     derivedFaults =
@@ -557,7 +564,7 @@ crossingOf s src = case declaredOf src.format of
     contractLogins : List String
     contractLogins = concatMap (\c => map (\m => catalogText m.login) (forget (contractMembers c))) (snapshotAccepted s)
     loginFaults : List Refusal
-    loginFaults = concatMap (\g => if elem g.to contractLogins then [] else [cross g.at (CrossLoginUnheld g.to)]) src.logins
+    loginFaults = concatMap (\g => if elem g.to contractLogins then [] else [cross g.at (CrossLoginUnheld (textName g.to))]) src.logins
     twice : List Refusal
     twice = concatMap (\n => case sourcesOf n of { (_ :: v :: _) => [cross v.at (CrossSourceTwice n.name)]; _ => [] }) next
     carriedOf : NextRelation -> CrossDecided (List Carry)
