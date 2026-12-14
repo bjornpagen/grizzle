@@ -180,7 +180,7 @@ record DraftCol where
   col : SqlIdent
 
 ||| A planned access, the relations its probes read and the order it delivers by position.
-record DraftAccess (0 ip : IndexPlan) (0 source : RelSource) where
+record DraftAccess (0 ip : IndexPlan) (0 source : RelSource 0) where
   constructor MkDraftAccess
   scan : ScanFor ip source
   needs : List Nat
@@ -189,7 +189,7 @@ record DraftAccess (0 ip : IndexPlan) (0 source : RelSource) where
 
 record DraftRel (0 ip : IndexPlan) where
   constructor MkDraftRel
-  source : RelSource
+  source : RelSource 0
   heading : Heading
   columns : List (Bits32, SqlIdent)
   accesses : NonEmpty (DraftAccess ip source)
@@ -208,7 +208,7 @@ record DraftEdge where
 ||| A region at its width: its relations, edges, local predicates and wanted order over its `w` relations.
 record AtWidth (0 ip : IndexPlan) (w : Nat) where
   constructor MkAtWidth
-  rels : Vect w (RegionRel ip w)
+  rels : Vect w (RegionRel ip 0 w)
   edges : List (Edge w)
   locals : List (LocalPred w)
   want : List (SortKey w)
@@ -247,7 +247,7 @@ regionAtWidth ds es ls ks =
     access : DraftAccess ip source -> Either PlanRefusal (Access ip (length ds) source)
     access a = [| (\ns, os => MkAccess a.scan ns a.visits os) (set a.needs) (traverseE key a.order) |]
 
-    rel : DraftRel ip -> Either PlanRefusal (RegionRel ip (length ds))
+    rel : DraftRel ip -> Either PlanRefusal (RegionRel ip 0 (length ds))
     rel d = case d.accesses of
       MkNonEmpty a as => [| (\x, xs => MkRegionRel d.source d.heading d.columns (MkNonEmpty x xs)) (access a) (traverseE access as) |]
 
@@ -582,13 +582,13 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
     ||| Partition the region into join problems of at most eight relations (Plan.Enumerate.partitionFences, its fences
     ||| named from `next`), then select its plan; the statement's SQL is bound to the problems' regions only when it is
     ||| printed (Plan.Project), so a predicate partitioning moved into a fence is spelled there.
-    finishRegion : {w : Nat} -> (region : JoinRegion ip w) -> RegionSql -> Bits32 -> (0 d : RowsDistinct region.rowsKind) ->
+    finishRegion : {w : Nat} -> (region : JoinRegion ip 0 w) -> RegionSql -> Bits32 -> (0 d : RowsDistinct region.rowsKind) ->
                    Either PlanRefusal (Prepared ip region.output)
     finishRegion region sqlParts next d =
       case partitionFences next region of
         FenceRefused why => Left (FenceUnbuilt why)
         Fenced p kind out =>
-          Right (MkPrepared (MkArmInput (next + toB32 (length p.fences)) p out sqlParts)
+          Right (MkPrepared (MkArmInput (next + toB32 p.fenceCount) p out sqlParts)
                    (replace {p = RowsDistinct} (sym kind) d))
 
 -- A binding region and the existence tests over its rows, as Logical.Build lowers a rule with semijoin and antijoin

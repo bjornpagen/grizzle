@@ -259,7 +259,6 @@ public export
 data IceFuel : Type where
   FuelLockPoints : IceFuel
   FuelDerivedDepth : IceFuel
-  FuelFences : IceFuel
   FuelGroupNesting : IceFuel
   FuelImplicationStates : IceFuel
   ||| A dependency cycle the checker admitted, through these.
@@ -525,7 +524,6 @@ verdictText ImplicationReplayRefused = "an implication search path its replay re
 fuelText : IceFuel -> String
 fuelText FuelLockPoints = "the lock points to move"
 fuelText FuelDerivedDepth = "the depth of derived relations"
-fuelText FuelFences = "the fences' nesting"
 fuelText FuelGroupNesting = "the groups' nesting"
 fuelText FuelImplicationStates = "the implication search's states"
 fuelText (FuelCycle (MkNonEmpty s ss)) = "a cycle the checker admitted, through " ++ subjectText s ++ concatMap (\x => ", " ++ subjectText x) ss

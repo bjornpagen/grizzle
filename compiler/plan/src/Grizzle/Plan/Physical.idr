@@ -41,7 +41,7 @@ data PhysNode : (0 ip : IndexPlan) -> Type where
   ||| A join, its outer and inner sides.
   JoinNode : ProblemOf -> JoinMethod -> JoinShape -> (preds : List Nat) -> (outer : NodeId) -> (inner : NodeId) -> PhysNode ip
   ||| A join problem: its region's chosen plan (valid for its region) and its join plan's root.
-  ProblemNode : ProblemOf -> RegionPlan ip n -> (root : NodeId) -> PhysNode ip
+  ProblemNode : ProblemOf -> RegionPlan ip fv n -> (root : NodeId) -> PhysNode ip
   ||| The union's children, each arm's problem node.
   UnionNode : (arms : List NodeId) -> PhysNode ip
 
@@ -143,10 +143,9 @@ emptyBuilder : Builder ip
 emptyBuilder = MkBuilder [] 0
 
 ||| Why a node could not be appended or a DAG frozen (each an internal compiler error; the layout below only appends
-||| nodes whose children it has appended): a child not yet a node, a malformed DAG, a fence not laid out, a relation
-||| not in its region.
+||| nodes whose children it has appended): a child not yet a node, or a malformed DAG.
 public export
-data DagRefusal = ChildNotBuilt NodeId | DagMalformed NodeId | FenceNotLaidOut Nat
+data DagRefusal = ChildNotBuilt NodeId | DagMalformed NodeId
 
 ||| Append a node whose children are already nodes; its id is the count before it.
 export
@@ -167,12 +166,10 @@ freeze b root =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Laying out a plan entry.
 
-layJoin : ProblemOf -> (r : JoinRegion ip n) -> List NodeId -> JoinPlan r -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
+layJoin : ProblemOf -> (r : JoinRegion ip fv n) -> Vect fv NodeId -> JoinPlan r -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
 layJoin po r fences (Scan rel k) b =
   case (index rel r.rels).source of
-    FencedRel f => case indexList f fences of
-      Found p => append (FenceScan po (finToNat rel) f p) b
-      Missing => Left (FenceNotLaidOut f)
+    FencedRel _ f => append (FenceScan po (finToNat rel) (finToNat f) (index f fences)) b
     _ => append (RelScan po (finToNat rel) (accessNumber k)) b
 layJoin po r fences (Join m sh ps o i) b =
   case layJoin po r fences o b of
@@ -181,7 +178,7 @@ layJoin po r fences (Join m sh ps o i) b =
       Left why => Left why
       Right (ii, b2) => append (JoinNode po m sh (map (.ord) ps) oi ii) b2
 
-layRegion : ProblemOf -> RegionPlan ip n -> List NodeId -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
+layRegion : ProblemOf -> RegionPlan ip fv n -> Vect fv NodeId -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
 layRegion po rp fences b =
   case layJoin po rp.region fences rp.plan b of
     Left why => Left why
@@ -189,14 +186,18 @@ layRegion po rp fences b =
 
 ||| One problem's nodes: each fence's problem before the problems that scan it, then the problem's top under `po`.
 layProblem : ProblemOf -> ProblemPlan ip h -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
-layProblem po pp b0 = go pp.fences [] b0
+layProblem po pp b0 = case layFences pp.fences b0 of
+    Left why => Left why
+    Right (roots, b1) => layRegion po pp.top roots b1
   where
-    go : List (FencePlan ip) -> List NodeId -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
-    go [] fenceRoots b = layRegion po pp.top (reverse fenceRoots) b
-    go (fp :: rest) fenceRoots b =
-      case layRegion (FenceProblem fp.fence.name) fp.chosen (reverse fenceRoots) b of
+    -- Each fence's problem, first laid first, its root beside the roots of the fences it may read.
+    layFences : Tele (FencePlan ip) k -> Builder ip -> Either DagRefusal (Vect k NodeId, Builder ip)
+    layFences Lin b = Right ([], b)
+    layFences (t :< fp) b = case layFences t b of
+      Left why => Left why
+      Right (roots, b1) => case layRegion (FenceProblem fp.fence.name) fp.chosen roots b1 of
         Left why => Left why
-        Right (root, b1) => go rest (root :: fenceRoots) b1
+        Right (root, b2) => Right (snoc roots root, b2)
 
 ||| The DAG of a statement's plan: its one problem as the outermost, or each arm's problem under its plan name, then
 ||| their union, the root.

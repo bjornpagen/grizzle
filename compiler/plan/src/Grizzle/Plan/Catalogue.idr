@@ -345,36 +345,41 @@ paramSpelling : Spelling -> ClaimSide -> (ps : List StmtParam) -> StatementSpell
 paramSpelling sp side ps = { stmtParam := paramAt ps } (sp.statement side)
 
 -- Every relation occurrence of a region's chosen plan, with its owner, probe and scan predicates; a fence's
--- occurrences are its chosen plan's. A seek's index is its scan's own element of the installation's index plan.
-occurrencesIn : {n : Nat} -> (ixp : IndexPlan) -> List (FencePlan ixp) -> (fuel : Nat) -> (region : JoinRegion ixp n) -> JoinPlan region
-             -> Outcome (List (Occurrence ixp))
-occurrencesIn ixp fps Z _ _ = Internal (MkIce InPlanCatalogue (FuelRanOut FuelFences))
-occurrencesIn ixp fps (S fuel) region (Join _ _ _ o i) =
-  andThen (occurrencesIn ixp fps (S fuel) region o) $ \a =>
-  mapOutcome (a ++) (occurrencesIn ixp fps (S fuel) region i)
-occurrencesIn ixp fps (S fuel) region (Scan r k) =
-  scanned (relAt region r).source (accessAt (relAt region r).accesses k)
-  where
-    one : Bits32 -> Owner -> Probe ixp -> Outcome (List (Occurrence ixp))
-    one occ owner probe = Done [MkOccurrence occ owner probe Unlocked (map MkScanPredicate (scanPredicates region r))]
+-- occurrences are its chosen plan's, found by walking the fences before the region reading it, each move into a
+-- shorter telescope. A seek's index is its scan's own element of the installation's index plan.
+mutual
+  occurrencesIn : {n, fv : Nat} -> (ixp : IndexPlan) -> Tele (FencePlan ixp) fv -> (region : JoinRegion ixp fv n) -> JoinPlan region
+               -> Outcome (List (Occurrence ixp))
+  occurrencesIn ixp env region (Join _ _ _ o i) =
+    andThen (occurrencesIn ixp env region o) $ \a =>
+    mapOutcome (a ++) (occurrencesIn ixp env region i)
+  occurrencesIn ixp env region (Scan r k) =
+    scanned (relAt region r).source (accessAt (relAt region r).accesses k)
+    where
+      one : Bits32 -> Owner -> Probe ixp -> Outcome (List (Occurrence ixp))
+      one occ owner probe = Done [MkOccurrence occ owner probe Unlocked (map MkScanPredicate (scanPredicates region r))]
+  
+      -- A table is read by its own index seek, by its type.
+      scanned : (source : RelSource fv) -> Access ixp n source -> Outcome (List (Occurrence ixp))
+      scanned (FencedRel _ f) _ = fenceOccurrences ixp env f
+      scanned (TableRel occ rel spelled) acc = case acc.scan of
+        IndexScan ts => one occ (OwnRelation rel spelled) (IndexSeek ts.index ts.member ts.spelled ts.shape)
+      scanned (ParamArrays occ _) _ = one occ StatementRows RowsScan
+      scanned (DeltaRows occ _) _ = one occ StatementRows RowsScan
+      scanned (ImportView occ v _) _ = one occ (Imported v) RowsScan
 
-    -- A table is read by its own index seek, by its type.
-    scanned : (source : RelSource) -> Access ixp n source -> Outcome (List (Occurrence ixp))
-    scanned (FencedRel f) _ = case indexList f fps of
-      Found fp => occurrencesIn ixp fps fuel fp.chosen.region fp.chosen.plan
-      Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MFence WholeInstallation))
-    scanned (TableRel occ rel spelled) acc = case acc.scan of
-      IndexScan ts => one occ (OwnRelation rel spelled) (IndexSeek ts.index ts.member ts.spelled ts.shape)
-    scanned (ParamArrays occ _) _ = one occ StatementRows RowsScan
-    scanned (DeltaRows occ _) _ = one occ StatementRows RowsScan
-    scanned (ImportView occ v _) _ = one occ (Imported v) RowsScan
+  fenceOccurrences : {fv : Nat} -> (ixp : IndexPlan) -> Tele (FencePlan ixp) fv -> Fin fv -> Outcome (List (Occurrence ixp))
+  fenceOccurrences {fv = Z} _ Lin f = absurd f
+  fenceOccurrences {fv = S j} ixp (t :< fp) f = case peel f of
+    LastOne => occurrencesIn ixp t fp.chosen.region fp.chosen.plan
+    Earlier e => fenceOccurrences ixp t e
 
 -- The occurrences of a planned statement: its one problem's, or every arm's.
 occurrencesOf : (ixp : IndexPlan) -> PlanEntry ixp h -> Outcome (List (Occurrence ixp))
 occurrencesOf ixp e = case e.node of
-  OneProblem pp => occurrencesIn ixp pp.fences (S (length pp.fences)) pp.top.region pp.top.plan
+  OneProblem pp => occurrencesIn ixp pp.fences pp.top.region pp.top.plan
   UnionArms arms _ _ =>
-    mapOutcome concat (gatherAll (\(_, pp) => occurrencesIn ixp pp.fences (S (length pp.fences)) pp.top.region pp.top.plan)
+    mapOutcome concat (gatherAll (\(_, pp) => occurrencesIn ixp pp.fences pp.top.region pp.top.plan)
                                  (forget arms))
 
 -- One ready read planned against the installation's index plan with its own seeks there: its statement and advice
@@ -391,8 +396,7 @@ planReady names sp rd seeks =
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   mapOutcome (\(s, a) => MkPlannedRead rd.ref rd.ir rd.proved params s a Flat occs rd.head pr.entry) (projected statement AsPlanned pr.entry)
 
--- Every read's demands, then the writes': the one demand list the installation's index plan is planned over, each
--- read's own seeks split off its front in order (Analysis.Index.splitSeeks).
+-- Every read's demands, then the writes': the one demand list the installation's index plan is planned over, each-- read's own seeks split off its front in order (Analysis.Index.splitSeeks).
 allDemands : List (Ready v) -> List SeekDemand -> List SeekDemand
 allDemands [] ws = ws
 allDemands (rd :: rds) ws = rd.demands ++ allDemands rds ws
@@ -1342,10 +1346,8 @@ planWrites rp names sp sz (wr :: wrs) ss =
       mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision sts probes ::)
         (planWrites rp names sp sz wrs rest)
 
-||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each
-||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that
-||| run (the reads' ready terms, the writes' inserted queries, the writes' own target reads), then each read and each
-||| write planned against it with the seeks that plan made for it.
+||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that
+||| run (the reads' ready terms, the writes' inserted queries, the writes' own target reads), then each read and each||| write planned against it with the seeks that plan made for it.
 export
 planCatalogue : CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> Spelling
              -> Outcome (PlannedCatalogue ap)

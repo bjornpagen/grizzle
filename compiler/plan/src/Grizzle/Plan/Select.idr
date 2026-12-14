@@ -27,12 +27,12 @@ import Grizzle.Plan.Enumerate
 
 ||| The result of validating one join plan against its region.
 public export
-data Validation : (r : JoinRegion ip n) -> JoinPlan r -> Type where
+data Validation : (r : JoinRegion ip fv n) -> JoinPlan r -> Type where
   Valid : (0 ok : ValidLowering r p) -> Validation r p
   Invalid : (found : List1 Mismatch) -> Validation r p
 
 export
-validatePlan : (r : JoinRegion ip n) -> (p : JoinPlan r) -> Validation r p
+validatePlan : (r : JoinRegion ip fv n) -> (p : JoinPlan r) -> Validation r p
 validatePlan r p with (planMismatches r p) proof eq
   _ | [] = Valid (rewrite eq in Refl)
   _ | (m :: ms) = Invalid (m ::: ms)
@@ -50,8 +50,7 @@ data ProblemSpot = TopRegion | FenceRegion Nat
 ||| plan name and the re-rooted advice would name the wrong one); no output column.
 public export
 data ProblemFault
-  = FenceReadOutOfOrder ProblemSpot Nat
-  | FenceReadCount Nat Nat
+  = FenceReadCount Nat Nat
   | PlanNameTwice Bits32
   | OccurrenceTwice Bits32
   | FenceProvidersDiffer ProblemSpot Nat
@@ -87,23 +86,23 @@ data PlanRefusal
 -- The problem's own checks.
 
 ||| The fences a region reads, with the relation reading each.
-fenceReads : {n : Nat} -> JoinRegion ip n -> List (Fin n, Nat)
+fenceReads : {n : Nat} -> JoinRegion ip fv n -> List (Fin n, FenceSig, Nat)
 fenceReads r = concatMap (\i => case (index i r.rels).source of
-                                   FencedRel f => [(i, f)]
+                                   FencedRel sig f => [(i, sig, finToNat f)]
                                    _ => []) (everyRel n)
 
 ||| Every predicate ordinal a region applies.
-ordinalsOf : JoinRegion ip n -> List Nat
+ordinalsOf : JoinRegion ip fv n -> List Nat
 ordinalsOf r = map (.ord) (concatMap (\e => edgePreds e.pred) r.edges ++ map (.pred) r.locals ++ r.constants)
 
 ||| What a relation reads: an occurrence of its own, or fence `f`.
 data RelReads = OwnOccurrence Bits32 | ThroughFence Nat
 
-relReads : RelSource -> RelReads
+relReads : RelSource fv -> RelReads
 relReads (TableRel o _ _) = OwnOccurrence o
 relReads (ParamArrays o _) = OwnOccurrence o
 relReads (DeltaRows o _) = OwnOccurrence o
-relReads (FencedRel f) = ThroughFence f
+relReads (FencedRel _ f) = ThroughFence (finToNat f)
 relReads (ImportView o _ _) = OwnOccurrence o
 
 ||| Where each predicate is applied: its ordinal and the region (the top or a fence) whose plan applies it, as an edge,
@@ -113,10 +112,11 @@ export
 conjunctRegions : Problem ip -> List (Nat, ProblemSpot)
 conjunctRegions p =
   map (\k => (k, TopRegion)) (ordinalsOf p.top)
-  ++ concatMap (\kf => map (\k => (k, FenceRegion (fst kf))) (ordinalsOf (snd kf).region)) (zip (natsBelow (length p.fences)) p.fences)
+  ++ concatMap (\kf => map (\k => (k, FenceRegion (fst kf))) (ordinalsOf (snd kf).item.region))
+                (zip (natsBelow p.fenceCount) (teleItems p.fences))
 
-regionFaults : {n : Nat} -> List (Fence ip) -> ProblemSpot -> (below : Nat) -> JoinRegion ip n -> List ProblemFault
-regionFaults fs spot below r =
+regionFaults : {n : Nat} -> ProblemSpot -> JoinRegion ip fv n -> List ProblemFault
+regionFaults spot r =
   concatMap order (fenceReads r)
   ++ concatMap correlated r.edges
   ++ concatMap escapes (fenceReads r)
@@ -145,7 +145,7 @@ regionFaults fs spot below r =
     namesSubplan (SemijoinNonUniqueItem s) = any subplanTarget (sideTargets s)
     namesSubplan (NoGatherItem t) = subplanTarget t
 
-    importSubplans : (Nat, RegionRel ip n) -> List ProblemFault
+    importSubplans : (Nat, RegionRel ip fv n) -> List ProblemFault
     importSubplans (k, rr) = case rr.source of
       ImportView _ _ adv => if any namesSubplan adv then [ImportHasSubplans spot k] else []
       _ => []
@@ -165,15 +165,10 @@ regionFaults fs spot below r =
     firstNeeds : Fin n -> RelSet n
     firstNeeds rel = (index rel r.rels).accesses.neHead.needs
 
-    order : (Fin n, Nat) -> List ProblemFault
-    order (rel, f) =
-      if f < below
-        then case indexList f fs of
-               Found fence => case fence.kind of
-                 LateralOffsetZero => if isNone (firstNeeds rel) then [FenceProvidersDiffer spot (finToNat rel)] else []
-                 MaterializedCte => if isNone (firstNeeds rel) then [] else [FenceProvidersDiffer spot (finToNat rel)]
-               Missing => [FenceProvidersDiffer spot (finToNat rel)]
-        else [FenceReadOutOfOrder spot f]
+    order : (Fin n, FenceSig, Nat) -> List ProblemFault
+    order (rel, sig, _) = case sig.kind of
+      LateralOffsetZero => if isNone (firstNeeds rel) then [FenceProvidersDiffer spot (finToNat rel)] else []
+      MaterializedCte => if isNone (firstNeeds rel) then [] else [FenceProvidersDiffer spot (finToNat rel)]
 
     correlated : Edge n -> List ProblemFault
     correlated e = case (e.kind, e.pred) of
@@ -182,39 +177,38 @@ regionFaults fs spot below r =
       (_, LateralReference) => [SemijoinUncorrelated spot 0]
 
     ||| A lateral fence on a semijoin's or antijoin's inner side reads only relations of that side.
-    escapes : (Fin n, Nat) -> List ProblemFault
-    escapes (rel, f) = case indexList f fs of
-      Found fence => case fence.kind of
-        LateralOffsetZero =>
-          let ps = firstNeeds rel in
-          if all (\e => orB (e.kind == JoinInner) (orB (not (member rel e.right)) (subsetOf ps e.right))) r.edges
-            then [] else [LateralEscapesExists spot (finToNat rel)]
-        MaterializedCte => []
-      Missing => []
+    escapes : (Fin n, FenceSig, Nat) -> List ProblemFault
+    escapes (rel, sig, _) = case sig.kind of
+      LateralOffsetZero =>
+        let ps = firstNeeds rel in
+        if all (\e => orB (e.kind == JoinInner) (orB (not (member rel e.right)) (subsetOf ps e.right))) r.edges
+          then [] else [LateralEscapesExists spot (finToNat rel)]
+      MaterializedCte => []
 
 ||| Every fault of a problem: each region's own, each fence read by exactly one region, plan names distinct, an output.
 problemFaults : Problem ip -> RegionSql -> List ProblemFault
 problemFaults p sql =
-  let fenceFaults = concatMap (\kf => regionFaults p.fences (FenceRegion (fst kf)) (fst kf) (snd kf).region)
-                              (zip (natsBelow (length p.fences)) p.fences)
-      topFaults = regionFaults p.fences TopRegion (length p.fences) p.top
-      reads = concatMap (\f => map snd (fenceReads f.region)) p.fences ++ map snd (fenceReads p.top)
+  let fences = teleItems p.fences
+      fenceFaults = concatMap (\kf => regionFaults (FenceRegion (fst kf)) (snd kf).item.region)
+                              (zip (natsBelow p.fenceCount) fences)
+      topFaults = regionFaults TopRegion p.top
+      reads = concatMap (\f => map (\x => snd (snd x)) (fenceReads f.item.region)) fences ++ map (\x => snd (snd x)) (fenceReads p.top)
       counts = concatMap (\k => let c = length (filter (== k) reads) in if c == 1 then [] else [FenceReadCount k c])
-                         (natsBelow (length p.fences))
-      names = map (.name) p.fences
+                         (natsBelow p.fenceCount)
+      names = map (\f => f.item.name) fences
       twice = map PlanNameTwice (nub (filter (\nm => length (filter (== nm) names) > 1) names))
-      occs = occurrencesOf p.top ++ concatMap (\f => occurrencesOf f.region) p.fences
+      occs = occurrencesOf p.top ++ concatMap (\f => occurrencesOf f.item.region) fences
       occTwice = map OccurrenceTwice (nub (filter (\o => length (filter (== o) occs) > 1) occs))
       output = if isNil sql.select then [NoOutputColumns TopRegion] else []
    in fenceFaults ++ topFaults ++ counts ++ twice ++ occTwice ++ output
   where
-    occurrencesOf : {0 w : Nat} -> JoinRegion ip w -> List Bits32
+    occurrencesOf : {0 lv, w : Nat} -> JoinRegion ip lv w -> List Bits32
     occurrencesOf r = concatMap (\rr => case rr.source of
                                           TableRel o _ _ => [o]
                                           ParamArrays o _ => [o]
                                           DeltaRows o _ => [o]
                                           ImportView o _ _ => [o]
-                                          FencedRel _ => []) (toList r.rels)
+                                          FencedRel _ _ => []) (toList r.rels)
 
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -222,7 +216,7 @@ problemFaults p sql =
 
 ||| A candidate's finished form: a sort to the wanted order when its plan does not deliver it (n log n over its rows,
 ||| one more pass and one more materialization over unbounded rows, super-linear over rows above N).
-finish : (r : JoinRegion ip n) -> Cand r -> (TopSort n, PlanCost)
+finish : (r : JoinRegion ip fv n) -> Cand r -> (TopSort n, PlanCost)
 finish r c =
   case (isOrderPrefix r.want c.ordering, r.want) of
     (True, _) => (Unsorted, c.cost)
@@ -242,7 +236,7 @@ finish r c =
 ||| The frontier of a region's finished candidates: each complete plan's cost after `finish`, kept unless another's
 ||| dominates it (Plan.Enumerate.costDominates). Every complete plan of a region may stand for any other above it (a
 ||| fence's scan delivers no order and reads nothing of its plan but its cost), so the root is one class.
-finishedFrontier : (r : JoinRegion ip n) -> List (Cand r) -> List (Cand r, PlanCost)
+finishedFrontier : (r : JoinRegion ip fv n) -> List (Cand r) -> List (Cand r, PlanCost)
 finishedFrontier r = foldl keep []
   where
     keep : List (Cand r, PlanCost) -> Cand r -> List (Cand r, PlanCost)
@@ -253,9 +247,9 @@ finishedFrontier r = foldl keep []
 
 ||| One alternative of a region's frontier: its plan, of that region, and the alternative each fence it reads takes.
 public export
-record Alternative {0 ip : IndexPlan} (r : JoinRegion ip n) where
+record Alternative {0 ip : IndexPlan} (r : JoinRegion ip fv n) where
   constructor MkAlternative
-  chosen : RegionPlan ip n
+  chosen : RegionPlan ip fv n
   0 isOf : chosen.region = r
   choice : List (Nat, Nat)
 
@@ -267,7 +261,7 @@ leastOf costOf (x ::: xs) = foldl (\b, y => if compareCost (costOf y) (costOf b)
 ||| frontier of its finished plans, each plan's rows, order and cost recomputed from the plan itself
 ||| (Plan.Enumerate.candOf) and the plan validated.
 export
-planAlternatives : {n : Nat} -> ProblemSpot -> (r : JoinRegion ip n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> List (List PlanCost) -> Either PlanRefusal (List1 (Alternative r))
+planAlternatives : {n : Nat} -> ProblemSpot -> (r : JoinRegion ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> Either PlanRefusal (List1 (Alternative r))
 planAlternatives spot r fits fenceAlts =
   case finishedFrontier r (dphyp r fits fenceAlts) of
     [] => Left (NoCompletePlan spot)
@@ -298,36 +292,36 @@ planAlternatives spot r fits fenceAlts =
           (_, Left why) => Left why
 
 ||| A fence's frontier: each alternative's plan and the alternatives of the fences below it that it reads.
-record FenceAlts (0 ip : IndexPlan) where
+record FenceAlts (0 ip : IndexPlan) (lv : Nat) where
   constructor MkFenceAlts
-  fence : Fence ip
-  alts : List1 (RegionPlan ip fence.width, List (Nat, Nat))
+  fence : Fence ip lv
+  alts : List1 (RegionPlan ip lv fence.width, List (Nat, Nat))
 
-||| Plan every fence of a problem in order, each reading only fences below it, as its frontier.
-planFences : List (Fence ip) -> Either PlanRefusal (List (FenceAlts ip))
-planFences fs = go 0 fs []
-  where
-    go : Nat -> List (Fence ip) -> List (FenceAlts ip) -> Either PlanRefusal (List (FenceAlts ip))
-    go _ [] done = Right (reverse done)
-    go k (f :: rest) done =
-      case planAlternatives (FenceRegion k) f.region f.fits (map (\fa => map (\a => (fst a).cost) (forget fa.alts)) (reverse done)) of
-        Left why => Left why
-        Right as => go (S k) rest (MkFenceAlts f (map (\a => (a.chosen, a.choice)) as) :: done)
+||| Each fence's frontier costs, by its position.
+altCosts : Tele (FenceAlts ip) k -> Vect k (List PlanCost)
+altCosts Lin = []
+altCosts (t :< fa) = snoc (altCosts t) (map (\a => (fst a).cost) (forget fa.alts))
+
+||| Plan every fence of a problem in order, each reading only fences before it, as its frontier.
+planFences : {k : Nat} -> Tele (Fence ip) k -> Either PlanRefusal (Tele (FenceAlts ip) k)
+planFences Lin = Right Lin
+planFences {k = S j} (t :< f) = case planFences t of
+  Left why => Left why
+  Right fas => case planAlternatives (FenceRegion j) f.region f.fits (altCosts fas) of
+    Left why => Left why
+    Right as => Right (fas :< MkFenceAlts f (map (\a => (a.chosen, a.choice)) as))
 
 ||| Each fence's plan under a top alternative's choice: fences resolved from the last down (each is read only by a
-||| region above it, already resolved), each taking the alternative its reader chose and adding that alternative's own
+||| region after it, already resolved), each taking the alternative its reader chose and adding that alternative's own
 ||| choices.
-resolveFences : List (FenceAlts ip) -> List (Nat, Nat) -> Either PlanRefusal (List (FencePlan ip))
-resolveFences fas topChoice = go (reverse (zip (natsBelow (length fas)) fas)) topChoice []
-  where
-    go : List (Nat, FenceAlts ip) -> List (Nat, Nat) -> List (FencePlan ip) -> Either PlanRefusal (List (FencePlan ip))
-    go [] _ done = Right done
-    go ((k, fa) :: rest) choice done =
-      case map snd (filter (\fj => fst fj == k) choice) of
-        [j] => case indexList j (forget fa.alts) of
-          Found (rp, below) => go rest (below ++ choice) (MkFencePlan fa.fence rp :: done)
-          Missing => Left (NoCompletePlan (FenceRegion k))
-        _ => Left (NoCompletePlan (FenceRegion k))
+resolveFences : {k : Nat} -> Tele (FenceAlts ip) k -> List (Nat, Nat) -> Either PlanRefusal (Tele (FencePlan ip) k)
+resolveFences Lin _ = Right Lin
+resolveFences {k = S j} (t :< fa) choice =
+  case map snd (filter (\fj => fst fj == j) choice) of
+    [ix] => case indexList ix (forget fa.alts) of
+      Found (rp, below) => map (\ps => ps :< MkFencePlan fa.fence rp) (resolveFences t (below ++ choice))
+      Missing => Left (NoCompletePlan (FenceRegion j))
+    _ => Left (NoCompletePlan (FenceRegion j))
 
 ||| A problem planned, with the fact that its top region is the problem's.
 public export
@@ -347,16 +341,16 @@ planProblem p sql =
       case planFences p.fences of
         Left why => Left why
         Right fas =>
-          case planAlternatives TopRegion p.top p.topFits (map (\fa => map (\a => (fst a).cost) (forget fa.alts)) fas) of
+          case planAlternatives TopRegion p.top p.topFits (altCosts fas) of
             Left why => Left why
             Right tops => withFences fas tops
   where
-    one : List (FenceAlts ip) -> Alternative p.top -> Either PlanRefusal (PlannedProblem p)
+    one : Tele (FenceAlts ip) p.fenceCount -> Alternative p.top -> Either PlanRefusal (PlannedProblem p)
     one fas a = case resolveFences fas a.choice of
       Left why => Left why
       Right fps => Right (MkPlannedProblem (MkProblemPlan a.chosen (cong (.output) a.isOf) sql fps) (cong (.rowsKind) a.isOf))
 
-    withFences : List (FenceAlts ip) -> List1 (Alternative p.top) -> Either PlanRefusal (List1 (PlannedProblem p))
+    withFences : Tele (FenceAlts ip) p.fenceCount -> List1 (Alternative p.top) -> Either PlanRefusal (List1 (PlannedProblem p))
     withFences fas (x ::: xs) = case (one fas x, rest xs) of
         (Right a, Right as) => Right (a ::: as)
         (Left why, _) => Left why
@@ -446,7 +440,7 @@ selectArms h arms order rk d =
                               (unionSortOf (unionKind rk) order)
               best = leastOf finalCost combos
               planned = fst best
-              names = concatMap (\np => fst np :: map (\fp => fp.fence.name) (snd np).fences) (forget planned)
+              names = concatMap (\np => fst np :: map (\t => t.item.fence.name) (teleItems (snd np).fences)) (forget planned)
            in case filter (\nm => length (filter (== nm) names) > 1) names of
                 (nm :: _) => Left (ProblemMalformed (PlanNameTwice nm ::: []))
                 [] => Right (MkPlanEntry (UnionArms planned order rk) bound (finalCost best) d)
@@ -522,19 +516,19 @@ widen a b =
 
 ||| A region seen wide. Built by its constructor, so its output heading and rows kind are the region's own by
 ||| definition.
-widenRegion : String -> JoinRegion ip n -> JoinRegion ip n
+widenRegion : String -> JoinRegion ip fv n -> JoinRegion ip fv n
 widenRegion a r =
   MkJoinRegion r.output (\s, q => widen a (r.rowsOf s q)) r.rels r.edges r.locals r.constants r.want r.limit r.rowsKind
 
 widenProblem : String -> Problem ip -> Problem ip
-widenProblem a p = MkProblem (widenRegion a p.top) p.topFits (map (\f => MkFence f.kind f.name (widenRegion a f.region) f.fits f.exposes) p.fences)
+widenProblem a p = MkProblem (widenRegion a p.top) p.topFits (teleMap (\f => MkFence f.kind f.name (widenRegion a f.region) f.fits f.exposes) p.fences)
 
 ||| An entry's plans' structural codes (each fence's and the top's, with what runs above each).
 codeOf : PlanEntry ip h -> List Nat
-codeOf e = concatMap (\ap => concatMap (\fp => regionCode fp.chosen) (snd ap).fences ++ regionCode (snd ap).top)
+codeOf e = concatMap (\ap => concatMap (\t => regionCode t.item.chosen) (teleItems (snd ap).fences) ++ regionCode (snd ap).top)
                      (problemsOf e.node)
   where
-    regionCode : {0 w : Nat} -> RegionPlan ip w -> List Nat
+    regionCode : {0 w : Nat} -> RegionPlan ip fv w -> List Nat
     regionCode rp = planCode rp.plan ++ (case rp.sort of
                                            Unsorted => [0]
                                            SortTo _ => [1])

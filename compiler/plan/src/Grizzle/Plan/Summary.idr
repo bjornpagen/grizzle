@@ -65,7 +65,7 @@ scanText DeltaScan = "Function Scan on unnest"
 scanText FencedScan = "Subquery or CTE Scan"
 scanText ViewScan = "Subquery Scan on an export view"
 
-planLines : (r : JoinRegion ip n) -> String -> JoinPlan r -> List String
+planLines : (r : JoinRegion ip fv n) -> String -> JoinPlan r -> List String
 planLines r pad (Scan k ak) = [pad ++ scanText (accessOf r k ak).access.scan ++ " (relation " ++ show (finToNat k) ++ ")"]
 planLines r pad (Join m sh _ o i) =
   (pad ++ methodText m ++ shapeText sh) :: (planLines r (pad ++ "  ") o ++ planLines r (pad ++ "  ") i)
@@ -89,6 +89,6 @@ planSummary e =
       let head = case arm of
                    NoArm => []
                    ArmNamed nm => ["Append arm q_" ++ show nm ++ ":"]
-          fenceLines = concatMap (\fp => ("q_" ++ show fp.fence.name ++ ":") :: planLines fp.chosen.region "  " fp.chosen.plan)
-                                 pp.fences
+          fenceLines = concatMap (\t => ("q_" ++ show t.item.fence.name ++ ":") :: planLines t.item.chosen.region "  " t.item.chosen.plan)
+                                 (teleItems pp.fences)
        in head ++ fenceLines ++ planLines pp.top.region "" pp.top.plan
