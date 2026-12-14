@@ -353,6 +353,8 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/pg/run/runtime.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/pg/run/replication-fence.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/run/replication-fence.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/axioms/pg-axioms.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/axioms/pg-axioms.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "packages/oracle/src/matrix/qti.ts", phrase: "unit", why: unitWord },
 	{
 		file: "packages/oracle/src/matrix/qti.ts",
