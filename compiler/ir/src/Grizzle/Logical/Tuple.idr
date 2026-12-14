@@ -29,8 +29,8 @@ mutual
     LocalCol : RowLocal (ECol r c)
     LocalLit : RowLocal (ELit t v)
     LocalApply : (0 immutable : fnVolatility f = Immutable) -> ArgsLocal as -> RowLocal (EApply f as)
-    LocalAnd : RowLocal x -> ListLocal xs -> RowLocal (EAnd x xs)
-    LocalOr : RowLocal x -> ListLocal xs -> RowLocal (EOr x xs)
+    LocalAnd : RowLocal x -> RowLocal y -> ListLocal ys -> RowLocal (EAnd x y ys)
+    LocalOr : RowLocal x -> RowLocal y -> ListLocal ys -> RowLocal (EOr x y ys)
     LocalNot : RowLocal x -> RowLocal (ENot x)
     LocalCond : RowLocal c -> RowLocal a -> RowLocal b -> RowLocal (ECond c a b)
     LocalIn : RowLocal x -> RowLocal (EIn x v vs)
@@ -84,14 +84,16 @@ mutual
     _ | Immutable = case argsLocal as of
       Right ok => IsRowLocal (LocalApply immutable ok)
       Left why => NotRowLocal why
-  rowLocal (EAnd x xs) = case (rowLocal x, listLocal xs) of
-    (IsRowLocal a, Right b) => IsRowLocal (LocalAnd a b)
-    (NotRowLocal why, _) => NotRowLocal why
-    (_, Left why) => NotRowLocal why
-  rowLocal (EOr x xs) = case (rowLocal x, listLocal xs) of
-    (IsRowLocal a, Right b) => IsRowLocal (LocalOr a b)
-    (NotRowLocal why, _) => NotRowLocal why
-    (_, Left why) => NotRowLocal why
+  rowLocal (EAnd x y ys) = case (rowLocal x, rowLocal y, listLocal ys) of
+    (IsRowLocal a, IsRowLocal b, Right c) => IsRowLocal (LocalAnd a b c)
+    (NotRowLocal why, _, _) => NotRowLocal why
+    (_, NotRowLocal why, _) => NotRowLocal why
+    (_, _, Left why) => NotRowLocal why
+  rowLocal (EOr x y ys) = case (rowLocal x, rowLocal y, listLocal ys) of
+    (IsRowLocal a, IsRowLocal b, Right c) => IsRowLocal (LocalOr a b c)
+    (NotRowLocal why, _, _) => NotRowLocal why
+    (_, NotRowLocal why, _) => NotRowLocal why
+    (_, _, Left why) => NotRowLocal why
   rowLocal (ENot x) = case rowLocal x of
     IsRowLocal a => IsRowLocal (LocalNot a)
     NotRowLocal why => NotRowLocal why

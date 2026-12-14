@@ -42,7 +42,7 @@ record ClaimEq where
 
 mutual
   conjunctsOf : Expr ctx TyBool -> List (Expr ctx TyBool)
-  conjunctsOf (EAnd a as) = conjunctsOf a ++ conjuncts as
+  conjunctsOf (EAnd a b bs) = conjunctsOf a ++ conjunctsOf b ++ conjuncts bs
   conjunctsOf e = [e]
 
   ||| A conjunction's conjuncts, nested `and`s flattened.

@@ -93,8 +93,8 @@ mutual
   colsOf (ECol _ c) = [colPos c]
   colsOf (EApply _ as) = argCols as
   colsOf (ECall _ _ as) = namedCols as
-  colsOf (EAnd x xs) = colsOf x ++ listCols xs
-  colsOf (EOr x xs) = colsOf x ++ listCols xs
+  colsOf (EAnd x y ys) = colsOf x ++ colsOf y ++ listCols ys
+  colsOf (EOr x y ys) = colsOf x ++ colsOf y ++ listCols ys
   colsOf (ENot x) = colsOf x
   colsOf (ECond c a b) = colsOf c ++ colsOf a ++ colsOf b
   colsOf (EIn x _ _) = colsOf x

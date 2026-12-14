@@ -690,10 +690,10 @@ mutual
       andThen (comparedAt env (cmpOf op) l' r') (\t => mapOutcome (Typed . MkAnyExpr TyBool) (compareAtTy (cmpOf op) t l' r')))
   inferRaw env ctx (ExprAnd (MkNonEmpty x xs)) =
     let at = under env [AtKey "args"] in
-    mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (EAnd x' xs'))) (both (boolTerm (under at [AtIndex 0]) ctx x) (boolList at 1 ctx xs))
+    mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (conjoin (x' :: xs')))) (both (boolTerm (under at [AtIndex 0]) ctx x) (boolList at 1 ctx xs))
   inferRaw env ctx (ExprOr (MkNonEmpty x xs)) =
     let at = under env [AtKey "args"] in
-    mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (EOr x' xs'))) (both (boolTerm (under at [AtIndex 0]) ctx x) (boolList at 1 ctx xs))
+    mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (disjoin (MkNonEmpty x' xs')))) (both (boolTerm (under at [AtIndex 0]) ctx x) (boolList at 1 ctx xs))
   inferRaw env ctx (ExprNot x) = mapOutcome (\x' => Typed (MkAnyExpr TyBool (ENot x'))) (boolTerm (under env [AtKey "arg"]) ctx x)
   -- Each arm is read where its guard holds (the condition where it is taken, Computed.guardsOf): an integer arm whose
   -- values there all lie within the other's integer type is narrowed to it (`position - 1` where `position` is not 0 is
@@ -709,7 +709,7 @@ mutual
                   (both (inferRaw (under env [AtKey "low"]) ctx lo) (inferRaw (under env [AtKey "high"]) ctx hi))) (\(x', lo', hi') =>
       let t = unifyTy (env.resolver) [x', lo', hi'] in
       andThen (compareAtTy CmpGe t x' lo') (\a =>
-        mapOutcome (\b => Typed (MkAnyExpr TyBool (EAnd a [b]))) (compareAtTy CmpLe t x' hi')))
+        mapOutcome (\b => Typed (MkAnyExpr TyBool (EAnd a b []))) (compareAtTy CmpLe t x' hi')))
   inferRaw env ctx (ExprIn x (MkNonEmpty v vs)) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
     let t = termTy (env.resolver) x' in
     andThen (termAt t x') (\e => andThen (valueAt (env.resolver) t v) (\l =>
@@ -879,10 +879,7 @@ typeRowPredicate r f h c at (MkNonEmpty x xs) =
       conj : Nat -> ExprDesc -> Outcome (Expr [h] TyBool)
       conj i d = typeTerm (under env [AtIndex i]) [h] TyBool d
   in andThen (both (conj 0 x) (outcomeList (\(i, d) => conj i d) (zip [1 .. length xs] xs))) (\(p, ps) =>
-       let pred = the (Expr [h] TyBool) (case ps of
-                    [] => p
-                    _ => EAnd p ps) in
-       case tupleCheck c at pred of
+       case tupleCheck c at (conjoin (p :: ps)) of
          Right tc => Done tc
          Left why => Refused (MkNonEmpty (MkRefusal (InDescription at) (f.foreignLeaf why)) []))
 

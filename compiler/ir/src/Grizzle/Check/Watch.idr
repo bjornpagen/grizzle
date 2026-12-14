@@ -48,8 +48,8 @@ mutual
   exprForeign ETransactionTime = [AtClock]
   exprForeign (EApply _ as) = argsForeign as
   exprForeign (ECall f _ as) = Calls f :: namedForeign as
-  exprForeign (EAnd x xs) = exprForeign x ++ listForeign xs
-  exprForeign (EOr x xs) = exprForeign x ++ listForeign xs
+  exprForeign (EAnd x y ys) = exprForeign x ++ exprForeign y ++ listForeign ys
+  exprForeign (EOr x y ys) = exprForeign x ++ exprForeign y ++ listForeign ys
   exprForeign (ENot x) = exprForeign x
   exprForeign (ECond c a b) = exprForeign c ++ exprForeign a ++ exprForeign b
   exprForeign (EIn x _ _) = exprForeign x

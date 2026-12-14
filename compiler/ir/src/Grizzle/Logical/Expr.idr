@@ -169,7 +169,8 @@ Eq Literal where
 mutual
   ||| A scalar term over a row context. Comparisons, arithmetic, casts and every other scalar function are one
   ||| constructor, EApply over the registry's ScalarFn; conjunction and disjunction are n-ary (a set of conjuncts is
-  ||| what the closure and the predicate placement read).
+  ||| what the closure and the predicate placement read), of two operands or more: a conjunction of one is its operand,
+  ||| so it has one form (`conjoin`, `disjoin`).
   public export
   data Expr : List Heading -> ScalarTy -> Type where
     ECol : RowIx ctx h -> ColIx h tp -> Expr ctx tp
@@ -182,8 +183,8 @@ mutual
     EApply : (f : ScalarFn) -> Args ctx (paramList (scalarSig f)) -> Expr ctx (sigReturn (scalarSig f))
     ||| A declared function of scalar result, its arguments by name.
     ECall : (fn : String) -> (tp : ScalarTy) -> NamedArgs ctx -> Expr ctx tp
-    EAnd : Expr ctx TyBool -> List (Expr ctx TyBool) -> Expr ctx TyBool
-    EOr : Expr ctx TyBool -> List (Expr ctx TyBool) -> Expr ctx TyBool
+    EAnd : Expr ctx TyBool -> Expr ctx TyBool -> List (Expr ctx TyBool) -> Expr ctx TyBool
+    EOr : Expr ctx TyBool -> Expr ctx TyBool -> List (Expr ctx TyBool) -> Expr ctx TyBool
     ENot : Expr ctx TyBool -> Expr ctx TyBool
     ||| A total conditional: both arms are always typed and present.
     ECond : Expr ctx TyBool -> Expr ctx tp -> Expr ctx tp -> Expr ctx tp
@@ -227,8 +228,8 @@ exprTy (ELit t _) = t
 exprTy ETransactionTime = TyTimestamp
 exprTy (EApply f _) = sigReturn (scalarSig f)
 exprTy (ECall _ t _) = t
-exprTy (EAnd _ _) = TyBool
-exprTy (EOr _ _) = TyBool
+exprTy (EAnd _ _ _) = TyBool
+exprTy (EOr _ _ _) = TyBool
 exprTy (ENot _) = TyBool
 exprTy (ECond _ a _) = exprTy a
 exprTy (EIn _ _ _) = TyBool
@@ -327,8 +328,8 @@ mutual
       else "a" :: tok (fnKey (FnAtBase q b)) :: argsKey n as acc
   keyParts n (EApply f as) acc = "a" :: tok (fnKey f) :: argsKey n as acc
   keyParts n (ECall nm t as) acc = "f" :: tok nm :: tyTok n t :: namedKey n as acc
-  keyParts n (EAnd x xs) acc = "&" :: natTok (length xs) :: keyParts n x (listKey n xs acc)
-  keyParts n (EOr x xs) acc = "|" :: natTok (length xs) :: keyParts n x (listKey n xs acc)
+  keyParts n (EAnd x y ys) acc = "&" :: natTok (S (length ys)) :: keyParts n x (keyParts n y (listKey n ys acc))
+  keyParts n (EOr x y ys) acc = "|" :: natTok (S (length ys)) :: keyParts n x (keyParts n y (listKey n ys acc))
   keyParts n (ENot x) acc = "!" :: keyParts n x acc
   keyParts n (ECond c a b) acc = "?" :: keyParts n c (keyParts n a (keyParts n b acc))
   keyParts n (EIn x v vs) acc =
@@ -434,11 +435,11 @@ valuesCount vs = next vs
 ||| The conjuncts of a predicate, nested conjunctions flattened (a selection is a set of conjuncts).
 export
 conjuncts : Expr ctx TyBool -> List (Expr ctx TyBool)
-conjuncts (EAnd x xs) = conjuncts x ++ flat xs
+conjuncts (EAnd x y ys) = conjuncts x ++ conjuncts y ++ flat ys
   where
     flat : List (Expr ctx TyBool) -> List (Expr ctx TyBool)
     flat [] = []
-    flat (y :: ys) = conjuncts y ++ flat ys
+    flat (z :: zs) = conjuncts z ++ flat zs
 conjuncts e = [e]
 
 ||| The predicate of a list of conjuncts: true for none, the conjunct itself for one.
@@ -446,7 +447,7 @@ export
 conjoin : List (Expr ctx TyBool) -> Expr ctx TyBool
 conjoin [] = ELit TyBool (LitBool True)
 conjoin [x] = x
-conjoin (x :: xs) = EAnd x xs
+conjoin (x :: y :: ys) = EAnd x y ys
 
 ||| A predicate that is a constant: true, false, or not a constant.
 export
@@ -465,7 +466,7 @@ exprNot x = ENot x
 export
 disjoin : NonEmpty (Expr ctx TyBool) -> Expr ctx TyBool
 disjoin (MkNonEmpty x []) = x
-disjoin (MkNonEmpty x xs) = EOr x xs
+disjoin (MkNonEmpty x (y :: ys)) = EOr x y ys
 
 mutual
   ||| Every (row position, field position) a term reads, in reading order, repeats kept.
@@ -478,8 +479,8 @@ mutual
   exprCols ETransactionTime = []
   exprCols (EApply _ as) = argsCols as
   exprCols (ECall _ _ as) = namedCols as
-  exprCols (EAnd x xs) = exprCols x ++ listCols xs
-  exprCols (EOr x xs) = exprCols x ++ listCols xs
+  exprCols (EAnd x y ys) = exprCols x ++ exprCols y ++ listCols ys
+  exprCols (EOr x y ys) = exprCols x ++ exprCols y ++ listCols ys
   exprCols (ENot x) = exprCols x
   exprCols (ECond c a b) = exprCols c ++ exprCols a ++ exprCols b
   exprCols (EIn x _ _) = exprCols x
@@ -522,8 +523,8 @@ mutual
   exprMask ETransactionTime = maskEmpty
   exprMask (EApply _ as) = argsMask as
   exprMask (ECall _ _ as) = namedMask as
-  exprMask (EAnd x xs) = maskUnion (exprMask x) (listMask xs)
-  exprMask (EOr x xs) = maskUnion (exprMask x) (listMask xs)
+  exprMask (EAnd x y ys) = maskUnion (exprMask x) (maskUnion (exprMask y) (listMask ys))
+  exprMask (EOr x y ys) = maskUnion (exprMask x) (maskUnion (exprMask y) (listMask ys))
   exprMask (ENot x) = exprMask x
   exprMask (ECond c a b) = maskUnion (exprMask c) (maskUnion (exprMask a) (exprMask b))
   exprMask (EIn x _ _) = exprMask x
@@ -603,8 +604,8 @@ mutual
   thinExpr _ ETransactionTime = ETransactionTime
   thinExpr t (EApply f as) = EApply f (thinArgs t as)
   thinExpr t (ECall n tp as) = ECall n tp (thinNamed t as)
-  thinExpr t (EAnd x xs) = EAnd (thinExpr t x) (thinList t xs)
-  thinExpr t (EOr x xs) = EOr (thinExpr t x) (thinList t xs)
+  thinExpr t (EAnd x y ys) = EAnd (thinExpr t x) (thinExpr t y) (thinList t ys)
+  thinExpr t (EOr x y ys) = EOr (thinExpr t x) (thinExpr t y) (thinList t ys)
   thinExpr t (ENot x) = ENot (thinExpr t x)
   thinExpr t (ECond c a b) = ECond (thinExpr t c) (thinExpr t a) (thinExpr t b)
   thinExpr t (EIn x v vs) = EIn (thinExpr t x) v vs
@@ -680,11 +681,11 @@ mutual
   strengthenExpr t (ECall n tp as) = case strengthenNamed t as of
     StrongNamed as' => Strong (ECall n tp as')
     NamedReadDropped => ReadsDropped
-  strengthenExpr t (EAnd x xs) = case (strengthenExpr t x, strengthenList t xs) of
-    (Strong x', StrongList xs') => Strong (EAnd x' xs')
+  strengthenExpr t (EAnd x y ys) = case (strengthenExpr t x, strengthenExpr t y, strengthenList t ys) of
+    (Strong x', Strong y', StrongList ys') => Strong (EAnd x' y' ys')
     _ => ReadsDropped
-  strengthenExpr t (EOr x xs) = case (strengthenExpr t x, strengthenList t xs) of
-    (Strong x', StrongList xs') => Strong (EOr x' xs')
+  strengthenExpr t (EOr x y ys) = case (strengthenExpr t x, strengthenExpr t y, strengthenList t ys) of
+    (Strong x', Strong y', StrongList ys') => Strong (EOr x' y' ys')
     _ => ReadsDropped
   strengthenExpr t (ENot x) = case strengthenExpr t x of
     Strong x' => Strong (ENot x')
@@ -867,8 +868,8 @@ mutual
   substExpr _ ETransactionTime = ETransactionTime
   substExpr s (EApply f as) = EApply f (substArgs s as)
   substExpr s (ECall n t as) = ECall n t (substNamed s as)
-  substExpr s (EAnd x xs) = EAnd (substExpr s x) (substList s xs)
-  substExpr s (EOr x xs) = EOr (substExpr s x) (substList s xs)
+  substExpr s (EAnd x y ys) = EAnd (substExpr s x) (substExpr s y) (substList s ys)
+  substExpr s (EOr x y ys) = EOr (substExpr s x) (substExpr s y) (substList s ys)
   substExpr s (ENot x) = ENot (substExpr s x)
   substExpr s (ECond c a b) = ECond (substExpr s c) (substExpr s a) (substExpr s b)
   substExpr s (EIn x v vs) = EIn (substExpr s x) v vs

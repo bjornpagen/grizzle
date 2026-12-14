@@ -126,8 +126,8 @@ mutual
       _ => ([], [])
     else ([], [])
   guardsOf (ENot x) = let (h, f) = guardsOf x in (f, h)
-  guardsOf (EAnd x xs) = (fst (guardsOf x) ++ holdsAll xs, [])
-  guardsOf (EOr x xs) = ([], snd (guardsOf x) ++ failsAll xs)
+  guardsOf (EAnd x y ys) = (fst (guardsOf x) ++ fst (guardsOf y) ++ holdsAll ys, [])
+  guardsOf (EOr x y ys) = ([], snd (guardsOf x) ++ snd (guardsOf y) ++ failsAll ys)
   guardsOf _ = ([], [])
 
   holdsAll : List (Expr ctx TyBool) -> Guards
@@ -156,8 +156,8 @@ mutual
         unproved = map (MkUnproved (fnKey f)) (filter (not . proved facts result) (fnPreconditions f)) in
     (MkArgFact (clampTo (sigReturn (scalarSig f)) result) False, inner ++ unproved)
   factOf env (ECall _ t as) = (MkArgFact (tyInterval t) False, namedUnproved env as)
-  factOf env (EAnd x xs) = (MkArgFact unbounded False, snd (factOf env x) ++ listUnproved env xs)
-  factOf env (EOr x xs) = (MkArgFact unbounded False, snd (factOf env x) ++ listUnproved env xs)
+  factOf env (EAnd x y ys) = (MkArgFact unbounded False, snd (factOf env x) ++ snd (factOf env y) ++ listUnproved env ys)
+  factOf env (EOr x y ys) = (MkArgFact unbounded False, snd (factOf env x) ++ snd (factOf env y) ++ listUnproved env ys)
   factOf env (ENot x) = (MkArgFact unbounded False, snd (factOf env x))
   factOf env (ECond c a b) =
     let (_, uc) = factOf env c
@@ -204,8 +204,8 @@ mutual
   fnsOf : Expr ctx t -> List ScalarFn
   fnsOf (EApply f as) = f :: argsFns as
   fnsOf (ECall _ _ as) = namedFns as
-  fnsOf (EAnd x xs) = fnsOf x ++ listFns xs
-  fnsOf (EOr x xs) = fnsOf x ++ listFns xs
+  fnsOf (EAnd x y ys) = fnsOf x ++ fnsOf y ++ listFns ys
+  fnsOf (EOr x y ys) = fnsOf x ++ fnsOf y ++ listFns ys
   fnsOf (ENot x) = fnsOf x
   fnsOf (ECond c a b) = fnsOf c ++ fnsOf a ++ fnsOf b
   fnsOf (EIn x _ _) = fnsOf x

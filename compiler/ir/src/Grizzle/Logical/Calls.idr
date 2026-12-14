@@ -29,8 +29,8 @@ mutual
   exprCallsOnto ETransactionTime acc = acc
   exprCallsOnto (EApply _ as) acc = argsCallsOnto as acc
   exprCallsOnto (ECall fn _ as) acc = fn :: namedCallsOnto as acc
-  exprCallsOnto (EAnd x xs) acc = exprCallsOnto x (listCallsOnto xs acc)
-  exprCallsOnto (EOr x xs) acc = exprCallsOnto x (listCallsOnto xs acc)
+  exprCallsOnto (EAnd x y ys) acc = exprCallsOnto x (exprCallsOnto y (listCallsOnto ys acc))
+  exprCallsOnto (EOr x y ys) acc = exprCallsOnto x (exprCallsOnto y (listCallsOnto ys acc))
   exprCallsOnto (ENot x) acc = exprCallsOnto x acc
   exprCallsOnto (ECond c a b) acc = exprCallsOnto c (exprCallsOnto a (exprCallsOnto b acc))
   exprCallsOnto (EIn x _ _) acc = exprCallsOnto x acc

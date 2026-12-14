@@ -84,8 +84,8 @@ mutual
   effectsOf ETransactionTime = Pure
   effectsOf (EApply f as) = joinEffects (raisesUnless (leakproofFn f)) (argsEffects as)
   effectsOf (ECall _ _ _) = CallsFunction
-  effectsOf (EAnd x xs) = joinEffects (effectsOf x) (listEffects xs)
-  effectsOf (EOr x xs) = joinEffects (effectsOf x) (listEffects xs)
+  effectsOf (EAnd x y ys) = joinEffects (effectsOf x) (joinEffects (effectsOf y) (listEffects ys))
+  effectsOf (EOr x y ys) = joinEffects (effectsOf x) (joinEffects (effectsOf y) (listEffects ys))
   effectsOf (ENot x) = effectsOf x
   effectsOf (ECond c a b) = joinEffects (effectsOf c) (joinEffects (effectsOf a) (effectsOf b))
   effectsOf (EIn x _ _) = joinEffects (raisesUnless (leakproofFn (FnCompare CmpEq (exprTy x)))) (effectsOf x)

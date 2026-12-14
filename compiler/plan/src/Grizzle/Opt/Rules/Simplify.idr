@@ -53,8 +53,8 @@ mutual
   exprMayCall ETransactionTime     = False
   exprMayCall (EApply _ as)        = argsMayCall as
   exprMayCall (ECall _ _ _)        = True
-  exprMayCall (EAnd x xs)          = exprMayCall x || exprsMayCall xs
-  exprMayCall (EOr x xs)           = exprMayCall x || exprsMayCall xs
+  exprMayCall (EAnd x y ys)        = exprMayCall x || exprMayCall y || exprsMayCall ys
+  exprMayCall (EOr x y ys)         = exprMayCall x || exprMayCall y || exprsMayCall ys
   exprMayCall (ENot x)             = exprMayCall x
   exprMayCall (ECond c a b)        = exprMayCall c || exprMayCall a || exprMayCall b
   exprMayCall (EIn x _ _)          = exprMayCall x

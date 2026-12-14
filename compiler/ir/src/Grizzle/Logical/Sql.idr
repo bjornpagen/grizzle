@@ -201,8 +201,8 @@ mutual
     Found v => Done (scalarSql (sqlNames (catalogue r)) f v)
     Missing => ice "a scalar function applied to another number of arguments than its arity")
   exprSql r (ECall fn t as) = mapOutcome (catCall (catalogue r) fn t) (namedSql r as)
-  exprSql r (EAnd x xs) = mapOutcome (\(x', xs') => joinWith OpAnd x' xs') (both (exprSql r x) (listSql r xs))
-  exprSql r (EOr x xs) = mapOutcome (\(x', xs') => joinWith OpOr x' xs') (both (exprSql r x) (listSql r xs))
+  exprSql r (EAnd x y ys) = mapOutcome (\(x', y', ys') => joinWith OpAnd x' (y' :: ys')) (both (exprSql r x) (both (exprSql r y) (listSql r ys)))
+  exprSql r (EOr x y ys) = mapOutcome (\(x', y', ys') => joinWith OpOr x' (y' :: ys')) (both (exprSql r x) (both (exprSql r y) (listSql r ys)))
   exprSql r (ENot x) = mapOutcome (EUnOp OpNot) (exprSql r x)
   exprSql r (ECond c a b) =
     mapOutcome (\(c', a', b') => ECase ((c', a') ::: []) b') (both (exprSql r c) (both (exprSql r a) (exprSql r b)))

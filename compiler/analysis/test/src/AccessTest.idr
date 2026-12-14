@@ -159,7 +159,7 @@ mutual
   eval e rows (EApply (FnArith Div _) args) = case evalArgs e rows args of
     [V a, V b] => if b == 0 then Fails else V (div a b)
     _ => Fails
-  eval e rows (EAnd x xs) = andAll (eval e rows x :: evalList e rows xs)
+  eval e rows (EAnd x y ys) = andAll (eval e rows x :: eval e rows y :: evalList e rows ys)
   eval _ _ _ = Fails
 
   evalArgs : Env -> List Row -> Args ctx ts -> List Val
@@ -223,7 +223,7 @@ candidates _ (AtomsSnoc _ _) _ = []
 
 conjunctList : List (Expr ctx TyBool) -> List (Expr ctx TyBool)
 conjunctList [] = []
-conjunctList (EAnd a as :: rest) = a :: as ++ conjunctList rest
+conjunctList (EAnd a b bs :: rest) = a :: b :: bs ++ conjunctList rest
 conjunctList (x :: rest) = x :: conjunctList rest
 
 mutual
