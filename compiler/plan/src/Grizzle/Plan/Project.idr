@@ -29,7 +29,8 @@ import Grizzle.Plan.Physical
 
 ||| What can be missing when a plan is printed: each an internal compiler error, the region builder having handed the
 ||| planner a region whose ordinals and fences are its own, except a term Logical.Sql refuses to spell
-||| (`TermRefused`, the author's), reported where it is spelled, after partitioning.
+||| (`TermRefused`, the author's), reported where it is spelled, after partitioning. `ShapeOverArms`: a shape stated over a
+||| statement's select items (SelectShape) asked of a union of arms, whose items are no one SELECT's.
 public export
 data ProjectionFault
   = FenceNotPlanned Nat
@@ -39,6 +40,17 @@ data ProjectionFault
   | NoOutputColumns
   | TermRefused (NonEmpty Refusal)
   | TermInternal Ice
+  | ShapeOverArms
+
+||| What a statement's SELECT answers of its select items beyond the plan's rows: the rows as planned; one row per item
+||| tuple more than one row holds (`GROUP BY` every item `HAVING count(*) > 1`: a replace probe's keys submitted twice);
+||| or the rows ordered, after the plan's own wanted order, by terms built from the items' terms, given in the select
+||| list's order (an INSERT's SELECT put in its key's order, a key column the database computes spelled over them).
+public export
+data SelectShape : Type where
+  AsPlanned : SelectShape
+  DuplicateItems : SelectShape
+  OrderedByItems : (List1 (SqlExpr NotNull) -> Either ProjectionFault (List1 (SqlExpr NotNull))) -> SelectShape
 
 public export
 data Projection = Projected SelectStmt Advice | ProjectionFailed ProjectionFault
@@ -293,9 +305,10 @@ mutual
 
 ||| One problem's statement: its materialized fences as CTEs, its top region's FROM and WHERE (with the constant
 ||| predicates), its output columns and its wanted order (always written: the order is the statement's contract, a sort
-||| the plan avoids is still stated), and OFFSET 0 when it is an arm of a split semijoin.
-problemStatement : ProblemPlan ip h -> OffsetClause -> Out SelectStmt
-problemStatement pp offset =
+||| the plan avoids is still stated), the shape its caller states over its items, and OFFSET 0 when it is an arm of a
+||| split semijoin.
+problemStatement : SelectShape -> ProblemPlan ip h -> OffsetClause -> Out SelectStmt
+problemStatement shape pp offset =
   let fps = pp.fences
       top = pp.top
       sql = pp.sql
@@ -305,16 +318,24 @@ problemStatement pp offset =
                map (withConstants cs) (fromOf fuel fps sql [] top.region top.plan))
            , traverseOut (\k => map (\x => MkOrderItem x k.dir) (colExpr fps top.region k.column)) top.region.want ) of
         (Right ctes, Right (item, ws), Right order) =>
-          case traverseOut (\lc => map (\e => SelectExpr e (Labelled (fst lc))) (spellIn fps [MkEnclosing top.region] (snd lc))) sql.select of
+          case traverseOut (\lc => map (\e => (e, fst lc)) (spellIn fps [MkEnclosing top.region] (snd lc))) sql.select of
             Left why => Left why
             Right [] => Left NoOutputColumns
-            Right (i :: is) => Right (MkSelectStmt ctes
-                           (BodySingle (MkSelectCore (distinctOf top.region.rowsKind) (i ::: is) [item] (whereOf ws) [] NoHaving))
-                           order (limitOf top.region.limit) offset)
+            Right (t :: ts) => map (\(gb, hv, order') => MkSelectStmt ctes
+                           (BodySingle (MkSelectCore (distinctOf top.region.rowsKind) (map (\(e, l) => SelectExpr e (Labelled l)) (t ::: ts))
+                              [item] (whereOf ws) gb hv))
+                           order' (limitOf top.region.limit) offset)
+                         (shaped shape (map fst (t ::: ts)) order)
         (Left why, _, _) => Left why
         (_, Left why, _) => Left why
         (_, _, Left why) => Left why
   where
+    -- The grouping, its condition and the order the caller's shape states over the items' terms.
+    shaped : SelectShape -> List1 (SqlExpr NotNull) -> List OrderItem -> Out (List (SqlExpr NotNull), HavingClause, List OrderItem)
+    shaped AsPlanned _ order = Right ([], NoHaving, order)
+    shaped DuplicateItems items order = Right (forget items, HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))), order)
+    shaped (OrderedByItems by) items order = map (\es => ([], NoHaving, order ++ map (\e => MkOrderItem e SortAsc) (forget es))) (by items)
+
     -- A set head whose region's rows may repeat removes duplicates in its own SELECT, before its LIMIT.
     distinctOf : RowsKind -> SelectDistinct
     distinctOf DedupedRows = SelectDistinctAll
@@ -339,24 +360,28 @@ problemStatement pp offset =
 ||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
 armCore : (Bits32, ProblemPlan ip h) -> Out SelectCore
 armCore (nm, pp) =
-  case problemStatement pp OffsetFence of
+  case problemStatement AsPlanned pp OffsetFence of
     Left why => Left why
     Right q => case map (\lc => SelectExpr (ECol (fenceIdent nm) (fst lc)) (Labelled (fst lc))) pp.sql.select of
       [] => Left NoOutputColumns
       (i :: is) => Right (MkSelectCore SelectAll (i ::: is) [FromSubquery NonLateral q (fenceIdent nm)] NoWhere [] NoHaving)
 
-||| The statement: its one problem's, or the union of its arms ordered by the wanted output labels.
+||| The statement: its one problem's, shaped as its caller states over its items, or the union of its arms ordered by
+||| the wanted output labels (a union's items are no one SELECT's, so it takes no shape).
 export
-statementOf : OffsetClause -> PlanEntry ip h -> Out SelectStmt
-statementOf offset e = case e.node of
-  OneProblem pp => problemStatement pp offset
-  UnionArms (a0 ::: as) order rk =>
+statementOf : SelectShape -> OffsetClause -> PlanEntry ip h -> Out SelectStmt
+statementOf shape offset e = case e.node of
+  OneProblem pp => problemStatement shape pp offset
+  UnionArms (a0 ::: as) order rk => case shape of
+   AsPlanned =>
     case (armCore a0, traverseOut armCore as) of
       (Right c0, Right cs) => case cs of
         [] => Right (MkSelectStmt [] (BodySingle (singleArm (unionKind rk) c0)) (orderItems order) NoLimit offset)
         (c1 :: cs') => Right (MkSelectStmt [] (BodyUnion (unionKind rk) c0 (c1 ::: cs')) (orderItems order) NoLimit offset)
       (Left why, _) => Left why
       (_, Left why) => Left why
+   DuplicateItems => Left ShapeOverArms
+   OrderedByItems _ => Left ShapeOverArms
   where
     singleArm : UnionKind -> SelectCore -> SelectCore
     singleArm UnionDistinct (MkSelectCore _ xs fr wh gb hv) = MkSelectCore SelectDistinctAll xs fr wh gb hv
@@ -516,8 +541,8 @@ adviceOf e = map MkAdvice (adviceUnder Outermost e)
 
 ||| The statement and its complete advice, printed from one walk of the entry's join plans.
 export
-projectPlan : PlanEntry ip h -> Projection
-projectPlan e = case (statementOf NoOffset e, adviceOf e) of
+projectPlan : SelectShape -> PlanEntry ip h -> Projection
+projectPlan shape e = case (statementOf shape NoOffset e, adviceOf e) of
   (Right s, Right a) => Projected s a
   (Left why, _) => ProjectionFailed why
   (_, Left why) => ProjectionFailed why

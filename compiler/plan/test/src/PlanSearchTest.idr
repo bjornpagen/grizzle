@@ -430,7 +430,7 @@ printedChain n =
       FenceRefused _ => Left "refused by the partitioner"
       Fenced p kind _ => case selectPlan p (chainSql n) (replace {p = RowsDistinct} (sym kind) RowsMayRepeat) of
         Left _ => Left "no plan"
-        Right e => case projectPlan e of
+        Right e => case projectPlan AsPlanned e of
           ProjectionFailed _ => Left "not printed"
           Projected stmt advice => Right (length p.fences, printSelect stmt ++ "\n" ++ printAdvice advice)
 
@@ -461,7 +461,7 @@ printedImports : Bool -> Either String String
 printedImports anti =
   case selectPlan (MkProblem (importsRegion anti) []) importsSql RowsMayRepeat of
     Left _ => Left "no plan"
-    Right e => case projectPlan e of
+    Right e => case projectPlan AsPlanned e of
       ProjectionFailed _ => Left "not printed"
       Projected stmt advice => Right (printSelect stmt ++ "\n" ++ printAdvice advice)
 

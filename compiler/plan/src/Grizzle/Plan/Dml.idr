@@ -24,12 +24,13 @@ data InsertConflict = RefuseConflict | SkipConflict (List1 SqlIdent) | ReplaceCo
 ||| subquery `(... OFFSET 0) AS q_<sourceName>`, joined to the target `g_<targetOccurrence>` on the target's key by a
 ||| plain nested loop whose inner side is the key index's seek (Analysis.Index's planned seek in the index plan `ip`, at
 ||| quantity 0), every node advised; `guard` are the lowering's conditions over both aliases (a multiplicity kernel's
-||| `__cnt + __w`), checked at that join. RETURNING is the lowering's.
+||| `__cnt + __w`), checked at that join. RETURNING is the lowering's. An INSERT's SELECT takes the shape its caller states
+||| over its items (`order`: an order over the written columns' terms, Project.SelectShape).
 public export
 data DmlShape : (0 ip : IndexPlan) -> Type where
   DmlInsert :
     (target : QualIdent) -> (targetOccurrence : Bits32) -> (cols : List1 SqlIdent) -> (conflict : InsertConflict) ->
-    (returning : RowsReturning) -> DmlShape ip
+    (returning : RowsReturning) -> (order : SelectShape) -> DmlShape ip
   DmlUpdate :
     (target : QualIdent) -> (targetOccurrence : Bits32) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
     (0 seek : SeekProof ip keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) -> (sets : List1 SetAssign) ->
@@ -68,8 +69,8 @@ keyedJoin targetOcc sourceName keyIndexIdent key guard =
 ||| advice under that plan name, beside the outermost join of the source and the target.
 export
 projectDml : DmlShape ip -> PlanEntry ip h -> DmlProjection
-projectDml (DmlInsert target occ cols conflict returning) e =
-  case (statementOf NoOffset e, adviceUnder Outermost e) of
+projectDml (DmlInsert target occ cols conflict returning order) e =
+  case (statementOf order NoOffset e, adviceUnder Outermost e) of
     (Right q, Right items) =>
       DmlProjected (StmtInsert (MkInsertStmt [] target (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict) returning))
                    (MkAdvice items)
@@ -87,7 +88,7 @@ projectDml (DmlInsert target occ cols conflict returning) e =
       ConflictUpdate (ConflictCols key) (map (\c => MkSetAssign c (EExcluded c)) values)
         (WhereExpr (EFnCall (Catalog FnRecordImageNe) [ERow (map (\c => ECol (aliasIdent occ) c) values), ERow (map EExcluded values)]))
 projectDml (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) e =
-  case (statementOf OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
+  case (statementOf AsPlanned OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
     (Right q, Right items) =>
       let (wh, outer) = keyedJoin occ srcName keyIdent key guard
        in DmlProjected (StmtUpdate (MkUpdateStmt [] target (aliasIdent occ) sets
@@ -96,7 +97,7 @@ projectDml (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) 
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
 projectDml (DmlDelete target occ _ keyIdent _ key guard srcName returning) e =
-  case (statementOf OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
+  case (statementOf AsPlanned OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
     (Right q, Right items) =>
       let (wh, outer) = keyedJoin occ srcName keyIdent key guard
        in DmlProjected (StmtDelete (MkDeleteStmt [] target (aliasIdent occ)
