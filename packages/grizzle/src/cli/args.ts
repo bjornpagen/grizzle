@@ -1,7 +1,7 @@
 import { isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { Array as Arr, Option, Result, String as Str } from "effect"
 import { toResult } from "#adapter/engine.ts"
-import type { LockWait } from "#adapter/migrate/apply.ts"
+import type { LockWait, Ready } from "#adapter/migrate/apply.ts"
 import type { StatedFormerSpace } from "#adapter/migrate/former-roles.ts"
 import {
 	ArgumentsRefused,
@@ -12,6 +12,7 @@ import {
 	commandFlags,
 	commandNames,
 	formerRolePrefixFlag,
+	readyFlag,
 	lockWaitFlag,
 	MigrationNameRefused,
 	type RepeatedFlag,
@@ -34,6 +35,7 @@ import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/m
  *     grizzle draft-key <config> [generate's flags]
  *     grizzle check <config> [--phases]
  *     grizzle migrate <config> --lock-wait <seconds> [--installation <key>] [--former-role-prefix <prefix>]
+ *         [--ready line|file:<path>]
  *     grizzle drift <config> [--installation <key>]
  *     grizzle vacuum-analyze <config> [--installation <key>]
  *     grizzle reindex <config> [--installation <key>]
@@ -116,6 +118,11 @@ export type DeployCommand =
 			 * unstated where it is not given (adapter/migrate/former-roles.ts StatedFormerSpace), never a default.
 			 */
 			readonly formerRoles: StatedFormerSpace
+			/**
+			 * `--ready line|file:<path>`: where the run says its installation is ready (adapter/migrate/apply.ts Ready),
+			 * `immediate` where it is not given, stated here once.
+			 */
+			readonly ready: Ready
 	  }
 	| {
 			readonly kind: "plan"
@@ -428,9 +435,32 @@ const parsePlan = (rest: ReadonlyArray<string>): Result.Result<CommandLine, CliE
 		}))
 	)
 
+/** The text `--ready` takes before a file's path. */
+const readyFilePrefix = "file:"
+
 /**
- * `grizzle migrate`'s arguments: a deploy command's, its required `--lock-wait`, whole seconds (LockWait), and its
- * `--former-role-prefix` where given (formerRolesOf).
+ * `--ready`'s statement of where the run says its installation is ready (Ready): `line` or `file:<path>`, a path not
+ * empty, as given; anything else refused at the flag; `immediate` where it is not given, the one place that states it.
+ */
+const readyOf = (scanned: Scanned): Result.Result<Ready, CliError> =>
+	Option.match(valueOf(scanned, readyFlag), {
+		onNone: () => Result.succeed<Ready>({ kind: "immediate" }),
+		onSome: (value) => {
+			if (value === "line") {
+				return Result.succeed<Ready>({ kind: "line" })
+			}
+			const path = Str.startsWith(readyFilePrefix)(value)
+				? Str.slice(readyFilePrefix.length)(value)
+				: ""
+			return Str.isNonEmpty(path)
+				? Result.succeed<Ready>({ kind: "file", path })
+				: malformed({ kind: "badReady", value })
+		}
+	})
+
+/**
+ * `grizzle migrate`'s arguments: a deploy command's, its required `--lock-wait`, whole seconds (LockWait), its
+ * `--former-role-prefix` where given (formerRolesOf), and its `--ready` (readyOf).
  */
 const parseMigrate = (rest: ReadonlyArray<string>): Result.Result<CommandLine, CliError> =>
 	Result.flatMap(scan("migrate", rest), (scanned) =>
@@ -438,16 +468,19 @@ const parseMigrate = (rest: ReadonlyArray<string>): Result.Result<CommandLine, C
 			onNone: () => malformed({ kind: "noLockWait" }),
 			onSome: (value) =>
 				value.length > 0 && isAsciiDigits(value, 0, value.length)
-					? Result.map(formerRolesOf(scanned), (formerRoles): CommandLine => ({
-							kind: "deploy",
-							config: scanned.config,
-							command: {
-								kind: "migrate",
-								installation: installationChoice(scanned),
-								lockWait: { millis: Number(value) * 1000 },
-								formerRoles
-							}
-						}))
+					? Result.flatMap(formerRolesOf(scanned), (formerRoles) =>
+							Result.map(readyOf(scanned), (ready): CommandLine => ({
+								kind: "deploy",
+								config: scanned.config,
+								command: {
+									kind: "migrate",
+									installation: installationChoice(scanned),
+									lockWait: { millis: Number(value) * 1000 },
+									formerRoles,
+									ready
+								}
+							}))
+						)
 					: malformed({ kind: "badLockWait", value })
 		})
 	)

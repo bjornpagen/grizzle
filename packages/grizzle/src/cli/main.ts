@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import * as NodePath from "@effect/platform-node/NodePath"
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
+import * as NodeStdio from "@effect/platform-node/NodeStdio"
 import { Array as Arr, Console, Effect, FileSystem, Path, String as Str } from "effect"
 import type { ConfigFile } from "#cli/config.ts"
 import {
@@ -145,13 +146,13 @@ const main = Effect.gen(function* () {
 /**
  * Runs the command line as the program Node runs, and sets its exit status: the bin's one call (bin.ts), only as the
  * program Node runs, so a module that imports the bin (the dependency audit loads every entry point) runs nothing.
- * It provides the two services the command line requires, FileSystem and Path, and no more: NodeServices.layer's
- * child-process spawner imports node:util, whose loading has Node read FORCE_COLOR, a variable outside a draft's
- * roster (draftInputs.node).
+ * It provides the three services the command line requires, FileSystem, Path and Stdio (whose standard input
+ * `grizzle migrate --ready line` waits on), and no more: NodeServices.layer's child-process spawner imports node:util,
+ * whose loading has Node read FORCE_COLOR, a variable outside a draft's roster (draftInputs.node); NodeStdio's reads none.
  */
 export const runCommand = (): void =>
 	main.pipe(
-		Effect.provide([NodeFileSystem.layer, NodePath.layer]),
+		Effect.provide([NodeFileSystem.layer, NodePath.layer, NodeStdio.layer]),
 		NodeRuntime.runMain({ disableErrorReporting: true })
 	)
 

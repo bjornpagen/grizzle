@@ -1200,6 +1200,7 @@ grizzle draft-key <config> [generate's options]
 grizzle check <config> [--phases]
 grizzle plan <config> [--installation <key>] [--former-role-prefix <prefix>]
 grizzle migrate <config> --lock-wait <seconds> [--installation <key>] [--former-role-prefix <prefix>]
+                [--ready line|file:<path>]
 grizzle drift <config> [--installation <key>]
 grizzle vacuum-analyze <config> [--installation <key>]
 grizzle reindex <config> [--installation <key>]
@@ -1213,7 +1214,7 @@ grizzle uninstall <config> [--installation <key>]
 | `generate` | Deterministically drafts the next migration from schema diffs against the committed snapshot (never the live DB); `--custom` creates an empty data-step folder. |
 | `draft-key` | Prints the SHA-256 cache key of every input `generate` reads for the same flags. |
 | `check` | Offline CI gate: verifies generated files, markers, served modules, OpenAPI docs, and snapshot seals. |
-| `migrate` | Applies pending migrations in order, records them in the ledger, and verifies zero catalog drift. |
+| `migrate` | Applies pending migrations in order, records them in the ledger, and verifies zero catalog drift; `--ready line` or `--ready file:<path>` holds it, its offline work done, until a line on standard input or the file exists, so it takes its locks at the operator's go. |
 | `drift` | Read-only check comparing the live database catalog against `snapshot.json`. |
 | `vacuum-analyze` | VACUUMs and ANALYZEs every table of the installation as the migration identity, an immutable relation's rows frozen, each with its size stated unknown where it counted 0 rows: a load runs it once each phase's rows have committed. |
 | `reindex` | Rebuilds every index of the installation's tables as the migration identity, one `REINDEX TABLE` per table, packing the B-trees a bulk load's concurrent writers left half full: a load runs it once, after its last phase and before `vacuum-analyze`, with no other session connected. |

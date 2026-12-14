@@ -1,4 +1,4 @@
-import { Array as Arr, Cause, Effect, Exit, FileSystem, Path, Result } from "effect"
+import { Array as Arr, Cause, Effect, Exit, FileSystem, Path, Result, type Stdio } from "effect"
 import { mismatchLine } from "#adapter/admission/drift.ts"
 import type { MigrateError, MigrationPlace } from "#adapter/migrate/errors.ts"
 import { type ConnectingCommand, parseArgs } from "#cli/args.ts"
@@ -265,7 +265,7 @@ const program = Effect.fn("program")(function* (
 	node: string,
 	load: ConfigLoader,
 	meter: PhaseMeter
-): Effect.fn.Return<Ran, Refused, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<Ran, Refused, Stdio.Stdio | FileSystem.FileSystem | Path.Path> {
 	const path = yield* Path.Path
 	const parsed = parseArgs(argv)
 	if (Result.isFailure(parsed)) {
@@ -392,7 +392,7 @@ export const runCli = (
 	node: string,
 	load: ConfigLoader,
 	meter: PhaseMeter
-): Effect.Effect<CliReport, never, FileSystem.FileSystem | Path.Path> =>
+): Effect.Effect<CliReport, never, Stdio.Stdio | FileSystem.FileSystem | Path.Path> =>
 	Effect.withTracerTiming(cliRun(argv, cwd, node, load, meter), false)
 
 /** The command line as runCli runs it, untimed. */
@@ -402,7 +402,7 @@ const cliRun = Effect.fn("runCli")(function* (
 	node: string,
 	load: ConfigLoader,
 	meter: PhaseMeter
-): Effect.fn.Return<CliReport, never, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<CliReport, never, Stdio.Stdio | FileSystem.FileSystem | Path.Path> {
 	const exit = yield* Effect.exit(program(argv, cwd, node, load, meter))
 	if (Exit.isSuccess(exit)) {
 		const done: RanReport = {

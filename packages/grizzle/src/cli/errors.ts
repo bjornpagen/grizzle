@@ -246,10 +246,16 @@ export const lockWaitFlag = "lock-wait"
  * former roles stand under where it is not the connection's (adapter/migrate/former-roles.ts StatedFormerSpace).
  */
 export const formerRolePrefixFlag = "former-role-prefix"
+/**
+ * The valued flag only `grizzle migrate` takes beside `--lock-wait`: `--ready line|file:<path>`, where it says its
+ * installation is ready (adapter/migrate/apply.ts Ready), immediate where it is not given.
+ */
+export const readyFlag = "ready"
 export type ValuedFlag =
 	| (typeof generateFlags.valued)[number]
 	| typeof lockWaitFlag
 	| typeof formerRolePrefixFlag
+	| typeof readyFlag
 export type RepeatedFlag = (typeof generateFlags.repeated)[number]
 type Flag = SwitchFlag | ValuedFlag
 
@@ -275,7 +281,7 @@ export const commandFlags: { readonly [C in CommandName]: Flags } = {
 	plan: { switches: [], valued: ["installation", formerRolePrefixFlag], repeated: [] },
 	migrate: {
 		switches: [],
-		valued: ["installation", lockWaitFlag, formerRolePrefixFlag],
+		valued: ["installation", lockWaitFlag, formerRolePrefixFlag, readyFlag],
 		repeated: []
 	},
 	drift: deployFlags,
@@ -316,6 +322,7 @@ type ArgumentFault =
 	| { readonly kind: "unnamedCustom"; readonly command: DraftingCommand }
 	| { readonly kind: "noLockWait" }
 	| { readonly kind: "badLockWait"; readonly value: string }
+	| { readonly kind: "badReady"; readonly value: string }
 	| {
 			readonly kind: "badFormerRolePrefix"
 			readonly value: string
@@ -356,6 +363,8 @@ export class ArgumentsRefused extends Data.TaggedError("ArgumentsRefused")<{
 				return `grizzle migrate needs --lock-wait <seconds>: how long it waits for the locks a folder takes at once, the window the run may hold the installation's writers off`
 			case "badLockWait":
 				return `--lock-wait takes a whole number of seconds, 0 or more, not ${Formatter.format(fault.value)}`
+			case "badReady":
+				return `--ready takes line or file:<path>, a path not empty, not ${Formatter.format(fault.value)}`
 			case "badFormerRolePrefix":
 				return `--former-role-prefix takes a role prefix, not ${Formatter.format(fault.value)}: ${rolePrefixFaultText(fault.fault)}`
 		}

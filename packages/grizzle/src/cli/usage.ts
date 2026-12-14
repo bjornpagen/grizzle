@@ -31,9 +31,12 @@ export const helpText = `Usage:
       what migrate would apply, one line a schema ending COMPATIBLE or BREAKING (applies nothing; exit 3 on BREAKING),
       binding a crossing's former roles as migrate with the same --former-role-prefix would
   grizzle migrate <config> --lock-wait <seconds> [--installation <key>] [--former-role-prefix <prefix>]
+                  [--ready line|file:<path>]
       apply pending migrations, waiting at most <seconds> for a folder's locks taken at once, then check the
       database against the snapshot as drift does; --former-role-prefix names the role prefix the roles a
-      crossing renames stand under, where it is not the connection's
+      crossing renames stand under, where it is not the connection's; --ready holds the run, once its offline
+      work is done, until a line on its standard input (line) or until the file <path> exists (file:<path>),
+      where without it the run goes at once
   grizzle drift <config> [--installation <key>]
       does the database match the snapshot? (applies nothing; migrate ends with this check)
   grizzle vacuum-analyze <config> [--installation <key>]

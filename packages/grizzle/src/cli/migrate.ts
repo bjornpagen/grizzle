@@ -1,8 +1,9 @@
-import { Array as Arr, Console, Effect, type FileSystem, Path, Result } from "effect"
+import { Array as Arr, Console, Effect, type FileSystem, Path, Result, type Stdio } from "effect"
 import {
 	applyMigrations,
 	checkDriftOf,
 	type LockWait,
+	type Ready,
 	planMigrations,
 	type SchemaApplyReport,
 	type SchemaVerdict
@@ -198,13 +199,14 @@ const checkedMigration = Effect.fn("checkedMigration")(function* (
 const appliedMigration = (
 	checked: CheckedMigration,
 	lockWait: LockWait,
-	formerRoles: StatedFormerSpace
+	formerRoles: StatedFormerSpace,
+	ready: Ready
 ) =>
 	Effect.gen(function* () {
 		const input = { connection: checked.connection, targets: checked.targets, formerRoles }
 		const verdicts = yield* planMigrations(input)
 		yield* Effect.forEach(renderVerdicts(verdicts), (line) => Console.log(line), { discard: true })
-		return yield* applyMigrations(input, lockWait)
+		return yield* applyMigrations({ ...input, ready }, lockWait)
 	})
 
 /**
@@ -237,20 +239,22 @@ const anyBreaking = (verdicts: ReadonlyArray<SchemaVerdict>): boolean =>
 /**
  * `grizzle migrate` over `deployment`'s installation of key `key`: its committed files checked (checkedMigration), then
  * applied (appliedMigration), a crossing binding its former roles under the space `formerRoles` states, or the
- * connection's alone where it states none (adapter/migrate/former-roles.ts StatedFormerSpace).
+ * connection's alone where it states none (adapter/migrate/former-roles.ts StatedFormerSpace), saying its installation
+ * is ready as `ready` states (adapter/migrate/apply.ts Ready).
  */
 export const migrate = (
 	deployment: Deployment,
 	key: InstallationKey,
 	lockWait: LockWait,
-	formerRoles: StatedFormerSpace
+	formerRoles: StatedFormerSpace,
+	ready: Ready
 ): Effect.Effect<
 	ReadonlyArray<SchemaApplyReport>,
 	DeploymentError<ApplyReason>,
-	FileSystem.FileSystem | Path.Path
+	Stdio.Stdio | FileSystem.FileSystem | Path.Path
 > =>
 	Effect.flatMap(checkedMigration(deployment, key), (checked) =>
-		appliedMigration(checked, lockWait, formerRoles)
+		appliedMigration(checked, lockWait, formerRoles, ready)
 	)
 
 /** An installation whose catalog matched its snapshot, by its key. */
@@ -437,7 +441,11 @@ export const dropDatabase = Effect.fn("dropDatabase")(function* (
 export const deployCommand = Effect.fn("deployCommand")(function* (
 	command: DeployCommand,
 	config: ResolvedConfig
-): Effect.fn.Return<Ran, CliError | CommandRefused, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<
+	Ran,
+	CliError | CommandRefused,
+	Stdio.Stdio | FileSystem.FileSystem | Path.Path
+> {
 	const chosen = yield* chosenInstallations(config.migrations, command)
 	const keys = Arr.map(chosen, (c) => c.installation.key)
 	switch (command.kind) {
@@ -460,7 +468,7 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 			const checked = yield* Effect.forEach(keys, (key) => checkedMigration(config, key))
 			const applied = yield* Effect.forEach(checked, (c) =>
 				Effect.catchTag(
-					appliedMigration(c, command.lockWait, command.formerRoles),
+					appliedMigration(c, command.lockWait, command.formerRoles, command.ready),
 					"MigrateError",
 					(error) => refused(new MigrateStopped({ error }))
 				)

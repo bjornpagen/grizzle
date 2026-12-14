@@ -319,8 +319,9 @@ Commands: `grizzle generate <config> [--name <name>] [--installation <key>] [--r
 (the key of the draft generate makes with those flags: the SHA-256 of every input it reads, which a cache of its
 output keys by; CONTRIBUTING "Drafts and their key"), `grizzle check <config>`, `grizzle plan <config> [--former-role-prefix <prefix>]` (one line a schema, COMPATIBLE or BREAKING,
 before anything is applied, a crossing's former roles bound as migrate binds them; exit 3 on BREAKING), `grizzle migrate
-<config> --lock-wait <seconds> [--former-role-prefix <prefix>]` (the prefix the roles a crossing renames stand under,
-where it is not the connection's), `grizzle drift <config>`, `grizzle vacuum-analyze <config>` (VACUUMs and ANALYZEs every table of the installation, an
+<config> --lock-wait <seconds> [--former-role-prefix <prefix>] [--ready line|file:<path>]` (the prefix the roles a
+crossing renames stand under, where it is not the connection's; `--ready` holds the run, its offline work done, until a
+line on its standard input or until the file exists, so the locks are taken at the operator's go), `grizzle drift <config>`, `grizzle vacuum-analyze <config>` (VACUUMs and ANALYZEs every table of the installation, an
 immutable relation's rows frozen, once a load's rows have committed), `grizzle reindex <config>` (rebuilds every index of
 the installation's tables, packed, once a bulk load's last phase has committed and before vacuum-analyze, with no other
 session connected), `grizzle names <config>`, `grizzle roles <config>` (the installation's roles in
