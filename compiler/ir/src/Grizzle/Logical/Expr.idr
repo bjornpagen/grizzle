@@ -269,166 +269,249 @@ asTyped tp (MkAnyExpr t e) = case decEq t tp of
   No _ => NotTyped t
 
 ------------------------------------------------------------------------------------------------------------------------
--- The one equality: a canonical key
+-- The one equality: a typed key
 ------------------------------------------------------------------------------------------------------------------------
 
--- A string as a self-delimiting token (its length first), so a key is a prefix code and the key map is injective.
-tok : String -> String
-tok s = show (length s) ++ ":" ++ s
 
-natTok : Nat -> String
-natTok n = show n ++ ";"
-
-litKeyParts : Literal -> List String
-litKeyParts (LitText s) = ["T", tok s]
-litKeyParts (LitInteger i) = ["I", tok (show i)]
-litKeyParts (LitDecimal d) = ["D", tok d]
-litKeyParts (LitBool True) = ["B1"]
-litKeyParts (LitBool False) = ["B0"]
-litKeyParts (LitTyped s) = ["Y", tok s]
-
-||| A literal's canonical key at its type: syntactic (the literal as written, after the builder's normalization), so
-||| two literals of one value under the type's equality operator but different text (numeric 1.0 and 1.00) differ.
-export
-litKey : ScalarTy -> Literal -> String
-litKey t l = fastConcat (tok (spellingText (spellTy t)) :: litKeyParts l)
-
-||| Whether a literal's key is its value's class under its type's equality operator, so two such literals of one type
-||| with different keys are different values: integers written as integers, booleans, text (NFC, compared bytewise
-||| under C.UTF-8) and enumerated handles. False for everything else (numeric 1.0 and 1.00, float, ranges, typed
+||| What a literal's key identifies under its type's equality operator: its value's class, so two such literals of one
+||| type with different keys are different values (integers written as integers, booleans, text, NFC and compared
+||| bytewise under C.UTF-8, and enumerated handles), or only its spelling (numeric 1.0 and 1.00, floats, ranges, typed
 ||| input texts), where unequal keys prove nothing.
-export
-litKeyCanonical : ScalarTy -> Literal -> Bool
-litKeyCanonical TyBool (LitBool _) = True
-litKeyCanonical TyInt2 (LitInteger _) = True
-litKeyCanonical TyInt4 (LitInteger _) = True
-litKeyCanonical TyInt8 (LitInteger _) = True
-litKeyCanonical TyNatural (LitInteger _) = True
-litKeyCanonical TyText (LitText _) = True
-litKeyCanonical (TyEnum _ _) (LitText _) = True
-litKeyCanonical _ _ = False
+public export
+data LitIdentity = ValueClass | SpellingOnly
 
--- The key of a term under a type normalization: every type is spelled through `norm`, and a cast whose source and
--- target normalize to one type is spelled as its argument. `exprKey` is the identity normalization.
--- Each function puts its term's tokens before an accumulator (linear in the term's size, whatever its shape).
+export
+litIdentity : ScalarTy -> Literal -> LitIdentity
+litIdentity TyBool (LitBool _) = ValueClass
+litIdentity TyInt2 (LitInteger _) = ValueClass
+litIdentity TyInt4 (LitInteger _) = ValueClass
+litIdentity TyInt8 (LitInteger _) = ValueClass
+litIdentity TyNatural (LitInteger _) = ValueClass
+litIdentity TyText (LitText _) = ValueClass
+litIdentity (TyEnum _ _) (LitText _) = ValueClass
+litIdentity _ _ = SpellingOnly
+
+litTag : Literal -> Nat
+litTag (LitText _) = 0
+litTag (LitInteger _) = 1
+litTag (LitDecimal _) = 2
+litTag (LitBool _) = 3
+litTag (LitTyped _) = 4
+
+||| Literals by their kind, then their value as written (numeric 1.0 and 1.00 are two literals).
+export
+Ord Literal where
+  compare (LitText a) (LitText b) = compare a b
+  compare (LitInteger a) (LitInteger b) = compare a b
+  compare (LitDecimal a) (LitDecimal b) = compare a b
+  compare (LitBool a) (LitBool b) = compare a b
+  compare (LitTyped a) (LitTyped b) = compare a b
+  compare a b = compare (litTag a) (litTag b)
+
 mutual
-  keyParts : (ScalarTy -> ScalarTy) -> Expr ctx tp -> List String -> List String
-  keyParts _ (ECol r c) acc = "c" :: natTok (rowPos r) :: natTok (colPos c) :: acc
-  keyParts n (EParam nm t) acc = "p" :: tok nm :: tyTok n t :: acc
-  keyParts n (EClaim c) acc =
-    let d = claimDeclaration c in
-    "m" :: tok (schemaText d.schema) :: tok d.name :: tok (userNameText (claimField c)) :: tyTok n (claimType c) :: acc
-  keyParts n (ELit t v) acc = "l" :: tyTok n t :: (litKeyParts v ++ acc)
-  keyParts _ ETransactionTime acc = "t" :: acc
-  keyParts n (EApply (FnCast a b) as) acc =
-    if n a == n b
-      then soleArgKey n as acc
-      else "a" :: tok (fnKey (FnCast (n a) (n b))) :: argsKey n as acc
-  keyParts n (EApply (FnAtBase q b) as) acc =
-    if n (TyRefinement q) == n b
-      then soleArgKey n as acc
-      else "a" :: tok (fnKey (FnAtBase q b)) :: argsKey n as acc
-  keyParts n (EApply f as) acc = "a" :: tok (fnKey f) :: argsKey n as acc
-  keyParts n (ECall nm t as) acc = "f" :: tok nm :: tyTok n t :: namedKey n as acc
-  keyParts n (EAnd x y ys) acc = "&" :: natTok (S (length ys)) :: keyParts n x (keyParts n y (listKey n ys acc))
-  keyParts n (EOr x y ys) acc = "|" :: natTok (S (length ys)) :: keyParts n x (keyParts n y (listKey n ys acc))
-  keyParts n (ENot x) acc = "!" :: keyParts n x acc
-  keyParts n (ECond c a b) acc = "?" :: keyParts n c (keyParts n a (keyParts n b acc))
-  keyParts n (EIn x v vs) acc =
-    "i" :: natTok (length vs) :: keyParts n x (litKeyParts v ++ (concatMap litKeyParts vs ++ acc))
-  keyParts n (ESumTag t x) acc = "g" :: tyTok n t :: keyParts n x acc
-  keyParts n (ESumField x h f t) acc = "s" :: tok h :: tok f :: tyTok n t :: keyParts n x acc
-  keyParts n (ESumMake t h as) acc = "k" :: tyTok n t :: tok h :: namedKey n as acc
-  keyParts n (ECases x a as) acc = "w" :: natTok (length as) :: keyParts n x (armKey n a (armsKey n as acc))
+  ||| A term's identity over its context: the term itself, its rows and fields by position and every type and typmod
+  ||| in it, each part a closed constructor, so two terms of one context are one term exactly when their keys are
+  ||| equal. A cast of a type to itself is its argument.
+  public export
+  data ExprKey : Type where
+    KCol : (row : Nat) -> (col : Nat) -> ExprKey
+    KParam : (name : String) -> ScalarTy -> ExprKey
+    KClaim : (claims : QualName) -> (field : UserName) -> ScalarTy -> ExprKey
+    KLit : ScalarTy -> Literal -> ExprKey
+    KTransactionTime : ExprKey
+    KApply : ScalarFn -> List ExprKey -> ExprKey
+    KCall : (fn : String) -> ScalarTy -> List NamedKey -> ExprKey
+    KAnd : ExprKey -> ExprKey -> List ExprKey -> ExprKey
+    KOr : ExprKey -> ExprKey -> List ExprKey -> ExprKey
+    KNot : ExprKey -> ExprKey
+    KCond : ExprKey -> ExprKey -> ExprKey -> ExprKey
+    KIn : ExprKey -> Literal -> List Literal -> ExprKey
+    KSumTag : ScalarTy -> ExprKey -> ExprKey
+    KSumField : ExprKey -> (handle : String) -> (field : String) -> ScalarTy -> ExprKey
+    KSumMake : ScalarTy -> (handle : String) -> List NamedKey -> ExprKey
+    ||| A case analysis: its scrutinee and its arms in order (at least one: the term's first arm and the rest).
+    KCases : ExprKey -> List ArmKey -> ExprKey
 
-  tyTok : (ScalarTy -> ScalarTy) -> ScalarTy -> String
-  tyTok n t = tok (spellingText (spellTy (n t)))
+  ||| A named argument's identity: its name, its type and its term's key.
+  public export
+  data NamedKey : Type where
+    MkNamedKey : (name : String) -> ScalarTy -> ExprKey -> NamedKey
 
-  -- A one-argument list spelled as its argument alone (a cast elided by the normalization).
-  soleArgKey : (ScalarTy -> ScalarTy) -> Args ctx ts -> List String -> List String
-  soleArgKey n (ArgCons x ArgNil) acc = keyParts n x acc
-  soleArgKey n as acc = argsKey n as acc
+  ||| A case arm's identity: its handle and its term's key.
+  public export
+  data ArmKey : Type where
+    MkArmKey : (handle : String) -> ExprKey -> ArmKey
 
-  -- Argument lists are closed by a terminator, so concatenated keys stay a prefix code.
-  argsKey : (ScalarTy -> ScalarTy) -> Args ctx ts -> List String -> List String
-  argsKey _ ArgNil acc = "." :: acc
-  argsKey n (ArgCons x xs) acc = "," :: keyParts n x (argsKey n xs acc)
+keyTag : ExprKey -> Nat
+keyTag (KCol _ _) = 0
+keyTag (KParam _ _) = 1
+keyTag (KClaim _ _ _) = 2
+keyTag (KLit _ _) = 3
+keyTag KTransactionTime = 4
+keyTag (KApply _ _) = 5
+keyTag (KCall _ _ _) = 6
+keyTag (KAnd _ _ _) = 7
+keyTag (KOr _ _ _) = 8
+keyTag (KNot _) = 9
+keyTag (KCond _ _ _) = 10
+keyTag (KIn _ _ _) = 11
+keyTag (KSumTag _ _) = 12
+keyTag (KSumField _ _ _ _) = 13
+keyTag (KSumMake _ _ _) = 14
+keyTag (KCases _ _) = 15
 
-  namedKey : (ScalarTy -> ScalarTy) -> NamedArgs ctx -> List String -> List String
-  namedKey _ NamedNil acc = "." :: acc
-  namedKey n (NamedCons nm t x xs) acc = "," :: tok nm :: tyTok n t :: keyParts n x (namedKey n xs acc)
+mutual
+  ||| The structural order of keys: by constructor, then by each part in order.
+  export
+  keyCompare : ExprKey -> ExprKey -> Ordering
+  keyCompare (KCol r c) (KCol s d) = thenCompare (compare r s) (compare c d)
+  keyCompare (KParam n t) (KParam m u) = thenCompare (compare n m) (compare t u)
+  keyCompare (KClaim q f t) (KClaim r g u) = thenCompare (compare q r) (thenCompare (compare f g) (compare t u))
+  keyCompare (KLit t v) (KLit u w) = thenCompare (compare t u) (compare v w)
+  keyCompare KTransactionTime KTransactionTime = EQ
+  keyCompare (KApply f as) (KApply g bs) = thenCompare (compare f g) (keysCompare as bs)
+  keyCompare (KCall n t as) (KCall m u bs) =
+    thenCompare (compare n m) (thenCompare (compare t u) (namedsCompare as bs))
+  keyCompare (KAnd x y zs) (KAnd a b cs) =
+    thenCompare (keyCompare x a) (thenCompare (keyCompare y b) (keysCompare zs cs))
+  keyCompare (KOr x y zs) (KOr a b cs) =
+    thenCompare (keyCompare x a) (thenCompare (keyCompare y b) (keysCompare zs cs))
+  keyCompare (KNot x) (KNot a) = keyCompare x a
+  keyCompare (KCond x y z) (KCond a b c) =
+    thenCompare (keyCompare x a) (thenCompare (keyCompare y b) (keyCompare z c))
+  keyCompare (KIn x v vs) (KIn a w ws) = thenCompare (keyCompare x a) (thenCompare (compare v w) (compare vs ws))
+  keyCompare (KSumTag t x) (KSumTag u a) = thenCompare (compare t u) (keyCompare x a)
+  keyCompare (KSumField x h f t) (KSumField a i g u) =
+    thenCompare (keyCompare x a) (thenCompare (compare h i) (thenCompare (compare f g) (compare t u)))
+  keyCompare (KSumMake t h as) (KSumMake u i bs) =
+    thenCompare (compare t u) (thenCompare (compare h i) (namedsCompare as bs))
+  keyCompare (KCases x as) (KCases y bs) = thenCompare (keyCompare x y) (armsCompare as bs)
+  keyCompare x y = compare (keyTag x) (keyTag y)
 
-  listKey : (ScalarTy -> ScalarTy) -> List (Expr ctx tp) -> List String -> List String
-  listKey _ [] acc = acc
-  listKey n (x :: xs) acc = keyParts n x (listKey n xs acc)
+  keysCompare : List ExprKey -> List ExprKey -> Ordering
+  keysCompare [] [] = EQ
+  keysCompare [] (_ :: _) = LT
+  keysCompare (_ :: _) [] = GT
+  keysCompare (x :: xs) (y :: ys) = thenCompare (keyCompare x y) (keysCompare xs ys)
 
-  armKey : (ScalarTy -> ScalarTy) -> CaseArm ctx tp -> List String -> List String
-  armKey n (MkCaseArm h x) acc = tok h :: keyParts n x acc
+  namedsCompare : List NamedKey -> List NamedKey -> Ordering
+  namedsCompare [] [] = EQ
+  namedsCompare [] (_ :: _) = LT
+  namedsCompare (_ :: _) [] = GT
+  namedsCompare (MkNamedKey n t x :: xs) (MkNamedKey m u y :: ys) =
+    thenCompare (compare n m) (thenCompare (compare t u) (thenCompare (keyCompare x y) (namedsCompare xs ys)))
 
-  armsKey : (ScalarTy -> ScalarTy) -> List (CaseArm ctx tp) -> List String -> List String
-  armsKey _ [] acc = acc
-  armsKey n (a :: as) acc = armKey n a (armsKey n as acc)
+  armCompare : ArmKey -> ArmKey -> Ordering
+  armCompare (MkArmKey h x) (MkArmKey i y) = thenCompare (compare h i) (keyCompare x y)
 
-||| A term's canonical key over its context: injective (every token self-delimiting), with every type and typmod in it.
+  armsCompare : List ArmKey -> List ArmKey -> Ordering
+  armsCompare [] [] = EQ
+  armsCompare [] (_ :: _) = LT
+  armsCompare (_ :: _) [] = GT
+  armsCompare (a :: as) (b :: bs) = thenCompare (armCompare a b) (armsCompare as bs)
+
 export
-exprKey : Expr ctx tp -> String
-exprKey e = fastConcat (keyParts id e [])
+Eq ExprKey where
+  x == y = keyCompare x y == EQ
 
-||| The canonical key of a named argument list (a call atom's identity).
 export
-namedArgsKey : NamedArgs ctx -> String
-namedArgsKey as = fastConcat (namedKey id as [])
+Ord ExprKey where
+  compare = keyCompare
 
-||| The canonical key of a constant row.
 export
-literalsKey : List Literal -> String
-literalsKey vs = fastConcat (natTok (length vs) :: concatMap litKeyParts vs)
+Eq NamedKey where
+  x == y = namedsCompare [x] [y] == EQ
 
-||| The one equality of terms over one context: equality of canonical keys, so the interner and every comparison agree
+export
+Ord NamedKey where
+  compare x y = namedsCompare [x] [y]
+
+mutual
+  ||| A term's key.
+  export
+  exprKey : Expr ctx tp -> ExprKey
+  exprKey (ECol r c) = KCol (rowPos r) (colPos c)
+  exprKey (EParam nm t) = KParam nm t
+  exprKey (EClaim c) = KClaim (claimDeclaration c) (claimField c) (claimType c)
+  exprKey (ELit t v) = KLit t v
+  exprKey ETransactionTime = KTransactionTime
+  exprKey (EApply (FnCast a b) (ArgCons x ArgNil)) = if a == b then exprKey x else KApply (FnCast a b) [exprKey x]
+  exprKey (EApply f as) = KApply f (argsKeys as)
+  exprKey (ECall nm t as) = KCall nm t (namedKeys as)
+  exprKey (EAnd x y ys) = KAnd (exprKey x) (exprKey y) (listKeys ys)
+  exprKey (EOr x y ys) = KOr (exprKey x) (exprKey y) (listKeys ys)
+  exprKey (ENot x) = KNot (exprKey x)
+  exprKey (ECond c a b) = KCond (exprKey c) (exprKey a) (exprKey b)
+  exprKey (EIn x v vs) = KIn (exprKey x) v vs
+  exprKey (ESumTag t x) = KSumTag t (exprKey x)
+  exprKey (ESumField x h f t) = KSumField (exprKey x) h f t
+  exprKey (ESumMake t h as) = KSumMake t h (namedKeys as)
+  exprKey (ECases x a as) = KCases (exprKey x) (armKey a :: armsKeys as)
+
+  argsKeys : Args ctx ts -> List ExprKey
+  argsKeys ArgNil = []
+  argsKeys (ArgCons x xs) = exprKey x :: argsKeys xs
+
+  ||| A named argument list's keys, in order (a call atom's identity).
+  export
+  namedKeys : NamedArgs ctx -> List NamedKey
+  namedKeys NamedNil = []
+  namedKeys (NamedCons nm t x xs) = MkNamedKey nm t (exprKey x) :: namedKeys xs
+
+  listKeys : List (Expr ctx tp) -> List ExprKey
+  listKeys [] = []
+  listKeys (x :: xs) = exprKey x :: listKeys xs
+
+  armKey : CaseArm ctx tp -> ArmKey
+  armKey (MkCaseArm h x) = MkArmKey h (exprKey x)
+
+  armsKeys : List (CaseArm ctx tp) -> List ArmKey
+  armsKeys [] = []
+  armsKeys (a :: as) = armKey a :: armsKeys as
+
+||| The one equality of terms over one context: equality of their keys, so the interner and every comparison agree
 ||| by construction. Two literals or parameters of one text and different types (or typmods) differ.
 export
 exprEq : Expr ctx a -> Expr ctx b -> Bool
 exprEq x y = exprKey x == exprKey y
 
-||| The same equality read through a type normalization (the optimizer's one relaxation: `norm` maps each refinement
-||| type to its base type, from the catalogue, so a refinement's coercion to its base is no difference).
-export
-exprEqUnder : (ScalarTy -> ScalarTy) -> Expr ctx a -> Expr ctx b -> Bool
-exprEqUnder n x y = fastConcat (keyParts n x []) == fastConcat (keyParts n y [])
-
 ------------------------------------------------------------------------------------------------------------------------
 -- Interning
 ------------------------------------------------------------------------------------------------------------------------
 
-||| An interning table over one context: each distinct term (by `exprEq`) gets one dense token, in order of first
-||| interning. O(size of the term) to key it, O(log n) to find it.
+||| A term's token in one interning table: dense, in order of first interning. Minted only by `internExpr`.
+export
+data ExprToken : Type where
+  MkExprToken : Nat -> ExprToken
+
+export
+Eq ExprToken where
+  MkExprToken a == MkExprToken b = a == b
+
+export
+Ord ExprToken where
+  compare (MkExprToken a) (MkExprToken b) = compare a b
+
+||| An interning table over one context: each distinct term (by `exprEq`) gets one token, in order of first
+||| interning. O(size of the term) to key it, O(log n) comparisons of keys to find it.
 export
 record ExprValues (ctx : List Heading) where
   constructor MkExprValues
   next : Nat
-  byKey : TotalMap String Nat
-  byToken : TotalMap Nat (AnyExpr ctx)
+  byKey : TotalMap ExprKey ExprToken
 
 export
 emptyValues : ExprValues ctx
-emptyValues = MkExprValues 0 emptyMap emptyMap
+emptyValues = MkExprValues 0 emptyMap
 
 ||| The token of a term, minting one if the table does not hold it yet. Two terms get one token exactly when exprEq.
 export
-internExpr : AnyExpr ctx -> ExprValues ctx -> (Nat, ExprValues ctx)
+internExpr : Expr ctx tp -> ExprValues ctx -> (ExprToken, ExprValues ctx)
 internExpr e vs =
-  let k = exprKey (anyExpr e) in
+  let k = exprKey e in
   case lookupMap k (byKey vs) of
     Found t => (t, vs)
-    Missing => let t = next vs in (t, MkExprValues (S t) (insertMap k t (byKey vs)) (insertMap t e (byToken vs)))
-
-export
-valueAt : ExprValues ctx -> Nat -> Lookup (AnyExpr ctx)
-valueAt vs t = lookupMap t (byToken vs)
-
-export
-valuesCount : ExprValues ctx -> Nat
-valuesCount vs = next vs
+    Missing => let t = MkExprToken (next vs) in (t, MkExprValues (S (next vs)) (insertMap k t (byKey vs)))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Conjuncts and columns read
@@ -771,13 +854,11 @@ projMask : Proj ctx fs -> ThinMask
 projMask ProjNil = maskEmpty
 projMask (ProjCons e rest) = maskUnion (exprMask e) (projMask rest)
 
+||| A projection's keys, one per field in the field list's order.
 export
-projKey : Proj ctx fs -> String
-projKey p = fastConcat (go p)
-  where
-    go : Proj ctx gs -> List String
-    go ProjNil = ["."]
-    go (ProjCons e rest) = "," :: exprKey e :: go rest
+projKeys : Proj ctx fs -> List ExprKey
+projKeys ProjNil = []
+projKeys (ProjCons e rest) = exprKey e :: projKeys rest
 
 export
 thinProj : Thin xs ys -> Proj xs fs -> Proj ys fs
@@ -923,3 +1004,80 @@ export
 literalRow : {fs : List Attribute} -> LitRow fs -> Proj ctx fs
 literalRow {fs = []} LitNil = ProjNil
 literalRow {fs = f :: _} (LitCons l rest) = ProjCons (ELit (attributeTy f) l) (literalRow rest)
+
+------------------------------------------------------------------------------------------------------------------------
+-- A term's spelling
+------------------------------------------------------------------------------------------------------------------------
+
+-- A key's spelling as text, for a program digest's pre-image only (Build.programDigest): the prefix code the digest has
+-- always hashed, each part a self-delimiting token (its length first) or a fixed tag, so a digest is a function of the
+-- typed key alone. Nothing compares spellings: terms compare by their keys.
+tok : String -> String
+tok s = show (length s) ++ ":" ++ s
+
+natTok : Nat -> String
+natTok n = show n ++ ";"
+
+litTokens : Literal -> List String
+litTokens (LitText s) = ["T", tok s]
+litTokens (LitInteger i) = ["I", tok (show i)]
+litTokens (LitDecimal d) = ["D", tok d]
+litTokens (LitBool True) = ["B1"]
+litTokens (LitBool False) = ["B0"]
+litTokens (LitTyped s) = ["Y", tok s]
+
+mutual
+  keyTokens : ExprKey -> List String -> List String
+  keyTokens (KCol r c) acc = "c" :: natTok r :: natTok c :: acc
+  keyTokens (KParam nm t) acc = "p" :: tok nm :: tok (spellingText (spellTy t)) :: acc
+  keyTokens (KClaim d f t) acc = "m" :: tok (schemaText d.schema) :: tok d.name :: tok (userNameText f) :: tok (spellingText (spellTy t)) :: acc
+  keyTokens (KLit t v) acc = "l" :: tok (spellingText (spellTy t)) :: (litTokens v ++ acc)
+  keyTokens KTransactionTime acc = "t" :: acc
+  keyTokens (KApply f as) acc = "a" :: tok (fnKey f) :: argsTokens as acc
+  keyTokens (KCall nm t as) acc = "f" :: tok nm :: tok (spellingText (spellTy t)) :: namedTokens as acc
+  keyTokens (KAnd x y ys) acc = "&" :: natTok (S (length ys)) :: keyTokens x (keyTokens y (listTokens ys acc))
+  keyTokens (KOr x y ys) acc = "|" :: natTok (S (length ys)) :: keyTokens x (keyTokens y (listTokens ys acc))
+  keyTokens (KNot x) acc = "!" :: keyTokens x acc
+  keyTokens (KCond c a b) acc = "?" :: keyTokens c (keyTokens a (keyTokens b acc))
+  keyTokens (KIn x v vs) acc = "i" :: natTok (length vs) :: keyTokens x (litTokens v ++ (concatMap litTokens vs ++ acc))
+  keyTokens (KSumTag t x) acc = "g" :: tok (spellingText (spellTy t)) :: keyTokens x acc
+  keyTokens (KSumField x h f t) acc = "s" :: tok h :: tok f :: tok (spellingText (spellTy t)) :: keyTokens x acc
+  keyTokens (KSumMake t h as) acc = "k" :: tok (spellingText (spellTy t)) :: tok h :: namedTokens as acc
+  keyTokens (KCases x as) acc = "w" :: natTok (pred (length as)) :: keyTokens x (armsTokens as acc)
+
+  -- Argument lists are closed by a terminator, so concatenated keys stay a prefix code.
+  argsTokens : List ExprKey -> List String -> List String
+  argsTokens [] acc = "." :: acc
+  argsTokens (x :: xs) acc = "," :: keyTokens x (argsTokens xs acc)
+
+  namedTokens : List NamedKey -> List String -> List String
+  namedTokens [] acc = "." :: acc
+  namedTokens (MkNamedKey nm t x :: xs) acc = "," :: tok nm :: tok (spellingText (spellTy t)) :: keyTokens x (namedTokens xs acc)
+
+  listTokens : List ExprKey -> List String -> List String
+  listTokens [] acc = acc
+  listTokens (x :: xs) acc = keyTokens x (listTokens xs acc)
+
+  armsTokens : List ArmKey -> List String -> List String
+  armsTokens [] acc = acc
+  armsTokens (MkArmKey h x :: as) acc = tok h :: keyTokens x (armsTokens as acc)
+
+||| A term's spelling (its key's), for a program digest's pre-image.
+export
+exprSpelling : Expr ctx tp -> String
+exprSpelling e = fastConcat (keyTokens (exprKey e) [])
+
+||| A projection's spelling: each field's term, then a terminator.
+export
+projSpelling : Proj ctx fs -> String
+projSpelling p = fastConcat (concatMap (\k => [",", fastConcat (keyTokens k [])]) (projKeys p) ++ ["."])
+
+||| A named argument list's spelling: each argument's name, type and term, then a terminator.
+export
+namedSpelling : NamedArgs ctx -> String
+namedSpelling as = fastConcat (namedTokens (namedKeys as) [])
+
+||| A constant row's spelling: its arity, then each literal.
+export
+rowSpelling : List Literal -> String
+rowSpelling vs = fastConcat (natTok (length vs) :: concatMap litTokens vs)

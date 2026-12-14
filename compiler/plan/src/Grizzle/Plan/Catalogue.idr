@@ -1340,7 +1340,7 @@ planCatalogue cs ls ap sp =
   andThen (gatherAll (writeReady deps cs ls cat) (provedWrites ap)) $ \wrs =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   let ws = concatMap writeDemands (writes (logicalPrograms ls))
-      sz = catalogueSizes (\_, _ => NoRowBound) (map extentOf (relationsIR ls)) in
+      sz = catalogueSizes (\_ => NoRowBound) (map extentOf (relationsIR ls)) in
   andThen (planIndexes (keyIndexesOf cs) deps (allDemands rds (writesDemands wrs ws))) $ \(MkPlanned ixp seeks) =>
   andThen (namesOf sp.indexName ixp.indexes) $ \names =>
   andThen (planAll names sp rds seeks) $ \(reads, rest) =>

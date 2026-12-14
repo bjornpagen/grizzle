@@ -33,6 +33,7 @@ import Data.Nat
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Analysis.Closure
 
@@ -268,7 +269,7 @@ data Unsized : Type where
 public export
 data Unproved : Type where
   PromisedCallRows : (fn : String) -> (rows : Nat) -> Unproved
-  UncountedValues : (rowsKey : String) -> Unproved
+  UncountedValues : (rows : List (List Literal)) -> Unproved
   UnboundedLet : (position : Nat) -> Unproved
   UnboundedCall : (fn : String) -> Unproved
   UnsizedInput : Unsized -> Unproved
@@ -570,7 +571,7 @@ public export
 record AtomSizes where
   constructor MkAtomSizes
   letRows : Nat -> Size
-  callRows : String -> String -> CallRows
+  callRows : String -> CallRows
   relationRows : QualName -> Extent
 
 -- Whether an atom reads a base relation's table (its rows held once each, by its keys' unique indexes).
@@ -590,11 +591,11 @@ atomSize sizes atom = case (atom.atomSource, atom.size) of
     NotCatalogued => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UncataloguedRelation q) [])
   (_, Rows n) => literalRows n
   (_, ParamRows p) => Proved (MkCertified (MkCardBound 1 [p] exponentZero) [ParamLength p])
-  (ConstantRows k, _) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UncountedValues k) [])
+  (ConstantRows rows, _) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UncountedValues rows) [])
   (_, LetRows n) => case sizes.letRows n of
                       Unknown _ => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedLet n) [])
                       s => s
-  (_, DeclaredRows fn k) => callSize fn (sizes.callRows fn k)
+  (_, DeclaredRows fn) => callSize fn (sizes.callRows fn)
   (CallRows fn _, Unbounded) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedCall fn) [])
   (RowsParam p, Unbounded) => Proved (MkCertified (MkCardBound 1 [p] exponentZero) [ParamLength p])
   (LetBound n, Unbounded) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedLet n) [])

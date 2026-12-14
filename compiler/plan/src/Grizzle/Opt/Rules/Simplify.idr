@@ -230,10 +230,10 @@ selectFalse _ = NoRedex
 dedupe : (cs : List (Expr ctx TyBool)) -> Filtered cs
 dedupe = go emptyValues emptyMap
   where
-    go : ExprValues ctx -> TotalMap Nat () -> (cs : List (Expr ctx TyBool)) -> Filtered cs
+    go : ExprValues ctx -> TotalMap ExprToken () -> (cs : List (Expr ctx TyBool)) -> Filtered cs
     go _ _ [] = NoneDropped
     go vs seen (c :: cs) =
-      let (t, vs') = internExpr (MkAnyExpr TyBool c) vs in
+      let (t, vs') = internExpr c vs in
       if memberMap t seen then dropHead (go vs' seen cs) else keepHead c (go vs' (insertMap t () seen) cs)
 
 ||| SelectDuplicate: a region's selection with each conjunct once. Measure: one conjunct fewer at least.

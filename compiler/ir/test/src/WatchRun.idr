@@ -66,9 +66,16 @@ readNamed _ [] = Missing
 readNamed q (ReadLogical r :: rest) = if ((readPath r).declName).name == q then Found r else readNamed q rest
 readNamed q (WriteLogical _ :: rest) = readNamed q rest
 
+literalText : Literal -> String
+literalText (LitText s) = s
+literalText (LitInteger i) = show i
+literalText (LitDecimal d) = d
+literalText (LitBool b) = if b then "true" else "false"
+literalText (LitTyped s) = s
+
 bindingText : Binding -> String
 bindingText (ToParam p) = "param " ++ p
-bindingText (ToConst k) = "const " ++ k
+bindingText (ToConst _ v) = "const " ++ literalText v
 bindingText (ToClaim c f) = "claim " ++ c ++ "." ++ f
 
 scanText : Scan s -> String

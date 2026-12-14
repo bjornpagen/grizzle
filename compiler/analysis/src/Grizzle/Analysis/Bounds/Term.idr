@@ -18,12 +18,13 @@ import Grizzle.Logical.Build
 
 %default total
 
-||| What sizes the atoms of a program's terms that no term binds: each call's row bound, by function and arguments'
-||| key, and each catalogue relation's extent (`catalogueSizes` reads both from the program's own catalogue).
+||| What sizes the atoms of a program's terms that no term binds: each call's row bound, its function's declared one
+||| whatever its arguments, and each catalogue relation's extent (`catalogueSizes` reads both from the program's own
+||| catalogue).
 public export
 record SizeEnv where
   constructor MkSizeEnv
-  callRows : String -> String -> CallRows
+  callRows : String -> CallRows
   relationRows : QualName -> Extent
 
 -- A literal LIMIT's rows (a negative one raises 2201W, so the term returns no row).
@@ -122,7 +123,7 @@ extentOf r = case r.relDefinition of
   Intensional d => DerivedExtent (relationName r) d
 
 export
-catalogueSizes : (String -> String -> CallRows) -> List CatalogueExtent -> SizeEnv
+catalogueSizes : (String -> CallRows) -> List CatalogueExtent -> SizeEnv
 catalogueSizes callRows rels = MkSizeEnv callRows (extentIn (rounds (length rels)))
   where
     extentIn : List (QualName, Extent) -> QualName -> Extent

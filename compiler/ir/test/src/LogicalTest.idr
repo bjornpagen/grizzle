@@ -212,10 +212,10 @@ refEq (MkAnyExpr t1 e1) (MkAnyExpr t2 e2) = t1 == t2 && exprCols e1 == exprCols 
 equalityFailures : List Failure
 equalityFailures =
   let indexed = zip [0 .. 100000] termSet
-      vs = foldl (\acc, e => snd (internExpr e acc)) emptyValues termSet in
+      vs = foldl (\acc, e => snd (internExpr (anyExpr e) acc)) emptyValues termSet in
   concatMap (\(i, a) => concatMap (\(j, b) =>
     failIf (exprEq (anyExpr a) (anyExpr b) /= refEq a b) "exprEq is structural equality" (show i ++ " vs " ++ show j)
-    ++ failIf ((fst (internExpr a vs) == fst (internExpr b vs)) /= exprEq (anyExpr a) (anyExpr b))
+    ++ failIf ((fst (internExpr (anyExpr a) vs) == fst (internExpr (anyExpr b) vs)) /= exprEq (anyExpr a) (anyExpr b))
          "tokens equal exactly when exprEq" (show i ++ " vs " ++ show j)) indexed) indexed
 
 renameFailures : List Failure

@@ -140,7 +140,7 @@ selfJoin keyed =
 
 ||| The fixtures read no call, so no call's bound is ever asked for, and every relation they read is a base relation.
 noCalls : SizeEnv
-noCalls = MkSizeEnv (\_, _ => Declared 1) (\_ => BaseRows)
+noCalls = MkSizeEnv (\_ => Declared 1) (\_ => BaseRows)
 
 --------------------------------------------------------------------------------------------------------------------
 -- Reporting

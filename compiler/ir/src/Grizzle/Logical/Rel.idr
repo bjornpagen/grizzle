@@ -5,6 +5,7 @@ import Data.Bits
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Scalar.Registry
+import Grizzle.Name
 import Grizzle.Logical.Expr
 
 %default total
@@ -260,11 +261,6 @@ relMask (Fix _ _ m) = m
 relMask (Let _ _ m) = m
 relMask (DJoin _ _ _ _ m) = m
 
-||| Whether a term reads the correlation row at a position (for a dependent join's right side, 0 is the left row).
-export
-readsOuter : Rel renv cenv h -> Nat -> Bool
-readsOuter r n = maskHas (relMask r) n
-
 regionMask : Atoms renv cenv out -> List (Expr out TyBool) -> Proj out fs -> ThinMask
 regionMask atoms sel hd =
   maskUnion (atomsMask atoms) (maskDrop (atomsCount atoms) (maskUnion (listMask sel) (projMask hd)))
@@ -451,11 +447,10 @@ data AtomIdentity : Type where
   OfRelation : QualName -> AtomIdentity
   OfLet : Nat -> AtomIdentity
   OfRows : String -> AtomIdentity
-  ||| A constant relation, by the canonical key of its rows (two equal constant relations are one), and how many rows
-  ||| it lists.
-  OfValues : (rowsKey : String) -> (rows : Nat) -> AtomIdentity
-  ||| A call, by its function and the canonical key of its arguments.
-  OfCall : (fn : String) -> (argsKey : String) -> AtomIdentity
+  ||| A constant relation, by its rows (two equal constant relations are one); its row count is their length.
+  OfValues : List (List Literal) -> AtomIdentity
+  ||| A call, by its function and its arguments' keys.
+  OfCall : (fn : String) -> List NamedKey -> AtomIdentity
 
 ||| One atom of a region view: its identity, its arity and its declared keys (attribute positions; none for an atom
 ||| that declares none).
@@ -468,18 +463,63 @@ record ViewAtom where
 
 ||| A scalar term of a region as the closure reads it. `ViewSlot atom col`: attribute `col` of the region's atom
 ||| `atom` (0-based in the rule's order); `ViewOuter row col`: an attribute of correlation row `row` (fixed for one
-||| evaluation of the region); `ViewApp` an immutable application by its canonical function key; every other term is
-||| opaque, identified by its canonical key (`ViewOpaque`), so equal opaque terms still meet in one class.
+||| evaluation of the region); `ViewApp` an application of an immutable function congruent under `=`, by its function
+||| and its arguments' views; every other term is opaque, by its key (`ViewOpaque`), so equal opaque terms still meet
+||| in one class.
 public export
 data ViewTerm : Type where
   ViewSlot : (atom : Nat) -> (col : Nat) -> ViewTerm
   ViewOuter : (row : Nat) -> (col : Nat) -> ViewTerm
-  ||| A literal by its key, and whether that key is its value's class (`litKeyCanonical`).
-  ViewConst : (constKey : String) -> (canonical : Bool) -> ViewTerm
-  ViewParam : (name : String) -> (ty : ScalarTy) -> ViewTerm
+  ||| A literal at its type, and what its key identifies there.
+  ViewConst : LitIdentity -> ScalarTy -> Literal -> ViewTerm
+  ViewParam : (name : String) -> ScalarTy -> ViewTerm
   ViewClaim : ClaimSpec -> ViewTerm
-  ViewApp : (fn : String) -> List ViewTerm -> ViewTerm
-  ViewOpaque : (key : String) -> ViewTerm
+  ViewApp : (f : ScalarFn) -> (0 immutable : fnVolatility f = Immutable) -> (0 congruent : fnCongruence f = Congruent)
+         -> List ViewTerm -> ViewTerm
+  ViewOpaque : ExprKey -> ViewTerm
+
+viewTag : ViewTerm -> Nat
+viewTag (ViewSlot _ _) = 0
+viewTag (ViewOuter _ _) = 1
+viewTag (ViewConst _ _ _) = 2
+viewTag (ViewParam _ _) = 3
+viewTag (ViewClaim _) = 4
+viewTag (ViewApp _ _ _ _) = 5
+viewTag (ViewOpaque _) = 6
+
+identityRank : LitIdentity -> Nat
+identityRank ValueClass = 0
+identityRank SpellingOnly = 1
+
+
+mutual
+  ||| The structural order of view terms: by constructor, then by each part in order.
+  export
+  viewCompare : ViewTerm -> ViewTerm -> Ordering
+  viewCompare (ViewSlot a c) (ViewSlot b d) = thenCompare (compare a b) (compare c d)
+  viewCompare (ViewOuter r c) (ViewOuter s d) = thenCompare (compare r s) (compare c d)
+  viewCompare (ViewConst i t v) (ViewConst j u w) =
+    thenCompare (compare (identityRank i) (identityRank j)) (thenCompare (compare t u) (compare v w))
+  viewCompare (ViewParam n t) (ViewParam m u) = thenCompare (compare n m) (compare t u)
+  viewCompare (ViewClaim c) (ViewClaim d) =
+    thenCompare (compare (claimDeclaration c) (claimDeclaration d)) (compare (claimField c) (claimField d))
+  viewCompare (ViewApp f _ _ as) (ViewApp g _ _ bs) = thenCompare (compare f g) (viewsCompare as bs)
+  viewCompare (ViewOpaque k) (ViewOpaque l) = compare k l
+  viewCompare x y = compare (viewTag x) (viewTag y)
+
+  viewsCompare : List ViewTerm -> List ViewTerm -> Ordering
+  viewsCompare [] [] = EQ
+  viewsCompare [] (_ :: _) = LT
+  viewsCompare (_ :: _) [] = GT
+  viewsCompare (x :: xs) (y :: ys) = thenCompare (viewCompare x y) (viewsCompare xs ys)
+
+export
+Eq ViewTerm where
+  x == y = viewCompare x y == EQ
+
+export
+Ord ViewTerm where
+  compare = viewCompare
 
 ||| A match region as the closure reads it: its atoms, the equalities its selection states (each conjunct, nested conjunctions flattened,
 ||| that is an equality of two terms of one type), and the terms its head mentions.
@@ -494,9 +534,8 @@ viewAtom : Atom renv cenv h -> ViewAtom
 viewAtom (AtomRel (MkRelRef q hd ks)) = MkViewAtom (OfRelation q) (length (attributes hd)) (neToList ks)
 viewAtom (AtomLet hd ix) = MkViewAtom (OfLet (letPos ix)) (length (attributes hd)) []
 viewAtom (AtomRows p hd) = MkViewAtom (OfRows p) (length (attributes hd)) []
-viewAtom (AtomValues hd rows) =
-  MkViewAtom (OfValues (fastConcat (map (literalsKey . litRowLiterals) rows)) (length rows)) (length (attributes hd)) []
-viewAtom (AtomCall fn hd args) = MkViewAtom (OfCall fn (namedArgsKey args)) (length (attributes hd)) []
+viewAtom (AtomValues hd rows) = MkViewAtom (OfValues (map litRowLiterals rows)) (length (attributes hd)) []
+viewAtom (AtomCall fn hd args) = MkViewAtom (OfCall fn (namedKeys args)) (length (attributes hd)) []
 
 viewAtoms : Atoms renv cenv out -> List ViewAtom
 viewAtoms atoms = reverse (go atoms)
@@ -513,31 +552,25 @@ mutual
   export
   viewTerm : (n : Nat) -> Expr ctx tp -> ViewTerm
   viewTerm n (ECol r c) = viewCol n (rowPos r) (colPos c)
-  viewTerm _ (ELit t v) = ViewConst (litKey t v) (litKeyCanonical t v)
+  viewTerm _ (ELit t v) = ViewConst (litIdentity t v) t v
   viewTerm _ (EParam nm t) = ViewParam nm t
   viewTerm _ (EClaim c) = ViewClaim c
   -- Congruence closure relates an application by its arguments only where the function is immutable and congruent
   -- under `=` (Registry.fnCongruence): `a = b` says nothing of `a::text` and `b::text` when a is 1.0 and b 1.00.
-  viewTerm n e@(EApply f as) = case (fnVolatility f, fnCongruence f) of
-    (Immutable, Congruent) => ViewApp (fnKey f) (viewArgs n as)
-    _ => ViewOpaque (exprKey e)
+  viewTerm n e@(EApply f as) with (fnVolatility f) proof immutable
+    _ | Stable = ViewOpaque (exprKey e)
+    _ | Immutable with (fnCongruence f) proof congruent
+      _ | Congruent = ViewApp f immutable congruent (viewArgs n as)
+      _ | ObservesRepresentation = ViewOpaque (exprKey e)
   viewTerm _ e = ViewOpaque (exprKey e)
 
   viewArgs : (n : Nat) -> Args ctx ts -> List ViewTerm
   viewArgs _ ArgNil = []
   viewArgs n (ArgCons x xs) = viewTerm n x :: viewArgs n xs
 
--- An equality conjunct: the registry's `=` at one type.
-isEquality : ScalarFn -> Bool
-isEquality (FnCompare CmpEq _) = True
-isEquality _ = False
-
+-- An equality conjunct: the registry's `=` at one type, its two operands.
 equalityOf : (n : Nat) -> Expr ctx tp -> Lookup (ViewTerm, ViewTerm)
-equalityOf n (EApply f as) = if isEquality f
-  then (case viewArgs n as of
-          [a, b] => Found (a, b)
-          _ => Missing)
-  else Missing
+equalityOf n (EApply (FnCompare CmpEq _) (ArgCons a (ArgCons b ArgNil))) = Found (viewTerm n a, viewTerm n b)
 equalityOf _ _ = Missing
 
 equalitiesOf : (n : Nat) -> List (Expr ctx TyBool) -> List (ViewTerm, ViewTerm)

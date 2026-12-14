@@ -633,3 +633,9 @@ memberOf x (y :: ys) = if x == y then True else memberOf x ys
 public export
 inRange : Int -> Int -> Int -> Bool
 inRange lo hi n = if n >= lo then n <= hi else False
+
+||| Lexicographic order: the first difference decides, and the rest is read only on a tie.
+public export
+thenCompare : Ordering -> Lazy Ordering -> Ordering
+thenCompare EQ o = o
+thenCompare o _ = o

@@ -124,18 +124,18 @@ mutual
 -- Scans and their routes
 --------------------------------------------------------------------------------
 
-||| What a scan's column is bound to by equality in its region: a parameter of the read, a literal (by its canonical
-||| key), or a claim of the watcher. A subscription routes a change row to itself where the row's column holds the
+||| What a scan's column is bound to by equality in its region: a parameter of the read, a literal (at its type),
+||| or a claim of the watcher. A subscription routes a change row to itself where the row's column holds the
 ||| value the subscription binds.
 public export
-data Binding = ToParam String | ToConst String | ToClaim String String
+data Binding = ToParam String | ToConst ScalarTy Literal | ToClaim String String
 
 eqBinding : Binding -> Binding -> Bool
 eqBinding (ToParam a) (ToParam b) = a == b
-eqBinding (ToConst a) (ToConst b) = a == b
+eqBinding (ToConst t a) (ToConst u b) = t == u && a == b
 eqBinding (ToClaim a f) (ToClaim b g) = a == b && f == g
 eqBinding (ToParam _) _ = False
-eqBinding (ToConst _) _ = False
+eqBinding (ToConst _ _) _ = False
 eqBinding (ToClaim _ _) _ = False
 
 ||| Which changes of a scanned relation can change the watch: every change (no column of the scan is bound), or those
@@ -156,11 +156,11 @@ record Scan (s : CheckedSchema) where
 -- The binding a term of a region states, where it is no column of the region.
 bindingOf : ViewTerm -> List Binding
 bindingOf (ViewParam n _) = [ToParam n]
-bindingOf (ViewConst k _) = [ToConst k]
+bindingOf (ViewConst _ t v) = [ToConst t v]
 bindingOf (ViewClaim c) = [ToClaim (userNameText (claimClaims c)) (userNameText (claimField c))]
 bindingOf (ViewSlot _ _) = []
 bindingOf (ViewOuter _ _) = []
-bindingOf (ViewApp _ _) = []
+bindingOf (ViewApp _ _ _ _) = []
 bindingOf (ViewOpaque _) = []
 
 -- The bindings of atom `i`'s columns among a region's equalities, by column position.

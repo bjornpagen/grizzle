@@ -27,7 +27,7 @@ import Grizzle.Refusal
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
-import Grizzle.TypeSpelling
+import Grizzle.Name
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 
@@ -36,22 +36,31 @@ import Grizzle.Logical.Rel
 -- ---------------------------------------------------------------------------------------------------------------
 -- The region
 
-||| A constant, by its key (Logical.Expr's `litKey ty lit`). `Canonical` keys identify the constant's class under its
-||| type's equality operator (two `Canonical` constants of one type are equal exactly when their keys are); `Syntactic`
-||| keys identify the literal as written only (numeric 1.0 and 1.00 are two keys, one value), so two of them in one
-||| class prove nothing. `Empty` rests on `Canonical` keys alone.
+||| A constant at its type. `Canonical` constants are their value's class under their type's equality operator (two
+||| `Canonical` constants of one type are equal exactly when their literals are, `Expr.litIdentity`'s ValueClass);
+||| `Syntactic` ones are the literal as written only (numeric 1.0 and 1.00 are two literals, one value), so two of them
+||| in one class prove nothing. `Empty` rests on `Canonical` constants alone.
 public export
 data Constant : Type where
-  Canonical : (key : String) -> Constant
-  Syntactic : (key : String) -> Constant
+  Canonical : ScalarTy -> Literal -> Constant
+  Syntactic : ScalarTy -> Literal -> Constant
+
 
 constTag : Constant -> Nat
-constTag (Canonical _) = 0
-constTag (Syntactic _) = 1
+constTag (Canonical _ _) = 0
+constTag (Syntactic _ _) = 1
 
-constText : Constant -> String
-constText (Canonical k) = k
-constText (Syntactic k) = k
+export
+Eq Constant where
+  Canonical t a == Canonical u b = t == u && a == b
+  Syntactic t a == Syntactic u b = t == u && a == b
+  _ == _ = False
+
+export
+Ord Constant where
+  compare (Canonical t a) (Canonical u b) = thenCompare (compare t u) (compare a b)
+  compare (Syntactic t a) (Syntactic u b) = thenCompare (compare t u) (compare a b)
+  compare x y = compare (constTag x) (constTag y)
 
 ||| Column `slotCol` of the `slotAtom`-th atom of the region.
 public export
@@ -60,18 +69,18 @@ record Slot where
   slotAtom : Bits32
   slotCol : Bits32
 
-||| A term of the region. `TParam name ty` is a program parameter (by its name and type), `TClaim claims field` a
-||| claim, `TOuter row col` column `col` of the correlated outer row `row`: each fixed for one evaluation of the region.
-||| `TOpaque key` is any other term (a function application, a term the analyses do not read), by its expression key: equal keys
-||| are one term, and nothing binds it.
+||| A term of the region. `TParam name ty` is a program parameter, `TClaim claims field` a claim, `TOuter row col`
+||| column `col` of the correlated outer row `row`: each fixed for one evaluation of the region. `TOpaque v` is any
+||| other term (a function application, a term the analyses do not read), by its view: equal views are one term, and
+||| nothing binds it.
 public export
 data Term : Type where
   TSlot : Slot -> Term
   TConst : Constant -> Term
-  TParam : (name : String) -> (ty : ScalarTy) -> Term
-  TClaim : (claims : String) -> (field : String) -> Term
+  TParam : (name : String) -> ScalarTy -> Term
+  TClaim : (claims : QualName) -> (field : UserName) -> Term
   TOuter : (row : Bits32) -> (col : Bits32) -> Term
-  TOpaque : (key : String) -> Term
+  TOpaque : ViewTerm -> Term
 
 ||| An atom's position in its region.
 public export
@@ -95,37 +104,48 @@ data Distinctness : Type where
 
 ||| How many rows an atom holds: a constant relation's count, an array or relation parameter's length (its name), a
 ||| table's (at most N), a let binding's (its bound relation's bound, by environment position) or a call's (its
-||| declaration's row bound, by function and arguments' key). Bounds resolves the last two.
+||| function's declared row bound). Bounds resolves the last two.
 public export
 data AtomSize : Type where
   Rows : Nat -> AtomSize
   ParamRows : (param : String) -> AtomSize
   Unbounded : AtomSize
   LetRows : (position : Nat) -> AtomSize
-  DeclaredRows : (fn : String) -> (argsKey : String) -> AtomSize
+  DeclaredRows : (fn : String) -> AtomSize
 
 ||| What an atom reads: a base or stored relation's table, a let binding (by its environment position), a rows
-||| parameter (by name), a constant relation (by its rows' canonical key) or a call (by its function and arguments' key).
+||| parameter (by name), a constant relation (by its rows) or a call (by its function and its arguments' keys).
 public export
 data AtomSource : Type where
   Table : QualName -> AtomSource
   LetBound : Nat -> AtomSource
   RowsParam : String -> AtomSource
-  ConstantRows : (rowsKey : String) -> AtomSource
-  CallRows : (fn : String) -> (argsKey : String) -> AtomSource
+  ConstantRows : List (List Literal) -> AtomSource
+  CallRows : (fn : String) -> List NamedKey -> AtomSource
 
--- A text framed by its length, so concatenated frames decode one way.
-framed : String -> String
-framed s = show (length s) ++ ":" ++ s
+sourceTag : AtomSource -> Nat
+sourceTag (Table _) = 0
+sourceTag (LetBound _) = 1
+sourceTag (RowsParam _) = 2
+sourceTag (ConstantRows _) = 3
+sourceTag (CallRows _ _) = 4
 
-||| The identity of a source, equal exactly for two atoms reading one relation.
+sourceCompare : AtomSource -> AtomSource -> Ordering
+sourceCompare (Table q) (Table r) = compare q r
+sourceCompare (LetBound n) (LetBound m) = compare n m
+sourceCompare (RowsParam p) (RowsParam q) = compare p q
+sourceCompare (ConstantRows a) (ConstantRows b) = compare a b
+sourceCompare (CallRows f a) (CallRows g b) = thenCompare (compare f g) (compare a b)
+sourceCompare x y = compare (sourceTag x) (sourceTag y)
+
+||| Sources by what they read: two atoms read one relation exactly when their sources are equal.
 export
-sourceKey : AtomSource -> String
-sourceKey (Table q) = "t" ++ framed q.schema.schemaText ++ framed q.name
-sourceKey (LetBound n) = "l" ++ framed (show n)
-sourceKey (RowsParam p) = "p" ++ framed p
-sourceKey (ConstantRows k) = "v" ++ framed k
-sourceKey (CallRows fn k) = "c" ++ framed fn ++ framed k
+Eq AtomSource where
+  x == y = sourceCompare x y == EQ
+
+export
+Ord AtomSource where
+  compare = sourceCompare
 
 ||| An atom: one occurrence of a relation. `keys` are its keys, each a non-empty list of column positions (its primary
 ||| key, then its unique constraints, every one immediate; a let binding's declared keys; a rows parameter's whole
@@ -161,8 +181,8 @@ public export
 data Bound : Type where
   Free : Bound
   Const : Constant -> Bound
-  Param : (name : String) -> (ty : ScalarTy) -> Bound
-  Claim : (claims : String) -> (field : String) -> Bound
+  Param : (name : String) -> ScalarTy -> Bound
+  Claim : (claims : QualName) -> (field : UserName) -> Bound
   Outer : (row : Bits32) -> (col : Bits32) -> Bound
 
 public export
@@ -193,13 +213,9 @@ termTag (TClaim _ _) = 3
 termTag (TOuter _ _) = 4
 termTag (TOpaque _) = 5
 
-thenCompare : Ordering -> Lazy Ordering -> Ordering
-thenCompare EQ o = o
-thenCompare o _ = o
-
 compareTerm : Term -> Term -> Ordering
 compareTerm (TSlot a) (TSlot b) = thenCompare (compare a.slotAtom b.slotAtom) (compare a.slotCol b.slotCol)
-compareTerm (TConst a) (TConst b) = thenCompare (compare (constTag a) (constTag b)) (compare (constText a) (constText b))
+compareTerm (TConst a) (TConst b) = compare a b
 compareTerm (TParam a b) (TParam c d) = thenCompare (compare a c) (compare b d)
 compareTerm (TClaim a b) (TClaim c d) = thenCompare (compare a c) (compare b d)
 compareTerm (TOuter a b) (TOuter c d) = thenCompare (compare a c) (compare b d)
@@ -216,7 +232,7 @@ Ord Term where
 record AtomInfo where
   constructor MkAtomInfo
   atomPos : Bits32
-  infoRel : String
+  infoRel : AtomSource
   offset : Bits32
   infoArity : Bits32
   infoKeys : List (List Bits32)
@@ -234,7 +250,7 @@ record User where
 ||| row.
 record Sig where
   constructor SKey
-  sigRel : String
+  sigRel : AtomSource
   sigKey : List Bits32
   sigLabels : List Bits32
 
@@ -327,7 +343,7 @@ internAtoms atoms = go 0 atoms [] (MkInterner 0 emptyMap)
     go i (MkRegionAtom src n ks _ _ :: rest) acc it =
       let off = it.nextNode
           it' = addSlots i (range32 0 n) it
-       in go (i + 1) rest (MkAtomInfo i (sourceKey src) off n (map neToList ks) :: acc) it'
+       in go (i + 1) rest (MkAtomInfo i src off n (map neToList ks) :: acc) it'
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The closure state
@@ -483,9 +499,9 @@ classBounds root nodes = go nodes emptyMap
           r = root n
        in case (b, mapGetOr Free r acc) of
             (Free, _) => go rest acc
-            (Const (Canonical k), Const (Canonical k')) =>
-              if k == k' then go rest acc else BoundsClash (Canonical k') (Canonical k)
-            (Const (Canonical k), Const (Syntactic _)) => go rest (insertMap r b acc)
+            (Const new@(Canonical _ _), Const old@(Canonical _ _)) =>
+              if new == old then go rest acc else BoundsClash old new
+            (Const (Canonical _ _), Const (Syntactic _ _)) => go rest (insertMap r b acc)
             (new, old) => go rest (if boundRank new > boundRank old then insertMap r new acc else acc)
 
 ||| The determination rules: an atom's every column by any of its keys.
@@ -710,31 +726,16 @@ cast32 = cast
 termOfView : ViewTerm -> Term
 termOfView (ViewSlot a c) = TSlot (MkSlot (cast32 a) (cast32 c))
 termOfView (ViewOuter r c) = TOuter (cast32 r) (cast32 c)
-termOfView (ViewConst k True) = TConst (Canonical k)
-termOfView (ViewConst k False) = TConst (Syntactic k)
+termOfView (ViewConst ValueClass t v) = TConst (Canonical t v)
+termOfView (ViewConst SpellingOnly t v) = TConst (Syntactic t v)
 termOfView (ViewParam n t) = TParam n t
-termOfView (ViewClaim c) = TClaim (claimsText c) (fieldText c)
--- An application is an opaque term, by its function and its arguments' keys: one application of one function to the
+termOfView (ViewClaim c) = TClaim (claimDeclaration c) (claimField c)
+-- An application is an opaque term, by its function and its arguments' views: one application of one function to the
 -- same argument terms is one value, but congruence (equal arguments, equal values) fails under PostgreSQL's `=` for
 -- functions that see more than a type's equality (numeric 1.0 = 1.00, yet their text and scale differ), so no
 -- application joins a class through its arguments until the registry states which functions respect `=`.
-termOfView (ViewApp fn args) = TOpaque (termKey (ViewApp fn args))
-  where
-    mutual
-      -- one key per term, every argument framed whole, so two terms share a key exactly when they are one term
-      termKey : ViewTerm -> String
-      termKey (ViewSlot a c) = "s" ++ show a ++ "." ++ show c
-      termKey (ViewOuter r c) = "o" ++ show r ++ "." ++ show c
-      termKey (ViewConst k b) = (if b then "C" else "c") ++ framed k
-      termKey (ViewParam n t) = "p" ++ framed n ++ framed (spellingText (spellTy t))
-      termKey (ViewClaim c) = "l" ++ framed (claimsText c) ++ framed (fieldText c)
-      termKey (ViewApp g bs) = "a" ++ framed g ++ show (length bs) ++ ":" ++ termKeys bs
-      termKey (ViewOpaque k) = "x" ++ framed k
-
-      termKeys : List ViewTerm -> String
-      termKeys [] = ""
-      termKeys (t :: ts) = framed (termKey t) ++ termKeys ts
-termOfView (ViewOpaque k) = TOpaque ("x" ++ framed k)
+termOfView v@(ViewApp _ _ _ _) = TOpaque v
+termOfView v@(ViewOpaque _) = TOpaque v
 
 -- Every column of an atom of `n` columns, as one key (none for no column).
 wholeHeading : Nat -> List (NonEmpty Bits32)
@@ -756,8 +757,8 @@ atomOfView v =
         OfLet n => MkRegionAtom (LetBound n) (cast32 v.arity) keys (if isNil keys then Duplicates else Distinct)
                                 (LetRows n)
         OfRows p => MkRegionAtom (RowsParam p) (cast32 v.arity) (keys ++ wholeHeading v.arity) Distinct (ParamRows p)
-        OfValues k n => MkRegionAtom (ConstantRows k) (cast32 v.arity) keys Duplicates (Rows n)
-        OfCall fn k => MkRegionAtom (CallRows fn k) (cast32 v.arity) keys Duplicates (DeclaredRows fn k)
+        OfValues rows => MkRegionAtom (ConstantRows rows) (cast32 v.arity) keys Duplicates (Rows (length rows))
+        OfCall fn args => MkRegionAtom (CallRows fn args) (cast32 v.arity) keys Duplicates (DeclaredRows fn)
 
 -- The largest position Bits32 holds is 2^32 - 1; a view naming a position past it (never one Logical.Rel builds) is
 -- refused, never wrapped onto another column.
@@ -768,7 +769,7 @@ mutual
   termPast32 : ViewTerm -> Bool
   termPast32 (ViewSlot a c) = past32 a || past32 c
   termPast32 (ViewOuter r c) = past32 r || past32 c
-  termPast32 (ViewApp _ args) = termsPast32 args
+  termPast32 (ViewApp _ _ _ args) = termsPast32 args
   termPast32 _ = False
 
   termsPast32 : List ViewTerm -> Bool
@@ -1118,7 +1119,7 @@ sameRowOf : Facts q at -> (x : AtomAt q at) -> (y : AtomAt q at) -> SameRowDecis
 sameRowOf fs x y =
   case ((atomOf x).distinctRows, (atomOf y).distinctRows) of
     (Distinct, Distinct) =>
-      if atomPosition x /= atomPosition y && sourceKey (atomOf x).atomSource == sourceKey (atomOf y).atomSource
+      if atomPosition x /= atomPosition y && (atomOf x).atomSource == (atomOf y).atomSource
            && columnClasses fs x == columnClasses fs y
         then IsSameRow MkSameRow else DistinctRows
     _ => DistinctRows

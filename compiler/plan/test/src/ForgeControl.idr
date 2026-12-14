@@ -37,7 +37,7 @@ q' : Rel [] [] HeadT
 q' = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [ELit TyBool (LitBool False)] idT BagHead
 
 bounds : SizeEnv
-bounds = MkSizeEnv (\_, _ => Declared 1) (\_ => BaseRows)
+bounds = MkSizeEnv (\_ => Declared 1) (\_ => BaseRows)
 
 env : PassEnv Simplify []
 env = SimplifyEnv bounds NoBindings

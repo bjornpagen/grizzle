@@ -609,9 +609,6 @@ compareNats (x :: xs) (y :: ys) = case compare x y of
   EQ => compareNats xs ys
   o => o
 
-thenCompare : Ordering -> Ordering -> Ordering
-thenCompare EQ o = o
-thenCompare o _ = o
 
 export
 compareCost : PlanCost -> PlanCost -> Ordering

@@ -358,19 +358,19 @@ mutual
 ||| A call's row bound: its function's declared one, whatever its arguments, only declared (an estimate, never a proved
 ||| cap) until the emitted SQL checks it as the call runs; for a function that declares none (the checker refuses every
 ||| such call, and `callsFor` refuses a program holding one), none.
-callBound : TotalMap String Nat -> String -> String -> CallRows
-callBound declared fn _ = case lookupMap fn declared of
+callBound : TotalMap String Nat -> String -> CallRows
+callBound declared fn = case lookupMap fn declared of
   Found n => Declared n
   Missing => NoRowBound
 
 ||| The passes' environment of an installation's declared call bounds, once every call a program reads has one: the
 ||| checker refuses a call to a function that declares no row bound, so a call without one here is the engine's own
 ||| error. The bound handed to Analysis.Bounds.outerCap is the function's declared one, whatever its arguments.
-callsFor : CallBounds -> LogicalProgram -> Outcome (String -> String -> CallRows)
+callsFor : CallBounds -> LogicalProgram -> Outcome (String -> CallRows)
 callsFor cb prog =
   andThen (traverseProgramRels (\r => Done (r, callsIn r)) prog) (\(_, fns) => resolve emptyMap fns)
   where
-    resolve : TotalMap String Nat -> List String -> Outcome (String -> String -> CallRows)
+    resolve : TotalMap String Nat -> List String -> Outcome (String -> CallRows)
     resolve declared [] = Done (callBound declared)
     resolve declared (fn :: fns) = case callRowBound cb fn of
       Found n => resolve (insertMap fn n declared) fns

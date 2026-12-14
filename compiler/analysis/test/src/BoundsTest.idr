@@ -224,7 +224,7 @@ count q db = go [] (map (\a => relOf db a.relName) q.atoms)
 
 -- No call declares a row bound, and every relation the family reads is a base relation.
 noCalls : SizeEnv
-noCalls = MkSizeEnv (\_, _ => NoRowBound) (\_ => BaseRows)
+noCalls = MkSizeEnv (\_ => NoRowBound) (\_ => BaseRows)
 
 ||| The query's size, end to end: Logical.Rel's term, Closure's closureAt at the root, Bounds' certified size.
 sizeOfQuery : SizeEnv -> Query -> Lookup Size
@@ -305,7 +305,7 @@ withConstants =
 -- The arms that must not be proved, and the tight triangle
 
 namedCalls : SizeEnv
-namedCalls = MkSizeEnv (\fn, _ => if fn == "checked" then Checked 2 else if fn == "declared" then Declared 2 else NoRowBound)
+namedCalls = MkSizeEnv (\fn => if fn == "checked" then Checked 2 else if fn == "declared" then Declared 2 else NoRowBound)
                        (\_ => BaseRows)
 
 ||| A one-atom region over the atom, its head the atom's two columns.
@@ -404,7 +404,7 @@ derived =
         Found def =>
           let base = \n => BaseExtent (MkQualName schema n)
               cat = [base "r0", base "r1", DerivedExtent (MkQualName schema "d") def]
-              byDefinition = relSize (catalogueSizes (\_, _ => NoRowBound) cat) NoBindings readD
+              byDefinition = relSize (catalogueSizes (\_ => NoRowBound) cat) NoBindings readD
               asTable = relSize noCalls NoBindings readD
               dbs = databases defQ.atoms
            in case (byDefinition, asTable) of
@@ -427,7 +427,7 @@ falseDerivedKey =
         (Found def, Found region) =>
           let base = \n => BaseExtent (MkQualName schema n)
               cat = [base "r0", base "r1", base "r2", DerivedExtent (MkQualName schema "d") def]
-           in case relSize (catalogueSizes (\_, _ => NoRowBound) cat) NoBindings region of
+           in case relSize (catalogueSizes (\_ => NoRowBound) cat) NoBindings region of
                 Proved c =>
                   let b = certifiedValue c
                       dbs = databases [MkQAtom Key0 "r0", MkQAtom Key0 "r1", MkQAtom Key0 "r2"]

@@ -1429,15 +1429,15 @@ atomKey : Atom renv cenv h -> List String
 atomKey (AtomRel (MkRelRef q hd _)) = ["R", tk (qualNameKey q), tk (headingKey hd)]
 atomKey (AtomLet hd ix) = ["L", nk (letPos ix), tk (headingKey hd)]
 atomKey (AtomRows p hd) = ["W", tk p, tk (headingKey hd)]
-atomKey (AtomValues hd rows) = "V" :: tk (headingKey hd) :: nk (length rows) :: map (tk . literalsKey . litRowLiterals) rows
-atomKey (AtomCall fn hd args) = ["C", tk fn, tk (headingKey hd), tk (namedArgsKey args)]
+atomKey (AtomValues hd rows) = "V" :: tk (headingKey hd) :: nk (length rows) :: map (tk . rowSpelling . litRowLiterals) rows
+atomKey (AtomCall fn hd args) = ["C", tk fn, tk (headingKey hd), tk (namedSpelling args)]
 
 atomsKey : Atoms renv cenv out -> List String
 atomsKey AtomsNil = ["."]
 atomsKey (AtomsSnoc rest a) = "," :: atomKey a ++ atomsKey rest
 
 anyKey : AnyExpr ctx -> String
-anyKey (MkAnyExpr t e) = tk (spellingText (spellTy t)) ++ tk (exprKey e)
+anyKey (MkAnyExpr t e) = tk (spellingText (spellTy t)) ++ tk (exprSpelling e)
 
 aggTag : AggFn -> String
 aggTag AggCount = "c"
@@ -1448,7 +1448,7 @@ aggTag AggMax = ">"
 
 groupingKey : Grouping ctx fs -> List String
 groupingKey GroupNil = ["."]
-groupingKey (GroupKey e rest) = "k" :: tk (exprKey e) :: groupingKey rest
+groupingKey (GroupKey e rest) = "k" :: tk (exprSpelling e) :: groupingKey rest
 groupingKey (GroupAgg fn a rest) = "a" :: aggTag fn :: anyKey a :: groupingKey rest
 
 dirTag : Logical.Rel.Direction -> String
@@ -1460,13 +1460,13 @@ orderKey (MkOrderBy k ks) = nk (S (length ks)) :: concatMap (\(MkOrderKey a d) =
 
 limitKey : Limit cenv -> List String
 limitKey Unlimited = ["u"]
-limitKey (LimitTo e) = ["t", tk (exprKey e)]
+limitKey (LimitTo e) = ["t", tk (exprSpelling e)]
 
 mutual
   relKey : Rel renv cenv h -> List String
   relKey (Join hd atoms sel p sb _) =
-    "J" :: tk (headingKey hd) :: atomsKey atoms ++ nk (length sel) :: map (tk . exprKey) sel
-    ++ [tk (projKey p), case sb of { SetHead => "s"; BagHead => "b" }]
+    "J" :: tk (headingKey hd) :: atomsKey atoms ++ nk (length sel) :: map (tk . exprSpelling) sel
+    ++ [tk (projSpelling p), case sb of { SetHead => "s"; BagHead => "b" }]
   relKey (GroupBy hd input g _) = "G" :: tk (headingKey hd) :: relKey input ++ groupingKey g
   relKey (OrderLimit md input o lim _) =
     "O" :: (case md of { ExactOrder => "e"; NearestFirst => "n" }) :: relKey input ++ orderKey o ++ limitKey lim
@@ -1482,7 +1482,7 @@ mutual
   doutKey : DOut k cenv l r h -> List String
   doutKey SemiOut = ["s"]
   doutKey AntiOut = ["a"]
-  doutKey (InnerOut hd p) = ["i", tk (headingKey hd), tk (projKey p)]
+  doutKey (InnerOut hd p) = ["i", tk (headingKey hd), tk (projSpelling p)]
 
 resultOrderKey : ResultOrder -> List String
 resultOrderKey ByResultKey = ["k"]
@@ -1511,10 +1511,10 @@ stampFillKey (MkStampFill (ChildClockName r c) k) = ["c", tk r.schema.schemaText
 
 assignmentKey : Assignment ctx fs -> List String
 assignmentKey AssignNil = ["."]
-assignmentKey (AssignFrom e rest) = "f" :: tk (exprKey e) :: assignmentKey rest
+assignmentKey (AssignFrom e rest) = "f" :: tk (exprSpelling e) :: assignmentKey rest
 assignmentKey (AssignFilled rest) = "d" :: assignmentKey rest
 assignmentKey (AssignStamped fill rest) = "s" :: (stampFillKey fill ++ assignmentKey rest)
-assignmentKey (AssignChecked e rest) = "c" :: tk (exprKey e) :: assignmentKey rest
+assignmentKey (AssignChecked e rest) = "c" :: tk (exprSpelling e) :: assignmentKey rest
 assignmentKey (AssignNow _ rest) = "n" :: assignmentKey rest
 assignmentKey (AssignKept rest) = "k" :: assignmentKey rest
 

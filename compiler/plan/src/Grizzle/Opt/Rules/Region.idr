@@ -182,10 +182,10 @@ firstSameRow f = go emptyMap (atomsOf f)
     earlierOf (Found as) = as
     earlierOf Missing    = []
 
-    go : TotalMap String (List (AtomAt q at)) -> List (AtomAt q at) -> SameRowPair q at
+    go : TotalMap AtomSource (List (AtomAt q at)) -> List (AtomAt q at) -> SameRowPair q at
     go _ [] = NoPair
     go seen (b :: rest) =
-      let k = sourceKey (atomOf b).atomSource
+      let k = (atomOf b).atomSource
           earlier = earlierOf (lookupMap k seen) in
       case probe (reverse earlier) b of
         NoPair => go (insertMap k (b :: earlier) seen) rest

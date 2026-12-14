@@ -875,3 +875,171 @@ fnKey (FnCast from to) = "cast(" ++ tyKey from ++ tyKey to ++ ")"
 fnKey (FnAtBase q base) = "atBase(" ++ qualKey q ++ tyKey base ++ ")"
 fnKey (FnFramedSha256 args) = "framedSha256(" ++ concatMap (tyKey . sendScalar) (forget args) ++ ")"
 fnKey (FnShard n _ args) = "shard(" ++ show n ++ ":" ++ concatMap (tyKey . sendScalar) (forget args) ++ ")"
+
+
+------------------------------------------------------------------------------------------------------------------------
+-- The one order: structural (each operator by its declared position, then each argument), so two functions compare
+-- equal exactly when they are one function, with no text in between.
+
+-- An operator's declared position: the order its type lists it in.
+cmpRank : CmpOp -> Nat
+cmpRank CmpEq = 0
+cmpRank CmpNe = 1
+cmpRank CmpLt = 2
+cmpRank CmpLe = 3
+cmpRank CmpGt = 4
+cmpRank CmpGe = 5
+
+arithRank : ArithOp -> Nat
+arithRank Add = 0
+arithRank Sub = 1
+arithRank Mul = 2
+arithRank Div = 3
+arithRank Mod = 4
+arithRank Neg = 5
+arithRank Quot = 6
+arithRank Abs = 7
+arithRank Sign = 8
+arithRank Round = 9
+arithRank Trunc = 10
+arithRank Ceil = 11
+arithRank Floor = 12
+arithRank Gcd = 13
+arithRank Lcm = 14
+arithRank Power = 15
+arithRank Sqrt = 16
+arithRank WidthBucket = 17
+arithRank MinScale = 18
+
+textRank : TextOp -> Nat
+textRank CharLength = 0
+textRank OctetLength = 1
+textRank Utf16Length = 2
+textRank Concat = 3
+textRank StartsWith = 4
+textRank EndsWith = 5
+textRank Contains = 6
+textRank Matches = 7
+textRank Translate = 8
+textRank LowerAscii = 9
+textRank Lowercase = 10
+textRank Collapse = 11
+textRank ResolveReference = 12
+textRank CutBefore = 13
+textRank CutFrom = 14
+textRank Trim = 15
+textRank Replace = 16
+textRank IsXsdPattern = 17
+textRank ParseFloat8 = 18
+textRank ParseNumeric = 19
+textRank Utf8Text = 20
+textRank FromBase64 = 21
+textRank Sha256Text = 22
+textRank Sha256Bytes = 23
+
+searchRank : SearchOp -> Nat
+searchRank TextDocument = 0
+searchRank WebsearchMatches = 1
+searchRank PlainMatches = 2
+searchRank WebsearchRank = 3
+searchRank PlainRank = 4
+searchRank WebsearchRankCd = 5
+searchRank PlainRankCd = 6
+
+setRank : SetOp -> Nat
+setRank Union = 0
+setRank Intersection = 1
+setRank Difference = 2
+setRank Cardinality = 3
+setRank Subset = 4
+setRank Disjoint = 5
+
+netRank : NetOp -> Nat
+netRank NetWithin = 0
+netRank NetStrictlyWithin = 1
+netRank NetContains = 2
+netRank NetStrictlyContains = 3
+netRank NetOverlaps = 4
+
+netTyRank : NetTy -> Nat
+netTyRank NetInet = 0
+netTyRank NetCidr = 1
+
+rangeRank : RangeOp -> Nat
+rangeRank Lower = 0
+rangeRank Upper = 1
+rangeRank Width = 2
+rangeRank PointIn = 3
+rangeRank Allen = 4
+
+timeRank : TimeOp -> Nat
+timeRank Wall = 0
+timeRank (Epoch ResolutionMillis) = 1
+timeRank (Epoch ResolutionMicros) = 2
+timeRank EpochDay = 3
+timeRank DateOfEpochDay = 4
+timeRank PlusMillis = 5
+timeRank UtcHour = 6
+
+endpointCompare : RangeEndpoint -> RangeEndpoint -> Ordering
+endpointCompare (EndRefined q a) (EndRefined r b) = thenCompare (compare q r) (endpointCompare a b)
+endpointCompare a b = compare (rank a) (rank b)
+  where
+    rank : RangeEndpoint -> Nat
+    rank EndInt4 = 0
+    rank EndInt8 = 1
+    rank EndNumeric = 2
+    rank EndDate = 3
+    rank EndTimestamp = 4
+    rank (EndRefined _ _) = 5
+
+fnTag : ScalarFn -> Nat
+fnTag (FnCompare _ _) = 0
+fnTag (FnLeast _) = 1
+fnTag (FnGreatest _) = 2
+fnTag (FnArith _ _) = 3
+fnTag (FnText _) = 4
+fnTag (FnSearch _ _) = 5
+fnTag (FnSet _ _) = 6
+fnTag (FnSingleton _ _) = 7
+fnTag (FnNet _ _ _) = 8
+fnTag (FnRange _ _) = 9
+fnTag (FnTime _) = 10
+fnTag FnFloatBits = 11
+fnTag (FnCosineDistance _ _) = 12
+fnTag (FnCast _ _) = 13
+fnTag (FnAtBase _ _) = 14
+fnTag (FnFramedSha256 _) = 15
+fnTag (FnShard _ _ _) = 16
+
+||| The structural order of functions: by constructor, then by each argument (types by Types' structural order).
+export
+fnCompare : ScalarFn -> ScalarFn -> Ordering
+fnCompare (FnCompare o t) (FnCompare p u) = thenCompare (compare (cmpRank o) (cmpRank p)) (compare t u)
+fnCompare (FnLeast t) (FnLeast u) = compare t u
+fnCompare (FnGreatest t) (FnGreatest u) = compare t u
+fnCompare (FnArith o t) (FnArith p u) = thenCompare (compare (arithRank o) (arithRank p)) (compare t u)
+fnCompare (FnText o) (FnText p) = compare (textRank o) (textRank p)
+fnCompare (FnSearch o c) (FnSearch p d) = thenCompare (compare (searchRank o) (searchRank p)) (compare c d)
+fnCompare (FnSet o q) (FnSet p r) = thenCompare (compare (setRank o) (setRank p)) (compare q r)
+fnCompare (FnSingleton q o) (FnSingleton r p) = thenCompare (compare q r) (compare o p)
+fnCompare (FnNet o a b) (FnNet p c d) =
+  thenCompare (compare (netRank o) (netRank p)) (thenCompare (compare (netTyRank a) (netTyRank c)) (compare (netTyRank b) (netTyRank d)))
+fnCompare (FnRange o e) (FnRange p f) = thenCompare (compare (rangeRank o) (rangeRank p)) (endpointCompare e f)
+fnCompare (FnTime o) (FnTime p) = compare (timeRank o) (timeRank p)
+fnCompare FnFloatBits FnFloatBits = EQ
+fnCompare (FnCosineDistance a _) (FnCosineDistance b _) = compare a b
+fnCompare (FnCast a b) (FnCast c d) = thenCompare (compare a c) (compare b d)
+fnCompare (FnAtBase q a) (FnAtBase r b) = thenCompare (compare q r) (compare a b)
+fnCompare (FnFramedSha256 as) (FnFramedSha256 bs) = compare (map sendScalar (forget as)) (map sendScalar (forget bs))
+fnCompare (FnShard n _ as) (FnShard m _ bs) =
+  thenCompare (compare n m) (compare (map sendScalar (forget as)) (map sendScalar (forget bs)))
+fnCompare f g = compare (fnTag f) (fnTag g)
+
+export
+Eq ScalarFn where
+  f == g = fnCompare f g == EQ
+
+export
+Ord ScalarFn where
+  compare = fnCompare
