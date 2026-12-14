@@ -122,11 +122,11 @@ readsValue MonoidMax = Right MaxReads
 public export
 data StepAt : MonoidDesc -> Type where
   StepOne : StepAt MonoidCount
-  StepValue : (0 reads : ReadsValue m) -> (attribute : String) -> StepAt m
+  StepValue : (0 reads : ReadsValue m) -> (attribute : Name) -> StepAt m
 
 ||| A fold's running values on its members: none, or each member's (before, after).
 public export
-data PairAt = PairNone | PairOf String String
+data PairAt = PairNone | PairOf Name Name
 
 ||| A sequence admitted: its member and owner relations, the member's group attributes paired in order with its
 ||| owner's primary key's, its member's position and its owner's count.
@@ -150,7 +150,7 @@ record FoldAt where
   admits : Carries monoid plane
   step : StepAt monoid
   pair : PairAt
-  end : String
+  end : Name
 
 relationNamed : List (Nat, SchemaDesc) -> String -> Lookup (QualName, RelationDesc)
 relationNamed layers n =
@@ -179,20 +179,20 @@ sameScalar (TypeScalar a) (TypeScalar b) = scalarKindText a == scalarKindText b
 sameScalar _ _ = False
 
 -- A side's attributes, when it names attributes alone and every row.
-plainTerms : SideDesc -> Lookup (NonEmpty String)
+plainTerms : SideDesc -> Lookup (NonEmpty Name)
 plainTerms s = case s.whereConjuncts of
   (_ :: _) => Missing
   [] => go s.terms
   where
-    one : TermDesc -> Lookup String
-    one (TermAttribute a) = Found a.text
+    one : TermDesc -> Lookup Name
+    one (TermAttribute a) = Found a
     one _ = Missing
-    go : NonEmpty TermDesc -> Lookup (NonEmpty String)
+    go : NonEmpty TermDesc -> Lookup (NonEmpty Name)
     go (MkNonEmpty t ts) = case (one t, traverseL one ts) of
       (Found a, Found as) => Found (MkNonEmpty a as)
       _ => Missing
       where
-        traverseL : (TermDesc -> Lookup String) -> List TermDesc -> Lookup (List String)
+        traverseL : (TermDesc -> Lookup Name) -> List TermDesc -> Lookup (List Name)
         traverseL _ [] = Found []
         traverseL f (x :: xs) = case (f x, traverseL f xs) of
           (Found y, Found ys) => Found (y :: ys)
@@ -235,15 +235,15 @@ checkSequence sameType layers c rp m slots w = case (relationNamed layers m.rela
     (Found (mq, md), Found (oq, od)) => case (baseAttributes md, baseAttributes od, plainTerms m) of
       (Found (_, mas), Found (okey, oas), Found ts) =>
         let (gs, pos) = initLast ts in
-        case pairUp gs (map (.text) (neToList okey)) of
+        case pairUp (map (.text) gs) (map (.text) (neToList okey)) of
           Missing => refused SequenceGroupNotOwnerKey
           Found pairs =>
             if not (all (typed mas oas) (neToList pairs)) then refused SequenceGroupNotOwnerKey
-            else case (attributeNamed mas pos, attributeNamed oas slots.count.text) of
-              (Missing, _) => declinedAt (rp ++ [AtKey "member", AtKey "terms"]) (UnknownAttribute mq pos NoNearest)
+            else case (attributeNamed mas pos.text, attributeNamed oas slots.count.text) of
+              (Missing, _) => declinedAt (rp ++ [AtKey "member", AtKey "terms"]) (UnknownAttribute mq pos.text NoNearest)
               (_, Missing) => declinedAt (rp ++ [AtKey "slots", AtKey "count"]) (UnknownAttribute oq slots.count.text NoNearest)
               (Found p, Found n) => case (positionWritten w p.writing, p.type, n.type, startOf n.writing) of
-                (True, TypeScalar ScalarNatural, TypeScalar ScalarNatural, Found 0) => Accepted (MkSequenceAt mq oq pairs pos slots.count.text)
+                (True, TypeScalar ScalarNatural, TypeScalar ScalarNatural, Found 0) => Accepted (MkSequenceAt mq oq pairs pos.text slots.count.text)
                 _ => refused SequenceSlotsMiswritten
       (_, _, Missing) => refused FoldSideNotPlain
       _ => declinedAt rp (NotImplemented SequenceOverDerivedOrImported)
@@ -267,8 +267,8 @@ checkSequence sameType layers c rp m slots w = case (relationNamed layers m.rela
 -- An accumulator's refusals against its plane: none where it is of the plane's type, written as accumulated, from
 -- the monoid's identity.
 accumulatorRefusals : (fold : QualName) -> JsonPath -> (plane : ScalarTy) -> Carries m plane -> List BaseAttributeDesc
-                   -> String -> List Refusal
-accumulatorRefusals f rp plane admits as a = case attributeNamed as a of
+                   -> Name -> List Refusal
+accumulatorRefusals f rp plane admits as a = case attributeNamed as a.text of
   Missing => [refuseAt rp (FamilyRefused f (FoldNotAccumulated a))]
   Found b =>
     if not (case planeType b.type of { Found t => t == plane; Missing => False }) then [refuseAt rp (FamilyRefused f (FoldPlaneType a (spellTy plane)))]
@@ -280,14 +280,14 @@ accumulatorRefusals f rp plane admits as a = case attributeNamed as a of
 data StepShape : MonoidDesc -> Type where
   Shaped : StepAt m -> PairAt -> StepShape m
 
-stepShape : (m : MonoidDesc) -> List String -> Lookup (StepShape m)
+stepShape : (m : MonoidDesc) -> List Name -> Lookup (StepShape m)
 stepShape m rest = case readsValue m of
   Left Refl => mapLookup (Shaped StepOne) (pairOf rest)
   Right reads => case rest of
     (x :: more) => mapLookup (Shaped (StepValue reads x)) (pairOf more)
     [] => Missing
   where
-    pairOf : List String -> Lookup PairAt
+    pairOf : List Name -> Lookup PairAt
     pairOf [] = Found PairNone
     pairOf [b, a] = Found (PairOf b a)
     pairOf _ = Missing
@@ -302,8 +302,8 @@ checkFold : List (Nat, SchemaDesc) -> (sequences : List (String, Lookup Sequence
          -> (rule : JsonPath) -> (family : Name) -> (monoid : MonoidDesc) -> (step : SideDesc) -> (end : SideDesc)
          -> Verdict FoldAt
 checkFold layers sequences f rp family m step end = case lookupAssoc family.text sequences of
-  Missing => declinedAt (rp ++ [AtKey "family"]) (FamilyRefused f (FoldFamilyNotSequence family.text))
-  Found Missing => declinedAt (rp ++ [AtKey "family"]) (FamilyRefused f (FoldFamilyRefused family.text))
+  Missing => declinedAt (rp ++ [AtKey "family"]) (FamilyRefused f (FoldFamilyNotSequence family))
+  Found Missing => declinedAt (rp ++ [AtKey "family"]) (FamilyRefused f (FoldFamilyRefused family))
   Found (Found sq) =>
     if step.relation.text /= sq.member.name then refused FoldStepNotMember
     else if end.relation.text /= sq.owner.name then refused FoldEndNotOwner
@@ -312,8 +312,8 @@ checkFold layers sequences f rp family m step end = case lookupAssoc family.text
         (Found (_, mas), Found (_, oas), Found sts, Found ets) =>
           case (splitN (neLength sq.group) (neToList sts), splitN (neLength sq.group) (neToList ets)) of
             (Found (sg, rest), Found (eg, ends)) =>
-              if sg /= map fst (neToList sq.group) then refused FoldStepNotGrouped
-              else if eg /= map snd (neToList sq.group) then refused FoldEndNotKeyed
+              if map (.text) sg /= map fst (neToList sq.group) then refused FoldStepNotGrouped
+              else if map (.text) eg /= map snd (neToList sq.group) then refused FoldEndNotKeyed
               else case ends of
                 [e] => case stepShape m rest of
                   Missing => refused (FoldStepShape m)
@@ -332,11 +332,11 @@ checkFold layers sequences f rp family m step end = case lookupAssoc family.text
     -- the plane's type: count's natural, else its value's
     planeOf : {0 m' : MonoidDesc} -> List BaseAttributeDesc -> StepAt m' -> Lookup ScalarTy
     planeOf _ StepOne = Found TyNatural
-    planeOf mas (StepValue _ x) = case attributeNamed mas x of
+    planeOf mas (StepValue _ x) = case attributeNamed mas x.text of
       Found b => planeType b.type
       Missing => Missing
 
-    planed : SequenceAt -> List BaseAttributeDesc -> List BaseAttributeDesc -> StepAt m -> PairAt -> String -> Verdict FoldAt
+    planed : SequenceAt -> List BaseAttributeDesc -> List BaseAttributeDesc -> StepAt m -> PairAt -> Name -> Verdict FoldAt
     planed sq mas oas st pr e =
       let carrierRefused = refused (FoldCarrier m (case st of { StepOne => e; StepValue _ x => x })) in
       case planeOf mas st of
@@ -360,6 +360,6 @@ accumulatorsNamed (RuleFold _ m step end) = case (plainTerms step, plainTerms en
     let groupLen = minus (neLength ets) 1
         valueLen = case readsValue m of { Left _ => Z; Right _ => S Z }
         (_, endAttr) = initLast ets in
-    map (\a => (step.relation.text, a)) (drop (groupLen + valueLen) (neToList sts)) ++ [(end.relation.text, endAttr)]
+    map (\a => (step.relation.text, a.text)) (drop (groupLen + valueLen) (neToList sts)) ++ [(end.relation.text, endAttr.text)]
   _ => []
 accumulatorsNamed _ = []

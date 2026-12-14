@@ -318,9 +318,9 @@ data FamilyRule : Type where
   ||| from 0.
   SequenceSlotsMiswritten : FamilyRule
   ||| Its `family` names no sequence constraint of its layer.
-  FoldFamilyNotSequence : (family : String) -> FamilyRule
+  FoldFamilyNotSequence : (family : Name) -> FamilyRule
   ||| Its `family` names a sequence of its layer that is refused.
-  FoldFamilyRefused : (family : String) -> FamilyRule
+  FoldFamilyRefused : (family : Name) -> FamilyRule
   ||| Its step is over another relation than its family's member.
   FoldStepNotMember : FamilyRule
   ||| Its end is over another relation than its family's owner.
@@ -337,13 +337,13 @@ data FamilyRule : Type where
   ||| Its end names other than one attribute after its owner's key.
   FoldEndShape : FamilyRule
   ||| Its monoid admits no plane of its step value's type.
-  FoldCarrier : (monoid : MonoidDesc) -> (value : String) -> FamilyRule
+  FoldCarrier : (monoid : MonoidDesc) -> (value : Name) -> FamilyRule
   ||| An accumulator of another type than its plane's.
-  FoldPlaneType : (attribute : String) -> (plane : TypeSpelling) -> FamilyRule
+  FoldPlaneType : (attribute : Name) -> (plane : TypeSpelling) -> FamilyRule
   ||| An accumulator not written as accumulated.
-  FoldNotAccumulated : (attribute : String) -> FamilyRule
+  FoldNotAccumulated : (attribute : Name) -> FamilyRule
   ||| An accumulator whose start is not its monoid's identity on its type.
-  FoldStartNotIdentity : (attribute : String) -> FamilyRule
+  FoldStartNotIdentity : (attribute : Name) -> FamilyRule
 
 ||| Why a program of a role is refused by the access proofs.
 public export
@@ -808,6 +808,12 @@ data Unimplemented : Type where
   ProbeDerivedRowsOtherwise : Unimplemented
   SequenceOverDerivedOrImported : Unimplemented
   FoldOverDerivedOrImported : Unimplemented
+  ||| A fold's running (before, after) pair on a member its program appends.
+  FoldRunningPairAppended : Unimplemented
+  ||| A sequence drawing its positions on a member its program appends.
+  SequenceDrawingPositions : Unimplemented
+  ||| A put into a sequence's members.
+  PutIntoSequenceMembers : Unimplemented
   LimitOverDisjointArms : Unimplemented
   GuardedChangeFromStoredRows : Unimplemented
   OrderKeyPastColumns : Unimplemented
@@ -1042,7 +1048,7 @@ data RefusalKind : Type where
   ||| position: refused at the attribute's writing (none, two) or at the owner's writing (over another writing).
   PositionOwnership : (relation : QualName) -> (fault : PositionFault) -> RefusalKind
   ||| An accumulated attribute no fold names, or two do: refused at its writing.
-  AccumulatorOwnership : (relation : QualName) -> (attribute : String) -> (fault : AccumulatorFault) -> RefusalKind
+  AccumulatorOwnership : (relation : QualName) -> (attribute : Name) -> (fault : AccumulatorFault) -> RefusalKind
   ||| A sequence or fold its family, sides or accumulators do not admit (FamilyRule): refused at its rule.
   FamilyRefused : (constraint : QualName) -> (rule : FamilyRule) -> RefusalKind
   ||| A schema layer extending a layer the description does not hold.

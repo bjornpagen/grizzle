@@ -182,9 +182,13 @@ disclosureWords = MkWords [Hidden, Disclosed] disclosureText rt
 ||| MonoidDesc's words.
 public export
 monoidWords : Words MonoidDesc
-monoidWords = MkWords [MonoidCount, MonoidSum, MonoidMax] monoidText rt
+monoidWords = MkWords [MonoidCount, MonoidSum, MonoidMax] word rt
   where
-    0 rt : (x : MonoidDesc) -> findWord monoidText [MonoidCount, MonoidSum, MonoidMax] (monoidText x) = Found x
+    word : MonoidDesc -> String
+    word MonoidCount = "count"
+    word MonoidSum = "sum"
+    word MonoidMax = "max"
+    0 rt : (x : MonoidDesc) -> findWord word [MonoidCount, MonoidSum, MonoidMax] (word x) = Found x
     rt MonoidCount = Refl
     rt MonoidSum = Refl
     rt MonoidMax = Refl

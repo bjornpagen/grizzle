@@ -81,6 +81,7 @@ cases =
   , MkCase "fixtures/put.desc" "golden/put/" "guard"
   , MkCase "fixtures/helper.desc" "golden/helper/" "timeback"
   , MkCase "fixtures/keyed.desc" "golden/keyed/" "shop"
+  , MkCase "fixtures/bags.desc" "golden/bags/" "bags"
   , MkCase "fixtures/parent-derived.desc" "golden/parent-derived/" "shop"
   , MkCase "fixtures/child-derived.desc" "golden/child-derived/" "shop"
   , MkCase "fixtures/owner-page.desc" "golden/owner-page/" "owned"

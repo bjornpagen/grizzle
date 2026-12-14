@@ -2433,7 +2433,7 @@ positionOwners rel attribute = concatMap owner
 -- position decided over every key and its one owning constraint's order (checkPosition); the first pass refused every
 -- other mismatch, so a miss here is the checker's own bug.
 roleAt : (h : EnvBase) -> TypeResolver -> (rel : QualName) -> (hd : Heading) -> (st : Heading) -> NonEmpty (NonEmpty Nat)
-      -> (name : String) -> (t : ScalarTy) -> (at : JsonPath) -> (owners : List (JsonPath, PositionOrderDesc))
+      -> (name : Name) -> (t : ScalarTy) -> (at : JsonPath) -> (owners : List (JsonPath, PositionOrderDesc))
       -> (accumulating : Nat) -> WritingDesc -> Outcome (RawRole h (Arity hd) st t)
 roleAt _ _ _ _ _ _ _ _ _ _ _ WritingCaller = Done RByCaller
 roleAt _ _ _ _ _ _ _ TyTimestamp _ _ _ WritingTransactionTime = Done RAtTransactionTime
@@ -2445,7 +2445,7 @@ roleAt h _ rel _ _ _ _ (TyRefinement q) _ _ _ WritingStamp = case refinementSlot
     Missing => ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
 roleAt _ _ rel _ _ _ _ _ _ _ _ WritingStamp = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
-roleAt _ res rel hd st _ name t at _ _ (WritingComputed e) = mapOutcome RComputed (checkComputed res rel hd st name t (at ++ [AtKey "writing", AtKey "expr"]) e)
+roleAt _ res rel hd st _ name t at _ _ (WritingComputed e) = mapOutcome RComputed (checkComputed res rel hd st name.text t (at ++ [AtKey "writing", AtKey "expr"]) e)
 roleAt _ _ rel _ _ _ name _ at _ accumulating (WritingAccumulated _) = case accumulating of
   Z => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (AccumulatorOwnership rel name AccumulatorUnowned)) [])
   S Z => Done RAccumulated
@@ -2454,7 +2454,7 @@ roleAt h _ rel hd st keys name t at owners _ WritingPosition =
   case owners of
     [] => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (PositionOwnership rel PositionUnowned)) [])
     (_ :: _ :: _) => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (PositionOwnership rel PositionOwnedTwice)) [])
-    [(orderAt, o)] => case slotWhere (\a => userNameText (attributeName a) == name) (attributes hd) of
+    [(orderAt, o)] => case slotWhere (\a => userNameText (attributeName a) == name.text) (attributes hd) of
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel)))
       Found j => case checkPosition rel hd keys (finToNat j) (at ++ [AtKey "writing"]) orderAt o of
         Declined rs => Refused rs
@@ -2581,7 +2581,7 @@ checkRelation h cx (MkLayered layer p r) =
                               Found ((j, a), t) =>
                                 if null writings
                                   then mapOutcome (\role => (t, role))
-                                         (roleAt h cx.resolver rel hdg st ks a.name.text (attributeTy at)
+                                         (roleAt h cx.resolver rel hdg st ks a.name (attributeTy at)
                                             (p ++ [AtKey "definition", AtKey "attributes", AtIndex j])
                                             (positionOwners r.name a.name layerConstraints)
                                             (length (filter (== (r.name.text, a.name.text)) (concatMap (\c => accumulatorsNamed c.lDesc.rule) layerConstraints)))
@@ -3067,10 +3067,10 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
       No _ => ice (Mistyping (TwoHeadings WholeInstallation)))
     stepAt : (e : RelEntry h) -> (t : ScalarTy) -> StepAt m -> Outcome (RawStep e m t)
     stepAt _ _ StepOne = Done RStepOne
-    stepAt e t (StepValue rd a) = mapOutcome (RStepValue rd) (planeSlot e t a)
+    stepAt e t (StepValue rd a) = mapOutcome (RStepValue rd) (planeSlot e t a.text)
     pairAt : (e : RelEntry h) -> (t : ScalarTy) -> PairAt -> Outcome (RawPair e t)
     pairAt _ _ PairNone = Done RPairNone
-    pairAt e t (PairOf b a) = andThen (planeSlot e t b) (\pb => mapOutcome (RPairOf pb) (planeSlot e t a))
+    pairAt e t (PairOf b a) = andThen (planeSlot e t b.text) (\pb => mapOutcome (RPairOf pb) (planeSlot e t a.text))
 
     one : DecidedAt h -> Outcome (ConstraintEntry h rels us)
     one x = case x.decided of
@@ -3112,7 +3112,7 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
           andThen (stepAt (index mi rels) fd.plane fd.step) (\st =>
           andThen (pairAt (index mi rels) fd.plane fd.pair) (\pr =>
           mapOutcome (\e => MkConstraintEntry (RFold fi mi oi fd.monoid fd.plane fd.admits st pr e) x.disclosure)
-            (planeSlot (index oi rels) fd.plane fd.end))))))
+            (planeSlot (index oi rels) fd.plane fd.end.text))))))
 --------------------------------------------------------------------------------
 -- The other tables
 --------------------------------------------------------------------------------

@@ -759,6 +759,20 @@ mutual
   transactionArgs ArgNil = False
   transactionArgs (ArgCons x xs) = transactionTerm x && literalArgs xs
 
+||| Each accumulator of a relation that is a family's owner's (a sequence's count, a fold's end), at the identity of its
+||| monoid: what an insert of the owner writes, the value over no member (Check.Catalogue.accumulatorAt).
+ownerStarts : (cs : CheckedSchema) -> QualName -> List (UserName, AnyExpr ctx)
+ownerStarts cs q = case relationEntry cs q of
+  Missing => []
+  Found r => concatMap start (neToList (columns r))
+  where
+    start : {r : Decl cs DeclRelation} -> Column cs r -> List (UserName, AnyExpr ctx)
+    start c = case columnRole c of
+      Accumulated => case accumulatorAt c of
+        Found (OwnerAccumulator v) => [(columnName c, MkAnyExpr (columnType c) (ELit (columnType c) (LitInteger v)))]
+        _ => []
+      _ => []
+
 -- Read the given term through its input projection before deciding replay identity.
 insertRow : (cs : CheckedSchema) -> QualName -> (ih : Heading) -> (th : Heading) -> Assignment [ih] (attributes th)
          -> Subst [ih] ctx
@@ -766,22 +780,27 @@ insertRow : (cs : CheckedSchema) -> QualName -> (ih : Heading) -> (th : Heading)
 insertRow cs q ih th asg through = case computedTerms cs q th of
   Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))
   Found (sh ** terms) =>
-    let gs = givenOf (attributes th) asg in
-    case projNamed (attributes sh) (\n => case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; Found (StampFilled f) => stampAt gs n f; _ => Missing }) of
+    let gs = givenOf (attributes th) asg
+        starts = ownerStarts cs q in
+    case projNamed (attributes sh) (\n => case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; Found (StampFilled f) => stampAt gs n f; Found NotGiven => lookupAssoc n starts; _ => Missing }) of
       Missing => Done Missing
       Found written =>
         let sigma : Subst [sh] [ih]
             sigma = SubstRow written (SubstThin (Drop ThinId))
             computedAt : UserName -> Lookup (AnyExpr [ih])
             computedAt n = mapLookup (\(MkAnyExpr t e) => MkAnyExpr t (substExpr sigma e)) (lookupAssoc n (map (\(a, e, _) => (a, e)) terms))
+            -- an owner's accumulator, its identity, else a computed attribute's term
+            startOr : UserName -> Lookup (AnyExpr [ih])
+            startOr n = case lookupAssoc n starts of { Found e => Found e; Missing => computedAt n }
             fullAt : UserName -> Lookup (AnyExpr [ih])
-            fullAt n = case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; Found (StampFilled f) => stampAt gs n f; _ => computedAt n }
+            fullAt n = case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; Found (StampFilled f) => stampAt gs n f; Found NotGiven => startOr n; _ => computedAt n }
             givenAt : UserName -> Lookup (AnyExpr [ih])
             givenAt n = case lookupAssoc n gs of
               Found (Written e) => Found e
               Found (CheckedGiven e) => Found e
               Found TransactionNow => Found now
               Found (StampFilled f) => stampAt gs n f
+              Found NotGiven => startOr n
               _ => computedAt n
             checked = concatMap (\(n, g) => case g of { CheckedGiven e => the (List _) [(n, e)]; _ => [] }) gs in
         Done (case (projNamed (attributes th) fullAt, projNamed (attributes th) givenAt, everyFound (differ computedAt) checked) of
@@ -912,6 +931,52 @@ record ForeignKeyReady where
 ||| submitted row), or the probe of the submitted keys whose stored row differs on some column.
 data ConflictReady = KeyAlone | ReplayProbe ProbeTerm | ReplaceProbe (List1 UserName) ProbeTerm
 
+||| A fold's step, as the advance aggregates it: one per new member (count), or a member column.
+public export
+data StepSpell = StepCounted | StepValued UserName
+
+||| An end of a family's owner, as the append advances it: its monoid, its identity (the value over no member, what an
+||| owner's insert writes), its step, and its column on the owner. A sequence's count is one: the count fold of its
+||| members.
+public export
+record EndSpell where
+  constructor MkEndSpell
+  monoid : MonoidDesc
+  identity : Integer
+  step : StepSpell
+  end : UserName
+
+||| A member relation's family, as an insert appending to it advances it: its owner, its group paired in order with the
+||| owner's key (member column, owner column), its position, its ends (the count first), and the sequence whose rule
+||| its positions' check refuses under, named on the member relation.
+public export
+record FamilyAppend where
+  constructor MkFamilyAppend
+  sequence : QualName
+  member : QualName
+  owner : QualName
+  group : List1 (UserName, UserName)
+  position : UserName
+  ends : List1 EndSpell
+
+-- A fold's step as the advance aggregates it, and the member column it reads (none for count).
+stepSpellOf : FoldStep s r m -> StepSpell
+stepSpellOf StepOneEach = StepCounted
+stepSpellOf (StepOf _ v) = StepValued (columnName v)
+
+stepNamesOf : FoldStep s r m -> List UserName
+stepNamesOf StepOneEach = []
+stepNamesOf (StepOf _ v) = [columnName v]
+
+||| What an insert appends to: no family, or its member relation's family, with its owners' locks' term (the arrivals'
+||| groups), and the new members' term (the arrivals its member relation does not already hold, by its key: a replay
+||| advances nothing), each made ready.
+data AppendReady = NoAppend | Appends FamilyAppend ProbeTerm ProbeTerm
+
+appendDemands : AppendReady -> List SeekDemand -> List SeekDemand
+appendDemands NoAppend ws = ws
+appendDemands (Appends _ groups fresh) ws = groups.demands ++ fresh.demands ++ ws
+
 ||| One key column of a spelled order: a written column (by its position among the written columns, its select item's), or
 ||| a computed one (its term over the written columns' items).
 data KeySpelling = WrittenKey Nat | ComputedKey SpellOver
@@ -976,6 +1041,8 @@ record InsertReady where
   inputChecks : List InputCheckReady
   ||| How many rows it writes, and how a batch's are put in its key's order.
   arity : InsertArity
+  ||| The family its member relation appends to, if any: its owners locked, checked and advanced before the insert.
+  append : AppendReady
 
 ||| What a keyed change does to the stored rows of its submitted keys: sets some of their caller-written columns, or
 ||| deletes them.
@@ -1029,11 +1096,62 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         andThen (tupleFailures cs q row) $ \rules =>
         let given = map (\(a, e) => (SuppliedComputed a, e)) row.differs in
         andThen (gatherAll (inputCheck atoms sel through row (neToList key)) (given ++ rules)) $ \ccs =>
-        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact fks cf ccs arity)
+        andThen (appendOf atoms sel through row arrivals) $ \ap =>
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact fks cf ccs arity ap)
           (conflictOf row.callerGiven arrivals (neToList key))
   (_, _ :: _, _) => refuseAt at (NotImplemented WriteUnplannedGuards)
   (_, [], _) => refuseAt at (NotImplemented WriteBeyondOneRegion)
   where
+    -- the family its member relation appends to: none, or its sequence's owner, group, position and ends (the count
+    -- first, then each fold's), with the arrivals' groups (whose owners it locks) and its new members (the arrivals the
+    -- relation does not hold by its key), each made ready. A drawn position, a fold's running pair and a put into the
+    -- members are not yet appended to, refused at the change.
+    appendOf : Atoms [] [] out -> List (Expr out TyBool) -> Subst [c.inputHeading] out
+            -> InsertRow c.inputHeading c.targetHeading -> Rel [] [] c.targetHeading -> Outcome AppendReady
+    appendOf atoms sel through row arrivals = case relationEntry cs (relRefName c.target) of
+      Missing => Done NoAppend
+      Found r => case sequenceOf r of
+        Missing => Done NoAppend
+        Found sq => case c.op of
+          InsertOp RefuseConflict => case (columnRole sq.position, any running (foldsOver sq)) of
+            (ByCaller, False) => familyOf sq
+            (ByCaller, True) => refuseAt at (NotImplemented FoldRunningPairAppended)
+            _ => refuseAt at (NotImplemented SequenceDrawingPositions)
+          _ => refuseAt at (NotImplemented PutIntoSequenceMembers)
+      where
+        running : CheckedFold cs -> Bool
+        running f = case f.pair of
+          Running _ _ => True
+          NoRunning => False
+        endOf : CheckedFold cs -> EndSpell
+        endOf f = MkEndSpell f.monoid (identity f.admits)
+                    (stepSpellOf f.step) (columnName f.end)
+        stepNames : CheckedFold cs -> List UserName
+        stepNames f = stepNamesOf f.step
+        positionOf : UserName -> Lookup Nat
+        positionOf n = indexWhere (\a => a.attributeName == n) (attributes c.targetHeading)
+        made : Lookup (kh ** Rel [] [] kh) -> Outcome ProbeTerm
+        made (Found (kh ** t)) = mapOutcome (MkProbeTerm kh t) (demandsOfRel deps path at t)
+        made Missing = Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
+        familyOf : CheckedSequence cs -> Outcome AppendReady
+        familyOf sq =
+          let MkNonEmpty p0 ps = nativePairs sq.inclusion
+              pairName = \pr => (columnName (childColumn pr), columnName (parentColumn pr))
+              group = pairName p0 ::: map pairName ps
+              folds = foldsOver sq
+              ends = MkEndSpell MonoidCount 0 StepCounted (columnName sq.count) ::: map endOf folds
+              named = nub (map fst (forget group) ++ concatMap stepNames folds ++ [columnName sq.position])
+              MkNonEmpty primaryKey _ = relRefKeys c.target
+              keyPairs = map (\k => (k, k)) (neToList primaryKey) in
+          case (everyFound positionOf (map fst (forget group)), everyFound positionOf named) of
+            (Found gpos, Found npos) =>
+              -- the arrivals' groups, read from the change's own region (as an input check reads its keys)
+              andThen (made (mapLookup (\(kh ** keyProj) => (kh ** mkJoin kh atoms sel (substProj through (substProj (SubstRow row.full (SubstThin (Drop ThinId))) keyProj)) BagHead)) (keyHeadOf c.targetHeading gpos))) $ \groups =>
+              mapOutcome (\fresh => Appends (MkFamilyAppend (declName (nativePath sq.inclusion)) (relRefName c.target) (declName sq.owner)
+                                              group (columnName sq.position) ends) groups fresh)
+                (made (probeTerm NoParentHolds c.targetHeading arrivals c.targetHeading c.target keyPairs [] npos))
+            _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
+
     -- a batch's key order: the planned query's ORDER BY where every key column is written, else its SELECT's ORDER BY
     -- over the select list, a computed key column by its term (the planner orders by output columns alone)
     insertOrder : (row : InsertRow c.inputHeading c.targetHeading) -> List Nat -> Rel [] [] row.stored
@@ -1472,7 +1590,7 @@ conflictDemands (ReplaceProbe _ p) ws = p.demands ++ ws
 
 -- An insert's demands, in the order its plan splits them: its query's, each foreign key probe's, its conflict probe's.
 oneInsertDemands : InsertReady -> List SeekDemand -> List SeekDemand
-oneInsertDemands ir ws = ir.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks ws))
+oneInsertDemands ir ws = ir.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append ws)))
 
 oneChangeDemands : ChangeReady -> List SeekDemand -> List SeekDemand
 oneChangeDemands (InsertChange ir) ws = oneInsertDemands ir ws
@@ -1593,9 +1711,52 @@ planInputChecks names sp sz w params target (cc :: ccs) ss =
 -- INSERT INTO <target> (<columns>) <query> ON CONFLICT (<key>) (Plan.Dml); its facts the query's
 -- occurrences, the native foreign keys PostgreSQL checks as it writes (each with its probe), and how it meets a stored
 -- row of a submitted key.
+-- An insert appending to a family planned, before the insert: its owners locked in key order, its new members'
+-- positions checked against their owners' counts, then its owners advanced (Plan.Dml's DmlLockOwners, DmlAppendCheck
+-- and DmlAdvance), each over its own planned rows: the arrivals' groups, or the new members (the arrivals the member
+-- relation does not hold by its key, read after the locks, so a replay advances nothing). One keyed update an owner,
+-- each member read once: O(1) work per appended member, whatever its family holds.
+planAppend : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> (params : List StmtParam)
+          -> (change : Nat) -> (a : AppendReady) -> {ws : List SeekDemand} -> Seeks ixp (appendDemands a ws)
+          -> Outcome (List (PlannedStmt ixp (length params)), Seeks ixp ws)
+planAppend _ _ _ _ _ _ NoAppend ss = Done ([], ss)
+planAppend names sp sz w params change (Appends fa groups fresh) ss =
+  let (gSeeks, rest1) = splitSeeks {xs = groups.demands} ss
+      (fSeeks, rest) = splitSeeks {xs = fresh.demands} rest1
+      statement = paramSpelling sp WriterClaims params
+      col = catAttribute sp.catalogue
+      owner = catTable sp.catalogue fa.owner
+      group = map (\(m, o) => (col m, col o)) fa.group
+      count = col (head fa.ends).end in
+  case keyIndexIn fa.owner ixp.indexes of
+    Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation fa.owner))))
+    Found (ix ** member) =>
+      let ixName = nameAt names ix member in
+      andThen (planned w.at (planRel (MkPlanInputs w.path groups.demands gSeeks (topSizes sz) sp.catalogue (nameAt names) 0) groups.term)) $ \gp =>
+      andThen (planned w.at (planRel (MkPlanInputs w.path fresh.demands fSeeks (topSizes sz) sp.catalogue (nameAt names) 0) fresh.term)) $ \fp =>
+      andThen (occurrencesOf ixp gp.entry) $ \gOccs =>
+      andThen (occurrencesOf ixp fp.entry) $ \fOccs =>
+      andThen (sp.constraintIdent (ConstraintDecl fa.sequence)) $ \seqName =>
+      let violation = MkViolation (ViolatesConstraint (ConstraintDecl fa.sequence)) seqName fa.member in
+      andThen (projected (projectDml statement (DmlLockOwners owner (MkOccId gp.nextFree) ix ixName member group count) gp.entry) gOccs) $ \lock =>
+      andThen (projected (projectDml statement (DmlAppendCheck owner (MkOccId fp.nextFree) ix ixName member group (col fa.position) count) fp.entry) fOccs) $ \check =>
+      mapOutcome (\advance => ([AppendRun change lock, AppendCheck change violation check, AppendRun change advance], rest))
+        (projected (projectDml statement (DmlAdvance owner (MkOccId fp.nextFree) ix ixName member group (map endOf fa.ends)) fp.entry) fOccs)
+  where
+    projected : DmlProjection (length params) -> List (Occurrence ixp) -> Outcome (Stmt ixp (length params))
+    projected (DmlProjected s a adv) occs = Done (MkStmt s a adv occs [])
+    projected (DmlFailed (TermRefused rs)) _ = Refused rs
+    projected (DmlFailed (TermInternal ice)) _ = Internal ice
+    projected (DmlFailed _) _ = Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
+    endOf : EndSpell -> OwnerEnd
+    endOf e = MkOwnerEnd (catAttribute sp.catalogue e.end) (case (e.monoid, e.step) of
+      (_, StepCounted) => AdvanceCount
+      (MonoidMax, StepValued v) => AdvanceMax (catAttribute sp.catalogue v) e.identity
+      (_, StepValued v) => AdvanceSum (catAttribute sp.catalogue v))
+
 planInsert : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
           -> (params : List StmtParam) -> (ir : InsertReady) -> {ws : List SeekDemand} -> Seeks ixp (oneInsertDemands ir ws)
-          -> Outcome (PlannedStmt ixp (length params), Seeks ixp ws)
+          -> Outcome (List (PlannedStmt ixp (length params)), Seeks ixp ws)
 planInsert names sp sz w params ir ss =
   let (seeks, afterQuery) = splitSeeks {xs = ir.demands} ss
       statement = paramSpelling sp WriterClaims params
@@ -1606,7 +1767,8 @@ planInsert names sp sz w params ir ss =
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   andThen (planForeignKeys names sp sz w params ir.foreignKeys afterQuery) $ \(checks, afterKeys) =>
   andThen (planConflict names sp sz w params ir.target ir.conflict afterKeys) $ \(conflict, afterConflict) =>
-  andThen (planInputChecks names sp sz w params ir.target ir.inputChecks afterConflict) $ \(inputChecks, rest) =>
+  andThen (planInputChecks names sp sz w params ir.target ir.inputChecks afterConflict) $ \(inputChecks, afterChecks) =>
+  andThen (planAppend names sp sz w params ir.change ir.append afterChecks) $ \(appends, rest) =>
   andThen (keyIdents ir.head ir.keyColumns) $ \keys =>
   let onKey = case conflict of
         ReplaceByKey attrs _ => ReplaceConflict keys attrs
@@ -1616,8 +1778,8 @@ planInsert names sp sz w params ir ss =
     DmlFailed (TermInternal ice) => Internal ice
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     DmlProjected stmt advice adv =>
-      Done (ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks)
-              (MkStmt stmt advice adv occs ir.fact.binds) checks, rest)
+      Done (appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks)
+                         (MkStmt stmt advice adv occs ir.fact.binds) checks], rest)
   where
     keyIdents : Heading -> List Nat -> Outcome (List1 SqlIdent)
     keyIdents h ks = case everyFound (\k => mapLookup (\a => catAttribute sp.catalogue a.attributeName) (indexList k h.attributes)) ks of
@@ -1707,7 +1869,7 @@ planInserts : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv
 planInserts _ _ _ _ _ [] ss = Done ([], ss)
 planInserts names sp sz w params (InsertChange ir :: irs) ss =
   andThen (planInsert names sp sz w params ir ss) $ \(st, rest) =>
-  mapOutcome (\(sts, left) => (st :: sts, left)) (planInserts names sp sz w params irs rest)
+  mapOutcome (\(sts, left) => (st ++ sts, left)) (planInserts names sp sz w params irs rest)
 planInserts names sp sz w params (KeyedChange kr :: irs) ss =
   andThen (planKeyed names sp sz w params kr ss) $ \(st, rest) =>
   mapOutcome (\(sts, left) => (st :: sts, left)) (planInserts names sp sz w params irs rest)

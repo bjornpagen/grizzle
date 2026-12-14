@@ -16,6 +16,8 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Spec
+import Grizzle.Desc.Wire.Spec
 import Grizzle.Desc.Decode
 import Grizzle.Json
 import Grizzle.Check.Catalogue
@@ -459,7 +461,7 @@ familyOfText pg text = case (checked pg) text of
     (Found l, Found f) => case (constraintRole l, constraintRole f) of
       (SequenceOf q, FoldOf fd) =>
         joinBy " " [ (declName q.member).name, (declName q.owner).name, userNameText (columnName q.position), userNameText (columnName q.count)
-                   , (declName fd.family).name, monoidText fd.monoid, show (identity fd.admits)
+                   , (declName fd.family).name, (case monoidWords of { MkWords _ word _ => word fd.monoid }), show (identity fd.admits)
                    , stepText fd.step
                    , case fd.pair of { NoRunning => "-"; Running b a => userNameText (columnName b) ++ "," ++ userNameText (columnName a) }
                    , userNameText (columnName fd.end)

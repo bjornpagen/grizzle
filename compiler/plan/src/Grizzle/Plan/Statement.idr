@@ -194,6 +194,13 @@ data PlannedStmt : IndexPlan -> Nat -> Type where
   GuardBeforeEffects : Violation -> Stmt plan ar -> PlannedStmt plan ar
   ChangeStmt : (change : Nat) -> WriteAccess plan ar -> Stmt plan ar -> (checks : List (NativeCheck plan ar)) -> PlannedStmt plan ar
   ReadBackStmt : Stmt plan ar -> PlannedStmt plan ar
+  ||| A statement of a change appending to a family, run for its effect before the change (Plan.Catalogue.planAppend):
+  ||| the lock of each owner the change appends under, taken in key order, or each owner advanced by its new members
+  ||| (its count and its folds' ends combined with their steps, one keyed update an owner).
+  AppendRun : (change : Nat) -> Stmt plan ar -> PlannedStmt plan ar
+  ||| A check of a change appending to a family, run before the change under its owners' locks, every row it answers
+  ||| a counterexample refusing the call: each owner whose new members' positions are not its count, count + 1, ….
+  AppendCheck : (change : Nat) -> Violation -> Stmt plan ar -> PlannedStmt plan ar
 
 ||| A split read: the stored rows a change writes from, read by their own statement (Analysis.Catalogue's SplitRead,
 ||| numbered in change order), before the write's lock statement where its lock point is late and right after it

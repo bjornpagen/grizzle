@@ -1,7 +1,6 @@
 /**
  * A sequence and its folds (lane N-FOLDS): a bag owns its lines at positions 0 … n-1, n its count; each line weighs
- * w, and the bag's total is the sum of its lines' weights, each line's running total before and after it, all
- * written by the program appending the lines; the heaviest line's weight is the max fold `heaviest`.
+ * w, and the bag's total is the sum of its lines' weights, both written by the program appending the lines; the heaviest line's weight is the max fold `heaviest`.
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
@@ -21,9 +20,7 @@ const Line = g.relation(
 	{
 		bag: g.int8,
 		at: g.natural,
-		w: g.int4,
-		before: g.accumulated(g.int4, 0n),
-		after: g.accumulated(g.int4, 0n)
+		w: g.int4
 	},
 	(l) => [l.bag, l.at]
 )
@@ -39,7 +36,7 @@ const lineTotal = g.fold(
 	g.hidden,
 	lines,
 	g.Monoid.sum,
-	g.on(Line, (l) => [l.bag, l.w, l.before, l.after]),
+	g.on(Line, (l) => [l.bag, l.w]),
 	g.on(Bag, (b) => [b.bag, b.total])
 )
 const heaviestLine = g.fold(
@@ -79,6 +76,7 @@ export const appendLines = g
 export const packer = g.principal("packer", Bags, [], [bagOf], [openBags, appendLines], [], [])
 export const policies = [
 	g.readPolicy(packer, Bag, (b) => [b.bag, b.n, b.total, b.heaviest], g.allTuples),
+	g.readPolicy(packer, Line, (l) => [l.bag, l.at, l.w], g.allTuples),
 	g.insertPolicy(packer, Bag, g.allTuples),
 	g.insertPolicy(packer, Line, g.allTuples)
 ]

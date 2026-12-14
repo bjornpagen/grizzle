@@ -120,17 +120,44 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
 ||| policy grants, so the database enforces the views the proofs assume. The roles themselves and their memberships are
 ||| the installation DDL's (N-EMIT's), named by Ddl.Role.
 export
-authorityObjects : CatalogRender -> List (RelationIR sch) -> DdlRoles -> PolicyViews -> Outcome (List (DbObject ev))
+authorityObjects : {sch : CheckedSchema} -> CatalogRender -> List (RelationIR sch) -> DdlRoles -> PolicyViews -> Outcome (List (DbObject ev))
 authorityObjects cat rels roles views =
   andThen (gatherAll principalObjects (principalPolicies views)) $ \per =>
   let objs = concat per
       tables = nubTables [] (concatMap tableOf objs) in
   Done (map DbRlsEnable tables ++ usage [] objs ++ objs)
   where
+    -- a family's members a principal inserts: its writer's functions advance their owners, each owner's key and
+    -- accumulators read and its accumulators updated, and read the members' keys (the new members), under policies of
+    -- their own (`<principal>__append_select__policy`, `<principal>__append__policy`): the accumulators no caller writes
+    appendObjects : DeclPath -> (RoleRef ReadRole, RoleRef WriterRole) -> (QualName, RelationPolicy) -> Outcome (List (DbObject ev))
+    appendObjects p (_, w) (rel, pol) = case (policyInsert pol, relationEntry sch rel) of
+      (InsertGranted _, Found r) => case sequenceOf r of
+        Missing => Done []
+        Found sq =>
+          let ot = catTable cat (declName sq.owner)
+              mt = catTable cat rel
+              accs = catAttribute cat (columnName sq.count) :: map (\f => catAttribute cat (columnName f.end)) (foldsOver sq)
+              okey = map (\c => catAttribute cat (columnName c)) (neToList (primaryKey sq.owner))
+              mkey = map (\c => catAttribute cat (columnName c)) (neToList (primaryKey r))
+              yes = ELit (LitBool True) in
+          andThen (user p.declName.name) $ \pu =>
+          andThen (user (declName sq.owner).name) $ \ou =>
+          andThen (user rel.name) $ \mu =>
+          andThen (user "append_select") $ \sel =>
+          andThen (user "append") $ \app =>
+          Done (map (\c => DbGrant WriterRole (GrantSelect ot c w)) (okey ++ accs)
+                ++ map (\c => DbGrant WriterRole (GrantUpdate WriterWrites ot c w)) accs
+                ++ map (\c => DbGrant WriterRole (GrantSelect mt c w)) mkey
+                ++ [ DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint ou (PolicyOf pu sel))) ot ForSelect WriterRole WriterCommand w (SelectUsing yes))
+                   , DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint ou (PolicyOf pu app))) ot ForUpdate WriterRole WriterCommand w (UpdateUsingCheck yes yes))
+                   , DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint mu (PolicyOf pu sel))) mt ForSelect WriterRole WriterCommand w (SelectUsing yes)) ])
+      _ => Done []
     principalObjects : (DeclPath, List (QualName, RelationPolicy)) -> Outcome (List (DbObject ev))
     principalObjects (p, pols) = case rolesOf roles p of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupMember MPrincipal (SubjectDecl p))))
-      Found rs => mapOutcome concat (gatherAll (relationObjects cat rels p rs) pols)
+      Found rs => andThen (gatherAll (relationObjects cat rels p rs) pols) (\objs =>
+                    mapOutcome (\appends => concat objs ++ concat appends) (gatherAll (appendObjects p rs) pols))
     tableOf : DbObject ev -> List QualIdent
     tableOf (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = [t]
     tableOf _ = []

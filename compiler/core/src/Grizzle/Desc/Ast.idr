@@ -910,12 +910,6 @@ public export
 data MonoidDesc = MonoidCount | MonoidSum | MonoidMax
 
 public export
-monoidText : MonoidDesc -> String
-monoidText MonoidCount = "count"
-monoidText MonoidSum = "sum"
-monoidText MonoidMax = "max"
-
-public export
 data ConstraintRuleDesc : Type where
   RuleKey : (side : SideDesc) -> ConstraintRuleDesc
   ||| An inclusion dependency.

@@ -226,6 +226,8 @@ stmtText names (ChangeStmt _ access st checks) =
     computedText (InsertRows _ _ _ ccs) = concatMap (\cc => " computed-check " ++ identText cc.violation.name ++ " " ++ printSql cc.probe.sql) ccs
     computedText _ = ""
 stmtText _ (ReadBackStmt st) = "readback " ++ printSql st.sql
+stmtText _ (AppendRun _ st) = "append " ++ printSql st.sql
+stmtText _ (AppendCheck _ _ st) = "append check " ++ printSql st.sql
 -- A commit-time probe as text: its violation, its SQL and its occurrences.
 probeText : List (Index, QualIdent) -> PlannedProbe p ar -> String
 probeText names pr =

@@ -643,6 +643,11 @@ plStmtOf _ (GuardBeforeEffects v st) =
   mapOutcome (\(q, ks) => [PlCheck (MkCheckSpec CheckViolation v.name ks q (advisedByPlan st.advice))])
     (probeKeys "a required row's guard" st)
 plStmtOf at (ReadBackStmt _) = notYet at WriteReadBack
+-- a family append's statements: its owners' lock and advance run for their effect, its positions' check raises 23514
+-- under the sequence's name with the members it refuses
+plStmtOf _ (AppendRun _ st) = mapOutcome (\b => [PlRun st.advice b NoCapture]) (bodyOf st.sql)
+plStmtOf _ (AppendCheck _ v st) =
+  mapOutcome (\(q, ks) => [PlCheck (MkCheckSpec CheckViolation v.name ks q st.advice)]) (probeKeys "a family's positions' check" st)
 
 ||| The body's set-wise checks, run after every statement, each raising when its SELECT answers any row, every violating
 ||| row's key (its select list's columns, named by the planner) in DETAIL, so the whole call aborts and the caller learns
@@ -665,6 +670,8 @@ stmtOfPlanned : PlannedStmt p ar -> Grizzle.Plan.Statement.Stmt p ar
 stmtOfPlanned (GuardBeforeEffects _ s) = s
 stmtOfPlanned (ChangeStmt _ _ s _) = s
 stmtOfPlanned (ReadBackStmt s) = s
+stmtOfPlanned (AppendRun _ s) = s
+stmtOfPlanned (AppendCheck _ _ s) = s
 
 ||| A relation input's guard: its field arrays, each the function's parameter `p_k` of its `$k`, checked before any
 ||| statement (one-dimensional, of one cardinality, holding no NULL).
@@ -778,6 +785,7 @@ refusalsOf cs env sts probes founded =
     probe pr = entry "a commit-time probe" (checkSqlstate CheckViolation) pr.violation pr.probe
     one : PlannedStmt p ar -> Outcome (List Entry)
     one (GuardBeforeEffects v st) = mapOutcome (\e => [e]) (entry "a required row's guard" (checkSqlstate CheckViolation) v st)
+    one (AppendCheck _ v st) = mapOutcome (\e => [e]) (entry "a family's positions' check" (checkSqlstate CheckViolation) v st)
     one (ChangeStmt _ access _ checks) =
       andThen (traverseO (\c => entry "a foreign key's probe" (conditionSqlstate ForeignKeyViolation) c.probe.violation c.probe.probe) checks)
         (\fks => andThen (input access) (\ccs => mapOutcome (\rs => ccs ++ fks ++ rs) (replay access)))

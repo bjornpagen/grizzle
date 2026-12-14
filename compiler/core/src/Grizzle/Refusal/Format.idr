@@ -11,6 +11,8 @@ import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.PgAxiom
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Spec
+import Grizzle.Desc.Wire.Spec
 import Grizzle.Encoding.Sha256
 import public Grizzle.Doc
 import Grizzle.Doc.Prose
@@ -477,9 +479,9 @@ familyDoc f SequenceGroupNotOwnerKey =
 familyDoc f SequenceSlotsMiswritten =
   "the sequence " <+> qual f <+> "'s slots are not its: its position a natural written as the sequence states, its count a natural written as accumulated from 0"
 familyDoc f (FoldFamilyNotSequence family) =
-  "the fold " <+> qual f <+> " names the family " <+> quoted family <+> ", which is no sequence constraint of its layer"
+  "the fold " <+> qual f <+> " names the family " <+> quoted family.text <+> ", which is no sequence constraint of its layer"
 familyDoc f (FoldFamilyRefused family) =
-  "the fold " <+> qual f <+> " is over the sequence " <+> quoted family <+> ", which is refused; admit the sequence first"
+  "the fold " <+> qual f <+> " is over the sequence " <+> quoted family.text <+> ", which is refused; admit the sequence first"
 familyDoc f FoldStepNotMember = "the fold " <+> qual f <+> " steps over another relation than its family's member"
 familyDoc f FoldEndNotOwner = "the fold " <+> qual f <+> " ends in another relation than its family's owner"
 familyDoc f FoldSideNotPlain =
@@ -490,13 +492,13 @@ familyDoc f (FoldStepShape m) =
   "the fold " <+> qual f <+> "'s step is not its group, then " <+> stepValueDoc m <+> ", then none or one (before, after) pair of accumulated attributes"
 familyDoc f FoldEndShape = "the fold " <+> qual f <+> "'s end is not its owner's key then one accumulated attribute"
 familyDoc f (FoldCarrier m v) =
-  "the fold " <+> qual f <+> "'s monoid " <+> quoted (monoidText m) <+> " admits no value of the type of its step value " <+> quoted v
+  "the fold " <+> qual f <+> "'s monoid " <+> quoted (case monoidWords of { MkWords _ word _ => word m }) <+> " admits no value of the type of its step value " <+> quoted v.text
     <+> ": count counts into a natural, sum adds an exact integer, max keeps the greater integer"
 familyDoc f (FoldPlaneType a t) =
-  "the accumulator " <+> quoted a <+> " of the fold " <+> qual f <+> " is not of its plane's type " <+> Quote (QSpelling t)
-familyDoc f (FoldNotAccumulated a) = "the attribute " <+> quoted a <+> " the fold " <+> qual f <+> " accumulates in is not written as accumulated"
+  "the accumulator " <+> quoted a.text <+> " of the fold " <+> qual f <+> " is not of its plane's type " <+> Quote (QSpelling t)
+familyDoc f (FoldNotAccumulated a) = "the attribute " <+> quoted a.text <+> " the fold " <+> qual f <+> " accumulates in is not written as accumulated"
 familyDoc f (FoldStartNotIdentity a) =
-  "the accumulator " <+> quoted a <+> " of the fold " <+> qual f <+> " does not start at its monoid's identity on its type"
+  "the accumulator " <+> quoted a.text <+> " of the fold " <+> qual f <+> " does not start at its monoid's identity on its type"
 
 ||| Which literal is invalid, as its message names it.
 public export
@@ -752,6 +754,9 @@ unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a d
 unimplementedDoc ProbeDerivedRowsOtherwise = "planning a probe of the rows a write removes from a derived parent, or adds to a derived child otherwise than by an insert"
 unimplementedDoc SequenceOverDerivedOrImported = "a sequence over a derived or imported relation"
 unimplementedDoc FoldOverDerivedOrImported = "a fold over a derived or imported relation"
+unimplementedDoc FoldRunningPairAppended = "a fold's running (before, after) pair on an appended member"
+unimplementedDoc SequenceDrawingPositions = "a sequence drawing its positions"
+unimplementedDoc PutIntoSequenceMembers = "a put into a sequence's members"
 unimplementedDoc LimitOverDisjointArms = "a limit over the disjoint arms of a disjunction of existence tests"
 unimplementedDoc GuardedChangeFromStoredRows = "a guarded change written from stored rows"
 unimplementedDoc OrderKeyPastColumns = "an order key past its relation's columns"
@@ -1139,9 +1144,9 @@ refusalDoc (RenameToItself t) = "--rename renames " <+> anyTarget t <+> " to its
 refusalDoc (AuthorizationMalformed m) = "this authorization is malformed: " <+> malformedDoc m
 refusalDoc (CrossRefused f) = crossDoc f
 refusalDoc (AccumulatorOwnership r a AccumulatorUnowned) =
-  "the accumulated attribute " <+> quoted a <+> " of " <+> qual r <+> " is named by no fold; name it in its fold's step or end, or write it otherwise"
+  "the accumulated attribute " <+> quoted a.text <+> " of " <+> qual r <+> " is named by no fold; name it in its fold's step or end, or write it otherwise"
 refusalDoc (AccumulatorOwnership r a AccumulatorOwnedTwice) =
-  "the accumulated attribute " <+> quoted a <+> " of " <+> qual r <+> " is named by two folds; an accumulator holds one fold's running value"
+  "the accumulated attribute " <+> quoted a.text <+> " of " <+> qual r <+> " is named by two folds; an accumulator holds one fold's running value"
 refusalDoc (FamilyRefused f rule) = familyDoc f rule
 refusalDoc (SchemaModuleShared m a b) =
   "the schema module " <+> EngineText m.text <+> " exports declarations of both installations " <+> EngineText a.text <+> " and " <+> EngineText b.text

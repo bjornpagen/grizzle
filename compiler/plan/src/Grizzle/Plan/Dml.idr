@@ -29,6 +29,19 @@ data InsertConflict = RefuseConflict | SkipConflict (List1 SqlIdent) | ReplaceCo
 public export
 data KeyedChange = SetKeyed (List1 SqlIdent) | DeleteKeyed | DeleteUnderKeyed
 
+||| How an owner's end advances by its new members (Plan.Catalogue.planAppend): a count by how many; a sum by its value's
+||| sum over them; a max to the greater of it and its value's greatest, `identity` its least value (an aggregate over no
+||| member is its monoid's identity, never NULL).
+public export
+data Advance = AdvanceCount | AdvanceSum SqlIdent | AdvanceMax SqlIdent Integer
+
+||| An owner's end and how it advances.
+public export
+record OwnerEnd where
+  constructor MkOwnerEnd
+  column : SqlIdent
+  advance : Advance
+
 ||| The data-changing statement a planned query feeds. An INSERT reads the planned query directly (pg_plan_advice has no
 ||| item for ModifyTable, so its target is not planned). An UPDATE's or DELETE's source is the planned query as a fenced
 ||| subquery `(... OFFSET 0) AS q_<sourceName>`, joined to the target `g_<targetOccurrence>` on the target's key by a
@@ -52,6 +65,21 @@ data DmlShape : (0 ip : IndexPlan) -> (ar : Nat) -> Type where
   DmlKeyed :
     (target : QualIdent) -> (targetOccurrence : OccId) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
     (0 member : Elem keyIndex ip.indexes) -> (key : List1 SqlIdent) -> (change : KeyedChange) -> DmlShape ip ar
+  ||| A family's owners its members name, locked in key order (each a no-op update of its count), before the members
+  ||| it appends are read: `group` pairs each member column with the owner key column it holds.
+  DmlLockOwners :
+    (owner : QualIdent) -> (ownerOccurrence : OccId) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
+    (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (count : SqlIdent) -> DmlShape ip ar
+  ||| A family's owners advanced by the new members their change appends, each owner one keyed update of its ends.
+  DmlAdvance :
+    (owner : QualIdent) -> (ownerOccurrence : OccId) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
+    (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (ends : List1 OwnerEnd) -> DmlShape ip ar
+  ||| The new members whose positions do not continue their owner's count (each owner's n new members at count, …,
+  ||| count + n - 1), by the member's key: a check refusing the call on any row.
+  DmlAppendCheck :
+    (owner : QualIdent) -> (ownerOccurrence : OccId) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
+    (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (position : SqlIdent) ->
+    (count : SqlIdent) -> DmlShape ip ar
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Data-changing statements.
@@ -100,6 +128,59 @@ keyedJoin targetOcc sourceName keyIndexIdent key guard =
         , IndexScanItem tgt keyIndexIdent
         , NoGatherItem src
         , NoGatherItem tgt ] )
+
+-- An owner end's aggregate's label in the grouped source: its index.
+aggLabel : Nat -> SqlIdent
+aggLabel i = spell (FenceColumn (cast i))
+
+-- Each element with its index, from 0.
+indexed1 : List1 a -> List1 (Nat, a)
+indexed1 (x ::: xs) = (0, x) ::: go 1 xs
+  where
+    go : Nat -> List a -> List (Nat, a)
+    go _ [] = []
+    go n (y :: ys) = (n, y) :: go (S n) ys
+
+-- An end's aggregate over the new members (the CTE's rows under `r`): how many, its value's sum, its greatest, an
+-- empty group's aggregate its monoid's identity.
+aggregate : {0 ar : Nat} -> SqlIdent -> Advance -> SqlExpr ar NotNull
+aggregate _ AdvanceCount = EAggCountStar
+aggregate r (AdvanceSum v) = ECoalesce (EAggNullable (AggUnary AggSum AggAll (ECol r v) [])) (ELit (LitInt 0))
+aggregate r (AdvanceMax v least) = ECoalesce (EAggNullable (AggUnary AggMax AggAll (ECol r v) [])) (ELit (LitInt least))
+
+-- An end advanced by its aggregate: added (count, sum), or the greater kept (max).
+combined : {0 ar : Nat} -> Advance -> SqlExpr ar NotNull -> SqlExpr ar NotNull -> SqlExpr ar NotNull
+combined (AdvanceMax _ _) old step = EFnCall (Catalog FnGreatest) [old, step]
+combined _ old step = EBinOp OpAdd old step
+
+-- An owner update fed by its members' rows grouped per owner key, in key order (DmlLockOwners, DmlAdvance): the source
+-- the materialized CTE q_s of the plan's rows, the grouped q_d, its sets over the owner `g` and q_d, its aggregates.
+appendProjection : StatementSpelling ar -> OccId -> QualIdent -> List1 (SqlIdent, SqlIdent) -> PlanEntry ip h
+                -> (SqlIdent -> SqlIdent -> List1 (SetAssign ar)) -> List (SelectItem ar) -> QualIdent -> DmlProjection ar
+appendProjection st occ keyIdent group e sets aggs owner =
+  case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
+    (Right src, Right srcAdvice) =>
+      let (wh, outer) = keyedJoin occ (MkPlanName (occ.occNumber + 2)) keyIdent (map (\(_, k) => (k, k)) group) [] in
+      DmlProjected (StmtUpdate (MkUpdateStmt [MkCte qs [] CteMaterialized (BodySelect src)] owner g (sets g qd)
+                                 [FromSubquery NonLateral grouped qd] wh NoReturning))
+                   (MkAdvice (srcAdvice ++ outer)) FromItsPlan
+    (Left why, _) => DmlFailed why
+    (_, Left why) => DmlFailed why
+  where
+    g : SqlIdent
+    g = aliasIdent occ
+    qs : SqlIdent
+    qs = fenceIdent (MkPlanName (occ.occNumber + 1))
+    qd : SqlIdent
+    qd = fenceIdent (MkPlanName (occ.occNumber + 2))
+    r : SqlIdent
+    r = aliasIdent (MkOccId (occ.occNumber + 3))
+    grouped : SelectStmt ar
+    grouped = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll
+                                             (case map (\(m, k) => SelectExpr (ECol r m) (Labelled k)) group of
+                                                (x ::: xs) => x ::: (xs ++ aggs))
+                                             [FromCte qs r] NoWhere (map (\(m, _) => ECol r m) (forget group)) NoHaving))
+                (map (\(_, k) => MkOrderItem (EUnqualCol k) SortAsc) (forget group)) NoLimit NoOffset
 
 ||| A data-changing statement fed by a planned query, and its complete advice: an INSERT reads the query directly (its
 ||| advice the query's); an UPDATE or DELETE reads it as the fenced source `(... OFFSET 0) AS q_<sourceName>`, its
@@ -209,3 +290,69 @@ projectDml st (DmlKeyed target occ _ keyIdent _ key change) e =
                         _ => BodyUnion UnionAll unheld (twice ::: []))
                       (MkOrderItem (EUnqualCol reasonLabel) SortAsc :: map (\k => MkOrderItem (EUnqualCol k) SortAsc) (forget key))
                       NoLimit NoOffset
+
+-- The statements of a change appending to a family (Plan.Catalogue.planAppend), each reading its planned rows (the
+-- members' groups, or the new members) as the materialized CTE q_s, per owner key as q_d (grouped, in key order), joined
+-- to the owner `g` on its key by a plain nested loop whose inner side is the key index's seek:
+--   lock:    WITH q_s AS MATERIALIZED (<groups>) UPDATE <owner> AS g SET <count> = g.<count>
+--              FROM (SELECT r.<m> AS <k>… FROM q_s AS r GROUP BY r.<m>… ORDER BY <k>…) AS q_d WHERE g.<k> = q_d.<k> …
+--   advance: WITH q_s AS MATERIALIZED (<new members>) UPDATE <owner> AS g SET <end> = g.<end> ⊕ q_d.<i> …
+--              FROM (SELECT r.<m> AS <k>…, <aggregate i> AS <i>… FROM q_s AS r GROUP BY … ORDER BY …) AS q_d WHERE …
+--   check:   WITH q_s AS MATERIALIZED (<new members>) SELECT r.<m>…, r.<position>
+--              FROM (SELECT … count(*) AS n …) AS q_d, <owner> AS g, q_s AS r
+--              WHERE g.<k> = q_d.<k> … AND r.<m> = q_d.<k> … AND (r.<position> < g.<count> OR r.<position> >= g.<count> + q_d.n)
+-- Names: the owner's alias its occurrence, q_s and q_d the two plan names after, the CTE's scans r and r' after them.
+projectDml st (DmlLockOwners owner occ _ keyIdent _ group count) e =
+  appendProjection st occ keyIdent group e
+    (\g, qd => MkSetAssign count (ECol g count) ::: [])
+    [] owner
+projectDml st (DmlAdvance owner occ _ keyIdent _ group ends) e =
+  appendProjection st occ keyIdent group e
+    (\g, qd => map (\(i, end) => MkSetAssign end.column (combined end.advance (ECol g end.column) (ECol qd (aggLabel i)))) (indexed1 ends))
+    (map (\(i, end) => SelectExpr (aggregate (aliasIdent (MkOccId (occ.occNumber + 3))) end.advance) (Labelled (aggLabel i))) (forget (indexed1 ends))) owner
+projectDml st (DmlAppendCheck owner occ _ keyIdent _ group position count) e =
+  case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
+    (Right src, Right srcAdvice) =>
+      DmlProjected (StmtSelect (MkSelectStmt [MkCte qs [] CteMaterialized (BodySelect src)]
+                     (BodySingle (MkSelectCore SelectAll (appendList1 (map (\(m, _) => SelectExpr (ECol r m) (Labelled m)) group)
+                                                            [SelectExpr (ECol r position) (Labelled position)])
+                                   [FromSubquery NonLateral stats qd, FromTable owner g, FromCte qs r]
+                                   (WhereExpr (EBinOp OpAnd (conjAll1 (map (\(_, k) => EBinOp OpEq (ECol g k) (ECol qd k)) group))
+                                                (EBinOp OpAnd (conjAll1 (map (\(m, k) => EBinOp OpEq (ECol r m) (ECol qd k)) group))
+                                                   (EBinOp OpOr (EBinOp OpLt (ECol r position) (ECol g count))
+                                                      (EBinOp OpGte (ECol r position) (EBinOp OpAdd (ECol g count) (ECol qd nLabel)))))))
+                                   [] NoHaving))
+                     [] NoLimit NoOffset))
+                   (MkAdvice (srcAdvice ++ outer)) FromItsPlan
+    (Left why, _) => DmlFailed why
+    (_, Left why) => DmlFailed why
+  where
+    g : SqlIdent
+    g = aliasIdent occ
+    qs : SqlIdent
+    qs = fenceIdent (MkPlanName (occ.occNumber + 1))
+    qd : SqlIdent
+    qd = fenceIdent (MkPlanName (occ.occNumber + 2))
+    r : SqlIdent
+    r = aliasIdent (MkOccId (occ.occNumber + 3))
+    r' : SqlIdent
+    r' = aliasIdent (MkOccId (occ.occNumber + 4))
+    nLabel : SqlIdent
+    nLabel = spell (FenceColumn 0)
+    conjAll1 : List1 (SqlExpr ar NotNull) -> SqlExpr ar NotNull
+    conjAll1 (x ::: xs) = foldl (EBinOp OpAnd) x xs
+    appendList1 : List1 a -> List a -> List1 a
+    appendList1 (x ::: xs) ys = x ::: (xs ++ ys)
+    stats : SelectStmt ar
+    stats = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll
+                                           (appendList1 (map (\(m, k) => SelectExpr (ECol r' m) (Labelled k)) group)
+                                              [SelectExpr EAggCountStar (Labelled nLabel)])
+                                           [FromCte qs r'] NoWhere (map (\(m, _) => ECol r' m) (forget group)) NoHaving))
+              [] NoLimit NoOffset
+    outer : List AdviceItem
+    outer =
+      let dT = MkAdviceTarget qd Outermost
+          gT = MkAdviceTarget g Outermost
+          rT = MkAdviceTarget r Outermost in
+      [ JoinOrder (OrderRel dT ::: [OrderRel gT, OrderRel rT]), JoinMethodItem NestedLoopPlainTag (InnerRel gT)
+      , IndexScanItem gT keyIdent, NoGatherItem dT, NoGatherItem gT, NoGatherItem rT ]
