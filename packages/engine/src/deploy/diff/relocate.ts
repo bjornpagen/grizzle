@@ -63,6 +63,7 @@ import {
 	type NameSpace,
 	transformStatements
 } from "#compiler/sql/transform.ts"
+import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { refusalFunctionName } from "#compiler/write/refusal.ts"
 
@@ -196,6 +197,14 @@ export const relocated = (
 	/** The schema-qualified names of the tables carried, by their names before, to their names after. */
 	const movedTables = new Map<NameKey, ObjectName>()
 	const carried: Array<Carried> = []
+	/**
+	 * The alias a whole view reads each carried table under that the relocation renames (sql/naming.ts wholeViewAlias, its
+	 * name upper-cased), before to after: a whole view over the table, a stored derived relation's whole view over its
+	 * stored table among them, keeps its OID and its definition, which PostgreSQL holds by the table's OID and its own
+	 * alias, and the target's view reads the table under the alias its new name gives; the record names the alias as
+	 * the target does, so the diff after the crossing reads the view unchanged and drafts no statement of it.
+	 */
+	const aliases = new Map<string, string>()
 	for (const o of previous.manifest.objects) {
 		const g = parseIdent(o.ident)
 		if (!("schema" in g) || "relation" in g || !isMovable(g.kind) || targetIdents.has(o.ident)) {
@@ -219,6 +228,9 @@ export const relocated = (
 		})
 		switch (kind) {
 			case "table":
+				if (name !== g.name) {
+					aliases.set(wholeViewAlias(from), wholeViewAlias(to))
+				}
 				movedTables.set(nameKey(from), to)
 				moved.relation.set(nameKey(from), to)
 				moved.type.set(nameKey(from), to)
@@ -278,6 +290,14 @@ export const relocated = (
 		functionRef: (fn) => {
 			const to = moved.function.get(nameKey(fn))
 			return to === undefined ? fn : { ...fn, schema: internals, name: to.name }
+		},
+		fromSource: (source) => {
+			const to = source.kind === "table" ? aliases.get(source.alias) : undefined
+			return source.kind === "table" && to !== undefined ? { ...source, alias: to } : source
+		},
+		expr: (e) => {
+			const to = e.kind === "column" && e.table !== undefined ? aliases.get(e.table) : undefined
+			return e.kind === "column" && to !== undefined ? { ...e, table: to } : e
 		}
 	}
 	/** An identity of the record as the database names its object once the relocation ran. */

@@ -254,7 +254,8 @@ export const levelRenames = (
  * The objects of the record `previous` the drops `declarations` declares end, by their graph identities
  * (physical/obligations/graph.ts): a dropped relation's table or roster's domain, in its level's schema, with its whole
  * view; a dropped login's role and each theory role whose membership is in it, with each one's privileges; a dropped
- * level's schema and its schemas of whole views, with every relation it declares and their whole views. What a crossing
+ * level's schema and its schemas of whole views, with every relation it declares and their whole views; a declared
+ * retired table (`--drop !<schema>.<table>`, retiredHeld) itself. What a crossing
  * may drop beside what a migration builds again (deploy/diff/renamed.ts refuseRecreation): every other drop of a held
  * schema, table, view or role is one no declaration names.
  */
@@ -330,12 +331,38 @@ export const declaredDropIdents = (
 				}
 				break
 			}
+			case "retired": {
+				const ident = qualifiedIdent("table", d.schema, d.table)
+				if (retiredHeld(previous).has(ident)) {
+					out.add(ident)
+				}
+				break
+			}
 			case "field":
 			case "handle":
 				break
 		}
 	}
 	return out
+}
+
+/**
+ * The tables of `record` a `--drop !<schema>.<table>` may name (core/errors.ts Named `retired`), by their graph
+ * identities: each table grizzle made, neither a stored relation's (whose drop its relation's declaration names) nor a
+ * stored derived relation's (drawn again).
+ */
+export const retiredHeld = (record: InstallationState): ReadonlySet<string> => {
+	const relations = new Set(
+		Object.values(record.theory.relations).flatMap((r) =>
+			r.kind === "relation" ? [qualifiedIdent("table", levelSchemaOf(record, r), r.ident)] : []
+		)
+	)
+	return new Set(
+		record.manifest.objects.flatMap((o) => {
+			const g = parseIdent(o.ident)
+			return g.kind === "table" && o.kind !== "storedTable" && !relations.has(o.ident) ? [o.ident] : []
+		})
+	)
 }
 
 /**
@@ -760,6 +787,13 @@ export const applyDeclarations = (
 					return "dropUnheld"
 				}
 				return target.levels.some(alikeLevel) ? "dropKept" : undefined
+			}
+			case "retired": {
+				const ident = qualifiedIdent("table", d.schema, d.table)
+				if (!retiredHeld(previous).has(ident)) {
+					return "dropUnheld"
+				}
+				return target.manifest.objects.some((o) => o.ident === ident) ? "dropKept" : undefined
 			}
 			case "login": {
 				const was = loginIn(previous.logins, d.login)
