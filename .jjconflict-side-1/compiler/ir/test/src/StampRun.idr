@@ -17,6 +17,7 @@ import Grizzle.Check.Catalogue
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Base.Collections
 import Grizzle.Logical.Build
+import Grizzle.Check.Installation
 
 %default total
 
@@ -105,6 +106,30 @@ tagWhen k =
   ( "\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":[\"item\",\"tag\"],\"name\":\"Tag\""
   , "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"when\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"stamp\"}}],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":" ++ k ++ ",\"name\":\"Tag\"" )
 
+-- The lock group Items, keyed by an ItemId `item`.
+itemsGroup : (String, String)
+itemsGroup =
+  ( "\"lockGroups\":[]"
+  , "\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"item\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"}}],\"locking\":\"keyed\",\"name\":\"Items\"}]" )
+
+-- Tag, mutable under Items (its item leads its key), with the stamps `when` of int8 and, given its type, `zwhen`, and
+-- the key k.
+tagInGroup : String -> String -> (String, String)
+tagInGroup zwhen k =
+  ( "\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":[\"item\",\"tag\"],\"name\":\"Tag\""
+  , "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"when\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"stamp\"}}"
+    ++ zwhen ++ "],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"Items\"}},\"key\":" ++ k ++ ",\"name\":\"Tag\"" )
+
+-- A second stamp `zwhen` of the refinement Micros over int8.
+zwhenMicros : String
+zwhenMicros = ",{\"name\":\"zwhen\",\"type\":{\"kind\":\"refinement\",\"name\":\"Micros\"},\"writing\":{\"kind\":\"stamp\"}}"
+
+-- The refinement Micros, an int8, after ItemId (its base sorts after a text's).
+micros : (String, String)
+micros =
+  ( "\"check\":{\"kind\":\"none\"},\"name\":\"ItemId\"}]"
+  , "\"check\":{\"kind\":\"none\"},\"name\":\"ItemId\"},{\"base\":{\"kind\":\"int8\"},\"check\":{\"kind\":\"none\"},\"name\":\"Micros\"}]" )
+
 -- taggedItem carries Tag(item, when) into Item(id, at).
 carriesAt : List (String, String)
 carriesAt =
@@ -146,6 +171,15 @@ answer text = case decodeInputBytes (bytesFromUtf8 text) of
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
       Internal (MkIce m) => "internal: " ++ m
 
+-- The checked installation's clock heads, or its refusals' codes.
+installed : String -> String
+installed text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded u => "the description does not decode: " ++ u.message
+  Decoded i => case checkInstallation i of
+    Done c => joinBy "; " (map headText (installationClockHeads c))
+    Refused rs => "refused " ++ shownRefusals rs
+    Internal (MkIce m) => "internal: " ++ m
+
 -- How the logical builder writes `column` of `relation`: its fill, or the refusals of the builder's relations.
 written : String -> String -> String -> String
 written relation column text = case decodeInputBytes (bytesFromUtf8 text) of
@@ -179,6 +213,13 @@ main = do
             "Tag.when: clock in child Tag.when at [\"item\", \"tag\"] | heads: child Tag.when keyed [\"refinement(3:Web6:ItemId)\", \"text\"] of int8")
         , ("a stamp no inclusion carries, outside the key, is refused GZ0219",
             answer (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219")
+        , ("a stamp of a relation under a lock group is a clock of the group, keyed by the group's key",
+            answer (edits [itemsGroup, tagInGroup "" "[\"item\",\"tag\",\"when\"]"] text),
+            "Tag.when: clock in group Items at [\"item\"] | heads: group Items keyed [\"refinement(3:Web6:ItemId)\"] of int8")
+        , ("two stamps of one clock at two domains are refused GZ0222",
+            answer (edits [micros, itemsGroup, tagInGroup zwhenMicros "[\"item\",\"tag\",\"when\",\"zwhen\"]"] text), "refused GZ0222")
+        , ("the checked installation decides its stamps once and holds each clock's one head",
+            installed (edits [itemsGroup, tagInGroup "" "[\"item\",\"tag\",\"when\"]"] text), "group Items keyed [\"refinement(3:Web6:ItemId)\"] of int8")
         , ("a stamp no inclusion carries, first in the key, is refused GZ0220",
             answer (edits [tagWhen "[\"when\",\"item\",\"tag\"]"] text), "refused GZ0220")
         , ("a stamp an inclusion carries into a parent's clock is a reference at the key it carries",
