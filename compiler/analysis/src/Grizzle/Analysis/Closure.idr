@@ -15,7 +15,7 @@
 ||| maps, O(n log^2 n) in all, for n the region's terms and users.
 |||
 ||| From the closure it reads, per class, what binds it (`Bound`), and by the linear-time functional-dependency closure
-||| (Beeri and Bernstein 1979) what a set of classes determines; `UniqueOutput`, `TotalOrder`, key shrinking and
+||| (Beeri and Bernstein 1979) what a set of classes determines; `UniqueOutput`, key shrinking and
 ||| `sameRow` are read from that. Every proof term here has a private constructor: only this module mints it.
 |||
 ||| The region is this module's input contract; `closeView` reads Logical.Rel's region views into it.
@@ -69,17 +69,52 @@ record Slot where
   slotAtom : Bits32
   slotCol : Bits32
 
-||| A term of the region. `TParam name ty` is a program parameter, `TClaim claims field` a claim, `TOuter row col`
-||| column `col` of the correlated outer row `row`: each fixed for one evaluation of the region. `TOpaque v` is any
-||| other term (a function application, a term the analyses do not read), by its view: equal views are one term, and
-||| nothing binds it.
+Eq Slot where
+  MkSlot a c == MkSlot b d = a == b && c == d
+
+Ord Slot where
+  compare (MkSlot a c) (MkSlot b d) = thenCompare (compare a b) (compare c d)
+
+||| What fixes a term to one value for one evaluation of the region: a constant, a program parameter (by its name and
+||| type), a claim (its claims' qualified name and its field) or column `col` of the correlated outer row `row`. A
+||| class's binding (`Bound`) is one of these too.
+public export
+data Fixed : Type where
+  FConst : Constant -> Fixed
+  FParam : (name : String) -> ScalarTy -> Fixed
+  FClaim : (claims : QualName) -> (field : UserName) -> Fixed
+  FOuter : (row : Bits32) -> (col : Bits32) -> Fixed
+
+||| The order in which a class takes its binding when it holds several: a constant first, then a parameter, a claim and
+||| an outer column, so `Ord Fixed` compares by it first.
+fixedRank : Fixed -> Nat
+fixedRank (FConst _) = 4
+fixedRank (FParam _ _) = 3
+fixedRank (FClaim _ _) = 2
+fixedRank (FOuter _ _) = 1
+
+fixedCompare : Fixed -> Fixed -> Ordering
+fixedCompare (FConst a) (FConst b) = compare a b
+fixedCompare (FParam a b) (FParam c d) = thenCompare (compare a c) (compare b d)
+fixedCompare (FClaim a b) (FClaim c d) = thenCompare (compare a c) (compare b d)
+fixedCompare (FOuter a b) (FOuter c d) = thenCompare (compare a c) (compare b d)
+fixedCompare x y = compare (fixedRank y) (fixedRank x)
+
+Eq Fixed where
+  x == y = fixedCompare x y == EQ
+
+Ord Fixed where
+  compare = fixedCompare
+
+||| A term of the region: a slot, a fixed term, or any other term (`TOpaque`: a function application, a term the
+||| analyses do not read) by its view, which nothing binds. Two terms are one exactly when they are structurally equal.
+||| An application is never congruent: PostgreSQL's `=` is not identity (numeric 1.0 = 1.00, yet their text and scale
+||| differ), so equal arguments do not make equal values; one application of one function to the same argument terms
+||| is still one term.
 public export
 data Term : Type where
   TSlot : Slot -> Term
-  TConst : Constant -> Term
-  TParam : (name : String) -> ScalarTy -> Term
-  TClaim : (claims : QualName) -> (field : UserName) -> Term
-  TOuter : (row : Bits32) -> (col : Bits32) -> Term
+  TFixed : Fixed -> Term
   TOpaque : ViewTerm -> Term
 
 ||| An atom's position in its region.
@@ -174,21 +209,13 @@ record Region where
   equalities : List (Term, Term)
   mentioned : List Term
 
-||| What binds a class for one evaluation of the region: a constant, a parameter, a claim, an outer column, or nothing.
-||| A class holding several takes the first of Const, Param, Claim, Outer; any of them fixes the class to one value per
-||| evaluation.
+||| What binds a class for one evaluation of the region: a fixed term, or nothing. A class holding several fixed terms
+||| takes the first of a constant, a parameter, a claim and an outer column (`fixedRank`); any of them fixes the class
+||| to one value per evaluation.
 public export
 data Bound : Type where
   Free : Bound
-  Const : Constant -> Bound
-  Param : (name : String) -> ScalarTy -> Bound
-  Claim : (claims : QualName) -> (field : UserName) -> Bound
-  Outer : (row : Bits32) -> (col : Bits32) -> Bound
-
-public export
-isFree : Bound -> Bool
-isFree Free = True
-isFree _ = False
+  BoundBy : Fixed -> Bound
 
 -- A class of the closure, named by its root in the disjoint-set forest (raw; exported as `ClassAt q at`).
 record ClassId where
@@ -202,25 +229,18 @@ Ord ClassId where
   compare (MkClassId a) (MkClassId b) = compare a b
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Node keys: terms interned to dense Bits32 node ids
+-- Node keys: terms interned to dense Bits32 node ids, by their own order, so one term is one node
 
--- Terms are interned by their own order, so one term is one node.
-termTag : Term -> Bits8
-termTag (TSlot _) = 0
-termTag (TConst _) = 1
-termTag (TParam _ _) = 2
-termTag (TClaim _ _) = 3
-termTag (TOuter _ _) = 4
-termTag (TOpaque _) = 5
+termRank : Term -> Nat
+termRank (TSlot _) = 0
+termRank (TFixed _) = 1
+termRank (TOpaque _) = 2
 
 compareTerm : Term -> Term -> Ordering
-compareTerm (TSlot a) (TSlot b) = thenCompare (compare a.slotAtom b.slotAtom) (compare a.slotCol b.slotCol)
-compareTerm (TConst a) (TConst b) = compare a b
-compareTerm (TParam a b) (TParam c d) = thenCompare (compare a c) (compare b d)
-compareTerm (TClaim a b) (TClaim c d) = thenCompare (compare a c) (compare b d)
-compareTerm (TOuter a b) (TOuter c d) = thenCompare (compare a c) (compare b d)
+compareTerm (TSlot a) (TSlot b) = compare a b
+compareTerm (TFixed a) (TFixed b) = compare a b
 compareTerm (TOpaque a) (TOpaque b) = compare a b
-compareTerm x y = compare (termTag x) (termTag y)
+compareTerm x y = compare (termRank x) (termRank y)
 
 Eq Term where
   x == y = compareTerm x y == EQ
@@ -459,7 +479,7 @@ record RegionFacts where
   atomInfos : List AtomInfo
   closed : Forest
   nodeCount : Bits32
-  bounds : TotalMap Bits32 Bound
+  bounds : TotalMap Bits32 Fixed
   rules : TotalMap Nat Rule
   rulesOn : TotalMap Bits32 (List Nat)
 
@@ -470,39 +490,27 @@ data Closed : Type where
   ClosedEmpty : (left : Constant) -> (right : Constant) -> Closed
   ClosedBad : Slot -> Closed
 
-boundRank : Bound -> Nat
-boundRank (Const _) = 4
-boundRank (Param _ _) = 3
-boundRank (Claim _ _) = 2
-boundRank (Outer _ _) = 1
-boundRank Free = 0
-
 data BoundsOutcome : Type where
-  BoundsOk : TotalMap Bits32 Bound -> BoundsOutcome
+  BoundsOk : TotalMap Bits32 Fixed -> BoundsOutcome
   BoundsClash : Constant -> Constant -> BoundsOutcome
 
-boundOfTerm : Term -> Bound
-boundOfTerm (TConst k) = Const k
-boundOfTerm (TParam p t) = Param p t
-boundOfTerm (TClaim c f) = Claim c f
-boundOfTerm (TOuter r c) = Outer r c
-boundOfTerm _ = Free
-
-||| Each class's binding, from its constant, parameter and outer nodes.
+||| Each class's binding, from its fixed nodes: the first of a constant, a parameter, a claim and an outer column
+||| (`fixedRank`), a canonical constant before a syntactic one; two canonical constants of one class that differ make
+||| the region empty.
 classBounds : (Bits32 -> Bits32) -> List (Bits32, Term) -> BoundsOutcome
 classBounds root nodes = go nodes emptyMap
   where
-    go : List (Bits32, Term) -> TotalMap Bits32 Bound -> BoundsOutcome
+    go : List (Bits32, Term) -> TotalMap Bits32 Fixed -> BoundsOutcome
     go [] acc = BoundsOk acc
-    go ((n, k) :: rest) acc =
-      let b = boundOfTerm k
-          r = root n
-       in case (b, mapGetOr Free r acc) of
-            (Free, _) => go rest acc
-            (Const new@(Canonical _ _), Const old@(Canonical _ _)) =>
-              if new == old then go rest acc else BoundsClash old new
-            (Const (Canonical _ _), Const (Syntactic _ _)) => go rest (insertMap r b acc)
-            (new, old) => go rest (if boundRank new > boundRank old then insertMap r new acc else acc)
+    go ((n, TFixed new) :: rest) acc =
+      let r = root n
+       in case (new, lookupMap r acc) of
+            (_, Missing) => go rest (insertMap r new acc)
+            (FConst k@(Canonical _ _), Found (FConst k'@(Canonical _ _))) =>
+              if k == k' then go rest acc else BoundsClash k' k
+            (FConst (Canonical _ _), Found (FConst (Syntactic _ _))) => go rest (insertMap r new acc)
+            (_, Found old) => go rest (if fixedRank new > fixedRank old then insertMap r new acc else acc)
+    go (_ :: rest) acc = go rest acc
 
 ||| The determination rules: an atom's every column by any of its keys.
 rulesOf : (Bits32 -> Bits32) -> List AtomInfo -> List Rule
@@ -601,7 +609,7 @@ closeRegion reg =
 
 ||| What binds a class for one evaluation.
 classBound : RegionFacts -> ClassId -> Bound
-classBound f (MkClassId r) = mapGetOr Free r f.bounds
+classBound f (MkClassId r) = case lookupMap r f.bounds of { Found x => BoundBy x; Missing => Free }
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Determination: the functional-dependency closure of a set of classes
@@ -622,7 +630,7 @@ classSetToList s = mapKeys s.members
 
 ||| The classes bound for one evaluation (a constant, a parameter or an outer column).
 boundClasses : RegionFacts -> List ClassId
-boundClasses f = map (MkClassId . fst) (filter (\(_, b) => not (isFree b)) (mapToList f.bounds))
+boundClasses f = map MkClassId (mapKeys f.bounds)
 
 record DState where
   constructor MkDState
@@ -725,11 +733,11 @@ cast32 = cast
 ||| A view term as the closure's term.
 termOfView : ViewTerm -> Term
 termOfView (ViewSlot a c) = TSlot (MkSlot (cast32 a) (cast32 c))
-termOfView (ViewOuter r c) = TOuter (cast32 r) (cast32 c)
-termOfView (ViewConst ValueClass t v) = TConst (Canonical t v)
-termOfView (ViewConst SpellingOnly t v) = TConst (Syntactic t v)
-termOfView (ViewParam n t) = TParam n t
-termOfView (ViewClaim c) = TClaim (claimDeclaration c) (claimField c)
+termOfView (ViewOuter r c) = TFixed (FOuter (cast32 r) (cast32 c))
+termOfView (ViewConst ValueClass t v) = TFixed (FConst (Canonical t v))
+termOfView (ViewConst SpellingOnly t v) = TFixed (FConst (Syntactic t v))
+termOfView (ViewParam n t) = TFixed (FParam n t)
+termOfView (ViewClaim c) = TFixed (FClaim (claimDeclaration c) (claimField c))
 -- An application is an opaque term, by its function and its arguments' views: one application of one function to the
 -- same argument terms is one value, but congruence (equal arguments, equal values) fails under PostgreSQL's `=` for
 -- functions that see more than a type's equality (numeric 1.0 = 1.00, yet their text and scale differ), so no
@@ -992,8 +1000,8 @@ closeJoinView v = closedOf (map atomOfView v.viewAtoms) (closeView v)
 ||| The closure of one match region of `q`, at its path: for a pass that walks `q` itself (a Join where a rule stands,
 ||| at `AtRoot` of the Join's own term, or a region a structural walk reaches). The same facts `decompose` gives there.
 export
-closureAt : (hd : Heading) -> (atoms : Atoms renv cenv out) -> (sel : List (Expr out TyBool))
-         -> (p : Proj out (attributes hd)) -> (sb : SetOrBag) -> (m : ThinMask)
+closureAt : (0 hd : Heading) -> (atoms : Atoms renv cenv out) -> (sel : List (Expr out TyBool))
+         -> (p : Proj out (attributes hd)) -> (0 sb : SetOrBag) -> (0 m : ThinMask)
          -> (0 at : RegionAt q (MkSomeRel renv cenv hd (Join hd atoms sel p sb m))) -> Outcome (Closure q at)
 closureAt hd atoms sel p sb m _ = closeJoinView (regionView atoms sel p)
 
@@ -1154,25 +1162,6 @@ uniqueOutput fs outs =
   case firstUnfixed fs (determinedBy fs (map (termClassOf fs) outs)) (atomsOf fs) of
     AllFixed => IsUnique MkUniqueOutput
     Unfixed a => NotUnique a
-
-||| Proof that ordering by `ts` orders the region's rows totally: rows equal on `ts` are one row (each term's order is
-||| total under its type's ordering, C.UTF-8 for text). Made only by `totalOrder`.
-export
-data TotalOrder : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> List (RegionTerm q at) -> Type where
-  MkTotalOrder : TotalOrder q at ts
-
-public export
-data OrderDecision : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> List (RegionTerm q at) -> Type where
-  IsTotal : TotalOrder q at ts -> OrderDecision q at ts
-  ||| An atom two rows equal on `ts` can differ in.
-  NotTotal : (unfixed : AtomAt q at) -> OrderDecision q at ts
-
-export
-totalOrder : Facts q at -> (ts : List (RegionTerm q at)) -> OrderDecision q at ts
-totalOrder fs ts =
-  case firstUnfixed fs (determinedBy fs (map (termClassOf fs) ts)) (atomsOf fs) of
-    AllFixed => IsTotal MkTotalOrder
-    Unfixed a => NotTotal a
 
 ||| A key shrunk to a minimal one: each term, left to right, is dropped when the others left determine it.
 export
