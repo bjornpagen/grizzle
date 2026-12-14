@@ -51,10 +51,14 @@ rowsOf at ns f inputs q =
     Unconditional =>
       let root = requestRoot q
           pending = MkAtom (SourceRelation q.relation.name) []
+          -- a derived root reads its input through its query at its key (atom 1); the seat's atoms follow
+          (derivedAtoms, cAt, tAt, rAt) = derivation q.heading
+          base = pending :: derivedAtoms
           gates = absent ns RAdmission [Bind ColRoot root] :: windowGuards r.window
           carried = \n => case findFirst (\s => s.field == n) q.sequences of
             Found s => Found (BindRows (MkSeqSource (SourceRelation s.relation) [MkBinding (colName ColRoot) root]))
-            Missing => if any (\a => a.name == n) (attributesOf q.relation) then Found (BindTerm (ExprAttribute (safeNat 0) n)) else Missing
+            Missing => if any (\a => a.name == n) (attributesOf q.relation) then Found (BindTerm (ExprAttribute (safeNat 0) n))
+                       else derivedInput q.heading n
           admitted : Site -> Rows -> Outcome Rows
           admitted site extra =
             let row : (rel : DenRelation) -> {auto 0 ok : HasCol (Fixed rel) ColRoot} -> List (OutOf (Fixed rel)) -> (Name, RuleDesc)
@@ -65,7 +69,7 @@ rowsOf at ns f inputs q =
                   , row RGroup [Out ColGroup root, Out ColKind (kindValue ns GroupKinds r.name), Out ColParent root] ]
                   ++ extra ++ starts) in
       case q.seat of
-        SharedRoot => admitted (MkSite [pending] gates root) []
+        SharedRoot => admitted (MkSite base gates root) []
         SeatedRoot contender contended =>
           let seat = ExprAttribute (safeNat 0) (colName ColSeat)
               kind = kindValue ns RootKinds r.name
@@ -74,10 +78,10 @@ rowsOf at ns f inputs q =
               rival = MkAtom (SourceRelation contender.name) [MkBinding (colName ColSeat) seat]
               -- atom 2: the seat's tip; atom 3: the tip's release, naming the next turn
               tip = atom ns RSeatTip [Bind ColKind kind, Bind ColSeat seat]
-              tipTurn = attrOf (Fixed RSeatTip) (safeNat 2) ColTurn
+              tipTurn = attrOf (Fixed RSeatTip) tAt ColTurn
               released = atom ns RSeatRelease [Bind ColKind kind, Bind ColSeat seat, Bind ColTurn tipTurn]
-              first = MkSite [pending, mine] (gates ++ [absent ns RSeat [Bind ColKind kind, Bind ColSeat seat, Bind ColTurn firstTurn]]) root
-              next = MkSite [pending, mine, tip, released] gates root
+              first = MkSite (base ++ [mine]) (gates ++ [absent ns RSeat [Bind ColKind kind, Bind ColSeat seat, Bind ColTurn firstTurn]]) root
+              next = MkSite (base ++ [mine, tip, released]) gates root
               seatRow : Site -> ExprDesc -> (Name, RuleDesc)
               seatRow site turn = (ns.relation RSeat, ruleDesc (into RSeat site.atoms site.guards
                                     (MkNonEmpty (Out ColRoot root) [Out ColKind kind, Out ColSeat seat, Out ColTurn turn])))
@@ -87,12 +91,23 @@ rowsOf at ns f inputs q =
               skips : Contended -> Rows
               skips ContendedWait = []
               skips ContendedSkip =
-                [ skipped [pending, mine, tip] (gates ++ [absent ns RSeatRelease [Bind ColKind kind, Bind ColSeat seat, Bind ColTurn tipTurn]])
-                , skipped [pending, rival] (gates ++ [ExprCompare CompareNe (ExprAttribute (safeNat 1) (colName ColRoot)) root]) ] in
+                [ skipped (base ++ [mine, tip]) (gates ++ [absent ns RSeatRelease [Bind ColKind kind, Bind ColSeat seat, Bind ColTurn tipTurn]])
+                , skipped (base ++ [rival]) (gates ++ [ExprCompare CompareNe (ExprAttribute cAt (colName ColRoot)) root]) ] in
           admitted first [seatRow first firstTurn] `andThen` \a =>
-          admitted next [seatRow next (attrOf (Fixed RSeatRelease) (safeNat 3) ColNext)] `andThen` \b =>
+          admitted next [seatRow next (attrOf (Fixed RSeatRelease) rAt ColNext)] `andThen` \b =>
           Done (a ++ b ++ skips contended)
   where
+    -- A derived root's query, called at its key (the request row's identity fields), as an atom after the request:
+    -- its heading is the root's input. The seat's contender, tip and release atoms follow.
+    derivation : RequestHeading -> (List AtomDesc, SafeNat, SafeNat, SafeNat)
+    derivation (GivenHeading _ _) = ([], safeNat 1, safeNat 2, safeNat 3)
+    derivation (DerivedHeading identity query) =
+      ([MkAtom (SourceQuery query (map (\a => MkArgument a.name (ExprAttribute (safeNat 0) a.name)) (neToList identity))) []],
+       safeNat 2, safeNat 3, safeNat 4)
+    -- A derived root's input field, its query's attribute (atom 1); a given root's every field is its request's.
+    derivedInput : RequestHeading -> Name -> Lookup Bound
+    derivedInput (GivenHeading _ _) _ = Missing
+    derivedInput (DerivedHeading _ _) n = Found (BindTerm (ExprAttribute (safeNat 1) n))
     attributesOf : RelationDesc -> List BaseAttributeDesc
     attributesOf rel = case rel.definition of
       DefinitionBase _ _ as => neToList as

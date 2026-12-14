@@ -38,13 +38,13 @@ import Den.Lower.Payload
 public export
 data RequestHeading : Type where
   GivenHeading : (carried : List AttributeDesc) -> (sequences : List (Name, NonEmpty AttributeDesc)) -> RequestHeading
-  DerivedHeading : (identity : NonEmpty AttributeDesc) -> RequestHeading
+  DerivedHeading : (identity : NonEmpty AttributeDesc) -> (query : Name) -> RequestHeading
 
 ||| The shape of a request relation of a heading.
 public export
 requestShape : RequestHeading -> ComposedShape
 requestShape (GivenHeading _ _) = SGivenRequest
-requestShape (DerivedHeading _) = SDerivedRequest
+requestShape (DerivedHeading _ _) = SDerivedRequest
 
 ||| Whether a request holds a seat: its root kind is shared, or exclusive, its relation then holding the seat its input
 ||| projects to (`seat`, framedSha256 of the projection, computed in the row) and `contender` each seat's pending request
@@ -92,7 +92,7 @@ requestRoot q = root q.heading
   where
     root : (h : RequestHeading) -> ExprDesc
     root (GivenHeading _ _) = attrOf (Composed SGivenRequest) (safeNat 0) ColRoot
-    root (DerivedHeading _) = attrOf (Composed SDerivedRequest) (safeNat 0) ColRoot
+    root (DerivedHeading _ _) = attrOf (Composed SDerivedRequest) (safeNat 0) ColRoot
 
 refuse : JsonPath -> Unimplemented -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
@@ -117,8 +117,8 @@ givenParts at r (Tagged n _ :: _) = refuse at (DenGivenTaggedField r.name n)
 ||| A commanded root's request heading, by its source.
 headingOf : JsonPath -> RootKind -> Source -> Outcome RequestHeading
 headingOf at r Given = mapOutcome (\(cs, qs) => GivenHeading cs qs) (givenParts at r r.input.fields)
-headingOf at r (Derived (MkNonEmpty k ks) _) =
-  both (fieldOf at r k) (gatherAll (fieldOf at r) ks) `andThen` \(x, xs) => Done (DerivedHeading (MkNonEmpty x xs))
+headingOf at r (Derived (MkNonEmpty k ks) q) =
+  both (fieldOf at r k) (gatherAll (fieldOf at r) ks) `andThen` \(x, xs) => Done (DerivedHeading (MkNonEmpty x xs) q)
 
 ||| The type of a given root's key.
 keyType : TypeDesc
@@ -133,7 +133,7 @@ requestRelation ns n r (GivenHeading carried _) seat =
   composed SGivenRequest n rootKey (WriteInsertOnly ClockOwnRows)
     (MkHeading (FramedOf (MkNonEmpty (MkCol ColKind) [MkCol ColKey]) []) (Caller (kindType ns r) :+ Caller keyType :+ HNil))
     (map field carried ++ seat)
-requestRelation ns n r (DerivedHeading identity) seat =
+requestRelation ns n r (DerivedHeading identity _) seat =
   composed SDerivedRequest n rootKey (WriteInsertOnly ClockOwnRows)
     (MkHeading (FramedOf (MkNonEmpty (MkCol ColKind) []) (map (.name) (neToList identity))) (Caller (kindType ns r) :+ HNil))
     (map field (neToList identity) ++ seat)
@@ -172,7 +172,7 @@ requestProgram ns p rel r h seqs =
       change rule = MkChange ChangeInsert rel (TuplesExpr (RelRules (MkNonEmpty rule []))) []
       fs = case h of
         GivenHeading carried _ => MkNonEmpty (MkAttribute (colName ColKey) keyType) carried
-        DerivedHeading identity => identity in
+        DerivedHeading identity _ => identity in
   MkUpdateProgram p ModeCall (MkParam (paramName PRequests) (ParamRelation fs) :: map seqParam seqs)
     (MkNonEmpty (change (MkRule [MkAtom (SourceRelationParam (paramName PRequests)) []] [] (MkNonEmpty kind (map own (neToList fs))))) (map (seqChange kindLit) seqs))
     [] [] []
@@ -228,7 +228,10 @@ requestsOf at ns f = gatherAll one (commanded (rootsIndexed f.sigs))
     commanded [] = []
     commanded ((i, r) :: rs) = case r.entry of
       Commanded _ src => (i, r, src) :: commanded rs
-      Scheduled _ _ => commanded rs
+      -- a scheduled root is requested by the runtime at each moment its cron matches, once a member: a root derived
+      -- from its key (`at`, `member`) by its query
+      Scheduled _ q => (i, r, Derived (MkNonEmpty (MkFlowAttr (MkName "at" Refl) (Typed timestamp))
+                                        [MkFlowAttr (MkName "member" Refl) (Typed keyType)]) q) :: commanded rs
 
     -- an exclusive root's request also holds its seat, so no author's field may be called so
     seatCols : RootKind -> List DenCol
@@ -238,15 +241,15 @@ requestsOf at ns f = gatherAll one (commanded (rootsIndexed f.sigs))
 
     headingSeqs : RequestHeading -> List (Name, NonEmpty AttributeDesc)
     headingSeqs (GivenHeading _ qs) = qs
-    headingSeqs (DerivedHeading _) = []
+    headingSeqs (DerivedHeading _ _) = []
 
     flatOf : RequestHeading -> List AttributeDesc
     flatOf (GivenHeading carried _) = carried
-    flatOf (DerivedHeading identity) = neToList identity
+    flatOf (DerivedHeading identity _) = neToList identity
 
     authors : RequestHeading -> List Name
     authors (GivenHeading carried qs) = map (.name) carried ++ map fst qs
-    authors (DerivedHeading identity) = map (.name) (neToList identity)
+    authors (DerivedHeading identity _) = map (.name) (neToList identity)
 
     one : (Fin (S f.sigs.nExtraRoots), RootKind, Source) -> Outcome (Request f.sigs)
     one (i, r, src) = headingOf at r src `andThen` \h =>
