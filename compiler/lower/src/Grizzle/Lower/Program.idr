@@ -629,12 +629,12 @@ refusalsOf : (cs : CheckedSchema) -> WireEnv -> List (PlannedStmt p) -> Outcome 
 refusalsOf cs env sts = andThen (mapOutcome concat (traverseO one sts)) (go [])
   where
     Entry : Type
-    Entry = (String, String, String, List1 (String, Wire))
+    Entry = (SqlState, String, String, List1 (String, Wire))
     column : Decl cs DeclRelation -> QualName -> SqlIdent -> Outcome (String, Wire)
     column r q l = case Grizzle.Check.Catalogue.column r (identText l) of
       Found c => mapOutcome (\w => (columnName c, w)) (wireOf env [] (columnWireType c))
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation q)))
-    entry : String -> String -> Violation -> Grizzle.Plan.Statement.Stmt p -> Outcome Entry
+    entry : String -> SqlState -> Violation -> Grizzle.Plan.Statement.Stmt p -> Outcome Entry
     entry what s v st = andThen (probeKeys what st) (\(_, l ::: ls) => case lookupDecl cs DeclRelation v.owner.name of
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner)))
       Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, v.ref.constraintId, c ::: cs'))

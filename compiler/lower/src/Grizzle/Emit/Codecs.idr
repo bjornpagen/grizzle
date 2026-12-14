@@ -828,7 +828,7 @@ data ViolatingSpec : Nat -> Type where
 public export
 record RefusalSpec (k : Nat) where
   constructor MkRefusalSpec
-  sqlstate : String
+  sqlstate : SqlState
   constraintName : String
   constraintId : String
   ||| The constraint's key: the columns a violating row is named by, each with its wire.

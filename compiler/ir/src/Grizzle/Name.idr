@@ -617,12 +617,6 @@ Eq TableConstraintName where
 public export
 data InternalRaise = FenceRefused | TransitionRefused
 
-||| The SQLSTATE an internals refusal is raised under (class GZ, grizzle's own).
-export
-raiseSqlstate : InternalRaise -> String
-raiseSqlstate FenceRefused = "GZ001"
-raiseSqlstate TransitionRefused = "GZ002"
-
 ||| The constraint name an internals refusal is raised under.
 export
 raiseConstraint : InternalRaise -> FixedObj

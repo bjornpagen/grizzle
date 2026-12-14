@@ -714,11 +714,15 @@ keysInto ks v a =
     ++ line ("SELECT coalesce(array_agg(DISTINCT " ++ row ++ " ORDER BY " ++ row ++ "), '{}') INTO " ++ keysVar
       ++ " FROM (" ++ printSelect v ++ ") AS __v;")
 
+-- A SQLSTATE as RAISE's ERRCODE states it: five characters of [0-9A-Z], quoted.
+errcode : SqlState -> String
+errcode s = "'" ++ sqlstateCode s ++ "'"
+
 -- The call's refusal: the SQLSTATE, the constraint by name, and the gathered keys in DETAIL as one array literal of
 -- their texts (packages/run's kit.detailKeys reads exactly that).
-raiseKeys : String -> SqlIdent -> String
+raiseKeys : SqlState -> SqlIdent -> String
 raiseKeys state c =
-  line ("RAISE EXCEPTION USING ERRCODE = '" ++ state ++ "', CONSTRAINT = " ++ printTextLiteral (identText c)
+  line ("RAISE EXCEPTION USING ERRCODE = " ++ errcode state ++ ", CONSTRAINT = " ++ printTextLiteral (identText c)
     ++ ", MESSAGE = " ++ printTextLiteral (identText c) ++ ", DETAIL = " ++ keysVar ++ "::text;")
 
 checkText : CheckSpec -> String
@@ -808,7 +812,7 @@ guardText : RowsGuard -> String
 guardText (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
   where
     raise : String
-    raise = "\tRAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'grizzle: a relation parameter''s arrays are not one row each';"
+    raise = "\tRAISE EXCEPTION USING ERRCODE = " ++ errcode SqlInvalidParameterValue ++ ", MESSAGE = 'grizzle: a relation parameter''s arrays are not one row each';"
 
     arrayGuard : SqlIdent -> SqlIdent -> String
     arrayGuard first x =
@@ -829,7 +833,7 @@ printFnBody (MkFnBody ds gs rs lk ss cs res) =
     ++ "BEGIN\n"
     ++ line "PERFORM set_config('grizzle_w.claims', current_setting('grizzle_r.claims'), true);"
     ++ line "IF current_setting('transaction_isolation') <> 'read committed' THEN"
-    ++ line "\tRAISE EXCEPTION USING ERRCODE = '25Z01', MESSAGE = 'grizzle writes run under READ COMMITTED';"
+    ++ line ("\tRAISE EXCEPTION USING ERRCODE = " ++ errcode SqlReadCommittedRequired ++ ", MESSAGE = 'grizzle writes run under READ COMMITTED';")
     ++ line "END IF;"
     ++ concatMap guardText gs
     ++ concatMap lockReadText rs
@@ -856,7 +860,7 @@ dollarTag b = go (S (length b)) 0
 
 raiseText : InternalRaise -> String
 raiseText r =
-  line ("\tRAISE EXCEPTION USING ERRCODE = " ++ printTextLiteral (raiseSqlstate r) ++ ", CONSTRAINT = "
+  line ("\tRAISE EXCEPTION USING ERRCODE = " ++ printTextLiteral (sqlstateCode (raiseSqlstate r)) ++ ", CONSTRAINT = "
         ++ printTextLiteral (identText (spell (Fixed (raiseConstraint r)))) ++ ", MESSAGE = "
         ++ printTextLiteral (raiseMessage r) ++ ";")
 

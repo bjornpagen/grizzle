@@ -57,9 +57,9 @@ data CheckState = CheckViolation | KeyConflict
 
 ||| The SQLSTATE a check raises.
 public export
-checkSqlstate : CheckState -> String
-checkSqlstate CheckViolation = "23514"
-checkSqlstate KeyConflict = "23505"
+checkSqlstate : CheckState -> SqlState
+checkSqlstate CheckViolation = SqlCheckViolation
+checkSqlstate KeyConflict = SqlUniqueViolation
 
 ||| A set-wise check, run after the body's statements: when `violation` answers any row, the call raises its state's
 ||| SQLSTATE naming `constraint`, every violating row's `key` columns in DETAIL (one array literal of the keys' texts,
@@ -86,9 +86,9 @@ Eq NativeCondition where
 
 ||| The condition's SQLSTATE.
 public export
-conditionSqlstate : NativeCondition -> String
-conditionSqlstate ForeignKeyViolation = "23503"
-conditionSqlstate UniqueViolation = "23505"
+conditionSqlstate : NativeCondition -> SqlState
+conditionSqlstate ForeignKeyViolation = SqlForeignKeyViolation
+conditionSqlstate UniqueViolation = SqlUniqueViolation
 
 ||| One constraint PostgreSQL checks natively as a statement runs, and how the call reports its violation: the
 ||| planner's probe, run after the statement's rollback, answers the caller's violating keys (its select list's columns
@@ -250,7 +250,7 @@ data Refusing : Type where
 
 ||| An internals function's body (N-MIGRATE's Migrate.AdminFunctions builds each): `Answer q`, a read (SQL, STABLE),
 ||| `q`'s value or its rows; `Writes w`, one statement that writes (SQL, VOLATILE), its RETURNING the function's value
-||| (none for a void function); or `Refuses r how`, which raises `r` (under Name.raiseSqlstate and
+||| (none for a void function); or `Refuses r how`, which raises `r` (under raiseSqlstate and
 ||| Name.raiseConstraint of that one value) as `how` says and otherwise answers true. Its language and volatility
 ||| follow from its arms (Ddl.Function's mintInternal), never stated beside them.
 public export
@@ -264,3 +264,9 @@ export
 raiseMessage : InternalRaise -> String
 raiseMessage FenceRefused = "grizzle: no ready installation accepts this contract"
 raiseMessage TransitionRefused = "grizzle: the installation is not in the state this transition moves from"
+
+||| The SQLSTATE an internals refusal is raised under (class GZ, grizzle's own).
+export
+raiseSqlstate : InternalRaise -> SqlState
+raiseSqlstate FenceRefused = SqlFenceRefused
+raiseSqlstate TransitionRefused = SqlTransitionRefused

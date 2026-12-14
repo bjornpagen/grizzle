@@ -125,7 +125,7 @@ nameChecks =
            (identText (spell (InternalConstraint TableAcceptedContract (InternalForeignKey (MkNonEmpty ColContract []))))
               == "accepted_contract__contract__fkey"))
   , ("the fence and the transition raise under their own SQLSTATE and constraint",
-      andB (map raiseSqlstate raises == ["GZ001", "GZ002"])
+      andB (map (sqlstateCode . raiseSqlstate) raises == ["GZ001", "GZ002"])
            (map (identText . spell . Fixed . raiseConstraint) raises
               == ["grizzle__fence", "grizzle__transition"]))
   , ("the handshake's result columns are its facts' settings names, in their own namespace beside plan_verdict's mode",
@@ -299,6 +299,26 @@ noGather : Advice
 noGather = MkAdvice [NoGatherItem (MkAdviceTarget g0 Outermost)]
 
 ------------------------------------------------------------------------------------------------------------------------
+-- SQLSTATEs: the list packages/run's SqlStateCode is tested against (its TypeScript test reads golden/sqlstates.tsv)
+
+sqlstatesTsv : String
+sqlstatesTsv =
+  unlines ("code\tcondition\trefusal"
+    :: map (\s => sqlstateCode s ++ "\t" ++ sqlstateCondition s ++ "\t" ++ (if isRefusalState s then "yes" else "no"))
+           allSqlStates)
+
+||| golden/sqlstates.tsv is what `grizzle-ir-test sqlstates` prints.
+checkSqlstatesGolden : IO Nat
+checkSqlstatesGolden = do
+  Right golden <- readFile "golden/sqlstates.tsv"
+    | Left _ => do putStrLn "FAIL golden/sqlstates.tsv is unreadable (run from compiler/ir/test)"; pure 1
+  if golden == sqlstatesTsv
+    then pure 0
+    else do
+      putStrLn "FAIL golden/sqlstates.tsv is not what `sqlstates` prints (regenerate: build/exec/grizzle-ir-test sqlstates > golden/sqlstates.tsv)"
+      pure 1
+
+------------------------------------------------------------------------------------------------------------------------
 -- Running
 
 report : List (String, Bool) -> IO Nat
@@ -316,7 +336,12 @@ runChecks = do
   n1 <- report nameChecks
   n2 <- report (map (\(n, got, want) => (n ++ ": " ++ got, got == want)) printerGoldens)
   n3 <- report (isolationChecks ++ adviceChecks ++ congruenceChecks ++ guardChecks)
-  finish (n1 + n2 + n3)
+  n4 <- checkSqlstatesGolden
+  finish (n1 + n2 + n3 + n4)
 
 main : IO ()
-main = runChecks
+main = do
+  args <- getArgs
+  case drop 1 args of
+    ["sqlstates"] => putStr sqlstatesTsv
+    _ => runChecks

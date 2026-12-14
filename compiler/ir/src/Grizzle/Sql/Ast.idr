@@ -1,6 +1,7 @@
 module Grizzle.Sql.Ast
 
 import Data.List
+import Data.List.Elem
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
@@ -80,6 +81,90 @@ data SqlType : Type where
   TyVector : (dimensions : Bits32) -> SqlType
   TyNamed : QualIdent -> SqlType
   TyArray : SqlType -> SqlType
+
+------------------------------------------------------------------------------------------------------------------------
+-- SQLSTATEs: the closed list of the conditions grizzle's own SQL raises and its contract reports, each printed once.
+
+||| A SQLSTATE grizzle raises or reports: PostgreSQL's integrity violations a write's checks raise or re-raise (23503
+||| foreign_key_violation, 23505 unique_violation, 23514 check_violation, 23P01 exclusion_violation: a temporal key's
+||| WITHOUT OVERLAPS), 22023 invalid_parameter_value (a relation parameter's arrays not one row each), 25Z01 (grizzle's
+||| own, of class 25: a write outside READ COMMITTED), and grizzle's class GZ: an internals function's refusals (GZ001
+||| the fence, GZ002 a state transition).
+public export
+data SqlState
+  = SqlForeignKeyViolation | SqlUniqueViolation | SqlCheckViolation | SqlExclusionViolation | SqlInvalidParameterValue
+  | SqlReadCommittedRequired | SqlFenceRefused | SqlTransitionRefused
+
+||| A SQLSTATE's five characters.
+export
+sqlstateCode : SqlState -> String
+sqlstateCode SqlForeignKeyViolation = "23503"
+sqlstateCode SqlUniqueViolation = "23505"
+sqlstateCode SqlCheckViolation = "23514"
+sqlstateCode SqlExclusionViolation = "23P01"
+sqlstateCode SqlInvalidParameterValue = "22023"
+sqlstateCode SqlReadCommittedRequired = "25Z01"
+sqlstateCode SqlFenceRefused = "GZ001"
+sqlstateCode SqlTransitionRefused = "GZ002"
+
+sqlstateTag : SqlState -> Nat
+sqlstateTag SqlForeignKeyViolation = 0
+sqlstateTag SqlUniqueViolation = 1
+sqlstateTag SqlCheckViolation = 2
+sqlstateTag SqlExclusionViolation = 3
+sqlstateTag SqlInvalidParameterValue = 4
+sqlstateTag SqlReadCommittedRequired = 5
+sqlstateTag SqlFenceRefused = 6
+sqlstateTag SqlTransitionRefused = 7
+
+export
+Eq SqlState where
+  a == b = sqlstateTag a == sqlstateTag b
+
+||| A SQLSTATE's condition name: PostgreSQL 19's (Appendix A), or, for grizzle's own, the one packages/run names it by.
+export
+sqlstateCondition : SqlState -> String
+sqlstateCondition SqlForeignKeyViolation = "foreign_key_violation"
+sqlstateCondition SqlUniqueViolation = "unique_violation"
+sqlstateCondition SqlCheckViolation = "check_violation"
+sqlstateCondition SqlExclusionViolation = "exclusion_violation"
+sqlstateCondition SqlInvalidParameterValue = "invalid_parameter_value"
+sqlstateCondition SqlReadCommittedRequired = "read_committed_required"
+sqlstateCondition SqlFenceRefused = "fence_refused"
+sqlstateCondition SqlTransitionRefused = "transition_refused"
+
+||| Whether a generated program's refusal can carry the SQLSTATE: the integrity violations a write's constraints raise.
+export
+isRefusalState : SqlState -> Bool
+isRefusalState SqlForeignKeyViolation = True
+isRefusalState SqlUniqueViolation = True
+isRefusalState SqlCheckViolation = True
+isRefusalState SqlExclusionViolation = True
+isRefusalState SqlInvalidParameterValue = False
+isRefusalState SqlReadCommittedRequired = False
+isRefusalState SqlFenceRefused = False
+isRefusalState SqlTransitionRefused = False
+||| Every SQLSTATE, by code (compiler/ir/test/golden/sqlstates.tsv prints them; packages/run's SqlStateCode is tested
+||| against it): eight entries, each constructor among them, so none twice.
+||| it): eight entries, each constructor among them, so none twice.
+public export
+allSqlStates : List SqlState
+allSqlStates =
+  [ SqlInvalidParameterValue, SqlForeignKeyViolation, SqlUniqueViolation, SqlCheckViolation, SqlExclusionViolation
+  , SqlReadCommittedRequired, SqlFenceRefused, SqlTransitionRefused ]
+
+0 everyStateListed : (s : SqlState) -> Elem s Grizzle.Sql.Ast.allSqlStates
+everyStateListed SqlInvalidParameterValue = Here
+everyStateListed SqlForeignKeyViolation = There Here
+everyStateListed SqlUniqueViolation = There (There Here)
+everyStateListed SqlCheckViolation = There (There (There Here))
+everyStateListed SqlExclusionViolation = There (There (There (There Here)))
+everyStateListed SqlReadCommittedRequired = There (There (There (There (There Here))))
+everyStateListed SqlFenceRefused = There (There (There (There (There (There Here)))))
+everyStateListed SqlTransitionRefused = There (There (There (There (There (There (There Here))))))
+
+0 eightStates : length Grizzle.Sql.Ast.allSqlStates = 8
+eightStates = Refl
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Settings: the closed list of configuration parameters grizzle sets or reads. No isolation setting can be assigned,
