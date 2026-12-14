@@ -79,8 +79,9 @@ uniqueHolding r d = findFirst (\u => any holds (neToList u.sources)) (relationUn
 ||| The name PostgreSQL reports (CONSTRAINT_NAME) when a write breaks the constraint, read off the role the catalogue
 ||| minted it with, never found again by path: a declared key, the constraint its enforcer names (its own UNIQUE; for
 ||| an implied key, the primary key or the indexed key inside it, whose index a duplicate meets first); an inclusion
-||| dependency, its foreign key or its commit check, both named by the declaration on the child's table; a tuple
-||| constraint, its CHECK (23514), named by the declaration on its relation's table.
+||| dependency, its foreign key (23503) or its commit check (the name the write function's probe raises 23514 under), both
+||| named by the declaration on the child's table; a tuple constraint, its CHECK (23514), named by the declaration on its
+||| relation's table.
 export
 constraintIdent : {0 s : CheckedSchema} -> (d : Decl s DeclConstraint) -> Outcome SqlIdent
 constraintIdent d = case constraintRole d of
