@@ -235,7 +235,6 @@ const evidenceTag =
 const killWitness =
 	"a kill's witnesses, the testing library's word for the properties that catch it"
 const drawnCase = "a value a property draws from its generator"
-const raceWord = "English's race, a landing that loses to another, never a first-writer-wins key"
 const stepWord =
 	"English's step (a numbered part of the work, step by step, a reader stepping over bytes), never a transition"
 const inFlight = "English's in-flight, work under way, never a transaction"
@@ -527,7 +526,6 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "scripts/kills.sh", phrase: "unit", why: unitWord },
 	{ file: "scripts/kills.sh", phrase: "witness", why: killWitness },
 	{ file: "scripts/land-push.sh", phrase: "place", why: placeWord },
-	{ file: "scripts/land-push.sh", phrase: "race", why: raceWord },
 	{ file: "scripts/land-push.sh", phrase: "records", why: recordsWord },
 	{ file: "scripts/land-push.sh", phrase: "step", why: stepWord },
 	{ file: "scripts/land-push.sh", phrase: "tree", why: gitTree },

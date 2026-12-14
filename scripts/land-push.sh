@@ -4,10 +4,11 @@
 # moved sideways, which dropped four landed commits on 2026-12-10). Run it from the lane's own workspace, whose
 # scripts/ holds it: it reads and pushes the repository of the current directory, never the store checkout its
 # workspaces are linked to (scripts/tree.sh laneTree).
-# next moves faster than one round of checks, so a landing that loses the race lands anyway: when next has moved past
-# the commit's base, land-push rebases the lane's commits onto it in the lane's working tree, checks the rebased tree
-# whole again, and pushes that, round after round until a push lands. A rebase that conflicts stops it: the working tree
-# is left at the lane's commit as it was, the conflicting files are named, and it exits 1. Only a tree every check checked
+# A lane's run checks the lane's own history, submits the commit to next's landing queue and waits for its verdict; the
+# one lander (scripts/lander.sh) lands the queue in the order submitted, in batches: it rebases each submission onto next
+# and the ones before it, and runs the body below on the commit that heads them, in its own worktree, so the commit
+# gated is the commit pushed. The body rebases again only when next moved by a push from outside the queue, gates the
+# rebased commit whole again, and pushes that, round after round until a push lands. Only a commit every check checked
 # is ever pushed.
 set -euo pipefail
 (($# == 1)) || {
@@ -22,7 +23,8 @@ if [ "${GRIZZLE_LAND_PUSH_SELF:-}" != next ]; then
 	current=$(mktemp -d)
 	git show refs/remotes/origin/next:scripts/land-push.sh > "$current/land-push.sh"
 	git show refs/remotes/origin/next:scripts/tree.sh > "$current/tree.sh"
-	chmod +x "$current/land-push.sh"
+	git show refs/remotes/origin/next:scripts/lander.sh > "$current/lander.sh"
+	chmod +x "$current/land-push.sh" "$current/lander.sh"
 	GRIZZLE_LAND_PUSH_SELF=next exec "$current/land-push.sh" "$@"
 fi
 # shellcheck source=scripts/tree.sh
@@ -350,7 +352,13 @@ pushed() {
 }
 landing=$sha
 fetched
-unreverted
+# A lane's run checks its own history (the undo rule reads the lane's jj evolog), then submits the commit to next's
+# landing queue and waits for its verdict (scripts/lander.sh). The lander runs what follows (GRIZZLE_LANDER=1) in its
+# own worktree, on the commit that heads its batch.
+if [ "${GRIZZLE_LANDER:-}" != 1 ]; then
+	unreverted
+	exec "$(dirname -- "$0")/lander.sh" submit "$branch" "$sha"
+fi
 while :; do
 	fetched
 	if ! git merge-base --is-ancestor "$tip" "$sha"; then
