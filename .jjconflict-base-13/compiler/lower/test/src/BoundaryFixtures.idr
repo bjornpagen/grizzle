@@ -87,7 +87,8 @@ col = MkColumn
 
 ||| A boundary statement: the opaque statement of `SELECT 1` at its parameter and column types (Program.mkStmt, so its
 ||| name is the content address of what it holds); the boundary exercises its parameters and columns, not its text.
-prepared : {root : InputRoot} -> List SqlType -> List Column -> List (RootParam k root) -> Outcome (PreparedSpec k root)
+prepared : {root : InputRoot} -> List SqlType -> List Column -> (ms : List InputMember) -> List (RootParam (length ms) root)
+        -> Outcome (PreparedSpec (length ms) root)
 prepared ps cs = preparedOf (mkStmt selectOne noAdvice ps cs)
   where
     selectOne : SelectStmt
@@ -100,10 +101,10 @@ itemIdWire : Wire
 itemIdWire = Domain itemId (text 34)
 
 meta : Wire
-meta = Record "\"qti\".\"meta\"" [("lang", text 8), ("tags", Array (text 16))]
+meta = Record [("lang", text 8), ("tags", Array (text 16))]
 
 part : Wire
-part = Record "\"qti\".\"part\"" [("n", Scalar WInt4), ("body", Bytea 64)]
+part = Record [("n", Scalar WInt4), ("body", Bytea 64)]
 
 ||| Roles that run a program of a case with no call each (a read, a page).
 readers : List String -> TotalMap String ()
@@ -126,7 +127,7 @@ nested =
     (prepared [tText]
        [col "id" (qtiType "ItemId"), col "title" tText, col "meta" (qtiType "meta")
        , col "parts" (TyArray (qtiType "part")), col "at" tTimestamp]
-       (everyMember input))
+       input (everyMember input))
 
 ||| A positioned page: a seek on a natural position from the first position or the cursor's, never OFFSET.
 itemsAt : Outcome ProgramSpec
@@ -137,7 +138,7 @@ itemsAt =
       [("position", Scalar WNatural), ("title", text 128)]
       Columns 256 (PageCase (PositionedSpec st "position" (ScalarOf WNatural) NaturalPosition)) (readers ["reader"]))
     (prepared [tText, tInt8, tInt8] [col "position" tInt8, col "title" tText]
-       (everyMember input ++ [PositionFrom 1, LimitPlusOne]))
+       input (everyMember input ++ [PositionFrom 1, LimitPlusOne]))
 
 ||| A write of an array of one-byte texts (each element checked), refused by its key's SQLSTATE and constraint.
 tagItem : Outcome ProgramSpec
@@ -148,7 +149,7 @@ tagItem =
       [("item", itemIdWire), ("tags", Array (text 1))]
       OneRecord 64 (WriteCase [MkRefusalSpec "23505" "Tag__pkey" "Tag.key" ViolatingFromDetail])
       (singletonMap "author" call))
-    (prepared [(qtiType "ItemId"), (TyArray tText)] [col "tagItem" (qtiType "tagItemRow")] (everyMember input))
+    (prepared [(qtiType "ItemId"), (TyArray tText)] [col "tagItem" (qtiType "tagItemRow")] input (everyMember input))
 
 ||| A sum in the input and in the result, and a numeric(5,2) input checked against its typmod, and an
 ||| integral numeric exact past 2^53 both ways.
@@ -161,7 +162,7 @@ measure =
       [("shape", shape), ("area", Scalar (WNumeric NumericAny)), ("copies", Scalar (WNumeric NumericIntegral))]
       Columns 128 (ReadCase One st) (readers ["reader"]))
     (prepared [(qtiType "shape"), tNumeric, tNumeric]
-       [col "shape" (qtiType "shape"), col "area" tNumeric, col "copies" tNumeric] (everyMember input))
+       [col "shape" (qtiType "shape"), col "area" tNumeric, col "copies" tNumeric] input (everyMember input))
 
 ||| An enumeration's value in the input and the result: its handle on the wire, its roster code (a retired code 1 left
 ||| out) in the statement.
@@ -174,11 +175,11 @@ byKind =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "byKind") ir "byKind" input [("kind", kind), ("title", text 128)]
       Columns 128 (ReadCase Many st) (readers ["reader"]))
-    (prepared [qtiType "Kind"] [col "kind" (qtiType "Kind"), col "title" tText] (everyMember input))
+    (prepared [qtiType "Kind"] [col "kind" (qtiType "Kind"), col "title" tText] input (everyMember input))
 
 ||| A load: one staging table streamed by COPY from its relation input, then the apply call (which binds nothing).
 loadInput : List InputMember
-loadInput = [RowsInput "items" "\"qti\".\"t__items\"" [("id", itemIdWire), ("rank", Scalar WNatural)]]
+loadInput = [RowsInput "items" [("id", itemIdWire), ("rank", Scalar WNatural)]]
 
 loadItems : Outcome ProgramSpec
 loadItems =
@@ -188,7 +189,7 @@ loadItems =
     MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
       [("loaded", Scalar WInt8)]
       OneRecord 4096 (LoadCase (MkCopySpec staging FZ ::: []) []) (singletonMap "author" call))
-    (prepared [] [col "loadItems" (qtiType "loadItemsRow")] [])
+    (prepared [] [col "loadItems" (qtiType "loadItemsRow")] loadInput [])
 
 programs : Outcome (List ProgramSpec)
 programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]

@@ -67,7 +67,7 @@ mutual
   jsonSchema (Domain d w)        = case pattern d of
     Pattern src => withPattern src (jsonSchema w)
     NoPattern   => jsonSchema w
-  jsonSchema (Record _ fs)       = objectSchema fs
+  jsonSchema (Record fs)       = objectSchema fs
   jsonSchema (Array w)           = obj [("type", JString "array"), ("items", jsonSchema w)]
   jsonSchema (Sum (a ::: as)) = obj [("oneOf", JArray (armSchema a :: armSchemas as))]
   jsonSchema (Roster _ hs)       = obj [("type", JString "string"), ("enum", JArray (map (JString . snd) (forget hs)))]

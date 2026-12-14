@@ -686,8 +686,10 @@ guardText (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
     arrayGuard : SqlIdent -> SqlIdent -> String
     arrayGuard first x =
       line ("IF coalesce(array_ndims(" ++ printIdent x ++ "), 1) <> 1 THEN") ++ line raise ++ line "END IF;"
-        ++ line ("IF cardinality(" ++ printIdent x ++ ") <> cardinality(" ++ printIdent first ++ ") OR array_position("
-             ++ printIdent x ++ ", NULL) IS NOT NULL THEN")
+        -- A NULL element is found by unnesting, never by array_position(x, NULL): that NULL takes the element type, and
+        -- an array of a NOT NULL domain refuses it before comparing anything.
+        ++ line ("IF cardinality(" ++ printIdent x ++ ") <> cardinality(" ++ printIdent first ++ ") OR EXISTS (SELECT FROM "
+             ++ "pg_catalog.unnest(" ++ printIdent x ++ ") AS __e(__v) WHERE __e.__v IS NULL) THEN")
         ++ line raise ++ line "END IF;"
 
 ||| A PL/pgSQL body, `DECLARE … BEGIN … END`: the claims entry and the READ COMMITTED guard (SQLSTATE 25Z01) first,

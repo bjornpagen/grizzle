@@ -115,7 +115,7 @@ mutual
   wireType (Text _)       = TString
   wireType (Bytea _)      = TBytes
   wireType (Domain d _)   = domainType d
-  wireType (Record _ fs)  = TRecord (fieldTypes fs)
+  wireType (Record fs)  = TRecord (fieldTypes fs)
   wireType (Array w)      = TArray (wireType w)
   wireType (Sum (a ::: as)) = TUnion (armType a ::: armTypes as)
   wireType (Roster _ hs)  = TUnion (map (TLitString . snd) hs)
@@ -163,7 +163,7 @@ readScalar (Bytea b)    = IsScalar (ByteaOf b)
 readScalar (Domain d w) = case readScalar w of
   IsScalar sw => IsScalar (DomainOf d sw)
   NotScalar k => NotScalar k
-readScalar (Record _ _) = NotScalar "composite"
+readScalar (Record _) = NotScalar "composite"
 readScalar (Array _)    = NotScalar "array"
 readScalar (Sum _)      = NotScalar "sum"
 readScalar (Roster _ _) = NotScalar "enumeration"
@@ -203,7 +203,7 @@ wireKind (Scalar s)   = fixedName (fixedOf s)
 wireKind (Text _)     = "text"
 wireKind (Bytea _)    = "bytea"
 wireKind (Domain _ b) = wireKind b
-wireKind (Record _ _) = "record"
+wireKind (Record _) = "record"
 wireKind (Array _)    = "array"
 wireKind (Sum _)      = "sum"
 wireKind (Roster d _) = "enumeration " ++ d
@@ -256,7 +256,7 @@ mutual
   readCell (Scalar s)       cell = ERun (WireRead (Fixed (fixedOf s))) [cell]
   readCell (Text _)         cell = ERun (WireRead ReadText) [cell]
   readCell (Bytea _)        cell = ERun (WireRead ReadBytea) [cell]
-  readCell (Record _ fs)    cell =
+  readCell (Record fs)    cell =
     ERun KitComposite [cell, EArrow [paramFor fs "f"] (EObject (readFields fs (local "f")))]
   readCell (Array w)        cell =
     ECall (EProp (ERun WireArray [cell]) "map") [EArrow [param "e"] (readCell w (local "e"))]
@@ -381,7 +381,7 @@ mutual
   writeParam AsParam (Bytea b)  v p = writeScalar EncodeKit EncodeNotCopy (ByteaOf b) v p
   writeParam _ (Scalar s)       v p = writeScalar EncodeKit EncodeNotCopy (ScalarOf s) v p
   writeParam pl (Domain _ w)    v p = writeParam pl w v p
-  writeParam _ (Record _ fs)    v p = EKit MRecord [EArray (writeFields p fs v)]
+  writeParam _ (Record fs)    v p = EKit MRecord [EArray (writeFields p fs v)]
   writeParam _ (Array w)        v p =
     EKit MArray
       [v, pathExpr p, EKitArrow [param "v"] UsesKit [param "q"] (writeParam InLiteral w (local "v") (Under (param "q") []))]
@@ -411,23 +411,35 @@ rootExpr : InputRoot -> TsExpr
 rootExpr WholeInput   = local "i"
 rootExpr PageInput    = EProp (local "i") "input"
 
-||| One member of a program's input: a field of its wire, or a relation input (its composite type's `"schema"."t_…"`
-||| and fields), which a statement binds as one composite-array text and a load streams by COPY. A program states each
-||| member once; every statement parameter that reads one names it by its position (`FromInput`), so no parameter can
-||| restate a member's path or wire differently.
+||| One member of a program's input: a field of its wire, or a relation input (its fields, in its heading's order), which a
+||| statement binds as one array a field (`c.columns`, the statement unnesting them together) and a load streams by COPY.
+||| A program states each member once; every statement parameter that reads one names it by its position
+||| (`FromInput`), so no parameter can restate a member's path or wire differently.
 public export
-data InputMember = FieldInput String Wire | RowsInput String String (List (String, Wire))
+data InputMember = FieldInput String Wire | RowsInput String (List (String, Wire))
 
 export
 memberName : InputMember -> String
 memberName (FieldInput n _) = n
-memberName (RowsInput n _ _) = n
+memberName (RowsInput n _) = n
 
-||| A member's wire as the input's type states it: a relation input is an array of its composite.
+||| A member's wire as the input's type states it: a relation input is an array of its rows.
 export
 memberWire : InputMember -> Wire
 memberWire (FieldInput _ w) = w
-memberWire (RowsInput _ ct fs) = Array (Record ct fs)
+memberWire (RowsInput _ fs) = Array (Record fs)
+
+||| How many `$n` a member binds: a field one, a relation input one a field.
+export
+memberWidth : InputMember -> Nat
+memberWidth (FieldInput _ _) = 1
+memberWidth (RowsInput _ fs) = length fs
+
+||| Each member's width, by position.
+export
+widthsOf : (ms : List InputMember) -> Vect (length ms) Nat
+widthsOf [] = []
+widthsOf (m :: ms) = memberWidth m :: widthsOf ms
 
 ||| An input's members as `(name, wire)`, in order (the `<Prog>Input` type's fields).
 export
@@ -444,6 +456,20 @@ data RootParam : Nat -> InputRoot -> Type where
   CursorPart   : Nat -> RootParam k PageInput
   PositionFrom : Int64 -> RootParam k PageInput
 
+||| How many `$n` a parameter binds: an input member its width, a page's own parameter one.
+export
+paramWidth : Vect k Nat -> RootParam k root -> Nat
+paramWidth ws (FromInput i) = index i ws
+paramWidth _ LimitPlusOne = 1
+paramWidth _ (CursorPart _) = 1
+paramWidth _ (PositionFrom _) = 1
+
+||| How many `$n` parameters bind, in all.
+export
+paramsWidth : Vect k Nat -> List (RootParam k root) -> Nat
+paramsWidth _ [] = 0
+paramsWidth ws (p :: ps) = paramWidth ws p + paramsWidth ws ps
+
 ||| Every member of an input in order, each its statement's next `$n` (a read's and a write call's parameters).
 export
 everyMember : (ms : List a) -> List (RootParam (length ms) root)
@@ -453,19 +479,19 @@ everyMember ms = map FromInput (allFins ms)
     allFins [] = []
     allFins (_ :: xs) = FZ :: map FS (allFins xs)
 
-||| One `$n`'s writer (`c.rows`: the server resolves its type from the statement's or function's signature; `c.limit`,
-||| `c.after`, `c.position`).
+||| A parameter's writers (`c.columns`, a relation input's one array a field, spread in their order; `c.limit`,
+||| `c.after`, `c.position`): the server resolves each one's type from the statement's or function's signature.
 export
-paramExpr : {root : InputRoot} -> (ms : List InputMember) -> RootParam (length ms) root -> TsExpr
+paramExpr : {root : InputRoot} -> (ms : List InputMember) -> RootParam (length ms) root -> ParamItem
 paramExpr ms (FromInput i) = case index' ms i of
-  FieldInput n w => writeParam AsParam w (pathOf (rootExpr root) [n]) (Static [n])
-  RowsInput n _ fs =>
-    EKit MRows
-      [ pathOf (rootExpr root) [n], strings [n]
-      , EKitArrow [paramFor fs "e"] (kitUseFor fs) [paramFor fs "q"] (EArray (writeFields (Under (param "q") []) fs (local "e"))) ]
-paramExpr _ LimitPlusOne     = EKit MLimit [EProp (local "i") "size"]
-paramExpr _ (CursorPart k)   = EKit MAfter [EProp (local "i") "from", natExpr k]
-paramExpr _ (PositionFrom f) = EKit MPosition [EProp (local "i") "from", EBigint (cast f)]
+  FieldInput n w => OneParam (writeParam AsParam w (pathOf (rootExpr root) [n]) (Static [n]))
+  RowsInput n fs =>
+    SpreadParams (EKit MColumns
+      [ pathOf (rootExpr root) [n], strings [n], natExpr (length fs)
+      , EKitArrow [paramFor fs "e"] (kitUseFor fs) [paramFor fs "q"] (EArray (writeFields (Under (param "q") []) fs (local "e"))) ])
+paramExpr _ LimitPlusOne     = OneParam (EKit MLimit [EProp (local "i") "size"])
+paramExpr _ (CursorPart k)   = OneParam (EKit MAfter [EProp (local "i") "from", natExpr k])
+paramExpr _ (PositionFrom f) = OneParam (EKit MPosition [EProp (local "i") "from", EBigint (cast f)])
 
 ||| A prepared statement's encoder: `(i) => R.kit.encode(max, (c) => [$1, $2, ...])`, refusing with the member's
 ||| path, the input's byte budget held across every writer. A statement with no parameters takes `R.kit.noParams`
@@ -474,7 +500,7 @@ export
 preparedEncoder : {root : InputRoot} -> Bits64 -> (ms : List InputMember) -> List (RootParam (length ms) root) -> TsExpr
 preparedEncoder _        _  [] = ERunValue NoParams
 preparedEncoder maxBytes ms ps =
-  EArrow [param "i"] (ERun KitEncode [bits64Expr maxBytes, EKitArrow [] UsesKit [] (EArray (map (paramExpr ms) ps))])
+  EArrow [param "i"] (ERun KitEncode [bits64Expr maxBytes, EKitArrow [] UsesKit [] (EParams (map (paramExpr ms) ps))])
 
 ||| A load's COPY encoder: the PGCOPY binary stream of the relation input at `p`, one tuple per row, its columns
 ||| (scalar wires by type: PostgreSQL reads binary composites and arrays, but the COPY checker writes scalars only, so
@@ -579,7 +605,7 @@ mutual
   jsonRead src (Domain d w) v p = case pattern d of
     Pattern _ => ERun KitNarrow [jsonRead src w v p, EName (guardName d)]
     NoPattern => jsonRead src w v p
-  jsonRead src (Record _ fs) v p =
+  jsonRead src (Record fs) v p =
     EKit JRecord [v, strings p, EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers src p fs))]
   jsonRead src (Array w) v p = EKit JArray [v, strings p, EKitArrow [param "e"] UsesKit [] (jsonRead src w (local "e") p)]
   jsonRead src (Sum (a ::: as)) v p = EKit JSum [v, strings p, EObject (jsonArm src p a :: jsonArms src p as)]
@@ -607,7 +633,7 @@ mutual
   export
   jsonWrite : Wire -> TsExpr -> TsExpr
   jsonWrite (Domain _ w)   v = jsonWrite w v
-  jsonWrite (Record _ fs)  v = ERun JsonObject [EArray (jsonFields fs v)]
+  jsonWrite (Record fs)  v = ERun JsonObject [EArray (jsonFields fs v)]
   jsonWrite (Array w)      v =
     ERun JsonList [ECall (EProp v "map") [EArrow [param "e"] (jsonWrite w (local "e"))]]
   jsonWrite (Sum (a ::: as)) v = ERun JsonSumOf [v, EObject (jsonArmWriter a :: jsonArmWriters as)]
@@ -727,15 +753,19 @@ record PreparedSpec (k : Nat) (root : InputRoot) where
   constructor MkPreparedSpec
   statement : Stmt
   params : List (RootParam k root)
-  0 arity : length params = length (stmtParams statement)
+  ||| Each input member's width (how many `$n` it binds), by position.
+  0 widths : Vect k Nat
+  0 arity : paramsWidth widths params = length (stmtParams statement)
 
-||| A prepared statement whose parameters are exactly as many as its statement's; any other count is an internal error.
+||| A prepared statement whose parameters bind exactly as many `$n` as its statement states (a relation input one a
+||| field); any other count is an internal error.
 export
-preparedOf : Stmt -> (ps : List (RootParam k root)) -> Outcome (PreparedSpec k root)
-preparedOf st ps = case decEq (length ps) (length (stmtParams st)) of
-  Yes ok => Done (MkPreparedSpec st ps ok)
+preparedOf : Stmt -> (ms : List InputMember) -> (ps : List (RootParam (length ms) root))
+          -> Outcome (PreparedSpec (length ms) root)
+preparedOf st ms ps = case decEq (paramsWidth (widthsOf ms) ps) (length (stmtParams st)) of
+  Yes ok => Done (MkPreparedSpec st ps (widthsOf ms) ok)
   No _ => Internal (MkIce ("Emit.Codecs: statement " ++ identText (stmtName st) ++ " states " ++ show (length (stmtParams st))
-                           ++ " parameters, bound by " ++ show (length ps)))
+                           ++ " parameters, bound by " ++ show (paramsWidth (widthsOf ms) ps)))
 
 ||| A page's statements, one per start (docs/generated-module.md "Page").
 ||| Each form with its cursor: a keyset page's key (at least one member, each a scalar wire), a positioned page's one
@@ -976,7 +1006,7 @@ mutual
   export
   refinementsOf : Refinements -> Wire -> Refinements
   refinementsOf acc (Domain d w)   = refinementsOf (addRefinement acc (d, w)) w
-  refinementsOf acc (Record _ fs)  = fieldRefinements acc fs
+  refinementsOf acc (Record fs)  = fieldRefinements acc fs
   refinementsOf acc (Array w)      = refinementsOf acc w
   refinementsOf acc (Sum ((_, fs) ::: as)) = armRefinements (fieldRefinements acc fs) as
   refinementsOf acc (Scalar _)     = acc
@@ -1030,7 +1060,7 @@ mutual
   paramTextBytes (Scalar WCidr)      = 43
   paramTextBytes (Scalar WMoney)     = 28
   paramTextBytes (Scalar WSha256)    = 66
-  paramTextBytes (Record _ fs)  = 2 + fieldTextBytes fs
+  paramTextBytes (Record fs)  = 2 + fieldTextBytes fs
   paramTextBytes (Array _)      = 2
   paramTextBytes (Sum _)        = 2
   paramTextBytes (Roster _ _)   = 5   -- a code is a smallint of at least 0
@@ -1044,7 +1074,7 @@ mutual
   ||| colons and commas), arrays counting only their brackets (each element is charged on its own).
   export
   jsonOverhead : Wire -> Nat
-  jsonOverhead (Record _ fs)  = 2 + fieldsOverhead fs
+  jsonOverhead (Record fs)  = 2 + fieldsOverhead fs
   jsonOverhead (Sum (a ::: as)) = max (armOverhead a) (armsOverhead as)
   jsonOverhead (Array _)      = 2
   jsonOverhead (Domain _ w)   = jsonOverhead w
@@ -1067,7 +1097,7 @@ mutual
   ||| charges), which bounds how many there can be.
   elementOverheads : Wire -> List Nat
   elementOverheads (Array w)      = (jsonOverhead w + 1) :: elementOverheads w
-  elementOverheads (Record _ fs)  = fieldsElements fs
+  elementOverheads (Record fs)  = fieldsElements fs
   elementOverheads (Sum ((_, fs) ::: as)) = fieldsElements fs ++ armsElements as
   elementOverheads (Domain _ w)   = elementOverheads w
   elementOverheads _              = []
@@ -1105,7 +1135,7 @@ mutual
   export
   armShadowsTag : Wire -> Bool
   armShadowsTag (Domain _ w)  = armShadowsTag w
-  armShadowsTag (Record _ fs) = fieldsShadowTag fs
+  armShadowsTag (Record fs) = fieldsShadowTag fs
   armShadowsTag (Array w)     = armShadowsTag w
   armShadowsTag (Sum ((_, fs) ::: as)) = elem "tag" (map fst fs) || fieldsShadowTag fs || armsShadowTag as
   armShadowsTag (Scalar _)    = False

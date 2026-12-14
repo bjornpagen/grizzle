@@ -277,8 +277,9 @@ data Method : Kit -> Nat -> Type where
   MArray      : Method EncodeKit 3
   ||| `c.sumOf(value, arms)`.
   MSumOf      : Method EncodeKit 2
-  ||| `c.rows(rows, path, fields)`: a relation input's composite-array literal.
-  MRows       : Method EncodeKit 3
+  ||| `c.columns(rows, path, width, fields)`: a relation input's `width` field arrays, one array literal a field in its
+  ||| heading's order, a row equal to an earlier one refused (a relation input is a set).
+  MColumns    : Method EncodeKit 4
   ||| `c.limit(size)`: a page's size plus one.
   MLimit      : Method EncodeKit 1
   ||| `c.after(from, k)`: part k of a page's cursor.
@@ -314,7 +315,7 @@ methodName MSha256Text        = "sha256Text"
 methodName MRecord            = "record"
 methodName MArray             = "array"
 methodName MSumOf             = "sumOf"
-methodName MRows              = "rows"
+methodName MColumns           = "columns"
 methodName MLimit             = "limit"
 methodName MAfter             = "after"
 methodName MPosition          = "position"
@@ -414,7 +415,7 @@ allMembers =
   ++ bounded JsonKit ++ map (\t => method JsonKit (MScalar t (EveryScalar JsonNotCopy))) allFixed
   ++ bounded CopyKit ++ copyScalars
   ++ [ method EncodeKit MByteaText, method EncodeKit MSha256Text, method EncodeKit MRecord, method EncodeKit MArray
-     , method EncodeKit MSumOf, method EncodeKit MRows, method EncodeKit MLimit, method EncodeKit MAfter
+     , method EncodeKit MSumOf, method EncodeKit MColumns, method EncodeKit MLimit, method EncodeKit MAfter
      , method EncodeKit MPosition, method JsonKit JAt, method JsonKit JMember, method JsonKit JRecord
      , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional ]
   ++ [ type TyRead, type TyPage, type TyWrite, type TyLoad, type TyLogin, type TyRole, type TyPattern

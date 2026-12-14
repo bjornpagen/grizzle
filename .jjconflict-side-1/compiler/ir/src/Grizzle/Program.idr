@@ -290,6 +290,8 @@ param = EParam
 setConfig : (s : Setting) -> (0 ok : Assignable s) -> SqlExpr NotNull -> SelectItem
 setConfig s ok v = SelectExpr (ESetConfig s ok v) DerivedLabel
 
+||| A SELECT of items alone, from no relation.
+export
 selectOnly : List1 SelectItem -> SelectStmt
 selectOnly is = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll is [] NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock
 

@@ -60,8 +60,8 @@ data Wire : Type where
   ||| bytea with its byte bound.
   Bytea : (maxBytes : Bits64) -> Wire
   Domain : DomainRef -> Wire -> Wire
-  ||| A composite: its `"schema"."type"` and its fields in order.
-  Record : String -> List (String, Wire) -> Wire
+  ||| A composite: its fields in order.
+  Record : List (String, Wire) -> Wire
   Array : Wire -> Wire
   ||| A sum type: each arm's tag and fields.
   Sum : List1 (String, List (String, Wire)) -> Wire

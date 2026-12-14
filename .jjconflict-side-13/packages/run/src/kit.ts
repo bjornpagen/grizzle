@@ -376,12 +376,17 @@ export interface Check {
 			) => ReadonlyArray<string>
 		}
 	) => string
-	/** A relation input: the composite-array literal of its rows' fields, a row equal to an earlier one refused. */
-	readonly rows: <A>(
+	/**
+	 * A relation input as its field arrays: one array literal a field, in the order `fields` gives them, each element
+	 * the field's text in a row; a row equal to an earlier one refused (a relation input is a set). The statement
+	 * unnests the arrays together, so every array holds one element a row.
+	 */
+	readonly columns: <A>(
 		rows: ReadonlyArray<A>,
 		path: ReadonlyArray<string>,
+		width: number,
 		fields: (row: A, c: Check, path: ReadonlyArray<string>) => ReadonlyArray<string>
-	) => string
+	) => ReadonlyArray<string>
 	/** A page's row limit: its size and one more, so the runtime knows whether more follow. */
 	readonly limit: (size: number) => string
 	/** Part `k` of an After or Before page's cursor; a page start without a cursor is refused at `from`. */
@@ -517,12 +522,20 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 				Arr.prepend(armFields(arms, value, c), c.textNfc(value.tag, Number.MAX_SAFE_INTEGER, [])),
 				[]
 			),
-		rows: (rows, path, fields) => {
-			const records = Arr.map(rows, (row, i) =>
-				c.record(fields(row, c, Arr.append(path, String(i))))
+		columns: (rows, path, width, fields) => {
+			const cells = Arr.map(rows, (row, i) => fields(row, c, Arr.append(path, String(i))))
+			refuseRepeated(Arr.map(cells, wire.recordLiteral), textOrder, path)
+			return Arr.makeBy(width, (j) =>
+				literal(
+					wire.arrayLiteral,
+					Arr.map(cells, (row) =>
+						Option.getOrThrowWith(Arr.get(row, j), () =>
+							wire.unreadable(`a relation input's row holds no field ${j}`)
+						)
+					),
+					path
+				)
 			)
-			refuseRepeated(records, textOrder, path)
-			return literal(wire.arrayLiteral, records, path)
 		},
 		limit: (size) => String(size + 1),
 		after: (from, k) =>

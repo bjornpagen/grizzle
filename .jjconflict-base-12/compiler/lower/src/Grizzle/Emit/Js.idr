@@ -116,7 +116,7 @@ programValue p = valueOf (shape p) (roles p)
     ||| The fields a COPY streams: its relation input's, each a scalar wire, named as its staging table's columns in
     ||| their order; anything else is an internal error of the lowering that paired them.
     copyFields : StagingTableCopy -> InputMember -> Outcome (String, List1 (String, ScalarWire))
-    copyFields st (RowsInput n _ fs) =
+    copyFields st (RowsInput n fs) =
       if map fst fs /= map (identText . fst) (forget st.columns)
         then ice ("Emit.Js: a COPY of " ++ n ++ " names other columns than its relation input's fields")
         else andThen (gatherAll scalarField fs) (\ws => case ws of

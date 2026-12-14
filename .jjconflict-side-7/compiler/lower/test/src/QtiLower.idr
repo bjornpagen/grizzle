@@ -13,6 +13,7 @@ import System
 import System.File
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Json
 import Grizzle.Refusal
@@ -28,6 +29,7 @@ import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
 import Grizzle.Emit.Dts
 import Grizzle.Lower.Program
+import Grizzle.Access.Views
 import Grizzle.Ddl.Roster
 import Grizzle.Program
 import Grizzle.Sql.Ast
@@ -47,7 +49,9 @@ record Case where
   moduleName : String
 
 cases : List Case
-cases = [MkCase "fixtures/pantry-packageOf.desc" "golden/pantry-packageof/" "pantry"]
+cases =
+  [ MkCase "fixtures/pantry-packageOf.desc" "golden/pantry-packageof/" "pantry"
+  , MkCase "fixtures/shop.desc" "golden/shop/" "shop" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
@@ -61,16 +65,21 @@ failure (Done _) = []
 failure (Refused rs) = map refusalLine (neToList rs)
 failure (Internal (MkIce m)) = ["ICE " ++ m]
 
-||| Each read's statement as psql prepares it: `PREPARE <name>(<params>) AS <text>;`, what the PG19 proof
-||| (pg19-qti.sh) runs against the installed DDL.
+||| Each read's statement and each write's call (one a role, in role order) as psql prepares it:
+||| `PREPARE <name>(<params>) AS <text>;`, what the PG19 proof (pg19-qti.sh) runs against the installed DDL.
 prepares : List ProgramSpec -> List String
 prepares ps = concatMap prepare ps
   where
+    -- PostgreSQL refuses an empty parameter list: a statement of none prepares without one.
+    types : List SqlType -> String
+    types [] = ""
+    types ts = "(" ++ joinBy ", " (map wireTypeText ts) ++ ")"
+    line : Stmt -> String
+    line st = "PREPARE " ++ identText (stmtName st) ++ types (stmtParams st) ++ " AS " ++ stmtText st ++ ";"
     prepare : ProgramSpec -> List String
-    prepare p = case p.shape of
-      ReadCase _ sp => let st = sp.statement in
-        ["PREPARE " ++ identText (stmtName st) ++ "(" ++ joinBy ", " (map wireTypeText (stmtParams st)) ++ ") AS " ++ stmtText st ++ ";"]
-      _ => []
+    prepare (MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ sp) _) = [line sp.statement]
+    prepare (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _) roles) = map (\(_, sp) => line sp.statement) (mapToList roles)
+    prepare _ = []
 
 ||| Every golden file of a case, or why it has none.
 filesOf : Case -> CompileInput -> Either (List String) (List (String, String))
@@ -84,14 +93,14 @@ filesOf c i =
                 andThen (decideStorage cs plans ls) (\sp =>
                 andThen (proveAccess cs cp plans sp ls) (\proofs =>
                 andThen (spellingOf cs ls) (\spelling =>
-                andThen (planCatalogue cs ls proofs spelling) (\pc =>
+                andThen (planCatalogue cs cp ls proofs spelling) (\pc =>
                 andThen (nextCodebook emptyCodebook cs) (\cb =>
-                mapOutcome (\lp => (cs, ls, spelling, lp)) (lowerPrograms cs ls cb spelling pc)))))))))))) in
+                mapOutcome (\lp => (cs, ls, proofViews proofs, lp)) (lowerPrograms cs cb spelling pc)))))))))))) in
   case lowered of
-    Done (cs, ls, spelling, lp) =>
+    Done (cs, ls, views, lp) =>
       let moduleO = andThen (moduleTypes lp.programs []) (\types =>
                       andThen (moduleValues lp.programs []) (\values => mergeDecls [types, values]))
-          ddlO = installationDdl cs ls lp in
+          ddlO = installationDdl cs ls views lp in
       case (moduleO, ddlO) of
         (Done decls, Done ddl) =>
           let m = MkTsModule decls in

@@ -131,33 +131,41 @@ mutual
 public export
 data KitUse = UsesKit | IgnoresKit
 
-public export
-data TsExpr : Type where
-  ||| A name the module binds (a parameter, a guard, an export).
-  EName : TsName -> TsExpr
-  ||| A call of a runtime or edge function, its arguments counted by its type (Grizzle.Emit.Runtime).
-  ERun : RMember n -> Vect n TsExpr -> TsExpr
-  ||| A call of a method of the kit a codec is handed, `c.<method>(...)`.
-  EKit : Method k n -> Vect n TsExpr -> TsExpr
-  ||| A runtime function passed as a value.
-  ERunValue : RValue -> TsExpr
-  ||| `(a, c, b) => e`: an arrow the runtime hands a codec kit, bound as `c` between its other parameters; the only
-  ||| binder of `c`, which no other name spells.
-  EKitArrow : List TsName -> KitUse -> List TsName -> TsExpr -> TsExpr
-  ||| `e.k`, or `e["k"]` when k is not a property name.
-  EProp : TsExpr -> String -> TsExpr
-  EString : String -> TsExpr
-  EInteger : Integer -> TsExpr
-  EBigint : Integer -> TsExpr
-  EBool : Bool -> TsExpr
-  EArray : List TsExpr -> TsExpr
-  ||| Keys in the order given.
-  EObject : List (String, TsExpr) -> TsExpr
-  ECall : TsExpr -> List TsExpr -> TsExpr
-  ||| `(a, b) => e`, parameters typed by context.
-  EArrow : List TsName -> TsExpr -> TsExpr
-  ||| A type guard for the runtime's narrowing: `(_t: unknown): _t is T => true` in .ts, `(_t) => true` in .js.
-  EGuard : TsType -> TsExpr
+mutual
+  ||| One item of an encoder's parameter list: one parameter, or a relation input's field arrays, one parameter each
+  ||| (`...c.columns(…)`), spread in their order.
+  public export
+  data ParamItem = OneParam TsExpr | SpreadParams TsExpr
+
+  public export
+  data TsExpr : Type where
+    ||| A name the module binds (a parameter, a guard, an export).
+    EName : TsName -> TsExpr
+    ||| A call of a runtime or edge function, its arguments counted by its type (Grizzle.Emit.Runtime).
+    ERun : RMember n -> Vect n TsExpr -> TsExpr
+    ||| A call of a method of the kit a codec is handed, `c.<method>(...)`.
+    EKit : Method k n -> Vect n TsExpr -> TsExpr
+    ||| A runtime function passed as a value.
+    ERunValue : RValue -> TsExpr
+    ||| `(a, c, b) => e`: an arrow the runtime hands a codec kit, bound as `c` between its other parameters; the only
+    ||| binder of `c`, which no other name spells.
+    EKitArrow : List TsName -> KitUse -> List TsName -> TsExpr -> TsExpr
+    ||| `e.k`, or `e["k"]` when k is not a property name.
+    EProp : TsExpr -> String -> TsExpr
+    EString : String -> TsExpr
+    EInteger : Integer -> TsExpr
+    EBigint : Integer -> TsExpr
+    EBool : Bool -> TsExpr
+    EArray : List TsExpr -> TsExpr
+    ||| Keys in the order given.
+    EObject : List (String, TsExpr) -> TsExpr
+    ECall : TsExpr -> List TsExpr -> TsExpr
+    ||| `(a, b) => e`, parameters typed by context.
+    EArrow : List TsName -> TsExpr -> TsExpr
+    ||| A type guard for the runtime's narrowing: `(_t: unknown): _t is T => true` in .ts, `(_t) => true` in .js.
+    EGuard : TsType -> TsExpr
+    ||| An encoder's parameter list, `[$1, …]`.
+    EParams : List ParamItem -> TsExpr
 
 public export
 data TsDecl : Type where
@@ -278,6 +286,12 @@ mutual
     "(" ++ commaSep (map tsNameText before ++ [kitName use] ++ map tsNameText after) ++ ") => " ++ arrowBody t body
   printExpr Js (EGuard _) = "(_t) => true"
   printExpr _ (EGuard ty) = "(_t: unknown): _t is " ++ printType ty ++ " => true"
+  printExpr t (EParams items) = "[" ++ commaSep (printItems t items) ++ "]"
+
+  printItems : TsTarget -> List ParamItem -> List String
+  printItems _ [] = []
+  printItems t (OneParam e :: rest) = printExpr t e :: printItems t rest
+  printItems t (SpreadParams e :: rest) = ("..." ++ printExpr t e) :: printItems t rest
 
   -- An expression a member is read from or that is called: an arrow, a guard and a number are parenthesized, so `.`
   -- and `(` apply to the whole (`42.k` would read a decimal point).
